@@ -13,17 +13,16 @@ use super::entries::plays;
 use crate::ui::kit::{card::picture, row::Row};
 use super::{Writing, edit, own, pick};
 use crate::app::{Action, PlaylistEdit, playlist_variants};
-use crate::ui::kit::bar;
 use crate::ui::kit::button::{Button, Tone};
 use crate::ui::kit::feedback::{self, Level};
 use crate::ui::kit::field::{self, Combo, Number, TextField, area};
 use crate::ui::kit::form::Property;
 use crate::ui::kit::icon::Icon;
+use crate::ui::kit::layout::{self, Area, Len, Pad};
 use crate::ui::kit::menu::MenuRow;
 use crate::ui::kit::rename::{self, Draft};
 use crate::ui::kit::tips::{Bound, Tip};
 use crate::ui::kit::tokens::{size, space};
-use crate::ui::kit::touch::{end_at, scroll};
 use crate::ui::screens::parts::{button, opens, words_in};
 use crate::ui::shell::Cx;
 
@@ -34,9 +33,7 @@ pub(super) enum Ask {
     Game,
 }
 
-/// The room of "15/15" after a field.
-const BYTES_W: f32 = 56.0;
-const DESCRIPTION_ROWS: f32 = 4.0;
+const DESCRIPTION_ROWS: usize = 4;
 
 pub(super) struct About {
     pub(super) ask: Option<Ask>,
@@ -82,7 +79,7 @@ impl About {
     /// `on` is the row of the entry picked on the page.
     pub(super) fn draw(&mut self, cx: &mut Cx<'_, '_>, h: &EditHopper, on: Option<usize>, writing: &mut Writing) {
         let ui = cx.ui;
-        scroll(ui, "##playlist-about", cx.room, || {
+        Area::here(ui, cx.room).scroll(ui, "##playlist-about", |_| {
             if model::is_unused(h) {
                 self.title = None;
                 return words_in(ui, "There is no playlist here yet. Pick what to make of it on the page.");
@@ -92,7 +89,7 @@ impl About {
                 if let Some((id, pic)) = own::picture(cx.app, record.id)
                     && let Some(texture) = cx.studio.map_list.picture(cx.gpu, &id, &pic)
                 {
-                    picture::in_well(ui, 164.0, [pic.width as f32, pic.height as f32], texture);
+                    picture::in_well(ui, size::SCREEN_STRIP[0], [pic.width as f32, pic.height as f32], texture);
                 }
                 self.entry(cx, h, n, &h.records[n]);
             }
@@ -204,12 +201,22 @@ impl About {
         let mut draft = existing.unwrap_or_else(|| Draft::new(of, &h.title).unfocused());
         let title = |text| PlaylistEdit::Title { playlist: h.index, text };
         property("playlist-title", tip).show(ui, |w, label| {
-            let field = TextField::new("playlist-title", tip, "Team Slayer", (w - BYTES_W).max(60.0));
-            let answer = draft.show_checked(ui, field, |name| title(name.to_owned()).text_refusal().map_or(Ok(()), Err));
-            let f2 = rename::focused(ui) || rename::requested(ui, label);
-            let active = ui.is_item_active();
-            bar::next(ui);
-            field::note(ui, &format!("{}/{MAX_TITLE}", draft.text().len()));
+            let count_width = ui.calc_text_size(format!("{MAX_TITLE}/{MAX_TITLE}"))[0].ceil();
+            let show_count = w >= size::VALUE_ROW_INLINE + count_width + space::FIELD;
+            let number = if show_count { count_width } else { 0.0 };
+            let mut answer = None;
+            let mut active = false;
+            let mut f2 = false;
+            layout::across(ui, [w, size::field()], &[Len::REST, Len::Is(number)], space::FIELD, |n, cell| {
+                if n == 0 {
+                    let field = TextField::new("playlist-title", tip, "Team Slayer", cell.width());
+                    answer = draft.show_checked(ui, field, |name| title(name.to_owned()).text_refusal().map_or(Ok(()), Err));
+                    f2 = rename::focused(ui) || rename::requested(ui, label);
+                    active = ui.is_item_active();
+                } else {
+                    field::note(ui, &format!("{}/{MAX_TITLE}", draft.text().len()));
+                }
+            });
             match answer {
                 Some(Some(name)) => edit(cx, title(name)),
                 Some(None) => {}
@@ -235,7 +242,7 @@ impl About {
         let mut words = h.description.clone();
         let mut changed = false;
         property("playlist-description", tip).show(ui, |w, _| {
-            changed = area(ui, "playlist-description", tip, &mut words, [w, DESCRIPTION_ROWS * size::ROW]);
+            changed = area(ui, "playlist-description", tip, &mut words, [w, DESCRIPTION_ROWS as f32 * size::ROW]);
             field::note(ui, &format!("{}/{MAX_DESCRIPTION}", words.len()));
         });
         let cut = Button::new("playlist-description-cut", "Shorten it", "Cuts the description to what the file has room for");
@@ -377,11 +384,15 @@ impl About {
         }
         words_in(ui, own::GAMES);
         let notes = cx.app.hoppers.variant_choices().map(|c| c.notes.clone()).unwrap_or_default();
-        for why in &notes {
-            let [x, y] = ui.cursor_screen_pos();
-            ui.set_cursor_screen_pos([x + space::EDGE, y]);
-            feedback::explain(ui, Level::Warning, why, ui.content_region_avail()[0] - space::EDGE);
-            end_at(ui, [x, ui.cursor_screen_pos()[1] + space::ICON]);
+        if !notes.is_empty() {
+            layout::column(ui, |column| {
+                column.inset(Pad::sides(space::EDGE, 0.0), |column| {
+                    column.gap(space::ICON);
+                    for why in &notes {
+                        column.put(|width| feedback::explain(ui, Level::Warning, why, width));
+                    }
+                });
+            });
         }
         let no_dialogs = (!cx.studio.dialogs).then_some("File pickers open in the window only");
         let load = Button::new("playlist-load", "Add one from a file\u{2026}", "Reads a .h2variant, to pick it for a map");

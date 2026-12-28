@@ -1,27 +1,26 @@
 //! The Changes dock. One row per change, with the two versions aligned.
 //! Compare, Publish and Restore always operate on all sixteen slots.
 
-use dear_imgui_rs::Ui;
+use dear_imgui_rs::{TableColumnWidth, Ui};
 use hopper_edit::model::MAX_WEIGHT;
 
 use crate::app::Action;
 use crate::app::live_account::PLAYLISTS_MOVED;
 use crate::app::playlist_live::{Cell, Change, PlaylistLiveAction};
-use crate::ui::kit::bar;
 use crate::ui::kit::button::{Button, Tone};
 use crate::ui::kit::card;
 use crate::ui::kit::feedback::{self, Level};
 use crate::ui::kit::icon::Icon;
+use crate::ui::kit::layout::{self, Area, Dock, Edge, Len, Pad, Stick};
 use crate::ui::kit::row::{self, Table};
 use crate::ui::kit::tips::{self, Bound, Tip};
 use crate::ui::kit::tokens::{size, space};
-use crate::ui::kit::touch::{mid, scroll};
 use crate::ui::kit::words;
 use crate::ui::shell::Cx;
 
 use super::entries;
 
-const COMPARISON_PICTURE: [f32; 2] = [52.0, 28.0];
+const COMPARISON_PICTURE: [f32; 2] = [size::VALUE_ROW_INLINE, size::PANE_TOOLS];
 
 fn value(cell: Option<&Cell>, absent: &str) -> (String, Option<f64>) {
     match cell {
@@ -38,29 +37,38 @@ fn value(cell: Option<&Cell>, absent: &str) -> (String, Option<f64>) {
 /// Show the weight and chance on one line. The scale of both bars is
 /// the same, from no chance to certainty.
 fn cell(ui: &Ui, (words, share): &(String, Option<f64>)) {
-    let [x, y] = ui.cursor_screen_pos();
-    let w = ui.content_region_avail()[0];
+
+    let width = ui.content_region_avail()[0];
     if let Some(share) = share {
-        let track = w - ui.calc_text_size("1000   100.0%")[0] - space::EDGE;
-        if track > size::ROW {
-            let top = mid(y, size::row(), 6.0);
-            feedback::progress_at(ui, [x, top], [x + track, top + 6.0], Some(*share as f32));
+        let readout = ui.calc_text_size("1000   100.0%")[0].ceil();
+        if width >= readout + size::ROW + space::EDGE {
+            layout::across(ui, [width, size::row()], &[Len::REST, Len::Is(readout)], space::EDGE, |n, cell| {
+                if n == 0 {
+                    cell.stick(Stick::Centre, [cell.width(), space::FIELD]).draw(ui, |bar| {
+                        feedback::progress(ui, bar.width(), Some(*share as f32));
+                    });
+                } else {
+                    row::cell_right(ui, words);
+                }
+            });
+        } else {
+            row::cell_right(ui, words);
         }
-        row::cell_right(ui, words);
     } else {
-        words::body(ui, words::fit(ui, &words.replace(['\n', '\r'], " "), w.max(1.0)));
+        words::body(ui, words::fit(ui, &words.replace(['\n', '\r'], " "), width.max(1.0)));
     }
 }
 
 fn comparison(cx: &mut Cx<'_, '_>, changes: &[Change]) {
     let ui = cx.ui;
-    let Some(table) = Table::data(ui, "##playlist-changes", 3, [0.0, 0.0]) else { return };
-    let wide = ui.content_region_avail()[0] >= 650.0;
+    let Some(table) = Table::data(ui, "##playlist-changes", 4, [0.0, 0.0]) else { return };
+    let wide = ui.content_region_avail()[0] >= size::DIALOG_CREATION;
     let heads = if wide {
         ["Playlist and change", "On Live    ·    Weight and chance", "After publishing    ·    Weight and chance"]
     } else {
         ["Change", "On Live", "After publishing"]
     };
+    table.column("", Some(TableColumnWidth::Fixed(COMPARISON_PICTURE[0])));
     for name in heads {
         table.column(name, None);
     }
@@ -71,7 +79,7 @@ fn comparison(cx: &mut Cx<'_, '_>, changes: &[Change]) {
         let id = format!("{name}###playlist-change-{slot}");
         let tip = Tip::new(&name, "Show this playlist in the editor");
         table.row(size::row());
-        table.cell(0);
+        table.cell(1);
         if table.pick(&id, &tip, slot == cx.app.hopper_selected, size::row()) {
             cx.app.hopper_selected = slot;
         }
@@ -82,22 +90,23 @@ fn comparison(cx: &mut Cx<'_, '_>, changes: &[Change]) {
             let tip = Tip::new(&diff.label, "Show this playlist in the editor").note(&note);
             table.row(COMPARISON_PICTURE[1]);
             table.cell(0);
-            let [x, y] = ui.cursor_screen_pos();
-            let picture = diff.map.and_then(|map| entries::shot(cx, map));
-            let lead = if picture.is_some() { COMPARISON_PICTURE[0] + space::ICON } else { 0.0 };
-            let room = (ui.content_region_avail()[0] - lead).max(1.0);
-            let words = words::fit(ui, &diff.label, room);
-            let id = format!("{}###playlist-pair-{slot}-{n}", words);
-            ui.set_cursor_screen_pos([x + lead, y]);
+            if let Some(picture) = diff.map.and_then(|map| entries::shot(cx, map)) {
+                Area::here(ui, [ui.content_region_avail()[0], COMPARISON_PICTURE[1]])
+                    .stick(Stick::Centre, COMPARISON_PICTURE)
+                    .draw(ui, |image| {
+                        let (min, max) = image.corners();
+                        card::cover(ui, picture, min, max, [0.5; 2]);
+                    });
+            }
+            table.cell(1);
+            let name = words::fit(ui, &diff.label, ui.content_region_avail()[0]);
+            let id = format!("{name}###playlist-pair-{slot}-{n}");
             if table.pick(&id, &tip, false, COMPARISON_PICTURE[1]) {
                 cx.app.hopper_selected = slot;
             }
-            if let Some(picture) = picture {
-                card::cover(ui, picture, [x, y], [x + COMPARISON_PICTURE[0], y + COMPARISON_PICTURE[1]], [0.5; 2]);
-            }
-            table.cell(1);
-            cell(ui, &before);
             table.cell(2);
+            cell(ui, &before);
+            table.cell(3);
             cell(ui, &after);
         }
     }
@@ -115,10 +124,35 @@ pub(super) fn draw(cx: &mut Cx<'_, '_>) {
     let errors = cx.app.hoppers.errors();
     let kept = cx.app.playlists_kept();
     let moved = matches!(&cx.app.playlist_live.last, Some(Err(why)) if why == PLAYLISTS_MOVED);
-    let [width, height] = cx.room;
-    let lines = if width < 470.0 { 2.0 } else { 1.0 };
-    let room = [width, (height - lines * (size::button() + space::EDGE)).max(1.0)];
-    scroll(ui, "##playlist-live", room, || {
+    let busy = cx.app.live_account.busy().then_some("Another Live request is in progress");
+    let off = busy.or((!read || moved).then_some("Compare with Live first"))
+        .or((!errors.is_empty()).then_some("Fix the marked playlists first"))
+        .or(changes.is_empty().then_some("There are no changes to publish"));
+    let compare = Button::new("playlist-compare", if read { "Compare again" } else { "Compare with Live" }, "Read all playlists on Live without changing them");
+    let publish = Button::new("playlist-publish", "Publish", "Publish the full set. Players get it at their next sign-in");
+    let restore = Button::new("playlist-put-back", "Restore previous playlists", "Replace all playlists on Live with the set saved before the last publish");
+    let buttons = [
+        restore.icon(Icon::Undo).key(Bound::Focused("Return")).off(busy.or((!kept).then_some("No previous set was saved here"))),
+        compare.icon(Icon::Refresh).key(Bound::Focused("Return")).tone(if read { Tone::Plain } else { Tone::Primary }).off(busy),
+        publish.icon(Icon::Upload).key(Bound::Focused("Return")).tone(if off.is_none() { Tone::Primary } else { Tone::Plain }).off(off),
+    ];
+    let actions = [PlaylistLiveAction::PutBack, PlaylistLiveAction::Compare, PlaylistLiveAction::Publish];
+    let area = Area::here(ui, cx.room);
+    let pad = Pad::sides(space::EDGE, space::ICON);
+    let mut dock = Dock::new(ui, area);
+    let width = area.pad(pad).width();
+    let sizes = buttons.map(|button| [button.natural(ui), size::button()]);
+    let gap = [space::WORD, space::ICON];
+    let [first, second, third] = sizes.map(|size| size[0]);
+    let lines = if first + second + third + 2.0 * gap[0] <= width {
+        1
+    } else if (first + second).min(second + third) + gap[0] <= width {
+        2
+    } else {
+        3
+    };
+    let foot = dock.cut(Edge::Bottom, Len::Is(lines as f32 * size::button() + (lines - 1) as f32 * gap[1] + 2.0 * space::ICON));
+    dock.rest().scroll(ui, "##playlist-live", |_| {
         match &cx.app.playlist_live.last {
             Some(Err(why)) => {
                 let message = if moved { "Live changed. Compare again before publishing." } else { "Live could not finish that request." };
@@ -146,26 +180,15 @@ pub(super) fn draw(cx: &mut Cx<'_, '_>) {
             words::muted(ui, "Players get the new rotation at their next sign-in.");
         }
     });
-
-    let busy = cx.app.live_account.busy().then_some("Another Live request is in progress");
-    let off = busy.or((!read || moved).then_some("Compare with Live first"))
-        .or((!errors.is_empty()).then_some("Fix the marked playlists first"))
-        .or(changes.is_empty().then_some("There are no changes to publish"));
-    let compare = Button::new("playlist-compare", if read { "Compare again" } else { "Compare with Live" }, "Read all playlists on Live without changing them");
-    let publish = Button::new("playlist-publish", "Publish", "Publish the full set. Players get it at their next sign-in");
-    let restore = Button::new("playlist-put-back", "Restore previous playlists", "Replace all playlists on Live with the set saved before the last publish");
     let mut to = None;
-    bar::action_group(ui, |row| {
-        if row.show(restore.icon(Icon::Undo).key(Bound::Focused("Return")).off(busy.or((!kept).then_some("No previous set was saved here")))) {
-            to = Some(PlaylistLiveAction::PutBack);
-        }
-        if row.show(compare.icon(Icon::Refresh).key(Bound::Focused("Return")).tone(if read { Tone::Plain } else { Tone::Primary }).off(busy)) {
-            to = Some(PlaylistLiveAction::Compare);
-        }
-        if row.show(publish.icon(Icon::Upload).key(Bound::Focused("Return")).tone(if off.is_none() { Tone::Primary } else { Tone::Plain }).off(off)) {
-            to = Some(PlaylistLiveAction::Publish);
-        }
+    foot.pad(pad).draw(ui, |foot| {
+        layout::flow(ui, foot.width(), gap, &sizes, |n, room| {
+            if buttons[n].width(room.width()).show(ui) {
+                to = Some(n);
+            }
+        });
     });
+    let to = to.and_then(|n| actions.into_iter().nth(n));
     if let Some(action) = to {
         cx.actions.push(Action::PlaylistLive(action));
     }

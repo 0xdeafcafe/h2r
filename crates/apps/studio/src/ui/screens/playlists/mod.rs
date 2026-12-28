@@ -30,20 +30,19 @@ use crate::app::shell::{Doc, Page};
 use crate::app::{Action, App, PlaylistEdit, PlaylistPlace};
 use crate::ui::kit::bar;
 use crate::ui::kit::button::Tool;
-use crate::ui::kit::card::{CARD, Card};
+use crate::ui::kit::card::{self, CARD, Card};
 use crate::ui::kit::feedback;
 use crate::ui::kit::icon::Icon;
+use crate::ui::kit::layout::{self, Area, Dock, Edge, Len, Pad, Stick};
 use crate::ui::kit::menu::{self, MenuRow};
 use crate::ui::kit::row::{Row, group};
 use crate::ui::kit::tips::{Bound, Tip};
 use crate::ui::kit::tokens::{size, space};
 use crate::ui::kit::field::search;
-use crate::ui::kit::touch::{end_at, scroll};
 use crate::ui::shell::{Bars, Cell, Cx, Pane, Place, Screen, Status};
 
 const OPEN: &str = "##playlist-open-list";
 const ADD: &str = "##playlist-add-list";
-const GAP: f32 = space::WORD;
 const FULL: &str = "A playlist holds no more maps";
 const LAST: &str = "A playlist keeps one map";
 
@@ -241,22 +240,24 @@ impl Playlists {
         let ui = cx.ui;
         let Some(mut all) = cx.app.hoppers.hoppers().map(<[_]>::to_vec) else { return };
         let errors = cx.app.hoppers.errors();
-        let [w, h] = cx.room;
-        search(ui, "playlist-find", Tip::new("Find a playlist", "Searches slot numbers and titles"), "Find a playlist", &mut self.find, w);
+        let mut dock = Dock::new(ui, Area::here(ui, cx.room));
+        dock.gap(space::EDGE);
+        dock.top(size::SEARCH, |bar| {
+            search(ui, "playlist-find", Tip::new("Find a playlist", "Searches slot numbers and titles"), "Find a playlist", &mut self.find, bar.width());
+        });
         let query = self.find.trim().to_lowercase();
-        let room = [w, (h - size::SEARCH - space::EDGE).max(1.0)];
         all.retain(|h| query.is_empty() || format!("{} {}", h.index + 1, name(h)).to_lowercase().contains(&query));
         if all.is_empty() {
             let reset = ("Show all playlists", "Clear the slot search");
-            if feedback::empty(ui, "playlist-find-reset", Icon::Search, "No matching playlists",
-                "Try a title or slot number.", Some(reset), room)
+            if dock.fill(|room| feedback::empty(ui, "playlist-find-reset", Icon::Search, "No matching playlists",
+                "Try a title or slot number.", Some(reset), room.size())).unwrap_or(false)
             {
                 self.find.clear();
             }
             return;
         }
         all.sort_by_key(Section::of);
-        scroll(ui, "##playlist-list", room, || {
+        dock.rest().scroll(ui, "##playlist-list", |_| {
             group(ui, "Slot      Playlist");
             let mut last = None;
             for h in &all {
@@ -315,23 +316,30 @@ impl Playlists {
     /// The page with nothing open: where playlists can come from.
     fn closed(&mut self, cx: &mut Cx<'_, '_>) {
         let ui = cx.ui;
-        let [x, y] = ui.cursor_screen_pos();
-        let wide = Origin::ALL.len() as f32 * (CARD[0] + GAP) - GAP;
-        let top = (cx.room[1] * 0.35).min(200.0);
-        feedback::empty(ui, "playlist-closed", Icon::Playlist, "Choose a starting point", "Set which levels and game types appear in matchmaking.", None, [cx.room[0], top]);
-        let across = if wide + 2.0 * GAP <= cx.room[0] { Origin::ALL.len() } else { 2 };
-        let left = x + ((cx.room[0] - across as f32 * (CARD[0] + GAP) + GAP) * 0.5).max(GAP);
-        for (n, from) in Origin::ALL.into_iter().enumerate() {
-            let (id, words, note, does, icon) = from.says();
-            let cell = [(n % across) as f32, (n / across) as f32];
-            ui.set_cursor_screen_pos([left + cell[0] * (CARD[0] + GAP), y + top + cell[1] * (CARD[1] + GAP)]);
-            let id = format!("playlist-from-{id}");
-            let card = Card { id: &id, tip: Tip::new(words, does), note, picture: None, icon, selected: false, off: from.off(cx.studio.dialogs) };
-            if card.show(ui).clicked {
-                from.go(cx);
-            }
-        }
-        end_at(ui, [x, y + cx.room[1]]);
+        let mut dock = Dock::new(ui, Area::here(ui, cx.room));
+        dock.cut(Edge::Top, Len::Part { share: 0.35, least: 0.0, most: size::SCREEN_STRIP[1] })
+            .draw(ui, |head| {
+                feedback::empty(ui, "playlist-closed", Icon::Playlist, "Choose a starting point",
+                    "Set which levels and game types appear in matchmaking.", None, head.size());
+            });
+        let body = dock.rest().pad(Pad::all(space::WORD));
+        let full = Origin::ALL.len() as f32 * (CARD[0] + space::WORD) - space::WORD;
+        body.stick(Stick::Top, [full, body.height()]).scroll(ui, "##playlist-origins", |column| {
+            column.put(|width| layout::tiles(ui, width, CARD, space::WORD, Origin::ALL.len(), |n, cell| {
+                let from = Origin::ALL[n];
+                let (id, words, note, does, icon) = from.says();
+                let id = format!("playlist-from-{id}");
+                let card = Card { id: &id, tip: Tip::new(words, does), note, picture: None, icon, selected: false, off: from.off(cx.studio.dialogs) };
+                let hit = if cell.width() >= CARD[0] {
+                    cell.stick(Stick::Top, CARD).draw(ui, |_| card.show(ui))
+                } else {
+                    cell.draw(ui, |cell| card.choice(ui, cell.width()))
+                };
+                if hit.is_some_and(|on| on.clicked) {
+                    from.go(cx);
+                }
+            }));
+        });
     }
 
     /// The levels to add, while their list is open. It stays open, so that
@@ -341,7 +349,7 @@ impl Playlists {
         let Some(_list) = menu::popup(ui, ADD) else { return };
         let has: Vec<u32> = h.records.iter().map(|r| r.id).collect();
         if h.records.len() >= MAX_RECORDS {
-            feedback::empty(ui, "playlist-full", Icon::Playlist, FULL, "", None, [pick::LIST_W, 80.0]);
+            feedback::empty(ui, "playlist-full", Icon::Playlist, FULL, "", None, [pick::LIST_W, card::SMALL[1]]);
         } else if let Some(map) = pick::levels(cx, "playlist-add", &mut self.adding, &has) {
             edit(cx, PlaylistEdit::Add { playlist: h.index, map: Some(map) });
             self.entries.next(h, h.records.len());
@@ -371,8 +379,7 @@ impl Screen for Playlists {
         self.turn(cx, &h);
         self.entries.filter(cx.app, &h, &self.rotation);
         self.keys(cx, &h);
-        let room = cx.room;
-        scroll(ui, "##playlist-entries", room, || {
+        Area::here(ui, cx.room).scroll(ui, "##playlist-entries", |_| {
             self.entries.draw(cx, &h, &mut self.writing, &mut self.rotation, &mut self.add);
         });
     }
@@ -384,7 +391,7 @@ impl Screen for Playlists {
         vec![
             Pane::new("list", "Playlists", Icon::Playlist, Place::Left),
             Pane::new("about", "Properties", Icon::Info, Place::Right),
-            Pane::new("live", "Live", Icon::Upload, Place::Foot).size(188.0),
+            Pane::new("live", "Live", Icon::Upload, Place::Foot).size(size::SCREEN_STRIP[0] + size::FOOT_TAB),
         ]
     }
 
