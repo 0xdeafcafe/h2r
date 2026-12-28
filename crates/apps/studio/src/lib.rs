@@ -125,6 +125,12 @@ pub mod imagegen;
 pub mod imgui_errors;
 #[cfg(feature = "native")]
 pub mod pads;
+#[cfg(feature = "native")]
+mod paint_probe;
+#[cfg(not(feature = "native"))]
+#[path = "paint_probe/web.rs"]
+#[allow(dead_code)]
+mod paint_probe;
 #[cfg(any(feature = "native", all(feature = "web", not(test))))]
 #[cfg_attr(not(feature = "native"), allow(dead_code))]
 pub mod perf;

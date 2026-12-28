@@ -137,7 +137,10 @@ impl Property<'_> {
         cut_to(self.tip.name, &shown);
         let at = if right { x + room - ui.calc_text_size(&shown)[0] } else { x };
         let ink = if self.off.is_some() { t::DISABLED } else { t::LABEL };
-        text(ui, &dl, at.round(), on.min[1], h, room, ink, &shown);
+        {
+            let _paint = crate::paint_probe::role("form-label");
+            text(ui, &dl, at.round(), on.min[1], h, room, ink, &shown);
+        }
         on.ring(ui, &dl, false);
         hit.selected = on.clicked;
         let double = crate::ui::kit::touch::posed().is_none() && on.hovered && ui.is_mouse_double_clicked(MouseButton::Left);
@@ -190,6 +193,7 @@ impl Property<'_> {
         field::plain();
         ui.group(|| field((room - label_w - trail).max(1.0), &name));
         let foot = (ui.item_rect_max()[1] + top - y).max(y + height);
+        audit_form_row(ui, self.tip.name, [x, y, x + room, foot], label_w - space::tab());
         let plain = field::plain() && self.change == Change::None;
         if !self.fixed && !plain {
             self.mark(ui, x + room, y, height, &mut hit);
@@ -254,6 +258,7 @@ impl Property<'_> {
         let room = avail - label_w;
         ui.group(|| field(w, &name));
         let foot = (ui.item_rect_max()[1] + inset).max(y + size::form_row());
+        audit_form_row(ui, self.tip.name, [x, y, x + avail, foot], label_w - space::icon());
         let note_room = room - w - space::WORD;
         if note_room > 0.0 {
             ui.set_cursor_screen_pos([x + label_w + w + space::WORD, y + inset]);
@@ -263,6 +268,14 @@ impl Property<'_> {
         row_drawn(ui, row, [x, y], [x + avail, foot]);
         end_at(ui, [x, foot]);
         hit
+    }
+}
+
+fn audit_form_row(ui: &Ui, label: &str, area: [f32; 4], label_width: f32) {
+    if crate::paint_probe::active() {
+        let [left, top] = ui.item_rect_min();
+        let [right, bottom] = ui.item_rect_max();
+        crate::paint_probe::form_row(label, area, label_width, [left, top, right, bottom]);
     }
 }
 
@@ -325,9 +338,14 @@ impl Settings {
         let field_width = (field_right - field_left).max(1.0);
         let shown = crate::ui::kit::words::fit(ui, name, name_width);
         ui.set_cursor_screen_pos([self.left, mid(y, row, ui.text_line_height())]);
-        ui.text_colored(theme::look_colour(t::LABEL), shown);
-        ui.set_cursor_screen_pos([field_left, y + (row - size::field()) * 0.5]);
+        {
+            let _paint = crate::paint_probe::role("form-label");
+            crate::ui::kit::words::coloured(ui, t::LABEL, shown);
+        }
+        let field_top = y + (row - size::field()) * 0.5;
+        ui.set_cursor_screen_pos([field_left, field_top]);
         let out = field(field_width);
+        audit_form_row(ui, name, [self.left, y, self.right, y + row], name_width);
         if self.tools {
             ui.set_cursor_screen_pos([self.right - size::TOOL, mid(y, row, size::TOOL)]);
             tool();
@@ -355,6 +373,7 @@ impl Settings {
 const SECTION_HOVER: [f32; 4] = t::SECTION_HOVER;
 
 fn section_face(dl: &Paint, a: [f32; 2], b: [f32; 2], on: &Touch) {
+    let _paint = crate::paint_probe::role("band");
     let (top, bottom) = t::wash(t::BAND);
     let top = on.ease(top, SECTION_HOVER, SECTION_HOVER);
     let bottom = on.ease(bottom, SECTION_HOVER, SECTION_HOVER);
@@ -384,6 +403,7 @@ pub(crate) fn band_with(ui: &Ui, id: &str, words: &str, note: &str, open: &mut b
     let on = tight(ui, || touch(ui, &label(words, id), [body, size::BAND], &tip));
     let dl = theme::paint();
     section_face(&dl, [x, y], [x + w, y + size::BAND], &on);
+    crate::paint_probe::structure("band", words, [x, y, x + w, y + size::BAND], &[]);
     if rows.is_some() {
         super::audit::row(ui, id, grid, y, size::BAND);
     }
@@ -391,6 +411,7 @@ pub(crate) fn band_with(ui: &Ui, id: &str, words: &str, note: &str, open: &mut b
     let arrow = if *open { Icon::Opened } else { Icon::Closed };
     icon::draw(ui, arrow, [grid.icon, mid(on.min[1], size::BAND, size::ICON)]);
     {
+        let _paint = crate::paint_probe::role("band");
         let _font = super::words::push_bold(ui);
         cut_to(words, &super::words::fit(ui, words, fit.room));
         text(ui, &dl, grid.name, on.min[1], size::BAND, fit.room, t::TEXT, words);
@@ -796,17 +817,21 @@ fn section_with(
     };
     let on = tight(ui, || touch(ui, &label(words, id), [(w - tools_w).max(1.0), size::BLOCK], &tip));
     section_face(&dl, [x, y], [x + w, y + size::BLOCK], &on);
+    crate::paint_probe::structure("band", words, [x, y, x + w, y + size::BLOCK], &[]);
     let railed = !on_page() || entry.is_some();
     if railed {
         fill(&dl, [x, y], [x + RAIL_W + 1.0, y + size::BLOCK], ink);
     }
-    if empty {
-        let _font = super::words::push_bold(ui);
-        text(ui, &dl, x + LEAD, y, size::BLOCK, on.max[0] - x - LEAD, t::TEXT, words);
-    } else {
-        let after = fold_head(ui, &dl, on.min, on.max[0], size::BLOCK, words, *open) + space::edge();
-        if entry.is_none() {
-            text(ui, &dl, after, y, size::BLOCK, on.max[0] - after, t::DIM, note);
+    {
+        let _paint = crate::paint_probe::role("band");
+        if empty {
+            let _font = super::words::push_bold(ui);
+            text(ui, &dl, x + LEAD, y, size::BLOCK, on.max[0] - x - LEAD, t::TEXT, words);
+        } else {
+            let after = fold_head(ui, &dl, on.min, on.max[0], size::BLOCK, words, *open) + space::edge();
+            if entry.is_none() {
+                text(ui, &dl, after, y, size::BLOCK, on.max[0] - after, t::DIM, note);
+            }
         }
     }
     finish(ui, &dl, [x, y], [x + w, y + size::BLOCK], on.focused || head.here, false);
@@ -850,6 +875,7 @@ fn section_with(
             }
         });
         end_at(ui, [x, foot + if railed { space::icon() } else { PAGE_PAD }]);
+        crate::paint_probe::form_group(words, [x, y, x + w, foot], y + size::BLOCK, ui.cursor_screen_pos()[1]);
     } else if !railed {
         end_at(ui, [x, y + size::BLOCK]);
     }

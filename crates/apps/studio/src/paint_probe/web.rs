@@ -1,0 +1,36 @@
+//! The native offscreen paint measurement does not run in the browser.
+
+use dear_imgui_rs::{StyleColor, Ui};
+
+use crate::theme::Paint;
+
+type Rect = [f32; 4];
+
+pub(crate) struct Role;
+
+pub(crate) fn role(_: &'static str) -> Role {
+    Role
+}
+pub(crate) fn active() -> bool {
+    false
+}
+pub(crate) fn vertices(_: &Paint) -> Option<i32> {
+    None
+}
+pub(crate) fn drawn_text(_: &Paint, _: [f32; 2], _: &str, _: u32) {}
+pub(crate) fn text_run(_: &Paint, _: Rect, _: &str, _: u32) {}
+pub(crate) fn stock_text(_: &Ui, _: &str, _: Option<[f32; 4]>, _: StyleColor, draw: impl FnOnce()) {
+    draw();
+}
+pub(crate) fn box_paint(
+    _: &Paint,
+    _: [f32; 2],
+    _: [f32; 2],
+    _: Option<u32>,
+    _: Option<u32>,
+    _: Option<(u32, &'static str)>,
+) {
+}
+pub(crate) fn structure(_: &'static str, _: &str, _: Rect, _: &[(&'static str, f32)]) {}
+pub(crate) fn form_row(_: &str, _: Rect, _: f32, _: Rect) {}
+pub(crate) fn form_group(_: &str, _: Rect, _: f32, _: f32) {}
