@@ -754,7 +754,8 @@ fn number_run(ui: &Ui, width: f32, count: usize, mut draw: impl FnMut(usize, Are
     if count == 1 {
         draw(0, Area::here(ui, [width, height]));
     } else {
-        layout::tiles(ui, width, [RUN_MIN, height], RUN_GAP, count, draw);
+        // Keep the entire run as the row item, including the active number.
+        ui.group(|| layout::tiles(ui, width, [RUN_MIN, height], RUN_GAP, count, draw));
     }
 }
 
@@ -1147,7 +1148,7 @@ impl Cx<'_, '_> {
                 self.shown_only(r, &words.join(" "), "");
             }
             Kind::Pad { .. } => self.shown_only(r, &hex_start(&b), ""),
-            Kind::Unknown { len } => self.unknown(r, &b, *len, width),
+            Kind::Unknown { len } => ui.group(|| self.unknown(r, &b, *len, width)),
             Kind::Block(_) | Kind::Data => unreachable!(),
         }
         drop(numbers);
@@ -1503,7 +1504,7 @@ impl Cx<'_, '_> {
         let tip = Tip::new(&r.label, "Shows the data in the Bytes tab").note(&facts);
         let ink = rows::ink(n == 0);
         let height = size::field();
-        crate::ui::kit::layout::across(ui, [place.place.w, height], &[Len::REST, Len::Is(height)], 0.0, |i, cell| {
+        ui.group(|| layout::across(ui, [place.place.w, height], &[Len::REST, Len::Is(height)], 0.0, |i, cell| {
             if i == 0 {
                 let shown = field::Shown { ink, change: self.change(r), ..field::Shown::new("data-view", tip, &words, cell.width()) };
                 if shown.show(ui).clicked {
@@ -1518,7 +1519,7 @@ impl Cx<'_, '_> {
                     open = !open;
                 }
             }
-        });
+        }));
         if open {
             self.st.data_open.insert(key);
         } else {
