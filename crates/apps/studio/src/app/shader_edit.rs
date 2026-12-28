@@ -28,7 +28,9 @@ pub(crate) struct OpenGraph {
     pub path: Option<PathBuf>,
     pub doc: Document,
     /// As it was started, opened or last saved: what Discard goes back to.
-    kept: Graph,
+    pub(crate) kept: Graph,
+    /// The open level and tag this editable copy came from. Tag numbers are local to a level.
+    pub(crate) source: Option<(super::art_reads::MapKey, TagId)>,
     /// What of the disc shader it was made from has no node, a line each.
     pub left: Vec<String>,
     /// A node to select and whether to show Problems when the graph is drawn.
@@ -121,6 +123,7 @@ impl ShaderGraphs {
             doc,
             kept,
             left: Vec::new(),
+            source: None,
             pick: None,
         });
         self.next
@@ -331,7 +334,10 @@ impl App {
             .shader
             .as_graph()
             .map_err(|e| e.to_string())?;
-        self.shader_graphs.made(graph, left)
+        let id = self.shader_graphs.made(graph, left)?;
+        let source = (self.art_map(), tag);
+        self.shader_graphs.get_mut(id)?.source = Some(source);
+        Ok(id)
     }
 
     /// Runs `edits` on the shader `tag` as one undo step, all or none.

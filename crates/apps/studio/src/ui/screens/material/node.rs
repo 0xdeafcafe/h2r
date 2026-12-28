@@ -25,7 +25,7 @@ use crate::ui::screens::pick::Pick;
 use crate::ui::shell::Cx;
 
 /// The bands of the pane.
-const BANDS: usize = 5;
+const BANDS: usize = 7;
 
 pub(super) struct Side {
     pick: Pick,
@@ -37,7 +37,7 @@ pub(super) struct Side {
 
 impl Default for Side {
     fn default() -> Self {
-        Self { pick: Pick::default(), open: [true; BANDS], folded: BTreeSet::new(), name: None }
+        Self { pick: Pick::default(), open: [true, true, true, true, true, false, true], folded: BTreeSet::new(), name: None }
     }
 }
 
@@ -47,7 +47,7 @@ impl Side {
     pub(super) fn draw(&mut self, cx: &mut Cx<'_, '_>, id: u64, sheet: &mut Sheet, left: &[String], preview: &mut Preview) {
         let picked = sheet.picked();
         match picked.as_slice() {
-            [] => self.whole(cx, id, sheet, left),
+            [] => self.whole(cx, id, sheet, left, preview),
             [one] => self.one(cx, id, sheet, *one, preview),
             many => several(cx, id, sheet, many.len()),
         }
@@ -112,7 +112,7 @@ impl Side {
         }
     }
 
-    fn whole(&mut self, cx: &mut Cx<'_, '_>, id: u64, sheet: &mut Sheet, left: &[String]) {
+    fn whole(&mut self, cx: &mut Cx<'_, '_>, id: u64, sheet: &mut Sheet, left: &[String], preview: &mut Preview) {
         let ui = cx.ui;
         let graph = sheet.graph.clone();
         if opens(ui, "material-whole", "Material", "", &mut self.open[0]) {
@@ -124,7 +124,9 @@ impl Side {
                 Row::new(&format!("material-left-{n}"), line).icon(Icon::Info).does(line).list().show(ui);
             }
         }
+        self.part_list(ui, preview);
         self.limits(ui, sheet);
+        self.game(ui, false);
     }
 
     fn one(&mut self, cx: &mut Cx<'_, '_>, id: u64, sheet: &mut Sheet, at: NodeId, preview: &mut Preview) {
@@ -162,14 +164,63 @@ impl Side {
                     });
                 }
             }
+            if matches!(n.kind, Kind::Tint) {
+                column.put(|_| self.game(ui, true));
+            }
             if n.kind != Kind::Surface {
                 column.put(|_| self.used_by(ui, &graph, at, sheet));
             }
             if moving || n.kind == Kind::Surface {
                 column.put(|_| self.surface(cx, id, &graph));
             }
+            column.put(|_| self.part_list(ui, preview));
             column.put(|_| self.limits(ui, sheet));
+            if !matches!(n.kind, Kind::Tint) {
+                column.put(|_| self.game(ui, false));
+            }
         });
+    }
+
+    fn part_list(&mut self, ui: &Ui, preview: &mut Preview) {
+        let Some(count) = preview.part_count() else { return };
+        let note = crate::app::frame::plural(count, "part", "parts");
+        if opens(ui, "material-parts", "Used by", &note, &mut self.open[5]) {
+            for (material, name) in preview.materials() {
+                let key = format!("material-use-{material}");
+                if Row::new(&key, &name).icon(Icon::Material)
+                    .does("Preview this material here alone. Press again to show it on every part").show(ui).clicked
+                {
+                    preview.choose_part(material);
+                }
+            }
+        }
+    }
+
+    fn game(&mut self, ui: &Ui, driver: bool) {
+        const WHY: &str = "The game cannot load a material graph. Changes appear in the Studio preview only.";
+        let title = if driver { "In the running game" } else { "In the game" };
+        if !opens(ui, "material-game", title, "", &mut self.open[6]) {
+            return;
+        }
+        if driver {
+            for (id, name, value) in [("material-driver", "Changed by", "Nothing"), ("material-alias", "As", "No name")] {
+                let tip = Tip::new(name, WHY);
+                Property { id, tip, fixed: true, ..Property::default() }.show(ui, |w, _| {
+                    Combo::new(id, tip, value, w).off(Some(WHY)).choose(ui, &[value], 0);
+                });
+            }
+        } else {
+            let tip = Tip::new("Replaces", WHY);
+            Property { id: "material-replaces", tip, fixed: true, ..Property::default() }.show(ui, |w, _| {
+                let field = TagField {
+                    id: "material-replacement", tip, icon: Icon::Material, path: "", class: "shad",
+                    missing: false, takes: &["shad"], width: w, change: Change::None, off: Some(WHY),
+                };
+                let blocked = field::PaletteActions { open_off: Some(WHY), clear_off: Some(WHY) };
+                let _ = field.choose_palette(ui, "None", &["None"], 0, blocked);
+            });
+        }
+        words_in(ui, WHY);
     }
 
     fn used_by(&mut self, ui: &Ui, graph: &Graph, at: NodeId, sheet: &mut Sheet) {

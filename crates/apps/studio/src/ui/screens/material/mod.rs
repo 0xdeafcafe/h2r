@@ -24,6 +24,7 @@ use self::sheet::Sheet;
 use super::parts::{glass_width, on_glass, open_tag};
 use super::tag;
 use crate::app::frame;
+use crate::app::material::MaterialAction;
 use crate::app::shader::SHAD;
 use crate::app::shell::Page;
 use crate::app::{Action, App, Doc};
@@ -79,6 +80,7 @@ pub(in crate::ui) struct Material {
     preview: Preview,
     ball: Preview,
     side: node::Side,
+    beside: tag::side::Panes,
     disc: Disc,
     form: form::Form,
     code: CodeUi,
@@ -103,6 +105,7 @@ impl Default for Material {
             preview: Preview::new(),
             ball: Preview::new(),
             side: node::Side::default(),
+            beside: tag::side::Panes::default(),
             disc: Disc::default(),
             form: form::Form::default(),
             code: CodeUi::default(),
@@ -136,7 +139,14 @@ impl Material {
         }
         match at {
             Front::Graph(id) => {
-                self.preview.settle_ours();
+                let source = cx.app.shader_graphs.get(id).ok().and_then(|g| g.source.as_ref())
+                    .filter(|(map, _)| *map == cx.app.art_map()).map(|(_, tag)| *tag);
+                if let Some(tag) = source {
+                    self.disc.open(cx.app, tag);
+                    self.preview.settle(cx.app, &mut self.disc, tag);
+                } else {
+                    self.preview.settle_ours();
+                }
                 if cx.app.shader_graphs.compare.as_ref().is_some_and(|(graph, _, _)| *graph == id)
                     && let Some((_, map, tag)) = cx.app.shader_graphs.compare.take()
                     && map == cx.app.art_map()
@@ -145,6 +155,7 @@ impl Material {
                 }
                 if self.preview.playing { self.preview.seconds += cx.ui.io().delta_time(); }
                 let sheet = self.sheets.entry(id).or_insert_with(Sheet::new);
+                sheet.begun |= source.is_some();
                 sheet.settle(cx.ui);
                 sheet.follow(cx.app, id, cx.ui.time());
                 if let Some(node) = sheet.reveal_limit.take() {
@@ -172,6 +183,7 @@ impl Material {
                 if let Some(entry) = entry {
                     let st = &mut cx.studio.tags;
                     st.begin(cx.app, &entry);
+                    self.beside.sync(cx, &entry);
                 }
                 if other && self.curve {
                     cx.studio.tags.panel.close_curve();
@@ -257,7 +269,7 @@ impl Material {
     fn disc_tools(&mut self, cx: &mut Cx<'_, '_>, id: TagId) {
         let ui = cx.ui;
         const VIEWS: [(&str, &str); 2] = [
-            ("Graph", "What reads what, as nodes"),
+            ("Graph", "Edit a graph of this material. It saves separately and runs in the Studio preview"),
             ("Form", "Its pictures, colours and numbers"),
         ];
         const IDS: [&str; 2] = ["material-view-1", "material-view-0"];
@@ -278,8 +290,18 @@ impl Material {
                     tag::reach::draw(ui, cx.app, &mut cx.studio.tags, id, size::MATERIAL_SCOPE, Bound::None, cx.actions);
                     bar::next(ui);
                 }
-                if let Some(n) = bar::centred(ui, size::field(), || tabs::named(ui, "material-view", &IDS, &VIEWS, usize::from(!self.disc_as_nodes))) {
-                    self.disc_as_nodes = n == 0;
+                let why = self.disc.doc.as_ref().and_then(|d| d.as_ref().err()).map(String::as_str);
+                let pick = bar::centred(ui, size::field(), || {
+                    tabs::named_choices(ui, "material-view", &IDS, &VIEWS, &[why, None], if self.disc_as_nodes { usize::MAX } else { 1 }, None)
+                });
+                if pick == Some(0) {
+                    self.graph_as_form = false;
+                    let source = (cx.app.art_map(), id);
+                    let graph = cx.app.shader_graphs.all().iter().rev().find(|g| g.source.as_ref() == Some(&source));
+                    let action = graph.map_or(Action::Material(MaterialAction::MakeGraph(id)), |g| Action::OpenDoc(Doc::Material(g.id)));
+                    cx.actions.push(action);
+                } else if pick == Some(1) {
+                    self.disc_as_nodes = false;
                 }
             }
         });
@@ -387,6 +409,7 @@ impl Screen for Material {
                 if self.curve {
                     panes.push(Pane::new("curve", "Curve", Icon::Curve, Place::Below));
                 }
+                panes.extend(tag::side::panes(SHAD, false).into_iter().filter(|p| matches!(p.id, "changes" | "used-by" | "history")));
                 // Behind the preview: few read it, so it takes no room.
                 panes.push(Pane::new("code", "Code", Icon::Text, Place::Right));
                 panes
@@ -395,6 +418,9 @@ impl Screen for Material {
     }
 
     fn note(&self, app: &App, id: &str) -> Option<String> {
+        if matches!(front(app, app.front_page()), Some(Front::Disc(_))) {
+            return self.beside.note(id);
+        }
         let sheet = self.sheet(app).filter(|_| id == "problems")?;
         (!sheet.wrong.is_empty()).then(|| sheet.wrong.len().to_string())
     }
@@ -438,8 +464,13 @@ impl Screen for Material {
             Some(Front::Disc(tag)) => match pane {
                 "preview" => {
                     let identity = cx.app.page_key(cx.page);
-                    self.preview.with_restart(cx, &identity, |preview, cx| preview.disc(cx, tag, &mut self.disc));
+                    self.preview.with_restart(cx, &identity, |preview, cx| preview.disc(cx, tag, &mut self.disc, &mut self.disc_as_nodes));
                 },
+                "changes" | "used-by" | "history" => {
+                    if let Some(entry) = cx.app.shown_tags().tag(tag).cloned() {
+                        self.beside.draw(pane, cx, &entry);
+                    }
+                }
                 "curve" => inset(cx, "curve", |cx| {
                     fields::curve::panel(cx.ui, cx.app.shown_tags(), &mut cx.studio.tags.panel, cx.actions);
                 }),
@@ -524,6 +555,9 @@ impl Screen for Material {
                 if errors > 0 {
                     cells.push(Cell { id: "problems", words: frame::plural(errors, "error", "errors"), does: "Shows what is wrong with the material", acts: true });
                 }
+                if let Some(part) = self.preview.selected_part() {
+                    cells.push(Cell { id: "part", words: format!("On the {part} only"), does: "Only this part wears the material in the preview", acts: false });
+                }
                 let hint = self.hint.clone()
                     .or_else(|| sheet.and_then(Sheet::picture_problem_status))
                     .unwrap_or_else(|| if self.preview_above_graph {
@@ -556,7 +590,6 @@ mod tests {
     use shader_edit::graph::Kind;
 
     use super::*;
-    use crate::app::material::MaterialAction;
     use crate::headless::{Headless, ONE_CONTEXT};
     use crate::script::{Button as Mouse, Step};
 

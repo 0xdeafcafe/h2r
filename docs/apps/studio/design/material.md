@@ -15,11 +15,13 @@ Switch: none.
               | Problems, when there are findings   | values, Pulse, limits
 ```
 
-**Graph** is for our own materials. A material from the disc opens as a
-**Form** with its pictures, colours and numbers by name, or as nodes to read.
-Right-click its preview for **Fields**, **Bytes** or **Make it a graph**.
-The latter builds the nodes that match it and says what it can't match. **Edits apply to** is on a disc material only: one of our own has one
-place to go.
+A disc material opens as a **Form** with tag Changes, Used by and History.
+**Graph** opens an editable copy alongside it and returns to that copy while
+it stays open in the same level. The copy starts on an object that wears
+the original. It saves as a separate material. **Edits apply to** belongs
+to the original tag. Right-click its preview for **Fields**, **Bytes**,
+**Show dependencies** (the disc passes and slots) or **Make it a graph**
+(a fresh copy). The copy lists what the conversion leaves out.
 
 **Make a new one based on this...** and **Update this one...** open the
 [Make page](../asset-makers.md#the-make-page) for the material. The disc preview's
@@ -125,7 +127,9 @@ points high, around the preview time. Pick a point on it to pause both pictures
 at that time. The reading below the trace gives the time and output value.
 Start displays the phase as a percentage of one cycle. A wired input may
 vary by pixel and has no single reading.
-Applying a graph in the game needs the [game binding](../engine-needs.md).
+The part list selects which parts wear the graph in Studio. In the game
+and Changed by stay off because applying a graph in the game needs the
+[game binding](../engine-needs.md).
 
 The pane lines up its setting names and fields in two columns.
 
