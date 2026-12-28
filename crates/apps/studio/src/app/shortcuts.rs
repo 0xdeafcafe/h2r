@@ -74,10 +74,12 @@ pub enum Context {
     Package,
     /// The package's repository dialog.
     Versions,
+    ExportLevel,
     /// The History screen: everything that was done.
     History,
     /// The Make page: pictures like another, and from code.
     Maker,
+    Extract,
     /// The Captures screen: its library, and a screenshot of it.
     Captures,
     /// A film of the Captures screen: its picture and its timeline.
@@ -119,7 +121,7 @@ pub enum Context {
 
 impl Context {
     /// The cheat sheet's order.
-    pub const ALL: [Context; 51] = [
+    pub const ALL: [Context; 53] = [
         Context::Global,
         Context::Home,
         Context::Guide,
@@ -150,8 +152,10 @@ impl Context {
         Context::Sound,
         Context::Package,
         Context::Versions,
+        Context::ExportLevel,
         Context::History,
         Context::Maker,
+        Context::Extract,
         Context::Captures,
         Context::Film,
         Context::Playlists,
@@ -200,8 +204,10 @@ impl Context {
             | Context::Sound
             | Context::Package
             | Context::Versions
+            | Context::ExportLevel
             | Context::History
             | Context::Maker
+            | Context::Extract
             | Context::Captures
             | Context::Film
             | Context::Playlists
@@ -277,8 +283,10 @@ impl Context {
             Context::Sound => "sound",
             Context::Package => "package",
             Context::Versions => "versions",
+            Context::ExportLevel => "export-level",
             Context::History => "history",
             Context::Maker => "make",
+            Context::Extract => "extract",
             Context::Captures => "captures",
             Context::Film => "film",
             Context::Playlists => "playlists",
@@ -334,8 +342,10 @@ impl Context {
             Context::Sound => "Sound",
             Context::Package => "Package",
             Context::Versions => "Keep in Git",
+            Context::ExportLevel => "Export level",
             Context::History => "History",
             Context::Maker => "Make",
+            Context::Extract => "Extract",
             Context::Captures => "Captures",
             Context::Film => "Film",
             Context::Playlists => "Playlists",
@@ -1138,6 +1148,15 @@ pub const TABLE: &[Shortcut] = &[
     panel(key("Backspace"), X::Profiler, "Delete the focused recording or remove an external file from the list"),
     // The Package screen (`ui::screens::package`).
     over(panel(cmd("Enter"), X::Package, "Send the package to a game")),
+    panel(key("5"), X::Package, "Review sharing on Live"),
+    panel(key("U"), X::Package, "Undo an edit in AI notes"),
+    panel(key("G"), X::Package, "Next kind of change"),
+    panel(key("T"), X::Package, "Switch between the model and the texture"),
+    panel(key("="), X::Package, "Zoom in on the comparison"),
+    panel(key("-"), X::Package, "Zoom out of the comparison"),
+    panel(key("0"), X::Package, "Fit both pictures"),
+    panel(key("B"), X::Package, "Cycle between line, side by side and blink"),
+    panel(key("L"), X::Package, "Switch between pictures and a list"),
     panel(key("4"), X::Package, "What the package is made of"),
     panel(key("Up"), X::Package, "The change above"),
     panel(key("Down"), X::Package, "The change below"),
@@ -1146,16 +1165,24 @@ pub const TABLE: &[Shortcut] = &[
     panel(shift("Up"), X::Package, "Pick up to the change above"),
     panel(shift("Down"), X::Package, "Pick down to the change below"),
     panel(cmd("A"), X::Package, "Pick every change shown"),
-    panel(key("Enter"), X::Package, "Open the change where it is edited"),
+    panel(key("Enter"), X::Package, "Open the change or move the dropped selection"),
     panel(key("M"), X::Package, "Move the changes picked to another package"),
     panel(key("O"), X::Package, "Turn the changes picked on or off"),
     over(panel(key("Delete"), X::Package, "Take the changes or the item picked out")),
-    panel(key("Escape"), X::Package, "Pick no change"),
+    panel(key("Escape"), X::Package, "Pick no change or cancel a drop"),
     panel(key("1"), X::Package, "What the package changes"),
     panel(key("2"), X::Package, "The package's history"),
     panel(key("3"), X::Package, "The levels the package reaches"),
     panel(alt("Up"), X::Package, "Load the package earlier"),
     panel(alt("Down"), X::Package, "Load the package later"),
+    // Both targets use the same dialog.
+    panel(key("Tab"), X::ExportLevel, "The next export control"),
+    panel(shift("Tab"), X::ExportLevel, "The previous export control"),
+    panel(key("Left"), X::ExportLevel, "Choose this game or fold a checklist group"),
+    panel(key("Right"), X::ExportLevel, "Choose Original Xbox or open a checklist group"),
+    over(panel(key("Space"), X::ExportLevel, "Switch target, toggle a group or press the focused button")),
+    panel(key("Enter"), X::ExportLevel, "Choose where to save or show what has to change"),
+    panel(key("Escape"), X::ExportLevel, "Leave Export without saving"),
     // The package's repository dialog.
     panel(key("Up"), X::Versions, "The file above"),
     panel(key("Down"), X::Versions, "The file below"),
@@ -1171,6 +1198,9 @@ pub const TABLE: &[Shortcut] = &[
     panel(key("Down"), X::History, "The entry below"),
     panel(key("Left"), X::History, "See more of how it is"),
     panel(key("Right"), X::History, "See more of how it was"),
+    panel(key("="), X::History, "Zoom in on the picture"),
+    panel(key("-"), X::History, "Zoom out of the picture"),
+    panel(key("0"), X::History, "Fit the picture"),
     panel(key("1"), X::History, "Before and after, with a line to drag"),
     panel(key("2"), X::History, "Before and after, side by side"),
     panel(key("3"), X::History, "Before and after, one after the other"),
@@ -1185,9 +1215,10 @@ pub const TABLE: &[Shortcut] = &[
     // The Make page (`ui::screens::maker`).
     panel(key("1"), X::Maker, "Like another or From references"),
     panel(key("2"), X::Maker, "A picture or a sound from code"),
+    panel(key("3"), X::Maker, "Preview a picture from a file"),
     over(panel(cmd("Enter"), X::Maker, "Make them, or run the script")),
     panel(cmd("V"), X::Maker, "Paste a reference picture"),
-    panel(key("Enter"), X::Maker, "Use the focused picture or control"),
+    panel(key("Enter"), X::Maker, "Choose a kind or use the focused picture or control"),
     panel(key("Delete"), X::Maker, "Remove the focused reference picture"),
     panel(shift("F10"), X::Maker, "Open a reference picture's menu"),
     over(panel(key("Space"), X::Maker, "Hold to see the picture before the change")),
@@ -1196,8 +1227,8 @@ pub const TABLE: &[Shortcut] = &[
     panel(key("M"), X::Maker, "Use the picked result as a reference"),
     panel(key("X"), X::Maker, "Stop making pictures"),
     panel(key("Tab"), X::Maker, "Reach picture parts, references, destination and program"),
-    panel(key("Up"), X::Maker, "Turn the model up"),
-    panel(key("Down"), X::Maker, "Turn the model down"),
+    panel(key("Up"), X::Maker, "Previous kind or turn the model up"),
+    panel(key("Down"), X::Maker, "Next kind or turn the model down"),
     panel(key("="), X::Maker, "Zoom in"),
     panel(key("-"), X::Maker, "Zoom out"),
     panel(key("Left"), X::Maker, "The picture before"),
@@ -1205,8 +1236,28 @@ pub const TABLE: &[Shortcut] = &[
     panel(key("K"), X::Maker, "Keep what was made"),
     panel(key("O"), X::Maker, "Open what was made"),
     panel(key("R"), X::Maker, "Compare again, or have the assistant write it"),
+    panel(key("1"), X::Extract, "See the picked tags"),
+    panel(key("2"), X::Extract, "See the files written"),
+    panel(key("F"), X::Extract, "Find a tag to extract"),
+    panel(key("K"), X::Extract, "Next kind of tag"),
+    panel(key("A"), X::Extract, "Pick the tags shown"),
+    panel(key("X"), X::Extract, "Clear the picked tags"),
+    panel(key("Space"), X::Extract, "Pick or release this tag"),
+    panel(key("Up"), X::Extract, "Previous tag"),
+    panel(key("Down"), X::Extract, "Next tag"),
+    panel(shift("Space"), X::Extract, "Pick the range to this tag"),
+    panel(key("Home"), X::Extract, "First visible tag"),
+    panel(key("End"), X::Extract, "Last visible tag"),
+    panel(key("PageUp"), X::Extract, "A page of tags up"),
+    panel(key("PageDown"), X::Extract, "A page of tags down"),
+    panel(key("Delete"), X::Extract, "Remove this tag from Picked"),
+    panel(key("E"), X::Extract, "Extract the picked tags"),
+    panel(key("O"), X::Extract, "Choose the destination"),
+    panel(key("R"), X::Extract, "Show the folder for this view"),
     // The Captures screen (`ui::screens::captures`): the library, and a
     // screenshot that is open.
+    panel(key("B"), X::Captures, "Back to all captures"),
+    panel(key("B"), X::Film, "Back to all captures"),
     panel(key("Left"), X::Captures, "The capture before"),
     panel(key("Right"), X::Captures, "The capture after"),
     panel(key("Up"), X::Captures, "The row of captures above"),
@@ -1232,6 +1283,8 @@ pub const TABLE: &[Shortcut] = &[
     panel(key("="), X::Film, "Play it faster"),
     panel(key("I"), X::Film, "A clip starts here"),
     panel(key("O"), X::Film, "The clip ends here"),
+    panel(key("T"), X::Film, "Stop the film"),
+    panel(key("X"), X::Film, "Clear the clip marks"),
     panel(key("C"), X::Film, "Save the clip that is marked"),
     panel(key("P"), X::Film, "Take a picture of the film"),
     panel(key("1"), X::Film, "Go where you like in the film"),

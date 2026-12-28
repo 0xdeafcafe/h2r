@@ -388,7 +388,7 @@ In the window `shell.capture` waits for the window to draw three frames after th
 | Method | Does |
 |---|---|
 | `shell.dialogs` | every dialog and picker with whether it is open: `{dialogs: [{id, label, about, open, window}]}`. The ids are `play-setup`, `command-bar`, `new-map`, `imports` (the Games page, open while it is in front), `new-tag`, `bring`; the tools, each a page of the strip that its id opens and closes (`new-asset`, `make`, `history`, `clouds`, `shortcuts`, `generate-lightmaps`, open while their tab is in the strip, [frame.md](../frame.md#tool-pages)); and `scenarios` (Open), `open-package` (Open on Packages) and `about` ([About](../native-menu.md#about)). Only About requires a window |
-| `shell.dialog {id, open?, fields?}` | opens (`open` true, the default) or closes a dialog, as its menu item and its Cancel do (`app/dialogs.rs`). `new-map` takes `fields` `{name?, kind?, starter?, replace?}` (`kind` multiplayer or campaign, `starter` a `map.templates` name). `map.new` runs the build. `scenarios` and `open-package` accept `fields` with a text `query` and queue the picker for the next frame, including `shell.capture`. An unknown id is `INVALID_PARAMS` naming every id. Answers `{id, open, queued}` |
+| `shell.dialog {id, open?, fields?}` | opens (`open` true, the default) or closes a dialog, as its menu item and its Cancel do (`app/dialogs.rs`). `new-map` takes `fields` `{name?, kind?, starter?, replace?}` (`kind` multiplayer or campaign, `starter` a `map.templates` name). `map.new` runs the build. `export-level` takes `fields.target` (`this` by default or `xbox`) and opens the preview without saving. With the Xbox target open, `map.check` returns the finished checklist. `scenarios` and `open-package` accept `fields` with a text `query` and queue the picker for the next frame, including `shell.capture`. An unknown id is `INVALID_PARAMS` naming every id. Answers `{id, open, queued}` |
 
 For **Bring into**, use `shell.dialog` with
 `{"id":"bring","fields":{"tag":"weap:objects\\weapons\\rifle\\battle_rifle\\battle_rifle","text":"coagulation","count":true}}`.
@@ -803,7 +803,7 @@ level, or the map the Tags tool browses.
 | Method | Params | Result |
 |---|---|---|
 | `extract.plan` | `{tags?, query?, kinds?, out?, options?}` | `{out, options, items: [{tag, kind, files, notes}], skipped: [{tag, why}], files}`. Writes nothing |
-| `extract.run` | `extract.plan`'s, and `wait?` (default `true`) | `{out, written: [{tag, kind, files, notes, error}], skipped, files, failed}`: every file is on disk before the answer. `wait: false` starts the window's run instead (a tag a frame, a structure on a thread, progress in the footer's activity) and answers `{out, started}`; `REFUSED` while a run is under way |
+| `extract.run` | `extract.plan`'s, `wait?` (default `true`) and `show?` (default `false`, open Written with this run's selection, options and destination) | `{out, written: [{tag, kind, files, notes, error}], skipped, files, failed}`: every file is on disk before the answer. `wait: false` starts the window's run instead (a tag a frame, a structure on a thread, progress in the footer's activity) and answers `{out, started}`; `REFUSED` while a run is under way |
 
 - **Picking.** `tags` lists names as the Tags tool writes them
   (`snd!:objects\weapons\rifle\fire`), bare paths or ids. Without

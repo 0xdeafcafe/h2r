@@ -30,6 +30,7 @@ pub const DIALOGS: &[DialogInfo] = &[
     DialogInfo { id: "play-setup", label: "Play setup", about: "Choose the level's sandbox and starting loadout", window: false },
     DialogInfo { id: "command-bar", label: "Command pane", about: "Search commands and destinations without running a result", window: false },
     DialogInfo { id: "new-map", label: "New", about: "New with Level selected. Choose a starter, name and game types", window: false },
+    DialogInfo { id: "export-level", label: "Export level", about: "Choose this game or check the original Xbox file without saving", window: false },
     DialogInfo { id: "new-asset", label: "New asset", about: "The New picture page: paint one, bring one in or have one made, and keep it in a package", window: false },
     DialogInfo { id: "imports", label: "Games", about: "The Games page: every disc and folder of maps, its conversion, what failed and what was left out", window: false },
     DialogInfo { id: "new-tag", label: "New tag", about: "Make a tag in a package", window: false },
@@ -120,6 +121,7 @@ impl App {
     pub fn dialog_open(&self, id: &str) -> bool {
         match id {
             "new-map" => self.dialogs.new_map.is_some(),
+            "export-level" => self.xbox.asks,
             "imports" => self.imports_visible(),
             "git" => self.link_page_open(super::shell::LinkPage::History),
             "new-tag" => self.edits.new_tag.is_some(),
@@ -157,13 +159,38 @@ impl App {
             let ids: Vec<&str> = DIALOGS.iter().map(|d| d.id).collect();
             DialogError::Unknown(format!("no dialog {id:?}: the dialogs are {}", ids.join(", ")))
         })?;
-        if !fields.is_null() && !matches!(info.id, "new-map" | "command-bar" | "bring" | "scenarios" | "open-package") {
+        if !fields.is_null() && !matches!(info.id, "new-map" | "export-level" | "command-bar" | "bring" | "scenarios" | "open-package") {
             return Err(DialogError::Invalid(format!("the {} dialog takes no fields", info.label)));
         }
         if info.window && !window {
             return Err(DialogError::Refused(format!("{} is drawn by the ick window", info.label)));
         }
         match (info.id, open) {
+            ("export-level", _) => {
+                let target = match fields {
+                    Value::Null => "this",
+                    Value::Object(map) if map.is_empty() => "this",
+                    Value::Object(map) if map.len() == 1 => map.get("target").and_then(Value::as_str).unwrap_or(""),
+                    _ => "",
+                };
+                if !matches!(target, "this" | "xbox") {
+                    return Err(DialogError::Invalid("Export level takes only target, either this or xbox".into()));
+                }
+                if !open {
+                    if self.xbox.asks {
+                        self.leave_xbox_export();
+                    }
+                } else if target == "xbox" {
+                    if let Some(why) = self.xbox_export_off() {
+                        return Err(DialogError::Refused(why.into()));
+                    }
+                    self.ask_xbox_export();
+                } else if self.session.is_open() {
+                    self.ask_game_export();
+                } else {
+                    return Err(DialogError::Refused("Open a level first".into()));
+                }
+            }
             ("play-setup", true) if self.session.map_name().is_none() => {
                 return Err(DialogError::Refused("Open a map first".into()));
             }

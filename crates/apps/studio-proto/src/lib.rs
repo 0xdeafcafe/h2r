@@ -277,6 +277,7 @@ pub mod method {
     pub const CHANGE_ROWS: &str = "change.rows";
     pub const CHANGE_MOVE: &str = "change.move";
     pub const CHANGE_PAGE: &str = "change.page";
+    pub const CHANGE_TIMELINE: &str = "change.timeline";
     pub const CHANGE_DISC: &str = "change.disc";
     // A package's journal: its changes, named, renamed and reverted
     // (api/changes.rs; docs/tools/workspace/package-journal.md).
@@ -1379,6 +1380,7 @@ pub mod method {
     pub const IMAGE_STOP: &str = "image.stop";
     pub const IMAGE_REFIT: &str = "image.refit";
     // Asset makers (docs/apps/studio/asset-makers.md; api/asset_maker.rs).
+    pub const MAKE_STAGE: &str = "make.stage";
     pub const MAKE_KINDS: &str = "make.kinds";
     pub const MAKE_PICTURE_OPEN: &str = "make.picture.open";
     pub const MAKE_PICTURE_DRAFT: &str = "make.picture.draft";

@@ -1220,7 +1220,7 @@ impl WebStudio {
         if MenuRow::new(&format!("{} Save into the package", icon::SAVE), "Save into the package").icon(Icon::Save).key(map_key.map_or(Bound::None, |_| Bound::Shell(Shortcut::Save))).off(no_edits).show(ui) {
             self.save_map();
         }
-        if menu_item(ui, "Save patched copy", None, false, no_map) {
+        if menu_item(ui, "Save patched copy", None, false, no_map) && !self.editor.offer_level_copy() {
             self.save();
         }
         let structure_off = no_map.or_else(|| self.editor.structure_export_off())

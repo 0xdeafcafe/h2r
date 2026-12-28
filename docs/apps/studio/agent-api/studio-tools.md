@@ -154,7 +154,11 @@ works beside it, so there it edits what is open.
 
 `history` with do `offer` puts the set up as a `change_set` review, and a
 second offer takes the place of the first. Studio compares it again whenever
-something is edited (`copy.read`).
+something is edited (`copy.read`). In Review, each clash shows the original
+value above **Keep mine** and **Take the change**. Pick a side by clicking
+or by pressing Return on it. The selected side controls what Accept does.
+The level stays as it is until then. Moved and refused entries explain why
+they stay out. The remaining fields and outcomes share a table.
 
 | `stands` | When | Accept |
 |---|---|---|

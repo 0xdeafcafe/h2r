@@ -309,6 +309,7 @@ paint.
 | State | Shows |
 |---|---|
 | New | Paint it, start from one in the game, bring one in, have one made |
+| File preview | Fit, zoom and compare Colour with Alpha. Check the name, use and package in Properties. **Keep and open** writes the previewed pixels. **Back** leaves them out |
 | Loading | The smallest copy at once, sharper as it comes |
 | Many in one | A row of small pictures under the options bar: one for each frame, side or slice |
 | Paint on its way to a paired game | "Sending 300 KB to the game" in the status bar, in the place of how the game takes edits |

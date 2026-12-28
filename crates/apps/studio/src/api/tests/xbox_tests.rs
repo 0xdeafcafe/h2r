@@ -13,6 +13,30 @@ fn retail(t: &Temp) -> App {
 }
 
 #[test]
+fn opening_export_for_a_capture_never_writes_or_changes_the_play_target() {
+    let t = Temp::new("export-level-dialog");
+    let mut app = retail(&t);
+    let mut api = Api::new();
+    let play = app.plays_as();
+    let shown = call(&mut api, &mut app, m::SHELL_DIALOG, json!({"id":"export-level"}));
+    assert_eq!(shown["open"], true);
+    assert!(app.xbox.this_game);
+    let path = t.path("unexpected.map");
+    let write = json!({"id":"export-level","fields":{"target":"xbox","path":path}});
+    assert_eq!(code_of(api.call(&mut app, m::SHELL_DIALOG, write)), code::INVALID_PARAMS);
+    assert!(app.xbox.this_game);
+    call(&mut api, &mut app, m::SHELL_DIALOG, json!({"id":"export-level","fields":{"target":"xbox"}}));
+    assert!(!app.xbox.this_game);
+    let result = call(&mut api, &mut app, m::MAP_CHECK, json!({"target":"xbox"}));
+    assert_eq!(result["fits"], true);
+    assert!(app.dialog_open("export-level"));
+    let closed = call(&mut api, &mut app, m::SHELL_DIALOG, json!({"id":"export-level","open":false}));
+    assert_eq!(closed["open"], false);
+    assert_eq!(app.plays_as(), play);
+    assert!(!path.exists() && !app.is_dirty());
+}
+
+#[test]
 fn export_keeps_the_xbox_check_across_destination_switches_and_opens_it_in_problems() {
     use crate::headless::{Headless, ONE_CONTEXT};
     use crate::script::{Button, Step};
@@ -35,6 +59,7 @@ fn export_keeps_the_xbox_check_across_destination_switches_and_opens_it_in_probl
     settle(&mut h, &mut app);
     assert!(app.xbox.asks && h.scene.find("###xbox-problems").is_err());
     h.step(&mut app, &click("###export-target-1")).unwrap();
+    app.wait_xbox();
     settle(&mut h, &mut app);
     h.step(&mut app, &click("###xbox-problems")).unwrap();
     assert!(app.xbox_watched() && !app.xbox.asks);

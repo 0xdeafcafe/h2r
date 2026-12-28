@@ -1,7 +1,7 @@
 //! A package's own page (docs/apps/studio/design/package.md) in every state,
 //! at 1440x900 and 1000x700, each one PNG in `<temp>/studio-package-shots/`:
 //! `page-<state>-<w>.png`. What it changes is invented
-//! (`ui::screens::history::sample::holds`). Each is checked for what
+//! (`ui::past_sample::holds`). Each is checked for what
 //! overlaps, is cut or is out of reach.
 use super::narrow_pages::checked_to;
 use super::package_shots::{changes_app, click, dirty, open_weapon, shots, weapon_app};
@@ -58,6 +58,7 @@ fn state(name: &str, package: &str, parts: &[&str], also: impl Fn(&mut Headless,
         app.dispatch(Action::OpenAsset { asset: format!("package:{package}"), map: None });
         h.frames(&mut app, 4).unwrap();
         also(&mut h, &mut app);
+        h.frames(&mut app, 3).unwrap();
         look(&mut h, &mut app, name, parts);
     }
 }
@@ -109,7 +110,7 @@ fn a_level_a_model_a_picture_a_sound_and_a_script_before_and_after() {
 
 #[test]
 fn several_picked_and_the_question_of_where_they_go() {
-    state("move", SHOWN, &["##changes-move-ok"], |h, app| {
+    state("move", SHOWN, &["win:###changes-moving", "###changes-moving>##changes-move-ok"], |h, app| {
         for n in [3, 4] {
             let keys = app.past.holds.things()[n].keys.clone();
             app.changes_page.pick_set_also(&keys);

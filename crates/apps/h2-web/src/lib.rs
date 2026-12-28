@@ -463,6 +463,12 @@ mod editor {
                 Some(written) => written?,
                 None => ranges::save_patched(&mut map, &ranges::decode_patches(patches)?, &mut out)?,
             };
+            #[cfg(feature = "maps")]
+            content::disc_mark::check(
+                std::path::Path::new(&path).file_name().and_then(|name| name.to_str()).unwrap_or("The map"),
+                out.get_ref(),
+                content::disc_mark::Way::Export,
+            ).map_err(|why| why.to_string())?;
             SAVED.with_borrow_mut(|s| *s = out.into_inner());
             Ok(serde_json::json!({ "bytes": n }))
         })())

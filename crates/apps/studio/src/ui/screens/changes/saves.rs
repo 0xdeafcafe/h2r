@@ -61,6 +61,7 @@ pub(in crate::ui::screens) struct Saves {
     groups: Vec<Group<String>>,
     of: Option<Of>,
     sort: Sort,
+    sought: u64,
     did: Did,
 }
 
@@ -178,6 +179,9 @@ impl Saves {
                 let tip = Tip::new("Find a save", "Finds a save by name, author, level or changed field");
                 search(ui, "history-saves-find", tip, "Find a save", &mut cx.app.changes_page.find, 180.0);
                 finding = ui.is_item_active();
+                if (finding || ui.is_item_deactivated()) && ui.is_key_pressed_with_repeat(K::Escape, false) {
+                    interact::consume_escape();
+                }
             }),
         });
         ui.set_cursor_screen_pos([x, y + size::toolbar()]);
@@ -225,7 +229,7 @@ impl Saves {
             }
             let tip = Tip::new("Name", "F2 renames the picked save. Return keeps it and Escape cancels");
             let width = size::FORM_W.min(ui.content_region_avail()[0]);
-            let field = TextField::new("history-save-name", tip, "Name", width).select_all();
+            let field = TextField::new("history-save-name", tip, "Name", width);
             if name.field_checked(ui, field, true, |words| cx.app.change_rename(package, &c.id, words).map(drop)).is_some() {
                 self.name = None;
             } else if rename::focused(ui) {
@@ -263,6 +267,9 @@ impl Saves {
         let all = cx.app.changes_history();
         let now = dates::now_ms();
         let page = &cx.app.changes_page;
+        if std::mem::replace(&mut self.sought, page.sought) != page.sought {
+            self.go();
+        }
         let of = (Arc::clone(&all), page.find.clone(), page.by, self.sort, dates::date_line(now).split(',').next().unwrap_or_default().to_owned());
         let same = |was: &Of| Arc::ptr_eq(&was.0, &of.0) && (&was.1, was.2, was.3, &was.4) == (&of.1, of.2, of.3, &of.4);
         if !self.of.as_ref().is_some_and(same) {

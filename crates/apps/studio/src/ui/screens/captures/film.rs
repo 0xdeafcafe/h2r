@@ -165,7 +165,9 @@ impl Film {
     fn camera(&mut self, app: &mut App, f: &FilmRow, mode: CameraMode, who: Option<String>) {
         if Now::of(app, f).live {
             let who = who.or_else(|| watched(app, f));
-            app.film_op(FilmOp::Camera(CameraRequest::mode(mode, who.filter(|_| mode != CameraMode::Free))));
+            if mode == CameraMode::Free || who.is_some() {
+                app.film_op(FilmOp::Camera(CameraRequest::mode(mode, who.filter(|_| mode != CameraMode::Free))));
+            }
         }
     }
 
@@ -258,6 +260,12 @@ impl Film {
             if pressed(ui, key) {
                 self.camera(cx.app, f, camera.0, None);
             }
+        }
+        if pressed(ui, K::T) && cx.app.films.plays(&f.path) {
+            cx.app.film_op(FilmOp::Close);
+        }
+        if pressed(ui, K::X) {
+            self.mark = None;
         }
         if pressed(ui, K::C) {
             self.save(cx.app, f);
@@ -361,12 +369,14 @@ impl Film {
 
     /// The bar over the picture: watch it, who is watched, a picture of it.
     pub(super) fn tools(&mut self, cx: &mut Cx<'_, '_>, f: &FilmRow) {
-        bar::tools(cx.ui, "captures-film-more", cx.room[0], size::TOOL, |end, _| match end {
+        let ui = cx.ui;
+        let off = (!Now::of(cx.app, f).live).then_some(NOT_PLAYING);
+        let take = Button::new("captures-take", "Take a picture", "Keeps this frame with the level and camera")
+            .icon(Icon::Camera).key(Bound::Panel("Take a picture of the film")).off(off);
+        bar::tools(ui, "captures-film-more", cx.room[0], take.natural(ui), |end, _| match end {
             bar::End::Left => self.left(cx, f),
             bar::End::Right => {
-                let off = (!Now::of(cx.app, f).live).then_some(NOT_PLAYING);
-                let take = Tool::new("captures-take", Icon::Camera, "Take a picture", "Keeps the film as it is on the screen, with its level and camera");
-                if take.key(Bound::Panel("Take a picture of the film")).off(off).show(cx.ui) {
+                if take.show(ui) {
                     cx.app.film_op(FilmOp::Screenshot);
                 }
             }
@@ -375,32 +385,29 @@ impl Film {
 
     fn left(&mut self, cx: &mut Cx<'_, '_>, f: &FilmRow) {
         let ui = cx.ui;
-        if Tool::new("captures-all", Icon::Back, "All captures", "Goes back to every film, screenshot and clip").show(ui) {
-            cx.actions.push(Action::OpenFilms);
-        }
-        bar::gap(ui);
         if cx.app.films.plays(&f.path) {
-            if Tool::new("captures-stop", Icon::Stop, "Stop the film", "Closes the game that plays it").show(ui) {
+            if Tool::new("captures-stop", Icon::Stop, "Stop the film", "Closes the game that plays it").key(Bound::Panel("Stop the film")).show(ui) {
                 cx.app.film_op(FilmOp::Close);
             }
-        } else {
-            let watch = Tool::new("captures-watch", Icon::Play, "Watch it", "Starts it in the game, on its own level");
-            if watch.off(play_off(cx.app, f)).show(ui) {
-                cx.actions.push(Action::OpenFilm(f.path.clone()));
-            }
+            bar::gap(ui);
         }
-        bar::gap(ui);
         let live = Now::of(cx.app, f).live;
         let mode = camera_of(cx.app);
         let on = CAMERAS.iter().position(|c| c.0 == mode).unwrap_or(1);
-        {
-            let _off = crate::ui::kit::touch::disabled::off(ui, (!live).then_some(NOT_PLAYING));
-            if let Some(n) = tabs::switch(ui, "captures-camera", &CAMERAS.map(|c| (c.1, c.2)), on) {
-                self.camera(cx.app, f, CAMERAS[n].0, None);
+        let names: Vec<&str> = f.players.iter().map(|p| p.name.as_str()).collect();
+        let camera_off = CAMERAS.map(|(mode, _, _)| {
+            if !live {
+                Some(NOT_PLAYING)
+            } else if mode != CameraMode::Free && names.is_empty() {
+                Some("The film does not say who played")
+            } else {
+                None
             }
+        });
+        if let Some(n) = tabs::segmented_all(ui, &CAMERAS.map(|c| c.1), &CAMERAS.map(|c| c.2), &camera_off, "captures-camera", on) {
+            self.camera(cx.app, f, CAMERAS[n].0, None);
         }
         bar::gap(ui);
-        let names: Vec<&str> = f.players.iter().map(|p| p.name.as_str()).collect();
         let who = watched(cx.app, f);
         let at = names.iter().position(|n| who.as_deref() == Some(*n)).unwrap_or(0);
         let off = if names.is_empty() { Some("The film does not say who played") } else { (!live).then_some(NOT_PLAYING) };
@@ -567,8 +574,8 @@ impl Film {
             return super::command::menu(cx, &key, &thing);
         }
         for (id, words, does, label, end) in [
-            ("captures-line-in", "A clip starts here", "Marks the start of a clip at the playhead", STARTS, 0),
-            ("captures-line-out", "It ends here", "Marks the end of a clip at the playhead", ENDS, 1),
+            ("captures-line-in", "Start here", "Marks the start of a clip at the playhead", STARTS, 0),
+            ("captures-line-out", "End here", "Marks the end of a clip at the playhead", ENDS, 1),
         ] {
             if MenuRow::new(id, words).does(does).key(Bound::Panel(label)).show(ui) {
                 self.mark_here(f, end);
@@ -578,7 +585,7 @@ impl Film {
         if save.off(self.save_off()).show(ui) {
             self.save(cx.app, f);
         }
-        if MenuRow::new("captures-line-clear", "Forget the marks").does("Nothing is marked any more").off(self.mark.is_none().then_some("Nothing is marked")).show(ui) {
+        if MenuRow::new("captures-line-clear", "Forget the marks").does("Nothing is marked any more").key(Bound::Panel("Clear the clip marks")).off(self.mark.is_none().then_some("Nothing is marked")).show(ui) {
             self.mark = None;
         }
         None
@@ -620,10 +627,10 @@ impl Film {
         }
         bar::gap(ui);
         for (id, icon, name, does, label, end) in [
-            ("captures-in", Icon::FadeIn, "A clip starts here", "Marks the start of a clip at the playhead", STARTS, 0),
-            ("captures-out", Icon::FadeOut, "It ends here", "Marks the end of a clip at the playhead", ENDS, 1),
+            ("captures-in", Icon::FadeIn, "Start here", "Marks the start of a clip at the playhead", STARTS, 0),
+            ("captures-out", Icon::FadeOut, "End here", "Marks the end of a clip at the playhead", ENDS, 1),
         ] {
-            if Tool::new(id, icon, name, does).key(Bound::Panel(label)).show(ui) {
+            if Button::new(id, name, does).icon(icon).key(Bound::Panel(label)).show(ui) {
                 self.mark_here(f, end);
             }
             bar::next(ui);

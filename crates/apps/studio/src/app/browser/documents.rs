@@ -493,6 +493,15 @@ impl App {
         self.pictures.came = Some((name, bytes));
     }
 
+    /// A drop uses the same byte and format checks as the browser picker.
+    pub(crate) fn drop_package_cover(&mut self, id: &str, name: &str, bytes: &[u8]) {
+        self.pictures = Pictures {
+            asked: Some(super::packages::picture_for(id)),
+            came: Some((name.to_owned(), bytes.to_vec())),
+        };
+        self.package_command(super::package_doc::method::PACKAGE_PICTURE, serde_json::json!({"id": id, "picked": true}));
+    }
+
     /// Whether a picture was picked for `id` that nothing took yet.
     pub(crate) fn picture_is_here(&self, id: &str) -> bool {
         self.pictures.asked.as_deref() == Some(id) && self.pictures.came.is_some()

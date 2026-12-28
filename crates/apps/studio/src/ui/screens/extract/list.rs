@@ -7,7 +7,6 @@ use map::TagId;
 
 use crate::app::App;
 use crate::app::extract::{Item, Kind, filter};
-use crate::ui::kit::bar;
 use crate::ui::kit::feedback;
 use crate::ui::kit::field::{Combo, search, seeking};
 use crate::ui::kit::form::band;
@@ -16,14 +15,15 @@ use crate::ui::kit::menu::{self, MenuRow};
 use crate::ui::kit::row::Row;
 use crate::ui::kit::selection::{self, Drag, Sweep};
 use crate::ui::kit::tips::{Bound, Tip};
-use crate::ui::kit::tokens::{size, space};
-use crate::ui::kit::touch::scroll;
+use crate::ui::kit::tokens::size;
+use crate::ui::kit::touch::{scroll, tight};
+use crate::ui::kit::{bar, focus, keys, words};
 use crate::ui::screens::changes::parts::Sight;
 use crate::ui::screens::parts::leaf;
 use crate::ui::shell::Cx;
 
 const KIND_W: f32 = 112.0;
-const FIND: &str = "Find a tag or a folder";
+const FIND: &str = "Find tags";
 
 pub(super) fn icon(kind: Kind) -> Icon {
     match kind {
@@ -63,6 +63,8 @@ pub(super) struct List {
     folded: Vec<Kind>,
     /// The tag pressed last: where Shift starts.
     last: Option<TagId>,
+    /// The row to focus on the next draw after a navigation key.
+    focus: Option<TagId>,
     sweep: Option<Drag<BTreeSet<TagId>>>,
 }
 
@@ -88,13 +90,19 @@ impl List {
             // A tag's number is another tag's in another map.
             if self.of.as_ref().is_some_and(|was| was.map != now.map) {
                 app.extract.picked.clear();
+                self.last = None;
             }
             app.extract.picked.retain(|t| self.at.contains_key(t));
             self.of = Some(now);
         }
+        self.filter(app, !same);
+    }
+
+    fn filter(&mut self, app: &App, reload: bool) {
         let now = &app.extract;
-        if !same || self.words != now.query || self.kinds != now.kinds {
+        if reload || self.words != now.query || self.kinds != now.kinds {
             self.sweep = None;
+            self.focus = None;
             self.words.clone_from(&now.query);
             self.kinds.clone_from(&now.kinds);
             self.shown = filter(self.all.clone(), &self.words, &self.kinds);
@@ -169,34 +177,42 @@ impl List {
     pub(super) fn draw(&mut self, cx: &mut Cx<'_, '_>, find: bool, view: super::View) {
         let ui = cx.ui;
         let [w, h] = cx.room;
-        bar::pane_tools(ui, w, KIND_W, |end| match end {
-            bar::End::Left => bar::centred(ui, size::SEARCH, || {
-                let tip = Tip::new(FIND, "By words of its path, so a folder is its words: weapons rifle")
-                    .key(Bound::Own("F"));
-                let room = (w - KIND_W - 2.0 * space::ICON - space::WORD).max(40.0);
-                let mut draw = || {
-                    search(ui, "extract-find", tip, FIND, &mut cx.app.extract.query, room);
-                };
-                if find {
-                    seeking(draw);
-                } else {
-                    draw();
-                }
-            }),
+        let [_, top] = ui.cursor_screen_pos();
+        bar::pane_bar(ui, "extract-filters", w, KIND_W, |end, room| match end {
+            bar::End::Left => {
+                bar::centred(ui, size::SEARCH, || {
+                    let tip = Tip::new(FIND, "Searches tag and folder names").key(Bound::Own("F"));
+                    let room = (room - bar::NEXT).max(1.0);
+                    let mut draw = || {
+                        search(ui, "extract-find", tip, FIND, &mut cx.app.extract.query, room);
+                    };
+                    if find {
+                        seeking(draw);
+                    } else {
+                        draw();
+                    }
+                });
+            }
             bar::End::Right => {
                 let words: Vec<&str> = std::iter::once("Every kind").chain(Kind::ALL.map(Kind::label)).collect();
                 let kinds = &mut cx.app.extract.kinds;
                 let on = match kinds.as_slice() {
+                    [] => 0,
                     [k] => *k as usize + 1,
-                    _ => 0,
+                    _ => words.len(),
                 };
-                let tip = Tip::new("Kind", "Lists one kind alone").key(Bound::Own("K"));
-                if let Some(n) = Combo::new("extract-kind", tip, words[on], KIND_W).bar().choose(ui, &words, on) {
+                let shown = words.get(on).copied().unwrap_or("Selected kinds");
+                let tip = Tip::new("Kind", "Choose a kind, or cycle through the kinds with K").key(Bound::Own("K"));
+                if let Some(n) = Combo::new("extract-kind", tip, shown, KIND_W).bar().choose(ui, &words, on) {
                     *kinds = n.checked_sub(1).map(|n| Kind::ALL[n]).into_iter().collect();
                 }
             }
         });
-        let room = [w, (h - size::PANE_TOOLS).max(1.0)];
+        self.filter(cx.app, false);
+        let picked: HashSet<_> = cx.app.extract.picked.iter().copied().collect();
+        let counts = format!("{} picked · {} shown", picked.len(), self.shown.len());
+        tight(ui, || words::readout(ui, &counts, None));
+        let room = [w, (h - (ui.cursor_screen_pos()[1] - top)).max(1.0)];
         if self.all.is_empty() {
             // Picked already gives the reason and the Choose a level action.
             if view == super::View::Written {
@@ -206,17 +222,20 @@ impl List {
             return;
         }
         if self.shown.is_empty() {
-            let act = Some(("Show them all", "Empties the search and lists every kind"));
-            let hint = "Its words are looked for in the tags' paths";
-            if feedback::empty(ui, "extract-none", Icon::Search, "No tag by that name", hint, act, room) {
+            let act = Some(("Clear filters", "Empties the search and lists every kind"));
+            let hint = "Try a different name or kind";
+            if feedback::empty(ui, "extract-none", Icon::Search, "No matching tags", hint, act, room) {
                 cx.app.extract.query.clear();
                 cx.app.extract.kinds.clear();
+                self.filter(cx.app, false);
             }
             return;
         }
-        let counts = self.picked(cx.app);
         let mut take = None;
         let mut boxed = None;
+        let mut focused_tag = None;
+        let focus_on = self.focus.take();
+        let row_h = size::row();
         scroll(ui, "##extract-tags", room, || {
             let sight = Sight::of(ui);
             let origin = ui.cursor_screen_pos();
@@ -229,14 +248,13 @@ impl List {
             let mut inside = Vec::new();
             for kind in Kind::ALL {
                 let of = self.shown.iter().filter(|i| i.kind == kind);
-                let count = of.clone().count();
+                let (count, checked) = of.clone().fold((0, 0), |(count, checked), item| {
+                    (count + 1, checked + usize::from(picked.contains(&item.tag)))
+                });
                 if count == 0 {
                     continue;
                 }
-                let note = match counts[kind as usize] {
-                    0 => count.to_string(),
-                    n => format!("{n} picked, {count}"),
-                };
+                let note = format!("{checked} of {count} picked");
                 let mut open = !self.folded.contains(&kind);
                 if band(ui, &format!("extract-kind-{}", kind.id()), kind.label(), &note, &mut open) {
                     match open {
@@ -249,7 +267,7 @@ impl List {
                 }
                 for item in of {
                     let [x, y] = ui.cursor_screen_pos();
-                    let rect = [[x, y], [view[1][0], y + size::ROW]];
+                    let rect = [[x, y], [view[1][0], y + row_h]];
                     if sweep.is_none() && self.sweep.is_none() && selection::pressed(ui, rect) {
                         let [mx, my] = ui.io().mouse_pos();
                         let before = cx.app.extract.picked.iter().copied().collect();
@@ -259,24 +277,31 @@ impl List {
                     if hit {
                         inside.push(item.tag);
                     }
-                    if !sight.has(ui, size::ROW) {
+                    if cx.focused && focus_on == Some(item.tag) {
+                        sight.bring(ui, row_h);
+                        ui.set_keyboard_focus_here();
+                    } else if !sight.has(ui, row_h) {
                         continue;
                     }
-                    let picked = square.map_or_else(|| cx.app.extract.picked.contains(&item.tag), |square| square.holds(&item.tag, hit));
+                    let checked = square.map_or_else(|| picked.contains(&item.tag), |square| square.holds(&item.tag, hit));
                     let id = format!("extract-tag-{:x}", item.tag.0);
+                    let does = format!("Space toggles this pick. Shift+Space picks a range.\n{}", item.name);
                     let hit = Row::new(&id, leaf(&item.name))
                         .list()
-                        .icon(if picked { Icon::Done } else { icon(kind) })
+                        .tick(checked)
+                        .icon(icon(kind))
                         .of(folder(&item.name))
-                        .note(&item.group)
-                        .selected(picked, cx.focused)
-                        .does(&item.name)
+                        .selected(checked, cx.focused)
+                        .does(&does)
                         .show(ui);
+                    if cx.focused && focus::owns(ui, hit.at.id) {
+                        focused_tag = Some(item.tag);
+                    }
                     if hit.clicked && sweep.is_none() {
                         take = Some(if ui.io().key_shift() { Pick::To(item.tag) } else { Pick::One(item.tag) });
                     }
                     if let Some(_menu) = menu::context(ui, &id, &hit.at) {
-                        let words = if picked { "Let it go" } else { "Pick it" };
+                        let words = if checked { "Let it go" } else { "Pick it" };
                         let does = "What a press on it does";
                         if MenuRow::new("extract-one", words).does(does).icon(Icon::Done).show(ui) {
                             take = Some(Pick::One(item.tag));
@@ -314,6 +339,15 @@ impl List {
             pick(cx.app, self.listed().into_iter().filter(|tag| boxed.contains(tag)));
         } else if let Some(what) = take {
             self.take(cx.app, what);
+        } else if self.sweep.is_none() && let Some(tag) = focused_tag {
+            let listed = self.listed();
+            let at = listed.iter().position(|&id| id == tag);
+            let page = (room[1] / row_h) as usize;
+            if let Some(to) = crate::ui::interact::list_step(ui, at, listed.len(), page).filter(|&n| Some(n) != at) {
+                self.focus = Some(listed[to]);
+                keys::take();
+                crate::perf::keep_drawing("focus the extract tag");
+            }
         }
     }
 }
@@ -325,36 +359,4 @@ fn pick(app: &mut App, tags: impl Iterator<Item = TagId>) {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn item(n: u32, kind: Kind, name: &str) -> Item {
-        Item { tag: TagId(n), id: format!("{}:{name}", kind.id()), name: name.into(), group: kind.id().into(), kind }
-    }
-
-    #[test]
-    fn a_press_picks_and_lets_go_and_shift_picks_the_run() {
-        let mut app = App::new();
-        let all = vec![
-            item(1, Kind::Bitmap, "b\\one"),
-            item(2, Kind::Sound, "a\\two"),
-            item(3, Kind::Sound, "a\\three"),
-            item(4, Kind::Bitmap, "b\\four"),
-        ];
-        let at = all.iter().enumerate().map(|(n, i)| (i.tag, n)).collect();
-        let mut list = List { shown: all.clone(), all, at, ..List::default() };
-        list.take(&mut app, Pick::One(TagId(3)));
-        list.take(&mut app, Pick::To(TagId(1)));
-        assert_eq!(app.extract.picked, [TagId(3), TagId(1)], "the sounds stand before the pictures");
-        assert_eq!(list.picked(&app)[Kind::Sound as usize], 1);
-        list.take(&mut app, Pick::One(TagId(3)));
-        assert_eq!(app.extract.picked, [TagId(1)]);
-        list.take(&mut app, Pick::Kind(Kind::Bitmap));
-        assert_eq!(app.extract.picked, [TagId(1), TagId(4)], "one that was picked is picked once");
-        list.take(&mut app, Pick::Drop(Kind::Bitmap));
-        assert!(app.extract.picked.is_empty());
-        list.pick_shown(&mut app);
-        assert_eq!(app.extract.picked.len(), 4);
-        assert_eq!((folder("a\\b\\c"), folder("c")), ("a\\b", ""));
-    }
-}
+mod tests;

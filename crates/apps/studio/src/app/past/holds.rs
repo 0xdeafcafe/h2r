@@ -21,6 +21,8 @@ use crate::app::frame::plural;
 use crate::app::package_journal::dir_of;
 use crate::app::patch_store::{block_words, what_words};
 
+mod texture;
+
 /// Before a package's id, whose things the pictures are of.
 pub(super) const HOLDS: &str = "package:";
 
@@ -47,6 +49,7 @@ pub struct Holds {
     front: Option<String>,
     /// Counts up when they are others.
     rev: u64,
+    texture: texture::Cache,
     /// An invented one, which nothing on this machine changes.
     #[cfg(test)]
     fixed: bool,

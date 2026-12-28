@@ -16,6 +16,7 @@
 //! ([`App::share_words_start`]). The credit does not: Live keeps the one the
 //! package was shared with, under an admin's.
 
+use std::collections::BTreeMap;
 use std::path::Path;
 
 use ::workspace::{Finding, Loaded, check_package, forbidden_files, store_findings};
@@ -26,7 +27,7 @@ use serde_json::{Value, json};
 
 use super::App;
 use super::live_account::{Listed, Publish, Published};
-use super::package_doc::loaded_local;
+use super::package_doc::{archive, loaded_local};
 use super::patch_store::{SCRATCH, UNSORTED_OFF};
 
 /// What puts a [`Said`] right.
@@ -60,6 +61,17 @@ pub struct Said {
     pub stops: bool,
     pub words: String,
     pub fix: Option<Fix>,
+}
+
+impl Said {
+    fn json(&self) -> Value {
+        json!({
+            "stops": self.stops,
+            "words": self.words,
+            "fix": self.fix.map(Fix::word),
+            "item": match self.fix { Some(Fix::Item(i)) => Some(i), _ => None },
+        })
+    }
 }
 
 /// A part of what a package says of itself.
@@ -177,6 +189,9 @@ pub struct Check {
     pub files: usize,
     pub bytes: u64,
     pub said: Vec<Said>,
+    /// Findings by manifest item source. A finding about an input also
+    /// appears under the source of each item that uses it.
+    pub file_findings: BTreeMap<String, Vec<Said>>,
     /// The gamertag it is shared as.
     pub who: Option<String>,
 }
@@ -193,6 +208,32 @@ impl Check {
     fn say(&mut self, stops: bool, words: String, fix: Option<Fix>) {
         if !self.said.iter().any(|s| s.words == words) {
             self.said.push(Said { stops, words, fix });
+        }
+    }
+
+    fn stop_file(&mut self, manifest: &Manifest, file: &str, words: String) {
+        let mut fix = None;
+        for (index, item) in manifest.items.iter().enumerate() {
+            if !item.files().any(|name| name == file) {
+                continue;
+            }
+            fix.get_or_insert(Fix::Item(index));
+            self.record_file(item.source.as_deref(), &words, index);
+        }
+        self.stop(words, fix);
+    }
+
+    fn stop_item(&mut self, manifest: &Manifest, index: usize, words: String) {
+        self.record_file(manifest.items.get(index).and_then(|item| item.source.as_deref()), &words, index);
+        self.stop(words, Some(Fix::Item(index)));
+    }
+
+    fn record_file(&mut self, source: Option<&str>, words: &str, index: usize) {
+        if let Some(source) = source {
+            let findings = self.file_findings.entry(source.to_owned()).or_default();
+            if !findings.iter().any(|said| said.words == words && said.fix == Some(Fix::Item(index))) {
+                findings.push(Said { stops: true, words: words.to_owned(), fix: Some(Fix::Item(index)) });
+            }
         }
     }
 
@@ -222,12 +263,10 @@ impl Check {
             "files": self.files,
             "bytes": self.bytes,
             "gamertag": self.who,
-            "said": self.said.iter().map(|s| json!({
-                "stops": s.stops,
-                "words": s.words,
-                "fix": s.fix.map(Fix::word),
-                "item": match s.fix { Some(Fix::Item(i)) => Some(i), _ => None },
-            })).collect::<Vec<_>>(),
+            "said": self.said.iter().map(Said::json).collect::<Vec<_>>(),
+            "file_findings": self.file_findings.iter().map(|(source, findings)| {
+                (source.clone(), Value::Array(findings.iter().map(Said::json).collect()))
+            }).collect::<serde_json::Map<String, Value>>(),
         })
     }
 }
@@ -268,7 +307,9 @@ pub fn check(data: &Path, store: &Path, id: &str, who: Option<(&str, Xuid)>, uns
     let (mut loaded, dir) = match loaded_local(data, id) {
         Ok(found) => found,
         Err(e) => {
-            c.stop(e.to_string(), None);
+            if !unread_sources(data, id, &mut c) {
+                c.stop(e.to_string(), None);
+            }
             return (c, None);
         }
     };
@@ -285,37 +326,57 @@ pub fn check(data: &Path, store: &Path, id: &str, who: Option<(&str, Xuid)>, uns
     }) {
         c.note("Contains art made from a Halo picture.", None);
     }
-    let from_disc = {
-        let files = loaded.files.iter().map(|(name, bytes)| (name.as_str(), bytes.as_slice()));
-        disc_mark::check_package(&loaded.package.manifest, files, Way::Publish).err()
-    };
-    if let Some(why) = from_disc {
+    let manifest = &loaded.package.manifest;
+    let marked: Vec<_> = archive::marked_files(&loaded).collect();
+    let patches = ::workspace::patches::FILE;
+    let marked_patches = !loaded.files.contains_key(patches)
+        && hostfs::read(dir.join(patches)).is_ok_and(|bytes| disc_mark::holds(&bytes));
+    if manifest.package.built_from_disc || !marked.is_empty() || marked_patches {
         match recipe_of(&loaded) {
             Some(recipe) => {
                 loaded = recipe;
                 c.form = Form::Recipe;
             }
             None => {
-                c.stop(why.to_string(), None);
+                let refusal = |name| disc_mark::Refused { name, way: Way::Publish }.to_string();
+                if manifest.package.built_from_disc {
+                    c.stop(refusal(c.name.clone()), None);
+                }
+                for file in marked {
+                    c.stop_file(manifest, file, refusal(format!("{file} in {}", c.name)));
+                }
+                if marked_patches {
+                    c.stop(refusal(format!("{patches} in {}", c.name)), None);
+                }
                 c.note(host_shell::words::fixed("Studio can't make its recipe yet, so it stays on this Mac."), None);
             }
         }
     }
+    let manifest = &loaded.package.manifest;
     for what in forbidden_files(&dir) {
-        c.stop(format!("{what}. A package can't hold it."), None);
+        let words = format!("{what}. A package can't hold it.");
+        if let Some((file, _)) = what.split_once(": ") {
+            c.stop_file(manifest, file, words);
+        } else {
+            c.stop(words, None);
+        }
     }
     for f in store_findings(store, &loaded) {
         let file = f.file.as_deref().unwrap_or("A file");
-        c.stop(format!("{file} is one of the game's own files, so it can't be shared."), f.item.map(Fix::Item));
+        c.stop_file(manifest, file, format!("{file} is one of the game's own files, so it can't be shared."));
     }
     for f in check_package(&loaded) {
-        c.stop(finding_words(&f), f.item.map(Fix::Item));
+        let words = finding_words(&f);
+        if let Some(index) = f.item {
+            c.stop_item(manifest, index, words);
+        } else {
+            c.stop(words, None);
+        }
     }
 
-    let manifest = &loaded.package.manifest;
     for (i, item) in manifest.items.iter().enumerate() {
         if packages::FIRST_PARTY_KINDS.contains(&item.kind) {
-            c.stop(format!("Item {} is one only the built-in packages hold.", i + 1), Some(Fix::Item(i)));
+            c.stop_item(manifest, i, format!("Item {} is one only the built-in packages hold.", i + 1));
         }
     }
     let models = manifest.items.iter().filter(|i| MODEL_KINDS.contains(&i.kind)).count();
@@ -369,6 +430,32 @@ pub fn check(data: &Path, store: &Path, id: &str, who: Option<(&str, Xuid)>, uns
     let ready = c.refusal().is_none();
     let files = loaded.files;
     (c, ready.then(|| Publish { document, files: files.into_iter().collect() }))
+}
+
+/// Loading stops at the first unreadable file. Recover the manifest's
+/// source keys so the Files page can show which items need repair.
+fn unread_sources(data: &Path, id: &str, check: &mut Check) -> bool {
+    use content::package::{MANIFEST_FILE, valid_slug};
+    use hostfs::PathExt;
+
+    if !valid_slug(id) {
+        return false;
+    }
+    let dir = data.join(::workspace::PACKAGES_DIR).join(id);
+    let Some(manifest) = hostfs::read_to_string(dir.join(MANIFEST_FILE))
+        .ok()
+        .and_then(|text| Manifest::from_toml(&text).ok())
+        .filter(|manifest| manifest.package.id == id)
+    else {
+        return false;
+    };
+    check.name.clone_from(&manifest.package.name);
+    for file in manifest.items.iter().flat_map(|item| item.files()) {
+        if !dir.join(file).fs_is_file() {
+            check.stop_file(&manifest, file, format!("The package has no file {file}."));
+        }
+    }
+    !check.file_findings.is_empty()
 }
 
 /// The packages of `ids` that don't come with the game.

@@ -11,6 +11,7 @@ use crate::app::App;
 pub(super) fn close_stale(ui: &Ui, app: &App) {
     for (open, popup) in [
         (app.dialogs.new_map.is_some(), new_map_dialog::POPUP),
+        (app.xbox.asks, super::xbox_dialog::POPUP),
         (app.edits.new_tag.is_some(), new_tag::POPUP),
     ] {
         if !open && ui.is_popup_open(popup) {

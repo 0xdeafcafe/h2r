@@ -23,6 +23,7 @@ use std::sync::{Arc, Mutex, mpsc};
 use std::time::Duration;
 
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
+use content::disc_mark::{self, Way};
 use forge_doc::ForgeDoc;
 use live_hle::account_setup::{self, LocalEntry};
 use live_proto::map_variants::{MAX_DOCUMENT, MAX_PREVIEW};
@@ -238,6 +239,7 @@ impl LiveClient for Http {
         document: &str,
         preview: Option<&[u8]>,
     ) -> Result<Uploaded, String> {
+        upload_disc_check(document, preview)?;
         let (api, server_id) = account_setup::discover(&entry.server).map_err(|e| e.to_string())?;
         let agent = ureq::AgentBuilder::new().timeout(TIMEOUT).redirects(0).build();
         let now = now_s();
@@ -430,6 +432,7 @@ type SendIt = fn(&dyn LiveClient, &LocalEntry, &Publish, &AtomicUsize) -> Result
 /// nothing is sent, and other words here than there are refused. Those are
 /// [`reword`]'s.
 fn share(client: &dyn LiveClient, entry: &LocalEntry, p: &Publish, sent: &AtomicUsize) -> Result<Published, String> {
+    p.check_disc(Way::Publish)?;
     let id = p.document.id().map_err(|e| e.to_string())?;
     let Some((newer, name)) = newer_than_live(client, entry, p, &id)? else {
         return client.publish(entry, p, sent);
@@ -445,6 +448,7 @@ fn share(client: &dyn LiveClient, entry: &LocalEntry, p: &Publish, sent: &Atomic
 /// on Live: the words as one document, and the picture's file when that is
 /// one of them. Nothing goes when none is.
 fn reword(client: &dyn LiveClient, entry: &LocalEntry, p: &Publish, sent: &AtomicUsize) -> Result<Published, String> {
+    p.check_disc(Way::Publish)?;
     let id = p.document.id().map_err(|e| e.to_string())?;
     let Some((mut newer, name)) = newer_than_live(client, entry, p, &id)? else {
         return Err("Live does not have it as it is here. Share it to send what is in it too.".into());
@@ -464,6 +468,12 @@ fn reword(client: &dyn LiveClient, entry: &LocalEntry, p: &Publish, sent: &Atomi
     };
     client.reword(entry, &id, &words, bytes, sent)?;
     Ok(Published { package_id: id.to_string(), name: words.name, created: false, words: newer })
+}
+
+fn upload_disc_check(document: &str, preview: Option<&[u8]>) -> Result<(), String> {
+    disc_mark::check("The map variant", document.as_bytes(), Way::Upload)
+        .and_then(|()| disc_mark::check("The preview picture", preview.unwrap_or_default(), Way::Upload))
+        .map_err(|why| why.to_string())
 }
 
 /// How a share that Live took is told.
@@ -662,6 +672,7 @@ impl LiveAccount {
 
     /// Uploads and waits for the answer.
     pub fn upload(&mut self, document: &str, preview: Option<&[u8]>) -> Result<Uploaded, String> {
+        upload_disc_check(document, preview)?;
         let entry = self.signed_in()?;
         if self.job.is_some() {
             return Err("Live is busy with the last request".into());
@@ -671,6 +682,7 @@ impl LiveAccount {
 
     /// Uploads on a thread; [`Self::poll`] finishes it.
     pub fn start_upload(&mut self, document: String, preview: Option<Vec<u8>>) -> Result<(), String> {
+        upload_disc_check(&document, preview.as_deref())?;
         let entry = self.signed_in()?;
         if self.job.is_some() {
             return Err("Live is busy with the last request".into());
@@ -930,6 +942,7 @@ impl App {
             }
             None => None,
         };
+        upload_disc_check(&text, picture.as_deref())?;
         Ok((text, picture))
     }
 

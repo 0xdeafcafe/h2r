@@ -115,6 +115,8 @@ pub(crate) struct Xbox {
     looked: Option<Instant>,
     /// The export's window is up.
     pub(crate) asks: bool,
+    /// File export is independent of the game's Preview as switch.
+    pub(crate) this_game: bool,
     preview: Preview,
 }
 
@@ -268,12 +270,26 @@ impl App {
         self.tell_xbox();
     }
 
+    /// Changing target lets go of the Xbox file, without changing Play or
+    /// the check in Problems. A return to Xbox checks the current revision.
+    pub(crate) fn ask_game_export(&mut self) {
+        if !self.session.is_open() {
+            return;
+        }
+        if self.xbox.asks && !self.xbox.this_game {
+            self.leave_xbox_export();
+        }
+        self.xbox.this_game = true;
+        self.xbox.asks = true;
+    }
+
     /// File > Export > Original Xbox: what the file will be, before a person
     /// says where it goes.
     pub(crate) fn ask_xbox_export(&mut self) {
         if let Some(why) = self.xbox_export_off() {
             return self.error(why);
         }
+        self.xbox.this_game = false;
         self.xbox.asks = true;
         if let Err(why) = self.begin_xbox() {
             self.xbox_failed(why);
@@ -283,7 +299,7 @@ impl App {
     /// The export's window goes, and the file it held.
     pub(crate) fn leave_xbox_export(&mut self) {
         self.xbox.asks = false;
-        if self.xbox.preview.starts {
+        if std::mem::take(&mut self.xbox.this_game) || self.xbox.preview.starts {
             return;
         }
         if let Some(job) = self.xbox.running.as_mut().map(|r| &mut r.job) {
@@ -495,6 +511,7 @@ impl App {
         let made = match self.xbox.last.as_ref().filter(|l| l.of == now).map(|l| &l.made) {
             Some(Err(why)) => Err(why.clone()),
             Some(Ok(made)) if !made.check.fits() => {
+                self.xbox.this_game = false;
                 self.xbox.asks = true;
                 return self.error("The level can't play as on the original Xbox yet: the window lists what has to change");
             }
@@ -509,7 +526,7 @@ impl App {
             }
             Err(why) => self.error(format!("{NAME}: {why}")),
         }
-        if !self.xbox.asks
+        if (!self.xbox.asks || self.xbox.this_game)
             && let Some(Last { made: Ok(made), .. }) = &mut self.xbox.last
         {
             made.bytes = None;

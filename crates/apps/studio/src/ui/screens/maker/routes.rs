@@ -1,0 +1,229 @@
+//! Make's choice of kind and the starting points outside the Picture maker.
+
+use std::collections::HashSet;
+
+use dear_imgui_rs::{Key, PopupQueryFlags, Ui};
+
+use super::Start;
+use crate::app::commands::catalogue;
+use crate::app::voices::ANNOUNCER;
+use crate::app::{Action, App, Doc};
+use crate::asset_maker::Route as MakerRoute;
+use crate::ui::interact;
+use crate::ui::kit::field::Search;
+use crate::ui::kit::icon::Icon;
+use crate::ui::kit::row::{self, Row};
+use crate::ui::kit::touch::{scroll, tight};
+use crate::ui::kit::{focus, pane, start, words};
+use crate::ui::screens::game_type;
+use crate::ui::shell::Cx;
+
+#[derive(Clone, Copy)]
+enum Route {
+    File(&'static str),
+    Voice,
+    GameType,
+}
+
+struct Kind {
+    id: &'static str,
+    name: &'static str,
+    input: &'static str,
+    icon: Icon,
+    group: &'static str,
+    routes: &'static [Route],
+}
+
+use Route::File;
+
+const ART: &str = "Art and sound";
+const GAME: &str = "Game";
+static KINDS: [Kind; 7] = [
+    Kind { id: "picture", name: "Picture", input: "Blank, PNG, words or references", icon: Icon::Picture, group: ART, routes: &[] },
+    Kind { id: "sound", name: "Sound", input: "Tracks, 16-bit PCM WAV or code", icon: Icon::Sound, group: ART, routes: &[File("new-sound"), File("new-sound-file"), File("new-code")] },
+    Kind { id: "voice", name: "Voice line", input: "A set-up voice and text", icon: Icon::Mic, group: ART, routes: &[Route::Voice] },
+    Kind { id: "model", name: "Model", input: "model.yaml and its PNG atlas", icon: Icon::Crate, group: ART, routes: &[File("new-model-file")] },
+    Kind { id: "level", name: "Level", input: "A name and a starter or mesh", icon: Icon::Level, group: GAME, routes: &[File("new-map"), File("import-mesh")] },
+    Kind { id: "tag", name: "Tag", input: "A type, a path and a package", icon: Icon::Label, group: GAME, routes: &[File("new-tag"), File("new-effect")] },
+    Kind { id: "game-type", name: "Game type", input: "A name and a script or starter", icon: Icon::Rules, group: GAME, routes: &[Route::GameType] },
+];
+
+/// The search matches the kind's name and what it takes as input.
+fn matching(find: &str) -> Vec<&'static Kind> {
+    let query = find.to_lowercase();
+    KINDS.iter().filter(|kind| {
+        let terms = format!("{} {}", kind.name, kind.input).to_lowercase();
+        query.split_whitespace().all(|word| terms.contains(word))
+    }).collect()
+}
+
+#[derive(Default)]
+pub(super) struct Routes {
+    kind: Option<&'static Kind>,
+    find: String,
+    finding: bool,
+    find_pick: Option<&'static str>,
+    new_game_type: game_type::New,
+}
+
+impl Routes {
+    /// Kind selection only changes the view. A command requires its own press.
+    pub(super) fn list(&mut self, cx: &mut Cx<'_, '_>) -> Option<Start> {
+        let ui = cx.ui;
+        let mut search = (false, false);
+        pane::inset(ui, cx.room[0], |width| {
+            search = Search::new("maker-kind-search", "Find a kind", width).show(ui, &mut self.find, &mut false);
+        });
+        let (changed, typing) = search;
+        let was_typing = std::mem::replace(&mut self.finding, typing);
+        let shown = matching(&self.find);
+        if changed {
+            self.find_pick = shown.first().map(|kind| kind.id);
+        }
+        let mut chose = None;
+        if cx.focused && (typing || was_typing) && free_keys(ui) {
+            let at = shown.iter().position(|kind| Some(kind.id) == self.find_pick);
+            if typing && let Some(n) = interact::result_step(ui, at, shown.len(), shown.len()) {
+                self.find_pick = Some(shown[n].id);
+            }
+            if [Key::Enter, Key::KeypadEnter].into_iter().any(|key| ui.is_key_pressed_with_repeat(key, false)) {
+                chose = shown.iter().copied().find(|kind| Some(kind.id) == self.find_pick)
+                    .or_else(|| shown.first().copied());
+            }
+        }
+
+        let picked = match cx.app.maker.ui.route {
+            MakerRoute::Other => self.kind.map_or("picture", |kind| kind.id),
+            _ => "picture",
+        };
+        let room = ui.content_region_avail().map(|side| side.max(1.0));
+        scroll(ui, "##maker-kinds", room, || tight(ui, || {
+            if shown.is_empty() {
+                words::note(ui, "No kinds match this search.", None);
+            }
+            let mut group = "";
+            for kind in shown {
+                if kind.group != group {
+                    group = kind.group;
+                    row::group(ui, group);
+                }
+                let selected = if typing && self.find_pick.is_some() {
+                    self.find_pick == Some(kind.id)
+                } else {
+                    picked == kind.id
+                };
+                let hit = Row::new(&format!("maker-kind-{}", kind.id), kind.name)
+                    .list().icon(kind.icon).note(kind.input).name_first()
+                    .selected(selected, cx.focused)
+                    .does("Shows the starting points for this kind").show(ui);
+                focus::row(ui);
+                if hit.clicked || hit.opened {
+                    chose = Some(kind);
+                }
+            }
+            recent(cx);
+        }));
+
+        chose.map(|kind| {
+            self.kind = Some(kind);
+            if kind.routes.is_empty() { Start::Picture } else { Start::Other }
+        })
+    }
+
+    /// The kind's real commands, or the existing form where it has no File command.
+    pub(super) fn choices(&mut self, cx: &mut Cx<'_, '_>) {
+        let Some(kind) = self.kind.filter(|kind| !kind.routes.is_empty()) else { return };
+        let ui = cx.ui;
+        let [wide, high] = cx.room;
+        let mut pressed = None;
+        scroll(ui, "##maker-choices", [wide, high], || tight(ui, || {
+            start::section_note(ui, kind.name, "", ui.content_region_avail()[0]);
+            for &route in kind.routes {
+                let (id, name, icon, does, off) = match route {
+                    File(id) => {
+                        let d = catalogue::get(id);
+                        (id, d.label, d.icon.unwrap_or(kind.icon), d.explain, catalogue::off(cx.app, d))
+                    }
+                    Route::Voice => (
+                        "voice-line", "Open Voice", Icon::Mic,
+                        "Opens the Voice editor to choose a voice and type the line", None,
+                    ),
+                    Route::GameType => (
+                        "game-type", "New game type script…", Icon::Rules,
+                        "Choose a blank script or start from an existing game type", None,
+                    ),
+                };
+                let hit = Row::new(&format!("maker-route-{id}"), name)
+                    .list().icon(icon).does(does).off(off.as_deref()).show(ui);
+                focus::row(ui);
+                if off.is_none() && (hit.clicked || hit.opened) {
+                    pressed = Some(route);
+                }
+            }
+        }));
+        match pressed {
+            Some(File(id)) => {
+                cx.studio.run_command(ui, cx.app, id, cx.actions);
+                if id == "new-code" {
+                    // This File command opens Make itself, on the shared code form.
+                    self.kind = None;
+                    cx.app.maker.ui.makes = crate::app::new_asset::Made::Sound;
+                    cx.app.maker.ui.tag.clear();
+                    cx.app.maker.ui.check.clear();
+                }
+            }
+            Some(Route::Voice) => {
+                let voice = cx.app.voices.doc.clone().unwrap_or_else(|| ANNOUNCER.to_owned());
+                cx.app.open_voice(&voice);
+            }
+            Some(Route::GameType) => self.new_game_type.open(),
+            None => {}
+        }
+        self.new_game_type.show(cx);
+    }
+}
+
+fn free_keys(ui: &Ui) -> bool {
+    let io = ui.io();
+    !io.key_alt() && !io.key_ctrl() && !io.key_super() && !io.key_shift()
+        && !ui.is_popup_open_with_flags("", PopupQueryFlags::ANY_POPUP)
+}
+
+/// The same still-open documents the command pane offers as recent.
+fn recent_docs(app: &App) -> impl Iterator<Item = Doc> + '_ {
+    let mut seen = HashSet::new();
+    app.doc_trail().0.iter().rev().copied()
+        .filter(move |doc| seen.insert(*doc) && app.tabs().iter().any(|tab| tab.doc == *doc))
+}
+
+fn recent(cx: &mut Cx<'_, '_>) {
+    let ui = cx.ui;
+    let mut docs = recent_docs(cx.app).peekable();
+    if docs.peek().is_none() {
+        return;
+    }
+    row::group(ui, "Recent");
+    for doc in docs {
+        let icon = match doc {
+            Doc::Map => Icon::Level,
+            Doc::Sound(_) => Icon::Sound,
+            Doc::Voice => Icon::Mic,
+            Doc::Rules => Icon::Rules,
+            Doc::Material(_) => Icon::Material,
+            Doc::SourceAsset(_) if cx.app.own_picture(doc).is_some() => Icon::Picture,
+            Doc::SourceAsset(_) => Icon::Crate,
+            Doc::Package => Icon::Package,
+            Doc::Tag(id) => cx.app.tags.tag(id).map_or(Icon::Label, |tag| crate::ui::tags::class::icon(tag.group)),
+            _ => Icon::Clock,
+        };
+        let hit = Row::new(&format!("maker-recent-{doc:?}"), &cx.app.doc_title(doc))
+            .list().icon(icon).does("Returns to this open document").show(ui);
+        focus::row(ui);
+        if hit.clicked || hit.opened {
+            cx.actions.push(Action::FocusDoc(doc));
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests;

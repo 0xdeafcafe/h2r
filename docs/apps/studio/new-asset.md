@@ -9,7 +9,8 @@ flowchart LR
   K --> G[Start from one in the game: its size and use]
   K --> F[Bring one in: a file]
   K --> M[Have one made: words]
-  P & G & F & M --> D[(the package's own picture, open to paint)]
+  F --> Q[Preview] --> R[Keep and open] --> D
+  P & G & M --> D[(the package's own picture, open to paint)]
   M --> V[Make: four to choose from]
 ```
 
@@ -30,7 +31,7 @@ One page of the strip (`new-asset`, [frame.md](frame.md#tool-pages)).
 |---|---|
 | Paint it | an empty picture of the size, open on [Picture](design/picture.md) |
 | Start from one in the game | the size and the use of a picture you pick. None of its pixels go into the package |
-| Bring one in | a file, at its own size. A file dropped on the page does the same |
+| Bring one in | Choose or drop a file to preview it at its own size. Inspect colour and alpha, then use **Keep and open** (K) to write the checked name and destination. **Back** leaves the preview without saving |
 | Have one made | what it is, in words, and an art brief. The picture opens at **Make**, with the words in it |
 | Name, Used as, Kept in | the tag's name and folder, what it is for (texture, icon, decal, sprite) and a local package or a new one. What is wrong with one stands under it, and the ways are off until it is put right |
 | Picture | its size, and what it is kept as: its kind, its smaller copies and the most it takes |

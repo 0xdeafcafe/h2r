@@ -15,9 +15,9 @@ With no level open, **Picked** offers **Choose a level**. The Tags pane
 keeps its search and kind filter. **Written** keeps the last run visible.
 
 ```text
- [Picked|Written] | [Extract] | all none | folder show
+ [Picked 2|Written 0] | [Extract] | Pick shown | Clear
 +---------------------+------------------------------------+----------------------+
-| Tags  2 picked      | 2 tags will write 3 files into ... | Properties           |
+| Tags  2 picked      | 2 tags will write 3 files          | Properties           |
 | [find    ] [kind v] | > snd!:blaster          2 files    | v Folder             |
 | v Sounds 1 picked,12|     blaster.r0.p0.wav              |   Files go in [    ] |
 |  v blaster    snd!  |     blaster.sound.json             |   [Choose...] [Show] |
@@ -35,7 +35,7 @@ keeps its search and kind filter. **Written** keeps the last run visible.
 | F, K | Find a tag. List the next kind alone, and after the last all of them |
 | A, X | Pick what is shown. Pick nothing |
 | E | Extract |
-| O, R | Choose the folder. Show it in the Finder |
+| O, R | Choose the next destination. Reveal the folder for the current view |
 | Up, Down, Space | Goes along the tags, picks one or lets it go |
 
 ## How it works
@@ -60,8 +60,7 @@ pick ──► Options ──► App::extract_plan_item ──► files it would
    variants, images) and names the files without writing them. **Picked**
    lists them under each tag, read a few a frame and read again when the
    folder, an option or a tag changes (`screens/extract/files.rs`).
-   Properties has the options of the kinds that are picked, or of every kind
-   while nothing is.
+   Properties shows the next destination and options for picked kinds only.
 3. **Run.** **Extract** queues the picks (`App::extract_start`).
    `App::extract_tick` writes one tag a frame, called from the frame loop
    in `ui.rs`. A structure takes seconds, so a thread reads and writes it
@@ -71,8 +70,11 @@ pick ──► Options ──► App::extract_plan_item ──► files it would
    opens this page, and a press on the page's own cell opens Output.
    **Cancel** clears the remaining queue and discards an unfinished
    structure result. The files of tags already written stay in place.
-   **Written** lists each tag with its files, or why it has none. A file
-   pressed is shown in the Finder.
+   **Written** counts files and keeps the run's folder above the results.
+   Each tag opens to its relative folders, file names and roles, or a reason
+   it failed. Point to a file for the full path and press to reveal it.
+   Changing Destination leaves these results and their folder intact.
+   `extract.run` with `show: true` opens Written with the same picks and options.
 4. **Paths.** A tag writes under its own path in the output folder:
    `objects\weapons\rifle\rifle` becomes `<out>/objects/weapons/rifle/rifle.*`
    (`base_path`). The default folder is `<data>/extract/<map>`.

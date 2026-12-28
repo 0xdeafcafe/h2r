@@ -640,8 +640,18 @@ impl Body<'_> {
         self.button_index(buttons).map(|i| buttons[i].0).or_else(|| self.cancelled().then_some(Foot::Leaves))
     }
 
+    /// Separate a navigation action from the actions that finish the dialog.
+    /// The caller orders the buttons as they should be reached with Tab.
+    pub(crate) fn split_buttons(&self, buttons: &[(Foot, Button<'_>)]) -> Option<Foot> {
+        self.draw_buttons(buttons, true).map(|i| buttons[i].0).or_else(|| self.cancelled().then_some(Foot::Leaves))
+    }
+
     /// Keep multiple secondary actions distinct.
     pub(crate) fn button_index(&self, buttons: &[(Foot, Button<'_>)]) -> Option<usize> {
+        self.draw_buttons(buttons, false)
+    }
+
+    fn draw_buttons(&self, buttons: &[(Foot, Button<'_>)], split: bool) -> Option<usize> {
         let ui = self.ui;
         self.foot.set(true);
         let [x, y] = ui.cursor_screen_pos();
@@ -657,7 +667,9 @@ impl Body<'_> {
         let wanted = measured.clone().map(|(_, _, w)| w).sum::<f32>();
         let scale = ((room - gaps) / wanted.max(1.0)).clamp(0.0, 1.0);
         let mut at = x + w - inset - gaps - wanted * scale;
-        text(ui, &dl, x + inset, y, h, (at - x - inset - gap).max(0.0), t::DIM, &self.note.borrow());
+        if !split {
+            text(ui, &dl, x + inset, y, h, (at - x - inset - gap).max(0.0), t::DIM, &self.note.borrow());
+        }
         let mut chosen = None;
         let mut main = false;
         for (i, (answer, mut button, width)) in measured.enumerate() {
@@ -667,7 +679,8 @@ impl Body<'_> {
             } else if answer == Foot::Leaves {
                 button = button.key(Bound::Own("Escape"));
             }
-            ui.set_cursor_screen_pos([at, mid(y, h, size::dialog_control())]);
+            let left = if split && i == 0 { x + inset } else { at };
+            ui.set_cursor_screen_pos([left, mid(y, h, size::dialog_control())]);
             let width = (width * scale).max(1.0);
             if button.width(width).show(ui) && button.enabled() {
                 chosen = Some(i);
@@ -676,7 +689,7 @@ impl Body<'_> {
         }
         end_at(ui, [x, y + h]);
         let enter = return_pressed(ui);
-        let hit = chosen.filter(|_| !enter).map(|i| buttons[i].0);
+        let hit = chosen.filter(|_| split || !enter).map(|i| buttons[i].0);
         let role = answer(self.cancelled(), hit, main, self.accept.get() || enter, self.blocked())?;
         chosen.filter(|&i| buttons[i].0 == role).or_else(|| buttons.iter().position(|(r, _)| *r == role))
     }

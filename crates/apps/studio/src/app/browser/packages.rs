@@ -5,6 +5,9 @@
 //! is the page's (`app::package_levels`), and answers once it is over. What
 //! needs a game that runs is refused with why.
 
+use std::collections::{BTreeMap, BTreeSet};
+
+use content::disc_mark::{Refused, Way};
 use content::package::{Item, Kind, MapScope, Maps};
 use serde_json::{Value, json};
 
@@ -75,6 +78,28 @@ impl App {
             return Some(UNSORTED_OFF.to_owned());
         }
         package_doc::archive::exportable(&self.data_root(), None, id).err().map(|why| why.to_string())
+    }
+
+    /// Why an item source cannot be exported, including a marked input of
+    /// that item. Package-wide refusals are returned by `export_off`.
+    pub(crate) fn export_file_findings(&self, id: &str) -> BTreeMap<String, Vec<String>> {
+        let Ok((loaded, _)) = package_doc::loaded_local(&self.data_root(), id) else {
+            return BTreeMap::new();
+        };
+        let manifest = &loaded.package.manifest;
+        let marked: BTreeSet<_> = package_doc::archive::marked_files(&loaded).collect();
+        let mut findings: BTreeMap<String, Vec<String>> = BTreeMap::new();
+        for item in &manifest.items {
+            let Some(source) = &item.source else { continue };
+            for file in item.files().filter(|file| marked.contains(file)) {
+                let why = Refused { name: format!("{file} in {}", manifest.package.name), way: Way::Export }.to_string();
+                let reasons = findings.entry(source.clone()).or_default();
+                if !reasons.contains(&why) {
+                    reasons.push(why);
+                }
+            }
+        }
+        findings
     }
 
     /// Text for the Log that the status bar does not say.

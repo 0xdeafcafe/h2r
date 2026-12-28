@@ -7,7 +7,8 @@
 
 use std::path::Path;
 
-use content::patch::{FileSource, Overlay, Source};
+use content::disc_mark::{self, Way};
+use content::patch::{FileSource, Overlay, OverlayView, Reader, Source};
 use content::package::MapScope;
 use serde::{Deserialize, Serialize};
 use workspace::base::{Base, Shared};
@@ -79,7 +80,27 @@ pub fn level(ask: &Ask, file: &Path) -> Result<Option<Level>, String> {
     let mut disc = OfDisc(file.parent().unwrap_or(Path::new("")).to_owned());
     Ok(match build_level(Base::Shared(&shared), &packages, &target, Some(&mut disc)) {
         Ok((_, report)) if !ran(&report, &ask.id) => None,
-        Ok((built, report)) => Some(Level { row: row.built(&report, built.len()), built: Some(built) }),
+        Ok((built, report)) => {
+            let mut row = row.built(&report, built.len());
+            let export = packages.iter().filter(|loaded| ran(&report, loaded.package.name())).try_for_each(|loaded| {
+                let files = loaded.files.iter().map(|(name, bytes)| (name.as_str(), bytes.as_slice()));
+                disc_mark::check_package(&loaded.package.manifest, files, Way::Export)
+            }).map_err(|why| why.to_string()).and_then(|()| {
+                let reader = Reader::new(OverlayView { overlay: &built, base: &mut source });
+                if disc_mark::read_holds(reader).map_err(unread)? {
+                    return Err(disc_mark::Refused { name: name.to_owned(), way: Way::Export }.to_string());
+                }
+                Ok(())
+            });
+            let built = match export {
+                Ok(()) => Some(built),
+                Err(why) => {
+                    row.problems.push(why);
+                    None
+                }
+            };
+            Some(Level { row, built })
+        }
         Err(why) => Some(Level { row: row.broken(why), built: None }),
     })
 }
@@ -175,6 +196,17 @@ mod tests {
         ask.maps = vec!["words.map".into()];
         let told = level(&ask, &dir.path().join("words.map")).unwrap().unwrap();
         assert!(told.built.is_none() && told.row.problems[0].starts_with("not a map"));
+    }
+
+    #[test]
+    fn a_level_of_a_marked_package_has_no_download() {
+        let (dir, ask) = folder();
+        let manifest = dir.path().join("mine/package.toml");
+        let marked = PACKAGE.replace("name = \"Mine\"", "name = \"Mine\"\nbuilt_from_disc = true");
+        std::fs::write(manifest, marked).unwrap();
+        let level = level(&ask, &dir.path().join("tiny.map")).unwrap().unwrap();
+        assert!(level.built.is_none());
+        assert!(level.row.problems[0].contains("Mine is built from your own disc"));
     }
 
     #[test]

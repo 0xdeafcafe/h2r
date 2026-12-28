@@ -51,6 +51,8 @@ enum Stage {
 pub(crate) struct Xbox {
     /// The export's window is up.
     pub(crate) asks: bool,
+    pub(crate) this_game: bool,
+    pub(crate) package: String,
     stage: Stage,
     /// How the last one ended, unless it was stopped.
     went: Option<bool>,
@@ -106,10 +108,37 @@ impl App {
         if let Some(why) = self.xbox_export_off() {
             return self.error(why);
         }
+        self.xbox.this_game = false;
         self.xbox.asks = true;
         if matches!(self.xbox.stage, Stage::Over { made: Err(_), .. }) {
             self.xbox.stage = Stage::Offered;
         }
+    }
+
+    pub(crate) fn ask_game_export(&mut self) {
+        if self.xbox.asks && !self.xbox.this_game {
+            self.leave_xbox_export();
+        }
+        self.xbox.this_game = true;
+        self.xbox.asks = true;
+    }
+
+    pub(crate) fn xbox_save_name(&self) -> String {
+        save_name(self.xbox.level().or_else(|| self.session.map_name()).unwrap_or("level"))
+    }
+
+    pub(crate) fn game_copy_off(&self) -> Option<&'static str> {
+        if !self.session.is_open() {
+            return Some("Open a level first");
+        }
+        if self.session.scenario().is_some_and(|s| s.geometry_changes().from_disc) {
+            return Some("This level uses geometry from your disc. Keep it on your own Xbox.");
+        }
+        if !self.tags.copies().is_empty() {
+            return Some("A patched copy cannot include a package's own tag. Turn the package off or build it in desktop Studio.");
+        }
+        (!self.level_changed() && !self.tags_changed() && self.opened_package().is_none())
+            .then_some("The level has no edits for a patched copy")
     }
 
     /// The size of the open level's own file on the disc. A map made here has
@@ -141,6 +170,7 @@ impl App {
         let geometry = if shown { self.kept_geometry(&map) } else { None };
         let data = self.data_root();
         let package = self.patch_package(None);
+        self.xbox.package = self.package_name(&package);
         let folders = match package_doc::read(&data, &package) {
             Ok(_) => package_doc::build_folders(&data, &package).map_err(|e| e.to_string())?,
             // Nothing was saved yet.
@@ -210,6 +240,9 @@ impl App {
     /// file.
     pub(crate) fn leave_xbox_export(&mut self) {
         self.xbox.asks = false;
+        if std::mem::take(&mut self.xbox.this_game) {
+            return;
+        }
         if self.xbox.share().is_some() {
             self.info("Stopped making the level for the original Xbox");
         }

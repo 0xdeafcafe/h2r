@@ -1,0 +1,180 @@
+//! The pictures already in Make's destination package.
+
+mod pictures;
+
+use std::sync::{Arc, Weak};
+
+use ::workspace::GameSet;
+
+use self::pictures::{Destination, PackagePicture};
+use crate::app::Action;
+use crate::ui::kit::bar::{self, End};
+use crate::ui::kit::button::Button;
+use crate::ui::kit::card::{Card, SMALL};
+use crate::ui::kit::icon::Icon;
+use crate::ui::kit::menu::{self, MenuRow};
+use crate::ui::kit::tips::{Bound, Tip};
+use crate::ui::kit::tokens::space;
+use crate::ui::kit::touch::across;
+use crate::ui::kit::words;
+use crate::ui::screens::parts::leaf;
+use crate::ui::shell::Cx;
+
+const CARD_W: f32 = 144.0;
+const TEXTURES: &str = "maker-shelf/";
+const OPEN_PACKAGE: &str = "maker-shelf-package";
+
+#[derive(Default)]
+pub(super) struct Shelf {
+    package: String,
+    read: Weak<GameSet>,
+    destination: Option<Destination>,
+}
+
+impl Shelf {
+    pub(super) fn draw(&mut self, cx: &mut Cx<'_, '_>) {
+        let package = cx.app.staged_package();
+        let set = cx.app.package_set();
+        let read = Arc::downgrade(&set);
+        if self.package != package || !self.read.ptr_eq(&read) {
+            self.destination = Destination::read(&set, &package);
+            self.package = package;
+            self.read = read;
+            cx.studio.map_list.forget(cx.gpu, TEXTURES);
+        }
+
+        let ui = cx.ui;
+        let width = cx.room[0].min(ui.content_region_avail()[0]).max(1.0);
+        let destination = self.destination.as_ref();
+        let open = Button::new(OPEN_PACKAGE, "Open package", "Shows the destination package")
+            .icon(Icon::Package)
+            .key(Bound::Focused("Return"))
+            .off(destination.is_none().then_some("Choose an existing destination package first"));
+        let button_w = open.natural(ui);
+        let name_w = (width - button_w - 3.0 * space::EDGE).max(0.0);
+        let mut open_package = false;
+        bar::pane_tools(ui, width, button_w, |end| match end {
+            End::Left => {
+                let name = destination.map_or("Destination", |to| to.name.as_str());
+                bar::word(ui, &words::fit(ui, name, name_w));
+            }
+            End::Right => open_package = open.show(ui),
+        });
+        if open_package {
+            cx.actions.push(Action::OpenAsset {
+                asset: format!("package:{}", self.package),
+                map: None,
+            });
+            return;
+        }
+        let Some(destination) = destination else {
+            words::readout(ui, "No destination package yet", None);
+            return;
+        };
+        let Some(pictures) = &destination.pictures else {
+            words::readout(ui, "Could not read the package's pictures", None);
+            return;
+        };
+        if pictures.is_empty() {
+            words::readout(ui, "No pictures in this package yet", None);
+            return;
+        }
+
+        let child = format!("##maker-shelf-{}", self.package);
+        let height = ui.content_region_avail()[1].min(cx.room[1]).max(1.0);
+        let mut asked = None;
+        across(ui, &child, [width, height], || {
+            for (at, picture) in pictures.iter().enumerate() {
+                if at > 0 {
+                    bar::next(ui);
+                }
+                if let Some(action) = picture_card(cx, picture) {
+                    asked = Some((at, action));
+                }
+            }
+        });
+        if let Some((at, action)) = asked {
+            let picture = &pictures[at];
+            let (done, why) = match action {
+                Ask::Open => (
+                    picture.open(cx.app, &self.package, &destination.dir),
+                    "Could not open the package picture",
+                ),
+                Ask::Blank => (
+                    picture.blank(cx.app, &self.package, &destination.dir),
+                    "Could not make a blank picture",
+                ),
+            };
+            if let Err(detail) = done {
+                cx.app.log_only(detail);
+                cx.app.error(why);
+            }
+        }
+    }
+}
+
+enum Ask {
+    Open,
+    Blank,
+}
+
+fn picture_card(cx: &mut Cx<'_, '_>, picture: &PackagePicture) -> Option<Ask> {
+    let ui = cx.ui;
+    let min = ui.cursor_screen_pos();
+    let max = [min[0] + CARD_W, min[1] + SMALL[1]];
+    let id = format!("maker-shelf-picture-{}", picture.index);
+    let visible = ui.is_rect_visible_ex(min, max);
+    if visible {
+        picture.read_preview();
+    }
+    let preview = picture.preview();
+    let texture = preview.filter(|_| visible).and_then(|preview| {
+        cx.studio.map_list.picture(cx.gpu, &format!("{TEXTURES}{}", picture.index), &preview.thumbnail)
+    });
+    let note = preview.map_or_else(|| "Picture unavailable".to_owned(), |preview| {
+        let [w, h] = preview.size;
+        format!(
+            "{} · {} × {}",
+            picture.kind().label,
+            words::thousands(w as usize),
+            words::thousands(h as usize),
+        )
+    });
+    let off = picture.preview_failed().then_some("The package's picture file could not be read");
+    let card = Card {
+        id: &id,
+        tip: Tip::new(leaf(&picture.tag), "Opens the package picture. Its menu can start a blank picture")
+            .note(&picture.tag)
+            .picture(texture),
+        note: &note,
+        picture: texture,
+        icon: Icon::Picture,
+        selected: false,
+        off,
+    };
+    let hit = card.small(ui, CARD_W, "");
+    if let Some(_menu) = menu::context(ui, &id, &hit) {
+        if MenuRow::new("maker-shelf-open", "Open")
+            .icon(Icon::Open)
+            .does("Opens the picture from this package")
+            .off(off)
+            .show(ui)
+        {
+            return Some(Ask::Open);
+        }
+        let too_large = preview.is_some_and(|p| bitmap_edit::check_size(p.size[0], p.size[1]).is_err());
+        let off = off.or(too_large.then_some("This picture is too large for a blank canvas"));
+        if MenuRow::new("maker-shelf-blank", "Use its size and type")
+            .icon(Icon::Paint)
+            .does("Creates and opens a blank picture in this package")
+            .off(off)
+            .show(ui)
+        {
+            return Some(Ask::Blank);
+        }
+    }
+    (hit.clicked && preview.is_some()).then_some(Ask::Open)
+}
+
+#[cfg(test)]
+mod tests;

@@ -165,18 +165,18 @@ pub const GATED: &[Gated] = &[
     },
     Gated {
         name: "Films and pictures of a game",
-        why: "a game on the computer takes them, and keeps them in a folder there",
-        instead: "none",
+        why: "the game keeps films, screenshots and clips on this computer",
+        instead: "open Captures in h2studio to watch a film, change cameras or trim a clip",
     },
     Gated {
         name: "Tags written out as files",
-        why: "Extract fills a folder with files, and a page may write to none",
-        instead: "a picture, a sound and a screen are downloaded from their own pages",
+        why: "Extract writes the picked tags into a folder on your computer",
+        instead: "use Extract in h2studio for a folder, or download a picture, sound or screen from its own page",
     },
     Gated {
         name: "Picture AI and Make from code",
         why: "the programs that make pictures, materials and sounds need the desktop app",
-        instead: "the Picture and the Sound pages take a file",
+        instead: "preview a file in New picture or bring audio into Sound. Desktop Make also starts voices, levels, tags, game types and models",
     },
     Gated {
         name: "A character of another level posed, and a sky or a level behind him",

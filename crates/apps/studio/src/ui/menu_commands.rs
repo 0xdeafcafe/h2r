@@ -151,7 +151,7 @@ impl Studio {
             }
             NewAsset => app.dialogs.new_map.get_or_insert_default().route = 2,
             OpenSource | OpenFolder => self.level_picker.ask(4),
-            ExportMap => self.save_map_dialog(app, actions),
+            ExportMap => app.ask_game_export(),
             ExportXbox => app.ask_xbox_export(),
             ShareMap => app.run_share_map(),
             BringBackMap => app.run_bring_back(),

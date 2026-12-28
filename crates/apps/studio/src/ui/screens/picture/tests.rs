@@ -1155,13 +1155,17 @@ fn a_new_picture_begins_from_the_game_s_size_or_from_a_file() {
     let d = app.pixels.doc.as_ref().unwrap();
     assert_eq!((d.width(), d.height()), (4, 4));
     assert_eq!(shown(&app, [0, 0]), [0; 4], "none of the disc's pixels go into a package");
-    // A file that is dropped on the page is the picture.
+    // A file dropped here stays a preview until Keep.
     app.open_tool_page(LinkPage::NewPicture);
     frames(&mut h, &mut app, 3);
     let file = dir.0.join("Red Rust.png");
     std::fs::write(&file, bitmap_edit::encode_png(2, 1, &PAINT.repeat(2)).unwrap()).unwrap();
     assert!(app.picture_drop(&file));
     frames(&mut h, &mut app, 4);
+    assert_eq!(app.new_asset.staged.as_ref().unwrap().file, "Red Rust.png");
+    assert_eq!(app.pixels.tag.as_deref(), Some(r"bitm:textures\floor"));
+    click(&mut h, &mut app, "pane-new-picture-about>##staged-keep");
+    assert!(app.new_asset.staged.is_none());
     assert_eq!(app.pixels.tag.as_deref(), Some(r"bitm:textures\red_rust"));
     assert_eq!(shown(&app, [1, 0]), PAINT);
 }

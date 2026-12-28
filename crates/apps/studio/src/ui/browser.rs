@@ -70,6 +70,8 @@ pub mod toast;
 /// Where the faces picked take their part of the picture from.
 pub(crate) mod uv;
 mod xbox_dialog;
+#[path = "browser/export_host.rs"]
+mod export_host;
 
 /// A part of the window.
 pub(crate) mod frame {
@@ -83,6 +85,7 @@ pub(crate) struct Studio {
     /// The level's picture. The native build's is the game's.
     pub(crate) picture: EditPicture,
     map_list: map_list::MapListUi,
+    level_export: xbox_dialog::ExportUi,
     /// The tools of the part of a level opened by itself.
     modeling: modeling::ModelingPanel,
     /// The Library pane's search, its folders and the tag picked.
@@ -126,6 +129,7 @@ impl Studio {
             viewport: ViewportView::new(),
             picture: EditPicture::default(),
             map_list: Default::default(),
+            level_export: Default::default(),
             modeling: Default::default(),
             library: Default::default(),
             shell: shell::Shell::new(),
@@ -190,7 +194,7 @@ impl Studio {
         bring::draw(ui, app);
         self.open_picker.draw(ui,app,&mut actions);
         new_map_dialog::modal(ui, app, &mut actions, &mut self.map_list, gpu);
-        xbox_dialog::modal(ui, app);
+        self.level_export.modal(ui, app, gpu, &mut self.map_list);
         package_dialogs::import_dialog(ui, app);
         package_dialogs::picker_dialog(ui, app, &mut actions);
         tags::keep::draw(ui, app);

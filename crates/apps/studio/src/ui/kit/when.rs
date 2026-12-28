@@ -63,7 +63,7 @@ struct Scale {
 
 impl Scale {
     fn new(x: f32, width: f32, count: usize) -> Self {
-        let now = x + width - NOW;
+        let now = x + (width - NOW).max(0.0);
         let step = ((now - x - space::EDGE) / (count.max(1) as f32 + 0.5)).clamp(0.01, APART);
         Self { now, step, count }
     }
@@ -82,6 +82,10 @@ impl Scale {
     fn near(&self, x: f32) -> usize {
         let back = ((self.now - x) / self.step).round().max(0.0);
         self.count - (back as usize).min(self.count)
+    }
+
+    fn cursor(&self, at: usize) -> Option<f32> {
+        (at < self.count).then(|| (self.at(at) + (self.step * 0.5).min(6.0)).round().min(self.now - 2.0))
     }
 }
 
@@ -125,28 +129,29 @@ impl When<'_> {
         fill(&dl, on.min, on.max, t::PANE);
         fill(&dl, on.min, [end, y + 1.0], t::LINE);
         let ground = y + GROUND;
-        fill(&dl, [x, ground], [end, ground + 1.0], t::BUTTON_LINE);
         let _clip = dl.clip(on.min, on.max);
-        let count = self.count;
+        let history = dl.clip(on.min, [scale.now, on.max[1]]);
+        let cursor = scale.cursor(self.at);
+        if let Some(at) = cursor {
+            fill(&dl, [at, y + 1.0], [scale.now, on.max[1]], t::SHADE);
+        }
+        fill(&dl, [x, ground], [scale.now, ground + 1.0], t::BUTTON_LINE);
         let half = (scale.step * 0.5 - 1.0).clamp(0.5, 2.0);
-        let hot = Some(over).filter(|n| on.hovered && *n < count);
-        // The one under the pointer and the one picked are over the rest.
-        for n in scale.drawn().chain(self.picked).chain(hot) {
+        let hot = Some(over).filter(|n| on.hovered && *n < self.count);
+        let picked = self.picked.filter(|n| *n < self.count);
+        for n in scale.drawn().chain(hot).filter(|n| Some(*n) != picked) {
             let tick = (self.tick)(n);
             if tick.point {
                 continue;
             }
             let at = scale.at(n);
-            let later = n > self.at;
-            let picked = self.picked == Some(n);
-            let hot = hot == Some(n);
-            let tall = TALL[0] + (TALL[1] - TALL[0]) * tick.much.clamp(0.0, 1.0);
-            let ink = match (picked, hot) {
-                (true, _) => t::LINK,
-                (_, true) => t::TEXT,
-                _ => theme::faded(t::LABEL, if later { 0.35 } else { 0.8 }),
-            };
+            let tall = tick_height(tick);
+            let ink = if hot == Some(n) { t::TEXT } else { theme::faded(t::LABEL, if n > self.at { 0.35 } else { 0.8 }) };
             fill(&dl, [at - half, ground - tall], [at + half, ground], ink);
+        }
+        if let Some(at) = cursor {
+            fill(&dl, [at - 1.0, y + 4.0], [at + 1.0, on.max[1] - 4.0], t::TEXT);
+            dl.add_poly(&[[at - HEAD, y + 1.0], [at + HEAD, y + 1.0], [at, y + 1.0 + HEAD * 1.4]], theme::ink(t::TEXT));
         }
         // Where the last name of a day ends, and where the last point stands.
         let (mut words_end, mut stood) = (x, f32::MIN);
@@ -168,29 +173,39 @@ impl When<'_> {
                 }
             }
             if tick.point {
-                diamond(&dl, [at.round(), ground], 5.0, theme::faded(t::GOLD, if n > self.at { 0.4 } else { 1.0 }));
+                if Some(n) != picked {
+                    diamond(&dl, [at.round(), ground], 5.0, theme::faded(t::GOLD, if n > self.at { 0.4 } else { 1.0 }));
+                }
                 stood = at;
             }
         }
-        self.mark(ui, on, scale, count);
-    }
-
-    /// When is looked at, and the word at the end.
-    fn mark(&self, ui: &Ui, on: &Touch, scale: &Scale, count: usize) {
-        let dl = theme::paint();
-        let y = on.min[1];
-        let now = self.at >= count;
-        let at = if now { scale.now } else { scale.at(self.at) + (scale.step * 0.5).min(6.0) }.round();
-        if !now {
-            fill(&dl, [at, y + 1.0], on.max, t::SHADE);
+        if let Some(n) = picked {
+            let tick = (self.tick)(n);
+            let at = scale.at(n).round();
+            let base = if tick.point { ground - 5.0 } else { ground };
+            fill(&dl, [at - 2.0, base - tick_height(tick).max(10.0)], [at + 2.0, base], t::LINK);
+            if tick.point {
+                diamond(&dl, [at, ground], 5.0, t::GOLD);
+            }
         }
-        let ink = if now { t::LINK } else { t::GOLD };
-        fill(&dl, [at - 1.0, y + 4.0], [at + 1.0, on.max[1] - 4.0], ink);
-        dl.add_poly(&[[at - HEAD, y + 1.0], [at + HEAD, y + 1.0], [at, y + 1.0 + HEAD * 1.4]], theme::ink(ink));
-        let _bold = now.then(|| crate::ui::kit::words::push_bold(ui));
-        text(ui, &dl, scale.now + space::WORD, y, WHEN, NOW - space::WORD, if now { t::TEXT } else { t::LABEL }, "Now");
+        drop(history);
+        self.now(ui, on, scale.now, cursor.is_none());
         on.ring(ui, &dl, false);
     }
+
+    /// Now has its own part of the strip, beside the last historical mark.
+    fn now(&self, ui: &Ui, on: &Touch, at: f32, active: bool) {
+        let dl = theme::paint();
+        let y = on.min[1];
+        let ink = if active { t::TEXT } else { t::LABEL };
+        fill(&dl, [at, y + 4.0], [at + 1.0, on.max[1] - 4.0], ink);
+        let _bold = active.then(|| crate::ui::kit::words::push_bold(ui));
+        text(ui, &dl, at + space::WORD, y, WHEN, NOW - space::WORD, ink, "Now");
+    }
+}
+
+fn tick_height(tick: Tick<'_>) -> f32 {
+    TALL[0] + (TALL[1] - TALL[0]) * tick.much.clamp(0.0, 1.0)
 }
 
 #[cfg(test)]
@@ -208,5 +223,15 @@ mod tests {
         assert_eq!(few.drawn().count(), 4);
         let drawn = Scale::new(0.0, 1000.0, 20_000).drawn().count();
         assert!((400..=1000).contains(&drawn), "{drawn} marks on a thousand points");
+    }
+
+    #[test]
+    fn now_keeps_its_own_space_even_when_the_last_tick_is_a_fraction_away() {
+        let scale = Scale::new(0.0, 1000.0, 5000);
+        assert_eq!(scale.near(scale.at(4999)), 4999);
+        assert_eq!(scale.near(scale.now), 5000);
+        assert_eq!(scale.near(scale.now + NOW * 0.5), 5000);
+        assert!(scale.cursor(4999).unwrap() <= scale.now - 2.0);
+        assert_eq!(scale.cursor(5000), None);
     }
 }

@@ -89,6 +89,7 @@ impl App {
         self.frame.panes.starts("picture-ai", &[crate::app::panes::Place::Left]);
         self.open_page("make")?;
         self.make_show(View::Like);
+        self.maker.ui.route = crate::asset_maker::Route::References;
         self.maker.ui.said = None;
         self.maker.next_reference += 1;
         self.maker.ui.picture = Some(Draft {

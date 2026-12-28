@@ -285,7 +285,7 @@ impl App {
             Page::Sky if self.tabs.has(Doc::Map) => format!("{} sky", self.doc_title(Doc::Map)),
             Page::Sky => "Sky".to_owned(),
             Page::Link(LinkPage::Guide) => crate::app::guide::title(self.guide_page()).to_owned(),
-            Page::Link(LinkPage::Make) if self.maker.ui.view == crate::asset_maker::View::Like => {
+            Page::Link(LinkPage::Make) if self.maker.ui.route == crate::asset_maker::Route::References => {
                 let Some(draft) = &self.maker.ui.picture else { return LinkPage::Make.title().to_owned() };
                 let name = draft.original.as_ref().map_or("Picture AI", |r| r.name.rsplit('\\').next().unwrap_or(&r.name));
                 if draft.ready { format!("{name} •") } else { name.to_owned() }

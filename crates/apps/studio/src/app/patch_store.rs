@@ -430,7 +430,14 @@ impl App {
         if pkg == SCRATCH {
             package_doc::ensure_unsorted(&data).map_err(|e| e.to_string())?;
         }
-        package_doc::put_patches(&data, pkg, list, &lowered).map_err(|e| e.to_string())?;
+        let from_disc = if let Some(from) = &note.moved_from {
+            let (loaded, dir) = package_doc::loaded_local(&data, from).map_err(|e| e.to_string())?;
+            loaded.package.manifest.package.built_from_disc
+                || hostfs::read(dir.join(patches::FILE)).is_ok_and(|bytes| content::disc_mark::holds(&bytes))
+        } else {
+            false
+        };
+        package_doc::put_patches_from(&data, pkg, list, &lowered, from_disc).map_err(|e| e.to_string())?;
         self.packages_changed();
         self.note_waiting(pkg, &before, list);
         let mut rows = ::workspace::journal::diff_patches(&before, list);

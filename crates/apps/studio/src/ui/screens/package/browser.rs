@@ -1,7 +1,7 @@
-//! What the Package page has in the browser in place of [`send`] and
-//! [`share`]: a page can't start a game and has no way to Live, so these
-//! say why, and what to do with the package instead. Sharing has the levels the
-//! page builds of the package too.
+//! Package actions and local build results in the browser.
+
+#[path = "share/levels.rs"]
+mod level_summary;
 
 pub(super) mod send {
     use dear_imgui_rs::Ui;
@@ -31,16 +31,15 @@ pub(super) mod send {
 
 pub(super) mod share {
     use dear_imgui_rs::Ui;
-    use serde_json::json;
+    use serde_json::Value;
 
     use crate::app::App;
     use crate::app::package_levels::Level as Built;
-    use crate::app::package_doc::method as m;
-    use crate::ui::kit::button::{Button, Tone};
+    use crate::ui::kit::button::Button;
     use crate::ui::kit::feedback::{self, Level};
-    use crate::ui::kit::tokens::space;
-    use crate::ui::kit::touch::{end_at, scroll};
-    use crate::ui::screens::package::{command, kinds};
+    use crate::ui::kit::start;
+    use crate::ui::kit::touch::scroll;
+    use crate::ui::screens::package::kinds;
     use crate::ui::shell::Cx;
 
     /// What was found of handing the package on, at one state of it.
@@ -49,14 +48,13 @@ pub(super) mod share {
         revision: u64,
         /// Why its file is not given out.
         off: Option<String>,
+        findings: std::collections::BTreeMap<String, Vec<String>>,
         /// What it is as it is saved, which a build of it is held against.
         state: Option<String>,
     }
 
     /// What was pressed.
     enum Act {
-        Export,
-        Build,
         Stop,
         Download(String),
     }
@@ -68,10 +66,25 @@ pub(super) mod share {
         if let Some(last) = last.filter(|c| c.id == id && c.revision == revision) {
             return last;
         }
-        Check { id: id.to_owned(), revision, off: app.export_off(id), state: app.package_state(id) }
+        Check { id: id.to_owned(), revision, off: app.export_off(id), findings: app.export_file_findings(id), state: app.package_state(id) }
     }
 
-    /// Nothing goes from here.
+    pub fn file_status(check: &Check, item: &Value) -> (&'static str, Option<String>) {
+        match item["source"].as_str().and_then(|path| check.findings.get(path)) {
+            Some(reasons) => ("Blocked", Some(reasons.join("\n"))),
+            None => ("Local", None),
+        }
+    }
+
+    pub fn export_off(check: &Check) -> Option<&str> {
+        check.off.as_deref()
+    }
+
+    pub fn take_listing_focus(_app: &App) -> bool {
+        false
+    }
+
+    /// The status bar only shows a size for a Live share.
     pub fn goes(_check: &Check) -> String {
         String::new()
     }
@@ -82,83 +95,47 @@ pub(super) mod share {
 
     pub fn draw(cx: &mut Cx<'_, '_>, check: &Check) {
         let ui = cx.ui;
-        let app = &*cx.app;
         let mut act = None;
         scroll(ui, "##package-sharing", cx.room, || {
-            let [x, y] = ui.cursor_screen_pos();
-            let w = ui.content_region_avail()[0] - 2.0 * space::EDGE;
-            let start = |y: f32| ui.set_cursor_screen_pos([x + space::EDGE, y]);
-            let below = || ui.cursor_screen_pos()[1] + space::ICON;
-            start(y + space::EDGE);
-            feedback::explain(ui, Level::Info, "Not in the browser: Live is reached from h2studio. Export the package, open it there and share it", w);
-            if let Some(why) = &check.off {
-                start(below());
-                feedback::explain(ui, Level::Warning, why, w);
-            }
-            start(below());
-            let button = Button::new("package-share-export", "Export", "Gives you the package as one file, which h2studio opens");
-            if button.tone(Tone::Primary).off(check.off.as_deref()).show(ui) {
-                act = Some(Act::Export);
-            }
-            start(below() + space::ICON);
-            if let Some(pressed) = levels(app, ui, check, w, x + space::EDGE) {
-                act = Some(pressed);
-            }
-            start(below());
-            end_at(ui, [x, ui.cursor_screen_pos()[1]]);
+            let w = ui.content_region_avail()[0];
+            feedback::explain(ui, Level::Info, "Local. Open the package in desktop Studio to share it on Live.", w);
+            super::level_summary::draw(cx, w);
+            act = levels(cx.app, ui, check, w);
         });
         match act {
-            Some(Act::Export) => command(cx, m::PACKAGE_EXPORT, json!({"id": check.id})),
-            Some(Act::Build) => command(cx, m::PACKAGE_BUILD, json!({"id": check.id})),
             Some(Act::Stop) => cx.app.stop_package_build(),
             Some(Act::Download(map)) => cx.app.download_level(&map),
             None => {}
         }
     }
 
-    /// The levels of the disc with the package built into them: the build and
-    /// how far it is, then each level it made. It starts at the cursor, and its
-    /// lines at `x`.
-    fn levels(app: &App, ui: &Ui, check: &Check, w: f32, x: f32) -> Option<Act> {
-        let next = || ui.set_cursor_screen_pos([x, ui.cursor_screen_pos()[1] + space::ICON]);
-        let mut act = None;
-        let about = "The levels it changes, built from your disc. They stay in this tab, for you to download, and are sent nowhere";
-        feedback::explain(ui, Level::Info, about, w);
-        next();
-        let running = app.package_levels.running.as_ref();
-        if let Some(run) = running.filter(|r| r.id == check.id) {
+    /// The active job or the files left by the last build of this package.
+    fn levels(app: &App, ui: &Ui, check: &Check, w: f32) -> Option<Act> {
+        if let Some(run) = app.package_levels.running.as_ref().filter(|run| run.id == check.id) {
+            start::section_note(ui, "Building levels", "", w);
             crate::perf::keep_drawing("building a package");
             feedback::message(ui, Level::Info, &run.step(), w);
-            next();
             feedback::progress(ui, w, run.part());
-            next();
-            if Button::new("package-levels-stop", "Stop", "Ends the build. The levels before it are not kept").show(ui) {
-                act = Some(Act::Stop);
-            }
-            return act;
+            return Button::new("package-levels-stop", "Stop", "Ends the build and discards its partial output").show(ui).then_some(Act::Stop);
         }
-        let build = Button::new("package-levels-build", "Build every level", "Builds every level it changes, as it is saved, and says which would not");
-        if build.off(app.package_build_off()).show(ui) {
-            act = Some(Act::Build);
+        let built = app.package_levels.built.as_ref().filter(|built| built.id == check.id);
+        if built.is_some() {
+            start::section_note(ui, "Built levels", "", w);
         }
         if app.unsaved_count() > 0 {
-            next();
-            feedback::explain(ui, Level::Warning, "Some edits are not saved. A build has what is saved", w);
+            feedback::explain(ui, Level::Warning, "The build uses saved edits. Some edits are still open.", w);
         }
-        let Some(built) = app.package_levels.built.as_ref().filter(|b| b.id == check.id) else { return act };
+        let built = built?;
         if check.state.as_ref().is_some_and(|s| *s != built.state) {
-            next();
             feedback::explain(ui, Level::Warning, "The package has changed since these were built", w);
         }
         if built.levels.is_empty() {
-            next();
-            feedback::explain(ui, Level::Info, "It changes no level of this disc", w);
+            feedback::explain(ui, Level::Info, "The build produced no levels.", w);
         }
+        let mut act = None;
         for level in &built.levels {
-            next();
             feedback::explain(ui, if level.is_built() { Level::Done } else { Level::Error }, &said(level), w);
             if level.is_built() {
-                next();
                 let does = format!("Gives you {}.map with the package built into it, built from your disc", level.row.map);
                 if Button::new(&format!("package-level-{}", level.row.map), "Download", &does).show(ui) {
                     act = Some(Act::Download(level.row.map.clone()));
@@ -192,6 +169,15 @@ pub(super) mod share {
         use ::workspace::one_level::LevelRow;
 
         use super::*;
+
+        #[test]
+        fn browser_reports_local_files_and_passes_the_export_refusal_to_the_toolbar() {
+            let check = Check { id: "mine".into(), revision: 1, off: Some("Use your own files".into()),
+                findings: [("mesh.yaml".into(), vec!["Disc geometry".into()])].into(), state: None };
+            assert_eq!(file_status(&check, &serde_json::json!({"source": "edits/kit.yaml", "index": 4})), ("Local", None));
+            assert_eq!(file_status(&check, &serde_json::json!({"source": "mesh.yaml", "index": 1})), ("Blocked", Some("Disc geometry".into())));
+            assert_eq!(export_off(&check), Some("Use your own files"));
+        }
 
         #[test]
         fn a_level_says_what_changed_and_what_its_file_lacks() {

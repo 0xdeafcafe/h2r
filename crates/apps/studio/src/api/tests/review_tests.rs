@@ -333,6 +333,14 @@ fn opening_an_item_selects_it_and_shows_its_target() {
     assert_eq!(app.textures.selected, Some(floor));
     assert_eq!(app.textures.image, 0);
     assert_eq!(app.past.page.picked, Some(format!("review:{picture}")));
+    assert_eq!(code_of(api.call(&mut app, m::REVIEW_GET, json!({"id":picture, "details":true}))), code::INVALID_PARAMS);
+    app.past.page.saves_open = true;
+    for details in [true, false] {
+        let opened = call(&mut api, &mut app, m::REVIEW_GET, json!({"id":picture, "open":true, "details":details}));
+        assert_eq!(opened["state"], "pending");
+        assert_eq!(app.past.page.review_details, Some(details));
+        assert!(!app.past.page.saves_open);
+    }
     // A tag the open map does not hold is named, and nothing else moves.
     let tag = call(
         &mut api,

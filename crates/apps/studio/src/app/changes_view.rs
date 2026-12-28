@@ -27,10 +27,11 @@ pub enum View {
     Levels,
     /// What the package is made of. Of its own page alone.
     Files,
+    Sharing,
 }
 
 impl View {
-    pub const ALL: [View; 4] = [View::Changes, View::History, View::Levels, View::Files];
+    pub const ALL: [View; 5] = [View::Changes, View::History, View::Levels, View::Files, View::Sharing];
 
     pub fn word(self) -> &'static str {
         match self {
@@ -38,6 +39,7 @@ impl View {
             View::History => "history",
             View::Levels => "levels",
             View::Files => "files",
+            View::Sharing => "sharing",
         }
     }
 
