@@ -139,7 +139,7 @@ impl<'a> Link<'a> {
 }
 
 /// A photo or illustration, inside a frame.
-pub(super) fn picture(ui: &Ui, dl: &Paint, a: [f32; 2], size: [f32; 2], shown: Option<Shown>, icon: Icon) {
+pub(in crate::ui) fn picture(ui: &Ui, dl: &Paint, a: [f32; 2], size: [f32; 2], shown: Option<Shown>, icon: Icon) {
     let b = [a[0] + size[0], a[1] + size[1]];
     card_picture::preview(ui, dl, a, b, shown, icon);
     line(dl, a, b, t::LINE);
@@ -403,16 +403,23 @@ pub(super) const MARK: f32 = 20.0;
 
 pub(super) fn mark(ui: &Ui, dl: &Paint, at: [f32; 2], n: usize, stage: Stage) {
     let (face, ink) = match stage {
-        Stage::Done => {
-            let inset = (MARK - size::ICON) * 0.5;
-            return icon::draw_at(ui, Icon::Done, [at[0] + inset, at[1] + inset], size::ICON, 1.0);
-        }
+        Stage::Done => (t::STEP_DONE, t::ON_SELECTED),
         Stage::Next => (t::ACCENT, t::ON_SELECTED),
         Stage::Later => (t::BUTTON, t::LABEL),
     };
     let r = MARK * 0.5;
     dl.add_circle([at[0] + r, at[1] + r], r, theme::ink(face)).filled(true).build();
+    if stage == Stage::Done {
+        // The 12-point tick inside the same 20-point circle as the number.
+        let point = |x, y| [at[0] + space::ICON + x, at[1] + space::ICON + y];
+        let joint = point(5.0, 8.5);
+        for end in [point(2.5, 6.0), point(9.5, 3.5)] {
+            dl.add_line(joint, end, theme::ink(ink)).thickness(1.8).build();
+        }
+        return;
+    }
     let _bold = crate::ui::kit::words::push_bold(ui);
+    let _caption = ui.push_font_with_size(None, theme::CAPTION_SIZE);
     let words = (n + 1).to_string();
     let w = ui.calc_text_size(&words)[0];
     text(ui, dl, at[0] + ((MARK - w) * 0.5).round(), at[1], MARK, MARK, ink, &words);

@@ -185,7 +185,7 @@ impl Screen for Document {
     fn panes(&self, app: &App) -> Vec<Pane> {
         let mut panes = Vec::new();
         if world_beside(app) {
-            panes.push(Pane::new("world", "World", Icon::Level, Place::Right).size(size::EMPTY_WIDTH));
+            panes.push(Pane::new("world", "World", Icon::Level, Place::Right).size(size::WORLD_SIDE));
         }
         if tag(app) {
             panes.extend(self.tag.panes(app));

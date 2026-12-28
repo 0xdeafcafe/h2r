@@ -73,16 +73,19 @@ fn some(all: &[String]) -> String {
 /// One boxed list with a source column between the name and the controls.
 fn entries(ui: &Ui, id: &str, test: Option<Button<'_>>, draw: impl FnOnce(&Table<'_>)) {
     layout::column(ui, |column| {
-        column.inset(super::field_inset(column.width()), |list| {
+        let mut inset = super::field_inset(column.width());
+        inset.right = space::icon();
+        column.inset(inset, |list| {
             list.put(|w| {
                 ui.group(|| {
-                    let _rows = ui.push_style_color(StyleColor::TableRowBg, crate::theme::look_colour(t::WINDOW));
-                    let _other = ui.push_style_color(StyleColor::TableRowBgAlt, crate::theme::look_colour(t::WINDOW));
+                    let _rows = ui.push_style_color(StyleColor::TableRowBg, crate::theme::look_colour(t::LIST));
+                    let _other = ui.push_style_color(StyleColor::TableRowBgAlt, crate::theme::look_colour(t::LIST));
                     let _rules = ui.push_style_color(StyleColor::TableBorderLight, crate::theme::look_colour(t::ROW_LINE));
+                    let _padding = crate::theme::push_cell_padding([space::edge(), (size::PANE_TOOLS - size::field()).max(0.0) * 0.5]);
                     let scope = size::LEVEL_CARD.min(w / 3.0);
                     let actions = size::FIELD + test.map_or(0.0, |button| button.natural(ui) + space::word());
                     if let Some(table) = Table::data(ui, id, 3, [w, 0.0]) {
-                        table.column("Name", Some(TableColumnWidth::Fixed((size::DIALOG_CAP - space::word()).min(w / 3.0))));
+                        table.column("Name", Some(TableColumnWidth::Fixed((size::DIALOG_CAP - space::edge()).min(w / 3.0))));
                         table.column("Source", Some(TableColumnWidth::Stretch(1.0)));
                         table.column("Actions", Some(TableColumnWidth::Fixed(scope + space::word() + actions)));
                         draw(&table);
@@ -99,10 +102,7 @@ fn entry(ui: &Ui, table: &Table<'_>, id: &str, tip: Tip<'_>, source: &str) -> To
     table.cell(0);
     let name = field::Shown { ink: t::TEXT, ..field::Shown::new(&format!("{id}-name"), tip, tip.name, ui.content_region_avail()[0].max(1.0)) }.show(ui);
     table.cell(1);
-    let width = ui.content_region_avail()[0];
-    Area::here(ui, [width, size::field()]).stick(Stick::Left, [width, ui.text_line_height()]).draw(ui, |cell| {
-        words::readout(ui, &words::fit(ui, source, cell.width()), None);
-    });
+    table.text_beside(&name, t::DIM, source);
     table.cell(2);
     name
 }
@@ -282,9 +282,9 @@ impl Assistant {
         Property { id: "settings-who", tip, ..Property::default() }.form(ui, |w, _| {
             let link = Button::new("settings-connections", "Connections", "Opens Connections in the Assistant pane").beside_field();
             let reserved = link.natural(ui);
-            let lead = if standing.ready() { size::ICON + space::icon() } else { 0.0 };
+            let lead = if standing.ready() { size::ICON + space::word() } else { 0.0 };
             let status_width = (ui.calc_text_size(status)[0].ceil() + lead + space::icon()).min(w);
-            let provider = size::LEFT.1[0].min(w);
+            let provider = size::SETTINGS_PROVIDER.min(w);
             let mut draw = |n, cell: Area| match n {
                 0 => {
                     if let Some(next) = Combo::new("settings-provider", tip, choice.label(), cell.width()).choose(ui, &labels, at)
@@ -295,8 +295,9 @@ impl Assistant {
                 }
                 1 => {
                     let status = field::Shown {
+                        ink: t::TEXT,
                         lead,
-                        ..field::Shown::new("settings-standing", Tip::new(status, "Reported by the program itself"), status, status_width)
+                        ..field::Shown::new("settings-standing", Tip::new(status, "Reported by the program itself"), status, status_width.min(cell.width()))
                     };
                     status.show(ui);
                     if standing.ready() {

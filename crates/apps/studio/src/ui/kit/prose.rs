@@ -12,6 +12,7 @@ use dear_imgui_rs::Ui;
 use super::button::{Button, Tone};
 use super::card::Shown;
 use super::icon::{self, Icon};
+use super::layout::{self, Area, Column, Len, Pad, Stick};
 use super::start::{self, INSET, Stage};
 use super::tips::{Bound, Tip};
 use super::tokens::{self as t, size, space};
@@ -23,6 +24,10 @@ const LINE: f32 = 16.0;
 use super::keys::cap::HEIGHT as CAP;
 const HEADING_SIZE: f32 = 16.0;
 const HEADING_LINE: f32 = 20.0;
+const INTRO_SIZE: f32 = 14.0;
+
+pub(crate) const ARTICLE_INSET: f32 = 20.0;
+pub(crate) const SECTION_GAP: f32 = 24.0;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Face {
@@ -173,35 +178,90 @@ pub(crate) fn say(ui: &Ui, ink: [f32; 4], said: &str, width: f32) {
     end_at(ui, [x, y + tall]);
 }
 
+/// The larger opening paragraph of a guide article.
+pub(crate) fn article_intro(ui: &Ui, regular: dear_imgui_rs::FontId, said: &str, width: f32) {
+    let _face = ui.push_font_with_size(Some(regular), INTRO_SIZE);
+    let [x, y] = ui.cursor_screen_pos();
+    let lines = super::words::wrap_lines(ui, said, width);
+    let dl = theme::paint();
+    for (row, words) in lines.iter().enumerate() {
+        text(ui, &dl, x, y + row as f32 * HEADING_LINE, HEADING_LINE, width, t::LABEL, words);
+    }
+    end_at(ui, [x, y + lines.len() as f32 * HEADING_LINE]);
+}
+
+/// Ways to enter an editor, with the shared label and a gap between routes.
+pub(crate) fn sources(ui: &Ui, all: &[&str], width: f32) {
+    let routes = std::iter::once("Opens from").chain(all.iter().copied()).collect::<Vec<_>>();
+    let sizes = routes.iter().map(|said| {
+        let pieces = pieces(said);
+        let wide = pieces.iter().map(|p| piece_width(ui, p)).sum::<f32>()
+            + pieces.iter().filter(|p| p.apart).count() as f32 * ui.calc_text_size(" ")[0];
+        [wide.ceil(), put(ui, None, [0.0; 2], width, t::TEXT, said)]
+    }).collect::<Vec<_>>();
+    layout::flow(ui, width, [size::ICON, space::ICON], &sizes, |n, cell| {
+        say(ui, if n == 0 { t::DIM } else { t::TEXT }, routes[n], cell.width());
+    });
+}
+
 /// A section heading within an article.
 pub(crate) fn head(ui: &Ui, words: &str, width: f32) {
+    heading(ui, words, width, HEADING_SIZE, HEADING_LINE);
+}
+
+pub(crate) fn article_title(ui: &Ui, words: &str, width: f32) {
+    heading(ui, words, width, size::PANE_TITLE, size::TITLE);
+}
+
+fn heading(ui: &Ui, words: &str, width: f32, font: f32, line: f32) {
     let [x, y] = ui.cursor_screen_pos();
-    let _heading = super::words::push_title_at(ui, HEADING_SIZE);
+    let _heading = super::words::push_title_at(ui, font);
     // A key in a heading is written out, as `What Cmd+S keeps`.
     let words: Vec<String> = words.split(' ').map(|w| if w.contains("Cmd+") { host_shell::words::keys(w) } else { w.to_owned() }).collect();
     let lines = super::words::wrap_lines(ui, &words.join(" "), width);
     let dl = theme::paint();
     for (row, words) in lines.iter().enumerate() {
-        text(ui, &dl, x, y + row as f32 * HEADING_LINE, HEADING_LINE, width, t::TEXT, words);
+        text(ui, &dl, x, y + row as f32 * line, line, width, t::TEXT, words);
     }
-    end_at(ui, [x, y + lines.len() as f32 * HEADING_LINE]);
+    end_at(ui, [x, y + lines.len() as f32 * line]);
 }
 
 /// Step `n` of a list: its number, its name in bold when it has one, and
 /// what is done.
 pub(crate) fn step(ui: &Ui, n: usize, name: &str, said: &str, width: f32) {
-    const LEFT: f32 = start::MARK + INSET;
+    numbered(ui, n, name, said, width, Stage::Later, 0.0);
+}
+
+const NUMBER_INSET: f32 = start::MARK + space::WORD;
+
+/// A named step with a link at the right of its heading.
+pub(crate) fn step_link(ui: &Ui, n: usize, name: &str, said: &str, button: Button<'_>, width: f32) -> bool {
+    let wide = button.natural(ui);
+    let title = start::title_width(ui, name);
+    if NUMBER_INSET + title + space::WORD + wide > width {
+        step(ui, n, name, said, width);
+        return button.width(wide.min(width)).show(ui);
+    }
+    let row = Area::here(ui, [width, size::button()]);
+    numbered(ui, n, name, said, width, Stage::Later, wide + space::WORD);
+    let mut pressed = false;
+    row.stick(Stick::TopRight, [wide, size::button()]).overlay(ui, |_| {
+        pressed = button.show(ui);
+    });
+    pressed
+}
+
+fn numbered(ui: &Ui, n: usize, name: &str, said: &str, width: f32, stage: Stage, action: f32) {
     let [x, y] = ui.cursor_screen_pos();
     let dl = theme::paint();
-    start::mark(ui, &dl, [x, y], n, Stage::Later);
+    start::mark(ui, &dl, [x, y], n, stage);
     let mut foot = y;
     if !name.is_empty() {
         let _bold = crate::ui::kit::words::push_bold(ui);
-        text(ui, &dl, x + LEFT, y, LINE, width - LEFT, t::TEXT, name);
+        text(ui, &dl, x + NUMBER_INSET, y, LINE, width - NUMBER_INSET - action, t::TEXT, name);
         foot += LINE;
     }
-    let ink = if name.is_empty() { t::TEXT } else { t::LABEL };
-    foot += put(ui, Some(&dl), [x + LEFT, foot], width - LEFT, ink, said);
+    foot += put(ui, Some(&dl), [x + NUMBER_INSET, foot], width - NUMBER_INSET, t::LABEL, said);
     end_at(ui, [x, foot.max(y + start::MARK)]);
 }
 
@@ -233,6 +293,31 @@ const NAMES_ROW_GAP: f32 = 10.0;
 /// How many names stand side by side in `width`, including the gaps.
 pub(crate) fn names_across(width: f32) -> usize {
     (((width + NAMES_GAP) / (NAMES_MIN + NAMES_GAP)) as usize).clamp(1, 4)
+}
+
+/// A diagram's numbered explanations, read from left to right.
+pub(crate) fn callouts(ui: &Ui, body: &mut Column<'_>, all: &[(&str, &str)]) {
+    let across = names_across(body.width());
+    for (row, items) in all.chunks(across).enumerate() {
+        if row > 0 {
+            body.space(NAMES_ROW_GAP);
+        }
+        body.cards(NAMES_MIN, NAMES_GAP, items.len(), |i, card| {
+            let (name, said) = items[i];
+            card.put(|w| numbered(ui, row * across + i, name, said, w, Stage::Next, 0.0));
+        });
+    }
+}
+
+/// A numbered marker placed over the part it explains.
+pub(crate) fn marker(ui: &Ui, area: Area, anchor: Stick, n: usize, selected: bool) {
+    let at = area.stick(anchor, [start::MARK; 2]).corners().0;
+    let radius = start::MARK * 0.5;
+    let dl = theme::paint();
+    let outline = if selected { t::LINK } else { t::ON_SELECTED };
+    dl.add_circle([at[0] + radius, at[1] + radius], radius + if selected { 4.0 } else { 2.0 }, theme::ink(outline))
+        .filled(true).build();
+    start::mark(ui, &dl, at, n, Stage::Next);
 }
 
 /// Names, each with what it is under it, in rows across `width`.
@@ -268,7 +353,7 @@ pub(crate) fn keys(ui: &Ui, all: &[(Vec<String>, &str)], width: f32) {
             let sizes: Vec<(f32, bool)> = keys.iter().map(|k| (cap_width(ui, k), true)).collect();
             let places = places(&sizes, left, space::ICON);
             let caps = (places.last().map_or(0, |(_, row)| *row) + 1) as f32 * LINE;
-            let tall = caps.max(put(ui, None, [0.0; 2], room, t::TEXT, does)) + 2.0 * PAD;
+            let tall = caps.max(put(ui, None, [0.0; 2], room, t::LABEL, does)) + 2.0 * PAD + 1.0;
             (places, tall)
         })
         .collect();
@@ -284,7 +369,7 @@ pub(crate) fn keys(ui: &Ui, all: &[(Vec<String>, &str)], width: f32) {
         for (key, (at, row)) in keys.iter().zip(places) {
             cap(ui, &dl, x + INSET + at, top + PAD + *row as f32 * LINE, LINE, key);
         }
-        put(ui, Some(&dl), [x + 2.0 * INSET + left, top + PAD], room, t::TEXT, does);
+        put(ui, Some(&dl), [x + 2.0 * INSET + left, top + PAD], room, t::LABEL, does);
         top += tall;
     }
     end_at(ui, [x, foot]);
@@ -301,6 +386,7 @@ pub(crate) struct StepCard<'a> {
     pub icon: Icon,
     /// The button's words and what it does.
     pub act: (&'a str, &'a str),
+    pub act_icon: Option<Icon>,
     pub off: Option<&'a str>,
 }
 
@@ -330,7 +416,7 @@ pub(crate) fn step_cards(ui: &Ui, cards: &[StepCard<'_>], done: &[bool], width: 
     let room = w - 2.0 * STEP_PAD;
     let said = cards.iter().map(|c| put(ui, None, [0.0; 2], room, t::LABEL, c.said)).fold(0.0, f32::max);
     let head = STEP_PICTURE + space::WORD + start::MARK + space::ICON;
-    let act = size::dialog_button_height();
+    let act = size::button();
     let tall = head + said + space::WORD + act + STEP_PAD;
     let mut hit = None;
     for (n, card) in cards.iter().enumerate() {
@@ -342,23 +428,58 @@ pub(crate) fn step_cards(ui: &Ui, cards: &[StepCard<'_>], done: &[bool], width: 
         line(&dl, at, [at[0] + w, at[1] + tall], if stage == Stage::Next { t::LINK } else { t::LINE });
         let left = at[0] + STEP_PAD;
         let top = at[1] + STEP_PICTURE + space::WORD;
-        start::mark(ui, &dl, [left, top], n, stage);
+        if stage == Stage::Done {
+            icon::draw_at(ui, Icon::Done, [left, top], start::MARK, 1.0);
+        } else {
+            start::mark(ui, &dl, [left, top], n, stage);
+        }
         {
             let _bold = crate::ui::kit::words::push_bold(ui);
             text(ui, &dl, left + start::MARK + space::WORD, top, start::MARK, room - start::MARK - space::WORD, t::TEXT, card.name);
         }
         put(ui, Some(&dl), [left, at[1] + head], room, t::LABEL, card.said);
-        let button = Button::new(card.id, card.act.0, card.act.1).off(card.off);
         let next = stage == Stage::Next;
+        let mut button = Button::new(card.id, card.act.0, card.act.1).off(card.off)
+            .tone(if next { Tone::Primary } else { Tone::Link });
+        if let Some(icon) = card.act_icon.filter(|_| next) {
+            button = button.icon(icon);
+        }
         let foot = at[1] + tall - STEP_PAD;
-        ui.set_cursor_screen_pos([left, foot - if next { act } else { mid(0.0, act, size::BUTTON) + size::BUTTON }]);
-        if if next { button.tone(Tone::Primary).wide(ui).show(ui) } else { button.tone(Tone::Link).show(ui) } {
+        ui.set_cursor_screen_pos([left, foot - act]);
+        if button.width(button.natural(ui).min(room)).show(ui) {
             hit = Some(n);
         }
     }
     let rows = cards.len().div_ceil(across) as f32;
     end_at(ui, [x, y + 2.0 * GRID_INSET + rows * tall + (rows - 1.0).max(0.0) * CARD_GAP]);
     hit
+}
+
+/// A related page and the reason to read it. At narrow widths the reason
+/// follows the link on its own line.
+pub(crate) fn next_link(ui: &Ui, id: &str, icon: Icon, tip: Tip<'_>, width: f32) -> bool {
+    let button = Button::new(id, tip.name, tip.does).icon(icon).tone(Tone::Link);
+    let wide = button.natural(ui);
+    let note = ui.calc_text_size(tip.does)[0];
+    if wide + space::WORD + note <= width {
+        let mut pressed = false;
+        layout::across(ui, [width, size::CHIP], &[Len::Is(wide), Len::REST], space::WORD, |n, area| {
+            if n == 0 {
+                area.stick(Stick::Left, [wide, size::button()]).draw(ui, |_| pressed = button.show(ui));
+            } else {
+                let [x, y] = area.corners().0;
+                text(ui, &theme::paint(), x, y, area.height(), area.width(), t::DIM, tip.does);
+            }
+        });
+        return pressed;
+    }
+    let pressed = button.width(wide.min(width)).show(ui);
+    layout::column_wide(ui, width, |body| {
+        body.inset(Pad { left: size::ICON + space::ICON, ..Pad::default() }, |body| {
+            body.put(|w| say(ui, t::DIM, tip.does, w));
+        });
+    });
+    pressed
 }
 
 /// A picture of something, `size` big, or its icon while there is none.
@@ -377,6 +498,7 @@ pub(crate) struct MakeCard<'a> {
     pub tip: Tip<'a>,
     pub said: &'a str,
     pub picture: Option<Shown>,
+    pub peaks: Option<&'a [[i16; 2]]>,
     pub icon: Icon,
     pub selected: bool,
     /// What a try opens, and why it cannot be tried now.
@@ -397,6 +519,7 @@ const MAKE_LEAST: f32 = 132.0;
 const MAKE_PAD: f32 = space::ICON;
 const MAKE_COPY_PAD: f32 = 2.0;
 const MAKE_ROW_GAP: f32 = space::ICON;
+const MAKE_PICTURE_WIDTH: f32 = 156.0;
 const MAKE_DESC: f32 = 50.0;
 const MAKE_PICTURE: f32 = 88.0;
 const MAKE_LINK_GAP: f32 = 12.0;
@@ -409,18 +532,18 @@ pub(crate) fn makes_across(width: f32) -> usize {
 }
 
 fn make_picture(width: f32) -> [f32; 2] {
-    let room = (width - 2.0 * MAKE_PAD).max(1.0);
+    let room = (width - 2.0 * MAKE_PAD).clamp(1.0, MAKE_PICTURE_WIDTH);
     [room, (room * 9.0 / 16.0).round().clamp(1.0, MAKE_PICTURE)]
 }
 
 /// The cards of what can be made, in rows across `width`. The ids are `{id}`, `{id}-read` and
 /// `{id}-try`.
-pub(crate) fn make_cards(ui: &Ui, cards: &[MakeCard<'_>], width: f32) -> Option<MakeHit> {
+pub(crate) fn make_cards(ui: &Ui, cards: &[MakeCard<'_>], width: f32, reveal: Option<usize>) -> Option<MakeHit> {
     let [x, y] = ui.cursor_screen_pos();
     let across = makes_across(width);
     let w = card_width(width, across);
     let [picture_w, picture_h] = make_picture(w);
-    let room = (picture_w - 2.0 * MAKE_COPY_PAD).max(1.0);
+    let room = (w - 2.0 * (MAKE_PAD + MAKE_COPY_PAD)).max(1.0);
     let name_room = room - size::ICON - space::ICON;
     let bold = |c: &MakeCard<'_>| format!("*{}*", c.tip.name);
     let sizes: Vec<(f32, f32)> = cards.iter().map(|c| {
@@ -439,15 +562,27 @@ pub(crate) fn make_cards(ui: &Ui, cards: &[MakeCard<'_>], width: f32) -> Option<
         let at = [x + GRID_INSET + (n % across) as f32 * (w + CARD_GAP), y + GRID_INSET + (n / across) as f32 * (tall + MAKE_ROW_GAP)];
         ui.set_cursor_screen_pos(at);
         let on = tight(ui, || touch(ui, &label(card.tip.name, card.id), [w, picks], &card.tip));
+        if reveal == Some(n) {
+            ui.set_scroll_here_y(0.0);
+        }
         let dl = theme::paint();
         let foot = [at[0] + w, at[1] + tall];
         let face = if card.selected { t::SELECTED_CARD } else { on.ease(t::WINDOW, t::POPUP_HOVER, t::BUTTON_PRESS) };
         fill(&dl, at, foot, face);
-        if card.selected || on.hovered {
-            line(&dl, at, foot, if card.selected { t::LINK } else { t::BUTTON_LINE });
+        if on.hovered && !card.selected {
+            line(&dl, at, foot, t::BUTTON_LINE);
         }
         let picture_at = [at[0] + MAKE_PAD, at[1] + MAKE_PAD];
-        start::picture(ui, &dl, picture_at, [picture_w, picture_h], card.picture, card.icon);
+        if let Some(peaks) = card.peaks {
+            super::waveform::Band::Preview.paint(ui, peaks, picture_at, [picture_w, picture_h], 1.0);
+        } else {
+            start::picture(ui, &dl, picture_at, [picture_w, picture_h], card.picture, card.icon);
+        }
+        if card.selected {
+            let end = [picture_at[0] + picture_w, picture_at[1] + picture_h];
+            line(&dl, picture_at, end, t::LINK);
+            line(&dl, picture_at.map(|v| v - 1.0), end.map(|v| v + 1.0), t::LINK);
+        }
         let left = picture_at[0] + MAKE_COPY_PAD;
         let top = picture_at[1] + picture_h + MAKE_COPY_PAD;
         icon::draw(ui, card.icon, [left, mid(top, LINE, size::ICON)]);

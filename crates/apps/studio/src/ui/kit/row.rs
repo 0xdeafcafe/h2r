@@ -100,6 +100,7 @@ pub(crate) struct Row<'a> {
     words: &'a str,
     icon: Option<Icon>,
     picture: Option<TextureId>,
+    picture_pixels: Option<[u32; 2]>,
     cutout: Option<(TextureId, [f32; 2])>,
     enlarge: bool,
     picture_slot: bool,
@@ -173,6 +174,7 @@ impl<'a> Row<'a> {
     pub(crate) fn picture(mut self, picture: Option<TextureId>) -> Self {
         self.picture_slot = true;
         self.picture = picture;
+        self.picture_pixels = None;
         self
     }
 
@@ -180,6 +182,13 @@ impl<'a> Row<'a> {
     pub(crate) fn picture_in(mut self, picture: Option<TextureId>, size: [f32; 2]) -> Self {
         self.picture_size = Some(size);
         self.picture(picture)
+    }
+
+    /// Keep the source dimensions so the landscape well crops to fill.
+    pub(crate) fn photo(self, picture: Option<super::card::Shown>) -> Self {
+        let mut row = self.picture(picture.map(|p| p.0));
+        row.picture_pixels = picture.map(|p| p.1);
+        row
     }
 
     /// An object silhouette occupies one row square, without a frame or
@@ -310,7 +319,8 @@ impl<'a> Row<'a> {
         Self { picker: true, ..*self }.show_sized(ui, ui.content_region_avail()[0], size::DIALOG_KIND_ROW, None)
     }
 
-    pub(super) fn pick_picture(&self, ui: &Ui) -> RowHit {
+    /// An Open choice whose owner also handles the row's context menu.
+    pub(in crate::ui) fn pick_picture(&self, ui: &Ui) -> RowHit {
         Self { landscape: true, ..*self }.pick_kind(ui)
     }
 
@@ -331,11 +341,15 @@ impl<'a> Row<'a> {
         let level = rows.level(self.depth, self.list) + usize::from(leading_tick);
         let action = if self.trail.is_some() { size::row() } else { rows.action_width() };
         let mut grid = RowGrid::new(ui, x, w, level, action);
+        if self.landscape {
+            grid.icon = x + space::EDGE;
+        }
         let photo = self.landscape && grid.value - grid.icon >= size::OPEN_PICTURE[0] + space::WORD + size::ICON;
         let plain = self.list && Rows::here(ui).is_none() && self.icon.is_none() && !self.picture_slot
             && self.swatch.is_none() && self.tick.is_none() && self.open.is_none();
-        if photo {
-            grid.name = grid.icon + size::OPEN_PICTURE[0] + space::WORD;
+        if self.landscape {
+            let slot = if photo { size::OPEN_PICTURE[0] } else { size::ICON };
+            grid.name = grid.icon + slot + space::WORD;
         } else if let Some([wide, _]) = self.swatch.map(|(_, picture)| picture).or(self.picture_size) {
             grid.name += wide - size::ICON;
         } else if plain {
@@ -373,7 +387,10 @@ impl<'a> Row<'a> {
         let face = Touch { hovered: on.hovered || (!disabled && trail && over(ui, [on.max[0], y], b)), ..on };
         let lit = !disabled && row_lit(&on, self.selected, self.focused);
         if !disabled {
-            fill(&dl, a, b, if picking && lit { t::DIALOG_PICK } else { row_fill(&face, self.selected, self.focused) });
+            fill(&dl, a, b, if picking && lit && !self.landscape { t::DIALOG_PICK } else { row_fill(&face, self.selected, self.focused) });
+        }
+        if self.landscape {
+            fill(&dl, [x, b[1] - size::DIALOG_BORDER], b, t::ROW_LINE);
         }
         let [label_ink, note_ink] = if selection.is_some() {
             [theme::on_select(lit, ink), theme::on_select(lit, t::DIM)]
@@ -424,7 +441,11 @@ impl<'a> Row<'a> {
                 theme::ink(theme::white(icon_alpha)));
         } else if let Some(picture) = self.picture {
             let faint = if !disabled && self.dim && !lit { 0.4 } else { icon_alpha };
-            super::card::picture::part(ui, picture, [a, b_icon], [[0.0; 2], [1.0; 2]], theme::value_ink(theme::white(faint)));
+            let uv = self.picture_pixels.map_or([[0.0; 2], [1.0; 2]], |pixels| {
+                let (from, to) = super::card::cover_uv(pixels, art, [0.5; 2]);
+                [from, to]
+            });
+            super::card::picture::part(ui, picture, [a, b_icon], uv, theme::value_ink(theme::white(faint)));
             line(&dl, a, b_icon, t::FIELD_LINE);
         } else if let Some(icon) = self.icon {
             icon::on_face(ui, icon, a, size::ICON, icon_alpha, lit);
@@ -662,6 +683,14 @@ impl<'ui> Table<'ui> {
         self.ui.table_set_column_index(column);
     }
 
+    /// Passive text in this cell, on the same baseline as a field in the row.
+    pub(crate) fn text_beside(&self, field: &Touch, ink: [f32; 4], words: &str) {
+        let ui = self.ui;
+        let x = ui.cursor_screen_pos()[0];
+        let height = field.max[1] - field.min[1];
+        text(ui, &theme::paint(), x, field.min[1], height, ui.content_region_avail()[0], ink, words);
+    }
+
     /// Pick this row from any of its columns. Its other cells still draw
     /// their values and show their own tips.
     pub(crate) fn pick(&self, label: &str, tip: &Tip<'_>, selected: bool, height: f32) -> bool {
@@ -779,10 +808,19 @@ fn table_cells(columns: &[Column<'_>], room: f32, lead: f32) -> Vec<(f32, f32)> 
 /// A table's head: a column pressed is answered, to sort by. `sorted` is
 /// the column it is sorted by, and whether from the top down.
 pub(crate) fn table_head(ui: &Ui, id: &str, columns: &[Column<'_>], sorted: Option<(usize, bool)>) -> Option<usize> {
+    table_head_with(ui, id, columns, sorted, None)
+}
+
+/// A binding table uses quiet headings and rules between rows only.
+pub(crate) fn binding_head(ui: &Ui, id: &str, columns: &[Column<'_>], sorted: Option<(usize, bool)>, width: f32) -> Option<usize> {
+    table_head_with(ui, id, columns, sorted, Some(width))
+}
+
+fn table_head_with(ui: &Ui, id: &str, columns: &[Column<'_>], sorted: Option<(usize, bool)>, binding_width: Option<f32>) -> Option<usize> {
     let [x, y] = ui.cursor_screen_pos();
     let rows = Rows::here(ui);
     let grid = rows.unwrap_or_default().table_grid(ui);
-    let w = grid.action + space::icon() - x;
+    let w = binding_width.unwrap_or(grid.action + space::icon() - x);
     let dl = theme::paint();
     let mut hit = None;
     fill(&dl, [x, y], [x + w, y + size::BAND], t::WINDOW);
@@ -792,7 +830,8 @@ pub(crate) fn table_head(ui: &Ui, id: &str, columns: &[Column<'_>], sorted: Opti
         let on = tight(ui, || touch(ui, &label(c.title, &format!("{id}-{n}")), [cw, size::BAND], &Tip::new(c.title, "Sorts by this column")));
         fill(&dl, on.min, on.max, row_fill(&on, false, false));
         let sort = sorted.filter(|(by, _)| *by == n && cw >= 2.0 * space::edge() + size::ICON);
-        let ink = if on.held { t::ON_SELECTED } else { t::LABEL };
+        let label_ink = if binding_width.is_some() { t::DIM } else { t::LABEL };
+        let ink = if on.held { t::ON_SELECTED } else { label_ink };
         let space_for_sort = if sort.is_some() { size::ICON } else { 0.0 };
         if n == 0 && rows.is_some() && !c.right {
             text(ui, &dl, grid.name, y, size::BAND, x + cw - space_for_sort - grid.name, ink, c.title);
@@ -803,7 +842,7 @@ pub(crate) fn table_head(ui: &Ui, id: &str, columns: &[Column<'_>], sorted: Opti
             let mark = if down { Icon::Down } else { Icon::Opened };
             icon::draw_at(ui, mark, [on.max[0] - space::edge() - 12.0, mid(y, size::BAND, 12.0)], 12.0, 1.0);
         }
-        if n + 1 < columns.len() && cx + cw < w {
+        if binding_width.is_none() && n + 1 < columns.len() && cx + cw < w {
             table_rule(&dl, on.min, cw, size::BAND, t::LINE);
         }
         on.ring(ui, &dl, false);
@@ -814,6 +853,35 @@ pub(crate) fn table_head(ui: &Ui, id: &str, columns: &[Column<'_>], sorted: Opti
     fill(&dl, [x, y + size::BAND - 1.0], [x + w, y + size::BAND], t::LINE);
     end_at(ui, [x, y + size::BAND]);
     hit
+}
+
+/// A band naming a scope in a binding table.
+pub(crate) fn binding_group(ui: &Ui, area: super::layout::Area, words: &str) {
+    let (a, b) = area.corners();
+    let dl = theme::paint();
+    let (top, bottom) = t::wash(t::BAND);
+    dl.add_rect_down(a, b, theme::ink(top), theme::ink(bottom));
+    fill(&dl, a, [b[0], a[1] + 1.0], t::BAND_EDGE);
+    let left = a[0] + space::icon();
+    icon::draw_at(ui, Icon::Opened, [left, mid(a[1], area.height(), size::ICON)], size::ICON, 1.0);
+    let name = left + size::ICON + space::icon();
+    let _bold = super::words::push_bold(ui);
+    text(ui, &dl, name, a[1], area.height(), b[0] - space::edge() - name, t::TEXT, words);
+}
+
+/// The pending chord is a display field. Recording stays with the page.
+pub(crate) fn binding_candidate(ui: &Ui, area: super::layout::Area, chord: &str, clash: bool) {
+    use super::layout::{Pad, Stick};
+    let well = area.pad(Pad::sides(space::edge(), 0.0)).stick(Stick::Left, [area.width(), size::field()]);
+    if well.is_empty() {
+        return;
+    }
+    let (a, b) = well.corners();
+    let dl = theme::paint();
+    fill(&dl, a, b, t::FIELD);
+    line(&dl, a, b, if clash { t::ERROR } else { t::LINK });
+    let inset = space::FIELD + 1.0;
+    text(ui, &dl, a[0] + inset, a[1], well.height(), well.width() - 2.0 * inset, t::TEXT, chord);
 }
 
 /// Column `by` of a head was pressed: from the top down, then from the
@@ -890,7 +958,8 @@ pub(crate) fn drawn_row(
 }
 
 /// Dense data shares the list pitch. File and binding tables have taller
-/// cells. A binding's second column holds the current shortcut.
+/// cells. A binding's second column holds the current shortcut. In a
+/// four-column binding table, the third column is the default shortcut.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum TableRow {
     Dense,
@@ -984,6 +1053,13 @@ impl TableRow {
                 let width = cap::width(ui, words).max(32.0).min((w - 2.0 * space::edge()).max(0.0));
                 cap::draw(ui, &theme::paint(), [[left, top], [left + width, top + cap::COMPACT_HEIGHT]], words);
             } else {
+                let ink = if self == Self::Binding && n == 2 && columns.len() == 4 && ink == t::TEXT {
+                    t::DIM
+                } else if self == Self::Binding && n == 2 && columns.len() == 4 && ink == t::ON_SELECTED {
+                    t::ON_SELECTED_NOTE
+                } else {
+                    ink
+                };
                 cell(ui, &columns[n], [x, y], w, height, ink, words);
             }
         });
@@ -1000,7 +1076,11 @@ impl TableRow {
         let rows = Rows::here(ui).unwrap_or_default();
         let [x, y] = ui.cursor_screen_pos();
         let grid = rows.table_grid(ui);
-        let w = grid.action + space::icon() - x;
+        let w = if self == Self::Binding && Rows::here(ui).is_none() {
+            ui.content_region_avail()[0]
+        } else {
+            grid.action + space::icon() - x
+        };
         super::audit::row(ui, id, grid, y, height);
         let disabled = crate::ui::kit::touch::disabled::off_now().is_some() || crate::ui::kit::field::state::read_only_now();
         let on = row_target(ui, &label(tip.name, id), w, height, &tip.key(Bound::Focused("Return")), disabled);
@@ -1017,13 +1097,12 @@ impl TableRow {
         for (n, (cx, cw)) in places.into_iter().enumerate().filter(|(_, (_, cw))| *cw > 0.0) {
             let at = [on.min[0] + cx, on.min[1]];
             draw(n, at, cw, ink);
-            if self != Self::Trace && n + 1 < columns.len() && cx + cw < w {
+            if !matches!(self, Self::Trace | Self::Binding) && n + 1 < columns.len() && cx + cw < w {
                 table_rule(&dl, at, cw, height, CELL_LINE);
             }
         }
-        if self == Self::Trace {
-            let [x, y] = on.max;
-            fill(&dl, [on.min[0], y - 1.0], [x, y], CELL_LINE);
+        if matches!(self, Self::Trace | Self::Binding) {
+            fill(&dl, [on.min[0], on.max[1] - 1.0], on.max, CELL_LINE);
         }
         on.ring(ui, &dl, lit);
         on

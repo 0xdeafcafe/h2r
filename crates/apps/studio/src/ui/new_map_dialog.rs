@@ -6,6 +6,8 @@ use dear_imgui_rs::Ui;
 use starter_map::{Kind, Mode, Template};
 
 use super::kit::{self, button::{Button, Tone}, dialog::{Body, Choice, Dialog, Foot}, field::{Combo, TextField}, icon::Icon, layout, row::Row, tips::Tip, tokens::space};
+use super::kit::pane::window::RightRoom;
+use super::kit::tokens::size;
 use super::map_list::MapListUi;
 use crate::app::new_map::{self, NewMapForm};
 use crate::app::{Action, App, rules_edit};
@@ -340,6 +342,7 @@ pub(super) fn modal(ui: &Ui, app: &mut App, actions: &mut Vec<Action>, pictures:
         let mut replaces = false;
         d.body_named("##new-map-starters", || {
             d.categories("new", &ROUTES, form.route, |route| {
+                let _inset = RightRoom::new(ui, size::dialog_inset());
                 form.route = route;
                 if route == 0 {
                     (reason, replaces) = level(ui, d, app, &mut form, pictures, gpu);
@@ -415,16 +418,18 @@ mod tests {
                 let saves = h.scene.find("###destination-package").unwrap().0;
                 assert!((frame[0] + frame[2] - width).abs() <= 2.0, "{frame:?}");
                 assert!((frame[1] + frame[3] - size[1]).abs() <= 2.0, "{frame:?}");
-                let pitch = kit::tokens::size::dialog_control();
+                assert_eq!(frame[2] - frame[0], size::dialog_creation());
+                let pitch = size::dialog_control();
                 let first = h.scene.find("###new-kind-0").unwrap().0;
                 for route in 0..ROUTES.len() {
                     let row = h.scene.find(&format!("###new-kind-{route}")).unwrap().0;
-                    assert_eq!(row[3] - row[1], pitch);
-                    assert_eq!(row[1], first[1] + route as f32 * pitch);
+                    assert_eq!(row[3] - row[1], size::DIALOG_KIND_ROW);
+                    assert_eq!(row[1], first[1] + route as f32 * size::DIALOG_KIND_ROW);
                 }
                 for name in ["##new-map-name", "###new-map-kind", "###new-map-source", "##new-modes", "###destination-package"] {
                     let rect = h.scene.find(name).unwrap().0;
                     assert_eq!(rect[3] - rect[1], pitch, "{name}");
+                    assert!((rect[2] - (frame[2] - 2.0 * size::dialog_inset())).abs() <= 1.0, "{name}: {rect:?}");
                 }
                 assert!(!app.dialogs.new_map.as_ref().unwrap().title.is_empty());
                 let mut grid = None;

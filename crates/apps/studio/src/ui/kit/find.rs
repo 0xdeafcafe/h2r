@@ -324,7 +324,9 @@ const LIST_W: f32 = 558.0;
 const PICTURE_H: f32 = 190.0;
 const HEAD_H: f32 = 36.0;
 const TABS_H: f32 = 24.0;
-const FOOT_H: f32 = 26.0;
+pub(super) const FOOT_H: f32 = 26.0;
+const GROUP_H: f32 = size::ROW;
+const RESULT_H: f32 = size::BLOCK;
 /// The results of one kind while every kind shows.
 const FEW: usize = 3;
 /// The rows Page Up and Page Down move in a list of one group.
@@ -341,7 +343,7 @@ enum Line {
 
 impl Line {
     fn height(self) -> f32 {
-        if matches!(self, Line::Head(..)) { size::BAND } else { size::row() }
+        if matches!(self, Line::Head(..)) { GROUP_H } else { RESULT_H }
     }
 
     fn on(self) -> Option<On> {
@@ -479,7 +481,7 @@ impl CommandPane {
         let mut go = None;
         let top = y + HEAD_H + TABS_H;
         let foot = if self.shown_only { FOOT_H } else { 0.0 };
-        let body = (room[1] - HEAD_H - TABS_H - foot).max(size::row());
+        let body = (room[1] - HEAD_H - TABS_H - foot).max(RESULT_H);
         let list_w = LIST_W.min((room[0] * 0.65).round());
         ui.set_cursor_screen_pos([x + 1.0, top]);
         let mut opens = None;
@@ -626,8 +628,8 @@ impl CommandPane {
             let tall = l.height();
             if moved && l.on() == Some(self.on) {
                 // The first of a group brings its header with it.
-                if at - size::BAND < top {
-                    ui.set_scroll_y((at - size::BAND).max(0.0));
+                if at - GROUP_H < top {
+                    ui.set_scroll_y((at - GROUP_H).max(0.0));
                 } else if at + tall > top + h {
                     ui.set_scroll_y(at + tall - h);
                 }
@@ -649,7 +651,7 @@ impl CommandPane {
     fn group(&self, ui: &Ui, kind: Kind, count: usize, w: f32) {
         let [x, y] = ui.cursor_screen_pos();
         let dl = theme::paint();
-        fill(&dl, [x, y], [x + w, y + size::BAND], t::BAND);
+        fill(&dl, [x, y], [x + w, y + GROUP_H], t::BAND);
         let title = match kind {
             Kind::Field if !self.inside.is_empty() => format!("Fields in {}", self.inside),
             _ => kind.title().to_owned(),
@@ -657,10 +659,10 @@ impl CommandPane {
         let grid = super::row::RowGrid::new(ui, x, w, 0, 0.0);
         // The agent's row is one thing to do, not a count of results.
         let count = if kind == Kind::Agent { String::new() } else { crate::ui::kit::words::thousands(count) };
-        super::audit::row(ui, &title, grid, y, size::BAND);
+        super::audit::row(ui, &title, grid, y, GROUP_H);
         let fit = grid.fit(ui, &title, &count);
-        text(ui, &dl, grid.name, y, size::BAND, fit.room, t::LABEL, &title);
-        text(ui, &dl, fit.x, y, size::BAND, fit.width, t::DIM, fit.value);
+        text(ui, &dl, grid.name, y, GROUP_H, fit.room, t::LABEL, &title);
+        text(ui, &dl, fit.x, y, GROUP_H, fit.width, t::DIM, fit.value);
     }
 
     /// The row that shows the rest of a group. One press is enough.
@@ -672,11 +674,11 @@ impl CommandPane {
         let id = format!("command-pane-more-{}", kind as usize);
         let lit = self.on == On::More(kind);
         let tip = Tip::new(&words, "Shows the rest of the group");
-        let on = stop(ui, lit, || touch(ui, &label(&words, &id), [w, size::row()], &tip));
+        let on = stop(ui, lit, || touch(ui, &label(&words, &id), [w, RESULT_H], &tip));
         let dl = theme::paint();
         fill(&dl, on.min, on.max, if lit { t::SELECTED } else { on.ease(theme::FLAT_BUTTON, t::POPUP_HOVER, t::ACCENT) });
         let x = super::row::RowGrid::new(ui, on.min[0], w, 0, 0.0).name;
-        text(ui, &dl, x, on.min[1], size::row(), w, if lit { t::ON_SELECTED } else { t::LINK }, &words);
+        text(ui, &dl, x, on.min[1], RESULT_H, w, if lit { t::ON_SELECTED } else { t::LINK }, &words);
         on.ring(ui, &dl, lit);
         if on.focused {
             self.on = On::More(kind);
@@ -691,7 +693,7 @@ impl CommandPane {
         let detail = [&f.note[..], &keys[..]].into_iter().filter(|s| !s.is_empty()).collect::<Vec<_>>().join(" · ");
         let tip = Tip::new(&f.words, f.off.as_deref().unwrap_or("")).note(&detail);
         let lit = self.on == On::Result(n);
-        let on = stop(ui, lit, || touch(ui, &label(&f.words, &format!("command-pane-{n}")), [w, size::row()], &tip));
+        let on = stop(ui, lit, || touch(ui, &label(&f.words, &format!("command-pane-{n}")), [w, RESULT_H], &tip));
         let dl = theme::paint();
         fill(&dl, on.min, on.max, if lit { t::SELECTED } else { on.ease(theme::FLAT_BUTTON, t::POPUP_HOVER, t::ACCENT) });
         let (ink, dim) = match (lit, f.off.is_some()) {
@@ -701,15 +703,15 @@ impl CommandPane {
         };
         let y = on.min[1];
         let grid = super::row::RowGrid::new(ui, on.min[0], w, 0, 0.0);
-        icon::draw_at(ui, f.icon, [grid.icon, mid(y, size::row(), size::ICON)], size::ICON, if f.off.is_some() && !lit { 0.5 } else { 1.0 });
+        icon::draw_at(ui, f.icon, [grid.icon, mid(y, RESULT_H, size::ICON)], size::ICON, if f.off.is_some() && !lit { 0.5 } else { 1.0 });
         let value = if keys.is_empty() { &f.note } else { &keys };
-        super::audit::row(ui, &f.words, grid, y, size::row());
+        super::audit::row(ui, &f.words, grid, y, RESULT_H);
         let fit = grid.fit(ui, &f.words, value);
-        let used = marked(ui, &dl, [grid.name, y], size::row(), fit.room, ink, &f.words, &matched(&f.words, typed));
+        let used = marked(ui, &dl, [grid.name, y], RESULT_H, fit.room, ink, &f.words, &matched(&f.words, typed));
         if !keys.is_empty() && used + space::word() + ui.calc_text_size(&f.note)[0] <= fit.room {
-            text(ui, &dl, grid.name + used + space::word(), y, size::row(), fit.room - used - space::word(), dim, &f.note);
+            text(ui, &dl, grid.name + used + space::word(), y, RESULT_H, fit.room - used - space::word(), dim, &f.note);
         }
-        text(ui, &dl, fit.x, y, size::row(), fit.width, if keys.is_empty() { dim } else { ink }, fit.value);
+        text(ui, &dl, fit.x, y, RESULT_H, fit.width, if keys.is_empty() { dim } else { ink }, fit.value);
         on.ring(ui, &dl, lit);
         let double = crate::ui::kit::touch::posed().is_none() && lit && on.hovered && ui.is_mouse_double_clicked(MouseButton::Left);
         if on.focused || on.clicked {
@@ -721,16 +723,18 @@ impl CommandPane {
     /// The picked result's picture, name, facts and what can be done.
     #[allow(clippy::too_many_arguments)]
     fn side(&self, ui: &Ui, [x, y]: [f32; 2], [w, h]: [f32; 2], n: usize, f: &Found, well: &mut dyn FnMut(&Ui, usize, [f32; 2]) -> bool) -> Option<Go> {
+        let picture = PICTURE_H.min(h - RESULT_H);
         let mut top = y;
-        if f.kind != Kind::Agent {
-            fill(&theme::paint(), [x, y], [x + w, y + PICTURE_H], t::WELL);
+        if f.kind != Kind::Agent && picture > 0.0 {
+            fill(&theme::paint(), [x, y], [x + w, y + picture], t::WELL);
             ui.set_cursor_screen_pos([x, y]);
-            scroll(ui, "##command-pane-well", [w, PICTURE_H], || {
-                if !well(ui, n, [w, PICTURE_H]) {
-                    icon::draw_at(ui, f.icon, [x + (w - 48.0) * 0.5, y + (PICTURE_H - 48.0) * 0.5], 48.0, 1.0);
+            scroll(ui, "##command-pane-well", [w, picture], || {
+                if !well(ui, n, [w, picture]) {
+                    let glyph = 48.0_f32.min(picture);
+                    icon::draw_at(ui, f.icon, [mid(x, w, glyph), mid(y, picture, glyph)], glyph, 1.0);
                 }
             });
-            top += PICTURE_H;
+            top += picture;
         }
         let mut go = None;
         ui.set_cursor_screen_pos([x, top]);

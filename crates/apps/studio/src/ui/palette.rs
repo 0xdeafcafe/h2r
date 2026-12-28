@@ -11,6 +11,9 @@ use studio_proto::{code, method as m};
 
 use super::kit::dialog::{Body, Dialog};
 use super::kit::find::{self, CommandPane, Found, Go, On};
+use super::kit::focus;
+use super::kit::popup_anchor;
+use super::kit::tips::Bound;
 use super::map_list::MapListUi;
 use super::tags::preview::Card;
 use crate::api::Api;
@@ -33,7 +36,7 @@ const POPUP: &str = "Command pane###palette";
 /// other kinds together.
 const LIMIT: usize = 200;
 /// Why a tag of another level cannot open beside the front tab.
-const NOT_SHOWN: &str = "Open its level first: a tag opens beside another of the shown level";
+const NOT_SHOWN: &str = "Open its level before opening the tag beside another tab";
 
 /// The keys and clicks of one frame that close the pane or step it back.
 #[derive(Clone, Copy, Default, Debug, PartialEq, Eq)]
@@ -115,7 +118,7 @@ pub(super) struct PaletteUi {
     /// The same as results.
     found: Vec<Found>,
     /// Where the assistant's row is.
-    ask: Option<(usize, ask::At)>,
+    ask: Option<usize>,
     /// What the rows are for: what was typed and the tag it was inside.
     listed: Option<(String, Option<(String, bool)>)>,
     /// The Index was still being read when they were asked for.
@@ -192,7 +195,7 @@ impl PaletteUi {
             (text(row, "label").to_owned(), text(row, "detail").to_owned())
         }).unwrap_or_default();
         let dialog = Dialog::new(POPUP);
-        let dialog = if self.form.is_some() { dialog.title(&title).lead(&lead) } else { dialog.preview() };
+        let dialog = if self.form.is_some() { dialog.title(&title).lead(&lead) } else { dialog.command() };
         dialog.show(ui, &mut open, |d| {
             let mut pressed = self.pressed(ui, opening);
             pressed.escape = d.take_escape();
@@ -277,27 +280,36 @@ impl PaletteUi {
             crate::perf::keep_drawing("command pane waits for the Index");
         }
         self.refresh(ui, app);
-        let mut go = d.body(|| {
+        popup_anchor::accent_edge();
+        let wrong = self.pane.wrong.clone();
+        let mut go = d.command_results(&wrong, |room| {
             let (wells, rows) = (&mut self.wells, &self.rows);
-            let room = [d.width(), d.preview_height()];
-            let go = self.pane.show(ui, room, &self.found, &mut |ui, n, size| {
+            self.pane.show(ui, room, &self.found, &mut |ui, n, size| {
                 rows.get(n).is_some_and(|row| wells.show(ui, app, gpu, pictures, row, size))
-            });
-            if !self.pane.wrong.is_empty() { d.error(&self.pane.wrong); }
-            go
+            })
         });
-        d.note(format!("{} results", self.found.len()));
         let current = match self.pane.on { On::Result(n) => self.found.get(n).map(|f| (n, f)), _ => None };
+        let inside = current.is_some_and(|(_, f)| f.inside);
+        d.note(key_hint(inside, self.within.is_some()));
         let verb = current.and_then(|(_, f)| Go::Open.words(f)).unwrap_or_else(|| "Open".into());
         let off = current.map_or(Some("Choose a result first"), |(_, f)| Go::Open.off(f));
+        // Return in the search or results is handled by CommandPane. A
+        // group can expand and select its next row during the same press.
+        let enter = plain_return(ui);
+        let cancel = enter && !ui.is_window_appearing() && focus::owns(ui, ui.get_id("###command-pane-cancel").raw());
+        let open = !enter || focus::owns(ui, ui.get_id("###command-pane-ok").raw());
         match d.action("command-pane", &verb, false, off) {
-            Some(true) if go.is_none() => go = current.map(|(n, _)| (n, Go::Open)),
+            _ if cancel => return self.close(),
+            Some(true) if open && go.is_none() => go = current.map(|(n, _)| (n, Go::Open)),
             Some(false) => return self.close(),
             _ => {}
         }
         // What was picked was picked of the rows before this frame's typing.
         if let Some((n, how)) = go.filter(|_| !self.stale()) {
             self.go(ui, app, api, n, how);
+        }
+        if self.pane.wrong != wrong {
+            crate::perf::keep_drawing("command pane error");
         }
     }
 
@@ -337,7 +349,7 @@ impl PaletteUi {
         }
         self.pane.cut = self.rows.len() >= LIMIT;
         self.pane.none = match self.unread {
-            true => Some(("Reading what uses what", "The tags are listed when every level is read")),
+            true => Some(("Reading the tag index", "Results appear when the index is ready")),
             false => nothing(app, &typed, within.as_ref().map(|(_, users)| *users)),
         };
         let shown = app.shown_map_name().map(str::to_owned);
@@ -351,8 +363,8 @@ impl PaletteUi {
         {
             let n = if at == ask::At::First { 0 } else { self.rows.len() };
             self.rows.insert(n, json!({"id": "agent", "kind": "agent"}));
-            self.found.insert(n, ask::row(app, &typed, at));
-            self.ask = Some((n, at));
+            self.found.insert(n, ask::row(app, &typed));
+            self.ask = Some(n);
         }
         self.listed = Some((typed, within));
     }
@@ -360,8 +372,8 @@ impl PaletteUi {
     /// What of the results changes while they stand: where a message would
     /// go, and what was read of the picked one.
     fn refresh(&mut self, ui: &Ui, app: &mut App) {
-        if let Some((n, at)) = self.ask {
-            self.found[n] = ask::row(app, &self.pane.typed, at);
+        if let Some(n) = self.ask {
+            self.found[n] = ask::row(app, &self.pane.typed);
         }
         let On::Result(n) = self.pane.on else { return };
         let (Some(row), Some(found)) = (self.rows.get(n), self.found.get_mut(n)) else { return };
@@ -374,7 +386,7 @@ impl PaletteUi {
     }
 
     fn go(&mut self, ui: &Ui, app: &mut App, api: &mut Api, n: usize, how: Go) {
-        if self.ask.is_some_and(|(at, _)| at == n) {
+        if self.ask == Some(n) {
             let typed = self.pane.typed.trim().to_owned();
             ask::send(app, &typed);
             return self.close();
@@ -405,7 +417,7 @@ impl PaletteUi {
             (Go::Copy, tag) => {
                 let path = tag.map_or_else(|| text(&row["field"], "path").to_owned(), |key| key.path);
                 super::interact::set_system_text(ui, &path);
-                let said = "Its path is copied";
+                let said = "Path copied";
                 let facts = &mut self.found[n].facts;
                 if !facts.iter().any(|f| f == said) {
                     facts.push(said.to_owned());
@@ -427,6 +439,30 @@ impl PaletteUi {
             Err(error) => self.pane.wrong = error.message,
         }
     }
+}
+
+/// The search already shows the match count, so the footer can name the keys.
+fn key_hint(inside: bool, within: bool) -> String {
+    use crate::app::shortcuts::Command;
+
+    let mut hints = vec!["↑↓ Move".to_owned()];
+    if inside {
+        hints.push(format!("{} Search inside", Bound::Own("Tab").chord()));
+    }
+    let leave = if within { "Back" } else { "Close" };
+    hints.push(format!("{} {leave}", Bound::Own("Esc").chord()));
+    let toggle = Bound::Shell(Command::CommandBar).chord();
+    if !toggle.is_empty() {
+        hints.push(format!("{toggle} Command pane"));
+    }
+    hints.join("   ")
+}
+
+/// The dialog treats unmodified Return as its default action.
+fn plain_return(ui: &Ui) -> bool {
+    let io = ui.io();
+    !io.key_super() && !io.key_ctrl() && !io.key_alt()
+        && [Key::Enter, Key::KeypadEnter].into_iter().any(|key| ui.is_key_pressed_with_repeat(key, false))
 }
 
 /// What the pane says when it has nothing to show for `typed`: the words,

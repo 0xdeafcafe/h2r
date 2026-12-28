@@ -43,7 +43,7 @@ const ROWS: usize = 7;
 const SHOT: f32 = size::FORM_INLINE_MIN + INSET;
 const SHOTS: usize = 3;
 /// The search, and the least it is.
-const FIND: [f32; 2] = [9.0 * size::ROW, size::FORM_LABEL_MIN];
+const FIND: [f32; 2] = [size::HOME_SEARCH, size::FORM_LABEL_MIN];
 
 const SHOWS: [(&str, &str); 4] = [
     ("All", "Everything you had open"),
@@ -741,7 +741,7 @@ fn picture(cx: &mut Cx<'_, '_>, item: &Item, read: &Levels) -> Option<Shown> {
 /// Recent work uses the two-line Home grid. The time stays at the end
 /// when a narrow pane loses the change and then the place.
 const RECENT: f32 = size::ROW * 2.;
-const THUMB: [f32; 2] = [size::TOOL * 2., start::SECTION];
+const THUMB: [f32; 2] = size::OPEN_PICTURE;
 const PLACE: f32 = space::WORD * 13.;
 const WHEN: f32 = space::WORD * 11.;
 
@@ -794,7 +794,7 @@ fn recent(ui: &Ui, row: &start::Was<'_>, area: Area) -> Touch {
     let c = columns(area);
     parts::preview(ui, c.photo.stick(Stick::Centre, THUMB), row.picture, row.icon);
     let star = if row.unsaved { "*" } else { "" };
-    let name = c.name.stick(Stick::Left, [c.name.width(), LINE + size::CHECK]).rows(&[Len::Is(LINE), Len::REST], 0.);
+    let name = c.name.two_lines();
     write(ui, name[0], ink, &format!("{}{star}", row.tip.name));
     {
         let _small = words::push_caption(ui);
@@ -964,6 +964,7 @@ mod tests {
         let c = row(886.);
         assert_eq!(THUMB, [48., 28.]);
         assert_eq!(span(c.name), (72., 204.));
+        assert_eq!(c.name.two_lines().map(|line| (line.corners().0[1], line.height())), [(5., 16.), (21., 14.)]);
         assert_eq!(span(c.change), (288., 370.));
         assert_eq!(span(c.place), (670., 104.));
         assert_eq!(span(c.when), (786., 88.));

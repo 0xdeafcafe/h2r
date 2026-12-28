@@ -25,7 +25,7 @@ use crate::web::shell::DiscMap;
 use crate::web::start::Ask;
 
 /// The search over the levels, and the least it is.
-const FIND: [f32; 2] = [9.0 * size::ROW, 4.0 * size::ROW];
+const FIND: [f32; 2] = [size::HOME_SEARCH, 4.0 * size::ROW];
 
 /// The ways to give it a disc or a package: the id, the icon, the words, what it does
 /// and what it asks the page for.
@@ -345,9 +345,7 @@ fn show_topics(cx: &mut Cx<'_, '_>, col: &mut Column<'_>) {
 }
 
 fn level_picture(cx: &mut Cx<'_, '_>, level: &str) -> Option<crate::ui::kit::card::Shown> {
-    let picture = cx.app.campaign_level_picture("halo2", level).or_else(|| cx.app.test_level_picture(level))?;
-    let texture = cx.studio.map_list.picture(cx.gpu, &format!("home-browser-{level}"), &picture)?;
-    Some((texture, [picture.width, picture.height]))
+    cx.studio.map_list.level_picture(cx.gpu, cx.app, level)
 }
 
 /// The browser can return to the level it has open.

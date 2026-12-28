@@ -1,6 +1,7 @@
 //! The measurements and chrome for the modal frames in the drawings.
 
 use super::{size, space, t};
+use crate::ui::kit::find;
 
 const FILE_BODY_TOP: f32 = 12.0;
 const REPORT_TITLE: f32 = 28.0;
@@ -14,6 +15,7 @@ pub(super) enum Frame {
     Preview,
     SkyPicker,
     Report,
+    Command,
 }
 
 impl Frame {
@@ -24,11 +26,16 @@ impl Frame {
             Self::Open | Self::Preview => size::dialog_wide(),
             Self::Report => size::dialog_report(),
             Self::SkyPicker => size::SKY_PICKER[0],
+            Self::Command => find::SIZE[0],
         }
     }
 
     pub(super) fn fixed_height(self) -> Option<f32> {
         (self == Self::SkyPicker).then_some(size::SKY_PICKER[1])
+    }
+
+    pub(super) fn command_top() -> f32 {
+        size::TITLE + size::MENU_BAR + size::toolbar()
     }
 
     pub(super) fn title_height(self) -> f32 {
@@ -73,6 +80,9 @@ impl Frame {
     }
 
     pub(super) fn footer_height(self) -> f32 {
+        if self == Self::Command {
+            return find::FOOT_H;
+        }
         size::dialog_footer()
             + if self == Self::Report {
                 size::dialog_border()
@@ -100,7 +110,7 @@ impl Frame {
     pub(super) fn body_top(self) -> f32 {
         match self {
             Self::New | Self::Open | Self::Report => FILE_BODY_TOP,
-            Self::Preview => space::icon(),
+            Self::Preview | Self::Command => space::icon(),
             Self::SkyPicker => 0.0,
             Self::Standard => space::edge(),
         }

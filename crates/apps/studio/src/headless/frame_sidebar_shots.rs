@@ -164,8 +164,8 @@ fn both_library_scopes_use_path_and_type() {
     assert!(missing.is_empty(), "{missing:?}");
 }
 
-/// Home stays first with a level open, even when the user tries to close
-/// it. Closing the last other tab returns to Home.
+/// Home stays in the document list while World uses the whole strip.
+/// Bringing Home forward restores its tab beside the open level.
 #[test]
 fn home_is_pinned_first_in_each_state() {
     use dear_imgui_rs::{Key, MouseButton};
@@ -191,7 +191,7 @@ fn home_is_pinned_first_in_each_state() {
         assert_eq!(app.frame.body_drawn, Some("page:home"));
         assert!(app.close_front_page().is_err(), "Home stays while it is the only page");
 
-        // A level open: World in front, Home still first.
+        // A level open: World in front, Home only in the list.
         let mut app = opened_level(&t);
         snap(&mut h, &mut app, &mut found, "level-open-tab-behind");
         let (keys, front) = strip(&app);
@@ -199,9 +199,8 @@ fn home_is_pinned_first_in_each_state() {
         assert_eq!(keys[1], "world");
         assert_eq!(keys.iter().filter(|k| *k == "home").count(), 1);
         let target = "##document-tabs>###page-home";
-        let home = h.scene.find(target).unwrap().0;
-        let world = h.scene.find("##document-tabs>###document-Map").unwrap().0;
-        assert!(home[2] <= world[0], "Home {home:?} precedes World {world:?}");
+        assert!(h.scene.find(target).is_err());
+        h.scene.find("##document-tabs>###document-Map").unwrap();
         assert!(!app.home_front());
 
         // Go > Home: the page comes forward and the level stays open.
@@ -210,6 +209,9 @@ fn home_is_pinned_first_in_each_state() {
         assert_eq!(strip(&app).1, "home");
         assert!(app.session.is_open());
         assert!(app.close_front_page().unwrap_err().contains("pinned"));
+        let home = h.scene.find(target).unwrap().0;
+        let world = h.scene.find("##document-tabs>###document-Map").unwrap().0;
+        assert!(home[2] <= world[0], "Home {home:?} precedes World {world:?}");
         h.aim(target).unwrap();
         h.frames(&mut app, 2).unwrap();
         h.button(MouseButton::Middle, true);

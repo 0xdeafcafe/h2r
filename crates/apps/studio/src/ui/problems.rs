@@ -21,9 +21,10 @@ use crate::ui::kit::feedback::{self, Level};
 use crate::ui::kit::field::{self, Combo};
 use crate::ui::kit::findings::{self, Finding, FindingHit};
 use crate::ui::kit::icon::Icon;
+use crate::ui::kit::layout::{Area, Dock};
 use crate::ui::kit::menu::{self, MenuRow};
 use crate::ui::kit::tips::Tip;
-use crate::ui::kit::tokens::size;
+use crate::ui::kit::tokens::{self as t, size};
 use crate::ui::kit::touch::{scroll, tight};
 use crate::ui::shell::Cx;
 use crate::ui::{interact, states};
@@ -178,7 +179,6 @@ enum Line<'a> {
 pub(super) fn draw(cx: &mut Cx<'_, '_>, st: &mut ProblemsUi) {
     let ui = cx.ui;
     let [w, h] = cx.room;
-    let room = [w, (h - size::PANE_TOOLS).max(1.0)];
     st.shown.clear();
     let pick = cx.app.problems.pick_for_view.take()
         .and_then(|pick| cx.app.problems.rows.iter().position(|row| *row == pick));
@@ -186,8 +186,9 @@ pub(super) fn draw(cx: &mut Cx<'_, '_>, st: &mut ProblemsUi) {
         states::pane(ui, &cx.app.panel_state(Panel::Problems), "problems-none", Icon::Warning, [w, h]);
         return;
     }
-    tools(cx, st, w);
-    list(cx, st, room, pick);
+    let mut dock = Dock::new(ui, Area::here(ui, cx.room));
+    dock.top(size::PANE_TOOLS, |area| tools(cx, st, area.paint(t::WINDOW).width()));
+    dock.fill(|area| list(cx, st, area.size(), pick));
 }
 
 fn tools(cx: &mut Cx<'_, '_>, st: &mut ProblemsUi, w: f32) {

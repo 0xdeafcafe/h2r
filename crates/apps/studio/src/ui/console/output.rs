@@ -3,27 +3,29 @@
 //! and every job, newest first, beside the picked one's lines. In a narrow
 //! pane the list is one combo.
 
-use dear_imgui_rs::{Key, Ui};
-use crate::ui::kit::{card::Shown, pane::Splitter, words};
-use crate::ui::map_list::MapListUi;
-use crate::viewport::Gpu;
+use dear_imgui_rs::{Key, MouseButton, Ui};
 use serde_json::Value;
 
 use super::ConsoleUi;
 use crate::app::activity::Task;
 use crate::app::{Action, App};
+use crate::theme;
 use crate::ui::kit::bar::{self, End};
 use crate::ui::kit::button::Button;
+use crate::ui::kit::card::{Shown, cover_uv};
 use crate::ui::kit::feedback::{self, Level};
 use crate::ui::kit::field::Combo;
-use crate::ui::kit::icon::Icon;
-use crate::ui::kit::layout::{Area, Dock, Edge, Len, Pad, Stick};
+use crate::ui::kit::icon::{self, Icon};
+use crate::ui::kit::layout::{self, Area, Dock, Edge, Len, Pad, Stick};
 use crate::ui::kit::menu::{self, MenuRow};
-use crate::ui::kit::row::{self, Row, Rows, TableRow};
+use crate::ui::kit::pane::Splitter;
+use crate::ui::kit::row::{self, Column, Row, Rows, TableRow};
 use crate::ui::kit::tips::{Bound, Tip};
 use crate::ui::kit::tokens::{self as t, size, space};
-use crate::ui::kit::touch::{Touch, tight};
-use crate::ui::kit::words::paragraph;
+use crate::ui::kit::touch::{self, Touch, tight};
+use crate::ui::kit::words::{self, paragraph};
+use crate::ui::map_list::MapListUi;
+use crate::viewport::Gpu;
 
 /// Narrower than this, the list is a combo among the tools.
 const WIDE: f32 = size::DIALOG_REPORT;
@@ -154,9 +156,9 @@ impl ConsoleUi {
         let steps = job.is_some_and(|j| j["key"] == crate::app::jobs::BAKE_LIGHTMAPS)
             && self.log.lines.iter().any(|l| l["step"]["name"].is_string());
         let toggle = Button::new("output-log-view", if self.raw_log { "Steps" } else { "Open log" }, "Switches between the bake steps and the full output");
-        let right = if steps { toggle.natural(ui) + space::WORD } else { 0.0 } + job.map_or(0.0, |job| self.log.tools_width(ui, job));
+        let right = if steps { toggle.natural(ui) } else { 0.0 } + job.map_or(0.0, |job| self.log.tools_width(ui, job));
         let mut dock = Dock::new(ui, Area::here(ui, [w, h]));
-        dock.top(size::PANE_TOOLS, |bar| bar::pane_bar(ui, "output-tools", bar.width(), right, |end, _| {
+        dock.top(size::PANE_TOOLS, |bar| bar::pane_bar(ui, "output-tools", bar.paint(t::WINDOW).width(), right, |end, _| {
             if end == End::Right {
                 if steps {
                     if bar::centred(ui, size::BUTTON, || toggle.show(ui)) {
@@ -213,15 +215,18 @@ impl ConsoleUi {
         }
         if wide {
             let ends = [size::LEVEL_CARD, (w - size::OUTPUT_PREVIEW).min(size::LEFT.1[1])];
-            if self.output_width == 0.0 { self.output_width = size::OUTPUT_JOBS; }
-            let list = self.output_width.clamp(ends[0], ends[1]);
+            let preferred = if self.output_width > 0.0 { self.output_width } else { size::OUTPUT_JOBS };
+            let mut list = preferred.clamp(ends[0], ends[1].max(ends[0]));
             dock.left(Len::Is(list), |list| {
                 list.scroll(ui, "##output-list", |column| {
                     column.put(|_| picked = self.list(ui, app, &all, &tasks, on, focused));
                 });
             });
             dock.left(Len::Is(size::PANE_GAP), |gap| {
-                Splitter { id: "output-divider", upright: true, length: gap.height(), after: false, usual: &[size::OUTPUT_JOBS], ends }.show(ui, &mut self.output_width);
+                let splitter = Splitter { id: "output-divider", upright: true, length: gap.height(), after: false, usual: &[size::OUTPUT_JOBS], ends };
+                if splitter.show(ui, &mut list) {
+                    self.output_width = list;
+                }
             });
         }
         dock.fill(|room| match (task, job) {
@@ -264,16 +269,19 @@ impl ConsoleUi {
                     Entry::Job(job) => {
                         let id = format!("job-row-{}", job["id"]);
                         let state = job["state"].as_str().unwrap_or_default();
-                        let (icon, _) = look(state);
+                        let icon = if state == "running" && job["key"] == crate::app::jobs::BAKE_LIGHTMAPS {
+                            Icon::Light
+                        } else {
+                            look(state).0
+                        };
                         let line = state_line(job);
                         // A running one's step and share are its task's.
                         let task = tasks.iter().find(|t| t.job.is_some() && t.job == job["id"].as_u64());
                         let step = task.map_or("", |t| &t.step);
                         let failed = job["reason"].as_str();
-                        let map = job["id"].as_u64().and_then(|id| app.light_bake.run(id))
-                            .map(|r| app.name_of_map(&r.ask.map));
-                        let icon = if state == "running" && map.is_some() { Icon::Light } else { icon };
+                        let map = job["id"].as_u64().and_then(|id| app.light_bake.run(id)).map(|r| app.name_of_map(&r.ask.map));
                         let subtitle = failed.map(|_| "Could not finish").or(map.as_deref()).unwrap_or(step);
+                        let subtitle = crate::ui::kit::lines::short_paths(subtitle);
                         let amount = task.map(|t| t.amount.text()).filter(|s| !s.is_empty());
                         let end = amount.unwrap_or_else(|| {
                             if state == "success" && let (Some(start), Some(end)) = (job["started_at"].as_u64(), job["ended_at"].as_u64()) {
@@ -282,8 +290,8 @@ impl ConsoleUi {
                             line.clone()
                         });
                         let detail = if step.is_empty() { line } else { format!("{line}\n{step}") };
-                        let hit = Row::new(&id, label(job)).icon(icon).note(&end).does(failed.unwrap_or(&detail))
-                            .list().subtitle(&crate::ui::kit::lines::short_paths(subtitle)).selected(lit, focused).show(ui);
+                        let hit = Row::new(&id, label(job)).list().icon(icon).subtitle(&subtitle).note(&end)
+                            .does(failed.unwrap_or(&detail)).selected(lit, focused).show(ui);
                         if let Some(_menu) = menu::context(ui, &id, &hit.at)
                         {
                             if MenuRow::new("open-job", "Open log").does("Shows the job's full output").show(ui) {
@@ -396,29 +404,37 @@ impl ConsoleUi {
                 words: "", busy: false,
             };
             dock.right(width, |preview| {
+                let (a, b) = preview.stick(Stick::Left, [1.0, preview.height()]).corners();
+                touch::fill(&theme::paint(), a, b, t::LINE);
                 let mut preview = Dock::new(ui, preview.pad(Pad::all(space::edge())));
-                let caption = preview.cut(Edge::Bottom, Len::Is(size::BAND));
+                preview.gap(space::FIELD);
+                let caption = preview.cut(Edge::Bottom, Len::Is(size::FIELD));
                 let link = Button::new("output-show-bake", "Show in Lightmaps", &title).tone(crate::ui::kit::button::Tone::Link);
                 let link_w = link.natural(ui);
                 preview.fill(|canvas| {
-                    let scale = (canvas.width() / picture.1[0].max(1) as f32).min(canvas.height() / picture.1[1].max(1) as f32);
-                    let shown_size = picture.1.map(|d| (d as f32 * scale).max(1.0));
-                    canvas.stick(Stick::TopLeft, shown_size).draw(ui, |picture| {
-                        let hit = stage.show(ui, picture.size());
-                        if hit.touch.clicked || hit.touch.key(ui, Key::Space) {
-                            self.enlarged = !self.enlarged;
-                        }
-                    });
+                    let hit = if self.enlarged {
+                        let scale = (canvas.width() / picture.1[0].max(1) as f32).min(canvas.height() / picture.1[1].max(1) as f32);
+                        let shown_size = picture.1.map(|d| (d as f32 * scale).max(1.0));
+                        canvas.stick(Stick::TopLeft, shown_size).draw(ui, |area| stage.show(ui, area.size()))
+                    } else {
+                        let (from, to) = cover_uv(picture.1, canvas.size(), [0.5; 2]);
+                        Some(stage.show_part(ui, canvas.size(), &[], [from, to]))
+                    };
+                    if hit.is_some_and(|hit| hit.touch.clicked || hit.touch.key(ui, Key::Space)) {
+                        self.enlarged = !self.enlarged;
+                    }
                 });
-                caption.draw(ui, |caption| bar::ends(ui, caption.width(), link_w, |end| match end {
-                    End::Left => bar::said(ui, &title),
-                    End::Right => {
-                        if link.show(ui) {
+                caption.draw(ui, |caption| {
+                    layout::across(ui, caption.size(), &[Len::REST, Len::Is(link_w)], space::word(), |n, cell| {
+                        if n == 0 {
+                            let ([x, y], _) = cell.corners();
+                            touch::text(ui, &theme::paint(), x, y, cell.height(), cell.width(), t::TEXT, &title);
+                        } else if link.show(ui) {
                             app.light_bake.dialog.inspect = map.clone().map(|m| (m, area, sheet));
                             app.open_tool_page(crate::app::shell::LinkPage::GenerateLightmaps);
                         }
-                    }
-                }));
+                    });
+                });
             });
         }
         let started = job["started_at"].as_u64().unwrap_or_default();

@@ -198,6 +198,12 @@ impl Area {
         self
     }
 
+    /// A two-colour ground for a toolbar control or status strip.
+    pub(crate) fn gradient(self, [top, bottom]: [[f32; 4]; 2]) {
+        let (a, b) = self.corners();
+        theme::paint().add_rect_down(a, b, theme::ink(top), theme::ink(bottom));
+    }
+
     /// Draw in it, from its top left. The cursor ends under it, whatever
     /// was drawn. Nothing is drawn where there is no room.
     pub(crate) fn draw<T>(self, ui: &Ui, body: impl FnOnce(Self) -> T) -> Option<T> {
@@ -347,6 +353,14 @@ pub(crate) struct Column<'ui> {
     any: bool,
 }
 
+/// The area occupied by a group of natural height, for a border or an
+/// icon alongside the group. Leave the cursor below its contents.
+pub(crate) fn measured(ui: &Ui, width: f32, draw: impl FnOnce()) -> Area {
+    let at = ui.cursor_screen_pos();
+    draw();
+    Area::new(at, [width, ui.cursor_screen_pos()[1] - at[1]])
+}
+
 /// A column at the cursor, as wide as what is left of the window.
 pub(crate) fn column<T>(ui: &Ui, body: impl FnOnce(&mut Column<'_>) -> T) -> T {
     column_wide(ui, ui.content_region_avail()[0], body)
@@ -365,6 +379,12 @@ pub(crate) fn column_wide<T>(ui: &Ui, width: f32, body: impl FnOnce(&mut Column<
 impl Column<'_> {
     pub(crate) fn width(&self) -> f32 {
         self.width
+    }
+
+    /// Put the coming section at the top of the scrolling window.
+    pub(crate) fn scroll_to_next(&self) {
+        let y = self.at[1] + if self.any { self.gap } else { 0.0 };
+        self.ui.set_scroll_y(self.ui.scroll_y() + y - self.ui.window_pos()[1]);
     }
 
     /// Room between two things, from here on.

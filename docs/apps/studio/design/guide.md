@@ -27,7 +27,7 @@ pages. Its tab has the name of the page.
 | Part | Press | Notes |
 |---|---|---|
 | A first step | Its button goes there: Games or Home for the disc, the level picker, the level, Play | The first that is not done stands out. Each ticks itself (`App::first_steps`) |
-| A card | Picks it. The right pane says what is done, what opens and what is needed | Its picture is the level of the disc it is tried in, or its icon |
+| A card | Picks it. The right pane says what is done, what opens and what is needed | Its picture comes from the disc, an example waveform or the kit’s illustrations |
 | **Read** | Its page | Space |
 | **Try it** | The real editor, on something of the disc | Return. Off with the reason: no disc, a level opening, or changes that are not saved |
 
@@ -39,8 +39,7 @@ no word is cut.
 to scroll to it, or a topic to reveal its card and show what a try opens.
 The Sound and Voice previews show the waveforms of two example clips from
 the project. The right pane lists the Practice package alongside what the
-exercise opens on the computer. A level picture comes from the disc where
-one is available.
+exercise opens on the computer. The browser and desktop use the same picture sources as Home.
 
 ## A page
 

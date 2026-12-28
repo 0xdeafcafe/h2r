@@ -8,6 +8,7 @@ use dear_imgui_rs::Ui;
 use super::window_panes::{Panes, WindowPane};
 use super::{Status, row};
 use crate::app::App;
+use crate::app::shell::{LinkPage, Page};
 use crate::plain;
 use crate::ui::Studio;
 use crate::ui::kit::bar::{self, Mode};
@@ -52,7 +53,7 @@ impl Studio {
         let one_line = |text: &str| lines::short_paths(text).replace(['\n', '\r', '\t'], " ");
         let reading = app.start.reading.as_ref().map(|name| format!("Reading {name}"));
         let error = app.unseen_error().map(plain::said);
-        let short = error.as_deref().map(|e| crate::ui::kit::words::fit(ui, &one_line(e), size::RIGHT.0));
+        let short = error.as_deref().map(|e| crate::ui::kit::words::fit(ui, &one_line(e), size::BROWSER_ERROR));
         let mut cells: Vec<(Does, bar::Status<'_>)> = Vec::new();
         if let Some(words) = &reading {
             let cell = bar::Status { id: "status-work", words, does: "Its bytes come from your disc, on this computer", acts: false, icon: None, work: Some(None) };
@@ -68,8 +69,13 @@ impl Studio {
         for (n, c) in said.cells.iter().enumerate() {
             cells.push((Does::Screen(n), bar::Status { id: c.id, words: &c.words, does: c.does, acts: c.acts, icon: None, work: None }));
         }
-        let nothing = app.start.file.is_none();
-        if nothing {
+        let home = app.front_page() == Page::Link(LinkPage::Home);
+        let nothing = app.start.file.is_none() && (!home || app.start.disc.is_none());
+        if home && let Some(disc) = &app.start.disc {
+            cells.push((Does::Nothing, bar::Status { id: "home-source", words: &disc.name, does: "The disc or folder the levels come from", acts: false, icon: None, work: None }));
+        } else if home && nothing {
+            cells.push((Does::Nothing, bar::Status { id: "home-no-disc", words: "No disc", does: "Choose a disc or folder to open", acts: false, icon: None, work: None }));
+        } else if nothing {
             cells.push((Does::Nothing, bar::Status { id: "status-nothing", words: "Nothing open", does: "Open a disc image or a game folder, then one of its maps", acts: false, icon: None, work: None }));
         }
         let info = app.said().map(plain::said).filter(|words| Some(words) != error.as_ref()).map(|words| one_line(&words));

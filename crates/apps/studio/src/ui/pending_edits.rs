@@ -66,7 +66,12 @@ pub(super) fn draw(ui: &Ui, d: &Body<'_>, app: &mut App) {
             let edits = crate::app::frame::plural(list.edits.len(), "change", "changes");
             if closing_level {
                 let level = app.doc_title(Doc::Map);
-                d.ask(&format!("{level} has changes that aren’t saved."), "Closing without saving loses the edits listed below.");
+                let detail = match list.edits.len() {
+                    0 => String::new(),
+                    1 => "There is 1 item to review.".to_owned(),
+                    count => format!("There are {count} items to review."),
+                };
+                d.ask(&format!("{level} has changes that aren’t saved."), &detail);
             } else {
                 d.ask(&format!("Save {edits} before {what}?"), "Discard loses the changes listed below.");
             }
@@ -80,13 +85,15 @@ pub(super) fn draw(ui: &Ui, d: &Body<'_>, app: &mut App) {
             usize::from(list.failure(edit).is_some()) + usize::from(list.review_failure(edit).is_some())
         }).sum::<usize>();
         let rows = list.edits.len() + notes;
-        column.put(|_| d.well("##pending-edits", size::row() * rows as f32, || {
-            for (i, edit) in list.edits.iter().enumerate() {
-                if let Some(asked) = edit_row(ui, app, &list, i, edit) {
-                    pick = Some(asked);
+        if rows != 0 {
+            column.put(|_| d.well("##pending-edits", size::row() * rows as f32, || {
+                for (i, edit) in list.edits.iter().enumerate() {
+                    if let Some(asked) = edit_row(ui, app, &list, i, edit) {
+                        pick = Some(asked);
+                    }
                 }
-            }
-        }));
+            }));
+        }
     }));
     if let Some(pick) = pick {
         match pick {
@@ -98,7 +105,7 @@ pub(super) fn draw(ui: &Ui, d: &Body<'_>, app: &mut App) {
     let none_save = list.edits.iter().all(|e| !e.saves_here()).then_some("Save these in their editors (Review)");
     let save = if closing_level { "Save and close".to_owned() } else { save_label(list.edits.len(), &discard_label) };
     let save_label = format!("{save}###pending-save-all");
-    let cancel = Button::from_label("Cancel###pending-cancel", ButtonKind::Ghost)
+    let cancel = Button::from_label("Cancel###pending-cancel", ButtonKind::Secondary)
         .does("Goes back to your work. Nothing is saved or lost");
     let discard = Button::from_label(if closing_level { "Don’t save" } else { &discard_label }, ButtonKind::Danger)
         .does("Carries on without these edits, which are lost");

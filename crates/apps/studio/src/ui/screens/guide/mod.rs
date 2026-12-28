@@ -39,6 +39,8 @@ const PUT_BACK: &str = "guide-put-back";
 pub(super) struct Guide {
     fit: bool,
     jump: Option<usize>,
+    /// The numbered part picked by a Sound step.
+    sound_mark: Option<usize>,
     find: String,
     /// The folders of the list that are shut.
     shut: Vec<Shelf>,
@@ -55,7 +57,7 @@ pub(super) struct Guide {
 
 impl Default for Guide {
     fn default() -> Self {
-        Self { fit: false, jump: None, find: String::new(), shut: Vec::new(), page: guide::START, asked: None, picked: 0, across: 5, open: [true; 4] }
+        Self { fit: false, jump: None, sound_mark: None, find: String::new(), shut: Vec::new(), page: guide::START, asked: None, picked: 0, across: 5, open: [true; 4] }
     }
 }
 
@@ -92,6 +94,9 @@ impl Guide {
     fn settle(&mut self, app: &mut App) {
         let page = app.guide_page();
         app.frame.guide = page;
+        if self.page != page {
+            self.sound_mark = None;
+        }
         self.page = page;
         let address = app.frame.chain.current().map(|l| l.address.clone());
         let asked = address.as_ref().map(ToString::to_string);
@@ -178,6 +183,17 @@ impl Screen for Guide {
         all
     }
 
+    fn pane_title(&self, app: &App, id: &str) -> Option<String> {
+        if id != OPENS {
+            return None;
+        }
+        let addressed = app.frame.chain.current()
+            .filter(|link| self.asked.as_deref() != Some(link.address.to_string().as_str()))
+            .and_then(|link| guide::at(&link.address))
+            .and_then(|(_, topic)| topic);
+        Some(addressed.unwrap_or_else(|| self.topic()).name.to_owned())
+    }
+
     fn pane(&mut self, id: &str, cx: &mut Cx<'_, '_>) {
         self.settle(cx.app);
         match id {
@@ -206,7 +222,7 @@ impl Screen for Guide {
         let practice = app.practice();
         let hint = match app.guide_page() {
             guide::START if practice.saves => "What you save goes to Practice now. Your own packages are not touched.",
-            guide::START => "Try it opens the real editor, and what you save there goes to Practice. Your own packages are not touched.",
+            guide::START => "Try it opens a copy in Practice. Your own packages are not touched.",
             _ => "Escape goes back to Home.",
         };
         let cells = practice.before.then(|| Cell {

@@ -1242,12 +1242,10 @@ mod tests {
         app.dispatch(Action::OpenSource(path));
         app.pairing.live_world = false;
         h.frames(&mut app, 4).unwrap();
-        let tabs = ["page-home", "document-Map"].map(|id| h.scene.find(&format!("##document-tabs>###{id}")).unwrap().0);
+        assert!(h.scene.find("##document-tabs>###page-home").is_err());
+        let world = h.scene.find("##document-tabs>###document-Map").unwrap().0;
+        assert_eq!(world[0], h.scene.find("win:##document-tabs").unwrap().0[0]);
         assert!(h.scene.find("##document-tabs>###document-scripts").is_err(), "the level's scripts are a tab once opened");
-        assert!(tabs.windows(2).all(|pair| pair[0][2] <= pair[1][0]), "{tabs:?}");
-        for tab in &tabs[1..] {
-            assert_eq!((tab[1], tab[3]), (tabs[0][1], tabs[0][3]), "unaligned tabs: {tabs:?}");
-        }
         let row = ["##world-more", "###world-view", "###world-show", "##world-light", "###world-lighting"]
             .map(|id| h.scene.find(&format!("tools-world>{id}")).unwrap().0);
         let bar = h.scene.find("win:tools-world").unwrap().0;

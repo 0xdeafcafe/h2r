@@ -3,7 +3,7 @@
 
 use std::sync::Arc;
 
-use dear_imgui_rs::{ListClipper, TableColumnWidth};
+use dear_imgui_rs::{ListClipper, Ui};
 use map::{FourCC, TagId};
 use tags::{DecodedTag, TagData};
 
@@ -14,20 +14,21 @@ use crate::app::tag_browse::AnyMap;
 use crate::ui::kit::button::{self, Button, Tone};
 use crate::ui::kit::compare::{Compare, Sight, Way};
 use crate::ui::kit::dialog::Dialog;
-use crate::ui::kit::form;
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::layout::{self, Area, Len, Pad, Stick};
-use crate::ui::kit::row::{Row, Table};
+use crate::ui::kit::pane::window::RightRoom;
+use crate::ui::kit::row::Row;
 use crate::ui::kit::tips::Tip;
 use crate::ui::kit::tokens::{self as t, size, space};
-use crate::ui::kit::words;
+use crate::ui::kit::{card, feedback, field, tile, words};
 use crate::ui::screens::settings::{Part, Sections};
-use crate::ui::shell::Cx;
+use crate::ui::shell::{Cx, Place};
 use crate::upscale::controls;
 use crate::viewport::level::Loading;
 
 const BEFORE: &str = "settings-sample-before";
 const AFTER: &str = "settings-sample-after";
+const WORKING_THUMB: &str = "settings-pack-thumbnail";
 const CROP: [u32; 2] = [160, 64];
 
 #[derive(Default)]
@@ -151,25 +152,16 @@ impl Sample {
     pub(super) fn draw(&mut self, cx: &mut Cx<'_, '_>, sections: &mut Sections) {
         let ui = cx.ui;
         layout::column(ui, |column| {
-            let width = column.width();
-            let left = form::PAGE_FIELD + size::FORM_W + space::edge() + space::FIELD;
             let gap = 3.0 * space::edge();
-            if width >= left + gap + size::LEFT.0 {
-                column.put(|width| {
-                    let _padding = crate::theme::push_cell_padding([0.0, 0.0]);
-                    if let Some(cols) = Table::plain(ui, "settings-picture-columns", 3, [width, 0.0]) {
-                        cols.column("Pack", Some(TableColumnWidth::Fixed(left)));
-                        cols.column("Gap", Some(TableColumnWidth::Fixed(gap)));
-                        cols.column("Preview", Some(TableColumnWidth::Stretch(1.0)));
-                        cols.row(0.0);
-                        cols.cell(0);
-                        Self::choices(cx, sections, left);
-                        cols.cell(2);
-                        self.show(cx, ui.content_region_avail()[0]);
+            if column.width() >= size::SETTINGS_FORM + gap + size::LEFT.0 {
+                column.beside(&[Len::Is(size::SETTINGS_FORM), Len::REST], gap, |part, column| {
+                    if part == 0 {
+                        column.put(|width| Self::choices(cx, sections, width));
+                    } else {
+                        column.put(|width| self.show(cx, width));
                     }
                 });
             } else {
-                column.gap(space::edge());
                 column.put(|width| Self::choices(cx, sections, width));
                 column.put(|width| self.show(cx, width));
             }
@@ -178,6 +170,8 @@ impl Sample {
 
     fn choices(cx: &mut Cx<'_, '_>, sections: &mut Sections, width: f32) {
         let ui = cx.ui;
+        // The form's hover rows and notes stop at the edge of its column.
+        let _right = RightRoom::new(ui, (ui.content_region_avail()[0] - width).max(0.0));
         sections.mark(ui, Part::Larger);
         controls::choices(ui, cx.app, width);
         sections.mark(ui, Part::Cost);
@@ -186,17 +180,136 @@ impl Sample {
 
     pub(super) fn progress(&self, cx: &mut Cx<'_, '_>) {
         let ui = cx.ui;
+        let job = cx.app.upscale.summary("");
+        if !job.busy || job.phase != "building" {
+            controls::progress(ui, cx.app, ui.content_region_avail()[0]);
+            return;
+        }
+        crate::perf::keep_drawing("larger-pictures");
+        let item = job.active.and_then(|n| cx.app.upscale.item(n));
+        let target = item.as_ref().and_then(|item| {
+            let map = cx.app.shown_map_name()?;
+            if !map.trim_end_matches(".map").eq_ignore_ascii_case(item.map.trim_end_matches(".map")) {
+                return None;
+            }
+            let tag = format!("bitm:{}", item.tag);
+            crate::app::tag_api::find_tag(cx.app.shown_tags(), &tag).map(|id| (id, item.image))
+        }).or_else(|| self.chosen.map(|n| (self.choices[n].tag, 0)));
+        let shot = item.as_ref().and_then(|item| {
+            let picture = item.picture.as_ref()?;
+            let id = cx.studio.map_list.picture(cx.gpu, WORKING_THUMB, picture)?;
+            Some((id, [picture.width, picture.height]))
+        });
+        let tag = item.as_ref().map_or("", |item| item.tag.as_str());
+        let map = item.as_ref().map_or("", |item| item.map.as_str());
+        let name = tag.rsplit(['/', '\\']).next().unwrap_or_default();
+        let title = format!("Building the {}× pack", job.scale);
+        let title = if name.is_empty() { title } else { format!("{title} · {name}") };
+        let ratio = (job.total > 0).then(|| (job.complete as f32 / job.total as f32).min(1.0));
+        let count = ratio.map_or_else(|| format!("{} finished", job.complete), |ratio| {
+            let done = words::thousands(job.complete as usize);
+            let total = words::thousands(job.total as usize);
+            format!("{done} of {total}   {:.0}%", ratio * 100.0)
+        });
+        let queue = Button::new("settings-show-queue", "Show queue", "Opens the queue in Upscale")
+            .off(target.is_none().then_some("Open a level with a picture to show its queue"));
+        let stop = Button::new("stop-large", "Stop", "Stop this job and clear the queue. Finished pictures are kept")
+            .icon(Icon::Stop);
+        let gap = space::edge() + space::GROUP;
+        let buttons = [queue, stop];
+        let actions = buttons.map(|button| [button.natural(ui), size::button()]);
+        let buttons_w = actions.iter().map(|size| size[0]).sum::<f32>() + gap;
+        let (mut show_queue, mut stopped) = (false, false);
         layout::column(ui, |column| {
-            column.inset(crate::ui::screens::settings::field_inset(column.width()), |body| {
-                body.put(|width| controls::progress(ui, cx.app, width));
+            let mut pad = crate::ui::screens::settings::field_inset(column.width());
+            pad.top = space::GROUP;
+            pad.right = space::edge();
+            column.inset(pad, |body| {
+                let info = |body: &mut layout::Column<'_>| {
+                    if let Some(shot) = shot.filter(|_| body.width() >= tile::TILE + gap + size::FORM_INLINE_MIN) {
+                        body.beside(&[Len::Is(tile::TILE), Len::REST], gap, |n, cell| {
+                            if n == 0 {
+                                cell.band(tile::TILE, |area| {
+                                    let (a, b) = area.corners();
+                                    card::cover(ui, shot, a, b, [0.5; 2]);
+                                    crate::ui::kit::touch::line(&crate::theme::paint(), a, b, t::LINE);
+                                });
+                            } else {
+                                Self::job_readout(ui, cell, &title, tag, map, &count, ratio);
+                            }
+                        });
+                    } else {
+                        Self::job_readout(ui, body, &title, tag, map, &count, ratio);
+                    }
+                };
+                let mut draw_actions = |body: &mut layout::Column<'_>| {
+                    body.put(|width| layout::flow(ui, width, [gap, space::GROUP], &actions, |n, cell| {
+                        if buttons[n].width(cell.width()).show(ui) {
+                            show_queue = n == 0;
+                            stopped = n == 1;
+                        }
+                    }));
+                };
+                if body.width() >= size::FORM_W + gap + buttons_w {
+                    body.beside(&[Len::REST, Len::Is(buttons_w)], gap, |n, cell| {
+                        if n == 0 {
+                            info(cell);
+                        } else {
+                            cell.space((tile::TILE - size::button()) * 0.5);
+                            draw_actions(cell);
+                        }
+                    });
+                } else {
+                    info(body);
+                    body.gap(space::WORD);
+                    draw_actions(body);
+                }
             });
         });
+        if stopped && let Err(why) = cx.app.upscale.cancel() {
+            cx.app.error(why);
+        }
+        if show_queue && let Some((tag, frame)) = target {
+            match cx.app.open_upscale_picture(tag, frame) {
+                Ok(()) => {
+                    let panes = cx.app.frame.panes.edit("picture");
+                    panes.show("upscale-queue", panes.place("upscale-queue", Place::Right));
+                }
+                Err(why) => cx.app.error(why),
+            }
+        }
+    }
+
+    fn job_readout(ui: &Ui, column: &mut layout::Column<'_>, title: &str, tag: &str, map: &str, count: &str, ratio: Option<f32>) {
+        column.gap(space::GROUP);
+        let tip = Tip::new("On this computer", "Stopping keeps finished pictures for the next build").note(tag);
+        let count_w = ui.calc_text_size(count)[0].ceil();
+        let title_field = |width| field::Shown { ink: t::TEXT, ..field::Shown::new("large-progress-name", tip, title, width) }.show(ui);
+        if column.width() >= size::FORM_INLINE_MIN + space::word() + count_w {
+            column.band(size::field(), |row| {
+                layout::across(ui, row.size(), &[Len::REST, Len::Is(count_w)], space::word(), |n, cell| {
+                    if n == 0 {
+                        title_field(cell.width());
+                    } else {
+                        cell.stick(Stick::Right, [cell.width(), size::BODY_LINE]).draw(ui, |_| words::readout(ui, count, Some(t::TEXT)));
+                    }
+                });
+            });
+        } else {
+            column.put(title_field);
+            column.put(|width| words::paragraph(ui, count, t::TEXT, width));
+        }
+        column.put(|width| feedback::progress(ui, width, ratio));
+        if !map.is_empty() {
+            column.put(|width| words::paragraph(ui, map, t::DIM, width));
+        }
     }
 
     fn refresh(&mut self, app: &App) {
         let map = (app.picture_world(), app.shown_map_name().map(str::to_owned));
         if self.map.as_ref() != Some(&map) {
             *self = Self { map: Some(map), catalogue: read(app, Catalogue::read).ok(), ..Self::default() };
+            self.sight.line = 0.5;
         }
         if let Some(done) = self.catalogue.as_mut().and_then(Loading::poll) {
             if let Ok(ready) = done {
@@ -226,6 +339,7 @@ impl Sample {
         self.original = None;
         self.crop = None;
         self.sight = Sight::default();
+        self.sight.line = 0.5;
         self.reading = read(app, move |mut map, mut files| read_crop(&mut map, &mut files, tag)).ok();
     }
 
@@ -320,10 +434,15 @@ impl Sample {
         let ui = cx.ui;
         self.refresh(cx.app);
         layout::column_wide(ui, width, |column| {
-            column.inset(Pad::sides(space::edge(), 0.0), |header| {
-                header.put(|width| self.preview_actions(cx, width));
+            column.inset(Pad { top: space::GROUP, right: space::edge(), ..Pad::default() }, |body| {
+                if !self.choices.is_empty() {
+                    body.inset(Pad::sides(space::edge(), 0.0), |header| {
+                        header.put(|width| self.preview_actions(cx, width));
+                    });
+                    body.gap(space::GROUP);
+                }
+                body.put(|width| self.preview(cx, width));
             });
-            column.put(|width| self.preview(cx, width));
         });
     }
 
@@ -351,11 +470,10 @@ impl Sample {
             words::paragraph(ui, "This texture has no colour sample.", t::DIM, width);
             return;
         };
-        let size = [crop.pair[1].width, crop.pair[1].height];
         let pictures = [BEFORE, AFTER].into_iter().zip(&crop.pair);
         let mut images = [None; 2];
         for (i, (key, picture)) in pictures.enumerate() {
-            images[i] = cx.studio.map_list.picture(cx.gpu, key, picture).map(|id| (id, size));
+            images[i] = cx.studio.map_list.picture(cx.gpu, key, picture).map(|id| (id, [picture.width, picture.height]));
         }
         let label = format!("{scale}× Sharpen");
         let preview = Compare {
@@ -369,7 +487,7 @@ impl Sample {
             way: Way::Line,
         };
         layout::column_wide(ui, width, |column| {
-            column.band(size::LEFT.1[0], |area| preview.show(ui, area.size(), &mut self.sight));
+            column.band(size::SETTINGS_COMPARISON, |area| preview.show_labeled(ui, area.size(), &mut self.sight, true));
         });
         if cx.app.upscale.settings.network {
             words::paragraph(ui, "This sample uses Sharpen. Compare the model result after the build.", t::DIM, width);

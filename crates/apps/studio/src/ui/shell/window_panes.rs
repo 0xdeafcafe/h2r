@@ -23,12 +23,7 @@ impl Drawer {
             Drawer::Console => Icon::Script,
             Drawer::Chat => Icon::Chat,
         };
-        let height = match self {
-            Drawer::Problems => 184.0,
-            Drawer::Jobs => size::OUTPUT_PANE,
-            _ => 280.0,
-        };
-        Pane::new(self.id(), self.label(), icon, Place::Foot).size(height)
+        Pane::new(self.id(), self.label(), icon, Place::Foot).size(size::DRAWER_HEIGHT)
     }
 }
 

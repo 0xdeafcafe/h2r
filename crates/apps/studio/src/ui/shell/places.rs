@@ -3,11 +3,11 @@
 
 use super::Place;
 use crate::ui::kit::layout::{Area, Len, Stick};
-use crate::ui::kit::tokens::size::{DIALOG_BUTTON, EMPTY_WIDTH, LIST_SIDE_MIN, PANE_GAP};
+use crate::ui::kit::tokens::size::{DIALOG_BUTTON, DOC_MIN, LIST_SIDE_MIN, PANE_GAP};
 
 /// The least the document keeps, across and down. Across, the World's bar
 /// has its right end whole there, and the arrow for the tools at its left.
-pub(super) const DOCUMENT: [f32; 2] = [EMPTY_WIDTH, LIST_SIDE_MIN];
+pub(super) const DOCUMENT: [f32; 2] = [DOC_MIN, LIST_SIDE_MIN];
 /// The least a pane is given.
 pub(super) const PANE: f32 = DIALOG_BUTTON[0];
 
@@ -140,7 +140,7 @@ mod tests {
         let all = Area::new([0.0, 0.0], [700.0, 400.0]);
         assert_eq!(place(all, |_| false, size), Placed { document: all, ..Placed::default() });
         let placed = place(all, |p| matches!(p, Place::Left | Place::Right), |_| 400.0);
-        assert!(placed.document.width() >= DOCUMENT[0], "{placed:?}");
+        assert_eq!(placed.document.width(), 352.0, "{placed:?}");
     }
 
     #[test]

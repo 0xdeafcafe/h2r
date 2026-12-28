@@ -48,26 +48,27 @@ fn verdict(ui: &Ui, status: Level, message: &str, file: &str, width: f32) {
     let gap = space::edge();
     let message_width = {
         let _bold = words::push_bold(ui);
-        size::ICON + space::icon() + ui.calc_text_size(message)[0].ceil()
+        size::ICON + space::WORD + ui.calc_text_size(message)[0].ceil()
     };
-    if width < message_width + gap + size::FORM_LABEL_MIN {
+    let file_min = ui.calc_text_size("….map")[0].ceil();
+    if width < message_width + gap + file_min {
         layout::column_wide(ui, width, |column| {
             column.put(|width| {
                 let _bold = words::push_bold(ui);
                 feedback::explain(ui, status, message, width);
             });
             column.put(|width| {
-                words::muted(ui, words::fit_middle(ui, file, width));
+                words::muted(ui, words::fit_key(ui, file, width));
                 tips::says(ui, file);
             });
         });
     } else {
-        layout::across(ui, [width, size::row()], &[Len::Is(message_width), Len::REST], gap, |n, cell| {
+        layout::across(ui, [width, size::MESSAGE_ROW], &[Len::Is(message_width), Len::REST], gap, |n, cell| {
             if n == 0 {
                 let _bold = words::push_bold(ui);
                 feedback::message(ui, status, message, cell.width());
             } else {
-                let name = words::fit_middle(ui, file, cell.width());
+                let name = words::fit_key(ui, file, cell.width());
                 cell.stick(Stick::Right, ui.calc_text_size(&name)).draw(ui, |_| {
                     words::muted(ui, name);
                     tips::says(ui, file);
@@ -94,30 +95,44 @@ fn excess(g: &Gauge) -> String {
 fn gauges(ui: &Ui, check: &Check, width: f32) {
     let bars: Vec<_> = check.gauges.iter().filter(|g| g.unit == Unit::Bytes).take(2).collect();
     let gap = space::edge();
-    let label = bars.iter().map(|g| ui.calc_text_size(&*g.what)[0].ceil()).fold(0.0, f32::max);
-    let value = bars.iter().map(|g| ui.calc_text_size(g.told())[0].ceil()).fold(0.0, f32::max);
-    let least = label + gap + value + 2.0 * space::icon();
-    layout::tiles(ui, width, [least, size::field()], gap, bars.len(), |n, tile| {
-        gauge(ui, bars[n], label, tile);
+    let labels: Vec<_> = bars.iter().map(|g| ui.calc_text_size(&*g.what)[0].ceil()).collect();
+    let cells: Vec<_> = labels.iter().enumerate().map(|(i, label)| {
+        let wanted = label + gap + size::EXPORT_METER;
+        [if i == 0 { wanted.max(size::EXPORT_FILE) } else { wanted }, size::field()]
+    }).collect();
+    layout::flow(ui, width, [gap; 2], &cells, |n, tile| {
+        let label = labels[n].min(tile.width() / 2.0);
+        let mut row = Dock::new(ui, tile);
+        row.gap(gap);
+        row.left(Len::Is(label), |cell| {
+            let name = words::fit(ui, &bars[n].what, cell.width());
+            cell.stick(Stick::Left, ui.calc_text_size(&name)).draw(ui, |_| words::body(ui, name));
+        });
+        row.fill(|cell| meter(ui, bars[n], cell.stick(Stick::Left, [size::EXPORT_METER, size::field()])));
     });
 }
 
-fn gauge(ui: &Ui, gauge: &Gauge, label: f32, tile: Area) {
-    let gap = space::edge();
-    let bar = tile.columns(&[Len::Is(label), Len::REST], gap)[1];
-    let mut row = Dock::new(ui, tile);
-    row.gap(gap);
-    row.left(Len::Is(ui.calc_text_size(&*gauge.what)[0].ceil()), |cell| {
-        let name = words::fit(ui, &gauge.what, cell.width());
-        cell.stick(Stick::Left, ui.calc_text_size(&name)).draw(ui, |_| words::body(ui, name));
-    });
-    row.fill(|cell| {
-        cell.stick(Stick::Left, bar.size()).draw(ui, |field| {
-            let fraction = gauge.used as f32 / gauge.most.max(1) as f32;
-            let colour = if gauge.over() { t::DIALOG_DANGER } else { t::VALUE };
-            feedback::progress_labelled(ui, field.size(), Some(fraction), colour, &gauge.told());
-            tips::says(ui, format!("{} of {} bytes", gauge.used, gauge.most));
-        });
+fn meter(ui: &Ui, gauge: &Gauge, field: Area) {
+    field.draw(ui, |field| {
+        let value = gauge.told();
+        let (used, limit) = value.split_once(' ').unwrap_or((&value, ""));
+        let fraction = gauge.used as f32 / gauge.most.max(1) as f32;
+        let (fill, edge) = if gauge.over() { (t::LIMIT_FULL, t::DIALOG_DANGER) } else { (t::VALUE, t::FIELD_LINE) };
+        feedback::progress_labelled(ui, field.size(), Some(fraction), fill, "");
+        let (a, b) = field.corners();
+        let dl = theme::paint();
+        touch::line(&dl, a, b, edge);
+        tips::says(ui, format!("{value} ({} of {} bytes)", gauge.used, gauge.most));
+        let inset = field.pad(Pad::sides(space::FIELD, 0.0));
+        let (left, right) = inset.corners();
+        let limit_width = ui.calc_text_size(limit)[0].ceil();
+        let used_width = ui.calc_text_size(used)[0].ceil();
+        if used_width + space::FIELD + limit_width <= inset.width() {
+            touch::text(ui, &dl, left[0], left[1], inset.height(), used_width, t::TEXT, used);
+            touch::text(ui, &dl, right[0] - limit_width, left[1], inset.height(), limit_width, t::DIM, limit);
+        } else {
+            touch::text(ui, &dl, left[0], left[1], inset.height(), inset.width(), t::TEXT, &value);
+        }
     });
 }
 
@@ -135,19 +150,24 @@ fn finding<'a>(row: &'a Row, over: Option<&'a Gauge>) -> (&'a str, String) {
 
 fn checklist_note(ui: &Ui, of_disc: bool, file: &str, width: f32) {
     let note = format!("The checklist goes beside the map as {file}.txt.");
-    layout::column_wide(ui, width, |column| {
-        if of_disc {
-            column.put(|width| {
-                feedback::explain(ui, Level::Info, "This level uses geometry from your disc. Keep it on your own Xbox.", width);
+    let inset = if of_disc { size::ICON + space::WORD } else { 0.0 };
+    let area = layout::measured(ui, width, || layout::column_wide(ui, width, |column| {
+        column.inset(Pad { left: inset, ..Pad::default() }, |body| {
+            if of_disc {
+                body.put(|width| {
+                    words::paragraph(ui, "This level uses geometry from your disc. Keep it on your own Xbox.", t::TEXT, width);
+                });
+            }
+            body.put(|width| {
+                words::paragraph(ui, &note, t::DIM, width);
+                tips::says(ui, "A successful file check cannot confirm play on hardware.");
             });
-            column.inset(Pad { left: size::ICON + space::icon(), ..Pad::default() }, |body| {
-                body.put(|width| words::paragraph(ui, &note, t::DIM, width));
-            });
-        } else {
-            column.put(|width| words::paragraph(ui, &note, t::DIM, width));
-        }
-        tips::says(ui, "A successful file check cannot confirm play on hardware.");
-    });
+        });
+    }));
+    if of_disc {
+        let icon = area.stick(Stick::Left, [size::ICON; 2]);
+        super::kit::icon::draw_at(ui, Level::Info.icon(), icon.corners().0, size::ICON, 1.0);
+    }
 }
 
 impl ExportUi {
@@ -167,14 +187,16 @@ impl ExportUi {
             if check.gauges.iter().any(|g| g.unit == Unit::Bytes) {
                 column.put(|width| gauges(ui, check, width));
             }
-            column.put(|width| self.findings(ui, check, width));
+            if !check.rows.is_empty() {
+                column.put(|width| self.findings(ui, check, width));
+            }
             column.put(|width| checklist_note(ui, made.of_disc, file, width));
         });
         off
     }
 
     fn findings(&mut self, ui: &Ui, check: &Check, width: f32) {
-        Rows::default().within(ui, || {
+        let area = layout::measured(ui, width, || Rows::default().within(ui, || {
             let _surface = theme::Around::default().colour(StyleColor::TableRowBg, t::PANE)
                 .colour(StyleColor::TableRowBgAlt, t::PANE);
             for (i, fate) in Fate::ALL.into_iter().enumerate() {
@@ -190,29 +212,32 @@ impl ExportUi {
                     continue;
                 }
                 let Some(table) = Table::data(ui, &format!("{id}-rows"), 2, [width, 0.0]) else { continue };
-                table.column("What", Some(TableColumnWidth::stretch(1.0)));
-                table.column("Why", Some(TableColumnWidth::stretch(2.0)));
+                let name_width = (size::EXPORT_FINDING + size::ICON + space::WORD).min(width / 2.0);
+                table.column("What", Some(TableColumnWidth::Fixed(name_width)));
+                table.column("Why", Some(TableColumnWidth::stretch(1.0)));
                 for row in check.of(fate) {
                     let over = check.gauges.iter().find(|g| {
                         fate == Fate::Stops && g.over() && g.place == row.place && row.what == format!("{}: {}", g.what, g.told())
                     });
                     let (name, advice) = finding(row, over);
-                    table.row(size::row() + 2.0 * space::GROUP);
+                    table.row(size::dialog_row());
                     table.cell(0);
                     feedback::explain(ui, level(fate), name, ui.content_region_avail()[0]);
                     table.cell(1);
                     words::paragraph(ui, &advice, t::LABEL, ui.content_region_avail()[0]);
                 }
             }
-        });
+        }));
+        let (start, end) = area.corners();
+        touch::line(&theme::paint(), start, end, t::LINE);
     }
 
     /// The switch is always reachable, including during preparation and after a refusal.
     fn target(&mut self, ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, pictures: &mut MapListUi, width: f32) {
         let this = app.xbox.this_game;
         let (map, art, caption) = export_host::level(app);
-        let image_w = size::SCREEN_THUMB[0];
-        let height = 2.0 * size::dialog_line_h() + size::TOOL;
+        let image_w = size::EXPORT_LEVEL;
+        let height = 2.0 * (size::BODY_LINE + space::GROUP) + size::field();
         let controls = tabs::segmented_width(ui, &TARGETS.map(str::to_owned));
         let off = [(!app.session.is_open()).then_some("Open a level first"), app.xbox_export_off()];
         let mut header = Dock::new(ui, Area::here(ui, [width, height]));
@@ -258,11 +283,12 @@ impl ExportUi {
 
 fn target_details(ui: &Ui, head: Area, name: &str, caption: &str, off: &[Option<&str>], this: bool) -> Option<usize> {
     let mut details = Dock::new(ui, head);
-    details.top(size::dialog_line_h(), |line| {
+    details.gap(space::GROUP);
+    details.top(size::BODY_LINE, |line| {
         let _title = words::push_bold(ui);
         words::body(ui, words::fit_middle(ui, name, line.width()));
     });
-    details.top(size::dialog_line_h(), |line| {
+    details.top(size::BODY_LINE, |line| {
         words::muted(ui, words::fit_middle(ui, caption, line.width()));
         tips::says(ui, caption);
     });

@@ -5,6 +5,24 @@ use dear_imgui_rs::Ui;
 use super::tokens::space;
 use crate::theme;
 
+/// Peaks over a coloured clip. A fade rises to full volume at its end.
+pub(crate) fn clip(area: super::layout::Area, peaks: &[[i16; 2]], fade: Option<super::layout::Area>) {
+    let (a, _) = area.corners();
+    let dl = theme::paint();
+    let middle = a[1] + area.height() * 0.5;
+    let height = area.height() * 0.5 / f32::from(i16::MAX);
+    let pitch = area.width() / peaks.len().max(1) as f32;
+    let ink = theme::faded(super::tokens::ON_SELECTED, 0.76);
+    for (i, &[low, high]) in peaks.iter().enumerate() {
+        let x = a[0] + i as f32 * pitch;
+        super::touch::fill(&dl, [x, middle - f32::from(high) * height], [x + pitch, middle - f32::from(low) * height], ink);
+    }
+    if let Some(fade) = fade {
+        let (a, b) = fade.corners();
+        dl.add_line([a[0], b[1]], [b[0], a[1]], theme::ink(super::tokens::ON_SELECTED)).build();
+    }
+}
+
 /// The editor gives quiet columns to the centre line. Previews keep a
 /// one-point column so an almost silent take still has a visible line.
 #[derive(Clone, Copy)]

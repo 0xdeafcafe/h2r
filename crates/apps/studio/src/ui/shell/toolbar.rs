@@ -209,7 +209,7 @@ impl Studio {
             self.play_where(ui, app, actions);
         });
         bar::next(ui);
-        self.setup(ui, app, if compact { size::DIALOG_MIN_BUTTON + bar::NEXT } else { size::FACT_LABEL[1] + space::WORD });
+        self.setup(ui, app, if compact { size::WINDOW_SETUP[0] } else { size::WINDOW_SETUP[1] });
         if width >= GAME_FLYOUT {
             crate::ui::play_setup::popup(ui, app);
         }
@@ -299,9 +299,9 @@ impl Studio {
         let reserve = if notices.is_empty() { 0.0 } else { size::TOOL + bar::NEXT };
         let package_room = (room - reserve).max(0.0);
         let label_width = ui.calc_text_size(LABEL)[0].ceil();
-        let worded = package_room >= size::LEVEL_CARD + label_width + SAVES_GAP;
+        let worded = package_room >= size::WINDOW_SAVES + label_width + SAVES_GAP;
         let label_room = if worded { label_width + SAVES_GAP } else { 0.0 };
-        let package = (package_room - label_room).min(size::LEVEL_CARD);
+        let package = (package_room - label_room).min(size::WINDOW_SAVES);
         let package_width = if package >= size::VALUE_ROW_INLINE { package + label_room } else { 0.0 };
 
         let notice_room = if package_width > 0.0 { room - package_width - bar::NEXT } else { room };

@@ -1,7 +1,8 @@
 //! Open from the browser's disc, remembered source or package store.
 use dear_imgui_rs::Ui;
 use super::kit::{self, dialog::{Dialog,PreviewPane}, field::Combo, icon::Icon, layout::{Len, Stick}, menu::MenuRow, row::Row, tips::Tip, tokens::size, words};
-use super::open_parts;
+use super::{map_list::MapListUi, open_parts};
+use crate::viewport::Gpu;
 use crate::app::{Action,App};
 use crate::web::start::Ask;
 
@@ -15,19 +16,29 @@ pub(crate) struct Open {
 
 enum Pick { Asset(String), File(Ask) }
 
+impl MapListUi {
+    /// Browser Home and Open use the same picture from the disc and the
+    /// same GPU texture, including while its catalogue is still loading.
+    pub(super) fn level_picture(&mut self, gpu: &mut Gpu<'_>, app: &App, level: &str) -> Option<kit::card::Shown> {
+        let picture = app.campaign_level_picture("halo2", level).or_else(|| app.test_level_picture(level))?;
+        let texture = self.picture(gpu, &format!("home-browser-{level}"), &picture)?;
+        Some((texture, [picture.width, picture.height]))
+    }
+}
+
 impl Open {
-    pub(super) fn draw(&mut self, ui:&Ui, app:&mut App, actions:&mut Vec<Action>) {
+    pub(super) fn draw(&mut self, ui: &Ui, app: &mut App, pictures: &mut MapListUi, gpu: &mut Gpu<'_>, actions: &mut Vec<Action>) {
         let mut asked = None;
         Dialog::new("Open###studio-open").preview().show(ui,&mut self.open, |d| {
             let mut rows = Vec::new();
             let mut selected = 0;
             let mut preview = false;
             d.body(|| {
-                if d.search("here-search","Find a level, tag or package",&mut self.query) { d.select(0); }
+                let mut reset = d.search("here-search","Find a level, tag or package",&mut self.query);
                 let picked = open_parts::filters(
                     ui, d.width(), self.kind,
                     &["Levels on the disc", "Tags in the level", "Local packages", "Remembered source"],
-                    &[Len::Is(size::COMBO_MIN)],
+                    &[Len::Is(size::OPEN_GAME)],
                     |_, cell, _| {
                         let field = cell.stick(Stick::Left, [cell.width(), size::dialog_control()]);
                         field.draw(ui, |area| {
@@ -47,8 +58,9 @@ impl Open {
                 );
                 if let Some(kind) = picked {
                     self.kind = kind;
-                    d.select(0);
+                    reset = true;
                 }
+                if reset { d.select(0); }
                 let query = self.query.to_lowercase();
                 match self.kind {
                     0 => if let Some(disc) = &app.start.disc {
@@ -83,15 +95,20 @@ impl Open {
                 selected = d.selection(rows.len());
                 let (one, many) = [("level","levels"), ("tag","tags"), ("package","packages"), ("recent source","recent sources")][self.kind];
                 d.note(crate::app::frame::plural(rows.len(), one, many));
+                let mut photo = |title: &str, pick: &Pick| match pick {
+                    Pick::File(Ask::Map(_)) => pictures.level_picture(gpu, app, title),
+                    _ => None,
+                };
                 d.split_preview(["##open-list","open-divider","##open-detail"],&mut self.side,|pane,room| match pane {
                     PreviewPane::Choices => {
                         if rows.is_empty() { words::muted(ui,"No matches here. Choose another list or browse for a file."); }
-                        for (i,(title,note,detail,icon,_)) in rows.iter().enumerate() {
-                            if d.pick(Row::new(&format!("open-{i}"),title).icon(*icon).note(note).does(detail),i == selected) { selected = i; }
-                        }
+                        open_parts::choices(ui, rows.len(), selected, room[1], reset, |i| {
+                            let (title, note, detail, icon, pick) = &rows[i];
+                            if d.pick(Row::new(&format!("open-{i}"),title).photo(photo(title, pick)).icon(*icon).note(note).does(detail),i == selected) { selected = i; }
+                        });
                     }
-                    PreviewPane::Detail => if let Some((title,note,detail,icon,_)) = rows.get(selected) {
-                        let shot = kit::card::Shot { id:"open-preview",tip:Tip::new(title,"Opens the selection"),note:"",picture:None,icon:*icon,off:None };
+                    PreviewPane::Detail => if let Some((title,note,detail,icon,pick)) = rows.get(selected) {
+                        let shot = kit::card::Shot { id:"open-preview",tip:Tip::new(title,"Opens the selection"),note:"",picture:photo(title, pick),icon:*icon,off:None };
                         let description = (title != detail && note != detail).then_some(detail.as_str());
                         preview = open_parts::detail(ui, room[0], shot, note, description).clicked;
                     }

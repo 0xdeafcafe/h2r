@@ -1,5 +1,9 @@
 //! Help > Keyboard shortcuts. A press on a command records the next
 //! chord. Until a clash is resolved, both original commands keep working.
+use std::collections::HashSet;
+
+mod words;
+
 use dear_imgui_rs::Ui;
 use crate::app::App;
 use crate::app::shell::{LinkPage, Page};
@@ -12,11 +16,13 @@ use crate::ui::kit::layout::{self, Area, Column, Dock, Len, Pad, Stick};
 use crate::ui::kit::menu::{self, MenuRow};
 use crate::ui::kit::tips::Tip;
 use crate::ui::kit::tokens::{self as t, size, space};
-use crate::ui::kit::{bar, feedback, field, find, row};
+use crate::ui::kit::row::{self, TableRow};
+use crate::ui::kit::{bar, feedback, field, find};
 use crate::ui::shell::{Bars, Cell, Cx, Pane, Place, Screen, Status};
 
 struct Line {
     does: String,
+    words: words::Words,
     keys: String,
     default: String,
     place: Context,
@@ -35,6 +41,8 @@ pub(super) struct Shortcuts {
     redo: Vec<Layout>,
     find: String,
     place: Option<Context>,
+    tool: Option<LevelKeys>,
+    open_places: HashSet<&'static str>,
     picked: Option<usize>,
     editing: Option<usize>,
     clash: Option<Clash>,
@@ -48,9 +56,6 @@ fn printed(chord: Chord) -> String {
     host_shell::words::keys(&chord.label())
 }
 
-const PLACE_W: f32 = size::LIST_SIDE_MIN;
-const WITHIN_W: f32 = size::SCREEN_THUMB[1];
-const FIND_W: f32 = size::LEFT.0;
 const MODIFIER_HINT: &str = "Hold Shift, Control, Option or Command to see the other keys.";
 
 const BINDING_COLS: [Len; 4] = [
@@ -66,24 +71,185 @@ fn binding_columns(width: f32) -> [row::Column<'static>; 4] {
     std::array::from_fn(|n| row::Column { title: titles[n], width: widths[n].1, right: false })
 }
 
-impl Line {
-    fn command(&self) -> (&str, &str) {
-        match (self.place, self.does.as_str()) {
-            (Context::Scene, "Select") => ("Select", "Pick objects in the level."),
-            (Context::Scene, "Place") => ("Place", "Place a piece from the Library."),
-            (Context::Scene, "Move with the pointer: X, Y or Z, a number, Return keeps") => ("Move", &self.does),
-            (Context::Scene, "Rotate with the pointer: X, Y or Z, degrees, Return keeps") => ("Rotate", &self.does),
-            (Context::Scene, "Scale with the pointer: X, Y or Z, a factor, Return keeps") => ("Scale", &self.does),
-            (Context::Scene, "Snap the selection to the ground") => ("Snap to ground", "Rest the selection on the ground."),
-            (Context::Global, "Open a level, tag, package or recent level") => ("Open", &self.does),
-            (Context::Global, "Peek the chip under the mouse") => ("Peek", &self.does),
-            (Context::Global, "Play") => ("Play", "Play the open level."),
-            (Context::Global, "Pause or resume the game") => ("Pause or resume", "Pause the game or carry on."),
-            (Context::Global, "Fold every pane away, or bring them back") => ("Fold panes", "Hide or show all the panes."),
-            (_, words) => words.split_once(": ").unwrap_or((words, "")),
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum LevelKeys {
+    Ground,
+    Paint,
+    Building,
+}
+
+impl LevelKeys {
+    const fn title(self) -> &'static str {
+        match self {
+            Self::Ground => "Ground",
+            Self::Paint => "Paint",
+            Self::Building => "Building",
         }
     }
 
+    /// These tools share the level's binding scopes. Their rows are a view
+    /// of the existing shortcuts, including their focused controls.
+    fn includes(self, line: &Line) -> bool {
+        if line.place == Context::Global {
+            return true;
+        }
+        let subject = line.does.split_once([':', '·']).map_or(line.does.as_str(), |(name, _)| name.trim_end());
+        subject == self.title()
+            || (self == Self::Ground && line.does == "Build AI ground")
+            || (matches!(self, Self::Ground | Self::Paint) && matches!(line.does.as_str(),
+                "A smaller brush" | "A larger brush" | "A weaker brush" | "A stronger brush"))
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum PlaceChoice {
+    All,
+    Context(Context),
+    Tool(LevelKeys),
+}
+
+/// A place in the navigation tree. Its visual parent does not change the
+/// binding scope or the inheritance used by the command table.
+struct PlaceRow {
+    id: &'static str,
+    title: &'static str,
+    icon: Icon,
+    choice: Option<PlaceChoice>,
+    children: &'static [PlaceRow],
+}
+
+impl PlaceRow {
+    const fn place(context: Context, icon: Icon) -> Self {
+        Self { id: context.id(), title: context.title(), icon, choice: Some(PlaceChoice::Context(context)), children: &[] }
+    }
+
+    const fn group(id: &'static str, title: &'static str, icon: Icon, children: &'static [PlaceRow]) -> Self {
+        Self { id, title, icon, choice: None, children }
+    }
+
+    const fn tool(id: &'static str, tool: LevelKeys, icon: Icon) -> Self {
+        Self { id, title: tool.title(), icon, choice: Some(PlaceChoice::Tool(tool)), children: &[] }
+    }
+
+    const fn title(mut self, title: &'static str) -> Self {
+        self.title = title;
+        self
+    }
+
+    const fn children(mut self, children: &'static [PlaceRow]) -> Self {
+        self.children = children;
+        self
+    }
+
+    fn contains(&self, choice: PlaceChoice) -> bool {
+        self.choice == Some(choice) || self.children.iter().any(|row| row.contains(choice))
+    }
+
+    fn choices<'a>(&'a self, rows: &mut Vec<&'a Self>) {
+        if self.choice.is_some() {
+            rows.push(self);
+        }
+        for row in self.children {
+            row.choices(rows);
+        }
+    }
+
+    fn reveal(&self, choice: PlaceChoice, open: &mut HashSet<&'static str>) -> bool {
+        let descendant = self.children.iter().any(|row| row.reveal(choice, open));
+        if descendant {
+            open.insert(self.id);
+        }
+        descendant || self.choice == Some(choice)
+    }
+}
+
+const PLACES: &[PlaceRow] = &[
+    PlaceRow { id: "all", title: "Everywhere", icon: Icon::Home, choice: Some(PlaceChoice::All), children: &[
+        PlaceRow::place(Context::Global, Icon::Key).title("Global shortcuts"),
+        PlaceRow::place(Context::Home, Icon::Home),
+        PlaceRow::place(Context::Guide, Icon::Help),
+        PlaceRow::place(Context::Games, Icon::Disc),
+        PlaceRow::place(Context::Settings, Icon::Settings),
+        PlaceRow::place(Context::Shortcuts, Icon::Key),
+        PlaceRow::place(Context::History, Icon::Clock),
+    ] },
+    PlaceRow::place(Context::Scene, Icon::Level).children(&[
+        PlaceRow::place(Context::Viewport, Icon::Select).title("Select").children(&[
+            PlaceRow::place(Context::Outliner, Icon::List),
+        ]),
+        PlaceRow::place(Context::MeshEdit, Icon::Mesh).title("Geometry"),
+        PlaceRow::tool("ground", LevelKeys::Ground, Icon::Ground),
+        PlaceRow::tool("paint", LevelKeys::Paint, Icon::Paint),
+        PlaceRow::place(Context::Fog, Icon::Fog).title("Fog"),
+        PlaceRow::tool("building", LevelKeys::Building, Icon::Building),
+    ]),
+    PlaceRow::group("tags", "Tags", Icon::Label, &[
+        PlaceRow::place(Context::Browser, Icon::Search),
+        PlaceRow::place(Context::TagData, Icon::Label),
+        PlaceRow::place(Context::Form, Icon::Text),
+        PlaceRow::place(Context::Package, Icon::Package).children(&[
+            PlaceRow::place(Context::Versions, Icon::Clock),
+            PlaceRow::place(Context::ExportLevel, Icon::Upload),
+        ]),
+        PlaceRow::place(Context::Extract, Icon::Download),
+        PlaceRow::place(Context::GameContent, Icon::Crate),
+        PlaceRow::place(Context::Campaigns, Icon::Flag),
+        PlaceRow::place(Context::Playlists, Icon::Playlist),
+        PlaceRow::place(Context::Skulls, Icon::Skull),
+    ]),
+    PlaceRow::group("pictures", "Pictures", Icon::Picture, &[
+        PlaceRow::place(Context::Picture, Icon::Picture),
+        PlaceRow::place(Context::Maker, Icon::Star),
+        PlaceRow::place(Context::Skybox, Icon::Sky),
+        PlaceRow::place(Context::Fonts, Icon::Text),
+        PlaceRow::place(Context::Controls, Icon::Controller),
+        PlaceRow::place(Context::UiScreens, Icon::Graph),
+    ]),
+    PlaceRow::group("sounds", "Sounds", Icon::Sound, &[
+        PlaceRow::place(Context::Sound, Icon::Sound),
+        PlaceRow::place(Context::Voice, Icon::Mic),
+        PlaceRow::place(Context::Lips, Icon::Mouth),
+    ]),
+    PlaceRow::group("cinematics", "Cinematics", Icon::Film, &[
+        PlaceRow::place(Context::Cinematic, Icon::Camera),
+        PlaceRow::place(Context::Clip, Icon::Clip),
+        PlaceRow::place(Context::Captures, Icon::Record).children(&[
+            PlaceRow::place(Context::Film, Icon::Film),
+        ]),
+    ]),
+    PlaceRow::group("scripts", "Scripts", Icon::Script, &[
+        PlaceRow::place(Context::LevelScripts, Icon::Script),
+        PlaceRow::place(Context::Script, Icon::Rules),
+    ]),
+    PlaceRow::group("console-group", "Console", Icon::Console, &[
+        PlaceRow::place(Context::Console, Icon::Terminal),
+        PlaceRow::place(Context::Feedback, Icon::List),
+        PlaceRow::place(Context::Assistant, Icon::Chat),
+        PlaceRow::place(Context::Running, Icon::Controller),
+        PlaceRow::place(Context::Game, Icon::Play),
+        PlaceRow::place(Context::Profiler, Icon::Profile),
+        PlaceRow::place(Context::Devices, Icon::Device),
+        PlaceRow::place(Context::Vr, Icon::Headset).children(&[
+            PlaceRow::place(Context::VrLook, Icon::Show),
+            PlaceRow::place(Context::VrWeapons, Icon::Weapon),
+            PlaceRow::place(Context::VrControls, Icon::Controller),
+            PlaceRow::place(Context::VrSpeed, Icon::Profile),
+        ]),
+        PlaceRow::place(Context::Training, Icon::Bot).children(&[
+            PlaceRow::place(Context::Playtest, Icon::Play),
+            PlaceRow::place(Context::Superbounce, Icon::Target),
+        ]),
+    ]),
+];
+
+fn binding_group(place: Context) -> &'static str {
+    if place.within(Context::Scene) { "In the level" } else { place.title() }
+}
+
+impl Line {
+    fn command(&self) -> (&str, &str) {
+        (&self.words.name, &self.words.what)
+    }
 }
 
 // Keys handled by the focused kit control, outside the global bindings.
@@ -139,17 +305,20 @@ impl Default for Shortcuts {
     fn default() -> Self {
         let layout = bindings::current();
         let lines = shortcuts::defaults().into_iter().map(|r| Line {
+            words: words::Words::new(r.context, &r.label),
             does: r.label,
             keys: String::new(),
             default: String::new(),
             place: r.context,
             original: Some(r.chord),
         }).chain(WORLD_KEYS.iter().map(|&(keys, does)| Line {
+            words: words::Words::new(Context::Viewport, does),
             keys: host_shell::words::keys(keys), does: does.into(), place: Context::Viewport,
             default: String::new(), original: None,
         })).collect();
         let mut page = Self {
             layout, lines, undo: Vec::new(), redo: Vec::new(), find: String::new(), place: None,
+            tool: None, open_places: HashSet::from([Context::Scene.id()]),
             picked: None, editing: None, clash: None, reveal: None, sorted: None, modifiers: [false; 3],
             problem: bindings::problem(),
         };
@@ -175,10 +344,11 @@ impl Shortcuts {
     fn found(&self) -> Vec<usize> {
         let mut found = Vec::new();
         let places = self.place.map(Context::chain).unwrap_or_else(|| Context::ALL.to_vec());
-        let mut taken = std::collections::HashSet::new();
+        let mut taken = HashSet::new();
         for place in places {
             let start = found.len();
             for (i, l) in self.lines.iter().enumerate().filter(|(_, l)| l.place == place) {
+                if self.tool.is_some_and(|tool| !tool.includes(l)) { continue }
                 if self.place.is_some() && self.key(i).is_some_and(|k| !taken.insert(k)) { continue }
                 let (name, what) = l.command();
                 if !self.find.is_empty() && find::fits(&format!("{name} {what} {} {} {} {}", l.does, l.keys, l.default, place.title()), &self.find).is_none() {
@@ -200,15 +370,53 @@ impl Shortcuts {
         [name, &line.keys, &line.default, what]
     }
 
-    fn place_is(&mut self, place: Option<Context>) {
-        self.place = place;
+    fn place_choice(&self) -> PlaceChoice {
+        match (self.tool, self.place) {
+            (Some(tool), _) => PlaceChoice::Tool(tool),
+            (_, Some(place)) => PlaceChoice::Context(place),
+            _ => PlaceChoice::All,
+        }
+    }
+
+    fn place_is(&mut self, choice: PlaceChoice) {
+        (self.place, self.tool) = match choice {
+            PlaceChoice::All => (None, None),
+            PlaceChoice::Context(place) => (Some(place), None),
+            PlaceChoice::Tool(tool) => (Some(Context::Viewport), Some(tool)),
+        };
+        for row in PLACES {
+            if row.reveal(choice, &mut self.open_places) {
+                break;
+            }
+        }
         self.cancel();
         self.picked = None;
         self.reveal = self.found().first().copied();
     }
 
-    fn has_place(&self, place: Context) -> bool {
-        self.lines.iter().any(|line| line.place.within(place))
+    fn place_row(&mut self, cx: &Cx<'_, '_>, node: &PlaceRow, depth: usize) {
+        let open = self.open_places.contains(node.id);
+        let branch = !node.children.is_empty();
+        let id = format!("place-{}", node.id);
+        let tip = match node.choice {
+            Some(PlaceChoice::All) => "Shows the shortcuts in every place",
+            Some(PlaceChoice::Context(Context::Viewport)) => "Shows the viewport keys and the commands they inherit",
+            Some(PlaceChoice::Context(_)) => "Shows the keys here and the commands they inherit",
+            Some(PlaceChoice::Tool(_)) => "Shows this tool’s shortcuts and the keys that work everywhere",
+            None => "Folds and opens these places",
+        };
+        let hit = row::Row::new(&id, node.title).tree(depth, branch.then_some(open)).icon(node.icon)
+            .selected(node.choice == Some(self.place_choice()), cx.focused).does(tip).show(cx.ui);
+        if let Some(next) = hit.fold.or_else(|| (hit.clicked && node.choice.is_none()).then_some(!open)) {
+            if next { self.open_places.insert(node.id); } else { self.open_places.remove(node.id); }
+        } else if let Some(choice) = node.choice.filter(|_| hit.clicked) {
+            self.place_is(choice);
+        }
+        if self.open_places.contains(node.id) {
+            for child in node.children {
+                self.place_row(cx, child, depth + 1);
+            }
+        }
     }
 
     fn copy(&self, ui: &Ui) {
@@ -276,6 +484,7 @@ impl Shortcuts {
         }
         if chord.key == "Tab" { return }
         if !bindings::editable(n) && self.lines[n].original != Some(chord) { return }
+        self.picked = Some(n);
         let others = bindings::conflicts(&self.layout, n, chord);
         if !others.is_empty() {
             self.editing = Some(n);
@@ -308,7 +517,7 @@ impl Shortcuts {
         for place in here.chain() {
             for (i, l) in self.lines.iter().enumerate().filter(|(_, l)| l.place == place) {
                 if let Some(c) = self.key(i) && c == chord(c.key) {
-                    live.entry(c.key).or_insert((i, l.command().0));
+                    live.entry(c.key).or_insert(i);
                 }
             }
         }
@@ -320,16 +529,21 @@ impl Shortcuts {
                 _ => None,
             };
             if let Some(on) = modifier {
-                return (if on { Light::Picked } else { Light::Off }, "Hold or click to see these combinations");
+                return keyboard::Key {
+                    light: if on { Light::Picked } else { Light::Off },
+                    caption: "",
+                    tip: "Hold or click to see these combinations",
+                };
             }
-            if self.clash.as_ref().is_some_and(|clash| clash.chord.key == name) {
-                return (Light::Clash, live.get(name).map_or("Clash", |&(_, command)| command));
-            }
-            if let Some(&(i, words)) = live.get(name) {
-                (if self.picked == Some(i) { Light::Picked } else { Light::On }, words)
+            let (i, light) = if let Some(clash) = self.clash.as_ref().filter(|clash| clash.chord.key == name) {
+                (clash.others[0], Light::Clash)
+            } else if let Some(&i) = live.get(name) {
+                (i, if self.picked == Some(i) { Light::Picked } else { Light::On })
             } else {
-                (Light::Off, "No command on this key here")
-            }
+                return keyboard::Key { light: Light::Off, caption: "", tip: "No command on this key here" };
+            };
+            let words = &self.lines[i].words;
+            keyboard::Key { light, caption: &words.cap, tip: &words.what }
         });
         if let Some(name) = picked {
             match name {
@@ -339,7 +553,7 @@ impl Shortcuts {
                 _ => {
                     if let Some(n) = self.editing {
                         self.offer(n, chord(name));
-                    } else if let Some(&(n, _)) = live.get(name) {
+                    } else if let Some(&n) = live.get(name) {
                         self.find.clear();
                         self.picked = Some(n);
                         self.reveal = Some(n);
@@ -349,31 +563,36 @@ impl Shortcuts {
         }
     }
 
-    fn edit_row(&mut self, ui: &Ui, n: usize, column: &mut Column<'_>) {
+    fn edit_row(&mut self, ui: &Ui, n: usize, column: &mut Column<'_>, columns: &[row::Column<'_>; 4]) {
         let [name, current, default, detail] = self.cells(n);
         let recording = self.clash.as_ref().map(|clash| printed(clash.chord));
         let take_it = self.clash.as_ref().and_then(|clash| {
             clash.others.iter().copied().all(bindings::removable).then(|| {
-                let other = self.lines[clash.others[0]].command().0;
-                format!("Take it from {other}")
+                if clash.others.len() == 1 {
+                    format!("Take it from {}", self.lines[clash.others[0]].command().0)
+                } else {
+                    "Take this key".into()
+                }
             })
         });
         let clash = self.clash.as_ref().map(|clash| {
             let other = self.lines[clash.others[0]].command().0;
             if clash.others.len() == 1 { format!("Clashes with {other}") } else { format!("Clashes with {} commands", clash.others.len()) }
         });
-        let take_button = take_it.as_deref().map(|label| Button::new("take-key", label, "Leaves the other command without this key"));
+        let take_button = take_it.as_deref().map(|label| Button::new("take-key", label, "Removes this key from the conflicting commands"));
         let cancel_button = Button::new("cancel-key", "Cancel", "Keeps the current keys");
         let actions = take_button.iter().copied().chain(std::iter::once(cancel_button)).collect::<Vec<_>>();
         let sizes = actions.iter().map(|b| [b.natural(ui), size::button()]).collect::<Vec<_>>();
-        let action_w = sizes.iter().map(|s| s[0] + space::ICON).sum::<f32>();
-        let width = column.width();
-        let columns = binding_columns(width);
-        let inline = columns[3].width >= action_w + size::ICON;
+        let gap = [space::word(), space::GROUP];
+        let action_w = sizes.iter().map(|s| s[0]).sum::<f32>() + gap[0] * (sizes.len() - 1) as f32;
+        let message_w = clash.as_deref().map_or(size::ICON, |words| {
+            size::ICON + space::WORD + ui.calc_text_size(words)[0].ceil()
+        });
+        let inline = columns[3].width >= message_w + gap[0] + action_w + 2.0 * space::edge();
         let mut take = false;
         let mut cancel = false;
         let mut buttons = |area: Area| {
-            layout::flow(ui, area.width(), [space::ICON; 2], &sizes, |n, cell| {
+            layout::flow(ui, area.width(), gap, &sizes, |n, cell| {
                 if actions[n].width(cell.width()).show(ui) {
                     if n + 1 == actions.len() {
                         cancel = true;
@@ -383,28 +602,26 @@ impl Shortcuts {
                 }
             });
         };
-        column.band(size::BIG_BUTTON, |area| {
+        let parts = [Len::Is(columns[0].width), Len::Is(columns[1].width), Len::Is(columns[2].width), Len::REST];
+        column.band(size::SHORTCUTS_CONFLICT, |area| {
             area.paint(t::SELECTED_IDLE);
-            layout::across(ui, area.size(), &BINDING_COLS, 0.0, |i, cell| {
-                let key = recording.as_deref().unwrap_or(current);
+            layout::across(ui, area.size(), &parts, 0.0, |i, cell| {
                 match i {
-                    0..=2 => {
-                        let ink = match i {
-                            1 if clash.is_some() => t::ERROR,
-                            2 => t::DIM,
-                            _ => t::TEXT,
-                        };
-                        row::cell(ui, &columns[i], cell.corners().0, cell.width(), cell.height(), ink, [name, key, default][i]);
-                    }
+                    0 => row::cell(ui, &columns[i], cell.corners().0, cell.width(), cell.height(), t::TEXT, name),
+                    1 => row::binding_candidate(ui, cell, recording.as_deref().unwrap_or(current), clash.is_some()),
+                    2 => row::cell(ui, &columns[i], cell.corners().0, cell.width(), cell.height(), t::DIM, default),
                     _ => {
-                        let parts = cell.columns(&[Len::REST, Len::Is(if inline { action_w } else { 0.0 })], 0.0);
-                        parts[0].stick(Stick::Left, [parts[0].width(), size::ROW]).draw(ui, |message| {
-                            if let Some(clash) = &clash {
+                        let inside = cell.pad(Pad::sides(space::edge(), 0.0));
+                        let (buttons_w, join) = if inline { (action_w, gap[0]) } else { (0.0, 0.0) };
+                        let parts = inside.columns(&[Len::REST, Len::Is(buttons_w)], join);
+                        if let Some(clash) = &clash {
+                            parts[0].stick(Stick::Left, [parts[0].width(), size::MESSAGE_ROW]).draw(ui, |message| {
                                 feedback::message(ui, feedback::Level::Error, clash, message.width());
-                            } else {
-                                row::cell(ui, &columns[i], message.corners().0, message.width(), message.height(), t::DIM, detail);
-                            }
-                        });
+                            });
+                        } else {
+                            let width = cell.width() - buttons_w - join;
+                            row::cell(ui, &columns[i], cell.corners().0, width, cell.height(), t::TEXT, detail);
+                        }
                         if inline {
                             parts[1].stick(Stick::Right, [action_w, size::button()]).draw(ui, &mut buttons);
                         }
@@ -413,7 +630,7 @@ impl Shortcuts {
             });
         });
         if !inline {
-            column.inset(Pad::sides(space::EDGE, space::GROUP), |inner| {
+            column.inset(Pad::sides(space::edge(), space::GROUP), |inner| {
                 inner.put(|width| buttons(Area::here(ui, [width, size::button()])));
             });
         }
@@ -440,31 +657,15 @@ impl Screen for Shortcuts {
     }
 
     fn panes(&self, _app: &App) -> Vec<Pane> {
-        vec![Pane::new("places", "Where they work", Icon::Filter, Place::Left).size(size::SCREEN_STRIP[1])]
+        vec![Pane::new("places", "Where they work", Icon::Filter, Place::Left).size(size::SHORTCUTS_PLACE)]
     }
 
     fn pane(&mut self, _id: &str, cx: &mut Cx<'_, '_>) {
-        let ordered = [Context::Global, Context::Scene].into_iter()
-            .chain(Context::ALL.into_iter().filter(|p| *p != Context::Scene && p.within(Context::Scene)))
-            .map(Some)
-            .chain(std::iter::once(None))
-            .chain(Context::ALL.into_iter().filter(|p| *p != Context::Global && !p.within(Context::Scene)).map(Some));
-        for place in ordered {
-            if place.is_some_and(|p| !self.has_place(p)) { continue }
-            let title = place.map_or("All", Context::title);
-            let id = format!("place-{}", place.map_or("all", Context::id));
-            let depth = place.map_or(0, |p| p.chain().len().saturating_sub(2));
-            let icon = match place {
-                Some(Context::Global) => Icon::Home,
-                Some(Context::Scene) => Icon::Level,
-                _ => Icon::Folder,
-            };
-            let row = row::Row::new(&id, title).list().tree(depth, None).icon(icon)
-                .selected(place == self.place, cx.focused);
-            if row.does("Shows the keys here and the commands they inherit").show(cx.ui).clicked {
-                self.place_is(place);
+        row::Rows::default().within(cx.ui, || {
+            for node in PLACES {
+                self.place_row(cx, node, 0);
             }
-        }
+        });
     }
 
     fn bars(&self, _app: &App) -> Bars { Bars { tools: true, strip: false } }
@@ -472,45 +673,54 @@ impl Screen for Shortcuts {
     fn tools(&mut self, cx: &mut Cx<'_, '_>) {
         const MORE: &str = "##shortcut-tools";
         let ui = cx.ui;
+        let [place_w, within_w, search_w] = size::SHORTCUTS_TOOLS;
         let reset = Button::new("reset-keys", "Reset all", "Restores all the standard shortcuts");
         let off = (self.problem.is_none() && self.layout == bindings::defaults()).then_some("All keys are at their defaults");
-        let actions = reset.natural(ui) + size::TOOL + 2.0 * bar::NEXT;
-        let find_w = FIND_W.min((cx.room[0] - actions).max(0.0));
-        bar::tools(ui, "shortcuts-overflow", cx.room[0], actions + find_w, |end, _| match end {
+        let gap = space::icon();
+        let actions = reset.natural(ui) + size::TOOL + gap;
+        let left = size::TOOL + space::WORD + 2.0 * gap;
+        let find_w = search_w.min((cx.room[0] - left - actions - gap).max(0.0));
+        let search_room = if find_w >= size::TOOL { find_w + gap } else { 0.0 };
+        bar::tools(ui, "shortcuts-overflow", cx.room[0], actions + search_room, |end, _| match end {
             bar::End::Left => {
-                let scopes: Vec<_> = std::iter::once(None).chain(Context::ALL.into_iter()
-                    .filter(|p| p.chain().len() <= 2 && self.has_place(*p)).map(Some)).collect();
-                let top = self.place.map(|p| p.chain().into_iter().rev().nth(1).unwrap_or(p));
-                let at = scopes.iter().position(|p| *p == top).unwrap_or(0);
-                let names: Vec<_> = scopes.iter().map(|p| p.map_or("All", Context::title)).collect();
+                let choice = self.place_choice();
+                let at = PLACES.iter().position(|p| p.contains(choice)).unwrap_or(0);
+                let names: Vec<_> = PLACES.iter().map(|p| p.title).collect();
                 let tip = Tip::new("Where they work", "Shows the commands in a place and their inherited keys");
-                if let Some(n) = field::Combo::new("shortcut-place", tip, names[at], PLACE_W).bar().choose(ui, &names, at) {
-                    self.place_is(scopes[n]);
+                let switched = field::Combo::new("shortcut-place", tip, names[at], place_w)
+                    .icon(PLACES[at].icon).bar().choose(ui, &names, at).filter(|&n| n != at);
+                let mut within = Vec::new();
+                PLACES[switched.unwrap_or(at)].choices(&mut within);
+                if switched.is_some() && let Some(choice) = within.first().and_then(|p| p.choice) {
+                    self.place_is(choice);
                 }
-                if let Some(top) = top.filter(|p| *p != Context::Global) {
-                    let within: Vec<_> = Context::ALL.into_iter().filter(|p| p.within(top) && self.has_place(*p)).collect();
-                    if within.len() > 1 {
-                        bar::next(ui);
-                        let at = within.iter().position(|p| Some(*p) == self.place).unwrap_or(0);
-                        let names: Vec<_> = within.iter().map(|p| p.title()).collect();
-                        let tip = Tip::new("Within this place", "Narrows the keys to a part of this place");
-                        if let Some(n) = field::Combo::new("shortcut-within", tip, names[at], WITHIN_W).bar().choose(ui, &names, at) {
-                            self.place_is(Some(within[n]));
-                        }
+                if within.len() > 1 {
+                    bar::next(ui);
+                    let at = within.iter().position(|p| p.choice == Some(self.place_choice())).unwrap_or(0);
+                    let names: Vec<_> = within.iter().map(|p| {
+                        if p.choice == Some(PlaceChoice::All) { "All places" } else { p.title }
+                    }).collect();
+                    let tip = Tip::new("Within this place", "Narrows the keys to a part of this place");
+                    if let Some(choice) = field::Combo::new("shortcut-within", tip, names[at], within_w)
+                        .icon(within[at].icon).bar().choose(ui, &names, at).and_then(|n| within[n].choice) {
+                        self.place_is(choice);
                     }
                 }
                 bar::gap(ui);
-                bar::word(ui, MODIFIER_HINT);
+                bar::said(ui, MODIFIER_HINT);
             }
             bar::End::Right => {
-                let tip = Tip::new("Find a command or key", "Finds a command, a key or a place");
-                bar::centred(ui, size::SEARCH, || {
-                    if field::search(ui, "find-shortcut", tip, tip.name, &mut self.find, find_w) {
-                        self.cancel();
-                        self.picked = None;
-                    }
-                });
-                bar::next(ui);
+                if search_room > 0.0 {
+                    let tip = Tip::new("Find a command or key", "Finds a command, a key or a place");
+                    bar::centred(ui, size::SEARCH, || {
+                        if field::search(ui, "find-shortcut", tip, tip.name, &mut self.find, find_w) {
+                            self.cancel();
+                            self.picked = None;
+                            self.reveal = None;
+                        }
+                    });
+                    bar::next(ui);
+                }
                 if bar::centred(ui, size::BUTTON, || reset.off(off).show(ui)) {
                     self.change(bindings::defaults());
                 }
@@ -546,10 +756,9 @@ impl Screen for Shortcuts {
         let [w, h] = cx.room;
         if let Some((n, candidate)) = cx.app.interact.show_shortcut.take() {
             self.find.clear();
-            self.cancel();
+            self.place_is(PlaceChoice::Context(self.lines[n].place));
             self.picked = Some(n);
             self.reveal = Some(n);
-            self.place = Some(self.lines[n].place);
             if let Some(chord) = candidate {
                 let others = bindings::conflicts(&self.layout, n, chord);
                 if !others.is_empty() {
@@ -565,25 +774,31 @@ impl Screen for Shortcuts {
                 }
             }
         }
-        if let Some(n) = self.editing {
-            self.record(ui, n);
-        } else if cx.focused && interact::page_escape(ui) {
-            cx.app.close_tool_page(LinkPage::Shortcuts);
+        if cx.focused {
+            if let Some(n) = self.editing {
+                self.record(ui, n);
+            } else if interact::page_escape(ui) {
+                cx.app.close_tool_page(LinkPage::Shortcuts);
+            }
         }
         let body = Area::here(ui, [w, h]);
         let mut dock = Dock::new(ui, body);
-        let error = if let Some(message) = self.problem {
-            dock.top(size::row(), |area| feedback::message(ui, feedback::Level::Error, message, area.width()));
-            size::row()
-        } else {
-            0.0
-        };
-        let keys = keyboard::height(body.height());
-        if body.height() > keys + error + size::BAND + size::row() * 3.0 && body.width() >= size::FORM_W {
-            dock.top(keys, |area| self.keyboard(ui, area.size()));
+        if let Some(message) = self.problem {
+            dock.top(size::MESSAGE_ROW, |area| feedback::message(ui, feedback::Level::Error, message, area.width()));
         }
-        let columns = binding_columns(body.width());
-        if let Some(Some(by)) = dock.top(size::BAND, |_| row::table_head(ui, "shortcuts", &columns, self.sorted)) {
+        let list_room = 2.0 * size::BAND + 3.0 * TableRow::Binding.height();
+        let key_room = dock.rest().height() - list_room;
+        let keys = keyboard::height(key_room);
+        if key_room >= keys && body.width() >= size::FORM_W {
+            dock.top(keys, |area| self.keyboard(ui, area.size()));
+            if let Some(n) = self.reveal.filter(|&n| self.picked == Some(n))
+                && self.tool.is_some_and(|tool| !tool.includes(&self.lines[n])) {
+                self.tool = None;
+            }
+        }
+        let table_w = (body.width() - ui.clone_style().scrollbar_size()).max(0.0);
+        let columns = binding_columns(table_w);
+        if let Some(Some(by)) = dock.top(size::BAND, |_| row::binding_head(ui, "shortcuts", &columns, self.sorted, table_w)) {
             row::sort_by(&mut self.sorted, by);
         }
         let found = self.found();
@@ -593,7 +808,7 @@ impl Screen for Shortcuts {
                 if feedback::empty(ui, "no-shortcuts", Icon::Search, "No keys match", "Try the command or its keys",
                     Some(("Show all", "Empties the search and shows every place")), area.size()) {
                     self.find.clear();
-                    self.place = None;
+                    self.place_is(PlaceChoice::All);
                 }
             });
             return;
@@ -601,24 +816,32 @@ impl Screen for Shortcuts {
         rest.scroll(ui, "##shortcut-rows", |column| {
             let mut group = None;
             for n in found {
-                let place = self.lines[n].place;
-                if group != Some(place) {
-                    column.put(|_| row::group(ui, if place == Context::Scene { "In the level" } else { place.title() }));
-                    group = Some(place);
+                let name = binding_group(self.lines[n].place);
+                if group != Some(name) {
+                    column.band(size::BAND, |area| row::binding_group(ui, area, name));
+                    group = Some(name);
                 }
-                if self.editing == Some(n) {
-                    self.edit_row(ui, n, column);
-                    if self.reveal == Some(n) {
-                        ui.set_scroll_here_y(0.5);
-                        self.reveal = None;
-                    }
-                    continue;
-                }
-                let on = column.put(|_| row::table_row(ui, &format!("shortcut-{n}"), &columns, &self.cells(n), self.picked == Some(n), cx.focused, None));
+                let on = if self.editing == Some(n) {
+                    self.edit_row(ui, n, column, &columns);
+                    None
+                } else {
+                    Some(column.put(|_| {
+                        TableRow::Binding.show(
+                            ui,
+                            &format!("shortcut-{n}"),
+                            &columns,
+                            &self.cells(n),
+                            self.picked == Some(n),
+                            cx.focused,
+                            None,
+                        )
+                    }))
+                };
                 if self.reveal == Some(n) {
                     ui.set_scroll_here_y(0.5);
                     self.reveal = None;
                 }
+                let Some(on) = on else { continue };
                 if on.clicked { self.start(n) }
                 if let Some(_menu) = menu::context(ui, &format!("shortcut-menu-{n}"), &on) {
                     let fixed = (!bindings::editable(n)).then_some("This control reads its own keys");
@@ -631,7 +854,7 @@ impl Screen for Shortcuts {
                 }
             }
         });
-        if self.editing.is_some() && !interact::text_active(ui) && !interact::recording() { interact::arm(ui) }
+        if cx.focused && self.editing.is_some() && !interact::text_active(ui) && !interact::recording() { interact::arm(ui) }
     }
 
     fn status(&self, _app: &App) -> Status {
@@ -660,6 +883,39 @@ mod tests {
     use super::*;
     use crate::headless::{Headless, ONE_CONTEXT};
     use crate::script::{Button, Step};
+
+    #[test]
+    fn every_place_is_listed_once_and_every_command_has_help() {
+        let mut rows = Vec::new();
+        for group in PLACES {
+            group.choices(&mut rows);
+        }
+        for place in Context::ALL {
+            assert_eq!(rows.iter().filter(|r| r.choice == Some(PlaceChoice::Context(place))).count(), 1, "{place:?}");
+        }
+        for line in Shortcuts::default().lines {
+            let words = &line.words;
+            assert!(words.what.starts_with(char::is_uppercase) && words.what.ends_with('.'), "{}", words.what);
+            assert!(!words.cap.is_empty() && !matches!(words.cap.as_str(), "The" | "A" | "An"), "{}", line.does);
+            assert!(words.cap.chars().count() <= 8, "{} on {}", words.cap, line.does);
+        }
+    }
+
+    #[test]
+    fn short_legends_follow_the_command_when_a_key_changes() {
+        let mut page = Shortcuts::default();
+        for (place, key, cap) in [
+            (Context::Global, "F1", "Guide"), (Context::Global, "F11", "Panes"),
+            (Context::Scene, "O", "Objects"), (Context::Scene, "Esc", "Cancel"),
+            (Context::Scene, "G", "Move"), (Context::Scene, "Z", "Lighting"),
+        ] {
+            let i = page.lines.iter().position(|line| line.place == place
+                && line.original.is_some_and(|c| c.label() == key)).unwrap();
+            page.layout[i] = page.lines[i].original.map(|chord| Chord { key: "F12", ..chord });
+            page.refresh();
+            assert_eq!(page.lines[i].words.cap, cap);
+        }
+    }
 
     #[test]
     fn a_shortcut_is_found_by_its_command_its_keys_and_its_place() {

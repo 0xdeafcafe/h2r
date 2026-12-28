@@ -33,7 +33,7 @@ impl Pictures {
     }
 }
 
-/// The browser has read no level but the one that is open.
+/// The browser shares Home's cache of pictures from the disc.
 #[cfg(not(feature = "native"))]
 pub(super) struct Pictures;
 
@@ -43,13 +43,14 @@ impl Pictures {
         Self
     }
 
-    pub(super) fn of(&self, _cx: &mut Cx<'_, '_>, _level: &str) -> Option<Shown> {
-        None
+    pub(super) fn of(&self, cx: &mut Cx<'_, '_>, level: &str) -> Option<Shown> {
+        if level.is_empty() { return None }
+        cx.studio.map_list.level_picture(cx.gpu, cx.app, level)
     }
 }
 
 const NO_LEVEL: &str = "Open a level first";
-const CHANGE: &str = "Press a rock and drag it. `Cmd+Z` takes it back";
+const CHANGE: &str = "Pick a rock and drag it. `Cmd+Z` takes it back";
 
 #[cfg(feature = "native")]
 pub(super) fn steps(app: &mut App, pictures: &Pictures) -> ([First; 4], [bool; 4]) {
@@ -77,7 +78,7 @@ pub(super) fn steps(app: &mut App, pictures: &Pictures) -> ([First; 4], [bool; 4
         },
         First {
             name: "Open a level",
-            said: "Pick one by its picture. Hold the right button to look round, and `W` `A` `S` `D` to fly.".to_owned(),
+            said: "Press `Cmd+O`, then pick a level. The right button looks round, and `W` `A` `S` `D` flies.".to_owned(),
             act: ("Open a level".to_owned(), "Lists every level of your disc"),
             off: (!disc).then(|| "Add your disc first".to_owned()),
             icon: Icon::Level,
@@ -93,7 +94,7 @@ pub(super) fn steps(app: &mut App, pictures: &Pictures) -> ([First; 4], [bool; 4
         },
         First {
             name: "Play it",
-            said: "`F5` starts the game on the level you are in. `Esc` gives the mouse back.".to_owned(),
+            said: "`F5` starts the game on this level. `Esc` gives the mouse back.".to_owned(),
             act: (play, "Starts the game on this level"),
             off: catalogue::off(app, catalogue::get("play")),
             icon: Icon::Play,
