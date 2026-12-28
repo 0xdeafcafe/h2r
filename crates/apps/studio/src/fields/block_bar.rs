@@ -126,9 +126,7 @@ impl Cx<'_, '_> {
                 self.table_view(r, key == Some("list_sort"));
                 open = true;
             }
-            if r.read_only.is_none() {
-                self.list_keys(&bar, key);
-            }
+            self.list_keys(&bar, key);
         }
 
         let columns = table::choosable(child);
@@ -239,6 +237,16 @@ impl Cx<'_, '_> {
     fn list_keys(&mut self, bar: &Bar<'_>, key: Option<&'static str>) {
         let Bar { r, list, child, shown, b, .. } = *bar;
         let n = list.count;
+        let tag = self.tag;
+        match key {
+            Some("list_copy") if n > 0 => self.clipboard(ClipAction::Copy(Source::Field { tag, path: r.path.clone() })),
+            Some("list_alone") if n > 0 && self.st.open_alone => self.open_alone(format!("{}[{shown}]", r.path)),
+            Some("list_bytes") if n > 0 => self.show_bytes(list, child, shown),
+            _ => {}
+        }
+        if r.read_only.is_some() || key.is_none() {
+            return;
+        }
         let mut chunk: Vec<u32> = pick::picked_elements(self.tag, &r.path).into_iter().filter(|&i| i < n).collect();
         if chunk.is_empty() {
             chunk.push(shown);
@@ -247,6 +255,8 @@ impl Cx<'_, '_> {
             Some("add") if b.add.is_none() => self.bar_op(r, child, n, shown, BlockOp::Add),
             Some("duplicate") if n > 0 && (chunk.len() > 1 || b.duplicate.is_none()) => self.duplicate(bar, chunk),
             Some("remove") if n > 0 && b.delete.is_none() => self.delete(bar, chunk),
+            Some("list_paste") if b.add.is_none() => self.paste(PasteTo::Field { tag, path: r.path.clone() }),
+            Some("list_over") if n > 0 => self.paste(PasteTo::Over { tag, path: format!("{}[{shown}]", r.path) }),
             Some("list_clear") if n > 0 && b.delete_all.is_none() => self.bar_op(r, child, n, shown, BlockOp::Clear),
             Some("move_up" | "move_down") if n > 1 => {
                 let first = chunk.iter().copied().min().unwrap_or(shown);
@@ -438,10 +448,10 @@ impl Cx<'_, '_> {
         let empty = (list.count == 0).then_some("The block has no entries");
         let clip = pick::elements_clip().filter(|c| c.layout == child.name && c.size == child.size);
         let paste = b.add.or(clip.is_none().then_some("Copy entries of this block first"));
-        if MenuRow::new("list-paste", "Paste at the end").does("Puts the copied entries after the last one").icon(Icon::Paste).off(paste).show(ui) {
+        if MenuRow::new("list-paste", "Paste at the end").does("Puts the copied entries after the last one").icon(Icon::Paste).key(keys::bound("list_paste")).off(paste).show(ui) {
             self.paste(PasteTo::Field { tag: self.tag, path: r.path.clone() });
         }
-        if MenuRow::new("list-copy", "Copy all").does("Copies every entry").icon(Icon::Copy).off(empty).show(ui) {
+        if MenuRow::new("list-copy", "Copy all").does("Copies every entry").icon(Icon::Copy).key(keys::bound("list_copy")).off(empty).show(ui) {
             self.clipboard(ClipAction::Copy(Source::Field { tag: self.tag, path: r.path.clone() }));
         }
         if MenuRow::new("list-clear", "Delete all").does("Takes every entry away").icon(Icon::Close).key(keys::bound("list_clear")).danger().off(b.delete_all.or(empty)).show(ui) {
@@ -481,10 +491,10 @@ impl Cx<'_, '_> {
             }
         }
         let alone = empty.or((!self.st.open_alone).then_some("Open the block on its tag's page first"));
-        if MenuRow::new("list-alone", "Open alone").does("Shows only this entry on the page").icon(Icon::FolderOpen).off(alone).show(ui) {
+        if MenuRow::new("list-alone", "Open alone").does("Shows only this entry on the page").icon(Icon::FolderOpen).key(keys::bound("list_alone")).off(alone).show(ui) {
             self.open_alone(format!("{}[{i}]", r.path));
         }
-        if MenuRow::new("list-bytes", "Show in Bytes").does("Shows the entry in the Bytes tab").icon(Icon::Console).off(empty).show(ui) {
+        if MenuRow::new("list-bytes", "Show in Bytes").does("Shows the entry in the Bytes tab").icon(Icon::Console).key(keys::bound("list_bytes")).off(empty).show(ui) {
             self.show_bytes(list, child, i);
         }
     }
@@ -508,7 +518,7 @@ impl Cx<'_, '_> {
             None => Some("Copy entries of this block first"),
             Some(_) => (!fits).then_some("More entries are copied than follow this one"),
         });
-        if MenuRow::new("entry-over", "Paste over").does("Puts the copied entries' values in place of these").icon(Icon::Paste).off(over).show(ui) {
+        if MenuRow::new("entry-over", "Paste over").does("Puts the copied entries' values in place of these").icon(Icon::Paste).key(keys::bound("list_over")).off(over).show(ui) {
             self.paste(PasteTo::Over { tag, path: format!("{}[{i}]", r.path) });
         }
         let first = chunk.iter().copied().min().unwrap_or(i);

@@ -12,12 +12,9 @@ Switch: none.
  |  Bounding radius      [2.40                world units]
  |  Acceleration scale   [1.20                           ]  was 1.00
  |  Model                [warthog             open find x]
- | Seats 8                                      add insert copy paste duplicate delete
- |  0 warthog_d                                           Driver, third person
- |  1 warthog_p                                       Passenger, allows weapons
- |  ...
- |  Show all 8                                         [Find in list] [Go to]
- || Camera tracks 1                              add insert copy paste duplicate delete
+ | Seats [0 warthog_d                    Driver v] < 1 of 8 >   [+] […]
+ || Label                [warthog_d                     ]
+ || Camera tracks   0  driver                                   [+] […]
 ```
 
 The fields and lists are the kit's [tag forms](../component-kit.md#tag-forms).
@@ -61,8 +58,9 @@ The whole row darkens under the pointer. The value column keeps its width
 and flags line up in a grid. A deeper level takes its rail from the label's
 side. A number and its unit, a pair of limits or a vector share the column.
 
-A block shows its first six entries. **Show all** and search reach the
-rest. **Show as a table** replaces the compact entries with a filter,
+A block of 2–40 entries at least 720 pt wide shows the entries beside
+the fields. Narrower, longer and nested lists use the title's drop-down.
+Search by index, name or fact. **Show as a table** adds a filter,
 a jump to an index and sortable columns. In either view, add, insert,
 copy, paste, duplicate, delete or drag entries. The path keeps the block
 and selected entry in sight while the fields scroll.

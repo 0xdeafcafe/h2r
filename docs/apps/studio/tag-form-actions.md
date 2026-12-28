@@ -23,31 +23,12 @@ step and an edit line without asking for confirmation (`app/edit_target.rs`).
 chip and the Changes tab show the edits. Undoing to the disc's bytes
 removes the tag and its edit lines from the project.
 
-The inspector uses the same list line, stepper and commands, with
-**More → Show bytes** and no strip. Embedded tool panels
-(`fields::panel`) draw lists in rows.
-
-A list (block) row reads `Parts    2 items` (`2 items, room for 4`) with
-**Add**. An empty one is that one line and does not open. A list of one
-element shows its fields directly.
-
-A longer one shows a row per element,
-`1  scope` (`fields::row::element_text`), titled by the block's `title=`
-field, else by its first named name or tag reference, else the index
-alone (`fields::row::element_title`). One element is open at a time,
-below its row. The rows are clipped. Past 12 elements a filter box
-narrows them by their words (`fields::row::matching`).
-
-When the list scrolls past its head with rows still in view, the filter
-stays pinned above the rows with a rule under it (`fields::Cx::filter`).
-
-Each element uses a single line so the clipper keeps one row height.
-Duplicate, Remove and **Show bytes** sit at its end while the title
-keeps 120 pt or its own width (`fields::element_title_room`).
-Otherwise the commands sit behind **More**.
-
-The list line's commands wrap at the row's edge. Add, Duplicate and Remove are
-disabled with the reason as tooltip.
+The [list title](component-kit.md#lists-of-entries) holds the choice of
+entry or counts the entries beside the fields. Its **More** menu is also
+on right click on the title or a row. **Add** stays in view even on an
+empty list. A single entry shows its name as text. `tag.form` can set
+`element.picked` for several entries and `element.search` to open a
+drop-down with the given search on the next drawing of the form.
 
 **Open alone** (the form's, on the open map) navigates to the element (`NavAction::Go` with `element`,
 kept in `NavLocation::element`, so Back returns to it): the panel shows
@@ -58,7 +39,7 @@ each a button back.
 
 ## Lists of entries
 
-A row of a long list is its number, its name and the two facts that tell
+The API's `tag.elements` row has its number, its name and the two facts that tell
 it from the others (`12  sniper  Magazine 1  Automatic`):
 `app/tag_rows.rs`, `tag.elements` over the API.
 
@@ -172,8 +153,8 @@ missing reference; Clear as one undo step that keeps the kind),
 `api::tests::tag_form_tests` (`tag.block.insert`, `tag.block.clear`,
 `tag.block.move`, a chunk's `tag.block.remove`, `tag.reference` and
 `tag.form`), `api::tests::interact_tests` (a chunk copied, cut, pasted
-over and after), `headless::tests::block_toolbar_copies_reorders_and_pastes_into_an_empty_list`
-(the strip, **More**'s menu and an empty list's **Paste**),
+over and after), `headless::tests::a_list_copies_deletes_and_pastes_into_an_empty_list`
+(**More** and an empty list's **Paste at the end**),
 `headless::tests::a_list_opens_one_element_and_shows_it_alone` (a bar
 opened, the drop-down's pick, Open alone and Back),
 `api::tests::tag_view_folds_unnamed_fields_and_opens_them_on_request`,
