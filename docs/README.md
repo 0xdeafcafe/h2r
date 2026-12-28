@@ -550,6 +550,7 @@ Each guide gives its implementation status. Dated notes record tests and measure
 - [live-voice.md](platform/voice/live-voice.md): voice chat, voice messages and the mute list: how the title does voice, and the host design (partly built)
 - [live-voice-host.md](platform/voice/live-voice-host.md): voice host design
 - [where her voice is lost](platform/voice-f5/notes/2026-12-28-where-her-voice-is-lost.md): each step of `voice-f5` measured on real lines, and a line acted by one person in the voice of another (`voice-as`)
+- [why the converted voice was muffled](platform/voice-as/notes/2026-12-28-why-it-was-muffled.md): the bands of her lines on the disc beside those of a converted take
 - [ui-screen-links.md](retail/ui-screen-links.md): how the game's menus open one another, as read from its code: loaders, presses, messages and what nothing opens
 - [live-gamestate.md](retail/live-gamestate.md): retail game-state addresses and layouts for the scoreboard and map
 - [live-gamestate-objects.md](retail/live-gamestate-objects.md): objects, positions, hooks and the structure map
