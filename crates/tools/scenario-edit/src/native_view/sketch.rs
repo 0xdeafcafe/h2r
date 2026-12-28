@@ -83,6 +83,7 @@ pub struct SeeThrough {
 /// A part a BSP draws whole.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Solid {
+    /// Its place in [`SeeThrough::shaders`].
     pub material: u16,
     pub first_index: u32,
     pub index_count: u32,
@@ -201,7 +202,7 @@ impl Shape {
             solid: world
                 .draws
                 .iter()
-                .map(|d| Solid { material: d.material, first_index: d.first_index, index_count: d.index_count })
+                .map(|d| Solid { material: native_render::world::material_level(d.material).map_or(d.material, |(base, _)| base), first_index: d.first_index, index_count: d.index_count })
                 .collect(),
             pages: pages.filter_map(|key| Some((key, self.pages.get(&key)?.clone()))).collect(),
             world: World {
