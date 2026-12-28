@@ -7,7 +7,7 @@ use dear_imgui_rs::{Key, MouseButton, Ui};
 
 use super::levels::{Level, Levels};
 use super::page::every_level;
-use super::parts::Pen;
+use super::parts::{self, BORDER, GAP, LINE, Pen};
 use crate::app::frame::{self, LibraryScope};
 use crate::app::level_catalog::{ContentSummary, StartState};
 use crate::app::patch_store::package_label;
@@ -17,36 +17,32 @@ use crate::app::shortcuts::Command;
 use crate::app::tags_side::{now, opened_on};
 use crate::app::work::{Item, Kind};
 use crate::app::{Action, App};
+use crate::theme;
 use crate::ui::interact;
 use crate::ui::kit::button::{Button, Tone};
 use crate::ui::kit::card::{Shot, Shown};
 use crate::ui::kit::feedback::{self, Level as How};
-use crate::ui::kit::icon::Icon;
+use crate::ui::kit::icon::{self, Icon};
 use crate::ui::kit::menu::{self, MenuRow};
 use crate::ui::kit::start::{self, INSET};
 use crate::ui::kit::tips::{Bound, Tip};
 use crate::ui::kit::tokens::{self as t, size, space};
-use crate::ui::kit::touch::{Touch, end_at, mid};
-use crate::ui::kit::words::Words;
+use crate::ui::kit::touch::{Touch, end_at, fill, label, mid, text, touch};
+use crate::ui::kit::words;
 use crate::ui::kit::{field, keys, tabs};
 use crate::ui::shell::Cx;
 use crate::ui::tags::class;
 
-/// The picture of what to carry on with, what is round it, and the least
-/// its words have beside it.
-const LEAD: [f32; 2] = [248.0, 140.0];
-const ROUND: f32 = 12.0;
-const APART: f32 = 16.0;
-const WORDS: f32 = 200.0;
+const ROUND: f32 = INSET;
 /// How many changes the lead says, and how many rows show before the rest
 /// is asked for.
 const SAID: usize = 3;
 const ROWS: usize = 7;
 /// A level to start with, and how many.
-const SHOT: f32 = 144.0;
+const SHOT: f32 = size::FORM_INLINE_MIN + INSET;
 const SHOTS: usize = 3;
 /// The search, and the least it is.
-const FIND: [f32; 2] = [180.0, 72.0];
+const FIND: [f32; 2] = [9.0 * size::ROW, size::FORM_LABEL_MIN];
 
 const SHOWS: [(&str, &str); 4] = [
     ("All", "Everything you had open"),
@@ -106,6 +102,7 @@ fn fact_icon(words: &str) -> Icon {
         () if says(&["sun", "moon", "sky", "cloud"]) => Icon::Sky,
         () if says(&["light"]) => Icon::Light,
         () if says(&["water"]) => Icon::Water,
+        () if says(&["colour", "paint"]) => Icon::Paint,
         () if says(&["picture", "bitmap", "texture"]) => Icon::Picture,
         () if says(&["sound"]) => Icon::Sound,
         () => Icon::Label,
@@ -114,6 +111,9 @@ fn fact_icon(words: &str) -> Icon {
 
 /// When, as a row has room for it: "25 min ago", "Yesterday".
 fn when(at: u64) -> String {
+    if at == 0 {
+        return String::new();
+    }
     opened_on(now(), at).replace(" minutes ago", " min ago").replace(" minute ago", " min ago")
 }
 
@@ -130,10 +130,16 @@ fn spoken(when: &str) -> String {
 fn about(item: &Item, level: Option<&Level>) -> String {
     let mut out = String::new();
     match (item.kind, level) {
+        (Kind::Level, _) if !item.package.is_empty() && !package_label(&item.package).eq_ignore_ascii_case(&item.title) => {
+            out = format!("{}. ", package_label(&item.package));
+        }
         (Kind::Level, Some(level)) if !level.title.eq_ignore_ascii_case(&item.title) => out = format!("{}. ", level.title),
         (Kind::Level, _) => {}
         (Kind::Tag, _) if !item.map.is_empty() => out = format!("{} on {}. ", item.words(), level.map_or(&item.map, |l| &l.title)),
         _ => out = format!("{}. ", item.words()),
+    }
+    if item.at == 0 {
+        return if item.near.is_empty() { format!("{out}You had it open.") } else { format!("{out}You were at {}.", item.near) };
     }
     let when = spoken(&opened_on(now(), item.at));
     if item.near.is_empty() { format!("{out}You had it open {when}.") } else { format!("{out}You were at {}, {when}.", item.near) }
@@ -146,7 +152,10 @@ fn said(app: &mut App, item: &Item) -> String {
         return String::new();
     }
     let said = app.work_said(item);
-    if said.is_empty() { "Nothing changed".to_owned() } else { said.iter().take(2).map(String::as_str).collect::<Vec<_>>().join(". ") }
+    if said.is_empty() {
+        return if item.unsaved { "Not saved yet" } else { "No changes recorded" }.to_owned();
+    }
+    said.iter().take(2).map(String::as_str).collect::<Vec<_>>().join(". ")
 }
 
 fn of_map(item: &Item, map: Option<&str>) -> bool {
@@ -241,7 +250,6 @@ pub(super) struct Was {
 
 pub(super) enum Activity {
     Empty,
-    Sparse,
     Recent,
     FindDisc,
 }
@@ -254,23 +262,8 @@ impl Was {
         if list.is_empty() && plan.is_none() && !open_now(cx.app) {
             return Activity::Empty;
         }
-        // A single item fits in a row. A held session still needs room to
-        // explain what will reopen with it.
-        let single = if list.len() == 1 && plan.is_none() && self.show == 0 && self.find.trim().is_empty() {
-            let lead = self.newest(cx.app, read, &list);
-            lead.item.is_some().then_some(lead)
-        } else {
-            None
-        };
-        let compact = single.is_some();
-        let mut act = if let Some(lead) = &single {
-            let press = &lead.acts[0];
-            let link = Button::new(press.id, press.words, &press.does);
-            pen.put(cx.ui, |w| start::section_link(cx.ui, "Where you were", &link, w)).then_some(press.act)
-        } else {
-            self.head(cx.ui, pen, !list.is_empty());
-            None
-        };
+        self.head(cx.ui, pen, !list.is_empty());
+        let mut act = None;
         let narrowed = self.show != 0 || !self.find.trim().is_empty();
         let trouble = plan.as_ref().and_then(|plan| self.trouble(cx.app, read, plan));
         let mut lead = None;
@@ -278,8 +271,6 @@ impl Was {
         let mut asked = None;
         if let Some(trouble) = &trouble {
             act = draw_trouble(cx.ui, pen, trouble);
-        } else if compact {
-            lead = single;
         } else {
             let usual = match &plan {
                 Some(plan) => self.held(cx.app, read, plan, &list),
@@ -295,7 +286,7 @@ impl Was {
                 None => (!narrowed).then_some(usual),
             };
         }
-        if let Some(lead) = &lead && !compact {
+        if let Some(lead) = &lead {
             (act, asked) = draw_lead(cx, pen, lead, read);
         }
         self.first = trouble.as_ref().map(|t| t.acts[0].act).or_else(|| lead.as_ref().map(|l| l.acts[0].act));
@@ -314,8 +305,6 @@ impl Was {
         }
         if act.is_some_and(|act| self.run(cx, act, lead.as_ref(), read, plan.as_ref())) {
             Activity::FindDisc
-        } else if list.len() < 2 {
-            Activity::Sparse
         } else {
             Activity::Recent
         }
@@ -328,15 +317,16 @@ impl Was {
             return;
         }
         let switch = tabs::switch_width(ui, &SHOWS);
-        let room = pen.w - start::title_width(ui, TITLE) - switch - 3.0 * INSET - space::WORD;
+        let gap = 2.0 * space::WORD;
+        let room = pen.w - start::title_width(ui, TITLE) - switch - 3.0 * INSET - gap;
         let find = room.clamp(FIND[1], FIND[0]);
         pen.put(ui, |w| {
-            start::section(ui, TITLE, w, [switch + space::WORD + find, size::TOOL], || {
+            start::section(ui, TITLE, w, [switch + gap + find, size::TOOL], || {
                 let [x, y] = ui.cursor_screen_pos();
                 if let Some(n) = tabs::switch(ui, "home-show", &SHOWS, self.show) {
                     (self.show, self.picked, self.all) = (n, None, false);
                 }
-                ui.set_cursor_screen_pos([x + switch + space::WORD, y]);
+                ui.set_cursor_screen_pos([x + switch + gap, y]);
                 let tip =
                     Tip::new("Search what you opened", "Lists only those with these words in their name, their level or their package").key(Bound::Shell(Command::Find));
                 interact::find_here(ui, interact::Panel::Page);
@@ -393,7 +383,15 @@ impl Was {
             let done = said(cx.app, item);
             let note = note(cx.app, item, read, &done);
             let key = FIRST.get(n).map_or(Bound::Own("Return"), |(label, _)| Bound::Panel(label));
-            let package = if item.kind == Kind::Package || item.package.is_empty() { "" } else { package_label(&item.package) };
+            let package = if item.kind == Kind::Package {
+                ""
+            } else if !item.package.is_empty() {
+                package_label(&item.package)
+            } else if item.entry.is_empty() {
+                read.named(&item.map).map_or("", |l| l.open.identity().0.label())
+            } else {
+                ""
+            };
             let picked = self.picked.as_ref() == Some(&id);
             let picture = picture(cx, item, read);
             let was = start::Was {
@@ -409,7 +407,7 @@ impl Was {
                 selected: picked,
                 focused: cx.focused,
             };
-            let (seen, on) = pen.put(ui, |w| (ui.is_rect_visible([w, start::WAS]), was.show(ui, w)));
+            let (seen, on) = pen.put(ui, |w| (ui.is_rect_visible([w, RECENT]), recent(ui, &was, w)));
             if picked && std::mem::take(&mut self.reveal) && !seen {
                 ui.set_scroll_here_y(0.5);
             }
@@ -429,20 +427,21 @@ impl Was {
         }
         if shown.len() > rows || (self.all && shown.len() > ROWS) {
             let words = if self.all { "Fewer".to_owned() } else { format!("{} more", shown.len() - rows) };
-            let mut link = Pen { x: pen.x + INSET, w: pen.w - 2.0 * INSET, ..*pen };
-            link.gap(2.0);
+            let mut link = pen.inside(INSET);
+            link.y = mid(pen.y, start::SECTION, size::BUTTON);
             let does = if self.all { "Lists only the newest" } else { "Lists everything you had open" };
             if link.put(ui, |_| Button::new("home-more", &words, does).tone(Tone::Link).show(ui)) {
                 self.all = !self.all;
             }
-            pen.y = link.y + 2.0;
+            pen.gap(start::SECTION);
+            pen.put(ui, |w| start::rule(ui, w));
         }
         asked
     }
 
     /// The list has nothing of what was asked for.
     fn nothing(&mut self, cx: &mut Cx<'_, '_>, pen: &mut Pen) {
-        const TALL: f32 = 200.0;
+        const TALL: f32 = 10.0 * size::ROW;
         let ui = cx.ui;
         let foot = pen.y + TALL;
         let find = self.find.trim();
@@ -604,25 +603,32 @@ impl Was {
     fn newest(&self, app: &mut App, read: &Levels, list: &[Item]) -> Lead {
         let map = app.loaded_map().or_else(|| app.loaded_halo1()).map(str::to_owned);
         let open = open_now(app);
-        let item = list.first().filter(|i| !open || i.map.is_empty() || of_map(i, map.as_deref()));
+        // A tag opened alongside a level still belongs in the list below it.
+        let item = if open {
+            map.as_deref().map_or_else(|| list.first(), |map| list.iter().find(|i| i.kind == Kind::Level && of_map(i, Some(map))))
+        } else {
+            list.iter().find(|i| i.kind == Kind::Level).or_else(|| list.first())
+        };
         let back = || press(Act::Back, "workspace-resume", "Carry on", "Goes back to what is open");
         let Some(item) = item else {
             let level = map.as_deref().and_then(|m| read.named(m)).cloned();
+            let mut acts = vec![back()];
+            acts.extend(level.is_some().then(alone));
             return Lead {
                 title: map.map_or_else(|| "What you have open".to_owned(), |map| app.name_of_map(&map)),
                 item: None,
                 level,
-                icon: Icon::Open,
+                icon: if open && app.loaded_map().is_some() { Icon::Level } else { Icon::Open },
                 about: "Open now, as you left it.".to_owned(),
                 said: Vec::new(),
                 warn: Vec::new(),
-                acts: vec![back()],
+                acts,
                 along: String::new(),
             };
         };
         let mut lead = self.one(app, read, item, true);
         if open {
-            lead.acts = vec![back()];
+            lead.acts[0] = back();
         }
         lead
     }
@@ -632,7 +638,7 @@ impl Was {
     fn one(&self, app: &mut App, read: &Levels, item: &Item, newest: bool) -> Lead {
         let level = (!item.map.is_empty()).then(|| read.named(&item.map)).flatten().cloned();
         let mut acts = vec![press(Act::Open, "get-started-pick-up", if newest { "Carry on" } else { "Open it" }, "Opens it where you left it")];
-        acts.extend((item.kind != Kind::Level && level.is_some()).then(alone));
+        acts.extend((item.entry.is_empty() && level.is_some()).then(alone));
         Lead {
             title: item.title.clone(),
             about: about(item, level.as_ref()),
@@ -698,7 +704,7 @@ fn note(app: &App, item: &Item, read: &Levels, done: &str) -> String {
     if !item.package.is_empty() && item.kind != Kind::Package {
         lines.push(format!("In {}", package_label(&item.package)));
     }
-    if item.unsaved {
+    if item.unsaved && done != "Not saved yet" {
         lines.push("Not saved yet".to_owned());
     }
     lines.join("\n")
@@ -724,6 +730,66 @@ fn picture(cx: &mut Cx<'_, '_>, item: &Item, read: &Levels) -> Option<Shown> {
         }
         _ => None,
     }
+}
+
+/// Recent work uses the two-line Home grid. The time stays at the end
+/// when a narrow pane loses the change and then the place.
+const RECENT: f32 = 2.0 * size::ROW;
+const THUMB: [f32; 2] = [2.0 * size::TOOL, start::SECTION];
+const PLACE: f32 = 13.0 * space::WORD;
+const WHEN: f32 = 11.0 * space::WORD;
+
+#[derive(Debug)]
+struct Columns {
+    name: (f32, f32),
+    change: (f32, f32),
+    place: (f32, f32),
+    when: (f32, f32),
+}
+
+fn columns(width: f32) -> Columns {
+    let name = INSET + THUMB[0] + INSET;
+    let end = width - INSET;
+    let time = (end - WHEN).max(name + size::FORM_LABEL_MIN + INSET).min(end);
+    let when = (time, end - time);
+    let place = if width >= size::FORM_W { (time - INSET - PLACE, PLACE) } else { (time, 0.0) };
+    let room = (place.0 - INSET - name).max(0.0);
+    if room < 2.0 * size::LEVEL_CARD + INSET {
+        return Columns { name: (name, room), change: (place.0, 0.0), place, when };
+    }
+    let share = ((room - INSET) * 1.05 / (1.05 + 1.9)).round();
+    Columns { name: (name, share), change: (name + share + INSET, room - share - INSET), place, when }
+}
+
+fn recent(ui: &Ui, row: &start::Was<'_>, width: f32) -> Touch {
+    let detail = format!("{}\n{}", row.tip.note, row.when);
+    let on = touch(ui, &label(row.tip.name, row.id), [width, RECENT], &row.tip.note(&detail));
+    let selected = row.selected && row.focused;
+    interact::copy_cursor_row(ui, &[row.tip.name, row.kind, row.said, row.package, row.when], Some(selected));
+    let dl = theme::paint();
+    let lit = selected || on.held;
+    let face = if lit { t::SELECTED } else if row.selected { t::SELECTED_IDLE } else { on.ease(t::DOCUMENT, t::ROW_LIT, t::SELECTED) };
+    fill(&dl, on.min, on.max, face);
+    let [ink, label_ink, dim] = if lit { [t::ON_SELECTED, t::ON_SELECTED, t::ON_SELECTED_NOTE] } else { [t::TEXT, t::LABEL, t::DIM] };
+    let [x, y] = on.min;
+    if !lit {
+        fill(&dl, [x, on.max[1] - BORDER], on.max, t::ROW_LINE);
+    }
+    parts::preview(ui, [x + INSET, mid(y, RECENT, THUMB[1])], THUMB, row.picture, row.icon);
+    let c = columns(width);
+    let star = if row.unsaved { "*" } else { "" };
+    let top = mid(y, RECENT, LINE + size::CHECK);
+    text(ui, &dl, x + c.name.0, top, LINE, c.name.1, ink, &format!("{}{star}", row.tip.name));
+    {
+        let _small = words::push_caption(ui);
+        text(ui, &dl, x + c.name.0, top + LINE, size::CHECK, c.name.1, dim, row.kind);
+    }
+    text(ui, &dl, x + c.change.0, y, RECENT, c.change.1, label_ink, row.said);
+    text(ui, &dl, x + c.place.0, y, RECENT, c.place.1, dim, row.package);
+    let w = ui.calc_text_size(row.when)[0].min(c.when.1);
+    text(ui, &dl, x + c.when.0 + c.when.1 - w, y, RECENT, w, dim, row.when);
+    on.ring(ui, &dl, lit);
+    on
 }
 
 /// The right-click menu of one of the list, just drawn.
@@ -777,60 +843,51 @@ fn acts(ui: &Ui, pen: &mut Pen, all: &[Press]) -> Option<Act> {
             if n == 0 { button.tone(Tone::Primary).key(Bound::Own("Return")) } else { button }
         })
         .collect();
-    pen.buttons(ui, &buttons).map(|n| all[n].act)
+    pen.button_row(ui, &buttons, false).map(|n| all[n].act)
 }
 
 /// Its words beside its picture, or under it where there is no room.
 fn draw_lead(cx: &mut Cx<'_, '_>, pen: &mut Pen, lead: &Lead, read: &Levels) -> (Option<Act>, Option<Asked>) {
     let ui = cx.ui;
-    let fonts = cx.studio.fonts;
-    let inner = Pen { y: pen.y + ROUND, ..pen.inside(ROUND) };
-    let wide = LEAD[0].min((inner.w * 0.42).round());
-    let beside = inner.w - wide - APART >= WORDS;
-    let width = if beside { wide } else { inner.w.min(LEAD[0]) };
-    let height = (width * LEAD[1] / LEAD[0]).round();
     let picture = match &lead.item {
         Some(item) => picture(cx, item, read),
         None => lead.level.as_ref().and_then(|l| l.shown(cx)),
     };
     let does = lead.acts[0].does.clone();
     let shot = Shot { id: "start-lead", tip: Tip::new(&lead.title, &does).key(Bound::Own("Return")), note: "", picture, icon: lead.icon, off: None };
-    let mut under = inner;
-    let on = under.put(ui, |_| shot.alone(ui, [width, height]));
+    let star = if lead.item.as_ref().is_some_and(|i| i.unsaved) { "*" } else { "" };
+    let (on, mut words) = parts::lead(ui, pen, &shot, &format!("{}{star}", lead.title), &lead.about);
     let mut hit = on.clicked.then_some(lead.acts[0].act);
     let asked = lead.item.as_ref().and_then(|item| offers(cx, "start-lead", &on, item, read));
-    let mut words = if beside { Pen { x: inner.x + width + APART, y: inner.y, w: inner.w - width - APART } } else { Pen { y: under.y + ROUND, ..inner } };
-    let star = if lead.item.as_ref().is_some_and(|i| i.unsaved) { "*" } else { "" };
-    words.put(ui, |w| {
-        let _wrap = ui.push_text_wrap_pos(ui.cursor_pos()[0] + w);
-        Words::Title.show(ui, &fonts, &format!("{}{star}", lead.title));
-    });
-    words.gap(2.0);
-    words.tell(ui, t::DIM, &lead.about);
-    words.gap(space::ICON);
+    words.gap(space::WORD);
     for line in &lead.said {
-        words.put(ui, |w| start::fact(ui, fact_icon(line), line, w));
+        words.gap(GAP);
+        let side = size::ICON - GAP;
+        icon::draw_at(ui, fact_icon(line), [words.x, mid(words.y, size::ROW, side)], side, 1.0);
+        let left = side + space::WORD;
+        text(ui, &theme::paint(), words.x + left, words.y, size::ROW, words.w - left, t::TEXT, line);
+        words.gap(size::ROW);
     }
     for line in &lead.warn {
         words.tell(ui, t::WARN, line);
         words.gap(space::ICON);
     }
-    words.gap(space::WORD);
+    words.gap(GAP);
+    words.y = words.y.max(on.max[1] - size::BUTTON);
     let row = words;
     hit = acts(ui, &mut words, &lead.acts).or(hit);
     if !lead.along.is_empty() {
         let along = format!("Opens with it: {}", lead.along);
-        let taken: f32 = lead.acts.iter().map(|a| Button::new(a.id, a.words, "").natural(ui).max(size::DIALOG_BUTTON[0]) + space::WORD).sum();
+        let taken: f32 = lead.acts.iter().map(|a| Button::new(a.id, a.words, "").natural(ui) + space::WORD).sum();
         if taken + ui.calc_text_size(&along)[0] <= row.w {
-            let mut beside = Pen { x: row.x + taken, y: mid(row.y, size::dialog_button_height(), ui.text_line_height()), w: row.w - taken };
+            let mut beside = Pen { x: row.x + taken, y: mid(row.y, size::BUTTON, ui.text_line_height()), w: row.w - taken };
             beside.tell(ui, t::DIM, &along);
         } else {
             words.gap(space::WORD);
             words.tell(ui, t::DIM, &along);
         }
     }
-    pen.y = under.y.max(words.y) + ROUND;
-    pen.put(ui, |w| start::rule(ui, w));
+    parts::finish_lead(ui, pen, on.max[1].max(words.y));
     (hit, asked)
 }
 
@@ -838,7 +895,7 @@ fn draw_lead(cx: &mut Cx<'_, '_>, pen: &mut Pen, lead: &Lead, read: &Levels) -> 
 pub(super) fn start_with(cx: &mut Cx<'_, '_>, pen: &mut Pen, read: &Levels, found: &ContentSummary) {
     let ui = cx.ui;
     let every = Button::new("get-started-more-levels", "Every level", "Every level of your discs and folders, and your packages");
-    if pen.put(ui, |w| start::section_link(ui, "Start with a level", &every, w)) {
+    if pen.put(ui, |w| start::section_link(ui, "Where you were", &every, w)) {
         every_level(cx.app);
     }
     let mut inner = Pen { y: pen.y + ROUND, ..pen.inside(ROUND) };
@@ -854,20 +911,27 @@ pub(super) fn start_with(cx: &mut Cx<'_, '_>, pen: &mut Pen, read: &Levels, foun
         pen.put(ui, |w| start::rule(ui, w));
         return;
     }
-    let fit = (((inner.w + APART) / (SHOT + APART)) as usize).clamp(1, SHOTS);
+    {
+        let _bold = words::push_bold(ui);
+        text(ui, &theme::paint(), inner.x, inner.y, LINE, inner.w, t::TEXT, "Start with one of these");
+    }
+    inner.gap(LINE + space::WORD);
+    let fit = (((inner.w + space::WORD) / (SHOT + space::WORD)) as usize).clamp(1, SHOTS);
+    let width = SHOT.min(inner.w);
+    let height = (width * 9.0 / 16.0).round();
     let mut open = None;
     for (n, level) in first.iter().take(fit).enumerate() {
         let picture = level.shown(cx);
         let id = format!("get-started-recent-{}", level.id);
         let file = format!("Map file: {}", level.open.identity().1);
         let shot = Shot { id: &id, tip: Tip::new(&level.title, "Opens the level").note(&file), note: "", picture, icon: Icon::Level, off: None };
-        let mut at = Pen { x: inner.x + n as f32 * (SHOT + APART), y: inner.y, w: SHOT };
-        if at.put(ui, |w| shot.show(ui, w)).clicked {
+        let mut at = Pen { x: inner.x + n as f32 * (width + space::WORD), y: inner.y, w: width };
+        if at.put(ui, |w| parts::shot(ui, &shot, [w, height], true)).clicked {
             open = Some(*level);
         }
     }
     end_at(ui, [inner.x, inner.y]);
-    pen.y = inner.y + Shot::height(SHOT) + ROUND;
+    pen.y = inner.y + height + space::ICON + LINE + ROUND + BORDER;
     pen.put(ui, |w| start::rule(ui, w));
     if let Some(level) = open {
         level.go(cx);
@@ -877,6 +941,19 @@ pub(super) fn start_with(cx: &mut Cx<'_, '_>, pen: &mut Pen, read: &Levels, foun
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_recent_columns_share_the_middle_after_the_fixed_widths() {
+        let c = columns(886.0);
+        assert_eq!(THUMB, [48.0, 28.0]);
+        assert_eq!(c.name, (72.0, 204.0));
+        assert_eq!(c.change, (288.0, 370.0));
+        assert_eq!(c.place, (670.0, 104.0));
+        assert_eq!(c.when, (786.0, 88.0));
+        let narrow = columns(400.0);
+        assert_eq!((narrow.change.1, narrow.place.1), (0.0, 0.0));
+        assert_eq!(narrow.when, (300.0, 88.0));
+    }
 
     #[test]
     fn the_switch_and_the_search_say_what_is_listed() {
@@ -910,6 +987,13 @@ mod tests {
         assert_eq!(about(&item, None), "You were at the red base, 20 minutes ago.");
         item.near.clear();
         assert_eq!(about(&item, None), "You had it open 20 minutes ago.");
+        item.package = "Moonlit creek".into();
+        assert_eq!(about(&item, None), "Moonlit creek. You had it open 20 minutes ago.");
+        item.package.clear();
+        item.at = 0;
+        assert_eq!(when(item.at), "");
+        assert_eq!(about(&item, None), "You had it open.");
+        item.at = at;
         item.kind = Kind::Tag;
         item.group = "vehi".into();
         assert!(about(&item, None).ends_with(" on beavercreek. You had it open 20 minutes ago."), "{}", about(&item, None));
