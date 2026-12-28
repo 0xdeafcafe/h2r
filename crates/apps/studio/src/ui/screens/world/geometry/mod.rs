@@ -346,7 +346,7 @@ impl Hand for Geometry {
         if app.bsp.build.piece && app.surgery.last(&app.modeling.session)
             .is_some_and(|cut| self.now.status.as_ref().is_some_and(|s| s.tag == cut.room.tag))
         {
-            panes.push(Pane::new(CUT_CHECKS, "Checks", Icon::Done, Place::Foot).size(192.0));
+            panes.push(Pane::new(CUT_CHECKS, "Checks", Icon::Done, Place::Foot).size(size::LEFT.1[0]));
         }
         panes
     }
@@ -354,7 +354,7 @@ impl Hand for Geometry {
     fn pane(&mut self, id: &str, cx: &mut Cx<'_, '_>) {
         match id {
             CUT_CHECKS => self.form.table(cx, &self.now),
-            STRUCTURE => crate::ui::kit::touch::scroll(cx.ui, "##level-structure", cx.room, || crate::ui::Studio::geometry_structure(cx)),
+            STRUCTURE => super::land::inspector(cx.ui, "##level-structure", cx.room, || crate::ui::Studio::geometry_structure(cx)),
             WRAP => {
                 let part = focused(cx.app);
                 let mut wrap = std::mem::take(&mut cx.studio.modeling.uv);

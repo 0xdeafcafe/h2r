@@ -37,7 +37,7 @@ use crate::ui::kit::row::{self, Column, Row};
 use crate::ui::kit::tips::{Bound, Tip};
 use crate::ui::kit::tokens::{size, space};
 use crate::ui::modeling::{self, tools};
-use crate::ui::kit::touch::scroll;
+use crate::ui::kit::layout::{self, Area, Len, Pad};
 use crate::ui::screens::world::land::{self, Draft};
 use crate::ui::screens::world::parts;
 use crate::ui::shell::Cx;
@@ -47,7 +47,6 @@ use crate::viewport::Gpu;
 const PICTURE: u32 = 128;
 /// The materials that have a card.
 const CARDS: usize = 4;
-const SWATCH: [f32; 2] = [64.0, 48.0];
 const UNITS: &str = "units";
 
 /// The parts of the pane, by their place in [`Form::open`].
@@ -362,7 +361,7 @@ impl Form {
     pub(super) fn show(&mut self, cx: &mut Cx<'_, '_>, now: &Now) {
         let (ui, room) = (cx.ui, cx.room);
         let part = super::focused(cx.app);
-        scroll(ui, "##geometry-pane", room, || {
+        land::inspector(ui, "##geometry-pane", room, || {
             if let Some(s) = &now.status {
                 self.draw(cx, now, s);
             } else if let Some(t) = part {
@@ -570,7 +569,9 @@ impl Form {
 
     pub(super) fn table(&mut self, cx: &mut Cx<'_, '_>, now: &Now) {
         if let Some(status) = &now.status {
-            scroll(cx.ui, "##cut-checks", cx.room, || cut_checks(cx, now, status, self, true));
+            Area::here(cx.ui, cx.room).scroll(cx.ui, "##cut-checks", |column| {
+                column.put(|_| cut_checks(cx, now, status, self, true));
+            });
         }
     }
 
@@ -625,12 +626,12 @@ impl Form {
 
     /// What a material's card shows: how the material looks, the picture of
     /// its texture when it has no look, and nothing while it is read.
-    fn swatch(&mut self, cx: &mut Cx<'_, '_>, m: &WholeMaterial, width: f32, read: &mut bool) -> Option<TextureId> {
+    fn swatch(&mut self, cx: &mut Cx<'_, '_>, m: &WholeMaterial, area: Area, read: &mut bool) -> Option<TextureId> {
         if m.water {
             return None;
         }
         // Two pixels to a point, for a sharp picture on every display.
-        let size = [width, SWATCH[1]].map(|v| (v * 2.0) as u32);
+        let size = area.size().map(|v| (v * 2.0) as u32);
         match m.shader.map_or(Look::None, |shader| self.looks.show(cx.app, cx.gpu, shader, size)) {
             Look::Drawn(picture) => Some(picture),
             Look::Reading => None,
@@ -654,26 +655,24 @@ impl Form {
         let indices = now.material.into_iter().chain(now.materials.iter().map(|&(index, _)| index).filter(|index| Some(*index) != now.material));
         let cards: Vec<_> = indices.filter_map(|index| materials.iter().find(|m| m.index == index)).take(CARDS).collect();
         if !cards.is_empty() {
-            crate::ui::kit::pane::inset(ui, ui.content_region_avail()[0], |width| {
-                let w = ((width - (CARDS - 1) as f32 * space::WORD) / CARDS as f32).clamp(1.0, SWATCH[0]);
-                let mut read = false;
-                bar::action_group_spaced(ui, space::WORD, |row| {
-                    for m in cards {
-                        let picture = self.swatch(cx, m, w, &mut read);
-                        let id = format!("geometry-material-{}", m.index);
-                        let (icon, does) = if m.water {
-                            (Icon::Water, "Puts water on the selected faces. Its reflections need the level around it")
-                        } else {
-                            (Icon::Material, "Puts this material on the selected faces")
-                        };
-                        let tip = Tip::new(short(&m.name), does).note(&m.name);
-                        let one = Card { id: &id, tip, note: "", picture, icon, selected: now.material == Some(m.index), off };
-                        if row.item(w, |ui| one.plain(ui, [w, SWATCH[1]])).clicked {
-                            picked = Some(m.index);
-                        }
+            let mut read = false;
+            layout::column(ui, |column| column.inset(Pad::all(space::EDGE), |body| {
+                body.put(|width| layout::across(ui, [width, size::DIALOG_FOOT], &[Len::REST; CARDS], space::WORD, |n, slot| {
+                    let Some(&m) = cards.get(n) else { return };
+                    let picture = self.swatch(cx, m, slot, &mut read);
+                    let id = format!("geometry-material-{}", m.index);
+                    let (icon, does) = if m.water {
+                        (Icon::Water, "Puts water on the selected faces. Its reflections need the level around it")
+                    } else {
+                        (Icon::Material, "Puts this material on the selected faces")
+                    };
+                    let tip = Tip::new(short(&m.name), does).note(&m.name);
+                    let one = Card { id: &id, tip, note: "", picture, icon, selected: now.material == Some(m.index), off };
+                    if one.plain(ui, slot.size()).clicked {
+                        picked = Some(m.index);
                     }
-                });
-            });
+                }));
+            }));
         }
 
         let names: Vec<&str> = materials.iter().map(|m| short(&m.name)).collect();
@@ -1203,15 +1202,16 @@ fn cut_checks(cx: &mut Cx<'_, '_>, now: &Now, s: &WholeStatus, form: &mut Form, 
     let light_level = if cx.app.session.is_custom() && s.lightmap_stale > 0 { Level::Warning } else { Level::Info };
     let light_state = if s.lightmap_stale == 0 { "No changed faces" } else if cx.app.session.is_custom() { "Needs baking" } else { "Retail" };
     if table {
-        let mut columns = [
-            Column { title: "Check", width: 176.0, right: false },
-            Column { title: "Result", width: 198.0, right: false },
-            Column { title: "Where", width: 244.0, right: false },
-            Column { title: "Action", width: 0.0, right: false },
+        let parts = [
+            Len::Part { share: 0.21, least: size::VALUE_ROW_NUMBER, most: size::FORM_LABEL_W },
+            Len::Part { share: 0.24, least: size::VALUE_ROW_NUMBER, most: size::LEFT.0 },
+            Len::Part { share: 0.29, least: size::VALUE_ROW_NUMBER, most: size::RIGHT.0 },
+            Len::REST,
         ];
-        if ui.content_region_avail()[0] < size::EMPTY_WIDTH * 2.0 {
-            for column in &mut columns { column.width = 0.0; }
-        }
+        let spans = layout::solve(&parts, ui.content_region_avail()[0], 0.0);
+        let columns = [0, 1, 2, 3].map(|n| Column {
+            title: ["Check", "Result", "Where", "Action"][n], width: spans[n].1, right: false,
+        });
         if let Some(by) = row::table_head(ui, "geometry-cut-head", &columns, form.sorted) {
             row::sort_by(&mut form.sorted, by);
         }
