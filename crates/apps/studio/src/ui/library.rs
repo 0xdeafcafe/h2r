@@ -32,7 +32,6 @@ pub(super) use words::{editor_lens, open_editor, open_fields};
 use super::kit::button;
 use super::kit::button::{Tool, ToolHit};
 use super::kit::layout::{Area, Dock, Len, solve};
-use super::kit::popup_anchor::AnchoredPopup;
 use super::kit::icon::Icon;
 use super::kit::menu::{self, MenuRow};
 use super::kit::row::{self, Row};
@@ -918,42 +917,50 @@ pub(in crate::ui) fn pane(
         if objects {
             let tip = Tip::new("Search objects", "Find an object or a part. Clearing the search restores the branches you opened.");
             if focus { ui.set_keyboard_focus_here(); }
-            field::search(ui, "library-text-here", tip, &tag_explorer::hint("Search the Library"), &mut st.text, bar.width());
+            field::search(ui, "library-text-here", tip, &tag_explorer::hint(whose(app.library_scope())), &mut st.text, bar.width());
         } else {
-            tag_explorer::search(ui, &mut st.text, focus, bar.width());
+            tag_explorer::search(ui, whose(app.library_scope()), &mut st.text, focus, bar.width());
         }
     });
     let scope = app.library_scope();
     dock.fill(|_| list(ui, app, st, scope, actions, gpu, pictures));
 }
 
-/// The filter lives beside the scope. A level choice replaces its popup.
-pub(super) fn options<'ui>(ui: &'ui Ui, app: &mut App, st: &mut LibraryUi, _actions: &mut Vec<Action>, compact: bool) -> Option<AnchoredPopup<'ui>> {
-    let narrowed = st.ty > 0 || st.origin > 0 || !app.frame.tags_home.maps.is_empty();
-    let filter = Tool::new("library-filter", Icon::Filter, "What the list shows", "Classes, levels and how the tags are arranged").switch(narrowed).more();
-    if let Some(hit) = filter.answer(ui) {
-        menu::open_below(ui, FILTERS, hit == ToolHit::More && ui.is_mouse_down(MouseButton::Left));
+/// Whose tags a search looks through, in the words of its field.
+fn whose(scope: LibraryScope) -> &'static str {
+    match scope {
+        LibraryScope::Everything => "Search all levels",
+        LibraryScope::Scenario => "Search this level",
+        LibraryScope::Changed => "Search changed tags",
+        LibraryScope::Favourites => "Search favourites",
     }
+}
+
+/// The list leaves out some tags of its scope.
+pub(super) fn narrowed(app: &App, st: &LibraryUi) -> bool {
+    st.ty > 0 || st.origin > 0 || !app.frame.tags_home.maps.is_empty()
+}
+
+/// The list of levels, which takes the place of the filter's menu once it
+/// was asked for there. Whether it is open.
+pub(super) fn levels_open(ui: &Ui, app: &mut App, st: &mut LibraryUi) -> bool {
     if std::mem::take(&mut st.levels_ask) {
         menu::open_below(ui, LEVELS, false);
     }
-    if let Some(_list) = menu::popup(ui, LEVELS) {
-        let index = app.index_now();
-        let mut levels: Vec<_> = index.iter().flat_map(|ix| ix.maps.keys()).map(|m| (app.name_of_map(m), m.clone())).collect();
-        levels.sort_by_cached_key(|(name, _)| name.to_lowercase());
-        by_level(ui, &mut st.level_words, &mut app.frame.tags_home, &levels);
-        return None;
-    }
-    let list = menu::popup(ui, FILTERS)?;
+    let Some(_list) = menu::popup(ui, LEVELS) else { return false };
+    let index = app.index_now();
+    let mut levels: Vec<_> = index.iter().flat_map(|ix| ix.maps.keys()).map(|m| (app.name_of_map(m), m.clone())).collect();
+    levels.sort_by_cached_key(|(name, _)| name.to_lowercase());
+    by_level(ui, &mut st.level_words, &mut app.frame.tags_home, &levels);
+    true
+}
+
+/// The filter's rows for tags.
+pub(super) fn filter_rows(ui: &Ui, app: &mut App, st: &mut LibraryUi, _actions: &mut Vec<Action>) {
     #[cfg(feature = "native")]
     new_tool(ui, app, st, _actions);
-    if compact && MenuRow::from_label("Objects###library-side-1").does("Weapons, vehicles, characters and their parts").show(ui) {
-        st.choose_objects(app, true);
-    }
     let searching = !tokens(&st.text).text.is_empty();
     filters(ui, app, st, searching);
-    menu::rule(ui);
-    Some(list)
 }
 
 /// Keep the New tool's press, hold and keyboard choices together.
@@ -1081,7 +1088,6 @@ fn list(ui: &Ui, app: &mut App, st: &mut LibraryUi, scope: LibraryScope, actions
 }
 
 const LEVELS: &str = "##library-levels";
-const FILTERS: &str = "##library-filters";
 
 /// The rows of the filter's menu: how the tags are arranged, and the
 /// classes and origins that show.

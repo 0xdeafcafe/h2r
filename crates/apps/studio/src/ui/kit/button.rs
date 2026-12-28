@@ -548,9 +548,9 @@ impl<'a> Tool<'a> {
         let switched = self.lit || pane && self.on;
         let solid = self.on && !pane;
         let face = tool_face(&on, solid, switched, self.accent, off);
-        // One that stays pressed has an edge, so its box is as tall as the
-        // fields and switches beside it.
-        let less = if switched && !pane { ((self.side - size::field()) * 0.5).max(0.0) } else { 0.0 };
+        // Its box is as tall as the fields and switches beside it on a
+        // pane's bar, and anywhere once it stays pressed and has an edge.
+        let less = if switched || pane { ((self.side - size::field()) * 0.5).max(0.0) } else { 0.0 };
         let (min, max) = ([on.min[0], on.min[1] + less], [on.max[0], on.max[1] - less]);
         fill(&dl, min, max, face);
         if switched && !off {

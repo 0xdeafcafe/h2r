@@ -3710,7 +3710,7 @@ mod tests {
             assert!(!beside(&h), "closed, it is put away");
             app.show_library(None);
             h.frames(&mut app, 2).unwrap();
-            h.scene.find("###library-scope").unwrap();
+            h.scene.find("##library-filter").unwrap();
             assert!(app.home_front(), "showing the library changes no page");
             app.close_library();
             h.frames(&mut app, 1).unwrap();

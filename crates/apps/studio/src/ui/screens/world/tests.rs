@@ -1434,6 +1434,25 @@ fn matching_doorways_follow_the_cut_without_placing_it() {
 }
 
 #[test]
+fn going_between_the_librarys_sides_moves_nothing_over_its_list() {
+    world("world-library-sides", |h, app| {
+        press(h, app, "strip-world>##place");
+        let mut first = None;
+        for side in [0, 1, 2, 0, 2, 1] {
+            press(h, app, &format!("pane-world-library>###library-side-{side}"));
+            frames(h, app, 3);
+            let at = |part: &str| h.scene.find(&format!("pane-world-library>{part}")).unwrap_or_else(|why| panic!("side {side}: {why}")).0;
+            let search = if side == 0 { "##library-pieces-find" } else { "##library-text-here" };
+            let now = [at("###library-side-0"), at("###library-side-1"), at("###library-side-2"), at("##library-filter"), at(search)];
+            assert_eq!(*first.get_or_insert(now), now, "side {side}");
+            let pane = app.frame.panes.rect("library").expect("the Library is open");
+            assert_eq!(now[0][0] - pane[0], pane[2] - now[3][2], "as much room at the right as at the left");
+            assert_eq!(now[0][0], now[4][0], "the sides start where the search under them does");
+        }
+    });
+}
+
+#[test]
 fn the_library_lists_another_game_and_says_what_is_missing() {
     world("world-other-games", |h, app| {
         let discs = app.data_root().join("discs");
@@ -1450,12 +1469,12 @@ fn the_library_lists_another_game_and_says_what_is_missing() {
         app.edits_to_target();
         press(h, app, "strip-world>##place");
         let pick = |h: &mut Headless, app: &mut App, n: usize| {
-            press(h, app, "pane-world-library>###library-game");
+            press(h, app, "pane-world-library>##library-filter");
             press(h, app, &format!("###menu-library-game-{n}"));
             app.other_games_wait_for_test();
             frames(h, app, 3);
         };
-        press(h, app, "pane-world-library>###library-game");
+        press(h, app, "pane-world-library>##library-filter");
         press(h, app, "###menu-library-game-here");
         assert!(h.studio.pieces.this_level);
         pick(h, app, 1);

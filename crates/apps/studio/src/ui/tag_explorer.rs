@@ -17,8 +17,9 @@ pub(super) fn hint(words: &str) -> String {
     if chord.is_empty() { words.to_owned() } else { format!("{words} ({chord})") }
 }
 
-/// The Library's search, `width` wide. `focus` gives it the keyboard.
-pub(super) fn search(ui: &Ui, words: &mut String, focus: bool, width: f32) {
+/// The Library's search, `width` wide. `whose` says in the empty field
+/// which tags it looks through. `focus` gives it the keyboard.
+pub(super) fn search(ui: &Ui, whose: &str, words: &mut String, focus: bool, width: f32) {
     let does = if cfg!(feature = "native") {
         "Words of the name, the path or the class. map:name keeps one level's tags, h1 and h3 the converted ones"
     } else {
@@ -29,7 +30,7 @@ pub(super) fn search(ui: &Ui, words: &mut String, focus: bool, width: f32) {
         if focus {
             ui.set_keyboard_focus_here();
         }
-        field::search(ui, "library-text-here", tip, &hint("Search tags"), words, width.max(size::SEARCH));
+        field::search(ui, "library-text-here", tip, &hint(whose), words, width.max(size::SEARCH));
     });
 }
 

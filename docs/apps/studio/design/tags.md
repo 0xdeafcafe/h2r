@@ -150,13 +150,13 @@ game on this machine is being played. In the [browser](../../studio-web/web-edit
 |---|---|
 | [Larger pictures](upscale.md) | Check space and time, build a local 2x or 4x pack, stop a build or switch the pack on for the next level |
 | Pieces, [Objects](#objects), Tags | Pieces to place, objects and their parts, or individual tags. The art bible's cards and articles are available where installed |
-| All levels | The choice beside Tags lists all levels, this level, changed or favourites. In a narrow Library, Objects moves to the filter menu, then the sides fold into a single choice. Changed is your own: edits not saved and what your packages change. A tag changed by a package that ships with the game has the package's name on its row |
+| Whose | The filter chooses all levels, this level, changed or favourites, and the empty search says which: **Search all levels**. Changed is your own: edits not saved and what your packages change. A tag changed by a package that ships with the game has the package's name on its row |
 | Click, double click | Selects and shows its card, opens it |
 | Drag | To the World, a field, a folder, a package |
 | Right click | Open, open in a new tab, what uses it, make a copy, bring into the open level, **Put in** the package, take out as a file, favourite, copy its path. What needs a level that has the tag is off and says so |
 | Search | Names and paths; `h1` and `h3` bring those games' tags. A class's name or code (`weapon`, `weap:`) narrows to it |
 | Follows | The tag in front. On this level's tags, also the tag of what is picked in the World (`LibraryUi::follow_placed`) |
-| Filter | In Pieces on desktop, choose **All levels**, **This level** or a game. The choice also holds Objects and Library options when the two tabs fit beside it. In Objects choose **In this level** or **All levels**. In Tags arrange by folder or class, choose origins and levels, or **Go to the open tag** |
+| Filter | One button at the right of Pieces, Objects and Tags, in the same place for each. In Pieces choose **All levels**, **This level** or a game. In Objects choose **All levels** or **This level**. In Tags also arrange by folder or class, choose origins and levels, or **Go to the open tag**. A Library too narrow for the three names folds them into one choice |
 | New tag | In the Tags filter menu. Makes one beside the tag picked. Held, right-clicked, or Down on it, it lists everything else there is to make |
 
 ## Beside the form
