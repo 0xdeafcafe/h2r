@@ -10,7 +10,7 @@ use crate::app::App;
 use crate::app::world_tool::{BuildingView, WorldState};
 use crate::app::building::{Ask, COUNT, InHand, Like, Move, is_name, pulled};
 use crate::ui::kit::button::{Button, Tone, Tool};
-use crate::ui::kit::card::{Card, SMALL};
+use crate::ui::kit::card::{BUILDING, Card};
 use crate::ui::kit::feedback::{self, Level};
 use crate::ui::kit::field::{Number, TextField};
 use crate::ui::kit::form;
@@ -206,7 +206,7 @@ impl Form {
             (views[2].label(), "Show the chosen floor at an angle in Building"),
         ];
         let on = views.iter().position(|&view| view == world.building_view).unwrap_or_default();
-        if let Some(n) = tabs::switch(ui, "building-view", &choices, on) {
+        if let Some(n) = bar::centred(ui, size::field(), || tabs::switch(ui, "building-view", &choices, on)) {
             world.building_view = views[n];
         }
 
@@ -264,7 +264,7 @@ impl Form {
         let mut dock = Dock::new(ui, Area::here(ui, cx.room));
         let count = fitting.list.len();
         dock.top(size::PANE_TOOLS, |bar| {
-            let search_width = bar.columns(&[Len::REST; 2], space::WORD)[1].width().min(size::SCREEN_STRIP[0]);
+            let search_width = bar.columns(&[Len::REST; 2], space::WORD)[1].width().min(size::SHELF_SEARCH);
             bar::pane_tools(ui, bar.width(), search_width, |end| match end {
                 bar::End::Left => bar::said(ui, &format!("Fits here {}", words::thousands(count))),
                 bar::End::Right => {
@@ -305,14 +305,14 @@ impl Form {
         let ui = cx.ui;
         let off = cx.app.building.is_busy().then_some(WAIT);
         let mut pressed = None;
-        layout::column(ui, |column| column.inset(Pad::all(space::EDGE), |body| {
-            body.put(|width| layout::tiles(ui, width, SMALL, space::WORD, list.len(), |n, slot| {
+        layout::column(ui, |column| column.inset(Pad::sides(space::EDGE, space::GROUP), |body| {
+            body.put(|width| layout::flow(ui, width, [space::WORD; 2], &vec![BUILDING; list.len()], |n, slot| {
                 let (index, says, note, shown) = &list[n];
                 let picture = picture(cx, &format!("fit-{index}"), shown.as_ref());
                 let id = format!("building-fit-{index}");
                 let tip = Tip::new(says, "Takes it for what is there now").note(note);
                 let card = Card { id: &id, tip, note, picture, icon: Icon::Building, selected: false, off };
-                if card.small(ui, slot.width(), "").clicked {
+                if card.building(ui, slot.width()).clicked {
                     pressed = Some(*index);
                 }
             }));
