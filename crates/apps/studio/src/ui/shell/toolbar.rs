@@ -11,9 +11,8 @@ use dear_imgui_rs::{Key, Ui};
 
 use super::row;
 use crate::app::commands::catalogue;
-use crate::app::level_catalog::OpenWith;
 use crate::app::step_names::LISTED;
-use crate::app::{Action, App, crumbs, frame as chain, tags_side};
+use crate::app::{Action, App, crumbs, frame as chain};
 use crate::play::Play;
 use crate::play::mode::Mode;
 use crate::play::possession::{self, Op};
@@ -28,8 +27,7 @@ use crate::ui::kit::tokens::{size, space};
 use crate::ui::kit::{bar, touch};
 use crate::ui::native_menu::bound;
 use crate::ui::play::PAUSE;
-use crate::ui::{Studio, chain_row, package_bar, package_dialogs, play_on, rebuild};
-use crate::viewport::Gpu;
+use crate::ui::{Studio, package_bar, package_dialogs, play_on, rebuild};
 
 /// The setup's and the package's combos, and the setup's in a narrow window.
 const SETUP: f32 = 132.0;
@@ -47,8 +45,6 @@ const PLACE: f32 = 132.0;
 const TYPES: f32 = 240.0;
 const TYPES_SHOWN: usize = 12;
 
-/// How many levels are held behind Open.
-const RECENT: usize = 10;
 const HISTORY: usize = 15;
 
 /// What the toolbar keeps between frames.
@@ -56,8 +52,6 @@ const HISTORY: usize = 15;
 pub(crate) struct State {
     /// The setup's list while it is open.
     setup: Setup,
-    new: bool,
-    open: bool,
 }
 
 #[derive(Default)]
@@ -85,10 +79,10 @@ enum Act {
 }
 
 impl Studio {
-    pub(super) fn toolbar(&mut self, ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, r: Rect, actions: &mut Vec<Action>) {
+    pub(super) fn toolbar(&mut self, ui: &Ui, app: &mut App, r: Rect, actions: &mut Vec<Action>) {
         row(ui, "##studio-bar", r, || {
-            let [x, y] = r.pos;
-            let [w, h] = r.size;
+            let x = r.pos[0];
+            let w = r.size[0];
             bar::top(ui, bar::Top::Tools, w);
             bar::grip(ui);
             let folded = w < 420.0;
@@ -96,7 +90,7 @@ impl Studio {
                 self.history(ui, app, actions);
                 bar::gap(ui);
             }
-            self.files(ui, app, gpu, y + h, actions);
+            self.files(ui, app, actions);
             bar::gap(ui);
             if !folded {
                 self.steps(ui, app, actions);
@@ -183,41 +177,27 @@ impl Studio {
         }
     }
 
-    /// Keyboard and system menu requests open at the same tools as a click.
-    pub(in crate::ui) fn request_new(&mut self) {
-        self.chrome.toolbar.new = true;
-    }
-
-    pub(in crate::ui) fn request_open(&mut self) {
-        self.chrome.toolbar.open = true;
-    }
-
-    /// New and Open share their choices with File. Open adds recent levels.
-    /// `under` is the toolbar's lower edge.
-    fn files(&mut self, ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, under: f32, actions: &mut Vec<Action>) {
-        let new = std::mem::take(&mut self.chrome.toolbar.new);
-        let hit = Tool::new("bar-new", Icon::New, "New", "Choose what to create").key(bound(catalogue::get("new-map"))).more().answer(ui);
-        button::fly_out(ui, "bar-new-kinds", new || hit.is_some(), || self.new_rows(ui, app, actions));
+    /// Main buttons open the dialogs. Their arrows share the File menu groups.
+    fn files(&mut self, ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
+        let d = catalogue::get("new-map");
+        let hit = Tool::new("bar-new", Icon::New, d.label, d.explain).key(bound(d)).more().answer(ui);
+        if hit == Some(ToolHit::Run) {
+            self.run_command(ui, app, "new-map", actions);
+        }
+        button::fly_out(ui, "bar-new-kinds", hit == Some(ToolHit::More), || self.new_rows(ui, app, actions));
         bar::next(ui);
-        let at = [ui.cursor_screen_pos()[0], under];
-        let open = std::mem::take(&mut self.chrome.toolbar.open);
-        let hit = Tool::new("bar-maps", Icon::Open, "Open", "Choose a level, a package or a source")
+        let hit = Tool::new("bar-maps", Icon::Open, "Open", "Choose a level, tag, package or recent level")
             .key(bound(catalogue::get("open-source"))).more().answer(ui);
-        button::fly_out(ui, "bar-recent", open || hit.is_some(), || {
+        if hit == Some(ToolHit::Run) {
+            self.level_picker.ask(0);
+        }
+        button::fly_out(ui, "bar-open-kinds", hit == Some(ToolHit::More), || {
             self.open_rows(ui, app, actions);
             menu::rule(ui);
-            menu::group(ui, "Recent levels");
-            if let Some(with) = recent_rows(ui, app) {
-                app.leave_home();
-                app.frame.chain.restore(None);
-                actions.push(with.action());
+            if MenuRow::new("open-recent", "Recent levels...").does("Shows recent levels in Open").show(ui) {
+                self.level_picker.ask(3);
             }
         });
-        // The File menu and `shell.dialog` ask for it here too.
-        if app.dialogs.take_want_if("scenarios", true) {
-            ui.open_popup(chain_row::MAPS_POPUP);
-        }
-        chain_row::maps_popup(ui, app, &mut self.level_picker, &mut self.map_list, gpu, at);
         bar::next(ui);
         self.command(ui, app, "save", Icon::Save, actions);
         bar::next(ui);
@@ -533,27 +513,6 @@ fn step_rows(ui: &Ui, app: &App, undo: bool) -> Option<usize> {
     count
 }
 
-/// The levels opened last, the newest first.
-fn recent_rows(ui: &Ui, app: &mut App) -> Option<OpenWith> {
-    let recent = app.recent_levels();
-    let catalog = app.level_catalog("");
-    let levels = tags_side::resolve(&recent, &catalog);
-    let mut open = None;
-    for level in levels.iter().take(RECENT) {
-        let tip = level.entry.tooltip();
-        let does = if level.entry.current { "This level is open" } else { tip.as_deref().unwrap_or("Opens this level") };
-        let title = shown(&level.entry.title);
-        let row = MenuRow::new(&level.entry.id, &title).does(does).radio(level.entry.current);
-        if row.show(ui) && !level.entry.current {
-            open = Some(level.with.clone());
-        }
-    }
-    if levels.is_empty() {
-        field::note(ui, "No level was opened yet");
-    }
-    open
-}
-
 /// A name as a row's words, which mark a letter with `&`.
 fn shown(name: &str) -> String {
     name.replacen('&', "&&", 1)
@@ -682,15 +641,36 @@ mod tests {
         h.step(&mut app, &Step::Click("##bar-more-game".into(), Press::Left)).unwrap();
         h.scene.find("###bar-play-on").expect("device picker in the compact toolbar");
         h.step(&mut app, &Step::Key(Key::Escape, 1)).unwrap();
-        h.step(&mut app, &Step::Click("##studio-bar>##bar-new".into(), Press::Left)).unwrap();
+        let click = |h: &mut Headless, app: &mut App, id: &str, press| {
+            h.step(app, &Step::Click(id.into(), press)).unwrap();
+            h.frames(app, 3).unwrap();
+        };
+        let close = |h: &mut Headless, app: &mut App| {
+            h.step(app, &Step::Key(Key::Escape, 1)).unwrap();
+            h.frames(app, 3).unwrap();
+            assert_eq!(app.front_page(), front);
+        };
+        let new = "##studio-bar>##bar-new";
+        let open = "##studio-bar>##bar-maps";
+        click(&mut h, &mut app, new, Press::Left);
+        h.scene.find("##new-map-name").expect("New opens the level form directly");
+        close(&mut h, &mut app);
+        click(&mut h, &mut app, new, Press::Right);
         h.scene.find("###menu-new-map").unwrap();
         assert!(app.dialogs.new_map.is_none());
-        h.step(&mut app, &Step::Key(Key::Escape, 1)).unwrap();
-        h.step(&mut app, &Step::Click("##studio-bar>##bar-maps".into(), Press::Left)).unwrap();
+        click(&mut h, &mut app, "###menu-new-asset", Press::Left);
+        assert_eq!(app.dialogs.new_map.as_ref().unwrap().route, 2);
+        h.scene.find("###new-kind-2").expect("Picture in the same dialog");
+        close(&mut h, &mut app);
+        click(&mut h, &mut app, open, Press::Left);
+        h.scene.find("###open-browse").expect("Open goes straight to the picker");
+        close(&mut h, &mut app);
+        click(&mut h, &mut app, open, Press::Right);
         for id in ["maps", "open-source", "open-folder", "open-package"] {
             h.scene.find(&format!("###menu-{id}")).unwrap();
         }
-        h.step(&mut app, &Step::Click("###menu-maps".into(), Press::Left)).unwrap();
+        click(&mut h, &mut app, "###menu-maps", Press::Left);
+        h.scene.find("###open-browse").expect("File > Open a level uses the same picker");
         assert!(app.dialog_open("scenarios"));
         assert_eq!(app.front_page(), front);
     }

@@ -36,11 +36,15 @@ the level as it is open, unsaved edits too
 | The World's bar > **Preview as** (under **View** in a narrow bar) | **This game** or **Original Xbox** ([Play it as the original has it](#play-it-as-the-original-has-it)) |
 | Problems > **Original Xbox** | keeps the check on: it runs again when the level has been left alone for 2 seconds |
 
-The window writes nothing until **Choose where to save...**. With something
-under **Has to change** there is no such choice: each line names what to
-change. **Show in Problems** turns the check on and lists the same lines
-there, where each opens what it is about: the tag, the package's item, the
-list of placements, the scripts or the sky.
+**Export level** opens with **Original Xbox (2004)** selected. The File
+and Tag memory bars show how much each uses against the console's limits.
+Switch to **This game** to export the full level. This choice leaves Play
+and the project's save destination alone.
+
+**Choose where to save...** opens the system save sheet. A finding under
+**Has to change** blocks the Xbox file. **Show in Problems** turns the
+check on and lists the same lines there. Each opens the relevant tag,
+package item, placement list, script or sky.
 
 In Problems the source is `xbox`. What stops an export is an error. What is
 left out and the room that is taken (file size, tag memory, how many of each

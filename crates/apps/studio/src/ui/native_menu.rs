@@ -773,16 +773,10 @@ impl Studio {
                     if !app.rules_view.request(command) {
                         app.error("Rules spike command unavailable");
                     }
-                } else if matches!(pick.by, By::Key { .. }) && matches!(entry.id(), Some("new-map" | "open-source")) {
-                    // A specific kind or source is chosen by clicking it.
-                    // An unclaimed shortcut asks for the shared choice.
-                    if let By::Key { again: false } = pick.by {
-                        if entry.id() == Some("new-map") {
-                            self.request_new();
-                        } else {
-                            self.request_open();
-                        }
-                    }
+                } else if matches!(pick.by, By::Key { again: true }) && matches!(entry.id(), Some("new-map" | "open-source")) {
+                    continue;
+                } else if matches!(pick.by, By::Key { .. }) && entry.id() == Some("open-source") {
+                    self.level_picker.ask(0);
                 } else if self.native_state(app, entry).enabled {
                     self.run_native(ui, app, entry, actions);
                 }

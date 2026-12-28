@@ -1,5 +1,5 @@
-//! Make (docs/apps/studio/asset-makers.md, "The Make page"). Pictures uses
-//! references to make a picture or material, with a preview before Keep.
+//! Make (docs/apps/studio/asset-makers.md, "The Make page"). The picture
+//! route is either From references or Like another, with a preview before Keep.
 //! From code runs a script with a control for each value. The page and
 //! `make.*` share the same app jobs.
 
@@ -25,10 +25,15 @@ use crate::ui::kit::{bar, tabs};
 use crate::ui::shell::{Bars, Cell, Cx, Pane, Place, Screen, Status};
 
 const ABOUT: &str = "about";
-const VIEWS: [(&str, &str); 2] = [
-    ("Pictures", "Make a picture or material from references (1)"),
-    ("From code", "A picture or a sound that a script makes (2)"),
-];
+/// Switching to code keeps the picture draft. Name the route that 1 will restore.
+fn views(app: &App) -> [(&'static str, &'static str); 2] {
+    let pictures = if app.maker.ui.picture.is_some() {
+        ("From references", "Make a picture or material from references (1)")
+    } else {
+        ("Like another", "Make three pictures from measurements of one in the game (1)")
+    };
+    [pictures, ("From code", "A picture or a sound that a script makes (2)")]
+}
 
 /// The keys, as `app::shortcuts` names them.
 const GO_KEY: &str = "Make them, or run the script";
@@ -221,12 +226,11 @@ impl Screen for Maker {
             return;
         }
         let ui = cx.ui;
-        let view = cx.app.maker.ui.view;
-        if let Some(n) = tabs::switch(ui, "maker-view", &VIEWS, view as usize) {
+        if let Some(n) = tabs::switch(ui, "maker-view", &views(cx.app), cx.app.maker.ui.view as usize) {
             cx.app.make_show([View::Like, View::Code][n]);
         }
         bar::gap(ui);
-        match view {
+        match cx.app.maker.ui.view {
             View::Like => self.like.tools(cx),
             View::Code => code::tools(cx),
         }

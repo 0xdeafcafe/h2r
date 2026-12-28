@@ -52,7 +52,7 @@ pub struct PatchState {
     /// until its map is reloaded: a toggle, or a write that is `reload`.
     /// Cleared by [`App::map_reloaded`].
     pub waiting: BTreeMap<(String, String), &'static str>,
-    /// The edit strip's "New from this" or "Bring into", asked and not yet
+    /// The dialog's "New from this" or "Bring into", asked and not yet
     /// written ([`bring`]).
     pub bring: Option<bring::BringOpen>,
     /// An archive read and waiting for **Import** (`app::package_stack`).
@@ -68,6 +68,13 @@ pub struct PatchState {
 }
 
 impl PatchState {
+    /// The menu and shell.dialog start with the same proposed path.
+    pub(crate) fn ask_bring(&mut self, tag: &str, copy: bool, text: Option<&str>) {
+        let path = tag.split_once(':').map_or(tag, |(_, path)| path);
+        let text = text.map(str::to_owned).unwrap_or_else(|| if copy { format!("{path}_copy") } else { String::new() });
+        self.bring = Some(bring::BringOpen::new(tag, copy, text));
+    }
+
     /// The tree changed: the classes are read again.
     pub fn forget(&mut self) {
         #[cfg(feature = "native")]

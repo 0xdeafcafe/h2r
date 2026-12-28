@@ -1069,7 +1069,8 @@ impl WebStudio {
             if typing && !chord.cmd { continue }
             if shortcuts::resolve(Context::Global, chord) != Some(command) { continue }
             match command {
-                Command::OpenSource => self.requests.push(Request::PickDisc),
+                Command::OpenSource => self.editor.open_dialog(),
+                Command::Row("new-map") => self.editor.new_map(),
                 Command::Row("maps") if !self.editor.script_in_front() => self.requests.push(Request::PickFolder),
                 Command::Save => {
                     if !self.editor.save_material() && !self.editor.save_script() && !self.editor.save_sound()
@@ -1102,8 +1103,8 @@ impl WebStudio {
 
     fn file_menu(&mut self, ui: &Ui) {
         let no_map = self.file().is_none().then_some("Open a map first");
-        if MenuRow::new("Open disc image...", "Open disc image...").icon(Icon::Disc).key(Bound::Shell(Shortcut::OpenSource)).show(ui) {
-            self.requests.push(Request::PickDisc);
+        if MenuRow::new("studio-open", "Open...").icon(Icon::Open).key(Bound::Own("Ctrl+O")).show(ui) {
+            self.editor.open_dialog();
         }
         if MenuRow::new("Open game folder...", "Open game folder...").icon(Icon::FolderOpen).key(Bound::Shell(Shortcut::Row("maps"))).show(ui) {
             self.requests.push(Request::PickFolder);
@@ -1111,10 +1112,10 @@ impl WebStudio {
         if MenuRow::new("Open map files...", "Open map files...").icon(Icon::Level).show(ui) {
             self.requests.push(Request::PickMap);
         }
-        if MenuRow::new("New scenario...", "New scenario...").icon(Icon::New).show(ui) {
+        if MenuRow::new("studio-new", "New...").icon(Icon::New).key(Bound::Own("Ctrl+N")).show(ui) {
             self.editor.new_map();
         }
-        if menu_item(ui, "New scenario from mesh...", None, false, self.editor.new_map_from_mesh_off()) {
+        if menu_item(ui, "New level from mesh...", None, false, self.editor.new_map_from_mesh_off()) {
             self.requests.push(Request::PickLevelMesh);
         }
         if MenuRow::new("New material", "New material").icon(Icon::Material).show(ui) {

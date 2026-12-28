@@ -595,6 +595,7 @@ pub enum Action {
         title: String,
         kind: starter_map::Kind,
         template: &'static str,
+        modes: Option<Vec<starter_map::Mode>>,
         /// In place of the map of its name (`app::replaced_map`).
         replace: bool,
     },
@@ -937,6 +938,7 @@ pub enum Action {
     /// Put every netgame flag the game leaves out in play, in one undo step
     /// (`app::flag_rules`).
     FixLeftOutFlags,
+    MoveBlockedStart(problems::Problem),
     /// Show a file in the Finder (`open -R`): a job's log (`app::jobs`).
     RevealPath(String),
     /// Run `game.preview` for a document (the front one without `doc`),
@@ -2571,10 +2573,15 @@ impl App {
             }
             // Render is the running game's picture, Edit Studio's own: the
             // switch is instant, the game stays booted.
-            Action::NewMap { title, kind, template, replace } => {
+            Action::NewMap { title, kind, template, replace, modes } => {
                 self.dialogs.land = true;
                 let built = starter_map::Template::named(template).map_err(|why| why.to_string())
-                    .and_then(|selected| self.start_new_map_with(&title, kind, replace, selected));
+                    .and_then(|mut selected| {
+                        if kind == starter_map::Kind::Multiplayer && let Some(modes) = modes {
+                            selected.multiplayer.modes = modes;
+                        }
+                        self.start_new_map_with(&title, kind, replace, selected)
+                    });
                 if let Err(e) = built {
                     self.dialogs.land = false;
                     self.error(format!("New map: {e}"));
@@ -2622,6 +2629,7 @@ impl App {
             Action::RevertAsset { asset } => self.revert_asset(&asset),
             Action::RefreshProblems(source) => self.refresh_problems(source.as_deref()),
             Action::OpenProblem(index) => self.open_problem(index),
+            Action::MoveBlockedStart(p) => self.show_placement_problem(&p, true),
             Action::FixLeftOutFlags => self.fix_left_out_flags(),
             Action::RevealPath(path) => self.reveal_path(&path),
             Action::PreviewInGame(doc) => self.preview_in_game(doc),

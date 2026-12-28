@@ -171,8 +171,8 @@ fn draw_list(ui: &Ui, count: usize, grown: bool, show: Option<usize>, mut draw: 
 
 /// Line `n` of a log. `lit` is the one a page asked for. Its paths show as
 /// file names, and its tooltip has the whole of it when it does not fit.
-pub(crate) fn line(ui: &Ui, id: &str, n: usize, pick: &mut Pick, time: &str, words: &str, ink: [f32; 4], lit: bool) {
-    draw_row(ui, id, n, pick, time, words, ink, lit);
+pub(crate) fn line(ui: &Ui, id: &str, n: usize, pick: &mut Pick, time: &str, words: &str, ink: [f32; 4], lit: bool) -> Touch {
+    draw_row(ui, id, n, pick, time, words, ink, lit)
 }
 
 /// As line, with a Copy command on the clicked row or its selected range.

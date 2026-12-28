@@ -264,15 +264,15 @@ fn live_admin_off(app: &App) -> Option<String> {
 }
 
 fn scenario(app: &App) -> Option<String> {
-    (!app.session.is_open()).then(|| "Open a scenario first".to_owned())
+    (!app.session.is_open()).then(|| "Open a level first".to_owned())
 }
 
 fn water(app: &App) -> Option<String> {
-    (!app.session.is_open()).then(|| "Open a scenario first: the water is the level's".to_owned())
+    (!app.session.is_open()).then(|| "Open a level first: the water is the level's".to_owned())
 }
 
 fn world_open(app: &App) -> Option<String> {
-    (!app.tabs().iter().any(|t| t.doc == Doc::Map)).then(|| "Open a scenario first".to_owned())
+    (!app.tabs().iter().any(|t| t.doc == Doc::Map)).then(|| "Open a level first".to_owned())
 }
 
 fn tabs(app: &App) -> Option<String> {
@@ -378,7 +378,7 @@ fn new_material(_: &App) -> Action {
 }
 
 fn new_sound(_: &App) -> Action {
-    Action::Mix(crate::app::mixes::MixAction::New)
+    Action::New(New::Sound)
 }
 
 fn new_like(_: &App) -> Action {
@@ -528,14 +528,14 @@ pub(crate) const CATALOGUE: &[Def] = &[
     def("show-all", M::Studio, "Hide", None, "Show All", "Show every app's windows", R::System(System::ShowAll)),
     def("quit", M::Studio, "Quit", None, concat!("Quit ", crate::product!()), "Close ick, asking about unsaved edits", R::Command(MenuCommand::Quit)).key(K::Quit),
     // File: new, open, save, export, Close level.
-    def("new-map", M::File, "New", Some(Icon::New), "New level...", "Name a level, pick a starter and build it", R::Window(W::NewMap)).key(K::Row("new-map")),
+    def("new-map", M::File, "New", Some(Icon::New), "New...", "Choose what to create and where to save it", R::Window(W::NewMap)).key(K::Row("new-map")),
     def("import-mesh", M::File, "New", Some(Icon::Mesh), "New level from mesh...", "Build a level around a GLB, glTF or OBJ mesh", R::Window(W::ImportMesh)),
     def("new-asset", M::File, "New", Some(Icon::Picture), "New picture...", "Create a texture, icon, decal or sprite", R::Window(W::NewAsset)),
     def("new-like", M::File, "New", Some(Icon::Picture), "New picture like another...", "Three to pick from, in the style of one of the game's", R::Act(new_like)),
     def("new-picture-references", M::File, "New", Some(Icon::Star), picture_actions::NEW, picture_actions::NEW_DOES, R::Act(new_picture_references)),
     def("new-code", M::File, "New", Some(Icon::Script), "New picture or sound from code...", "A script makes it, with a slider for each of its values", R::Act(new_from_code)),
     def("new-material", M::File, "New", Some(Icon::Material), "New material", "Build a material by joining parts", R::Act(new_material)),
-    def("new-sound", M::File, "New", Some(Icon::Sound), "New sound", "Cut and mix a sound on tracks", R::Act(new_sound)),
+    def("new-sound", M::File, "New", Some(Icon::Sound), "New sound...", "Start a sound mix in New", R::Act(new_sound)),
     def("new-sound-file", M::File, "New", Some(Icon::Sound), "New sound from a file...", "Put a WAV in the package saves go to", R::Window(W::ImportWav)),
     def("new-model-file", M::File, "New", Some(Icon::Crate), "New model from a file...", "A model.yaml with its PNG atlas beside it", R::Window(W::ImportModel)),
     def("new-effect", M::File, "New", Some(Icon::Effect), "New effect...", "A tag for sparks, smoke or a blast, with its usual values", R::Act(new_effect)),
@@ -551,7 +551,7 @@ pub(crate) const CATALOGUE: &[Def] = &[
     def("bring-back-map", M::File, "Save", Some(Icon::Undo), "Bring back the replaced map", "The map the open one took the place of: the two swap", R::Window(W::BringBackMap)),
     def("replace-structure", M::File, "Import", Some(Icon::Mesh), "Replace structure from mesh...", "Swap the level's structure for a mesh", R::Window(W::ReplaceStructure)),
     def("import-png", M::File, "Import", Some(Icon::Picture), "Bring in a picture...", "Put a picture's file on the one in front", R::Window(W::ImportPng)),
-    def("export-map", M::File, "Export", Some(Icon::Upload), "Export map for this game...", "Write the open scenario as a .map file", R::Window(W::ExportMap)).key(K::ExportMap),
+    def("export-map", M::File, "Export", Some(Icon::Upload), "Export map for this game...", "Write the open level as a .map file", R::Window(W::ExportMap)).key(K::ExportMap),
     def("export-xbox", M::File, "Export", Some(Icon::Upload), "Export map for the original Xbox (2004)...", "Says what it leaves out, then writes the .map file", R::Window(W::ExportXbox)),
     def("share-map", M::File, "Export", Some(Icon::Upload), "Share map", "Make a copy others build from their own disc", R::Window(W::ShareMap)),
     def("export-hud", M::File, "Export", Some(Icon::Upload), "Export map with HUD edits...", "Write a .map file with the HUD's edits in it", R::Window(W::ExportHud)),
@@ -707,6 +707,9 @@ pub(crate) const CATALOGUE: &[Def] = &[
 /// Ids the menus had before, and the command each is now.
 pub(crate) const RENAMED: &[(&str, &str)] = &[
     ("new scenario...", "new-map"),
+    ("new level...", "new-map"),
+    ("new sound", "new-sound"),
+    ("open...", "open-source"),
     // The cut Rules menu's Game content (the Browse rules dialog before it).
     ("game-modes", "game-content"),
     // Game variants and Clips only led into Game types and Captures.
@@ -1043,9 +1046,22 @@ mod tests {
             assert!(!ids(Menu::View).contains(&id));
         }
         assert_eq!(group(Menu::File, "Sources").unwrap(), ["games"]);
+        assert!(group(Menu::File, "Materials").is_none());
+        for menu in [Menu::File, Menu::Tools] {
+            for id in ids(menu) {
+                let d = get(id);
+                if matches!(d.group, "New" | "Open" | "Materials") {
+                    let reason = off(&app, d).unwrap_or_default();
+                    for words in [d.label, d.explain, reason.as_str()] {
+                        assert!(!words.to_lowercase().contains("scenario"), "{id}: {words}");
+                    }
+                }
+            }
+        }
+        assert_eq!(group(Menu::Tools, "Materials").unwrap(), ["blockout-materials", "concept-look"]);
         // New creates documents. Existing level materials are tools.
         let new = group(Menu::File, "New").unwrap();
-        for id in ["new-like", "new-picture-references", "new-code", "new-sound-file", "new-model-file", "new-effect", "new-tag"] {
+        for id in ["new-map", "new-asset", "new-sound", "new-like", "new-picture-references", "new-code", "new-sound-file", "new-model-file", "new-effect", "new-tag"] {
             assert!(new.contains(&id), "{id}");
         }
         assert_eq!(group(Menu::Level, "Level").unwrap(), ["scripts", "cinematics", "lightmaps", "level-colours", "level-picture", "forge", "block-out"]);
@@ -1133,7 +1149,7 @@ mod tests {
             .find(|d| d.label.to_lowercase().contains("water"))
             .expect("a water command");
         assert_eq!(water.id, "place-water");
-        assert!(off(&app, water).unwrap().starts_with("Open a scenario first"));
+        assert!(off(&app, water).unwrap().starts_with("Open a level first"));
         assert!(matches!(water.run, Run::Tool(WorldTool::Water)));
     }
 
@@ -1149,13 +1165,13 @@ mod tests {
         assert_eq!(off(&app, close).as_deref(), Some("Home is pinned and cannot be closed"));
     }
 
-    /// The rows of the open scenario are off with none open and say why;
+    /// The rows of the open level are off with none open and say why;
     /// pages open by their key.
     #[test]
     fn off_rows_say_why_and_pages_open_by_key() {
         let app = App::new();
-        assert_eq!(off(&app, get("engine-patches")).as_deref(), Some("Open a scenario first: it is tested in one"));
-        assert_eq!(off(&app, get("forge")).as_deref(), Some("Open a scenario first"));
+        assert_eq!(off(&app, get("engine-patches")).as_deref(), Some("Open a level first: it is tested in one"));
+        assert_eq!(off(&app, get("forge")).as_deref(), Some("Open a level first"));
         assert!(off(&app, get("only-here")).unwrap().starts_with("Open a level"));
         assert_eq!(off(&app, get("games")), None);
         // The pages of every map need no scenario: only Forge and
@@ -1171,7 +1187,7 @@ mod tests {
                 assert_eq!(off(&app, get(old)), None, "{old}");
             }
         }
-        assert_eq!(off(&app, get("lightmaps")).as_deref(), Some("Open a scenario first"));
+        assert_eq!(off(&app, get("lightmaps")).as_deref(), Some("Open a level first"));
         assert_eq!(action(&app, get("text")), Some(Action::OpenPage("strings".into())));
         assert_eq!(action(&app, get("game-content")), Some(Action::GameSetup(SetupAction::Hub(true))));
         assert_eq!(action(&app, get("clips")), Some(Action::OpenPage("films".into())));

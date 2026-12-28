@@ -147,7 +147,7 @@ pub(super) fn view_does(label: &str) -> &'static str {
         "Model" => "The model, to turn round and look at from any side",
         "Shader" => "The surface, on a ball or on the thing that wears it",
         "Animation" => "The model as it moves, clip by clip",
-        "Scenario" => "The level: what is in it and where",
+        "Level" => "The level: what is in it and where",
         "Weapon" | "Vehicle" | "Biped" => "The thing itself, on its model",
         "Effect" => "What the effect throws out, and when",
         "Sky" => "The sky as the level sees it",

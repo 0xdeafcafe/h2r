@@ -2678,7 +2678,7 @@ mod tests {
 
     /// The map grid, shown while no map is open, names and pictures a
     /// folder's maps through its widgets (`app::map_cards_tests`' invented
-    /// files): a click on a named map opens it. Skipped without a wgpu
+    /// files): selecting a named level and pressing Open loads it. Skipped without a wgpu
     /// adapter.
     #[test]
     fn the_map_grid_opens_a_named_map() {
@@ -2702,7 +2702,7 @@ mod tests {
         h.frames(&mut app, 3).unwrap();
         // The toolbar's Open works before there is a map on the strip.
         assert!(h.scene.find("##document-tabs>###document-Map").is_err());
-        for target in ["##studio-bar>##bar-maps", "###menu-maps", "###here-h2-02_pier"] {
+        for target in ["##studio-bar>##bar-maps", "###here-h2-02_pier", "###open-selection-ok"] {
             h.step(&mut app, &Step::Click(target.into(), Button::Left)).unwrap();
         }
         h.frames(&mut app, 2).unwrap();

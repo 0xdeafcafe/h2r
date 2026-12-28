@@ -17,7 +17,6 @@ use crate::ui::kit::tips::{Bound, Tip};
 use crate::ui::kit::tokens::{self as t, size, space};
 use crate::ui::kit::touch;
 use crate::ui::{Studio, about, interact};
-use crate::viewport::Gpu;
 
 /// The room the system's lights take at the title's left. The row is as
 /// tall as a macOS title bar, so they sit in its middle.
@@ -60,7 +59,7 @@ fn title(front: Option<&str>) -> String {
 
 impl Studio {
     /// Draw the rows; how tall they are together.
-    pub(in crate::ui) fn chrome(&mut self, ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, actions: &mut Vec<Action>) -> f32 {
+    pub(in crate::ui) fn chrome(&mut self, ui: &Ui, app: &mut App, actions: &mut Vec<Action>) -> f32 {
         app.frame.hovered = None;
         let vp = ui.main_viewport();
         let all = Rect { pos: vp.work_pos(), size: vp.work_size() };
@@ -73,7 +72,7 @@ impl Studio {
             bar::top(ui, Top::Menu, menus.size[0]);
             self.menu_row(ui, app, ask, actions);
         });
-        self.toolbar(ui, app, gpu, tools, actions);
+        self.toolbar(ui, app, tools, actions);
         rest.pos[1] - all.pos[1]
     }
 

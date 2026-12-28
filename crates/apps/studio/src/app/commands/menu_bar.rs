@@ -364,7 +364,7 @@ mod tests {
         assert!(matches!(&row("text").target, BarTarget::Action(Action::OpenPage(p)) if p == "strings"));
         let patches = row("engine-patches");
         assert!(matches!(patches.target, BarTarget::Disabled));
-        assert!(patches.detail.ends_with("Open a scenario first: it is tested in one"), "{}", patches.detail);
+        assert!(patches.detail.ends_with("Open a level first: it is tested in one"), "{}", patches.detail);
         assert_eq!(row("scale-gizmo").shortcut, "S");
         // Nothing of the cut menus, and no Cut, Copy or Paste (the menu
         // bar's only). About is ick's own window, so the bar opens it.
@@ -392,14 +392,14 @@ mod tests {
         assert_eq!(find("game-content")["menu"], "Game");
         assert_eq!(find("playlists")["why"], "Sign in to Live as an admin first");
         assert_eq!(find(ACCOUNT)["menu"], "Tools");
-        assert_eq!(find("engine-patches")["why"], "Open a scenario first: it is tested in one");
+        assert_eq!(find("engine-patches")["why"], "Open a level first: it is tested in one");
         assert_eq!(account_method("codex-test"), Some("codex.test"));
         assert_eq!(account_method(CODEX), None);
         // The old ids still name their command; a label in any case does too.
         assert_eq!(resolve("game-modes").as_deref(), Some("game-content"));
         assert_eq!(resolve("game-variants").as_deref(), Some("game-content"));
         assert_eq!(resolve("clips").as_deref(), Some("films"));
-        assert_eq!(resolve("NEW SCENARIO...").as_deref(), Some("new-map"));
+        assert_eq!(resolve("NEW...").as_deref(), Some("new-map"));
         assert_eq!(resolve("copy"), None);
     }
 

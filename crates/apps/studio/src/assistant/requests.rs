@@ -163,8 +163,8 @@ impl App {
         let map = self.loaded_map()?.to_owned();
         let scope = match scope {
             Some(crate::app::frame::Scope::Everywhere) => "all scenarios (a shared edit)".to_owned(),
-            Some(crate::app::frame::Scope::Level(level)) => format!("this scenario only ({level})"),
-            None => format!("this scenario only ({map})"),
+            Some(crate::app::frame::Scope::Level(level)) => format!("this level only ({level})"),
+            None => format!("this level only ({map})"),
         };
         Some(EditContext { package: self.opened_package.clone(), map, scope })
     }
@@ -195,7 +195,7 @@ mod tests {
         EditContext {
             map: "ascension".into(),
             package: package.map(str::to_owned),
-            scope: "this scenario only (ascension)".into(),
+            scope: "this level only (ascension)".into(),
         }
     }
 
@@ -225,7 +225,7 @@ mod tests {
             key,
             "Map: ascension",
             "Package: street-pass",
-            "Scope: this scenario only (ascension)",
+            "Scope: this level only (ascension)",
             "Request: fire faster",
             r#""tag":"weap:objects\\weapons\\rifle\\rifle""#,
             "tag.set",

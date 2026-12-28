@@ -126,6 +126,13 @@ what fills it ([Foot panes](design-standards.md#foot-panes)).
 on ([xbox-export.md](xbox-export.md)); its rows are listed whatever the
 switches say while it is the source picked.
 
+A level check tests player starts against the structure and instance collision.
+Pick a blocked start to frame it. **Move it out** looks for nearby ground clear
+of collision, other starts and placed object bounds, moves it as one undo
+step and checks again. **Show both** selects scenery with a shared script
+name. **Show the gap** frames a disconnected area from the level readiness
+report. See `app/problems/level.rs`.
+
 Problems groups what repeats by source, check and severity. Expand
 a group to open an individual location. The totals and
 `problems.list` include every occurrence.

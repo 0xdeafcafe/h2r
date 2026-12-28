@@ -124,6 +124,13 @@ layout, **Related tags** offers editable tags of the open map with the
 same or an extended leaf name, or in the same folder. Hover for a picture
 or search a long list (`tags::related_path`).
 
+**New from this** and **Bring into** show the source tag, the new path
+or donor level and the destination package. **Count** shows what comes
+with the tag. Hover over the count for the full report. Problems appear
+under the field or beside the count. Changing the field clears the
+preview. **Write** takes the place of **Count** only when the preview
+passes.
+
 #### Tabs
 
 The bar switches between **Form**, **Bytes** and the kind's views.

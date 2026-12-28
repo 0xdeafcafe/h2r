@@ -43,7 +43,6 @@ pub(in crate::ui::screens) struct Home {
 struct Keys {
     /// They are the page's: nothing is typed in and nothing is over it.
     free: bool,
-    make: bool,
 }
 
 impl Screen for Home {
@@ -85,7 +84,7 @@ impl Screen for Home {
                 fill(&dl, [x + w - right, y], [x + w - right + 1.0, y + h], t::LINE);
             }
         }
-        scroll(ui, "##home-ways", [LEFT - 1.0, h], || left::draw(cx, &read, &mut self.new, keys.make, first, h));
+        scroll(ui, "##home-ways", [LEFT - 1.0, h], || left::draw(cx, &read, &mut self.new, first, h));
         ui.set_cursor_screen_pos([x + LEFT, y]);
         scroll(ui, "##home-page", [middle, h], || {
             interact::panel(ui, interact::Panel::Page);
@@ -135,10 +134,13 @@ impl Home {
         }
         let once = |key| ui.is_key_pressed_with_repeat(key, false);
         if io.key_super() || io.key_ctrl() {
-            if once(Key::O) && !first {
+            if once(Key::O) {
                 every_level(cx.app);
             }
-            return Keys { free: false, make: once(Key::N) };
+            if once(Key::N) {
+                cx.app.dialogs.new_map.get_or_insert_default();
+            }
+            return Keys::default();
         }
         if io.want_text_input() || ui.is_any_item_active() {
             return Keys::default();
@@ -149,7 +151,7 @@ impl Home {
             }
             return Keys::default();
         }
-        Keys { free: true, make: false }
+        Keys { free: true }
     }
 
     /// The middle: where the user was, or the question where the disc is,

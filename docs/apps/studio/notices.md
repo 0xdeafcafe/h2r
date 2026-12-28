@@ -14,10 +14,15 @@ What the system can show is asked of
 | Light is baked | The machine does not go to sleep |
 | A job of 10 seconds or more ends, and no window of ick's is in front | A notification. Where none can be had, the Dock icon jumps or the taskbar button flashes |
 | Its notification is pressed | ick comes to the front, on the job: its log, the Games page, Extract or the voice |
-| Somebody comes back to the window | A note at its foot for 8 seconds: `The light is done`, or how many ended and how many failed |
+| Somebody comes back to the window | A note at its foot for 8 seconds says what finished and how many jobs failed |
 
 A job somebody stopped is not told of. A notification holds no name and no
 path.
+
+The window and the browser share a stack of up to three notices in the
+bottom right corner (`ui/toast.rs`). A short acknowledgement such as
+**Copied** stays for 1.6 seconds. Repeating one renews it. Rest the pointer
+on the stack to pause the timers or press **Dismiss** to remove a notice.
 
 ## The kinds
 

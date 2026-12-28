@@ -134,11 +134,8 @@ impl Obs {
 /// A running item's percent: the paced bake's own, else the BSPs ended of
 /// those expected, never 100 before the job ends.
 pub fn item_percent(progress: u8, finished: usize, total: usize) -> u8 {
-    if progress > 0 {
-        return progress.min(99);
-    }
     let of = total.max(finished + 1);
-    ((finished * 100) / of).min(99) as u8
+    ((finished * 100 + usize::from(progress.min(99))) / of).min(99) as u8
 }
 
 /// "12 maps, 31 BSPs, about 3 min".
@@ -370,6 +367,8 @@ pub struct Section {
 /// The dialog's own state.
 #[derive(Clone, Debug)]
 pub struct Dialog {
+    /// Area requested by the selected Output step, independent of the next bake.
+    pub inspect: Option<(String, Option<u16>, Option<usize>)>,
     pub open: bool,
     /// Show the setup form even though a queue was run (New bake).
     pub setup: bool,
@@ -393,6 +392,7 @@ pub struct Dialog {
 impl Default for Dialog {
     fn default() -> Self {
         Self {
+            inspect: None,
             open: false,
             setup: false,
             scope: Scope::Current,
@@ -426,7 +426,7 @@ impl Dialog {
         if maps.is_empty() {
             return Err(match self.scope {
                 Scope::Maps => "tick at least one map".into(),
-                _ => "no custom maps: make one with File > New scenario".into(),
+                _ => "no custom maps: make one with File > New".into(),
             });
         }
         Ok(Plan {
@@ -463,25 +463,31 @@ impl App {
     /// maps that open, the way the level picker sections them, `query`
     /// (lower case) narrowing.
     pub fn light_queue_sections(&self, query: &str) -> Vec<Section> {
-        let custom: BTreeSet<String> = self.light_bake_custom_maps().iter().map(|m| m.to_ascii_lowercase()).collect();
+        let custom: BTreeMap<_, _> = self.light_bake_custom_maps().into_iter()
+            .map(|m| (m.to_ascii_lowercase(), m)).collect();
         let catalog = self.level_catalog(query);
         let mut seen = BTreeSet::new();
         let mut out = Vec::new();
-        for tab in catalog.tabs.iter().filter(|t| t.key != super::level_catalog::CONTENT) {
+        for tab in &catalog.tabs {
             for group in &tab.groups {
                 let maps: Vec<(String, String)> = group
                     .entries
                     .iter()
-                    .filter(|e| matches!(e.what, What::Open(_)) && !e.stem.is_empty())
-                    .filter(|e| custom.contains(&level_packs::lightmap_recipe::bare_map(&e.stem).to_ascii_lowercase()))
-                    .filter(|e| seen.insert((tab.key.clone(), e.stem.to_ascii_lowercase())))
-                    .map(|e| (e.stem.clone(), e.title.clone()))
+                    .filter(|e| matches!(e.what, What::Open(_) | What::Package(_)) && !e.stem.is_empty())
+                    .filter_map(|e| {
+                        let key = level_packs::lightmap_recipe::bare_map(&e.stem).to_ascii_lowercase();
+                        let name = custom.get(&key)?;
+                        seen.insert(key).then(|| (name.clone(), e.title.clone()))
+                    })
                     .collect();
                 if !maps.is_empty() {
                     out.push(Section { label: format!("{} \u{b7} {}", tab.label, group.label), maps });
                 }
             }
         }
+        let maps: Vec<_> = custom.into_iter().filter(|(key, _)| !seen.contains(key) && key.contains(query))
+            .map(|(_, m)| (m.clone(), m)).collect();
+        if !maps.is_empty() { out.push(Section { label: "Custom levels".into(), maps }); }
         out
     }
 
@@ -530,6 +536,7 @@ impl App {
         }
         let counts = self.light_bake.dialog.counts.clone();
         self.light_bake.queue = Queue::new(&plan, |m| counts.get(m).copied());
+        self.light_bake.dialog.setup = false;
         self.light_queue_tick();
         Ok(plan.maps.len())
     }

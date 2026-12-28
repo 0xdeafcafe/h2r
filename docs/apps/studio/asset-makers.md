@@ -20,8 +20,8 @@ flowchart LR
 
 ## What each kind is made with (`make.kinds`)
 
-Every kind is made from **File > New**, which the toolbar's New, Home's New
-and the Library's New (held, right-clicked, or Down) list too. `make.kinds`
+The toolbar's New arrow and the Library's New menu share the **File > New**
+choices. The main New button and Cmd+N open the [New dialog](editor-scenario.md#new-maps). `make.kinds`
 answers the same as a table (`App::make_capabilities`,
 `src/app/asset_maker.rs`): each kind has a Classic maker (by hand or from a
 file) and an AI maker (a generator from words). The bitmap leads: both of its
@@ -29,15 +29,18 @@ makers are built.
 
 | File > New | Does |
 |---|---|
-| New picture... | [New picture](new-asset.md): blank, from a file, or made from words |
+| New picture... | Picture in New. Continue opens [New picture](new-asset.md) |
 | New picture from references... | Opens [Make](#the-make-page) with no picture picked |
 | New picture like another... | [The Make page](#the-make-page), on **Like another** |
 | New picture or sound from code... | the Make page, on **From code** |
-| New material, New sound | the [Material](design/material.md) and [Sound](design/sound.md) pages, on a new one |
+| New material | An empty [Material](design/material.md) |
+| New sound... | Sound in New. Make opens an empty [mix](design/sound.md) |
 | New sound from a file..., New model from a file... | a file dialog, then `App::make_import` into the package saves go to, under the file's name |
 | New effect..., New tag... | [New tag](new-asset.md#new-tag), on `effe` or on what is picked |
-| Block-out materials | block-out on, a brush picked, so its bench shows Material by face role. Off until a scenario is open |
-| Material look from a concept | History on the newest concept board. Off until a scenario is open |
+
+**Tools > Materials** needs an open level. **Block-out materials** shows the
+picked brush's materials by face role. **Material look from a concept** opens
+History on the newest concept board.
 
 | Kind | Classic | AI maker |
 |---|---|---|
@@ -219,7 +222,7 @@ Keep refuses a set made like another image (`App::make_like_keep_for`), and a sc
 
 | Key | Does |
 |---|---|
-| 1, 2 | Like another, From code |
+| 1, 2 | The current picture route, From code |
 | Cmd+Enter | Makes the three, or runs the script |
 | Left, Right | Picks one of the three |
 | K | Keeps it |

@@ -1,4 +1,4 @@
-//! File > New scenario (docs/apps/studio/editor.md, "New maps"): a starter map built
+//! File > New (docs/apps/studio/editor.md, "New maps"): a starter map built
 //! by `starter_map` from its template over the open Halo 2 source's tags,
 //! off the UI thread, and written as a derived package in the data
 //! directory. The window's dialog and `map.new` start the same build;
@@ -560,5 +560,45 @@ mod tests {
         assert!(build.join().unwrap().unwrap_err().starts_with("yard has unsaved edits"));
         assert!(app.new_map_error().unwrap().starts_with("yard has unsaved edits"));
         assert!(app.new_map_running().is_none());
+    }
+}
+
+impl Running {
+    pub(crate) fn progress(&self) -> Option<f32> { None }
+    pub(crate) fn stop_action(&self) -> Option<fn(&mut App)> { None }
+}
+
+impl App {
+    pub(crate) const TAG_FORM: bool = true;
+    pub(crate) const REPLACE_LEVEL: bool = true;
+
+    pub(crate) fn starter_picture(&self, base: &str) -> Option<std::sync::Arc<super::map_pack::Picture>> {
+        self.halo2_card(base)?.picture.clone()
+    }
+
+    pub(crate) fn new_voices(&self) -> Vec<(String,String)> {
+        self.voice_statuses().into_iter().map(|v| (v.id,v.name)).collect()
+    }
+
+    pub(crate) fn new_voice_edit(&mut self, voice:&str) {
+        self.open_voice(voice);
+    }
+
+    pub(crate) fn new_shots(&mut self) {
+        self.dispatch(Action::OpenCinematicDrafts { create:true });
+    }
+
+    pub(crate) fn new_tag_from_form(&mut self, form:NewMapForm) {
+        self.dialogs.level_draft = Some(form);
+        if let Some(tag) = self.dialogs.tag_draft.take() {
+            self.edits.new_tag = Some(tag);
+        } else {
+            self.open_new_tag(super::assets::NewTagScope::Repository,self.new_tag_context());
+        }
+    }
+
+    pub(crate) fn forget_new_drafts(&mut self) {
+        self.dialogs.tag_draft = None;
+        self.dialogs.level_draft = None;
     }
 }

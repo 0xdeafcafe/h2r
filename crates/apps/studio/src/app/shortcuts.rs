@@ -105,6 +105,8 @@ pub enum Context {
     UiScreens,
     /// The game type script's text.
     Script,
+    /// Lists in the foot of the window.
+    Feedback,
     /// The console's terminal.
     Console,
     /// The assistant: what was said, and the box that is typed in.
@@ -117,7 +119,7 @@ pub enum Context {
 
 impl Context {
     /// The cheat sheet's order.
-    pub const ALL: [Context; 50] = [
+    pub const ALL: [Context; 51] = [
         Context::Global,
         Context::Home,
         Context::Guide,
@@ -165,6 +167,7 @@ impl Context {
         Context::Controls,
         Context::UiScreens,
         Context::Script,
+        Context::Feedback,
         Context::Console,
         Context::Assistant,
         Context::Game,
@@ -214,6 +217,7 @@ impl Context {
             | Context::Controls
             | Context::UiScreens
             | Context::Script
+            | Context::Feedback
             | Context::Console
             | Context::Assistant
             | Context::Game
@@ -290,6 +294,7 @@ impl Context {
             Context::Controls => "controls",
             Context::UiScreens => "ui-screens",
             Context::Script => "script",
+            Context::Feedback => "feedback",
             Context::Console => "console",
             Context::Assistant => "assistant",
             Context::Game => "game",
@@ -346,7 +351,8 @@ impl Context {
             Context::Controls => "Cursors and buttons",
             Context::UiScreens => "Menus and HUD",
             Context::Script => "Script editor",
-            Context::Console => "Terminal",
+            Context::Feedback => "Problems, Output and Lightmaps",
+            Context::Console => "Console",
             Context::Assistant => "Assistant",
             Context::Game => "Game panel",
             Context::Form => "A field being typed in",
@@ -572,7 +578,7 @@ pub const TABLE: &[Shortcut] = &[
     shell(cmd("/"), X::Global, C::CheatSheet, "Keyboard shortcuts"),
     shell(key("F1"), X::Global, C::Row("guide"), "The guide"),
     shell(cmd(","), X::Global, C::Row("settings"), "Settings"),
-    shell(cmd("O"), X::Global, C::OpenSource, "Choose what to open"),
+    shell(cmd("O"), X::Global, C::OpenSource, "Open a level, tag, package or recent level"),
     shell(cmd("N"), X::Global, C::Row("new-map"), "Choose what to create"),
     shell(cmd("S"), X::Global, C::Save, "Save the document in front"),
     shell(shift_cmd("S"), X::Global, C::Row("save-all"), "Save every document with unsaved work"),
@@ -624,7 +630,7 @@ pub const TABLE: &[Shortcut] = &[
     panel(shift("F5"), X::Global, "Stop the game"),
     panel(key("F6"), X::Global, "Pause or resume the game"),
     panel(shift("F6"), X::Global, "Resume the game with your character at the camera"),
-    panel(cmd("R"), X::Global, "Run a console command"),
+    panel(cmd("R"), X::Global, "Open Run a job in Output"),
     // A level.
     shell(alt("Left"), X::Scene, C::NavBack, "Back"),
     shell(alt("Right"), X::Scene, C::NavForward, "Forward"),
@@ -689,7 +695,7 @@ pub const TABLE: &[Shortcut] = &[
     shell(alt("L"), X::Scene, C::Tool("path"), "Path tool: repeat pieces along a curve"),
     shell(shift("L"), X::Scene, C::Tool("bsps"), "BSPs list (narrow strip)"),
     shell(shift("M"), X::Scene, C::Tool("map-text"), "Add map text"),
-    shell(shift_cmd("N"), X::Scene, C::Tool("new-tag"), "New scenario tag"),
+    shell(shift_cmd("N"), X::Scene, C::Tool("new-tag"), "New level tag"),
     shell(shift_cmd("E"), X::Scene, C::ExportMap, "Export the map"),
     shell(shift_cmd("L"), X::Scene, C::LightLens, "The Sky tool"),
     // Under the mouse in the viewport (`ui::tool_options::nudge_keys`,
@@ -1177,7 +1183,7 @@ pub const TABLE: &[Shortcut] = &[
     panel(key("/"), X::History, "Find in History"),
     panel(key("O"), X::History, "Open what the entry changed"),
     // The Make page (`ui::screens::maker`).
-    panel(key("1"), X::Maker, "Pictures"),
+    panel(key("1"), X::Maker, "Like another or From references"),
     panel(key("2"), X::Maker, "A picture or a sound from code"),
     over(panel(cmd("Enter"), X::Maker, "Make them, or run the script")),
     panel(cmd("V"), X::Maker, "Paste a reference picture"),
@@ -1451,7 +1457,7 @@ pub const TABLE: &[Shortcut] = &[
     panel(key("0"), X::UiScreens, "Show the picture at its own size"),
     panel(key("P"), X::UiScreens, "Play the menu locally"),
     panel(key("Backspace"), X::UiScreens, "Go back while playing"),
-    panel(key("Space"), X::UiScreens, "Play or pause the animation"),
+    over(panel(key("Space"), X::UiScreens, "Play or pause the animation")),
     panel(key("PageUp"), X::UiScreens, "Preview the previous screen"),
     panel(key("PageDown"), X::UiScreens, "Preview the next screen"),
     panel(key("S"), X::UiScreens, "Snap pieces into line"),
@@ -1498,6 +1504,20 @@ pub const TABLE: &[Shortcut] = &[
     typed(panel(key("F9"), X::Script, "Run the script's scenarios")),
     typed(panel(key("Escape"), X::Script, "Close the menu")),
     // The terminal (`ui::console::terminal`).
+    panel(key("Left"), X::Feedback, "Previous room in Lightmaps"),
+    panel(key("Right"), X::Feedback, "Next room in Lightmaps"),
+    panel(key("Escape"), X::Feedback, "Close Lightmaps and leave the bake running"),
+    over(panel(key("Space"), X::Feedback, "Enlarge the selected bake picture")),
+    panel(key("Up"), X::Feedback, "The previous finding or job"),
+    panel(key("Down"), X::Feedback, "The next finding or job"),
+    panel(key("Enter"), X::Feedback, "Show the source or open the step in its log"),
+    panel(key("Tab"), X::Feedback, "Move to the repair or the next control"),
+    panel(shift("F10"), X::Feedback, "Open the row menu"),
+    typed(panel(key("Tab"), X::Console, "Complete the game command or shell argument")),
+    typed(panel(key("Up"), X::Console, "Previous match or earlier command")),
+    typed(panel(key("Down"), X::Console, "Next match or later command")),
+    typed(panel(key("Enter"), X::Console, "Send the command")),
+    typed(panel(key("Escape"), X::Console, "Close the suggestions")),
     panel(cmd("C"), X::Console, "Copy the selection"),
     panel(cmd("V"), X::Console, "Paste"),
     // The Game panel.

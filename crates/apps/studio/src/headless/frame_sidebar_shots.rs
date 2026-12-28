@@ -563,27 +563,20 @@ fn the_menus_new_key_on_home_opens_the_new_list() {
     h.frames(&mut app, 3).unwrap();
     assert!(app.home_front());
 
-    let row = "###menu-new-map";
-    assert!(h.scene.find(row).is_err());
-    h.pick_menu_item(&app, "new-map", true);
-    h.frames(&mut app, 3).unwrap();
-    h.scene.find(row).expect("the New list is open");
-    assert!(app.dialogs.new_map.is_none(), "the menu's own item ran too");
-    h.step(&mut app, &Step::Key(Key::Escape, 1)).unwrap();
-    h.frames(&mut app, 2).unwrap();
-    assert!(h.scene.find(row).is_err());
-
-    h.pick_menu_item(&app, "new-map", false);
-    h.frames(&mut app, 1).unwrap();
-    assert!(app.dialogs.new_map.take().is_some(), "a click is New scenario");
-    h.frames(&mut app, 2).unwrap();
-
-    app.open_page("world").unwrap();
-    h.frames(&mut app, 3).unwrap();
-    h.pick_menu_item(&app, "new-map", true);
-    h.frames(&mut app, 3).unwrap();
-    h.scene.find(row).expect("World offers the same New choices as Home");
-    assert!(app.dialogs.new_map.is_none());
-    h.step(&mut app, &Step::Click(row.into(), Button::Left)).unwrap();
-    assert!(app.dialogs.new_map.is_some(), "choosing a level opens the dialog");
+    for (world, key) in [(false, true), (false, false), (true, true)] {
+        if world {
+            app.open_page("world").unwrap();
+            h.frames(&mut app, 3).unwrap();
+        }
+        let front = app.front_page();
+        h.pick_menu_item(&app, "new-map", key);
+        h.frames(&mut app, 3).unwrap();
+        h.scene.find("##new-map-name").expect("Home and World share New");
+        assert_eq!(app.dialogs.new_map.as_ref().unwrap().route, 0);
+        assert!(h.scene.find("###menu-new-map").is_err(), "no second choice list");
+        h.step(&mut app, &Step::Key(Key::Escape, 1)).unwrap();
+        h.frames(&mut app, 3).unwrap();
+        assert!(app.dialogs.new_map.is_none());
+        assert_eq!(app.front_page(), front);
+    }
 }

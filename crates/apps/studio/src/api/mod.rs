@@ -1322,14 +1322,14 @@ pub const METHODS: &[MethodDef] = &[
     ),
     def(
         m::SHELL_PANEL,
-        "Focus a dock panel and show its scope. The command pane lists panel ids. For assistant, open Connections or an existing conversation from assistant.list without sending a message. The Playlists panels are a Live admin's: REFUSED with why: not_admin for anyone else",
-        r#"{"panel":"string","connections?":"boolean","conversation?":"string"}"#,
+        "Focus a dock panel and show its scope. The command pane lists panel ids. For assistant, open Connections or an existing conversation from assistant.list without sending a message. For console, query fills the Game prompt without running it. The Playlists panels are a Live admin's: REFUSED with why: not_admin for anyone else",
+        r#"{"panel":"string","connections?":"boolean","conversation?":"string","query?":"console only, a Game draft without running it"}"#,
         r#"{"panel":"string","scope":"string"}"#,
         r#"{"panel":"outliner"}"#,
     ),
     def(
         m::SHELL_MENU,
-        "Perform a menu item by `item`: its id or its label in any case (shell.menus lists them). A window item (a file picker, a gizmo, Play) is queued for the window's next frame (`queued`); REFUSED without a window or while unavailable. A bar item (Scenarios, Strings, Bake lightmaps...) runs at once (`result`). `account` answers live.status: sign in and out with live.sign_in and live.sign_out; the Codex rows (`codex-sign-in`, `codex-sign-out`, `codex-test`, `codex-status`) run their codex.* method, and `codex` answers codex.status. The Scenarios picker (`maps`) opens in the window only. An unknown item is refused naming every valid id",
+        "Perform a menu item by `item`: its id or its label in any case (shell.menus lists them). A window item (a file picker, a gizmo, Play) is queued for the window's next frame (`queued`); REFUSED without a window or while unavailable. A bar item (Open a level, Strings, Bake lightmaps...) runs at once (`result`). `account` answers live.status: sign in and out with live.sign_in and live.sign_out; the Codex rows (`codex-sign-in`, `codex-sign-out`, `codex-test`, `codex-status`) run their codex.* method, and `codex` answers codex.status. The level picker (`maps`) opens for shell.capture too. An unknown item is refused naming every valid id",
         r#"{"item":"string"}"#,
         r#"{"queued?":"string","result?":"any"}"#,
         r#"{"item":"snap-grid"}"#,
@@ -1350,15 +1350,15 @@ pub const METHODS: &[MethodDef] = &[
     ),
     def(
         m::SHELL_DIALOGS,
-        "Every dialog and picker ick opens over its window, with whether it is open now: New map, New asset, Generate lightmaps, Games (`imports`), New tag, and the window's own Scenarios picker and Open package. `window` marks the ones only the ick window draws",
+        "Every dialog and picker with whether it is open, including Bring into and New from this (`bring`). `window` marks the ones only the ick window draws",
         "{}",
         r#"{"dialogs":"[{id,label,about,open,window}]"}"#,
         "{}",
     ),
     def(
         m::SHELL_DIALOG,
-        "Open (`open` true, the default) or close a dialog by `id` (shell.dialogs lists them), as its menu item and its Cancel do. A tool's id (make, history, clouds, shortcuts) opens or closes its page of the strip, one tab each. A dialog whose state ick holds switches at once; the window's own popups (Scenarios, Open package, About) are queued for its next frame (`open` then says what was asked) and REFUSED without a window. `fields` presets the New scenario dialog: `name`, `kind` (multiplayer or campaign) and `starter` (a map.templates name). Press its Build with map.new",
-        r#"{"id":"string (play-setup, command-bar, new-map, new-asset, lightmaps, imports, new-tag, scenarios, open-package or about)","open?":"boolean (default true)","fields?":"{name?,kind?,starter?} for new-map or {query?,mode?:all|agent} for command-bar"}"#,
+        "Open (`open` true, the default) or close a dialog by `id` (shell.dialogs lists them), as its menu item and its Cancel do. A tool's id (make, history, clouds, shortcuts) opens or closes its page of the strip, one tab each. Open (scenarios or open-package) accepts a search query and can be drawn by shell.capture. About needs a window. New (new-map) takes a name, kind, starter and replacement choice. map.new runs the build",
+        r#"{"id":"string from shell.dialogs","open?":"boolean (default true)","fields?":"{name?,kind?,starter?,replace?} for new-map, {query?} for command-bar, scenarios or open-package, or {tag:group:path,copy?:boolean,text?:string,count?:boolean} for bring (preview only)"}"#,
         r#"{"id":"string","open":"boolean","queued":"string"}"#,
         r#"{"id":"new-map","fields":{"name":"Hill","starter":"empty"}}"#,
     ),
@@ -1971,10 +1971,6 @@ impl Api {
         }
         if menu_bar::is_window_item(&id) {
             return menu_bar::request(app, self.window, p);
-        }
-        // The Scenarios picker is a popup of the window.
-        if id == "maps" && !self.window {
-            return Err(err(code::REFUSED, "the Scenarios picker needs the ick window: shell.open {map} opens a scenario"));
         }
         match menu_bar::bar_target(app, &id) {
             None | Some(BarTarget::Registered(_)) => Err(err(code::REFUSED, format!("{id} is unavailable"))),

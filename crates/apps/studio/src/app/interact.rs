@@ -874,6 +874,10 @@ impl App {
     /// reason (`drop.apply`).
     #[cfg(feature = "native")]
     pub fn take_file(&mut self, path: PathBuf) {
+        if (self.dialog_open("scenarios") || self.dialog_open("open-package")) && is_source(&path) {
+            self.dialogs.open_path = Some(path);
+            return;
+        }
         // While the assistant is typed in, it goes along with the message.
         if self.frame.assistant.keys {
             return self.assistant_attach(path);

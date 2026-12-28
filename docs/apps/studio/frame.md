@@ -1,7 +1,7 @@
 # The frame: Content, Chain, Bench
 
 [Home](home.md#home) stays pinned first in the strip. Studio opens there on
-an ordinary launch. From it you can open a level, start a scenario,
+an ordinary launch. From it you can open or create a level,
 continue a session or open Devices, Packages, Game content or Games.
 
 **Games** is its own tab: it shows the disc folder's sources by game, installs them and opens their maps ([home.md](home.md)), or starts a new map from a starter; **File > Games** opens it. **View > Home** (Cmd+1) brings it forward while the map and its edits remain open.
@@ -17,7 +17,7 @@ The words, one each across the window and the guide:
 | Content | everything the tag library holds: the tags of every map |
 | Package | a group of changes you want to release; saves go to the working package ([Saves to](#saves-to)) |
 | Tag | one file of the tree, by path and type |
-| Scenario | a level's `scnr` tag, the root of the level |
+| Level tag | the `scnr` tag at the root of the level |
 | Resources | cache data that no tag owns |
 
 ## The window
@@ -76,8 +76,8 @@ Each kind of item has one place, and none is listed in two (a test in
 | Tool | Does |
 |---|---|
 | Back, Forward | step along the [chain](#the-chain). Each direction lists up to 15 places |
-| New | the choices in File > New, including New level |
-| Open | the choices in File > Open, including [Open a level](#opening-a-level), and up to ten recent levels |
+| New | the [New dialog](editor-scenario.md#new-maps) with Level selected. The arrow lists File > New |
+| Open | the [Open dialog](#opening-a-level). The arrow lists File > Open and Recent levels |
 | Save, Save all | the document in front, or every one with unsaved work |
 | Undo, Redo | as the Edit menu, naming the edit |
 | Play | plays the open level, and is lit and says **Playing** while the game has the pointer and keys. Its arrow lists the ways to play, and the box after it what you play as. With a package that changes the level its tooltip says `Play with <package>` and the list has **Without the package** ([With the package](editor-play.md#with-the-package)) |
@@ -166,9 +166,9 @@ catalogue ──► the window's menus, and the system's on macOS
 | Menu | Holds |
 |---|---|
 | The product's (macOS only) | About, Hide, Hide Others, Show All, Quit. In the window About is in Help and Quit in File |
-| File | New ▸ (level, level from mesh, picture, picture like another, picture or sound from code, material, sound, sound or model from a file, effect, tag, block-out materials, material look: [what each is made with](asset-makers.md#what-each-kind-is-made-with-makekinds)), Open ▸ (Open a level, disc or map, maps folder, package), Games, Save, Save all, Close level, Import ▸, Export ▸ |
+| File | New ▸ (New..., level from mesh, picture, picture like another, picture or sound from code, material, sound, sound or model from a file, effect, tag: [what each is made with](asset-makers.md#what-each-kind-is-made-with-makekinds)), Open ▸ (Open a level, disc or map, maps folder, package), Games, Save, Save all, Close level, Import ▸, Export ▸ |
 | Edit | Undo, Redo, Cut, Copy, Paste, Duplicate, Delete, Snap to ground, Command pane.... Edit follows the panel with the keys |
-| View | Back, Forward, Home (Cmd+1), World, Frame scenario, Frame selection, Snapping ▸, Halo 1 overlay, Sky and air, Review, Assistant, Layout ▸ (Fold the panes away, Lock layout, Reset layout) |
+| View | Back, Forward, Home (Cmd+1), World, Frame level, Frame selection, Snapping ▸, Halo 1 overlay, Sky and air, Review, Assistant, Layout ▸ (Fold the panes away, Lock layout, Reset layout) |
 | Level | Scripts (⌥⌘S), Cinematics (⌥⌘C), Lightmaps (⌥⌘L), Forge (⇧F), Block-out (⇧B), then the World's tools as its strip has them: Select (Q), Move (G), Rotate (R), Size (S), Along its own axes (⌥X); Place (A), Path (P), Volume (V); Ground (T), Paint (B), Water (W), Sky and air (K), Skybox (⌥⌘K), Light (L). A tool's row takes it in hand and brings World forward. Then Change colours together (⌥⌘R), Level picture (⌥⌘I), the level's colours and pictures ([colour.md](design/colour.md#change-many)) |
 | Tag | Library, Clear tag filters, Extract, Strings, Fonts, Cursors and buttons, Menus and HUD, HUD |
 | Game | Play, Stop, Pause, Resume, Step, Edit, Preview in game, Game types ▸ (Game types, Skulls, Campaigns, Firefight, Siege, Rules script, Playlists for a Live admin and their files), the game switches, Start the game ▸, Pending edits, Running game ▸ (Session, Rendering, Objects), Physics, Profiler, VR |
@@ -370,8 +370,8 @@ The tab store keeps the order tabs were last in front (`Tabs::history`):
 
 **Closing.** Home and World have no close button. Middle-click, the cross
 and **Close page** close the others (`ui/shell/doc_tabs.rs`).
-**File > Close scenario** closes the level after checking for unsaved
-edits. Agents close the scenario with `shell.close {doc: "map"}`.
+**File > Close level** closes the level after checking for unsaved
+edits. Agents close the level with `shell.close {doc: "map"}`.
 
 `shell.close {doc: "scripts"}`, `"cinematics"` and `"sky"` close those tabs of the open
 level. Closing `home` or `world` through `shell.close` is refused. A chain
@@ -449,7 +449,7 @@ as one page of the strip, never as a window over the frame
 |---|---|---|---|
 | Make | `make` | File > New > New picture like another... and New picture or sound from code..., `shell.dialog {id: "make"}` | `maker.ui.open` |
 | Keyboard shortcuts | `shortcuts` | Help > Keyboard shortcuts, Cmd+/ | none |
-| New picture | `new-asset` | File > New > New picture..., File > New, the command pane, `asset.new.open` | `new_asset.form.open` |
+| New picture | `new-asset` | New > Picture > Continue, `asset.new.open` | `new_asset.form.open` |
 | Generate lightmaps | `generate-lightmaps` | the Light tool's **Bake several levels** | `light_bake.dialog.open` |
 | Settings | `settings` | Tools > Settings, Cmd+, ([notices.md](notices.md#settings)) | none |
 | Component kit | `kit` | Tools > Component kit | none |
@@ -625,61 +625,29 @@ item's ID (`Headless::id_conflicts`, `controls::check_id_conflicts`). Players
 run with `io.ConfigDebugHighlightIdConflicts` off, so the gate is the check.
 A map's ID is its source and name (`here-h1-beavercreek`, `here-ce-3fa2-mymap`), as two games share names.
 
-**Open** on the toolbar and **Level > Scenarios** open the level picker
-(`chain_row::maps_popup`, under the button) (`ui/chain_row.rs`), built from
-`App::level_catalog` (`app/level_catalog.rs`). The VR page's scene
-control opens the same picker (`chain_row::scene_popup`, `Use::Scene`): the
-Halo 2 tab only, no import cards or shared maps, the chosen level marked, and
-**Content stage** where **Close level** is.
+**File > Open**, the toolbar and Cmd+O share a search and preview
+dialog (`ui/chain_row.rs`, `chain_row::maps_popup`). Up and
+Down change the preview. Return or a double click opens the selection.
 
-```text
-+-----------------------------------------------------------------------+
-| [Search levels]   Halo 1   Halo 2   Halo 3   Content   Close level    |
-|                                                                       |
-| XBOX                                                                  |
-| +-----------+                                                         |
-| | + Import  |   a source detected and not yet imported                |
-| +-----------+                                                         |
-| XBOX · CAMPAIGN                                                       |
-| +-----------+ +-----------+ +-----------+ +-----------+               |
-| | picture   | | picture   | | picture   | | glyph     |               |
-| | Armory    | | Cairo     | | Outskirts | | Metropolis|               |
-| | 01a.map · | | 01b.map · | | 03a.map · | | 03b.map · |               |
-| +-----------+ +-----------+ +-----------+ +-----------+               |
-| XBOX · MULTIPLAYER      MAP PACK · MULTIPLAYER      PC                |
-+-----------------------------------------------------------------------+
-```
-
-| Part | What it does |
+| List | What opens |
 |---|---|
-| Tabs | **Halo 1**, **Halo 2**, **Halo 3** and **Content**, in that order. A tab is drawn only when it has a card: a game's tab when one of its sources is detected or opened, **Content** when a package exists. One tab alone draws no bar. The open level's game is the tab the picker starts on |
-| Groups | in a game's tab, each source's edition (**Xbox**, **Xbox 360**, **Map pack**, **Xbox DLC**, **Xbox 360 DLC**, **PC**, **Custom Edition**, in `level_sources::EDITIONS` order) then **Campaign**, **Multiplayer** and **Shared / UI** under it, as `Edition · Kind`. A source the user opened by hand that the disc folder does not hold lists as **Opened · Kind**. **Content** lists the packages under `<data>/maps` (yours, edits of disc maps and converted Halo 1 maps) |
-| One row per level | a level is one card per game and file stem, however many sources hold it: the disc and its installed copy, the Map Pack and the disc, Halo PC and Custom Edition, a source opened by hand and the scanned one. The card opens the best source (installed, then the disc folder, then the opened map; a level Studio cannot read comes last), takes a picture from the others when its own has none, and its tooltip ends `also on: <editions>` (`Tab::merge_duplicates`, `level_catalog::judge`). Cmd+K lists the same one row per level (`app::commands::levels`, detail `also on: ...`), and Recent resolves a level opened from a folded source to the kept card. A package never folds into a disc map |
-| Search | filters every tab by title, file name and a package's map and directory; a tab with no match is not drawn; Enter opens the first card shown |
-| Cards | 168 pt wide, four to a line: the map's picture from its card (a package's `[package] image`) or its kind's tinted glyph, its name, then its file and kind. The open level or package has the accent border. A description is the card's tooltip |
-| Source card | a source detected in the disc folder that is **not imported** (or out of date) is one card, **Import** (**Update**), whose click starts the install job (`Action::InstallContent`, as the Games page's). A source Studio opens (a Halo 2 disc, a Halo 1 Xbox disc, a Custom Edition folder, the Map Pack, DLC maps) lists its levels as well. A source Studio cannot read lists its levels dimmed once installed (the card's tooltip says why), and one nothing imports (Halo 2 PC maps) is one dimmed card saying so. A **Halo 3** level opens from the imported store (`app::store_levels`: the Halo 2 map the game builds for it, read-only in the sense that Save writes a new package); one the store lacks reads `import to open` and its click imports the disc, then opens it; while that runs it is dimmed and reads `importing` ([Halo 3 in Studio](../../games/h3/import.md#in-studio)) |
-| Close level | closes the level and stands in Content |
+| Levels | A game selector filters the catalogue. Levels retain their edition and kind. Each file stem has one row per game, preferring installed sources, then the disc folder, then manually opened sources. A missing import offers **Import** or **Import and open**. Locked entries give the reason. |
+| Tags | Tags of the displayed level, by name, path or group. The tag opens through its asset editor. |
+| Packages | Local packages, packages for the open level and packaged levels. **Open package** selects this list. |
+| Recent | The last levels whose source is still available, newest first. Choose **Recent levels** from the Open arrow to start here. |
+| Browse | The disc and folder commands start here. Choose or drop a disc image, map or folder. Check the path before opening it. Stop cancels a read and a failed read leaves the path editable. |
 
-The sources are the disc folder's (`app::content_sources`, Home's folder),
-named by each game's finder through the registry
-([Level sources](../../dev/multi-game.md#level-sources)); a level has the
-name it has everywhere
-([A level's name](design/games.md#a-levels-name-and-picture)) and its
-tooltip says its map file; its picture is from its game's finder
-(`Finder::picture`), else the open source's card, else the kind's glyph. Campaigns sort in play order, the rest by title.
+The searchable list and resizable preview use the level's own picture
+and description when available. The VR scene picker keeps its host
+levels, excludes shared files and offers **Content stage**. **Close
+level** returns to Content.
 
-A click on the open level goes back to its scenario; another card opens its
-level (`Action::OpenContent`, `Action::SelectMap`, `Action::SelectHalo1Map`)
-or its package (`Action::OpenPackageEntry`) and selects its scenario in the
-tag tree.
-
-A card's ID is its source and map (`here-ce-3fa2-mymap`; an opened
-source's `here-h2-02_pier`), as two sources share names. The picker is as tall
-as its cards need, up to 80 % of the window, then scrolls.
+In a browser, **Open** uses the disc or folder, local packages and the
+remembered source. The browser chooses external files.
 
 ## Opening a level
 
-The scenario viewport frames the open map and takes the full height of its pane.
+The level viewport frames the open map and takes the full height of its pane.
 The initial split gives it 75 percent of the editing width.
 
 The upright strip at the picture's left has the tools, one in hand at a time.
@@ -713,7 +681,7 @@ keeps the authored pose on resize and switches to free controls on camera input.
 Other levels open on the play space (`Session::opening_bounds`,
 `Camera::frame_play_clear`).
 
-| | Opening a level | **Frame all**, **Frame scenario** (Home) |
+| | Opening a level | **Frame all**, **Frame level** (Home) |
 |---|---|---|
 | Bounds | the box the starting locations, netgame flags and netgame equipment mark (every placement when there are under 4 of those), less the 4 % at each end of each axis, padded 4 units across and 1 up and down: the rock, sky and backdrop round a level do not widen it | `Session::play_bounds`: the whole structure; the placements' box when it is over 2 times narrower |
 | Fewer than 4 placements | the structure's vertices less the 1 % at each end of each axis | the placements' |
@@ -759,7 +727,7 @@ to work on one part. [The Geometry tool](bsp-editing.md#the-geometry-tool)
 describes the stage, the operation rail and Wrap.
 
 **New tag** in the Library creates a tag source scoped to all maps.
-**New scenario tag…** (⇧⌘N) scopes it to the open Halo 2
+**New level tag…** (⇧⌘N) scopes it to the open Halo 2
 map. **New screen tag…** in UI screens offers screen groups for the main menu.
 **New HUD tag…** offers HUD groups for the map shown on the HUD page. All four
 open one New tag flow, prefilled from the page in front ([new-asset.md](new-asset.md#new-tag)). Studio writes a tag source

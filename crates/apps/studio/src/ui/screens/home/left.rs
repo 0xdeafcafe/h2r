@@ -94,15 +94,13 @@ const READ: [Way; 2] = [
     way("home-keys", Icon::Key, "Every key", Goes::Run("cheat-sheet"), ""),
 ];
 
-/// `make` is the key of New: its list opens under its title. `no_disc` is
-/// nothing to open at all.
-pub(super) fn draw(cx: &mut Cx<'_, '_>, read: &Levels, new: &mut New, make: bool, no_disc: bool, tall: f32) {
+/// `no_disc` means there is no source for a level yet.
+pub(super) fn draw(cx: &mut Cx<'_, '_>, read: &Levels, new: &mut New, no_disc: bool, tall: f32) {
     let ui = cx.ui;
     let [x, top] = ui.cursor_screen_pos();
     let mut pen = Pen::here(ui);
     let mut goes = None;
     pen.put(ui, |w| start::section_note(ui, "New", &Bound::Panel("Make something new").chord(), w));
-    pen.put(ui, |_| button::fly_out(ui, "home-new", make, || cx.studio.new_rows(ui, cx.app, cx.actions)));
     goes = ways(cx, &mut pen, &MAKE, no_disc).or(goes);
     pen.put(ui, |w| start::section_note(ui, "Open", &Bound::Panel("Open a level").chord(), w));
     goes = ways(cx, &mut pen, &OPEN, no_disc).or(goes);

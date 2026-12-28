@@ -56,8 +56,8 @@ pub(crate) fn levels(ui: &Ui, id: &str, all: &[(Level, usize, bool)]) -> Option<
 
 /// The columns' widths across `room`: what is wrong takes what is left.
 fn widths(room: f32) -> [f32; 3] {
-    let place = (room * 0.24).clamp(90.0, 220.0).floor();
-    let fix = (room * 0.22).clamp(90.0, 220.0).floor();
+    let place = (room * 0.29).clamp(90.0, 380.0).floor();
+    let fix = (room * 0.25).clamp(90.0, 320.0).floor();
     [(room - place - fix).max(24.0), place, fix]
 }
 
@@ -193,7 +193,7 @@ impl<'a> Finding<'a> {
         let opened = (on.hovered && ui.is_mouse_double_clicked(MouseButton::Left)) || on.key(ui, Key::Enter);
         if self.open.is_none() && opened {
             hit = Some(FindingHit::Open);
-        } else if self.open.is_none() && on.clicked {
+        } else if self.open.is_none() && (on.clicked || (on.focused && (ui.is_key_pressed(Key::DownArrow) || ui.is_key_pressed(Key::UpArrow)))) {
             hit = Some(FindingHit::Pick);
         } else if let Some(open) = self.open
             && on.key(ui, Key::Enter)

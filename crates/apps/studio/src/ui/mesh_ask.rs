@@ -39,8 +39,8 @@ pub fn draw(ui: &Ui, app: &mut App) {
         let cancel = Button::from_label("Cancel###mesh-ask-cancel", ButtonKind::Ghost)
             .does("Leaves the map as it is");
         let new_map = match new_off {
-            None => Button::from_label("New scenario", ButtonKind::Primary),
-            Some(_) => Button::from_label("New scenario###mesh-ask-new", ButtonKind::Secondary).off(new_off),
+            None => Button::from_label("New level", ButtonKind::Primary),
+            Some(_) => Button::from_label("New level###mesh-ask-new", ButtonKind::Secondary).off(new_off),
         }.does("Makes a new map from this model and leaves the open one alone");
         let replace = match replace_off {
             None => Button::from_label("Replace structure", ButtonKind::Danger),

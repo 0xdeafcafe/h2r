@@ -341,7 +341,7 @@ const GROUP_WORDS: &[([u8; 4], &str)] = &[
     (*b"prtm", "Particle model"),
     (*b"sbsp", "Structure BSP"),
     (*b"scen", "Scenery"),
-    (*b"scnr", "Scenario"),
+    (*b"scnr", "Level"),
     (*b"sefc", "Area screen effect"),
     (*b"sfx+", "Sound effect collection"),
     (*b"shad", "Shader"),

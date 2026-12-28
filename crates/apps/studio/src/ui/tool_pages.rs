@@ -1,5 +1,4 @@
-//! Single-document tools. The strip names the kit. The batch page also
-//! explains what happens to the queue when its tab closes.
+//! Single-document tools in the shell. Lightmaps owns its heading and viewport.
 use super::{kit, light_dialog};
 use crate::app::App;
 use crate::app::shell::{LinkPage, Page};
@@ -23,9 +22,7 @@ impl Screen for Tools {
             if self.0 == LinkPage::Kit {
                 kit::page::draw(ui, &cx.studio.fonts);
             } else {
-                let glyph = crate::theme::type_glyph::address(&self.0.address());
-                kit::page_head(ui, glyph, self.0.title(), "The queue keeps running when you close this tab.", 0.0).end();
-                light_dialog::page(ui, cx.app, &mut cx.studio.light_map_sweep);
+                light_dialog::page(ui, cx.app, cx.studio, cx.gpu);
             }
         });
     }

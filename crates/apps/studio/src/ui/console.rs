@@ -8,6 +8,7 @@ mod completion;
 mod director;
 mod events;
 mod form;
+mod game;
 mod log;
 mod output;
 mod terminal;
@@ -75,16 +76,17 @@ pub(crate) fn ask_about_squad(
 /// What the Console shows, in the order of its tabs.
 #[derive(Clone, Copy, Default, Debug, Eq, PartialEq)]
 enum View {
-    /// First, so an error the status bar names is there.
     #[default]
-    Log,
+    Game,
     Terminal,
+    Log,
     Director,
 }
 
-const VIEWS: [(View, &str, &str); 3] = [
-    (View::Log, "Log", "What the window did, and what went wrong"),
+const VIEWS: [(View, &str, &str); 4] = [
+    (View::Game, "Game", "Reads a HaloScript expression in the connected game"),
     (View::Terminal, "Terminal", "A shell in the workspace. Return on its tab types in it"),
+    (View::Log, "Log", "What the window did, and what went wrong"),
     (View::Director, "Director", "The run the Director watches or leads"),
 ];
 
@@ -92,6 +94,7 @@ const VIEWS: [(View, &str, &str); 3] = [
 pub(super) struct ConsoleUi {
     view: View,
     events: events::Events,
+    game: game::Game,
     terminal: terminal::Terminal,
     shell_focused: bool,
     selected: Option<u64>,
@@ -100,6 +103,10 @@ pub(super) struct ConsoleUi {
     /// beside the list in place of a job's output.
     task: Option<String>,
     log: log::Stream,
+    output_filter: usize,
+    output_width: f32,
+    raw_log: bool,
+    enlarged: bool,
     form: form::Form,
     director: director::Panel,
 }
@@ -125,6 +132,8 @@ impl ConsoleUi {
     }
 
     pub(super) fn select_job(&mut self, id: u64, line: Option<u64>) {
+        self.raw_log = line.is_some();
+        self.enlarged = false;
         self.selected = Some(id);
         self.reveal = line;
         self.task = None;
@@ -152,22 +161,34 @@ impl ConsoleUi {
     /// then what it shows. `focused`: its pane has the keyboard.
     pub(super) fn console(&mut self, ui: &Ui, app: &mut App, fonts: &Fonts, [w, h]: [f32; 2], focused: bool) {
         self.shell_focused = false;
+        let draft = app.dialogs.game_query.take();
+        if draft.is_some() { self.view = View::Game; }
         let on = self.view as usize;
-        let right = if self.view == View::Log { events::TOOLS_W } else { 0.0 };
+        if self.view == View::Game { self.game.sync(app); }
+        if let Some(text) = draft { self.game.draft(text); }
+        let right = if matches!(self.view, View::Game | View::Log) { events::TOOLS_W } else { 0.0 };
         bar::pane_tools(ui, w, right, |end| match end {
             End::Left => {
                 let words = VIEWS.map(|(_, words, does)| (words, does));
-                let Some(to) = tabs::strip_tabs(ui, "console-view", &words, on) else { return };
+                let to = tabs::strip_tabs(ui, "console-view", &words, on);
+                if self.view == View::Game && w > 420.0 {
+                    bar::gap(ui);
+                    bar::said(ui, self.game.level());
+                }
+                let Some(to) = to else { return };
                 self.view = VIEWS[to].0;
+                if self.view == View::Game && to != on { self.game.sync(app); }
                 // The arrows go past the terminal; a click or Return goes in.
                 if self.view == View::Terminal && (to == on || ui.is_mouse_released(MouseButton::Left)) {
                     self.terminal.take_keys();
                 }
             }
+            End::Right if self.view == View::Game => self.game.tools(ui),
             End::Right if right > 0.0 => self.events.tools(ui, app),
             End::Right => {}
         });
         match self.view {
+            View::Game => self.game.draw(ui, app, [w, (h - size::PANE_TOOLS).max(1.0)], focused),
             View::Log => {
                 // The newest error is on it: it is seen.
                 app.error_seen();
@@ -198,7 +219,7 @@ mod tests {
     #[test]
     fn a_job_picked_is_the_one_shown() {
         let mut console = ConsoleUi::default();
-        assert_eq!(console.view, View::Log);
+        assert_eq!(console.view, View::Game);
         console.select_job(7, Some(41));
         assert_eq!((console.selected, console.reveal), (Some(7), Some(41)));
     }

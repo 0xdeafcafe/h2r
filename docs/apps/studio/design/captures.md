@@ -81,6 +81,10 @@ own game; kills, the camera, the speed and pictures need it.
 In Free, a drag on the picture looks and W A S D, Q and E move, faster with
 Shift. A press on a kill goes three seconds before it.
 
+**Fit** at the right of the Timeline toolbar frames the selected clip, or
+the whole film when no clip is selected. It stays visible when the other
+tools move into the overflow menu.
+
 A clip on the timeline drags whole or by its ends and is written once, when it
 is let go. Its name, start and end are fields in Properties. Every edit of a
 clip is a step of Undo. The clips are Theater's own list, so a step is refused

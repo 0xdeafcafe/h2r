@@ -181,7 +181,7 @@ fn editor(e: Editor, label: &'static str) -> EditorRow {
 fn editor_label(e: Editor) -> &'static str {
     match e {
         Editor::TagDataPanel => "Tag data",
-        Editor::Scenario => "Scenario",
+        Editor::Scenario => "Level",
         Editor::Modeling => "Model",
         Editor::Textures => "Textures",
         Editor::Audition => "Sound",

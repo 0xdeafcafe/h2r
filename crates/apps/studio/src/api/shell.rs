@@ -266,7 +266,7 @@ pub fn dialogs(app: &App) -> Reply {
 }
 
 /// `shell.dialog`: opens (`open` true, the default) or closes a dialog, as
-/// its menu item and its Cancel do. `fields` presets the New scenario dialog.
+/// its menu item and its Cancel do. `fields` presets the New dialog.
 pub fn dialog(app: &mut App, window: bool, p: &P) -> Reply {
     use crate::app::dialogs::DialogError;
     let id = p.str("id")?;
@@ -283,6 +283,12 @@ pub fn call(app: &mut App, method: &str, p: &P) -> Reply {
     match method {
         m::SHELL_PANEL => {
             let id = p.str("panel")?;
+            if let Some(query) = p.opt_str("query")? {
+                if id != "console" || query.len() > 4096 || query.chars().any(char::is_control) {
+                    return Err(err(code::INVALID_PARAMS, "query takes one line of at most 4096 bytes for the console panel"));
+                }
+                app.dialogs.game_query = Some(query.to_owned());
+            }
             let id = if id == "log" { "console" } else { id };
             if p.has("connections") || p.has("conversation") {
                 if id != "assistant" {
@@ -310,7 +316,7 @@ pub fn call(app: &mut App, method: &str, p: &P) -> Reply {
                 let scenario = matches!(id, "scenario-tags" | "map-tags");
                 app.sync_tabs();
                 if scenario && !app.session.is_open() {
-                    return Err(err(code::REFUSED, "Open a scenario first: the scenario tags belong to it"));
+                    return Err(err(code::REFUSED, "Open a level first: the level tags belong to it"));
                 }
                 let scope = if scenario { crate::app::frame::LibraryScope::Scenario } else { crate::app::frame::LibraryScope::Everything };
                 app.show_library(Some(scope));
@@ -324,7 +330,7 @@ pub fn call(app: &mut App, method: &str, p: &P) -> Reply {
             }
             if !panel.available(app) {
                 let why = if panel.level_tab().is_some() {
-                    format!("Open a scenario first: the {} belongs to it", panel.label.to_lowercase())
+                    format!("Open a level first: the {} belongs to it", panel.label.to_lowercase())
                 } else {
                     format!("The {} shows an open document of its kind: open one first", panel.label.to_lowercase())
                 };
@@ -370,7 +376,7 @@ pub fn call(app: &mut App, method: &str, p: &P) -> Reply {
             if tab_param(p)? == Some(WORLD) {
                 return Err(err(
                     code::REFUSED,
-                    "World is pinned and never closes: close the scenario with shell.close {\"doc\": \"map\"}",
+                    "World is pinned and never closes: close the level with shell.close {\"doc\": \"map\"}",
                 ));
             }
             // The level's scripts, cinematics or sky leave the strip.

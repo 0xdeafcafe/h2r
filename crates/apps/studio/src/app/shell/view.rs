@@ -745,7 +745,7 @@ impl App {
     /// page or the level's Scripts and Cinematics. Home and World stay.
     pub fn close_front_page(&mut self) -> Result<(), String> {
         match self.front_page() {
-            Page::Doc(Doc::Map) | Page::World => Err("World is pinned: File > Close scenario closes it".into()),
+            Page::Doc(Doc::Map) | Page::World => Err("World is pinned: File > Close level closes it".into()),
             Page::Doc(doc) => {
                 self.dispatch(Action::CloseDoc(doc));
                 Ok(())
@@ -996,7 +996,7 @@ impl App {
     fn open_level_page(&mut self, page: Page) -> Result<(), String> {
         let word = self.page_title(page).to_lowercase();
         if !self.tabs.has(Doc::Map) {
-            return Err(format!("{word} is the open level's: open a scenario first"));
+            return Err(format!("{word} is the open level's: open a level first"));
         }
         if page != Page::World && !self.level_tools() {
             return Err(format!("{word} is a Halo 2 level's: open one first"));

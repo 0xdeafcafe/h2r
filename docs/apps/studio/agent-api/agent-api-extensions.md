@@ -849,7 +849,7 @@ ground is laid live outside its built faces and null for the others
 built. `map.new`'s answer adds `template`, `holds` (the same) and `next`, the
 steps from there to a block-out and a play-test.
 
-`map.new {name, kind?, template?, replace?}` (`api/new_map.rs`) is File > New scenario
+`map.new {name, kind?, template?, replace?}` (`api/new_map.rs`) is the Level choice in File > New > New...
 ([editor.md](../editor.md), "New maps"). It builds a starter map over the open
 Halo 2 source and writes it as a derived package, waits for the build, then
 opens the map.
@@ -891,9 +891,9 @@ The block-out document is saved as `sources/<map>/blockout.yaml`, a ground as
 `REFUSED` while a map is built, shared or opened, and when the map that would go
 is open with unsaved edits.
 
-The dialog behind File > New scenario opens with `shell.dialog {id: "new-map",
+The Level form in New opens with `shell.dialog {id: "new-map",
 fields: {name?, kind?, starter?, replace?}}` and closes with `open: false`
-([agent-api.md](agent-api.md#dialogs)); `map.new` is its **Build map**. A map
+([agent-api.md](agent-api.md#dialogs)); `map.new` builds with the starter's default game types. A map
 built from the dialog opens with the Ground tool in hand when it has ground,
 else in block-out with the Plan tool on, and the status line names the next step ([editor-scenario.md](../editor-scenario.md#new-maps)).
 

@@ -573,6 +573,11 @@ impl<'a> TextField<'a> {
 
     /// Move the caret to the end once when the caller requests it.
     pub(crate) fn show_at_end(&self, ui: &Ui, value: &mut String, end: &mut bool) -> bool {
+        self.with_callback(ui, value, CaretEnd(end), InputTextCallback::ALWAYS)
+    }
+
+    /// Keep completion, history and caret edits in the active input buffer.
+    pub(crate) fn with_callback(&self, ui: &Ui, value: &mut String, handler: impl InputTextCallbackHandler, flags: InputTextCallback) -> bool {
         let height = super::dialog::field_height(size::field());
         super::dialog::first_field(ui, self.off.is_none());
         let _off = field_off(ui, self.off);
@@ -590,7 +595,7 @@ impl<'a> TextField<'a> {
         ui.set_next_item_width(self.width.max(1.0));
         let changed = bare(|| ui.input_text(format!("##{}", self.id), value)
             .hint(self.hint).password(self.secret).enter_returns_true(self.enter).auto_select_all(self.select_all)
-            .callback(CaretEnd(end)).callback_flags(InputTextCallback::ALWAYS).build());
+            .callback(handler).callback_flags(flags).build());
         tips::offer(ui, &self.tip, a, b);
         well.finish(ui, &dl, a, b, FieldBorder::Value(self.change), item_focused(ui));
         changed

@@ -135,7 +135,7 @@ use crate::viewport::{Gpu, ViewportView};
 use screens::world::arrange;
 
 const UNSAVED: &str = "Unsaved changes###unsaved";
-const OPEN_PACKAGE: &str = "Open package###open-package";
+const OPEN_DIALOG: &str = "Open###studio-open";
 
 fn open_panel(app: &mut App, id: &str) {
     if let Some(panel) = crate::app::commands::panels::PANELS.iter().find(|p| p.id == id) {
@@ -189,7 +189,7 @@ pub struct Studio {
     previous_scope: Option<Scope>,
     popup_was_open: bool,
     restart_scroll: restart_scroll::Scrolls,
-    light_map_sweep: light_dialog::MapSweep,
+    light_view: light_dialog::View,
     /// What the narrow strip's More list asked to open (drawn next frame).
     more_asked: toolbar::Asked,
     /// The Library's list of pieces (`screens::world::pieces`).
@@ -205,7 +205,6 @@ pub struct Studio {
     /// The pointer is over the World's picture, whether or not there is one
     /// to draw.
     over_level: bool,
-    show_open_package: bool,
     palette: palette::PaletteUi,
     /// The menu a serve capture asked to see open, by its title.
     pub(crate) want_menu: Option<&'static str>,
@@ -372,8 +371,7 @@ impl Studio {
         use crate::play::need::{self, Need};
         use crate::play::pair::Request;
         match fix {
-            Fix::OpenSource => self.open_source_dialog(actions),
-            Fix::OpenFolder => self.open_folder_dialog(actions),
+            Fix::OpenSource | Fix::OpenFolder => self.level_picker.ask(4),
             Fix::ShowLevels => actions.push(Action::ShowHome),
             Fix::CheckProblems => actions.push(Action::RefreshProblems(None)),
             Fix::NewPlaylist => actions.push(Action::NewHopper),
@@ -398,7 +396,7 @@ impl Studio {
             previous_scope: None,
             popup_was_open: false,
             restart_scroll: Default::default(),
-            light_map_sweep: None,
+            light_view: Default::default(),
             more_asked: toolbar::Asked::default(),
             pieces: Default::default(),
             native_menu: false,
@@ -407,7 +405,6 @@ impl Studio {
             fonts,
             viewport: ViewportView::new(),
             over_level: false,
-            show_open_package: false,
             palette: Default::default(),
             want_menu: None,
             show_drawer: None,
@@ -692,7 +689,7 @@ impl Studio {
         // clear it: an open peek closes when it moves to another row.
         app.frame.hovered_before = app.frame.hovered.clone();
         let bar_span = span("ui.bar");
-        let top = self.chrome(ui, app, gpu, &mut actions);
+        let top = self.chrome(ui, app, &mut actions);
         // The page picks the device when it is drawn.
         if app.device_build.open_target.is_some() {
             screens::devices::open(app);
@@ -729,7 +726,7 @@ impl Studio {
         // Make's script runs tick with its page shut; the tools draw on
         // their pages (`tool_pages`).
         screens::maker::tick(app);
-        self.modals(ui, app, &mut actions);
+        self.modals(ui, app, &mut actions, gpu);
         about::window(ui, app, &self.fonts);
         rebuild::compare(ui, app, &mut self.rebuild, gpu);
         self.popup_was_open = ui.is_popup_open_with_flags("", dear_imgui_rs::PopupQueryFlags::ANY_POPUP);
@@ -1179,15 +1176,14 @@ impl Studio {
                 C::CommandBar => {
                     if app.pending().is_none()
                         && app.edits.picker.is_none()
-                        && !ui.is_popup_open(OPEN_PACKAGE)
+                        && !ui.is_popup_open(OPEN_DIALOG)
                     {
                         self.palette.open();
                         return;
                     }
                 }
                 C::CheatSheet => interact::toggle_sheet(app),
-                C::OpenSource => self.request_open(),
-                C::Row("new-map") => self.request_new(),
+                C::OpenSource => self.level_picker.ask(0),
                 C::Save => {
                     // The page in front's save, as File > Save runs it
                     // (`App::save_action`): never a document behind it.
@@ -1417,24 +1413,6 @@ impl Studio {
         }
     }
 
-    fn open_source_dialog(&self, actions: &mut Vec<Action>) {
-        if self.dialogs {
-            open_source_dialog(actions);
-        }
-    }
-
-    fn open_folder_dialog(&self, actions: &mut Vec<Action>) {
-        if !self.dialogs {
-            return;
-        }
-        if let Some(p) = crate::ui::file_dialog::FileDialog::new()
-            .set_title("Open a folder of maps")
-            .pick_folder()
-        {
-            actions.push(Action::OpenSource(p));
-        }
-    }
-
     fn save_path_dialog(&self, app: &App) -> Option<PathBuf> {
         if !self.dialogs {
             return None;
@@ -1581,7 +1559,7 @@ impl Studio {
         }
     }
 
-    fn modals(&mut self, ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
+    fn modals(&mut self, ui: &Ui, app: &mut App, actions: &mut Vec<Action>, gpu: &mut Gpu<'_>) {
         mesh_ask::draw(ui, app);
         playlist_table::draw(ui, app);
         string_ids::draw(ui, app, &mut self.string_ids, actions);
@@ -1701,55 +1679,13 @@ impl Studio {
 
         package_dialogs::picker_dialog(ui, app, actions);
         new_tag::modal(ui, app, actions);
-        new_map_dialog::modal(ui, app, actions);
+        new_map_dialog::modal(ui, app, actions, &mut self.map_list, gpu);
         xbox_dialog::modal(ui, app, &mut self.problems);
         bring::draw(ui, app);
         self.tag_action_dialogs(ui, app, actions);
         dialog_sync::close_stale(ui, app);
 
-        // Open package.
-        let asked = app.dialogs.take_want("open-package");
-        let requested = std::mem::take(&mut self.show_open_package);
-        let mut want = asked.unwrap_or(requested || ui.is_popup_open(OPEN_PACKAGE));
-        // Each row names its kind. The local
-        // packages search opens as documents (`package:<id>`), and the map
-        // packages made for the open scenario, which need one open.
-        crate::ui::kit::dialog::Dialog::new(OPEN_PACKAGE).lead("Open a local package or one made for this scenario.").show(ui, &mut want, |d| {
-            let locals = app.local_packages();
-            let mut rows = locals.iter().map(|(id, name)| (id.to_owned(), name.to_owned(), true)).collect::<Vec<_>>();
-            if app.session.is_open() {
-                rows.extend(app.session.packages().iter().map(|p| (p.dir_name().to_owned(), p.manifest.display_name().to_string(), false)));
-            }
-            let mut selected = d.selection(rows.len());
-            d.body(|| {
-                d.list("##package-list", rows.len(), false, || {
-                    for (i, (id, name, local)) in rows.iter().enumerate() {
-                        let prefix = if *local { "open-local-package" } else { "open-package" };
-                        let key = format!("{prefix}-{id}");
-                        let title = if name.is_empty() { id } else { name };
-                        let row = crate::ui::kit::row::Row::new(&key, title).icon(crate::ui::kit::icon::Icon::Package)
-                            .note(if *local { "Local" } else { "Scenario" }).does("Opens this package");
-                        if d.pick(row, i == selected) {
-                            selected = i;
-                        }
-                    }
-                });
-                if rows.is_empty() {
-                    words::wrapped(ui, "No packages here. Make one on the Packages page.");
-                }
-            });
-            d.select(selected);
-            let off = rows.is_empty().then_some("Choose a package first");
-            match d.action("open-package", "Open", false, off) {
-                Some(true) => {
-                    let (id, _, local) = &rows[selected];
-                    actions.push(if *local { Action::OpenAsset { asset: format!("package:{id}"), map: None } } else { Action::OpenPackage(id.clone()) });
-                    true
-                }
-                picked => picked.is_some(),
-            }
-        });
-        app.dialogs.show("open-package", want);
+        chain_row::maps_popup(ui, app, &mut self.level_picker, &mut self.map_list, gpu);
     }
 }
 
@@ -1802,16 +1738,6 @@ fn note_hand(ui: &Ui, app: &mut App) {
 
 fn map_is_visible(app: &App) -> bool {
     app.session.is_open() || app.session.reference().is_some()
-}
-
-fn open_source_dialog(actions: &mut Vec<Action>) {
-    if let Some(path) = crate::ui::file_dialog::FileDialog::new()
-        .set_title("Open a disc image or map")
-        .add_filter("Disc image or map", &["iso", "xiso", "map"])
-        .pick_file()
-    {
-        actions.push(Action::OpenSource(path));
-    }
 }
 
 fn placement_filter(ui: &Ui, app: &mut App) {
@@ -1927,6 +1853,9 @@ mod package_dialog_tests {
         let _ = app.dialog_set("open-package", true, &serde_json::Value::Null, true);
         h.capture(&mut app, 3).unwrap();
         h.step(&mut app, &Step::Click("Review###open-local-package-review".into(), Button::Left)).unwrap();
+        h.capture(&mut app, 2).unwrap();
+        assert!(app.package_document.id().is_none());
+        h.step(&mut app, &Step::Click("###open-selection-ok".into(), Button::Left)).unwrap();
         h.capture(&mut app, 2).unwrap();
         assert_eq!(app.package_document.id(), Some("review"));
     }

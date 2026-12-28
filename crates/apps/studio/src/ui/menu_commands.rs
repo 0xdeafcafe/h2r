@@ -66,17 +66,17 @@ impl Studio {
             return off;
         }
         match item {
-            OpenSource | OpenFolder | ExportMap | ExportXbox | ExportHud | ImportPng | ExportPng | ExportPlaylist
+            ExportMap | ExportXbox | ExportHud | ImportPng | ExportPng | ExportPlaylist
             | ImportMesh | ImportWav | ImportModel | ReplaceStructure | ExportStructure
                 if !self.dialogs => Some("Open an ick window to choose files"),
             OpenSource | OpenFolder | ImportWav | ImportModel => None,
-            ExportMap => (!app.session.is_open()).then_some("Open a scenario first"),
+            ExportMap => (!app.session.is_open()).then_some("Open a level first"),
             ExportXbox => app.xbox_export_off(),
             ShareMap => app.share_map_off(),
             BringBackMap => app.bring_back_off(),
             // Local packages open with no scenario; its own are listed when one is.
             OpenPackage => None,
-            CloseScenario => (!app.tabs().iter().any(|t| t.doc == Doc::Map)).then_some("Open a scenario first"),
+            CloseScenario => (!app.tabs().iter().any(|t| t.doc == Doc::Map)).then_some("Open a level first"),
             ImportMesh => app.import_mesh_off(),
             ReplaceStructure => app.replace_structure_off(),
             ExportStructure => app.export_structure_off(),
@@ -86,7 +86,7 @@ impl Studio {
             ExportPng => (!screens::picture::is_open(app, false)).then_some("Open a picture"),
             ExportPlaylist if app.surface() != Surface::Playlists => Some("Switch to Playlists"),
             ExportPlaylist => (!app.hoppers.is_open()).then_some("Open a playlist first"),
-            AimSelect => (!crate::play::Play::can_aim_select(app)).then_some("Wait for a live view of the open scenario"),
+            AimSelect => (!crate::play::Play::can_aim_select(app)).then_some("Wait for a live view of the open level"),
             Play => Request::Play.refusal(&self.play.play.displayed_link(app)),
             Stop => Request::Stop.refusal(&self.play.play.displayed_link(app)),
             Edit => Request::Edit(!self.play.play.live_edits).refusal(&self.play.play.displayed_link(app)),
@@ -103,7 +103,7 @@ impl Studio {
             }
             // The held editor game can step without a session pause.
             Step => self.play.play.step_route(app, app.pairing.inspect.step_ticks()).refusal(),
-            Blockout => (!app.session.is_open()).then_some("Open a scenario first"),
+            Blockout => (!app.session.is_open()).then_some("Open a level first"),
             LightLens => (!app.surface().is_map()).then_some("Switch to World"),
             FoldPanes | LockLayout => None,
             ResetLayout => app.frame.panel.locked
@@ -147,11 +147,10 @@ impl Studio {
                 let _ = app.dialog_set("about", true, &serde_json::Value::Null, true);
             }
             NewMap => {
-                app.dialogs.new_map = Some(Default::default());
+                app.dialogs.new_map.get_or_insert_default();
             }
-            NewAsset => app.new_asset.form.open = true,
-            OpenSource => self.open_source_dialog(actions),
-            OpenFolder => self.open_folder_dialog(actions),
+            NewAsset => app.dialogs.new_map.get_or_insert_default().route = 2,
+            OpenSource | OpenFolder => self.level_picker.ask(4),
             ExportMap => self.save_map_dialog(app, actions),
             ExportXbox => app.ask_xbox_export(),
             ShareMap => app.run_share_map(),
@@ -160,7 +159,7 @@ impl Studio {
             // (docs/apps/studio/frame.md, "Pages and focus"). Its edits are
             // asked about first.
             CloseScenario => actions.push(Action::CloseDoc(Doc::Map)),
-            OpenPackage => self.show_open_package = true,
+            OpenPackage => self.level_picker.ask(2),
             DeviceBuilds => screens::devices::open(app),
             ExportHud => actions.extend(file_dialog::hud_map(app).map(Action::HudSaveAs)),
             ImportMesh | ReplaceStructure | ExportStructure => structure_command(app, self.dialogs, item),
