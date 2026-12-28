@@ -393,7 +393,7 @@ pub(super) struct Lay {
     /// A press on another material, until that is laid out.
     met: Option<(Met, bool)>,
     /// The current press on the model is the second of a double click.
-    model_double: bool,
+    model_double: Option<u32>,
     model_box: Option<([f32; 2], bool)>,
     /// What the pointer is on, as the last frame found it, and as this one
     /// does so far.
@@ -484,7 +484,7 @@ impl Default for Lay {
             picked: None,
             count: 0,
             met: None,
-            model_double: false,
+            model_double: None,
             model_box: None,
             lit: None,
             next: None,
@@ -645,10 +645,14 @@ impl Lay {
     /// press on nothing lets go, unless it `adds`.
     pub(super) fn model_click(&mut self, ui: &Ui, hit: &crate::ui::kit::stage::StageHit) -> Option<([f32; 2], bool)> {
         if hit.touch.pressed {
-            self.model_double = hit.touch.hovered && ui.is_mouse_double_clicked(MouseButton::Left);
+            self.model_double = (hit.touch.hovered && ui.is_mouse_double_clicked(MouseButton::Left))
+                .then_some(hit.touch.id);
         }
         if !hit.touch.held {
-            let double = std::mem::take(&mut self.model_double);
+            let double = self.model_double == Some(hit.touch.id);
+            if double {
+                self.model_double = None;
+            }
             return hit.at.map(|at| (at, double));
         }
         None

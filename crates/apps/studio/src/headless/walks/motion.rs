@@ -927,6 +927,8 @@ fn lip_sync_keys_the_brows_and_blinks_without_changing_the_mouth() -> Result<()>
             let original = original.as_ref().context("missing original mouth")?;
             ensure!(s.take == original.take && s.curve == original.curve, "the face edits changed the saved mouth");
             ensure!(s.sheet.face_keys(Brows) == brows && s.sheet.face_keys(Blinks) == blinks, "the facial keys did not reopen");
+            w.click("pane-lips-lines>##lines-filter")?;
+            w.click("###lines-filter-everyone")?;
             Ok(())
         });
         w.step("curves", |w| {

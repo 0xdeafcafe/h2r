@@ -1374,10 +1374,15 @@ fn wrap(w: &mut Walk<'_>, id: TagId) -> Result<()> {
 }
 
 fn pick_wrap_piece(w: &mut Walk<'_>) -> Result<()> {
-    let (pane, card) = w.h.scene.items.iter().find(|item| item.label.contains("###lay-piece-"))
-        .map(|item| (item.window.clone(), item.label.clone())).context("no UV piece cards")?;
-    w.reveal(&pane, &card)?;
-    w.click(&format!("{pane}>{card}"))
+    let card = w.h.scene.items.iter().find(|item| {
+        item.label.contains("###lay-piece-") && w.h.scene.windows.iter().any(|win| {
+            let [x, y] = center(item.rect);
+            (item.window == win.name || item.window.starts_with(&format!("{}/", win.name)))
+                && (win.inner[0]..=win.inner[2]).contains(&x)
+                && (win.inner[1]..=win.inner[3]).contains(&y)
+        })
+    }).context("no visible UV piece card")?;
+    w.click(&point(center(card.rect)))
 }
 
 #[test]
