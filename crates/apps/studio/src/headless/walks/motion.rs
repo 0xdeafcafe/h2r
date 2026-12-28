@@ -461,7 +461,9 @@ fn animation_keys_a_wheel_and_reopens_the_clip() -> Result<()> {
                 .position(|node| node.name.as_ref().is_some_and(|name| name.eq_ignore_ascii_case(query)))
                 .context("no front left suspension in the Warthog graph")?;
             joint = Some((bone, query));
-            pick_bone(w, "clip", bone, query)?;
+            w.shortcut(Key::Semicolon, false)?;
+            w.input(Step::Type(query.into()))?;
+            w.click(&format!("##clip-bones>###clip-bone-{bone}"))?;
             ensure!(w.app.anim.bench.lead == Some(bone), "the bone did not take the pick");
             rest_pointer(w)
         });
