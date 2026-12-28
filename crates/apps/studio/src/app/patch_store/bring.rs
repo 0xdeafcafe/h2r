@@ -445,6 +445,11 @@ impl App {
             list.push(patch);
             Ok(())
         })?;
+        if preview.patch.new.is_some()
+            && let Err(why) = self.open_new_copy(&preview.package, &preview.patch.id)
+        {
+            self.notice(format!("{} is in the package, and in the level once it is opened again: {why}", preview.patch.tag));
+        }
         // One the level can place is placed from here on, with no reopening.
         if self.kept_in_package()
             && let Some(map) = self.session.map_name().map(str::to_owned)

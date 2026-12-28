@@ -74,6 +74,20 @@ impl TagDoc {
     /// Put a copy of `like`, as the disc has it, in the document as `path`,
     /// with the id `id`, which no tag has. One undo step.
     pub fn copy_tag(&mut self, like: TagId, id: TagId, path: &str, filed: bool) -> Result<(), String> {
+        let step = self.put_copy(like, id, path, filed)?;
+        self.push_step(id, step);
+        Ok(())
+    }
+
+    /// Put the copy of `like` a package was just given in the open document,
+    /// as opening the map again would. It is the package's, so there is no
+    /// step to undo here, and what is not saved stays as it is.
+    pub fn copy_packaged(&mut self, like: TagId, id: TagId, path: &str) -> Result<(), String> {
+        self.put_copy(like, id, path, true).map(drop)
+    }
+
+    /// Lay the copy and list it: the step that made it.
+    fn put_copy(&mut self, like: TagId, id: TagId, path: &str, filed: bool) -> Result<Step, String> {
         if let Some(why) = self.copying_refusal(like) {
             return Err(why);
         }
@@ -99,11 +113,10 @@ impl TagDoc {
             ..Step::default()
         };
         self.changed_tag_step(id, &step);
-        self.push_step(id, step);
         self.sealed = true;
         self.rev += 1;
         self.shape_rev += 1;
-        Ok(())
+        Ok(step)
     }
 
     /// Why `like` can't be copied.
