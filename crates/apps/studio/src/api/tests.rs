@@ -6688,6 +6688,30 @@ fn a_program_cannot_turn_on_unverified_geometry_writes() {
     assert!(!app.modeling.allow_unverified);
 }
 
+/// A provider's method stands over the table's of the same name, which is how
+/// a planned one is built. Two that are both built hide one of them.
+#[test]
+fn no_two_tools_answer_the_same_method() {
+    // `tag_io` answers `tag.list` with all the table's has and more.
+    const OVER: [&str; 1] = [m::TAG_LIST];
+    let api = Api::new();
+    let mut seen: Vec<&str> = METHODS.iter().filter(|d| d.planned.is_none() && !OVER.contains(&d.name)).map(|d| d.name).collect();
+    let mut twice = Vec::new();
+    for provider in &api.providers {
+        for d in provider.methods() {
+            if seen.contains(&d.name) {
+                twice.push(d.name);
+            }
+            seen.push(d.name);
+        }
+    }
+    assert!(twice.is_empty(), "defined twice: {twice:?}");
+    // The Browser's rows, and the new assets, each by its own name.
+    let shape = |name: &str| api.methods().into_iter().find(|d| d.name == name).unwrap().result;
+    assert!(shape(m::ASSET_LIST).contains("rows"));
+    assert!(shape("asset.documents").contains("assets"));
+}
+
 #[test]
 fn use_for_lower_lods_is_for_model_sections() {
     let t = Temp::new("geometry-lods");

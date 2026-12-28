@@ -472,7 +472,7 @@ features = [
   { name = "Sounds and effects", is = "The engine, the shot, the dust, from the game or from a file", at = "New asset > Sounds and effects", browser = "no", api = "asset.attachment.file" },
   { name = "What is missing", is = "Lists it and mends what can be mended", at = "New asset", browser = "no", api = "asset.mend, asset.compile" },
   { name = "Try it in the level", is = "Stands it in the open level, to drive or to fire", at = "New asset > Try it", browser = "no", api = "asset.try, asset.drop" },
-  { name = "Your things", is = "What you made, half made too, and where each is used", at = "Library > Yours", browser = "no", api = "asset.list, asset.where_used, asset.open, asset.save" },
+  { name = "Your things", is = "What you made, half made too, and where each is used", at = "Library > Yours", browser = "no", api = "asset.documents, asset.where_used, asset.open, asset.save" },
 ]
 
 [[editor]]

@@ -1,5 +1,5 @@
 //! `asset.new` for a vehicle, a weapon or a skybox, and what its pages do:
-//! `asset.list`, `asset.open`, `asset.state`, `asset.set`, `asset.step`,
+//! `asset.documents`, `asset.open`, `asset.state`, `asset.set`, `asset.step`,
 //! `asset.mend`, the concept, the model and the marks
 //! (docs/apps/studio/new-asset-flow.md). Every method runs what the page's
 //! button runs, and is one undo step of the asset's tab.
@@ -25,7 +25,7 @@ const STATE: &str = r#"{"id":"integer","package":"string","name":"string","kind"
 
 const METHODS: &[MethodDef] = &[
     def(
-        "asset.list",
+        "asset.documents",
         "The assets of the local packages (File > New > Asset): a vehicle, weapon or skybox each with its package, name and kind, whether it is open (`id`), and why one does not read",
         "{}",
         r#"{"assets":"[{package,name,kind,id,why}]"}"#,
@@ -253,7 +253,7 @@ fn hurt(word: &str) -> Result<Hurt, agent_proto::RpcError> {
 
 fn run(app: &mut App, method: &str, p: &P) -> Reply {
     match method {
-        "asset.list" => return Ok(list(app)),
+        "asset.documents" => return Ok(list(app)),
         "asset.open" => {
             let id = app.asset_open(p.str("package")?, p.str("name")?).map_err(no)?;
             return state(app, id);

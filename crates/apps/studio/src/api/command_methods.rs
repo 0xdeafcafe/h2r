@@ -29,7 +29,7 @@ pub(crate) fn is_action(method: &MethodDef) -> bool {
             | agent_proto::memory_forensics::GPU | agent_proto::memory_forensics::DIFF
             | agent_proto::memory_forensics::POSTMORTEM
             | m::GET_STARTED_READ | m::GUIDE_READ | m::GAMES_LIST | m::SOURCE_MAPS | m::CONTENT_SOURCES | m::CONTENT_LIST | m::DOC_LIST | m::DOC_DIFF | m::SHELL_TABS
-            | m::ASSET_LIST | m::ASSET_LINKS | m::PROJECT_LIST | m::PROJECT_READ
+            | m::ASSET_LIST | "asset.documents" | m::ASSET_LINKS | m::PROJECT_LIST | m::PROJECT_READ
             | m::PACKAGE_LIST | m::PACKAGE_READ | m::PACKAGE_SHARE_CHECK | m::PACKAGE_SHARED | m::PACKAGE_DIFF | m::PACKAGE_STACK | m::EDITS_LIST
             | m::CHANGE_LIST | m::CHANGE_READ | m::CHANGE_ROWS | m::CHANGE_DISC | m::CHANGE_DURING_PLAY
             | m::PROBLEMS_LIST | m::WORKSPACE_STATUS | m::NODE_RESOLVE | m::NODE_LINKS | m::NODE_REACH | m::NODE_PEEK | m::NODE_COLUMN | m::LIBRARY_LIST | m::LIBRARY_OBJECT | m::BENCH_LIVE | m::BENCH_TIMELINE | m::CHAIN_GET | m::PATCHES_LIST | m::PATCHES_PICKER | m::PATCHES_RECEIPT | m::STAGE_STATUS
