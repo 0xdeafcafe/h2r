@@ -11,7 +11,7 @@ use geometry_edit::mesh_edit::{Affine, FaceId, Mesh, MeshOp};
 use geometry_edit::{DEFAULT_LOD_RATIOS, WriteClass};
 use map::TagId;
 
-use super::super::parts::{property, short, thousands, words_in};
+use super::super::parts::{action_buttons, property, short, thousands, words_in};
 use super::super::{Bench, Desk, Facts};
 use super::ops::{self, Look, Op, Slot};
 use super::{Now, Shape, act, step};
@@ -313,11 +313,8 @@ impl Shape {
                 Button::new("shape-unwrap", "Unwrap", Op::Unwrap.does()).off(off),
                 Button::new("shape-open-wrap", "Open the wrap", "Goes to Wrap, where the picture is flat and the faces are moved on it. 4"),
             ];
-            let sizes = buttons.map(|button| [button.natural(ui), size::button()]);
-            layout::flow(ui, width, [space::FIELD; 2], &sizes, |n, area| {
-                if buttons[n].width(area.width()).show(ui) {
-                    if n == 0 { again = true; } else { open = true; }
-                }
+            action_buttons(ui, width, space::FIELD, buttons, |n| {
+                if n == 0 { again = true; } else { open = true; }
             });
         });
         if again {
