@@ -45,8 +45,8 @@ const SHOWS: [(&str, &str); 2] = [
     ("Set up", "How the voice stands, and what it needs to say new lines (2)"),
 ];
 const FILTER: &str = "##voice-filter-list";
-const FIND_W: f32 = 200.0;
-const STOP_W: f32 = 72.0;
+const FIND_W: f32 = size::LEFT.1[0];
+const STOP_W: f32 = size::VALUE_ROW_NUMBER;
 /// The room at the page's sides.
 const MARGIN: f32 = 2.0 * space::EDGE;
 

@@ -17,19 +17,20 @@ use crate::app::voice_takes::{Lips, SPOKEN, engine_of};
 use crate::app::voices::Pane as Shows;
 use crate::app::{Action, Doc};
 use crate::theme;
+use crate::ui::kit::layout::{self, Pad};
 use crate::ui::kit::button::{Button, check};
 use crate::ui::kit::field::{Combo, Shown, TextField};
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::tips::Tip;
 use crate::ui::kit::tokens::{size, space};
-use crate::ui::kit::touch::{end_at, scroll};
+use crate::ui::kit::touch::{scroll};
 use crate::ui::screens::model::parts::{Names, Picking, property, words_in};
 use crate::ui::screens::parts::{opens, thumbnail};
 use crate::ui::shell::Cx;
 use crate::voice::dataset::{leaf, norm};
 use crate::voice::Engine;
 
-const FACE_H: f32 = 150.0;
+const FACE_H: f32 = size::LIST_SIDE_MIN;
 /// How many of a voice's lines are asked whose face says them.
 const ASKED: usize = 8;
 /// Frames what is set about a voice holds before its file is read again.
@@ -165,17 +166,19 @@ impl Side {
                 return;
             }
         };
-        let [x, y] = ui.cursor_screen_pos();
-        let w = ui.content_region_avail()[0];
-        ui.set_cursor_screen_pos([x + space::EDGE, y + space::EDGE]);
-        let name = cx.app.voice_name(voice).unwrap_or_default();
-        let tip = Tip::new(&name, "Plays the first real line of the voice").picture(Some(picture));
-        if thumbnail(ui, "voice-face", &tip, Some(picture), pixels, [w - 2.0 * space::EDGE, FACE_H])
-            && let Some(first) = cx.app.voice_real_lines(voice).first().map(|l| Pick::Real(l.tag.clone()))
-        {
-            ears.press(cx.app, voice, Sound::Line(first));
-        }
-        end_at(ui, [x, y + FACE_H + 2.0 * space::EDGE]);
+        layout::column(ui, |column| {
+            column.inset(Pad::all(space::EDGE), |inner| {
+                inner.band(FACE_H, |area| {
+                    let name = cx.app.voice_name(voice).unwrap_or_default();
+                    let tip = Tip::new(&name, "Plays the first real line of the voice").picture(Some(picture));
+                    if thumbnail(ui, "voice-face", &tip, Some(picture), pixels, area.size())
+                        && let Some(first) = cx.app.voice_real_lines(voice).first().map(|l| Pick::Real(l.tag.clone()))
+                    {
+                        ears.press(cx.app, voice, Sound::Line(first));
+                    }
+                });
+            });
+        });
     }
 
     /// The new line.
@@ -370,11 +373,15 @@ impl Side {
             facts.push(("Length", "How long it is", secs(ms)));
         }
         if !loud.is_empty() {
-            let [x, y] = ui.cursor_screen_pos();
-            let w = ui.content_region_avail()[0];
             let along = ms.and_then(|ms| ears.along(cx.app, &Sound::Line(pick.clone()), ms));
-            wave(&theme::paint(), [x + space::EDGE, y + space::ICON], [x + w - space::EDGE, y + space::ICON + size::WAVE_TRACK], &loud, along);
-            end_at(ui, [x, y + size::WAVE_TRACK + 2.0 * space::ICON]);
+            layout::column(ui, |column| {
+                column.inset(Pad::sides(space::EDGE, space::ICON), |inner| {
+                    inner.band(size::WAVE_TRACK, |area| {
+                        let (from, to) = area.corners();
+                        wave(&theme::paint(), from, to, &loud, along);
+                    });
+                });
+            });
         }
         for (n, (name, does, value)) in facts.iter().enumerate() {
             let tip = Tip::new(name, does).note(value);
@@ -382,13 +389,11 @@ impl Side {
                 Shown::new(&format!("voice-fact-{n}"), tip, value, w).show(ui);
             });
         }
-        let [x, y] = ui.cursor_screen_pos();
-        ui.set_cursor_screen_pos([x + space::EDGE, y + space::WORD]);
         let (words, does) = match pick {
             Pick::Real(_) => ("Say the new line like this", "The new line copies the way this one is said"),
             _ => ("Open it again", "Shows it as the new line, to say again or to keep"),
         };
-        if Button::new("voice-picked-act", words, does).show(ui) {
+        if side_action(ui, Button::new("voice-picked-act", words, does)) {
             match pick {
                 Pick::Real(tag) => {
                     if let Some(d) = draft_mut(cx.app, voice) {
@@ -399,7 +404,6 @@ impl Side {
                 _ => lines.open(cx.app, voice, pick, ears),
             }
         }
-        end_at(ui, [x, y + space::WORD + size::BUTTON + MARGIN]);
     }
 }
 
@@ -495,12 +499,17 @@ fn stays(cx: &mut Cx<'_, '_>, voice: &str, their: &str) {
     }
     let dir = cx.app.voice_dir(voice);
     let off = (!dir.is_dir()).then_some("There is nothing yet");
-    let [x, y] = ui.cursor_screen_pos();
-    ui.set_cursor_screen_pos([x + space::EDGE, y + space::WORD]);
-    if Button::new("voice-finder", host_shell::words::show_in_manager(), "Shows its folder").off(off).show(ui) {
+    if side_action(ui, Button::new("voice-finder", host_shell::words::show_in_manager(), "Shows its folder").off(off)) {
         cx.actions.push(Action::RevealPath(dir.display().to_string()));
     }
-    end_at(ui, [x, y + space::WORD + size::BUTTON + MARGIN]);
+}
+
+fn side_action(ui: &Ui, button: Button<'_>) -> bool {
+    layout::column(ui, |column| {
+        column.inset(Pad { top: space::WORD, bottom: MARGIN, ..Pad::sides(space::EDGE, 0.0) }, |inner| {
+            inner.put(|_| button.show(ui))
+        })
+    })
 }
 
 #[cfg(test)]
