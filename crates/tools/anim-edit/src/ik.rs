@@ -71,6 +71,23 @@ pub fn default_pole(world: &[([f32; 4], [f32; 3])], l: Limb) -> [f32; 3] {
     add(b, scale(out, len(sub(b, a)).max(0.05)))
 }
 
+/// The angle inside `l`'s elbow or knee, in degrees: 180 is a straight limb.
+/// None for a limb of zero-length bones.
+pub fn bend(world: &[([f32; 4], [f32; 3])], l: Limb) -> Option<f32> {
+    let [a, b, c] = [l.upper, l.lower, l.end].map(|n| world[n].1);
+    Some(dot(norm(sub(a, b))?, norm(sub(c, b))?).clamp(-1.0, 1.0).acos().to_degrees())
+}
+
+/// Where `l`'s end goes for its elbow or knee to bend to `degrees`: nearer
+/// its root or further, on the line they are on.
+pub fn bent_to(world: &[([f32; 4], [f32; 3])], l: Limb, degrees: f32) -> Option<[f32; 3]> {
+    let [a, b, c] = [l.upper, l.lower, l.end].map(|n| world[n].1);
+    let (upper, lower) = (len(sub(b, a)), len(sub(c, b)));
+    let far = upper * upper + lower * lower - 2.0 * upper * lower * degrees.to_radians().cos();
+    let line = norm(sub(c, a)).or_else(|| norm(sub(b, a)))?;
+    Some(add(a, scale(line, far.max(0.0).sqrt())))
+}
+
 /// The local rotations of `l`'s upper and lower bones that put its end
 /// at `target`, its elbow or knee bent toward `pole` (both model space).
 /// A target out of reach stretches the limb straight toward it. None for
@@ -264,3 +281,23 @@ mod tests {
         assert!((neck_turn.to_degrees() - 27.0).abs() < 0.5, "the neck takes 30 %: {}", neck_turn.to_degrees());
     }
 }
+#[cfg(test)]
+mod bend_tests {
+    use super::*;
+
+    #[test]
+    fn a_limb_bends_to_the_angle_asked_for() {
+        let nodes: Vec<Node> = [-1, 0, 1].map(|parent| Node { name: None, parent }).into();
+        let mut local = vec![(IDENTITY, [0.0, 0.0, 1.0]), (IDENTITY, [1.0, 0.0, 0.0]), (IDENTITY, [0.6, 0.0, -0.4])];
+        let l = Limb { upper: 0, lower: 1, end: 2 };
+        for degrees in [35.0, 90.0, 140.0, 175.0] {
+            let now = world(&nodes, &local);
+            let (to, pole) = (bent_to(&now, l, degrees).unwrap(), default_pole(&now, l));
+            let (upper, lower) = solve(&nodes, &local, l, to, pole).unwrap();
+            (local[0].0, local[1].0) = (upper, lower);
+            let is = bend(&world(&nodes, &local), l).unwrap();
+            assert!((is - degrees).abs() < 0.5, "{is} is not {degrees}");
+        }
+    }
+}
+
