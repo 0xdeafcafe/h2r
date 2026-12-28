@@ -41,9 +41,8 @@ pub(super) struct Room {
     pub tabs: bool,
 }
 
-/// Before and Now, and a bar's row.
+/// Before and Now.
 const SIDES: f32 = 28.0;
-const ROW: f32 = 22.0;
 /// A bar's name before it, itself, and its number after it.
 const NAME_W: f32 = 48.0;
 const BAR: f32 = 12.0;
@@ -562,7 +561,7 @@ impl Bar<'_> {
         let mut to = None;
         let mut paint = Some(paint);
         let parts = [Len::Is(NAME_W), Len::REST, Len::Is(NUMBER_W)];
-        cells(ui, [wide, ROW], &parts, space::WORD, |n, cell| match n {
+        cells(ui, [wide, size::PROPERTY], &parts, space::WORD, |n, cell| match n {
             0 => name_at_right(ui, cell, self.tip.name),
             1 => {
                 if let Some(paint) = paint.take() {
@@ -590,7 +589,7 @@ impl Bar<'_> {
         let long = area.width();
         let dl = theme::paint();
         let tip = self.tip.key(Bound::Own("Left, Right, with Shift further"));
-        let on = tight(ui, || touch(ui, &format!("##colour-{}", self.id), [long, ROW], &tip));
+        let on = tight(ui, || touch(ui, &format!("##colour-{}", self.id), [long, size::PROPERTY], &tip));
         coloured(&on);
         let mut to = None;
         if acts() {
@@ -610,7 +609,7 @@ impl Bar<'_> {
         if on.hovered || on.held {
             ui.set_mouse_cursor(Some(MouseCursor::ResizeEW));
         }
-        let top = on.min[1] + (ROW - BAR) * 0.5;
+        let top = on.min[1] + (size::PROPERTY - BAR) * 0.5;
         let (a, b) = ([on.min[0], top], [on.max[0], top + BAR]);
         paint(&dl, a, b);
         line(&dl, a, b, on.ease(t::FIELD_LINE, t::TEXT, t::ACCENT));
