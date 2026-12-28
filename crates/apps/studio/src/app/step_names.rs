@@ -16,7 +16,6 @@ use forge_doc::{Edit, EntryOp, Forge, ForgeDoc, Placement};
 use hopper_edit::model::EditHopper;
 use jma::camera_track::Point;
 use map::TagId;
-use shader_edit::graph::Graph;
 
 use super::assets::camera_track;
 use super::edit_owner::{EditOwner, capital};
@@ -24,7 +23,7 @@ use super::map_undo::of_the_sky;
 use super::{Action, App, Doc, ToolKind, playlist_edit};
 
 pub use super::step_words::LISTED;
-use super::step_words::text_change;
+use super::step_words::{graph_change, some, text_change};
 
 /// A step's number on the map's counter, and its name.
 type Numbered<'a> = (u64, Cow<'a, str>);
@@ -314,11 +313,6 @@ fn spoken(label: &str) -> Cow<'_, str> {
     out.into()
 }
 
-/// `n` of `one`, in words: "a node", "3 nodes".
-fn some(n: usize, one: &str) -> String {
-    if n == 1 { format!("a {one}") } else { format!("{n} {one}s") }
-}
-
 fn points_change(before: &[Point], after: &[Point]) -> String {
     if after.len() > before.len() {
         return format!("add {}", some(after.len() - before.len(), "point"));
@@ -337,29 +331,6 @@ fn points_change(before: &[Point], after: &[Point]) -> String {
 
 fn playlists_change(before: &[EditHopper], after: &[EditHopper]) -> String {
     playlist_edit::playlist_change(before, after).map_or_else(|| "a step past the save".to_owned(), |(_, what)| what)
-}
-
-fn graph_change(before: &Graph, after: &Graph) -> String {
-    let missing = |of: &Graph, from: &Graph| -> Vec<String> {
-        let gone = of.nodes.iter().filter(|n| !from.nodes.iter().any(|m| m.id == n.id));
-        gone.map(|n| n.title().to_owned()).collect()
-    };
-    match (&missing(after, before)[..], &missing(before, after)[..]) {
-        ([one], _) => return format!("add {one}"),
-        ([], [one]) => return format!("remove {one}"),
-        ([], []) => {}
-        ([], many) => return format!("remove {}", some(many.len(), "node")),
-        (many, _) => return format!("add {}", some(many.len(), "node")),
-    }
-    let changed: Vec<_> = after.nodes.iter().filter_map(|n| before.nodes.iter().find(|m| m.id == n.id && *m != n).map(|m| (m, n))).collect();
-    let moved = changed.iter().all(|(m, n)| m.at != n.at && m.kind == n.kind && m.values == n.values && m.name == n.name && m.off == n.off);
-    match (&changed[..], after.wires.len().cmp(&before.wires.len())) {
-        ([(_, one)], _) => format!("{} {}", if moved { "move" } else { "change" }, one.title()),
-        ([], std::cmp::Ordering::Greater) => "connect two nodes".to_owned(),
-        ([], std::cmp::Ordering::Less) => "take a wire away".to_owned(),
-        ([], _) => "change the material".to_owned(),
-        (many, _) => format!("{} {}", if moved { "move" } else { "change" }, some(many.len(), "node")),
-    }
 }
 
 /// A skull by its key: `black_eye` is Black eye.

@@ -306,7 +306,9 @@ impl Material {
                     self.graph_as_form = false;
                     let source = (cx.app.art_map(), id);
                     let graph = cx.app.shader_graphs.all().iter().rev().find(|g| g.source.as_ref() == Some(&source));
-                    let action = graph.map_or(Action::Material(MaterialAction::MakeGraph(id)), |g| Action::OpenDoc(Doc::Material(g.id)));
+                    let action = graph.map_or(Action::Material(MaterialAction::MakeGraph(id)), |g| {
+                        Action::Go(crate::app::shell::Dest::Key(format!("material:{}", g.id)))
+                    });
                     cx.actions.push(action);
                 } else if pick == Some(1) {
                     self.disc_as_nodes = false;
@@ -490,7 +492,7 @@ impl Screen for Material {
                         }
                     }
                     "material-changes" => node::show_changes(cx, id, sheet),
-                    "history" => node::history(cx),
+                    "history" => node::history(cx, id),
                     "used-by" => {
                         let users = self.disc.users(cx.app);
                         if users.is_empty() {

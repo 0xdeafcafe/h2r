@@ -252,6 +252,14 @@ fn material_graph_edits_a_copy_and_keeps_the_source() -> Result<()> {
             Ok(())
         });
         let saved = graph(&w, id)?;
+        w.step("return-to-copy", |w| {
+            let source = Doc::Tag(tag_id);
+            w.click(&format!("##document-tabs>###document-{source:?}"))?;
+            w.click("tools-material>###material-view-1")?;
+            ensure!(w.app.front_doc() == Some(Doc::Material(id)), "Graph made a second copy");
+            ensure!(graph(w, id)? == saved, "returning to Graph lost its unsaved edits");
+            Ok(())
+        });
         w.step("save-copy", |w| {
             ensure!(!w.app.shown_tags().is_changed(tag_id), "the source tag was changed");
             ensure!(saved.nodes.iter().any(|n| n.kind == Kind::Tint && n.value("amount") == Some(Value::Number(0.35))), "the tint was lost");

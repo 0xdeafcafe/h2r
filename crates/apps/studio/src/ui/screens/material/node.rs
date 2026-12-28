@@ -421,10 +421,14 @@ pub(super) fn show_changes(cx: &mut Cx<'_, '_>, id: u64, sheet: &mut Sheet) {
     }
 }
 
-pub(super) fn history(cx: &mut Cx<'_, '_>) {
+pub(super) fn history(cx: &mut Cx<'_, '_>, id: u64) {
+    use crate::app::step_words::{LISTED, graph_change};
+    use crate::app::{Action, Doc};
+    let Ok(open) = cx.app.shader_graphs.get(id) else { return };
+    let doc = Doc::Material(id);
     let mut empty = true;
     for undo in [true, false] {
-        let steps = cx.app.edit_steps(undo, crate::app::step_names::LISTED);
+        let steps: Vec<_> = open.doc.changes(undo).take(LISTED).map(|(a, b)| graph_change(a, b)).collect();
         empty &= steps.is_empty();
         for (i, title) in steps.iter().enumerate() {
             let (icon, verb, tip) = if undo {
@@ -434,7 +438,9 @@ pub(super) fn history(cx: &mut Cx<'_, '_>) {
             };
             if Row::new(&format!("material-step-{undo}-{i}"), title).icon(icon)
                 .note(verb).does(tip).show(cx.ui).clicked {
-                cx.actions.push(crate::app::Action::Steps { undo, count: i + 1 });
+                for _ in 0..=i {
+                    cx.actions.push(if undo { Action::UndoDoc(doc) } else { Action::RedoDoc(doc) });
+                }
             }
         }
     }
