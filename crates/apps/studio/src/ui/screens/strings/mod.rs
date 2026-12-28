@@ -63,9 +63,7 @@ const LENSES: [(&str, &str); 2] = [
 const TABLE_VIEWS: [(&str, &str); 2] = [("Strings", "The words it holds"), ("Form", "Every field of the tag")];
 const FIND: &str = "Find a string";
 const FIND_W: f32 = 200.0;
-const LANGUAGE_W: f32 = 104.0;
-/// The table's last column.
-const STATE_W: f32 = 84.0;
+const LANGUAGE_W: f32 = 116.0;
 
 #[derive(Default)]
 pub(in crate::ui) struct Strings {
@@ -291,9 +289,10 @@ impl Strings {
             }
             return;
         }
-        let name_w = (room[0] * 0.32).clamp(140.0, 360.0).floor();
+        let name_w = (room[0] * 0.28).floor();
+        let words_w = (room[0] * 0.53).floor();
         let column = |title, width| Column { title, width, right: false };
-        let columns = [column("Name", name_w), column("Words", 0.0), column("State", STATE_W)];
+        let columns = [column("Name", name_w), column("Words", words_w), column("State", 0.0)];
         let mut sort = None;
         still(ui, "##strings-head", [room[0], size::BAND], || sort = row::table_head(ui, "strings-by", &columns, self.sorted));
         if let Some(by) = sort {
@@ -612,14 +611,12 @@ impl Strings {
     fn string_status(&self, app: &App) -> Status {
         let Some(Ok(all)) = &self.lines else { return Status::default() };
         let count = if self.shown.len() == all.len() { many(all.len(), "string") } else { format!("{} of {}", self.shown.len(), many(all.len(), "string")) };
-        let mut cells = vec![
-            Cell { id: "shown", words: count, does: "How many the table lists", acts: false },
-            Cell { id: "to", words: format!("Saves to {}", package_label(&self.of.package)), does: "The package Save writes them into", acts: false },
-        ];
+        let mut cells = vec![Cell { id: "shown", words: count, does: "How many the table lists", acts: false }];
         let left = app.string_drafts.len();
         if left > 0 {
-            cells.insert(0, Cell { id: UNSAVED, words: format!("{left} not saved"), does: "Lists them", acts: true });
+            cells.push(Cell { id: UNSAVED, words: format!("{} not saved", many(left, "string")), does: "Lists them", acts: true });
         }
+        cells.push(Cell { id: "to", words: package_label(&self.of.package).to_owned(), does: "The package Save writes them into", acts: false });
         let hint = if self.on.is_some() { "Return edits the words. An icon counts as one character." } else { "Press a string to change its words" };
         Status { hint: hint.to_owned(), cells }
     }

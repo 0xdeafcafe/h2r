@@ -95,7 +95,7 @@ impl Strings {
             self.wrong = cx.app.menus_preview_string(n).err();
             cx.show_pane(STRING);
         }
-        says(cx.ui, crate::ui::kit::feedback::Level::Info, "The game shows saved words when the level reloads.");
+        says(cx.ui, crate::ui::kit::feedback::Level::Info, "Shown in the game when the level reloads.");
     }
 
     /// The game draws item prompts separately from a HUD's own widgets.
