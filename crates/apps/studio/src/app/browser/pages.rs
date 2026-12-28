@@ -286,6 +286,11 @@ impl App {
         }
     }
 
+    /// The open level has edits it was not saved with.
+    pub fn level_unsaved(&self) -> bool {
+        self.map_edited()
+    }
+
     /// The tab's document has edits the map on the disc has not.
     pub fn doc_dirty(&self, doc: Doc) -> bool {
         match doc {

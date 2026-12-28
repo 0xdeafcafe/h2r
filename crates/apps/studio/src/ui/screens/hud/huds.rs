@@ -190,7 +190,8 @@ impl Huds {
                 let id = format!("huds-{}", e.name);
                 let does = format!("{}. {}. A double press opens it", e.name, e.users);
                 let front = Front::Hud(e.name.clone());
-                let row = Row::new(&id, &places::name_of(&front)).icon(Icon::Picture).tree(DEPTH + 1, None).changed(e.changed);
+                let name = places::name_of(&front);
+                let row = Row::new(&id, &name).icon(Icon::Picture).tree(DEPTH + 1, None).changed(e.changed);
                 let hit = row.selected(on.as_ref() == Some(&front), cx.focused).does(&does).show(ui);
                 press(cx, &front, hit.clicked, hit.opened);
             }
