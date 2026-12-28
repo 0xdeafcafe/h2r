@@ -25,8 +25,7 @@ use tags::localization::{Language, Localization, StringId};
 use tags::registry::{Kind, Registry};
 use tags::repo::TagKey;
 use vfs::{Backend, BasicInfo, DirectoryEntry, Error, Metadata, Result, RewriteBackend, VolumeInfo};
-use workspace::rewrite::KitInputs;
-use workspace::{GameSet, PackageRewrite};
+use workspace::{GameSet, KitInputs, PackageRewrite};
 
 const MAP: &str = "maps\\tiny.map";
 const HELLO: u32 = 0x0500_0001;
@@ -248,7 +247,7 @@ impl Drop for Data {
 
 /// Start the game on `disc` with the packages of `data`, and read the map it
 /// is handed. The record of the map comes with it.
-fn start(disc: &Arc<Vec<u8>>, data: &Path) -> (Loaded, workspace::rewrite::ServedMap) {
+fn start(disc: &Arc<Vec<u8>>, data: &Path) -> (Loaded, workspace::ServedMap) {
     let set = GameSet::read(Vec::new(), data, &|_| true);
     assert!(set.problems.is_empty(), "{:?}", set.problems);
     let strict = workspace::serve::strict(&set);
