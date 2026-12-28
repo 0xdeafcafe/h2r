@@ -42,7 +42,7 @@ use crate::app::shader_users::Graph;
 use crate::app::{Action, App, Doc};
 use crate::theme;
 use crate::ui::kit::bar;
-use crate::ui::kit::button::Tool;
+use crate::ui::kit::button::{self, Tool};
 use crate::ui::kit::easel::{Corners, Easel, Mark, View};
 use crate::ui::kit::field::{Combo, Slider};
 use crate::ui::kit::form::Settings;
@@ -52,7 +52,6 @@ use crate::ui::kit::marks::Over;
 use crate::ui::kit::{keys, run, tabs, words};
 use crate::ui::kit::tips::{Bound, Tip};
 use crate::ui::kit::tokens::{self as t, size, space};
-use crate::ui::kit::touch::still;
 use crate::ui::kit::unwrap::{Unwrapped, Ways};
 use crate::ui::shell::Cx;
 
@@ -1239,11 +1238,11 @@ impl Lay {
                 }
                 bar::gap(ui);
             }
-        } else if (!weapon || read.made.len() > 1) && has_room(wear_width + label_width("Material") + size::COMBO_MIN + bar::GAP) {
+        } else if (!weapon || read.made.len() > 1) && has_room(wear_width + label_width("Material") + size::WRAP_MATERIAL + bar::GAP) {
             let names: Vec<_> = read.made.iter().map(|m| if m.shader.is_empty() { "No material" } else { short(&m.shader) }).collect();
             let tip = Tip::new("Material", "The material whose texture is shown");
             bar::word(ui, "Material");
-            let to = Combo::new("model-lay-material-bar", tip, names[now], size::COMBO_MIN).icon(Icon::Material).bar().choose(ui, &names, now);
+            let to = Combo::new("model-lay-material-bar", tip, names[now], size::WRAP_MATERIAL).icon(Icon::Material).bar().choose(ui, &names, now);
             material = to.map(|n| read.made[n].material);
             bar::gap(ui);
         }
@@ -1259,13 +1258,14 @@ impl Lay {
             let tip = Tip::new("Compare", "Two of them at once, with a line to drag between").key(Bound::Own("Shift+V"));
             let on = place_of(sheets, self.sheet.as_deref());
             let none = other(sheets, on).is_none().then_some("No other of its pictures lies the same way");
-            let compare = crate::ui::kit::button::Button::new("model-lay-compare-bar", tip.name, tip.does).key(tip.key).off(none);
-            if has_room(label_width("Sheet") + tabs::switch_width(ui, &opts) + compare.natural(ui) + 2.0 * bar::GAP + size::TOOL) {
+            let compare_width = (size::CHECK + space::tab() + ui.calc_text_size(tip.name)[0]).ceil();
+            if has_room(label_width("Sheet") + tabs::switch_width(ui, &opts) + compare_width + 2.0 * bar::GAP + size::TOOL) {
                 bar::word(ui, "Sheet");
                 sheet = tabs::switch(ui, "model-lay-picture-bar", &opts, on).map(|n| sheets[n].name.clone());
                 bar::next(ui);
-                if bar::centred(ui, size::BUTTON, || compare.show(ui)) {
-                    self.compares ^= true;
+                let mut compare = self.compares && none.is_none();
+                if bar::centred(ui, size::button(), || button::check(ui, "model-lay-compare-bar", &tip, &mut compare, false, none)) {
+                    self.compares = compare;
                 }
                 bar::gap(ui);
             }
@@ -1565,7 +1565,12 @@ impl Lay {
         }
         self.chips(cx, area, &over, said);
         if let Some([u, v]) = texel {
-            over.count(ui, &format!("{u}, {v}   {:.0}%", hit.lies.zoom * 100.0));
+            let words = format!("{u}, {v}   {:.0}%", hit.lies.zoom * 100.0);
+            let width = ui.calc_text_size(&words)[0].ceil() + 2.0 * space::WORD;
+            let chip = area.inset(Stick::BottomRight, [width, size::CHIP], Pad::all(space::WORD));
+            if chip.width() >= width && chip.height() >= size::CHIP {
+                chip.overlay(ui, |chip| over.chip(ui, chip.corners().0, &words, t::DIM));
+            }
         }
         if let Some(op) = asked {
             self.change(cx, op);
@@ -1602,33 +1607,32 @@ impl Lay {
         let gap = space::word();
         let slider = size::VALUE_ROW_NUMBER;
         let inner = area.pad(Pad::all(space::edge()));
-        let labelled = size::ICON + name_w + 4.0 * gap;
-        let full = labelled + slider + note_w + gap;
+        let pad = Pad { right: space::FIELD, ..Pad::sides(gap, 0.0) };
+        let bare = pad.left + pad.right;
+        let labelled = bare + size::ICON + name_w + 2.0 * gap;
+        let full = labelled + slider + gap + note_w;
         let has_note = inner.width() >= full;
         let has_label = inner.width() >= labelled + size::VALUE_ROW_BAR;
-        let width = if has_note { full } else if has_label { labelled + slider } else { slider + 2.0 * gap };
-        inner.stick(Stick::BottomLeft, [width, size::CHIP]).draw(ui, |chip| {
-            still(ui, "##model-lay-brighter", chip.size(), || {
-                bar::glass(ui, chip.size());
-                let content = Area::here(ui, chip.size()).pad(Pad::sides(gap, 0.0));
-                let mut row = Dock::new(ui, content);
-                row.gap(gap);
-                if has_label {
-                    row.cut(Edge::Left, Len::Is(size::ICON))
-                        .stick(Stick::Left, [size::ICON, size::ICON])
-                        .draw(ui, |icon| icon::draw(ui, Icon::Light, icon.corners().0));
-                    row.cut(Edge::Left, Len::Is(name_w))
-                        .stick(Stick::Left, [name_w, ui.text_line_height()])
-                        .draw(ui, |_| words::coloured(ui, t::TEXT, name));
-                }
-                if has_note {
-                    row.cut(Edge::Right, Len::Is(note_w))
-                        .stick(Stick::Left, [note_w, ui.text_line_height()])
-                        .draw(ui, |_| words::coloured(ui, t::DIM, note));
-                }
-                row.rest().stick(Stick::Left, [slider, size::field()])
-                    .draw(ui, |field| self.brighter(cx, field.width()));
-            });
+        let width = if has_note { full } else if has_label { labelled + slider } else { bare + slider };
+        inner.stick(Stick::BottomLeft, [width, size::CHIP]).overlay_controls(ui, "##model-lay-brighter", |chip| {
+            bar::glass(ui, chip.size());
+            let mut row = Dock::new(ui, Area::here(ui, chip.size()).pad(pad));
+            row.gap(gap);
+            if has_label {
+                row.cut(Edge::Left, Len::Is(size::ICON))
+                    .stick(Stick::Left, [size::ICON, size::ICON])
+                    .draw(ui, |icon| icon::draw(ui, Icon::Light, icon.corners().0));
+                row.cut(Edge::Left, Len::Is(name_w))
+                    .stick(Stick::Left, [name_w, ui.text_line_height()])
+                    .draw(ui, |_| words::coloured(ui, t::TEXT, name));
+            }
+            if has_note {
+                row.cut(Edge::Right, Len::Is(note_w))
+                    .stick(Stick::Left, [note_w, ui.text_line_height()])
+                    .draw(ui, |_| words::coloured(ui, t::DIM, note));
+            }
+            row.rest().stick(Stick::Left, [slider, size::field()])
+                .draw(ui, |field| self.brighter(cx, field.width()));
         });
     }
 
