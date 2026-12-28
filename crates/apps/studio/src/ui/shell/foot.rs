@@ -36,6 +36,7 @@ enum Does {
     /// It says there is no document, and is not pressed.
     Nothing,
     Game,
+    RecoverDraft,
     Restart(Restart),
     /// The Devices page, at the device this names.
     Device,
@@ -146,6 +147,12 @@ impl Studio {
             let (words, tip) = if compact { (short, format!("{}\n{}", item.label, item.tip)) } else { (item.label, item.tip) };
             cells.push(Cell { icon: Some(Icon::Repeat), ..Cell::new(Does::Restart(item.kind), id, words, tip) });
         }
+        if app.recovered_draft().is_some() && app.browsing().is_none() {
+            cells.push(Cell {
+                icon: Some(Icon::Warning),
+                ..Cell::new(Does::RecoverDraft, "tag-recovery", "Recovered draft", "Restore or discard unsaved tag edits for this level")
+            });
+        }
         let view = self.play.play.displayed_link(app);
         let mut state = view.in_short(self.play.play.rest(app), |map| app.name_of_map(map));
         if let Some(more) = view.issue_summary() {
@@ -216,9 +223,10 @@ impl Studio {
             }
             Some(Does::Restart(Restart::Studio)) => app.dispatch(Action::RestartStudio),
             Some(Does::Restart(Restart::Game)) => self.restart_game(),
-            Some(Does::Game | Does::Nothing) | None => {}
+            Some(Does::Game | Does::Nothing | Does::RecoverDraft) | None => {}
         }
         let corner = [r.pos[0] + r.size[0] - space::ICON, r.pos[1] - 2.0];
+        crate::ui::tags::receipt::recovered(ui, app, &mut self.tags.bands, does == Some(Does::RecoverDraft), corner);
         self.play.session_menu(ui, app, &view, does == Some(Does::Game), corner);
     }
 }

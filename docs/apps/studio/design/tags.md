@@ -307,7 +307,7 @@ be read and not typed over. How it works: [bytes-lens.md](../bytes-lens.md).
 | A tag that is gone | The reference is red with its old path. Its search opens on near names |
 | A tag from another level | A line over the form: "From zanzibar. Not in coagulation." **Bring it in** |
 | Read only | One line explains why. A short layout offers searchable related tags with pictures on hover |
-| Unsaved draft for this map | The count and a menu to restore the changes or discard the draft |
+| Recovered draft | A status-bar cell on the open level shows the count and lets you restore the changes or discard the draft |
 | Shared data | The question names the field and the other tags. **Edit both** or **Edit all** allows the edit. Opening another tag keeps the edit pending. Cancel, Escape or closing drops it |
 | Refused edit | One warning with the reason on hover |
 | A list that is full | Add is grey, and its tooltip gives the most the game holds |
