@@ -440,6 +440,7 @@ impl Open {
         // laid over its plain colours.
         let baked = land.lit && land.day.is_none();
         let look = LevelLook {
+            bsps: desk.areas.rendered.bsp_look(),
             view: if baked { Lighting::Game } else { Lighting::Flat },
             dynamic: false,
             world: desk.layers.visible(LayerId::Structure),
@@ -476,7 +477,14 @@ impl Open {
             mist: None,
             scene,
         };
-        let drawn = self.picture.draw(ctx, level, &look, size);
+        let drawn = self.picture.draw_parts(ctx, level, &look, size, |indices| {
+            if let Some(lit) = objects {
+                lock(lit).show_bsps(indices, desk.session.collision());
+            }
+            if let Some(decals) = decals {
+                lock(decals).show_bsps(indices);
+            }
+        });
         *gaps = drawn.gaps;
         gaps.extend(there.missing.iter().cloned());
         gaps.extend(decals.map(|decals| lock(decals).gaps()).unwrap_or_default());

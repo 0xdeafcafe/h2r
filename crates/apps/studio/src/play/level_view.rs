@@ -1161,7 +1161,10 @@ impl LevelView {
             wanted.open = Some((world, job));
         }
         let inputs = crate::app::environment::level_inputs(app, timeline::host_clock::Instant::now());
-        let look = inputs.with_layers(&app.layers);
+        let mut look = inputs.with_layers(&app.layers);
+        if !app.run_takes_the_world() {
+            look.bsps = app.areas.rendered.bsp_look();
+        }
         if self.sent.look.as_ref() != Some(&look) {
             wanted.look = Some(look.clone());
             self.sent.look = Some(look);

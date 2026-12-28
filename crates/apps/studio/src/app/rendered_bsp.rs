@@ -82,6 +82,7 @@ pub struct RenderedBsp {
     pub live: Live,
     pub switch: Option<Switch>,
     pub open_menu: Option<bool>,
+    pub hover: Option<u16>,
     pub only: bool,
     pub follow: bool,
     pub failed: Option<(u16, String)>,
@@ -91,7 +92,7 @@ pub struct RenderedBsp {
 impl Default for RenderedBsp {
     fn default() -> Self {
         Self {
-            only: false, open_menu: None, current: None, why: None, pinned: None,
+            only: false, hover: None, open_menu: None, current: None, why: None, pinned: None,
             tracking: Default::default(), list: None, live: Live::default(),
             switch: None, follow: true, awaiting_frame: None, failed: None,
         }
@@ -244,8 +245,30 @@ impl App {
 }
 
 impl RenderedBsp {
+    fn distinguishes_bsps(&self) -> bool {
+        (!self.live.on_level || self.live.held) && self.cached().is_some_and(|l| l.len() > 1)
+    }
+
+    /// The hover is a preview only. Even in isolation it must be visible.
+    pub(crate) fn bsp_look(&self) -> Option<level_picture::BspLook> {
+        if !self.distinguishes_bsps() { return None; }
+        let here = self.current?;
+        let mut look = level_picture::BspLook::default();
+        for b in self.cached()?.iter() {
+            let i = usize::from(b.index);
+            if Some(b.index) == self.hover {
+                look.highlight = Some(i);
+            } else if b.index == here {
+                look.full.push(i);
+            } else if !self.only {
+                look.faded.push(i);
+            }
+        }
+        Some(look)
+    }
+
     pub fn needs_drawing(&self) -> bool {
-        self.live.held && self.live.on_level && (self.switch.is_some()
+        self.live.held && self.live.on_level && (self.distinguishes_bsps() || self.switch.is_some()
             || self.awaiting_frame.is_some() || self.current.is_some() && self.current != self.shown())
     }
 
@@ -308,6 +331,25 @@ mod tests {
 
     fn bsp(index: u16, lo: f32, hi: f32) -> ScenarioBsp {
         ScenarioBsp { index, tag: TagId(0xe000_0000 + u32::from(index)), name: format!("bsp_0{index}"), bounds: Some(([lo, 0.0, 0.0], [hi, 10.0, 10.0])) }
+    }
+
+    #[test]
+    fn bsp_look_preserves_single_levels_and_play_and_previews_isolation() {
+        let mut r = RenderedBsp::with_list(vec![bsp(0, 0., 1.)], Live::default());
+        r.current = Some(0);
+        assert!(r.bsp_look().is_none());
+        r.list = Some((1, Arc::new(vec![bsp(0, 0., 1.), bsp(2, 1., 2.)])));
+        let look = r.bsp_look().unwrap();
+        assert_eq!((look.full, look.faded), (vec![0], vec![2]));
+        r.only = true;
+        assert!(r.bsp_look().unwrap().faded.is_empty());
+        r.hover = Some(2);
+        assert_eq!(r.bsp_look().unwrap().highlight, Some(2));
+        assert_eq!(r.current, Some(0));
+        r.live.on_level = true;
+        assert!(r.bsp_look().is_none());
+        r.live.held = true;
+        assert!(r.needs_drawing());
     }
 
     #[test]
