@@ -433,7 +433,12 @@ impl Desk<'_> {
                     (None, _) => Err("Bridge: pick the edges of two openings, both in one area".into()),
                 }
             }
-            BuildOp::Fill => Ok(every(MeshOp::Fill { verts: None })),
+            // A box drawn round an opening has edges of the rooms beside it too.
+            BuildOp::Fill => {
+                let is_open = |m: &Mesh| m.selection().edges().any(|e| m.is_edge(e) && m.edge_face_count(e) == 1);
+                let open: Steps = chosen.iter().filter(|(_, m)| is_open(m)).map(|(t, _)| (*t, vec![MeshOp::Fill { verts: None }])).collect();
+                if open.is_empty() { Err("Fill: pick the edges round an opening".into()) } else { Ok(open) }
+            }
             BuildOp::Mirror => whole.mirror(point, normal, tools.mirror_copy),
             BuildOp::CopyHalf => whole.copy_half(point, normal),
             BuildOp::Weld => Ok(every(MeshOp::Weld { distance: tools.weld })),

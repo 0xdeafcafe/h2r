@@ -232,7 +232,9 @@ fn f_bridges_two_selected_boundary_chains_and_fills_anything_else() {
     ok(&mut m, &[MeshOp::Delete { what: DeleteWhat::Faces }]);
     let (lower, upper) = (m.edge_loop(edge(&m, 4, 5)), m.edge_loop(edge(&m, 8, 9)));
     assert_eq!((lower.len(), upper.len()), (4, 4));
-    let ids: Vec<u32> = lower.iter().chain(&upper).map(|e| e.0).collect();
+    // An edge beside them has two faces, and is passed over.
+    let beside = edge(&m, 0, 4);
+    let ids: Vec<u32> = lower.iter().chain(&upper).chain([&beside]).map(|e| e.0).collect();
     select(&mut m, SelectMode::Edge, &ids);
     let (a, b) = (*lower.iter().min().unwrap(), *upper.iter().min().unwrap());
     let fill = op(ToolKey::Fill, &p, &m, None);

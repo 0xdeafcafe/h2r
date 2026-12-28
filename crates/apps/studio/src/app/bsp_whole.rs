@@ -324,12 +324,19 @@ impl Desk<'_> {
     /// How many faces the open level's structure has: as it was read, with
     /// what was put in and taken out of its areas since.
     pub(crate) fn structure_faces(&self) -> usize {
+        let clusters = self.modeling.session.open_targets().into_iter().filter(|t| t.kind == TargetKind::Cluster);
+        clusters.fold(self.session.world().0.len(), |n, t| self.faces_now(t, n))
+    }
+
+    /// `read`, a count with the faces `t` was read with in it, with those it
+    /// has now in their place.
+    pub(crate) fn faces_now(&self, t: Target, read: usize) -> usize {
         let g = &self.modeling.session;
-        let edited = g.open_targets().into_iter().filter(|t| t.kind == TargetKind::Cluster && !g.ops(*t).is_empty());
-        edited.fold(self.session.world().0.len(), |n, t| {
-            let faces = |mesh: Option<&Arc<Mesh>>| mesh.map_or(0, |m| m.face_count());
-            (n + faces(g.mesh(t))).saturating_sub(faces(g.original(t)))
-        })
+        if g.ops(t).is_empty() {
+            return read;
+        }
+        let faces = |mesh: Option<&Arc<Mesh>>| mesh.map_or(0, |m| m.face_count());
+        (read + faces(g.mesh(t))).saturating_sub(faces(g.original(t)))
     }
 
     /// The whole BSP's meshes as they are now.
