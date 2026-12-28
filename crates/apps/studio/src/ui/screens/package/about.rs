@@ -1,8 +1,8 @@
 //! The About pane: the package's picture, its name and words, who made it,
 //! its marks, and how much it changes.
 //!
-//! Words go to the package once they are typed, when the field is left or
-//! Return is pressed, and Escape leaves them as they were.
+//! Leaving a field keeps the edit. Return keeps single-line fields and
+//! Escape restores the original text.
 
 use dear_imgui_rs::{InputTextMultilineFlags, Ui};
 use serde_json::{Value, json};
@@ -18,9 +18,11 @@ use crate::ui::kit::button::Button;
 use crate::ui::kit::feedback::{self, Level};
 use crate::ui::kit::field::{self, Boxed, TextField};
 use crate::ui::kit::form::{self, Property, band};
+use crate::ui::kit::icon::Icon;
 use crate::ui::kit::layout::{self, Area, Len, Pad};
 use crate::ui::kit::menu::{self, MenuRow};
 use crate::ui::kit::rename::{self, Draft};
+use crate::ui::kit::row::Row;
 use crate::ui::kit::tips::Tip;
 use crate::ui::kit::tokens::{size, space};
 use crate::ui::kit::touch::{Touch, scroll};
@@ -43,8 +45,13 @@ struct Line {
 
 const NAME: Line = Line { path: "name", name: "Name", does: "What players see it called. Its ID stays as it is", hint: "", rows: 1 };
 
-const WORDS: [Line; 1] =
-    [Line { path: "description", name: "Description", does: "What it does, for whoever is choosing what to install", hint: "", rows: 5 }];
+const DESCRIPTION: Line = Line {
+    path: "description",
+    name: "Description",
+    does: "What it does, for whoever is choosing what to install",
+    hint: "",
+    rows: 5,
+};
 
 const CREDIT: [Line; 5] = [
     Line { path: "credit.authors", name: "Made by", does: "Everyone who made it, with a comma between them", hint: "Names", rows: 1 },
@@ -185,7 +192,7 @@ impl About {
             let fields = &mut self.listing_fields;
             let name_off = off.or((id == SCRATCH).then_some("Unsorted keeps its name"));
             fields.name(cx, read, id, true, name_off, focus_title);
-            fields.line(ui, read, id, &WORDS[0], off, true);
+            fields.line(ui, read, id, &DESCRIPTION, off, true);
             for line in &CREDIT[..2] {
                 fields.line(ui, read, id, line, off, true);
             }
@@ -225,9 +232,7 @@ impl About {
             if self.words {
                 let kept = built_in.or((id == SCRATCH).then_some("Unsorted keeps its name"));
                 self.fields.name(cx, read, id, false, kept, false);
-                for line in &WORDS {
-                    self.fields.line(ui, read, id, line, built_in, false);
-                }
+                self.fields.line(ui, read, id, &DESCRIPTION, built_in, false);
                 let fixed = Property { id: "package-id", tip: Tip::new("ID", "What other packages and the game call it. It never changes"), fixed: true, ..Property::default() };
                 fixed.show(ui, |_, _| crate::ui::kit::bar::said(ui, id));
             }
@@ -240,12 +245,22 @@ impl About {
             changes(cx, read, &mut self.changes);
             #[cfg(feature = "native")]
             if let Some(dir) = read["dir"].as_str()
-                && Button::new("package-show-folder", "Show its folder", "Shows its files outside Studio").show(ui)
+                && Row::new("package-show-folder", "Show its folder")
+                    .pitch(size::TABLE_ROW)
+                    .icon(Icon::FolderOpen)
+                    .does("Shows its files outside Studio")
+                    .show(ui)
+                    .clicked
             {
                 cx.actions.push(Action::RevealPath(dir.to_owned()));
             }
             if read["editable"] == true
-                && Button::new("package-saved-entries", "Saved entries", "Lists each save, who made it and what it changed").show(ui)
+                && Row::new("package-saved-entries", "Saved entries")
+                    .pitch(size::TABLE_ROW)
+                    .icon(Icon::List)
+                    .does("Lists each save, who made it and what it changed")
+                    .show(ui)
+                    .clicked
             {
                 cx.app.open_package_saves(id);
             }
@@ -310,7 +325,14 @@ impl Fields {
         let draft = self.typed.iter().position(|t| t.path == line.path && t.package == id);
         let mut words = draft.map_or_else(|| shown(read, line.path), |i| self.typed[i].words.clone());
         let tip = Tip::new(line.name, line.does);
-        let tip = if keep_on_return { tip.note("Return keeps it. Escape puts it back") } else { tip };
+        let description = line.path == DESCRIPTION.path;
+        let tip = if keep_on_return {
+            tip.note("Return keeps it. Escape puts it back")
+        } else if description && off.is_none() {
+            tip.note("Return starts a new line. Escape puts it back")
+        } else {
+            tip
+        };
         let key = format!("package-{}", line.path.replace('.', "-"));
         let (mut changed, mut active, mut cancel) = (false, false, false);
         let property = Property { id: &key, tip, fixed: true, ..Property::default() };
@@ -318,13 +340,15 @@ impl Fields {
             changed = if line.rows > 1 && off.is_none() {
                 let flags = if keep_on_return {
                     InputTextMultilineFlags::CTRL_ENTER_FOR_NEW_LINE | InputTextMultilineFlags::WORD_WRAP
+                } else if description {
+                    InputTextMultilineFlags::WORD_WRAP
                 } else {
                     InputTextMultilineFlags::empty()
                 };
-                let height = if keep_on_return && line.path == WORDS[0].path {
-                    size::PACKAGE_DESCRIPTION
-                } else {
-                    line.rows as f32 * size::row()
+                let height = match (description, keep_on_return) {
+                    (true, true) => size::PACKAGE_DESCRIPTION,
+                    (true, false) if draft.is_none() && words.trim().is_empty() => size::PROPERTY,
+                    _ => line.rows as f32 * size::row(),
                 };
                 field::area_flags(ui, &key, tip, &mut words, [w, height], flags)
             } else {
@@ -437,10 +461,13 @@ fn changes(cx: &mut Cx<'_, '_>, read: &Value, open: &mut bool) {
         n => format!("{}, and {n} not saved yet", summary.line()),
     };
     words_in(ui, &words);
-    let history = layout::column(ui, |column| column.inset(Pad::sides(space::edge(), 0.0), |column| {
-        column.put(|_| Button::new("package-changes-open", "Its history", "Everything that was done to it, in History, and the way to undo each").show(ui))
-    }));
-    if history {
+    if Row::new("package-changes-open", "Its history")
+        .pitch(size::TABLE_ROW)
+        .icon(Icon::Clock)
+        .does("Everything that was done to it, in History, and the way to undo each")
+        .show(ui)
+        .clicked
+    {
         cx.app.changes_past(id);
     }
 }
