@@ -81,10 +81,11 @@ fn several_that_ended_are_one_note() {
 }
 
 #[test]
-fn the_icon_shows_the_job_that_has_run_longest_and_only_a_bake_keeps_the_machine_awake() {
+fn the_icon_shows_the_job_that_has_run_longest_and_any_job_keeps_the_machine_awake() {
     let mut desk = Desk::away();
     let build = runs("job:1", Kind::Build, Some(0.25));
-    assert_eq!(desk.after(0, &[build.clone()], None).progress, None, "it may be over in a moment");
+    let turn = desk.after(0, &[build.clone()], None);
+    assert_eq!((turn.progress, turn.awake), (None, true), "it may be over in a moment");
     let turn = desk.after(3, &[runs("job:2", Kind::Bake, None), build], None);
     assert_eq!((turn.progress, turn.awake), (Some(Progress::Share(0.25)), true));
     let turn = desk.after(3, &[runs("job:2", Kind::Bake, None)], None);

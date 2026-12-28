@@ -133,7 +133,9 @@ pub(crate) struct Turn {
     pub show: Vec<(String, Notice)>,
     /// How far the job that has run longest is.
     pub progress: Option<Progress>,
-    /// Light is being worked out, for which the machine stays awake.
+    /// A long job runs. The machine stays awake for it, and the system may not
+    /// slow ick down while its window is behind others (App Nap): a disc read
+    /// for a device came to a stop that way.
     pub awake: bool,
     /// For somebody who is back at the window: what ended meanwhile.
     pub note: Option<String>,
@@ -214,7 +216,7 @@ impl Notices {
     /// Follows what `runs` at `now`. `end` says how a job that no longer
     /// does ended.
     pub(crate) fn turn(&mut self, now: Instant, runs: Vec<Runs>, end: impl Fn(&str) -> Option<End>) -> Turn {
-        let mut turn = Turn { awake: runs.iter().any(|r| r.kind == Kind::Bake), ..Turn::default() };
+        let mut turn = Turn { awake: !runs.is_empty(), ..Turn::default() };
         let was = std::mem::take(&mut self.seen);
         let since = |key: &str| was.iter().find(|s| s.runs.key == key).map_or(now, |s| s.since);
         self.seen = runs.into_iter().map(|runs| Seen { since: since(&runs.key), runs }).collect();
@@ -287,7 +289,7 @@ impl Reach {
             let turn = app.notices_turn(now);
             progress::set(turn.progress);
             match (turn.awake, &self.awake) {
-                (true, None) => self.awake = Some(host_shell::power::stay_awake("ick is working out a level's light")),
+                (true, None) => self.awake = Some(host_shell::power::stay_awake("ick has a long job under way")),
                 (false, Some(_)) => self.awake = None,
                 _ => {}
             }
