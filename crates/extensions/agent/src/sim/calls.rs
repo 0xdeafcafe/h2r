@@ -932,6 +932,11 @@ impl Queue {
         self.transition.is_some()
     }
 
+    /// The reload the game has queued is no longer waited for.
+    pub(super) fn forget_transition(&mut self) {
+        self.transition = None;
+    }
+
     /// Why a machine snapshot would lose or repeat pending work.
     pub fn live(&self) -> Option<String> {
         if self.local_game.is_some() {

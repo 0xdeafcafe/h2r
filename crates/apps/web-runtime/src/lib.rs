@@ -62,6 +62,10 @@ pub mod sources;
 #[cfg(feature = "services")]
 pub mod forge;
 #[cfg(feature = "services")]
+pub mod forge_copy;
+#[cfg(feature = "services")]
+pub mod placed;
+#[cfg(feature = "services")]
 mod forge_input;
 #[cfg(feature = "services")]
 pub mod firefight;

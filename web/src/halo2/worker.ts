@@ -456,7 +456,7 @@ self.onmessage = async (ev: MessageEvent<Request>) => {
       case "forge.make": {
         const answer = withDisc(m, m.h2w_forge_make, q.files, q.ask, OLD_MODULE) as ForgeMade["answer"];
         try {
-          const file = answer.kind === "built" || answer.kind === "kits" ? new Blob([new Uint8Array(m.memory.buffer, m.h2w_saved_ptr(), m.h2w_saved_len())]) : null;
+          const file = m.h2w_saved_len() > 0 ? new Blob([new Uint8Array(m.memory.buffer, m.h2w_saved_ptr(), m.h2w_saved_len())]) : null;
           reply({ ok: { answer, file } satisfies ForgeMade });
         } finally {
           m.h2w_saved_free();

@@ -230,6 +230,12 @@ an earlier one kept. Each import step syncs the pack and index when it
 ends, including on an error, and `halo1::at_boot` syncs again. Serving a level image and writing
 campaign progress also flush the index (`levels::sync_data`).
 
+Everything else the game writes there, such as the game types a player has on
+Live and the server browser's filters, is counted as it is written
+(`data_root::counted`), and the index is written once the last change is a
+second old (`data_root::settle`, after each step), when the machine ends, and
+when the page hides (`h2rt_data_sync`).
+
 A visit says on the hint line
 what it found (`describe_opened`: files and MB kept, MB unused, or a damaged
 index it started again from) and what it skipped: Halo 2's tags kept (the

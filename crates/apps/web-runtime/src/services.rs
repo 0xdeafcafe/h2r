@@ -25,7 +25,8 @@
 //!   `.bik` files decoded in Rust a frame at a time, read through the
 //!   page's disc reader (the VFS's `vfs::FileSource::Stream`), their sound
 //!   in the DirectSound mixer and their picture on the native renderer's
-//!   overlay; skip mode when the disc has none.
+//!   overlay; skip mode when the disc has none. In playback the plan has
+//!   the idle timer's guard (`game::attract`), as boot's has.
 //! - **D3D and the renderer**: boot's install (`game::render_glue`): the
 //!   guest's Direct3D entries, the frame wait and the 60 Hz vblank, and
 //!   with feature `draw` and the page's device the renderer and every
@@ -272,7 +273,7 @@ mod enabled {
         let presents = !cfg!(feature = "draw") || render.has_renderer();
         let audio = install_dsound(&runtime, &kernel, xbe)?;
         let (xapi, pads, keyboard) = install_xapi(&runtime, &kernel)?;
-        install_movies(&runtime, &kernel, Arc::clone(&audio.mixer));
+        let attract = install_movies(&runtime, &kernel, Arc::clone(&audio.mixer));
         // The canvas the UI fits to, with the renderer's layout sink
         // (`game::plan::register_view`, boot's render aspect).
         #[cfg(feature = "draw")]
@@ -287,7 +288,7 @@ mod enabled {
         };
         let bots = bots.map(|(request, _)| request);
         let agent = AGENT_WANTED.with(std::cell::Cell::get);
-        let (plan, game) = install_plan(web, &xapi, settings, presents, view, live.clone(), agent, menu, level, played_size, bots)?;
+        let (plan, game) = install_plan(web, &xapi, settings, presents, view, live.clone(), agent, menu, level, played_size, bots, attract)?;
         let nav = bots.and_then(|_| {
             let first = options.play.as_ref().map(|play| play.stem.clone());
             game::bots_nav_auto::start(std::path::Path::new(""), kernel.vfs()?, first)
@@ -747,13 +748,19 @@ mod enabled {
     /// one makes (a read of address 0 at `0x00035c51`), never runs. A disc
     /// without the movies gets skip mode: the movie-start wrapper
     /// (`0x00156090`) starts nothing and the Bink API answers as with no
-    /// movie.
-    fn install_movies(rt: &Runtime, k: &kernel::Kernel, mixer: Arc<Mutex<audio::Mixer>>) {
+    /// movie. In playback it returns the guard of the menu's idle movie for
+    /// the feature plan.
+    fn install_movies(
+        rt: &Runtime,
+        k: &kernel::Kernel,
+        mixer: Arc<Mutex<audio::Mixer>>,
+    ) -> Option<game::attract::Attract> {
         let files = k
             .vfs()
             .map(|vfs| game::movies_glue::disc_files(&mut lock(&vfs)))
             .unwrap_or_default();
-        game::movies_glue::install_from_disc(rt, &files, Some(mixer));
+        let (mode, _, attract) = game::movies_glue::install_from_disc(rt, &files, Some(mixer));
+        (mode == bink_hle::Mode::Playback).then_some(attract)
     }
 
     /// The game's Live client, as `h2 play --live` makes it
@@ -827,6 +834,7 @@ mod enabled {
         level: Option<game::level_boot::Request>,
         played_size: u64,
         bots: Option<game::editor_bots::Request>,
+        attract: Option<game::attract::Attract>,
     ) -> Result<(hooks::Installed, game::plan::Game), String> {
         let rt = web.runtime();
         let k = web.kernel();
@@ -858,6 +866,8 @@ mod enabled {
         // level's words resolve through, as boot registers them
         // (docs/dev/game-capabilities.md, "Health and HUD models").
         crate::content::register_games();
+        // Forge loads the map its session built again, from the page's file.
+        crate::forge_copy::install(rt).map_err(|e| format!("Forge: {e}"))?;
         let game = game::plan::register_game(
             &mut features,
             game::plan::Host {
@@ -879,9 +889,17 @@ mod enabled {
             },
         )
         .map_err(|e| format!("feature plan: {e:#}"))?;
+        // The idle menu's movie is ready before the music fades for it.
+        if let Some(attract) = &attract {
+            attract
+                .install(&mut features, game.late.agent.as_ref().map(|glue| &glue.agent))
+                .map_err(|e| format!("feature plan: {e}"))?;
+        }
         #[cfg(feature = "draw")]
         if let Some(view) = view {
             game::plan::register_view(&mut features, Some(&settings), view).map_err(|e| format!("feature plan: {e:#}"))?;
+            features.add(&game::return_to_menu::ReturnToMenu(Arc::new(draw::returning)))
+                .map_err(|e| format!("feature plan: {e}"))?;
         }
         #[cfg(not(feature = "draw"))]
         let _ = view;
@@ -1194,6 +1212,7 @@ mod enabled {
     #[cfg(feature = "draw")]
     pub mod draw {
         use std::cell::RefCell;
+        use std::sync::atomic::{AtomicBool, Ordering};
         use std::sync::{Arc, Mutex};
 
         use game::render_glue::Installed;
@@ -1211,6 +1230,15 @@ mod enabled {
         }
 
         static VIEW: Mutex<Option<View>> = Mutex::new(None);
+
+        /// The game is on its way from a match to the main menu
+        /// (`game::return_to_menu`): the canvas is black until the menu's own
+        /// frames.
+        static RETURNING: AtomicBool = AtomicBool::new(false);
+
+        pub(super) fn returning(on: bool) {
+            RETURNING.store(on, Ordering::Relaxed);
+        }
 
         /// The settings store's Graphics rows over the page's options
         /// (`render_glue::graphics_rows`), once `install` has the store.
@@ -1289,7 +1317,8 @@ mod enabled {
         ///   display frames between scenes, which the page draws through
         ///   `PageFrames` (uncapped in the browser, [`browser_frame_rate`]).
         /// - `loading_screen: true`, as a played window; the host's loading
-        ///   screen thread is native only, so the page draws none.
+        ///   screen thread is native only, and [`PageDraw`] draws the same
+        ///   frames between steps.
         /// - profile: `run_plan::compiled_render_hooks()`, which is
         ///   `film::RenderHooks::Gpu` in the `gpu` build `draw` turns on,
         ///   as boot passes it with no film: every native stage's glue.
@@ -1328,6 +1357,8 @@ mod enabled {
             let draw = PageDraw {
                 #[cfg(target_arch = "wasm32")]
                 frames,
+                #[cfg(target_arch = "wasm32")]
+                own: OwnFrames::default(),
                 _installed: installed,
                 drawn: 0,
             };
@@ -1346,10 +1377,50 @@ mod enabled {
         pub struct PageDraw {
             #[cfg(target_arch = "wasm32")]
             frames: native_render::PageFrames,
+            #[cfg(target_arch = "wasm32")]
+            own: OwnFrames,
             /// The renderer's install (its UI layout, the native owner's
             /// thread), kept for the machine's life.
             _installed: Installed,
             drawn: u64,
+        }
+
+        /// What the page draws while the game draws nothing, the native
+        /// window's two loading pictures: the loading screen moving on
+        /// through a level's load (`game::loading_host`), and black on the way
+        /// back to the menu ([`RETURNING`]).
+        #[cfg(target_arch = "wasm32")]
+        #[derive(Default)]
+        struct OwnFrames {
+            host: game::loading_host::Host,
+            /// When the loading screen was last asked for.
+            looked: Option<timeline::host_clock::Instant>,
+            /// The canvas is black already.
+            black: bool,
+        }
+
+        #[cfg(target_arch = "wasm32")]
+        impl OwnFrames {
+            /// The one due between two steps.
+            fn between(&mut self) -> Option<native_render::Frame> {
+                if RETURNING.load(Ordering::Relaxed) {
+                    return if std::mem::replace(&mut self.black, true) { None } else { self.host.black() };
+                }
+                self.black = false;
+                let now = timeline::host_clock::Instant::now();
+                if self.looked.is_some_and(|at| now.saturating_duration_since(at) < game::loading_host::POLL) {
+                    return None;
+                }
+                self.looked = Some(now);
+                self.host.loading()
+            }
+
+            /// The one that takes the place of the frame the game just made:
+            /// black, for the match's last frames and the menu's unready ones.
+            fn over(&mut self) -> Option<native_render::Frame> {
+                self.black = RETURNING.load(Ordering::Relaxed);
+                self.black.then(|| self.host.black()).flatten()
+            }
         }
 
         impl PageDraw {
@@ -1375,18 +1446,24 @@ mod enabled {
             #[cfg(target_arch = "wasm32")]
             fn present(&mut self, _frame: Presented) {
                 self.follow_view();
+                if let Some(frame) = self.own.over() {
+                    game::render_glue::publish_host(frame);
+                }
                 if self.frames.frame() {
                     self.drawn += 1;
                 }
             }
 
-            /// The display frame between ticks that is due now
+            /// The page's own frame when one is due ([`OwnFrames`]), or else
+            /// the display frame between ticks that is due now
             /// (`native_render::PageFrames::idle`, the owner's loop on the
             /// page's clock).
             #[cfg(target_arch = "wasm32")]
             fn between(&mut self) -> bool {
                 self.follow_view();
-                let drawn = self.frames.idle(timeline::host_clock::Instant::now());
+                let own = self.own.between().is_some_and(game::render_glue::publish_host);
+                // Between ticks of the match there is nothing to show over black.
+                let drawn = if own { self.frames.frame() } else { !self.own.black && self.frames.idle(timeline::host_clock::Instant::now()) };
                 self.drawn += u64::from(drawn);
                 drawn
             }
@@ -1563,7 +1640,8 @@ mod enabled {
         #[test]
         fn a_disc_without_movies_skips_them_at_the_wrapper_and_the_bink_api() {
             let rt = Runtime::new(Guest::new(), Dispatch::default());
-            game::movies_glue::install_from_disc(&rt, &[], None);
+            let (mode, _, _) = game::movies_glue::install_from_disc(&rt, &[], None);
+            assert_eq!(mode, bink_hle::Mode::Skip);
             rt.read_dispatch(|d| {
                 assert_eq!(d.override_name(bink_hle::addr::MOVIE_START), Some("bink_hle::movie_start_skip"));
                 assert_eq!(d.override_name(bink_hle::addr::BINK_OPEN), Some("bink_hle::BinkOpen (no movie)"));
@@ -1587,9 +1665,16 @@ mod enabled {
                 Arc::new(crate::storage::SharedDisc::new(crate::disc::BytesDisc(image)));
             let file = vfs::FileSource::Stream(vfs::StreamFile { reader, offset: 100, len: 60 });
             let rt = Runtime::new(Guest::new(), Dispatch::default());
-            let (mode, hle) = game::movies_glue::install_from_disc(&rt, &[("intro_60".into(), file)], None);
+            let files = [("intro_60".to_owned(), file.clone()), ("attract_60".to_owned(), file)];
+            let (mode, hle, attract) = game::movies_glue::install_from_disc(&rt, &files, None);
             assert_eq!(mode, bink_hle::Mode::Playback);
             assert!(hle.has_source());
+            assert!(matches!(attract.asset(), game::movies_glue::AssetStatus::Ready));
+            // The idle timer's guard goes into the page's plan.
+            let mut features = page_registry();
+            attract.install(&mut features, None).unwrap();
+            let plan = features.build(&hooks::Base).map_err(|c| format!("{c:?}")).unwrap();
+            assert!(plan.is_on("attract"));
             rt.read_dispatch(|d| {
                 assert_eq!(d.override_name(bink_hle::addr::BINK_OPEN), Some("bink_hle::BinkOpen"));
             });

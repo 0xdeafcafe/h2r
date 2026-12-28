@@ -276,7 +276,8 @@ If the clip is
 unavailable, the guard keeps the gate open before the music controller
 sees it. At the deadline the guard logs once and resets the idle clock.
 
-The guard runs in movie playback mode outside film sessions. In skip mode,
+The guard runs in movie playback mode outside film sessions, natively and in
+the browser. In skip mode,
 the retail timer can fade the music, call the wrapper's skip stub, then reset
 the idle clock and restart the music. Film recording and playback use the
 retail timer and the film's movie selection.
@@ -481,7 +482,9 @@ regardless:
   visitor's `File` a packet at a time, through the reader's block cache
   ([web-content.md](../../apps/web-runtime/web-content.md#the-disc-and-the-host-readers)). Sound goes to the DirectSound
   mixer, the picture to the native renderer's overlay
-  (`movie_display_glue`, in a `draw` build). It has no transcodes; a disc
+  (`movie_display_glue`, in a `draw` build). In playback `install_plan` adds
+  the attract guard it returns to the page's feature plan. It has no
+  transcodes; a disc
   without the movies skips (`movies: skip (none on the disc)`). Pacing
   reads `timeline::host_clock`, the page's `performance.now()` there.
 - Register after the generated handlers; overrides replace the generated

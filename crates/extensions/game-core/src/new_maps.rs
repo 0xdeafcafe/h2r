@@ -101,6 +101,12 @@ pub trait Disc {
     /// The preview pixels of a level list element's bitmap, as
     /// [`map_list::PREVIEW_LEN`] bytes.
     fn preview(&mut self, slot: &[u8]) -> Result<Vec<u8>>;
+    /// The list entries of offers mounted with no folder on the host, beside
+    /// the ones under the data root: the browser's Map Pack, read in place
+    /// from its disc.
+    fn mounted(&self) -> Vec<Entry> {
+        Vec::new()
+    }
 }
 
 /// Shared by the installer and the data partition, including after boot.
@@ -360,7 +366,8 @@ fn install_for(data_root: &Path, disc: &mut dyn Disc, browser: bool) -> Result<R
         packages.extend(stored.iter().map(|(p, l)| (p, Some(l))));
         if !packages.is_empty() {
             let mut slots = disc.slots().context("reading mainmenu.map's map list")?;
-            let existing = existing_content(&content_root);
+            let mut existing = existing_content(&content_root);
+            existing.extend(disc.mounted());
             // Retail's list holds 50. The list is grown for the offers (one
             // slot each, `map_list::grown_len`) in mainmenu as the game is
             // handed it (`campaign_cards::map_list`, the rewrite's

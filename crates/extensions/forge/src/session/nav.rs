@@ -13,6 +13,7 @@
 use std::collections::BTreeMap;
 
 use forge_doc::{BlockKind, ForgeDoc, Sha256};
+use serde::{Deserialize, Serialize};
 
 use super::{Session, reason};
 
@@ -40,7 +41,8 @@ impl NavState {
 
 /// Something the generated nav cannot do, and where: the overlay draws a
 /// marker there.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct NavProblem {
     /// `start_off_mesh`, `teleporter_off_mesh`, `solid_left_out`.
     pub kind: String,
@@ -51,7 +53,8 @@ pub struct NavProblem {
 }
 
 /// One line of the nav overlay, in world space.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct NavLine {
     /// `sector`, `out_of_map`, or a link's kind: `jump`, `teleporter`.
     pub kind: String,
@@ -60,7 +63,8 @@ pub struct NavLine {
 }
 
 /// What a generation made.
-#[derive(Clone, Debug, Default, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct NavReport {
     /// The mesh's polygons.
     pub sectors: usize,

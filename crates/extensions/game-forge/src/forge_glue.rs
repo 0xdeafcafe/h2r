@@ -6,6 +6,7 @@
 //! it and the session goes on over the reloaded map ([`reload`]).
 pub mod dev_view;
 mod editing;
+pub mod elsewhere;
 pub mod gizmo;
 pub mod ground;
 mod link;
@@ -826,14 +827,20 @@ pub fn install(
         controls::publish(controls::State::default());
         crate::forge_screens::install(registry)?;
         *CURRENT.lock().unwrap_or_else(|e| e.into_inner()) = Arc::downgrade(&driver);
-        if let Some(a) = agent {
-            // Rebuild map and the reload after an AI ground build run the
-            // agent's map reload (`reload`).
-            if let Some(sim) = &a.sim {
-                let reloader: Box<dyn reload::Reloader> = Box::new(sim.map_reloader(&a.agent));
-                driver.lock().unwrap_or_else(|e| e.into_inner()).reloader = Some(reloader);
+        // Rebuild map and the reload after an AI ground build run the host's
+        // own map reload, or else the agent's (`reload`).
+        {
+            let mut driver = driver.lock().unwrap_or_else(|e| e.into_inner());
+            driver.reloader = reload::host(&driver.calls).or_else(|| {
+                let a = agent?;
+                let reloader = a.sim.as_ref()?.map_reloader(&a.agent);
+                Some(Box::new(reloader) as Box<dyn reload::Reloader>)
+            });
+            if driver.reloader.is_some() {
                 reload::set_reloads(true);
             }
+        }
+        if let Some(a) = agent {
             local::install(&a.agent, Backend(driver.clone()));
             agent::forge::test::install(&a.agent, Backend(driver));
         }

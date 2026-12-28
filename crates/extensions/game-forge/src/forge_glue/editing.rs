@@ -412,12 +412,11 @@ impl Editor {
         // The rebuilt map has none of the test's actors.
         self.stop_test(tick);
         let file = reload::copy_path(&self.data, &self.map_name);
-        self.file(move || {
-            let bytes = reload::build(&built)?;
-            reload::write_copy(&file, &bytes)?;
+        self.build(move || {
+            reload::make_copy(&built, &file)?;
             Ok(FileResult::Rebuilt(Box::new(PlayCopy {
-                file,
-                built,
+                file: file.clone(),
+                built: built.clone(),
                 kind: forge::CopyKind::Rebuild,
             })))
         })?;
@@ -820,20 +819,17 @@ impl Editor {
         self.stop_test(tick);
         let session = self.session.clone();
         let file = reload::reloads().then(|| reload::copy_path(&self.data, &self.map_name));
-        self.file(move || {
+        self.build(move || {
             let mut copy = Session::clone(&session);
             // A map an earlier build left is not this one's.
             let _ = reload::take_ground_copy();
             let built = super::ground::run(&mut copy, if_stale)?;
-            let play = match (built, file, reload::take_ground_copy()) {
-                (true, Some(file), Some(bytes)) => {
-                    reload::write_copy(&file, &bytes)?;
-                    Some(PlayCopy {
-                        built: copy.ground_copy_form()?,
-                        file,
-                        kind: forge::CopyKind::Ground,
-                    })
-                }
+            let play = match &file {
+                Some(file) if built && reload::put_ground_copy(file)? => Some(PlayCopy {
+                    built: copy.ground_copy_form()?,
+                    file: file.clone(),
+                    kind: forge::CopyKind::Ground,
+                }),
                 _ => None,
             };
             Ok(FileResult::Ground(Box::new((copy, built, play))))
@@ -1086,7 +1082,7 @@ impl Editor {
             return Err(super::nav::NO_GENERATOR.into());
         }
         let session = self.session.clone();
-        self.file(move || {
+        self.build(move || {
             let mut copy = Session::clone(&session);
             super::nav::run(&mut copy)?;
             Ok(FileResult::Nav(Box::new(copy)))
@@ -2157,11 +2153,32 @@ impl Editor {
         Ok(())
     }
 
+    /// A file job that builds a map: here, or where the host has its builds
+    /// made ([`super::elsewhere`]), which runs `work` from the start each time
+    /// an answer has come.
+    fn build(
+        &mut self,
+        mut work: impl FnMut() -> Result<FileResult, String> + Send + 'static,
+    ) -> Result<(), String> {
+        if !super::elsewhere::installed() {
+            return self.file(move || work());
+        }
+        let (send, recv) = mpsc::sync_channel(1);
+        super::elsewhere::run(work, send).map_err(|e| e.to_string())?;
+        self.file_job = Some(recv);
+        Ok(())
+    }
+
     fn poll_file(&mut self, tick: u32) {
         let Some(recv) = &self.file_job else { return };
         let result = match recv.try_recv() {
             Ok(result) => result,
-            Err(mpsc::TryRecvError::Empty) => return,
+            Err(mpsc::TryRecvError::Empty) => {
+                if let Some(doing) = super::elsewhere::doing() {
+                    self.notice = Some((format!("{doing}..."), tick));
+                }
+                return;
+            }
             Err(mpsc::TryRecvError::Disconnected) => Err("The Forge file worker stopped.".into()),
         };
         self.file_job = None;

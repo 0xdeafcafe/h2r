@@ -11,7 +11,7 @@ use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use content::store;
-use firefight_kit::builtin;
+use firefight_kit::builtin::{self, Target};
 use game::lobby_start::{self, Mode};
 use serde::{Deserialize, Serialize};
 
@@ -20,8 +20,8 @@ use crate::forge::{Part, put_at};
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase", tag = "kind")]
 enum Ask {
-    /// The built-in kits of `maps`.
-    Kits { maps: Vec<&'static str> },
+    /// The kits of `maps`: built-in ones and the Map Pack's.
+    Kits { maps: Vec<String> },
 }
 
 /// What the worker answers: the kits, their files one after another in the
@@ -49,13 +49,23 @@ pub fn take_ask(data: &Path) -> Option<String> {
     if lobby_start::mode() != Mode::Firefight || ASKED.swap(true, Ordering::Relaxed) {
         return None;
     }
-    let ask = missing(data)?;
+    let ask = missing(data, &crate::levels::pack_names())?;
     lobby_start::kit_build_started();
     Some(ask)
 }
 
-fn missing(data: &Path) -> Option<String> {
-    let maps = builtin::pending(&store::maps_dir(data));
+/// The ask for the missing kits, of the built-in maps and of `pack`, the maps
+/// of the visitor's Map Pack: the builder makes theirs with no layout of ours,
+/// as `h2 firefight kit MAP` does.
+fn missing(data: &Path, pack: &[String]) -> Option<String> {
+    let kits = store::maps_dir(data);
+    let pack: Vec<_> = pack.iter()
+        .map(|map| Target { map, config: firefight_kit::Config::default(), layout_hash: 0 })
+        .collect();
+    let maps: Vec<String> = builtin::pending(&kits).into_iter()
+        .chain(builtin::pending_with(&pack, &kits))
+        .map(str::to_owned)
+        .collect();
     (!maps.is_empty()).then(|| serde_json::to_string(&Ask::Kits { maps }).ok()).flatten()
 }
 
@@ -77,8 +87,8 @@ fn put(data: &Path, made: Kits, read: &mut dyn FnMut(u64, &mut [u8]) -> io::Resu
     for Kit { map, stamp, files } in made.kits {
         let from = at;
         at += files.iter().map(|f| f.len).sum::<u64>();
-        if !builtin::MAPS.contains(&map.as_str()) {
-            failures.push(format!("{map:?} is not a built-in kit"));
+        if !builtin::MAPS.contains(&map.as_str()) && !content::map_pack::MAPS.iter().any(|(m, _)| *m == map) {
+            failures.push(format!("{map:?} is not a map Firefight has a kit for"));
             continue;
         }
         // The stamp goes first and comes back last: a kit that stopped part
@@ -128,15 +138,18 @@ mod tests {
         assert_eq!(text(".firefight-kit-zanzibar.stamp"), None, "its file ended early");
         assert_eq!(failures.len(), 3, "{failures:?}");
         assert_eq!(failures[0], "Ascension: 6 KB over, sectors");
-        assert!(failures[1].contains("not a built-in kit") && failures[2].starts_with("zanzibar"));
+        assert!(failures[1].contains("not a map Firefight has a kit for") && failures[2].starts_with("zanzibar"));
     }
 
     #[test]
     fn an_empty_maps_folder_misses_every_built_in_kit() {
         let data = tempfile::tempdir().unwrap();
-        let ask: serde_json::Value = serde_json::from_str(&missing(data.path()).unwrap()).unwrap();
+        let asked = |pack: &[String]| -> serde_json::Value { serde_json::from_str(&missing(data.path(), pack).unwrap()).unwrap() };
+        let ask = asked(&[]);
         assert_eq!(ask["kind"], "kits");
         assert_eq!(ask["maps"].as_array().unwrap().len(), builtin::MAPS.len());
         assert_eq!(ask["maps"][0], "coagulation");
+        // With the Map Pack's disc, its maps after them.
+        assert_eq!(asked(&["turf".into()])["maps"][builtin::MAPS.len()], "turf");
     }
 }

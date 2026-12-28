@@ -183,11 +183,15 @@ pub extern "C" fn h2rt_data_open() -> u32 {
     0
 }
 
-/// Write the data root's changes to the kept files. Returns 0 with the
-/// console line in the result buffer, or 1 with the named error.
+/// Write the data root's changes to the kept files, if there are any: the
+/// page hides, and its steps stop. Returns 0, with the console line in the
+/// result buffer when it wrote, or 1 with the named error.
 #[cfg(feature = "halo1")]
 #[unsafe(no_mangle)]
 pub extern "C" fn h2rt_data_sync() -> u32 {
+    if !crate::data_root::changed() {
+        return 0;
+    }
     match crate::data_root::sync() {
         Ok(Some(s)) => {
             let line = crate::data_root::describe_synced(&s);
@@ -375,7 +379,8 @@ pub extern "C" fn h2rt_forge_ask() -> u32 {
 }
 
 /// The worker's answer (JSON) with the page's file `handle`, which has a built
-/// map's files one after another. Between steps. Returns 0, or 1 with the
+/// map's files one after another. For the map a session's build made, the page
+/// keeps the file as long as `h2rt_forge_keeps`. Between steps. Returns 0, or 1 with the
 /// reason in the result buffer.
 ///
 /// # Safety
@@ -387,8 +392,17 @@ pub unsafe extern "C" fn h2rt_forge_answer(ptr: *const u8, len: u32, handle: u32
     // SAFETY: the caller's contract.
     let text = std::str::from_utf8(unsafe { bytes(ptr, len) }).map_err(|_| "Forge: an answer is not UTF-8".to_owned());
     let mut file = PageDisc::new(handle);
-    let done = text.and_then(|text| crate::forge::answer(&content::store::default_data_root(), text, &mut |at, buf| file.read_at(at, buf)));
+    let whole = || vfs::StreamFile::whole(Arc::new(crate::storage::SharedDisc::new(PageDisc::new(handle))));
+    let done = text.and_then(|text| crate::forge::answer(&content::store::default_data_root(), text, handle, &whole, &mut |at, buf| file.read_at(at, buf)));
     answer(done.map(|()| Vec::new()))
+}
+
+/// Whether the game may still read the page's file `handle`, which came with
+/// an answer (`crate::forge_copy`): 1 while it may.
+#[cfg(feature = "services")]
+#[unsafe(no_mangle)]
+pub extern "C" fn h2rt_forge_keeps(handle: u32) -> u32 {
+    u32::from(crate::forge_copy::keeps(handle))
 }
 
 /// `text` in the result buffer, and its length; 0, the buffer untouched, for none.
@@ -510,6 +524,13 @@ pub extern "C" fn h2rt_step() -> u32 {
     };
     if !report.outcome.runnable() {
         log(&format!("h2rt: {:?}: {}", report.outcome, report.detail));
+    }
+    // What the game wrote under the data root is there at the next visit.
+    #[cfg(feature = "halo1")]
+    if report.outcome.runnable() {
+        crate::data_root::settle();
+    } else if let Err(why) = crate::data_root::sync() {
+        log(&why);
     }
     SAVES.with(|s| s.set(saves.as_ref().map_or(0, |b| b.len() as u32)));
     let mut out = saves.unwrap_or_default();

@@ -92,8 +92,8 @@ pub struct AttractAsset(Arc<Mutex<AssetStatus>>);
 
 #[derive(Clone, serde::Serialize)]
 #[serde(tag = "state", content = "reason", rename_all = "snake_case")]
-// Only the native hosts' install finds an attract movie ready.
-#[cfg_attr(not(feature = "movie-playback"), allow(dead_code))]
+// Only a build with a movie player finds an attract movie ready.
+#[cfg_attr(not(feature = "movie-player"), allow(dead_code))]
 pub enum AssetStatus {
     Ready,
     Unavailable(String),
@@ -277,28 +277,40 @@ pub fn install(
 
 /// The browser's movies: the disc's `.bik` files (`files`, from
 /// [`disc_files`] over the kernel's VFS) with their sound in `mixer`, or
-/// skip mode when the disc has none. The log line is the native hosts'.
+/// skip mode when the disc has none, with the idle timer's guard as the
+/// native hosts' install returns it. The log line is theirs too.
 #[cfg(feature = "movie-player")]
 pub fn install_from_disc(
     rt: &runtime::Runtime,
     files: &[(String, vfs::FileSource)],
     mixer: Option<Arc<Mutex<audio::Mixer>>>,
-) -> (bink_hle::Mode, Arc<bink_hle::BinkHle>) {
+) -> (
+    bink_hle::Mode,
+    Arc<bink_hle::BinkHle>,
+    crate::attract::Attract,
+) {
     let bik = bik_source(files);
+    let asset = AttractAsset::new(if bik.has(ATTRACT_NAME) {
+        AssetStatus::Ready
+    } else {
+        AssetStatus::Unavailable(format!("{ATTRACT_NAME} is not on the disc"))
+    });
     if bik.is_empty() {
         let hle = bink_hle::BinkHle::skip_only();
         rt.edit_dispatch(|d| {
             bink_hle::register_skip(d, &hle);
         });
         logging::info!(target: "movies", "skip (none on the disc)");
-        return (bink_hle::Mode::Skip, hle);
+        let attract = crate::attract::Attract::new(Arc::clone(&hle), asset);
+        return (bink_hle::Mode::Skip, hle, attract);
     }
     let line = format!("playback ({bik})");
     let hle = with_source(Some(Arc::new(bik)), mixer, 1.0);
     let mut mode = bink_hle::Mode::Skip;
     rt.edit_dispatch(|d| mode = bink_hle::register(d, &hle).0);
     logging::info!(target: "movies", "{line}");
-    (mode, hle)
+    let attract = crate::attract::Attract::new(Arc::clone(&hle), asset);
+    (mode, hle, attract)
 }
 
 /// Registers the wrapper's skip stub in a build without movie playback.
@@ -406,11 +418,17 @@ mod tests {
         let (mode, _, _) = install(&rt, &Movies::Auto, &disc, files.clone(), Some("lockstep"), None, 1.0);
         assert_eq!(mode, bink_hle::Mode::Skip);
         // The browser's install: the disc's or nothing.
-        let (mode, hle) = install_from_disc(&rt, &files, None);
+        let (mode, hle, attract) = install_from_disc(&rt, &files, None);
         assert_eq!(mode, bink_hle::Mode::Playback);
         assert!(hle.has_source());
-        let (mode, _) = install_from_disc(&rt, &[], None);
+        assert!(matches!(attract.asset(), AssetStatus::Ready));
+        // A disc with the intro alone plays it and keeps the menu's music.
+        let (mode, _, attract) = install_from_disc(&rt, &files[..1], None);
+        assert_eq!(mode, bink_hle::Mode::Playback);
+        assert!(matches!(attract.asset(), AssetStatus::Unavailable(why) if why.contains(ATTRACT_NAME)));
+        let (mode, _, attract) = install_from_disc(&rt, &[], None);
         assert_eq!(mode, bink_hle::Mode::Skip);
+        assert!(matches!(attract.asset(), AssetStatus::Unavailable(_)));
         let _ = std::fs::remove_dir_all(&dir);
     }
 

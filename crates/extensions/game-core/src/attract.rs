@@ -166,6 +166,11 @@ impl Attract {
         }
     }
 
+    /// Whether the run has the movie to play.
+    pub fn asset(&self) -> AssetStatus {
+        self.asset.status()
+    }
+
     fn state(&self) -> MutexGuard<'_, State> {
         self.state.lock().unwrap_or_else(|e| e.into_inner())
     }

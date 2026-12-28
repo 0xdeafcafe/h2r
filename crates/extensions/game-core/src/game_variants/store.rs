@@ -19,6 +19,7 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
 use content_hash::Sha256;
+use hostfs::PathExt as _;
 
 use super::bundle::{self, Bundle, EXTENSION};
 
@@ -104,10 +105,10 @@ fn parse_type_dir(name: &str) -> Option<(Sha256, u64)> {
 
 /// The folders under `dir`, sorted.
 fn dirs_in(dir: &Path) -> Vec<PathBuf> {
-    let Ok(rd) = std::fs::read_dir(dir) else {
+    let Ok(rd) = hostfs::read_dir(dir) else {
         return Vec::new();
     };
-    let mut paths: Vec<PathBuf> = rd.filter_map(Result::ok).map(|e| e.path()).filter(|p| p.is_dir()).collect();
+    let mut paths: Vec<PathBuf> = rd.filter_map(Result::ok).map(|e| e.path()).filter(|p| p.fs_is_dir()).collect();
     paths.sort();
     paths
 }
@@ -121,19 +122,19 @@ fn safe(s: &str) -> String {
 }
 
 fn bundles_in(dir: &Path) -> Vec<(PathBuf, std::io::Result<String>)> {
-    let Ok(rd) = std::fs::read_dir(dir) else {
+    let Ok(rd) = hostfs::read_dir(dir) else {
         return Vec::new();
     };
     let mut paths: Vec<PathBuf> = rd
         .filter_map(Result::ok)
         .map(|e| e.path())
-        .filter(|p| p.is_file() && p.extension().is_some_and(|e| e == EXTENSION))
+        .filter(|p| p.fs_is_file() && p.extension().is_some_and(|e| e == EXTENSION))
         .collect();
     paths.sort();
     paths
         .into_iter()
         .map(|p| {
-            let text = std::fs::read_to_string(&p);
+            let text = hostfs::read_to_string(&p);
             (p, text)
         })
         .collect()
@@ -153,13 +154,13 @@ impl Store {
             ..Default::default()
         };
         let mut lines = Vec::new();
-        if let Ok(rd) = std::fs::read_dir(root.join(SCRIPTS_DIR)) {
+        if let Ok(rd) = hostfs::read_dir(root.join(SCRIPTS_DIR)) {
             for e in rd.filter_map(Result::ok) {
                 let p = e.path();
                 if p.extension().is_none_or(|x| x != "ir") {
                     continue;
                 }
-                match std::fs::read(&p) {
+                match hostfs::read(&p) {
                     Ok(blob) => {
                         if let Err(why) = s.add_script_named(&p, blob) {
                             lines.push(format!("game variants: {} left out: {why}", p.display()));
@@ -289,8 +290,8 @@ impl Store {
         let h = self.add_script(blob)?;
         if let Some(root) = &self.root {
             let dir = root.join(SCRIPTS_DIR);
-            std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
-            std::fs::write(dir.join(format!("{h}.ir")), bytes).map_err(|e| e.to_string())?;
+            hostfs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+            hostfs::write(dir.join(format!("{h}.ir")), bytes).map_err(|e| e.to_string())?;
         }
         Ok(h)
     }
@@ -313,11 +314,11 @@ impl Store {
         let mut at = None;
         if let Some(root) = &self.root {
             let dir = root.join(dir);
-            std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+            hostfs::create_dir_all(&dir).map_err(|e| e.to_string())?;
             let path = dir.join(format!("{}.{EXTENSION}", safe(name)));
             let text = bundle.canonical();
-            if std::fs::read_to_string(&path).ok().as_deref() != Some(text.as_str()) {
-                std::fs::write(&path, text).map_err(|e| e.to_string())?;
+            if hostfs::read_to_string(&path).ok().as_deref() != Some(text.as_str()) {
+                hostfs::write(&path, text).map_err(|e| e.to_string())?;
             }
             at = Some(path);
         }
@@ -360,7 +361,7 @@ impl Store {
             return Err(format!("{} with those map variants is already kept", bundle.name));
         }
         if let Some(path) = &entry.path {
-            std::fs::write(path, bundle.canonical())
+            hostfs::write(path, bundle.canonical())
                 .map_err(|e| format!("{}: {e}", path.display()))?;
         }
         self.entries[at].bundle = bundle;
@@ -390,11 +391,11 @@ impl Store {
         if let Some(root) = &self.root {
             let live = root.join(LIVE_DIR);
             let part = live.join(format!("{name}{PART}"));
-            let _ = std::fs::remove_dir_all(&part);
-            std::fs::create_dir_all(&part).map_err(|e| format!("{}: {e}", part.display()))?;
+            let _ = hostfs::remove_dir_all(&part);
+            hostfs::create_dir_all(&part).map_err(|e| format!("{}: {e}", part.display()))?;
             for (i, b) in bundles.iter().enumerate() {
                 let file = format!("{i:02}-{}.{EXTENSION}", safe(&b.name));
-                std::fs::write(part.join(&file), b.canonical()).map_err(|e| format!("{file}: {e}"))?;
+                hostfs::write(part.join(&file), b.canonical()).map_err(|e| format!("{file}: {e}"))?;
                 paths[i] = Some(live.join(&name).join(file));
             }
             for dir in dirs_in(&live) {
@@ -404,10 +405,10 @@ impl Store {
                     .and_then(parse_type_dir)
                     .is_some_and(|(at, _)| at == h);
                 if of_h {
-                    std::fs::remove_dir_all(&dir).map_err(|e| format!("{}: {e}", dir.display()))?;
+                    hostfs::remove_dir_all(&dir).map_err(|e| format!("{}: {e}", dir.display()))?;
                 }
             }
-            std::fs::rename(&part, live.join(&name)).map_err(|e| format!("{name}: {e}"))?;
+            hostfs::rename(&part, live.join(&name)).map_err(|e| format!("{name}: {e}"))?;
         }
         let old = self.live.remove(&h).map(|t| t.ids).unwrap_or_default();
         self.entries
@@ -442,12 +443,12 @@ impl Store {
         let Some(root) = &self.root else {
             return before - self.entries.len();
         };
-        let Ok(rd) = std::fs::read_dir(root.join(LIVE_DIR)) else {
+        let Ok(rd) = hostfs::read_dir(root.join(LIVE_DIR)) else {
             return before - self.entries.len();
         };
         for e in rd.filter_map(Result::ok) {
             let p = e.path();
-            let held = p.is_dir()
+            let held = p.fs_is_dir()
                 && p.file_name()
                     .and_then(|n| n.to_str())
                     .and_then(parse_type_dir)
@@ -455,10 +456,10 @@ impl Store {
             if held {
                 continue;
             }
-            let removed = if p.is_dir() {
-                std::fs::remove_dir_all(&p)
+            let removed = if p.fs_is_dir() {
+                hostfs::remove_dir_all(&p)
             } else {
-                std::fs::remove_file(&p)
+                hostfs::remove_file(&p)
             };
             if let Err(e) = removed {
                 logging::info!(target: "game_variants", "{} not removed: {e}", p.display());
@@ -474,7 +475,7 @@ impl Store {
             || self.root.as_ref().is_some_and(|root| {
                 root.join(PORTED_DIR)
                     .join(format!("{}.{EXTENSION}", safe(key)))
-                    .is_file()
+                    .fs_is_file()
             })
     }
 
