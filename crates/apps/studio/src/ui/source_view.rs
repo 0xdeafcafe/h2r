@@ -1,5 +1,5 @@
 //! A package item shown from its authored source before it is in a map
-//! (`Doc::SourceAsset`): a tag's YAML, a sound, a model's wires, a VR grip.
+//! (`Doc::SourceAsset`): a tag's YAML, a model's wires, a VR grip.
 //! The Bench shows it while it has no address on the chain.
 use dear_imgui_rs::Ui;
 
@@ -31,7 +31,6 @@ pub(super) fn draw(
     }
     match &source.view {
         SourceView::Tag(yaml) => crate::ui::kit::words::wrapped(ui, yaml),
-        SourceView::Sound { .. } => super::sound::source(ui, app, doc),
         SourceView::Model(mesh) => model_view(ui, mesh),
         SourceView::VrGrip(_) => super::vr_grip::draw(ui, app, doc, actions, play, grip),
         // The Picture screen's (`screens::picture`).

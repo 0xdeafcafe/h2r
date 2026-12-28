@@ -559,6 +559,24 @@ impl App {
             }
             _ => return false,
         };
+        if let Ok(manifest) = super::super::package_doc::manifest_of(&self.data_root(), &package)
+            && let Some(item) = manifest.items.get(index)
+            && item.kind == ItemKind::Sound
+            && let Some(path) = item.source.as_deref()
+            && let Some(key) = added_tag(item)
+        {
+            let name = format!("{}:{}", fourcc_text(key.group), key.path);
+            if !authored && tag_api::find_tag(&self.tags, &name).is_some() {
+                return false;
+            }
+            return match self.mix_open_item(&package, path) {
+                Ok(_) => true,
+                Err(why) => {
+                    self.error(why);
+                    false
+                }
+            };
+        }
         let Some(source) = source_asset(&self.data_root(), &package, index) else {
             return false;
         };

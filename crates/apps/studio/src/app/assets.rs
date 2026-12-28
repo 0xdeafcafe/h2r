@@ -1018,7 +1018,7 @@ impl App {
             if source.ends_with(".mix.yaml") {
                 return self.run_mix(super::mixes::MixAction::Open(file));
             }
-            if item.kind == ItemKind::Sound && super::mixes::is_made(&file) {
+            if item.kind == ItemKind::Sound && (map.is_none() || super::mixes::is_made(&file)) {
                 return self.run_mix(super::mixes::MixAction::Item { package: package.to_owned(), source: source.to_owned() });
             }
         }

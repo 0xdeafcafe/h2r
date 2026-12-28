@@ -76,13 +76,12 @@ fn import_copies_the_wav_in_and_the_item_checks_clean() {
     assert_eq!(v["item"], 0);
     assert_eq!(v["class"], 51);
     let doc = app.front_doc().unwrap();
-    assert_eq!(v["doc"], app.doc_id(doc));
-    let tab = app.tabs().iter().find(|tab| tab.doc == doc).unwrap();
-    assert_eq!(app.tab_json(tab)["editor"], "audition");
-    assert!(matches!(
-        app.source_asset(doc).map(|source| &source.view),
-        Some(crate::app::assets::SourceView::Sound { clip, .. }) if clip.frames() == 640
-    ));
+    let crate::app::Doc::Sound(id) = doc else { panic!("import did not open Sound") };
+    assert_eq!(v["doc"], "item:mine:0");
+    assert_eq!(app.mixes.get(id).unwrap().project().tracks.len(), 1);
+    let open = call(&mut api, &mut app, m::SHELL_OPEN, json!({"asset": v["doc"]}));
+    assert_eq!(open["tab"]["doc"], app.doc_id(doc));
+    assert_eq!(app.mixes.all().len(), 1);
     assert_eq!(v["from"], json!({"rate": 22_050, "channels": 1, "frames": 640}));
     // 640 frames at the clip's own rate: ten 36-byte blocks.
     assert_eq!((v["rate"].clone(), v["frames"].clone()), (json!(22_050), json!(640)));
@@ -102,7 +101,7 @@ fn import_copies_the_wav_in_and_the_item_checks_clean() {
 
     app.dispatch(crate::app::Action::CloseDoc(doc));
     let open = call(&mut api, &mut app, m::SHELL_OPEN, json!({"asset": v["doc"]}));
-    assert_eq!(open["tab"]["editor"], "audition");
+    assert_eq!(open["tab"]["kind"], "mix");
 }
 
 #[test]

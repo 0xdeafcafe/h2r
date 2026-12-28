@@ -536,7 +536,7 @@ the variant and brings the Game panel forward; a save reloads it.
 **Check**, **Build**, **Play** and **Publish...** finish it.
 
 The Browser's **...** menu has **Import sound...**, which opens the WAV
-in a sound source tab with a waveform and playback, and **Add model...**,
+on a track in the Sound document, and **Add model...**,
 which takes a primitive model
 YAML and the atlas PNG it names beside it, and opens a wireframe of the
 source mesh. Both ask for the destination tag path and use the edit
@@ -545,7 +545,7 @@ contains the built tags.
 
 ## Interfaces
 
-- `asset.copy`, `import.sound` and `import.model` open the new source tab,
+- `asset.copy`, `import.sound` and `import.model` open the new document,
   using the edit target when `package` is omitted.
 - `asset.links {asset}` (built): the link table above, in
   `crates/apps/studio/src/api/assets.rs`; it also answers `problems`,
