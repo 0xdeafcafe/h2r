@@ -432,14 +432,6 @@ impl Cx<'_, '_> {
         });
     }
 
-    /// The curve row uses separate label and tail calls. It draws its
-    /// preview at the cursor left by this call.
-    pub(super) fn label(&mut self, at: u32, layout: &Arc<Layout>, r: &Row) {
-        let row = self.row_head(at, layout, r);
-        self.ui.set_cursor_screen_pos(row.value.corners().0);
-        self.row = Some(row);
-    }
-
     fn row_head(&mut self, at: u32, layout: &Arc<Layout>, r: &Row) -> RowAt {
         let ui = self.ui;
         let [width, _] = ui.content_region_avail();

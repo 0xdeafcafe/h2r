@@ -295,29 +295,29 @@ impl Open {
 /// field (`parts[1] › Speed`).
 pub(super) fn row(cx: &mut Cx<'_, '_>, at: u32, layout: &Arc<Layout>, r: &Row, f: Function) {
     let ui = cx.ui;
-    cx.label(at, layout, r);
-    let Some(place) = cx.row else { return };
-    let width = place.place.w;
-    let mut row = Dock::new(ui, Area::here(ui, [width, size::field()]));
-    let lead = row.cut(layout::Edge::Left, Len::Part { share: 0.35, least: 0.0, most: size::DIAL_ENTRY });
-    let words = well_words(&f);
-    let facts = cx.facts(r);
-    let tip = Tip::new(&r.label, "Opens the curve editor").note(&facts);
-    let on = Shown { change: cx.change(r), lead: lead.width(), ..Shown::opens("curve", tip, &words, width) }.show(ui);
-    let picture = lead.pad(Pad::all(size::FORM_FIELD));
-    if !picture.is_empty() {
-        let blend = if f.is_ranged() { 0.5 } else { 0.0 };
-        sparkline(picture.corners().0, picture.size(), &f, blend);
-    }
-    if on.clicked || (cx.form && cx.st.cursor.entering(r.address)) {
-        let element = cx.prefix.trim_end_matches('.');
-        let title = if element.is_empty() { r.label.clone() } else { format!("{element} › {}", r.label) };
-        cx.st.curve = Some(Open::new(cx.tag, r.address, r.field, layout, &title));
-    }
-    cx.tail(r);
-    if !f.kind.is_evaluated() {
-        cx.under_note(place, EVALUATED_AS_ZERO, theme::DIM);
-    }
+    cx.with_value(at, layout, r, |cx, width| {
+        let Some(place) = cx.row else { return };
+        let mut row = Dock::new(ui, Area::here(ui, [width, size::field()]));
+        let lead = row.cut(layout::Edge::Left, Len::Part { share: 0.35, least: 0.0, most: size::DIAL_ENTRY });
+        let words = well_words(&f);
+        let facts = cx.facts(r);
+        let tip = Tip::new(&r.label, "Opens the curve editor").note(&facts);
+        let on = Shown { change: cx.change(r), lead: lead.width(), ..Shown::opens("curve", tip, &words, width) }.show(ui);
+        let picture = lead.pad(Pad::all(size::FORM_FIELD));
+        if !picture.is_empty() {
+            let blend = if f.is_ranged() { 0.5 } else { 0.0 };
+            sparkline(picture.corners().0, picture.size(), &f, blend);
+        }
+        if on.clicked || (cx.form && cx.st.cursor.entering(r.address)) {
+            let element = cx.prefix.trim_end_matches('.');
+            let title = if element.is_empty() { r.label.clone() } else { format!("{element} › {}", r.label) };
+            cx.st.curve = Some(Open::new(cx.tag, r.address, r.field, layout, &title));
+        }
+        cx.tail(r);
+        if !f.kind.is_evaluated() {
+            cx.under_note(place, EVALUATED_AS_ZERO, theme::DIM);
+        }
+    });
 }
 
 /// A curve row's well: the type, and its output range unless the output

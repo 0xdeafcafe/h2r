@@ -1309,8 +1309,7 @@ impl Cx<'_, '_> {
         let (a, f) = (r.address, r.field);
         let least = count as f32 * (size::VALUE_ROW_INLINE + RUN_GAP) - RUN_GAP;
         let steer = self.steer_room(r, width, least);
-        let value = Area::here(ui, [steer.map_or(width, |s| s.width), size::field()]);
-        let width = value.width();
+        let width = steer.map_or(width, |s| s.width);
         let mut v: Vec<f32> = (0..count as usize).map(|i| f32::from_bits(le(b, 4 * i, 4) as u32)).collect();
         let run = view_as::eligible(count as usize);
         let chosen = if run { self.chosen_view(f, count as usize) } else { None };
@@ -1369,7 +1368,7 @@ impl Cx<'_, '_> {
             });
         }
         if let Some(room) = steer {
-            self.steer_beside(r, value.corners().0, room);
+            self.steer_beside(r, room);
         }
         if let Some(note) = self.refused(r, refused) {
             return Some(note);

@@ -13,7 +13,6 @@ use crate::ui::kit::field::steer_button;
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::layout::{Area, Dock, Edge, Len};
 use crate::ui::kit::tokens::size;
-use crate::ui::kit::touch::end_at;
 
 /// The button's place at the right of a field, and the room it leaves.
 #[derive(Clone, Copy)]
@@ -44,26 +43,22 @@ impl Cx<'_, '_> {
         self.steers(r).then(|| beside(self.ui, width, least))
     }
 
-    /// The button, of the field that starts at `start`. The field stays the
-    /// item drawn last.
-    pub(super) fn steer_beside(&mut self, r: &Row, _start: [f32; 2], room: Beside) {
+    /// Keep the field as the last item. For wrapped numbers the row tail
+    /// uses the last well recorded by `remember_value_item`.
+    pub(super) fn steer_beside(&mut self, r: &Row, room: Beside) {
         let ui = self.ui;
         if room.tool.is_empty() {
             return;
         }
         let pressed = keep_last_item(|| {
-            // The field can wrap. Restore its measured end after drawing the dock.
-            let end = ui.cursor_screen_pos();
-            let pressed = room.tool.draw(ui, |area| {
+            room.tool.draw(ui, |area| {
                 if room.words {
                     steer_button("steer", r.read_only).width(area.width()).show(ui)
                 } else {
                     Tool::new("steer", Icon::Steer, "Steer in 3D", "Places it and turns it over the model")
                         .side(area.width()).off(r.read_only).show(ui)
                 }
-            }).unwrap_or(false);
-            end_at(ui, end);
-            pressed
+            }).unwrap_or(false)
         });
         // It is the row's last part.
         let last = self.st.cursor.last_part();

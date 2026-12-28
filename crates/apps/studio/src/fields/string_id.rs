@@ -60,7 +60,7 @@ impl Cx<'_, '_> {
         let uses_shown = self.part_pressed(r) == Some(1) && !value.is_empty();
         let hit = hit.or(uses_shown.then_some(StringHit::Open));
         if let Some(room) = steer {
-            self.steer_beside(r, area.corners().0, room);
+            self.steer_beside(r, room);
         }
         let set = match hit {
             None => return,
