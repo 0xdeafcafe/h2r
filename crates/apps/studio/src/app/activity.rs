@@ -61,7 +61,7 @@ pub(crate) const CANCEL_CONVERT: &str = "Stops after the current level or file";
 #[derive(Clone, Debug, PartialEq)]
 pub struct Task {
     /// Stable while it runs: `open`, `disc`, `index`, `palettes`, `building`, `share`, `job:7`, `training`, `import:3`,
-    /// `device`, `on-device:ID`, `capture`, `ai:12`.
+    /// `new-map`, `device`, `on-device:ID`, `capture`, `ai:12`.
     pub key: String,
     /// What it is: `Opening Guardian`, `Bake lightmaps`.
     pub name: String,
@@ -189,6 +189,11 @@ impl App {
         }
         if let Some((name, doing)) = self.sharing() {
             out.push(Task::new("share", format!("Sharing {name}"), doing, Amount::Unknown));
+        }
+        // The level's build goes on when its waiting box is put away.
+        if let Some(r) = self.new_map_running() {
+            let amount = r.progress().map_or(Amount::Unknown, Amount::Share);
+            out.push(Task::new("new-map", format!("Building {}", r.title), r.step(), amount));
         }
         if self.xbox.exporting() {
             out.push(Task::new("xbox", "Making the level for the original Xbox", "", Amount::Unknown));
