@@ -994,7 +994,7 @@ impl App {
             Some(n) => self.games.queue[n].id.clone(),
             None => self.games_far()?.source,
         };
-        Some(self.content_source(&before).map_or(before, |s| source_words(s).to_owned()))
+        Some(self.content_source(&before).map_or(before, |s| source_words(&s).to_owned()))
     }
 
     /// The disc and the files that are open and in no place.

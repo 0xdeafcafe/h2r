@@ -444,7 +444,10 @@ fn a_vertex_with_faces_left_on_both_sides_of_the_line_stays() {
     // Two strips and a triangle each side of the middle.
     assert_eq!(bevelled(&mut m, &[[0, 1], [0, 5]], 0.2).len(), 4);
     assert!(m.is_vert(middle));
-    flat_and_whole(&m, area);
+    // The line's two ends are corners of the outline. Each is cut across,
+    // 0.2 along both of its sides, as the open end of any bevelled edge is.
+    let trimmed = 0.2 * 0.2 * std::f32::consts::FRAC_1_SQRT_2;
+    flat_and_whole(&m, area - trimmed);
 }
 
 #[test]

@@ -133,7 +133,7 @@ impl Lay {
             }
         }
         // Those like the one that was picked, whichever of them is next.
-        let picked = cx.app.piece_picked().unwrap_or(&id).to_owned();
+        let picked = cx.app.asset_picked().unwrap_or(&id).to_owned();
         self.like(cx, &picked);
         let kind = block_of(cx, &id);
         if let Some(kind) = kind {
