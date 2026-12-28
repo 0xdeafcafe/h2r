@@ -110,7 +110,7 @@ impl Looks {
             pictures.push(self.made.show(cx, &look.name, look, picture));
         }
         let selected = looks.iter().position(|look| look.name == has);
-        let hit = swatch::presets(cx.ui, &tiles, selected, SMALL_PICTURE[1], Icon::Water, |i| pictures[i]);
+        let hit = swatch::presets(cx.ui, &tiles, selected, SMALL_PICTURE, Icon::Water, |i| pictures[i]);
         hit.map(|n| looks[n].name.as_str())
     }
 }

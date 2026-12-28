@@ -103,8 +103,9 @@ pub(crate) struct Row<'a> {
     cutout: Option<(TextureId, [f32; 2])>,
     enlarge: bool,
     picture_slot: bool,
+    picture_size: Option<[f32; 2]>,
     tick: Option<bool>,
-    swatch: Option<[f32; 4]>,
+    swatch: Option<([f32; 4], [f32; 2])>,
     of: &'a str,
     note: &'a str,
     depth: usize,
@@ -175,6 +176,12 @@ impl<'a> Row<'a> {
         self
     }
 
+    /// A wider thumbnail in a row whose pitch is chosen separately.
+    pub(crate) fn picture_in(mut self, picture: Option<TextureId>, size: [f32; 2]) -> Self {
+        self.picture_size = Some(size);
+        self.picture(picture)
+    }
+
     /// An object silhouette occupies one row square, without a frame or
     /// backing. Its kind's icon takes the same place until it is ready.
     pub(crate) fn cutout(mut self, picture: Option<(TextureId, [f32; 2])>) -> Self {
@@ -197,8 +204,12 @@ impl<'a> Row<'a> {
     }
 
     /// A box of a colour, as the screen shows it, before its name.
-    pub(crate) fn swatch(mut self, ink: [f32; 3]) -> Self {
-        self.swatch = Some([ink[0], ink[1], ink[2], 1.0]);
+    pub(crate) fn swatch(self, ink: [f32; 3]) -> Self {
+        self.swatch_in(ink, [size::ICON; 2])
+    }
+
+    pub(crate) fn swatch_in(mut self, [r, g, b]: [f32; 3], picture: [f32; 2]) -> Self {
+        self.swatch = Some(([r, g, b, 1.0], picture));
         self
     }
 
@@ -325,6 +336,8 @@ impl<'a> Row<'a> {
             && self.swatch.is_none() && self.tick.is_none() && self.open.is_none();
         if photo {
             grid.name = grid.icon + size::OPEN_PICTURE[0] + space::WORD;
+        } else if let Some([wide, _]) = self.swatch.map(|(_, picture)| picture).or(self.picture_size) {
+            grid.name += wide - size::ICON;
         } else if plain {
             grid.name = x + space::edge();
         }
@@ -396,11 +409,14 @@ impl<'a> Row<'a> {
             let tick_x = if leading_tick { grid.arrow } else { grid.icon };
             super::button::tick_face(&dl, [mid(tick_x, size::ICON, size::CHECK), mid(y, height, size::CHECK)], ticked, tick_ink);
         }
-        let art = if photo && self.picture.is_some() { size::OPEN_PICTURE } else { [size::ICON; 2] };
-        let slot = if photo { size::OPEN_PICTURE[0] } else { size::ICON };
+        let art = self.swatch.map_or_else(
+            || if photo && self.picture.is_some() { size::OPEN_PICTURE } else { self.picture_size.filter(|_| self.picture.is_some()).unwrap_or([size::ICON; 2]) },
+            |(_, picture)| picture,
+        );
+        let slot = if photo { size::OPEN_PICTURE[0] } else { self.picture_size.map_or(art[0], |size| size[0]) };
         let a = [mid(grid.icon, slot, art[0]), mid(y, height, art[1])];
         let b_icon = [a[0] + art[0], a[1] + art[1]];
-        if let Some(ink) = self.swatch {
+        if let Some((ink, _)) = self.swatch {
             super::touch::fill_value(&dl, a, b_icon, theme::faded(ink, icon_alpha));
             line(&dl, a, b_icon, t::LINE);
         } else if let Some((picture, pixels)) = self.cutout {

@@ -10,7 +10,7 @@ use dear_imgui_rs::{MouseButton, Ui};
 use content::fog_doc::{Body, DriftSheets, LevelMist};
 use sky_edit::{Fog as SkyFog, Op, Ramp, Ramps, Sky, Tint};
 
-use super::day::{Day, TALL, Whose as Rows};
+use super::day::{Day, Whose as Rows};
 use super::hand::Hand;
 use super::keyed::Hour;
 use super::land;
@@ -668,7 +668,7 @@ impl Hand for Fog {
     }
 
     fn panes(&self, _app: &App) -> Vec<Pane> {
-        let day = Pane::new(DAY, "The day", Icon::Clock, Place::Foot).size(TALL);
+        let day = Pane::new(DAY, "The day", Icon::Clock, Place::Foot).size(size::FOG_DAY);
         vec![Pane::new("fog", "Fog", Icon::Fog, Place::Right).size(size::RIGHT.0), day]
     }
 

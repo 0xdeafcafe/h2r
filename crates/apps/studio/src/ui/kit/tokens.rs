@@ -284,6 +284,27 @@ pub(crate) mod size {
     pub(crate) const PACKAGE_THUMB: [f32; 2] = [76.0, 76.0];
     pub(crate) const SURFACE_PICTURE: [f32; 2] = [64.0, 48.0];
     pub(crate) const SKY_PICTURE: [f32; 2] = [88.0, 44.0];
+    pub(crate) const SKY_HOUR_PICTURE: [f32; 2] = [64.0, 36.0];
+    pub(crate) const SKYBOX_LEFT: f32 = 260.0;
+    pub(crate) const SKYBOX_INSET: [f32; 2] = [248.0, 180.0];
+    pub(crate) const SKYBOX_RAMP: f32 = 172.0;
+    pub(crate) const SKYBOX_SHELF: f32 = 156.0;
+    pub(crate) const SKYBOX_SEARCH: f32 = 150.0;
+    pub(crate) const SKYBOX_DAY: f32 = 224.0;
+    pub(crate) const SKYBOX_DAY_NAMES: f32 = 184.0;
+    pub(crate) const SKYBOX_DAY_COMPACT: f32 = 116.0;
+    pub(crate) const SKYBOX_GROUND: f32 = 156.0;
+    pub(crate) const SKY_PICKER: [f32; 2] = [1040.0, 680.0];
+    pub(crate) const SKY_PICKER_DETAIL: f32 = 360.0;
+    pub(crate) const SKY_PICKER_TOOLBAR: f32 = 40.0;
+    pub(crate) const SKY_PICKER_PICTURE: f32 = 142.0;
+    pub(crate) const SKY_PICKER_OUTSIDE: f32 = 208.0;
+    pub(crate) const SKY_PICKER_PIECE: [f32; 2] = [28.0, 18.0];
+    pub(crate) const FOG_DAY: f32 = 116.0;
+    pub(crate) const FOG_PRESET: [f32; 2] = [88.0, 56.0];
+    pub(crate) const FOG_SWATCH: [f32; 2] = [28.0, 14.0];
+    pub(crate) const FOG_PAINT: f32 = 56.0;
+    pub(crate) const LEVEL_COLOURS_FOOT: f32 = 240.0;
     pub(crate) const WATER_PICTURE: [f32; 2] = [88.0, 52.0];
     pub(crate) const PLACE_PICTURE: f32 = 68.0;
 

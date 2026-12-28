@@ -304,6 +304,11 @@ impl Span {
         Self { names, names_home: names, ruler: TALL_RULER, ..Self::default() }
     }
 
+    pub(crate) fn day() -> Self {
+        let names = size::SKYBOX_DAY_NAMES;
+        Self { names, names_home: names, ..Self::default() }
+    }
+
     fn ruler_height(&self) -> f32 {
         self.ruler
     }

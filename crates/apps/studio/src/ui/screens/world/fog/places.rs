@@ -237,7 +237,7 @@ pub(super) fn list(cx: &mut Cx<'_, '_>, off: Option<&str>, naming: &mut Option<D
             ground_row = Some(Area::here(ui, [w, 0.0]).corners().1);
         }
         if let Some(draft) = naming.as_mut().filter(|draft| id.as_ref() == Some(&draft.of)) {
-            if draft.row_checked(ui, "fog-place-rename", size::ROW, |name| {
+            if draft.row_checked(ui, "fog-place-rename", size::TABLE_ROW, |name| {
                 cx.app.fog.placing.pick(id.clone());
                 cx.app.mist_rename(name)
             }).is_some() {
@@ -249,10 +249,10 @@ pub(super) fn list(cx: &mut Cx<'_, '_>, off: Option<&str>, naming: &mut Option<D
         let why = off.filter(|_| id.is_some());
         let skipped = id.is_some() && cx.app.game_skips_volumes();
         let (eye, does) = if hidden { ("Show", "Puts it back in the level") } else { ("Hide", "Takes it out of the level, here and in the game, and keeps it in the list") };
-        let row = Row::new(&part, &name);
+        let row = Row::new(&part, &name).pitch(size::TABLE_ROW);
         let row = match colour {
             _ if why.is_some() || skipped => row.icon(Icon::Warning),
-            Some(colour) => row.swatch(colour),
+            Some(colour) => row.swatch_in(colour, size::FOG_SWATCH),
             None => row.icon(Icon::Fog),
         };
         let row = row
@@ -307,7 +307,7 @@ pub(super) fn list(cx: &mut Cx<'_, '_>, off: Option<&str>, naming: &mut Option<D
         }
     }
     let foot = ground_row.unwrap_or_else(|| Area::here(ui, [w, 0.0]).corners().1);
-    let dropped = drag::land_between(ui, top, foot, size::ROW, |c| match &c.what {
+    let dropped = drag::land_between(ui, top, foot, size::TABLE_ROW, |c| match &c.what {
         Cargo::Entry { of, .. } if of == LIST => Some(Ok("Put it here in the list".into())),
         _ => None,
     });
@@ -424,7 +424,7 @@ impl Picked {
         }
         let picture = self.paint.show(cx, &was.id, plan, |plan| swatch::paint(|u, v| [plan.at([u, 1.0 - v]) * 0.5; 3]));
         let [wide, deep] = was.shape.frame().size.map(|s| s.max(0.01));
-        let side = size::VALUE_ROW_INLINE;
+        let side = size::FOG_PAINT;
         let most = side / wide.max(deep);
         let room = [wide, deep].map(|s| (s * most).max(space::WORD).round());
         // With no shape under it the paint is all there is.

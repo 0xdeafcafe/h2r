@@ -16,11 +16,11 @@ use std::cell::Cell;
 use dear_imgui_rs::{Key, MouseCursor, Ui};
 
 use super::tips::{Bound, Tip};
-use super::tokens::{self as t, size};
+use super::tokens::{self as t, size, space};
 use super::touch::{Touch, end_at, fill, finish, line, text, tight, touch};
 use crate::theme;
 
-const HIGH: f32 = 84.0;
+const HIGH: f32 = 98.0;
 /// Room over the most that can be hidden, for a handle there.
 const HEAD: f32 = 7.0;
 const HANDLE: f32 = 4.5;
@@ -186,23 +186,28 @@ impl HazeLine<'_> {
             // Dashed: it is no part of the curve.
             let mut y = a[1];
             while y < b[1] {
-                fill(&dl, [x, y], [x + if lit { 2.0 } else { 1.0 }, (y + 4.0).min(b[1])], t::GOLD);
+                fill(&dl, [x, y], [(x + if lit { 2.0 } else { 1.0 }).min(b[0]), (y + 4.0).min(b[1])], t::LINK);
                 y += 7.0;
             }
             let words = format!("you see {mark:.0}");
             let w = ui.calc_text_size(&words)[0].ceil();
-            let at = if x - w - 4.0 > a[0] { x - w - 4.0 } else { x + 5.0 };
-            text(ui, &dl, at, a[1] + 1.0, size::ROW, w + 1.0, t::GOLD, &words);
+            let at = (x - w - space::FIELD).max(a[0] + space::FIELD);
+            let bottom = b[1] - size::CAPTION_LINE - space::FIELD;
+            let _font = super::words::push_caption(ui);
+            text(ui, &dl, at, bottom, size::CAPTION_LINE, (b[0] - at).max(0.0), t::LINK, &words);
         }
         for (grip, far, up) in self.grips() {
             let at = self.place(on, far, up);
-            let at = [at[0].clamp(a[0] + HANDLE, b[0] - HANDLE), at[1].min(b[1] - HANDLE)];
+            let edge = HANDLE.min(wide * 0.5);
+            let at = [at[0].clamp(a[0] + edge, b[0] - edge), at[1].min(b[1] - HANDLE)];
             let ink = if held == Some(grip) { t::LINK } else { t::TEXT };
             dl.add_circle(at, HANDLE + 1.5, theme::ink(t::WINDOW)).filled(true).build();
             dl.add_circle(at, HANDLE, theme::ink(ink)).filled(true).build();
         }
         line(&dl, a, b, t::LINE);
-        for part in [0.0, 0.5, 1.0] {
+        let _font = super::words::push_caption(ui);
+        text(ui, &dl, a[0] + space::FIELD, a[1] + space::FIELD, size::CAPTION_LINE, wide, t::DIM, "all hidden");
+        for part in [0.0, 0.25, 0.5, 0.75, 1.0] {
             let words = format!("{:.0}", self.far * part);
             let w = ui.calc_text_size(&words)[0].ceil();
             let x = (a[0] + part * wide - w * 0.5).clamp(a[0], (b[0] - w).max(a[0]));

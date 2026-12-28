@@ -87,9 +87,13 @@ pub(super) fn panes(app: &App) -> Vec<Pane> {
     if !app.level_colours_open() {
         return Vec::new();
     }
-    let (sheet, changes) = if many::textures_open() { ("Textures", "Recolour") } else { ("Colours", "Change many") };
+    let (sheet, changes, height) = if many::textures_open() {
+        ("Textures", "Recolour", size::DIALOG_CAP)
+    } else {
+        ("Colours", "Change many", size::LEVEL_COLOURS_FOOT)
+    };
     vec![
-        Pane::new(SHEET, sheet, Icon::Colour, Place::Foot).size(size::DIALOG_CAP),
+        Pane::new(SHEET, sheet, Icon::Colour, Place::Foot).size_when_front(height),
         Pane::new(CHANGES, changes, Icon::Colour, Place::Right).size(size::RIGHT.0),
     ]
 }
