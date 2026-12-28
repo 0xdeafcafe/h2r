@@ -229,7 +229,9 @@ in the picture until the level is
 
 The pane lists the cameras the level has of its own: its
 [camera points](../cinematics.md#camera-points) that no script of its cinematics goes
-to. Those of its cinematics are a count, and a press on it opens Cinematics.
+to. A count links to Cinematics. The selected camera's pose and
+**Look through it** sit above **Lens**. During framing, **Level picture**
+shows the crop, **Cancel** and **Use this view**.
 
 | To | Do |
 |---|---|
