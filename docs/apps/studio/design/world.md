@@ -245,6 +245,12 @@ in the picture until the level is
 
 ### Camera
 
+The bar switches between **Free cam** and **Look through it**. Pick a
+level camera by name and set its preview lens beside it. In Free cam the
+move and turn tools act on the picked camera. **Level picture** frames
+the view. The camera inspector also holds **In the game** and **Name and
+description** from the level picture pane.
+
 The pane lists the cameras the level has of its own: its
 [camera points](../cinematics.md#camera-points) that no script of its cinematics goes
 to. A count links to Cinematics. The selected camera's pose and

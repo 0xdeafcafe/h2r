@@ -18,6 +18,7 @@ use crate::ui::kit::card::picture;
 use crate::ui::kit::feedback::Level;
 use crate::ui::kit::field::{Change, TextField, area};
 use crate::ui::kit::form::{Property, band};
+use crate::ui::kit::icon::Icon;
 use crate::ui::kit::keys;
 use crate::ui::kit::rename::{self, Draft};
 use crate::ui::kit::tabs;
@@ -96,15 +97,14 @@ pub(super) fn framing_controls(cx: &mut Cx<'_, '_>, fixed: Option<&str>, id: &st
     }
     crop_preview(cx.ui, crop_source(cx));
     let ui = cx.ui;
-    row(ui, |w, buttons| {
+    land::action_row(ui, |_, buttons| {
         let off = fixed.or_else(|| cx.app.picture_wait());
+        let cancel = buttons.show(
+            Button::new("picture-cancel", "Cancel", "Puts the frame away and keeps the level's picture").key(Bound::Own("Esc")),
+        );
         let take = buttons.show(
             Button::new(id, "Use this view", "What is in the frame becomes the level's picture. Undo puts the old one back")
-                .tone(Tone::Primary).key(Bound::Own("Enter")).width(w).off(off),
-        );
-        let cancel = buttons.show(
-            Button::new("picture-cancel", "Cancel", "Puts the frame away and keeps the level's picture")
-                .key(Bound::Own("Esc")).width(w),
+                .icon(Icon::Picture).tone(Tone::Primary).key(Bound::Own("Enter")).off(off),
         );
         if take {
             let done = cx.app.picture_from_view();
@@ -186,22 +186,42 @@ impl LevelPicture {
             if self.picture {
                 Self::set(cx, &facts);
             }
-            band(ui, "picture-game", "In the game", "", &mut self.game);
-            if self.game {
-                #[cfg(not(feature = "native"))]
-                Self::thumbnail(cx);
-                #[cfg(any(feature = "native", feature = "web-screens"))]
-                Self::shown(cx);
-                #[cfg(not(any(feature = "native", feature = "web-screens")))]
-                land::say(ui, Level::Info, "Game menu previews are unavailable in this browser build");
-            }
-            band(ui, "picture-words", "Name and description", "", &mut self.words);
-            if self.words {
-                self.words(cx, &facts);
-            } else if self.name.take().is_some() {
-                cx.app.map_picture.typed = None;
-            }
+            self.details(cx, Some(&facts));
         });
+    }
+
+    pub(super) fn folded() -> Self {
+        Self { game: false, words: false, ..Default::default() }
+    }
+
+    pub(super) fn details(&mut self, cx: &mut Cx<'_, '_>, facts: Option<&Facts>) {
+        let ui = cx.ui;
+        band(ui, "picture-game", "In the game", "", &mut self.game);
+        if self.game {
+            #[cfg(any(feature = "native", feature = "web-screens"))]
+            if facts.is_none() {
+                cx.app.sync_picture_previews();
+            }
+            #[cfg(not(feature = "native"))]
+            Self::thumbnail(cx);
+            #[cfg(any(feature = "native", feature = "web-screens"))]
+            Self::shown(cx);
+            #[cfg(not(any(feature = "native", feature = "web-screens")))]
+            land::say(ui, Level::Info, "Game menu previews are unavailable in this browser build");
+        }
+        band(ui, "picture-words", "Name and description", "", &mut self.words);
+        if self.words {
+            if let Some(facts) = facts {
+                self.words(cx, facts);
+            } else {
+                match cx.app.picture_facts_held() {
+                    Ok(facts) => self.words(cx, &facts),
+                    Err(why) => land::say(ui, Level::Info, &why),
+                }
+            }
+        } else if self.name.take().is_some() {
+            cx.app.map_picture.typed = None;
+        }
     }
 
     /// The ways to set it.

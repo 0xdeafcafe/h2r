@@ -18,7 +18,7 @@ use crate::app::{Action, App, CinematicAction};
 use crate::ui::kit::bar;
 use crate::ui::kit::button::{Button, Tool};
 use crate::ui::kit::feedback::{self, Level};
-use crate::ui::kit::field::{Shown, Vector};
+use crate::ui::kit::field::{Combo, Number, Shown, Vector};
 use crate::ui::kit::form::{band, band_with};
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::menu::{self, MenuRow};
@@ -54,6 +54,7 @@ pub(super) struct Camera {
     picked_open: bool,
     lens_open: bool,
     picture_open: bool,
+    details: super::level_picture::LevelPicture,
 }
 
 impl Default for Camera {
@@ -67,6 +68,7 @@ impl Default for Camera {
             picked_open: true,
             lens_open: true,
             picture_open: true,
+            details: super::level_picture::LevelPicture::folded(),
         }
     }
 }
@@ -353,7 +355,54 @@ impl Hand for Camera {
         let ui = cx.ui;
         let none = cx.app.level_camera().is_none().then_some(PICK);
         let through = cx.app.world.through;
-        let off = none.or(through.then_some(THROUGH));
+        let choices = [("Free cam", "Returns to the free camera"), ("Look through it", MOVES)];
+        let view = if let Some(why) = none {
+            crate::ui::kit::tabs::segmented_all(ui, &choices.map(|p| p.0), &choices.map(|p| p.1), &[None, Some(why)], "camera-mode", 0)
+        } else {
+            crate::ui::kit::tabs::named(ui, "camera-mode", &["camera-free", "camera-through"], &choices, usize::from(through))
+        };
+        if let Some(n) = view {
+            cx.app.look_through_camera(n == 1);
+        }
+        bar::next(ui);
+        let list = &self.known.own;
+        let names = list.iter().map(|camera| camera.name.as_str()).collect::<Vec<_>>();
+        let current = list.iter().position(|camera| Some(camera.index) == cx.app.cinematics.point);
+        let name = current.map_or("Camera", |i| names[i]);
+        let tip = Tip::new("Camera", "Chooses one of the level's cameras");
+        if let Some(n) = Combo::new("camera-choose", tip, name, 132.0).icon(Icon::Camera).bar()
+            .off(names.is_empty().then_some("The level has no cameras")).choose(ui, &names, current.unwrap_or(usize::MAX))
+            && let Err(why) = cx.app.pick_level_camera(list[n].index, through)
+        {
+            cx.app.info(why);
+        }
+        bar::gap(ui);
+        bar::word(ui, "Lens");
+        let mut fov = cx.app.camera_fov();
+        let tip = Tip::new("Lens", "Field of view in degrees across a 4:3 view");
+        if bar::centred(ui, size::FIELD, || {
+            Number::new("camera-bar-lens", tip, 80.0).ends([crate::camera::MIN_FOV, crate::camera::MAX_FOV])
+                .step(0.5, 1).unit("°").show(ui, &mut fov)
+        }) {
+            cx.actions.push(Action::SetCameraFov(fov));
+        }
+        bar::gap(ui);
+        let framing = cx.app.map_picture.framing();
+        let off = if framing { None } else { none.or_else(|| cx.app.picture_off()) };
+        if Tool::new("camera-frame", Icon::Picture, "Level picture", PICTURE_DOES).switch(framing).off(off).show(ui) {
+            if framing {
+                if let Err(why) = cx.app.frame_picture(false) {
+                    cx.app.info(why);
+                }
+            } else {
+                frame_picture(cx);
+            }
+        }
+        if through {
+            return;
+        }
+        bar::next(ui);
+        let off = none;
         let op = &mut cx.studio.viewport.op;
         if Tool::new("camera-move", Icon::Move, "Move", "Shows arrows on the picked camera").on(*op == GizmoOp::Translate).off(off).show(ui) {
             *op = GizmoOp::Translate;
@@ -406,6 +455,7 @@ impl Hand for Camera {
             if cx.app.level_camera().is_some() {
                 self.lens(cx);
                 self.picture(cx);
+                self.details.details(cx, None);
             }
         });
     }
