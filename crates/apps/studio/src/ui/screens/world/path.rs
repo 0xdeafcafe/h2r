@@ -31,7 +31,7 @@ use crate::ui::kit::row::Row;
 use crate::ui::kit::tabs;
 use crate::ui::kit::tips::{Bound, Tip};
 use crate::ui::kit::tokens::{size, space};
-use crate::ui::kit::layout::Area;
+use crate::ui::kit::layout::{self, Area, Len, Pad};
 use crate::ui::kit::words::thousands;
 use crate::ui::shell::Cx;
 
@@ -96,7 +96,7 @@ impl Pictures {
             }
             Model::Ready(piece) => piece.bounds().and_then(|bounds| {
                 // Keep enough detail for a single repeat piece, even after removing a second one.
-                let size = piece_preview::PATH.map(|side| (side * 2.0) as u32);
+                let size = size::PATH_PICTURE.map(|side| (side * 2.0) as u32);
                 let camera = fit(bounds, &[], angles(group, bounds), size, 0.0);
                 let gpu = &mut cx.gpu;
                 let texture = preview::render(
@@ -114,10 +114,21 @@ impl Pictures {
     }
 }
 
-/// A recipe's number on a field. It is saved as short as it reads.
-fn number(ui: &Ui, id: &str, tip: Tip<'_>, usual: f64, value: &mut f64, look: impl FnOnce(Number<'_>) -> Number<'_>) -> bool {
+/// A recipe's number. Only distances along the path and the point's size
+/// have a meter. The allowed range can extend past the end of the fill.
+fn number(
+    ui: &Ui, id: &str, tip: Tip<'_>, usual: f64, value: &mut f64,
+    meter: Option<[f32; 2]>, look: impl FnOnce(Number<'_>) -> Number<'_>,
+) -> bool {
     let mut shown = *value as f32;
-    let changed = land::number(ui, id, tip, usual as f32, &mut shown, look);
+    let mut changed = false;
+    let was = (*value != usual).then(|| usual.to_string());
+    if land::property(ui, id, tip, was.as_deref(), |width| {
+        changed = look(Number::new(id, tip, width)).show_meter(ui, &mut shown, meter);
+    }) {
+        shown = usual as f32;
+        changed = true;
+    }
     if changed {
         *value = (f64::from(shown) * 1e4).round() / 1e4;
     }
@@ -170,8 +181,23 @@ fn budget(b: &Budget) -> String {
 fn fact(ui: &Ui, id: &str, name: &str, does: &str, value: &str) {
     let tip = Tip::new(name, does);
     land::property(ui, id, tip, None, |w| {
-        Shown::new(id, tip, value, w).show(ui);
+        Shown { ink: crate::ui::kit::tokens::TEXT, ..Shown::new(id, tip, value, w) }.show(ui);
     });
+}
+
+/// End a group with its actions at the right. The kit wraps them on a narrow pane.
+fn actions(ui: &Ui, buttons: &[Button<'_>]) -> Option<usize> {
+    let width = buttons.iter().map(|b| b.natural(ui)).sum::<f32>() + space::WORD * buttons.len().saturating_sub(1) as f32;
+    let pad = Pad { top: space::EDGE, ..Pad::sides(space::LEVEL_CARD_INSET, 0.0) };
+    let mut picked = None;
+    layout::column(ui, |col| col.inset(pad, |row| {
+        row.beside(&[Len::REST, Len::Is(width.min(row.width()))], 0.0, |i, side| {
+            if i == 1 {
+                picked = crate::ui::screens::parts::button_flow(ui, side, buttons, 0.0, size::button());
+            }
+        });
+    }));
+    picked
 }
 
 pub(super) fn pieces_of(n: usize) -> String {
@@ -224,7 +250,7 @@ impl Pane {
         let made = cx.app.path_tool.preview_made();
         let layout = made.and_then(|m| m.layout.as_ref().ok());
         let count = layout.map_or_else(String::new, |l| pieces_of(l.placements.len()));
-        form::band_with(ui, "path-this", id.as_deref().unwrap_or("New path"), &count, &mut self.open[0], 0.0, || {});
+        form::band(ui, "path-this", id.as_deref().unwrap_or("New path"), &count, &mut self.open[0]);
         if !self.open[0] || !drawn {
             return;
         }
@@ -253,33 +279,20 @@ impl Pane {
             let off = made.map_or(Some("Draw it first"), |m| m.off());
             let button = Button::new("path-place", "Place it", "Puts the pieces in the level as one step of Undo")
                 .icon(Icon::Done).key(Bound::Own("Return")).tone(Tone::Primary).off(off);
-            let mut place = false;
-            land::acts(ui, |w| {
-                bar::ends(ui, w, button.natural(ui), |end| {
-                    if matches!(end, bar::End::Right) {
-                        place = button.show(ui);
-                    }
-                });
-            });
-            if place && let Err(why) = cx.app.desk_mut().path_place() {
+            if actions(ui, &[button]).is_some() && let Err(why) = cx.app.desk_mut().path_place() {
                 cx.app.error(why);
             }
             return;
         };
         let keep_warning = "The pieces stay in the level. The path recipe is removed with no Undo.";
         land::say(ui, Level::Warning, keep_warning);
-        let mut remove = false;
-        let mut keep = false;
-        land::action_row(ui, |_, buttons| {
-            remove = buttons.show(Button::new("path-remove", "Remove path", "Takes the path and its pieces out of the level"));
-            keep = buttons.show(Button::new("path-bake", "Keep the pieces", keep_warning));
-        });
-        let done = if remove {
-            cx.app.desk_mut().path_remove(&id).map(drop)
-        } else if keep {
-            cx.app.path_bake(&id).map(drop)
-        } else {
-            Ok(())
+        let done = match actions(ui, &[
+            Button::new("path-remove", "Remove path", "Takes the path and its pieces out of the level"),
+            Button::new("path-bake", "Keep the pieces", keep_warning),
+        ]) {
+            Some(0) => cx.app.desk_mut().path_remove(&id).map(drop),
+            Some(1) => cx.app.path_bake(&id).map(drop),
+            _ => Ok(()),
         };
         if let Err(why) = done {
             cx.app.error(why);
@@ -331,7 +344,7 @@ impl Pane {
                 let from = cx.app.session.map_name().map(|name| cx.app.name_of_map(name)).unwrap_or_default();
                 let note = piece_preview::source(kind, &from);
                 let card = Card { id: &id, tip: Tip::new(&name, does), note: &note, picture, icon: Icon::Crate, selected: false, off: None };
-                piece_preview::show(ui, card, piece_preview::PATH, &[]).is_some_and(|hit| {
+                piece_preview::show(ui, card, piece_preview::Preview::Path).is_some_and(|hit| {
                     (hit.hovered && ui.is_mouse_double_clicked(MouseButton::Left)) || hit.return_pressed(ui)
                 })
             } else {
@@ -349,7 +362,7 @@ impl Pane {
         let tip = Tip::new("Piece length", "How much of the path this piece takes up");
         let length = &mut cx.app.path_tool.doc.recipe.pieces[self.piece].length;
         let usual = *length;
-        if number(ui, "path-length", tip, usual, length, |n| n.ends([0.1, 20.0]).step(0.02, 2).unit("units")) {
+        if number(ui, "path-length", tip, usual, length, None, |n| n.ends([0.1, 20.0]).step(0.02, 2).unit("units")) {
             cx.app.path_tool.touch();
         }
     }
@@ -443,7 +456,7 @@ impl Pane {
             Spacing::PieceLength => {}
             Spacing::Gap { gap } => {
                 let tip = Tip::new("Gap", "The space after each. Below nothing, they overlap");
-                changed |= number(ui, "path-gap", tip, 0.5, gap, |n| n.ends([-0.9 * shortest, 10.0]).step(0.02, 2).unit("units"));
+                changed |= number(ui, "path-gap", tip, 0.5, gap, Some([0.0, 4.0]), |n| n.ends([-0.9 * shortest, 10.0]).step(0.02, 2).unit("units"));
             }
             Spacing::Count { count } => {
                 let tip = Tip::new("How many", "Exactly this many, over the whole path");
@@ -459,7 +472,7 @@ impl Pane {
         ];
         for (id, tip, value) in trim {
             let ends = [0.0, long.max(1.0).max(*value as f32)];
-            changed |= number(ui, id, tip, 0.0, value, |n| n.ends(ends).step(0.02, 2).unit("units"));
+            changed |= number(ui, id, tip, 0.0, value, Some(ends), |n| n.ends(ends).step(0.02, 2).unit("units"));
         }
         let tip = Tip::new("Reach the end", "Spreads the pattern by up to 5% to fill the space between the trims");
         let off = matches!(recipe.spacing, Spacing::Count { .. }).then_some("Choose end-to-end or gap spacing to use Reach the end");
@@ -491,10 +504,10 @@ impl Pane {
             ("path-side", Tip::new("To the side", "Off the line to its right. Below nothing, to its left"), 0),
             ("path-lift", Tip::new("Up", "Off the line, upwards"), 1),
         ] {
-            changed |= number(ui, id, tip, 0.0, &mut recipe.offset[at], |n| n.ends([-5.0, 5.0]).step(0.02, 2).unit("units"));
+            changed |= number(ui, id, tip, 0.0, &mut recipe.offset[at], None, |n| n.ends([-5.0, 5.0]).step(0.02, 2).unit("units"));
         }
         let tip = Tip::new("Roll", "Turns every one of them about the line");
-        changed |= number(ui, "path-bank", tip, 0.0, &mut recipe.bank, |n| n.ends([-180.0, 180.0]).step(0.5, 0).unit("\u{b0}"));
+        changed |= number(ui, "path-bank", tip, 0.0, &mut recipe.bank, None, |n| n.ends([-180.0, 180.0]).step(0.5, 0).unit("\u{b0}"));
         if changed {
             cx.app.path_tool.touch();
         }
@@ -526,25 +539,24 @@ impl Pane {
             }
         }
         let tip = Tip::new("Tilt", "Rolls the pieces here, less and less to the next point");
-        changed |= number(ui, "path-tilt", tip, 0.0, &mut recipe.points[i].tilt, |n| n.ends([-180.0, 180.0]).step(0.5, 0).unit("\u{b0}"));
+        changed |= number(ui, "path-tilt", tip, 0.0, &mut recipe.points[i].tilt, None, |n| n.ends([-180.0, 180.0]).step(0.5, 0).unit("\u{b0}"));
         let tip = Tip::new("Size", "How large the pieces are here, going over to the next point's");
-        changed |= number(ui, "path-scale", tip, 1.0, &mut recipe.points[i].scale, |n| n.ends([0.1, 4.0]).step(0.01, 2).unit("×"));
+        changed |= number(ui, "path-scale", tip, 1.0, &mut recipe.points[i].scale, Some([0.0, 4.0]), |n| n.ends([0.1, 4.0]).step(0.01, 2).unit("×"));
         let last = ((!closed && i + 1 >= n) || n < 2).then_some("There is no point after it");
         let remove_off = (cx.app.path_tool.id.is_some() && n <= 2).then_some("A placed path needs at least two points");
-        let (mut more, mut gone) = (false, false);
-        land::action_row(ui, |_, buttons| {
-            let does = "Puts a point halfway to the next. The line keeps its shape";
-            more = buttons.show(Button::new("path-point-split", "Add one after", does).off(last));
-            gone = buttons.show(Button::new("path-point-remove", "Remove point", "Takes the point out of the path").off(remove_off));
-        });
-        if more {
+        let does = "Puts a point halfway to the next. The line keeps its shape";
+        let picked = actions(ui, &[
+            Button::new("path-point-split", "Add one after", does).off(last),
+            Button::new("path-point-remove", "Remove point", "Takes the point out of the path").off(remove_off),
+        ]);
+        if picked == Some(0) {
             cx.app.path_tool.point = split(&mut recipe.points, closed, i);
             changed = true;
         }
         if changed {
             cx.app.path_tool.touch();
         }
-        if gone && let Err(why) = cx.app.path_tool.remove_point() {
+        if picked == Some(1) && let Err(why) = cx.app.path_tool.remove_point() {
             cx.app.error(why);
         }
     }
@@ -693,7 +705,8 @@ mod tests {
         assert_eq!(app.path_tool.doc.pieces.len(), 1);
         assert_eq!(app.path_tool.doc.recipe.pieces.len(), 1);
         assert!(h.scene.find("path-pane>###path-piece-1").is_err());
-        assert!(h.scene.find("path-pane>###path-piece-0").is_ok());
+        let (picture, _) = h.scene.find("path-pane>###path-piece-0").unwrap();
+        assert_eq!([picture[2] - picture[0], picture[3] - picture[1]], size::PATH_PICTURE);
 
         click(&mut h, &mut app, "##path-start-mark");
         assert_eq!(app.path_tool.doc.recipe.start_offset, 0.0);
