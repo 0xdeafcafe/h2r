@@ -3,7 +3,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use serde_json::{Value, json};
 
 use crate::checks::{Checks, Fault, FaultKind, distance, fault_result, player, point, verdict};
-use crate::{CheckResult, Game, Group::Vehicles as GROUP, Status};
+use crate::{CheckResult, Game, Group::Vehicles as GROUP, MotionSample, Status};
 
 pub(crate) fn check<E>(run: &mut Checks<'_, E>) -> Result<(), E> {
     let player = match player(run) {
@@ -209,7 +209,8 @@ struct Trial<'a> {
 }
 
 impl Trial<'_> {
-    fn emit<E>(&self, run: &mut Checks<'_, E>, row: CheckResult) -> Result<(), E> {
+    fn emit<E>(&self, run: &mut Checks<'_, E>, mut row: CheckResult) -> Result<(), E> {
+        row.subject = Some(self.name.to_owned());
         run.emit(row.at(run.tick, self.position, self.thing.clone()))
     }
 
@@ -283,6 +284,8 @@ impl Trial<'_> {
                 let up = after.up[2];
                 let row = CheckResult::new(GROUP, &key, verdict(drift <= 0.6 && up > 0.0),
                     format!("{} drifted {drift:.3} world units and its up vector ended at {up:.2} Z over 30 idle ticks. Limits are 0.60 units and positive up Z.", self.name))
+                    .expecting("Drift no more than 0.60 units and stay upright at rest.")
+                    .with_motion([before.motion(), after.motion()].into_iter().flatten())
                     .number("drift", drift).number("height_change", after.position[2] - before.position[2]).number("up_z", up);
                 observed(row, run.physics, after.mover, false)
             }
@@ -483,12 +486,20 @@ impl Trial<'_> {
             ),
         };
         let upright = after.up[2] > 0.0;
+        let want = match stage {
+            "forward" => "Move at least 0.35 units forward and stay upright.",
+            "turn" => "Turn at least 4 degrees and stay upright.",
+            "fly" => "Climb at least 0.35 units and stay upright.",
+            _ => "Slow to half the starting speed or 0.35 units a second and stay upright.",
+        };
         CheckResult::new(
             GROUP,
             key,
             verdict(ok && upright),
             format!("{message} Up Z was {:.2}.", after.up[2]),
         )
+        .expecting(want)
+        .with_motion([before.motion(), after.motion()].into_iter().flatten())
         .number("distance", moved)
         .number("forward_distance", forward)
         .number("turn_degrees", yaw)
@@ -555,11 +566,18 @@ fn pad<E>(run: &mut Checks<'_, E>, mut step: Value, ticks: u64) -> Result<(), Fa
 }
 
 struct Sample {
+    tick: Option<u64>,
     position: [f64; 3],
     forward: [f64; 3],
     up: [f64; 3],
     velocity: [f64; 3],
     mover: Option<(Game, u64)>,
+}
+
+impl Sample {
+    fn motion(&self) -> Option<MotionSample> {
+        Some(MotionSample { tick: self.tick?, position: self.position, speed: Some(velocity(self.velocity)) })
+    }
 }
 
 fn read_mover<E>(run: &mut Checks<'_, E>, id: &str) -> Result<Option<(Game, u64)>, Fault> {
@@ -584,6 +602,7 @@ fn sample<E>(run: &mut Checks<'_, E>, id: &str) -> Result<Sample, Fault> {
     });
     let sample = object.and_then(|v| {
         Some(Sample {
+            tick: reply["at"]["tick"].as_u64().or(run.tick),
             position: point(&v["position"])?,
             forward: point(&v["forward"])?,
             up: point(&v["up"])?,

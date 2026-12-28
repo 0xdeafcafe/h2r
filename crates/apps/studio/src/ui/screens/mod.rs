@@ -86,6 +86,8 @@ mod strings;
 pub(in crate::ui) mod tag;
 #[cfg(feature = "native")]
 mod training;
+#[cfg(feature = "native")]
+mod level_checks;
 #[cfg(any(feature = "native", feature = "web-screens"))]
 mod ui_flow;
 #[cfg(feature = "native")]
@@ -153,6 +155,7 @@ pub(super) fn all() -> Vec<Box<dyn Screen>> {
         Box::new(setup::Skulls::default()),
         Box::new(setup::Campaigns::default()),
         Box::new(training::Training::default()),
+        Box::new(level_checks::LevelChecks::default()),
         Box::new(Tools(LinkPage::Kit)),
         Box::new(Tools(LinkPage::GenerateLightmaps)),
         Box::new(Document::new("structure")),

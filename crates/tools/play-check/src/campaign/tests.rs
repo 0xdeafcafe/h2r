@@ -226,7 +226,8 @@ fn a_place_is_new_or_mended_against_the_last_run() {
     let mut end = row("campaign.end");
     end.numbers.insert("finished".into(), 1.0);
     report.record(end, &last);
-    report.settle(&last);
+    let mut latest = report.clone();
+    report.settle(&mut latest, &last);
     let change = |id: &str, status| Change { id: id.into(), status };
     assert_eq!(
         report.changes,

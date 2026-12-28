@@ -188,6 +188,8 @@ pub enum LinkPage {
     /// Bots and training (`tool:training`;
     /// docs/apps/studio/design/training.md).
     Training,
+    /// Level checks and their saved reports.
+    LevelChecks,
     /// What is the person's own to choose (`tool:settings`).
     Settings,
     /// The component kit, every part in every state (`tool:kit`).
@@ -227,6 +229,7 @@ impl LinkPage {
             ("tool", "new-asset") => LinkPage::NewPicture,
             ("tool", "generate-lightmaps") => LinkPage::GenerateLightmaps,
             ("tool", "training") => LinkPage::Training,
+            ("tool", "level-checks") => LinkPage::LevelChecks,
             ("tool", "settings") => LinkPage::Settings,
             ("tool", "kit") => LinkPage::Kit,
             (k, _) if is_film_kind(k) => LinkPage::Films,
@@ -262,6 +265,7 @@ impl LinkPage {
             LinkPage::NewPicture => other("tool", "new-asset"),
             LinkPage::GenerateLightmaps => other("tool", "generate-lightmaps"),
             LinkPage::Training => other("tool", "training"),
+            LinkPage::LevelChecks => other("tool", "level-checks"),
             LinkPage::Settings => other("tool", "settings"),
             LinkPage::Kit => other("tool", "kit"),
         }
@@ -292,6 +296,7 @@ impl LinkPage {
         LinkPage::NewPicture,
         LinkPage::GenerateLightmaps,
         LinkPage::Training,
+        LinkPage::LevelChecks,
         LinkPage::Settings,
         LinkPage::Kit,
     ];
@@ -329,6 +334,7 @@ impl LinkPage {
             LinkPage::NewPicture => "new-asset",
             LinkPage::GenerateLightmaps => "generate-lightmaps",
             LinkPage::Training => "training",
+            LinkPage::LevelChecks => "level-checks",
             LinkPage::Settings => "settings",
             LinkPage::Kit => "kit",
         }
@@ -369,6 +375,7 @@ impl LinkPage {
             LinkPage::NewPicture => "New picture",
             LinkPage::GenerateLightmaps => "Lightmaps",
             LinkPage::Training => "Bots and training",
+            LinkPage::LevelChecks => "Level checks",
             LinkPage::Settings => "Settings",
             LinkPage::Kit => "Component kit",
         }

@@ -5,6 +5,7 @@ pub(super) mod console;
 pub(super) mod example;
 mod example_assets;
 pub(super) mod playlists;
+pub(super) mod play_checks;
 pub(super) mod geometry;
 mod rig;
 mod assistant;

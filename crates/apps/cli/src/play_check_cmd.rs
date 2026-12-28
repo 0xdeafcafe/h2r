@@ -12,9 +12,10 @@ use std::{
 
 use agent_proto::{CallError, Client, code};
 use anyhow::{Context, Result, bail};
+use boot::level_boot::Difficulty;
 use cli_help::Help;
 use play_check::{
-    Connection, Fault, FaultKind, Game, Group, Kind, Level, LevelReport, RunReport, RunState,
+    CheckResult, Connection, Fault, FaultKind, Game, Group, Kind, Level, LevelReport, RunReport, RunState,
     Status,
 };
 use serde::Serialize;
@@ -27,7 +28,7 @@ static HELP: Help = Help {
     commands: &[],
     options: &[
         ("--game <GAME>", "check only Halo 1, Halo 2 or Halo 3"),
-        ("--level <NAME>", "a level stem or qualified name"),
+        ("--level <NAME>", "a level stem or qualified name, repeat to select several"),
         (
             "--only <CHECK>",
             "opens, faults, spawns, walk, vehicles, weapons, grenades, devices, powerups, matches, campaign or performance",
@@ -40,6 +41,7 @@ static HELP: Help = Help {
             "--no-hints",
             "campaign: the Clanker gets no hint of where the scripts wait",
         ),
+        ("--difficulty <NAME>", "campaign difficulty: easy, normal, heroic or legendary"),
         ("--out <DIR>", "reports, comparisons and logs"),
         (
             "--disc <DISC>",
@@ -66,16 +68,18 @@ struct Config {
     image: PathBuf,
     out: PathBuf,
     game: Option<Game>,
-    level: Option<String>,
+    levels: Vec<String>,
     only: Option<Group>,
     physics: Option<Game>,
     hints: bool,
+    difficulty: Difficulty,
 }
 
 fn options(args: Vec<String>) -> Result<Config> {
     let (mut disc, mut data, mut image, mut out) = (None, None, None, None);
-    let (mut game, mut level, mut only, mut physics) = (None, None, None, None);
+    let (mut game, mut levels, mut only, mut physics) = (None, Vec::new(), None, None);
     let mut hints = true;
+    let mut difficulty = Difficulty::default();
     let mut args = args.into_iter();
     while let Some(arg) = args.next() {
         let mut next = || {
@@ -88,8 +92,9 @@ fn options(args: Vec<String>) -> Result<Config> {
             "--image" => image = Some(PathBuf::from(next()?)),
             "--out" => out = Some(PathBuf::from(next()?)),
             "--game" => game = Some(game_arg(&next()?)?),
-            "--level" => level = Some(next()?),
+            "--level" => levels.push(next()?),
             "--physics" => physics = Some(game_arg(&next()?)?),
+            "--difficulty" => difficulty = Difficulty::parse(&next()?)?,
             "--only" => {
                 let name = next()?;
                 only = Some(
@@ -114,10 +119,11 @@ fn options(args: Vec<String>) -> Result<Config> {
         image,
         out,
         game,
-        level,
+        levels,
         only,
         physics,
         hints,
+        difficulty,
     })
 }
 
@@ -141,7 +147,11 @@ pub fn run(args: Vec<String>) -> Result<()> {
     let mut report = RunReport::new(0);
     report.runner_pid = Some(std::process::id());
     output.snapshot(&report)?;
+    let start = Instant::now();
     let result = execute(&cfg, &output, &mut report);
+    report.finished_at_ms = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)
+        .ok().and_then(|when| u64::try_from(when.as_millis()).ok());
+    report.elapsed_ms = u64::try_from(start.elapsed().as_millis()).ok();
     report.current_level = None;
     report.state = if result.is_err() {
         RunState::Failed
@@ -185,6 +195,7 @@ fn execute(cfg: &Config, output: &Output, report: &mut RunReport) -> Result<()> 
         }
         let paths = output.level_paths(&level)?;
         let mut baseline = read_baseline(&paths.baseline)?;
+        let mut latest = read_latest(&paths.latest, &level)?;
         report.current_level = Some(level.clone());
         report.levels.push(LevelReport::new(level.clone()));
         let index = report.levels.len() - 1;
@@ -200,16 +211,24 @@ fn execute(cfg: &Config, output: &Output, report: &mut RunReport) -> Result<()> 
             .as_mut()
             .or(failed_start.as_mut())
             .context("no game connection")?;
-        connection.begin_level();
+        connection.begin_level(level.kind);
         let mut record = |check| -> Result<()> {
             let item = &mut report.levels[index];
             item.record(check, &baseline);
-            write_json(&paths.latest, item)?;
+            let check = item.checks.last().expect("the check was just recorded");
+            latest.record_latest(check, item.changes.iter().find(|change| change.id == check.id));
+            write_json(&paths.latest, &latest)?;
             output.snapshot(report)
         };
+        if level.kind == Some(Kind::Campaign) {
+            // A selected difficulty is report context. It is not a gameplay verdict.
+            let mut setting = CheckResult::new(Group::Campaign, "campaign.difficulty", Status::NotRun, cfg.difficulty.to_string());
+            setting.subject = Some("Difficulty".into());
+            record(setting)?;
+        }
         let fault = play_check::check_level(connection, &level, cfg.only, &scope, cfg.hints, &mut record)?;
-        report.levels[index].settle(&baseline);
-        write_json(&paths.latest, &report.levels[index])?;
+        report.levels[index].settle(&mut latest, &baseline);
+        write_json(&paths.latest, &latest)?;
         output.snapshot(report)?;
         if fault.is_some() {
             process = None;
@@ -269,14 +288,20 @@ fn levels(cfg: &Config) -> Result<Vec<Level>> {
             kind: kind(entry.kind),
         });
     }
-    if let Some(name) = &cfg.level {
-        let name = name.trim().trim_end_matches(".map");
-        levels.retain(|level| {
+    if !cfg.levels.is_empty() {
+        let matches = |level: &Level, name: &str| {
+            let name = name.trim().trim_end_matches(".map");
             level.name.eq_ignore_ascii_case(name)
                 || level.load_name.eq_ignore_ascii_case(name)
                 || (level.game != Game::Halo2
                     && format!("{}_{}", level.game.name(), level.name).eq_ignore_ascii_case(name))
-        });
+        };
+        for name in &cfg.levels {
+            if !levels.iter().any(|level| matches(level, name)) {
+                bail!("no installed level matches {name:?}");
+            }
+        }
+        levels.retain(|level| cfg.levels.iter().any(|name| matches(level, name)));
     }
     levels.sort_by(|a, b| a.game.cmp(&b.game).then_with(|| a.name.cmp(&b.name)));
     if levels.is_empty() {
@@ -357,6 +382,22 @@ impl Drop for Output {
     }
 }
 
+fn read_latest(path: &Path, level: &Level) -> Result<LevelReport> {
+    match File::open(path) {
+        Ok(file) => {
+            let last: LevelReport = serde_json::from_reader(BufReader::new(file))
+                .with_context(|| format!("reading {}", path.display()))?;
+            if last.level.load_name == level.load_name {
+                Ok(LevelReport { level: level.clone(), ..last })
+            } else {
+                bail!("{} reports a different level", path.display())
+            }
+        }
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => Ok(LevelReport::new(level.clone())),
+        Err(err) => Err(err.into()),
+    }
+}
+
 fn read_baseline(path: &Path) -> Result<BTreeMap<String, Status>> {
     match File::open(path) {
         Ok(file) => serde_json::from_reader(BufReader::new(file))
@@ -393,6 +434,8 @@ struct Serve {
     campaign: bool,
     cfg: Config,
     out: PathBuf,
+    difficulty: Difficulty,
+    kind: Option<Kind>,
 }
 
 impl Serve {
@@ -414,6 +457,8 @@ impl Serve {
             campaign: false,
             cfg: cfg.clone(),
             out: output.dir.clone(),
+            difficulty: cfg.difficulty,
+            kind: None,
         };
         match game.connect() {
             Ok(()) => Ok(game),
@@ -521,7 +566,8 @@ impl Serve {
         Ok(())
     }
 
-    fn begin_level(&mut self) {
+    fn begin_level(&mut self, kind: Option<Kind>) {
+        self.kind = kind;
         self.campaign = false;
         self.level_deadline = Instant::now() + LEVEL_TIME;
         self.check_deadline = self.level_deadline;
@@ -577,6 +623,9 @@ impl Connection for Serve {
         let mut remaining = self.remaining()?;
         if self.campaign {
             remaining = remaining.min(ANSWER_TIME);
+        }
+        if method == "game.load" && self.kind == Some(Kind::Campaign) && params["difficulty"].is_null() {
+            params["difficulty"] = json!(self.difficulty.to_string());
         }
         if let Some(error) = &self.error {
             return Err(error.clone());

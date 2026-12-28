@@ -15,6 +15,8 @@ the match file and the seeds it came from, and the same three give the
 same result, so a difference between two results is the edit's and not
 the dice's.
 
+**Level checks** opens [the installed level ledger](level-checks.md) and its saved fault, physics and campaign reports.
+
 ## Play setup
 
 **Sandbox and loadout** in the toolbar's **Played as** list edits

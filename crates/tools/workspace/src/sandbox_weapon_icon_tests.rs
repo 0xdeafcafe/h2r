@@ -309,6 +309,20 @@ mod source {
         assert!(!src.keys().iter().any(|key| key.path.contains("_icon_")));
     }
 
+    #[test]
+    fn an_imported_halo_hud_missing_its_picture_still_reads() {
+        let (mut src, gun) = build("crosshair", "weapon_icon: { widgets: h1_weapon_picture }\n", "");
+        let tag = src.read(&gun).unwrap().unwrap();
+        let own = k(b"nhdt", r"h1\gun_hud");
+        let rec = decode(def_of(gun.group).unwrap(), &tag).unwrap();
+        assert_eq!(rec.get("hud"), Some(&as_ref(&own)));
+        let [gap] = src.applied().weapon_picture_gaps.as_slice() else {
+            panic!("expected a warning about the missing Halo picture slot");
+        };
+        assert!(gap.why.contains("h1_weapon_picture"));
+        assert!(gap.why.contains("Reimport Halo"));
+    }
+
     /// `hud_icon: donor` keeps the donor's picture, drawn or not.
     #[test]
     fn a_row_can_keep_the_donors_picture() {

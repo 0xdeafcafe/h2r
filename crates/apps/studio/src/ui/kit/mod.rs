@@ -89,6 +89,7 @@ mod stress;
 mod told;
 pub(crate) mod rename;
 pub(crate) mod row;
+pub(crate) mod report;
 pub(crate) mod run;
 pub(crate) mod selection;
 pub(crate) mod splash;
