@@ -171,7 +171,7 @@ fn key_table(cx: &Cx<'_, '_>, pen: &mut Pen, title: &str, rows: &Keys) {
 
 /// A page with a text of its own: what is where across it, then what is
 /// done at the left, and the keys at the right.
-fn told(cx: &Cx<'_, '_>, pen: &mut Pen, text: &'static Text) -> Option<&'static str> {
+fn told(cx: &mut Cx<'_, '_>, pen: &mut Pen, text: &'static Text) -> Option<&'static str> {
     let ui = cx.ui;
     let opens = text.opens.join(", ");
     pen.put(ui, |w| prose::say(ui, t::DIM, &format!("Opens from {opens}"), w));
