@@ -411,6 +411,12 @@ pub(crate) mod size {
     pub(crate) const MATERIAL_REPAIR: f32 = 232.0;
     pub(crate) const MATERIAL_PROBLEMS: f32 = 156.0;
 
+    pub(crate) const EFFECT_TIMELINE: f32 = 264.0;
+    pub(crate) const EFFECT_TIMELINE_EMPTY: f32 = 184.0;
+    pub(crate) const EFFECT_TIMELINE_LIVE: f32 = 280.0;
+    pub(crate) const EFFECT_TRACK_NAMES: f32 = 240.0;
+    pub(crate) const EFFECT_CURVE_TRACK: f32 = 56.0;
+
     /// A tree's or a list's row, and a level of its indent.
     pub(crate) const ROW: f32 = 20.0;
     pub(crate) const TABLE_ROW: f32 = 24.0;

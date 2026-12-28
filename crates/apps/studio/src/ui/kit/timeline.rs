@@ -22,6 +22,7 @@ use crate::theme::{self, Paint, motion};
 /// The starting width of the names rail and its drag limits.
 const NAMES: f32 = 196.0;
 const FILM_NAMES: f32 = 126.0;
+const TALL_RULER: f32 = 24.0;
 const FILM_ROW: f32 = 24.0;
 const SOUND_NAMES: f32 = 160.0;
 const NAMES_BOUNDS: [f32; 2] = [120.0, 480.0];
@@ -258,7 +259,9 @@ pub(crate) struct Span {
     pub head: f32,
     pub picked: BTreeSet<Item>,
     names: f32,
-    film: bool,
+    names_home: f32,
+    ruler: f32,
+    min_track: f32,
     hand: Hand,
     pinch: f32,
     /// Bring this track into sight.
@@ -277,7 +280,9 @@ impl Default for Span {
             head: 0.0,
             picked: BTreeSet::new(),
             names: NAMES,
-            film: false,
+            names_home: NAMES,
+            ruler: size::RULER,
+            min_track: size::TRACK,
             hand: Hand::None,
             pinch: 0.0,
             go: None,
@@ -291,22 +296,27 @@ impl Default for Span {
 impl Span {
     /// Film events and saved clips share a taller ruler and shorter name rail.
     pub(crate) fn film() -> Self {
-        Self { names: FILM_NAMES, film: true, ..Self::default() }
+        Self { min_track: FILM_ROW, ..Self::editor_ruler(FILM_NAMES) }
+    }
+
+    /// An editor timeline with the tall ruler and its own starting names rail.
+    pub(crate) fn editor_ruler(names: f32) -> Self {
+        Self { names, names_home: names, ruler: TALL_RULER, ..Self::default() }
     }
 
     fn ruler_height(&self) -> f32 {
-        if self.film { FILM_ROW } else { size::RULER }
+        self.ruler
     }
 
     fn track_height(&self, track: &Track<'_>) -> f32 {
         let height = track.height();
-        if self.film && track.high <= 0.0 { height.max(FILM_ROW) } else { height }
+        if track.high <= 0.0 { height.max(self.min_track) } else { height }
     }
 
     /// For a timeline whose tracks have no names beside them: one curve, in
     /// a pane.
     pub(crate) fn bare() -> Self {
-        Self { names: 0.0, ..Self::default() }
+        Self { names: 0.0, names_home: 0.0, ..Self::default() }
     }
 
     /// Show all of it.
@@ -666,7 +676,7 @@ impl Timeline<'_> {
             span.hand = Hand::Names;
         }
         if live && edge.hovered && ui.is_mouse_double_clicked(MouseButton::Left) {
-            span.names = if span.sweeps { SOUND_NAMES } else if span.film { FILM_NAMES } else { NAMES };
+            span.names = span.names_home;
         }
         lit
     }
@@ -1632,6 +1642,10 @@ mod tests {
         assert_eq!(Span::default().names, 196.0);
         assert_eq!(Span::bare().names, 0.0);
         assert_eq!(Span::sweeping().names, 160.0);
+        let editor = Span::editor_ruler(size::EFFECT_TRACK_NAMES);
+        assert_eq!((editor.names_home, editor.ruler_height(), editor.track_height(&Track::default())), (240.0, 24.0, 20.0));
+        let sound = Span::sweeping_ruler(160.0);
+        assert_eq!((sound.names_home, sound.ruler_height(), sound.sweeps), (160.0, 24.0, true));
         let film = Span::film();
         assert_eq!((film.names, film.ruler_height(), film.track_height(&Track::default())), (126.0, 24.0, 24.0));
         assert_eq!((size::RULER, Track::default().height()), (20.0, 20.0));

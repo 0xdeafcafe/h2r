@@ -52,7 +52,12 @@ pub(super) struct Sweep {
 impl Span {
     /// For sound: a drag over a waveform or an empty lane picks a stretch.
     pub(crate) fn sweeping() -> Self {
-        Self { sweeps: true, names: SOUND_NAMES, ..Self::default() }
+        Self { sweeps: true, names: SOUND_NAMES, names_home: SOUND_NAMES, ..Self::default() }
+    }
+
+    /// A sound editor with the tall ruler and a draggable names rail.
+    pub(crate) fn sweeping_ruler(names: f32) -> Self {
+        Self { sweeps: true, ..Self::editor_ruler(names) }
     }
 
     /// The times at both edges of the lane of a timeline `wide` points wide
