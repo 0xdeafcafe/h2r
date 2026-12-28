@@ -489,7 +489,7 @@ fn count_width(ui: &Ui, n: &str) -> f32 {
 /// A count in its badge, its top left at `at`.
 fn count(ui: &Ui, dl: &theme::Paint, at: [f32; 2], n: &str) {
     let w = count_width(ui, n);
-    dl.add_rect(at, [at[0] + w, at[1] + COUNT], theme::ink(t::LINE)).filled(true).rounding(COUNT * 0.5).build();
+    dl.add_rect(at, [at[0] + w, at[1] + COUNT], theme::ink(t::LINE)).filled(true).build();
     let x = at[0] + ((w - crate::ui::kit::words::caption_width(ui, n)) * 0.5).round();
     let y = at[1] + ((COUNT - theme::CAPTION_SIZE) * 0.5).round();
     crate::ui::kit::words::caption_text(ui, dl, [x, y], theme::ink(t::TEXT), n);

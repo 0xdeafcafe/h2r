@@ -227,6 +227,62 @@ const KIT_THEME_PARTS: &[&str] = &[
     "type_glyph::lead", "unset_ink", "wrap_lines",
 ];
 
+/// Every file that may draw one colour running into another, and the values
+/// the ramp shows there.
+const RAMPS: &[(&str, &str)] = &[
+    ("ui/kit/colour/", "the colour picker, a colour ramp's editor"),
+    ("ui/kit/curve.rs", "a curve of colours"),
+    ("ui/kit/day.rs", "the sky through a day"),
+    ("ui/kit/marks/beside.rs", "a scale of values"),
+    ("ui/kit/timeline.rs", "a track's colours through time"),
+];
+
+/// A face is one flat colour, as Visual Studio 2012 draws it: a gradient
+/// shows values, and is drawn nowhere else.
+#[test]
+fn only_a_ramp_of_values_is_drawn_as_one() {
+    let src = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+    let mut paths = Vec::new();
+    files(&src, &mut paths);
+    let mut faces = Vec::new();
+    for path in paths {
+        let name = path.strip_prefix(&src).unwrap().to_string_lossy().replace('\\', "/");
+        let code = crate::source_scan::shipped(&std::fs::read_to_string(&path).unwrap());
+        let drawn = [".add_rect_down(", ".add_rect_across(", ".add_rect_filled_multicolor("].iter().any(|call| code.contains(call));
+        if drawn && !RAMPS.iter().any(|(ramp, _)| name.starts_with(ramp)) {
+            faces.push(name);
+        }
+    }
+    assert!(faces.is_empty(), "Fill these with one colour (ui::kit::touch::fill): {faces:#?}");
+}
+
+/// The names in `text` that hold a pair of colours.
+fn colour_pairs(text: &str) -> Vec<String> {
+    let code = crate::source_scan::shipped(text);
+    let pair = |kind: &str| kind.contains("[[f32; 4]; 2]") || kind.contains("([f32; 4], [f32; 4])");
+    let named = code.lines().filter_map(|line| {
+        let rest = line.split_once("const ")?.1;
+        let (name, kind) = rest.split_once(if rest.starts_with("fn ") { "(" } else { ":" })?;
+        let kind = if rest.starts_with("fn ") { kind.split_once("->")?.1 } else { kind.split_once('=').map_or(kind, |(kind, _)| kind) };
+        pair(kind).then(|| name.trim_start_matches("fn ").to_owned())
+    });
+    named.collect()
+}
+
+/// No token gives a face one colour at its top and another at its foot.
+/// The squares behind a picture with clear parts are two colours side by side.
+#[test]
+fn no_face_has_two_colours() {
+    let src = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+    for file in ["ui/kit/tokens.rs", "theme.rs"] {
+        let mut pairs = colour_pairs(&std::fs::read_to_string(src.join(file)).unwrap());
+        pairs.retain(|name| name != "SQUARES");
+        assert!(pairs.is_empty(), "{file}: give each of these one colour: {pairs:?}");
+    }
+    assert_eq!(colour_pairs("const FACE: [[f32; 4]; 2] = [A, B];\nconst INK: [f32; 4] = A;"), ["FACE"]);
+    assert_eq!(colour_pairs("pub(crate) const fn wash(c: [f32; 4]) -> ([f32; 4], [f32; 4]) {"), ["wash"]);
+}
+
 fn legacy_theme(text: &str) -> Vec<usize> {
     let code = crate::source_scan::shipped(text);
     let mut lines = Vec::new();
