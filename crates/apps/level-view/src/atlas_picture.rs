@@ -9,7 +9,7 @@ use scenario_edit::{
     save::MapReader,
     scene::{self, BitmapRole, Image, Sun},
 };
-use crate::atlas::{Atlas, Part, SIDE};
+use crate::atlas::{Atlas, SIDE, nearby_floor};
 
 pub struct Layer {
     pub rgba: Vec<u8>,
@@ -50,7 +50,10 @@ impl Renderer {
         let mut pages = HashMap::new();
         let mut rgba = vec![0; SIDE * SIDE * 4];
         let mut depth = vec![f32::NEG_INFINITY; SIDE * SIDE];
-        let floor = nearby_floor(part);
+        let floor = nearby_floor(&part.floor);
+        if floor.len() != SIDE * SIDE || !floor.iter().any(|z| z.is_finite()) {
+            return Err("Could not locate a street or room for the roof cut".into());
+        }
         let mut failed = None;
         for mesh in &self.world.parts[range.clone()] {
             if mesh.transparent || mesh.shader == TagId::NULL { continue; }
@@ -80,13 +83,13 @@ impl Renderer {
                     continue;
                 }
             };
-            let page = mesh.lightmap.and_then(|key| {
+            let page = if let Some(key) = mesh.lightmap {
                 pages.entry(key).or_insert_with(|| {
                     let group = self.world.lightmaps.get(key.pages)?;
                     let header = tags::Image::read(map, group.bitmap, usize::from(key.page)).ok()?;
                     scene::lightmap_page(&header, group.palettes.get(usize::from(key.palette))?, files)
                 }).as_ref()
-            });
+            } else { None };
             if mesh.lightmap.is_some() && page.is_none() {
                 failed.get_or_insert_with(|| "Could not read a lightmap page".to_string());
             }
@@ -131,28 +134,6 @@ pub fn has_detail(bytes: &[u8]) -> bool {
         if seen.len() >= 12 { return true; }
     }
     false
-}
-
-// The pathfinding mesh stops short of kerbs, stairs and door frames. Let
-// adjacent pixels borrow a height, without extending streets beneath roofs.
-fn nearby_floor(part: &Part) -> Vec<f32> {
-    let mut out = part.floor.clone();
-    if out.iter().all(|z| !z.is_finite()) {
-        out.resize(SIDE * SIDE, 0.);
-        out.fill(part.cut - 0.7);
-        return out;
-    }
-    for (i, &z) in part.floor.iter().enumerate() {
-        if !z.is_finite() { continue; }
-        let (x,y) = (i%SIDE, i/SIDE);
-        for row in y.saturating_sub(2)..=(y+2).min(SIDE-1) {
-            for col in x.saturating_sub(2)..=(x+2).min(SIDE-1) {
-                let f = &mut out[row*SIDE+col];
-                if !f.is_finite() { *f = z; }
-            }
-        }
-    }
-    out
 }
 
 struct Sample {

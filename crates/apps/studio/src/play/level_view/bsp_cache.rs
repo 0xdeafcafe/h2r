@@ -143,7 +143,7 @@ fn draw(
         match renderer.draw(atlas, i) {
             Ok(layer) => {
                 if let Some(reason) = layer.warning {
-                    let _ = done.send(Event::Warning(format!("BSP {}: {reason}", i+1)));
+                    let _ = done.send(Event::Warning(format!("BSP {i}: {reason}")));
                 } else if let Some(path) = path && let Err(e) = save(&path, &layer.rgba) {
                     let _ = done.send(Event::Warning(format!("Could not save the BSP picture: {e}")));
                 }
@@ -158,6 +158,18 @@ fn draw(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn worker_reports_a_missing_source_without_a_world_frame_or_menu() {
+        let mut cache = Cache::default();
+        let atlas = Atlas { parts: vec![Default::default()], ..Atlas::default() };
+        let events = cache.step(&mut Session::new(), &atlas, None);
+        let batch = cache.0.as_ref().expect("started without a live renderer");
+        let first = events.into_iter().next().unwrap_or_else(|| {
+            batch.replies.recv_timeout(std::time::Duration::from_secs(2)).unwrap()
+        });
+        assert!(matches!(first, Event::Failed(None, reason) if reason == "No level file"));
+    }
 
     #[test]
     fn level_key_covers_only_the_map_and_prefers_resolved_package_bytes() {

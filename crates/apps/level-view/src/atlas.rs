@@ -212,7 +212,7 @@ impl Atlas {
             mask[i] = 255;
             floor[i] = feet[2];
         }
-        let walls = self.slice(&floor, surfaces);
+        let walls = self.slice(&nearby_floor(&floor), surfaces);
         let eye = add(start.unwrap_or(feet), [0., 0., EYE_HEIGHT]);
         let forward = self.long_view(eye, surfaces, &mask);
         Part { mask, floor, walls, eye, forward, cut: cut + EYE_HEIGHT * 1.5 }
@@ -313,6 +313,30 @@ impl Atlas {
         }
         forward
     }
+}
+
+/// Paths stop short of kerbs, door frames and the bases of walls. Use
+/// the closest local floor within two pixels for both cuts, preserving
+/// the original polygon mask for clicks. Never propagate across a gap.
+pub(crate) fn nearby_floor(floor: &[f32]) -> Vec<f32> {
+    let mut out = floor.to_vec();
+    let mut distance = vec![u8::MAX; floor.len()];
+    for (i, &z) in floor.iter().enumerate() {
+        if !z.is_finite() { continue; }
+        let (x, y) = (i % SIDE, i / SIDE);
+        for row in y.saturating_sub(2)..=(y + 2).min(SIDE - 1) {
+            for col in x.saturating_sub(2)..=(x + 2).min(SIDE - 1) {
+                let j = row * SIDE + col;
+                if floor[j].is_finite() { continue; }
+                let d = (row.abs_diff(y).pow(2) + col.abs_diff(x).pow(2)) as u8;
+                if d <= 4 && d < distance[j] {
+                    distance[j] = d;
+                    out[j] = z;
+                }
+            }
+        }
+    }
+    out
 }
 
 /// Session::world is geometry::opaque_triangles over the same parts,
@@ -476,6 +500,19 @@ mod tests {
         assert_eq!(a.cycle(xy, Some(1)), Some(0));
         assert!(a.parts[0].cut > 0. && a.parts[0].cut < 1.);
         assert!(a.parts[2].cut > 20. && a.parts[2].cut < 21.);
+    }
+
+    #[test]
+    fn both_cuts_use_the_nearest_street_at_a_doorway() {
+        let i = SIDE * 10 + 20;
+        let mut floor = vec![f32::NAN; SIDE * SIDE];
+        floor[i - 2] = 2.;
+        floor[i + 1] = 9.;
+        let cut = nearby_floor(&floor);
+        assert!(floor[i].is_nan());
+        assert_eq!(cut[i], 9.);
+        assert_eq!(cut[i - 1], 2.);
+        assert!(cut[i + 4].is_nan());
     }
 
     #[test]
