@@ -1,8 +1,6 @@
 //! A list in the form (docs/apps/studio/component-kit.md, "Lists of
-//! entries"): the kit's block, whose tools, rows, search and keys act on
-//! this list's elements. What is picked, open and shown is kept with the
-//! form ([`form::Shown`], `ui::interact`), so `tag.form` drives the same
-//! state, and the fields of the element shown follow under the rows.
+//! entries"). The title and side use the form's selection and undo path.
+//! Only a table or comparison needs a whole set of disambiguated titles.
 use std::cell::RefCell;
 use std::sync::Arc;
 
@@ -19,20 +17,20 @@ use crate::app::tag_structure::{self as structure, Op};
 use crate::app::ToolKind;
 use crate::app::{Action, BlockOp, NavAction, TagAction};
 use crate::ui::interact as pick;
-use crate::ui::kit::button::{Button, Tool};
+use crate::ui::kit::button::Button;
 use crate::ui::kit::drag::{self, Cargo, Carried};
 use crate::ui::kit::field::{Change, TextField};
-use crate::ui::kit::form::Head;
 use crate::ui::kit::icon::Icon;
-use crate::ui::kit::list::{BlockList, Entry, ListHit};
+use crate::ui::kit::list::{BlockList, Entry, ListHit, Title};
 use crate::ui::kit::menu::{self, MenuRow};
 use crate::ui::kit::tips::{Bound, Tip};
-use crate::ui::kit::tokens::size;
 use crate::ui::kit::touch::Touch;
 use crate::ui::tags::keys;
 
-/// The facts an element's row says beside its name.
-const FACTS: usize = 2;
+thread_local! {
+    /// Set once when a row drag begins, including picks off screen.
+    static CARRIED: RefCell<Option<(String, map::TagId, String, Vec<u32>)>> = const { RefCell::new(None) };
+}
 
 /// A list being drawn: its row, its elements and the one shown.
 #[derive(Clone, Copy)]
@@ -63,36 +61,10 @@ fn fact(v: &Value) -> String {
     }
 }
 
-/// The first facts that tell a row from its neighbours, its name left out.
+/// The first fact that distinguishes a row, skipping its name.
 fn facts(name: &str, cells: impl Iterator<Item = Value>) -> String {
     let told = |w: &String| !w.is_empty() && !name.starts_with(w.as_str());
-    cells.map(|v| fact(&v)).filter(told).take(FACTS).collect::<Vec<_>>().join("   ")
-}
-
-/// A table uses the same commands as the compact list, without its rows
-/// or second filter. Both dispatch through list_hit, including multi-picks.
-fn table_tools(ui: &dear_imgui_rs::Ui, id: &str, bar: &Bar<'_>, paste_off: Option<&str>) -> Option<ListHit> {
-    let b = bar.b;
-    let after = bar.shown as usize + 1;
-    let tools = [
-        (0, "Add", "Adds an entry at the end", Icon::Add, "", b.add, ListHit::Add),
-        (2, "Insert below", "Inserts an entry after this one", Icon::Insert, "Insert", b.add, ListHit::Insert(after)),
-        (3, "Copy", "Copies the picked entries", Icon::Copy, "Cmd+C", None, ListHit::Copy),
-        (4, "Paste", "Pastes the copied entries after this one", Icon::Paste, "Cmd+V", b.add.or(paste_off), ListHit::Paste(after)),
-        (5, "Duplicate", "Copies the picked entries in place", Icon::Duplicate, "Cmd+D", b.duplicate, ListHit::Duplicate),
-        (6, "Delete", "Removes the picked entries", Icon::Close, "Delete", b.delete, ListHit::Delete),
-    ];
-    let mut hit = None;
-    crate::ui::kit::bar::action_group_spaced(ui, 0.0, |row| {
-        for (index, label, does, icon, key, why, command) in tools {
-            let id = format!("{id}-tool-{index}");
-            let tool = Tool::new(&id, icon, label, does).key(Bound::Focused(key)).side(size::field()).off(why);
-            if row.item(size::field(), |ui| tool.show(ui)) {
-                hit = Some(command);
-            }
-        }
-    });
-    hit
+    cells.map(|v| fact(&v)).find(told).unwrap_or_default()
 }
 
 impl Cx<'_, '_> {
@@ -129,9 +101,9 @@ impl Cx<'_, '_> {
         }
         if head && n > 0 {
             match key {
-                Some("edit") => open = !open,
+                Some("play") => open = !open,
                 Some("left") => open = false,
-                Some("right" | "tab_edit") => open = true,
+                Some("edit" | "list_open" | "right" | "tab_edit" | "list_tab") => open = true,
                 _ => {}
             }
         }
@@ -149,16 +121,22 @@ impl Cx<'_, '_> {
         }
         let b = form::buttons(doc, tag, pair, child, shown, r.read_only);
         let bar = Bar { at, layout, r, list: &list, child, shown, b };
-        if self.form && r.read_only.is_none() {
-            self.list_keys(&bar, key);
+        if self.form {
+            if n > 0 && matches!(key, Some("list_table" | "list_sort")) {
+                self.table_view(r, key == Some("list_sort"));
+                open = true;
+            }
+            if r.read_only.is_none() {
+                self.list_keys(&bar, key);
+            }
         }
 
-        let titles = titles::of_list(doc, tag, pair, &list, child);
+        let columns = table::choosable(child);
         let entry = |i: usize| {
             let i = i as u32;
             let at = list.address + i * child.size;
-            let name = titles::title(&titles, i).unwrap_or_default().to_owned();
-            let cells = table::choosable(child).into_iter().map(|f| titles::cell(doc, tag, at, f));
+            let name = row::element_title(doc, tag, at, child).unwrap_or_default();
+            let cells = columns.iter().map(|f| titles::cell(doc, tag, at, f));
             Entry { facts: facts(&name, cells), name }
         };
         let change = self.change(r);
@@ -195,13 +173,26 @@ impl Cx<'_, '_> {
             let slot = shown + u32::from(!ui.io().key_shift());
             self.bar_op(r, child, n, shown, BlockOp::Insert(slot));
         }
-        let form_focus = element && self.st.cursor.editing;
         let form = self.form;
-        let keyed = self.st.block_keys || (form && !form_focus);
+        let keyed = self.st.block_keys || (form && !head);
+        let title = Title {
+            entry_id: &format!("entry-{pair:x}-{shown}"),
+            open_picker: head && matches!(key, Some("edit" | "list_open")),
+            open_menu: head && menu_key,
+            nested: self.depth > 0 || r.path.contains('['),
+            table,
+        };
+        let carry = |i: usize| {
+            let mut chunk = pick::picked_elements(tag, &r.path);
+            if !chunk.contains(&(i as u32)) {
+                chunk = vec![i as u32];
+            }
+            CARRIED.set(Some((id.clone(), tag, r.path.clone(), chunk)));
+        };
         let hit = {
             let cell = RefCell::new(&mut *self);
             let on_head = |on: &Touch| cell.borrow_mut().list_head(&bar, &id, on, head && menu_key);
-            let more = |i: usize| cell.borrow_mut().element_menu(&bar, i as u32);
+            let more = |i: usize, from: usize| cell.borrow_mut().list_menu(&bar, i as u32, from as u32);
             let parts = BlockList {
                 rev: doc.rev(),
                 paste_off,
@@ -212,25 +203,11 @@ impl Cx<'_, '_> {
                 keyed,
                 form_keys: form,
                 head: Some(&on_head),
+                carry: form.then_some(&carry),
                 menu: Some(&more),
                 ..BlockList::new(&id, &r.label, n as usize, &entry)
             };
-            let body = || cell.borrow_mut().list_body(&bar, top, &titles, key, table);
-            if table {
-                let mut hit = None;
-                let count = picked.all.len();
-                let note = if count > 1 { format!("{note}, {count} picked") } else { note.clone() };
-                let title = Head {
-                    id: &id, words: &r.label, note: &note, here: head && by_keys,
-                    tools_w: 6.0 * size::field(), ..Head::default()
-                };
-                title.show(ui, &mut open, on_head, || {
-                    hit = table_tools(ui, &id, &bar, paste_off);
-                }, body);
-                hit
-            } else {
-                parts.show(ui, &mut picked, &mut open, body)
-            }
+            parts.title(ui, &mut picked, &mut open, title, || cell.borrow_mut().list_body(&bar, top, key, table))
         };
         if let Some(hit) = hit {
             let all: Vec<u32> = picked.all.iter().map(|i| *i as u32).collect();
@@ -256,6 +233,7 @@ impl Cx<'_, '_> {
             Some("add") if b.add.is_none() => self.bar_op(r, child, n, shown, BlockOp::Add),
             Some("duplicate") if n > 0 && (chunk.len() > 1 || b.duplicate.is_none()) => self.duplicate(bar, chunk),
             Some("remove") if n > 0 && b.delete.is_none() => self.delete(bar, chunk),
+            Some("list_clear") if n > 0 && b.delete_all.is_none() => self.bar_op(r, child, n, shown, BlockOp::Clear),
             Some("move_up" | "move_down") if n > 1 => {
                 let first = chunk.iter().copied().min().unwrap_or(shown);
                 let to = if key == Some("move_up") { first.checked_sub(1) } else { first.checked_add(1) };
@@ -273,32 +251,53 @@ impl Cx<'_, '_> {
     fn list_head(&mut self, bar: &Bar<'_>, id: &str, on: &Touch, menu_key: bool) {
         let ui = self.ui;
         let (doc, tag, r) = (self.doc, self.tag, bar.r);
-        if on.clicked || ui.is_item_clicked_with_button(MouseButton::Right) || on.key(ui, Key::Menu) || menu_key {
+        if on.clicked || (on.hovered && (ui.is_mouse_clicked(MouseButton::Left) || ui.is_mouse_clicked(MouseButton::Right))) || menu_key {
             self.select(bar.at, bar.layout, r);
             pick::clear_rows();
-            pick::clear_elements();
+            if bar.list.count > 0 && pick::picked_elements(tag, &r.path).is_empty() {
+                pick::set_elements(tag, &r.path, vec![bar.shown]);
+            }
         }
         if self.form {
             let target = Target::List { tag, path: r.path.clone() };
-            let landed = drag::land(ui, on.min, on.max, |c| Some(doc_drop_check(doc, &tag_of(c)?, &target)));
+            let landed = drag::land(ui, on.min, on.max, |c| {
+                if let Some(payload) = tag_of(c) {
+                    return Some(doc_drop_check(doc, &payload, &target));
+                }
+                let Cargo::Entry { of, .. } = &c.what else { return None };
+                if of == id { return None; }
+                CARRIED.with_borrow(|held| {
+                    let (_, from, path, _) = held.as_ref().filter(|(list, ..)| list == of)?;
+                    let source = structure::list(doc, *from, path).ok()?;
+                    Some(if source.child.name != bar.child.name || source.child.size != bar.child.size {
+                        Err("These entries belong to another kind of list".to_owned())
+                    } else if let Some(why) = bar.b.add {
+                        Err(why.to_owned())
+                    } else {
+                        Ok(format!("Copy into {}", r.label))
+                    })
+                })
+            });
+            if let Some(Carried { what: Cargo::Entry { .. }, .. }) = &landed
+                && let Some((_, from, path, indices)) = CARRIED.take()
+            {
+                self.clipboard(ClipAction::CopyInto { from, path, indices, tag, list: r.path.clone(), at: None });
+            }
             if let Some(payload) = landed.as_ref().and_then(tag_of) {
                 self.actions.push(Action::Drop { payload, target });
             }
         }
-        if menu_key {
-            menu::open_below(ui, &format!("##{id}-context"), false);
-        }
-        if let Some(_menu) = menu::context(ui, id, on) {
-            self.list_menu(bar);
-        }
     }
 
-    /// Both modes keep the same cursor and show the entry or comparison
-    /// below the chosen set of rows.
-    fn list_body(&mut self, bar: &Bar<'_>, top: f32, titles: &[Option<String>], key: Option<&'static str>, table: bool) {
+    /// The table has a row cursor of its own. Otherwise the title goes
+    /// straight to the first field in the form's keyboard order.
+    fn list_body(&mut self, bar: &Bar<'_>, top: f32, key: Option<&'static str>, table: bool) {
         let Bar { r, list, child, shown, .. } = *bar;
         let (tag, pair, n) = (self.tag, r.address, list.count);
-        if self.form && self.st.cursor.visit(Place::Element(pair)) {
+        if key == Some("list_tab") {
+            self.st.cursor.tab_into_list();
+        }
+        if table && self.st.cursor.visit(Place::Element(pair)) {
             if self.st.cursor.moved {
                 pick::pick_field(tag, &r.path, true);
                 pick::clear_rows();
@@ -309,7 +308,8 @@ impl Cx<'_, '_> {
                 self.st.cursor.edit_by_keys();
             }
             if self.st.cursor.marked {
-                self.st.help_line = format!("{} \u{b7} {}", r.label, titles::text(titles, shown));
+                let name = row::element_title(self.doc, tag, list.address + shown * child.size, child);
+                self.st.help_line = format!("{} · {}", r.label, row::element_text(shown, name.as_deref()));
             }
         }
         self.depth += 1;
@@ -320,18 +320,7 @@ impl Cx<'_, '_> {
         let other = view.compare.filter(|&o| o < n && o != shown);
         let comparing = self.form && other.is_some_and(|o| self.compare_in_place(r, list, child, shown, o));
         if !comparing {
-            // A real section keeps both the block and entry in the form's
-            // sticky path after the rows have scrolled away.
-            let id = format!("entry-{pair:x}-{shown}");
-            let entry = titles::text(titles, shown);
-            let section = (tag, pair, id.clone());
-            let reveal = self.st.has_field_focus(tag) && self.st.focus_blocks.contains(&pair);
-            let mut open = reveal || matches!(key, Some("edit" | "tab_edit"))
-                || self.st.sections.get(&section).copied().unwrap_or(true);
-            crate::ui::kit::form::section(self.ui, &id, &entry, "", &mut open, || {
-                self.open_element(r, list, child, shown);
-            });
-            self.st.sections.insert(section, open);
+            self.open_element(r, list, child, shown);
         }
         self.depth -= 1;
     }
@@ -351,8 +340,7 @@ impl Cx<'_, '_> {
                 pick::clear_rows();
                 pick::set_elements(tag, &r.path, all);
                 if self.form {
-                    self.st.cursor.choose(Place::Element(r.address));
-                    self.st.cursor.edit_by_keys();
+                    self.select(bar.at, bar.layout, r);
                 }
                 // Edit commands act on the picked entries, including a single entry.
                 pick::pick_field(tag, &r.path, true);
@@ -365,8 +353,9 @@ impl Cx<'_, '_> {
             ListHit::Duplicate => self.duplicate(bar, all),
             ListHit::Delete => self.delete(bar, all),
             ListHit::Move(slot, true) => {
-                self.clipboard(ClipAction::Copy(self.chunk_source(r, all)));
-                self.clipboard(ClipAction::Paste { to: element(slot), system: None });
+                self.clipboard(ClipAction::CopyInto {
+                    from: tag, path: r.path.clone(), indices: all, tag, list: r.path.clone(), at: Some(slot as u32),
+                });
             }
             ListHit::Move(slot, false) => {
                 let before = all.iter().filter(|i| (**i as usize) < slot).count();
@@ -429,7 +418,7 @@ impl Cx<'_, '_> {
     }
 
     /// What is done to the whole list.
-    fn list_menu(&mut self, bar: &Bar<'_>) {
+    fn list_menu(&mut self, bar: &Bar<'_>, i: u32, from: u32) {
         let ui = self.ui;
         let Bar { r, list, child, shown, b, .. } = *bar;
         let empty = (list.count == 0).then_some("The block has no entries");
@@ -441,12 +430,24 @@ impl Cx<'_, '_> {
         if MenuRow::new("list-copy", "Copy all").does("Copies every entry").icon(Icon::Copy).off(empty).show(ui) {
             self.clipboard(ClipAction::Copy(Source::Field { tag: self.tag, path: r.path.clone() }));
         }
-        if MenuRow::new("list-clear", "Delete all").does("Takes every entry away").icon(Icon::Close).danger().off(b.delete_all.or(empty)).show(ui) {
+        if MenuRow::new("list-clear", "Delete all").does("Takes every entry away").icon(Icon::Close).key(keys::bound("list_clear")).danger().off(b.delete_all.or(empty)).show(ui) {
             self.bar_op(r, child, list.count, shown, BlockOp::Clear);
         }
         menu::rule(ui);
-        self.view_rows(bar, shown);
-        self.scene_row(bar, shown);
+        if list.count > 0 {
+            self.element_menu(bar, i, from);
+        }
+    }
+
+    fn table_view(&mut self, r: &Row, sort: bool) {
+        let mut view = self.st.settings.form.table(self.tag, &r.path);
+        view.table = sort || !view.table;
+        if sort {
+            view.sort = Some(table::Sort { by: table::SortBy::Title, descending: false });
+        }
+        self.st.settings.form.set_open(self.tag, &r.path, true);
+        self.st.settings.form.set_table(self.tag, &r.path, view);
+        self.st.settings_changed = true;
     }
 
     /// The ways to look at the list or at entry `i` of it.
@@ -455,12 +456,14 @@ impl Cx<'_, '_> {
         let Bar { r, list, child, .. } = *bar;
         let empty = (list.count == 0).then_some("The block has no entries");
         if self.form {
-            let mut view = self.st.settings.form.table(self.tag, &r.path);
+            let view = self.st.settings.form.table(self.tag, &r.path);
             let row = MenuRow::new("list-table", "Show as a table").does("Shows the entries' fields as columns, to sort, filter and type over");
-            if row.mark(view.table).off(empty).show(ui) {
-                view.table = !view.table;
-                self.st.settings.form.set_table(self.tag, &r.path, view);
-                self.st.settings_changed = true;
+            if row.key(keys::bound("list_table")).mark(view.table).off(empty).show(ui) {
+                self.table_view(r, false);
+            }
+            let sort = MenuRow::new("list-sort", "Sort by name").does("Shows the table in name order and keeps the entry numbers");
+            if sort.key(keys::bound("list_sort")).off(empty).show(ui) {
+                self.table_view(r, true);
             }
         }
         let alone = empty.or((!self.st.open_alone).then_some("Open the block on its tag's page first"));
@@ -474,7 +477,7 @@ impl Cx<'_, '_> {
 
     /// What is done to entry `i`, or to the picked ones, that the list's
     /// own commands do not do.
-    pub(super) fn element_menu(&mut self, bar: &Bar<'_>, i: u32) {
+    pub(super) fn element_menu(&mut self, bar: &Bar<'_>, i: u32, from: u32) {
         let ui = self.ui;
         let Bar { r, list, child, shown, b, .. } = *bar;
         let (tag, n) = (self.tag, list.count);
@@ -494,6 +497,19 @@ impl Cx<'_, '_> {
         if MenuRow::new("entry-over", "Paste over").does("Puts the copied entries' values in place of these").icon(Icon::Paste).off(over).show(ui) {
             self.paste(PasteTo::Over { tag, path: format!("{}[{i}]", r.path) });
         }
+        let first = chunk.iter().copied().min().unwrap_or(i);
+        let last = n.saturating_sub(chunk.len() as u32);
+        for (id, name, key, to) in [
+            ("entry-up", "Move up", "move_up", first.checked_sub(1)),
+            ("entry-down", "Move down", "move_down", (first < last).then_some(first + 1)),
+        ] {
+            let why = locked.or(to.is_none().then_some("The entries are at the end of the list"));
+            if MenuRow::new(id, name).does("Moves the picked entries together").key(keys::bound(key)).off(why).show(ui)
+                && let Some(to) = to
+            {
+                self.move_chunk(r, list, child, &chunk, shown, to);
+            }
+        }
         self.move_row(r, list, child, shown, &chunk);
         if self.form {
             // The index fields that follow the entry.
@@ -504,10 +520,10 @@ impl Cx<'_, '_> {
         }
         menu::rule(ui);
         if self.form {
-            let why = (i == shown).then_some("Its fields show: open this menu on the other entry");
-            let words = format!("Compare with {shown}");
+            let why = (i == from || from >= n).then_some("Open this menu on another entry to compare it");
+            let words = format!("Compare with {from}");
             if MenuRow::new("entry-compare", &words).does("Shows the two entries side by side").off(why).show(ui) {
-                self.compare_with(r, i);
+                self.compare_with(r, if i == shown { from } else { i });
             }
         }
         self.view_rows(bar, i);
@@ -676,7 +692,7 @@ mod tests {
     #[test]
     fn a_rows_facts_are_short_and_leave_out_its_name() {
         let cells = [json!("driver"), json!(null), json!(0.6499999761581421), json!("objects\\vehicles\\warthog"), json!(3)];
-        assert_eq!(facts("driver", cells.into_iter()), "0.65   warthog");
+        assert_eq!(facts("driver", cells.into_iter()), "0.65");
         assert_eq!(facts("", [json!(7)].into_iter()), "7");
         assert_eq!(fact(&json!(2.0)), "2");
     }

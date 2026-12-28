@@ -54,6 +54,7 @@ pub(crate) struct Picked {
     side: title::Side,
     search: title::Matches,
     preview: Option<usize>,
+    menu_origin: Option<usize>,
     sweep: Option<Drag<(usize, usize, BTreeSet<usize>)>>,
 }
 
@@ -253,8 +254,8 @@ pub(crate) struct BlockList<'a> {
     pub carry: Option<&'a dyn Fn(usize)>,
     /// Runs with the header's part the last item: its menu, a drop.
     pub head: Option<&'a dyn Fn(&Touch)>,
-    /// More rows in the menu of entry `.0`, after the list's own.
-    pub menu: Option<&'a dyn Fn(usize)>,
+    /// More commands for an entry and the one shown before its menu opened.
+    pub menu: Option<&'a dyn Fn(usize, usize)>,
 }
 
 impl<'a> BlockList<'a> {
@@ -558,6 +559,7 @@ impl<'a> BlockList<'a> {
             picked.press(n, io.key_super() || io.key_ctrl(), io.key_shift(), found);
             hit = Some(ListHit::Picked);
         } else if menu {
+            picked.menu_origin = Some(picked.on);
             if picked.all.contains(&n) {
                 picked.on = n;
             } else {
@@ -580,16 +582,17 @@ impl<'a> BlockList<'a> {
             });
         }
         if let Some(_menu) = menu::context(ui, &format!("{}-{n}", self.id), on) {
-            hit = self.menu_at(ui, picked, found, n).or(hit);
+            let from = picked.menu_origin.unwrap_or(n);
+            hit = self.menu_at(ui, picked, found, n, from).or(hit);
         }
         hit
     }
 
-    fn menu_at(&self, ui: &Ui, picked: &mut Picked, found: Option<&[usize]>, n: usize) -> Option<ListHit> {
+    fn menu_at(&self, ui: &Ui, picked: &mut Picked, found: Option<&[usize]>, n: usize, from: usize) -> Option<ListHit> {
         let hit = self.commands(ui, picked, found);
         if let Some(more) = self.menu {
             menu::rule(ui);
-            more(n);
+            more(n, from);
         }
         hit
     }

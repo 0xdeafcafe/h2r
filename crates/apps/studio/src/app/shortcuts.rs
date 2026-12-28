@@ -783,7 +783,11 @@ pub const TABLE: &[Shortcut] = &[
     panel(shift("="), X::TagData, "Add an element"),
     panel(key("Backspace"), X::TagData, "Delete the element, or clear the reference"),
     panel(alt("Up"), X::TagData, "Move the element up"),
-    panel(alt("Down"), X::TagData, "Move the element down"),
+    panel(alt("Down"), X::TagData, "Open the list of entries"),
+    panel(shift_alt("Down"), X::TagData, "Move the picked entries down"),
+    panel(shift_alt("T"), X::TagData, "Show or hide the entry table"),
+    panel(shift_alt("S"), X::TagData, "Sort the table by name"),
+    panel(shift_alt("Delete"), X::TagData, "Delete all entries"),
     panel(shift("/"), X::TagData, "Every key"),
     // The Browser.
     shell(cmd("C"), X::Browser, C::Copy, "Copy the selected tag's path"),
@@ -1773,6 +1777,10 @@ pub fn cheat_sheet() -> Vec<(Context, Vec<(String, String)>)> {
                 lines.push(("Shift+F10".into(), "Pin or reset a ground sample".into()));
             }
             if context == Context::TagData {
+                lines.push(("Up, Down, Tab".into(), "Show the previous or next entry, then edit its first field".into()));
+                lines.push(("Insert, Shift+Insert".into(), "Insert an entry below or above".into()));
+                lines.push(("Home, End, Page Up, Page Down".into(), "Move through the matching entries".into()));
+                lines.push(("Enter, Escape".into(), "Pick the highlighted entry or close the list".into()));
                 lines.push(("Tab, Enter".into(), "Material: frame a node or picture, choose a model, part or light".into()));
                 lines.push(("F".into(), "Fit the focused material preview".into()));
                 lines.push(("Shift+F10".into(), "Material preview: fit, show all parts or change model".into()));
