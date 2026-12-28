@@ -244,12 +244,11 @@ impl References {
                 inset.put(|_| words::section(ui, title));
                 let Some(d) = cx.app.maker.ui.picture.as_mut() else { return };
                 let tip = Tip::new(title, "Describe the picture or the change you want").key(Bound::Panel(GO_KEY));
-                let height = size::SCREEN_THUMB[1];
                 if inset.put(|width| {
                     if std::mem::take(&mut self.focus_prompt) {
                         ui.set_keyboard_focus_here();
                     }
-                    field::area_hint(ui, "maker-picture-notes", tip, &mut d.notes, [width, height], EXAMPLE)
+                    field::area_hint(ui, "maker-picture-notes", tip, &mut d.notes, [width, size::AI_PROMPT], EXAMPLE)
                 }) {
                     cx.app.maker.ui.said = None;
                 }

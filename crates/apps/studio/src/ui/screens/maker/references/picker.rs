@@ -119,8 +119,8 @@ impl Picker {
         self.images.retain(|path, _| draft.references.iter().any(|r| r.path == *path));
         let mut sizes = vec![[tile::TILE; 2]; count];
         if count < MAX_REFERENCES {
-            let width = words::caption_width(ui, ADD) + 2.0 * space::edge();
-            sizes.push([width, tile::TILE]);
+            let width = words::caption_width(ui, ADD) + size::ICON + space::icon() + 2.0 * space::edge();
+            sizes.push([width, tile::ADD_TILE]);
         }
         let (min, max) = layout::column_wide(ui, w, |column| {
             column.gap(space::word());
@@ -175,7 +175,7 @@ impl Picker {
                             if std::mem::take(&mut self.focus) {
                                 ui.set_keyboard_focus_here();
                             }
-                            if add.show(ui, cell.width()) {
+                            if add.add(ui, cell.size()) {
                                 let (min, max) = cell.corners();
                                 pick = Some(Rect { min, max });
                             }

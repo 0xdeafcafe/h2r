@@ -139,7 +139,7 @@ impl Make {
         column.put(|_| words::section(ui, "What do you want?"));
         column.put(|w| {
             let tip = Tip::new("What do you want?", "In your own words: what it is of, its colours, how worn it is");
-            area(ui, "make-words", tip, &mut self.words, [w, size::SCREEN_THUMB[1]]);
+            area(ui, "make-words", tip, &mut self.words, [w, size::AI_PROMPT]);
         });
         let mut gone = None;
         for (n, path) in self.from.iter().enumerate() {
