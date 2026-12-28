@@ -183,7 +183,7 @@ pub(super) struct Change {
 type Slot = (BlockKind, usize);
 type Occupant = Result<ObjectId, &'static str>;
 
-fn wire_kind(kind: u8) -> Option<Kind> {
+pub(super) fn wire_kind(kind: u8) -> Option<Kind> {
     match kind {
         1 => Some(Kind::Vehicle),
         7 => Some(Kind::Machine),

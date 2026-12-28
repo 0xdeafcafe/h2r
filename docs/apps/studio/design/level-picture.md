@@ -38,8 +38,10 @@ view. What is outside it is dark. While it is up the World shows the level
 alone: no names, handles, layers or selection, and none of the marks Studio
 has the running game draw. The light and the time of day stay as they are.
 Thirds divide the crop for composition. **Guides** in the Camera bar or in
-**Lens** switches them on and off. The guides are drawn over the
-view, outside the image used for the picture. Starting from a level
+**Lens** switches them on and off. A chip above
+the frame gives the size of the picture. Both are drawn over the view, outside
+the image used for the picture. The chip at the foot of the view names the
+camera that is looked through and says what Esc leaves. Starting from a level
 camera keeps the camera controls at hand. Its lens affects only the view.
 
 | Gesture | Does |

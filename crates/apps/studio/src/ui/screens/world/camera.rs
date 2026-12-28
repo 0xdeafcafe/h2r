@@ -473,6 +473,17 @@ impl Hand for Camera {
         });
     }
 
+    fn facts(&self, app: &App) -> Option<(String, String)> {
+        let (_, point) = app.level_camera()?;
+        if app.map_picture.framing() {
+            return Some((format!("Looking through {}", point.name), "Esc leaves the frame".to_owned()));
+        }
+        if app.world.through {
+            return Some((format!("Looking through {}", point.name), "Esc leaves the camera".to_owned()));
+        }
+        Some((point.name.clone(), format!("{:.0}\u{b0}", app.camera_fov())))
+    }
+
     fn status(&self, app: &App) -> Status {
         let hint = if app.world.through {
             "Hold the right button and fly to move the camera. Esc leaves it."

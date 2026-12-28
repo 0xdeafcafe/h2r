@@ -364,6 +364,27 @@ fn reloading_a_play_copy_uses_the_layout_at_save_time() {
 }
 
 #[test]
+fn put_it_back_moves_the_live_object_to_its_place_in_the_level() {
+    use agent_proto::sim::method::OBJECT_SET;
+    let (_t, game, mut app, mut play) = paired("put-back", "example", SessionKind::Local);
+    let asked = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+    let heard = asked.clone();
+    game.agent.add_method(OBJECT_SET, agent::Access::Act, move |params| {
+        heard.lock().unwrap().push(params);
+        Ok(json!({}))
+    });
+    let back = Request::PutBack { object: (0x0000_abcd, 1), pos: [1.0, 2.0, 3.0], forward: [0.0, 1.0, 0.0], up: [0.0, 0.0, 1.0] };
+    if !play.has_method(OBJECT_SET) {
+        assert!(play.put_back((0x0000_abcd, 1), [0.0; 3], [[1.0, 0.0, 0.0], [0.0, 0.0, 1.0]]).is_err(), "a game that cannot says so");
+        play.methods.get_or_insert_default().insert(OBJECT_SET.to_owned());
+    }
+    app.pairing.requests.push(back);
+    until(&mut play, &mut app, "the move", |_, _| !asked.lock().unwrap().is_empty());
+    let sent = json!({"id": "vehicle.0000abcd", "pos": [1.0, 2.0, 3.0], "forward": [0.0, 1.0, 0.0], "up": [0.0, 0.0, 1.0]});
+    assert_eq!(asked.lock().unwrap()[0], sent);
+}
+
+#[test]
 fn teleport_and_spawn_move_the_player() {
     let (_t, game, mut app, mut play) = paired("tp", "example", SessionKind::MpHost);
     play.apply_edits(&mut app, Apply::Send).unwrap();

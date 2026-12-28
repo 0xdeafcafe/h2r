@@ -340,6 +340,15 @@ map's tags, unless a game measured the vehicle (`measured.climb`). What
 hovers has no slope in its tag: until it is measured the answer is "not
 known", with what is missing.
 
+### Who gets where
+
+`Ground::way_off` floods the whole ground from the level's player starts, over
+what the player climbs and down anything, and gives the place at the sheet's
+edge it reaches. `Ground::slopes` counts the separate places a climber cannot
+climb. Both go by the ground on foot: a jump is not counted, nor is what
+stands on the ground, so a wall at the edge does not clear the warning. With
+no player start on the ground there is no verdict.
+
 ## In the editor
 
 Ground (T) and Paint (B) are two of the World's tools
@@ -499,8 +508,8 @@ ground, weather, Roughen, Cliff, Cave. It is in the last one's place, still one 
 of Undo, and **Put it back** gives the last one back.
 **Mirror as I go** does each stroke on the other half as well. The pane also
 has New ground and weather over the whole sheet, the water level, and the
-checks: holes, how much of the ground each vehicle cannot climb, and who goes
-in each cave. **In the
+checks: holes, whether a player walks off the edge, how many slopes each
+vehicle cannot climb, and who goes in each cave. **In the
 built map** says whether the map has the ground as it is. Its buttons are
 **Build it in**, once the level is saved, and **Take the floor plate away**,
 while there is one.

@@ -12,8 +12,10 @@ use serde_json::{Value, json};
 use super::{Step, Walk, picture::Rect, walk, world::point};
 use crate::app::{App, Doc, package_doc};
 
+mod camera;
 mod encounters;
 mod forge;
+mod path;
 mod volume;
 
 const MP: &str = "coagulation";

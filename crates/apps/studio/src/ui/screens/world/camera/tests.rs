@@ -30,6 +30,9 @@ fn framing_keeps_the_camera_pane_and_the_lens_only_changes_the_view() {
     h.step(&mut app, &Step::Click("###menu-camera-picture".into(), Press::Left)).unwrap();
     assert!(app.map_picture.framing() && app.world.through);
     assert!(h.scene.find("pane-world-cameras>###camera-look").is_ok());
+    let name = app.level_camera().unwrap().1.name.clone();
+    let said = |app: &App| Camera::default().facts(app).unwrap();
+    assert_eq!(said(&app), (format!("Looking through {name}"), "Esc leaves the frame".into()));
     assert!(h.scene.find("pane-world-cameras>###camera-picture").is_ok());
 
     let picked = |app: &App| {
@@ -53,9 +56,11 @@ fn framing_keeps_the_camera_pane_and_the_lens_only_changes_the_view() {
 
     app.dispatch(Action::StepOut);
     assert!(!app.map_picture.framing() && app.world.through);
+    assert_eq!(said(&app).1, "Esc leaves the camera");
     app.dispatch(Action::StepOut);
     assert!(!app.world.through);
     assert_eq!(app.camera_fov(), 85.0);
+    assert_eq!(said(&app), (name, "85\u{b0}".into()));
     assert_eq!(picked(&app), pose);
 }
 
