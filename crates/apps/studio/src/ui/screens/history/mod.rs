@@ -153,7 +153,7 @@ impl History {
     /// The page's own keys, in whichever part has the keyboard.
     fn keys(&mut self, cx: &mut Cx<'_, '_>) {
         let ui = cx.ui;
-        if cx.app.past.page.saves_open || !cx.focused || !free(ui) || ui.is_any_item_active() || self.book.entries().is_empty() {
+        if cx.app.past.page.saves_open || !cx.focused || !free(ui) || ui.is_any_item_active() {
             return;
         }
         let io = ui.io();
@@ -165,6 +165,12 @@ impl History {
                 interact::consume_escape();
                 cx.app.past.page.choosing = false;
             }
+            return;
+        }
+        if pressed(ui, Key::S) && (cx.app.session.is_open() || !self.book.entries().is_empty()) {
+            self.asks.push(Ask::Point(String::new()));
+        }
+        if self.book.entries().is_empty() {
             return;
         }
         self.step(cx);
@@ -179,9 +185,6 @@ impl History {
         }
         if pressed(ui, Key::Slash) {
             self.list.find = true;
-        }
-        if pressed(ui, Key::S) {
-            self.asks.push(Ask::Point(String::new()));
         }
         let Some(entry) = cx.app.past.front().map(|(entry, _)| entry.clone()) else { return };
         if pressed(ui, Key::F2) {
@@ -299,12 +302,20 @@ impl Screen for History {
         }
         if self.book.entries().is_empty() {
             let hint = "Every change is kept from the first one, with a picture of it before and after";
-            let act = Some(("Open a level", "Shows the levels to open"));
-            if feedback::empty(cx.ui, "history-first", Icon::Clock, "What you change shows here", hint, act, cx.room)
-                && let Err(why) = cx.app.open_page(LinkPage::Home.key())
-            {
-                cx.app.error(why);
+            let open = cx.app.session.is_open();
+            let act = if open {
+                ("Save point…", "Gives this moment a name to go back to", crate::ui::kit::tips::Bound::Panel(POINT_KEY))
+            } else {
+                ("Open a level", "Shows the levels to open", crate::ui::kit::tips::Bound::None)
+            };
+            if feedback::empty_keyed(cx.ui, "history-first", Icon::Clock, "What you change shows here", hint, Some(act), cx.room) {
+                if open {
+                    self.asks.push(Ask::Point(String::new()));
+                } else {
+                    let _ = cx.app.dialog_set("scenarios", true, &serde_json::Value::Null, true);
+                }
             }
+            self.send(cx);
             return;
         }
         self.draw(cx);
