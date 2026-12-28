@@ -482,8 +482,8 @@ impl Screen for Sandbox {
         let state = Pane::new("state", "State", Icon::Controller, Place::Below);
         if mode == Mode::Compare {
             return vec![
-                pieces.size(size::RIGHT.0),
-                Pane::new("copy", "Copy", Icon::Copy, Place::Right).size(size::DIALOG_PREVIEW),
+                pieces.size(size::SANDBOX_COMPARE_PIECES),
+                Pane::new("copy", "Copy", Icon::Copy, Place::Right).size(size::SANDBOX_COMPARE_COPY),
                 Pane::new("differences", "Differences", Icon::Measure, Place::Foot),
                 state,
             ];
