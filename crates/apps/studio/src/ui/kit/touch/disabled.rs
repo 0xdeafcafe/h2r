@@ -73,14 +73,14 @@ impl Drop for Off<'_> {
         }
         if let Some(asked) = asked {
             if !crate::ui::kit::tips::off(ui, &asked) {
-                ui.tooltip_text(asked);
+                crate::ui::kit::tips::now(ui, asked);
             }
             return;
         }
         if ui.is_item_hovered_with_flags(ItemHoveredFlags::ALLOW_WHEN_DISABLED) {
             let delayed = || ui.is_item_hovered_with_flags(ItemHoveredFlags::ALLOW_WHEN_DISABLED | ItemHoveredFlags::FOR_TOOLTIP);
             if !crate::ui::kit::tips::off(ui, &why) && delayed() {
-                ui.tooltip_text(&why);
+                crate::ui::kit::tips::now(ui, &why);
             }
             return;
         }
@@ -97,7 +97,7 @@ impl Drop for Off<'_> {
             hi[0] = hi[0].max(ui.window_pos()[0] + ui.window_size()[0]);
         }
         if ui.is_window_hovered() && ui.is_mouse_hovering_rect(lo, hi) {
-            ui.tooltip_text(&why);
+            crate::ui::kit::tips::now(ui, &why);
         }
     }
 }

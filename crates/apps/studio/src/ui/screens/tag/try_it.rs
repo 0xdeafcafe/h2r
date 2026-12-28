@@ -193,7 +193,7 @@ fn trial(
         let mut outcome = (None, None);
         let foot = stage.inset(Stick::Bottom, [stage.width(), size::CHIP], Pad::all(space::word()));
         foot.overlay_controls(ui, "##tag-trial-foot", |area| {
-            bar::glass(ui, area.size());
+            bar::plate(ui, area.size());
             let content = area.pad(Pad::sides(space::word(), 0.0));
             outcome = if pending {
                 (stop_trial(ui, kind, content, live, leaving), None)
@@ -260,7 +260,7 @@ fn trial(
     if !words.is_empty() {
         let notice = |row: Area| {
             feedback::message(ui, level, words, row.width());
-            ui.set_item_tooltip(detail);
+            crate::ui::kit::tips::on_last(ui, detail);
         };
         if let Some(foot) = foot {
             foot.pad(Pad::sides(space::icon(), 0.0)).draw(ui, notice);
@@ -271,7 +271,7 @@ fn trial(
             let notice_area = image.inset(Stick::BottomLeft, [width, size::MESSAGE_ROW], pad);
             if notice_area.height() == size::MESSAGE_ROW {
                 notice_area.overlay(ui, |area| {
-                    bar::glass(ui, area.size());
+                    bar::plate(ui, area.size());
                     area.pad(Pad::sides(space::word(), 0.0)).draw(ui, notice);
                 });
             }
@@ -301,7 +301,7 @@ fn weapon_to_fire(ui: &Ui, app: &App, state: &mut TrialUi, width: f32) -> Option
 fn trial_wait(cx: &mut Cx<'_, '_>, mut dock: Dock<'_>, words: &str, still: impl FnOnce(&mut Cx<'_, '_>, [f32; 2])) {
     dock.top(size::PANE_TOOLS, |row| {
         feedback::message(cx.ui, Level::Info, words, row.width());
-        cx.ui.set_item_tooltip(words);
+        crate::ui::kit::tips::on_last(cx.ui, words);
     });
     dock.fill(|body| still(cx, body.size()));
 }
@@ -558,7 +558,7 @@ fn picture_fact(ui: &Ui, area: Area, icon: Option<Icon>, words: &str) {
         return;
     }
     area.overlay(ui, |chip| {
-        bar::glass(ui, chip.size());
+        bar::plate(ui, chip.size());
         let content = chip.pad(Pad::sides(space::word(), 0.0));
         let mut row = Dock::new(ui, content);
         if let Some(glyph) = icon.filter(|_| content.width() > size::ICON + space::ICON) {

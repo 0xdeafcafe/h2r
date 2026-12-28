@@ -618,7 +618,7 @@ pub(crate) fn overlay(ui: &Ui, desk: &Desk<'_>, camera: &Camera, origin: [f32; 2
         crate::ui::kit::overlay::record_overlay(&shown, at, [w, h]);
         let m = ui.io().mouse_pos();
         if shown != text && m[0] >= lo[0] && m[0] <= hi[0] && m[1] >= lo[1] && m[1] <= hi[1] {
-            ui.tooltip_text(text);
+            crate::ui::kit::tips::now(ui, text);
         }
     };
     let mut y = origin[1] + size[1] - 26.0 - tokens::size::TOOL - tokens::space::WORD;

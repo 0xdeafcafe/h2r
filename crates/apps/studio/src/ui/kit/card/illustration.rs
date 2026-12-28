@@ -32,15 +32,15 @@ impl Canvas<'_> {
 }
 
 pub(super) fn draw(ui: &Ui, dl: &Paint, a: [f32; 2], b: [f32; 2], icon: Icon) {
-    let (top, foot) = match icon {
-        Icon::Level | Icon::Building => (0x41778f, 0x234338),
-        Icon::Sky | Icon::Fog => (0x414d80, 0xa45556),
-        Icon::Sound | Icon::Mic => (0x243b57, 0x142436),
-        Icon::Film | Icon::Paint | Icon::Picture => (0x4a496d, 0x25273f),
-        Icon::Controller | Icon::Headset => (0x274d5a, 0x152c38),
-        _ => (0x435972, 0x213045),
+    let ground = match icon {
+        Icon::Level | Icon::Building => 0x325d64,
+        Icon::Sky | Icon::Fog => 0x414d80,
+        Icon::Sound | Icon::Mic => 0x1c3047,
+        Icon::Film | Icon::Paint | Icon::Picture => 0x383856,
+        Icon::Controller | Icon::Headset => 0x1e3d49,
+        _ => 0x324559,
     };
-    dl.add_rect_down(a, b, colour(top), colour(foot));
+    dl.add_rect(a, b, colour(ground)).filled(true).build();
     let [w, h] = [b[0] - a[0], b[1] - a[1]];
     let scale = (w / 96.0).min(h / 54.0);
     if scale <= 0.0 {

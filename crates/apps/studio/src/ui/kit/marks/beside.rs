@@ -5,7 +5,7 @@ use dear_imgui_rs::Ui;
 
 use super::Over;
 use crate::theme;
-use crate::ui::kit::bar::{glass, glass_face};
+use crate::ui::kit::bar::plate;
 use crate::ui::kit::icon::{self, Icon};
 use crate::ui::kit::tokens::{self as t, size, space};
 use crate::ui::kit::touch::{fill, line, mid, text};
@@ -55,7 +55,7 @@ impl Over {
         self.comparison_labels(ui, [left, right]);
     }
 
-    /// Two glass labels, inset equally from the top corners of a comparison.
+    /// Two labels, inset equally from the top corners of a comparison.
     pub(crate) fn comparison_labels(&self, ui: &Ui, words: [&str; 2]) {
         let room = self.max[0] - self.min[0] - 3.0 * space::WORD;
         if room <= 4.0 * space::WORD || self.max[1] - self.min[1] < size::TOOL + 2.0 * space::WORD {
@@ -71,7 +71,7 @@ impl Over {
             (self.min[0] + space::WORD, left, words[0]),
             (self.max[0] - space::WORD - right, right, words[1]),
         ] {
-            glass_face(&dl, [x, y], [x + width, y + size::TOOL]);
+            crate::ui::kit::touch::plate(&dl, [x, y], [x + width, y + size::TOOL]);
             text(ui, &dl, x + space::WORD, y, size::TOOL, (width - 2.0 * space::WORD).max(0.0), t::TEXT, words);
         }
     }
@@ -129,7 +129,7 @@ impl Over {
         let [x, y] = [self.min[0] + space::WORD, self.max[1] - space::WORD - size::TOOL];
         let dl = theme::paint();
         let _clip = dl.clip(self.min, self.max);
-        glass_face(&dl, [x, y], [x + w, y + size::TOOL]);
+        crate::ui::kit::touch::plate(&dl, [x, y], [x + w, y + size::TOOL]);
         text(ui, &dl, x + space::WORD, y, size::TOOL, a + 1.0, t::LABEL, from);
         let left = x + a + 2.0 * space::WORD;
         let top = mid(y, size::TOOL, SCALE_H);
@@ -155,7 +155,7 @@ impl Over {
         let w = (lead + ui.calc_text_size(words)[0].ceil() + space::WORD).min(room);
         let [x, y] = [self.min[0] + space::WORD, self.max[1] - space::WORD - size::TOOL];
         ui.set_cursor_screen_pos([x, y]);
-        glass(ui, [w, size::TOOL]);
+        plate(ui, [w, size::TOOL]);
         icon::draw(ui, icon, [x + space::WORD, mid(y, size::TOOL, size::ICON)]);
         text(ui, &theme::paint(), x + lead, y, size::TOOL, w - lead - space::WORD + 1.0, t::TEXT, words);
     }

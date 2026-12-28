@@ -17,7 +17,7 @@ use super::layout::{Area, Pad, Stick};
 use super::row::RowGrid;
 use super::tips::Tip;
 use super::tokens::{self as t, size, space};
-use super::touch::{Touch, cut_to, end_at, fill, label, line, mid, text, tight, touch, wash};
+use super::touch::{Touch, cut_to, end_at, fill, label, line, mid, text, tight, touch};
 use crate::theme::{self, Paint};
 
 /// The bar over a section, and what is kept clear inside its two ends and
@@ -62,9 +62,7 @@ pub(crate) fn section<T>(ui: &Ui, title: &str, width: f32, right: [f32; 2], draw
     let gap = if right[0] > 0.0 { space::WORD } else { 0.0 };
     {
         let dl = theme::paint();
-        wash(&dl, a, b, t::BAND);
-        fill(&dl, a, [b[0], a[1] + 1.0], t::BAND_EDGE);
-        fill(&dl, [a[0], b[1] - 1.0], b, t::LINE);
+        super::touch::band(&dl, a, b, t::BAND);
         let _bold = crate::ui::kit::words::push_bold(ui);
         text(ui, &dl, title_at[0], title_at[1], SECTION, action[0] - title_at[0] - gap, t::TEXT, title);
     }
@@ -117,13 +115,8 @@ impl Quick {
             Self::Search => Icon::Search,
             Self::Action(icon) => *icon,
         };
-        if search {
-            fill(&dl, on.min, on.max, on.ease(t::FIELD, t::FIELD_HOVER, t::BUTTON_PRESS));
-        } else {
-            let top = on.ease(t::QUICK_ACTION, t::BUTTON_HOVER, t::BUTTON_PRESS);
-            let foot = on.ease(t::FIELD, t::BUTTON_HOVER, t::BUTTON_PRESS);
-            dl.add_rect_down(on.min, on.max, theme::ink(top), theme::ink(foot));
-        }
+        let [rest, hover] = if search { [t::FIELD, t::FIELD_HOVER] } else { [t::BUTTON, t::BUTTON_HOVER] };
+        fill(&dl, on.min, on.max, on.ease(rest, hover, t::BUTTON_PRESS));
         let edge = if search || on.focused { t::LINK } else { t::BUTTON_LINE };
         line(&dl, on.min, on.max, edge);
         let pad = INSET.min(width * 0.1);

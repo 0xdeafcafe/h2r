@@ -125,7 +125,7 @@ impl Strings {
         let width = super::side::line_width(ui, sheet, words).min(body.width());
         let prompt = body.rows(&[Len::Part { share: 0.61, least: 0.0, most: f32::MAX }, Len::REST], 0.0).pop().expect("two preview rows");
         prompt.stick(Stick::Top, [width + 2.0 * space::EDGE, size::TOOL]).draw(ui, |strip| {
-            bar::glass(ui, strip.size());
+            bar::plate(ui, strip.size());
             let words_area = strip.pad(Pad::sides(space::EDGE, 0.0));
             glyphs::words(ui, sheet, words_area.corners().0, words_area.height(), words_area.width(), t::TEXT, words);
         });

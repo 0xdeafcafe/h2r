@@ -424,8 +424,8 @@ fn over(ui: &Ui, app: &App, [x, y, w, h]: [f32; 4], tick: u32) {
         if app.cinematics.view.guides {
             for k in [1.0, 2.0] {
                 let (gx, gy) = ((x + w * k / 3.0).round(), (y + h * k / 3.0).round());
-                touch::fill(&dl, [gx, y], [gx + 1.0, b[1]], t::GLASS_EDGE);
-                touch::fill(&dl, [x, gy], [b[0], gy + 1.0], t::GLASS_EDGE);
+                touch::fill(&dl, [gx, y], [gx + 1.0, b[1]], t::MESH_AROUND);
+                touch::fill(&dl, [x, gy], [b[0], gy + 1.0], t::MESH_AROUND);
             }
             for [a, b] in guides([x, y, w, h]) {
                 touch::line(&dl, a, b, t::OVER_ANY);

@@ -221,25 +221,26 @@ impl<'a> Button<'a> {
         let (on, off) = {
             let _off = crate::ui::kit::touch::disabled::off(ui, self.off);
             let off = super::touch::disabled::active() || ui.clone_style().alpha() < 1.0;
-            let on = touch(ui, &item_label, [w, h], &Tip::new(name, self.does).key(self.key));
+            let written = !self.words.is_empty() && content + 2.0 * side_room(w, content, self.inset()) <= w + 0.5;
+            let on = touch(ui, &item_label, [w, h], &Tip::new(name, self.does).key(self.key).written(written));
             (on, off)
         };
         if on.id == 0 {
             return false;
         }
         let dl = theme::paint();
-        let (top, bottom, edge, ink) = button_colours(self.tone, &on, off);
-        let (top, bottom, edge, ink) = if self.in_foot && self.tone == Tone::Danger && !off {
+        let (face, edge, ink) = button_colours(self.tone, &on, off);
+        let (face, edge, ink) = if self.in_foot && self.tone == Tone::Danger && !off {
             let face = if on.held { t::BUTTON_PRESS } else if on.hovered { t::BUTTON_HOVER } else { t::BUTTON };
-            (face, face, t::DIALOG_DANGER, if on.held { t::ON_SELECTED } else { t::DIALOG_LOSS })
+            (face, t::DIALOG_DANGER, if on.held { t::ON_SELECTED } else { t::DIALOG_LOSS })
         } else if self.switched && !off && !on.held {
             let face = if on.hovered { t::FIELD_HOVER } else { t::PANE };
-            (face, face, t::LINK, t::TEXT)
+            (face, t::LINK, t::TEXT)
         } else {
-            (top, bottom, edge, ink)
+            (face, edge, ink)
         };
         if self.tone != Tone::Link {
-            dl.add_rect_down(on.min, on.max, theme::ink(top), theme::ink(bottom));
+            fill(&dl, on.min, on.max, face);
             line(&dl, on.min, on.max, edge);
         }
         let pad = side_room(w, content, self.inset());
@@ -275,34 +276,28 @@ fn side_room(w: f32, content: f32, inset: f32) -> f32 {
     inset.min(((w - content) * 0.5).floor()).max(least)
 }
 
-fn button_colours(tone: Tone, on: &Touch, off: bool) -> ([f32; 4], [f32; 4], [f32; 4], [f32; 4]) {
-    let flat = |face, edge, ink| (face, face, edge, ink);
+/// A button's one flat face, its edge and its ink.
+fn button_colours(tone: Tone, on: &Touch, off: bool) -> ([f32; 4], [f32; 4], [f32; 4]) {
     if off {
         return if matches!(tone, Tone::Ghost | Tone::Link) {
-            flat(theme::FLAT_BUTTON, theme::FLAT_BUTTON, t::DISABLED)
+            (theme::FLAT_BUTTON, theme::FLAT_BUTTON, t::DISABLED)
         } else {
-            flat(t::WINDOW, t::LINE, t::DISABLED)
+            (t::WINDOW, t::LINE, t::DISABLED)
         };
     }
     match (tone, on.held, on.hovered) {
-        (Tone::Plain, true, _) => flat(t::ACCENT, t::ACCENT, t::ON_SELECTED),
-        (Tone::Plain, _, true) => flat(t::BUTTON_HOVER, theme::CONTROL_BORDER_HOVER, t::TEXT),
-        (Tone::Plain, _, _) => {
-            let [top, bottom] = t::BUTTON_GRADIENT;
-            (top, bottom, t::BUTTON_LINE, t::TEXT)
-        }
-        (Tone::Primary, true, _) => flat(t::ACCENT_PRESS, t::ACCENT_PRESS, t::ON_SELECTED),
-        (Tone::Primary, _, true) => flat(t::ACCENT_HOVER, t::PRIMARY_LINE, t::ON_SELECTED),
-        (Tone::Primary, _, _) => {
-            let [top, bottom] = t::PRIMARY_GRADIENT;
-            (top, bottom, t::PRIMARY_LINE, t::ON_SELECTED)
-        }
-        (Tone::Danger, _, _) => flat(theme::DANGER_FILL, t::DANGER_LINE, t::ON_SELECTED),
-        (Tone::Ghost, true, _) => flat(t::ACCENT_PRESS, theme::FLAT_BUTTON, t::ON_SELECTED),
-        (Tone::Ghost, _, true) => flat(t::FIELD_HOVER, theme::FLAT_BUTTON, t::TEXT),
-        (Tone::Ghost, _, _) => flat(theme::FLAT_BUTTON, theme::FLAT_BUTTON, t::DIM),
-        (Tone::Link, true, _) => flat(theme::FLAT_BUTTON, theme::FLAT_BUTTON, t::TEXT),
-        (Tone::Link, _, _) => flat(theme::FLAT_BUTTON, theme::FLAT_BUTTON, t::LINK),
+        (Tone::Plain, true, _) => (t::ACCENT, t::ACCENT, t::ON_SELECTED),
+        (Tone::Plain, _, true) => (t::BUTTON_HOVER, theme::CONTROL_BORDER_HOVER, t::TEXT),
+        (Tone::Plain, _, _) => (t::BUTTON, t::BUTTON_LINE, t::TEXT),
+        (Tone::Primary, true, _) => (t::ACCENT_PRESS, t::ACCENT_PRESS, t::ON_SELECTED),
+        (Tone::Primary, _, true) => (t::ACCENT_HOVER, t::ACCENT_HOVER, t::ON_SELECTED),
+        (Tone::Primary, _, _) => (t::ACCENT, t::ACCENT, t::ON_SELECTED),
+        (Tone::Danger, _, _) => (theme::DANGER_FILL, t::DANGER_LINE, t::ON_SELECTED),
+        (Tone::Ghost, true, _) => (t::ACCENT_PRESS, theme::FLAT_BUTTON, t::ON_SELECTED),
+        (Tone::Ghost, _, true) => (t::FIELD_HOVER, theme::FLAT_BUTTON, t::TEXT),
+        (Tone::Ghost, _, _) => (theme::FLAT_BUTTON, theme::FLAT_BUTTON, t::DIM),
+        (Tone::Link, true, _) => (theme::FLAT_BUTTON, theme::FLAT_BUTTON, t::TEXT),
+        (Tone::Link, _, _) => (theme::FLAT_BUTTON, theme::FLAT_BUTTON, t::LINK),
     }
 }
 
@@ -897,15 +892,15 @@ mod tests {
     }
 
     #[test]
-    fn button_gradients_end_when_held_or_disabled() {
+    fn a_button_has_one_flat_face_in_each_state() {
         let hover = Touch { hovered: true, ..Touch::default() };
         let held = Touch { hovered: true, held: true, ..Touch::default() };
-        let (top, bottom, edge, _) = button_colours(Tone::Plain, &Touch::default(), false);
-        assert_eq!((top, bottom, edge), (theme::illustration_ink(0x46464d), theme::illustration_ink(0x3d3d44), theme::illustration_ink(0x555558)));
-        assert_eq!(button_colours(Tone::Plain, &hover, false).2, theme::illustration_ink(0x6a6a70));
-        assert_eq!(button_colours(Tone::Plain, &held, false).2, theme::illustration_ink(0x007acc));
+        assert_eq!(button_colours(Tone::Plain, &Touch::default(), false), (t::BUTTON, theme::illustration_ink(0x555558), t::TEXT));
+        assert_eq!(button_colours(Tone::Primary, &Touch::default(), false), (theme::illustration_ink(0x007acc), theme::illustration_ink(0x007acc), t::ON_SELECTED));
+        assert_eq!(button_colours(Tone::Plain, &hover, false).1, theme::illustration_ink(0x6a6a70));
+        assert_eq!(button_colours(Tone::Plain, &held, false).1, theme::illustration_ink(0x007acc));
         assert_eq!(button_colours(Tone::Primary, &held, false).0, theme::illustration_ink(0x0061a3));
-        assert_eq!(button_colours(Tone::Primary, &held, true), (t::WINDOW, t::WINDOW, t::LINE, t::DISABLED));
+        assert_eq!(button_colours(Tone::Primary, &held, true), (t::WINDOW, t::LINE, t::DISABLED));
     }
 
     #[test]

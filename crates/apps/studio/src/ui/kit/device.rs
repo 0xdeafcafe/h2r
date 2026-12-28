@@ -141,8 +141,7 @@ impl DeviceRow<'_> {
 
 fn plate_face(dl: &theme::Paint, at: [f32; 2], [width, height]: [f32; 2], bright: f32) {
     let end = [at[0] + width, at[1] + height];
-    let [top, bottom] = t::PLATE.map(|ink| theme::ink(theme::faded(ink, bright)));
-    dl.add_rect_down(at, end, top, bottom);
+    fill(dl, at, end, theme::faded(t::PLATE, bright));
     line(dl, at, end, t::SHADE);
 }
 

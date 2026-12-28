@@ -233,7 +233,7 @@ pub(super) fn footer(ui: &Ui, app: &App, fonts: &theme::Fonts, rect: Area) {
     let width: f32 = widths.into_iter().zip(visible).filter_map(|(w, on)| on.then_some(w)).sum();
     let content = if count == 0 { ui.calc_text_size("…")[0] } else { width + (count - 1) as f32 * FIELD_GAP };
     inside.stick(Stick::BottomLeft, [content + 2. * inset, size::TOOL]).draw(ui, |glass| {
-        bar::glass(ui, glass.size());
+        bar::plate(ui, glass.size());
         glass.pad(Pad::sides(inset, 0.)).stick(Stick::Left, [content, ui.text_line_height()]).draw(ui, |_| {
             ui.group(|| {
                 if count == 0 {

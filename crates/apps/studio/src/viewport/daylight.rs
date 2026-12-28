@@ -123,7 +123,7 @@ impl Daylight {
         if hover_sun || hover_moon {
             ui.set_mouse_cursor(Some(MouseCursor::Hand));
             let what = if hover_moon { "Moon" } else { "Sun" };
-            ui.tooltip_text(format!("{what} \u{b7} drag to move the sun, click to edit"));
+            crate::ui::kit::tips::now(ui, format!("{what} \u{b7} drag to move the sun, click to edit"));
         }
         (hover_sun || hover_moon, dragging)
     }

@@ -12,7 +12,7 @@ use super::drag::{self, Cargo, Carried};
 use super::icon::Icon;
 use super::tips::{Bound, Tip};
 use super::tokens::{self as t, size, space};
-use super::touch::{end_at, exact, fill, label, mid, text, tight, touch, wash};
+use super::touch::{end_at, exact, fill, label, mid, text, tight, touch};
 use crate::theme;
 
 /// What was done to a pane's title.
@@ -96,7 +96,7 @@ impl Title<'_> {
         crate::paint_probe::structure("band", self.words, [x, y, b[0], b[1]], &[]);
         {
             let _paint = crate::paint_probe::role("band");
-            wash(&dl, [x, y], b, if self.focused { t::ACCENT } else { t::WINDOW });
+            fill(&dl, [x, y], b, if self.focused { t::ACCENT } else { t::WINDOW });
         }
         let (icon, id, name, does) = self.pin.tool();
         let all = [

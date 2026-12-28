@@ -36,7 +36,7 @@ impl Chip<'_> {
         let mut on = false;
         stage.stick(Stick::BottomLeft, [wide, size::TOOL]).draw(ui, |chip| {
             still(ui, &format!("##{}-glass", self.id), chip.size(), || {
-                bar::glass(ui, chip.size());
+                bar::plate(ui, chip.size());
                 let content = Area::here(ui, chip.size()).pad(Pad::sides(space::WORD, 0.0));
                 let hit = touch(ui, &label(self.words, self.id), chip.size(), &Tip::new(self.words, self.does));
                 on = hit.hovered || hit.focused;

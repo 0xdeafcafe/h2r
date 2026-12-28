@@ -119,7 +119,7 @@ pub(crate) fn picture_job(ui: &Ui, [x, y, w, h]: [f32; 4], words: &str, stop: Bu
     let job = job_bounds(Area::new([x, y], [w, h]));
     job.overlay_controls(ui, "##picture-job", |area| {
         let dl = theme::paint();
-        let (a, b) = area.paint(t::JOB_FACE).corners();
+        let (a, b) = area.paint(t::WINDOW).corners();
         line(&dl, a, b, t::LINE);
         let pad = (JOB_PAD + JOB_EDGE).min(((area.height() - size::field()) * 0.5).max(0.0));
         let content = area.pad(Pad::sides(JOB_PAD + JOB_EDGE, pad));
@@ -522,9 +522,9 @@ fn empty_contents(
     at += copy.height() + gap;
     if copy.clipped && ui.is_mouse_hovering_rect([x, y], [x + w, at]) {
         if hint.is_empty() {
-            ui.tooltip_text(words.as_ref());
+            crate::ui::kit::tips::now(ui, words.as_ref());
         } else {
-            ui.tooltip_text(format!("{words} · {hint}"));
+            crate::ui::kit::tips::now(ui, format!("{words} · {hint}"));
         }
     }
     let mut hit = None;

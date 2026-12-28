@@ -122,16 +122,13 @@ pub(crate) fn show<'a>(
             };
             let label = touch::label(legend(name), &format!("keycap-{id_row}-{id_col}"));
             let on = touch::touch(ui, &label, [w, h], &Tip::new(name, tip));
-            let (top_face, bottom_face, edge, ink, caption) = match light {
-                Light::Off => (t::FIELD, t::WINDOW, t::FIELD_LINE, t::DIM, t::DIM),
-                Light::On => (t::VALUE, t::SELECTED_CARD, t::PICKED, t::TEXT, t::LABEL),
-                Light::Picked => (t::ACCENT, t::ACCENT, t::LINK, t::ON_SELECTED, t::ON_SELECTED_NOTE),
-                Light::Clash => (t::LIMIT_FULL, t::LIMIT_FULL, t::ERROR, t::TEXT, t::TEXT),
+            let (face, edge, ink, caption) = match light {
+                Light::Off => (t::FIELD, t::FIELD_LINE, t::DIM, t::DIM),
+                Light::On => (t::SELECTED_CARD, t::PICKED, t::TEXT, t::LABEL),
+                Light::Picked => (t::ACCENT, t::LINK, t::ON_SELECTED, t::ON_SELECTED_NOTE),
+                Light::Clash => (t::LIMIT_FULL, t::ERROR, t::TEXT, t::TEXT),
             };
-            let top_face = on.ease(top_face, t::BUTTON_HOVER, t::BUTTON_PRESS);
-            let bottom_face = on.ease(bottom_face, t::BUTTON_HOVER, t::BUTTON_PRESS);
-            touch::fill(&dl, [on.min[0], on.max[1]], [on.max[0], on.max[1] + GAP * 0.5], t::SHADE);
-            dl.add_rect_down(on.min, on.max, theme::ink(top_face), theme::ink(bottom_face));
+            touch::fill(&dl, on.min, on.max, on.ease(face, t::BUTTON_HOVER, t::BUTTON_PRESS));
             touch::line(&dl, on.min, on.max, edge);
             const LEGEND_LINE: f32 = t::size::BODY_LINE;
             const CAPTION_LINE: f32 = t::size::CAPTION_LINE;

@@ -315,7 +315,7 @@ pub(super) fn setup_pick(ui: &Ui, desk: &Desk<'_>, cam: &Camera, rect: [f32; 4],
     };
     SETUP_HOVER.with(|h| h.set(Some(k)));
     let s = &setups[k];
-    ui.set_tooltip(format!(
+    crate::ui::kit::tips::now(ui, format!(
         "Shot {} \u{b7} {} at {}, lens {:.0}\u{b0}. Click to put the playhead on it",
         k + 1,
         s.name,

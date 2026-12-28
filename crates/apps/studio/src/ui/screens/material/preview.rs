@@ -475,7 +475,7 @@ impl Preview {
             let fit = area.inset(Stick::BottomRight, [size::CHIP; 2], Pad::all(space::EDGE));
             if fit.size() == [size::CHIP; 2] {
                 fit.overlay(ui, |slot| {
-                    bar::glass(ui, slot.size());
+                    bar::plate(ui, slot.size());
                     if Tool::new("material-stage-fit", Icon::Fit, "Fit", "Frame this preview alone").key(Bound::Own("F")).show(ui) {
                         self.orbit = Orbit::default();
                     }

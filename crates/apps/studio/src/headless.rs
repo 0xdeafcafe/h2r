@@ -3796,7 +3796,7 @@ mod tests {
             }
             let source = std::fs::read_to_string(file).unwrap();
             let code = crate::source_scan::code(&source);
-            for call in ["set_item_tooltip(", "tooltip_text(", "tips::says(", "tips::told(", "tips::says_key(", "tips::told_key("] {
+            for call in ["tips::now(", "tips::on_last(", "tips::says(", "tips::told(", "tips::says_key(", "tips::told_key("] {
                 for (at, _) in code.match_indices(call) {
                     // The call's arguments, to its closing bracket.
                     let rest = &source[at + call.len()..];

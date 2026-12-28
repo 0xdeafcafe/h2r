@@ -63,7 +63,7 @@ pub(crate) struct Carried {
 
 struct Live {
     carried: Carried,
-    /// An icon travels at its own aspect ratio, in a single line of glass.
+    /// An icon travels at its own aspect ratio, in a single line on a plate.
     icon_size: Option<[f32; 2]>,
     /// What a drop here does, or why it can't.
     said: Option<Result<String, String>>,
@@ -191,7 +191,7 @@ pub(crate) fn target_feedback(ui: &Ui, answer: &Result<String, String>) {
         let dl = ui.get_foreground_draw_list();
         dl.add_rect(ui.item_rect_min(), ui.item_rect_max(), theme::ink(colour)).thickness(2.0).build();
     }
-    ui.tooltip_text(words);
+    crate::ui::kit::tips::now(ui, words);
 }
 
 /// The window's drop area while the host is carrying files over it.
@@ -328,7 +328,7 @@ pub(super) fn draw(ui: &Ui) {
             {
                 let dl = ui.get_window_draw_list();
                 let _clip = dl.push_clip_rect_full_screen();
-                bar::glass_face(&theme::paint(), a, [a[0] + w, a[1] + h]);
+                super::touch::plate(&theme::paint(), a, [a[0] + w, a[1] + h]);
             }
             if let Some(pixels) = icon_size {
                 chip(ui, &carried, pixels, said.as_ref());
@@ -419,7 +419,7 @@ pub(crate) fn over(ui: &Ui, carried: &Carried, words: &str, at: [f32; 2], room: 
     let x = (at[0] - w * 0.75).min(room[0] + room[2] - w).max(room[0]).round();
     let y = (at[1] - h - LIFT).max(room[1]).round();
     let cursor = ui.cursor_screen_pos();
-    bar::glass_face(&theme::paint(), [x, y], [x + w, y + h]);
+    super::touch::plate(&theme::paint(), [x, y], [x + w, y + h]);
     ui.set_cursor_screen_pos([x + CARD_INSET, y + CARD_INSET]);
     card(ui, carried, Some(&Ok(words.to_owned())), false);
     ui.set_cursor_screen_pos(cursor);
@@ -428,7 +428,7 @@ pub(crate) fn over(ui: &Ui, carried: &Carried, words: &str, at: [f32; 2], room: 
 /// The card drawn in place, for the kit's page.
 pub(crate) fn specimen(ui: &Ui, carried: &Carried, said: &Result<String, String>, copies: bool) {
     bar::surface_sample(ui, CARD_INSET, || card(ui, carried, Some(said), copies), |a, b| {
-        bar::glass_face(&theme::paint(), a, b);
+        super::touch::plate(&theme::paint(), a, b);
     });
 }
 

@@ -729,7 +729,7 @@ fn damage_hint(ui: &Ui, picture: Area) {
     let inset = space::edge();
     let width = ui.calc_text_size(words)[0].ceil() + size::ICON + space::WORD + 2.0 * inset;
     picture.inset(Stick::TopLeft, [width, size::CHIP], Pad::all(inset)).overlay(ui, |chip| {
-        bar::glass(ui, chip.size());
+        bar::plate(ui, chip.size());
         chip.pad(Pad::sides(inset, 0.0)).draw(ui, |message| {
             feedback::message(ui, feedback::Level::Info, words, message.width());
         });

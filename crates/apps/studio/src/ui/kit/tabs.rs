@@ -13,7 +13,7 @@ use super::icon::{self, Icon};
 use super::menu::MenuRow;
 use super::tokens::{self as t, size, space};
 use super::tips::Tip;
-use super::touch::{cut_to, end_at, fill, finish, label, line, mid, name_of, over, text, tight, touch, wash};
+use super::touch::{cut_to, end_at, fill, finish, label, line, mid, name_of, over, text, tight, touch};
 use crate::theme;
 use crate::ui::interact::{tab_focus, tab_step};
 
@@ -127,7 +127,7 @@ impl DocTab<'_> {
         let tools = TAB_TOOL * (f32::from(u8::from(pins)) + f32::from(u8::from(closes)));
         let tool_start = width - tools - (TAB_ACTIVE_RIGHT - TOOL_EDGE);
         let hit_width = if tools > 0.0 { tool_start } else { width };
-        let tip = Tip::new(self.words, self.tip).key(super::tips::Bound::Own("Ctrl+Tab"));
+        let tip = Tip::new(self.words, self.tip).written(true).key(super::tips::Bound::Own("Ctrl+Tab"));
         tab_focus(ui, TAB, index);
         let on = tight(ui, || touch(ui, &label(self.words, self.id), [hit_width, size::TAB], &tip));
         if ui.is_item_visible() {
@@ -143,14 +143,13 @@ impl DocTab<'_> {
         let _paint = crate::paint_probe::role("tab");
         let accent = (self.on && self.focused) || on.held;
         if accent {
-            wash(&dl, a, b, t::ACCENT);
+            fill(&dl, a, b, strip_face(true));
         } else if self.on {
-            fill(&dl, a, b, t::SELECTED_IDLE);
+            fill(&dl, a, b, strip_face(false));
         } else if hot {
-            // Not the blue of the tab in front: one tab looks picked.
-            fill(&dl, a, b, t::TREE_HOVER);
+            fill(&dl, a, b, t::ACCENT_HOVER);
         }
-        let lit = accent;
+        let lit = accent || hot && !self.on;
         if let Some(icon) = self.icon.filter(|_| width >= space::tab() + CHROME_ICON) {
             let at = [x + space::tab(), mid(y, size::TAB, CHROME_ICON)];
             match self.ring {
@@ -207,11 +206,17 @@ impl DocTab<'_> {
     }
 }
 
-/// The line under the strip of document tabs, across `width`.
+/// The tab in front and the line under the strip are one flat colour, so
+/// the two join: the accent, or grey while a pane has the keyboard.
+fn strip_face(focused: bool) -> [f32; 4] {
+    if focused { t::ACCENT } else { t::LINE }
+}
+
+/// The line under the strip of document tabs, across `width`. It is as tall
+/// in either colour, so the page under it stays where it is.
 pub(crate) fn doc_line(ui: &Ui, width: f32, focused: bool) {
     let [x, y] = ui.cursor_screen_pos();
-    let colour = if focused { t::ACCENT } else { t::SELECTED_IDLE };
-    fill(&theme::paint(), [x, y], [x + width, y + size::TAB_LINE], colour);
+    fill(&theme::paint(), [x, y], [x + width, y + size::TAB_LINE], strip_face(focused));
     end_at(ui, [x, y + size::TAB_LINE]);
 }
 
@@ -225,7 +230,7 @@ pub(crate) fn word_tabs(ui: &Ui, id: &str, words: &[&str], on: usize) -> Option<
         let shown = word.to_uppercase();
         let w = ui.calc_text_size(&shown)[0].ceil();
         tab_focus(ui, id, n);
-        let at = touch(ui, &label(&shown, &format!("{id}-{n}")), [w, size::BLOCK], &Tip::new(word, "Shows this part"));
+        let at = touch(ui, &label(&shown, &format!("{id}-{n}")), [w, size::BLOCK], &Tip::new(word, "Shows this part").written(true));
         let dl = theme::paint();
         let ink = if n == on { t::LINK } else { at.ease(t::LABEL, t::ACCENT_HOVER, t::ACCENT_PRESS) };
         let _paint = crate::paint_probe::role("tab");
@@ -346,7 +351,7 @@ fn switch_here<'a>(
         if !disabled {
             tab_focus(ui, id, n);
         }
-        let at = touch(ui, &item, [w, height], &Tip::new(word, tip));
+        let at = touch(ui, &item, [w, height], &Tip::new(word, tip).written(true));
         drop(off);
         if audit && at.id != 0 {
             super::audit::record(super::audit::Kind::Tab, &item);
@@ -534,10 +539,7 @@ pub(crate) fn pane_tabs(ui: &Ui, id: &str, all: &[PaneTab<'_>], tips: &[&str], o
     fill(&dl, [x, y], [x + width, y + size::FOOT_TAB], t::WINDOW);
     let mut hit = None;
     let mut left = x;
-    let wide = |n: usize, side: f32| {
-        let inset = side + if n == on { 1.0 } else { 0.0 };
-        (ui.calc_text_size(all[n].words)[0] + all[n].beside(ui) + 2.0 * inset).ceil()
-    };
+    let wide = |n: usize, side: f32| (ui.calc_text_size(all[n].words)[0] + all[n].beside(ui) + 2.0 * side).ceil();
     let every = |side: f32| (0..all.len()).map(|n| wide(n, side)).collect::<Vec<f32>>();
     let side = if every(space::tab()).iter().sum::<f32>() <= width { space::tab() } else { PANE_TAB_TIGHT.min(space::tab()) };
     let (stand, listed) = pane_room(&every(side), on, width);
@@ -546,7 +548,7 @@ pub(crate) fn pane_tabs(ui: &Ui, id: &str, all: &[PaneTab<'_>], tips: &[&str], o
         let tab = &all[n];
         let (word, beside) = (tab.words, tab.beside(ui));
         let shown = n == on;
-        let inset = side + if shown { 1.0 } else { 0.0 };
+        let inset = side;
         let w = wide(n, side).min((end - left).max(0.0));
         if w < beside + 2.0 * inset {
             break;
@@ -554,17 +556,10 @@ pub(crate) fn pane_tabs(ui: &Ui, id: &str, all: &[PaneTab<'_>], tips: &[&str], o
         ui.set_cursor_screen_pos([left, y]);
         tab_focus(ui, id, n);
         let does = tips.get(n).copied().unwrap_or("Shows this pane");
-        let at = tight(ui, || touch(ui, &label(word, &format!("{id}-{n}")), [w, size::FOOT_TAB], &Tip::new(word, &tab.does(does))));
-        let face = if shown { t::PANE } else { at.ease(theme::FLAT_BUTTON, t::LINE, t::BUTTON_PRESS) };
+        let at = tight(ui, || touch(ui, &label(word, &format!("{id}-{n}")), [w, size::FOOT_TAB], &Tip::new(word, &tab.does(does)).written(true)));
+        let face = if shown { t::PANE } else { at.ease(theme::FLAT_BUTTON, t::SECTION_HOVER, t::BUTTON_PRESS) };
         fill(&dl, at.min, at.max, face);
-        if shown {
-            let right = left + w;
-            let foot = y + size::FOOT_TAB;
-            fill(&dl, [left, y], [left + 1.0, foot], t::LINE);
-            fill(&dl, [right - 1.0, y], [right, foot], t::LINE);
-            fill(&dl, [left, foot - 1.0], [right, foot], t::LINE);
-        }
-        let ink = if shown { t::LINK } else { at.ease(t::LABEL, t::ACCENT_HOVER, t::LINK) };
+        let ink = if shown { t::TAB_INK } else { at.ease(t::LABEL, t::LINK, t::ON_SELECTED) };
         name_of(ui, &dl, &at, [left + inset, y], 22.0, w - beside - 2.0 * inset, ink, word);
         tab.draw_note(ui, &dl, left + w - inset - beside, y, 22.0);
         at.ring(ui, &dl, false);
@@ -607,7 +602,7 @@ pub(crate) fn edge_tabs(ui: &Ui, id: &str, all: &[(&str, PaneTab<'_>)], on: Opti
         let h = size::button() + BAR;
         tab_focus(ui, id, n);
         let does = tab.does("Slides the pane out, and puts it away again");
-        let at = tight(ui, || touch(ui, &label(word, &format!("{id}-{key}")), [w, h], &Tip::new(word, &does)));
+        let at = tight(ui, || touch(ui, &label(word, &format!("{id}-{key}")), [w, h], &Tip::new(word, &does).written(true)));
         let dl = theme::paint();
         let up = on == Some(n);
         let ink = if up { t::LINK } else { at.ease(t::LABEL, t::ACCENT_HOVER, t::LINK) };
@@ -641,7 +636,7 @@ pub(crate) fn side_tabs(ui: &Ui, id: &str, all: &[(&str, PaneTab<'_>)], on: Opti
         ui.set_cursor_screen_pos([x, y]);
         tab_focus(ui, id, n);
         let does = tab.does("Slides the pane out, and puts it away again");
-        let at = tight(ui, || touch(ui, &label(tab.words, &format!("{id}-{key}")), [wide, tall], &Tip::new(tab.words, &does)));
+        let at = tight(ui, || touch(ui, &label(tab.words, &format!("{id}-{key}")), [wide, tall], &Tip::new(tab.words, &does).written(true)));
         cut_to(tab.words, &word);
         super::touch::down();
         let dl = theme::paint();
@@ -686,10 +681,10 @@ pub(crate) fn scope_tabs(ui: &Ui, id: &str, words: &[(&str, Option<&str>)], on: 
         let _off = crate::ui::kit::touch::disabled::off(ui, *why);
         ui.set_cursor_screen_pos([x + n as f32 * each, y]);
         tab_focus(ui, id, n);
-        let at = tight(ui, || touch(ui, &label(word, &format!("{id}-{n}")), [each, size::BLOCK], &Tip::new(word, "Narrows the list to these")));
+        let at = tight(ui, || touch(ui, &label(word, &format!("{id}-{n}")), [each, size::BLOCK], &Tip::new(word, "Narrows the list to these").written(true)));
         let shown = crate::ui::kit::words::fit(ui, word, each - 4.0);
         cut_to(word, &shown);
-        fill(&dl, at.min, at.max, if n == on { t::LINE } else { at.ease(theme::FLAT_BUTTON, t::BAND, t::BUTTON_PRESS) });
+        fill(&dl, at.min, at.max, if n == on { t::LINE } else { at.ease(theme::FLAT_BUTTON, t::SECTION_HOVER, t::BUTTON_PRESS) });
         if n == on {
             let under = if gold == Some(n) { t::GOLD } else { t::ACCENT };
             fill(&dl, [at.min[0], at.max[1] - 2.0], at.max, under);

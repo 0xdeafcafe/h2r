@@ -114,7 +114,7 @@ pub(crate) fn day_head(ui: &Ui, id: &str, words: &str, count: usize, open: bool,
     let on = tight(ui, || touch(ui, &label(words, id), [width, HEAD], &tip));
     let dl = theme::paint();
     let [x, y] = on.min;
-    fill(&dl, on.min, on.max, on.ease(t::BAND, t::LINE, t::SELECTED_IDLE));
+    fill(&dl, on.min, on.max, on.ease(t::FIELD, t::LINE, t::SELECTED_IDLE));
     let arrow = if open { Icon::Opened } else { Icon::Closed };
     icon::draw(ui, arrow, [x, mid(y, HEAD, size::ICON)]);
     head_words(ui, &dl, [x, y], width, words, count);

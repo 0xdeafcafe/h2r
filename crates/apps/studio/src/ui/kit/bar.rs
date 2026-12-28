@@ -10,7 +10,7 @@ use super::button::{self, Button, Tool, fly_out};
 use super::icon::{self, Icon};
 use super::tips::Tip;
 use super::tokens::{self as t, size, space};
-use super::touch::{Room, Touch, end_at, fill, follows, glass as glass_fill, label, mid, parts, text, tight, touch, within};
+use super::touch::{Room, Touch, end_at, fill, follows, label, mid, parts, text, tight, touch, within};
 use crate::theme;
 
 const RULE: [f32; 4] = t::TOOL_LINE;
@@ -34,9 +34,9 @@ pub(crate) fn ground(ui: &Ui, width: f32, height: f32) {
 
 fn command_face(ui: &Ui, width: f32, height: f32) {
     let [x, y] = ui.cursor_screen_pos();
-    let area = super::layout::Area::new([x, y], [width, height]);
-    area.gradient(t::COMMAND_FACE);
-    fill(&theme::paint(), [x, y + height - 1.0], [x + width, y + height], t::LINE);
+    let dl = theme::paint();
+    fill(&dl, [x, y], [x + width, y + height], t::WINDOW);
+    fill(&dl, [x, y + height - 1.0], [x + width, y + height], t::LINE);
 }
 
 /// The viewport's own ground behind the gaps between panes.
@@ -63,7 +63,7 @@ pub(crate) enum Top {
 }
 
 /// The ground of a row of the window's top, `width` wide: the three are one
-/// gradient. The cursor goes to where the row's first part sits.
+/// flat colour. The cursor goes to where the row's first part sits.
 pub(crate) fn top(ui: &Ui, row: Top, width: f32) {
     let [x, y] = ui.cursor_screen_pos();
     let _paint = crate::paint_probe::role(match row {
@@ -71,12 +71,12 @@ pub(crate) fn top(ui: &Ui, row: Top, width: f32) {
         Top::Menu => "menu",
         Top::Tools => "toolbar",
     });
-    let (n, height, part) = match row {
-        Top::Title => (0, size::TITLE, size::SEARCH),
-        Top::Menu => (1, size::MENU_BAR, size::MENU_BAR),
-        Top::Tools => (2, size::toolbar(), size::TOOL),
+    let (height, part) = match row {
+        Top::Title => (size::TITLE, size::SEARCH),
+        Top::Menu => (size::MENU_BAR, size::MENU_BAR),
+        Top::Tools => (size::toolbar(), size::TOOL),
     };
-    theme::paint().add_rect_down([x, y], [x + width, y + height], theme::ink(t::TOP[n]), theme::ink(t::TOP[n + 1]));
+    fill(&theme::paint(), [x, y], [x + width, y + height], t::WINDOW);
     ui.set_cursor_screen_pos([x + space::icon(), mid(y, height, part)]);
 }
 
@@ -375,11 +375,11 @@ pub(crate) enum Mode {
 }
 
 impl Mode {
-    fn gradient(self) -> [[f32; 4]; 2] {
+    fn face(self) -> [f32; 4] {
         match self {
-            Mode::Ready => t::STATUS_READY,
-            Mode::Playing => t::STATUS_PLAY,
-            Mode::Nothing => t::STATUS_NONE,
+            Mode::Ready => t::ACCENT,
+            Mode::Playing => t::PLAYING,
+            Mode::Nothing => t::NOTHING_OPEN,
         }
     }
 }
@@ -395,8 +395,7 @@ pub(crate) const FACTS: &str = "   ";
 pub(crate) fn status(ui: &Ui, mode: Mode, width: f32, hint: &str, right: &[Status<'_>]) -> Option<usize> {
     let [x, y] = ui.cursor_screen_pos();
     let dl = theme::paint();
-    let [top, bottom] = mode.gradient();
-    dl.add_rect_down([x, y], [x + width, y + size::STATUS], theme::ink(top), theme::ink(bottom));
+    fill(&dl, [x, y], [x + width, y + size::STATUS], mode.face());
     // The last words end where a pane's would, and its cell with the window.
     let mut end = x + width;
     let mut hit = None;
@@ -462,18 +461,11 @@ pub(crate) fn find(ui: &Ui, id: &str, hint: &str, tip: &Tip<'_>, width: f32, ope
     super::field::search_button(ui, id, hint, tip, width, open)
 }
 
-/// A panel that floats over the 3D view, `size` big at the cursor: seen
-/// through, with light along its top edge. The cursor stays.
-pub(crate) fn glass(ui: &Ui, size: [f32; 2]) {
+/// The ground of a panel that lies over the 3D view, `size` big at the
+/// cursor, which stays ([`super::touch::plate`]).
+pub(crate) fn plate(ui: &Ui, size: [f32; 2]) {
     let a = ui.cursor_screen_pos();
-    glass_face(&theme::paint(), a, [a[0] + size[0], a[1] + size[1]]);
-}
-
-/// The kit's glass surface, including the edge, inset light and exterior shadow.
-pub(super) fn glass_face(dl: &theme::Paint, a: [f32; 2], b: [f32; 2]) {
-    let (a, b) = (a.map(f32::round), b.map(f32::round));
-    drop_shadow(a, b, 2.0, 8.0, 0.4, |a, b, ink| fill(dl, a, b, ink));
-    glass_fill(dl, a, b);
+    super::touch::plate(&theme::paint(), a, [a[0] + size[0], a[1] + size[1]]);
 }
 
 /// Paint a specimen's face behind its contents, sized to the group it wraps.

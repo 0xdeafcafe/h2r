@@ -14,7 +14,7 @@ use crate::ui::kit::page_head::acts_width;
 use crate::ui::kit::icon::{self, Icon};
 use crate::ui::kit::tips::{Bound, Tip};
 use crate::ui::kit::tokens::{self as t, size, space};
-use crate::ui::kit::touch::{fill, mid, text, touch, wash};
+use crate::ui::kit::touch::{band as band_face, fill, line, mid, text, touch};
 
 /// A card's head: its title, and what else the band holds.
 pub(crate) struct CardHead<'a> {
@@ -130,7 +130,7 @@ fn band_parts(
     let dl = theme::paint();
     let right = x + w;
     let bottom = y + band;
-    wash(&dl, [x, y], [right, bottom], t::BAND);
+    band_face(&dl, [x, y], [right, bottom], t::BAND);
     let acts_w = acts_width(ui, head.acts);
     let acts_x = (right - space::ICON - acts_w).max(x);
     let mut left = x + space::ICON;
@@ -162,7 +162,7 @@ fn band_parts(
         }
         on
     });
-    fill(&dl, [x, y], [right, y + 1.0], t::BAND_EDGE);
+    line(&dl, [x, y], [right, bottom], t::BAND_EDGE);
     let count = head.count.map(|n| n.to_string());
     let count_w = count
         .as_deref()

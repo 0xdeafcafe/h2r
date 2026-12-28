@@ -571,7 +571,7 @@ pub(crate) fn overlay(ui: &Ui, desk: &mut DeskMut<'_>, camera: &Camera, origin: 
             let tip = Tip::new(end.name(), "Drag along the path or use the arrow keys to change the trim. Hold Shift for finer steps.");
             ui.set_cursor_screen_pos(label.min);
             let hit = touch::touch(ui, end.id(), label.size, &tip);
-            touch::glass(&paint, label.min, label.max());
+            touch::plate(&paint, label.min, label.max());
             if hit.hovered || hit.held {
                 touch::line(&paint, label.min, label.max(), WARN);
             }
@@ -614,7 +614,7 @@ pub(crate) fn overlay(ui: &Ui, desk: &mut DeskMut<'_>, camera: &Camera, origin: 
                 (0..2).any(|i| at[i] + size[i] <= other[i] || other[i] + span[i] <= at[i])
             })
         }) {
-            touch::glass(&paint, at, [0, 1].map(|i| at[i] + size[i]));
+            touch::plate(&paint, at, [0, 1].map(|i| at[i] + size[i]));
             badge::at(ui, at, POINT, &text);
             overlay_kit::record_overlay(&text, at, size);
         }

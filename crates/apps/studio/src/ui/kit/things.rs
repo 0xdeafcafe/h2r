@@ -214,7 +214,7 @@ pub(crate) fn heads(ui: &Ui, columns: &Columns, width: f32) {
 pub(crate) fn group(ui: &Ui, words: &str, note: &str, width: f32) {
     let [x, y] = ui.cursor_screen_pos();
     let dl = theme::paint();
-    fill(&dl, [x, y], [x + width, y + size::BAND], t::BAND);
+    super::touch::band(&dl, [x, y], [x + width, y + size::BAND], t::BAND);
     let grid = RowGrid::new(ui, x, width, 0, 0.0);
     let fit = grid.fit(ui, words, note);
     {

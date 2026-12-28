@@ -38,11 +38,13 @@ palette! {
     0x555558 => 0x747681, 0x2d2d30, 3.0; // Button outline
     0x434346 => 0x787984, 0x252526, 3.0; // Field outline
     0x6a6a70 => 0x50515a, 0x2d2d30, 3.0; // Hover outline
+    0x404046 => 0xececf0, 0xf1f1f1, 0.0; // Button
     0x4a4a52 => 0xd8dae1, 0xf1f1f1, 0.0; // Button hover
     0x007acc => 0x007acc, 0xffffff, 4.5; // Accent
     0x1c97ea => 0x005da8, 0xffffff, 4.5; // Primary hover
     0x0061a3 => 0x00558f, 0xffffff, 4.5; // Primary press
     0x55aaff => 0x005596, 0x2d2d30, 4.5; // Link and focus
+    0x0097fb => 0x005fa8, 0x252526, 4.5; // Pane tab in front
     0x2a76c9 => 0x006cba, 0xffffff, 4.5; // Picked row
     0x307dd1 => 0x0063ae, 0xffffff, 4.5; // Picked hover
     0x2266b4 => 0x005491, 0xffffff, 4.5; // Picked press
@@ -57,34 +59,17 @@ palette! {
     0x4ea6ea => 0x005995, 0x2d2d30, 4.5; // Information
     0x1f4a6b => 0xc9e5fa, 0xf1f1f1, 0.0; // Value wash
     0xb98ae0 => 0x693394, 0x2d2d30, 4.5; // Violet, direction
-    0x37373b => 0xfafafc, 0xa0a0a0, 4.5; // Title
-    0x323236 => 0xf5f5f8, 0xf1f1f1, 0.0; // Menu
-    0x2f2f33 => 0xf1f1f4, 0xf1f1f1, 0.0; // Toolbar
-    0x46464d => 0xfafafc, 0xf1f1f1, 0.0; // Button top
-    0x3d3d44 => 0xe6e6ec, 0xf1f1f1, 0.0; // Button base
-    0x3e3e43 => 0xececf1, 0xf1f1f1, 0.0; // Section top
-    0x38383c => 0xe1e1e8, 0xf1f1f1, 0.0; // Section foot
-    0x3a3a3e => 0xe7e7ed, 0xf1f1f1, 0.0; // Card head
-    0x3a3a3f => 0xececf1, 0xf1f1f1, 0.0; // Node head
-    0x3a3a40 => 0xececf1, 0xf1f1f1, 0.0; // Quick action
+    0x333338 => 0xcccedb, 0xf1f1f1, 0.0; // Section edge and menu rule
+    0x424245 => 0xf7f7f9, 0xf1f1f1, 0.0; // Tooltip
+    0x4d4d50 => 0xcccedb, 0xf1f1f1, 0.0; // Tooltip edge
     0x46464a => 0xbbbdc6, 0x2d2d30, 0.0; // Tool divider
     0x46464c => 0x777985, 0x1e1e1e, 3.0; // Node edge
-    0x4a4a4f => 0xccccd3, 0x252526, 0.0; // Section seam
     0x77777c => 0x777881, 0x252526, 3.0; // Marker
     0x8a8a8f => 0x767681, 0x252526, 3.0; // Checkbox
     0x5f5f64 => 0x7a7b84, 0x2d2d30, 3.0; // Grip
     0xf0f0f0 => 0x33333a, 0x2d2d30, 3.0; // Disclosure
-    0x0a80d0 => 0x0076c6, 0xffffff, 4.5; // Ready top
-    0x0074c4 => 0x006fbc, 0xffffff, 4.5; // Ready, tab and button foot
-    0x1488d8 => 0x0078c9, 0xffffff, 4.5; // Active pane and tab
-    0x1a8ad8 => 0x0077c7, 0xffffff, 4.5; // Default action
-    0xd45b08 => 0xb84a00, 0xffffff, 4.5; // Play top
-    0xc45000 => 0xaa4200, 0xffffff, 4.5; // Play foot
-    0x74297f => 0x74297f, 0xffffff, 4.5; // Empty top
-    0x66206f => 0x66206f, 0xffffff, 4.5; // Empty foot
     0x1b6fae => 0x0068ad, 0xffffff, 4.5; // Checked
     0x3f93cf => 0x005694, 0x252526, 3.0; // Tick edge
-    0x2a95e0 => 0x005694, 0x252526, 3.0; // Primary edge
     0xa5382e => 0xa5382e, 0xffffff, 4.5; // Danger
     0xc9584c => 0x93251b, 0x252526, 3.0; // Danger edge
     0x303033 => 0xdedee5, 0x252526, 0.0; // Layer seam
@@ -92,20 +77,18 @@ palette! {
     0x2e2e31 => 0xe3e3e8, 0x252526, 0.0; // Column seam
     0x2b2b2e => 0xe4e4e9, 0x252526, 0.0; // Cell seam
     0x2b2b2f => 0xf2f2f6, 0xf1f1f1, 0.0; // Nested list
-    0x303035 => 0xe9e9ee, 0xf1f1f1, 0.0; // Open branch
     0x202023 => 0xf5f5f8, 0xf1f1f1, 0.0; // Tree depth two
     0x1b1b1e => 0xf0f0f4, 0xf1f1f1, 0.0; // Deeper branches
     0x37373d => 0xe1e1ea, 0xf1f1f1, 0.0; // Tree hover
     0x55555c => 0x898b99, 0x252526, 0.0; // Tree guide
     0xf0b43c => 0x8c5a00, 0x252526, 0.0; // Relationship
     0x4a4a50 => 0x747681, 0x2d2d30, 3.0; // Dialog outline
-    0x35353a => 0xfafafc, 0xf1f1f1, 0.0; // Dialog title
     0x252527 => 0xe6e6ec, 0xf1f1f1, 0.0; // Dialog foot
     0x1e1e20 => 0xffffff, 0xf1f1f1, 0.0; // Dialog list
     0x0e639c => 0x005e9f, 0xffffff, 4.5; // Dialog pick
     0xb4b4b8 => 0x50535c, 0x2d2d30, 4.5; // Dialog label
-    0xc25548 => 0xa32920, 0x3f3f46, 3.0; // Destructive outline
-    0xffb4a8 => 0x841c16, 0x3f3f46, 4.5; // Destructive action
+    0xc25548 => 0xa32920, 0x404046, 3.0; // Destructive outline
+    0xffb4a8 => 0x841c16, 0x404046, 4.5; // Destructive action
     0x92929a => 0x535660, 0x1e1e1e, 4.5; // Editor line numbers
     0x333333 => 0xc9cad1, 0x1e1e1e, 0.0; // Hex header rule
     0x3c4652 => 0x3c4652, 0x141416, 0.0; // Headset panel
@@ -154,8 +137,6 @@ palette! {
     0x422a28 => 0xffe9e6, 0xe8685c, 0.0; // Error wash
     0x283442 => 0xe1efff, 0x4ea6ea, 0.0; // Information wash
     0x1e323f => 0xe3f4fc, 0x55aaff, 0.0; // Activity wash
-    0x28282c => 0xefeff2, 0xf1f1f1, 0.0; // Glass base (75% / 94%)
-    0x3c3c42 => 0xffffff, 0xf1f1f1, 0.0; // Glass top (78% / 96%)
     0x080808 => 0x080808, 0x1e1e1e, 0.0; // Shadow (reduce opacity)
     0xffffff => 0xffffff, 0x007acc, 4.5; // Ink on blue
     0x131315 => 0xe2e5eb, 0xf1f1f1, 0.0; // List hover
@@ -170,14 +151,9 @@ palette! {
     0x333334 => 0xe1e4eb, 0xf1f1f1, 0.0; // Popup hover
     0x444449 => 0xcbd4e2, 0xf1f1f1, 0.0; // Menu hover
     0x3e3e40 => 0xd6dae2, 0xf1f1f1, 0.0; // Toolbar hover
-    0x47474d => 0xd4d7df, 0xf1f1f1, 0.0; // Section hover
-    0x424248 => 0xffffff, 0xf1f1f1, 0.0; // Tooltip top
-    0x2c2c30 => 0xf8f8fa, 0xf1f1f1, 0.0; // Tooltip base
-    0xc4c4c4 => 0x363641, 0x2c2c30, 4.5; // Tooltip label
-    0x5a5a60 => 0x72767e, 0x2d2d30, 3.0; // Tooltip edge
     0x55555a => 0x72767e, 0x2d2d30, 3.0; // Ruler tick and modal edge
     0x2a2a2d => 0xd1d3da, 0x252526, 0.0; // Track divider
-    0x68217a => 0x68217a, 0xffffff, 4.5; // Empty sample
+    0x68217a => 0x68217a, 0xffffff, 4.5; // Nothing open
     0xff5a4d => 0xad251f, 0x252526, 3.0; // Close glyph
     0xffd9a0 => 0x754000, 0x252526, 3.0; // Sheet marker
     0x686868 => 0x767885, 0x333337, 3.0; // Scrollbar
@@ -198,8 +174,7 @@ palette! {
     0x845137 => 0x723b1d, 0xffffff, 4.5; // Event clip
     0x4a7a46 => 0x295826, 0xffffff, 4.5; // Person clip
     0x6b6b73 => 0x464650, 0xffffff, 4.5; // Title clip
-    0xcb5503 => 0xb14400, 0xffffff, 4.5; // Playing
-    0x6e2475 => 0x6e2475, 0xffffff, 4.5; // Nothing open
+    0xca5100 => 0xb14400, 0xffffff, 4.5; // Playing
     0x5a3410 => 0xffe6cc, 0xf1f1f1, 0.0; // Active play tool
     0xcf4136 => 0xbb3025, 0xffffff, 4.5; // Danger hover
     0xa82f26 => 0xa02921, 0xffffff, 4.5; // Danger press
@@ -248,8 +223,7 @@ palette! {
     0xfff3c8 => 0xfff3c8, 0xe8c15a, 3.0; // Diamond highlight
     0x1a1a1c => 0x1a1a1c, 0xffffff, 3.0; // Thumbnail surround
     0x1d1d1d => 0x1d1d1d, 0xffffff, 4.5; // Key cap text
-    0x787a82 => 0x787a82, 0xffffff, 3.0; // Device plate top
-    0x4f5055 => 0x4f5055, 0xffffff, 3.0; // Device plate foot
+    0x63656b => 0x63656b, 0xffffff, 4.5; // Device plate
     0x05070c => 0x05070c, 0xffffff, 3.0; // Splash surround
     0xc8d2dc => 0xc8d2dc, 0x05070c, 4.5; // Splash caption
     0xdfe5ea => 0xdfe5ea, 0x05070c, 4.5; // Splash step
@@ -278,15 +252,13 @@ pub(super) fn light(built: Colour) -> Colour {
     use crate::ui::kit::tokens as t;
     // White is also image modulation and the selected ink. Only change
     // translucent UI washes that have their own distinct alpha.
-    if built == t::GLASS_EDGE { return super::black(0.35); }
     if built == super::SCRIPT_MARK { return super::black(0.09); }
     if built == super::SCRIPT_LINE { return super::black(0.04); }
     if built == t::OVER_ANY { return super::black(0.10); }
     if built == t::SHADE { return super::black(0.14); }
     let Some(day) = resolve(key(built)) else { return built };
     let [r, g, b, _] = illustration_ink(day);
-    let alpha = if built == t::GLASS { 0.94 } else if built == t::GLASS_TOP { 0.96 } else { built[3] };
-    [r, g, b, alpha]
+    [r, g, b, built[3]]
 }
 
 #[cfg(all(test, feature = "native"))]
@@ -338,21 +310,20 @@ mod tests {
             }
         }
         let kit_roles = [
-            kit::GRIP, kit::GRIP_FOCUSED, kit::ON_ACCENT_HOVER, kit::SELECTED_CARD,
+            kit::GRIP, kit::TAB_INK, kit::GRIP_FOCUSED, kit::ON_ACCENT_HOVER, kit::SELECTED_CARD,
             kit::SELECTED_IDLE, kit::ROW_LIT, kit::ROW_HOVER, kit::PICKED, kit::VALUE, kit::LIMIT_FULL, kit::LIMIT_WARN,
             kit::LINE_NUMBER, kit::BYTE_OFFSET, kit::ZERO_BYTE, kit::HEX_RULE, kit::PROMPT_MENU,
-            kit::HEADSET_EDGE, kit::HEADSET_CENTRE, kit::HEADSET_GROUND, kit::JOB_FACE,
+            kit::HEADSET_EDGE, kit::HEADSET_CENTRE, kit::HEADSET_GROUND,
             kit::LIST, kit::BAND_EDGE, kit::TRACK_SUB, kit::KEYFRAME,
             kit::wire::COLOUR, kit::wire::NUMBER, kit::wire::DIRECTION, kit::wire::PLACE,
             kit::ink::PARTICLE, kit::ink::SOUND, kit::ink::LIGHT, kit::ink::PICTURE,
             kit::ink::THING, kit::ink::EVENT, kit::ink::PERSON, kit::ink::TITLE,
-            kit::GRIP_INK, kit::TICK_EDGE, kit::NODE_EDGE, kit::TITLE_TOP, kit::TIP_BASE,
-            kit::TIP_TOP, kit::TIP_EDGE, kit::MODAL_EDGE, kit::THUMB, kit::ON_LIGHT,
+            kit::GRIP_INK, kit::TICK_EDGE, kit::NODE_EDGE, kit::TIP, kit::TIP_EDGE, kit::MODAL_EDGE, kit::THUMB, kit::ON_LIGHT,
             kit::HOVER_EDGE, kit::SECTION_HOVER, kit::CELL_LINE, kit::RULE_COLOUR,
-            kit::TIP_LABEL, kit::SHEET_RULE, kit::SHEET_NONE, kit::SHEET_CLOSE, kit::SHEET_MARK,
+            kit::SHEET_RULE, kit::SHEET_NONE, kit::SHEET_CLOSE, kit::SHEET_MARK,
             kit::ROW_LINE, kit::PLAYING, kit::NOTHING_OPEN, kit::PLAY_ON, kit::TICK_FILL,
-            kit::TICK_LINE, kit::PRIMARY_LINE, kit::DANGER_LINE, kit::GLASS, kit::GLASS_TOP,
-            kit::TOOLTIP_LINE, kit::DIALOG_LINE, kit::DIALOG_HEAD, kit::DIALOG_FOOT, kit::DIALOG_RULE,
+            kit::TICK_LINE, kit::DANGER_LINE, kit::PLATE,
+            kit::DIALOG_LINE, kit::DIALOG_FOOT, kit::DIALOG_RULE,
             kit::DIALOG_WELL, kit::DIALOG_PICK, kit::DIALOG_LABEL, kit::DIALOG_DANGER, kit::DIALOG_LOSS,
             kit::DIALOG_ERROR, kit::STAGE_GOLD, kit::STAGE_LINK, kit::POSE_BG, kit::POSE_BONE, kit::POSE_JOINT,
             kit::SPACE, kit::SPLASH_LABEL, kit::SPLASH_TEXT, kit::SPLASH_DIM,
@@ -360,10 +331,7 @@ mod tests {
             t::BYTES_TEXT, t::BYTES_REFERENCE, t::BYTES_POINTER, t::BYTES_PAYLOAD,
             t::BYTES_PAD, t::BYTES_UNKNOWN,
         ];
-        for colour in kit_roles.into_iter().chain(kit::TOP).chain(kit::RAILS).chain(kit::PLATE)
-            .chain(kit::STATUS_READY).chain(kit::STATUS_PLAY).chain(kit::STATUS_NONE)
-            .chain(kit::BUTTON_GRADIENT).chain(kit::PRIMARY_GRADIENT)
-        {
+        for colour in kit_roles.into_iter().chain(kit::RAILS) {
             assert!(resolve(key(colour)).is_some(), "missing kit role #{:06x}", key(colour));
         }
         for choice in [t::Theme::Dark, t::Theme::Light] {
@@ -374,15 +342,8 @@ mod tests {
                 }
             }
         }
-        // Light glass over a black picture is the worst case for dark type.
-        // Over black, linear blending scales relative luminance by alpha.
+        // Relative luminance, from the contrast with black.
         let lum = |c| (super::super::tests::contrast(c, t::black(1.0)) - 1.0) * 0.05;
-        for glass in [light(kit::GLASS), light(kit::GLASS_TOP)] {
-            let ground = lum(glass) * f64::from(glass[3]);
-            for ink in [kit::TEXT, kit::LABEL, kit::DIM] {
-                assert!((ground + 0.05) / (lum(light(ink)) + 0.05) >= 4.5);
-            }
-        }
         for surface in [t::Surface::Canvas, t::Surface::Sidebar, t::Surface::Chrome, t::Surface::Overlay, t::Surface::Card] {
             for paint in [light as fn(Colour) -> Colour, std::convert::identity::<Colour>] {
                 let brightness = |c| lum(paint(c));

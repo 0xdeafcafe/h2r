@@ -381,7 +381,7 @@ impl Rig<'_> {
             }
         }
         if let Some(body) = &grips.body {
-            let face = if hot == Some(Part::Body) { t::ACCENT } else { t::GLASS };
+            let face = if hot == Some(Part::Body) { t::ACCENT } else { t::WINDOW };
             fill(&dl, body.min, body.max, face);
             let inset = (BODY - size::ICON) * 0.5;
             icon::on_face(ui, self.icon, body.min.map(|v| v + inset), size::ICON, 1.0, hot == Some(Part::Body));
@@ -412,7 +412,7 @@ impl Rig<'_> {
         }
     }
 
-    /// Where it is and how it is turned, on glass beside it.
+    /// Where it is and how it is turned, on a plate beside it.
     pub(crate) fn readout(&self, ui: &Ui, lines: [&str; 2]) {
         let Some(at) = self.lens.see(self.stand.at) else { return };
         let Lens { min, max, .. } = self.lens;
@@ -423,7 +423,7 @@ impl Rig<'_> {
         let top = min[1] + size::TOOL + 2.0 * space::WORD;
         let y = (at[1] - RING - space::WORD).clamp(top, (max[1] - h - space::WORD).max(top));
         ui.set_cursor_screen_pos([x, y]);
-        bar::glass(ui, [w, h]);
+        bar::plate(ui, [w, h]);
         for (n, words) in lines.into_iter().enumerate() {
             let row = y + space::ICON * 0.5 + n as f32 * size::ROW;
             text(ui, &theme::paint(), x + space::WORD, row, size::ROW, w, t::TEXT, words);
@@ -446,7 +446,7 @@ pub(crate) fn sight(ui: &Ui, id: &str, tip: Tip<'_>, picture: Option<TextureId>,
     super::touch::line(&dl, on.min, on.max, on.ease(t::ACCENT, t::LINK, t::LINK));
     let w = (ui.calc_text_size(words)[0].ceil() + 2.0 * space::WORD).min(size[0]);
     let a = on.min.map(|v| v + 1.0);
-    fill(&dl, a, [a[0] + w, a[1] + size::ROW], t::GLASS);
+    fill(&dl, a, [a[0] + w, a[1] + size::ROW], t::WINDOW);
     text(ui, &dl, a[0] + space::WORD, a[1], size::ROW, w, t::TEXT, words);
     on.ring(ui, &dl, false);
     on.clicked

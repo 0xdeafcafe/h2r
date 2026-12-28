@@ -1,23 +1,23 @@
-//! Every part's tooltip: its name in semibold, what it does in one plain
-//! sentence, then its shortcut, its limits, or why it is off
-//! (docs/apps/studio/component-kit.md, "Tooltips"). A part offers its tip
-//! as it draws, and the one under the pointer is drawn after the frame's
-//! last window ([`draw`]), so an off part's tip is not greyed. It stands
-//! beside its part, never over it, and covers what is under it whole.
+//! Every part's tooltip: one plain line, `Save the level (⌘S)`, on one flat
+//! face (docs/apps/studio/component-kit.md, "Tooltips"). What needs more
+//! room is wrapped under it in the same ink, and a part that is off has why:
+//! `Building: open a level first`. A part offers its tip as it draws, and
+//! the one under the pointer is drawn after the frame's last window
+//! ([`draw`]), so an off part's tip is not greyed. It stands at the
+//! pointer's lower right, never over its part.
 //!
 //! A row of a menu or a list has no tooltip, which would lie over its
-//! neighbours: what it does, or why it is off, is in the status bar while it
-//! is pointed at ([`row_said`]).
+//! neighbours, and nor has a part whose words are on it in full with no key
+//! and no reason to add ([`Tip::written`]): what it does is in the status bar
+//! while it is pointed at ([`row_said`]).
 
 use std::cell::RefCell;
 
 use dear_imgui_rs::{ItemHoveredFlags, MouseButton, StyleColor, StyleVar, TextureId, Ui, sys};
 use host_shell::words::say;
 
-use super::bar;
-use super::keys::cap;
 use super::tokens as t;
-use super::touch::{fill, line, mid};
+use super::touch::{line, mid};
 use crate::app::shortcuts::{self, Command};
 use crate::theme;
 
@@ -38,6 +38,12 @@ pub(crate) enum Bound {
 }
 
 impl Bound {
+    /// The keys a tooltip says. Those that work only while the part has the
+    /// ring do nothing for the pointer that is on it.
+    fn told(self) -> String {
+        if matches!(self, Bound::Focused(_)) { String::new() } else { self.chord() }
+    }
+
     /// The keys as the Mac writes them; empty for none.
     pub(crate) fn chord(self) -> String {
         host_shell::words::keys(&match self {
@@ -68,6 +74,8 @@ pub(crate) struct Tip<'a> {
     pub beside: bool,
     /// It is a row of a menu or a list: the status bar says it.
     pub row: bool,
+    /// Its name is on the part itself, in full.
+    pub written: bool,
 }
 
 impl<'a> Tip<'a> {
@@ -108,6 +116,13 @@ impl<'a> Tip<'a> {
         self
     }
 
+    /// Whether its name is on the part in full. Such a part has a tooltip
+    /// only where there is a key, a limit or a reason to add.
+    pub(crate) fn written(mut self, written: bool) -> Self {
+        self.written = written;
+        self
+    }
+
     pub(crate) fn picture(mut self, picture: Option<TextureId>) -> Self {
         self.picture = picture;
         self
@@ -139,6 +154,97 @@ struct Asked {
     beside: Option<([f32; 2], f32)>,
     /// The part, which the tip stands clear of.
     part: Option<[[f32; 2]; 2]>,
+    /// The name is on the part in full.
+    written: bool,
+}
+
+/// What a tooltip says: one line, and what is wrapped under it.
+#[derive(Debug, Default, PartialEq, Eq)]
+struct Said {
+    line: String,
+    more: String,
+}
+
+impl Asked {
+    /// Its words are all on the part already.
+    fn silent(&self) -> bool {
+        self.written && self.key.is_empty() && self.note.is_empty() && self.why.is_empty() && self.picture.is_none()
+    }
+
+    fn said(&self) -> Said {
+        if self.cutout.is_some() {
+            let line = if self.does.is_empty() { self.name.clone() } else { format!("{}, {}", self.name, self.does) };
+            return Said { line, more: String::new() };
+        }
+        said([&self.name, &self.does, &self.note, &self.why, &self.key], self.written)
+    }
+}
+
+/// One line out of a part's name, what it does, its limits, why it is off
+/// and its keys, and what is left for under it.
+fn said([name, does, note, why, key]: [&str; 5], written: bool) -> Said {
+    let plain = |words: &str| {
+        let words = words.trim();
+        if words.ends_with("..") { words.to_owned() } else { words.trim_end_matches('.').to_owned() }
+    };
+    if !why.is_empty() {
+        let line = if name.is_empty() { plain(why) } else { format!("{}: {}", plain(name), run_on(&plain(why))) };
+        return Said { line, more: String::new() };
+    }
+    let (first, rest) = first_sentence(does);
+    let (line, rest) = if name.is_empty() || (written && !first.is_empty()) {
+        (plain(first), rest)
+    } else if let Some(line) = asked_for(name, first) {
+        (plain(&line), rest)
+    } else {
+        (plain(name), does)
+    };
+    let line = if key.is_empty() { line } else { format!("{line} ({key})") };
+    let more: Vec<String> = [rest, note].into_iter().map(plain).filter(|words| !words.is_empty() && *words != line).collect();
+    Said { line, more: more.join("\n") }
+}
+
+/// `words` up to the end of their first sentence or line, and the rest.
+fn first_sentence(words: &str) -> (&str, &str) {
+    let ends = |at: usize, long: usize| {
+        let after = &words[at + long..];
+        after.starts_with(|c: char| c.is_uppercase() || c.is_numeric()).then_some((&words[..at], after))
+    };
+    let line = words.find('\n').map(|at| (&words[..at], words[at + 1..].trim_start()));
+    let sentence = words.match_indices(". ").find_map(|(at, dot)| ends(at, dot.len()));
+    match (line, sentence) {
+        (Some(line), Some(sentence)) => if line.0.len() < sentence.0.len() { line } else { sentence },
+        (line, sentence) => line.or(sentence).unwrap_or((words, "")),
+    }
+}
+
+/// `Save` and `Saves the level` as one line, `Save the level`. None where
+/// `does` does not start with the name's own verb, or has a second one that
+/// would keep its ending.
+fn asked_for(name: &str, does: &str) -> Option<String> {
+    let verb = name.split([' ', '\u{2026}']).next().filter(|verb| !verb.is_empty())?;
+    let low = verb.to_lowercase();
+    let (head, rest) = does.split_once(' ')?;
+    let head = head.to_lowercase();
+    let same = head == format!("{low}s") || head == format!("{low}es") || low.strip_suffix('y').is_some_and(|stem| head == format!("{stem}ies"));
+    let second = [" and ", ", ", " or ", " then "].into_iter().any(|joins| {
+        rest.split(joins).skip(1).filter_map(|part| part.split(' ').next()).any(|word| word.ends_with('s') && !matches!(word, "its" | "this" | "as" | "is"))
+    });
+    (same && !second).then(|| format!("{verb} {rest}"))
+}
+
+/// `words` as they go on after a colon: with a small letter, but for a name.
+fn run_on(words: &str) -> String {
+    const NAMES: &[&str] = &[
+        "Halo", "Xbox", "Windows", "Mac", "Studio", "Codex", "Claude", "Live", "Forge", "Finder", "Home", "Problems", "Settings",
+        "Quest", "Return", "Escape", "Option", "Command", "Shift", "Control", "Space", "Tab", "I",
+    ];
+    let first = words.split(|c: char| !c.is_alphanumeric()).next().unwrap_or("");
+    let mut letters = words.chars();
+    match letters.next() {
+        Some(c) if !NAMES.contains(&first) && !first.chars().skip(1).any(char::is_uppercase) => c.to_lowercase().chain(letters).collect(),
+        _ => words.to_owned(),
+    }
 }
 
 #[derive(Default)]
@@ -337,7 +443,7 @@ pub(crate) fn says_key(ui: &Ui, does: impl AsRef<str>, key: Bound) {
     if TIPS.with(|s| s.borrow().home) != here() {
         // The Game window has no kit frame of its own.
         let (keys, does) = (key.chord(), say(does));
-        ui.set_item_tooltip(if keys.is_empty() { does.into_owned() } else { format!("{does} ({keys})") });
+        on_last(ui, if keys.is_empty() { does.into_owned() } else { format!("{does} ({keys})") });
         return;
     }
     // SAFETY: as in [`drawn`].
@@ -397,7 +503,7 @@ pub(crate) fn off(ui: &Ui, why: &str) -> bool {
     });
     let why = say(why).into_owned();
     let (name, why) = if name.is_empty() { (why, String::new()) } else { (name, why) };
-    let asked = Asked { id, name, does: String::new(), note: String::new(), why, key: String::new(), picture: None, cutout: None, beside: None, part: Some([ui.item_rect_min(), ui.item_rect_max()]) };
+    let asked = Asked { id, name, does: String::new(), note: String::new(), why, key: String::new(), picture: None, cutout: None, beside: None, part: Some([ui.item_rect_min(), ui.item_rect_max()]), written: false };
     if !ui.is_mouse_down(MouseButton::Left) && !menu_open() {
         TIPS.with(|s| s.borrow_mut().asked = Some(asked));
     }
@@ -474,13 +580,19 @@ pub(super) fn offer(ui: &Ui, tip: &Tip<'_>, min: [f32; 2], max: [f32; 2]) {
         does: say(tip.does).into_owned(),
         note: say(tip.note).into_owned(),
         why: say(&why).into_owned(),
-        key: tip.key.chord(),
+        key: tip.key.told(),
         picture: tip.shown(),
         cutout: None,
         beside,
         part: Some([min, max]),
+        written: tip.written,
     };
-    TIPS.with(|s| s.borrow_mut().asked = Some(asked));
+    TIPS.with(|s| {
+        let mut s = s.borrow_mut();
+        // A page may say more of a part than the part did itself.
+        let written = asked.written || s.asked.as_ref().is_some_and(|before| before.id == id && before.written);
+        s.asked = Some(Asked { written, ..asked });
+    });
 }
 
 /// The tip of the item just drawn by something that is not a part of the
@@ -497,11 +609,12 @@ pub(super) fn over_mark(ui: &Ui, id: &str, tip: Tip<'_>) {
         does: say(tip.does).into_owned(),
         note: say(tip.note).into_owned(),
         why: String::new(),
-        key: tip.key.chord(),
+        key: tip.key.told(),
         picture: None,
         cutout: None,
         beside: None,
         part: None,
+        written: tip.written,
     };
     TIPS.with(|s| s.borrow_mut().asked = Some(asked));
 }
@@ -526,7 +639,19 @@ pub(crate) fn cutout(at: &super::touch::Touch, name: &str, used: &str, picture: 
             cutout: picture,
             beside: Some(([at.min[0], at.max[0]], at.min[1])),
             part: None,
+            written: false,
         });
+    });
+}
+
+/// The last item had no room for all of its words: its tooltip has them.
+pub(super) fn cut_short() {
+    // SAFETY: reads the last item's id on the UI thread's context.
+    let id = unsafe { sys::igGetItemID() };
+    TIPS.with(|s| {
+        if let Some(asked) = s.borrow_mut().asked.as_mut().filter(|asked| asked.id == id) {
+            asked.written = false;
+        }
     });
 }
 
@@ -551,23 +676,26 @@ fn due(since: f64, shown: Option<f64>, now: f64) -> bool {
 /// A part as large as this both ways is a picture or a page of its own.
 const LARGE: f32 = 240.0;
 
-/// Where the tip of `part` goes, `size` large and clear of it: under it, over
-/// it, or at its side, and the corner of the tip that is there: the first of
-/// them with room that covers none of `clear`, else the first with room.
-/// Along a part wider or taller than the tip it stays by the pointer. None
-/// for a part so large that the tip can only be by the pointer.
+/// Where the tip of `part` goes, `size` large and clear of it: under it from
+/// the pointer on, over it, or at its side, and the corner of the tip that is
+/// there: the first of them with room that covers none of `clear`, else the
+/// first with room. None for a part so large that the tip can only be by the
+/// pointer.
 fn place(
     [a, b]: [[f32; 2]; 2], [w, h]: [f32; 2], pointer: [f32; 2], screen: [f32; 2], clear: &[[[f32; 2]; 2]],
 ) -> Option<([f32; 2], [f32; 2])> {
     const CLEAR: f32 = 4.0;
+    /// How far the arrow reaches under the point it is at.
+    const ARROW: f32 = 16.0;
     if b[0] - a[0] >= LARGE && b[1] - a[1] >= LARGE {
         return None;
     }
     let inside = |at: f32, size: f32, room: f32| at.min(room - CLEAR - size).max(CLEAR);
-    let x = inside(if b[0] - a[0] > w { pointer[0].clamp(a[0], b[0] - w) } else { a[0] }, w, screen[0]);
+    let x = inside(pointer[0], w, screen[0]);
     let y = inside(if b[1] - a[1] > h { pointer[1].clamp(a[1], b[1] - h) } else { a[1] }, h, screen[1]);
+    let under = (b[1] + CLEAR).max(pointer[1] + ARROW);
     let sides = [
-        (b[1] + 2.0 * CLEAR + h <= screen[1], [x, b[1] + CLEAR], [0.0, 0.0]),
+        (under + CLEAR + h <= screen[1], [x, under], [0.0, 0.0]),
         (a[1] - 2.0 * CLEAR - h >= 0.0, [x, a[1] - CLEAR], [0.0, 1.0]),
         (b[0] + 2.0 * CLEAR + w <= screen[0], [b[0] + CLEAR, y], [0.0, 0.0]),
         (a[0] - 2.0 * CLEAR - w >= 0.0, [a[0] - CLEAR, y], [1.0, 0.0]),
@@ -580,37 +708,29 @@ fn place(
     fit().find(|(at, pivot)| !covers(*at, *pivot)).or_else(|| fit().next())
 }
 
-/// How large `tip` is with lines of `width`, as [`face`] draws it: it chooses
-/// the side of the part, and the window is that large in the first frame a
-/// tip is shown in. Left to itself the window has the size of the last tip,
-/// and the words of a longer one lie on the page with no face under them.
-fn measured(ui: &Ui, tip: &Asked, width: f32) -> [f32; 2] {
-    let _spacing = ui.push_style_var(StyleVar::ItemSpacing([GAP, LINES]));
+/// How large a tip is that says `said` beside or under its picture, no wider
+/// than `width`: it chooses the side of the part, and the window is that
+/// large in the first frame a tip is shown in. Left to itself the window has
+/// the size of the last tip, and the words of a longer one lie on the page
+/// with no face under them.
+fn measured(ui: &Ui, said: &Said, picture: Option<(TextureId, bool)>, width: f32) -> [f32; 2] {
     let _body = ui.push_font_with_size(None, 12.0);
     let line = (ROW - ui.text_line_height()).max(0.0);
     // A small picture stands beside the words, a whole screen over them.
-    let (beside, over, least) = match tip.picture {
+    let (beside, over, least) = match picture {
         Some((_, true)) => (0.0, width * 0.75 + LINES, 0.0),
         Some((_, false)) => (PICTURE[0] + GAP, 0.0, PICTURE[1]),
         None => (0.0, 0.0, 0.0),
     };
-    let room = width - beside;
-    let key_w = cap::width(ui, &tip.key).min(room * 0.5);
-    let key = if key_w == 0.0 { 0.0 } else { key_w + GAP };
-    let [mut wide, mut tall] = {
-        let _bold = crate::ui::kit::words::push_bold(ui);
-        let _size = ui.push_font_with_size(None, 12.0);
-        let [w, h] = ui.calc_text_size_with_opts(&tip.name, false, room - key);
-        [w + key, (h + line).max(if key_w == 0.0 { 0.0 } else { cap::HEIGHT })]
-    };
-    for words in [&tip.does, &tip.note, &tip.why] {
+    let (mut wide, mut tall) = (0.0_f32, 0.0);
+    for words in [&said.line, &said.more] {
         if !words.is_empty() {
-            let [w, h] = ui.calc_text_size_with_opts(words, false, room);
-            (wide, tall) = (wide.max(w), tall + LINES + h + line);
+            let [w, h] = ui.calc_text_size_with_opts(words, false, width - beside);
+            (wide, tall) = (wide.max(w), tall + h + line);
         }
     }
     let wide = if over > 0.0 { width } else { (wide + beside).min(width) };
-    [(wide + 2.0 * INSET).ceil(), (tall.max(least) + over + 2.0 * INSET).ceil()]
+    [(wide + 2.0 * INSET[0]).ceil(), (tall.max(least) + over + 2.0 * INSET[1]).ceil()]
 }
 
 /// Show the tip under the pointer, once it has rested. Called after the
@@ -625,6 +745,11 @@ pub(super) fn draw(ui: &Ui) {
             s.over = None;
             return None;
         };
+        if tip.silent() {
+            s.over = None;
+            POINTED.set((ui.frame_count(), row_words(false, "", &tip.does, "", "")));
+            return None;
+        }
         let since = s.over.filter(|(id, _)| *id == tip.id).map_or(now, |(_, at)| at);
         s.over = Some((tip.id, since));
         // The frames the pointer's last move draws outlast the wait: a tip
@@ -636,26 +761,22 @@ pub(super) fn draw(ui: &Ui) {
         Some(tip)
     });
     let Some(tip) = asked else { return };
+    let said = tip.said();
     let clear = TIPS.with(|s| s.borrow().clear.clone());
-    let _pad = ui.push_style_var(StyleVar::WindowPadding([INSET; 2]));
-    let _round = ui.push_style_var(StyleVar::WindowRounding(0.0));
-    let _border = ui.push_style_var(StyleVar::PopupBorderSize(1.0));
-    let _edge = ui.push_style_color(StyleColor::Border, theme::FLAT_BUTTON);
-    let _fill = ui.push_style_color(StyleColor::PopupBg, theme::FLAT_BUTTON);
     let mut wide = WIDTH;
     if let Some(([left, right], y)) = tip.beside {
         const GAP: f32 = 4.0;
         const NARROW: f32 = 228.0;
         let w = if tip.cutout.is_some() { CUTOUT_WIDTH } else { NARROW };
-        wide = w - 2.0 * INSET;
+        wide = w - 2.0 * INSET[0];
         let (x, pivot) = if left >= w + GAP { (left - GAP, 1.0) } else { (right + GAP, 0.0) };
         let y = if tip.cutout.is_some() {
-            y.min((ui.io().display_size()[1] - CUTOUT_HEIGHT - 2.0 * INSET - 3.0 * ROW).max(0.0))
+            y.min((ui.io().display_size()[1] - CUTOUT_HEIGHT - 2.0 * INSET[1] - 3.0 * ROW).max(0.0))
         } else { y };
         // SAFETY: sets the next window's place on the UI thread's context.
         unsafe { sys::igSetNextWindowPos(sys::ImVec2_c { x, y }, sys::ImGuiCond_Always, sys::ImVec2_c { x: pivot, y: 0.0 }) };
     } else if let Some((at, pivot)) =
-        tip.part.and_then(|part| place(part, measured(ui, &tip, wide), ui.io().mouse_pos(), ui.io().display_size(), &clear))
+        tip.part.and_then(|part| place(part, measured(ui, &said, tip.picture, wide), ui.io().mouse_pos(), ui.io().display_size(), &clear))
     {
         // SAFETY: as above.
         unsafe {
@@ -663,10 +784,30 @@ pub(super) fn draw(ui: &Ui) {
         }
     }
     if tip.cutout.is_none() {
-        let [x, y] = measured(ui, &tip, wide);
+        let [x, y] = measured(ui, &said, tip.picture, wide);
         // SAFETY: sets the next window's size on the UI thread's context.
         unsafe { sys::igSetNextWindowSize(sys::ImVec2_c { x, y }, sys::ImGuiCond_Always) };
     }
+    window(ui, || {
+        if let Some((texture, pixels)) = tip.cutout {
+            let _spacing = ui.push_style_var(StyleVar::ItemSpacing([GAP, LINES]));
+            let at = ui.cursor_screen_pos();
+            super::card::picture::fitted(ui, texture, pixels, [at, [wide, CUTOUT_HEIGHT]], f32::INFINITY, theme::value_ink(theme::IMAGE));
+            line(&theme::paint(), at, [at[0] + wide, at[1] + CUTOUT_HEIGHT], t::LINE);
+            ui.dummy([wide, CUTOUT_HEIGHT]);
+        }
+        face(ui, &said, tip.picture, wide);
+    });
+}
+
+/// A tooltip's window with `body` in it, on its flat face. Its edge is
+/// `popup_anchor::paint`'s.
+fn window(ui: &Ui, body: impl FnOnce()) {
+    let _pad = ui.push_style_var(StyleVar::WindowPadding(INSET));
+    let _round = ui.push_style_var(StyleVar::WindowRounding(0.0));
+    let _border = ui.push_style_var(StyleVar::PopupBorderSize(1.0));
+    let _edge = ui.push_style_color(StyleColor::Border, theme::FLAT_BUTTON);
+    let _fill = ui.push_style_color(StyleColor::PopupBg, theme::FLAT_BUTTON);
     ui.tooltip(|| {
         let a = ui.window_pos();
         let [w, h] = ui.window_size();
@@ -675,65 +816,53 @@ pub(super) fn draw(ui: &Ui) {
             let _clip = dl.push_clip_rect_full_screen();
             surface(a, [a[0] + w, a[1] + h]);
         }
-        if let Some((texture, pixels)) = tip.cutout {
-            let _spacing = ui.push_style_var(StyleVar::ItemSpacing([GAP, GAP]));
-            let at = ui.cursor_screen_pos();
-            super::card::picture::fitted(ui, texture, pixels, [at, [wide, CUTOUT_HEIGHT]], f32::INFINITY, theme::value_ink(theme::IMAGE));
-            line(&theme::paint(), at, [at[0] + wide, at[1] + CUTOUT_HEIGHT], t::LINE);
-            ui.dummy([wide, CUTOUT_HEIGHT]);
-            let _body = ui.push_font_with_size(None, 12.0);
-            let used = ui.calc_text_size(&tip.does)[0].ceil();
-            let fits = {
-                let _bold = super::words::push_bold(ui);
-                let _size = ui.push_font_with_size(None, 12.0);
-                let fits = ui.calc_text_size(&tip.name)[0].ceil() + GAP + used <= wide;
-                if fits {
-                    words_row(ui, &tip.name, t::TEXT, wide);
-                }
-                fits
-            };
-            if fits {
-                if used > 0.0 {
-                    ui.same_line_with_spacing(0.0, wide - ui.item_rect_size()[0] - used);
-                    words_row(ui, &tip.does, t::DIM, used);
-                }
-                return;
-            }
-        }
-        face(ui, &tip.name, &tip.key, &tip.does, &tip.note, &tip.why, tip.picture, wide);
+        body();
     });
 }
 
-const PADDING: f32 = 8.0;
-const INSET: f32 = PADDING + 1.0;
-const WIDTH: f32 = 320.0 - 2.0 * INSET;
+/// [`now`], once the pointer has rested on the last item.
+pub(crate) fn on_last(ui: &Ui, words: impl AsRef<str>) {
+    if ui.is_item_hovered_with_flags(ItemHoveredFlags::FOR_TOOLTIP) {
+        now(ui, words);
+    }
+}
+
+/// `words` in a tooltip by the pointer, for a hover the caller tested itself.
+pub(crate) fn now(ui: &Ui, words: impl AsRef<str>) {
+    let (line, more) = words.as_ref().split_once('\n').unwrap_or((words.as_ref(), ""));
+    let said = Said { line: line.to_owned(), more: more.to_owned() };
+    let [x, y] = measured(ui, &said, None, WIDTH);
+    // SAFETY: sets the next window's size on the UI thread's context.
+    unsafe { sys::igSetNextWindowSize(sys::ImVec2_c { x, y }, sys::ImGuiCond_Always) };
+    window(ui, || face(ui, &said, None, WIDTH));
+}
+
+/// From the tip's outer edge to its words, with the line round it.
+const INSET: [f32; 2] = [7.0, 4.0];
+const WIDTH: f32 = 400.0;
 const CUTOUT_WIDTH: f32 = 328.0;
 const CUTOUT_HEIGHT: f32 = 140.0;
 const ROW: f32 = 16.0;
 const GAP: f32 = 8.0;
-/// Between two of its lines.
+/// Between a picture and the words under it.
 const LINES: f32 = 4.0;
 /// A picture beside its words.
 const PICTURE: [f32; 2] = [104.0, 66.0];
 
-/// The face of a tip, top and foot. Nothing under it shows through, in
-/// either theme and whatever opacity the page has.
-fn surface_inks() -> [[f32; 4]; 2] {
-    [t::TIP_TOP, t::TIP_BASE].map(|built| {
-        let [r, g, b, _] = theme::look_colour(built);
-        [r, g, b, 1.0]
-    })
+/// The face of a tip. Nothing under it shows through, in either theme and
+/// whatever opacity the page has.
+fn surface_ink() -> [f32; 4] {
+    let [r, g, b, _] = theme::look_colour(t::TIP);
+    [r, g, b, 1.0]
 }
 
-pub(super) fn surface(a: [f32; 2], b: [f32; 2]) {
-    let [top, foot] = surface_inks();
-    theme::paint().add_rect_down(a, b, top, foot);
+fn surface(a: [f32; 2], b: [f32; 2]) {
+    theme::paint().add_rect(a, b, surface_ink()).filled(true).build();
 }
 
-/// A tip's lines, `width` across from the cursor.
-#[allow(clippy::too_many_arguments)]
-fn face(ui: &Ui, name: &str, key: &str, does: &str, note: &str, why: &str, picture: Option<(TextureId, bool)>, mut width: f32) {
-    let _spacing = ui.push_style_var(StyleVar::ItemSpacing([GAP, LINES]));
+/// A tip's words, `width` across from the cursor.
+fn face(ui: &Ui, said: &Said, picture: Option<(TextureId, bool)>, mut width: f32) {
+    let _spacing = ui.push_style_var(StyleVar::ItemSpacing([GAP, 0.0]));
     let _body = ui.push_font_with_size(None, 12.0);
     if let Some((picture, screen)) = picture {
         let [w, h] = if screen { [width, width * 0.75] } else { PICTURE };
@@ -741,60 +870,52 @@ fn face(ui: &Ui, name: &str, key: &str, does: &str, note: &str, why: &str, pictu
         let b = [a[0] + w, a[1] + h];
         ui.get_window_draw_list().add_image(picture, a, b, [0.0; 2], [1.0; 2], theme::IMAGE);
         line(&theme::paint(), a, b, t::LINE);
-        ui.dummy([w, h]);
-        if !screen {
+        if screen {
+            ui.dummy([w, h + LINES]);
+        } else {
+            ui.dummy([w, h]);
             width -= w + GAP;
             ui.same_line_with_spacing(0.0, GAP);
         }
     }
     ui.group(|| {
-        let key_w = cap::width(ui, key).min(width * 0.5);
-        {
-            let _bold = crate::ui::kit::words::push_bold(ui);
-            let _size = ui.push_font_with_size(None, 12.0);
-            let room = if key_w == 0.0 { width } else { width - key_w - GAP };
-            words_row(ui, name, t::TEXT, room);
-        }
-        if key_w > 0.0 {
-            ui.same_line_with_spacing(0.0, GAP);
-            key_plate(ui, key, key_w);
-        }
-        for (words, ink) in [(does, t::TIP_LABEL), (note, t::DIM), (why, t::WARN)] {
+        for words in [&said.line, &said.more] {
             if !words.is_empty() {
-                words_row(ui, words, ink, width);
+                words_row(ui, words, width);
             }
         }
     });
 }
 
-fn words_row(ui: &Ui, words: &str, colour: [f32; 4], width: f32) {
+fn words_row(ui: &Ui, words: &str, width: f32) {
     let [x, y] = ui.cursor_screen_pos();
     let [w, h] = ui.calc_text_size_with_opts(words, false, width);
     let at = [x, mid(y, ROW, ui.text_line_height())];
-    ui.get_window_draw_list().add_text_with_font(ui.current_font(), ui.current_font_size(), at, theme::ink(colour), words, width, None);
+    ui.get_window_draw_list().add_text_with_font(ui.current_font(), ui.current_font_size(), at, theme::ink(t::TEXT), words, width, None);
     ui.dummy([w, h + (ROW - ui.text_line_height()).max(0.0)]);
-}
-
-fn key_plate(ui: &Ui, key: &str, width: f32) {
-    let a = ui.cursor_screen_pos();
-    let b = [a[0] + width, a[1] + cap::HEIGHT];
-    cap::draw(ui, &theme::paint(), [a, b], key);
-    ui.dummy([width, cap::HEIGHT]);
 }
 
 /// A tip drawn in place, for the kit's page.
 pub(crate) fn specimen(ui: &Ui, tip: &Tip<'_>, why: &str) {
-    bar::surface_sample(ui, INSET, || face(ui, tip.name, &tip.key.chord(), tip.does, tip.note, why, tip.shown(), WIDTH), |a, b| {
-        let dl = theme::paint();
-        bar::drop_shadow(a, b, 4.0, 12.0, 8.0 / 15.0, |a, b, ink| fill(&dl, a, b, ink));
-        surface(a, b);
-        line(&dl, a, b, t::TIP_EDGE);
-    });
+    let said = said([tip.name, tip.does, tip.note, why, &tip.key.told()], tip.written);
+    sample(ui, &said, tip.shown());
+}
+
+fn sample(ui: &Ui, said: &Said, picture: Option<(TextureId, bool)>) {
+    let [x, y] = ui.cursor_screen_pos();
+    let [w, h] = measured(ui, said, picture, WIDTH);
+    let end = [x + w, y + h];
+    surface([x, y], end);
+    line(&theme::paint(), [x, y], end, t::TIP_EDGE);
+    ui.set_cursor_screen_pos([x + INSET[0], y + INSET[1]]);
+    face(ui, said, picture, WIDTH);
+    ui.set_cursor_screen_pos([x, y]);
+    ui.dummy([w, h]);
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{Bound, Tip, due, named, place, row_words, surface_inks, words};
+    use super::{Bound, Tip, asked_for, due, first_sentence, named, place, row_words, run_on, said, surface_ink, words};
 
     const SCREEN: [f32; 2] = [1000.0, 700.0];
 
@@ -827,11 +948,11 @@ mod tests {
         let tool = [[100.0, 500.0], [120.0, 520.0]];
         let tabs = [[0.0, 530.0], [600.0, 552.0]];
         let at = |clear: &[[[f32; 2]; 2]], screen| place(tool, size, [110.0, 510.0], screen, clear).expect("there is room");
-        assert_eq!(at(&[], SCREEN), ([100.0, 524.0], [0.0, 0.0]), "under it with no tabs there");
-        assert_eq!(at(&[tabs], SCREEN), ([100.0, 496.0], [0.0, 1.0]), "over it with them");
+        assert_eq!(at(&[], SCREEN), ([110.0, 526.0], [0.0, 0.0]), "under it with no tabs there, clear of the arrow");
+        assert_eq!(at(&[tabs], SCREEN), ([110.0, 496.0], [0.0, 1.0]), "over it with them");
         let low = [[100.0, 20.0], [120.0, 40.0]];
         let under = [[0.0, 50.0], [150.0, 72.0]];
-        assert_eq!(place(low, size, [110.0, 30.0], [150.0 + 90.0, 700.0], &[under]).expect("under it").0[1], 44.0, "nowhere else");
+        assert_eq!(place(low, size, [110.0, 30.0], [150.0 + 90.0, 700.0], &[under]).expect("under it").0[1], 46.0, "nowhere else");
         let tab = [[60.0, 530.0], [120.0, 552.0]];
         let (corner, pivot) = place(tab, size, [90.0, 540.0], [1000.0, 560.0], &[tabs]).expect("over the row");
         assert_eq!((corner[1], pivot[1]), (526.0, 1.0), "a tab's own tip leaves the others in sight");
@@ -842,8 +963,45 @@ mod tests {
         use crate::theme::{Theme, photograph};
         for theme in [Theme::Dark, Theme::Light] {
             let _theme = photograph(theme);
-            assert!(surface_inks().iter().all(|ink| ink[3] == 1.0), "{}", theme.key());
+            assert_eq!(surface_ink()[3], 1.0, "{}", theme.key());
         }
+    }
+
+    #[test]
+    fn a_tip_is_one_line_with_its_keys_in_brackets() {
+        let one = |words: [&str; 5], written| {
+            let said = said(words, written);
+            (said.line, said.more)
+        };
+        let line = |words: &str| (words.to_owned(), String::new());
+        assert_eq!(one(["Save", "Saves the level", "", "", "\u{2318}S"], false), line("Save the level (\u{2318}S)"));
+        assert_eq!(one(["Building", "Draws one", "", "Open a level first.", "B"], false), line("Building: open a level first"));
+        assert_eq!(one(["Convert", "", "", "Halo 3 is not here", ""], false), line("Convert: Halo 3 is not here"));
+        assert_eq!(one(["Play", "Starts the game", "", "", "F5"], true), line("Starts the game (F5)"), "the name is on the button");
+        assert_eq!(one(["Home", "", "", "", "F1"], true), line("Home (F1)"));
+        assert_eq!(one(["", "Fits the model", "", "", ""], false), line("Fits the model"));
+        assert_eq!(
+            one(["Snap", "Things land on the grid", "0.1 to 4 units", "", "G"], false),
+            ("Snap (G)".to_owned(), "Things land on the grid\n0.1 to 4 units".to_owned()),
+        );
+        assert_eq!(
+            one(["Close", "Closes the pane. Window brings it back", "", "", ""], false),
+            ("Close the pane".to_owned(), "Window brings it back".to_owned()),
+        );
+    }
+
+    #[test]
+    fn a_name_and_its_own_verb_make_one_line() {
+        assert_eq!(asked_for("Copy", "Copies the colour").as_deref(), Some("Copy the colour"));
+        assert_eq!(asked_for("Close others", "Closes the other tabs").as_deref(), Some("Close the other tabs"));
+        assert_eq!(asked_for("Save", "Saves the level and its tags").as_deref(), Some("Save the level and its tags"));
+        assert_eq!(asked_for("Save", "Saves the level and closes it"), None);
+        assert_eq!(asked_for("Snap", "Things land on the grid"), None);
+        assert_eq!(asked_for("Fit", "Fits"), None);
+        assert_eq!(first_sentence("At 1.5 to 2. Not more"), ("At 1.5 to 2", "Not more"));
+        assert_eq!(first_sentence("objects\nvehicles"), ("objects", "vehicles"));
+        assert_eq!(run_on("Pick a light"), "pick a light");
+        assert_eq!(run_on("HUD has none"), "HUD has none");
     }
 
     #[test]
@@ -940,7 +1098,7 @@ pub fn tooltip_data<S: AsRef<str>>(ui: &Ui, lines: &[S]) {
 
 /// [`tooltip_data`] shown now, for a hover the caller tested itself.
 pub fn tooltip_data_now<S: AsRef<str>>(ui: &Ui, lines: &[S]) {
-    ui.tooltip_text(data_lines(lines));
+    now(ui, data_lines(lines));
 }
 
 fn data_lines<S: AsRef<str>>(lines: &[S]) -> String {

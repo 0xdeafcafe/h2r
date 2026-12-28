@@ -57,9 +57,9 @@ pub(crate) fn offset_connector(ui: &Ui, from: [f32; 2], to: [f32; 2], origin: [f
     glass_callout(ui, along(length * 0.5), origin, right, words);
 }
 
-/// A glass caption centred on a point inside the picture.
+/// A caption centred on a point inside the picture.
 pub(super) fn glass_callout(ui: &Ui, at: [f32; 2], origin: [f32; 2], right: [f32; 2], words: &str) {
-    use super::{bar, tokens as t, touch};
+    use super::{tokens as t, touch};
 
     let [w, h] = ui.calc_text_size(words);
     let pad = t::space::WORD;
@@ -73,7 +73,7 @@ pub(super) fn glass_callout(ui: &Ui, at: [f32; 2], origin: [f32; 2], right: [f32
     }) { return; }
     let dl = theme::paint();
     let _clip = dl.clip(origin, right);
-    bar::glass_face(&dl, [x, y], [x + width, y + height]);
+    touch::plate(&dl, [x, y], [x + width, y + height]);
     touch::text(ui, &dl, x + pad, y, height, width - 2.0 * pad + 1.0, t::TEXT, words);
     record_overlay(words, [x + pad, touch::mid(y, height, h)], [w, h]);
 }

@@ -1,4 +1,4 @@
-//! Popup and tooltip edges and shadows. Neither fades in: both are there whole
+//! Popup and tooltip edges, and a popup's shadow. Neither fades in: both are there whole
 //! in the frame they are first shown in.
 
 use std::cell::Cell;
@@ -58,13 +58,15 @@ pub(crate) fn paint_edges() {
             let edge = if accent != 0 && (*w).ID == accent {
                 ACCENT
             } else if tip {
-                crate::ui::kit::tokens::TOOLTIP_LINE
+                crate::ui::kit::tokens::TIP_EDGE
             } else if flags & sys::ImGuiWindowFlags_Modal != 0 {
                 crate::ui::kit::tokens::DIALOG_LINE
             } else {
                 RULE
             };
-            popup_shadow(&dl, a, b, if tip { 8.0 / 15.0 } else { 0.6 });
+            if !tip {
+                popup_shadow(&dl, a, b, 0.6);
+            }
             dl.outline(a, b, theme::look_colour(edge));
             sys::ImDrawList_PopClipRect(dl.0);
         }

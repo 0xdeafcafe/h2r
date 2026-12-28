@@ -416,7 +416,7 @@ fn names(ui: &Ui, hit: &EaselHit, guides: &Guides, taken: Option<(Guide, f32)>) 
         if corner[0] < min[0] || end[0] > max[0] || corner[1] < min[1] || end[1] > max[1] {
             continue;
         }
-        fill(&dl, [corner[0] - space::ICON, corner[1]], [end[0] - space::ICON, end[1]], t::GLASS);
+        fill(&dl, [corner[0] - space::ICON, corner[1]], [end[0] - space::ICON, end[1]], t::WINDOW);
         text(ui, &dl, corner[0], corner[1], size::ROW, w + 1.0, ink, &words);
     }
 }

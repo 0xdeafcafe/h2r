@@ -6,7 +6,6 @@ use super::super::{
     bar::{self, End},
     button::{Button, Tone, Tool},
     dialog::{Dialog, Foot},
-    card::Shot,
     field::{self, Boxed, Change, Combo, Number, TagField, TextField},
     form::{self, Property},
     icon::Icon,
@@ -14,7 +13,7 @@ use super::super::{
     pane::{self, Pin, Title},
     row::{self, Row},
     tabs,
-    tips::{Bound, Tip},
+    tips::{self, Bound, Tip},
     tokens::{self as t, size, space},
     touch::{end_at, fill, line, passed_by, still, text},
 };
@@ -177,53 +176,20 @@ fn property_fields(ui: &Ui) {
 }
 
 fn tooltips(ui: &Ui, [x, y]: [f32; 2]) {
-    const WIDTH: f32 = 320.0;
-    const INSET: f32 = 9.0;
+    let save = Tip::new("Save the level", "").key(Bound::Own("Cmd+S"));
     let drop = Tip::new("Drop to the ground", "Puts what is selected on the surface under it.").key(Bound::Own("End"));
-    let bake = Tip::new("Bake this area", "Pick a light first.");
-    let dl = theme::paint();
-    for (top, tip, ink) in [(y, drop, t::LABEL), (y + 76.0, bake, t::GOLD)] {
-        tooltip_face([x, top], WIDTH, 54.0);
-        let title_width = {
-            let _bold = crate::ui::kit::words::push_bold(ui);
-            text(ui, &dl, x + INSET, top + INSET, LINE, WIDTH - 2.0 * INSET, t::TEXT, tip.name)
-        };
-        if !matches!(tip.key, Bound::None) {
-            let key_y = top + INSET - (crate::ui::kit::tokens::density::control_h() - LINE) * 0.5;
-            ui.set_cursor_screen_pos([x + INSET + title_width + space::word(), key_y]);
-            crate::ui::kit::feedback::badge::key_hint(ui, &tip.key.chord(), "");
-        }
-        text(ui, &dl, x + INSET, top + 29.0, LINE, WIDTH - 2.0 * INSET, ink, tip.does);
-    }
-
-    let top = y + 144.0;
-    tooltip_face([x, top], WIDTH, 84.0);
-    let model = Tip::new("warthog", "Model, 6,212 triangles");
-    ui.set_cursor_screen_pos([x + INSET, top + INSET]);
-    Shot { id: "sheet-warthog", tip: model, note: "", icon: Icon::Vehicle, picture: None, off: None }.alone(ui, [104.0, 66.0]);
-    let facts_x = x + INSET + 104.0 + space::word();
-    let facts_width = WIDTH - (facts_x - x) - INSET;
-    {
-        let _bold = crate::ui::kit::words::push_bold(ui);
-        text(ui, &dl, facts_x, top + INSET, LINE, facts_width, t::TEXT, model.name);
-    }
-    for (n, fact) in [model.does, "3 variants, 4 damage states", "Used by 9"].into_iter().enumerate() {
-        text(ui, &dl, facts_x, top + INSET + (n + 1) as f32 * LINE, LINE, facts_width, t::DIM, fact);
+    let bake = Tip::new("Bake this area", "");
+    let model = Tip::new("warthog", "Model, 6,212 triangles, used by 9");
+    for (n, (tip, why)) in [(save, ""), (drop, ""), (bake, "pick a light first"), (model, "")].into_iter().enumerate() {
+        ui.set_cursor_screen_pos([x, y + n as f32 * (LINE + GAP)]);
+        tips::specimen(ui, &tip, why);
     }
     prose(
         ui,
         [x, y + 240.0],
         360.0,
-        &[("", "A tooltip on everything: name and key, what it does, or why it can’t. A tag shows its picture and facts. A row of a menu or a list says it in the status bar.")],
+        &[("", "One plain line: what it does and its keys, or why it is off. None where the words are already on the screen. A row of a menu or a list says it in the status bar.")],
     );
-}
-
-fn tooltip_face(at: [f32; 2], width: f32, height: f32) {
-    let dl = theme::paint();
-    let end = [at[0] + width, at[1] + height];
-    bar::drop_shadow(at, end, 4.0, 12.0, 0.53, |a, b, ink| fill(&dl, a, b, ink));
-    crate::ui::kit::tips::surface(at, end);
-    line(&dl, at, end, t::TIP_EDGE);
 }
 
 fn prose(ui: &Ui, [x, mut y]: [f32; 2], width: f32, paragraphs: &[(&str, &str)]) {
