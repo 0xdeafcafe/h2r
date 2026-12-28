@@ -80,7 +80,6 @@ pub(super) fn reference(doc: &TagDoc, tag: TagId, path: &str) -> Option<Option<T
     }
 }
 
-#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// `tag`'s model: itself, or the one it names.
     pub(crate) fn model_of(&self, tag: TagId) -> Option<TagId> {

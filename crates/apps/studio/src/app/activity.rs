@@ -125,7 +125,6 @@ fn one_line(s: &str) -> String {
     if s.chars().count() > 160 { format!("{}\u{2026}", s.chars().take(159).collect::<String>()) } else { s.to_owned() }
 }
 
-#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// What runs now, the level opening first (the wait the user sees),
     /// then the rest in a fixed order. Reads, never starts or polls.

@@ -73,7 +73,6 @@ fn read(folder: &Path) -> Result<Doc, String> {
     Ok(Doc { take: kept.edits.best.or(last), next: kept.next.max(last.unwrap_or(0) + 1), edits: History::new(kept.edits), taken, head: 0.0, range: None })
 }
 
-#[cfg_attr(test, heard_macro::heard)]
 impl App {
     fn faces_folder(&self, key: &str) -> PathBuf {
         self.data_root().join("studio").join("faces").join(key)

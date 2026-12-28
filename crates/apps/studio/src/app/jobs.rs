@@ -299,7 +299,6 @@ impl Jobs {
     }
 }
 
-#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// Start job `id` again, with what it was started with.
     pub fn job_again(&mut self, id: u64) -> Result<u64, String> {

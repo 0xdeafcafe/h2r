@@ -70,7 +70,6 @@ pub(crate) struct Making<'a> {
     pub beside: Option<&'a str>,
 }
 
-#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// Where `voice` keeps its files.
     pub(crate) fn voice_dir(&self, voice: &str) -> PathBuf {

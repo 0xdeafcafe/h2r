@@ -251,7 +251,6 @@ pub(super) fn whole_of(places: &[PathBuf]) -> Option<MapSource> {
         .find(|source| source.map_names().iter().any(|m| m.eq_ignore_ascii_case("shared")))
 }
 
-#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// The catalogue, and how far the disc is read while it is being read.
     /// With no catalogue the first call starts the read; a read that came to

@@ -120,7 +120,6 @@ pub fn samples(capture: &Value) -> Result<Vec<hs::recording_capture::Sample>, St
         .collect())
 }
 
-#[cfg_attr(test, heard_macro::heard)]
 impl crate::app::App {
     fn cinematic_needs_game(&self) -> Result<(), Refusal> {
         if self.cinematic_paired() {

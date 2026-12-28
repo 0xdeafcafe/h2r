@@ -25,7 +25,6 @@ impl Recorder {
     }
 }
 
-#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// Turn the microphone on for line `id`.
     pub(crate) fn film_record(&mut self, id: Id, _by: ByHand) -> Result<String, String> {

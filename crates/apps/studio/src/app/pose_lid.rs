@@ -47,7 +47,6 @@ fn shut(close: [f32; 3], at: [f32; 3], rest: [f32; 3]) -> f32 {
     dot(std::array::from_fn(|k| at[k] - rest[k]), close) / dot(close, close)
 }
 
-#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// How far shut the character's eyes are, or none without eyelids.
     pub fn pose_blink(&self) -> Result<Option<f32>, AnimError> {

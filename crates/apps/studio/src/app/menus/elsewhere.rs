@@ -116,7 +116,6 @@ impl Elsewhere {
 /// The windows a HUD may be in that the checks at 4:3 do not see.
 const SIZES: [Size; 4] = [Size::Hd, Size::Wide, Size::Phone, Size::Browser];
 
-#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// Every other way `front` is looked at.
     fn menus_places(&mut self, front: &Front) -> Vec<Where> {

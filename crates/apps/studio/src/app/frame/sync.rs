@@ -29,7 +29,6 @@ pub fn off_chain(doc: Doc) -> bool {
     !matches!(doc, Doc::Map | Doc::Tag(_))
 }
 
-#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// The open level's scenario tag.
     pub fn scenario_key(&mut self) -> Option<TagKey> {
@@ -502,7 +501,6 @@ pub struct TabShown {
     pub view: Option<String>,
 }
 
-#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// The address of tag `id` of the tags shown.
     pub(crate) fn tag_address(&self, id: map::TagId) -> Option<Address> {

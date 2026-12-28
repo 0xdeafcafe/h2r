@@ -163,7 +163,6 @@ pub struct Ask {
     pub name: Option<String>,
 }
 
-#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// Where `icon` goes on `front`, `piece` the one picked on it and `at`
     /// where on the picture it is dropped.

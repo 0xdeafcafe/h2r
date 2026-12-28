@@ -314,7 +314,6 @@ pub enum OverrideAction {
     Revert(Key),
 }
 
-#[cfg_attr(test, heard_macro::heard)]
 impl crate::App {
     /// Runs an [`OverrideAction`]; a refusal is the app's error line.
     pub(crate) fn run_shader_override(&mut self, a: OverrideAction) {

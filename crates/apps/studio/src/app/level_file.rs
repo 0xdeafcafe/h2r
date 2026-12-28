@@ -107,7 +107,6 @@ enum Did {
     TookOut,
 }
 
-#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// Whether the open level's placements go to a package: Studio's do. A
     /// test's document that did not ask for it goes nowhere.

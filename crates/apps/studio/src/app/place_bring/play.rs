@@ -241,7 +241,6 @@ fn of_items(map: &str, held: Vec<Held>) -> Result<Loaded, String> {
     Ok(Loaded { package, files })
 }
 
-#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// The tags of other maps, and the document's own copies, that the
     /// level places or has flocks of, which a

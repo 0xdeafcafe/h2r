@@ -16,7 +16,6 @@ pub fn read_report(dir: &Path) -> serde_json::Value {
         .unwrap_or(serde_json::Value::Null)
 }
 
-#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// The directory of package `name`; a name that is a path is refused.
     pub fn structure_package_dir(&self, name: &str) -> Result<PathBuf, StructureError> {

@@ -59,7 +59,6 @@ fn seen(floors: &Floors, all: &[Piece], eye: Vec3) -> Vec<Piece> {
     near.into_iter().filter(shows).map(|(_, piece)| piece).collect()
 }
 
-#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// The top the line is of: the picked mist's, or the whole level's. One
     /// that goes up and down with the ground meets it nowhere.

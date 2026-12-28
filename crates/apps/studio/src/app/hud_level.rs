@@ -33,7 +33,6 @@ impl std::fmt::Debug for LevelBackdrop {
     }
 }
 
-#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// The open level wins even when the HUD was opened from another map.
     /// With no open level, use the level the disc's HUD gallery reads from.

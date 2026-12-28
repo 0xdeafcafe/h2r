@@ -78,7 +78,6 @@ impl TagsSide {
     }
 }
 
-#[cfg_attr(test, heard_macro::heard)]
 impl crate::app::App {
     /// The address of the link in front of the chain: what the side compares a
     /// picked folder against.

@@ -67,7 +67,6 @@ pub(super) fn decode<T: serde::de::DeserializeOwned>(v: &Value, key: &str) -> Re
     serde_json::from_value(v[key].clone()).map_err(|why| format!("{key}: {why}"))
 }
 
-#[cfg_attr(test, heard_macro::heard)]
 impl App {
     pub(super) fn copy_package_hud(&mut self, name: &str, pieces: &[String]) -> Result<Vec<String>, String> {
         #[cfg(any(feature = "native", feature = "web-screens"))]

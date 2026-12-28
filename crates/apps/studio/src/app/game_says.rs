@@ -406,7 +406,6 @@ impl GameSays {
     }
 }
 
-#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// Once a frame, drawn or not: takes what the reader answered and starts
     /// or stops it with the game.

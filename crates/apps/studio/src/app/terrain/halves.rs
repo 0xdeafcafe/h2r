@@ -143,7 +143,6 @@ pub(super) fn last_half(sheet: &Sheet) -> Option<HalfCopy> {
     half_of(&sheet.recipe().steps.last()?.ops, Along { swap: false, volumes: false, squads: false })
 }
 
-#[cfg_attr(test, heard_macro::heard)]
 impl DeskMut<'_> {
     /// Does `ops` as one step and stands what is on the kept half of their
     /// mirror on the other half as well.

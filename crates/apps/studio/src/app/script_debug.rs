@@ -80,7 +80,6 @@ impl Stops {
     }
 }
 
-#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// Sets a stop on `line` (0-based) of the script shown, or takes the one
     /// there off. Says why a line can not have one.

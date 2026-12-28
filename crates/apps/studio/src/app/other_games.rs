@@ -324,7 +324,6 @@ fn named(game: Game, raw: BTreeMap<TagKey, Raw>) -> Vec<Thing> {
     out
 }
 
-#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// The sources of the disc folder that hold `game`'s levels and can be
     /// converted.

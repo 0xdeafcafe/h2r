@@ -203,7 +203,6 @@ impl State {
     }
 }
 
-#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// Another disc was opened, or this one was closed.
     #[cfg(feature = "native")]

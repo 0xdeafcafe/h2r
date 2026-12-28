@@ -421,7 +421,6 @@ pub fn apply(app: &mut App, snap: &Snapshot) -> Result<Apply, String> {
     Ok(a)
 }
 
-#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// The renderer's own numbers, read again when what is held of them is
     /// old. A pane that shows them calls it each frame.

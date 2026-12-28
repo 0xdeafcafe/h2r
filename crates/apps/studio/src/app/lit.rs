@@ -10,7 +10,6 @@ use scenario_edit::native_view::Lighting;
 
 use super::{Action, App};
 
-#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// Whether the 3D views show light.
     pub fn lit(&self) -> bool {

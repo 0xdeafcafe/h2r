@@ -232,7 +232,6 @@ pub fn saved(doc: &TagDoc, map: &ByteMap) -> Beside {
     beside(doc, map, &Other::Saved)
 }
 
-#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// The tag of `map` beside `against`; nothing when that is gone.
     pub fn bytes_beside(&self, map: &ByteMap, against: &Against) -> Beside {

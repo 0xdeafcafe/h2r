@@ -298,7 +298,6 @@ pub(super) fn mode_of_group(g: MapGroup) -> Mode {
 /// The group labels' order inside an edition.
 const MODES: [Mode; 3] = [Mode::Campaign, Mode::Multiplayer, Mode::Shared];
 
-#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// Whether the source of `kind` at `path` is the one open in the editor.
     fn source_is_open(&self, kind: Kind, path: &std::path::Path) -> bool {
@@ -353,7 +352,6 @@ fn sorted(entries: &mut [Entry<'_>], mode: Mode) {
     }
 }
 
-#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// The picker's tabs: every game the registry names that has a source
     /// or an opened map, then Content when a package exists. Cards are
@@ -720,7 +718,6 @@ impl ContentSummary {
     }
 }
 
-#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// Sources with an Install button in Games. Updates and failed checks
     /// have their own actions in Needs attention.

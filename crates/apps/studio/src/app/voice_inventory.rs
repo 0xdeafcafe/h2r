@@ -399,7 +399,6 @@ impl Inventories {
     }
 }
 
-#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// Starts reading the inventory, unless a read is running. Refused
     /// when there is nothing to read: no disc open and no Halo 1 or Halo 3

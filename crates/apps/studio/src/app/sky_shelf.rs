@@ -160,7 +160,6 @@ pub fn picture_of(canvas: &Canvas) -> Picture {
     Picture { width: canvas.width as u32, height: canvas.height as u32, rgba: canvas.rgba8() }
 }
 
-#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// The levels a sky can be opened from, the open one first.
     pub fn sky_places(&self) -> Vec<Place> {

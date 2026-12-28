@@ -25,7 +25,6 @@ impl Placed {
     }
 }
 
-#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// Pick placement `index` of `block` and bring it into view.
     pub(super) fn cinematic_go_to(&mut self, block: BlockKind, index: usize) {

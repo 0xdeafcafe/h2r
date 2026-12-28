@@ -54,7 +54,6 @@ impl InGame {
     }
 }
 
-#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// Why `screen` can't be opened in a game now.
     pub fn flow_open_off(&self, screen: &Screen) -> Option<String> {

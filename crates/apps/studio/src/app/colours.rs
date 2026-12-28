@@ -130,7 +130,6 @@ pub(crate) fn serve(app: &mut App) {
     }
 }
 
-#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// Every set there is: recent, the tag in front, the level, the
     /// package's own and the game's.

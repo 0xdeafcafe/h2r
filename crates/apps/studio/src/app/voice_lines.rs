@@ -193,7 +193,6 @@ impl Row {
     }
 }
 
-#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// The level the lines are of: the one the screens show.
     fn voice_map(&mut self) -> Option<String> {

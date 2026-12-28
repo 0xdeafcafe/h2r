@@ -1797,7 +1797,6 @@ impl Default for App {
     }
 }
 
-#[cfg_attr(test, heard_macro::heard)]
 impl App {
     pub(crate) fn campaign_evolved_scan(&self) -> Option<&campaign_evolved_scan::Scan> { self.campaign_evolved_scan.as_ref() }
     pub fn new() -> Self {

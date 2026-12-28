@@ -35,7 +35,6 @@ pub(in crate::app) fn run_on(doc: &mut TagDoc, action: TagAction) -> Result<(), 
     }
 }
 
-#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// Hand the tag editor's changed runs to the session, which saves them
     /// with the map, and write the draft's recovery file

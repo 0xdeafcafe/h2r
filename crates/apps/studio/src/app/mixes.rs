@@ -642,7 +642,6 @@ impl Mixes {
     }
 }
 
-#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// Runs one of the Sound screen's commands. A refusal is an error in the
     /// log, in a sentence.

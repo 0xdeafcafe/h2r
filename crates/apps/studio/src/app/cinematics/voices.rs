@@ -127,7 +127,6 @@ fn lay(part: &Audible, clip: &Clip, at: u64, out: &mut [f32]) {
     }
 }
 
-#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// The first permutation of the `snd!` `path`, decoded once a map. What
     /// is still read from the disc is not kept.

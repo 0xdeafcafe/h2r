@@ -1024,7 +1024,6 @@ impl Plan {
     }
 }
 
-#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// Edits the damage of `tag`'s model as one undo step: every edit or
     /// none. Versions go in `look` (the one shown when none is given), or

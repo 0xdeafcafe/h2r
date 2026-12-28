@@ -1035,7 +1035,6 @@ fn character_load(
     })
 }
 
-#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// The map the Tags tool shows, opened for the game's loader (which
     /// reads it on a worker thread).

@@ -241,7 +241,6 @@ pub struct Saved {
     pub changed: bool,
 }
 
-#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// **Save AI ground** and `ground.save`: write the labels placed on the
     /// open map to the edit target (else Unsorted, `App::save_package`) as a
@@ -563,7 +562,6 @@ pub(super) fn make_for_tests(
 }
 
 #[cfg(test)]
-#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// Record a build of the ground as it stands now, with nothing made.
     pub(super) fn ground_pretend_built(&mut self) {

@@ -1083,7 +1083,6 @@ impl FontEdit {
 }
 
 #[cfg(feature = "native")]
-#[cfg_attr(test, heard_macro::heard)]
 impl crate::App {
     /// The fonts folder of the open source: a disc image's, a maps
     /// folder's `fonts`, a loose map's neighbouring `fonts`.
@@ -1145,7 +1144,6 @@ impl crate::App {
     }
 }
 
-#[cfg_attr(test, heard_macro::heard)]
 impl crate::App {
     /// The open font's row in the one unsaved-edits list (`Font · name`),
     /// while its bytes differ from its last save (or its source).

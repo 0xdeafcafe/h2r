@@ -66,7 +66,6 @@ fn laid(worn: &Worn, on: &[u16], [w, h]: [u32; 2]) -> Result<MeshMap, String> {
     MeshMap::new(&faces(&worn.mesh, on), w, h, PAD).map_err(|e| e.to_string())
 }
 
-#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// The picture in front as it shows and as the game has it, which is its
     /// lowest layer. None when they are the same, or the game has none.

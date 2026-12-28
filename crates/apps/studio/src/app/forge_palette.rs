@@ -114,7 +114,6 @@ pub fn piece_def(name: &str) -> Result<forge_shapes::PieceDef, String> {
     Ok(def)
 }
 
-#[cfg_attr(test, heard_macro::heard)]
 impl App {
     pub fn forge_palette(
         &self,

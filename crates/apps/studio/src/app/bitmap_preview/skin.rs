@@ -440,7 +440,6 @@ fn corners<const N: usize>(all: &[[f32; N]], t: [usize; 3]) -> Option<[[f32; N];
     Some([*all.get(t[0])?, *all.get(t[1])?, *all.get(t[2])?])
 }
 
-#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// What the preview shows the picture in front on, laid on it, once it
     /// is read and worked out (on a worker). One that cannot be drawn is the

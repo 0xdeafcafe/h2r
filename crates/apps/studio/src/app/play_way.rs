@@ -210,7 +210,6 @@ pub(crate) fn setup_words(mode: &str, bots: u8) -> String {
     }
 }
 
-#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// The way Play plays the level that is open.
     pub(crate) fn play_way(&self) -> Way {

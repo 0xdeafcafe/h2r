@@ -150,7 +150,6 @@ fn parts(scene: &Scene, was: &[Part]) -> Vec<Part> {
     scene.meshes.iter().map(one).collect()
 }
 
-#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// Reads the model's file when it is another one than was read.
     pub(super) fn asset_model_turn(&mut self, id: u64) {

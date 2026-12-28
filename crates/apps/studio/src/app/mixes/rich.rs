@@ -26,7 +26,6 @@ pub enum CompareSide {
     After,
 }
 
-#[cfg_attr(test, heard_macro::heard)]
 impl App {
     pub fn mix_generate(
         &mut self,

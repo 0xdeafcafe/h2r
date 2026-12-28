@@ -291,7 +291,6 @@ fn free_name(name: &str, mut taken: impl FnMut(&str, &str) -> bool) -> String {
     unreachable!("more occupied names than files")
 }
 
-#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// Called only after the open set is clean or the user chose Discard.
     /// Copy the saved version, including every dial, without writing either file.

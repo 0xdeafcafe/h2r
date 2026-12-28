@@ -91,7 +91,6 @@ pub(crate) fn source_asset(data: &Path, package: &str, index: usize) -> Option<S
     })
 }
 
-#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// What document `doc` shows, when it is an item of a package.
     pub(crate) fn source_asset(&self, doc: Doc) -> Option<&SourceAsset> {

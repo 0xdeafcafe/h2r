@@ -36,12 +36,17 @@ impl Go {
             Go::Here => Ok(()),
             Go::To(key) => app.open_page(key),
             Go::With(tool) => app.take_world_tool(tool),
-            Go::Dialog(id) => app.dialog_set(id, true, &serde_json::Value::Null, true).map(|_| ()).map_err(|why| match why {
-                DialogError::Unknown(why) | DialogError::Refused(why) | DialogError::Invalid(why) => why,
-            }),
+            Go::Dialog(id) => dialog(app, id, &serde_json::Value::Null),
             Go::Do(does) => does(app),
         }
     }
+}
+
+/// Opens the dialog `id` with `fields` filled in.
+fn dialog(app: &mut App, id: &str, fields: &serde_json::Value) -> Result<(), String> {
+    app.dialog_set(id, true, fields, true).map(|_| ()).map_err(|why| match why {
+        DialogError::Unknown(why) | DialogError::Refused(why) | DialogError::Invalid(why) => why,
+    })
 }
 
 #[derive(Clone, Copy)]
@@ -266,5 +271,6 @@ pages! {
     dialog_play_setup: "dialog-play-setup", "Play setup", level, Go::Dialog("play-setup"), SELECT;
     dialog_open: "dialog-open", "Open", level, Go::Dialog("scenarios"), SELECT;
     dialog_open_package: "dialog-open-package", "Open package", level, Go::Dialog("open-package"), SELECT;
+    dialog_bring: "dialog-bring", "Bring into", level, Go::Do(|app| dialog(app, "bring", &serde_json::json!({ "tag": r"weap:objects\test\blaster" }))), SELECT;
     dialog_about: "dialog-about", "About", empty, Go::Dialog("about"), SHORTCUTS;
 }

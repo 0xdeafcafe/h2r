@@ -112,7 +112,6 @@ fn reader() -> (mpsc::Sender<Ask>, mpsc::Receiver<Read>) {
     (ask, read)
 }
 
-#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// The whole disc, looked for again when another one is at hand.
     fn piece_disc(&mut self) -> Option<Arc<MapSource>> {

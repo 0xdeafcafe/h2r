@@ -5,7 +5,6 @@ use crate::app::glyph_set::GameGlyphs;
 use crate::app::map_pack::Picture;
 use std::sync::Arc;
 
-#[cfg_attr(test, heard_macro::heard)]
 impl App {
     pub(crate) fn controls_glyphs(&self) -> Result<GameGlyphs, String> {
         #[cfg(feature = "native")]

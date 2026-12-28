@@ -105,7 +105,6 @@ pub fn save(data: &Path, draft: &Draft) -> std::io::Result<()> {
     content::store::write_atomic(&path, &serde_json::to_vec_pretty(&doc)?)
 }
 
-#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// Show the open level's Cinematic screen: with its question how a new
     /// one starts when `create`, and else with a script draft in its pane,

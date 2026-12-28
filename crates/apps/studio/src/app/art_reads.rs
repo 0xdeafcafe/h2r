@@ -93,7 +93,6 @@ pub(crate) struct ArtReads {
     pub(super) ways: Reads<(String, TagId, Option<usize>), Arc<Ways>>,
 }
 
-#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// The map the art screens read from: what one keeps is of this map.
     #[cfg(feature = "native")]
@@ -211,7 +210,6 @@ impl App {
 }
 
 /// An effect's.
-#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// The particle `key.0` as the game's own draw takes it, with its
     /// edits at the document's count `key.1`, once it is read.

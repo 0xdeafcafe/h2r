@@ -78,7 +78,6 @@ fn same(a: &TagKey, b: &TagKey) -> bool {
     a.group == b.group && a.path.eq_ignore_ascii_case(&b.path)
 }
 
-#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// The block a tag of `group` is placed in, by the palettes' own groups.
     pub fn placing_block(&self, group: FourCC) -> Option<BlockKind> {

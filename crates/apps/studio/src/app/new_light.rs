@@ -925,7 +925,6 @@ pub(super) fn keep(app: &mut App) -> Result<(), String> {
     failed.map_or(Ok(()), Err)
 }
 
-#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// Names the light tags the enabled packages add for the map just opened
     /// and it does not hold, so its level can place them.

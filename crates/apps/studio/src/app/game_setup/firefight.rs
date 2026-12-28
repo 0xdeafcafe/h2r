@@ -503,7 +503,6 @@ fn arrival_word(a: Arrival) -> &'static str {
     a.word()
 }
 
-#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// The tool's state, made afresh for another map, and read from the
     /// edit target's variant of the map the first time.

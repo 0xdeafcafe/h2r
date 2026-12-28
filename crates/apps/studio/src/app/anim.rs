@@ -512,7 +512,6 @@ pub(crate) fn draw(
     Ok((rgba, texture.width(), texture.height()))
 }
 
-#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// The loaded graph as its unsaved edits have it by now, its models
     /// kept. Whether it is the one `key` asks for.

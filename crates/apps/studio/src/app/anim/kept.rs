@@ -29,7 +29,6 @@ pub(in crate::app::anim) fn kind_name(kind: ClipKind) -> &'static str {
     }
 }
 
-#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// Open the clips the packages have of graph `tag`, once. The graph is
     /// the one loaded.

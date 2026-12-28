@@ -23,7 +23,6 @@ use crate::app::{Action, App, ToolKind};
 
 pub use super::page::{Dest, LinkPage, Page};
 
-#[cfg_attr(test, heard_macro::heard)]
 impl App {
     pub(crate) fn open_string_labels(&mut self) -> Action {
         self.map_text.front = true;

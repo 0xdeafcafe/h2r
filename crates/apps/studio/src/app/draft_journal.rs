@@ -158,7 +158,6 @@ pub fn take(item: &Recovered) -> std::io::Result<()> {
     write(&item.file, &left)
 }
 
-#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// A window run's start: a journal a run left is set aside for Home's recovery list, and this run's drafts are journaled from
     /// now on.

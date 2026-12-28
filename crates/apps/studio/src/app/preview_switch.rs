@@ -116,7 +116,6 @@ pub fn plan_for_tag(group: FourCC, name: &str) -> Result<GamePreview, String> {
     })
 }
 
-#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// A session is connected.
     pub(crate) fn game_paired(&self) -> bool {

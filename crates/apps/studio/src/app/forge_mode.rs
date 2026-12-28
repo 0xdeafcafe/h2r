@@ -333,7 +333,6 @@ impl Budget {
     }
 }
 
-#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// Whether Forge mode is on.
     pub fn forge_mode_on(&self) -> bool {

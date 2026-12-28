@@ -154,7 +154,6 @@ impl RenderedBsp {
     }
 }
 
-#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// The scenario's structure BSPs in the game's order, with the bounds
     /// of their areas, read once a World revision.

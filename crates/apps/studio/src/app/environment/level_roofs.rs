@@ -31,7 +31,6 @@ impl Dry {
     }
 }
 
-#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// The browser has no thread to count them on.
     #[cfg(not(feature = "native"))]

@@ -21,7 +21,6 @@ pub(super) enum Ai {
     Failed(String),
 }
 
-#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// Why AI can't build the model of an asset.
     pub(crate) fn asset_ai_off(&self) -> Option<&'static str> {

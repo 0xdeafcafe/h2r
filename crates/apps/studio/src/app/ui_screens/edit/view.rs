@@ -34,7 +34,6 @@ fn ours(pick: &Pick) -> Result<&str, String> {
     }
 }
 
-#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// Puts the screen shown on `view`, which places its pieces. Its words
     /// and its rows stay.

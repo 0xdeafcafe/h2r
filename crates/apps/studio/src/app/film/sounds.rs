@@ -135,7 +135,6 @@ pub(super) fn clips(film: &Film, heard: impl Fn(&AudioSource) -> Result<Arc<Hear
     Ok(out)
 }
 
-#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// A sound of the open film, asked for the first time it is wanted. An
     /// error is why there is none; None is that it is being read.

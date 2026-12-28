@@ -356,7 +356,6 @@ fn wav(path: &Path) -> Result<Pcm, String> {
     audio::read_wav(&bytes).map_err(|e| e.to_string())
 }
 
-#[cfg_attr(test, heard_macro::heard)]
 impl App {
     fn teach_desk(&mut self, voice: &str) -> Option<&mut Desk> {
         if voice == ANNOUNCER || dataset::check_id(voice).is_err() {

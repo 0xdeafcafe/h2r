@@ -25,7 +25,6 @@ pub enum SaveAs {
     Replace,
 }
 
-#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// Save the open skull set or campaign (`what`) into the package saves
     /// go to. `how` is the choice made for a different one saved under its

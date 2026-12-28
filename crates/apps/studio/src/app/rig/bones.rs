@@ -370,7 +370,6 @@ fn label(edits: &[BoneEdit], rest: &[RestBone]) -> String {
 /// The tags that keep one skeleton.
 type Kin = BTreeMap<TagId, &'static List>;
 
-#[cfg_attr(test, heard_macro::heard)]
 impl App {
     fn list_root(&self, tag: TagId, list: &List) -> Result<u32, String> {
         let t = self.shown_tags().tag(tag).ok_or("no such tag")?;

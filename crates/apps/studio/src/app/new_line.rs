@@ -397,7 +397,6 @@ pub fn references(lines: &[Line]) -> Vec<String> {
 }
 
 
-#[cfg_attr(test, heard_macro::heard)]
 impl App {
     // ---- the voices ----
 

@@ -173,7 +173,6 @@ impl TerrainTool {
     }
 }
 
-#[cfg_attr(test, heard_macro::heard)]
 impl DeskMut<'_> {
     /// What the ground would lose at another size. Refused when it cannot be
     /// that.

@@ -247,7 +247,6 @@ impl App {
 }
 
 #[cfg(feature = "native")]
-#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// Picks `id` of the palettes for the brush, or takes it out. A thing
     /// of another map comes in with what it needs (`App::bring_named`); a

@@ -11,7 +11,6 @@ use crate::app::in_hands::seen::Way;
 use crate::app::model_view::Orbit;
 use crate::app::object_picture::{Floor, Shot, Still, Stood};
 
-#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// Why nothing that wears the picture in front can be drawn as in the
     /// game: only the open level's pictures are on what the game reads.

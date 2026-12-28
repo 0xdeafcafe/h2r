@@ -90,7 +90,6 @@ impl Repair {
     }
 }
 
-#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// Read the same conversions, installer state and current findings as
     /// the pages that can repair them. Ignore waiting maps and expected losses.

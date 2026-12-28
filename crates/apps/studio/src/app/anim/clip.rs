@@ -17,7 +17,6 @@ pub struct Followers {
     pub notes: Vec<String>,
 }
 
-#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// Run `edits` on document `doc` as one undo step, all or none. A
     /// mirror and a foot lock need `model`'s rest.

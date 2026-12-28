@@ -8,7 +8,6 @@ use super::{App, Worn};
 use crate::app::in_hands::seen::Way;
 use crate::app::object_picture::{Shot, Stood};
 
-#[cfg_attr(test, heard_macro::heard)]
 impl App {
     pub(crate) fn bitmap_in_game(&mut self, _: [u32; 2], _: Option<f64>) -> Result<(Vec<Stood>, Shot), String> {
         Err("Painted pictures are drawn plainly in the browser".to_owned())

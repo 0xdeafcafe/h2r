@@ -29,7 +29,6 @@ pub fn import_bitmap(
     import_with(&PngImporter, data_root, file, package, &options)
 }
 
-#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// [`import_bitmap`] of a file that a person or an agent brings in: it
     /// leaves a save point before it.

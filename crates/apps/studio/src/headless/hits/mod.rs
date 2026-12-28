@@ -103,6 +103,8 @@ impl Idle {
 struct Came {
     sent: Vec<Sent>,
     twice: Vec<Sent>,
+    /// What the log says after it, and what it wrote to a file.
+    said: Vec<String>,
     /// The windows that look different after it.
     shows: BTreeSet<String>,
     /// What the list or the dialog it opened has in it.
@@ -113,7 +115,7 @@ struct Came {
 
 impl Came {
     fn nothing(&self) -> bool {
-        self.sent.is_empty() && self.shows.is_empty() && self.opened.is_empty() && !self.types
+        self.sent.is_empty() && self.said.is_empty() && self.shows.is_empty() && self.opened.is_empty() && !self.types
     }
 }
 
@@ -220,6 +222,44 @@ fn picture() -> BTreeMap<String, u64> {
 fn changed(before: &BTreeMap<String, u64>, after: &BTreeMap<String, u64>) -> BTreeSet<String> {
     let names = before.keys().chain(after.keys());
     names.filter(|name| before.get(*name) != after.get(*name)).map(|name| look::window(name).to_owned()).collect()
+}
+
+/// The words of every small file in `folder`, by its name from there.
+fn files(folder: &Path) -> BTreeMap<String, String> {
+    fn walk(at: &Path, from: &Path, out: &mut BTreeMap<String, String>) {
+        for entry in std::fs::read_dir(at).into_iter().flatten().flatten() {
+            let path = entry.path();
+            if path.is_dir() {
+                walk(&path, from, out);
+            } else if entry.metadata().is_ok_and(|m| m.len() < 256 * 1024)
+                && let Ok(words) = std::fs::read_to_string(&path)
+            {
+                let name = path.strip_prefix(from).unwrap_or(&path).display().to_string().replace('\\', "/");
+                out.insert(name, words);
+            }
+        }
+    }
+    let mut out = BTreeMap::new();
+    walk(folder, folder, &mut out);
+    out
+}
+
+/// The lines that differ between two readings of the files, six at most: what
+/// a press that no call names wrote.
+fn wrote(before: &BTreeMap<String, String>, after: &BTreeMap<String, String>) -> Vec<String> {
+    let mut out = Vec::new();
+    for (name, now) in after {
+        let was = before.get(name).map(String::as_str).unwrap_or_default();
+        if was == now {
+            continue;
+        }
+        let had: BTreeSet<_> = was.lines().collect();
+        let new = now.lines().filter(|line| !had.contains(line)).map(str::trim).take(6);
+        out.extend(new.map(|line| format!("writes {name}: {}", line.chars().take(160).collect::<String>())));
+    }
+    out.extend(before.keys().filter(|name| !after.contains_key(*name)).map(|name| format!("removes {name}")));
+    out.truncate(6);
+    out
 }
 
 fn inside(rect: [f32; 4], [x, y]: [f32; 2]) -> bool {
@@ -396,6 +436,7 @@ impl<'p> Hand<'p> {
         let resting = Idle::of(&std::mem::take(&mut self.frames), &pictures);
         let before = pictures.pop().unwrap_or_default();
         let lists = crate::probe::popups();
+        let (kept, log) = (files(&self.room.0), self.app.log().len());
         does(self)?;
         self.point_at(at)?;
         self.frames(3)?;
@@ -416,6 +457,8 @@ impl<'p> Hand<'p> {
                 }
             }
         }
+        came.said = self.app.log().iter().skip(log).filter(|line| !line.debug).map(|line| format!("says {:?}", line.status.text())).collect();
+        came.said.extend(wrote(&kept, &files(&self.room.0)));
         came.shows = changed(&before, &picture());
         came.shows.retain(|name| !self.idle.moving.contains(name) && !resting.moving.contains(name));
         // SAFETY: reads the one context's state between two frames.
@@ -518,7 +561,7 @@ impl<'p> Hand<'p> {
         let press = self.press(id, How::Press)?;
         row.came("press", &press);
         if !control.off.is_empty() {
-            if !press.sent.is_empty() {
+            if !press.sent.is_empty() || !press.said.is_empty() {
                 row.fault("is off, and still sends");
             }
             if !press.shows.is_empty() || !press.opened.is_empty() {
@@ -619,6 +662,9 @@ impl Row {
         if !came.opened.is_empty() {
             let names: Vec<_> = came.opened.iter().take(PICKS).map(Thing::words).collect();
             said.push(format!("opens {}{}", names.join(" | "), if came.opened.len() > PICKS { " | \u{2026}" } else { "" }));
+        }
+        if said.is_empty() {
+            said.extend(came.said.iter().cloned());
         }
         if said.is_empty() && came.types {
             said.push("takes the keyboard".to_owned());

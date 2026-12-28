@@ -213,7 +213,6 @@ fn tag_path(name: &str) -> &str {
     name.strip_prefix("bitm:").unwrap_or(name)
 }
 
-#[cfg_attr(test, heard_macro::heard)]
 impl App {
     fn maker_shader(&self, material: &str) -> Result<ShaderTag, String> {
         let path = material

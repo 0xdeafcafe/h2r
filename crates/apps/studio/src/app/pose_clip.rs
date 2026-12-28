@@ -73,7 +73,6 @@ fn refusal(e: AnimError) -> CopyRefusal {
     }
 }
 
-#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// Where a clip `name` goes in the graph: an empty action in `placement`
     /// is the name's ([`action_for`]), an empty mode, class or weapon type

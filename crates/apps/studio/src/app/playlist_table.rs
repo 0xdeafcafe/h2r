@@ -27,7 +27,6 @@ pub struct PlaylistTable {
     agreed: bool,
 }
 
-#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// The map variants a playlist saved at `path` would replace unread, if
     /// any: which file, and why it was not read.

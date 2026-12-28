@@ -40,7 +40,6 @@ pub struct LightProbe {
     error: Option<String>,
 }
 
-#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// Each frame: takes a finished read, and lets go of a map that is no
     /// longer open.

@@ -334,7 +334,6 @@ impl Mix {
     }
 }
 
-#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// Write every labelled piece as a separate WAV, without overwriting an
     /// existing file. Returns the label, destination, and clipped samples.

@@ -146,7 +146,6 @@ fn has_paint(doc: &Doc) -> bool {
     layers.len() > 1 || layers.iter().any(|n| n.mask.is_some() || !n.visible)
 }
 
-#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// Whether a smaller copy of picture `at` of `tag` is in front.
     pub(super) fn copy_in_front(&self, tag: &str, at: LayerId) -> bool {

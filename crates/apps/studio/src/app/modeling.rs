@@ -189,7 +189,6 @@ pub(crate) fn structure_targets(session: &Session) -> Result<Vec<TargetInfo>, St
     Ok(geometry_edit::list(&mut map, &mut raw))
 }
 
-#[cfg_attr(test, heard_macro::heard)]
 impl App {
     fn physics_payload(&self, tag: map::TagId) -> Result<(u32, Vec<u8>), String> {
         let entry = self

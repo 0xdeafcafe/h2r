@@ -160,7 +160,6 @@ pub fn mode_name(m: SelectMode) -> &'static str {
     }
 }
 
-#[cfg_attr(test, heard_macro::heard)]
 impl App {
     pub(super) fn run_bsp(&mut self, a: BspAction) {
         let r = match a {

@@ -881,7 +881,6 @@ fn settle(doc: &mut TagDoc, tag: TagId, list: &List, m: u32, at: u32, path: &str
     doc.reorder(tag, list.pair, &list.child, &order, &format!("move elements of {path}"))
 }
 
-#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// [`crate::app::Action::Structure`]: run a list command, one undo
     /// step, or say why not.

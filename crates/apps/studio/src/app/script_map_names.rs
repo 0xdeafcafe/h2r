@@ -38,7 +38,6 @@ pub(super) struct Cache {
     running: running::Running,
 }
 
-#[cfg_attr(test, heard_macro::heard)]
 impl App {
     fn level_name_stamp(&self) -> Stamp {
         Stamp {

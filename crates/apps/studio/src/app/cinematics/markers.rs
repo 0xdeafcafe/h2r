@@ -58,7 +58,6 @@ pub fn remove(markers: &mut Vec<Marker>, index: usize) -> Result<Marker, String>
     if index < markers.len() { Ok(markers.remove(index)) } else { Err(format!("no marker {index}: the cutscene has {}", markers.len())) }
 }
 
-#[cfg_attr(test, heard_macro::heard)]
 impl crate::app::App {
     /// The shown cutscene's name in lower case and its length: what a
     /// marker belongs to and is held to.

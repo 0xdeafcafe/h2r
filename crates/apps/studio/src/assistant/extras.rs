@@ -610,7 +610,6 @@ impl Settings {
     }
 }
 
-#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// The package that a skill or a server is turned on or off for.
     pub fn assistant_package(&self) -> Option<String> {

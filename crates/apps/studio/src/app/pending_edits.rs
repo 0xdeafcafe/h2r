@@ -368,7 +368,6 @@ fn closes_changed_playlists(app: &App, doc: Doc) -> bool {
     doc == Doc::Playlists && app.tool_dirty(ToolKind::Playlists)
 }
 
-#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// The rows the package page lists above the package's
     /// patches: every unsaved edit, the one list Quit asks about, each

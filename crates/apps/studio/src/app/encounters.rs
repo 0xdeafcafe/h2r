@@ -299,7 +299,6 @@ impl<'a> Desk<'a> {
     }
 }
 
-#[cfg_attr(test, heard_macro::heard)]
 impl App {
     pub(crate) fn run_encounter(&mut self, action: EncounterAction) {
         if let Err(r) = self.encounter_apply(action) {
@@ -685,7 +684,6 @@ impl App {
     }
 }
 
-#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// Fill's points on the pathfinding's floor sectors in `region`, kept
     /// `spacing` from the zone's positions: `None` when none fit.

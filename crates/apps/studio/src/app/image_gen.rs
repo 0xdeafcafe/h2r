@@ -70,7 +70,6 @@ pub enum ImageAction {
     NewSlot { bitmap: String, like: usize },
 }
 
-#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// The image generation jobs; finished ones collected first.
     pub fn image_jobs(&mut self) -> &crate::imagegen::ImageGen {

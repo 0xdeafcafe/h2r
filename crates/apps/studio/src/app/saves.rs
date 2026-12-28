@@ -66,7 +66,6 @@ impl Saves {
     }
 }
 
-#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// Whether `action` waits for the write in flight: it would drop edits
     /// the write may be saving, or end the process.

@@ -91,7 +91,6 @@ pub(crate) fn told(got: Option<&Result<Still, String>>) -> [(&'static str, Value
     ]
 }
 
-#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// `stood` as `shot` has them, the first the object the picture is of:
     /// of the map `own` names (by a number no other map has), else of the

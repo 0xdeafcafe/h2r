@@ -156,7 +156,6 @@ impl Coming {
     }
 }
 
-#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// Gives the level the build of the light tags to come that it places,
     /// as they are now, for the next play copy. Before each copy.

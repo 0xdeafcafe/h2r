@@ -37,7 +37,6 @@ fn lacked(row: &Row) -> Vec<&'static str> {
     files
 }
 
-#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// The files that are looked for and copied in now.
     pub fn games_copying(&self) -> Option<&str> {

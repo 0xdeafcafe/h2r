@@ -275,7 +275,6 @@ fn point_entry(point: &SavePoint) -> Entry {
     }
 }
 
-#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// Reads the book again where something changed. The page and every
     /// place that shows an entry call it before they look.

@@ -72,7 +72,6 @@ pub(crate) struct Trial {
     placed: Option<scenario_edit::TryOut>,
 }
 
-#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// Edits of tags and placements from here on may be taken back whole
     /// ([`Self::take_back_edits`]), as if none had been made: a dry run, or

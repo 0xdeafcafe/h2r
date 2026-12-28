@@ -8,7 +8,6 @@ use super::{Action, App, Doc};
 use super::anim::DraftPlacement;
 use super::package_doc::{self, Refusal};
 
-#[cfg_attr(test, heard_macro::heard)]
 impl App {
     pub(crate) fn doc_save_action(&self, doc: Doc) -> Option<Action> {
         Some(match doc {

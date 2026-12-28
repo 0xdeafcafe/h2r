@@ -125,7 +125,6 @@ pub fn overrides(stack: &[(String, Vec<Patch>)]) -> Vec<Override> {
     out
 }
 
-#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// The packages in load order (on ones first, then the off ones by id),
     /// each with its patch counts.

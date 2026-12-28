@@ -70,7 +70,6 @@ pub(crate) fn half(from: &hud_edit::render::Canvas) -> Picture {
     Picture { width, height, rgba }
 }
 
-#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// HUD `name` of the open level draws something.
     pub(crate) fn hud_draws(&self, name: &str) -> bool {
@@ -91,7 +90,6 @@ impl App {
 }
 
 #[cfg(feature = "native")]
-#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// The map the HUDs that are listed are of: the one the page has open for
     /// itself, the level that is open while it draws one, else a level of the
@@ -212,7 +210,6 @@ impl App {
 
 /// The one map that is open has them, and the page reads it as it goes.
 #[cfg(not(feature = "native"))]
-#[cfg_attr(test, heard_macro::heard)]
 impl App {
     pub fn menus_hud_map(&self) -> Option<String> {
         self.loaded_map().map(str::to_owned)
@@ -249,7 +246,6 @@ impl App {
     }
 }
 
-#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// Draws the small picture of HUD `name`.
     pub fn menus_hud_draw(&mut self, name: &str) {

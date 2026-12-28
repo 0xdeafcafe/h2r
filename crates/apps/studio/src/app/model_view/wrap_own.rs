@@ -49,7 +49,6 @@ fn shared(others: &Wearers) -> Option<String> {
     others.many().map(|many| format!("Its material is on {many} too, which would show the new picture as well"))
 }
 
-#[cfg_attr(test, heard_macro::heard)]
 impl App {
     fn material_of(&self, made: &Made) -> Result<TagId, String> {
         tag_api::find_tag(self.shown_tags(), &made.shader).ok_or_else(|| "Its material is not in this level".to_owned())

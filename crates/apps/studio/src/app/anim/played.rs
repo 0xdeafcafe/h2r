@@ -5,7 +5,6 @@ use tags::anim_sample::Pose;
 
 use super::{AnimError, AnimSummary, App};
 
-#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// The documents of `graph`, in creation order.
     pub(crate) fn played_docs(&self, graph: TagId) -> Vec<(u64, AnimSummary)> {

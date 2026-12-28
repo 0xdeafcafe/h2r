@@ -6,7 +6,6 @@ use map::FourCC;
 
 use super::{App, tag_of};
 
-#[cfg_attr(test, heard_macro::heard)]
 impl App {
     pub(crate) fn asset_marks_copy_off(&self, id: u64) -> Result<(), String> {
         let open = self.asset_docs.get(id)?;

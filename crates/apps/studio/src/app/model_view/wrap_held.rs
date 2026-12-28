@@ -90,7 +90,6 @@ fn matched(near: &[(&Mesh, &Mesh)], far: &[Opened], wears: &HashSet<(u16, u16)>)
     Ok((steps, lost))
 }
 
-#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// The other of the two models of weapon `tag`; nothing for a thing with
     /// one.

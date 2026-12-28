@@ -103,7 +103,6 @@ impl Water {
     }
 }
 
-#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// Keeps the list with the open level, and answers a click on it where no
     /// game has listed it.

@@ -334,7 +334,6 @@ fn read_slot<R: std::io::Read + std::io::Seek>(menu: &mut map::Map<R>, stem: &st
     Ok(Slot { stem: stem.to_owned(), at, bitmap, globals: format!("matg:{globals}") })
 }
 
-#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// Reads the open level again when it is another than the last.
     fn follow_picture(&mut self) {

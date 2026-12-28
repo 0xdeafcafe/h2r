@@ -20,7 +20,6 @@ pub(crate) struct ObjectPictures {
     cutouts: cutout::Cutouts,
 }
 
-#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// The pictures of the palettes' things are read from every level of a
     /// disc, which the page does not do.

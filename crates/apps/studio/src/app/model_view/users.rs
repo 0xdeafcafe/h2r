@@ -167,7 +167,6 @@ impl<'a> Look<'a> {
     }
 }
 
-#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// The looks of `object`'s model, and which of them its own tag gives
     /// it: the first when it names none.

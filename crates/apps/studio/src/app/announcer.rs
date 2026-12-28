@@ -256,7 +256,6 @@ fn find_repo(from: &Path) -> Option<PathBuf> {
         .map(Path::to_path_buf)
 }
 
-#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// `<data root>/announcer`: the cache, the lines and the clips made.
     pub fn announcer_dir(&self) -> PathBuf {

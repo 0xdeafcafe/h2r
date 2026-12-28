@@ -295,7 +295,6 @@ pub fn too_long(field: &str, text: &str, max: usize) -> Option<String> {
     })
 }
 
-#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// The edit that fills playlist `playlist` from the preset `key`: its
     /// title, words, sizes and the games of it that can be used here.

@@ -384,7 +384,6 @@ pub struct Goes {
 /// Why nothing can be read.
 pub const NO_DISC: &str = "Open your Halo 2 disc first: the pieces of a sky are cut from its levels";
 
-#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// The skies of the open disc. What was cut stays while other levels of
     /// it are opened.

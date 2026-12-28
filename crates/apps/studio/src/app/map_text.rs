@@ -226,7 +226,6 @@ pub(super) fn file_of_made(name: &str, scenario: &str) -> PathBuf {
     file_of(&json!(["package", name, name, scenario]))
 }
 
-#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// The labels are read again, as nothing is known of their file.
     pub(super) fn forget_map_text(&mut self) {

@@ -62,7 +62,6 @@ pub struct Keep {
     why: Option<String>,
 }
 
-#[cfg_attr(test, heard_macro::heard)]
 impl App {
     fn games_kept_look(&mut self) -> (Place, Option<Move>) {
         if let Some((at, place, unfinished)) = &self.games.keep.looked

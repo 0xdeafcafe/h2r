@@ -11,7 +11,6 @@ use structure_import::model as file;
 use super::edit_target::TagsOf;
 use super::{App, package_doc};
 
-#[cfg_attr(test, heard_macro::heard)]
 impl App {
     pub(crate) fn asset_compile_refusal(&self) -> Option<&'static str> {
         if self.forge_mode_on() {

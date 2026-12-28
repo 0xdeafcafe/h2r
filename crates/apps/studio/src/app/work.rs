@@ -275,7 +275,6 @@ impl Work {
     }
 }
 
-#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// Write down what is in front, as something else comes forward and
     /// every [`EVERY`] seconds while it stays. The window calls it between

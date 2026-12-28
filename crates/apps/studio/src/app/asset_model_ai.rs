@@ -60,7 +60,6 @@ impl State {
     }
 }
 
-#[cfg_attr(test, heard_macro::heard)]
 impl App {
     pub(crate) fn asset_model_provider(&self) -> &'static str {
         if self.imagegen.source_name() == "claude" { "claude" } else { "codex" }

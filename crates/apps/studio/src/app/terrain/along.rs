@@ -123,7 +123,6 @@ fn words(done: &Halved, went: &Went) -> Option<String> {
     (!out.is_empty()).then(|| out.join("; "))
 }
 
-#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// Does what the mirrors asked for since. The caller of one that was just
     /// made has what went along.

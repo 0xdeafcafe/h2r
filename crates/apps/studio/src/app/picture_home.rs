@@ -100,7 +100,6 @@ impl PictureHome {
     }
 }
 
-#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// Where picture `at` of `tag` is kept: in `package`, else in the one
     /// that adds it, `own`, else in the one that takes the edits.

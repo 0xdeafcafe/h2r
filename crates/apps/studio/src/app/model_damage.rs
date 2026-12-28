@@ -456,7 +456,6 @@ pub fn hurt_json(plan: &Plan, hurt: &Hurt) -> Value {
     })
 }
 
-#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// Does `blow` to the model in the picture `times` over, and shows it.
     pub fn model_blow(&mut self, tag: TagId, blow: Blow, times: usize) -> Result<(), String> {

@@ -504,7 +504,6 @@ impl Plans {
     }
 }
 
-#[cfg_attr(test, heard_macro::heard)]
 impl DeskMut<'_> {
     /// A gesture's op on the open block-out's draft, drawn by hand. The
     /// mark it edited.
@@ -556,7 +555,6 @@ impl DeskMut<'_> {
 
 // The App's side.
 
-#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// Turns the Plan tool to `kind` (none: off). On, it takes the World's
     /// pointer from the brush tools, brings the camera straight down over

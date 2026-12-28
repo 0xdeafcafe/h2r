@@ -84,7 +84,6 @@ fn entry(package: &str, name: &str, commit: &Commit) -> Entry {
     }
 }
 
-#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// Counts up as other commits are in.
     pub(super) fn past_commits_rev(&mut self) -> u64 {

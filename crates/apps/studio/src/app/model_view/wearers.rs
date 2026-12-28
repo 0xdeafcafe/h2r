@@ -83,7 +83,6 @@ pub(super) fn wearing(shaders: &HashSet<TagId>, mode: TagId, two: Option<TagId>,
     Wearers { models: called(models, name(mode)), level: graph.levels.iter().any(|(_, of)| any(of)) }
 }
 
-#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// Who else wears the pictures of material `made` of render model
     /// `mode` that are painted when its faces move ([`once`]).

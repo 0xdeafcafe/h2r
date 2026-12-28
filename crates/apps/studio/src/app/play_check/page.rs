@@ -46,7 +46,6 @@ impl PlayCheck {
     }
 }
 
-#[cfg_attr(test, heard_macro::heard)]
 impl App {
     pub(crate) fn show_play_checks(
         &mut self,

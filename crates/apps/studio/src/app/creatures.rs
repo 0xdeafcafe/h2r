@@ -317,7 +317,6 @@ pub fn flock_frame(session: &scenario_edit::Session, index: usize) -> Option<Fra
     volume.in_world().then_some(volume.frame)
 }
 
-#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// The tool came into the hand, or went.
     pub(super) fn creatures_in_hand(&mut self, on: bool) {

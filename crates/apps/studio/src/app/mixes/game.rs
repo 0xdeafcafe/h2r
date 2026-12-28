@@ -90,7 +90,6 @@ fn reach(
     Some([distance(CLASS_NEAR, 0)?, distance(CLASS_FAR, 1)?])
 }
 
-#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// Whether a level plan can still receive its rendered picture.
     #[cfg(feature = "native")]

@@ -104,7 +104,6 @@ impl Favourites {
     }
 }
 
-#[cfg_attr(test, heard_macro::heard)]
 impl App {
     fn shelf(&self, recent: bool, browsed: bool) -> String {
         let source = self

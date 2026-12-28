@@ -2055,7 +2055,6 @@ impl DeskMut<'_> {
 }
 
 #[cfg(feature = "native")]
-#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// Ground's or Paint's pointer on the sheet, or neither.
     pub(crate) fn terrain_hold(&mut self, holding: Holding) -> Result<(), String> {
@@ -2103,7 +2102,6 @@ impl App {
 /// The browser's: Paint has the ground's layers, and the pane says why it
 /// has no things (docs/apps/studio-web/viewport-desk.md, "The shell").
 #[cfg(not(feature = "native"))]
-#[cfg_attr(test, heard_macro::heard)]
 impl App {
     pub(crate) fn terrain_hold(&mut self, holding: Holding) -> Result<(), String> {
         if holding != Holding::Nothing {

@@ -176,7 +176,6 @@ pub fn sky_items(items: &[Item], sky: &[Patch]) -> Vec<Item> {
         .collect()
 }
 
-#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// Why `preset` cannot be used, from what the Index holds now: the
     /// picker greys the row with this. With no Index yet only what the

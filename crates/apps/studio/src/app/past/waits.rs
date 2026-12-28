@@ -137,7 +137,6 @@ fn detail_of(fits: &[Fit]) -> Detail {
     Detail { things: things.collect(), clashes, ..Detail::default() }
 }
 
-#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// Counts up as the list of what waits changes.
     pub(super) fn past_reviews_rev(&mut self, fresh: bool) -> (u64, usize, usize) {

@@ -264,7 +264,6 @@ fn read(dir: &Path, name: &str) -> Result<Asset, String> {
     Ok(asset)
 }
 
-#[cfg_attr(test, heard_macro::heard)]
 impl App {
     fn asset_dir(&self, package: &str) -> Result<PathBuf, String> {
         package_doc::package_dir(&self.data_root(), package)

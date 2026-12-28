@@ -56,7 +56,6 @@ fn ended(well: bool) -> Option<End> {
     Some(if well { End::Done } else { End::Failed })
 }
 
-#[cfg_attr(test, heard_macro::heard)]
 impl App {
     pub(super) fn long_jobs(&self) -> Vec<Runs> {
         let mut out: Vec<Runs> = Vec::new();

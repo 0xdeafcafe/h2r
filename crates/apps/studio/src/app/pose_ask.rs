@@ -18,7 +18,6 @@ pub(crate) enum Ask {
     Say(TagId),
 }
 
-#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// Does what is asked. The page says how it went, and nothing of a
     /// character who is there.

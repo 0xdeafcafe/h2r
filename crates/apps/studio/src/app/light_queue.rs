@@ -459,7 +459,6 @@ impl Dialog {
     }
 }
 
-#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// The maps `All custom` and `maps: "all"` take: every level made in ick under
     /// the data root (`light_bake::gate`).

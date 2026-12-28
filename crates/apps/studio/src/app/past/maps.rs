@@ -270,7 +270,6 @@ fn mesh(root: &Path, map: &str) -> Option<String> {
     (!name.is_empty()).then(|| name.to_owned())
 }
 
-#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// Has History know that a map was replaced, or that one came back.
     pub(crate) fn past_map_changed(&mut self, did: MapChange) {

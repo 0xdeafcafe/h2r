@@ -37,7 +37,6 @@ impl History {
     }
 }
 
-#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// The documents with unsaved Studio edits and the HaloScript text
     /// drafts, by title: held in the editor, not files yet, so no status,

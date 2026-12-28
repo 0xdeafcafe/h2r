@@ -549,7 +549,6 @@ pub fn halo1_note(map: &str) -> &'static str {
     }
 }
 
-#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// Give the pickers invented map lists: `(stem, title, kind)` for each
     /// game (a stem with no title keeps its file name). For the frame shots.

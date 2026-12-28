@@ -6,7 +6,6 @@ use serde_json::Value;
 
 use super::App;
 
-#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// How far open target `t`'s edit has reached the paired game: `None` while
     /// it is not open, has no edit and nothing of it waits in Pending, or

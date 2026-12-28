@@ -51,7 +51,6 @@ pub(super) struct Followed {
     reached: Option<Vec<bool>>,
 }
 
-#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// Whether a player can get into trigger `index`. The first time a level
     /// is asked about, its mesh is read on a thread of its own. None when

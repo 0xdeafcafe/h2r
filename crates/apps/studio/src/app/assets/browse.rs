@@ -116,7 +116,6 @@ fn patch_text(c: &crate::app::mods::ChangedBy) -> String {
     parts.join("; ")
 }
 
-#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// **Where used**: `used_by` of the link table for `asset`.
     pub fn where_used(&self, asset: &str) -> Result<BrowseView, String> {

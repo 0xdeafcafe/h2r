@@ -33,7 +33,6 @@ struct Small {
     picture: Arc<Picture>,
 }
 
-#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// What each of `who` is drawn as, once it is read on a worker. Those
     /// that are not asked for any more are let go.

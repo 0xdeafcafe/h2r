@@ -124,7 +124,6 @@ impl LevelNames {
     }
 }
 
-#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// What the map file `map` of `game` is called. `own` is what its own
     /// files say, where the caller has read them.

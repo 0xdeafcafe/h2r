@@ -121,7 +121,6 @@ pub struct Kept {
     apart: Option<(Of, Arc<Apart>)>,
 }
 
-#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// Which piece of `front` covers which. Nothing while it is not drawn.
     pub fn menus_stack(&mut self, front: &Front) -> Option<Arc<Stack>> {

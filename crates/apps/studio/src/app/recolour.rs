@@ -78,7 +78,6 @@ fn read_refusal(map: &mut AnyMap, id: TagId, path: &str) -> Option<String> {
     }
 }
 
-#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// Why the open level's picture `tag` cannot be recoloured, if it
     /// cannot.

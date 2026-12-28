@@ -111,7 +111,6 @@ impl Compare {
     }
 }
 
-#[cfg_attr(test, heard_macro::heard)]
 impl App {
     pub(crate) fn colours_over(&self) -> Over {
         self.colours.compare.over()

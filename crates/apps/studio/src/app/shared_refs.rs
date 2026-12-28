@@ -188,7 +188,6 @@ impl TagDoc {
     }
 }
 
-#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// The Tags tool's line on where tag `id`'s raw data lives, when any
     /// of it is in a shared map, for the document shown

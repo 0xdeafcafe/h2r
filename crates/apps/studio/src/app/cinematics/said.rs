@@ -2,7 +2,6 @@
 
 use crate::app::App;
 
-#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// What the game said, on the page (`cinematics.game`). A failure also
     /// goes to the status bar and the Log, once a cause: the same text

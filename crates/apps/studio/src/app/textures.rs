@@ -972,7 +972,6 @@ pub enum BitmapAction {
     },
 }
 
-#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// Drop the tool's bitmaps when another map (or none) opens.
     pub(crate) fn sync_textures(&mut self) {

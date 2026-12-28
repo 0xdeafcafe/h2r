@@ -366,7 +366,6 @@ fn open_model_program() -> anyhow::Result<PathBuf> {
     Ok(crate::play::running_copy::of(&program)?)
 }
 
-#[cfg_attr(test, heard_macro::heard)]
 impl App {
     pub(crate) fn recheck_upscale(&mut self) -> Result<(), String> {
         let settings = self.upscale.job().settings.clone().unwrap_or_else(|| self.upscale.settings.clone());

@@ -128,7 +128,6 @@ pub fn thing_shapes(posed: &Posed) -> Vec<PartShape> {
     posed.things.iter().map(shape).collect()
 }
 
-#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// Each of `worn` built on its own, the way the picture draws it, kept
     /// until the model or its unsaved geometry changes.

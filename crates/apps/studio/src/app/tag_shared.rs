@@ -50,7 +50,6 @@ pub fn others_named(why: &str) -> Vec<String> {
     names.split(", ").map(str::trim).filter(|n| !n.is_empty()).map(str::to_owned).collect()
 }
 
-#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// Hold `action`, which `why` refused as a write into shared data, for
     /// the tab to answer. Whether it was such a refusal.

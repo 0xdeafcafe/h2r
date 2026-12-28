@@ -111,7 +111,6 @@ impl Copy {
     }
 }
 
-#[cfg_attr(test, heard_macro::heard)]
 impl App {
     pub(super) fn read_slot(&self, stem: &str) -> Result<Slot, String> {
         let bytes = self
@@ -262,7 +261,6 @@ impl App {
 }
 
 #[cfg(feature = "web-screens")]
-#[cfg_attr(test, heard_macro::heard)]
 impl App {
     pub(crate) fn sync_picture_previews(&mut self) {
         use super::{Image, Level, Played, Screen};

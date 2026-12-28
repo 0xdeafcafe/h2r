@@ -282,7 +282,6 @@ fn taken(layer: &SkyClouds, eye: Vec3, times: f32) -> SkyClouds {
     out
 }
 
-#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// The clouds as they are changed, and the eye they are seen from: a sky
     /// that is painted is the same from everywhere in the level.

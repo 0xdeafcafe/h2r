@@ -615,7 +615,6 @@ fn file_name(tag: &str) -> String {
     tag.rsplit('\\').next().unwrap_or(tag).to_ascii_lowercase().replace(' ', "_")
 }
 
-#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// Read which weapons of the open level have no hold, if it is not known.
     pub fn vr_lacking(&mut self) {

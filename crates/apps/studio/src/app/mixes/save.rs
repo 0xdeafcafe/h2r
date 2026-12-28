@@ -96,7 +96,6 @@ impl NewSound {
     }
 }
 
-#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// The document take `permutation` of pitch range `range` of sound `tag`
     /// was last made with, in the package Studio saves to.

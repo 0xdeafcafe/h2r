@@ -294,7 +294,6 @@ pub(crate) fn new_tag_path(path: &str, group: map::FourCC) -> Result<String, Str
     Ok(path)
 }
 
-#[cfg_attr(test, heard_macro::heard)]
 impl App {
     pub(crate) fn create_in_target(&mut self, request: CreateAsset) {
         // With no package chosen it goes to Unsorted; nothing asks.

@@ -354,7 +354,6 @@ fn is_room(t: Target, n: u32) -> bool {
     t.kind == TargetKind::Cluster && t.index == n
 }
 
-#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// How many faces the open level's structure has: as it was read, with
     /// what was put in and taken out of its areas since.

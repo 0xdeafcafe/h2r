@@ -134,7 +134,6 @@ pub fn plainly(why: &str) -> String {
     format!("Shown plainly: {}", plain_why(why))
 }
 
-#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// [`words`] by the names of the shown map's tags.
     pub(super) fn lack_words(&self, lacks: &[Lack]) -> Vec<String> {

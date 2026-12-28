@@ -189,7 +189,6 @@ impl NavHistory {
     }
 }
 
-#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// The open map's tag named `name`, of `group` when given.
     pub(crate) fn tag_named(&mut self, name: &str, group: Option<[u8; 4]>) -> Option<TagId> {

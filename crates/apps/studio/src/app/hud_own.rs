@@ -12,7 +12,6 @@ use scenario_edit::MapSource as EditSource;
 
 use crate::app::{App, TagWrite};
 
-#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// Keep a loose/generated map's local reader and save path while supplying
     /// the same Halo 2 shared-cache fallback that scenario previews use.

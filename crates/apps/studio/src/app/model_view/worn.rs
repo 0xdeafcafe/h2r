@@ -101,7 +101,6 @@ impl Painting {
     }
 }
 
-#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// What was painted on the open level, by a number that changes with
     /// it: none while another map is looked at.

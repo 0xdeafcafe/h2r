@@ -144,7 +144,6 @@ fn face(sky: &Sky, layer: &Layer, pictures: sky_edit::Pictures<'_>) -> Option<Pi
     Some(picture_of(&canvas))
 }
 
-#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// The paint of the level's own sky at the hour it stands at, made again
     /// only when it changed.

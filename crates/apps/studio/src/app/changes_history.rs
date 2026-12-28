@@ -292,7 +292,6 @@ pub(super) fn line_diff(before: &str, after: &str) -> Vec<String> {
     out
 }
 
-#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// The journal of package `pkg`, the newest change first.
     pub(super) fn history_of(&self, pkg: &str) -> Result<Vec<Entry>, String> {

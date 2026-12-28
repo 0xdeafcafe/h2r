@@ -246,7 +246,6 @@ pub(crate) fn sphere_of(bounds: Option<([f32; 3], [f32; 3])>) -> ([f32; 3], f32)
     })
 }
 
-#[cfg_attr(test, heard_macro::heard)]
 impl App {
     pub(crate) fn anim_graph_key(&self, id: TagId) -> GraphKey {
         #[cfg(feature = "native")]

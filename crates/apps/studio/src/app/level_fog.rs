@@ -1044,7 +1044,6 @@ impl Fogs for App {
     }
 }
 
-#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// Says why a handle did nothing, and lets go of it.
     pub(super) fn fog_said(&mut self, done: Result<(), String>) {

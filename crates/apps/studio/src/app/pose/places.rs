@@ -3,7 +3,6 @@
 
 use crate::app::App;
 
-#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// The map whose sky the Sky background draws: the one picked
     /// (`PoseStudio::sky`), else the character's own, else the shown map.

@@ -54,7 +54,6 @@ fn seen(sheet: Sheet, pinned: bool, safe: Option<[f32; 4]>) -> Seen {
     Seen { id: 0, picture: Arc::new(Picture { width: c.width, height: c.height, rgba: c.rgba }), frames, cells }
 }
 
-#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// Another drawing of what is picked is wanted.
     pub(crate) fn menus_seen_forget(&mut self) {

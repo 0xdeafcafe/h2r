@@ -235,7 +235,6 @@ fn answer(a: &Answer, wait: bool) -> Option<Result<Done, SoundError>> {
     }
 }
 
-#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// The shown map as a worker can own it (the open scenario's reader,
     /// or the browsed map's file), with the files its raw pointers select.

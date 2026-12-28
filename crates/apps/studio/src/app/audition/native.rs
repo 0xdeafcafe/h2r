@@ -28,7 +28,6 @@ pub struct HeldTake {
     pub clip: Result<Arc<Clip>, String>,
 }
 
-#[cfg_attr(test, heard_macro::heard)]
 impl App {
     pub(in crate::app) fn sound_key(&self, id: TagId) -> (String, TagId) {
         let source = self

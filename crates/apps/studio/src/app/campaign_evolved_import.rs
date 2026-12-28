@@ -41,7 +41,6 @@ fn validate_definitions(path: &std::path::Path) -> Result<(), String> {
     Ok(())
 }
 
-#[cfg_attr(test, heard_macro::heard)]
 impl App {
     pub fn campaign_evolved_content_source(&self) -> Option<PathBuf> {
         if let Some(scan) = self.campaign_evolved_scan.as_ref() {

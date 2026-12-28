@@ -26,10 +26,20 @@ What is heard, in one line each:
 | `action Save` | `App::dispatch`. Not carried out |
 | `api game.preview {...}` | `Api::call`. Not carried out |
 | `game PlayHere` | `Play::request` and `App::pairing`'s list. Not carried out |
-| `pools_do: ops=[...]` | A method of `App` or `DeskMut` that changes it, the outermost only. Carried out, since the page needs its answer |
+| `pools_do: ops=[...]` | A method of `App` or `DeskMut`, the outermost only, in the forty `impl` blocks that have `heard_macro::heard`. Carried out, since the page needs its answer |
+| `says "..."`, `writes FILE: ...` | The log and the page's own folder, read by the test before and after. Only where nothing above was heard |
+| `shows in PANE` | The picture of that pane is another. Only where nothing else came of it |
 
-The methods are heard through `heard_macro::heard` on their `impl` blocks. It is
-there in the test build alone (`#[cfg_attr(test, ...)]`).
+The attribute is there in the test build alone (`#[cfg_attr(test, ...)]`), on the
+blocks whose edits the interface asks for most. Put it on one more block when a
+table says `writes` or `shows` where a value should be read, not on every block.
+
+## Nothing leaves the test
+
+Every control is pressed, so `alone` in `hits/mod.rs` shuts the machine out
+first. Home and cache folders are the page's own. `host_shell::keep_apart` leaves
+files, links, notices, the vault and the clipboard alone. On a Mac the process
+may start no program, and the test stops if it still can.
 
 ## The rule for every part
 
@@ -44,7 +54,8 @@ each with its reason. An entry of `EXCEPT` that is no longer needed fails.
 ## A new page, or a changed one
 
 Add a line to `pages!` in `hits/pages.rs`: its name, its title, what is open in
-it, how to come to it, and the page beside it whose parts it shares. Run it with
+it, how to come to it, and the page beside it whose parts it shares. A dialog and
+a tag's own page are lines there too. Run it with
 `H2_UI_HITS=write` and read the table before committing it: the right call, the
 right thing, the right unit. A field is given 30, so degrees sent as radians
 read 0.5235988.
@@ -53,6 +64,9 @@ A test that finds another table prints the whole of the new one.
 
 ## Limits
 
+- A method outside the forty blocks has no name and no values in the table: its
+  words in the log, the lines it wrote or the pane it changed stand for it. If
+  it sends twice, that is not seen.
 - Of parts that say the same in the same pane, three are pressed, and eight of
   one list are picked. The table says how many more there are.
 - A part with no tip is not found. The kit's own audit asks for the tips.

@@ -659,7 +659,6 @@ impl BakeStatus {
     }
 }
 
-#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// Settles the Bake confirm: `go` starts the bake it holds (its job id),
     /// else it is dropped. Refused when none waits.

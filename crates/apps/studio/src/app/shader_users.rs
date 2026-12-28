@@ -112,7 +112,6 @@ pub fn users_of(shader: TagId, graph: &Graph) -> Vec<User> {
     out
 }
 
-#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// The shown map's reference chain once it is read, for [`users_of`].
     pub(crate) fn art_users(&mut self) -> Option<Result<Graph, String>> {

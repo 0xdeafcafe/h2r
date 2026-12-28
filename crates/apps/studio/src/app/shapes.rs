@@ -144,7 +144,6 @@ pub struct Shapes {
     kept: Option<(Drawn, Arc<Sheet>)>,
 }
 
-#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// The picture in front is every shape at once, not one.
     pub fn shapes_shown(&self) -> bool {

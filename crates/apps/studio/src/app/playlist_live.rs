@@ -250,7 +250,6 @@ fn changed((from, was): (&HopperFile, &EditHopper), (to, now): (&HopperFile, &Ed
     out
 }
 
-#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// [`super::Action::PlaylistLive`].
     pub(super) fn run_playlist_live(&mut self, action: PlaylistLiveAction) {

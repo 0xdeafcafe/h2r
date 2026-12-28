@@ -123,7 +123,6 @@ impl UiScreens {
     }
 }
 
-#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// The in-game screens come from the open level when the disc has it.
     /// A name to compare, so the tool calls it every frame.

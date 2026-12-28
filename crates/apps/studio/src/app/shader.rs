@@ -616,7 +616,6 @@ pub fn picture_light(shape: Shape) -> preview::ShapeLight {
     super::object_light::shape_light(&super::object_light::studio_light(&camera))
 }
 
-#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// The tab's read of `shader` from the shown map with its edits.
     pub fn shader_read(&self, shader: TagId) -> Result<ShaderRead, String> {
@@ -660,7 +659,6 @@ impl App {
 }
 
 #[cfg(feature = "native")]
-#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// `shader` drawn alone on `shape` at preview-clock time `time` seconds
     /// from the shown map with its edits, ready to draw ([`preview::render_material`]),

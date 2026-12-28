@@ -45,7 +45,6 @@ fn receipt(name: &str, s: &Shared) -> Vec<String> {
     lines
 }
 
-#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// The package being shared and what is done to it now.
     pub fn sharing(&self) -> Option<(&str, String)> {

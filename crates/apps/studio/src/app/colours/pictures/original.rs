@@ -29,7 +29,6 @@ pub(super) struct Origin {
     loose: bool,
 }
 
-#[cfg_attr(test, heard_macro::heard)]
 impl App {
     pub(super) fn pictures_from(&self) -> Option<Origin> {
         let open = self.session.source()?.clone();

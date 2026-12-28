@@ -1060,7 +1060,6 @@ fn split(asset: &str) -> Option<(&str, &str)> {
     asset.strip_prefix("forge:")?.split_once(':')
 }
 
-#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// The variant `map`/`file` a player saved, as the store reads it.
     pub fn forge_variant_doc(&self, map: &str, file: &str) -> Result<ForgeDoc, String> {

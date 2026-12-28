@@ -86,7 +86,6 @@ pub fn shadings() -> Vec<Value> {
     Shading::ALL.iter().map(|s| json!({"id": s.id(), "label": s.name(), "debug": s.is_debug()})).collect()
 }
 
-#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// `map`'s lightmaps on disk, read again at most every 2 s.
     pub fn lightmaps_on_disk(&self, map: &str) -> Vec<BspDisk> {

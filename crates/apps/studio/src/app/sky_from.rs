@@ -68,7 +68,6 @@ fn from_start(at: Vec3, forward: Vec3, was: Camera) -> Camera {
     Camera { target: std::array::from_fn(|i| eye[i] + way[i] * to.distance), ..to }
 }
 
-#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// The box the level is in, found again when its ground is another.
     fn sky_level_box(&mut self) -> Option<Bounds> {

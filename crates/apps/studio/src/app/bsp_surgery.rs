@@ -189,7 +189,6 @@ impl Modeling {
     }
 }
 
-#[cfg_attr(test, heard_macro::heard)]
 impl App {
     pub(super) fn run_surgery(&mut self, a: SurgeryAction) -> Result<(), String> {
         // An operation still being tried is kept before the cut.

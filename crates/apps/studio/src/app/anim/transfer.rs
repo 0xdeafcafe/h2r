@@ -36,7 +36,6 @@ enum Input<'a> {
     Gltf(&'a GltfClip),
 }
 
-#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// JMA describes local transforms directly on the destination skeleton.
     /// It does not carry a rest pose for remapping to a different body.

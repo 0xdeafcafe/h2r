@@ -8,7 +8,6 @@ use bitmap_edit::LayerId;
 
 use super::super::App;
 
-#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// Puts every saved picture of `map` on the open level: of two packages
     /// that have the same one, the later one's. None is an unsaved change or a

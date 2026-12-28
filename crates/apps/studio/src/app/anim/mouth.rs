@@ -71,7 +71,6 @@ fn moves(n: &NodeTransform) -> bool {
     n.has_rotation || n.has_translation || n.has_scale
 }
 
-#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// The mouth shapes the character of graph `id` has.
     pub fn anim_mouth_shapes(&mut self, id: TagId) -> Result<MouthShapes, AnimError> {

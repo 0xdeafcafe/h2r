@@ -328,7 +328,6 @@ impl DiscView {
     }
 }
 
-#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// The selected change's stored image, when it has a readable source.
     pub(crate) fn read_change_picture(&self, package: &str, source: &PictureSource) -> Option<Arc<super::map_pack::Picture>> {

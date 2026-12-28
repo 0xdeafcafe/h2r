@@ -212,7 +212,6 @@ fn cut(shot: &Shot, on: [f32; 4]) -> Picture {
     Picture { width, height, rgba: (y..y + height).flat_map(|row| line(row).iter().copied()).collect() }
 }
 
-#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// The parts a HUD is made of, as their files are now.
     pub fn hud_parts(&mut self) -> Arc<Vec<Part>> {

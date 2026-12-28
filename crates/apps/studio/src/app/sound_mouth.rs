@@ -384,7 +384,6 @@ fn replaced(package: &str, file: &str) -> String {
     format!("The package {package} puts other audio in this sound's place ({file}), which has a mouth of its own")
 }
 
-#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// The redrawn curve of this permutation, if it has one: one that never
     /// opens takes a given mouth away.

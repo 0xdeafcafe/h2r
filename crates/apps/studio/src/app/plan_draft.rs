@@ -475,7 +475,6 @@ impl Plans {
 
 // The App's side.
 
-#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// Where the drafts of `map` stage their files.
     fn plan_scratch(&self, map: &str) -> PathBuf {

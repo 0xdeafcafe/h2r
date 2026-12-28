@@ -366,7 +366,6 @@ pub(super) fn take_clouds(app: &mut App) -> Option<Option<clouds::Layer>> {
     Some(before)
 }
 
-#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// The level's own sky as it was before the newest change of it that Undo
     /// can take back.

@@ -257,7 +257,6 @@ fn write_file(dir: &Path, rel: &str, bytes: &[u8]) -> Result<(), String> {
     content::store::write_atomic(&path, bytes).map_err(|e| format!("{}: {e}", path.display()))
 }
 
-#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// The package `package` names (the write target, else `scratch`, made
     /// when missing) and its folder.

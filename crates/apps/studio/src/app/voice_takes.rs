@@ -211,7 +211,6 @@ fn start(of: Of, ask: Ask) -> Result<Saying, VoiceError> {
     Ok(Saying { of, ask, stop, handle })
 }
 
-#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// Queues `takes` takes of the draft's text ([`How::takes`] when
     /// `None`), the same words said another way each. Asked again over takes

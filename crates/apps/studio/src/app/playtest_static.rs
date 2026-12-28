@@ -1157,7 +1157,6 @@ pub fn layout_of<'a>(
     })
 }
 
-#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// The static checks of the open map as edited, starting the bots'
     /// mesh load if nothing has (`wait` blocks until it is done). `None`

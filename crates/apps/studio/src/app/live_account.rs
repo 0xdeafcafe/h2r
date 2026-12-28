@@ -880,7 +880,6 @@ pub enum LiveAction {
     Menu,
 }
 
-#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// [`super::Action::Live`].
     pub(super) fn run_live(&mut self, action: LiveAction) {

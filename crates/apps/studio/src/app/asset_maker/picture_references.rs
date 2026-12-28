@@ -16,7 +16,6 @@ use crate::imagegen::{Alpha, GenError, RefOrigin, Reference as Attachment, Spec,
 
 const MAX_PNG: u64 = 72 * 1024 * 1024;
 
-#[cfg_attr(test, heard_macro::heard)]
 impl App {
     pub fn make_picture_open(
         &mut self,

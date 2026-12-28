@@ -29,7 +29,6 @@ fn own_voice(person: &Person) -> Option<&'static str> {
     CHARACTERS.iter().map(|c| c.id).find(|id| named.contains(id))
 }
 
-#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// The voices a line can be typed for: each by its id and its name.
     pub(crate) fn film_voices(&self) -> Vec<(String, String)> {

@@ -219,7 +219,6 @@ fn free(folder: &std::path::Path, name: &str) -> PathBuf {
     (2..).map(|n| folder.join(format!("{name} {n}.mp4"))).find(|p| !p.exists()).expect("numbers do not end")
 }
 
-#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// Make the video of the film as it is now. It is in the list when it is
     /// done, and the film can be changed meanwhile.

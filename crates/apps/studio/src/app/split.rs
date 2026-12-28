@@ -75,7 +75,6 @@ pub(crate) struct Drawing {
     link: Option<Link>,
 }
 
-#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// The link of the page being drawn: the one in front, but for the half
     /// that rests.

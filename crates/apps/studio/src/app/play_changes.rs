@@ -108,7 +108,6 @@ pub(crate) struct PlayChanges {
     listed: Option<(u64, Listed)>,
 }
 
-#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// The level is being played: by the game Studio started, one it is
     /// paired with, or a device's. One that only stands still behind the

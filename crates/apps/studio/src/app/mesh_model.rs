@@ -143,7 +143,6 @@ mod tests {
     }
 }
 
-#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// The blank Model page in front can look at a dropped mesh before it is taken.
     pub(crate) fn model_drop_target(&self) -> Option<TagId> {

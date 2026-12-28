@@ -559,7 +559,6 @@ pub fn remix_label(lsnd: &str) -> String {
     format!("remix of {lsnd}")
 }
 
-#[cfg_attr(test, heard_macro::heard)]
 impl App {
     fn music_key(&self, id: TagId) -> (String, TagId) {
         self.sound_key(id)

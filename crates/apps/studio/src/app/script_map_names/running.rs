@@ -35,7 +35,6 @@ fn read(source: &Path, map: &str, registry: &'static Registry) -> Result<Index, 
     Ok(builder.finish())
 }
 
-#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// The level the paired game plays, as the game calls it.
     pub(crate) fn running_level(&self) -> Option<&str> {

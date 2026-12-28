@@ -41,7 +41,6 @@ pub(super) fn place_of(id: TagId, range: usize, permutation: usize) -> u64 {
     (u64::from(id.0) << 32) | ((range as u64 & 0xffff) << 16) | (permutation as u64 & 0xffff)
 }
 
-#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// The mouth curve of permutation `permutation` of pitch range `range`
     /// of sound `id`: one jaw-aperture byte per 30 Hz tick

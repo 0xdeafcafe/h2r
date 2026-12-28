@@ -119,7 +119,6 @@ fn picture_item(w: &Worn, kept: Option<Recolour>, off: Option<String>) -> Item {
     }
 }
 
-#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// Opens the pane that changes all the colours of a source together.
     pub(crate) fn colours_many(&mut self, source: Source) -> Result<(), String> {

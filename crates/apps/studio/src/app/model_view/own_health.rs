@@ -30,7 +30,6 @@ fn free_path(doc: &TagDoc, group: FourCC, path: &str, end: &str) -> String {
     std::iter::once(first.clone()).chain(more).find(|p| !taken(p)).unwrap_or(first)
 }
 
-#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// Why look `index` can't be given a health of its own, if it can't.
     pub fn own_health_refusal(&self, setup: &Setup, index: usize) -> Option<String> {

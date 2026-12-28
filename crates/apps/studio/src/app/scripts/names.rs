@@ -177,7 +177,6 @@ fn read(maps: &Maps, dir: &Path, catalog: &Catalog, step: &(dyn Fn(usize, usize)
     Ok((learnt, problems))
 }
 
-#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// Learns the names once a level's scripts are read, and again when
     /// another disc or pack is at hand.

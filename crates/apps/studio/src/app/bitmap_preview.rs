@@ -933,7 +933,6 @@ pub struct Shown {
     pub notes: Vec<String>,
 }
 
-#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// The users of bitmap `tag` (`bitm:<path>`) in the shown map, read
     /// once per map and bitmap. No open map is an error.

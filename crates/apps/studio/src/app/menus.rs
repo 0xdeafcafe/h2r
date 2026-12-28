@@ -364,7 +364,6 @@ pub fn front_for(pick: &Pick) -> Front {
     }
 }
 
-#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// Whether `page` uses the menus and HUD workspace.
     pub fn of_menus(&self, page: Page) -> bool {
@@ -641,7 +640,6 @@ impl App {
 }
 
 #[cfg(feature = "native")]
-#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// The word drafts are shared by Screens, Design and the strings table.
     pub(crate) fn menus_save_words(&mut self) {
@@ -710,7 +708,6 @@ impl App {
 }
 
 #[cfg(not(feature = "native"))]
-#[cfg_attr(test, heard_macro::heard)]
 impl App {
     pub(crate) fn menus_open_map(&mut self, tag: &str, map: &str, _actions: &mut Vec<Action>) {
         let screen = Address::tag(&TagKey::new(FourCC(*b"wgit"), tag));

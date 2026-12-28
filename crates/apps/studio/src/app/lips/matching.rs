@@ -63,7 +63,6 @@ enum Did {
     Matched,
 }
 
-#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// How many ticks the mouth in front is behind its sound, or why that
     /// cannot be told. Worked out once for a curve.

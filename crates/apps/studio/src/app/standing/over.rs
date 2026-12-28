@@ -114,7 +114,6 @@ fn plan(standing: &Standing, across: &Across<'_>) -> Moves {
     out
 }
 
-#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// Where the things are that the structures of the map brought into it.
     pub(in crate::app) fn structures_brought(&self) -> impl Iterator<Item = Vec3> {

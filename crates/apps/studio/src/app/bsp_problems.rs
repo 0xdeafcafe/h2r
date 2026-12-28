@@ -19,7 +19,6 @@ fn agree(mut points: impl Iterator<Item = Option<usize>>) -> Option<usize> {
     points.all(|b| b == Some(first)).then_some(first)
 }
 
-#[cfg_attr(test, heard_macro::heard)]
 impl App {
     pub(crate) fn bsp_repairs(&self, include_source: bool) -> Vec<(Problem, Repair)> {
         let mut rows = Vec::new();

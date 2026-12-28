@@ -468,7 +468,6 @@ pub struct Watch {
     clock: u64,
 }
 
-#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// A window button of a request.
     pub fn agent_action(&mut self, action: AgentAction) {

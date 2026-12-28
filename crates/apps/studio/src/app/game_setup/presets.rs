@@ -232,7 +232,6 @@ pub fn preset_summary(p: &Preset) -> String {
     parts.join(" \u{b7} ")
 }
 
-#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// The open script's presets, read again when its text changed.
     pub fn presets_parsed(&mut self) -> &Parsed {
@@ -931,7 +930,6 @@ mod tests {
     }
 }
 
-#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// The clock changes the file default, even on a type without presets.
     /// Keep it on the Match history so a drag and the next preset edit undo in order.

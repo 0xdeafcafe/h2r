@@ -120,7 +120,6 @@ impl Other {
     }
 }
 
-#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// The joint at `path` of the physics model `tag`, shown over the first
     /// model that uses it.

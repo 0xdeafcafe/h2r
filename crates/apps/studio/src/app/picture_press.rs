@@ -31,7 +31,6 @@ impl Material {
     }
 }
 
-#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// Whether a stroke that begins on the picture in front sinks into its
     /// bumps too: it is asked for, and it can.

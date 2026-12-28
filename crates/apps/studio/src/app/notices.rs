@@ -303,7 +303,6 @@ impl Reach {
     }
 }
 
-#[cfg_attr(test, heard_macro::heard)]
 impl App {
     fn notices_turn(&mut self, now: Instant) -> Turn {
         let runs = self.long_jobs();

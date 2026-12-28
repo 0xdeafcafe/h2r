@@ -13,7 +13,6 @@ fn asset_of(tag: &TagEntry) -> String {
     format!("tag:{}:{}", ::tags::defs::fourcc_text(tag.group), tag.name)
 }
 
-#[cfg_attr(test, heard_macro::heard)]
 impl App {
     pub(in crate::app) fn unpackaged_rows(&self) -> Vec<Problem> {
         if !self.edits.uses_target() {

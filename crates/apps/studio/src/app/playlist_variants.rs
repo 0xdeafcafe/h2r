@@ -15,7 +15,6 @@ use super::App;
 #[cfg(feature = "native")]
 use super::forge_variants;
 
-#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// Read again the map variants the entries' picker offers.
     pub fn refresh_playlist_map_variants(&mut self) {

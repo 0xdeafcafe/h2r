@@ -161,7 +161,6 @@ fn ring([x0, y0, x1, y1]: [f32; 4]) -> [[f32; 2]; 4] {
     [[x0, y0], [x1, y0], [x1, y1], [x0, y1]]
 }
 
-#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// The level's own water. The number of its step.
     pub(super) fn waters_over(&mut self, across: &Across<'_>, first: u64, went: &mut Went) -> Option<u64> {

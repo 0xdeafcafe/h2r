@@ -21,7 +21,6 @@ type Skies = BTreeMap<String, Sky>;
 #[derive(Default)]
 pub struct Mine(Option<(PathBuf, Kept<Skies>)>);
 
-#[cfg_attr(test, heard_macro::heard)]
 impl App {
     fn mine(&mut self) -> &mut Kept<Skies> {
         let root = self.data_root();

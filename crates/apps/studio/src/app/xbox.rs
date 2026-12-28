@@ -651,7 +651,6 @@ fn problem(code: &str, severity: Severity, message: String, what: &str, place: &
     }
 }
 
-#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// The rows of the last check: what stops an export is an error, the rest
     /// is noted.

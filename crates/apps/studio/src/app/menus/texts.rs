@@ -54,7 +54,6 @@ pub struct Kept {
     now: Typed,
 }
 
-#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// The strings `front` draws, piece by piece. It has to be the one that is
     /// shown.
@@ -117,7 +116,6 @@ impl App {
     }
 }
 
-#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// Reads what the package has, and what is typed over it.
     fn menus_read_words(&mut self) {
@@ -156,7 +154,6 @@ impl App {
     }
 }
 
-#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// Makes `text` say `words` in `language`. What is typed until the
     /// keyboard leaves it is one step.
@@ -265,7 +262,6 @@ fn player_huds(doc: &crate::app::TagDoc) -> std::collections::BTreeSet<String> {
     names
 }
 
-#[cfg_attr(test, heard_macro::heard)]
 impl App {
     fn index_string_uses(&mut self, map: &str) -> UseIndex {
         let mut hud = BTreeMap::<u32, Vec<Use>>::new();

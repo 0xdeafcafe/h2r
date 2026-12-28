@@ -276,7 +276,6 @@ fn is_picture(thing: &Thing) -> bool {
     thing.file.as_ref().is_some_and(|f| matches!(says::extension(&f.name).as_str(), "png" | "jpg" | "jpeg"))
 }
 
-#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// Keeps what the package shown changes up with what it holds.
     pub fn holds_follow(&mut self) {

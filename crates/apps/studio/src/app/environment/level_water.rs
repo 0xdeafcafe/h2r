@@ -251,7 +251,6 @@ fn control(waters: &Waters, op: &Op) -> Option<String> {
 }
 
 /// What the panes and the socket call.
-#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// The water the open level has of its own; `None` while nothing of it was
     /// changed. The height of the water level is the ground's

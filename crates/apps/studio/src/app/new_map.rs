@@ -136,7 +136,6 @@ impl Running {
     }
 }
 
-#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// The new map in progress, if any.
     pub fn new_map_running(&self) -> Option<&Running> {
@@ -641,7 +640,6 @@ impl Running {
     pub(crate) fn stop_action(&self) -> Option<fn(&mut App)> { None }
 }
 
-#[cfg_attr(test, heard_macro::heard)]
 impl App {
     pub(crate) const TAG_FORM: bool = true;
     pub(crate) const REPLACE_LEVEL: bool = true;

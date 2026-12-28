@@ -93,7 +93,6 @@ fn note<R: Read + Seek>(level: &Level, copy: &mut map::Map<R>, file: &Path) -> R
     Ok(Light::Current)
 }
 
-#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// The open level as a copy of it is lit; none for one that keeps the
     /// lighting it shipped with.

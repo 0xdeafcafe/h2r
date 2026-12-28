@@ -478,7 +478,6 @@ impl Days {
     }
 }
 
-#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// The rows of the day. The game's own tags have one hour of the mist, so
     /// it has rows only where volumes draw it.

@@ -131,7 +131,6 @@ fn plural(n: usize, one: &str) -> String {
     if n == 1 { format!("1 {one}") } else { format!("{n} {one}s") }
 }
 
-#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// Package `pkg`'s journal, oldest change first; none for a package
     /// with no journal.

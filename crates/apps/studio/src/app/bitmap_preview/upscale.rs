@@ -28,7 +28,6 @@ struct Angle {
     size: [u32; 2],
 }
 
-#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// Seed the comparison cache for an isolated tour's authored picture.
     pub(crate) fn tour_upscale_samples(&mut self, images: Samples) -> Result<(), String> {

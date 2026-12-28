@@ -280,7 +280,6 @@ fn read(name: &str, src: &str) -> Said {
     Said { presets, about: about.unwrap_or_else(|| says(name, kind).to_owned()), kind, items, handlers, ok, checks }
 }
 
-#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// Saved skull sets and campaigns change on a write, or when the
     /// browser receives a new package set.

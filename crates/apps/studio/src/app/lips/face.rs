@@ -69,7 +69,6 @@ pub(super) fn check_keys(keys: &[Key], ticks: usize) -> Result<(), String> {
     lipsync::curve_from_keys(keys, ticks).map(drop)
 }
 
-#[cfg_attr(test, heard_macro::heard)]
 impl App {
     pub(super) fn lips_face_track(&mut self, track: FaceTrack) -> Result<(), String> {
         let rig = self.lips_face_rig()?;

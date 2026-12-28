@@ -612,7 +612,6 @@ fn no_item(id: u64) -> String {
     format!("no review {id} (review.list has them)")
 }
 
-#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// Where the review list is saved: `review.json` in the edit target's
     /// package (the project), else under `<data>/workspace/`.

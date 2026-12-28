@@ -332,7 +332,6 @@ pub fn with_state(text: &str, to: State) -> Result<String, String> {
     serde_json::to_string_pretty(&v).map(|t| t + "\n").map_err(|e| e.to_string())
 }
 
-#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// The state a review item's card goes to for `verdict`, checked: a
     /// card is accepted only from `proposed`. Nothing is written.

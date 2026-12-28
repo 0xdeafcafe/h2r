@@ -190,7 +190,6 @@ impl FaceRig {
 /// A graph's identity for the face cache, by the object posed.
 type ObjectKey = super::GraphKey;
 
-#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// The animation graph `object`'s model names, read once per object.
     pub fn face_graph(&mut self, object: TagId) -> Result<TagId, AnimError> {
@@ -470,7 +469,6 @@ impl Loaded {
     }
 }
 
-#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// `object`, whose clip is `doc`, at rest on the bones it has by now.
     pub(crate) fn anim_doc_at_rest(&mut self, doc: u64, object: TagId) -> Result<FacePose, AnimError> {

@@ -31,7 +31,6 @@ pub(super) struct Told {
     logged: HashSet<String>,
 }
 
-#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// The picture of `object` lacks `lacks`, and nothing else: lists it in
     /// Problems and logs it. Gives it in words.

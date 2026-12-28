@@ -61,7 +61,6 @@ fn moved(from: &Path, to: &Path) -> Result<(), String> {
     std::fs::rename(from, to).map_err(|e| format!("{}: {e}", from.display()))
 }
 
-#[cfg_attr(test, heard_macro::heard)]
 impl App {
     fn practice_dir(&self) -> PathBuf {
         self.data_root().join(::workspace::PACKAGES_DIR).join(PRACTICE)

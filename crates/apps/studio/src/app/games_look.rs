@@ -136,7 +136,6 @@ pub fn downloads() -> Option<PathBuf> {
     std::env::home_dir().map(|home| home.join("Downloads")).filter(|folder| folder.is_dir())
 }
 
-#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// Look what is in `folder`. What is found waits to be ticked
     /// ([`Self::games_found`]), and nothing is added before that.

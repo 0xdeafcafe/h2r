@@ -170,7 +170,6 @@ pub fn guides(front: &Front, mode: Mode) -> Vec<Guide> {
     DESIGN.iter().filter_map(line).collect()
 }
 
-#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// What each piece of `front` really draws. Nothing while it is not
     /// drawn.

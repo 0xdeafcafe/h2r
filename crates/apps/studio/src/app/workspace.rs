@@ -615,7 +615,6 @@ fn extract_thread(
     crate::api::server::wake();
 }
 
-#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// The tags tree's root: the `tags_root` setting, `<data>/tags/`
     /// unless set.

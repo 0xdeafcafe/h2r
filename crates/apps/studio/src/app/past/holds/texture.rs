@@ -147,7 +147,6 @@ fn source_art(dir: &Path, file: &str) -> Option<Art> {
     detail::art(&fs::read(dir.join(file)).ok()?)
 }
 
-#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// The selected texture's flat pictures and model, once their reads
     /// finish. Both desktop and browser use the same package and model data.

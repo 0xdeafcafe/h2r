@@ -123,7 +123,6 @@ fn start_as_source(s: &Session, i: usize) -> bool {
     block.source_entries().get(was).map(Vec::as_slice) == block.entry(i)
 }
 
-#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// Whether the open level is one of the disc's, edited or not, and not
     /// a package's own. What the game shipped with is no problem to put

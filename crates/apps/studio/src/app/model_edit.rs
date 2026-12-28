@@ -61,7 +61,6 @@ fn path_key(name: &str) -> String {
     name.replace('/', "\\").to_ascii_lowercase()
 }
 
-#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// The render model (`mode`) `query` names in the open map: its tag id
     /// (`e1000002`, `0xe1000002`), its path, or a unique part of its path

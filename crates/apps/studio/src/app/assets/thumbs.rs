@@ -29,7 +29,6 @@ pub fn has_thumb(row: &Value) -> bool {
     }
 }
 
-#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// The thumbnail of an asset, shrunk to [`THUMB_EDGE`].
     pub fn thumb_picture(&self, id: &AssetId) -> Result<Picture, ThumbRefusal> {

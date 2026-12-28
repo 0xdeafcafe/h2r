@@ -153,7 +153,6 @@ impl Blockout {
     }
 }
 
-#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// Picks brush `id` (the World's pick and the Outline's are this).
     pub fn blockout_pick(&mut self, id: &str) {
@@ -222,7 +221,6 @@ pub fn play_here_off(app: &App) -> Option<&'static str> {
 }
 
 #[cfg(feature = "native")]
-#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// Block-out's Play here: the player stands at the World camera's
     /// ground point in the paired game (`Play::teleport_to_camera`, the

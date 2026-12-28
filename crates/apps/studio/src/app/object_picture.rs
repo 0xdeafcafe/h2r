@@ -483,7 +483,6 @@ fn picture_texture(device: &wgpu::Device, size: [u32; 2], usage: wgpu::TextureUs
     })
 }
 
-#[cfg_attr(test, heard_macro::heard)]
 impl App {
     pub(super) fn preview_lighting(&self) -> native_render::Lighting {
         match self.pairing.engine.lighting_shown() {

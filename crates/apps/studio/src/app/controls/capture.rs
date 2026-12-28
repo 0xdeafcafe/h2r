@@ -21,7 +21,6 @@ impl Desk {
     }
 }
 
-#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// A drop only edits a picture under the pointer. In particular a file
     /// dropped on another tile must not change the selected button instead.
@@ -83,7 +82,6 @@ impl App {
     }
 }
 
-#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// Capture one fresh press from a single pad, even if a different pad
     /// was last used. A second click is the mouse equivalent of Escape.

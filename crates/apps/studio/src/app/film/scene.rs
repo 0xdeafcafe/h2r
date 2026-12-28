@@ -18,7 +18,6 @@ impl Discs for Levels {
     }
 }
 
-#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// The levels of the disc that is open.
     pub(crate) fn film_discs(&self) -> Result<Arc<dyn Discs>, String> {

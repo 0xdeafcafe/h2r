@@ -327,7 +327,6 @@ impl TerrainTool {
     }
 }
 
-#[cfg_attr(test, heard_macro::heard)]
 impl DeskMut<'_> {
     /// The button came up from a cave along `trail`: the new one is taken in
     /// hand. A press on one that is there takes that. What could not be dug
