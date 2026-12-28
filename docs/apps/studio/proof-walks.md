@@ -21,6 +21,10 @@ picture 180 seconds: a campaign level's first one reads and uploads all of it.
 The `assets-material-graph` walk in `walks/assets/materials.rs` opens a
 Beaver Creek material, edits its graph, checks each added kind, follows
 the history and reopens the saved copy. The source tag stays clean.
+`assets-material-repair` opens a saved graph with a missing picture
+and tests the picker, nearest match and removal of the broken overlay.
+`assets-weapon-wrap` checks the pick keys, whole-piece double click
+and Bumps on the sniper rifle. Picking leaves its UVs alone.
 
 `walks/geometry/ops.rs` keeps Inset, a tapered pull, Cut, Slice, Copy half,
 Mirror, Divide and Delete on the pulled wall, and takes each back with one

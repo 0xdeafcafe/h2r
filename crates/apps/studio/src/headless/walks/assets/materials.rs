@@ -62,6 +62,27 @@ fn material_graph_edits_a_copy_and_keeps_the_source() -> Result<()> {
             number_type(w, &format!("##node-{}-amount-n", paint.0), "0.35")?;
             exactly(w, id, before, Op::Value { node: paint, input: "amount".into(), value: Value::Number(0.35) })
         });
+        w.step("move-card", |w| {
+            let before = graph(w, id)?;
+            let paint = node(&before, "Paint")?;
+            let a = part(rect(w, &format!("###material-node-{}", paint.0))?, 0.5, 0.08);
+            drag(w, a, [a[0] + 20., a[1] + 18.])?;
+            let after = graph(w, id)?;
+            let at = after.node(paint).context("lost Paint")?.at;
+            ensure!(before.node(paint).unwrap().at != at, "the card stayed still");
+            exactly(w, id, before, Op::Arrange { places: vec![shader_edit::graph::Placed { node: paint, at }] })?;
+            w.shortcut(Key::Z, false)
+        });
+        w.step("add-from-toolbar", |w| {
+            let before = graph(w, id)?;
+            w.click("tools-material>##material-add")?;
+            edit_box(w, "##material-find", "Pulse")?;
+            let after = graph(w, id)?;
+            let added = after.node(before.next_id()).context("no Pulse")?;
+            ensure!(matches!(added.kind, Kind::Pulse { .. }), "a different node was added");
+            exactly(w, id, before, Op::Add { kind: added.kind.clone(), at: added.at })?;
+            w.shortcut(Key::Z, false)
+        });
         w.step("join-colour", |w| {
             let before = graph(w, id)?;
             let dirt = node(&before, "Dirt")?;
@@ -92,12 +113,21 @@ fn material_graph_edits_a_copy_and_keeps_the_source() -> Result<()> {
         w.step("nodes-and-panes", |w| {
             w.click("tools-material>##material-preview-place")?;
             w.input(Step::Wait(4))?;
-            w.click("##graph-Pane menu")?;
-            w.key(Key::Escape)?;
+            dock_controls(w, "graph")?;
             w.click("##graph-Close")?;
             w.click("tools-material>###material-view-0")?;
             w.input(Step::Wait(3))?;
             rect(w, "win:###pane-material-graph")?;
+            w.click("win:###pane-material-graph")?;
+            w.h.hold(Key::ModShift, true);
+            let search = w.key(Key::A);
+            w.h.hold(Key::ModShift, false);
+            search?;
+            w.input(Step::Wait(3))?;
+            w.input(Step::Type("Texture".into()))?;
+            rect(w, "###graph-add-Texture")?;
+            ensure!(w.h.scene.find("###graph-add-Pulse").is_err(), "Shift+A did not focus node search");
+            w.key(Key::Enter)?;
             for kind in Kind::all() {
                 let label = kind.label();
                 edit_box(w, "##graph-inventory-find", label)?;
@@ -200,6 +230,97 @@ fn weapon_wrap_numbers_pick_and_a_double_click_takes_the_piece() -> Result<()> {
             w.click("tools-model>###model-bench-4")?;
             ensure!(w.app.model_view.state.bench() == Bench::Bumps, "Bumps did not open");
             ensure!(!w.app.shown_tags().is_changed(weapon), "the weapon was edited");
+            Ok(())
+        });
+        Ok(())
+    })
+}
+
+fn dock_controls(w: &mut Walk<'_>, pane: &str) -> Result<()> {
+    w.click(&format!("##{pane}-Pane menu"))?;
+    w.key(Key::Escape)?;
+    w.click(&format!("##{pane}-Hide"))?;
+    w.click(&format!("###edge-{pane}"))?;
+    w.click(&format!("##{pane}-Pin"))?;
+    rect(w, &format!("##{pane}-Hide"))?;
+    Ok(())
+}
+
+#[test]
+#[ignore = "needs disc/halo2.iso (or $H2_DISC)"]
+fn missing_picture_and_overlay_are_repaired_independently() -> Result<()> {
+    use crate::app::{Action, material::MaterialAction};
+    walk("assets-material-repair", |run| {
+        // A saved file from another level. All the fixes below are clicks.
+        let path = run.data.path().join("metal.h2shader");
+        let mut fixture = Document::open(Template::Metal.graph()).map_err(|why| anyhow!("{why}"))?;
+        let dirt = node(fixture.graph(), "Dirt")?;
+        let mask = node(fixture.graph(), "Scratches")?;
+        let base = node(fixture.graph(), "Base picture")?;
+        let paint = node(fixture.graph(), "Paint")?;
+        let bump = node(fixture.graph(), "Bumps")?;
+        let texture = |path: &str| Kind::Texture { picture: path.to_owned(), repeat: true };
+        for (node, kind) in [
+            (base, texture(BITMAP)),
+            (dirt, texture(&format!("{BITMAP}x"))),
+            (bump, Kind::Normal { picture: BITMAP.to_owned(), repeat: true }),
+        ] {
+            fixture.apply(&Op::Settings { node, kind }).map_err(|why| anyhow!("{why}"))?;
+        }
+        let broken = fixture.graph().clone();
+        std::fs::write(&path, serde_json::to_string(&broken)?)?;
+        let mut id = 0;
+        let mut w = open_level(run)?;
+        w.step("open-broken", |w| {
+            w.app.dispatch(Action::Material(MaterialAction::Open(path.clone())));
+            w.until("two material errors", |w| w.h.scene.find("###material-problem-1-fix").is_ok())?;
+            let Some(Doc::Material(open)) = w.app.front_doc() else { return Err(anyhow!("the broken graph did not open")) };
+            id = open;
+            ensure!(graph(w, id)? == broken, "opening changed the graph");
+            w.words("", "2 errors");
+            dock_controls(w, "problems")
+        });
+        w.step("inspect-and-pick", |w| {
+            w.click("###material-problem-0")?;
+            w.input(Step::Wait(4))?;
+            w.click("###node-values")?;
+            ensure!(w.h.scene.find(&format!("###node-{}-picture-name", dirt.0)).is_err(), "Values did not fold");
+            w.click("###node-values")?;
+            rect(w, &format!("###node-{}-picture-name", dirt.0))?;
+            w.click("###material-call-pick")?;
+            rect(w, "##pick-find")?;
+            w.key(Key::Escape)?;
+            ensure!(graph(w, id)? == broken, "cancelling the picker changed the graph");
+            Ok(())
+        });
+        let replace = || Op::Settings { node: dirt, kind: texture(BITMAP) };
+        w.step("nearest-on-card", |w| {
+            w.click("###material-call-fix")?;
+            exactly(w, id, broken.clone(), replace())?;
+            w.shortcut(Key::Z, false)?;
+            w.words("", "The preview shows the last one that worked");
+            Ok(())
+        });
+        w.step("remove-overlay", |w| {
+            w.click("###material-problem-1-fix")?;
+            exactly(w, id, broken.clone(), Op::TakeOut { nodes: vec![mask] })?;
+            ensure!(graph(w, id)?.source(paint, "colour") == Some(&End::new(base, "colour")), "the base picture no longer feeds Paint");
+            w.shortcut(Key::Z, false)
+        });
+        w.step("nearest-in-problems", |w| {
+            w.click("###material-problem-0-fix")?;
+            exactly(w, id, broken.clone(), replace())?;
+            ensure!(w.h.scene.find("###material-problem-0").is_err(), "a problem remained after repair");
+            w.shortcut(Key::S, false)
+        });
+        let saved = graph(&w, id)?;
+        drop(w);
+        let mut w = open_level(run)?;
+        w.step("reopen", |w| {
+            w.app.dispatch(Action::Material(MaterialAction::Open(path.clone())));
+            w.input(Step::Wait(4))?;
+            let Some(Doc::Material(id)) = w.app.front_doc() else { return Err(anyhow!("the repaired graph did not reopen")) };
+            ensure!(graph(w, id)? == saved, "the repaired picture did not survive Save");
             Ok(())
         });
         Ok(())
