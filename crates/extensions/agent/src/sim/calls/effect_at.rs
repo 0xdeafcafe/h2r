@@ -2,8 +2,8 @@
 //! spawn from a descriptor, as a projectile's burst and the melee clang make
 //! it (`sim_bridge`'s `WeaponHost::step_effect_at`). `effect.play` makes the
 //! call.
-use guest_layout::entry::{Cx, EntryError, GuestCall};
 use guest_layout::MemFault;
+use guest_layout::entry::{Cx, EntryError, GuestCall};
 
 /// Builds the six locations an effect is placed by from a position, a
 /// direction and a surface normal.
@@ -20,7 +20,12 @@ const NONE: u32 = u32::MAX;
 
 /// Starts the `effe` tag `effect` at `at`, pointing along `forward` (a unit
 /// vector). The spawn answers nothing that names what it made.
-pub async fn start(cx: &Cx, effect: u32, at: [f32; 3], forward: [f32; 3]) -> Result<(), EntryError> {
+pub async fn start(
+    cx: &Cx,
+    effect: u32,
+    at: [f32; 3],
+    forward: [f32; 3],
+) -> Result<(), EntryError> {
     let descriptor = cx.entry().esp.wrapping_sub(RECORD);
     let vectors = descriptor.wrapping_add(VECTORS);
     let chain = descriptor.wrapping_add(CHAIN);
@@ -58,6 +63,11 @@ pub async fn start(cx: &Cx, effect: u32, at: [f32; 3], forward: [f32; 3]) -> Res
         }
         Ok::<_, MemFault>(())
     })?;
-    cx.call(GuestCall::new(EFFECT_SPAWN).args([descriptor]).reserve(RECORD)).await?;
+    cx.call(
+        GuestCall::new(EFFECT_SPAWN)
+            .args([descriptor])
+            .reserve(RECORD),
+    )
+    .await?;
     Ok(())
 }
