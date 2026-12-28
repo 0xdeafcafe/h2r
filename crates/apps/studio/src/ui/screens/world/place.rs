@@ -155,15 +155,13 @@ impl Hand for Place {
             bar::gap(ui);
         }
         #[cfg(feature = "native")]
-        let scatter = cx.app.place_scatters();
+        let ground = if cx.app.place_scatters() { &mut cx.app.place_tools.scatter.spec.ground } else { &mut cx.app.tool_options.gravity };
         // The browser puts one down at a press.
         #[cfg(not(feature = "native"))]
-        let scatter = false;
-        let on = cx.app.tool_options.gravity || scatter;
-        let off = scatter.then_some("A scatter always lies on the ground");
+        let ground = &mut cx.app.tool_options.gravity;
         let does = "Rests each new thing on the ground under it";
-        if Tool::new("place-drop", Icon::Drop, "Rest on the ground", does).switch(on).off(off).show(ui) {
-            cx.app.tool_options.gravity = !on;
+        if Tool::new("place-drop", Icon::Drop, "Rest on the ground", does).switch(*ground).show(ui) {
+            *ground = !*ground;
         }
         #[cfg(feature = "native")]
         {

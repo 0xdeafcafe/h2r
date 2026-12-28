@@ -400,6 +400,8 @@ fn world_tool_takes_a_tool_as_the_strip_does_and_reads_what_is_in_hand() {
     let mut app = super::app(&t);
     let v = call(&mut api, &mut app, m::WORLD_TOOL, json!({"piece": "kind:scenery"}));
     assert_eq!((v["tool"].as_str(), v["piece"].as_str()), (Some("place"), Some("kind:scenery")), "a piece takes Place");
+    call(&mut api, &mut app, m::WORLD_TOOL, json!({"menu":"show"}));
+    assert_eq!(app.world.view_menu, Some(crate::app::world_tool::WorldViewMenu::Show));
     assert_eq!(call(&mut api, &mut app, m::WORLD_TOOL, json!({"tool": "water"}))["tool"], "water");
     assert!(app.water.on);
     let v = call(&mut api, &mut app, m::WORLD_TOOL, json!({"structure": true}));

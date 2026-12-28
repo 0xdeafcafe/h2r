@@ -56,6 +56,7 @@ mod structures;
 pub(super) use squads::TEAMS;
 pub(super) mod swatch;
 pub(super) mod view;
+pub(in crate::ui) use view::{request_camera, request_show};
 mod water;
 
 use crate::app::env_tab;

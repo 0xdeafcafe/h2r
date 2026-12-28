@@ -22,6 +22,28 @@ The tool decides three things: the options bar, the right pane and what a
 click does. Everything else stays put. The frame round it is
 [the shell](shell.md).
 
+## World shortcuts
+
+Shift+P takes Place and brings Pieces forward. Option+C opens Perspective
+at the bar, with framing, flying speed, lens and connected camera modes.
+Option+V opens Show. Use a layer's menu to solo it or restore the other
+layers. Placements can be hidden separately from their marks. Dragging a
+placement over Show opens the list of drop targets. Drawing includes the
+light, guide and visibility choices. Block-out owns its grid step.
+
+The socket opens the same menus with `world.tool {"menu":"perspective"}`
+or `world.tool {"menu":"show"}`. Middle click opens the selection menu at
+the pointer. Add uses the ground hit there. A middle drag still pans.
+Shift+N and Shift+O open the same precision controls.
+
+On desktop, Place includes Launcher even with no piece in hand. Select
+a lift or pad, aim at a landing place, choose Up or Forward and set an
+apex or let the editor choose it. Aim writes the direction and impulse.
+Changes to shared physics affect the other copies. The map and the
+physics tag have their own undo steps. Scatter accepts a box, circle,
+volume or flag, a palette entry or a copy of the selection. One thing
+clears a brush mix. Paint pieces opens Paint.
+
 ## Tools
 
 | Key | Tool | Right pane | Click | Drag |

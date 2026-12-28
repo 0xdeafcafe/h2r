@@ -47,8 +47,8 @@ const MOVE: MethodDef = def(
 
 const TOOL: MethodDef = def(
     m::WORLD_TOOL,
-    "The World's tool in hand (docs/apps/studio/screens.md, \"The World's tools\"): with `tool` it is taken, as its button on the strip or its key does, with its options bar and its pane; the one in hand is put away first. `tool` is an id of the answer's `tools`; `turn`, `size`, `piece` and `spline` name rotate, scale, place and path. `piece` is what Place puts down at a press, `tag:<class>:<path>` as the Library names a tag, or `kind:<block>` for a new entry of a block; it takes Place when no `tool` is given. `structure` is what a press on the ground or a wall does: true picks that part of the structure, false (as a level opens) picks nothing. Without params it reads. A tool the picture draws is there from the next frame. REFUSED with the tool's own reason when it cannot be taken here (`tools` lists each with why it is `off`); INVALID_PARAMS for a tool there is none of",
-    r#"{"tool?":"string","piece?":"string","structure?":"boolean"}"#,
+    "With menu, open Perspective or Show on the next World bar. The World's tool in hand (docs/apps/studio/screens.md, \"The World's tools\"): with `tool` it is taken, as its button on the strip or its key does, with its options bar and its pane; the one in hand is put away first. `tool` is an id of the answer's `tools`; `turn`, `size`, `piece` and `spline` name rotate, scale, place and path. `piece` is what Place puts down at a press, `tag:<class>:<path>` as the Library names a tag, or `kind:<block>` for a new entry of a block; it takes Place when no `tool` is given. `structure` is what a press on the ground or a wall does: true picks that part of the structure, false (as a level opens) picks nothing. Without params it reads. A tool the picture draws is there from the next frame. REFUSED with the tool's own reason when it cannot be taken here (`tools` lists each with why it is `off`); INVALID_PARAMS for a tool there is none of",
+    r#"{"tool?":"string","piece?":"string","structure?":"boolean","menu?":"perspective|show"}"#,
     r#"{"tool":"string","piece":"string|null","structure":"boolean","tools":"[{id,key,off:string|null}]"}"#,
     r#"{"tool":"move"}"#,
 );
@@ -484,6 +484,12 @@ fn save(
 
 /// `world.tool`: the tool in hand, taken as the strip takes it.
 fn tool(app: &mut App, p: &P) -> Reply {
+    let menu = match p.opt_str("menu")? {
+        Some("perspective") => Some(world_tool::WorldViewMenu::Perspective),
+        Some("show") => Some(world_tool::WorldViewMenu::Show),
+        None => None,
+        Some(_) => return Err(err(code::INVALID_PARAMS, "Choose perspective or show")),
+    };
     let tools = crate::ui::world_tools();
     let refused = |why: String| err(code::REFUSED, why);
     let asked = p
@@ -517,6 +523,9 @@ fn tool(app: &mut App, p: &P) -> Reply {
     }
     if let Some(on) = structure {
         app.work_on_structure(on).map_err(refused)?;
+    }
+    if menu.is_some() {
+        app.world.view_menu = menu;
     }
     let tools: Vec<Value> = tools.into_iter().map(|t| json!({"id": t.id(), "key": t.key(), "off": app.world_tool_off(t)})).collect();
     Ok(json!({"tool": app.world_tool().id(), "piece": app.world.piece, "structure": app.world.structure, "tools": tools}))
