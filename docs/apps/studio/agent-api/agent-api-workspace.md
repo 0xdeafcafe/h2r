@@ -657,7 +657,7 @@ Code: `api/forge_variants.rs`.
 | Method | Kind | Does |
 |---|---|---|
 | `forge.variant.list {query?, limit?}`, `forge.variant.read {asset?}` | read | the variants of every map, and one variant's things with the fields it writes |
-| `forge.variant.set {target, field, value}` | act | a field the variant writes; one undo step |
+| `forge.variant.set {target, field, value}` | act | a field the variant writes in one undo step. For `games`, use ascending distinct engine indices, at least one of 1, 2, 3, 4, 7, 8, 9. This selects the scenery object, crate or machine and appends its game property. `forge.variant.read` returns the effective `games` array on those objects and null elsewhere |
 | `forge.variant.place {block, item, at}` or `{marker, at}` (a spawn or a goal), `forge.variant.move {target, at}`, `forge.variant.rotate {target, ypr}`, `forge.variant.delete {target}` | act | an op of the open variant; one undo step, sent to the own game in Forge |
 | `forge.variant.save {package?}` | act | the open variant as a `map-variant` item of a package |
 | `forge.mode {on?}` | act | the open scenario edited as a map variant. `on` true starts it (the open variant of that map, else a new one); false ends it with the scenario as it was and closes the Forge tab unless the variant has unsaved edits; no `on` reads `{on, variant, things}` (the open variant's name and how many things it holds). While on, a call that edits the scenario, its BSP, blocks, tags or scripts is refused `REFUSED` with `Forge mode: <reason>` |

@@ -488,7 +488,10 @@ mod tests {
         let mut h = Headless::new([480.0, 720.0], 1.0).unwrap();
         let mut app = App::new();
         let mut variant = doc("Game checks");
-        let target = Endpoint::Added(OpId(1));
+        variant.ops.clear();
+        let item = TagKey { group: "bloc".into(), path: "objects\\invented\\crate".into() };
+        let added = crate::app::forge_variants::place(&mut variant, BlockKind::Crates, item, [0.0; 3]).unwrap();
+        let target = Endpoint::Added(added.id);
         set_property(&mut variant, None, target, Property::Games(Some(GameSet::of(&[1, 2])))).unwrap();
         app.forge_variants.open = Some(Open::new("game-checks", Origin::Store, variant));
         let mut st = ForgeVariantUi::default();
