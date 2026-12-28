@@ -343,6 +343,13 @@ pub fn call(app: &mut App, method: &str, p: &P) -> Reply {
                     ),
                 ));
             }
+            // As a person's Close: with the level go the tabs of its tags, and
+            // the page they were on.
+            if t == ToolKind::Scenario && app.session.is_open() {
+                app.sync_tabs();
+                run(app, Action::CloseDoc(Doc::Map), p.bool("discard")?)?;
+                return Ok(json!({ "closed": true }));
+            }
             app.close_tool(t);
             app.sync_tabs();
             Ok(json!({ "closed": true }))

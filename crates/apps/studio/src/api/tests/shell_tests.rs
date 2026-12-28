@@ -1486,3 +1486,21 @@ fn closing_a_script_with_discard_drops_what_was_typed() {
     call(&mut api, &mut app, m::DOC_CLOSE, json!({"doc": "rules", "discard": true}));
     assert_eq!(text(&mut api, &mut app), was);
 }
+
+/// It left the page of the tag that was in front, with nothing in it.
+#[test]
+fn closing_the_level_leaves_no_page_of_its_tags() {
+    let t = tabbed::Temp::new("close-level");
+    let mut app = tabbed::app(&t.0);
+    let mut api = Api::new();
+    call(&mut api, &mut app, m::SHELL_OPEN, json!({"tag": KIT}));
+    tabbed::set(&mut app, tabbed::kit_id(), "count", json!(9));
+    assert_eq!(code_of(api.call(&mut app, m::DOC_CLOSE, json!({"doc": "map"}))), code::UNSAVED);
+    assert!(app.session.is_open());
+
+    call(&mut api, &mut app, m::DOC_CLOSE, json!({"doc": "map", "discard": true}));
+    assert!(!app.session.is_open() && app.tabs().is_empty());
+    assert_eq!(app.front_page(), crate::app::shell::Page::Link(crate::app::shell::LinkPage::Home));
+    // With no level open there is nothing to do, and it is no fault.
+    assert_eq!(call(&mut api, &mut app, m::DOC_CLOSE, json!({"doc": "map"}))["closed"], true);
+}
