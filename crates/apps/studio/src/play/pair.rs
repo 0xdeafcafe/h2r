@@ -790,6 +790,12 @@ impl GameStart {
 pub const GAME_NEVER: &str = "ick is set never to start the game: change it under Start the game in the Game menu";
 
 impl Bridge {
+    /// Whether a game is paired. `Play` publishes its state each frame with
+    /// or without one; a link being picked up again still counts.
+    pub fn has_game(&self) -> bool {
+        self.published.as_ref().is_some_and(|p| !matches!(p["state"].as_str(), Some("off" | "none" | "connecting" | "lost")))
+    }
+
     pub fn game_start(&self) -> GameStart {
         match (self.live_world, self.game_never, self.game_auto) {
             (true, ..) => GameStart::Background,

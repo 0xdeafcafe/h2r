@@ -1168,7 +1168,7 @@ pub fn frame(app: &mut App, row: &Row) -> Result<(), String> {
 /// Solos or mutes `row`: frames it, then a pick at the centre once the
 /// game has come round reads its number, and the switches go out.
 pub fn switch(app: &mut App, row: &Row, ask: Switch, now: Instant) -> Result<(), String> {
-    if app.pairing.published.is_none() {
+    if !app.pairing.has_game() {
         return Err("no game is paired: solo and mute switch the game's lights".into());
     }
     let position = row.position.ok_or("it has no place to find it by")?;

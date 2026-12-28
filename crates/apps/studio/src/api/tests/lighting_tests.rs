@@ -32,6 +32,8 @@ fn the_list_groups_the_levels_lights_and_takes_the_games_emitters() {
     let kinds: Vec<&str> = v["groups"].as_array().unwrap().iter().map(|g| g["kind"].as_str().unwrap()).collect();
     assert_eq!(kinds, ["placed", "tag", "emitter", "sun"]);
     assert_eq!(v["paired"], false);
+    app.pairing.published = Some(json!({"state": "off"}));
+    assert_eq!(call(&mut api, &mut app, m::LIGHT_LIST, json!({}))["paired"], false, "ick is up with no game");
     assert!(app.pairing.light_tools.inspect.wanted, "a read asks the game for its lights");
 
     game_on(&mut app);

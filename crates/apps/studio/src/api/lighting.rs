@@ -110,7 +110,7 @@ fn list(app: &mut App, p: &P) -> Reply {
         .collect();
     Ok(json!({
         "level": crate::app::places::here_map(app),
-        "paired": app.pairing.published.is_some(),
+        "paired": app.pairing.has_game(),
         "rows": rows,
         "groups": groups,
         "tool": app.lighting_tool.json(),
