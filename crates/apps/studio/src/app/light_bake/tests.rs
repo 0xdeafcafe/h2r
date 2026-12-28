@@ -46,6 +46,15 @@ fn the_log_reads_as_each_bsps_phases_and_outcome() {
     assert_eq!(bsps[0].line(), "BSP 0 standard: baked in 6.3 s, 52.4 MB");
 }
 
+#[test]
+fn a_first_bake_says_the_game_is_being_got_ready() {
+    let building = ["analyze: 0.0s, 18790 functions", "lift: 1.0s, 7148 lifted, 0 not lifted"];
+    assert!(getting_game_ready(building));
+    assert!(getting_game_ready(["tier: clang's background build is running (log /d/x.log); waiting for it"]));
+    assert!(!getting_game_ready(["analyze: 0.0s, 18790 functions"]));
+    assert!(!getting_game_ready(building.into_iter().chain(BAKED.lines())), "a BSP has begun");
+}
+
 /// A fake `h2` that writes its arguments to `args` and runs `body`.
 #[cfg(unix)]
 fn fake_h2(dir: &Path, body: &str) -> PathBuf {

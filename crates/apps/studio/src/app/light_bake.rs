@@ -463,6 +463,19 @@ fn bsp_of(text: &str) -> Option<(u16, &str)> {
     Some((n, &after[digits..]))
 }
 
+/// The first bake of a version gets the game ready before it bakes, which
+/// can take minutes: true while the log shows that and no BSP has begun.
+pub fn getting_game_ready<'a>(lines: impl IntoIterator<Item = &'a str>) -> bool {
+    let mut ready = false;
+    for line in lines {
+        if line.starts_with("lightmaps: ") {
+            return false;
+        }
+        ready |= line.starts_with("lift: ") || line.starts_with("tier: clang's background build is running");
+    }
+    ready
+}
+
 /// Each BSP's outcome from a bake's log lines, in the order they started
 /// (`h2 lighting lightmaps` prints "baking at" as a BSP starts, its
 /// bundle path and "phases, memory" lines, then "<status> in <s> s,
@@ -597,6 +610,8 @@ pub struct BakeStatus {
     pub done: bool,
     pub failed: bool,
     pub seconds: f64,
+    /// The game is still being built for this bake; no light has been worked out.
+    pub getting_ready: bool,
     pub bsps: Vec<BspOutcome>,
     /// Why it failed: the job's error line, else its last stderr line.
     pub error: Option<String>,
@@ -622,6 +637,7 @@ impl BakeStatus {
             "done": self.done,
             "failed": self.failed,
             "seconds": (self.seconds * 10.0).round() / 10.0,
+            "getting_ready": self.getting_ready,
             "progress": if self.done { self.state.clone() } else { self.progress() },
             "percent": self.percent(&run.ask),
             "bsps": self.bsps.iter().map(BspOutcome::json).collect::<Vec<_>>(),
@@ -654,6 +670,7 @@ impl BakeStatus {
         let finished = self.bsps.iter().filter(|b| b.state != "running").count();
         match self.bsps.iter().find(|b| b.state == "running") {
             Some(b) => format!("Baking BSP {} ({finished} done) \u{b7} {:.0} s", b.bsp, self.seconds),
+            None if self.getting_ready => format!("Getting the game ready, the first time only \u{b7} {:.0} s", self.seconds),
             None => format!("Starting the bake \u{b7} {:.0} s", self.seconds),
         }
     }
@@ -774,7 +791,8 @@ impl App {
             now_ms()
         };
         let texts = lines.iter().filter(|l| l["stream"] != "system").filter_map(|l| l["text"].as_str());
-        let mut bsps = parse_log(texts);
+        let mut bsps = parse_log(texts.clone());
+        let getting_ready = !done && getting_game_ready(texts);
         if done {
             // A BSP still "running" when the job ended was cut short.
             for b in bsps.iter_mut().filter(|b| b.state == "running") {
@@ -811,6 +829,7 @@ impl App {
             done,
             failed,
             seconds: end.saturating_sub(started) as f64 / 1000.0,
+            getting_ready,
             bsps,
             error,
             phases,

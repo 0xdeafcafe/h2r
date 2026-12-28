@@ -812,7 +812,8 @@ fn baking(ui: &Ui, app: &App, view: &mut View, map: &str, here: bool, bake: &Bak
         } else {
             live.map(|item| item.percent)
         };
-        let line = if bake.area.is_some() { "Baking light sheets" } else if live.is_some() { "Baking level" } else { "Starting the bake" };
+        let line = if bake.status.as_ref().is_some_and(|status| status.getting_ready) { "Getting the game ready, the first time only" }
+            else if bake.area.is_some() { "Baking light sheets" } else if live.is_some() { "Baking level" } else { "Starting the bake" };
         progress(ui, line, percent, &detail);
     }
 }
