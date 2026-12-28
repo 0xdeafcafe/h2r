@@ -13,19 +13,17 @@ use map::TagId;
 use scenario_edit::native_view::code::{PassCode, ProgramCode};
 
 #[cfg(feature = "native")]
-use super::rich::ViewCx;
+pub(super) use super::fx::show_fields as placeholder;
 use crate::App;
 use crate::app::shader::ShaderRead;
 use crate::app::Action;
-use crate::ui::kit::tips;
 #[cfg(feature = "native")]
-use crate::app::{NavAction, shader_override as ovr};
+use crate::app::shader_override as ovr;
 use crate::theme::{self, icon};
-#[cfg(feature = "native")]
 #[cfg(feature = "native")]
 use crate::ui::kit::button::{Button, Tone};
 #[cfg(feature = "native")]
-use tips::Bound;
+use crate::ui::kit::{dialog, feedback, menu};
 
 /// What the passes read so far are of.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -43,16 +41,6 @@ pub(crate) struct CodeUi {
     /// The game's program id typed into the Override box (16 hex digits).
     #[cfg(feature = "native")]
     program: String,
-}
-
-/// The `shader` view where only a panel shows the tag: the Material screen
-/// has the whole of it.
-#[cfg(feature = "native")]
-pub fn placeholder(ui: &Ui, _app: &App, tag: TagId, _cx: &mut ViewCx<'_, '_>, actions: &mut Vec<Action>) {
-    words::muted(ui, "A material opens in a tab of its own.");
-    if Button::new("shader-open", "Open", "Opens the material in a tab of its own").show(ui) {
-        actions.push(Action::Navigate(NavAction::Go { tag, path: None, element: None }));
-    }
 }
 
 /// What the code is, over the passes.
@@ -192,29 +180,36 @@ fn override_box(
             ui.open_popup(&confirm);
         }
     });
-    if let Some(_modal) = crate::ui::kit::dialog::auto_dialog(ui, &confirm, None) {
-        let wrap = ui.push_text_wrap_pos(ui.cursor_pos()[0] + crate::ui::kit::dialog::dialog_width(ui, 360.0));
-        words::body(ui, format!("Discard the WGSL draft for pass {}?", o.key.pass));
-        words::muted(ui, "This cannot be undone. Any override already pushed stays in the game.");
-        drop(wrap);
-        let (cancel, discard) = crate::ui::kit::bar::action_group(ui, |row| {
-            let cancel = Button::new("shader-discard-cancel", "Cancel", "Keeps the draft").key(Bound::Own("Escape"));
-            let discard = Button::new("shader-discard-ok", "Discard draft", "Throws away what was typed for this pass").tone(Tone::Danger);
-            (row.item(cancel.natural(ui), |ui| cancel.show(ui)), row.item(discard.natural(ui), |ui| discard.show(ui)))
-        });
-        if cancel || ui.is_key_pressed(dear_imgui_rs::Key::Escape) {
-            ui.close_current_popup();
-        } else if discard {
-            actions.push(Action::ShaderOverride(ovr::OverrideAction::Discard(o.key)));
-            ui.close_current_popup();
-        }
-    }
+    discard_draft(ui, &confirm, o.key, actions);
     for (p, pushed) in pushed {
         let line = format!("{}: {}", ovr::program_text(p), pushed.state.id());
         match pushed.state.why() {
             Some(why) => words::warning(ui, format!("{} {line} ({why})", icon::ALERT)),
             None => words::muted(ui, line),
         }
+    }
+}
+
+/// Only an explicit press of Discard removes a draft. The game keeps
+/// the last program it received until Revert is used.
+#[cfg(feature = "native")]
+fn discard_draft(ui: &Ui, id: &str, key: ovr::Key, actions: &mut Vec<Action>) {
+    use menu::Foot;
+
+    let mut open = true;
+    let Some(_modal) = dialog::auto_dialog(ui, id, Some(&mut open)) else { return };
+    let width = dialog::dialog_width(ui, 376.0);
+    let what = format!("The draft for pass {} will be lost. Any override already sent to the game will stay there.", key.pass);
+    feedback::explain(ui, feedback::Level::Warning, &what, width);
+    menu::rule(ui);
+    let discard = Button::new("shader-discard-ok", "Discard draft", "Removes the unsaved code for this pass").tone(Tone::Danger);
+    let cancel = Button::new("shader-discard-cancel", "Cancel", "Keeps the draft");
+    let buttons = [(Foot::Does, discard), (Foot::Leaves, cancel)];
+    if let Some(answer) = menu::dialog_foot_buttons(ui, &buttons, None, Some(Foot::Leaves)) {
+        if answer == Foot::Does {
+            actions.push(Action::ShaderOverride(ovr::OverrideAction::Discard(key)));
+        }
+        ui.close_current_popup();
     }
 }
 
@@ -257,9 +252,48 @@ fn program(ui: &Ui, id: &str, title: &str, p: &ProgramCode) {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "native"))]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_discard_removes_the_draft_and_closes_the_question() {
+        use crate::headless::{Headless, ONE_CONTEXT};
+
+        let _turn = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
+        let Ok(mut h) = Headless::new([640.0, 420.0], 1.0) else { return };
+        let key = ovr::Key { tag: TagId(42), pass: 2, implementation: 0 };
+        let mut app = App::new();
+        app.run_shader_override(ovr::OverrideAction::Edit(key, "draft".into()));
+        let mut draw = |h: &mut Headless, ask: bool| {
+            let mut actions = Vec::new();
+            h.draw(|ui| {
+                ui.window("Material").build(|| {
+                    let id = "Discard shader edits?###test-discard";
+                    if ask {
+                        ui.open_popup(id);
+                    }
+                    discard_draft(ui, id, key, &mut actions);
+                });
+            }).unwrap();
+            for action in actions {
+                app.dispatch(action);
+            }
+            app.shader_overrides.draft(&key).is_some()
+        };
+        for (button, kept) in [("###shader-discard-cancel", true), ("###shader-discard-ok", false)] {
+            assert!(draw(&mut h, true));
+            assert!(draw(&mut h, false));
+            assert!(draw(&mut h, false));
+            let at = h.scene.find(button).unwrap().1;
+            for down in [false, true, false] {
+                h.mouse(at, down);
+                draw(&mut h, false);
+            }
+            assert_eq!(draw(&mut h, false), kept);
+            assert!(h.scene.find(button).is_err());
+        }
+    }
 
     #[test]
     fn shader_push_needs_a_valid_draft_program_and_link() {
