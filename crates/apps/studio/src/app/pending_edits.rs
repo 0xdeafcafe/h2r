@@ -109,6 +109,8 @@ pub struct Draft {
 pub enum Item {
     /// The open font, by name.
     Font(String),
+    /// The cursor and button sets are one package document.
+    Controls,
     /// The game type page's script: its file (none for a starter) and
     /// title.
     Rules { path: Option<PathBuf>, title: String },
@@ -184,6 +186,7 @@ impl PendingEdit {
             Self::Draft(draft) => matches!(
                 draft.item,
                 Item::Font(_)
+                    | Item::Controls
                     | Item::Rules { .. }
                     | Item::Tab(Doc::Skulls | Doc::Campaigns | Doc::Material(_) | Doc::Sound(_))
                     | Item::Pixels { .. }
@@ -339,7 +342,7 @@ fn closes_changed_playlists(app: &App, doc: Doc) -> bool {
 }
 
 impl App {
-    /// The rows the Changes page lists above the package's
+    /// The rows the package page lists above the package's
     /// patches: every unsaved edit, the one list Quit asks about, each
     /// with its words. Review on a row goes to it ([`App::review_pending`]).
     pub fn unsaved_rows(&self) -> Vec<(PendingEdit, String)> {
@@ -472,6 +475,9 @@ impl App {
         let mut out: Vec<PendingEdit> =
             self.pixels.unsaved().map(|tag| row(format!("Picture · {tag}"), None, Item::Pixels { tag: tag.to_owned() })).collect();
         out.extend(self.font_row());
+        if self.controls.dirty() {
+            out.push(row("Cursors and buttons".into(), Some("controls".into()), Item::Controls));
+        }
         if self.vr_desk.dirty() {
             let label = format!("VR · {}", self.vr_desk.unsaved().join(", "));
             out.push(row(label, Some("engine-vr".into()), Item::Vr));
@@ -780,6 +786,7 @@ impl App {
     fn save_draft(&mut self, draft: &Draft) -> Result<(), String> {
         match &draft.item {
             Item::Font(_) => self.save_font_draft(),
+            Item::Controls => self.controls_save(),
             Item::Rules { .. } => self.game_type_save(Lens::Rules).map(|_| ()),
             Item::Tab(doc @ (Doc::Skulls | Doc::Campaigns | Doc::Material(_) | Doc::Sound(_))) => self.save_doc_edits(*doc),
             Item::Pixels { tag } => self.pixels_save_draft(tag),
@@ -866,6 +873,7 @@ impl App {
             }
             PendingEdit::Draft(Draft { item: Item::UiScreen { screen }, .. }) => self.ui_discard_screen(screen),
             PendingEdit::Draft(Draft { item: Item::Vr, .. }) => self.vr_desk.discard(),
+            PendingEdit::Draft(Draft { item: Item::Controls, .. }) => self.controls_discard(),
             // Its editor keeps it until the exit (or the other font) drops it.
             PendingEdit::Draft(_) | PendingEdit::Script(_) => {}
             // The tool starts afresh: the next map reads its own layout.
@@ -905,7 +913,7 @@ impl App {
         let Err(why) = self.review_row_go(edit) else {
             return;
         };
-        // From the Changes page, with no list held: the status
+        // From the package page, with no list held: the status
         // line says why.
         if held.is_none() {
             return self.error(format!("{}: {why}", edit.label(self)));
@@ -988,7 +996,7 @@ impl App {
                 self.anim.review = Some(*doc);
                 return Ok(());
             }
-            Item::Tab(_) | Item::Vr => {}
+            Item::Tab(_) | Item::Vr | Item::Controls => {}
             // The UI Screens tab on the screen, its first state unless it
             // is shown already.
             Item::UiScreen { screen } if screen == SHARED || screen == SENT => {

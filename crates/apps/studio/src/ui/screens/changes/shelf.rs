@@ -31,7 +31,7 @@ impl Changes {
         let label = format!("Move {} to {target}", counted(keys.len(), "change"));
         let ui = cx.ui;
         let [x, y] = ui.cursor_screen_pos();
-        bar::ground(ui, room[0], size::TOOLBAR);
+        bar::ground(ui, room[0], size::toolbar());
         bar::tools(ui, "changes-drop", room[0], size::TOOL, |end, _| match end {
             bar::End::Left => {
                 if Button::new("changes-drop-confirm", &label, "Moves these changes and records both packages in History")
@@ -49,8 +49,8 @@ impl Changes {
                 }
             }
         });
-        ui.set_cursor_screen_pos([x, y + size::TOOLBAR]);
-        [room[0], (room[1] - size::TOOLBAR).max(1.0)]
+        ui.set_cursor_screen_pos([x, y + size::toolbar()]);
+        [room[0], (room[1] - size::toolbar()).max(1.0)]
     }
 
     pub(super) fn subject(&self, cx: &mut Cx<'_, '_>, width: f32) -> Option<Ask> {
@@ -59,7 +59,7 @@ impl Changes {
         let move_to = Button::new("changes-move-to", "Move to…", "Choose another package for the selected changes")
             .icon(Icon::Package).key(Bound::Panel(MOVE)).off(picked.off());
         let out = Button::new("changes-take-out", "Take out", TAKE_OUT).icon(Icon::Delete).key(Bound::Panel(OUT)).off(picked.off());
-        let right = move_to.natural(ui) + out.natural(ui) + space::WORD;
+        let right = move_to.natural(ui) + out.natural(ui) + space::word();
         if width < right + size::TOOL {
             return self.verbs(cx);
         }

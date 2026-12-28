@@ -3,16 +3,15 @@
 //! Properties, and what the other panes say until then. Starting one is
 //! `app::model_view::blank`.
 
-use dear_imgui_rs::{Key, Ui};
+use dear_imgui_rs::Ui;
 use map::{FourCC, TagId};
 
 use super::parts::{short, words_in};
 use super::side::names_tag;
-use super::{Desk, bring, build, free};
+use super::{Desk, bring, build};
 use crate::app::model_view::blank::{Need, What};
 use crate::app::{App, kinds};
 use crate::theme;
-use crate::ui::kit::card::{Card, PICTURE_ROW};
 use crate::ui::kit::form::band;
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::row::Row;
@@ -28,7 +27,7 @@ const WIDE: f32 = 400.0;
 const LIST: &str = "##model-start-list";
 
 /// What the status bar says meanwhile.
-pub(super) const HINT: &str = "Return picks a thing of the game to start from. What it still needs is at the right.";
+pub(super) const HINT: &str = "Tab to a starting point and press Return. What it still needs is at the right.";
 pub(super) const CELL: &str = "Nothing to draw yet";
 
 #[derive(Default)]
@@ -80,28 +79,30 @@ impl Blank {
         let off = cx.app.no_model_start(tag);
         let no_file = cx.app.mesh_refusal(tag);
         let no_build = no_file.as_deref().or(build::REFUSAL);
-        let cards = [
-            ("model-start-game", Icon::Vehicle, "Start from one in the game", "Its parts, looks, bones and damage", "Opens a list of what is on this level, to take the model of one", off.as_deref()),
+        let missing = crate::app::model_view::blank::NO_MODEL_MAKER;
+        let starts = [
+            ("model-start-game", Icon::Vehicle, "Start from one in the game", "Level", "Opens a list of what is on this level, to take the model of one", off.as_deref()),
             ("model-start-file", Icon::Download, "Bring in a model", "GLB, glTF or OBJ", "Asks for a file, and shows its size and what is changed in it before it is taken", no_file.as_deref()),
-            ("model-start-build", Icon::Crate, "Build it here", "Pieces of the game's models, or drawn", "Puts parts of the game's own models together, and outlines you draw and pull up, then goes to Shape", no_build),
+            ("model-start-build", Icon::Crate, "Build it here", "Pieces or outlines", "Puts parts of the game's own models together, and outlines you draw and pull up, then goes to Shape", no_build),
+            ("model-start-words", Icon::Picture, "From words or a picture", "No generator", missing, Some(missing)),
         ];
         let wide = WIDE.min(w - 2.0 * space::WORD).max(1.0);
-        let step = PICTURE_ROW + space::ICON;
-        let tall = size::ROW + space::WORD + step * cards.len() as f32;
+        let step = size::row();
+        let tall = size::ROW + space::WORD + step * starts.len() as f32;
         let left = (x + (w - wide) * 0.5).round();
         let mut at = (y + ((h - tall) * 0.5).max(space::WORD)).round();
         let head = format!("What does the {} look like?", called(cx.app, tag));
         touch::text(ui, &theme::paint(), left, at, size::ROW, wide, t::TEXT, &head);
         at += size::ROW + space::WORD;
-        let enter = cx.focused && free(ui) && ui.is_key_pressed(Key::Enter);
-        for (n, (id, icon, name, note, does, off)) in cards.into_iter().enumerate() {
+        for (id, icon, name, note, does, off) in starts {
             ui.set_cursor_screen_pos([left, at]);
-            let card = Card { id, tip: Tip::new(name, does), note, picture: None, icon, selected: n == 0, off };
-            if (card.row(ui, wide).clicked || (enter && n == 0)) && off.is_none() {
+            let row = Row::new(id, name).icon(icon).list().note(note).does(does).off(off);
+            if row.show_width(ui, wide).clicked && off.is_none() {
                 match id {
                     "model-start-file" => bring::begin(cx, desk, tag),
                     "model-start-build" => self.build.begin(cx, desk, tag),
-                    _ => self.pick.open(ui, LIST),
+                    "model-start-game" => self.pick.open(ui, LIST),
+                    _ => continue,
                 }
             }
             at += step;

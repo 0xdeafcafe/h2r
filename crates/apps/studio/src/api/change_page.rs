@@ -1,6 +1,6 @@
 //! `change.page` and `change.disc` (docs/apps/studio/agent-api/agent-api-workspace.md,
-//! "Changes"), routed from `api/changes.rs`: what a package's page and the
-//! Changes page show and have picked, read and set, and a package against the
+//! "Changes"), routed from `api/changes.rs`: what a package page and its
+//! saved entries show and have picked, read and set, and a package against the
 //! disc, level by level.
 use serde_json::{Value, json};
 use studio_proto::{code, method as m};
@@ -76,7 +76,6 @@ fn timeline(app: &mut App, p: &P) -> Reply {
 
 /// `change.page {package?, view?, list?, find?, by?, pick?, thing?, entry?, comparison?}`.
 fn page(app: &mut App, p: &P) -> Reply {
-    app.changes_follow();
     // Everything given is read before anything is set.
     let view = p.opt_str("view")?.map(|w| View::parse(w).ok_or_else(|| bad(format!("view {w:?}: changes, history, levels, files or sharing")))).transpose()?;
     let comparison = comparison(p)?;
@@ -141,6 +140,9 @@ fn page(app: &mut App, p: &P) -> Reply {
     }
     let comparison = comparison_name(app.past.page.way);
     let pkg = app.changes_package();
+    if view == Some(View::History) || p.opt_str("entry")?.is_some_and(|id| !id.is_empty()) {
+        app.open_package_saves(&pkg);
+    }
     let shown = held.found(&app.changes_page.find);
     let rows = |app: &App, s: &Saved| {
         json!({

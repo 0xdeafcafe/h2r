@@ -45,6 +45,7 @@ pub struct GameSetup {
     pub(super) sums: Sums,
     /// What the list of game types is found by, and which of it is picked.
     pub content_query: String,
+    pub(crate) objects: game_content::ObjectSelection,
     pub content_origin: Option<game_content::Origin>,
     pub content_selected: Option<String>,
     /// Its rows, and what the packages were when they were read
@@ -57,6 +58,8 @@ pub struct GameSetup {
 pub enum SetupAction {
     Skulls(SkullsEdit),
     Campaign(CampaignEdit),
+    /// Start a separate copy of the current set.
+    DuplicateSkulls,
     /// Open a skull set or a campaign saved in a package.
     OpenSkulls { package: String, path: String },
     OpenCampaign { package: String, path: String },
@@ -97,6 +100,7 @@ impl App {
         let done = match action {
             SetupAction::Skulls(SkullsEdit::New) => self.skulls_replace(Replace::New),
             SetupAction::Campaign(CampaignEdit::New) => self.campaign_replace(Replace::New),
+            SetupAction::DuplicateSkulls => self.skulls_replace(Replace::DuplicateSkulls),
             SetupAction::Skulls(edit) => self.game_setup.skulls.apply(edit),
             SetupAction::Campaign(edit) => self.game_setup.campaign.apply(edit),
             SetupAction::OpenSkulls { package, path } => self.skulls_replace(Replace::Open { package, path }),
@@ -117,6 +121,7 @@ impl App {
             SetupAction::OpenMode(mode) => self.open_map_mode(mode),
             SetupAction::Playtest(mode) => self.playtest_map_mode(mode).map(|said| self.info(said)),
             SetupAction::ContentOrigin(origin) => {
+                self.game_setup.objects.show = Some(false);
                 self.game_setup.content_origin = origin;
                 Ok(())
             }

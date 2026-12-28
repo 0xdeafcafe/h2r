@@ -45,6 +45,12 @@ impl App {
             && doc.read.as_ref()?["editable"] == true).then_some(id)
     }
 
+    /// Opens the page for the package that gets new saves.
+    pub(crate) fn open_working_package(&mut self) {
+        let id = self.working_summary().id;
+        self.open_package_document(&id);
+    }
+
     pub(in crate::app) fn open_package_document(&mut self, id: &str) {
         if !valid_slug(id) {
             return self.error(format!("invalid package id {id:?}"));
@@ -69,7 +75,17 @@ impl App {
         let store = Some(self.tags_root());
         #[cfg(not(feature = "native"))]
         let store: Option<std::path::PathBuf> = None;
-        read_with(&self.data_root(), id, store.as_deref())
+        let data = self.data_root();
+        if id == crate::app::patch_store::SCRATCH
+            && !hostfs::exists(data.join(::workspace::PACKAGES_DIR).join(id)).unwrap_or(true)
+        {
+            return Ok(json!({
+                "id": id, "editable": true, "on": self.working_summary().on, "target": self.working_summary().id == id,
+                "package": {"name": crate::app::patch_store::SCRATCH_LABEL},
+                "items": [], "problems": [],
+            }));
+        }
+        read_with(&data, id, store.as_deref())
     }
 
     /// Package `id` as its page shows it; none for one that is not there.

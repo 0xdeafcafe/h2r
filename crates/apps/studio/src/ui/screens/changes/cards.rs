@@ -1,8 +1,6 @@
-//! What the package changes, as cards: one for each thing, with its picture,
-//! under the sort of thing it is. Before and after of the one in front stand
-//! in a pane of their own ([`super::compare`]).
+//! One card per changed thing in the package shelf. The document compares the selection.
 
-use std::collections::{BTreeSet, HashSet};
+use std::collections::BTreeSet;
 
 use dear_imgui_rs::{Key as K, MouseButton, Ui};
 
@@ -14,7 +12,7 @@ use crate::app::changes_rows::RowKey;
 use crate::app::changes_view::Held;
 use crate::app::past::{Hold, Kind};
 use crate::ui::kit::card::Shot;
-use crate::ui::kit::{form, tabs};
+use crate::ui::kit::tabs;
 use crate::ui::kit::field::Combo;
 use crate::ui::kit::menu;
 use crate::ui::kit::tips::Tip;
@@ -27,7 +25,6 @@ use crate::ui::shell::Cx;
 
 /// A card, and the room between two of them.
 const CARD: f32 = 136.0;
-const GAP: f32 = space::WORD;
 /// Before the key of an uploaded picture.
 const FACES: &str = "changes-face/";
 
@@ -45,9 +42,6 @@ pub(super) struct Cards {
     of: Option<Of>,
     /// The things that show, by their place in the package.
     groups: Vec<(Kind, Vec<usize>)>,
-    shut: HashSet<Kind>,
-    /// The package document has one continuous shelf, filtered by kind.
-    shelf: bool,
     kind: Option<Kind>,
     unsaved_shut: bool,
     ring: Ring,
@@ -106,8 +100,7 @@ fn groups(things: &[std::sync::Arc<Hold>], held: &Held, find: &str) -> Vec<(Kind
 }
 
 impl Cards {
-    pub(super) fn read(&mut self, cx: &mut Cx<'_, '_>, shelf: bool) {
-        self.shelf = shelf;
+    pub(super) fn read(&mut self, cx: &mut Cx<'_, '_>) {
         cx.app.holds_follow();
         let front = cx.app.changes_front().map(|n| cx.app.past.holds.things()[n].thing.id.clone());
         let seen = std::mem::take(&mut self.seen);
@@ -162,9 +155,9 @@ impl Cards {
         }
     }
 
-    /// The things of the groups that are open, in their order.
+    /// The visible things in shelf order.
     fn open(&self) -> Vec<usize> {
-        self.groups.iter().filter(|(kind, _)| self.kind.is_none_or(|k| k == *kind) && !self.shut.contains(kind)).flat_map(|(_, all)| all.iter().copied()).collect()
+        self.groups.iter().filter(|(kind, _)| self.kind.is_none_or(|k| k == *kind)).flat_map(|(_, all)| all.iter().copied()).collect()
     }
 
     pub(super) fn count(&self) -> usize {
@@ -179,7 +172,7 @@ impl Cards {
         all.filter(|k| seen.insert(*k)).cloned().collect()
     }
 
-    /// Bring the one in front in sight, its group open for it.
+    /// Bring the selected card into sight.
     pub(super) fn go(&mut self) {
         self.go = true;
     }
@@ -200,20 +193,12 @@ impl Cards {
     }
 
     /// The card `down` rows from that of `front`, as near under it as there
-    /// is one. A group begins a row of its own.
+    /// is one. On a single row the arrows move one at a time.
     fn under(&self, front: Option<usize>, down: isize) -> Option<usize> {
-        if self.shelf {
-            let open = self.open();
-            let Some(i) = front.and_then(|n| open.iter().position(|v| *v == n)) else { return open.first().copied() };
-            let stride = if open.len() <= self.across { 1 } else { self.across.max(1) };
-            return open.get(i.saturating_add_signed(down * stride as isize).min(open.len() - 1)).copied();
-        }
-        let open = self.groups.iter().filter(|(kind, _)| !self.shut.contains(kind));
-        let rows: Vec<&[usize]> = open.flat_map(|(_, all)| all.chunks(self.across.max(1))).collect();
-        let at = front.and_then(|n| rows.iter().enumerate().find_map(|(row, cards)| Some((row, cards.iter().position(|c| *c == n)?))));
-        let Some((row, along)) = at else { return rows.first()?.first().copied() };
-        let cards = rows[row.saturating_add_signed(down).min(rows.len() - 1)];
-        cards.get(along.min(cards.len() - 1)).copied()
+        let open = self.open();
+        let Some(i) = front.and_then(|n| open.iter().position(|v| *v == n)) else { return open.first().copied() };
+        let stride = if open.len() <= self.across { 1 } else { self.across.max(1) };
+        open.get(i.saturating_add_signed(down * stride as isize).min(open.len() - 1)).copied()
     }
 
     /// Pick the changes of thing `n`: alone, up to it, or as well.
@@ -236,29 +221,13 @@ impl Cards {
             return rows::nothing(cx, pack, room);
         }
         let front = cx.app.changes_front();
-        if self.go
-            && let Some((kind, _)) = self.groups.iter().find(|(_, all)| front.is_some_and(|n| all.contains(&n)))
-        {
-            self.shut.remove(kind);
-        }
         let held = cx.app.changes_held();
-        let groups = if self.shelf { Vec::new() } else { self.groups.clone() };
+        let all = self.open();
         let mut ask = None;
         scroll(ui, "##changes-cards", room, || {
             ask = rows::unsaved_band(ui, &unsaved, &mut self.unsaved_shut);
             let sight = Sight::of(ui);
-            if self.shelf {
-                ask = self.grid(cx, pictures, &held, &self.open(), front, sight).or(ask.take());
-            }
-            for (kind, all) in &groups {
-                let mut open = !self.shut.contains(kind);
-                if form::band(ui, &format!("changes-kind-{}", heading(*kind)), heading(*kind), &all.len().to_string(), &mut open) {
-                    if open { self.shut.remove(kind) } else { self.shut.insert(*kind) };
-                }
-                if open {
-                    ask = self.grid(cx, pictures, &held, all, front, sight).or(ask.take());
-                }
-            }
+            ask = self.grid(cx, pictures, &held, &all, front, sight).or(ask.take());
         });
         self.go = false;
         ask
@@ -268,11 +237,12 @@ impl Cards {
         let ui = cx.ui;
         let [x, y] = ui.cursor_screen_pos();
         let tall = Shot::pick_height(CARD);
-        self.across = (((ui.content_region_avail()[0] - GAP) / (CARD + GAP)) as usize).max(1);
+        let gap = space::word();
+        self.across = (((ui.content_region_avail()[0] - gap) / (CARD + gap)) as usize).max(1);
         let mut ask = None;
         for (at, n) in all.iter().enumerate() {
             let cell = [(at % self.across) as f32, (at / self.across) as f32];
-            ui.set_cursor_screen_pos([x + GAP + cell[0] * (CARD + GAP), y + GAP + cell[1] * (tall + GAP)]);
+            ui.set_cursor_screen_pos([x + gap + cell[0] * (CARD + gap), y + gap + cell[1] * (tall + gap)]);
             if self.go && front == Some(*n) {
                 sight.bring(ui, tall);
             }
@@ -281,7 +251,7 @@ impl Cards {
                 ask = self.card(cx, pictures, held, *n).or(ask);
             }
         }
-        end_at(ui, [x, y + GAP + all.len().div_ceil(self.across) as f32 * (tall + GAP)]);
+        end_at(ui, [x, y + gap + all.len().div_ceil(self.across) as f32 * (tall + gap)]);
         ask
     }
 
@@ -355,10 +325,10 @@ mod tests {
         let mut cards = Cards { groups: shown(""), ..Cards::default() };
         assert_eq!((cards.count(), cards.open()), (4, vec![1, 3, 2, 0]));
         cards.across = 5;
-        assert_eq!((cards.under(Some(3), 1), cards.under(Some(2), -1), cards.under(None, 1)), (Some(2), Some(1), Some(1)), "a row at a time");
+        assert_eq!((cards.under(Some(3), 1), cards.under(Some(2), -1), cards.under(None, 1)), (Some(2), Some(3), Some(1)), "one card at a time on a single row");
         assert_eq!((cards.under(Some(0), 1), cards.under(Some(2), 1)), (Some(0), Some(0)));
-        cards.shut.insert(Kind::Level);
-        assert_eq!((cards.count(), cards.open()), (4, vec![2, 0]), "the arrows pass what is folded");
+        cards.kind = Some(Kind::Texture);
+        assert_eq!((cards.count(), cards.open()), (4, vec![2]), "the arrows stay in the selected kind");
         assert_eq!(note(&held, &things[0]), "Game type script, lockout");
     }
 

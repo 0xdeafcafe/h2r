@@ -9,6 +9,8 @@
 //! API's are.
 
 mod about;
+#[cfg(feature = "native")]
+mod repository;
 mod beside;
 #[cfg(not(feature = "native"))]
 mod browser;
@@ -74,6 +76,8 @@ pub(in crate::ui) struct Package {
     changes: Changes,
     cards: items::Cards,
     about: about::About,
+    #[cfg(feature = "native")]
+    repository: repository::Repository,
     #[cfg(feature = "native")]
     notes: notes::Notes,
     send: send::Send,
@@ -227,6 +231,13 @@ impl Screen for Package {
             return;
         };
         let id = read["id"].as_str().unwrap_or_default();
+        #[cfg(feature = "native")]
+        {
+            if let Some(folder) = self.about.repository.take() {
+                self.repository.open(cx.app, &folder);
+            }
+            self.repository.draw(cx);
+        }
         self.keys(cx, &read);
         let last = self.check.take();
         self.check = (read["editable"] == true).then(|| share::shown(cx.app, id, last));

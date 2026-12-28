@@ -151,7 +151,7 @@ impl Packages {
             })?;
             return ask;
         }
-        let mut ask = self.ring.came(&hit.at, &id).then(|| Ask::Show(pack.id.clone()));
+        let mut ask = self.ring.came(&hit.at, &id).then(|| Ask::Page(pack.id.clone()));
         if hit.trail {
             ask = Some(Ask::Switch(pack.id.clone(), !pack.on));
         } else if hit.opened {
@@ -166,7 +166,7 @@ impl Packages {
     /// The package `by` places on from the one shown.
     pub(super) fn step(&self, packs: &[Pack], shown: &str, by: isize) -> Option<Ask> {
         let ids: Vec<&str> = packs.iter().filter(|p| p.local).chain(packs.iter().filter(|p| !p.local)).map(|p| p.id.as_str()).collect();
-        beside(&ids, Some(&shown), by).filter(|id| **id != shown).map(|id| Ask::Show((*id).to_owned()))
+        beside(&ids, Some(&shown), by).filter(|id| **id != shown).map(|id| Ask::Page((*id).to_owned()))
     }
 }
 

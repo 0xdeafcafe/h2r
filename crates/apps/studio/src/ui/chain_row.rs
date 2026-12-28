@@ -75,8 +75,7 @@ pub(super) fn maps_popup(
                 }
             } else if let Some(progress) = app.opening_source() {
                 crate::ui::kit::words::readout(ui, &format!("Opening {} · {}", progress.label, progress.stage), None);
-                let cancel = crate::ui::kit::button::ghost(ui, "Cancel", "here-source-cancel");
-                if tips::told(ui, cancel, crate::app::activity::CANCEL_SOURCE) {
+                if tips::told(ui, crate::ui::kit::button::ghost(ui, "Cancel", "here-source-cancel"), crate::app::activity::CANCEL_SOURCE) {
                     app.cancel_source_open();
                 }
                 return None;

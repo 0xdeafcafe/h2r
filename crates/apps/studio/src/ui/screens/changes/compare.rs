@@ -89,8 +89,8 @@ impl Compare {
             Some("Reading the texture comparison…")
         };
         let [x, y] = ui.cursor_screen_pos();
-        let [w, h] = [(cx.room[0] - 2.0 * space::EDGE).max(1.0), cx.room[1]];
-        ui.set_cursor_screen_pos([x + space::EDGE, y]);
+        let [w, h] = [(cx.room[0] - 2.0 * space::edge()).max(1.0), cx.room[1]];
+        ui.set_cursor_screen_pos([x + space::edge(), y]);
         let page = &mut cx.app.past.page;
         let switch = if is_texture { model::View::width(ui) } else { 0.0 };
         bar::tools(ui, "changes-ways", w, switch, |end, _| match end {
@@ -99,7 +99,7 @@ impl Compare {
             bar::End::Right if is_texture => self.view.switch(ui, off),
             bar::End::Right => {}
         });
-        let mut at = [x + space::EDGE, y + size::TOOLBAR];
+        let mut at = [x + space::edge(), y + size::toolbar()];
         let mut off = off;
         let mut drawn = None;
         if self.view.model(off)
@@ -122,7 +122,7 @@ impl Compare {
             feedback::message(ui, feedback::Level::Info, note, w);
             at[1] += size::row();
         }
-        let room = [w, (y + h - at[1] - space::EDGE).max(1.0)];
+        let room = [w, (y + h - at[1] - space::edge()).max(1.0)];
         if drawn.is_none() && !has_picture(&thing) {
             if is_texture && thing.values.is_empty() {
                 ui.set_cursor_screen_pos(at);
@@ -145,8 +145,8 @@ impl Compare {
             cx.app.error(why);
         }
         if aside {
-            let left = picture[0] + 2.0 * space::EDGE;
-            self.values(cx, &thing, [at[0] + left, y], [w - left, h - space::EDGE]);
+            let left = picture[0] + 2.0 * space::edge();
+            self.values(cx, &thing, [at[0] + left, y], [w - left, h - space::edge()]);
         } else if under > 0.0 {
             self.values(cx, &thing, [at[0], at[1] + picture[1]], [w, under]);
         }

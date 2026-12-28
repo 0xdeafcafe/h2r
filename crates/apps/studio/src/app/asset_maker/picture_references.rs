@@ -759,6 +759,14 @@ impl App {
             .filter(|d| d.run == Some(id))
             .ok_or("The draft changed. Make it again")?
             .clone();
+        if let Some(target) = draft.control {
+            let output = run.outputs.first().ok_or("No picture to keep")?;
+            let png = read_reference(&output.path).map_err(|_| "Could not read the finished picture")?;
+            target.keep(self, &png)?;
+            let kept = json!({"control": target.label()});
+            self.maker.pictures[index].kept = Some(kept.clone());
+            return Ok(kept);
+        }
         let mut outputs = run.outputs.clone();
         let provenance = run.provenance.clone();
         if (map_target(draft.target.as_ref()) || draft.map_only)

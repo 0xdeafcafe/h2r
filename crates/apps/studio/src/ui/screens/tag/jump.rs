@@ -4,7 +4,7 @@
 
 use std::collections::BTreeSet;
 
-use dear_imgui_rs::{Key, ListClipper, Ui};
+use dear_imgui_rs::{ListClipper, Ui};
 use map::TagId;
 
 use crate::app::{Action, App};
@@ -13,9 +13,7 @@ use crate::ui::kit::feedback;
 use crate::ui::kit::field::search;
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::row::Row;
-use crate::ui::kit::tips::Tip;
-use crate::ui::kit::tokens::{size, space};
-use crate::ui::kit::touch::{end_at, scroll};
+use crate::ui::kit::tokens::size;
 use crate::ui::tags::{TagsUi, go_to, outline};
 
 /// A place in the tag.
@@ -63,45 +61,34 @@ pub(super) fn draw(ui: &Ui, app: &mut App, st: &mut TagsUi, id: TagId, actions: 
     }
     let Jump { open, query, on, spots } = &mut st.jump;
     let mut go = None;
-    crate::ui::kit::dialog::dialog(ui, "Jump to###tag-jump", open, [440.0, 360.0], [680.0, 520.0], || {
-        let [w, _] = ui.content_region_avail();
-        if ui.is_window_appearing() {
-            ui.set_keyboard_focus_here();
-        }
-        let tip = Tip::new("Jump to", "Finds a section or a field by its name, its list or its path");
-        if search(ui, "jump-filter", tip, "Section, field or path", query, w) {
-            *on = 0;
-        }
-        let [x, y] = ui.cursor_screen_pos();
-        end_at(ui, [x, y + space::ICON]);
-        let hits: Vec<&Spot> = spots.iter().filter(|s| fits(s, query)).collect();
-        let room = ui.content_region_avail();
-        if hits.is_empty() {
-            feedback::empty(ui, "tag-jump-none", Icon::Search, "No section or field with those words", "", None, room);
-            return false;
-        }
-        let step = i32::from(ui.is_key_pressed(Key::DownArrow)) - i32::from(ui.is_key_pressed(Key::UpArrow));
-        *on = on.saturating_add_signed(step as isize).min(hits.len() - 1);
-        if ui.is_key_pressed(Key::Enter) {
-            go = Some(hits[*on].path.clone());
-        }
-        scroll(ui, "##jump-list", room, || {
-            let mut rows = ListClipper::new(hits.len()).items_height(size::ROW).begin(ui);
-            rows.include_item_by_index(*on);
-            for i in rows.iter() {
-                let spot = hits[i];
-                let note = if spot.section { "Section" } else { "" };
-                let id = format!("jump-{i}");
-                let hit = Row::new(&id, &spot.words).of(&spot.of).note(note).list().does("Goes there").selected(*on == i, true).show(ui);
-                if hit.clicked || hit.opened {
-                    go = Some(spot.path.clone());
-                }
-                if *on == i && step != 0 {
-                    ui.set_scroll_here_y(0.5);
-                }
+    crate::ui::kit::dialog::Dialog::new("Jump to###tag-jump").lead("Go to a section or field in this tag.").show(ui, open, |d| {
+        let path = d.body(|| {
+            if d.search("jump-filter", "Section, field or path", query) {
+                *on = 0;
             }
+            let hits: Vec<&Spot> = spots.iter().filter(|s| fits(s, query)).collect();
+            if hits.is_empty() {
+                feedback::empty(ui, "tag-jump-none", Icon::Search, "No section or field with those words", "", None, [d.width(), size::dialog_row()]);
+                return None;
+            }
+            *on = d.step(*on, hits.len());
+            d.list("##jump-list", hits.len(), false, || {
+                let mut rows = ListClipper::new(hits.len()).items_height(size::dialog_row()).begin(ui);
+                rows.include_item_by_index(*on);
+                for i in rows.iter() {
+                    let spot = hits[i];
+                    let note = if spot.section { "Section" } else { "" };
+                    let id = format!("jump-{i}");
+                    if d.pick(Row::new(&id, &spot.words).of(&spot.of).note(note).does("Goes there"), *on == i) {
+                        *on = i;
+                    }
+                }
+            });
+            Some(hits[*on].path.clone())
         });
-        go.is_some()
+        let answer = d.action("tag-jump", "Go", false, path.is_none().then_some("Find a section or field first"));
+        if answer == Some(true) { go = path; }
+        answer.is_some()
     });
     if !st.jump.open {
         st.jump.spots.clear();

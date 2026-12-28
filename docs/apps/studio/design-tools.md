@@ -32,8 +32,7 @@ Use `button::action_off` for a disabled command with a reason.
 | `kit::pane::window::inset` | A column of controls with one inset on all sides | Motion skeleton, pose and tracks, History, command preview |
 | `kit::pane::window::beside` and `panel_body` | A scrolling control column or body below pinned tools. Both keep the pane inset and room for four lines of content | Jobs, Review, Playlists |
 | `kit::pane::window::fixed` | A flush canvas or a scrolling region inside a padded column | Motion viewport, skeleton rows |
-| `dialog::dialog` | A picker or confirmation with a pinned title and a scrolling body | sky presets, restore changes |
-| `dialog::auto_dialog` | A form that sizes to its contents and manages its own edits and close logic. It stays centred as its contents and the work area change. A form that can outgrow a short window scrolls its body and keeps its footer and blocking reason in view | Edit target, new map, field pickers, lightmaps |
+| `kit::dialog::Dialog` | A [modal](component-kit.md#dialog-commands) with a fixed head and foot, scrolling body and shared keys | pickers, questions, forms, progress and previews |
 | `form::layout::field_column` and `field_row` | Measure labels and units together. Stack the value underneath if it would be narrower than 120 pt. A data view uses `section_column` ([Data views](design-standards.md#data-views)) | Exposure, Play setup |
 | `bar::action_group` | Wrap before an item crosses the edge. Use the button methods for commands and `item` for a measured chip, menu or switch. Pass its width without the gap | Key tools, Forge, Game setup, command preview |
 | `row::list_row` and `ListRow` | Give a choice one full-width hit area, its label `row_inset` (the control inset, 8) in from the fill on every state and on the row's centre line. Use `keep_open` for a picker with a separate Apply step | History, Play setup, Physics, Forge |
@@ -62,30 +61,18 @@ Give each control area one inset. A pane supplies it even when the host
 strip has zero padding. Draw the first heading or button directly at the
 content origin. Use a flush pane for a nested list that shares those edges.
 
-Picker dialogs open centred in the work area with 16 pt clear on each
-side. Centre the 15 pt semibold title and close button in a 56 pt head.
-The title and body start 12 pt in. The body uses comfortable controls,
-8 pt of vertical padding and the same square bevel as a pane.
+Use the [dialog parts](component-kit.md#dialog-commands) for centre
+placement, a lead line, the search and results, fields and actions.
+The builder fits the width to the work area. A clipped list uses the
+same pitch as its rows. Fields show their errors directly underneath.
 
-The body scrolls under the header on small screens. Escape and the close
-button dismiss the dialog without applying a choice.
+An unsaved changes prompt puts **Save**, **Discard** and **Cancel** in
+that order. The save label can name the action, such as **Save and close**.
+Return saves. Escape and the close button cancel. The discard action has
+a red outline.
 
-Use `dialog::dialog_width` to fit inputs and lists before a form's first
-layout. Give the field picker and its list clipper the same row pitch.
-When a picker opens inside a form, Escape dismisses just the picker.
-
-Unsaved changes and the edit target require an explicit answer. Both
-keep Cancel and Escape and omit the title bar close button.
-
-Every unsaved-changes prompt (a tool's own, the pending-edits list, Skulls and
-Campaigns' New and Open) puts its buttons in one order: Cancel, Discard,
-then the save. Enter alone runs the save, outside a text field, and the
-save button carries the focus ring so the key's target shows
-(`popup_anchor::enter_pressed`, `kit::focus::enter_ring`). Over one row the list's
-save names the action ("Save and close").
-
-While a new map builds, the dialog disables Cancel and stays open until the job ends.
-Closing the lightmap queue leaves its jobs running.
+A new map can build in the background. Closing the lightmap queue also
+leaves its jobs running.
 
 The kit's bar, form, row and pane checks cover
 wrapping, label widths, pane edges, row pitch and the data-view layouts. Use `shell.capture` at 1024 × 700 and
@@ -232,7 +219,7 @@ See [The form](editor-tags.md#the-form) for element controls.
 | A colour | A swatch that opens its picker | `swatch` |
 | A choice that changes the look | Tiles that show it | `thumbnail_grid` |
 | The last operation's options | A head naming it over its values, shown only while there is one | `last_op_head` |
-| One of many like things (a BSP's clusters) | A grid of cells: its short name over a 4 pt bar of its size against the biggest, a caption over the grid naming what the bars measure, the cells spread evenly over their rows so none is stranded alone. Click goes there, hover shows it in the World | `size_cell`, `size_share` |
+| A BSP’s clusters | One row per cluster with its face count. Hover outlines it in the World. Click frames it and double-click edits it. | `ui/areas/cells.rs`, `Row` |
 | A kind or state | A filled badge: glyph and one word, for a selection or an exceptional state | `mark_badge` |
 | A type or source in a header | An outlined caption chip, as the write chip is outlined. On a line of controls it centres on their text line | `feedback::badge::badge` |
 

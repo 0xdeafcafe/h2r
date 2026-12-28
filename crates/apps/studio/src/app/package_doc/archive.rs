@@ -184,7 +184,7 @@ fn holds(dir: &Path) -> std::io::Result<BTreeMap<String, Vec<u8>>> {
     fn walk(root: &Path, dir: &Path, out: &mut BTreeMap<String, Vec<u8>>) -> std::io::Result<()> {
         for e in fs::read_dir(dir)? {
             let path = e?.path();
-            let rel = path.strip_prefix(root).unwrap_or(&path).to_string_lossy().replace('\\', "/");
+            let rel = hostfs::slash_path(path.strip_prefix(root).unwrap_or(&path));
             if path.fs_is_dir() {
                 if rel != journal::BLOBS && rel != ".git" {
                     walk(root, &path, out)?;

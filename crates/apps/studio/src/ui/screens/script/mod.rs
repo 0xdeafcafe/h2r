@@ -7,6 +7,8 @@
 #[cfg(feature = "native")]
 mod ask;
 mod builtins;
+mod calls;
+mod running;
 mod foot;
 mod list;
 mod new;
@@ -176,6 +178,8 @@ pub(super) struct Scripts {
     list: list::List,
     text: text::Text,
     about: side::About,
+    calls: calls::Calls,
+    running: running::Running,
     builtins: builtins::Builtins,
     game: foot::Game,
     recordings: recordings::Recordings,
@@ -265,7 +269,7 @@ impl Scripts {
         let ui = cx.ui;
         let any = has_any(cx.app);
         let unread = any.is_err().then_some("The level's scripts could not be read");
-        if Tool::new("script-new", Icon::New, "New", "Starts a script, or a value scripts share").off(unread).show(ui) {
+        if Tool::new("script-new", Icon::Add, "Add script", "Starts a script, or a value scripts share").off(unread).show(ui) {
             self.new.open();
         }
         bar::gap(ui);
@@ -320,7 +324,7 @@ impl Scripts {
         bar::next(ui);
         let off = cx.app.can_apply_script_to_test().err();
         let off = if cfg!(feature = "native") { none.or(off) } else { off };
-        let pressed = Tool::new("script-test", Icon::Play, "Put it in the test", "Saves it to the level and loads the level again in the running test").off(off).show(ui);
+        let pressed = Tool::new("script-test", Icon::Play, "Put in test", "Saves it to the level and loads the level again in the running test").off(off).show(ui);
         #[cfg(feature = "native")]
         if pressed {
             send(cx.app, cx.actions, Send::Test);
@@ -331,7 +335,7 @@ impl Scripts {
 }
 
 fn save(off: Option<&str>) -> Button<'_> {
-    Button::new("script-save", "Save to the level", SAVES)
+    Button::new("script-save", "Compile into level", SAVES)
         .tone(Tone::Primary)
         .beside_field()
         .off(off)
@@ -353,6 +357,7 @@ impl Screen for Scripts {
         }
         let (ui, room, fonts) = (cx.ui, cx.room, cx.studio.fonts());
         interact::panel(ui, interact::Panel::Scripts);
+        interact::offer_keys(ui, crate::app::shortcuts::Context::LevelScripts, |_, run| matches!(run, crate::app::shortcuts::Run::Panel));
         if let Ok(l) = cx.app.scripts_loaded() {
             self.keep(cx.app, l);
         }
@@ -390,16 +395,18 @@ impl Screen for Scripts {
         let mut all = Vec::new();
         if any == Ok(true) {
             all.push(Pane::new("scripts", "Scripts", Icon::Script, Place::Left));
+            all.push(Pane::new("running", "In the game", Icon::Play, Place::Right));
             all.push(Pane::new("about", "Properties", Icon::Info, Place::Right));
         }
         if any.is_ok() {
             all.push(Pane::new("builtins", "Functions", Icon::Reference, Place::Right));
         }
         if any == Ok(true) {
+            all.push(Pane::new("calls", "Calls", Icon::Link, Place::Foot));
             all.push(Pane::new("problems", "Problems", Icon::Warning, Place::Foot));
         }
         if any.is_ok() {
-            all.push(Pane::new("game", "In the game", Icon::Console, Place::Foot));
+            all.push(Pane::new("game", "Expression", Icon::Console, Place::Foot));
         }
         if app.recordings_loaded().is_ok_and(|rows| !rows.is_empty()) {
             all.push(Pane::new("recordings", "Recordings", Icon::Record, Place::Foot));
@@ -414,8 +421,8 @@ impl Screen for Scripts {
     fn starts_on(&self, place: Place) -> Option<&'static str> {
         match place {
             Place::Left => Some("scripts"),
-            Place::Right => Some("about"),
-            Place::Foot => Some("problems"),
+            Place::Right => Some("running"),
+            Place::Foot => Some("calls"),
             _ => None,
         }
     }
@@ -436,6 +443,8 @@ impl Screen for Scripts {
         cx.app.sync_scripts();
         match id {
             "scripts" => self.list.draw(cx),
+            "running" => self.running.draw(cx),
+            "calls" => self.calls.draw(cx),
             "about" => self.about.draw(cx),
             "builtins" => self.builtins.draw(cx),
             "problems" => foot::problems(cx, &self.wrong),

@@ -411,7 +411,7 @@ The World's tools and the game type page write the package files `h2studio` writ
               └────────────── kept {path, bytes} <─────────┘  when the page opens
 ```
 
-- `Kept::changed` looks over the files after a frame in which one changed (`MemFs::changes`) and no button is held, and asks the host to keep each one whose bytes are others. The host writes a frame's changes in one transaction.
+- `Kept::changed` looks over the files after a frame in which one changed (`MemFs::changes`) and no button is held, and asks the host to keep each one whose bytes are others. The host writes a frame's changes in one transaction. File names in both directions use `/`, including the leading `/data/`.
 - A file that comes back does not cover one written since the page opened.
 - Two pages open at once keep the files of whichever wrote last.
 - The disc and its maps are not kept. What is made of them, the [buildings](#buildings) and the [lists of tags](#every-maps-tags-at-once), is in a database of its own, marked "built from your disc", and so is the map of each package [made here](#a-map-made-here). What is placed on a level is, once it is saved. The ground, the sky and its clouds, the mist and the flocks are no part of a patched copy.
@@ -451,19 +451,19 @@ record validation. See [Updates and restart](../studio/update.md#the-workspace).
 
 ## Packages
 
-A visitor's packages are folders under `/data/packages`, read and written by the native build's own code (`app/package_doc/`, `app/patch_store.rs`, `app/package_stack.rs`) and kept with the rest of `/data`. Home's **Your packages** and Tools > Changes open the native Changes screen ([changes.md](../studio/design/changes.md)).
+A visitor's packages are folders under `/data/packages`, read and written by the native build's own code (`app/package_doc/`, `app/patch_store.rs`, `app/package_stack.rs`) and kept with the rest of `/data`. Home's **Your packages** and **Tools > Open package** open the [working package](../studio/design/package.md).
 
 | Do | How |
 |---|---|
-| Make one | **New package** on the Changes page: a name, and saves go to it |
+| Make one | **New** in Packages on the package page. Give it a name and new saves go to it |
 | Say where saves go | the same dialog, or **Save here** on a package |
 | Open one | **Import**, File > Open a package, or a `.h2pkg` dropped on the window. What it holds is shown first, and it is off until it is turned on |
 | Download one | **Export**: the `.h2pkg` that `h2studio` opens (`App::download_h2pkg`) |
 | Undo a save | its **History**, as in `h2studio` |
-| See what is in one | its own page, [the native one](../studio/design/package.md): **Open its page** on the Changes page. What it changes stands there beside the game's own, each value with **Undo it**. Its words and its picture are changed there, and an item is opened over its level or taken out |
+| See what is in one | its own page, [the native one](../studio/design/package.md). Select it from the Packages list. What it changes stands there beside the game's own, each value with **Undo it**. Its words and its picture are changed there, and an item is opened over its level or taken out |
 
 - A package with parts made from the disc is marked in its files (`content::disc_mark`). It stays in the browser's own storage: Export refuses it and names the part, and the page has no way to publish or upload any package.
-- **Not saved yet** on the Changes page lists the open map's changed tags and placements, and the string drafts. Tags and placements save into the working package. Each string draft saves into the package it was typed for.
+- **Not saved yet** on the page of the package that gets your saves lists the open map's changed tags and placements, and the string drafts. Tags and placements save into the working package. Each string draft saves into the package it was typed for.
 - What a change reaches is counted over the open level and the levels it names: [All levels](#every-maps-tags-at-once) is not asked.
 - A package turned on is laid over a level as it opens. **Build every level**, in its **More** menu and its Sharing pane, makes the levels the game plays with it ([A package built](#a-package-built)).
 
@@ -515,7 +515,7 @@ Undo is Ctrl or Cmd Z, redo Shift+Z or Y, except while a text field has focus. T
 
 Object previews share **Backdrop**, **Lit from** and **Brightness**.
 Grid and Plain default to Studio. Level defaults to the level's sun and sky.
-The browser remembers all three settings.
+Brightness starts on Auto and the browser remembers the mode.
 [Preview lighting](../studio/level-lights.md#the-light-of-an-objects-picture)
 
 ## One command set
@@ -587,7 +587,7 @@ Every native part the web build leaves out is a row of `gated::GATED`, shown in 
 | Playlists read from Live and published | Live takes them from an admin who is signed in to `h2studio` | [Playlists](#playlists) makes them, saves them into the package and hands over the file, which `h2studio` opens and publishes |
 | A campaign's missions started, and levels of Halo and Halo 3 in it | a page cannot start the game, and `h2studio` converts the levels of the other games | [Campaigns](#skulls-and-campaigns) puts the levels of the disc in order and sets what each is played on, and Skulls makes the sets |
 | The values of every level's tags searched | the search reads all of every map | [All levels](#every-maps-tags-at-once) opens a level that has the tag or brings it into the open one, and the search looks through the open level's values |
-| A package shared or played, and projects | Live is reached from `h2studio`, a page cannot start the game, and a project is a folder | the package's page [builds its levels](#a-package-built) for download, and its Export is a file `h2studio` opens |
+| A package shared or played | Live is reached from `h2studio`, a page cannot start the game, and package folders here are in browser storage | the package's page [builds its levels](#a-package-built) for download, and its Export is a file `h2studio` opens |
 | Saving over the source | a page cannot write the visitor's files | the `<map>.edited.map` download |
 | The check for the original Xbox as a level changes | `workspace::xbox::make` lays the whole level out again each time, in some four times the level's size of memory | File > **Export map for the original Xbox (2004)...** makes the file and lists the same rows when it is asked to ([xbox-export.md](../studio/xbox-export.md#in-the-browser)) |
 | Play and pair | `std::process::Command`, a Unix socket, `libc::kill` | none |

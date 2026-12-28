@@ -75,6 +75,22 @@ impl Rows {
         self.show_open_days();
     }
 
+    /// Open the day of a pick made outside the list.
+    pub(super) fn reveal(&mut self, entry: usize) -> bool {
+        if self.folded.is_empty() {
+            return false;
+        }
+        let Some((at, _)) = self.all.iter().enumerate().find(|(_, (row, _))| row.entry() == Some(entry)) else {
+            return false;
+        };
+        let day = self.all[..at].iter().rev().find(|(row, _)| matches!(row, Row::Head { .. })).and_then(|(_, day)| *day);
+        if !day.is_some_and(|day| self.folded.remove(&day)) {
+            return false;
+        }
+        self.show_open_days();
+        true
+    }
+
     fn show_open_days(&mut self) {
         self.visible.clear();
         let mut open = true;

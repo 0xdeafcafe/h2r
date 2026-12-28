@@ -19,6 +19,7 @@ mod effect;
 #[cfg(feature = "native")]
 mod extract;
 pub(in crate::ui) mod fonts;
+pub(in crate::ui) mod controls;
 /// What it draws is drawn by the game's own code, as the menus are.
 #[cfg(any(feature = "native", feature = "web-screens"))]
 mod hud;
@@ -71,9 +72,6 @@ pub(in crate::ui) mod tag;
 mod training;
 #[cfg(any(feature = "native", feature = "web-screens"))]
 mod ui_flow;
-/// The browser build has no folder to keep in Git.
-#[cfg(feature = "native")]
-pub(in crate::ui) mod versions;
 #[cfg(feature = "native")]
 pub(in crate::ui) mod voice;
 #[cfg(feature = "native")]
@@ -104,12 +102,11 @@ pub(super) fn all() -> Vec<Box<dyn Screen>> {
         Box::new(picture::NewPicture::default()),
         Box::new(menus::Menus::default()),
         Box::new(fonts::Fonts::default()),
+        Box::new(controls::Controls::default()),
         Box::new(skybox::Skybox::default()),
         Box::new(sound::Sound::default()),
         Box::new(package::Package::default()),
-        Box::new(changes::Changes::default()),
         Box::new(history::History::default()),
-        Box::new(versions::Versions::default()),
         Box::new(maker::Maker::default()),
         Box::new(captures::Captures::default()),
         Box::new(playlists::Playlists::default()),
@@ -152,11 +149,11 @@ pub(super) fn all() -> Vec<Box<dyn Screen>> {
         Box::new(cinematic::Cinematic::default()),
         Box::new(camera_track::CameraTrack::default()),
         Box::new(package::Package::default()),
-        Box::new(changes::Changes::default()),
         Box::new(history::History::default()),
         #[cfg(feature = "web-screens")]
         Box::new(menus::Menus::default()),
         Box::new(fonts::Fonts::default()),
+        Box::new(controls::Controls::default()),
         Box::new(strings::Strings::default()),
         Box::new(tag::Tag::default()),
         Box::new(game_content::GameContent::default()),

@@ -41,9 +41,9 @@ three.
 |---|---|
 | 4 (`TIGHT`) | Glyph to text, paired controls, lines and gaps between form rows |
 | 8 (`GAP`) | Sides of controls, rows and chips, bar buttons, regular gaps, clearance between sections and below heads |
-| 12 × 8 (`WINDOW_PADDING`) | One inset per pane, card, menu or dialog body |
+| 12 × 8 (`WINDOW_PADDING`) | One inset per pane, card or menu |
 | 12 (`EDGE`) | Outer bar edges and gallery gutters |
-| 16 (`GROUP_GAP`) | Group separation, indentation and dialog safe margins |
+| 16 (`GROUP_GAP`) | Group separation, indentation, dialog insets and safe margins |
 | 24 (`PAGE_MARGIN`) | Page margins, wide hero padding and gaps between page sections |
 
 Keep flush surfaces at zero and seams and bevels at 1 pt.
@@ -362,7 +362,7 @@ the title. A running job fills a 2 pt bar along the foot of the row or
 |---|---|---|
 | Two panes side by side | Both heads share a height, so their rules line up | Extract |
 | A list and its item | The list's rows on the left and the item beside them where the item is a glance, a hairline between (`drawer::beside`) so the list's scrollbar stands against it. A full page gives the list a column of its own (a third of the page, 300 to 480 pt) and the item the rest, the list's first row standing for the whole (the game's sources) while no item is picked | Extract |
-| Words, not ids | A row names its thing as a person would: a patch by its tag, the field's label path and the change, its id in the tooltip. The row's meta (where it applies, a map's code) sits in the faint slot at its right, by its controls | the Changes page |
+| Words, not ids | A row names its thing as a person would: a patch by its tag, the field's label path and the change, its id in the tooltip. The row's meta (where it applies, a map's code) sits in the faint slot at its right, by its controls | the package page |
 
 Code: `ui/kit/drawer.rs`, `ui/screens/changes/`.
 
@@ -383,9 +383,9 @@ a pane never repeats its name.
 | A blank terminal | `ui/console/terminal.rs` | While its program has printed nothing: what to do; an unfocused cursor stays a hollow box |
 
 A pane's tab and its word at the window's edge end in its count
-(`drawer::mark`). Code: `ui/shell/window_panes.rs`, `ui/problems.rs`,
-`ui/review.rs`, `ui/console.rs`, `ui/console/output.rs`,
-`ui/console/log.rs`, `ui/console/events.rs`, `ui/play/waiting.rs`.
+(`ui/shell/window_panes.rs`). The drawer bodies are in `ui/problems.rs`,
+`ui/console.rs`, `ui/console/output.rs`, `ui/console/log.rs` and
+`ui/console/events.rs`.
 
 ## Toolbar controls
 
@@ -489,11 +489,12 @@ and live. Keep pane edges and title bands neutral.
 | Pane | `PANE` | `#28313E` | Sidebar, outline, inspector, drawer and floating panels |
 | Control | `RAISED` | `#303A49` | Buttons and raised controls |
 
-The front pane, popovers and dialogs use `FRONT_PANE`, halfway between
-the pane and control faces. Give each pane and dialog a 1 pt
+The front pane and popovers use `FRONT_PANE`, halfway between
+the pane and control faces. Give each pane a 1 pt
 bevel with `LINE_STRONG` along the top and left and `CHROME` along the
 bottom and right. Use a 1 pt hairline between regions, including below
 each bar and above the foot. The bevel follows the [corners](#corners).
+[Dialogs](component-kit.md#dialog-commands) have a square edge and a soft shadow.
 
 The [frame controls](frame-content.md#surfaces-and-controls) use the
 same layout at each density. Tag data uses 24 pt lined wells
@@ -509,7 +510,7 @@ on a 28 pt pitch.
 | Needs attention, unsaved, over a limit | `WARN` | `#F5B942` | `WARN_SOFT` `#403B30` |
 | Failed, refused, destroys work | `ERROR` | `#FF6B5E` | `ERROR_SOFT` `#412F35` |
 | A neutral notice, read-only, a refusal that protects the owner | `INFO` | `#5AA9FF` | `INFO_SOFT` `#27384F` |
-| A destructive dialog's Enter target | `DANGER_FILL`, hover, press | `#C93B30`, `#CF4136`, `#A82F26` | |
+| Destructive dialog action | `DIALOG_DANGER` outline and `DIALOG_LOSS` text | `#C25548`, `#FFB4A8` | |
 
 Text on a soft fill is `TEXT`; only its glyph or dot takes the state
 colour. Every state colour and the accent are 4.5:1 or more as text on the

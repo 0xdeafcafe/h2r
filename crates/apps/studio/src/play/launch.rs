@@ -962,18 +962,17 @@ pub fn sockets_in(dir: &Path) -> Vec<PathBuf> {
 mod tests {
     #[test]
     fn find_h2_takes_the_binary_beside_the_editor() {
-        let dir = std::env::temp_dir().join(format!("h2-find-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
-        let h2 = dir.join("h2");
-        std::fs::write(&h2, b"").unwrap();
-        let exe = dir.join("h2studio");
         if std::env::var_os("H2_BIN").is_some_and(|v| !v.is_empty()) {
             return; // $H2_BIN wins over the editor's directory
         }
-        assert_eq!(super::find_h2_from(None, Some(&exe)), Some(h2.clone()));
-        let given = dir.join("named-h2");
+        let dir = tempfile::tempdir().unwrap();
+        let h2 = dir.path().join(format!("h2{}", std::env::consts::EXE_SUFFIX));
+        let exe = dir.path().join(format!("h2studio{}", std::env::consts::EXE_SUFFIX));
+        std::fs::write(&h2, b"").unwrap();
+        std::fs::write(&exe, b"").unwrap();
+        assert_eq!(super::find_h2_from(None, Some(&exe)), Some(h2.canonicalize().unwrap()));
+        let given = dir.path().join("named-h2");
         assert_eq!(super::find_h2_from(Some(&given), Some(&exe)), Some(given));
-        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     /// A symlinked editor (`~/.cargo/bin/h2studio` into a checkout's

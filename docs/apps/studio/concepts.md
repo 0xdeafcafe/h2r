@@ -176,7 +176,7 @@ The built part of Flow 2: the pinned views of the followed block-out, `n` Codex 
 concept.estimate → each view's passes drawn and staged, request frozen (digest)
 concept.generate → cells painted view-major on a thread: cache hit or one source call each
 concept.result   → views, cells, paintings, adherence; read back from the package after Accept
-Review panel     → a row a view: clay, then its paintings · Key · Pick · Keep/Drop · Settle · Accept
+History     → a row a view: clay, then its paintings · Key · Pick · Keep/Drop · Settle · Accept
 Accept           → package files + .gitattributes rule, one block-out undo step
 ```
 
@@ -189,7 +189,7 @@ Accept           → package files + .gitattributes rule, one block-out undo ste
 | Source | Codex whatever the Keychain holds (`H2_IMAGEGEN=fake` swaps the fake in). No USD estimate and no ledger entry: provenance records `{basis: chatgpt_allowance, usd: null}`. `source: "openai"` is the paid run ([Spend](#spend)); nothing switches to it. |
 | Cache | `<cache>/studio/concepts/stage/` holds each view's staged passes; `samples/<key>/` each painting, keyed by `concepts::sample_key` (source, prompt, clay and mask digests, size, brief, cell address). Generate refuses a changed block-out or any view's staged pass gone or changed. A quota, sign-in or missing-generator error marks the later cells `not sent`; cells done stay. Cancel marks queued cells cancelled; a sent cell finishes. |
 | Adherence | `concepts/adherence.rs` (`adherence/1`), each painting against its own view's passes. ID-boundary contours against the painting's blurred Sobel contours after non-maximum suppression, at 256 px wide, 2 px and 30° tolerance; matched fractions both ways and their harmonic mean. Another aspect is unregistered; no contours is insufficient evidence. Shown, never a gate. |
-| Owner | `app::concepts::ConceptAction` (Key, Pick, Keep, Accept, Settle) from the Review panel's `concept_set` item (`ui/concepts.rs`, a table of views × candidates). An agent's `review.resolve` accepting it and its `concept.settle` are refused. |
+| Owner | `app::concepts::ConceptAction` (Key, Pick, Keep, Accept, Settle) from History's `concept_set` item (`ui/concepts.rs`, a table of views × candidates). An agent's `review.resolve` accepting it and its `concept.settle` are refused. |
 | Accept | Rechecks each staged and cached digest and that `concepts/<set>/set.yaml` is absent, then writes the files below and records them with their prior bytes as one block-out undo step (`Blockout::commit_files`). Only views with a kept painting are written. Undo and redo refuse a file changed since. A repeated Accept answers its receipt. |
 | Reopen | `concept.result {set, map}` for a set not in the session reads `set.yaml`, checks each pass and painting digest (`verified`), and answers the key and picks from its `choice`, and `chosen` when `chosen.yaml` names the set. |
 
@@ -236,7 +236,7 @@ look.measure  → key read back and checked, passes drawn again, regions qualifi
 look.suggest  → each role's nearest pick (deterministic)
 look.draft    → a staged look checked row by row against the key
 look.generate → the exact patch, conflicts, impacts, files and previews (same draft, same proposal)
-Review panel  → painting · before · after · outlines with Confirm outline · Accept (owner only)
+History  → painting · before · after · outlines with Confirm outline · Accept (owner only)
 Accept        → look.yaml, look.receipt.json and blockout.yaml (materials and mood), one block-out undo step
 ```
 
@@ -249,7 +249,7 @@ Accept        → look.yaml, look.receipt.json and blockout.yaml (materials and 
 | Draft | `look::LookDoc`, `look::check`, `look::check_light`. `defaults` by role (Decision 2), and `sun` and `fill` ([Lighting](#lighting)). A pick outside the role's five nearest needs a reason and a qualified region of the key. `overrides`, `mood`, `sky`, `fog`, `lights`, `bitmaps`, `props` and `suggestions` are refused by row with why. |
 | Patch | `look/patch.rs`. Writes level `materials` (`plan`) and `mood.sun` and `mood.fill` (`with_mood`); brushes, faces and geometry are compared for equality and the candidate is checked and build-checked. Hand edits follow [Hand edits](#flow-3-chosen-concept-to-look): authored or hand-edited values are conflicts, and a default change that would repaint a face following a kept value (a ceiling following its brush's own wall) is suppressed. Impacts list every face whose effective material changes, visible in the key or hidden. |
 | Review | The painting, before and after share the pinned camera. Each surface has its outline and **Confirm outline** in one row. Fold a section with Space or the arrow keys. Patch compares the old and new values. Kept explains which settings stay. Repaints counts all affected faces and those hidden from the camera. Skipped regions list their reasons. |
-| Owner | `app::look::LookAction` (Confirm, Accept, Discard) from the Review panel's `look_proposal` item (`ui/look.rs`). Accept needs every contributing outline confirmed; it rechecks the document's revision, `blockout.yaml`'s bytes, the prior `look.yaml` and receipt, and the key's digests. A repeated Accept answers its receipt. |
+| Owner | `app::look::LookAction` (Confirm, Accept, Discard) from History's `look_proposal` item (`ui/look.rs`). Accept needs every contributing outline confirmed; it rechecks the document's revision, `blockout.yaml`'s bytes, the prior `look.yaml` and receipt, and the key's digests. A repeated Accept answers its receipt. |
 
 ```text
 sources/<map>/look.yaml           version, set, key, painting digest, constants' versions,

@@ -103,6 +103,7 @@ pub struct Reference {
 
 #[derive(Clone, Debug, Default)]
 pub struct Draft {
+    pub(crate) control: Option<crate::control_input::Destination>,
     pub target: Option<Target>,
     pub update: bool,
     pub references: Vec<Reference>,

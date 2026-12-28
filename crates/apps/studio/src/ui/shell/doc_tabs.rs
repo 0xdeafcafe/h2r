@@ -80,7 +80,8 @@ fn entries(app: &App) -> Vec<Entry> {
                 let dirty = app.menus_pages().into_iter().filter_map(document).any(|d| app.doc_dirty(d));
                 return Entry { page, id, words: MENUS.to_owned(), icon: Icon::Picture, dirty, preview: false, tip: format!("Every menu and HUD, and their words. It is on {words}") };
             }
-            Entry { page, id, words, icon, dirty: doc.is_some_and(|d| app.doc_dirty(d)), preview: doc.is_some_and(|d| is_preview(app, d)), tip }
+            let dirty = doc.is_some_and(|d| app.doc_dirty(d)) || (page == Page::Link(LinkPage::Controls) && app.controls.dirty());
+            Entry { page, id, words, icon, dirty, preview: doc.is_some_and(|d| is_preview(app, d)), tip }
         })
         .collect()
 }
@@ -485,11 +486,10 @@ pub(in crate::ui) fn link_icon(link: LinkPage) -> Icon {
         LinkPage::Pose => Icon::Players,
         LinkPage::Extract => Icon::FolderOpen,
         LinkPage::Films => Icon::Film,
-        LinkPage::Packages => Icon::Package,
         LinkPage::Strings | LinkPage::Fonts => Icon::Text,
+        LinkPage::Controls => Icon::Controller,
         LinkPage::Make => Icon::Star,
         LinkPage::History => Icon::Clock,
-        LinkPage::Git => Icon::Folder,
         LinkPage::Shortcuts => Icon::Key,
         LinkPage::Training => Icon::Bot,
         LinkPage::Settings => Icon::Settings,
@@ -511,12 +511,11 @@ fn link_tip(link: LinkPage) -> &'static str {
         LinkPage::Pose => "Poses a character's bones and face",
         LinkPage::Extract => "Writes tags out as glb, wav, png and json files",
         LinkPage::Films => "This machine's films and screenshots",
-        LinkPage::Packages => "The edits in your packages and their load order",
         LinkPage::Strings => "The string tables",
         LinkPage::Fonts => "The fonts the menus and the HUD draw with",
+        LinkPage::Controls => "Edit menu cursors, headset pointers and controller prompts",
         LinkPage::Make => "Pictures like one of the game's, and pictures and sounds from code",
         LinkPage::History => "Everything that was done, before and after, and the way back to it",
-        LinkPage::Git => "A project's folder in Git: its commits and branches",
         LinkPage::Shortcuts => "Every key, from the one shortcut table",
         LinkPage::Training => "Trains bots, plays test matches, and searches for superbounces",
         LinkPage::Settings => "What ick tells you of, and when",

@@ -206,7 +206,7 @@ fn open(app: &mut App, p: &P) -> Reply {
 /// menu rows' and the strip's own command): `home`, `world`, `tags`,
 /// `scripts`, `cinematics` and `sky` (or `scripts:<map>` and so on), a
 /// link page (`session`, `rendering`, `objects`, `devices`, `vr`, `films`,
-/// `packages`, `strings`, `fonts`), a single-instance tab open with
+/// `history`, `strings`, `fonts`, `controls`), a single-instance tab open with
 /// nothing in it (`ui`, `hud`, `playlists`, `rules`, `skulls`,
 /// `campaigns`, `game-content`), an open tab's key or id, a tool
 /// document's id that opens it, or an item's id (`film:<path>`,

@@ -283,9 +283,9 @@ whole package off for a map. **Rescope** rewrites `maps`; **Revert**
 removes the patch; a patch that is off (`on: false`) lowers to nothing.
 
 Studio shows a patch as the change it makes, in words: in the Changes pane
-beside a tag, and on the Changes page with every package's
+beside a tag, and on a package's page with its
 ([tag-fields.md](../../apps/studio/tag-fields.md#changes),
-[changes.md](../../apps/studio/design/changes.md)).
+[package.md](../../apps/studio/design/package.md#what-it-changes)).
 
 `patches::lower` turns the applying patches into the package's items
 (`patches/<id>.yaml`, each with its `maps` and `tag`), and `patches::receipt`
@@ -465,7 +465,8 @@ again, so each changed patch waits (`PatchState::waiting`) and the bar's
 A package travels as a folder, a `.h2pkg` or through Live. The archive
 (`workspace::h2pkg`) is `H2PKG 1` then, per file, `file <bytes> <sha256>
 <path>` and the bytes: the manifest, the lock, `patches.yaml` and the
-files the manifest names. It holds text and our own sources only: a path
+files the manifest names. File names inside the package are relative and
+use `/` on every host. It holds text and our own sources only: a path
 out of the package, a cache map, a `.h2tag`, a `.h2lm` lightmap bundle or
 `.h2gi` transport cache, disc files, model weights or
 a voice dataset is refused both when it is made and when it is read, and so

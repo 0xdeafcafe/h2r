@@ -118,22 +118,27 @@ impl HostBackend for KeyboardFallback {
         });
         let active = self.keyboard.active_device();
         let activity = self.keyboard.activity_serial();
+        let mut select = false;
         if activity != self.keyboard_activity {
             active.set(crate::active::DeviceKind::Keyboard);
         } else if primary_changed
             || active.get().is_none()
             || crate::active::new_activity(&self.previous_pad, &gamepad)
         {
-            active.set(
-                primary
-                    .as_ref()
-                    .map_or(crate::active::DeviceKind::Keyboard, |p| {
-                        crate::active::pad_kind(&p.name)
-                    }),
-            );
+            if let Some(pad) = &primary {
+                active.set_pad(&pad.name);
+                select = true;
+            } else {
+                active.set(crate::active::DeviceKind::Keyboard);
+            }
         }
         self.keyboard_activity = activity;
         self.previous_pad = gamepad;
+        // Detect activity on the physical sample, then remap just the pad.
+        // Keys and mouse already name Xbox controls.
+        let gamepad = primary.as_ref().map_or(gamepad, |p| {
+            crate::control_sets::remap(&p.name, gamepad, select)
+        });
         let mut state = HostPadState::from_gamepad(merge(gamepad, keyboard));
         // The merge goes through the guest's pad, which has no touchpad, so
         // carry the primary pad's across: the debug menu's gate opens on

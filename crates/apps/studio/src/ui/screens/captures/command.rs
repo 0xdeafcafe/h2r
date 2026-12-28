@@ -4,7 +4,6 @@
 use std::collections::BTreeSet;
 use std::path::PathBuf;
 
-use dear_imgui_rs::Ui;
 
 use super::Captures;
 use super::parts::{Thing, counted, leaf};
@@ -13,9 +12,7 @@ use crate::app::{Action, App};
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::menu::{self, MenuRow};
 use crate::ui::kit::tips::Bound;
-use crate::ui::kit::tokens::{self as t, size, space};
-use crate::ui::kit::touch::end_at;
-use crate::ui::kit::words::paragraph;
+use crate::ui::kit::tokens as t;
 use crate::ui::shell::Cx;
 
 const STOP: &str = "Stop the running game?###captures-stop-game";
@@ -95,8 +92,6 @@ pub(super) const NOT_PLAYING: &str = "Watch the film first";
 #[derive(Debug)]
 pub(super) struct Going {
     keys: BTreeSet<Key>,
-    /// It is still to be asked.
-    ask: bool,
 }
 
 /// `Delete Lockout, 3 Dec 2026, 10:11?`, or how many of each.
@@ -155,7 +150,7 @@ impl Captures {
                 self.side.rename(key);
                 cx.show_pane(super::PROPERTIES);
             }
-            Ask::Remove(keys) if keys.iter().any(|k| k.file().is_some()) => self.going = Some(Going { keys, ask: true }),
+            Ask::Remove(keys) if keys.iter().any(|k| k.file().is_some()) => self.going = Some(Going { keys }),
             Ask::Remove(keys) => self.remove(cx, &keys),
         }
     }
@@ -194,21 +189,13 @@ impl Captures {
             self.asked = None;
             return;
         };
-        if self.asked.as_ref() != Some(&path) {
-            self.asked = Some(path.clone());
-            ui.open_popup(STOP);
-        }
-        let mut answer = Some(false);
-        if let Some(_dialog) = crate::ui::kit::dialog::auto_dialog(ui, STOP, None) {
-            let w = crate::ui::kit::dialog::dialog_width(ui, size::FORM_W);
-            let words = format!("The game plays {}, so the one that runs now stops. Where you are in it is lost.", leaf(&path));
-            paragraph(ui, &words, t::TEXT, w);
-            space_below(ui);
-            answer = menu::dialog_foot(ui, "captures-stop", "Stop it and watch", true, None);
-            if answer.is_some() {
-                ui.close_current_popup();
-            }
-        }
+        self.asked = Some(path.clone());
+        let mut answer = None;
+        crate::ui::kit::dialog::Dialog::new(STOP).show(ui, &mut true, |d| {
+            d.body(|| d.ask(&format!("Stop this game to watch {}?", leaf(&path)), "You lose your place in the running game."));
+            answer = d.action("captures-stop", "Stop it and watch", true, None);
+            answer.is_some()
+        });
         match answer {
             Some(true) => cx.app.request_film(&path, Some(session)),
             Some(false) => {
@@ -223,18 +210,12 @@ impl Captures {
     fn deleting(&mut self, cx: &mut Cx<'_, '_>) {
         let ui = cx.ui;
         let Some(going) = &mut self.going else { return };
-        if std::mem::take(&mut going.ask) {
-            ui.open_popup(DELETE);
-        }
-        let mut answer = Some(false);
-        if let Some(_dialog) = crate::ui::kit::dialog::auto_dialog(ui, DELETE, None) {
-            paragraph(ui, &question(cx.app, &going.keys), t::TEXT, crate::ui::kit::dialog::dialog_width(ui, size::FORM_W));
-            space_below(ui);
-            answer = menu::dialog_foot(ui, "captures-delete", "Delete", true, None);
-            if answer.is_some() {
-                ui.close_current_popup();
-            }
-        }
+        let mut answer = None;
+        crate::ui::kit::dialog::Dialog::new(DELETE).show(ui, &mut true, |d| {
+            d.body(|| d.ask(&question(cx.app, &going.keys), ""));
+            answer = d.action("captures-delete", "Delete", true, None);
+            answer.is_some()
+        });
         let Some(yes) = answer else { return };
         if let Some(going) = self.going.take()
             && yes
@@ -242,9 +223,4 @@ impl Captures {
             self.remove(cx, &going.keys);
         }
     }
-}
-
-fn space_below(ui: &Ui) {
-    let [x, y] = ui.cursor_screen_pos();
-    end_at(ui, [x, y + space::WORD]);
 }

@@ -332,9 +332,9 @@ stateDiagram-v2
     changes_asked --> discarded: Discard
 ```
 
-`review.*` is the Review panel's list: work an agent leaves for the
+`review.*` is History's list: work an agent leaves for the
 owner's verdict (`crates/apps/studio/src/api/review.rs`,
-`src/app/review.rs`, `src/ui/review.rs`). The panel's buttons and
+`src/app/review.rs`, `src/ui/review.rs`). History's review buttons and
 `review.resolve` run the same command (`App::review_resolve`). What
 the owner does is on the guide's page
 [Assistant and review](../../../../crates/apps/studio/assets/guide/assistant.md).
@@ -392,7 +392,7 @@ under `content/reference/` ([visual-bible.md](../visual-bible.md#review-and-appr
 
 | `verdict` | The card becomes |
 |---|---|
-| `accepted` | `approved`; only the owner's verdict in the Review panel, an agent's `review.resolve` is `REFUSED` |
+| `accepted` | `approved`; only the owner's verdict in History, an agent's `review.resolve` is `REFUSED` |
 | `changes_asked` | `measured`, the comment kept on the item |
 | `discarded` | `retired` |
 
@@ -402,7 +402,7 @@ agent's `review.resolve` accepting it is `REFUSED`; `changes_asked` and
 `discarded` write nothing.
 
 A `look_proposal` item is the owner's alone, like `plan_read`:
-`review.resolve` refuses it. Its Accept in the Review panel, once every
+`review.resolve` refuses it. Its Accept in History, once every
 measured outline is confirmed, writes the look into the package
 ([Look](#look)); its Discard drops the proposal and writes nothing.
 
@@ -460,7 +460,7 @@ OpenAI API) as the edit input, and the paintings come back beside it
 (`crates/apps/studio/src/api/concepts.rs`, `src/app/concepts.rs`;
 [concepts.md](../concepts.md#the-board)). The socket estimates, starts,
 reads and cancels. The key, the picks, Keep, Accept and settling money
-are the owner's, on the board in the Review panel on a `concept_set`
+are the owner's, on the board in History on a `concept_set`
 item.
 
 | Method | Params | Answers |
@@ -980,7 +980,7 @@ materials and its sun and fill (`crates/apps/studio/src/api/look.rs`,
 [concepts.md](../concepts.md#material-look),
 [Lighting](../concepts.md#lighting)). The socket
 measures, suggests, stages and generates the exact patch. Confirming each
-outline and Accept are the owner's, in the Review panel on a
+outline and Accept are the owner's, in History on a
 `look_proposal` item; nothing reaches the package before.
 
 | Method | Params | Answers |

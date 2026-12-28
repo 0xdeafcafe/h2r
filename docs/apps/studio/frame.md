@@ -109,7 +109,7 @@ toolbar's right names the **working package**, the one every Save goes to
  | -------------------------- |
  |   New package...           |
  |   Save to                > |
- |   Open Changes             |
+ |   Open package             |
  +----------------------------+
 ```
 
@@ -118,7 +118,7 @@ toolbar's right names the **working package**, the one every Save goes to
 | The name | The working package's display name. The tooltip gives its ID, its changes (each patch, and each item no patch lowers to) and where the unsaved edits go at the next Save: `3 unsaved edits → Reach BR` |
 | Amber | Saves go to Unsorted and it holds changes |
 | The first rows | The working package (marked), **Unsorted** and the five packages written last; a row's tooltip says `<n> changes · v<release>` |
-| **All packages...**, **Open Changes** | The [Changes page](design/changes.md) on the working package: every package in the order it loads, what the one shown changes, its history and the levels it reaches |
+| **All packages...**, **Open package** | The [working package's page](design/package.md), with the other packages in the order they load |
 | **New package...** | Names a package and makes it the working one, or picks one there is (`ui/package_dialogs.rs`) |
 | **Save to** | Lists the other packages: one Save of every unsaved edit there, the working package left as it is (`App::save_all_to`). Off while nothing is unsaved |
 
@@ -246,12 +246,12 @@ package or a file brings it in front of Home.
 | Games | `games` | its own screen (`page:games`): every disc and folder of maps, what is converted, and what failed ([Games](design/games.md)). `imports` names it too |
 | Bots and training | `training` | its own page (`page:training`): [a clanker's training](design/training.md), and the open level's matches and superbounces |
 | Pose | `pose` | its own page (`page:pose`): the [Rig](design/rig.md) screen |
-| History | `history` | its own page (`page:history`): [everything that was done](design/history.md), and the way back to it |
-| Git | `git` | its own page (`page:git`): a [project's folder in Git](project-history.md#the-git-page) |
+| History | `history` | its own page (`page:history`). The earlier keys `git` and `review` also open it. |
+| Package | `package:<id>` | the [package's page](design/package.md). The keys `packages` and `changes` open the working package. |
 | Make | `make` | its own page (`page:make`): [pictures like another, and pictures and sounds from code](asset-makers.md#the-make-page) |
 | Clouds, Keyboard shortcuts, New picture, Generate lightmaps, Settings, Component kit | `clouds`, `shortcuts`, `new-asset`, `generate-lightmaps`, `settings`, `kit` | its own page (`page:<key>`): the tool, under its page header ([Tool pages](#tool-pages)) |
 | VR | `vr` | its own page (`page:vr`): the [VR](design/vr.md) screen |
-| Captures, Packages, Strings, Fonts | `films`, `packages`, `strings`, `fonts` | `bench` (full width), the link with its head |
+| Captures, Strings, Fonts | `films`, `strings`, `fonts` | `bench` (full width), the link with its head |
 | UI, HUD | `ui`, `hud` | `bench`: their tool's document tab, open with no screen or HUD in it |
 | Playlists, Skulls, Campaigns, Game content | `playlists`, `skulls`, `campaigns`, `game-content` | `bench`: a tab of its own, open with nothing in it until it is closed |
 | Game content | `game-content`, or `game-content:<origin>` for the game types from one place (`built-in`, `example`, `package`) | `bench`: the Game setup document's list (`game_setup.hub`). Closing it hides it, with no prompt |
@@ -262,7 +262,7 @@ package or a file brings it in front of Home.
 **Link pages.** A link page is a page a chain link opens with no document
 tab of its own (`LinkPage`): `game:vr`, `game:session`, `game:rendering`,
 `game:objects`, `devices:builds`, `films:`/`film:`/`shot:`,
-`pkg:`, `text:`, `font:`, `pose:`, which the menus, `pose.open` and
+`text:`, `font:`, `pose:`, which the menus, `pose.open` and
 `shell.open` open, and the tools' `tool:<key>`. The inspector shows a game face
 (`game:face/...`) on the Bench of the page in front.
 
@@ -389,7 +389,7 @@ level. Closing `home` or `world` through `shell.close` is refused. A chain
 close that would drop Home is also refused (`chain.close`).
 
 A setup tab asks first in the pending-edits
-list (Cancel, Discard, Save and close), named in it ("closing the Skulls tab"),
+list (Save and close, Discard, Cancel), named in it ("closing the Skulls tab"),
 about only the drafts the close leaves with no editor (`App::doc_edits`):
 a skull set's or a campaign's edits (`PendingEdit::Doc`), and on the game
 type page its file, rules and presets in one row with its own Save and
@@ -459,7 +459,6 @@ as one page of the strip, never as a window over the frame
 | Tool | Key | Opened by | Its switch |
 |---|---|---|---|
 | Make | `make` | File > New > New picture like another... and New picture or sound from code..., `shell.dialog {id: "make"}` | `maker.ui.open` |
-| Git | `git` | Tools > Git | `history.shown` |
 | Keyboard shortcuts | `shortcuts` | Help > Keyboard shortcuts, Cmd+/ | none |
 | New picture | `new-asset` | File > New > New picture..., File > New, the command pane, `asset.new.open` | `new_asset.form.open` |
 | Generate lightmaps | `generate-lightmaps` | the Light tool's **Bake several levels** | `light_bake.dialog.open` |
@@ -508,7 +507,7 @@ Round the document of every page there are four places for panes
 |---|---|---|
 | The screen's | what its [`panes`](screens.md#the-trait) lists | to any place |
 | Several screens' | Level, Library, Package ([screens.md](screens.md#panes-several-screens-have)) | to any place |
-| The window's own | Problems, Output, Changes, Review, Console ([The panes at the foot](frame-content.md#the-panes-at-the-foot)) | they stay at the foot of every page, and one closed is closed on all |
+| The window's own | Problems, Output and Console ([The panes at the foot](frame-content.md#the-panes-at-the-foot)) | they stay at the foot of every page, and one closed is closed on all |
 
 Panes of one place share it as tabs at its foot. A place with no open pane
 takes no room, and the document takes it.
@@ -840,10 +839,11 @@ map's fog colour when it has fog ([editor-scenario.md](editor-scenario.md),
 picture runs flush to the pane's left, right and bottom edges under a 34 pt
 strip (8 pt in, 4 pt above and below its row).
 
-Cmd/Ctrl+F is the search of the [Level pane](#the-level-pane). **Areas drawn**
-in **Properties**, with nothing selected, lists each BSP as a rich row under **Switch BSP** (its clusters and faces, the open one
-current) and **Draw BSP switch volume…**, then the area picker. Double-click
-a BSP row or a surface to enter geometry editing.
+Cmd/Ctrl+F searches the [Level pane](#the-level-pane). In World, Tab takes
+**Geometry**. Its **Level structure** pane lists clusters and instance
+definitions with face counts. Click to browse, double-click or press Return
+to work on one part. [The Geometry tool](bsp-editing.md#the-geometry-tool)
+describes the stage, the operation rail and Wrap.
 
 **New tag** in the Library creates a tag source scoped to all maps.
 **New scenario tag…** (⇧⌘N) scopes it to the open Halo 2
@@ -1018,7 +1018,7 @@ takes no focus or clicks.
 | When | The card shows |
 |---|---|
 | At once | Name, type, game, literal path, then where it is in one line (`tag_preview::place_line`): how many maps hold it and whether the shown map, the one the scope chip names, is one (`In 32 maps, not 00a_introduction`); for a picture or a sound, its slot at its final size with a skeleton in it ([Preview slots](design-standards.md#preview-slots)) |
-| After 0.27 s (`PEEK_DELAY`) | The draft bitmap or a framed model ([in Studio light at 100%](level-lights.md#the-light-of-an-objects-picture)), fitted in a 320 by 240 slot, or the waveform in a 56 pt band (its length and `Space plays`), fading in over the skeleton a frame after the delay. A tinted decal or a particle render for `effe` and `prt3`. A shader or legacy particle can show a labelled source bitmap |
+| After 0.27 s (`PEEK_DELAY`) | The draft bitmap or a framed model ([in Studio light with Auto brightness](level-lights.md#the-light-of-an-objects-picture)), fitted in a 320 by 240 slot, or the waveform in a 56 pt band (its length and `Space plays`), fading in over the skeleton a frame after the delay. A tinted decal or a particle render for `effe` and `prt3`. A shader or legacy particle can show a labelled source bitmap |
 | Space on a sound | Plays or stops it (and does not peek). Leaving the row stops it. Space typed into a search box does not audition |
 | Mouse button down, or Esc | No card |
 

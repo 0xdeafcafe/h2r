@@ -126,8 +126,13 @@ fn the_page_is_read_and_set_as_a_person_has_it() {
     assert_eq!(page["comparison"], "beside");
     assert_eq!(app.past.page.way, crate::app::past::Way::Beside);
     assert_eq!((page["picked"].clone(), page["thing"].as_str()), (json!(["p-0001"]), Some(id.as_str())));
+    let page = call(&mut api, &mut app, m::CHANGE_PAGE, json!({"view": "sharing"}));
+    assert_eq!(page["view"], "sharing");
+    assert_eq!(page["comparison"], "beside");
     let page = call(&mut api, &mut app, m::CHANGE_PAGE, json!({"entry": "c-0001"}));
     assert_eq!((page["view"].as_str(), page["entries"][0]["id"].as_str()), (Some("history"), Some("c-0001")), "{page}");
+    assert_eq!(app.front_page(), crate::app::shell::Page::Link(crate::app::shell::LinkPage::History));
+    assert!(app.past.page.saves_open);
     let page = call(&mut api, &mut app, m::CHANGE_PAGE, json!({"view": "changes", "find": "no such field"}));
     assert_eq!((page["tags"].clone(), page["count"].as_u64()), (json!([]), Some(1)));
     for bad in [json!({"comparison":"split"}), json!({"view": "stack"}), json!({"by": "me"}), json!({"package": "none"}), json!({"pick": ["p-0009"]}), json!({"thing": "nothing"}), json!({"entry": "c-0009"})] {

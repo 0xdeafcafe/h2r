@@ -20,6 +20,7 @@ use std::sync::Arc;
 use dear_imgui_rs::{Key, Ui};
 
 use super::model::free;
+use crate::app::changes_view::View;
 use crate::app::dates;
 use crate::app::frame::plural;
 use crate::app::past::{Art, Ask, Book, Entry, Filter, Kind, Stands, Way, Who};
@@ -85,6 +86,11 @@ fn pressed(ui: &Ui, key: Key) -> bool {
 
 #[derive(Default)]
 pub(in crate::ui) struct History {
+    saves: super::changes::saves::Saves,
+    #[cfg(feature = "native")]
+    review: crate::ui::review::ReviewUi,
+    #[cfg(feature = "native")]
+    review_detail: bool,
     /// The frame the rest was read in.
     frame: Option<usize>,
     book: Arc<Book>,
@@ -132,11 +138,14 @@ impl History {
             self.always.dedup();
             self.made_of = Some((self.book.clone(), past.page.filter.clone(), hours));
         }
-        // Something is always picked: the first of what is listed.
-        if past.front().is_none()
-            && let Some(first) = self.rows.entries().next()
-        {
-            past.pick(Some(self.book.entries()[first].key.clone()));
+        // Keep a pick that fits the filter, even if its day is folded.
+        let picked_is_listed = past.page.picked.as_deref().and_then(|key| self.book.entry(key))
+            .is_some_and(|entry| past.page.filter.takes(entry));
+        if !picked_is_listed && past.book.is_some() && past.page.then.is_none() {
+            let first = self.rows.entries().next().map(|n| self.book.entries()[n].key.clone());
+            if past.page.picked != first {
+                past.pick(first);
+            }
         }
         if let Some(key) = cx.app.past.page.picked.clone() {
             cx.app.past_detail(&key);
@@ -146,11 +155,18 @@ impl History {
     /// The page's own keys, in whichever part has the keyboard.
     fn keys(&mut self, cx: &mut Cx<'_, '_>) {
         let ui = cx.ui;
-        if !cx.focused || !free(ui) || ui.is_any_item_active() || self.book.entries().is_empty() {
+        if cx.app.past.page.saves_open || !cx.focused || !free(ui) || ui.is_any_item_active() || self.book.entries().is_empty() {
             return;
         }
         let io = ui.io();
         if io.key_super() || io.key_ctrl() || io.key_alt() || io.key_shift() {
+            return;
+        }
+        if cx.app.past.page.choosing {
+            if pressed(ui, Key::Escape) {
+                interact::consume_escape();
+                cx.app.past.page.choosing = false;
+            }
             return;
         }
         self.step(cx);
@@ -227,6 +243,10 @@ fn days(book: &Book, line: &[usize], now: u64) -> Vec<(usize, String)> {
 /// What keeps an entry that is in no package yet, or takes it in again.
 fn keep(entry: &Entry) -> Option<Ask> {
     let key = entry.key.clone();
+    #[cfg(feature = "native")]
+    if entry.review.is_some_and(|(kind, _)| kind != crate::app::review::Kind::ChangeSet) && entry.stands == Stands::Waiting {
+        return None;
+    }
     match entry.stands {
         Stands::Waiting => Some(Ask::Keep(key)),
         Stands::Unsaved => Some(Ask::Save(key)),
@@ -245,14 +265,20 @@ fn undo(entry: &Entry) -> Option<Ask> {
     let key = entry.key.clone();
     match entry.stands {
         Stands::Waiting => Some(Ask::Discard(key)),
-        // Git takes a commit back, on its own page.
-        Stands::Kept if entry.who == Who::Commit => None,
+        // External versions and review verdicts have their own controls.
+        Stands::Kept if entry.who == Who::Commit || key.starts_with("review:") => None,
         Stands::Unsaved | Stands::Kept => Some(Ask::Undo { key, thing: None }),
         Stands::Point { .. } => Some(Ask::Discard(key)),
         Stands::Undone => None,
     }
 }
-
+fn saves_package(app: &App) -> Option<&str> {
+    let page = &app.past.page;
+    let picked = page.picked.as_deref().and_then(|key| key.strip_prefix("change:")?.split_once('/').map(|(id, _)| id));
+    picked.or_else(|| page.package_id.as_deref().filter(|id| {
+        page.filter.package.as_ref().is_some_and(|name| *name == app.changes_name(id))
+    })).filter(|id| app.changes_local(id))
+}
 
 impl Screen for History {
     fn id(&self) -> &'static str {
@@ -266,6 +292,7 @@ impl Screen for History {
     fn document(&mut self, cx: &mut Cx<'_, '_>) {
         interact::panel(cx.ui, interact::Panel::Page);
         self.ready(cx);
+        self.saves.show(cx);
         self.keys(cx);
         if cx.app.past.book.is_none() {
             feedback::empty(cx.ui, "history-coming", Icon::Clock, "Reading what was done\u{2026}", "The newest shows first", None, cx.room);
@@ -328,16 +355,32 @@ impl Screen for History {
             false => (kept, "How many saved entries there are"),
         };
         cells.push(Cell { id: "kept", words, does, acts: false });
+        if saves_package(app).is_some() {
+            cells.push(Cell { id: "saves", words: "Saved entries".into(), does: "Lists the individual saves for this package", acts: true });
+        }
         Status { hint: hint.to_owned(), cells }
     }
 
     fn pressed(&mut self, id: &str, cx: &mut Cx<'_, '_>) {
         match id {
             "unsaved" => cx.actions.push(Action::SaveAll),
+            "saves" => {
+                if let Some(id) = saves_package(cx.app).map(str::to_owned)
+                    && cx.app.changes_show(&id).is_ok()
+                {
+                    cx.app.changes_page.view = View::History;
+                    cx.app.past.page.package_id = Some(id);
+                    cx.app.past.page.saves_open = true;
+                }
+            }
             "waits" => {
                 let waits = cx.app.past.book.as_ref().and_then(|b| b.entries().iter().find(|e| e.stands == Stands::Waiting));
-                let key = waits.map(|e| e.key.clone());
-                cx.app.past.pick(key);
+                if let Some(entry) = waits {
+                    if !cx.app.past.page.filter.takes(entry) {
+                        cx.app.past.page.filter = Filter::default();
+                    }
+                    cx.app.past.pick(Some(entry.key.clone()));
+                }
             }
             _ => {}
         }

@@ -147,7 +147,7 @@ impl KeyOp {
         }
     }
 
-    /// What the Review panel calls an export or an import of the key.
+    /// What History calls an export or an import of the key.
     pub fn title(self) -> &'static str {
         match self {
             Self::Export => "Export Android debug key",

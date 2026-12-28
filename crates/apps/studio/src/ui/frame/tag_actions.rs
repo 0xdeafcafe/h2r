@@ -12,8 +12,6 @@ use crate::ui::kit::button::check;
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::menu::{self, MenuRow};
 use crate::ui::kit::tips::Tip;
-use crate::ui::kit::tokens::space;
-use crate::ui::kit::touch::end_at;
 use crate::ui::tags as sheet;
 use crate::ui::tags::keys;
 
@@ -166,14 +164,14 @@ impl Studio {
         let mut want = true;
         let st = &mut self.tags;
         let dialogs = self.dialogs;
-        crate::ui::kit::dialog::dialog(ui, EXPORT, &mut want, [400.0, 0.0], [440.0, 300.0], || {
-            let used = Tip::new("The tags it uses", "Writes every tag it refers to, and what they refer to");
-            check(ui, "tag-export-deps", &used, &mut st.export_dependencies, false, None);
-            let data = Tip::new("Its pictures, sounds and models", "Writes the data kept outside the tag too");
-            check(ui, "tag-export-raw", &data, &mut st.export_resources, false, None);
-            let [x, y] = ui.cursor_screen_pos();
-            end_at(ui, [x, y + space::WORD]);
-            let foot = menu::dialog_foot(ui, "tag-export", "Choose the file\u{2026}", false, None);
+        crate::ui::kit::dialog::Dialog::new(EXPORT).lead(&format!("Include these with *{}*.", t.name)).show(ui, &mut want, |d| {
+            d.body(|| {
+                let used = Tip::new("The tags it uses", "Writes every tag it refers to, and what they refer to");
+                check(ui, "tag-export-deps", &used, &mut st.export_dependencies, false, None);
+                let data = Tip::new("Its pictures, sounds and models", "Writes the data kept outside the tag too");
+                check(ui, "tag-export-raw", &data, &mut st.export_resources, false, None);
+            });
+            let foot = d.action("tag-export", "Choose the file\u{2026}", false, None);
             if foot == Some(true)
                 && let Some(out) = sheet::export_dialog(dialogs, &t)
             {

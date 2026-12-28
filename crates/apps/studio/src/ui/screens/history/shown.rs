@@ -58,7 +58,9 @@ impl Front {
     }
 
     pub(super) fn rename(&mut self, entry: &Entry) {
-        self.renaming = Some((entry.words.clone(), true));
+        if can_rename(entry) {
+            self.renaming = Some((entry.words.clone(), true));
+        }
     }
 
     fn turn(&mut self, key: &str, thing: usize) {
@@ -73,6 +75,11 @@ impl Front {
         self.of = Some((key.to_owned(), thing));
         self.seen = Seen::default();
     }
+}
+
+fn can_rename(entry: &Entry) -> bool {
+    matches!(entry.stands, Stands::Kept | Stands::Undone | Stands::Point { .. })
+        && entry.who != Who::Commit && !entry.key.starts_with("review:")
 }
 
 /// One of the things at the top: what it says, does, and asks for.
@@ -121,7 +128,11 @@ fn verbs(entry: &Entry) -> Vec<Verb> {
         let tone = if entry.stands == Stands::Undone { Tone::Plain } else { Tone::Primary };
         out.push(Verb { id: "history-keep", words, does, icon, tone, key: Bound::Panel(KEEP_KEY), ask });
     }
-    if let Some(ask) = undo(entry) {
+    #[cfg(feature = "native")]
+    let discard_in_detail = entry.review.is_some_and(|(kind, _)| kind != crate::app::review::Kind::ChangeSet);
+    #[cfg(not(feature = "native"))]
+    let discard_in_detail = false;
+    if !discard_in_detail && let Some(ask) = undo(entry) {
         let (words, does, icon) = taken_back(entry);
         out.push(Verb { id: "history-undo", words, does, icon, tone: Tone::Plain, key: Bound::Panel(UNDO_KEY), ask });
     }
@@ -177,6 +188,10 @@ impl History {
         let ui = cx.ui;
         let foot = y + h;
         let thing = cx.app.past.page.thing.min(detail.things.len().saturating_sub(1));
+        #[cfg(feature = "native")]
+        if self.front.of.as_ref().is_none_or(|(key, _)| *key != entry.key) {
+            self.review_detail = entry.review.is_some_and(|(kind, _)| kind != crate::app::review::Kind::ChangeSet);
+        }
         self.front.turn(&entry.key, thing);
         if cx.app.past.renames.take_if(|key| *key == entry.key).is_some() {
             self.front.rename(entry);
@@ -186,6 +201,26 @@ impl History {
         let wide = (w - 2.0 * PAD).max(1.0);
         ui.set_cursor_screen_pos([left, y + PAD]);
         self.head(cx, entry, wide);
+        #[cfg(feature = "native")]
+        if !cx.app.past.page.choosing && cx.app.past.page.then.is_none()
+            && let Some(id) = entry.key.strip_prefix("review:").and_then(|s| s.parse().ok())
+            && let Some(item) = cx.app.reviews.get(id).cloned()
+        {
+            use crate::app::review::Kind;
+            let compares = matches!(item.kind, Kind::Image | Kind::ChangeSet) && !detail.things.is_empty();
+            if compares {
+                let words = if self.review_detail { "Before and after" } else { "Review details" };
+                if Button::new("history-review-detail", words, "Switches between the comparison and the full proposal").show(ui) {
+                    self.review_detail = !self.review_detail;
+                }
+            }
+            if self.review_detail || !compares {
+                let top = ui.cursor_screen_pos()[1];
+                let room = [wide, (foot - PAD - top).max(1.0)];
+                crate::ui::review::draw(cx, &mut self.review, &item, room, item.kind != Kind::ChangeSet);
+                return;
+            }
+        }
         self.above(cx, entry, detail, left, wide);
         let top = ui.cursor_screen_pos()[1];
         let room = [wide, (foot - top).max(1.0)];
@@ -220,19 +255,20 @@ impl History {
         let looking = cx.app.past.page.then.is_some();
         // While the past is looked at the banner has what can be done.
         let verbs = if looking || cx.app.past.page.choosing { Vec::new() } else { verbs(entry) };
-        let all = verbs.iter().map(|v| v.control().natural(ui)).sum::<f32>() + space::WORD * verbs.len().saturating_sub(1) as f32;
+        let all = verbs.iter().map(|v| v.control().big().natural(ui).max(size::DIALOG_BUTTON[0])).sum::<f32>()
+            + space::WORD * verbs.len().saturating_sub(1) as f32;
         let below = all + 180.0 > wide;
-        let room = if below { wide } else { wide - all - PAD };
+        let room = if below || verbs.is_empty() { wide } else { wide - all - PAD };
         self.title(ui, entry, [x, y], room.max(1.0));
         let words = under(entry, cx.app.past.now_ms());
         text(ui, &theme::paint(), x, y + TITLE, UNDER, room.max(1.0), t::LABEL, &words);
         let h = TITLE + UNDER;
-        let top = if below { y + h + space::ICON } else { mid(y, h, size::BUTTON) };
+        let top = if below { y + h + space::ICON } else { mid(y, h, size::dialog_button_height()) };
         let left = if below { x } else { x + wide - all };
         ui.set_cursor_screen_pos([left, top]);
         bar::action_group_spaced(ui, space::WORD, |row| {
             for verb in &verbs {
-                if row.show(verb.control()) {
+                if row.show(verb.control().wide(ui)) {
                     self.asks.push(verb.ask.clone());
                 }
             }
@@ -242,14 +278,14 @@ impl History {
     }
 
     fn title(&mut self, ui: &Ui, entry: &Entry, [x, y]: [f32; 2], room: f32) {
-        let mine = matches!(entry.stands, Stands::Kept | Stands::Undone | Stands::Point { .. }) && entry.who != Who::Commit && !entry.key.starts_with("review:");
+        let mine = can_rename(entry);
         if let Some((words, focus)) = &mut self.front.renaming {
             ui.set_cursor_screen_pos([x, mid(y, TITLE, size::FIELD)]);
             if std::mem::take(focus) {
                 ui.set_keyboard_focus_here();
             }
             let tip = Tip::new("What was done", "Return or leaving the field keeps the title. Escape restores it. A blank title uses the original").key(Bound::Focused("Return"));
-            TextField::new("history-words", tip, &entry.words, room.min(520.0)).show(ui, words);
+            TextField::new("history-words", tip, &entry.words, room.min(520.0)).select_all().show(ui, words);
             if ui.is_item_deactivated() {
                 if !crate::ui::interact::cancelled_edit(ui) && words.trim() != entry.words.trim() {
                     self.asks.push(Ask::Rename { key: entry.key.clone(), words: words.trim().to_owned() });

@@ -1,4 +1,4 @@
-//! A `change_set` item in the Review panel
+//! A `change_set` item in History
 //! (docs/apps/studio/agent-api/studio-tools.md, "A copy of its own"): each
 //! edit an assistant made in its copy, beside what the owner's level says
 //! now. An edit of a field the owner has changed since stands first, with

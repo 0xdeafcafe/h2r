@@ -1,4 +1,4 @@
-//! What an assistant made in a copy of the level, in the Review drawer, and
+//! What an assistant made in a copy of the level, in History, and
 //! the switch for copies in Settings
 //! (docs/apps/studio/agent-api/studio-tools.md, "A copy of its own"), as
 //! pictures at 1440x900 and 1100x760 in `<temp>/studio-package-shots/`:
@@ -10,7 +10,6 @@ use serde_json::json;
 use super::package_shots::{SIZES, click, shots};
 use super::*;
 use crate::app::change_sets::{ChangeSet, Entry};
-use crate::app::frame::Drawer;
 use crate::app::review::{Kind, ReviewAction, State, Target};
 use crate::app::{Action, App};
 use crate::script::Step;
@@ -38,7 +37,7 @@ fn offered(app: &mut App) -> u64 {
 }
 
 #[test]
-fn a_change_set_is_looked_at_and_taken_in_the_review_drawer() {
+fn a_change_set_is_looked_at_and_taken_in_history() {
     let _turn = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
     for size in SIZES {
         let Some(mut h) = super::gate::renderer(size, 1.0) else {
@@ -49,13 +48,14 @@ fn a_change_set_is_looked_at_and_taken_in_the_review_drawer() {
         let (mut app, ..) = crate::app::tag_tests::app(&t.0);
         h.frames(&mut app, 4).unwrap();
         let review = offered(&mut app);
-        app.frame.drawer = Some(Drawer::Review);
         app.dispatch(Action::Review(ReviewAction::Open(review)));
-        h.frames(&mut app, 6).unwrap();
+        h.frames(&mut app, 4).unwrap();
+        click(&mut h, &mut app, "##history-review-detail");
+        h.frames(&mut app, 2).unwrap();
         let detail = "win:##review-item";
         let take = "##review-item>###change-set-0";
         let bottom = h.scene.find(detail).unwrap().0[3];
-        // The docked review scrolls. A probe can see a clipped button, so
+        // Review details in History scroll. A probe can see a clipped button, so
         // bring it into reach before capturing it or pressing it.
         if h.scene.find(take).unwrap().0[3] > bottom {
             h.step(&mut app, &Step::Move(detail.into())).unwrap();

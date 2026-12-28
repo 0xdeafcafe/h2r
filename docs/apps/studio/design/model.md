@@ -62,10 +62,12 @@ wear, or none, and what to fit.
 | Right click a cell | Copy, paste, same in every look, only this version |
 | Drag a version onto the picture | Puts it on |
 
-A model opens filling the picture, in the middle of it, with what it carries:
-86 % of its width or its height, whichever is full first
-(`preview::framing_reach`). Another model is seen from the same side, and whole.
-**F** goes to what is picked, and with nothing picked to all of it.
+The posed outline is centred and fills about 88% of the limiting dimension
+(`model_view::framing::fit`), including what the model carries. **F** frames
+the selection, or the whole model when there is no selection. The offline
+stock energy sword frames the hilt and reports that the blade is absent.
+Brightness starts on **Auto** and stays fixed through the orbit. Drag to
+set it by hand or press **Auto** to restore metering.
 
 What the look carries is drawn on its point, with what it carries itself, and
 goes when damage breaks it off. **Fitted**, in **Show**, leaves it out.
@@ -441,8 +443,13 @@ model as the other, since a map file can't name a copy: a change to it changes
 both, and ick says so. It starts with the look the other does, and it is one
 step of Undo.
 
+**From words or a picture** is disabled on desktop and in the browser.
+`make.kinds` reports no model generator. Opening the list starts no job
+and sends no picture. The right pane checks the actual model links,
+including shots, movement, clips and seats where the object needs them.
+
 **Bring in a model** asks for a `.glb`, `.gltf` or `.obj` and shows it where
-the three ways were (`ui/screens/model/bring.rs`). Nothing changes until
+the starting points were (`ui/screens/model/bring.rs`). Nothing changes until
 **Bring it in**, which is one step of Undo.
 
 | Row | Is |

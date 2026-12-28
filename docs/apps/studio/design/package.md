@@ -158,6 +158,9 @@ page. **Its history** goes to [History](history.md) with this package alone.
 | Words | Name, description, and the ID that never changes |
 | Who made it | Makers, release, day, page, notes |
 | Changes | How many, how many are not saved, and the way to its [history](history.md) |
+| Saved entries | Each save with its author, time, levels and changed rows, in [History](history.md#saved-entries) |
+| Show its folder | Opens the local package's folder on the desktop |
+| Keep in Git | Repository controls for a local package that is safe to share ([Keep a package in Git](../project-history.md#keep-a-package-in-git)) |
 
 While something it changes is picked, the pane is of that: what it sets, its
 levels, the levels that skip it, the packages that set the same field, and what
@@ -240,6 +243,7 @@ open while it is not.
 | Picture | A PNG or JPEG. The view and the level's own picture are off |
 | A level's card | Has the icon of its kind: the page does not read the main menu's pictures |
 | What it changes | The cards, the list, the values and a script's lines. The texture comparison uses the open level and its available pictures |
+| Keep in Git | Available in the desktop app |
 
 ## States
 
@@ -270,7 +274,7 @@ open while it is not.
 
 ## For an agent
 
-`change.page` reads what the page shows and sets it. `things` are the cards,
+`change.page` reads what the package shows and sets it. Its `history` view opens Saved entries in History. `things` are the cards,
 each with the changes that make it, its values beside the game's and how its
 picture stands. `change.revert` with a `value` is **Restore value**. `change.disc`
 answers Levels, and `change.move` moves
@@ -278,8 +282,6 @@ answers Levels, and `change.move` moves
 
 ## Limits
 
-- The Changes page and a package's own page have one state: which package,
-  view and changes are picked. Side by side in two halves they show the same.
 - A change that sets values of several things is one change: picking a card
   picks all of it.
 - A sound that is given by its settings (`.sound.yaml`) shows them as lines.

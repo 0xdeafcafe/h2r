@@ -22,7 +22,6 @@ use crate::viewport::Gpu;
 const POPUP: &str = "Before and after###rebuild-compare";
 const REBUILD: &str = "rebuild-game";
 /// The pictures' width: the World's own is halved at most on a laptop.
-const WIDTH: f32 = 960.0;
 
 /// The dialog's state.
 #[derive(Default)]
@@ -98,15 +97,15 @@ pub(super) fn compare(ui: &Ui, app: &mut App, st: &mut RebuildUi, gpu: &mut Gpu<
         return;
     }
     let mut want = st.open;
-    let width = crate::ui::kit::dialog::dialog_width(ui, WIDTH);
-    let max = [width + 2.0 * theme::WINDOW_PADDING[0] + 4.0, ui.main_viewport().work_size()[1]];
-    crate::ui::kit::dialog::dialog(ui, POPUP, &mut want, [max[0], 200.0], max, || {
-        crate::ui::kit::words::wrapped(ui, &line);
-        match (st.texture(gpu, &before), st.texture(gpu, &after)) {
-            (Some(before), Some(after)) => compare::wipe(ui, "##rebuild-wipe", &mut st.wipe, width, before, after),
-            _ => crate::ui::kit::words::coloured(ui, theme::ERROR, "The pictures do not read"),
-        }
-        false
+    crate::ui::kit::dialog::Dialog::new(POPUP).preview().lead(&line).show(ui, &mut want, |d| {
+        d.body(|| {
+            let width = d.width();
+            match (st.texture(gpu, &before), st.texture(gpu, &after)) {
+                (Some(before), Some(after)) => compare::wipe(ui, "##rebuild-wipe", &mut st.wipe, width, before, after),
+                _ => crate::ui::kit::words::coloured(ui, theme::ERROR, "The pictures do not read"),
+            }
+        });
+        d.dismiss()
     });
     st.open = want;
 }

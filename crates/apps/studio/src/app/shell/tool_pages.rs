@@ -1,11 +1,11 @@
 //! Studio's tools as pages of the strip (docs/apps/studio/frame.md, "Tool
-//! pages"): Make, Versions, the keyboard shortcuts, New picture,
+//! pages"): Make, the keyboard shortcuts, New picture,
 //! Generate lightmaps, Bots and training, the settings and the component kit
 //! each open as one tab of the document strip, a [`LinkPage`], never as a window over the
 //! frame. A second open brings the same tab forward.
 //!
 //! Most tools keep the switch they always had (`maker.ui.open`,
-//! `history.shown`, `new_asset.form.open`, `light_bake.dialog.open`), set by
+//! `new_asset.form.open`, `light_bake.dialog.open`), set by
 //! the buttons and calls that open them. [`App::sync_tool_pages`] keeps
 //! each switch and its tab in step, both ways, from what changed since the
 //! last frame: the switch turned on opens the tab (or brings it forward),
@@ -18,9 +18,8 @@ use super::LinkPage;
 use crate::app::App;
 
 /// The tools that are pages.
-pub const TOOL_PAGES: [LinkPage; 8] = [
+pub const TOOL_PAGES: [LinkPage; 7] = [
     LinkPage::Make,
-    LinkPage::Git,
     LinkPage::Shortcuts,
     LinkPage::NewPicture,
     LinkPage::GenerateLightmaps,
@@ -61,7 +60,6 @@ impl App {
     fn tool_switch(&self, page: LinkPage) -> Option<bool> {
         Some(match page {
             LinkPage::Make => self.maker.ui.open,
-            LinkPage::Git => self.history.shown,
             LinkPage::NewPicture => self.new_asset.form.open,
             LinkPage::GenerateLightmaps => self.light_bake.dialog.open,
             _ => return None,
@@ -71,7 +69,6 @@ impl App {
     fn set_tool_switch(&mut self, page: LinkPage, on: bool) {
         match page {
             LinkPage::Make => self.maker.ui.open = on,
-            LinkPage::Git => self.history.shown = on,
             LinkPage::NewPicture => self.new_asset.form.open = on,
             LinkPage::GenerateLightmaps => self.light_bake.dialog.open = on,
             _ => {}

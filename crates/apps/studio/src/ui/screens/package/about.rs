@@ -100,6 +100,8 @@ pub(super) struct About {
     listing_picture: Option<listing::PictureTarget>,
     listing_preview: bool,
     listing_credit: bool,
+    #[cfg(feature = "native")]
+    pub(super) repository: Option<String>,
     words: bool,
     credit: bool,
     changes: bool,
@@ -113,6 +115,8 @@ impl Default for About {
             listing_picture: None,
             listing_preview: true,
             listing_credit: false,
+            #[cfg(feature = "native")]
+            repository: None,
             words: true,
             credit: true,
             changes: true,
@@ -204,6 +208,16 @@ impl About {
         scroll(ui, "##package-about", cx.room, || {
             self.picture(cx, pictures, read);
             marks(ui, read);
+            #[cfg(feature = "native")]
+            if read["editable"] == true
+                && id != SCRATCH
+                && let Some(dir) = read["dir"].as_str()
+            {
+                let off = (read["from_disc"] == true).then_some("Built from your disc. Its files stay here");
+                if Button::new("package-keep-in-git", "Keep in Git…", "Opens the package folder and its versions").off(off).show(ui) {
+                    self.repository = Some(dir.to_owned());
+                }
+            }
             band(ui, "package-words", "Words", "", &mut self.words);
             if self.words {
                 let kept = built_in.or((id == SCRATCH).then_some("Unsorted keeps its name"));
@@ -221,6 +235,17 @@ impl About {
                 }
             }
             changes(cx, read, &mut self.changes);
+            #[cfg(feature = "native")]
+            if let Some(dir) = read["dir"].as_str()
+                && Button::new("package-show-folder", "Show its folder", "Shows its files outside Studio").show(ui)
+            {
+                cx.actions.push(Action::RevealPath(dir.to_owned()));
+            }
+            if read["editable"] == true
+                && Button::new("package-saved-entries", "Saved entries", "Lists each save, who made it and what it changed").show(ui)
+            {
+                cx.app.open_package_saves(id);
+            }
         });
         self.fields.settle(cx, read);
     }
@@ -287,7 +312,7 @@ impl Fields {
                 } else {
                     InputTextMultilineFlags::empty()
                 };
-                field::area_flags(ui, &key, tip, &mut words, [w, line.rows as f32 * size::ROW], flags)
+                field::area_flags(ui, &key, tip, &mut words, [w, line.rows as f32 * size::row()], flags)
             } else {
                 TextField::new(&key, tip, line.hint, w).off(off).show(ui, &mut words)
             };
@@ -310,8 +335,8 @@ impl About {
         let picture = dir.zip(image).and_then(|(dir, image)| pictures.file(cx, dir, image));
         let local = read["editable"] == true;
         let [x, y] = ui.cursor_screen_pos();
-        let w = ui.content_region_avail()[0] - 2.0 * space::EDGE;
-        ui.set_cursor_screen_pos([x + space::EDGE, y + space::EDGE]);
+        let w = ui.content_region_avail()[0] - 2.0 * space::edge();
+        ui.set_cursor_screen_pos([x + space::edge(), y + space::edge()]);
         let tip = Tip::new("Picture", "What players see it by. A press picks another").note(image.unwrap_or_default());
         let (id, sides) = picture.map_or((None, [1, 1]), |(p, s)| (Some(p), s));
         if thumbnail(ui, "package-picture", &tip, id, sides, [w, PICTURE_H]) {
@@ -322,7 +347,7 @@ impl About {
             }
         }
         picture_menu(cx, read);
-        end_at(ui, [x, y + PICTURE_H + 2.0 * space::EDGE]);
+        end_at(ui, [x, y + PICTURE_H + 2.0 * space::edge()]);
     }
 }
 
@@ -371,10 +396,10 @@ fn marks(ui: &Ui, read: &Value) {
     }
     for (level, words) in said {
         let [x, y] = ui.cursor_screen_pos();
-        let w = ui.content_region_avail()[0] - 2.0 * space::EDGE;
-        ui.set_cursor_screen_pos([x + space::EDGE, y]);
+        let w = ui.content_region_avail()[0] - 2.0 * space::edge();
+        ui.set_cursor_screen_pos([x + space::edge(), y]);
         feedback::explain(ui, level, &words, w);
-        end_at(ui, [x, ui.cursor_screen_pos()[1] + space::ICON]);
+        end_at(ui, [x, ui.cursor_screen_pos()[1] + space::icon()]);
     }
 }
 
@@ -395,7 +420,7 @@ fn changes(cx: &mut Cx<'_, '_>, read: &Value, open: &mut bool) {
     };
     words_in(ui, &words);
     let [x, y] = ui.cursor_screen_pos();
-    ui.set_cursor_screen_pos([x + space::EDGE, y]);
+    ui.set_cursor_screen_pos([x + space::edge(), y]);
     if Button::new("package-changes-open", "Its history", "Everything that was done to it, in History, and the way to undo each").show(ui) {
         cx.app.changes_past(id);
     }

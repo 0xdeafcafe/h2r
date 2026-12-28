@@ -22,13 +22,11 @@ use crate::app::patch_store::package_label;
 use crate::app::shell::Page;
 use crate::app::{Action, App, Doc};
 use crate::ui::kit::button::{Button, Tone};
-use crate::ui::kit::feedback::{self, Level};
+use crate::ui::kit::feedback::Level;
 use crate::ui::kit::form::Property;
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::row::Row;
-use crate::ui::kit::tips::{Bound, Tip};
-use crate::ui::kit::tokens::{self as t, space};
-use crate::ui::kit::words::paragraph;
+use crate::ui::kit::tips::Tip;
 use crate::ui::shell::Cx;
 
 /// Whether the keyboard is the Campaigns page's.
@@ -149,36 +147,26 @@ impl Question<'_> {
             return None;
         }
         let mut answer = None;
-        crate::ui::kit::dialog::dialog(ui, self.popup, &mut want, [400.0, 140.0], [560.0, 280.0], || {
-            let width = ui.content_region_avail()[0];
-            match self.refusal {
-                None => paragraph(ui, &format!("{} has unsaved changes. Save them before it is put away?", self.name), t::TEXT, width),
-                Some(why) => {
-                    paragraph(ui, &format!("{} has unsaved changes, and can't be saved yet.", self.name), t::TEXT, width);
-                    feedback::explain(ui, Level::Error, &sentence(why), width);
-                }
-            }
-            ui.dummy([0.0, space::EDGE]);
-            let first = match self.refusal {
-                None => ("save", "Save", "Saves it, then opens the other", Resolve::Save),
-                Some(_) => ("fix", self.fix, "Goes back to it as it is", Resolve::Cancel),
+        crate::ui::kit::dialog::Dialog::new(self.popup).show(ui, &mut want, |d| {
+            use crate::ui::kit::dialog::Foot;
+            d.body(|| {
+                let detail = self.refusal.map(|why| sentence(why)).unwrap_or_else(|| "Save them before continuing?".into());
+                d.ask(&format!("{} has unsaved changes.", self.name), &detail);
+            });
+            let (suffix, label, tip, next) = if self.refusal.is_some() {
+                ("fix", self.fix, "Goes back to it as it is", Resolve::Cancel)
+            } else {
+                ("save", "Save", "Saves it, then opens the other", Resolve::Save)
             };
-            let discard = ("discard", "Discard", "Lets the changes go and opens the other", Resolve::Discard);
-            let cancel = ("cancel", "Cancel", "Keeps it open as it is", Resolve::Cancel);
-            let choices = [(first, Tone::Primary, Bound::Own("Return")), (discard, Tone::Danger, Bound::None), (cancel, Tone::Plain, Bound::Own("Escape"))];
-            // Going back is Cancel already.
-            let shown = if self.refusal.is_some() { 2 } else { 3 };
-            for ((id, words, does, resolve), tone, key) in choices.into_iter().take(shown) {
-                let id = format!("{}-{id}", self.id);
-                if Button::new(&id, words, does).tone(tone).key(key).dialog(ui).show(ui) {
-                    answer = Some(resolve);
-                }
-                ui.same_line_with_spacing(0.0, space::EDGE);
-            }
-            ui.new_line();
-            if answer.is_none() && crate::theme::posed().is_none() && crate::ui::kit::popup_anchor::enter_pressed(ui) {
-                answer = Some(first.3);
-            }
+            let ids = [format!("{}-{suffix}", self.id), format!("{}-discard", self.id), format!("{}-cancel", self.id)];
+            let buttons = [
+                (Foot::Does, Button::new(&ids[0], label, tip).tone(Tone::Primary)),
+                (Foot::Other, Button::new(&ids[1], "Discard", "Lets the changes go and opens the other").tone(Tone::Danger)),
+                (Foot::Leaves, Button::new(&ids[2], "Cancel", "Keeps it open as it is")),
+            ];
+            answer = d.buttons(&buttons[..if self.refusal.is_some() { 2 } else { 3 }]).map(|hit| match hit {
+                Foot::Does => next, Foot::Other => Resolve::Discard, Foot::Leaves => Resolve::Cancel,
+            });
             answer.is_some()
         });
         if answer.is_none() && !want && self.waiting {

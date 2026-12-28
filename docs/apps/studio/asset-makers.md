@@ -37,7 +37,7 @@ makers are built.
 | New sound from a file..., New model from a file... | a file dialog, then `App::make_import` into the package saves go to, under the file's name |
 | New effect..., New tag... | [New tag](new-asset.md#new-tag), on `effe` or on what is picked |
 | Block-out materials | block-out on, a brush picked, so its bench shows Material by face role. Off until a scenario is open |
-| Material look from a concept | the Review panel on the newest concept board. Off until a scenario is open |
+| Material look from a concept | History on the newest concept board. Off until a scenario is open |
 
 | Kind | Classic | AI maker |
 |---|---|---|
@@ -136,7 +136,7 @@ Contract: one Go file (`package main`, standard library only: no cgo, no modules
 
 **The build.** `code::build` runs `go build -trimpath` (cgo off, `GO111MODULE=off`, `GOPROXY=off`, `GOTOOLCHAIN=local`, environment cleared) on the file into `<out>/.tmp/gen` before the sandbox: compiling runs none of the generator's code. The compiled packages are shared in `<caches>/asset-maker/go-build`, so only the first build compiles the standard library (180 seconds allowed). A compile error is `failed` with the compiler's output as the log; no `go` is `no_toolchain`.
 
-**The sandbox.** `code::run_script` starts the built binary under `/usr/bin/sandbox-exec` with a profile (`code::profile`): everything readable, `file-write*` denied except the run's output directory and `/dev/null`, `network*` denied. The environment is cleared (`HOME` and `TMPDIR` are inside the output directory), 60 seconds, 64 MiB output. On Windows it runs in an AppContainer with no capability, inside a job (`asset_maker/app_container.rs`): it reads Windows and the installed programs, none of the user's files, writes only a folder made for the run, has no network, starts no program, and holds 2 GiB at most. Its `out.png` or `out.wav` is copied from that folder to the output directory, and the folder goes. Elsewhere, and where a step of the sandbox fails, nothing runs: `sandbox_unavailable` or `failed`, no unsandboxed fallback.
+**The sandbox.** `code::run_script` starts the built binary under `/usr/bin/sandbox-exec` with a profile (`code::profile`): everything readable, `file-write*` denied except the run's output directory and `/dev/null`, `network*` denied. The environment is cleared (`HOME` and `TMPDIR` are inside the output directory), 60 seconds, 64 MiB output. On Windows it runs in an AppContainer with no capability, inside a job (`asset_maker/app_container.rs`): it reads Windows and the installed programs, none of the user's files, writes to a low-integrity folder made for the run, has no network, starts no program, and holds 2 GiB at most. The launcher passes `LOCALAPPDATA` so Windows can find the AppContainer profile and redirect it for the child. Its `out.png` or `out.wav` is copied from the run folder to the output directory, and the folder goes. Elsewhere, and where a step of the sandbox fails, nothing runs: `sandbox_unavailable` or `failed`, no unsandboxed fallback.
 
 **Re-run on edit.** Studio calls `App::make_code_tick` each frame: when the newest run's script file changed it runs again with the values that still fit. A drag updates the draft until release. Changes made during a run collect into one next run. Keep requires output matching the draft, the name the run was given and the script as it ran (`make.code.result`'s `script_current`): Keep is off and says which changed.
 

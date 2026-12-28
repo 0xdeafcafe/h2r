@@ -3,12 +3,15 @@
 //! where the pointer is (`input::pointer`), whether the primary button is
 //! held, and which species' art the active player's profile takes.
 //!
-//! The art is `content/ui/art/cursor-{human,covenant}[-pressed].png`. A file
-//! that is missing or unreadable is one `logging::gap!` and the cursor draws
-//! nothing; the OS cursor is hidden while a menu is up, so the art is how the
-//! pointer is seen.
+//! Enabled packages can assign a set to either profile. Unassigned profiles
+//! take `content/ui/art/cursor-{human,covenant}[-pressed].png`. The renderer
+//! reads each variant once, so install the sets before the first menu.
 
-use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
+mod package;
+
+pub use package::{HeadsetCursor, buttons, headset, headset_settings, install, revision};
+
+use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU32, Ordering::Relaxed};
 
 use guest_layout::memory::GuestMemory;
 use live_telemetry::layout;
@@ -23,6 +26,36 @@ const ELITE: u8 = 1;
 /// Whether the active player's profile is an Elite; written at each pad read
 /// ([`note_species`]), read by the render thread.
 static COVENANT: AtomicBool = AtomicBool::new(false);
+
+/// The local headset cursor uses the same profile as the desktop.
+pub fn covenant() -> bool {
+    COVENANT.load(Relaxed)
+}
+
+// The pointer tap changes this when a receiver opens or closes, including
+// a dialog over another menu. A hand press belongs to just one receiver.
+static RECEIVER: AtomicU32 = AtomicU32::new(0);
+
+pub(crate) fn receiver_changed() {
+    RECEIVER.fetch_add(1, Relaxed);
+}
+
+pub fn receiver_generation() -> u32 {
+    RECEIVER.load(Relaxed)
+}
+
+// While the Quest owns the menu, an absent ray means no hover. In
+// particular, do not fall back to a stationary mouse on the Mac.
+static PANEL_HAND: AtomicU8 = AtomicU8::new(u8::MAX);
+
+pub fn set_panel_hand(hand: Option<u8>) {
+    PANEL_HAND.store(hand.unwrap_or(u8::MAX), Relaxed);
+}
+
+pub(crate) fn panel_hand() -> Option<u8> {
+    let h = PANEL_HAND.load(Relaxed);
+    (h < 2).then_some(h)
+}
 
 /// The species of the model byte: Elite takes covenant art, anything else
 /// (Spartan, no choice, an unreadable profile) human.
@@ -69,22 +102,28 @@ impl native_render::cursor::CursorSource for GameCursor {
 
     fn now(&mut self) -> Option<native_render::cursor::CursorNow> {
         use input::pointer::{self, Button};
-        if !pointer::menu_up() {
+        // The same display ops are replayed into both streamed eyes.
+        // Leave menu_up() intact so Pause still selects a flat draw.
+        if !pointer::menu_up() || panel_hand().is_some() {
             return None;
         }
         let id = pointer::active();
         Some(native_render::cursor::CursorNow {
             pos: pointer::pos(id)?,
             pressed: pointer::held(id, Button::Primary),
-            covenant: COVENANT.load(Relaxed),
+            covenant: covenant(),
         })
     }
 
     fn image(&mut self, covenant: bool, pressed: bool) -> Option<native_render::overlay::MovieImage> {
-        let path = file(covenant, pressed);
-        let (width, height, rgba) = match crate::campaign_cards::read_png(std::path::Path::new(&path)) {
-            Ok(p) => p,
-            Err(e) => return logging::gap!(None, "menu cursor: {path}: {e}; the cursor draws nothing"),
+        let (width, height, rgba) = if let Some(pixels) = package::desktop(covenant, pressed) {
+            (128, 128, pixels)
+        } else {
+            let path = file(covenant, pressed);
+            match crate::campaign_cards::read_png(std::path::Path::new(&path)) {
+                Ok(p) => p,
+                Err(e) => return logging::gap!(None, "menu cursor: {path}: {e}; the cursor draws nothing"),
+            }
         };
         let bgra: Vec<u8> = rgba.chunks_exact(4).flat_map(|p| [p[2], p[1], p[0], p[3]]).collect();
         Some(native_render::overlay::MovieImage { movie: 0, frame: 0, width, height, bgra: bgra.into() })

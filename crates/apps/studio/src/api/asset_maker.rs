@@ -23,7 +23,7 @@ const METHODS: &[MethodDef] = &[
         "Open Make with a local picture to preview. Check its destination without writing a package or requesting generation",
         r#"{"file":"path","kind?":"texture|icon|decal|sprite","name?":"string","package?":"string"}"#,
         r#"{"file":"string","size":"[w,h]","alpha":"bool","package":"string","tag":"string|null","why":"string|null"}"#,
-        r#"{"file":"badge.png","kind":"icon"}"#,
+        r#"{"file":"$OUT/badge.png","kind":"icon","package":"mine"}"#,
     ),
     def(
         m::MAKE_KINDS,

@@ -98,6 +98,9 @@ fn tabs_of(shows: Shows, group: FourCC) -> Vec<(Tab, (&'static str, &'static str
         out.push((Tab::Materials, ("Materials", "What its parts wear")));
     }
     out.extend(Kind::of(group).iter().map(|kind| (Tab::Try(*kind), try_words(*kind))));
+    if &group.0 == b"vehi" {
+        out.push((Tab::Try(Kind::Fire), ("Fire", "Leave the vehicle and try a weapon from this level")));
+    }
     out
 }
 
@@ -107,6 +110,7 @@ pub(super) struct Preview {
     /// The tag the tab in front is of.
     of: Option<TagId>,
     tab: usize,
+    expanded: bool,
     /// What said it was loading for a frame: a read stalls the frame it
     /// runs in.
     said: Option<TagKey>,
@@ -118,6 +122,10 @@ pub(super) struct Preview {
 }
 
 impl Preview {
+    pub(super) fn expanded(&self, tag: TagId) -> bool {
+        self.of == Some(tag) && self.expanded
+    }
+
     /// Whether `key`'s "Loading" has been on the screen.
     fn loaded(&mut self, ui: &Ui, key: &TagKey, name: &str, room: [f32; 2]) -> bool {
         if self.said.as_ref() == Some(key) {
@@ -142,6 +150,16 @@ pub(super) fn draw(cx: &mut Cx<'_, '_>, st: &mut Preview, t: &TagEntry) {
     }
     let key = TagKey::new(t.group, t.name.clone());
     let tabs = tabs_of(what, t.group);
+    let map = cx.app.art_map();
+    if let Some(crate::app::tag_view::PreviewRequest::Trial(kind)) = cx.app.tag_views.take_preview(&map, t.id)
+        && let Some(n) = tabs.iter().position(|(tab, _)| *tab == Tab::Try(kind))
+    {
+        st.tab = n;
+        st.expanded = true;
+        if what == Shows::Model {
+            cx.app.model_view.state_for(t.id).show_damage = kind == Kind::Damage;
+        }
+    }
     #[cfg(feature = "native")]
     if let Some(kind) = cx.app.pairing.trying.first_tab(t.id)
         && let Some(n) = tabs.iter().position(|(tab, _)| *tab == Tab::Try(kind))
@@ -155,12 +173,29 @@ pub(super) fn draw(cx: &mut Cx<'_, '_>, st: &mut Preview, t: &TagEntry) {
     }
     let words: Vec<_> = tabs.iter().map(|(_, words)| *words).collect();
     st.tab = st.tab.min(tabs.len() - 1);
-    let tools_w = tools(cx, t.id, what, [x + w - space::ICON, mid(y, size::PANE_TOOLS, size::TOOL)]);
+    let trial = matches!(tabs[st.tab].0, Tab::Try(_));
+    let end = [x + w - space::ICON, mid(y, size::PANE_TOOLS, size::TOOL)];
+    let tools_w = if trial {
+        ui.set_cursor_screen_pos([end[0] - size::TOOL, end[1]]);
+        let name = if st.expanded { "Back to the pane" } else { "Expand trial" };
+        if Tool::new("expand-trial", Icon::Fit, name, "Swap the trial and the tag fields without stopping the game")
+            .switch(st.expanded).off((super::view_of(cx.app) != Some(super::View::Form)).then_some("Open Tag data first")).show(ui) {
+            st.expanded = !st.expanded;
+        }
+        size::TOOL + 2.0 * space::ICON
+    } else if tabs::strip_width(ui, &words) + 4.0 * size::TOOL > w && &t.group.0 == b"vehi" {
+        0.0
+    } else { tools(cx, t.id, what, end) };
     ui.set_cursor_screen_pos([x + space::ICON, mid(y, size::PANE_TOOLS, size::TOOL)]);
     ui.with_clip_rect([x, y], [x + w - tools_w, y + size::PANE_TOOLS], true, || {
         if let Some(n) = tabs::strip_tabs(ui, "tag-preview-tab", &words, st.tab) {
-            st.tab = n;
-            st.trial = Default::default();
+            if n != st.tab {
+                let from = match tabs[st.tab].0 { Tab::Try(k) => Some(k), _ => None };
+                let to = match tabs[n].0 { Tab::Try(k) => Some(k), _ => None };
+                st.trial.switch(cx.app, t.id, from, to);
+                st.expanded &= to.is_some();
+                st.tab = n;
+            }
             if what == Shows::Model {
                 // What Damage did to the model is not how it looks.
                 cx.app.model_view.state_for(t.id).show_damage = tabs[n].0 == Tab::Try(Kind::Damage);
@@ -557,7 +592,7 @@ mod tests {
     #[test]
     fn a_kind_has_the_tabs_of_what_it_shows() {
         let words = |group: &[u8; 4]| shows(FourCC(*group)).map(|s| tabs_of(s, FourCC(*group)).iter().map(|(_, (w, _))| *w).collect::<Vec<_>>());
-        assert_eq!(words(b"vehi"), Some(vec!["Look", "Materials", "Drive", "Damage"]));
+        assert_eq!(words(b"vehi"), Some(vec!["Look", "Materials", "Drive", "Damage", "Fire"]));
         assert_eq!(words(b"weap"), Some(vec!["Look", "Materials", "Fire"]));
         assert_eq!(words(b"hlmt"), Some(vec!["Look", "Materials", "Damage"]));
         assert_eq!(words(b"bloc"), Some(vec!["Look", "Materials", "Damage"]));

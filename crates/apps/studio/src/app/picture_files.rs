@@ -79,7 +79,13 @@ impl App {
     /// A file dropped on the window goes to the picture in front, when it is
     /// one and there is one. Answers whether it did.
     pub fn picture_drop(&mut self, path: &Path) -> bool {
-        let takes = self.pixels.takes_files() && is_picture(path);
+        if !is_picture(path) {
+            return false;
+        }
+        if self.controls_drop_file(path) {
+            return true;
+        }
+        let takes = self.pixels.takes_files();
         if takes {
             self.pixels.dropped.push(path.to_path_buf());
         }

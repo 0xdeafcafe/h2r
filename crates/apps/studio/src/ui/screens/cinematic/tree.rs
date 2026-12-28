@@ -364,6 +364,7 @@ impl Tree {
                 }
             }
         }
+        any |= crate::ui::cinematic_drafts::tree(cx, &find);
         if !any && !find.is_empty() && feedback::empty(ui, "cine-find-none", Icon::Search, "Nothing by that name", "Try a part of it", Some(("Clear", "Empties the search")), [room[0], 5.0 * size::ROW]) {
             self.find.clear();
         }

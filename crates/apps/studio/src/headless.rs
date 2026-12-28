@@ -680,6 +680,9 @@ mod hud_screen_shots;
 mod font_screen_shots;
 
 #[cfg(all(test, unix))]
+mod control_screen_shots;
+
+#[cfg(all(test, unix))]
 mod maker_shots;
 
 #[cfg(all(test, unix))]
@@ -722,6 +725,9 @@ mod wrap_disc;
 mod held_disc;
 
 #[cfg(all(test, unix))]
+mod walks;
+
+#[cfg(all(test, unix))]
 mod xbox_disc;
 
 #[cfg(all(test, unix))]
@@ -744,9 +750,6 @@ mod glyph_shots;
 
 #[cfg(test)]
 pub(crate) mod package_shots;
-
-#[cfg(all(test, unix))]
-mod changes_shots;
 
 #[cfg(all(test, unix))]
 mod package_page_shots;
@@ -1209,28 +1212,6 @@ mod tests {
         let modal = |w: &str| w.contains("game-modes-hub") || w.starts_with("Browse rules");
         assert!(!h.scene.windows.iter().any(|w| modal(&w.name)), "the old dialog is drawn");
         assert!(h.scene.find("win:screen-game-content").is_ok(), "the page is not drawn");
-    }
-
-    /// An item opened for review docks the Review pane under the World: it
-    /// never floats over the page's columns.
-    #[test]
-    fn a_review_docks_under_the_world() {
-        let Some((_turn, mut h)) = headless() else { return };
-        let source = crate::app::map_cards_tests::Temp::new("review-drawer");
-        let path = source.0.join("invented.map");
-        std::fs::write(&path, fixture::fixture()).unwrap();
-        let mut app = App::new();
-        app.set_data_root(source.0.join("data"));
-        app.dispatch(Action::OpenSource(path));
-        h.frames(&mut app, 4).unwrap();
-        app.reviews.focus = true;
-        h.frames(&mut app, 4).unwrap();
-        assert_eq!(app.frame.drawer, Some(crate::app::frame::Drawer::Review));
-        let review = h.scene.find("win:pane-window-review").expect("the Review pane shows").0;
-        let world = h.scene.find("win:screen-world").expect("the World shows").0;
-        assert!(review[1] >= world[3], "the Review pane sits under the World: {review:?} {world:?}");
-        let tops: Vec<_> = h.scene.windows.iter().filter(|w| w.name.ends_with("review")).collect();
-        assert_eq!(tops.len(), 1, "one Review pane, docked, none floating");
     }
 
     #[test]
@@ -2249,11 +2230,13 @@ mod tests {
         assert_eq!(h.studio.tags.panel.listed, names(&item, "tags"));
         assert_eq!(h.studio.tags.panel.listed, ["objects\\test\\kit"]);
         h.step(&mut app, &click("No tag##pick-none")).unwrap();
+        h.step(&mut app, &click("###pick-use")).unwrap();
         let none = bytes_at(&app, tag_tests::PARTS, 8);
         assert_eq!(none[..4], map::FourCC(*b"itmc").as_u32().to_le_bytes(), "No tag keeps the kind");
         assert_eq!(none[4..], u32::MAX.to_le_bytes());
         h.step(&mut app, &click("##ref-pick")).unwrap();
         h.step(&mut app, &click("objects\\test\\kit##pick-t0")).unwrap();
+        h.step(&mut app, &click("###pick-use")).unwrap();
         assert_eq!(bytes_at(&app, tag_tests::PARTS + 4, 4), fixture::id(3).0.to_le_bytes());
 
         // Clear in the row menu preserves the tag kind and is one undo step.

@@ -3,13 +3,12 @@
 //! them while the level is played with.
 
 use scenario_edit::geometry::{cross, dot, normalize, sub};
-use scenario_edit::native_view::preview;
 use scenario_edit::scene::Image;
 
 use crate::app::map_pack::Picture;
-use crate::app::model_view::project;
+use crate::app::model_view::{framing, project};
 use crate::app::model_view::raster::Canvas;
-use crate::app::object_light::{diffuse_at, studio_light};
+use crate::app::object_light::{brighten, diffuse_at, studio_light};
 use crate::app::pose::Angle;
 
 /// A picture's size: a pane's card at a scale of 2.
@@ -20,8 +19,6 @@ pub(super) const LARGE: [u32; 2] = [336, 199];
 pub(super) const SQUARE: u32 = 64;
 /// Drawn this many times larger each way, and averaged down.
 const FINER: u32 = 2;
-/// How much of the picture's half-height a thing fills.
-const FILL: f32 = 0.92;
 /// Alpha under this is a hole.
 const CUT: u8 = 128;
 /// What has no picture of its own.
@@ -95,17 +92,13 @@ pub(super) struct Tri {
 }
 
 /// The things' picture of `tris`, `out` large.
-pub(super) fn thing(tris: &[Tri], skins: &[Option<Skin>], out: [u32; 2]) -> Result<Picture, String> {
-    let corners = || tris.iter().flat_map(|t| t.at).filter(|p| p.iter().all(|v| v.is_finite()));
-    let end = |start: f32, pick: fn(f32, f32) -> f32| corners().fold([start; 3], |a, p| std::array::from_fn(|k| pick(a[k], p[k])));
-    let (low, high) = (end(f32::INFINITY, f32::min), end(f32::NEG_INFINITY, f32::max));
-    if low[0] > high[0] {
-        return Err("it has no triangles".into());
-    }
+pub(super) fn thing(tris: &[Tri], skins: &[Option<Skin>], out: [u32; 2], gain: f32) -> Result<Picture, String> {
+    let points: Vec<_> = tris.iter().flat_map(|t| t.at).filter(|p| p.iter().all(|v| v.is_finite())).collect();
+    let bounds = framing::bounds(&points).ok_or("it has no triangles")?;
     let size = out.map(|s| s * FINER);
     let [w, h] = size.map(|s| s as f32);
     let (yaw, pitch) = Angle::ThreeQuarter.yaw_pitch();
-    let camera = preview::framing_fill((low, high), yaw, pitch, size, FILL);
+    let camera = framing::fit(bounds, &points, [yaw, pitch], size, 0.0);
     let light = studio_light(&camera);
     let mut canvas = Canvas::over(size, vec![0; (size[0] * size[1] * 4) as usize]);
     for tri in tris {
@@ -117,7 +110,10 @@ pub(super) fn thing(tris: &[Tri], skins: &[Option<Skin>], out: [u32; 2]) -> Resu
             n = n.map(|v| -v);
         }
         let light = diffuse_at(&light, n);
-        let paint = |colour: [f32; 3]| std::array::from_fn(|c| (colour[c] * light[c] * 255.0).round().clamp(0.0, 255.0) as u8);
+        let paint = |colour: [f32; 3]| {
+            let shaded = std::array::from_fn(|c| colour[c] * light[c]);
+            brighten(shaded, gain).map(|c| (c * 255.0).round().clamp(0.0, 255.0) as u8)
+        };
         let Some(skin) = skins.get(tri.skin).and_then(Option::as_ref) else {
             canvas.triangle([a, b, c], paint(PLAIN));
             continue;
@@ -237,14 +233,14 @@ mod tests {
 
     #[test]
     fn a_thing_stands_in_the_middle_of_nothing() {
-        let p = thing(&wall(0.0, 0), &[], LARGE).unwrap();
+        let p = thing(&wall(0.0, 0), &[], LARGE, 1.0).unwrap();
         assert_eq!(([p.width, p.height], pixel(&p, LARGE[0] / 2, LARGE[1] / 2)[3]), (LARGE, 255));
-        let p = thing(&wall(0.0, 0), &[], SIZE).unwrap();
+        let p = thing(&wall(0.0, 0), &[], SIZE, 1.0).unwrap();
         assert_eq!([p.width, p.height], SIZE);
         assert_eq!(pixel(&p, 0, 0), [0; 4], "the ground of the picture is clear");
         let [r, g, b, a] = pixel(&p, SIZE[0] / 2, SIZE[1] / 2);
         assert_eq!((r == g && g == b, a), (true, 255), "and it is plain with no picture of its own");
-        assert!(thing(&[], &[], SIZE).is_err());
+        assert!(thing(&[], &[], SIZE, 1.0).is_err());
     }
 
     #[test]
@@ -255,7 +251,7 @@ mod tests {
         let crate_ = Skin::new(32, 32, picture(), false).unwrap();
         assert_eq!((leaves.holes, crate_.holes), (true, false));
         let drawn = |skin| {
-            let p = thing(&wall(0.0, 0), &[Some(skin)], SIZE).unwrap();
+            let p = thing(&wall(0.0, 0), &[Some(skin)], SIZE, 1.0).unwrap();
             p.rgba.as_chunks::<4>().0.iter().filter(|p| p[3] > 0).count() as f32
         };
         let (some, all) = (drawn(leaves), drawn(crate_));

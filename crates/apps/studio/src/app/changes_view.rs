@@ -1,14 +1,6 @@
-//! What a package's page and the Changes page show and have picked
-//! (docs/apps/studio/design/package.md, docs/apps/studio/design/changes.md),
-//! which `change.page` reads and sets too: the package, which of its views,
-//! what it is narrowed to, the changes picked and the entry of the history
-//! that is open.
-//!
-//! The changes are read from the package's files once, and again when a
-//! package, the tag tree or the open level changes.
+//! What a package's page and its saves in History show and have picked.
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::path::Path;
 use std::sync::Arc;
 
 use ::workspace::journal::{self, Change};
@@ -26,14 +18,11 @@ use super::Action;
 use super::shell::LinkPage;
 use crate::App;
 
-/// The page's lens on one entry of the history.
-const LENS: &str = "change/";
-
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum View {
     #[default]
     Changes,
-    /// Of the Changes page alone.
+    /// The package's individual saves in History.
     History,
     Levels,
     /// What the package is made of. Of its own page alone.
@@ -229,8 +218,6 @@ pub struct ChangesPage {
     pub entry: Option<String>,
     /// Counts up when something asks for the lead or the entry to be seen.
     pub sought: u64,
-    /// The address and lens followed last.
-    at: Option<(String, String)>,
     held: Option<(DiscKey, Arc<Held>)>,
     history: Option<(DiscKey, Arc<Result<Vec<Entry>, String>>)>,
     disc: Option<(DiscKey, Arc<Result<DiscView, String>>)>,
@@ -348,27 +335,6 @@ fn lines_of(p: &Patch) -> Vec<Line> {
 }
 
 impl App {
-    /// Show what the address in front asks for: its package, and the entry
-    /// of the history its lens names. Each is followed once.
-    pub fn changes_follow(&mut self) {
-        let Some(link) = self.frame.chain.current() else { return };
-        let Address::Other { kind, rest } = &link.address else { return };
-        if kind != "pkg" {
-            return;
-        }
-        let at = (rest.clone(), link.lens.clone());
-        if self.changes_page.at.as_ref() == Some(&at) {
-            return;
-        }
-        if self.changes_listed(&at.0) {
-            self.changes_page.show(&at.0);
-        }
-        if let Some(id) = at.1.strip_prefix(LENS) {
-            self.changes_enter(id);
-        }
-        self.changes_page.at = Some(at);
-    }
-
     /// Whether `id` is a package there is. Unsorted is always one.
     fn changes_listed(&self, id: &str) -> bool {
         id == SCRATCH || self.package_set().listed.iter().any(|l| l.id == id)
@@ -395,30 +361,19 @@ impl App {
         name.filter(|n| !n.is_empty()).unwrap_or_else(|| id.to_owned())
     }
 
-    /// Show package `id` on the page. The address in front names it from
-    /// here on, so that coming back to the page finds it.
+    /// Select package `id` for the package and history controls.
     pub fn changes_show(&mut self, id: &str) -> Result<(), String> {
         if !self.changes_listed(id) {
             return Err(format!("no package {id:?}"));
         }
         self.changes_page.show(id);
-        if let Some(link) = self.frame.chain.cursor.and_then(|c| self.frame.chain.links.get_mut(c))
-            && let Address::Other { kind, rest } = &mut link.address
-            && kind == "pkg"
-        {
-            *rest = id.to_owned();
-            link.lens = "primary".into();
-            self.changes_page.at = Some((rest.clone(), link.lens.clone()));
-        }
         Ok(())
     }
 
-    /// Show package `id`, whose own page is in front. The Changes page has
-    /// the package of its address again when it is gone back to.
+    /// Show package `id`, whose own page is in front.
     pub fn changes_host(&mut self, id: &str) {
         if self.changes_page.shown.as_deref() != Some(id) {
             self.changes_page.show(id);
-            self.changes_page.at = None;
         }
     }
 
@@ -432,6 +387,18 @@ impl App {
     pub fn changes_past(&mut self, id: &str) {
         self.open_tool_page(LinkPage::History);
         self.past.page.filter = Filter { package: Some(self.changes_name(id)), ..Filter::default() };
+        self.past.page.package_id = Some(id.to_owned());
+        self.past.page.saves_open = false;
+        self.past.pick(None);
+    }
+
+    /// Open the individual saves for this package in History.
+    pub(crate) fn open_package_saves(&mut self, id: &str) {
+        self.changes_past(id);
+        if self.changes_show(id).is_ok() {
+            self.changes_page.view = View::History;
+            self.past.page.saves_open = true;
+        }
     }
 
     /// Open entry `id` of the shown package's history.
@@ -443,14 +410,45 @@ impl App {
         page.sought += 1;
     }
 
-    /// Open entry `change` of package `package`'s history on the page.
+    /// Open the entry that contains the save, with its exact rows available
+    /// through Saved entries.
     pub fn open_change(&mut self, package: &str, change: &str) {
-        self.changes_page.at = None;
-        self.hop_to(Address::Other { kind: "pkg".into(), rest: package.into() }, &format!("{LENS}{change}"));
-        self.changes_follow();
+        self.changes_past(package);
+        self.past_select_save(package, change);
+        if self.changes_show(package).is_ok() {
+            self.changes_enter(change);
+        }
     }
 
-    /// What the shown package holds.
+    /// Follow an older package link when the saved chain or Back and
+    /// Forward brings it into view.
+    pub(in crate::app) fn follow_package_link(&mut self) -> bool {
+        let link = self.frame.chain.current().filter(|link| {
+            matches!(&link.address, Address::Other { kind, .. } if matches!(kind.as_str(), "pkg" | "patch"))
+        }).cloned();
+        if let Some(link) = link {
+            self.frame.chain.restore(None);
+            return self.open_package_link(&link.address, &link.lens);
+        }
+        false
+    }
+
+    pub(in crate::app) fn open_package_link(&mut self, address: &Address, lens: &str) -> bool {
+        let Address::Other { kind, rest } = address else { return false };
+        if !matches!(kind.as_str(), "pkg" | "patch") {
+            return false;
+        }
+        if kind == "pkg" && let Some(change) = lens.strip_prefix("change/") {
+            self.open_change(rest, change);
+        } else if self.changes_listed(rest) {
+            self.open_package_document(rest);
+        } else {
+            self.open_working_package();
+        }
+        true
+    }
+
+    /// Holds the rows of the package as it stands.
     pub fn changes_held(&mut self) -> Arc<Held> {
         let pkg = self.changes_package();
         let key = self.against_disc_key(&pkg);
@@ -585,11 +583,6 @@ impl App {
         out
     }
 
-    /// The folder of the shown package.
-    pub fn changes_folder(&self) -> Option<std::path::PathBuf> {
-        let id = self.changes_package();
-        self.package_set().listed.iter().find(|l| l.id == id).and_then(|l| l.dir.as_deref()).map(|d| Path::new(d).to_owned())
-    }
 }
 
 #[cfg(all(test, feature = "native"))]

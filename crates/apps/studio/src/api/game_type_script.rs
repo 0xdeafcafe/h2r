@@ -137,6 +137,11 @@ fn call(r: &mut RulesEditor, method: &str, p: &P) -> Reply {
         m::RULES_SCENARIOS => Ok(json!({ "scenarios": scenarios(r) })),
         m::RULES_SCENARIOS_RUN => {
             let (ran, passed) = r.cases_run(p.opt_str("name")?).map_err(refused)?;
+            r.ask_pane = Some("scenarios");
+            let list = r.cases_listed().to_vec();
+            if let Some(fix) = list.iter().find_map(|case| r.score_fix(&case.name)) {
+                r.jump(fix.byte);
+            }
             Ok(json!({ "ran": ran, "passed": passed, "scenarios": scenarios(r) }))
         }
         m::RULES_SCENARIOS_KEEP => {

@@ -1,4 +1,3 @@
-| `engine.live {page, filter?, offset?, select?, hold?}` | a part of the running game's screen ([frame-world.md](../frame-world.md), "Engine pages"): `page` is `session`, `rendering` or `objects`; the read shows the page, so the game is read about once a second, one read at a time, keyed by the game session. Answers `state` (`offline`, `waiting`, `failed`, `ready`), `age_ms`, `loading` (the game was too busy with a level for the last read, or for part of it), `failures` (the raw reasons, a load's too), `absent`, and the page: `view` (Session), `gpu` (Rendering), `memory`, `pools`, `table` (`total`, `offset`, `truncated`, `empty`, `no_matches`, `current`, `rows`) and `selected` (`live`, `gone`, `waiting`) (Objects). `filter`, `offset`, `select` (null clears) and `hold` work the Objects page's controls; INVALID_PARAMS on another page |
 # The editor's agent API: workspace, browser and packages
 
 Status: Built. Code: `crates/apps/studio/src/api`, `crates/apps/studio-proto/src`. Tests: in-source unit tests.
@@ -179,7 +178,7 @@ Git are REFUSED; a destination folder that is not there is FAILED. A
 keystore that is this machine's key already answers
 `{"op":"import","done":true}` and puts nothing up.
 
-The verdict is the owner's, in the Review panel: `review.resolve` refuses
+The verdict is the owner's, in History: `review.resolve` refuses
 the item, and `review.wait {"id"}` reads it. Accept does the export or the
 import on the file as it was checked; one that changed since is `REFUSED`
 and the call is made again. Discard moves nothing, and
@@ -294,6 +293,12 @@ the call.
 | `games.undo_delete` | `{id, maps?}` | Has back what was deleted last, or the `maps` named. `can_come_back` of a level in `games.list` says which can |
 | `games.free_room` | `{id}` | Removes the files of the game's deleted levels for good. `making_room` of `games.list` says while it runs. `REFUSED` while a game is converted |
 | `games.start_level` | `{id, map, name?}` | Makes a level of one's own that begins as this one, and opens it. Answers `{name, package, map_id, dir}` when it is written |
+
+## Running game
+
+| Method | Does |
+|---|---|
+| `engine.live {page, filter?, offset?, select?, hold?}` | a part of the running game's screen ([frame-world.md](../frame-world.md), "Engine pages"): `page` is `session`, `rendering` or `objects`; the read shows the page, so the game is read about once a second, one read at a time, keyed by the game session. Answers `state` (`offline`, `waiting`, `failed`, `ready`), `age_ms`, `loading` (the game was too busy with a level for the last read, or for part of it), `failures` (the raw reasons, a load's too), `absent`, and the page: `view` (Session), `gpu` (Rendering), `memory`, `pools`, `table` (`total`, `offset`, `truncated`, `empty`, `no_matches`, `current`, `rows`) and `selected` (`live`, `gone`, `waiting`) (Objects). `filter`, `offset`, `select` (null clears) and `hold` work the Objects page's controls; INVALID_PARAMS on another page |
 
 ## Imports
 
@@ -491,7 +496,7 @@ no presets. Both methods are `api/layout.rs`.
 | `side` | `left` or `right`: the edge the side panel sits at |
 | `side_open` | Whether the side panel shows |
 | `side_width` | The width a drag or `layout.set` pinned, points; null follows the window |
-| `drawer` | The window's own pane docked at the foot: `console`, `problems`, `jobs` (Output), `patches` (Changes) or `review`; null while none is |
+| `drawer` | The window's own pane docked at the foot: `console`, `problems` or `jobs` (Output); null while none is |
 | `drawer_height` | The foot's pinned height, points; null for the default share. `pane_sizes.foot` is the same |
 | `world_mode` | The World's tool (`outliner`, `environment`, `geometry`, `encounters`, `firefight`, `siege`, `playtest`, `scripts`, `cinematics`, `sky`); null with no level open |
 | `world_beside` | The tag head's **World beside** switch; null keeps the World beside a tag, false parks it |
@@ -759,8 +764,8 @@ first`), or the place no longer holds what the change left. `tag.save`
 answers `change: {package, id, name}` for the change it recorded, null when
 it wrote nothing.
 
-A [package's page](../design/package.md) and the
-[Changes page](../design/changes.md) without the window
+The [package page](../design/package.md#what-it-changes) and
+[Saved entries](../design/history.md#saved-entries) have these calls
 (`api/change_rows.rs`, `api/change_page.rs`). A row there is a patch
 (`p-0001`) or an item no patch lowers to (`item:<source>`).
 
@@ -769,7 +774,7 @@ A [package's page](../design/package.md) and the
 | `change.rows` | `{package?}` | `{package, name, tags: [{tag, name, on, rows: [{row, what, reach, on}]}], items: [{row, kind, name, maps}]}`: the working package's rows, else `package`'s |
 | `change.move` | `{from, to?, new_name?, rows}` | `{from, to, rows, patches, left: [{row, why}]}`: the rows leave `from` and join `to`, or a package made from `new_name` (`App::move_rows`); a row that cannot move is left with why, and the rest move. Both packages say the move in the Log |
 | `change.timeline` | `{pick?, comparison?, find?}` | History entries, newest first. Pick an entry by `key` to leave look-back mode and clear filters, then optionally search. Comparison takes `line`, `beside` or `blink`. Never keeps, discards or undoes a change. |
-| `change.page` | `{package?, view?, list?, find?, by?, pick?, thing?, entry?, comparison?}` | `comparison` takes `line`, `beside` or `blink` for the picture. What the page shows, after setting what is given: `view` is `changes`, `levels`, `history` (the Changes page alone), `files` or `sharing` (the last two on a package's own page alone), `list` rows in place of cards, `by` is `anyone`, `you` or `agents`, `pick` the rows picked, `thing` the card picked and `entry` the save that is open (`""` for none). While a package's own page is in front, that package is the one shown. `things` are the cards: `{thing, name, kind, rows, values: [{value, name, game, package, fixed}], picture}`, where `fixed` says why a value goes only with its change and `picture` is `none`, `coming`, `ready`, `same` or why there is none. Each row has what it `sets` (`{words, path, game, package}`), the packages that set the same field (`over`, `wins`), the levels that skip it with why (`skipped`) and whether it `waits` for a reload; `entries` is the history |
+| `change.page` | `{package?, view?, list?, find?, by?, pick?, thing?, entry?, comparison?}` | `comparison` takes `line`, `beside` or `blink` for the picture. What the page shows, after setting what is given: `view` is `changes`, `levels`, `history` (Saved entries in History), `files` or `sharing` (the last two on a package's own page alone), `list` rows in place of cards, `by` is `anyone`, `you` or `agents`, `pick` the rows picked, `thing` the card picked and `entry` the save that is open (`""` for none). While a package's own page is in front, that package is the one shown. `things` are the cards: `{thing, name, kind, rows, values: [{value, name, game, package, fixed}], picture}`, where `fixed` says why a value goes only with its change and `picture` is `none`, `coming`, `ready`, `same` or why there is none. Each row has what it `sets` (`{words, path, game, package}`), the packages that set the same field (`over`, `wins`), the levels that skip it with why (`skipped`) and whether it `waits` for a reload; `entries` is the history |
 | `change.disc` | `{package?, level?}` | `{package, tree, off, errors, levels: [{level, fields, others, skipped}]}`: what each level gets of the package and what it skips. Without the tag tree (`tree` false) only the levels that are known are listed |
 
 

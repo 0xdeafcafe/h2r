@@ -115,6 +115,12 @@ pub(super) fn setup(api: &mut Api, app: &mut App, t: &Temp, name: &str) {
     call(api, app, m::SOURCE_OPEN, json!({"path": map.display().to_string()}));
     fake(app, t);
     import_tests::package(&t.path("data/packages/mine"), "mine");
+    if name == m::MAKE_STAGE {
+        std::fs::create_dir_all(t.path("out")).unwrap();
+        let png = bitmap_edit::encode_png(2, 2, &[1, 2, 3, 125].repeat(4)).unwrap();
+        std::fs::write(t.path("out/badge.png"), png).unwrap();
+        return;
+    }
     if name.starts_with("make.picture.") {
         if name != m::MAKE_PICTURE_OPEN {
             call(api, app, m::MAKE_PICTURE_OPEN, json!({}));
@@ -358,7 +364,10 @@ fn make_code_ask_carries_the_contract_and_the_traits() {
     let text = r["request"].as_str().unwrap();
     assert!(text.contains("--describe") && text.contains("out.png") && text.contains("a shield badge"));
     assert!(text.contains("Measured on the original: 4 by 4 pixels"));
-    assert!(r["script"].as_str().unwrap().ends_with("packages/mine/generators/badge.go"));
+    assert_eq!(
+        Path::new(r["script"].as_str().unwrap()),
+        t.path("data/packages/mine/generators/badge.go")
+    );
     assert_eq!(r["sent"], false);
     assert!(t.path("data/studio/make/request-badge/request.md").is_file());
     assert_eq!(code_of(api.call(&mut app, m::MAKE_CODE_ASK, json!({"name": "Bad Name"}))), code::INVALID_PARAMS);
@@ -461,7 +470,7 @@ fn make_kinds_lists_each_kind_by_classic_and_ai_bitmap_first_and_makes_nothing()
     assert_eq!(ai["state"], "ready", "{ai}");
     assert_eq!(ai["source"], "fake");
     assert!(ai["methods"].as_array().unwrap().contains(&json!("make.like")));
-    assert!(ai["input"].as_str().unwrap().contains("never a retail picture"));
+    assert!(ai["input"].as_str().unwrap().contains("picked pictures"));
     // Kinds with no generator say so; the material needs a block-out.
     for kind in ["sound", "model", "shader", "effect"] {
         let c = cell(kind, "ai");

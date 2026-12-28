@@ -14,16 +14,19 @@ use crate::app::game_setup::skulls::cards;
 use crate::app::game_setup::{LevelsFrom, Saved, SetupAction};
 use crate::app::shell::Page;
 use crate::app::{App, Doc};
-use crate::ui::kit::bar;
+use crate::ui::kit::{bar, field, row::Row, skull_art::Art, tokens::{size, space}};
+use crate::app::game_setup::skulls::Listed;
+use crate::app::Action;
+use scenario_edit::BlockKind;
 use crate::ui::kit::button::{Button, Tone, Tool};
 use crate::ui::kit::feedback::{self, Level};
 use crate::ui::kit::field::{Change, Combo, Number, TextField};
 use crate::ui::kit::form::{Property, RowHit};
 use crate::ui::kit::icon::Icon;
-use crate::ui::kit::menu::{self, MenuRow};
+use crate::ui::kit::menu::MenuRow;
 use crate::ui::kit::tips::{Bound, Tip};
 use crate::ui::kit::touch::{Touch, scroll};
-use crate::ui::screens::parts::{button, fact, opens, says, words_in};
+use crate::ui::screens::parts::{button, opens, says};
 use crate::ui::shell::{Bars, Cell, Cx, Pane, Place, Screen, Status};
 
 const PICK_ONE: &str = "Pick a mission first";
@@ -51,6 +54,10 @@ pub(in crate::ui) struct Campaigns {
     /// typed in its search.
     add: bool,
     find: String,
+    saved_find: String,
+    skull_find: String,
+    sets: Kept<Vec<Listed>>,
+    art: Art,
     /// A field is being written: one undo step until nobody is in it.
     writing: bool,
     /// The bands that are open: the campaign, the mission, its ends.
@@ -66,6 +73,10 @@ impl Default for Campaigns {
             missions: Missions::default(),
             add: false,
             find: String::new(),
+            saved_find: String::new(),
+            skull_find: String::new(),
+            sets: Kept::default(),
+            art: Art::default(),
             writing: false,
             open: [true; 3],
         }
@@ -94,6 +105,7 @@ impl Campaigns {
         }
         let app = &*cx.app;
         let (target, written) = (app.patch_package(None), packages_read(app));
+        self.sets.fit(format!("{target}|{written}"), || app.skull_sets());
         self.saved.fit(format!("{target}|{written}"), || app.campaigns());
         let e = &app.game_setup.campaign;
         self.place.fit(format!("{target}|{written}|{}|{:?}", e.info.key, e.source), || {
@@ -147,6 +159,7 @@ impl Campaigns {
             }
         } else if pressed(Key::N) {
             self.add = true;
+            cx.show_pane("saved");
         }
     }
 
@@ -181,7 +194,6 @@ impl Campaigns {
         if !opens(ui, "campaign-mission", &m.name, missions::game_name(missions::game_of(m)), &mut self.open[1]) {
             return;
         }
-        fact(ui, "mission-map", "Map", "The level's file, without its ending", &m.map);
         let state = mission_state(self.levels(), m);
         let why = state.why();
         if let Some(why) = &why {
@@ -224,7 +236,8 @@ impl Campaigns {
             set(cx, n, "coop", if to == 0 { Value::Null } else { json!(to) });
         }
 
-        if let Some(skulls) = skulls(ui, &m.skulls) {
+        let sets = self.sets.get().map(Vec::as_slice).unwrap_or_default();
+        if let Some(skulls) = skulls(cx, &mut self.art, sets, &mut self.skull_find, &m.skulls) {
             set(cx, n, "skulls", if skulls.is_empty() { Value::Null } else { json!(skulls) });
         }
     }
@@ -255,17 +268,35 @@ impl Campaigns {
             self.writing |= typed;
             set(cx, n, "end", if reset || end.is_empty() { Value::Null } else { json!(end) });
         }
+        if let Some(index) = m.start {
+            let kind = BlockKind::StartingLocations;
+            let here = missions::game_of(m) == "halo2" && cx.app.session.map_name().is_some_and(|map| map.eq_ignore_ascii_case(&m.map));
+            let off = if !here { Some("Open this Halo 2 level first") }
+                else if crate::app::game_setup::siege::position(&cx.app.session, kind, index).is_none() {
+                    Some("The level has no location at this number")
+                } else { None };
+            if button(ui, Button::new("mission-locate", "Show start in level", "Selects the starting location and centres the level view on it").off(off)) {
+                cx.actions.extend([Action::OpenPage("world".into()), Action::Select(Some((kind, index as usize))), Action::FocusSelected]);
+            }
+        }
     }
 
-    fn saved_list(&self, cx: &mut Cx<'_, '_>) {
+    fn saved_list(&mut self, cx: &mut Cx<'_, '_>) {
         let source = cx.app.game_setup.campaign.source.clone();
         let mut open = None;
-        scroll(cx.ui, "##campaigns-saved", cx.room, || {
+        let room = cx.room;
+        let height = (room[1] * 0.34).min(212.0);
+        field::search(cx.ui, "find-campaign", Tip::new("Find a campaign", "Searches saved campaign names"), "Find a campaign", &mut self.saved_find, room[0]);
+        let find = self.saved_find.trim().to_lowercase();
+        scroll(cx.ui, "##campaigns-saved", [room[0], (height - size::SEARCH - space::EDGE).max(1.0)], || {
             let list = self.saved.get().map(Vec::as_slice).unwrap_or_default();
             if list.is_empty() {
                 none_saved(cx.ui);
             }
             for (n, (package, path, m)) in list.iter().enumerate() {
+                if !m.campaign.name.to_lowercase().contains(&find) {
+                    continue;
+                }
                 let on = source.as_ref().is_some_and(|(p, r)| p == package && r == path);
                 let count = many(m.levels.len(), "mission");
                 if saved_row(cx, &format!("campaign-{n}"), &m.campaign.name, &count, (package.as_str(), path.as_str()), on) {
@@ -273,6 +304,10 @@ impl Campaigns {
                 }
             }
         });
+        cx.room = [room[0], (room[1] - height - space::EDGE).max(1.0)];
+        let Self { levels, find, add, .. } = self;
+        missions::add_list(cx, levels.as_ref().map(|(_, l)| l.as_slice()).unwrap_or_default(), find, std::mem::take(add));
+        cx.room = room;
         if let Some(open) = open {
             send(cx, open);
         }
@@ -283,12 +318,7 @@ impl Campaigns {
 /// open, says and does.
 fn play_words(app: &App, map: &str) -> (&'static str, String) {
     if app.campaign_mission_open(map) {
-        #[cfg(feature = "native")]
-        let on = app.devices.target_name();
-        #[cfg(not(feature = "native"))]
-        let on: Option<&str> = None;
-        let does = on.map_or_else(|| "Starts this editor's game on it".to_owned(), |on| format!("Plays it on {on}"));
-        ("Start the mission", format!("{does}. {MISSION_SETTINGS_SENT}"))
+        ("Start the mission", format!("Plays this mission on the chosen device. {MISSION_SETTINGS_SENT}"))
     } else if app.campaign_start_off().is_some() {
         ("Open its level", "Opens the level it is played in".to_owned())
     } else {
@@ -304,36 +334,43 @@ fn play_button(cx: &mut Cx<'_, '_>, n: usize, map: &str, why: Option<&str>) {
     }
 }
 
-/// The skulls a mission turns on: how many in the field, all of them in its
-/// list, which stays open, and their names under it. The ones to turn on
-/// after a press.
-fn skulls(ui: &Ui, on: &[String]) -> Option<Vec<String>> {
+/// A saved set is copied by value. Future changes to the set do not
+/// change the mission or its history.
+fn skulls(cx: &mut Cx<'_, '_>, art: &mut Art, sets: &[Listed], find: &mut String, on: &[String]) -> Option<Vec<String>> {
+    let ui = cx.ui;
     let all = cards(&SkullSet::new(""));
     let has = |key: &str| on.iter().any(|s| s == key);
-    let tip = Tip::new("Skulls", "The skulls that are on in the mission, with the ones the player has on");
-    let shown = if on.is_empty() { "None".to_owned() } else { format!("{} on", on.len()) };
-    let mut flip = None;
+    let tip = Tip::new("Skulls", "These are added to the player's own. Reset clears the mission's selection");
+    let mut next = None;
     let reset = setting(ui, "mission-skulls", tip, !on.is_empty(), "None", |w, _| {
-        Combo::new("mission-skulls", tip, &shown, w).list(ui, || {
-            for (gold, words) in [(true, "Gold, harder"), (false, "Silver, for fun")] {
-                menu::group(ui, words);
-                for skull in all.iter().filter(|c| c.gold == gold) {
-                    if MenuRow::new(&format!("mission-skull-{}", skull.key), skull.name).does(skull.effect).check(has(skull.key)).show(ui) {
-                        flip = Some(skull.key);
+        let label = if sets.is_empty() { many(on.len(), "skull") } else { "Choose a set".into() };
+        if sets.is_empty() {
+            crate::ui::screens::parts::words_in(ui, &label);
+        } else {
+            Combo::new("mission-skulls", tip, &label, w).list(ui, || {
+                for (i, entry) in sets.iter().enumerate() {
+                    let does = format!("Copies the skulls from {} in {}", entry.set.name, entry.package);
+                    if MenuRow::new(&format!("mission-set-{i}"), &entry.set.name).does(&does).show(ui) {
+                        next = Some(entry.set.on.clone());
                     }
                 }
-            }
-        });
+            });
+        }
     });
-    let names: Vec<&str> = all.iter().filter(|c| has(c.key)).map(|c| c.name).collect();
-    if !names.is_empty() {
-        words_in(ui, &names.join(", "));
+    let width = ui.content_region_avail()[0];
+    field::search(ui, "mission-skull-find", Tip::new("Find a skull", "Searches skull names and effects"), "Find a skull", find, width);
+    let query = find.trim().to_lowercase();
+    for skull in &all {
+        if !skull.name.to_lowercase().contains(&query) && !skull.effect.to_lowercase().contains(&query) {
+            continue;
+        }
+        let id = format!("mission-skull-{}", skull.key);
+        let hit = Row::new(&id, skull.name).list().picture(art.get(cx, skull.index)).does(skull.effect).tick(has(skull.key)).show(ui);
+        if hit.clicked || hit.opened {
+            next = Some(all.iter().filter(|c| has(c.key) != (c.key == skull.key)).map(|c| c.key.to_owned()).collect());
+        }
     }
-    if reset {
-        return Some(Vec::new());
-    }
-    // In the order the game has them.
-    flip.map(|key| all.iter().filter(|c| has(c.key) != (c.key == key)).map(|c| c.key.to_owned()).collect())
+    if reset { Some(Vec::new()) } else { next }
 }
 
 impl Screen for Campaigns {
@@ -357,11 +394,29 @@ impl Screen for Campaigns {
             let act = Some(("Add a mission", "Opens the list of levels a mission can be played in", Bound::Panel("Add a mission")));
             let hint = "A campaign plays levels of Halo 1, 2 and 3 in the order you put them";
             self.add |= feedback::empty_keyed(cx.ui, "campaign-empty", Icon::Flag, "No mission yet", hint, act, cx.room);
+            if self.add { cx.show_pane("saved"); }
             return;
         }
+        let picked = e.selected.and_then(|n| Some((n, e.missions.get(n)?.clone())));
+        let [width, height] = cx.room;
+        let list = if picked.is_some() {
+            (2.0 * space::EDGE + e.missions.len() as f32 * (size::ROW + 2.0)).min(height * 0.48)
+        } else { height };
         let Self { missions, levels, .. } = self;
         let levels = levels.as_ref().map(|(_, l)| l.as_slice()).unwrap_or_default();
-        scroll(cx.ui, "##campaign-missions", cx.room, || missions.draw(cx, levels));
+        scroll(cx.ui, "##campaign-missions", [width, list], || missions.draw(cx, levels));
+        if let Some((n, m)) = picked {
+            let game = missions::game_of(&m);
+            let remaining = (height - list - space::EDGE).max(1.0);
+            scroll(cx.ui, "##campaign-picked", [width, remaining], || {
+                if remaining > 174.0 && let Some(pic) = cx.app.campaign_level_picture(game, &m.map)
+                    && let Some(tex) = cx.studio.map_list.picture(cx.gpu, &format!("mission:{game}:{}", m.map), &pic)
+                {
+                    crate::ui::kit::card::picture::in_well(cx.ui, remaining - 138.0, [pic.width as f32, pic.height as f32], tex);
+                }
+                self.ends(cx, n, &m);
+            });
+        }
     }
 
     fn panes(&self, _app: &App) -> Vec<Pane> {
@@ -377,7 +432,7 @@ impl Screen for Campaigns {
                 let picked = e.selected.and_then(|n| Some((n, e.missions.get(n)?.clone())));
                 if let Some((n, m)) = picked {
                     self.mission(cx, n, &m);
-                    self.ends(cx, n, &m);
+
                 }
             }),
             _ => {}
@@ -399,12 +454,10 @@ impl Screen for Campaigns {
         let removed = e.removed.last().map(|r| (r.mission.name.clone(), r.at + 1));
         let full = (count >= MAX_LEVELS).then_some(missions::FULL);
         let add = Tool::new("campaign-add", Icon::Add, "Add a mission", missions::ADDS).key(Bound::Panel("Add a mission"));
-        let clicked = add.more().off(full).show(ui);
-        if clicked || (std::mem::take(&mut self.add) && full.is_none()) {
-            menu::open_below(ui, missions::ADD, false);
+        if add.off(full).show(ui) {
+            self.add = true;
+            cx.show_pane("saved");
         }
-        let Self { levels, find, .. } = self;
-        missions::add_list(cx, levels.as_ref().map(|(_, l)| l.as_slice()).unwrap_or_default(), find);
         bar::next(ui);
         let none = selected.is_none().then_some(PICK_ONE);
         let out = Tool::new("mission-remove", Icon::Remove, "Take out", "Takes the mission out of the campaign").key(Bound::Panel("Take the mission out"));

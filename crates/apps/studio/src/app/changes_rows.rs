@@ -1,4 +1,4 @@
-//! What one local package holds (docs/apps/studio/design/changes.md): its
+//! What one local package holds (docs/apps/studio/design/package.md): its
 //! patches by tag and its items, each a row, and what rows can do: move to
 //! another package or a new one, be taken out, and be turned on or off. A row is a patch (`p-0001`) or an item no patch lowers to, by
 //! its source.
