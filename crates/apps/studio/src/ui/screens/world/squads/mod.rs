@@ -190,13 +190,16 @@ impl Hand for Squads {
                 let does = "Shows what is wrong with the squads and where they go";
                 cells.push(Cell { id: "squad-problems", words: names::count(wrong, "problem"), does, acts: true });
             }
-            let count = (0..state.now.squads.len()).map(Target::Squad);
+            let all = state.now.squads.len();
             let (n, does) = if let Some(bsp) = app.bsp_now().filter(|_| app.bsps_told()) {
-                (count.filter(|&target| app.encounter_bsp(target) == Some(bsp)).count(), "How many squads are in this BSP")
+                let here = (0..all).filter(|&n| app.encounter_bsp(Target::Squad(n)) == Some(bsp)).count();
+                (here, "How many squads are in this BSP")
             } else {
-                (count.count(), "How many squads are in the level")
+                (all, "How many squads are in the level")
             };
-            cells.push(Cell { id: "squad-count", words: names::count(n, "squad"), does, acts: false });
+            // Beside a list of all of them it is a share.
+            let words = if n == all { names::count(all, "squad") } else { format!("{n} of {}", names::count(all, "squad")) };
+            cells.push(Cell { id: "squad-count", words, does, acts: false });
         }
         Status { hint: hint(app), cells }
     }

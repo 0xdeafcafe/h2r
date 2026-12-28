@@ -120,7 +120,9 @@ impl Hand for Events {
             let words = if wrong == 1 { "1 event has a problem".into() } else { format!("{wrong} events have problems") };
             cells.push(Cell { id: "event-problems", words, does: "Goes to the first event with something wrong", acts: true });
         }
-        let words = if count == 1 { "1 event".into() } else { format!("{count} events") };
+        let all = self.now.list.events.len();
+        let words = if all == 1 { "1 event".into() } else { format!("{all} events") };
+        let words = if count == all { words } else { format!("{count} of {words}") };
         let does = if app.bsp_now().is_some() { "Events in this BSP and events without a BSP" } else { "How many events are in the level" };
         if self.now.reading == Reading::Ready {
             cells.push(Cell { id: "event-count", words, does, acts: false });

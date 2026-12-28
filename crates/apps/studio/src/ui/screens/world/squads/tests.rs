@@ -191,12 +191,12 @@ fn the_squad_count_uses_the_chosen_bsp_even_with_all_rows_visible() {
     };
     app.areas.rendered.current = Some(0);
     assert!(!app.bsp_only());
-    assert_eq!(count(&app), "1 squad");
+    assert_eq!(count(&app), "1 of 2 squads");
     app.areas.rendered.only = true;
     assert!(visible(&app, Target::Squad(0)));
     assert!(!visible(&app, Target::Squad(1)));
     app.areas.rendered.current = Some(1);
-    assert_eq!(count(&app), "0 squads");
+    assert_eq!(count(&app), "0 of 2 squads");
     app.areas.rendered.current = None;
     assert_eq!(count(&app), "2 squads");
 }
