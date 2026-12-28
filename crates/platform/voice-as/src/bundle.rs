@@ -141,7 +141,11 @@ pub fn ears(content: &Path, pitch: &Path, out: &Path) -> Result<usize> {
         name.into(),
         (shape, v.iter().flat_map(|x| x.to_le_bytes()).collect()),
     );
-    copy(&mut all, pitch, "", "pitch.", |_| true)?;
+    // How many batches it was taught on is kept beside the weights, and is
+    // too large for the 16 bits it is kept in.
+    copy(&mut all, pitch, "", "pitch.", |name| {
+        !name.ends_with(".num_batches_tracked")
+    })?;
     write(
         all,
         "ContentVec (MIT) to layer 12, and RMVPE as RVC publishes it (MIT)",
