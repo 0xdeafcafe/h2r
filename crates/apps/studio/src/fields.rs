@@ -1510,6 +1510,10 @@ impl Cx<'_, '_> {
             self.st.data_open.remove(&key);
         }
         self.tail(r);
+        // The following lines inset from the row, while tail ends in the value column.
+        let ([left, _], _) = place.area.corners();
+        let ([_, top], _) = Area::here(ui, [0.0; 2]).corners();
+        touch::end_at(ui, [left, top]);
         if f.view == Some(FieldView::Function) {
             self.under_note(place, &curve::not_a_function(self.doc, self.tag, n, a), theme::DIM);
         }
