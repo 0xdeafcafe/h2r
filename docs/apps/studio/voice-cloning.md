@@ -99,6 +99,10 @@ background jobs, one at a time (`app::voices::Voices::start`);
 `voice.dataset.status` shows their stage, progress and last log lines, and
 the Voice screen's Set up how far the step is.
 
+A line a person acts can also come out in the voice, with nothing taught:
+`voice-as` (`crates/platform/voice-as`) does it from a shell. No page of Studio
+runs it.
+
 **Saying and teaching** are `voice-f5`'s, our own F5-TTS in Rust
 (`crates/platform/voice-f5`), which `Managed` looks for beside Studio and runs
 as a process of its own at the lowest priority (`voice/f5.rs`): `serve` for

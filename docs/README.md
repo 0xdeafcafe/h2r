@@ -549,6 +549,7 @@ Each guide gives its implementation status. Dated notes record tests and measure
 - [the first co-op campaign start](live/coop/notes/2026-12-04-coop-campaign-start.md): retail's options check refused a co-op campaign's options (it wants one or two listed players), the hooks that show it two, the first start on the retail synchronous path, and the restart at the opening cinematic's end
 - [live-voice.md](platform/voice/live-voice.md): voice chat, voice messages and the mute list: how the title does voice, and the host design (partly built)
 - [live-voice-host.md](platform/voice/live-voice-host.md): voice host design
+- [where her voice is lost](platform/voice-f5/notes/2026-12-28-where-her-voice-is-lost.md): each step of `voice-f5` measured on real lines, and a line acted by one person in the voice of another (`voice-as`)
 - [ui-screen-links.md](retail/ui-screen-links.md): how the game's menus open one another, as read from its code: loaders, presses, messages and what nothing opens
 - [live-gamestate.md](retail/live-gamestate.md): retail game-state addresses and layouts for the scoreboard and map
 - [live-gamestate-objects.md](retail/live-gamestate-objects.md): objects, positions, hooks and the structure map
