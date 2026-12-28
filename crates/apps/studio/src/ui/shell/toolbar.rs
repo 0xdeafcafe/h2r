@@ -312,13 +312,17 @@ impl Studio {
         }
     }
 
+    /// Why the next start has no bots to choose, if it has none.
+    pub(in crate::ui) fn bots_off(&mut self, app: &App) -> Option<&'static str> {
+        if app.session.map_name().is_none() {
+            return Some("Open a level first");
+        }
+        self.play.campaign(app).then_some("A mission plays as itself")
+    }
+
     /// How many bots play from the next start, and how well.
     pub(in crate::ui) fn bots_row(&mut self, ui: &Ui, app: &App) {
-        let off = if app.session.map_name().is_none() {
-            Some("Open a level first")
-        } else {
-            self.play.campaign(app).then_some("A mission plays as itself")
-        };
+        let off = self.bots_off(app);
         menu::sub_with_icon(ui, "game-bots", "Bots", "How many play, and how well, from the next start", off, Some(Icon::Bot), || {
             bot_counts(ui, &mut self.play.play);
             menu::rule(ui);

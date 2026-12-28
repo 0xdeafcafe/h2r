@@ -5,7 +5,8 @@
 use dear_imgui_rs::Ui;
 
 use super::kit::icon::Icon;
-use super::kit::menu::{self, MenuRow};
+use super::kit::menu;
+use super::native_menu::choice::{self, Choice, Does};
 use crate::app::App;
 use crate::app::device_hub::told;
 use crate::app::play_way::state;
@@ -30,6 +31,50 @@ fn of(kind: Kind) -> Icon {
     }
 }
 
+/// The rows of "Play on", in the box, in ick's Game menu and in the
+/// system's: the places, then the ways to more of them.
+pub(in crate::ui) fn choices(app: &App) -> [Vec<Choice>; 2] {
+    let goes = app.devices.goes().device.as_ref();
+    let mut places = vec![
+        Choice::new("play-on-here", told::here(), Does::PlayHere)
+            .says("Plays the level in this window")
+            .icon(Icon::Computer)
+            .radio(goes.is_none()),
+    ];
+    places.extend(app.devices.board.devices.iter().map(|device| {
+        Choice::new(format!("play-on-{}", device.id), &device.name, Does::PlayOn(device.id.clone()))
+            .says(format!("{}. {}", told::model(device), told::reach_does(device.reach)))
+            .icon(of(device.kind))
+            .note(state(app, device))
+            .radio(goes == Some(&device.id))
+            .off(device.never.as_deref())
+    }));
+    let kinds = Kind::ALL.map(Kind::words).join(", ");
+    let ways = vec![
+        Choice::new("play-on-join", "Join a running game\u{2026}", Does::Join)
+            .says("Lists the games that run now, to get in one of them")
+            .icon(Icon::Controller),
+        Choice::new("play-on-add", "Link a device\u{2026}", Does::Link)
+            .says(format!("Shows how one is set up, step by step: {kinds}"))
+            .icon(Icon::Add),
+    ];
+    [places, ways]
+}
+
+/// Does what a row of [`choices`] says.
+pub(in crate::ui) fn run(app: &mut App, does: &Does) {
+    match does {
+        Does::PlayHere => pick_here(app),
+        Does::PlayOn(id) => pick(app, id),
+        Does::Join => app.open_tool_page(LinkPage::Session),
+        Does::Link => {
+            app.devices.adds = true;
+            super::screens::devices::open(app);
+        }
+        Does::Bots(_) | Does::Skill(_) => {}
+    }
+}
+
 /// "Play on" in the Game menu: the same places. With nothing linked it has
 /// this computer and the way to link one.
 pub(in crate::ui) fn submenu(ui: &Ui, app: &mut App) {
@@ -45,35 +90,11 @@ pub(in crate::ui) fn rows(ui: &Ui, app: &mut App) {
     {
         app.error(why);
     }
-    let goes = app.devices.goes().device.clone();
-    let mac = told::here();
-    let here = MenuRow::new("play-on-here", &mac).does("Plays the level in this window").icon(Icon::Computer);
-    if here.radio(goes.is_none()).show(ui) {
-        pick_here(app);
-    }
-    let mut picked = None;
-    for device in &app.devices.board.devices {
-        let id = format!("play-on-{}", device.id);
-        let does = format!("{}. {}", told::model(device), told::reach_does(device.reach));
-        let note = state(app, device);
-        let row = MenuRow::new(&id, &device.name).does(&does).icon(of(device.kind)).note(&note);
-        if row.radio(goes.as_ref() == Some(&device.id)).off(device.never.as_deref()).show(ui) {
-            picked = Some(device.id.clone());
-        }
-    }
+    let [places, ways] = choices(app);
+    let place = choice::rows(ui, &places);
     menu::rule(ui);
-    let join = MenuRow::new("play-on-join", "Join a running game\u{2026}").does("Lists the games that run now, to get in one of them");
-    if join.icon(Icon::Controller).show(ui) {
-        app.open_tool_page(LinkPage::Session);
-    }
-    let kinds = Kind::ALL.map(Kind::words).join(", ");
-    let does = format!("Shows how one is set up, step by step: {kinds}");
-    if MenuRow::new("play-on-add", "Link a device\u{2026}").does(&does).icon(Icon::Add).show(ui) {
-        app.devices.adds = true;
-        super::screens::devices::open(app);
-    }
-    if let Some(id) = picked {
-        pick(app, &id);
+    if let Some(does) = place.or(choice::rows(ui, &ways)) {
+        run(app, &does);
     }
 }
 

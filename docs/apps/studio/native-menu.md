@@ -27,6 +27,7 @@ Layout; Game Game types, Start the game, Inspect). Each item is an `Entry`:
 | `Def(&Def)` | a catalogue row | by its `Run`: a `WindowItem` through `run_window_item` (enabled and checked by `item_off`, `item_checked`); a `MenuCommand`'s `Action`; Cut, Copy, Paste through `clip_command` for the panel that had the keys; a page by its key; AppKit's own actions (Hide, Minimize, Zoom ...) down the responder chain |
 | `Panel(Panel)` | a row of View → Panels: one of the side panel's (`Panel::closable`) | `App::toggle_panel`, checked while the panel is open |
 | `RulesFind`, `RulesSelectAll` | Edit's Find and Select All | the source editor with the keyboard, including Monaco when the Rules web view is active |
+| `Live(row)` | a row of Game's Play on or Bots ([below](#play-on-and-bots)) | `Studio::run_live` |
 
 The Codex rows are for agents and are in no menu. An off item's
 tooltip in the window's menus says why; on macOS the reason is in the
@@ -36,6 +37,23 @@ What each menu holds is in [frame.md](frame.md#menus). The window's row
 (`window_rows`) leaves out the system's own items and what the signed-in
 account is not shown, and has no app menu: About ends Help and Quit ends
 File. `shell.capture {menu}` draws one open, by its title.
+
+### Play on and Bots
+
+Game's **Play on** and **Bots** stand before Play in the headset, in ick's own
+menu and in the system's. Their rows are data (`native_menu::choice::Choice`),
+listed once for every place that has them.
+
+| Submenu | Rows | Listed by | Run by |
+|---|---|---|---|
+| Play on | This computer, each device with how it is, a rule, Join a running game, Link a device | `play_on::choices` | `play_on::run` |
+| Bots | None to 15, a rule, How well they play | `launch_options::bot_choices` | `launch_options::run_bots` |
+
+The system's bar is made again when a device comes or goes, and its checks and
+words follow at the pace of an idle window. It shows how a device is in
+brackets after its name. A row that is picked acts on the device by its id, so
+one that has gone since does nothing and says so. The bots' rows are off with no
+level open and for a mission.
 
 ## About
 
