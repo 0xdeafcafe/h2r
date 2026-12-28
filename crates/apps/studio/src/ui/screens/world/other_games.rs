@@ -24,7 +24,8 @@ use crate::ui::kit::menu::{self, MenuRow};
 use crate::ui::kit::row::Row;
 use crate::ui::kit::tips::Tip;
 use crate::ui::kit::tokens::{size, space};
-use crate::ui::kit::touch::end_at;
+use crate::ui::kit::layout::{self, Len, Pad};
+use crate::ui::screens::parts::inset;
 use crate::ui::shell::Cx;
 
 const LEVELS: &str = "other-levels";
@@ -155,13 +156,14 @@ fn converting(cx: &mut Cx<'_, '_>, game: Game) {
 /// Nothing of the game is at hand.
 fn missing(cx: &mut Cx<'_, '_>, game: Game, why: &str) {
     let ui = cx.ui;
-    let [x, y] = ui.cursor_screen_pos();
-    let w = cx.room[0] - 2.0 * space::ICON;
-    ui.set_cursor_screen_pos([x + space::ICON, y + space::WORD]);
-    feedback::explain(ui, feedback::Level::Warning, why, w);
-    let [_, below] = ui.cursor_screen_pos();
-    ui.set_cursor_screen_pos([x + space::ICON, below + space::WORD]);
-    if Button::new("other-again", "Look again", "Looks in the disc folder again").show(ui) {
+    let again = layout::column(ui, |col| {
+        col.inset(Pad::sides(space::ICON, space::WORD), |inner| {
+            inner.gap(space::WORD);
+            inner.put(|w| feedback::explain(ui, feedback::Level::Warning, why, w));
+            inner.put(|_| Button::new("other-again", "Look again", "Looks in the disc folder again").show(ui))
+        })
+    });
+    if again {
         cx.app.content_rescan();
         cx.app.other_look_again(game);
     }
@@ -218,7 +220,6 @@ fn shelf_rows(cx: &mut Cx<'_, '_>, state: &mut Pieces, find: &str, game: Game, s
 /// One thing, by its picture.
 fn thing_row(cx: &mut Cx<'_, '_>, game: Game, thing: &Thing, taken: &mut Option<String>) {
     let ui = cx.ui;
-    let [x, y] = ui.cursor_screen_pos();
     let w = ui.content_region_avail()[0];
     let ready = thing.state == State::Ready;
     let shown = ready && thing.kind != Kind::Sounds && ui.is_rect_visible([w, PICTURE_ROW]);
@@ -263,7 +264,6 @@ fn thing_row(cx: &mut Cx<'_, '_>, game: Game, thing: &Thing, taken: &mut Option<
             interact::set_system_text(ui, &thing.key.path);
         }
     }
-    end_at(ui, [x, y + PICTURE_ROW]);
     if hit.clicked && off.is_none() {
         *taken = Some(thing.id.clone());
     }
@@ -276,13 +276,13 @@ fn levels(cx: &mut Cx<'_, '_>, state: &mut Pieces, find: &str, game: Game) -> bo
         return !cards.is_empty();
     }
     let ui = cx.ui;
-    let [x, mut y] = ui.cursor_screen_pos();
-    let w = ((ui.content_region_avail()[0] - 3.0 * space::ICON) * 0.5).floor();
     let mut pressed = None;
-    for pair in cards.chunks(2) {
-        for (n, card) in pair.iter().enumerate() {
-            ui.set_cursor_screen_pos([x + space::ICON + n as f32 * (w + space::ICON), y + space::ICON]);
-            let shown = ui.is_rect_visible([w, Shot::height(w)]);
+    inset(ui, Pad::all(space::ICON), |width| {
+        let w = layout::solve(&[Len::REST; 2], width, space::ICON).into_iter().map(|(_, w)| w).fold(width, f32::min);
+        let sizes = vec![[w, Shot::height(w)]; cards.len()];
+        layout::flow(ui, width, [space::ICON; 2], &sizes, |n, cell| {
+            let card = &cards[n];
+            let shown = ui.is_rect_visible(cell.size());
             let own = card.picture.as_ref().filter(|_| shown);
             let picture = own.and_then(|p| Some((cx.studio.map_list.picture(cx.gpu, &format!("other-level:{}", card.id), p)?, [p.width, p.height])));
             let off = card.does.as_ref().err().map(String::as_str);
@@ -290,10 +290,8 @@ fn levels(cx: &mut Cx<'_, '_>, state: &mut Pieces, find: &str, game: Game) -> bo
             if hit.clicked && !card.current {
                 pressed = card.does.as_ref().ok().cloned();
             }
-        }
-        y += Shot::height(w) + space::ICON;
-    }
-    end_at(ui, [x, y + space::ICON]);
+        });
+    });
     match pressed {
         Some(Press::Open(open)) => cx.actions.push(open.action()),
         Some(Press::Convert(source, open)) => match cx.app.content_install(&source) {
