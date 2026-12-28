@@ -128,6 +128,8 @@ enum Ask {
     Everything,
     /// Put away what was said.
     Heard,
+    /// Put away what is offered of a game, until ick is opened again.
+    PutOff(String),
     /// Bring the one level of Campaign Evolved in.
     Evolved(evolved::Ask),
     /// What is done with the folder of converted levels.
@@ -181,6 +183,8 @@ struct Deleting {
 
 #[derive(Default)]
 pub(in crate::ui) struct Games {
+    /// The games whose offer to convert or update was put away.
+    put_off: BTreeSet<String>,
     /// The frame the rest was read in.
     frame: Option<usize>,
     rows: Arc<[Row]>,
@@ -433,6 +437,9 @@ impl Games {
             Ask::Show(pane) => cx.show_pane(pane),
             Ask::Everything => (cx.app.imports.show, cx.app.imports.query) = (Show::All, String::new()),
             Ask::Heard => cx.app.games.said = None,
+            Ask::PutOff(id) => {
+                self.put_off.insert(id);
+            }
             Ask::Evolved(ask) => evolved::answer(cx, ask),
             Ask::Keep(ask) => {
                 let folder = |title: &str| picker.then(|| FileDialog::new().set_title(title).pick_folder()).flatten();

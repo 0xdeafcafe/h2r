@@ -84,6 +84,8 @@ pub(super) fn failed_level<'a>(row: &'a Row, picked: Option<&str>) -> Option<&'a
     picked.and_then(|stem| failed().find(|level| level.stem.eq_ignore_ascii_case(stem))).or_else(|| failed().next())
 }
 
+const PUT_OFF: &str = "Puts this away until ick is opened again. The game stays in the list";
+
 impl Games {
     /// What the row says over its details; nothing when all is well.
     fn told(&self, app: &mut App, row: &Row, dialogs: bool) -> Option<Told> {
@@ -122,9 +124,11 @@ impl Games {
             State::Next(after) => Told::new(Meant::Info, format!("Next, when {after} is done"), "One game is converted at a time. You can keep working.")
                 .act(Button::new("games-queue-cancel", "Cancel", "Takes this game out of the conversion queue"), Ask::CancelConversion(id())),
             State::New if count == 0 => return None,
+            State::New | State::Older if self.put_off.contains(&row.id) => return None,
             State::New => {
                 let about = format!("{}. {MAKE}", plural(count, "level", "levels"));
                 Told::new(Meant::Info, format!("{} can be converted", row.name), about).act(convert("Convert", "Converts every level of it"), Ask::Convert(id(), What::rest()))
+                    .act(Button::new("games-later", "Later", PUT_OFF), Ask::PutOff(id()))
             }
             State::Part => Told::new(Meant::Info, format!("{} of {count} converted", row.open()), MAKE)
                 .act(convert("Convert the rest", "Converts those that are not there yet"), Ask::Convert(id(), What::rest())),
@@ -133,6 +137,7 @@ impl Games {
                 let about = format!("{open}. Update makes them again with what this ick has learned. Your own levels stay as they are.");
                 Told::new(Meant::Warning, format!("{} was read by an older ick", row.name), about)
                     .act(convert("Update", "Makes its levels again. The ones you have open until then"), Ask::Convert(id(), What::rest()))
+                    .act(Button::new("games-not-now", "Not now", PUT_OFF), Ask::PutOff(id()))
             }
             State::Failed => {
                 let one = failed_level(row, app.imports.picked.as_deref())?;
