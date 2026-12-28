@@ -536,13 +536,15 @@ fn game(cx: &mut Cx<'_, '_>, area: Area, (texture, shape): (TextureId, [f32; 2])
     let stage = Stage { id: "tag-try-game", tip, picture: Some(texture), icon: Icon::Play, words: "", busy: false };
     let Some(hit) = screen.draw(ui, |screen| stage.show_as(ui, screen.size(), &[], None)) else { return };
     let view = &cx.app.pairing.trying;
-    let facts = if let Some((_, _, _, speed)) = view.speed {
-        Some((format!("{speed:.1} speed"), String::new()))
-    } else if let Some([body, shield]) = view.vitality {
+    let speed = view.speed.map(|(_, _, _, speed)| format!("{speed:.1} speed"));
+    let vitality = view.vitality.map(|[body, shield]| {
         let percent = |fraction: f32| fraction.clamp(0.0, 1.0) * 100.0;
-        Some((format!("Body {:.0}%", percent(body)), format!("Shield {:.0}%", percent(shield))))
-    } else {
-        None
+        (format!("Body {:.0}%", percent(body)), format!("Shield {:.0}%", percent(shield)))
+    });
+    let facts = match (speed, vitality) {
+        (Some(speed), Some((body, shield))) => Some((speed, format!("{body}   {shield}"))),
+        (Some(speed), None) => Some((speed, String::new())),
+        (None, vitality) => vitality,
     };
     if let Some((name, facts)) = facts {
         let inset = screen.pad(Pad::all(space::EDGE));
@@ -631,10 +633,12 @@ fn damage_tools(ui: &Ui, known: Option<&str>, whole: bool) -> (Option<Blow>, boo
 fn hurting(cx: &mut Cx<'_, '_>, id: TagId, area: Area, hurt: Result<(Arc<Plan>, Arc<Hurt>), String>, mut blow: Option<Blow>, mend: bool) -> String {
     let ui = cx.ui;
     let mut dock = Dock::new(ui, area);
-    if let Ok((plan, hurt)) = &hurt
-        && !plan.parts.is_empty()
-    {
+    let list = hurt.as_ref().ok().filter(|(plan, _)| !plan.parts.is_empty()).map(|(plan, hurt)| {
         let list = dock.cut(Edge::Bottom, Len::Part { share: 0.4, least: size::row(), most: plan.parts.len() as f32 * size::row() });
+        (list, plan, hurt)
+    });
+    dock.fill(|stage| model(cx, id, stage.size()));
+    if let Some((list, plan, hurt)) = list {
         list.scroll(ui, "##tag-try-parts", |column| {
             for (n, part) in plan.parts.iter().enumerate() {
                 column.put(|width| {
@@ -652,7 +656,6 @@ fn hurting(cx: &mut Cx<'_, '_>, id: TagId, area: Area, hurt: Result<(Arc<Plan>, 
             }
         });
     }
-    dock.fill(|stage| model(cx, id, stage.size()));
     if mend {
         cx.app.model_mend(id);
     }
