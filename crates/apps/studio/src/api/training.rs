@@ -16,7 +16,7 @@ use crate::app::training::{MAX_PARALLEL, Open, Training, TrainingAction, VERSUS_
 
 const SETUP_PARAMS: &str = r#"{"maps?":"[map]","game_type?":"string","minutes?":"number, of a round","bots?":"number a side","side?":"both|red|blue: the side that learns","learner?":"easy|normal|heroic|legendary|saved clanker","rival?":"itself|easy|normal|heroic|legendary|saved clanker","rewards?":"{reward: weight}","moves?":"[number that may change]","tries?":"number a step","rounds?":"seeds a try plays a map","steps?":"number","at_once?":"rounds at once, 0 for what the machine can spare","name?":"string","seed?":"number"}"#;
 const SETUP_RESULT: &str = r#"{"setup":"{maps,game_type,minutes,bots,side,learner,rival,itself,rewards,moves,tries,rounds,steps,seed}","name":"string","at_once":"number","rounds_a_step":"number","problems":"[string]: what stops it from being started","choices":"{maps: [{map,name}], game_types: [string], rewards: [{reward,name,does}], moves: [{move,name,does,part,min,max}]}"}"#;
-const STATUS_RESULT: &str = r#"{"state":"idle|playing|held|paused|stopped|done|failed","why":"string|null","run":"string|null","name":"string|null","step":"number|null","steps":"number","of":"number","rounds":"{done,of}|null","rounds_an_hour":"number|null","curve":"[{step,reward,within,win}]","moved":"{number: [began, now]}","compare":"object|null: as train.compare answers","watching":"{step,round,map,at,long,playing,speed}|null"}"#;
+const STATUS_RESULT: &str = r#"{"state":"idle|playing|held|paused|stopped|done|failed","why":"string|null","run":"string|null","name":"string|null","step":"number|null","steps":"number","of":"number","rounds":"{done,of}|null","under_way":"{rounds,seconds}|null","rounds_an_hour":"number|null","curve":"[{step,reward,within,win}]","moved":"{number: [began, now]}","compare":"object|null: as train.compare answers","watching":"{step,round,map,at,long,playing,speed}|null"}"#;
 const STEP_RESULT: &str = r#"{"step":"number","start":"{id,reward,within,win,seeds,planned,mine,theirs,params}: the clanker as it began","tries":"[the same]: the best first","better":"number: tries that beat it","params":"{number: value}: the clanker as the step left it","rounds":"[string]: those that can be watched"}"#;
 const COMPARE_RESULT: &str = r#"{"state":"idle|playing|held|stopped|done|failed","why":"string|null","a":"{name,skill,clanker}","b":"{name,skill,clanker}","players":"[a,b]","run":"string|null","setup":"object","seeds":"[number]","done":"number","total":"number","result":"{reward,within,win,seeds,planned,mine,theirs}|null: a's against b"}"#;
 
@@ -247,6 +247,7 @@ fn status(app: &App) -> Value {
         "steps": run.map_or(0, |r| r.steps.len()),
         "of": run.map_or(0, |r| r.setup.steps),
         "rounds": t.progress().map(|(done, of)| json!({"done": done, "of": of})),
+        "under_way": t.under_way().map(|(rounds, seconds)| json!({"rounds": rounds, "seconds": seconds})),
         "rounds_an_hour": t.rounds_an_hour(),
         "curve": run.map_or_else(Vec::new, |r| r.steps.iter().map(point).collect()),
         "moved": t.open.as_ref().map_or_else(|| json!({}), |o| moved(o, &o.run.now)),

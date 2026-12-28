@@ -202,6 +202,8 @@ struct Playing {
     done: usize,
     total: usize,
     attempt: u32,
+    /// When it began, or its last round ended.
+    since: Instant,
 }
 
 /// How fast the rounds of this session went.
@@ -446,6 +448,14 @@ impl Training {
         Some(((doing.done.len() * run.setup.rounds_a_try() + under_way).min(all), all))
     }
 
+    /// Rounds of the run being played now, and the seconds since the last one
+    /// ended or they began.
+    pub fn under_way(&self) -> Option<(usize, u64)> {
+        let playing = self.playing.as_ref().filter(|p| p.whose == For::Run)?;
+        let now = (playing.total.saturating_sub(playing.done)).min(self.at_once() as usize);
+        (now > 0).then(|| (now, playing.since.elapsed().as_secs()))
+    }
+
     /// Rounds at once: what is asked for, or what this machine can spare.
     pub fn at_once(&self) -> u32 {
         let spare = std::thread::available_parallelism().map_or(1, |n| n.get() as u32 / 4);
@@ -586,7 +596,7 @@ impl Training {
         let source = self.source.as_deref_mut().ok_or("nothing plays the rounds")?;
         source.start(dir, parallel)?;
         let total = setup.maps.len() * seeds.len() * setup.side.legs() as usize;
-        self.playing = Some(Playing { whose, dir: dir.to_owned(), done: have.len(), total, attempt });
+        self.playing = Some(Playing { whose, dir: dir.to_owned(), done: have.len(), total, attempt, since: Instant::now() });
         Ok(Some(()))
     }
 
@@ -660,6 +670,9 @@ impl Training {
         self.pace.rounds += done.saturating_sub(playing.done) as f64;
         // A Studio that slept is not a slow round.
         self.pace.seconds += by.min(5.0);
+        if done != playing.done {
+            playing.since = now;
+        }
         playing.done = done;
         if playing.whose == For::Versus
             && let Some(v) = &mut self.versus
