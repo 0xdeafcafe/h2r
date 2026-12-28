@@ -29,13 +29,10 @@ pub(super) fn place(typed: &str, rows: &[Value]) -> Option<At> {
 }
 
 /// The assistant's row for `typed`.
-pub(super) fn row(app: &App, typed: &str, at: At) -> Found {
-    let next = match at {
-        At::First => "The results under it run as they always do: pick one to run it instead.",
-        At::Last => "Return runs the first result, which has this name: pick this row to send it instead.",
-    };
+pub(super) fn row(app: &App, typed: &str) -> Found {
     Found {
-        facts: vec![destination(app), next.to_owned()],
+        facts: vec![destination(app)],
+        verb: "Send",
         ..Found::new(Kind::Agent, Icon::Chat, "Ask the assistant", format!("\u{201c}{}\u{201d}", clip(typed.trim(), QUOTE_BYTES)))
     }
 }
