@@ -112,7 +112,11 @@ impl Well {
 
     fn finish(self, ui: &Ui, dl: &Paint, a: [f32; 2], b: [f32; 2], border: FieldBorder, focused: bool) {
         let focused = focused && !self.disabled;
-        line(dl, a, b, self.edge(border, focused));
+        {
+            let _paint = crate::paint_probe::role("field");
+            line(dl, a, b, self.edge(border, focused));
+        }
+        crate::paint_probe::structure("field", "", [a[0], a[1], b[0], b[1]], &[]);
         if focused && border != FieldBorder::Search {
             line(dl, a.map(|v| v - BORDER), b.map(|v| v + BORDER), t::LINK);
         }
@@ -648,10 +652,29 @@ impl<'a> TextField<'a> {
         let changed = bare(|| ui.input_text(format!("##{}", self.id), value)
             .hint(self.hint).password(self.secret).enter_returns_true(self.enter).auto_select_all(self.select_all)
             .callback(handler).callback_flags(flags).build());
+        if !self.secret {
+            paint_idle_input(ui, &dl, a, b[0], height, VALUE_PAD, value, self.hint);
+        }
         tips::offer(ui, &self.tip, a, b);
         well.finish(ui, &dl, a, b, FieldBorder::Value(self.change), item_focused(ui));
         changed
     }
+}
+
+/// ImGui paints the hint or value in its inset text area. During editing
+/// the value can be horizontally scrolled, so only measure its resting face.
+#[allow(clippy::too_many_arguments)]
+fn paint_idle_input(ui: &Ui, dl: &Paint, a: [f32; 2], right: f32, height: f32, pad: f32, value: &str, hint: &str) {
+    if !crate::paint_probe::active() || ui.is_item_active() || !ui.is_item_visible() {
+        return;
+    }
+    let (words, style) = if value.is_empty() { (hint, StyleColor::TextDisabled) } else { (value, StyleColor::Text) };
+    let _paint = crate::paint_probe::role("field");
+    let [width, height_text] = ui.calc_text_size(words);
+    let left = a[0] + pad;
+    let top = a[1] + frame_pad(ui, height);
+    let rgba = theme::u32_colour(theme::value_ink(ui.style_color(style)));
+    crate::paint_probe::text_run(dl, [left, top, (left + width).min(right), top + height_text], words, rgba);
 }
 
 /// A number that is typed directly. Keep the whole label for its value ID.
@@ -839,8 +862,10 @@ impl<'a> Search<'a> {
             let _hint = ui.push_style_color(StyleColor::TextDisabled, theme::look_colour(if well.disabled { t::DISABLED } else { t::DIM }));
             let _pad = ui.push_style_var(StyleVar::FramePadding([search_pad(), frame_pad(ui, height)]));
             ui.set_next_item_width(input_w.max(1.0));
-            bare(|| ui.input_text(&id, value).hint(self.hint).flags(flags)
-                .callback(CaretEnd(caret)).callback_flags(InputTextCallback::ALWAYS).build())
+            let changed = bare(|| ui.input_text(&id, value).hint(self.hint).flags(flags)
+                .callback(CaretEnd(caret)).callback_flags(InputTextCallback::ALWAYS).build());
+            paint_idle_input(ui, &dl, a, a[0] + input_w, height, search_pad(), value, self.hint);
+            changed
         };
         let active = ui.is_item_active();
         let focused = item_focused(ui);

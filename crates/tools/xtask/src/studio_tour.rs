@@ -1,8 +1,11 @@
 //! Photograph the built Studio through its agent API. See
 //! docs/apps/studio/editor/headless-screenshots.md, "Studio tour".
 
+mod matching;
 mod sheets;
 mod studio;
+
+pub use matching::run as run_match;
 
 use std::collections::BTreeSet;
 use std::env;
@@ -43,14 +46,13 @@ struct Options {
     level: String,
     out: PathBuf,
     drawings: Option<PathBuf>,
+    measure: bool,
 }
 
 impl Options {
-    fn parse(root: &Path, args: &[String]) -> Result<Self> {
+    fn parse(root: &Path, args: &[String], measure: bool) -> Result<Self> {
         let mut studio = None;
-        let mut disc = env::var_os("H2_DISC")
-            .filter(|p| !p.is_empty())
-            .map(PathBuf::from);
+        let mut disc = None;
         let mut jobs = 3;
         let mut only = pattern("*")?;
         let mut themes: &[_] = &["dark", "light"];
@@ -61,18 +63,9 @@ impl Options {
         let mut args = args.iter();
         while let Some(flag) = args.next() {
             ensure!(
-                matches!(
-                    flag.as_str(),
-                    "--studio"
-                        | "--disc"
-                        | "--jobs"
-                        | "--only"
-                        | "--theme"
-                        | "--level"
-                        | "--out"
-                        | "--drawings"
-                ),
-                "unknown Studio tour option {flag} (see --help)"
+                matches!(flag.as_str(), "--studio" | "--disc" | "--only" | "--theme" | "--out" | "--drawings")
+                    || (!measure && matches!(flag.as_str(), "--jobs" | "--level")),
+                "unknown option {flag} (see --help)"
             );
             let value = args
                 .next()
@@ -105,11 +98,19 @@ impl Options {
         // Studio searches beside its executable for the level-view binary.
         let studio = env::current_dir()?.join(studio.context("--studio needs a built h2studio")?);
         ensure!(studio.is_file(), "no Studio binary at {}", studio.display());
-        let disc = disc.unwrap_or_else(|| root.join("disc/halo2.iso"));
+        let disc = if measure {
+            disc.context("--disc needs a Halo 2 disc image")?
+        } else {
+            disc.or_else(|| env::var_os("H2_DISC").filter(|p| !p.is_empty()).map(PathBuf::from))
+                .unwrap_or_else(|| root.join("disc/halo2.iso"))
+        };
         let disc = disc
             .canonicalize()
             .with_context(|| format!("opening disc {}", disc.display()))?;
         ensure!(disc.is_file(), "--disc needs a Halo 2 disc image");
+        if measure {
+            ensure!(drawings.is_some(), "--drawings needs a directory of HTML drawings");
+        }
         if let Some(dir) = &drawings {
             ensure!(dir.is_dir(), "no drawings directory at {}", dir.display());
         }
@@ -119,7 +120,7 @@ impl Options {
                 .filter(|p| p.is_absolute())
                 .or_else(host_dirs::cache)
                 .unwrap_or_else(env::temp_dir)
-                .join("studio-tour")
+                .join(if measure { "studio-match" } else { "studio-tour" })
         });
         let out = outside_git(&out)?;
         Ok(Self {
@@ -131,6 +132,7 @@ impl Options {
             level,
             out,
             drawings,
+            measure,
         })
     }
 }
@@ -289,6 +291,8 @@ struct Record<'a> {
     pending: Vec<Value>,
     #[serde(skip)]
     drawing_stem: Option<&'a str>,
+    #[serde(skip)]
+    paint: Option<Value>,
     findings: Vec<Value>,
     errors: Vec<Value>,
     notes: Vec<Value>,
@@ -315,6 +319,7 @@ impl<'a> Record<'a> {
             settled: None,
             pending: Vec::new(),
             drawing_stem: step.drawing.as_deref(),
+            paint: None,
             findings: Vec::new(),
             errors: Vec::new(),
             notes: Vec::new(),
@@ -338,6 +343,13 @@ impl<'a> Record<'a> {
     fn target(&self, suffix: &str) -> PathBuf {
         Path::new(self.area).join(format!("{}-{}{suffix}.png", self.id, self.theme))
     }
+
+    fn drawing_stems(&self) -> impl Iterator<Item = String> + '_ {
+        [self.drawing_stem, Some(self.id), self.page.as_deref()]
+            .into_iter()
+            .flatten()
+            .map(|stem| stem.replace(':', "-"))
+    }
 }
 
 fn open_state(session: &studio::Studio, step: &Step, record: &mut Record<'_>) -> bool {
@@ -356,6 +368,7 @@ fn save_capture(
     out: &Path,
     step: &Step,
     record: &mut Record<'_>,
+    measure: bool,
 ) -> bool {
     let relative = record.target("");
     let path = out.join(&relative);
@@ -372,7 +385,10 @@ fn save_capture(
         ("items".into(), json!(false)),
         ("settle_timeout_ms".into(), json!(SETTLE_TIMEOUT_MS)),
     ]);
-    let answer = match session.call("shell.capture", Value::Object(params)) {
+    if measure {
+        params.insert("paint".into(), json!(true));
+    }
+    let mut answer = match session.call("shell.capture", Value::Object(params)) {
         Ok(answer) => answer,
         Err(error) => {
             let usable = error.rpc.is_some();
@@ -403,6 +419,9 @@ fn save_capture(
     record.settle_ms = answer["settle_ms"].as_u64();
     record.pending = array(&answer["pending"]);
     record.findings = array(&answer["findings"]);
+    if measure {
+        record.paint = answer.get_mut("paint").map(Value::take);
+    }
     if !answer["findings"].is_array() {
         record.error("audit", "Studio did not return layout findings");
     }
@@ -424,7 +443,13 @@ fn array(value: &Value) -> Vec<Value> {
     value.as_array().cloned().unwrap_or_default()
 }
 
-fn photograph(session: &studio::Studio, out: &Path, step: &Step, record: &mut Record<'_>) -> bool {
+fn photograph(
+    session: &studio::Studio,
+    out: &Path,
+    step: &Step,
+    record: &mut Record<'_>,
+    measure: bool,
+) -> bool {
     let before = match session.call("session.log", json!({"last": 1})) {
         Ok(log) => log,
         Err(error) => {
@@ -436,7 +461,7 @@ fn photograph(session: &studio::Studio, out: &Path, step: &Step, record: &mut Re
 
     let mut usable = open_state(session, step, record);
     if !record.failed {
-        usable = save_capture(session, out, step, record);
+        usable = save_capture(session, out, step, record, measure);
     }
     if usable {
         for (method, params) in &step.after {
@@ -488,7 +513,7 @@ fn take_shots<'a>(
                 }
             }
             if let Some(current) = &session
-                && !photograph(current, out, step, &mut record)
+                && !photograph(current, out, step, &mut record, options.measure)
             {
                 session = None;
             }
@@ -518,41 +543,13 @@ pub fn run(root: &Path, args: &[String]) -> Result<i32> {
         print!("{USAGE}");
         return Ok(0);
     }
-    let options = Options::parse(root, args)?;
+    let options = Options::parse(root, args, false)?;
     let steps = manifest()?;
-    let selected: Vec<_> = steps
-        .iter()
-        .filter(|s| options.only.is_match(&s.id))
-        .collect();
-    ensure!(!selected.is_empty(), "--only matched no Studio tour steps");
-
-    fs::create_dir_all(&options.out)?;
-    let out = tempfile::Builder::new()
-        .prefix("tour-")
-        .tempdir_in(&options.out)?
-        .keep();
-    let workers = options.jobs.min(selected.len());
-    println!(
-        "{} captures across {workers} Studios under {}",
-        selected.len() * options.themes.len(),
-        out.display()
-    );
+    let selected = select(&options, &steps)?;
+    let out = run_dir(&options, "tour-")?;
     let start = Instant::now();
-    let finished = AtomicUsize::new(0);
-    let mut indexed: Vec<_> = std::thread::scope(|scope| {
-        let threads: Vec<_> = (1..=workers)
-            .map(|worker| {
-                let (options, out, selected, finished) = (&options, &out, &selected[..], &finished);
-                scope.spawn(move || take_shots(options, out, selected, finished, worker, workers))
-            })
-            .collect();
-        threads
-            .into_iter()
-            .flat_map(|worker| worker.join().expect("Studio tour worker panicked"))
-            .collect()
-    });
-    indexed.sort_unstable_by_key(|(index, _)| *index);
-    let mut records: Vec<_> = indexed.into_iter().map(|(_, record)| record).collect();
+    let mut records = capture_all(&options, &out, &selected);
+    let workers = options.jobs.min(selected.len());
     let (sheets, sheet_errors) = sheets::finish(&out, options.drawings.as_deref(), &mut records);
     let failed = records.iter().filter(|row| row.failed).count();
     let findings: usize = records.iter().map(|row| row.findings.len()).sum();
@@ -572,6 +569,41 @@ pub fn run(root: &Path, args: &[String]) -> Result<i32> {
     Ok(i32::from(
         failed > 0 || findings > 0 || !sheet_errors.is_empty(),
     ))
+}
+
+fn select<'a>(options: &Options, steps: &'a [Step]) -> Result<Vec<&'a Step>> {
+    let selected: Vec<_> = steps.iter().filter(|s| options.only.is_match(&s.id)).collect();
+    ensure!(!selected.is_empty(), "--only matched no Studio tour steps");
+    Ok(selected)
+}
+
+fn run_dir(options: &Options, prefix: &str) -> Result<PathBuf> {
+    fs::create_dir_all(&options.out)?;
+    Ok(tempfile::Builder::new().prefix(prefix).tempdir_in(&options.out)?.keep())
+}
+
+fn capture_all<'a>(options: &'a Options, out: &Path, selected: &[&'a Step]) -> Vec<Record<'a>> {
+    let workers = options.jobs.min(selected.len());
+    println!(
+        "{} captures across {workers} Studios under {}",
+        selected.len() * options.themes.len(),
+        out.display()
+    );
+    let finished = AtomicUsize::new(0);
+    let mut indexed: Vec<_> = std::thread::scope(|scope| {
+        let threads: Vec<_> = (1..=workers)
+            .map(|worker| {
+                let finished = &finished;
+                scope.spawn(move || take_shots(options, out, selected, finished, worker, workers))
+            })
+            .collect();
+        threads
+            .into_iter()
+            .flat_map(|worker| worker.join().expect("Studio tour worker panicked"))
+            .collect()
+    });
+    indexed.sort_unstable_by_key(|(index, _)| *index);
+    indexed.into_iter().map(|(_, record)| record).collect()
 }
 
 #[cfg(test)]
