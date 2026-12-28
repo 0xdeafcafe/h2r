@@ -145,6 +145,13 @@ fn readiness(h: &Headless, app: &App, frame_start: Instant, picker: bool) -> Rea
     state
 }
 
+/// Whether `frame`, the first being 1, is the last there is time for. A page
+/// lays out its panes by what it read the frame before, so a first frame that
+/// took all the time is not the picture.
+fn out_of_time(frame: usize, elapsed: Duration, timeout: Duration) -> bool {
+    frame > 1 && elapsed >= timeout
+}
+
 /// Draw the very frame that certifies readiness, including the requested
 /// theme and layout. If blocked past the deadline keep the blocked picture.
 fn draw_until_ready(
@@ -163,7 +170,7 @@ fn draw_until_ready(
         let mut state = readiness(h, app, frame_start, picker);
         let settled = quiet.ready(&state.pending, frame >= frames);
         let elapsed = started.elapsed();
-        if settled || elapsed >= timeout {
+        if settled || out_of_time(frame, elapsed, timeout) {
             if !settled && state.pending.is_empty() {
                 state.pending.push("Waiting for quiet frames".into());
             }
@@ -473,6 +480,14 @@ mod tests {
                 json!({"pose": {"lights": true}})).unwrap_err();
             assert_eq!(bad.code, code::REFUSED);
         }
+    }
+
+    #[test]
+    fn a_first_frame_that_took_all_the_time_is_drawn_again() {
+        let (timeout, late) = (Duration::from_secs(6), Duration::from_secs(9));
+        assert!(!out_of_time(1, late, timeout));
+        assert!(out_of_time(2, late, timeout));
+        assert!(!out_of_time(2, Duration::from_secs(1), timeout));
     }
 
     #[test]

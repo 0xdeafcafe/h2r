@@ -417,7 +417,8 @@ shown. Continuous preview animation can continue in a ready page.
 wait in milliseconds before writing the PNG. `pending` lists work still
 in progress, and `errors` lists terminal states shown on screen or reported
 by the level renderer. The wait budget is 1 to 120000 ms, checked between
-frames. A timed-out call still writes the frame and answers the layout
+frames; a first frame that uses all of it is drawn once more, because a page
+lays out its panes by what it read the frame before. A timed-out call still writes the frame and answers the layout
 findings. A component catalogue has no page work and answers
 `settled: true`, `settle_ms: 0` and empty lists.
 
