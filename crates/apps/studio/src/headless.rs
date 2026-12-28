@@ -2863,6 +2863,28 @@ mod tests {
         (game, temp, writer)
     }
 
+    /// Draws until the game at rest has loaded the level `times` over and the
+    /// World shows it again. An edit that changes how many of a thing there
+    /// are is taken by the game only at a load, and the World shows no frame
+    /// from before it (`play::world_cut`).
+    #[cfg(unix)]
+    fn game_loaded_again(h: &mut Headless, app: &mut App, game: &crate::play::testing::fake::Game, times: usize) {
+        let start = std::time::Instant::now();
+        loop {
+            let asked = game.calls(agent_proto::sim::method::MAP_RELOAD).len() >= times;
+            h.frames(app, 1).unwrap();
+            if asked && h.studio.viewport.shown().is_some() {
+                return;
+            }
+            assert!(
+                start.elapsed().as_secs() < 25,
+                "the level is not shown after load {times}: asked {asked}, log {:?}",
+                app.log().iter().map(|l| &l.status).collect::<Vec<_>>()
+            );
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+    }
+
     /// The World's middle as a `Step` target.
     #[cfg(unix)]
     fn world_middle(h: &Headless) -> String {
@@ -3243,9 +3265,11 @@ mod tests {
     fn a_press_on_the_ground_is_a_light_and_a_drag_of_it_moves_it() {
         use scenario_edit::geometry::Tri;
         let Some((_turn, mut h)) = headless() else { return };
-        let (mut app, dir, _world) = over_the_world(&mut h, "world-light-press", None);
+        let dir = crate::play::testing::Temp::new("world-light-press");
         let map = dir.map("example");
         std::fs::write(&map, scenario_edit::fixture::fixture_with_spare(*b"ligh")).unwrap();
+        let mut app = App::new();
+        app.set_data_root(dir.0.join("data"));
         app.dispatch(Action::OpenSource(map));
         let [a, b, c, d] = [[-50.0, -50.0, 0.0], [50.0, -50.0, 0.0], [50.0, 50.0, 0.0], [-50.0, 50.0, 0.0]];
         let n = [0.0, 0.0, 1.0];
@@ -3253,7 +3277,9 @@ mod tests {
         *app.session.camera_mut() = scenario_edit::geometry::Camera { target: [0.0; 3], yaw: 0.0, pitch: 1.5, distance: 20.0, ..*app.session.camera() };
         app.take_world_tool(crate::app::world_tool::WorldTool::Light).unwrap();
         app.lighting_tool.next.like = Some(r"ligh:objects\test\kit".into());
-        h.frames(&mut app, 6).unwrap();
+        // The game is of the level the light goes into.
+        let world = world_picture(&mut h, &mut app, "world-light-press");
+        h.frames(&mut app, 3).unwrap();
         let r = h.studio.viewport.shown().unwrap();
         let at = |x: f32, y: f32| Step::Move(format!("{},{}", r[0] + r[2] * x, r[1] + r[3] * y));
         for step in [at(0.3, 0.3), Step::Down, Step::Up] {
@@ -3264,7 +3290,7 @@ mod tests {
         assert_eq!(app.lighting_tool.selected.as_deref(), Some("placed:0"));
         // Let go of, so that its arrows are not over its dot.
         app.light_pick(None);
-        h.frames(&mut app, 2).unwrap();
+        game_loaded_again(&mut h, &mut app, &world.0, 1);
         // Its dot, where the World draws it.
         let dot = light_dot(&mut h, &mut app);
         h.step(&mut app, &Step::Move(format!("{},{}", (dot[0] + dot[2]) / 2.0, (dot[1] + dot[3]) / 2.0))).unwrap();
@@ -3365,7 +3391,7 @@ mod tests {
         use scenario_edit::geometry::Tri;
         let Some((_turn, mut h)) = headless() else { return };
         let dir = crate::play::testing::Temp::new("world-decals");
-        let map = dir.0.join("marked.map");
+        let map = dir.0.join("example.map");
         std::fs::write(&map, scenario_edit::fixture::fixture_with_decals().0).unwrap();
         let mut app = App::new();
         app.set_data_root(dir.0.join("data"));
@@ -3379,10 +3405,15 @@ mod tests {
         let before = laid(&app);
         app.take_world_tool(WorldTool::Decal).unwrap();
         app.world.piece = Some(r"tag:deca:invented\mark".into());
-        let _world = world_picture(&mut h, &mut app, "world-decals");
+        let world = world_picture(&mut h, &mut app, "world-decals");
         let r = h.studio.viewport.shown().unwrap();
         let at = |x: f32, y: f32| Step::Move(format!("{},{}", r[0] + r[2] * x, r[1] + r[3] * y));
-        for step in [at(0.3, 0.3), Step::Down, Step::Up, Step::Wait(30), at(0.6, 0.6), Step::Down, Step::Up, Step::Wait(3)] {
+        for step in [at(0.3, 0.3), Step::Down, Step::Up, Step::Wait(3)] {
+            h.step(&mut app, &step).unwrap();
+        }
+        assert_eq!(laid(&app), before + 1, "the first press");
+        game_loaded_again(&mut h, &mut app, &world.0, 1);
+        for step in [at(0.6, 0.6), Step::Down, Step::Up, Step::Wait(3)] {
             h.step(&mut app, &step).unwrap();
         }
         assert_eq!(laid(&app), before + 2);
