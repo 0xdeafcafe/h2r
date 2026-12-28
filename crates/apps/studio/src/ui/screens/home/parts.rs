@@ -7,20 +7,19 @@ use crate::ui::guide;
 use crate::ui::kit::button::{Button, Tone};
 use crate::ui::kit::card::{self, Shown};
 use crate::ui::kit::icon::{self, Icon};
+use crate::ui::kit::layout::{Area, Column, Dock, Edge, Len, Pad, Stick, across, solve, tiles};
 use crate::ui::kit::start::{self, INSET};
 use crate::ui::kit::tips::{Bound, Tip};
 use crate::ui::kit::tokens::{self as t, size, space};
 use crate::ui::kit::touch::{Touch, label, line, text, touch};
 use crate::ui::kit::words;
 
-use crate::ui::kit::layout::{Area, Column, Dock, Edge, Len, Pad, Stick, across, flow, solve, tiles};
-
 /// The sides and bottom have a rule. The document tabs supply the top.
 pub(super) fn frame(ui: &Ui, room: [f32; 2]) -> [Area; 3] {
-    let page = Area::here(ui, room).paint(t::LINE).pad(Pad { top: 0., ..Pad::all(BORDER) });
+    let page = Area::here(ui, room).paint(t::LINE).pad(Pad { top: 0.0, ..Pad::all(BORDER) });
     let mut dock = Dock::new(ui, page);
     let ways = dock.cut(Edge::Left, Len::Is(size::LEFT.0)).pad(Pad { right: BORDER, ..Pad::default() }).paint(t::PANE);
-    let side = if page.width() >= size::ROW * 50. {
+    let side = if page.width() >= size::ROW * 50.0 {
         dock.cut(Edge::Right, Len::Is(size::RIGHT.0)).pad(Pad { left: BORDER, ..Pad::default() }).paint(t::PANE)
     } else {
         Area::default()
@@ -42,16 +41,7 @@ pub(super) fn lines(ui: &Ui, col: &mut Column<'_>, colour: [f32; 4], body: &str)
 }
 
 pub(super) fn actions(ui: &Ui, col: &mut Column<'_>, all: &[Button<'_>]) -> Option<usize> {
-    let sizes: Vec<_> = all.iter().map(|b| [b.natural(ui), size::BUTTON]).collect();
-    let mut hit = None;
-    col.put(|width| {
-        flow(ui, width, [space::WORD; 2], &sizes, |n, area| {
-            if all[n].width(area.width()).show(ui) {
-                hit = Some(n)
-            }
-        })
-    });
-    hit
+    crate::ui::screens::parts::button_flow(ui, col, all, 0.0, size::button())
 }
 
 /// The link of a section that opens Getting started.
@@ -82,7 +72,7 @@ pub(super) fn steps_bar(ui: &Ui, col: &mut Column<'_>, done: [bool; 4]) -> Optio
         }
         start::section(ui, title, w, [steps_w + link_w, size::BUTTON], || {
             let mut hit = None;
-            across(ui, [steps_w + link_w, size::BUTTON], &[Len::REST, Len::Is(link_w)], 0., |i, _| {
+            across(ui, [steps_w + link_w, size::BUTTON], &[Len::REST, Len::Is(link_w)], 0.0, |i, _| {
                 if i == 0 {
                     hit = start::steps(ui, "home-step", &steps, &done).map(Pressed::Step)
                 } else if link.show(ui) {
@@ -130,7 +120,7 @@ pub(super) fn shot(ui: &Ui, shot: &card::Shot<'_>, area: Area, caption: bool) ->
     on
 }
 
-const LEAD: [f32; 2] = [space::WORD * 31., size::ROW * 7.];
+const LEAD: [f32; 2] = [space::WORD * 31.0, size::ROW * 7.0];
 
 #[cfg(not(feature = "native"))]
 pub(super) fn lead<T>(
@@ -158,7 +148,7 @@ pub(super) fn lead_with<T>(
 ) -> (Touch, T) {
     let out = col.inset(Pad::all(INSET), |inner| {
         let wide = solve(&[Len::Is(size::LEFT.1[0]), Len::Is(LEAD[0])], inner.width(), LINE)[1].1;
-        let beside = wide >= LEAD[0] / 2.;
+        let beside = wide >= LEAD[0] / 2.0;
         let width = if beside { wide } else { inner.width().min(LEAD[0]) };
         let height = (width * LEAD[1] / LEAD[0]).round();
         let picture = inner.put(|_| Area::here(ui, [width, height]));
@@ -187,7 +177,7 @@ pub(super) fn lead_with<T>(
                 copy.band(size::ROW, |area| {
                     let side = size::ICON - GAP;
                     let cells = area.columns(&[Len::Is(side), Len::REST], space::WORD);
-                    icon::draw_at(ui, icon, cells[0].stick(Stick::Left, [side; 2]).corners().0, side, 1.);
+                    icon::draw_at(ui, icon, cells[0].stick(Stick::Left, [side; 2]).corners().0, side, 1.0);
                     write(ui, cells[1], t::TEXT, line);
                 });
             }
@@ -207,9 +197,9 @@ pub(super) fn lead_with<T>(
     out
 }
 
-pub(super) const CARD_H: f32 = LINE * 2. + CAPTION * 2. + space::ICON;
+pub(super) const CARD_H: f32 = LINE * 2.0 + CAPTION * 2.0 + space::ICON;
 const CAPTION: f32 = size::CHECK - BORDER;
-const PHOTO: [f32; 2] = [space::WORD * 7., CARD_H - space::EDGE * 2.];
+const PHOTO: [f32; 2] = [space::WORD * 7.0, CARD_H - space::EDGE * 2.0];
 
 pub(super) fn across_count(width: f32) -> usize {
     [5, 2].into_iter().find(|&n| (width + space::ICON) / n as f32 >= size::LEVEL_CARD).unwrap_or(1)
@@ -221,7 +211,7 @@ pub(super) fn topics(ui: &Ui, col: &mut Column<'_>, mut picture: impl FnMut(&str
         inner.gap(space::ICON);
         for row in TOPICS.chunks(across_count(inner.width())) {
             inner.put(|w| {
-                tiles(ui, w, [0., CARD_H], space::ICON, row.len(), |i, a| {
+                tiles(ui, w, [0.0, CARD_H], space::ICON, row.len(), |i, a| {
                     let topic = &row[i];
                     let level = if topic.id == "game-type" { "midship" } else { topic.picture() };
                     let photo = (!level.is_empty()).then(|| picture(level)).flatten();

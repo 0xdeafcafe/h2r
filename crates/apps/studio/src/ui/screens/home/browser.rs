@@ -296,9 +296,10 @@ fn disc_storage(ui: &Ui, app: &mut App, col: &mut Column<'_>, change: &mut bool)
 /// What is being read, over the rest of the page.
 pub(in crate::ui::screens) fn reading(ui: &Ui, app: &mut App, col: &mut Column<'_>) {
     let Some(name) = &app.start.reading else { return };
+    let title = format!("Reading {name}");
     col.inset(Pad::all(INSET), |inner| {
         inner.gap(space::WORD);
-        inner.put(|w| start::outcome(ui, Icon::Refresh, &format!("Reading {name}"), "", w));
+        inner.put(|w| start::outcome(ui, Icon::Refresh, &title, "", w));
         inner.put(|w| feedback::progress(ui, w, None));
         if app.start.can_cancel_read
             && inner.put(|_| Button::new("web-read-cancel", "Cancel", "Stops reading the disc or level").show(ui))

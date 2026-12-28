@@ -16,7 +16,7 @@ use crate::ui::kit::feedback::{self, Level};
 use crate::ui::kit::field::{self, Boxed, search};
 use crate::ui::kit::form::{Property, RowHit, band};
 use crate::ui::kit::icon::{self, Icon};
-use crate::ui::kit::layout::{Area, Dock, Edge, Len, Pad, Stick, column, column_wide};
+use crate::ui::kit::layout::{Area, Column, Dock, Edge, Len, Pad, Stick, column, column_wide, flow};
 use crate::ui::kit::menu::{self, MenuRow};
 use crate::ui::kit::tips::Tip;
 use crate::ui::kit::tokens::{self as t, size, space};
@@ -291,6 +291,26 @@ pub(super) fn old(ui: &Ui, id: &str, room: [f32; 2], body: impl FnOnce()) {
     });
 }
 
+/// Wide actions shared by Games, Getting started and the browser disc picker.
+pub(super) fn buttons(ui: &Ui, column: &mut Column<'_>, all: &[Button<'_>]) -> Option<usize> {
+    let wide: Vec<_> = all.iter().map(|b| b.big()).collect();
+    button_flow(ui, column, &wide, size::DIALOG_BUTTON[0], size::dialog_button_height())
+}
+
+/// Keep each action whole, moving it to the next line when space runs out.
+pub(super) fn button_flow(ui: &Ui, column: &mut Column<'_>, all: &[Button<'_>], least: f32, height: f32) -> Option<usize> {
+    let sizes: Vec<_> = all.iter().map(|b| [b.natural(ui).max(least), height]).collect();
+    let mut hit = None;
+    column.put(|width| {
+        flow(ui, width, [space::WORD; 2], &sizes, |n, cell| {
+            if all[n].width(cell.width()).show(ui) {
+                hit = Some(n);
+            }
+        });
+    });
+    hit
+}
+
 #[cfg(all(test, feature = "native"))]
 mod tests {
     use super::*;
@@ -319,18 +339,4 @@ mod tests {
         })
         .unwrap();
     }
-}
-
-/// Wide actions shared by Games, Getting started and the browser disc picker.
-pub(super) fn buttons(ui: &Ui, column: &mut crate::ui::kit::layout::Column<'_>, all: &[Button<'_>]) -> Option<usize> {
-    let sizes: Vec<_> = all.iter().map(|b| [b.wide(ui).natural(ui), size::dialog_button_height()]).collect();
-    let mut hit = None;
-    column.put(|width| {
-        crate::ui::kit::layout::flow(ui, width, [space::WORD; 2], &sizes, |n, cell| {
-            if all[n].wide(ui).width(cell.width()).show(ui) {
-                hit = Some(n);
-            }
-        });
-    });
-    hit
 }
