@@ -145,9 +145,9 @@ fn rows(
 
 const VIEW: MethodDef = def(
     m::TAG_VIEW,
-    "Drive the Tags tool's field panel and read what it shows. `tag` selects a tag in the Tags tool; `path` (a list element, `parts[1]`) shows that element as the whole panel, as Open alone does (empty for the root); `field` (a tag.set path) focuses a field, opening its lists and its Unnamed fields group (alone, from the root, and clearing the filters); `search` sets the filter row's Find a field (empty clears it); `changed` sets Changed only; `unnamed` sets Show unnamed fields; `compare` sets the toolbar's Compare (`off`, `saved`, `disc`: a row whose value differs shows the other with a Revert), answered as `compare`; `show_as` sets how an unnamed value is shown (`as` null for the guess), kept for that field of every tag of the kind; `tab` shows one of the tag's page `tabs` (its kind tab, `data`, `bytes`, `live`, `changes`) and `view` one of its kind tab's views (a weapon's `overview`, `vr_poses`; a view alone is the kind tab's), each refused naming the ones the tag has; the page in front takes the tab when it is the tag's; `aside_folded` puts away the panes beside a tag (Preview, Changes, Used by, Uses, History), giving the document their room, or shows them: the user's setting for every tag, saved with the layout, as Alt+Cmd+0 sets it. With none it only reads. `aside_folded` answers the setting. `tabs` are the tag's views in shortcut order, Changes marked `unsaved` with its count and Live `live` while a game takes the edits (`sending` while one is on its way); `tab` and `view` the tab shown, `default_tab` the one the tag opens on; `scope` the document scope (the package edits are saved into, the maps they reach); `state` `ready`, `missing` or `no_definition` (no layout: Bytes shows it); `read_only` why nothing here can be changed, null when it can. `path` is the element shown and `breadcrumbs` its crumbs as drawn, `rows` the rows the panel shows of it — with a search or Changed only on, the hit list's rows, each a `tag.data` row of the field it found — `unnamed_hidden` the unnamed rows in a folded group (0 with a filter on), `header` the tag facts in display order, with the search budget's sentence last when the walk stopped at 5,000 list items; `location` the tab's view of the tag (its tab, the selected field's address, the path bar's crumbs and the top row they name, each pane's scroll, the width class and the panes' rectangles), null for a tag no tab has shown",
-    r#"{"tag?":"string|integer","path?":"string (a list element shown alone, parts[1]; empty for the root)","field?":"string","search?":"string","changed?":"boolean","unnamed?":"boolean","show_as?":"{path: string, as: decimal|whole_number|hex|null}","tab?":"string (a page tab id)","view?":"string (a view of the kind tab)","compare?":"off|saved|disc","aside_folded?":"boolean","preview?":"drive|damage|fire (expanded trial in data) or local|game (effect picture)"}"#,
-    r#"{"tag":"string|null","path":"string","breadcrumbs":"[string]","field":"string|null","search":"string (empty when none)","changed":"boolean","unnamed":"boolean","rows":"[tag.data row]","unnamed_hidden":"integer","header":"[string]","tabs":"[{id,label,mark:{kind:unsaved,count}|{kind:live|sending}|null}]","tab":"string (the page tab shown)","view":"string|null (the view inside the kind tab)","default_tab":"string (the tab the tag opens on)","scope":"{package,label,reach,maps:integer|null}","state":"ready|missing|no_definition","read_only":"string|null (why nothing here can be changed)","aside_folded":"boolean","compare":"off|saved|disc","location":"{address,tab,selected:{tag,path,at,len}|null,path_bar:[string],top_row,scroll:{form},class:narrow|medium|wide,own_first,widths,panes:{path_bar,found,form}}|null"}"#,
+    "Drive the Tags tool's field panel and read what it shows. `tag` selects a tag in the Tags tool; `path` (a list element, `parts[1]`) shows that element as the whole panel, as Open alone does (empty for the root); `field` (a tag.set path) focuses a field, opening its lists and its Unnamed fields group (alone, from the root, and clearing the filters); `search` sets the filter row's Find a field (empty clears it); `find_pick` selects an exact Names result caption or wildcard pattern and keeps the search open; `changed` sets Changed only; `unnamed` sets Show unnamed fields; `compare` sets the toolbar's Compare (`off`, `saved`, `disc`: a row whose value differs shows the other with a Revert), answered as `compare`; `show_as` sets how an unnamed value is shown (`as` null for the guess), kept for that field of every tag of the kind; `tab` shows one of the tag's page `tabs` (its kind tab, `data`, `bytes`, `live`, `changes`) and `view` one of its kind tab's views (a weapon's `overview`, `vr_poses`; a view alone is the kind tab's), each refused naming the ones the tag has; the page in front takes the tab when it is the tag's; `aside_folded` puts away the panes beside a tag (Preview, Changes, Used by, Uses, History), giving the document their room, or shows them: the user's setting for every tag, saved with the layout, as Alt+Cmd+0 sets it. With none it only reads. `aside_folded` answers the setting. `tabs` are the tag's views in shortcut order, Changes marked `unsaved` with its count and Live `live` while a game takes the edits (`sending` while one is on its way); `tab` and `view` the tab shown, `default_tab` the one the tag opens on; `scope` the document scope (the package edits are saved into, the maps they reach); `state` `ready`, `missing` or `no_definition` (no layout: Bytes shows it); `read_only` why nothing here can be changed, null when it can. `path` is the element shown and `breadcrumbs` its crumbs as drawn, `rows` the rows the panel shows of it — with a search or Changed only on, the hit list's rows, each a `tag.data` row of the field it found — `unnamed_hidden` the unnamed rows in a folded group (0 with a filter on), `header` the tag facts in display order, with the search budget's sentence last when the walk stopped at 5,000 list items; `location` the tab's view of the tag (its tab, the selected field's address, the path bar's crumbs and the top row they name, each pane's scroll, the width class and the panes' rectangles), null for a tag no tab has shown",
+    r#"{"tag?":"string|integer","path?":"string (a list element shown alone, parts[1]; empty for the root)","field?":"string","search?":"string","find_pick?":"string (exact Names result caption or pattern)","changed?":"boolean","unnamed?":"boolean","show_as?":"{path: string, as: decimal|whole_number|hex|null}","tab?":"string (a page tab id)","view?":"string (a view of the kind tab)","compare?":"off|saved|disc","aside_folded?":"boolean","preview?":"drive|damage|fire (expanded trial in data) or local|game (effect picture)"}"#,
+    r#"{"tag":"string|null","path":"string","breadcrumbs":"[string]","field":"string|null","search":"string (empty when none)","find_pick":"string|null (selected hit key)","changed":"boolean","unnamed":"boolean","rows":"[tag.data row]","unnamed_hidden":"integer","header":"[string]","tabs":"[{id,label,mark:{kind:unsaved,count}|{kind:live|sending}|null}]","tab":"string (the page tab shown)","view":"string|null (the view inside the kind tab)","default_tab":"string (the tab the tag opens on)","scope":"{package,label,reach,maps:integer|null}","state":"ready|missing|no_definition","read_only":"string|null (why nothing here can be changed)","aside_folded":"boolean","compare":"off|saved|disc","location":"{address,tab,selected:{tag,path,at,len}|null,path_bar:[string],top_row,scroll:{form},class:narrow|medium|wide,own_first,widths,panes:{path_bar,found,form}}|null"}"#,
     r#"{"tag":"itmc","search":"reload"}"#,
 );
 
@@ -242,10 +242,13 @@ fn view(app: &mut App, p: &P) -> Reply {
         app.show_tag_tab(tag, &want, view)
             .map_err(|why| err(code::REFUSED, why))?;
     }
+    if let Some(target) = p.opt_str("find_pick")? {
+        pick_named_result(app, need("find_pick")?, target)?;
+    }
     let Some(tag) = selected else {
         return Ok(json!({
             "tag": null, "tabs": [], "tab": null, "view": null, "default_tab": null, "path": "", "breadcrumbs": [], "field": null,
-            "search": app.tag_fields.search, "changed": app.tag_fields.changed,
+            "search": app.tag_fields.search, "find_pick": null, "changed": app.tag_fields.changed,
             "unnamed": app.tag_fields.unnamed, "rows": [],
             "unnamed_hidden": 0, "header": [], "aside_folded": app.frame.aside_folded,
         }));
@@ -360,6 +363,7 @@ fn view(app: &mut App, p: &P) -> Reply {
         "breadcrumbs": crumbs,
         "field": field,
         "search": app.tag_fields.search,
+        "find_pick": app.tag_views.live.find.selected,
         "changed": app.tag_fields.changed,
         "unnamed": app.tag_fields.unnamed,
         "rows": shown,
@@ -369,6 +373,44 @@ fn view(app: &mut App, p: &P) -> Reply {
         "compare": app.tag_fields.compare.id(),
         "location": super::tag_outline::location(app, tag),
     }))
+}
+
+/// Keep the same schema hit selected as the Names list and use the same
+/// navigation action as its row. The filter remains visible.
+fn pick_named_result(app: &mut App, tag: TagId, target: &str) -> Result<(), agent_proto::RpcError> {
+    use crate::app::tag_view::{FindMode, FindScope};
+    use crate::fields::find::Schema;
+
+    if app.browsing().is_some() {
+        return Err(err(code::REFUSED, "find_pick needs a tag in the open level"));
+    }
+    let query = app.tag_fields.search.clone();
+    if app.tag_fields.changed || query.trim().is_empty() || query.trim_start().starts_with('=') {
+        return Err(err(code::INVALID_PARAMS, "find_pick needs a Names query"));
+    }
+    let schema = Schema::of(app.shown_tags(), tag, &[]);
+    let hits = schema.find(&query, app.tag_fields.unnamed);
+    let mut matched = hits.into_iter().map(|hit| &schema.fields[hit.at]).filter(|field| {
+        field.pattern.eq_ignore_ascii_case(target) || field.label.eq_ignore_ascii_case(target)
+    });
+    let field = matched.next().ok_or_else(|| {
+        err(code::INVALID_PARAMS, format!("no name result {target:?}"))
+    })?;
+    if matched.next().is_some() {
+        return Err(err(code::INVALID_PARAMS, format!("name result {target:?} is ambiguous, use its pattern")));
+    }
+    let path = field.first.clone().ok_or_else(|| err(code::REFUSED, "the named field has no entries"))?;
+    let go = NavAction::Go { tag, path: Some(path), element: None };
+    app.perform(Action::Navigate(go), false).map_err(refused)?;
+    app.tag_fields.search = query.clone();
+    let find = &mut app.tag_views.live.find;
+    find.mode = FindMode::Names;
+    find.scope = FindScope::Tag;
+    find.last_query = query;
+    find.allow = Some(panel::find::MAX_ELEMENTS);
+    find.selected = Some(format!("*{}", field.pattern));
+    find.hidden = false;
+    Ok(())
 }
 
 /// The game link the panel's rows are drawn for, and the issues they

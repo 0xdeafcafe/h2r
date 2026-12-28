@@ -2366,11 +2366,32 @@ fn tag_find_matches_words_and_changed_follows_edits() {
     assert!(paths(&find(&mut api, &mut app, None, None, true)).is_empty());
 }
 
+#[test]
+fn tour_pose_picks_a_real_named_hit_and_keeps_the_search() {
+    use crate::app::tag_tests;
+
+    let t = Temp::new("tag-find-pick");
+    let (mut app, ..) = tag_tests::app_with_registry(&t.0, tag_tests::map(), tag_tests::registry());
+    let mut api = Api::new();
+    let weap = format!("{:#010x}", tag_tests::weap_id().0);
+    let got = call(&mut api, &mut app, m::TAG_VIEW, json!({
+        "tag": weap, "search": "speed", "find_pick": "speed",
+    }));
+    assert_eq!(got["field"], "speed");
+    assert_eq!(got["search"], "speed");
+    assert_eq!(got["find_pick"], "*speed");
+    assert_eq!(
+        code_of(api.call(&mut app, m::TAG_VIEW, json!({"find_pick": "unmatched"}))),
+        code::INVALID_PARAMS
+    );
+}
+
 /// The search walk stops at 5,000 list items and says so: `tag.find`
 /// answers `truncated` with the sentence, and `tag.view`'s `header`
 /// carries it over the cut rows.
 #[test]
-fn the_field_search_stops_at_its_budget() {    use crate::app::tag_tests;
+fn the_field_search_stops_at_its_budget() {
+    use crate::app::tag_tests;
     use scenario_edit::fixture::{META, META_FILE, put};
     let t = Temp::new("tag-find-budget");
     // The weapon's parts grown to 6,000 elements of invented data: the

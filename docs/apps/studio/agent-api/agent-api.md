@@ -434,16 +434,26 @@ selected kit face, which can use fallback glyphs. Native widget internals
 outside the kit's measurement calls, active or password input contents,
 textures and occlusion by other windows have no paint measurement.
 
-An isolated serve capture accepts `pose`. Its `focus` is a pane ID.
-Its `scroll` has a `target` (exact kit caption or ID), optional
-`window` name substring and `align` of `top`, `middle` or `bottom`.
-`folds` is a list of targets with optional `window` and an `open` boolean.
-`lights: true` draws a stand-in for the three resting window controls
-in the capture. Missing, ambiguous or unreachable pose targets appear
-in `pose.problems`. A request with `paint` or `pose` also answers
-`state` with visible tabs and their front and dirty flags, visible panes,
-the focused pane, selection, menu, popups, level, tool and lights. An
-isolated capture adds the game stand-in status to that state.
+An isolated serve capture accepts `pose`.
+
+| Field | Effect |
+| --- | --- |
+| `focus` | Bring a pane forward and give it focus by pane ID. |
+| `scroll` | Bring a `target` (exact kit caption or ID) to `align` (`top`, `middle` or `bottom`). An optional `window` name substring narrows the target. |
+| `folds` | Apply each `{target, window?, open}` to its band or row. |
+| `lights: true` | Draw the stand-in for the three resting window controls. |
+| `options: true` | Draw the shortcut labels and menu mnemonics shown while Option is held. |
+| `pick` | Preview a `target` by exact choice ID or caption in the `picker` (`open` by default, or `weapon`). The choice stays unconfirmed. |
+| `weapon` | Open the `field` (`primary` or `secondary`) weapon picker in the Play setup popup, with an optional `query`. Open the parent with `shell.dialog {id: "play-setup"}`. |
+| `colour` | Open a real colour field by exact `target` caption or ID and optional `window` substring. `mode` is `popup` (default) or `pinned`. `stop` is a zero-based gradient stop, and `at` is the optional floating top-left position in points. |
+| `shortcut` | Stage a key capture clash on the open Shortcuts page. `context` and `key` identify the command by its standard binding. `conflict` is a chord that already clashes, for example `{context: "scene", key: "G", conflict: "F5"}`. No binding is saved. |
+
+Missing, ambiguous or unreachable targets appear in `pose.problems`.
+A request with `paint` or `pose` answers `state` with visible tabs and
+their front and dirty flags, visible panes with point rectangles
+`[left, top, right, bottom]`, focused pane, selection, menu, popups, level,
+tool, lights and the observed pose controls. An isolated capture also
+adds its game stand-in status.
 
 In the window `shell.capture` waits for the window to draw three frames after the call (`app/window_capture.rs`, `SETTLE`) before the one it writes, so a dialog or window a call just opened, or a menu item it just ran, is in the picture.
 
