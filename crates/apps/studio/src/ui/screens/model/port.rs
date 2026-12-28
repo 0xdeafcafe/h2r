@@ -20,10 +20,11 @@ use crate::ui::kit::feedback;
 use crate::ui::kit::field::{Change, Combo, TextField, search};
 use crate::ui::kit::form::Property;
 use crate::ui::kit::icon::Icon;
-use crate::ui::kit::layout::{Area, Dock, Edge, Len};
+use crate::ui::kit::layout::{Area, Dock, Edge, Len, Pad, Stick};
 use crate::ui::kit::row::{self, Row};
 use crate::ui::kit::tips::Tip;
 use crate::ui::kit::tokens::{size, space};
+use crate::ui::kit::words;
 use crate::ui::shell::Cx;
 
 /// A bone of the other thing by its place, its name, and the bone of this
@@ -113,22 +114,7 @@ impl Ports {
         let ui = cx.ui;
         let mut page = Dock::new(ui, Area::here(ui, cx.room));
         let from = find(cx.app.shown_tags(), &form.from).map(|t| t.id);
-        let (mut ask, mut other) = (None, false);
-        page.top(size::PANE_TOOLS, |area| {
-            bar::pane_bar(ui, "model-port-tools", area.width(), 0.0, |end, width| {
-                if end != End::Left {
-                    return;
-                }
-                bar::word(ui, "From");
-                let names = Names { id: "model-port-from", tip: Tip::new("From", "The graph the clips are in: another character's, or another weapon's"), now: &form.from, takes: &["jmad"], off: None };
-                if let Some(tag) = bar::centred(ui, size::FIELD, || self.picking.field(cx, names, size::LEFT.0.min(width))) {
-                    form.come_from(tag);
-                    other = true;
-                }
-                bar::gap(ui);
-                ask = asks(ui, form, from.is_some()).or(ask);
-            });
-        });
+        let (ask, other) = page.top(size::PANE_TOOLS, |area| self.tools(cx, form, from.is_some(), area)).unwrap_or_default();
         if other {
             // `from` is still the last one: its clips are read in the next frame.
             crate::perf::keep_drawing("another graph");
@@ -173,6 +159,34 @@ impl Ports {
                 });
             }
         });
+    }
+
+    fn tools(&mut self, cx: &mut Cx<'_, '_>, form: &mut Form, has_from: bool, area: Area) -> (Option<Ask>, bool) {
+        let ui = cx.ui;
+        let label = "From";
+        let [label_w, label_h] = ui.calc_text_size(label);
+        let mut bar = Dock::new(ui, area.pad(Pad::sides(space::ICON, 0.0)));
+        bar.gap(space::ICON);
+        let label_area = bar.cut(Edge::Left, Len::Is(label_w));
+        label_area.stick(Stick::Left, [label_w, label_h]).draw(ui, |_| words::muted(ui, label));
+        let source = bar.cut(Edge::Left, Len::Part { share: 0.4, least: size::FORM_INLINE_MIN, most: size::LEFT.0 });
+        let named = source.stick(Stick::Left, [source.width(), size::FIELD]).draw(ui, |field| {
+            let names = Names { id: "model-port-from", tip: Tip::new("From", "The graph the clips are in: another character's, or another weapon's"), now: &form.from, takes: &["jmad"], off: None };
+            self.picking.field(cx, names, field.width())
+        }).flatten();
+        let other = named.is_some();
+        if let Some(tag) = named {
+            form.come_from(tag);
+        }
+        let mut ask = None;
+        bar.fill(|area| {
+            bar::pane_bar(ui, "model-port-tools", area.width(), 0.0, |end, _| {
+                if end == End::Left {
+                    ask = asks(ui, form, has_from).or(ask);
+                }
+            });
+        });
+        (ask, other)
     }
 }
 
