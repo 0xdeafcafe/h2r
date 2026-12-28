@@ -368,7 +368,7 @@ the picture is accepted: it is added back, empty, for the item to open in.
 | `concept_set` | `{concept_set}`, a set of this session ([Concepts](#concepts)) | the board: a row a view, its clay then its paintings, with the owner's Key, Pick, Keep, Drop and Settle |
 | `look_proposal` | `{look_proposal}`, a `look.generate` id of this session ([Look](#look)) | the painting beside the before and after previews, the patch, what is kept and repainted, each outline with the owner's Confirm outline |
 | `device_key` | `{device_key, path, fingerprint}`: an export or an import of the Android debug key that [`device.signing`](agent-api-workspace.md#devicesigning) checked and put up | what Accept does with the file ([Device builds](agent-api-workspace.md#device-builds)) |
-| `change_set` | `{change_set}`, the set of an assistant's copy | each edit beside what the open level says, those the owner has changed since first, with **Take the change** and **Keep mine** |
+| `change_set` | `{change_set}`, the set of an assistant's copy | clashes first with the original value above **Keep mine** and **Take the change** side by side, then reasons for skipped edits and a table of what Accept does |
 
 `image_job` (kind `image`) makes an `image.generate` job's picture the
 item's candidate. `target` may then be null: the job's slot is the
