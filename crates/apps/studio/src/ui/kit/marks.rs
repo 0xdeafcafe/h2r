@@ -316,7 +316,7 @@ impl Over {
         let side = [-y * head * 0.5, x * head * 0.5];
         let ink = theme::ink(if hot { t::MARK } else { ink });
         dl.add_line(from, foot, ink).thickness(LINE).build();
-        dl.add_triangle(tip, [foot[0] + side[0], foot[1] + side[1]], [foot[0] - side[0], foot[1] - side[1]], ink).filled(true).build();
+        dl.triangle(tip, [foot[0] + side[0], foot[1] + side[1]], [foot[0] - side[0], foot[1] - side[1]], ink);
     }
 
     /// Where a place 0 to 1 over the picture is, in window points.
