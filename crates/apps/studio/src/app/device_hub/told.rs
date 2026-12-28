@@ -262,6 +262,7 @@ pub fn mend(of: &Mend) -> (&'static str, &'static str) {
     match of {
         Mend::Again => ("Try again", "Does it again. What is done already is kept"),
         Mend::SetUp(kind, need) => (need_short(*need, *kind), "Goes to that step of its set-up"),
+        Mend::Link => ("Link and play", "Makes a key that this computer alone has, then goes on. Forget this device takes it back"),
         Mend::ChooseDisc => ("Choose the disc…", "Picks the Halo 2 disc image, then does it again"),
         Mend::MakeRoom => ("See what is on it", "Shows what takes the room, so some of it can go"),
         Mend::Signing => ("Pick who signs it", "Opens Details at who signs the game"),

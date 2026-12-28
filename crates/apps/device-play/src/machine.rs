@@ -308,6 +308,16 @@ impl Machine {
                 }
                 Ok(())
             }
+            Ask::Link { device } => {
+                let of = self.device(device)?;
+                setup::link_to(&self.inner.memory, &of.id, of.kind)?;
+                self.failed.retain(|r| r.device != *device);
+                Ok(())
+            }
+            Ask::Mended { device } => {
+                self.failed.retain(|r| r.device != *device);
+                Ok(())
+            }
             Ask::Forget { device } => self.forget(device),
             Ask::Clean { device } => {
                 self.device(device)?;
@@ -502,6 +512,13 @@ impl Machine {
         board.runs = self.runs.iter().map(|g| g.progress.run()).collect();
         board.runs.extend(self.failed.iter().cloned());
         board.looks = self.looks;
+        board.unlinked = board
+            .devices
+            .iter()
+            .filter(|d| d.never.is_none() && crate::driver::of(d.kind).is_some())
+            .filter(|d| self.inner.memory.of(&d.id).pairing.is_none())
+            .map(|d| d.id.clone())
+            .collect();
         for id in &self.reads {
             match board.stores.iter_mut().find(|(d, _)| d == id) {
                 Some((_, store)) => store.reads = true,
@@ -551,6 +568,12 @@ impl Machine {
             News::Found(found) => {
                 self.looks = false;
                 board.looked = true;
+                // One that is back needs no word about how it was away.
+                self.failed.retain(|run| {
+                    let mend = run.trouble.as_ref().and_then(|t| t.mend.as_ref());
+                    let here = |all: &[Device]| all.iter().any(|d| d.id == run.device && d.reach.here());
+                    !(matches!(mend, Some(Mend::SetUp(..))) && here(&found.devices) && !here(&board.devices))
+                });
                 board.devices.clone_from(&found.devices);
                 board.timings = found.devices.iter()
                     .map(|d| (d.id.clone(), self.timings(&d.id)))
@@ -578,6 +601,13 @@ impl Machine {
                 if self.set_up != Some(up.kind) {
                     return;
                 }
+                // A failure goes once the step it asked for is seen done.
+                self.failed.retain(|run| {
+                    let mend = run.trouble.as_ref().and_then(|t| t.mend.as_ref());
+                    !up.needs.iter().any(|(need, met)| {
+                        matches!(met, crate::board::Met::Yes(_)) && mend == Some(&Mend::SetUp(up.kind, *need))
+                    })
+                });
                 let doing = up
                     .needs
                     .iter()
@@ -788,6 +818,7 @@ fn ended(device: &Device, plays: String) -> Run {
             said: String::new(),
         }),
         stopping: false,
+        log: Arc::default(),
     }
 }
 

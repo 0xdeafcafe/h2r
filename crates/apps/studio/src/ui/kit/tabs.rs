@@ -89,21 +89,14 @@ impl DocTab<'_> {
     }
 
     fn after_name(&self, tools: f32) -> f32 {
-        if self.on && tools > 0.0 {
-            TAB_ACTIVE_RIGHT + tools + TAB_GAP + ACTIVE_SPACER
-        } else if self.on {
-            TAB_ACTIVE_RIGHT
-        } else if tools > 0.0 {
-            TAB_ACTIVE_RIGHT + tools
-        } else {
-            space::tab()
-        }
+        if tools > 0.0 { TAB_ACTIVE_RIGHT + tools + TAB_GAP + ACTIVE_SPACER } else { space::tab() }
     }
 
-    /// The front tab reserves room for its tools. On hover, the tools on
-    /// any other tab use its existing width.
+    /// Every tab has room for its pin and its cross, shown or not: its name
+    /// stays whole under the pointer, and no tab moves when another comes to
+    /// the front.
     pub(crate) fn width(&self, ui: &Ui) -> f32 {
-        let tools = if self.on { self.tools() } else { 0.0 };
+        let tools = self.tools();
         (self.name_at() + ui.calc_text_size(self.shown())[0] + self.after_name(tools)).ceil()
     }
 
@@ -141,9 +134,10 @@ impl DocTab<'_> {
         } else if self.on {
             fill(&dl, a, b, t::SELECTED_IDLE);
         } else if hot {
-            fill(&dl, a, b, t::ACCENT_HOVER);
+            // Not the blue of the tab in front: one tab looks picked.
+            fill(&dl, a, b, t::TREE_HOVER);
         }
-        let lit = accent || (hot && !self.on);
+        let lit = accent;
         if let Some(icon) = self.icon.filter(|_| width >= space::tab() + CHROME_ICON) {
             let at = [x + space::tab(), mid(y, size::TAB, CHROME_ICON)];
             match self.ring {

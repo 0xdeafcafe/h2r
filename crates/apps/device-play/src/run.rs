@@ -187,6 +187,7 @@ impl Progress {
                     steps: steps.into(),
                     trouble: None,
                     stopping: false,
+                    log: std::sync::Arc::default(),
                 },
                 since: Instant::now(),
                 said: false,
@@ -226,6 +227,17 @@ impl Progress {
                 words.clone_into(&mut step.now);
             }
         }
+    }
+
+    /// A line a tool said. The oldest go when there are very many.
+    pub fn log(&self, line: &str) {
+        const MOST: usize = 6000;
+        let mut shown = self.shown();
+        let log = std::sync::Arc::make_mut(&mut shown.run.log);
+        if log.len() >= MOST {
+            log.drain(..MOST / 4);
+        }
+        log.push(line.chars().take(600).collect::<String>().into());
     }
 
     fn stands(&self, stage: Stage, stands: Stands) {
@@ -313,6 +325,7 @@ pub fn go(progress: &Progress, order: &Order, with: &With) -> Result<Reached, Op
         sends: &order.sends,
         clean: order.clean,
         told: &told,
+        log: &|line| progress.log(line),
     };
     let does = Does {
         progress,
@@ -345,6 +358,7 @@ pub fn visit(progress: &Progress, order: &Order, with: &With, opens: bool) -> Re
         sends: &order.sends,
         clean: false,
         told: &told,
+        log: &|line| progress.log(line),
     };
     let does = Does {
         progress,
@@ -782,8 +796,8 @@ pub fn no_sources(places: &Places) -> Option<Trouble> {
 pub fn unlinked(device: &Device) -> Trouble {
     Trouble {
         what: format!("{} is not linked with this computer yet", device.name),
-        todo: "Link it in its set-up. Then levels, the log and the picture go between them".into(),
-        mend: Some(Mend::SetUp(device.kind, Need::Link)),
+        todo: "ick then sends levels there, reads the log and stops the game. Only this computer can, and only games you build here".into(),
+        mend: Some(Mend::Link),
         said: String::new(),
     }
 }
@@ -803,8 +817,8 @@ pub fn no_link(device: &Device, (why, said): (NoLink, String)) -> Trouble {
     match why {
         NoLink::Strange => Trouble {
             what: format!("{name} is linked with another computer by now"),
-            todo: "Link it with this one again in its set-up".into(),
-            mend: Some(Mend::SetUp(device.kind, Need::Link)),
+            todo: "Link it with this one again".into(),
+            mend: Some(Mend::Link),
             said,
         },
         NoLink::Silent => Trouble {

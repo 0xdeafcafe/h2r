@@ -94,6 +94,16 @@ A stop says what went wrong, what to do, and has the button that does it
 (`Mend`): try again, a step of the set-up, the disc, room on the device, who
 signs, or all of it anew. **What the tool said** has the tool's own words.
 
+A device that no link was made with has **Link and play on** it in place of
+Play. That press links it (`Ask::Link`), then builds, sends and starts the
+game. Only a person's press links: no API call does it.
+
+While a run is under way its **Log** is brought to the foot of the page once,
+with every line the tools say (`Run::log`), and stays there after a stop. What
+stopped a run goes away by itself once it is put right: the device is back,
+the step it asked for is done, or another disc or team is picked
+(`Ask::Mended`).
+
 What plays is the tag in front, where the game runs there and takes edits; else
 the level that is open; else the game from its start (`App::what_plays`). An Xbox
 always gets the game from its start: its recipe takes only the whole app.
@@ -142,7 +152,7 @@ stack: the game's own functions bright, the system's dim.
 
 ## What is on it
 
-The **Contents** tab shows maps, packages and saves with their size, beside
+The **Contents** tab is there once there is something to list. It shows maps, packages and saves with their size, beside
 what is here, and the room left. Each category folds. A difference such as
 an older copy appears beneath the affected item's name. What is ticked can be sent, removed or, for
 saves, brought back. A save that only the device has is asked about before it
@@ -156,7 +166,10 @@ starts the game there.
 
 With no devices listed, setup is available while discovery runs. The right
 pane shows how to connect each kind. With devices listed, **Add a device**
-opens the same choices. **Continue setup** returns to unfinished checks.
+opens the same choices, and leaves a set-up that is under way. A device that
+is in the list is set up on its own page, under its name, with the next step
+open and how many are done. When nothing is left the steps go and Play is
+there (`Devices::settled`).
 The Connection pane under the Devices list shows a single matching device
 or the confirmed one. Its title can hide or close it. The Devices toolbar
 can reopen it. Measured build and install times are grouped in **Last install**.
@@ -189,8 +202,14 @@ whether the signing team can provision the app.
 ## Details
 
 What goes on every device of the kind, who signs it, the
-[recipes](../../cli/building.md) one by one, and starting over. **Command** at
-the foot is the log of the last recipe.
+[recipes](../../cli/building.md) one by one, and starting over. **Commands** is
+shut at first: one list with **Run** and **Copy**. **Command** at the foot is
+the log of the last recipe.
+
+**Folder** is where the disc images are. The Xbox discs in it are found by
+what is in them, whatever they are called (`ark_install::discovery`), and each
+has a tick for whether it goes along. Picking a folder ticks its Halo 2 disc
+and Map Pack. A game with no disc in the folder has **Pick a file…**.
 
 | Source | Blank takes | Else |
 |---|---|---|
@@ -207,13 +226,15 @@ device was built (`device_build::data_refusal`).
 
 | For | Signed with |
 |---|---|
-| Apple | The team picked, the Xcode project's, or a team ID that is typed. Without one a build is unsigned. Xcode sees to the provisioning |
+| Apple | The team picked (this Mac's one team by itself), the Xcode project's, or a team ID that is typed. Without one a build is unsigned. Xcode sees to the provisioning |
 | Quest | The Android build tools on this computer |
 | Xbox | A development certificate in a folder outside Git, made when there is none. Updates need the same folder |
 
 A headset needs the same signing key for updates. The page leaves signing
-to the platform tools. The Apple team picker reads project IDs and accepts a
-manual team ID. Refresh reads the project settings again.
+to the platform tools. The Apple team picker lists the teams Xcode is signed in
+to, or those of the certificates on this Mac when Xcode names none
+(`device_build::signing`): their names and IDs, nothing else. It accepts a
+manual team ID too. Refresh reads the project settings again.
 
 ## For agents
 
@@ -229,7 +250,7 @@ page does, but for a set-up, which is the person's.
 | `###device-kind-<key>`, `###device-need-act`, `##device-need-typed`, `###device-need-said` | The set-up |
 | `###device-pause`, `###device-step`, `###device-debugger`, `##device-log-find`, `###device-log-level-<n>` | The game that runs |
 | `###device-crash-<id>`, `###device-frame-<n>` | A crash and a place of its stack |
-| `###device-details`, `###device-by-hand-<action>`, `###device-clean`, `###device-forget` | Details |
+| `###device-details`, `##device-discs`, `###device-iso`, `-mappack`, `-halo1`, `-halo3`, `###device-by-hand`, `###device-command-run`, `###device-clean`, `###device-forget` | Details |
 | `###menu-bar-play-on`, `###menu-play-on-<id>`, `###menu-play-on-add` | **Play on** in Play's menu |
 
 ## Related

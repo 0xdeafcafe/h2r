@@ -439,10 +439,50 @@ impl Devices {
                 Banner { level: Level::Error, words: &trouble.what, amount: "", bar: None, about: &trouble.todo, note: "", acts: &[] }.show(ui, width);
             });
         }
-        let next = now.next();
-        start::rule(ui, ui.content_region_avail()[0]);
-        for (n, (need, met)) in now.needs.iter().enumerate() {
-            self.step(cx, kind, n, *need, met, next == Some(*need));
+        self.step_rows(cx, now, &|_| true);
+    }
+
+    /// The steps of `now` that `has` takes, one under the other.
+    fn step_rows(&mut self, cx: &mut Cx<'_, '_>, now: &SetUp, has: &dyn Fn(Need) -> bool) {
+        let rows: Vec<_> = now.needs.iter().filter(|(need, _)| has(*need)).collect();
+        let next = rows.iter().position(|(_, met)| !matches!(met, Met::Yes(_)));
+        start::rule(cx.ui, cx.ui.content_region_avail()[0]);
+        for (n, (need, met)) in rows.into_iter().enumerate() {
+            self.step(cx, now.kind, n, *need, met, next == Some(n));
+        }
+    }
+
+    /// The set-up of the device that is on the page, under its name: the same
+    /// steps, with no page of their own. Its last step is the button that
+    /// plays, which comes back when these are done.
+    pub(super) fn set_up_here(&mut self, cx: &mut Cx<'_, '_>, now: &SetUp) {
+        let ui = cx.ui;
+        let steps = |need: Need| need != Need::Link;
+        let all = now.needs.iter().filter(|(need, _)| steps(*need)).count();
+        let done = now.needs.iter().filter(|(need, met)| steps(*need) && matches!(met, Met::Yes(_))).count();
+        let leave = Button::new("device-setup-leave", "Not now", "What is done stays done. The set-up goes on from here the next time");
+        let mut left = false;
+        crate::ui::kit::pane::inset(ui, ui.content_region_avail()[0], |width| {
+            let leave_w = leave.natural(ui);
+            layout::across(ui, [width, size::BUTTON], &[Len::REST, Len::Is(leave_w)], space::WORD, |n, cell| {
+                if n == 0 {
+                    cell.stick(Stick::Left, [cell.width(), ui.text_line_height()]).draw(ui, |area| {
+                        let words = format!("Before the first game: {done} of {all} done");
+                        words::coloured(ui, t::TEXT, words::fit(ui, &words, area.width()));
+                    });
+                } else {
+                    left = leave.show(ui);
+                }
+            });
+        });
+        if let Some(trouble) = &now.trouble {
+            crate::ui::kit::pane::inset(ui, ui.content_region_avail()[0], |width| {
+                Banner { level: Level::Error, words: &trouble.what, amount: "", bar: None, about: &trouble.todo, note: "", acts: &[] }.show(ui, width);
+            });
+        }
+        self.step_rows(cx, now, &steps);
+        if left {
+            self.ask(cx.app, "", &Ask::LeaveSetUp);
         }
     }
 

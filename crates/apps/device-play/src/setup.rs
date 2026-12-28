@@ -213,12 +213,14 @@ fn link(with: &With, kind: Kind) -> Result<(), Trouble> {
             String::new(),
         )
     })?;
-    let said = |e: String| need_trouble("It is not linked", "Try again", e);
-    let driver = driver::of(kind).ok_or_else(|| said("nothing to link".to_owned()))?;
-    let made = pairing::new(&computer(), driver.listens()).map_err(|e| said(format!("{e:#}")))?;
-    with.memory
-        .change(&id, |of| of.pairing = Some(made))
-        .map_err(|e| said(e.to_string()))
+    link_to(with.memory, &id, kind).map_err(|e| need_trouble("It is not linked", "Try again", e))
+}
+
+/// Links the device `id` with this computer, because the person said so.
+pub fn link_to(memory: &Memory, id: &str, kind: Kind) -> Result<(), String> {
+    let driver = driver::of(kind).ok_or("There is nothing to link on this kind of device")?;
+    let made = pairing::new(&computer(), driver.listens()).map_err(|e| format!("{e:#}"))?;
+    memory.change(id, |of| of.pairing = Some(made)).map_err(|e| e.to_string())
 }
 
 /// This computer's name, for the device's screen.

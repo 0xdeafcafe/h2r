@@ -361,14 +361,16 @@ impl Devices {
             bar::next(ui);
             let (icon, words, does) = if self.adding && !choosing {
                 (Icon::Back, "Back to devices", "Leaves setup for later")
-            } else if cx.app.devices.board.set_up.is_some() {
-                (Icon::Device, "Continue setup", "Returns to the unfinished setup")
             } else {
                 (Icon::Add, "Add a device…", "Shows how to set up a device, one step at a time")
             };
             let button = Button::new("devices-add", words, does).icon(icon).key(Bound::Own("A")).tone(Tone::Link);
             if bar::centred(ui, size::button(), || button.show(ui)) {
                 self.adding = choosing || !self.adding;
+                // Another device is added from its kinds, whatever is under way.
+                if self.adding && cx.app.devices.board.set_up.is_some() {
+                    self.ask(cx.app, "", &Ask::LeaveSetUp);
+                }
             }
             if self.connection_shut && self.connection_device(&cx.app.devices).is_some() {
                 bar::next(ui);

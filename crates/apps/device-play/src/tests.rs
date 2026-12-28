@@ -243,7 +243,7 @@ fn what_is_wrong_is_said_in_a_sentence_with_what_mends_it() {
 
     desk.memory.change(ID, |of| of.pairing = None).unwrap();
     let trouble = desk.go(&desk.order(What::Game)).1.unwrap_err().unwrap();
-    assert_eq!(trouble.mend, Some(Mend::SetUp(Kind::Quest, Need::Link)));
+    assert_eq!(trouble.mend, Some(Mend::Link));
 
     fs::remove_file(desk.places.root.join("disc/halo2.iso")).unwrap();
     let made = new("Desk", Listens::Inside).unwrap();

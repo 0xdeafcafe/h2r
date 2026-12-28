@@ -408,6 +408,7 @@ fn build(config: &Config, kind: Kind, sends: &Sends) -> Result<(), String> {
         sends,
         clean: false,
         told: &|line, _| println!("{line}"),
+        log: &|_| {},
     };
     let said = |fail| told(&remedy::trouble(kind, &device.name, Stage::Build, &fail));
     let app = driver.build(&job).map_err(said)?;

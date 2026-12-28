@@ -174,6 +174,8 @@ pub enum Mend {
     Again,
     /// A step of the set-up for a kind of device.
     SetUp(Kind, Need),
+    /// The person links the device with this computer, and it goes on.
+    Link,
     /// The disc image is asked for.
     ChooseDisc,
     /// Room is made on the device: what is on it.
@@ -207,6 +209,8 @@ pub struct Run {
     pub trouble: Option<Trouble>,
     /// It is being ended.
     pub stopping: bool,
+    /// What the tools said, a line at a time, the newest last.
+    pub log: std::sync::Arc<Vec<std::sync::Arc<str>>>,
 }
 
 impl Run {
@@ -553,6 +557,9 @@ impl SetUp {
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Board {
     pub devices: Vec<Device>,
+    /// Those of them, by id, that the person has not linked with this
+    /// computer yet.
+    pub unlinked: Vec<String>,
     /// Last measured duration per stage, when there was work to do.
     pub timings: std::collections::BTreeMap<String, Vec<(Stage, f32)>>,
     /// They are being looked for.
@@ -675,6 +682,11 @@ pub enum Ask {
     /// The person says a need that can't be seen is done.
     Said { kind: Kind, need: Need },
     LeaveSetUp,
+    /// The person links this device with this computer: the next game sent
+    /// there lets this computer, and no other, follow it.
+    Link { device: String },
+    /// What stopped the last run there was put right, so its failure goes.
+    Mended { device: String },
     /// It is not listed any more until it is here again.
     Forget { device: String },
     /// Lets the next run build and send everything anew.

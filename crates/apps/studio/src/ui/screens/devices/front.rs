@@ -47,7 +47,11 @@ impl Devices {
     pub(super) fn front(&mut self, cx: &mut Cx<'_, '_>, device: &Device) {
         self.head(cx, device);
         self.refused(cx.ui, &device.id);
-        self.way(cx, device);
+        if let Some(now) = self.setting_up(cx.app).cloned() {
+            self.set_up_here(cx, &now);
+        } else {
+            self.way(cx, device);
+        }
         self.details(cx, device);
         if !self.details.open && cx.app.devices.board.live(&device.id).is_none() {
             self.quiet(cx, device);
@@ -135,7 +139,13 @@ impl Devices {
                     }
                 }));
             });
-            column.inset(Pad::sides(PAD, 0.0), |column| column.put(|room| self.play_button(cx, device, room)));
+            if self.setting_up(cx.app).is_none() {
+                let pad = Pad { left: PAD, right: PAD, top: 0.0, bottom: space::EDGE };
+                column.inset(pad, |column| {
+                    column.gap(space::ICON);
+                    column.put(|room| self.play_button(cx, device, room));
+                });
+            }
         });
     }
 
@@ -163,17 +173,26 @@ impl Devices {
             }
             return;
         }
-        let words = format!("Play on {name}");
+        let link = cx.app.devices.unlinked(&device.id);
+        let words = if link { format!("Link and play on {name}") } else { format!("Play on {name}") };
         let off = cx.app.devices.play_off(device);
         let play = cx.app.what_plays(&device.id);
-        let does = "Builds what changed, sends what it lacks, starts it there and connects to it";
+        let does = if link {
+            "Links it with this computer, then builds the game, sends it there and starts it"
+        } else {
+            "Builds what changed, sends what it lacks, starts it there and connects to it"
+        };
         let button = Button::new("device-play", &words, does).icon(Icon::Play).tone(Tone::Primary).key(Bound::Own("P"));
         let live = cx.app.devices.board.live(&device.id).is_some();
         bar::action_group_spaced(ui, space::word(), |row| {
             let play_button = button.off(off.as_deref()).big();
             let stop = Button::new("device-stop-game", "Stop", "Ends the game that runs there").icon(Icon::Stop).key(Bound::Own("S")).big();
             if row.show(play_button.width(play_button.natural(ui).min(room))) {
-                self.play(cx.app, device);
+                if link {
+                    self.link_and_play(cx.app, device);
+                } else {
+                    self.play(cx.app, device);
+                }
             }
             if live && row.show(stop.width(stop.natural(ui).min(room))) {
                 self.stop(cx.app, device);
@@ -181,6 +200,7 @@ impl Devices {
         });
         let what = match &off {
             Some(why) => why.clone(),
+            None if link => format!("The first time, this links {name} with this computer: ick then sends levels there, reads the log and stops the game. Only this computer can, and only games you build here."),
             None => plays(cx, device.kind, &play),
         };
         words::paragraph(ui, &what, t::DIM, room);
@@ -190,6 +210,10 @@ impl Devices {
     /// or why it stopped, and what puts that right.
     fn way(&mut self, cx: &mut Cx<'_, '_>, device: &Device) {
         let Some(run) = cx.app.devices.board.run(&device.id).cloned() else { return };
+        // The button above does what this one waits for, and says so.
+        if cx.app.devices.unlinked(&device.id) && run.trouble.as_ref().is_some_and(|t| t.mend == Some(Mend::Link)) {
+            return;
+        }
         let ui = cx.ui;
         let told = stops(&run);
         let tips: Vec<String> = told.iter().map(|(stage, _, says, _)| format!("{}. {says}", told::stage_does(*stage))).collect();
@@ -234,13 +258,14 @@ impl Devices {
     /// Does what puts a trouble right.
     pub(super) fn mend(&mut self, cx: &mut Cx<'_, '_>, kind: Kind, device: Option<&Device>, mend: &Mend) {
         match (mend, device) {
+            (Mend::Link, Some(device)) => self.link_and_play(cx.app, device),
             (Mend::Again, Some(device)) => self.play(cx.app, device),
             (Mend::Clean, Some(device)) => {
                 if self.ask(cx.app, &device.id, &Ask::Clean { device: device.id.clone() }) {
                     self.play(cx.app, device);
                 }
             }
-            (Mend::Again | Mend::Clean, None) => self.look(cx.app),
+            (Mend::Again | Mend::Clean | Mend::Link, None) => self.look(cx.app),
             (Mend::SetUp(kind, _), _) => self.set_up(cx.app, *kind),
             (Mend::ChooseDisc, _) => {
                 if self.choose_disc(cx, kind)
