@@ -188,6 +188,7 @@ impl References {
         // The original and the actions each stand one extra gap from the alternatives.
         let mut columns = vec![Len::REST; cells];
         if first != 0 { columns.insert(first, Len::Is(0.0)); }
+        let alternatives_start = columns.len() - count;
         let photo = crate::ui::kit::card::CARD[0];
         let request = buttons + photo * cells as f32 + gap * (columns.len() + 1) as f32;
         let row = area.stick(Stick::Centre, [if show_more { request } else { buttons }, size::LEVEL_PICTURE]);
@@ -198,7 +199,7 @@ impl References {
         if show_more {
             dock.fill(|tiles| {
                 layout::across(ui, tiles.size(), &columns, gap, |i, tile| {
-                    let index = i.checked_sub(first * 2);
+                    let index = i.checked_sub(alternatives_start);
                     let (id, name, pic, on) = if let Some(n) = index {
                         let path = self.result["alternatives"][n]["path"].as_str().map(Path::new);
                         let pic = path.and_then(|path| read(&mut self.stage.images, path));
