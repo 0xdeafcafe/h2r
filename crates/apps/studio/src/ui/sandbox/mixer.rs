@@ -12,8 +12,8 @@ use crate::ui::kit::feedback::{self, Level};
 use crate::ui::kit::field::{Shown, TextField};
 use crate::ui::kit::form::{self, Property};
 use crate::ui::kit::icon::Icon;
+use crate::ui::kit::layout::{self, Area, Dock, Edge, Len, Stick};
 use crate::ui::kit::menu::{self, MenuRow};
-use crate::ui::kit::pane::window;
 use crate::ui::kit::row::{Row, Rows};
 use crate::ui::kit::tips::{self, Bound, Tip};
 use crate::ui::kit::tokens::{size, space};
@@ -504,7 +504,8 @@ fn mixes(cx: &mut Cx<'_, '_>) {
         .or((cx.app.pairing.game_start() == crate::play::pair::GameStart::Never)
             .then_some("Change Start the game in the Game menu first"))
         .or(already_set);
-    bar::pane_tools(ui, cx.room[0], size::TOOL, |end| match end {
+    let mut dock = Dock::new(ui, Area::here(ui, cx.room));
+    dock.top(size::PANE_TOOLS, |bar| bar::pane_tools(ui, bar.width(), size::TOOL, |end| match end {
         bar::End::Left => {
             save = Tool::new("mix-save", Icon::Copy, "Save a copy", "Adds a named copy to the working package")
                 .key(RETURN)
@@ -527,7 +528,7 @@ fn mixes(cx: &mut Cx<'_, '_>) {
                     .key(RETURN).show(ui);
             });
         }
-    });
+    }));
     if close {
         super::exit(cx.app);
         return;
@@ -549,7 +550,7 @@ fn mixes(cx: &mut Cx<'_, '_>) {
         .map(str::to_owned);
     let off = (!cx.app.session.is_open()).then_some("Open a level first");
     let mut selected = None;
-    window::body(ui, "mix-library", || Rows::default().within(ui, || {
+    dock.rest().scroll(ui, "mix-library", |column| column.put(|_| Rows::default().within(ui, || {
         let mixer = &mut cx.app.sandbox_design.mixer;
         let mut ready = !mixer.library_folded[0];
         let mut saved = !mixer.library_folded[1];
@@ -614,7 +615,7 @@ fn mixes(cx: &mut Cx<'_, '_>) {
             }
             Err(why) => notice(ui, "Could not read the saved mixes", &why),
         }
-    }));
+    })));
     if let Some((id, name)) = selected
         && let Err(why) = select_named(cx.app, &id, name)
     {
@@ -688,45 +689,39 @@ fn properties(cx: &mut Cx<'_, '_>) {
     let level = cx.app.session.map_name().map(str::to_owned);
     let package = cx.app.write_target_name();
     let facts = hud_properties(cx.app);
-    let mixer = &mut cx.app.sandbox_design.mixer;
-    let mut save = false;
-    window::body(ui, "mix-properties-body", || {
-        let name_hint = mixer
-            .edit
-            .as_ref()
-            .and_then(Edit::saved_name)
-            .unwrap_or("Name a saved copy");
-        let off = level.is_none().then_some("Open a level first");
-        let tip = Tip::new("Name", "Names a new copy of this mix").key(RETURN);
-        Property { id: "mix-name", tip, fixed: true, ..Property::default() }.show(ui, |width, _| {
-            save = TextField::new("mix-name", tip, name_hint, width)
-                .on_return()
-                .off(off)
-                .show(ui, &mut mixer.name);
+    Area::here(ui, cx.room).scroll(ui, "mix-properties-body", |column| {
+        let save = column.put(|_| {
+            mix_fields(ui, &mut cx.app.sandbox_design.mixer, level.as_deref(), &package, &facts)
         });
-        shown(
-            ui,
-            "mix-level",
-            "Level",
-            level.as_deref().unwrap_or("No level open"),
-            "The level used for the picture and Try mix",
-        );
-        shown(
-            ui,
-            "mix-package",
-            "Saves to",
-            if package == "scratch" { "Unsorted" } else { &package },
-            "The working package’s sandbox mix library",
-        );
-        if level.is_some() {
-            part_properties(ui, mixer, &facts);
+        if save {
+            save_copy(cx.app);
         }
+        column.put(|_| bind_controls(ui, cx.app, level.as_deref()));
     });
-    if save {
-        save_copy(cx.app);
+}
+
+fn mix_fields(ui: &Ui, mixer: &mut Mixer, level: Option<&str>, package: &str, facts: &[(&str, &str, String)]) -> bool {
+    let name_hint = mixer.edit.as_ref().and_then(Edit::saved_name).unwrap_or("Name a saved copy");
+    let off = level.is_none().then_some("Open a level first");
+    let tip = Tip::new("Name", "Names a new copy of this mix").key(RETURN);
+    let mut save = false;
+    Property { id: "mix-name", tip, fixed: true, ..Property::default() }.show(ui, |width, _| {
+        save = TextField::new("mix-name", tip, name_hint, width)
+            .on_return().off(off).show(ui, &mut mixer.name);
+    });
+    shown(ui, "mix-level", "Level", level.unwrap_or("No level open"), "The level used for the picture and Try mix");
+    shown(
+        ui, "mix-package", "Saves to", if package == "scratch" { "Unsorted" } else { package },
+        "The working package’s sandbox mix library",
+    );
+    if level.is_some() {
+        part_properties(ui, mixer, facts);
     }
-    if let Some(name) = cx
-        .app
+    save
+}
+
+fn bind_controls(ui: &Ui, app: &mut App, level: Option<&str>) {
+    if let Some(name) = app
         .sandbox_design
         .mixer
         .edit
@@ -742,23 +737,23 @@ fn properties(cx: &mut Cx<'_, '_>) {
         .key(RETURN)
         .show(ui);
         button::fly_out(ui, "mix-target", bind, || {
-            let Some(map) = level.as_deref() else { return };
-            let mode = cx.app.pairing.modes.get(map);
+            let Some(map) = level else { return };
+            let mode = app.pairing.modes.get(map);
             for (key, label, asset) in [
                 (
                     "package",
                     "Package",
-                    Some(format!("package:{}", cx.app.patch_package(None))),
+                    Some(format!("package:{}", app.patch_package(None))),
                 ),
                 (
                     "map",
                     "Map variant",
-                    sandbox_library::map_variant_asset(cx.app, map),
+                    sandbox_library::map_variant_asset(app, map),
                 ),
                 (
                     "rules",
                     "Game type",
-                    sandbox_library::game_type_asset(cx.app, &mode),
+                    sandbox_library::game_type_asset(app, &mode),
                 ),
             ] {
                 if MenuRow::new(key, label)
@@ -770,10 +765,9 @@ fn properties(cx: &mut Cx<'_, '_>) {
                     )
                     .show(ui)
                     && let Some(id) = asset
-                    && let Err(why) = sandbox_library::bind(cx.app, &id, Some(&name))
+                    && let Err(why) = sandbox_library::bind(app, &id, Some(&name))
                 {
-                    cx.app
-                        .sandbox_design
+                    app.sandbox_design
                         .mixer
                         .refuse("Could not attach the mix", why);
                 }
@@ -881,20 +875,15 @@ enum RowEdit {
 pub(crate) fn document(cx: &mut Cx<'_, '_>) {
     sync(cx.app);
     let ui = cx.ui;
-    let [width, height] = cx.room;
-    let row_height = size::PROPERTY;
-    let notice_h = if cx.app.sandbox_design.mixer.notice.is_some() {
-        size::row()
-    } else {
-        0.0
-    };
-    let picture_h =
-        (height - Axis::ALL.len() as f32 * row_height - space::edge() - notice_h).max(0.0);
-    let [x, y] = ui.cursor_screen_pos();
+    let has_notice = cx.app.sandbox_design.mixer.notice.is_some();
+    let mut dock = Dock::new(ui, Area::here(ui, cx.room));
+    let message = has_notice.then(|| dock.cut(Edge::Bottom, Len::Is(size::row())));
+    let axes = dock.gap(space::edge()).cut(Edge::Bottom, Len::Is(Axis::ALL.len() as f32 * size::PROPERTY));
     let selected_id = id(cx.app);
-    if picture_h > 0.0 {
-        super::mix_picture(cx, &selected_id, [width, picture_h]);
-        if let Some(carried) = drag::land(ui, [x, y], [x + width, y + picture_h], |carried| {
+    dock.rest().draw(ui, |picture| {
+        super::mix_picture(cx, &selected_id, picture.size());
+        let (min, max) = picture.corners();
+        if let Some(carried) = drag::land(ui, min, max, |carried| {
             matches!(&carried.what, Cargo::Entry { of, .. } if of == SAVED_MIX)
                 .then(|| Ok("Previews the saved mix".to_owned()))
         }) && let Cargo::Entry { key, .. } = carried.what
@@ -905,17 +894,17 @@ pub(crate) fn document(cx: &mut Cx<'_, '_>) {
                 .mixer
                 .refuse("Could not preview this mix", why);
         }
-    }
-    touch::end_at(ui, [x, y + picture_h + space::edge()]);
+    });
     let off = (!cx.app.session.is_open()).then_some("Open a level first");
     let mut mixer = std::mem::take(&mut cx.app.sandbox_design.mixer);
-    if let Some(change) = rows(ui, width, row_height, off, &mut mixer, || {
-        setup::sources(cx.app)
-    }) {
+    let change = axes.draw(ui, |axes| {
+        rows(ui, axes.width(), size::PROPERTY, off, &mut mixer, || setup::sources(cx.app))
+    }).flatten();
+    if let Some(change) = change {
         mixer.row_edit(change);
     }
-    if let Some(why) = &mixer.notice {
-        notice(ui, why.words, &why.detail);
+    if let (Some(message), Some(why)) = (message, &mixer.notice) {
+        message.draw(ui, |_| notice(ui, why.words, &why.detail));
     }
     cx.app.sandbox_design.mixer = mixer;
 }
@@ -931,93 +920,92 @@ fn rows(
     let edit = mixer.edit.as_ref()?;
     let mode = mixer.mode;
     let mut change = None;
-    let label_width = (width * 0.25).min(172.0).max(1.0);
     let baseline = mixer.launched.as_deref().and_then(|id| Choices::parse(id).ok());
-    let note_width = (width - 500.0).clamp(0.0, 156.0);
-    let cell_width = ((width - label_width - note_width) / (PRESETS.len() + 1) as f32).floor().max(1.0);
-    for axis in Axis::ALL {
-        let [x, y] = ui.cursor_screen_pos();
-        let prefix = format!("mix-row-{}", axis.key());
-        let explicit = edit.choices.explicit(mode, axis);
-        let source = edit.choices.source(mode, axis);
-        let detail = if explicit.is_none() {
-            format!(
-                "{} · {}",
-                edit.choices.follow_words(mode, axis),
-                source_label(source)
-            )
-        } else {
-            axis.does().to_owned()
-        };
-        let mut asks_menu = false;
-        bar::action_group_spaced(ui, 0.0, |row| {
-            let hit = row.item(label_width, |ui| {
-                Row::new(&prefix, axis.words())
-                    .list()
-                    .icon(axis.icon())
-                    .selected(mixer.axis == axis, true)
-                    .does(&detail)
-                    .show_width(ui, label_width)
-            });
-            asks_menu = hit.at.asks_menu(ui);
-            if hit.clicked || hit.at.focused || asks_menu {
-                mixer.axis = axis;
-            }
-            for (id, words, _) in PRESETS {
-                let words = if id == NATIVE { "Map" } else { words };
-                let id_label = format!("{prefix}-{id}");
-                let button = Button::new(&id_label, words, axis.does())
-                    .width(cell_width)
-                    .tone(if explicit == Some(id) { Tone::Primary } else { Tone::Plain })
-                    .key(RETURN)
-                    .off(off);
-                if row.show(button) {
-                    mixer.axis = axis;
-                    change = Some(RowEdit::Source(axis, Some(id.to_owned())));
-                }
-                if ui.is_item_focused() {
-                    mixer.axis = axis;
-                }
-                asks_menu |= cell_menu(ui, words, &id_label);
-            }
-            let own = format!("{prefix}-own");
-            let custom = explicit.is_some_and(|source| !PRESETS.iter().any(|p| p.0 == source));
-            let open = row.show(
-                Button::new(&own, "Own…", "Lists installed sandbox sources for this part")
-                    .width(cell_width)
-                    .tone(if custom { Tone::Primary } else { Tone::Plain })
-                    .key(RETURN)
-                    .off(off),
-            );
-            asks_menu |= cell_menu(ui, "Own…", &own);
-            if open {
-                mixer.axis = axis;
-                mixer.offers = sources();
-            }
-            button::fly_out(ui, &own, open, || {
-                change = custom_source(ui, &mixer.offers, mode, axis, explicit, &own).or(change.take());
-            });
-            let pending = baseline.as_ref().is_some_and(|c| c.source(mode, axis) != source);
-            if note_width > 0.0 && (pending || explicit.is_none()) {
-                let note = if pending { "Next load" } else { "Follows" };
-                row.item(note_width, |ui| {
-                    crate::ui::kit::words::muted(ui, note);
-                    tips::says(ui, &detail);
+    let mut parts = [Len::REST; PRESETS.len() + 3];
+    parts[0] = Len::Part { share: 0.18, least: 0.0, most: size::LEVEL_CARD };
+    parts[PRESETS.len() + 2] = Len::Part { share: 0.16, least: 0.0, most: size::LIST_SIDE_MIN };
+    layout::column_wide(ui, width, |column| {
+        for axis in Axis::ALL {
+            let prefix = format!("mix-row-{}", axis.key());
+            let explicit = edit.choices.explicit(mode, axis);
+            let source = edit.choices.source(mode, axis);
+            let detail = if explicit.is_none() {
+                format!(
+                    "{} · {}",
+                    edit.choices.follow_words(mode, axis),
+                    source_label(source)
+                )
+            } else {
+                axis.does().to_owned()
+            };
+            let mut asks_menu = false;
+            column.band(row_height, |line| {
+                let cells = line.columns(&parts, 0.0);
+                cells[0].stick(Stick::Left, [cells[0].width(), size::row()]).draw(ui, |name| {
+                    let hit = Row::new(&prefix, axis.words()).list().icon(axis.icon())
+                        .selected(mixer.axis == axis, true).does(&detail).show_width(ui, name.width());
+                    asks_menu = hit.at.asks_menu(ui);
+                    if hit.clicked || hit.at.focused || asks_menu {
+                        mixer.axis = axis;
+                    }
                 });
-            }
-        });
-        if asks_menu {
-            mixer.axis = axis;
+                for ((id, words, _), cell) in PRESETS.into_iter().zip(&cells[1..]) {
+                    cell.stick(Stick::Left, [cell.width(), size::button()]).draw(ui, |cell| {
+                    let words = if id == NATIVE { "Map" } else { words };
+                    let id_label = format!("{prefix}-{id}");
+                    let button = Button::new(&id_label, words, axis.does())
+                        .width(cell.width())
+                        .tone(if explicit == Some(id) { Tone::Primary } else { Tone::Plain })
+                        .key(RETURN)
+                        .off(off);
+                    if button.show(ui) {
+                        mixer.axis = axis;
+                        change = Some(RowEdit::Source(axis, Some(id.to_owned())));
+                    }
+                    if ui.is_item_focused() {
+                        mixer.axis = axis;
+                    }
+                    asks_menu |= cell_menu(ui, words, &id_label);
+                    });
+                }
+                let cell = cells[PRESETS.len() + 1];
+                cell.stick(Stick::Left, [cell.width(), size::button()]).draw(ui, |cell| {
+                    let own = format!("{prefix}-own");
+                    let custom = explicit.is_some_and(|source| !PRESETS.iter().any(|p| p.0 == source));
+                    let open = Button::new(&own, "Own…", "Lists installed sandbox sources for this part")
+                            .width(cell.width())
+                            .tone(if custom { Tone::Primary } else { Tone::Plain })
+                            .key(RETURN)
+                            .off(off).show(ui);
+                    asks_menu |= cell_menu(ui, "Own…", &own);
+                    if open {
+                        mixer.axis = axis;
+                        mixer.offers = sources();
+                    }
+                    button::fly_out(ui, &own, open, || {
+                        change = custom_source(ui, &mixer.offers, mode, axis, explicit, &own).or(change.take());
+                    });
+                });
+                let pending = baseline.as_ref().is_some_and(|c| c.source(mode, axis) != source);
+                if pending || explicit.is_none() {
+                    let note = if pending { "Next load" } else { "Follows" };
+                    cells[PRESETS.len() + 2].draw(ui, |cell| {
+                        let note = crate::ui::kit::words::fit(ui, note, cell.width());
+                        crate::ui::kit::words::muted(ui, &note);
+                        tips::says(ui, &detail);
+                    });
+                }
+                if asks_menu {
+                    mixer.axis = axis;
+                }
+                let (min, max) = line.corners();
+                let rect = crate::ui::kit::popup_anchor::Rect { min, max };
+                if let Some(_menu) = menu::context_at(ui, &prefix, rect, asks_menu) {
+                    change = row_menu(ui, mode, axis, edit, off).or(change.take());
+                }
+            });
         }
-        let rect = crate::ui::kit::popup_anchor::Rect {
-            min: [x, y],
-            max: [x + width, y + row_height],
-        };
-        if let Some(_menu) = menu::context_at(ui, &prefix, rect, asks_menu) {
-            change = row_menu(ui, mode, axis, edit, off).or(change);
-        }
-        touch::end_at(ui, [x, y + row_height]);
-    }
+    });
     change
 }
 
