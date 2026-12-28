@@ -15,6 +15,10 @@ pub mod engine {
     pub use page::Engine;
 }
 pub mod local;
+pub mod page_sync;
+mod placed;
+mod sync;
+mod tag_diff;
 /// The scripts the game has of its own, by what a start would name them.
 pub mod mode;
 pub mod sun;
@@ -66,6 +70,8 @@ pub struct Bridge {
     pub trying: try_it::View,
     /// A trial whose start is still to be asked of the page.
     pub trial_due: Option<page_play::Trying>,
+    /// What the game has of the level's edits.
+    pub sync: page_sync::PageSync,
 }
 
 impl Bridge {

@@ -38,6 +38,15 @@ pub struct View {
     pub holds: Option<TagId>,
     /// What the last thing asked for could not do.
     pub why: Option<String>,
+    /// The tags as the room was made of them.
+    rev: u64,
+}
+
+impl View {
+    /// Something was changed since: the room has the tags as they were.
+    pub fn old(&self, app: &App) -> bool {
+        self.on.is_some() && self.rev != app.tags.rev()
+    }
 }
 
 /// The tag as both the level and the room know it.
@@ -115,7 +124,7 @@ fn start(app: &mut App, kind: Kind, tag: TagId, seat: Option<String>) -> Result<
         seats,
         colours: ::try_range::Colours { floor, wall },
     };
-    app.pairing.trying = View { on: Some((kind, tag)), holds: weapon, stage: true, ..View::default() };
+    app.pairing.trying = View { on: Some((kind, tag)), holds: weapon, stage: true, rev: app.tags.rev(), ..View::default() };
     app.pairing.trial_due = Some(trying);
     Ok(())
 }

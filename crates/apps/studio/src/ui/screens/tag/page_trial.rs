@@ -168,6 +168,8 @@ fn said(cx: &Cx<'_, '_>, state: &TrialUi, kind: Kind, id: TagId, room: [f32; 2])
         (Level::Info, step.to_owned())
     } else if let Some(busy) = view.busy {
         (Level::Info, busy.to_owned())
+    } else if view.old(app) {
+        (Level::Info, "End the trial and start it again to use what you changed".to_owned())
     } else if !app.pairing.game.focused() {
         (Level::Info, "Click the picture to play".to_owned())
     } else {

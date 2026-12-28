@@ -7,7 +7,7 @@ use dear_imgui_rs::Ui;
 use super::{GameSays, Request, WebStudio};
 use crate::app::shortcuts;
 use crate::play::game::{Ask, GameType, Level, Phase, Picture, Said, Start, View, Way, hour_of, place_of};
-use crate::play::try_it;
+use crate::play::{page_sync, try_it};
 use crate::ui::interact;
 use crate::ui::kit::button::{self, Split, Stands, Tool};
 use crate::ui::kit::field::Combo;
@@ -351,6 +351,7 @@ impl WebStudio {
         self.start_trial(now);
         let app = self.editor.app();
         app.pairing.game_in_view = false;
+        page_sync::follow(app, now);
         let hour = hour_of(app);
         let game = &mut app.pairing.game;
         game.hour(hour);
@@ -397,6 +398,9 @@ impl WebStudio {
         }
         match self.editor.play_copy(&start.level.stem) {
             Ok(changes) => {
+                if start.range.is_none() {
+                    page_sync::started(self.editor.app());
+                }
                 let ask = serde_json::json!({ "setup": start.setup(), "changed": changes.is_some(), "size": start.size, "range": start.range });
                 self.requests.push(Request::Play { ask: ask.to_string(), patches: changes.unwrap_or_default() });
             }

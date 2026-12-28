@@ -78,5 +78,11 @@ pub(super) fn cells(app: &App) -> Vec<Cell> {
         let does = "How many pictures of the game come in a second";
         cells.push(Cell { id: "world-game-fps", words: format!("{:.0} fps", picture.fps), does, acts: false });
     }
+    let waits = app.pairing.sync.waits;
+    if waits > 0 {
+        let does = "What was changed since the game started, and is read only as a level loads. Restart the game to see it there";
+        let words = if waits == 1 { "1 change needs a restart".to_owned() } else { format!("{waits} changes need a restart") };
+        cells.push(Cell { id: "world-game-waits", words, does, acts: false });
+    }
     cells
 }

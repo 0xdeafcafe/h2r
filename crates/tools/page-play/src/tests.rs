@@ -314,3 +314,18 @@ fn a_vehicle_on_its_back_is_turned_over_where_it_is() {
     assert_eq!((method, &params["pos"]), ("world.object.set", &json!([4.0, 5.0, 1.5])));
     assert_eq!(params["up"], json!([0.0, 0.0, 1.0]));
 }
+
+#[test]
+fn a_call_apart_gives_its_answer_to_whoever_made_it() {
+    let mut game = Game::default();
+    assert_eq!(game.call_apart("edit.map", Value::Null), None, "no game runs");
+    let mut game = running(Way::Round);
+    let id = game.call_apart("edit.map", Value::Null).unwrap();
+    assert_eq!(only_call(&mut game).0, id);
+    game.heard_answer(id, Ok(json!({"epoch": 3})), 1.0);
+    assert_eq!(game.take_apart(), [(id, Ok(json!({"epoch": 3})))]);
+    assert!(game.take_apart().is_empty());
+    game.call_apart("edit.map", Value::Null).unwrap();
+    game.stop();
+    assert!(game.take_apart().is_empty(), "an answer of a game that ended is nobody's");
+}

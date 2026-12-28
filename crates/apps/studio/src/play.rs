@@ -48,6 +48,7 @@ pub mod overlays;
 pub mod shading;
 pub mod env_sync;
 pub mod pane_size;
+mod placed;
 pub mod picture;
 pub mod session;
 pub mod playtest;
@@ -60,6 +61,7 @@ pub(crate) mod raw_sync;
 pub(crate) mod select;
 pub mod stream;
 pub mod sync;
+mod tag_diff;
 pub mod tag_sync;
 pub mod warm;
 pub(crate) mod with_package;
@@ -3930,7 +3932,7 @@ impl Play {
 /// Whether the running game takes what is added to `kind`, taken from it and
 /// moved in it, without loading the level again.
 pub(crate) fn placed_live(kind: BlockKind) -> bool {
-    objects::drive::placements::live(kind).is_some()
+    placed::live(kind).is_some()
 }
 
 /// The one quiet line while Studio's engine prepares the live view of

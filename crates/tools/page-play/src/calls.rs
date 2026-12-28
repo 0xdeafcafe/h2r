@@ -102,6 +102,8 @@ pub(crate) enum Kind {
     Walk(Walk),
     /// A step of what is tried ([`crate::Trial`]).
     Trial,
+    /// Somebody else's, who takes the answer.
+    Apart,
     /// Anything else, by what a refusal calls it.
     Other(&'static str),
 }

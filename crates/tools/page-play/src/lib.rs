@@ -131,6 +131,8 @@ pub struct Game {
     trial: Option<Trial>,
     /// Why the last one ended by itself.
     ended: Option<(TryKind, Tag, String)>,
+    /// The answers to calls somebody else made ([`Self::call_apart`]).
+    apart: Vec<(u32, Result<Value, String>)>,
     calls: calls::Calls,
     asks: Vec<Ask>,
     said: Vec<Said>,
@@ -309,6 +311,7 @@ impl Game {
         self.nobody = false;
         self.trial = None;
         self.calls = calls::Calls::default();
+        self.apart.clear();
         // What was still to be asked of it goes with it.
         self.asks.clear();
     }
@@ -408,9 +411,20 @@ impl Game {
         self.call(Kind::Walk(walk), "sim.state.set", params);
     }
 
-    fn call(&mut self, kind: Kind, method: &'static str, params: Value) {
+    fn call(&mut self, kind: Kind, method: &'static str, params: Value) -> u32 {
         let id = self.calls.send(kind);
         self.asks.push(Ask::Call { id, method, params });
+        id
+    }
+
+    /// A call this knows nothing of, and its number: the answer waits in
+    /// [`Self::take_apart`]. None is made while no game runs.
+    pub fn call_apart(&mut self, method: &'static str, params: Value) -> Option<u32> {
+        self.running().then(|| self.call(Kind::Apart, method, params))
+    }
+
+    pub fn take_apart(&mut self) -> Vec<(u32, Result<Value, String>)> {
+        std::mem::take(&mut self.apart)
     }
 
     /// What the page is to do, in order; taken once.
@@ -521,6 +535,7 @@ impl Game {
                 let what = if on { "pause" } else { "go on" };
                 self.said.push(Said::Bad(format!("The game would not {what}: {why}")));
             }
+            (Kind::Apart, got) => self.apart.push((id, got)),
             (Kind::Trial, got) => {
                 let Some(trial) = &mut self.trial else { return };
                 let was = trial.live();
