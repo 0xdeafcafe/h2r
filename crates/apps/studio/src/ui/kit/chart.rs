@@ -100,6 +100,25 @@ fn longest(bars: &[Bar], fit: &Fit, n: usize) -> Option<Bar> {
 }
 
 impl Chart<'_> {
+    /// A time label at the picked bar. Uses the same grouping as the strip.
+    pub(crate) fn picked_time(&self, ui: &Ui, hit: &ChartHit, picked: Option<u64>) {
+        let Some(n) = picked.and_then(|id| self.bars.iter().position(|b| b.id == id)) else { return };
+        let [left, y] = hit.at.min;
+        let right = hit.at.max[0];
+        let fit = Fit::new(self.bars.len(), right - left - 2.0);
+        let x = fit.x(n / fit.each, right - 1.0);
+        let b = self.bars[n];
+        let words = format!("{} · {:.2} ms", b.id, b.value);
+        let w = ui.calc_text_size(&words)[0].ceil() + 2.0 * space::ICON;
+        if w > right - left { return }
+        let start = if x + fit.wide + w + space::ICON < right { x + fit.wide + space::ICON } else { (x - w - space::ICON).max(left) };
+        let dl = theme::paint();
+        let top = y + space::ICON;
+        let h = super::tokens::size::row();
+        fill(&dl, [start, top], [start + w, top + h], t::SELECTED);
+        text(ui, &dl, start + space::ICON, top, h, w, t::ON_SELECTED, &words);
+    }
+
     /// Draw it `size` big, of times in ms. `picked` is the bar picked.
     pub(crate) fn show(&self, ui: &Ui, size: [f32; 2], picked: Option<u64>) -> ChartHit {
         self.show_in(ui, size, picked, "ms")

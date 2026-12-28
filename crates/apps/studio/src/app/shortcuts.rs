@@ -46,6 +46,8 @@ pub enum Context {
     Games,
     /// Devices and the game on the selected device.
     Devices,
+    /// Profiling a running game or a saved recording.
+    Profiler,
     /// The Cinematic screen, its timeline and its picture.
     Cinematic,
     /// The Skybox screen: the sky's pieces, its paint and its day.
@@ -96,12 +98,13 @@ pub enum Context {
 
 impl Context {
     /// The cheat sheet's order.
-    pub const ALL: [Context; 35] = [
+    pub const ALL: [Context; 36] = [
         Context::Global,
         Context::Home,
         Context::Guide,
         Context::Games,
         Context::Devices,
+        Context::Profiler,
         Context::Scene,
         Context::Viewport,
         Context::Fog,
@@ -149,6 +152,7 @@ impl Context {
             | Context::Guide
             | Context::Games
             | Context::Devices
+            | Context::Profiler
             | Context::Cinematic
             | Context::Skybox
             | Context::Sound
@@ -209,6 +213,7 @@ impl Context {
             Context::Guide => "guide",
             Context::Games => "games",
             Context::Devices => "devices",
+            Context::Profiler => "profiler",
             Context::Cinematic => "cinematic",
             Context::Skybox => "skybox",
             Context::Sound => "sound",
@@ -250,6 +255,7 @@ impl Context {
             Context::Guide => "Guide",
             Context::Games => "Games",
             Context::Devices => "Devices",
+            Context::Profiler => "Profiler",
             Context::Cinematic => "Cinematic",
             Context::Skybox => "Skybox",
             Context::Sound => "Sound",
@@ -875,6 +881,34 @@ pub const TABLE: &[Shortcut] = &[
     panel(key("Right"), X::Devices, "Next sample on the focused chart"),
     panel(key("Escape"), X::Devices, "Follow the latest reading"),
     panel(shift("F10"), X::Devices, "Open the actions for a device, file, log line or crash report"),
+    // The Profiler screen (`ui::screens::profiler`).
+    panel(key("Y"), X::Profiler, "Undo the last recording edit while Recordings has focus"),
+    panel(key("Enter"), X::Profiler, "Open the focused recording or a cost’s longest frame"),
+    panel(key("R"), X::Profiler, "Start recording or stop and keep the recording"),
+    panel(key("S"), X::Profiler, "Turn function sampling on or off for the next recording"),
+    panel(key("H"), X::Profiler, "Hold or resume live readings"),
+    panel(key("K"), X::Profiler, "Keep the last 30 seconds"),
+    panel(key("O"), X::Profiler, "Open a recording, frame table or trace"),
+    panel(key("G"), X::Profiler, "Mark or unmark the last good recording for this level"),
+    panel(key("A"), X::Profiler, "Compare with the last good recording or stop comparing"),
+    panel(key("L"), X::Profiler, "Change the frame time budget"),
+    panel(key("1"), X::Profiler, "Show frame times"),
+    panel(key("2"), X::Profiler, "Show drawing passes"),
+    panel(key("3"), X::Profiler, "Show memory use"),
+    panel(key("D"), X::Profiler, "Ask the game for the next frame’s drawing passes"),
+    panel(key("C"), X::Profiler, "Change how costs are grouped"),
+    panel(key("J"), X::Profiler, "Go to the first object listed in this frame’s calls"),
+    panel(key("Left"), X::Profiler, "Previous frame"),
+    panel(key("Right"), X::Profiler, "Next frame"),
+    panel(key("Home"), X::Profiler, "First frame"),
+    panel(key("End"), X::Profiler, "Last frame"),
+    panel(key(","), X::Profiler, "Previous hitch"),
+    panel(key("."), X::Profiler, "Next hitch"),
+    panel(key("Escape"), X::Profiler, "Clear the frame selection, then return to the live game"),
+    panel(shift("F10"), X::Profiler, "Open the actions for a recording or cost"),
+    panel(key("F2"), X::Profiler, "Rename the focused recording"),
+    panel(key("Delete"), X::Profiler, "Delete the focused recording or remove an external file from the list"),
+    panel(key("Backspace"), X::Profiler, "Delete the focused recording or remove an external file from the list"),
     // The Package screen (`ui::screens::package`).
     over(panel(cmd("Enter"), X::Package, "Send the package to a game")),
     over(panel(key("Delete"), X::Package, "Take the item out")),
@@ -1444,6 +1478,12 @@ mod tests {
         }
         let field = here(X::Devices, Typing::Field, |_, _| true);
         assert!(!has(&field, X::Devices, "A") && !has(&field, X::Devices, "P"));
+        let profiler = here(X::Profiler, Typing::No, |_, _| true);
+        for key in ["R", "H", "K", "G", "A", "L", "S", "D", "O", "J", "C", "1", "2", "3", ",", ".", "Esc", "Left", "Right", "Home", "End", "Shift+F10", "F2", "Del", "Backspace"] {
+            assert!(has(&profiler, X::Profiler, key), "{key} is missing from Profiler");
+        }
+        let naming = here(X::Profiler, Typing::Field, |_, _| true);
+        assert!(!naming.iter().any(|(place, _)| *place == X::Profiler));
         // The script's own Save hides the window's.
         let script = here(X::Script, Typing::No, |_, _| true);
         assert!(has(&script, X::Script, "Cmd+S") && !has(&script, X::Global, "Cmd+S"));

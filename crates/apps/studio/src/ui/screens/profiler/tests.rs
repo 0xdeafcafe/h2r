@@ -57,11 +57,11 @@ fn page(name: &str, test: impl FnOnce(&mut Headless, &mut App)) {
 }
 
 /// The same with frames in the strip and the keyboard in the document.
-fn filled(name: &str, test: impl FnOnce(&mut Headless, &mut App)) {
+pub(super) fn filled(name: &str, test: impl FnOnce(&mut Headless, &mut App)) {
     page(name, |h, app| {
         app.profiler.take(window());
         frames(h, app, 3);
-        press(h, app, &format!("{PAGE}###profiler-kind-0"));
+        press(h, app, "pane-profiler-costs>###profiler-kind-0");
         test(h, app);
     });
 }
@@ -106,28 +106,33 @@ fn the_views_the_lists_and_the_line_have_keys() {
         assert_eq!(app.profiler.line, Line::OneTwenty);
         key(h, app, Key::Key2);
         assert_eq!(app.profiler.view, View::Drawing);
+        assert!(h.scene.find("win:pane-profiler-costs").is_err());
         assert!(h.scene.find(&format!("{PAGE}##profiler-frames")).is_err());
         key(h, app, Key::Key3);
         assert_eq!(app.profiler.view, View::Memory);
         press(h, app, &format!("{TOOLS}###profiler-view-0"));
         assert_eq!(app.profiler.view, View::Frames);
-        press(h, app, &format!("{PAGE}###profiler-kind-3"));
+        assert!(h.scene.find("win:pane-profiler-costs").is_ok());
+        press(h, app, "pane-profiler-costs>###profiler-kind-3");
         assert_eq!(app.profiler.list(), Kind::Call);
-        assert!(h.scene.find(&format!("{PAGE}###profiler-cost-havok_agent_collide-Call")).is_ok());
+        assert!(h.scene.find("pane-profiler-costs>###profiler-cost-havok_agent_collide-Call").is_ok());
     });
 }
 
 #[test]
 fn frames_are_kept_marked_good_and_held_against() {
     filled("profiler-keep", |h, app| {
-        key(h, app, Key::K);
+        press(h, app, &format!("{TOOLS}##profiler-keep"));
         let Shown::Kept(id) = app.profiler.shown.clone() else { panic!("what was kept is shown") };
         assert_eq!(app.profiler.files.entry(&id).unwrap().head.name, "coagulation");
-        key(h, app, Key::G);
+        assert!(h.scene.find(&format!("###recording-{id}")).is_ok());
+        press(h, app, &format!("{TOOLS}##profiler-good"));
         assert!(app.profiler.files.is_good(&id));
         key(h, app, Key::Escape);
         assert_eq!(app.profiler.shown, Shown::Live);
         assert_eq!(app.profiler.against_id(), Some(id), "the strip is held against it");
+        assert!(app.profiler.told().was.is_some());
+        assert!(h.scene.find("win:pane-profiler-costs").is_ok());
         key(h, app, Key::A);
         assert_eq!(app.profiler.against_id(), None);
         press(h, app, &format!("{TOOLS}##profiler-hold"));
