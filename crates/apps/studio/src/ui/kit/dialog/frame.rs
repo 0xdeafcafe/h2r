@@ -12,6 +12,7 @@ pub(super) enum Frame {
     New,
     Open,
     Preview,
+    SkyPicker,
     Report,
 }
 
@@ -22,11 +23,16 @@ impl Frame {
             Self::New => size::dialog_creation(),
             Self::Open | Self::Preview => size::dialog_wide(),
             Self::Report => size::dialog_report(),
+            Self::SkyPicker => size::SKY_PICKER[0],
         }
     }
 
+    pub(super) fn fixed_height(self) -> Option<f32> {
+        (self == Self::SkyPicker).then_some(size::SKY_PICKER[1])
+    }
+
     pub(super) fn title_height(self) -> f32 {
-        if self == Self::Report {
+        if matches!(self, Self::Report | Self::SkyPicker) {
             REPORT_TITLE
         } else {
             size::dialog_title()
@@ -37,6 +43,7 @@ impl Frame {
         match self {
             Self::New | Self::Open => [t::TOP[0], t::WINDOW],
             Self::Report => [t::TOP[0], t::TOP[1]],
+            Self::SkyPicker => [t::ACCENT, t::ACCENT],
             _ => [t::DIALOG_HEAD, t::WINDOW],
         }
     }
@@ -90,6 +97,7 @@ impl Frame {
         match self {
             Self::New | Self::Open | Self::Report => FILE_BODY_TOP,
             Self::Preview => space::icon(),
+            Self::SkyPicker => 0.0,
             Self::Standard => space::edge(),
         }
     }

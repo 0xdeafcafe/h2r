@@ -258,6 +258,7 @@ pub(crate) struct Span {
     pub head: f32,
     pub picked: BTreeSet<Item>,
     names: f32,
+    names_default: f32,
     film: bool,
     hand: Hand,
     pinch: f32,
@@ -277,6 +278,7 @@ impl Default for Span {
             head: 0.0,
             picked: BTreeSet::new(),
             names: NAMES,
+            names_default: NAMES,
             film: false,
             hand: Hand::None,
             pinch: 0.0,
@@ -291,7 +293,12 @@ impl Default for Span {
 impl Span {
     /// Film events and saved clips share a taller ruler and shorter name rail.
     pub(crate) fn film() -> Self {
-        Self { names: FILM_NAMES, film: true, ..Self::default() }
+        Self { names: FILM_NAMES, names_default: FILM_NAMES, film: true, ..Self::default() }
+    }
+
+    pub(crate) fn day() -> Self {
+        let names = size::SKYBOX_DAY_NAMES;
+        Self { names, names_default: names, ..Self::default() }
     }
 
     fn ruler_height(&self) -> f32 {
@@ -666,7 +673,7 @@ impl Timeline<'_> {
             span.hand = Hand::Names;
         }
         if live && edge.hovered && ui.is_mouse_double_clicked(MouseButton::Left) {
-            span.names = if span.sweeps { SOUND_NAMES } else if span.film { FILM_NAMES } else { NAMES };
+            span.names = if span.sweeps { SOUND_NAMES } else { span.names_default };
         }
         lit
     }
