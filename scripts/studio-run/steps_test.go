@@ -132,3 +132,14 @@ func TestGamesAndAccountsAreHeldBack(t *testing.T) {
 		t.Fatal("asked for by name, they are made")
 	}
 }
+
+func TestASharedNameIsReadFromTheProtocol(t *testing.T) {
+	// activity.rs has a PACKAGE_BUILD of its own, which is no method.
+	has, err := ickMethods("../..")
+	if err != nil {
+		t.Skip(err)
+	}
+	if _, there := has["package.build"]; !there {
+		t.Fatal("package.build is not found")
+	}
+}

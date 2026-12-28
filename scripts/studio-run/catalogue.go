@@ -57,6 +57,7 @@ func ickMethods(root string) (map[string]Method, error) {
 	}
 	src := map[string]string{}
 	texts, here := map[string]string{}, map[string]string{}
+	proto := map[string]string{} // `m::NAME`, the names both sides share
 	for _, f := range files {
 		b, err := os.ReadFile(f)
 		if err != nil {
@@ -71,6 +72,9 @@ func ickMethods(root string) (map[string]Method, error) {
 					texts[name] = v
 				}
 				here[f+":"+name] = v
+				if strings.Contains(f, "studio-proto") {
+					proto[name] = v
+				}
 			}
 		}
 	}
@@ -86,6 +90,9 @@ func ickMethods(root string) (map[string]Method, error) {
 				return v
 			}
 			n := lastPart.ReplaceAllString(a, "")
+			if v, ok := proto[n]; ok && strings.HasPrefix(a, "m::") {
+				return v
+			}
 			if v, ok := here[f+":"+n]; ok {
 				return v
 			}

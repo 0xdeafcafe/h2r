@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"syscall"
 	"time"
@@ -119,7 +120,7 @@ func tail(path string, n int) string {
 // ick is one private ick with no window: its own data, cache and settings
 // folders, private game discovery and no account.
 func ick(o *Options, dir string) *Program {
-	data := filepath.Join(dir, "d")
+	data := o.data
 	p := &Program{name: "ick", socket: filepath.Join(dir, "s"), log: filepath.Join(o.out, "ick.log")}
 	p.build = func() (*exec.Cmd, error) {
 		cmd := exec.Command(o.studio, "--serve", "--isolated", "--with-stdin", "--socket", p.socket, "--data", data, "--disc", o.disc)
@@ -141,8 +142,12 @@ func game(o *Options, dir string) *Program {
 		if o.game == "" || o.image == "" {
 			return nil, errors.New("a step needs the game: give --game H2 and --image DIR")
 		}
-		data := filepath.Join(dir, "gd")
-		cmd := exec.Command(o.game, append([]string{"serve", o.disc, "--out", o.image, "--socket", p.socket}, strings.Fields(o.gameArgs)...)...)
+		// The data folder is ick's: the game plays the packages ick just wrote.
+		data, more := o.data, strings.Fields(o.gameArgs)
+		if !slices.Contains(more, "--data") {
+			more = append(more, "--data", data, "--settings", data)
+		}
+		cmd := exec.Command(o.game, append([]string{"serve", o.disc, "--out", o.image, "--socket", p.socket}, more...)...)
 		cmd.Env = append(clean(os.Environ()),
 			"H2_DATA="+data, "H2_CACHE_ROOT="+filepath.Join(dir, "gc"), "H2_CONFIG_ROOT="+filepath.Join(dir, "gf"),
 			"H2_BOOT_GFX="+filepath.Join(dir, "gfx"), "H2_BOOT_GFX_EVERY=never", "H2_BOOT_REALTIME=1")

@@ -56,9 +56,9 @@ var (
 	varName    = regexp.MustCompile(`\$([A-Z][A-Z0-9_]*)`)
 	wholeVar   = regexp.MustCompile(`^[A-Z][A-Z0-9_]*$`)
 	operators  = map[string]bool{"==": true, "!=": true, ">=": true, "<=": true, ">": true, "<": true, "~": true, "has": true, "hasnt": true}
-	// What the runner itself knows: its out folder, ick's data folder, the
-	// disc, the area's file name.
-	given = []string{"O", "DATA", "DISC", "H2_DISC", "AREA"}
+	// What the runner itself knows: its out folder, ick's data folder, the game's
+	// socket, the disc, the area's file name.
+	given = []string{"O", "GAME", "DATA", "DISC", "H2_DISC", "AREA"}
 )
 
 func readSteps(dir, only string, from int) ([]*File, []error) {

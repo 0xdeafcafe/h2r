@@ -81,20 +81,15 @@ func newRun(o *Options, files []*File) (*Run, error) {
 	if n := len(filepath.Join(r.dir, "s")); n > 100 {
 		return nil, fmt.Errorf("TMPDIR is too long for a socket: %s", r.dir)
 	}
-	if o.data != "" {
-		if err := os.MkdirAll(o.data, 0o755); err != nil {
-			return nil, err
-		}
-		if err := os.Symlink(o.data, filepath.Join(r.dir, "d")); err != nil {
+	if o.data == "" {
+		o.data = filepath.Join(r.dir, "d")
+	}
+	for _, d := range []string{o.data, filepath.Join(r.dir, "c"), filepath.Join(r.dir, "f")} {
+		if err := os.MkdirAll(d, 0o755); err != nil {
 			return nil, err
 		}
 	}
-	for _, d := range []string{"d", "c", "f"} {
-		if err := os.MkdirAll(filepath.Join(r.dir, d), 0o755); err != nil {
-			return nil, err
-		}
-	}
-	if tags := filepath.Join(r.dir, "d", "tags"); o.tags != "" {
+	if tags := filepath.Join(o.data, "tags"); o.tags != "" {
 		if _, err := os.Stat(tags); err != nil {
 			t := time.Now()
 			if out, err := exec.Command("cp", "-cR", o.tags, tags).CombinedOutput(); err != nil {
@@ -103,7 +98,8 @@ func newRun(o *Options, files []*File) (*Run, error) {
 			fmt.Printf("tags copied in %s\n", seconds(time.Since(t)))
 		}
 	}
-	r.vars["O"], r.vars["DATA"], r.vars["DISC"], r.vars["H2_DISC"] = o.out, filepath.Join(r.dir, "d"), o.disc, o.disc
+	r.vars["O"], r.vars["DATA"], r.vars["DISC"], r.vars["H2_DISC"] = o.out, o.data, o.disc, o.disc
+	r.vars["GAME"] = filepath.Join(r.dir, "g")
 	r.pics = newShrinker(o.out)
 	r.ick, r.game = ick(o, r.dir), game(o, r.dir)
 	return r, nil
