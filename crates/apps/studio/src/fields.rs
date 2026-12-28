@@ -996,6 +996,11 @@ pub fn guess(v: u32) -> View {
     }
 }
 
+/// Keep the relative order of every field after a section's leading rows.
+fn order_fields(rows: &mut [&Row<'_>], names: &[&str]) {
+    rows.sort_by_key(|r| names.iter().position(|&name| name == r.field.name).unwrap_or(names.len()));
+}
+
 impl Cx<'_, '_> {
     fn write(&mut self, address: u32, bytes: Vec<u8>, label: &str) {
         if self.form {
@@ -1016,11 +1021,20 @@ impl Cx<'_, '_> {
         let shown = row::rows(self.doc, self.tag, at, layout, &self.st.context(&self.prefix));
         let (mut named, unnamed) = row::split(&shown);
         let root = self.form && self.depth == 0;
+        // Show the controls a driver needs together, before the detailed
+        // physics. The storage view and the byte offsets are unchanged.
+        let vehicle = self.form && !self.st.storage_order && self.doc.tag(self.tag).is_some_and(|t| t.group.0 == *b"vehi");
+        if vehicle && self.depth == 1 && self.prefix.starts_with("seats[") {
+            order_fields(&mut named, &["label", "entry_marker_name", "entry_radius", "yaw", "flags", "camera_tracks", "unit_hud_interface"]);
+        }
         if !root && named.iter().all(|r| r.field.section.is_empty()) {
             return self.section_rows(at, layout, &named, &unnamed);
         }
         // Keep definition order within the two runs of each section.
         named.sort_by_key(|r| matches!(r.field.kind, Kind::Block(_)));
+        if vehicle && root {
+            order_fields(&mut named, &["vehicle_type", "vehicle_flags", "maximum_forward_speed", "maximum_reverse_speed", "turn_rate", "seats"]);
+        }
         let own = named.iter().any(|r| r.field.section.is_empty());
         let mut n = 0;
         for section in crate::ui::tags::outline::section_order(&layout.fields, !self.st.storage_order) {
@@ -1218,7 +1232,7 @@ impl Cx<'_, '_> {
         let (mut changed, mut seal, mut refused) = (false, false, None);
         number_run(ui, width, v.len(), |i, cell| {
             let x = v[i];
-            let along = if v.len() == 1 { along(f, x as f64) } else { None };
+            let along = if v.len() == 1 { along(f, x as f64).or_else(|| (x == 0).then_some(0.0)) } else { None };
             let got = self.boxed(r, row::axis(f, i), cell.width(), along, |w| {
                 sheet::integer(ui, &format!("##v{i}"), x, w, 0.2, lo, hi, None)
             });
@@ -1346,7 +1360,8 @@ impl Cx<'_, '_> {
             number_run(ui, width, v.len(), |i, cell| {
                 let mut shown = if degrees { v[i].to_degrees() } else { v[i] };
                 let was = shown;
-                let along = over.map(|(lo, hi, _)| crate::ui::kit::number::bar_fraction(shown, lo as f32, hi as f32));
+                let along = over.map(|(lo, hi, _)| crate::ui::kit::number::bar_fraction(shown, lo as f32, hi as f32))
+                    .or_else(|| (count == 1 && shown == 0.0).then_some(0.0));
                 let changed = self.boxed(r, row::axis(f, i), cell.width(), along, |w| {
                     crate::ui::kit::number::number_f32(ui, &format!("##v-{i}"), &mut shown, w, speed, precision) // tip: the box round it has it
                 })
@@ -1381,7 +1396,7 @@ impl Cx<'_, '_> {
             });
         }
         if let Some(room) = steer {
-            self.steer_beside(r, value.corners().0, room);
+            self.steer_beside(r, room);
         }
         if let Some(note) = self.refused(r, refused) {
             return Some(note);
@@ -1510,10 +1525,6 @@ impl Cx<'_, '_> {
             self.st.data_open.remove(&key);
         }
         self.tail(r);
-        // The following lines inset from the row, while tail ends in the value column.
-        let ([left, _], _) = place.area.corners();
-        let ([_, top], _) = Area::here(ui, [0.0; 2]).corners();
-        touch::end_at(ui, [left, top]);
         if f.view == Some(FieldView::Function) {
             self.under_note(place, &curve::not_a_function(self.doc, self.tag, n, a), theme::DIM);
         }

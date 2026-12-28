@@ -134,7 +134,7 @@ impl Cx<'_, '_> {
         // Choices such as a seat's role make better short facts than a
         // string of switches. This order needs only the definition.
         let mut columns = table::choosable(child);
-        columns.retain(|f| !f.reserved);
+        columns.retain(|f| !f.reserved && (r.field.name != "seats" || matches!(f.name.as_str(), "ai_seat_role" | "flags")));
         columns.sort_by_key(|f| match f.kind {
             Kind::Enum { .. } => 0,
             Kind::Flags { .. } => 1,
@@ -149,6 +149,13 @@ impl Cx<'_, '_> {
                 match (&f.kind, &value) {
                     (Kind::Enum { .. }, Value::String(word)) if word == "none" => Value::Null,
                     (Kind::Enum { .. }, Value::String(word)) => Value::String(row::words(word)),
+                    (Kind::Flags { .. }, Value::Array(bits)) if r.field.name == "seats" => {
+                        // A camera mode is not a seat's role. Keep both
+                        // columns legible even when no AI role was assigned.
+                        let role = [("driver", "Driver"), ("gunner", "Gunner"), ("boarding_seat", "Boarding")];
+                        role.iter().find(|(flag, _)| bits.iter().any(|bit| bit.as_str() == Some(*flag)))
+                            .map_or(Value::Null, |(_, label)| Value::String((*label).to_owned()))
+                    }
                     (Kind::Flags { .. }, Value::Array(bits)) => bits.first().and_then(Value::as_str)
                         .map_or(Value::Null, |bit| Value::String(row::words(bit))),
                     _ => value,

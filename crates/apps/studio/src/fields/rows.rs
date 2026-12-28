@@ -523,12 +523,13 @@ impl Cx<'_, '_> {
         }
         // Keep the measured height of the field. Its old value and status
         // sit alongside the first line even for a tall grid of switches.
-        column(ui, |below| {
-            below.space(bottom - cursor);
+        row.area.draw(ui, |_| {
             let value = row.area.stick(Stick::Bottom, [row.area.width(), size::form_row()]);
             let side = value.pad(Pad { left: row.place.x + row.place.w + space::WORD, ..Pad::sides(0.0, size::form_field()) });
             self.trail(r, side);
         });
+        // Notes and the byte editor inset once from the same left edge.
+        column(ui, |below| below.space(bottom - base));
     }
 
     fn trail(&mut self, r: &Row, side: Area) {
