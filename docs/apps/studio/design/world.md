@@ -304,8 +304,9 @@ placement limits and which changes Undo can recover.
 | How it lands | On the ground, with the slope, onto the marker near it. Scatter has its own ground and slope settings |
 | Each one differs | Turn, tilt and roll; in a scatter, turn and size |
 | Scatter | Box, circle, volume or flag, a number or so many by the area, how far apart, how far from what is there, **Shuffle** |
-| More like this | Up to six pictures. A press takes that one |
-| Room in the level | How many of its kind there are, and the most there can be |
+| More like this | One row of up to four pictures. A press takes that one |
+| Limits | The level-wide count against the engine limit and, where known, the original Xbox limit |
+| Launcher | With a placement selected, aim a lift or jump pad at a target |
 
 A piece from another level is placed at once, by each of the three, and Save
 puts it in this level's package

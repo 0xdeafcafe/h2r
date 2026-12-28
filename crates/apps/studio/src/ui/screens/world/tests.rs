@@ -1056,10 +1056,11 @@ fn places_pane_says_what_is_in_hand_and_a_scatter_keeps_its_own_ways() {
         assert!(h.scene.find(&format!("{PLACE}>###place-none")).is_ok(), "nothing is in hand");
         press(h, app, "strip-world>##select");
         with_a_weapon(h, app);
-        for part in ["###place-piece", "###place-triangles", "###place-lands", "###place-differs", "###place-have"] {
+        for part in ["###place-piece", "###place-triangles", "###place-lands", "###place-differs", "###place-have", "###place-xbox"] {
             assert!(h.scene.find(&format!("{PLACE}>{part}")).is_ok(), "{part}");
         }
         assert!(h.scene.find(&format!("{PLACE}>###place-lay")).is_err(), "one at a press has no area");
+        assert!(h.scene.find(&format!("{PLACE}>###place-launcher")).is_err(), "no selected launcher");
         press(h, app, &format!("{PLACE}>###place-slope-on"));
         assert!(app.tool_options.snap_normal);
         press(h, app, "tools-world>##place-scatter");
