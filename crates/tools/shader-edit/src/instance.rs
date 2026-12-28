@@ -137,7 +137,8 @@ pub enum Edit {
         slot: usize,
         image: i32,
     },
-    /// Softer (above 0) or sharper (below 0) mips.
+    /// How many sizes smaller a copy of the picture is loaded from the same
+    /// distance. It blurs nothing.
     Softness {
         slot: usize,
         levels: f32,
@@ -185,7 +186,7 @@ impl Edit {
         match self {
             Self::Bitmap { .. } => "change a picture".to_owned(),
             Self::Image { .. } => "change which image draws".to_owned(),
-            Self::Softness { .. } => "change a picture's softness".to_owned(),
+            Self::Softness { .. } => "change which copy of a picture is loaded".to_owned(),
             Self::Colour { .. } => "change a colour".to_owned(),
             Self::Vector { .. } => "change numbers".to_owned(),
             Self::Curve { .. } => "change a curve".to_owned(),
@@ -205,7 +206,7 @@ impl Edit {
 #[serde(rename_all = "snake_case")]
 pub enum SlotValue {
     /// A picture by its tag path, or the game's default for none; which of
-    /// its images; and how much softer its mips are.
+    /// its images; and how many sizes smaller a copy of it is loaded.
     Bitmap {
         path: Option<String>,
         image: i32,

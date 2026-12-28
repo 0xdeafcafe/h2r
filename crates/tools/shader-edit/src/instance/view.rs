@@ -375,7 +375,7 @@ impl ShaderTag {
                             value: show("image"),
                         },
                         Field {
-                            label: "Softness",
+                            label: "Loads smaller by",
                             path: path("lod_offset"),
                             value: show("lod_offset"),
                         },

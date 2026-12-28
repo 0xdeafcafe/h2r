@@ -72,7 +72,10 @@ pub(super) fn floating<T>(ui: &Ui, id: &'static str, words: &str, at: &mut [f32;
     *at = inside(*at, [width + 2.0 * space::edge(), 0.0], ui.io().display_size());
     let (mut out, mut shut) = (None, false);
     let style = crate::ui::kit::popup_anchor::style(ui);
-    let bare = (ui.push_style_var(StyleVar::WindowPadding([0.0; 2])), ui.push_style_var(StyleVar::WindowBorderSize(0.0)));
+    // Each is its own name: a pair lets go of its first before its second,
+    // and Dear ImGui stops ick when a style is not let go of last first.
+    let flush = ui.push_style_var(StyleVar::WindowPadding([0.0; 2]));
+    let plain = ui.push_style_var(StyleVar::WindowBorderSize(0.0));
     let flags = WindowFlags::NO_DECORATION | WindowFlags::ALWAYS_AUTO_RESIZE | WindowFlags::NO_SAVED_SETTINGS | WindowFlags::NO_MOVE;
     ui.window(format!("{words}###{id}-pane")).flags(flags).position(*at, Condition::Always).build(|| {
         let (done, hit, _) = face(ui, id, words, Pin::None, *at, width, body);
@@ -81,7 +84,8 @@ pub(super) fn floating<T>(ui: &Ui, id: &'static str, words: &str, at: &mut [f32;
         let escape = focused && !ui.io().want_text_input() && ui.is_key_pressed(Key::Escape) && !dropper::on();
         shut = escape || hit == Some(PaneHit::Close);
     });
-    drop(bare);
+    drop(plain);
+    drop(flush);
     drop(style);
     (out, shut)
 }

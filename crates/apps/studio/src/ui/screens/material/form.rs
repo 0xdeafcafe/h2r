@@ -210,8 +210,9 @@ fn colour(cx: &mut Cx<'_, '_>, at: &str, (named, used): (&Named, &str), c: &mut 
     let tip = Tip::new(&named.name, "A colour the material reads").note(used);
     let said = words::hex(*c);
     let stands = cx.studio.tags.panel.stands(cx.app.shown_tags(), of.tag, at);
+    let was = was_hex(&stands.was);
     let mut moved = false;
-    let hit = row(ui, of.wide, &Property { id: at, tip, change: stands.change, was: &stands.was, value: &said, off: of.off, ..Property::default() }, |w| {
+    let hit = row(ui, of.wide, &Property { id: at, tip, change: stands.change, was: &was, value: &said, off: of.off, ..Property::default() }, |w| {
         let field = ColourField::new(at, tip, w, Kept::Screen).change(stands.change).off(of.off);
         moved = match much {
             Some(a) => {
@@ -251,6 +252,18 @@ fn argb_of([r, g, b]: [f32; 3], a: f32) -> u32 {
     [a, r, g, b].iter().fold(0, |n, v| n << 8 | (v.clamp(0.0, 1.0) * 255.0).round() as u32)
 }
 
+/// What a colour was, as its field writes one: the tag has it as one number,
+/// or as each part from 0 to 1.
+fn was_hex(was: &str) -> String {
+    if let Ok(argb) = was.parse::<u32>() {
+        return words::hex(colour_of(argb).0);
+    }
+    let parts: Vec<f32> = was.split(", ").map_while(|v| v.parse().ok()).collect();
+    match parts[..] {
+        [r, g, b] | [r, g, b, _] => words::hex([r, g, b]),
+        _ => was.to_owned(),
+    }
+}
 
 /// Where in the material a slot is read, in words for its tooltip.
 fn used(read: Option<&ShaderRead>, slot: Slot) -> String {
@@ -487,7 +500,7 @@ impl Form {
     }
 
     /// A picture: itself, small, beside the tag it is, which of its images
-    /// draws and how soft it is.
+    /// draws and which of its smaller copies is loaded.
     fn picture(&mut self, cx: &mut Cx<'_, '_>, slot: Slot, (named, used): (&Named, &str), (now, image, softness): (&str, i32, f32), of: Of) {
         let ui = cx.ui;
         let places = [path(slot, "bitmap"), path(slot, "image"), path(slot, "lod_offset")];
@@ -538,8 +551,8 @@ impl Form {
                     let tip = Tip::new("Image", "Which of the picture's images it reads");
                     other = Number::new(image_at, tip, w).ends([0.0, f32::from(last)]).step(0.1, 0).unit(&format!("of {last}")).change(stands[1].change).off(of.off).show(ui, &mut n);
                 });
-                let mut softness = |width| named_field(ui, "Softness", width, |w| {
-                    let tip = Tip::new("Softness", "Above 0 it is softer far away, below 0 sharper");
+                let mut softness = |width| named_field(ui, "Loads smaller by", width, |w| {
+                    let tip = Tip::new("Loads smaller by", "How many sizes smaller a copy of the picture the Xbox loads from the same distance").note("The preview has every size, so it looks the same");
                     softer = Number::new(soft_at, tip, w).step(0.05, 2).unit("levels").change(stands[2].change).off(of.off).show(ui, &mut levels);
                 });
                 if has > 1 && beside {
@@ -776,6 +789,13 @@ mod tests {
             let (c, a) = colour_of(argb);
             assert_eq!(argb_of(c, a), argb, "{argb:#x}");
         }
+    }
+
+    #[test]
+    fn what_a_colour_was_is_said_as_its_field_says_it() {
+        assert_eq!(was_hex("11966815"), words::hex(colour_of(0x00b6_995f).0));
+        assert_eq!(was_hex("1, 0, 0, 1"), words::hex([1.0, 0.0, 0.0]));
+        assert_eq!(was_hex(""), "");
     }
 
     #[test]

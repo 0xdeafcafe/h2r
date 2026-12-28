@@ -3,9 +3,10 @@
 //! read through the same reference chain as the Pixels bench's users
 //! (`app::bitmap_preview`): the render models (`mode`) with a material of
 //! the shader (`tags::model::material_shaders`), then the objects whose
-//! model draws one of them (`object_collision::resolve`). Objects in the
-//! open scenario's palettes come first; a render model no object draws (a
-//! first-person model) is not offered, since the preview draws an object.
+//! model draws one of them (`object_collision::resolve`). Vehicles,
+//! characters and weapons come first, then the open level's own
+//! objects; a render model no object draws (a first-person model) is not
+//! offered, since the preview draws an object.
 
 use std::collections::{HashMap, HashSet};
 
@@ -23,6 +24,7 @@ pub const MAX_USERS: usize = 64;
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct User {
     pub object: TagId,
+    pub group: FourCC,
     /// Its path.
     pub name: String,
     /// The render model's materials that are the shader.
@@ -42,6 +44,8 @@ impl User {
 #[derive(Clone, Debug, Default)]
 pub struct Graph {
     pub names: HashMap<TagId, String>,
+    /// Each object's group.
+    pub groups: HashMap<TagId, FourCC>,
     /// Render model to its materials' shaders (index = material).
     pub modes: Vec<(TagId, Vec<TagId>)>,
     /// Shader to the bitmaps it names.
@@ -53,8 +57,19 @@ pub struct Graph {
     pub in_scenario: HashSet<TagId>,
 }
 
-/// The objects of `graph` that draw `shader`: the open scenario's first,
-/// then by path, at most [`MAX_USERS`].
+/// Where an object of `group` comes among those that wear one thing: what a
+/// person knows it by (the Warthog) is before what breaks off it (its bumper)
+/// and what is thrown or fired.
+pub(crate) fn comes(group: FourCC) -> u8 {
+    match &group.0 {
+        b"vehi" | b"bipd" | b"weap" | b"eqip" => 0,
+        b"proj" => 2,
+        _ => 1,
+    }
+}
+
+/// The objects of `graph` that draw `shader`: as [`comes`] has them, then the
+/// open level's first, then by path, at most [`MAX_USERS`].
 pub fn users_of(shader: TagId, graph: &Graph) -> Vec<User> {
     let materials: HashMap<TagId, Vec<u16>> = graph
         .modes
@@ -75,6 +90,7 @@ pub fn users_of(shader: TagId, graph: &Graph) -> Vec<User> {
         .filter_map(|(object, mode)| {
             Some(User {
                 object: *object,
+                group: graph.groups.get(object).copied().unwrap_or(FourCC(*b"obje")),
                 name: graph
                     .names
                     .get(object)
@@ -86,8 +102,9 @@ pub fn users_of(shader: TagId, graph: &Graph) -> Vec<User> {
         })
         .collect();
     out.sort_by(|a, b| {
-        b.in_scenario
-            .cmp(&a.in_scenario)
+        comes(a.group)
+            .cmp(&comes(b.group))
+            .then_with(|| b.in_scenario.cmp(&a.in_scenario))
             .then_with(|| a.name.cmp(&b.name))
     });
     out.dedup_by(|a, b| a.object == b.object);
@@ -163,6 +180,7 @@ pub(crate) fn graph(map: &mut AnyMap, in_scenario: HashSet<TagId>) -> Result<Gra
         };
         if let Some(mode) = model.render_model.as_ref() {
             graph.objects.push((*id, mode.id));
+            graph.groups.insert(*id, *group);
         }
     }
     Ok(graph)
@@ -204,5 +222,19 @@ mod tests {
         assert_eq!(users[1].materials, [1, 2]);
         assert!(users[0].in_scenario);
         assert!(users_of(TagId(0xe000_0009), &g).is_empty());
+    }
+
+    #[test]
+    fn the_warthog_comes_before_its_bumper() {
+        let (bumper, hog, body) = (TagId(0xe100_0001), TagId(0xe100_0002), TagId(0xe200_0001));
+        let mut g = Graph::default();
+        for (id, name, group) in [(bumper, r"objects\hog\garbage\bumper", *b"bloc"), (hog, r"objects\hog\hog", *b"vehi")] {
+            g.names.insert(id, name.to_owned());
+            g.groups.insert(id, FourCC(group));
+        }
+        g.modes = vec![(body, vec![SHADER])];
+        g.objects = vec![(bumper, body), (hog, body)];
+        let first = users_of(SHADER, &g).remove(0);
+        assert_eq!((first.object, first.group), (hog, FourCC(*b"vehi")));
     }
 }
