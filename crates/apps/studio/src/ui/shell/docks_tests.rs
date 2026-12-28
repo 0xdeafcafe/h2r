@@ -69,6 +69,13 @@ impl Rig {
         self.h.scene.find(target).ok().map(|(r, _)| r)
     }
 
+    fn drag(&mut self, from: [f32; 2], by: [f32; 2]) {
+        self.step(Step::Move(format!("{},{}", from[0], from[1])));
+        self.step(Step::Down);
+        self.step(Step::Move(format!("{},{}", from[0] + by[0], from[1] + by[1])));
+        self.step(Step::Up);
+    }
+
     fn has(&self) -> Part {
         self.h.studio.shell.has
     }
@@ -201,6 +208,25 @@ fn the_pin_docks_a_pane_and_puts_it_away() {
     rig.click("##problems-Hide");
     assert_eq!(rig.app.frame.drawer, None);
     assert_eq!(rig.rect("win:###screen-shortcuts"), Some(page));
+}
+
+#[test]
+fn dragging_the_open_output_edge_and_pinning_on_the_first_press() {
+    let mut rig = Rig::new().expect("headless Studio");
+    let output = "win:###pane-window-jobs";
+    let page = "win:###screen-shortcuts";
+    let before = rig.rect(page).unwrap();
+    rig.click("##edge-row>###edge-jobs");
+    let [x, y, right, bottom] = rig.rect(output).unwrap();
+    rig.drag([(x + right) * 0.5, y + size::PANE_GAP * 0.5], [0.0, -72.0]);
+    let grown = rig.rect(output).expect("a drag keeps the drawer open");
+    assert!((grown[1] - (y - 72.0)).abs() <= 2.0, "{grown:?}, was {y} to {bottom}");
+    assert_eq!(rig.rect(page), Some(before));
+    rig.click("##jobs-Pin");
+    assert_eq!(rig.app.frame.drawer, Some(Drawer::Jobs));
+    let docked = rig.rect(output).unwrap();
+    assert_eq!(docked[3] - docked[1], grown[3] - grown[1]);
+    assert!(rig.rect(page).unwrap()[3] < before[3]);
 }
 
 /// Option and a number go to a docked pane, Option and 0 to the document,
