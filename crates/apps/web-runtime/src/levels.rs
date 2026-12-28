@@ -4,7 +4,9 @@
 //! `h2 play` runs at boot as `install_at_boot`) and the store's level
 //! backend on the DVD and data partition (`vfs::level_map`, what boot's
 //! `store_status::level_serve` builds), both before the VFS is made, as at
-//! boot. Nothing here runs without levels in the store.
+//! boot. The list has the maps Forge built here too, each as its package
+//! (docs/apps/web-runtime/web-forge.md), and is made again when one is built
+//! ([`publish`]).
 
 use anyhow::{Context, Result, bail};
 use game::new_maps::{Disc, install_on, mainmenu_slots};
@@ -13,18 +15,14 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use tag_repo_build::drive::{DiscEntry, disc_entries};
 
-/// Whether the store under `data` lists a level the game could serve:
-/// a multiplayer or campaign level in a game folder of the store.
-pub fn has_levels(data: &Path) -> bool {
-    !game::sandbox::store_levels(data).is_empty()
-}
+/// Where the packages' maps read Halo 2's disc: the image the page holds,
+/// read-only over the data root's file system ([`mount_disc`]).
+const DISC: &str = "/disc/halo2.iso";
 
 /// Halo 2's disc as the map list install reads it: the map names from the
 /// disc's directory and `mainmenu.map`'s level list from its bytes.
 ///
-/// The disc has no path here, so [`Disc::map_file`] is `None`: a package that
-/// builds on a disc map (not a store level) is skipped with the install's
-/// named reason. The pictures of the disc's own slots are not read
+/// The disc is at [`DISC`] for a package that builds on one of its maps. The pictures of the disc's own slots are not read
 /// ([`Disc::preview`] names that); the install tolerates it as it does a
 /// picture that fails natively.
 pub struct ReaderDisc {
@@ -57,8 +55,8 @@ impl Disc for ReaderDisc {
         Ok(self.entry(name).is_some())
     }
 
-    fn map_file(&mut self, _name: &str) -> Result<Option<vfs::HostFile>> {
-        Ok(None)
+    fn map_file(&mut self, name: &str) -> Result<Option<vfs::HostFile>> {
+        Ok(self.entry(name).map(|e| vfs::HostFile { generation: None, path: DISC.into(), offset: e.base, len: e.len }))
     }
 
     fn slots(&mut self) -> Result<Vec<Vec<u8>>> {
@@ -89,7 +87,9 @@ impl Menu {
         use game::level_boot::Kind;
         let levels = game::sandbox::store_levels(&self.data);
         let campaign: Vec<_> = levels.iter().filter(|l| l.kind == Kind::Campaign).map(|l| l.stem.clone()).collect();
-        let multiplayer = levels.iter().any(|l| l.kind == Kind::Multiplayer);
+        // Forge's kit makes a map larger than the disc's own.
+        let multiplayer = game::forge_glue::enabled(features.switches())
+            || levels.iter().any(|l| l.kind == Kind::Multiplayer);
         let mut cfg = vfs::Config::new(&self.data, mappack_layout::HALO2_TITLE);
         // The page's VFS is grown, not built from `cfg`, so it answers no
         // raised slot rows: the campaign row stays at what the slot files
@@ -165,16 +165,18 @@ pub fn prepare(
     set: &crate::content::Packages,
     store: &crate::storage::Storage,
 ) -> Result<Option<Installed>> {
-    if !has_levels(data) {
-        return Ok(None);
+    if let DiscRef::Reader { reader, .. } = &halo2 {
+        mount_disc(reader).context("Halo 2's disc in the data root's file system")?;
     }
+    crate::forge::install(data);
     let mut disc = ReaderDisc::open(halo2)?;
     let campaigns = Arc::new(campaigns(data, &disc)?);
     let serve = serve(data, set)?;
     let overflow = install_on(data, &mut disc)?;
-    let slots = disc.slots;
+    let slots = disc.slots.clone();
     let files = mirror_content(data, store).map_err(anyhow::Error::msg)?;
-    log(&format!("Imported levels: {files} map list files put on the data partition"));
+    log(&format!("Map list: {files} files put on the data partition"));
+    LISTED.with(|l| *l.borrow_mut() = Some(Listed { disc, store: store.clone() }));
     let mut sources = game::map_select::Sources::new(data, move || Ok(slots.clone()));
     // Map Pack maps stream from the second disc. Their metadata lives in
     // Partition1, outside the imported levels' hostfs directory.
@@ -207,12 +209,85 @@ pub fn prepare(
     }))
 }
 
+/// What [`publish`] makes the list from again.
+struct Listed {
+    disc: ReaderDisc,
+    store: crate::storage::Storage,
+}
+
+thread_local! {
+    static LISTED: std::cell::RefCell<Option<Listed>> = const { std::cell::RefCell::new(None) };
+}
+
+/// A package came under the maps folder while the game runs: the map list and
+/// the data partition have it from here on (`game::map_select::publish_with`).
+/// Nothing before the boot has made the list, which then reads the folder.
+pub fn publish() {
+    LISTED.with(|l| {
+        let mut l = l.borrow_mut();
+        let Some(Listed { disc, store }) = l.as_mut() else { return };
+        game::map_select::publish_with(|data| {
+            let overflow = install_on(data, disc).unwrap_or_else(|e| {
+                log(&format!("Map list: not made again: {e:#}"));
+                0
+            });
+            if let Err(e) = mirror_content(data, store) {
+                log(&format!("Map list: {e}"));
+            }
+            overflow
+        });
+    });
+}
+
+/// The disc as a file of the data root's file system.
+struct DiscFile(Arc<dyn vfs::ReadAt + Send + Sync>);
+
+impl hostfs::ReadOnly for DiscFile {
+    fn size(&self) -> u64 {
+        self.0.size()
+    }
+    fn read_at(&self, offset: u64, buf: &mut [u8]) -> std::io::Result<usize> {
+        self.0.read_at(offset, buf)
+    }
+}
+
+/// `disc` at [`DISC`]. The native host's file system is the machine's own, and
+/// takes no other file.
+fn mount_disc(disc: &Arc<dyn vfs::ReadAt + Send + Sync>) -> std::io::Result<()> {
+    let mut over = hostfs::Overlay::new(hostfs::installed());
+    over.add(Path::new(DISC), Arc::new(DiscFile(Arc::clone(disc))))?;
+    #[cfg(target_arch = "wasm32")]
+    hostfs::install(Arc::new(over));
+    Ok(())
+}
+
+/// The generated offers on the data partition that `kept` has not, removed:
+/// a package that is gone.
+fn retire(volume: &mut vfs::MemoryBackend, base: &str, kept: &std::collections::BTreeSet<String>) -> Result<(), String> {
+    use vfs::Backend;
+    let gone = |name: &str| {
+        u64::from_str_radix(name, 16).is_ok_and(|id| id >> 32 == u64::from(mappack_layout::HALO2_TITLE) && content::map_list::is_new_map_offer(id as u32))
+            && !kept.contains(&name.to_ascii_lowercase())
+    };
+    let paths: Vec<String> = volume.entries().into_iter().map(|(path, _)| path).collect();
+    // The files of a folder before the folder.
+    for path in paths.into_iter().rev() {
+        let offer = path.get(..base.len()).filter(|at| at.eq_ignore_ascii_case(base))
+            .and_then(|_| path[base.len()..].strip_prefix('\\'))
+            .and_then(|rest| rest.split('\\').next());
+        if offer.is_some_and(gone) {
+            volume.remove(&path).map_err(|e| format!("{path}: {e:?}"))?;
+        }
+    }
+    Ok(())
+}
+
 /// The content packages the map list install wrote under the data root
 /// (`<data>/disk/Partition1/TDATA/<title>/$c`) put on the machine's
 /// Partition1 at the same path, where the main menu lists them: the
 /// native game's Partition1 is that folder. The levels' maps are not
 /// copied; the level backend serves them at their registered paths. The
-/// count of files put.
+/// count of files put. An offer of ours the folder no longer has goes.
 pub fn mirror_content(data: &Path, store: &crate::storage::Storage) -> Result<usize, String> {
     use hostfs::PathExt;
     let title = mappack_layout::HALO2_TITLE;
@@ -224,6 +299,10 @@ pub fn mirror_content(data: &Path, store: &crate::storage::Storage) -> Result<us
     let io = |p: &Path, e: std::io::Error| format!("{}: {e}", p.display());
     store.volume(1, |v| {
         crate::map_pack::make_dirs(v, &base)?;
+        let kept = hostfs::read_dir(&root).map_err(|e| io(&root, e))?.flatten()
+            .map(|dir| dir.file_name().to_string_lossy().to_ascii_lowercase())
+            .collect();
+        retire(v, &base, &kept)?;
         let mut put = 0;
         for dir in hostfs::read_dir(&root).map_err(|e| io(&root, e))?.flatten() {
             let path = dir.path();
@@ -335,7 +414,33 @@ mod tests {
         assert!(!data.fs_exists());
         let store = crate::storage::Storage::new(mappack_layout::HALO2_TITLE).unwrap();
         assert_eq!(mirror_content(&data, &store), Ok(0));
-        assert!(!has_levels(&data));
+    }
+
+    #[test]
+    fn a_package_that_is_gone_leaves_the_partition_and_other_offers_stay() {
+        let data = temp("retire");
+        let title = mappack_layout::HALO2_TITLE;
+        let content = vfs::Config::new(&data, title).title_data_dir().join(vfs::CONTENT_DIR);
+        let ours = content::map_list::offer_content(content::map_list::LIST_ID_FIRST);
+        let name = |low: u32| format!("{:016x}", u64::from(title) << 32 | u64::from(low));
+        let (ours, theirs) = (name(ours), name(1));
+        for offer in [&ours, &theirs] {
+            std::fs::create_dir_all(content.join(offer)).unwrap();
+            std::fs::write(content.join(offer).join("ContentMeta.xbx"), b"meta").unwrap();
+        }
+        let store = crate::storage::Storage::new(title).unwrap();
+        assert_eq!(mirror_content(&data, &store), Ok(2));
+        for offer in [&ours, &theirs] {
+            std::fs::remove_dir_all(content.join(offer)).unwrap();
+        }
+        assert_eq!(mirror_content(&data, &store), Ok(0));
+        let at = |offer: &str| format!("TDATA\\{title:08X}\\{}\\{offer}", vfs::CONTENT_DIR);
+        store.volume(1, |v| {
+            use vfs::Backend;
+            assert!(v.stat(&at(&ours)).is_err());
+            assert!(v.stat(&at(&theirs)).is_ok());
+        });
+        std::fs::remove_dir_all(&data).unwrap();
     }
 
     #[test]

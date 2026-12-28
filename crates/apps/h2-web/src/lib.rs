@@ -54,6 +54,8 @@ pub mod doc;
 #[cfg(feature = "maps")]
 mod level_glb;
 #[cfg(feature = "maps")]
+pub mod forge_maps;
+#[cfg(feature = "maps")]
 pub mod made_maps;
 #[cfg(all(target_arch = "wasm32", feature = "module", feature = "maps"))]
 mod map_exports;

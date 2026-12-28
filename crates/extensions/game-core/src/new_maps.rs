@@ -301,11 +301,17 @@ fn large_picture(rgba: Vec<u8>) -> crate::hires::Picture {
 }
 
 /// The packages the game lists from the maps folder. The browser's game
-/// lists its tag store's levels alone, whatever is in its `/data/maps`: the
-/// packages there are Studio's, and the page has no `MapGate` to fetch a
-/// joined game's map.
+/// lists those with a Forge layer beside its tag store's levels: the maps its
+/// lobby had built (docs/apps/web-runtime/web-forge.md). The others in
+/// its `/data/maps` are Studio's, which plays them itself, and the page has
+/// no `MapGate` to fetch a joined game's map.
 fn listed_library(maps: &Path, browser: bool) -> Library {
-    if browser { Library::empty(maps) } else { Library::open(maps) }
+    let mut library = Library::open(maps);
+    if browser {
+        let _ = library.take_notices();
+        library.keep(|package| !package.manifest.forge.is_empty());
+    }
+    library
 }
 
 pub fn install(data_root: &Path, disc: &mut dyn Disc) -> Result<Report> {

@@ -12,6 +12,9 @@ import type { AgentLink, AgentSocket } from "./agentLink";
  * disc (1) and the other discs (2 to 4), before the loose folders (16). */
 export const PLAY_MAP = 5;
 
+/** The handle for a map Forge built (forgeMaker.ts), while the runtime reads it. */
+export const FORGE_MAP = 6;
+
 /** How a level starts: Studio's words for the runtime's options (crates/apps/web-runtime/src/options.rs, `Play`). */
 export interface PlaySetup {
   /** The map file's name with no folder or ending. */
@@ -22,6 +25,8 @@ export interface PlaySetup {
   difficulty?: string;
   /** Nothing moves once it is loaded, until `sim.mount`. */
   hold?: boolean;
+  /** The level starts in Forge: with the kit when it is the disc's own, and as it is when the page hands it over. */
+  forge?: boolean;
 }
 
 /** The runtime's option string for `s`: a value it could not hold is refused here, not passed on. */
@@ -41,7 +46,7 @@ export function playOptions(s: PlaySetup): string {
     `play=${s.stem}`, "agent=1",
     word("variant", s.variant), word("difficulty", s.difficulty),
     count("time_limit", s.timeLimit), count("score", s.score),
-    s.hold ? "hold=1" : null,
+    s.hold ? "hold=1" : null, s.forge ? "forge=1" : null,
   ].filter(Boolean).join(" ");
 }
 

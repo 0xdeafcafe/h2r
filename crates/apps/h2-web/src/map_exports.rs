@@ -12,6 +12,7 @@ use serde::Serialize;
 use super::answer;
 use super::buildings::{Blocks, MAPS, says};
 use super::editor::{LevelFile, page_region, path_arg, save};
+use super::forge_maps;
 use super::level_glb;
 use super::made_maps::{self, Ask, Made};
 use super::package_build::{self, Part as Run};
@@ -179,6 +180,26 @@ pub unsafe extern "C" fn h2w_package_level(files_ptr: *const u8, files_len: u32,
             save(own);
             BuiltLevel { row, parts }
         }))
+    }))
+}
+
+/// Does what the game's lobby asks of Forge (`ask`, JSON, [`forge_maps::Ask`])
+/// over `files`, the maps of the disc. Answers [`forge_maps::Answer`], a built
+/// package's files one after another in the binary result. `h2w.heard` hears
+/// how far it is.
+///
+/// # Safety
+/// Each pointer and length is from `h2w_alloc`, or the length is 0.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn h2w_forge_make(files_ptr: *const u8, files_len: u32, ask_ptr: *const u8, ask_len: u32) -> u32 {
+    // SAFETY: the caller's contract.
+    let (files, ask) = unsafe { (path_arg(files_ptr, files_len), path_arg(ask_ptr, ask_len)) };
+    let _ = super::registry();
+    answer(over(&files, || {
+        let ask: forge_maps::Ask = serde_json::from_str(&ask).map_err(|e| e.to_string())?;
+        let (said, bytes) = forge_maps::run(ask, Path::new(MAPS), &content::store::tags_root(Path::new(DATA)), says);
+        save(bytes);
+        Ok(said)
     }))
 }
 

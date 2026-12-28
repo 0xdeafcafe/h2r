@@ -161,16 +161,14 @@ pub fn text_settings(text: &str) -> (Settings, Vec<String>) {
     (Arc::new(store), problems.into_iter().map(|p| p.message).collect())
 }
 
-/// The browser's switches over `switches`: Firefight and Forge off. Each
-/// needs a kit built from the disc into a data root (Firefight's ground,
-/// Forge's session map), which the page has none of, and no pre-built kit
-/// comes from Live; so their lobby modes, the main menu's FIREFIGHT row,
-/// their pages and their content packages are not offered there
-/// (`web_runtime::services::page_switches`). Native hosts never call it.
+/// The browser's switches over `switches`: Firefight off. Its ground is a
+/// kit built from the disc, which the page's worker does not make, and no
+/// pre-built kit comes from Live; so its lobby mode, the main menu's
+/// FIREFIGHT row, its pages and its content packages are not offered there
+/// (`web_runtime::services::page_switches`). Forge is on: the worker builds
+/// its maps (docs/apps/web-runtime/web-forge.md). Native hosts never call it.
 pub fn browser_switches(switches: hooks::Switches) -> hooks::Switches {
-    switches
-        .with(crate::firefight::feature::FEATURE, false)
-        .with(crate::forge_glue::FEATURE, false)
+    switches.with(crate::firefight::feature::FEATURE, false)
 }
 
 /// Audible-audio setup on DirectSound's mixer, every host's that plays
@@ -316,17 +314,17 @@ mod tests {
         assert!(!mixer.lock().unwrap().distance_reverb());
     }
 
-    /// The browser's switches have Firefight and Forge off, so the lobby
-    /// offers neither mode; the native defaults have both on.
+    /// The browser's switches have Firefight off, so the lobby does not offer
+    /// it, and Forge on, as the native defaults have both.
     #[test]
-    fn the_browser_switches_turn_firefight_and_forge_off() {
+    fn the_browser_switches_turn_firefight_off_and_leave_forge() {
         let native = crate::registration::profile_switches(hooks::Switches::defaults(), false);
         assert!(crate::firefight::feature::enabled(&native));
         assert!(crate::forge_glue::enabled(&native));
         let browser = browser_switches(native);
         assert!(!crate::firefight::feature::enabled(&browser));
-        assert!(!crate::forge_glue::enabled(&browser));
-        assert!(!local_forge(&browser, None, false, false, false));
+        assert!(crate::forge_glue::enabled(&browser));
+        assert!(local_forge(&browser, None, false, false, false));
     }
 
     /// The browser's settings (`web_runtime::page_settings`): the page's

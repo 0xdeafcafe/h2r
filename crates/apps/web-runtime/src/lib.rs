@@ -59,6 +59,8 @@ pub mod levels;
 pub mod shelf;
 #[cfg(feature = "halo1")]
 pub mod sources;
+#[cfg(feature = "services")]
+pub mod forge;
 #[cfg(feature = "machine")]
 pub mod lifted;
 #[cfg(feature = "machine")]

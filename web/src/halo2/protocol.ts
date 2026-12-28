@@ -81,6 +81,11 @@ export type Request = Base &
      * and takes some four times the level in memory, so it has a worker of its
      * own (side.ts). */
     | { op: "xbox.make"; files: DiscFile[]; ask: string }
+    /** Do what the game's lobby asks of Forge (`ForgeMade`). `files` are the
+     * maps of the disc; `ask` is the lobby's own words
+     * (crates/apps/h2-web/src/forge_maps.rs, `Ask`). It says how far it is
+     * (`Heard`) and has a worker of its own (forgeMaker.ts). */
+    | { op: "forge.make"; files: DiscFile[]; ask: string }
     /** What the list of a map's tags is kept under, a string (crates/apps/h2-web/src/tag_lists.rs, `key`). */
     | { op: "tags.key"; handle: number; inside?: string }
     /** The tags of a map and which of them each names (`TagsListed`), for a
@@ -159,6 +164,11 @@ export interface LevelRow { map: string; touched: boolean; problems: string[]; t
  * whose bytes are mostly the disc's file's own. A level that does not build has
  * no file. */
 export interface LevelBuilt { row: LevelRow; file: Blob | null }
+
+/** What `forge.make` answers: what the lobby hears
+ * (crates/apps/h2-web/src/forge_maps.rs, `Answer`), and a built map's files,
+ * one after another. */
+export interface ForgeMade { answer: { kind: string }; file: Blob | null }
 
 /** What `xbox.make` answers: what the original has of the level
  * (crates/tools/workspace/src/xbox.rs, `Check`, which Studio reads), the file,

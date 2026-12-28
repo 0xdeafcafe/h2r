@@ -183,6 +183,11 @@ pub(super) fn read(state: &Shared, maps: &SharedMaps, map: &str) -> Option<Sha25
             return *hash;
         }
     }
+    // Read elsewhere: there is no hash until [`answer`] brings it.
+    if super::elsewhere::installed() {
+        let _ = self::hash(maps, map);
+        return None;
+    }
     let hash = maps.lock().unwrap_or_else(|e| e.into_inner()).installed(map);
     let mut st = lock(state);
     if st.is_of(maps) {

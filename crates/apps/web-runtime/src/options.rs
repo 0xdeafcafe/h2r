@@ -72,6 +72,8 @@ pub struct Play {
     /// `hold`: `1` leaves the simulation at rest once the level is loaded:
     /// it draws and nothing moves until `sim.mount`.
     pub hold: bool,
+    /// `forge`: `1` starts the level in Forge (`crate::forge::start`).
+    pub forge: bool,
 }
 
 /// The game's Live, from the page (docs/apps/h2-web/web-play.md, "Xbox Live").
@@ -210,6 +212,13 @@ impl Options {
                         _ => return Err(format!("option hold: {value:?} is not 0 or 1")),
                     };
                 }
+                "forge" => {
+                    play.forge = match value {
+                        "1" => true,
+                        "0" => false,
+                        _ => return Err(format!("option forge: {value:?} is not 0 or 1")),
+                    };
+                }
                 "agent" => {
                     o.agent = match value {
                         "1" => true,
@@ -247,7 +256,7 @@ impl Options {
         }
         o.play = match stem {
             Some(stem) => Some(Play { stem, ..play }),
-            None if play != Play::default() => return Err("options variant, difficulty, time_limit, score and hold: need play".into()),
+            None if play != Play::default() => return Err("options variant, difficulty, time_limit, score, hold and forge: need play".into()),
             None => None,
         };
         if o.play.is_some() && o.level.is_some() {
@@ -284,6 +293,9 @@ mod tests {
         for bad in ["level=a10", "level=/a10", "level=halo1/", "level=halo1/../a10"] {
             assert!(Options::parse(bad).is_err(), "{bad}");
         }
+        assert!(Options::parse("play=lockout&forge=1").unwrap().play.unwrap().forge);
+        assert!(!Options::parse("play=lockout").unwrap().play.unwrap().forge);
+        assert!(Options::parse("forge=1").is_err(), "Forge starts on a level");
         assert!(Options::parse("agent=1").unwrap().agent);
         assert!(!Options::parse("agent=0").unwrap().agent);
         assert!(Options::default().pace);

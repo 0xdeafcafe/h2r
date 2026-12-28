@@ -6,7 +6,7 @@
 
 import { pieces, type Run } from "./pieces";
 import { TWO_VERSIONS } from "./protocol";
-import type { BuildingsCut, DiscFile, DocLaid, DocOpened, DocPatched, DocSaved, DocSummed, FilesRead, Heard, LevelBuilt, LevelRow, MapBuilt, MovieFrame, Request, Reply, ScenarioOpened, StructureExported, StructuresCut, TagsListed, XboxMade } from "./protocol";
+import type { BuildingsCut, DiscFile, DocLaid, DocOpened, DocPatched, DocSaved, DocSummed, FilesRead, ForgeMade, Heard, LevelBuilt, LevelRow, MapBuilt, MovieFrame, Request, Reply, ScenarioOpened, StructureExported, StructuresCut, TagsListed, XboxMade } from "./protocol";
 
 /** Said when the browser kept the module from before the site changed. */
 const OLD_MODULE = "this page is part old and part new. Reload the page, then try again.";
@@ -52,6 +52,7 @@ interface Exports {
   h2w_map_whole?(filesPtr: number, filesLen: number, namePtr: number, nameLen: number): number;
   h2w_package_level?(filesPtr: number, filesLen: number, askPtr: number, askLen: number): number;
   h2w_xbox_make?(filesPtr: number, filesLen: number, askPtr: number, askLen: number): number;
+  h2w_forge_make?(filesPtr: number, filesLen: number, askPtr: number, askLen: number): number;
   // What tags a map holds (crates/apps/h2-web/src/tag_lists.rs); missing in a
   // module the browser kept from before it was there.
   h2w_tag_list_key?(handle: number, pathPtr: number, pathLen: number): number;
@@ -386,6 +387,16 @@ self.onmessage = async (ev: MessageEvent<Request>) => {
         const disc = q.files.find((f) => !f.name.startsWith("/data/"))?.file;
         const file = disc && got.parts.length > 0 ? new Blob(pieces(got.parts, disc, own)) : null;
         reply({ ok: { row: got.row, file } satisfies LevelBuilt });
+        break;
+      }
+      case "forge.make": {
+        const answer = withDisc(m, m.h2w_forge_make, q.files, q.ask, OLD_MODULE) as ForgeMade["answer"];
+        try {
+          const file = answer.kind === "built" ? new Blob([new Uint8Array(m.memory.buffer, m.h2w_saved_ptr(), m.h2w_saved_len())]) : null;
+          reply({ ok: { answer, file } satisfies ForgeMade });
+        } finally {
+          m.h2w_saved_free();
+        }
         break;
       }
       case "xbox.make": {

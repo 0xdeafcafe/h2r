@@ -7,6 +7,7 @@ test("a level's start is the runtime's options, and a bad word is refused here",
   expect(playOptions({ stem: "lockout" })).toBe("play=lockout agent=1");
   expect(playOptions({ stem: "lockout", variant: "king", score: 5, timeLimit: 600, hold: true })).toBe("play=lockout agent=1 variant=king time_limit=600 score=5 hold=1");
   expect(playOptions({ stem: "03a_oldmombasa", difficulty: "heroic" })).toBe("play=03a_oldmombasa agent=1 difficulty=heroic");
+  expect(playOptions({ stem: "lockout", forge: true })).toBe("play=lockout agent=1 forge=1");
   for (const stem of ["", "maps/lockout", "lockout.map", "a live=https://x"]) expect(() => playOptions({ stem })).toThrow();
   expect(() => playOptions({ stem: "lockout", variant: "king live=https://x" })).toThrow();
   expect(() => playOptions({ stem: "lockout", score: 1.5 })).toThrow();

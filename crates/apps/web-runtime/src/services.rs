@@ -163,8 +163,8 @@ mod enabled {
     }
 
     /// The plan's switches: boot's profile over the defaults, no light
-    /// host, with Firefight and Forge off (`game::plan::browser_switches`:
-    /// their kits need a data root). The content set reads its features
+    /// host, with Firefight off (`game::plan::browser_switches`: no worker
+    /// builds its ground). The content set reads its features
     /// from the same ones.
     fn page_switches() -> hooks::Switches {
         game::plan::browser_switches(game::registration::profile_switches(hooks::Switches::defaults(), false))
@@ -798,7 +798,9 @@ mod enabled {
         // First-person and world objects sample the active map through
         // the same VFS that serves the disc and the installed levels.
         if let Some(vfs) = k.vfs() {
-            game::hot_glue::install_lightmap_files(vfs);
+            game::hot_glue::install_lightmap_files(Arc::clone(&vfs));
+            // A map Forge's worker built is listed while the game runs.
+            game::map_select::on_vfs_rescan(Box::new(move || lock(&vfs).rescan_maps()));
         }
         // The games and their health and HUD models, which the served
         // level's words resolve through, as boot registers them

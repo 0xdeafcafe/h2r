@@ -36,7 +36,7 @@ buildings = ["scenario", "dep:level-read", "dep:editor-core"]
 # A map of the visitor's own, built over their disc for Studio
 # (src/made_maps.rs, docs/apps/studio-web/web-editor.md, "A map made here"),
 # and a package built on a level (src/package_build.rs, "A package built").
-maps = ["buildings", "dep:anyhow", "dep:starter-map", "dep:structure-pack", "dep:structure-import", "dep:content", "dep:workspace"]
+maps = ["buildings", "dep:anyhow", "dep:starter-map", "dep:structure-pack", "dep:structure-import", "dep:content", "dep:workspace", "dep:forge-build", "dep:forge-doc", "dep:content-hash"]
 
 [dependencies]
 xiso = { path = "../../formats/xiso" }
@@ -76,6 +76,10 @@ structure-import = { path = "../../tools/structure-import", optional = true }
 # A package's build, and what it changes of a level's file.
 workspace = { path = "../../tools/workspace", optional = true }
 content = { workspace = true, optional = true }
+# A Forge map for the game in the browser (src/forge_maps.rs).
+forge-build = { path = "../../tools/forge-build", optional = true }
+forge-doc = { workspace = true, optional = true }
+content-hash = { workspace = true, optional = true }
 
 [dev-dependencies]
 # The web editor's method names are Studio's: a test checks them against

@@ -308,6 +308,83 @@ pub extern "C" fn h2rt_level_read(offset: f64, len: u32) -> u32 {
     answer(crate::shelf::page::read(offset as u64, len as usize))
 }
 
+/// The player's map variants and prefabs, as the page kept them (JSON, text by
+/// path from the data root on; `crate::forge::put_files`): the only ones the
+/// next boot has. After `h2rt_data_open`, before `h2rt_init`. Returns 0, or 1 with
+/// the reason in the result buffer.
+///
+/// # Safety
+/// `ptr..ptr+len` is readable.
+#[cfg(feature = "services")]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn h2rt_forge_put(ptr: *const u8, len: u32) -> u32 {
+    // SAFETY: the caller's contract.
+    let files = std::str::from_utf8(unsafe { bytes(ptr, len) }).map_err(|_| "the kept Forge files are not UTF-8".to_owned());
+    answer(files.and_then(|files| crate::forge::put_files(&content::store::default_data_root(), files)).map(|()| Vec::new()))
+}
+
+/// Between steps: those files in the result buffer when the game wrote or
+/// removed one since the last call; their length, or 0.
+#[cfg(feature = "services")]
+#[unsafe(no_mangle)]
+pub extern "C" fn h2rt_forge_files() -> u32 {
+    give(crate::forge::changed_files(&content::store::default_data_root()))
+}
+
+/// Ask for the Forge kit of the disc's map called `name` before
+/// `h2rt_init` starts a level in Forge (option `forge`): the page answers each
+/// `h2rt_forge_ask` until there is none.
+///
+/// # Safety
+/// `ptr..ptr+len` is readable.
+#[cfg(feature = "services")]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn h2rt_forge_prepare(ptr: *const u8, len: u32) -> u32 {
+    PageClock::install_host_clock();
+    // SAFETY: the caller's contract.
+    match std::str::from_utf8(unsafe { bytes(ptr, len) }) {
+        Ok(name) => {
+            crate::forge::prepare(&content::store::default_data_root(), name);
+            0
+        }
+        Err(_) => fail("Forge: the map's name is not UTF-8".into()),
+    }
+}
+
+/// What Forge asks of the page's worker next (JSON, `crate::forge`), in the
+/// result buffer: its length, or 0 for nothing. Between steps.
+#[cfg(feature = "services")]
+#[unsafe(no_mangle)]
+pub extern "C" fn h2rt_forge_ask() -> u32 {
+    give(crate::forge::take_ask())
+}
+
+/// The worker's answer (JSON) with the page's file `handle`, which has a built
+/// map's files one after another. Between steps. Returns 0, or 1 with the
+/// reason in the result buffer.
+///
+/// # Safety
+/// `ptr..ptr+len` is readable.
+#[cfg(feature = "services")]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn h2rt_forge_answer(ptr: *const u8, len: u32, handle: u32) -> u32 {
+    use crate::disc::DiscSource;
+    // SAFETY: the caller's contract.
+    let text = std::str::from_utf8(unsafe { bytes(ptr, len) }).map_err(|_| "Forge: an answer is not UTF-8".to_owned());
+    let mut file = PageDisc::new(handle);
+    let done = text.and_then(|text| crate::forge::answer(&content::store::default_data_root(), text, &mut |at, buf| file.read_at(at, buf)));
+    answer(done.map(|()| Vec::new()))
+}
+
+/// `text` in the result buffer, and its length; 0, the buffer untouched, for none.
+#[cfg(feature = "services")]
+fn give(text: Option<String>) -> u32 {
+    let Some(text) = text else { return 0 };
+    let len = text.len() as u32;
+    set_result(text.into_bytes());
+    len
+}
+
 /// Boot from the page's file `disc` with the lifted module: its
 /// `h2w_abi_version()`, its two sections, and where its `count` handlers
 /// are in this module's function table (`base`). Returns 0, or 1 with the
