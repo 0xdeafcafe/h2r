@@ -34,7 +34,7 @@ const FACE: MethodDef = def(
 
 const TIME: MethodDef = def(
     m::INSPECT_TIME,
-    "The strip's time controls (docs/apps/studio/inspect.md, \"Time\"): `speed` is `game_speed` (`cheat.set`; 1, 0.5, 0.25 or 0.1), sent to ick's own game only, and `step` the strip's step size in ticks (1, 5 or 30) that the global bar's Step takes. Without params it reads. REFUSED when a speed is asked with no game paired",
+    "The strip's time controls (docs/apps/studio/inspect.md, \"Time\"): `speed` is `game_speed` (`cheat.set`; 1, 0.5, 0.25 or 0.1), sent to ick's own game only, and `step` the strip's step size in ticks (1, 5 or 30) that the global bar's Step takes. Returns the last speed confirmed by the game. REFUSED when a speed is asked with no game paired",
     r#"{"speed?":"number","step?":"integer"}"#,
     r#"{"speed":"number","step":"integer","speeds":"[number]","steps":"[integer]","note":"string|null"}"#,
     r#"{"speed":0.5}"#,
@@ -182,7 +182,6 @@ pub(super) fn time(app: &mut App, p: &P) -> Reply {
             return Err(err(code::REFUSED, "no game is paired (game.status says why)"));
         }
         app.pairing.inspect.asks.push(Ask::Speed(i));
-        app.pairing.inspect.speed = i;
     }
     if let Some(step) = p.opt_u64("step")? {
         let Some(i) = STEPS.iter().position(|s| *s == step) else {

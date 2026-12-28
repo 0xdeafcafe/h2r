@@ -36,7 +36,7 @@ use crate::app::tag_doc::TagEntry;
 use crate::app::{App, frame};
 use crate::ui::interact;
 use crate::ui::kit::button::{Tool, check as check_box};
-use crate::ui::kit::field::{Combo, Shown as FieldValue};
+use crate::ui::kit::field::Combo;
 use crate::ui::kit::form::Settings;
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::layout::{Area, Dock, Len};
@@ -137,7 +137,7 @@ fn advance(app: &mut App, dt: f32, frames: usize) {
 /// Ask for a file and bring its clip in.
 #[cfg(feature = "native")]
 fn bring(app: &mut App) {
-    let dialog = crate::ui::file_dialog::FileDialog::new().set_title("Bring in a clip").add_filter("Animation", &["glb", "gltf", "GLB", "GLTF"]);
+    let dialog = crate::ui::file_dialog::FileDialog::new().set_title("Bring in a clip").add_filter("Animation", &["glb", "gltf", "jma", "GLB", "GLTF", "JMA"]);
     if let Some(file) = dialog.pick_file() {
         act(app, &Act::Bring { file });
     }
@@ -445,9 +445,7 @@ impl Clip {
         if let Some(n) = rows.show(ui, "On", |width| {
             Combo::new("clip-on", tip, shown.get(on).copied().unwrap_or("Nobody"), width).off(none).choose(ui, &shown, on)
         }) {
-            app.anim.bench.model = n;
-            // Another body is another size.
-            app.anim.bench.view.bounds = None;
+            app.clip_wearer(n);
         }
         if s.overlay() {
             let info = app.clip_info();
@@ -465,16 +463,36 @@ impl Clip {
             if to_clips {
                 cx.show_pane(CLIPS);
             }
-        } else {
-            let tip = Tip::new("Holding", "The weapon in his hand").note("A weapon is not drawn in his hand here yet");
-            rows.show(ui, "Holding", |width| FieldValue::new("clip-holding", tip, "Nothing", width).show(ui));
+        }
+        Self::holding(ui, app, rows);
+    }
+
+    fn holding(ui: &Ui, app: &mut App, rows: &Settings) {
+        let current = app.anim.bench.weapon;
+        let off = app.clip_hand_marker().err();
+        let tags = app.shown_tags();
+        let mut weapons: Vec<_> = tags.tags().iter().filter(|t| t.group.0 == *b"weap")
+            .map(|t| (t.id, t.name.as_str())).collect();
+        weapons.sort_unstable_by_key(|(_, name)| *name);
+        let options: Vec<_> = std::iter::once("None").chain(weapons.iter().map(|(_, name)| *name)).collect();
+        let on = current.and_then(|id| weapons.iter().position(|(tag, _)| *tag == id)).map_or(0, |n| n + 1);
+        let tip = Tip::new("Holding", "Choose a weapon to show in the character's right hand");
+        let picked = rows.show(ui, "Holding", |width| {
+            Combo::new("clip-holding", tip, short(options[on]), width).off(off.as_deref()).choose(ui, &options, on)
+        });
+        if let Some(n) = picked {
+            let weapon = n.checked_sub(1).map(|i| weapons[i].0);
+            let done = app.clip_hold_weapon(weapon);
+            tell(app, done);
         }
     }
 
     fn settings(&mut self, cx: &mut Cx<'_, '_>, s: &Showing) {
         let ui = cx.ui;
         let swing = self.view.swing();
-        let mut labels = vec!["On", if s.overlay() { "Over" } else { "Holding" }, "Lit from", "Brightness"];
+        let mut labels = vec!["On"];
+        labels.extend(s.overlay().then_some("Over"));
+        labels.extend(["Holding", "Lit from", "Brightness"]);
         labels.extend(swing.map(|_| "Time"));
         let rows = Settings::new(ui, &labels);
         self.wearer(cx, s, &rows);
@@ -485,7 +503,7 @@ impl Clip {
         }
     }
 
-    fn view_tools(&mut self, cx: &mut Cx<'_, '_>, s: &Showing) {
+    fn show_menu(&mut self, cx: &mut Cx<'_, '_>) {
         let ui = cx.ui;
         let tip = Tip::new("Show", "What stands over him, and where he is seen from");
         Combo::new("clip-show", tip, "Show", SHOW_W).bar().list(ui, || {
@@ -504,6 +522,11 @@ impl Clip {
                 self.view.fit(app);
             }
         });
+    }
+
+    fn view_tools(&mut self, cx: &mut Cx<'_, '_>, s: &Showing) {
+        let ui = cx.ui;
+        self.show_menu(cx);
         bar::gap(ui);
         Settings::popup(ui, "clip-settings", || self.settings(cx, s));
         bar::next(ui);
@@ -570,6 +593,7 @@ impl Screen for Clip {
         if self.graph.showing() {
             return vec![
                 Pane::new(CLIPS, "Clips", Icon::Film, Place::Left),
+                Pane::new(BONES, "Bones", Icon::Bone, Place::Left),
                 Pane::new(PREVIEW, "Preview", Icon::Show, Place::Right),
                 Pane::new(PROPERTIES, "Properties", Icon::Settings, Place::Below).size(graph::PROPERTIES_HEIGHT),
                 Pane::new(ALSO_PLAYS, "Also plays", Icon::Film, Place::Foot).size(graph::LIST_HEIGHT),
@@ -626,7 +650,16 @@ impl Screen for Clip {
             if let Some(why) = self.graph.unavailable {
                 feedback::empty(cx.ui, "clip-route-unavailable", Icon::Film, why, "", None, cx.room);
             } else if let Front::Here(s) = front.as_ref() {
-                self.view.preview(cx, s);
+                let (ui, room) = (cx.ui, cx.room);
+                let mut pane = Dock::new(ui, Area::here(ui, room));
+                pane.top(size::FIELD, |_| {
+                    Self::holding(ui, cx.app, &Settings::new(ui, &["Holding"]));
+                });
+                pane.fill(|picture| {
+                    cx.room = picture.size();
+                    self.view.preview(cx, s);
+                });
+                cx.room = room;
             }
             return;
         }
@@ -669,12 +702,17 @@ impl Screen for Clip {
         let front = self.ready(cx);
         let graph = cx.app.clip_graph_read();
         if self.graph.showing() && let Some(graph) = &graph {
-            let modes = tabs::switch_width(cx.ui, &graph::MODES);
+            let modes = SHOW_W + bar::gap_width() + tabs::switch_width(cx.ui, &graph::MODES);
             bar::tools(cx.ui, "clip-graph-tools", cx.room[0], modes, |end, _| match end {
                 bar::End::Left => self.graph.tools(cx.ui, graph),
                 bar::End::Right => {
+                    self.show_menu(cx);
+                    bar::gap(cx.ui);
                     if let Some(n) = tabs::switch(cx.ui, "clip-display", &graph::MODES, self.graph.mode()) {
                         self.graph.show(n);
+                        if n == 0 {
+                            cx.show_pane(BONES);
+                        }
                     }
                 }
             });
@@ -693,6 +731,9 @@ impl Screen for Clip {
                 if graph.is_some() {
                     if let Some(n) = tabs::switch(cx.ui, "clip-display", &graph::MODES, self.graph.mode()) {
                         self.graph.show(n);
+                        if n != 0 {
+                            cx.show_pane(CLIPS);
+                        }
                     }
                     bar::gap(cx.ui);
                 }
@@ -778,6 +819,20 @@ impl Screen for Clip {
     }
 
     fn status(&self, app: &App) -> Status {
+        if self.graph.showing() && let Some(graph) = app.clip_graph_read() {
+            let (clips, ways) = self.graph.counts(&graph);
+            let words = format!("{}, {}", frame::plural(clips, "clip", "clips"), frame::plural(ways, "way", "ways"));
+            let mut cells = vec![Cell { id: "clip-graph-counts", words, does: "Clips and transitions used by the selected graph set", acts: false }];
+            if let Some(tag) = app.clip_graph() {
+                cells.extend(tag::cells(app, tag));
+            }
+            let hint = match &app.anim.bench.said {
+                Some(Ok(words) | Err(words)) => words.clone(),
+                None if self.graph.mode() == 1 => "Drag from one clip to another to say how it gets there. Space plays the selected clip.".into(),
+                None => "Choose a way to preview its clip. Space plays the selected clip.".into(),
+            };
+            return Status { hint, cells };
+        }
         let Some(Front::Here(s)) = self.front.as_ref().map(|(_, front)| front.as_ref()) else { return Status::default() };
         let mut cells = Vec::new();
         let words = format!("frame {} of {}", app.anim.bench.frame(), s.frames.saturating_sub(1));

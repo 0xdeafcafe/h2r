@@ -265,7 +265,7 @@ fields in the same box as its title (`fields/block_bar.rs`).
 | Part | Does |
 |---|---|
 | Title | Click the name to fold. **Add** appends an entry. Hover for the count and what changed |
-| Side | A list of 2–40 entries outside other entries has a resizable side when the box is at least 720 pt wide. Scroll past 12 rows or type to jump by name |
+| Side | A list of 2–40 entries outside other entries has a resizable side when the box is at least 720 pt wide. **Show all** expands the first four entries into a scrolling list. **Find in list** filters by name, fact or number. Enter a number in **Go to** to select its entry |
 | Drop-down | In other boxes, pick by number, name or fact. Enter picks the highlighted row, Escape closes. A single entry has plain text |
 | Picking | Shift picks a range, Command or Ctrl toggles one. The menu and keys act on the pick |
 | Dragging | Drag a grip to move the pick, hold Option to copy or drop on a compatible list's title. See [Keys](tag-editing.md#keys) |
@@ -480,6 +480,9 @@ and the available room. It holds a working copy (`view_as::Draft`).
   refusal on a tag that cannot be written.
 
 ## Finding a field
+
+On a weapon, searching for **spread** finds firing error, projectile
+distribution and aim-assist angles under their field names.
 
 **Find a field** stands at the right of the tag's bar
 ([The path bar](tag-editing.md#the-path-bar)). The menu beside it says what

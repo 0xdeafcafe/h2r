@@ -99,7 +99,7 @@ const fn rig(key: Lamp, fill: Lamp, rim: Lamp, ambient: ([f32; 3], [f32; 3]), st
 const FLAT: Rig = rig(OFF, OFF, OFF, (WHITE, WHITE), 1.0, true);
 
 /// The fixed rigs, Studio first (the stage's default).
-pub const PRESETS: [Preset; 10] = [
+pub const PRESETS: [Preset; 11] = [
     Preset {
         id: "studio",
         label: "Studio",
@@ -159,6 +159,12 @@ pub const PRESETS: [Preset; 10] = [
         label: "Flat",
         tip: "Ambient alone: the base maps with no shading, a reference",
         rig: FLAT,
+    },
+    Preset {
+        id: "cold",
+        label: "Cold",
+        tip: "A cool blue key to the left and a muted blue-grey ambient",
+        rig: rig(lamp(230.0, 35.0, [0.72, 0.85, 1.0], 1.4), lamp(320.0, 15.0, [0.55, 0.65, 0.90], 0.5), OFF, ([0.50, 0.58, 0.76], [0.28, 0.34, 0.52]), 0.4, true),
     },
 ];
 

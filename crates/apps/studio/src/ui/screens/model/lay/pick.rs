@@ -11,13 +11,12 @@ use crate::app::model_view::laid::held::Ends;
 use crate::app::model_view::laid::points::{Mode, Picks};
 use crate::app::model_view::laid::{Laid, Met};
 
-/// What a press picks, by the names on the switch, and the key that goes to
-/// it (with Shift outside a weapon).
+/// What a press picks, by the names and keys on the switch.
 pub(super) const MODES: [(&str, &str, Mode, Key); 4] = [
-    ("Point", "A press picks a point where faces meet. Shift and a press adds one, a drag beside them goes round some.", Mode::Point, Key::Key1),
-    ("Edge", "A press picks the edge between two points. Shift and a press adds one.", Mode::Edge, Key::Key2),
-    ("Face", "A press picks a face, another its whole piece. Shift and a press adds one.", Mode::Face, Key::Key3),
-    ("Piece", "A press picks all that hangs together there. Shift and a press adds one.", Mode::Piece, Key::Key4),
+    ("Point", "A press picks a point where faces meet. Shift and a press adds one, a drag beside them goes round some", Mode::Point, Key::Key1),
+    ("Edge", "A press picks the edge between two points. Shift and a press adds one", Mode::Edge, Key::Key2),
+    ("Face", "A press picks a face. Double-click for its whole piece. Shift and a press adds one", Mode::Face, Key::Key3),
+    ("Piece", "A press picks all that hangs together there. Shift and a press adds one", Mode::Piece, Key::Key4),
 ];
 /// How near a press takes a point or an edge, in points of the screen.
 const REACH: f32 = 10.0;
@@ -356,6 +355,18 @@ mod tests {
         assert_eq!(lay.alone(), Some(What::Piece(0)), "again takes its piece");
         lay.refresh();
         assert!(lay.loose.is_none() && lay.held.is_some());
+    }
+
+    #[test]
+    fn a_model_double_click_can_pick_the_whole_piece_in_face_mode() {
+        let (mut lay, laid) = bench(Mode::Face);
+        let met = Met { face: laid.faces_in(0)[0], material: 0, corner: 0, side: [0, 1] };
+        lay.take_on_model(&laid, met, false, false);
+        assert_eq!(words(&lay), "1 face");
+        lay.take_on_model(&laid, met, false, true);
+        assert_eq!(words(&lay), "2 faces");
+        assert!(lay.frame_selection());
+        assert!(lay.near && lay.frame_sheet);
     }
 
     #[test]

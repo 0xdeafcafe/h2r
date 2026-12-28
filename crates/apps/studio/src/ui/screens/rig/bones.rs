@@ -9,9 +9,10 @@ use super::super::model::parts::tools;
 use super::bench::Making;
 use super::picture::View;
 use super::{Hand, matching, may_stay, mirror, posed, stay, stays};
-use crate::app::anim::{NodeFilter, parent_of, skeleton_rows};
+use crate::app::anim::{NodeFilter, parent_of, rest_value, skeleton_rows, skeleton_rows_for};
 use crate::app::frame::plural;
 use crate::app::pose::{Character, RigBench};
+use crate::app::shortcuts::Command;
 use crate::ui::kit::button::Tool;
 use crate::ui::kit::field::search;
 use crate::ui::kit::icon::Icon;
@@ -22,12 +23,16 @@ use crate::ui::kit::touch::scroll;
 use crate::ui::kit::{bar, feedback, tabs};
 use crate::ui::shell::Cx;
 
-const SHOWN: [(&str, &str); 2] = [("All", "Every bone he has"), ("Moved", "Only the bones that are not at rest")];
+const SHOWN: [(&str, &str); 3] = [
+    ("All", "Every bone he has"),
+    ("Moved", "Only the bones that are not at rest at this frame"),
+    ("Keyed", "Only the bones that have keys"),
+];
 
 #[derive(Default)]
 pub(super) struct Bones {
     typed: String,
-    moved: bool,
+    shown: usize,
     /// The bones whose own are folded away.
     folded: BTreeSet<usize>,
     /// The bone last picked in the tree, which is in view already.
@@ -45,35 +50,37 @@ impl Bones {
                 making.add_tool(cx, c, "bones-add");
                 bar::next(ui);
                 making.remove_tool(cx, c, "bones-remove");
-                return;
-            }
-            let app = &mut *cx.app;
-            if Tool::new("bones-show", Icon::Show, "Bones", "Shows his bones over him").key(Bound::Own("H")).switch(!app.pose.bones_hidden).show(ui) {
-                app.pose.bones_hidden = !app.pose.bones_hidden;
-            }
-            if !poses {
-                return;
-            }
-            bar::next(ui);
-            if Tool::new("bones-mirror", Icon::Mirror, "Mirror it", "Gives the other side the same as the bone picked, or swaps the sides when none is").key(Bound::Own("M")).show(ui) {
-                mirror(app, false);
-            }
-            bar::next(ui);
-            let end = may_stay(app);
-            let kept = end.is_ok_and(|end| stays(app, end));
-            let does = "The hand or foot picked stays where it is while the rest of him moves";
-            if Tool::new("bones-stay", Icon::Lock, "Stay", does).key(Bound::Own("P")).switch(kept).off(end.err()).show(ui) {
-                stay(app);
+            } else {
+                let app = &mut *cx.app;
+                if Tool::new("bones-show", Icon::Show, "Bones", "Shows his bones over him").key(Bound::Own("H")).switch(!app.pose.bones_hidden).show(ui) {
+                    app.pose.bones_hidden = !app.pose.bones_hidden;
+                }
+                if poses {
+                    bar::next(ui);
+                    if Tool::new("bones-mirror", Icon::Mirror, "Mirror it", "Gives the other side the same as the bone picked, or swaps the sides when none is").key(Bound::Own("M")).show(ui) {
+                        mirror(app, false);
+                    }
+                    bar::next(ui);
+                    let end = may_stay(app);
+                    let kept = end.is_ok_and(|end| stays(app, end));
+                    let does = "The hand or foot picked stays where it is while the rest of him moves";
+                    if Tool::new("bones-stay", Icon::Lock, "Stay", does).key(Bound::Own("P")).switch(kept).off(end.err()).show(ui) {
+                        stay(app);
+                    }
+                }
             }
             bar::gap(ui);
-            if let Some(n) = tabs::switch(ui, "bones-shown", &SHOWN, usize::from(self.moved)) {
-                self.moved = n == 1;
+            if let Some(n) = tabs::switch(ui, "bones-shown", &SHOWN, self.shown) {
+                self.shown = n;
             }
         });
         crate::ui::kit::layout::pane_search(ui, room[0], |area| {
-            search(ui, "bones-find", Tip::new("Search the bones", "Shows only the bones with these words, and what they hang from"), "Search bones", &mut self.typed, area.width());
+            let key = Bound::Shell(Command::SearchLeft);
+            let hint = format!("Search bones ({})", key.chord());
+            search(ui, "bones-find", Tip::new("Search the bones", "Shows only the bones with these words, and what they hang from").key(key), &hint, &mut self.typed, area.width());
         });
 
+        let matched = (bench == RigBench::Match && self.shown != 0).then(|| cx.app.match_worked().ok()).flatten();
         let Ok(doc) = cx.app.anim_doc(c.doc) else { return };
         let nodes = doc.nodes();
         let go = std::mem::take(&mut hand.go).then_some(cx.app.pose.selected).flatten().filter(|n| self.here != Some(*n));
@@ -87,16 +94,31 @@ impl Bones {
             self.folded.remove(&n);
             above = parent_of(nodes, n);
         }
-        let moved = self.moved && poses;
-        let filter = if moved { NodeFilter::Keyed } else { NodeFilter::All };
-        let rows = skeleton_rows(doc, &self.typed, filter, &self.folded);
+        let rows = if self.shown == 0 {
+            skeleton_rows(doc, &self.typed, NodeFilter::All, &self.folded)
+        } else {
+            let working = matched.as_ref().and_then(|worked| worked.made.as_ref().ok());
+            let values = if bench == RigBench::Match { working.map(|made| &made.clip) } else { Some(doc) };
+            let frame = if bench == RigBench::Match { cx.app.pose.matching.play.frame } else { 0.0 };
+            let keyed = self.shown == 2;
+            let rest = &c.rest;
+            let shown = values.into_iter().flat_map(|clip| clip.channels().filter_map(move |(node, kind, _)| {
+                if keyed {
+                    return Some(node);
+                }
+                let value = clip.value_at(node, kind, frame)?;
+                let rest = rest_value(kind, rest.get(node)?);
+                (tags::anim_keys::distance(kind, rest, value) > 0.00001).then_some(node)
+            })).collect();
+            skeleton_rows_for(doc, &self.typed, &shown)
+        };
         let count = plural(nodes.len(), "bone", "bones");
         let changed = match bench {
             RigBench::Pose => posed(cx.app, c),
             RigBench::Bones => making.new_bones(cx.app, c),
             RigBench::Match => BTreeSet::new(),
         };
-        let folds = !moved && self.typed.trim().is_empty();
+        let folds = self.shown == 0 && self.typed.trim().is_empty();
         let h = (room[1] - size::PANE_TOOLS - size::PANE_SEARCH - space::ICON).max(size::ROW);
         scroll(ui, "##rig-bones", [room[0], h], || {
             let _tight = ui.push_style_var(StyleVar::ItemSpacing([0.0, 0.0]));
@@ -105,7 +127,8 @@ impl Bones {
                 let on = app.pose.selected == Some(row.node);
                 let open = row.children.then(|| !folds || !self.folded.contains(&row.node));
                 let kept = poses && stays(app, row.node);
-                let note = if n == 0 { count.as_str() } else if kept { "stays" } else { "" };
+                let hidden = (row.hidden > 0).then(|| format!("{} more", row.hidden));
+                let note = hidden.as_deref().unwrap_or(if n == 0 { count.as_str() } else if kept { "stays" } else { "" });
                 let id = format!("rig-bone-{}", row.node);
                 let hit = Row::new(&id, &row.label)
                     .icon(Icon::Bone)
@@ -143,10 +166,10 @@ impl Bones {
                 }
             }
             if rows.is_empty() {
-                let (words, hint) = if self.typed.trim().is_empty() {
-                    ("He is at rest", "The bones you turn and move are listed here")
-                } else {
-                    ("No bone by that name", "Search for part of its name")
+                let (words, hint) = match (self.typed.trim().is_empty(), self.shown) {
+                    (false, _) => ("No bone by that name", "Search for part of its name"),
+                    (_, 2) => ("No bones have keys", "Bones with a key appear here"),
+                    _ => ("He is at rest", "The bones you turn and move are listed here"),
                 };
                 feedback::empty(ui, "rig-bones-none", Icon::Bone, words, hint, None, [room[0], 5.0 * size::ROW]);
             }

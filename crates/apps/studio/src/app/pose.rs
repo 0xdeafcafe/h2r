@@ -730,6 +730,10 @@ impl App {
         }
     }
 
+    pub(crate) fn saved_pose_count(&self) -> Option<usize> {
+        Some(self.pose.presets.as_ref()?.as_ref().ok()?.len())
+    }
+
     /// The pose in front is kept: its name takes the keys. Whether one is in
     /// front.
     pub(crate) fn save_pose(&mut self) -> bool {

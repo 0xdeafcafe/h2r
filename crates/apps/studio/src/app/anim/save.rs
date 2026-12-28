@@ -64,6 +64,7 @@ impl App {
             .ok_or_else(|| Refused(format!("{tag_id} is not a jmad in {map}")))?;
         let entry = self.anim_document(doc).map_err(animation_error)?;
         let revision = entry.clip.revision();
+        let kind = entry.summary.kind;
         let replaced = entry.retail_index.map(|_| entry.summary.name.as_str());
         let operation = if let Some(name) = replaced {
             if placement.mode.is_some()
@@ -126,6 +127,7 @@ impl App {
                 package: saved.package.clone(),
                 source: saved.source.clone(),
                 revision,
+                kind,
             },
         );
         if let Some(plays) = plays {

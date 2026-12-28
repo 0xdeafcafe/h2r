@@ -74,12 +74,14 @@ pub(super) fn why(ui: &Ui, app: &mut App, picked: Option<&str>, source: Option<&
         .or_else(|| answer["hits"].as_array().and_then(|hits| hits.first()));
     let mut surface = None;
     let mut face = false;
-    let mut material = None;
+    let shader = hit.and_then(|hit| hit["shader"].as_str());
+    let material = shader.and_then(|shader| material_address(app, shader));
+    let mut open_material = false;
     layout::column(ui, |column| {
         let notes = answer["notes"].as_array().map(Vec::as_slice).unwrap_or_default();
         let brightest = answer["lights"].as_array().and_then(|lights| lights.first())
             .and_then(|light| Some((light["n"].as_u64()?, light["contribution"].as_f64()?)));
-        if brightest.is_some() || notes.iter().any(|note| note.is_string()) {
+        if brightest.is_some() || shader.is_some() || notes.iter().any(|note| note.is_string()) {
             column.put(|_| {
                 if band(ui, "inspect-why", "Why", "", true) {
                     if let Some((n, contribution)) = brightest {
@@ -93,6 +95,11 @@ pub(super) fn why(ui: &Ui, app: &mut App, picked: Option<&str>, source: Option<&
                     }
                     for note in notes.iter().filter_map(|note| note.as_str()) {
                         inspector_note(ui, &crate::plain::told(note));
+                    }
+                    if let Some(shader) = shader {
+                        open_material = Button::new("inspect-open-material", "Open material", shader).icon(Icon::Material)
+                            .off(material.is_none().then_some("Open the matching level with this shader to follow the link"))
+                            .show(ui);
                     }
                 }
             });
@@ -115,14 +122,20 @@ pub(super) fn why(ui: &Ui, app: &mut App, picked: Option<&str>, source: Option<&
                 || answer["lights"].is_array()
                 || answer["transparents"].as_array().is_some_and(|parts| !parts.is_empty()))
                 && band(ui, "inspect-colour-sources", "Colour sources", "", true) {
-                material = colour_sources(ui, app, hit, answer);
+                colour_sources(ui, hit, answer);
             }
+        });
+        column.put(|_| {
+            let why = "The game does not report the colour added by each pass at this pixel";
+            Button::new("inspect-pixel-passes", "Passes at this pixel", "Shows what each pass added")
+                .off(Some(why)).show(ui);
+            inspector_note(ui, why);
         });
     });
     if face && let Some(rest) = source {
         app.pairing.inspect.lens = 0;
         frame::hop(app, Address::Other { kind: "game".into(), rest: rest.to_owned() });
-    } else if let Some(address) = surface.or(material) {
+    } else if let Some(address) = surface.or(material.filter(|_| open_material)) {
         frame::hop(app, address);
     }
 }
@@ -164,23 +177,19 @@ fn surface_hit(ui: &Ui, hit: Option<&serde_json::Value>) -> Option<Address> {
     open
 }
 
-fn colour_sources(ui: &Ui, app: &App, hit: Option<&serde_json::Value>, answer: &serde_json::Value) -> Option<Address> {
-    let mut material = None;
-    if let Some(hit) = hit {
-        if let Some(shader) = hit["shader"].as_str() {
-            // Only follow the material from the matching level.
-            let mut tags = app.shown_tags().tags().iter()
-                .filter(|t| t.group.0 == *b"shad" && t.name.eq_ignore_ascii_case(shader));
-            let addr = tags.next().filter(|_| tags.next().is_none())
-                .and_then(|_| app.shown_map_name())
-                .and_then(|map| Address::parse(&format!("tag:shad:{shader}@{map}")).ok());
-            let matches = app.pairing.published.as_ref().is_some_and(|s| s["matches"] == "same");
-            let off = (!matches || addr.is_none()).then_some("Open the matching level with this shader to follow the link");
-            let detail = format!("Open this material in Tags. {shader}");
-            if Row::new("inspect-material", &leaf(shader)).icon(Icon::Material).note("Material").does(&detail).off(off).list().show(ui).clicked {
-                material = addr;
-            }
-        }
+fn material_address(app: &App, shader: &str) -> Option<Address> {
+    if !app.pairing.published.as_ref().is_some_and(|s| s["matches"] == "same") {
+        return None;
+    }
+    let mut tags = app.shown_tags().tags().iter()
+        .filter(|t| t.group.0 == *b"shad" && t.name.eq_ignore_ascii_case(shader));
+    tags.next().filter(|_| tags.next().is_none())?;
+    Address::parse(&format!("tag:shad:{shader}@{}", app.shown_map_name()?)).ok()
+}
+
+fn colour_sources(ui: &Ui, hit: Option<&serde_json::Value>, answer: &serde_json::Value) {
+    if let Some(shader) = hit.and_then(|hit| hit["shader"].as_str()) {
+        copied(ui, "inspect-material", "Material", &leaf(shader), shader);
     }
     if let Some(lights) = answer["lights"].as_array() {
         if lights.is_empty() {
@@ -215,7 +224,6 @@ fn colour_sources(ui: &Ui, app: &App, hit: Option<&serde_json::Value>, answer: &
             }
         }
     }
-    material
 }
 
 pub(super) fn values(ui: &Ui, app: &mut App) {

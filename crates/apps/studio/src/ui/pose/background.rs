@@ -58,6 +58,21 @@ impl PoseUi {
                 }
             });
     }
+
+    pub(in crate::ui) fn backdrop_colour(ui: &Ui, app: &mut App, width: f32) {
+        use crate::ui::kit::{field::Combo, tips::Tip};
+        let b = &mut app.pose.background;
+        let options: Vec<_> = CHIPS.iter().map(|(_, label, _)| *label).collect();
+        let selected = CHIPS.iter().position(|(_, _, colour)| b.colour == *colour);
+        let shown = selected.map_or("Custom", |index| options[index]);
+        let tip = Tip::new("Backdrop", "Choose a colour behind the character");
+        if let Some(i) = Combo::new("rig-backdrop-colour", tip, shown, width)
+            .off((b.kind != Kind::Colour).then_some("Choose Colour as the background kind first"))
+            .choose(ui, &options, selected.unwrap_or(options.len()))
+        {
+            b.colour = CHIPS[i].2;
+        }
+    }
 }
 
 fn body(ui: &Ui, app: &mut App, st: &PoseUi) {

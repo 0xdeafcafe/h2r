@@ -119,6 +119,9 @@ impl Play {
         let paused = published.is_some_and(|s| s["paused"] == true);
         let session = published.map(|s| (s["session"]["instance"].to_string(), s["map"].to_string()));
         let state = &mut app.pairing.inspect;
+        if state.session != session {
+            state.speed = 0;
+        }
         if state.session != session || (state.paused && !paused) {
             for key in state.hits.keys() {
                 app.inspect_cache.faces.remove(key);
@@ -166,7 +169,6 @@ impl Play {
                         continue;
                     }
                     let i = i.min(SPEEDS.len() - 1);
-                    state.speed = i;
                     let params = json!({"name": "game_speed", "value": SPEEDS[i].1});
                     self.call(CHEAT, params, Purpose::Inspect);
                 }
@@ -208,6 +210,14 @@ impl Play {
             (_, Ok(answer)) => {
                 let state = &mut app.pairing.inspect;
                 state.note = None;
+                let speed = answer["cheats"].as_array().and_then(|rows| {
+                    rows.iter().find(|row| row["name"] == "game_speed")?["value"].as_f64()
+                });
+                if let Some(i) = speed.and_then(|speed| {
+                    SPEEDS.iter().position(|(_, value)| *value as f32 == speed as f32)
+                }) {
+                    state.speed = i;
+                }
                 if let Some(tries) = tried(&answer) {
                     state.tries = Some(tries);
                     state.tries_note = None;
@@ -227,6 +237,22 @@ impl Play {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn speed_selection_follows_the_games_answer() {
+        let mut play = Play::new();
+        let mut app = App::new();
+        play.inspect_answer(&mut app, CHEAT, Ok(json!({"cheats": [
+            {"name": "game_speed", "value": f64::from(0.1_f32)},
+        ]})));
+        assert_eq!(app.pairing.inspect.speed, 3);
+
+        play.inspect_answer(
+            &mut app, CHEAT, Err(agent_proto::RpcError::new(-32602, "The game refused the speed")),
+        );
+        assert_eq!(app.pairing.inspect.speed, 3);
+        assert!(app.pairing.inspect.note.is_some());
+    }
 
     #[test]
     fn what_can_be_tried_is_read_from_the_games_own_list() {

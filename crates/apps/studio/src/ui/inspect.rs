@@ -27,7 +27,7 @@ mod picture;
 pub(crate) use picture::{click_edge, overlay};
 
 use crate::app::world_tool::WorldTool;
-use crate::ui::shell::{Cx, Pane, Place as DockSide, Status};
+use crate::ui::shell::{Cell, Cx, Pane, Place as DockSide, Status};
 use crate::ui::kit::button::{Button, Tool as ToolButton};
 
 const FACE_PANE: &str = "inspect-face";
@@ -72,7 +72,7 @@ impl crate::ui::screens::world::Hand for Tool {
             panes.push(Pane::new(FACE_PANE, "Neighbours", Icon::Graph, DockSide::Foot).size(height));
             panes.push(Pane::new(VERTEX_PANE, "Vertices", Icon::Mesh, DockSide::Foot).size(height));
         } else if app.pairing.inspect.lens == 1 && app.pairing.inspect.sample.is_some() {
-            panes.push(Pane::new(HIT_PANE, "Hits at this pixel", Icon::Target, DockSide::Foot).size(height));
+            panes.push(Pane::new(HIT_PANE, "Other hits", Icon::Target, DockSide::Foot).size(height));
         }
         panes
     }
@@ -100,14 +100,21 @@ impl crate::ui::screens::world::Hand for Tool {
     }
 
     fn status(&self, app: &App) -> Status {
-        let hint = if app.pairing.inspect.lens == 0 && current(app).is_some() {
+        let face = (app.pairing.inspect.lens == 0).then(|| current(app)).flatten();
+        let hint = if face.is_some() {
             "Click a gold edge or a Neighbours row to compare both faces. Double-click a neighbour to go to it."
         } else if app.pairing.published.is_some() {
-            "Click a surface or object to inspect it. Shift-click to sample a pixel."
+            "Click a surface or object to inspect it. Shift-click to sample a pixel. F6 pauses or resumes the game."
         } else {
             "Play the level to pick a surface, or check the open level for seams."
         };
-        Status { hint: hint.into(), ..Default::default() }
+        let cells = face.as_deref().and_then(|face| app.inspect_findings(face)).map(|count| Cell {
+            id: "inspect-finding-count",
+            words: if count == 1 { "1 finding".into() } else { format!("{count} findings") },
+            does: "Seam findings on the selected face",
+            acts: false,
+        }).into_iter().collect();
+        Status { hint: hint.into(), cells }
     }
 }
 

@@ -40,11 +40,24 @@ pub(super) fn body(ui: &Ui, app: &mut App, e: &Explained, edge: &mut usize, vert
 /// The pick reports intersections in distance order, not the colours of
 /// individual draw passes. Keep object bounds distinct from exact surfaces.
 pub(super) fn hits(ui: &Ui, app: &mut App, room: [f32; 2]) {
-    let Some(hits) = app.pairing.inspect.sample.as_ref()
-        .and_then(|v| v["hits"].as_array()).filter(|hits| !hits.is_empty()) else {
-        super::inspector_note(ui, "No surface or object was hit.");
-        return;
+    let inspect = &app.pairing.inspect;
+    let hits = inspect.sample.as_ref().and_then(|v| v["hits"].as_array()).map(Vec::as_slice).unwrap_or_default();
+    let selected = match inspect.landed.as_ref() {
+        Some(Address::Other { rest, .. }) if crate::app::inspect::place_of(rest) == crate::app::inspect::Place::Pixel => {
+            let pixel = format!("game:{rest}");
+            inspect.hits.get(&pixel).and_then(super::hit_address)
+                .or_else(|| hits.iter().find_map(super::hit_address))
+        }
+        landed => landed.cloned(),
     };
+    let mut other = hits.iter().enumerate().filter_map(|(i, hit)| {
+        let address = super::hit_address(hit);
+        (selected.is_none() || address != selected).then_some((i, hit, address))
+    }).peekable();
+    if other.peek().is_none() {
+        super::inspector_note(ui, "There are no other hits at this pixel.");
+        return;
+    }
     let Some(table) = Table::data(ui, "##inspect-hits", 4, room) else { return };
     for (heading, weight) in [("Hit", 1.0), ("Distance", 1.0), ("Tested", 1.0), ("Material or object", 2.0)] {
         table.column(heading, Some(TableColumnWidth::Stretch(weight)));
@@ -52,10 +65,7 @@ pub(super) fn hits(ui: &Ui, app: &mut App, room: [f32; 2]) {
     table.freeze_head();
     table.head(&[]);
     let mut hop = None;
-    let face = super::current(app).map(|rest| Address::Other { kind: "game".into(), rest });
-    let selected = face.as_ref().or(app.pairing.inspect.landed.as_ref());
-    for (i, hit) in hits.iter().enumerate() {
-        let address = super::hit_address(hit);
+    for (i, hit, address) in other {
         let target = match &address {
             Some(Address::Other { rest, .. }) => super::title(rest),
             _ => hit["kind"].as_str().unwrap_or("Unknown").to_owned(),
@@ -73,7 +83,7 @@ pub(super) fn hits(ui: &Ui, app: &mut App, room: [f32; 2]) {
         if let Some(address) = address {
             let item = label(&target, &format!("inspect-hit-{i}"));
             let tip = Tip::new(&target, "Opens this hit").note(source);
-            if table.pick(&item, &tip, selected == Some(&address), 0.0) {
+            if table.pick(&item, &tip, false, 0.0) {
                 hop = Some(address);
             }
         } else {

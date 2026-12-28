@@ -46,7 +46,7 @@ pub enum Ask {
     Script,
     /// The picker for a WAV or a FLAC.
     Sound,
-    /// The picker for the file of a clip (`.glb`, `.gltf`).
+    /// The picker for the file of a clip (`.glb`, `.gltf`, `.jma`).
     Clip,
     /// The picker for the file of a model (`.glb`, `.gltf`, `.obj`).
     Mesh,

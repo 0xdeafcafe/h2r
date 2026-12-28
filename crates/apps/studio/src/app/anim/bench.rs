@@ -9,8 +9,9 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use anim_edit::graph::{Edit, EventList, Graph, Pick, What};
-use anim_edit::{AnimDoc, Bone, ClipEdit, Gesture, Interp, Key, Node, ik, mirror, turn};
+use anim_edit::{AnimDoc, Bone, ClipEdit, ClipKind, Gesture, Interp, Key, Node, ik, mirror, turn};
 use map::TagId;
+use scenario_edit::native_view::preview::ModelMarker;
 use serde::{Deserialize, Serialize};
 use tags::anim_keys::{self, Kind, Tolerance};
 use tags::anim_move::{self, Step};
@@ -74,6 +75,8 @@ pub struct Bench {
     steps: Option<(usize, Result<Arc<Vec<Step>>, String>)>,
     pub(crate) clip: Clip,
     pub(crate) model: usize,
+    /// A weapon shown in the wearer's hand, only in the preview.
+    pub(crate) weapon: Option<TagId>,
     /// The clip an overlay is seen over.
     pub(crate) base: Option<usize>,
     pub(crate) head: Transport,
@@ -144,6 +147,7 @@ impl Default for Bench {
             steps: None,
             clip: Clip::Retail(0),
             model: 0,
+            weapon: None,
             base: None,
             head: Transport { looping: true, ..Transport::default() },
             bones: BTreeSet::new(),
@@ -305,6 +309,8 @@ pub enum Act {
     Repeats { from: usize },
     /// A new clip's name.
     Name { name: String },
+    /// How an unkeyed draft is composed with the rest of the animation.
+    Playback { kind: ClipKind },
     /// When a new clip plays: what is not said stays.
     Plays {
         #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -334,7 +340,7 @@ pub enum Act {
     /// Any other edit of a clip (`anim.clip.edit`): hold the feet, bring its
     /// end round to its start, retime it.
     Edit { edit: ClipEdit },
-    /// The first clip of a GLB or glTF file on this body, shown.
+    /// A JMA of this body, or the first clip of a GLB or glTF file, shown.
     Bring { file: PathBuf },
 }
 
@@ -429,15 +435,26 @@ impl App {
         graph && !page && frame::tab_of(&link.address, &link.lens) == "animation"
     }
 
-    /// A GLB or glTF file dropped on the window with the Clip screen in front
-    /// is a new clip of its graph. Whether it was taken.
-    pub fn clip_file_drop(&mut self, file: &Path) -> bool {
-        let takes = file.extension().is_some_and(|e| e.eq_ignore_ascii_case("glb") || e.eq_ignore_ascii_case("gltf"));
-        if !takes || !self.clip_in_front() || self.anim.bench.tag.is_none() {
-            return false;
-        }
-        let _said = self.clip_act(&Act::Bring { file: file.to_owned() });
+    /// Which graph takes this file as a new clip, while its Clip page is in front.
+    pub(crate) fn clip_drop_target(&self, file: &Path) -> Option<TagId> {
+        let takes = file.extension().is_some_and(|ext| ["glb", "gltf", "jma"].iter().any(|e| ext.eq_ignore_ascii_case(*e)));
+        (takes && self.clip_in_front()).then(|| self.front_tag_doc()).flatten()
+    }
+
+    /// Bring the file into the Clip page if it is in front. The status shows the result.
+    #[cfg(not(feature = "native"))]
+    pub(crate) fn clip_file_drop(&mut self, file: &Path) -> bool {
+        let Some(tag) = self.clip_drop_target(file) else { return false };
+        let _said = self.clip_drop_into(tag, file);
         true
+    }
+
+    pub(crate) fn clip_drop_into(&mut self, tag: TagId, file: &Path) -> Result<String, String> {
+        self.clip_follow(tag);
+        if self.anim.bench.tag != Some(tag) {
+            return Err("The animation graph could not be read".to_owned());
+        }
+        self.clip_act(&Act::Bring { file: file.to_owned() })
     }
 
     /// The graph the Clip screen is of now, when it is in front.
@@ -484,6 +501,7 @@ impl App {
             }
             (bench.tag, bench.key, bench.info, bench.graph, bench.steps, bench.found) = (Some(tag), Some(key), Some(info), Some(graph), None, None);
             if kept.is_none() {
+                self.anim.bench.weapon = None;
                 self.clip_put_in_front(Clip::Retail(0));
             }
         }
@@ -509,21 +527,83 @@ impl App {
         self.anim.bench.info.as_ref()?.as_ref().ok().cloned()
     }
 
+    pub(crate) fn clip_wearer(&mut self, model: usize) {
+        let bench = &mut self.anim.bench;
+        if bench.model != model {
+            bench.model = model;
+            bench.weapon = None;
+            bench.view.bounds = None;
+        }
+    }
+
+    /// The attachment that the current wearer names for the right hand.
+    pub(crate) fn clip_hand_marker(&self) -> Result<ModelMarker, String> {
+        let bench = &self.anim.bench;
+        let info = self.clip_info().ok_or("The animation graph could not be read")?;
+        let wearer = info.users.get(bench.model).ok_or("Nobody in this level wears the clip")?;
+        let doc = self.shown_tags();
+        let unit = doc.tag(wearer.object).filter(|tag| tag.group.0 == *b"bipd")
+            .ok_or("The model wearing this clip is not a character")?;
+        let at = unit.address + crate::app::in_hands::UNIT_RIGHT_HAND as u32;
+        let hand = doc.read(wearer.object, at, 4)
+            .and_then(|bytes| Some(u32::from_le_bytes(bytes.try_into().ok()?)))
+            .and_then(|id| doc.string(id))
+            .ok_or("The character has no right-hand marker for a weapon")?;
+        let mode = self.model_of(wearer.object).and_then(|hlmt| crate::app::model_view::named(doc, hlmt, "render_model"))
+            .ok_or("The character has no render model")?;
+        let all = self.model_markers(mode)?;
+        let marker = all.iter().filter(|m| m.name == hand)
+            .min_by_key(|m| (m.region != -1, m.permutation != -1))
+            .ok_or_else(|| format!("The model has no marker called {hand}"))?;
+        Ok(ModelMarker {
+            name: marker.name.clone(),
+            node: usize::from(marker.bone),
+            translation: marker.at,
+            rotation: marker.turn,
+        })
+    }
+
+    pub(crate) fn clip_hold_weapon(&mut self, weapon: Option<TagId>) -> Result<(), String> {
+        if let Some(weapon) = weapon {
+            self.clip_hand_marker()?;
+            let doc = self.shown_tags();
+            if !doc.tag(weapon).is_some_and(|tag| tag.group.0 == *b"weap") {
+                return Err("Choose a weapon from this level".to_owned());
+            }
+            if self.model_of(weapon).and_then(|hlmt| crate::app::model_view::named(doc, hlmt, "render_model")).is_none() {
+                return Err("That weapon has no render model in this level".to_owned());
+            }
+        }
+        self.anim.bench.weapon = weapon;
+        Ok(())
+    }
+
     fn clip_put_in_front(&mut self, clip: Clip) {
         let overlay = match clip {
             Clip::Retail(i) => self.clip_info().and_then(|info| Some(info.animations.get(i)?.kind == "overlay")).unwrap_or(false),
             Clip::Draft(doc) => self.anim_doc_overlay(doc).unwrap_or(false),
         };
-        let info = self.clip_info();
+        let under = self.clip_base();
         let bench = &mut self.anim.bench;
         bench.clip = clip;
-        let under = |i: &AnimInfo| i.animations.iter().find(|a| a.kind == "base" && !a.aim_grid && a.error.is_none()).map(|a| a.index);
-        bench.base = if overlay { bench.base.or_else(|| under(info.as_deref()?)) } else { None };
+        bench.base = if overlay { bench.base.or(under) } else { None };
         bench.head.frame = 0.0;
         bench.range = None;
         bench.keys.clear();
         bench.said = None;
         bench.drag = None;
+    }
+
+    fn clip_base(&self) -> Option<usize> {
+        self.clip_info()?.animations.iter()
+            .find(|a| a.kind == "base" && !a.aim_grid && a.error.is_none())
+            .map(|a| a.index)
+    }
+
+    pub(super) fn clip_kind_changed(&mut self, doc: u64, kind: &str) {
+        if self.anim.bench.clip == Clip::Draft(doc) {
+            self.anim.bench.base = if kind == "overlay" { self.clip_base() } else { None };
+        }
     }
 
     /// Restore a named clip without changing the navigation or keyboard focus.
@@ -833,6 +913,10 @@ impl App {
                 return self.clip_made(made.doc.ok_or("Nothing came of it")?);
             }
             Act::Bring { file } => {
+                if file.extension().is_some_and(|e| e.eq_ignore_ascii_case("jma")) {
+                    let doc = self.anim_import_jma(tag, file)?;
+                    return self.clip_made(doc);
+                }
                 let clip = anim_edit::read_gltf(file, 0)?;
                 let model = self.clip_info().and_then(|i| Some(i.users.get(self.anim.bench.model)?.name.clone()));
                 let made = self.anim_import(&clip, tag, self::options(None, model.as_deref())).map_err(|e| e.to_string())?;
@@ -1004,6 +1088,10 @@ impl App {
                 self.anim_rename(id, name)?;
                 Ok(format!("Named {name}"))
             }
+            Act::Playback { kind } => {
+                self.clip_change_kind(id, super::document::kept::kind_name(*kind))?;
+                Ok("Changed how the clip plays".to_owned())
+            }
             Act::Plays { doing, holding, weapon, when } => {
                 if s.retail().is_some() {
                     return Err("A clip of the game plays where its graph says. Make a copy to play it elsewhere".to_owned());
@@ -1014,8 +1102,8 @@ impl App {
                         said.trim().clone_into(field);
                     }
                 }
-                self.clip_plays(id, place);
-                Ok("Saved with the clip".to_owned())
+                self.clip_change_placement(id, place)?;
+                Ok("Changed when the clip plays".to_owned())
             }
             _ => Err("That makes a clip, or is of the graph".to_owned()),
         }

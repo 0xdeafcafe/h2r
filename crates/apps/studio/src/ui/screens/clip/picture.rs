@@ -49,6 +49,7 @@ struct Of {
     clip: Clip,
     frame: u32,
     revision: u64,
+    kind: &'static str,
     over: Option<(usize, u64)>,
     model: usize,
 }
@@ -116,7 +117,7 @@ fn of(app: &App, s: &Showing) -> Of {
     // It goes smoothly while it plays, and stands on a frame otherwise.
     let frame = if bench.head.playing { bench.head.frame } else { bench.head.frame.round() };
     let over = s.base.map(|i| (i, app.anim_opened(s.tag, i).map_or(0, revision)));
-    Of { tag: s.tag, clip: s.clip, frame: frame.to_bits(), revision: s.doc.map_or(0, revision), over, model: bench.model }
+    Of { tag: s.tag, clip: s.clip, frame: frame.to_bits(), revision: s.doc.map_or(0, revision), kind: s.summary.kind, over, model: bench.model }
 }
 
 /// The one who wears the clip, as the picture's renderer asks for him.
@@ -341,11 +342,24 @@ impl View {
         let camera = view.camera(model, texels);
         // His floor is where his feet are at rest, so that he can leave it.
         let shot = Shot { camera, size: texels, seconds: None, flat: !cx.app.lit(), background: BACKGROUND, floor: Floor::Under, backdrop: Some(cx.app.model_view.backdrop) };
-        let stood = Stood { nodes: Some(model.nodes.clone()), ..Stood::alone(c.object) };
-        self.whole.follow(cx.app, &[c.object], cx.gpu.ctx);
-        let whole = self.whole.draw(cx.app, cx.gpu, shot, &[stood]);
+        let mut stood = vec![Stood { nodes: Some(model.nodes.clone()), ..Stood::alone(c.object) }];
+        let mut holding_issue = None;
+        if let Some(weapon) = cx.app.anim.bench.weapon {
+            match cx.app.clip_hand_marker() {
+                Ok(marker) if marker.node < model.nodes.len() => {
+                    let place = scenario_edit::native_view::preview::posed_marker_frame(&marker, &model.nodes);
+                    stood.push(Stood { place, ..Stood::alone(weapon) });
+                }
+                Ok(_) => holding_issue = Some("The hand marker names a bone the model does not have".to_owned()),
+                Err(why) => holding_issue = Some(why),
+            }
+        }
+        let objects: Vec<_> = stood.iter().map(|object| object.object).collect();
+        self.whole.follow(cx.app, &objects, cx.gpu.ctx);
+        let whole = self.whole.draw(cx.app, cx.gpu, shot, &stood);
         let said = self.whole.said(whole.is_some());
-        let lacks = self.whole.left_out(whole.is_some()).to_vec();
+        let mut lacks = self.whole.left_out(whole.is_some()).to_vec();
+        lacks.extend(holding_issue);
         let plain = || cx.studio.pose.plain(cx.app, cx.gpu, &c, model, count, view, texels);
         let texture = match whole.map_or_else(plain, Ok) {
             Ok(texture) => texture,

@@ -222,6 +222,8 @@ kept in the pane with the reason under it, and saved once another tick is
 taken off. The last tick stays on. The same rows are in a Forge variant's
 pane for scenery, crates and machines (`ui/appears_in.rs`), where the two
 flag games are apart and any choice is saved.
+The pane explains how game types follow the kinds named by their rules.
+Press a game type's name to open it. Party games have no separate tick.
 
 **Copy** puts the properties on the clipboard as text. **Paste** offers
 the copied values one at a time for placements of the same kind in this

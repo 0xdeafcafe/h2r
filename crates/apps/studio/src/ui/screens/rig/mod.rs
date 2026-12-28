@@ -181,25 +181,28 @@ fn rest(app: &mut App, whole: bool) {
 }
 
 /// The lamps he stands in.
-fn rig_light(cx: &mut Cx<'_, '_>, width: f32) {
+fn rig_light(cx: &mut Cx<'_, '_>, width: f32, bar: bool) {
     let ui = cx.ui;
     let light = &mut cx.app.pose.light;
     let names: Vec<&str> = stage_light::PRESETS.iter().map(|p| p.label).collect();
     let shown = light.name();
     let tip = Tip::new("Lit by", "The light he stands in. Its pane changes each lamp").key(Bound::Own("L"));
-    if let Some(n) = Combo::new("rig-lit-by", tip, &shown, width).choose(ui, &names, light.preset_shown().unwrap_or(names.len())) {
+    let field = Combo::new("rig-lit-by", tip, &shown, width);
+    let field = if bar { field.bar() } else { field };
+    if let Some(n) = field.choose(ui, &names, light.preset_shown().unwrap_or(names.len())) {
         light.pick(n);
     }
 }
 
 fn light_rows(cx: &mut Cx<'_, '_>) {
-    let ui = cx.ui;
-    Settings::new(ui, &["Preset"]).show(ui, "Preset", |width| rig_light(cx, width));
+    cx.studio.pose.light_properties(cx.ui, cx.app, cx.gpu);
 }
 
 fn background_rows(cx: &mut Cx<'_, '_>) {
     let ui = cx.ui;
-    Settings::new(ui, &["Background"]).show(ui, "Background", |width| pose::PoseUi::backdrop_row(ui, cx.app, width));
+    let rows = Settings::new(ui, &["Kind", "Backdrop"]);
+    rows.show(ui, "Kind", |width| pose::PoseUi::backdrop_row(ui, cx.app, width));
+    rows.show(ui, "Backdrop", |width| pose::PoseUi::backdrop_colour(ui, cx.app, width));
     if crate::ui::kit::button::Button::new("rig-stage-edit", "Adjust light and background",
         "Opens the individual lamps, light presets and background settings").icon(Icon::Sun).show(ui)
     {
@@ -261,6 +264,9 @@ impl Rig {
             }
         }
         let who = Rc::new(studio.pose.who(cx.app, cx.gpu, &mut studio.map_list));
+        if matches!(who.as_ref(), Who::Here(_)) {
+            let _ = cx.app.pose_presets();
+        }
         if let Who::Here(character) = who.as_ref()
             && let Some(map) = &character.map
         {
@@ -446,35 +452,47 @@ impl Rig {
     fn preview_settings(&mut self, cx: &mut Cx<'_, '_>) {
         let ui = cx.ui;
         let matching = cx.app.pose.bench == RigBench::Match;
-        let posing = cx.app.pose.bench == RigBench::Pose;
-        let mut labels = if posing { Vec::new() } else { vec!["Backdrop", "Lit by"] };
+        let mut labels = vec!["Backdrop", "Lit by"];
         labels.extend(if matching { &["From", "Clip"][..] } else { &["Turn about"][..] });
         let rows = Settings::new(ui, &labels);
-        if !posing {
-            if let Some(backdrop) = rows.show(ui, "Backdrop", |width| super::lit_by::backdrop(cx, "rig-backdrop", width)) {
-                cx.app.pose.background = backdrop.background();
-            }
-            rows.show(ui, "Lit by", |width| rig_light(cx, width));
+        if let Some(backdrop) = rows.show(ui, "Backdrop", |width| super::lit_by::backdrop(cx, "rig-backdrop", width)) {
+            cx.app.pose.background = backdrop.background();
         }
+        rows.show(ui, "Lit by", |width| rig_light(cx, width, false));
         if matching {
             self.table.settings(cx, &rows);
         } else {
-            let names = ["The bone", "The scene"];
-            let on = usize::from(cx.app.pose.space == Space::World);
-            let tip = Tip::new("Turn about", "Aligns the handles with the bone or the scene");
-            if let Some(n) = rows.show(ui, "Turn about", |width| Combo::new("rig-about", tip, names[on], width).choose(ui, &names, on)) {
-                cx.app.pose.space = if n == 1 { Space::World } else { Space::Local };
-            }
+            rows.show(ui, "Turn about", |width| Self::turn_about(cx, width, false));
+        }
+    }
+
+    fn turn_about(cx: &mut Cx<'_, '_>, width: f32, bar: bool) {
+        let names = ["The bone", "The scene"];
+        let on = usize::from(cx.app.pose.space == Space::World);
+        let tip = Tip::new("Turn about", "Aligns the handles with the bone or the scene");
+        let combo = Combo::new("rig-about", tip, names[on], width);
+        let combo = if bar { combo.bar() } else { combo };
+        if let Some(n) = combo.choose(cx.ui, &names, on) {
+            cx.app.pose.space = if n == 1 { Space::World } else { Space::Local };
         }
     }
 
     fn view_tools(&mut self, cx: &mut Cx<'_, '_>) {
         let ui = cx.ui;
+        if cx.app.pose.bench == RigBench::Pose {
+            bar::word(ui, "Turn about");
+            Self::turn_about(cx, size::COMBO_MIN, true);
+            bar::gap(ui);
+            rig_light(cx, size::COMBO_MIN, true);
+            bar::gap(ui);
+        }
         let tip = Tip::new("Show", "What stands over him, where he is seen from, and what he stands against");
         Combo::new("rig-show", tip, "Show", SHOW_W).bar().list(ui, || self.show_rows(cx));
         bar::gap(ui);
-        Settings::popup(ui, "rig-settings", || self.preview_settings(cx));
-        bar::next(ui);
+        if cx.app.pose.bench != RigBench::Pose {
+            Settings::popup(ui, "rig-settings", || self.preview_settings(cx));
+            bar::next(ui);
+        }
         if Tool::new("rig-light", Icon::Light, "Light", "Shows the light or his plain colours").switch(cx.app.lit()).show(ui) {
             cx.actions.push(cx.app.other_light());
         }
@@ -543,7 +561,7 @@ impl Rig {
             (Does::Look, _) => "Drag the point, and the head and neck turn to it.",
             (_, None) => "Click a bone to pick it. Drag to turn him, scroll to go nearer.",
             (Does::Rotate, _) => "Drag a ring to turn the bone, or press R and point. Option turns the other side too.",
-            (Does::Move, Some(node)) if self.hand.hold && app.pose_limb(node).is_some() => "Drag it where it should be: the limb follows. The diamond says which way it bends.",
+            (Does::Move, Some(node)) if self.hand.hold && app.pose_limb(node).is_some() => "Drag the hand or foot, and the limb follows. Pull the diamond to bend it. P pins it.",
             (Does::Move, _) => "Drag an arrow to move the bone, or press G and point. Option moves the other side too.",
         }
     }
@@ -606,7 +624,14 @@ impl Screen for Rig {
         if !matches!(self.ready(cx).as_ref(), Who::Here(_)) {
             return;
         }
-        let right = SHOW_W + bar::gap_width() + 2.0 * size::TOOL + bar::next_width();
+        let posing = cx.app.pose.bench == RigBench::Pose;
+        let settings = if posing {
+            cx.ui.calc_text_size("Turn about")[0].ceil() + 2.0 * size::COMBO_MIN + 2.0 * bar::gap_width()
+                + crate::ui::kit::tokens::space::WORD
+        } else {
+            size::TOOL + bar::next_width()
+        };
+        let right = SHOW_W + bar::gap_width() + size::TOOL + settings;
         bar::tools(cx.ui, "rig-more", cx.room[0], right, |end, _| match end {
             bar::End::Left => self.hand_tools(cx),
             bar::End::Right => self.view_tools(cx),
@@ -707,6 +732,10 @@ impl Screen for Rig {
         let words = if app.pose.selected.is_some() { format!("1 of {count}") } else { count };
         cells.push(Cell { id: "bones", words, does: "How many bones he has, and how many are picked", acts: false });
         let making = app.pose.bench == RigBench::Bones;
+        if !making && let Some(n) = app.saved_pose_count() {
+            let words = frame::plural(n, "saved pose", "saved poses");
+            cells.push(Cell { id: "saved-poses", words, does: "Poses saved to the shelf", acts: false });
+        }
         if let Some(f) = self.making.last().filter(|_| making) {
             let does = "How many bones can be added to him: his clips count them, in words of 32";
             cells.push(Cell { id: "room", words: bench::room(f), does, acts: false });

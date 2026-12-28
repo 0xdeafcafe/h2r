@@ -91,11 +91,17 @@ what is picked** lists the picked bones, keyed or not.
 
 A menu on a bone has **Key it here**, **Mirror it**, copy and paste, paste to
 the other side, **Only every other key** and **Clear**.
+Cmd+; focuses the search in the left pane. A folded bone counts its hidden
+descendants.
 
 ## The clips
 
-**Clips** has the new ones, then the graph's own under who plays them. A
-press shows one. The graph's clip and the element the navigation names
+**Clips** has the new ones, then the graph's own. **By use** groups clips
+under their mode and weapon class. The counts come from the clips in each
+group, and **Show all** expands groups with more entries. **By name** lists
+the full names in alphabetical order. Cmd+; focuses the search. **From
+another graph** lists the graph's parent tags. A press on a clip shows it.
+The graph's clip and the element the navigation names
 follow each other: a press names `animations[n]` (`NavAction::Go`), and an
 element named elsewhere shows its clip (`grab::clip_of_path`).
 
@@ -103,8 +109,14 @@ An overlay is seen over another clip of the graph. The plus at the right of
 a clip in the list puts it under.
 
 A new clip with no key has four cards over him: pose him, start from
-another clip, bring in a GLB or glTF, and act it out. A file dropped on the
-window does what the third does.
+another clip, bring in a JMA, GLB or glTF, and act it out. A file dropped on
+the window does what the third does. JMA must have the graph's bones and
+parent order. The editor reads its local transforms at 30 frames a second.
+
+The **Graph** keeps Clips and Bones in its left pane and the character in
+Preview. **Holding** chooses a preview weapon. The graph reports its zoom
+and counts the selected set's clips and transitions. Route properties show
+the clip's travel and the other weapon classes where it is used.
 
 ## Preview or saved
 
@@ -120,12 +132,16 @@ clip is not saved. `anim.read {doc}` answers the state (`DocStatus`):
 | `saved` | the package item holds these keys and action placement |
 | `edited_since_save` | the package holds older keys or an older action placement |
 
-A save records the document's revision and, for new clips, its action
-placement. A key edit or a change to when the clip plays marks it as
+A save records the document's revision and, for new clips, how and when it
+plays. Choose **Plays** before adding keys or layers. The choice and edits to
+**Used for** each take one undo step. A key or playback edit marks the clip as
 `edited_since_save`. Enter an action in **When** to save a new clip. The
 game takes the saved clip when the package builds and the level loads.
 The Clip screen opens the saved source from the enabled packages on the
 graph's first visit. New clips appear in the Clips pane.
+
+The retail clip's playback kind and travel track are shown in Properties.
+Changing travel requires the package builder to write the travel data.
 
 Keys are the clip's document and moments are the graph's, so a clip with
 both changed is saved twice: Save takes the keys, and with none changed the
@@ -141,7 +157,7 @@ The browser's Studio has this screen, by the same code.
 | Save | writes the clip into the package saves go to, which the page keeps. It is an `animation` item, as here |
 | A clip the packages have | opens over the graph's own the first time the graph is shown (`App::clips_come_back` in `crates/apps/studio/src/app/anim/kept.rs`), and is played from there on a model too. Only `h2studio` builds it into the game |
 | A clip that is not saved | is lost with the page or its map. The page says so before the map is left |
-| Bringing a file in | the page's own picker, or a GLB or glTF dropped on it. A glTF whose data is in other files is not read |
+| Bringing a file in | the page's own picker, or a JMA, GLB or glTF dropped on it. A glTF whose data is in other files is not read |
 | A sound of the clip | stands where it starts, with no length |
 
 ## Check

@@ -79,6 +79,9 @@ fn a_new_clip_asks_how_it_starts_until_he_is_keyed() {
         assert!(h.scene.find(card).is_ok(), "the cards are up");
         let s = showing(app);
         assert!(nothing_keyed(app, &s));
+        press(h, app, "screen-clip>##clip-start-play");
+        assert_eq!(showing(app).doc, s.doc);
+        assert!(h.scene.find(card).is_ok(), "recording needs a game that supplies bones");
         press(h, app, card);
         assert!(h.scene.find(card).is_err(), "and go, to pose him");
         key(h, app, Key::K);
@@ -176,14 +179,14 @@ fn a_bone_picked_in_the_tree_is_picked_everywhere() {
     });
 }
 
-/// How a clip plays and how it moves him are words: they have no mark to put
-/// back, as what can be changed has.
+/// The retail clip's playback and movement are off with reasons.
 #[test]
 fn what_nothing_changes_in_a_clip_has_no_mark() {
     page("clip-plain", |h, _app| {
         let has = |h: &Headless, part: &str| h.scene.find(&format!("pane-clip-properties>##{part}")).is_ok();
         for part in ["clip-plays", "clip-moves"] {
-            assert!(has(h, &format!("{part}-field")) && !has(h, &format!("{part}-mark")), "{part}");
+            assert!(h.scene.find(&format!("pane-clip-properties>###{part}-field")).is_ok(), "{part}");
+            assert!(!has(h, &format!("{part}-mark")), "{part}");
         }
         assert!(has(h, "clip-length-mark"));
     });

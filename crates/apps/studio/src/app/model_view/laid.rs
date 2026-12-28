@@ -340,6 +340,20 @@ impl Skinned {
         there.filter(|c| depth.sees_middle(c)).map(|c| c.map(|(p, _)| p)).collect()
     }
 
+    /// Visible faces of this material with all their corners inside the box.
+    pub fn front_in(&self, material: u16, camera: &Camera, aspect: f32, [a, b]: [[f32; 2]; 2]) -> Vec<u32> {
+        let (at, depth) = self.view(camera, aspect);
+        let inside = |p: [f32; 2]| (0..2).all(|i| (a[i].min(b[i])..=a[i].max(b[i])).contains(&p[i]));
+        self.faces.iter().zip(&self.of).filter_map(|(face, &(id, slot))| {
+            if slot != material {
+                return None;
+            }
+            let [a, b, c] = face.map(|n| at[n as usize]);
+            let corners = [a?, b?, c?];
+            (corners.iter().all(|(p, _)| inside(*p)) && depth.sees_middle(&corners)).then_some(id)
+        }).collect()
+    }
+
     /// The face nearest the eye under `at` (0 to 1 from the top left), its
     /// material and how far off it is there.
     pub fn at(&self, camera: &Camera, aspect: f32, at: [f32; 2]) -> Option<(u32, u16, f32)> {
