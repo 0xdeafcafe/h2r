@@ -1282,9 +1282,14 @@ fn damage_variant_moves_its_threshold() -> Result<()> {
             b - 0.12 * (b - t),
         ];
         // The floor goes to where the lowest part left is, so all round the
-        // vehicle its lines move too: the vehicle itself has to change.
+        // vehicle its lines move too. The vehicle itself has to change, and
+        // the part above the floor, clear of the gun, to stay.
+        let above = |x: f32| [l, t, l + x * (r - l), t + 0.11 * (b - t)];
         w.step("preview-destroyed", |w| w.click("###model-damage-head-6"));
-        w.step("damage-picture", |w| w.compare_global(&reference, edit, true));
+        w.step("damage-picture", |w| {
+            w.compare_global(&reference, edit, true)?;
+            w.compare(&reference, above(0.4), above(0.2), false)
+        });
         w.step("scrub-threshold", |w| {
             let [x, y] = part(rect(w, &cell)?, 0.8, 0.5);
             drag(w, [x, y], [x - 6., y])?;
