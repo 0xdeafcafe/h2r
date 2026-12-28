@@ -20,7 +20,8 @@ scripts/editor-screenshots.sh     # the pictures of Studio in the docs, from you
 `--screenshot` also takes scripted input (`--do`), crops and callouts; see
 "Headless screenshots" in editor.md.
 
-Fonts in `assets/fonts`: Inter (SIL OFL 1.1, `Inter-LICENSE.txt`), a
+Fonts in `assets/fonts`: Selawik (SIL OFL 1.1, `Selawik-LICENSE.txt`), Inter
+behind it (SIL OFL 1.1, `Inter-LICENSE.txt`), a
 subset of Lucide icons (ISC, `Lucide-LICENSE.txt`), JetBrains Mono Regular
 for code and the terminal (SIL OFL 1.1, `JetBrainsMono-LICENSE.txt`) and a
 private-use cut of Symbols Nerd Font for the terminal's icons (MIT,

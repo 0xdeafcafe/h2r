@@ -41,7 +41,7 @@ The grid is 4 points. Adjacent toolbar tools have 2 points between them, the fie
 | Pane title, pane tabs, search, status bar | 24 |
 | Section bar, menu row, table head | 24 |
 | Row of a list, tree or table | 20, indent 16 a level. Home links and recent work, Games, History entries and dialog choices use 22 |
-| Form row | 26, with a 20 high field. The whole row lights up under the pointer, and a field has no line until it is pointed at |
+| Form row | 24, with a 20 high field that always has its line. The whole row lights up under the pointer |
 | Field, combo, button | 20 |
 | Dialog button | 26 high, 88 wide or more |
 | Tool button | 24 square, 16 icon |
@@ -54,7 +54,7 @@ The grid is 4 points. Adjacent toolbar tools have 2 points between them, the fie
 | Key plate, tooltip | 14 high text on 11; 8 inside |
 | Tag form | label 208 less 8 for each rail, value 440 |
 | Property pane | label 100, value to the edge, 8 for its mark |
-| Preview settings | 26 high, label measured across the group, field to the shared right edge |
+| Preview settings | 24 high, label measured across the group, field to the shared right edge |
 | Left pane, right pane | 240 (200 to 480), 304 (240 to 560) |
 | Gap between panes | 4 |
 | Inside a field, a word, a pane, a dialog | 4, 8, 8, 16 |
@@ -71,8 +71,8 @@ The grid is 4 points. Adjacent toolbar tools have 2 points between them, the fie
 | Title | 28, 36 light | Start only |
 | Code | 12, 18 JetBrains Mono | Scripts, bytes, console |
 
-Inter Regular and SemiBold cover small text and headings. Selawik
-supplies the line metrics, fallback glyphs and the Semilight title.
+Selawik Regular, Semibold and Semilight set all interface text, as the
+drawings do. Inter stands behind it for the characters it has not got.
 `theme.rs` sets each face's em size separately from the line height.
 
 `theme/typography.rs` uses the framebuffer scale for glyph density.
@@ -192,9 +192,9 @@ separate hover, press, focus or disabled face.
 |---|---|---|---|---|
 | `*` `body` `.app` | Bounds and ground | Border box, 1440 × 900, window, text, clipped | Viewport work area, same colours, adapts to size | `../shell/chrome.rs:60` |
 | `.a` `.r` `.c` `.sp` `.g4` `.g8` | Flow | Absolute, centred row, column, spare space, 4 and 8 gaps | Screen coordinates, same line, cursor advance, available width, 4 and 8 | `tokens.rs:236` |
-| `.d` `b` `.cap` `.el` | Words | Dim, weight 600, 11/14, ellipsis | Dim, Inter SemiBold, 11 on 14, fit to measured width | `touch.rs:279` |
+| `.d` `b` `.cap` `.el` | Words | Dim, weight 600, 11/14, ellipsis | Dim, Selawik Semibold, 11 on 14, fit to measured width | `touch.rs:279` |
 | `body` | Baseline in a centred row | 12 on 16, line top 2, 3, 4 in 20, 22, 24 | Text top 4, 5, 6 for a 12 point ImGui line. Baseline adds the active font ascent. Snap glyph positions to device pixels after adding fractional advances | `../../theme/typography.rs` |
-| `.big` `.st1` `.code` | Face and line | Semibold 16/20, Light 28/36, Mono 12/18 | Inter SemiBold 16, Selawik Semilight 28, JetBrains Mono 12, lines 20, 36, 18 on the sheet | `page/sheet.rs:71` |
+| `.big` `.st1` `.code` | Face and line | Semibold 16/20, Light 28/36, Mono 12/18 | Selawik Semibold 16, Selawik Semilight 28, JetBrains Mono 12, lines 20, 36, 18 on the sheet | `page/sheet.rs:71` |
 | `.title` `.lights` | Height, padding, window controls | 28, left 12 right 4, gap 8, 12 circles 8 apart, dim, 37373b to 323236 | 28, host reserves its control area, 8 before the mark elsewhere, 4 at right, dim, same ramp | `../shell/chrome.rs:84` |
 | `.menu` | Bar, headings | 24, 4 inset, 323236 to 2f2f33, 20 high words with 8 each side and .01 em tracking | 24, 4, same ramp, 20, 8, .12 per letter | `menu.rs:528` |
 | `.menu.alt` `.menu .o` | Underline and open heading | Underline offset 2 with Alt, popup and 1 line | Alt or Option and keyboard navigation reveal marked letters. Open face 1b1b1c with 3f3f46 rule | `menu.rs:528` |
@@ -439,14 +439,14 @@ one outside the visible range.
 
 | Column | Position |
 |---|---|
-| Arrow | A 16 pt square at each depth, blank on a leaf. A child's arrow sits under its parent's icon |
-| Icon | Centred in a 16 pt square, kept even when empty. A flat list or fixed root starts here |
-| Name | Starts 4 pt after the icon and shortens first |
-| Value | One line, flush right at every depth. If a recognisable name and the whole value cannot fit, the tooltip holds the value |
-| Action | The list keeps the same space on every row. The eye appears on hover or keyboard focus and stays crossed out while hidden |
+| Arrow | 4 pt in from the edge, 16 more at each depth, blank on a leaf |
+| Icon | Starts 4 pt after the arrow's 16 pt square. In a flat list, and on a fixed root, it starts 4 pt in from the edge |
+| Name | Starts 4 pt after the icon. It is only cut for a count |
+| Value | One line, 8 pt in from the right at every depth. A count (up to 40 pt) is kept whole. Longer words are cut to what the name leaves, and the tooltip holds them |
+| Action | At the right edge. The eye appears on hover or keyboard focus, with the value to its left, and stays crossed out while hidden |
 
-One gap separates the last column from the space held for the scrollbar,
-even when the list is short. `ui/kit/audit.rs` compares the columns of the
+A group of properties has 4 pt over its first row and under its last
+(`ui/kit/form.rs`, `band_with`). `ui/kit/audit.rs` compares the columns of the
 painted rows, allowing for the depth of the arrow, icon and name.
 
 ## Tooltips

@@ -43,7 +43,7 @@ The verbs the owner chose keep their names: **Walk here**, **Launch**,
 
 | Element | Logical points |
 |---|---|
-| Type | Inter 12, captions 11. Bundled Lucide outlines for type glyphs and commands |
+| Type | Selawik 12, captions 11. Bundled Lucide outlines for type glyphs and commands |
 | Controls | 26 high, 24 on Tag data, 22 compact. All have 8 horizontal padding |
 | Rows | Global bar 32 high, viewport strip 34 high, both with 12 at each end |
 | Spacing | 8 between ordinary controls, 4 between segments. Group divider 1 × 16 with 8 on each side |

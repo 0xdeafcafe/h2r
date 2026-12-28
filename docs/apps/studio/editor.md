@@ -514,7 +514,7 @@ studio crate only draws them and turns input into actions.
     link and Play. `ui/play.rs` draws the Game panel and the live
     viewport frame.
   - `theme.rs` and `theme/typography.rs` supply colours, spacing and fonts.
-    Inter 12 pt includes a Lucide icon subset. Studio rasterises text at
+    Selawik 12 pt includes a Lucide icon subset. Studio rasterises text at
     the framebuffer scale and aligns glyphs to device pixels.
   - `headless.rs`: renders real frames of the UI offscreen and writes PNGs.
   - `script.rs`, `probe.rs`: the `--do` steps and the widget lookup behind
