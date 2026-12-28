@@ -508,10 +508,15 @@ the window and the API stay one path.
   `both`, or null) and `collision_view`. `area.rendered {}` gives Studio's
   `current` index, `why` (game, cinematic, selected, camera or picked),
   `follow`, `bsps` in scenario order and the game's own `rendered` and
-  `loading`. Each BSP reports `picture` (standing view) and `map`
-  (overhead) as `shape` or `ready`. `area.map {"out":"…/plan.png"}`
-  writes the 360 × 360 picker plan as drawn, including the camera
-  arrow and hover, to a PNG outside Git. Both structure calls
+  `loading`. Each BSP reports its tag `name`, displayed `label` and the
+  shared state of `picture` (row crop) and `map` (overhead layer).
+  `plan` means the wall cut, `ready` a textured picture and `failed` a
+  draw failure. Read `picture_error` on a failed BSP for its reason and
+  at the top level for the first failure or cache warning. The game's
+  `rendered` flag is independent of these pictures.
+  `area.map {"out":"…/plan.png"}` writes the 360 × 360 picture with the
+  camera arrow and hover to a PNG outside Git. Use `shell.capture` for
+  the menu's clickable names and rows. Both structure calls
   (`area.rendered`, `area.render`) accept `{"at":{"point":[x,y,z]}}` to look up
   `at` without moving. `area.render {"bsp":1}` frames and holds by
   index or name. `area.render {"follow":true}` resumes following.
