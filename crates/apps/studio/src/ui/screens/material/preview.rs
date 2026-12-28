@@ -30,6 +30,7 @@ use crate::ui::kit::button::{Button, Tool};
 use crate::ui::kit::field::{Combo, Number};
 use crate::ui::kit::form::Settings;
 use crate::ui::kit::icon::Icon;
+use crate::ui::kit::layout::{Area, Dock, Len, Pad, Stick};
 use crate::ui::kit::menu::{self, MenuRow};
 use crate::ui::kit::stage::{Stage, StageHit};
 use crate::ui::kit::tips::{Bound, Tip};
@@ -46,11 +47,9 @@ use crate::viewport::Gpu;
 const USERS: usize = 12;
 /// How much of the picture what is on it fills.
 pub(super) const FILL: f32 = 0.86;
-/// The least height of the picture.
-const LEAST: f32 = 80.0;
-const SUBJECT_W: f32 = 132.0;
-const RETAIL_LIGHT_W: f32 = 68.0;
-pub(super) const LIGHT_W: f32 = 84.0;
+const SUBJECT_W: f32 = size::FACT_LABEL[1];
+const RETAIL_LIGHT_W: f32 = size::VALUE_ROW_NUMBER;
+pub(super) const LIGHT_W: f32 = size::FACT_LABEL[0];
 pub(super) const INLINE_TOOLS: f32 = size::TOOL + LIGHT_W;
 /// A small picture's texels: a node's well, and a card's.
 pub(super) const SMALL: [u32; 2] = [280, 128];
@@ -326,36 +325,50 @@ impl Preview {
         let ui = cx.ui;
         self.stand(cx.app, cx.gpu);
         let hurts = words::hurts(&sheet.graph);
-        let room = if above { cx.room } else { self.head(cx, &[], true, None) };
-        if self.on == OnShape::Sphere {
-            self.subject(cx, sheet, if above { "Ball" } else { name }, room, Some(id), hurts);
-            return;
+        let mut dock = Dock::new(ui, Area::here(ui, cx.room));
+        if !above {
+            dock.top(size::PANE_TOOLS, |bar| self.head(cx, bar.width(), &[], true, None));
         }
-        let gap = size::PANE_GAP;
-        let ball_width = if above { room[0] * 0.4 } else { (room[0] - gap) * 0.5 };
-        let left = [ball_width.max(1.0), room[1]];
-        let right = [(room[0] - gap - left[0]).max(1.0), room[1]];
-        ball.follow(cx.app);
-        ball.stand(cx.app, cx.gpu);
-        ball.seconds = self.seconds;
-        ball.light = self.light;
-        ball.hurt = self.hurt;
-        still(ui, "##material-ball-view", left, || ball.subject(cx, sheet, "Ball", left, None, false));
-        ui.same_line_with_spacing(0.0, gap);
-        let subject = match self.on {
-            OnShape::Sphere => "Ball",
-            OnShape::Quad => "Flat sheet",
-            OnShape::Object(id) => cx.app.shown_tags().tag(id).map_or("Object", |t| words::leaf(&t.name)),
-        }.to_owned();
-        still(ui, "##material-model-view", right, || {
-            self.subject(cx, sheet, if above { &subject } else { name }, right, Some(id), hurts);
+        dock.fill(|area| {
+            if self.on == OnShape::Sphere {
+                self.subject(cx, sheet, if above { "Ball" } else { name }, area, Some(id), hurts);
+                return;
+            }
+            let split = if above {
+                Len::Part { share: 0.4, least: 0.0, most: f32::MAX }
+            } else {
+                Len::REST
+            };
+            let mut columns = area.columns(&[split, Len::REST], size::PANE_GAP).into_iter();
+            let left = columns.next().unwrap();
+            let right = columns.next().unwrap();
+            ball.follow(cx.app);
+            ball.stand(cx.app, cx.gpu);
+            ball.seconds = self.seconds;
+            ball.light = self.light;
+            ball.hurt = self.hurt;
+            left.draw(ui, |left| {
+                still(ui, "##material-ball-view", left.size(), || {
+                    ball.subject(cx, sheet, "Ball", Area::here(ui, left.size()), None, false);
+                });
+            });
+            let subject = match self.on {
+                OnShape::Sphere => "Ball",
+                OnShape::Quad => "Flat sheet",
+                OnShape::Object(id) => cx.app.shown_tags().tag(id).map_or("Object", |t| words::leaf(&t.name)),
+            }.to_owned();
+            right.draw(ui, |right| {
+                still(ui, "##material-model-view", right.size(), || {
+                    self.subject(cx, sheet, if above { &subject } else { name }, Area::here(ui, right.size()), Some(id), hurts);
+                });
+            });
         });
     }
 
-    fn subject(&mut self, cx: &mut Cx<'_, '_>, sheet: &Sheet, name: &str, room: [f32; 2], graph: Option<u64>, hurts: bool) {
+    fn subject(&mut self, cx: &mut Cx<'_, '_>, sheet: &Sheet, name: &str, area: Area, graph: Option<u64>, hurts: bool) {
         let stage = if graph.is_some() { "material-stage" } else { "material-ball" };
         let ui = cx.ui;
-        let corner = ui.cursor_screen_pos();
+        let room = area.size();
         let mut words = String::new();
         let mut busy = false;
         let size = texels(ui, room);
@@ -411,7 +424,7 @@ impl Preview {
             } else if !part.is_empty() {
                 label.push((part.as_str(), t::DIM));
             }
-            super::on_glass(ui, &format!("{stage}-label"), [corner[0] + space::EDGE, corner[1] + room[1] - space::EDGE - size::CHIP], None, &label);
+            super::glass_note(ui, area, Stick::BottomLeft, &format!("{stage}-label"), None, &label);
         }
         if let Some(_menu) = menu::context(ui, &format!("{stage}-options"), &hit.touch) {
             if MenuRow::new("fit", "Fit").does("Frame this preview alone").show(ui) { self.orbit = Orbit::default(); }
@@ -436,12 +449,14 @@ impl Preview {
         let seen = self.drawn.as_ref().and_then(|look| bounds.map(|b| (look.camera, b)));
         self.look(ui, &hit, room, seen);
         if picture.is_some() && self.on != OnShape::Sphere {
-            ui.set_cursor_screen_pos([corner[0] + room[0] - space::EDGE - size::TOOL, corner[1] + room[1] - space::EDGE - size::TOOL]);
-            if Tool::new("material-stage-fit", Icon::Fit, "Fit", "Frame this preview alone").key(Bound::Own("F")).show(ui) {
-                self.orbit = Orbit::default();
-            }
+            area.pad(Pad::all(space::EDGE)).stick(Stick::BottomRight, [size::TOOL; 2]).draw(ui, |room| {
+                if room.size() == [size::TOOL; 2]
+                    && Tool::new("material-stage-fit", Icon::Fit, "Fit", "Frame this preview alone").key(Bound::Own("F")).show(ui)
+                {
+                    self.orbit = Orbit::default();
+                }
+            });
         }
-        crate::ui::kit::touch::end_at(ui, [corner[0], corner[1] + room[1]]);
         if self.playing {
             crate::perf::keep_animating("material plays");
         }
@@ -454,8 +469,14 @@ impl Preview {
         disc.flat = !cx.app.lit();
         let users = disc.users(cx.app);
         let swing = disc.swing();
-        let room = self.head(cx, &users, false, swing);
-        let corner = ui.cursor_screen_pos();
+        let mut dock = Dock::new(ui, Area::here(ui, cx.room));
+        dock.top(size::PANE_TOOLS, |bar| self.head(cx, bar.width(), &users, false, swing));
+        dock.fill(|area| self.disc_stage(cx, tag, disc, area, swing));
+    }
+
+    fn disc_stage(&mut self, cx: &mut Cx<'_, '_>, tag: TagId, disc: &mut Disc, area: Area, swing: Option<f64>) {
+        let ui = cx.ui;
+        let room = area.size();
         let size = texels(ui, room);
         let moving = ui.is_mouse_down(MouseButton::Left);
         // Until it is known what it is on, a ball would only flash by.
@@ -479,7 +500,7 @@ impl Preview {
             if !words.is_empty() {
                 label.push((words.as_str(), t::DIM));
             }
-            super::on_glass(ui, "material-stage-label", [corner[0] + space::EDGE, corner[1] + room[1] - space::EDGE - size::CHIP], None, &label);
+            super::glass_note(ui, area, Stick::BottomLeft, "material-stage-label", None, &label);
         }
         if let Some(_menu) = menu::context(ui, "material-stage-options", &hit.touch) {
             if MenuRow::new("fit", "Fit").does("Frame this preview alone").show(ui) { self.orbit = Orbit::default(); }
@@ -503,7 +524,6 @@ impl Preview {
             }
         }
         self.look(ui, &hit, room, disc.camera);
-        crate::ui::kit::touch::end_at(ui, [corner[0], corner[1] + room[1]]);
         if swing.is_some() && cx.app.object_clock.runs() {
             crate::perf::keep_animating("material plays");
         }
@@ -565,16 +585,15 @@ impl Preview {
         }
     }
 
-    /// The preview's toolbar, then the room left for the picture.
-    fn head(&mut self, cx: &mut Cx<'_, '_>, users: &[(TagId, String)], ours: bool, swing: Option<f64>) -> [f32; 2] {
+    /// The tools pinned above a docked preview.
+    fn head(&mut self, cx: &mut Cx<'_, '_>, width: f32, users: &[(TagId, String)], ours: bool, swing: Option<f64>) {
         let ui = cx.ui;
-        let [w, h] = cx.room;
         let utilities = if ours {
             size::TOOL + LIGHT_W
         } else {
             2.0 * size::TOOL + RETAIL_LIGHT_W
         };
-        bar::pane_bar(ui, "material-preview-more", w, utilities, |end, _| match end {
+        bar::pane_bar(ui, "material-preview-more", width, utilities, |end, _| match end {
             bar::End::Left => self.subject_field(cx, users),
             bar::End::Right if ours => {
                 self.play_tool(ui);
@@ -595,7 +614,6 @@ impl Preview {
                 lit_by::lit_from(cx, "material-lit-from", RETAIL_LIGHT_W, Bound::None, true);
             }
         });
-        [w.max(1.0), (h - size::PANE_TOOLS).max(LEAST)]
     }
 
     /// Secondary controls in the preview's menu.
@@ -634,7 +652,6 @@ impl Preview {
                 });
             }
         }
-        [w.max(1.0), (h - (ui.cursor_screen_pos()[1] - top)).max(LEAST)]
     }
 
     /// The object's parts a graph can go on, by material.

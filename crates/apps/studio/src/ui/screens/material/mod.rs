@@ -14,6 +14,7 @@ mod words;
 
 use std::collections::BTreeMap;
 
+use dear_imgui_rs::Ui;
 use map::TagId;
 use shader_edit::graph::{Clip, Kind, Op, Template};
 
@@ -33,6 +34,7 @@ use crate::ui::kit::button::Tool;
 use crate::ui::kit::feedback::{self, Level};
 use crate::ui::kit::field::Combo;
 use crate::ui::kit::icon::Icon;
+use crate::ui::kit::layout::{Area, Pad, Stick};
 use crate::ui::kit::tips::{Bound, Tip};
 use crate::ui::kit::tokens::{self as t, size, space};
 use crate::ui::kit::touch::still;
@@ -40,12 +42,12 @@ use crate::ui::kit::{bar, pane, tabs};
 use crate::ui::shell::{Bars, Cell, Cx, Pane, Place, Screen, Status};
 
 /// Default space for Properties under a docked preview at 1440 by 900.
-const SIDE_PROPERTIES_H: f32 = 448.0;
+const SIDE_PROPERTIES_H: f32 = size::FORM_W;
 /// The upper picture strip in the authored material drawing.
 const AUTHOR_PREVIEW_H: f32 = 292.0;
 const PROBLEMS_H: f32 = 156.0;
 const STARTS_W: f32 = 120.0;
-const REACH_W: f32 = 104.0;
+const REACH_W: f32 = size::COMBO_MIN;
 
 /// What is in front.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -295,7 +297,7 @@ impl Material {
     fn disc_document(&mut self, cx: &mut Cx<'_, '_>, tag: TagId) {
         let ui = cx.ui;
         let room = cx.room;
-        let corner = ui.cursor_screen_pos();
+        let canvas = Area::here(ui, room);
         if let Some(Err(why)) = &self.disc.doc {
             let act = Some(("Open its fields", "Shows every field of the tag by its name"));
             if feedback::empty(ui, "material-closed", Icon::Warning, "This material does not open here", why, act, room) {
@@ -310,12 +312,15 @@ impl Material {
             self.form.draw(cx, &mut self.disc, tag);
             return;
         }
-        if let Err(why) = self.disc.draw_nodes(cx, room, &self.form.thumbs) {
-            feedback::empty(ui, "material-no-nodes", Icon::Warning, "Its nodes cannot be shown", &why, None, room);
-            return;
-        }
-        let at = [corner[0] + space::EDGE, corner[1] + room[1] - space::EDGE - size::TOOL];
-        on_glass(ui, "material-reads", at, Some(Level::Info), &[("To read, not to change", t::TEXT), ("Its values are in the pane beside", t::DIM)]);
+        canvas.draw(ui, |area| {
+            if let Err(why) = self.disc.draw_nodes(cx, area.size(), &self.form.thumbs) {
+                feedback::empty(ui, "material-no-nodes", Icon::Warning, "Its nodes cannot be shown", &why, None, area.size());
+                return;
+            }
+            glass_note(ui, area, Stick::BottomLeft, "material-reads", Some(Level::Info), &[
+                ("To read, not to change", t::TEXT), ("Its values are in the pane beside", t::DIM),
+            ]);
+        });
     }
 
     /// Whether a curve of the tag is open, and its pane in front the first
@@ -328,6 +333,19 @@ impl Material {
         }
         self.curve_shown = open && self.curve;
         self.curve = open;
+    }
+}
+
+/// Keep a shared glass label against the edge of a stage or graph.
+fn glass_note(ui: &Ui, area: Area, edge: Stick, id: &str, level: Option<Level>, parts: &[(&str, [f32; 4])]) {
+    // Match the shared label's natural width so its right edge can be anchored.
+    let words: f32 = parts.iter().map(|(words, _)| ui.calc_text_size(words)[0].ceil()).sum();
+    let gaps = 2.0 * space::WORD * parts.len().saturating_sub(1) as f32;
+    let lead = if level.is_some() { size::ICON + space::ICON } else { 0.0 };
+    let label = area.pad(Pad::all(space::EDGE)).stick(edge, [words + gaps + lead + 2.0 * space::EDGE, size::CHIP]);
+    if !label.is_empty() {
+        let (at, _) = label.corners();
+        on_glass(ui, id, at, level, parts);
     }
 }
 
