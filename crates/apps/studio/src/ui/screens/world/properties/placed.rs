@@ -6,13 +6,14 @@
 use std::hash::{DefaultHasher, Hash, Hasher};
 
 use dear_imgui_rs::Ui;
-use forge_doc::games::{self, GameSet};
+use forge_doc::games;
 use map::TagId;
 use scenario_edit::layout::{FieldDef, FieldType, ITEM_GROUPS, Role};
 use scenario_edit::session::FieldEdit;
 use scenario_edit::{BlockKind, Scenario, TagRef, Value};
 
 use super::{Steps, area, shown};
+use crate::app::game_setup::game_content::Listed;
 use crate::app::own_tags::{OwnAction, Use, shared_of};
 use crate::app::props as said;
 use crate::app::{Action, App, Doc, tag_api};
@@ -25,6 +26,7 @@ use crate::play::live_object;
 #[cfg(feature = "native")]
 use crate::play::pair::Request;
 use crate::theme;
+use crate::ui::appears_in::{AppearsIn, Ask, Draft, Thing};
 #[cfg(feature = "native")]
 use crate::ui::issue_marks;
 use crate::ui::kit::menu::{self, MenuRow};
@@ -204,6 +206,9 @@ struct Sheet<'a> {
     asked: Asked,
     raw: bool,
     item_find: String,
+    /// Every game type, under the kind it plays with.
+    listed: &'a [Listed],
+    appears: Draft,
 }
 
 /// The values a field picks from, each with its words.
@@ -612,42 +617,36 @@ impl Sheet<'_> {
         });
     }
 
-    /// The game types it is in a match of, as a tick each. False when its
+    /// **Appears in**: the kinds of game it is there for. False when its
     /// slots say something that is not one: they are then numbers.
     fn games(&mut self, open: &mut bool) -> bool {
         let ui = self.ui;
-        let slots = |(k, i): (BlockKind, usize)| -> Option<GameSet> {
+        let slots = |(k, i): (BlockKind, usize)| {
             let slots: Option<Vec<i16>> = SLOTS.iter().map(|name| self.scenario.get(k, i, name).ok()?.as_int()?.try_into().ok()).collect();
             games::decode(&slots?)
         };
         let Some(sets) = self.all.iter().map(|e| slots(*e)).collect::<Option<Vec<_>>>() else { return false };
-        let Some(&first) = sets.first() else { return false };
-        let differ = sets.iter().any(|s| *s != first);
-        let mut list: Vec<Flag<'_>> = games::ENGINES.iter().map(|(bit, name)| flag(*bit as u32, *name, if matches!(*bit, 1 | 9) { "Capture the Flag and Assault go together" } else { "Includes this placement in the game type" })).collect();
-        list.sort_by_key(|flag| flag.bit);
-        let before = first.engines().into_iter().fold(0u32, |bits, e| bits | 1 << e);
-        let note = if differ { DIFFER.to_owned() } else { format!("{} of {}", before.count_ones(), list.len()) };
-        form::band(ui, "placed-games-band", "Game types", &note, open);
-        let mut to = None;
-        if *open {
-            let w = ui.content_region_avail()[0];
-            let mut now = before;
-            if flags::flags(ui, "placed-games", &mut now, None, &list, w, None, None) {
-                // One of the pair takes the other with it.
-                const PAIR: u32 = 1 << 1 | 1 << 9;
-                if (now ^ before) & PAIR != 0 {
-                    now = if now & !before & PAIR != 0 { now | PAIR } else { now & !PAIR };
+        let Some(&set) = sets.first() else { return false };
+        let mut selection = DefaultHasher::new();
+        (self.app.session.world_rev(), self.all).hash(&mut selection);
+        let band = AppearsIn {
+            id: "placed-games",
+            thing: Thing::Item,
+            selection: selection.finish(),
+            set,
+            differ: sets.iter().any(|s| *s != set),
+            games: self.listed,
+        };
+        form::band(ui, "placed-games-band", "Appears in", &band.note(), open);
+        match open.then(|| band.body(ui, &mut self.appears)).flatten() {
+            Some(Ask::Set(set)) => match games::encode(set) {
+                Ok(slots) => {
+                    let edits = SLOTS.into_iter().zip(slots).map(|(name, slot)| (name, FieldEdit::Set(Value::Int(slot.into())), "game types"));
+                    self.asked.edits.extend(edits);
                 }
-                let on: Vec<i32> = games::ENGINES.iter().map(|(e, _)| *e).filter(|e| now & 1 << e != 0).collect();
-                to = Some(games::encode(GameSet::of(&on)));
-            }
-        }
-        match to {
-            Some(Ok(slots)) => {
-                let edits = SLOTS.into_iter().zip(slots).map(|(name, slot)| (name, FieldEdit::Set(Value::Int(slot.into())), "game types"));
-                self.asked.edits.extend(edits);
-            }
-            Some(Err(why)) => self.asked.say = Some(why.to_string()),
+                Err(why) => self.asked.say = Some(why.to_string()),
+            },
+            Some(Ask::Open(page)) => self.asked.actions.push(Action::OpenPage(page)),
             None => {}
         }
         true
@@ -786,6 +785,8 @@ pub(super) struct Placed {
     open: [bool; 8],
     pub(super) find: String,
     item_find: String,
+    /// Kinds of game ticked that the thing cannot be kept with yet.
+    appears: Draft,
     steps: Steps,
 }
 
@@ -793,8 +794,13 @@ impl Default for Placed {
     fn default() -> Self {
         let mut open = [true; 8];
         open[3] = false;
-        Self { open, find: String::new(), item_find: String::new(), steps: Steps::default() }
+        Self { open, find: String::new(), item_find: String::new(), appears: Draft::default(), steps: Steps::default() }
     }
+}
+
+/// Whether the open level is one the game types are played on.
+fn multiplayer(app: &App) -> bool {
+    app.session.cache_type() == Some(map::CacheType::Multiplayer)
 }
 
 impl Placed {
@@ -802,7 +808,7 @@ impl Placed {
         let all = app.session.selection();
         let mut out = super::Snapshot::default();
         let (Some(&(kind, index)), Some(scenario)) = (all.first(), app.session.scenario()) else { return out };
-        let sheet = Sheet { ui, app, scenario, all: &all, kind, index, raw: false, item_find: String::new(), asked: Asked::default() };
+        let sheet = Sheet { ui, app, scenario, all: &all, kind, index, raw: false, item_find: String::new(), listed: &[], appears: Draft::default(), asked: Asked::default() };
         let (title, note) = head(app, scenario, &all);
         out.add("Name", title);
         out.add("Kind", note);
@@ -833,12 +839,14 @@ impl Placed {
         let mut asked = Asked::default();
         let room = cx.room;
         let mut edited = false;
+        let listed = if multiplayer(cx.app) && self.open[7] { cx.app.game_types_by_kind() } else { Vec::new() };
         Area::here(ui, room).scroll(ui, "##world-properties-placed", |col| col.put(|_| {
             let app = &*cx.app;
             let Some(scenario) = app.session.scenario() else { return };
-            let mut sheet = Sheet { ui, app, scenario, all: &all, kind, index, raw: false, item_find: std::mem::take(&mut self.item_find), asked: std::mem::take(&mut asked) };
+            let mut sheet = Sheet { ui, app, scenario, all: &all, kind, index, raw: false, item_find: std::mem::take(&mut self.item_find), listed: &listed, appears: self.appears, asked: std::mem::take(&mut asked) };
             self.sheet(&mut sheet);
             self.item_find = sheet.item_find;
+            self.appears = sheet.appears;
             asked = sheet.asked;
             edited = !asked.edits.is_empty() || !asked.actions.is_empty();
             if self.find.trim().is_empty() && let [(BlockKind::NetgameFlags, index)] = all.as_slice() {
@@ -948,7 +956,7 @@ impl Placed {
         let fields = sheet.app.session.shared_fields();
         let kind = sheet.kind;
         let query = self.find.trim().to_lowercase();
-        let multiplayer = sheet.app.session.cache_type() == Some(map::CacheType::Multiplayer);
+        let multiplayer = multiplayer(sheet.app);
         let single_kind = sheet.all.iter().all(|(k, _)| *k == kind);
         let item = kind == BlockKind::NetgameEquipment && single_kind;
         let named = items::named(kind) && single_kind;
@@ -967,7 +975,7 @@ impl Placed {
                     found = true;
                 }
             }
-            if multiplayer && "game types".contains(query.as_str()) && fields.iter().any(|f| f.name == SLOTS[0]) {
+            if multiplayer && ["appears in", "game types"].iter().any(|words| words.contains(query.as_str())) && fields.iter().any(|f| f.name == SLOTS[0]) {
                 found |= sheet.games(&mut self.open[7]);
             }
             if !found {
@@ -1140,7 +1148,7 @@ mod tests {
     }
 
     #[test]
-    fn advanced_fields_start_folded_and_game_types_are_open() {
+    fn advanced_fields_start_folded_and_appears_in_is_open() {
         let placed = Placed::default();
         assert!(!placed.open[3]);
         assert!(placed.open[7]);

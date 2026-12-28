@@ -1,15 +1,19 @@
 //! Selection and placement edits in the Forge variant's right pane.
 use super::*;
 use crate::app::forge_variants::{ForgeAction, Open, Thing, target_text, things, value_from_text, value_text};
+use crate::app::game_setup::game_content::Listed;
 use crate::app::{Action, App};
+use crate::ui::appears_in::{AppearsIn, Ask, Thing as Placed};
 use crate::ui::kit::{
     self, disclosure, layout::{self, Len}, menu, row::Row, tips::{self, Tip}, words,
 };
 use dear_imgui_rs::Ui;
-use forge_doc::{BlockKind, Endpoint, Value as FieldValue, games::{ENGINES, GameSet}};
+use forge_doc::{BlockKind, Endpoint, Value as FieldValue, games::GameSet};
 use std::collections::BTreeMap;
+use std::hash::{DefaultHasher, Hash, Hasher};
 
 pub(super) fn draw(ui: &Ui, app: &mut App, st: &mut ForgeVariantUi, actions: &mut Vec<Action>, turn_degrees: f32) {
+    let listed = if app.forge_variants.open.is_some() { app.game_types_by_kind() } else { Vec::new() };
     let Some(open) = &app.forge_variants.open else { return };
     let rows = things(&open.doc);
     let world = if app.forge_mode_on() && app.session.map_name() == Some(open.map.as_str()) {
@@ -64,12 +68,12 @@ pub(super) fn draw(ui: &Ui, app: &mut App, st: &mut ForgeVariantUi, actions: &mu
             }
         }
         if !thing.removed {
-            properties(ui, st, &open.doc, thing.block, &target, actions);
+            properties(ui, st, &open.doc, thing.block, &target, &listed, actions);
         }
     } else if let Some((target, block, index, scenario)) = world {
         let title = crate::app::props::title(scenario, block, index);
         band(ui, st, "forge-picked", &title.name, &title.detail, true);
-        properties(ui, st, &open.doc, block, &target_text(target), actions);
+        properties(ui, st, &open.doc, block, &target_text(target), &listed, actions);
     }
     commit_pending(ui, app, st, actions);
     placements(ui, open, st, &rows, selected.map(|thing| thing.target), actions);
@@ -388,6 +392,7 @@ fn properties(
     doc: &forge_doc::ForgeDoc,
     block: forge_doc::BlockKind,
     target: &str,
+    listed: &[Listed],
     actions: &mut Vec<Action>,
 ) {
     use crate::app::forge_variants::{parse_target, props};
@@ -434,12 +439,14 @@ fn properties(
             }
         }
         b if OBJECT_BLOCKS.contains(&b) => {
-            if let Some(next) = game_checks(ui, state, target, now.games.unwrap_or(GameSet::ALL)) {
-                set(Property::Games((next != GameSet::ALL).then_some(next)));
+            match appears_in(ui, state, target, now.games.unwrap_or(GameSet::ALL), listed) {
+                Some(Ask::Set(next)) => set(Property::Games((next != GameSet::ALL).then_some(next))),
+                Some(Ask::Open(page)) => actions.push(Action::OpenPage(page)),
+                None => {}
             }
         }
         BlockKind::Vehicles => {
-            if band(ui, state, "forge-game-types", "Game types", "From the level", true) {
+            if band(ui, state, "forge-game-types", "Appears in", "from the level", true) {
                 words::note(ui, "Vehicle availability follows the level and the game type.", None);
             }
         }
@@ -447,37 +454,17 @@ fn properties(
     }
 }
 
-/// Draw all seven game types for an object. Item spawners use their slot fields.
-fn game_checks(ui: &Ui, state: &mut ForgeVariantUi, target: &str, games: GameSet) -> Option<GameSet> {
-    let mut enabled = games.engines();
-    let count = enabled.len();
-    let note = format!("{count} of {}", ENGINES.len());
-    if !band(ui, state, "forge-game-types", "Game types", &note, true) {
+/// **Appears in** for an object, whose set is a property of the variant. A
+/// spawner's is its four slots, in Level's Properties.
+fn appears_in(ui: &Ui, state: &mut ForgeVariantUi, target: &str, set: GameSet, listed: &[Listed]) -> Option<Ask> {
+    let mut selection = DefaultHasher::new();
+    (&state.shown, target).hash(&mut selection);
+    let id = format!("forge-prop-game-{target}");
+    let row = AppearsIn { id: &id, thing: Placed::Object, selection: selection.finish(), set, differ: false, games: listed };
+    if !band(ui, state, "forge-game-types", "Appears in", &row.note(), true) {
         return None;
     }
-    let mut changed = false;
-    layout::column(ui, |column| {
-        for engines in ENGINES.chunks(2) {
-            column.band(size::ROW, |row| {
-                layout::across(ui, row.size(), &[Len::REST; 2], space::WORD, |n, cell| {
-                    let Some(&(index, label)) = engines.get(n) else { return };
-                    let on = games.has(index);
-                    let id = format!("forge-prop-game-{target}-{index}");
-                    let hit = Row::new(&id, label).list().tick(on)
-                        .does("Press Space or click to use the piece in this game type")
-                        .off((on && count == 1).then_some("Keep at least one game type ticked"))
-                        .show_width(ui, cell.width());
-                    if hit.clicked {
-                        enabled.retain(|&engine| engine != index);
-                        if !on { enabled.push(index); }
-                        changed = true;
-                    }
-                });
-            });
-        }
-    });
-    let next = GameSet::of(&enabled);
-    (changed && !next.is_empty()).then_some(next)
+    row.body(ui, &mut state.appears)
 }
 
 /// Turn an entry a step either way: a rotation of its own.
@@ -518,7 +505,7 @@ mod tests {
     use super::*;
     use crate::app::forge_variants::{Origin, props, set_property, tests::doc};
     use crate::headless::{Headless, ONE_CONTEXT};
-    use forge_doc::{OpId, Property, TagKey};
+    use forge_doc::{OpId, Property, TagKey, games::ENGINES};
 
     #[test]
     fn placement_search_matches_the_kind_origin_and_whole_tag_path() {
@@ -546,7 +533,7 @@ mod tests {
         h.draw(|ui| {
             ui.window("Forge objects")
                 .position([20.0, 20.0], dear_imgui_rs::Condition::Always)
-                .size([360.0, 660.0], dear_imgui_rs::Condition::Always)
+                .size([360.0, 1140.0], dear_imgui_rs::Condition::Always)
                 .build(|| draw(ui, app, st, &mut actions, 15.0));
         }).unwrap();
         for action in actions {
@@ -566,7 +553,7 @@ mod tests {
     #[test]
     fn selecting_a_row_shows_seven_checks_and_the_last_game_stays_on() {
         let _context = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
-        let mut h = Headless::new([480.0, 720.0], 1.0).unwrap();
+        let mut h = Headless::new([480.0, 1200.0], 1.0).unwrap();
         let mut app = App::new();
         let mut variant = doc("Game checks");
         variant.ops.clear();

@@ -129,6 +129,9 @@ pub struct Row {
     pub about: String,
     /// The type it says it is; `None` for a script that names none we know.
     pub kind: Option<Type>,
+    /// The kind whose weapons and vehicles it plays with, one of the seven
+    /// retail ones (`rules::ir::Header::item_kind`).
+    pub items: Type,
     /// Its `on` handlers.
     pub handlers: usize,
     /// Whether it builds.
@@ -225,14 +228,40 @@ fn says(name: &str, kind: Option<Type>) -> &'static str {
     }
 }
 
-/// The type a script that does not build says it is.
-fn type_line(src: &str) -> Option<Type> {
-    src.lines().find_map(|l| Type::named(l.trim().strip_prefix("type ")?.split_whitespace().next()?))
+/// The type a script that does not build names on its `word` line, `type`
+/// or `uses`.
+fn type_line(src: &str, word: &str) -> Option<Type> {
+    src.lines().find_map(|l| {
+        let mut words = l.split_whitespace();
+        (words.next()? == word).then(|| words.next().and_then(Type::named)).flatten()
+    })
 }
 
-/// What a file's text gives a row: its presets, its about, its type, its
-/// handlers, whether it builds and why not.
-fn read(name: &str, src: &str) -> (Vec<String>, String, Option<Type>, usize, bool, String) {
+/// A game type in the list of the kind whose weapons and vehicles it plays
+/// with ([`App::game_types_by_kind`]).
+#[derive(Clone, Debug, PartialEq)]
+pub struct Listed {
+    /// The kind, as the engine index a `forge_doc::games::GameSet` holds.
+    pub engine: i32,
+    pub title: String,
+    /// "Built in", "Example", "Package <id>".
+    pub source: String,
+    /// What opens it (`Action::OpenPage`).
+    pub page: String,
+}
+
+/// What a file's text gives a row.
+struct Said {
+    presets: Vec<String>,
+    about: String,
+    kind: Option<Type>,
+    items: Type,
+    handlers: usize,
+    ok: bool,
+    checks: String,
+}
+
+fn read(name: &str, src: &str) -> Said {
     let c = rules::lang::diagnose(src);
     let presets = c.presets.iter().map(|p| p.name.clone()).collect();
     let handlers = src.lines().filter(|l| l.trim_start().starts_with("on ")).count();
@@ -241,9 +270,14 @@ fn read(name: &str, src: &str) -> (Vec<String>, String, Option<Type>, usize, boo
         (None, Some(d)) => (false, format!("line {}: {}", d.pos.line, d.message)),
         (None, None) => (false, "Does not build".to_owned()),
     };
-    let kind = c.ir.as_ref().map(|ir| ir.header.game_type).or_else(|| type_line(src));
+    let kind = c.ir.as_ref().map(|ir| ir.header.game_type).or_else(|| type_line(src, "type"));
+    // A script that does not build is listed where its lines say it goes.
+    let items = c.ir.as_ref().map_or_else(
+        || kind.filter(|ty| ty.is_retail()).or_else(|| type_line(src, "uses")).unwrap_or(Type::Slayer),
+        |ir| ir.header.item_kind(),
+    );
     let about = c.ir.as_ref().map(|ir| ir.header.about.trim().to_owned()).filter(|a| !a.is_empty());
-    (presets, about.unwrap_or_else(|| says(name, kind).to_owned()), kind, handlers, ok, checks)
+    Said { presets, about: about.unwrap_or_else(|| says(name, kind).to_owned()), kind, items, handlers, ok, checks }
 }
 
 impl App {
@@ -300,7 +334,7 @@ impl App {
                 continue;
             }
             let map_mode = MapMode::of(&e.label.to_ascii_lowercase());
-            let (presets, about, kind, handlers, ok, checks) = read(&e.label, src);
+            let Said { presets, about, kind, items, handlers, ok, checks } = read(&e.label, src);
             let origin = if label.ends_with("(example)") { Origin::Example } else { Origin::BuiltIn };
             let mut actions = vec![RowAction::Open, RowAction::Playtest];
             if map_mode.is_some() {
@@ -320,6 +354,7 @@ impl App {
                 presets,
                 about,
                 kind,
+                items,
                 handlers,
                 ok,
                 checks,
@@ -351,9 +386,17 @@ impl App {
                 let text = path.as_deref().and_then(|p| hostfs::read_to_string(p).ok());
                 // The name the file declares, else its file's.
                 let title = text.as_deref().and_then(crate::app::rules_edit::declared_name).unwrap_or_else(|| file.strip_suffix(".rules").unwrap_or(file).to_owned());
-                let (presets, about, kind, handlers, ok, checks) = match &text {
+                let Said { presets, about, kind, items: plays_as, handlers, ok, checks } = match &text {
                     Some(text) => read(&title, text),
-                    None => (Vec::new(), "Its file is not where the package says it is.".to_owned(), None, 0, false, "The source file does not read".to_owned()),
+                    None => Said {
+                        presets: Vec::new(),
+                        about: "Its file is not where the package says it is.".to_owned(),
+                        kind: None,
+                        items: Type::Slayer,
+                        handlers: 0,
+                        ok: false,
+                        checks: "The source file does not read".to_owned(),
+                    },
                 };
                 let asset = format!("item:{id}:{n}");
                 items.push(Row {
@@ -365,6 +408,7 @@ impl App {
                     presets,
                     about,
                     kind,
+                    items: plays_as,
                     handlers,
                     ok,
                     checks,
@@ -399,6 +443,28 @@ impl App {
             self.game_setup.rows = Some(self.game_content_rows());
         }
         self.game_setup.rows.as_deref().expect("just read")
+    }
+
+    /// Every game type under the kind whose weapons and vehicles it plays
+    /// with, for **Appears in** (`ui::appears_in`): the packages' first,
+    /// then the built-ins, the kind's own at their head, and the examples.
+    pub fn game_types_by_kind(&mut self) -> Vec<Listed> {
+        // A package's file that is gone has no kind to be listed under.
+        let mut rows: Vec<&Row> = self.game_content_cached().iter().filter(|r| r.kind.is_some()).collect();
+        rows.sort_by_key(|r| match r.origin {
+            Origin::Package => 0,
+            Origin::BuiltIn if r.id.strip_prefix("type:") == Some(r.items.name()) => 1,
+            Origin::BuiltIn => 2,
+            Origin::Example => 3,
+        });
+        rows.into_iter()
+            .map(|r| Listed {
+                engine: i32::from(r.items.engine()),
+                title: r.title.clone(),
+                source: r.source.clone(),
+                page: format!("game-type:{}", r.game_type),
+            })
+            .collect()
     }
 
     /// The rows Game content shows now: [`Self::game_content_cached`]
@@ -534,10 +600,32 @@ mod tests {
 
     #[test]
     fn a_script_that_does_not_build_still_says_its_type() {
-        let (_, about, kind, _, ok, checks) = read("Mine", "rules \"Mine\" 1\ntype ctf\n\non nothing_like_it {\n");
+        let Said { about, kind, items, ok, checks, .. } = read("Mine", "rules \"Mine\" 1\ntype ctf\n\non nothing_like_it {\n");
         assert!(!ok && checks.starts_with("line "), "{checks}");
-        assert_eq!(kind, Some(Type::Ctf));
+        assert_eq!((kind, items), (Some(Type::Ctf), Type::Ctf));
         assert_eq!(about, says("Mine", Some(Type::Ctf)));
+    }
+
+    #[test]
+    fn a_game_type_is_listed_under_the_kind_its_items_follow() {
+        let items = |src: &str| read("Mine", src).items;
+        assert_eq!(items("rules \"Mine\" 1\ntype ctf\nuses ctf\n"), Type::Ctf);
+        assert_eq!(items("rules \"Mine\" 1\ntype party\nuses juggernaut\n"), Type::Juggernaut);
+        assert_eq!(items("rules \"Mine\" 1\ntype party\n"), Type::Slayer);
+        // The same from the lines of one that does not build.
+        let broken = "\n\non nothing_like_it {\n";
+        assert_eq!(items(&format!("rules \"Mine\" 1\ntype party\nuses juggernaut{broken}")), Type::Juggernaut);
+        assert_eq!(items(&format!("rules \"Mine\" 1\ntype party{broken}")), Type::Slayer);
+
+        let mut app = App::new();
+        let listed = app.game_types_by_kind();
+        let of = |title: &str| listed.iter().find(|l| l.title == title).unwrap_or_else(|| panic!("{title} is listed"));
+        assert_eq!(of("King of the Hill").engine, 4);
+        assert_eq!(of("Firefight").engine, 2);
+        assert_eq!(of("Firefight").page, "game-type:Firefight (built in)");
+        assert_eq!(listed.iter().find(|l| l.engine == 2).unwrap().title, "Slayer", "a kind's own is first");
+        let known = forge_doc::games::GameSet::ALL;
+        assert!(listed.iter().all(|l| known.has(l.engine)), "each is under a row: {listed:?}");
     }
 
     /// Only game types: every row is a `.rules` file that the game type

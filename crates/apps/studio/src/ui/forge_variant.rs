@@ -3,7 +3,7 @@ mod objects;
 mod session;
 
 use crate::app::{dock, shell::Page};
-use crate::ui::{kit::{bar, feedback, icon::Icon}, screens::world::Variant, shell::{Cx, Status}};
+use crate::ui::{appears_in::Draft, kit::{bar, feedback, icon::Icon}, screens::world::Variant, shell::{Cx, Status}};
 use crate::ui::kit::layout::{Area, Pad, Stick};
 use crate::ui::kit::button::{Button, Tone};
 use crate::ui::kit::form;
@@ -54,6 +54,8 @@ pub struct ForgeVariantUi {
     query: String,
     placement_query: String,
     bands: HashMap<&'static str, bool>,
+    /// The list of **Appears in** opened over an object in every game.
+    appears: Draft,
     listed: Option<Vec<Group>>,
 }
 
