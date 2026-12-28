@@ -938,7 +938,7 @@ impl PlayUi {
         if done {
             self.play.grip_end_drag(app);
         }
-        crate::ui::kit::bar::action_group(ui, |row| {
+        crate::ui::kit::bar::action_group_spaced(ui, space::icon(), |row| {
             let undo = Button::from_label("Undo##grip", ButtonKind::Secondary)
                 .off((!self.play.grip.can_undo()).then_some("Nothing to undo"))
                 .does("Takes back the last change to the grip");
@@ -967,7 +967,7 @@ impl PlayUi {
             let teleport_tip = format!("Moves the player to the ground the camera looks at. {} puts them under the cursor", Bound::Panel(PLAYER_HERE).chord());
             let go = Button::from_label(&go_label, ButtonKind::Secondary).does("Moves the view to where the player is");
             let teleport = Button::from_label(&teleport_label, ButtonKind::Secondary).does(&teleport_tip);
-            crate::ui::kit::bar::action_group(ui, |row| {
+            crate::ui::kit::bar::action_group_spaced(ui, space::icon(), |row| {
                 if row.item(go.natural(ui), |ui| go.show(ui)) {
                     self.play.go_to_player(app);
                 }
@@ -1021,6 +1021,8 @@ impl PlayUi {
 
         // Every state draws a card, a loading line or the game's picture:
         // the World is never blank (docs/apps/studio/frame-world.md, "One World").
+        // This overlay is drawn after the caller has reserved the picture.
+        // The layout kit cannot draw at its supplied bounds and restore the cursor.
         let card = |glyph: &str, title: &str, hint: &str, cmd: Option<EmptyAction<'_>>| {
             let back = ui.cursor_screen_pos();
             ui.set_cursor_screen_pos([x, y]);
