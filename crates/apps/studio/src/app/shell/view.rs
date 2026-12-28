@@ -898,7 +898,9 @@ impl App {
         let (kind, rest) = item_key(key).ok_or_else(no_page)?;
         self.leave_home();
         match kind {
-            super::super::asset_docs::KEY => self.asset_open_key(rest).map(drop),
+            super::super::asset_docs::KEY => {
+                self.asset_open_key(rest)?;
+            }
             crate::app::films::FILM => self.open_film(std::path::Path::new(rest)),
             crate::app::films::SHOT => self.open_shot(std::path::Path::new(rest)),
             "clip" => {

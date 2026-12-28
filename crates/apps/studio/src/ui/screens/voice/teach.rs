@@ -441,7 +441,7 @@ impl Teach {
         let lead = if self.alone { 0 } else { b.real.as_ref().map_or(0, |r| r.ms + crate::app::voice_teach::GAP_MS as u64) };
         let along = ears.on(&what).then(|| app.sound_state().position_ms.saturating_sub(lead) as f32 / take.ms.max(1) as f32);
         let x = from[0] + size::ICON + space::WORD;
-        wave_in(&theme::paint(), [x, from[1]], to, &take.envelope, along, if picked { t::ON_SELECTED } else { t::SOUND });
+        wave_in(&theme::paint(), [x, from[1]], to, &take.envelope, along, if picked { t::ON_SELECTED } else { t::ink::SOUND });
         on.ring(ui, &theme::paint(), picked);
         Some(on)
     }
@@ -544,7 +544,7 @@ impl Teach {
                     text(ui, &dl, from[0] + inset, y, size::ROW, part.width() - inset, ink, &l.name);
                 }
                 2 => {
-                    let ink = if ink == t::ON_SELECTED { ink } else if l.on { t::SOUND } else { t::DIM };
+                    let ink = if ink == t::ON_SELECTED { ink } else if l.on { t::ink::SOUND } else { t::DIM };
                     wave_in(&dl, [from[0], y + 3.0], [to[0], y + size::ROW - 3.0], &l.envelope, along, ink);
                 }
                 3 => row::cell(ui, &columns[3], [x, y], w, size::ROW, ink, &long),

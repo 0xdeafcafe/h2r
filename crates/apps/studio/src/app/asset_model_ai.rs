@@ -452,7 +452,7 @@ mod tests {
         let atlas = RgbaImage::from_pixel(32, 32, Rgba([81, 103, 200, 255]));
         let glb = mesh_recipe::glb(&mesh, &atlas).unwrap();
         let path = r"mine\block";
-        let plan = app.read_mesh(path, glb.clone()).unwrap().plan.unwrap();
+        let plan = app.mesh_reading(path, glb.clone()).unwrap().plan.unwrap();
         assert_eq!(plan.model.parts.len(), 2);
         assert_eq!(plan.model.paints.len(), 2);
         assert!((plan.size[2] - 1.125).abs() < 1e-5);

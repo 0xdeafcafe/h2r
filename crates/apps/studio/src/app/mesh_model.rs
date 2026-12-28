@@ -243,7 +243,10 @@ impl App {
         let paths = have.iter().enumerate().map(|(n, m)| if there(m) { m.path.clone() } else { format!("undone\\{n}") });
         let all: Vec<(String, Arc<[u8]>)> = paths.zip(have.iter().map(|m| m.glb.clone())).chain(more.iter().cloned()).collect();
         let meshes: Vec<Mesh<'_>> = all.iter().map(|(path, glb)| Mesh { path, glb }).collect();
+        #[cfg(feature = "native")]
         let disc = self.tags_root();
+        #[cfg(not(feature = "native"))]
+        let disc = self.data_root().join("tags");
         let built = self.on_map(map, |base| Ok(onto::build_reported(base, &meshes, Some(&disc)))).map_err(bad_level)??;
         let loans = built.loaned.iter().map(|loan| (loan.2, loan)).collect();
         let models: Vec<Brought> = all.into_iter().zip(built.models).map(|((path, glb), tags)| {

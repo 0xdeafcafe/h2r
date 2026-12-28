@@ -1,7 +1,7 @@
 # The source editor
 
 Status: Built. HaloScript definition rename needs a level-wide edit.
-Code: `crates/tools/code-edit/src/lib.rs` and `crates/apps/studio/src/ui/kit/code/mod.rs` (`Editor::show`).
+Code: `crates/tools/code-edit/src/lib.rs` and `crates/apps/studio/src/ui/kit/code/editor/mod.rs` (`Editor::show`).
 Tests: `crates/tools/code-edit/src/tests.rs`.
 Switch: none.
 

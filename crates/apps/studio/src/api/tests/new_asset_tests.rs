@@ -222,11 +222,11 @@ fn asset_model_refuses_missing_or_marked_inputs_before_starting_a_writer() {
     assert!(refused(&mut api, &mut app).contains("Save block"));
     let dir = t.path("data/packages/mine/assets/block");
     std::fs::create_dir_all(&dir).unwrap();
-    let mut asset = asset_flow::Asset::new("block", asset_flow::Kind::Weapon, asset_flow::Start::Scratch).unwrap();
-    let save = |asset: &asset_flow::Asset| std::fs::write(dir.join("asset.yaml"), serde_yaml_ng::to_string(asset).unwrap()).unwrap();
+    let mut asset = ::asset_flow::Asset::new("block", ::asset_flow::Kind::Weapon, ::asset_flow::Start::Scratch).unwrap();
+    let save = |asset: &::asset_flow::Asset| std::fs::write(dir.join("asset.yaml"), serde_yaml_ng::to_string(asset).unwrap()).unwrap();
     save(&asset);
     assert!(refused(&mut api, &mut app).contains("sheet"));
-    asset.concept.sheet = Some(asset_flow::Sheet {
+    asset.concept.sheet = Some(::asset_flow::Sheet {
         picture: "assets/block/sheet.png".into(), views: Default::default(), scale: 1.0,
     });
     save(&asset);

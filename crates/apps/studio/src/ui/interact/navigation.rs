@@ -125,12 +125,12 @@ mod tests {
         links!(
             Home, GettingReady, Vr, Session, Rendering, Objects, Profiler, Devices, Guide, Games, Pose, Extract,
             Films, Strings, Fonts, Controls, Make, History, Shortcuts, NewPicture,
-            GenerateLightmaps, Training, Settings, Kit,
+            GenerateLightmaps, Training, Mocap, Settings, Kit,
         );
     }
 
     fn pages() -> impl Iterator<Item = Page> {
-        use crate::app::shell::Doc::{Campaigns, Forge, GameContent, Hud, Map, Material, Package, Playlists,
+        use crate::app::shell::Doc::{Asset, Campaigns, Forge, GameContent, Hud, Map, Material, Package, Playlists,
             Rules, Skulls, Sound, SourceAsset, Tag, Ui, Voice};
         // The same cases build the fixtures and check exhaustiveness.
         // A new document or kind of page must have a representative here.

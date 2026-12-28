@@ -476,6 +476,5 @@ mod tests {
     }
 }
 
-#[path = "code/mod.rs"]
 mod editor;
 pub(crate) use editor::{Command, Editor, Fault, FaultAction, View, end_frame, menu_edit, text_owner};
