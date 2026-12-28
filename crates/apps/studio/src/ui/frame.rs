@@ -9,7 +9,7 @@ use crate::app::graph::Address;
 use crate::app::shell::Page;
 use crate::app::{Action, App};
 use crate::theme;
-use crate::ui::kit::{bar, row::Table, tips};
+use crate::ui::kit::{bar, tips};
 use crate::viewport::Gpu;
 
 pub(crate) mod docking;
@@ -105,20 +105,15 @@ pub(in crate::ui) fn live_rows(ui: &Ui, app: &mut App, a: &Address) {
         words::muted(ui, "No live objects");
         return;
     }
-    let Some(table) = Table::data(ui, "##live-objects", 3, [0.0; 2]) else { return };
-    for name in ["Kind", "Tag", "Position"] {
-        table.column(name, None);
-    }
-    table.head(&[]);
-    for o in objects {
-        table.row(0.0);
-        table.next_cell();
-        words::body(ui, o["kind"].as_str().unwrap_or(""));
-        table.next_cell();
-        words::body(ui, o["tag"].as_str().unwrap_or(""));
-        table.next_cell();
-        let at: Vec<String> = o["position"].as_array().map(|p| p.iter().map(|n| format!("{:.1}", n.as_f64().unwrap_or(0.0))).collect()).unwrap_or_default();
-        words::body(ui, at.join(", "));
+    // The full table belongs to Running game. Carry the exact definition
+    // and select the hit, even on a later page.
+    let first = &objects[0];
+    let filter = if matches!(a, Address::Tag { .. }) { first["tag_handle"].as_str() } else { None };
+    if crate::ui::kit::button::Tool::new("live-open", crate::ui::kit::icon::Icon::Show,
+        "Show in Running game", "Open the matching objects and follow the first one in Properties")
+        .show(ui)
+    {
+        super::inspect::show_objects(app, first["address"].as_str(), filter);
     }
 }
 
@@ -428,7 +423,7 @@ mod page_tests {
         // The Engine pages, Devices and Games draw their own page, whatever the
         // dock shows or hides, and with no game paired say so.
         for link in [LinkPage::Session, LinkPage::Rendering, LinkPage::Objects, LinkPage::Profiler, LinkPage::Devices, LinkPage::Games, LinkPage::Pose, LinkPage::Extract] {
-            app.dispatch(Action::OpenPage(link.key().into()));
+            app.dispatch(Action::Go(crate::app::shell::Dest::Key(link.key().into())));
             h.capture(&mut app, 2).unwrap();
             assert_eq!(app.front_page(), Page::Link(link));
             assert!(h.scene.find(&format!("##document-tabs>###page-{}", link.key())).is_ok(), "{link:?}");

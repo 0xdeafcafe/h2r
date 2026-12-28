@@ -142,7 +142,7 @@ of `yours` in `devices.list`; left out, it is where Play goes.
 
 | Method | Does |
 |---|---|
-| `device.target {device?}` | Where Play goes, in the window too: an id, or `here` |
+| `device.target {device?,view?}` | An id or `here` sets where Play goes. With `view` set to `game` or `performance`, a device id opens that view and leaves the Play destination unchanged. The reply always reports the Play destination. |
 | `device.play {device?, what?, tag?}` | Builds, sends, starts and connects. Answers once that has begun; `runs` has how far it is |
 | `device.stop`, `device.pause {paused?}`, `device.step` | Ends the game or a run; holds it; one tick of a held one |
 | `device.debugger` | Opens the debugger on it, on the Studio computer's screen |

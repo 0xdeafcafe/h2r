@@ -94,7 +94,6 @@ pub(crate) mod toast;
 pub fn tell_back(note: &str) {
     toast::stay(note);
 }
-pub mod engine;
 pub mod problems;
 pub mod review;
 mod change_set;
@@ -865,6 +864,32 @@ impl Studio {
         }
         if app.front_page() == Page::Link(LinkPage::Guide) {
             return Context::Guide;
+        }
+        if app.front_page() == Page::Link(LinkPage::Devices) {
+            return Context::Devices;
+        }
+        if app.front_page() == Page::Link(LinkPage::Profiler) {
+            return Context::Profiler;
+        }
+        if matches!(app.front_page(), Page::Link(LinkPage::Session | LinkPage::Rendering | LinkPage::Objects)) {
+            return Context::Running;
+        }
+        if app.front_page() == Page::Link(LinkPage::Vr) {
+            use crate::app::vr_desk::View;
+            return match app.vr_desk.view {
+                View::Look => Context::VrLook,
+                View::Weapons => Context::VrWeapons,
+                View::Controls => Context::VrControls,
+                View::Speed => Context::VrSpeed,
+            };
+        }
+        if app.front_page() == Page::Link(LinkPage::Training) {
+            use crate::app::training::View;
+            return match app.training.view {
+                View::Train => Context::Training,
+                View::Playtest => Context::Playtest,
+                View::Superbounce => Context::Superbounce,
+            };
         }
         if screens::games::has_keys(app) {
             return Context::Games;

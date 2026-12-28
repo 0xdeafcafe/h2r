@@ -172,6 +172,22 @@ fn draw_list(ui: &Ui, count: usize, grown: bool, show: Option<usize>, mut draw: 
 /// Line `n` of a log. `lit` is the one a page asked for. Its paths show as
 /// file names, and its tooltip has the whole of it when it does not fit.
 pub(crate) fn line(ui: &Ui, id: &str, n: usize, pick: &mut Pick, time: &str, words: &str, ink: [f32; 4], lit: bool) {
+    draw_row(ui, id, n, pick, time, words, ink, lit);
+}
+
+/// As line, with a Copy command on the clicked row or its selected range.
+pub(crate) fn copy_row(ui: &Ui, id: &str, n: usize, pick: &mut Pick, time: &str, words: &str, ink: [f32; 4], lit: bool) -> bool {
+    let on = draw_row(ui, id, n, pick, time, words, ink, lit);
+    let Some(_menu) = super::menu::context(ui, &format!("{id}-context-{n}"), &on) else { return false };
+    if !pick.has(n) {
+        *pick = Pick { anchor: Some(n), end: n, dragging: false };
+    }
+    super::menu::MenuRow::new("log-copy-range", "Copy")
+        .does("Copies the selected lines with their times")
+        .key(super::tips::Bound::Own("Cmd+C")).show(ui)
+}
+
+fn draw_row(ui: &Ui, id: &str, n: usize, pick: &mut Pick, time: &str, words: &str, ink: [f32; 4], lit: bool) -> Touch {
     let w = ui.content_region_avail()[0].max(TIME);
     let on = past_tab(ui, || touch(ui, &format!("##{id}-{n}"), [w, LINE], &Tip::new(if words.is_empty() { "An empty line" } else { words }, "")));
     pick.touch(ui, &on, n);
@@ -193,6 +209,7 @@ pub(crate) fn line(ui: &Ui, id: &str, n: usize, pick: &mut Pick, time: &str, wor
         tips::withdraw();
     }
     on.ring(ui, &dl, false);
+    on
 }
 
 /// Each absolute path in `text` as its file name: a line reads

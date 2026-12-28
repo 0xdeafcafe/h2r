@@ -156,6 +156,14 @@ fn of(sends: &mut Sends, slot: Slot) -> &mut String {
     }
 }
 
+/// The same sources as Details, without editable paths or signing information.
+pub(super) fn defaults(ui: &Ui, mut sends: Sends, root: Option<&Path>) {
+    for s in &SOURCES {
+        let state = source_chip(s.slot, of(&mut sends, s.slot), root);
+        crate::ui::kit::row::facts::kv(ui, s.name, &state.words);
+    }
+}
+
 /// The rows of what goes to a device of `kind`.
 pub(super) fn rows(ui: &Ui, kind: Kind, sends: &mut Sends, root: Option<&Path>, dialogs: bool) {
     let external = kind.apple() && sends.external;

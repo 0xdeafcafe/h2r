@@ -723,7 +723,23 @@ pub(crate) fn sort_by(sorted: &mut Option<(usize, bool)>, by: usize) {
     };
 }
 
-pub(super) fn cell(ui: &Ui, c: &Column<'_>, [x, y]: [f32; 2], w: f32, h: f32, ink: [f32; 4], words: &str) {
+/// A two-sided comparison uses a fixed centre and one scale for the table.
+/// An absent result leaves a blank cell. A measured zero still has a rule.
+pub(crate) fn difference(at: [f32; 2], width: f32, delta: Option<f64>, maximum: f64, ink: [f32; 4]) {
+    let Some(value) = delta.filter(|v| v.is_finite()) else { return };
+    let dl = theme::paint();
+    let x = at[0] + width * 0.5;
+    let y = at[1] + size::row() * 0.5;
+    let span = (width * 0.5 - space::icon()).max(0.0);
+    let extent = if maximum > 0.0 { (value / maximum).clamp(-1.0, 1.0) as f32 * span } else { 0.0 };
+    if extent != 0.0 {
+        let colour = if ink == t::ON_SELECTED { ink } else if extent > 0.0 { t::GOLD } else { t::OK };
+        fill(&dl, [x + extent.min(0.0), y - 4.0], [x + extent.max(0.0), y + 4.0], colour);
+    }
+    fill(&dl, [x, y - 7.0], [x + 1.0, y + 7.0], ink);
+}
+
+pub(crate) fn cell(ui: &Ui, c: &Column<'_>, [x, y]: [f32; 2], w: f32, h: f32, ink: [f32; 4], words: &str) {
     let room = w - 2.0 * space::edge();
     let ink = if c.right && ink == t::TEXT { t::DIM } else { ink };
     let shown = crate::ui::kit::words::fit(ui, words, room);

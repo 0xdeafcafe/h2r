@@ -19,10 +19,9 @@
 //!   touches the game.
 use std::path::{Path, PathBuf};
 
-use vr_grip::reason;
-use agent_proto::{RpcError, method};
-use vr_grip::{VrGripDoc, VrGripReply, VrGripResetParams, VrGripSetParams};
+use agent_proto::{RpcError, method, sim::SessionKind};
 use serde_json::Value;
+use vr_grip::{VrGripDoc, VrGripReply, VrGripResetParams, VrGripSetParams, reason};
 
 use super::Play;
 use super::link::Purpose;
@@ -64,12 +63,50 @@ struct Sent {
     id: u64,
     change: Change,
     retried: bool,
+    target: Target,
+}
+
+/// A grip belongs to one load, even if the next level has the same name.
+pub(super) struct Target {
     stamp: Stamp,
+    map: String,
+    epoch: u64,
 }
 
 struct Change {
     weapon: String,
     contact: Option<[f32; 3]>,
+    /// Only edits from Hold can confirm a position in Hold.
+    desk_revision: Option<u64>,
+}
+
+impl Target {
+    pub(super) fn new(play: &Play, app: &App) -> Option<Self> {
+        Some(Self {
+            stamp: app.pairing.resolver.stamp()?,
+            map: play.map()?.to_owned(),
+            epoch: play.edits.epoch?,
+        })
+    }
+
+    pub(super) fn current(&self, play: &Play, app: &App) -> bool {
+        app.pairing.resolver.admits(self.stamp)
+            && play.is_paired()
+            && play.game_load().is_none()
+            && play.edits.epoch == Some(self.epoch)
+            && play.map().is_some_and(|map| map.eq_ignore_ascii_case(&self.map))
+    }
+}
+
+impl Sent {
+    fn matches(&self, reply: &VrGripReply, base: Option<u64>) -> bool {
+        self.target.map.eq_ignore_ascii_case(&reply.map)
+            && self.change.weapon.eq_ignore_ascii_case(&reply.weapon)
+            && match self.change.contact {
+                Some(at) => at == reply.contact && reply.generation > base.unwrap_or(0),
+                None => reply.stock && reply.generation >= base.unwrap_or(0),
+            }
+    }
 }
 
 /// The inspector's state.
@@ -86,6 +123,8 @@ pub struct State {
     generation: Option<u64>,
     sent: Option<Sent>,
     queued: Option<Change>,
+    /// The latest Hold request acknowledged in full by this game.
+    accepted: Option<(Target, Change)>,
     /// The newest value asked for (sent or queued; `Some(None)` a reset), so a
     /// release that changes nothing sends nothing.
     requested: Option<Option<[f32; 3]>>,
@@ -164,6 +203,46 @@ pub fn default_source() -> Option<PathBuf> {
 }
 
 impl Play {
+    /// The solo game accepted this exact right-hand contact. The answer
+    /// says nothing about the other points, roll or a frame being drawn.
+    pub fn vr_grip_confirmed(&self, app: &App) -> bool {
+        let Some((target, change)) = &self.grip.accepted else { return false };
+        let Some(docs) = app.vr_desk.hold.docs() else { return false };
+        change.desk_revision == Some(app.vr_desk.grip_revision)
+            && change.weapon.eq_ignore_ascii_case(&docs.grip.weapon)
+            && change.contact == Some(docs.grip.grip.p)
+            && target.current(self, app)
+            && self.grip_preview_blocked(app).is_none()
+            && !app.vr_desk.fitting.moving
+    }
+
+    /// A right-hand edit reported by vr.fit was applied by the game itself.
+    pub(super) fn grip_fitted(&mut self, app: &App, target: Target, edit: &agent_proto_vr::VrFitEdit) {
+        if self.grip.sent.is_none() {
+            self.grip.accepted = Some((target, Change {
+                weapon: edit.weapon.clone(),
+                contact: Some(edit.at),
+                desk_revision: Some(app.vr_desk.grip_revision),
+            }));
+        }
+    }
+
+    /// A disconnected link may never return a pending call. In particular
+    /// the first drag in the next session must not queue behind it.
+    pub(super) fn grip_follow(&mut self, app: &App) {
+        if self.grip.sent.as_ref().is_some_and(|sent| !sent.target.current(self, app)) {
+            self.grip.sent = None;
+            self.grip.queued = None;
+            self.grip.outcome = Outcome::Refused("The game or level changed".into());
+        }
+        if self.grip.accepted.is_some() && !self.vr_grip_confirmed(app) {
+            self.grip.accepted = None;
+        }
+        if !self.is_paired() {
+            self.grip.generation = None;
+        }
+    }
+
     /// Reads a `vr-grip` file into the inspector.
     pub fn grip_open(&mut self, path: &Path) -> Result<(), String> {
         if self.grip.sent.is_some() {
@@ -206,6 +285,8 @@ impl Play {
             return Some("View mode: grant the edit lease first (game.edit)".into());
         }
         self.session_refusal(app)
+            .or_else(|| (self.session != Some(SessionKind::Local)).then(|| "Grip edits need a solo game".into()))
+            .or_else(|| (self.game_load().is_some() || self.edits.epoch.is_none()).then(|| "Waiting for the level to load".into()))
             .or_else(|| self.require_method(method::VR_GRIP_SET).err())
             .or_else(|| self.require_method(method::VR_GRIP_RESET).err())
             .or_else(|| {
@@ -303,6 +384,7 @@ impl Play {
     /// Sends `value` (a reset for `None`), or queues it behind the call in
     /// flight. Nothing leaves in View.
     fn grip_send(&mut self, app: &mut App, value: Option<[f32; 3]>) {
+        self.grip.accepted = None;
         if let Some(why) = self.grip_blocked(app) {
             self.grip.queued = None;
             self.grip.outcome = Outcome::Local(why);
@@ -310,13 +392,23 @@ impl Play {
         }
         let Some(weapon) = self.grip.weapon().map(str::to_owned) else { return };
         self.grip.requested = Some(value);
-        self.grip_enqueue(app, Change { weapon, contact: value });
+        self.grip_enqueue(app, Change { weapon, contact: value, desk_revision: None });
     }
 
     /// Preview only the authored contact. The live inspector's draft,
     /// source file and undo stack stay independent.
     pub fn grip_preview(&mut self, app: &App, doc: &VrGripDoc) {
+        self.preview_contact(app, doc, None);
+    }
+
+    pub(super) fn grip_desk_preview(&mut self, app: &App, doc: &VrGripDoc) {
+        self.preview_contact(app, doc, Some(app.vr_desk.grip_revision));
+    }
+
+    fn preview_contact(&mut self, app: &App, doc: &VrGripDoc, desk_revision: Option<u64>) {
+        self.grip.accepted = None;
         if let Some(why) = self.grip_preview_blocked(app).or_else(|| doc.check().err()) {
+            self.grip.queued = None;
             self.grip.outcome = Outcome::Refused(why);
             return;
         }
@@ -324,6 +416,7 @@ impl Play {
         self.grip_enqueue(app, Change {
             weapon: doc.weapon.clone(),
             contact: Some(doc.grip.p),
+            desk_revision,
         });
     }
 
@@ -336,12 +429,8 @@ impl Play {
     }
 
     fn grip_call(&mut self, app: &App, change: Change, retried: bool) {
-        let (Some(map), Some(stamp)) = (
-            self.map().map(str::to_owned),
-            app.pairing.resolver.stamp(),
-        ) else {
-            return;
-        };
+        let Some(target) = Target::new(self, app) else { return };
+        let map = target.map.clone();
         let base = self.grip.generation;
         let weapon = change.weapon.clone();
         let (name, params) = match change.contact {
@@ -372,7 +461,7 @@ impl Play {
             id,
             change,
             retried,
-            stamp,
+            target,
         });
         self.grip.outcome = Outcome::Sent;
         self.call(name, params, Purpose::Grip(id));
@@ -383,7 +472,7 @@ impl Play {
         let Some(sent) = self.grip.sent.take_if(|s| s.id == id) else {
             return;
         };
-        if !app.pairing.resolver.admits(sent.stamp) {
+        if !sent.target.current(self, app) {
             // The session ended or became another: what was queued was for the old one.
             self.grip.queued = None;
             self.grip.outcome = Outcome::Refused("the game session changed".into());
@@ -391,7 +480,7 @@ impl Play {
         }
         match result {
             Ok(reply) => match serde_json::from_value::<VrGripReply>(reply) {
-                Ok(reply) => {
+                Ok(reply) if sent.matches(&reply, self.grip.generation) => {
                     self.grip.generation = Some(reply.generation);
                     self.grip.outcome = Outcome::Applied(reply.generation);
                     if let Some(next) = self.grip.queued.take() {
@@ -400,7 +489,13 @@ impl Play {
                         } else {
                             self.grip_call(app, next, false);
                         }
+                    } else if sent.change.desk_revision.is_some() {
+                        self.grip.accepted = Some((sent.target, sent.change));
                     }
+                }
+                Ok(_) => {
+                    self.grip.queued = None;
+                    self.grip.outcome = Outcome::Refused("The game answered for a different grip".into());
                 }
                 Err(e) => {
                     self.grip.queued = None;
@@ -420,6 +515,11 @@ impl Play {
                 ) {
                     // Another writer moved the generation: adopt it and send the newest value once more.
                     self.grip.generation = Some(current);
+                    if let Some(why) = self.grip_preview_blocked(app) {
+                        self.grip.queued = None;
+                        self.grip.outcome = Outcome::Local(why);
+                        return;
+                    }
                     let newest = self.grip.queued.take().unwrap_or(sent.change);
                     self.grip_call(app, newest, true);
                     return;

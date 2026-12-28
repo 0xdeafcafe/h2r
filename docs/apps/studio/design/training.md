@@ -8,18 +8,18 @@ Tests: `sim_bench::clanker`, `app::training`, `app::playtest_ask`, `app::playtes
 Switch: none.
 
 ```text
- pause stop new | watch v  keep | compare  put in a game v   [Training|Playtest|Superbounce]
+ pause stop new | watch v  keep | test match  put in a game v  undo   [Training|Playtest|Superbounce]
 +------------+------------------------------------------------+------------------+
 | Runs       | i Step 13 of 40: 21 of 96 rounds played, 2 ... | Setup | Numbers  |
 |  Lockout 2 | ============                                   |  What is played  |
 |  Midship   |  [Reward|Wins]       Step 12: +0.31, 3 beat it |   Maps, type     |
-| Clankers   |   0.4|               .  .  __.--*              |  Who plays       |
+| Kept bots  |   0.4|               .  .  __.--*              |  Who plays       |
 |  Rusty     |   0.0|---.--*--*--.-'---------------- Even     |   Learns, side   |
 |            |  -0.2| *--'   .                                |  What is rewarded|
 |            |  Step  Reward  Either way  Won  Tries that ... |   Winning  1.00  |
 |            |   12   +0.31      0.09     64 %      3 of 7    |   Deaths  -0.25  |
 +------------+------------------------------------------------+------------------+
-| Compare    Rusty  against  Heroic   12 rounds a map   Play them                |
+| Test match   Step 12  against  Rusty   Play   Lockout, both sides              |
 +--------------------------------------------------------------------------------+
 ```
 
@@ -59,8 +59,9 @@ one read back from disk goes on as it would have.
 
 ## Setup
 
-What the next run is asked to be. The run in hand keeps what it was started
-with. A value that is not what a new run starts with has a mark that puts it
+Setup is for the next run. Opening a run leaves this draft alone.
+Runs lists the original maps, rules and rewards below the kept bots, with
+a level picture when the library has one. A value that is not what a new run starts with has a mark that puts it
 back.
 
 | Part | Holds |
@@ -82,8 +83,11 @@ so Juggernaut is not offered (Limits).
 | Stop | X | Ends the run at its last finished step |
 | New run | N | Starts another |
 | Watch a round | W | A round of the step in the World |
-| Keep this clanker | K | Saves the step's numbers under a name |
-| Compare | C | The pane of two against each other |
+| Keep this bot | K, Return | Focus Name in Numbers, then keep the selected step under that name |
+| Test match | C | Put the selected step in the first slot |
+| Play or stop a test | B | Start the chosen match or stop its rounds |
+| Undo | Y | Restore the previous Setup or move a newly kept bot aside |
+| | Up, Down | Pick the adjacent row in the sorted table |
 | Put in a game | G | Seats the clanker picked in the game that is running |
 | | Left, Right, Home, End | Along the steps |
 | | Escape | The newest step, followed again |
@@ -100,8 +104,14 @@ the lowest priority, at most four at once.
 The plot is the reward of the clanker as each step began, with how far either
 way it may be off as a band, and the step's tries as dots. **Wins** draws how
 many rounds in 100 it won. **Numbers** has what the step's clanker plays by
-beside what the run began with, and what it did beside its rival;
-**Train on from here** sets the next run up to start from it.
+beside what the run began with. The start of step table describes its
+earlier rounds. **Train on from here** starts the next setup with the
+updated numbers. Drag across the plot or select a table row to pin a step.
+A step's menu offers Test, Keep and Watch a round.
+
+Names in Numbers belong to one run and step. Keeping always takes the
+updated numbers. Undo moves its folder to a hidden `.undone-` name
+in the same directory and preserves the files.
 
 ## Watching a round
 
@@ -133,10 +143,19 @@ film.
 
 ## Two against each other
 
-Any two of the game's bots and the clankers kept, on the maps of Setup, from
-both sides, 12 seeds a map unless told otherwise. It says who won, by how much
-and how far off that may be, and what each did a round. It waits for a game as
-a run does, and does not go on while a run trains.
+Drag a step or a kept bot into either slot in **Test match**, or choose it
+from the slot. With more than six choices, search by name, move with
+the arrows and press Return or **Choose**. A double click also chooses.
+Choosing a bot leaves the match stopped until **Play**.
+A step plays with its resulting numbers and the skill of
+the original learner. The match takes maps, rules and reward weights from
+that run. Two kept or built-in bots use Setup. Each seed plays from both
+sides, with 12 seeds per map by default.
+
+Pause training to test. The match waits while a local game is active.
+It keeps both players, settings and seeds with the result as the selection
+changes. A lead needs a reward difference greater than its uncertainty.
+The rounds in Numbers are recordings from the step's best try.
 
 ## In a game
 
@@ -177,7 +196,7 @@ two weeks may be tidied away with the rest of the cache
 ## Calls
 
 `train.setup`, `start`, `pause`, `stop`, `resume`, `status`, `step`, `runs`,
-`open`, `watch`, `save`, `models`, `compare` and `play` work on the same state
+`open`, `watch`, `save`, `undo`, `models`, `compare` and `play` work on the same state
 as the page ([agent-api-extensions.md](../agent-api/agent-api-extensions.md#clanker-training)).
 `playtest.*` and `playtest.simulation` do so for the other two views.
 

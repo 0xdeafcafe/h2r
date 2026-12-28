@@ -1,6 +1,6 @@
 # Studio World and the Engine bench
 
-Status: Partly built. The viewport draws the level and shows the paired game. The Engine bench reads the game’s render and timing data.
+Status: Partly built. The viewport draws the level and shows the paired game. Running game shows the paired game’s render passes and timings.
 Code: `crates/apps/studio/src/viewport/level.rs`, `crates/apps/studio/src/play/engine.rs`, `crates/apps/studio/src/app/dock.rs` (`Panel::closable`), `crates/apps/studio/src/ui/play/recovery.rs`.
 Switch: [Switches](../../runtime/switches.md).
 
@@ -322,8 +322,9 @@ and terrain, is a design: [blockout.md](blockout.md).
 
 ## The game (Engine bench)
 
-`play/engine.rs` holds the paired game's answers. The Rendering part of
-the running game screen shows the pass tree and timings.
+`play/engine.rs` holds what the paired game answered and
+[Running game](design/running-game.md) shows it in `ui/screens/running/`.
+Objects has a compact list of pass groups. Rendering shows the full tree.
 
 | Rows | Read from the game | Shown |
 |---|---|---|
@@ -331,7 +332,9 @@ the running game screen shows the pass tree and timings.
 | Perf | `profile.capture {ticks: 30}` | `frame`, `busy`, then each phase (`cpu`, `submit`, `gpu-wait`, `render`, ...) as mean, p95 and max ms |
 
 The game supplies the numbers through `render.passes` and `profile.capture`.
-The agent API's switches wait for the link's next frame.
+The agent API's switches wait for the link's next frame. Timing lists
+the phases in the capture. Memory shows process usage, data arrays and
+GPU memory.
 
 ## Engine pages
 

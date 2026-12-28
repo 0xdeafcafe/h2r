@@ -6,7 +6,7 @@ use std::rc::Rc;
 use dear_imgui_rs::{Key, MouseButton, Ui};
 use perf_recording::bars::Laid;
 use perf_recording::costs::{Beside, Kind, Lane};
-use perf_recording::{Recording, Spread};
+use perf_recording::Recording;
 
 use super::{ms, words_row};
 use crate::app::profiler::{Jump, Told, View};
@@ -16,17 +16,13 @@ use crate::ui::kit::chart::{self, Bar, Chart, Rule};
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::menu::{self, MenuRow};
 use crate::ui::kit::timeline::{Clip, Clock, Hit, Item, Span, Timeline, Track};
-use crate::ui::kit::tips::Bound;
+use crate::ui::kit::tips::{Bound, Tip};
 use crate::ui::kit::tokens::{self as t, ink, size, space};
 use crate::ui::kit::{bar, feedback, row, tabs, touch};
 use crate::ui::shell::Cx;
 
 const STRIP_H: f32 = 112.0;
 const GPU_H: f32 = 48.0;
-/// The most of the page a picked frame's threads take.
-const THREADS: f32 = 0.45;
-/// The least the costs keep.
-const COSTS_H: f32 = 120.0;
 
 const KINDS: [(&str, &str); 6] = [
     ("Threads", "The parts of the frame, by the thread that runs them"),
@@ -78,23 +74,8 @@ fn strip(r: &Recording, told: &Rc<Told>) -> Strip {
 /// A recording in one line.
 fn facts(told: &Told) -> String {
     let Some(s) = &told.spread else { return String::new() };
-    let was = |f: fn(&Spread) -> f64| told.was.as_ref().map(|w| format!(" (was {})", ms(f(w)))).unwrap_or_default();
-    let over = match told.over {
-        0 => format!("none under {} fps", told.key.line.fps()),
-        n => format!("{n} of {} under {} fps", s.frames, told.key.line.fps()),
-    };
-    format!(
-        "{:.0} fps    mean {} ms{}    middle {}{}    1 in 100 over {}{}    longest {}{}    {over}",
-        s.fps(),
-        ms(s.mean),
-        was(|s| s.mean),
-        ms(s.p50),
-        was(|s| s.p50),
-        ms(s.p99),
-        was(|s| s.p99),
-        ms(s.max),
-        was(|s| s.max),
-    )
+    let change = told.was.as_ref().map(|before| format!("    {:+.2} ms", s.mean - before.mean)).unwrap_or_default();
+    format!("{:.0} fps    Mean {} ms{change}    {} over {} ms    Longest {} ms", s.fps(), ms(s.mean), told.over, ms(told.key.line.ms()), ms(s.max))
 }
 
 /// The picked frame's bars as the timeline draws them. Times go to it in
@@ -178,14 +159,15 @@ impl Frames {
         let told = cx.app.profiler.told();
         self.make(cx.app, &told);
         words_row(ui, &facts(&told), t::TEXT, w);
-        self.strips(cx, &told, w);
+        self.strips(cx, &told, w, h);
         let laid = self.picked.as_ref().and_then(|p| p.laid.as_ref()).is_some();
         if laid {
             let left = y + h - ui.cursor_screen_pos()[1];
             self.threads(cx, w, left);
         }
-        let at = ui.cursor_screen_pos();
-        self.costs(cx, &told, [w, (y + h - at[1]).max(1.0)]);
+        if !laid && cx.app.profiler.picked.is_none() {
+            words_row(ui, "Pick a frame to see where its time went.", t::DIM, w);
+        }
         touch::end_at(ui, [x, y + h]);
     }
 
@@ -208,11 +190,22 @@ impl Frames {
             // One the live frames have run past stays as it was, so that
             // what is under it does too.
             let before = self.picked.take().filter(|p| p.number == number).and_then(|p| p.laid);
-            self.picked = Some(Picked { of: told.clone(), number, laid: r.laid(number).or(before) });
+            let laid = r.laid(number).map(|mut timeline| {
+                for clip in timeline.rows.iter_mut().flat_map(|row| &mut row.bars) {
+                    let name = super::side::legible(&clip.name);
+                    clip.does = format!("{} · {:.2} ms · {}", clip.name, clip.ms, clip.does);
+                    clip.name = name;
+                }
+                timeline
+            }).or(before);
+            self.picked = Some(Picked { of: told.clone(), number, laid });
         }
     }
 
-    fn strips(&mut self, cx: &mut Cx<'_, '_>, told: &Told, w: f32) {
+    fn strips(&mut self, cx: &mut Cx<'_, '_>, told: &Told, w: f32, height: f32) {
+        let has_pick = cx.app.profiler.picked.is_some();
+        let strip_h = (height * if has_pick { 0.29 } else { 0.49 }).clamp(54.0, STRIP_H * 2.4);
+        let gpu_h = (height * 0.16).clamp(30.0, GPU_H * 1.8);
         let ui = cx.ui;
         let [x, y] = ui.cursor_screen_pos();
         let Some(strip) = &self.strip else { return };
@@ -231,20 +224,22 @@ impl Frames {
             colour: ink::PICTURE,
             picks: true,
         };
-        let hit = chart.show(ui, [w - 2.0 * space::EDGE, STRIP_H], cx.app.profiler.picked);
-        if let Some(n) = hit.picked {
+        let hit = chart.show(ui, [w - 2.0 * space::EDGE, strip_h], cx.app.profiler.picked);
+        chart.picked_time(ui, &hit, cx.app.profiler.picked);
+        if let Some(n) = hit.picked.filter(|_| ui.is_mouse_down(MouseButton::Left)) {
             cx.app.profiler.pick(Some(n));
         }
-        touch::end_at(ui, [x, y + STRIP_H + space::ICON]);
+        touch::end_at(ui, [x, y + strip_h + space::ICON]);
 
         let words = match (&told.gpu, cx.app.profiler.showing().and_then(|r| r.no_gpu.as_deref())) {
-            (Some(s), _) => format!("On the GPU: mean {} ms, longest {}. Its frames have numbers of their own, so none can be put under a frame above", ms(s.mean), ms(s.max)),
+            (Some(s), _) => format!("GPU · {} frames, counted separately    Mean {} ms    Longest {} ms", s.frames, ms(s.mean), ms(s.max)),
             (None, Some(why)) => format!("No GPU times: {}", crate::plain::told(why)),
             (None, None) => "No frame has been timed on the GPU yet".to_owned(),
         };
         words_row(ui, &words, t::LABEL, w);
-        // It stands with nothing in it too: the first frame the GPU times
-        // moves nothing.
+        if strip.gpu.is_empty() {
+            return;
+        }
         let [x, y] = ui.cursor_screen_pos();
         ui.set_cursor_screen_pos([x + space::EDGE, y]);
         let chart = Chart {
@@ -257,19 +252,24 @@ impl Frames {
             colour: ink::PARTICLE,
             picks: false,
         };
-        chart.show(ui, [w - 2.0 * space::EDGE, GPU_H], None);
-        touch::end_at(ui, [x, y + GPU_H + space::ICON]);
+        chart.show(ui, [w - 2.0 * space::EDGE, gpu_h], None);
+        touch::end_at(ui, [x, y + gpu_h + space::ICON]);
     }
 
     /// The picked frame, by thread.
     fn threads(&mut self, cx: &mut Cx<'_, '_>, w: f32, left: f32) {
         let ui = cx.ui;
         let Some((number, laid)) = self.picked.as_ref().and_then(|p| Some((p.number, p.laid.as_ref()?))) else { return };
-        let how = if laid.placed { "Each bar is where it ran." } else { "The game says how long each part took, not when: the bars of a thread stand end to end." };
-        words_row(ui, &format!("Frame {number}. {how}"), t::LABEL, w);
+        let how = if laid.placed { "Each bar is where it ran." } else { "Durations run end to end. Systems include their calls." };
+        let picked = self.span.picked.iter().find_map(|item| match item {
+            Item::Clip(id) => bar_of(laid, *id),
+            _ => None,
+        });
+        let heading = picked.map_or_else(|| format!("Frame {number} · {how}"), |clip| format!("{} · {:.2} ms   {how}", clip.name, clip.ms));
+        words_row(ui, &heading, t::LABEL, w);
         let tracks = tracks(laid);
         let whole = size::RULER + tracks.len() as f32 * size::TRACK + 2.0;
-        let room = [w, whole.min(left * THREADS).min(left - COSTS_H).max(size::RULER + size::TRACK)];
+        let room = [w, whole.min(left - size::BAND).max(size::RULER + size::TRACK)];
         let timeline = Timeline {
             id: "profiler-threads",
             length: (laid.length / 1000.0) as f32,
@@ -288,7 +288,7 @@ impl Frames {
             // Nothing in it moves: a picked bar is said in the Frame pane,
             // and one opened goes to what it was given.
             if let Hit::Open(Item::Clip(id)) = hit {
-                to = bar_of(laid, id).and_then(|b| b.given.iter().find(|(k, _)| crate::app::profiler::an_object(k))).map(|(_, word)| word.clone());
+                to = bar_of(laid, id).and_then(|b| b.given.iter().find(|(k, w)| crate::app::profiler::object_argument(k, w))).map(|(_, word)| word.clone());
             }
         }
         if let Some(object) = to {
@@ -297,7 +297,9 @@ impl Frames {
         touch::end_at(ui, [x, y + room[1]]);
     }
 
-    fn costs(&mut self, cx: &mut Cx<'_, '_>, told: &Told, [w, h]: [f32; 2]) {
+    pub(super) fn costs(&mut self, cx: &mut Cx<'_, '_>) {
+        let [w, h] = cx.room;
+        let told = cx.app.profiler.told();
         let ui = cx.ui;
         let [x, y] = ui.cursor_screen_pos();
         bar::ground(ui, w, size::TOOLBAR);
@@ -316,36 +318,48 @@ impl Frames {
             return;
         }
         let against = told.key.against.is_some();
-        let all = [("Name", 0.0), ("Of", 104.0), ("A frame, ms", 88.0), ("Longest", 72.0), ("Was", 72.0), ("Change", 72.0)];
+        let bars = against && w >= 560.0;
+        let of = if w >= 650.0 { 92.0 } else { 48.0 };
+        let all = [("Name", 0.0), ("Of", of), ("Mean, ms", 76.0), ("Longest", 68.0), ("Was", 60.0), ("Change", 68.0), ("Difference, ms", (w * 0.19).min(186.0))];
         let columns: Vec<row::Column<'_>> =
-            all.iter().take(if against { 6 } else { 4 }).enumerate().map(|(n, (title, width))| row::Column { title, width: *width, right: n > 1 }).collect();
+            all.iter().take(if bars { 7 } else if against { 6 } else { 4 }).enumerate().map(|(n, (title, width))| row::Column { title, width: *width, right: n > 1 }).collect();
         if let Some(by) = row::table_head(ui, "profiler-costs", &columns, self.sorted) {
             self.sorted = Some((by, self.sorted != Some((by, true))));
         }
         let mut rows: Vec<&Beside> = told.costs.iter().collect();
+        let maximum = rows.iter().filter_map(|b| b.change()).map(f64::abs).fold(0.0, f64::max);
         order(&mut rows, self.sorted.filter(|(n, _)| *n < columns.len()));
         touch::scroll(ui, "##profiler-cost-rows", [w, (room[1] - size::BAND).max(1.0)], || {
             for b in rows {
-                self.cost_row(cx, b, &columns);
+                self.cost_row(cx, b, &columns, maximum);
             }
         });
     }
 
-    fn cost_row(&mut self, cx: &mut Cx<'_, '_>, b: &Beside, columns: &[row::Column<'_>]) {
+    fn cost_row(&mut self, cx: &mut Cx<'_, '_>, b: &Beside, columns: &[row::Column<'_>], maximum: f64) {
         let ui = cx.ui;
         let c = &b.cost;
-        let dash = |v: Option<f64>| v.map_or_else(|| "-".to_owned(), ms);
-        let change = b.change().map_or_else(|| "-".to_owned(), |v| if v >= 0.0 { format!("+{}", ms(v)) } else { format!("-{}", ms(-v)) });
-        let name = if c.waits { format!("{} (waits)", c.name) } else { c.name.clone() };
+        let dash = |v: Option<f64>| v.map_or_else(String::new, ms);
+        let change = b.change().map_or_else(String::new, |v| if v >= 0.0 { format!("+{}", ms(v)) } else { format!("-{}", ms(-v)) });
+        let label = super::side::legible(&c.name);
+        let name = if c.waits { format!("{label} (waits)") } else { label };
         let cells = [name, c.of.clone(), ms(c.mean), dash(c.worst), dash(b.was), change];
         let cells: Vec<&str> = cells.iter().take(columns.len()).map(String::as_str).collect();
         let id = format!("profiler-cost-{}-{}", c.name, c.of);
         let mine = (c.name.clone(), c.of.clone());
-        let on = row::table_row(ui, &id, columns, &cells, self.cost.as_ref() == Some(&mine), cx.focused, None);
+        let tip = Tip::new(cells[0], "Double-click for the longest frame. Shift F10 opens actions.").note(&c.name);
+        let on = row::drawn_row(ui, &id, &tip, columns, self.cost.as_ref() == Some(&mine), cx.focused, |n, at, width, colour| {
+            if n == 6 {
+                row::difference(at, width, b.change(), maximum, colour);
+            } else {
+                row::cell(ui, &columns[n], at, width, size::row(), colour, cells[n]);
+            }
+        });
+        interact::copy_row(ui, &cells);
         if on.clicked {
             self.cost = Some(mine);
         }
-        if on.hovered && ui.is_mouse_double_clicked(MouseButton::Left)
+        if ((on.hovered && ui.is_mouse_double_clicked(MouseButton::Left)) || (on.focused && ui.is_key_pressed(Key::Enter)))
             && let Some(n) = c.worst_at
         {
             cx.app.profiler.pick(Some(n));

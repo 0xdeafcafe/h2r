@@ -34,7 +34,7 @@ impl SharedPane for Inspect {
 
 /// A world.object id includes the kind. Prefer the game's own row and
 /// consult the mirror for a pick outside the current page or filter.
-fn picked_object(app: &App, rest: &str) -> Option<String> {
+pub(in crate::ui) fn picked_object(app: &App, rest: &str) -> Option<String> {
     use agent_proto::{Kind, ObjectId};
     use crate::app::places;
     let handle = rest.strip_prefix("object/")?;
@@ -52,6 +52,7 @@ fn picked_object(app: &App, rest: &str) -> Option<String> {
     }
     let object = sample.objects.iter().find(|o| o.id == key)?;
     let kind = match object.kind {
+        0 if object.body <= 0.0 => Kind::Body,
         0 => Kind::Actor,
         1 => Kind::Vehicle,
         7 => Kind::Machine,

@@ -1201,11 +1201,12 @@ themselves while a game is played on the machine: `state` is then `held` and
 | `train.start` | Starts a run of it, as a job at the lowest priority. `REFUSED` while another trains |
 | `train.pause`, `train.resume`, `train.stop` | Stops the rounds and keeps those that ended; goes on from them; ends the run at its last finished step |
 | `train.status` | `{state, why, run, name, step, steps, of, rounds: {done, of}, rounds_an_hour, curve: [{step, reward, within, win}], moved, compare, watching}` |
-| `train.step {step?, show?}` | A finished step: the clanker as it began, each try with its numbers and what it came to, the clanker it left, and the rounds to watch. `show` looks at it on the page |
+| `train.step {step?, show?}` | A finished step: the clanker as it began, each try with its numbers and what it came to, the clanker it left, and the rounds to watch. `show` selects it and brings Numbers and Test match forward on Training |
 | `train.runs`, `train.open {run}` | The runs on this machine, and one opened as it was left. `last` is the newest |
 | `train.watch {step?, round?, play?, at?, speed?, kill?, close?}` | A round in the World: opened, played, held, gone to a second or to the `next` or `last` kill, closed |
 | `train.save {name, step?}`, `train.models` | Keeps a step's clanker under `models/`, and lists those kept |
-| `train.compare {a?, b?, rounds?, stop?}` | Two clankers against each other on the maps of the setup, or how that is going |
+| `train.undo` | Undoes the last Keep or Setup change. A kept bot’s folder moves aside |
+| `train.compare {a?, b?, rounds?, stop?}` | A player can be a skill, a kept bot ID or `step:20` for the bot after step 20. A step uses the open run’s settings. Other pairs use Setup. Each seed plays both sides. With no arguments this returns status and the frozen players, run, setup, seeds and result |
 | `train.play {clanker, count?, team?}` | Seats a kept clanker in the paired game, by its `bots.add` |
 
 `rewards` is `{reward: weight}` from -10 to 10 and changes only those named.

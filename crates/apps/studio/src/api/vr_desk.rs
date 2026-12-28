@@ -104,15 +104,15 @@ const METHODS: [MethodDef; 17] = [
     ),
     def(
         m::VR_SETTING,
-        "Set one of the game's own Video settings (vr.editor.graphics lists them) as a step of Undo. The game keeps it. REFUSED for a key it does not list",
+        "Set one of the game's Video settings (vr.editor.graphics lists them) as a step of Undo. The game keeps it. REFUSED for VR Resolution, which scales the centre, or for a key it does not list",
         r#"{"key":"string","value":"boolean|number"}"#,
         r#"{"asked":"boolean"}"#,
         r#"{"key":"vr.snap","value":true}"#,
     ),
     def(
         m::VR_UNDO,
-        "Take back the page's last edit, or with `redo` make it again. The step's name. REFUSED when there is none",
-        r#"{"redo?":"boolean"}"#,
+        "Take back the page's last edit, or with `redo` make it again. With `measurement` undo the last keep, rename or delete on Speed. Measurement edits have no redo. REFUSED when there is no such step",
+        r#"{"redo?":"boolean","measurement?":"boolean"}"#,
         r#"{"step":"string"}"#,
         "{}",
     ),
@@ -550,6 +550,9 @@ fn held(name: &str, changed: bool, docs: &Docs, names: &[String]) -> Value {
 
 fn setting(app: &mut App, p: &P) -> Reply {
     let key = p.str("key")?;
+    if crate::app::vr_desk::fixed_setting(key) {
+        return Err(refused(crate::app::vr_desk::FIXED_RESOLUTION));
+    }
     let value = p.get("value").filter(|v| v.is_boolean() || v.is_number()).cloned().ok_or_else(|| invalid("value is true, false or a number"))?;
     let row: Row = app.vr_desk.settings.iter().find(|r| r.key == key).cloned().ok_or_else(|| {
         refused(if app.vr_desk.settings.is_empty() { "the settings are the running game's, and there is none".to_owned() } else { format!("{key} is not a Video setting") })
@@ -590,7 +593,7 @@ fn run(app: &mut App, method: &str, p: &P) -> Reply {
         }
         m::VR_RENAME => {
             let name = p.str("name")?;
-            app.vr_desk.frames.runs.rename(p.str("run")?, name).map_err(refused)?;
+            app.vr_desk.frames.rename(p.str("run")?, name).map_err(refused)?;
             Ok(json!({"name": name.trim()}))
         }
         m::VR_DELETE => {
@@ -604,6 +607,15 @@ fn run(app: &mut App, method: &str, p: &P) -> Reply {
         m::VR_SETTING => setting(app, p),
         m::VR_UNDO => {
             let redo = flag(p, "redo")?.unwrap_or(false);
+            if flag(p, "measurement")?.unwrap_or(false) {
+                if redo {
+                    return Err(invalid("Measurement edits have no redo"));
+                }
+                let frames = &mut app.vr_desk.frames;
+                let step = frames.undo_name().ok_or_else(|| refused("No measurement edit to undo"))?;
+                frames.undo_measurement().map_err(refused)?;
+                return Ok(json!({"step": step}));
+            }
             let step = app.vr_desk.step(!redo).ok_or_else(|| refused(if redo { "nothing to redo" } else { "nothing to undo" }))?;
             Ok(json!({"step": step}))
         }
@@ -670,6 +682,27 @@ pub(super) mod tests {
     }
 
     #[test]
+    fn the_resolution_row_scales_the_readout_but_never_becomes_an_edit() {
+        let (_t, mut app, mut api) = set("vr-resolution");
+        let mut row = app.vr_desk.settings[0].clone();
+        row.key = "graphics.vr_resolution".into();
+        row.value = json!(100);
+        app.vr_desk.settings_are(&[row.clone()]);
+        let ppd = app.vr_desk.centre_ppd().unwrap();
+        assert!((ppd - 14.4).abs() < 1e-4);
+        row.value = json!(125);
+        app.vr_desk.settings_are(&[row.clone()]);
+        assert_eq!(app.vr_desk.centre_ppd(), Some(18.0));
+        app.vr_desk.edit_setting("Resolution", &row.key, row.value, json!(50));
+        for method in [m::VR_SETTING, m::VR_EDITOR_GRAPHICS] {
+            let err = api.call(&mut app, method, json!({"key": row.key, "value": 50})).unwrap_err();
+            assert_eq!(err.code, code::REFUSED);
+            assert_eq!(err.message, crate::app::vr_desk::FIXED_RESOLUTION);
+        }
+        assert!(!app.vr_desk.can_undo() && app.vr_desk.take_asks().is_empty());
+    }
+
+    #[test]
     fn show_changes_nothing_when_any_of_it_is_wrong() {
         let (_t, mut app, mut api) = set("vr-show");
         for bad in [
@@ -690,6 +723,21 @@ pub(super) mod tests {
         assert_eq!((&v["from"], &v["moves"]), (&json!("original"), &json!("reload")));
         assert_eq!(api.call(&mut app, m::VR_SHOW, json!({"frame": 99})).unwrap_err().code, code::REFUSED);
         assert_eq!(api.call(&mut app, m::VR_SHOW, json!({"weapon": "smg", "point": "eyepiece"})).unwrap_err().code, code::REFUSED);
+    }
+
+    #[test]
+    fn undo_measurement_restores_the_picked_run_and_frame() {
+        let (_t, mut app, mut api) = set("vr-undo-run");
+        let pick = json!({"view":"speed","run":"1","frame":10});
+        api.call(&mut app, m::VR_SHOW, pick).unwrap();
+        api.call(&mut app, m::VR_DELETE, json!({"run":"1"})).unwrap();
+        assert!(app.vr_desk.frames.runs.entry("1").is_none());
+        let undo = json!({"measurement":true});
+        api.call(&mut app, m::VR_UNDO, undo.clone()).unwrap();
+        let state = api.call(&mut app, m::VR_STATUS, json!({})).unwrap();
+        assert_eq!(state["frames"]["shown"], "1");
+        assert_eq!(state["frames"]["frame"], 10);
+        assert_eq!(api.call(&mut app, m::VR_UNDO, undo).unwrap_err().code, code::REFUSED);
     }
 
     #[test]

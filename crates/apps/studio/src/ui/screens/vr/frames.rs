@@ -1,12 +1,14 @@
-//! The eye frames: how far apart the pictures came, where the picked one's
-//! time went, what each part takes, and the panes of the late ones, the
-//! stream's pacing and the measurements kept.
+//! The interval between successive pictures and each picture's own journey.
+//! All selections use the stream row number. The frame number identifies the
+//! render record, which can have a different numbering sequence.
+
+mod late;
 
 use std::rc::Rc;
 use std::time::Instant;
 
-use agent_proto_vr::{VrHop, VrLane, VrLate, VrSpan, VrStreamMeasureParams};
-use dear_imgui_rs::{Key, Ui};
+use agent_proto_vr::{VrFrameRow, VrHop, VrLane, VrSeenAt, VrSpan, VrStreamMeasureParams, VrWhy};
+use dear_imgui_rs::{Key, TableColumnWidth, Ui};
 use workspace::vr_tuning::Pacing;
 
 use super::{Does, Num, buttons, ms, note, part, run, words_row};
@@ -14,47 +16,38 @@ use crate::app::App;
 use crate::app::films::date_line;
 use crate::app::vr_desk::View;
 use crate::app::vr_desk::dials::Group;
-use crate::app::vr_desk::frames::{Beside, Entry, Head, Run, SMOOTH_SAYS, Shown, Told, beside};
+use crate::app::vr_desk::frames::{Entry, Head, Run, SMOOTH_SAYS, Shown, Told};
 use crate::ui::kit::button::Button;
 use crate::ui::kit::chart::{self, Bar, Chart, Rule};
 use crate::ui::kit::feedback::Level;
 use crate::ui::kit::field::{Combo, TextField};
-use crate::ui::kit::rename::Draft;
 use crate::ui::kit::form::Property;
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::menu::{self, MenuRow};
-use crate::ui::kit::timeline::{Clip, Clock, Span, Timeline, Track};
-use crate::ui::kit::tips::{Bound, Tip};
+use crate::ui::kit::rename::Draft;
+use crate::ui::kit::timeline::{Clip, Clock, Hit, Item, Span, Timeline, Track};
+use crate::ui::kit::tips::{self, Bound, Tip};
 use crate::ui::kit::tokens::{self as t, ink, size, space};
-use crate::ui::kit::{feedback, live, row, touch};
+use crate::ui::kit::{feedback, live, row, touch, words};
 use crate::ui::shell::Cx;
 
-const STRIP_H: f32 = 112.0;
-/// The strip's top, in refreshes: most gaps are one or two.
-const TOP: f32 = 4.0;
-
-/// The gaps between pictures, made again when the frames change.
 struct Strip {
     of: Rc<Told>,
     bars: Vec<Bar>,
 }
 
-/// The picked frame's parts by lane.
-struct Picked {
-    of: Rc<Told>,
-    n: u64,
-    words: String,
-    spans: Vec<VrSpan>,
-}
-
+#[derive(Default)]
 pub(super) struct Frames {
     strip: Option<Strip>,
-    picked: Option<Picked>,
+    step: Option<chart::Step>,
+    picked: Option<u64>,
     span: Span,
-    /// The measurement being renamed and its new name; whether the field has
-    /// had the keyboard yet.
+    stage: Option<Item>,
     rename: Option<Draft<String>>,
+    late: late::Table,
     open: Open,
+    /// Bring Highest rate (true) or Edge detail (false) into view in Comfort.
+    pub(super) focus: Option<bool>,
 }
 
 struct Open {
@@ -63,9 +56,9 @@ struct Open {
     edges: bool,
 }
 
-impl Default for Frames {
+impl Default for Open {
     fn default() -> Self {
-        Self { strip: None, picked: None, span: Span::default(), rename: None, open: Open { pacing: true, stand_in: true, edges: true } }
+        Self { pacing: true, stand_in: false, edges: true }
     }
 }
 
@@ -80,88 +73,156 @@ fn colour(lane: VrLane) -> [f32; 4] {
 
 /// A bar for each picture seen after another: how long after it.
 fn bars(run: &Run, told: &Told) -> Vec<Bar> {
-    let mut before: Option<(u64, f64)> = None;
+    let mut before = None;
+    let mut late = told.judged.late.iter().peekable();
     let mut lost = false;
     let mut out = Vec::new();
     for (i, r) in run.rows.iter().enumerate() {
         lost |= i > 0 && run.rows[i - 1].n + 1 != r.n;
         let Some(at) = told.judged.at.time(r) else { continue };
-        if let Some((_, was)) = before.replace((r.n, at)) {
+        if let Some(was) = before.replace(at) {
             // The time over rows nobody read is not a picture's.
-            let value = if lost { 0.0 } else { (at - was) as f32 };
-            out.push(Bar { id: r.n, value, marked: told.judged.late_at(r.n).is_some(), gap: lost });
+            let value = if lost || at < was { f32::NAN } else { (at - was) as f32 };
+            let marked = late.next_if(|l| l.n == r.n).is_some();
+            out.push(Bar { id: r.n, value, marked, gap: lost });
         }
         lost = false;
     }
     out
 }
 
-/// The frames in one line.
-fn facts(told: &Told, was: Option<&Told>) -> String {
-    let judged = &told.judged;
-    let before = |of: &dyn Fn(&Told) -> Option<String>| was.and_then(of).map(|w| format!(" (was {w})")).unwrap_or_default();
-    let fps = |t: &Told| t.fps.map(|v| format!("{v:.1}"));
-    let photon = |t: &Told| t.photon.map(|[a, _]| ms(Some(a)));
-    let mut out = format!("{} pictures a second{}", fps(told).unwrap_or_else(|| "-".into()), before(&fps));
-    let said = if told.refresh_said { "" } else { ", taken for 72: the client did not say" };
-    out += &format!("    panel {:.0} Hz{said}", told.refresh_hz);
-    out += &match judged.missed() {
-        0 => "    none late".to_owned(),
-        n => format!("    {n} of {} refreshes had no new picture", judged.refreshes),
+/// A stand-in's panel and network are simulated. A client without a panel
+/// timestamp may still report arrival at the headset or departure from the Mac.
+fn source(told: &Told) -> String {
+    let at = match told.judged.at {
+        VrSeenAt::Panel => "Panel",
+        VrSeenAt::Headset => "Headset arrival",
+        VrSeenAt::Socket => "Mac send time",
     };
-    if let Some([middle, most]) = told.photon {
-        out += &format!("    head to panel {} ms{}, 95 in 100 under {}", ms(Some(middle)), before(&photon), ms(Some(most)));
-    }
-    out
+    let who = if told.stand_in { "Stand-in · " } else { "" };
+    let assumed = if told.refresh_said { "" } else { " assumed" };
+    format!("{who}{at} · {:.0} Hz{assumed}", told.refresh_hz)
 }
 
-/// Whose the late pictures were.
-fn by_lane(told: &Told) -> String {
-    let mut out: Vec<String> = VrLane::ALL
-        .into_iter()
-        .filter_map(|lane| Some((lane, told.judged.missed_by(lane))).filter(|(_, n)| *n > 0))
-        .map(|(lane, n)| format!("{} {n}", lane.name()))
-        .collect();
-    let known: u32 = VrLane::ALL.into_iter().map(|l| told.judged.missed_by(l)).sum();
-    if let Some(rest) = told.judged.missed().checked_sub(known).filter(|n| *n > 0) {
-        out.push(format!("not known {rest}"));
+fn selected(row: &VrFrameRow, gap: Option<f32>, told: &Told) -> String {
+    let gap = gap.map_or_else(|| "Gap unavailable".into(), |g| format!("Gap {} ms", ms(Some(g))));
+    let travel = match row.displayed {
+        Some(end) => format!("Mac to panel {} ms", ms(Some(end))),
+        None => "Panel time unavailable".into(),
+    };
+    let reason = match told.judged.late_at(row.n) {
+        Some(late) => {
+            let why = match late.why {
+                VrWhy::Held { hop, ms: took, .. } => format!("{} took {} ms", hop.name(), ms(Some(took))),
+                _ => late.why.words(),
+            };
+            let repeats = if late.missed == 1 { "1 repeat".into() } else { format!("{} repeats", late.missed) };
+            format!("{repeats} · {why}")
+        }
+        None => row.end.map_or("No headset report", |e| e.words()).to_owned(),
+    };
+    let bytes = if row.bytes == 0 { String::new() } else { format!(" · {} KB", row.bytes / 1000) };
+    let rate = row.rate_mbps.map(|r| format!(" · {r} Mbit/s")).unwrap_or_default();
+    format!("Frame {} · {gap} · {travel} · {reason}{bytes}{rate}", row.frame)
+}
+
+fn medians(told: &Told) -> [Option<f32>; 5] {
+    let [game, encoder, network, headset] = told.lanes;
+    [told.photon.map(|p| p[0]), game, encoder, network, headset]
+}
+
+/// Each lane is the median of frame totals, not a sum of the hop medians.
+/// The panel reading is taken on the headset's clock alone.
+fn comparison(cx: &mut Cx<'_, '_>, run: &Run, told: &Told, was: Option<&Told>) {
+    let ui = cx.ui;
+    let frames = &cx.app.vr_desk.frames;
+    let current = match frames.shown {
+        Shown::Kept(_) => &run.head.name[..],
+        Shown::Live if frames.held() => "Held stream",
+        Shown::Live => "Live stream",
+    };
+    let saved = frames.against.as_ref().and_then(|id| frames.runs.entry(id));
+    let Some(table) = row::Table::data(ui, "##vr-comparison", 8, [0.0; 2]) else { return };
+    table.column("Medians (ms)", Some(TableColumnWidth::Stretch(2.4)));
+    for name in ["Refreshes", "Repeated", "Latency", "Game", "Encoder", "Network", "Headset"] {
+        table.column(name, Some(TableColumnWidth::Stretch(1.0)));
     }
-    out.join(", ")
+    table.head(&[1, 2, 3, 4, 5, 6, 7]);
+    let mut inspect = None;
+    for (name, sample, other) in std::iter::once((current, told, None)).chain(
+        saved.zip(was).map(|(e, t)| (e.head.name.as_str(), t, Some(e)))
+    ) {
+        table.row(size::row());
+        table.next_cell();
+        let origin = source(sample);
+        if let Some(e) = other {
+            let from = if sample.stand_in { "Stand-in" } else if sample.judged.at == VrSeenAt::Socket { "Mac" } else { "" };
+            let shown = if from.is_empty() || name.starts_with(from) { name.to_owned() } else { format!("{from} · {name}") };
+            let assumed = if sample.refresh_said { shown } else { format!("{:.0} Hz assumed · {shown}", sample.refresh_hz) };
+            let label = words::fit(ui, &assumed, ui.content_region_avail()[0]);
+            let tip = Tip::new(name, "Inspect this saved measurement").note(&origin);
+            if table.pick(&format!("{label}##vr-compare-saved"), &tip, false, size::row()) {
+                inspect = Some(e.id.clone());
+            }
+        } else {
+            words::body(ui, words::fit(ui, name, ui.content_region_avail()[0]));
+            tips::last(ui, &Tip::new(name, &origin));
+        }
+        let has_pictures = sample.judged.pictures > 0;
+        table.next_cell();
+        if has_pictures {
+            row::cell_right(ui, &sample.judged.refreshes.to_string());
+        }
+        table.next_cell();
+        if has_pictures {
+            let missed = sample.judged.missed();
+            row::cell_right_coloured(ui, &missed.to_string(), if missed > 0 { t::GOLD } else { t::TEXT });
+        }
+        let stages = ["Head motion to panel", "Drawing both eyes", "Waiting and encoding", "Sending and transit", "Decoding and waiting for the panel"];
+        for (reading, name) in medians(sample).into_iter().zip(stages) {
+            table.next_cell();
+            let text = ms(reading);
+            row::cell_right(ui, &text);
+            let detail = reading.map_or_else(|| "Not reported".to_owned(), |_| format!("Median {text} ms"));
+            tips::last(ui, &Tip::new(name, &detail).note(&origin));
+        }
+    }
+    if let Some(id) = inspect {
+        show(cx, Shown::Kept(id));
+    }
+}
+
+fn clip_names(spans: &[VrSpan]) -> Vec<String> {
+    spans.iter().map(|s| format!("{} · {} ms", s.hop.name(), ms(Some(s.ms())))).collect()
 }
 
 /// The parts of a frame as the timeline draws them, a track for each lane.
 /// Times go to it in seconds.
-fn tracks(spans: &[VrSpan]) -> Vec<Track<'static>> {
-    let of = |lane: VrLane| {
-        let clips = spans.iter().filter(|s| s.hop.lane() == lane && s.ms() > 0.0).map(|s| Clip {
+fn tracks<'a>(spans: &[VrSpan], labels: &'a [String], totals: &'a [String; 4]) -> Vec<Track<'a>> {
+    let of = |(lane, note): (VrLane, &'a String)| {
+        let clips = spans.iter().zip(labels).filter(|(s, _)| s.hop.lane() == lane && s.ms() > 0.0).map(|(s, name)| Clip {
             id: s.hop as u32 + 1,
             from: s.from / 1000.0,
             to: s.to / 1000.0,
-            name: s.hop.name(),
+            name,
             does: s.hop.does(),
             colour: colour(lane),
             ..Clip::default()
         });
-        Track { id: lane as u32 + 1, name: lane.name(), does: "What it did with the frame", clips: clips.collect(), ..Track::default() }
+        Track { id: lane as u32 + 1, name: lane.name(), note, does: "Time spent in this stage. Open its menu to locate a related setting", clips: clips.collect(), ..Track::default() }
     };
-    VrLane::ALL.into_iter().map(of).collect()
-}
-
-/// `b` less what it was, with its sign.
-fn change(b: &Beside) -> String {
-    let Some(by) = b.ms.zip(b.was).map(|(a, b)| a - b) else { return "-".into() };
-    format!("{}{}", if by >= 0.0 { "+" } else { "-" }, ms(Some(by.abs())))
+    VrLane::ALL.into_iter().zip(totals).map(of).collect()
 }
 
 /// What a kept measurement was, for its tooltip.
 fn about(head: &Head) -> String {
-    let mut out = if head.stand_in { "The game's stand-in took the frames".to_owned() } else { "A headset took the frames".to_owned() };
+    let mut out = if head.stand_in { "Measured with a stand-in".to_owned() } else { "Measured with a headset".to_owned() };
     if let Some(hz) = head.refresh_hz {
         out += &format!(" at {hz:.0} Hz");
     }
     if let Some(of) = head.of {
-        out += if of.still { ", its head moved as a recording was" } else { "" };
-        out += &format!(", pretending {:.0} ms on the way and {:.0} ms in the decoder", of.link_ms, of.decode_ms);
+        out += if of.still { ", using recorded motion" } else { "" };
+        out += &format!(", simulating {:.0} ms in transit and {:.0} ms in the decoder", of.link_ms, of.decode_ms);
     }
     if head.ended > 0 {
         out += &format!(", {}", date_line(head.ended));
@@ -170,119 +231,124 @@ fn about(head: &Head) -> String {
 }
 
 impl Frames {
-    /// The keys that go along the strip.
-    pub(super) fn steps(&mut self, ui: &Ui, app: &mut App) {
-        let Some(strip) = &self.strip else { return };
-        let keys = [(Key::LeftArrow, chart::Step::By(-1)), (Key::RightArrow, chart::Step::By(1)), (Key::Home, chart::Step::First), (Key::End, chart::Step::Last)];
-        for (key, step) in keys {
-            if ui.is_key_pressed(key)
-                && let Some(n) = chart::stepped(&strip.bars, app.vr_desk.frames.picked, step)
-            {
-                app.vr_desk.frames.pick(Some(n));
-            }
-        }
+    /// Apply a document key once, after the chart has had its own focused keys.
+    pub(super) fn steps(&mut self, ui: &Ui, _app: &mut App) {
+        use chart::Step::{By, First, Last};
+        let keys = [(Key::LeftArrow, By(-1)), (Key::RightArrow, By(1)), (Key::Home, First), (Key::End, Last)];
+        self.step = keys.into_iter().find_map(|(key, step)| ui.is_key_pressed(key).then_some(step));
     }
 
     pub(super) fn draw(&mut self, cx: &mut Cx<'_, '_>) {
-        let (ui, [w, h]) = (cx.ui, cx.room);
-        let [x, y] = ui.cursor_screen_pos();
+        let (ui, room) = (cx.ui, cx.room);
+        let step = self.step.take();
         let run = match cx.app.vr_desk.frames.showing() {
             Ok(run) => run,
             Err(why) => {
-                feedback::empty(ui, "vr-frames-unread", Icon::Warning, "The measurement cannot be read", &why, None, cx.room);
+                feedback::empty(ui, "vr-frames-unread", Icon::Warning, "The measurement cannot be read", &crate::plain::told(&why), None, room);
                 return;
             }
         };
         if run.rows.is_empty() {
             self.strip = None;
+            self.picked = None;
             let frames = &cx.app.vr_desk.frames;
             let hint = match (&frames.trouble, frames.paired()) {
-                (Some(why), _) => why.clone(),
-                (None, false) => "They come from a running VR test, or from a measurement kept here".into(),
+                (Some(why), _) => crate::plain::told(why),
+                (None, false) => "Start a VR test or open a saved measurement".into(),
                 (None, true) if frames.measuring() => "The stand-in is starting".into(),
-                (None, true) => "They come while a headset takes the stream. M measures without one".into(),
+                (None, true) => "Connect a headset or measure with the stand-in".into(),
             };
-            feedback::empty(ui, "vr-no-frames", Icon::Measure, "No eye frames yet", &hint, None, cx.room);
+            feedback::empty(ui, "vr-no-frames", Icon::Measure, "No eye frames yet", &hint, None, room);
             return;
         }
         let told = cx.app.vr_desk.frames.told();
         let was = cx.app.vr_desk.frames.was();
-        self.make(cx.app, &run, &told);
-        let verdict = told.verdict();
-        let on = touch::aside(ui, || touch::touch(ui, "##vr-smooth", [w, size::BAND], &Tip::new("Is it smooth", SMOOTH_SAYS)));
-        ui.set_cursor_screen_pos(on.min);
-        words_row(ui, &verdict.line, t::TEXT, w);
-        if !verdict.change.is_empty() {
-            words_row(ui, &verdict.change, t::TEXT, w);
+        if self.strip.as_ref().is_none_or(|s| !Rc::ptr_eq(&s.of, &told)) {
+            self.strip = Some(Strip { of: Rc::clone(&told), bars: bars(&run, &told) });
+            self.picked = None;
         }
-        words_row(ui, &facts(&told, was.as_deref()), t::LABEL, w);
-        self.strip(cx, &told, w);
-        self.frame(cx, w);
-        let at = ui.cursor_screen_pos();
-        hops(cx, &told, was.as_deref(), [w, (y + h - at[1]).max(1.0)]);
-        touch::end_at(ui, [x, y + h]);
-    }
-
-    /// Make what is drawn of the frames, if it is not of `told` already.
-    fn make(&mut self, app: &App, run: &Run, told: &Rc<Told>) {
-        if self.strip.as_ref().is_none_or(|s| !Rc::ptr_eq(&s.of, told)) {
-            self.strip = Some(Strip { of: Rc::clone(told), bars: bars(run, told) });
-        }
-        let picked = app.vr_desk.frames.picked;
-        let Some(row) = picked.and_then(|n| run.row(n)) else {
-            // One the live frames have run past stays as it was, so that
-            // what is under it does too.
-            if self.picked.as_ref().map(|p| p.n) != picked {
-                self.picked = None;
+        let fixed = 5.0 * size::BAND + size::RULER + 4.0 * size::TRACK + 2.0 * size::row() + 16.0;
+        let height = (room[1] - fixed).clamp(100.0, 248.0);
+        let mut document = || {
+            let w = ui.content_region_avail()[0];
+            let verdict = told.verdict();
+            let colour = match verdict.smooth {
+                Some(true) => t::OK,
+                Some(false) => t::GOLD,
+                None => t::TEXT,
+            };
+            let tip = Tip::new(&verdict.line, SMOOTH_SAYS).note(&verdict.change);
+            let on = touch::aside(ui, || touch::touch(ui, "##vr-smooth", [w, size::BAND], &tip));
+            ui.set_cursor_screen_pos(on.min);
+            words_row(ui, &verdict.line, colour, w);
+            let fps = told.fps.map(|v| format!(" · {v:.1} pictures/s")).unwrap_or_default();
+            let facts = format!("Picture gaps · {}{fps}", source(&told));
+            words_row(ui, &facts, t::LABEL, w);
+            self.strip(cx, &told, [w, height], step);
+            self.frame(cx, &run, &told, w);
+            if !verdict.change.is_empty() {
+                live::note(ui, "vr-stage-advice", &[(Level::Info, verdict.change)]);
             }
-            return;
+            comparison(cx, &run, &told, was.as_deref());
         };
-        if self.picked.as_ref().is_some_and(|p| p.n == row.n && Rc::ptr_eq(&p.of, told)) {
-            return;
+        if room[1] < fixed + height {
+            touch::scroll(ui, "##vr-timing", room, document);
+        } else {
+            document();
         }
-        if self.picked.as_ref().is_none_or(|p| p.n != row.n) {
-            self.span.fit();
-            self.span.picked.clear();
-        }
-        let why = match told.judged.late_at(row.n) {
-            Some(late) => format!("Late by {}. {}", refreshes(late.missed), late.why.words()),
-            None => row.end.map_or("Sent, and not reported on", |e| e.words()).to_owned(),
-        };
-        let rate = row.rate_mbps.map(|r| format!(", {r} Mbit/s")).unwrap_or_default();
-        let kind = if row.key { "a whole picture, " } else { "" };
-        let words = format!("Frame {}. {why}    {kind}{} KB{rate}", row.frame, row.bytes / 1000);
-        self.picked = Some(Picked { of: Rc::clone(told), n: row.n, words, spans: row.spans() });
     }
 
-    fn strip(&mut self, cx: &mut Cx<'_, '_>, told: &Told, w: f32) {
+    fn strip(&self, cx: &mut Cx<'_, '_>, told: &Told, [w, h]: [f32; 2], step: Option<chart::Step>) {
         let ui = cx.ui;
         let Some(strip) = &self.strip else { return };
         let refresh = told.refresh_ms();
-        let first = format!("a refresh, {} ms", ms(Some(refresh)));
-        // A bar over one and a half refreshes is late (`agent_proto_vr::judged`).
-        let rules = [Rule { at: refresh * 1.5, name: "late" }, Rule { at: refresh, name: &first }];
+        let normal = format!("{} ms · refresh", ms(Some(refresh)));
+        let late = format!("{} ms · late", ms(Some(refresh * 1.5)));
+        let rules = [Rule { at: refresh * 1.5, name: &late }, Rule { at: refresh, name: &normal }];
         let [x, y] = ui.cursor_screen_pos();
         ui.set_cursor_screen_pos([x + space::EDGE, y]);
-        let does = format!("The time from each picture to the next, {}, the newest at the right. Red came late. Press one to see where its time went", told.judged.at.words());
-        let chart = Chart { id: "vr-gaps", name: "Pictures", does: &does, bars: &strip.bars, rules: &rules, top: refresh * TOP, colour: ink::PICTURE, picks: true };
-        let hit = chart.show(ui, [w - 2.0 * space::EDGE, STRIP_H], cx.app.vr_desk.frames.picked);
-        if let Some(n) = hit.picked {
-            cx.app.vr_desk.frames.pick(Some(n));
+        let does = "Drag across the gaps to inspect frames. Red marks a repeated picture. The latest is on the right";
+        let chart = Chart { id: "vr-gaps", name: "Picture gaps", does, bars: &strip.bars, rules: &rules, top: refresh * 3.0, colour: ink::PICTURE, picks: true };
+        let frames = &mut cx.app.vr_desk.frames;
+        let hit = chart.show(ui, [(w - 2.0 * space::EDGE).max(1.0), h], frames.picked);
+        if let Some(n) = hit.picked.or_else(|| chart::stepped(&strip.bars, frames.picked, step?)) {
+            frames.pick(Some(n));
         }
-        touch::end_at(ui, [x, y + STRIP_H + space::ICON]);
-        let taken = format!("Times are taken {}", told.judged.at.words());
-        let whose = by_lane(told);
-        let words = if whose.is_empty() { taken } else { format!("Refreshes with no new picture, by who was behind: {whose}    {taken}") };
-        words_row(ui, &words, t::LABEL, w);
+        touch::end_at(ui, [x, y + h + space::ICON]);
     }
 
-    /// The picked frame, by who had it.
-    fn frame(&mut self, cx: &mut Cx<'_, '_>, w: f32) {
+    fn frame(&mut self, cx: &mut Cx<'_, '_>, run: &Run, told: &Told, w: f32) {
         let ui = cx.ui;
-        let Some(picked) = &self.picked else { return };
-        words_row(ui, &picked.words, t::TEXT, w);
-        let tracks = tracks(&picked.spans);
-        let length = picked.spans.last().map_or(0.0, |s| s.to) / 1000.0;
+        let picked = cx.app.vr_desk.frames.picked;
+        let Some(row) = picked.and_then(|n| run.row(n)) else {
+            self.picked = None;
+            let prompt = if self.strip.as_ref().is_none_or(|s| s.bars.is_empty()) {
+                "Two pictures with timing reports are needed to measure a gap"
+            } else {
+                "Select a gap to inspect the frame. Red marks a repeated picture."
+            };
+            words_row(ui, prompt, t::DIM, w);
+            return;
+        };
+        if self.picked != picked {
+            self.picked = picked;
+            self.span = Span::default();
+            if let Some(VrWhy::Held { hop, .. }) = told.judged.late_at(row.n).map(|l| l.why) {
+                self.span.pick(Item::Clip(hop as u32 + 1));
+            }
+        }
+        let gap = self.strip.as_ref().and_then(|s| s.bars.iter().find(|b| b.id == row.n && b.value.is_finite())).map(|b| b.value);
+        let line = selected(row, gap, told);
+        let tip = Tip::new(&line, "The gap is measured between pictures. Travel starts when the Mac receives the head pose");
+        let on = touch::aside(ui, || touch::touch(ui, "##vr-selected-frame", [w, size::BAND], &tip));
+        ui.set_cursor_screen_pos(on.min);
+        words_row(ui, &line, t::TEXT, w);
+
+        let spans = row.spans();
+        let totals = VrLane::ALL.map(|lane| row.lane_ms(lane).map_or_else(|| "No time".into(), |v| format!("{} ms", ms(Some(v)))));
+        let labels = clip_names(&spans);
+        let tracks = tracks(&spans, &labels, &totals);
+        let length = spans.last().map_or(0.0, |s| s.to) / 1000.0;
         let room = [w, size::RULER + tracks.len() as f32 * size::TRACK + 2.0];
         let timeline = Timeline {
             id: "vr-frame",
@@ -297,14 +363,32 @@ impl Frames {
             off: None,
         };
         let [x, y] = ui.cursor_screen_pos();
-        // Nothing in it moves, and a bar says itself in its tooltip.
-        timeline.show(ui, room, &mut self.span);
+        const MENU: &str = "##vr-frame-stage-menu";
+        for hit in timeline.show(ui, room, &mut self.span) {
+            if let Hit::Menu { on: Some(item), anchor, .. } = hit {
+                self.stage = Some(item);
+                menu::open_at(ui, MENU, anchor);
+            }
+        }
+        if let Some(_menu) = menu::popup(ui, MENU) {
+            let hop = VrHop::ALL.into_iter().find(|h| self.stage == Some(Item::Clip(*h as u32 + 1)));
+            let lane = hop.map(VrHop::lane).or_else(|| VrLane::ALL.into_iter().find(|l| self.stage == Some(Item::Track(*l as u32 + 1))));
+            let gpu = hop == Some(VrHop::Gpu) || (hop.is_none() && matches!(told.judged.late_at(row.n).map(|l| l.why), Some(VrWhy::Held { hop: VrHop::Gpu, .. })));
+            if let Some(rate) = late::setting_menu(ui, late::suggestion(lane, gpu, told.stand_in)) {
+                cx.show_pane("comfort");
+                self.focus = Some(rate);
+            }
+        }
         touch::end_at(ui, [x, y + room[1]]);
     }
 
     // ---- the measurements kept -------------------------------------------
 
     pub(super) fn kept(&mut self, cx: &mut Cx<'_, '_>) {
+        let full = cx.room;
+        if cx.app.vr_desk.view == View::Speed {
+            super::headset::brief(cx);
+        }
         let (ui, room) = (cx.ui, cx.room);
         let list: Vec<Entry> = cx.app.vr_desk.frames.runs.list().to_vec();
         let mut delete = None;
@@ -323,13 +407,15 @@ impl Frames {
                 self.entry(cx, e, &mut delete);
             }
             if list.is_empty() {
-                note(ui, "K keeps the live frames here, and each measurement is kept when it ends. One can be held against another.");
+                note(ui, "Keep the live frames to compare them with another measurement.");
             }
+            part(ui, "vr-stand-in", "Measure without a headset", "", &mut self.open.stand_in, || measure_rows(cx));
         });
+        cx.room = full;
         if let Some(id) = delete
             && let Err(why) = cx.app.vr_desk.frames.delete(&id)
         {
-            cx.app.info(why);
+            cx.app.info(crate::plain::told(&why));
         }
     }
 
@@ -344,7 +430,7 @@ impl Frames {
         let id = format!("vr-run-{}", e.id);
         let icon = if e.head.stand_in { Icon::Measure } else { Icon::Headset };
         let row = row::Row::new(&id, &e.head.name).list().icon(icon).selected(on, cx.focused);
-        let hit = row.note(if against { "held against" } else { "" }).does(&about(&e.head)).show(ui);
+        let hit = row.note(if against { "comparison" } else { "" }).does(&about(&e.head)).show(ui);
         if hit.clicked {
             show(cx, Shown::Kept(e.id.clone()));
         }
@@ -354,7 +440,7 @@ impl Frames {
         let mut rename = hit.rename;
         if let Some(_menu) = menu::context(ui, &id, &hit.at) {
             let off = on.then_some("It is the one shown");
-            if MenuRow::new("vr-run-against", "Hold the others against it").does("Every time is put beside this one's").icon(Icon::Measure).mark(against).off(off).show(ui) {
+            if MenuRow::new("vr-run-against", "Compare with this measurement").does("Shows both measurements and their stage medians").icon(Icon::Measure).mark(against).off(off).show(ui) {
                 cx.app.vr_desk.frames.against = (!against).then(|| e.id.clone());
             }
             menu::rule(ui);
@@ -378,7 +464,7 @@ impl Frames {
         let w = ui.content_region_avail()[0];
         ui.set_cursor_screen_pos([x + space::EDGE, y]);
         let field = TextField::new("vr-run-name", Tip::new("Name", "Return keeps it").key(Bound::Own("Return")), "Name", w - 2.0 * space::EDGE);
-        let finished = draft.show_checked(ui, field, |name| cx.app.vr_desk.frames.runs.rename(&e.id, name));
+        let finished = draft.show_checked(ui, field, |name| cx.app.vr_desk.frames.rename(&e.id, name).map_err(|why| crate::plain::told(&why)));
         touch::end_at(ui, [x, y + size::ROW]);
         if finished.is_some() {
             self.rename = None;
@@ -390,35 +476,18 @@ impl Frames {
 
     pub(super) fn stream(&mut self, cx: &mut Cx<'_, '_>) {
         let (ui, room) = (cx.ui, cx.room);
-        let Open { pacing, stand_in, edges } = &mut self.open;
+        let Open { pacing, edges, .. } = &mut self.open;
         touch::scroll(ui, "##vr-stream", room, || {
             super::dials::group(cx, Group::Edges, edges);
             part(ui, "vr-pacing", "Pacing", "", pacing, || pacing_rows(cx));
-            part(ui, "vr-stand-in", "Measure without a headset", "", stand_in, || measure_rows(cx));
         });
     }
 
-    // ---- the late ones ---------------------------------------------------
-
     pub(super) fn late(&mut self, cx: &mut Cx<'_, '_>) {
-        let (ui, [w, h]) = (cx.ui, cx.room);
-        let told = cx.app.vr_desk.frames.told();
-        let late = &told.judged.late;
-        if late.is_empty() {
-            let (words, hint) = match told.judged.pictures {
-                0 => ("No eye frames yet", "A VR test with a headset, or M, gives some"),
-                _ => ("No picture came late", "Every refresh of these frames had a new one"),
-            };
-            feedback::empty(ui, "vr-none-late", Icon::Done, words, hint, None, [w, h]);
-            return;
+        if let Some(rate) = self.late.show(cx) {
+            cx.show_pane("comfort");
+            self.focus = Some(rate);
         }
-        words_row(ui, &by_lane(&told), t::LABEL, w);
-        touch::scroll(ui, "##vr-late", [w, (h - size::BAND).max(1.0)], || {
-            // The newest first, as they come in.
-            for l in late.iter().rev() {
-                late_row(cx, l);
-            }
-        });
     }
 }
 
@@ -427,49 +496,12 @@ fn show(cx: &mut Cx<'_, '_>, what: Shown) {
     cx.app.vr_desk.view = View::Speed;
 }
 
-fn refreshes(n: u32) -> String {
-    if n == 1 { "1 refresh".into() } else { format!("{n} refreshes") }
-}
-
-fn late_row(cx: &mut Cx<'_, '_>, l: &VrLate) {
-    let on = cx.app.vr_desk.frames.picked == Some(l.n);
-    let why = l.why.words();
-    let gap = format!("{} ms", ms(Some(l.gap_ms)));
-    let does = format!("{why}. {} went by with the picture before it", refreshes(l.missed));
-    let id = format!("vr-late-{}", l.n);
-    if row::Row::new(&id, &why).list().icon(Icon::Clock).note(&gap).does(&does).selected(on, cx.focused).show(cx.ui).clicked {
-        cx.app.vr_desk.view = View::Speed;
-        cx.app.vr_desk.frames.pick(Some(l.n));
-    }
-}
-
-/// What each part takes as a rule.
-fn hops(cx: &mut Cx<'_, '_>, told: &Told, was: Option<&Told>, [w, h]: [f32; 2]) {
-    let ui = cx.ui;
-    let all = [("Part", 0.0), ("Whose", 88.0), ("Middle, ms", 88.0), ("Was", 72.0), ("Change", 72.0)];
-    let columns: Vec<row::Column<'_>> =
-        all.iter().take(if was.is_some() { 5 } else { 3 }).enumerate().map(|(n, (title, width))| row::Column { title, width: *width, right: n > 1 }).collect();
-    row::table_head(ui, "vr-hops", &columns, None);
-    let picked = cx.app.vr_desk.frames.picked;
-    touch::scroll(ui, "##vr-hop-rows", [w, (h - size::BAND).max(1.0)], || {
-        for b in beside(told, was) {
-            let cells = [b.hop.name().to_owned(), b.hop.lane().name().to_owned(), ms(b.ms), ms(b.was), change(&b)];
-            let cells: Vec<&str> = cells.iter().take(columns.len()).map(String::as_str).collect();
-            let held = picked.and_then(|n| told.judged.late_at(n)).is_some_and(|l| holds(l, b.hop));
-            row::table_row(ui, &format!("vr-hop-{}", b.hop as u32), &columns, &cells, held, cx.focused, None);
-        }
-    });
-}
-
-/// Whether `late` was held up in `hop`.
-fn holds(late: &VrLate, hop: VrHop) -> bool {
-    matches!(late.why, agent_proto_vr::VrWhy::Held { hop: at, .. } if at == hop)
-}
-
-fn pacing_rows(cx: &mut Cx<'_, '_>) {
+pub(super) fn pacing_rows(cx: &mut Cx<'_, '_>) {
     let ui = cx.ui;
     let desk = cx.app.vr_desk.pacing;
-    for r in Pacing::ROWS {
+    let mut rows = Pacing::ROWS;
+    rows.sort_by_key(|r| r.key != "max_mbps");
+    for r in rows {
         let Some(now) = desk.now.value(r.key) else { continue };
         let running = desk.in_force.and_then(|p| p.value(r.key)).filter(|v| *v != now);
         let more = running.map(|v| format!("The game goes by {v} {}", r.unit)).unwrap_or_default();
@@ -478,17 +510,17 @@ fn pacing_rows(cx: &mut Cx<'_, '_>) {
         if let Some(v) = row.show(ui, now)
             && let Err(why) = cx.app.vr_desk.edit_pacing(r.key, v, true)
         {
-            cx.app.info(why);
+            cx.app.info(crate::plain::told(&why));
         }
     }
     let mut usual = false;
     let none = (desk.now == Pacing::default()).then_some("These are the usual values");
     buttons(ui, || usual = Button::new("vr-pacing-usual", "Usual values", "Every row above goes back to what the game is built with").off(none).show(ui));
     if usual && let Err(why) = cx.app.vr_desk.put_pacing("Usual pacing", Pacing::default(), false) {
-        cx.app.info(why);
+        cx.app.info(crate::plain::told(&why));
     }
     let said = match (&cx.app.vr_desk.live_trouble, desk.in_force) {
-        (Some(why), _) => format!("The game goes by its own: {why}"),
+        (Some(why), _) => format!("The game uses its own settings. {}", crate::plain::told(why)),
         (None, Some(p)) if p == desk.now => "The running game goes by these.".to_owned(),
         (None, Some(_)) => "The running game takes these in a moment.".to_owned(),
         (None, None) => "A game with VR on goes by these once saved.".to_owned(),
@@ -529,7 +561,7 @@ fn motion_row(cx: &mut Cx<'_, '_>, busy: Option<&'static str>) -> Option<&'stati
     frames.motion.is_some().then_some("The recorded motion moves the head")
 }
 
-fn measure_rows(cx: &mut Cx<'_, '_>) {
+pub(super) fn measure_rows(cx: &mut Cx<'_, '_>) {
     let ui = cx.ui;
     let left = cx.app.vr_desk.frames.left(Instant::now());
     let busy = left.map(|_| "It is measuring");
@@ -554,17 +586,15 @@ fn measure_rows(cx: &mut Cx<'_, '_>) {
     let none = (!cx.app.vr_desk.frames.paired()).then_some("No game is running to measure: start a VR test");
     let words = left.map_or_else(|| "Measure".to_owned(), |l| format!("Stop, {:.0} s left", l.as_secs_f32().ceil()));
     let mut asked = false;
-    buttons(ui, || asked = Button::new("vr-measure-run", &words, "The game draws and encodes for a stand-in, and what it gives is kept").key(Bound::Own("M")).off(none).show(ui));
+    buttons(ui, || asked = Button::new("vr-measure-run", &words, "Measure drawing and encoding without a headset and save the result").key(Bound::Own("M")).off(none).show(ui));
     if asked {
         run(cx, Does::Measure);
     }
-    note(ui, "The game and the encoder are measured. The way, the decoder and the panel are pretended with the numbers above, so they say nothing of a real headset.");
+    note(ui, "The stand-in measures drawing and encoding on the Mac. It simulates transit, decoding and display.");
 }
 
 #[cfg(test)]
 mod tests {
-    use agent_proto_vr::VrFrameRow;
-
     use super::*;
     use crate::app::vr_desk::runs::sample_rows;
 
@@ -594,7 +624,7 @@ mod tests {
         let (run, told) = told(rows);
         let bars = bars(&run, &told);
         let bar = bars.iter().find(|b| b.id == after).unwrap();
-        assert!(bar.gap && bar.value == 0.0 && !bar.marked);
+        assert!(bar.gap && bar.value.is_nan() && !bar.marked);
         assert_eq!(bars.iter().filter(|b| b.gap).count(), 1);
     }
 
@@ -602,8 +632,11 @@ mod tests {
     fn a_frame_lies_on_four_tracks_end_to_end() {
         let rows = sample_rows(5);
         let spans = rows[4].spans();
-        let tracks = tracks(&spans);
+        let totals = VrLane::ALL.map(|lane| ms(rows[4].lane_ms(lane)));
+        let labels = clip_names(&spans);
+        let tracks = tracks(&spans, &labels, &totals);
         assert_eq!(tracks.iter().map(|t| t.name).collect::<Vec<_>>(), VrLane::ALL.map(VrLane::name));
+        assert!(tracks[1].clips.iter().any(|clip| clip.name == "Encode · 6.0 ms"));
         let mut clips: Vec<(f32, f32)> = tracks.iter().flat_map(|t| &t.clips).map(|c| (c.from, c.to)).collect();
         clips.sort_by(|a, b| a.0.total_cmp(&b.0));
         assert!(clips.windows(2).all(|w| (w[1].0 - w[0].1).abs() < 1e-6), "{clips:?}");
@@ -611,13 +644,34 @@ mod tests {
     }
 
     #[test]
-    fn a_time_nobody_measured_is_a_dash() {
-        let b = |ms, was| Beside { hop: VrHop::Encode, ms, was };
-        assert_eq!(change(&b(Some(12.0), Some(9.5))), "+2.5");
-        assert_eq!(change(&b(Some(8.0), Some(9.5))), "-1.5");
-        assert_eq!(change(&b(None, Some(9.5))), "-");
-        let (_, told) = told(Vec::new());
-        assert!(facts(&told, None).starts_with("- pictures a second"));
+    fn stage_medians_use_whole_frames_and_only_reported_stages() {
+        let mut rows = sample_rows(30);
+        for row in &mut rows {
+            row.received = None;
+            row.queued = None;
+            row.decoded = None;
+            row.displayed = None;
+            row.pose_to_photon_ms = None;
+        }
+        let sample = Told::of(&Run { rows, ..Run::default() });
+        let [latency, game, encoder, network, headset] = medians(&sample);
+        assert!(latency.is_none() && headset.is_none());
+        assert_eq!(ms(game), "9.2");
+        assert_eq!(ms(encoder), "6.2");
+        assert_eq!(ms(network), "1.0");
+        assert_eq!(source(&sample), "Mac send time · 72 Hz assumed");
+    }
+
+    #[test]
+    fn gap_and_journey_are_separate_measurements() {
+        let (run, told) = told(sample_rows(30));
+        let row = run.row(10).unwrap();
+        let gap = told.judged.late_at(row.n).unwrap().gap_ms;
+        let words = selected(row, Some(gap), &told);
+        assert!(words.contains("Frame 110 · Gap 41.7 ms · Mac to panel 57.8 ms"), "{words}");
+        assert!(words.contains("Encode took 33.8 ms"));
+        let missing = selected(&VrFrameRow::default(), None, &told);
+        assert!(missing.contains("Gap unavailable") && missing.contains("Panel time unavailable"));
     }
 
     #[test]

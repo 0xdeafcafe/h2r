@@ -22,16 +22,19 @@ use crate::app::vr_desk::wear::{Shows, Wear};
 use crate::app::vr_desk::words;
 use crate::app::vr_desk::View;
 use crate::play::vr_bench::{Ab, BenchOp, Choice, Class, Hold as Reach, Slot};
-use crate::ui::kit::button::Button;
-use crate::ui::kit::field::{Change, Vector};
+use crate::ui::kit::button::{Button, Tool};
+use crate::ui::kit::field::{Change, Combo, Search, Vector};
 use crate::ui::kit::form::Property;
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::marks::Over;
 use crate::ui::kit::stage::Stage;
 use crate::ui::kit::tips::{Bound, Tip};
+use crate::ui::kit::tokens::size;
 use crate::ui::kit::menu::{self, MenuRow};
 use crate::ui::kit::{bar, feedback, row, tabs, touch};
 use crate::ui::shell::Cx;
+
+mod plane;
 
 /// A metre is this much of a world unit's hundredths.
 const M_PER_UNIT: f32 = CM_PER_UNIT / 100.0;
@@ -70,12 +73,19 @@ pub(super) struct Gun {
     grip: Option<(Handle, [f32; 3])>,
     /// Which way the eye looks, off ahead.
     eye: [f32; 2],
+    plane: plane::Projection,
+    find: String,
+    listed: Option<String>,
+    fit_sections: [bool; 4],
     open: Open,
 }
 
 impl Default for Gun {
     fn default() -> Self {
-        Self { drawn: [None, None], grip: None, eye: [0.0, LOOKS_DOWN], open: Open::default() }
+        Self {
+            drawn: [None, None], grip: None, eye: [0.0, LOOKS_DOWN], plane: Default::default(),
+            find: String::new(), listed: None, fit_sections: [false; 4], open: Open::default(),
+        }
     }
 }
 
@@ -84,13 +94,13 @@ struct Open {
     more: bool,
     scope: bool,
     reach: bool,
-    has: bool,
+    groups: [bool; 4],
     lacks: bool,
 }
 
 impl Default for Open {
     fn default() -> Self {
-        Self { points: true, more: true, scope: true, reach: true, has: true, lacks: true }
+        Self { points: true, more: true, scope: false, reach: false, groups: [true, true, false, false], lacks: false }
     }
 }
 
@@ -115,7 +125,10 @@ impl Seen {
     fn slide(&self, p: [f32; 3], by: [f32; 2]) -> [f32; 3] {
         let ([ahead, right, up], eye) = (self.camera.basis(), self.camera.eye());
         let deep = (0..3).map(|k| (p[k] - eye[k]) * ahead[k]).sum::<f32>().max(1e-3);
-        let point = 2.0 * deep * (self.camera.fov_y * 0.5).tan() / self.size[1].max(1.0);
+        let point = match self.camera.ortho {
+            Some(ortho) => ortho.span / self.size[0].max(1.0),
+            None => 2.0 * deep * (self.camera.fov_y * 0.5).tan() / self.size[1].max(1.0),
+        };
         std::array::from_fn(|k| p[k] + (right[k] * by[0] - up[k] * by[1]) * point)
     }
 }
@@ -270,7 +283,13 @@ impl Gun {
     }
 
     pub(super) fn draw(&mut self, cx: &mut Cx<'_, '_>) {
-        let (ui, room) = (cx.ui, cx.room);
+        let (ui, mut room) = (cx.ui, cx.room);
+        let hold = &cx.app.vr_desk.hold;
+        let editing = hold.from == LookFrom::Outside && hold.moves == Moves::Rest && hold.docs().is_some();
+        if editing {
+            self.plane.tools(cx);
+            room[1] = (room[1] - size::PANE_TOOLS).max(1.0);
+        }
         cx.app.vr_hold_model();
         let hold = &cx.app.vr_desk.hold;
         let Some(docs) = hold.docs().cloned() else {
@@ -280,8 +299,9 @@ impl Gun {
         let held = match &hold.model {
             Model::Ready { held, .. } => Arc::clone(held),
             Model::Failed { why, .. } => {
-                let hint = "Its points can still be set as numbers under Hold";
-                feedback::empty(ui, "vr-no-gun", Icon::Warning, why, hint, None, room);
+                let hint = "Open a level with this weapon or set its points in Hold.";
+                feedback::empty(ui, "vr-no-gun", Icon::Warning, "No first-person model to show", hint, None, room);
+                crate::ui::kit::tips::says(ui, why);
                 return;
             }
             Model::None | Model::Reading { .. } => {
@@ -291,7 +311,8 @@ impl Gun {
         };
         let (corner, whole) = (ui.cursor_screen_pos(), room);
         let from = hold.from;
-        let orbit = hold.orbit.unwrap_or_else(beside);
+        let flat = if editing { self.plane.camera(&mut cx.app.vr_desk, &held, &docs, room) } else { None };
+        let orbit = cx.app.vr_desk.hold.orbit.unwrap_or_else(beside);
         let (frame, still) = match moving(cx.app, &held) {
             Ok(frame) => (frame, None),
             Err(why) => (None, Some(why)),
@@ -301,10 +322,14 @@ impl Gun {
         let scale = ui.io().display_framebuffer_scale();
         let texels = [0, 1].map(|i| (room[i] * scale[i]).round().max(1.0) as u32);
         let camera = match from {
-            LookFrom::Outside => orbit.camera(held.bounds, texels),
+            LookFrom::Outside => flat.unwrap_or_else(|| orbit.camera(held.bounds, texels)),
             LookFrom::Eye | LookFrom::Original => headset(&cx.app.vr_desk, &docs, &held, self.eye),
         };
-        let drawn = self.picture(cx, 0, &held, &camera, texels, frame);
+        let drawn = if flat.is_some() {
+            self.plane.picture(cx, &held, camera, texels)
+        } else {
+            self.picture(cx, 0, &held, &camera, texels, frame)
+        };
         let other = (from == LookFrom::Original).then(|| self.picture(cx, 1, &held, &original(), texels, frame)).flatten();
         let Some(texture) = drawn else {
             feedback::empty(ui, "vr-gun-undrawn", Icon::Warning, "The gun could not be drawn", "The graphics device gave no picture", None, whole);
@@ -317,17 +342,32 @@ impl Gun {
             ui.set_cursor_screen_pos(corner);
         }
         let seen = Seen { camera, size: room };
+        let rotate = flat.is_some() && self.plane.rotate;
         let tip = match from {
+            LookFrom::Outside if rotate => Tip::new("Roll", "Drag left or right to turn the weapon about its barrel. The Roll field sets the same angle"),
+            LookFrom::Outside if flat.is_some() => Tip::new("Grip", "Drag a point, with Shift along the barrel. Right-click a point to reset or copy it"),
             LookFrom::Outside => Tip::new("The gun in the hand", "Drag a point to move it, with Shift along the barrel. Drag beside it to turn the gun"),
             _ => Tip::new("From the headset's eye", "Drag a point to move it, with Shift along the barrel. Drag beside it to look round"),
         };
-        let words = still.or_else(|| held.lacks.clone()).unwrap_or_else(|| if from == LookFrom::Original { "The headset's left eye".to_owned() } else { String::new() });
-        let hit = Stage { id: "vr-gun", tip, picture: Some(texture), icon: Icon::Weapon, words: &words, busy: false }.show(ui, room);
+        let words = if flat.is_some() {
+            String::new()
+        } else {
+            still.or_else(|| held.lacks.clone()).unwrap_or_else(|| if from == LookFrom::Original { "The headset's left eye".to_owned() } else { String::new() })
+        };
+        let (grid, step) = plane::grid(&seen, &held.root);
+        let hit = Stage { id: "vr-gun", tip, picture: Some(texture), icon: Icon::Weapon, words: &words, busy: false }.show_with(ui, room, &grid);
 
         // While the gun moves its points are where it rests.
         let places: Vec<(Point, [f32; 2])> = if frame.is_some() { Vec::new() } else { Point::ALL.into_iter().filter_map(|p| Some((p, seen.at(held.stands(p.at(&docs)?))?))).collect() };
-        let turn = seen.at(held.stands(turn_at(&docs))).filter(|_| frame.is_none());
+        let turn = seen.at(held.stands(turn_at(&docs))).filter(|_| frame.is_none() && flat.is_none());
         let over = Over::new(corner, room);
+        if flat.is_some() {
+            if let Some(root) = seen.at(held.root.position) {
+                over.square(root, false);
+            }
+            let scale = if rotate { format!("Roll {:.0}°", docs.grip.barrel.roll_deg) } else { format!("{step} cm grid") };
+            over.title(ui, &scale, "");
+        }
         let mouse = ui.io().mouse_pos();
         let under = || {
             let point = places.iter().rev().find(|(_, at)| over.on_handle(*at, mouse)).map(|(p, _)| Handle::Point(*p));
@@ -336,6 +376,7 @@ impl Gun {
         let near = if hit.touch.hovered { under() } else { None };
         if hit.touch.pressed {
             self.grip = match near {
+                _ if rotate => Some((Handle::Turn, [docs.grip.barrel.roll_deg, 0.0, 0.0])),
                 Some(Handle::Point(p)) => {
                     cx.app.vr_desk.hold.point = p;
                     p.at(&docs).map(|at| (Handle::Point(p), held.stands(at)))
@@ -350,18 +391,25 @@ impl Gun {
         let by = ui.io().mouse_delta();
         if let Some((what, at)) = &mut self.grip {
             if hit.turn != [0.0; 2] {
-                *at = seen.slide(*at, by);
-                let mut to = held.on_gun(*at);
                 let done = match what {
                     Handle::Turn => {
+                        let roll = if rotate {
+                            at[0] = (at[0] + by[0]).clamp(-180.0, 180.0);
+                            at[0]
+                        } else {
+                            *at = seen.slide(*at, by);
+                            turn_of(&docs, held.on_gun(*at))
+                        };
                         let mut next = docs.clone();
-                        Amount::Roll.put(&mut next, turn_of(&docs, to).round());
+                        Amount::Roll.put(&mut next, roll.round());
                         cx.app.vr_desk.edit_docs("Turn it about the barrel", next, true)
                     }
                     Handle::Point(point) => {
+                        let mut to = held.on_gun(seen.slide(*at, by));
                         if let Some(was) = point.at(&docs).filter(|_| ui.io().key_shift()) {
                             to = [to[0], was[1], was[2]];
                         }
+                        *at = held.stands(to);
                         put(&mut cx.app.vr_desk, *point, to, true)
                     }
                 };
@@ -376,7 +424,7 @@ impl Gun {
         } else if hit.moved() && (hit.touch.held || hit.nearer != 1.0) {
             let mut to = orbit;
             // The arrows are the point's (`nudge`), not the gun's.
-            if hit.touch.held {
+            if hit.touch.held && flat.is_none() {
                 to.yaw -= hit.turn[0];
                 to.pitch = (to.pitch + hit.turn[1]).clamp(-1.5, 1.5);
             }
@@ -384,7 +432,7 @@ impl Gun {
             cx.app.vr_desk.hold.orbit = Some(to);
         }
 
-        if frame.is_none() {
+        if frame.is_none() && flat.is_none() {
             if let Some(lens) = lens(&docs, &held, &seen) {
                 over.outline(&[lens], cx.app.vr_desk.hold.point != Point::Eyepiece);
             }
@@ -396,6 +444,20 @@ impl Gun {
                 over.handle(at, at, turning);
                 if turning {
                     over.points(ui, &[(format!("Turn {:.0}\u{b0}", docs.grip.barrel.roll_deg), at)], Some(""));
+                }
+            }
+        }
+        if frame.is_none() {
+            if hit.touch.right_click(ui) && let Some(Handle::Point(p)) = near {
+                cx.app.vr_desk.hold.point = p;
+            }
+            let picked = cx.app.vr_desk.hold.point;
+            if let Some((_, p)) = places.iter().find(|(p, _)| *p == picked) {
+                let centre = [0, 1].map(|i| corner[i] + p[i] * room[i]);
+                let rect = crate::ui::kit::popup_anchor::Rect { min: centre.map(|v| v - 5.0), max: centre.map(|v| v + 5.0) };
+                let asked = hit.touch.menu_key(ui) || (hit.touch.right_click(ui) && near == Some(Handle::Point(picked)));
+                if let Some(_menu) = menu::context_at(ui, "vr-grip", rect, asked) {
+                    point_menu(cx, picked);
                 }
             }
         }
@@ -416,34 +478,79 @@ impl Gun {
         let (ui, room) = (cx.ui, cx.room);
         cx.app.vr_lacking();
         let hold = &cx.app.vr_desk.hold;
-        let (names, on) = (hold.names.clone(), hold.weapon.clone());
-        let changed: Vec<String> = hold.dirty().map(str::to_owned).collect();
-        let lacking = hold.lacking.tags.clone();
-        let (mut choose, mut give) = (None, None);
-        let Open { has, lacks, .. } = &mut self.open;
-        touch::scroll(ui, "##vr-weapons", room, || {
-            part(ui, "vr-has-hold", "Held", &names.len().to_string(), has, || {
-                for name in &names {
-                    let (id, shown) = (format!("vr-weapon-{name}"), words(name));
-                    let hit = row::Row::new(&id, &shown).list().icon(Icon::Weapon).changed(changed.contains(name)).selected(on.as_ref() == Some(name), cx.focused).does("Brings it in front").show(ui);
-                    if hit.clicked || hit.opened {
-                        choose = Some(name.clone());
+        let tip = Tip::new("Find a weapon", "Search by name or group. Return picks the first match and Escape clears the search");
+        let field = Search { tip, ..Search::new("vr-find-weapon", "Find a weapon", room[0]) };
+        let (changed, typing) = field.show(ui, &mut self.find, &mut false);
+        let search = self.find.to_ascii_lowercase().replace('_', " ");
+        let matches = |name: &str, group: &str| {
+            let text = format!("{group} {name}").to_ascii_lowercase().replace('_', " ");
+            search.split_whitespace().all(|word| text.contains(word))
+        };
+        let mut found = [const { Vec::new() }; 4];
+        for name in &hold.names {
+            let index = group_for(name);
+            if matches(name, GROUPS[index]) {
+                found[index].push(name);
+            }
+        }
+        let current = hold.weapon.as_ref();
+        let mut choose = None;
+        let mut give = None;
+        let Open { groups, lacks, .. } = &mut self.open;
+        let looking = !search.trim().is_empty();
+        if changed {
+            *groups = [true, true, looking, looking];
+            *lacks = looking;
+        }
+        // W and Undo can select a weapon in a folded group.
+        if changed || self.listed.as_ref() != current {
+            if let Some(name) = current {
+                groups[group_for(name)] = true;
+            }
+            self.listed = current.cloned();
+        }
+        let enter = (typing || ui.is_item_deactivated()) && (ui.is_key_pressed(Key::Enter) || ui.is_key_pressed(Key::KeypadEnter));
+        touch::scroll(ui, "##vr-weapons", [room[0], (room[1] - size::SEARCH).max(1.0)], || {
+            for (index, group) in found.iter().enumerate().filter(|(_, group)| !group.is_empty()) {
+                let id = format!("vr-weapon-group-{index}");
+                part(ui, &id, GROUPS[index], &group.len().to_string(), &mut groups[index], || {
+                    for &name in group {
+                        let id = format!("vr-weapon-{name}");
+                        let shown = weapon_name(name);
+                        let hit = row::Row::new(&id, &shown).list().icon(Icon::Weapon)
+                            .changed(hold.dirty().any(|other| other == name.as_str()))
+                            .selected(current == Some(name), cx.focused)
+                            .does("Edit this weapon’s grip. W goes to the next weapon").show(ui);
+                        if hit.clicked || hit.opened || (enter && choose.is_none()) {
+                            choose = Some(name.clone());
+                        }
                     }
+                });
+            }
+            let missing = hold.lacking.tags.as_ref();
+            let tags: Vec<_> = missing.and_then(|m| m.as_ref().ok()).into_iter().flatten()
+                .filter(|tag| matches(tag.rsplit('\\').next().unwrap_or(tag), "No hold yet")).collect();
+            if looking && tags.is_empty() {
+                if found.iter().all(Vec::is_empty) {
+                    note(ui, "No weapons match this search.");
                 }
-            });
-            let count = lacking.as_ref().and_then(|l| l.as_ref().ok()).map(|l| l.len().to_string()).unwrap_or_default();
-            part(ui, "vr-no-hold", "No hold yet", &count, lacks, || match &lacking {
-                None => note(ui, if cx.app.session.is_open() { "Reading the weapons of the open level." } else { "Open a level to see which of its weapons have none." }),
-                Some(Err(why)) => note(ui, &format!("The weapons of the open level are not known: {why}")),
-                Some(Ok(tags)) if tags.is_empty() => note(ui, "Every weapon of the open level has one."),
-                Some(Ok(tags)) => {
+                return;
+            }
+            if matches!(missing, Some(Ok(_))) && tags.is_empty() {
+                return;
+            }
+            let count = if tags.is_empty() { String::new() } else { tags.len().to_string() };
+            part(ui, "vr-no-hold", "No hold yet", &count, lacks, || match missing {
+                None => note(ui, if cx.app.session.is_open() { "Reading the weapons in this level." } else { "Open a level to find weapons without a hold." }),
+                Some(Err(_)) => note(ui, "Could not read the weapons in this level."),
+                Some(Ok(_)) => {
                     for tag in tags {
                         let id = format!("vr-lacks-{tag}");
-                        let called = words(tag.rsplit('\\').next().unwrap_or(tag));
-                        let hit = row::Row::new(&id, &called).list().icon(Icon::Weapon).dim(true).does(tag).trail(Icon::Add, "Give it a hold", "Writes a grip for it, begun from the weapon in front").show(ui);
+                        let called = weapon_name(tag.rsplit('\\').next().unwrap_or(tag));
+                        let hit = row::Row::new(&id, &called).list().icon(Icon::Weapon).dim(true).does(tag).trail(Icon::Add, "Give it a hold", "Creates a grip based on the selected weapon").show(ui);
                         let mut asked = hit.trail || hit.opened;
                         if let Some(_menu) = menu::context(ui, &id, &hit.at) {
-                            asked |= MenuRow::new("vr-give-hold", "Give it a hold").does("Writes a grip for it, begun from the weapon in front").icon(Icon::Add).show(ui);
+                            asked |= MenuRow::new("vr-give-hold", "Give it a hold").does("Creates a grip based on the selected weapon").icon(Icon::Add).show(ui);
                         }
                         if asked {
                             give = Some(tag.clone());
@@ -470,25 +577,29 @@ impl Gun {
             feedback::empty(ui, "vr-hold-none", Icon::Weapon, "No weapon is open", "The weapons with a grip in content/vr are under Weapon", None, room);
             return;
         };
-        let name = words(name);
+        let name = weapon_name(name);
         let (docs, saved) = (open.docs.clone(), open.saved.clone());
         let Open { points, more, scope, reach, .. } = &mut self.open;
         touch::scroll(ui, "##vr-hold", room, || {
-            part(ui, "vr-points", &name, "centimetres", points, || {
+            part(ui, "vr-points", &name, "cm from root", points, || {
+                buttons(ui, || {
+                    if let Some(way) = tabs::switch(ui, "vr-ways", &WAYS, Way::of(&docs) as usize) {
+                        run(cx, Does::Way(Way::ALL[way]));
+                    }
+                });
+                note(ui, "Ahead, left and up in centimetres");
                 for p in Point::ALL.into_iter().filter(|p| *p != Point::Eyepiece) {
                     point_row(cx, p, &docs, &saved);
                 }
-                note(ui, "Ahead, to the left and up, from the root of the gun. The right hand is in the running game at once, the rest when a level loads.");
-            });
-            part(ui, "vr-held", "How it is held", "", more, || {
                 amount_row(cx, Amount::Roll, &docs, &saved);
-                amount_row(cx, Amount::Settle, &docs, &saved);
-                let (mut way, mut copy) = (None, false);
-                buttons(ui, || way = tabs::switch(ui, "vr-way", &WAYS, Way::of(&docs) as usize));
-                buttons(ui, || copy = Button::new("vr-copy-hold", "Copy to like weapons", "To every weapon held this way: the right hand, the turn, how soon it follows").key(Bound::Own("C")).show(ui));
-                if let Some(way) = way {
-                    run(cx, Does::Way(Way::ALL[way]));
-                } else if copy {
+            });
+            if docs.two_hands() {
+                part(ui, "vr-held", "Support hand", "", more, || {
+                    amount_row(cx, Amount::Settle, &docs, &saved);
+                });
+            }
+            buttons(ui, || {
+                if Button::new("vr-copy-hold", "Copy to like weapons", "Copy the hand positions, roll and response time to weapons held the same way").key(Bound::Own("C")).show(ui) {
                     run(cx, Does::CopyHold);
                 }
             });
@@ -504,7 +615,26 @@ impl Gun {
                 note(ui, "The scope is part of the game's build: a change shows after it is saved and the game is built.");
             });
             part(ui, "vr-reach", "Reach", "", reach, || reach_rows(cx));
+            super::fit_dials(cx, &mut self.fit_sections);
         });
+    }
+}
+
+const GROUPS: [&str; 4] = ["Sidearms", "Rifles", "Heavy weapons", "Other"];
+
+fn group_for(name: &str) -> usize {
+    match name {
+        "magnum" | "plasma_pistol" | "smg" => 0,
+        "battle_rifle" | "beam_rifle" | "covenant_carbine" | "plasma_rifle" | "sniper_rifle" | "brute_plasma_rifle" => 1,
+        "brute_shot" | "flak_cannon" | "rocket_launcher" => 2,
+        _ => 3,
+    }
+}
+
+fn weapon_name(name: &str) -> String {
+    match name {
+        "smg" => "SMG".to_owned(),
+        _ => words(name),
     }
 }
 
@@ -519,15 +649,21 @@ fn point_row(cx: &mut Cx<'_, '_>, point: Point, docs: &Docs, saved: &Docs) {
     let Some(at) = point.at(docs) else { return };
     let was = point.at(saved);
     let mut cm = at.map(|v| v * CM_PER_UNIT);
-    let words = |p: [f32; 3]| p.map(|v| format!("{:.1}", v * CM_PER_UNIT)).join(", ");
     let differs = was != Some(at);
     let change = if differs { Change::Everywhere } else { Change::None };
-    let (id, before, value) = (format!("vr-point-{}", point.id()), was.map(words).unwrap_or_default(), words(at));
+    let (id, before, value) = (format!("vr-point-{}", point.id()), was.map(position).unwrap_or_default(), position(at));
     let picked = cx.app.vr_desk.hold.point == point;
     let tip = Tip::new(point.name(), point.does());
     let property = Property { id: &id, tip, change, was: &before, value: &value, selected: picked, ..Property::default() };
     let mut moved = false;
     let hit = property.show(ui, |w, name| {
+        let asked = name.asks_menu(ui);
+        if asked {
+            cx.app.vr_desk.hold.point = point;
+        }
+        if let Some(_menu) = menu::context_at(ui, &id, name.rect(), asked) {
+            point_menu(cx, point);
+        }
         let v = Vector { id: &id, tip, width: w, speed: 0.1, decimals: 1, unit: "", steers: false, change, off: None };
         moved = v.show(ui, &mut cm).changed;
         moved |= v.drag_all(ui, name, &mut cm);
@@ -543,6 +679,41 @@ fn point_row(cx: &mut Cx<'_, '_>, point: Point, docs: &Docs, saved: &Docs) {
     {
         cx.app.info(why);
     }
+}
+
+fn point_menu(cx: &mut Cx<'_, '_>, point: Point) {
+    let ui = cx.ui;
+    let desk = &mut cx.app.vr_desk;
+    let Some((_, open)) = desk.hold.front() else { return };
+    let Some(at) = point.at(&open.docs) else { return };
+    let saved = point.at(&open.saved);
+    let why = match saved {
+        None => Some("No position was saved for this point"),
+        Some(p) if p == at => Some("Already at its saved position"),
+        Some(_) => None,
+    };
+    let reset = MenuRow::new("vr-grip-reset", "Reset").icon(Icon::Undo)
+        .does("Return this point to its saved position").off(why).show(ui);
+    if MenuRow::new("vr-grip-copy", "Copy position").icon(Icon::Copy)
+        .does("Copy ahead, left and up in centimetres").show(ui)
+    {
+        crate::ui::interact::set_system_text(ui, &position(at));
+    }
+    let from = crate::ui::interact::system_text(ui).as_deref().and_then(read);
+    let paste = MenuRow::new("vr-grip-paste", "Paste position").icon(Icon::Paste)
+        .does("Use three comma-separated numbers in centimetres")
+        .off(from.is_none().then_some("Copy a position first")).show(ui);
+    let to = if reset { saved } else if paste { from } else { None };
+    if let Some(to) = to.filter(|p| *p != at) {
+        desk.settle();
+        if let Err(why) = put(desk, point, to, false) {
+            cx.app.info(why);
+        }
+    }
+}
+
+fn position(p: [f32; 3]) -> String {
+    p.map(|v| format!("{:.1}", v * CM_PER_UNIT)).join(", ")
 }
 
 /// Three numbers of another row, in centimetres.
@@ -641,6 +812,49 @@ fn reach_rows(cx: &mut Cx<'_, '_>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use super::super::tests::{frames, key, page, press};
+    use crate::script::{Button as Mouse, Step};
+
+    #[test]
+    fn a_search_picks_the_weapon_for_both_the_grip_and_its_fields() {
+        page("vr-choose-grip", |h, app| {
+            key(h, app, Key::Key2);
+            assert!(h.scene.find("pane-vr-weapons>###vr-weapon-battle_rifle").is_ok());
+            press(h, app, "pane-vr-weapons>##vr-find-weapon");
+            h.step(app, &Step::Type("smg".into())).unwrap();
+            frames(h, app, 3);
+            assert!(h.scene.find("pane-vr-weapons>###vr-weapon-battle_rifle").is_err());
+            press(h, app, "pane-vr-weapons>###vr-weapon-smg");
+            assert_eq!(app.vr_desk.hold.weapon.as_deref(), Some("smg"));
+            assert!(h.scene.find("pane-vr-hold>SMG###vr-points").is_ok());
+            assert!(h.scene.find("pane-vr-grip>Right hand###vr-grip-point").is_ok());
+            press(h, app, "pane-vr-grip>###vr-grip-view-2");
+            assert!(h.scene.find("pane-vr-grip>##vr-grip-rotate").is_err());
+            key(h, app, Key::Y);
+            assert!(h.scene.find("pane-vr-grip>##vr-grip-rotate").is_ok());
+        });
+    }
+
+    #[test]
+    fn a_points_menu_and_the_grip_undo_share_the_field_edit() {
+        page("vr-point-menu", |h, app| {
+            key(h, app, Key::Key2);
+            press(h, app, "win:pane-vr-grip@120,90");
+            let hand = |app: &App| Point::Hand.at(app.vr_desk.hold.docs().unwrap()).unwrap();
+            let was = hand(app);
+            key(h, app, Key::UpArrow);
+            let moved = hand(app);
+            assert!((moved[2] - was[2] - 0.5 / CM_PER_UNIT).abs() < 1e-6);
+            h.step(app, &Step::Click("pane-vr-hold>###vr-point-hand-name".into(), Mouse::Right)).unwrap();
+            frames(h, app, 3);
+            assert!(h.scene.find("###menu-vr-grip-copy").is_ok());
+            press(h, app, "###menu-vr-grip-reset");
+            assert_eq!(hand(app), was);
+            press(h, app, "pane-vr-grip>##vr-grip-undo");
+            assert_eq!(hand(app), moved);
+            assert!(h.scene.find("pane-vr-hold>##vr-point-hand-mark").is_ok());
+        });
+    }
 
     #[test]
     fn a_row_is_read_back_as_it_is_written() {
