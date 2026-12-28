@@ -175,23 +175,30 @@ cheap to keep.
 
 `h2` and `h2studio` share one build. `cargo h2 …` builds `cli` alone
 (`cargo run` takes one `-p`); `h2 update`, `cargo h2-all` and `just
-update` build `-p cli -p studio -p level-view`. Cargo resolves features over the
+update` build `-p cli -p studio -p level-view` together. Cargo resolves features over the
 packages named, so a crate both reach with other features in the two
 builds compiles twice, and so does everything above it (`boot`,
 `game-render`, `cli` itself). On macOS the two resolve the same features for every
 crate in h2's build:
 
-| Where Studio added | Now |
+| Dependency edge | Feature selection |
 |---|---|
 | only `default` (`boot`, `game-render`) | Studio takes `default-features = false` and the features h2 desktop turns on (`crates/apps/studio/Cargo.toml`) |
 | more than h2 (`scenario-edit`'s `native-preview`, the AppKit and CoreGraphics features, tiny-skia's `bytemuck/aarch64_simd`, tempfile's `rustix` `default`) | cli's `desktop` turns them on too (`crates/apps/cli/Cargo.toml`; the objc2 crates as macOS-only deps) |
+
+Studio runs texture model inference through `texture-upscale-run` over
+private pipes. `h2 update` and the installers build the helper in a
+separate Cargo invocation. This keeps Burn and its backend features out
+of both desktop graphs. When building with `cargo h2-all --release`,
+build the helper beside the desktop programs with
+`cargo build --locked --release -p texture-upscale-run`.
 
 The host build (`--no-default-features --features host`) has no
 `desktop`, so none of this reaches it.
 
 `cargo xtask features-match` guards it
 (`crates/tools/xtask/src/features_match.rs`): it runs `cargo tree -p cli`
-and `cargo tree -p cli -p studio` (normal edges, the host target or
+and `cargo tree -p cli -p studio -p level-view` (normal edges, the host target or
 `--target`) and fails, naming each crate and the features Studio adds,
 when a crate in h2's build differs. Crates only Studio reaches are not
 compared. CI runs it on macOS on every push (`.github/workflows/ci.yml`,
@@ -415,6 +422,7 @@ writes a JUnit report. Rerun the builder if its archive expires.
 | Studio | Linux | 4 | Portable Studio, Director, protocol, Incursion and content tools |
 | Mac | macOS | 2 | GPU and Apple tests, level-view, map loading, background and timing |
 | Windows | Windows | 3 | Studio, protocol and level-view with the disc and slow drawing exclusions |
+| Upscale (`upscale-linux`, `upscale-apple`, `upscale-windows`) | Linux, macOS, Windows | 1 each | Standalone model runner and pipe protocol |
 
 A Studio-only run uses one Mac part with Studio GPU and Apple modules,
 level-view, map loading, background and timing. Full CI builds these

@@ -13973,7 +13973,6 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "assets",
- "burn",
  "editor-core",
  "gfx",
  "map",
@@ -13983,10 +13982,24 @@ dependencies = [
  "tags",
  "tempfile",
  "texture-pack",
+ "texture-upscale-wire",
  "ureq",
  "xbe",
+]
+
+[[package]]
+name = "texture-upscale-run"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "burn",
+ "texture-upscale-wire",
  "zip",
 ]
+
+[[package]]
+name = "texture-upscale-wire"
+version = "0.1.0"
 
 [[package]]
 name = "theater-state"

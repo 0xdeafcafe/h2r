@@ -87,7 +87,7 @@ install *args:
     cargo build --release --locked -p cli --bin h2
     h2_install_bins "$dir" h2
 
-# Build h2 and ick (h2studio) in one go and install both, with ick.app on macOS [dir=~/.cargo/bin app_dir=~/Applications]
+# Install h2, ick (h2studio) and its helpers, with ick.app on macOS [dir=~/.cargo/bin app_dir=~/Applications]
 [group('install')]
 install-studio *args:
     #!/usr/bin/env bash
@@ -96,7 +96,8 @@ install-studio *args:
     dir="$HOME/.cargo/bin" app_dir=
     h2_args "dir app_dir" "$@"
     cargo h2-all --release
-    h2_install_bins "$dir" h2 h2studio level-view
+    cargo build --locked --release -p texture-upscale-run --bin texture-upscale-run
+    h2_install_bins "$dir" h2 h2studio level-view texture-upscale-run
     h2_install_app "$dir" "$app_dir"
 
 # Add ick.app to the Dock, once; writes the app first (h2 update --app-only --dock) [dir=~/.cargo/bin app_dir=~/Applications]
@@ -122,9 +123,8 @@ update *args:
     [ -n "$dry" ] && flags+=(--dry-run)
     [ "$image" = 0 ] && flags+=(--no-image)
     [ -n "$dir" ] && flags+=(--install "$dir")
-    # Build all three together first: `cargo h2` alone builds h2 with
-    # cli's own features, then h2 update rebuilds the shared crates again
-    # with Studio's added (docs/apps/cli/building.md, "Fast update").
+    # Bootstrap h2 with the same roots used by the desktop build in
+    # h2 update (docs/apps/cli/building.md, "Fast update").
     cargo build --profile play --locked -p cli -p studio -p level-view --bin h2 --bin h2studio --bin level-view
     exec target/play/h2 update "${flags[@]}"
 

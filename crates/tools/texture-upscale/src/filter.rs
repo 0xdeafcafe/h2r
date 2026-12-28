@@ -307,7 +307,7 @@ impl Input<'_> {
     fn infer(&self, scale: u32, run: &mut Network<'_>, out: &mut [u8], opaque: bool) -> Result<()> {
         // Keep the entire receptive field on the image, including when a
         // small repeating tile fits several times in the border.
-        const PAD: u32 = 34;
+        use texture_upscale_wire::BORDER as PAD;
         let [left, top, w, h] = self.rect;
         let (pw, ph) = (w + 2 * PAD, h + 2 * PAD);
         let mut padded = Vec::with_capacity((pw * ph * 4) as usize);

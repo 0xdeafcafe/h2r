@@ -492,7 +492,11 @@ impl Drop for Process {
 /// first, as `launch::find_h2` looks), then beside the `h2` in use. A test
 /// program sits in `deps`, a folder below both.
 pub fn find_beside(exe: Option<&Path>, h2: Option<&Path>) -> Option<PathBuf> {
-    let name = format!("{}{}", ::level_view::BIN, std::env::consts::EXE_SUFFIX);
+    find_program_beside(::level_view::BIN, exe, h2)
+}
+
+pub(crate) fn find_program_beside(bin: &str, exe: Option<&Path>, h2: Option<&Path>) -> Option<PathBuf> {
+    let name = format!("{bin}{}", std::env::consts::EXE_SUFFIX);
     [exe, h2]
         .into_iter()
         .flatten()

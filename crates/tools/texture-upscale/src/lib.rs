@@ -2,9 +2,12 @@
 //! See docs/apps/studio/design/upscale.md.
 pub mod disc;
 mod filter;
+mod inference;
 mod model;
 mod work;
 pub use disc::Normal;
+pub use inference::{Inference, ModelControl};
+pub use texture_upscale_wire::BIN as RUNNER_BIN;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
 pub use texture_pack::{DIR, Pack, Selection, pixel_hash, tag_key};

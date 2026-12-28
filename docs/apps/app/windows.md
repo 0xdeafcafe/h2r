@@ -15,6 +15,7 @@ artifact, to check that it starts on a machine with no LLVM. It holds:
 | `h2.exe` | the game and its command line, release build |
 | `h2studio.exe` | Studio, the editor |
 | `level-view.exe` | what Studio draws a level with before its game is up ([level-view.md](../studio/level-view.md)); Studio looks for it in its own folder |
+| `texture-upscale-run.exe` | the local texture model runner, kept beside Studio ([Larger Pictures](../studio/design/upscale.md)) |
 | `lld-link.exe` | links the generated game module |
 | `README.txt`, `LICENSE`, `THIRD_PARTIES.md` | |
 

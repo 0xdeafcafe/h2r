@@ -2,7 +2,8 @@
 //! (docs/dev/build-speed.md, "One feature set").
 //!
 //! `cargo h2 …` builds `cli` alone; `h2 update`, `cargo h2-all` and `just
-//! update` build `-p cli -p studio`. When a crate both reach resolves
+//! update` build `-p cli -p studio -p level-view` together. The texture model runner
+//! has its own build. When a crate both reach resolves
 //! different features in the two builds, Cargo compiles it, and everything
 //! above it (boot, game-render, cli itself), once for each. This runs both
 //! resolutions with `cargo tree` and fails, naming each crate and the
@@ -20,8 +21,8 @@ use crate::proc;
 const USAGE: &str = "\
 cargo xtask features-match [--target TRIPLE]
 
-Resolve `cargo tree -p cli` and `cargo tree -p cli -p studio` (normal
-edges, the host target unless --target names one) and fail when a crate
+Resolve `cargo tree -p cli` and `cargo tree -p cli -p studio -p level-view`
+(normal edges, the host target unless --target names one) and fail when a crate
 in h2's build has different features with h2studio beside it.
 ";
 
