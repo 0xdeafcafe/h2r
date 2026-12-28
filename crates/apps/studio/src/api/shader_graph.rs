@@ -44,7 +44,7 @@ const SHADER_EDIT: MethodDef = def(
     r#"{"tag":"shad:levels\\test\\shaders\\floor","edits":[{"edit":"colour","slot":0,"argb":4286611584}]}"#,
 );
 
-const STATE: &str = r#"{"graph":"integer","name":"string","path":"string|null","changed":"boolean","can_undo":"boolean","can_redo":"boolean","look":"{cover:solid|cut_out|blend|add,two_sided}","nodes":"[{id,kind,name?,at,values?,title,rect:{at,size},inputs:[{id,label,ty,unwired,at,value?}],outputs:[{id,label,ty,at}]}]","wires":"[{to:{node,port},from:{node,port},line:[[x,y],[x,y],[x,y],[x,y]]}]","problem":"string|null (what stops it compiling)"}"#;
+const STATE: &str = r#"{"graph":"integer","name":"string","template":"string|null","path":"string|null","changed":"boolean","can_undo":"boolean","can_redo":"boolean","look":"{cover:solid|cut_out|blend|add,two_sided}","nodes":"[{id,kind,name?,at,values?,title,rect:{at,size},inputs:[{id,label,ty,unwired,at,value?}],outputs:[{id,label,ty,at}]}]","wires":"[{to:{node,port},from:{node,port},line:[[x,y],[x,y],[x,y],[x,y]]}]","problem":"string|null (what stops it compiling)"}"#;
 
 const NEW: MethodDef = def(
     m::SHADER_GRAPH_NEW,
@@ -282,6 +282,7 @@ fn state(open: &OpenGraph) -> Reply {
     Ok(json!({
         "graph": open.id,
         "name": g.name,
+        "template": g.template,
         "path": open.path,
         "changed": open.is_changed(),
         "can_undo": open.doc.can_undo(),

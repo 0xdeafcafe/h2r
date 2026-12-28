@@ -330,6 +330,7 @@ the page. They start no trial and make no package edit.
 | `world.tool {"tool":"place","browse_structures":true}` | Open the Structures shelf even when no local pack is installed |
 | `world.tool {"tool":"place","inspect":"<key>"}` | Select a local cut from `structure.pack` in Properties without placing it |
 | `shader.graph.new {"template":"metal","object":"<tag>"}` | Check the object before creating the graph. Use `shell.front` with `material:<graph>` to see the ball and that object |
+| `shader.graph.read {graph}` | `template` names the starting template, including after saving and reopening. It is `null` for a blank start, a copy of a tag or a file without a recorded template |
 | `shader.graph.select {graph, node, problems?}` | Select and reveal a node from `shader.graph.read` and show its Properties when the graph is drawn. `problems: true` also opens the graph's Problems pane. Answers the graph and node numbers. Refuses an unknown graph or node |
 | `tag.view {"tag":"<vehicle>","preview":"drive"}` | Expand the trial in Tag data. Also takes `damage` or `fire` for compatible tags. Use `preview.try` to start it |
 | `tag.view {"tag":"<effect>","preview":"game"}` | Keep the timeline under the paired picture. Refuses a stale or different level. Use `local` to return to the local preview |

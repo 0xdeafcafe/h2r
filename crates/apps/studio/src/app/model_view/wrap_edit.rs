@@ -133,6 +133,8 @@ pub(crate) struct Wraps {
     /// Whether two models wear one picture, with the level and the tags as
     /// they were.
     pub(super) two: Option<((u64, u64, TagId, TagId), bool)>,
+    /// The other model's default look, including edited sections.
+    pub(super) other_faces: Option<((u64, u64, u64, TagId), Result<usize, String>)>,
 }
 
 impl Wraps {

@@ -413,6 +413,7 @@ pub(super) struct Lay {
     place_open: bool,
     hands: Option<bool>,
     weapon: bool,
+    twice: bool,
     compare_model: Option<bool>,
     all: bool,
     /// The cards go to the piece that is picked, once.
@@ -493,6 +494,7 @@ impl Default for Lay {
             place_open: true,
             hands: None,
             weapon: false,
+            twice: false,
             compare_model: None,
             all: false,
             to_card: false,
@@ -799,6 +801,7 @@ impl Lay {
             Mode::Piece if self.ways.look == Look::Stretch && (self.weapon || self.diagnostic()) => "Red is coarse, blue is sharp, white is the usual. Drag the line to see more of either.",
             Mode::Piece => HINT,
             Mode::Edge => HINT_EDGE,
+            _ if self.weapon => "Pick a face on either side and it lights on the other. Double-click to pick the whole piece. 1 to 4 pick points, edges, faces or pieces.",
             _ => HINT_LOOSE,
         };
         self.why.as_ref().or(self.off.as_ref()).map_or_else(|| usual.to_owned(), |why| format!("{why}."))
@@ -1285,7 +1288,7 @@ impl Lay {
         let mut mode = None;
         crate::ui::kit::button::fly_out(ui, "model-lay-pick", open, || {
             for (n, (words, does, ..)) in MODES.into_iter().enumerate() {
-                let key = ["Shift+1", "Shift+2", "Shift+3", "Shift+4"][n];
+                let key = if weapon { ["1", "2", "3", "4"] } else { ["Shift+1", "Shift+2", "Shift+3", "Shift+4"] }[n];
                 if crate::ui::kit::menu::MenuRow::from_label(&format!("{words}###model-lay-mode-{n}"))
                     .does(does).key(Bound::Own(key)).radio(n == selected).show(ui)
                 {
@@ -1478,7 +1481,7 @@ impl Lay {
             shares,
             shares_round,
         };
-        let tip = Tip::new("The picture", "What it shows lies on it. A press picks what the switch at the top says, another the next one there. Shift adds to it, and a drag from beside it all picks what is in the box");
+        let tip = Tip::new("The picture", "A press picks what the switch at the top says. Double-click for the whole piece. Shift adds to it, and a drag from beside it all picks what is in the box");
         let easel = Easel { id: "model-lay-easel", tip, picture, size: laid.size, around: false, grid: None };
         let below = under.filter(|_| self.ways.look != Look::Checker).map(|picture| Mark::Under { picture, size: laid.size.map(|v| v as f32), from: self.line });
         // What is held goes with the pointer, and is moved when it is let go.
@@ -1715,7 +1718,7 @@ impl Lay {
             cx.app.model_view.state.show_hands(!hands);
         }
         for (_, _, mode, key) in MODES {
-            if back && ui.is_key_pressed_with_repeat(key, false) {
+            if (back || self.weapon) && ui.is_key_pressed_with_repeat(key, false) {
                 self.go_to(mode);
             }
         }

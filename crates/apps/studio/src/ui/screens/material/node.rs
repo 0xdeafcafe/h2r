@@ -25,7 +25,7 @@ use crate::ui::screens::pick::Pick;
 use crate::ui::shell::Cx;
 
 /// The bands of the pane.
-const BANDS: usize = 5;
+const BANDS: usize = 7;
 
 pub(super) struct Side {
     pick: Pick,
@@ -37,7 +37,7 @@ pub(super) struct Side {
 
 impl Default for Side {
     fn default() -> Self {
-        Self { pick: Pick::default(), open: [true; BANDS], folded: BTreeSet::new(), name: None }
+        Self { pick: Pick::default(), open: [true, true, true, true, true, false, true], folded: BTreeSet::new(), name: None }
     }
 }
 
@@ -47,7 +47,7 @@ impl Side {
     pub(super) fn draw(&mut self, cx: &mut Cx<'_, '_>, id: u64, sheet: &mut Sheet, left: &[String], preview: &mut Preview) {
         let picked = sheet.picked();
         match picked.as_slice() {
-            [] => self.whole(cx, id, sheet, left),
+            [] => self.whole(cx, id, sheet, left, preview),
             [one] => self.one(cx, id, sheet, *one, preview),
             many => several(cx, id, sheet, many.len()),
         }
@@ -112,7 +112,7 @@ impl Side {
         }
     }
 
-    fn whole(&mut self, cx: &mut Cx<'_, '_>, id: u64, sheet: &mut Sheet, left: &[String]) {
+    fn whole(&mut self, cx: &mut Cx<'_, '_>, id: u64, sheet: &mut Sheet, left: &[String], preview: &mut Preview) {
         let ui = cx.ui;
         let graph = sheet.graph.clone();
         if opens(ui, "material-whole", "Material", "", &mut self.open[0]) {
@@ -124,7 +124,9 @@ impl Side {
                 Row::new(&format!("material-left-{n}"), line).icon(Icon::Info).does(line).list().show(ui);
             }
         }
+        self.part_list(ui, preview);
         self.limits(ui, sheet);
+        self.game(ui, false);
     }
 
     fn one(&mut self, cx: &mut Cx<'_, '_>, id: u64, sheet: &mut Sheet, at: NodeId, preview: &mut Preview) {
@@ -162,19 +164,72 @@ impl Side {
                     });
                 }
             }
+            if matches!(n.kind, Kind::Tint) {
+                column.put(|_| self.game(ui, true));
+            }
             if n.kind != Kind::Surface {
                 column.put(|_| self.used_by(ui, &graph, at, sheet));
             }
             if moving || n.kind == Kind::Surface {
                 column.put(|_| self.surface(cx, id, &graph));
             }
+            column.put(|_| self.part_list(ui, preview));
             column.put(|_| self.limits(ui, sheet));
+            if !matches!(n.kind, Kind::Tint) {
+                column.put(|_| self.game(ui, false));
+            }
         });
+    }
+
+    fn part_list(&mut self, ui: &Ui, preview: &mut Preview) {
+        let Some(count) = preview.part_count() else { return };
+        let note = crate::app::frame::plural(count, "part", "parts");
+        if opens(ui, "material-parts", "Used by", &note, &mut self.open[5]) {
+            for (material, name) in preview.materials() {
+                let key = format!("material-use-{material}");
+                if Row::new(&key, &name).icon(Icon::Material)
+                    .does("Preview this material here alone. Press again to show it on every part").show(ui).clicked
+                {
+                    preview.choose_part(material);
+                }
+            }
+        }
+    }
+
+    fn game(&mut self, ui: &Ui, driver: bool) {
+        const WHY: &str = "The game cannot load a material graph. Changes appear in the Studio preview only.";
+        let title = if driver { "In the running game" } else { "In the game" };
+        if !opens(ui, "material-game", title, "", &mut self.open[6]) {
+            return;
+        }
+        if driver {
+            for (id, name, value) in [("material-driver", "Changed by", "Nothing"), ("material-alias", "As", "No name")] {
+                let tip = Tip::new(name, WHY);
+                Property { id, tip, fixed: true, ..Property::default() }.show(ui, |w, _| {
+                    Combo::new(id, tip, value, w).off(Some(WHY)).choose(ui, &[value], 0);
+                });
+            }
+        } else {
+            let tip = Tip::new("Replaces", WHY);
+            Property { id: "material-replaces", tip, fixed: true, ..Property::default() }.show(ui, |w, _| {
+                let field = TagField {
+                    id: "material-replacement", tip, icon: Icon::Material, path: "", class: "shad",
+                    missing: false, takes: &["shad"], width: w, change: Change::None, off: Some(WHY),
+                };
+                let blocked = field::PaletteActions { open_off: Some(WHY), clear_off: Some(WHY) };
+                let _ = field.choose_palette(ui, "None", &["None"], 0, blocked);
+            });
+        }
+        let tip = Tip::new("Last change", WHY);
+        Property { id: "material-last-change", tip, fixed: true, off: Some(WHY), ..Property::default() }.show(ui, |w, _| {
+            field::Shown::new("material-last-change", tip, "Not sent", w).show(ui);
+        });
+        words_in(ui, WHY);
     }
 
     fn used_by(&mut self, ui: &Ui, graph: &Graph, at: NodeId, sheet: &mut Sheet) {
         let users: Vec<_> = graph.wires.iter().filter(|w| w.from.node == at).collect();
-        if opens(ui, "node-users", "Used by", &users.len().to_string(), &mut self.open[2]) {
+        if opens(ui, "node-users", "Feeds", &users.len().to_string(), &mut self.open[2]) {
             for (i, w) in users.iter().enumerate() {
                 let Some(to) = graph.node(w.to.node) else { continue };
                 let port = to.kind.input(&w.to.port).map_or("", |p| p.label);
@@ -280,7 +335,8 @@ impl Side {
 
     fn limits(&mut self, ui: &Ui, sheet: &Sheet) {
         let Some(cost) = &sheet.cost else { return };
-        if !opens(ui, "material-limits", "Cost", "per draw", &mut self.open[3]) {
+        let title = if sheet.graph.template == Some(shader_edit::graph::Template::Metal) { "Limits" } else { "Cost" };
+        if !opens(ui, "material-limits", title, "per draw", &mut self.open[3]) {
             return;
         }
         for (id, name, does, now, most) in [
@@ -308,6 +364,91 @@ impl Side {
     }
 }
 
+/// Differences from the saved graph, including both ends of a changed wire.
+pub(super) fn changes(kept: &Graph, now: &Graph) -> Vec<(Option<NodeId>, String)> {
+    let mut list = Vec::new();
+    if kept.name != now.name {
+        list.push((None, format!("Name: {}", now.name)));
+    }
+    if kept.look != now.look {
+        list.push((now.surface().map(|n| n.id), "Changed surface settings".to_owned()));
+    }
+    if kept.groups != now.groups {
+        list.push((None, "Changed groups".to_owned()));
+    }
+    for n in &now.nodes {
+        let verb = match kept.node(n.id) {
+            None => "Added",
+            Some(old) if old != n => "Changed",
+            Some(_) => continue,
+        };
+        list.push((Some(n.id), format!("{verb} {}", n.title())));
+    }
+    for n in kept.nodes.iter().filter(|n| now.node(n.id).is_none()) {
+        list.push((None, format!("Removed {}", n.title())));
+    }
+    for (from, to, verb) in [(kept, now, "Disconnected"), (now, kept, "Connected")] {
+        for wire in from.wires.iter().filter(|w| !to.wires.contains(w)) {
+            let Some(source) = from.node(wire.from.node) else { continue };
+            let Some(target) = from.node(wire.to.node) else { continue };
+            let input = target.kind.input(&wire.to.port).map_or("", |p| p.label);
+            let line = format!("{verb} {} → {} / {input}", source.title(), target.title());
+            list.push((now.node(target.id).map(|n| n.id), line));
+        }
+    }
+    if list.is_empty() && kept != now {
+        list.push((None, "Changed the material".to_owned()));
+    }
+    list
+}
+
+pub(super) fn show_changes(cx: &mut Cx<'_, '_>, id: u64, sheet: &mut Sheet) {
+    let Ok(open) = cx.app.shader_graphs.get(id) else { return };
+    let rows = changes(&open.kept, open.doc.graph());
+    if rows.is_empty() {
+        words_in(cx.ui, "No unsaved changes");
+    }
+    for (i, (node, title)) in rows.into_iter().enumerate() {
+        if Row::new(&format!("material-change-{i}"), &title).icon(Icon::Material)
+            .does("Show this change in Properties").show(cx.ui).clicked {
+            if let Some(node) = node {
+                sheet.go(node);
+            } else {
+                sheet.view.pick([]);
+            }
+            cx.show_pane("properties");
+        }
+    }
+}
+
+pub(super) fn history(cx: &mut Cx<'_, '_>, id: u64) {
+    use crate::app::step_words::{LISTED, graph_change};
+    use crate::app::{Action, Doc};
+    let Ok(open) = cx.app.shader_graphs.get(id) else { return };
+    let doc = Doc::Material(id);
+    let mut empty = true;
+    for undo in [true, false] {
+        let steps: Vec<_> = open.doc.changes(undo).take(LISTED).map(|(a, b)| graph_change(a, b)).collect();
+        empty &= steps.is_empty();
+        for (i, title) in steps.iter().enumerate() {
+            let (icon, verb, tip) = if undo {
+                (Icon::Undo, "Undo", "Undo up to and including this change")
+            } else {
+                (Icon::Redo, "Redo", "Redo up to and including this change")
+            };
+            if Row::new(&format!("material-step-{undo}-{i}"), title).icon(icon)
+                .note(verb).does(tip).show(cx.ui).clicked {
+                for _ in 0..=i {
+                    cx.actions.push(if undo { Action::UndoDoc(doc) } else { Action::RedoDoc(doc) });
+                }
+            }
+        }
+    }
+    if empty {
+        words_in(cx.ui, "No steps in this tab yet");
+    }
+}
+
 /// The values a node takes: what feeds each, or its own.
 fn values(cx: &mut Cx<'_, '_>, id: u64, sheet: &mut Sheet, n: &Node, wide: bool) {
     let ui = cx.ui;
@@ -321,7 +462,10 @@ fn values(cx: &mut Cx<'_, '_>, id: u64, sheet: &mut Sheet, n: &Node, wide: bool)
         let was = usual.map(words::value).unwrap_or_default();
         let said = now.map(words::value).unwrap_or_default();
         let does = format!("Takes {}", port.ty.label());
-        let tip = Tip::new(port.label, &does);
+        let mut tip = Tip::new(port.label, &does);
+        if port.id == "tint" && source.is_none() && now == Some(Value::Colour(shader_edit::graph::Template::SAND)) {
+            tip = tip.note("Sand");
+        }
         let property = Property { id: &key, tip, change, was: &was, value: &said, ..Property::default() };
         let mut set = None;
         let mut go = None;

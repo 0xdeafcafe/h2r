@@ -4,7 +4,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use super::kinds::{Combine, Kind, ObjectColour, Sum, Value, Wave};
+use super::kinds::{Combine, Kind, Sum, Value, Wave};
 use super::{Cover, End, Graph, Look, NodeId};
 
 /// A shader to start from.
@@ -81,6 +81,9 @@ fn bumps() -> Kind {
 }
 
 impl Template {
+    /// Sand, the starting colour for the paint over Metal's two pictures.
+    pub const SAND: [f32; 3] = [182.0 / 255.0, 153.0 / 255.0, 95.0 / 255.0];
+
     pub const ALL: [Self; 7] = [
         Self::GlowStrip,
         Self::Metal,
@@ -118,7 +121,7 @@ impl Template {
     /// The template as a new graph.
     pub fn graph(self) -> Graph {
         let name = self.label();
-        match self {
+        let mut graph = match self {
             Self::GlowStrip => glow_strip(name),
             Self::Metal => metal(name),
             Self::Glass => glass(name),
@@ -126,7 +129,9 @@ impl Template {
             Self::Hologram => hologram(name),
             Self::Water => water(name),
             Self::Skin => skin(name),
-        }
+        };
+        graph.template = Some(self);
+        graph
     }
 }
 
@@ -154,40 +159,30 @@ fn glow_strip(name: &str) -> Graph {
 fn metal(name: &str) -> Graph {
     let mut b = Build::new(name, Cover::Solid, false);
     let base = b.node(picture(), "Base picture", 3, 0);
-    let bump = b.node(bumps(), "Bumps", 3, 2);
-    let team = b.node(
-        Kind::TeamColour {
-            which: ObjectColour::Primary,
-        },
-        "",
-        3,
-        1,
-    );
-    let paint = b.node(Kind::Tint, "Paint", 2, 0);
-    let detail = b.node(
-        Kind::Detail {
-            picture: String::new(),
-        },
-        "Scratches",
-        1,
-        0,
-    );
+    let dirt = b.node(picture(), "Dirt", 3, 2);
+    let bump = b.node(bumps(), "Bumps", 3, 4);
+    let scratches = b.node(Kind::Mask, "Scratches", 2, 0);
+    let paint = b.node(Kind::Tint, "Paint", 1, 0);
     let edge = b.node(Kind::Fresnel, "Edges", 2, 2);
-    let around = b.node(Kind::Reflection, "", 1, 2);
-    b.wire(base, "colour", paint, "colour");
-    b.wire(team, "colour", paint, "tint");
-    b.wire(paint, "colour", detail, "colour");
-    b.wire(detail, "colour", SURFACE, "colour");
+    let sky = b.node(Kind::Reflection, "Sky in it", 2, 4);
+    let shine = b.node(Kind::Tint, "Shine there", 1, 3);
+
+    b.pair(dirt, "tiling", [10.0, 10.0]);
+    b.wire(base, "colour", scratches, "under");
+    b.wire(dirt, "colour", scratches, "over");
+    b.number(scratches, "mask", 0.7);
+    b.wire(scratches, "colour", paint, "colour");
+    b.colour(paint, "tint", Template::SAND);
+    b.wire(paint, "colour", SURFACE, "colour");
     b.wire(bump, "normal", SURFACE, "normal");
     b.wire(bump, "normal", edge, "normal");
-    b.wire(bump, "normal", around, "normal");
+    b.wire(bump, "normal", sky, "normal");
     b.number(edge, "centre", 0.12);
-    b.number(edge, "edge", 0.7);
-    b.wire(edge, "value", around, "tint");
-    b.number(around, "blur", 0.3);
-    b.wire(around, "colour", SURFACE, "reflection");
-    b.colour(SURFACE, "shine", [0.6; 3]);
-    b.number(SURFACE, "gloss", 0.6);
+    b.number(edge, "edge", 0.93);
+    b.wire(sky, "colour", shine, "colour");
+    b.wire(edge, "value", shine, "tint");
+    b.wire(shine, "colour", SURFACE, "reflection");
+    b.colour(SURFACE, "shine", [0.21; 3]);
     b.0
 }
 

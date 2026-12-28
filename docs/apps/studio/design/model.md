@@ -158,6 +158,9 @@ above **Pieces**. **Pick** can split the model between Stretch and Squares.
 A weapon has a separate comparison below its model, with the sheet beside both
 ([component-kit.md](../component-kit.md#what-a-picture-lies-on)). What is
 picked or under the pointer in any view is lit in all of them.
+In a weapon’s Wrap, hover **Preview in Studio** for the reason the running
+game cannot show the edit. Save the changes and reopen the level to play
+with them.
 
 ```
 +------------------------------------------------------------------------------+
@@ -420,7 +423,7 @@ In Wrap:
 
 | Key | Does |
 |---|---|
-| ⇧1, ⇧2, ⇧3, ⇧4 | A press picks points, edges, faces, pieces |
+| ⇧1, ⇧2, ⇧3, ⇧4 | A press picks points, edges, faces, pieces. In a weapon’s Wrap, 1 to 4 also work without Shift. Double-click the model or the flat picture for the whole piece |
 | Click, ⇧ click, drag, ⇧ drag | Pick, add or take away, pick in a box, add what is in it |
 | G, R, S | Move, turn, size with the pointer. X, Y keep it to a line |
 | U, P, E | Lay flat, pack, even out |

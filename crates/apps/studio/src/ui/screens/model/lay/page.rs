@@ -37,6 +37,10 @@ impl Model {
         let room = cx.room;
         let weapon = weapon(f);
         self.lay.weapon = weapon;
+        // A pick lands on release, but the double click belongs to the press.
+        if ui.is_mouse_clicked(dear_imgui_rs::MouseButton::Left) {
+            self.lay.twice = ui.is_mouse_double_clicked(dear_imgui_rs::MouseButton::Left);
+        }
         self.lay.hands = f.setup.target.other.map(|_| f.setup.target.hands);
         self.lay.footer = !weapon && room[1] >= LEAST_VIEW + PIECES_HEIGHT + size::PANE_GAP;
 

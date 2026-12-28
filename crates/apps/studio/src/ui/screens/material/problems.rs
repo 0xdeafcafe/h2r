@@ -20,7 +20,7 @@ fn fix_words(w: &Wrong) -> &str {
 }
 
 /// The table, for graph `id`.
-pub(super) fn draw(cx: &mut Cx<'_, '_>, id: u64, sheet: &mut Sheet) {
+pub(super) fn draw(cx: &mut Cx<'_, '_>, id: u64, sheet: &mut Sheet, inline: bool) {
     let ui = cx.ui;
     if sheet.wrong.is_empty() {
         super::node::words_in(ui, "Nothing is wrong with it");
@@ -51,6 +51,10 @@ pub(super) fn draw(cx: &mut Cx<'_, '_>, id: u64, sheet: &mut Sheet) {
     let Some((wrong, fixes)) = asked else { return };
     if let Some(node) = wrong.node {
         sheet.go(node);
+        cx.show_pane("properties");
+        if inline && (!fixes || wrong.fix.is_none()) {
+            cx.show_pane("graph");
+        }
     }
     match wrong.fix {
         Some(Fix::Edit(_, ops)) if fixes => cx.actions.push(edit(id, ops)),

@@ -80,11 +80,11 @@ const PRESS: [&str; 2] = ["Press into Bumps too", "The same stroke sinks into th
 
 /// How wide the options of a stroke are with those two in words: one of
 /// them, or both.
-fn stroke_w(ui: &Ui, hand: &Hand, press: bool) -> f32 {
+fn stroke_w(ui: &Ui, hand: &Hand, press: bool, flow: &str) -> f32 {
     let word = |words: &str| ui.calc_text_size(words)[0].ceil() + 2.0 * space::ICON;
     let field = |words: &str, w: f32| word(words) + w + bar::next_width();
     let check = |[name, _]: [&str; 2]| (size::CHECK + space::TAB + ui.calc_text_size(name)[0]).ceil() + bar::gap_width();
-    let mut w = field("Size", NUMBER_W) + field("Flow", NUMBER_W) + bar::gap_width() + check(PIECE);
+    let mut w = field("Size", NUMBER_W) + field(flow, NUMBER_W) + bar::gap_width() + check(PIECE);
     if hand.has_edge() {
         w += field("Soft edge", NUMBER_W);
     }
@@ -113,8 +113,8 @@ fn small(ui: &Ui, app: &mut App, press: Option<Option<&str>>) {
     bar::gap(ui);
 }
 
-fn strength(ui: &Ui, hand: &mut Hand) {
-    share(ui, "picture-flow", "Flow", "How much one pass puts down. 1 to 0 set it", &mut hand.flow);
+fn strength(ui: &Ui, hand: &mut Hand, label: &str) {
+    share(ui, "picture-flow", label, "How much one pass puts down. 1 to 0 set it", &mut hand.flow);
     if hand.has_edge() {
         bar::next(ui);
         share(ui, "picture-soft", "Soft edge", "How much of the brush fades out. Shift and [ or ] step it", &mut hand.soft);
@@ -129,25 +129,26 @@ pub(super) fn new_options(ui: &Ui, hand: &mut Hand, why: &str, room: f32) {
         pixels(ui, "picture-size", "Size", "How wide the brush is, in pixels", SIZES, &mut hand.size);
         if width("Size") + width("Flow") + width("Soft edge") <= room {
             bar::next(ui);
-            strength(ui, hand);
+            strength(ui, hand, "Flow");
         }
     }
 }
 
 /// The options of the tool in hand, in `room` points. `press` is there when a
 /// stroke can sink into the bumps too, with why it can't here.
-pub(super) fn options(ui: &Ui, app: &mut App, hand: &mut Hand, press: Option<Option<&str>>, off: Option<&str>, room: f32) {
+pub(super) fn options(ui: &Ui, app: &mut App, hand: &mut Hand, press: Option<Option<&str>>, glow: bool, off: Option<&str>, room: f32) {
     let _off = crate::ui::kit::touch::disabled::off(ui, off);
     match hand.hold {
         hold if hold.strokes() => {
             let press = press.filter(|_| matches!(hold, Hold::Brush | Hold::Line));
-            let in_words = stroke_w(ui, hand, press.is_some()) <= room;
+            let flow = if glow { "Strength" } else { "Flow" };
+            let in_words = stroke_w(ui, hand, press.is_some(), flow) <= room;
             pixels(ui, "picture-size", "Size", "How wide the brush is, in pixels. [ and ] step it", SIZES, &mut hand.size);
             bar::next(ui);
             if !in_words {
                 small(ui, app, press);
             }
-            strength(ui, hand);
+            strength(ui, hand, flow);
             if in_words {
                 bar::gap(ui);
                 let tip = Tip::new(PIECE[0], PIECE[1]);
@@ -302,20 +303,22 @@ pub(super) fn paint_on(ui: &Ui, made: &Material) -> (Option<PaintOn>, f32) {
 
 fn brings(on: PaintOn) -> &'static str {
     match on {
-        PaintOn::Colour => "The brush paints the colour of it. Shift+C",
-        PaintOn::Glow => "The brush paints where it glows, and how much. Shift+G",
-        PaintOn::Bumps => "The brush paints what stands out and what sinks in. Shift+B",
+        PaintOn::Colour => "The brush paints the colour of it. C",
+        PaintOn::Glow => "The brush paints where it glows, and how much. L",
+        PaintOn::Bumps => "The brush paints what stands out and what sinks in. U",
     }
 }
 
 /// The one its key was pressed for.
-pub(super) fn paint_on_key(cx: &Cx<'_, '_>) -> Option<PaintOn> {
+pub(super) fn paint_on_key(cx: &Cx<'_, '_>, made: &Material) -> Option<PaintOn> {
     let ui = cx.ui;
     let io = ui.io();
-    if !cx.focused || !free(ui) || ui.is_any_item_active() || !io.key_shift() || io.key_alt() || io.key_super() || io.key_ctrl() {
+    if !cx.focused || !free(ui) || ui.is_any_item_active() || io.key_alt() || io.key_super() || io.key_ctrl() {
         return None;
     }
-    [Key::C, Key::G, Key::B].into_iter().position(|k| pressed(ui, k)).map(|n| PaintOn::ALL[n])
+    let keys = if io.key_shift() { [Key::C, Key::G, Key::B] } else { [Key::C, Key::L, Key::U] };
+    let on = PaintOn::ALL[keys.into_iter().position(|k| pressed(ui, k))?];
+    (made.picture(on).is_some() && made.paints().len() > 1).then_some(on)
 }
 
 /// **See**: a channel or over squares, a glow over the colour when that is
@@ -353,13 +356,19 @@ pub(super) fn sees(ui: &Ui, app: &App, see: &mut See, over: bool, copy: &mut u32
 
 /// The strip: every tool, and the two colours under them. Whether a colour
 /// was asked for.
-pub(super) fn strip(ui: &Ui, app: &mut App, hand: &mut Hand, off: Option<&str>) -> bool {
+pub(super) fn strip(ui: &Ui, app: &mut App, hand: &mut Hand, made: Option<&Material>, off: Option<&str>) -> bool {
+    let channels = made.filter(|m| m.paints().len() > 1);
     for (n, group) in FACES.iter().enumerate() {
         if n > 0 {
             bar::strip_gap(ui);
         }
         for face in *group {
-            let tool = Tool::new(face.id, face.icon, face.name, face.does).key(Bound::Own(face.key)).on(hand.hold == face.hold && off.is_none()).off(off);
+            let key = match face.hold {
+                Hold::Loop if channels.and_then(|m| m.picture(PaintOn::Glow)).is_some() => "Shift+L",
+                Hold::Stripe if channels.and_then(|m| m.picture(PaintOn::Bumps)).is_some() => "Shift+U",
+                _ => face.key,
+            };
+            let tool = Tool::new(face.id, face.icon, face.name, face.does).key(Bound::Own(key)).on(hand.hold == face.hold && off.is_none()).off(off);
             let hit = if face.hold == Hold::Brush { tool.more().answer(ui) } else { tool.answer(ui) };
             if hit.is_some() {
                 hand.hold = face.hold;
@@ -594,6 +603,11 @@ pub(super) fn keys(cx: &mut Cx<'_, '_>, hand: &mut Hand, sheet: &mut Sheet, band
         run.dragged(true);
     }
     if shift {
+        if pressed(ui, Key::L) {
+            hand.hold = Hold::Loop;
+        } else if pressed(ui, Key::U) {
+            hand.hold = Hold::Stripe;
+        }
         return;
     }
     if let Some(n) = TOOLS.iter().position(|k| pressed(ui, *k)) {

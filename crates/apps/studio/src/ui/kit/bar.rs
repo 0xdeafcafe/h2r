@@ -420,6 +420,10 @@ pub(crate) fn status(ui: &Ui, mode: Mode, width: f32, hint: &str, right: &[Statu
             if on.clicked {
                 hit = Some(n);
             }
+        } else if !part.does.is_empty() && super::touch::over(ui, [end, y], [end + w, y + size::STATUS]) {
+            // Read-only facts can explain why an operation is unavailable.
+            // Keep them out of the tab order and leave clicks alone.
+            super::tips::over_mark(ui, part.id, Tip::new(part.words, part.does));
         }
         let mut at = end + CELL;
         if let Some(icon) = part.icon {

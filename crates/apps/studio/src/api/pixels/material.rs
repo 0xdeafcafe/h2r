@@ -97,7 +97,7 @@ fn said(app: &App, made: &Material) -> Value {
         .iter()
         .map(|u| {
             let tag = u.path.as_deref().map(tag_text);
-            let layers = tag.as_deref().map_or(0, |t| app.picture_layers(t));
+            let layers = tag.as_deref().map_or(0, |t| app.picture_layers(t, u.image));
             json!({"is": u.words, "on": u.on.map(PaintOn::id), "slot": u.slot, "bitmap": tag, "layers": layers})
         })
         .collect();

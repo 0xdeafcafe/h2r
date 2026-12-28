@@ -14,18 +14,17 @@ use crate::ui::kit::tokens::wire;
 pub(super) const BITM: FourCC = FourCC(*b"bitm");
 
 /// The list of nodes to add, by what they are for.
-pub(super) const GROUPS: [&str; 7] = ["Pictures", "Values", "Colour", "Light", "Where on a picture", "Numbers", "The object"];
+pub(super) const GROUPS: [&str; 6] = ["Pictures", "Colour", "Shape and light", "Movement", "Numbers", "The object"];
 
 /// Which of [`GROUPS`] a kind is in.
 pub(super) fn group(kind: &Kind) -> usize {
     match kind {
         Kind::Texture { .. } | Kind::Normal { .. } | Kind::Detail { .. } => 0,
-        Kind::Colour | Kind::Number => 1,
-        Kind::Tint | Kind::Mask | Kind::Combine { .. } | Kind::Split => 2,
-        Kind::Surface | Kind::Glow | Kind::Fresnel | Kind::Reflection | Kind::MixNormals => 3,
-        Kind::Scroll | Kind::Distort => 4,
-        Kind::Pulse { .. } | Kind::Noise | Kind::Lines | Kind::Range | Kind::Sum { .. } | Kind::Time => 5,
-        Kind::Damage | Kind::TeamColour { .. } | Kind::Object { .. } => 6,
+        Kind::Colour | Kind::Tint | Kind::Glow | Kind::Mask | Kind::Combine { .. } | Kind::Split => 1,
+        Kind::Surface | Kind::Fresnel | Kind::Reflection | Kind::MixNormals => 2,
+        Kind::Scroll | Kind::Distort | Kind::Pulse { .. } | Kind::Noise | Kind::Lines | Kind::Time => 3,
+        Kind::Number | Kind::Range | Kind::Sum { .. } => 4,
+        Kind::Damage | Kind::TeamColour { .. } | Kind::Object { .. } => 5,
     }
 }
 
@@ -252,6 +251,40 @@ fn wrong_beside(graph: &Graph, pictures: &BTreeSet<&str>) -> Vec<Wrong> {
             out.push(Wrong { node: Some(n.id), why: format!("{title} has a picture that is not in this level"), short, error, fix: Some(fix), missing_picture: Some(path.to_owned()) });
         }
     }
+    // A disconnected overlay is different from one with a chosen solid colour.
+    // Taking it out must keep the original colour flowing to every consumer.
+    for n in graph.nodes.iter().filter(|n| !n.off && n.kind == Kind::Mask && used.contains(&n.id)) {
+        let over = graph.source(n.id, "over");
+        let gone = over.is_some_and(|end| out.iter().any(|w| w.node == Some(end.node) && w.missing_picture.is_some()));
+        if graph.source(n.id, "under").is_some()
+            && (gone || (over.is_none() && !n.values.contains_key("over")))
+            && (graph.source(n.id, "mask").is_some() || !matches!(n.value("mask"), Some(Value::Number(v)) if v <= 0.0))
+        {
+            let why = format!("{} has nothing over it", n.title());
+            let fix = Fix::Edit(format!("Take {} out", n.title()), vec![Op::TakeOut { nodes: vec![n.id] }]);
+            out.push(Wrong { node: Some(n.id), short: why.clone(), why, error: gone, fix: Some(fix), missing_picture: None });
+        }
+    }
+    // Only claim full white when both inputs have known constant values.
+    if let Some(surface) = graph.surface() {
+        let white = |port: &str| {
+            let value = match graph.source(surface.id, port) {
+                None => surface.value(port),
+                Some(end) => graph.node(end.node)
+                    .filter(|n| matches!(n.kind, Kind::Colour | Kind::Number) && graph.source(n.id, "value").is_none())
+                    .and_then(|n| n.value("value")),
+            };
+            match value {
+                Some(Value::Colour(rgb)) => rgb.into_iter().all(|v| v >= 1.0),
+                Some(Value::Number(v)) => v >= 1.0,
+                _ => false,
+            }
+        };
+        if white("colour") && white("reflection") {
+            let why = "Colour and Reflection both reach full white".to_owned();
+            out.push(Wrong { node: Some(surface.id), short: why.clone(), why, error: false, fix: None, missing_picture: None });
+        }
+    }
     let cost = cost(graph);
     if let Some((node, why)) = cost.excess {
         out.insert(0, Wrong { node: Some(node), short: why.clone(), why, error: true, fix: None, missing_picture: None });
@@ -392,6 +425,41 @@ mod tests {
         // is picked.
         assert!(wrong_beside(with(picture("far"), true).graph(), &BTreeSet::new()).is_empty());
         assert_eq!(wrong_beside(with(picture("concrete"), true).graph(), &there)[0].fix, Some(Fix::Picture));
+    }
+
+    #[test]
+    fn a_missing_overlay_can_be_taken_out_without_losing_the_base() {
+        let mut doc = Document::open(graph::Template::Metal.graph()).unwrap();
+        let node = |name: &str| doc.graph().nodes.iter().find(|n| n.title() == name).unwrap().id;
+        let (base, dirt, paint, mask) = (node("Base picture"), node("Dirt"), node("Paint"), node("Scratches"));
+        doc.apply(&Op::Settings { node: dirt, kind: picture("metal_dirt") }).unwrap();
+        let pictures = BTreeSet::from(["metal_dirty"]);
+        let findings = wrong_beside(doc.graph(), &pictures);
+        assert_eq!(findings.iter().filter(|w| w.error).count(), 2);
+        let mask_finding = findings.iter().find(|w| w.node == Some(mask)).unwrap();
+        assert_eq!(mask_finding.why, "Scratches has nothing over it");
+        let Some(Fix::Edit(_, ops)) = &mask_finding.fix else { panic!() };
+        doc.apply_all(ops, None).unwrap();
+        assert_eq!(doc.graph().source(paint, "colour"), Some(&End::new(base, "colour")));
+        assert!(doc.undo());
+        doc.apply(&Op::Disconnect { to: End::new(mask, "over") }).unwrap();
+        assert!(wrong_beside(doc.graph(), &pictures).iter().any(|w| w.node == Some(mask)));
+        doc.apply(&Op::Value { node: mask, input: "over".into(), value: Value::Colour([0.3; 3]) }).unwrap();
+        assert!(!wrong_beside(doc.graph(), &pictures).iter().any(|w| w.node == Some(mask)));
+    }
+
+    #[test]
+    fn white_is_reported_at_the_surface_only_when_both_inputs_are_white() {
+        let mut doc = with(Kind::Colour, true);
+        let surface = doc.graph().surface().unwrap().id;
+        let change = |v| Op::Value { node: surface, input: "reflection".into(), value: Value::Colour([v; 3]) };
+        doc.apply(&change(1.0)).unwrap();
+        let issues = wrong_beside(doc.graph(), &BTreeSet::new());
+        assert_eq!(issues.len(), 1);
+        assert_eq!(issues[0].node, Some(surface));
+        assert!(!issues[0].error);
+        doc.apply(&change(0.9)).unwrap();
+        assert!(wrong_beside(doc.graph(), &BTreeSet::new()).is_empty());
     }
 
     #[test]
