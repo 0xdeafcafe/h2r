@@ -224,13 +224,14 @@ impl<'a> Dialog<'a> {
         let _density = t::density::density(ui, t::density::Density::Comfortable);
         let _tight = ui.push_style_var(StyleVar::ItemSpacing([0.0; 2]));
         let under = covered(ui);
+        let has_foot = bounds.foot > 0.0;
         let close = bounds.head > 0.0 && head(ui, self.title, self.close_id, &bounds, self.frame);
         let d = Body {
             ui, id, bounds, frame: self.frame, lead: self.lead, under, close, appearing: ui.is_window_appearing(),
             escaped: Cell::new(false), foot: Cell::new(false), accept: Cell::new(false), note: Default::default(), inline_error: Default::default(),
         };
         let done = draw(&d);
-        let cancel = if bounds.foot > 0.0 && !d.foot.get() { d.dismiss() } else { d.cancelled() };
+        let cancel = if has_foot && !d.foot.get() { d.dismiss() } else { d.cancelled() };
         if done || cancel {
             forget(id);
             ui.close_current_popup();

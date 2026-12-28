@@ -109,7 +109,9 @@ fn the_window_can_drop_old_searches_and_socket_order_is_the_same() {
     }
     let pending = api.list_commands(&mut app, &json!({"query":"hello"})).unwrap();
     // The following socket request completes after the pending request.
+    let before = crate::app::commands::Content::read(&app, None);
     let miss = call(&mut api, &mut app, m::COMMAND_LIST, json!({"query":"hello"}));
+    assert!(before.current(&app), "listing does not invalidate its own index");
     assert_eq!(miss["entries"], json!([]));
     assert_eq!(pending.take().unwrap().unwrap(), miss);
     let guide = call(&mut api, &mut app, m::COMMAND_LIST, json!({"query":"getting started"}));

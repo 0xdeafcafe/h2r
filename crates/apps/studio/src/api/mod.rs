@@ -1331,7 +1331,7 @@ pub const METHODS: &[MethodDef] = &[
     ),
     def(
         m::COMMAND_LIST,
-        "Search titles, names, tag paths and field values together. The best match comes first. Use # for tags, @ for objects, : for fields, = for values, > for commands and API actions, / for settings and ? for shortcut help. Pass in to search a tag's fields or users_of to list referring tags. A setting carries on. A partial library may report a warning.",
+        "Search titles, names, tag paths and field values together. The best match comes first. Use # for tags, @ for objects, : for fields, = for values, > for commands and API actions, / for settings and ? for shortcut help. Pass `in` to search a tag's fields or `users_of` to list referring tags. A setting reports its state in `on`. A partial library may report a warning.",
         r#"{"query":"string","in?":"string","users_of?":"string","limit?":"integer"}"#,
         r#"{"entries":"[{id,kind,label,detail,shortcut,enabled,fields,field?,on?}]","warning?":"string"}"#,
         r#"{"query":">level"}"#,
@@ -1962,10 +1962,11 @@ impl Api {
         if agent_proto::memory_serve::supports(method) {
             return agent_proto::memory_serve::call(method, params);
         }
-        // Camera motion and timing reads do not write packages. Invalidating
-        // here makes the footer resolve the patch list on every camera move.
+        // Reads and command lookup do not write packages. A command's
+        // actual action or nested method invalidates them if needed.
         if !matches!(method, m::STUDIO_PERF | m::STUDIO_THREADS | m::RULES_VIEW
-            | m::VIEW_CAMERA | m::VIEW_STATS | m::GAME_STATUS | m::SHELL_THEME)
+            | m::VIEW_CAMERA | m::VIEW_STATS | m::GAME_STATUS | m::SHELL_THEME
+            | m::COMMAND_LIST | m::COMMAND_RUN | m::SHELL_COMMAND)
             && !method.starts_with("session.")
             && !profiler::reads(method)
             && !vr_desk::reads(method)

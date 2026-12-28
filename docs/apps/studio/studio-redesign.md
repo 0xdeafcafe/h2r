@@ -369,9 +369,10 @@ have no right column and no Game):
   tabs beside Game in Level.
 **Command pane.** Cmd/Ctrl+K or Cmd/Ctrl+P opens one
 [ranked list](command-pane.md) over the workspace and available commands.
-The [kit](component-kit.md#command-pane) draws the visible rows.
-The [socket](agent-api/agent-api.md#command-pane) lists and runs the same
-destinations. An open tag contributes its fields by label, path and value.
+The [kit](component-kit.md#command-pane) and the
+[socket](agent-api/agent-api.md#command-pane) share the same results.
+
+An open tag contributes its fields by label, path and value.
 Picking a field brings it into view and clears the field panel's filters.
 
 ### The browser
