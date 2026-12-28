@@ -26,12 +26,12 @@ pub const IDLE: Duration = Duration::from_secs(600);
 
 /// Euler steps of a line.
 pub(crate) const STEPS: usize = 32;
-/// Adam's rate, and the seed of a fit, when none is given.
-pub const RATE: f64 = 2e-4;
+/// Adam's highest rate, and the seed of a fit, when none is given.
+pub const RATE: f64 = 1e-4;
 pub const SEED: u64 = 42;
 
-/// The updates of a fit that names no number: once over the rows, within
-/// bounds. Chosen by reckoning, not by ear.
+/// The updates of a fit that names no number: as many as there are rows,
+/// within bounds. Chosen by reckoning, not by ear.
 pub fn steps_for(rows: usize) -> usize {
     rows.clamp(120, 600)
 }
@@ -116,7 +116,7 @@ impl Train {
 }
 
 /// Quietens a take that is past full scale, so it isn't cut off there.
-pub(crate) fn within_scale(samples: &mut [f32]) {
+pub fn within_scale(samples: &mut [f32]) {
     let peak = samples.iter().fold(0.0_f32, |a, s| a.max(s.abs()));
     if peak >= 1. {
         for s in samples {
@@ -195,14 +195,9 @@ impl<B: Backend> Desk<'_, B> {
         let part = taught.with_extension("part");
         let mut model = Model::<Autodiff<B>>::load(self.dir, self.device.clone())?;
         let fit = Fit {
-            manifest: &ask.manifest,
-            steps,
             lr: ask.rate,
             seed: ask.seed,
-            out: &part,
-            strict: false,
-            going: None,
-            every: None,
+            ..Fit::new(&ask.manifest, steps, &part)
         };
         let mut used = 0;
         let mut unused = 0;
@@ -222,7 +217,7 @@ impl<B: Backend> Desk<'_, B> {
                     Some(format!("loss {loss:.4}")),
                 ));
             }
-            Event::Begin { .. } | Event::End { .. } => {}
+            Event::Begin { .. } | Event::Held { .. } | Event::End { .. } => {}
         })?;
         fs::rename(&part, &taught).with_context(|| format!("keeping {}", taught.display()))?;
         Ok(json!({

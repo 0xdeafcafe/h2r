@@ -1,5 +1,7 @@
-//! Per-utterance conditional flow matching with F5's contiguous infill mask.
-//! Only rank-eight residuals are differentiated. Base weights and Vocos stay frozen.
+//! Conditional flow matching with F5's contiguous infill mask, by the recipe
+//! F5 was taught with (README.md, "Train and reload"). Only residuals of a
+//! low rank on every dense layer are differentiated. The base and Vocos stay
+//! as they are.
 use crate::{
     Model, Rope, audio,
     layers::{Seq, Weights},
@@ -14,10 +16,23 @@ use safetensors::{
     Dtype, SafeTensors,
     tensor::{TensorView, serialize_to_file},
 };
-use std::{collections::HashMap, fs, path::Path};
+use std::{
+    collections::HashMap,
+    fs,
+    path::Path,
+    time::{Duration, Instant},
+};
 
-const RANK: usize = 8;
 type Matrix<B> = Tensor<B, 2>;
+/// The matrices of one step's gradients, in the order of the targets.
+type Grads<B> = Vec<Matrix<<B as AutodiffBackend>::InnerBackend>>;
+
+/// The longest a step's gradients may be together. Longer ones are scaled.
+const LONGEST: f32 = 1.;
+/// AdamW's decay of the weights.
+const DECAY: f32 = 0.01;
+/// The times the held-back lines are tried at.
+const TRIED_AT: [f32; 4] = [0.15, 0.4, 0.65, 0.9];
 
 struct Clip {
     mel: Vec<f32>,
@@ -41,6 +56,58 @@ pub struct Fit<'a> {
     /// Stop to be heard after this many updates, before the first and after
     /// the last ([`Model::train_heard`]).
     pub every: Option<usize>,
+    /// The rank of what is learnt on each layer.
+    pub rank: usize,
+    /// How many rows each update is made from.
+    pub batch: usize,
+    /// Rows that are never learnt from. The fit is tried on them every
+    /// `check` updates, and what did best on them is what is kept.
+    pub held: Option<&'a Path>,
+    pub check: usize,
+    /// How long it leaves the device alone after each row, as a share of
+    /// the time the row took.
+    pub rest: f32,
+    /// Stop here and keep the place, to go on another time.
+    pub until: Option<Instant>,
+}
+
+impl<'a> Fit<'a> {
+    /// A fit with nothing held back and nothing heard.
+    pub fn new(manifest: &'a Path, steps: usize, out: &'a Path) -> Self {
+        Self {
+            manifest,
+            steps,
+            lr: 1e-4,
+            seed: 42,
+            out,
+            strict: false,
+            going: None,
+            every: None,
+            rank: 32,
+            batch: 4,
+            held: None,
+            check: 25,
+            rest: 0.,
+            until: None,
+        }
+    }
+}
+
+/// The rate of an update: up from nothing over the first tenth, then down to
+/// nothing at the last, both in a straight line.
+pub fn rate_at(step: usize, steps: usize, peak: f32) -> f32 {
+    let warm = steps.div_ceil(10);
+    if step <= warm {
+        peak * step as f32 / warm as f32
+    } else {
+        peak * (steps + 1 - step) as f32 / (steps + 1 - warm) as f32
+    }
+}
+
+/// How much of the average an update leaves in place: ema-pytorch's warm-up,
+/// so that a short fit is not mostly the base.
+fn kept_at(step: usize) -> f32 {
+    (1. - (1. + step as f32).powf(-2. / 3.)).min(0.9999)
 }
 
 /// Whether a fit of `steps` that is heard every `every` updates is heard
@@ -50,7 +117,7 @@ pub fn heard_at(step: usize, steps: usize, every: Option<usize>) -> bool {
 }
 
 /// How many updates a fit that is stopped can lose.
-pub const KEEP: usize = 10;
+pub const KEEP: usize = 25;
 
 /// What a fit has come to.
 #[derive(Clone, Copy, Debug)]
@@ -70,6 +137,13 @@ pub enum Event<'a> {
         step: usize,
         loss: f32,
     },
+    /// The loss on the held-back rows after this many updates, and whether
+    /// it is the lowest so far.
+    Held {
+        step: usize,
+        loss: f32,
+        best: bool,
+    },
     /// The same probe after the last.
     End {
         probe: f32,
@@ -84,12 +158,15 @@ pub fn mark(bytes: &[u8]) -> u64 {
 }
 
 /// What a fit was asked for, which one that goes on has to share.
-fn asked(rows: &[u8], fit: &Fit<'_>) -> String {
+fn asked(rows: &[u8], held: &[u8], fit: &Fit<'_>) -> String {
     format!(
-        "rows {:016x}, {} steps, rate {}, seed {}",
+        "rows {:016x}, held {:016x}, {} steps of {}, rate {}, rank {}, seed {}",
         mark(rows),
+        mark(held),
         fit.steps,
+        fit.batch,
         fit.lr,
+        fit.rank,
         fit.seed
     )
 }
@@ -132,6 +209,8 @@ struct Place {
     order: Vec<usize>,
     /// The probe before the first update.
     probe: f32,
+    /// The lowest loss on the held-back rows, and the update it was after.
+    best: Option<(f32, usize)>,
 }
 
 impl Place {
@@ -143,6 +222,11 @@ impl Place {
             ("rng".into(), self.rng.to_string()),
             ("order".into(), order.join(" ")),
             ("probe".into(), self.probe.to_string()),
+            (
+                "best".into(),
+                self.best
+                    .map_or(String::new(), |(loss, step)| format!("{loss} {step}")),
+            ),
         ])
     }
 
@@ -166,6 +250,10 @@ impl Place {
             rng: get("rng")?.parse()?,
             order,
             probe: get("probe")?.parse()?,
+            best: match get("best")?.split_once(' ') {
+                Some((loss, step)) => Some((loss.parse()?, step.parse()?)),
+                None => None,
+            },
         })
     }
 }
@@ -202,6 +290,18 @@ fn example(mel: &[f32], rng: &mut Rng) -> Example {
     let t = rng.unit();
     let drop_audio = rng.unit() < 0.3;
     let drop_text = rng.unit() < 0.2;
+    made_of(mel, rng, (start, length), t, drop_audio, drop_text)
+}
+
+/// The noise is drawn from `rng`. The rest is as given.
+fn made_of(
+    mel: &[f32],
+    rng: &mut Rng,
+    (start, length): (usize, usize),
+    t: f32,
+    drop_audio: bool,
+    drop_text: bool,
+) -> Example {
     let mut cond = mel.to_vec();
     if drop_audio || drop_text {
         cond.fill(0.);
@@ -236,15 +336,18 @@ fn infill_loss<B: Backend>(
     (e.clone() * e).mean()
 }
 
+/// What AdamW keeps for a matrix, and the average of what it has been.
 struct Adam<B: Backend> {
     m: Matrix<B>,
     v: Matrix<B>,
+    average: Matrix<B>,
 }
 impl<B: Backend> Adam<B> {
     fn new(p: &Matrix<B>) -> Self {
         Self {
             m: p.zeros_like(),
             v: p.zeros_like(),
+            average: p.clone(),
         }
     }
     fn update(&mut self, p: Matrix<B>, grad: Matrix<B>, step: usize, lr: f32) -> Matrix<B> {
@@ -252,13 +355,30 @@ impl<B: Backend> Adam<B> {
         self.v = self.v.clone() * 0.999 + grad.clone() * grad * 0.001;
         let m = self.m.clone() / (1. - 0.9f32.powf(step as f32));
         let v = self.v.clone() / (1. - 0.999f32.powf(step as f32));
-        p - m * lr / (v.sqrt() + 1e-8)
+        let next = p * (1. - lr * DECAY) - m * lr / (v.sqrt() + 1e-8);
+        let kept = kept_at(step);
+        self.average = self.average.clone() * kept + next.clone() * (1. - kept);
+        next
     }
 }
 
+/// How long all of `grads` are together.
+fn length_of<B: Backend>(grads: &[Matrix<B>]) -> f32 {
+    let squares = grads
+        .iter()
+        .map(|g| (g.clone() * g.clone()).sum())
+        .collect::<Vec<_>>();
+    Tensor::cat(squares, 0)
+        .sum()
+        .sqrt()
+        .into_scalar()
+        .elem::<f32>()
+}
+
 impl<B: Backend> Model<B> {
-    /// Apply the exact set of F5 v1 Base residuals produced by this trainer.
-    /// The safetensors file stores A as [rank,in] and B as [out,rank], alpha = rank.
+    /// Speak with the residuals in `path`, on whichever dense layers it has
+    /// them for, in place of any there were. The safetensors file stores A
+    /// as [rank,in] and B as [out,rank], alpha = rank.
     pub fn load_adapter(&mut self, path: &Path) -> Result<()> {
         let bytes = fs::read(path)?;
         let w = Weights::<B> {
@@ -266,24 +386,32 @@ impl<B: Backend> Model<B> {
             device: &self.device,
         };
         let targets = self.dit.targets();
-        ensure!(
-            w.file.len() == targets.len() * 2,
-            "unexpected LoRA tensor count"
-        );
+        let mut found = 0;
         let factors = targets
             .iter()
             .map(|(key, layer)| {
+                let name = format!("{key}.lora_A.weight");
+                let Ok(a) = w.file.tensor(&name) else {
+                    return Ok(None);
+                };
+                let rank = *a.shape().first().context("A has no rank")?;
                 let [i, o] = layer.w.dims();
-                Ok([
-                    w.get(&format!("{key}.lora_A.weight"), [RANK, i])?
+                found += 2;
+                Ok(Some([
+                    w.get(&name, [rank, i])?.transpose(),
+                    w.get(&format!("{key}.lora_B.weight"), [o, rank])?
                         .transpose(),
-                    w.get(&format!("{key}.lora_B.weight"), [o, RANK])?
-                        .transpose(),
-                ])
+                ]))
             })
             .collect::<Result<Vec<_>>>()?;
+        ensure!(
+            found > 0 && w.file.len() == found,
+            "{} holds {} matrices, and {found} are of layers this model has",
+            path.display(),
+            w.file.len()
+        );
         for ((_, layer), pair) in targets.into_iter().zip(factors) {
-            layer.lora = Some(pair);
+            layer.lora = pair;
         }
         Ok(())
     }
@@ -297,6 +425,7 @@ impl<B: Backend> Model<B> {
 
     pub(crate) fn save_adapter(&mut self, path: &Path, step: usize) -> Result<()> {
         let mut tensors = Vec::new();
+        let mut rank = 0;
         for (key, layer) in self.dit.targets() {
             for (suffix, p) in ["A", "B"]
                 .into_iter()
@@ -304,13 +433,14 @@ impl<B: Backend> Model<B> {
             {
                 let x = p.clone().transpose();
                 let shape = x.dims().to_vec();
+                rank = shape[0].min(shape[1]);
                 tensors.push((format!("{key}.lora_{suffix}.weight"), shape, values(x)?));
             }
         }
         let meta = HashMap::from([
             ("base".into(), "F5TTS_v1_Base".into()),
-            ("rank".into(), RANK.to_string()),
-            ("alpha".into(), RANK.to_string()),
+            ("rank".into(), rank.to_string()),
+            ("alpha".into(), rank.to_string()),
             ("steps".into(), step.to_string()),
         ]);
         put(path, &tensors, meta)
@@ -354,7 +484,31 @@ impl<B: Backend> Model<B> {
         Ok((clips, left_out))
     }
     fn loss(&self, clip: &Clip, rng: &mut Rng) -> Tensor<B, 1> {
-        let e = example(&clip.mel, rng);
+        self.loss_of(clip, example(&clip.mel, rng))
+    }
+
+    /// The loss on rows that are not learnt from. The noise, the times and
+    /// what is hidden are the same each time, so that two are comparable.
+    fn tried_on(&self, held: &[Clip]) -> Result<f32> {
+        let (mut sum, mut frames) = (0.0_f64, 0.0_f64);
+        for (i, clip) in held.iter().enumerate() {
+            let n = clip.mel.len() / 100;
+            let hidden = (n * 17 / 20).max(1);
+            for (j, t) in TRIED_AT.into_iter().enumerate() {
+                let mut rng = Rng((i * TRIED_AT.len() + j) as u64 ^ 0x1e1d);
+                let start = rng.next() as usize % (n - hidden + 1);
+                let e = made_of(&clip.mel, &mut rng, (start, hidden), t, false, false);
+                let loss = self.loss_of(clip, e).into_scalar().elem::<f32>();
+                sum += f64::from(loss) * hidden as f64;
+                frames += hidden as f64;
+            }
+        }
+        let loss = (sum / frames) as f32;
+        ensure!(loss.is_finite(), "non-finite loss on the held-back lines");
+        Ok(loss)
+    }
+
+    fn loss_of(&self, clip: &Clip, e: Example) -> Tensor<B, 1> {
         let n = clip.mel.len() / 100;
         let data = |v| Tensor::from_data(TensorData::new(v, [1, n, 100]), &self.device);
         let text = self.dit.text_features(&clip.ids, n, e.drop_text);
@@ -370,16 +524,17 @@ impl<B: Backend> Model<B> {
 }
 
 impl<B: AutodiffBackend> Model<B> {
-    /// Does `work` with what is learnt so far, and keeps no gradients of
-    /// it: to say a line in the middle of a fit.
-    pub(crate) fn resting<T>(&mut self, work: impl FnOnce(&mut Self) -> T) -> T {
+    /// Does `work` with the average of what is learnt so far, and keeps no
+    /// gradients of it.
+    fn resting<T>(
+        &mut self,
+        optim: &[Adam<B::InnerBackend>],
+        work: impl FnOnce(&mut Self) -> T,
+    ) -> T {
         let mut kept = Vec::new();
-        for (_, layer) in self.dit.targets() {
-            let pair = layer.lora.take();
-            layer.lora = pair
-                .as_ref()
-                .map(|p| p.each_ref().map(|x| Matrix::from_inner(x.clone().inner())));
-            kept.push(pair);
+        for ((_, layer), pair) in self.dit.targets().into_iter().zip(optim.chunks_exact(2)) {
+            let of = |i: usize| Matrix::from_inner(pair[i].average.clone());
+            kept.push(layer.lora.replace([of(0), of(1)]));
         }
         let made = work(self);
         for ((_, layer), pair) in self.dit.targets().into_iter().zip(kept) {
@@ -388,7 +543,52 @@ impl<B: AutodiffBackend> Model<B> {
         made
     }
 
-    /// Keeps the matrices of a fit, Adam's two for each, and its place.
+    /// The gradients of a step's rows, each counted by the frames that are
+    /// hidden in it, and the loss over all of them.
+    fn grads(
+        &mut self,
+        rows: Vec<(&Clip, Example)>,
+        rest: f32,
+        step: usize,
+    ) -> Result<(Grads<B>, f32)> {
+        let frames: usize = rows.iter().map(|(_, e)| e.length).sum();
+        let mut all: Grads<B> = Vec::new();
+        let mut total = 0.;
+        for (clip, e) in rows {
+            let begun = Instant::now();
+            let share = e.length as f32 / frames as f32;
+            let loss = self.loss_of(clip, e) * share;
+            let scalar = loss.clone().into_scalar().elem::<f32>();
+            ensure!(scalar.is_finite(), "non-finite loss at step {step}");
+            total += scalar;
+            let mut grads = loss.backward();
+            let first = all.is_empty();
+            let mut at = 0;
+            for (key, layer) in self.dit.targets() {
+                for p in layer.lora.as_ref().context("no adapter")? {
+                    let grad = p
+                        .grad_remove(&mut grads)
+                        .with_context(|| format!("missing gradient for {key}"))?;
+                    if first {
+                        all.push(grad);
+                    } else {
+                        all[at] = all[at].clone() + grad;
+                    }
+                    at += 1;
+                }
+            }
+            // All of the row is done before the next is asked for, so that
+            // the device is free in between.
+            B::InnerBackend::sync(&all[0].device())
+                .map_err(|e| anyhow::anyhow!("the device: {e:?}"))?;
+            if rest > 0. {
+                std::thread::sleep(begun.elapsed().mul_f32(rest).min(Duration::from_secs(20)));
+            }
+        }
+        Ok((all, total))
+    }
+
+    /// Keeps the matrices of a fit, what Adam has for each, and its place.
     fn keep(
         &mut self,
         path: &Path,
@@ -407,6 +607,7 @@ impl<B: AutodiffBackend> Model<B> {
                     ("p", p.clone().inner()),
                     ("m", adam.m.clone()),
                     ("v", adam.v.clone()),
+                    ("e", adam.average.clone()),
                 ] {
                     tensors.push((format!("{kind}.{key}.{suffix}"), shape.clone(), values(x)?));
                 }
@@ -437,10 +638,11 @@ impl<B: AutodiffBackend> Model<B> {
             for (suffix, p) in ["A", "B"].into_iter().zip(pair) {
                 let adam = states.next().context("no Adam state")?;
                 let get = |kind: &str| w.get(&format!("{kind}.{key}.{suffix}"), p.dims());
-                let (value, m, v) = (get("p")?, get("m")?, get("v")?);
+                let (value, m, v, average) = (get("p")?, get("m")?, get("v")?, get("e")?);
                 *adam = Adam {
                     m: m.inner(),
                     v: v.inner(),
+                    average: average.inner(),
                 };
                 *p = value.require_grad();
             }
@@ -451,7 +653,10 @@ impl<B: AutodiffBackend> Model<B> {
     /// A LoRA fit, from the start or on from where one was stopped
     /// ([`Fit::going`]). Each epoch shuffles all supplied rows without
     /// replacement.
-    pub fn train(&mut self, fit: &Fit<'_>, on: &mut dyn FnMut(Event<'_>)) -> Result<()> {
+    ///
+    /// The answer is whether it is done. It is not when [`Fit::until`] came
+    /// first, and nothing is at `out` then.
+    pub fn train(&mut self, fit: &Fit<'_>, on: &mut dyn FnMut(Event<'_>)) -> Result<bool> {
         self.train_heard(fit, on, &mut |_, _| Ok(()))
     }
 
@@ -463,7 +668,7 @@ impl<B: AutodiffBackend> Model<B> {
         fit: &Fit<'_>,
         on: &mut dyn FnMut(Event<'_>),
         point: &mut dyn FnMut(&mut Self, usize) -> Result<()>,
-    ) -> Result<()> {
+    ) -> Result<bool> {
         let Fit {
             manifest,
             steps,
@@ -473,12 +678,30 @@ impl<B: AutodiffBackend> Model<B> {
             strict,
             going,
             every,
+            rank,
+            batch,
+            held,
+            check,
+            rest,
+            until,
         } = *fit;
         ensure!(
             steps > 0 && lr.is_finite() && lr > 0.,
             "invalid steps or learning rate"
         );
+        ensure!(
+            (1..=256).contains(&rank) && batch > 0 && check > 0 && (0. ..=20.).contains(&rest),
+            "invalid rank, rows a step, check or rest"
+        );
+        ensure!(
+            until.is_none() || going.is_some(),
+            "a fit that stops needs a place to go on from"
+        );
         let (clips, left_out) = self.clips(manifest, strict)?;
+        let tried = match held {
+            Some(path) => self.clips(path, true).context("the held-back lines")?.0,
+            None => Vec::new(),
+        };
         on(Event::Read {
             clips: clips.len(),
             left_out: &left_out,
@@ -488,20 +711,25 @@ impl<B: AutodiffBackend> Model<B> {
         for (_, layer) in self.dit.targets() {
             let [i, o] = layer.w.dims();
             let a = Matrix::<B>::from_data(
-                TensorData::new(noise::normal(rng.next(), i * RANK), [i, RANK]),
+                TensorData::new(noise::normal(rng.next(), i * rank), [i, rank]),
                 &self.device,
             ) / (i as f32).sqrt();
-            let b = Matrix::<B>::zeros([RANK, o], &self.device);
+            let b = Matrix::<B>::zeros([rank, o], &self.device);
             optim.push(Adam::new(&a.clone().inner()));
             optim.push(Adam::new(&b.clone().inner()));
             layer.lora = Some([a.require_grad(), b.require_grad()]);
         }
-        let asked = asked(&fs::read(manifest)?, fit);
-        let probe = |m: &Self| {
-            m.loss(&clips[0], &mut Rng(seed ^ 0xface))
-                .into_scalar()
-                .elem::<f32>()
+        let held_rows = held.map(fs::read).transpose()?.unwrap_or_default();
+        let asked = asked(&fs::read(manifest)?, &held_rows, fit);
+        let probe = |m: &mut Self, optim: &[Adam<B::InnerBackend>]| {
+            m.resting(optim, |m| {
+                m.loss(&clips[0], &mut Rng(seed ^ 0xface))
+                    .into_scalar()
+                    .elem::<f32>()
+            })
         };
+        // What did best on the held-back rows, beside where it will go.
+        let best_at = out.with_extension("best");
         let begun = match going.filter(|p| p.is_file()) {
             Some(path) => {
                 let place = self
@@ -514,62 +742,98 @@ impl<B: AutodiffBackend> Model<B> {
                 step: 0,
                 rng: rng.0,
                 order: (0..clips.len()).collect(),
-                probe: probe(self),
+                probe: probe(self, &optim),
+                best: None,
             },
         };
         let (after, before, mut order) = (begun.step, begun.probe, begun.order);
+        let mut best = begun.best;
         on(Event::Begin {
             after,
             probe: before,
         });
+        if after == 0 && !tried.is_empty() {
+            // The base's own, which is not one to keep.
+            let loss = self.resting(&optim, |m| m.tried_on(&tried))?;
+            on(Event::Held {
+                step: 0,
+                loss,
+                best: false,
+            });
+        }
         if heard_at(after, steps, every) {
-            point(self, after)?;
+            self.resting(&optim, |m| point(m, after))?;
         }
         for step in after + 1..=steps {
-            let index = (step - 1) % clips.len();
-            if index == 0 {
-                for i in (1..order.len()).rev() {
-                    order.swap(i, rng.next() as usize % (i + 1));
+            let mut rows = Vec::with_capacity(batch);
+            for drawn in (step - 1) * batch..step * batch {
+                let index = drawn % clips.len();
+                if index == 0 {
+                    for i in (1..order.len()).rev() {
+                        order.swap(i, rng.next() as usize % (i + 1));
+                    }
                 }
+                let clip = &clips[order[index]];
+                rows.push((clip, example(&clip.mel, &mut rng)));
             }
-            let loss = self.loss(&clips[order[index]], &mut rng);
-            let scalar = loss.clone().into_scalar().elem::<f32>();
-            ensure!(scalar.is_finite(), "non-finite loss at step {step}");
-            let mut grads = loss.backward();
-            let mut states = optim.iter_mut();
-            for (key, layer) in self.dit.targets() {
-                for p in layer.lora.as_mut().unwrap() {
-                    let grad = p
-                        .grad_remove(&mut grads)
-                        .with_context(|| format!("missing gradient for {key}"))?;
-                    let next = states
-                        .next()
-                        .unwrap()
-                        .update(p.clone().inner(), grad, step, lr);
+            let (grads, scalar) = self.grads(rows, rest, step)?;
+            let long = length_of(&grads);
+            ensure!(long.is_finite(), "non-finite gradients at step {step}");
+            let scale = (LONGEST / (long + 1e-6)).min(1.);
+            let now = rate_at(step, steps, lr);
+            let mut states = optim.iter_mut().zip(grads);
+            for (_, layer) in self.dit.targets() {
+                for p in layer.lora.as_mut().context("no adapter")? {
+                    let (adam, grad) = states.next().context("no Adam state")?;
+                    let next = adam.update(p.clone().inner(), grad * scale, step, now);
                     *p = Matrix::<B>::from_inner(next).require_grad();
                 }
             }
+            on(Event::Step { step, loss: scalar });
+            if !tried.is_empty() && (step % check == 0 || step == steps) {
+                let loss = self.resting(&optim, |m| m.tried_on(&tried))?;
+                let better = best.is_none_or(|(b, _)| loss < b);
+                if better {
+                    best = Some((loss, step));
+                    self.resting(&optim, |m| m.save_adapter(&best_at, step))?;
+                }
+                on(Event::Held {
+                    step,
+                    loss,
+                    best: better,
+                });
+            }
+            let stop = step < steps && until.is_some_and(|t| Instant::now() >= t);
             if let Some(path) = going
-                && (step % KEEP == 0 || step == steps)
+                && (step % KEEP == 0 || step == steps || stop)
             {
                 let place = Place {
                     step,
                     rng: rng.0,
                     order: order.clone(),
                     probe: before,
+                    best,
                 };
                 self.keep(path, &optim, &place, &asked)?;
             }
-            on(Event::Step { step, loss: scalar });
+            if stop {
+                return Ok(false);
+            }
             if heard_at(step, steps, every) {
-                point(self, step)?;
+                self.resting(&optim, |m| point(m, step))?;
             }
         }
-        let probe = probe(self);
+        let probe = probe(self, &optim);
         ensure!(probe.is_finite(), "non-finite probe loss");
-        self.save_adapter(out, steps)?;
+        match best {
+            Some(_) => {
+                fs::copy(&best_at, out)
+                    .with_context(|| format!("keeping the best, {}", best_at.display()))?;
+            }
+            None => self.resting(&optim, |m| m.save_adapter(out, steps))?,
+        }
         on(Event::End { probe });
-        Ok(())
+        Ok(true)
     }
 }
 
@@ -611,30 +875,38 @@ mod tests {
             rng: u64::MAX - 3,
             order: vec![2, 0, 1],
             probe: 0.123_456_79,
+            best: Some((0.25, 10)),
         };
-        let fit = Fit {
-            manifest: Path::new("a.jsonl"),
-            steps: 40,
-            lr: 2e-4,
-            seed: 42,
-            out: Path::new("b"),
-            strict: false,
-            going: None,
-            every: None,
-        };
-        let same = asked(b"rows", &fit);
+        let fit = Fit::new(Path::new("a.jsonl"), 40, Path::new("b"));
+        let same = asked(b"rows", b"held", &fit);
         let meta = place.meta(&same);
         assert_eq!(Place::of(&meta, &same, 3).unwrap(), place);
+        let none = Place { best: None, ..place };
+        assert_eq!(Place::of(&none.meta(&same), &same, 3).unwrap(), none);
         assert!(Place::of(&meta, &same, 4).is_err());
         for other in [
-            asked(b"others", &fit),
-            asked(b"rows", &Fit { steps: 41, ..fit }),
-            asked(b"rows", &Fit { seed: 43, ..fit }),
-            asked(b"rows", &Fit { lr: 1e-4, ..fit }),
+            asked(b"others", b"held", &fit),
+            asked(b"rows", b"others", &fit),
+            asked(b"rows", b"held", &Fit { steps: 41, ..fit }),
+            asked(b"rows", b"held", &Fit { seed: 43, ..fit }),
+            asked(b"rows", b"held", &Fit { lr: 2e-4, ..fit }),
+            asked(b"rows", b"held", &Fit { rank: 8, ..fit }),
+            asked(b"rows", b"held", &Fit { batch: 1, ..fit }),
         ] {
             let why = Place::of(&meta, &other, 3).unwrap_err().to_string();
             assert!(why.contains("other lines or numbers"), "{why}");
         }
+    }
+
+    #[test]
+    fn the_rate_goes_up_then_down_and_the_average_follows_a_short_fit() {
+        let at = |step| rate_at(step, 100, 1.);
+        assert!((at(1) - 0.1).abs() < 1e-6 && (at(10) - 1.).abs() < 1e-6);
+        assert!((1..10).all(|s| at(s) < at(s + 1)));
+        assert!((10..100).all(|s| at(s) > at(s + 1)));
+        assert!(at(100) > 0. && at(100) < 0.02);
+        assert!(rate_at(1, 1, 1.) > 0.);
+        assert!(kept_at(1) < 0.5 && kept_at(500) > 0.95 && kept_at(usize::MAX) <= 0.9999);
     }
 
     #[test]
@@ -663,13 +935,17 @@ mod tests {
             g.clone().into_data().into_vec::<f32>().unwrap(),
             [0., 4., 0.]
         );
+        assert!((length_of(&[g.clone(), g.clone()]) - 32f32.sqrt()).abs() < 1e-5);
         let p = p.inner();
         let next = Adam::new(&p)
             .update(p, g, 1, 0.1)
             .into_data()
             .into_vec::<f32>()
             .unwrap();
-        assert!((next[1] - 1.9).abs() < 1e-5);
-        assert_eq!((next[0], next[2]), (10., -6.));
+        // AdamW: a step of the rate down the gradient, and a thousandth off
+        // every weight.
+        for (got, want) in next.iter().zip([9.99, 1.898, -5.994]) {
+            assert!((got - want).abs() < 1e-5, "{got} {want}");
+        }
     }
 }

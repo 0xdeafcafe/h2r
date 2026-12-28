@@ -1,8 +1,10 @@
 //! Native F5-TTS v1 Base for English voice prompts, with the Vocos decoder.
 //! The bundle is supplied by the caller. Nothing is fetched at runtime.
+pub mod alike;
 pub mod audio;
 mod dit;
 mod layers;
+pub mod measure;
 mod noise;
 pub mod samples;
 pub mod serve;
@@ -55,7 +57,8 @@ impl Vocab {
         )
     }
     fn encode(&self, s: &str) -> Result<Vec<i32>> {
-        s.chars()
+        spaced(s)
+            .chars()
             .map(|c| {
                 let c = match c {
                     '‘' | '’' => '\'',
@@ -70,6 +73,56 @@ impl Vocab {
             })
             .collect()
     }
+}
+
+/// The spaces the base was taught with. Its text went through a word
+/// splitter (`convert_char_to_pinyin` of F5-TTS 1.0.0, over jieba) that puts
+/// one before every piece of two characters or more that does not follow a
+/// space, a colon or a quote: `Slip- space`, `wait ...`.
+fn spaced(text: &str) -> String {
+    #[derive(PartialEq, Clone, Copy)]
+    enum Kind {
+        Letters,
+        Marks,
+        Alone,
+    }
+    let kind = |c: char| match c {
+        'a'..='z' | 'A'..='Z' | '0'..='9' => Kind::Letters,
+        '+' | '#' | '&' | '.' | '_' | '%' | '-' => Kind::Marks,
+        _ => Kind::Alone,
+    };
+    let mut out = String::with_capacity(text.len() + 8);
+    let mut rest = text;
+    while let Some(first) = rest.chars().next() {
+        let one = kind(first);
+        let mut end = match one {
+            Kind::Alone => first.len_utf8(),
+            _ => rest.find(|c| kind(c) != one).unwrap_or(rest.len()),
+        };
+        if one == Kind::Letters {
+            // A number keeps its decimals and its per cent sign.
+            let digits = rest[end..].strip_prefix('.').map_or(0, |d| {
+                d.find(|c: char| !c.is_ascii_digit()).unwrap_or(d.len())
+            });
+            if digits > 0 {
+                end += 1 + digits;
+            }
+            if rest[end..].starts_with('%') {
+                end += 1;
+            }
+        }
+        let piece = &rest[..end];
+        let open = out
+            .chars()
+            .last()
+            .is_some_and(|c| !" :'\"‘’“”".contains(c));
+        if one != Kind::Alone && piece.len() > 1 && open {
+            out.push(' ');
+        }
+        out.push_str(piece);
+        rest = &rest[end..];
+    }
+    out
 }
 
 pub struct Model<B: Backend> {
@@ -101,7 +154,8 @@ pub struct Speech {
 }
 
 fn reference_text(text: &str) -> String {
-    // Match speech-swift's normalized reference suffix, including both spaces.
+    // F5's `preprocess_ref_audio_text` ends it with ". " and
+    // `infer_batch_process` puts one more space after that.
     let mut s = text.trim_end().to_string();
     if !s.ends_with('.') {
         s.push('.')
@@ -111,7 +165,7 @@ fn reference_text(text: &str) -> String {
 }
 
 fn schedule(steps: usize) -> Vec<f32> {
-    // The Swift sampler uses nonuniform epsilon sampling for short schedules.
+    // F5's `get_epss_timesteps`: short schedules take uneven steps.
     let grid: &[u32] = match steps {
         5 => &[0, 2, 4, 8, 16, 32],
         6 => &[0, 2, 4, 6, 8, 16, 32],
@@ -187,6 +241,8 @@ impl<B: Backend> Model<B> {
             (512..=24_000 * 20).contains(&reference.len()),
             "invalid reference duration"
         );
+        let reference = &audio::edges(reference)[..];
+        ensure!(reference.len() >= 512, "the line it copies is silent");
         let prompt = reference_text(prompt);
         let mut ids = self
             .vocab
@@ -234,7 +290,7 @@ impl<B: Backend> Model<B> {
             let velocity = pred.clone() + (pred - v.narrow(0, 1, 1)) * 2.;
             x = x + velocity * (ts[1] - ts[0]);
         }
-        // Swift restores reference frames, then crops at floor(samples/hop).
+        // F5 puts the reference's frames back, then cuts at floor(samples/hop).
         let out = Tensor::cat(
             vec![cond.narrow(1, raw, 1), x.narrow(1, cond_len, n - cond_len)],
             1,
@@ -265,7 +321,20 @@ mod tests {
         assert_eq!(reference_text("Hello."), "Hello.  ");
     }
     #[test]
-    fn swift_time_grid() {
+    fn text_is_spaced_as_the_base_was_taught() {
+        for (from, to) in [
+            ("Hold on, Chief.", "Hold on, Chief."),
+            ("Slip-space ruptures", "Slip- space ruptures"),
+            ("for us both...", "for us both ..."),
+            ("I'll wait. A bit", "I'll wait. A bit"),
+            ("It’s 3.5% of (them)", "It’s 3.5% of ( them)"),
+            ("say \"now\"", "say \"now\""),
+        ] {
+            assert_eq!(spaced(from), to);
+        }
+    }
+    #[test]
+    fn time_grid() {
         let t = schedule(32);
         assert_eq!(t.len(), 33);
         assert!((t[1] - 0.0012045503).abs() < 1e-7);

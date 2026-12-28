@@ -228,20 +228,37 @@ mod tests {
     }
 }
 
-// Keep a fixed target set so the loader can check every key and dimension.
+// Every dense layer, by its name in the base: the text blocks, the way in,
+// the time, all of the 22 blocks and the way out. The convolutions, the
+// letters and the scales of the norms are not among them.
 impl<B: Backend> Dit<B> {
     pub(crate) fn targets(&mut self) -> Vec<(String, &mut Dense<B>)> {
         let mut layers = vec![];
-        for (i, block) in self.blocks.iter_mut().enumerate().skip(18) {
+        for (i, block) in self.text_blocks.iter_mut().enumerate() {
+            let [up, down] = block.dense();
+            for (key, layer) in [("pwconv1", up), ("pwconv2", down)] {
+                let block = format!("transformer.text_embed.text_blocks.{i}");
+                layers.push((format!("{block}.{key}"), layer));
+            }
+        }
+        layers.push(("transformer.input_embed.proj".into(), &mut self.input));
+        for (i, layer) in [0, 2].into_iter().zip(&mut self.time) {
+            layers.push((format!("transformer.time_embed.time_mlp.{i}"), layer));
+        }
+        for (i, block) in self.blocks.iter_mut().enumerate() {
             for (key, layer) in [
+                ("attn_norm.linear", &mut block.modulation),
                 ("attn.to_q", &mut block.q),
+                ("attn.to_k", &mut block.k),
                 ("attn.to_v", &mut block.v),
                 ("attn.to_out.0", &mut block.out),
+                ("ff.ff.0.0", &mut block.up),
                 ("ff.ff.2", &mut block.down),
             ] {
                 layers.push((format!("transformer.transformer_blocks.{i}.{key}"), layer));
             }
         }
+        layers.push(("transformer.norm_out.linear".into(), &mut self.norm));
         layers.push(("transformer.proj_out".into(), &mut self.output));
         layers
     }

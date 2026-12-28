@@ -3,6 +3,7 @@
 //! and hear it").
 use crate::{
     Line, Model, audio,
+    measure::{Measure, Tone, scores},
     serve::{STEPS, within_scale},
     teach::{adapter, clock, no_more, options, take},
     train::mark,
@@ -33,15 +34,20 @@ pub struct Samples {
     pub out: PathBuf,
     /// Part of the path of the row to copy, instead of the one picked.
     pub like: Option<String>,
+    /// How the line that is picked is said.
+    pub tone: Tone,
     pub seed: u64,
 }
 
 impl Samples {
-    /// `BASE LINES.jsonl TAUGHT WORDS.txt OUT [--like PART] [--seed N]`.
+    /// `BASE LINES.jsonl TAUGHT WORDS.txt OUT [--like PART] [--tone T] [--seed N]`.
     pub fn of(args: &[String]) -> Result<Self> {
         let (plain, mut given) = options(args)?;
         let [base, lines, taught, words, out] = &plain[..] else {
-            bail!("expected samples BASE LINES.jsonl TAUGHT WORDS.txt OUT [--like PART] [--seed N]")
+            bail!(
+                "expected samples BASE LINES.jsonl TAUGHT WORDS.txt OUT [--like PART] \
+                 [--tone calm|even|tense] [--seed N]"
+            )
         };
         let ask = Self {
             base: base.into(),
@@ -50,6 +56,7 @@ impl Samples {
             words: words.into(),
             out: out.into(),
             like: take(&mut given, "like")?,
+            tone: take(&mut given, "tone")?.unwrap_or(Tone::Even),
             seed: take(&mut given, "seed")?.unwrap_or(0),
         };
         no_more(&given)?;
@@ -65,6 +72,11 @@ pub(crate) struct Row {
     /// Its words are the ones that were written for it, not heard.
     sure: bool,
     ms: usize,
+}
+
+/// The recordings that rows of `lines` name.
+pub fn paths(lines: &Path) -> Result<Vec<PathBuf>> {
+    Ok(rows(lines)?.into_iter().map(|r| r.path).collect())
 }
 
 pub(crate) fn rows(lines: &Path) -> Result<Vec<Row>> {
@@ -94,15 +106,70 @@ pub(crate) fn rows(lines: &Path) -> Result<Vec<Row>> {
     Ok(out)
 }
 
-/// The row to copy: the one named, else one of 3 to 10 s nearest 7 s, with
-/// words that are sure before any other, else the longest up to 12 s.
-pub(crate) fn pick<'a>(rows: &'a [Row], like: Option<&str>) -> Result<&'a Row> {
+/// The row to copy: the one named, else the one that scores best for `tone`
+/// ([`scores`]), else one that is only of a good length.
+pub(crate) fn pick<'a>(rows: &'a [Row], like: Option<&str>, tone: Tone) -> Result<&'a Row> {
     if let Some(part) = like {
         return rows
             .iter()
             .find(|r| r.path.to_string_lossy().contains(part))
             .with_context(|| format!("no line's path has {part} in it"));
     }
+    match best_first(rows, tone)?.first() {
+        Some((row, _, Ok(_))) => Ok(row),
+        _ => by_length(rows),
+    }
+}
+
+type Scored<'a> = (&'a Row, Measure, Result<f32, &'static str>);
+
+/// Every row with its numbers and its score, the best first.
+fn best_first(rows: &[Row], tone: Tone) -> Result<Vec<Scored<'_>>> {
+    let heard = rows
+        .iter()
+        .map(|r| Ok((Measure::of(&audio::read(&r.path)?), r.sure)))
+        .collect::<Result<Vec<_>>>()?;
+    let mut all: Vec<Scored<'_>> = rows
+        .iter()
+        .zip(&heard)
+        .zip(scores(&heard, tone))
+        .map(|((row, (m, _)), score)| (row, *m, score))
+        .collect();
+    all.sort_by(|a, b| {
+        let of = |s: &Scored<'_>| s.2.unwrap_or(-1.);
+        of(b).total_cmp(&of(a))
+    });
+    Ok(all)
+}
+
+/// `LINES.jsonl [--tone calm|even|tense]`: every line with its numbers and
+/// how good it is to copy, the best first.
+pub fn lines(args: &[String], say: &mut dyn FnMut(&str)) -> Result<()> {
+    let (plain, mut given) = options(args)?;
+    let [lines] = &plain[..] else {
+        bail!("expected lines LINES.jsonl [--tone calm|even|tense]")
+    };
+    let tone = take(&mut given, "tone")?.unwrap_or(Tone::Even);
+    no_more(&given)?;
+    say("score\tseconds\tunder 300 Hz\tpitch\tfull scale\tname\twords");
+    for (row, m, score) in best_first(&rows(Path::new(lines))?, tone)? {
+        let score = score.map_or_else(str::to_owned, |s| format!("{s:.3}"));
+        say(&format!(
+            "{score}\t{:.1}\t{:.1} dB\t{:.0} Hz\t{:.2} per mille\t{}\t{}",
+            m.ms as f32 / 1000.,
+            m.low,
+            m.pitch,
+            m.full * 1000.,
+            row.path.file_stem().unwrap_or_default().to_string_lossy(),
+            row.text
+        ));
+    }
+    Ok(())
+}
+
+/// One of 3 to 10 s nearest 7 s, with words that are sure before any other,
+/// else the longest up to 12 s.
+fn by_length(rows: &[Row]) -> Result<&Row> {
     rows.iter()
         .filter(|r| (3_000..=10_000).contains(&r.ms))
         .min_by_key(|r| (!r.sure, r.ms.abs_diff(7_000), &r.path))
@@ -186,7 +253,7 @@ pub fn run<B: Backend>(
     let words = words(&text);
     ensure!(!words.is_empty(), "{} has no words", ask.words.display());
     let rows = rows(&ask.lines)?;
-    let copied = pick(&rows, ask.like.as_deref())?;
+    let copied = pick(&rows, ask.like.as_deref(), ask.tone)?;
     let taught = adapter(&ask.taught);
     let weights =
         fs::read(&taught).with_context(|| format!("what was learnt, {}", taught.display()))?;
@@ -258,11 +325,11 @@ mod tests {
             row("c.wav", 6_000, true),
             row("d.wav", 14_000, true),
         ];
-        assert_eq!(pick(&rows, None).unwrap(), &rows[2]);
-        assert_eq!(pick(&rows, Some("b.w")).unwrap(), &rows[1]);
-        assert!(pick(&rows, Some("e.wav")).is_err());
-        assert_eq!(pick(&rows[..1], None).unwrap(), &rows[0]);
-        assert!(pick(&rows[3..], None).is_err());
+        assert_eq!(by_length(&rows).unwrap(), &rows[2]);
+        assert_eq!(pick(&rows, Some("b.w"), Tone::Calm).unwrap(), &rows[1]);
+        assert!(pick(&rows, Some("e.wav"), Tone::Calm).is_err());
+        assert_eq!(by_length(&rows[..1]).unwrap(), &rows[0]);
+        assert!(by_length(&rows[3..]).is_err());
     }
 
     #[test]
@@ -282,6 +349,9 @@ mod tests {
         let args = |s: &str| s.split(' ').map(String::from).collect::<Vec<_>>();
         let ask = Samples::of(&args("base a.jsonl kept words.txt out --like c07")).unwrap();
         assert_eq!((ask.like.as_deref(), ask.seed), (Some("c07"), 0));
+        let calm = Samples::of(&args("base a.jsonl kept words.txt out --tone calm")).unwrap();
+        assert_eq!((ask.tone, calm.tone), (Tone::Even, Tone::Calm));
+        assert!(Samples::of(&args("base a.jsonl kept words.txt out --tone sad")).is_err());
         assert!(Samples::of(&args("base a.jsonl kept words.txt")).is_err());
     }
 }

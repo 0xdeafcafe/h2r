@@ -163,6 +163,10 @@ impl<B: Backend> ConvNext<B> {
         };
         x + out
     }
+    /// The two dense layers, in turn.
+    pub fn dense(&mut self) -> [&mut Dense<B>; 2] {
+        [&mut self.up, &mut self.down]
+    }
 }
 
 #[cfg(all(test, feature = "cpu"))]
