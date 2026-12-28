@@ -272,7 +272,6 @@ pub(crate) mod size {
     pub(crate) const OUTPUT_JOBS: f32 = 228.0;
     pub(crate) const OUTPUT_FILTER: f32 = 128.0;
     pub(crate) const OUTPUT_PREVIEW: f32 = 300.0;
-    pub(crate) const OUTPUT_MARK: f32 = 14.0;
 
     // Original Xbox export report.
     pub(crate) const EXPORT_LEVEL: f32 = 104.0;

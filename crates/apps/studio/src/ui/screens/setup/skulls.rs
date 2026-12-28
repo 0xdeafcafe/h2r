@@ -51,13 +51,14 @@ pub(in crate::ui) struct Skulls {
     writing: bool,
     /// Why what is typed can't be the name.
     wrong: Option<String>,
-    /// The bands that are open: the set, the skull, its effect.
-    open: [bool; 3],
+    /// The bands that are open: the set, the skull, its effect, where it is,
+    /// the others in the set, then the game's skulls and ours.
+    open: [bool; 7],
 }
 
 impl Default for Skulls {
     fn default() -> Self {
-        Self { art: Art::default(), levels: None, find: String::new(), find_set: String::new(), filter: 0, sets: Kept::default(), place: Kept::default(), writing: false, wrong: None, open: [true; 3] }
+        Self { art: Art::default(), levels: None, find: String::new(), find_set: String::new(), filter: 0, sets: Kept::default(), place: Kept::default(), writing: false, wrong: None, open: [true; 7] }
     }
 }
 
@@ -148,7 +149,9 @@ impl Skulls {
         let multiplayer = if skull.multiplayer { "Available" } else { "Unavailable" };
         fact(ui, "skull-multiplayer", "Multiplayer", "Whether a game type may turn it on", multiplayer);
         if skull.level.is_empty() { return; }
-        crate::ui::kit::things::group(ui, "Where to find it", "", ui.content_region_avail()[0]);
+        if !opens(ui, "skulls-where", "Where to find it", "", &mut self.open[3]) {
+            return;
+        }
         let difficulty = if skull.legendary { "Legendary" } else { "Any difficulty" };
         let level = self.levels.as_ref().and_then(|(_, list)| list.iter().find(|l| l.game == "halo2" && l.name.eq_ignore_ascii_case(skull.level)));
         let photo = level.and_then(|level| super::missions::picture(cx, &level.game, &level.map));
@@ -271,11 +274,13 @@ impl Screen for Skulls {
                 ("Halo 2", retail, 5, size::SCREEN_STRIP[0], space::FIELD),
                 ("Extra skulls", ours, 6, size::LIST_SIDE_MIN, 0.0),
             ];
-            for (words, skulls, cols, height, bottom) in groups {
+            for (n, (words, skulls, cols, height, bottom)) in groups.into_iter().enumerate() {
                 let shown: Vec<_> = skulls.iter().filter(visible).collect();
                 if shown.is_empty() { continue; }
                 found = true;
-                column.band(size::BAND, |head| crate::ui::kit::things::group(ui, words, &shown.len().to_string(), head.width()));
+                if !column.put(|_| opens(ui, &format!("skulls-group-{n}"), words, &shown.len().to_string(), &mut self.open[5 + n])) {
+                    continue;
+                }
                 column.inset(Pad::sides(space::EDGE, space::ICON), |column| {
                     let picked_edit = column.put(|width| grid(cx, &mut self.art, &shown, picked, width, (cols, height, bottom)));
                     asked = picked_edit.or(asked.take());
@@ -379,9 +384,9 @@ impl Screen for Skulls {
                     self.skull(cx, skull);
                     self.effect(cx, skull);
                 }
-                let others: Vec<_> = all.iter().filter(|s| s.on && s.index != picked).collect();
-                if !others.is_empty() {
-                    crate::ui::kit::things::group(ui, "Also in this set", &others.len().to_string(), ui.content_region_avail()[0]);
+                let mut others: Vec<_> = all.iter().filter(|s| s.on && s.index != picked).collect();
+                if !others.is_empty() && !opens(ui, "skulls-others", "Also in this set", &others.len().to_string(), &mut self.open[4]) {
+                    others.clear();
                 }
                 for other in others {
                     let id = format!("skull-member-{}", other.key);
