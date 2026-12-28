@@ -167,7 +167,7 @@ pub(super) struct StandIns {
     /// The package made by this provider. Never take over an existing entry.
     history: Option<PathBuf>,
     assistant: Option<(crate::assistant::Settings, crate::assistant::connect::Links)>,
-    chat: Option<crate::assistant::Assistant>,
+    chat: Option<(crate::assistant::Assistant, tempfile::TempDir)>,
     upscale: Option<crate::upscale::Job>,
     profiler: Option<crate::app::profiler::Profiler>,
     activity: Option<(crate::app::jobs::Jobs, tempfile::TempDir)>,
@@ -244,8 +244,8 @@ impl StandIns {
                     Assistant::Conversation => {
                         if self.chat.is_none() {
                             self.restore_assistant(app);
-                            let fixture = assistant::conversation(app);
-                            self.chat = Some(std::mem::replace(&mut app.assistant, fixture));
+                            let (fixture, files) = assistant::conversation(app).map_err(failed)?;
+                            self.chat = Some((std::mem::replace(&mut app.assistant, fixture), files));
                         }
                     }
                 }
@@ -380,7 +380,7 @@ impl StandIns {
     }
 
     fn restore_chat(&mut self, app: &mut App) {
-        if let Some(chat) = self.chat.take() {
+        if let Some((chat, _files)) = self.chat.take() {
             app.assistant = chat;
         }
     }
