@@ -177,6 +177,7 @@ Each guide gives its implementation status. Dated notes record tests and measure
 - [host-keyboard.md](platform/input/host-keyboard.md): host typing in the game's virtual keyboard
 - [controller-layouts.md](platform/input/controller-layouts.md): the retail button layouts and the extra ones we add
 - [button-icons.md](platform/input/button-icons.md): button glyphs that follow the device in use (Xbox 360, PlayStation, keyboard; `H2_ICONS`)
+- [voice-f5 against F5's own code](platform/voice-f5/notes/2026-12-28-against-the-reference.md): the Rust voice model compared with the project it is written from
 - [steam-controller.md](platform/input/steam-controller.md): Steam Controllers over raw HID, trackpad aim and haptics (`H2_STEAM_*`)
 - [keyboard-charset.md](platform/input/keyboard-charset.md): design for extending the on-screen keyboard's characters (not built)
 
