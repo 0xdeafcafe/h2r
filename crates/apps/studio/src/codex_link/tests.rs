@@ -215,5 +215,5 @@ fn a_signed_out_codex_fails_a_job_with_the_fix() {
     let job = hub.job(id).unwrap();
     assert_eq!(job.state.name(), "failed");
     let why = job.error.clone().unwrap().1;
-    assert!(why.contains("signed out") || why.contains("not signed in"), "{why}");
+    assert!(why.contains("Codex is signed out") && why.contains("codex login"), "{why}");
 }

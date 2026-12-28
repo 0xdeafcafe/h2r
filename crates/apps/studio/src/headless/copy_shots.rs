@@ -53,7 +53,7 @@ fn a_change_set_is_looked_at_and_taken_in_history() {
         click(&mut h, &mut app, "##history-review-detail");
         h.frames(&mut app, 2).unwrap();
         let detail = "win:##review-item";
-        let take = "##review-item>###change-set-0";
+        let take = "##review-item>###change-set-shot-0-1";
         let bottom = h.scene.find(detail).unwrap().0[3];
         // Review details in History scroll. A probe can see a clipped button, so
         // bring it into reach before capturing it or pressing it.
@@ -67,7 +67,9 @@ fn a_change_set_is_looked_at_and_taken_in_history() {
             }
         }
         h.screenshot(&mut app, 6, &shots().join(format!("copy-review-{w}.png"))).unwrap();
-        assert!(h.scene.find("##change-set-1").is_err(), "{w}: only a clash is chosen on");
+        for row in [1, 2] {
+            assert!(h.scene.find(&format!("###change-set-shot-{row}-1")).is_err(), "{w}: only a clash is chosen on");
+        }
         click(&mut h, &mut app, take);
         assert!(app.change_set("shot").unwrap().entries[0].take, "{w}");
         h.screenshot(&mut app, 4, &shots().join(format!("copy-taken-{w}.png"))).unwrap();

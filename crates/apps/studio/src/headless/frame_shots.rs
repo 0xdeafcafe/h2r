@@ -586,6 +586,7 @@ fn the_levels_picker_is_grouped_and_keys_maps_by_game() {
             ("01a_tutorial", "Armory", Some(Campaign)),
             ("zanzibar", "Zanzibar", Some(Multiplayer)),
             ("beavercreek", "Beaver Creek", Some(Multiplayer)),
+            ("example", "Example", Some(Multiplayer)),
             ("shared", "", None),
             ("mainmenu", "", None),
             ("single_player_shared", "", None),
@@ -622,7 +623,7 @@ fn the_levels_picker_is_grouped_and_keys_maps_by_game() {
     // in turn (Halo 1's maps are on the Halo 1 tab).
     let want = [
         "h2-01a_tutorial", "h2-03b_newmombasa", // Opened · Campaign, in play order
-        "h2-beavercreek", "h2-zanzibar",        // Opened · Multiplayer
+        "h2-beavercreek", "h2-example", "h2-zanzibar", // Opened · Multiplayer
         "h2-mainmenu", "h2-shared", "h2-single_player_shared", // Opened · Shared / UI
     ];
     assert_eq!(row_ids(&h), want);
@@ -644,6 +645,10 @@ fn the_levels_picker_is_grouped_and_keys_maps_by_game() {
     }
     let found = crate::ui::kit::audit::check_id_conflicts(&std::mem::take(&mut h.id_conflicts));
     assert!(found.is_empty(), "{found:#?}");
+
+    h.step(&mut app, &Step::Click("##here-tabs".into(), Button::Left)).unwrap();
+    h.step(&mut app, &Step::Click("###menu-here-tabs-0".into(), Button::Left)).unwrap();
+    assert_eq!(row_ids(&h), ["h1-a10", "h1-c10", "h1-beavercreek", "h1-bloodgulch", "h1-ui"]);
 
     // Package: every row shows, none over another.
     h.step(&mut app, &Step::Click("###open-selection-cancel".into(), Button::Left)).unwrap();

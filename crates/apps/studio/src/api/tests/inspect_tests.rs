@@ -62,13 +62,14 @@ fn the_pixel_detail_opens_its_face_in_the_same_pane() {
     let t = Temp::new("pick-face-link");
     let (_api, mut app, _) = textured(&t);
     let mut h = Headless::new([1440.0, 900.0], 1.0).unwrap();
+    h.frames(&mut app, 4).unwrap();
     app.land_pick(&canned_pick(), [0.5, 0.25], true);
     h.frames(&mut app, 4).unwrap();
     assert!(h.scene.find("bench-face>###pick-face").is_ok());
     h.step(&mut app, &Step::Click("###pick-face".into(), Button::Left)).unwrap();
     h.frames(&mut app, 3).unwrap();
     assert_eq!(here(&app), "game:face/0/c0/0/1");
-    assert!(h.scene.find("bench-face>###face-area-name").is_ok());
+    assert!(h.scene.find("bench-face>###inspect-copy-face").is_ok());
     assert!(h.scene.find("###pick-face").is_err());
     assert!(h.scene.find("win:##bench-head").is_err());
 }

@@ -449,8 +449,8 @@ fn shell_menus_lists_the_items_and_an_unknown_item_names_them() {
     let rows = all["items"].as_array().unwrap();
     let item = |id: &str| rows.iter().find(|r| r["id"] == id).unwrap_or_else(|| panic!("missing {id}"));
     for (menu, ids) in [
-        ("File", &["open-source", "codex", "games"][..]),
-        ("Level", &["maps", "lightmaps"][..]),
+        ("File", &["maps", "open-source", "codex", "games"][..]),
+        ("Level", &["lightmaps"][..]),
         ("Game", &["skulls", "playlists"][..]),
         ("Tag", &["tags"][..]),
         ("View", &["snap-grid"][..]),

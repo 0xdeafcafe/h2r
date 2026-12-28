@@ -265,8 +265,16 @@ pub fn fixture_with_spare_character() -> Vec<u8> {
 /// `advance` whose goal is `back`, a character palette of two (tags this
 /// map does not hold) and one AI trigger.
 pub fn fixture_with_encounters() -> Vec<u8> {
+    with_encounters(fixture())
+}
+
+/// A growable encounter whose firing positions are in an invented BSP.
+pub fn fixture_with_encounters_and_room() -> Vec<u8> {
+    at_end(with_encounters(fixture_with_tree(&collision_room([11.0, 3.0, 0.0]))))
+}
+
+fn with_encounters(mut b: Vec<u8>) -> Vec<u8> {
     use encounters_at as at;
-    let mut b = fixture();
     let i16s = |b: &mut [u8], e: usize, pairs: &[(usize, i16)]| {
         for &(o, v) in pairs {
             b[e + o..e + o + 2].copy_from_slice(&v.to_le_bytes());

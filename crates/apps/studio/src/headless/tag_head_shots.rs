@@ -205,6 +205,7 @@ fn each_kinds_tab_row() {
     assert_eq!(app.tag_fields.tab, crate::fields::rich::DATA_TAB, "its form");
     h.screenshot(&mut app, 4, &shots().join("tag-tabs-weapon.png")).unwrap();
     click(&mut h, &mut app, "###tag-lens-1");
+    assert_eq!(app.frame.chain.current().unwrap().lens, "model", "the Weapon tab keeps its lens");
     assert!(h.scene.find("win:###screen-model").is_ok(), "its own view is the Model screen");
     h.screenshot(&mut app, 4, &shots().join("tag-tabs-weapon-view.png")).unwrap();
 

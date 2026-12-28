@@ -666,7 +666,7 @@ impl App {
         let own = &self.pairing.environment.own;
         let Some(made) = &own.made else {
             return match own.given {
-                _ if own.sky.waits() && !own.sky_tags().is_empty() => Built::Drawing,
+                _ if own.sky.waits() && own.autosave_pending() && !own.sky_tags().is_empty() => Built::Drawing,
                 true => Built::Given,
                 false => Built::Never,
             };
