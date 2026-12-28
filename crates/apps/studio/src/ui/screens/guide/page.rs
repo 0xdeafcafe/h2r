@@ -18,7 +18,7 @@ use crate::ui::kit::tokens::{self as t, size, space};
 use crate::ui::kit::words::{self, Words};
 use crate::ui::shell::Cx;
 
-const PAGE_WIDTH: f32 = 2.0 * size::DIALOG_WIDTH;
+const PAGE_WIDTH: f32 = size::DIALOG_WIDTH + size::DIALOG_WIDTH;
 const PAGE_INSET: f32 = space::LEVEL_CARD_INSET + space::EDGE;
 const SECTION_GAP: f32 = PAGE_INSET;
 
@@ -67,6 +67,13 @@ impl Guide {
 fn head(cx: &Cx<'_, '_>, body: &mut Column<'_>, title: &str, lead: &str, action: Option<Button<'_>>) -> bool {
     let ui = cx.ui;
     let fonts = cx.studio.fonts();
+    let draw_title = |width| {
+        let title = {
+            let _font = ui.push_font(fonts.title);
+            words::fit(ui, title, width)
+        };
+        Words::Title.show(ui, &fonts, &title);
+    };
     let mut pressed = false;
     let action = action.map(|button| button.wide(ui));
     let beside = action.filter(|button| button.natural(ui) + PAGE_INSET + size::LABEL_W <= body.width());
@@ -78,23 +85,11 @@ fn head(cx: &Cx<'_, '_>, body: &mut Column<'_>, title: &str, lead: &str, action:
             let mut dock = Dock::new(ui, area);
             dock.gap(PAGE_INSET);
             let button_area = dock.cut(Edge::Right, Len::Is(width));
-            dock.fill(|title_area| {
-                let title = {
-                    let _font = ui.push_font(fonts.title);
-                    words::fit(ui, title, title_area.width())
-                };
-                Words::Title.show(ui, &fonts, &title);
-            });
+            dock.fill(|area| draw_title(area.width()));
             button_area.draw(ui, |_| pressed = button.show(ui));
         });
     } else {
-        body.put(|width| {
-            let title = {
-                let _font = ui.push_font(fonts.title);
-                words::fit(ui, title, width)
-            };
-            Words::Title.show(ui, &fonts, &title);
-        });
+        body.put(draw_title);
     }
     body.space(space::WORD);
     body.inset(lead_inset, |body| body.put(|w| prose::say(ui, t::LABEL, lead, w)));
@@ -122,7 +117,6 @@ fn two_columns<R>(ui: &Ui, body: &mut Column<'_>, id: &str, left: impl FnOnce(&m
         });
     }
     left(body);
-    body.space(SECTION_GAP);
     Some(right(body))
 }
 
@@ -151,6 +145,7 @@ fn made(ui: &Ui, body: &mut Column<'_>, topic: &'static Topic) -> Option<&'stati
         for (n, said) in topic.steps.iter().enumerate() {
             left.put(|w| prose::step(ui, n, "", said, w));
         }
+        left.space(SECTION_GAP);
     }, |right| {
         right.put(|w| prose::head(ui, "It opens", w));
         for o in topic.opens {
