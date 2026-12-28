@@ -3,10 +3,12 @@ use super::card::{Shown, picture};
 use super::menu::{self, MenuRow};
 use super::tips::{Bound, Tip};
 use super::tokens::{self as t, size, space};
-use super::touch::{self, fill, label, line, text, touch};
+use super::touch::{self, fill, label, line, mid, text, touch};
 use super::{focus, rename};
 use crate::theme;
 use dear_imgui_rs::{Key, MouseButton, TextureId, Ui};
+
+const SET_ROW: f32 = 22.0;
 
 pub(crate) enum Edit {
     Place([u32; 2]),
@@ -104,7 +106,7 @@ pub(crate) fn row(
     stock: bool,
     pad: bool,
 ) -> Option<SetAction> {
-    let h = (size::row() + 2.0).max(size::field());
+    let h = SET_ROW.max(size::field());
     let tip = Tip::new(
         name,
         if stock {
@@ -123,17 +125,21 @@ pub(crate) fn row(
     if picked || on.hovered || on.held {
         fill(&dl, on.min, on.max, if picked || on.held { t::SELECTED } else { on.ease(t::PANE, t::ROW_HOVER, t::SELECTED) });
     }
-    let gap = space::icon();
+    let inset = space::edge();
     if let Some((texture, pixels)) = image {
-        picture::fitted(ui, texture, pixels.map(|n| n as f32), [[x + gap, y + 1.0], [h - 2.0; 2]], 1.0, theme::value_ink(theme::IMAGE));
+        picture::fitted(
+            ui, texture, pixels.map(|n| n as f32), [[x + inset, mid(y, h, size::ICON)], [size::ICON; 2]], 1.0, theme::IMAGE,
+        );
     }
-    let left = x + h + gap * 2.0;
-    let right = (ui.calc_text_size(note)[0]).min(w * 0.4);
+    let left = x + inset + size::ICON + inset;
+    let right = x + w - inset;
+    let note_w = ui.calc_text_size(note)[0].min(w * 0.4).min((right - left - inset).max(0.0));
+    let name_right = if note_w > 0.0 { right - note_w - inset } else { right };
     let lit = picked || on.held;
     let ink = if lit { t::ON_SELECTED } else { t::TEXT };
-    text(ui, &dl, left, y, h, (x + w - left - right - 2.0 * gap).max(1.0), ink, name);
-    if right > 0.0 {
-        text(ui, &dl, x + w - right - gap, y, h, right + 1.0, if lit { ink } else { t::DIM }, note);
+    text(ui, &dl, left, y, h, name_right - left, ink, name);
+    if note_w > 0.0 {
+        text(ui, &dl, right - note_w, y, h, note_w, if lit { ink } else { t::DIM }, note);
     }
     on.ring(ui, &dl, lit);
     let asked = on.asks_menu(ui);
