@@ -113,10 +113,8 @@ pub const MICRO_SIZE: f32 = 11.0;
 pub const HERO_SIZE: f32 = 28.0;
 /// Code (JetBrains Mono): hex, digests, paths in a well.
 pub const CODE_SIZE: f32 = 12.0;
-/// Code being edited (the rules and scripts editors): the body size, so
-/// the source never reads smaller than the toolbar over it; its line
-/// interval is about 17 points.
-pub const EDITOR_CODE_SIZE: f32 = 12.0;
+/// Line pitch for the native script editors. The glyphs use `CODE_SIZE`.
+const EDITOR_CODE_PITCH: f32 = 18.0;
 /// The terminal (JetBrains Mono with the symbol cut): the Console's shell
 /// and the Agent's conversation. The line's whole height, so box drawing
 /// meets from row to row: the letters are 12.
@@ -395,10 +393,9 @@ pub fn load_fonts(ctx: &mut Context) -> Fonts {
     let hero = atlas.add_font(&text_font(Weight::Display, HERO_SIZE));
     let icons = atlas.add_font(&icon_font(FONT_SIZE));
     let device_marks = atlas.add_font(&[source(DEVICE_MARKS, 18.0).with_config(FontConfig::new().name("Device marks/400"))]);
-    let code = atlas.add_font(&[
-        line_box(MONO, CODE_SIZE, "JetBrains Mono/400"),
-        source(MONO, CODE_SIZE * MONO_EM).with_config(typography::text().merge_mode(true)),
-    ]);
+    let mono = || source(MONO, CODE_SIZE * MONO_EM).with_config(typography::text().merge_mode(true));
+    let code = atlas.add_font(&[line_box(MONO, CODE_SIZE, "JetBrains Mono/400"), mono()]);
+    let editor_code = atlas.add_font(&[line_box(MONO, EDITOR_CODE_PITCH, "JetBrains Mono/Editor"), mono()]);
     let mut terminal = vec![source(MONO, TERMINAL_SIZE).with_config(typography::text().name("JetBrains Mono/400"))];
     terminal.extend(terminal_symbols(TERMINAL_SIZE));
     let terminal = atlas.add_font(&terminal);
@@ -421,6 +418,7 @@ pub fn load_fonts(ctx: &mut Context) -> Fonts {
         device_marks,
         icons,
         code,
+        editor_code,
     };
     #[cfg(not(feature = "native"))]
     FONTS.with(|f| f.set(Some(fonts)));

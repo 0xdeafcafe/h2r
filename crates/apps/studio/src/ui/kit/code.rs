@@ -34,6 +34,9 @@ const NUMBER_LANE: f32 = 48.0;
 const MARK_LANE: f32 = 24.0;
 const MARK_SIZE: f32 = 14.0;
 
+/// Fixed line-number and diagnostic gutters of the script editors.
+pub(crate) const SCRIPT_GUTTER: f32 = NUMBER_LANE + MARK_LANE;
+
 /// The text widget's callback: hands it the editor's pending edit or
 /// cursor move, takes the list's selected row on Enter or Tab, keeps the
 /// cursor still while Up and Down move the list, and reports the cursor
@@ -132,8 +135,8 @@ fn take(data: &mut TextCallbackData<'_>, edit: &Edit) {
     }
 }
 
-/// The line number and diagnostic lanes together. Large line numbers can
-/// grow their lane without taking room from the diagnostic mark.
+/// The line number and diagnostic lanes of a read-only listing. Large
+/// line numbers can grow their lane without taking room from the mark.
 pub(crate) fn gutter_width(ui: &Ui, lines: usize, _pad: f32) -> f32 {
     let digits = lines.to_string().len();
     number_lane(digits as f32 * ui.calc_text_size("0")[0]) + MARK_LANE
