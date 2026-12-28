@@ -87,8 +87,7 @@ pub(super) struct Claude {
     /// Texts of messages that did not stream.
     whole: u64,
     session: Option<String>,
-    /// Why it is not signed in, once it said so.
-    signed_out: Option<String>,
+    signed_out: bool,
     halted: bool,
     /// Where the pictures of tools go.
     pub pictures: PathBuf,
@@ -125,7 +124,7 @@ impl Claude {
     fn assistant(&mut self, line: &Value) -> Vec<Event> {
         let message = &line["message"];
         if matches!(line["error"].as_str(), Some("authentication_failed" | "oauth_org_not_allowed")) {
-            self.signed_out = Some(texts(&message["content"]));
+            self.signed_out = true;
             return Vec::new();
         }
         let streamed = message["id"].as_str().is_some_and(|id| self.streamed.contains(id));
@@ -177,8 +176,8 @@ impl Claude {
                     }
                 }
                 for bad in line["mcp_server_errors"].as_array().into_iter().flatten() {
-                    let (name, why) = (bad["name"].as_str().unwrap_or("?"), bad["message"].as_str().unwrap_or("?"));
-                    out.push(Event::Note(format!("The tools of {name} were left out: {why}")));
+                    let name = bad["name"].as_str().unwrap_or("this server");
+                    out.push(Event::Note(format!("The tools of {name} could not start. Test the connection in Settings.")));
                 }
                 out
             }
@@ -203,10 +202,13 @@ impl Claude {
         let said = line["result"].as_str().unwrap_or_default();
         Event::Ended(if std::mem::take(&mut self.halted) {
             End::Stopped
-        } else if let Some(why) = self.signed_out.take() {
-            End::SignedOut(why)
+        } else if std::mem::take(&mut self.signed_out) {
+            End::SignedOut("Check your Claude connection".into())
         } else if line["is_error"] == true || line["subtype"] != "success" {
             let errors: Vec<&str> = line["errors"].as_array().into_iter().flatten().filter_map(Value::as_str).collect();
+            if super::connect::sign_in_error(said) || errors.iter().any(|e| super::connect::sign_in_error(e)) {
+                return Event::Ended(End::SignedOut("Check your Claude connection".into()));
+            }
             End::Failed(match (said.is_empty(), errors.is_empty()) {
                 (false, _) => said.to_owned(),
                 (_, false) => errors.join(". "),
@@ -359,7 +361,7 @@ mod tests {
         let failed = json!({"type": "result", "subtype": "success", "is_error": true, "result": "Credit balance is too low"});
         assert_eq!(read(&mut w, failed.clone()), [Event::Ended(End::Failed("Credit balance is too low".into()))]);
         read(&mut w, json!({"type": "assistant", "parent_tool_use_id": null, "error": "authentication_failed", "message": {"id": "m", "content": [{"type": "text", "text": "Not logged in"}]}}));
-        assert_eq!(read(&mut w, failed), [Event::Ended(End::SignedOut("Not logged in".into()))]);
+        assert_eq!(read(&mut w, failed), [Event::Ended(End::SignedOut("Check your Claude connection".into()))]);
         assert!(matches!(w.halt(), Halt::Interrupt));
         assert_eq!(read(&mut w, json!({"type": "result", "subtype": "error_during_execution", "is_error": true})), [Event::Ended(End::Stopped)]);
         let busy = json!({"type": "system", "subtype": "api_retry", "attempt": 2, "max_retries": 10, "error": "overloaded"});

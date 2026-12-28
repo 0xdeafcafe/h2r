@@ -259,7 +259,7 @@ fn signed_out_the_message_waits_for_the_sign_in() {
     let out = json!({"type": "assistant", "error": "authentication_failed", "message": {"content": [{"type": "text", "text": "Please run /login"}]}});
     b.says(&[init("s"), out, json!({"type": "result", "subtype": "success", "is_error": true, "result": "Please run /login"})]);
     let talk = b.app.assistant.talk(&id).unwrap();
-    assert_eq!((talk.signed_out.as_deref(), talk.queue.len()), (Some("Please run /login"), 1));
+    assert_eq!((talk.signed_out.as_deref(), talk.queue.len()), (Some("Check your Claude connection"), 1));
     assert!(b.entries(&id).is_empty());
     b.app.assistant_go_on(&id);
     assert_eq!(b.told().len(), 2);
@@ -343,13 +343,13 @@ fn codex_answers_the_same_way() {
     let start = b.started().pop().unwrap();
     assert_eq!((start.program, start.args), (PathBuf::from("/apps/codex"), vec!["app-server".to_owned()]));
     b.says(&[json!({"id": 1, "result": {}})]);
-    b.says(&[json!({"id": 2, "result": {"account": {"type": "chatgpt"}, "requiresOpenaiAuth": true}})]);
-    b.says(&[json!({"id": 3, "result": {"thread": {"id": "th"}}})]);
+    b.says(&[json!({"id": 2, "result": {"thread": {"id": "th"}}})]);
     let told = b.told();
+    assert!(!told.iter().any(|l| l["method"] == "account/read"));
     let thread = told.iter().find(|l| l["method"] == "thread/start").unwrap();
     assert_eq!(thread["params"]["model"], "gpt-6.2-sol");
     assert_eq!(told.last().unwrap()["method"], "turn/start");
-    b.says(&[json!({"id": 4, "result": {"turn": {"id": "tu"}}}), json!({"method": "item/agentMessage/delta", "params": {"threadId": "th", "itemId": "a", "delta": "Hi"}})]);
+    b.says(&[json!({"id": 3, "result": {"turn": {"id": "tu"}}}), json!({"method": "item/agentMessage/delta", "params": {"threadId": "th", "itemId": "a", "delta": "Hi"}})]);
     b.says(&[json!({"id": 9, "method": "item/commandExecution/requestApproval", "params": {"threadId": "th", "command": "ls"}})]);
     b.app.assistant_answer(&id, "9", &Answer::No).unwrap();
     assert_eq!(b.told().last().unwrap()["result"]["decision"], "decline");

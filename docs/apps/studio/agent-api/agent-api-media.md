@@ -176,17 +176,16 @@ quality are configurable in [switches](../../../runtime/switches.md).
   on the user's ChatGPT sign-in to the Codex CLI, with no API key. It
   first runs `codex --version` and `codex login status`. Then it runs
   `codex exec --image <ref>... --json --skip-git-repo-check --sandbox
-  workspace-write --cd <job dir> --output-last-message <job
-  dir>/codex-last-message.txt` once, with the prompt on stdin (`--image`
+  workspace-write --cd <job dir>` once, with the prompt on stdin (`--image`
   takes many values, so a prompt argument after it would be read as an
   image). The prompt asks Codex to make one image with its image
   generation tool and copy it to `out.png` in the job's directory. The
   picture is `out.png`, else a `saved_path` in the run's events, else
   the newest PNG in `$CODEX_HOME/generated_images/<thread id>/` (Codex
   saves each picture there, the thread id from the `thread.started`
-  event), else a PNG path in the last message. The events are kept as
-  `codex-events.jsonl` in the job's directory. A run may take up to ten
-  minutes. Studio never reads Codex's credentials.
+  event), else a PNG path in the last message. Studio reads events in
+  memory. It saves neither a transcript nor raw sign-in diagnostics in
+  the job. A run may take up to ten minutes. Codex handles its own sign-in.
 - **The fake** (`imagegen::fake::FakeSource`) draws a disc on a
   transparent ground, its colour from the prompt. The tests use it, and
   `H2_IMAGEGEN=fake` tries the flow with no generator.
