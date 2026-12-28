@@ -324,17 +324,17 @@ fn several(cx: &mut Cx<'_, '_>, id: u64, sheet: &mut Sheet, count: usize) {
     words_in(ui, &format!("{count} nodes are picked"));
     let [x, y] = ui.cursor_screen_pos();
     ui.set_cursor_screen_pos([x + space::EDGE, y + space::ICON]);
-    if Button::new("nodes-duplicate", "Duplicate", "A copy of each, beside them").icon(Icon::Duplicate).show(ui) {
-        sheet.duplicate(cx.app, id, cx.actions);
-    }
-    ui.same_line_with_spacing(0.0, space::ICON);
-    if Button::new("nodes-group", "Group", "Frames them together under a name").icon(Icon::Group).show(ui) {
-        sheet.group(id, cx.actions);
-    }
-    ui.same_line_with_spacing(0.0, space::ICON);
-    if Button::new("nodes-delete", "Delete", "Takes them out, with their lines").icon(Icon::Delete).show(ui) {
-        sheet.delete(id, cx.actions);
-    }
+    crate::ui::kit::bar::action_group_spaced(ui, space::icon(), |row| {
+        if row.show(Button::new("nodes-duplicate", "Duplicate", "A copy of each, beside them").icon(Icon::Duplicate)) {
+            sheet.duplicate(cx.app, id, cx.actions);
+        }
+        if row.show(Button::new("nodes-group", "Group", "Frames them together under a name").icon(Icon::Group)) {
+            sheet.group(id, cx.actions);
+        }
+        if row.show(Button::new("nodes-delete", "Delete", "Takes them out, with their lines").icon(Icon::Delete)) {
+            sheet.delete(id, cx.actions);
+        }
+    });
 }
 
 #[cfg(test)]

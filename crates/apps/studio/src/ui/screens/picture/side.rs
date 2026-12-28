@@ -188,16 +188,15 @@ fn size_row(ui: &Ui, now: [u32; 2], was: [u32; 2], square: bool, wrong: Option<S
     let row = Property { id: "picture-side", tip, change: change(same), was: &was, value: &value, off, ..Property::default() };
     let hit = row.show(ui, |w, _| {
         let each = ((w - space::FIELD) * 0.5).floor();
-        for (n, name) in ["Across", "Down"].into_iter().enumerate() {
-            if n > 0 {
-                ui.same_line_with_spacing(0.0, space::FIELD);
+        crate::ui::kit::bar::action_group_spaced(ui, space::FIELD, |row| {
+            for (n, name) in ["Across", "Down"].into_iter().enumerate() {
+                if let Some(side) = row.item(each, |ui| side(ui, ["picture-across", "picture-down"][n], name, now[n], each, wrong.is_some(), off)) {
+                    let mut size = now;
+                    size[n] = side;
+                    to = Some(if square { [side; 2] } else { size });
+                }
             }
-            if let Some(side) = side(ui, ["picture-across", "picture-down"][n], name, now[n], each, wrong.is_some(), off) {
-                let mut size = now;
-                size[n] = side;
-                to = Some(if square { [side; 2] } else { size });
-            }
-        }
+        });
     });
     if hit.reset {
         to = Some(is_was);
@@ -319,15 +318,16 @@ pub(super) fn draw(cx: &mut Cx<'_, '_>, at: Front, copy: u32, open: &mut bool, n
     let [x, y] = ui.cursor_screen_pos();
     ui.set_cursor_screen_pos([x + space::EDGE, y + space::ICON]);
     let mut from = None;
-    if Button::new("picture-in", "Bring in\u{2026}", "Puts a picture on as a new layer: a PNG, JPG, TGA, PSD or DDS, or drop one on the page").off(off).show(ui) {
-        from = bring::ask(cx.app, bring::For::Layer);
-    }
-    ui.same_line_with_spacing(0.0, space::WORD);
-    if Button::new("picture-out", "Write out\u{2026}", "Writes what is shown to a PNG").show(ui)
-        && let Some(action) = bring::write_out(cx.app, tag, copy)
-    {
-        cx.actions.push(Action::Bitmap(action));
-    }
+    crate::ui::kit::bar::action_group_spaced(ui, space::word(), |row| {
+        if row.show(Button::new("picture-in", "Bring in\u{2026}", "Puts a picture on as a new layer: a PNG, JPG, TGA, PSD or DDS, or drop one on the page").off(off)) {
+            from = bring::ask(cx.app, bring::For::Layer);
+        }
+        if row.show(Button::new("picture-out", "Write out\u{2026}", "Writes what is shown to a PNG"))
+            && let Some(action) = bring::write_out(cx.app, tag, copy)
+        {
+            cx.actions.push(Action::Bitmap(action));
+        }
+    });
     end_at(ui, [x, ui.item_rect_max()[1] + space::EDGE]);
     from
 }

@@ -180,17 +180,18 @@ impl Assistant {
         }
         let no_dialogs = (!cx.studio.dialogs).then_some(NO_DIALOGS);
         inset(ui, |_| {
-            if Button::new("settings-skill-folder", "Add from a folder", "Looks for skills in a folder of yours. Nothing is added before you say so").icon(Icon::Folder).off(no_dialogs).show(ui)
-                && let Some(folder) = FileDialog::new().set_title("A folder with a skill").pick_folder()
-            {
-                self.begin_skill();
-                cx.app.assistant_look_at(&folder.display().to_string());
-            }
-            ui.same_line_with_spacing(0.0, space::ICON);
-            if Button::new("settings-skill-link", "Add from a link", "Looks for skills behind a link. Nothing is added before you say so").icon(Icon::Link).show(ui) {
-                self.begin_skill();
-                cx.app.assistant.extras.offer = None;
-            }
+            crate::ui::kit::bar::action_group_spaced(ui, space::icon(), |row| {
+                if row.show(Button::new("settings-skill-folder", "Add from a folder", "Looks for skills in a folder of yours. Nothing is added before you say so").icon(Icon::Folder).off(no_dialogs))
+                    && let Some(folder) = FileDialog::new().set_title("A folder with a skill").pick_folder()
+                {
+                    self.begin_skill();
+                    cx.app.assistant_look_at(&folder.display().to_string());
+                }
+                if row.show(Button::new("settings-skill-link", "Add from a link", "Looks for skills behind a link. Nothing is added before you say so").icon(Icon::Link)) {
+                    self.begin_skill();
+                    cx.app.assistant.extras.offer = None;
+                }
+            });
         });
     }
 
@@ -337,13 +338,12 @@ impl Assistant {
             }
         }
         ui.dummy([0.0, space::EDGE]);
-        if missed {
-            if Button::new("settings-offered-back", "Another link", "Goes back to the link").dialog(ui).show(ui) {
+        crate::ui::kit::bar::action_group_spaced(ui, space::edge(), |row| {
+            if missed && row.show(Button::new("settings-offered-back", "Another link", "Goes back to the link").dialog(ui)) {
                 cx.app.assistant.extras.offer = None;
             }
-            ui.same_line_with_spacing(0.0, space::EDGE);
-        }
-        Button::new("settings-offered-done", "Close", "Closes it. What you did not add is not kept").dialog(ui).show(ui)
+            row.show(Button::new("settings-offered-done", "Close", "Closes it. What you did not add is not kept").dialog(ui))
+        })
     }
 
     /// One skill that can be added. Whether it is.

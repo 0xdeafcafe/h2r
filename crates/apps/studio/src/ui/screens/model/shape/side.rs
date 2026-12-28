@@ -100,7 +100,7 @@ fn buttons(ui: &Ui, draw: impl FnOnce()) {
     let [x, y] = ui.cursor_screen_pos();
     ui.set_cursor_screen_pos([x + space::EDGE, y + space::ICON]);
     draw();
-    end_at(ui, [x, y + size::BUTTON + space::ICON + space::WORD]);
+    end_at(ui, [x, (y + size::button() + space::icon()).max(ui.item_rect_max()[1]) + space::word()]);
 }
 
 impl Shape {
@@ -275,9 +275,10 @@ impl Shape {
         }
         let (mut again, mut open) = (false, false);
         buttons(ui, || {
-            again = act(ui, "shape-unwrap", "Unwrap", Op::Unwrap.does(), off);
-            ui.same_line_with_spacing(0.0, space::WORD);
-            open = act(ui, "shape-open-wrap", "Open the wrap", "Goes to Wrap, where the picture is flat and the faces are moved on it. 4", None);
+            crate::ui::kit::bar::action_group_spaced(ui, space::word(), |row| {
+                again = row.show(Button::new("shape-unwrap", "Unwrap", Op::Unwrap.does()).off(off));
+                open = row.show(Button::new("shape-open-wrap", "Open the wrap", "Goes to Wrap, where the picture is flat and the faces are moved on it. 4"));
+            });
         });
         if again {
             self.run(cx, now, Op::Unwrap);

@@ -9,7 +9,10 @@
 
 use super::*;
 use crate::app::pose_background::{CHIPS, Kind};
+use crate::ui::kit::bar::action_group_spaced;
+use crate::ui::kit::button::switch_width;
 use crate::ui::kit::tips;
+use crate::ui::kit::tokens::space;
 
 /// The card, first in its pane.
 pub(super) fn background_card(ui: &Ui, app: &mut App, st: &PoseUi) {
@@ -58,13 +61,16 @@ fn body(ui: &Ui, app: &mut App, st: &PoseUi) {
             const NO_FLOOR: &str = "The floor is off: Show floor brings it back";
             let no_floor = !b.sweep.floor_shown;
             crate::ui::kit::form::layout::field_row(ui, "Floor", "", column, |_| {
-                {
-                    let _off = theme::off_if(ui, no_floor, NO_FLOOR);
-                    crate::ui::kit::colour::field::swatch(ui, "pose-background-floor", &mut b.sweep.floor, "The floor's colour: click to pick");
-                }
-                ui.same_line_with_spacing(0.0, 10.0);
-                crate::ui::kit::button::flip_setting(ui, "Show floor", "pose-background-floor-shown", &mut b.sweep.floor_shown);
-                tips::says(ui, "Off, the backdrop's colour alone: no floor and no shadow");
+                action_group_spaced(ui, space::word(), |row| {
+                    row.item(theme::control_h(), |ui| {
+                        let _off = theme::off_if(ui, no_floor, NO_FLOOR);
+                        crate::ui::kit::colour::field::swatch(ui, "pose-background-floor", &mut b.sweep.floor, "The floor's colour: click to pick");
+                    });
+                    row.item(switch_width(ui, "Show floor"), |ui| {
+                        crate::ui::kit::button::flip_setting(ui, "Show floor", "pose-background-floor-shown", &mut b.sweep.floor_shown);
+                        tips::says(ui, "Off, the backdrop's colour alone: no floor and no shadow");
+                    });
+                });
             });
             crate::ui::kit::form::layout::field_row(ui, "Shadow", "", column, |w| {
                 let _off = theme::off_if(ui, no_floor, NO_FLOOR);
@@ -78,32 +84,22 @@ fn body(ui: &Ui, app: &mut App, st: &PoseUi) {
         }
         Kind::Colour => {
             let column = crate::ui::kit::form::layout::field_column(ui, &[("Presets", ""), ("Custom", "")]);
-            crate::ui::kit::form::layout::field_row(ui, "Presets", "", column, |w| {
-                // The chips as one group: on one line while they fit, the
-                // whole group wrapping together when they do not.
-                let h = theme::control_h();
-                let left = ui.cursor_screen_pos()[0];
-                let mut used = 0.0;
-                for (i, (name, label, colour)) in CHIPS.into_iter().enumerate() {
-                    if i > 0 {
-                        if used + 4.0 + h <= w {
-                            ui.same_line_with_spacing(0.0, 4.0);
-                        } else {
-                            ui.set_cursor_screen_pos([left, ui.cursor_screen_pos()[1]]);
-                            used = 0.0;
+            crate::ui::kit::form::layout::field_row(ui, "Presets", "", column, |_| {
+                action_group_spaced(ui, space::icon(), |row| {
+                    for (name, label, colour) in CHIPS {
+                        if row.item(theme::control_h(), |ui| crate::ui::kit::colour::swatches::colour_chip(ui, &format!("pose-background-chip-{name}"), colour, b.colour == colour, label)) {
+                            b.colour = colour;
                         }
                     }
-                    used += if i > 0 { 4.0 + h } else { h };
-                    if crate::ui::kit::colour::swatches::colour_chip(ui, &format!("pose-background-chip-{name}"), colour, b.colour == colour, label) {
-                        b.colour = colour;
-                    }
-                }
+                });
             });
             crate::ui::kit::form::layout::field_row(ui, "Custom", "", column, |_| {
-                crate::ui::kit::colour::field::swatch(ui, "pose-background-colour", &mut b.colour, "Any colour: click to pick");
-                ui.same_line_with_spacing(0.0, 8.0);
-                let custom = b.chip().is_none();
-                crate::ui::kit::words::readout(ui, if custom { "In use" } else { "Pick any colour" }, Some(if custom { theme::TEXT } else { theme::DIM }));
+                action_group_spaced(ui, space::word(), |row| {
+                    row.item(theme::control_h(), |ui| crate::ui::kit::colour::field::swatch(ui, "pose-background-colour", &mut b.colour, "Any colour: click to pick"));
+                    let custom = b.chip().is_none();
+                    let text = if custom { "In use" } else { "Pick any colour" };
+                    row.item(ui.calc_text_size(text)[0], |ui| crate::ui::kit::words::readout(ui, text, Some(if custom { theme::TEXT } else { theme::DIM })));
+                });
             });
         }
         #[cfg(feature = "native")]

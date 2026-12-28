@@ -1,5 +1,6 @@
 //! Explicit Halo 1 / Halo 3 queries use tag.search's converted catalog.
 //! A checked take belongs to one result, source copy, level and package.
+use crate::ui::kit::bar::action_group;
 use crate::ui::kit::words;
 use crate::app::{
     App,
@@ -64,14 +65,20 @@ impl Results {
             package: app.patch_package(None),
         };
         let _id = ui.push_id("converted");
-        let refresh = crate::ui::kit::button::ghost(ui, "Refresh", "refresh");
-        if refresh || self.search.as_ref() != Some(&key) {
-            *self = Self {
-                found: Some(app.cross_search(query, 120)),
-                search: Some(key),
-                ..Self::default()
-            };
-        }
+        action_group(ui, |row| {
+            let refresh = row.ghost("Refresh", "refresh");
+            if refresh || self.search.as_ref() != Some(&key) {
+                *self = Self {
+                    found: Some(app.cross_search(query, 120)),
+                    search: Some(key),
+                    ..Self::default()
+                };
+            }
+            if let Some(Ok(result)) = &self.found {
+                let text = format!("{title}   {} of {}", result.hits.len(), result.total);
+                row.item(ui.calc_text_size(&text)[0], |ui| words::muted(ui, &text));
+            }
+        });
         let Some(found) = &self.found else { return };
         let result = match found {
             Ok(d) => d,
@@ -80,12 +87,6 @@ impl Results {
                 return;
             }
         };
-        ui.same_line();
-        words::muted(ui, format!(
-            "{title}   {} of {}",
-            result.hits.len(),
-            result.total
-        ));
         if !result.problems.is_empty() {
             words::coloured(ui,
                 theme::ERROR,
@@ -147,11 +148,13 @@ impl Results {
         let hit = &found.hits[next];
         let tag = ::workspace::edits::key_text(&hit.key);
         crate::theme::inset_pane(ui, "##detail", [0., 0.], || {
-            if tips::told(ui, crate::ui::kit::button::ghost(ui, "Copy", "path"), "Copies the tag's name and kind") {
-                crate::ui::console::copy_text(ui, &tag);
-            }
-            ui.same_line();
-            words::wrapped(ui, &tag);
+            action_group(ui, |row| {
+                if row.ghost("Copy", "path") {
+                    crate::ui::console::copy_text(ui, &tag);
+                }
+                tips::says(ui, "Copies the tag's name and kind");
+                row.item(ui.calc_text_size(&tag)[0], |ui| words::wrapped(ui, &tag));
+            });
             if hit.here {
                 if tips::told(ui, crate::ui::kit::button::action(ui, "Open editor", "open"), "Opens the tag in this map") {
                     let level = app.loaded_map().map(str::to_owned);

@@ -137,14 +137,20 @@ fn pair(ui: &Ui, n: usize, p: KernPair, was: Option<i16>) -> Option<(Kern, bool)
     let row = Property { id: &id, tip, change, was: &was_words, value: &value, ..Property::default() };
     let mut asks = None;
     let hit = row.show(ui, |w, _| {
-        let mut to = f32::from(p.amount);
-        if Number::new(&id, tip, (w - size::FIELD - space::FIELD).max(1.0)).step(0.1, 0).unit("px").change(change).show(ui, &mut to) {
-            asks = Some((Kern::Amount(n, whole(to)), true));
-        }
-        ui.same_line_with_spacing(0.0, space::FIELD);
-        if Tool::new(&format!("kern-cut-{n}"), Icon::Remove, "Remove the pair", "The two then stand as far apart as any others").side(size::FIELD).show(ui) {
-            asks = Some((Kern::Cut(n), false));
-        }
+        let field_width = (w - size::field() - space::FIELD).max(1.0);
+        crate::ui::kit::bar::action_group_spaced(ui, space::FIELD, |row| {
+            row.item(field_width, |ui| {
+                let mut to = f32::from(p.amount);
+                if Number::new(&id, tip, field_width).step(0.1, 0).unit("px").change(change).show(ui, &mut to) {
+                    asks = Some((Kern::Amount(n, whole(to)), true));
+                }
+            });
+            row.item(size::field(), |ui| {
+                if Tool::new(&format!("kern-cut-{n}"), Icon::Remove, "Remove the pair", "The two then stand as far apart as any others").side(size::field()).show(ui) {
+                    asks = Some((Kern::Cut(n), false));
+                }
+            });
+        });
     });
     if hit.reset {
         asks = Some((was.map_or(Kern::Cut(n), |was| Kern::Amount(n, was)), false));
@@ -316,13 +322,19 @@ impl Side {
     fn face_row(&mut self, ui: &Ui) {
         let tip = Tip::new("Font file", "The TTF or OTF on this Mac to make characters from");
         Property { id: "import-file", tip, fixed: true, ..Property::default() }.show(ui, |w, _| {
-            TextField::new("import-file", tip, "A TTF or OTF", (w - size::FIELD - space::FIELD).max(1.0)).show(ui, &mut self.path);
-            ui.same_line_with_spacing(0.0, space::FIELD);
-            if Tool::new("import-browse", Icon::Open, "Pick a font file\u{2026}", "Opens a file dialog").side(size::FIELD).show(ui)
-                && let Some(file) = FileDialog::new().set_title("Pick a TTF or OTF").add_filter("Fonts", &["ttf", "otf"]).pick_file()
-            {
-                self.path = file.display().to_string();
-            }
+            let field_width = (w - size::field() - space::FIELD).max(1.0);
+            crate::ui::kit::bar::action_group_spaced(ui, space::FIELD, |row| {
+                row.item(field_width, |ui| {
+                    TextField::new("import-file", tip, "A TTF or OTF", field_width).show(ui, &mut self.path);
+                });
+                row.item(size::field(), |ui| {
+                    if Tool::new("import-browse", Icon::Open, "Pick a font file\u{2026}", "Opens a file dialog").side(size::field()).show(ui)
+                        && let Some(file) = FileDialog::new().set_title("Pick a TTF or OTF").add_filter("Fonts", &["ttf", "otf"]).pick_file()
+                    {
+                        self.path = file.display().to_string();
+                    }
+                });
+            });
         });
     }
 
@@ -406,14 +418,15 @@ fn head(ui: &Ui, unit: u16) -> Option<Ask> {
     fact(ui, "font-character", "Character", "The one that is picked, and its code", &named(unit));
     let [x, y] = ui.cursor_screen_pos();
     ui.set_cursor_screen_pos([x + space::EDGE, y + space::ICON]);
-    if Button::new("font-paint", "Paint it", "Shows it large, to paint and to place").icon(Icon::Paint).show(ui) {
-        ask = Some(Ask::Paint);
-    }
-    ui.same_line_with_spacing(0.0, space::WORD);
-    if Button::new("font-add", "Add to your line", "Puts it at the end of the line under the page").icon(Icon::Add).show(ui) {
-        ask = Some(Ask::Add);
-    }
-    end_at(ui, [x, y + size::BUTTON + 2.0 * space::ICON]);
+    crate::ui::kit::bar::action_group_spaced(ui, space::word(), |row| {
+        if row.show(Button::new("font-paint", "Paint it", "Shows it large, to paint and to place").icon(Icon::Paint)) {
+            ask = Some(Ask::Paint);
+        }
+        if row.show(Button::new("font-add", "Add to your line", "Puts it at the end of the line under the page").icon(Icon::Add)) {
+            ask = Some(Ask::Add);
+        }
+    });
+    end_at(ui, [x, (y + size::button() + 2.0 * space::icon()).max(ui.item_rect_max()[1] + space::icon())]);
     ask
 }
 

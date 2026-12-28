@@ -6,6 +6,7 @@
 //! panel's Accept writes the look (`App::look_accept`) once every outline is
 //! confirmed. Every button is a [`LookAction`]: only the window gives these.
 
+use crate::ui::kit::bar::{ActionGroup, action_group};
 use crate::ui::kit::words;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -44,18 +45,18 @@ impl LookUi {
         p
     }
 
-    fn show(&mut self, ui: &Ui, gpu: &mut Gpu<'_>, key: &str, path: &Path, height: f32) {
+    fn show(&mut self, row: &mut ActionGroup<'_>, gpu: &mut Gpu<'_>, key: &str, path: &Path, height: f32) {
         let Some(pic) = self.get(path) else {
-            words::coloured(ui, theme::ERROR, format!("{} does not read", path.display()));
+            let words = format!("{} does not read", path.display());
+            row.item(row.ui().calc_text_size(&words)[0], |ui| words::coloured(ui, theme::ERROR, &words));
             return;
         };
         let size = [pic.width as f32 * height / pic.height.max(1) as f32, height];
         match self.pictures.picture(gpu, key, &pic) {
-            Some(tex) => {
-                crate::ui::kit::tile::media_image(ui, tex, size);
-            }
+            Some(tex) => row.item(size[0], |ui| crate::ui::kit::tile::media_image(ui, tex, size)),
             None => {
-                words::muted(ui, "(no picture)");
+                let text = "(no picture)";
+                row.item(row.ui().calc_text_size(text)[0], |ui| words::muted(ui, text));
             }
         }
     }
@@ -72,11 +73,11 @@ pub(super) fn draw(ui: &Ui, app: &mut App, st: &mut LookUi, id: &str, actions: &
     theme::section(ui, "Look");
     words::muted(ui, format!("{} · set {} · {}", p.map, p.set, p.state()));
     words::muted(ui, "Painting · before · after, from the key's pinned camera");
-    st.show(ui, gpu, &format!("look/{id}/painting"), &p.painting, HEIGHT);
-    ui.same_line();
-    st.show(ui, gpu, &format!("look/{id}/before"), &p.before, HEIGHT);
-    ui.same_line();
-    st.show(ui, gpu, &format!("look/{id}/after"), &p.after, HEIGHT);
+    action_group(ui, |row| {
+        st.show(row, gpu, &format!("look/{id}/painting"), &p.painting, HEIGHT);
+        st.show(row, gpu, &format!("look/{id}/before"), &p.before, HEIGHT);
+        st.show(row, gpu, &format!("look/{id}/after"), &p.after, HEIGHT);
+    });
     theme::section(ui, "Patch");
     let rows = v["patch"].as_array().cloned().unwrap_or_default();
     if rows.is_empty() {
