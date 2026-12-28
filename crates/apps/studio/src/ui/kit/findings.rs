@@ -76,8 +76,23 @@ fn columns(room: f32) -> [Column<'static>; 4] {
 
 /// The list's head. Sort indices address the three text columns.
 pub(crate) fn head(ui: &Ui, id: &str, sorted: Option<(usize, bool)>) -> Option<usize> {
+    let [x, y] = ui.cursor_screen_pos();
     let w = ui.content_region_avail()[0].max(1.0);
-    table_head(ui, id, &columns(w), sorted.map(|(by, down)| (by + 1, down)))?.checked_sub(1)
+    let columns = columns(w);
+    let severity = columns[0].width;
+    let h = size::BAND;
+    let dl = theme::paint();
+    fill(&dl, [x, y], [x + w, y + h], t::WINDOW);
+    fill(&dl, [x, y + h - 1.0], [x + w, y + h], t::LINE);
+    let hit = if severity < w {
+        table_rule(&dl, [x, y], severity, h, t::LINE);
+        ui.set_cursor_screen_pos([x + severity, y]);
+        table_head(ui, id, &columns[1..], sorted)
+    } else {
+        None
+    };
+    end_at(ui, [x, y + h]);
+    hit
 }
 
 /// What was done to a [`Finding`].
