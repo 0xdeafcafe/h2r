@@ -176,13 +176,19 @@ struct Old {
 thread_local! {
     static TIPS: RefCell<Tips> = RefCell::default();
     /// What the row pointed at says, and the frame it said it in.
-    static ROW: RefCell<(usize, String)> = const { RefCell::new((0, String::new())) };
+    static POINTED: RefCell<(usize, String)> = const { RefCell::new((0, String::new())) };
 }
 
 /// What the row under the pointer does, or why it is off, for the status bar.
 /// The bar may be drawn before the row is, so last frame's counts.
 pub(crate) fn row_said(ui: &Ui) -> Option<String> {
-    ROW.with_borrow(|(frame, words)| (ui.frame_count().wrapping_sub(*frame) <= 1 && !words.is_empty()).then(|| words.clone()))
+    POINTED.with_borrow(|(frame, words)| (ui.frame_count().wrapping_sub(*frame) <= 1 && !words.is_empty()).then(|| words.clone()))
+}
+
+/// What the row pointed at last said, and forget it.
+#[cfg(test)]
+pub(crate) fn row_taken() -> String {
+    POINTED.take().1
 }
 
 /// The one line a row has in the status bar. A `named` row leads with its
@@ -428,7 +434,7 @@ pub(super) fn offer(ui: &Ui, tip: &Tip<'_>, min: [f32; 2], max: [f32; 2]) {
     let aside = tip.row && (dialog || tip.picture.is_some());
     if tip.row && !aside {
         let words = row_words(!menu || cut, &say(tip.name), &say(tip.does), &say(tip.note), &say(&why));
-        ROW.set((ui.frame_count(), words));
+        POINTED.set((ui.frame_count(), words));
         return;
     }
     // In a menu or a list the tip stands beside the whole of it.

@@ -68,6 +68,10 @@ the measurement plan and follow-up work.
   builds push whole images, maps and a Halo 3 import's sounds
   through. They compile in seconds either way and are the classic 10 to
   50 times slowdown at `opt-level = 0`.
+- `opt-level = 3` for the crates every frame of Studio's interface runs
+  through: `dear-imgui-*`, `dear-imguizmo*`, `wgpu`, `wgpu-core`,
+  `wgpu-hal`, `resvg`, `usvg`, `tiny-skia*` and `ttf-parser`. They are
+  third-party, so they compile once.
 - `opt-level = 2` for `forge-shapes`, `sky-edit`, `h1-assets` and
   `building-chunks`, and for `building-kit`, `level-read`, `mesh-edit` and
   `structure-pack`: a New map's ground, its sky, its packed pictures, and

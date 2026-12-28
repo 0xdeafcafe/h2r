@@ -92,7 +92,8 @@ Each kind of item has one place, and none is listed in two (a test in
 | Saves to | the working package ([Saves to](#saves-to)) |
 
 A tool, its menu row and its key are one command of the catalogue, so they
-are off for the same reason, which the tooltip gives.
+are off for the same reason, which a tool's tooltip and a menu row's words in
+the status bar give.
 
 ### Saves to
 
@@ -118,7 +119,7 @@ toolbar's right names the **working package**, the one every Save goes to
 |---|---|
 | The name | The working package's display name. The tooltip gives its ID, its changes (each patch, and each item no patch lowers to) and where the unsaved edits go at the next Save: `3 unsaved edits → Reach BR` |
 | Amber | Saves go to Unsorted and it holds changes |
-| The first rows | The working package (marked), **Unsorted** and the five packages written last; a row's tooltip says `<n> changes · v<release>` |
+| The first rows | The working package (marked), **Unsorted** and the five packages written last; the status bar says of a row `<n> changes · v<release>` |
 | **All packages...**, **Open package** | The [working package's page](design/package.md), with the other packages in the order they load |
 | **New package...** | Names a package in the first row or searches by name and ID for an existing one. The choice becomes the working package. **Move to a package** uses the same picker and excludes the source (`ui/package_dialogs.rs`) |
 | **Save to** | Lists the other packages: one Save of every unsaved edit there, the working package left as it is (`App::save_all_to`). Off while nothing is unsaved |
@@ -143,7 +144,7 @@ and purple in the empty document area or while Home needs the first disc.
 
 | Cell | Says |
 |---|---|
-| The hint | the newest message, else what the pointer is over, else what the next press does (a screen's `status`), else **Ready**; while you play, the level and what you play as |
+| The hint | what the row under the pointer does or why it is off (`tips::row_said`), else the newest message, else what the pointer is over, else what the next press does (a screen's `status`), else **Ready**; while you play, the level and what you play as |
 | Work | the first running task, its share and `and n more`; the tooltip lists them all. A press goes to where it shows itself. A level opening has **Cancel** beside it ([activity.md](activity.md)) |
 | An error | the newest one nobody has seen; a press opens the Console, the cross puts it away |
 | The screen's own | what the screen in front reports ([screens.md](screens.md)) |

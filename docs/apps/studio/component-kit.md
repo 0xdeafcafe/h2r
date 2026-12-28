@@ -92,7 +92,9 @@ A right pane can set `Pane::top_height` to reserve its initial height above a lo
 | Pane title, pane tabs, status bar | 24 |
 | Pane search | A 22 point field within a 4 point inset. Use `Dock::search` above pane content |
 | Pane commands | Grey icons on the document toolbar face. Menu tools are 36 points wide and show a small down arrow beside the icon. Active tools have a link-blue border |
-| Section bar, menu row, table head | 24 |
+| Section bar, table head | 24 |
+| Menu row | 28 (`size::MENU_ROW`). A rule between groups takes 11: 5 above it, 1, 5 below |
+| Row of a drop-down list | 26 (`size::PICK_ROW`) |
 | List or dense table | 20. `Row::subtitle` uses 44 for two lines |
 | Tree | 22, indent 16 a level with a reduced indent when the pane is narrow |
 | File and shortcut tables | 24 for `TableRow::Standard` and `TableRow::Binding`. Use the same height for clipping and selection |
@@ -300,10 +302,10 @@ box belongs to the drawing. A larger target does not stretch the art.
 | `.ft` `.ft .o` | Pane choices | 24, sides 8, line 22, selected pane, link, 1 line except top | 24, 8, 22, three selected edges, keyboard steps | `tabs.rs:251` |
 | `.tabs` `.tab` `.tab.o` `.tab.idle` `.tab.h` | Documents | 22 over 2 accent, gap 4, sides 8, active right 4. Active blue ramp, idle line, hover 1c97ea | 22 plus 2, 4 gap, 14 icons, pin and close in front. Focus ramp, idle grey and hover blue | `tabs.rs:91`, `tabs.rs:164` |
 | `.db` `.db label` | Document tools | 28, sides and gap 4, 1 bottom line, dim, left 4 | 28, 4 inset, bottom line. Document groups use 4 between tools, labels have 4 padding | `bar.rs:26`, `bar.rs:338` |
-| `.pop` | Edge and elevation | 1b1b1c, 1 square 3f3f46, black 60% shadow at 0,4 blur 12 | 1 horizontal and 3 vertical inset including edge, sampled shadow around window, modal edge 4a4a50 | `menu.rs:140`, `../../theme.rs:2006`, `../../theme.rs:5218` |
-| `.mi` `.mi .ic` `.mi .n` | Row | 24, left 4, icon column 20, gap 8, right 8, dim key with 24 extra left | Icon at 6,4 in row, text x 32, key gap at least 32. Submenu arrow box 12 | `menu.rs:287` |
-| `.mi.h` `.mi.x` | Pointer, keyboard, disabled | Hover 333334, disabled 7a7a7a and icon 35% | Focus and hover 333334, drag or press accent with white. Disabled has no highlight and no action | `menu.rs:309` |
-| `.ms` | Divider | 1 in 3a3a3e, margins 3 vertically, left 28, right 0 | 7 total, x 28 to inner right edge | `menu.rs:510` |
+| `.pop` | Edge and elevation | 1b1b1c, 1 square 3f3f46, black 60% shadow at 0,4 blur 12 | 1 horizontal and 5 vertical inset including edge. The first and last rows' hit box and highlight take the 4 inside the edge, sampled shadow around window, modal edge 4a4a50 | `menu.rs:140`, `../../theme.rs:2006`, `../../theme.rs:5218` |
+| `.mi` `.mi .ic` `.mi .n` | Row | 28, left 4, icon column 20, gap 8, right 8, dim key with 24 extra left | 28, a drop-down's 26. Icon at 6 and centred, text x 32, key gap at least 32. Submenu arrow box 12 | `menu.rs:287` |
+| `.mi.h` `.mi.x` | Pointer, keyboard, disabled | Hover 444449, disabled 7a7a7a and icon 35% | Focus and hover 444449 (cbd4e2 in light) from edge to edge, drag or press accent with white. Disabled has no highlight and no action | `menu.rs:309` |
+| `.ms` | Divider | 1 in 3a3a3e, margins 5 vertically, left 28, right 0 | 11 total, x 28 to inner right edge | `menu.rs:510` |
 | `.v` `.v .fill` `.v .u` `.v .in` | Value | 20, field and 1 field line, 4 padding and gap, fill 1f4a6b, dim unit at end, inner height 18 | Text at 5, 18 inside edge, range fill behind text, unit reserved on right | `field.rs:214`, `field.rs:737` |
 | `.v.ax` `.v .ar` | Ends | 2 axis line, arrow at right | Axis colour at left, 14 arrow or action in 18 pitch | `field.rs:126`, `field.rs:334`, `field.rs:836` |
 | `.v.h` `.v.fo` `.v.x` `.v.e` | States | 3f3f46 with 6a6a70 hover, 55aaff with 1 outer focus, window with line and off text, error e8685c | Same face and borders. Invalid edge stays red inside focus. Text input owns selection and cursor | `field.rs:87` |
@@ -342,7 +344,7 @@ bar can open the same rows from its **Preview settings** button.
 | `.view` `.ov` `.ov .o` | Viewport | Clipped cover, 141416, full overlay, constant selection strokes | Stage clips to allocated picture, 141416 ground. Tools project marks into screen space | `stage.rs:115`, `../../theme.rs:507` |
 | `.glass` | Surface | 3c3c42c8 to 28282cc0, blur 12, 1 white at 15%, inset 8%, shadow 0,2 blur 8 at 40% | Translucent ramp, border, highlight and sampled shadow. No backdrop blur | `bar.rs:296`, `tokens.rs:168` |
 | `.chip` | Picture facts | 24, sides 8, gap 12 | 24 glass, 8 sides and 12 between facts in the sample | `page/sheet.rs:302` |
-| `.tip` | Tooltip | Padding 8, 424248f2 to 2c2c30f2, 1 edge 5a5a60, shadow 0,4 blur 12 at 53% | Same stops, padding and edge, sampled shadow, optional 104 × 66 image | `tips.rs:456`, `../../theme.rs:5218` |
+| `.tip` | Tooltip | Padding 8, 424248 to 2c2c30, 1 edge 5a5a60, shadow 0,4 blur 12 at 53% | Same stops, padding and edge, sampled shadow, optional 104 × 66 image | `tips.rs:456`, `../../theme.rs:5218` |
 | `.kc` `.kh` | Shortcut plate and hint | 11/14, 4 sides. Plate popup with 555558 edge. Hint semibold document ink on text, shadow 0,1 blur 3 | Plate inset 5 including 1 edge. Hint 14 high, padding 4, after 300 ms, soft shadow | `tips.rs:518`, `keys.rs:307` |
 | `.th` `.card.o` | Picture and caption | 1a1a1c cover, line, selected 1f3b57 with link border and outer 1 | Cover preserves aspect. 1 frame, double selection edge, caption 34 including 16 and 14 lines | `card.rs:43`, `card.rs:101`, `card.rs:150` |
 | `.note` `.lkk` | Notes and links | Label with 8 inset. Link 24, gap 8, link ink | Pane inset 8. Start link 22 or 44 with second line | `pane.rs:170`, `start.rs:115` |
@@ -367,8 +369,8 @@ bar can open the same rows from its **Preview settings** button.
 | Thing | Time |
 |---|---|
 | Hover on, off | 0, 80 ms |
-| Tooltip | after 400 ms, 80 ms in |
-| Menu, popup | 80 ms |
+| Tooltip | after 400 ms, whole at once |
+| Menu, popup, drop-down, and the highlight in them | 0 |
 | Section folds | 100 ms |
 | Pane docks | 120 ms |
 | Camera to a thing | 250 ms |
@@ -387,7 +389,7 @@ Disabled commands keep their explanation and cannot take the highlight.
 
 | Gesture | Does |
 |---|---|
-| Hover | Shows the hover face at once and the tooltip after 400 ms. The next tooltip in the same group shows at once |
+| Hover | Shows the hover face at once and the tooltip after 400 ms. The next tooltip in the same group shows at once. A row of a menu or a list has its sentence in the status bar at once, and no tooltip |
 | Click | Selects, and gives that pane the keyboard |
 | Double click | Opens the thing: a tag in a tab, a name for renaming, a group for editing inside it |
 | Right click | Selects what is under the pointer if it was not selected, then opens its menu |
@@ -534,8 +536,18 @@ painted rows, allowing for the depth of the arrow, icon and name.
 | 2 | What it does, in one plain sentence |
 | 3 | Its shortcut, its limits and unit, or why it is off |
 
-A tag reference's tooltip adds a picture and the full path. A list row cut
-short shows its whole name and value. `tips::last` adds context to the last item,
+A row of a menu, a drop-down or a list has no tooltip, which would lie over
+its neighbours. The status bar says what it does, or why it is off, while it is
+pointed at (`Tip::row`, `tips::row_said`). A list's row leads with its whole
+name, which the list may have cut. A menu row's shortcut is at the right of the
+row and nowhere else. In a dialog, which lies over the status bar, and for a row
+with a picture, the tooltip stands beside the row.
+
+A tooltip is opaque and stands 4 clear of its part: under it, else over it, else
+at its side (`tips::place`). In a popup it stands beside the whole popup. Only a
+part 240 or more both ways, a picture or a page, has it by the pointer.
+
+A tag reference's tooltip adds a picture and the full path. `tips::last` adds context to the last item,
 including a marker over the 3D picture.
 
 The words say what the thing does and its unit or range, and never repeat its
@@ -566,7 +578,7 @@ and shows while Option is held. An empty state's button takes one through
 | Button in red (`Tone::Danger`) | The same. Only for what Undo does not bring back | | |
 | Tool button with more | Runs. Held 300 ms opens its others | Down into them picks one | Down opens |
 | Checkbox and flag row | Anywhere on the row switches it | Down a flag list switches each row passed to the same value | Space toggles. Arrows move through the shown flags to the fold |
-| Combo | Opens with the current choice under the pointer | Straight into the list picks on release | Arrows change, typing jumps |
+| Combo | Opens its list under the field, or over it where there is no room, at least as wide as the field, with the current choice ticked and in view. The arrow has its own square at the right. More than 12 choices have a search over them, and more than 16 scroll | Straight into the list picks on release | Arrows change, Return picks, Esc closes, a letter goes to the next choice that starts with it |
 | Web link (`button::web_link`) | Opens the page in the browser; its tooltip is the address | | Return |
 | Menu bar | Opens a menu; the pointer over another title then opens that one | Down into the menu picks on release | F10 opens the first, ⌥ and an underlined letter that one; Left and Right step |
 | Menu row with a menu | Pointing at it opens its menu beside it | Down into the menu picks on release | Right opens, Left closes; a pick closes every menu |

@@ -1096,6 +1096,45 @@ mod tests {
         assert_eq!(frame(&mut h, false).0, Some((p, s)), "pointing at it moves nothing");
     }
 
+    /// A row pointed at for a second has no tooltip over the menu: what it
+    /// does, or why it is off, is for the status bar. The menu is at full
+    /// strength from its first frame.
+    #[test]
+    fn a_menu_has_no_tooltip_over_it_and_no_fade() {
+        let _turn = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
+        let Ok(mut h) = Headless::new([640.0, 360.0], 1.0) else { return };
+        let frame = |h: &mut Headless, open: bool| {
+            let mut strength = None;
+            h.draw(|ui| {
+                super::super::begin_frame(ui);
+                ui.window("Menu harness").position([0.0, 0.0], dear_imgui_rs::Condition::Always).size([600.0, 340.0], dear_imgui_rs::Condition::Always).build(|| {
+                    if open {
+                        open_at(ui, "quiet", Some(Rect { min: [40.0, 40.0], max: [90.0, 60.0] }));
+                    }
+                    if let Some(_menu) = popup(ui, "quiet") {
+                        // SAFETY: reads the style of the menu being drawn.
+                        strength = Some(unsafe { (*sys::igGetCurrentContext()).Style.Alpha });
+                        MenuRow::new("copy", "Copy").does("Copies what is picked").show(ui);
+                        MenuRow::new("cut", "Cut").off(Some("Nothing is picked")).show(ui);
+                    }
+                });
+                super::super::end_frame(ui);
+            })
+            .unwrap();
+            strength
+        };
+        assert!([true, false, false].map(|open| frame(&mut h, open)).iter().all(|a| a.is_none_or(|a| a == 1.0)), "the menu fades in");
+        for (row, says) in [("###menu-copy", "Copies what is picked"), ("###menu-cut", "Nothing is picked")] {
+            super::super::tips::row_taken();
+            h.mouse(h.scene.find(row).unwrap().1, false);
+            for _ in 0..60 {
+                assert_eq!(frame(&mut h, false), Some(1.0));
+                assert!(!h.scene.windows.iter().any(|w| w.name.starts_with("##Tooltip")), "a tooltip over {row}");
+            }
+            assert_eq!(super::super::tips::row_taken(), says);
+        }
+    }
+
     /// A menu of the bar that was up before is drawn in the frame it opens.
     #[test]
     fn going_along_the_bar_leaves_no_frame_with_no_menu() {
