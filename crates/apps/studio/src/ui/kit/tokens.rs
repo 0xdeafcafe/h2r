@@ -167,7 +167,7 @@ pub(crate) const TREE_HOVER: [f32; 4] = rgb(55, 55, 61);
 pub(crate) const TREE_GUIDE: [f32; 4] = rgb(85, 85, 92);
 pub(crate) const TREE_LINK: [f32; 4] = rgb(240, 180, 60);
 
-/// The status bar while the game has the controls, and with nothing open.
+/// The status bar while a level is played, and with nothing open.
 pub(crate) const PLAYING: [f32; 4] = [0.796, 0.333, 0.012, 1.0];
 pub(crate) const NOTHING_OPEN: [f32; 4] = [0.431, 0.14, 0.46, 1.0];
 /// Play while the game runs.

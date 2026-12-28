@@ -107,7 +107,7 @@ fn palette(ui: &Ui, fonts: &Fonts) {
         ("Changed", t::INFO, "Changed for every level"),
         ("Good", t::OK, "Fits, passed, add"),
         ("Bad", t::ERROR, "Error, remove, X axis"),
-        ("Playing", t::STATUS_PLAY[1], "The status bar while the game has the controls"),
+        ("Playing", t::STATUS_PLAY[1], "The status bar while a level is played"),
         ("Nothing open", t::SHEET_NONE, "The status bar with no document"),
         ("People", t::wire::DIRECTION, "Squads, characters, AI"),
         ("Orange", t::wire::COLOUR, "Picked faces, paint, effects"),
