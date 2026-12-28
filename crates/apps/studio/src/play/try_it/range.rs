@@ -45,7 +45,7 @@ impl Built {
     }
 }
 
-pub(super) fn start(app: &mut App, subject: TagId, mode: Effects) -> Result<Building, String> {
+pub(super) fn start(app: &mut App, subject: TagId, driven: bool, mode: Effects) -> Result<Building, String> {
     let root = key(&app.tags, subject)?;
     let source = app.session.source().ok_or("Open a level first")?.clone();
     app.sync_modeling();
@@ -58,7 +58,7 @@ pub(super) fn start(app: &mut App, subject: TagId, mode: Effects) -> Result<Buil
     std::thread::Builder::new()
         .name("ick preview range".into())
         .spawn(move || {
-            let result = build(source, snapshot, additions, root, mode).map_err(|why| format!("Making the range: {why:#}"));
+            let result = build(source, snapshot, additions, root, driven, mode).map_err(|why| format!("Making the range: {why:#}"));
             let _ = send.send(result);
         })
         .map_err(|why| format!("Starting the range build: {why}"))?;
@@ -73,6 +73,7 @@ fn build(
     snapshot: PreviewSnapshot,
     additions: Option<(Arc<With>, PathBuf)>,
     subject: TagKey,
+    driven: bool,
     mode: Effects,
 ) -> Result<Built> {
     let package = PackageMap::new(LEVEL)?;
@@ -94,7 +95,7 @@ fn build(
         let map = scenario_edit::MapSource::file(copy).open()?;
         let mut src = MapSource::new(schema, map, &mut shared)?;
         let base = Base::from_map(&mut src, "source")?;
-        cut(&mut src, &base, subject, mode)?
+        cut(&mut src, &base, subject, driven, mode)?
     };
     std::fs::remove_file(package.dir().join("source.map"))?;
     std::fs::write(&file, bytes)?;
@@ -105,7 +106,7 @@ fn build(
     Ok(Built { package, tags, checksum })
 }
 
-pub(super) fn cut(src: &mut dyn TagSource, base: &Base, subject: TagKey, mode: Effects) -> Result<Vec<u8>> {
+pub(super) fn cut(src: &mut dyn TagSource, base: &Base, subject: TagKey, driven: bool, mode: Effects) -> Result<Vec<u8>> {
     let kind = match base.cache_type {
         CacheType::Campaign => starter_map::Kind::Campaign,
         CacheType::Multiplayer => starter_map::Kind::Multiplayer,
@@ -114,7 +115,7 @@ pub(super) fn cut(src: &mut dyn TagSource, base: &Base, subject: TagKey, mode: E
     let template = starter_map::Template::named("range")?;
     let common = template.common(kind);
     let mut facts = Facts::read_for(src, &base.globals, common.biped)?;
-    let (layout, brushed) = course::build(facts.player).map_err(anyhow::Error::msg)?;
+    let (layout, brushed) = course::build(facts.player, driven).map_err(anyhow::Error::msg)?;
     let project = Project {
         name: LEVEL.into(),
         mode: "fresh".into(),

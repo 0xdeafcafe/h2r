@@ -280,7 +280,9 @@ starts.
 
 `play/try_it/course.rs` builds an 80 by 60 floor, ramp, slope, drop, bumps,
 wall and targets. The same brushes supply the visible faces and collision.
-The player starts facing the targets. There are no AI squads to navigate.
+The slope climbs at 15 degrees to a deck that ends in a 5 unit drop. The
+player starts facing the targets. They stand further apart for a vehicle,
+so a tank drives between them. There are no AI squads to navigate.
 The floor tiles and sky use the grid colours, line spacing and glow from
 `app/pose_background.rs`. The game filters the tiles with distance.
 

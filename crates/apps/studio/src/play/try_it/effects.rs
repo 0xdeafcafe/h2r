@@ -124,7 +124,7 @@ mod tests {
         let original = src.tags.clone();
         for mode in [Effects::Full, Effects::Glow, Effects::Off] {
             let subject = TagKey::new(kit::MODE, "suit");
-            let bytes = range::cut(&mut src, &base, subject.clone(), mode).unwrap();
+            let bytes = range::cut(&mut src, &base, subject.clone(), false, mode).unwrap();
             let mut map = map::Map::from_reader(std::io::Cursor::new(bytes)).unwrap();
             let has = |k: &TagKey| map.tags().iter().any(|t| {
                 t.group == k.group && t.name.as_deref() == Some(k.path.as_str())

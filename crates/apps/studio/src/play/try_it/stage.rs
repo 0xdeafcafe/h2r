@@ -8,7 +8,7 @@
 //!  |    start        |ramp>|
 //!  +--x  o>    | |  | |    | |        boards, when something is fired
 //!              +---------+-------+
-//!              | slope > | deck  |    15 degrees up to a drop of 4 units
+//!              | slope > | deck  |    15 degrees up to a drop of 5 units
 //!              +---------+-------+
 //! ```
 
@@ -25,7 +25,7 @@ const THICK: f32 = 1.0;
 const HEAD: f32 = 7.0;
 /// Along x, across y, and how high at the far end.
 const RAMP: Wedge = Wedge { x: [14.0, 20.0], y: [4.0, 10.0], high: 3.464 };
-const SLOPE: Wedge = Wedge { x: [10.0, 25.0], y: [-12.0, -4.0], high: 4.0 };
+const SLOPE: Wedge = Wedge { x: [6.25, 25.0], y: [-12.0, -4.0], high: 5.0 };
 /// The slope goes on level to here, and stops.
 const EDGE: f32 = 34.0;
 /// How far from where you stand each board is, in whole world units.
