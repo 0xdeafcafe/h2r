@@ -430,3 +430,25 @@ fn another_allocator_leaves_the_cluster_arrays_to_the_guest() {
     assert_eq!(m.u32(lights::GLOBALS).unwrap(), L0);
     assert_eq!(m.u32(lights::CLUSTERS).unwrap(), L0 + lights::GLOBALS_SIZE, "the heads are Rust's");
 }
+
+/// What the game makes fits its memory, at the table's counts, and the
+/// original's sizes take none.
+#[test]
+fn the_games_counts_are_the_tables_and_fit_their_room() {
+    use pool_sizes::Pool as P;
+    let limits = Limits::at(Sizes::Here);
+    let (fx_places, light) = places(limits, outside::room(outside::EFFECTS));
+    let made = arrays_and_places(&fx_places);
+    for (array, place) in made.into_iter().chain([(lights::LIGHTS, light)]) {
+        assert_eq!(place.count, array.pool.here(), "{:?}", array.pool);
+        assert_eq!(array.retail, array.pool.original(), "{:?}", array.pool);
+        assert_eq!(place.outside.is_some(), array.pool.here() > array.pool.original());
+    }
+    assert_eq!(lights::LIGHTS.pool, P::Lights);
+    let (fx_places, light) = places(Limits::at(Sizes::Original), |_| panic!("the original's sizes need no memory outside"));
+    assert_eq!((fx_places, light.outside), (Places::retail(), None));
+}
+
+fn arrays_and_places(p: &Places) -> Vec<(Array, Place)> {
+    fx::EFFECT_ARRAYS.into_iter().zip(p.effects).chain(fx::PARTICLE_ARRAYS.into_iter().zip(p.particles)).collect()
+}
