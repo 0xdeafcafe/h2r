@@ -49,6 +49,8 @@ use crate::ui::kit::tokens::{size, space};
 use crate::ui::kit::touch::scroll;
 use crate::ui::shell::Cx;
 
+use super::links;
+
 /// What the pane is about.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum About {
@@ -62,6 +64,7 @@ pub(super) enum About {
     Placed,
     /// A trigger volume.
     Volume(usize),
+    Squad(usize),
     /// A ready-made structure that stands in the map.
     Structure,
     /// Corners and faces of the level's own shape, open to be changed.
@@ -99,6 +102,9 @@ pub(super) fn about(app: &App) -> About {
     }
     if let Some(index) = session.selected_volume() {
         return About::Volume(index);
+    }
+    if let Some(links::End::Squad(i)) = links::End::selected(app) {
+        return About::Squad(i);
     }
     if session.selected_stood().is_some() {
         return About::Structure;
@@ -287,6 +293,7 @@ pub(super) struct Properties {
     level: level::LevelSide,
     placed: placed::Placed,
     volume: volume::Volume,
+    squad_links_open: bool,
     #[cfg(feature = "native")]
     structure: structure::Structure,
     #[cfg(feature = "native")]
@@ -302,6 +309,7 @@ impl Default for Properties {
             level: Default::default(),
             placed: Default::default(),
             volume: Default::default(),
+            squad_links_open: true,
             #[cfg(feature = "native")]
             structure: Default::default(),
             #[cfg(feature = "native")]
@@ -337,7 +345,7 @@ impl Properties {
                     } else {
                         None
                     };
-                    if Tool::new("properties-paste", Icon::Paste, "Paste", "Choose a copied property to apply to the selection").off(off).show(ui) {
+                    if Tool::new("properties-paste", Icon::Paste, "Paste", "Choose a copied property to apply to the selection").more().off(off).show(ui) {
                         menu::open_below(ui, "##properties-values", false);
                     }
                     if let Some(_menu) = menu::popup(ui, "##properties-values") {
@@ -368,7 +376,7 @@ impl Properties {
                     }
                 }
             }));
-            pane.top(size::SEARCH, |search| {
+            pane.search(|search| {
                 let tip = Tip::new("Search properties", "Finds a field by its label or its name in the level");
                 field::search(ui, "placed-search", tip, "Search properties", &mut self.placed.find, search.width());
             });
@@ -425,6 +433,17 @@ impl Properties {
             }),
             About::Placed => self.placed.draw(cx),
             About::Volume(index) => scroll(ui, "##world-properties-volume", room, || self.volume.draw(cx, index)),
+            About::Squad(i) => scroll(ui, "##world-properties-squad", room, || {
+                cx.app.sync_scripts();
+                let events = cx.app.rules.opened.then(|| cx.app.events_now());
+                if let Some(name) = cx.app.session.encounters().and_then(|state| state.now.squads.get(i)).map(|squad| squad.name()) {
+                    shown(ui, "squad-name", Tip::new("Name", "The name scripts use for this squad"), &name);
+                }
+                let links = links::read(cx.app, links::End::Squad(i), events.as_deref());
+                if let Some(target) = links::properties(ui, &mut self.squad_links_open, &links, false) {
+                    links::visit(cx, target);
+                }
+            }),
             #[cfg(feature = "native")]
             About::Structure => scroll(ui, "##world-properties-structure", room, || {
                 if super::structures::inspecting(cx) {

@@ -13,7 +13,7 @@ use scenario_edit::volumes::VolumeKind;
 use scenario_edit::{BlockKind, LabelKind, Scenario, Stood};
 use water_edit::LEVEL;
 
-use super::{items, parts};
+use super::{items, links, parts};
 use super::water;
 use crate::app::events::{EventsNow, Reading};
 #[cfg(feature = "native")]
@@ -28,11 +28,11 @@ use crate::app::world_tool::{self, WorldTool};
 use crate::app::{Action, App, EncounterAction, tag_api};
 use crate::theme;
 use crate::ui::interact;
-use crate::ui::kit::button::{Button, Tone, Tool, ToolHit};
+use crate::ui::kit::button::{Tool, ToolHit};
 use crate::ui::kit::drag::{self, Cargo, Carried};
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::menu::{self, MenuRow};
-use crate::ui::kit::row::{Row, RowHit};
+use crate::ui::kit::row::{Row, RowHit, links::Links};
 use crate::ui::kit::rename::Draft;
 use crate::ui::kit::selection::{self, Bounds, Drag, Follow};
 use crate::ui::kit::tips::{Bound, Tip};
@@ -137,13 +137,38 @@ const KINDS: [(BlockKind, Icon, &str, &str); 16] = [
     (BlockKind::StartingEquipment, Icon::Players, "Starting equipment", "What players come in with"),
     (BlockKind::NetgameFlags, Icon::Flag, "Flags and goals", "Flags, hills and the other places a game type uses"),
     (BlockKind::Machines, Icon::Door, "Machines", "Doors, lifts and other things that move"),
-    (BlockKind::Controls, Icon::Door, "Controls", "Switches that work a machine"),
+    (BlockKind::Controls, Icon::Device, "Controls", "Switches that work a machine"),
     (BlockKind::DeviceGroups, Icon::Group, "Machine groups", "Machines and switches that work together"),
     (BlockKind::Creatures, Icon::Creature, "Creatures", "Animals and other small life"),
     (BlockKind::LightFixtures, Icon::Light, "Lights", "Lamps and other lights placed by hand"),
     (BlockKind::SoundScenery, Icon::Sound, "Sounds", "Sounds with a place of their own"),
     (BlockKind::Decals, Icon::Decal, "Decals", "Marks on the ground and the walls"),
 ];
+
+fn placement_icon(scenario: &Scenario, (kind, i): Entry, default: Icon) -> Icon {
+    match kind {
+        BlockKind::NetgameEquipment => items::Kind::of(scenario, i).icon(),
+        BlockKind::NetgameFlags if scenario.get(kind, i, "type").ok().and_then(scenario_edit::Value::as_int)
+            .is_some_and(|ty| matches!(ty, 7 | 8)) => Icon::Teleporter,
+        BlockKind::Scenery => {
+            let leaf = scenario.object_tag(kind, i).and_then(|tag| scenario.tag_name(tag.id))
+                .and_then(tag_api::path_leaf).unwrap_or_default();
+            if leaf.contains("teleport") {
+                Icon::Teleporter
+            } else if leaf.starts_with("flag_base") {
+                Icon::Flag
+            } else {
+                default
+            }
+        }
+        _ => default,
+    }
+}
+
+pub(super) fn icon_for(scenario: &Scenario, at: Entry) -> Icon {
+    let default = KINDS.iter().find(|k| k.0 == at.0).map_or(Icon::Crate, |k| k.1);
+    placement_icon(scenario, at, default)
+}
 
 /// How a placement is carried: `place:<kind>:<index>`.
 fn address((kind, index): Entry) -> String {
@@ -159,6 +184,7 @@ pub(in crate::ui::screens) fn entry_of(thing: &str) -> Option<Entry> {
 /// What a press asked for that changes more than the document: done once
 /// the level is no longer read.
 enum Did {
+    Link(links::End),
     /// Show these, or hide them.
     Show(Vec<LayerId>, bool),
     Kind(BlockKind, bool),
@@ -200,6 +226,8 @@ pub(in crate::ui) struct Level {
     visible: Vec<Entry>,
     anchor: Option<Entry>,
     cursor: Option<Entry>,
+    linked: Option<links::End>,
+    link_targets: BTreeSet<links::End>,
     sweep: Option<Drag<Vec<Entry>>>,
     box_select: bool,
     seen_camera: Option<usize>,
@@ -223,7 +251,7 @@ impl Default for Level {
         open.insert("path-placed".into());
         open.insert("level-cameras".into());
         open.extend(VOLUME_USES.map(|(_, key, _, _)| key.to_owned()));
-        Self { classified: None, here: BTreeSet::new(), open, whole: BTreeSet::new(), seen: None, visible: Vec::new(), anchor: None, cursor: None,
+        Self { classified: None, here: BTreeSet::new(), open, whole: BTreeSet::new(), seen: None, visible: Vec::new(), anchor: None, cursor: None, linked: None, link_targets: BTreeSet::new(),
             sweep: None, box_select: false, seen_camera: None, seen_volume: None, seen_tool: WorldTool::Select, naming: None, named_world: 0, seen_structure: None, to: None, short: false, folds: true }
     }
 }
@@ -244,6 +272,10 @@ struct Group<'a> {
 }
 
 impl Group<'_> {
+    fn unused(&self) -> bool {
+        !self.unread && self.count == 0 && self.found == 0
+    }
+
     fn visible(&self, finding: bool, short: bool) -> bool {
         if finding {
             self.found > 0
@@ -260,6 +292,8 @@ struct Tree<'a> {
     level: &'a mut Level,
     find: &'a str,
     focused: bool,
+    unused: Vec<(String, Icon, String, String)>,
+    links: Links<links::End>,
     /// Something was drawn for the search.
     any: bool,
     did: Vec<Did>,
@@ -299,6 +333,10 @@ impl Tree<'_> {
     }
 
     fn group_at(&mut self, g: &Group<'_>, depth: usize) -> Option<(bool, RowHit)> {
+        if depth == 1 && g.unused() && !self.finding() && !self.level.short {
+            self.unused.push((g.key.to_owned(), g.icon, g.words.to_owned(), g.does.to_owned()));
+            return None;
+        }
         if !g.visible(self.finding(), self.level.short) {
             return None;
         }
@@ -339,10 +377,9 @@ impl Tree<'_> {
 
     fn show_all(&mut self, key: &str, count: usize, depth: usize) {
         let words = format!("Show all {}", crate::ui::kit::words::thousands(count));
-        let pad = Pad { left: size::INDENT * depth as f32 + size::ARROW + space::EDGE, ..Pad::default() };
-        if crate::ui::screens::parts::inset(self.ui, pad, |_| {
-            Button::new(&format!("{key}-all"), &words, "Shows the rest of them here").tone(Tone::Link).show(self.ui)
-        }) {
+        let hit = Row::new(&format!("{key}-all"), &words).tree(depth, None).link()
+            .does("Shows the rest of them here").show(self.ui);
+        if hit.clicked || hit.opened {
             self.level.whole.insert(key.to_owned());
         }
     }
@@ -378,11 +415,6 @@ impl Tree<'_> {
         let shown = app.layers.placement(kind);
         // Direct placements have their own groups. A respawning item is
         // listed only at its source, even when it puts down a vehicle.
-        if count == 0 && !matches!(kind, BlockKind::Scenery | BlockKind::Crates | BlockKind::NetgameEquipment
-            | BlockKind::StartingLocations | BlockKind::NetgameFlags | BlockKind::LightFixtures | BlockKind::SoundScenery)
-        {
-            return;
-        }
         let Some((open, hit)) = self.group(&Group { key, icon, words, does, count, found: found_n, unread: false, shown: Some(shown) }) else { return };
         if hit.trail {
             self.did.push(Did::Kind(kind, !shown));
@@ -397,7 +429,7 @@ impl Tree<'_> {
         let mut folds = outliner::folds(&found, |i| {
             if self.level.folds { placement_fold(scenario, kind, i) } else { None }
         });
-        let icon_of = |i| if items { items::Kind::of(scenario, i).icon() } else { icon };
+        let icon_of = |i| placement_icon(scenario, (kind, i), icon);
         if items {
             folds.sort_by_key(|(_, rows)| items::Kind::of(scenario, rows[0]));
         }
@@ -473,7 +505,10 @@ impl Tree<'_> {
         let note = if depth > 2 { String::new() } else { what };
         let path = app.session.scenario().and_then(|s| s.tag_name(s.object_tag(kind, i)?.id)).unwrap_or_default();
         let selected = app.session.is_selected(entry);
-        let hit = Row::new(&id, &words).icon(icon).note(&note).tree(depth, None).selected(selected, self.focused).does(path).dim(!app.layers.placement(kind)).show(ui);
+        let at = links::End::Placement(entry);
+        let hit = Row::new(&id, &words).icon(icon).note(&note).tree(depth, None).selected(selected, self.focused)
+            .link_handle(self.links.source(at)).does(path).dim(!app.layers.placement(kind)).show(ui);
+        self.links.row(ui, at, &id, &name, &hit);
         self.land(&id);
         self.box_row(&hit, &[entry], app);
         if self.swept {
@@ -519,7 +554,7 @@ impl Tree<'_> {
 
     fn name_row(&mut self, named: Named, id: &str) -> bool {
         let Some(draft) = self.level.naming.as_mut().filter(|draft| draft.of == named) else { return false };
-        match draft.row(self.ui, &format!("{id}-rename"), size::ROW) {
+        match draft.row(self.ui, &format!("{id}-rename"), size::TREE_ROW) {
             Some(Some(name)) => self.renamed = Some((named, name)),
             Some(None) => self.level.naming = None,
             None => {}
@@ -562,6 +597,40 @@ impl Tree<'_> {
     }
 
     /// The ways to a new entry of `kind`.
+    fn unused_rows(&mut self, app: &App, actions: &mut Vec<Action>) {
+        if self.unused.is_empty() {
+            return;
+        }
+        let ui = self.ui;
+        let key = "level-unused";
+        let count = self.unused.len();
+        let note = format!("{count} {}", if count == 1 { "kind" } else { "kinds" });
+        let open = self.level.open.contains(key);
+        let hit = Row::new(key, "Not used here").icon(Icon::Add).tree(1, Some(open))
+            .note(&note).dim(true).does("Shows the kinds with no entries in this level").show(ui);
+        let next = hit.fold.unwrap_or(if hit.clicked { !open } else { open });
+        self.level.fold(key, next);
+        if !next {
+            return;
+        }
+        for (key, icon, words, does) in std::mem::take(&mut self.unused) {
+            let kind = KINDS.iter().find(|k| k.0.name() == key).map(|k| k.0);
+            let add = kind.is_some() || key == "volumes";
+            let row = Row::new(&key, &words).icon(icon).tree(2, None).does(&does).dim(true);
+            let row = if add { row.trail_on_hover(Icon::Add, "Add", "Shows the ways to add one") } else { row };
+            let hit = row.show(ui);
+            if add && let Some(_menu) = menu::context_at(ui, &format!("level-{key}"), hit.at.rect(),
+                hit.trail || hit.clicked || hit.opened || hit.at.asks_menu(ui))
+            {
+                if let Some(kind) = kind {
+                    self.new_rows(app, actions, kind);
+                } else {
+                    volume_rows(ui, app, actions, &mut self.did);
+                }
+            }
+        }
+    }
+
     fn new_rows(&mut self, app: &App, actions: &mut Vec<Action>, kind: BlockKind) {
         let add = app.session.add_refusal(kind);
         if MenuRow::new("new-place", "Place a new one").icon(Icon::Crate).does("Puts a new one where you click in the picture").off(add).show(self.ui) {
@@ -694,12 +763,16 @@ impl Tree<'_> {
                         continue;
                     }
                     let selected = picked == Some(i);
-                    let hit = Row::new(&id, &volumes.caption(i))
+                    let name = volumes.caption(i);
+                    let at = links::End::Volume(i);
+                    let hit = Row::new(&id, &name)
                         .icon(Icon::Volume)
                         .tree(3, None)
                         .selected(selected, self.focused)
                         .does("Trigger volume")
+                        .link_handle(self.links.source(at))
                         .show(ui);
+                    self.links.row(ui, at, &id, &name, &hit);
                     self.land(&id);
                     if hit.clicked || (hit.opened && !selected) {
                         self.level.seen_volume = Some(i);
@@ -798,16 +871,13 @@ impl Tree<'_> {
     }
 
     fn cameras(&mut self, app: &App, cameras: &crate::app::world_cameras::LevelCameras) {
-        if cameras.own.is_empty() {
-            return;
-        }
         let rows: Vec<_> = cameras.own.iter().filter(|c| {
             !self.finding() || outliner::matches(self.find, "Cameras", &c.name, c.index)
         }).collect();
         let group = Group {
             key: "level-cameras", icon: Icon::Camera, words: "Cameras",
             does: cameras.unsure.unwrap_or("The level's cameras. Shot cameras are in Cinematics"),
-            count: cameras.own.len(), found: rows.len(), unread: false, shown: None,
+            count: cameras.own.len(), found: rows.len(), unread: cameras.unsure.is_some(), shown: None,
         };
         let Some((true, _)) = self.group(&group) else { return };
         for camera in rows {
@@ -832,9 +902,6 @@ impl Tree<'_> {
     fn paths(&mut self, app: &App) {
         let t = &app.path_tool;
         let draft = t.unplaced();
-        if t.placed().is_empty() && draft.is_none() && !t.on {
-            return;
-        }
         let show_new = draft.is_some() && (!self.finding() || outliner::matches(self.find, "Paths", "Unplaced preview", 0));
         let paths: Vec<_> = t.placed().iter().enumerate()
             .filter(|(i, p)| !self.finding() || outliner::matches(self.find, "Paths", &p.id, *i))
@@ -937,8 +1004,11 @@ impl Tree<'_> {
         let Some((true, _)) = self.group(&group) else { return };
         for &i in self.few(group.key, &found) {
             let selected = app.world_tool() == WorldTool::Event && app.events.selected == Some(i);
-            let hit = Row::new(&format!("level-event-{i}"), &events[i].name).tree(2, None)
+            let id = format!("level-event-{i}");
+            let name = &events[i].name;
+            let hit = Row::new(&id, name).tree(2, None)
                 .icon(Icon::Event).selected(selected, self.focused).does("Opens this event and what it does").show(self.ui);
+            self.links.row(self.ui, links::End::Event(i), &id, name, &hit);
             if hit.clicked || hit.opened {
                 self.did.push(Did::Event(i));
             }
@@ -948,9 +1018,6 @@ impl Tree<'_> {
 
     fn flocks(&mut self, app: &App) {
         let flocks = app.session.flocks();
-        if flocks.is_empty() {
-            return;
-        }
         let names: Vec<_> = flocks.iter().enumerate().map(|(i, f)| super::creatures::title(f, i)).collect();
         let found: Vec<_> = (0..names.len()).filter(|&i| !self.finding()
             || outliner::matches(self.find, "Flocks", &names[i], i)).collect();
@@ -992,13 +1059,16 @@ impl Tree<'_> {
             if self.name_row(named, &id) {
                 continue;
             }
+            let at = links::End::Squad(i);
             let hit = Row::new(&id, &names[i])
                 .icon(Icon::Squad)
+                .link_handle(self.links.source(at))
                 .note(&note)
                 .tree(2, None)
                 .selected(on, self.focused)
                 .does("Squad, and how many places it starts from")
                 .show(ui);
+            self.links.row(ui, at, &id, &names[i], &hit);
             if hit.clicked {
                 self.did.push(Did::Squad(i));
             }
@@ -1011,6 +1081,30 @@ impl Tree<'_> {
             }
         }
         self.rest("squads", found.len(), 2);
+    }
+
+    fn linked_scripts(&mut self, links: &[links::Link]) {
+        let scripts: Vec<_> = links.iter().filter(|link| matches!(link.target, links::End::Script(_)))
+            .filter(|link| !self.finding() || outliner::matches(self.find, "Scripts", &link.name, 0)).collect();
+        if scripts.is_empty() {
+            return;
+        }
+        let group = Group {
+            key: "level-linked-scripts", icon: Icon::Script, words: "Scripts",
+            does: "Compiled definitions that name the picked squad",
+            count: scripts.len(), found: scripts.len(), unread: false, shown: None,
+        };
+        let Some((true, _)) = self.group(&group) else { return };
+        for link in scripts {
+            let links::End::Script(item) = link.target else { continue };
+            let id = format!("level-script-{item:?}");
+            let hit = Row::new(&id, &link.name).tree(2, None).icon(Icon::Script)
+                .does("Opens this definition in Scripts").show(self.ui);
+            self.links.row(self.ui, link.target, &id, &link.name, &hit);
+            if hit.clicked || hit.opened {
+                self.did.push(Did::Link(link.target));
+            }
+        }
     }
 
     fn brushes(&mut self, app: &App) {
@@ -1263,15 +1357,11 @@ impl Level {
             cx.actions.push(Action::FocusSelected);
         }
         bar::next(ui);
-        if Tool::new("level-show", Icon::Show, "Show", "Chooses what is marked in the picture").show(ui) {
+        if Tool::new("level-show", Icon::Show, "Show", "Chooses what is marked in the picture").more().show(ui) {
             menu::open_below(ui, "##level-layers", false);
         }
         if let Some(_menu) = menu::popup(ui, "##level-layers") {
             super::view::show_rows(cx);
-        }
-        bar::next(ui);
-        if Tool::new("level-folds", Icon::Group, "Select box", "Drag over placement rows to select them").on(self.box_select).show(ui) {
-            self.box_select = !self.box_select;
         }
         bar::gap(ui);
         let filter = Tool::new("level-short", Icon::Filter, "Filter", "Chooses which groups to show and how to group similar things").more();
@@ -1279,6 +1369,9 @@ impl Level {
             menu::open_below(ui, "##level-filter", hit == ToolHit::More && ui.is_mouse_down(MouseButton::Left));
         }
         if let Some(_menu) = menu::popup(ui, "##level-filter") {
+            if MenuRow::new("level-folds", "Select box").icon(Icon::Group).does("Drag over placement rows to select them").check(self.box_select).show(ui) {
+                self.box_select = !self.box_select;
+            }
             if MenuRow::new("level-nonempty", "Only what the level has").does("Leaves out the kinds with nothing in them").check(self.short).show(ui) {
                 self.short = !self.short;
             }
@@ -1376,6 +1469,8 @@ impl Level {
         let world = cx.app.session.world_rev();
         if self.named_world != world {
             self.naming = None;
+            self.linked = None;
+            self.link_targets.clear();
             self.sweep = None;
             self.named_world = world;
             self.box_select = false;
@@ -1389,6 +1484,47 @@ impl Level {
         cx.app.desk_mut().paths_follow();
         let cameras = cx.app.level_cameras();
         let events = cx.app.rules.opened.then(|| cx.app.events_now());
+        let picked = links::End::selected(cx.app);
+        if matches!(picked, Some(links::End::Squad(_))) {
+            cx.app.sync_scripts();
+        }
+        let links = picked.map_or_else(Vec::new, |at| links::read(cx.app, at, events.as_deref()));
+        let marked = picked.filter(|at| at.handle(cx.app, &links));
+        if picked != self.linked {
+            self.linked = picked;
+            self.link_targets.clear();
+        }
+        let targets: BTreeSet<_> = links.iter().map(|link| link.target).collect();
+        for &target in targets.difference(&self.link_targets) {
+            match target {
+                    links::End::Placement((kind, i)) => {
+                        let key = kind.name().to_owned();
+                        self.open.insert(key.clone());
+                        self.whole.insert(key);
+                        if let Some(scenario) = cx.app.session.scenario()
+                            && let Some(kind_fold) = placement_fold(scenario, kind, i)
+                        {
+                            let fold = fold_id(kind.name(), kind_fold);
+                            self.open.insert(fold.clone());
+                            self.whole.insert(fold);
+                        }
+                    }
+                    links::End::Volume(_) => {
+                        self.open.insert("volumes".into());
+                        self.whole.insert("volumes".into());
+                        self.open.extend(VOLUME_USES.map(|(_, key, _, _)| key.to_owned()));
+                    }
+                    links::End::Squad(_) => {}
+                    links::End::Event(_) => {
+                        self.open.insert("level-events".into());
+                        self.whole.insert("level-events".into());
+                    }
+                    links::End::Script(_) => {
+                        self.open.insert("level-linked-scripts".into());
+                    }
+            }
+        }
+        self.link_targets.clone_from(&targets);
         let event_areas = events.as_deref().filter(|_| self.open.contains("volumes") || !find.is_empty())
             .map(event_volume_labels).unwrap_or_default();
         if find.is_empty() {
@@ -1445,6 +1581,8 @@ impl Level {
             level: &mut *self,
             find: &find,
             focused: cx.focused,
+            unused: Vec::new(),
+            links: Links::new(format!("level-links-{world}"), marked),
             any: false,
             did: Vec::new(),
             origin,
@@ -1508,6 +1646,15 @@ impl Level {
         tree.cinematics(app);
         tree.brushes(app);
         tree.goals(app, cx.actions);
+        tree.linked_scripts(&links);
+        tree.unused_rows(app, cx.actions);
+        tree.links.draw(|at| targets.contains(&at));
+        if let Some(asked) = tree.links.land(ui, |from, to| links::edit(app, from, to)) {
+            match asked {
+                Ok(action) => cx.actions.push(action),
+                Err(why) => crate::ui::toast::stay(why),
+            }
+        }
         let any = tree.any;
         did.append(&mut tree.did);
         let inside = std::mem::take(&mut tree.inside);
@@ -1594,7 +1741,7 @@ impl Level {
                 return;
             }
             let at = self.visible.iter().position(|&e| Some(e) == current);
-            let Some(to) = interact::list_step(ui, at, self.visible.len(), (height / size::ROW) as usize) else { return };
+            let Some(to) = interact::list_step(ui, at, self.visible.len(), (height / size::TREE_ROW) as usize) else { return };
             self.visible[to]
         };
         let extend = io.key_shift() && !command;
@@ -1632,6 +1779,7 @@ fn apply(cx: &mut Cx<'_, '_>, did: Did) {
         true
     };
     match did {
+        Did::Link(target) => links::visit(cx, target),
         Did::Show(ids, on) => {
             for id in ids {
                 app.layers.set(id, on);
@@ -1762,13 +1910,13 @@ impl SharedPane for Level {
         let mut did = Vec::new();
         let mut pane = Dock::new(ui, Area::here(ui, cx.room));
         pane.top(size::PANE_TOOLS, |bar| {
-            bar::pane_bar(ui, "level-more", bar.width(), size::TOOL, |end, _| match end {
+            bar::pane_bar(ui, "level-more", bar.width(), size::PANE_MENU, |end, _| match end {
                 bar::End::Left => self.tools(cx),
                 bar::End::Right => Self::add(cx, &mut did),
             });
         });
         let tip = Tip::new("Search", "Finds things by their name, their tag or their number").key(Bound::Shell(Command::Find));
-        pane.top(size::SEARCH, |search| {
+        pane.search(|search| {
             interact::find_here(ui, interact::Panel::Outliner);
             field::search(ui, "find-in-level", tip, "Search this level (⌘;)", &mut cx.app.filter, search.width());
         });
@@ -1781,7 +1929,7 @@ impl SharedPane for Level {
         if ready && cx.app.session.scenario().is_some() {
             self.follow(cx.app);
             pane.fill(|body| {
-                crate::ui::kit::row::Rows::default().actions().scroll(ui, "##level-rows", body.size(), || self.rows(cx, &mut did));
+                crate::ui::kit::row::Rows::default().actions().links().scroll(ui, "##level-rows", body.size(), || self.rows(cx, &mut did));
                 self.select_visible(cx, body.height());
             });
         }

@@ -16,7 +16,6 @@ use crate::ui::kit::icon::Icon;
 use crate::ui::kit::layout::{Area, Dock};
 use crate::ui::kit::row::Row;
 use crate::ui::kit::tips::{Bound, Tip};
-use crate::ui::kit::tokens::size;
 use crate::ui::kit::{focus, start, words};
 use crate::ui::screens::game_type;
 use crate::ui::screens::parts::facts::band;
@@ -82,7 +81,7 @@ impl Routes {
     pub(super) fn list(&mut self, cx: &mut Cx<'_, '_>) -> Option<Start> {
         let ui = cx.ui;
         let mut layout = Dock::new(ui, Area::here(ui, cx.room));
-        let (changed, typing) = layout.top(size::SEARCH, |bar| {
+        let (changed, typing) = layout.search(|bar| {
             Search::new("maker-kind-search", "Find a kind", bar.width()).show(ui, &mut self.find, &mut false)
         }).unwrap_or_default();
         let was_typing = std::mem::replace(&mut self.finding, typing);

@@ -41,14 +41,19 @@ const LONG: &str = "a_very_long_name_that_somebody_really_did_give_to_a_thing_in
 
 const PARTS: &[Part] = &[
     ("tree", |ui, w| {
-        Rows::default().rooted().actions().scroll(ui, "##tree", [w.room, 300.0], || {
-            Row::new("root", w.name).tree(0, None).icon(Icon::Level).note("125").show(ui);
-            for n in 0..w.many {
-                let id = format!("row-{n}");
-                let row = Row::new(&id, w.name).tree(1 + n % 6, (n % 3 == 0).then_some(true)).note(w.name);
-                let row = if n % 2 == 0 { row.icon(Icon::Crate) } else { row };
-                row.eye(n % 4 != 0, "Hide", "Hides it").show(ui);
+        Rows::default().actions().scroll(ui, "##tree", [w.room, 300.0], || {
+            let shape = |n: usize| (n.min(12), (n < 12 && n < w.many).then_some(true), w.many >= 12 && n == w.many);
+            let last = (w.many >= 12).then_some(w.many);
+            if let Some(last) = last {
+                row::tree::scroll_to(ui, last);
             }
+            row::tree::clipped(ui, 0..w.many + 1, last, shape, |n| {
+                let (depth, open, picked) = shape(n);
+                let id = format!("row-{n}");
+                let icon = if n == 0 { Icon::Level } else { Icon::Crate };
+                Row::new(&id, w.name).tree(depth, open).icon(icon).note("125").selected(picked, true)
+                    .eye(n % 4 != 0, "Hide", "Hides it").show(ui);
+            });
         });
     }),
     ("list", |ui, w| {
@@ -73,7 +78,7 @@ const PARTS: &[Part] = &[
     ("toolbar", |ui, w| {
         bar::pane_bar(ui, "stress-bar", w.room, 24.0, |end, _| match end {
             End::Left => {
-                Tool::new("bar-add", Icon::Add, "Add", "Adds one").show(ui);
+                Tool::new("bar-add", Icon::Add, "Add", "Adds one").more().switch(true).show(ui);
                 bar::gap(ui);
                 bar::word(ui, "See");
                 tabs::switch(ui, "bar-switch", &[("The shot", "One"), (w.name, "Two")], 0);
@@ -86,6 +91,9 @@ const PARTS: &[Part] = &[
                 Tool::new("bar-more", Icon::Down, "More", "Shows the rest").show(ui);
             }
         });
+    }),
+    ("pane search", |ui, w| {
+        layout::pane_search(ui, w.room, |area| Search::new("pane-search", w.name, area.width()).show(ui, &mut String::new(), &mut false));
     }),
     ("choice", |ui, w| {
         tabs::choice(ui, "View", &[w.name, "Other", "Third"], &[], "choice", 0, w.room);
@@ -222,7 +230,7 @@ fn no_part_breaks_with_a_long_name_a_narrow_pane_or_thousands_of_rows() {
         // Each part starts with no popup or dialog of another's left open.
         let Ok(mut h) = Headless::new([1200.0, 760.0], 1.0) else { return };
         for room in ROOMS {
-            for (name, many) in [(SHORT, 3), ("i", 0), (LONG, 40), (SHORT, 3000)] {
+            for (name, many) in [(SHORT, 3), ("i", 0), (LONG, 40), (SHORT, if part.0 == "tree" { 4999 } else { 3000 })] {
                 let with = With { room, name, many };
                 let which = format!("{} in {room} points, {} letters, {many} of them", part.0, name.len());
                 let mut found = faults(&mut h, part, with);

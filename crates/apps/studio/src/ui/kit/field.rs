@@ -822,6 +822,7 @@ impl InputTextCallbackHandler for CaretEnd<'_> {
 thread_local! {
     /// The next search box drawn takes the keyboard ([`seeking`]).
     static SEEK: Cell<bool> = const { Cell::new(false) };
+    static PANE_SEARCH: Cell<bool> = const { Cell::new(false) };
 }
 
 /// Draw something whose first search box takes the keyboard. Whether it
@@ -830,6 +831,17 @@ pub(crate) fn seeking(draw: impl FnOnce()) -> bool {
     SEEK.set(true);
     draw();
     !SEEK.replace(false)
+}
+
+pub(super) fn in_pane_search<T>(draw: impl FnOnce() -> T) -> T {
+    struct Restore(bool);
+    impl Drop for Restore {
+        fn drop(&mut self) {
+            PANE_SEARCH.set(self.0);
+        }
+    }
+    let _restore = Restore(PANE_SEARCH.replace(true));
+    draw()
 }
 
 /// A search box: its glass at the right, a cross in its place once it
@@ -890,7 +902,8 @@ impl<'a> Search<'a> {
     }
 
     pub(crate) fn input(&self, ui: &Ui, value: &mut String, caret: &mut bool, focus: bool, flags: dear_imgui_rs::InputTextFlags) -> (bool, bool) {
-        let height = super::dialog::field_height(size::SEARCH);
+        let pane = PANE_SEARCH.get() || super::bar::pane_commands();
+        let height = super::dialog::field_height(if pane { size::PANE_FIELD } else { size::SEARCH });
         super::bar::stand(ui, height, || self.draw(ui, height, value, caret, focus, flags))
     }
 
@@ -961,7 +974,8 @@ impl<'a> Search<'a> {
             ui.set_cursor_screen_pos(a);
             ui.dummy([width, height]);
         });
-        well.finish(ui, &dl, a, b, FieldBorder::Search, focused || action_focus);
+        let border = if PANE_SEARCH.get() || super::bar::pane_commands() { FieldBorder::Value(Change::None) } else { FieldBorder::Search };
+        well.finish(ui, &dl, a, b, border, focused || action_focus);
         (changed, active)
     }
 }

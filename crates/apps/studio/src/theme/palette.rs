@@ -91,6 +91,12 @@ palette! {
     0x2e2e31 => 0xe3e3e8, 0x252526, 0.0; // Column seam
     0x2b2b2e => 0xe4e4e9, 0x252526, 0.0; // Cell seam
     0x2b2b2f => 0xf2f2f6, 0xf1f1f1, 0.0; // Nested list
+    0x303035 => 0xe9e9ee, 0xf1f1f1, 0.0; // Open branch
+    0x202023 => 0xf5f5f8, 0xf1f1f1, 0.0; // Tree depth two
+    0x1b1b1e => 0xf0f0f4, 0xf1f1f1, 0.0; // Deeper branches
+    0x37373d => 0xe1e1ea, 0xf1f1f1, 0.0; // Tree hover
+    0x55555c => 0x898b99, 0x252526, 0.0; // Tree guide
+    0xf0b43c => 0x8c5a00, 0x252526, 0.0; // Relationship
     0x4a4a50 => 0x747681, 0x2d2d30, 3.0; // Dialog outline
     0x35353a => 0xfafafc, 0xf1f1f1, 0.0; // Dialog title
     0x252527 => 0xe6e6ec, 0xf1f1f1, 0.0; // Dialog foot
@@ -393,6 +399,28 @@ mod tests {
 /// Resolve solid paint in the SVG source, before anti-aliasing. A white
 /// detail inside a coloured shape becomes a blue cut-out on selection.
 pub(crate) fn icon_art(svg: &str, reverse: bool) -> String {
+    recolour_icon(svg, |dark| {
+        if reverse && super::is_light() {
+            match dark {
+                0x2d2d30 | 0x3f3f46 | 0x1b1b1c | 0xffffff => 0x005191,
+                _ => 0xffffff,
+            }
+        } else {
+            key(super::look_colour(illustration_ink(dark)))
+        }
+    })
+}
+
+pub(crate) fn command_icon_art(svg: &str) -> String {
+    let grey = key(super::look_colour(illustration_ink(0xd0d0d0)));
+    let cutout = key(super::look_colour(super::CHROME));
+    recolour_icon(svg, |dark| match dark {
+        0x2d2d30 | 0x3f3f46 | 0x1b1b1c | 0x252526 | 0x1e1e1e => cutout,
+        _ => grey,
+    })
+}
+
+fn recolour_icon(svg: &str, colour: impl Fn(u32) -> u32) -> String {
     let mut parts = svg.split('#');
     let mut out = parts.next().unwrap_or_default().to_owned();
     for part in parts {
@@ -401,14 +429,7 @@ pub(crate) fn icon_art(svg: &str, reverse: bool) -> String {
             out.push_str(part);
             continue;
         };
-        let face = if reverse && super::is_light() {
-            match dark {
-                0x2d2d30 | 0x3f3f46 | 0x1b1b1c | 0xffffff => 0x005191,
-                _ => 0xffffff,
-            }
-        } else {
-            key(super::look_colour(illustration_ink(dark)))
-        };
+        let face = colour(dark);
         out.push_str(&format!("#{face:06x}"));
         out.push_str(&part[6..]);
     }

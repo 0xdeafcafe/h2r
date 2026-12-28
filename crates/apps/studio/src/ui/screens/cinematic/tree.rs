@@ -282,7 +282,7 @@ impl Tree {
                 bar::End::Right => self.adds(cx),
             });
         });
-        pane.top(size::SEARCH, |search| {
+        pane.search(|search| {
             interact::find_here(ui, Panel::Page);
             let tip = Tip::new("Search", "Finds what is in it, and the level's other cinematics, by name").key(Bound::Shell(Command::Find));
             field::search(ui, "cine-find", tip, "Search this cinematic", &mut self.find, search.width());

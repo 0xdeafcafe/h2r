@@ -8,7 +8,6 @@ use crate::ui::kit::card::{Card, PicturedChoice};
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::layout::{Area, Dock};
 use crate::ui::kit::tips::{Bound, Tip};
-use crate::ui::kit::tokens::size;
 use crate::ui::kit::{feedback, field};
 use crate::ui::screens::world::mode;
 use crate::ui::shell::Cx;
@@ -33,7 +32,7 @@ impl Levels {
     pub(super) fn draw(&mut self, cx: &mut Cx<'_, '_>, area: Area) {
         let ui = cx.ui;
         let mut dock = Dock::new(ui, area);
-        dock.top(size::SEARCH, |area| {
+        dock.search(|area| {
             let tip = Tip::new("Find a level", "Searches multiplayer levels by name or file").key(Bound::Focused("Esc"));
             field::search(ui, "rules-level-find", tip, "Find a level", &mut self.find, area.width());
         });

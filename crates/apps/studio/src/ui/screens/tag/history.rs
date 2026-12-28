@@ -3,7 +3,7 @@
 //! click on a point lists the fields that differ from it, and **Put back**
 //! makes the tag as it was then. A saved change opens in its package.
 
-use dear_imgui_rs::{ListClipper, Ui};
+use dear_imgui_rs::Ui;
 use map::TagId;
 use ::workspace::journal::Row as Saved;
 
@@ -162,11 +162,15 @@ pub(super) fn draw(cx: &mut Cx<'_, '_>, st: &mut History, t: &TagEntry) {
         } else {
             let now = dates::now();
             row::Rows::default().actions().scroll(ui, "##tag-history-rows", body.size(), || {
-                for i in ListClipper::new(lines.len()).items_height(size::row()).begin(ui).iter() {
+                row::tree::clipped(ui, 0..lines.len(), None, |i| match &lines[i] {
+                    Line::Point(p) => (0, Some(open.as_deref() == Some(p.name.as_str())), false),
+                    Line::Field(_) | Line::Same => (1, None, false),
+                    Line::Head(_) | Line::Change(_) => (0, None, false),
+                }, |i| {
                     if let Some(asked) = line(ui, app, t.id, &lines[i], open.as_deref(), now, cx.focused) {
                         did = Some(asked);
                     }
-                }
+                });
             });
         }
     });
@@ -222,7 +226,7 @@ fn tools(ui: &Ui, _app: &mut App, _actions: &mut Vec<Action>, width: f32, tag: T
 fn line(ui: &Ui, app: &App, tag: TagId, line: &Line<'_>, open: Option<&str>, now: u64, focused: bool) -> Option<Did> {
     match line {
         Line::Head(words) => {
-            row::group(ui, words);
+            row::group_height(ui, words, size::TREE_ROW);
             None
         }
         Line::Point(p) => {

@@ -80,7 +80,7 @@ each page against its drawing.
 
 ## Sizes
 
-The grid is 4 points. Tools have a 2 pt gap in the main toolbar, 4 pt in document bars and no gap in pane bars.
+The grid is 4 points. Tools have a 2 pt gap in the main toolbar and pane bars, and 4 pt in document bars.
 A screen can supply a changing pane heading with `Screen::pane_title`. The tab keeps its short name and stable ID.
 A right pane can set `Pane::top_height` to reserve its initial height above a lower pane. A saved split takes precedence.
 
@@ -89,9 +89,12 @@ A right pane can set `Pane::top_height` to reserve its initial height above a lo
 | Title, menu, toolbar | 28, 24, 28 |
 | Document tab | 22 and a 2 line under the row; as wide as its name, the one in front with its pin and cross after it |
 | Options bar, pane tools | 28 |
-| Pane title, pane tabs, search, status bar | 24 |
+| Pane title, pane tabs, status bar | 24 |
+| Pane search | A 22 point field within a 4 point inset. Use `Dock::search` above pane content |
+| Pane commands | Grey icons on the document toolbar face. Menu tools are 36 points wide and show a small down arrow beside the icon. Active tools have a link-blue border |
 | Section bar, menu row, table head | 24 |
-| List, tree or dense table | 20, indent 16 a level. `Row::subtitle` uses 44 for two lines |
+| List or dense table | 20. `Row::subtitle` uses 44 for two lines |
+| Tree | 22, indent 16 a level with a reduced indent when the pane is narrow |
 | File and shortcut tables | 24 for `TableRow::Standard` and `TableRow::Binding`. Use the same height for clipping and selection |
 | Home | 28 section with 12 at both ends, 22 links and recent work, 44 setup steps with a green tick for completion |
 | Games | 36 desktop, 40 compact |
@@ -489,6 +492,14 @@ field's keys and the few the window still answers. The shell offers the rows
 (`interact::offer_keys`, from `shortcuts::here`), in the browser only those the
 browser runs (`ui/browser.rs`); a menu that is open shows its own keys, so there
 is no card over it.
+
+## Tree rows
+
+`Row::tree(depth, open)` keeps its disclosure, icon, name and right-aligned count in kit columns. Open first-level branches are raised. Deeper levels have progressively darker faces in the dark theme. Existing visibility and other row actions appear in the trailing slots on hover or focus.
+
+Scrolling containers collect the open tree's geometry and paint its guides between the row faces and labels. For virtualized trees, `row::tree::clipped` takes the depth, disclosure and selection of every open row and submits widgets for the visible range. The last direct child ends its parent's guide, and the guide to each picked row uses the link colour. Guides are one device pixel wide at either display scale.
+
+The Level tree reserves a trailing gutter for `row::links::Links`. Gold connectors join the selected row to the rows it references, and a triangle marks each end beyond the scroll clip. The document supplies the targets and checks a drop before it submits the edit. The inspector uses the same relationships for its **Links** section.
 
 ## List columns
 

@@ -173,39 +173,46 @@ impl Loaded {
     /// The object names, trigger volumes, squads and device groups the
     /// scripts' literals hold, by index (a starting location holds its squad's).
     fn names_used(&self) -> Vec<Used> {
-        self.entries
-            .iter()
-            .flat_map(|e| &e.source.tokens)
-            .filter_map(|t| match self.tables.expression(t.datum) {
-                Ok(Expression::Atom {
-                    source_type,
-                    literal: Literal::Symbol { bits, spelling, .. },
-                    ..
-                }) if bits != u32::MAX => {
-                    let type_name = self.catalog.type_name(source_type).ok()?;
-                    let low = (bits & 0xffff) as usize;
-                    let (kind, index) = match type_name {
-                        "trigger_volume" => (NameKind::Volume, low),
-                        "device_group" => (NameKind::DeviceGroup, low),
-                        "ai" => match bits >> 30 {
-                            0 => (NameKind::Squad, low),
-                            3 => (NameKind::Squad, ((bits >> 16) & 0x3fff) as usize),
-                            _ => return None,
-                        },
-                        _ if (OBJECT_NAME..=SCENERY_NAME).contains(&source_type) => (NameKind::Object, low),
-                        _ => return None,
-                    };
-                    Some(Used {
-                        kind,
-                        index,
-                        bits,
-                        type_name: type_name.to_owned(),
-                        spelling: spelling.to_owned(),
-                    })
-                }
-                _ => None,
-            })
-            .collect()
+        self.entries.iter().flat_map(|e| &e.source.tokens).filter_map(|t| {
+            let (kind, index, bits, type_name, spelling) = self.name_literal(t.datum)?;
+            Some(Used { kind, index, bits, type_name: type_name.to_owned(), spelling: spelling.to_owned() })
+        }).collect()
+    }
+
+    fn name_literal(&self, datum: hs::Datum) -> Option<(NameKind, usize, u32, &str, &str)> {
+        let Expression::Atom { source_type, literal: Literal::Symbol { bits, spelling, .. }, .. } =
+            self.tables.expression(datum).ok()? else { return None };
+        if bits == u32::MAX {
+            return None;
+        }
+        let type_name = self.catalog.type_name(source_type).ok()?;
+        let low = (bits & 0xffff) as usize;
+        let (kind, index) = match type_name {
+            "trigger_volume" => (NameKind::Volume, low),
+            "device_group" => (NameKind::DeviceGroup, low),
+            "ai" => match bits >> 30 {
+                0 => (NameKind::Squad, low),
+                3 => (NameKind::Squad, ((bits >> 16) & 0x3fff) as usize),
+                _ => return None,
+            },
+            _ if (OBJECT_NAME..=SCENERY_NAME).contains(&source_type) => (NameKind::Object, low),
+            _ => return None,
+        };
+        Some((kind, index, bits, type_name, spelling))
+    }
+
+    /// Compiled definitions that name the squad, and any trigger volumes
+    /// each of those same definitions references.
+    pub(crate) fn squad_uses(&self, squad: usize) -> Vec<(Item, &str, Vec<usize>)> {
+        self.entries.iter().filter_map(|entry| {
+            let named = || entry.source.tokens.iter().filter_map(|t| self.name_literal(t.datum));
+            if !named().any(|(kind, index, ..)| kind == NameKind::Squad && index == squad) {
+                return None;
+            }
+            let volumes: std::collections::BTreeSet<_> = named()
+                .filter_map(|(kind, index, ..)| (kind == NameKind::Volume).then_some(index)).collect();
+            Some((entry.source.item, entry.source.name.as_str(), volumes.into_iter().collect()))
+        }).collect()
     }
 
     /// The recordings the scripts name: the place each literal holds, the

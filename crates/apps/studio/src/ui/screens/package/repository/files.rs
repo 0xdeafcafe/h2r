@@ -4,7 +4,6 @@
 use std::collections::BTreeSet;
 use std::path::PathBuf;
 
-use dear_imgui_rs::ListClipper;
 use serde_json::json;
 use studio_proto::method as m;
 use workspace::history::{Change, Entry, Status};
@@ -211,7 +210,7 @@ impl Files {
                 _ => None,
             };
             if sweep.is_none() && self.sweep.is_none()
-                && selection::pressed(ui, [origin, [view[1][0], origin[1] + rows.len() as f32 * size::row()]])
+                && selection::pressed(ui, [origin, [view[1][0], origin[1] + rows.len() as f32 * size::TREE_ROW]])
             {
                 let [x, y] = ui.io().mouse_pos();
                 let before = if self.many.is_empty() { on.iter().cloned().collect() } else { self.many.clone() };
@@ -222,21 +221,32 @@ impl Files {
                 At::Side(..) => None,
             };
             let hit_box = |n: usize| {
-                let y = origin[1] + n as f32 * size::row();
-                let rect = [[origin[0], y], [view[1][0], y + size::row()]];
+                let y = origin[1] + n as f32 * size::TREE_ROW;
+                let rect = [[origin[0], y], [view[1][0], y + size::TREE_ROW]];
                 square.is_some_and(|square| selection::overlaps(square.rect, rect))
             };
             if std::mem::take(&mut self.go)
                 && let Some(at) = rows.iter().position(|r| matches!(r, At::File(side, n) if on.as_ref().is_some_and(|(p, s)| p == &status.entries[*n].path && s == side)))
             {
-                let (row, top) = (at as f32 * size::row(), ui.scroll_y());
-                if row < top || row + size::row() > top + room[1] {
+                let (row, top) = (at as f32 * size::TREE_ROW, ui.scroll_y());
+                if row < top || row + size::TREE_ROW > top + room[1] {
                     ui.set_scroll_y((row - room[1] * 0.5).max(0.0));
                 }
             }
-            let seen = ListClipper::new(rows.len()).items_height(size::row()).begin(ui);
-            for (n, row) in seen.iter().filter_map(|n| rows.get(n).map(|row| (n, row))) {
-                match row {
+            let many = self.many.clone();
+            crate::ui::kit::row::tree::clipped(ui, 0..rows.len(), None, |n| match &rows[n] {
+                At::Side(_, _, open) => (0, Some(*open), false),
+                At::File(side, at) => {
+                    let key = (status.entries[*at].path.clone(), *side);
+                    let picked = match square {
+                        Some(square) => square.holds(&key, hit_box(n)),
+                        None if many.is_empty() => on.as_ref() == Some(&key),
+                        None => many.contains(&key),
+                    };
+                    (1, None, picked)
+                }
+            }, |n| {
+                match &rows[n] {
                     At::Side(side, many, open) => {
                         let (id, words, does) = side.says();
                         let id = format!("versions-{id}");
@@ -261,7 +271,7 @@ impl Files {
                         }
                     }
                 }
-            }
+            });
             if let Some(square) = square {
                 if square.done {
                     self.many = square.picks(rows.iter().enumerate().filter(|(n, _)| hit_box(*n)).filter_map(|(_, row)| file_at(row)));

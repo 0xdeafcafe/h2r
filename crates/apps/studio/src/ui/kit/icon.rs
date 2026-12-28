@@ -29,13 +29,20 @@ pub(crate) fn invalidate() {
     SHEETS.with_borrow_mut(|sheets| *sheets = [None, None]);
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Ink {
+    Colour,
+    Grey,
+    Command,
+}
+
 /// One physical size, with a transparent texel on each side of each image.
 #[derive(Clone, Copy)]
 struct Band {
     pixels: [u32; 2],
     top: u32,
     across: u32,
-    grey: bool,
+    ink: Ink,
 }
 
 impl Band {
@@ -73,11 +80,12 @@ fn bands(scale: [f32; 2], limit: u32) -> Option<(Vec<Band>, [u32; 2])> {
         .saturating_mul(20)
         .max(WIDTH)
         .min(limit);
-    let grey = [14.0, VIEW].map(|side| (texels(side, scale), true));
-    for (pixels, grey) in sizes
+    let small = |ink| [14.0, VIEW].map(move |side| (texels(side, scale), ink));
+    for (pixels, ink) in sizes
         .into_iter()
-        .map(|pixels| (pixels, false))
-        .chain(grey)
+        .map(|pixels| (pixels, Ink::Colour))
+        .chain(small(Ink::Grey))
+        .chain(small(Ink::Command))
     {
         let [w, h] = pixels.map(|side| side.saturating_add(2 * GUTTER));
         if w > limit || h > limit {
@@ -93,7 +101,7 @@ fn bands(scale: [f32; 2], limit: u32) -> Option<(Vec<Band>, [u32; 2])> {
             pixels,
             top,
             across,
-            grey,
+            ink,
         });
         width = width.max(w * across);
         top = bottom;
@@ -102,10 +110,13 @@ fn bands(scale: [f32; 2], limit: u32) -> Option<(Vec<Band>, [u32; 2])> {
 }
 
 /// The reference's square SVG view box, independent of the output size.
-fn svg(icon: Icon, reverse: bool) -> String {
+fn svg(icon: Icon, ink: Ink) -> String {
     format!(
         "<svg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 16 16'>{}</svg>",
-        theme::icon_art(icon.art(), reverse)
+        match ink {
+            Ink::Command => theme::command_icon_art(icon.art()),
+            _ => theme::icon_art(icon.art(), ink == Ink::Grey),
+        }
     )
 }
 
@@ -119,19 +130,24 @@ impl Sheet {
         let (bands, [width, height]) = bands(scale, limit)?;
         let mut rgba = vec![0; width as usize * height as usize * 4];
         let options = usvg::Options::default();
-        let trees = |reverse| Icon::ALL
+        let trees = |ink| Icon::ALL
             .iter()
-            .map(|&icon| usvg::Tree::from_str(&svg(icon, reverse), &options))
+            .map(|&icon| usvg::Tree::from_str(&svg(icon, ink), &options))
             .collect::<Result<Vec<_>, _>>().ok();
         // The small secondary bands carry grey tools in dark mode and
         // reversed icons for the blue surfaces in light mode.
-        let normal = trees(false)?;
-        let reversed = if theme::is_light() { Some(trees(true)?) } else { None };
+        let normal = trees(Ink::Colour)?;
+        let commands = trees(Ink::Command)?;
+        let reversed = if theme::is_light() { Some(trees(Ink::Grey)?) } else { None };
         for &band in &bands {
             let [w, h] = band.pixels;
             let mut cell = tiny_skia::Pixmap::new(w, h)?;
             let transform = tiny_skia::Transform::from_scale(w as f32 / VIEW, h as f32 / VIEW);
-            let trees = if band.grey { reversed.as_ref().unwrap_or(&normal) } else { &normal };
+            let trees = match band.ink {
+                Ink::Grey => reversed.as_ref().unwrap_or(&normal),
+                Ink::Command => &commands,
+                Ink::Colour => &normal,
+            };
             for (n, tree) in trees.iter().enumerate() {
                 // Clip each drawing to its own SVG viewport.
                 cell.fill(tiny_skia::Color::TRANSPARENT);
@@ -145,7 +161,7 @@ impl Sheet {
                     {
                         let c = p.demultiply();
                         let [r, g, b] = [c.red(), c.green(), c.blue()];
-                        let rgb = if band.grey && reversed.is_none() {
+                        let rgb = if band.ink == Ink::Grey && reversed.is_none() {
                             [grey(r, g, b); 3]
                         } else {
                             [r, g, b]
@@ -167,8 +183,8 @@ impl Sheet {
         })
     }
 
-    fn band(&self, pixels: [u32; 2], grey: bool) -> Band {
-        let mut bands = self.bands.iter().copied().filter(|band| band.grey == grey);
+    fn band(&self, pixels: [u32; 2], ink: Ink) -> Band {
+        let mut bands = self.bands.iter().copied().filter(|band| band.ink == ink);
         let largest = bands.next_back().expect("each ink has an atlas band");
         bands
             .find(|band| band.pixels[0] >= pixels[0] && band.pixels[1] >= pixels[1])
@@ -243,7 +259,7 @@ fn snapped(
     (a, b)
 }
 
-fn paint(ui: &Ui, dl: &Paint, icon: Icon, at: [f32; 2], side: f32, opacity: f32, grey: bool) {
+fn paint(ui: &Ui, dl: &Paint, icon: Icon, at: [f32; 2], side: f32, opacity: f32, ink: Ink) {
     if !side.is_finite() || side <= 0.0 || opacity <= 0.0 {
         return;
     }
@@ -251,7 +267,7 @@ fn paint(ui: &Ui, dl: &Paint, icon: Icon, at: [f32; 2], side: f32, opacity: f32,
         let Some(sheet) = &sheets[usize::from(theme::is_light())] else { return };
         let Some(texture) = sheet.texture else { return };
         let pixels = texels(side, sheet.scale);
-        let band = sheet.band(pixels, grey);
+        let band = sheet.band(pixels, ink);
         let [x, y] = band.at(icon as u32);
         let [w, h] = band.pixels;
         let [full_w, full_h] = [sheet.picture.width as f32, sheet.picture.height as f32];
@@ -284,7 +300,7 @@ pub(crate) fn font_size(ui: &Ui, size: f32) -> dear_imgui_rs::FontStackToken<'_>
 /// The source SVG supplies all RGB values.
 pub(crate) fn draw_on(ui: &Ui, dl: &Paint, icon: Icon, at: [f32; 2], side: f32, alpha: f32) {
     let opacity = theme::value_ink(theme::white(alpha))[3];
-    paint(ui, dl, icon, at, side, opacity, false);
+    paint(ui, dl, icon, at, side, opacity, Ink::Colour);
 }
 
 /// Draw the icon with its top left at the given point.
@@ -295,7 +311,7 @@ pub(crate) fn draw_at(ui: &Ui, icon: Icon, at: [f32; 2], side: f32, alpha: f32) 
 /// Keep cut-outs distinct when a row, tool or tab carries white text.
 pub(super) fn on_face(ui: &Ui, icon: Icon, at: [f32; 2], side: f32, alpha: f32, blue: bool) {
     let opacity = theme::value_ink(theme::white(alpha))[3];
-    paint(ui, &theme::paint(), icon, at, side, opacity, blue && theme::is_light());
+    paint(ui, &theme::paint(), icon, at, side, opacity, if blue && theme::is_light() { Ink::Grey } else { Ink::Colour });
 }
 
 /// Draw the 16 pt SVG. A disabled tool uses the CSS grayscale and 35% opacity.
@@ -305,10 +321,14 @@ pub(crate) fn draw_tool(ui: &Ui, dl: &Paint, icon: Icon, at: [f32; 2], disabled:
 
 pub(super) fn draw_tool_at(ui: &Ui, dl: &Paint, icon: Icon, at: [f32; 2], side: f32, disabled: bool) {
     if disabled {
-        paint(ui, dl, icon, at, side, if theme::is_light() { 0.72 } else { DISABLED_ALPHA }, !theme::is_light());
+        paint(ui, dl, icon, at, side, if theme::is_light() { 0.72 } else { DISABLED_ALPHA }, if theme::is_light() { Ink::Colour } else { Ink::Grey });
     } else {
         draw_on(ui, dl, icon, at, side, 1.0);
     }
+}
+
+pub(super) fn pane_tool(ui: &Ui, dl: &Paint, icon: Icon, at: [f32; 2], side: f32, disabled: bool) {
+    paint(ui, dl, icon, at, side, if disabled { 0.55 } else { 1.0 }, Ink::Command);
 }
 
 /// Draw an icon at its own 16 pt size.
@@ -373,7 +393,7 @@ mod tests {
                 assert!(
                     bands
                         .iter()
-                        .any(|b| !b.grey && b.pixels == texels(side, [scale; 2]))
+                        .any(|b| b.ink == Ink::Colour && b.pixels == texels(side, [scale; 2]))
                 );
             }
         }
@@ -426,7 +446,7 @@ mod tests {
                         let [r, g, b, a] = <[u8; 4]>::try_from(pixel(u, v)).unwrap();
                         if u == x - 1 || u == x + w || v == y - 1 || v == y + h {
                             assert_eq!(a, 0, "{icon:?} bleeds outside its cell");
-                        } else if band.grey {
+                        } else if band.ink == Ink::Grey {
                             assert_eq!([r, g, b], [r; 3]);
                         }
                     }

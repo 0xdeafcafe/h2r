@@ -99,7 +99,7 @@ impl Sections {
         let ui = cx.ui;
         interact::find_here(ui, Panel::Page);
         let mut dock = Dock::new(ui, Area::here(ui, cx.room));
-        dock.top(size::SEARCH, |search| {
+        dock.search(|search| {
             let tip = Tip::new("Search settings", "Searches section names and the settings in them");
             field::search(ui, "settings-find", tip, "Search settings", &mut self.find, search.width());
         });

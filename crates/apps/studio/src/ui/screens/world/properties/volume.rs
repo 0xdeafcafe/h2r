@@ -44,6 +44,7 @@ fn upright(up: [f32; 3]) -> bool {
 pub(super) struct Volume {
     open: [bool; 4],
     face_open: bool,
+    links_open: bool,
     /// The two structures the next switch is between.
     between: [usize; 2],
     steps: Steps,
@@ -54,7 +55,7 @@ pub(super) struct Volume {
 
 impl Default for Volume {
     fn default() -> Self {
-        Self { open: [true; 4], face_open: true, between: [0, 1], steps: Steps::default(), offset: 0.0, origin: None }
+        Self { open: [true; 4], face_open: true, links_open: true, between: [0, 1], steps: Steps::default(), offset: 0.0, origin: None }
     }
 }
 
@@ -81,6 +82,10 @@ impl Volume {
             }
         });
         shown(ui, "volume-kind", Tip::new("Kind", "The base kind. Links below can give it other uses"), "Trigger");
+        let links = super::super::links::read(cx.app, super::super::links::End::Volume(index), None);
+        if let Some(target) = super::super::links::properties(ui, &mut self.links_open, &links, false) {
+            super::super::links::visit(cx, target);
+        }
 
         let mut next = None;
         form::band_with(ui, "volume", "Box", "", &mut self.open[0], 2.0 * size::TOOL, || {

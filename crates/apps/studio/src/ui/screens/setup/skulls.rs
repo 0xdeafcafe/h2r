@@ -317,7 +317,7 @@ impl Screen for Skulls {
                 let mut open = None;
                 let mut dock = Dock::new(ui, Area::here(ui, room));
                 dock.gap(space::EDGE);
-                dock.top(size::SEARCH, |bar| {
+                dock.search(|bar| {
                     field::search(ui, "set-find", Tip::new("Find a set", "Searches saved set names"), "Find a set", &mut self.find_set, bar.width());
                 });
                 let find = self.find_set.trim().to_lowercase();
