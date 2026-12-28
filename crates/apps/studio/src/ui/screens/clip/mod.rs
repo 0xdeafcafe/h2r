@@ -632,7 +632,7 @@ impl Screen for Clip {
         }
         if id == PROPERTIES && self.graph.showing()
             && let Some(graph) = cx.app.clip_graph_read()
-            && self.graph.properties(cx.ui, &graph)
+            && self.graph.properties(cx, &graph)
         {
             return;
         }

@@ -182,6 +182,107 @@ fn animation_filters_also_plays_without_editing_the_graph() -> Result<()> {
     })
 }
 
+#[test]
+#[ignore = "needs a Halo 2 disc and a graphics adapter"]
+fn animation_draws_a_transition_and_reopens_the_graph() -> Result<()> {
+    use anim_edit::graph::{ClipRef, Set};
+
+    struct Pair {
+        tag: String,
+        set: Set,
+        choices: [usize; 3],
+        nodes: [usize; 2],
+        states: [String; 2],
+    }
+
+    let transition = |app: &App, tag, pair: &Pair| {
+        let graph = app.anim_graph(tag).map_err(anyhow::Error::msg)?;
+        let (_, kind) = graph.set(&pair.set).context("the edited animation set is missing")?;
+        let clip = kind.transitions.iter().filter(|row| row.state == pair.states[0]).flat_map(|row| &row.to)
+            .find(|way| way.mode == pair.set.mode && way.state == pair.states[1]).map(|way| way.clip);
+        Ok::<_, anyhow::Error>(clip)
+    };
+
+    walk("motion-transition", |run| {
+        let mut w = open_small(run)?;
+        w.level(LIPS_MAP);
+        let mut pair = None;
+        w.step("draw-way", |w| {
+            w.until("Delta Approach tags", |w| w.app.session.map_name() == Some(LIPS_MAP) && !w.app.shown_tags().tags().is_empty())?;
+            'tags: for entry in w.app.shown_tags().tags().iter()
+                .filter(|tag| tag.group == FourCC(*b"jmad") && tag.name.starts_with(r"objects\characters\")) {
+                let Ok(graph) = w.app.anim_graph(entry.id) else { continue };
+                if graph.clips.len() < 2 { continue }
+                for (m, mode) in graph.modes.iter().enumerate() {
+                    for (c, class) in mode.classes.iter().enumerate() {
+                        for (k, kind) in class.types.iter().enumerate() {
+                            let actions: Vec<_> = kind.actions.iter().take(4).enumerate()
+                                .filter(|(_, action)| action.clip.local().is_some()).collect();
+                            for &(i, from) in &actions {
+                                for &(j, to) in &actions {
+                                    if i == j || kind.transitions.iter().any(|row| row.state == from.name
+                                        && row.to.iter().any(|way| way.mode == mode.name && way.state == to.name)) { continue }
+                                    pair = Some(Pair {
+                                        tag: entry.name.clone(), set: Set::new(&mode.name, &class.name, &kind.name),
+                                        choices: [m, c, k], nodes: [i, j], states: [from.name.clone(), to.name.clone()],
+                                    });
+                                    break 'tags;
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            let pair = pair.as_ref().context("no pair of local character actions to join")?;
+            let tag = open_tag(w, *b"jmad", &pair.tag)?;
+            w.until("animation ready", |w| w.app.clip_graph_read().is_some() && w.h.scene.find("###clip-display-1").is_ok())?;
+            w.click("###clip-display-1")?;
+            for ((field, i), name) in ["mode", "class", "type"].into_iter().zip(pair.choices)
+                .zip([&pair.set.mode, &pair.set.class, &pair.set.kind]) {
+                if i == 0 { continue }
+                let field = format!("clip-graph-{field}");
+                w.click(&format!("###{field}"))?;
+                let row = format!("###{field}-{i}");
+                if w.h.scene.find(&row).is_err() {
+                    w.input(Step::Type(name.clone()))?;
+                }
+                w.click(&row)?;
+            }
+            let from = format!("##clip-graph-out-{}-0", pair.nodes[0]);
+            let to = format!("##clip-graph-in-{}-0", pair.nodes[1]);
+            w.until("transition dots", |w| w.h.scene.find(&from).is_ok() && w.h.scene.find(&to).is_ok())?;
+            w.input(Step::Move(from))?;
+            w.input(Step::Down)?;
+            let moved = w.input(Step::Move(to));
+            let released = w.input(Step::Up);
+            moved.and(released)?;
+            ensure!(transition(&w.app, tag, pair)?.is_none(), "drag wrote a transition before a clip was picked");
+            let before = w.app.anim_graph(tag).map_err(anyhow::Error::msg)?;
+            w.until("transition clip field", |w| w.h.scene.find("###clip-route-name").is_ok())?;
+            w.click("###clip-route-name")?;
+            w.click("###clip-route-name-0")?;
+            ensure!(transition(&w.app, tag, pair)? == Some(ClipRef::own(0)), "the chosen clip did not join the states");
+            let after = w.app.anim_graph(tag).map_err(anyhow::Error::msg)?;
+            ensure!(before.clips == after.clips, "assigning a route edited a clip");
+            w.shortcut(Key::Z, false)?;
+            ensure!(w.app.anim_graph(tag).map_err(anyhow::Error::msg)? == before, "Undo did not take back the whole route");
+            w.shortcut(Key::Z, true)?;
+            ensure!(w.app.anim_graph(tag).map_err(anyhow::Error::msg)? == after, "Redo did not recover the route");
+            w.shortcut(Key::S, false)
+        });
+        drop(w);
+
+        let mut w = open_small(run)?;
+        w.level(LIPS_MAP);
+        w.step("reopened", |w| {
+            let pair = pair.as_ref().context("no transition was drawn")?;
+            let tag = open_tag(w, *b"jmad", &pair.tag)?;
+            ensure!(transition(&w.app, tag, pair)? == Some(ClipRef::own(0)), "the transition did not reopen");
+            Ok(())
+        })
+    })
+}
+
 /// The Warthog's own graph has its body, its wheels and what they hang on;
 /// the turret on it is another model.
 #[test]
