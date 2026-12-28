@@ -178,7 +178,10 @@ impl Side {
         ];
         for (n, (id, name, does)) in ROWS.into_iter().enumerate() {
             let mut on = [joined.on_grip, joined.on_barrel][n];
-            let hit = inset(ui, Pad::sides(space::EDGE, space::ICON), |_| check(ui, id, &Tip::new(name, does), &mut on, !on, off));
+            let hit = inset(ui, Pad::sides(space::EDGE, space::ICON), |_| {
+                let changed = !on;
+                check(ui, id, &Tip::new(name, does), &mut on, changed, off)
+            });
             if hit {
                 self.joins(app, name, |j| *[&mut j.on_grip, &mut j.on_barrel][n] = on);
             }

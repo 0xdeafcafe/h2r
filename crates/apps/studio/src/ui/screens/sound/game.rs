@@ -34,7 +34,7 @@ pub(super) const GAME: &str = "sound-in-game";
 const METRES: f64 = 3.048;
 const FAR: f32 = 10_000.0;
 const PITCH: f32 = 24.0;
-const GAIN: f32 = sound_edit::edit::MAX_GAIN_DB as f32;
+const GAIN: f32 = sound_edit::MAX_GAIN_DB as f32;
 const REFERENCES: usize = 4;
 
 #[derive(Default)]
@@ -496,6 +496,7 @@ impl Game {
                     "Plays the saved sound in the paired game, at the shown distance")
                     .big().tone(Tone::Primary).icon(Icon::Play).width(width).off(off.as_deref()).show(ui)
                 {
+                    #[cfg(feature = "native")]
                     cx.actions.push(Action::PreviewInGame(Some(doc)));
                 }
             });

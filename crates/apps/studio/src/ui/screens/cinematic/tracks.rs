@@ -458,7 +458,8 @@ impl Tracks {
                 Some(line) => self.dragged(cx, sheet, &line, hit),
                 None => self.script_dragged(cx, sheet, hit),
             },
-            Hit::Spread { .. } | Hit::Switched(_) => {}
+            // The cinematic's bar has no kept part.
+            Hit::Kept { .. } | Hit::Spread { .. } | Hit::Switched(_) => {}
         }
     }
 

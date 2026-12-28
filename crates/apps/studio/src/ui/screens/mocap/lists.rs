@@ -323,7 +323,10 @@ fn this_take(cx: &Cx<'_, '_>, who: &Who) -> Option<bool> {
     fact(ui, "mocap-take-ends", "Stops by itself", "And when you walk out of view. The take is kept", &ends);
     let mut keep = bench.edits.now().pictures;
     let tip = Tip::new("Keep the pictures", "Files of what the camera saw, beside the takes on this Mac. Without it only where your joints were is kept");
-    let hit = inset(ui, Pad::sides(space::EDGE, space::ICON), |_| check(ui, "mocap-keep-pictures", &tip, &mut keep, keep, None));
+    let hit = inset(ui, Pad::sides(space::EDGE, space::ICON), |_| {
+        let pressed = keep;
+        check(ui, "mocap-keep-pictures", &tip, &mut keep, pressed, None)
+    });
     hit.then_some(keep)
 }
 

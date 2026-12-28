@@ -370,7 +370,7 @@ mod tests {
 
     #[test]
     fn every_effect_starts_as_one_that_plays_and_inside_its_fields() {
-        for mut effect in starts() {
+        for mut effect in starts(48_000) {
             effect.check().unwrap();
             assert!(!words(&effect).0.is_empty());
             let mut ids = std::collections::BTreeSet::new();
@@ -384,7 +384,7 @@ mod tests {
 
     #[test]
     fn the_ends_of_every_field_are_ones_the_sound_takes() {
-        for effect in starts() {
+        for effect in starts(48_000) {
             let count = dials(&mut effect.clone()).len();
             for n in 0..count {
                 for end in 0..2 {

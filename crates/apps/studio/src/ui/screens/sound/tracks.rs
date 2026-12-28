@@ -560,7 +560,7 @@ impl View {
                 }
             }
             // K is the page's own.
-            Hit::Spread { .. } | Hit::AddKey { value: None, .. } | Hit::Folded(_) => {}
+            Hit::Kept { .. } | Hit::Spread { .. } | Hit::AddKey { value: None, .. } | Hit::Folded(_) => {}
         }
         None
     }
