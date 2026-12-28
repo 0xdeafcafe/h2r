@@ -198,3 +198,18 @@ fn a_partial_table_row_completes_the_declared_column_type() {
         ["dusk_rifle", "rifle_day"]
     );
 }
+
+#[test]
+fn a_hud_place_lists_the_scripts_names_then_the_levels_under_one_heading() {
+    let src = format!("{HEADER}requires hud.widgets\nhud hall_row: text at ctf.red\nglobal var hall_held: int = 0\non tick {{\n    hud_text(hall");
+    let rows = |names: &Index| ide::level_completion_menu(&src, at(&src, "hall"), names);
+    let named = rows(&fixture().of_level("Coagulation"));
+    let heading = |label: &str| named.iter().find(|r| r.label == label).unwrap_or_else(|| panic!("{label}")).secondary.clone();
+    assert_eq!(heading("hall_row"), None);
+    assert_eq!(heading("hall_held").as_deref(), Some("Also in this game type and on Coagulation"));
+    assert_eq!(heading("hall_squad"), heading("hall_held"));
+    let squad = named.iter().find(|r| r.label == "hall_squad").unwrap();
+    assert!(apply(&src, &[squad.text_edit.clone().unwrap()]).ends_with("hud_text(\"hall_squad\""));
+    let unnamed = rows(&fixture());
+    assert!(unnamed.iter().any(|r| r.secondary.as_deref() == Some("Also in this game type and on this level")));
+}

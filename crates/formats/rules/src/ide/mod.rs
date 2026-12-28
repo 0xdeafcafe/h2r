@@ -1,4 +1,10 @@
-//! Language intelligence for the rules language: diagnostics with their
+        map_names::completions(m, off, names, related).unwrap_or_else(|| {
+            let mut rows = complete::complete(m, off, tags::stock());
+            if related {
+                map_names::also(m, off, names, &mut rows);
+            }
+            rows
+        })//! Language intelligence for the rules language: diagnostics with their
 //! fixes, code actions, completion, hover, signature help, definitions,
 //! references, highlights, rename, semantic tokens, the outline, folding
 //! ranges and a formatter (whole or by range).

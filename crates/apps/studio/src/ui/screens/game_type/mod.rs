@@ -446,7 +446,8 @@ impl Screen for GameType {
             "level" => {
                 cx.app.sync_rules_names();
                 let used = events::named(&cx.app.rules.text);
-                if let Some(name) = self.things.0.draw(cx, &used, PUTS, true) {
+                let index = cx.app.rules.level_names.clone().unwrap_or_default();
+                if let Some(name) = self.things.0.draw(cx, &index, &used, PUTS, true) {
                     self.put(cx.app, &name);
                 }
             }

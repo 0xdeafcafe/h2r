@@ -698,7 +698,8 @@ impl Screen for Scripts {
                     d.text.split(|c: char| c.is_whitespace() || matches!(c, '(' | ')' | '"' | ';'))
                         .filter_map(|w| w.split('/').next()).filter(|w| !w.is_empty()).map(str::to_lowercase).collect()
                 }).unwrap_or_default();
-                if let Some(name) = self.things.0.draw(cx, &used, extras::PUTS, extras::CARRIES) {
+                let index = cx.app.level_name_index();
+                if let Some(name) = self.things.0.draw(cx, &index, &used, extras::PUTS, extras::CARRIES) {
                     shown(cx.app, |_, _, d| {
                         if !self.extras.take(d, &name) {
                             d.apply(crate::app::scripts::nav::code::insert(&d.text, d.caret.at, &name.name));

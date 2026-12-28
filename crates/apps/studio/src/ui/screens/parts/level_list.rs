@@ -6,7 +6,7 @@
 use std::collections::BTreeSet;
 
 use dear_imgui_rs::{ListClipper, Ui};
-use script_names::{Name, Target};
+use script_names::{Index, Name, Target};
 
 use super::level_things as thing;
 use crate::app::App;
@@ -104,8 +104,7 @@ impl Things {
     }
 
     /// The rows: the things of the kinds asked for that pass the search.
-    fn rows(&self, app: &App, scope: usize, used: &BTreeSet<String>) -> Vec<Name> {
-        let index = app.level_name_index();
+    fn rows(&self, app: &App, index: &Index, scope: usize, used: &BTreeSet<String>) -> Vec<Name> {
         let want = self.find.trim().to_lowercase();
         let mut rows = Vec::new();
         for (on, kind) in self.kinds.iter().zip(self.of) {
@@ -136,11 +135,11 @@ impl Things {
     /// `puts` is what a row says it is for, and one can be dragged when there
     /// are steps to drop it on. The thing to put into the script, when one
     /// was opened.
-    pub(in crate::ui::screens) fn draw(&mut self, cx: &mut Cx<'_, '_>, used: &BTreeSet<String>, puts: &str, carries: bool) -> Option<Name> {
+    pub(in crate::ui::screens) fn draw(&mut self, cx: &mut Cx<'_, '_>, index: &Index, used: &BTreeSet<String>, puts: &str, carries: bool) -> Option<Name> {
         let (ui, room, focused) = (cx.ui, cx.room, cx.focused);
         let mut dock = Dock::new(ui, Area::here(ui, room));
         dock.search(|area| search(ui, "script-level-find", Tip::new("Find on this level", "Looks at the names of the kinds that are on"), "Find on this level", &mut self.find, area.width()));
-        let rows = self.rows(cx.app, self.scope, used);
+        let rows = self.rows(cx.app, index, self.scope, used);
         if self.picked.as_ref().is_none_or(|p| !rows.contains(p)) {
             self.picked = rows.first().cloned();
         }
@@ -165,6 +164,10 @@ impl Things {
         }));
         let mut put = None;
         dock.fill(|area| {
+            if index.is_empty() {
+                feedback::empty(ui, "script-level-closed", Icon::Level, "No level to list", "Open one, or run a match: what it has is listed here", None, area.size());
+                return;
+            }
             if rows.is_empty() {
                 feedback::empty(ui, "script-level-none", Icon::Search, "Nothing by that name", "Turn more kinds on, or look in the whole level", None, area.size());
                 return;
