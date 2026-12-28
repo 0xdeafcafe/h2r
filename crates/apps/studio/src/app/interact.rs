@@ -1247,6 +1247,18 @@ impl App {
 
     // --- Paste ---
 
+    /// Copy the selected placements to a new point without changing the clipboard.
+    pub(crate) fn copy_placements_to(&mut self, at: [f32; 3]) -> Result<(), String> {
+        let Clip::Objects(objects) = self.copy_placements()? else {
+            return Err("The selection has no placements".into());
+        };
+        let origin = placement_clip::Origin::of(&self.session);
+        let previous = std::mem::replace(&mut self.interact.placement_origin, origin);
+        let result = self.paste_objects(&objects, Some(at)).map(drop);
+        self.interact.placement_origin = previous;
+        result
+    }
+
     fn paste_objects(&mut self, objects: &[ObjectClip], at: Option<[f32; 3]>) -> Result<String, String> {
         let at = at
             .or(self.tool_options.pointer)

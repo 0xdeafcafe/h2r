@@ -21,6 +21,10 @@ use crate::ui::kit::{
 const REMOVE: &str = "Ask the host to remove this bot. Only bots added to the running game can be removed.";
 
 pub(super) fn show(ui: &Ui, play: &mut Play, open: &mut bool) {
+    if let Some(roster) = crate::api::tour_state::playing_roster() {
+        controls(ui, open, &roster, None, |_| Some("The round is a stand-in"));
+        return;
+    }
     let action = controls(ui, open, &play.roster, play.roster_read_off(), |action| {
         play.roster_off(action)
     });

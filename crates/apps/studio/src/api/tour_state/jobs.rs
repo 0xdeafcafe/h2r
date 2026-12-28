@@ -12,35 +12,100 @@ use crate::{
     },
 };
 
-pub(super) fn activity(root: &Path) -> Result<(crate::app::jobs::Jobs, tempfile::TempDir), String> {
+#[derive(Clone, Copy, PartialEq, Eq, serde::Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub(super) enum JobState {
+    Running,
+    Failed,
+    Overflow,
+}
+
+pub(super) fn activity(
+    root: &Path,
+    focus: Option<JobState>,
+) -> Result<(crate::app::jobs::Jobs, tempfile::TempDir), String> {
     std::fs::create_dir_all(root).map_err(|why| why.to_string())?;
     let logs = tempfile::Builder::new()
         .prefix("tour-stand-in-jobs-")
         .tempdir_in(root)
         .map_err(|why| why.to_string())?;
     let mut tasks = crate::app::jobs::Jobs::default();
-    tasks.tour_entry(
-        logs.path(),
-        "import-bitmap",
-        "success",
-        "Stand-in: wrote relay paint",
-    )?;
-    tasks.tour_entry(
-        logs.path(),
-        "build-level",
-        "running",
-        "Stand-in: making the game, 37%, 4 min left",
-    )?;
-    tasks.tour_entry(
-        logs.path(),
-        "bake-lightmaps",
-        "failed",
-        "error: Lake temple stand-in ran out of memory at room 14 of 31",
-    )?;
+    if focus.is_none() {
+        tasks.tour_entry(
+            logs.path(),
+            "import-bitmap",
+            "success",
+            "Stand-in: wrote relay paint",
+            None,
+        )?;
+    }
+    if matches!(focus, None | Some(JobState::Running)) {
+        tasks.tour_entry(
+            logs.path(),
+            "build-level",
+            "running",
+            "Stand-in: making the game, 4 min left",
+            Some(if focus.is_none() { 0.37 } else { 0.71 }),
+        )?;
+    }
+    if matches!(focus, None | Some(JobState::Failed)) {
+        tasks.tour_entry(
+            logs.path(),
+            "bake-lightmaps",
+            "failed",
+            "error: Lake temple stand-in ran out of memory at room 14 of 31",
+            None,
+        )?;
+    }
+    if focus == Some(JobState::Overflow) {
+        for room in 1..=16 {
+            tasks.tour_entry(
+                logs.path(),
+                "bake-lightmaps",
+                "failed",
+                &format!("error: Room {room} (stand-in) has no lightmap"),
+                None,
+            )?;
+        }
+    }
     Ok((tasks, logs))
 }
 
+#[cfg(test)]
+#[test]
+fn home_job_poses_supply_only_the_requested_rows() {
+    let dir = tempfile::tempdir().unwrap();
+    let (running, _files) = activity(dir.path(), Some(JobState::Running)).unwrap();
+    let (id, _, _, _) = running.running().next().unwrap();
+    assert_eq!(running.tour_progress(id), Some(0.71));
+    assert!(running.failed().is_empty());
+    let (overflow, _files) = activity(dir.path(), Some(JobState::Overflow)).unwrap();
+    assert_eq!(overflow.failed().len(), 16);
+}
+
 const HISTORY: &str = "studio-tour-history";
+
+/// A pair of local stand-in pictures for the Evening light entry.
+pub(crate) fn history_pictures(key: &str) -> Option<crate::app::past::Sides> {
+    use crate::app::map_pack::Picture;
+    if !super::CAPTURE.get().history || key != "change:studio-tour-history/c-0005" {
+        return None;
+    }
+    let picture = |seed| {
+        let (width, height) = (640, 360);
+        std::sync::Arc::new(Picture {
+            width,
+            height,
+            rgba: super::captures::scene_rgba(width, height, seed),
+        })
+    };
+    Some(crate::app::past::Sides::Pictures {
+        before: Some(picture(0.0)),
+        after: Some(picture(1.0)),
+        pixels: false,
+        moved: Vec::new(),
+    })
+}
 
 pub(super) fn add_history(
     app: &mut App,
@@ -130,6 +195,26 @@ pub(super) fn remove_history(
         app.packages_changed();
     }
     Ok(())
+}
+
+#[cfg(test)]
+#[test]
+fn history_pictures_belong_to_one_isolated_entry() {
+    assert!(history_pictures("change:studio-tour-history/c-0005").is_none());
+    let _scope = super::Restore(super::CAPTURE.replace(super::Pose {
+        history: true,
+        ..super::Pose::default()
+    }));
+    assert!(history_pictures("change:studio-tour-history/c-0004").is_none());
+    let Some(crate::app::past::Sides::Pictures {
+        before: Some(before),
+        after: Some(after),
+        ..
+    }) = history_pictures("change:studio-tour-history/c-0005")
+    else {
+        panic!("missing comparison")
+    };
+    assert_ne!(before.rgba, after.rgba);
 }
 
 const HITCH: u64 = 48_211;
@@ -442,6 +527,38 @@ pub(super) fn extract(app: &App) -> Extract {
     .collect();
     extract.remember_run(out, results);
     extract
+}
+
+pub(super) fn pick_output(
+    extract: &mut Extract,
+    name: Option<&str>,
+) -> Result<(), agent_proto::RpcError> {
+    let Some(name) = name else { return Ok(()) };
+    let mut matches = extract
+        .last
+        .iter()
+        .flat_map(|row| &row.files)
+        .filter(|file| file.file_name().and_then(|leaf| leaf.to_str()) == Some(name));
+    let path = matches.next().filter(|_| matches.next().is_none());
+    let Some(path) = path else {
+        return Err(super::err(
+            super::code::INVALID_PARAMS,
+            "Choose one written file by its unique name",
+        ));
+    };
+    extract.selected_output = Some(path.clone());
+    Ok(())
+}
+
+#[cfg(test)]
+#[test]
+fn the_written_view_picks_an_existing_file_only() {
+    let mut written = extract(&App::new());
+    pick_output(&mut written, Some("warthog.glb")).unwrap();
+    let picked = written.selected_output.clone().unwrap();
+    assert!(picked.ends_with("warthog.glb"));
+    assert!(pick_output(&mut written, Some("missing.glb")).is_err());
+    assert_eq!(written.selected_output, Some(picked));
 }
 
 #[cfg(test)]

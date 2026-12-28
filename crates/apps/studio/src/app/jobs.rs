@@ -46,6 +46,7 @@ struct Entry {
     state: &'static str,
     task: Option<Box<dyn Job>>,
     stopping: bool,
+    tour_progress: Option<f32>,
 }
 
 /// A job that failed: Home offers to start it again.
@@ -122,6 +123,7 @@ impl Jobs {
         key: &str,
         state: &'static str,
         line: &str,
+        progress: Option<f32>,
     ) -> Result<(), String> {
         let spec = CATALOG.iter().find(|spec| spec.key == key).ok_or("Unknown stand-in job")?;
         let started = now_ms();
@@ -132,7 +134,7 @@ impl Jobs {
         self.entries.push_back(Entry {
             id: self.last_id,
             spec,
-            params: json!({"stand_in": true}),
+            params: json!({"stand_in": true, "row": self.last_id}),
             started,
             ended: if state == "running" { 0 } else { started + 1 },
             path,
@@ -140,6 +142,7 @@ impl Jobs {
             state,
             task: None,
             stopping: false,
+            tour_progress: progress,
         });
         Ok(())
     }
@@ -204,6 +207,10 @@ impl Jobs {
             let last = e.log.ring.lines.iter().rev().find(|l| l.stream != "system").map(|l| l.text.as_str());
             (e.id, e.spec.label, e.started, last)
         })
+    }
+
+    pub(crate) fn tour_progress(&self, id: u64) -> Option<f32> {
+        self.entries.iter().find(|job| job.id == id)?.tour_progress
     }
 
     pub fn list(&self) -> Value {
@@ -296,6 +303,9 @@ impl App {
     /// Start job `id` again, with what it was started with.
     pub fn job_again(&mut self, id: u64) -> Result<u64, String> {
         let entry = self.jobs.entries.iter().find(|e| e.id == id).ok_or_else(|| format!("unknown job {id}"))?;
+        if entry.params["stand_in"] == true {
+            return Err("The job is a stand-in".into());
+        }
         let (key, params) = (entry.spec.key, entry.params.clone());
         self.start_job(key, &params)
     }
@@ -413,6 +423,7 @@ impl App {
             state,
             task,
             stopping: false,
+            tour_progress: None,
         });
         Ok(id)
     }

@@ -354,6 +354,15 @@ impl Changes {
         if let Some(ask) = ask {
             self.answer(cx, ask);
         }
+        if let Some((change, name)) = cx.app.dialogs.tour_move.take() {
+            match Move::save(cx.app, &change) {
+                Ok(mut moving) => {
+                    moving.new_name(name);
+                    self.moving = Some(moving);
+                }
+                Err(why) => cx.app.error(why),
+            }
+        }
         Move::ask(&mut self.moving, cx.ui, cx.app);
     }
 

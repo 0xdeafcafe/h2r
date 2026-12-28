@@ -422,6 +422,7 @@ pub struct Extract {
     last_root: Option<PathBuf>,
     /// An API run asked to open Written after the tag list changes maps.
     pub show_written: Option<Vec<TagId>>,
+    pub selected_output: Option<PathBuf>,
     /// The page's name lists as typed (comma-separated; empty is all):
     /// variants, regions, permutations and clips, parsed into
     /// [`Options`] by [`names`].
@@ -432,6 +433,7 @@ pub struct Extract {
 
 impl Extract {
     pub(crate) fn remember_run(&mut self, out: PathBuf, rows: Vec<Written>) {
+        self.selected_output = None;
         self.last_root = Some(out);
         self.last = rows;
     }
@@ -639,6 +641,7 @@ impl App {
             return Err(why);
         }
         let n = queue.len();
+        self.extract.selected_output = None;
         self.extract.last.clear();
         self.extract.last_root = None;
         self.extract.note = None;

@@ -62,6 +62,8 @@ pub struct Dialogs {
     /// Sample Console replies and completion names, for isolated tours only.
     pub(crate) game_stand_in: bool,
     pub new_map: Option<NewMapForm>,
+    pub(crate) tour_move: Option<(super::package_journal::ChangeRef, Option<String>)>,
+    pub(crate) tour_home_query: Option<String>,
     pub(crate) level_draft: Option<NewMapForm>,
     pub(crate) tag_draft: Option<super::assets::NewTagDraft>,
     /// The build running was asked for by the dialog (or File > New):

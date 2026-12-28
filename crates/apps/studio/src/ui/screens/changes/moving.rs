@@ -83,6 +83,15 @@ impl Move {
         Ok(dialog)
     }
 
+    pub(super) fn new_name(&mut self, name: Option<String>) {
+        if let Some(name) = name {
+            self.picker.selected = None;
+            self.picker.creating = true;
+            self.picker.focus = true;
+            self.picker.new_name = name;
+        }
+    }
+
     fn count(&self) -> usize {
         match &self.what {
             What::Rows(rows) => rows.len(),

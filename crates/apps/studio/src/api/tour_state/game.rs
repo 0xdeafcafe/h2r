@@ -18,6 +18,28 @@ const DRIVE_START: u64 = TICK - (DRIVE_SPEED.len() as u64 - 1) * TICKS_PER_SECON
 const SELECTED: &str = "vehicle.8";
 const PLAYER_NAMES: [&str; 5] = ["Spartan (stand-in)", "Rook", "Kite", "Anvil", "Flint"];
 
+pub(super) fn roster() -> crate::play::roster::Roster {
+    use crate::play::roster::{Bot, Roster};
+    let mut roster = Roster::default();
+    roster.bots = Some(PLAYER_NAMES.iter().skip(1).enumerate().map(|(i, name)| Bot {
+        handle: i as u32 + 1,
+        name: (*name).into(),
+        skill: "Normal".into(),
+        player: Some(format!("player.{}", i + 1)),
+    }).collect());
+    roster
+}
+
+#[cfg(test)]
+#[test]
+fn the_playing_roster_matches_the_sampled_players() {
+    let roster = roster();
+    let bots = roster.bots.as_deref().unwrap();
+    let players = sample(None, true, None).players;
+    assert_eq!(bots.iter().map(|bot| bot.name.as_str()).collect::<Vec<_>>(),
+        players.iter().skip(1).map(|p| p.name.as_str()).collect::<Vec<_>>());
+}
+
 pub(super) fn sample(
     placement: Option<live_mirror::Sample>,
     playing: bool,
@@ -196,6 +218,15 @@ fn drive_reading(tick: u64) -> (u64, u64, f64, f32) {
     )
 }
 
+fn drive_telemetry() -> try_it::DriveTelemetry {
+    try_it::DriveTelemetry {
+        rpm: 3_280,
+        gear: 3,
+        steering_degrees: -12,
+        wheels_down: [true; 4],
+    }
+}
+
 pub(crate) fn advance_drive(app: &mut App) -> bool {
     if !super::driving() {
         return false;
@@ -251,6 +282,7 @@ impl Readings {
             trial.seats = vec!["Driver".into(), "Passenger".into(), "Gunner".into()];
             trial.seat = Some("Driver".into());
             trial.speed = Some(drive_reading(DRIVE_START));
+            trial.drive = Some(drive_telemetry());
             trial.vitality = Some([0.86, 0.0]);
         }
         old
@@ -336,6 +368,14 @@ pub(crate) fn selected_object(app: &App) -> Option<u32> {
             .iter()
             .any(|o| o.id == OBJECT))
     .then_some(OBJECT)
+}
+
+#[cfg(test)]
+#[test]
+fn drive_telemetry_reports_the_range_pose() {
+    let reading = drive_telemetry();
+    assert_eq!((reading.gear, reading.steering_degrees), (3, -12));
+    assert!(reading.wheels_down.into_iter().all(|down| down));
 }
 
 #[cfg(test)]

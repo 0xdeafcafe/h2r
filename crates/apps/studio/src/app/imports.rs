@@ -769,6 +769,14 @@ impl App {
 
     pub fn show_import_log(&mut self, game: StoreGame) {
         let map = self.imports.picked.clone();
+        if let Some(tour) = &self.games.tour {
+            let lines = tour.log.as_ref().filter(|(of, _)| *of == game)
+                .into_iter().flat_map(|(_, lines)| lines)
+                .filter(|line| map.is_none() || line.level == map)
+                .map(|line| line.words.clone()).collect();
+            self.imports.log = Some(ImportLog { game, map, path: None, lines });
+            return;
+        }
         let (path, lines) = match self.imports_log_text(game) {
             Ok((path, text)) => (Some(path), log_lines(&text, map.as_deref(), LOG_LINES)),
             Err(why) => (None, vec![why]),

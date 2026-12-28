@@ -206,6 +206,14 @@ impl ContinuePlan {
 
 
 impl App {
+    /// Replace the recovery offer during an isolated drawing capture.
+    pub(crate) fn tour_home_session(&mut self, snapshot: Value, interrupted: bool) -> (Option<HeldSession>, Option<SafeStart>) {
+        let held = HeldSession { snapshot, continuing: false, failed: None };
+        let session = self.frame.held_session.replace(held);
+        let offer = std::mem::replace(&mut self.frame.safe_start, interrupted.then_some(SafeStart { held: true }));
+        (session, offer)
+    }
+
     /// The source, level and chain, as a restart keeps them.
     pub fn restore_snapshot(&self) -> Value {
         let links: Vec<Value> = self

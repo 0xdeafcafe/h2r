@@ -41,7 +41,15 @@ pub(crate) struct Goes {
 /// Said where nothing can follow a device.
 const NOBODY: &str = "ick can't reach devices here";
 
+/// A computer and setup readings supplied by an isolated tour.
+pub(crate) struct TourDevices {
+    pub computer: &'static str,
+    pub setup_team: Option<&'static str>,
+    pub setup_log: &'static [(&'static str, &'static str)],
+}
+
 pub struct Hub {
+    pub(crate) tour: Option<TourDevices>,
     pub board: Board,
     machine: Option<Box<dyn Machine>>,
     goes: Kept<Goes>,
@@ -64,7 +72,7 @@ pub struct Hub {
 
 impl Default for Hub {
     fn default() -> Self {
-        Self { board: Board::default(), machine: None, goes: Kept::named("play-on.json"), sends: Kept::named("device-sends.json"), picked: None, adds: false, performance: None, inspect: None, looked: None, mission: None }
+        Self { tour: None, board: Board::default(), machine: None, goes: Kept::named("play-on.json"), sends: Kept::named("device-sends.json"), picked: None, adds: false, performance: None, inspect: None, looked: None, mission: None }
     }
 }
 

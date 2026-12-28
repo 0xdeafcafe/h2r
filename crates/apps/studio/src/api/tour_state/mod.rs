@@ -10,8 +10,10 @@ mod rig;
 mod assistant;
 mod captures;
 mod devices;
+mod dialogs;
 mod game;
 mod games;
+mod home;
 mod jobs;
 mod pictures;
 mod vr;
@@ -34,6 +36,12 @@ use crate::{
 
 pub(super) const METHOD: &str = "tour.stand_in";
 pub(crate) use game::{advance_drive, selected_object};
+
+pub(crate) fn playing_roster() -> Option<crate::play::roster::Roster> {
+    (CAPTURE.get().game == Game::Playing).then(game::roster)
+}
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) use jobs::history_pictures;
 
 #[derive(Clone, Copy, Default, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "kebab-case")]
@@ -84,20 +92,37 @@ enum Upscale {
     Building,
 }
 
+#[derive(Clone, Copy, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+enum Memory {
+    Process,
+    DataArrays,
+    OnTheGpu,
+}
+
 #[derive(Default, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 struct Request {
     game: Option<Game>,
+    memory: Option<Memory>,
+    drive_frame: Option<PathBuf>,
     devices: Option<Devices>,
     buttons: Option<bool>,
     history: Option<History>,
+    dialog: Option<dialogs::Dialog>,
+    home_query: Option<String>,
+    home_session: Option<home::Session>,
+    home_disc: Option<home::Disc>,
     dirty: Option<Dirty>,
     assistant: Option<Assistant>,
+    assistant_scene: bool,
     upscale: Option<Upscale>,
     profiler: Option<bool>,
     jobs: Option<bool>,
+    job_state: Option<jobs::JobState>,
     training: Option<bool>,
     extract: Option<bool>,
+    extract_file: Option<String>,
     captures: Option<bool>,
     catalogue: Option<games::Catalogue>,
     vr: Option<vr::Vr>,
@@ -111,16 +136,25 @@ impl Request {
             .map_err(|why| err(code::INVALID_PARAMS, format!("{METHOD}: {why}")))?;
         if request.clear
             && (request.game.is_some()
+                || request.memory.is_some()
+                || request.drive_frame.is_some()
                 || request.devices.is_some()
                 || request.buttons.is_some()
                 || request.history.is_some()
+                || request.dialog.is_some()
+                || request.home_query.is_some()
+                || request.home_session.is_some()
+                || request.home_disc.is_some()
                 || request.dirty.is_some()
                 || request.assistant.is_some()
+                || request.assistant_scene
                 || request.upscale.is_some()
                 || request.profiler.is_some()
                 || request.jobs.is_some()
+                || request.job_state.is_some()
                 || request.training.is_some()
                 || request.extract.is_some()
+                || request.extract_file.is_some()
                 || request.captures.is_some()
                 || request.vr.is_some()
                 || request.catalogue.is_some()
@@ -131,6 +165,21 @@ impl Request {
                 "clear takes no other fixture choices",
             ));
         }
+        if request.drive_frame.is_some() && request.game != Some(Game::Drive) {
+            return Err(err(code::INVALID_PARAMS, "drive_frame needs game: drive"));
+        }
+        if request.assistant_scene && !matches!(request.assistant, Some(Assistant::Conversation)) {
+            return Err(err(code::INVALID_PARAMS, "assistant_scene needs assistant: conversation"));
+        }
+        if request.job_state.is_some() && request.jobs != Some(true) {
+            return Err(err(code::INVALID_PARAMS, "job_state needs jobs: true"));
+        }
+        if request.extract_file.is_some() && request.extract != Some(true) {
+            return Err(err(code::INVALID_PARAMS, "extract_file needs extract: true"));
+        }
+        if request.home_query.as_ref().is_some_and(|query| query.len() > 4096 || query.chars().any(char::is_control)) {
+            return Err(err(code::INVALID_PARAMS, "home_query takes one line of at most 4096 bytes"));
+        }
         Ok(request)
     }
 }
@@ -138,6 +187,11 @@ impl Request {
 #[derive(Clone, Copy, Default)]
 pub(super) struct Pose {
     game: Game,
+    memory: Option<Memory>,
+    history: bool,
+    baking: bool,
+    home_session: Option<home::Session>,
+    home_disc: Option<home::Disc>,
     upscale: bool,
     profiler: bool,
     vr: bool,
@@ -151,15 +205,16 @@ pub(super) struct StandIns {
     /// The package made by this provider. Never take over an existing entry.
     history: Option<PathBuf>,
     assistant: Option<(crate::assistant::Settings, crate::assistant::connect::Links)>,
-    chat: Option<crate::assistant::Assistant>,
+    chat: Option<(crate::assistant::Assistant, tempfile::TempDir)>,
     upscale: Option<crate::upscale::Job>,
     profiler: Option<crate::app::profiler::Profiler>,
     activity: Option<(crate::app::jobs::Jobs, tempfile::TempDir)>,
     training: Option<(Box<crate::app::training::Training>, tempfile::TempDir)>,
     extract: Option<crate::app::extract::Extract>,
     captures: Option<crate::app::films::Films>,
-    vr: Option<Box<crate::app::vr_desk::VrDesk>>,
+    vr: Option<(Box<crate::app::vr_desk::VrDesk>, tempfile::TempDir)>,
     picture: Option<pictures::Saved>,
+    dialog: Option<dialogs::Dialog>,
 }
 
 impl StandIns {
@@ -177,11 +232,15 @@ impl StandIns {
             captures: None,
             vr: None,
             picture: None,
+            dialog: None,
         }
     }
 
     fn set(&mut self, app: &mut App, request: Request) -> Reply {
         if request.clear {
+            dialogs::clear(app, self.dialog.take());
+            app.dialogs.tour_home_query = None;
+            app.pairing.tour_drive_frame = None;
             jobs::remove_history(app, &mut self.history)?;
             devices::apply(app, Devices::None);
             devices::buttons(app, false)?;
@@ -228,8 +287,8 @@ impl StandIns {
                     Assistant::Conversation => {
                         if self.chat.is_none() {
                             self.restore_assistant(app);
-                            let fixture = assistant::conversation(app);
-                            self.chat = Some(std::mem::replace(&mut app.assistant, fixture));
+                            let (fixture, files) = assistant::conversation(app, request.assistant_scene).map_err(failed)?;
+                            self.chat = Some((std::mem::replace(&mut app.assistant, fixture), files));
                         }
                     }
                 }
@@ -241,9 +300,30 @@ impl StandIns {
                 }
             }
             self.set_jobs(app, &request)?;
+            if let Some(query) = request.home_query {
+                app.dialogs.tour_home_query = Some(query);
+            }
+            if let Some(dialog) = request.dialog {
+                dialogs::clear(app, self.dialog.take());
+                dialogs::show(app, dialog)?;
+                self.dialog = Some(dialog);
+            }
             let mut pose = self.pose.get();
             if let Some(game) = request.game {
+                app.pairing.tour_drive_frame = request.drive_frame.as_deref()
+                    .map(|path| captures::drive_frame(&app.data_root(), path)).transpose()?;
                 pose.game = game;
+            }
+            if request.memory.is_some() {
+                pose.memory = request.memory;
+            }
+            pose.history = self.history.is_some();
+            pose.baking = matches!(self.dialog, Some(dialogs::Dialog::Baking));
+            if let Some(disc) = request.home_disc {
+                pose.home_disc = Some(disc);
+            }
+            if let Some(session) = request.home_session {
+                pose.home_session = Some(session);
             }
             pose.upscale = self.upscale.is_some();
             pose.profiler = self.profiler.is_some();
@@ -257,9 +337,11 @@ impl StandIns {
 
     fn set_jobs(&mut self, app: &mut App, request: &Request) -> Result<(), agent_proto::RpcError> {
         if let Some(on) = request.jobs {
-            if on && self.activity.is_none() {
-                let (fixture, logs) = jobs::activity(&app.data_root()).map_err(failed)?;
-                self.activity = Some((std::mem::replace(&mut app.jobs, fixture), logs));
+            if on {
+                let (fixture, logs) = jobs::activity(&app.data_root(), request.job_state).map_err(failed)?;
+                let previous = std::mem::replace(&mut app.jobs, fixture);
+                let original = self.activity.take().map_or(previous, |(jobs, _files)| jobs);
+                self.activity = Some((original, logs));
             } else if !on && let Some((previous, _logs)) = self.activity.take() {
                 app.jobs = previous;
             }
@@ -280,10 +362,13 @@ impl StandIns {
         }
         if let Some(on) = request.extract {
             if on && self.extract.is_none() {
-                let fixture = jobs::extract(app);
+                let mut fixture = jobs::extract(app);
+                jobs::pick_output(&mut fixture, request.extract_file.as_deref())?;
                 self.extract = Some(std::mem::replace(&mut app.extract, fixture));
             } else if !on && let Some(previous) = self.extract.take() {
                 app.extract = previous;
+            } else if on {
+                jobs::pick_output(&mut app.extract, request.extract_file.as_deref())?;
             }
         }
         if let Some(picture) = request.picture {
@@ -294,12 +379,14 @@ impl StandIns {
         }
         if let Some(view) = request.vr {
             if matches!(view, vr::Vr::None) {
-                if let Some(previous) = self.vr.take() {
+                if let Some((previous, _files)) = self.vr.take() {
                     app.vr_desk = previous;
                 }
             } else {
-                let previous = std::mem::replace(&mut app.vr_desk, Box::new(vr::desk(view)?));
-                self.vr.get_or_insert(previous);
+                let (fixture, files) = vr::desk(view, &app.data_root())?;
+                let previous = std::mem::replace(&mut app.vr_desk, Box::new(fixture));
+                let original = self.vr.take().map_or(previous, |(desk, _files)| desk);
+                self.vr = Some((original, files));
             }
         }
         if let Some(on) = request.captures {
@@ -357,7 +444,7 @@ impl StandIns {
     }
 
     fn restore_chat(&mut self, app: &mut App) {
-        if let Some(chat) = self.chat.take() {
+        if let Some((chat, _files)) = self.chat.take() {
             app.assistant = chat;
         }
     }
@@ -382,7 +469,7 @@ impl Provider for StandIns {
         vec![def(
             METHOD,
             "Select stand-in data for isolated headless captures. Choices supply the pages’ ordinary device, game, recording, job, catalogue, picture and conversation state. Dirty makes one unsaved edit in the isolated level. Clear removes the stand-ins.",
-            r#"{"game?":"none|running|playing|drive","devices?":"none|list|setup|debug|installing","buttons?":"boolean","history?":"none|entries","dirty?":"world","assistant?":"none|settings|conversation","upscale?":"none|building","profiler?":"boolean","jobs?":"boolean","training?":"boolean","extract?":"boolean","captures?":"boolean","vr?":"none|hold|comfort","catalogue?":"none|converting|failed|states","picture?":"none|file|paint|empty|upscale|draft|running|results","clear?":"boolean"}"#,
+            r#"{"game?":"none|running|playing|drive","memory?":"process|data-arrays|on-the-gpu","drive_frame?":"PNG inside the isolated data root","devices?":"none|list|setup|debug|installing","buttons?":"boolean","history?":"none|entries","dialog?":"move|move-new|close-unsaved|duplicate-package|baking","home_query?":"string","home_session?":"interrupted|missing-disc","home_disc?":"reading|refused","dirty?":"world","assistant?":"none|settings|conversation","assistant_scene?":"boolean","upscale?":"none|building","profiler?":"boolean","jobs?":"boolean","job_state?":"running|failed|overflow","training?":"boolean","extract?":"boolean","extract_file?":"written file name","captures?":"boolean","vr?":"none|hold|comfort","catalogue?":"none|converting|compact|failed|states|new|done|unread|gone|no-room|older","picture?":"none|file|paint|empty|upscale|draft|running|results","clear?":"boolean"}"#,
             r#"{"stand_in":"boolean","game":"none|running|playing|drive"}"#,
             r#"{"game":"running"}"#,
         ), rig::METHOD]
@@ -441,7 +528,7 @@ fn dirty_world(app: &mut App) -> Result<(), agent_proto::RpcError> {
 }
 
 thread_local! {
-    static CAPTURE: Cell<Pose> = const { Cell::new(Pose { game: Game::None, upscale: false, profiler: false, vr: false, making: false, film: false }) };
+    static CAPTURE: Cell<Pose> = const { Cell::new(Pose { game: Game::None, memory: None, history: false, baking: false, home_session: None, home_disc: None, upscale: false, profiler: false, vr: false, making: false, film: false }) };
 }
 
 struct Restore(Pose);
@@ -461,6 +548,19 @@ pub(super) fn expected_activity(reason: &str) -> bool {
         || (pose.making && reason == "maker-picture")
 }
 
+pub(crate) fn home_reading() -> bool {
+    matches!(CAPTURE.get().home_disc, Some(home::Disc::Reading))
+}
+
+pub(crate) fn baking() -> bool {
+    CAPTURE.get().baking
+}
+
+pub(crate) fn home_disc_refusal() -> Option<(&'static str, &'static str)> {
+    matches!(CAPTURE.get().home_disc, Some(home::Disc::Refused))
+        .then_some(("Downloads/holiday.iso", "It opened, but there are no maps in it"))
+}
+
 pub(crate) fn vr_readings() -> bool {
     CAPTURE.get().vr
 }
@@ -471,6 +571,14 @@ pub(crate) fn profiler_readings() -> bool {
 
 fn driving() -> bool {
     CAPTURE.get().game == Game::Drive
+}
+
+pub(crate) fn memory_tab() -> Option<usize> {
+    CAPTURE.get().memory.map(|view| match view {
+        Memory::Process => 0,
+        Memory::DataArrays => 1,
+        Memory::OnTheGpu => 2,
+    })
 }
 
 pub(crate) fn game_readings() -> bool {
@@ -501,7 +609,12 @@ pub(super) fn capture(pose: Pose, app: &mut App, draw: impl FnOnce(&mut App) -> 
     let game = pose.game;
     let frame = if pose.film || matches!(game, Game::Drive | Game::Playing) {
         let tick = if pose.film { 135 * 30 } else { game::TICK };
-        Some(captures::picture(&app.data_root(), tick).map_err(failed)?)
+        let picture = if game == Game::Drive && !pose.film {
+            app.pairing.tour_drive_frame.as_ref()
+        } else {
+            None
+        };
+        Some(captures::picture(&app.data_root(), tick, picture).map_err(failed)?)
     } else {
         None
     };
@@ -527,7 +640,22 @@ pub(super) fn capture(pose: Pose, app: &mut App, draw: impl FnOnce(&mut App) -> 
     if game == Game::Playing {
         app.pairing.play_state = PlayState::Playing;
     }
+    let baking = pose.baking.then(|| std::mem::replace(&mut app.light_bake.queue, dialogs::bake_queue()));
+    let extraction = home_reading().then(|| {
+        let reading = crate::app::workspace::Workspace::tour_reading(app.data_root());
+        std::mem::replace(&mut app.workspace, reading)
+    });
+    let home = pose.home_session.map(|session| home::show(app, session));
     let result = draw(app);
+    if let Some(queue) = baking {
+        app.light_bake.queue = queue;
+    }
+    if let Some(workspace) = extraction {
+        app.workspace = workspace;
+    }
+    if let Some((held, safe)) = home {
+        (app.frame.held_session, app.frame.safe_start) = (held, safe);
+    }
     if let Some((previous, _writer, _dir)) = frame {
         app.pairing.picture = previous;
     }
@@ -554,6 +682,28 @@ pub(super) fn capture(pose: Pose, app: &mut App, draw: impl FnOnce(&mut App) -> 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn memory_tab_is_scoped_to_the_capture() {
+        let request = Request::parse(&json!({"memory":"data-arrays"})).unwrap();
+        assert_eq!(memory_tab(), None);
+        let scoped = Restore(CAPTURE.replace(Pose { memory: request.memory, ..Pose::default() }));
+        assert_eq!(memory_tab(), Some(1));
+        drop(scoped);
+        assert_eq!(memory_tab(), None);
+        assert!(Request::parse(&json!({"memory":"unknown"})).is_err());
+    }
+
+    #[test]
+    fn home_search_rejects_multiline_text_and_keeps_the_accepted_query() {
+        let mut app = App::new();
+        let mut api = super::super::Api::isolated();
+        api.call(&mut app, METHOD, json!({"home_query":"gulch"})).unwrap();
+        assert_eq!(app.dialogs.tour_home_query.as_deref(), Some("gulch"));
+        let error = api.call(&mut app, METHOD, json!({"home_query":"first\nsecond"})).unwrap_err();
+        assert_eq!(error.code, code::INVALID_PARAMS);
+        assert_eq!(app.dialogs.tour_home_query.as_deref(), Some("gulch"));
+    }
 
     #[test]
     fn tour_stand_in_rejects_mixed_clear() {
@@ -632,6 +782,15 @@ mod tests {
             .unwrap_err();
         assert_eq!(denied.code, code::REFUSED);
         assert!(app.devices.board.devices.is_empty());
+        for fields in [
+            json!({"game":"running","memory":"data-arrays"}),
+            json!({"extract":true,"extract_file":"warthog.glb"}),
+            json!({"dialog":"close-unsaved","home_query":"gulch"}),
+            json!({"jobs":true,"job_state":"running","catalogue":"no-room"}),
+            json!({"picture":"draft","vr":"hold"}),
+        ] {
+            assert_eq!(window.call(&mut app, METHOD, fields).unwrap_err().code, code::REFUSED);
+        }
 
         assert!(
             !super::super::Api::new()

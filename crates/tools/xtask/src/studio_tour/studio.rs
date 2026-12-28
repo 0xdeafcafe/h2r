@@ -175,6 +175,10 @@ impl Studio {
         })
     }
 
+    pub(super) fn drive_frame(&self) -> PathBuf {
+        self.scratch.path().join("d").join("tour-drive-frame.png")
+    }
+
     pub(super) fn disc_dir(&self) -> Option<&str> {
         self.disc.parent()?.to_str()
     }

@@ -4,6 +4,7 @@ use std::collections::VecDeque;
 
 use dear_imgui_rs::Ui;
 
+use crate::play::try_it::DriveTelemetry;
 use crate::ui::kit::{bar, icon, menu, pane};
 use crate::ui::kit::button::Tool;
 use crate::ui::kit::feedback::{self, Level};
@@ -30,6 +31,22 @@ pub(super) fn kmh(speed: f32) -> f32 {
     speed * 3.048 * 3.6
 }
 
+/// What the vehicle says beside its speed.
+fn told(telemetry: DriveTelemetry) -> [(&'static str, String); 3] {
+    let degrees = telemetry.steering_degrees;
+    let turn = match degrees.cmp(&0) {
+        std::cmp::Ordering::Less => format!("{}° left", degrees.unsigned_abs()),
+        std::cmp::Ordering::Greater => format!("{degrees}° right"),
+        std::cmp::Ordering::Equal => "Straight".into(),
+    };
+    let down = telemetry.wheels_down.into_iter().filter(|down| *down).count();
+    [
+        ("Engine", format!("{} rpm", telemetry.rpm)),
+        ("Steering", turn),
+        ("Wheels down", format!("{down} of {}", telemetry.wheels_down.len())),
+    ]
+}
+
 impl Trace {
     pub(super) fn push(&mut self, thing: &str, (epoch, tick, rate, speed): (u64, u64, f64, f32)) {
         if self.subject.as_ref().is_none_or(|(e, id)| *e != epoch || id != thing)
@@ -43,7 +60,7 @@ impl Trace {
         self.points.push_back((tick, speed));
     }
 
-    pub(super) fn draw(&mut self, ui: &Ui, area: Area, fresh: bool) {
+    pub(super) fn draw(&mut self, ui: &Ui, area: Area, fresh: bool, telemetry: Option<DriveTelemetry>) {
         let mut dock = Dock::new(ui, area);
         dock.top(size::PANE_TITLE, |title| {
             let _ = pane::Title {
@@ -89,6 +106,11 @@ impl Trace {
             self.frozen = if paused { None } else { Some((self.points.iter().copied().collect(), self.points.len().saturating_sub(1))) };
         }
         dock.top(size::DRIVE_GRAPH, |graph| self.graph(ui, graph, fresh));
+        for (i, (name, value)) in telemetry.map(told).into_iter().flatten().enumerate() {
+            dock.top(size::row(), |line| {
+                Row::new(&format!("trial-reading-{i}"), name).list().note(&value).show_width(ui, line.width());
+            });
+        }
     }
 
     fn graph(&mut self, ui: &Ui, area: Area, fresh: bool) {

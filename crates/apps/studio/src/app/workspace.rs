@@ -104,6 +104,29 @@ impl Workspace {
         out
     }
 
+    /// An isolated tour can show a completed portion of the disc read.
+    pub(crate) fn tour_reading(root: PathBuf) -> Self {
+        Self {
+            job: Some(Job {
+                disc: root.join("tour-stand-in/halo2.iso"),
+                mappack: None,
+                root,
+                shared: Arc::new(Mutex::new(Shared {
+                    total: 27,
+                    done: 11,
+                    last: Some("Old Mombasa".into()),
+                    ..Shared::default()
+                })),
+                cancelled: Arc::new(AtomicBool::new(false)),
+            }),
+            ..Self::default()
+        }
+    }
+
+    pub(crate) fn extraction_disc(&self) -> Option<&Path> {
+        self.job.as_ref().map(|job| job.disc.as_path())
+    }
+
     /// The bar the status line shows while an extraction runs: how far
     /// along, and the line of the map it last finished.
     pub fn progress(&self) -> Option<(f32, String)> {

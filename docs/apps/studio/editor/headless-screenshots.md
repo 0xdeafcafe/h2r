@@ -166,12 +166,14 @@ Use the Studio containing the paint capture API and its matching
 
 A page recipe's ID is its file stem in the drawings directory. Pages
 use a 1440 × 900 point viewport. A contact sheet supplies individual
-recipes with a `drawing` stem and `reference.crop`. The crop names a
-CSS `selector`, a zero-based `index`, and an optional browser
-`viewport`. A `studio_window` selects the corresponding native window
-by exact name or unique substring. The cropped pictures keep their
-point scale on a common canvas. `reference` also gives the theme,
-known structural gaps, and `no_disc` for an empty first-run state.
+recipes with a `drawing` stem and `reference.crop`. Write a rectangle
+as `[x,y,width,height]` in drawing points, or name a CSS `selector`,
+zero-based `index`, and optional browser `viewport`. Set
+`reference.studio_window` to crop the native frame to an exact window name
+or a unique substring. Selector crops also accept `studio_window` inside
+the crop object. The cropped pictures keep their point scale on a common canvas. `reference` also gives the theme,
+known structural gaps, `no_disc` for an empty first-run state, and
+`skip_example` to open the local disc without making the Canyon night project.
 
 A recipe can declare `reference.omissions` for a held drag or a second
 popup. Each omission names the transient state and the reason it is
@@ -182,7 +184,8 @@ checks still apply, and the omission appears in the page report.
 
 The ordered calls open the pictured tools and documents and select
 real objects on the local disc. `$disc_dir` names the supplied disc's
-parent folder. `$example_picture` names the painted source saved by
+parent folder. `$tour_drive_frame` names a private PNG for the Warthog
+model render that feeds the Drive grid. `$example_picture` names the painted source saved by
 the example. The tour's `tour.select_placement` action
 uses the scenario API to resolve a name or the nearest named example of
 the same object kind. Capture poses locate named panes, rows and bands.

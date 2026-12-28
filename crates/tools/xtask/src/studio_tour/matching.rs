@@ -436,8 +436,8 @@ pub fn run(root: &Path, args: &[String]) -> Result<i32> {
         );
 
         if page.not_comparable.is_empty() {
-            if let Some(reference) = references.get(&(record.id, record.theme)) {
-                let job = &jobs[reference.job];
+            if let Some(drawing) = references.get(&(record.id, record.theme)) {
+                let job = &jobs[drawing.job];
                 page.notes.push(format!(
                     "Source: {}",
                     job.drawing.file_name().unwrap().to_string_lossy()
@@ -458,7 +458,8 @@ pub fn run(root: &Path, args: &[String]) -> Result<i32> {
                                 );
                                 let region = job
                                     .crop
-                                    .and_then(|crop| crop.studio_window.as_deref())
+                                    .and_then(DrawingCrop::studio_window)
+                                    .or(reference.studio_window.as_deref())
                                     .map(|anchor| {
                                         crop::window(&record.windows, anchor, record.size)
                                     })

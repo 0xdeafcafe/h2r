@@ -566,6 +566,7 @@ pub struct Bridge {
     pub mirror: Option<Arc<super::stream::Stream>>,
     /// The paired game's picture for the Game panel (`play::picture`).
     pub picture: Option<super::picture::Picture>,
+    pub(crate) tour_drive_frame: Option<crate::app::map_pack::Picture>,
     /// The own game's camera (`game.camera`, `play::camera`).
     pub view: super::camera::Sync,
     /// The editor camera's own connection to the game (`play::camera_link`).
@@ -700,6 +701,7 @@ impl Default for Bridge {
             leaving: false,
             mirror: None,
             picture: None,
+            tour_drive_frame: None,
             view: Default::default(),
             live_camera: Default::default(),
             live_link: Default::default(),

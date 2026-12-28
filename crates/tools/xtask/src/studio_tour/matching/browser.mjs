@@ -555,7 +555,10 @@ async function takeDrawing(browser, { drawing, png, measure: output, size, theme
   try {
     const { sessionId } = await browser.send("Target.attachToTarget", { targetId, flatten: true });
     const send = (method, params) => browser.send(method, params, sessionId);
-    const [width, height] = crop?.viewport ?? size;
+    const points = Array.isArray(crop) ? crop : null;
+    const [width, height] = points
+      ? [Math.max(1440, size[0], points[0] + points[2]), Math.max(900, size[1], points[1] + points[3])]
+      : crop?.viewport ?? size;
     await send("Page.enable");
     await send("Page.setLifecycleEventsEnabled", { enabled: true });
     await send("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 2, mobile: false });
@@ -609,20 +612,25 @@ async function takeDrawing(browser, { drawing, png, measure: output, size, theme
     let viewport = [0, 0, width, height];
     let clip;
     if (crop) {
-      const bounds = await send("Runtime.evaluate", {
-        expression: `(() => {
-          const element = document.querySelectorAll(${JSON.stringify(crop.selector)})[${crop.index}];
-          if (!element) throw new Error("Missing drawing crop element");
-          const r = element.getBoundingClientRect();
-          return [Math.floor(r.left), Math.floor(r.top), Math.ceil(r.right), Math.ceil(r.bottom)];
-        })()`,
-        returnByValue: true,
-      });
-      if (bounds.exceptionDetails) throw new Error(bounds.result.description ?? "Could not locate crop");
-      viewport = bounds.result.value;
+      if (points) {
+        const [x, y, w, h] = points;
+        viewport = [x, y, x + w, y + h];
+      } else {
+        const bounds = await send("Runtime.evaluate", {
+          expression: `(() => {
+            const element = document.querySelectorAll(${JSON.stringify(crop.selector)})[${crop.index}];
+            if (!element) throw new Error("Missing drawing crop element");
+            const r = element.getBoundingClientRect();
+            return [Math.floor(r.left), Math.floor(r.top), Math.ceil(r.right), Math.ceil(r.bottom)];
+          })()`,
+          returnByValue: true,
+        });
+        if (bounds.exceptionDetails) throw new Error(bounds.result.description ?? "Could not locate crop");
+        viewport = bounds.result.value;
+      }
       const [x, y, right, bottom] = viewport;
       if (x < 0 || y < 0 || right <= x || bottom <= y || right - x > 4096 || bottom - y > 4096) {
-        throw new Error(`Invalid crop bounds for ${crop.selector}[${crop.index}]`);
+        throw new Error(`Invalid crop bounds ${viewport.join(", ")}`);
       }
       clip = { x, y, width: right - x, height: bottom - y, scale: 1 };
     }

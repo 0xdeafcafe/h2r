@@ -116,7 +116,7 @@ impl Picture {
             return Some(Shown { texture, part: [[0.0; 2], [1.0; 2]], aspect: f.width as f32 / f.height.max(1) as f32, words });
         }
         let of: &[&str] = if see == See::Wide { &["wide"] } else { &["eyes", "left"] };
-        let shot = play.play.vr.shot.as_ref().filter(|s| of.contains(&s.view.as_str()))?;
+        let shot = cx.app.vr_desk.tour_eye.as_ref().or(play.play.vr.shot.as_ref()).filter(|s| of.contains(&s.view.as_str()))?;
         let texture = play.game_view.vr_shot(shot, cx.gpu)?;
         let part = crop(&shot.view, see, near);
         let [[left, top], [right, bottom]] = part;
@@ -132,7 +132,7 @@ impl Picture {
     }
 
     pub(super) fn draw(&mut self, cx: &mut Cx<'_, '_>) {
-        if !cx.studio.play.play.displayed_link(cx.app).paired {
+        if cx.app.vr_desk.tour_eye.is_none() && !cx.studio.play.play.displayed_link(cx.app).paired {
             return idle(cx);
         }
         let see = cx.app.vr_desk.see;
@@ -159,14 +159,15 @@ impl Picture {
         // the first frame of the subscription owned by play::vr_editor.
         let play = &cx.studio.play.play;
         let stream = &play.editor.stream;
-        let ready = play.can_stream_eyes() && play.vr.on() && stream.active() && stream.frames > 0;
+        let stand_in = cx.app.vr_desk.tour_eye.is_some();
+        let ready = stand_in || (play.can_stream_eyes() && play.vr.on() && stream.active() && stream.frames > 0);
         let shown = if ready { Self::shown(cx, See::Eye, self.fit_near) } else { None };
         let play = &cx.studio.play.play;
         let connected = play.vr.status.as_ref().is_some_and(|s| s.perf.transport.route.is_some() && s.pose_held);
-        let title = if shown.is_some() { source(play.bench.source, connected) } else { "Left eye · Headset" };
+        let title = if stand_in { "Left eye · Stand-in" } else if shown.is_some() { source(play.bench.source, connected) } else { "Left eye · Headset" };
         let ui = cx.ui;
         let area = Area::here(ui, cx.room);
-        if !play.is_paired() {
+        if !stand_in && !play.is_paired() {
             return idle(cx);
         }
         let Some(mut shown) = shown else { return Self::waiting(cx, See::Eye) };

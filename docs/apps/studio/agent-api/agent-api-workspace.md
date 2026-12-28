@@ -852,20 +852,29 @@ The method reports `stand_in: true` and the selected game state.
 
 | Field | Values | Fixture |
 | --- | --- | --- |
-| `game` | `none`, `running`, `playing`, `drive` | Running supplies a session, player, object table, selected Warthog, memory and render passes. Playing adds four bots to the sample and two game edit receipts. Drive supplies a speed trace and body vitality to the open Drive trial. |
-| `devices` | `none`, `list`, `setup`, `debug`, `installing` | Feeds the Devices board with an Apple TV, a phone, a headset and an Xbox. The TV can be playing or paused with storage, timings, log and crash data. Setup shows the phone at signing. Installing shows a level partway through transfer. |
-| `buttons` | `true`, `false` | Arms Pressed by on a selected button in an editable set. It reads no controller. |
-| `vr` | `none`, `hold`, `comfort` | Hold opens a dirty stand-in Magnum grip. Comfort holds the headset frame strip at frame 12784. |
-| `history` | `entries`, `none` | Adds dated journal changes to Tour history (stand-in), including Evening light over the canyon. |
-| `assistant` | `settings`, `conversation`, `none` | Settings shows the headless sign-in state with example skills and inactive servers. Conversation supplies messages, tool receipts, a change card and a question. |
+| `game` | `none`, `running`, `playing`, `drive` | Running supplies a session, player, object table, selected Warthog, memory and render passes. Playing adds four bots to the sample and Game roster and supplies two game edit receipts. Drive supplies a speed trace, body vitality, engine RPM, gear, steering and wheel contacts to the open Drive trial. |
+| `drive_frame` | PNG path in the isolated data root | With `game: drive`, feeds an offscreen model still to the trial’s picture stream. |
+| `memory` | `process`, `data-arrays`, `on-the-gpu` | Selects the Memory pane’s subtab during the capture. |
+| `devices` | `none`, `list`, `setup`, `debug`, `installing` | Feeds the Devices board with an Apple TV, a phone, a headset and an Xbox. The TV can be playing or paused with storage, timings, log and crash data. A display-only Work Mac row sits under Other computers. Setup shows the phone at signing with a partial team ID and the setup log. Installing shows a level partway through transfer. |
+| `buttons` | `true`, `false` | Replaces the selected button symbol in the editable set and arms Pressed by. It reads no controller. |
+| `vr` | `none`, `hold`, `comfort` | Hold opens a dirty Magnum grip, seats the stand-in and displays a local eye picture. Comfort holds the headset frame strip at frame 12784 against Seated, cable. Both supply the Headset pane’s stream status and head and hand tracking. |
+| `history` | `entries`, `none` | Adds dated journal changes to Tour history (stand-in), including Evening light over the canyon with its local before and after frames. |
+| `assistant` | `settings`, `conversation`, `none` | Settings shows the headless sign-in state with example skills and inactive servers. Conversation supplies messages, tool receipts, a change card with two local comparison frames and a question. |
+| `assistant_scene` | `true` | With `assistant: conversation`, copies three existing scenery rocks in the open level, selects the copies and links the change card to their undo step. |
 | `jobs` | `true`, `false` | Adds successful, running and failed rows to the job list and their logs to the isolated data directory. |
+| `job_state` | `running`, `failed`, `overflow` | With `jobs: true`, selects a 71% running job, a failed bake with its log, or enough failures for Home’s overflow action. |
 | `profiler` | `true`, `false` | Selects a hitch in a 200-frame recording with system costs, call samples and counters, compared with Base. |
 | `training` | `true`, `false` | Opens a completed Lockout run with its 24-step curve, step 20, a kept bot and four recorded stand-in rounds. |
 | `extract` | `true`, `false` | Shows a completed Extract run and its written paths. |
+| `extract_file` | Unique output file name | With `extract: true`, selects a row in Written. Unknown or ambiguous names are refused. |
 | `captures` | `true`, `false` | Opens a paused stand-in film at 2:15 with a clip selected. Fills the capture library with film, still and clip records and supplies an invented frame through the ordinary picture reader. |
 | `upscale` | `building`, `none` | Shows a fixed 4× queue at 5,220 of 8,420, with a picture in progress. |
-| `picture` | `none`, `file`, `paint`, `empty`, `upscale`, `draft`, `running`, `results` | Opens a staged local image, a layered or empty picture, an upscale comparison, or a Picture AI draft with an optional running job or four finished alternatives. The pixels are produced locally for the stand-in. |
-| `catalogue` | `none`, `converting`, `failed`, `states` | Feeds Games with conversion progress and a selected level, or a failure, missing file and retry log. States includes missing, unreadable and no-room rows. |
+| `picture` | `none`, `file`, `paint`, `empty`, `upscale`, `draft`, `running`, `results` | Opens a staged local image, a layered or empty picture, an upscale comparison, or a Picture AI draft with an optional running job or four finished alternatives. Paint uses the open bitmap document. Picture AI reads the launcher’s material from the local disc for its model preview, with generated stand-in alternatives and no image provider. |
+| `catalogue` | `none`, `converting`, `compact`, `failed`, `states`, `new`, `done`, `unread`, `gone`, `no-room`, `older` | Feeds Games with nine sources and 103 levels. Compact shows seven sources at the narrow window width. Converting selects Narrows during the Halo 3 conversion and includes its Left out reasons. Failed selects Infinity and supplies its missing file and log. Each individual source state selects the affected row. |
+| `home_query` | Text | Enters one line into Home’s recent-work search. |
+| `home_session` | `interrupted`, `missing-disc` | Supplies a held session for Home’s recovery card during capture. |
+| `home_disc` | `reading`, `refused` | Supplies first-run disc scan progress or a refused source path during capture. |
+| `dialog` | `move`, `move-new`, `close-unsaved`, `duplicate-package`, `baking` | Opens the move picker for the History fixture’s saved entry, pretypes Night rifles for `move-new`, opens the level’s ordinary unsaved close confirmation, or shows the duplicate Lockout night name. The close confirmation requires an unsaved edit and duplicate-name validation requires the Lockout night package. Baking shows the Generate lightmaps queue at 27%. |
 | `dirty` | `world` | Makes an ordinary unsaved nudge in the isolated level with the selected placement, or the first available placement. Undo or open the level again with discard to clear the draft. |
 | `clear` | `true` | Removes the stand-ins. Send this on its own. |
 

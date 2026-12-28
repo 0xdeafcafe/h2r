@@ -81,7 +81,7 @@ impl Disc {
     /// and says itself when its disc is gone.
     pub(super) fn shows(&self, app: &App, found: &ContentSummary) -> bool {
         let none = found.nothing_opens() && !app.session.is_open() && app.continue_check().is_none();
-        self.asked || self.reading.is_some() || none
+        self.asked || self.reading.is_some() || none || crate::api::tour_state::home_reading()
     }
 
     /// Whether this is the first disc there ever was: nothing else on the
@@ -172,7 +172,19 @@ impl Disc {
         };
         match running {
             Some(so_far) => self.reads(cx, col, read, so_far),
-            None => self.question(cx, col, first),
+            None => {
+                if let Some((path, why)) = crate::api::tour_state::home_disc_refusal() {
+                    let before = std::mem::replace(self, Self {
+                        path: path.into(),
+                        look: Some((path.into(), Err(why.into()))),
+                        ..Self::default()
+                    });
+                    self.question(cx, col, first);
+                    *self = before;
+                } else {
+                    self.question(cx, col, first);
+                }
+            }
         }
         divider(col, size::ICON);
         if first {
@@ -187,7 +199,9 @@ impl Disc {
     /// How far it is, in the place of the question.
     fn reads(&mut self, cx: &mut Cx<'_, '_>, col: &mut Column<'_>, read: &Levels, (done, of, last): (usize, usize, Option<String>)) {
         let ui = cx.ui;
-        let file = self.reading.as_ref().map_or_else(|| "your disc".to_owned(), |r| file_name(&r.path));
+        let file = self.reading.as_ref().map(|reading| reading.path.as_path())
+            .or_else(|| cx.app.workspace.extraction_disc())
+            .map_or_else(|| "your disc".to_owned(), file_name);
         let mut about = if of > 0 { format!("{done} of {}.", plural(of, "level", "levels")) } else { "Looking at what is on it.".to_owned() };
         if let Some(last) = last {
             about.push_str(&format!(" Now: {last}"));

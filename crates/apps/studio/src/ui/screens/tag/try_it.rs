@@ -279,7 +279,7 @@ fn trial(
     if let Some(readings) = readings {
         let fresh = view.speed.is_some();
         readings.paint(t::PANE).scroll(ui, "##drive-readings", |column| {
-            column.put(|width| state.trace.draw(ui, Area::here(ui, [width, readings.height()]), fresh));
+            column.put(|width| state.trace.draw(ui, Area::here(ui, [width, readings.height()]), fresh, view.drive));
         });
     }
 }
@@ -509,7 +509,11 @@ fn game_facts(ui: &Ui, app: &App, image: Area, kind: Kind) {
         }
         return;
     }
-    let place = if view.place == Place::Range { "Range" } else { "Open level" };
+    let place = match view.place {
+        Place::Range if kind == Kind::Drive && view.drive.is_some() => "Range  ·  Flat ground",
+        Place::Range => "Range",
+        _ => "Open level",
+    };
     let location = chip_width(ui, Some(Icon::Play), place);
     picture_fact(ui, image.inset(Stick::TopLeft, [location, size::CHIP], inset), Some(Icon::Play), place);
     let status = if kind == Kind::Drive { "Driving" } else { "Firing trial" };
@@ -519,7 +523,10 @@ fn game_facts(ui: &Ui, app: &App, image: Area, kind: Kind) {
 
     if kind == Kind::Drive {
         if let Some((_, _, _, speed)) = view.speed {
-            let words = format!("{:.0} km/h", kmh(speed));
+            let mut words = format!("{:.0} km/h", kmh(speed));
+            if let Some(drive) = view.drive {
+                words += &gear_and_wheels(drive);
+            }
             let area = foot.rest().stick(Stick::Left, [chip_width(ui, None, &words), size::CHIP]);
             picture_fact(ui, area, None, &words);
         }
@@ -528,6 +535,17 @@ fn game_facts(ui: &Ui, app: &App, image: Area, kind: Kind) {
         let area = foot.rest().stick(Stick::Left, [chip_width(ui, Some(Icon::Weapon), name), size::CHIP]);
         picture_fact(ui, area, Some(Icon::Weapon), name);
     }
+}
+
+fn gear_and_wheels(drive: try_it::DriveTelemetry) -> String {
+    let suffix = match drive.gear {
+        1 => "st",
+        2 => "nd",
+        3 => "rd",
+        _ => "th",
+    };
+    let down = drive.wheels_down.into_iter().filter(|down| *down).count();
+    format!("  ·  {}{suffix} gear  ·  {down} wheels down", drive.gear)
 }
 
 fn chip_width(ui: &Ui, icon: Option<Icon>, words: &str) -> f32 {

@@ -265,7 +265,9 @@ impl Devices {
     pub(super) fn setup_log(&mut self, cx: &mut Cx<'_, '_>) {
         let ui = cx.ui;
         let mut dock = Dock::new(ui, Area::here(ui, cx.room));
-        let changes = &self.setup.changes;
+        let tour_log = cx.app.devices.tour.as_ref().map(|tour| tour.setup_log).filter(|log| !log.is_empty());
+        let tour_log = tour_log.map(|log| log.iter().map(|&(time, words)| (time.to_owned(), words.to_owned())).collect::<Vec<_>>());
+        let changes = tour_log.as_ref().unwrap_or(&self.setup.changes);
         let pick = &mut self.setup.pick;
         let mut copy = pick.keys(ui, cx.focused);
         dock.top(size::TABLE_ROW, |area| {

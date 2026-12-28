@@ -96,6 +96,16 @@ pub enum Op {
     Hold(TagId),
 }
 
+/// Readings reported by the vehicle at the end of the trace.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct DriveTelemetry {
+    pub rpm: u32,
+    pub gear: u8,
+    /// Negative is left.
+    pub steering_degrees: i16,
+    pub wheels_down: [bool; 4],
+}
+
 /// What the pane and `preview.state` read.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct View {
@@ -108,6 +118,7 @@ pub struct View {
     pub vitality: Option<[f32; 2]>,
     /// Stream epoch, tick, ticks per second and world units per second.
     pub speed: Option<(u64, u64, f64, f32)>,
+    pub drive: Option<DriveTelemetry>,
     /// What is tried, from the press of Try it until all is put away.
     pub on: Option<(Kind, TagId)>,
     /// What it waits for.
@@ -1075,6 +1086,7 @@ impl Play {
                     let speed = x.hypot(y).hypot(z);
                     (speed.is_finite() && rate.is_finite() && rate > 0.0).then_some((sample.epoch, sample.tick, rate, speed))
                 }),
+                drive: None,
                 vitality: on.thing.filter(|_| on.kind == Kind::Damage).and_then(|thing| {
                     let object = app.pairing.shown.as_ref()?.objects.iter().find(|o| o.id == thing.key)?;
                     Some([object.body, object.shield])
