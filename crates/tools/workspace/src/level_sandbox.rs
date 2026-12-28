@@ -472,8 +472,9 @@ fn built_inputs_with(
         rows: rows_hash_with(set, &repo, hashes)?,
         revision,
         extract: format!(
-            "{}; build {SANDBOX_BUILD_VERSION}",
-            hashes.extract(&repo).map_or_else(|| "none".to_owned(), |hash| hash.to_string())
+            "{}; build {SANDBOX_BUILD_VERSION}{}",
+            hashes.extract(&repo).map_or_else(|| "none".to_owned(), |hash| hash.to_string()),
+            crate::hud_design::Designs::fingerprint(store)?
         ),
     })
 }
@@ -642,7 +643,7 @@ pub fn build_file(
     level: &LevelRef,
     target: &str,
 ) -> Result<BuiltFile, String> {
-    build_file_inner(store, set, level, target, None, None)
+    build_file_inner(store, set, level, target, None, false, None)
 }
 
 /// Studio previews the same graph as Play, including a held weapon even
@@ -653,8 +654,9 @@ pub fn build_hud_file(
     level: &LevelRef,
     target: &str,
     weapon: &TagKey,
+    editor: bool,
 ) -> Result<BuiltFile, String> {
-    build_file_inner(store, set, level, target, Some(weapon), None)
+    build_file_inner(store, set, level, target, Some(weapon), editor, None)
 }
 
 /// Resolve a Studio map's scenario edits before walking the level closure.
@@ -671,7 +673,7 @@ pub fn build_custom_file(
     if edits.keys().iter().any(|key| key != &level.scenario) {
         return Err(format!("only {} may be edited", level.scenario));
     }
-    build_file_inner(store, set, level, target, None, Some((name, edits)))
+    build_file_inner(store, set, level, target, None, false, Some((name, edits)))
 }
 
 fn build_file_inner(
@@ -680,11 +682,12 @@ fn build_file_inner(
     level: &LevelRef,
     target: &str,
     weapon: Option<&TagKey>,
+    editor: bool,
     custom: Option<(&str, crate::edits::EditFile)>,
 ) -> Result<BuiltFile, String> {
     let (name, edits) = custom.unzip();
     let Prepared { mut tagset, tags, parts, applied, formats, homes } =
-        prepare(store, set, level, target, weapon, edits)?;
+        prepare(store, set, level, target, weapon, editor, edits)?;
     if let Some(name) = name {
         // The game opens maps/<scenario basename>.map even when Studio
         // launched the copy by its new cache name. Keep the source's
@@ -753,6 +756,7 @@ fn prepare(
     level: &LevelRef,
     target: &str,
     extra_root: Option<&TagKey>,
+    editor: bool,
     edits: Option<crate::edits::EditFile>,
 ) -> Result<Prepared, String> {
     let set = set.for_cache(level.cache_type);
@@ -843,6 +847,7 @@ fn prepare(
         let main = TagRepo::open(store).map_err(|e| fail(&e))?;
         src.pin_templates_to(Box::new(main));
     }
+    src.local_design(store, editor).map_err(|e| fail(&e))?;
     src.prepare_materials(store).map_err(|e| fail(&e))?;
     if level.cache_type == CacheType::Multiplayer {
         src.multiplayer_seats(store).map_err(|e| fail(&e))?;
@@ -1249,7 +1254,7 @@ fn assemble_with(
         .map(|r| r.bind(&level, sandbox))
         .transpose()?;
     let root = variant.as_ref().map(|v| &v.unit);
-    let built = prepare(req.store, req.sandboxes, &level, &target, root, None)?;
+    let built = prepare(req.store, req.sandboxes, &level, &target, root, false, None)?;
     let resources = built.tagset.build_resources().map_err(|e| build_error(&level, &target, e))?;
     check_layout(&level, &target, &resources.layout)?;
     let mut entry = entry_of(sandbox)?;

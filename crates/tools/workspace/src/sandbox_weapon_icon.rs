@@ -359,6 +359,13 @@ pub fn panel_linked(
     images: &mut [(usize, usize, Vec<u8>)],
     wp: &Weapon,
 ) -> Result<(usize, usize), String> {
+    panel_with(images, |rect| draw(wp,rect))
+}
+
+pub(crate) fn panel_with(
+    images:&mut [(usize,usize,Vec<u8>)],
+    paint_icon:impl FnOnce(Rect)->Result<Icon,String>,
+)->Result<(usize,usize),String> {
     let (width, height, _) = images.first().ok_or("no linked panel images")?;
     let mut rect = None;
     let mut layouts = Vec::new();
@@ -376,7 +383,7 @@ pub fn panel_linked(
         layouts.push(layout);
     }
     let rect = rect.ok_or("no linked image has an icon area")?;
-    let icon = draw(wp, rect)?;
+    let icon = paint_icon(rect)?;
     let mut painted = Vec::with_capacity(images.len());
     for (i, ((w, _, rgba), layout)) in images.iter().zip(layouts).enumerate() {
         let mut next = rgba.clone();

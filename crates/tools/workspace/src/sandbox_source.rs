@@ -325,6 +325,8 @@ pub struct WeaponIcon {
 /// The scenario and globals of a level, read from `inner` with the swaps
 /// of sandbox `target` applied (module docs).
 pub struct SandboxSource<S> {
+    design: crate::hud_design::Design,
+    design_store: std::path::PathBuf,
     inner: S,
     resolved: Resolved,
     target: String,
@@ -432,6 +434,8 @@ impl<S: TagSource> SandboxSource<S> {
             inner,
             resolved,
             target: target.to_owned(),
+            design: Default::default(),
+            design_store: Default::default(),
             scenario,
             globals,
             applied: Applied::default(),
@@ -458,6 +462,18 @@ impl<S: TagSource> SandboxSource<S> {
             dual_plans: BTreeMap::new(),
             dual_raws: HashMap::new(),
         }
+    }
+
+    pub(crate) fn local_design(&mut self, store: &std::path::Path, editor: bool) -> std::result::Result<(),String> {
+        let target = self.resolved.get(&self.target).expect("checked in new");
+        let hud = facets::axis_sandbox(&self.resolved,target,"hud");
+        self.design = crate::hud_design::Designs::read(store)?.0.remove(&hud.id).unwrap_or_default();
+        self.design_store = store.to_path_buf();
+        if editor {
+            // The editor paints the current draft over the import-size box.
+            self.design.pictures.clear();
+        }
+        Ok(())
     }
 
     /// The role ladder for the target: a gap fails the build, naming the
@@ -2304,14 +2320,38 @@ impl<S: TagSource> SandboxSource<S> {
             images.push((w, h, rgba));
         }
         let size = if baked {
-            icon::panel_linked(&mut images, wp).map_err(|why| self.fail(key, format!("{sheet}: {why}")))?
+            // Split-screen and full-size sheets may have different dimensions.
+            // Keep each sequence's original image indices when reassembling.
+            let mut groups = std::collections::BTreeMap::new();
+            for (i, (w, h, _)) in images.iter().enumerate() {
+                groups.entry((*w, *h)).or_insert_with(Vec::new).push(i);
+            }
+            let mut first = None;
+            for (dims, indices) in groups {
+                let mut layers: Vec<_> = indices.iter()
+                    .map(|&i| (dims.0, dims.1, std::mem::take(&mut images[i].2)))
+                    .collect();
+                let size = match self.design.pictures.get(&key.path) {
+                    Some(picture) => icon::panel_with(&mut layers, |r| {
+                        picture.draw(wp, &self.design_store, &key.path, r.width(), r.height())
+                    }),
+                    None => icon::panel_linked(&mut layers, wp),
+                }.map_err(|why| self.fail(key, format!("{sheet}: {why}")))?;
+                if indices[0] == 0 {
+                    first = Some(size);
+                }
+                for (i, layer) in indices.into_iter().zip(layers) {
+                    images[i] = layer;
+                }
+            }
+            first.ok_or_else(|| self.fail(key, format!("{sheet} has no images")))?
         } else {
             // Dedicated sprites keep their own registration and colour.
             // Transparent import slots take the widget shader's tint.
             for (w, h, rgba) in &mut images {
                 let ink = rgba.chunks_exact(4).max_by_key(|p| p[3])
                     .filter(|p| p[3] != 0).map_or([255; 4], |p| [p[0], p[1], p[2], p[3]]);
-                *rgba = Self::sprite(wp, *w, *h, ink).map_err(|why| self.fail(key, why))?;
+                *rgba = self.sprite(key, wp, *w, *h, ink).map_err(|why| self.fail(key, why))?;
             }
             let (w, h, _) = images.first().ok_or_else(|| self.fail(key, format!("{sheet} has no images")))?;
             (*w, *h)
@@ -2329,8 +2369,11 @@ impl<S: TagSource> SandboxSource<S> {
         Ok((size, format!("{}x{} model silhouette on {sheet}", size.0, size.1)))
     }
 
-    fn sprite(wp: &weapon_glyph::draw::Weapon, w: usize, h: usize, ink: [u8; 4]) -> std::result::Result<Vec<u8>, String> {
-        let icon = weapon_glyph::draw::adjusted_icon(wp, w, h, 0.0, 100.0, [0, 0], 50.0)?;
+    fn sprite(&self, key:&TagKey, wp: &weapon_glyph::draw::Weapon, w: usize, h: usize, ink: [u8; 4]) -> std::result::Result<Vec<u8>, String> {
+        let icon = match self.design.pictures.get(&key.path) {
+            Some(picture)=>picture.draw(wp,&self.design_store,&key.path,w,h)?,
+            None=>weapon_glyph::draw::adjusted_icon(wp, w, h, 0.0, 100.0, [0, 0], 50.0)?,
+        };
         Ok(icon.cover.iter().zip(&icon.cut).flat_map(|(&cover, &cut)| {
             let opacity = (cover * (1.0 - 0.5 * cut)).clamp(0.0, 1.0);
             [ink[0], ink[1], ink[2], (opacity * f32::from(ink[3])).round() as u8]
@@ -2340,7 +2383,7 @@ impl<S: TagSource> SandboxSource<S> {
     fn backpack_picture(&mut self, key: &TagKey, wp: &weapon_glyph::draw::Weapon, derived: &TagKey)
         -> Result<((usize, usize), String)>
     {
-        let mut rgba = Self::sprite(wp, 31, 15, [0, 0, 255, 255]).map_err(|e| self.fail(key, e))?;
+        let mut rgba = self.sprite(key, wp, 31, 15, [0, 0, 255, 255]).map_err(|e| self.fail(key, e))?;
         for p in rgba.chunks_exact_mut(4) {
             p[2] = p[3];
         }
@@ -2605,20 +2648,8 @@ fn set_variant(p: &mut Record, variant: &str) -> std::result::Result<(), String>
 /// cannot grow ([`SandboxSource::player_numbers_apart`]).
 pub const NUMBERS_APART: &str = "globals\\halo3_player_numbers";
 
-impl<S: TagSource> TagSource for SandboxSource<S> {
-    fn keys(&self) -> Vec<TagKey> {
-        let mut keys = self.inner.keys();
-        keys.extend(self.numbers_apart.clone());
-        keys.extend(self.port_graphs.keys().cloned());
-        keys.extend(self.zoom_huds.keys().cloned());
-        keys.extend(self.pins.iter().flat_map(|p| p.made().keys().cloned()));
-        keys.extend(self.strip_bitmaps.keys().cloned());
-        keys.extend(self.kit.keys().cloned());
-        keys.extend(self.drives.made.keys().cloned());
-        keys
-    }
-
-    fn read(&mut self, key: &TagKey) -> Result<Option<LooseTag>> {
+impl<S: TagSource> SandboxSource<S> {
+    fn read_unstyled(&mut self, key: &TagKey) -> Result<Option<LooseTag>> {
         if let Some(t) = self
             .done
             .get(key)
@@ -2710,6 +2741,28 @@ impl<S: TagSource> TagSource for SandboxSource<S> {
         };
         self.done.insert(key.clone(), out.clone());
         Ok(Some(out))
+    }
+}
+
+impl<S: TagSource> TagSource for SandboxSource<S> {
+    fn keys(&self) -> Vec<TagKey> {
+        let mut keys = self.inner.keys();
+        keys.extend(self.numbers_apart.clone());
+        keys.extend(self.port_graphs.keys().cloned());
+        keys.extend(self.zoom_huds.keys().cloned());
+        keys.extend(self.pins.iter().flat_map(|p| p.made().keys().cloned()));
+        keys.extend(self.strip_bitmaps.keys().cloned());
+        keys.extend(self.kit.keys().cloned());
+        keys.extend(self.drives.made.keys().cloned());
+        keys
+    }
+
+    fn read(&mut self, key: &TagKey) -> Result<Option<LooseTag>> {
+        let mut result = self.read_unstyled(key)?;
+        if let Some(tag) = result.as_mut() {
+            self.design.apply(tag).map_err(|why| self.fail(key, why))?;
+        }
+        Ok(result)
     }
 
     fn raw(&mut self, raw: &RawRes) -> Result<Vec<u8>> {

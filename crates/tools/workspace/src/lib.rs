@@ -168,6 +168,7 @@ mod sandbox_health_band;
 mod sandbox_health_meter;
 pub mod sandbox_weapon_icon;
 pub mod hud_arsenal;
+pub mod hud_design;
 pub use weapon_glyph::draw as weapon_draw;
 #[cfg(test)]
 mod sandbox_picture_disc;
