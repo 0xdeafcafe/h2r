@@ -1058,7 +1058,11 @@ impl Placed {
         }
         if named {
             use crate::play::select::{BIPED, VEHICLE};
-            shown(ui, "placed-live-Health", Tip::new("Health", "How much health it has left"), &format!("{:.0}%", object.body * 100.0));
+            let tip = Tip::new("Health", "How much health it has left");
+            let health = format!("{:.0}%", object.body * 100.0);
+            land::property(ui, "placed-live-Health", tip, None, |width| {
+                Shown::new("placed-live-Health", tip, &health, width).meter(ui, object.body, t::VALUE, "");
+            });
             if let Some(sample) = &app.pairing.shown
                 && sample.objects.iter().any(|o| o.id == object.id && o.kind == VEHICLE)
             {
