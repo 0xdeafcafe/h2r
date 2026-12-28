@@ -4,7 +4,7 @@ use crate::layers::*;
 use anyhow::Result;
 use burn::tensor::{
     Int, Tensor, TensorData,
-    activation::{silu, softmax},
+    activation::{relu, silu, softmax},
     backend::Backend,
     module,
 };
@@ -96,6 +96,13 @@ pub(crate) struct Dit<B: Backend> {
     norm: Dense<B>,
     pub output: Dense<B>,
 }
+/// Mish. The usual ln(1 + e^y) has no gradient once e^y is past the largest
+/// number, which it is from 89 on.
+fn mish<B: Backend>(y: Seq<B>) -> Seq<B> {
+    let softplus = relu(y.clone()) + (-y.clone().abs()).exp().log1p();
+    y * softplus.tanh()
+}
+
 impl<B: Backend> Dit<B> {
     pub fn load(w: &Weights<B>) -> Result<Self> {
         let pos = |i| {
@@ -173,7 +180,7 @@ impl<B: Backend> Dit<B> {
         let mut p = x.clone();
         for conv in &self.pos {
             let y = conv.apply(p);
-            p = y.clone() * y.exp().log1p().tanh()
+            p = mish(y)
         }
         x + p
     }
@@ -202,6 +209,24 @@ impl<B: Backend> Dit<B> {
 mod tests {
     use super::*;
     use burn::backend::NdArray;
+
+    #[test]
+    fn mish_has_a_gradient_at_any_size() {
+        use burn::backend::Autodiff;
+        type Ad = Autodiff<NdArray>;
+        let x = Tensor::<Ad, 3>::from_floats([[[-200., -1., 1., 200.]]], &Default::default());
+        let x = x.require_grad();
+        let y = mish(x.clone());
+        let made = y.clone().into_data().into_vec::<f32>().unwrap();
+        for (got, want) in made.iter().zip([0., -0.303_401_46, 0.865_098_4, 200.]) {
+            assert!((got - want).abs() < 1e-5, "{got} {want}");
+        }
+        let slope = x.grad(&y.sum().backward()).unwrap();
+        let slope = slope.into_data().into_vec::<f32>().unwrap();
+        for (got, want) in slope.iter().zip([0., 0.059_216_787, 1.049_002_4, 1.]) {
+            assert!((got - want).abs() < 1e-4, "{got} {want}");
+        }
+    }
 
     #[test]
     fn rotary_pairs_are_interleaved_per_head_and_frame() {
