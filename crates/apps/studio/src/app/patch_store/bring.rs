@@ -210,8 +210,19 @@ impl App {
         if let Some(world) = self.tree_world() {
             return Ok(world);
         }
-        self.index_or_why()?;
-        Err("the tags tree cannot be read; workspace.extract makes it again".to_owned())
+        let Err(why) = self.index_or_why() else {
+            return Err("The tags of every level cannot be read. Read the disc again".to_owned());
+        };
+        // A person reads this too: the page's button says it as it is.
+        let index = self.index_status();
+        Err(match (index["state"].as_str(), index["maps_done"].as_u64(), index["maps_total"].as_u64()) {
+            (Some("building"), Some(done), Some(of @ 1..)) => {
+                format!("The tags of every level are still being read, {done} of {of} levels. Try again when they are")
+            }
+            (Some("building"), ..) => "The tags of every level are still being read. Try again when they are".to_owned(),
+            (Some("none"), ..) => "Read the disc first: this needs the tags of every level".to_owned(),
+            _ => why,
+        })
     }
 
     /// The map that holds `tag` as its main content, preferring `prefer`:
