@@ -74,7 +74,7 @@ which keeps its own scroll and search from one document to the next.
 | `draw` | its content, under its title |
 
 At the left they come after the Level pane or the screen's own, and stand beside
-a page with no screen too. The window's own panes (Problems, Output, Changes, Review, Console) come
+a page with no screen too. The window's own panes (Problems, Output, Changes, Limits, Review, Console) come
 last at the foot of every page ([Docking](frame.md#docking)).
 
 A pane's `place` and size are where it starts. The user can move, size, close

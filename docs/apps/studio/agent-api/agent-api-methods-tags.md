@@ -387,6 +387,20 @@ Notes on some:
   | `tag.level.clear` | `{tag, path}` | the field as `tag.level.read` answers it: the level's value is gone, one undo step |
   | `tag.level.move` | `{tag, path, to}` | the field, `saved` and `change`: an unsaved value is filed there at Save, a saved one moves in its package at once (the owner's while a request waits for review) |
 
+  The globals by what each value does, and the level beside what a game holds
+  ([globals-editor.md](../globals-editor.md); `api/globals.rs`). `home` is
+  `globals` (the default), `multiplayer`, `biped`, `model` or `fall`.
+
+  | Method | Params | Result |
+  |---|---|---|
+  | `globals.areas` | `{}` | `{areas: [{part, id, name, body, changed, lists}]}` |
+  | `globals.read` | `{area, element?}` | `{area, name, rows: [{group, name, does, home, path, part, unit, value, why, was}]}`: `was` is `{value, level, disc}` for a changed value, else null |
+  | `globals.set` | `{home?, path, part?, value}` | the value as `globals.read` answers it. A fall's landing speed writes its drop too. It is for what `tag.level.choose` says |
+  | `globals.back` | `{home?, path, part?}` | the same: put back as it is everywhere, or as the disc has it |
+  | `limits.list` | `{}` | `{limits, playing, measured}`: each with what the level has, the original Xbox and this game |
+  | `limits.pick` | `{id, last?}` | `{id, picked, users}`: picks what uses a limit, or the last placed of it |
+  | `limits.measure` | `{}` | `{measured}`: reads the running game ick started; `limits.list` has the numbers |
+
   `tag.set` with `for` says whose the one value is. Without it, a field
   with a value of the level's own keeps it its own, and the reply has
   `for` when it differs from the document setting. A `tag.data` row with a

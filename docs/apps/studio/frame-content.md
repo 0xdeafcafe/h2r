@@ -106,7 +106,7 @@ allowing for the inset of the picture. Keep the 1 pt bevel around the pane and p
 
 ### The panes at the foot
 
-Six panes belong to the window (`ui/shell/window_panes.rs`). They dock under
+Seven panes belong to the window (`ui/shell/window_panes.rs`). They dock under
 the document of every page, one in front and the rest as tabs. Problems,
 Changes and Review count their findings, edits and pending reviews. Put
 away, their names sit at the window's edge and a press slides one out over
