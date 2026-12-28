@@ -18,7 +18,6 @@ use dear_imgui_rs::{DrawListMut, Key, MouseButton, TextureId, Ui};
 use scenario_edit::geometry::{Camera, Vec3};
 use scenario_edit::render::Vertex;
 
-#[cfg(feature = "native")]
 mod plan;
 
 #[cfg(feature = "native")]
@@ -79,7 +78,6 @@ pub(crate) fn input(ui: &Ui, desk: &mut DeskMut<'_>, pointer: &Pointer, press: P
     };
     desk.blockout.cursor = if inside { ground } else { None };
     // The Plan tool takes the pointer from the brush tools while it is on.
-    #[cfg(feature = "native")]
     if desk.plan.tool.active() {
         plan::plan_input(ui, desk, pointer, press, inside, size);
         return true;
@@ -467,7 +465,6 @@ pub(crate) fn world(desk: &Desk<'_>, marks: &mut super::world_marks::Marks) {
             marks.ring(r.at, r.radius, RING, 1.0);
         }
     }
-    #[cfg(feature = "native")]
     plan::plan_world(desk, marks);
     for br in doc.of_form(blockout_build::Form::Cut) {
         marks.wire_box(brush_corners(br), CUT, 1.0);
@@ -541,7 +538,6 @@ pub(crate) fn overlay(ui: &Ui, desk: &Desk<'_>, camera: &Camera, origin: [f32; 2
         paint_gauges(ui, &list, &s, g, b.cursor.unwrap_or([0.0; 3]), &handles);
     }
 
-    #[cfg(feature = "native")]
     plan::paint_plan(ui, &list, &s, desk, underlay);
     // Cuts are not in the built faces: shown as wire.
     for br in doc.of_form(blockout_build::Form::Cut) {

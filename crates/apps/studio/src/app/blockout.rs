@@ -959,7 +959,6 @@ impl App {
             Ok(Some(what)) => {
                 self.info(format!("{} {what} in the block-out", if undo { "undid" } else { "redid" }));
                 // A plan's Accept also wrote the plan and its receipt.
-                #[cfg(feature = "native")]
                 self.plan_reload();
             }
             Ok(None) => self.info(if undo { "nothing to undo" } else { "nothing to redo" }),

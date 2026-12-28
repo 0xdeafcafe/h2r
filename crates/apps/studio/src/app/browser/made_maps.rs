@@ -530,6 +530,7 @@ impl App {
         self.standing.forget(name);
         self.building.forget(name);
         self.blockout.forget(name);
+        self.plan.forget(name);
     }
 }
 

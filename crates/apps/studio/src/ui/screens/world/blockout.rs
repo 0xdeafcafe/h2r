@@ -1,10 +1,9 @@
 //! Block-out (docs/apps/studio/blockout.md): a level laid out in plain
 //! brushes on a grid. The pane is here while the mode is on: what the next
 //! brush is, the picked one, and the plan the brushes may be made from. The
-//! browser has no plan, and builds the level with its brushes where h2studio
-//! has the game stand the player in it.
+//! browser builds the level with its brushes where h2studio has the game stand
+//! the player in it.
 
-#[cfg(feature = "native")]
 mod plan;
 
 use blockout_build::Form;
@@ -40,7 +39,6 @@ pub(super) struct Blockout {
     /// The next brush, the picked one, its faces, how it measures up, the
     /// cards for it, and the plan.
     open: [bool; 6],
-    #[cfg(feature = "native")]
     plan: plan::Plan,
 }
 
@@ -48,7 +46,6 @@ impl Default for Blockout {
     fn default() -> Self {
         Self {
             open: [true, true, false, true, false, true],
-            #[cfg(feature = "native")]
             plan: Default::default(),
         }
     }
@@ -124,14 +121,12 @@ impl Blockout {
                 self.picked(cx, &s);
             }
             #[cfg(feature = "native")]
-            {
-                if front.as_ref().is_some_and(|(kind, _)| kind == plan_marks::KIND) {
-                    self.open[5] = true;
-                }
-                form::band(ui, "blockout-plan", "Plan", "", &mut self.open[5]);
-                if self.open[5] {
-                    self.plan.draw(cx);
-                }
+            if front.as_ref().is_some_and(|(kind, _)| kind == plan_marks::KIND) {
+                self.open[5] = true;
+            }
+            form::band(ui, "blockout-plan", "Plan", "", &mut self.open[5]);
+            if self.open[5] {
+                self.plan.draw(cx);
             }
         });
     }

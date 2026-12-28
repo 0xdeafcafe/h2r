@@ -20,12 +20,13 @@ use crate::app::log::Log;
 use crate::app::path_tool::PathTool;
 #[cfg(feature = "native")]
 use crate::app::{
-    NavHistory, NavLocation, blockout_plan::Plans,
+    NavHistory, NavLocation,
     map_text::MapText, physics_lab::PhysicsLab, place_tools::PlaceTools, playtest_shown::Shown,
     playtest_static::Readiness, tag_doc::TagDoc, textures::Textures, training::Watching,
 };
 use crate::app::standing::Standing;
 use crate::app::blockout::Blockout;
+use crate::app::blockout_plan::Plans;
 use crate::app::bsp_areas::BspAreas;
 use crate::app::bsp_edit::BspEdit;
 use crate::app::bsp_surgery::Surgery;
@@ -90,7 +91,6 @@ pub(crate) struct Desk<'a> {
     pub(crate) place_tools: &'a PlaceTools,
     pub(crate) blockout: &'a Blockout,
     /// Block-out's plan layer and its drafts.
-    #[cfg(feature = "native")]
     pub(crate) plan: &'a Plans,
     pub(crate) areas: &'a BspAreas,
     pub(crate) bsp: &'a BspEdit,
@@ -250,7 +250,6 @@ pub(crate) struct DeskMut<'a> {
     pub(crate) place_tools: &'a mut PlaceTools,
     pub(crate) blockout: &'a mut Blockout,
     /// Block-out's plan layer and its drafts.
-    #[cfg(feature = "native")]
     pub(crate) plan: &'a mut Plans,
     pub(crate) areas: &'a mut BspAreas,
     pub(crate) bsp: &'a mut BspEdit,
