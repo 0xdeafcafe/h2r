@@ -17,7 +17,7 @@ import type { DiscFile, DocLaid, DocOpened, DocPatched, DocSaved, DocSummed, Fil
 import { canRemember, type PlaceMode } from "../remember";
 import { browserDisc, plainFolder, placeAction, type DiscChoice } from "../browserDisc";
 import { pick } from "../files";
-import { droppedFiles, gameFolder, hasFolderPaths, missingFromFolder, type GameFolder } from "../gameFolder";
+import { droppedFiles, gameFolder, hasFolderPaths, cannotPlayFolder, missingFromFolder, type GameFolder } from "../gameFolder";
 import { discImage } from "../liftedRun";
 import type { MapReport } from "../report";
 import { buildings, stopCut } from "./buildings";
@@ -177,7 +177,7 @@ async function readDiscFiles(files: File[], name: string, prepared: GameFolder |
   const image = discImage(opened);
   if (typeof image === "string") {
     play?.ready.stop();
-    push({ kind: "playReady", state: "off", words: image });
+    push({ kind: "playReady", state: "off", words: folder && !folder.image ? cannotPlayFolder(folder.missing) : image });
   } else play?.ready.start(image);
 }
 

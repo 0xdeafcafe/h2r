@@ -142,3 +142,9 @@ export function gameFolder(input: readonly File[]): GameFolder {
 export const missingFromFolder = (missing: readonly string[]) => missing.length
   ? `The game folder is missing ${missing.join(", ")}.`
   : "";
+
+/** Why a folder that is no whole game cannot be played: a folder of maps has
+ * no game in it. */
+export const cannotPlayFolder = (missing: readonly string[]) => missing.length
+  ? `This folder has no ${missing.join(", ")}. Open the whole game's folder, or a disc image, to play`
+  : "Open the whole game's folder, or a disc image, to play";
