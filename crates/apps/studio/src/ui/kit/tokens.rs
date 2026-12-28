@@ -300,10 +300,13 @@ pub(crate) mod size {
     pub(crate) const RECENT_PICTURE: [f32; 2] = [68.0, 40.0];
     pub(crate) const CAPTURES_PANE: f32 = 264.0;
     pub(crate) const FILM_PLAYER: f32 = 128.0;
+    pub(crate) const FILM_TEAM: f32 = 84.0;
     pub(crate) const FILM_SCORE: f32 = 48.0;
     pub(crate) const FILM_TIMELINE: f32 = 150.0;
     pub(crate) const CAPTURE_ORDER: f32 = 104.0;
     pub(crate) const CAPTURE_CARD: f32 = 196.0;
+    pub(crate) const EXTRACT_TAGS: f32 = 280.0;
+    pub(crate) const EXTRACT_KIND: f32 = 112.0;
     pub(crate) const FILE_ROLE: f32 = 152.0;
     pub(crate) const UPSCALE_PANE: f32 = 320.0;
     pub(crate) const UPSCALE_SIZE: f32 = 86.0;
