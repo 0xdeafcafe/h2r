@@ -1,0 +1,27 @@
+[package]
+name = "level-water"
+description = "A Halo 2 level's own water and the packages' placed water as the renderer draws them, with Halo 1, 2 and 3's styles, for the game and the level-view process (docs/engine/native-render/water.md)"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+publish = false
+
+# No game crate: the level view draws with it.
+[dependencies]
+assets.workspace = true
+gfx = { path = "../../platform/gfx" }
+# The ripples a converted Halo 1 water carries (`h1_render::water_ripples`).
+h1-render = { path = "../../games/h1-render" }
+level-packs.workspace = true
+logging.workspace = true
+map.workspace = true
+native-render = { path = "../../engine/native-render" }
+serde_json.workspace = true
+tags-material.workspace = true
+wgpu = "30"
+
+[dev-dependencies]
+shaders = { path = "../../formats/shaders" }
+
+[lints]
+workspace = true

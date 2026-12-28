@@ -106,6 +106,7 @@ façade re-exports the extension leaves. The native and browser hosts take
 | `level-objects` | the placed objects', the sky model's, the decals' and the live ground's load, plans and stages with no game crate below them; `game-render` runs them over the guest's records and hands them the game's answers as `Seams`, Studio's hosts and `level-view` run them over a document |
 | `h1-runtime` (in `crates/games`, listed in `SPLIT_HOMES`) | Halo 1: command atoms, conversations, flags, glow, lightning, particle physics, recordings, squads, HUD text, the script builtins, `h1_cinematics` (it fills `game-render`'s `cinematic_pass` seam), the projectile curves and the scope zoom; it reads `game-core` and `game-render` through private globs |
 | `level-mist` | the mists of a level's fog document as `native-render` draws them; `game-render`, Studio and `level-view` use it, with no game crate below it |
+| `level-water` | a Halo 2 level's own water and the packages' placed water, lifted into `native-render`'s water with the Halo 1, 2 and 3 styles; `game-render` and `level-view` draw by it, with no game crate below it |
 | `game-superbounce` | the Superbounce mode, the Pogo Stick, the practice bot and teabag |
 | `game-rules` | the rules script runtime, the Firefight host, `actor_net` and `objective_hud`; `game` takes it behind its `rules` feature |
 | `game-forge` | the `forge_*` modules and `monitor_model`; it reads `game-rules` through a second private glob |

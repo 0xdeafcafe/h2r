@@ -23,7 +23,7 @@ use crate::bodies::Moment;
 use crate::wire::{
     AirParams, BODIES_OVER, BodiesParams, BspPicture, DressParams, Eye, EyesParams, GROUND_AT_ONCE,
     GroundParams, ImageParams, LevelLook, OpenParams, PLANT_BYTES, Pixels, PlaceParams, PlantsParams,
-    State, Status,
+    State, Status, WaterParams,
 };
 
 /// The picture's size before a client gives one.
@@ -168,6 +168,8 @@ pub struct Wanted {
     pub air: Option<Arc<Veils>>,
     /// Its mists as volumes.
     pub mist: Option<Arc<Shown>>,
+    /// The styles of the level's own water, by its ID.
+    pub water: Arc<BTreeMap<String, String>>,
     /// The height sheet under the level, for a level that has one.
     pub ground: Option<Arc<Sheet>>,
     /// The plants laid on the level.
@@ -255,6 +257,7 @@ impl Default for Shared {
                     air: None,
                     mist: None,
                     ground: None,
+                    water: Arc::default(),
                     plants: Arc::default(),
                     built: Arc::default(),
                     pose: None,
@@ -378,6 +381,7 @@ impl Shared {
             w.images = Arc::default();
             (w.dressing, w.air, w.mist) = (None, None, None);
             w.ground = None;
+            w.water = Arc::default();
             w.plants = Arc::default();
             w.built = Arc::default();
             w.pose = None;
@@ -464,6 +468,22 @@ impl Shared {
         }
         inner.wanted.air = params.air.map(Arc::new);
         inner.wanted.mist = params.mist.map(Arc::new);
+        inner.wanted.rev += 1;
+        drop(inner);
+        self.changed.notify_all();
+        Ok(())
+    }
+
+    /// `level.water`: refused, as the placements are, for another open.
+    pub fn water(&self, params: WaterParams) -> Result<(), RpcError> {
+        let mut inner = self.lock();
+        if params.serial != inner.wanted.serial {
+            return Err(invalid(format!(
+                "the water is of open {}, and open {} is the level",
+                params.serial, inner.wanted.serial
+            )));
+        }
+        inner.wanted.water = Arc::new(params.styles);
         inner.wanted.rev += 1;
         drop(inner);
         self.changed.notify_all();
@@ -1154,6 +1174,24 @@ mod tests {
         s.air(AirParams { serial: 2, air: None, mist: None }).unwrap();
         let wanted = s.wait(0, None).wanted;
         assert!(wanted.air.is_none() && wanted.mist.is_none());
+    }
+
+    #[test]
+    fn a_level_has_the_water_styles_it_is_given_until_another_opens() {
+        let s = Shared::default();
+        s.open(open("first")).unwrap();
+        let params = |serial, style: &str| WaterParams {
+            serial,
+            styles: BTreeMap::from([("bsp:0000002a:0".to_owned(), style.to_owned())]),
+        };
+        assert!(s.water(params(2, "halo1")).is_err(), "another open");
+        s.water(params(1, "halo1")).unwrap();
+        s.water(params(1, "halo3")).unwrap();
+        s.open(OpenParams { keep: true, ..open("first") }).unwrap();
+        let wanted = s.wait(0, None).wanted;
+        assert_eq!(wanted.water["bsp:0000002a:0"], "halo3", "its edited copy has them too");
+        s.open(open("second")).unwrap();
+        assert!(s.wait(0, None).wanted.water.is_empty());
     }
 
     /// A stroke sends the blocks it changed, and a block that is gone goes by

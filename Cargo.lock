@@ -5394,6 +5394,7 @@ dependencies = [
  "level-mist",
  "level-objects",
  "level-packs",
+ "level-water",
  "live-proto",
  "logging",
  "map",
@@ -8104,7 +8105,9 @@ dependencies = [
  "level-frame",
  "level-mist",
  "level-objects",
+ "level-packs",
  "level-picture",
+ "level-water",
  "level-weather",
  "libc",
  "map",
@@ -8120,6 +8123,23 @@ dependencies = [
  "weather-plates",
  "wgpu 30.0.2",
  "xbe",
+]
+
+[[package]]
+name = "level-water"
+version = "0.1.0"
+dependencies = [
+ "assets",
+ "gfx",
+ "h1-render",
+ "level-packs",
+ "logging",
+ "map",
+ "native-render",
+ "serde_json",
+ "shaders",
+ "tags-material",
+ "wgpu 30.0.2",
 ]
 
 [[package]]

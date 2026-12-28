@@ -2,7 +2,7 @@
 //! surface of the level's water pack, under a look made from its document's
 //! numbers.
 //!
-//! The look is the `halo3` preset ([`super::styles`]) with its numbers set
+//! The look is the `halo3` preset ([`crate::styles`]) with its numbers set
 //! ([`look_of`]): the same waves, slopes and foam lace, sized to the
 //! document. Its shape map is a ramp ([`ramp`]), so what a corner says of
 //! its waves and foam (water values 6 and 7) is what it gets, and its cube is
@@ -19,7 +19,7 @@ use level_packs::water_authored::{self as authored, Appended};
 use level_packs::water_pack::{Layout, Look, MapRef, Pack, map, param as q};
 use level_packs::water_sheets::{Mirror, Sheet};
 
-use super::styles::{self, KEYS};
+use crate::styles::{self, KEYS};
 
 /// Texels a side of the ramp.
 const RAMP: u32 = 32;
@@ -40,11 +40,11 @@ const HARDLY: f32 = 0.05;
 
 /// Lays the document's sheets into `pack`, with the textures their looks
 /// name. Nothing changes without one.
-pub(super) fn lay(pack: &mut Pack, doc: &authored::Doc, done: &mut Appended, extra: &mut Vec<Texture>) {
+pub fn lay(pack: &mut Pack, doc: &authored::Doc, done: &mut Appended, extra: &mut Vec<Texture>) {
     if doc.sheets.is_empty() {
         return;
     }
-    let mut used: HashSet<u64> = super::surfaces::map_keys(pack);
+    let mut used: HashSet<u64> = crate::surfaces::map_keys(pack);
     used.extend(extra.iter().map(|t| t.key));
     let first = free_keys(&used);
     used.extend((0..KEYS).map(|n| first + n));
@@ -209,7 +209,7 @@ fn cube(sky: &Mirror) -> Result<Vec<Vec<u8>>, String> {
                 .collect()
         })
         .collect();
-    Ok(crate::native_water_h2::stacked(sky.side, &faces))
+    Ok(crate::h2::stacked(sky.side, &faces))
 }
 
 /// The preset with a sheet's numbers, and the amplitude its vertices take.
@@ -308,7 +308,7 @@ mod tests {
     }
 
     fn pack() -> Pack {
-        Pack { structure_checksum: 9, looks: vec![crate::native_water_h2::plain_look()], ..Pack::default() }
+        Pack { structure_checksum: 9, looks: vec![crate::h2::plain_look()], ..Pack::default() }
     }
 
     fn laid(doc: &authored::Doc) -> (Pack, Appended, Vec<Texture>) {

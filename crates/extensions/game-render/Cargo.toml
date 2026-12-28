@@ -50,6 +50,8 @@ h3-render = { path = "../../games/h3-render", optional = true }
 level-objects = { path = "../level-objects", optional = true }
 # A map's fog document as the mist pass draws it (level_mist.rs).
 level-mist = { path = "../level-mist", optional = true }
+# A level's own water and the packages', which a process with no game draws too.
+level-water = { path = "../level-water", optional = true }
 # The starter materials' tag paths (content/blockout/materials.yaml), for the live instances' base maps (instance_draw.rs).
 surface-materials = { path = "../../formats/surface-materials" }
 # The frame step's scene (docs/engine/frame-scene/frame-scene.md); pure, no GPU.
@@ -112,7 +114,7 @@ texture-pack = { path = "../../platform/texture-pack", optional = true }
 # default-features = false and passes its own.
 default = ["gpu"]
 desktop-runtime = ["game-core/desktop-runtime", "render-bridge/native-render"]
-gpu = ["dep:texture-pack", "game-core/gpu", "desktop-runtime", "gfx/gpu", "agent/render-overrides", "dep:wgpu", "dep:native-render", "level-light/gpu", "dep:h1-render", "dep:h3-render", "dep:level-objects", "dep:level-mist", "dep:shaders", "dep:hud-edit"]
+gpu = ["dep:texture-pack", "game-core/gpu", "desktop-runtime", "gfx/gpu", "agent/render-overrides", "dep:wgpu", "dep:native-render", "level-light/gpu", "dep:h1-render", "dep:h3-render", "dep:level-objects", "dep:level-mist", "dep:level-water", "dep:shaders", "dep:hud-edit"]
 movie-player = ["game-core/movie-player", "bink-hle/playback"]
 rules = ["game-core/rules", "dep:rules"]
 

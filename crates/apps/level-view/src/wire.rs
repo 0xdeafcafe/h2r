@@ -2,6 +2,7 @@
 //! The picture, camera, size and capture calls are the game's own
 //! (`agent_proto::picture`, `agent_proto_render`, `agent_proto::host_window`).
 
+use std::collections::BTreeMap;
 use std::path::PathBuf;
 
 pub use level_picture::LevelLook;
@@ -38,6 +39,8 @@ pub mod method {
     /// The air and the mist over the picture, all of it each call
     /// ([`level_picture::air`]).
     pub const AIR: &str = "level.air";
+    /// The styles of the level's own water, all of them each call.
+    pub const WATER: &str = "level.water";
     /// Blocks of the height sheet under the level, and which it has.
     pub const GROUND: &str = "level.ground";
     /// Plants laid on the level that its own structures do not have.
@@ -59,6 +62,7 @@ pub mod method {
         IMAGE,
         DRESS,
         AIR,
+        WATER,
         GROUND,
         PLANTS,
         SPARE,
@@ -404,6 +408,19 @@ pub struct AirParams {
     /// of.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub mist: Option<Shown>,
+}
+
+/// `level.water`'s params.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct WaterParams {
+    /// The open they are of; refused for another.
+    pub serial: u64,
+    /// The style of each water that has another than its own, by its ID
+    /// (`bsp:<structure checksum>:<index>`,
+    /// `level_packs::water_authored::Doc::styles`).
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub styles: BTreeMap<String, String>,
 }
 
 /// The bytes of one plant in a [`PlantSet`]'s file: nine little-endian

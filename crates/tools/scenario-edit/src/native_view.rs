@@ -64,7 +64,8 @@ impl ScenePalette {
         &self.0
     }
 
-    fn decoder(palette: Option<&Self>) -> StageDecoder {
+    /// Decodes a stage's bitmap by these palettes.
+    pub fn decoder(palette: Option<&Self>) -> StageDecoder {
         StageDecoder::new(Self::stage_palettes(palette))
     }
 
@@ -1530,6 +1531,14 @@ impl NativeWorld {
 
     fn time(&self) -> f64 {
         self.clock.unwrap_or_else(|| self.since.elapsed().as_secs_f64())
+    }
+
+    /// Leaves the see-through parts `parts` to another layer of the frame that
+    /// draws them: the level's water, for one.
+    pub fn leave_see_through(&mut self, parts: &std::collections::HashSet<(Owner, u32)>) {
+        for layer in self.layers.iter_mut().filter(|l| l.layer == layers_load::TRANSPARENT_LAYER) {
+            layer.selected.retain(|part| !parts.contains(part));
+        }
     }
 
     /// Whether this world draws the game's world programs (a map whose

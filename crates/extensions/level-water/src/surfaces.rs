@@ -1,16 +1,19 @@
 //! The unchanged water mesh is the pick target. Presets change only the
 //! material and the wave inputs used for drawing. The game has already
 //! registered its simulation water before the authoring pass.
-use super::*;
-use super::styles::KEYS;
-use level_packs::texture_pack::{Pack as Textures, Texture};
-use level_packs::water_pack::{Layout, Surface};
 use std::collections::{BTreeMap, HashSet};
+
+use level_packs::texture_pack::{Pack as Textures, Texture};
+use level_packs::water_authored::{self as authored, Appended};
+use level_packs::water_pack::{Layout, Look, Pack, Surface};
+use serde_json::{Value, json};
+
+use crate::styles::KEYS;
 
 type Point = [f32; 3];
 
 #[derive(Clone, Debug, Default, PartialEq)]
-pub(super) struct BuiltIn {
+pub struct BuiltIn {
     pub id: String,
     pub look: String,
     pub style: String,
@@ -41,7 +44,7 @@ impl BuiltIn {
 
     /// A short vertical segment through the contact. Lake mirror bounds
     /// include dry banks and omit sloped runs and cube-reflecting water.
-    pub(super) fn touches(&self, [x, y, z]: Point, above: f32, below: f32) -> bool {
+    pub fn touches(&self, [x, y, z]: Point, above: f32, below: f32) -> bool {
         let (min, max) = self.bounds;
         let bounds = native_render::world::Aabb { min, max };
         let origin = [x, y, z + above];
@@ -63,7 +66,7 @@ impl BuiltIn {
     }
 }
 
-pub(super) fn pick(rows: &[BuiltIn], eye: Point, dir: Point) -> Value {
+pub fn pick(rows: &[BuiltIn], eye: Point, dir: Point) -> Value {
     rows.iter()
         .filter_map(|row| Some((row.hit(eye, dir)?, &row.id)))
         .min_by(|a, b| a.0.total_cmp(&b.0))
@@ -72,7 +75,7 @@ pub(super) fn pick(rows: &[BuiltIn], eye: Point, dir: Point) -> Value {
 
 /// Retain the level's bump and reflection images. The depth pass measures
 /// the actual distance to the bed, including on a continuous lake/river part.
-pub(super) fn freshwater(source: &Look) -> Look {
+pub fn freshwater(source: &Look) -> Look {
     use level_packs::water_pack::param as q;
     let mut look = source.clone();
     look.options.refraction = 1;
@@ -99,15 +102,15 @@ pub(super) fn freshwater(source: &Look) -> Look {
 
 /// Bind each requested material just once. Keep original look indices stable,
 /// including when a package references a look on another surface.
-pub(super) fn apply(
+pub fn apply(
     pack: &mut Pack,
     doc: &authored::Doc,
     plain: &dyn Fn() -> Look,
 ) -> (Appended, Vec<BuiltIn>, Vec<Texture>) {
-    apply_with(pack, doc, plain, super::styles::make)
+    apply_with(pack, doc, plain, crate::styles::make)
 }
 
-pub(super) fn apply_with(
+pub fn apply_with(
     pack: &mut Pack,
     doc: &authored::Doc,
     plain: &dyn Fn() -> Look,
@@ -185,7 +188,7 @@ pub(super) fn apply_with(
             done.skipped.extend(result.skipped);
         }
     }
-    super::sheets::lay(pack, doc, &mut done, &mut extra);
+    crate::sheets::lay(pack, doc, &mut done, &mut extra);
     (done, built, extra)
 }
 
@@ -207,7 +210,7 @@ fn paint(s: &mut Surface, look: u16, wave: [f32; 9]) {
     }
 }
 
-pub(super) fn map_keys(pack: &Pack) -> HashSet<u64> {
+pub fn map_keys(pack: &Pack) -> HashSet<u64> {
     pack.looks
         .iter()
         .flat_map(|l| &l.maps)
@@ -219,7 +222,7 @@ pub(super) fn map_keys(pack: &Pack) -> HashSet<u64> {
 
 /// A shared level texture pack may be very large. Only copy maps referenced
 /// by the water passes when combining it with the tiny preset textures.
-pub(crate) fn water_maps(pack: &Pack, base: Option<&Textures>, mut extra: Vec<Texture>) -> Option<Textures> {
+pub fn water_maps(pack: &Pack, base: Option<&Textures>, mut extra: Vec<Texture>) -> Option<Textures> {
     if extra.is_empty() {
         return None;
     }
@@ -239,6 +242,7 @@ pub(crate) fn water_maps(pack: &Pack, base: Option<&Textures>, mut extra: Vec<Te
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::styles;
 
     #[test]
     fn halo3_waves_and_reflections_join_across_converted_lake_parts() {
@@ -268,7 +272,7 @@ mod tests {
             doc.styles.insert(format!("bsp:000000af:{i}"), "halo3".into());
         }
         let mut pack = original.clone();
-        let plain = crate::native_water_h2::plain_look;
+        let plain = crate::h2::plain_look;
         let (done, _, extra) = apply(&mut pack, &doc, &plain);
         assert!(done.skipped.is_empty());
         let look = &pack.looks[2];
@@ -320,7 +324,7 @@ mod tests {
     fn the_nearest_surface_is_picked_and_only_its_material_changes() {
         let mut pack = Pack {
             structure_checksum: 0xaf,
-            looks: vec![crate::native_water_h2::plain_look()],
+            looks: vec![crate::h2::plain_look()],
             surfaces: vec![],
             underwater: vec![],
             ripples: None,
@@ -336,7 +340,7 @@ mod tests {
         pack.surfaces = vec![lower.clone(), upper.clone()];
         doc.styles.insert("bsp:000000af:1".into(), "halo3".into());
         doc.styles.insert("placed:water-1".into(), "halo3".into());
-        let (done, rows, extra) = apply(&mut pack, &doc, &crate::native_water_h2::plain_look);
+        let (done, rows, extra) = apply(&mut pack, &doc, &crate::h2::plain_look);
         assert_eq!(done.added, 1);
         assert_eq!(pack.surfaces[0], lower);
         assert_eq!(pack.surfaces[1].look, 1);

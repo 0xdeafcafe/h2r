@@ -1,8 +1,9 @@
 //! Render an authored lake through the Halo 1/2 lighting adapter. Changing
 //! only the mirror texels must change the water, except in Retail mode.
-use super::*;
-use crate::native_water_h2 as h2;
+use crate::{h2, surfaces};
 use gfx::external::{ExternalAttachments, Lighting, ReflectionCopies, TargetCopy};
+use level_packs::water_authored as authored;
+use level_packs::water_pack::Pack;
 use native_render::{camera::RenderCamera, frame_graph::reflections, program::ViewInputs, water::{self, Mode}};
 use shaders::psh::ssr::{Lakes, March};
 use wgpu::{TextureFormat as Format, TextureUsages as Usage, util::DeviceExt};
