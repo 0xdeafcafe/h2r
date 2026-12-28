@@ -97,7 +97,7 @@ impl GameWindowUi {
         let view = game_view::fitted_area(area, size);
         let hovered = view.draw(ui, |view| {
             let tip = game_view::picture_tip(app, app.game_window.feeds(Surface::Window));
-            game_view::draw_picture(ui, texture, view, crate::play::pane_size::WHOLE, None, tip);
+            game_view::draw_picture(ui, texture, view, crate::play::pane_size::WHOLE, tip);
             ui.is_item_hovered()
         }).unwrap_or_default();
         if app.game_window.feeds(Surface::Window) {

@@ -9,7 +9,7 @@
 //!
 //! No lamp of the level lights them here.
 
-use std::sync::{Mutex, MutexGuard, PoisonError};
+use std::sync::{PoisonError, RwLock, RwLockReadGuard, RwLockWriteGuard};
 
 use frame_types::RenderCamera;
 use gfx::ring::{EncoderUploads, UploadPool};
@@ -17,13 +17,42 @@ use level_frame::Attached;
 use native_render::clouds::Clouds;
 use native_render::frame_graph::targets::COLOUR_FORMAT;
 use native_render::mist::{Level, Light, Mists, Volume};
+use native_render::own_light::OwnLight;
 use native_render::sun_live::TICKS_PER_SECOND;
 
-/// Holds the mist in force, which is the whole process's, for one frame: a
-/// picture drawn on another thread waits.
-pub(crate) fn in_force() -> MutexGuard<'static, ()> {
-    static ONE: Mutex<()> = Mutex::new(());
-    ONE.lock().unwrap_or_else(PoisonError::into_inner)
+/// The mist and the own light in force are the whole process's.
+static ONE: RwLock<()> = RwLock::new(());
+
+/// The mist, the light and the weather of one frame, in force until it is
+/// dropped. Frames that have none are drawn side by side; one that has some waits for the
+/// others, and they for it.
+pub(crate) enum InForce {
+    Bare { _held: RwLockReadGuard<'static, ()> },
+    Set { _held: RwLockWriteGuard<'static, ()> },
+}
+
+impl InForce {
+    pub(crate) fn new(mist: Option<Level>, light: Option<OwnLight>, falling: Option<native_render::falling::Level>) -> Self {
+        if mist.is_none() && light.is_none() && falling.is_none() {
+            return Self::Bare { _held: ONE.read().unwrap_or_else(PoisonError::into_inner) };
+        }
+        let _held = ONE.write().unwrap_or_else(PoisonError::into_inner);
+        native_render::mist::set(mist);
+        native_render::own_light::set(light);
+        native_render::falling::set(falling);
+        Self::Set { _held }
+    }
+}
+
+impl Drop for InForce {
+    fn drop(&mut self) {
+        // Also after a panic of the frame: the next one starts with none.
+        if matches!(self, Self::Set { .. }) {
+            native_render::mist::set(None);
+            native_render::own_light::set(None);
+            native_render::falling::set(None);
+        }
+    }
 }
 
 /// `volumes` for a frame of tick `tick`, whose patches are where `seconds` of

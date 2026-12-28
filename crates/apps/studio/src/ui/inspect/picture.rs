@@ -8,10 +8,7 @@ pub(crate) fn overlay(ui: &Ui, app: &mut App, view: Area, camera: Option<&Camera
         let origin = area.corners().0;
         let size = area.size();
         let marks = Over::new(origin, size);
-        let point = app.pairing.inspect.point.map(|point| {
-            let rect = crate::play::pane_size::pick_rect(app);
-            [0, 1].map(|i| (point[i] - rect[i]) / (rect[i + 2] - rect[i]).max(f32::EPSILON))
-        }).filter(visible);
+        let point = app.pairing.inspect.point.filter(visible);
         if app.pairing.published.as_ref().is_some_and(|s| s["paused"] == true)
             || crate::api::tour_state::paused_tick().is_some()
         {

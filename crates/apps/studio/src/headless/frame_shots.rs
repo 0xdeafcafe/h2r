@@ -1522,6 +1522,7 @@ fn vr_page_shots(width: f32) {
             present: 1,
             rev: 1,
             surface: None,
+            own: None,
         })
     };
 

@@ -408,8 +408,10 @@ One game session per Studio instance, launched or connected locally or through a
   subscription; it stays the same when the panel pops out or snaps back),
   `input_to_frame_ms`, `hitches`, `hitch_max_ms` and `gap_ms` (the
   latency counters, [game-view.md](../game-view.md#live-camera-and-latency)).
-  `live` is `{camera, link}`: the editor camera's own connection (moves
-  sent, superseded, refused, round trip, frames drawn predicted) and the
+  `world` has `drawn_by` (`ick` or `game`, whose picture the World shows),
+  `camera_age_ms` (0 when ick draws it) and `level_frame_ms` (how long drawing
+  the level held the last frame). `live` is `{camera, link}`: the editor camera's own connection (moves
+  sent, superseded, refused, round trip) and the
   link's answers, reconnects and waits (same section). Reading it takes the newest frame, so the numbers
   are those of a reader that polls once per call.
   `game.snapshot {out?}` takes the newest frame and writes it as a PNG at

@@ -1,15 +1,17 @@
-//! The open level drawn by the renderer's own process
-//! (docs/apps/studio/level-view.md): Studio starts `level-view` when a
-//! level opens and shows its picture until the game's, and again when the
-//! game goes. A thread of its own talks to the process, so a level being
-//! read never holds the window: it takes the newest of each thing Studio
-//! wants ([`Wanted`]) and keeps the process's last answers ([`Said`]).
+//! The open level as ick draws it for all editing
+//! (docs/apps/studio/level-view.md): by itself, in the frame that shows it
+//! ([`own`]), or by a renderer that was built again, in a process of its own.
+//! What Studio wants of either is the same ([`Wanted`]). A thread makes the
+//! calls that read or write a file, so none of them holds the window, and
+//! keeps what was answered ([`Said`]).
 
+mod calls;
 pub(crate) mod compare;
 pub(crate) mod bsp_cache;
 mod edits;
 mod ground;
-pub(super) mod handover;
+mod own;
+mod pace;
 mod plants;
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -18,9 +20,11 @@ use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use agent_proto::{CallError, Client, Endpoint};
+use agent_proto::{Client, Endpoint};
+use ::level_view::desk::Seen;
+use ::level_view::state::{Pose as SeenFrom, Shared};
 use ::level_view::wire::{
-    self, AirParams, Bakes, BodiesParams, DressParams, Eye, EyesParams, ImageParams, LevelLook, OpenParams, Pixels, PlaceParams, Placement, State, Status, StoreAt, WaterParams,
+    self, AirParams, Bakes, BodiesParams, DressParams, Eye, ImageParams, LevelLook, OpenParams, Pixels, PlaceParams, Placement, State, Status, StoreAt,
 };
 use scenario_edit::MapSource;
 use scenario_edit::geometry::Camera;
@@ -28,9 +32,11 @@ use scenario_edit::geometry::Camera;
 use serde_json::{Value, json};
 
 
+use self::calls::{Calls, Here, Socket};
 use self::compare::Comparison;
 use self::edits::{Edits, Painting};
 use self::ground::Laid;
+use self::own::Own;
 use super::bodies::{Key, Now, hides};
 use super::camera::{DEFAULT_ASPECT, Pose};
 use super::launch::{self, OwnedChild};
@@ -52,6 +58,11 @@ const CALL: Duration = Duration::from_secs(5);
 /// How often the process says where it is, while it works and at rest.
 const ASK_BUSY: Duration = Duration::from_millis(100);
 const ASK_REST: Duration = Duration::from_millis(500);
+/// How long the thread sleeps with nothing to do for a renderer that is not
+/// asked.
+const ASK_NEVER: Duration = Duration::from_secs(60);
+/// How long after the World last had the picture's place it still draws it.
+const PLACED_FOR: Duration = Duration::from_millis(250);
 /// A new pane size is sent once it has held this long.
 const SIZE_SETTLE: Duration = Duration::from_millis(150);
 /// Before a process that ended is started again.
@@ -160,6 +171,8 @@ struct Wanted {
     /// What it keeps only to be quick again is to go.
     spare: bool,
     closed: bool,
+    /// The thread is at the calls for what it last took.
+    busy: bool,
 }
 
 impl Wanted {
@@ -264,9 +277,42 @@ fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
 }
 
 impl Control {
-    fn put(&self, wanted: Wanted) {
-        lock(&self.wanted).merge(wanted);
-        self.changed.notify_one();
+    /// Hands `wanted` to the thread. With the renderer in this process
+    /// (`here`) what takes no time is done at once, and in the frame it was
+    /// asked for, unless something asked for before it is still on its way.
+    fn put(&self, mut wanted: Wanted, here: Option<&Arc<Shared>>) {
+        let mut waits = lock(&self.wanted);
+        if let Some(shared) = here
+            && wanted.open.is_none()
+            && !waits.any()
+            && !waits.busy
+        {
+            let on = match &self.said().opened {
+                Some((world, Ok(opens))) => Some((*world, opens.last)),
+                _ => None,
+            };
+            // A renderer in this process is never gone.
+            if on.is_some() {
+                let _ = lay(&mut Here(Arc::clone(shared)), self, on, &mut wanted);
+            }
+        }
+        if wanted.any() {
+            waits.merge(wanted);
+            drop(waits);
+            self.changed.notify_one();
+        }
+    }
+
+    /// The thread has made the calls for what it took.
+    fn done(&self) {
+        lock(&self.wanted).busy = false;
+    }
+
+    /// Keeps why a call was refused.
+    fn note(&self, answer: Result<(), String>) {
+        if let Err(why) = answer {
+            self.said().refused = Some(why);
+        }
     }
 
     /// Everything waiting, once something is or `wait` is over. `None` when
@@ -276,7 +322,12 @@ impl Control {
             .changed
             .wait_timeout_while(lock(&self.wanted), wait, |w| !w.any() && !w.closed)
             .unwrap_or_else(|e| e.into_inner());
-        (!wanted.closed).then(|| std::mem::take(&mut *wanted))
+        if wanted.closed {
+            return None;
+        }
+        let took = std::mem::take(&mut *wanted);
+        wanted.busy = took.any();
+        Some(took)
     }
 
     fn close(&self) {
@@ -291,20 +342,6 @@ impl Control {
     fn said(&self) -> MutexGuard<'_, Said> {
         lock(&self.said)
     }
-}
-
-/// One call: its answer, or why the process refused it or was too slow,
-/// which the next call may do better at. The outer error is a connection
-/// that is gone.
-fn call(client: &mut Client, control: &Control, method: &str, params: Value) -> Result<Result<Value, String>, String> {
-    let why = match client.call(method, params) {
-        Ok(answer) => return Ok(Ok(answer)),
-        Err(e) if e.is_timeout() => format!("{method}: no answer in {CALL:?}"),
-        Err(CallError::Rpc(e)) => format!("{method}: {e}"),
-        Err(e) => return Err(e.to_string()),
-    };
-    control.said().refused = Some(why.clone());
-    Ok(Err(why))
 }
 
 /// The thread's work, until Studio closes the process or it goes.
@@ -322,7 +359,14 @@ fn talk(endpoint: &Endpoint, control: &Control, files: &Path) -> Result<(), Stri
     };
     client.set_timeout(Some(CALL)).map_err(|e| e.to_string())?;
     control.said().connected = true;
-    // The level the process is on: Studio's revision and the open's serial.
+    serve(&mut Socket(client), control, files, true)
+}
+
+/// Makes the calls for what Studio wants, in the order it came in, until
+/// Studio is done with the renderer or that is gone. With `asks` it asks how
+/// far the renderer is too: one in this process is read without asking.
+fn serve(calls: &mut impl Calls, control: &Control, files: &Path, asks: bool) -> Result<(), String> {
+    // The level the renderer is on: Studio's revision and the open's serial.
     let mut on: Option<(u64, u64)> = None;
     let mut asked: Option<Instant> = None;
     loop {
@@ -331,20 +375,20 @@ fn talk(endpoint: &Endpoint, control: &Control, files: &Path) -> Result<(), Stri
             said.status.settled || matches!(said.status.state, State::Empty | State::Failed)
         };
         let every = if rest { ASK_REST } else { ASK_BUSY };
-        let left = asked.map_or(Duration::ZERO, |at| every.saturating_sub(at.elapsed()));
-        let Some(wanted) = control.take(left) else { return Ok(()) };
+        let left = asked.filter(|_| asks).map_or(Duration::ZERO, |at| every.saturating_sub(at.elapsed()));
+        let Some(mut wanted) = control.take(if asks { left } else { ASK_NEVER }) else { return Ok(()) };
         let told = wanted.tells();
         // The open first: it clears the camera and the placements the
-        // process has, and what waits beside it is for the new level.
-        if let Some((world, job)) = wanted.open {
+        // renderer has, and what waits beside it is for the new level.
+        if let Some((world, job)) = wanted.open.take() {
             let keep = job.params.keep;
-            let answer = match job.ready(files, world) {
+            let serial = match job.ready(files, world) {
                 Err(why) => Err(why),
-                Ok(params) => call(&mut client, control, wire::method::OPEN, json!(params))?,
+                Ok(params) => calls.open(params)?,
             };
-            let serial = answer
-                .and_then(|v| serde_json::from_value::<wire::Opened>(v).map_err(|e| e.to_string()))
-                .map(|opened| opened.serial);
+            if let Err(why) = &serial {
+                control.said().refused = Some(why.clone());
+            }
             let mut said = control.said();
             if keep {
                 // Refused, the level's last read stands.
@@ -360,62 +404,30 @@ fn talk(endpoint: &Endpoint, control: &Control, files: &Path) -> Result<(), Stri
                 (said.copies, said.copy) = (0, None);
             }
         }
-        if let Some(look) = wanted.look {
-            let _ = call(&mut client, control, wire::method::LOOK, json!(look))?;
+        if let Some(size) = wanted.size {
+            control.note(calls.resize(size)?);
         }
-        if let Some([width, height]) = wanted.size {
-            let _ = call(&mut client, control, agent_proto::host_window::method::RESIZE, json!({"width": width, "height": height}))?;
-        }
-        if let Some((world, placements)) = wanted.place
-            && let Some((_, serial)) = on.filter(|(w, _)| *w == world)
-        {
-            let _ = call(&mut client, control, wire::method::PLACE, json!(PlaceParams { serial, placements }))?;
-        }
-        if let Some((world, placements)) = wanted.life
-            && let Some((_, serial)) = on.filter(|(w, _)| *w == world)
-        {
-            let _ = call(&mut client, control, wire::method::LIFE, json!(PlaceParams { serial, placements }))?;
-        }
-        if let Some((world, bodies)) = wanted.bodies
-            && let Some((_, serial)) = on.filter(|(w, _)| *w == world)
-        {
-            let _ = call(&mut client, control, wire::method::BODIES, json!(BodiesParams { serial, ..bodies }))?;
-        }
+        lay(calls, control, on, &mut wanted)?;
         if let Some((world, worn)) = wanted.dress
             && let Some((_, serial)) = on.filter(|(w, _)| *w == world)
         {
             match dress(files, serial, &worn) {
-                Ok(params) => {
-                    let _ = call(&mut client, control, wire::method::DRESS, json!(params))?;
-                }
+                Ok(params) => control.note(calls.dress(params)?),
                 Err(why) => control.said().refused = Some(why),
             }
-        }
-        if let Some((world, air)) = wanted.air
-            && let Some((_, serial)) = on.filter(|(w, _)| *w == world)
-        {
-            let (veils, mist) = (air.veils.map(Arc::unwrap_or_clone), air.mist.map(Arc::unwrap_or_clone));
-            let _ = call(&mut client, control, wire::method::AIR, json!(AirParams { serial, air: veils, mist }))?;
-        }
-        if let Some((world, styles)) = wanted.water
-            && let Some((_, serial)) = on.filter(|(w, _)| *w == world)
-        {
-            let _ = call(&mut client, control, wire::method::WATER, json!(WaterParams { serial, styles }))?;
         }
         if let Some((world, laid)) = wanted.ground
             && let Some((_, serial)) = on.filter(|(w, _)| *w == world)
         {
             for params in laid.calls(serial) {
-                let _ = call(&mut client, control, wire::method::GROUND, json!(params))?;
+                control.note(calls.ground(params)?);
             }
         }
         if let Some((world, laid)) = wanted.plants
             && let Some((_, serial)) = on.filter(|(w, _)| *w == world)
         {
             match laid.call(serial, files) {
-                Ok(params) => {
-                    let _ = call(&mut client, control, wire::method::PLANTS, json!(params))?;
-                }
+                Ok(params) => control.note(calls.plants(params)?),
                 Err(why) => control.said().refused = Some(why),
             }
         }
@@ -428,26 +440,65 @@ fn talk(endpoint: &Endpoint, control: &Control, files: &Path) -> Result<(), Stri
                         continue;
                     }
                 };
-                let _ = call(&mut client, control, wire::method::IMAGE, json!(ImageParams { serial, tag, pixels }))?;
+                control.note(calls.image(ImageParams { serial, tag, pixels })?);
             }
         }
         if let Some(eyes) = wanted.eyes {
-            let _ = call(&mut client, control, wire::method::EYES, json!(EyesParams { eyes }))?;
+            control.note(calls.eyes(eyes)?);
         }
         if let Some(pose) = wanted.pose {
-            let _ = call(&mut client, control, agent_proto_render::method::RENDER_VIEW, pose)?;
+            control.note(calls.view(pose)?);
         }
         if wanted.spare {
-            let _ = call(&mut client, control, wire::method::SPARE, Value::Null)?;
+            control.note(calls.spare()?);
         }
-        if told || asked.is_none_or(|at| at.elapsed() >= every) {
+        control.done();
+        if asks && (told || asked.is_none_or(|at| at.elapsed() >= every)) {
             asked = Some(Instant::now());
-            if let Ok(answer) = call(&mut client, control, wire::method::STATUS, Value::Null)? {
-                let status = serde_json::from_value::<Status>(answer).map_err(|e| format!("{}: {e}", wire::method::STATUS))?;
-                control.said().status = status;
+            match calls.status()? {
+                Ok(status) => control.said().status = status,
+                Err(why) => control.said().refused = Some(why),
             }
         }
     }
+}
+
+/// The calls that read no file and make nothing large, for the level `on`:
+/// how it looks, where its things are and what a run has in it. A renderer
+/// in this process has them in the frame they were made in
+/// ([`Control::put`]).
+fn lay(calls: &mut impl Calls, control: &Control, on: Option<(u64, u64)>, wanted: &mut Wanted) -> Result<(), String> {
+    let of = |world: u64| on.filter(|(w, _)| *w == world).map(|(_, serial)| serial);
+    if let Some(look) = wanted.look.take() {
+        control.note(calls.look(look)?);
+    }
+    if let Some((world, placements)) = wanted.place.take()
+        && let Some(serial) = of(world)
+    {
+        control.note(calls.place(PlaceParams { serial, placements })?);
+    }
+    if let Some((world, placements)) = wanted.life.take()
+        && let Some(serial) = of(world)
+    {
+        control.note(calls.life(PlaceParams { serial, placements })?);
+    }
+    if let Some((world, bodies)) = wanted.bodies.take()
+        && let Some(serial) = of(world)
+    {
+        control.note(calls.bodies(BodiesParams { serial, ..bodies })?);
+    }
+    if let Some((world, air)) = wanted.air.take()
+        && let Some(serial) = of(world)
+    {
+        let (veils, mist) = (air.veils.map(Arc::unwrap_or_clone), air.mist.map(Arc::unwrap_or_clone));
+        control.note(calls.air(AirParams { serial, air: veils, mist })?);
+    }
+    if let Some((world, styles)) = wanted.water.take()
+        && let Some(serial) = of(world)
+    {
+        control.note(calls.water(serial, styles)?);
+    }
+    Ok(())
 }
 
 /// The painted pixels in a file: the process has read it when it answers,
@@ -482,31 +533,41 @@ fn dress(files: &Path, serial: u64, worn: &Worn) -> Result<DressParams, String> 
     Ok(DressParams { serial, sky, water, weather })
 }
 
-/// The running process and its picture. Dropping it ends both.
-struct Process {
-    child: OwnedChild,
-    socket: PathBuf,
+/// Who draws the picture.
+#[derive(Debug)]
+enum Draws {
+    /// ick itself, in the frame that shows it.
+    Here(Box<Own>),
+    /// A renderer that was built again, in a process of its own. Its picture
+    /// comes when it comes.
+    Apart { child: OwnedChild, socket: PathBuf, log: PathBuf },
+}
+
+/// The renderer and its picture. Dropping it ends both.
+struct Renderer {
+    draws: Draws,
     control: Arc<Control>,
     picture: Option<Picture>,
     /// Another picture is opened no sooner than this.
     reopen: Option<Instant>,
     started: Instant,
-    log: PathBuf,
-    /// The map and image files written for the process.
+    /// The map and image files written for it.
     files: tempfile::TempDir,
 }
 
-impl std::fmt::Debug for Process {
+impl std::fmt::Debug for Renderer {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("Process").field("pid", &self.child.id()).field("socket", &self.socket).finish_non_exhaustive()
+        f.debug_struct("Renderer").field("draws", &self.draws).finish_non_exhaustive()
     }
 }
 
-impl Drop for Process {
+impl Drop for Renderer {
     fn drop(&mut self) {
         self.control.close();
-        let _ = self.child.kill();
-        let _ = std::fs::remove_file(&self.socket);
+        if let Draws::Apart { child, socket, .. } = &mut self.draws {
+            let _ = child.kill();
+            let _ = std::fs::remove_file(socket);
+        }
     }
 }
 
@@ -532,16 +593,6 @@ pub(crate) fn find_program_beside(bin: &str, exe: Option<&Path>, h2: Option<&Pat
         .find(|p| p.is_file())
 }
 
-/// What the World and the footer say when [`find_beside`] finds none.
-fn missing() -> String {
-    format!(
-        "{}{} is not in ick's folder, so a level has no picture until the game is up. Put it back beside ick, \
-         from the same download or build",
-        ::level_view::BIN,
-        std::env::consts::EXE_SUFFIX
-    )
-}
-
 /// The most bytes a socket's path may have: macOS keeps 104 for it, its
 /// end included, and Linux 108.
 const SOCKET_MOST: usize = 103;
@@ -554,7 +605,7 @@ fn socket_path(dir: &Path, name: &str) -> PathBuf {
     [dir.join(name), std::env::temp_dir().join(&short)].into_iter().find(fits).unwrap_or_else(|| Path::new("/tmp").join(short))
 }
 
-impl Process {
+impl Renderer {
     fn start(program: &Path, data: &Path, n: u32) -> Result<Self, String> {
         let pid = std::process::id();
         // Not beside the games' sockets: `launch::discover` takes every one
@@ -584,37 +635,98 @@ impl Process {
             .map_err(|e| format!("starting {}: {e}", program.display()))?
             .into();
         let control = Arc::new(Control::default());
-        let thread = thread::Builder::new().name("h2studio-level".into()).spawn({
-            let (control, endpoint, files) = (Arc::clone(&control), Endpoint::Unix(socket.clone()), files.path().to_owned());
-            move || {
-                let ended = talk(&endpoint, &control, &files).err().unwrap_or_else(|| "ick closed it".into());
-                control.said().ended = Some(ended);
-            }
-        });
+        let draws = Draws::Apart { child, socket: socket.clone(), log };
         // Dropping the child ends the process.
-        thread.map_err(|e| e.to_string())?;
-        Ok(Self { child, socket, control, picture: None, reopen: None, started: Instant::now(), log, files })
+        Self::served(draws, control, None, files, move |control, files| talk(&Endpoint::Unix(socket), control, files))
+    }
+
+    /// ick draws the level itself, on `ctx`.
+    fn here(ctx: gfx::GfxContext) -> Result<Self, String> {
+        Self::drawn_by(Own::start(ctx))
+    }
+
+    fn drawn_by(own: Own) -> Result<Self, String> {
+        let files = tempfile::Builder::new()
+            .prefix(&format!("h2studio-level-{}-", std::process::id()))
+            .tempdir()
+            .map_err(|e| format!("a folder for its maps: {e}"))?;
+        let control = Arc::new(Control::default());
+        control.said().connected = true;
+        let shared = Arc::clone(&own.shared);
+        Self::served(Draws::Here(Box::new(own)), control, Some(Picture::own()), files, move |control, files| {
+            serve(&mut Here(shared), control, files, false)
+        })
+    }
+
+    fn served(
+        draws: Draws,
+        control: Arc<Control>,
+        picture: Option<Picture>,
+        files: tempfile::TempDir,
+        calls: impl FnOnce(&Control, &Path) -> Result<(), String> + Send + 'static,
+    ) -> Result<Self, String> {
+        let renderer = Self { draws, control, picture, reopen: None, started: Instant::now(), files };
+        let (control, files) = (Arc::clone(&renderer.control), renderer.files.path().to_owned());
+        thread::Builder::new()
+            .name("h2studio-level".into())
+            .spawn(move || {
+                let ended = calls(&control, &files).err().unwrap_or_else(|| "ick closed it".into());
+                control.said().ended = Some(ended);
+            })
+            .map_err(|e| e.to_string())?;
+        Ok(renderer)
+    }
+
+    fn own(&self) -> Option<&Own> {
+        match &self.draws {
+            Draws::Here(own) => Some(own),
+            Draws::Apart { .. } => None,
+        }
+    }
+
+    /// Hands what Studio wants to whoever draws.
+    fn put(&self, wanted: Wanted) {
+        self.control.put(wanted, self.own().map(|own| &own.shared));
     }
 
     /// Why it is over, once it is.
     fn ended(&mut self) -> Option<String> {
-        if let Ok(Some(status)) = self.child.try_wait() {
-            return Some(status.to_string());
+        match &mut self.draws {
+            Draws::Here(own) => {
+                if let Some(why) = own.broke() {
+                    return Some(why.clone());
+                }
+            }
+            Draws::Apart { child, .. } => {
+                if let Ok(Some(status)) = child.try_wait() {
+                    return Some(status.to_string());
+                }
+            }
         }
         self.control.said().ended.clone()
     }
 
     /// The picture is opened once the process answers, and again after it
-    /// closed or broke.
+    /// closed or broke. ick's own is there from the start.
     fn keep_picture(&mut self, now: Instant) {
+        let Draws::Apart { socket, .. } = &self.draws else { return };
         if self.picture.as_ref().is_some_and(Picture::dead) {
             self.picture = None;
             self.reopen = Some(now + BACKOFF);
         }
         if self.picture.is_none() && self.reopen.is_none_or(|at| now >= at) {
-            self.picture = Some(Picture::open(Endpoint::Unix(self.socket.clone())));
+            self.picture = Some(Picture::open(Endpoint::Unix(socket.clone())));
         }
     }
+}
+
+/// `pose` as the renderer has it.
+fn seen_from(Pose { eye, yaw, pitch, fov }: Pose) -> SeenFrom {
+    SeenFrom { eye, yaw, pitch, fov }
+}
+
+fn seen(pose: Pose, [width, height]: [u32; 2]) -> Seen {
+    Seen { pose: Some(seen_from(pose)), eyes: Vec::new(), size: (width, height) }
 }
 
 /// How often the creatures on the move are given: each time the process
@@ -713,15 +825,27 @@ struct Lenses {
     at: Instant,
 }
 
-/// The renderer's process as Studio keeps it.
+/// The device the window draws with. Clones share it.
+#[derive(Default)]
+struct Lent(Option<gfx::GfxContext>);
+
+impl std::fmt::Debug for Lent {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_tuple("Lent").field(&self.0.is_some()).finish()
+    }
+}
+
+/// The renderer as Studio keeps it.
 #[derive(Debug)]
 pub struct LevelView {
-    /// Studio may start the process. Off under tests.
+    /// Studio may draw levels. Off under tests.
     pub enabled: bool,
-    /// Starts in place of the one that is found: the tests' invented
-    /// renderer, for cargo may have built the real one beside a test program.
+    /// Draws in ick's place, in a process of its own: the tests' invented
+    /// renderer.
     pub(crate) program: Option<PathBuf>,
-    process: Option<Process>,
+    /// What ick draws the level on.
+    lent: Lent,
+    renderer: Option<Renderer>,
     sent: Sent,
     /// The open level's edits on their way to it.
     edits: Edits,
@@ -747,13 +871,10 @@ pub struct LevelView {
     /// Since when no frame of the window has been drawn: it is covered,
     /// minimised or on another Space.
     hidden: Option<Instant>,
-    /// Why the last process ended on its own, since [`Self::restart`].
+    /// Why the last one ended on its own, since [`Self::restart`].
     last_end: Option<String>,
-    /// The footer said that the program is not there ([`missing`]): once a
-    /// run, whatever levels open.
-    missing_said: bool,
     /// The World shows this picture, not the game's.
-    run_seen: bool,
+    has_world: bool,
     /// `view.compare_renderers`.
     pub(crate) compare: Comparison,
     lenses: Option<Lenses>,
@@ -771,7 +892,8 @@ impl Default for LevelView {
         Self {
             enabled: !cfg!(test),
             program: None,
-            process: None,
+            lent: Lent::default(),
+            renderer: None,
             sent: Sent::default(),
             edits: Edits::default(),
             sizing: None,
@@ -785,8 +907,7 @@ impl Default for LevelView {
             asked: None,
             hidden: None,
             last_end: None,
-            missing_said: false,
-            run_seen: false,
+            has_world: false,
             compare: Comparison::default(),
             lenses: None,
             turned: None,
@@ -796,12 +917,93 @@ impl Default for LevelView {
 }
 
 impl LevelView {
+    /// The device the window draws with, once a frame. A level ick drew on
+    /// another one is drawn again on this.
+    pub fn lend(&mut self, ctx: Option<&gfx::GfxContext>) {
+        let Some(ctx) = ctx else { return };
+        if self.lent.0.as_ref().is_some_and(|had| had.device == ctx.device) {
+            return;
+        }
+        if self.own().is_some_and(|own| own.ctx.device != ctx.device) {
+            self.stop();
+        }
+        self.lent.0 = Some(ctx.clone());
+    }
+
+    /// The device ick draws the level on, for whoever shows its picture.
+    pub fn device(&self) -> Option<&gfx::GfxContext> {
+        self.lent.0.as_ref()
+    }
+
+    fn own(&self) -> Option<&Own> {
+        self.renderer.as_ref()?.own()
+    }
+
+    /// ick draws the level itself, not a renderer in another process.
+    pub fn is_here(&self) -> bool {
+        self.own().is_some()
+    }
+
+    /// The World shows this picture, or waits for it, and not the running
+    /// game's.
+    pub fn has_world(&self) -> bool {
+        self.has_world
+    }
+
+    /// How long drawing the last frame held the window.
+    pub fn drawn_ms(&self) -> Option<f64> {
+        Some(self.own()?.took()?.as_secs_f64() * 1000.0)
+    }
+
+    /// That the level is drawn again from the start, or not at all: for
+    /// Problems, until another level opens or it is asked for again. The log
+    /// has why.
+    fn trouble(&self) -> Option<&'static str> {
+        self.last_end.as_ref()?;
+        Some(if self.gave_up.is_some() {
+            "Drawing the level kept stopping, so it is left alone. Open the level again to have it drawn"
+        } else {
+            "Drawing the level stopped, and was started again from the beginning"
+        })
+    }
+
+    /// Draws the level for a pane of `size` pixels from `camera`, in the
+    /// frame that shows it. Nothing of it is waited for. A renderer in
+    /// another process has the camera already.
+    pub fn draw_from(&mut self, camera: &Camera, [width, height]: [u32; 2], now: Instant) {
+        // A comparison has a camera and a size of its own (`step`).
+        if self.own().is_none() || self.compare.view().is_some() || self.sent.world.is_none() {
+            return;
+        }
+        let size = [width.clamp(1, 8192), height.clamp(1, 8192)];
+        let Some(pose) = Pose::of(camera, size[0] as f32 / size[1] as f32) else { return };
+        if self.sent.pose != Some(pose) || self.sent.size != Some(size) {
+            self.expect_capture_draw();
+        }
+        (self.sent.pose, self.sent.size) = (Some(pose), Some(size));
+        self.draw_here(seen(pose, size), true, now);
+    }
+
+    /// One frame of ick's own picture, or only what was read for it.
+    fn draw_here(&mut self, seen: Seen, draws: bool, now: Instant) {
+        let Some(Renderer { draws: Draws::Here(own), picture: Some(picture), .. }) = &mut self.renderer else { return };
+        let seen = if draws && seen.eyes.is_empty() { own.paced(seen, now) } else { seen };
+        own.frame(seen, draws, picture, now);
+        self.said.status = own.status();
+        if draws {
+            own.keep_drawing();
+        }
+        if self.said.status.reading {
+            crate::perf::keep_drawing("level");
+        }
+    }
+
     pub fn picture(&self) -> Option<&Picture> {
-        self.process.as_ref()?.picture.as_ref()
+        self.renderer.as_ref()?.picture.as_ref()
     }
 
     pub fn picture_mut(&mut self) -> Option<&mut Picture> {
-        self.process.as_mut()?.picture.as_mut()
+        self.renderer.as_mut()?.picture.as_mut()
     }
 
     /// The World has the picture's place on screen: there may be no picture
@@ -816,19 +1018,30 @@ impl LevelView {
     /// A page looks through `eyes` with `held` in the hand, once a frame
     /// while it does. Its picture is [`Self::through`].
     pub fn look_through(&mut self, eyes: Vec<Eye>, held: Option<wire::Body>, size: [u32; 2], now: Instant) {
-        self.lenses = Some(Lenses { eyes, held, size, at: now });
+        self.lenses = Some(Lenses { eyes: eyes.clone(), held, size, at: now });
         self.send_eyes(now);
+        let size = (size[0].clamp(1, 8192), size[1].clamp(1, 8192));
+        let pose = self.sent.pose.map(seen_from);
+        if self.sent.world.is_some() {
+            self.draw_here(Seen { pose, eyes, size }, true, now);
+        }
     }
 
     /// The picture through the lenses a page looks through, once it is drawn.
     pub fn through(&self) -> Option<&Picture> {
         let picture = self.picture()?;
+        if let Some(own) = self.own() {
+            return own.is_through_lenses().then_some(picture);
+        }
         (!self.sent.eyes.is_empty() && self.frame_is_new(picture)).then_some(picture)
     }
 
     /// The frame in hand is of the camera, not of the lenses a page looked
     /// through a moment ago.
     pub fn by_camera(&self) -> bool {
+        if let Some(own) = self.own() {
+            return !own.is_through_lenses();
+        }
         self.sent.eyes.is_empty() && self.picture().is_none_or(|p| self.frame_is_new(p))
     }
 
@@ -850,15 +1063,15 @@ impl LevelView {
         if looks {
             self.expect_capture_draw();
         }
-        let Some(process) = &mut self.process else { return };
+        let Some(renderer) = &mut self.renderer else { return };
         if eyes.is_empty() != self.sent.eyes.is_empty() {
-            self.turned = process.picture.as_ref().and_then(Picture::frame).map(|f| (f.rev, now));
+            self.turned = renderer.picture.as_ref().and_then(Picture::frame).map(|f| (f.rev, now));
         }
         // Both at once: a gun that came a frame after the eyes would shake.
         let bodies = holds.then(|| (world, BodiesParams { bodies: held.iter().cloned().collect(), ..BodiesParams::default() }));
-        process.control.put(Wanted { eyes: looks.then(|| eyes.clone()), bodies, ..Default::default() });
+        renderer.put(Wanted { eyes: looks.then(|| eyes.clone()), bodies, ..Default::default() });
         (self.sent.eyes, self.sent.held) = (eyes, held);
-        if let Some(picture) = &mut process.picture {
+        if let Some(picture) = &mut renderer.picture {
             picture.note_input(now);
         }
     }
@@ -883,8 +1096,19 @@ impl LevelView {
         self.asked.filter(|(on, _)| *on == world).map(|(_, at)| at)
     }
 
+    /// The process that draws, when it is not this one.
     pub fn pid(&self) -> Option<u32> {
-        self.process.as_ref().map(|p| p.child.id())
+        match &self.renderer.as_ref()?.draws {
+            Draws::Here(_) => None,
+            Draws::Apart { child, .. } => Some(child.id()),
+        }
+    }
+
+    fn log(&self) -> Option<&Path> {
+        match &self.renderer.as_ref()?.draws {
+            Draws::Here(_) => None,
+            Draws::Apart { log, .. } => Some(log),
+        }
     }
 
     /// Levels the process keeps decoded, by its last word.
@@ -894,7 +1118,7 @@ impl LevelView {
 
     /// A process draws, or is about to.
     pub fn runs(&self) -> bool {
-        self.process.is_some()
+        self.renderer.is_some()
     }
 
     /// Nothing more is tried to draw the level at `world`.
@@ -924,7 +1148,7 @@ impl LevelView {
     /// on: there is none yet, more of the level is being read, or the last
     /// change is not drawn.
     pub fn catching_up(&self, world: u64) -> bool {
-        self.process.is_some()
+        self.renderer.is_some()
             && self.failure().is_none()
             && (!self.shows(world) || self.sizing.is_some() || self.reading(world) || !self.said.status.settled)
     }
@@ -994,7 +1218,7 @@ impl LevelView {
 
     /// [`Self::run_lacks`] while the World shows this picture.
     pub fn run_undrawn(&self) -> Option<&[u32]> {
-        let (world, _) = self.asked.filter(|_| self.run_seen)?;
+        let (world, _) = self.asked.filter(|_| self.has_world)?;
         self.run_lacks(world)
     }
 
@@ -1040,7 +1264,7 @@ impl LevelView {
 
     /// A first picture of the level at `world` is on its way.
     pub fn coming(&self, world: u64) -> bool {
-        self.process.is_some() && self.sent.world == Some(world) && !self.shows(world) && self.failure().is_none()
+        self.renderer.is_some() && self.sent.world == Some(world) && !self.shows(world) && self.failure().is_none()
     }
 
     /// Why the process has no picture of the level.
@@ -1061,7 +1285,7 @@ impl LevelView {
             "off"
         } else if self.failure().is_some() {
             "failed"
-        } else if self.process.is_none() {
+        } else if self.renderer.is_none() {
             "none"
         } else if !self.said.connected {
             "starting"
@@ -1073,8 +1297,8 @@ impl LevelView {
         json!({
             "state": state,
             "why": self.failure(),
-            "pid": self.process.as_ref().map(|p| p.child.id()),
-            "log": self.process.as_ref().map(|p| &p.log),
+            "pid": self.pid(),
+            "log": self.log(),
             "stage": status.stage,
             "reading": status.reading,
             "size": status.size,
@@ -1101,17 +1325,20 @@ impl LevelView {
         let pose = self.compare.view().map(|(pose, _)| pose).or_else(|| Pose::of(camera, aspect));
         let Some(pose) = pose.filter(|p| self.sent.pose != Some(*p)) else { return };
         self.expect_capture_draw();
-        let Some(process) = &mut self.process else { return };
+        let Some(renderer) = &mut self.renderer else { return };
         self.sent.pose = Some(pose);
-        process.control.put(Wanted { pose: Some(pose.params()), ..Default::default() });
-        if let Some(picture) = &mut process.picture {
+        if renderer.own().is_some() {
+            return;
+        }
+        renderer.put(Wanted { pose: Some(pose.params()), ..Default::default() });
+        if let Some(picture) = &mut renderer.picture {
             picture.note_input(now);
         }
     }
 
     /// Ends the process.
     fn stop(&mut self) {
-        self.process = None;
+        self.renderer = None;
         self.sent = Sent::default();
         self.edits = Edits::default();
         self.said = Said::default();
@@ -1128,18 +1355,18 @@ impl LevelView {
 
     /// Read the new lightmaps through the edited copy of the open level.
     pub(crate) fn light_baked(&mut self) {
-        if self.process.is_some() {
+        if self.renderer.is_some() {
             self.edits.light_baked();
         }
     }
 
     /// Whether the process has answered on its socket.
     pub fn is_connected(&self) -> bool {
-        self.process.is_some() && self.said.connected
+        self.renderer.is_some() && self.said.connected
     }
 
     pub fn is_running(&self) -> bool {
-        self.process.is_some()
+        self.renderer.is_some()
     }
 
     /// Why the process started by [`Self::restart`] has no picture to give:
@@ -1148,9 +1375,9 @@ impl LevelView {
         self.last_end.as_deref().or(self.failure())
     }
 
-    /// Once a frame: the process follows the open level. `size` is the
-    /// World's pane in pixels. `find` looks for the installed renderer.
-    fn step(&mut self, app: &mut App, size: Option<[u32; 2]>, find: impl FnOnce() -> Option<PathBuf>, now: Instant) {
+    /// Once a frame: the renderer follows the open level. `size` is the
+    /// World's pane in pixels.
+    fn step(&mut self, app: &mut App, size: Option<[u32; 2]>, now: Instant) {
         if !self.enabled {
             return;
         }
@@ -1163,30 +1390,44 @@ impl LevelView {
         let world = app.session.world_rev();
         if self.asked.is_none_or(|(on, _)| on != world) {
             self.asked = Some((world, now));
+            self.last_end = None;
         }
         if self.gave_up.as_ref().is_some_and(|(on, _)| *on != world) {
-            (self.gave_up, self.ends, self.due) = (None, 0, None);
+            (self.gave_up, self.ends, self.due, self.last_end) = (None, 0, None, None);
         }
-        if let Some(why) = self.process.as_mut().and_then(Process::ended) {
+        if let Some(why) = self.renderer.as_mut().and_then(Renderer::ended) {
             self.ended(app, world, &why, now);
         }
-        if self.process.is_none() {
+        if self.renderer.is_none() {
             if self.gave_up.is_some() || self.due.is_some_and(|at| now < at) {
                 return;
             }
             let rebuilt = app.rebuild.run_instead(Part::Renderer).filter(|p| p.is_file()).map(Path::to_path_buf);
-            let Some(program) = rebuilt.or_else(find) else {
-                let why = missing();
-                if !std::mem::replace(&mut self.missing_said, true) {
-                    app.notice(why.clone());
+            if rebuilt.is_none() && self.program.is_none() && self.lent.0.is_none() {
+                // The window lends its device with its next frame. With no
+                // window there is one to make, and nobody to hold up.
+                if !self.unwatched {
+                    return;
                 }
-                self.gave_up = Some((world, why));
-                return;
-            };
+                match gfx::GfxContext::headless() {
+                    Ok(ctx) => self.lent.0 = Some(ctx),
+                    Err(e) => {
+                        self.gave_up = Some((world, format!("no renderer here: {e}")));
+                        return;
+                    }
+                }
+            }
             self.starts += 1;
-            app.rebuild.launched_from(Part::Renderer, &program);
-            match Process::start(&program, &app.data_root(), self.starts) {
-                Ok(process) => self.process = Some(process),
+            let started = match (rebuilt.or_else(|| self.program.clone()), self.lent.0.clone()) {
+                (Some(program), _) => {
+                    app.rebuild.launched_from(Part::Renderer, &program);
+                    Renderer::start(&program, &app.data_root(), self.starts)
+                }
+                (None, Some(ctx)) => Renderer::here(ctx),
+                (None, None) => return,
+            };
+            match started {
+                Ok(renderer) => self.renderer = Some(renderer),
                 Err(why) => {
                     app.log_only(format!("The level's picture without the game: {why}"));
                     self.gave_up = Some((world, why));
@@ -1195,16 +1436,23 @@ impl LevelView {
             }
             self.due = None;
         }
-        self.said = self.process.as_ref().map(|p| p.control.said().clone()).unwrap_or_default();
+        self.said = self.renderer.as_ref().map(|p| p.control.said().clone()).unwrap_or_default();
+        if let Some(own) = self.own() {
+            self.said.status = own.status();
+        }
         // A comparison is of the camera's picture.
         self.lenses.take_if(|l| now.saturating_duration_since(l.at) >= LENSES_FOR || self.compare.view().is_some());
         let size = self.lenses.as_ref().map(|l| l.size).or(size);
         self.tell(app, world, self.compare.view().map(|(_, size)| size).or(size), now);
         self.send_eyes(now);
+        if self.is_here() {
+            self.draw_behind(app, world, self.compare.view().map(|(_, size)| size).or(size), now);
+            return;
+        }
         if self.said.connected
-            && let Some(process) = &mut self.process
+            && let Some(renderer) = &mut self.renderer
         {
-            process.keep_picture(now);
+            renderer.keep_picture(now);
         }
         if self.reads_picture(world)
             && let Some(picture) = self.picture_mut()
@@ -1212,22 +1460,40 @@ impl LevelView {
             picture.poll(now);
         }
         self.look_from(app.session.camera(), now);
+    }
 
+    /// ick's own picture where no pane draws it in this frame: until there
+    /// is one of the level to put there, for the calls with no window, and
+    /// for a comparison. What was read of the level is taken in either way.
+    fn draw_behind(&mut self, app: &App, world: u64, size: Option<[u32; 2]>, now: Instant) {
+        let placed = self.placed_since(now.checked_sub(PLACED_FOR).unwrap_or(now));
+        let draws = !self.shows(world) || self.unwatched || self.compare.view().is_some() || self.reading(world) && !placed;
+        if draws {
+            self.sent.size = size.or(self.sent.size);
+            self.look_from(app.session.camera(), now);
+        }
+        let Some(pose) = self.sent.pose else {
+            // The level opens on a view of its own.
+            let size = self.sent.size.unwrap_or([1280, 720]);
+            self.draw_here(Seen { pose: None, eyes: Vec::new(), size: (size[0], size[1]) }, false, now);
+            return;
+        };
+        let size = self.sent.size.unwrap_or([1280, 720]);
+        self.draw_here(seen(pose, size), draws, now);
     }
 
     /// The process ended on its own: again after [`BACKOFF`], up to
     /// [`MAX_ENDS`] in a row.
     fn ended(&mut self, app: &mut App, world: u64, why: &str, now: Instant) {
-        let (steady, log) = self.process.as_ref().map_or((false, String::new()), |p| {
-            (now.saturating_duration_since(p.started) >= STEADY, p.log.display().to_string())
-        });
+        let steady = self.renderer.as_ref().is_some_and(|p| now.saturating_duration_since(p.started) >= STEADY);
+        let log = self.log().map(|log| format!("; its log: {}", log.display())).unwrap_or_default();
         self.stop();
         self.ends = if steady { 1 } else { self.ends + 1 };
-        let line = format!("The level's renderer ended ({why}); its log: {log}");
+        let line = format!("Drawing the level stopped ({why}){log}");
         self.last_end = Some(line.clone());
         if self.ends >= MAX_ENDS {
             app.log_only(format!("{line}. Left alone until another level opens"));
-            self.gave_up = Some((world, format!("the renderer ended {} times: {why}", self.ends)));
+            self.gave_up = Some((world, format!("drawing it stopped {} times: {why}", self.ends)));
         } else {
             app.log_only(format!("{line}. Starting it again"));
             self.due = Some(now + BACKOFF);
@@ -1294,8 +1560,9 @@ impl LevelView {
             self.sent.held = None;
             wanted.bodies = Some((world, bodies));
         }
-        if size.is_some() && self.sent.size == size {
-            // A pane can snap back before SIZE_SETTLE. No resize is due.
+        if self.is_here() || size.is_some() && self.sent.size == size {
+            // Each of ick's own frames has the size it is shown at, and a
+            // pane can snap back before SIZE_SETTLE: no resize is due.
             self.sizing = None;
         } else if let Some(size) = size {
             let held = self.sizing.filter(|(s, _)| *s == size).unwrap_or((size, now));
@@ -1316,8 +1583,8 @@ impl LevelView {
         // The first picture is not held up by edits made before it.
         if self.shows(world) {
             let reading = self.reading(world);
-            if let Some(process) = &self.process {
-                self.edits.step(app, &self.said.status, reading, process.files.path(), now, &mut wanted);
+            if let Some(renderer) = &self.renderer {
+                self.edits.step(app, &self.said.status, reading, renderer.files.path(), now, &mut wanted);
             }
         }
         if wanted.open.is_some() || wanted.look.is_some() || wanted.size.is_some()
@@ -1326,9 +1593,9 @@ impl LevelView {
             self.expect_capture_draw();
         }
         if wanted.any()
-            && let Some(process) = &self.process
+            && let Some(renderer) = &self.renderer
         {
-            process.control.put(wanted);
+            renderer.put(wanted);
         }
     }
 }
@@ -1339,34 +1606,30 @@ impl Play {
     pub(crate) fn drive_level_view(&mut self, app: &mut App, now: Instant) {
         crate::app::environment::level_docs::tick(app, timeline::host_clock::Instant::now());
         let mut view = std::mem::take(&mut app.pairing.level_view);
-        let named = Some(self.h2_path.trim()).filter(|p| !p.is_empty()).map(PathBuf::from);
-        let given = view.program.clone();
         if app.creatures_go(now) {
             crate::perf::keep_animating("creatures");
         }
-        view.step(app, self.world_size, || {
-            if given.is_some() {
-                return given.filter(|p| p.is_file());
-            }
-            let exe = std::env::current_exe().ok();
-            let h2 = launch::find_h2_from(named.as_deref(), exe.as_deref());
-            find_beside(exe.as_deref(), h2.as_deref())
-        }, now);
+        view.step(app, self.world_size, now);
         // The running game has the creatures of its own copy.
-        let by_game = self.picture_shown(app) && !app.areas.rendered.needs_drawing() && !self.upkeep.renderer_stays() && !app.run_takes_the_world();
-        view.run_seen = !by_game;
+        let by_game = self.picture_shown(app) && self.game_has_the_world(app);
+        view.has_world = !by_game;
         app.creatures.drawn = !by_game && view.shows(app.session.world_rev());
         // Where the game draws the World, the plants are as its last build
         // had them.
         app.place_tools.plants_drawn = if by_game { BTreeSet::new() } else { view.plants_drawn(app.session.world_rev()) };
+        let trouble = view.trouble();
         app.pairing.level_view = view;
+        if app.problems.drawing != trouble {
+            app.problems.drawing = trouble;
+            let rows = app.level_drawing_rows();
+            app.problems.replace_rows(crate::app::problems::DRAWING, rows);
+        }
         if app.bsp_atlas().is_some() {
             app.refresh_bsp_pictures();
         } else {
             app.bsp_cache = Default::default();
         }
         compare::drive(app, now);
-        self.drive_handover(app, now);
         self.drive_upkeep(app, now);
 
         let start = Start {
@@ -1379,6 +1642,35 @@ impl Play {
             warm: self.upkeep.is_warm(),
         };
         self.priority.keep(self.child.as_ref().map(|c| c.id()), start.quiet());
+    }
+
+    /// Whether the World shows the running game's picture, once it has one:
+    /// while somebody plays in it or watches it play (Play, Walk here, a
+    /// Spartan, Try it, a film, a scene, a game ick did not start). Every
+    /// edit is made over ick's own picture, whether a game runs or not. The
+    /// game's stands in only while ick has none of the level.
+    pub(crate) fn game_has_the_world(&self, app: &App) -> bool {
+        let p = &app.pairing;
+        if !p.level_view.shows(app.session.world_rev()) {
+            return true;
+        }
+        // A run of the simulation is ick's to draw: the game has none of it.
+        if app.run_takes_the_world() {
+            return false;
+        }
+        let runs = match p.play_state {
+            PlayState::Playing => true,
+            PlayState::Booting | PlayState::Warm => false,
+            PlayState::Idle => !p.held && self.is_paired(),
+        };
+        runs || p.input.captured()
+            || p.view.mode() != super::camera::Mode::Editor
+            || self.trying.is_on()
+            || self.film.is_some()
+            || self.package_preview.is_some()
+            || self.original.is_some()
+            || app.cinematics.possessed.is_some()
+            || app.cinematics.take.is_some()
     }
 
     /// Whether Play waits for the game at rest instead of refusing or
@@ -1525,6 +1817,9 @@ fn set_background(_: u32, _: bool) -> bool {
     false
 }
 
+#[cfg(test)]
+#[path = "level_view/own_tests.rs"]
+mod own_tests;
 #[cfg(test)]
 #[path = "level_view/tests.rs"]
 pub(super) mod tests;

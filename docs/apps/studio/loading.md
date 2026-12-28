@@ -191,9 +191,9 @@ file can be missing during open.
 For the first 750 ms of a scenario read the editor stays quiet. On longer
 reads the status bar shows the level and **Cancel**.
 The read leaves the Tags inspector and World clear. After the read,
-`PlayUi::world_note` draws one dim line in the World until the renderer's
-own process has drawn the level ([level-view.md](level-view.md)). Its
-picture stays, and can be edited in, until the first game frame replaces it
+`PlayUi::world_note` draws one dim line in the World until ick has
+drawn the level ([level-view.md](level-view.md)). Its picture stays, and can
+be edited in, until somebody plays and the first game frame replaces it
 (`play::world_cut`, [game-view.md](game-view.md), "No loading screens").
 
 With `game_start` `background`, the interactive window starts one held game once it

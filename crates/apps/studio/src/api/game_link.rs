@@ -80,14 +80,14 @@ const METHODS: &[MethodDef] = &[
         m::GAME_NEED,
         "The game when something needs it (game_start auto). With for: brings up ick's own game at rest on the open level, for that need, and answers at once; ready is true when it is there already, else read game.status until starting is null. It is not played, and goes again after minutes unused: ask again to keep it. With no params: what can need it, each with which programs it runs (picture: the renderer alone; simulation: matches with no picture; both), what it starts for now, and why it is or is not kept or made ready early",
         r#"{"for?":"play|walk|simulate|drive|fire|damage|get_in|script|values|warm_up"}"#,
-        r#"{"ready?":"boolean (for)","starting":"{id,runs,why}|null","needs?":"[{id,runs,why}]","own?":"{warm_up,warm_up_why,warmed,unused_s,kept,going}"}"#,
+        r#"{"ready?":"boolean (for)","starting":"{id,runs,why}|null","needs?":"[{id,runs,why}]","own?":"{warm_up,warm_up_why,warmed,unused_s,kept}"}"#,
         "null",
     ),
     def(
         m::GAME_COST,
         "What the open level's renderer (level-view), its game and ick itself cost: each one's memory in bytes as the system counts it, and how long each took to its first picture of the level and to its whole one. The renderer's clock starts when the level opens, the game's when its process does. A number that was not taken is null: a game nobody has looked at has no first picture. Also the machine's load, free memory and pressure, and why the game is or is not made ready early",
         "{}",
-        r#"{"renderer":"{pid,memory,first_picture_ms,whole_picture_ms}","game":"{pid,memory,first_picture_ms,whole_picture_ms}","studio":"{pid,memory}","kept_levels":"integer (decoded, to open again quickly)","machine":"{cores,load,memory_total,memory_free,short_of_memory}","own":"{warm_up,warm_up_why,warmed,unused_s,kept,going}"}"#,
+        r#"{"renderer":"{pid,memory,first_picture_ms,whole_picture_ms}","game":"{pid,memory,first_picture_ms,whole_picture_ms}","studio":"{pid,memory}","kept_levels":"integer (decoded, to open again quickly)","machine":"{cores,load,memory_total,memory_free,short_of_memory}","own":"{warm_up,warm_up_why,warmed,unused_s,kept}"}"#,
         "null",
     ),
     def(

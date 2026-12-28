@@ -843,6 +843,12 @@ fn level(ui: &Ui, studio: &mut Studio, app: &mut App, gpu: &mut Gpu<'_>, map: &s
             }
             rendered = app.pairing.level_view.shows(app.session.world_rev());
         }
+        if rendered {
+            let scale = ui.io().display_framebuffer_scale();
+            let px = std::array::from_fn(|i| (size[i] * scale[i]).round() as u32);
+            let camera = *app.session.camera();
+            app.pairing.level_view.draw_from(&camera, px, std::time::Instant::now());
+        }
         let source = if shown.engine {
             app.pairing.picture.as_ref().map(|p| (p,&mut studio.play.game_view,app.pairing.view.drawn()))
         } else if rendered && app.pairing.level_view.by_camera() {
@@ -852,7 +858,7 @@ fn level(ui: &Ui, studio: &mut Studio, app: &mut App, gpu: &mut Gpu<'_>, map: &s
         if let Some((picture,display,pose)) = source
             && let Some(f) = picture.frame() && let Some(id) = display.upload(picture,gpu) {
             let dims = [f.width,f.height];
-            let cam = pose.map(|p| super::game_view::picture_camera(p,f.camera,dims,crate::play::pane_size::crop(size,dims,1.0)));
+            let cam = pose.map(|p| super::game_view::picture_camera(p,f.camera,dims,crate::play::pane_size::cover(size,dims)));
             return Some(((id,dims),cam));
         }
     }
@@ -991,7 +997,7 @@ fn scene_picture(ui: &Ui, app: &mut App, studio: &mut Studio, gpu: &mut Gpu<'_>,
             let draw = dims.map(|d| (scale*d as f32).max(1.0));
             frame_area.stick(Stick::Centre, draw).draw(ui, |sheet| stage.show(ui, sheet.size())).unwrap_or_default()
         } else {
-            let [l,t,r,b] = crate::play::pane_size::crop(size,dims,1.0);
+            let [l,t,r,b] = crate::play::pane_size::cover(size,dims);
             stage.show_part(ui,size,&[],[[l,t],[r,b]])
         }
     } else { stage.show(ui,size) };

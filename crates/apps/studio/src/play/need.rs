@@ -203,8 +203,6 @@ pub struct Told {
     pub unused: Option<Duration>,
     /// Why it stays whatever that is.
     pub kept: Option<&'static str>,
-    /// The World goes back to the renderer's picture before it ends.
-    pub going: bool,
 }
 
 impl Told {
@@ -215,7 +213,6 @@ impl Told {
             "warmed": self.warmed,
             "unused_s": self.unused.map(|t| t.as_secs()),
             "kept": self.kept,
-            "going": self.going,
         })
     }
 }

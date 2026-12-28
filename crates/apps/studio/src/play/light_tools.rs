@@ -42,7 +42,6 @@ impl Play {
         }
         self.clusters_pump(app, now);
         self.lighting_pump(app, now);
-        let rect = super::pane_size::pick_rect(app);
         let t = &mut app.pairing.light_tools.inspect;
         if !self.is_paired() {
             t.forget();
@@ -87,7 +86,7 @@ impl Play {
                         continue;
                     }
                     t.pending.push(at);
-                    let [x, y] = super::pane_size::in_frame(rect, at);
+                    let [x, y] = at;
                     let params = json!({"x": x, "y": y, "unit": "fraction", "lights": true});
                     self.call(RENDER_PICK, params, Purpose::LightTools);
                 }

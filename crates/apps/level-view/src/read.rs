@@ -208,8 +208,19 @@ impl Job {
     fn upload(&self, loads: &[NativeLoad]) -> Vec<NativeWorld> {
         loads
             .iter()
-            .map(|load| NativeWorld::new(&self.ctx.device, &self.ctx.queue, load, View::Game))
+            .map(|load| {
+                let world = NativeWorld::new(&self.ctx.device, &self.ctx.queue, load, View::Game);
+                self.hand_over();
+                world
+            })
             .collect()
+    }
+
+    /// Submits what was uploaded, which the next frame would do otherwise and
+    /// wait for, and gives way to that frame before there is more.
+    fn hand_over(&self) {
+        self.ctx.queue.submit([]);
+        self.shared.give_way();
     }
 
     fn sketch(&self, what: &str, loads: &[NativeLoad]) {
@@ -221,6 +232,7 @@ impl Job {
         let uploaded = self.timed("the objects' upload", || {
             NativeObjects::new(&self.ctx.device, &self.ctx.queue, models)
         });
+        self.hand_over();
         self.send(Step::Objects(Objects {
             uploaded: Arc::new(Mutex::new(Some(uploaded))),
             models: Arc::clone(models),
@@ -241,6 +253,7 @@ impl Job {
         let part = self
             .timed(what, load)
             .map(|layer| Arc::new(Mutex::new(layer)));
+        self.hand_over();
         self.send(step(part.clone()));
         part
     }

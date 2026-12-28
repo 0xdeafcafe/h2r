@@ -29,6 +29,9 @@ use crate::wire::{
 /// The picture's size before a client gives one.
 pub const DEFAULT_SIZE: (u32, u32) = (1280, 720);
 
+/// How long an upload waits for the frame before it, at the most.
+const GIVES_WAY: Duration = Duration::from_millis(34);
+
 /// The lens of a pose that names none, horizontal degrees across 4:3.
 pub const DEFAULT_FOV: f32 = 70.0;
 
@@ -198,6 +201,10 @@ pub struct BspRequest {
 }
 
 impl BspRequest {
+    pub fn picture(&self) -> &BspPicture {
+        &self.picture
+    }
+
     pub fn answer(self, shared: &Shared, draw: impl FnOnce(&BspPicture) -> Result<Vec<u8>, String>) {
         let current = || {
             shared.is_current(self.serial).then_some(()).ok_or_else(|| {
@@ -232,6 +239,11 @@ struct Inner {
     poked: bool,
     /// `level.spare` was asked for.
     spare: bool,
+    /// Where the frame on show is seen from, when that is not `wanted.pose`.
+    seen_from: Option<Pose>,
+    /// How many frames whoever draws the level here has shown, once it draws
+    /// more than the level ([`Shared::framed`]).
+    frames: Option<u64>,
     end: bool,
 }
 
@@ -277,6 +289,8 @@ impl Default for Shared {
                 opened: Instant::now(),
                 poked: false,
                 spare: false,
+                seen_from: None,
+                frames: None,
                 end: false,
             }),
             changed: Condvar::new(),
@@ -399,6 +413,7 @@ impl Shared {
         w.rev += 1;
         let serial = w.serial;
         inner.opened = Instant::now();
+        inner.seen_from = None;
         drop(inner);
         self.changed.notify_all();
         Ok(serial)
@@ -738,10 +753,50 @@ impl Shared {
 
     /// Where the client looks from, once it said.
     pub fn view_from(&self) -> Option<View> {
-        self.lock().wanted.pose.map(|pose| View {
+        let inner = self.lock();
+        inner.seen_from.or(inner.wanted.pose).map(|pose| View {
             eye: pose.eye,
             forward: pose.forward(),
         })
+    }
+
+    /// The newest of everything, without a wait.
+    pub fn wanted(&self) -> Wanted {
+        self.lock().wanted.clone()
+    }
+
+    /// A single structure's picture that somebody waits for.
+    pub fn take_bsp(&self) -> Option<BspRequest> {
+        self.lock().bsp_requests.pop_front()
+    }
+
+    /// Whoever draws the level here begins another frame of its own, with the
+    /// level in it as it is from `pose`. The readers put what is seen from
+    /// there first, and leave the frame time for what they upload
+    /// ([`Shared::give_way`]).
+    pub fn framed(&self, pose: Option<Pose>) {
+        {
+            let mut inner = self.lock();
+            inner.seen_from = pose;
+            inner.frames = Some(inner.frames.unwrap_or(0) + 1);
+        }
+        self.changed.notify_all();
+    }
+
+    /// A reader has uploaded something: the next upload waits for the frame
+    /// after this one, or until [`GIVES_WAY`] when none comes. In a process
+    /// that draws the level alone nothing waits.
+    pub fn give_way(&self) {
+        let until = Instant::now() + GIVES_WAY;
+        let mut inner = self.lock();
+        let Some(from) = inner.frames else { return };
+        while inner.frames == Some(from) && !inner.end {
+            let left = until.saturating_duration_since(Instant::now());
+            if left.is_zero() {
+                return;
+            }
+            inner = self.changed.wait_timeout(inner, left).unwrap_or_else(|e| e.into_inner()).0;
+        }
     }
 
     /// How long ago the open level was asked for.
@@ -1395,6 +1450,26 @@ mod tests {
         assert!(!s.wait(1, None).end);
         s.end();
         assert!(s.wait(1, None).end);
+    }
+
+    /// The readers' uploads take turns with the frames of a caller that has
+    /// some, and it waits for none of them.
+    #[test]
+    fn an_upload_gives_way_to_a_frame() {
+        let s = Arc::new(Shared::default());
+        let alone = Instant::now();
+        s.give_way();
+        assert!(alone.elapsed() < GIVES_WAY / 2, "a process that draws the level alone");
+        let from = Pose { eye: [1.0, 2.0, 3.0], yaw: 0.0, pitch: 0.0, fov: 70.0 };
+        s.framed(Some(from));
+        assert_eq!(s.view_from().unwrap().eye, from.eye);
+        assert_eq!(s.wanted().rev, 0, "a camera that moves asks for nothing");
+        let (own, started) = (Arc::clone(&s), Instant::now());
+        let reader = std::thread::spawn(move || {
+            own.give_way();
+            started.elapsed()
+        });
+        assert!(reader.join().unwrap() >= GIVES_WAY, "no frame came");
     }
 
     #[test]

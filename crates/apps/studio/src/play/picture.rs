@@ -79,6 +79,28 @@ pub struct Frame {
     pub rev: u64,
     /// Where a surface frame's pixels are: drawn from there with no copy.
     pub surface: Option<SurfaceFrame>,
+    /// The texture of a frame ick drew itself.
+    pub own: Option<OwnFrame>,
+}
+
+/// A frame that was drawn in this process, on the device it is shown on. The
+/// next one of its size is drawn over it.
+#[derive(Clone)]
+pub struct OwnFrame {
+    pub texture: wgpu::Texture,
+    pub ctx: gfx::GfxContext,
+}
+
+impl std::fmt::Debug for OwnFrame {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("OwnFrame").finish_non_exhaustive()
+    }
+}
+
+impl PartialEq for OwnFrame {
+    fn eq(&self, other: &Self) -> bool {
+        self.texture == other.texture
+    }
 }
 
 /// A generation of the game's surface pair, opened in Studio.
@@ -293,8 +315,7 @@ fn open_pair(_: agent_proto::picture_surface::Pair) -> Result<SurfacePair, Strin
     Err("no surface can be shared on this system".into())
 }
 
-/// Whether Studio asks the game for shared surfaces first. A wider picture
-/// (`pane_size::Fit`) is asked for only where it costs no copy.
+/// Whether Studio asks the game for shared surfaces first.
 pub(super) fn wants_surface() -> bool {
     cfg!(any(target_os = "macos", windows))
 }
@@ -347,6 +368,9 @@ pub struct Picture {
     gap: Option<Duration>,
     hitches: u64,
     hitch_max: Duration,
+    /// Its frames are drawn in this process and handed to it
+    /// ([`Picture::take_own`]).
+    own: bool,
 }
 
 impl std::fmt::Debug for Picture {
@@ -395,7 +419,46 @@ impl Picture {
             gap: None,
             hitches: 0,
             hitch_max: Duration::ZERO,
+            own: false,
         }
+    }
+
+    /// The picture of a level this process draws itself. There is nothing to
+    /// open and nothing to wait for: each frame is handed to it.
+    pub fn own() -> Picture {
+        let mut picture = Picture::empty(Shared::default());
+        picture.own = true;
+        picture
+    }
+
+    /// Takes in a frame this process has drawn on `ctx`.
+    pub fn take_own(&mut self, frame: &::level_view::picture::Frame, ctx: &gfx::GfxContext, now: Instant) {
+        self.taken += 1;
+        self.last_number = self.taken;
+        let gap = self.last_taken.replace(now).map(|before| now.saturating_duration_since(before));
+        self.gap = gap.filter(|_| !std::mem::take(&mut self.skip_gap));
+        self.frame = Some(Frame {
+            camera: Some(frame.camera),
+            width: frame.size.0,
+            height: frame.size.1,
+            rgba: Vec::new(),
+            number: self.taken,
+            tick: Some(frame.serial),
+            present: frame.seq,
+            rev: self.taken,
+            surface: None,
+            own: Some(OwnFrame { texture: frame.texture.clone(), ctx: ctx.clone() }),
+        });
+        let old = |t: &Instant| now.saturating_duration_since(*t) > RATE_WINDOW;
+        self.arrivals.push_back(now);
+        while self.arrivals.front().is_some_and(old) {
+            self.arrivals.pop_front();
+        }
+        self.presents.push_back((now, frame.seq));
+        while self.presents.front().is_some_and(|(t, _)| old(t)) {
+            self.presents.pop_front();
+        }
+        self.since = Some(now);
     }
 
     /// The pane draws this picture now: [`Picture::pump`] keeps taking
@@ -669,6 +732,7 @@ impl Picture {
             present,
             rev: self.taken,
             surface,
+            own: None,
         });
         self.arrivals.push_back(now);
         self.presents.push_back((now, present));
@@ -773,6 +837,9 @@ impl Picture {
         if let Some(why) = &self.source_failed {
             return State::Failed(why.clone());
         }
+        if self.own {
+            return if self.frame.is_some() { State::Open } else { State::Connecting };
+        }
         // A game that closed the picture then dropped the connection is
         // closed, not broken.
         if self.closed() {
@@ -852,10 +919,23 @@ impl Picture {
     }
 
     /// The newest frame with its pixels on the CPU (a PNG), taking a newer
-    /// one first. A surface frame's pixels are read from its held surface.
+    /// one first. A surface frame's pixels are read from its held surface,
+    /// and those of one ick drew from the GPU, which is waited for.
     pub fn snapshot(&mut self, now: Instant) -> Option<&Frame> {
         self.poll(now);
         let frame = self.frame.as_mut()?;
+        if frame.rgba.is_empty()
+            && let Some(own) = &frame.own
+        {
+            let size = (frame.width, frame.height);
+            match gfx::readback::try_read_texture(&own.ctx, &own.texture, wgpu::TextureAspect::All, 4, size) {
+                Ok(rgba) => frame.rgba = rgba,
+                Err(why) => {
+                    eprintln!("studio: the level's picture was not read: {why}");
+                    return None;
+                }
+            }
+        }
         if frame.rgba.is_empty() && frame.surface.is_some() {
             match surface_pixels(frame) {
                 Some(rgba) => frame.rgba = rgba,

@@ -59,10 +59,10 @@ a foreign game. F5 leaves the Edit switch as set. A game someone else started as
 maps, and Studio never ends it or loads another map into it. The other choice in the map prompt opens the game's map here.
 `play::playtest::decide` supplies the bar, Game menu and socket API.
 
-Opening a map starts the renderer's own process, which draws the World.
-The game starts at rest when something needs it, unless **Start the game**
-says otherwise, and the World shows the editor camera through it from then
-on ([level-view.md](level-view.md#what-needs-the-game)). Play mounts the
+ick draws the open map in the World itself. The game starts at rest when
+something needs it, unless **Start the game** says otherwise, and the World
+shows its picture only while somebody plays
+([level-view.md](level-view.md#what-needs-the-game)). Play mounts the
 simulation in place ([game-view.md](game-view.md#the-game-at-rest)).
 
 The link gives a due status poll a turn between queued calls. Even when

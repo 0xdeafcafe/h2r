@@ -1,39 +1,72 @@
 # The level without the game
 
-Status: Partly built. Slices 1 to 4, 6 and 7 are built; what is not is marked **Design** in [the slices](#slices).
-Code: `crates/tools/level-picture` (one frame of a level: `LevelPicture::draw`, `LevelLook`, the stages); `crates/extensions/level-objects` (the sky model and the lit objects); `crates/apps/level-view` (`read.rs` reads the level, `scene.rs` holds its sky and its objects, `decals.rs` its decals, `plants.rs` its decorators, `ground.rs` its height sheet, `bodies.rs` what a run has in it, `level.rs` draws it, `draw.rs` decides when, `server.rs` answers, `picture.rs` publishes, `wire.rs` is the protocol); in Studio `crates/apps/studio/src/play/level_view.rs` (the process, the start's priority, a Play that waits), `play/level_view/edits.rs` (what a person changes), `play/level_view/ground.rs` (the height sheet's blocks on their way), `play/level_view/compare.rs` (the comparison with the game), `play/need.rs` (what needs the game), `play/room.rs` (when the machine has room for one), `play/upkeep.rs` (its early start and its end), `play/cost.rs` (what both cost), `play/bodies.rs` (what a run has in the level) and `ui/play/level.rs` (the World). Tests: the same files, `play/level_view/tests.rs`, `play/level_view/edits_tests.rs`, `play/level_view/compare_tests.rs`, `crates/apps/level-view/tests/process.rs`.
+Status: Built: [the slices](#slices).
+Code: `crates/tools/level-picture` (one frame of a level: `LevelPicture::draw`, `LevelLook`, the stages); `crates/extensions/level-objects` (the sky model and the lit objects); `crates/apps/level-view` (`read.rs` reads the level, `scene.rs` holds its sky and its objects, `decals.rs` its decals, `plants.rs` its decorators, `ground.rs` its height sheet, `bodies.rs` what a run has in it, `level.rs` draws it, `level/backstage.rs` makes its first frames out of sight, `desk.rs` draws a frame at a time, `draw.rs` keeps the program's time, `server.rs` answers, `picture.rs` publishes, `wire.rs` is the protocol); in Studio `crates/apps/studio/src/play/level_view.rs` (what the level is told, who draws the World, the start's priority, a Play that waits), `play/level_view/own.rs` (the level drawn in ick), `play/level_view/calls.rs` (the calls, direct or by the socket), `play/level_view/pace.rs` (a smaller size while a heavy level moves), `play/level_view/edits.rs` (what a person changes), `play/level_view/ground.rs` (the height sheet's blocks on their way), `play/level_view/compare.rs` (the comparison with the game), `play/need.rs` (what needs the game), `play/room.rs` (when the machine has room for one), `play/upkeep.rs` (its early start and its end), `play/cost.rs` (what both cost), `play/bodies.rs` (what a run has in the level) and `ui/play/level.rs` (the World). Tests: the same files, `play/level_view/tests.rs`, `play/level_view/own_tests.rs`, `headless/level_fly.rs`, `play/level_view/edits_tests.rs`, `play/level_view/compare_tests.rs`, `crates/apps/level-view/tests/process.rs`.
 Setting: `game_start` in `game.settings` and the Game menu (`auto`), and `warm_up` beside it (on), saved with the layout.
 
-Opening a level starts one process. `level-view` has the renderer and no
-simulation, and draws the level as soon as its geometry is read, then
-better as the rest comes. `h2` has the simulation, and starts when
-[something needs it](#what-needs-the-game). The rule that must hold:
-**the World shows a picture of the open level whether or not a game runs**.
+Opening a level starts no process. ick reads and draws the level itself,
+as soon as its geometry is read, then better as the rest comes. `h2` has
+the simulation, and starts when [something needs it](#what-needs-the-game).
+The rules that must hold: **the World shows a picture of the open level
+whether or not a game runs**, and **each frame of it is drawn from the
+camera of the frame that shows it**.
 
 ## How it works
 
 ```text
-                     render.picture, render.view, host.window.resize, render.capture
-          ┌───────────────────────────────────────────────────────────┐
- Studio ──┤                                                           │
-   │      └─> level-view   native-render + level-frame                │  no simulation
-   │            level.open, level.look, level.place, level.image,     │  no guest, no game crate
-   │            level.dress, level.air, level.ground, level.plants,   │
-   │            level.life, level.bodies, level.eyes, level.water,    │
-   │            level.spare                                           │
-   │                                                                  │
-   └────────> h2           lifted game + native-render  <─────────────┘  started when needed
+ a frame of ick ──> its camera, its pane ──> LevelView::draw_from ──> submitted ──> the same frame shows it
+                                                    ▲
+ edits, look, water, ground, plants ── play::level_view::calls ──> Shared ── level_view::desk::Desk
+                                                    ▲
+ reading, decoding, compiling, first frames ── threads of level_view (read.rs, level/backstage.rs)
+
+ h2: the lifted game, started when needed ── its picture in the World while somebody plays
 ```
 
-Both processes answer the same picture and camera calls on a Unix socket,
-with the types of `agent-proto` and `agent-proto-render`. Studio opens
-either one's picture with the same reader (`play::picture::Picture`), so a
-frame's tools, overlays and picks work on both.
+`play::level_view::own::Own` holds the level's renderer
+(`level_view::level::Level`) on the window's own wgpu device. It draws into
+a texture that ick samples as it is, so no frame crosses a process or a
+socket, and none is moved to fit a newer camera. What changes the level goes
+to it by the functions that the socket's methods call
+(`play::level_view::calls`): those of a frame's look, placements, bodies, air
+and water in that frame, those that read or write a file on a thread.
+
+`level_view::desk::Drawing` is the seam to the renderer: what is wanted goes
+in with its camera and size, and a picture comes out. It knows no simulation
+and no game.
+
+The program `level-view` puts the same `Level` behind a socket, for tests,
+for agents and for [a renderer that was built again](#rebuilding-the-renderer).
+It answers the picture and camera calls of the game
+(`render.picture`, `render.view`, `host.window.resize`, `render.capture`),
+with the types of `agent-proto` and `agent-proto-render`.
+
+### No frame waits
+
+A frame of the window never waits for the level. What takes long is elsewhere:
+
+| Work | Where |
+|---|---|
+| Reading a map, decoding textures, packing models | the readers (`read.rs`) |
+| Compiling the world's programs (`NativeWorld::compile`) | the reader, on as many threads as read |
+| Uploads | the reader, one structure or one part a frame: it waits for a frame to go by after each, 34 ms at most (`Shared::give_way`) |
+| Making the renderer; a level's first frame, with its shadow maps | a thread of its own, out of sight, with render targets the window has no part in (`level/backstage.rs`) |
+| Letting go of a level's textures | the same thread |
+| A call that reads or writes a file | the thread `h2studio-level` |
+
+A level too heavy for the screen's rate is drawn at three quarters or half
+of the pane's size while the camera moves, and whole again 150 ms after it
+rests (`play/level_view/pace.rs`). The camera and the rest of the window keep
+their rate.
+
+A panic in the drawing is caught (`Own::frame`). Problems says that drawing
+the level stopped, the log has why, and it is drawn again from the start
+after a second.
 
 ### One frame
 
-`level_picture::LevelPicture::draw` draws the level for the process, for
-Studio's own viewport and for the browser editor. It has no socket, no
+`level_picture::LevelPicture::draw` draws the level for the World, for
+Studio's own pictures and for the browser editor. It has no socket, no
 process and no game crate, and builds for wasm32.
 
 `level-view` is a process by its feature `process`, which is on by default.
@@ -110,8 +143,8 @@ on show:
   parsed beside them (`HostObjects::load_ahead`).
 - Picture 6 is then drawn out of sight until nothing of it has waited to
   compile for 200 ms, or for 20 s (`Level::warm`). The sketch stays until
-  then, so no frame has holes. Its first frame there holds the draw loop
-  once, for what only a draw makes, such as the sun's shadow maps.
+  then, so no frame has holes, and what only a first draw makes, such as the
+  sun's shadow maps, holds no frame of the window (`level/backstage.rs`).
 - The level is drawn again while a program of its sky or its objects still
   compiles, and counts as settled after that.
 - The light volume is traced only for Evolve's frames, which take it when it
@@ -131,7 +164,7 @@ on show:
   Opening one of them again costs its upload and the trace. A map file that
   changed is read again.
 
-Each stage writes one line to the process's log (`game.status`
+Each stage writes one line to ick's log, or to a process's (`game.status`
 `level_view.log`):
 
 ```text
@@ -316,64 +349,45 @@ glass after it. Under a 3D sky it keeps the map's colours at every hour.
 
 ### Who reads the picture
 
-The process draws only for a reader: a picture whose newest frame stays
-unread for a second is asleep. Another level wakes it until it has a frame
-of that one.
+ick draws the level for a pane that shows it, and with no pane while the
+level is being read, for a comparison and always under `h2studio --serve`
+(`LevelView::step`). It draws only what changed: a level at rest costs no
+GPU time once it has settled, unless rain or water moves in it.
+
+The program `level-view` draws only for a reader: a picture whose newest
+frame stays unread for a second is asleep. Another level wakes it until it
+has a frame of that one.
 
 | Reader | When |
 |---|---|
 | The World | while it shows the picture |
-| Studio's own turn (`LevelView::step`) | until the whole level is up, whatever is on screen; always under `h2studio --serve` |
 | `shell.capture` under `--serve` | it accepts a sketch of the current edit at the pane’s size, with a 5 s preview limit. `settle: true` allows up to 20 s for a first picture and 10 s more to settle. Both draw what is available at the limit |
 | `render.capture` | until it is answered |
-
-### Why a process
-
-| | In Studio's window | A process |
-|---|---|---|
-| A renderer rebuild | relinks and restarts Studio | swaps the process; Studio stays open |
-| A GPU hang or a panic in the renderer | takes the edits with it | the picture stops, the process starts again |
-| The picture's path | a texture on the same device | a shared surface, the path the game's picture takes |
-| Memory | one copy of the level | a second copy of the level's textures while both run |
 
 ### Who draws
 
 | Moment | World's picture | `h2` |
 |---|---|---|
 | A level is opening | the last level's frame is gone; the footer has the read's progress | none |
-| The level is read | `level-view` | none, or [warming up](#warming-up) at low priority |
-| Something needs the game before it is up | `level-view`, and one line under it: what the game starts for, its progress and **Cancel** | normal priority |
-| The game has drawn the level, its sky and objects with it, and something needed it | the game | at rest, normal priority |
-| Playing | the game | running |
-| Nothing has needed the game for a while | `level-view`, then the game ends | gone |
-| The game stops or crashes | `level-view`, and the reason with **Restart game** and **Details** under it | gone |
-| The game is on another level | `level-view`, and `The game is on <map>: edits stay here` with **Open in ick** | left alone |
-| `level-view` is missing or dead | the game when it is up, else its waiting line, or why there is no picture when no game starts. The footer says once that it is missing | as without this feature |
+| Editing | ick | none, at rest, or [warming up](#warming-up) at low priority |
+| Something needs the game before it is up | ick, and one line under it: what the game starts for, its progress and **Cancel** | normal priority |
+| Playing: Play, Walk here, Simulate, a Spartan, Try it, a film, a scene | the game | running |
+| Play stops | ick, in that very frame | at rest |
+| The game stops or crashes | ick, and the reason with **Restart game** and **Details** under it | gone |
+| The game is on another level | ick, and `The game is on <map>: edits stay here` with **Open in ick** | left alone |
+| A game ick did not start runs on this level | the game | left alone |
+| ick cannot draw the level | the game when it is up, else its waiting line, or why there is no picture when no game starts | as `auto` starts it |
+
+`Play::game_has_the_world` decides. The game at rest is sent the editor's
+camera and the pane's size all the same, so Play begins from the same place
+at the right size. `game.status` `world.drawn_by` says whose picture is on
+show, `camera_age_ms` how old its camera is (0 when ick draws) and
+`level_frame_ms` how long drawing the level held the last frame.
 
 **Details** opens the game's
 [status screen](game-view.md#the-worlds-loading-and-recovery-screen) over
 the picture; Escape closes it. The Cinematics stage and a popped-out Game
 window show the game's picture only.
-
-The game's picture takes over at rest because it has what the renderer
-alone lacks: [the gaps](#what-the-renderer-alone-does-not-draw). When
-slices 3 and 5 have closed those, `level-view` stays on show until Play and
-comes back on Edit (**Design**).
-
-### The handover
-
-1. Studio opens the game's picture beside the one on show. Both are
-   given the editor's camera.
-2. The game's first frames of a level lack what its programs still compile
-   for: its sky and its objects. Once its first frame is in hand
-   (`play::world_cut`), Studio asks it four times a second for its compile
-   jobs (`host.memory`, `gfx.pipeline_draw_jobs`).
-3. The game's picture replaces the other when it has had none for half a
-   second, or after 20 seconds (`play::level_view::handover`), in the same
-   UI frame. No frame is drawn with neither. Play does not wait for it.
-4. `level-view` stays up and is sent the camera, so going back is the same
-   change the other way. It draws only when something changed and a reader
-   shows its picture: hidden, it costs memory and no GPU time.
 
 ### Starting the game
 
@@ -384,7 +398,7 @@ comes back on Edit (**Design**).
 | `play` | **Start the game on Play** | starts nothing | Play, Walk here and Simulate start `h2`; the rest is refused |
 | `never` | **Never start the game** | starts nothing | refused, naming the setting |
 
-A level `level-view` cannot draw starts the game under `auto` too: its
+A level ick cannot draw starts the game under `auto` too: its
 picture is the only one there is.
 
 The choice is **Start the game** in the Game menu. Changing it leaves a
@@ -399,7 +413,7 @@ of its own.
 
 Low priority is macOS's background state for the process (`setpriority`,
 `PRIO_DARWIN_BG`). Studio takes it off when Play is asked for, when the
-game is about to show the level, or when `level-view` is not drawing and
+game is about to show the level, or when ick is not drawing the level and
 the game's picture is what the user waits for. Other systems start the game
 at normal priority: they do not let a process raise it again.
 
@@ -431,8 +445,8 @@ cannot yet, is
 
 Under `auto` the game also starts unasked, once a level, so that the first
 Play is quick. `play::room::warm_up` decides, from what `host_shell::machine`
-says and what the hand does. The renderer's picture stays until something
-needs the game (`play::upkeep`).
+says and what the hand does. The World goes on showing ick's own
+picture (`play::upkeep`).
 
 | It waits for | Until |
 |---|---|
@@ -449,9 +463,8 @@ turns it off. A start that fails here is logged and shown to nobody. `game.cost`
 #### When it goes
 
 A game of Studio's own that nothing has needed for 5 minutes ends; for 20
-seconds, when the machine is short of memory. The renderer draws what the
-World looks at first, out of sight. Its picture is on show for a quarter of
-a second before the game goes, so there is no frame with neither.
+seconds, when the machine is short of memory. The World shows ick's own
+picture before and after.
 
 It stays while it plays or is paused in play, while something is tried in it
 or waits for it, while an edit has yet to reach it, while it is read,
@@ -464,29 +477,48 @@ A game paired by hand is never ended (`Play::kept_by`).
 
 | Number | Of | Counted |
 |---|---|---|
-| `memory` | `level-view`, `h2` and Studio | what the system charges the process (`mem_watch::footprint`) |
-| `first_picture_ms` | `level-view`, `h2` | from the level's opening, or the game's own start, to a picture of the level |
-| `whole_picture_ms` | `level-view`, `h2` | the same, to picture 6, or to the game having nothing left to compile |
+| `memory` | `h2`, ick with the level in it, and a rebuilt `level-view` | what the system charges the process (`mem_watch::footprint`) |
+| `first_picture_ms` | the level, `h2` | from the level's opening, or the game's own start, to a picture of the level |
+| `whole_picture_ms` | the level, `h2` | the same, to picture 6, or to the game having nothing left to compile |
 
-A number nobody took is `null`, and has no line in the pane. The game has no
-first picture until something shows it. `level.status` has the renderer's
-own `first_ms` and `whole_ms`, counted from `level.open`.
+A number nobody took is `null`, and has no line in the pane. The first
+picture of the game is its first frame of the level. `game.status`
+`level_view` has the renderer's own `first_ms` and `whole_ms`, counted from
+the open.
 
-What `level-view` holds, and when it lets go:
+What the renderer holds, and when it lets go:
 
 | Held | Let go |
 |---|---|
 | The sketches' textures | when picture 6 is on show |
-| The decoded levels: the open one and the one before | 30 s after picture 6 is on show; at once by `level.spare` |
-| The open level's textures, meshes and programs, the render targets | when another level opens |
+| The decoded levels: the open one and the one before | 30 s after picture 6 is on show; at once when memory is short |
+| The open level's textures, meshes and programs | when another level opens |
+| The render targets, two sets | with the device |
 
-Studio sends `level.spare` when its window has not been seen for 10 s, or the
-machine is short of memory. Going back to a level after that reads its map
+ick lets go of the decoded levels when its window has not been seen for 10 s,
+or the machine is short of memory (`level.spare`). Going back to a level after that reads its map
 again, as does an edited copy.
+
+### How long a frame takes
+
+With the disc, `headless::level_fly::flying_through_a_level` opens a
+multiplayer and a campaign level, flies a fixed path through each for ten
+seconds at the screen's rate, checks that every frame is drawn from its own
+camera, and prints the median, the 95th of a hundred and the worst time that
+a frame held the window, while the level opens and while it flies:
+
+```sh
+H2_DISC=/path/to/halo2.iso scripts/agent-build \
+  cargo xtask test -p studio -E 'test(flying_through_a_level)' --run-ignored only --no-capture
+```
+
+While ick runs, `game.status` `world.level_frame_ms` is the last frame's. A
+frame of the level that holds the window for 50 ms is named in ick's log,
+the first of each level.
 
 ### Edits
 
-| Edit | To `level-view` | To the game |
+| Edit | To the level's picture, a call or its method | To the game |
 |---|---|---|
 | Moving, adding, removing a placement | `level.place`: the whole list, newest wins | the live link, as today |
 | Time of day, sun, clouds, the light of the level's own sky, Lighting look | `level.look`. Clouds only `content/sky` has are drawn too, as Studio's game is sent them (`play::env_sync`) | `render.*`, as today |
@@ -581,9 +613,10 @@ does, compare before and after it: the gaps are the same in both.
 | `renderer` | `-p level-view` | `level-view` | the game, the edits, the camera, the selection |
 | `game` (default) | `-p cli --bin h2` | the game | the edits, the camera ([engine-loop.md](engine-loop.md)) |
 
-The build, its errors and its answer are the game's. The process that runs
-draws on until the build has worked. It then gives its last picture, ends,
-and the new one opens the same level. Where the game's picture is on show it
+The build, its errors and its answer are the game's. What draws the level
+draws on until the build has worked. It then gives its last picture, and the
+new `level-view` opens the same level in a process of its own, whose picture
+the World shows from then on. Where the game's picture is on show it
 stays there: `before` and `after` are the renderer's own pictures.
 
 A new process that ends, cannot open the level or draws nothing in 300 s is
@@ -646,11 +679,11 @@ level. The status can arrive before the picture it describes.
 
 | | What | State |
 |---|---|---|
-| 1 | The process: opens a level, draws it, publishes the picture | Built |
-| 2 | Studio starts it, shows it until the game's picture, and keeps it when the game ends; the game starts at low priority; the setting | Built |
+| 1 | The program: opens a level, draws it, publishes the picture | Built |
+| 2 | Studio shows it with no game; the game starts at low priority; the setting | Built |
 | 3 | The sky model and the lit objects, in a crate with no game (`level-objects`) | Built |
-| 4 | Tag, bitmap and geometry edits reach the process | Built |
-| 5 | The process draws in Edit whether or not a game is at rest | Design |
+| 4 | Tag, bitmap and geometry edits reach the picture | Built |
+| 5 | ick draws the level itself in Edit, whether or not a game is at rest | Built |
 | 6 | `game.rebuild {target: "renderer"}` | Built |
 | 7 | `view.compare_renderers` | Built |
 
@@ -658,15 +691,17 @@ level. The status can arrive before the picture it describes.
 
 - `level-view` never depends on `game-core`, `game-render`, `agent` or `boot`.
   The test `the_process_links_no_game_crate` reads `Cargo.lock` for it.
-- `level-view` is found beside Studio's binary, then beside the `h2` in use.
+- The World needs no program but ick. `level-view` is found beside Studio's
+  binary, then beside the `h2` in use, for `game.rebuild`.
   `h2 update`, `just install-studio` and the Windows zip put it there;
   `ick.app` finds the one beside the installed `h2`. No Linux package
   has Studio.
 - It ends with the Studio that started it: on Unix once its parent is
   another process, on Windows once Studio's process has ended.
-- A process that ends is started again after 1 s. After three ends in a row
-  it is left alone until another level opens. `game.status` `level_view`
-  has its state, reason, pid and log.
+- A renderer that breaks, or a process that ends, is started again after 1 s.
+  After three times in a row it is left alone until another level opens.
+  `game.status` `level_view` has its state and reason, and the pid and log of
+  a process.
 - Its socket is `<cache>/level-view/<pid>-<n>.sock`, apart from the games'
   sockets, which `launch::discover` lists.
 - A level whose map is only in Studio's memory (a new map, a package) is
@@ -699,7 +734,9 @@ level. The status can arrive before the picture it describes.
   `level.spare` gives back. `game.cost` reads it.
 - How long the first Play takes under `auto`, with the game warmed up and
   without.
-- That nothing is seen of the change when an unused game ends.
+- How long a frame of the window takes while the camera flies through a heavy
+  level. `headless::level_fly::flying_through_a_level` prints it.
+- The moment Play begins and ends, on a real game.
 - What of a process's CPU and GPU time each takes: `game.cost` has neither.
 - The time from an edit to its picture.
 - The ground beside the game's, on any map.

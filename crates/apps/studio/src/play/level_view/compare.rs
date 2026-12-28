@@ -94,7 +94,7 @@ fn refusal(app: &App) -> Option<String> {
         return Some(format!("the renderer has no picture of the level: {why}"));
     }
     if !view.is_running() {
-        return Some("the renderer's process does not run (game.status, level_view)".into());
+        return Some("the level is not drawn (game.status, level_view)".into());
     }
     let paused = match crate::api::preview::paired(app) {
         Ok((_, paused)) => paused,

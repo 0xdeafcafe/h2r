@@ -260,6 +260,11 @@ impl Bodies {
         &self.missing
     }
 
+    /// Whether they are between two moments of the run at `now`.
+    pub fn moves(&self, now: Instant) -> bool {
+        self.any() && self.motion.part(now) < 1.0
+    }
+
     pub fn is_compiling(&self) -> bool {
         self.any() && self.last.compiling
     }

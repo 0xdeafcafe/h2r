@@ -314,12 +314,13 @@ pub fn layers(app: &mut App, p: &P) -> Reply {
 
 pub fn snapshot(gpu: &Gpu, app: &mut App, p: &P) -> Reply {
     super::scenario::open(app)?;
-    // The World is the game's picture (docs/apps/studio/frame.md, "One
-    // World"): a picture from the World's own camera is the game's frame
-    // the pane shows, at the game's size. A camera of the call's own or an
-    // ortho measuring picture is drawn offscreen (`source: studio`).
+    // While somebody plays, the World is the game's picture
+    // (docs/apps/studio/level-view.md, "Who draws"): one from the World's own
+    // camera is the game's frame the pane shows, at the game's size. Any
+    // other is drawn offscreen (`source: studio`).
     let own_camera = p.has("camera") || p.opt_str("projection")?.is_some_and(|s| s != "perspective");
     if !own_camera
+        && !app.pairing.level_view.has_world()
         && app.world_shown().source == crate::app::world::Source::Game
         && app.pairing.picture.as_ref().is_some_and(|pic| pic.frame().is_some())
     {

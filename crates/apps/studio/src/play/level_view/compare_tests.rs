@@ -3,7 +3,7 @@
 
 use agent_proto_render::compare::read_png;
 
-use super::super::tests::process;
+use super::super::tests::renderer;
 use super::super::*;
 use super::*;
 use crate::play::stage;
@@ -42,6 +42,7 @@ fn frame(shades: [u8; 8], camera: Option<PictureCamera>) -> Frame {
         present: 1,
         rev: 1,
         surface: None,
+        own: None,
     }
 }
 
@@ -62,7 +63,7 @@ fn rig(tag: &str) -> (Temp, App, Pose, Instant) {
     let view = &mut app.pairing.level_view;
     view.enabled = true;
     view.compare.pictures = Some(t.0.join("pictures"));
-    view.process = Some(process(&t, &control, Picture::still(frame([40; 8], None)), now));
+    view.renderer = Some(renderer(&t, &control, Picture::still(frame([40; 8], None)), now));
     let status = Status { serial: 1, state: State::Ready, settled: true, gaps: vec!["the sky".into()], ..Default::default() };
     *control.said() = Said { connected: true, opened: Some((world, Ok(Opens { first: 1, last: 1 }))), status, ..Default::default() };
     turn(&mut app, now);
@@ -73,13 +74,13 @@ fn rig(tag: &str) -> (Temp, App, Pose, Instant) {
 /// looks.
 fn turn(app: &mut App, now: Instant) {
     let mut view = std::mem::take(&mut app.pairing.level_view);
-    view.step(app, Some([64, 64]), || None, now);
+    view.step(app, Some([64, 64]), now);
     app.pairing.level_view = view;
     drive(app, now);
 }
 
 fn draws(app: &mut App, shades: [u8; 8], camera: PictureCamera) {
-    app.pairing.level_view.process.as_mut().unwrap().picture = Some(Picture::still(frame(shades, Some(camera))));
+    app.pairing.level_view.renderer.as_mut().unwrap().picture = Some(Picture::still(frame(shades, Some(camera))));
 }
 
 fn state(app: &App) -> Value {
@@ -179,5 +180,5 @@ fn a_comparison_says_why_it_cannot_be_made() {
     app.pairing.published = None;
     assert!(start(&mut app, now).unwrap_err().contains("pair with a game"));
     app.pairing.level_view.stop();
-    assert!(start(&mut app, now).unwrap_err().contains("process does not run"));
+    assert!(start(&mut app, now).unwrap_err().contains("is not drawn"));
 }

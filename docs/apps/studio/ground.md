@@ -211,7 +211,7 @@ ground from it, 16 units across, that repeats:
 | The first picture's light and dark | a third of it kept (`PATCHES`). It has a texel or two to the unit, so up close, and again every 16 units, its patches are smears (**Test** `a_tile_keeps_little_of_the_level_s_own_patches`) |
 | Edges | one end of the stretch runs into the other, and the small pictures repeat a whole number of times, so there is no seam |
 
-The running game does this for a live patch, and the renderer's own process
+The running game does this for a live patch, and the World's own picture
 for the sheet ([level-view.md](level-view.md#the-ground)), reading the level
 the material is from and not the one that is open
 (`level_objects::ground::picture`). As soon as one of a set's materials is a
@@ -475,7 +475,7 @@ The parts are drawn again when the game loads another map. When a step fails
 the built ground stays, and `built_stays` and the pane say why. A map built
 again after the game loaded it is such a case: load it again.
 
-The renderer's own process does the same without being told the parts
+The World's own picture does the same without being told the parts
 ([level-view.md](level-view.md#the-ground)).
 
 ### Ground's tools

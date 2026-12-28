@@ -126,9 +126,21 @@ pub struct LevelPicture {
     /// The clouds of the last picture that had some.
     clouds: Option<sky_clouds::SkyClouds>,
     air: Option<Arc<Mutex<AirLayer>>>,
+    /// Nobody looks at its frames ([`LevelPicture::out_of_sight`]).
+    unseen: bool,
 }
 
 impl LevelPicture {
+    /// Whether its frames only make ready what later ones draw with. They
+    /// have no mist and no light of the map's own by right, and wait for no
+    /// picture that has.
+    pub fn out_of_sight(&mut self, unseen: bool) {
+        self.unseen = unseen;
+        for other in self.other.iter_mut().flatten() {
+            other.out_of_sight(unseen);
+        }
+    }
+
     /// Makes the renderer before there is a level, for a caller whose first
     /// picture must not wait for it.
     pub fn prepare(&mut self, ctx: &gfx::GfxContext, size: [u32; 2]) {
@@ -305,15 +317,11 @@ impl LevelPicture {
         // The frame graph draws the mist in force, as it does the game's:
         // after the clouds and before what one sees through.
         let mist = mist.filter(|_| look.view == View::Game && look.fog);
-        let _one = mist::in_force();
-        native_render::mist::set(mist.map(|(volumes, seconds)| mist::drifted(volumes, seconds, tick)));
-        native_render::falling::set(falling.filter(|_| look.view == View::Game && look.fog));
-        // As a map load puts it in force in the game.
-        native_render::own_light::set(look.own_light);
+        let mist = mist.map(|(volumes, seconds)| mist::drifted(volumes, seconds, tick));
+        let falling = falling.filter(|_| look.view == View::Game && look.fog);
+        // As a map load puts them in force in the game.
+        let _in_force = (!self.unseen).then(|| mist::InForce::new(mist, look.own_light, falling));
         let frame = frame.draw(self.renderer(ctx, (width, height)), (width, height), tick);
-        native_render::mist::set(None);
-        native_render::falling::set(None);
-        native_render::own_light::set(None);
         Drawn {
             frame,
             names,

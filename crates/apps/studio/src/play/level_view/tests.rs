@@ -174,7 +174,7 @@ fn the_picture_is_read_until_the_whole_level_is_up_and_always_with_no_window() {
     };
     let control = Arc::new(Control::default());
     let mut view = LevelView { enabled: true, ..Default::default() };
-    view.process = Some(process(&t, &control, Picture::with_ring(Ring::open(&path).unwrap(), opened, now), now));
+    view.renderer = Some(renderer(&t, &control, Picture::with_ring(Ring::open(&path).unwrap(), opened, now), now));
     let say = |reading| {
         *control.said() = Said {
             connected: true,
@@ -184,7 +184,7 @@ fn the_picture_is_read_until_the_whole_level_is_up_and_always_with_no_window() {
         };
     };
     let mut step = |view: &mut LevelView| {
-        view.step(&mut app, None, || None, now);
+        view.step(&mut app, None, now);
         view.picture().and_then(Picture::frame).map(|f| f.number)
     };
 
@@ -245,15 +245,14 @@ fn returning_to_the_sent_size_cancels_the_pending_resize() {
 
 /// A process that is not the renderer, with `picture` as its picture.
 #[cfg(unix)]
-pub(super) fn process(t: &Temp, control: &Arc<Control>, picture: Picture, now: Instant) -> Process {
-    Process {
-        child: std::process::Command::new("sleep").arg("60").spawn().unwrap().into(),
-        socket: t.0.join("socket"),
+pub(super) fn renderer(t: &Temp, control: &Arc<Control>, picture: Picture, now: Instant) -> Renderer {
+    let child = std::process::Command::new("sleep").arg("60").spawn().unwrap().into();
+    Renderer {
+        draws: Draws::Apart { child, socket: t.0.join("socket"), log: PathBuf::new() },
         control: Arc::clone(control),
         picture: Some(picture),
         reopen: None,
         started: now,
-        log: PathBuf::new(),
         files: tempfile::tempdir().unwrap(),
     }
 }
@@ -272,18 +271,19 @@ pub(in crate::play) fn on_show(t: &Temp, app: &mut App, now: Instant) {
         present: 1,
         rev: 1,
         surface: None,
+        own: None,
     };
     let control = Arc::new(Control::default());
     let world = app.session.world_rev();
     let mut view = LevelView { enabled: true, ..Default::default() };
-    view.process = Some(process(t, &control, Picture::still(frame), now));
+    view.renderer = Some(renderer(t, &control, Picture::still(frame), now));
     *control.said() = Said {
         connected: true,
         opened: Some((world, Ok(Opens { first: 1, last: 1 }))),
         status: Status { serial: 1, state: State::Ready, settled: true, ..Default::default() },
         ..Default::default()
     };
-    view.step(app, None, || None, now);
+    view.step(app, None, now);
     app.pairing.level_view = view;
 }
 
@@ -299,24 +299,24 @@ fn a_hidden_window_spares_the_renderers_memory_once() {
     // A machine short of memory has it told already.
     let short = view.sent.spare;
     view.seen(false, now);
-    view.step(&mut app, None, || None, now + HIDDEN / 2);
+    view.step(&mut app, None, now + HIDDEN / 2);
     assert_eq!(view.sent.spare, short, "hidden for a moment");
     view.seen(false, now + HIDDEN);
-    view.step(&mut app, None, || None, now + HIDDEN);
+    view.step(&mut app, None, now + HIDDEN);
     assert!(view.sent.spare);
     view.seen(true, now + HIDDEN);
     assert_eq!(view.hidden, None);
-    assert_eq!(view.pid(), view.process.as_ref().map(|p| p.child.id()));
+    assert!(view.pid().is_some());
 }
 
 #[test]
 fn taking_empties_what_waits_and_ends_when_studio_is_done() {
     let control = Control::default();
     assert!(control.take(Duration::ZERO).is_some_and(|w| !w.any()), "nothing by the deadline");
-    control.put(Wanted { size: Some([1, 1]), ..Default::default() });
+    control.put(Wanted { size: Some([1, 1]), ..Default::default() }, None);
     assert_eq!(control.take(Duration::from_secs(5)).and_then(|w| w.size), Some([1, 1]));
     assert!(control.take(Duration::ZERO).is_some_and(|w| !w.any()));
-    control.put(Wanted { size: Some([2, 2]), ..Default::default() });
+    control.put(Wanted { size: Some([2, 2]), ..Default::default() }, None);
     control.close();
     assert!(control.take(Duration::from_secs(5)).is_none());
 }
@@ -358,24 +358,6 @@ fn a_long_folder_does_not_keep_the_renderer_from_starting() {
     let path = super::socket_path(&long, "12-1.sock");
     assert!(path.as_os_str().len() <= super::SOCKET_MOST, "{path:?}");
     assert!(path.ends_with("level-view-12-1.sock"));
-}
-
-#[test]
-fn a_missing_program_is_said_in_words_once() {
-    let t = Temp::new("level-view-missing");
-    let mut app = super::super::testing::editor(&t);
-    let exe = t.0.join(format!("ick{}", std::env::consts::EXE_SUFFIX));
-    let find = || find_beside(Some(&exe), None);
-    let mut view = LevelView { enabled: true, ..Default::default() };
-    let now = Instant::now();
-    view.step(&mut app, None, find, now);
-    assert_eq!(view.failure(), Some(missing().as_str()), "the World says it");
-    assert_eq!(app.unseen_error(), Some(missing().as_str()), "and the footer");
-    app.error_seen();
-    view.restart();
-    view.step(&mut app, None, find, now);
-    assert_eq!(view.failure(), Some(missing().as_str()), "the World still says it");
-    assert_eq!(app.unseen_error(), None, "the footer does not say it again");
 }
 
 #[test]

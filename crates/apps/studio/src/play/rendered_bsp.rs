@@ -44,7 +44,6 @@ impl Play {
         let r = &mut app.areas.rendered;
         if landed {
             r.awaiting_frame = frame;
-            self.handover = Default::default();
         } else if frame != r.awaiting_frame {
             r.awaiting_frame = None;
         }

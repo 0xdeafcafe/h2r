@@ -771,11 +771,11 @@ impl PlayUi {
     }
 
     /// Keep a menu, a different level, a load or a stale frame out of the
-    /// scenario canvas: the game's picture shows only from its first frame
-    /// in the level (`play::world_cut`), and after the renderer's only once
-    /// it has compiled its programs (`play::level_view::handover`); until
-    /// then the canvas keeps the renderer's picture or Studio's waiting line
-    /// (docs/apps/studio/game-view.md, "No loading screens").
+    /// scenario canvas: the game's picture shows only while somebody plays
+    /// (`Play::game_has_the_world`), and only from its first frame in the
+    /// level (`play::world_cut`); until then the canvas keeps ick's own
+    /// picture or its waiting line (docs/apps/studio/game-view.md, "No
+    /// loading screens").
     pub(super) fn show_engine_picture(&self, app: &App) -> bool {
         self.level_game
             && !app.game_window.popped()
@@ -787,13 +787,13 @@ impl PlayUi {
                 .as_ref()
                 .and_then(|p| p.frame())
                 .is_some_and(|f| self.play.world_cut.shows(f.present))
-            && !self.play.keeps_renderer(app)
-            // The renderer's follows the colours as they are changed.
+            && self.play.game_has_the_world(app)
+            // ick's follows the colours as they are changed.
             && !(app.level_colours_open() && app.colours_no_picture().is_none())
     }
 
-    /// The World's picture as it was last drawn, the game's or the
-    /// renderer's. Nothing is asked of either.
+    /// The World's picture as it was last drawn, the game's or ick's own.
+    /// Nothing is asked of either.
     pub(super) fn last_picture(&self, app: &App) -> Option<(dear_imgui_rs::TextureId, [u32; 2])> {
         let (game, level) = (self.game_view.last_picture(), self.level_view.last_picture());
         if self.show_engine_picture(app) { game.or(level) } else { level.or(game) }

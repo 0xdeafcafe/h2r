@@ -321,7 +321,7 @@ fn cornered(small: &Picture, before: &Recolour, now: &Recolour, size: [u32; 2]) 
 fn lay(cx: &mut Cx<'_, '_>, name: &str, picture: &Arc<Picture>, at: [f32; 2], [w, h]: [f32; 2], to: f32) {
     let key = format!("{PREFIX}{name}#");
     let Some(texture) = cx.studio.map_list.picture(cx.gpu, &key, picture) else { return };
-    let [u0, v0, u1, v1] = pane_size::crop([w, h], [picture.width, picture.height], 1.0);
+    let [u0, v0, u1, v1] = pane_size::cover([w, h], [picture.width, picture.height]);
     let right = (w * to).round();
     let u = if w > 0.0 { u0 + (u1 - u0) * right / w } else { u0 };
     icon::part(cx.ui, texture, at, [at[0] + right, at[1] + h], [u0, v0], [u, v1]);

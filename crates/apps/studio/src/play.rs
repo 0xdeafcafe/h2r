@@ -24,7 +24,6 @@ pub mod cost;
 pub mod latest;
 pub mod level_view;
 pub mod link_watch;
-pub mod predict;
 pub(crate) mod display;
 pub mod crash_report;
 pub mod effect;
@@ -387,9 +386,6 @@ pub struct Play {
     /// When the World cuts from Studio's frame to this game's picture
     /// (`world_cut`): fed every polled status, started over per game.
     pub world_cut: world_cut::Cut,
-    /// Whether the renderer's picture stays after that cut
-    /// (`level_view::handover`).
-    handover: level_view::handover::Handover,
     /// The game started and ended unasked (`upkeep`).
     upkeep: upkeep::Upkeep,
     /// Next read of the binary stream's writer counters over the control link.
@@ -610,7 +606,6 @@ impl Play {
             status: None,
             status_activation: None,
             world_cut: world_cut::Cut::default(),
-            handover: Default::default(),
             upkeep: Default::default(),
             next_live_status: Instant::now(),
             terrain: terrain::Sent::default(),
@@ -2884,8 +2879,8 @@ impl Play {
         }
     }
 
-    /// Whether the World shows the game's newest frame of its level.
-    fn picture_shown(&self, app: &App) -> bool {
+    /// Whether the game has a frame of its level to show.
+    pub(crate) fn picture_shown(&self, app: &App) -> bool {
         app.pairing
             .picture
             .as_ref()
@@ -3279,7 +3274,6 @@ impl Play {
                 serde_json::from_value(v).map_err(|e| format!("the game's answer did not read: {e}"))
             })),
             (Purpose::LightingReload, result) => self.lighting_reload_answer(app, result),
-            (Purpose::Handover, result) => self.handover_answer(result),
             (Purpose::WaterReload, result) => self.water_reload_answer(app, result),
             (Purpose::WaterState, result) => self.water_state_answer(app, result),
             (Purpose::Terrain(asked), result) => self.terrain_answer(app, asked, result),
