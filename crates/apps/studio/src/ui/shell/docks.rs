@@ -653,7 +653,11 @@ impl Shell {
         let seek = self.seek.is_some() && me == Part::Pane(Place::Left);
         let mut found = false;
         let (screens, shared) = (&mut self.screens, &mut self.shared);
-        let said = if let Kind::Shared(i) = item.kind { shared[i].title() } else { None };
+        let said = match item.kind {
+            Kind::Shared(i) => shared[i].title(),
+            Kind::Own => n.and_then(|n| screens[n].pane_title(cx.app, p.id)),
+            Kind::Window(_) => None,
+        };
         part(cx, &name, r, has, over, |cx| {
             let ui = cx.ui;
             let mut dock = Dock::new(ui, r);

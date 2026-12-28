@@ -264,6 +264,12 @@ pub(crate) trait Screen {
         None
     }
 
+    /// A live heading for this pane. Its tab and saved identity stay fixed.
+    fn pane_title(&self, app: &App, id: &str) -> Option<String> {
+        let _ = (app, id);
+        None
+    }
+
     /// Pane `id`'s content, under its title.
     fn pane(&mut self, id: &str, cx: &mut Cx<'_, '_>) {
         let _ = (id, cx);
