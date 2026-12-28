@@ -1,13 +1,14 @@
 //! The page's two questions: what a new branch is called, and whether a
 //! file goes back to how the last commit has it.
 
-use dear_imgui_rs::{StyleVar, Ui};
+use dear_imgui_rs::{Key, StyleVar, Ui};
 use serde_json::json;
 use studio_proto::method as m;
 
 use super::past::Pick;
 use super::{below, edit};
 use crate::ui::controls;
+use crate::ui::interact;
 use crate::ui::kit::button::check;
 use crate::ui::kit::feedback::{self, Level};
 use crate::ui::kit::field::TextField;
@@ -27,7 +28,14 @@ fn dialog(ui: &Ui, title: &str, first: bool, body: impl FnOnce(f32) -> Option<bo
     }
     let Some(_dialog) = controls::auto_dialog(ui, title, None) else { return Some(false) };
     let _tight = ui.push_style_var(StyleVar::ItemSpacing([0.0, 0.0]));
-    let answer = body(controls::dialog_width(ui, size::FORM_W));
+    let answer = body(controls::dialog_width(ui, size::FORM_W)).or_else(|| {
+        if ui.is_key_pressed_with_repeat(Key::Escape, false) {
+            interact::consume_escape();
+            Some(false)
+        } else {
+            None
+        }
+    });
     if answer.is_some() {
         ui.close_current_popup();
     }
@@ -61,6 +69,7 @@ impl Branching {
                 ui.set_keyboard_focus_here();
             }
             TextField::new("versions-branch-name", Tip::new("Name", "What the new line of work is called"), "Name", w).show(ui, &mut open.name);
+            interact::cancelled_edit(ui);
             below(ui);
             check(ui, "versions-branch-switch", &Tip::new("Switch to it", "Moves the folder to the new branch as soon as it is made"), &mut open.switch, false, None);
             below(ui);

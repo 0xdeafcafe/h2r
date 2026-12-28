@@ -171,6 +171,9 @@ impl Saves {
             bar::End::Right => bar::centred(ui, size::SEARCH, || {
                 let tip = Tip::new("Find a save", "Finds a save by name, author, level or changed field");
                 search(ui, "history-saves-find", tip, "Find a save", &mut cx.app.changes_page.find, 180.0);
+                if (ui.is_item_active() || ui.is_item_deactivated()) && ui.is_key_pressed_with_repeat(K::Escape, false) {
+                    interact::consume_escape();
+                }
             }),
         });
         ui.set_cursor_screen_pos([x, y + size::toolbar()]);
@@ -217,7 +220,7 @@ impl Saves {
             }
             let tip = Tip::new("Name", "F2 renames the picked save. Return keeps it and Escape cancels");
             let width = size::FORM_W.min(ui.content_region_avail()[0]);
-            let field = TextField::new("history-save-name", tip, "Name", width);
+            let field = TextField::new("history-save-name", tip, "Name", width).select_all();
             if name.field_checked(ui, field, true, |words| cx.app.change_rename(package, &c.id, words).map(drop)).is_some() {
                 self.name = None;
             } else if rename::focused(ui) {

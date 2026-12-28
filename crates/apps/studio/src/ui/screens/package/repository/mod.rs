@@ -283,6 +283,7 @@ impl Repository {
         let field_w = w - choose.natural(ui) - space::word();
         let tip = Tip::new("Folder", "Where the project is kept, as a full path").note("Not ick's own data folder");
         TextField::new("versions-folder", tip, "/path/to/project", field_w).show(ui, &mut self.folder);
+        interact::cancelled_edit(ui);
         ui.same_line_with_spacing(0.0, space::word());
         if choose.show(ui)
             && let Some(at) = FileDialog::new().set_title("Choose the project's folder").pick_folder()

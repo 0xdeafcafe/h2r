@@ -497,18 +497,25 @@ pub(crate) struct TextField<'a> {
     hint: &'a str,
     width: f32,
     secret: bool,
+    select_all: bool,
     change: Change,
     off: Option<&'a str>,
 }
 
 impl<'a> TextField<'a> {
     pub(crate) fn new(id: &'a str, tip: Tip<'a>, hint: &'a str, width: f32) -> Self {
-        Self { id, tip, hint, width, secret: false, change: Change::None, off: None }
+        Self { id, tip, hint, width, secret: false, select_all: false, change: Change::None, off: None }
     }
 
     /// What is typed shows as dots.
     pub(crate) fn secret(mut self) -> Self {
         self.secret = true;
+        self
+    }
+
+    /// Select the old name when the field takes the keyboard.
+    pub(crate) fn select_all(mut self) -> Self {
+        self.select_all = true;
         self
     }
 
@@ -546,7 +553,7 @@ impl<'a> TextField<'a> {
         let _hint = ui.push_style_color(StyleColor::TextDisabled, theme::look_colour(if well.disabled { t::DISABLED } else { t::DIM }));
         let _pad = ui.push_style_var(StyleVar::FramePadding([VALUE_PAD, frame_pad(ui, size::field())]));
         ui.set_next_item_width(self.width.max(1.0));
-        let changed = bare(|| ui.input_text(format!("##{}", self.id), value).hint(self.hint).password(self.secret)
+        let changed = bare(|| ui.input_text(format!("##{}", self.id), value).hint(self.hint).password(self.secret).auto_select_all(self.select_all)
             .callback(CaretAt(&mut 0)).callback_flags(InputTextCallback::ALWAYS).build());
         tips::offer(ui, &self.tip, a, b);
         well.finish(ui, &dl, a, b, FieldBorder::Value(self.change), item_focused(ui));

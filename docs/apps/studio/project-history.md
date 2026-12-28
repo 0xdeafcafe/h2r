@@ -87,7 +87,7 @@ also shown by author in [History](design/history.md#versions-saved-outside-studi
 | Delete | puts the file back, after the question |
 | B | makes a branch |
 | R | reads the folder again (it is also read when the dialog opens) |
-| Escape | cancels an active drag or clears a box or line selection. Escape closes the dialog when there is no such selection |
+| Escape | cancels a field edit or an active drag, clears a box or line selection, or dismisses a question before it closes Keep in Git |
 
 **Put it back** asks first: it discards work ick cannot undo. Every control is
 a `history.*` call that carries the state shown, so one made from a view gone

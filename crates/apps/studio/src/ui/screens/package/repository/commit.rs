@@ -62,6 +62,7 @@ impl Next {
                 ui.set_keyboard_focus_here();
             }
             TextField::new("versions-message", tip, "What changed", w).show(ui, &mut self.message);
+            crate::ui::interact::cancelled_edit(ui);
             let entered = cx.focused && ui.io().want_text_input() && (ui.io().key_super() || ui.io().key_ctrl()) && ui.is_key_pressed_with_repeat(Key::Enter, false);
             below(ui);
             ui.set_cursor_screen_pos([x, ui.cursor_screen_pos()[1]]);
