@@ -293,6 +293,7 @@ impl MatchView {
             objects: app.read_level_objects(gpu.ctx),
             scenery: app.read_level_scenery(gpu.ctx),
             lit: true,
+            evolve: false,
             dug: &dug,
             worn: app.pairing.environment.own.dressing(),
             air: app.level_haze(),

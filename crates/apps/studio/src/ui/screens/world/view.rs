@@ -12,8 +12,9 @@ use crate::app::{Action, App};
 use crate::app::shortcuts::Command;
 use crate::app::world_tool::{WorldTool, WorldViewMenu};
 use crate::camera;
+use crate::play::engine;
 #[cfg(feature = "native")]
-use crate::play::{Play, engine, presence::CameraMode};
+use crate::play::{Play, presence::CameraMode};
 use crate::ui::kit::bar;
 use crate::ui::kit::button::Tool;
 use crate::ui::kit::field::{Combo, Slider};
@@ -27,14 +28,10 @@ const VIEW_W: f32 = size::LABEL_W;
 const GAME_W: f32 = VIEW_W + crate::ui::kit::tokens::space::WORD;
 pub(in crate::ui::screens) const NAV_W: f32 = VIEW_W + bar::DOCUMENT_NEXT + SHOW_W;
 pub(in crate::ui::screens) const SHOW_W: f32 = size::VALUE_ROW_INLINE + crate::ui::kit::tokens::space::WORD;
-#[cfg(feature = "native")]
 const MODE_W: f32 = SHOW_W;
 
 /// How wide [`light`] is.
-#[cfg(feature = "native")]
 pub(in crate::ui::screens) const LIGHT_W: f32 = size::TOOL + bar::DOCUMENT_NEXT + MODE_W;
-#[cfg(not(feature = "native"))]
-pub(in crate::ui::screens) const LIGHT_W: f32 = size::TOOL;
 /// The right end of the bar with Preview as under Show.
 pub(super) const WIDTH: f32 = NAV_W + bar::DOCUMENT_GAP + LIGHT_W;
 
@@ -250,7 +247,7 @@ pub(in crate::ui::screens) fn light(cx: &mut Cx<'_, '_>) {
     }
 }
 
-/// The lamp alone: the browser has one light.
+/// The lamp, and which light, as far as the page has the live one.
 #[cfg(not(feature = "native"))]
 pub(in crate::ui::screens) fn light(cx: &mut Cx<'_, '_>) {
     let off = cx.app.level_art_off();
@@ -258,6 +255,18 @@ pub(in crate::ui::screens) fn light(cx: &mut Cx<'_, '_>) {
     let lamp = Tool::new("world-light", Icon::Light, "Light", does).switch(cx.app.lit()).key(Bound::Own("Z"));
     if lamp.off(off.as_deref()).show(cx.ui) {
         cx.actions.push(cx.app.other_light());
+    }
+    bar::next(cx.ui);
+    let modes = [engine::Lighting::Retail, engine::Lighting::Dynamic];
+    let words = ["Retail", "Evolve"];
+    let not_yet = cx.app.live_light_off();
+    let chosen = usize::from(cx.app.pairing.engine.lighting_shown() == modes[1]);
+    // What is drawn is said, not what was chosen.
+    let on = if not_yet.is_some() { 0 } else { chosen };
+    let tip = Tip::new("Lighting", "Lights the level as it shipped, or with Evolve");
+    let off = off.or(not_yet).or_else(|| (!cx.app.lit()).then(|| "The light is off: press the lamp first".to_owned()));
+    if let Some(n) = Combo::new("world-lighting", tip, words[on], MODE_W).bar().off(off.as_deref()).choose(cx.ui, &words, on) {
+        cx.app.pairing.engine.choose_lighting(modes[n]);
     }
 }
 

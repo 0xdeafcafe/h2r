@@ -1456,6 +1456,33 @@ impl Viewport {
         worlds.push(world(dressed));
     }
 
+    /// Draws the parts of `live`, the game's world of a BSP, in the live light
+    /// over the worlds there are of it ([`crate::native_view::live`]).
+    pub fn light_native(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, live: &crate::native_view::NativeLoad) {
+        let world = crate::native_view::NativeWorld::new(device, queue, live, self.lighting);
+        lock(&self.native).push(world);
+    }
+
+    /// Whether the game's world of some BSP is among the native worlds.
+    pub fn has_live(&self) -> bool {
+        lock(&self.native).iter().any(|w| w.is_live())
+    }
+
+    /// Gives the parts the live worlds drew in the last frame to them, and the
+    /// rest back to the materials' own passes: a material whose program the
+    /// device refuses keeps its baked light. For each frame. Returns why a live
+    /// world drew nothing.
+    pub fn settle_live(&mut self) -> Vec<String> {
+        let mut worlds = lock(&self.native);
+        // Most frames draw what the last one did.
+        let live = worlds.iter_mut().filter(|w| w.is_live());
+        let relit: Vec<_> = live.filter_map(|w| w.relit().then(|| (w.bsp(), w.lit_parts()))).collect();
+        for (bsp, parts) in relit {
+            worlds.iter_mut().filter(|w| !w.is_live() && w.bsp() == bsp).for_each(|w| w.leave_lit(&parts));
+        }
+        worlds.iter().filter_map(|w| w.undrawn().filter(|_| w.is_live() && w.gap().is_some()).map(str::to_owned)).collect()
+    }
+
     /// The Lighting look the native worlds draw in.
     pub fn lighting(&self) -> crate::native_view::Lighting {
         self.lighting

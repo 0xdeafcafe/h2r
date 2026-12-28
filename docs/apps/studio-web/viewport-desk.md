@@ -151,7 +151,7 @@ What each waits for:
 | Skybox: **Add a mesh** | the check a mesh is brought in by |
 | Skybox and Sky: other clouds for a level the game gives some | a level has one `clds` tag, which `h2studio` writes ([clouds-editor.md](../studio/clouds-editor.md#in-the-browser)) |
 | Light: the baked light and how it is drawn, two looks compared, the light of a room, one light alone, the surfaces that glow | a bake blocks on the GPU ([Limits](web-editor.md#limits)); the rest are numbers of the game's picture or answers of a running game, and each band says so. **Same as** puts down any light the level has. No light shines in the page's picture: each is a dot, and the picked one shows its reach |
-| World: Retail or Evolve light, frames a second, "In the game", what the game says of a field | the running game. The light button shows the level in the light it came with, or in its plain colours |
+| World: frames a second, "In the game", what the game says of a field | the running game. The light button shows the level in its light or in its plain colours, and the choice beside it Retail or Evolve ([below](#the-levels-live-light)) |
 | Properties: the level's name | the level cards |
 | Cinematic: played in the game, a look through a shot there, a take | a running game |
 | Lips: a new line, and the mouth drawn from one | a voice, which is a program on the computer |
@@ -397,15 +397,32 @@ After the third picture the page draws the level by its materials' own passes: b
 | the materials' images on the device | 128 MiB | the rest stays a sketch, and the log says so |
 
 - **A pass that does not draw.** A part whose layer 3 is refused stays a sketch, without its other layers, so there is no hole. The log counts the refused passes and names one.
-- **Not the game's world.** The process draws layer 3 by `native_render::level_world::GameWorld`, which also has the live light. `GameWorld::read` compiles every material and traces the light volume in one call, more than one frame and one page's memory take. For the page it needs to take some materials at a time and to leave the volume out.
 - **See-through surfaces** are drawn back to front within the materials read together. They are read first, so that they are nearly always together.
+
+### The level's live light
+
+The renderer's process draws layer 3 by the game's world, `native_render::level_world::GameWorld`, in Retail or in Evolve's live light with its sun, its shadows and the light of its rooms. `GameWorld::read` compiles every material in one call. `native_view::live::Live` makes the same world of the same pieces in steps, beside the materials that are read:
+
+```text
+ Shape::whole ─> Live::new ─> Live::programs ─> take ─> Live::light ─> Live::finish ─> Viewport::light_native
+                               ^── some materials ──┘    sun, rooms, holes
+```
+
+| What | Most | Past it |
+|---|---|---|
+| a structure's images in memory, as the blocks they came in | 48 MiB | the structure stays in its baked light |
+| structures with a world of their own, each with its shadows | 3 | the same |
+
+- **The fall-back is the materials in their baked light**, which stay on the device. After each frame `Viewport::settle_live` has them leave out the parts the game's world drew, and draw those it did not: a material whose program the device refuses keeps its baked light, and so does all of the structure when its world is refused.
+- **What is said.** Beside the lamp is the choice of Retail or Evolve (`ui/screens/world/view.rs`). With no live light it is off and says why (`App::live_light_off`). When a part of the level goes without, the log says why, and a world the device refuses is among the picture's gaps.
+- **Not in it.** The probe volume (`gi_volume`) is traced on a thread, so surfaces throw no light on each other. At another hour of the day the level is in its plain colours under that light, as without it.
 
 Missing beside the level as the game draws it:
 
 | Missing | Because |
 |---|---|
 | holes, in plain colours and at another hour of the day | those are the fixed pass's, and `native_render::gpu::GpuWorld::new` takes no alpha tests |
-| moving textures | the layers are planned at one moment (`plan_without_game`), in the process too |
+| moving textures in glass, decals and glow | those layers are planned at one moment (`plan_without_game`), in the process too |
 | water and floors that mirror the level | the mirror is the frame graph's |
 
 ### The level's objects
