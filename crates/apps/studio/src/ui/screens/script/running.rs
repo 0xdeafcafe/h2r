@@ -6,7 +6,7 @@ use hs::Item;
 use crate::app::script_live::Live;
 use crate::app::scripts::{Entry, LinkKind};
 use crate::app::{Action, ScriptAction};
-use crate::ui::kit::{bar, button::Button, card, field, icon::Icon, row::{self, Row}, tips::{Bound, Tip}, tokens::{self as t, size, space}, touch::{scroll, still}};
+use crate::ui::kit::{bar, button::Button, card, field, icon::Icon, layout::{Area, Pad, Stick}, row::{self, Row}, tips::{Bound, Tip}, tokens::{self as t, size, space}};
 use crate::ui::screens::parts::{button, on_glass, words_in};
 use crate::ui::shell::Cx;
 
@@ -41,12 +41,15 @@ impl Running {
         let Some(picture) = picture else { return; };
         let ui = cx.ui;
         let width = ui.content_region_avail()[0];
-        let height = 180.0;
-        still(ui, "##script-running-picture", [width, height], || {
-            let [x, y] = ui.cursor_screen_pos();
-            card::cover(ui, picture, [x, y], [x + width, y + height], [0.5; 2]);
-            let at = [x + space::EDGE, y + height - size::TOOL - space::EDGE];
-            on_glass(ui, "script-live-level", at, None, &[(&name, t::MARK)]);
+        Area::here(ui, [width, size::LEVEL_CARD]).draw(ui, |area| {
+            let (top, bottom) = area.corners();
+            card::cover(ui, picture, top, bottom, [0.5; 2]);
+            let glass = area.pad(Pad::all(space::EDGE));
+            let name = crate::ui::kit::words::fit(ui, &name, glass.pad(Pad::sides(space::EDGE, 0.0)).width());
+            if !name.is_empty() {
+                let at = glass.stick(Stick::BottomLeft, [glass.width(), size::TOOL]).corners().0;
+                on_glass(ui, "script-live-level", at, None, &[(&name, t::MARK)]);
+            }
         });
     }
 
@@ -57,7 +60,7 @@ impl Running {
         let mut ask = false;
         let mut properties = false;
         let room = cx.room;
-        scroll(ui, "##script-running", room, || {
+        Area::here(ui, room).scroll(ui, "##script-running", |col| col.put(|_| {
             self.picture(cx);
             let live = &mut self.live;
             let has = live.tick.is_some() || !live.threads.is_empty() || !live.globals.is_empty();
@@ -133,7 +136,7 @@ impl Running {
                 properties |= button(ui, info);
             }
             ask = button(ui, Button::new("script-expression", "Add expression", "Opens the expression pane. Nothing runs until you ask"));
-        });
+        }));
         if let Some(item) = go { cx.actions.push(Action::Script(ScriptAction::Select(item))); }
         if ask { cx.show_pane("game"); }
         if properties { cx.show_pane("about"); }

@@ -28,6 +28,7 @@ use crate::ui::kit::bar;
 use crate::ui::kit::button::{Button, Tone, Tool};
 use crate::ui::kit::feedback::{self, Level};
 use crate::ui::kit::icon::Icon;
+use crate::ui::kit::layout::{Area, Dock, Pad};
 use crate::ui::kit::menu::{self, MenuRow};
 use crate::ui::kit::tips::Bound;
 use crate::ui::kit::tokens::{size, space};
@@ -55,8 +56,6 @@ const SAVES: &str = if cfg!(feature = "native") {
 } else {
     "Compiles it into the level as one step to undo. File > Save into the package keeps the level with it"
 };
-/// The room under a page that did not read, for why.
-const WHY_H: f32 = 72.0;
 
 /// Something wrong with the text shown.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -239,16 +238,20 @@ impl Scripts {
                 true
             }
             Err(why) => {
-                let [x, y] = ui.cursor_screen_pos();
                 let hint = why.split_inclusive(". ").next().unwrap_or(&why).trim_end();
-                let h = (room[1] - WHY_H).max(1.0);
+                let mut dock = Dock::new(ui, Area::here(ui, room));
+                let details = (hint.len() < why.trim_end().len()).then(|| {
+                    use crate::ui::kit::layout::{Edge, Len};
+                    dock.cut(Edge::Bottom, Len::Is(3.0 * size::BAND))
+                });
                 let act = ("Look again", "Reads the level's scripts again");
-                if feedback::empty(ui, "scripts-unread", Icon::Warning, "The level's scripts could not be read", hint, Some(act), [room[0], h]) {
+                if dock.fill(|area| feedback::empty(ui, "scripts-unread", Icon::Warning, "The level's scripts could not be read", hint, Some(act), area.size())).unwrap_or(false) {
                     cx.actions.push(Action::Script(ScriptAction::Reread));
                 }
-                if hint.len() < why.trim_end().len() {
-                    ui.set_cursor_screen_pos([x + space::EDGE, y + h]);
-                    feedback::explain(ui, Level::Info, why[hint.len()..].trim_start(), room[0] - 2.0 * space::EDGE);
+                if let Some(details) = details {
+                    details.pad(Pad::sides(space::EDGE, 0.0)).scroll(ui, "##script-read-detail", |col| {
+                        col.put(|w| feedback::explain(ui, Level::Info, why[hint.len()..].trim_start(), w));
+                    });
                 }
                 true
             }
@@ -363,8 +366,11 @@ impl Screen for Scripts {
         }
         let app = &*cx.app;
         let said = shown(app, |l, e, d| {
-            let band = text::conflict_band(ui, room[0], e, d);
-            self.text.draw(ui, app, &fonts, (l, e), d, (room[1] - band).max(1.0))
+            let mut dock = Dock::new(ui, Area::here(ui, room));
+            if d.conflict {
+                dock.top(size::PANE_TOOLS, |area| text::conflict_band(ui, area, e, d));
+            }
+            dock.fill(|area| self.text.draw(ui, app, &fonts, (l, e), d, area.height())).unwrap_or_default()
         });
         let Some(said) = said else {
             feedback::empty(ui, "scripts-unpicked", Icon::Script, "No script is shown", "Pick one in the list", None, room);
@@ -402,7 +408,7 @@ impl Screen for Scripts {
             all.push(Pane::new("builtins", "Functions", Icon::Reference, Place::Right));
         }
         if any == Ok(true) {
-            all.push(Pane::new("calls", "Calls", Icon::Link, Place::Foot).size(224.0));
+            all.push(Pane::new("calls", "Calls", Icon::Link, Place::Foot).size(size::SCREEN_STRIP[1]));
             all.push(Pane::new("problems", "Problems", Icon::Warning, Place::Foot));
         }
         if any.is_ok() {
