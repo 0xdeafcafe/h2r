@@ -20,6 +20,7 @@ names. Saved reports stay available when their source is away.
 
 Shift-click adds a row to the selection. Return on a level row opens its
 saved report. The plots accept drag and Left or Right to inspect ticks.
+
 Mark as known saves a local mark beside the report. Undo and Redo on Level
 checks apply to that mark.
 
@@ -33,9 +34,11 @@ A run of one group leaves the other groups in place.
 A missing check reads **Not checked yet**. A physics measurement in the
 Halo 1 column comes from the requested Halo 1 movement path. The page
 shows missing mover evidence separately. The ledger reports playability
-from enough recorded checks. Match and campaign completion require their own recorded verdicts.
+from enough recorded checks. Match and campaign completion require
+their own recorded verdicts.
 
 The camera frames report positions through the existing level view.
+
 Pictures referenced by a check are read from within the report folder.
 Without a saved picture, a recorded position can still open in the real
 level. A manual retry starts a fresh game at the recorded position.

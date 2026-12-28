@@ -84,7 +84,9 @@ and references to any pictures the check records.
 [Level checks](../studio/level-checks.md) in Studio reads the same reports.
 The socket starts and stops the runner and opens a recorded fault or
 trial. Opening a fault frames its position and selects its placement when
-the report names one. The retry starts a fresh level at the recorded
+the report names one.
+
+The retry starts a fresh level at the recorded
 position with its requested physics. Pass `play:false` to frame the
 failure in the editor.
 
