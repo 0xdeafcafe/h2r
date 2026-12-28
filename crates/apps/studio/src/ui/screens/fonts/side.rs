@@ -2,7 +2,7 @@
 //! kerning and the font itself; Import makes characters from a TTF or OTF,
 //! and slants the ones there are.
 
-use dear_imgui_rs::{StyleVar, Ui};
+use dear_imgui_rs::Ui;
 use font::{KernPair, MAX_KERN_PAIRS};
 
 use super::{Ask, kernable, named};
@@ -14,10 +14,10 @@ use crate::ui::kit::field::{Change, Number, TextField};
 use crate::ui::kit::form::{self, Property};
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::menu::{self, MenuRow};
-use crate::ui::kit::{bar, pane};
+use crate::ui::kit::bar;
+use crate::ui::kit::layout::{self, Area, Len, Pad, Stick};
 use crate::ui::kit::tips::Tip;
 use crate::ui::kit::tokens::{size, space};
-use crate::ui::kit::touch::scroll;
 use crate::ui::screens::parts::{Run, button, fact, opens, words_in};
 use crate::ui::shell::Cx;
 
@@ -139,19 +139,17 @@ fn pair(ui: &Ui, n: usize, p: KernPair, was: Option<i16>) -> Option<(Kern, bool)
     let row = Property { id: &id, tip, change, was: &was_words, value: &value, ..Property::default() };
     let mut asks = None;
     let hit = row.show(ui, |w, _| {
-        let field_width = (w - size::field() - space::FIELD).max(1.0);
-        crate::ui::kit::bar::action_group_spaced(ui, space::FIELD, |row| {
-            row.item(field_width, |ui| {
+        layout::across(ui, [w, size::field()], &[Len::REST, Len::Is(size::field())], space::FIELD, |column, cell| {
+            if column == 0 {
                 let mut to = f32::from(p.amount);
-                if Number::new(&id, tip, field_width).step(0.1, 0).unit("px").change(change).show(ui, &mut to) {
+                if Number::new(&id, tip, cell.width()).step(0.1, 0).unit("px").change(change).show(ui, &mut to) {
                     asks = Some((Kern::Amount(n, whole(to)), true));
                 }
-            });
-            row.item(size::field(), |ui| {
-                if Tool::new(&format!("kern-cut-{n}"), Icon::Remove, "Remove the pair", "The two then stand as far apart as any others").side(size::field()).show(ui) {
-                    asks = Some((Kern::Cut(n), false));
-                }
-            });
+            } else if Tool::new(&format!("kern-cut-{n}"), Icon::Remove, "Remove the pair", "The two then stand as far apart as any others")
+                .side(cell.width()).show(ui)
+            {
+                asks = Some((Kern::Cut(n), false));
+            }
         });
     });
     if hit.reset {
@@ -184,8 +182,7 @@ impl Side {
         let (ui, room) = (cx.ui, cx.room);
         let fe = &mut cx.app.font_edit;
         let mut ask = None;
-        scroll(ui, "##fonts-about", room, || {
-            let _tight = ui.push_style_var(StyleVar::ItemSpacing([0.0, 0.0]));
+        Area::here(ui, room).scroll(ui, "##fonts-about", |column| column.put(|_| {
             match fe.unit {
                 Some(unit) => {
                     ask = head(ui, fe, unit);
@@ -221,7 +218,7 @@ impl Side {
             if self.font {
                 about_font(ui, fe);
             }
-        });
+        }));
         ask
     }
 
@@ -290,20 +287,20 @@ impl Side {
             let made = new_pair(&pairs, unit, self.next.trim());
             row.show(ui, |w, _| _ = TextField::new("kern-next", tip, "A letter", w).show(ui, &mut self.next));
             let why = made.as_ref().err().map(String::as_str);
-            pane::inset(ui, ui.content_region_avail()[0], |width| {
+            layout::column(ui, |column| column.inset(Pad::sides(space::EDGE, space::GROUP), |inner| {
                 let add = Button::new("kern-add", "Add the pair", "Adds it one pixel closer, to drag from there")
                     .icon(Icon::Add).off(why);
-                if trailing_button(ui, width, add) && let Ok(new) = made {
+                if inner.put(|width| trailing_button(ui, width, add)) && let Ok(new) = made {
                     self.next.clear();
                     let mut all = pairs.clone();
                     all.push(new);
                     to = Some((all, None));
                 }
                 let back = Button::new("kern-back", "Put all kerning back", "Every pair as the font was read").tone(Tone::Link);
-                if pairs != source && trailing_button(ui, width, back) {
+                if pairs != source && inner.put(|width| trailing_button(ui, width, back)) {
                     to = Some((source.clone(), None));
                 }
-            });
+            }));
         }
         if others > 0 && opens(ui, "fonts-other-pairs", "Every other pair", &others.to_string(), &mut self.others) {
             for n in (0..pairs.len()).filter(|n| !mine.contains(n)) {
@@ -325,8 +322,7 @@ impl Side {
         #[cfg(not(feature = "native"))]
         let mut picks = false;
         let fe = &mut cx.app.font_edit;
-        scroll(ui, "##fonts-import", room, || {
-            let _tight = ui.push_style_var(StyleVar::ItemSpacing([0.0, 0.0]));
+        Area::here(ui, room).scroll(ui, "##fonts-import", |column| column.put(|_| {
             #[cfg(feature = "native")]
             self.face_row(ui);
             #[cfg(not(feature = "native"))]
@@ -334,7 +330,7 @@ impl Side {
                 picks = face_row(ui, fe);
             }
             self.import_form(ui, fe);
-        });
+        }));
         #[cfg(not(feature = "native"))]
         if picks {
             cx.app.pick_face();
@@ -346,18 +342,14 @@ impl Side {
     fn face_row(&mut self, ui: &Ui) {
         let tip = Tip::new("Font file", "The TTF or OTF on this Mac to make characters from");
         Property { id: "import-file", tip, fixed: true, ..Property::default() }.show(ui, |w, _| {
-            let field_width = (w - size::field() - space::FIELD).max(1.0);
-            crate::ui::kit::bar::action_group_spaced(ui, space::FIELD, |row| {
-                row.item(field_width, |ui| {
-                    TextField::new("import-file", tip, "A TTF or OTF", field_width).show(ui, &mut self.path);
-                });
-                row.item(size::field(), |ui| {
-                    if Tool::new("import-browse", Icon::Open, "Pick a font file\u{2026}", "Opens a file dialog").side(size::field()).show(ui)
-                        && let Some(file) = FileDialog::new().set_title("Pick a TTF or OTF").add_filter("Fonts", &["ttf", "otf"]).pick_file()
-                    {
-                        self.path = file.display().to_string();
-                    }
-                });
+            layout::across(ui, [w, size::field()], &[Len::REST, Len::Is(size::field())], space::FIELD, |n, cell| {
+                if n == 0 {
+                    TextField::new("import-file", tip, "A TTF or OTF", cell.width()).show(ui, &mut self.path);
+                } else if Tool::new("import-browse", Icon::Open, "Pick a font file\u{2026}", "Opens a file dialog").side(cell.width()).show(ui)
+                    && let Some(file) = FileDialog::new().set_title("Pick a TTF or OTF").add_filter("Fonts", &["ttf", "otf"]).pick_file()
+                {
+                    self.path = file.display().to_string();
+                }
             });
         });
     }
@@ -466,13 +458,10 @@ fn head(ui: &Ui, fe: &FontEdit, unit: u16) -> Option<Ask> {
 }
 
 fn trailing_button(ui: &Ui, width: f32, button: Button<'_>) -> bool {
-    let mut picked = false;
-    bar::pane_tools(ui, width, button.natural(ui), |end| {
-        if end == bar::End::Right {
-            picked = bar::centred(ui, size::BUTTON, || button.show(ui));
-        }
-    });
-    picked
+    let row = Area::here(ui, [width, size::PANE_TOOLS]);
+    row.stick(Stick::Right, [button.natural(ui), size::button()])
+        .draw(ui, |area| button.width(area.width()).show(ui))
+        .unwrap_or_default()
 }
 
 /// The font's name and size, outstanding changes and where Save writes it.

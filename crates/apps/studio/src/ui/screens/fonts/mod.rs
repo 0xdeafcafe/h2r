@@ -29,6 +29,7 @@ use crate::ui::kit::button::{Button, ButtonKind, Tool};
 use crate::ui::kit::feedback::{self, Level, ToastHit};
 use crate::ui::kit::field::{Combo, Number, search};
 use crate::ui::kit::icon::Icon;
+use crate::ui::kit::layout::{Area, Dock, Len, Pad, Stick};
 use crate::ui::kit::tips::{Bound, Tip};
 use crate::ui::kit::tokens::{size, space};
 use crate::ui::kit::{bar, pane, tabs, touch};
@@ -46,14 +47,14 @@ const LENSES: [(&str, &str); 3] = [
     ("On screen", "Your line as the game draws it, on a screen of 640 by 480"),
 ];
 const FIND: &str = "Find A-Z, U+0041";
-const FIND_W: f32 = 224.0;
-const ZOOM_W: f32 = 64.0;
-const SHEET_W: f32 = 352.0;
-const BRUSH_W: f32 = 68.0;
+const FIND_W: f32 = size::SCREEN_STRIP[1];
+const ZOOM_W: f32 = size::VALUE_ROW_INLINE;
+const SHEET_W: f32 = size::EMPTY_WIDTH;
+const BRUSH_W: f32 = size::VALUE_ROW_NUMBER;
 /// The brush, across.
 const BRUSH: [f32; 2] = [0.5, 32.0];
 /// The strip over the page that says why something did not go through.
-const TROUBLE_H: f32 = 34.0;
+const TROUBLE_H: f32 = size::BIG_BUTTON;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 enum Lens {
@@ -343,16 +344,17 @@ impl Fonts {
         true
     }
 
-    /// Why the last command did not go through, over the page. How tall it
-    /// stands.
-    fn trouble(cx: &mut Cx<'_, '_>) -> f32 {
-        let Some(Err(why)) = &cx.app.font_edit.status else { return 0.0 };
+    /// Why the last command did not go through, over the page.
+    fn trouble(cx: &mut Cx<'_, '_>, dock: &mut Dock<'_>) {
+        let Some(Err(why)) = &cx.app.font_edit.status else { return };
         let ui = cx.ui;
-        let [x, y] = ui.cursor_screen_pos();
-        let shown = crate::ui::kit::words::fit(ui, why, (cx.room[0] - 140.0).max(80.0)).to_string();
-        let act = if shown == *why { "" } else { "Read all" };
-        ui.set_cursor_screen_pos([x + space::ICON, y + 2.0]);
-        let hit = feedback::toast(ui, "fonts-trouble", Level::Error, &shown, act, why);
+        let hit = dock.top(TROUBLE_H, |slot| {
+            slot.pad(Pad::sides(space::ICON, size::FORM_FIELD)).draw(ui, |area| {
+                let shown = crate::ui::kit::words::fit(ui, why, (area.width() - size::LIST_SIDE_MIN).max(size::DIALOG_BUTTON[0]));
+                let act = if shown == *why { "" } else { "Read all" };
+                feedback::toast(ui, "fonts-trouble", Level::Error, &shown, act, why)
+            }).flatten()
+        }).flatten();
         if hit == Some(ToastHit::Act) {
             let why = why.clone();
             cx.app.info(why);
@@ -360,8 +362,6 @@ impl Fonts {
         if hit.is_some() {
             cx.app.font_edit.status = None;
         }
-        ui.set_cursor_screen_pos([x, y + TROUBLE_H]);
-        TROUBLE_H
     }
 
     /// The keys of the page that every lens has.
@@ -388,57 +388,77 @@ impl Fonts {
 
     fn paint_desk(&mut self, cx: &mut Cx<'_, '_>) -> Option<Ask> {
         let (ui, room, focused) = (cx.ui, cx.room, cx.focused);
-        if self.sheet_hidden || room[0] < 464.0 || room[1] < 130.0 {
+        if self.sheet_hidden || room[0] < size::DIALOG_WIDTH || room[1] < size::SCREEN_THUMB[1] {
             return self.glyph.draw(cx);
         }
-        let width = (room[0] * 0.4).floor().min(SHEET_W);
-        let mut ask = None;
-        touch::still(ui, "fonts-sheet-pane", [width, room[1]], || {
-            pane::ground(ui, [width, room[1]], false);
+        let mut dock = Dock::new(ui, Area::here(ui, room));
+        dock.gap(size::PANE_GAP);
+        let width = Len::Part { share: 0.4, least: size::LIST_SIDE_MIN, most: SHEET_W };
+        let picked = dock.left(width, |slot| {
+            let mut ask = None;
+            touch::still(ui, "fonts-sheet-pane", slot.size(), || ask = self.sheet_pane(cx, slot.size()));
+            ask
+        }).flatten();
+        let painted = dock.fill(|area| {
+            cx.room = area.size();
+            cx.focused = focused && !self.sheet.has_keys;
+            if picked == Some(Ask::Paint) {
+                ui.set_keyboard_focus_here();
+            }
+            self.glyph.draw(cx)
+        }).flatten();
+        cx.focused = focused;
+        cx.room = room;
+        picked.or(painted)
+    }
+
+    fn sheet_pane(&mut self, cx: &mut Cx<'_, '_>, room: [f32; 2]) -> Option<Ask> {
+        let ui = cx.ui;
+        let area = Area::here(ui, room);
+        area.paint(crate::ui::kit::tokens::PANE);
+        let mut dock = Dock::new(ui, area);
+        dock.top(size::PANE_TITLE, |area| {
             let title = pane::Title {
                 id: "fonts-sheet-title", words: "Sheet", focused: self.sheet.has_keys,
                 pin: pane::Pin::None, menu: false, closes: true, moves: false, fills: false,
                 key: Bound::Panel("Show or hide the sheet"),
             };
-            if title.show(ui, width) == Some(pane::PaneHit::Close) {
+            if title.show(ui, area.width()) == Some(pane::PaneHit::Close) {
                 self.toggle_sheet();
             }
-            let zoom = self.inset_zoom.unwrap_or(1);
-            let mut inset = None;
-            let find_w = FIND_W.min((width - ZOOM_W - 2.0 * space::edge()).max(1.0));
-            bar::pane_tools(ui, width, ZOOM_W, |end| match end {
-                bar::End::Left => bar::centred(ui, size::SEARCH, || {
-                    let tip = Tip::new("Find a character", "Type a letter, a code such as U+0041 or a range such as A-Z");
-                    search(ui, "fonts-find", tip, FIND, &mut self.find, find_w);
-                }),
-                bar::End::Right => {
-                    let tip = Tip::new("Sheet zoom", "Changes only the sheet beside the character").key(Bound::Focused("+ -"));
-                    inset = Combo::new("fonts-inset-zoom", tip, sheet::ZOOMS[zoom], ZOOM_W).bar().choose(ui, &sheet::ZOOMS, zoom);
-                }
+        });
+        let zoom = self.inset_zoom.unwrap_or(1);
+        let mut inset = None;
+        dock.top(size::PANE_TOOLS, |area| {
+            let cells = [Len::Rest { weight: 1.0, least: 0.0 }, Len::Is(ZOOM_W)];
+            let placements = area.pad(Pad::sides(space::ICON, 0.0)).columns(&cells, space::ICON);
+            placements[0].stick(Stick::Left, [FIND_W, size::SEARCH]).draw(ui, |area| {
+                let tip = Tip::new("Find a character", "Type a letter, a code such as U+0041 or a range such as A-Z");
+                search(ui, "fonts-find", tip, FIND, &mut self.find, area.width());
             });
-            if inset.is_some() {
-                self.sheet.go();
-            }
-            cx.room = [width, room[1] - size::PANE_TITLE - size::PANE_TOOLS];
-            let full = std::mem::replace(&mut self.sheet.zoom, inset.unwrap_or(zoom));
-            self.sheet.has_keys = false;
+            placements[1].stick(Stick::Right, [ZOOM_W, size::FIELD]).draw(ui, |area| {
+                let tip = Tip::new("Sheet zoom", "Changes only the sheet beside the character").key(Bound::Focused("+ -"));
+                inset = Combo::new("fonts-inset-zoom", tip, sheet::ZOOMS[zoom], area.width()).choose(ui, &sheet::ZOOMS, zoom);
+            });
+        });
+        if inset.is_some() {
+            self.sheet.go();
+        }
+        let old_room = cx.room;
+        let full = std::mem::replace(&mut self.sheet.zoom, inset.unwrap_or(zoom));
+        self.sheet.has_keys = false;
+        let ask = dock.fill(|area| {
+            cx.room = area.size();
             if self.found.is_empty() {
                 self.no_match(cx);
+                None
             } else {
-                ask = self.sheet.draw(cx, &self.found, true);
+                self.sheet.draw(cx, &self.found, true)
             }
-            self.inset_zoom = Some(std::mem::replace(&mut self.sheet.zoom, full));
-        });
-        ui.same_line_with_spacing(0.0, size::PANE_GAP);
-        cx.room = [room[0] - width - size::PANE_GAP, room[1]];
-        cx.focused = focused && !self.sheet.has_keys;
-        if ask == Some(Ask::Paint) {
-            ui.set_keyboard_focus_here();
-        }
-        let edit = self.glyph.draw(cx);
-        cx.focused = focused;
-        cx.room = room;
-        ask.or(edit)
+        }).flatten();
+        cx.room = old_room;
+        self.inset_zoom = Some(std::mem::replace(&mut self.sheet.zoom, full));
+        ask
     }
 
     /// The dialogs a font file and a folder of them open from.
@@ -518,7 +538,7 @@ impl Fonts {
 
     fn glyph_tools(&mut self, cx: &mut Cx<'_, '_>) {
         let ui = cx.ui;
-        let narrow = (cx.room[0] < 464.0).then_some("Widen the page to see the sheet beside the character");
+        let narrow = (cx.room[0] < size::DIALOG_WIDTH).then_some("Widen the page to see the sheet beside the character");
         if Tool::new("fonts-pin", Icon::Grid, "Sheet", "Show or hide the character sheet beside the brush")
             .key(Bound::Panel("Show or hide the sheet")).off(narrow).on(!self.sheet_hidden && narrow.is_none()).show(ui)
         {
@@ -571,23 +591,29 @@ impl Screen for Fonts {
     fn document(&mut self, cx: &mut Cx<'_, '_>) {
         interact::panel(cx.ui, interact::Panel::Page);
         self.ready(cx);
-        cx.room[1] = (cx.room[1] - Self::trouble(cx)).max(1.0);
-        if self.nothing(cx) {
-            return;
-        }
-        self.keys(cx);
-        let ask = match self.lens {
-            Lens::Sheet if self.found.is_empty() => {
-                self.no_match(cx);
-                None
+        let room = cx.room;
+        let mut dock = Dock::new(cx.ui, Area::here(cx.ui, room));
+        Self::trouble(cx, &mut dock);
+        let ask = dock.fill(|area| {
+            cx.room = area.size();
+            if self.nothing(cx) {
+                return None;
             }
-            Lens::Sheet => self.sheet.draw(cx, &self.found, false),
-            Lens::Glyph => self.paint_desk(cx),
-            Lens::Screen => {
-                self.line.screen(cx);
-                None
+            self.keys(cx);
+            match self.lens {
+                Lens::Sheet if self.found.is_empty() => {
+                    self.no_match(cx);
+                    None
+                }
+                Lens::Sheet => self.sheet.draw(cx, &self.found, false),
+                Lens::Glyph => self.paint_desk(cx),
+                Lens::Screen => {
+                    self.line.screen(cx);
+                    None
+                }
             }
-        };
+        }).flatten();
+        cx.room = room;
         if let Some(ask) = ask {
             self.answer(cx.app, ask);
         }
@@ -596,7 +622,7 @@ impl Screen for Fonts {
     fn panes(&self, app: &App) -> Vec<Pane> {
         let mut panes = vec![Pane::new(FONTS, "Fonts", Icon::List, Place::Left)];
         if app.font_edit.open.is_some() {
-            panes.push(Pane::new(LINE, "Your line", Icon::Text, Place::Foot).size(156.0));
+            panes.push(Pane::new(LINE, "Your line", Icon::Text, Place::Foot).size(size::LIST_SIDE_MIN));
             panes.push(Pane::new(ABOUT, "Properties", Icon::Info, Place::Right));
             panes.push(Pane::new(IMPORT, "Import", Icon::Insert, Place::Right));
         }

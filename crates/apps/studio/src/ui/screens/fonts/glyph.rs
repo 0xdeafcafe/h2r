@@ -16,6 +16,7 @@ use crate::ui::kit::bar;
 use crate::ui::kit::easel::{Easel, EaselHit, Mark, View};
 use crate::ui::kit::feedback;
 use crate::ui::kit::icon::Icon;
+use crate::ui::kit::layout::{Area, Len, Pad, Stick};
 use crate::ui::kit::tips::{Bound, Tip};
 use crate::ui::kit::tokens::{self as t, size, space};
 use crate::ui::kit::touch::{fill, text};
@@ -24,7 +25,7 @@ use crate::ui::shell::Cx;
 const KEY: &str = "fonts/glyph";
 pub(super) const HINT: &str = "Left paints, right rubs out. Drag a guide by its end. Escape goes back to the sheet.";
 /// How near the end of a line the pointer takes it, in points.
-const REACH: f32 = 7.0;
+const REACH: f32 = space::EDGE;
 
 /// The three lines a character is placed by.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -208,6 +209,7 @@ impl Desk {
             around: false,
             grid: None,
         };
+        let picture = Area::here(ui, room);
         let hit = easel.show(ui, room, &mut self.view, marks);
         let line = taken(&hit);
         names(ui, &hit, &guides, line);
@@ -228,13 +230,16 @@ impl Desk {
         if bottom + size::ROW <= hit.touch.max[1] {
             text(ui, &dl, centre, bottom, size::ROW, text_w + 1.0, t::DIM, &measure);
         }
-        let after = ui.cursor_screen_pos();
-        let footer = hit.touch.max[1] - edge;
+        let footer = picture.pad(Pad::all(space::EDGE)).stick(Stick::Bottom, [room[0], size::TOOL]);
         let zoom = format!("{}×", hit.lies.zoom);
         let zoom_w = ui.calc_text_size(&zoom)[0].ceil() + 2.0 * space::WORD;
-        bar::facts(ui, [hit.touch.min[0] + edge, footer], (room[0] - zoom_w - 3.0 * edge).max(1.0), &name, "");
-        bar::facts(ui, [hit.touch.max[0] - zoom_w - edge, footer], zoom_w, &zoom, "");
-        ui.set_cursor_screen_pos(after);
+        let name_w = ui.calc_text_size(&name)[0].ceil() + 2.0 * space::WORD;
+        let chips = footer.columns(&[Len::REST, Len::Is(zoom_w)], space::EDGE);
+        for (area, words, width) in [(chips[0], name.as_str(), name_w), (chips[1], zoom.as_str(), zoom_w)] {
+            area.stick(Stick::Left, [width, size::TOOL]).draw(ui, |chip| {
+                bar::facts(ui, [chip.corners().0[0], chip.corners().1[1]], chip.width(), words, "");
+            });
+        }
         if let Some((guide, _)) = line {
             ui.set_mouse_cursor(Some(if guide.axis() == 0 { MouseCursor::ResizeEW } else { MouseCursor::ResizeNS }));
         }

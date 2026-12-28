@@ -4,17 +4,16 @@
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
-use dear_imgui_rs::{Key, StyleVar};
+use dear_imgui_rs::Key;
 
 use super::{bare, is_open};
 use crate::app::Action;
 use crate::app::font_edit::{self, FontEdit, Listed, Origin};
 use crate::app::map_pack::Picture;
 use crate::ui::kit::feedback::Level;
+use crate::ui::kit::layout::{self, Area};
 use crate::ui::kit::tile::Strip;
 use crate::ui::kit::tips::{Bound, Tip};
-use crate::ui::kit::tokens::size;
-use crate::ui::kit::touch::scroll;
 use crate::ui::screens::parts::{fact, says, words_in};
 use crate::ui::shell::Cx;
 
@@ -87,20 +86,19 @@ impl List {
             words_in(ui, "No disc or level is open");
             return;
         };
-        let _tight = ui.push_style_var(StyleVar::ItemSpacing([0.0, 0.0]));
-        let top = ui.cursor_screen_pos()[1];
+        layout::column_wide(ui, room[0], |column| {
         let path = origin.path();
         let short = path.file_name().map_or_else(|| path.display().to_string(), |name| name.to_string_lossy().into_owned());
-        fact(ui, "fonts-from", "From", &path.display().to_string(), &short);
+        column.put(|_| fact(ui, "fonts-from", "From", &path.display().to_string(), &short));
         let list = match &fe.list {
             Ok(list) => list,
-            Err(why) => return says(ui, Level::Error, why),
+            Err(why) => return column.put(|_| says(ui, Level::Error, why)),
         };
         let open = fe.open.as_ref();
         if let Some(open) = open
             && open.origin != *origin
         {
-            says(ui, Level::Info, &format!("{} is open from {}", open.name, open.origin.path().display()));
+            column.put(|_| says(ui, Level::Info, &format!("{} is open from {}", open.name, open.origin.path().display())));
         }
         // The next line that is not drawn yet, and the open font's as it is.
         if let Some(f) = list.iter().find(|f| !self.drawn.contains_key(&f.name) && fe.has(&f.name)) {
@@ -122,8 +120,10 @@ impl List {
                 }
             }
         }
-        let left = (room[1] - (ui.cursor_screen_pos()[1] - top)).max(size::ROW);
-        scroll(ui, "##fonts-list", [room[0], left], || {
+        column.put(|width| {
+            let area = Area::here(ui, [width, ui.content_region_avail()[1].min(room[1])]);
+            let left = area.height();
+            area.scroll(ui, "##fonts-list", |body| body.put(|_| {
             for (n, f) in list.iter().enumerate() {
                 let on = at == Some(n);
                 let drawn = match &self.open {
@@ -150,8 +150,10 @@ impl List {
                     }
                 }
             }
+            }));
         });
         cx.actions.extend(to.map(|n| Action::OpenFont(list[n].name.clone())));
+        });
     }
 }
 

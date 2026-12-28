@@ -16,10 +16,11 @@ use crate::ui::kit::popup_anchor::Rect;
 use crate::ui::interact;
 use crate::ui::kit::easel::square;
 use crate::ui::kit::icon::{self, Icon};
+use crate::ui::kit::layout::Area;
 use crate::ui::kit::menu::{self, MenuRow};
 use crate::ui::kit::tips::{Bound, Tip};
-use crate::ui::kit::tokens as t;
-use crate::ui::kit::touch::{fill, label, line, scroll, touch};
+use crate::ui::kit::tokens::{self as t, size};
+use crate::ui::kit::touch::{fill, label, line, touch};
 use crate::ui::shell::Cx;
 
 /// How large a pixel of the font may be.
@@ -31,9 +32,9 @@ const KEY: &str = "fonts/sheet-";
 const PART: usize = 256;
 const COLUMNS: usize = 16;
 /// Between two characters.
-const GAP: f32 = 1.0;
+const GAP: f32 = size::DIALOG_BORDER;
 const INSET_COLUMNS: usize = 9;
-const INSET_ROW_AT_2X: f32 = 44.0;
+const INSET_ROW_AT_2X: f32 = size::WAVE_TRACK;
 
 pub(super) struct Sheet {
     pub(super) zoom: usize,
@@ -145,14 +146,14 @@ impl Sheet {
         }
         let mut ask = None;
         let id = if inset { "##fonts-inset" } else { "##fonts-sheet" };
-        scroll(ui, id, room, || ask = self.cells(cx, found, room, inset));
+        Area::here(ui, room).scroll(ui, id, |column| column.put(|width| ask = self.cells(cx, found, [width, room[1]], inset)));
         ask
     }
 
     fn cells(&mut self, cx: &mut Cx<'_, '_>, found: &[u16], room: [f32; 2], inset: bool) -> Option<Ask> {
         let ui = cx.ui;
-        let [x, y] = ui.cursor_screen_pos();
-        let wide = ui.content_region_avail()[0];
+        let [x, y] = Area::here(ui, room).corners().0;
+        let wide = room[0];
         let points = POINTS[self.zoom];
         let laid = Laid::new(self.cell, points, wide, found.len());
         let laid = if inset { laid.inset(wide, points) } else { laid };
@@ -339,7 +340,7 @@ mod tests {
         assert_eq!(Laid::new([200, 15], 8.0, 100.0, 3).across, 1, "one, however narrow");
         let inset = Laid::new([16, 16], 2.0, 339.0, 90).inset(339.0, 2.0);
         assert_eq!((inset.across, inset.rows()), (9, 10));
-        assert_eq!(inset.pitch[1], 45.0);
+        assert_eq!(inset.pitch[1], INSET_ROW_AT_2X + GAP);
         assert_eq!(inset.image, [32.0, 32.0]);
     }
 
