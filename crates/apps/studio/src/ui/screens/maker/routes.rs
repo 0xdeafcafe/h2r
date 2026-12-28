@@ -13,9 +13,10 @@ use crate::ui::interact;
 use crate::ui::kit::card::{Card, picture};
 use crate::ui::kit::field::Search;
 use crate::ui::kit::icon::Icon;
+use crate::ui::kit::layout::{Area, Dock};
 use crate::ui::kit::row::Row;
 use crate::ui::kit::tips::{Bound, Tip};
-use crate::ui::kit::touch::{scroll, tight};
+use crate::ui::kit::tokens::size;
 use crate::ui::kit::{focus, start, words};
 use crate::ui::screens::game_type;
 use crate::ui::screens::parts::facts::band;
@@ -80,8 +81,10 @@ impl Routes {
     /// Kind selection only changes the view. A command requires its own press.
     pub(super) fn list(&mut self, cx: &mut Cx<'_, '_>) -> Option<Start> {
         let ui = cx.ui;
-        let (changed, typing) = Search::new("maker-kind-search", "Find a kind", cx.room[0])
-            .show(ui, &mut self.find, &mut false);
+        let mut layout = Dock::new(ui, Area::here(ui, cx.room));
+        let (changed, typing) = layout.top(size::SEARCH, |bar| {
+            Search::new("maker-kind-search", "Find a kind", bar.width()).show(ui, &mut self.find, &mut false)
+        }).unwrap_or_default();
         let was_typing = std::mem::replace(&mut self.finding, typing);
         let shown = matching(&self.find);
         if changed {
@@ -106,8 +109,7 @@ impl Routes {
             MakerRoute::Other => self.kind.map_or("picture", |kind| kind.id),
             _ => "picture",
         };
-        let room = ui.content_region_avail().map(|side| side.max(1.0));
-        scroll(ui, "##maker-kinds", room, || tight(ui, || {
+        layout.rest().scroll(ui, "##maker-kinds", |column| column.put(|width| {
             if shown.is_empty() {
                 words::note(ui, "No kinds match this search.", None);
             }
@@ -135,12 +137,12 @@ impl Routes {
                     selected,
                     off: None,
                 };
-                let hit = card.choice(ui, ui.content_region_avail()[0]);
+                let hit = card.choice(ui, width);
                 if hit.clicked || hit.return_pressed(ui) {
                     chose = Some(kind);
                 }
             }
-            recent(cx, &mut self.folded);
+            recent(cx, &mut self.folded, width);
         }));
 
         chose.map(|kind| {
@@ -153,10 +155,9 @@ impl Routes {
     pub(super) fn choices(&mut self, cx: &mut Cx<'_, '_>) {
         let Some(kind) = self.kind.filter(|kind| !kind.routes.is_empty()) else { return };
         let ui = cx.ui;
-        let [wide, high] = cx.room;
         let mut pressed = None;
-        scroll(ui, "##maker-choices", [wide, high], || tight(ui, || {
-            start::section_note(ui, kind.name, "", ui.content_region_avail()[0]);
+        Area::here(ui, cx.room).scroll(ui, "##maker-choices", |column| column.put(|width| {
+            start::section_note(ui, kind.name, "", width);
             for &route in kind.routes {
                 let (id, name, icon, does, off) = match route {
                     File(id) => {
@@ -215,7 +216,7 @@ fn recent_docs(app: &App) -> impl Iterator<Item = Doc> + '_ {
         .filter(move |doc| seen.insert(*doc) && app.tabs().iter().any(|tab| tab.doc == *doc))
 }
 
-fn recent(cx: &mut Cx<'_, '_>, folded: &mut BTreeSet<&'static str>) {
+fn recent(cx: &mut Cx<'_, '_>, folded: &mut BTreeSet<&'static str>, width: f32) {
     let ui = cx.ui;
     let mut docs = recent_docs(cx.app).peekable();
     if docs.peek().is_none() || !band(ui, folded, "maker-recent", "Recent", "") {
@@ -254,8 +255,7 @@ fn recent(cx: &mut Cx<'_, '_>, folded: &mut BTreeSet<&'static str>) {
             off: None,
             selected: false,
         };
-        let width = ui.content_region_avail()[0];
-        let hit = card.drawn(ui, width, 68.0, |centre, room| {
+        let hit = card.drawn(ui, width, size::VALUE_ROW_NUMBER, |centre, room| {
             let min = [0, 1].map(|i| (centre[i] - room[i] * 0.5).round());
             let max = [0, 1].map(|i| min[i] + room[i]);
             picture::preview(ui, &crate::theme::paint(), min, max, preview, icon);

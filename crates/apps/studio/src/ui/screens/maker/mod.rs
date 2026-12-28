@@ -23,7 +23,7 @@ use crate::ui::kit::feedback::{self, Level};
 use crate::ui::kit::field::Combo;
 use crate::ui::kit::form;
 use crate::ui::kit::icon::Icon;
-use crate::ui::kit::layout::{self, Pad};
+use crate::ui::kit::layout::{self, Area, Len, Pad};
 use crate::ui::kit::menu::MenuRow;
 use crate::ui::kit::row::Row;
 use crate::ui::kit::tips::Tip;
@@ -382,12 +382,13 @@ impl Screen for Maker {
         if cx.app.maker.ui.route == Route::File {
             let width = cx.room[0];
             let zoom = super::picture::import::ZOOM_WIDTH;
-            let available = width - 2.0 * space::icon() - space::WORD;
-            let show_zoom = cx.app.new_asset.staged.is_some() && available >= zoom + size::COMBO_MIN;
+            let inside = Area::here(ui, [width, size::TOOL]).pad(Pad::sides(space::icon(), 0.0));
+            let segments = inside.columns(&[Len::REST, Len::Is(zoom)], space::word());
+            let show_zoom = cx.app.new_asset.staged.is_some() && segments[0].width() >= size::COMBO_MIN;
             let mut picked = None;
             bar::ends(ui, width, if show_zoom { zoom } else { 0.0 }, |end| match end {
                 bar::End::Left => {
-                    let room = if show_zoom { available - zoom } else { available };
+                    let room = if show_zoom { segments[0].width() } else { inside.width() };
                     picked = start_choice(ui, selected, room.max(1.0));
                 }
                 bar::End::Right if show_zoom => self.import.tools(cx),
@@ -402,7 +403,8 @@ impl Screen for Maker {
             // The preview mode belongs to the picture. Keep the other ways to
             // start within reach without a second row of competing tabs.
             let width = cx.room[0];
-            let menu = size::FORM_LABEL_W.min((width - 2.0 * space::icon()).max(1.0));
+            let inside = Area::here(ui, [width, size::TOOL]).pad(Pad::sides(space::icon(), 0.0));
+            let menu = size::FORM_LABEL_W.min(inside.width().max(1.0));
             let mut picked = None;
             bar::tools(ui, "maker-preview-tools", width, menu, |end, _| match end {
                 bar::End::Left => self.references.tools(cx),
@@ -415,7 +417,9 @@ impl Screen for Maker {
             }
             return;
         }
-        let width = (cx.room[0] - size::LEFT.0).max(size::COMBO_MIN);
+        let row = Area::here(ui, [cx.room[0], size::TOOL]);
+        let sides = row.columns(&[Len::at_least(size::COMBO_MIN), Len::Is(size::LEFT.0)], 0.0);
+        let width = sides[0].width().max(1.0);
         if let Some(n) = start_choice(ui, selected, width) {
             self.start(cx.app, n, true);
         }
