@@ -204,6 +204,38 @@ struct Turning {
     number: u64,
 }
 
+/// The tabs of the Sky and weather pane.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum SkyTab {
+    #[default]
+    Weather,
+    Clouds,
+    Sky,
+    Air,
+}
+
+impl SkyTab {
+    pub const ALL: [SkyTab; 4] = [SkyTab::Weather, SkyTab::Clouds, SkyTab::Sky, SkyTab::Air];
+
+    pub fn name(self) -> &'static str {
+        match self {
+            SkyTab::Weather => "Weather",
+            SkyTab::Clouds => "Clouds",
+            SkyTab::Sky => "Sky",
+            SkyTab::Air => "Air",
+        }
+    }
+
+    pub fn about(self) -> &'static str {
+        match self {
+            SkyTab::Weather => "Pick the weather and the hour, and all of the sky and the air is set to match",
+            SkyTab::Clouds => "The clouds: what kind, how many, how large, how high and how they blow",
+            SkyTab::Sky => "The sky itself: its sun, its moon, its layers, its light and what is behind them",
+            SkyTab::Air => "The fog, the wind, and what is in the air",
+        }
+    }
+}
+
 /// The list's state.
 #[derive(Debug, Default)]
 pub struct State {
@@ -213,6 +245,8 @@ pub struct State {
     pub(super) drags: u64,
     /// The layer that is being sized, as it was when that drag began.
     pub(super) sizing: Option<(u64, Box<sky_edit::Layer>)>,
+    /// The tab of the pane that shows.
+    pub tab: SkyTab,
     /// Asked for from elsewhere: the pane brings the list into view.
     pub show: bool,
 }

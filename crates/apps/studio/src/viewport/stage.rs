@@ -18,12 +18,14 @@ use scenario_edit::{BlockKind, MapSource};
 use water_edit::{Body, Shape, Waters};
 
 use super::StageAction;
+use super::cloud_marks::CloudSeen;
 use super::desk::{Desk, DeskMut};
 use super::gizmo_mark::GizmoMark;
 use super::live_records::Hit;
 use super::mirror::ModelBounds;
 use super::placed::Placed;
 use crate::app::Refused;
+use crate::app::clouds_hands::CloudGrip;
 use crate::app::environment::{EnvState, SkyPick};
 use crate::app::level_fog::FogView;
 use crate::app::mist_places::{Hold, Placing};
@@ -266,6 +268,14 @@ pub(crate) trait Sky {
     /// Shows why a change did nothing.
     fn say(&mut self, why: String);
     fn open_clouds(&mut self);
+    /// The marks of the clouds from `eye`, in a picture that looks `way`,
+    /// while the Clouds tab is worked in.
+    fn cloud_marks(&mut self, eye: [f32; 3], way: [f32; 3]) -> Option<CloudSeen>;
+    /// One of them is taken hold of, goes to where the pointer is, and is let
+    /// go of or put back.
+    fn clouds_hold(&mut self, grip: CloudGrip, eye: [f32; 3], from: [f32; 3], way: [f32; 3]) -> Result<(), String>;
+    fn clouds_pull(&mut self, to: [f32; 3], level: bool) -> Result<(), String>;
+    fn clouds_let_go(&mut self, put_back: bool);
 }
 
 /// The maps of the open source.

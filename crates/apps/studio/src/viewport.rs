@@ -8,6 +8,7 @@
 //! a new entry where the cursor meets the level.
 pub(crate) mod action;
 pub(crate) mod area;
+pub(crate) mod cloud_marks;
 pub(crate) mod daylight;
 pub(crate) mod desk;
 #[cfg(not(feature = "native"))]

@@ -300,6 +300,11 @@ impl App {
         home(self).is_ok_and(|home| home.is_flat())
     }
 
+    /// The level's clouds as they are, of either kind.
+    pub fn clouds_layer(&mut self) -> Option<SkyClouds> {
+        home(self).ok()?.now(self)
+    }
+
     /// The kind of clouds the level has, as the Clouds tab says it.
     pub fn clouds_said(&mut self) -> Option<String> {
         let home = home(self).ok()?;
