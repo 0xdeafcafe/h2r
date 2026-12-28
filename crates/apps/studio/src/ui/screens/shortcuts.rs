@@ -31,6 +31,10 @@ pub(super) struct Shortcuts {
 
 // Keys handled by the focused kit control, outside the global bindings.
 const WORLD_KEYS: &[(&str, &str)] = &[
+    ("Enter", "Creature · Pause or restart the preview, or show the flight path"),
+    ("F2", "Creature · Name the focused flock"),
+    ("Command + D", "Creature · Duplicate the flock"),
+    ("Delete", "Creature · Remove the focused rule, place or flock"),
     ("Space", "Forge · Toggle the focused game type"),
     ("Command + click", "Forge · Place another copy or extend a selection"),
     ("Menu", "Forge · Delete a placement or restore the original"),

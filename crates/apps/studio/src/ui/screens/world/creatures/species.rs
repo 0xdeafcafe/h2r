@@ -9,19 +9,16 @@ use level_palettes::Source;
 
 use crate::app::App;
 use crate::app::creatures::plain;
-use crate::ui::kit::card::{Card, SMALL};
+use crate::ui::kit::row::Row;
 use crate::ui::kit::field::{self, Combo};
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::tips::Tip;
-use crate::ui::kit::tokens::{size, space};
-use crate::ui::kit::touch::{end_at, scroll};
+use crate::ui::kit::tokens::size;
+use crate::ui::kit::touch::scroll;
 use crate::ui::kit::{find, menu};
 use crate::ui::shell::Cx;
 
-const ACROSS: usize = 4;
-const GAP: f32 = space::ICON;
-/// The list's width, with room for its scroll bar, and its height.
-const LIST: [f32; 2] = [ACROSS as f32 * (SMALL[0] + GAP) + GAP + 16.0, 3.0 * (SMALL[1] + size::MENU_ROW)];
+const LIST: [f32; 2] = [340.0, 300.0];
 
 /// A creature that can be picked.
 #[derive(Clone, Debug, PartialEq)]
@@ -119,7 +116,7 @@ impl Picker {
                         continue;
                     }
                     menu::group(ui, if of.is_empty() { "This level has none of its own" } else { title });
-                    if let Some(id) = cards(cx, &of, on) {
+                    if let Some(id) = choices(cx, &of, on) {
                         picked = Some(id);
                     }
                 }
@@ -136,7 +133,8 @@ impl Picker {
                     menu::group(ui, &format!("Reading the other levels off the disc: {} of {}", at.done, at.of));
                     crate::perf::keep_drawing("palettes");
                 } else if let Some(why) = &self.why {
-                    menu::group(ui, &format!("The other levels were not read: {why}"));
+                    menu::group(ui, "Other levels could not be read");
+                    crate::ui::kit::tips::says(ui, crate::ui::kit::tips::tooltip(why));
                 } else if none {
                     menu::group(ui, "No creature by that name");
                 }
@@ -149,23 +147,20 @@ impl Picker {
     }
 }
 
-/// The cards of `of`, [`ACROSS`] to a row. The one pressed.
-fn cards(cx: &mut Cx<'_, '_>, of: &[&Offer], on: &str) -> Option<String> {
+/// Read pictures only for the rows inside the scroll window.
+fn choices(cx: &mut Cx<'_, '_>, of: &[&Offer], on: &str) -> Option<String> {
     let ui = cx.ui;
-    let [x, y] = ui.cursor_screen_pos();
     let mut picked = None;
-    for (at, offer) in of.iter().enumerate() {
-        ui.set_cursor_screen_pos([x + GAP + (at % ACROSS) as f32 * (SMALL[0] + GAP), y + (at / ACROSS) as f32 * (SMALL[1] + GAP)]);
-        // Only what is on screen is drawn off the disc.
-        let picture = if ui.is_rect_visible(SMALL) { super::picture(cx, &offer.id) } else { None };
-        let does = if offer.here { "Makes the flock of this" } else { "Brings it into this level, and makes the flock of it" };
-        let tip = Tip::new(&offer.name, does).note(&offer.id);
-        let card = Card { id: &offer.id, tip, note: &offer.from, picture, icon: Icon::Creature, selected: offer.id == on, off: None };
-        if card.small(ui, SMALL[0], "").clicked {
+    for offer in of {
+        let picture = ui.is_rect_visible([ui.content_region_avail()[0], size::row()])
+            .then(|| super::picture(cx, &offer.id)).flatten();
+        let does = if offer.here { "Uses this creature in the flock" } else { "Brings this creature into the level and uses it in the flock" };
+        let hit = Row::new(&offer.id, &offer.name).list().icon(Icon::Creature).picture(picture)
+            .note(&offer.from).selected(offer.id == on, true).does(does).show(ui);
+        if hit.clicked || hit.opened {
             picked = Some(offer.id.clone());
         }
     }
-    end_at(ui, [x, y + of.len().div_ceil(ACROSS) as f32 * (SMALL[1] + GAP)]);
     picked
 }
 

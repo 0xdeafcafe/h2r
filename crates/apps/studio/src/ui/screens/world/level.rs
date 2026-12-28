@@ -186,6 +186,7 @@ enum Did {
     Path(Option<String>, bool),
     RemovePath(String, bool),
     Squad(usize),
+    Flock(usize),
     Brush(String),
     Label(LabelKind),
     Copy(BlockKind, Option<usize>),
@@ -850,6 +851,31 @@ impl Tree<'_> {
         }
     }
 
+    fn flocks(&mut self, app: &App) {
+        let flocks = app.session.flocks();
+        if flocks.is_empty() {
+            return;
+        }
+        let names: Vec<_> = flocks.iter().enumerate().map(|(i, f)| super::creatures::title(f, i)).collect();
+        let found: Vec<_> = (0..names.len()).filter(|&i| !self.finding()
+            || outliner::matches(self.find, "Flocks", &names[i], i)).collect();
+        let group = Group {
+            key: "level-flocks", icon: Icon::Creature, words: "Flocks", does: "Animals that move together",
+            count: flocks.len(), found: found.len(), none: "none", held: 0, shown: None,
+        };
+        let Some((true, _)) = self.group(&group) else { return };
+        let picked = app.desk().creature_selected().map(|p| p.flock());
+        for &i in self.few("level-flocks", &found) {
+            let hit = Row::new(&format!("level-flock-{i}"), &names[i])
+                .icon(Icon::Creature).tree(2, None).selected(picked == Some(i), self.focused)
+                .does("Shows the flock, its entries, exits and behaviour").show(self.ui);
+            if hit.clicked || hit.opened {
+                self.did.push(Did::Flock(i));
+            }
+        }
+        self.rest("level-flocks", found.len());
+    }
+
     fn squads(&mut self, app: &App) {
         let ui = self.ui;
         let Some(state) = app.session.encounters() else { return };
@@ -1284,6 +1310,7 @@ impl Level {
         }
         tree.volumes(app, cx.actions, &event_areas);
         tree.squads(app);
+        tree.flocks(app);
         tree.brushes(app);
         tree.goals(app, cx.actions);
         let any = tree.any;
@@ -1481,6 +1508,13 @@ fn apply(cx: &mut Cx<'_, '_>, did: Did) {
                     camera.distance = (bounds.radius() * 1.25 / (0.5 * camera.fov_y).sin().max(0.01)).max(1.0);
                     camera.exact = None;
                 }
+            }
+        }
+        Did::Flock(i) => {
+            if take(app, WorldTool::Creature) {
+                let pick = crate::app::creatures::Pick::Flock(i);
+                cx.actions.push(Action::Creature(crate::app::CreatureAction::Select(Some(pick))));
+                cx.show_pane("flocks");
             }
         }
         Did::Squad(i) => {

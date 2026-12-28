@@ -68,7 +68,7 @@ fn picture(cx: &mut Cx<'_, '_>, id: &str) -> Option<TextureId> {
 }
 
 /// What a flock is called where its name is not enough.
-fn title(flock: &Flock, index: usize) -> String {
+pub(super) fn title(flock: &Flock, index: usize) -> String {
     if flock.name.is_empty() { format!("Flock {}", index + 1) } else { flock.name.clone() }
 }
 
@@ -140,17 +140,40 @@ impl Hand for Creatures {
         parts::snap(cx);
         bar::gap(ui);
         let moving = cx.app.creatures.moving;
-        let does = "Has the flocks go about in the picture, as the game would have them. Off, they stand";
-        if Tool::new("creature-moving", Icon::Play, "Going about", does).switch(moving).show(ui) {
+        let (icon, name, does) = if moving {
+            (Icon::Pause, "Pause", "Holds the preview and the flight path where they are")
+        } else {
+            (Icon::Play, "Play", "Continues the preview from here")
+        };
+        if Tool::new("creature-moving", icon, name, does).show(ui) {
             cx.actions.push(Action::Creature(CreatureAction::Moving(!moving)));
+        }
+        bar::next(ui);
+        let empty = cx.app.session.flocks().is_empty().then_some("Add a flock first");
+        if Tool::new("creature-restart", Icon::Refresh, "Restart", "Starts the same preview again and clears the path")
+            .off(empty).show(ui)
+        {
+            cx.app.creatures.restart();
+        }
+        bar::next(ui);
+        let flight = cx.app.creatures.show_flight;
+        let off = match picked {
+            None => Some("Pick a flock to follow one animal"),
+            Some(p) if !cx.app.creatures.life.flies(p.flock()) => Some("This creature stays on the ground"),
+            _ => None,
+        };
+        if Tool::new("creature-flight", Icon::Path, "Show flight", "Traces the last eight seconds of one animal's movement")
+            .switch(flight).off(off).show(ui)
+        {
+            cx.app.creatures.show_flight = !flight;
         }
     }
 
     fn panes(&self, _app: &App) -> Vec<Pane> {
         vec![
             Pane::new("flock", "Flock", Icon::Creature, Place::Right).size(size::RIGHT.0),
-            Pane::new(GRAPH, "What they do", Icon::Graph, Place::Foot).size(340.0),
-            Pane::new("flocks", "Flocks", Icon::List, Place::Foot).size(340.0),
+            Pane::new(GRAPH, "Behaviour", Icon::Graph, Place::Foot).size(280.0),
+            Pane::new("flocks", "Flocks", Icon::List, Place::Left).size(size::LEFT.0),
         ]
     }
 
