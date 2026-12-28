@@ -602,15 +602,16 @@ mod tests {
         n.set(Slot::Weld, 2.0);
         for op in [Op::Pull, Op::Inset, Op::Bevel, Op::Cut, Op::Slice, Op::Divide, Op::Mirror, Op::Weld, Op::Merge, Op::Smooth, Op::Unwrap] {
             let mut m = m.clone();
-            if op == Op::Bevel {
-                assert!(op.off(&m, None).is_some(), "the sides of a face meet");
-                let side = m.selection().edges().min().unwrap();
-                run(&mut m, &[MeshOp::Mode { mode: SelectMode::Edge }, MeshOp::Select { ids: vec![side.0], how: SelectHow::Set }]);
-            }
             assert_eq!(op.off(&m, None), None, "{op:?}");
             let steps = op.build(&n, &Seed::of(&m, None));
             run(&mut m, &steps);
         }
+        // Edges that meet are bevelled together. One with a face on one side
+        // only has nothing to lay a strip between.
+        let mut open = fixtures::grid(2, 2, 1.0);
+        let side = open.edge_ids().find(|&e| open.edge_face_count(e) == 1).unwrap();
+        run(&mut open, &[MeshOp::Mode { mode: SelectMode::Edge }, MeshOp::Select { ids: vec![side.0], how: SelectHow::Set }]);
+        assert_eq!(Op::Bevel.off(&open, None), Some("Pick edges between two faces"));
     }
 
     /// A cube with its middle on nought and all of it picked.

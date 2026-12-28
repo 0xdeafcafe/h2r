@@ -145,7 +145,7 @@ fn a_queue_refuses_what_the_verb_would() {
     let mut p = plan(&["a"]);
     p.memory = "huge".into();
     assert!(app.light_queue_start(p).unwrap_err().contains("memory"));
-    assert!(app.light_queue_start(plan(&[" "])).unwrap_err().contains("no maps"));
+    assert!(app.light_queue_start(plan(&[" "])).unwrap_err().contains("no levels to bake"));
     assert!(app.light_queue_cancel().is_err(), "nothing to cancel");
 }
 

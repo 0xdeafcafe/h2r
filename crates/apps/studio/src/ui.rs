@@ -1932,7 +1932,7 @@ mod package_dialog_tests {
         assert!(audit::forms().errors.is_empty());
         h.step(&mut app, &Step::Key(dear_imgui_rs::Key::Enter, 1)).unwrap();
         h.step(&mut app, &Step::Wait(2)).unwrap();
-        assert!(audit::forms().errors.iter().any(|why| why == "Package ID review already exists"));
+        assert!(audit::forms().errors.iter().any(|why| why == "There is a package called that already"));
         h.step(&mut app, &Step::Click("##edit-target-find".into(), Button::Left)).unwrap();
         h.step(&mut app, &Step::Type("missing".into())).unwrap();
         h.step(&mut app, &Step::Key(dear_imgui_rs::Key::Enter, 1)).unwrap();

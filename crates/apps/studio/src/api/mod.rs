@@ -1195,9 +1195,9 @@ pub const METHODS: &[MethodDef] = &[
     ),
     def(
         m::VOLUME_LIST,
-        "The open map's trigger volumes as oriented boxes (corner, forward, up, full size), what each is drawn as, and the kill triggers and BSP switches that name it",
-        r#"{"kind?":"trigger|kill|bsp_switch"}"#,
-        r#"{"volumes":"[{index,name,label,kinds,origin,forward,up,size,center,parent,world,named_by:[{kind,index,from?,to?}]}]","kill_triggers":"integer","bsp_switches":"integer","selected":"integer|null","error":"string|null"}"#,
+        "The open map's trigger volumes as oriented boxes (corner, forward, up, full size), what each is drawn as, and the kill triggers and BSP switches that name it. With reach, each says whether a player on foot gets into it from the player starts, and why when that cannot be told; wait works the ways out first instead of answering reading",
+        r#"{"kind?":"trigger|kill|bsp_switch","reach?":"boolean","wait?":"boolean"}"#,
+        r#"{"volumes":"[{index,name,label,kinds,origin,forward,up,size,center,parent,world,named_by:[{kind,index,from?,to?}],reach?:{answer,says}}]","kill_triggers":"integer","bsp_switches":"integer","selected":"integer|null","error":"string|null"}"#,
         r#"{"kind":"kill"}"#,
     ),
     def(

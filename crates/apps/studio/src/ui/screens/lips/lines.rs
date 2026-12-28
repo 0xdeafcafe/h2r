@@ -21,6 +21,7 @@ use crate::ui::kit::tips::{Bound, Tip};
 use crate::ui::kit::tokens::{size, space};
 use crate::ui::kit::touch::scroll;
 use crate::ui::kit::{bar, feedback, menu, tabs};
+use crate::ui::kit::layout::{Len, Stick, pane_search};
 use crate::ui::kit::menu::MenuRow;
 use crate::ui::shell::Cx;
 use crate::ui::tags::go_to_tag;
@@ -190,21 +191,24 @@ impl Lines {
         tools(ui, || self.tools(cx, front, s));
         let lines = cx.app.lips_lines();
         let speaker = front.and_then(|id| lines.as_ref().ok()?.iter().find(|line| line.id == id)).map(|line| line.who.as_str());
-        crate::ui::kit::layout::pane_search(ui, room[0], |area| {
-            let width = (area.width() - size::field() - bar::PANE_INSET).max(1.0);
-            search(ui, "lines-find", Tip::new("Search the lines", "Shows only the lines with this in their name, in who says them or in what is said"), "Search lines or words", &mut self.typed, width);
-            ui.same_line_with_spacing(0.0, bar::PANE_INSET);
-            let open = Tool::new("lines-filter", Icon::Filter, "Filter", "Choose whose lines to show").side(size::field()).more().switch(self.speaker.is_some()).show(ui);
-            crate::ui::kit::button::fly_out(ui, "lines-filter", open, || {
-                if MenuRow::new("lines-filter-everyone", "Every speaker").radio(self.speaker.is_none()).does("Show lines from every speaker").show(ui) {
-                    self.speaker = None;
-                }
-                if let Some(speaker) = speaker {
-                    let active = self.speaker.as_deref() == Some(speaker);
-                    if MenuRow::new("lines-filter-speaker", &format!("Only {speaker}")).radio(active).does("Show lines from the current speaker").show(ui) {
-                        self.speaker = Some(speaker.to_owned());
+        pane_search(ui, room[0], |area| {
+            let parts = area.columns(&[Len::REST, Len::Is(size::field())], bar::PANE_INSET);
+            parts[0].draw(ui, |area| {
+                search(ui, "lines-find", Tip::new("Search the lines", "Shows only the lines with this in their name, in who says them or in what is said"), "Search lines or words", &mut self.typed, area.width());
+            });
+            parts[1].stick(Stick::Centre, [size::field(); 2]).draw(ui, |_| {
+                let open = Tool::new("lines-filter", Icon::Filter, "Filter", "Choose whose lines to show").side(size::field()).more().switch(self.speaker.is_some()).show(ui);
+                crate::ui::kit::button::fly_out(ui, "lines-filter", open, || {
+                    if MenuRow::new("lines-filter-everyone", "Every speaker").radio(self.speaker.is_none()).does("Show lines from every speaker").show(ui) {
+                        self.speaker = None;
                     }
-                }
+                    if let Some(speaker) = speaker {
+                        let active = self.speaker.as_deref() == Some(speaker);
+                        if MenuRow::new("lines-filter-speaker", &format!("Only {speaker}")).radio(active).does("Show lines from the current speaker").show(ui) {
+                            self.speaker = Some(speaker.to_owned());
+                        }
+                    }
+                });
             });
         });
         let h = (room[1] - size::PANE_TOOLS - size::PANE_SEARCH - space::ICON).max(size::ROW);

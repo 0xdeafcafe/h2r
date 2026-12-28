@@ -1,7 +1,7 @@
 # Sky, fog and light
 Change the hour, sun, clouds, sky, air and lamps. Your disc is never written to.
 
-opens: *Level > Sky* (`K`); *Level > Fog* (`M`); *Level > Light* (`L`); *Level > Skybox*
+opens: *Level > Land > Sky* (`K`); *Level > Land > Fog* (`M`); *Level > Land > Light* (`L`); *Level > Land > Skybox*
 keys: scene
 next: level = things on the ground; material = shine; playing = see it
 
