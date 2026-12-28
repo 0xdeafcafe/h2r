@@ -515,7 +515,8 @@ takes the path of a `.h2variant` or `.rules` file. For Firefight,
 
 The Game pane holds the live session, bots, player and advanced controls.
 **Changes** at the foot says where each change stands in the running game
-([game-view.md](game-view.md#changes-while-the-game-runs)).
+([game-view.md](game-view.md#changes-while-the-game-runs)). **Pending edits**
+opens the edit queue on Running game.
 
 The choice is kept per open map
 (`play::mode::Modes`) and is what **Start**, F5 and a `game.start` with no

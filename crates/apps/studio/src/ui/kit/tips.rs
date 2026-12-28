@@ -150,6 +150,8 @@ struct Tips {
     shown: Option<f64>,
     /// Labels of the parts drawn with no name this frame.
     nameless: Vec<String>,
+    /// Rows of tabs drawn this frame, which a tip leaves in sight.
+    clear: Vec<[[f32; 2]; 2]>,
     /// The control of the old panels drawn last.
     old: Old,
     /// The window the frame is drawn in: Dear ImGui's context, by address.
@@ -216,7 +218,26 @@ pub(super) fn begin() {
         let mut s = s.borrow_mut();
         s.home = here();
         s.old = Old::default();
+        s.clear.clear();
     });
+}
+
+/// A row of tabs was drawn from `a` to `b`: a tip goes elsewhere while there
+/// is room.
+pub(crate) fn keep_clear(a: [f32; 2], b: [f32; 2]) {
+    TIPS.with(|s| s.borrow_mut().clear.push([a, b]));
+}
+
+/// A menu or a list is open. A dialog is not one.
+fn menu_open() -> bool {
+    // SAFETY: reads the open popups on the UI thread's context.
+    unsafe {
+        let open = &(*sys::igGetCurrentContext()).OpenPopupStack;
+        (0..open.Size.max(0) as usize).any(|n| {
+            let window = (*open.Data.add(n)).Window;
+            !window.is_null() && (*window).Flags & sys::ImGuiWindowFlags_Modal == 0
+        })
+    }
 }
 
 /// Dear ImGui's current context, by address.
@@ -377,7 +398,7 @@ pub(crate) fn off(ui: &Ui, why: &str) -> bool {
     let why = say(why).into_owned();
     let (name, why) = if name.is_empty() { (why, String::new()) } else { (name, why) };
     let asked = Asked { id, name, does: String::new(), note: String::new(), why, key: String::new(), picture: None, cutout: None, beside: None, part: Some([ui.item_rect_min(), ui.item_rect_max()]) };
-    if !ui.is_mouse_down(MouseButton::Left) {
+    if !ui.is_mouse_down(MouseButton::Left) && !menu_open() {
         TIPS.with(|s| s.borrow_mut().asked = Some(asked));
     }
     true
@@ -429,6 +450,10 @@ pub(super) fn offer(ui: &Ui, tip: &Tip<'_>, min: [f32; 2], max: [f32; 2]) {
         let menu = (*root).Flags & sys::ImGuiWindowFlags_Popup != 0 && (*root).Flags & sys::ImGuiWindowFlags_Modal == 0;
         ([(*root).Pos.x, (*root).Size.x], menu, window != root, !sys::igGetTopMostPopupModal().is_null())
     };
+    // What is behind an open menu says nothing over it.
+    if !menu && menu_open() {
+        return;
+    }
     // A dialog lies over the status bar, and a picture needs a tooltip: a
     // row's then stands beside the row, clear of its neighbours.
     let aside = tip.row && (dialog || tip.picture.is_some());
@@ -527,10 +552,13 @@ fn due(since: f64, shown: Option<f64>, now: f64) -> bool {
 const LARGE: f32 = 240.0;
 
 /// Where the tip of `part` goes, `size` large and clear of it: under it, over
-/// it, or at its side, and the corner of the tip that is there. Along a part
-/// wider or taller than the tip it stays by the pointer. None for a part so
-/// large that the tip can only be by the pointer.
-fn place([a, b]: [[f32; 2]; 2], [w, h]: [f32; 2], pointer: [f32; 2], screen: [f32; 2]) -> Option<([f32; 2], [f32; 2])> {
+/// it, or at its side, and the corner of the tip that is there: the first of
+/// them with room that covers none of `clear`, else the first with room.
+/// Along a part wider or taller than the tip it stays by the pointer. None
+/// for a part so large that the tip can only be by the pointer.
+fn place(
+    [a, b]: [[f32; 2]; 2], [w, h]: [f32; 2], pointer: [f32; 2], screen: [f32; 2], clear: &[[[f32; 2]; 2]],
+) -> Option<([f32; 2], [f32; 2])> {
     const CLEAR: f32 = 4.0;
     if b[0] - a[0] >= LARGE && b[1] - a[1] >= LARGE {
         return None;
@@ -538,38 +566,51 @@ fn place([a, b]: [[f32; 2]; 2], [w, h]: [f32; 2], pointer: [f32; 2], screen: [f3
     let inside = |at: f32, size: f32, room: f32| at.min(room - CLEAR - size).max(CLEAR);
     let x = inside(if b[0] - a[0] > w { pointer[0].clamp(a[0], b[0] - w) } else { a[0] }, w, screen[0]);
     let y = inside(if b[1] - a[1] > h { pointer[1].clamp(a[1], b[1] - h) } else { a[1] }, h, screen[1]);
-    if b[1] + 2.0 * CLEAR + h <= screen[1] {
-        Some(([x, b[1] + CLEAR], [0.0, 0.0]))
-    } else if a[1] - 2.0 * CLEAR - h >= 0.0 {
-        Some(([x, a[1] - CLEAR], [0.0, 1.0]))
-    } else if b[0] + 2.0 * CLEAR + w <= screen[0] {
-        Some(([b[0] + CLEAR, y], [0.0, 0.0]))
-    } else if a[0] - 2.0 * CLEAR - w >= 0.0 {
-        Some(([a[0] - CLEAR, y], [1.0, 0.0]))
-    } else {
-        None
-    }
+    let sides = [
+        (b[1] + 2.0 * CLEAR + h <= screen[1], [x, b[1] + CLEAR], [0.0, 0.0]),
+        (a[1] - 2.0 * CLEAR - h >= 0.0, [x, a[1] - CLEAR], [0.0, 1.0]),
+        (b[0] + 2.0 * CLEAR + w <= screen[0], [b[0] + CLEAR, y], [0.0, 0.0]),
+        (a[0] - 2.0 * CLEAR - w >= 0.0, [a[0] - CLEAR, y], [1.0, 0.0]),
+    ];
+    let covers = |at: [f32; 2], pivot: [f32; 2]| {
+        let from = [at[0] - w * pivot[0], at[1] - h * pivot[1]];
+        clear.iter().any(|[min, max]| from[0] < max[0] && min[0] < from[0] + w && from[1] < max[1] && min[1] < from[1] + h)
+    };
+    let fit = || sides.into_iter().filter(|(room, ..)| *room).map(|(_, at, pivot)| (at, pivot));
+    fit().find(|(at, pivot)| !covers(*at, *pivot)).or_else(|| fit().next())
 }
 
-/// How large `tip` is with lines of `width`, as [`face`] draws it. It chooses
-/// the side of the part; the corner there is held whatever the size.
+/// How large `tip` is with lines of `width`, as [`face`] draws it: it chooses
+/// the side of the part, and the window is that large in the first frame a
+/// tip is shown in. Left to itself the window has the size of the last tip,
+/// and the words of a longer one lie on the page with no face under them.
 fn measured(ui: &Ui, tip: &Asked, width: f32) -> [f32; 2] {
+    let _spacing = ui.push_style_var(StyleVar::ItemSpacing([GAP, LINES]));
     let _body = ui.push_font_with_size(None, 12.0);
     let line = (ROW - ui.text_line_height()).max(0.0);
-    let art = match tip.picture {
-        Some((_, true)) => [0.0, width * 0.75 + 4.0],
-        Some((_, false)) => [104.0 + GAP, 0.0],
-        None => [0.0; 2],
+    // A small picture stands beside the words, a whole screen over them.
+    let (beside, over, least) = match tip.picture {
+        Some((_, true)) => (0.0, width * 0.75 + LINES, 0.0),
+        Some((_, false)) => (PICTURE[0] + GAP, 0.0, PICTURE[1]),
+        None => (0.0, 0.0, 0.0),
     };
-    let mut size = [0.0f32; 2];
-    for words in [&tip.name, &tip.does, &tip.note, &tip.why] {
+    let room = width - beside;
+    let key_w = cap::width(ui, &tip.key).min(room * 0.5);
+    let key = if key_w == 0.0 { 0.0 } else { key_w + GAP };
+    let [mut wide, mut tall] = {
+        let _bold = crate::ui::kit::words::push_bold(ui);
+        let _size = ui.push_font_with_size(None, 12.0);
+        let [w, h] = ui.calc_text_size_with_opts(&tip.name, false, room - key);
+        [w + key, (h + line).max(if key_w == 0.0 { 0.0 } else { cap::HEIGHT })]
+    };
+    for words in [&tip.does, &tip.note, &tip.why] {
         if !words.is_empty() {
-            let [w, h] = ui.calc_text_size_with_opts(words, false, width - art[0]);
-            size = [size[0].max(w), size[1] + h + line + 4.0];
+            let [w, h] = ui.calc_text_size_with_opts(words, false, room);
+            (wide, tall) = (wide.max(w), tall + LINES + h + line);
         }
     }
-    let key = if tip.key.is_empty() { 0.0 } else { cap::width(ui, &tip.key) + GAP };
-    [(size[0] + key + art[0]).min(width) + 2.0 * INSET, size[1] + art[1] + 2.0 * INSET]
+    let wide = if over > 0.0 { width } else { (wide + beside).min(width) };
+    [(wide + 2.0 * INSET).ceil(), (tall.max(least) + over + 2.0 * INSET).ceil()]
 }
 
 /// Show the tip under the pointer, once it has rested. Called after the
@@ -595,6 +636,7 @@ pub(super) fn draw(ui: &Ui) {
         Some(tip)
     });
     let Some(tip) = asked else { return };
+    let clear = TIPS.with(|s| s.borrow().clear.clone());
     let _pad = ui.push_style_var(StyleVar::WindowPadding([INSET; 2]));
     let _round = ui.push_style_var(StyleVar::WindowRounding(0.0));
     let _border = ui.push_style_var(StyleVar::PopupBorderSize(1.0));
@@ -613,12 +655,17 @@ pub(super) fn draw(ui: &Ui) {
         // SAFETY: sets the next window's place on the UI thread's context.
         unsafe { sys::igSetNextWindowPos(sys::ImVec2_c { x, y }, sys::ImGuiCond_Always, sys::ImVec2_c { x: pivot, y: 0.0 }) };
     } else if let Some((at, pivot)) =
-        tip.part.and_then(|part| place(part, measured(ui, &tip, wide), ui.io().mouse_pos(), ui.io().display_size()))
+        tip.part.and_then(|part| place(part, measured(ui, &tip, wide), ui.io().mouse_pos(), ui.io().display_size(), &clear))
     {
         // SAFETY: as above.
         unsafe {
             sys::igSetNextWindowPos(sys::ImVec2_c { x: at[0], y: at[1] }, sys::ImGuiCond_Always, sys::ImVec2_c { x: pivot[0], y: pivot[1] });
         }
+    }
+    if tip.cutout.is_none() {
+        let [x, y] = measured(ui, &tip, wide);
+        // SAFETY: sets the next window's size on the UI thread's context.
+        unsafe { sys::igSetNextWindowSize(sys::ImVec2_c { x, y }, sys::ImGuiCond_Always) };
     }
     ui.tooltip(|| {
         let a = ui.window_pos();
@@ -664,19 +711,32 @@ const CUTOUT_WIDTH: f32 = 328.0;
 const CUTOUT_HEIGHT: f32 = 140.0;
 const ROW: f32 = 16.0;
 const GAP: f32 = 8.0;
+/// Between two of its lines.
+const LINES: f32 = 4.0;
+/// A picture beside its words.
+const PICTURE: [f32; 2] = [104.0, 66.0];
 
-/// Nothing under a tip shows through it.
+/// The face of a tip, top and foot. Nothing under it shows through, in
+/// either theme and whatever opacity the page has.
+fn surface_inks() -> [[f32; 4]; 2] {
+    [t::TIP_TOP, t::TIP_BASE].map(|built| {
+        let [r, g, b, _] = theme::look_colour(built);
+        [r, g, b, 1.0]
+    })
+}
+
 pub(super) fn surface(a: [f32; 2], b: [f32; 2]) {
-    theme::paint().add_rect_down(a, b, theme::ink(t::TIP_TOP), theme::ink(t::TIP_BASE));
+    let [top, foot] = surface_inks();
+    theme::paint().add_rect_down(a, b, top, foot);
 }
 
 /// A tip's lines, `width` across from the cursor.
 #[allow(clippy::too_many_arguments)]
 fn face(ui: &Ui, name: &str, key: &str, does: &str, note: &str, why: &str, picture: Option<(TextureId, bool)>, mut width: f32) {
-    let _spacing = ui.push_style_var(StyleVar::ItemSpacing([GAP, 4.0]));
+    let _spacing = ui.push_style_var(StyleVar::ItemSpacing([GAP, LINES]));
     let _body = ui.push_font_with_size(None, 12.0);
     if let Some((picture, screen)) = picture {
-        let [w, h] = if screen { [width, width * 0.75] } else { [104.0, 66.0] };
+        let [w, h] = if screen { [width, width * 0.75] } else { PICTURE };
         let a = ui.cursor_screen_pos();
         let b = [a[0] + w, a[1] + h];
         ui.get_window_draw_list().add_image(picture, a, b, [0.0; 2], [1.0; 2], theme::IMAGE);
@@ -734,7 +794,7 @@ pub(crate) fn specimen(ui: &Ui, tip: &Tip<'_>, why: &str) {
 
 #[cfg(test)]
 mod tests {
-    use super::{Bound, Tip, due, named, place, row_words, words};
+    use super::{Bound, Tip, due, named, place, row_words, surface_inks, words};
 
     const SCREEN: [f32; 2] = [1000.0, 700.0];
 
@@ -750,13 +810,40 @@ mod tests {
             ("a bar", [[0.0, 0.0], [1000.0, 28.0]]),
         ] {
             let [a, b] = part;
-            let (corner, pivot) = place(part, size, [(a[0] + b[0]) * 0.5, (a[1] + b[1]) * 0.5], SCREEN).expect(at);
+            let (corner, pivot) = place(part, size, [(a[0] + b[0]) * 0.5, (a[1] + b[1]) * 0.5], SCREEN, &[]).expect(at);
             let min = [corner[0] - size[0] * pivot[0], corner[1] - size[1] * pivot[1]];
             let max = [min[0] + size[0], min[1] + size[1]];
             assert!(max[0] <= a[0] || min[0] >= b[0] || max[1] <= a[1] || min[1] >= b[1], "{at}: {min:?} to {max:?}");
             assert!(min[0] >= 0.0 && min[1] >= 0.0 && max[0] <= SCREEN[0] && max[1] <= SCREEN[1], "{at}: {min:?} to {max:?}");
         }
-        assert_eq!(place([[0.0, 0.0], [900.0, 600.0]], size, [400.0, 300.0], SCREEN), None, "a picture: by the pointer");
+        assert_eq!(place([[0.0, 0.0], [900.0, 600.0]], size, [400.0, 300.0], SCREEN, &[]), None, "a picture: by the pointer");
+    }
+
+    /// A tool over the tabs at the foot has its tip over it, not on them, and
+    /// on them only where there is no room anywhere else.
+    #[test]
+    fn a_tip_leaves_the_row_of_tabs_in_sight() {
+        let size = [200.0, 60.0];
+        let tool = [[100.0, 500.0], [120.0, 520.0]];
+        let tabs = [[0.0, 530.0], [600.0, 552.0]];
+        let at = |clear: &[[[f32; 2]; 2]], screen| place(tool, size, [110.0, 510.0], screen, clear).expect("there is room");
+        assert_eq!(at(&[], SCREEN), ([100.0, 524.0], [0.0, 0.0]), "under it with no tabs there");
+        assert_eq!(at(&[tabs], SCREEN), ([100.0, 496.0], [0.0, 1.0]), "over it with them");
+        let low = [[100.0, 20.0], [120.0, 40.0]];
+        let under = [[0.0, 50.0], [150.0, 72.0]];
+        assert_eq!(place(low, size, [110.0, 30.0], [150.0 + 90.0, 700.0], &[under]).expect("under it").0[1], 44.0, "nowhere else");
+        let tab = [[60.0, 530.0], [120.0, 552.0]];
+        let (corner, pivot) = place(tab, size, [90.0, 540.0], [1000.0, 560.0], &[tabs]).expect("over the row");
+        assert_eq!((corner[1], pivot[1]), (526.0, 1.0), "a tab's own tip leaves the others in sight");
+    }
+
+    #[test]
+    fn nothing_shows_through_a_tip_in_either_theme() {
+        use crate::theme::{Theme, photograph};
+        for theme in [Theme::Dark, Theme::Light] {
+            let _theme = photograph(theme);
+            assert!(surface_inks().iter().all(|ink| ink[3] == 1.0), "{}", theme.key());
+        }
     }
 
     #[test]
