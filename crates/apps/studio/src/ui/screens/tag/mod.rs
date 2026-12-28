@@ -110,6 +110,9 @@ impl Tag {
             show(cx.app, View::Bytes.id());
         }
         if view_of(cx.app) == Some(View::Bytes) {
+            if let Some(at) = cx.studio.tags.navigated(cx.app, t.id) {
+                self.bytes.go(cx.app.shown_tags(), t.id, at);
+            }
             self.bytes.sync(cx.app.shown_tags(), t.id, &mut cx.studio.tags.panel);
         }
         Some(t)

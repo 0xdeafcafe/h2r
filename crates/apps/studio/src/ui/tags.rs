@@ -268,6 +268,23 @@ impl TagsUi {
         })
     }
 
+    /// The address of the field the navigation names (`nav.go`, `tag.view`),
+    /// once, for a view that is not the form. The form goes there itself.
+    pub(in crate::ui) fn navigated(&mut self, app: &App, id: TagId) -> Option<u32> {
+        if app.browsing().is_some() || app.rests() {
+            return None;
+        }
+        let location = app.nav_location();
+        let path = location.path.clone().filter(|_| location.tag() == Some(id))?;
+        let asked = (app.shown_map_name().or_else(|| app.session.map_name()).unwrap_or_default().to_owned(), id, path);
+        if self.focus.as_ref() == Some(&asked) {
+            return None;
+        }
+        let at = tag_api::field_focus(app.shown_tags(), id, &asked.2).ok()?.address;
+        self.focus = Some(asked);
+        Some(at)
+    }
+
     /// Bring the view of the tag at `address` to the front: the view in
     /// front is parked with its tab (its search, open bars, selection and
     /// open elements), and the tag's own view is put back, or a fresh one
