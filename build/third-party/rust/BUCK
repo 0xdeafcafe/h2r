@@ -19416,6 +19416,9 @@ cargo.rust_library(
         "CARGO_PKG_VERSION_PRE": "",
     },
     features = [
+        "CMBase",
+        "CMBlockBuffer",
+        "CMFormatDescription",
         "CMSampleBuffer",
         "CMTime",
         "alloc",

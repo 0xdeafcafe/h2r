@@ -10,6 +10,7 @@ use crate::queue::Queue;
 use crate::{CameraInfo, Event, From, Result};
 
 mod camera;
+pub(crate) mod face;
 mod file;
 mod picture;
 mod vision;
