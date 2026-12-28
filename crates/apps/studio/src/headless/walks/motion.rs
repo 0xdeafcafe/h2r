@@ -466,6 +466,7 @@ fn lip_sync_keys_the_mouth_and_reopens_the_line() -> Result<()> {
             // The Open slider has the keyboard after the click.
             ensure!(lips::tick_at(w.app.lips.head) == at, "the slider lost the playhead");
             w.key(if was < 128 { Key::End } else { Key::Home })?;
+            ensure!(lips::tick_at(w.app.lips.head) == at, "the inspector key moved the playhead");
             let s = mouth(w)?;
             ensure!(
                 was.abs_diff(s.curve[at]) > 50 && s.keys.iter().any(|k| k.tick == at),

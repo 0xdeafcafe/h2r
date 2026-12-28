@@ -434,7 +434,7 @@ pub struct DocStatus {
 }
 
 impl DocStatus {
-    /// Its keys are what the package holds.
+    /// Its keys and action placement are what the package holds.
     pub fn in_package(&self) -> bool {
         self.saved.is_some() && !self.edited
     }
@@ -454,7 +454,7 @@ impl DocStatus {
         match (&self.saved, self.edited, self.source_clip) {
             (Some(m), false, _) => format!("Saved · {} · {}", m.package, m.source),
             (Some(m), true, _) => {
-                format!("Edited since saved · {} holds the older keys", m.package)
+                format!("Edited since saved · {} holds the older clip", m.package)
             }
             (None, false, true) => {
                 "Source clip · a preview: edits stay in this session until saved".to_owned()
