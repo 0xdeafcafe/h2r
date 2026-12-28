@@ -7,7 +7,9 @@
 //! ([`App::edit_chain`]: the document in front, Water, the ground, Environment, then
 //! the active tool) that has a step to take. A change of the level's own sky
 //! made after the ground's and the map's newest goes before those
-//! ([`App::sky_next`]). When none has and the map is
+//! ([`App::sky_next`]), and so does a recolour of its pictures made with a tool
+//! in hand that has steps of its own ([`App::recolour_next`]). When none has
+//! and the map is
 //! dirty, the stacks the map's unsaved mark counts (the scenario session,
 //! tags, bitmaps, scripts) and the other dirty tools follow
 //! ([`App::edit_fallback`]). The Fonts page with a font open and the Pose
@@ -45,6 +47,10 @@ pub enum EditOwner {
     /// The rocks Paint laid that wait to be built in, while laying them was
     /// the last thing done to the level (`app::rocks`).
     Rocks,
+    /// A recolour of the level's pictures, while a tool with steps of its own
+    /// is in hand and it is the newest of all (`App::recolour_next`).
+    #[cfg(feature = "native")]
+    Recolour,
     /// Ground's and Paint's, on the level's height sheet.
     Terrain,
     /// The Building tool's, while it is in hand: the steps of the building
@@ -195,6 +201,18 @@ impl App {
             return words(EditOwner::Tool(self.tool));
         }
         let mut chain = Vec::new();
+        // The steps of these have no number to compare: theirs go first.
+        #[cfg(feature = "native")]
+        let alone = self.plan_takes_undo()
+            || self.blockout.takes_undo()
+            || self.world_tool() == super::world_tool::WorldTool::Building
+            || self.cameras_take_undo();
+        #[cfg(feature = "native")]
+        let recolour = self.recolour_next(undo);
+        #[cfg(feature = "native")]
+        if recolour && !alone {
+            chain.push(EditOwner::Recolour);
+        }
         if self.water_in_turn() {
             chain.push(EditOwner::Water);
         }
@@ -217,6 +235,10 @@ impl App {
             chain.push(EditOwner::Environment);
         }
         chain.push(EditOwner::Tool(self.tool));
+        #[cfg(feature = "native")]
+        if recolour && alone {
+            chain.push(EditOwner::Recolour);
+        }
         chain
     }
 
@@ -251,6 +273,9 @@ impl App {
         match owner {
             EditOwner::Doc(doc) => self.doc_can(doc),
             EditOwner::Water => self.map_can(),
+            // It owns a step only while that is the next.
+            #[cfg(feature = "native")]
+            EditOwner::Recolour => (self.recolour_next(true), self.recolour_next(false)),
             EditOwner::Rocks => self.place_tools.rocks.can(self.session.step_serial()),
             EditOwner::Building => (self.building.can_undo(), self.building.can_redo()),
             EditOwner::Terrain => (self.terrain.can_undo(), self.terrain.can_redo()),
@@ -431,6 +456,8 @@ impl App {
             EditOwner::Doc(doc) => self.doc_title(doc),
             EditOwner::Water => "Water".into(),
             EditOwner::Rocks => "Rocks".into(),
+            #[cfg(feature = "native")]
+            EditOwner::Recolour => "Textures".into(),
             EditOwner::Building => "Building".into(),
             EditOwner::Terrain => "Ground".into(),
             EditOwner::Environment => "Environment".into(),
@@ -472,6 +499,10 @@ impl App {
                 if !self.map_step(undo) {
                     self.edit_nothing(undo);
                 }
+            }
+            #[cfg(feature = "native")]
+            Some(EditOwner::Recolour) => {
+                self.map_step(undo);
             }
             Some(EditOwner::Rocks) => self.place_tools.rocks.step(undo),
             Some(EditOwner::Building) => {
@@ -558,6 +589,8 @@ impl App {
             }
             // The page in front, or nothing.
             EditOwner::Model => {}
+            #[cfg(feature = "native")]
+            EditOwner::Recolour => {}
             // It owns a step only while it is in front.
             EditOwner::PackageHud | EditOwner::Captures | EditOwner::Strings | EditOwner::Faces | EditOwner::LevelChecks => {}
             EditOwner::Tool(tool) => self.bring_tool_forward(tool),

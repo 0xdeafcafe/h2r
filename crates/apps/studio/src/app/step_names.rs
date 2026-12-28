@@ -77,6 +77,9 @@ impl App {
         match owner {
             EditOwner::Doc(doc) => self.doc_steps(doc, undo, most),
             EditOwner::Water => self.map_steps(undo, false, most),
+            // What comes after it is the tool's.
+            #[cfg(feature = "native")]
+            EditOwner::Recolour => self.map_steps(undo, false, most.min(1)),
             EditOwner::Rocks => self
                 .place_tools
                 .rocks
