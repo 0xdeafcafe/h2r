@@ -956,6 +956,8 @@ impl HashLog {
         }
         g.read_bytes(base, &mut self.buf, 1)
             .map_err(|e| format!("reading the block: {e:?}"))?;
+        // The pools past the original's sizes, in the place the block keeps.
+        pool_sizes::outside::as_seen(g, base, &mut self.buf, true);
         if base != self.base || self.pools.is_empty() {
             self.base = base;
             self.pools = lockstep::pools::find_pools(&self.buf);

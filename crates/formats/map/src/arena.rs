@@ -63,7 +63,7 @@ pub const fn growth_refusal(growth: u32) -> Option<&'static str> {
     }
 }
 
-const _: () = assert!(growth_refusal(GROWTH).is_none() && growth_refusal(RAISED_GROWTH).is_none());
+const _: () = assert!(growth_refusal(GROWTH).is_none() && growth_refusal(GROWTH + POOL_ROOM).is_none() && growth_refusal(RAISED_GROWTH).is_none());
 
 /// The arena grown by `growth` (physical, end exclusive).
 pub const fn arena_for(growth: u32) -> Range<u32> {
@@ -75,11 +75,27 @@ pub const fn ram_for(growth: u32) -> u32 {
     RETAIL_RAM + growth
 }
 
-/// The arena our runtime reserves (physical, end exclusive).
-pub const ARENA: Range<u32> = arena_for(GROWTH);
+/// Bytes past the tag arena for the pools a running game fills beyond the
+/// original's sizes (docs/engine/pool-sizes/pool-sizes.md): 8 MiB. The
+/// runtime reserves them with the arena and guest RAM grows by them, but the
+/// game's cursors stop short of them, so no tag or carve lands there.
+/// Changing it rebuilds the game image, as [`GROWTH`] does.
+pub const POOL_ROOM: u32 = 0x0080_0000;
 
-/// Guest RAM in our runtime: retail's plus [`GROWTH`].
-pub const RAM: u32 = ram_for(GROWTH);
+/// The arena the tag cache and the game's carves share (physical, end
+/// exclusive).
+pub const TAGS: Range<u32> = arena_for(GROWTH);
+
+/// The larger pools' memory (physical, end exclusive), straight after
+/// [`TAGS`].
+pub const POOLS: Range<u32> = TAGS.end..TAGS.end + POOL_ROOM;
+
+/// The arena our runtime reserves (physical, end exclusive): [`TAGS`] and
+/// [`POOLS`].
+pub const ARENA: Range<u32> = arena_for(GROWTH + POOL_ROOM);
+
+/// Guest RAM in our runtime: retail's, [`GROWTH`] and [`POOL_ROOM`].
+pub const RAM: u32 = ram_for(GROWTH + POOL_ROOM);
 
 /// The contiguous alias base: physical `p` is visible at `ALIAS + p`.
 pub const ALIAS: u32 = 0x8000_0000;
@@ -108,10 +124,11 @@ mod tests {
 
     #[test]
     fn the_grown_arena_keeps_its_base_and_fits_page_aligned_in_ram() {
-        assert_eq!(ARENA, arena_for(GROWTH));
-        assert_eq!(RAM, ram_for(GROWTH));
+        assert_eq!(TAGS, arena_for(GROWTH));
+        assert_eq!(ARENA, TAGS.start..POOLS.end);
+        assert_eq!(RAM, ram_for(GROWTH) + POOL_ROOM);
         assert_eq!(TAG_CACHE_BASE, 0x8006_1000);
-        for growth in [GROWTH, RAISED_GROWTH] {
+        for growth in [GROWTH, GROWTH + POOL_ROOM, RAISED_GROWTH] {
             let (arena, ram) = (arena_for(growth), ram_for(growth));
             assert_eq!(arena.start, RETAIL_ARENA.start, "tag addresses stay put");
             for v in [arena.start, arena.end, growth, ram] {

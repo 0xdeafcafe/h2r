@@ -5,6 +5,7 @@
 //!
 //! | Part | Read from |
 //! |---|---|
+//! | `sizes` | `pool_sizes::TABLE`, the sizes this game runs at, and the list of pools outside the game-state block (`pool_sizes::outside`) |
 //! | `objects` | the objects array `[0x4e0300]`, the body heap's state `[0x4de2ec]` (`sim_objects::pool::field`), `sim_objects::limits::LIMITS`, the collector's counts (`sim_objects::object_callouts::collect_counts`) |
 //! | `components` | the physics component array `[0x51e9b8]` (`0xa0` bytes an element, `0x1cec30`) |
 //! | `havok` | the class pool `[0x479898]` (`sim_havok::layout`), its level and counts (`engine::havok_pressure`) |
@@ -341,6 +342,7 @@ fn pools(m: &dyn GuestMemory, p: &mut Peaks, g: &Game) -> Value {
         })
         .collect();
     json!({
+        "sizes": sizes(m),
         "objects": objects_v,
         "components": components,
         "havok": havok_part(m, &f, &marks),
@@ -349,6 +351,46 @@ fn pools(m: &dyn GuestMemory, p: &mut Peaks, g: &Game) -> Value {
         "ai": crate::ai::pools(m, p, g),
         "path_search": crate::ai::path_search(sim_ai::stats::path_search()),
         "path_state": crate::ai::path_state(sim_ai::stats::path_state()),
+    })
+}
+
+/// The table of sizes (`pool_sizes::TABLE`) as the game runs, and the pools
+/// that live outside the game-state block.
+fn sizes(m: &dyn GuestMemory) -> Value {
+    use pool_sizes::outside::{self, Packed};
+    let running = pool_sizes::sizes();
+    let made = outside::entries(m);
+    let rows: Vec<Value> = pool_sizes::TABLE
+        .iter()
+        .map(|r| {
+            json!({
+                "name": r.name,
+                "what": r.what,
+                "unit": match r.unit {
+                    pool_sizes::Unit::Things => "things",
+                    pool_sizes::Unit::Bytes => "bytes",
+                    pool_sizes::Unit::Pages => "pages",
+                },
+                "original": r.original,
+                "here": r.here,
+                "running": running.of(r.pool),
+                "drawn": r.drawn,
+                "held": r.held,
+                "outside": made.iter().find(|e| e.pool == r.pool).map(|e| json!({ "header": e.at, "bytes": e.len })),
+            })
+        })
+        .collect();
+    json!({
+        "original_sizes": running == pool_sizes::Sizes::Original,
+        "fingerprint": pool_sizes::fingerprint(),
+        "rows": rows,
+        // The last checkpoint, join or start point: what the outside pools
+        // took packed, and the block's room for them.
+        "last_copy": outside::last_pack().and_then(|p| match p {
+            Packed::Nothing => None,
+            Packed::In { bytes, room } => Some(json!({ "bytes": bytes, "room": room, "in_block": true })),
+            Packed::KeptHere { bytes, room } => Some(json!({ "bytes": bytes, "room": room, "in_block": false })),
+        }),
     })
 }
 
@@ -436,6 +478,10 @@ mod tests {
         let (mut p, g) = (Peaks::new(), Game::default());
         let v = pools(&FakeGuest::new(), &mut p, &g);
         assert_eq!(v["effects"].as_object().unwrap().len(), 7);
+        let rows = v["sizes"]["rows"].as_array().unwrap();
+        assert_eq!(rows.len(), pool_sizes::TABLE.len());
+        assert_eq!((&rows[0]["name"], &rows[0]["original"], &rows[0]["here"]), (&json!("actors"), &json!(256), &json!(512)));
+        assert!(rows[0]["outside"].is_null() && rows.iter().all(|r| r["held"].is_null() == (r["here"] != r["original"])));
         assert!(v["effects"]["particle"]["capacity"].is_null());
         assert!(v["effects"]["particle"]["declined"].is_u64());
         assert!(v["ai"].is_array() && v["path_search"]["full_nodes"].is_u64());

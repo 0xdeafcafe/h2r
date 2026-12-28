@@ -19,7 +19,7 @@ use sim_world::{Fnv64, Handle, Pool, Record, RestoreError, StaleHandle, Store, W
 ///
 /// [`EffectLimits::RETAIL`] is retail's initialiser `0x175b50` (`mov ebx,
 /// 0x100` at `0x175b78`, `mov ebx, 0x200` at `0x175bb1`). The running game
-/// makes the guest arrays at `sim_bridge::sim_pool_setup::LIMITS`
+/// makes the guest arrays at `sim_bridge::sim_pool_setup::Limits::at`
 /// ([`crate::setup`]); an imported table takes its capacity from the
 /// guest's array header.
 /// [`EffectTable::with_limits`] sizes a table Rust makes.
@@ -35,9 +35,8 @@ pub struct EffectLimits {
 impl EffectLimits {
     /// Retail's arrays.
     pub const RETAIL: Self = Self { effects: 0x100, locations: 0x200 };
-    /// Sixteen times retail's, for a table no guest array bounds. A handle
-    /// carries a 16-bit slot, so neither may pass `0x10000`.
-    pub const RAISED: Self = Self { effects: 0x1000, locations: 0x2000 };
+    /// This build's (`pool_sizes::TABLE`): sixteen times retail's.
+    pub const RAISED: Self = Self { effects: pool_sizes::Pool::Effects.here(), locations: pool_sizes::Pool::EffectLocations.here() };
 }
 
 impl Default for EffectLimits {

@@ -257,6 +257,7 @@ the workspace checks are in
 | `level-light` | engine | Level lighting with no guest: the lightmap bundle pick and state hash, the sky and material look packages, Studio's bake progress and the map's sky tags put in force (docs/dev/crate-structure.md); the game and Studio both read it | [crate-structure.md](dev/crate-structure.md) |  |
 | `native-render` (bin `air-view`) | engine | Native GPU renderer: the static world (structure BSP) loaded once from the map's tags, culled and drawn with indirect draws (docs/engine/native-render/native-renderer.md) | [native-renderer.md](engine/native-render/native-renderer.md) |  |
 | `physics-bridge` | engine | Native physics callbacks and their guest entry points |  |  |
+| `pool-sizes` | engine | What a running game can hold: one table of every pool's original and present size, and the memory the larger pools live in | [pool-sizes.md](engine/pool-sizes/pool-sizes.md) |  |
 | `render-bridge` | engine | The guest side of the native renderer: the frame step, its stage hooks, the guest D3D entries and the frame wait (docs/engine/frame-scene/frame-scene.md) | [native-renderer.md](engine/native-render/native-renderer.md), [frame-scene.md](engine/frame-scene/frame-scene.md) | in progress |
 | `scene-extract` | engine | Guest record readers and simulation frame extraction for FrameScene (docs/engine/frame-scene/frame-scene.md) | [frame-scene.md](engine/frame-scene/frame-scene.md) |  |
 | `screen-bridge` | engine | Native screen and list callbacks and their guest entry points |  |  |

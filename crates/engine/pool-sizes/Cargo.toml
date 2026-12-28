@@ -1,0 +1,17 @@
+[package]
+name = "pool-sizes"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+description = "What a running game can hold: one table of every pool's original and present size, and the memory the larger pools live in"
+
+[package.metadata.h2]
+doc = ["engine/pool-sizes/pool-sizes.md"]
+
+[dependencies]
+guest-layout = { path = "../../hooking/guest-layout" }
+map.workspace = true
+zstd = { package = "zstd-any", path = "../../formats/zstd-any" }
+
+[lints]
+workspace = true

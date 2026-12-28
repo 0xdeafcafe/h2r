@@ -40,6 +40,7 @@ sim-sound.workspace = true
 # The typed tag store the bridge reads definitions through (tag_store.rs).
 sim-tags.workspace = true
 # The AI ports and the host trait the guest host answers (sim_ai_host.rs).
+pool-sizes.workspace = true
 sim-ai.workspace = true
 # The World that holds the sound table and is the snapshot section (world.rs).
 sim-world.workspace = true

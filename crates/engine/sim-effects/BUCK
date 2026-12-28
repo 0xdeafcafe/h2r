@@ -40,6 +40,7 @@ workspace_library(
     version = "0.1.0",
     deps = [
         "//crates/engine/level-geo:level-geo",
+        "//crates/engine/pool-sizes:pool-sizes",
         "//crates/engine/sim-core:sim-core",
         "//crates/engine/sim-objects:sim-objects",
         "//crates/engine/sim-world:sim-world",
@@ -62,6 +63,7 @@ workspace_test(
     version = "0.1.0",
     deps = [
         "//crates/engine/level-geo:level-geo",
+        "//crates/engine/pool-sizes:pool-sizes",
         "//crates/engine/sim-core:sim-core",
         "//crates/engine/sim-objects:sim-objects",
         "//crates/engine/sim-world:sim-world",

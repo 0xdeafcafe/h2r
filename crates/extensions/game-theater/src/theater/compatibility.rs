@@ -11,21 +11,40 @@ use std::path::PathBuf;
 
 /// Bump for a backwards-incompatible change in scheduler, input or HLE
 /// semantics that is not already identified by the image or installed hooks.
-/// `h2-sim/2`: the call tape is the binary stream, the pure network
+/// `h2-sim/3`: the call tape is the binary stream, the pure network
 /// operations take no call index, and a game that has made no socket holds
 /// no socket call (docs/live/film/input-film.md, "What the replay depends on").
-pub const SIMULATION_ABI: &str = "h2-sim/2";
+const SCHEDULE: &str = "h2-sim/3";
+
+/// What a film's simulation contract is called here: [`SCHEDULE`], then the
+/// sizes of the pools a game fills (`pool_sizes::fingerprint`). A game with
+/// room for more makes other things than one without, so a film plays only at
+/// the sizes it was recorded at.
+pub fn simulation_abi() -> &'static str {
+    static ABI: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+    ABI.get_or_init(|| format!("{SCHEDULE} pools {:08x}", pool_sizes::fingerprint()))
+}
+
+/// Whether a film recorded as `recorded` plays here, or why not.
+pub fn check_simulation(recorded: &str) -> Result<()> {
+    let installed = simulation_abi();
+    if recorded == installed {
+        return Ok(());
+    }
+    ensure!(
+        !recorded.starts_with(&format!("{SCHEDULE} pools ")),
+        "This film was recorded by a game that could hold other numbers of things than this one, 
+         so it cannot be played here. Play it with the build and the H2_POOLS setting that recorded it."
+    );
+    anyhow::bail!("{BREAKING_CHANGE} Simulation ABI differs (recorded {recorded}, installed {installed}).")
+}
 /// Why a film recorded before game starts does not open.
 pub const NO_GAME_START: &str =
     "This film predates game starts, so it cannot be played: it was recorded before films began at the game's start.";
 const BREAKING_CHANGE: &str = "Film predates a breaking simulation change.";
 
 fn check_abi(version: u32, runtime: &str) -> Result<()> {
-    ensure!(
-        version == 1 || runtime == SIMULATION_ABI,
-        "{BREAKING_CHANGE} Simulation ABI differs (recorded {runtime}, installed {SIMULATION_ABI})."
-    );
-    Ok(())
+    if version == 1 { Ok(()) } else { check_simulation(runtime) }
 }
 
 /// Preflight facts for the current installation, shared by Watch and the
@@ -378,7 +397,7 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("theater-retired-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         let installation = Installation::new(b"synthetic XBE", vec![STAMP.into()], dir.clone());
-        let film = entry(SIMULATION_ABI);
+        let film = entry(simulation_abi());
         assert_eq!(installation.check(&film, || Ok(())).state, Playable, "no game has run here");
         film::installed::write_hooks(&dir, "the hooks of a later build");
         let report = installation.check(&film, || Ok(()));
@@ -387,6 +406,15 @@ mod tests {
         film::installed::write_hooks(&dir, film.simulation_hooks.as_deref().unwrap());
         assert_eq!(installation.check(&film, || Ok(())).state, Playable);
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn a_film_of_other_pool_sizes_is_refused_and_says_so() {
+        check_simulation(simulation_abi()).unwrap();
+        let other = format!("{SCHEDULE} pools {:08x}", pool_sizes::fingerprint() ^ 1);
+        let why = check_simulation(&other).unwrap_err().to_string();
+        assert!(why.contains("H2_POOLS"), "{why}");
+        assert!(check_simulation("h2-sim/2").unwrap_err().to_string().starts_with(BREAKING_CHANGE));
     }
 
     #[test]
@@ -404,7 +432,7 @@ mod tests {
 
         // Another build of the same guest plays it: the film is played from
         // its game start, not restored on the image it was recorded on.
-        film.runtime_stamp = SIMULATION_ABI.into();
+        film.runtime_stamp = simulation_abi().into();
         installation.stamps.insert(0, "another build".into());
         let report = installation.check(&film, || Ok(()));
         assert_eq!(report.state, Playable);
@@ -499,7 +527,7 @@ mod tests {
         header.meta.image_stamp = STAMP.into();
         // Each film is a pair: its film file, holding a game start, and its
         // stats container beside it.
-        for (id, abi) in [("old", "h2-sim/0"), ("current", SIMULATION_ABI)] {
+        for (id, abi) in [("old", "h2-sim/0"), ("current", simulation_abi())] {
             header.meta.id = id.into();
             header.runtime_stamp = abi.into();
             let path = dir.0.join(format!("{id}.h2film"));

@@ -187,7 +187,10 @@ pub fn fold_ext(arena: u64, ext: Option<u64>) -> u64 {
 /// guest memory from Rust: uncharged, and it writes nothing. The process's
 /// `SimExt` records are folded in ([`fold_ext`], `sim_world::ext::digest`), so
 /// extension state that differs between two runs makes their hashes
-/// differ.
+/// differ. The pools past the original's sizes, which live outside the
+/// region, are hashed in the place the region keeps for them
+/// (`pool_sizes::outside::as_seen`), here and in every hash below that reads
+/// the guest.
 pub fn hash_sim(guest: &Guest, region: SimRegion) -> Option<u64> {
     hash_sim_buffered(guest, region, &mut Vec::new())
 }
@@ -204,6 +207,7 @@ pub fn hash_sim_buffered(guest: &Guest, region: SimRegion, bytes: &mut Vec<u8>) 
     }
     bytes.resize(len as usize, 0);
     guest.read_bytes(base, bytes, 1).ok()?;
+    pool_sizes::outside::as_seen(guest, base, bytes, true);
     Some(hash_arena(bytes, sim_world::ext::digest()))
 }
 
@@ -250,6 +254,7 @@ pub fn capture_arena(
     }
     bytes.resize(len as usize, 0);
     guest.read_bytes(base, bytes, 1).ok()?;
+    pool_sizes::outside::as_seen(guest, base, bytes, true);
     Some((base, sim_world::ext::digest()))
 }
 
@@ -292,6 +297,7 @@ pub fn hash_gameplay_blocks(
     }
     bytes.resize(len as usize, 0);
     guest.read_bytes(base, bytes, 1).ok()?;
+    pool_sizes::outside::as_seen(guest, base, bytes, false);
     gameplay::mask_simulation(bytes, base);
     blocks.clear();
     if block != usize::MAX {

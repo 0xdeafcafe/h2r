@@ -10,6 +10,8 @@
 //! repeats as a constant (the port plan's list) holds only at its retail value until that
 //! function is ported to read the field.
 
+use pool_sizes::Pool;
+
 use crate::store::Ai;
 
 /// Every count retail fixes in the AI. Each field names the immediate retail writes.
@@ -131,20 +133,22 @@ impl Limits {
         ..Self::RETAIL
     };
 
-    /// The wide pools (docs/engine/sim-ai/ai-pools.md): [`Self::GAME`] with 512 actors and the
-    /// arrays actors fill raised in proportion. The guest's arrays are made at these counts by
-    /// `engine::ai_pools` when the game runs wide (`H2_AI_POOLS=wide`); the store takes them on
-    /// import. These numbers, and `engine::ai_pools::WIDE_ROOM`, are what a measuring run sets
-    /// (ai-pools.md, "Setting the table"). The clumps, joints, firing sets, flocks, swarms, swarm
-    /// spawners, joint command scripts and vocalisations stay retail's.
+    /// The larger pools (docs/engine/sim-ai/ai-pools.md): [`Self::GAME`] at the table of sizes'
+    /// present counts (`pool_sizes::TABLE`). `engine::ai_pools` makes the guest's arrays at these
+    /// counts unless the game runs at the original's (`H2_POOLS=original`); the store takes them on
+    /// import. The clumps, joints, firing sets, swarm spawners and joint command scripts are not in
+    /// the table and stay retail's.
     pub const WIDE: Self = Self {
-        actors: 512,
-        props: 512,
-        prop_refs: 2048,
-        tracks: 200,
-        squads: 670,
-        squad_groups: 100,
-        command_scripts: 80,
+        actors: Pool::Actors.here(),
+        props: Pool::Props.here(),
+        prop_refs: Pool::PropRefs.here(),
+        tracks: Pool::Tracks.here(),
+        squads: Pool::Squads.here(),
+        squad_groups: Pool::SquadGroups.here(),
+        swarms: Pool::Swarms.here(),
+        flocks: Pool::Flocks.here(),
+        command_scripts: Pool::CommandScripts.here(),
+        vocalisations: Pool::Vocalisations.here(),
         ..Self::GAME
     };
 }
@@ -192,6 +196,26 @@ pub fn after_retail_allocation(ai: &mut Ai, which: RetailAllocator) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_tables_original_column_is_retails() {
+        let (r, w) = (Limits::RETAIL, Limits::WIDE);
+        let row = [
+            (Pool::Actors, r.actors, w.actors),
+            (Pool::Props, r.props, w.props),
+            (Pool::PropRefs, r.prop_refs, w.prop_refs),
+            (Pool::Tracks, r.tracks, w.tracks),
+            (Pool::Squads, r.squads, w.squads),
+            (Pool::SquadGroups, r.squad_groups, w.squad_groups),
+            (Pool::Swarms, r.swarms, w.swarms),
+            (Pool::Flocks, r.flocks, w.flocks),
+            (Pool::CommandScripts, r.command_scripts, w.command_scripts),
+            (Pool::Vocalisations, r.vocalisations, w.vocalisations),
+        ];
+        for (pool, retail, wide) in row {
+            assert_eq!((pool.original(), pool.here()), (retail, wide), "{}", pool.row().name);
+        }
+    }
 
     #[test]
     fn the_store_is_built_with_its_limits() {

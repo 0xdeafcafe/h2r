@@ -314,6 +314,7 @@ fn the_host_arms_co_op_and_advertises_its_campaign_and_skulls() {
         difficulty: 0,
         fingerprint: None,
         skull_strengths: None,
+        pools: Some(pool_sizes::fingerprint()),
     };
     assert_eq!(
         live.coop.lock().unwrap().last().cloned(),
@@ -479,6 +480,7 @@ fn coop_session(skulls: Option<Vec<u8>>) -> live_proto::session::Session {
                 difficulty: 2,
                 fingerprint: None,
                 skull_strengths: None,
+                pools: Some(pool_sizes::fingerprint()),
             }),
             ping_ms: None,
             variant_ext: None,
@@ -1651,6 +1653,7 @@ fn a_guest_resolves_an_imported_level_by_key_and_stem_and_refuses_otherwise() {
         difficulty: 1,
         fingerprint: None,
         skull_strengths: None,
+        pools: Some(pool_sizes::fingerprint()),
     };
     assert!(lobby.resolve_level(&c(Some("zeta"), "zeta_a30")).is_ok());
     assert!(lobby.resolve_level(&c(None, "03a_oldmombasa")).is_ok());
@@ -1671,6 +1674,7 @@ fn a_guest_without_the_hosts_campaign_does_not_join_and_says_why() {
         difficulty: 1,
         fingerprint: None,
         skull_strengths: None,
+        pools: Some(pool_sizes::fingerprint()),
     });
     let j = live_hle::Joined::Known { session: Box::new(session), refreshed: true };
     assert!(!lobby.joined(&j), "no join: the campaign is not installed here");
@@ -1734,6 +1738,7 @@ fn zeta_campaign(stem: &str, print: Option<&str>) -> Campaign {
         difficulty: 1,
         fingerprint: print.map(Into::into),
         skull_strengths: None,
+        pools: Some(pool_sizes::fingerprint()),
     }
 }
 
@@ -1959,4 +1964,17 @@ fn the_hosts_skull_strengths_reach_its_guests() {
         endpoint: None,
     });
     assert_eq!(guest.start_strengths(), Some(Some(strengths)));
+}
+
+#[test]
+fn a_host_whose_pools_are_other_sizes_is_refused_in_words() {
+    for pools in [None, Some(pool_sizes::fingerprint() ^ 1)] {
+        let (lobby, arm) = lobby_with(Arc::default());
+        let c = Campaign { pools, ..lobby.campaign().unwrap() };
+        assert!(!lobby.joined(&joined_to(c.clone())), "{pools:?}");
+        assert!(!arm.active() && lobby.line_ours());
+        let (why, line) = lobby.check_join(&c).unwrap_err();
+        assert!(why.contains("pool sizes"), "{why}");
+        assert!(line.lines().all(|l| l.len() <= 52), "{line}");
+    }
 }

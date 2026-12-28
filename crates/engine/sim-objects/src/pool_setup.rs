@@ -18,8 +18,9 @@
 //! The arena always gives the array retail's bytes, so the game-state
 //! block's layout and its size checksum (`[0x4e608c]`) are retail's for any
 //! limits. An array at or under retail's count is laid out in those bytes;
-//! one over it is laid out in host-owned guest memory outside the block
-//! ([`Place::outside`]) and its arena bytes stay unused. [`plan`] picks
+//! one over it is laid out in our own guest memory outside the block
+//! ([`Place::outside`]), and its arena bytes, unused, are noted with it
+//! (`pool_sizes::outside`), which carries it with the block. [`plan`] picks
 //! which.
 
 use std::future::Future;
@@ -27,6 +28,8 @@ use std::future::Future;
 use guest_layout::datum::{DatumArray, flags, layout};
 use guest_layout::global;
 use guest_layout::memory::{GuestMemory, MemFault};
+use pool_sizes::Pool;
+use pool_sizes::outside::{Entry, note};
 
 /// The game-state allocator object; its vtable's first slot allocates
 /// `(bytes)` from the game-state block (`0x124700` in retail, which is
@@ -45,6 +48,8 @@ pub const OUTSIDE_ALIGN: u32 = 0x10;
 /// One guest array an initialiser makes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Array {
+    /// The pool's row in the table of sizes.
+    pub pool: Pool,
     /// The global holding the array's address.
     pub global: u32,
     /// The name string's address (`0x16b650` copies it into the header).
@@ -72,7 +77,7 @@ pub const fn bytes(count: u32, size: u32) -> u32 {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Place {
     pub count: u32,
-    /// Host-owned guest memory for an array over retail's count; `None`:
+    /// Our own guest memory for an array over retail's count; `None`:
     /// the arena's bytes.
     pub outside: Option<u32>,
 }
@@ -148,6 +153,10 @@ pub async fn make<H: PoolHost + Send>(h: &mut H, array: &Array, place: Place) ->
             a.initialize_contiguous(m, array.name, place.count as i32, array.size as i32, 0, allocator)?;
             let f = m.u8(at.wrapping_add(layout::FLAGS))?;
             m.set_u8(at.wrapping_add(layout::FLAGS), f | flags::CONTIGUOUS)?;
+            if place.outside.is_some() && arena != 0 {
+                let len = bytes(place.count, array.size);
+                note(m, Entry { pool: array.pool, at, len, idle: arena, idle_len: array.arena_bytes() })?;
+            }
         }
         m.set_u32(array.global, at)
     })?;
@@ -158,8 +167,8 @@ pub async fn make<H: PoolHost + Send>(h: &mut H, array: &Array, place: Place) ->
 mod tests {
     use super::*;
 
-    const A: Array = Array { global: 0x100, name: 0x200, size: 0x40, retail: 0x400 };
-    const B: Array = Array { global: 0x104, name: 0x210, size: 0x54, retail: 0x80 };
+    const A: Array = Array { pool: Pool::Particles, global: 0x100, name: 0x200, size: 0x40, retail: 0x400 };
+    const B: Array = Array { pool: Pool::ParticleSystems, global: 0x104, name: 0x210, size: 0x54, retail: 0x80 };
 
     #[test]
     fn bytes_are_what_retail_pushes() {

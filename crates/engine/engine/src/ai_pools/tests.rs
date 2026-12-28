@@ -183,3 +183,89 @@ fn a_count_under_retails_is_refused() {
     assert_eq!(rows[ACTORS].place, Place::Retail);
     assert_eq!(refused.len(), 1);
 }
+
+/// Where the block's allocations go in these tests, and the arrays' name.
+const BLOCK: u32 = 0x0080_0000;
+const NAME: u32 = 0x00d1_0000;
+
+/// The guest after every maker ran through the hooks at [`Limits::WIDE`], as the game runs: the
+/// rows that grew in the region.
+fn made() -> (Pools, FakeGuest) {
+    let mut pools = Pools::new(&limits(pool_sizes::Sizes::Here), Reservation::NONE, WIDE_ROOM);
+    pools.settle(pool_sizes::outside::room(pool_sizes::outside::CHARACTERS));
+    assert!(pools.refused().is_empty(), "{:?}", pools.refused());
+    let mut g = guest(0x1000);
+    g.put(NAME, b"ai\0").map(pool_sizes::outside::REGION.start, 0x1000);
+    g.map(pool_sizes::outside::CHARACTERS.start, pool_sizes::outside::CHARACTERS.len() as u32);
+    let mut cursor = BLOCK;
+    for pool in &POOLS {
+        let (size, _) = allocate(&pools, &mut g, pool);
+        assert_eq!(size, pool.retail_bytes(), "{}: the block's layout is retail's", pool.name);
+        let block = cursor;
+        g.map(block, size);
+        cursor += size.next_multiple_of(4);
+        g.put_u32(STACK, pool.made_from).put_u32(STACK + 4, block);
+        let (at, count) = match pools.on_make(&mut g, STACK, pool.retail, block).unwrap() {
+            Answer::Outside(_, at, count) => (at, count),
+            Answer::Pass => (block, pool.retail),
+            other => panic!("{}: {other:?}", pool.name),
+        };
+        assert_eq!(g.u32(STACK + 4).unwrap(), at, "{}: the buffer argument", pool.name);
+        let array = datum::DatumArray::at(at);
+        array.initialize_contiguous(&mut g, NAME, count as i32, pool.element as i32, 0, 0).unwrap();
+        array.make_valid(&mut g).unwrap();
+        g.put_u32(pool.global, at);
+    }
+    (pools, g)
+}
+
+#[test]
+fn the_game_makes_its_larger_rows_in_the_region_and_notes_them() {
+    let (pools, g) = made();
+    let noted = pool_sizes::outside::entries(&g);
+    let names: Vec<_> = noted.iter().map(|e| e.pool.row().name).collect();
+    assert_eq!(names, ["actors", "props", "prop_refs", "tracks", "squads", "command_scripts"]);
+    assert_eq!(noted.iter().map(|e| (e.at, e.len)).collect::<Vec<_>>(), pools.outside_spans());
+    for e in &noted {
+        assert_eq!(g.u32(e.at + layout::MAXIMUM_COUNT).unwrap(), e.pool.here(), "{}", e.pool.row().name);
+    }
+    assert_eq!((noted[0].idle, noted[0].idle_len), (BLOCK, POOLS[ACTORS].retail_bytes()));
+}
+
+#[test]
+fn past_the_originals_256_characters_a_checkpoint_keeps_every_handle() {
+    let (_, mut g) = made();
+    let actors = datum::DatumArray::at(g.u32(POOLS[ACTORS].global).unwrap());
+    let handles: Vec<_> = (0..512).map(|_| actors.new_datum(&mut g).unwrap().expect("room")).collect();
+    assert_eq!(actors.new_datum(&mut g).unwrap(), None, "the 513th is refused as the original's 257th is");
+    // Slots go out in the original's order.
+    assert!(handles.iter().enumerate().all(|(i, h)| usize::from(h.index()) == i));
+    pool_sizes::outside::pack(&mut g).unwrap();
+    for h in &handles[250..400] {
+        actors.delete(&mut g, *h).unwrap();
+    }
+    let reused = actors.new_datum(&mut g).unwrap().unwrap();
+    pool_sizes::outside::unpack(&mut g).unwrap();
+    assert!(handles.iter().all(|h| actors.try_get(&g, *h).unwrap().is_some()));
+    assert_eq!(actors.try_get(&g, reused).unwrap(), None);
+}
+
+#[test]
+fn the_originals_sizes_hook_nothing() {
+    assert!(Pools::new(&limits(pool_sizes::Sizes::Original), Reservation::NONE, WIDE_ROOM).is_retail());
+}
+
+#[test]
+fn no_room_outside_leaves_the_row_at_its_base() {
+    let mut pools = Pools::new(&Limits::WIDE, Reservation::NONE, 0);
+    pools.settle(|_| None);
+    assert!(pools.is_retail());
+    assert_eq!(pools.refused().len(), 6);
+    assert!(pools.outside_spans().is_empty());
+
+    let reservation = Reservation { squad_rows: 386, group_tail_per_actor: 0x1c };
+    let mut pools = Pools::new(&Limits::WIDE, reservation, 0);
+    pools.settle(|_| None);
+    let squads = pools.rows()[SQUADS];
+    assert_eq!((squads.count, squads.rows, squads.place), (335, 386, Place::Block), "the reservation still holds");
+}

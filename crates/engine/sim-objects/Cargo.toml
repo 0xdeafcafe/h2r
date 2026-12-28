@@ -12,6 +12,7 @@ game-registry.workspace = true
 # The object, header and unit layouts and the `Mem` trait views read
 # through: offsets live there, once (docs/hooking/guest-layout/guest-layout.md).
 guest-layout = { path = "../../hooking/guest-layout" }
+pool-sizes.workspace = true
 # Float rules, lanes and the epoch derived state is keyed by.
 sim-core.workspace = true
 # Named gaps (`logging::gap!`): an unported case logs once and carries on.

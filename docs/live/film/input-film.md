@@ -376,6 +376,9 @@ first update, and so does a recording started during a game.
   state or the disk. The join's own seat record is on the next tick, so
   the state is one every machine already has
   ([live-coop.md](../coop/live-coop.md) section 14).
+- **The larger pools.** They are packed in the arena's unused bytes, and a
+  start point of other pool sizes is refused
+  ([pool-sizes.md](../../engine/pool-sizes/pool-sizes.md)).
 - **How small.** 4,186,112 bytes of arena; the retail join compresses it
   into a 256 KiB buffer, about 16 to 1 (**E**, a guess recorded in
   live-coop.md section 14.1). So about 0.26 MB, against about 1.2 MB for

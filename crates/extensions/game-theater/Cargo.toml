@@ -17,6 +17,7 @@ game-forge = { path = "../game-forge", default-features = false }
 forge.workspace = true
 sim-world.workspace = true
 guest-layout = { path = "../../hooking/guest-layout" }
+pool-sizes.workspace = true
 recomp = { path = "../../runtime/recomp" }
 render-bridge = { path = "../../engine/render-bridge", default-features = false }
 sim-bridge = { path = "../../engine/sim-bridge" }

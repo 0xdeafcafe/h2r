@@ -39,6 +39,7 @@ sim-tags.workspace = true
 # The small tick phases run as systems in their owning crates; src/tick_phases
 # is the import, scatter and seams (docs/engine/sim-world/sim-world.md). sim-world is the
 # tick table's store sets and the World rows' borrow (docs/engine/sim-world/sim-world-design.md).
+pool-sizes.workspace = true
 sim-ai.workspace = true
 sim-game.workspace = true
 # The game limits (`rules::Limits`) the game seam reads the engine globals by.

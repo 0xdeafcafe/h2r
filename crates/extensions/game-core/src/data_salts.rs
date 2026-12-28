@@ -47,7 +47,8 @@ impl hooks::Feature for DataSalts {
     }
 }
 
-/// Seed every data array of the game-state arena; how many.
+/// Seed every data array of the game-state arena, and the larger ones that
+/// live outside it; how many.
 pub fn reseed(m: &mut dyn GuestMemory) -> Result<usize, MemFault> {
     let lockstep::SimRegion::Indirect { pointer, len } = lockstep::SimRegion::HALO2 else {
         unreachable!()
@@ -61,7 +62,7 @@ pub fn reseed(m: &mut dyn GuestMemory) -> Result<usize, MemFault> {
     for (offset, seed) in &seeds {
         m.write(base + offset, &seed.to_le_bytes())?;
     }
-    Ok(seeds.len())
+    Ok(seeds.len() + pool_sizes::outside::seed_salts(m)?)
 }
 
 

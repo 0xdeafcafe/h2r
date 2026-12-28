@@ -284,17 +284,11 @@ impl Play {
     /// the XBE and the simulation ABI of its stamp. The guest image and its
     /// hooks are checked against the film's header as for every film.
     pub fn check_stamp(&self, xbe_sha256: &str) -> Result<()> {
-        let abi = super::compatibility::SIMULATION_ABI;
         ensure!(
             self.start.stamp.xbe_sha256 == xbe_sha256,
             "film requires a different XBE"
         );
-        ensure!(
-            self.start.stamp.simulation_abi == abi,
-            "Film predates a breaking simulation change. Simulation ABI differs (recorded {}, installed {abi}).",
-            self.start.stamp.simulation_abi
-        );
-        Ok(())
+        super::compatibility::check_simulation(&self.start.stamp.simulation_abi)
     }
 
     /// A film watched in a session that runs other simulation hooks than

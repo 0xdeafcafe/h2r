@@ -439,18 +439,20 @@ arena; the game carves its other state down from the high end, and after the
 load `0x12c1e0` gives every page left between the two cursors to one pool
 (`0x13d8b0`, a page cache with no fixed size). So tag growth and that pool
 share the arena, and a bigger arena is more room for both. Our runtime grows
-it by `map::arena::GROWTH` (32 MiB, ["One setting"](#one-setting)) at the high end, and guest RAM by the
-same, so nothing a map names moves and what lies after the arena keeps
+it by `map::arena::GROWTH` (32 MiB, ["One setting"](#one-setting)) at the high end. Past that it
+reserves `map::arena::POOL_ROOM` (8 MiB) for the pools larger than retail's
+([pool-sizes.md](../../engine/pool-sizes/pool-sizes.md)), which the game's cursors stop short of. Guest RAM grows by both, so nothing a map names moves and what lies after the arena keeps
 retail's room (E, `h2 disasm 0x12b400`, `0x12c1e0`, `0x13d8b0`).
 
 | | Retail | Ours |
 |---|---|---|
-| Guest RAM | `0x4000000` (64 MiB) | `0x6000000` (96 MiB), `runtime::guest::RAM_SIZE` |
-| Arena (physical) | `0x61000..0x3145000` | `0x61000..0x5145000`, `map::arena::ARENA` |
-| Arena size | `0x30e4000` | `0x50e4000` |
+| Guest RAM | `0x4000000` (64 MiB) | `0x6800000` (104 MiB), `runtime::guest::RAM_SIZE` |
+| Arena (physical) | `0x61000..0x3145000` | `0x61000..0x5145000`, `map::arena::TAGS` |
+| The larger pools (physical) | none | `0x5145000..0x5945000`, `map::arena::POOLS`; `map::arena::ARENA` is both |
+| Arena size | `0x30e4000` | `0x50e4000`, `0x58e4000` with the pools |
 | Contiguous window | `0x80061000..0x83145000` | `0x80061000..0x85145000` |
 | Tag cache base | `0x80061000` | `0x80061000` (unchanged) |
-| After the arena (image, stacks, kernel) | `0x3145000..0x4000000` | `0x5145000..0x6000000` |
+| After the arena (image, stacks, kernel) | `0x3145000..0x4000000` | `0x5945000..0x6800000` |
 | `max_metadata_size` | largest retail `+0x1c` of the type | that plus `GROWTH` (`0x2000000`) |
 
 The end and the size occur in the image only as two immediates in
@@ -462,7 +464,7 @@ makes the two patches at run time:
 
 | Patch | Hook | Retail | Ours |
 |---|---|---|---|
-| `arena size` | `before` `XPhysicalAlloc` `0x2d156a`, the call with size `0x30e4000` at `0x61000` | `0x30e4000` | `0x50e4000` |
+| `arena size` | `before` `XPhysicalAlloc` `0x2d156a`, the call with size `0x30e4000` at `0x61000` | `0x30e4000` | `0x58e4000` |
 | `arena cursors` | `after` `0x12b400`: high bound `0x4e6428`, depth-0 high cursor `0x4e6440` | `0x3145000` | `0x5145000` |
 
 The size patch goes through the kernel, so it maps and books every page of
@@ -471,12 +473,13 @@ structures, navigation and sandbox tags share the enlarged budget.
 
 #### One setting
 
-`map::arena::GROWTH` is the only place the growth is set. Everything sized by
+`map::arena::GROWTH` is the only place the growth is set (`POOL_ROOM` beside it is the larger pools'). Everything sized by
 the arena or by guest RAM derives from it (`arena_for`, `ram_for`):
 
 ```text
-map::arena::GROWTH ─┬─ ARENA ── tag-arena patches, hot-tags window, h3-convert blob cap
-                    ├─ RAM ──┬─ runtime::guest::RAM_SIZE ── kernel physical memory, bounce ring
+map::arena::GROWTH ─┬─ TAGS ── tag-arena cursors, h3-convert blob cap
+                    ├─ ARENA (and POOL_ROOM) ── tag-arena size, hot-tags window
+                    ├─ RAM (and POOL_ROOM) ─┬─ runtime::guest::RAM_SIZE ── kernel physical memory, bounce ring
                     │        └─ lowering::fastmem::RAM_SIZE ─┬─ Cranelift and wasm recipes
                     │                                        └─ emit: -DH2_RAM_SIZE (C tier)
                     └─ writer::max_metadata_size_for ── level sandbox, scenario editor, kits

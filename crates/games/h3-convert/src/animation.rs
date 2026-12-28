@@ -1356,7 +1356,7 @@ pub const RESOURCE_TARGET: usize = 0x8000;
 /// size are `u32`, and the allocator's page count is an `i32`. What bounds
 /// a resource is the arena: the arena less retail's larger mode store.
 /// A blob over this can never load and is refused.
-pub const ANIMATION_BLOB_MAX: usize = (map::arena::ARENA.end - map::arena::ARENA.start) as usize - 0x40_0000;
+pub const ANIMATION_BLOB_MAX: usize = (map::arena::TAGS.end - map::arena::TAGS.start) as usize - 0x40_0000;
 
 /// Refuses an animation whose blob of `len` bytes no animation cache can
 /// hold, naming the animation and [`ANIMATION_BLOB_MAX`].
