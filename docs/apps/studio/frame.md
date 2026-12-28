@@ -674,47 +674,17 @@ front, beside the tool in hand's (`ui/screens/world/aside.rs`):
 **Walk here** or **Launch** plays the level ([editor-play.md](editor-play.md#walk-here-and-launch)). The game's
 menu in the status bar carries pause, resume and stop controls across tabs.
 
-A multiplayer level with authored [camera points](cinematics.md#camera-points)
-opens on the first point's pose, as the level has it
-(`cinematics::opening_camera`, `App::see_moved_opening`). The viewport
-keeps the authored pose on resize and switches to free controls on camera input.
-Other levels open on the play space (`Session::opening_bounds`,
-`Camera::frame_play_clear`).
+The [opening view](loading.md#opening-camera) uses a clear player start or
+an authored [camera point](cinematics.md#camera-points). The viewport
+keeps this pose on resize and switches to free controls on camera input.
+Placement-only levels without a camera fit the pane until the user moves
+the view. The Level pane marks the point actually used with **Opens here**.
 
-| | Opening a level | **Frame all**, **Frame level** (Home) |
-|---|---|---|
-| Bounds | the box the starting locations, netgame flags and netgame equipment mark (every placement when there are under 4 of those), less the 4 % at each end of each axis, padded 4 units across and 1 up and down: the rock, sky and backdrop round a level do not widen it | `Session::play_bounds`: the whole structure; the placements' box when it is over 2 times narrower |
-| Fewer than 4 placements | the structure's vertices less the 1 % at each end of each axis | the placements' |
-| Angle | 25 degrees down (the top of the picture is 5 degrees above the horizon, so the sky shows), looking along the shorter side turned 15 degrees: the longer side runs across the picture | yaw 45 degrees, 35 degrees down |
-| Fill | the box's side corners to 1.5 of the half-width (past the edges), its height to the half-height, whichever first | its corners to 0.92 of the picture |
-| Code | `App::fit_level_camera` | `App::frame_level_camera`, `camera::fit_bounds` |
-
-Both fits use `Camera::fit_view`, which bisects the distance. The automatic
-opening view first tries four sides at 25 and 37 degrees down, with eyes
-capped at 10 units above the play bounds. It keeps the first view that shows
-at least three quarters of the placements.
-
-When structure hides the play space, `Camera::frame_play_interior` samples
-eyes inside its bounds at several heights and beside clusters of placements.
-Each eye looks across the level toward the in-bounds placements' centroid
-with a 75-degree vertical field of view. The search ranks views by the
-fraction of placements visible in the picture, with rays across each
-marker's width to count partial visibility. For equal coverage it
-favours pitches from 15 to 40 degrees down, closest to 25 degrees.
-
-A candidate needs clearance around the eye and an unbroken ray to an
-in-bounds placement in the picture. This connects the eye to playable air
-even if the centroid lies inside a tower. Both faces of opaque structure
-triangles block rays. A level without in-bounds placements uses the centre of
-the bounds as its sightline target.
-
-An interior view takes precedence when it matches or improves the best low
-orbit's coverage. If neither search finds a usable view, the
-camera tries steeper fitted orbits, then steps across surfaces towards the
-centre. The last fallback starts above the placement nearest the centre.
-
-The automatic opening view fits again when the structure arrives after the
-placements and when the picture changes shape, until the camera is moved. Around the level the backdrop is the
+**Frame all** and **Frame level** (Home) fit the play bounds at yaw 45
+degrees and 35 degrees down, with the corners at 92% of the picture
+(`App::frame_level_camera`, `camera::fit_bounds`). `Session::play_bounds`
+uses the structure or the placements when their box is over twice as
+narrow. Around the level the backdrop is the
 map's fog colour when it has fog ([editor-scenario.md](editor-scenario.md),
 "The map's sun and fog"). The
 picture runs flush to the pane's left, right and bottom edges under a 34 pt
