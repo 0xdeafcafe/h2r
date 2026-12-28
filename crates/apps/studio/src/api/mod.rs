@@ -51,6 +51,7 @@ mod concepts;
 mod look;
 #[cfg(all(feature = "native", debug_assertions))]
 mod look_values;
+mod globals;
 mod level_values;
 mod own_tags;
 mod light_bake;
