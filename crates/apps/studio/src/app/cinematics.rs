@@ -43,6 +43,7 @@ pub mod acts;
 pub mod authored;
 pub mod bsp;
 pub mod curves;
+pub(crate) mod disc;
 #[cfg(feature = "native")]
 mod game;
 #[cfg(not(feature = "native"))]
@@ -53,6 +54,7 @@ pub mod lanes;
 pub mod line;
 pub mod markers;
 pub mod mouth;
+pub mod named;
 mod said;
 #[cfg(feature = "native")]
 pub mod seek;
@@ -63,6 +65,7 @@ pub mod sheet;
 pub mod take;
 pub mod timeline;
 pub mod timeline_edit;
+pub mod told;
 pub(crate) mod troupe;
 pub(crate) mod voices;
 pub mod words;
@@ -110,6 +113,12 @@ pub struct Level {
     pub points: Vec<CameraPoint>,
     pub flags: Vec<Flag>,
     pub titles: Vec<Title>,
+    /// The objects its scripts call by name.
+    pub named: Vec<named::Named>,
+    /// The titles by name, with what they say.
+    pub words: Vec<named::TitleWords>,
+    /// What of the two did not read, and why.
+    pub unread: Vec<String>,
     /// The points before each edit and before the drag in progress: the
     /// shared camera keys' history ([`KeyHistory`]).
     keys: KeyHistory<CameraPoint>,
@@ -130,6 +139,16 @@ impl Level {
             titles,
             ..Self::default()
         }
+    }
+
+    /// The object the scripts call `name`.
+    pub fn object(&self, name: &str) -> Option<&named::Named> {
+        self.named.iter().find(|n| n.name.eq_ignore_ascii_case(name))
+    }
+
+    /// The title the scripts call `name`.
+    pub fn title(&self, name: &str) -> Option<&named::TitleWords> {
+        self.words.iter().find(|t| t.name.eq_ignore_ascii_case(name))
     }
 
     /// The point `name` names (without case).
@@ -530,6 +549,8 @@ pub struct CinematicsTool {
     /// Why the map's scripts do not read, while the package cinematics
     /// are listed all the same.
     pub scripts_why: Option<String>,
+    /// The shown cutscene of the disc as the picture has it ([`disc`]).
+    pub(crate) disc: disc::Shown,
     /// What the picture has read of the people in it ([`troupe`]).
     pub(crate) troupe: troupe::Troupe,
     /// The line or the face a mouth is made for once its sound is read from
@@ -610,6 +631,9 @@ impl CinematicsTool {
         let row = self.row()?;
         if let Some(doc) = self.authored.doc(&row.name) {
             return pose_at(&row.timeline, &authored::camera_points(doc), tick);
+        }
+        if let Some(view) = self.disc.view(&row.name, tick) {
+            return Some(Placed { position: view.position.map(|v| v as f32), orientation: view.turn.map(|v| v as f32) });
         }
         pose_at(&row.timeline, &self.level()?.points, tick)
     }
@@ -928,7 +952,7 @@ pub fn read<R: std::io::Read + std::io::Seek>(map: &mut map::Map<R>) -> Result<L
     let (points_at, points) = elements(map, &header, level::CAMERA_POINTS)?;
     let (_, flags) = elements(map, &header, level::FLAGS)?;
     let (_, titles) = elements(map, &header, level::TITLES)?;
-    Ok(Level::new(
+    let mut level = Level::new(
         points_at,
         points
             .iter()
@@ -936,7 +960,27 @@ pub fn read<R: std::io::Read + std::io::Seek>(map: &mut map::Map<R>) -> Result<L
             .collect(),
         flags.iter().filter_map(|e| Flag::parse(e)).collect(),
         titles.iter().filter_map(|e| Title::parse(e)).collect(),
-    ))
+    );
+    match named::objects(map) {
+        Ok(named) => level.named = named,
+        Err(why) => level.unread.push(format!("the objects the scripts name: {why}")),
+    }
+    match named::titles(map) {
+        Ok(words) => level.words = words,
+        Err(why) => level.unread.push(format!("the words of the titles: {why}")),
+    }
+    Ok(level)
+}
+
+/// The cutscene a level opens on: the first with a shot, for the scripts
+/// that only fade or end a mission are cutscenes too, else the first with a
+/// title, else the first.
+fn opens_on(rows: &[Row]) -> Option<&Row> {
+    let does = |calls: &'static [&'static str]| {
+        move |r: &&Row| r.timeline.events.iter().any(|e| calls.iter().any(|c| c.eq_ignore_ascii_case(&e.call)))
+    };
+    let shot = rows.iter().find(does(set_piece::SHOT_CALLS));
+    shot.or_else(|| rows.iter().find(does(&["cinematic_set_title", "cinematic_set_title_delayed"]))).or(rows.first())
 }
 
 fn finite(what: &str, v: &Vec3) -> Result<(), Refusal> {
@@ -1083,7 +1127,7 @@ impl super::App {
             Err(why) => (Err(why), Vec::new()),
         };
         // The asked cutscene, else the main menu's flythrough, else the
-        // first.
+        // first with a shot.
         let pick = |name: &str| {
             rows.as_ref()
                 .ok()
@@ -1094,7 +1138,7 @@ impl super::App {
             .as_deref()
             .and_then(pick)
             .or_else(|| pick(MENU_SCRIPT))
-            .or_else(|| rows.as_ref().ok().and_then(|r| r.first()).map(|r| r.name.clone()));
+            .or_else(|| rows.as_ref().ok().and_then(|r| opens_on(r)).map(|r| r.name.clone()));
         if reading {
             self.cinematics.want = want;
         }
@@ -1298,6 +1342,7 @@ impl super::App {
         }
         let ticks = self.cinematics.length().max(observed);
         self.cinematics.playhead = tick.min(ticks);
+        self.cinematic_tell();
         self.cinematic_show();
         Ok(self.cinematics.camera())
     }
@@ -1684,22 +1729,27 @@ impl super::App {
     }
 
     /// Where the scenario places the object named `name`: its object
-    /// name's placement, as the viewport has it.
+    /// name's placement, as the viewport has it. The viewport has no people:
+    /// theirs is the level's own.
     pub fn object_named(&self, name: &str) -> Option<Vec3> {
-        let s = self.session.scenario()?;
-        let n = (0..s.names.len()).find(|&n| s.names.name(n).is_some_and(|t| t.eq_ignore_ascii_case(name)))?;
-        let (ty, index) = s.names.target(n)?;
-        let index = usize::try_from(index).ok()?;
-        let kind = s.blocks.iter().find(|b| b.def.object_type == Some(ty))?.def.kind;
-        self.session
-            .markers()
-            .iter()
-            .find(|m| m.block == kind && m.index == index)
-            .map(|m| m.position)
+        let shown = || {
+            let s = self.session.scenario()?;
+            let n = (0..s.names.len()).find(|&n| s.names.name(n).is_some_and(|t| t.eq_ignore_ascii_case(name)))?;
+            let (ty, index) = s.names.target(n)?;
+            let index = usize::try_from(index).ok()?;
+            let kind = s.blocks.iter().find(|b| b.def.object_type == Some(ty))?.def.kind;
+            self.session
+                .markers()
+                .iter()
+                .find(|m| m.block == kind && m.index == index)
+                .map(|m| m.position)
+        };
+        shown().or_else(|| Some(self.cinematics.level()?.object(name)?.position))
     }
 
     /// Read the shown cutscene's set piece again.
     pub(crate) fn cinematic_read_piece(&mut self) {
+        self.cinematics.disc.forget();
         self.cinematics.piece = self
             .cinematics
             .selected

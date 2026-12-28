@@ -1,6 +1,7 @@
 use key_curves::{Ease, Keyed};
 
 use crate::doc::{Cinematic, Key, Shot, Title};
+use crate::play::Player;
 use crate::timeline::*;
 use crate::timeline_tests::{add, blank, every_kind, point_shot, ramp, travel};
 use crate::{LIMITS, Limit};
@@ -153,17 +154,66 @@ fn a_still_camera_is_one_call() {
 }
 
 #[test]
+fn an_animation_plays_from_an_object_of_the_level() {
+    let from = |looped| {
+        What::Body(Body::Animation {
+            graph: r"objects\chief".into(),
+            animation: "steps".into(),
+            looped,
+            anchor: Some(Anchor {
+                object: "anchor_one".into(),
+                position: [3.0, 4.0, 5.0],
+                yaw: 0.5,
+            }),
+        })
+    };
+    let doc = with(|l| {
+        add(l, MAIN, 0, 30, from(false));
+        add(l, MAIN, 40, 30, from(true));
+    });
+    has(
+        &doc,
+        0,
+        r#"(custom_animation_relative chief_object "objects\\chief" "steps" false anchor_one)"#,
+    );
+    has(
+        &doc,
+        40,
+        r#"(custom_animation_relative_loop chief_object "objects\\chief" "steps" false anchor_one)"#,
+    );
+    // He is in its frame while it plays, and where he stands between.
+    let player = Player::new(&doc).unwrap();
+    let place = |t| player.at(t).actors[0].position;
+    assert_eq!(place(10.0), [3.0, 4.0, 5.0]);
+    assert_eq!(player.at(10.0).actors[0].yaw, 0.5);
+    assert_ne!(place(35.0), [3.0, 4.0, 5.0]);
+    let mut bad = doc.clone();
+    let line = bad.timeline.as_mut().unwrap();
+    for c in line.main.tracks.iter_mut().flat_map(|t| &mut t.clips) {
+        if let What::Body(Body::Animation {
+            anchor: Some(a), ..
+        }) = &mut c.what
+        {
+            a.object = "two words".into();
+        }
+    }
+    assert!(bad.check().unwrap_err().contains("two words"));
+}
+
+#[test]
 fn an_actor_acts() {
     let doc = with(|l| {
         let walk = Body::Animation {
             graph: r"objects\chief".into(),
             animation: "walk".into(),
             looped: true,
+            anchor: None,
         };
         let wave = Body::Animation {
             graph: r"objects\chief".into(),
             animation: "wave".into(),
             looped: false,
+            anchor: None,
         };
         add(l, MAIN, 0, 30, What::Body(walk));
         let clip = add(l, MAIN, 30, 20, What::Body(wave));

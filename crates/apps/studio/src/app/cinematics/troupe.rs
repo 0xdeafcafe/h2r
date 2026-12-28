@@ -1,4 +1,4 @@
-//! The people of a package cinematic as Studio's own picture has them
+//! The people of a cinematic as Studio's own picture has them
 //! (docs/apps/studio/cinematics.md, "People in the picture"): each at its
 //! place at a tick, in the pose its Body track has there, with its mouth as
 //! the build moves it. All of it comes from the document each time it is
@@ -12,7 +12,7 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use ::workspace::cinematic::Player;
+use ::workspace::cinematic::{Key, Player};
 use ::workspace::cinematic::key_curves::mouth::{Amounts, Shape};
 use ::workspace::cinematic::play::Acting;
 use ::workspace::cinematic::timeline::{Actor, Body};
@@ -26,6 +26,10 @@ use scenario_edit::native_view::preview::{Matrix, Piece};
 use tags::anim_sample::{NodeDefault, Pose};
 use tags::sound::MOUTH_HZ;
 
+use super::disc::Sampled;
+use super::line::camera_of;
+use super::set_piece::SetPiece;
+use super::told::Light;
 use crate::app::App;
 use crate::app::anim::ShapeFrom;
 use crate::app::anim::player::{Chain, remap, rest};
@@ -62,6 +66,17 @@ pub struct People {
     pub cast: Vec<Acted>,
     /// A model, a clip or a line is still read.
     pub reading: bool,
+    /// The light a level's own cutscene puts on them.
+    pub light: Option<Light>,
+    /// What the picture has not got of a level's own, and why.
+    pub notes: Vec<String>,
+}
+
+/// The place in the scene and the turn of a camera clip's bone at a frame.
+fn seen(pose: &Pose, bone: usize) -> Option<Key> {
+    let n = pose.nodes.get(bone)?;
+    (n.has_rotation && n.has_translation)
+        .then(|| Key { position: n.translation, orientation: jma::camera_track::yaw_pitch_roll(n.rotation) })
 }
 
 /// The mouth of a model, on its own bones.
@@ -158,6 +173,24 @@ impl Troupe {
         }
     }
 
+    /// The camera animation `animation` of `graph` has at each frame, in
+    /// the frame of what it is played from.
+    fn camera(&mut self, app: &App, files: &mut ResourceFiles, graph: &str, animation: &str) -> Result<Vec<Key>, String> {
+        let id = self.tag(app, &format!("jmad:{graph}"))?;
+        let chain = self.chain(app, id)?;
+        let bones = chain.bones().to_vec();
+        let named = |n: &Option<String>| n.as_ref().is_some_and(|n| n.to_ascii_lowercase().contains("camera"));
+        let bone = bones.iter().position(named).unwrap_or(0);
+        let entry = chain.animations.iter().find(|a| a.name.eq_ignore_ascii_case(animation));
+        let (clip, frames) = entry.map(|a| (a.clip, a.frames)).ok_or_else(|| format!("{graph} has no animation {animation:?}"))?;
+        (0..frames.min(::workspace::cinematic::KEYS_MAX))
+            .map(|frame| {
+                let pose = chain.sample_round(app, files, clip, frame as f64, false, &bones).map_err(|e| e.to_string())?;
+                seen(&pose, bone).ok_or_else(|| format!("{animation:?} of {graph} does not move a camera"))
+            })
+            .collect()
+    }
+
     /// The mouth of `object`, whose model has the bones `names`.
     fn rig(&mut self, app: &mut App, files: &mut ResourceFiles, object: &str, names: &[Option<String>]) -> Result<&Rig, String> {
         let id = self.tag(app, object)?;
@@ -247,7 +280,7 @@ impl Troupe {
             }
         }
         for posed in &acting.body {
-            let Body::Animation { graph, animation, looped } = &posed.body else {
+            let Body::Animation { graph, animation, looped, .. } = &posed.body else {
                 him.notes.push("A recording is only played by the game".into());
                 continue;
             };
@@ -342,22 +375,70 @@ impl Troupe {
 }
 
 impl App {
-    /// The cast of the shown package cinematic at `tick`. Nobody in one of
-    /// the level's own.
+    /// The cameras of the shots of `piece` that play an animation.
+    pub(super) fn cinematic_cameras(&mut self, piece: &SetPiece) -> Sampled {
+        let mut sampled = Sampled::default();
+        let wanted: std::collections::BTreeSet<_> = piece.calls.iter().filter_map(camera_of).collect();
+        if wanted.is_empty() {
+            return sampled;
+        }
+        self.sync_tags();
+        let mut files = match self.shown_raw_files() {
+            Ok(files) => files,
+            Err(why) => {
+                sampled.reading = is_reading(&why);
+                sampled.notes.push(why);
+                return sampled;
+            }
+        };
+        let mut troupe = std::mem::take(&mut self.cinematics.troupe);
+        troupe.follow(self);
+        for (graph, animation) in wanted {
+            match troupe.camera(self, &mut files, &graph, &animation) {
+                Ok(keys) => drop(sampled.keys.insert((graph, animation), keys)),
+                Err(why) if is_reading(&why) => sampled.reading = true,
+                Err(why) => sampled.notes.push(format!("A shot has no camera: {why}")),
+            }
+        }
+        self.cinematics.troupe = troupe;
+        sampled
+    }
+
+    /// The cast of the shown cinematic at `tick`: in one of the level's own,
+    /// those who are there then.
     pub fn cinematic_people(&mut self, tick: u32) -> People {
+        self.cinematic_tell();
         let mut people = People::default();
         let tool = &self.cinematics;
-        let own = tool.shown_authored().and_then(|i| tool.authored.docs.get(i));
+        let disc = tool.disc.disc();
+        let own = tool.shown_authored().and_then(|i| tool.authored.docs.get(i)).or(disc.map(|d| &d.doc));
         let Some((player, line)) = own.and_then(|doc| Some((Player::new(doc).ok()?, doc.to_timeline()))) else {
+            people.notes.extend(tool.disc.why().map(str::to_owned));
             return people;
         };
         let at = f64::from(tick);
-        let (frame, mouths) = (player.at(at), player.mouths(at));
+        let (mut frame, mouths) = (player.at(at), player.mouths(at));
+        let there: Vec<bool> = line.cast.iter().map(|a| disc.is_none_or(|d| d.there(&a.object, tick))).collect();
+        if let Some(disc) = disc {
+            people.light = disc.light(tick);
+            people.reading = disc.reading;
+            people.notes.clone_from(&disc.notes);
+            let flags = tool.level().map_or(&[][..], |l| l.flags.as_slice());
+            for (actor, acting) in line.cast.iter().zip(&mut frame.actors) {
+                let placed = acting.body.iter().any(|b| matches!(b.body, Body::Animation { anchor: Some(_), .. }));
+                if let Some(put) = disc.teleported(&actor.object, tick, flags).filter(|_| !placed) {
+                    (acting.position, acting.yaw) = put;
+                }
+            }
+        }
         // Out of the tool while it reads the level through the app.
         self.sync_tags();
         let mut troupe = std::mem::take(&mut self.cinematics.troupe);
         troupe.follow(self);
-        for ((actor, acting), mouth) in line.cast.iter().zip(&frame.actors).zip(mouths) {
+        for (((actor, acting), mouth), there) in line.cast.iter().zip(&frame.actors).zip(mouths).zip(there) {
+            if !there {
+                continue;
+            }
             let mut him = Acted { actor: actor.name.clone(), position: acting.position, mouth, ..Acted::default() };
             match troupe.act(self, actor, acting, tick, &mut him) {
                 Ok(reading) => people.reading |= reading,

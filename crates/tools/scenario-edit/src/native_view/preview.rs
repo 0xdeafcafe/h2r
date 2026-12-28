@@ -32,6 +32,7 @@ use native_render::debug_mode::DebugMode;
 use native_render::gpu::Image;
 use native_render::load;
 use native_render::model::{Model, ModelDraw, NodeMatrix};
+use native_render::model_gpu::Lighting as Shade;
 use native_render::model_load::{self, VariantRegion};
 use tags::StringId;
 use tags::geometry::{PART_FLAG_TRIANGLE_LIST, Part};
@@ -1444,6 +1445,21 @@ pub struct Acting {
     pub sphere: ([f32; 3], f32),
 }
 
+/// The light on a [`Ghost`]'s models.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Lit {
+    /// From all round.
+    pub ambient: [f32; 3],
+    /// Towards the one with a direction, and how strong it is. It is white.
+    pub towards: [f32; 3],
+    pub strength: f32,
+}
+
+impl Lit {
+    /// By which a thing is seen well wherever it is.
+    pub const PLAIN: Self = Self { ambient: [0.53; 3], towards: Shade::DEFAULT.direction, strength: 0.65 };
+}
+
 /// Models drawn over another picture of the level, seen by that picture's
 /// camera: how a thing looks where it would stand, before it is placed. The
 /// rest of the picture is clear. The models and the targets stay resident,
@@ -1466,10 +1482,16 @@ impl Ghost {
         let models = NativeModels { models: numbered.collect(), errors: Vec::new() };
         let mut objects = NativeObjects::new(device, queue, &models);
         objects.gpu.debug_mode = Some(DebugMode::Lit);
-        objects.gpu.lighting.ambient = [0.53; 3];
-        objects.gpu.lighting.diffuse = 0.65;
         let (color, depth) = preview_targets(device, size);
-        Self { objects, models, color, depth: depth.create_view(&Default::default()) }
+        let mut ghost = Self { objects, models, color, depth: depth.create_view(&Default::default()) };
+        ghost.light(None);
+        ghost
+    }
+
+    /// Lights the next picture by `lit`, or plainly.
+    pub fn light(&mut self, lit: Option<Lit>) {
+        let Lit { ambient, towards, strength } = lit.unwrap_or(Lit::PLAIN);
+        self.objects.gpu.lighting = Shade { ambient, direction: towards, diffuse: strength };
     }
 
     /// A new picture `size` pixels large. The old one's texture goes.

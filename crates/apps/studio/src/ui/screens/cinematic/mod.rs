@@ -386,6 +386,7 @@ impl Screen for Cinematic {
         let area = Area::here(ui, cx.room);
         self.asked(cx);
         cx.app.sync_cinematics();
+        cx.app.cinematic_tell();
         // Playing here goes with the clock: `seek` moves the game along.
         if cx.app.cinematics.preview.is_some() {
             cx.actions.push(act(CinematicAction::Tick));

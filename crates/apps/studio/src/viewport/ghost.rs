@@ -17,7 +17,7 @@ use std::sync::Arc;
 use dear_imgui_rs::{MouseButton, Ui};
 use dear_imgui_wgpu::ExternalTextureId;
 use scenario_edit::geometry::{self, Camera, Ray, Vec3};
-use scenario_edit::native_view::preview::{Acting, Ghost, Matrix, Piece, Standing};
+use scenario_edit::native_view::preview::{Acting, Ghost, Lit, Matrix, Piece, Standing};
 
 use super::bsp_area::Outlines;
 use super::placing::{self, Placed};
@@ -28,6 +28,7 @@ use super::world_marks::{MARK_WIDTH, Marks};
 use super::{Gpu, Over, StageAction, ViewportView};
 use crate::app::CinematicAction;
 use crate::app::cinematics::authored::Pick;
+use crate::app::cinematics::told::Light;
 use crate::theme;
 
 /// How much of a ghost shows: less than the thing itself does.
@@ -99,6 +100,8 @@ pub(crate) struct Ghosts {
     pub(crate) next: Option<Next>,
     pub(crate) standing: Vec<(Arc<Piece>, Vec<Stand>)>,
     pub(crate) people: Vec<Person>,
+    /// What a cutscene of the disc lights them with. None is Studio's own.
+    pub(crate) light: Option<Lit>,
     /// Where the next one goes, as last drawn.
     landing: Option<Placed>,
     shown: Option<Shown<Standing>>,
@@ -114,6 +117,22 @@ struct Shown<T> {
     ghost: Ghost,
     id: ExternalTextureId,
     drawn: Option<(Vec<T>, Camera)>,
+    lit: Option<Lit>,
+}
+
+/// The light a cutscene has on, as the picture can have it: one light with a
+/// direction, which is white, and one from all round. The second light the
+/// game has goes in with that one, by how much of it reaches a round thing on
+/// average.
+pub(crate) fn lit(light: Light) -> Lit {
+    const ROUND: f32 = 0.25;
+    let [r, g, b] = light.primary.map_or([0.0; 3], |p| p.colour);
+    let (second, all) = (light.secondary.map_or([0.0; 3], |s| s.colour), light.ambient.unwrap_or_default());
+    Lit {
+        ambient: std::array::from_fn(|i| all[i] + second[i] * ROUND),
+        towards: light.primary.map_or([0.0, 0.0, 1.0], |p| p.towards),
+        strength: 0.2126 * r + 0.7152 * g + 0.0722 * b,
+    }
 }
 
 type Draws<T> = fn(&mut Ghost, &Gpu<'_>, &[T], &Camera);
@@ -127,6 +146,7 @@ impl<T: PartialEq> Shown<T> {
         (pieces, now): (Vec<Arc<Piece>>, Vec<T>),
         camera: &Camera,
         size: [u32; 2],
+        lit: Option<Lit>,
         draw: Draws<T>,
     ) -> Option<ExternalTextureId> {
         if pieces.is_empty() {
@@ -138,7 +158,7 @@ impl<T: PartialEq> Shown<T> {
             let models: Vec<&Piece> = pieces.iter().map(Arc::as_ref).collect();
             let ghost = Ghost::new(gpu.device, gpu.queue, &models, size);
             let id = gpu.renderer.register_external_texture(&ghost.texture().create_view(&Default::default())).ok()?;
-            *held = Some(Shown { pieces, ghost, id, drawn: None });
+            *held = Some(Shown { pieces, ghost, id, drawn: None, lit: None });
         }
         let shown = held.as_mut()?;
         let texture = shown.ghost.texture();
@@ -146,6 +166,10 @@ impl<T: PartialEq> Shown<T> {
             shown.ghost.resize(gpu.device, size);
             shown.drawn = None;
             gpu.renderer.update_external_texture(shown.id, &shown.ghost.texture().create_view(&Default::default())).ok()?;
+        }
+        if shown.lit != lit {
+            shown.ghost.light(lit);
+            (shown.lit, shown.drawn) = (lit, None);
         }
         if shown.drawn.as_ref().is_none_or(|(was, from)| *was != now || from != camera) {
             draw(&mut shown.ghost, gpu, &now, camera);
@@ -238,7 +262,7 @@ impl ViewportView {
         }
         let draw: Draws<Standing> = |ghost, gpu, standing, camera| ghost.render(gpu.device, gpu.queue, standing, camera);
         let shown = &mut self.tools.ghost.shown;
-        if let Some(id) = Shown::picture(shown, gpu, sorted(&groups), over.camera, pixels(ui, over), draw) {
+        if let Some(id) = Shown::picture(shown, gpu, sorted(&groups), over.camera, pixels(ui, over), None, draw) {
             lay(ui, over, id, SHOWN);
         }
         actor.is_some()
@@ -247,13 +271,14 @@ impl ViewportView {
     /// The people of a cinematic, over the picture and under the ghosts.
     fn people(&mut self, ui: &Ui, gpu: &mut Gpu<'_>, over: &Over<'_>, free: bool, show_handles: bool) -> Option<u64> {
         let people = std::mem::take(&mut self.tools.ghost.people);
+        let light = self.tools.ghost.light.take();
         let acting = &mut self.tools.ghost.acting;
         if people.is_empty() {
             Shown::put_away(acting, gpu);
             return None;
         }
         let draw: Draws<Acting> = |ghost, gpu, acting, camera| ghost.render_acting(gpu.device, gpu.queue, acting, camera);
-        let Some(id) = Shown::picture(acting, gpu, cast(&people), over.camera, pixels(ui, over), draw) else {
+        let Some(id) = Shown::picture(acting, gpu, cast(&people), over.camera, pixels(ui, over), light, draw) else {
             return None;
         };
         lay(ui, over, id, 1.0);
@@ -374,6 +399,7 @@ fn lay(ui: &Ui, over: &Over<'_>, id: ExternalTextureId, shown: f32) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::app::cinematics::told::Ray;
 
     fn piece() -> Arc<Piece> {
         Arc::new(Piece {
@@ -397,6 +423,17 @@ mod tests {
         assert_eq!(at, [(0, 1.0), (0, 2.0), (1, 3.0), (0, 4.0)]);
         let (_, many) = sorted(&[(piece(), vec![stand(0.0); MOST + 5])]);
         assert_eq!(many.len(), MOST);
+    }
+
+    #[test]
+    fn a_cutscenes_light_is_one_with_a_direction_and_the_rest_all_round() {
+        let ray = |towards, colour| Some(Ray { towards, colour });
+        let on = lit(Light { primary: ray([1.0, 0.0, 0.0], [0.5; 3]), secondary: ray([0.0, 1.0, 0.0], [0.4, 0.0, 0.0]), ambient: Some([0.1; 3]) });
+        assert_eq!(on.towards, [1.0, 0.0, 0.0]);
+        assert!((on.strength - 0.5).abs() < 1e-6, "{}", on.strength);
+        assert!(on.ambient.iter().zip([0.2, 0.1, 0.1]).all(|(a, b)| (a - b).abs() < 1e-6), "{:?}", on.ambient);
+        // Only what the script sets is on.
+        assert_eq!(lit(Light { ambient: Some([0.1; 3]), ..Light::default() }).strength, 0.0);
     }
 
     #[test]

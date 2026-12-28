@@ -32,7 +32,7 @@ fn lake() -> Timeline {
     add(&mut line, None, "lake_low", 90, 60, shot("b"));
     let actor = Actor { name: "miranda".into(), object: "miranda".into(), tag: None, position: [0.0; 3], yaw: 0.0 };
     line.apply(&[Change::AddActor { actor }]).unwrap();
-    let idle = What::Body(Body::Animation { graph: "g".into(), animation: "idle".into(), looped: true });
+    let idle = What::Body(Body::Animation { graph: "g".into(), animation: "idle".into(), looped: true, anchor: None });
     add(&mut line, Some("miranda"), "idle", 0, 150, idle);
     let says = What::Dialogue(Says { sound: "sound\\x05_0110_mir".into(), speaker: Some("miranda".into()), subtitle: "Cortana?".into() });
     add(&mut line, Some("miranda"), "line", 90, 45, says);

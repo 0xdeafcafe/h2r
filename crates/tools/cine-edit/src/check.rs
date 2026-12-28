@@ -228,8 +228,25 @@ impl Timeline {
         match what {
             What::Camera(c) => self.check_camera(c, doc),
             What::Body(Body::Animation {
-                graph, animation, ..
-            }) => filled("animation graph", graph).and_then(|()| filled("animation", animation)),
+                graph,
+                animation,
+                anchor,
+                ..
+            }) => filled("animation graph", graph)
+                .and_then(|()| filled("animation", animation))
+                .and_then(|()| match anchor {
+                    Some(a) => {
+                        need(valid_name(&a.object), || {
+                            format!(
+                                "{:?} is not the name of an object to play it from",
+                                a.object
+                            )
+                        })?;
+                        finite("the place of what it is played from", &a.position)?;
+                        finite("the turn of what it is played from", &[a.yaw])
+                    }
+                    None => Ok(()),
+                }),
             What::Body(Body::Recording { recording }) => filled("recording", recording),
             What::Weapon(w) => w.weapon.as_deref().map_or(Ok(()), |w| filled("weapon", w)),
             What::Dialogue(l) => filled("sound", &l.sound)

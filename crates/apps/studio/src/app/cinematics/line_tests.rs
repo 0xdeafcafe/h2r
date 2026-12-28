@@ -4,6 +4,9 @@ use super::*;
 use crate::app::cinematics::authored::{Template, apply, empty, fill};
 use crate::app::cinematics::set_piece::read;
 use ::workspace::cinematic::{Watcher, Watching};
+use hs::cinematic::level::{CameraPoint, Flag as MapFlag};
+
+use crate::app::cinematics::named::{Named, TitleWords};
 
 const SRC: &str = "(script static void intro\n  (begin\n    (cinematic_start)\n    (camera_control true)\n    \
     (camera_set cam_a 0)\n    (object_create chief)\n    (object_teleport chief flag_one)\n    \
@@ -107,7 +110,9 @@ fn a_levels_own_cutscene_is_copied_with_nothing_guessed() {
     let points = ["cam_a", "cam_b", "cam_c"].map(|n| CameraPoint { name: n.into(), position: [1.0, 2.0, 3.0], orientation: [0.0; 3] });
     let flags = [MapFlag { name: "flag_one".into(), position: [7.0, 8.0, 9.0], facing: [0.5, 0.0] }];
     let mut doc = Cinematic::new("intro", "example");
-    copied(&mut doc, &piece, SRC, &Found { points: &points, flags: &flags }).unwrap();
+    let level = Level::new(0, points.to_vec(), flags.to_vec(), Vec::new());
+    let found = Found { level: &level, lenses: &[], cameras: &Cameras::new(), picture: false };
+    copied(&mut doc, &piece, SRC, &found).unwrap();
     // Only the points it goes to.
     let names: Vec<&str> = doc.points.iter().map(|p| p.name.as_str()).collect();
     assert_eq!(names, ["cam_a", "cam_b"]);
@@ -133,4 +138,110 @@ fn a_levels_own_cutscene_is_copied_with_nothing_guessed() {
         })
         .collect();
     assert_eq!(calls, ["(cinematic_set_title title_one)", "(fade_out 1 1 1 15)"]);
+}
+
+/// A scene as the campaign's are: the camera and everybody in it play an
+/// animation from one place, and its lights and its lines are elsewhere.
+const SCENE: &str = "(script static void scene\n  (begin\n    (fade_out 0 0 0 0)\n    (camera_set_field_of_view 40 0)\n    \
+    (camera_set_animation_relative \"cam\\\\graph\" shot_one none flag_one)\n    (object_create_anew guide)\n    \
+    (object_create_anew watcher)\n    \
+    (custom_animation_relative guide \"guide\\\\graph\" walk false middle)\n    \
+    (scenery_animation_start_relative ship \"ship\\\\graph\" fly middle)\n    (fade_in 0 0 0 10)\n    \
+    (sound_impulse_start says\\\\hello guide 1)\n    (sleep 20)\n    (camera_set_field_of_view 60 0)\n    (sleep 20)\n    \
+    (cinematic_set_title title_one)\n    (camera_set_animation_relative \"cam\\\\graph\" shot_two none flag_one)\n    \
+    (custom_animation_relative guide \"guide\\\\graph\" sit false middle)\n    (sleep 60)))\n";
+
+/// The level of [`SCENE`]: what it names, and where that is.
+fn scene_level() -> Level {
+    let flags = vec![MapFlag { name: "flag_one".into(), position: [1.0, 2.0, 3.0], facing: [0.0; 2] }];
+    let mut level = Level::new(0, Vec::new(), flags, Vec::new());
+    let named = |name: &str, x: f32, person| Named { name: name.into(), object: None, position: [x, 0.0, 0.0], yaw: 0.25, person };
+    level.named = vec![named("guide", 5.0, true), named("watcher", 6.0, true), named("ship", 7.0, false), named("middle", 8.0, false)];
+    level.words = vec![TitleWords { name: "title_one".into(), text: "One".into(), seconds: [0.5, 1.0, 0.5] }];
+    level
+}
+
+/// [`SCENE`] as a document.
+fn scene(picture: bool) -> (Cinematic, SetPiece) {
+    let level = scene_level();
+    let mut piece = read(SCENE, "scene", &|_| false).unwrap();
+    for a in &mut piece.actors {
+        a.placed = level.object(&a.name).map(|n| n.position);
+    }
+    let key = |x: usize| Key { position: [x as f32, 0.0, 0.0], orientation: [0.0; 3] };
+    let shot = |n: &str| (("cam\\graph".to_owned(), n.to_owned()), (0..40).map(key).collect::<Vec<Key>>());
+    let cameras = Cameras::from([shot("shot_one"), shot("shot_two")]);
+    let lenses = told::lenses(&[], &piece.calls);
+    let mut doc = Cinematic::new("scene", "example");
+    copied(&mut doc, &piece, SCENE, &Found { level: &level, lenses: &lenses, cameras: &cameras, picture }).unwrap();
+    (doc, piece)
+}
+
+#[test]
+fn a_disc_scene_has_its_camera_and_its_people_where_they_play() {
+    use ::workspace::cinematic::Player;
+    for picture in [true, false] {
+        let (doc, _) = scene(picture);
+        assert_eq!(shots(&doc), named(&[("shot_one", 0, 40), ("shot_two", 40, 100)]));
+        assert_eq!(doc.flags.iter().map(|f| f.name.as_str()).collect::<Vec<_>>(), ["flag_one"]);
+        let player = Player::new(&doc).unwrap();
+        let seen = |t: f64| player.at(t).camera.unwrap();
+        // In the frame of the flag, a key a tick.
+        assert_eq!(seen(10.0).position, [11.0, 2.0, 3.0]);
+        assert_eq!(seen(41.0).position, [2.0, 2.0, 3.0]);
+        assert_eq!([0.0, 19.0, 20.0, 39.0, 41.0].map(|t| seen(t).fov), [40.0, 40.0, 60.0, 60.0, 60.0].map(Some));
+        let guide = |t: f64| player.at(t).actors.into_iter().find(|a| a.actor == "guide").unwrap();
+        assert_eq!((guide(10.0).position, guide(10.0).yaw), ([8.0, 0.0, 0.0], 0.25));
+        // Black, and gone a third of a second later.
+        assert_eq!(player.at(0.0).fades[0].amount, 1.0);
+        assert!(player.at(10.0).fades.is_empty());
+        let title = &player.at(60.0).titles[0];
+        assert_eq!((title.title.as_str(), title.opacity), ("title_one", 1.0));
+        assert!(player.at(86.0).titles.is_empty());
+    }
+}
+
+#[test]
+fn the_picture_has_everybody_and_the_copy_keeps_what_it_cannot_make() {
+    let cast = |doc: &Cinematic| doc.to_timeline().cast.iter().map(|a| a.name.clone()).collect::<Vec<_>>();
+    let (shown, _) = scene(true);
+    assert_eq!(cast(&shown), ["guide", "watcher", "ship"]);
+    let line = shown.to_timeline();
+    assert!(clips(&line, Kind::Event).is_empty(), "nobody runs its calls");
+    let what = |k| clips(&line, k).iter().map(|c| (c.name.clone(), c.at, c.end())).collect::<Vec<_>>();
+    // What ends stays at its last frame until its actor does something else.
+    assert_eq!(what(Kind::Body), named(&[("walk", 0, 40), ("fly", 0, 100), ("sit", 40, 100)]));
+    assert!(matches!(&clips(&line, Kind::Dialogue)[0].what, What::Dialogue(l) if l.speaker.as_deref() == Some("guide")));
+
+    let (mine, _) = scene(false);
+    assert_eq!(cast(&mine), ["guide", "ship"]);
+    let calls = clips(&mine.to_timeline(), Kind::Event).iter().map(|c| c.name.clone()).collect::<Vec<_>>();
+    assert_eq!(calls, ["object_create_anew", "scenery_animation_start_relative", "sound_impulse_start"]);
+    let source = mine.compiled().source;
+    assert!(source.contains(r#"(custom_animation_relative guide "guide\\graph" "walk" false middle)"#), "{source}");
+}
+
+#[test]
+fn a_shot_with_no_camera_to_be_had_stays_a_call() {
+    let level = scene_level();
+    let piece = read(SCENE, "scene", &|_| false).unwrap();
+    let mut doc = Cinematic::new("scene", "example");
+    let lenses = told::lenses(&[], &piece.calls);
+    copied(&mut doc, &piece, SCENE, &Found { level: &level, lenses: &lenses, cameras: &Cameras::new(), picture: false }).unwrap();
+    let line = doc.to_timeline();
+    assert!(clips(&line, Kind::Camera).is_empty());
+    let kept = clips(&line, Kind::Event).iter().filter(|c| c.name.starts_with("camera_set")).count();
+    assert_eq!(kept, 4, "both cameras and both lenses");
+}
+
+#[test]
+fn a_lens_has_a_key_where_it_turns() {
+    let on = |tick, degrees, ticks| Lens { tick, degrees, ticks };
+    let of = |all: &[Lens], t: f64| lens(all, 10, 50).unwrap().at(t);
+    assert_eq!(lens(&[on(0, 40.0, 0)], 10, 50), Some(Keyed::Fixed(40.0)));
+    let all = [on(0, 40.0, 0), on(30, 60.0, 10)];
+    assert_eq!([0.0, 20.0, 25.0, 30.0, 49.0].map(|t| of(&all, t)), [40.0, 40.0, 50.0, 60.0, 60.0]);
+    // A move that is still on its way when the shot ends.
+    let all = [on(0, 40.0, 0), on(50, 60.0, 20)];
+    assert_eq!([40.0, 50.0].map(|t| of(&all, t)), [40.0, 50.0]);
 }

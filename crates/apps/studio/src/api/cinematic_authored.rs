@@ -19,6 +19,7 @@ use super::{MethodDef, P, Reply, def, err};
 use crate::App;
 use crate::app::cinematics::authored::{self, Edit, Pick, Template};
 use crate::app::cinematics::line;
+use crate::app::cinematics::told::Ray;
 use crate::app::cinematics::troupe::Acted;
 
 const NEW: MethodDef = def(
@@ -167,9 +168,9 @@ const MOUTH: MethodDef = def(
 
 const PEOPLE: MethodDef = def(
     m::CINE_PEOPLE,
-    "The cast of the shown package cinematic at a tick, as Studio's picture draws them: where each is, whether it has a pose to draw, and what moves its mouth. by is face (a Face clip), sound (the mouth the sound of a line has, which opens the jaw alone) or shut; clip is that line. notes is what the picture has not got of somebody, and why. Models are read in the background: reading is true until they are in",
+    "The cast of the shown cinematic at a tick, as Studio's picture draws them (in one of the level's own, those who are there then, with the light its script has on): where each is, whether it has a pose to draw, and what moves its mouth. by is face (a Face clip), sound (the mouth the sound of a line has, which opens the jaw alone) or shut; clip is that line. notes is what the picture has not got of somebody, and why. Models are read in the background: reading is true until they are in",
     r#"{"tick?":"integer (default the one shown)"}"#,
-    r#"{"tick":"integer","reading":"boolean","people":"[{actor,object,position,drawn,mouth:{by,clip?,sound?,shapes:{name: 0 to 1}},notes}]"}"#,
+    r#"{"tick":"integer","reading":"boolean","people":"[{actor,object,position,drawn,mouth:{by,clip?,sound?,shapes:{name: 0 to 1}},notes}]","light":"{primary,secondary: {towards,colour}, ambient}, or null","notes":"[string]"}"#,
     r#"{"tick":30}"#,
 );
 
@@ -478,8 +479,8 @@ fn mouth(app: &mut App, p: &P) -> Reply {
 fn people(app: &mut App, p: &P) -> Reply {
     let tick = tick(p, "tick")?;
     open(app)?;
-    if app.cinematics.shown_authored().is_none() {
-        return Err(err(code::REFUSED, "the shown cutscene is not a package cinematic: cine.mine copies one of the level's own"));
+    if app.cinematics.row().is_none() {
+        return Err(err(code::REFUSED, "no cutscene is shown: cinematic.scrub or cine.read with a name shows one"));
     }
     let tick = tick.unwrap_or_else(|| app.cinematics.shown_tick());
     let people = app.cinematic_people(tick);
@@ -505,7 +506,9 @@ fn people(app: &mut App, p: &P) -> Reply {
             })
         })
         .collect();
-    Ok(json!({"tick": tick, "reading": people.reading, "people": cast}))
+    let ray = |r: Ray| json!({"towards": r.towards, "colour": r.colour});
+    let light = people.light.map(|l| json!({"primary": l.primary.map(ray), "secondary": l.secondary.map(ray), "ambient": l.ambient}));
+    Ok(json!({"tick": tick, "reading": people.reading, "people": cast, "light": light, "notes": people.notes}))
 }
 
 /// `cinematic.point.set` on the shown package cinematic's point (`index`

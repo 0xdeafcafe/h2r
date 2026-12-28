@@ -212,6 +212,11 @@ impl Chain {
             .collect()
     }
 
+    /// The names of the bones the model's own graph moves.
+    pub(crate) fn bones(&self) -> &[Option<String>] {
+        &self.graphs[0].node_names
+    }
+
     /// The entry named `name`.
     pub fn find(&self, name: &str) -> Option<usize> {
         self.animations.iter().position(|a| a.name == name)

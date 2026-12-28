@@ -584,6 +584,13 @@ impl Player {
             let (time, weight) = (f.content(t), f.weight(t));
             match &f.clip.what {
                 What::Body(body) => {
+                    // The last to start says whose frame they are in.
+                    (acting.position, acting.yaw) = match body {
+                        Body::Animation {
+                            anchor: Some(a), ..
+                        } => (a.position, a.yaw),
+                        _ => (position, yaw),
+                    };
                     acting.body.push(Posed {
                         clip: f.clip.id,
                         body: body.clone(),

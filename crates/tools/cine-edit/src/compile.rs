@@ -1061,25 +1061,39 @@ impl Writer<'_> {
                 graph,
                 animation,
                 looped,
+                anchor,
             } => {
                 let (graph, animation) = (quoted(graph), quoted(animation));
                 for (a, b) in standing {
                     let blend = a == from && f.clip.fade_in.ticks > 0;
                     let frame = tick(f.content(f64::from(a).max(f.start)));
-                    let call = match (*looped, frame) {
-                        (true, _) => {
+                    let call = match (anchor, *looped, frame) {
+                        (Some(a), ..) => {
+                            let again = if *looped { "_loop" } else { "" };
+                            format!(
+                                "(custom_animation_relative{again} {who} {graph} {animation} {blend} {})",
+                                a.object
+                            )
+                        }
+                        (None, true, _) => {
                             format!("(custom_animation_loop {who} {graph} {animation} {blend})")
                         }
-                        (false, 0) => {
+                        (None, false, 0) => {
                             format!("(custom_animation {who} {graph} {animation} {blend})")
                         }
-                        (false, _) => format!(
+                        (None, false, _) => format!(
                             "(unit_custom_animation_at_frame {who} {graph} {animation} {blend} {frame})"
                         ),
                     };
                     self.call(a, Turn::Start, call);
                     if *looped && frame > 0 {
                         self.limit(&f.clip, false, "a looped animation starts at its start");
+                    } else if anchor.is_some() && frame > 0 {
+                        self.limit(
+                            &f.clip,
+                            false,
+                            "an animation played from an object starts at its start",
+                        );
                     }
                     let fades = b == to && f.clip.fade_out.ticks > 0;
                     if blend || fades {

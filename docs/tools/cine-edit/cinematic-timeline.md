@@ -72,6 +72,7 @@ showed.
 | After its last clip the camera stays, an actor stands where it walked to, and the hour holds | `Kind::stays` |
 | A shake is noise made from the time and a seed | `shake::noise` |
 | Script calls aren't part of the picture. `Player::events(from, to)` gives the ones playing passes | `Player::events` |
+| An animation with an `anchor` has its actor in the frame of that object of the level while it plays, as the game's own scenes have | `Player::acting` |
 | Angles use `libm`, and the rest adds, multiplies, divides and takes square roots, so a browser and a Mac agree | `play::angles` |
 
 ## Edits
@@ -169,7 +170,7 @@ weapons the build placed (`ending::undoing`).
 | Track | What the game does today | What it can't do yet |
 |---|---|---|
 | Camera | shots, moves, field of view, depth of field | it eases each 5-tick step, so a fast path is less even than the editor's |
-| Body | animations, loops, a start part way in, recordings | another speed, a set blend time, a recording from part way in |
+| Body | animations, loops, a start part way in, recordings, an animation played from an object (`custom_animation_relative`) | another speed, a set blend time, a recording or an animation played from an object from part way in |
 | Movement | along the path, doing what the Body track plays | fit the feet to the speed. With nothing on the Body track the actor is only put at the start and then at the end |
 | Face | an expression, and the mouth's shapes over the animation the Body track plays ([mouth keys](mouth-keys.md)) | move a mouth while no animation plays under it, or over one longer than an animation can be. The mouth a line's sound has is left out under it |
 | Weapon | a weapon of the map in the right hand, for as long as the clip | fire or reload it. Empty hands: whoever has a weapon of its own in the map keeps it |
