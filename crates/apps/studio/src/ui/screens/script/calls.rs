@@ -73,16 +73,8 @@ impl Edge {
         }
     }
 
-    /// The normal selection action records the navigation in Back. Seed
-    /// the editor selection as well, including for a caller not yet open.
-    fn occurrence(&self, l: &Loaded, drafts: &mut nav::Drafts) -> Option<Item> {
-        let source = &l.entry(self.source)?.source.source;
-        let draft = drafts.entry(self.from.clone()).or_insert_with(|| nav::Draft::new(source));
-        if draft.text != *source {
-            return None;
-        }
-        draft.select(self.start, self.end);
-        Some(self.source)
+    fn occurrence(&self) -> ScriptAction {
+        ScriptAction::SelectRange { item: self.source, first: self.start, last: self.end }
     }
 }
 
@@ -128,16 +120,19 @@ impl Calls {
             feedback::empty(cx.ui, "script-no-calls", Icon::Script, "No linked scripts or globals", "Properties lists other level references", None, cx.room);
             return;
         }
-        let mut drafts = app.scripts.drafts.borrow_mut();
+        let drafts = app.scripts.drafts.borrow();
         let rows: Vec<_> = self.edges.iter().map(|edge| edge.branch(&drafts)).collect();
         let hit = Area::here(cx.ui, cx.room).draw(cx.ui, |area| self.view.show(cx.ui, area.size(), &e.source.name, self.incoming, &rows, reset)).flatten();
         let target = match hit {
-            Some(Hit::Definition(i)) => Some(self.edges[i].peer),
-            Some(Hit::Occurrence(i)) => self.edges[i].occurrence(l, &mut drafts),
+            Some(Hit::Definition(i)) => Some(ScriptAction::Select(self.edges[i].peer)),
+            // Docked panes draw before the editor, which drops a clean
+            // draft of any definition still in the background. Move the
+            // caret when the selection action runs after both have drawn.
+            Some(Hit::Occurrence(i)) => Some(self.edges[i].occurrence()),
             None => None,
         };
-        if let Some(item) = target {
-            cx.actions.push(Action::Script(ScriptAction::Select(item)));
+        if let Some(action) = target {
+            cx.actions.push(Action::Script(action));
         }
     }
 }
@@ -207,13 +202,14 @@ mod tests {
         let l = app.scripts_loaded().unwrap();
         let mut calls = Calls::default();
         calls.read(l, l.entry(Item::Script(0)).unwrap());
-        let mut drafts = nav::Drafts::default();
         let edge = &calls.edges[0];
         let mut draft = nav::Draft::new(&l.entry(edge.source).unwrap().source.source);
         draft.replace("(script dormant main none)");
-        drafts.insert(edge.from.clone(), draft);
-        assert!(edge.branch(&drafts).stale);
-        assert_eq!(edge.occurrence(l, &mut drafts), None);
-        assert!(drafts[&edge.from].caret.edit.is_none());
+        app.scripts.drafts.borrow_mut().insert(edge.from.clone(), draft);
+        assert!(edge.branch(&app.scripts.drafts.borrow()).stale);
+        let before = app.scripts.selected;
+        app.dispatch(Action::Script(edge.occurrence()));
+        assert_eq!(app.scripts.selected, before);
+        assert!(app.scripts.drafts.borrow()[&edge.from].caret.edit.is_none());
     }
 }
