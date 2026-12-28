@@ -17,7 +17,8 @@ impl Walk<'_> {
         ensure!(self.app.session.is_open(), "no open level");
         self.input(Step::Wait(3))?;
         let first = Cell::new(None);
-        let wait = self.until("World picture and camera", |w| {
+        // A campaign level uploads for over a minute in a debug build.
+        let wait = self.until_for(240, "World picture and camera", |w| {
             let view = &w.app.pairing.level_view;
             let vp = &w.h.studio.viewport;
             let want = w.app.session.camera();
