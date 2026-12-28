@@ -662,7 +662,7 @@ impl Model {
         bar::tools(ui, "model-tools-more", cx.room[0], preview_tools_width(false), |end, _| match end {
             bar::End::Left => {
                 let disabled = crate::ui::kit::touch::disabled::off(ui, off);
-                tabs::named(ui, "model-bench", &MAIN_BENCH_IDS, &MAIN_BENCHES, 0);
+                bar::centred(ui, size::field(), || tabs::named(ui, "model-bench", &MAIN_BENCH_IDS, &MAIN_BENCHES, 0));
                 drop(disabled);
                 bar::gap(ui);
                 bar::word(ui, "Look");
@@ -847,16 +847,16 @@ impl Screen for Model {
                 let alone = f.setup.target.alone();
                 if alone {
                     let on = Bench::PLAIN.iter().position(|b| *b == bench).unwrap_or(0);
-                    if let Some(n) = tabs::switch(ui, "model-bench", &PLAIN, on) {
+                    if let Some(n) = bar::centred(ui, size::field(), || tabs::switch(ui, "model-bench", &PLAIN, on)) {
                         self.go_to(cx.app, Bench::PLAIN[n]);
                     }
                 } else if bench == Bench::Wrap {
-                    if let Some(n) = tabs::switch(ui, "model-bench", &BENCHES, bench as usize) {
+                    if let Some(n) = bar::centred(ui, size::field(), || tabs::switch(ui, "model-bench", &BENCHES, bench as usize)) {
                         self.go_to(cx.app, Bench::ALL[n]);
                     }
                 } else {
                     let on = MAIN_BENCH_VALUES.iter().position(|b| *b == bench).unwrap_or_default();
-                    if let Some(n) = tabs::named(ui, "model-bench", &MAIN_BENCH_IDS, &MAIN_BENCHES, on) {
+                    if let Some(n) = bar::centred(ui, size::field(), || tabs::named(ui, "model-bench", &MAIN_BENCH_IDS, &MAIN_BENCHES, on)) {
                         self.go_to(cx.app, MAIN_BENCH_VALUES[n]);
                     }
                 }

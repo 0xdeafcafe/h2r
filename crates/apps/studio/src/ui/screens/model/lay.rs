@@ -1233,7 +1233,7 @@ impl Lay {
         if let Some(hands) = self.hands {
             if has_room(wear_width + label_width("Model") + tabs::switch_width(ui, &side::MODELS) + bar::gap_width()) {
                 bar::word(ui, "Model");
-                if let Some(n) = tabs::switch(ui, "lay-hands", &side::MODELS, usize::from(!hands)) {
+                if let Some(n) = bar::centred(ui, size::field(), || tabs::switch(ui, "lay-hands", &side::MODELS, usize::from(!hands))) {
                     cx.app.model_view.state.show_hands(n == 0);
                 }
                 bar::gap(ui);
@@ -1248,7 +1248,7 @@ impl Lay {
         }
         if has_room(wear_width) {
             bar::word(ui, "Wearing");
-            wear = tabs::switch(ui, "model-lay-wearing-bar", &wearing, on);
+            wear = bar::centred(ui, size::field(), || tabs::switch(ui, "model-lay-wearing-bar", &wearing, on));
             bar::gap(ui);
         }
         let sheets = &made.sheets;
@@ -1261,7 +1261,7 @@ impl Lay {
             let compare_width = (size::CHECK + space::tab() + ui.calc_text_size(tip.name)[0]).ceil();
             if has_room(label_width("Sheet") + tabs::switch_width(ui, &opts) + compare_width + 2.0 * bar::gap_width() + size::TOOL) {
                 bar::word(ui, "Sheet");
-                sheet = tabs::switch(ui, "model-lay-picture-bar", &opts, on).map(|n| sheets[n].name.clone());
+                sheet = bar::centred(ui, size::field(), || tabs::switch(ui, "model-lay-picture-bar", &opts, on)).map(|n| sheets[n].name.clone());
                 bar::next(ui);
                 let mut compare = self.compares && none.is_none();
                 if bar::centred(ui, size::button(), || button::check(ui, "model-lay-compare-bar", &tip, &mut compare, false, none)) {

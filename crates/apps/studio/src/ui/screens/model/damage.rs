@@ -503,7 +503,7 @@ impl Table {
                 bar::next(ui);
             }
             bar::word(ui, "Show as");
-            if let Some(n) = tabs::switch(ui, "damage-as", &AS, usize::from(self.points)) {
+            if let Some(n) = bar::centred(ui, size::field(), || tabs::switch(ui, "damage-as", &AS, usize::from(self.points))) {
                 self.points = n == 1;
             }
         });
