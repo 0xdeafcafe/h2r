@@ -49,9 +49,11 @@ engines, or all of them.
   label, and can be aimed at and edited. Its field writes are Live in
   the loaded scenario like any other; nothing spawns from it until a
   game of its type.
-- **Which game type a thing is in**, for aiming (`forge::tool::in_game`,
-  given the variant record's engine index, `+0x44`, which the host reads
-  each tick): an item spawner when one of its slots matches the engine
+- **Which game type a thing is in**, for aiming and drawing markers
+  (`forge::tool::in_game`): each tick, `rules::feature::placement_game`
+  supplies the retail index for the equipment matcher's script kind.
+  For a retail engine, it reads the variant record's index. An item spawner
+  is in the game when one of its slots matches the engine
   by the engine's own matcher (`game_types::slot_matches`; King of the
   Hill's index 4 is its code 0); a goal by its flag type, CTF's flag
   spawn and return (0, 1), Assault's bomb spawn and return (2, 3),

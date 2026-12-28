@@ -155,7 +155,7 @@ connection to hold `session.claim`.
 | `sim.bsp.switch` | act | [`sim.bsp.switch`](agent-api-sim.md#the-games-own-functions-teleport-give-spawn) |
 | `sim.bsps` | read | the loaded and active BSP, the scenario's count and a pending switch ([agent-api-sim.md](agent-api-sim.md)) |
 | `sim.*` | read or act | [`sim`](agent-api-sim.md#sim-simulated-players-and-direct-state) |
-| `forge.status`, `forge.things`, `forge.doc`, `forge.log`, `forge.propose`, `forge.input`, `forge.look`, `forge.look.set`, `forge.status.monitors`, `forge.ground`, `forge.ground.build`, `forge.nav`, `forge.waves`, `forge.waves.test`, `forge.pieces` | read or act | [Local Forge session](agent-api-modes.md#local-forge-session) |
+| `forge.status`, `forge.things`, `forge.doc`, `forge.log`, `forge.propose`, `forge.input`, `forge.tool`, `forge.look`, `forge.look.set`, `forge.status.monitors`, `forge.ground`, `forge.ground.build`, `forge.nav`, `forge.waves`, `forge.waves.test`, `forge.pieces` | read or act | [Local Forge session](agent-api-modes.md#local-forge-session) |
 | `forge.capacity`, `forge.probe` | read, act | [Forge probes](agent-api-modes.md#forge-probes) |
 | `firefight.state`, `firefight.kit` | read | [Firefight](agent-api-modes.md#firefight) |
 | `firefight.command` | act | [Firefight](agent-api-modes.md#firefight) |

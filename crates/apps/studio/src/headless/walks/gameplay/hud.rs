@@ -181,6 +181,27 @@ fn hud(name: &'static str, game: usize) -> Result<()> {
             );
             Ok(())
         });
+        w.step("before-and-now", |w| {
+            let (key, item, _) = picked.as_ref().context("No edited HUD piece")?;
+            let original = old_rect.context("No reference rectangle")?;
+            let edited = w.gameplay_rect(item)?;
+            w.click("###sandbox-picture-view-1")?;
+            let before = w.gameplay_rect(item)?;
+            ensure!(
+                (before[0] - original[0]).abs() <= 1.0 && edited[0] > before[0] + 1.0,
+                "Before did not show the original position"
+            );
+            ensure!(
+                Some(offset(w, game, *key)?) == nudged,
+                "Viewing Before changed the edited position"
+            );
+            w.click("###sandbox-picture-view-0")?;
+            ensure!(
+                (w.gameplay_rect(item)?[0] - edited[0]).abs() <= 1.0,
+                "Now did not show the edited position"
+            );
+            Ok(())
+        });
         w.step("save", |w| {
             w.click("###hud-view")?;
             w.click("##hud-design-save")?;
@@ -195,6 +216,43 @@ fn hud(name: &'static str, game: usize) -> Result<()> {
             );
             Ok(())
         });
+        match game {
+            0 => w.step("health-samples", health_samples),
+            2 => w.step("shield-samples", shield_samples),
+            _ => {}
+        }
+        w.step("follow-player", |w| {
+            use agent_proto::live::{Object, Player};
+            use crate::ui::sandbox::playback;
+
+            let manual = w.app.hud.state.clone();
+            let unit = 1;
+            w.app.pairing.shown = Some(live_mirror::Sample {
+                tick: 1,
+                epoch: 1,
+                stale: false,
+                objects: vec![Object { id: unit, shield: 0.43, body: 0.71, ..Default::default() }],
+                players: vec![Player { unit: Some(unit), ..Default::default() }],
+                cameras: vec![],
+            });
+            let tested = (|| {
+                w.input(super::Step::Wait(2))?;
+                w.click("###sandbox-state-follow")?;
+                let first = playback::state(&w.app);
+                ensure!((first.shield, first.body) == (0.43, 0.71), "Follow missed the player");
+                let sample = w.app.pairing.shown.as_mut().context("No paired player sample")?;
+                sample.objects[0].shield = 0.29;
+                w.input(super::Step::Wait(2))?;
+                ensure!(playback::state(&w.app).shield == 0.29, "Follow kept the first value");
+                ensure!(w.app.hud.state == manual, "Follow overwrote the hand-set values");
+                w.click("###sandbox-state-follow")?;
+                ensure!(playback::state(&w.app) == manual, "Follow did not release the preview");
+                Ok(())
+            })();
+            w.app.pairing.shown = None;
+            tested
+        });
+        w.step("paired-game-hud", |w| paired_game_hud(w, game));
         drop(w);
 
         let mut w = run.open()?;
@@ -220,6 +278,119 @@ fn hud(name: &'static str, game: usize) -> Result<()> {
         });
         Ok(())
     })
+}
+
+fn health_samples(w: &mut Walk<'_>) -> Result<()> {
+    use crate::ui::{sandbox::playback, shell::Place};
+
+    let key = w.app.sandbox_design.sessions[0].as_ref().and_then(|session| session.hud())
+        .and_then(|hud| hud.widgets.iter().find(|widget| widget.name == "h1_health_meter"))
+        .context("No Halo health meter")?.key;
+    w.app.frame.panes.edit("sandbox-design").show("behaviour", Place::Foot);
+    w.click(&format!("###bitmap-{}", key.index))?;
+    ensure!(w.app.sandbox_design.pick == Some(key), "The health meter was not picked");
+    let position = offset(w, 0, key)?;
+    for (sample, health) in [1.0, 0.75, 0.5, 0.25].into_iter().enumerate() {
+        w.click(&format!("###sandbox-vital-sample-{sample}"))?;
+        ensure!(playback::state(&w.app).body == health, "Sample did not set the expected health");
+        ensure!(offset(w, 0, key)? == position, "Sample moved the meter");
+    }
+    ensure!(!w.app.sandbox_design.sessions[0].as_ref().is_some_and(|session| session.is_dirty()),
+        "Choosing a health sample did not keep the saved HUD clean");
+    Ok(())
+}
+
+fn shield_samples(w: &mut Walk<'_>) -> Result<()> {
+    use crate::ui::{sandbox::playback, shell::Place};
+
+    let key = w.app.sandbox_design.sessions[2].as_ref().and_then(|session| session.hud())
+        .and_then(|hud| hud.widgets.iter().find(|widget| {
+            widget.key.kind == WidgetKind::Bitmap && widget.inputs().contains(&16)
+                && !widget.inputs().contains(&17)
+        }))
+        .context("No Halo 3 shield meter")?.key;
+    w.app.frame.panes.edit("sandbox-design").show("behaviour", Place::Foot);
+    w.click(&format!("###bitmap-{}", key.index))?;
+    ensure!(w.app.sandbox_design.pick == Some(key), "The shield meter was not picked");
+    let position = offset(w, 2, key)?;
+    for (sample, shield) in [1.0, 0.4, 0.0].into_iter().enumerate() {
+        w.click(&format!("###sandbox-vital-sample-{sample}"))?;
+        ensure!(playback::state(&w.app).shield == shield, "Sample did not set the expected shield");
+        ensure!(offset(w, 2, key)? == position, "Sample moved the meter");
+    }
+    w.click("###sandbox-vital-sample-3")?;
+    ensure!(w.app.sandbox_design.playback.name() == Some("recharge"), "Recharge did not start");
+    w.click("###sandbox-vital-sample-0")?;
+    ensure!(w.app.sandbox_design.playback.name().is_none(), "Full did not stop Recharge");
+    ensure!(!w.app.sandbox_design.sessions[2].as_ref().is_some_and(|session| session.is_dirty()),
+        "Choosing a shield sample did not keep the saved HUD clean");
+    Ok(())
+}
+
+fn paired_game_hud(w: &mut Walk<'_>, index: usize) -> Result<()> {
+    use agent_proto::{Endpoint, method::HUD_INPUTS_SET, sim::SessionKind};
+    use std::{sync::{Arc, Mutex, atomic::{AtomicUsize, Ordering}}, time::Duration};
+    use crate::app::pieces::Show;
+    use crate::ui::sandbox::{game_picture, render};
+
+    let game = crate::play::testing::fake::Game::start(&format!("hud-hold-{index}"), LEVEL, SessionKind::Local);
+    let inputs = Arc::new(Mutex::new(Vec::new()));
+    let recorded = inputs.clone();
+    game.agent.add_method(HUD_INPUTS_SET, agent::Access::Act, move |p| {
+        recorded.lock().unwrap().push(p.clone());
+        Ok(json!({"held": p["inputs"]}))
+    });
+    let draft = w.run.dir.join("held-hud-draft.png");
+    render(&mut w.app, index, &draft).map_err(string_error)?;
+    let (width, height, _) = bitmap_edit::decode_png(&fs::read(draft)?)?;
+    let frame = w.run.dir.join("test-game-hud.png");
+    let grey = [90, 90, 90, 255].repeat(width as usize * height as usize);
+    fs::write(&frame, bitmap_edit::encode_png(width, height, &grey)?)?;
+    let frames = Arc::new(AtomicUsize::new(0));
+    let count = frames.clone();
+    game.agent.add_method("render.capture", agent::Access::Read, move |_| {
+        count.fetch_add(1, Ordering::Relaxed);
+        Ok(json!({"path": frame, "tick": 1}))
+    });
+    let limit = Duration::from_secs(8);
+    w.h.studio.play.play.pair(&mut w.app, Endpoint::Unix(game.path.clone()));
+    let tested = (|| {
+        w.until_for(limit, "the paired game's HUD control", |w| crate::ui::sandbox::hold_off(&w.app).is_none())?;
+        let manual = w.app.hud.state.clone();
+        w.click("###sandbox-state-hold")?;
+        w.until_for(limit, "preview values sent to the game", |_| inputs.lock().unwrap().len() == 1)?;
+        let first = inputs.lock().unwrap()[0]["inputs"].clone();
+        ensure!(first["16"] == json!(manual.input(16).0), "Hold sent a different shield value");
+        ensure!(first["17"] == json!(manual.input(17).0), "Hold sent a different health value");
+        ensure!(w.app.hud.state == manual, "Hold changed the editor's manual state");
+        w.click("###sandbox-state-hold")?;
+        w.until_for(limit, "preview values released", |_| inputs.lock().unwrap().len() == 2)?;
+        ensure!(inputs.lock().unwrap()[1]["inputs"].as_object().is_some_and(|v| {
+            v.values().all(serde_json::Value::is_null)
+        }), "Release did not clear the held inputs");
+
+        w.until_for(limit, "the running paired level", |w| game_picture::off(&w.app).is_none())?;
+        w.click("###sandbox-picture-view-2")?;
+        w.until_for(limit, "the Game picture", |w| game_picture::state(&w.app) != "waiting")?;
+        ensure!(w.app.sandbox_design.picture_view == Show::Game, "Game did not switch the view");
+        let copy = w.run.dir.join("shown-game-hud.png");
+        render(&mut w.app, index, &copy).map_err(string_error)?;
+        ensure!(bitmap_edit::decode_png(&fs::read(copy)?)?.2 == grey, "Game showed a different picture");
+
+        w.click("###sandbox-picture-view-3")?;
+        w.until_for(limit, "the Difference picture", |w| game_picture::state(&w.app) != "waiting")?;
+        ensure!(w.app.sandbox_design.picture_view == Show::Difference, "Difference did not switch the view");
+        let difference = w.run.dir.join("shown-hud-difference.png");
+        render(&mut w.app, index, &difference).map_err(string_error)?;
+        let diff = bitmap_edit::decode_png(&fs::read(difference)?)?.2;
+        ensure!(diff.chunks_exact(4).any(|pixel| pixel[0] > pixel[1]), "Difference marked no changed pixel");
+        ensure!(frames.load(Ordering::Relaxed) == 1, "Game and Difference did not share the capture");
+        w.click("###sandbox-picture-view-0")?;
+        ensure!(w.app.sandbox_design.picture_view == Show::Now, "Now did not restore the local picture");
+        Ok(())
+    })();
+    w.h.studio.play.play.unpair(&mut w.app);
+    tested
 }
 
 #[test]

@@ -60,6 +60,7 @@ fn sandbox_hud_axis() -> Result<()> {
         w.step("open-mixer", |w| {
             open(w)?;
             source(w, "native")?;
+            w.words("screen-sandbox", "No squads");
             picture(w)
         });
         let before = w.last.clone();

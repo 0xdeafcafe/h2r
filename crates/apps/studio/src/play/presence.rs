@@ -695,6 +695,7 @@ impl Play {
     /// The worker issues only these final calls on the original socket before
     /// closing it. Queued edits must never escape an unpair or socket switch.
     pub(super) fn close_presence(&mut self) {
+        let hud = self.sandbox_hold.close();
         let Some(link) = self.link.take() else { return };
         let mut calls = Vec::new();
         if self.has_method(editor::method::MARKS) && self.presence.clear_required {
@@ -714,6 +715,7 @@ impl Play {
                 purpose: Purpose::Indicator,
             });
         }
+        calls.extend(hud);
         self.closing_links.push(link.close_with(calls));
     }
 }

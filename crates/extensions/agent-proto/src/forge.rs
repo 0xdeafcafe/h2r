@@ -12,6 +12,7 @@ pub mod method {
     pub const DOC: &str = "forge.doc";
     pub const LOG: &str = "forge.log";
     pub const INPUT: &str = "forge.input";
+    pub const TOOL: &str = "forge.tool";
     pub const PROPOSE: &str = "forge.propose";
     pub const PROBE: &str = "forge.probe";
     pub const LOOK: &str = "forge.look";
@@ -193,6 +194,22 @@ pub enum InputParams {
         #[serde(default)]
         rotating: bool,
     },
+}
+
+/// One of the monitor's Tools choices.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Tool {
+    Objects,
+    Links,
+    Nav,
+    Ai,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct ToolParams {
+    pub tool: Tool,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

@@ -36,6 +36,8 @@ pub struct ForgeMode {
     pub on: bool,
     /// The level's own history and selection, underneath the Forge preview.
     preview: Option<Box<scenario_edit::TryOut>>,
+    /// The level's dirty flag before showing placements from the variant.
+    level_dirty: bool,
     /// The gizmo drag in progress: the placement and where it started.
     gesture: Option<Gesture>,
     /// The variant's op counts after each finished drag that is shown in
@@ -312,6 +314,14 @@ impl App {
     /// Whether Forge mode is on.
     pub fn forge_mode_on(&self) -> bool {
         self.forge_mode.on
+    }
+
+    pub(crate) fn forge_base_dirty(&self) -> bool {
+        if self.forge_mode_on() {
+            self.forge_mode.level_dirty
+        } else {
+            self.doc_dirty(Doc::Map)
+        }
     }
 
     /// The gate every action passes: in Forge mode a scenario edit is
@@ -837,6 +847,7 @@ impl App {
                 self.forge_variants.open = Some(Open::new(&file, Origin::Store, doc));
             }
         }
+        self.forge_mode.level_dirty = self.doc_dirty(Doc::Map);
         self.forge_mode.preview = Some(Box::new(self.session.try_out().ok_or("Forge mode needs an editable level open")?));
         self.forge_mode.on = true;
         // The variant is shown over the map as it is: every op that adds,

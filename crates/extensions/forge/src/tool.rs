@@ -153,8 +153,8 @@ impl Overlays {
     }
 }
 
-/// Whether `thing` is one the game type with engine index `game` has (the
-/// variant record's `+0x44`: 1 CTF, 2 Slayer, 3 Oddball, 4 King of the Hill,
+/// Whether `thing` is one the game type with retail engine index `game`
+/// has (1 CTF, 2 Slayer, 3 Oddball, 4 King of the Hill,
 /// 7 Juggernaut, 8 Territories, 9 Assault). With no game type known, every
 /// thing is.
 ///

@@ -53,6 +53,10 @@ impl Named {
 /// this machine lacks). `None` on any other index: the engine's own answer
 /// stands.
 pub fn code(m: &dyn GuestMemory, shared: &Shared, named: &Named) -> Option<i32> {
+    kind(m, shared, named).map(Type::item_code)
+}
+
+pub(super) fn kind(m: &dyn GuestMemory, shared: &Shared, named: &Named) -> Option<Type> {
     let engine = m.u32(points::GAME_ENGINE.base).ok().filter(|&e| e != 0)?;
     if !engine_object::on_script_index(m, engine) {
         return None;
@@ -62,13 +66,12 @@ pub fn code(m: &dyn GuestMemory, shared: &Shared, named: &Named) -> Option<i32> 
         let block = super::guest::block(m).ok().flatten()?;
         named.kind(Ext::in_effect(&block).script)
     });
-    Some(kind.unwrap_or(Type::Slayer).item_code())
+    Some(kind.unwrap_or(Type::Slayer))
 }
 
 /// The hook: the matcher's code, before it runs.
 pub fn register(b: &mut hooks::Builder, shared: &Arc<Shared>) {
     let shared = Arc::clone(shared);
-    let named = Named::default();
     b.raw().before(
         &points::ITEM_GAME_TYPE_MATCH,
         "rules: a map's items match the script's kind of game",
@@ -76,7 +79,7 @@ pub fn register(b: &mut hooks::Builder, shared: &Arc<Shared>) {
             let rt = Arc::clone(c.ctx.runtime());
             let code = {
                 let mem = rt.memory();
-                code(&*mem, &shared, &named)
+                code(&*mem, &shared, &shared.item_kind)
             };
             if let Some(code) = code {
                 c.cpu.edx = code as u32;

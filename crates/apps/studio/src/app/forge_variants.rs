@@ -1009,6 +1009,8 @@ pub enum ForgeAction {
     Export(PathBuf),
     /// Ask the own game in Forge for its things again (`forge.things`).
     Refresh,
+    /// Choose a tool in the paired monitor.
+    Tool(agent_proto::forge::Tool),
     /// Start the own game in Forge on the open map, opening with this
     /// document when it is a variant of that map (`game.start {forge}`).
     Play,
@@ -1042,6 +1044,8 @@ pub struct LiveThings {
     /// The game's object pool, `(used, limit)`, as `forge.capacity` last
     /// answered; `None` before the first answer.
     pub pool: Option<(u32, u32)>,
+    /// The latest confirmed tool of the paired monitor.
+    pub tool: Option<agent_proto::forge::Tool>,
 }
 
 impl LiveThings {
@@ -1263,8 +1267,12 @@ impl App {
     /// [`super::Action::Forge`].
     pub(super) fn run_forge(&mut self, action: ForgeAction) {
         use crate::play::pair::Request;
-        // The Live account's steps need no open edit.
+        // The Live account and paired monitor need no open edit.
         match &action {
+            ForgeAction::Tool(tool) => {
+                self.pairing.requests.push(Request::ForgeTool(*tool));
+                return;
+            }
             ForgeAction::Preview => return self.preview_request(),
             ForgeAction::Upload { preview } => return self.forge_upload_start(preview.as_deref()),
             _ => {}
@@ -1376,7 +1384,7 @@ impl App {
             }
             ForgeAction::Refresh => self.pairing.requests.push(Request::ForgeThings),
             ForgeAction::Play => self.pairing.requests.push(Request::StartOwnForge),
-            ForgeAction::Preview | ForgeAction::Upload { .. } => {}
+            ForgeAction::Preview | ForgeAction::Upload { .. } | ForgeAction::Tool(_) => {}
         }
     }
 
@@ -1388,6 +1396,13 @@ impl App {
             .as_deref()
             .and_then(|l| l.own.as_ref())
             .is_some_and(|o| o.forge && o.running)
+    }
+
+    pub(crate) fn forge_tool_off(&self) -> Option<&str> {
+        if !self.forge_game() {
+            return Some("Start this level in Forge to use the monitor's tools");
+        }
+        self.pairing.link.as_ref().and_then(|link| link.forge_tool_off.as_deref())
     }
 
     /// Undo or redo a field edit of the open variant.

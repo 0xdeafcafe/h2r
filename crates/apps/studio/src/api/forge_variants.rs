@@ -9,6 +9,7 @@
 
 use serde_json::{Value, json};
 use studio_proto::{code, method as m};
+use agent_proto::forge::{ToolParams, method::TOOL};
 
 use super::{MethodDef, P, Provider, Reply, def, err};
 use crate::App;
@@ -104,6 +105,14 @@ const BUDGET: MethodDef = def(
     "{}",
     r#"{"on":"boolean","map":"string|null","asset":"string|null","dirty":"boolean","budget":"{ops,max_ops,adds,max_adds,spawns,goals,removed}|null","pool":"{known,used?,limit?}","blocks":"[{block,left,limit,binds}]","hidden":"[{area,reason}]"}"#,
     "{}",
+);
+
+const LIVE_TOOL: MethodDef = def(
+    TOOL,
+    "Choose the monitor's tool in the own game running in Forge. The reply queues the same selection as the Forge Tools pane.",
+    r#"{"tool":"objects|links|nav|ai"}"#,
+    r#"{"queued":"boolean"}"#,
+    r#"{"tool":"links"}"#,
 );
 
 const PICKER: MethodDef = def(
@@ -337,6 +346,15 @@ fn picker(app: &mut App, p: &P) -> Reply {
     Ok(json!({ "open": app.forge_variants.picker }))
 }
 
+fn live_tool(app: &mut App, params: &Value) -> Reply {
+    let p: ToolParams = serde_json::from_value(params.clone()).map_err(|e| err(code::INVALID_PARAMS, e.to_string()))?;
+    if let Some(why) = app.forge_tool_off() {
+        return Err(err(code::REFUSED, why));
+    }
+    run(app, Action::Forge(ForgeAction::Tool(p.tool)))?;
+    Ok(json!({ "queued": true }))
+}
+
 fn export(app: &mut App, p: &P) -> Reply {
     open_asset(app)?;
     let path = app
@@ -381,7 +399,7 @@ fn items(app: &mut App, p: &P) -> Reply {
 
 impl Provider for ForgeVariants {
     fn methods(&self) -> Vec<MethodDef> {
-        vec![LIST, READ, SET, SAVE, PLACE, MOVE, ROTATE, DELETE, MODE, BUDGET, PICKER, EXPORT, ITEMS, PALETTE, PREFAB_PLACE, PREFAB_SAVE]
+        vec![LIST, READ, SET, SAVE, PLACE, MOVE, ROTATE, DELETE, MODE, BUDGET, LIVE_TOOL, PICKER, EXPORT, ITEMS, PALETTE, PREFAB_PLACE, PREFAB_SAVE]
     }
 
     fn call(&mut self, app: &mut App, method: &str, params: &Value) -> Option<Reply> {
@@ -397,6 +415,7 @@ impl Provider for ForgeVariants {
             m::FORGE_VARIANT_ROTATE => Some(rotate(app, &p)),
             m::FORGE_MODE => Some(mode(app, &p)),
             m::FORGE_BUDGET => Some(Ok(app.forge_budget_json())),
+            TOOL => Some(live_tool(app, params)),
             m::FORGE_VARIANT_PICKER => Some(picker(app, &p)),
             m::FORGE_EXPORT => Some(export(app, &p)),
             m::FORGE_PALETTE => Some(palette(app, &p)),
