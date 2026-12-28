@@ -23,14 +23,14 @@ fn words_give_a_level_its_weather_in_one_step_and_undo_takes_it_all_back() {
     let (_t, mut app) = open("weather-words");
     let (sky, fog) = (app.level_sky().cloned(), app.session.fog().cloned());
     let done = app.weather_words("raining at dusk").unwrap();
-    assert_eq!(done.is, "Rain, 18:50");
-    assert_eq!(app.weather_said().as_deref(), Some("Rain, 18:50"));
+    assert_eq!(done.is, "Rain, 18:10");
+    assert_eq!(app.weather_said().as_deref(), Some("Rain, 18:10"));
     assert_ne!(app.session.fog().cloned(), fog, "a level of the disc has its air in its fog");
     assert!(app.environment_undo_redo(true));
     assert_eq!((app.level_sky().cloned(), app.session.fog().cloned()), (sky, fog));
     assert!(!app.environment_undo_redo(true), "it was the one step");
     assert!(app.environment_undo_redo(false));
-    assert_eq!(app.weather_said().as_deref(), Some("Rain, 18:50"));
+    assert_eq!(app.weather_said().as_deref(), Some("Rain, 18:10"));
 }
 
 #[test]

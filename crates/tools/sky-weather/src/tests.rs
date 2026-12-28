@@ -167,7 +167,21 @@ fn a_clock_that_runs_goes_on_from_the_hour() {
     let to = change(&was, &pick, HOUR, &[]).expect("dusk");
     assert_eq!(to.rows, [Row::Hour]);
     let Clock::Runs { from, minutes } = to.sky.day.clock else { panic!("it runs") };
-    assert!((from - 18.833).abs() < 0.01 && minutes == 24.0);
+    assert!((from - 18.167).abs() < 0.01 && minutes == 24.0);
+}
+
+#[test]
+fn a_level_can_still_be_seen_at_dusk() {
+    let pick = Pick { weather: Some(Weather::Rain), hour: Some(When::Dusk), ..Pick::default() };
+    let dusk = change(&Sky::default(), &pick, HOUR, &[]).expect("rain at dusk").sky;
+    let above = |hour: f32| {
+        let light = dusk.drawn(hour, 0.0, sky_edit::Pictures::default()).expect("it draws").light();
+        light.above.iter().sum::<f32>()
+    };
+    let hour = dusk.day.hour(0.0);
+    assert!(dusk.day.sun(hour)[2] < 0.0, "the sun is gone");
+    assert!(above(hour) > 0.15 * above(12.0) && above(hour) < 0.6 * above(12.0), "{} of {}", above(hour), above(12.0));
+    assert!(above(hour + 1.0) < 0.1 * above(hour), "an hour on it is night");
 }
 
 #[test]

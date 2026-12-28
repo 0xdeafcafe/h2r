@@ -194,7 +194,7 @@ fn a_weather_is_one_call_and_one_step() {
     let t = Temp::new("level-sky-weather");
     let mut app = app(&t);
     let rain = call(&mut api, &mut app, m::LEVEL_SKY_WEATHER, json!({"words": "raining at dusk"}));
-    assert_eq!((&rain["is"], &rain["weather"]), (&json!("Rain, 18:50"), &json!("rain")));
+    assert_eq!((&rain["is"], &rain["weather"]), (&json!("Rain, 18:10"), &json!("rain")));
     let kept = starter_map::sky::read(&sources(&t)).unwrap().expect("it is in the package");
     assert_eq!(Some(&kept), app.level_sky());
 
@@ -203,9 +203,9 @@ fn a_weather_is_one_call_and_one_step() {
     assert_eq!((&storm["weather"], &storm["locked"]), (&json!("storm"), &json!(["wind"])));
     let rows = storm["rows"].as_array().unwrap();
     assert!(rows.contains(&json!("lightning")) && !rows.contains(&json!("wind")), "{rows:?}");
-    assert_eq!(call(&mut api, &mut app, m::LEVEL_SKY_STATE, json!({}))["before"], json!("Rain, 18:50"));
+    assert_eq!(call(&mut api, &mut app, m::LEVEL_SKY_STATE, json!({}))["before"], json!("Rain, 18:10"));
     call(&mut api, &mut app, m::LEVEL_SKY_UNDO, json!({}));
-    assert_eq!(app.weather_said().as_deref(), Some("Rain, 18:50"));
+    assert_eq!(app.weather_said().as_deref(), Some("Rain, 18:10"));
 
     for bad in [json!({}), json!({"words": "elephants"}), json!({"weather": "soup"}), json!({"weather": "rain", "amount": 2}), json!({"locked": ["roof"]}), json!({"words": "rain", "hour": 3})] {
         assert_eq!(code_of(api.call(&mut app, m::LEVEL_SKY_WEATHER, bad.clone())), code::INVALID_PARAMS, "{bad}");
