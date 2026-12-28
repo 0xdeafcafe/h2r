@@ -179,8 +179,8 @@ impl References {
         let first = usize::from(original.is_some());
         let cells = first + count;
         let more = Button::new("maker-picture-more", "More like this", "Add this finish to the references for the next Make")
-            .big().wide(ui).key(Bound::Panel(MORE));
-        let buttons = more.measured_width(ui);
+            .wide(ui).key(Bound::Panel(MORE));
+        let buttons = more.natural(ui).max(size::DIALOG_BUTTON[0]);
         let show_more = count > 0 && !kept;
         let gap = space::LEVEL_CARD_GAP;
         let request = buttons + (size::AI_RESULT[0] + gap) * cells as f32;
