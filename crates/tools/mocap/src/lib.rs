@@ -4,6 +4,10 @@ use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 
+mod motion;
+mod rig;
+pub use motion::{Live, solve};
+
 pub const FPS: u32 = 30;
 pub const TAKE_FORMAT: u32 = 1;
 pub const JOINTS: usize = 17;
@@ -152,7 +156,7 @@ pub struct Clean {
     pub keep_snap: bool,
     /// None detects contacts. Some uses the edited list, including an empty one.
     pub plants: Option<Vec<Plant>>,
-    /// Source timestamps in seconds, inclusive.
+    /// Source time in seconds, inclusive at the start and exclusive at the end.
     pub trim_start: Option<f64>,
     pub trim_end: Option<f64>,
     pub looping: bool,
@@ -205,15 +209,6 @@ pub struct Map {
     pub missing: Vec<Part>,
 }
 
-impl Map {
-    pub fn guess(_skeleton: &Skeleton) -> Self {
-        Self {
-            bones: BTreeMap::new(),
-            missing: Joint::ALL.to_vec(),
-        }
-    }
-}
-
 #[derive(Clone, Debug, PartialEq)]
 pub struct Guess {
     pub part: Part,
@@ -237,35 +232,5 @@ pub struct Pose {
     pub rotations: Vec<Quat>,
 }
 
-pub fn solve(take: &Take, _clean: &Clean, _skeleton: &Skeleton, _map: &Map) -> Solved {
-    Solved {
-        name: take.name.clone(),
-        fps: FPS,
-        root: Vec::new(),
-        rotations: Vec::new(),
-        guesses: Vec::new(),
-        plants: Vec::new(),
-    }
-}
-
-pub struct Live {
-    skeleton: Skeleton,
-}
-
-impl Live {
-    pub fn new(skeleton: Skeleton, _map: Map) -> Self {
-        Self { skeleton }
-    }
-
-    pub fn step(&mut self, frame: &Frame) -> Pose {
-        Pose {
-            root: frame.root,
-            rotations: self
-                .skeleton
-                .bones
-                .iter()
-                .map(|bone| bone.rotation)
-                .collect(),
-        }
-    }
-}
+#[cfg(test)]
+mod tests;

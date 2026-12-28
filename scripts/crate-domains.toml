@@ -238,4 +238,4 @@ until = "game-render loads and draws Halo 3's looks, probes, lights and object p
 [[exception]]
 from = "body-camera"
 to = "mocap"
-until = "the native camera emits the portable mocap frame directly so camera and video users share a single frame layout"
+until = "the portable frame contract can move to formats without changing the public mocap API"

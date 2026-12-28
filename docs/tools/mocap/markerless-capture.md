@@ -36,7 +36,7 @@ Pictures stay in memory. The package take contains only the source description, 
 | Map | `Map::guess` matches normalised Halo node names, including `bip01` spellings. `Map::set` edits the assignments and missing list. |
 | Smooth | Separate body, arm and head cutoffs with forward and backward passes. Keep the snap increases the cutoff during quick movement. |
 | Foot plants | Low, slow ankles enter contact with separate release thresholds. Edited contacts supply source times, hold and ease; an empty edited list disables holds. |
-| Trim and loop | Trim bounds use source time. Join blends the tail into the first pose. Stay on the spot keeps root travel vertical. |
+| Trim and loop | Trim starts at its first source time and stops before its end time. Join blends the tail into the first pose. Stay on the spot keeps root travel vertical. |
 | Hands and limits | Hand settings pose mapped finger descendants from rest. Limb limits constrain flexion, and the arm clearance setting redirects wrists crossing the torso. |
 
 `crates/tools/mocap/src/rig.rs` fits rotations from directions and bend planes with fixed local translations. Reverse-bent knees use the rig's own flexion side; an interstitial leg node retains its rest transform. Held feet use analytic two-bone IK and pelvis correction. Missing measurements interpolate between available samples and appear in `Solved::guesses` as source-time intervals.

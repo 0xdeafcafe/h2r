@@ -186,3 +186,69 @@ fn constant_overlay_and_replacement_channels_use_the_animated_stream() {
         assert_eq!(clip.sample_frame(3).unwrap(), doc.sample(3.0));
     }
 }
+
+#[test]
+fn captured_pose_round_trips_as_a_base_jmad_clip() {
+    let rest = [0.0, 0.0, 0.0, 1.0];
+    let turn = [0.0, 0.0, 0.6, 0.8];
+    let skeleton = mocap::Skeleton {
+        bones: vec![
+            mocap::Bone {
+                name: "pelvis".into(),
+                parent: Some(1),
+                rotation: rest,
+                translation: [0.0, 0.5, 0.0],
+            },
+            mocap::Bone {
+                name: "frame".into(),
+                parent: None,
+                rotation: rest,
+                translation: [1.0, 0.0, 0.0],
+            },
+            mocap::Bone {
+                name: String::new(),
+                parent: Some(0),
+                rotation: rest,
+                translation: [0.0, 0.0, 0.5],
+            },
+        ],
+    };
+    let solved = mocap::Solved {
+        name: "step".into(),
+        fps: mocap::FPS,
+        root: vec![[0.0; 3], [0.25, 0.0, 0.0]],
+        rotations: vec![vec![rest; 3], vec![turn, rest, rest]],
+        guesses: Vec::new(),
+        plants: Vec::new(),
+    };
+
+    let doc = crate::to_clip(&solved, &skeleton).unwrap();
+    assert_eq!(doc.name(), "step");
+    assert_eq!(doc.nodes()[0].parent, 1);
+    assert_eq!(doc.nodes()[2].name, None);
+    assert!(!doc.can_undo());
+    let source = Source::from_doc(
+        "invented".to_owned(),
+        Operation::Add {
+            mode: "any".into(),
+            class: "any".into(),
+            weapon_type: "any".into(),
+            action: "step".into(),
+            kind: ClipKind::Base,
+        },
+        &doc,
+    );
+    let yaml = source.to_yaml().unwrap();
+    let doc = Source::parse(yaml.as_bytes()).unwrap().doc().unwrap();
+    let clip = decode(&doc, ClipKind::Base, encode(&doc, ClipKind::Base).unwrap());
+    assert_eq!(
+        clip.sample_frame(0).unwrap().nodes[1].translation,
+        [1.0, 0.0, 0.0]
+    );
+    let pose = clip.sample_frame(1).unwrap();
+    assert_eq!(pose.nodes[0].translation, [0.0, 0.5, 0.0]);
+    assert_eq!(pose.nodes[1].translation, [1.25, 0.0, 0.0]);
+    assert_eq!(pose.nodes[2].translation, [0.0, 0.0, 0.5]);
+    assert!(pose.nodes.iter().all(|n| n.has_rotation && n.has_translation));
+    assert!(distance(Kind::Rotation, pose.nodes[0].rotation, turn) < 0.0001);
+}

@@ -40,7 +40,19 @@ workspace_library(
     version = "0.1.0",
     deps = [
         "//crates/tools/mocap:mocap",
-    ],
+    ] + select({
+        "config//os:macos": [
+            "//build/third-party/rust:block2",
+            "//build/third-party/rust:dispatch2",
+            "//build/third-party/rust:libc",
+            "//build/third-party/rust:objc2",
+            "//build/third-party/rust:objc2-core-foundation",
+            "//build/third-party/rust:objc2-core-media",
+            "//build/third-party/rust:objc2-core-video",
+            "//build/third-party/rust:objc2-foundation",
+        ],
+        "DEFAULT": [],
+    }),
 )
 
 workspace_test(
@@ -55,5 +67,17 @@ workspace_test(
     version = "0.1.0",
     deps = [
         "//crates/tools/mocap:mocap",
-    ],
+    ] + select({
+        "config//os:macos": [
+            "//build/third-party/rust:block2",
+            "//build/third-party/rust:dispatch2",
+            "//build/third-party/rust:libc",
+            "//build/third-party/rust:objc2",
+            "//build/third-party/rust:objc2-core-foundation",
+            "//build/third-party/rust:objc2-core-media",
+            "//build/third-party/rust:objc2-core-video",
+            "//build/third-party/rust:objc2-foundation",
+        ],
+        "DEFAULT": [],
+    }),
 )
