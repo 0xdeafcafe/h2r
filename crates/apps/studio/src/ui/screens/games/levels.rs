@@ -35,8 +35,6 @@ pub(super) const BACK: (&str, &str) = ("Put it back", "Lists it again as it was.
 pub(super) const SHOWN: &str = "It is open. Open another level first";
 pub(super) const SHUT: &str = "It opens once it is converted";
 const KEPT: &str = "The ones you had stay open while the new ones are made";
-/// The room there is for it beside the switch.
-const KEPT_ROOM: f32 = size::DIALOG_WIDE;
 
 #[derive(Default)]
 pub(super) struct Levels {
@@ -248,7 +246,7 @@ impl Games {
         let count = |g: Option<Group>| row.levels.iter().filter(|l| g.is_none_or(|g| l.group == g)).count();
         let some: Vec<usize> = (0..GROUPS.len()).filter(|n| count(GROUPS[*n].0) > 0).collect();
         let making = matches!(row.state, State::Converting(_)) && row.open() > 0;
-        let note = if bar.width() <= KEPT_ROOM {
+        let note = if bar.width() <= size::LEVEL_NOTE {
             ""
         } else if making {
             KEPT

@@ -102,7 +102,7 @@ impl Screen for Games {
                 self.list(cx, column);
                 self.maps.draw(ui, cx.app, column, focused);
             } else {
-                column.band(size::SCREEN_STRIP[1], |area| feedback::empty(ui, "games-none", Icon::Disc, "No disc is open",
+                column.band(size::BROWSER_EMPTY, |area| feedback::empty(ui, "games-none", Icon::Disc, "No disc is open",
                     "Choose Open a disc or Open a folder above, or drop it here.", None, area.size()));
                 self.list(cx, column);
             }

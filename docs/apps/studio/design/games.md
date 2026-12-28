@@ -29,9 +29,9 @@ levels and the folders that hold them.
 
 | Size | Points |
 |---|---|
-| A game | 20, with the location beside the name when it fits and the full path in the tooltip |
+| A game | 36 in the full table and 40 in the compact list, with the location below the name and the full path in the tooltip |
 | A group's heading | 24 |
-| Levels pane | 312 including the title, tools, two rows of cards with wrapped names and bottom tabs |
+| Levels pane | 238 for the two-row shelf, with room for wrapped names |
 | A level's picture | 50 high |
 | Details | the kit's right pane |
 

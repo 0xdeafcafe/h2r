@@ -368,7 +368,7 @@ impl Games {
                 fact(ui, "games-level-file", "Map file", "What the game calls it", &level.file);
                 if let Some(picture) = levels::picture(cx, row, level) {
                     let shot = Shot { id: "games-level-picture", tip: Tip::new(&title, "Opens it"), note: "", picture: Some(picture), icon: Icon::Level, off: None };
-                    if shot.alone(ui, [size::DIALOG_PREVIEW, size::LIST_SIDE_MIN]).clicked {
+                    if shot.alone(ui, size::LEVEL_DETAILS).clicked {
                         ask = Some(Ask::Open(row.id.clone(), Some(level.stem.clone())));
                     }
                 }
