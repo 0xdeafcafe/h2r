@@ -57,6 +57,8 @@ pub struct GameSetup {
 pub enum SetupAction {
     Skulls(SkullsEdit),
     Campaign(CampaignEdit),
+    /// Start a separate copy of the current set.
+    DuplicateSkulls,
     /// Open a skull set or a campaign saved in a package.
     OpenSkulls { package: String, path: String },
     OpenCampaign { package: String, path: String },
@@ -97,6 +99,7 @@ impl App {
         let done = match action {
             SetupAction::Skulls(SkullsEdit::New) => self.skulls_replace(Replace::New),
             SetupAction::Campaign(CampaignEdit::New) => self.campaign_replace(Replace::New),
+            SetupAction::DuplicateSkulls => self.skulls_replace(Replace::DuplicateSkulls),
             SetupAction::Skulls(edit) => self.game_setup.skulls.apply(edit),
             SetupAction::Campaign(edit) => self.game_setup.campaign.apply(edit),
             SetupAction::OpenSkulls { package, path } => self.skulls_replace(Replace::Open { package, path }),

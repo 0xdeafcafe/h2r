@@ -286,3 +286,55 @@ impl MatchView {
         Some(texture.texture_id())
     }
 }
+
+impl App {
+    pub(crate) fn show_mission_level(&mut self, map: &str, actions: &mut Vec<Action>) {
+        use crate::app::level_catalog::What;
+        let action = self.level_catalog("").tabs.into_iter().filter(|t| t.key == "halo2")
+            .flat_map(|t| t.groups).flat_map(|g| g.entries)
+            .find_map(|e| match e.what {
+                What::Open(open) if e.stem.eq_ignore_ascii_case(map) => Some(open.action()),
+                _ => None,
+            });
+        if let Some(action) = action {
+            actions.push(action);
+        } else {
+            self.info("The level is no longer available. Open its disc to try again.");
+        }
+    }
+}
+
+impl App {
+    pub(crate) fn skull_tint(tier: content::skull_about::SkullTier) -> [f32; 3] {
+        match tier {
+            content::skull_about::SkullTier::Gold => boot::skulls_model::GOLD_BONE,
+            content::skull_about::SkullTier::Silver => boot::skulls_model::SILVER_BONE,
+        }
+    }
+
+    /// Ask the game's skull loader for its campaign model from the editor's
+    /// disc. Opening the files belongs to the art worker, never the frame.
+    pub(crate) fn read_skull(&self) -> Result<impl FnOnce() -> Result<crate::ui::kit::skull_art::Model, String> + Send + 'static, String> {
+        let sources = self.halo2_sources();
+        let fallback = if sources.is_empty() { self.whole_disc() } else { None };
+        Ok(move || {
+            use crate::ui::kit::skull_art::Model;
+            let source = sources.iter().filter_map(|path| {
+                let root = crate::app::halo2_disc::shared(path).unwrap_or_else(|| path.clone());
+                editor_core::MapSource::open(&root).ok()
+            }).find(|s| s.map_names().iter().any(|name| boot::skulls_model::gpu::MAPS.iter().any(|m| name.eq_ignore_ascii_case(m))))
+                .or(fallback).ok_or("No campaign disc")?;
+            let model = boot::skulls_model::gpu::load_with(&|name| {
+                let (path, region) = source.location(name).map_err(|why| why.to_string())?;
+                let reader: Box<dyn map::MapReader> = Box::new(std::io::BufReader::new(hostfs::File::open(path)?));
+                let map = match region {
+                    Some((offset, len)) => map::Map::from_region(reader, offset, len)?,
+                    None => map::Map::from_reader(reader)?,
+                };
+                let files = level_read::looks::files(&source, name).map_err(|why| why.to_string())?;
+                Ok((map, files))
+            })?;
+            Ok(Model { mesh: model.mesh, bases: model.bases })
+        })
+    }
+}

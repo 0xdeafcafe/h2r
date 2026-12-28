@@ -68,6 +68,7 @@ pub enum Context {
     Playlists,
     /// The Campaigns page: the missions of the open campaign.
     Campaigns,
+    Skulls,
     /// The Voice screen: its lines and its steps.
     Voice,
     /// The Clip screen: a clip's bones and its timeline.
@@ -94,7 +95,7 @@ pub enum Context {
 
 impl Context {
     /// The cheat sheet's order.
-    pub const ALL: [Context; 34] = [
+    pub const ALL: [Context; 35] = [
         Context::Global,
         Context::Home,
         Context::Guide,
@@ -119,6 +120,7 @@ impl Context {
         Context::Film,
         Context::Playlists,
         Context::Campaigns,
+        Context::Skulls,
         Context::Voice,
         Context::Clip,
         Context::Lips,
@@ -156,6 +158,7 @@ impl Context {
             | Context::Film
             | Context::Playlists
             | Context::Campaigns
+            | Context::Skulls
             | Context::Voice
             | Context::Clip
             | Context::Lips
@@ -216,6 +219,7 @@ impl Context {
             Context::Film => "film",
             Context::Playlists => "playlists",
             Context::Campaigns => "campaigns",
+            Context::Skulls => "skulls",
             Context::Voice => "voice",
             Context::Clip => "clip",
             Context::Lips => "lips",
@@ -256,6 +260,7 @@ impl Context {
             Context::Film => "Film",
             Context::Playlists => "Playlists",
             Context::Campaigns => "Campaigns",
+            Context::Skulls => "Skulls",
             Context::Voice => "Voice",
             Context::Clip => "Clip",
             Context::Lips => "Lips",
@@ -949,6 +954,14 @@ pub const TABLE: &[Shortcut] = &[
     typed(panel(key("Enter"), X::Assistant, "Send what is written")),
     typed(panel(shift("Enter"), X::Assistant, "A new line in the box")),
     typed(panel(cmd("."), X::Assistant, "Stop the answer")),
+    panel(key("Space"), X::Skulls, "Add or remove the picked skull"),
+    panel(key("Enter"), X::Skulls, "Pick a skull or open a saved set"),
+    panel(cmd("D"), X::Skulls, "Duplicate the skull set"),
+    panel(key("N"), X::Skulls, "Start an empty skull set"),
+    panel(key("Left"), X::Skulls, "Previous skull"),
+    panel(key("Right"), X::Skulls, "Next skull"),
+    panel(key("Up"), X::Skulls, "Skull above"),
+    panel(key("Down"), X::Skulls, "Skull below"),
     // The Campaigns page (`ui::screens::setup::campaign`).
     panel(key("N"), X::Campaigns, "Add a mission"),
     panel(alt("Up"), X::Campaigns, "Move the mission up"),

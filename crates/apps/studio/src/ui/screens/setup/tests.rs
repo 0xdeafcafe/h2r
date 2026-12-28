@@ -182,3 +182,25 @@ fn a_level_is_found_by_its_name_its_map_or_its_game() {
     }
     assert!(!missions::has(&level, "halo 2"));
 }
+
+#[test]
+fn the_skull_filter_shows_membership_and_duplicate_is_reversible() {
+    page("skulls", |h, app| {
+        let old = app.game_setup.skulls.set.name.clone();
+        press(h, app, "tools-skulls>##skulls-copy");
+        assert_ne!(app.game_setup.skulls.set.name, old);
+        assert!(app.game_setup.skulls.step(true));
+        assert_eq!(app.game_setup.skulls.set.name, old);
+        h.frames(app, 3).unwrap();
+        press(h, app, "screen-skulls>##skull-card-blind-has");
+        press(h, app, "tools-skulls>###skull-filter-1");
+        assert!(h.scene.find("screen-skulls>###skull-card-blind").is_ok());
+        assert!(h.scene.find("screen-skulls>###skull-card-envy").is_err());
+        assert!(app.game_setup.skulls.step(true));
+        h.frames(app, 3).unwrap();
+        assert!(h.scene.find("screen-skulls>###skull-card-blind").is_err());
+        press(h, app, "tools-skulls>###skull-filter-2");
+        assert!(h.scene.find("screen-skulls>###skull-card-low_gravity").is_ok());
+        assert!(h.scene.find("screen-skulls>###skull-card-iron").is_err());
+    });
+}

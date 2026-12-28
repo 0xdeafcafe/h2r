@@ -68,31 +68,27 @@ Game type page, Match
 
 ### Skulls
 
-The page shows a card for each skull, in the engine's order. The fifteen
-retail skulls come from `content::skull_about::ABOUT`, the game's own table. Our six follow from
-index 15 (`content::skull_set::KEYS`).
+The centre shows fifteen Halo 2 skulls and six extras in engine order.
+The model is read from the campaign disc, shaded with the game's silver
+or gold bone and engraved with its own mark from `font::strokes`.
+While the model loads or when there is no disc, the kit engraves the
+same mark on the corresponding painted base from `content/ui/art`.
+The skull's name lights up
+when picked. Full brightness and the tick mean it belongs to the set.
+Click to inspect, then double-click, press Space or use the tick to
+change membership. Search matches names, effects and missions. Filter
+by membership or multiplayer eligibility.
 
-```
-+------------------+--------------------------------------------+----------------------+
-| Skull sets       | New                                        | Properties           |
-|  Floaty        2 | Halo 2's skulls                            | v Skull set  2 skulls|
-|  Winter Storm  1 | [ Anger      [x] ] [ Assassins       [ ] ] |   Name  [Floaty    ] |
-|                  | [ Black Eye  [ ] ] [ Blind           [ ] ] |   Saves to  skulls/..|
-|                  | This game's skulls                         | v Low gravity        |
-|                  | [ Low gravity [x]] [ Fall damage     [ ] ] |   In the set  [x] On |
-|                  |                                            | v Effect             |
-|                  |                                            |   Gravity  [0.30 x]= |
-+------------------+--------------------------------------------+----------------------+
-```
-
-A card has the skull's name, what it does, and at its right the box that
-says whether the set has it (`Card::member`). A press on the box turns the
-skull on or off; a press on the rest of the card picks it, and a double
-press does what the box does. The cards share the width of the page.
+Search the saved rows at the left. Each shows its members in miniature.
+**Duplicate set** (Cmd+D) makes a named copy with the same dials in the
+current edit target. Save, Discard or Cancel resolves a changed set first.
+Undo restores the original file until the copy is saved.
 
 **Properties** has the set (its name and where it saves) and the skull
 picked: its box, what it does, its tier, whether a multiplayer game may
 name it (`live_proto::skulls::MULTIPLAYER`) and the level that stocks it.
+A matching mission in the disc catalogue opens from its picture. The
+difficulty and tier come from `content::skull_about::ABOUT`.
 Our skulls have the effect's dials too, each a number that is dragged or
 typed, with the mark that says it was moved and puts it back. A dial's
 default is the effect's constant (`game_core::skulls_custom`).

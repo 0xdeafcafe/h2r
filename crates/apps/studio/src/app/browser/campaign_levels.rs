@@ -299,3 +299,64 @@ impl MatchView {
         studio.picture.draw(gpu, &app.desk(), app.level, &land, &camera, size)
     }
 }
+
+impl App {
+    pub(crate) fn show_mission_level(&mut self, map: &str, _actions: &mut Vec<super::Action>) {
+        let path = self.campaign_maps().find(|m| stem(m).eq_ignore_ascii_case(map)).map(|m| m.path.clone());
+        if let Some(path) = path {
+            self.start.ask(Ask::Map(path));
+        } else {
+            self.info("The level is no longer available. Open its disc to try again.");
+        }
+    }
+}
+
+impl App {
+    /// The same linear tints as game-core::skulls_model in the desktop loader.
+    pub(crate) fn skull_tint(tier: content::skull_about::SkullTier) -> [f32; 3] {
+        match tier {
+            content::skull_about::SkullTier::Gold => [1.0, 0.85, 0.42],
+            content::skull_about::SkullTier::Silver => [0.82, 0.86, 0.93],
+        }
+    }
+
+    /// The browser reads the campaign weapon through the same demand-paged
+    /// disc as its object viewer. Again retries the read as pages arrive.
+    pub(crate) fn read_skull(&self) -> Got<impl FnOnce() -> Got<crate::ui::kit::skull_art::Model> + 'static> {
+        use crate::ui::kit::skull_art::Model;
+        use native_render::showcase::{Axis, Orientation};
+        use native_render::showcase_gpu::ShowcaseMesh;
+        use scenario_edit::geometry::SHARED_CACHES;
+        use scenario_edit::native_view::preview;
+        let bytes = self.start.bytes.clone().ok_or("No campaign disc")?;
+        let mut campaign: Vec<String> = self.campaign_maps().map(|m| m.file().to_owned()).collect();
+        campaign.sort_by_key(|name| !name.eq_ignore_ascii_case("01b_spacestation.map"));
+        Ok(move || {
+            for file in campaign {
+                let Some(name) = bytes.named(&file) else { continue };
+                let reader = hostfs::portable::File::open(maps_path(name)).map_err(|e| e.to_string())?;
+                let mut map = Map::from_reader(reader).map_err(|e| e.to_string())?;
+                let tags = [r"objects\weapons\multiplayer\ball\head_sp", r"objects\weapons\multiplayer\ball\head"];
+                let Some(id) = tags.iter().find_map(|tag| map.tags().iter()
+                    .find(|t| t.group == map::FourCC(*b"weap") && t.name.as_deref() == Some(*tag)).map(|t| t.id)) else { continue };
+                let mut files = assets::ResourceFiles::new();
+                let shared = SHARED_CACHES.iter().map(|(which, stem)| (*which, format!("{stem}.map")));
+                for (which, path) in std::iter::once((map::ResourceFile::Local, name.to_owned())).chain(shared) {
+                    let Some(path) = bytes.named(&path) else { continue };
+                    let file = hostfs::portable::File::open(maps_path(path)).map_err(|e| e.to_string())?;
+                    let len = file.metadata().map_err(|e| e.to_string())?.len();
+                    files.set_reader(which, file, 0, len);
+                }
+                let ctx = tags::object::Context::read(&mut map).map_err(|e| e.to_string())?;
+                let object = preview::object(&mut map, &ctx, &mut files, id, None)?.model;
+                let mesh = ShowcaseMesh::from_model(&object.model).ok_or("No visible skull model")?;
+                let bases = object.base_materials().filter_map(|id| Some((id, object.base_map(id)?.clone()))).collect();
+                // game-core::skulls_model::gpu::MODEL_ORIENTATION. The browser
+                // has the renderer but does not link the game's native loader.
+                let front = Orientation { forward: Axis::PosY, up: Axis::NegZ, yaw: 37.0, pitch: 41.2, roll: 8.6 };
+                return Ok(Model { mesh: mesh.oriented(&front), bases });
+            }
+            Err("No campaign skull on this disc".to_owned())
+        })
+    }
+}
