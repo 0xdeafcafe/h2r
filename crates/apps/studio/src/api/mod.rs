@@ -1365,7 +1365,7 @@ pub const METHODS: &[MethodDef] = &[
     def(
         m::SHELL_DIALOG,
         "Open (`open` true, the default) or close a dialog by `id` (shell.dialogs lists them), as its menu item and its Cancel do. A tool's id (make, history, clouds, shortcuts) opens or closes its page of the strip, one tab each. Open (scenarios or open-package) accepts a search query and can be drawn by shell.capture. About needs a window. New (new-map) takes a name, kind, starter and replacement choice. map.new runs the build",
-        r#"{"id":"string from shell.dialogs","open?":"boolean (default true)","fields?":"{name?,kind?,starter?,replace?} for new-map, {query?} for command-bar, scenarios or open-package, or {tag:group:path,copy?:boolean,text?:string,count?:boolean} for bring (preview only)"}"#,
+        r#"{"id":"string from shell.dialogs","open?":"boolean (default true)","fields?":"{name?,kind?,starter?,replace?} for new-map, {target?:this|xbox} for export-level (preview only), {query?} for command-bar, scenarios or open-package, or {tag:group:path,copy?:boolean,text?:string,count?:boolean} for bring (preview only)"}"#,
         r#"{"id":"string","open":"boolean","queued":"string"}"#,
         r#"{"id":"new-map","fields":{"name":"Hill","starter":"empty"}}"#,
     ),
