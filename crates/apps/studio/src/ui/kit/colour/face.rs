@@ -223,7 +223,6 @@ pub(super) fn show(ui: &Ui, o: &mut Open, room: Room) {
             body.put(|_| tabs(ui));
         }
         body.put(|width| bars(ui, o, width));
-        body.space(size::FORM_FIELD);
         body.put(|width| code(ui, o, width));
         if o.now != was {
             o.gives_stop();
@@ -561,7 +560,7 @@ impl Bar<'_> {
         let mut to = None;
         let mut paint = Some(paint);
         let parts = [Len::Is(NAME_W), Len::REST, Len::Is(NUMBER_W)];
-        cells(ui, [wide, size::PROPERTY], &parts, space::WORD, |n, cell| match n {
+        cells(ui, [wide, size::PROPERTY], &parts, space::FIELD, |n, cell| match n {
             0 => name_at_right(ui, cell, self.tip.name),
             1 => {
                 if let Some(paint) = paint.take() {

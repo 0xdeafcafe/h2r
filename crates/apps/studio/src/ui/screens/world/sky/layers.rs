@@ -102,7 +102,6 @@ impl List {
         if sky.layers.is_empty() {
             land::say(ui, Level::Info, "Nothing painted is in the sky but its colours");
         }
-        add(cx, sky, &mut asked);
         let picked = cx.app.sky_picked().clone();
         let id = match picked.lead() {
             None => return (asked, done),

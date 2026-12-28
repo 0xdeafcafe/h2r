@@ -68,6 +68,7 @@
 1 ui/screens/world/building/form.rs
 1 ui/screens/world/creatures/behaviour.rs
 4 ui/screens/world/day.rs
+1 ui/screens/world/fog/places.rs
 1 ui/screens/world/fog/starts.rs
 1 ui/screens/world/geometry/looks.rs
 2 ui/screens/world/light/look.rs

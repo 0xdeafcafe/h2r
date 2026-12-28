@@ -140,10 +140,9 @@ impl App {
     }
 
     /// The renderer's picture as it is now, with its pixels.
-    fn colours_still(&mut self) -> Option<Still> {
+    fn colours_still(&mut self, view: View) -> Option<Still> {
         let frame = self.pairing.level_view.picture_mut()?.snapshot(std::time::Instant::now())?;
-        let view = View { camera: frame.camera?, size: [frame.width, frame.height] };
-        if frame.rgba.is_empty() {
+        if frame.camera != Some(view.camera) || [frame.width, frame.height] != view.size || frame.rgba.is_empty() {
             return None;
         }
         let mut rgba = frame.rgba.clone();
@@ -166,20 +165,27 @@ impl App {
         };
         let moved = self.colours.compare.sees(view, now);
         let still = level_rests(self, world);
+        let changed = many::changed();
+        let shows = many::shows();
         match &self.colours.compare.stage {
             Stage::Rests => {
                 let c = &self.colours.compare;
-                if !(c.wants(many::changed(), many::shows()) && c.rested(now) && still) {
-                    if many::shows() != Shows::Now && c.wants(many::changed(), many::shows()) {
+                if !c.wants(changed, shows) {
+                    return;
+                }
+                if !c.rested(now) || !still {
+                    // Finish caching the unedited view even if the user
+                    // leaves Shows on Now before making the first change.
+                    if shows != Shows::Now || still {
                         crate::perf::keep_drawing("before and now");
                     }
                     return;
                 }
-                if !many::changed() {
-                    self.colours.compare.before = self.colours_still();
+                if !changed {
+                    self.colours.compare.before = self.colours_still(view);
                     return;
                 }
-                let Some(shown) = self.colours_still() else { return };
+                let Some(shown) = self.colours_still(view) else { return };
                 self.colours.compare.now = Some(shown);
                 match self.colours_hide() {
                     Ok(Some(hidden)) => self.colours.compare.stage = Stage::AsItWas { since: now, hidden },
@@ -194,7 +200,7 @@ impl App {
                 crate::perf::keep_drawing("before and now");
                 let waited = now.saturating_duration_since(*since);
                 if waited >= SENT && still && !moved {
-                    self.colours.compare.before = self.colours_still();
+                    self.colours.compare.before = self.colours_still(view);
                     // One that cannot be read here will not be next time.
                     if self.colours.compare.before.is_none() {
                         self.colours.compare.gave_up = Some(view);
@@ -232,7 +238,7 @@ impl App {
 
 /// Whether the renderer has drawn every change there is.
 fn level_rests(app: &App, world: u64) -> bool {
-    app.pairing.level_view.rests(world) && !app.colours.pictures.behind()
+    app.pairing.level_view.ready_for_capture(world) && !app.colours.pictures.behind()
 }
 
 #[cfg(test)]

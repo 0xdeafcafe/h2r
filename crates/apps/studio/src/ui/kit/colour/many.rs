@@ -489,7 +489,7 @@ pub(super) fn end(ui: &Ui) {
     let (_, shut) = floating(ui, "colours", &title, &mut at, W, || {
         told = o.keys(ui);
         o.sheet(ui, [W, TALL], &mut |_| Face::default());
-        told = told.take().or(o.changes(ui, [W, changes::FLOATS]));
+        told = told.take().or(o.changes(ui, [W, changes::FLOATS], true));
     });
     AT.set(at);
     o.say();

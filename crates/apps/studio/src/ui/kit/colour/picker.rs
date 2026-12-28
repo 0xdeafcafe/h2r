@@ -350,16 +350,15 @@ fn begin(ui: &Ui, list: &str, on: &Touch, mut o: Open) {
 /// The actual picker still opens via its field.
 pub(super) fn place_capture(pinned: bool, at: Option<[f32; 2]>) {
     DOCKS.set(pinned);
-    if let Some(at) = at {
-        AT.set((at, true));
-    }
+    AT.set((at.unwrap_or_default(), at.is_some()));
 }
 
 /// Puts the window beside the field at `field`, unless its title was dragged.
 fn stand(ui: &Ui, field: [[f32; 2]; 2]) {
     if !AT.get().1 {
         let size = [W + 2.0 * space::edge(), HIGH.get()];
-        AT.set((pane::beside(root().1, field, size, ui.io().display_size()), false));
+        let at = pane::beside(root().1, field, size, ui.io().display_size());
+        AT.set((at, false));
     }
 }
 
@@ -492,13 +491,13 @@ fn window(ui: &Ui, list: &str, id: u32, field: [[f32; 2]; 2]) -> Option<(Open, O
     let mut o = OPEN.with(|o| o.borrow().clone()).filter(|o| o.id == id && !o.docked)?;
     if std::mem::take(&mut o.reopens) {
         ui.open_popup(list);
-        stand(ui, field);
     }
     if !ui.is_popup_open(list) {
         // Closed: the eyedropper has no field to give to.
         OPEN.with(|o| *o.borrow_mut() = None);
         return None;
     }
+    stand(ui, field);
     let (mut at, put) = AT.get();
     let put = pane::moved(ui, "colour", &mut at) || put;
     let at = pane::inside(at, [W + 2.0 * space::edge(), HIGH.get()], ui.io().display_size());

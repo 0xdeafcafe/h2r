@@ -44,9 +44,14 @@ impl Default for Skies {
 }
 
 impl Skies {
-    /// The preset `sky` still is.
+    pub(super) fn count(&self) -> usize {
+        self.all.len()
+    }
+
+    /// The preset the sky still wears.
     pub(super) fn named(&self, sky: &Sky) -> Option<String> {
-        self.all.iter().find(|(_, preset)| preset == sky).map(|(name, _)| titled(name))
+        let selected = selected_preset(&self.all, sky)?;
+        Some(titled(self.all[selected].0))
     }
 
     /// The one that was pressed.
@@ -64,6 +69,7 @@ impl Skies {
 
     fn cards(&mut self, cx: &mut Cx<'_, '_>, now: Option<&Sky>, indices: &[usize], compact: bool) -> Option<&'static str> {
         // A picture has every star and cloud looked at: one per group a frame.
+        let selected = now.and_then(|sky| selected_preset(&self.all, sky));
         let mut drawn = false;
         let mut shown = Vec::new();
         for &i in indices {
@@ -78,24 +84,30 @@ impl Skies {
         }
         if compact {
             let tiles: Vec<_> = shown.iter().zip(indices).map(|((words, id, _), &i)| {
-                let tip = format!("{}. In place of the sky the level has. Undo puts that back", does(self.all[i].0));
-                tile::Thumb::new(id, words, tip)
+                let name = self.all[i].0;
+                let caption = match name {
+                    "golden evening" => "Dusk",
+                    "night under the ring" => "Night",
+                    _ => words,
+                };
+                let tip = format!("{words}. {}. In place of the sky the level has. Undo puts that back", does(name));
+                tile::Thumb::new(id, caption, tip)
             }).collect();
-            let selected = indices.iter().position(|&i| now == Some(&self.all[i].1));
+            let selected = indices.iter().position(|&i| Some(i) == selected);
             let picture = if now.is_some() { size::SKY_HOUR_PICTURE } else { size::SKY_PICTURE };
             let hit = swatch::presets(cx.ui, &tiles, selected, picture, Icon::Sky, |i| shown[i].2);
             return hit.map(|n| self.all[indices[n]].0);
         }
         let cards: Vec<Card<'_>> = shown
             .iter()
-            .zip(indices.iter().map(|&i| &self.all[i]))
-            .map(|((words, id, picture), (name, sky))| Card {
+            .zip(indices)
+            .map(|((words, id, picture), &i)| Card {
                 id,
-                tip: Tip::new(words, does(name)).note("In place of the sky the level has. Undo puts that back"),
+                tip: Tip::new(words, does(self.all[i].0)).note("In place of the sky the level has. Undo puts that back"),
                 note: "",
                 picture: *picture,
                 icon: Icon::Sky,
-                selected: now == Some(sky),
+                selected: selected == Some(i),
                 off: None,
             })
             .collect();
@@ -103,9 +115,23 @@ impl Skies {
     }
 }
 
+fn selected_preset(all: &[(&str, Sky)], sky: &Sky) -> Option<usize> {
+    // Hours, sun dials and additional layers leave the backdrop and the
+    // preset's own layers in place. Only mark an unambiguous match.
+    if let Some(exact) = all.iter().position(|(_, preset)| preset == sky) {
+        return Some(exact);
+    }
+    let mut matching = all.iter().enumerate().filter(|(_, (_, preset))| {
+        preset.horizon == sky.horizon && preset.backdrop == sky.backdrop && preset.turn == sky.turn
+            && preset.layers.iter().all(|layer| sky.layer(&layer.id) == Some(layer))
+    });
+    let (i, _) = matching.next()?;
+    matching.next().is_none().then_some(i)
+}
+
 fn card_groups(all: &[(&str, Sky)], now: Option<&Sky>, count: usize) -> (Vec<usize>, Vec<usize>) {
     let mut first: Vec<_> = (0..all.len().min(count)).collect();
-    if let Some(i) = all.iter().position(|(_, sky)| Some(sky) == now)
+    if let Some(i) = now.and_then(|sky| selected_preset(all, sky))
         && !first.contains(&i)
         && let Some(last) = first.last_mut()
     {
@@ -141,6 +167,16 @@ mod tests {
         assert_eq!(first, [0, 1, last]);
         assert_eq!(first.len() + rest.len(), skies.all.len());
         assert!(!rest.contains(&last));
+    }
+
+    #[test]
+    fn the_dusk_card_stays_picked_when_the_sun_changes() {
+        let skies = Skies::default();
+        let mut sky = sky_edit::presets::named("golden evening").unwrap();
+        sky.sun.strength = 1.85.into();
+        assert_eq!(skies.named(&sky).as_deref(), Some("Golden evening"));
+        sky.backdrop = sky_edit::Backdrop::Plain([0.0; 3].into());
+        assert_eq!(skies.named(&sky), None);
     }
 
     #[test]

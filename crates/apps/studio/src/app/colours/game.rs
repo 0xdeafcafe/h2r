@@ -147,6 +147,7 @@ pub(super) struct Game {
     /// The file they were read from, looked for once.
     file: Option<PathBuf>,
     sets: Vec<Set>,
+    read: bool,
     reading: Option<Reading>,
     failed: Option<String>,
 }
@@ -182,29 +183,47 @@ impl App {
 
     /// The sets of the disc at hand; none until it was read for them.
     pub(crate) fn game_colours(&mut self) -> Vec<Set> {
+        let file = self.game_colours_file();
+        if file != self.colours.game.file {
+            let cached = file.as_deref().and_then(read_file);
+            self.colours.game.read = cached.is_some();
+            self.colours.game.sets = cached.map(|f| f.sets()).unwrap_or_default();
+            self.colours.game.file = file;
+            self.colours.game.failed = None;
+        }
         if let Some(r) = self.colours.game.reading.take_if(|r| r.thread.is_finished()) {
             let ended = r.thread.join().unwrap_or_else(|_| Err("the read stopped short".into()));
-            match ended {
-                Ok((read, problems)) => {
-                    for problem in problems {
-                        self.info(format!("not in the game's colours: {problem}"));
-                    }
-                    self.colours.game.sets = read.sets();
-                    self.colours.game.file = Some(r.file);
-                }
-                Err(why) => {
-                    let why = format!("The disc was not read for its colours: {why}");
-                    self.error(why.clone());
-                    self.colours.game.failed = Some(why);
-                }
+            if self.colours.game.file.as_ref() == Some(&r.file) {
+                self.took_game_colours(ended);
             }
         }
-        let file = self.game_colours_file();
-        if file != self.colours.game.file && file.is_some() {
-            self.colours.game.sets = file.as_deref().and_then(read_file).map(|f| f.sets()).unwrap_or_default();
-            self.colours.game.file = file;
+        if self.colours.game.file.is_some() && !self.colours.game.read
+            && self.colours.game.reading.is_none() && self.colours.game.failed.is_none()
+            && let Err(why) = self.game_colours_read()
+        {
+            self.colours.game.failed = Some(why);
+        }
+        if self.colours.game.reading.is_some() {
+            crate::perf::keep_drawing("disc colours");
         }
         self.colours.game.sets.clone()
+    }
+
+    fn took_game_colours(&mut self, ended: Result<(File, Vec<String>), String>) {
+        match ended {
+            Ok((read, problems)) => {
+                for problem in problems {
+                    self.info(format!("not in the game's colours: {problem}"));
+                }
+                self.colours.game.sets = read.sets();
+                self.colours.game.read = true;
+            }
+            Err(why) => {
+                let why = format!("The disc was not read for its colours: {why}");
+                self.error(why.clone());
+                self.colours.game.failed = Some(why);
+            }
+        }
     }
 
     /// Reads the disc for the sets in the background, unless that is on.

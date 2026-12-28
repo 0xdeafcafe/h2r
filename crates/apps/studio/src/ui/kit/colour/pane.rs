@@ -87,19 +87,23 @@ pub(super) fn floating<T>(ui: &Ui, id: &'static str, words: &str, at: &mut [f32;
 }
 
 /// A window `size` big that belongs to a field at `field` (its top left and
-/// its bottom right) in a window at `root`: at its left with the field level
-/// with its title, at its right with no room there, and under the field when
+/// its bottom right) in a window at `root`: at its left with its body level
+/// with the field, at its right with no room there, and under the field when
 /// there is none at either side.
 pub(super) fn beside(root: [[f32; 2]; 2], field: [[f32; 2]; 2], size: [f32; 2], screen: [f32; 2]) -> [f32; 2] {
     const GAP: f32 = 4.0;
     let ([a, b], [w, h]) = (root, size);
     let (left, right) = (a[0] - GAP - w, b[0] + GAP);
-    let level = field[0][1] - size::PANE_TITLE;
+    let level = (field[0][1] + field[1][1] - h) * 0.5;
     if left >= 0.0 {
         return inside([left, level], size, screen);
     }
     if right + w <= screen[0] {
         return inside([right, level], size, screen);
+    }
+    let field_left = field[0][0] - GAP - w;
+    if field_left >= 0.0 {
+        return inside([field_left, level], size, screen);
     }
     let under = field[1][1] + GAP;
     let y = if under + h <= screen[1] { under } else { field[0][1] - GAP - h };
@@ -126,10 +130,11 @@ mod tests {
     fn a_window_stands_beside_the_pane_its_field_is_in() {
         let size = [336.0, 400.0];
         let right = [[700.0, 50.0], [1000.0, 600.0]];
-        assert_eq!(beside(right, [[760.0, 124.0], [980.0, 144.0]], size, SCREEN), [360.0, 100.0]);
+        assert_eq!(beside(right, [[760.0, 124.0], [980.0, 144.0]], size, SCREEN), [360.0, 0.0]);
         let left = [[0.0, 50.0], [300.0, 600.0]];
-        assert_eq!(beside(left, [[60.0, 124.0], [280.0, 144.0]], size, SCREEN), [304.0, 100.0]);
+        assert_eq!(beside(left, [[60.0, 124.0], [280.0, 144.0]], size, SCREEN), [304.0, 0.0]);
         let all = [[0.0, 0.0], [1000.0, 600.0]];
+        assert_eq!(beside(all, [[760.0, 300.0], [980.0, 320.0]], size, SCREEN), [420.0, 110.0], "beside a field inside the document window");
         assert_eq!(beside(all, [[60.0, 100.0], [280.0, 120.0]], size, SCREEN), [60.0, 124.0], "under the field");
         assert_eq!(beside(all, [[60.0, 500.0], [280.0, 520.0]], size, SCREEN), [60.0, 96.0], "over it, near the foot");
         assert_eq!(beside(right, [[760.0, 580.0], [980.0, 600.0]], size, SCREEN), [360.0, 200.0], "never off the screen");
