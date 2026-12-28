@@ -18,6 +18,7 @@ use crate::app::cinematics::{See, camera_at, lanes, lens_at, line, sheet, timeli
 use crate::app::{Action, App, CinematicAction};
 use crate::camera::Controller;
 use crate::theme;
+use crate::ui::kit::layout::{Area, Pad, Stick};
 use crate::ui::kit::menu::{self, MenuRow};
 use crate::ui::kit::tips::Tip;
 use crate::ui::kit::tokens::{self as t, size, space};
@@ -248,8 +249,9 @@ impl Stage {
 
     pub(super) fn draw(&mut self, cx: &mut Cx<'_, '_>, start: bool) {
         let ui = cx.ui;
-        let [x, y] = ui.cursor_screen_pos();
-        let [w, h] = cx.room;
+        let stage = Area::here(ui, cx.room);
+        let ([x, y], foot) = stage.corners();
+        let [w, h] = stage.size();
         let aspect = w / h.max(1.0);
         let see = cx.app.cinematics.see;
         let tick = cx.app.cinematics.shown_tick();
@@ -260,33 +262,36 @@ impl Stage {
             rest(cx.app, &mut cx.studio.viewport.camera);
         }
         // The corner takes its press before the picture under it does.
-        let corner = [x + w - CORNER[0] - space::WORD, y + h - CORNER[1] - space::WORD];
+        let corner = stage.pad(Pad::all(space::WORD)).stick(Stick::BottomRight, CORNER);
         let small = shot.filter(|_| see == See::Both && !start && w > 2.0 * CORNER[0] && h > 2.0 * CORNER[1]);
         if small.is_some() {
-            ui.set_cursor_screen_pos(corner);
-            let tip = Tip::new("The shot", "What the camera sees at this moment. A press looks through it");
-            if touch::touch(ui, "##cine-corner", CORNER, &tip).clicked {
-                cx.actions.push(act(CinematicAction::See(See::Shot)));
-            }
-            ui.set_cursor_screen_pos([x, y]);
+            corner.draw(ui, |area| {
+                let tip = Tip::new("The shot", "What the camera sees at this moment. A press looks through it");
+                if touch::touch(ui, "##cine-corner", area.size(), &tip).clicked {
+                    cx.actions.push(act(CinematicAction::See(See::Shot)));
+                }
+            });
         }
 
-        cx.app.cinematics.in_shot = through.is_some();
-        // The cinematic lights the level: no bar for the time of day.
-        cx.studio.viewport.tools.no_daylight = true;
-        people(cx, tick);
-        game::picture(cx);
-        cx.studio.viewport.tools.no_daylight = false;
-        cx.app.cinematics.in_shot = false;
+        stage.draw(ui, |_| {
+            cx.app.cinematics.in_shot = through.is_some();
+            // The cinematic lights the level: no bar for the time of day.
+            cx.studio.viewport.tools.no_daylight = true;
+            people(cx, tick);
+            game::picture(cx);
+            cx.studio.viewport.tools.no_daylight = false;
+            cx.app.cinematics.in_shot = false;
+        });
 
         if let Some((eye, aimed)) = through {
             self.steer(cx, eye, &aimed);
             over(ui, cx.app, [x, y, w, h], tick);
         }
         if let Some(eye) = small {
-            framing(ui, [corner[0], corner[1], CORNER[0], CORNER[1]], eye.at, eye.turn, eye.lens, &stands(cx.app, tick));
+            let ([x, y], _) = corner.corners();
+            framing(ui, [x, y, corner.width(), corner.height()], eye.at, eye.turn, eye.lens, &stands(cx.app, tick));
         }
-        landing(cx, [x, y], [x + w, y + h]);
+        landing(cx, [x, y], foot);
         if start {
             return;
         }

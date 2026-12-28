@@ -25,14 +25,14 @@ use crate::ui::kit::{bar, feedback, menu, tabs};
 use crate::ui::shell::Cx;
 
 /// How tall the pane starts.
-pub(super) const HIGH: f32 = 328.0;
+pub(super) const HIGH: f32 = size::RIGHT.0;
 /// How tall a curve is while every curve shows.
 const CURVE: f32 = 44.0;
 /// The time on the ruler with nothing on it, in ticks.
 const NOTHING: u32 = 14 * hs::cinematic::TICKS_PER_SECOND;
 const FRAME: f32 = 1.0 / hs::cinematic::TICKS_PER_SECOND as f32;
 const MENU: &str = "##cine-menu";
-const SPEED_W: f32 = 64.0;
+const SPEED_W: f32 = size::VALUE_ROW_INLINE;
 
 const SIDES: [(&str, &str); 2] = [("Clips", "The bars, with a curve where one is folded open"), ("Curves", "Every curve, tall enough to work on")];
 const TIMES: [(&str, &str); 2] = [("Seconds", "Writes times in seconds"), ("Frames", "Writes times in frames, 30 a second")];
