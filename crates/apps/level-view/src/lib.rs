@@ -1,4 +1,5 @@
-//! One level drawn by the renderer alone, in a process of its own
+//! One level drawn by the renderer alone: in Studio, by Studio's own frames
+//! ([`desk`], [`level`]), or in a process of its own, which is this diagram
 //! (docs/apps/studio/level-view.md).
 //!
 //! ```text
@@ -7,9 +8,9 @@
 //!            a connection  └────── read ─────────┘ a thread an open
 //! ```
 //!
-//! It answers the picture and camera calls the game answers, with the same
-//! types, so a client reads either one. It has no guest, no simulation and
-//! no game crate.
+//! The process answers the picture and camera calls the game answers, with
+//! the same types, so a client reads either one. There is no guest, no
+//! simulation and no game crate in either.
 //!
 //! Without the feature `process` it is the layers of a level's scene alone
 //! ([`scene`], [`decals`], [`plants`], [`fog`]): the browser's Studio draws a
@@ -22,6 +23,8 @@ pub mod atlas;
 #[cfg(feature = "process")]
 pub mod atlas_picture;
 pub mod decals;
+#[cfg(feature = "process")]
+pub mod desk;
 #[cfg(feature = "process")]
 pub mod draw;
 pub mod fog;

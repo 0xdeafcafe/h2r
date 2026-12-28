@@ -8,8 +8,8 @@
 //!  mist that drifts ────────────────┘
 //! ```
 //!
-//! A sketch is drawn as soon as it is read; the whole level is drawn out of
-//! sight first ([`Level::warm`]).
+//! Every world is drawn out of sight first ([`crate::level`]). What a frame
+//! is made of is [`Desk`]'s, which Studio draws its own by too.
 
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -19,7 +19,8 @@ use agent_proto::{RpcError, code};
 use agent_proto_render::CaptureReply;
 use agent_proto_render::compare::{Rgba, write_png};
 
-use crate::level::Level;
+use crate::desk::Desk;
+use crate::level::{Level, read_bsp};
 use crate::picture::{Frame, Pictures, Readers, read_rgba};
 use crate::state::{Capture, Shared};
 
@@ -79,9 +80,14 @@ impl Settling {
     pub fn wake(&self) -> Option<Instant> {
         self.until.and(self.next)
     }
+
+    /// When the next frame of a picture that moves is due.
+    pub fn next(&self) -> Option<Instant> {
+        self.next
+    }
 }
 
-fn sooner(a: Option<Instant>, b: Option<Instant>) -> Option<Instant> {
+pub(crate) fn sooner(a: Option<Instant>, b: Option<Instant>) -> Option<Instant> {
     match (a, b) {
         (Some(a), Some(b)) => Some(a.min(b)),
         (a, b) => a.or(b),
@@ -91,11 +97,10 @@ fn sooner(a: Option<Instant>, b: Option<Instant>) -> Option<Instant> {
 /// Draws until [`Shared::end`].
 pub fn run(ctx: &gfx::GfxContext, shared: &Arc<Shared>, pictures: &Pictures) {
     background::raise_current();
-    let mut level = Level::new(ctx.clone(), Arc::clone(shared));
-    let mut settling = Settling::default();
-    let mut frame: Option<Frame> = None;
+    let level = Level::new(ctx.clone(), Arc::clone(shared));
+    let mut desk = Desk::new(Arc::clone(shared), Box::new(level));
     let mut captures: Vec<(Capture, Instant)> = Vec::new();
-    let (mut rev, mut base, mut drawn) = (0, 0, 0);
+    let mut rev = 0;
     let mut said: Option<String> = None;
     let mut until: Option<Instant> = None;
     loop {
@@ -104,15 +109,9 @@ pub fn run(ctx: &gfx::GfxContext, shared: &Arc<Shared>, pictures: &Pictures) {
             return;
         }
         let now = Instant::now();
-        let wanted = woken.wanted;
-        if wanted.rev != rev {
-            rev = wanted.rev;
-            settling.change(now);
-        }
-        if wanted.base != base {
-            // The last level's picture is not the new one's.
-            base = wanted.base;
-            (frame, drawn) = (None, 0);
+        rev = woken.wanted.rev;
+        let base = woken.wanted.base;
+        if desk.follow(woken.wanted, None, now) {
             pictures.wait_for(base);
             answer(&mut captures, || {
                 Err(RpcError::new(
@@ -122,53 +121,21 @@ pub fn run(ctx: &gfx::GfxContext, shared: &Arc<Shared>, pictures: &Pictures) {
             });
         }
         captures.extend(woken.captures.into_iter().map(|c| (c, now + CAPTURE_WAIT)));
-        if level.follow(&wanted) {
-            settling.change(now);
-        }
-        level.paint(&wanted);
 
         let readers = pictures.readers(now);
         let seen = readers == Readers::Awake || !captures.is_empty();
-        if seen && level.warm(&wanted) {
-            settling.change(now);
-        }
-        let mist = wanted.mist.as_ref().filter(|_| wanted.look.dynamic);
-        let moves = wanted.air.as_ref().is_some_and(|a| a.moves()) || mist.is_some_and(|m| m.moves());
-        let falls = wanted.look.fog && level.weather_moves(&wanted);
-        let drifts = seen && (wanted.look.fog && moves || falls);
-        if seen
-            && (settling.due(now) || drifts && settling.moves_at(now))
-            && let Some(new) = level.draw(&wanted)
-        {
-            // A sketch does not change with the programs the level out of
-            // sight waits for.
-            let queued = if level.is_warming() {
-                0
-            } else {
-                gfx::compile::Compiler::global().queued() + level.compiling(&wanted)
-            };
-            settling.drew(Instant::now(), queued);
-            frame = Some(new);
-            drawn += 1;
+        if seen {
+            desk.draw(now);
         }
         // A level being read is about to change its picture.
-        let ready = level.is_ready(&wanted);
-        let reading = level.is_reading() || level.is_ground_reading();
-        let settled = ready && !reading && settling.is_settled();
-        shared.say(wanted.serial, |s| {
-            s.settled = settled;
-            s.shown = level.shown();
-            s.size = [wanted.size.0, wanted.size.1];
-            s.frames = drawn;
-            s.present = frame.as_ref().map_or(0, |f| f.seq);
-        });
-
-        let lets_go = level.let_go(now, shared.take_spare());
+        let settled = desk.say(now);
+        let progress = desk.progress();
+        let frame = desk.frame();
 
         // A capture is of the settled picture, or of what there is once its
         // wait is over.
         let mut again = None;
-        if !ready && !level.is_reading() {
+        if !progress.ready && !progress.reading {
             let why = shared
                 .status()
                 .why
@@ -176,9 +143,8 @@ pub fn run(ctx: &gfx::GfxContext, shared: &Arc<Shared>, pictures: &Pictures) {
             answer(&mut captures, || {
                 Err(RpcError::new(code::UNAVAILABLE, why.clone()))
             });
-        } else if let Some(shot) = frame
-            .as_ref()
-            .filter(|_| settled || captures.iter().any(|(_, t)| now >= *t))
+        } else if let Some(shot) =
+            frame.filter(|_| settled || captures.iter().any(|(_, t)| now >= *t))
         {
             if !captures.is_empty() {
                 let reply = capture(ctx, shot);
@@ -189,7 +155,7 @@ pub fn run(ctx: &gfx::GfxContext, shared: &Arc<Shared>, pictures: &Pictures) {
                 Err(RpcError::new(code::TIMEOUT, "the level is still opening"))
             });
         }
-        if let Some(shown) = &frame {
+        if let Some(shown) = frame {
             match pictures.publish(ctx, shown) {
                 Ok(next) => again = next,
                 Err(why) => {
@@ -204,20 +170,16 @@ pub fn run(ctx: &gfx::GfxContext, shared: &Arc<Shared>, pictures: &Pictures) {
         // Give the live picture first use of every wake, even when a whole
         // picker's worth of offscreen views is queued.
         if let Some(request) = woken.bsp_request {
-            request.answer(shared, |picture| level.bsp_picture(&wanted, picture));
+            request.answer(shared, |picture| {
+                let (texture, size) = desk.draw_bsp(picture)?;
+                read_bsp(ctx, &texture, size)
+            });
         }
         until = sooner(again, captures.iter().map(|(_, t)| *t).min());
-        if seen && ready {
-            until = sooner(until, settling.wake());
-            until = sooner(until, settling.next.filter(|_| drifts));
-        }
-        if seen && level.is_warming() {
-            until = sooner(until, Some(now + SETTLE_FRAME));
-        }
+        until = sooner(until, desk.wake(seen));
         if readers == Readers::Asleep {
             until = sooner(until, Some(now + ASLEEP));
         }
-        until = sooner(until, lets_go);
     }
 }
 

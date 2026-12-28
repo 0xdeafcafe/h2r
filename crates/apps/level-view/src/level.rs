@@ -3,17 +3,24 @@
 //! (docs/apps/studio/level-view.md, "The order of the pictures").
 //!
 //! ```text
-//!  Sketch, Objects, Facts ─> on show at once
-//!  World, its programs compiled ─> drawn out of sight once ─> on show
-//!  Camera, Collision, Sky, Lit, Decals, Plants, Water ─> in the picture they come
-//!  to: a sketch, the world, or both
+//!  Sketch ─────────────────────> backstage: one frame ─────────> on show
+//!  World, its programs compiled ─> backstage: until none waits ─> on show
+//!  Objects, Facts, Camera, Collision, Sky, Lit, Decals, Plants, Water
+//!                              ─> in the picture they come to, and the next
 //!
 //!  look, placements, pose, size ─> LevelPicture ─> Frame (own texture, alpha 1)
 //! ```
+//!
+//! The thread that draws the level on show makes no renderer, meets no new
+//! world and lets go of none: [`backstage`] does.
+
+mod backstage;
 
 use std::collections::{BTreeMap, HashMap};
 use std::sync::{Arc, LazyLock, Mutex, mpsc};
 use std::time::{Duration, Instant};
+
+use backstage::{Backstage, Easel, Word};
 
 use agent_proto::picture::PictureCamera;
 use level_frame::SharedScene;
@@ -30,14 +37,14 @@ use scenario_edit::render::{AtmosphereUniforms, SharedWorlds, Viewport, lock};
 
 use crate::bodies::Bodies;
 use crate::decals::Decals;
+use crate::desk::{Drawing, Progress};
 use crate::fog::Fog;
 use crate::ground::Ground;
-use crate::opaque::Opaque;
 use crate::picture::Frame;
 use crate::plants::Plants;
 use crate::read::{self, Facts, Kept, Objects, Step, Steps};
 use crate::scene::{self, Lit, Part, Sky};
-use crate::state::{DEFAULT_SIZE, Image, Pose, Shared, Wanted};
+use crate::state::{Image, Pose, Shared, Wanted};
 use crate::weather::Weather;
 use crate::wire::{Eye, State};
 
@@ -105,6 +112,56 @@ impl Loaded {
         self.whole = whole;
         self.painted.clear();
         self.parted = false;
+        self.told = false;
+    }
+
+    /// Its own copy for a thread that draws it beside `shown`: what is on
+    /// show already needs no first frame, and is not drawn by two at once.
+    fn beside(&self, shown: &Loaded) -> Loaded {
+        fn part<T>(own: &Option<Part<T>>, shown: &Option<Part<T>>) -> Option<Part<T>> {
+            let same = matches!((own, shown), (Some(Ok(own)), Some(Ok(shown))) if Arc::ptr_eq(own, shown));
+            own.clone().filter(|_| !same)
+        }
+        let same = |shown: &Objects| self.objects.as_ref().is_some_and(|own| Arc::ptr_eq(&own.uploaded, &shown.uploaded));
+        Loaded {
+            objects: self.objects.clone().filter(|_| !shown.objects.as_ref().is_some_and(same)),
+            sky: part(&self.sky, &shown.sky),
+            lit: part(&self.lit, &shown.lit),
+            decals: part(&self.decals, &shown.decals),
+            plants: part(&self.plants, &shown.plants),
+            water: part(&self.water, &shown.water),
+            fog: part(&self.fog, &shown.fog),
+            weather: Arc::default(),
+            ..self.clone()
+        }
+    }
+
+    /// Takes over what `from` did to the parts both have.
+    fn carry(&mut self, from: &Loaded) {
+        fn same<T>(a: &Option<Part<T>>, b: &Option<Part<T>>) -> bool {
+            match (a, b) {
+                (Some(Ok(a)), Some(Ok(b))) => Arc::ptr_eq(a, b),
+                (None | Some(Err(_)), None | Some(Err(_))) => true,
+                _ => false,
+            }
+        }
+        let worlds = match (&self.worlds, &from.worlds) {
+            (Some(a), Some(b)) => Arc::ptr_eq(a, b),
+            _ => false,
+        };
+        if worlds {
+            self.painted.clone_from(&from.painted);
+            // The water of a copy that had none is still the worlds' own.
+            self.parted = from.parted;
+        }
+        let objects = match (&self.objects, &from.objects) {
+            (Some(a), Some(b)) => Arc::ptr_eq(&a.uploaded, &b.uploaded),
+            _ => false,
+        };
+        let placed = objects && same(&self.lit, &from.lit);
+        self.placed = from.placed.clone().filter(|_| placed);
+        self.unread.clone_from(&from.unread);
+        self.mists = from.mists.clone();
         self.told = false;
     }
 
@@ -545,14 +602,25 @@ impl Spare {
     }
 }
 
+/// A world drawn out of sight, and all that is read of its level so far.
+struct Next {
+    token: u64,
+    loaded: Loaded,
+    whole: bool,
+}
+
 /// The renderer and the level it draws.
 pub struct Level {
     ctx: gfx::GfxContext,
     shared: Arc<Shared>,
     kept: Arc<Kept>,
-    /// The camera's and the left eye's, and the right eye's.
-    pictures: [LevelPicture; 2],
-    postcard: LevelPicture,
+    backstage: Backstage,
+    /// What `loaded` is drawn on, once there is some of it to draw.
+    easel: Option<Easel>,
+    /// Draws the pictures of single structures, once one was asked for.
+    postcard: Option<LevelPicture>,
+    /// `backstage` makes `postcard`.
+    making_postcard: bool,
     ground: SharedGround,
     bodies: SharedBodies,
     /// How many of `bodies` were drawn and which were not, as last told.
@@ -570,8 +638,10 @@ pub struct Level {
     coming: Loaded,
     /// The read's world came: what still comes joins it.
     whole: bool,
-    /// The whole of it, drawn out of sight.
-    next: Option<(Loaded, Warming)>,
+    /// What `backstage` draws.
+    next: Option<Next>,
+    /// The token of the last [`Next`].
+    token: u64,
     /// What is on show.
     loaded: Loaded,
     /// The open `loaded` was read for.
@@ -582,29 +652,23 @@ pub struct Level {
     gaps: Vec<String>,
     drawn: u64,
     spare: Spare,
-    /// Makes each picture of what the renderer drew.
-    opaque: Opaque,
 }
 
 impl Level {
-    /// The renderer is made here, so the first level does not wait for it.
+    /// Returns at once: the renderer is made behind it, before the first
+    /// level is read.
     pub fn new(ctx: gfx::GfxContext, shared: Arc<Shared>) -> Self {
-        let started = Instant::now();
-        let mut pictures: [LevelPicture; 2] = Default::default();
-        pictures[0].prepare(&ctx, [DEFAULT_SIZE.0, DEFAULT_SIZE.1]);
-        let opaque = Opaque::new(&ctx.device);
-        eprintln!(
-            "level-view: the renderer: {} ms",
-            started.elapsed().as_millis()
-        );
+        let backstage = Backstage::new(ctx.clone(), Arc::clone(&shared));
         let ground = Arc::new(Mutex::new(Ground::new(Arc::clone(&shared))));
         let bodies = Arc::new(Mutex::new(Bodies::new(ctx.clone(), Arc::clone(&shared))));
         Self {
             ctx,
             shared,
             kept: Arc::default(),
-            pictures,
-            postcard: LevelPicture::default(),
+            backstage,
+            easel: None,
+            postcard: None,
+            making_postcard: false,
             ground,
             bodies,
             ran: Default::default(),
@@ -616,13 +680,13 @@ impl Level {
             coming: Loaded::default(),
             whole: false,
             next: None,
+            token: 0,
             loaded: Loaded::default(),
             shown: 0,
             fresh: false,
             gaps: Vec::new(),
             drawn: 0,
             spare: Spare::default(),
-            opaque,
         }
     }
 
@@ -635,8 +699,7 @@ impl Level {
             self.again = wanted.base == self.base;
             if !self.again {
                 self.base = wanted.base;
-                self.loaded = Loaded::default();
-                self.level_changed();
+                self.let_go_of_shown();
                 lock(&self.ground).another_level();
                 lock(&self.bodies).another_level();
                 self.ran = Default::default();
@@ -644,6 +707,7 @@ impl Level {
             self.coming = Loaded::default();
             self.whole = false;
             self.next = None;
+            self.backstage.stop();
             self.reading = wanted.open.clone().map(|open| {
                 self.name.clone_from(&open.name);
                 read::start(
@@ -674,15 +738,76 @@ impl Level {
                 }
             }
         }
+        if self.next.is_some() {
+            self.backstage.look(wanted);
+        }
+        while let Some(word) = self.backstage.word() {
+            new |= self.hear(word);
+        }
         new
+    }
+
+    /// Takes what [`backstage`] has done. Returns true when another world is
+    /// on show.
+    fn hear(&mut self, word: Word) -> bool {
+        match word {
+            Word::Postcard(picture) => {
+                self.postcard = Some(picture);
+                false
+            }
+            // As if this thread had drawn it: whoever minds this one minds
+            // that one too.
+            Word::Broke(panic) => std::panic::resume_unwind(panic),
+            Word::Ready { token, drawn, easel, took } => {
+                let Some(next) = self.next.take_if(|next| next.token == token) else {
+                    self.backstage.take_back(Some(easel), drawn);
+                    return false;
+                };
+                let mut loaded = next.loaded;
+                loaded.carry(&drawn);
+                let what = if next.whole { "the whole level, out of sight" } else { "a sketch, out of sight" };
+                eprintln!("level-view: {}: {what}: {} ms", self.name, took.as_millis());
+                self.let_go_of_shown();
+                self.easel = Some(easel);
+                self.fresh = true;
+                self.show(loaded);
+                self.finished();
+                true
+            }
+        }
+    }
+
+    /// The picture on show is another world's from here.
+    fn let_go_of_shown(&mut self) {
+        let shown = std::mem::take(&mut self.loaded);
+        self.backstage.take_back(self.easel.take(), shown);
+        if let Some(postcard) = &mut self.postcard {
+            postcard.level_changed();
+        }
+    }
+
+    /// Has `loaded` drawn out of sight until it can go on show.
+    fn warm(&mut self, loaded: Loaded, whole: bool) {
+        self.token += 1;
+        let token = self.token;
+        self.backstage.warm(token, loaded.beside(&self.loaded), whole);
+        self.next = Some(Next { token, loaded, whole });
+    }
+
+    /// `next` has more of its layers.
+    fn warm_on(&self) {
+        if let Some(next) = &self.next {
+            self.backstage.warm(next.token, next.loaded.beside(&self.loaded), next.whole);
+        }
     }
 
     /// Takes in a part of the level. Returns true when it is on show.
     fn take(&mut self, step: Step) -> bool {
         if self.whole {
             return match &mut self.next {
-                Some((next, _)) => {
-                    let _ = next.layer(step);
+                Some(next) => {
+                    let _ = next.loaded.layer(step);
+                    self.warm_on();
                     false
                 }
                 None => {
@@ -712,24 +837,46 @@ impl Level {
                 self.coming.gaps = gaps;
                 self.whole = true;
                 let whole = std::mem::take(&mut self.coming);
-                self.next = Some((whole, Warming::default()));
+                self.warm(whole, true);
                 return false;
             }
         }
         self.show_coming()
     }
 
-    /// Shows the read so far, unless the level is on show already.
+    /// Shows the read so far, unless the level is on show already. A world
+    /// not on show yet is drawn out of sight first.
     fn show_coming(&mut self) -> bool {
-        if !self.again {
-            self.show(self.coming.clone());
+        if self.again {
+            return false;
         }
-        !self.again
+        let mut coming = self.coming.clone();
+        let same = match (&self.loaded.worlds, &coming.worlds) {
+            (Some(a), Some(b)) => Arc::ptr_eq(a, b),
+            (None, None) => true,
+            _ => false,
+        };
+        if same {
+            coming.carry(&self.loaded);
+            self.show(coming);
+            return true;
+        }
+        let next = self.next.as_ref().and_then(|next| next.loaded.worlds.as_ref());
+        let drawn = next.zip(coming.worlds.as_ref()).is_some_and(|(a, b)| Arc::ptr_eq(a, b));
+        match &mut self.next {
+            Some(next) if drawn => {
+                next.loaded = coming;
+                self.warm_on();
+            }
+            _ => self.warm(coming, false),
+        }
+        false
     }
 
     /// The whole level is on show, and nothing of it is on its way.
     fn finished(&self) {
         if self.reading.is_none() && self.next.is_none() {
+            self.backstage.rest();
             self.shared.say(self.serial, |s| {
                 s.reading = false;
                 s.stage = None;
@@ -737,25 +884,7 @@ impl Level {
         }
     }
 
-    fn level_changed(&mut self) {
-        self.pictures.iter_mut().for_each(LevelPicture::level_changed);
-        self.postcard = LevelPicture::default();
-    }
-
     fn show(&mut self, loaded: Loaded) {
-        // A collision not drawn yet is a new one to the picture by itself.
-        if let Some(drawn) = &self.loaded.collision
-            && !loaded
-                .collision
-                .as_ref()
-                .is_some_and(|new| Arc::ptr_eq(new, drawn))
-        {
-            self.level_changed();
-        }
-        self.fresh |= match (&self.loaded.worlds, &loaded.worlds) {
-            (Some(a), Some(b)) => !Arc::ptr_eq(a, b),
-            (_, new) => new.is_some(),
-        };
         self.loaded = loaded;
         self.shown = self.serial;
         if self.loaded.worlds.is_none() {
@@ -816,64 +945,30 @@ impl Level {
         eprintln!("level-view: {why}");
         self.reading = None;
         let ready = self.loaded.worlds.is_some();
+        let gap = format!("the level's own materials: {why}");
+        // A sketch out of sight comes on show all the same, and says it then.
+        let coming = self.next.as_mut().filter(|next| !next.whole);
+        let comes = coming.is_some();
+        if let Some(next) = coming {
+            next.loaded.gaps.push(gap.clone());
+        }
         let sketch = ready && self.shown == self.serial;
         if sketch {
-            let gap = format!("the level's own materials: {why}");
             self.loaded.gaps.push(gap);
             self.tell_gaps();
         }
         self.shared.say(self.serial, |s| {
-            s.reading = false;
+            s.reading = comes;
             s.stage = None;
-            s.state = if ready { State::Ready } else { State::Failed };
-            if !sketch {
+            if ready {
+                s.state = State::Ready;
+            } else if !comes {
+                s.state = State::Failed;
+            }
+            if !sketch && !comes {
                 s.why = Some(why);
             }
         });
-    }
-
-    /// Draws the whole level out of sight, and puts it on show once nothing
-    /// of the frame waits to compile: the picture before it stays until then,
-    /// so no frame has holes. The reader compiled the world's own programs
-    /// (`NativeWorld::compile`), so this holds the draw loop for a frame, not
-    /// for them. Returns true when it went on show.
-    pub fn warm(&mut self, wanted: &Wanted) -> bool {
-        let Some((loaded, warming)) = &mut self.next else {
-            return false;
-        };
-        let started = Instant::now();
-        let first = warming.since.is_none();
-        loaded.paint(&self.ctx.queue, &wanted.images);
-        let drawn = loaded.draw(&self.ctx, &mut self.pictures, &self.ground, &self.bodies, wanted);
-        if drawn.is_none() {
-            // The level's own view is still worked out.
-            return false;
-        }
-        let queued = if wanted.look.view.draws_world() {
-            gfx::compile::Compiler::global().queued()
-        } else {
-            0
-        };
-        let ready = warming.drew(Instant::now(), queued);
-        if first {
-            let what = "the whole level's first frame, out of sight";
-            read::log(&self.shared, &self.name, what, started);
-        }
-        if !ready {
-            return false;
-        }
-        let since = warming.since.unwrap_or(started);
-        read::log(
-            &self.shared,
-            &self.name,
-            "the frame's other programs",
-            since,
-        );
-        if let Some((loaded, _)) = self.next.take() {
-            self.show(loaded);
-        }
-        self.finished();
-        true
     }
 
     /// Whether something falls in the picture of `wanted`, so that it changes
@@ -898,11 +993,6 @@ impl Level {
             self.shared.say(self.serial, |s| (s.bodies, s.missing) = ran.clone());
             self.ran = ran;
         }
-    }
-
-    /// Whether the whole level is being drawn out of sight.
-    pub fn is_warming(&self) -> bool {
-        self.next.is_some()
     }
 
     /// Draws each new image into the level on show.
@@ -931,7 +1021,7 @@ impl Level {
     /// Whether there is a picture to draw for `wanted`.
     pub fn is_ready(&self, wanted: &Wanted) -> bool {
         let from = wanted.pose.is_some() || !wanted.eyes.is_empty() || self.loaded.camera.is_some();
-        self.loaded.worlds.is_some() && from
+        self.easel.is_some() && self.loaded.worlds.is_some() && from
     }
 
     /// The open the picture is of, once there is one.
@@ -941,7 +1031,7 @@ impl Level {
 
     /// More of the level is on its way to the picture.
     pub fn is_reading(&self) -> bool {
-        self.reading.is_some() || self.is_warming()
+        self.reading.is_some() || self.next.is_some()
     }
 
     /// The ground's pictures are on their way: it draws white until then.
@@ -949,13 +1039,23 @@ impl Level {
         lock(&self.ground).is_reading()
     }
 
-    /// One off-screen view of a single structure. Never publish this lens
-    /// or its render targets to the viewport or the headset.
-    pub fn bsp_picture(
+    /// Whether [`Level::bsp_frame`] has its renderer, which is made behind
+    /// the frame on show from the first time this is asked.
+    pub fn can_draw_bsp(&mut self) -> bool {
+        if self.postcard.is_none() && !std::mem::replace(&mut self.making_postcard, true) {
+            self.backstage.make_postcard();
+        }
+        self.postcard.is_some()
+    }
+
+    /// One off-screen view of a single structure, and its size. Never publish
+    /// this lens or its render targets to the viewport or the headset. The
+    /// next one is drawn over it.
+    pub fn bsp_frame(
         &mut self,
         wanted: &Wanted,
         request: &crate::wire::BspPicture,
-    ) -> Result<Vec<u8>, String> {
+    ) -> Result<(wgpu::Texture, (u32, u32)), String> {
         if self.shown != wanted.serial || self.name != request.name || !self.loaded.whole {
             return Err("the requested level is not on show".into());
         }
@@ -979,35 +1079,31 @@ impl Level {
             fog: !plan,
             ..Default::default()
         };
+        let postcard = self.postcard.get_or_insert_with(LevelPicture::default);
         let frame = loaded.draw_from(
-            &self.ctx, &mut self.postcard, &self.ground, &self.bodies,
+            &self.ctx, postcard, &self.ground, &self.bodies,
             &single, camera, size, Instant::now(),
         ).ok_or("the structure is unavailable")?;
-        let mut rgba = gfx::readback::try_read_texture(
-            &self.ctx, &frame.colour, wgpu::TextureAspect::All, 4, frame.size,
-        )?;
-        for pixel in rgba.chunks_exact_mut(4) {
-            pixel[3] = 255;
-        }
-        Ok(rgba)
+        Ok((frame.colour, frame.size))
     }
 
     /// Draws the level as `wanted` has it. A headset's eyes lie side by side,
     /// and the frame's camera is the left one's.
     pub fn draw(&mut self, wanted: &Wanted) -> Option<Frame> {
         let started = Instant::now();
+        let easel = self.easel.as_mut()?;
         if wanted.eyes.len() < 2 {
             // The right eye's targets go with the headset.
-            self.pictures[1] = LevelPicture::default();
+            easel.pictures[1] = LevelPicture::default();
         }
         let (ctx, ground, bodies) = (&self.ctx, &self.ground, &self.bodies);
-        let drawn = self.loaded.draw(ctx, &mut self.pictures, ground, bodies, wanted)?;
+        let drawn = self.loaded.draw(ctx, &mut easel.pictures, ground, bodies, wanted)?;
         let camera = drawn.first()?.1;
         self.tell();
         self.tell_bodies();
         self.tell_gaps();
         let colours: Vec<&wgpu::Texture> = drawn.iter().map(|(hosted, _)| &hosted.colour).collect();
-        let (texture, size) = self.opaque.take(&self.ctx, &colours);
+        let (texture, size) = self.easel.as_mut()?.opaque.take(&self.ctx, &colours);
         if std::mem::take(&mut self.fresh) {
             let what = if self.loaded.whole {
                 "the whole level's first frame on show"
@@ -1032,6 +1128,63 @@ impl Level {
             },
         })
     }
+}
+
+impl Drawing for Level {
+    fn follow(&mut self, wanted: &Wanted) -> bool {
+        let new = Level::follow(self, wanted);
+        self.paint(wanted);
+        new
+    }
+
+    fn progress(&self, wanted: &Wanted) -> Progress {
+        let mist = wanted.mist.as_ref().filter(|_| wanted.look.dynamic);
+        let drifts = wanted.air.as_ref().is_some_and(|a| a.moves()) || mist.is_some_and(|m| m.moves());
+        // A sketch does not change with the programs the level out of sight
+        // waits for.
+        let compiling = if self.next.is_some() {
+            0
+        } else {
+            gfx::compile::Compiler::global().queued() + self.compiling(wanted)
+        };
+        Progress {
+            ready: self.is_ready(wanted),
+            reading: self.is_reading() || self.is_ground_reading(),
+            compiling,
+            moves: wanted.look.fog && (drifts || self.weather_moves(wanted)),
+            runs: lock(&self.bodies).moves(Instant::now()),
+            shown: self.shown(),
+        }
+    }
+
+    fn draw(&mut self, wanted: &Wanted) -> Option<Frame> {
+        Level::draw(self, wanted)
+    }
+
+    fn let_go(&mut self, now: Instant, at_once: bool) -> Option<Instant> {
+        Level::let_go(self, now, at_once)
+    }
+
+    fn can_draw_bsp(&mut self) -> bool {
+        Level::can_draw_bsp(self)
+    }
+
+    fn bsp_frame(
+        &mut self,
+        wanted: &Wanted,
+        picture: &crate::wire::BspPicture,
+    ) -> Result<(wgpu::Texture, (u32, u32)), String> {
+        Level::bsp_frame(self, wanted, picture)
+    }
+}
+
+/// The pixels of a [`Level::bsp_frame`], once the GPU has drawn it.
+pub fn read_bsp(ctx: &gfx::GfxContext, texture: &wgpu::Texture, size: (u32, u32)) -> Result<Vec<u8>, String> {
+    let mut rgba = gfx::readback::try_read_texture(ctx, texture, wgpu::TextureAspect::All, 4, size)?;
+    for pixel in rgba.chunks_exact_mut(4) {
+        pixel[3] = 255;
+    }
+    Ok(rgba)
 }
 
 fn bsp_camera(request: &crate::wire::BspPicture) -> (frame_types::RenderCamera, [u32; 2]) {
@@ -1132,6 +1285,14 @@ mod tests {
             .unwrap();
         let wanted = shared.wait(0, None).wanted;
 
+        /// What the level shows once it was drawn out of sight.
+        fn shown(level: &mut Level, wanted: &Wanted) {
+            let since = Instant::now();
+            while !level.follow(wanted) {
+                assert!(since.elapsed() < Duration::from_secs(60), "nothing came on show");
+                std::thread::sleep(Duration::from_millis(5));
+            }
+        }
         let mut level = Level::new(ctx.clone(), Arc::clone(&shared));
         let (steps, reading) = mpsc::channel();
         (level.serial, level.base, level.reading) = (1, 1, Some(reading));
@@ -1143,7 +1304,8 @@ mod tests {
         let world = NativeWorld::new(&ctx.device, &ctx.queue, &load, Lighting::Game);
         let worlds = Arc::new(std::sync::Mutex::new(vec![world]));
         steps.send(Ok(Step::Sketch(worlds))).unwrap();
-        assert!(level.follow(&wanted));
+        assert!(level.is_reading() && !level.is_ready(&wanted));
+        shown(&mut level, &wanted);
         let frame = level.draw(&wanted).expect("a picture");
         let pixels = crate::picture::read_rgba(&ctx, &frame).unwrap();
         let colours: std::collections::HashSet<_> =
