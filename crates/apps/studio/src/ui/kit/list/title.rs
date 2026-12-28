@@ -5,7 +5,7 @@ use crate::ui::kit::{field, keys, popup_anchor, touch, words};
 use dear_imgui_rs::sys;
 use timeline::host_clock::Instant;
 
-const PAGE: usize = 14;
+const PAGE: usize = 9;
 const SIDE: f32 = 24.0;
 
 #[derive(Default)]
@@ -182,7 +182,7 @@ impl BlockList<'_> {
                 && !ui.is_popup_open_with_flags("", PopupQueryFlags::ANY_POPUP) && !drag::carrying()
             {
                 let rows = if side { SIDE_ROWS } else { PAGE };
-                hit = self.keyed(ui, picked, None, rows as f32 * size::row());
+                hit = self.keyed(ui, picked, None, rows as f32 * self.pitch);
                 if side && hit.is_none() && keys::letter(ui).is_some() {
                     let names: Vec<_> = (0..self.count).map(|i| (self.entry)(i).name).collect();
                     if let Some(to) = keys::jump(ui, names.iter().map(String::as_str), Some(n)) {
@@ -257,9 +257,9 @@ impl BlockList<'_> {
         let [x, y] = ui.cursor_screen_pos();
         let max = (ui.content_region_avail()[0] - 400.0).clamp(size::LIST_SIDE_MIN, 360.0);
         let w = picked.side.width.unwrap_or(226.0).clamp(size::LIST_SIDE_MIN, max);
-        let room = ((ui.window_size()[1] - size::BLOCK) / size::row()).floor().max(1.0) as usize;
+        let room = ((ui.window_size()[1] - size::BLOCK) / self.pitch).floor().max(1.0) as usize;
         let rows = self.count.min(SIDE_ROWS).min(room);
-        let h = rows as f32 * size::row();
+        let h = rows as f32 * self.pitch;
         let inset = w + size::PANE_GAP;
         ui.indent_by(inset);
         body();
@@ -280,10 +280,10 @@ impl BlockList<'_> {
         let mut hit = None;
         let mut page = 0.0;
         let changed = picked.side.shown != Some(picked.on) || picked.go.is_some();
-        let top = picked.on as f32 * size::row();
+        let top = picked.on as f32 * self.pitch;
         let last = picked.side.last_scroll;
-        if picked.side.shown.is_none() || (changed && (top < last || top + size::row() > last + h)) {
-            reveal(self.count, picked.on, rows);
+        if picked.side.shown.is_none() || (changed && (top < last || top + self.pitch > last + h)) {
+            reveal(self.count, picked.on, rows, self.pitch);
         }
         scroll(ui, &format!("##{}-rows", self.id), [w, h], || {
             picked.side.shown = Some(picked.on);
@@ -318,7 +318,7 @@ impl BlockList<'_> {
         let reset = search.advance(self, picked.on);
         let found = (!search.query.is_empty()).then_some(search.rows.as_slice());
         let total = found.map_or(self.count, <[usize]>::len);
-        let h = total.clamp(1, PAGE) as f32 * size::row();
+        let h = total.clamp(1, PAGE) as f32 * self.pitch;
         let step = if !active || opening || total == 0 {
             None
         } else if ui.is_key_pressed(Key::Home) {
@@ -355,7 +355,7 @@ impl BlockList<'_> {
         // Set the content extent and scroll together before BeginChild.
         // Even its first measuring frame reads the right slice of entries.
         if reset || opening || step.is_some() {
-            reveal(total, at, PAGE);
+            reveal(total, at, PAGE, self.pitch);
         }
         picked.go = None;
         picked.preview = preview;
@@ -435,12 +435,12 @@ impl Side {
     }
 }
 
-fn reveal(total: usize, at: usize, page: usize) {
+fn reveal(total: usize, at: usize, page: usize, pitch: f32) {
     let first = at.saturating_sub(page / 2).min(total.saturating_sub(page));
     // SAFETY: this is the UI thread, immediately before BeginChild.
     unsafe {
-        sys::igSetNextWindowContentSize(sys::ImVec2_c { x: 0.0, y: total as f32 * size::row() });
-        sys::igSetNextWindowScroll(sys::ImVec2_c { x: -1.0, y: first as f32 * size::row() });
+        sys::igSetNextWindowContentSize(sys::ImVec2_c { x: 0.0, y: total as f32 * pitch });
+        sys::igSetNextWindowScroll(sys::ImVec2_c { x: -1.0, y: first as f32 * pitch });
     }
 }
 

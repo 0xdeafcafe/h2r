@@ -2269,7 +2269,7 @@ group weap 0x10
             let mut picked = crate::ui::kit::list::Picked::one(4000);
             let draw = |h: &mut Headless, picked: &mut crate::ui::kit::list::Picked| {
                 let reads = list_frame(h, picked, 5000, 640.0);
-                assert!(reads.len() <= 15 && reads.iter().all(|i| (3993..=4007).contains(i)), "{reads:?}");
+                assert!(reads.len() <= 10 && reads.iter().all(|i| (3996..=4004).contains(i)), "{reads:?}");
             };
             for _ in 0..3 {
                 draw(&mut h, &mut picked);
@@ -2355,7 +2355,8 @@ group weap 0x10
             for _ in 0..3 {
                 list_frame(&mut h, &mut picked, 40, 900.0);
             }
-            rect(&h, "###seats-0");
+            let [_, top, _, bottom] = rect(&h, "###seats-0");
+            assert_eq!(bottom - top, crate::ui::kit::tokens::size::form_row());
             picked.follow(39, [38, 39]);
             for width in [900.0, 260.0, 900.0] {
                 for _ in 0..3 {
