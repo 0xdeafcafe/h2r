@@ -116,6 +116,15 @@ pub mod method {
     /// Restart Studio, or the game it started.
     pub const STUDIO_RESTART: &str = "studio.restart";
 
+    /// What ick makes of the disc in the background: how far, how fast, why.
+    pub const READY_STATUS: &str = "ready.status";
+    /// Hold that work, or let it go on.
+    pub const READY_PAUSE: &str = "ready.pause";
+    /// Do one kind of it first, or none.
+    pub const READY_FIRST: &str = "ready.first";
+    /// When it is done with nobody asking.
+    pub const READY_WHEN: &str = "ready.when";
+
     pub const JOB_LIST: &str = "job.list";
     pub const JOB_START: &str = "job.start";
     pub const JOB_STOP: &str = "job.stop";

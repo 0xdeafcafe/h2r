@@ -20,12 +20,14 @@ use level_read::palettes::Ask;
 
 use super::App;
 use super::kept::Kept;
+use super::ready_work::Kind;
 
 const SHELF: &str = "palette-shelf.json";
 /// What a map starts with: its header, its build and checksum in it.
 const HEADER: u64 = 0x800;
-/// Maps read at once: few, so that the editor stays smooth meanwhile.
-const AT_ONCE: usize = 3;
+/// Maps read at once at most, each when the queue says so
+/// (`app::ready_work`).
+const AT_ONCE: usize = 8;
 
 /// When a file was written, and its size.
 type Stamp = (SystemTime, u64);
@@ -91,7 +93,7 @@ fn disc_key(source: &MapSource) -> Result<String, String> {
 }
 
 /// [`disc_key`] of the maps `names`, each `at` a file or a part of one.
-pub(super) fn maps_key<E: std::fmt::Display>(
+pub(crate) fn maps_key<E: std::fmt::Display>(
     mut names: Vec<String>,
     at: impl Fn(&str) -> Result<(PathBuf, Option<(u64, u64)>), E>,
 ) -> Result<String, String> {
@@ -136,6 +138,11 @@ impl Palettes {
     /// The disc the catalogue is of, for what else is kept by disc.
     pub(super) fn disc(&self) -> Option<&str> {
         self.file.as_ref()?.file_stem()?.to_str()
+    }
+
+    /// The file the catalogue is kept in.
+    pub(super) fn file(&self) -> Option<PathBuf> {
+        self.file.clone()
     }
 
     /// The catalogue as its file stands. None with no file, or with one that
@@ -202,6 +209,14 @@ impl Palettes {
     }
 }
 
+/// Lets go of the folder `parts` a read was kept in, map by map.
+fn gone(parts: &Path) -> Result<(), String> {
+    match std::fs::remove_dir_all(parts) {
+        Err(e) if e.kind() != io::ErrorKind::NotFound => Err(format!("{}: {e}", parts.display())),
+        _ => Ok(()),
+    }
+}
+
 /// Writes what `read` gives to `file`. Two windows that both want it read the
 /// disc once: the second waits, and finds the first one's.
 fn keep(file: &Path, again: bool, read: impl FnOnce() -> Read) -> Result<Vec<String>, String> {
@@ -234,6 +249,9 @@ impl App {
     pub(crate) fn palettes_stand(&mut self) -> Result<(Option<Arc<Catalogue>>, Option<Progress>), String> {
         self.poll_palettes();
         let catalogue = self.palettes_now()?;
+        if catalogue.is_none() {
+            self.ready_work.wants(Kind::Palettes);
+        }
         if catalogue.is_none() && self.palettes.reading.is_none() {
             if let Some(why) = self.palettes.failed.take() {
                 return Err(why);
@@ -277,12 +295,32 @@ impl App {
         }
         let source = self.whole_disc().ok_or("the palettes are read off a Halo 2 disc: open one, or its maps folder")?;
         self.palettes_turn();
-        self.palettes.start(again, move |step| {
-            let ask = Ask { maps: &[], geometry: true, at_once: AT_ONCE };
-            let found = level_read::palettes::read(&source, &ask, &forge::palette::names, step)
+        let turns = self.ready_work.begin(Kind::Palettes);
+        // A read that was cut short goes on with the maps it had: they are
+        // the disc's own, and go once the catalogue is whole.
+        let parts = self.palettes.file.as_ref().map(|file| file.with_extension("parts"));
+        let own = turns.clone();
+        let begun = self.palettes.start(again, move |step| {
+            if again && let Some(parts) = &parts {
+                gone(parts)?;
+            }
+            let told = |done: usize, of: usize, map: &str| {
+                step(done, of, map);
+                own.told(done, of, map);
+            };
+            let turn = |go: &mut dyn FnMut()| {
+                let _unit = own.take(&|| false);
+                go();
+            };
+            let ask = Ask { maps: &[], geometry: true, at_once: AT_ONCE, turn: Some(&turn), parts: parts.as_deref() };
+            let found = level_read::palettes::read(&source, &ask, &forge::palette::names, &told)
                 .map_err(|e| format!("{e:#}"))?;
             Ok((found.catalogue, found.problems))
-        })
+        });
+        if begun.is_err() {
+            turns.gone();
+        }
+        begun
     }
 
     /// The first source at hand with every map on it: a map on its own, or a
@@ -307,6 +345,13 @@ impl App {
         }
         let Some(reading) = self.palettes.reading.take_if(|r| r.thread.is_finished()) else { return };
         let ended = reading.thread.join().unwrap_or_else(|_| Err("the read stopped short".into()));
+        self.ready_work.over(Kind::Palettes, ended.as_ref().map(drop).map_err(Clone::clone));
+        if ended.is_ok()
+            && let Some(file) = &self.palettes.file
+            && let Err(why) = gone(&file.with_extension("parts"))
+        {
+            self.info(why);
+        }
         match ended {
             Ok(problems) => {
                 self.info("the palettes are read off the disc");

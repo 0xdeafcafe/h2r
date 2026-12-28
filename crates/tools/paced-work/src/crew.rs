@@ -112,6 +112,16 @@ impl Crew {
         ticket
     }
 
+    /// Takes the work `key` out. A unit of it under way ends by itself.
+    pub fn drop_work(&self, key: &str) {
+        self.desk.ask(|queue| {
+            if let Some(had) = queue.ticket(key) {
+                self.shared.jobs().remove(&had);
+                queue.drop(key);
+            }
+        });
+    }
+
     /// Has as many threads as the pace has workers, while there is work.
     pub fn tend(&self) -> std::io::Result<()> {
         if self.shared.open().is_empty() {

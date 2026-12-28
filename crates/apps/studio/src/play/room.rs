@@ -43,6 +43,12 @@ impl Hand {
         self.last = Some(now);
     }
 
+    /// When the hand last did something; `now` while a button is held or a
+    /// field takes text. None before the first frame.
+    pub fn touched(&self, now: Instant) -> Option<Instant> {
+        if self.busy { Some(now) } else { self.last }
+    }
+
     fn still(&self, now: Instant) -> bool {
         !self.busy && self.last.is_none_or(|at| now.saturating_duration_since(at) >= STILL)
     }

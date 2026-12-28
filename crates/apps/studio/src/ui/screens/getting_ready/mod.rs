@@ -1,8 +1,10 @@
 //! Getting ready (docs/apps/studio/home.md, "Getting ready"): the disc
-//! being read, level by level. A level that is read opens from here.
+//! being read, level by level, and what is made of it in the background
+//! ([`work`]). A level that is read opens from here.
 
 #[cfg(test)]
 mod tests;
+mod work;
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -113,6 +115,13 @@ fn says(app: &App, reading: Option<&Reading>, failed: Option<&Failure>) -> Says 
             };
             Says { title, line: line.to_owned(), why: Some(failed.why.clone()) }
         }
+        (None, None) if app.ready_work.is_left() => {
+            let line = "Made of your disc before you need it. Each is made once and kept.".to_owned();
+            Says { title: "Getting things ready", line, why: None }
+        }
+        (None, None) if !app.ready_work.rows().is_empty() => {
+            Says { title: "Everything is ready", line: "What is made of your disc is kept for the next time.".to_owned(), why: None }
+        }
         (None, None) => Says { title: "Nothing is being read", line: "This page shows your disc the first time it is read.".to_owned(), why: None },
     }
 }
@@ -208,6 +217,10 @@ impl GettingReady {
                 cx.app.read_again();
             }
         }
+        // The levels lead while they are read, and the work once they are.
+        if reading.is_none() {
+            work::show(ui, cx.app, col);
+        }
         if !tiles.is_empty() {
             col.space(space::READY_LEVELS);
             let mut pressed = None;
@@ -227,6 +240,9 @@ impl GettingReady {
                 self.picked = Some(n);
                 open(cx, &tiles[n]);
             }
+        }
+        if reading.is_some() {
+            work::show(ui, cx.app, col);
         }
         col.space(space::READY_LISTS);
         let none = !tiles.iter().any(|tile| tile.state == LevelState::Read);
@@ -276,7 +292,7 @@ fn row(list: &mut Column<'_>, ui: &dear_imgui_rs::Ui, link: &Link<'_>) -> bool {
 }
 
 /// How tall the page is, to stand in the middle of its room.
-fn height(ui: &dear_imgui_rs::Ui, width: f32, tiles: usize, reading: bool, says: &Says) -> f32 {
+fn height(ui: &dear_imgui_rs::Ui, width: f32, tiles: usize, reading: bool, work: usize, says: &Says) -> f32 {
     let bar = if reading { space::LEVEL_CARD_GAP + size::READY_BAR } else { 0.0 };
     let why = says.why.as_ref().map_or(0.0, |why| {
         let lines = words::wrap_lines(ui, why, width).len() as f32;
@@ -284,7 +300,7 @@ fn height(ui: &dear_imgui_rs::Ui, width: f32, tiles: usize, reading: bool, says:
     });
     let levels = if tiles == 0 { 0.0 } else { space::READY_LEVELS + layout::flow_height(width, space::READY_TILES, &vec![LevelTile::SIZE; tiles]) };
     let lists = space::READY_LISTS + size::READY_HEADING + 1.0 + 3.0 * size::READY_ROW;
-    size::READY_TITLE_LINE + bar + space::READY_WORDS + size::BODY_LINE + why + levels + lists
+    size::READY_TITLE_LINE + bar + space::READY_WORDS + size::BODY_LINE + why + levels + work::height(work) + lists
 }
 
 impl Screen for GettingReady {
@@ -308,7 +324,7 @@ impl Screen for GettingReady {
         room.scroll(ui, "##getting-ready", |col| {
             interact::panel(ui, interact::Panel::Page);
             let width = size::READY.min(col.width() - 2.0 * space::READY_LISTS).max(LevelTile::SIZE[0]);
-            let tall = height(ui, width, tiles.len(), reading.is_some(), &says);
+            let tall = height(ui, width, tiles.len(), reading.is_some(), cx.app.ready_work.rows().len(), &says);
             let over = ((room.height() - tall) * 0.5).floor().max(space::READY_LISTS);
             col.gap(0.0);
             col.space(over);

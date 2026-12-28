@@ -93,6 +93,43 @@ are none to list. A press on it, or on the reading in the status bar, brings
 the tab back. The browser reads the tags of its levels only when it is asked
 to, in the Library, and has no such page.
 
+#### In the background
+
+The rest that is made of the disc is made before it is asked for
+(`app/ready_work.rs`), in one queue that
+[paces itself](../../tools/paced-work/paced-work.md). The tab lists it under
+the levels while they are read, and above them after that
+(`ui/screens/getting_ready/work.rs`).
+
+| Row, and its key | A unit | Kept in |
+|---|---|---|
+| **Your disc**, `disc` | A level, or two seconds of checking the files | The tags tree, level by level |
+| **The tag library**, `tags` | A level | `<data>/workspace/index`, once all are read |
+| **Palettes**, `palettes` | A map | `<cache>/studio/palettes/<disc>.parts`, until the catalogue is whole |
+| **Pictures of things**, `pictures`, after the palettes | A thing | `<cache>/studio/object-pictures` |
+| **Plans of the levels**, `plans` | A level | `<cache>/studio/bsp-pictures/v3`, with a mark for a level drawn whole |
+| **Building pieces**, `building-pieces` | A style of the [Building tool](building-tool.md) | `<cache>/buildings` |
+| **Ready-made structures**, `structures` | A level | [The pack](structure-pack.md), one level at a time |
+
+| Part | Does |
+|---|---|
+| The line | How fast it goes and why: `Going slowly while you work`, `Full speed: nothing else is using this Mac`, `Waiting: on battery` |
+| A row | Its name, what it is at or what it waits for, its bar and how many are done. A row that is not counted yet has no number. Units that did not work out are counted, with why the last did not |
+| **Pause**, **Go on** | Nothing starts until **Go on**. A unit under way ends. ick starts with it going on |
+| **Do this first**, **Put back** | One row in front of the rest, after what it needs |
+| **Settings > General > Get things ready in the background** | Automatically, Only when the Mac is quiet, or Only when I ask (`<data>/studio/getting-ready.json`). **What is ready** below it opens the tab |
+
+- The window tells the queue of the machine once a second, and at once when
+  the person starts or stops, a game starts or a build does. A run with no
+  window (`--serve`, a test) starts nothing by itself and holds nothing back.
+- A page that waits for a kind of work puts it in front (`ReadyWork::wants`):
+  a page that shows the palettes, one with a picture still to draw, this tab,
+  and the first reading of a disc.
+- The levels opened last go first in the lists of levels.
+- Everything is kept by the disc's own maps, so another disc has its own and
+  neither is made again. A list goes on after a restart with what it lacks.
+  The tag library alone starts again if it was stopped part way.
+
 ### What is in front at the start
 
 A start with nothing to reopen shows Home (`App::start_on_home`). Closing

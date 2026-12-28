@@ -8,7 +8,7 @@ fn s(seconds: u64) -> Duration {
 }
 
 fn work(key: &str, rank: u32, needs: &[&str]) -> Work {
-    Work { key: key.into(), name: key.to_uppercase(), needs: needs.iter().map(|&n| n.to_owned()).collect(), rank, room: GIB }
+    Work { key: key.into(), name: key.to_uppercase(), needs: needs.iter().map(|&n| n.to_owned()).collect(), rank, room: GIB, most: 0 }
 }
 
 fn quiet() -> Facts {
@@ -180,4 +180,19 @@ fn when_asked_only_what_is_asked_for_goes() {
     q.decide(s(1));
     assert_eq!(started(q.start(&[disc, plans], s(1))), Some(plans));
     assert_eq!(q.line(), "Going faster: you are waiting for PLANS");
+}
+
+/// What only one may write at a time keeps to one, however fast it goes, and
+/// leaves the other workers to the rest.
+#[test]
+fn work_that_goes_one_at_a_time_leaves_room_for_others() {
+    let mut q = Queue::default();
+    let pack = q.put(Work { most: 1, ..work("pack", 0, &[]) });
+    let plans = q.put(work("plans", 1, &[]));
+    let all = [pack, plans];
+    assert_eq!(started(q.start(&all, s(0))), Some(pack));
+    assert_eq!(started(q.start(&all, s(0))), Some(plans));
+    assert_eq!(q.start(&[pack], s(0)), Start::Wait(None));
+    q.ended(pack, s(1));
+    assert_eq!(started(q.start(&all, s(1))), Some(pack));
 }

@@ -115,3 +115,16 @@ fn a_worker_lets_go_of_what_it_did_last() {
     drop(held);
     assert_eq!(left.load(Ordering::Acquire), 2);
 }
+
+/// What is taken out before a worker came to it is never begun, and no
+/// worker comes for it.
+#[test]
+fn work_taken_out_is_not_begun() {
+    let crew = crew();
+    let heard = put(&crew, None);
+    crew.drop_work("three");
+    crew.tend().unwrap();
+    assert_eq!(heard.iter().count(), 0);
+    assert_eq!(crew.shared.alive.load(Ordering::Acquire), 0);
+    assert!(crew.desk.look().rows().is_empty());
+}

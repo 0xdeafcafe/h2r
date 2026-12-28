@@ -1,13 +1,15 @@
 //! One worker per open, independent of World visibility, its socket and
 //! the menu lifetime. Closing the document drops the receiver and token.
 use std::io::{Read, Seek, SeekFrom, Write};
-use std::path::Path;
+use std::cell::RefCell;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Weak, mpsc};
 
 use ::level_view::atlas::{Atlas, Survey};
 use crate::app::rendered_bsp::pictures::Prepared;
 use ::level_view::atlas_picture::{Renderer, has_detail};
 use content_hash::{Hasher, Sha256};
+use paced_work::{Unit, Units};
 use scenario_edit::{MapSource, Session, geometry::LitWorld};
 
 pub(super) enum Event {
@@ -54,7 +56,7 @@ impl Cache {
                     atlas
                 });
                 let result = source.ok_or_else(|| "No level file".to_owned())
-                    .and_then(|source| draw(source, loaded, &atlas, current, &done, cancel));
+                    .and_then(|source| draw(source, loaded, &atlas, current, &|event| { let _ = done.send(event); }, cancel));
                 if let Err(reason) = result { let _ = done.send(Event::Failed(None, reason)); }
                 let _ = done.send(Event::Done);
             });
@@ -105,6 +107,63 @@ fn level_hash(source: &MapSource, cancel: &Weak<()>) -> Option<Sha256> {
     Some(hasher.finish())
 }
 
+/// Where every level's pictures are kept.
+fn kept_in() -> PathBuf {
+    agent_proto::cache_dir().join("studio/bsp-pictures/v3")
+}
+
+/// The pictures of the disc's levels, drawn before one is opened: a list of
+/// levels for the queue that gets things ready (`app::ready_work`). A level
+/// that was drawn whole leaves a mark beside its pictures, named by its name,
+/// size and header, so that a later start need not read it.
+pub(crate) struct Plans {
+    disc: Arc<editor_core::MapSource>,
+    /// By map and by name.
+    levels: Vec<(String, String)>,
+}
+
+impl Plans {
+    pub(crate) fn new(disc: Arc<editor_core::MapSource>, levels: Vec<(String, String)>) -> Self {
+        Self { disc, levels }
+    }
+
+    fn mark(&self, level: &str) -> Result<PathBuf, String> {
+        let key = crate::app::palettes::maps_key(vec![level.to_owned()], |name| self.disc.location(name))?;
+        Ok(kept_in().join(format!("{key}.drawn")))
+    }
+}
+
+impl Units for Plans {
+    fn list(&self) -> Result<Vec<Unit>, String> {
+        let kept = |level: &str| self.mark(level).is_ok_and(|mark| mark.is_file());
+        Ok(self.levels.iter().map(|(level, name)| Unit { name: name.clone(), kept: kept(level) }).collect())
+    }
+
+    fn make(&self, at: usize) -> Result<(), String> {
+        let (level, _) = self.levels.get(at).ok_or("no such level")?;
+        let (path, region) = self.disc.location(level).map_err(|e| format!("{e:#}"))?;
+        let source = MapSource::region(&path, region);
+        let mut session = Session::default();
+        session.keep_picker_geometry = true;
+        session.open_named(source.clone(), level).map_err(|e| e.to_string())?;
+        let atlas = Survey::read(&session).build();
+        let loaded = session.take_picker_geometry();
+        drop(session);
+        let wrong = RefCell::new(None);
+        let tell = |event| {
+            if let Event::Failed(_, why) | Event::Warning(why) = event {
+                wrong.borrow_mut().get_or_insert(why);
+            }
+        };
+        let owner = Arc::new(());
+        draw(source, loaded, &atlas, None, &tell, Arc::downgrade(&owner))?;
+        if let Some(why) = wrong.take() {
+            return Err(why);
+        }
+        save(&self.mark(level)?, &[]).map_err(|e| e.to_string())
+    }
+}
+
 fn save(path: &Path, rgba: &[u8]) -> std::io::Result<()> {
     let dir = path.parent().unwrap();
     std::fs::create_dir_all(dir)?;
@@ -116,14 +175,12 @@ fn save(path: &Path, rgba: &[u8]) -> std::io::Result<()> {
 
 fn draw(
     source: MapSource, loaded: Option<LitWorld>, atlas: &Atlas,
-    current: Option<u16>, done: &mpsc::Sender<Event>, cancel: Weak<()>,
+    current: Option<u16>, tell: &dyn Fn(Event), cancel: Weak<()>,
 ) -> Result<(), String> {
-    let dir = level_hash(&source, &cancel).map(|hash| {
-        agent_proto::cache_dir().join("studio/bsp-pictures/v3").join(hash.to_string())
-    });
+    let dir = level_hash(&source, &cancel).map(|hash| kept_in().join(hash.to_string()));
     let cancelled = || cancel.strong_count() == 0;
     if dir.is_none() && !cancelled() {
-        let _ = done.send(Event::Warning("Could not read the level for the picture cache".into()));
+        tell(Event::Warning("Could not read the level for the picture cache".into()));
     }
     let mut missing = Vec::new();
     for i in 0..atlas.parts.len() {
@@ -132,12 +189,12 @@ fn draw(
         if let Some(file) = &path {
             match std::fs::read(file) {
                 Ok(bytes) if has_detail(&bytes) => {
-                    let _ = done.send(Event::Ready(i, Prepared::rendered(bytes, atlas.parts[i].frame)));
+                    tell(Event::Ready(i, Prepared::rendered(bytes, atlas.parts[i].frame)));
                     continue;
                 }
-                Ok(_) => { let _ = done.send(Event::Warning("Damaged BSP picture. Drawing it again.".into())); }
+                Ok(_) => { tell(Event::Warning("Damaged BSP picture. Drawing it again.".into())); }
                 Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
-                Err(e) => { let _ = done.send(Event::Warning(format!("Could not read the BSP picture: {e}"))); }
+                Err(e) => { tell(Event::Warning(format!("Could not read the BSP picture: {e}"))); }
             }
         }
         missing.push((i, path));
@@ -150,13 +207,13 @@ fn draw(
         match renderer.draw(atlas, i) {
             Ok(layer) => {
                 if let Some(reason) = layer.warning {
-                    let _ = done.send(Event::Warning(format!("BSP {i}: {reason}")));
+                    tell(Event::Warning(format!("BSP {i}: {reason}")));
                 } else if let Some(path) = path && let Err(e) = save(&path, &layer.rgba) {
-                    let _ = done.send(Event::Warning(format!("Could not save the BSP picture: {e}")));
+                    tell(Event::Warning(format!("Could not save the BSP picture: {e}")));
                 }
-                let _ = done.send(Event::Ready(i, Prepared::rendered(layer.rgba, atlas.parts[i].frame)));
+                tell(Event::Ready(i, Prepared::rendered(layer.rgba, atlas.parts[i].frame)));
             }
-            Err(reason) => { let _ = done.send(Event::Failed(Some(i), reason)); }
+            Err(reason) => { tell(Event::Failed(Some(i), reason)); }
         }
     }
     Ok(())

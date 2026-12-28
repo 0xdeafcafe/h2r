@@ -309,6 +309,8 @@ readable in shadow. It needs neither a live World frame nor an open menu.
 `studio/bsp-pictures/v3/<map SHA-256>/` in the local cache. The layer
 contains no labels, selection or camera. Packages carry no pictures.
 A failure leaves the wall plan in place with a warning and a log entry.
+`Plans` in the same file draws the disc's levels before one is opened
+([home.md](home.md#in-the-background)).
 
 **Follow me** is on by default. It gives priority
 to the playing game, the shot at the playhead, the latest selection and

@@ -11,12 +11,13 @@
 //! unless set), never inside a Git checkout, and nothing of it is
 //! committed. It is read-only to every tool but the extractor, and is
 //! never pruned in part: it is deleted whole and extracted again.
+use std::cell::{Cell, RefCell};
 use std::fs::File;
 use std::io::BufReader;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
-use std::time::{Duration, SystemTime};
+use std::time::{Duration, Instant, SystemTime};
 
 use serde_json::{Value, json};
 use tag_repo_build::extract::{MapWork, Plan, Why};
@@ -25,6 +26,7 @@ use tags::repo::TagRepo;
 use tags::schema::Schema;
 
 use crate::App;
+use super::ready_work::Turns;
 
 /// A build cache is unused after this long
 /// (docs/tools/workspace/tag-workspace.md, "Size and cleanup").
@@ -472,10 +474,14 @@ fn resolve_disc(given: Option<&Path>, workspace: &Workspace) -> Option<PathBuf> 
 }
 
 /// Run the plan and extract, on the thread of the job that owns
+/// How long a level is read before the reader may be held or rested.
+const SLICE: Duration = Duration::from_secs(2);
+
 /// `shared`, through `tag_repo_build::compile::prepare` (the call `h2 build`
 /// makes): the map files' hashes from their stamps, the plan against the
 /// tree's record, what moved extracted, then settled. Progress and the
-/// outcome go into `shared`.
+/// outcome go into `shared`. It waits for its `turns` among the rest that is
+/// got ready, every [`SLICE`] of a level that takes longer.
 fn extract_thread(
     disc: PathBuf,
     pack: Vec<Source>,
@@ -484,7 +490,19 @@ fn extract_thread(
     verify: bool,
     shared: Arc<Mutex<Shared>>,
     cancelled: Arc<AtomicBool>,
+    turns: Turns,
 ) {
+    let stop = || cancelled.load(Ordering::Relaxed);
+    let unit = RefCell::new(None);
+    let begun = Cell::new(Instant::now());
+    let paced = || {
+        let is_due = unit.borrow().is_none() || begun.get().elapsed() >= SLICE;
+        if is_due {
+            turns.next(&mut unit.borrow_mut(), &stop);
+            begun.set(Instant::now());
+        }
+        stop()
+    };
     let run = || -> Result<Value, String> {
         let mut all = sources(&disc)?;
         all.extend(pack);
@@ -524,6 +542,7 @@ fn extract_thread(
             let mut s = shared.lock().unwrap_or_else(|e| e.into_inner());
             s.plan = Some(plan.clone());
             s.total = plan.maps.len();
+            turns.told(0, s.total, "");
         };
         let mut on_map = |w: &MapWork, r: &PutReport| {
             let mut s = shared.lock().unwrap_or_else(|e| e.into_inner());
@@ -535,6 +554,7 @@ fn extract_thread(
                 r.lossy.len(),
                 r.refused.len()
             ));
+            turns.told(s.done, s.total, &w.map);
             totals.0 += r.new;
             totals.1 += r.same;
             totals.2 += r.variants.len();
@@ -561,7 +581,7 @@ fn extract_thread(
             &mut say,
             &mut on_plan,
             &mut on_map,
-            &|| cancelled.load(Ordering::Relaxed),
+            &paced,
         )
         .map_err(|e| format!("extracting into {}: {e}", root.display()))?;
         let done = prepared.updated.unwrap_or_default();
@@ -585,6 +605,12 @@ fn extract_thread(
         }))
     };
     let r = run();
+    unit.take();
+    if r.is_err() && stop() {
+        turns.gone();
+    } else {
+        turns.over(r.as_ref().map(drop).map_err(Clone::clone));
+    }
     shared.lock().unwrap_or_else(|e| e.into_inner()).outcome = Some(r);
     crate::api::server::wake();
 }
@@ -707,10 +733,13 @@ impl App {
         let shared = Arc::clone(&job.shared);
         let cancelled = Arc::clone(&job.cancelled);
         let wanted = maps.clone();
+        let turns = self.ready_work.begin(super::ready_work::Kind::Disc);
+        let own = turns.clone();
         let spawned = std::thread::Builder::new()
             .name("tag extract".into())
-            .spawn(move || extract_thread(disc, pack, root, wanted, verify, shared, cancelled));
+            .spawn(move || extract_thread(disc, pack, root, wanted, verify, shared, cancelled, own));
         if let Err(e) = spawned {
+            turns.gone();
             return Err(ExtractRefusal::Params(format!(
                 "starting the extraction: {e}"
             )));

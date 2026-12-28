@@ -21,6 +21,8 @@ pub struct Work {
     pub rank: u32,
     /// The most memory a unit of it takes, in bytes.
     pub room: u64,
+    /// The most units of it side by side, whatever the pace. 0 for any.
+    pub most: u32,
 }
 
 /// One entry of the queue: work put again under the same key is another.
@@ -294,7 +296,9 @@ impl Queue {
         let resting = if speed.rest == 0 { 0 } else { self.resting.iter().filter(|until| **until > now).count() };
         let used: u64 = self.running.iter().map(|r| r.room).sum();
         let fits = self.pace.room.is_none_or(|room| used.saturating_add(e.work.room) <= room);
-        e.over.is_none() && self.after(e).is_none() && fits && self.running.len() + resting < speed.workers as usize
+        let own = self.running.iter().filter(|r| r.ticket == e.ticket).count();
+        let is_full = e.work.most > 0 && own >= e.work.most as usize;
+        e.over.is_none() && self.after(e).is_none() && fits && !is_full && self.running.len() + resting < speed.workers as usize
     }
 
     /// Counts a thread in, or out, that waits to start one of `tickets`.

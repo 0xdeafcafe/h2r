@@ -536,6 +536,7 @@ impl Studio {
         app.poll_disc_values();
         app.poll_workspace();
         app.tick_getting_ready();
+        app.tick_ready_work();
         app.poll_game_says();
         app.poll_jobs();
         app.training_tick();
@@ -594,6 +595,7 @@ impl Studio {
         app.tool_options.shown = None;
         app.pixels.begin_frame();
         note_hand(ui, app);
+        app.ready_work.flying = self.viewport.looking();
         // What the frame before held back behind its notice.
         self.run_held(app);
         // A level read on its worker, made the open level once it is in.
@@ -617,6 +619,7 @@ impl Studio {
         // reads its progress.
         app.poll_workspace();
         app.tick_getting_ready();
+        app.tick_ready_work();
         app.poll_game_says();
         app.poll_jobs();
         app.training_tick();

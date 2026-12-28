@@ -315,6 +315,21 @@ over `app/imports.rs`; the tests are `api/tests/imports_tests.rs`.
 | `imports.open` | `{game, map}` | `{opened, game}`: opens a converted map from the tag store. Only conversion needs the original source. `REFUSED` for a map not converted, failed or unknown |
 | `imports.view` | `{open?, game?, problems?, query?, map?, log?}` | the Games page's state `{open, game, problems, query, map, mode}` (`open`: it is the page in front; `mode`: `overview`, `map` or `log`, a game, one of its levels or the log): `open: true` brings the page to the front, opening it in the strip the first time, `open: false` closes it; `game` picks the first of that game's discs and folders, `problems: true` lists only the games that need something, and `log: true` brings the last conversion's log to the front. The page is `shell.open {page: "games"}` too (body `page:games`) |
 
+## Getting things ready
+
+What ick makes of the disc in the background, as the
+[Getting ready tab](../home.md#in-the-background) has it. Every method answers
+the whole of `ready.status`. Code: `api/ready_work.rs`.
+
+| Method | Does |
+|---|---|
+| `ready.status {}` | `line` (how fast it goes and why, empty with nothing left), `paused`, `when`, and `work` in the order it goes: `key`, `name`, `state` (`running`, `waiting`, `after`, `done`, `failed`), `done`, `total` (0 until counted), `now`, `left_out`, `why`, `first`, `wanted` |
+| `ready.pause {on}` | Holds the work after the units under way, or lets it go on |
+| `ready.first {key?}` | Puts one kind in front, with what it needs; with no key each has its own place again. REFUSED for a kind that is done or not there |
+| `ready.when {when}` | `automatic`, `quiet` or `asked`: the person's setting, and kept |
+
+`job.list`'s `activity` has the kind that is being done as `ready`.
+
 ## The graph
 
 Everything that can be clicked is a node with one address

@@ -566,7 +566,9 @@ impl ThumbCache {
     /// A picture made here (a sound's waveform), kept like the worker's.
     pub fn put(&mut self, address: &str, key: ThumbKey, pic: Picture) {
         let pic = Arc::new(pic);
-        write_disk(self.dir.as_deref(), &key, &pic);
+        if let Some(dir) = &self.dir {
+            let _ = write_disk(dir, &key, &pic);
+        }
         self.ready.insert(key, Arc::clone(&pic));
         self.slots.insert(address.to_owned(), Slot::Ready(key, pic));
     }
@@ -671,9 +673,17 @@ fn run(job: Job, dir: Option<&Path>) -> Result<(ThumbKey, Arc<Picture>), String>
         return Ok((key, Arc::new(pic)));
     }
     let pic = render()?;
+    // One that cannot be kept is drawn again the next time.
     let pic = super::assets::shrink(&pic, THUMB_EDGE);
-    write_disk(dir, &key, &pic);
+    if let Some(dir) = dir {
+        let _ = write_disk(dir, &key, &pic);
+    }
     Ok((key, Arc::new(pic)))
+}
+
+/// Keeps `pic` in `dir` as a job of the cache would.
+pub(super) fn keep_picture(dir: &Path, key: &ThumbKey, pic: Picture) -> Result<(), String> {
+    write_disk(dir, key, &super::assets::shrink(&pic, THUMB_EDGE))
 }
 
 fn read_disk(dir: Option<&Path>, key: &ThumbKey) -> Option<Picture> {
@@ -682,12 +692,11 @@ fn read_disk(dir: Option<&Path>, key: &ThumbKey) -> Option<Picture> {
     Some(Picture { width: png.width.into(), height: png.height.into(), rgba: png.rgba })
 }
 
-fn write_disk(dir: Option<&Path>, key: &ThumbKey, pic: &Picture) {
-    let Some(dir) = dir else { return };
-    if let Ok(png) = ::workspace::pixels::encode_png(pic.width, pic.height, &pic.rgba) {
-        let _ = std::fs::create_dir_all(dir);
-        let _ = std::fs::write(dir.join(key.file_name()), png);
-    }
+fn write_disk(dir: &Path, key: &ThumbKey, pic: &Picture) -> Result<(), String> {
+    let png = ::workspace::pixels::encode_png(pic.width, pic.height, &pic.rgba).map_err(|e| e.to_string())?;
+    let file = dir.join(key.file_name());
+    let kept = std::fs::create_dir_all(dir).and_then(|()| content::store::write_atomic(&file, &png));
+    kept.map_err(|e| format!("{}: {e}", file.display()))
 }
 
 /// A waveform as a picture, `width` by `height`: the peaks as bars over the

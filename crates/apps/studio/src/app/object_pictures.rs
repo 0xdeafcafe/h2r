@@ -11,6 +11,7 @@
 //! one that is open. A thing of Halo 1 or Halo 3 is read out of a converted
 //! level ([`super::store_models`]).
 
+mod ahead;
 mod assemble;
 mod cutout;
 mod draw;
@@ -75,13 +76,19 @@ impl ObjectPictures {
         let cache = if cfg!(test) {
             ThumbCache::default()
         } else {
-            ThumbCache::at(agent_proto::cache_dir().join("studio").join("object-pictures"))
+            ThumbCache::at(kept_in())
         };
         std::mem::take(&mut self.cache).leave();
         *self = Self { disc, cache, cutouts: Default::default(), asked: 0, turn: self.turn + 1 };
     }
 }
 
+/// Where the pictures are kept, whatever the disc.
+fn kept_in() -> std::path::PathBuf {
+    agent_proto::cache_dir().join("studio").join("object-pictures")
+}
+
+pub(super) use ahead::ahead;
 pub(crate) use cutout::Stands;
 use cutout::MODELS;
 
