@@ -20,9 +20,10 @@ fn number(ui:&Ui, rows:Settings, id:&str, name:&str, does:&str, value:f32, range
     rows.show(ui,name,|w| {
         let mut v = value;
         let tip = Tip::new(name,does).key(Bound::Focused("Return to type. Right-click to reset."));
-        Number::new(id,tip,w).step(0.1,places).ends(range).unit(unit).usual(usual).off(off).show(ui,&mut v);
+        let changed = Number::new(id,tip,w).step(0.1,places).ends(range).unit(unit).usual(usual).off(off).show(ui,&mut v);
         if off.is_none() && ui.is_item_clicked_with_button(MouseButton::Right) { usual }
-        else { v.clamp(range[0],range[1]) }
+        else if changed { v.clamp(range[0],range[1]) }
+        else { value }
     })
 }
 

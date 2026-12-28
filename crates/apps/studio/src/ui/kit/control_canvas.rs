@@ -51,9 +51,11 @@ pub(crate) fn canvas(ui: &Ui, picture: Option<TextureId>, side: f32, hot: [u32; 
         if on.held && ui.is_mouse_down(MouseButton::Left) {
             edit = Some(Edit::Place([0,1].map(|i| ((ui.io().mouse_pos()[i] - on.min[i]) * 128.0 / side).clamp(0.0,127.0) as u32)));
         }
-        if focus::owns(ui, on.id) || on.focused {
+        let mut keys = on;
+        keys.focused |= focus::owns(ui, on.id);
+        if keys.focused {
             for (key,axis,by) in [(Key::LeftArrow,0,-1), (Key::RightArrow,0,1), (Key::UpArrow,1,-1), (Key::DownArrow,1,1)] {
-                if ui.is_key_pressed(key) {
+                if keys.key(ui, key) {
                     let mut to = hot;
                     to[axis] = hot[axis].saturating_add_signed(by).min(127);
                     edit = Some(Edit::Place(to));

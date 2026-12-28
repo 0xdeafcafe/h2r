@@ -1069,7 +1069,8 @@ pub const TABLE: &[Shortcut] = &[
     panel(key("B"), X::Controls, "Show both eyes or one"),
     panel(key("C"), X::Controls, "Compare all button sets or see one"),
     panel(key("P"), X::Controls, "Listen for the button that presses the picked control"),
-    panel(key("Escape"), X::Controls, "Stop listening or cancel a name"),
+    panel(key("Escape"), X::Controls, "Stop listening, cancel a name or close menu choices"),
+    panel(shift("F10"), X::Controls, "Open the actions for a set, cursor or button"),
     // The Fonts page (`ui::screens::fonts`): the sheet, a character and the
     // game's screen each answer the ones that are theirs.
     panel(key("1"), X::Fonts, "The sheet of characters"),

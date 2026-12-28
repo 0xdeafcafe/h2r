@@ -298,3 +298,63 @@ impl App {
         Ok(())
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::app::level_file::tests::Temp;
+
+    #[test]
+    fn one_drag_is_one_step_and_a_bad_bake_does_not_replace_the_saved_art() {
+        let temp = Temp::with("controls-drag", &scenario_edit::fixture::fixture_at_end());
+        let mut app = temp.open();
+        app.controls_open(View::Screen).unwrap();
+        app.controls.cursor = 1;
+        app.controls_new("Violet").unwrap();
+        let mut set = app.controls.cursor_set().clone();
+        assert_eq!(set.rest, app.controls.cursor_at(1).rest);
+        assert!(!set.elite && app.controls.cursor_at(1).elite);
+        set.elite = true;
+        set.size = 28;
+        set.hot = [[9;2];2];
+        app.controls_edit_cursor(set.clone()).unwrap();
+        assert!(!app.controls.cursor_at(1).elite);
+        app.controls_save().unwrap();
+        let mut moved = set.clone();
+        for n in [12,35,127] {
+            moved.hot = [[n;2];2];
+            app.controls_drag(moved.clone(),true).unwrap();
+        }
+        app.controls.settle();
+        let why = app.controls_save().unwrap_err();
+        assert!(why.contains("Across") && why.contains("Size"));
+        assert_eq!(storage::load(&app).unwrap().1.cursors,[set.clone()]);
+        app.controls_undo(false).unwrap();
+        assert_eq!(app.controls.cursor_set(),&set);
+        assert!(!app.controls.dirty());
+        app.controls_undo(true).unwrap();
+        assert_eq!(app.controls.cursor_set(),&moved);
+        app.controls_delete().unwrap();
+        assert!(app.controls.cursor_at(1).elite);
+    }
+
+    #[test]
+    fn a_set_copied_from_another_device_has_no_binding_until_a_press() {
+        let temp = Temp::with("controls-device", &scenario_edit::fixture::fixture_at_end());
+        let mut app = temp.open();
+        app.controls_open(View::Buttons).unwrap();
+        app.controls.button = 2;
+        app.controls_new("Arcade").unwrap();
+        app.controls_assign("Red pad".into(), 1).unwrap();
+        app.controls_new("Other").unwrap();
+        let b = app.controls.button_set();
+        assert!(b.device.is_empty());
+        assert_eq!(&b.mapping[..2], &[1,0]);
+        assert!(app.controls_assign("red pad".into(), 2).is_err());
+        assert_eq!(app.controls.button_set(),b);
+        app.controls_assign("Blue pad".into(), 7).unwrap();
+        assert_eq!(app.controls.button_set().mapping[7],1);
+        app.controls_undo(false).unwrap();
+        assert_eq!(app.controls.button_set(),b);
+    }
+}

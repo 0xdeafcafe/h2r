@@ -35,9 +35,31 @@ fn picture(name: &str, exercise: impl Fn(&mut Headless, &mut App)) {
     }
 }
 
+fn violet(app: &mut App) {
+    let mut set = app.controls.cursor_set().clone();
+    set.size = 28;
+    set.hot = [[9; 2]; 2];
+    set.elite = true;
+    app.controls_edit_cursor(set).unwrap();
+}
+
 #[test]
 fn cursors_switch_between_pressed_and_rest() {
     picture("cursors", |h, app| {
+        click(h, app, "##controls-new");
+        h.step(app, &Step::Type("Violet".into())).unwrap();
+        h.step(app, &Step::Key(dear_imgui_rs::Key::Enter, 1)).unwrap();
+        assert_eq!(app.controls.cursor_set().name, "Violet");
+        let before = app.controls.cursor_set().hot;
+        for step in [Step::Move("##controls-picture@8,8".into()), Step::Down, Step::Move("##controls-picture".into()), Step::Up] {
+            h.step(app, &step).unwrap();
+        }
+        let moved = app.controls.cursor_set().hot;
+        assert_ne!(before, moved);
+        assert_eq!(moved[0], moved[1]);
+        app.controls_undo(false).unwrap();
+        assert_eq!(app.controls.cursor_set().hot, before);
+        violet(app);
         click(h, app, "##controls-pressed");
         assert!(app.controls.pressed);
         click(h, app, "##controls-rest");
@@ -49,9 +71,12 @@ fn cursors_switch_between_pressed_and_rest() {
 #[test]
 fn headset_shares_the_selection_and_can_show_both_eyes() {
     picture("cursors-vr", |h, app| {
+        app.controls_new("Violet").unwrap();
+        violet(app);
+        app.controls_edit_headset(content::controls::Headset { cursor_deg: 1.6, ..Default::default() }).unwrap();
         click(h, app, "##controls-headset");
         assert!(matches!(app.controls.view, View::Headset));
-        assert_eq!(app.controls.cursor, 1);
+        assert_eq!(app.controls.cursor_set().name, "Violet");
         click(h, app, "##controls-both");
         assert!(app.controls.both);
         click(h, app, "##controls-both");
@@ -76,8 +101,16 @@ fn buttons_keep_the_picked_control_when_comparing_sets() {
         click(h, app, "##controls-compare");
         assert!(!app.controls.compare);
         assert_eq!((app.controls.button, app.controls.unit), (2, 2));
+        app.controls_new("Arcade").unwrap();
+        for unit in 0..2 {
+            app.controls.unit = unit;
+            app.controls_clear();
+            assert!(app.controls.button_set().copied[unit].is_none());
+        }
+        app.controls.unit = 2;
+        h.frames(app, 3).unwrap();
         for n in 0..18 {
-            let id = format!("##controls-tile-2-{n}");
+            let id = format!("##controls-tile-6-{n}");
             assert!(h.scene.items.iter().any(|i| i.label.ends_with(&id)), "missing {id}");
         }
     });
