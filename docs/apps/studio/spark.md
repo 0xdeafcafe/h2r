@@ -88,6 +88,9 @@ half a second. `ui.spark` in the profiler is what he costs a whole frame, and
   does not cross it. Where the corner does not do, both go up the page or to
   its other side.
 - He stays where he is while that place still does.
+- A button whose middle is behind him takes its own press
+  (`spark_motion::place::gives_way`). Over a long row or a picture, which can
+  be pressed beside him, the press is his.
 - In a page too small for all three his light stays in, and the line round the
   control says which it is.
 
