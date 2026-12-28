@@ -304,7 +304,10 @@ impl Card<'_> {
         let foot = [on.max[0], on.min[1] + CARD_PICTURE_H];
         self.picture(ui, on.min, foot);
         thumb_edge(&dl, on.min, foot, self.selected);
-        card_caption(ui, &dl, &on, foot[1], CAPTION_PAD, self.tip.name, self.note);
+        card_caption(ui, &dl, &on, foot[1], CAPTION_PAD, self.tip.name, self.note); else {
+            let _small = super::words::push_caption(ui);
+            text(ui, &dl, on.min[0], foot[1] + CAPTION_PAD, CAPTION_LINE, width, t::LABEL, self.tip.name);
+        }
         on.ring(ui, &dl, false);
         drop(off);
         on
@@ -450,18 +453,25 @@ impl Card<'_> {
     /// With no picture and no icon to stand for one, `nothing` says so in
     /// its place.
     pub(crate) fn small(&self, ui: &Ui, width: f32, nothing: &str) -> Touch {
-        self.small_with(ui, width, SMALL_PICTURE[1], nothing)
+        self.small_with(ui, width, SMALL_PICTURE[1], nothing, true)
     }
 
     #[allow(dead_code)] // The Building grid measures with BUILDING.
     pub(crate) fn building(&self, ui: &Ui, width: f32) -> Touch {
-        self.small_with(ui, width.min(BUILDING_PICTURE[0]), BUILDING_PICTURE[1], "")
+        self.small_with(ui, width.min(BUILDING_PICTURE[0]), BUILDING_PICTURE[1], "", true)
     }
 
-    fn small_with(&self, ui: &Ui, width: f32, photo: f32, nothing: &str) -> Touch {
+    /// One cropped picture with a single caption. The host chooses the
+    /// picture size, including a narrower last column if space is tight.
+    pub(crate) fn swatch(&self, ui: &Ui, [width, photo]: [f32; 2]) -> Touch {
+        self.small_with(ui, width, photo, "", false)
+    }
+
+    fn small_with(&self, ui: &Ui, width: f32, photo: f32, nothing: &str, two_lines: bool) -> Touch {
+        let caption = if two_lines { PICK_WORDS } else { CAPTION_LINE + 2.0 * CAPTION_PAD };
         if width <= 0.0 { return Touch::default(); }
         let off = crate::ui::kit::touch::disabled::off(ui, self.off);
-        let on = touch(ui, &label(self.tip.name, self.id), [width, photo + PICK_WORDS], &self.tip.key(Bound::Focused("Return")));
+        let on = touch(ui, &label(self.tip.name, self.id), [width, photo + caption], &self.tip.key(Bound::Focused("Return")));
         super::focus::row(ui);
         let dl = theme::paint();
         if self.selected {
@@ -476,7 +486,9 @@ impl Card<'_> {
             text(ui, &dl, x, on.min[1], photo, on.max[0] - x, t::DIM, nothing);
         }
         thumb_edge(&dl, on.min, foot, self.selected);
-        card_caption(ui, &dl, &on, foot[1], CAPTION_PAD, self.tip.name, self.note);
+        if two_lines {
+            card_caption(ui, &dl, &on, foot[1], CAPTION_PAD, self.tip.name, self.note);
+        }
         on.ring(ui, &dl, false);
         drop(off);
         on
