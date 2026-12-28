@@ -1160,7 +1160,7 @@ fn rows(
                     } else {
                         ("Follows", detail.as_str())
                     };
-                    note_cell.stick(Stick::Left, [note_cell.width(), size::row()]).draw(ui, |cell| {
+                    note_cell.stick(Stick::Left, [note_cell.width(), ui.text_line_height()]).draw(ui, |cell| {
                         let note = crate::ui::kit::words::fit(ui, note, cell.width());
                         crate::ui::kit::words::muted(ui, &note);
                         tips::says(ui, help);
