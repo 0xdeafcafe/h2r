@@ -54,6 +54,20 @@ fn a_round_names_its_type_and_a_mission_none() {
 }
 
 #[test]
+fn a_round_starts_at_the_levels_spawn_or_where_it_is_told_to() {
+    let mut game = running(Way::Round);
+    game.tick(1.0);
+    assert!(game.take_asks().is_empty(), "the level puts him somewhere");
+    game.spawn = Spawn::Camera;
+    assert_eq!(game.starts_at(true), Spawn::Camera);
+    game.play(level(), place(), 2.0);
+    game.take_asks();
+    game.heard_started(false, 3.0);
+    game.tick(3.0);
+    assert_eq!(only_call(&mut game).1, "sim.state.set");
+}
+
+#[test]
 fn the_spartan_is_asked_for_until_he_is_there() {
     let mut game = running(Way::Walk);
     game.tick(1.0);
@@ -77,7 +91,7 @@ fn a_spartan_who_never_comes_is_said() {
     game.tick(40.0);
     let (id, ..) = only_call(&mut game);
     game.heard_answer(id, Err("no player".into()), 40.0);
-    assert_eq!(game.take_said(), [Said::Bad("The Spartan could not be put at the camera: no player".into())]);
+    assert_eq!(game.take_said(), [Said::Bad("The Spartan could not be put there: no player".into())]);
 }
 
 #[test]

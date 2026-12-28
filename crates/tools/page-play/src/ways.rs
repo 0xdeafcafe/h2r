@@ -50,6 +50,38 @@ impl Way {
     }
 }
 
+/// Where a round or a mission starts you.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Spawn {
+    /// Where the level puts you.
+    #[default]
+    Level,
+    Camera,
+    /// At the thing that is picked in the level.
+    Selection,
+}
+
+impl Spawn {
+    pub const ALL: [Self; 3] = [Self::Level, Self::Camera, Self::Selection];
+
+    pub fn id(self) -> &'static str {
+        match self {
+            Self::Level => "level",
+            Self::Camera => "camera",
+            Self::Selection => "selection",
+        }
+    }
+
+    /// As the desktop's Play settings name it.
+    pub fn words(self) -> &'static str {
+        match self {
+            Self::Level => "Level's spawn",
+            Self::Camera => "Editor camera",
+            Self::Selection => "Selected placement",
+        }
+    }
+}
+
 /// The original's game types, in its own order.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum GameType {

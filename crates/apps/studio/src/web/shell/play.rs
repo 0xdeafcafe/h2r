@@ -6,7 +6,7 @@ use dear_imgui_rs::Ui;
 
 use super::{GameSays, Request, WebStudio};
 use crate::app::shortcuts;
-use crate::play::game::{Ask, Bots, GameType, Level, Phase, Picture, Said, Skill, Start, View, Way, hour_of, place_of};
+use crate::play::game::{Ask, Bots, GameType, Level, Phase, Picture, Place, Said, Skill, Spawn, Start, View, Way, hour_of, place_of, start_place};
 use crate::play::{page_sync, try_it};
 use crate::ui::interact;
 use crate::ui::kit::button::{self, Split, Stands, Tool};
@@ -112,14 +112,26 @@ impl WebStudio {
 
     fn start_game(&mut self, ui: &Ui) {
         let Some(level) = self.level() else { return };
-        let place = place_of(self.editor.app());
+        let Some(place) = self.place_to_start(false) else { return };
         self.show_level();
         self.editor.game().play(level, place, ui.time());
     }
 
+    /// Where the game starts you, or why it cannot, said.
+    fn place_to_start(&mut self, again: bool) -> Option<Place> {
+        let spawn = self.editor.game().starts_at(again);
+        match start_place(self.editor.app(), spawn) {
+            Ok(place) => Some(place),
+            Err(why) => {
+                self.say(super::Tone::Info, why);
+                None
+            }
+        }
+    }
+
     fn restart_game(&mut self, ui: &Ui) {
         let Some(level) = self.level() else { return };
-        let place = place_of(self.editor.app());
+        let Some(place) = self.place_to_start(true) else { return };
         self.editor.game().restart(level, place, ui.time());
     }
 
@@ -219,6 +231,22 @@ impl WebStudio {
         }
     }
 
+    fn spawn_rows(&mut self, ui: &Ui) {
+        let nothing = start_place(self.editor.app(), Spawn::Selection).err();
+        let game = self.editor.game();
+        for spawn in Spawn::ALL {
+            let does = match spawn {
+                Spawn::Level => "Where the level puts you",
+                Spawn::Camera => "Where ick's camera is when it starts",
+                Spawn::Selection => "At what is picked in the level when it starts",
+            };
+            let off = nothing.filter(|_| spawn == Spawn::Selection && spawn != game.spawn);
+            if MenuRow::new(spawn.id(), spawn.words()).does(does).radio(spawn == game.spawn).off(off).show(ui) {
+                game.spawn = spawn;
+            }
+        }
+    }
+
     fn bot_rows(&mut self, ui: &Ui) {
         let game = self.editor.game();
         for n in 0..=Bots::MOST {
@@ -258,6 +286,7 @@ impl WebStudio {
         menu::sub_with_icon(ui, "web-play-types", "Game type", "What a round is played as, from the next start", own_type, Some(Icon::Flag), || {
             self.type_rows(ui);
         });
+        menu::sub_with_icon(ui, "web-play-spawn", "Spawn", "Where a round or a mission starts you, from the next start", None, Some(Icon::Walk), || self.spawn_rows(ui));
         let alone = mission.then_some(ALONE);
         menu::sub_with_icon(ui, "web-play-bots", "Bots", "How many play a round with you, from its next start", alone, Some(Icon::Bot), || self.bot_rows(ui));
         let none = alone.or((self.editor.game().bots.count == 0).then_some("Add a bot first"));

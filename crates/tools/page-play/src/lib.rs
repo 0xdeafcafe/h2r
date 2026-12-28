@@ -12,7 +12,7 @@ use serde_json::{Value, json};
 
 pub use calls::{Eye, Place};
 pub use trial::{Tag, Trial, TrialOp, Trying};
-pub use ways::{Bots, GameType, Skill, Way};
+pub use ways::{Bots, GameType, Skill, Spawn, Way};
 
 use calls::{Kind, Sent, Walk};
 use try_range::Kind as TryKind;
@@ -136,6 +136,8 @@ pub struct Game {
     pub game_type: GameType,
     /// The bots of the next round; none of them is no bots.
     pub bots: Bots,
+    /// Where the next round or mission starts you.
+    pub spawn: Spawn,
     view: View,
     paused: bool,
     focused: bool,
@@ -157,8 +159,8 @@ pub struct Game {
     calls: calls::Calls,
     asks: Vec<Ask>,
     said: Vec<Said>,
-    /// How many games have ended or been replaced: a number of its own for
-    /// each one, as the numbers of calls begin again with it.
+    /// How many games have ended or been replaced, so each has a number of
+    /// its own.
     run: u32,
     /// The map the last one was started on.
     map: String,
@@ -248,9 +250,16 @@ impl Game {
         }
     }
 
-    /// Start `level` the way that is picked; `place` is where the camera is.
+    /// Start `level` the way that is picked; `place` is where the camera
+    /// is, or for a round what [`Self::spawn`] says.
     pub fn play(&mut self, level: Level, place: Place, now: f64) {
         self.begin(self.way, level, place, now);
+    }
+
+    /// Where the next start, or a Restart (`again`), wants its place.
+    pub fn starts_at(&self, again: bool) -> Spawn {
+        let way = self.last.filter(|_| again).unwrap_or(self.way);
+        if way == Way::Round { self.spawn } else { Spawn::Camera }
     }
 
     /// The way it was started last, over what the level is now.
@@ -326,7 +335,8 @@ impl Game {
         self.walk = match start.way {
             Way::Walk => Some(Walk::to(place, now)),
             Way::Free => Some(Walk::away(place, now)),
-            Way::Round => None,
+            Way::Round if self.spawn == Spawn::Level => None,
+            Way::Round => Some(Walk::to(place, now)),
         };
         self.map.clone_from(&start.level.stem);
         self.lobby = start.bots.map(|_| Lobby::default());
@@ -599,7 +609,7 @@ impl Game {
                 // The Spartan is made some ticks into the level.
                 if self.walk.as_mut().is_some_and(|walk| !walk.again(now)) {
                     let away = self.walk.take().is_some_and(|walk| walk.away);
-                    let what = if away { "taken out of the level" } else { "put at the camera" };
+                    let what = if away { "taken out of the level" } else { "put there" };
                     self.said.push(Said::Bad(format!("The Spartan could not be {what}: {why}")));
                 }
             }
