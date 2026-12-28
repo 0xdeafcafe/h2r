@@ -25,6 +25,8 @@ use tags::repo::TagKey;
 
 mod clipboard_text;
 mod editor_clip;
+#[cfg(test)]
+mod entry_tests;
 pub use editor_clip::{DamageCell, LookCell, ModelClip, ModelTable, SoundClip};
 
 use sound_edit::project::{On, Ripple};
@@ -36,7 +38,7 @@ mod placement_clip;
 use super::assets::DropKind;
 use super::field_clip::{self, FieldsClip};
 use super::tag_doc::{BlockOp, TagAction, TagDoc, TagEntry, TagWrite};
-use super::tag_structure::{self as structure, PasteFrom};
+use super::tag_structure::{self as structure, Entry, PasteFrom};
 use super::world_tool::WorldTool;
 #[cfg(feature = "native")]
 use super::ToolKind;
@@ -63,6 +65,8 @@ pub struct ObjectClip {
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct CopiedFrom {
     pub map: Option<String>,
+    /// Distinguish different versions of a level with the same name.
+    pub checksum: Option<u32>,
     /// `group:name`.
     pub tag: String,
     /// The list's path and its length when they were copied. None once
@@ -74,6 +78,7 @@ impl CopiedFrom {
     fn to_json(&self) -> Value {
         json!({
             "map": self.map,
+            "checksum": self.checksum,
             "tag": self.tag,
             "path": self.list.as_ref().map(|l| &l.0),
             "count": self.list.as_ref().map(|l| l.1),
@@ -84,6 +89,7 @@ impl CopiedFrom {
         let count = v["count"].as_u64().and_then(|n| u32::try_from(n).ok());
         Some(Self {
             map: v["map"].as_str().map(str::to_owned),
+            checksum: v["checksum"].as_u64().and_then(|n| u32::try_from(n).ok()),
             tag: v["tag"].as_str()?.to_owned(),
             list: v["path"].as_str().map(str::to_owned).zip(count),
         })
@@ -95,7 +101,7 @@ impl CopiedFrom {
 pub struct ElementClip {
     pub layout: String,
     pub size: u32,
-    pub bytes: Vec<u8>,
+    pub entry: Entry,
     pub from: Option<CopiedFrom>,
 }
 
@@ -104,7 +110,7 @@ pub struct ElementClip {
 pub struct BlockClip {
     pub layout: String,
     pub size: u32,
-    pub elements: Vec<Vec<u8>>,
+    pub elements: Vec<Entry>,
     pub from: Option<CopiedFrom>,
 }
 
@@ -197,11 +203,12 @@ impl Clip {
                     })),
                 })).collect::<Vec<_>>(),
             }),
-            Clip::Element(e) => json!({ "layout": e.layout, "size": e.size, "bytes": hex(&e.bytes) }),
+            Clip::Element(e) => json!({ "layout": e.layout, "size": e.size, "bytes": hex(&e.entry.bytes), "contents": e.entry.contents }),
             Clip::Block(b) => json!({
                 "layout": b.layout,
                 "size": b.size,
-                "elements": b.elements.iter().map(|e| json!(hex(e))).collect::<Vec<_>>(),
+                "elements": b.elements.iter().map(|e| hex(&e.bytes)).collect::<Vec<_>>(),
+                "contents": b.elements.iter().map(|e| &e.contents).collect::<Vec<_>>(),
             }),
             Clip::Field { name, value } => json!({ "name": name, "value": value }),
             Clip::Fields(f) => f.to_json(),
@@ -253,18 +260,28 @@ impl Clip {
             Some("element") => Ok(Clip::Element(ElementClip {
                 layout: text("layout")?,
                 size: size(v)?,
-                bytes: unhex(&v["bytes"], "bytes")?,
+                entry: Entry {
+                    bytes: unhex(&v["bytes"], "bytes")?,
+                    contents: if v.get("contents").is_some() { editor_clip::decode(v, "contents")? } else { Default::default() },
+                },
                 from: CopiedFrom::from_json(&v["from"]),
             })),
             Some("block") => {
                 let list = v["elements"].as_array().ok_or("elements: a list wanted")?;
+                let mut elements = list.iter().map(|e| unhex(e, "elements").map(Entry::from)).collect::<Result<Vec<_>, _>>()?;
+                if v.get("contents").is_some() {
+                    let contents: Vec<_> = editor_clip::decode(v, "contents")?;
+                    if elements.len() != contents.len() {
+                        return Err("the copied entries and their contents do not match".into());
+                    }
+                    for (entry, contents) in elements.iter_mut().zip(contents) {
+                        entry.contents = contents;
+                    }
+                }
                 Ok(Clip::Block(BlockClip {
                     layout: text("layout")?,
                     size: size(v)?,
-                    elements: list
-                        .iter()
-                        .map(|e| unhex(e, "elements"))
-                        .collect::<Result<_, _>>()?,
+                    elements,
                     from: CopiedFrom::from_json(&v["from"]),
                 }))
             }
@@ -324,7 +341,7 @@ impl Clip {
             Clip::Element(e) => Some(BlockClip {
                 layout: e.layout.clone(),
                 size: e.size,
-                elements: vec![e.bytes.clone()],
+                elements: vec![e.entry.clone()],
                 from: e.from.clone(),
             }),
             _ => None,
@@ -399,8 +416,7 @@ pub enum PasteTo {
     /// is its end (after the last element).
     Element { tag: TagId, path: String },
     /// Over a list element, `parts[1]`, and the ones after it when the
-    /// clip holds several: their values are replaced, their own nested
-    /// lists and data kept.
+    /// clip holds several, replacing their values, lists and data.
     Over { tag: TagId, path: String },
     /// The fields of the element at `element` (empty for the root), as
     /// [`field_clip::plan`] matches them.
@@ -678,45 +694,6 @@ pub fn moved_elements(bytes: &[u8], size: usize, from: u32, to: u32) -> Vec<u8> 
         elements.rotate_right(1);
     }
     elements.concat()
-}
-
-/// How many nested lists and data references of an element's `bytes` hold
-/// something: a pasted element does not share the copied one's children.
-fn children_of(layout: &Layout, bytes: &[u8]) -> usize {
-    layout
-        .fields
-        .iter()
-        .filter(|f| matches!(f.kind, Kind::Block(_) | Kind::Data))
-        .filter(|f| bytes.get(f.offset as usize..f.offset as usize + 4).is_some_and(|n| n != [0; 4]))
-        .count()
-}
-
-/// Whether an element's `bytes` name a tag or a string ID, which another
-/// map numbers its own way.
-fn names_tags(layout: &Layout, bytes: &[u8]) -> bool {
-    layout.fields.iter().any(|f| {
-        // A reference holds its group, then the tag's datum.
-        let at = match f.kind {
-            Kind::StringId | Kind::Datum { .. } => f.offset as usize,
-            Kind::TagRef { .. } => f.offset as usize + 4,
-            _ => return false,
-        };
-        bytes.get(at..at + 4).is_some_and(|b| b != [0; 4] && b != [0xff; 4])
-    })
-}
-
-/// `bytes` with every nested list and data reference as `now` has it: an
-/// element pasted over another keeps that one's children.
-fn keep_children(layout: &Layout, bytes: &mut [u8], now: &[u8]) {
-    for f in &layout.fields {
-        if !matches!(f.kind, Kind::Block(_) | Kind::Data) {
-            continue;
-        }
-        let at = f.offset as usize;
-        if let (Some(to), Some(from)) = (bytes.get_mut(at..at + 8), now.get(at..at + 8)) {
-            to.copy_from_slice(from);
-        }
-    }
 }
 
 /// `indices` of a list of `n` elements in the list's order, each once.
@@ -1037,11 +1014,7 @@ impl App {
                 .ok_or("the list is outside the tag's address space")?;
             let mut elements = Vec::new();
             for i in 0..n {
-                elements.push(
-                    self.shown_tags()
-                        .read(tag, first + i * child.size, child.size)
-                        .ok_or("the list is outside the tag's address space")?,
-                );
+                elements.push(Entry::read(self.shown_tags(), tag, first + i * child.size, child)?);
             }
             return Ok(Clip::Block(BlockClip {
                 layout: child.name.clone(),
@@ -1056,13 +1029,10 @@ impl App {
     fn copy_element(&self, tag: TagId, path: &str) -> Result<Clip, String> {
         let (list, _) = split_element(path)?;
         let (at, layout) = tag_api::field_element(self.shown_tags(), tag, path)?;
-        let bytes = self
-            .shown_tags()
-            .read(tag, at, layout.size)
-            .ok_or("the element is outside the tag's address space")?;
+        let entry = Entry::read(self.shown_tags(), tag, at, &layout)?;
         let n = structure::list(self.shown_tags(), tag, list).map_or(0, |l| l.count);
         let from = Some(self.copied_from(tag, list, n));
-        Ok(Clip::Element(ElementClip { layout: layout.name.clone(), size: layout.size, bytes, from }))
+        Ok(Clip::Element(ElementClip { layout: layout.name.clone(), size: layout.size, entry, from }))
     }
 
     /// The elements at `indices` of the list at `list`, in the list's
@@ -1076,11 +1046,7 @@ impl App {
         let order = element_order(list, indices, n)?;
         let mut elements = Vec::new();
         for i in order {
-            elements.push(
-                self.shown_tags()
-                    .read(tag, first + i * child.size, child.size)
-                    .ok_or("the list is outside the tag's address space")?,
-            );
+            elements.push(Entry::read(self.shown_tags(), tag, first + i * child.size, &child)?);
         }
         let from = Some(self.copied_from(tag, list, n));
         Ok(Clip::Block(BlockClip { layout: child.name.clone(), size: child.size, elements, from }))
@@ -1319,10 +1285,9 @@ impl App {
 
     /// Insert `elements` into the list at `list` of `tag`, the first at
     /// index `at` (the end when none), as one undo step.
-    fn paste_elements(&mut self, tag: TagId, list: &str, at: Option<u32>, clip: BlockClip) -> Result<String, String> {
+    fn paste_elements(&mut self, tag: TagId, list: &str, at: Option<u32>, mut clip: BlockClip) -> Result<String, String> {
         self.sync_tags();
         let (pair, child) = list_at(self.shown_tags(), tag, list)?;
-        self.fits(&child, &clip)?;
         let (n, _) = self
             .shown_tags()
             .block(tag, pair, &child)
@@ -1331,28 +1296,30 @@ impl App {
         if first > n {
             return Err(format!("{list} has {n} elements: nothing is before {first}"));
         }
+        let notice = self.prepare_entries(tag, list, first, &child, &mut clip)?;
         let from = self.pasted_from(tag, list, n, clip.from.as_ref());
         let BlockClip { layout, elements, .. } = clip;
         let count = elements.len();
-        let cleared: usize = elements.iter().map(|e| children_of(&child, e)).sum();
         let done = self.list_command(tag, list, structure::Op::Paste { at: first, elements, from })?;
-        let mut said = format!(
+        let said = format!(
             "pasted {count} {layout} element{} into {list}",
             if count == 1 { "" } else { "s" }
         );
-        if cleared > 0 {
-            said.push_str(&format!(
-                " ({cleared} nested list{} left empty: an element's children are not shared)",
-                if cleared == 1 { "" } else { "s" }
-            ));
-        }
-        Ok(said + &done.words())
+        Ok(said + &done.words() + &notice)
     }
 
-    /// Whether copied elements go into a list of `child`: laid out as its
-    /// elements are, and holding nothing that means another map's tags or
-    /// names.
-    fn fits(&self, child: &Layout, clip: &BlockClip) -> Result<(), String> {
+    fn shown_checksum(&self) -> Option<u32> {
+        self.browsing().is_none().then(|| self.session.source_checksum()).flatten()
+    }
+
+    fn foreign_entries(&self, from: &CopiedFrom) -> bool {
+        from.map.as_deref().is_some_and(|map| self.shown_map_name().is_none_or(|here| !map.eq_ignore_ascii_case(here)))
+            || from.checksum.zip(self.shown_checksum()).is_some_and(|(a, b)| a != b)
+    }
+
+    /// Check every child before changing the tag. Rebind a working copy
+    /// so the original clip is still usable in its own map.
+    fn prepare_entries(&self, tag: TagId, list: &str, first: u32, child: &Layout, clip: &mut BlockClip) -> Result<String, String> {
         if child.name != clip.layout || child.size != clip.size {
             return Err(format!("a {} element does not fit a list of {}", clip.layout, child.name));
         }
@@ -1360,17 +1327,24 @@ impl App {
             return Err("the copied list has no elements".into());
         }
         let map = clip.from.as_ref().and_then(|f| f.map.as_deref());
-        if let (Some(map), Some(here)) = (map, self.shown_map_name())
-            && !map.eq_ignore_ascii_case(here)
-            && clip.elements.iter().any(|e| names_tags(child, e))
-        {
-            return Err(format!(
-                "the {} was copied from {map}: its tag references and string IDs are numbers of that map. \
-                 Copy its fields instead, which go by name",
-                clip.layout
-            ));
+        let other = clip.from.as_ref().is_some_and(|from| self.foreign_entries(from));
+        let mut plan = structure::Copied::default();
+        let mut missing = Vec::new();
+        for (i, entry) in clip.elements.iter_mut().enumerate() {
+            entry.check(child, &mut plan)?;
+            if other {
+                let path = format!("{list}[{}]", first + i as u32);
+                entry.rebind(self.shown_tags(), tag, child, &path, &mut missing);
+            }
         }
-        Ok(())
+        if !plan.is_empty() && let Some(why) = self.shown_tags().growth_refusal(tag) {
+            return Err(why.to_owned());
+        }
+        Ok(if missing.is_empty() {
+            String::new()
+        } else {
+            format!("; cleared unresolved references from {}: {}", map.unwrap_or_default(), missing.join(", "))
+        })
     }
 
     /// Where a paste into the list at `list`, which has `n` elements, takes
@@ -1379,7 +1353,7 @@ impl App {
     fn pasted_from(&self, tag: TagId, list: &str, n: u32, from: Option<&CopiedFrom>) -> PasteFrom {
         let here = self.copied_from(tag, list, n);
         match from {
-            Some(from) if from.tag != here.tag || from.map != here.map => PasteFrom::Elsewhere,
+            Some(from) if from.tag != here.tag || self.foreign_entries(from) => PasteFrom::Elsewhere,
             Some(from) if from.list.is_some() && from.list == here.list => PasteFrom::ThisList,
             Some(_) => PasteFrom::ThisTag,
             None => PasteFrom::Elsewhere,
@@ -1392,6 +1366,7 @@ impl App {
         let doc = self.shown_tags();
         CopiedFrom {
             map: self.shown_map_name().map(str::to_owned),
+            checksum: self.shown_checksum(),
             tag: doc
                 .tag(tag)
                 .map(|t| format!("{}:{}", tags::defs::fourcc_text(t.group), t.name))
@@ -1408,50 +1383,36 @@ impl App {
         Ok(done)
     }
 
-    /// Put `elements` over the elements of the list at `list` from index
-    /// `at` on, as one undo step: each takes the copied element's values
-    /// and keeps its own nested lists and data.
-    fn paste_over(&mut self, tag: TagId, list: &str, at: u32, clip: &BlockClip) -> Result<String, String> {
+    /// Replace the selected entries in place, including all their children.
+    fn paste_over(&mut self, tag: TagId, list: &str, at: u32, mut clip: BlockClip) -> Result<String, String> {
         self.sync_tags();
-        let (pair, child) = list_at(self.shown_tags(), tag, list)?;
-        self.fits(&child, clip)?;
-        let BlockClip { layout, elements, .. } = clip;
-        let (n, first) = self
-            .shown_tags()
-            .block(tag, pair, &child)
-            .ok_or("the list is outside the tag's address space")?;
-        let count = elements.len() as u32;
+        let target = structure::list(self.shown_tags(), tag, list)?;
+        let (n, first, child) = (target.count, target.address, &target.child);
+        let count = clip.elements.len() as u32;
         if at >= n || count > n - at {
-            return Err(format!(
-                "{list} has {n} elements: {count} do not fit over it from {at}"
-            ));
+            return Err(format!("{list} has {n} elements: {count} do not fit over it from {at}"));
         }
+        let mut notice = self.prepare_entries(tag, list, at, child, &mut clip)?;
+        let from = self.pasted_from(tag, list, n, clip.from.as_ref());
+        if from != PasteFrom::ThisList {
+            let group = self.shown_tags().tag(tag).ok_or("the tag is gone")?.group;
+            let place = format!("{}{}", super::index_links::place(&target.owner), target.field);
+            let only = (from == PasteFrom::ThisTag).then_some(target.field.as_str());
+            let unchecked = clip.elements.iter().map(|e| e.unchecked(group, &place, child, only)).sum();
+            notice.push_str(&structure::Outcome { unchecked, ..Default::default() }.words());
+        }
+        let BlockClip { layout, elements, .. } = clip;
         if let Some(why) = self.shown_tags().refusal(tag) {
             return Err(why.to_owned());
         }
         self.tag_step(format!("paste over {count} {layout}"), |app| {
-            for (k, bytes) in elements.iter().enumerate() {
+            for (k, entry) in elements.iter().enumerate() {
                 let address = first + (at + k as u32) * child.size;
-                let now = app
-                    .shown_tags()
-                    .read(tag, address, child.size)
-                    .ok_or("the list is outside the tag's address space")?;
-                let mut bytes = bytes.clone();
-                keep_children(&child, &mut bytes, &now);
-                app.shown_tags_mut().write(TagWrite {
-                    tag,
-                    address,
-                    bytes,
-                    label: format!("{layout} {}", at + k as u32),
-                    merge: None,
-                })?;
+                entry.replace(app.shown_tags_mut(), tag, address, child)?;
             }
             Ok(())
         })?;
-        Ok(format!(
-            "pasted over {count} {layout} element{} of {list} (their own nested lists are kept)",
-            if count == 1 { "" } else { "s" }
-        ))
+        Ok(format!("pasted over {count} {layout} element{} of {list}{notice}", if count == 1 { "" } else { "s" }))
     }
 
     /// What pasting the copied fields onto `element` would do, with
@@ -1582,7 +1543,13 @@ impl App {
                 self.paste_value(*tag, path, &value)
             }
             (PasteTo::Field { tag, path }, Clip::Field { .. } | Clip::Text(_)) => {
-                let value = clip.value().ok_or("the clipboard holds no value")?;
+                let mut value = clip.value().ok_or("the clipboard holds no value")?;
+                if matches!(clip, Clip::Text(_)) {
+                    self.sync_tags();
+                    if let Ok((_, _, field)) = tag_api::resolve(self.shown_tags(), *tag, path) {
+                        value = crate::fields::row::clipboard_units(&field, value, false);
+                    }
+                }
                 self.paste_value(*tag, path, &value)
             }
             (PasteTo::Element { tag, path }, Clip::Element(_) | Clip::Block(_)) => {
@@ -1591,7 +1558,7 @@ impl App {
             }
             (PasteTo::Over { tag, path }, Clip::Element(_) | Clip::Block(_)) => {
                 let (list, index) = split_element(path)?;
-                self.paste_over(*tag, list, index, &clip.elements().ok_or("the clipboard holds no elements")?)
+                self.paste_over(*tag, list, index, clip.elements().ok_or("the clipboard holds no elements")?)
             }
             (PasteTo::Over { .. }, other) => Err(format!(
                 "the clipboard holds {}: only copied elements paste over an element",
@@ -2339,12 +2306,12 @@ mod tests {
                 object(BlockKind::Weapons, [1.0, 2.0, 3.0]),
                 object(BlockKind::Scenery, [-4.5, 0.25, 9.0]),
             ]),
-            Clip::Element(ElementClip { layout: "parts".into(), size: 4, bytes: vec![1, 2, 0xfe, 0xff], from: None }),
+            Clip::Element(ElementClip { layout: "parts".into(), size: 4, entry: vec![1, 2, 0xfe, 0xff].into(), from: None }),
             Clip::Block(BlockClip {
                 layout: "parts".into(),
                 size: 2,
-                elements: vec![vec![1, 2], vec![3, 4], vec![0, 0xff]],
-                from: Some(CopiedFrom { map: Some("example".into()), tag: "weap:rifle".into(), list: Some(("parts".into(), 3)) }),
+                elements: vec![vec![1, 2].into(), vec![3, 4].into(), vec![0, 0xff].into()],
+                from: Some(CopiedFrom { map: Some("example".into()), checksum: None, tag: "weap:rifle".into(), list: Some(("parts".into(), 3)) }),
             }),
             Clip::Field { name: "speed".into(), value: json!(1.5) },
             Clip::Field { name: "flags".into(), value: json!(["loud", "quiet"]) },

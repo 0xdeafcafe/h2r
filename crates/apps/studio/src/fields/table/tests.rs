@@ -432,7 +432,7 @@ fn a_pasted_entry_follows_in_its_own_list_and_is_counted_from_another() {
     }
     let l = structure::list(&app.tags, weap(), "parts").unwrap();
     let first = app.tags.read(weap(), l.address, l.child.size).unwrap();
-    let paste = |from| Op::Paste { at: 0, elements: vec![first.clone()], from };
+    let paste = |from| Op::Paste { at: 0, elements: vec![first.clone().into()], from };
 
     let done = run(&mut app, paste(PasteFrom::ThisList)).unwrap();
     assert_eq!((done.count, done.index, done.renumbered, done.unchecked), (5, Some(0), 2, 0));
@@ -443,7 +443,7 @@ fn a_pasted_entry_follows_in_its_own_list_and_is_counted_from_another() {
     assert_eq!((done.renumbered, done.unchecked), (1, 1));
     assert_eq!((get(&app, "parts[0].next"), get(&app, "parts[1].next")), (json!(3), json!(4)));
     assert_eq!(done.words(), "; 1 index field renumbered; 1 index number in them left as copied, check it");
-    assert!(run(&mut app, Op::Paste { at: 0, elements: vec![vec![0; 4]], from: PasteFrom::Elsewhere }).is_err());
+    assert!(run(&mut app, Op::Paste { at: 0, elements: vec![vec![0; 4].into()], from: PasteFrom::Elsewhere }).is_err());
 }
 
 /// A number no note describes follows by the table of links.

@@ -147,7 +147,7 @@ mod tests {
         let clip = Clip::Block(BlockClip {
             layout: "parts".into(),
             size: 2,
-            elements: vec![vec![0, 0xff], vec![1, 2]],
+            elements: vec![vec![0, 0xff].into(), vec![1, 2].into()],
             from: None,
         });
         let mut source = Interact::default();

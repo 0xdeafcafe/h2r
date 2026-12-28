@@ -704,3 +704,56 @@ fn a_shortened_word_gets_its_apostrophe_back() {
     assert_eq!(words("can_t_be_picked_up"), "Can't be picked up");
     assert_eq!(words("bit_t"), "Bit t");
 }
+
+#[test]
+fn copied_numbers_paste_in_box_units_without_losing_a_bit() {
+    use crate::app::interact::{PasteTo, Source};
+    static REGISTRY: std::sync::OnceLock<tags::registry::Registry> = std::sync::OnceLock::new();
+    let registry = REGISTRY.get_or_init(|| {
+        let schema = tags::schema::Schema::parse("group weap 0x40 align 4\n").unwrap();
+        let mut defs = tags::defs::Defs::default();
+        defs.parse_into(
+            "clipboard",
+            "group weap 0x40
+  0x0 f32 turn_angle
+  0x4 f32[2] limits unit=degrees
+  0xc f32[2] spin unit=degrees_per_second
+  0x14 f32[2] chance unit=fraction
+  0x1c f32[2] full unit=percent
+  0x24 pad 28
+",
+        )
+        .unwrap();
+        tags::registry::Registry::build(&schema, &defs)
+    });
+    let t = crate::play::testing::Temp::new("clipboard-units");
+    let (mut app, ..) = tag_tests::app_with_registry(&t.0, tag_tests::map(), registry);
+    let tag = tag_tests::weap_id();
+    for (path, stored, shown) in [
+        ("turn_angle", json!(std::f32::consts::FRAC_PI_2), 90.0),
+        ("limits", json!([std::f32::consts::PI, 0.000000123_f32]), 180.0),
+        ("spin", json!([-std::f32::consts::FRAC_PI_2, -0.12345678_f32]), -90.0),
+        ("chance", json!([0.25, 0.12345678]), 0.25),
+        ("full", json!([25.0, 12.345678]), 25.0),
+    ] {
+        let (at, _, f) = tag_api::resolve(&app.tags, tag, path).unwrap();
+        let to = PasteTo::Field { tag, path: path.into() };
+        let empty = if stored.is_array() { json!([0, 0]) } else { json!(0) };
+        let write = |app: &mut crate::App, v| {
+            let edit = set_field(&app.tags, tag, path, v).unwrap();
+            app.dispatch(Action::Tag(edit));
+        };
+        write(&mut app, &stored);
+        let before = app.tags.read(tag, at + f.offset, f.kind.width()).unwrap();
+        let text = value_text(&app.tags, tag, at, &f);
+        let numbers: Value = serde_json::from_str(&text).unwrap();
+        assert_eq!(numbers.get(0).unwrap_or(&numbers).as_f64(), Some(shown), "{path}");
+        for source in [Source::Text(text), Source::Field { tag, path: path.into() }] {
+            app.clip_copy(&source).unwrap();
+            let system = app.take_clipboard_text().unwrap();
+            write(&mut app, &empty);
+            app.clip_paste(&to, Some(&system)).unwrap();
+            assert_eq!(app.tags.read(tag, at + f.offset, f.kind.width()).unwrap(), before, "{path} {source:?}");
+        }
+    }
+}
