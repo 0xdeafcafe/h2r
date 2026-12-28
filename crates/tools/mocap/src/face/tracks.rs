@@ -195,15 +195,49 @@ pub enum SourceTrack {
     Face,
     Words,
     Sound,
+    Blend,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct BlendWeights {
+    pub face: f32,
+    pub words: f32,
+    pub sound: f32,
 }
 
 /// A half-open range of 30 Hz ticks on the shared take timeline.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Stretch {
     pub from: usize,
     pub to: usize,
     pub source: SourceTrack,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub weights: Option<BlendWeights>,
+}
+
+impl Stretch {
+    fn amounts(self) -> [f32; 3] {
+        match self.source {
+            SourceTrack::Face => [1.0, 0.0, 0.0],
+            SourceTrack::Words => [0.0, 1.0, 0.0],
+            SourceTrack::Sound => [0.0, 0.0, 1.0],
+            SourceTrack::Blend => {
+                let weights = self.weights.unwrap_or_default();
+                [weights.face, weights.words, weights.sound]
+            }
+        }
+    }
+
+    pub fn uses(self, source: SourceTrack) -> bool {
+        match source {
+            SourceTrack::Face => self.amounts()[0] > 0.0,
+            SourceTrack::Words => self.amounts()[1] > 0.0,
+            SourceTrack::Sound => self.amounts()[2] > 0.0,
+            SourceTrack::Blend => self.source == SourceTrack::Blend,
+        }
+    }
 }
 
 /// Use the face take as the base. Word and audio stretches replace the
@@ -219,24 +253,43 @@ pub fn blend(
     draws.sort_unstable_by_key(|stretch| stretch.from);
     let mut result = from_face.clone();
     let mut previous_end = 0;
-    for Stretch { from, to, source } in draws {
+    for stretch in draws {
+        let Stretch { from, to, .. } = stretch;
         if from < previous_end || from >= to || to > len {
             return Err(format!(
                 "Stretch {from} to {to} overlaps another stretch or is outside the {len} ticks."
             ));
         }
         previous_end = to;
-        let track = match source {
-            SourceTrack::Face => continue,
-            SourceTrack::Words => from_words,
-            SourceTrack::Sound => from_sound,
-        };
-        let track = track
-            .and_then(|track| track.get(from..to))
-            .ok_or_else(|| format!("{source:?} does not cover ticks {from} to {to}."))?;
-        for (sample, mouth) in result.samples[from..to].iter_mut().zip(track) {
+        let amounts = stretch.amounts();
+        let sum: f32 = amounts.iter().sum();
+        if sum <= 0.0 || !amounts.iter().all(|weight| (0.0..=1.0).contains(weight)) {
+            return Err(
+                "A blend needs face, word and sound weights from 0 to 1 with a positive total."
+                    .into(),
+            );
+        }
+        let weights = amounts.map(|amount| amount / sum);
+        let words = from_words.and_then(|track| track.get(from..to));
+        let sound = from_sound.and_then(|track| track.get(from..to));
+        if weights[1] > 0.0 && words.is_none() {
+            return Err(format!("The words do not cover ticks {from} to {to}."));
+        }
+        if weights[2] > 0.0 && sound.is_none() {
+            return Err(format!("The sound does not cover ticks {from} to {to}."));
+        }
+        if weights[0] == 1.0 {
+            continue;
+        }
+        for (tick, sample) in result.samples[from..to].iter_mut().enumerate() {
             for channel in Channel::MOUTH {
-                sample.track.set(channel, mouth.get(channel));
+                let value = weights[0] * sample.track.get(channel)
+                    + weights[1] * words.map_or(0.0, |track| track[tick].get(channel))
+                    + weights[2] * sound.map_or(0.0, |track| track[tick].get(channel));
+                sample.track.set(channel, value);
+            }
+            if sample.track.get(Channel::Closed) >= 0.5 {
+                sample.track.set(Channel::Closed, 1.0);
             }
             sample.enforce_close();
         }

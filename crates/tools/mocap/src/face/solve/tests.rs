@@ -152,7 +152,7 @@ fn an_input_contact_between_output_ticks_keeps_its_nearest_tick() {
 
 #[test]
 fn stretches_keep_other_face_controls_and_encode_the_bound_pose_frame() {
-    use crate::face::{PoseBinding, SourceTrack, Stretch, blend};
+    use crate::face::{BlendWeights, PoseBinding, SourceTrack, Stretch, blend};
 
     let mut sample = Sample::default();
     sample.track.set(Channel::Open, 0.6);
@@ -168,27 +168,40 @@ fn stretches_keep_other_face_controls_and_encode_the_bound_pose_frame() {
     let result = blend(
         &face,
         Some(&[words.clone(), words]),
-        Some(&[sound.clone(), sound.clone(), sound]),
+        Some(&[sound.clone(), sound.clone(), sound.clone(), sound]),
         &[
             Stretch {
                 from: 0,
                 to: 1,
                 source: SourceTrack::Face,
+                weights: None,
             },
             Stretch {
                 from: 1,
                 to: 2,
                 source: SourceTrack::Words,
+                weights: None,
             },
             Stretch {
                 from: 2,
                 to: 3,
                 source: SourceTrack::Sound,
+                weights: None,
+            },
+            Stretch {
+                from: 3,
+                to: 4,
+                source: SourceTrack::Blend,
+                weights: Some(BlendWeights {
+                    face: 0.4,
+                    words: 0.0,
+                    sound: 0.6,
+                }),
             },
         ],
     )
     .unwrap();
-    assert_eq!(result.mouth_curve(), [153, 0, 77, 153]);
+    assert_eq!(result.mouth_curve(), [153, 0, 77, 107]);
     assert!(
         result
             .samples

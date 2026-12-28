@@ -6,7 +6,9 @@ mod tracks;
 
 pub use measure::{Calibration, Live, Overlay};
 pub use solve::{AudioCue, Clean, Sample, clean};
-pub use tracks::{Channel, PoseBinding, SourceTrack, Stretch, Track, Tracks, blend, head_rotation};
+pub use tracks::{
+    BlendWeights, Channel, PoseBinding, SourceTrack, Stretch, Track, Tracks, blend, head_rotation,
+};
 
 use serde::{Deserialize, Serialize};
 
