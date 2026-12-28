@@ -482,6 +482,10 @@ the window and the API stay one path.
   `geometry.check` gives each open target's write class and
   `save_refusal`, why a save would be refused (Allow unverified geometry
   writes off, `allow_unverified`, or an edit that changes a count).
+  No method turns that switch on, and a program that runs its menu row
+  (`command.run`, `shell.menu`) is refused: a person does it in Tools >
+  Write rules. `mesh.stats`, `bsp.mesh.state` and `bsp.whole.state` answer
+  `allow_unverified` too.
   `geometry.lower_lods {target?, on?}` is **Use for lower LODs** on an
   open model section (`Action::Model(ModelAction::UseForLowerLods)`, one
   undo step; `on` defaults to true) and answers `changed`; any other

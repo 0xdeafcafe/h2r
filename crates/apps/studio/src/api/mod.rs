@@ -1869,7 +1869,9 @@ impl Api {
     /// Answers one request; `None` for a notification (no id).
     pub fn handle(&mut self, app: &mut App, req: Request) -> Option<Response> {
         let id = req.id.clone();
+        let was = std::mem::replace(&mut self.commands.program, true);
         let r = self.call(app, &req.method, req.params);
+        self.commands.program = was;
         let id = id?;
         Some(match r {
             Ok(v) => Response::ok(id, v),
@@ -2090,6 +2092,7 @@ impl Api {
             None | Some(BarTarget::Registered(_)) => Err(err(code::REFUSED, format!("{id} is unavailable"))),
             Some(BarTarget::Method { name, params }) => Ok(json!({"result": self.call(app, name, params)?})),
             Some(BarTarget::Action(action)) => {
+                self.persons_switch(&action)?;
                 Ok(json!({"result": {"log": app.perform(action, false).map_err(scenario::refused)?}}))
             }
             Some(BarTarget::Disabled) => {

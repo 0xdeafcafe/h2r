@@ -6659,6 +6659,35 @@ fn a_geometry_edit_saves_only_with_the_unverified_switch_on() {
     assert_ne!(saved, source);
 }
 
+/// The switch is a person's: a program reads which way it stands and is told
+/// where it is, and running its menu row does not turn it on.
+#[test]
+fn a_program_cannot_turn_on_unverified_geometry_writes() {
+    let t = Temp::new("geometry-switch");
+    let (mut api, mut app, _) = textured(&t);
+    lift_corner(&mut api, &mut app);
+    let check = call(&mut api, &mut app, m::GEOMETRY_CHECK, Value::Null);
+    let why = check["save_refusal"].as_str().unwrap();
+    assert!(why.contains("Allow unverified geometry writes in Tools > Write rules"), "{why}");
+    assert_eq!(call(&mut api, &mut app, m::MESH_STATS, Value::Null)["allow_unverified"], false);
+    let row = json!({"id": "menu:allow-unverified-geometry", "query": ">Allow unverified geometry writes"});
+    let menu = json!({"item": "allow-unverified-geometry"});
+    for (method, params) in [(m::COMMAND_RUN, row.clone()), (m::SHELL_MENU, menu)] {
+        let request = agent_proto::Request::new(1, method, params);
+        let e = api.handle(&mut app, request).unwrap().error.unwrap();
+        assert_eq!(e.code, code::REFUSED, "{method}");
+        assert!(e.message.contains("only a person can turn it on"), "{e}");
+        assert!(!app.modeling.allow_unverified, "{method}");
+    }
+    // A press of the same row in the window's command pane.
+    call(&mut api, &mut app, m::COMMAND_RUN, row.clone());
+    assert!(app.modeling.allow_unverified);
+    assert_eq!(call(&mut api, &mut app, m::GEOMETRY_CHECK, Value::Null)["allow_unverified"], true);
+    // Off again is anyone's.
+    assert!(api.handle(&mut app, agent_proto::Request::new(2, m::COMMAND_RUN, row)).unwrap().error.is_none());
+    assert!(!app.modeling.allow_unverified);
+}
+
 #[test]
 fn use_for_lower_lods_is_for_model_sections() {
     let t = Temp::new("geometry-lods");

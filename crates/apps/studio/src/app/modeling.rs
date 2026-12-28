@@ -31,9 +31,9 @@ use section::section_edit;
 /// Why a save with geometry edits is refused while the session switch is
 /// off.
 pub const UNVERIFIED_REFUSAL: &str = if cfg!(feature = "native") {
-    "To save these geometry edits, turn on Allow unverified geometry writes in Tools"
+    "To save these geometry edits, turn on Allow unverified geometry writes in Tools > Write rules. Only a person can turn it on, and it is off each time ick starts"
 } else {
-    "To save these geometry edits, turn on Allow unverified geometry writes in Tools > Settings > General"
+    "To save these geometry edits, turn on Allow unverified geometry writes in Tools > Settings > General. Only a person can turn it on, and it is off each time ick starts"
 };
 
 /// The Modeling tool's state.
