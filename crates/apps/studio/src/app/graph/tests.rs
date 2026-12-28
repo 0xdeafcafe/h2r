@@ -9,7 +9,7 @@ use ::tags::repo::{Body, LooseTag, Node, Origin, RawRes, TagKey, TagRepo, Tree, 
 
 use super::*;
 
-pub(crate) struct Temp(PathBuf);
+pub(crate) struct Temp(pub(crate) PathBuf);
 impl Temp {
     pub(crate) fn new(tag: &str) -> Self {
         let dir = std::env::temp_dir().join(format!("h2s-graph-{tag}-{}", std::process::id()));
