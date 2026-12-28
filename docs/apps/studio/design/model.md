@@ -305,8 +305,9 @@ with them.
   other paint has come there.
 - A weapon can have two models, one in the player's hands and one everybody
   else sees. **In your hands** and **Held**, under **Model** on the bar or in
-  **Its two models** in the pane, go from one to the other. The other benches are about the held
-  one, which has the looks. The one in your hands stands at rest
+  **Its two models** in the pane, go from one to the other, and Wrap opens on
+  the one in your hands. The other benches are about the held one, which has
+  the looks. The one in your hands stands at rest
   (`ViewState::in_hands` in `app/model_view/bench.rs`).
 - A piece moved on one of the two is not moved on the other, though both can
   wear one picture. **Match the held one**, or **Match the one in your
@@ -318,6 +319,11 @@ with them.
   before that is not known. The button is off, with why, when nothing was
   moved or the two wear different pictures, and a pinned point on the other
   refuses it.
+- A weapon with one model has **Sheet** on the bar in that place: Colour,
+  Bumps and Glow, whichever its material has, and **Compare**, which shows
+  two of them on the sheet with a line to drag between. A picture that lies
+  another way, such as a detail that repeats, is under **Sheet** in Preview
+  settings.
 - A shape in a file every level shares can be changed: a save gives the level
   a copy of its own. With no level open to edit, the pane says why nothing can
   be changed before anything is dragged.

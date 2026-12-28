@@ -321,8 +321,8 @@ pub struct ViewState {
     pub shape: bool,
     /// How its pictures lie on it is looked at ([`laid`]).
     pub wrap: bool,
-    /// Of a weapon, there, the model it has in the player's hands
-    /// ([`ViewState::in_hands`]).
+    /// Of a weapon, there, the model it has in the player's hands,
+    /// which it opens on ([`ViewState::in_hands`]).
     pub hands: bool,
     /// What it bumps into things with is worked on ([`bumps`]): it stands
     /// at rest.
@@ -358,7 +358,7 @@ impl Default for ViewState {
             trying: None,
             shape: false,
             wrap: false,
-            hands: false,
+            hands: true,
             bumps: false,
             far: None,
         }
