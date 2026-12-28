@@ -412,8 +412,8 @@ impl Model {
         if shaping && io.key_shift() {
             return;
         }
-        // With Shift they are what a press picks of a wrap.
-        for (key, bench) in KEYS.into_iter().zip(Bench::ALL).filter(|_| !wrapping || !io.key_shift()) {
+        // Wrap owns the pick keys. Weapon wraps also keep the bench shortcuts.
+        for (key, bench) in KEYS.into_iter().zip(Bench::ALL).filter(|_| !wrapping || self.lay.bench_keys(io.key_shift())) {
             if ui.is_key_pressed(key) && Bench::of(f.setup.target.alone()).contains(&bench) {
                 self.go_to(cx.app, bench);
             }
@@ -440,6 +440,9 @@ impl Model {
             if io.key_shift() { clock.step(swing, false) } else { clock.run(!clock.runs()) }
         }
         if ui.is_key_pressed(Key::F) {
+            if wrapping && !io.key_shift() && self.lay.frame_selection() {
+                return;
+            }
             let part = io.key_shift().then(|| self.desk.part.clone()).flatten();
             let point = io.key_shift().then(|| self.desk.point.clone()).flatten();
             self.view.frame(cx, f, part.as_deref(), point.as_deref());
@@ -761,6 +764,7 @@ impl Screen for Model {
                 None => "The whole".to_owned(),
             }),
             Bench::Shape => self.shape.title(),
+            Bench::Wrap => self.lay.named().map(|(name, _)| name).filter(|name| name.starts_with("Piece ")),
             _ => None,
         }
     }
@@ -932,6 +936,10 @@ impl Screen for Model {
             _ if bench == Bench::Wrap => {
                 if let Some(words) = self.lay.cell() {
                     cells.push(Cell { id: "wrap", words, does: "How many faces of the material are picked", acts: false });
+                }
+                if self.lay.shows_checker() {
+                    cells.push(Cell { id: "wrap-preview", words: "Squares and Stretch are never saved".into(),
+                        does: "The diagnostic view leaves the model and its pictures as they are", acts: false });
                 }
             }
             (Some(plan), Some(hurt), _) if bench == Bench::Damage && plan.health > 0.0 => {

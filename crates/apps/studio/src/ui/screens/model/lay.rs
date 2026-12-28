@@ -59,7 +59,7 @@ use crate::ui::shell::Cx;
 
 const HINT: &str = "Pick a face on either side and it lights on the other. Drag a piece to move it on the picture.";
 const HINT_EDGE: &str = "Drag an edge on the picture, or press G, R or S. C cuts the piece along what is picked, Shift and C joins it to what is beside it on the model. Shift and a press adds.";
-const HINT_LOOSE: &str = "Drag what is picked on the picture, or press G, R or S. Shift and a press adds, a drag beside it all goes round some. Shift with 1, 2, 3 or 4 picks points, edges, faces or pieces.";
+const HINT_LOOSE: &str = "Drag what is picked on the picture, or press G, R or S. Shift and a press adds, a drag beside it all goes round some. F frames the selection.";
 const PLANNED: &str = "The outlines are where the pieces would go. Return keeps them, Escape leaves it all as it is.";
 const OFFERED: &str = "The pieces don't fit at their size. Return gives them a picture of their own and packs them there, Escape leaves it all as it is.";
 const OFFERED_SMALL: &str = "The pieces don't fit at their size. The pane has what can be done, Escape leaves it all as it is.";
@@ -391,7 +391,10 @@ pub(super) struct Lay {
     picked: Option<What>,
     count: u32,
     /// A press on another material, until that is laid out.
-    met: Option<Met>,
+    met: Option<(Met, bool)>,
+    /// The current press on the model is the second of a double click.
+    model_double: bool,
+    model_box: Option<([f32; 2], bool)>,
     /// What the pointer is on, as the last frame found it, and as this one
     /// does so far.
     lit: Option<What>,
@@ -401,6 +404,7 @@ pub(super) struct Lay {
     marks: [Option<Marked>; 3],
     /// What is picked comes near on the model, once.
     pub near: bool,
+    frame_sheet: bool,
     /// How wide the flat picture is, once it was dragged, and how tall the
     /// upper model.
     wide: Option<f32>,
@@ -480,11 +484,14 @@ impl Default for Lay {
             picked: None,
             count: 0,
             met: None,
+            model_double: false,
+            model_box: None,
             lit: None,
             next: None,
             of: [None; 3],
             marks: [None, None, None],
             near: false,
+            frame_sheet: false,
             wide: None,
             tall: None,
             wrong_only: false,
@@ -636,20 +643,69 @@ impl Lay {
 
     /// A face of the model was pressed, whose material comes with it. A
     /// press on nothing lets go, unless it `adds`.
-    pub(super) fn press(&mut self, met: Option<Met>, adds: bool, part: Option<&str>) {
+    pub(super) fn model_click(&mut self, ui: &Ui, hit: &crate::ui::kit::stage::StageHit) -> Option<([f32; 2], bool)> {
+        if hit.touch.pressed {
+            self.model_double = hit.touch.hovered && ui.is_mouse_double_clicked(MouseButton::Left);
+        }
+        if !hit.touch.held {
+            let double = std::mem::take(&mut self.model_double);
+            return hit.at.map(|at| (at, double));
+        }
+        None
+    }
+
+    pub(super) fn box_model(
+        &mut self, ui: &Ui, hit: &crate::ui::kit::stage::StageHit, area: Area,
+        on: &Skinned, camera: &Camera, aspect: f32,
+    ) -> bool {
+        let (corner, _) = area.corners();
+        let mouse = ui.io().mouse_pos();
+        let point = [0, 1].map(|i| ((mouse[i] - corner[i]) / area.size()[i].max(1.0)).clamp(0.0, 1.0));
+        if hit.touch.pressed {
+            self.model_box = (ui.io().key_shift() && !ui.io().key_alt() && !self.grabs()).then_some((point, false));
+        }
+        let Some((from, was_dragged)) = self.model_box else { return false };
+        if hit.touch.held {
+            let dragged = was_dragged || ui.is_mouse_dragging_with_threshold(MouseButton::Left, space::ICON);
+            self.model_box = Some((from, dragged));
+            if dragged {
+                Over::new(corner, area.size()).boxed(from, point);
+            }
+            return true;
+        }
+        self.model_box = None;
+        if was_dragged && ui.is_mouse_released(MouseButton::Left) {
+            if let Some(laid) = self.shows.as_ref().map(|shows| &shows.laid) {
+                let faces = on.front_in(laid.material, camera, aspect, [from, point]);
+                self.have(laid.picks(self.mode, faces), true);
+            }
+            return true;
+        }
+        false
+    }
+
+    pub(super) fn press(&mut self, met: Option<Met>, adds: bool, whole: bool, part: Option<&str>) {
         // The click that ends a move picks nothing.
         if self.grabs() {
             return;
         }
         let laid = self.shows.as_ref().map(|s| s.laid.clone());
         match (met, laid) {
-            (Some(met), Some(laid)) if laid.material == met.material => self.take(&Under::on_model(&laid, met), adds),
-            (Some(met), _) => (self.met, self.material, self.picked) = (Some(met), Some(met.material), None),
+            (Some(met), Some(laid)) if laid.material == met.material => self.take_on_model(&laid, met, adds, whole),
+            (Some(met), _) => (self.met, self.material, self.picked) = (Some((met, whole)), Some(met.material), None),
             (None, _) if adds => {}
             (None, _) => self.picked = None,
         }
         // The part that was pressed with it does not bring its first one.
         self.part = part.map(str::to_owned);
+    }
+
+    fn take_on_model(&mut self, laid: &Laid, met: Met, adds: bool, whole: bool) {
+        if whole && let Some(piece) = laid.piece_of(met.face) {
+            self.pick(Some(What::Piece(piece)), false);
+        } else {
+            self.take(&Under::on_model(laid, met), adds);
+        }
     }
 
     /// Finds the faces of all that is lit, when that is not what it was.
@@ -1059,6 +1115,10 @@ impl Lay {
         })
     }
 
+    pub(super) fn material_faces(&self) -> Option<usize> {
+        Some(self.shows.as_ref()?.laid.faces())
+    }
+
     /// Reads what is shown of `piece`: its materials, and the picture of the
     /// one that is picked.
     fn follow(&mut self, cx: &mut Cx<'_, '_>, f: &Facts, desk: &Desk, piece: &Arc<Piece>) {
@@ -1176,11 +1236,11 @@ impl Lay {
                 self.have(now, false);
             }
         }
-        if let Some(met) = self.met.take()
+        if let Some((met, whole)) = self.met.take()
             && let Some(laid) = self.shows.as_ref().map(|s| s.laid.clone())
             && laid.material == met.material
         {
-            self.take(&Under::on_model(&laid, met), false);
+            self.take_on_model(&laid, met, false, whole);
         }
         match self.waits.take() {
             // Of what is laid out otherwise by now it is not meant.
@@ -1285,7 +1345,7 @@ impl Lay {
         let mut mode = None;
         crate::ui::kit::button::fly_out(ui, "model-lay-pick", open, || {
             for (n, (words, does, ..)) in MODES.into_iter().enumerate() {
-                let key = ["Shift+1", "Shift+2", "Shift+3", "Shift+4"][n];
+                let key = if weapon { ["Shift+1", "Shift+2", "Shift+3", "Shift+4"][n] } else { ["1", "2", "3", "4"][n] };
                 if crate::ui::kit::menu::MenuRow::from_label(&format!("{words}###model-lay-mode-{n}"))
                     .does(does).key(Bound::Own(key)).radio(n == selected).show(ui)
                 {
@@ -1382,6 +1442,10 @@ impl Lay {
         self.ways.look != Look::Own
     }
 
+    pub(super) fn bench_keys(&self, shift: bool) -> bool {
+        self.weapon && !shift
+    }
+
     fn checker_field(ui: &Ui, wearing: &mut Wearing, width: f32, bar: bool) {
         let words = ["8", "16", "32", "64"];
         let on = Wearing::SQUARE_SIZES.iter().position(|&n| n == wearing.each()).unwrap_or(2);
@@ -1449,12 +1513,33 @@ impl Lay {
         }
     }
 
+    pub(super) fn frame_selection(&mut self) -> bool {
+        self.refresh();
+        if self.marks[PICKED].is_none() {
+            self.view.fit();
+            return false;
+        }
+        self.frame_sheet = true;
+        self.near = true;
+        true
+    }
+
     /// Draws the picture flat in its view.
     fn flat(&mut self, cx: &mut Cx<'_, '_>, area: Area) {
         let ui = cx.ui;
         let (corner, _) = area.corners();
         let room = area.size();
         self.refresh();
+        if std::mem::take(&mut self.frame_sheet) && let Some(mark) = &self.marks[PICKED] {
+            let mut points = mark.lies.iter().flatten().chain(mark.round.iter().flatten()).chain(&mark.dots).copied();
+            if let Some(first) = points.next() {
+                let ends = points.fold([first; 2], |[lo, hi], point| [
+                    [0, 1].map(|i| lo[i].min(point[i])),
+                    [0, 1].map(|i| hi[i].max(point[i])),
+                ]);
+                self.view.fit_bounds(ends, room);
+            }
+        }
         let picture = self.texture(cx);
         let under = self.texture_under(cx);
         let Some(shows) = &self.shows else { return };
@@ -1715,7 +1800,7 @@ impl Lay {
             cx.app.model_view.state.show_hands(!hands);
         }
         for (_, _, mode, key) in MODES {
-            if back && ui.is_key_pressed_with_repeat(key, false) {
+            if (back || !self.weapon) && ui.is_key_pressed_with_repeat(key, false) {
                 self.go_to(mode);
             }
         }

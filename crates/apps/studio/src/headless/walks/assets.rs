@@ -1382,6 +1382,49 @@ fn pick_wrap_piece(w: &mut Walk<'_>) -> Result<()> {
 
 #[test]
 #[ignore = "needs disc/halo2.iso (or $H2_DISC)"]
+fn model_wrap_picks_from_the_picture_and_frames_the_selection() -> Result<()> {
+    use crate::app::model_view::{camera_for, laid::Skinned};
+    use crate::script::Button;
+
+    walk("assets-wrap-picture-selection", |run| {
+        let mut w = open_level(run)?;
+        w.step("pick-and-frame", |w| {
+            let id = tag(w, *b"mode", GRENADE)?;
+            wrap(w, id)?;
+            let before = model_uv(w, id)?;
+            let ([x, y, right, bottom], _) = w.h.scene.find("###model-picture")?;
+            let size = [right - x, bottom - y];
+            let screen = |[u, v]: [f32; 2]| [x + u * size[0], y + v * size[1]];
+            let posed = w.app.model_view_pose(id).map_err(anyhow::Error::msg)?;
+            let orbit = w.app.model_view.state.orbit.clone();
+            let camera = camera_for(&posed, &orbit, size.map(|n| n.round() as u32));
+            let model = Skinned::new(&posed.piece, &posed.nodes);
+            let at = (1..10).flat_map(|u| (1..10).map(move |v| [u as f32 / 10.0, v as f32 / 10.0]))
+                .find(|&at| model.at(&camera, size[0] / size[1], at).is_some()).context("no face in the model picture")?;
+            w.click(&point(screen(at)))?;
+            w.key(Key::Key3)?;
+            w.input(Step::Click(point(screen(at)), Button::Double))?;
+            w.key(Key::F)?;
+            ensure!(w.app.model_view.state.orbit.on.is_some(), "F did not frame the picked piece");
+            w.key(Key::Escape)?;
+            w.h.hold(Key::ModShift, true);
+            let picked = drag(w, screen([0.03, 0.03]), screen([0.97, 0.97]));
+            w.h.hold(Key::ModShift, false);
+            picked?;
+            ensure!(
+                w.app.model_view.state.orbit.yaw == orbit.yaw && w.app.model_view.state.orbit.pitch == orbit.pitch,
+                "Shift-drag orbited the picture"
+            );
+            w.words("##status-row", "of");
+            ensure!(model_uv(w, id)? == before, "selection changed the model's UVs");
+            Ok(())
+        });
+        Ok(())
+    })
+}
+
+#[test]
+#[ignore = "needs disc/halo2.iso (or $H2_DISC)"]
 fn model_uv_lays_flat_at_the_chosen_bend_and_gap() -> Result<()> {
     walk("assets-wrap-flat", |run| {
         let mut w = open_level(run)?;
