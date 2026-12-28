@@ -433,18 +433,20 @@ impl Clip {
         let tip = Tip::new("Key as I go", does).key(Bound::Panel("Key as I go, or not"));
         bar::centred(ui, size::CHECK, || check_box(ui, "clip-as-i-go", &tip, &mut hands.key_as_i_go, false, off));
         bar::gap(ui);
-        Self::wearer(cx);
-        let hands = &mut cx.app.anim.bench.hands;
-        for (id, icon, name, does, key, on) in [
+        for (n, (id, icon, name, does, key, on)) in [
             ("clip-both", Icon::Mirror, "Both sides", "The other side does the same. Option does the other while it is down", Bound::None, &mut hands.mirror),
             ("clip-hold", Icon::Link, "Hold", "A hand or a foot is dragged where it should be, and the limb follows", Bound::Panel("Move a hand or a foot with its limb, or alone"), &mut hands.hold),
             ("clip-turns", Icon::Snap, "Snap", "Turns by 5 degrees at a time. Command does the other while it is down", Bound::None, &mut hands.snap),
-        ] {
+        ].into_iter().enumerate() {
+            if n > 0 {
+                bar::next(ui);
+            }
             if Tool::new(id, icon, name, does).key(key).switch(*on).show(ui) {
                 *on = !*on;
             }
-            bar::next(ui);
         }
+        bar::gap(ui);
+        Self::wearer(cx);
     }
 
     /// Who wears the clip and what he holds, on the bar.
@@ -464,7 +466,6 @@ impl Clip {
         bar::next(ui);
         bar::word(ui, "Holding");
         Self::holding(ui, app, size::COMBO_MIN, true);
-        bar::gap(ui);
     }
 
     /// What an overlay goes over.

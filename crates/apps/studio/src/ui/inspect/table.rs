@@ -374,12 +374,17 @@ mod tests {
         let [a, b, _] = explained.face.positions;
         explained.findings = vec![Finding { edge: Some([a, b]), ..seam.clone() }, seam];
         let mut table = FaceTable { app: App::new(), explained, edge: 0, vertices: false, findings: true };
+        // Two that say the same are one row with their count until it is opened.
+        let several = "###inspect-findings-Lightmap seam";
+        assert!(!table.frame(&mut ctx).iter().any(|item| item.label.contains("###inspect-finding-")));
+        table.point_at(&mut ctx, several);
+        table.click(&mut ctx);
         let items = table.frame(&mut ctx);
         let row = |id: &str| items.iter().find(|item| item.label.ends_with(id)).unwrap().rect;
         let first = row("###inspect-finding-0");
         let second = row("###inspect-finding-1");
         assert_eq!(first[0], second[0]);
-        assert_eq!(second[1] - first[1], ROW.height());
+        assert_eq!(second[1] - first[1], t::size::TREE_ROW);
         table.point_at(&mut ctx, "###inspect-finding-1");
         table.click(&mut ctx);
         assert_eq!(table.edge, 2);
