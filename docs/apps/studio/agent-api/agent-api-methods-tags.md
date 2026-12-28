@@ -256,7 +256,7 @@ Notes on some:
   | `tag.block.insert` | `{tag, path, index, count?}` | `{count, index}`: `count` blank elements (1 by default, 4096 at most) from `index` on, the later ones moved up; `index` equal to the count appends |
   | `tag.block.clear` | `{tag, path}` | `{count, removed}`: every element removed in one undo step |
   | `tag.block.move` | `{tag, path, from, to}` or `{tag, path, indices, to}` | `{count, index}`: element `from` takes slot `to`, the ones between moved one slot towards where it was; a chunk goes together in the list's order, its first to `to`; one undo step |
-  | `tag.reference` | `{tag, path, clear?}` | `{target: {id, group, name}\|null, missing, text, kinds, buttons: {pick, open, import, clear}, cleared?}` |
+  | `tag.reference` | `{tag, path, clear?}` | `{target: {id, group, name}\|null, missing, text, placeholder, kinds, buttons: {pick, open, import, clear}, cleared?}` |
   | `tag.form` | `{tag, path?, open?, close?, all?, element?}` | `{tag, path, in_project, blocks, notes}` |
   | `tag.table` | `{tag, path, columns?, filter?, changed?, sort?, from?, count?, at?, compare?}` | `{count, capacity, matched, opens, columns, rows, head, destination, full, commands, index_fields, compare?}` |
 
@@ -325,9 +325,12 @@ Notes on some:
   the same element, in this tag or another.
 
   `tag.reference` reads a reference row. Each entry in `buttons` is null
-  when the action is available and otherwise gives the reason. The arrow
-  in the well opens the target and the row menu holds **Clear**.
+  when the action is available and otherwise gives the reason.
   `clear: true` keeps the kind and `cleared` reports an undo step.
+
+  `placeholder` says what kind fits an empty field. Use [the linker](../link-fields.md)
+  through `drop.check` and `drop.apply` to take the tag from a Library
+  address, another field, or a placement.
 
   `tag.form` reads the page of the element at `path` (the root by default) after
   the changes asked: `open` and `close` are list paths of that element,
@@ -414,7 +417,12 @@ Notes on some:
   every bit of the word, `name` null for a bit nothing names. A tag
   reference gives `{kinds: [{group, name}], tags: [{id, group, name}],
   truncated}`: the kinds of the map's tags it takes, and every such tag
-  with no cap. `kind`, a group code, narrows the tags as the dialog's
+  with no cap. `likely` gives same-field picks with their `uses` counts
+  and `off` when the tag cannot be linked. `likely_ready` and
+  `likely_why` describe the scan, and `recent` lists recently linked tags.
+  Where English text is available, a text list's contents also match
+  `query`. `text_why` gives the reason when that text search is unavailable.
+  `kind`, a group code, narrows the tags as the dialog's
   Kind row does; `limit` cuts them and sets `truncated`. An unnamed value
   gives `{views: [{id, name}], shown}`, the **Show as** choices and the
   one in use. `query` narrows values and tags by matching every word in

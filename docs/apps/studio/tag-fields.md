@@ -320,15 +320,19 @@ with `tag.choices`. Each edit is one undo step.
   whole value.
 
 - **Tag reference.** One line holds the class icon, path and controls to
-  open, pick and clear. Hover for the full path, kind and picture where
-  available. Press the path to choose a tag or drop one of an allowed
-  kind. The row menu adds **Import...**.
+  open, pick, clear and link. Hover for the full path, kind and picture
+  where available. Press the path to choose a tag or drop one of an allowed
+  kind. The row menu adds **Import...**. The [link picker and drag handle](link-fields.md)
+  also accept a tag from the Library, a tab or a thing in the level.
 
   **Clear** stores `0xffffffff` and keeps the kind word. An empty reference
-  shows `None`. A reserved zero reads `Unused (0)` and cannot be changed. A
+  says what kind it takes, or **Any tag** when its kind is unspecified.
+  A reserved zero reads `Unused (0)` and cannot be changed. A
   missing target keeps its id, with the reason below the field.
 
-  **Choose tag** searches by group, path and kind name. Matches at
+  An empty field's picker opens beside the field and puts **Likely** and
+  **Recent** above the full list. A click or Return links the candidate.
+  **Choose tag** on a filled field searches by group, path and kind name. Matches at
   the start of the name come first, followed by matches elsewhere in
   the name, then in the path or kind (`picker::tags`). Narrow by kind
   or choose a recent tag.
