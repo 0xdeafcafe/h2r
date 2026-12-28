@@ -16,7 +16,9 @@ fn compact_name(name: &str) -> Option<&'static str> {
         "kills_riders_at_terminal_velocity" => "Terminal speed kills riders",
         "first_person_camera_slaved_to_gun" => "First person follows gun",
         "allow_vehicle_communication_animations" => "Vehicle comms animations",
-        "ai_firing_disabled_by_maximum_acceleration" => "Max acceleration stops AI fire",
+        "ai_firing_disabled_by_maximum_acceleration" => "Max accel. stops AI fire",
+        "boarding_need_any_passenger" => "Boarding needs a rider",
+        "invisible_under_major_damage" => "Hidden with major damage",
         _ => return None,
     })
 }

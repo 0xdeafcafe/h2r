@@ -823,7 +823,7 @@ pub(crate) fn panel_with_marks(
         mark_field,
         prefix: element_prefix(doc, tag, path),
         // The sheet grid measures its nested rails from the root of the form.
-        body_x: ui.cursor_screen_pos()[0],
+        body_x: Area::here(ui, ui.content_region_avail()).corners().0[0],
         entry_x: None,
         jump_y: None,
         depth: 0,
@@ -1176,7 +1176,10 @@ impl Cx<'_, '_> {
         let facts = self.facts(r);
         let name = rows::part_name(&r.label, axis);
         let tip = Tip::new(&name, rows::does(r)).note(&facts);
-        field::Boxed { tip, width, icon: None, along, axis: rows::axis_ink(axis), change: self.change(r) }.show(self.ui, draw)
+        // Mark the start of the scale even when the fill has zero width.
+        // Keep the true fraction and never invent a range for a plain number.
+        let axis = rows::axis_ink(axis).or_else(|| (along == Some(0.0)).then_some(crate::ui::kit::tokens::VALUE));
+        field::Boxed { tip, width, icon: None, along, axis, change: self.change(r) }.show(self.ui, draw)
     }
 
     /// A value the page shows and nothing edits: raw words, padding, a
@@ -1462,7 +1465,7 @@ impl Cx<'_, '_> {
             && let Some(bytes) = self.doc.read(self.tag, a, n)
             && let Ok(fun) = tags::effects::function::Function::parse(&bytes)
         {
-            return curve::row(self, at, layout, r, fun);
+            return curve::row(self, layout, r, fun);
         }
         let Some(place) = self.row else { return };
         let key = (self.tag, r.address);
@@ -2184,7 +2187,7 @@ group weap 0x10
             st.beside_hits = true;
             draw_form(&mut h, &app.tags, &mut st, 560.0);
             let mode = part(&h, "choice");
-            assert!((mode[2] - mode[0] - 300.0).abs() <= 1.0, "search keeps space for the old value: {mode:?}");
+            assert!((mode[2] - mode[0] - crate::ui::kit::tokens::size::RIGHT.0).abs() <= 1.0, "search keeps space for the old value: {mode:?}");
             let _ = std::fs::remove_dir_all(&dir);
         }
 

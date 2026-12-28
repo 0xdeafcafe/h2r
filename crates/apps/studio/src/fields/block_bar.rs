@@ -24,7 +24,8 @@ use crate::ui::kit::icon::Icon;
 use crate::ui::kit::list::{BlockList, Entry, ListHit, Title};
 use crate::ui::kit::menu::{self, MenuRow};
 use crate::ui::kit::tips::{Bound, Tip};
-use crate::ui::kit::tokens::size;
+use crate::ui::kit::tokens::{size, space};
+use crate::ui::kit::layout::{Area, Dock, Len, Pad, Stick, column};
 use crate::ui::kit::touch::Touch;
 use crate::ui::tags::keys;
 
@@ -192,7 +193,7 @@ impl Cx<'_, '_> {
             Some(c) if c.layout != child.name || c.size != child.size => Some("The copied entries are another block's"),
             Some(_) => None,
         };
-        let top = ui.cursor_screen_pos()[1];
+        let top = Area::here(ui, [ui.content_region_avail()[0], size::BLOCK]).corners().0[1];
         let by_keys = self.st.cursor.by_keys;
         let menu_key = key == Some("menu");
         // Take the mode once. A menu in either view can change it during
@@ -387,7 +388,7 @@ impl Cx<'_, '_> {
         // BlockList indents the body by the actual width of the draggable
         // list. Give that column its own label gutter, including nested rows.
         let previous = self.entry_x;
-        let here = self.ui.cursor_screen_pos()[0];
+        let here = Area::here(self.ui, self.ui.content_region_avail()).corners().0[0];
         if self.depth == 1 && here - self.body_x >= size::LIST_SIDE_MIN {
             self.entry_x = Some(here);
         }
@@ -620,32 +621,41 @@ impl Cx<'_, '_> {
     /// `chunk` move to, as one undo step that renumbers the index fields
     /// into the list.
     fn move_row(&mut self, r: &Row, list: &row::List, child: &Arc<Layout>, shown: u32, chunk: &[u32]) {
-        const NUMBER_W: f32 = 56.0;
         let ui = self.ui;
         let (tag, n, moving) = (self.tag, list.count, chunk.len() as u32);
         let fixed = r.read_only.or_else(|| self.doc.refusal(tag)).or((n < 2).then_some("It is the only entry"));
         let mut draft = self.st.settings.form.move_draft(tag, &r.path);
         let last = n.saturating_sub(moving);
         let does = format!("The number to move to, 0 to {last}");
-        let [x, y] = ui.cursor_screen_pos();
-        ui.set_cursor_screen_pos([x + 28.0, y + 2.0]);
-        let tip = Tip::new("Move to", &does).key(Bound::Own("Return"));
-        TextField::new("entry-move-to", tip, "Number", NUMBER_W).off(fixed).show(ui, &mut draft);
-        let entered = ui.is_item_deactivated() && ui.is_key_pressed(Key::Enter);
-        let to = form::move_index(&draft, n, moving);
-        let why = fixed.or(match &to {
-            Err(_) => Some(does.as_str()),
-            Ok(to) if form::moved_order(n, chunk, *to).into_iter().eq(0..n) => Some("It is there already"),
-            Ok(_) => None,
-        });
-        ui.set_cursor_screen_pos([x + 28.0 + NUMBER_W + 6.0, y + 2.0]);
         let words = if moving > 1 { format!("Move {moving} there") } else { "Move there".to_owned() };
-        let clicked = Button::new("entry-move", &words, "Moves the picked entries, as one undo step").beside_field().off(why).show(ui);
-        crate::ui::kit::touch::end_at(ui, [x, y + 24.0]);
-        if (clicked || entered)
-            && why.is_none()
-            && let Ok(to) = to
-        {
+        let button = Button::new("entry-move", &words, "Moves the picked entries, as one undo step").beside_field();
+        let width = size::VALUE_ROW_INLINE + space::WORD + button.natural(ui);
+        let mut move_to = None;
+        column(ui, |menu| {
+            menu.inset(Pad { left: size::PANE_TOOLS, ..Pad::default() }, |inner| {
+                inner.band(size::MENU_ROW, |row| {
+                    let line = row.stick(Stick::Left, [width, size::field()]);
+                    let mut controls = Dock::new(ui, line);
+                    controls.gap(space::WORD);
+                    let entered = controls.left(Len::Is(size::VALUE_ROW_INLINE), |area| {
+                        let tip = Tip::new("Move to", &does).key(Bound::Own("Return"));
+                        TextField::new("entry-move-to", tip, "Number", area.width()).off(fixed).show(ui, &mut draft);
+                        ui.is_item_deactivated() && ui.is_key_pressed(Key::Enter)
+                    }).unwrap_or(false);
+                    let to = form::move_index(&draft, n, moving);
+                    let why = fixed.or(match &to {
+                        Err(_) => Some(does.as_str()),
+                        Ok(to) if form::moved_order(n, chunk, *to).into_iter().eq(0..n) => Some("It is there already"),
+                        Ok(_) => None,
+                    });
+                    let clicked = controls.fill(|area| button.width(area.width()).off(why).show(ui)).unwrap_or(false);
+                    if (clicked || entered) && why.is_none() {
+                        move_to = to.ok();
+                    }
+                });
+            });
+        });
+        if let Some(to) = move_to {
             self.move_chunk(r, list, child, chunk, shown, to);
             draft.clear();
             ui.close_current_popup();

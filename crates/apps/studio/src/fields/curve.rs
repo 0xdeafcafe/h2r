@@ -293,9 +293,8 @@ impl Open {
 /// A function's field holds the sparkline, type and output range. A press
 /// anywhere on it opens the editor, titled with the owning element and the
 /// field (`parts[1] › Speed`).
-pub(super) fn row(cx: &mut Cx<'_, '_>, at: u32, layout: &Arc<Layout>, r: &Row, f: Function) {
+pub(super) fn row(cx: &mut Cx<'_, '_>, layout: &Arc<Layout>, r: &Row, f: Function) {
     let ui = cx.ui;
-    cx.label(at, layout, r);
     let Some(place) = cx.row else { return };
     let width = place.place.w;
     let area = Area::here(ui, [width, size::field()]);
