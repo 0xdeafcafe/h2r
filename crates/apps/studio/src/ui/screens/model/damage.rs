@@ -24,17 +24,18 @@ use crate::ui::kit::button::{Button, Tool};
 use crate::ui::kit::feedback;
 use crate::ui::kit::grid::{Cell, Cells, Grid, GridHit, Heading, Place, Slide, Spot, Takes};
 use crate::ui::kit::icon::Icon;
+use crate::ui::kit::layout::{Area, Dock};
 use crate::ui::kit::menu::{self, MenuRow};
 use crate::ui::kit::tabs;
 use crate::ui::kit::tips::{Bound, Tip};
 use crate::ui::kit::tokens::{size, space};
 use crate::ui::shell::Cx;
 
-const PART_W: f32 = 112.0;
-const HEALTH_W: f32 = 96.0;
+const PART_W: f32 = size::DIALOG_LABEL;
+const HEALTH_W: f32 = size::COMBO_MIN;
 const STATE_W: [f32; 5] = [96.0, 144.0, 144.0, 144.0, 142.0];
 const STATE_ENDS: [f32; 2] = [80.0, 240.0];
-const WHOLE_W: f32 = 84.0;
+const WHOLE_W: f32 = size::FACT_LABEL[0];
 /// The columns before the states.
 const HELD: usize = 2;
 /// What a thing nothing hurts yet starts with.
@@ -256,15 +257,18 @@ impl Table {
 
     pub(super) fn draw(&mut self, cx: &mut Cx<'_, '_>, f: &Facts, desk: &mut Desk) {
         let ui = cx.ui;
-        let room = cx.room;
+        let area = Area::here(ui, cx.room);
         let Some(plan) = f.plan.clone() else {
-            feedback::empty(ui, "model-no-damage", Icon::Warning, "Its damage could not be read", "The Form shows the fields of its model", None, room);
+            area.draw(ui, |body| feedback::empty(ui, "model-no-damage", Icon::Warning, "Its damage could not be read", "The Form shows the fields of its model", None, body.size()));
             return;
         };
         if !plan.known {
             let hint = "Gives it 100 health shared by its parts, with a step for every version named for damage";
             let act = f.off.is_none().then_some(("Give it health", hint));
-            if feedback::empty(ui, "model-unhurt", Icon::Effect, "Nothing hurts it yet", f.off().unwrap_or(hint), act, room) {
+            let give_health = area.draw(ui, |body| {
+                feedback::empty(ui, "model-unhurt", Icon::Effect, "Nothing hurts it yet", f.off().unwrap_or(hint), act, body.size())
+            });
+            if give_health == Some(true) {
                 desk.damage(cx.app, f, true, &started(&plan));
             }
             return;
@@ -275,7 +279,8 @@ impl Table {
                 self.cells.go_to(Spot { row, col: HELD + desk.state as usize });
             }
         }
-        let mut asked = self.tools(cx, f, desk, &plan);
+        let mut pane = Dock::new(ui, area);
+        let mut asked = pane.top(size::PANE_TOOLS, |bar| self.tools(cx, f, desk, &plan, bar.width())).flatten();
         let edit = interact::model_command(ui, cx.focused, ModelTable::Damage);
         asked = asked.or(match edit {
             Some(Command::Copy) => Some(Ask::Copy),
@@ -294,7 +299,7 @@ impl Table {
         let menu = |place: Place| rows(ui, f, &plan, place, &from_menu);
         let heads = self.heads();
         let grid = Grid { id: "model-damage", rows: plan.parts.len() + 1, heads: &heads, cell: &cell, choices: &choices, held: HELD, menu: Some(&menu), add: None };
-        let hit = grid.show(ui, &mut self.cells, [room[0], room[1] - size::PANE_TOOLS]);
+        let hit = pane.fill(|body| grid.show(ui, &mut self.cells, body.size())).flatten();
         asked = asked.or(from_menu.get());
 
         let at = self.cells.at();
@@ -431,15 +436,14 @@ impl Table {
         }
     }
 
-    fn tools(&mut self, cx: &mut Cx<'_, '_>, f: &Facts, desk: &mut Desk, plan: &Plan) -> Option<Ask> {
+    fn tools(&mut self, cx: &mut Cx<'_, '_>, f: &Facts, desk: &mut Desk, plan: &Plan, width: f32) -> Option<Ask> {
         let ui = cx.ui;
-        let room = cx.room[0];
         let mut ask = None;
         let word_width = |words| ui.calc_text_size(words)[0].ceil() + 2.0 * space::icon();
         let right = word_width("Whole") + word_width("Shield") + 2.0 * WHOLE_W
             + word_width("Show as") + tabs::switch_width(ui, &AS);
-        let fits = room >= right + size::TOOL;
-        bar::pane_bar(ui, "damage-tools-more", room, if fits { right } else { 0.0 }, |end, _| {
+        let fits = width >= right + size::TOOL;
+        bar::pane_bar(ui, "damage-tools-more", width, if fits { right } else { 0.0 }, |end, _| {
             if end == bar::End::Right && !fits {
                 return;
             }
