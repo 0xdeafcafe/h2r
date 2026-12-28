@@ -73,7 +73,8 @@ fn objects_search_preserves_folds_and_place_keeps_the_level() -> Result<()> {
 fn library_objects_on_the_disc() -> Result<()> {
     let _turn = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
     let disc = super::cine_shots::disc().ok_or_else(|| anyhow!("missing disc/halo2.iso or H2_DISC"))?;
-    let out = super::frame_shots::out_dir().join("objects");
+    let out = std::env::var_os("RUSH_KEEP").map(std::path::PathBuf::from)
+        .unwrap_or_else(super::frame_shots::out_dir).join("objects");
     std::fs::create_dir_all(&out)?;
     for (level, group, leaf) in
         [("lockout", *b"weap", "sniper_rifle"), ("coagulation", *b"vehi", "warthog"), ("05a_deltaapproach", *b"bipd", "elite")]

@@ -53,7 +53,7 @@ pub(super) fn object(ui: &Ui, app: &App, at: &Touch, address: &str, id: Option<T
         }
         app.drop_check(&Payload::Tag(address.into()), &DropTarget::Viewport { at: [0.0; 3] }).err()
     });
-    let away = (id.is_none() && cfg!(not(feature = "native"))).then_some(ELSEWHERE);
+    let away = page_has_none(ELSEWHERE).filter(|_| id.is_none());
     let package = if let Some(id) = id {
         app.browsing().map(|_| "Go back to the open level first").or_else(|| app.put_refusal(id))
     } else {

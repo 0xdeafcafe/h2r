@@ -511,6 +511,7 @@ pub const TABLE: &[Shortcut] = &[
     shell(cmd("Y"), X::Global, C::Redo, "Redo"),
     shell(cmd("F"), X::Global, C::Find, "Search the focused panel, else the page"),
     shell(cmd(";"), X::Global, C::SearchLeft, "Search the pane at the left"),
+    panel(cmd("L"), X::Global, "Open the Library or return to the document"),
     shell(cmd("1"), X::Global, C::Home, "Home"),
     shell(cmd("Enter"), X::Global, C::PreviewInGame, "Preview in game"),
     shell(key("Space"), X::Global, C::Peek, "Peek the chip under the mouse"),
@@ -708,6 +709,13 @@ pub const TABLE: &[Shortcut] = &[
     panel(shift("/"), X::TagData, "Every key"),
     // The Browser.
     shell(cmd("C"), X::Browser, C::Copy, "Copy the selected tag's path"),
+    panel(key("Up"), X::Browser, "Previous Library row"),
+    panel(key("Down"), X::Browser, "Next Library row"),
+    panel(key("Right"), X::Browser, "Expand the row or go to its first part"),
+    panel(key("Left"), X::Browser, "Fold the row or go to its parent"),
+    panel(key("Enter"), X::Browser, "Open the selected object or tag"),
+    panel(key("Escape"), X::Browser, "Clear the Library search"),
+    panel(shift("F10"), X::Browser, "Open the Objects menu for this row"),
     // A field being typed in (Dear ImGui's own).
     panel(key("Tab"), X::Form, "The next field"),
     panel(shift("Tab"), X::Form, "The field before"),
