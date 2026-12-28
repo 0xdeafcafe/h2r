@@ -57,7 +57,7 @@ fn type_name(registry: &Registry, group: FourCC) -> String {
     }
     // These are tag classes, unlike the browser's broader content kinds.
     let name = match &group.0 {
-        b"scnr" => "Scenario",
+        b"scnr" => "Level",
         b"matg" => "Globals",
         b"bitm" => "Bitmap",
         b"weap" => "Weapon",

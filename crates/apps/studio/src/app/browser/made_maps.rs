@@ -1,5 +1,5 @@
 //! The maps a visitor builds in the browser (docs/apps/studio-web/web-editor.md,
-//! "A map made here"): File > New scenario, and a map built again on its
+//! "A map made here"): File > New, and a map built again on its
 //! ground as it is now. The page builds one in a worker of its own out of the
 //! open disc (`h2_web::made_maps`), and this side has the files of its package
 //! (`crate::web::made`). The native twin is `app/new_map.rs`, whose names these
@@ -163,9 +163,9 @@ impl App {
         maps.any(|m| m.file().rsplit_once('.').map_or(m.file(), |(stem, _)| stem).eq_ignore_ascii_case(stem))
     }
 
-    /// File > New scenario: build a map called `title` from the starter
+    /// File > New: build a map called `title` from the starter
     /// `template`.
-    pub(crate) fn start_new_map(&mut self, title: &str, kind: Kind, template: &str) -> Result<(), String> {
+    pub(crate) fn start_new_map(&mut self, title: &str, kind: Kind, template: &str, modes: Option<Vec<starter_map::Mode>>) -> Result<(), String> {
         let starter = Template::named(template).map_err(|e| e.to_string())?;
         if let Some(why) = self.new_map_refusal_for(&starter, kind) {
             return Err(why);
@@ -178,11 +178,11 @@ impl App {
             return Err(format!("Your disc has a map called {name}: give yours another name"));
         }
         let title = title.trim();
-        let ask = serde_json::json!({ "new": { "title": title, "kind": kind.name(), "template": template, "replace": false } });
+        let ask = serde_json::json!({ "new": { "title": title, "kind": kind.name(), "template": template, "modes": modes, "replace": false } });
         self.start_build(title, None, &ask, None)
     }
 
-    /// File > New scenario from mesh, with the same defaults as the desktop.
+    /// File > New level from mesh, with the same defaults as the desktop.
     pub(crate) fn start_mesh_map(&mut self, file: String, bytes: Vec<u8>) -> Result<(), String> {
         let title = std::path::Path::new(&file).file_stem().and_then(|s| s.to_str()).ok_or("Give the mesh a file name")?.to_owned();
         let name = starter_map::template::map_name(&title).map_err(|why| why.to_string())?;
@@ -240,7 +240,7 @@ impl App {
             return Some("Open your Halo 2 disc first");
         }
         if self.opened_package().is_none() {
-            return Some("Only a map you made takes a building: File > New scenario makes one");
+            return Some("Only a map you made takes a building: File > New makes one");
         }
         self.structures_unsaved().then_some("Save the map first")
     }
@@ -303,9 +303,9 @@ impl App {
     }
 
     /// [`Self::start_new_map`], as the dialog asks for it.
-    pub(super) fn run_new_map(&mut self, title: &str, kind: Kind, template: &str) {
-        if let Err(why) = self.start_new_map(title, kind, template) {
-            self.error(format!("New scenario: {why}"));
+    pub(super) fn run_new_map(&mut self, title: &str, kind: Kind, template: &str, modes: Option<Vec<starter_map::Mode>>) {
+        if let Err(why) = self.start_new_map(title, kind, template, modes) {
+            self.error(format!("New level: {why}"));
             self.made_maps.error = Some(why);
         }
     }
@@ -435,4 +435,35 @@ impl App {
         self.info(format!("Deleted {name}"));
         Ok(())
     }
+}
+
+impl Running {
+    pub(crate) fn stop_action(&self) -> Option<fn(&mut App)> { Some(App::stop_new_map) }
+}
+
+impl App {
+    pub(crate) const TAG_FORM: bool = false;
+    pub(crate) const REPLACE_LEVEL: bool = false;
+
+    pub(crate) fn starter_picture(&self, _base:&str) -> Option<std::sync::Arc<super::map_pack::Picture>> { None }
+
+    pub(crate) fn replace_refusal(&self, _name:&str) -> Option<String> {
+        Some("Delete the existing level on Home or use another name".into())
+    }
+
+    pub(crate) fn new_voices(&self) -> Vec<(String,String)> { Vec::new() }
+
+    pub(crate) fn new_voice_edit(&mut self, _voice:&str) {
+        self.error("Voice recording needs the desktop editor".to_owned());
+    }
+
+    pub(crate) fn new_shots(&mut self) {
+        self.dispatch(crate::app::Action::Go(crate::app::shell::Dest::Key("cinematics".into())));
+    }
+
+    pub(crate) fn new_tag_from_form(&mut self, _form:NewMapForm) {
+        self.ask_camera_track();
+    }
+
+    pub(crate) fn forget_new_drafts(&mut self) {}
 }

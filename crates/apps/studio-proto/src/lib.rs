@@ -314,7 +314,7 @@ pub mod method {
     // and the Timeline (api/bench.rs; docs/apps/studio/frame.md).
     pub const NODE_COLUMN: &str = "node.column";
     pub const LIBRARY_LIST: &str = "library.list";
-    pub const LIBRARY_THING: &str = "library.thing";
+    pub const LIBRARY_OBJECT: &str = "library.object";
     // What fills the Tags home beside the tree (api/tags_side.rs).
     pub const TAGS_SIDE: &str = "tags.side";
     pub const BENCH_LIVE: &str = "bench.live";
@@ -869,6 +869,7 @@ pub mod method {
     pub const TRAIN_OPEN: &str = "train.open";
     pub const TRAIN_WATCH: &str = "train.watch";
     pub const TRAIN_SAVE: &str = "train.save";
+    pub const TRAIN_UNDO: &str = "train.undo";
     pub const TRAIN_MODELS: &str = "train.models";
     pub const TRAIN_COMPARE: &str = "train.compare";
     pub const TRAIN_PLAY: &str = "train.play";
@@ -1280,6 +1281,7 @@ pub mod method {
     pub const DROP_CHECK: &str = "drop.check";
     pub const DROP_APPLY: &str = "drop.apply";
     pub const SHORTCUT_LIST: &str = "shortcut.list";
+    pub const SHORTCUT_SHOW: &str = "shortcut.show";
     pub const GEOMETRY_LIST: &str = "geometry.list";
     pub const GEOMETRY_OPEN: &str = "geometry.open";
     pub const GEOMETRY_CLOSE: &str = "geometry.close";
@@ -1387,6 +1389,9 @@ pub mod method {
     pub const MAKE_PICTURE_QUOTE: &str = "make.picture.quote";
     pub const MAKE_PICTURE_START: &str = "make.picture.start";
     pub const MAKE_PICTURE_RESULT: &str = "make.picture.result";
+    pub const MAKE_PICTURE_PICK: &str = "make.picture.pick";
+    pub const MAKE_PICTURE_STOP: &str = "make.picture.stop";
+    pub const MAKE_PICTURE_MORE: &str = "make.picture.more";
     pub const MAKE_PICTURE_KEEP: &str = "make.picture.keep";
     pub const MAKE_LIKE: &str = "make.like";
     pub const MAKE_LIKE_RESULT: &str = "make.like.result";

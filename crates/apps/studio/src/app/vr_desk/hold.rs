@@ -65,7 +65,7 @@ impl Point {
 
     pub fn does(self) -> &'static str {
         match self {
-            Self::Hand => "Where the controller in the right hand holds the gun. The game shows a change at once",
+            Self::Hand => "Where the controller in the right hand holds the gun. A solo game can apply this while the weapon is equipped",
             Self::Support => "Where the left palm takes the gun. The game reads it when a level loads",
             Self::Shoulder => "Where the stock meets the shoulder. The game reads it when a level loads",
             Self::Muzzle => "Where a shot leaves the gun. The game reads it when a level loads",

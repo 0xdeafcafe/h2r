@@ -1,10 +1,8 @@
 //! Tools > Devices (docs/apps/studio/design/devices.md): the devices a person
 //! has, by their own names, and the game on them. The pane at the left lists
 //! them ([`list`]); the document has the one that is picked ([`front`]): the
-//! button that plays there, how far that is, what is on it ([`holds`]) and
-//! Details ([`details`]), or the set-up of another ([`setup`]). The pane at
-//! the right is the game that runs there ([`watch`]) and the times it ended
-//! by itself ([`crashes`]).
+//! button that plays there, its progress, Details or the live game.
+//! At right are the contents and crash reports. The log docks below.
 //!
 //! What is known and what can be asked is the app's (`app::device_hub`),
 //! which the toolbar and `device.*` read and ask too, so a page that is left
@@ -39,7 +37,7 @@ use crate::ui::kit::feedback::{self, Level};
 use crate::ui::kit::form::Property;
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::lines::Pick;
-use crate::ui::kit::tips::{Bound, Tip};
+use crate::ui::kit::tips::Tip;
 use crate::ui::kit::tokens::{self as t, size, space};
 use crate::ui::kit::touch::{end_at, scroll, text};
 use crate::ui::kit::words::paragraph;
@@ -47,7 +45,7 @@ use crate::ui::shell::{Bars, Cell, Cx, Pane, Place, Screen, Status};
 
 /// How wide the pane of devices starts, and the one of the game.
 const LIST_W: f32 = 264.0;
-const GAME_W: f32 = 400.0;
+const GAME_W: f32 = 344.0;
 /// Round what is not a list in the document.
 const PAD: f32 = 16.0;
 
@@ -83,7 +81,7 @@ pub(in crate::ui) fn open(app: &mut App) {
     if app.pairing.input.captured() && !app.game_window.popped() {
         app.pairing.input.request_release();
     }
-    app.dispatch(Action::OpenPage(LinkPage::Devices.key().into()));
+    app.dispatch(Action::Go(crate::app::shell::Dest::Key(LinkPage::Devices.key().into())));
 }
 
 /// A row of the document.
@@ -150,6 +148,12 @@ impl Devices {
             return;
         }
         self.adding |= std::mem::take(&mut cx.app.devices.adds);
+        if let Some(id) = cx.app.devices.inspect.take() {
+            self.adding = false;
+            self.details.open = false;
+            self.watch = watch::State::default();
+            self.pick(cx.app, &id);
+        }
         let opened = now != self.seen + 1;
         self.seen = now;
         // Another page asks for a kind: its first device, or its set-up.
@@ -165,7 +169,13 @@ impl Devices {
             self.read.clear();
             self.look(cx.app);
         }
-        self.details.tick();
+        if self.adding {
+            if let Some(now) = &cx.app.devices.board.set_up {
+                self.setup.observe(now);
+            } else {
+                self.setup = setup::State::default();
+            }
+        }
         // What is on it is read once, when it is there to be read.
         let shown = cx.app.devices.shown().filter(|d| d.reach.here() && d.never.is_none()).map(|d| d.id.clone());
         if let Some(id) = shown
@@ -244,6 +254,8 @@ impl Devices {
         let picked = nth.and_then(|n| list::ordered(&cx.app.devices.board).nth(n).map(|d| d.id.clone()));
         if let Some(id) = picked {
             self.pick(cx.app, &id);
+        } else if nth == Some(cx.app.devices.board.devices.len()) && cx.studio.play.play.over_lab() {
+            list::other_computer(cx);
         }
         if pressed(Key::A) {
             self.adding = !self.adding;
@@ -255,6 +267,13 @@ impl Devices {
             self.details.toggle();
         }
         let Some(device) = cx.app.devices.shown().cloned().filter(|_| !self.adding) else { return };
+        if pressed(Key::V) && self.has_readings(cx.app, &device) {
+            let to = !self.performance(cx.app, &device);
+            self.change_view(cx, &device, to);
+        }
+        if pressed(Key::Escape) {
+            self.watch.sample = None;
+        }
         if pressed(Key::P) && cx.app.devices.play_off(&device).is_none() {
             self.play(cx.app, &device);
         }
@@ -284,9 +303,24 @@ impl Screen for Devices {
     fn panes(&self, app: &App) -> Vec<Pane> {
         let mut panes = vec![
             Pane::new("devices", "Devices", Icon::Device, Place::Left).size(LIST_W),
-            Pane::new("running", "The game on it", Icon::Play, Place::Right).size(GAME_W),
-            Pane::new("crashes", "Crashes", Icon::Warning, Place::Right).size(GAME_W),
         ];
+        let performance = app.devices.shown().is_some_and(|d| self.performance(app, d));
+        if self.adding || app.devices.adds {
+            panes.push(Pane::new("checks", "Checks", Icon::Device, Place::Right).size(GAME_W));
+            if app.devices.board.set_up.is_some() {
+                panes.push(Pane::new("setup-log", "Setup history", Icon::Console, Place::Foot));
+            }
+        } else {
+            if performance {
+                panes.push(Pane::new("last", "Last picture", Icon::Play, Place::Right).size(GAME_W));
+                panes.push(Pane::new("memory", "Memory", Icon::Device, Place::Below).size(GAME_W));
+            }
+            panes.push(Pane::new("running", "What is on it", Icon::Play, if performance { Place::Below } else { Place::Right }).size(GAME_W));
+            panes.push(Pane::new("crashes", "Crashes", Icon::Warning, if performance { Place::Below } else { Place::Right }).size(GAME_W));
+        }
+        if !self.adding && !app.devices.adds && app.devices.shown().is_some_and(|d| self.watching(app, d) || performance || app.devices.board.live(&d.id).is_some()) {
+            panes.push(Pane::new("game-log", "Game log", Icon::Console, Place::Foot));
+        }
         if app.device_build.state != State::Idle {
             panes.push(Pane::new("log", "Command", Icon::Console, Place::Foot));
         }
@@ -296,9 +330,11 @@ impl Screen for Devices {
     fn starts_on(&self, place: Place) -> Option<&'static str> {
         match place {
             Place::Left => Some("devices"),
+            Place::Right if self.adding => Some("checks"),
+            Place::Foot if self.adding => Some("setup-log"),
             Place::Right => Some("running"),
-            Place::Foot => Some("log"),
-            Place::Below => None,
+            Place::Foot => Some("game-log"),
+            Place::Below => Some("memory"),
         }
     }
 
@@ -317,28 +353,30 @@ impl Screen for Devices {
         self.keys(cx);
         match id {
             "devices" => self.list_pane(cx),
-            "running" => self.watch_pane(cx),
+            "last" => self.last_picture(cx),
+            "memory" => scroll(cx.ui, "##device-memory-panel", cx.room, || self.memory_panel(cx)),
+            "checks" => scroll(cx.ui, "##setup-checks", cx.room, || self.checks(cx)),
+            "setup-log" => self.setup_log(cx),
+            "running" => scroll(cx.ui, "##device-contents", cx.room, || self.contents(cx)),
+            "game-log" => self.log_of_game(cx),
             "crashes" => self.crashes_pane(cx),
             _ => self.log_pane(cx),
         }
     }
 
-    fn bars(&self, _app: &App) -> Bars {
-        Bars { tools: true, strip: false }
+    fn bars(&self, app: &App) -> Bars {
+        let readings = !self.adding && app.devices.shown().is_some_and(|d| self.has_readings(app, d));
+        Bars { tools: readings || app.device_build.busy() || app.devices.board.looks, strip: false }
     }
 
     fn tools(&mut self, cx: &mut Cx<'_, '_>) {
         self.turn(cx);
         let ui = cx.ui;
-        let does = "Shows how a phone, an Apple TV, a Quest or an Xbox is set up, step by step";
-        if Tool::new("device-add", Icon::Add, "Add a device", does).key(Bound::Own("A")).on(self.adding).show(ui) {
-            self.adding = !self.adding;
-        }
-        bar::next(ui);
-        let off = if cx.app.devices.has_machine() { cx.app.devices.board.looks.then_some("It is looking") } else { Some("ick can't reach devices here") };
-        let does = "Looks for your devices on the cables and the network";
-        if Tool::new("device-refresh", Icon::Refresh, "Look again", does).key(Bound::Own("R")).off(off).show(ui) {
-            self.look(cx.app);
+        if let Some(device) = cx.app.devices.shown().cloned().filter(|d| !self.adding && self.has_readings(cx.app, d)) {
+            let switch = [("Game", "Shows the game picture (V)"), ("Performance", "Compares frame times with memory use (V)")];
+            if let Some(view) = crate::ui::kit::tabs::switch(ui, "device-view", &switch, usize::from(self.performance(cx.app, &device))) {
+                self.change_view(cx, &device, view == 1);
+            }
         }
         if cx.app.device_build.busy() {
             bar::gap(ui);
@@ -360,16 +398,18 @@ impl Screen for Devices {
         let room = cx.room;
         match shown {
             _ if self.adding => scroll(cx.ui, "##device-setup", room, || self.setup_page(cx)),
+            Some(device) if self.performance(cx.app, &device) => self.performance_page(cx, &device),
+            Some(device) if self.watching(cx.app, &device) => self.watch_pane(cx),
             Some(device) => scroll(cx.ui, "##device-front", room, || self.front(cx, &device)),
             None => self.nothing(cx),
         }
-        self.details.dialogs(cx.ui);
     }
 
     fn status(&self, app: &App) -> Status {
         let hub = &app.devices;
         let hint = match hub.shown() {
             _ if self.adding => "Each step ticks itself off when it is seen to be done".to_owned(),
+            Some(d) if self.performance(app, d) => "Choose a second to see its log lines. Esc follows the latest reading. V returns to Game.".into(),
             Some(d) if hub.under_way(&d.id).is_some() => "It goes on when you leave the page. S stops it".to_owned(),
             Some(d) if hub.board.live(&d.id).is_some() => format!("P plays what is open on {} again, S stops it", d.name),
             Some(d) if hub.play_off(d).is_none() => format!("P plays on {}", d.name),

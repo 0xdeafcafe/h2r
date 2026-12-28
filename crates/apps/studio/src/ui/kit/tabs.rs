@@ -350,7 +350,7 @@ pub(crate) fn choice(ui: &Ui, name: &str, options: &[&str], does: &[&str], id: &
         }
     });
     let item = label(&shown, id);
-    super::audit::record_shown(super::audit::Kind::Menu, &item, &format!("{shown} \u{25be}"));
+    super::audit::record_shown(super::audit::Kind::Menu, &item, &format!("{shown} {}", super::audit::CHEVRON));
     picked
 }
 

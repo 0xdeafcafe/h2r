@@ -59,7 +59,7 @@ fn gauges(ui: &Ui, check: &Check, width: f32) {
     if available.is_empty() {
         return;
     }
-    let columns = if width < 510.0 { 1 } else { available.len() };
+    let columns = if width < 2.0 * (ui.calc_text_size("Tag memory   100.0 of 100.0 MB")[0] + space::edge() * 2.0) { 1 } else { available.len() };
     let Some(table) = Table::plain(ui, "xbox-room", columns, [width, 0.0]) else { return };
     for (i, gauge) in available.into_iter().enumerate() {
         if i % columns == 0 {
@@ -149,7 +149,7 @@ impl ExportUi {
         tips::says(ui, &caption);
         ui.set_cursor_screen_pos([left, y + 2.0 * size::row()]);
         let off = [(!app.session.is_open()).then_some("Open a level first"), app.xbox_export_off()];
-        let change = tabs::segmented_all(ui, &TARGETS, &TIPS, &off, "export-for", usize::from(!this));
+        let change = tabs::segmented_all(ui, &TARGETS, &TIPS, &off, "export-target", usize::from(!this));
         super::kit::touch::end_at(ui, [x, (y + height).max(ui.item_rect_max()[1]) + space::edge()]);
         if change.is_some_and(|n| n != usize::from(!this)) {
             *self = Self::default();

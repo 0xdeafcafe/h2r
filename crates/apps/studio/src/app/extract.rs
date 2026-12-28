@@ -97,7 +97,7 @@ impl Kind {
             Kind::Bitmap => "Bitmaps",
             Kind::Structure => "Structures",
             Kind::Strings => "Strings",
-            Kind::Scenario => "Scenarios",
+            Kind::Scenario => "Levels",
         }
     }
 }

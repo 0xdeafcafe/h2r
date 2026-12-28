@@ -129,6 +129,9 @@ pub struct StringDrafts {
     /// so a save from the menu or the agent API never leaves the old text
     /// showing.
     revision: u64,
+    /// Also includes typing, undo and discard. Re-filtering a table does
+    /// not require rereading the level's language tables.
+    edits: u64,
     undo: Vec<Step>,
     redo: Vec<Step>,
     /// The draft that is being typed: what is typed next is the same step.
@@ -274,6 +277,7 @@ impl StringDrafts {
         }
         self.stamps.insert(key.clone(), at);
         self.drafts.insert(key, text);
+        self.edits = self.edits.wrapping_add(1);
         self.persist();
     }
 
@@ -301,6 +305,7 @@ impl StringDrafts {
         self.stamps.remove(key);
         let had = self.drafts.remove(key).is_some();
         if had {
+            self.edits = self.edits.wrapping_add(1);
             self.persist();
         }
         had
@@ -323,6 +328,10 @@ impl StringDrafts {
     /// revision is out of date.
     pub fn revision(&self) -> u64 {
         self.revision
+    }
+
+    pub(crate) fn edit_revision(&self) -> u64 {
+        self.revision.wrapping_add(self.edits)
     }
 
     /// The drafts `filter` matches, in key order.

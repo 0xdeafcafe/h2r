@@ -253,13 +253,18 @@ impl Boxed<'_> {
 /// The text of a [`Boxed`], `width` wide. Whether Return stored it: the
 /// page reads the item for every other way out.
 pub(crate) fn typed(ui: &Ui, id: &str, value: &mut String, hint: &str, width: f32) -> bool {
+    typed_at_end(ui, id, value, hint, width, &mut false)
+}
+
+/// The boxed text field, with a pending request to move the caret to the end.
+pub(super) fn typed_at_end(ui: &Ui, id: &str, value: &mut String, hint: &str, width: f32, end: &mut bool) -> bool {
     let disabled = crate::ui::kit::touch::disabled::off_now().is_some();
     let _text = ui.push_style_color(StyleColor::Text, theme::look_colour(if disabled { t::DISABLED } else { t::TEXT }));
     let _hint = ui.push_style_color(StyleColor::TextDisabled, theme::look_colour(if disabled { t::DISABLED } else { t::DIM }));
     let _pad = ui.push_style_var(StyleVar::FramePadding([VALUE_PAD, frame_pad(ui, size::field())]));
     ui.set_next_item_width(width);
-    ui.input_text(id, value).auto_select_all(true).hint(hint).enter_returns_true(true)
-        .callback(CaretAt(&mut 0)).callback_flags(InputTextCallback::ALWAYS).build()
+    ui.input_text(id, value).auto_select_all(!*end).hint(hint).enter_returns_true(true)
+        .callback(CaretEnd(end)).callback_flags(InputTextCallback::ALWAYS).build()
 }
 
 fn frame_pad(ui: &Ui, height: f32) -> f32 {
@@ -573,6 +578,11 @@ impl<'a> TextField<'a> {
 
     /// Move the caret to the end once when the caller requests it.
     pub(crate) fn show_at_end(&self, ui: &Ui, value: &mut String, end: &mut bool) -> bool {
+        self.with_callback(ui, value, CaretEnd(end), InputTextCallback::ALWAYS)
+    }
+
+    /// Keep completion, history and caret edits in the active input buffer.
+    pub(crate) fn with_callback(&self, ui: &Ui, value: &mut String, handler: impl InputTextCallbackHandler, flags: InputTextCallback) -> bool {
         let height = super::dialog::field_height(size::field());
         super::dialog::first_field(ui, self.off.is_none());
         let _off = field_off(ui, self.off);
@@ -590,7 +600,7 @@ impl<'a> TextField<'a> {
         ui.set_next_item_width(self.width.max(1.0));
         let changed = bare(|| ui.input_text(format!("##{}", self.id), value)
             .hint(self.hint).password(self.secret).enter_returns_true(self.enter).auto_select_all(self.select_all)
-            .callback(CaretEnd(end)).callback_flags(InputTextCallback::ALWAYS).build());
+            .callback(handler).callback_flags(flags).build());
         tips::offer(ui, &self.tip, a, b);
         well.finish(ui, &dl, a, b, FieldBorder::Value(self.change), item_focused(ui));
         changed
@@ -623,6 +633,23 @@ pub(crate) fn returned(ui: &Ui) -> bool {
 /// A box for more than one line of text. Whether the text changed.
 pub(crate) fn area(ui: &Ui, id: &str, tip: Tip<'_>, value: &mut String, size: [f32; 2]) -> bool {
     area_at(ui, id, tip, value, size, &mut 0)
+}
+
+/// Keep the example out of the editable value, the clipboard and Undo.
+pub(crate) fn area_hint(ui: &Ui, id: &str, tip: Tip<'_>, value: &mut String, room: [f32; 2], hint: &str) -> bool {
+    let [x, y] = ui.cursor_screen_pos();
+    let changed = area(ui, id, tip, value, room);
+    if value.is_empty() && !ui.is_item_active() && ui.is_item_visible() {
+        let width = room[0] - 2.0 * VALUE_PAD;
+        let h = ui.text_line_height();
+        let dl = theme::paint();
+        for (i, line) in super::words::wrap_lines(ui, hint, width).iter().enumerate() {
+            let top = VALUE_PAD + i as f32 * h;
+            if top + h > room[1] { break }
+            text(ui, &dl, x + VALUE_PAD, y + top, h, width, t::DIM, line);
+        }
+    }
+    changed
 }
 
 /// [`area`] that keeps where its caret is, in bytes from the start, for a
@@ -891,6 +918,12 @@ impl<'a> Number<'a> {
     }
 
     pub(crate) fn show(&self, ui: &Ui, value: &mut f32) -> bool {
+        self.show_meter(ui, value, self.ends)
+    }
+
+    /// Scale the fill independently of the allowed values. For example, a
+    /// magazine's capacity can change while its loaded count stays editable.
+    pub(crate) fn show_meter(&self, ui: &Ui, value: &mut f32, scale: Option<[f32; 2]>) -> bool {
         if left_out(ui, [self.width, size::field()]).is_some() {
             return false;
         }
@@ -900,7 +933,7 @@ impl<'a> Number<'a> {
         let dl = theme::paint();
         let well = Well::at(ui, [x, y], max);
         fill(&dl, [x, y], max, well.face());
-        if let Some([lo, hi]) = self.ends.filter(|_| !well.disabled && !self.differs) {
+        if let Some([lo, hi]) = scale.filter(|_| !well.disabled && !self.differs) {
             range_fill(&dl, [x, y], max, crate::ui::kit::number::bar_fraction(*value, lo, hi));
         }
         // A hair off the first one's own, so that typing that very number is

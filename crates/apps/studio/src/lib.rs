@@ -88,6 +88,8 @@ pub mod app;
 #[cfg_attr(not(feature = "native"), allow(dead_code))]
 pub mod camera;
 pub mod restart_record;
+#[cfg(any(feature = "native", all(feature = "web", not(test))))]
+mod shortcut_store;
 #[cfg(feature = "native")]
 pub mod concepts;
 pub use device_play::board as devices;

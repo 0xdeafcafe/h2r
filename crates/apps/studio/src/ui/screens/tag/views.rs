@@ -1,127 +1,14 @@
-//! Tag documents with a specialist view. Sound and structure documents
-//! share the form's path and scope. Live opens Running game with a filter.
-
-use dear_imgui_rs::Ui;
-use super::{View, form, path, reach, show};
-use crate::app::frame::{self, Link};
-use crate::app::graph::Address;
+//! Specialised tag views and links into the running game.
+use super::{View, form, show};
 use crate::app::shell::{Dest, LinkPage};
 use crate::app::tag_doc::{Access, TagEntry};
-use crate::app::{Action, App};
+use crate::app::Action;
 use crate::fields::{self, rich::DATA_TAB};
-use crate::ui::Studio;
-use crate::ui::console::TagRequest;
 use crate::ui::interact;
-use crate::ui::kit::button::Tool;
-use crate::ui::kit::field::Combo;
+use crate::ui::kit::feedback;
 use crate::ui::kit::icon::Icon;
-use crate::ui::kit::menu::{self, MenuRow};
-use crate::ui::kit::tips::Tip;
-use crate::ui::kit::tokens::{size, space};
-use crate::ui::kit::touch::mid;
-use crate::ui::kit::{bar, feedback, tabs, words};
 use crate::ui::shell::Cx;
-use crate::ui::tags::{self, keys, receipt};
-
-/// The only views still hosted by the fallback frame. Keep the link's
-/// lens identifiers so history and the numbered shortcuts agree.
-fn options(link: &Link) -> Vec<(&'static str, &'static str, &'static str)> {
-    let mut views = Vec::new();
-    if let Some(k) = frame::kind_tab_of(&link.address) {
-        let name = if matches!(&link.address, Address::Tag { key, .. } if key.group.0 == *b"sbsp") {
-            "Structure"
-        } else {
-            k.label
-        };
-        views.push((name, "Shows the editor for this kind of tag", k.lens));
-        for &(lens, label) in k.views.iter().skip(1) {
-            views.push((label, "Shows the other view of this tag", lens));
-        }
-    }
-    views.push(("Form", "Edits the fields by name", "data"));
-    views.push(("Bytes", "Shows the same selection in the bytes", "bytes"));
-    views
-}
-
-impl Studio {
-    /// A single document bar, also at the narrowest split. The shell
-    /// already owns Save, Saves to and travel through the document history.
-    pub(in crate::ui) fn tag_head_rows(&mut self, ui: &Ui, app: &mut App, link: &Link, actions: &mut Vec<Action>) {
-        const MORE: &str = "##tag-head-more-list";
-        let Address::Tag { key, .. } = &link.address else { return };
-        let entry = super::entry(app).cloned();
-        if let Some(t) = &entry {
-            self.tags.begin(app, t);
-        } else {
-            self.tags.show_view(app, &Address::tag(key).to_string());
-        }
-        self.tags.data_active = false;
-        let [width, height] = ui.window_size();
-        ui.set_cursor_screen_pos(ui.window_pos());
-        bar::ground(ui, width, height);
-        let [left, top] = ui.window_pos();
-        let x = left + space::ICON;
-        let y = mid(top, height, size::TOOL);
-        let mut right = left + width - space::ICON - size::TOOL;
-        ui.set_cursor_screen_pos([right, y]);
-        if Tool::new("tag-head-more", Icon::More, "The whole tag", "Changes, live objects, copies and files").show(ui) {
-            menu::open_below(ui, MORE, false);
-        }
-        if let Some(_menu) = menu::popup(ui, MORE) {
-            let unsaved = entry.as_ref().filter(|t| t.access == Access::Edit)
-                .map_or(0, |t| tags::changes::unsaved(app, &mut self.tags.changes, t.id));
-            let can_open = entry.is_none().then_some("Open a level containing this tag first");
-            let label = if unsaved > 0 { format!("Changes ({unsaved})") } else { "Changes".to_owned() };
-            if MenuRow::new("tag-show-changes", &label).icon(Icon::Undo).does("Shows the Changes pane beside the form").off(can_open).show(ui) {
-                show(app, "changes");
-            }
-            if MenuRow::new("tag-show-live", "Running game").icon(Icon::Controller).does("Shows live objects made from this tag").off(can_open).show(ui) {
-                show(app, "live");
-            }
-            menu::rule(ui);
-            let request = TagRequest::current(app);
-            let chip = request.chip_width(ui);
-            let compact = TagRequest::width_as(ui, false) + chip > width;
-            request.draw_as(ui, compact, chip, actions);
-            menu::rule(ui);
-            let maps = app.index().ok().and_then(|ix| ix.reach(&link.address)).map(|m| m.len());
-            self.tag_actions(ui, app, link, entry.as_ref(), unsaved, maps, actions);
-        }
-        let views = options(link);
-        let on = views.iter().position(|v| v.2 == link.lens).unwrap_or(0);
-        let labels: Vec<_> = views.iter().map(|&(words, tip, _)| (words, tip)).collect();
-        let full = tabs::switch_width(ui, &labels);
-        let picked = if right - x >= full + 280.0 {
-            right -= full + space::ICON;
-            ui.set_cursor_screen_pos([right, y]);
-            tabs::switch(ui, "tag-lens", &labels, on)
-        } else {
-            let names: Vec<_> = views.iter().map(|v| v.0).collect();
-            let w = (width * 0.3).clamp(68.0, 112.0);
-            right -= w + space::ICON;
-            ui.set_cursor_screen_pos([right, y]);
-            let tip = Tip::new("Shown as", "Shows this tag in its editor, as fields or as bytes");
-            Combo::new("tag-lens", tip, names[on], w).bar().choose(ui, &names, on)
-        };
-        if let Some(n) = picked.filter(|n| *n != on) {
-            show(app, views[n].2);
-        }
-        self.tags.drawn = tags::SheetDrawn { top, bottom: top + height, first_row: None };
-        let Some(t) = entry else {
-            ui.set_cursor_screen_pos([x, y]);
-            let name = key.path.rsplit('\\').next().unwrap_or(&key.path);
-            words::muted(ui, words::fit_middle(ui, name, (right - x - space::WORD).max(1.0)));
-            crate::ui::kit::tips::says(ui, &key.path);
-            return;
-        };
-        let w = ((right - x) * 0.45).clamp(44.0, 200.0);
-        right -= w + space::WORD;
-        ui.set_cursor_screen_pos([right, y]);
-        reach::draw(ui, app, &mut self.tags, t.id, w, keys::bound("scope"), actions);
-        ui.set_cursor_screen_pos([x, mid(y, size::TOOL, size::BUTTON)]);
-        path::draw(ui, app, &mut self.tags, t.id, (right - x - space::WORD).max(1.0), actions);
-    }
-}
+use crate::ui::tags::{self, receipt};
 
 /// A live link is a destination, not a second, truncated object table.
 /// Leave the tag on its previous view so Back cannot reopen Running game.
@@ -175,7 +62,7 @@ fn grips(cx: &mut Cx<'_, '_>, t: &TagEntry) {
     match desk.choose_tag(&t.name) {
         Ok(()) => {
             desk.view = crate::app::vr_desk::View::Weapons;
-            cx.actions.push(Action::OpenPage("vr".into()));
+            cx.actions.push(Action::Go(crate::app::shell::Dest::Key("vr".into())));
         }
         Err(why) => cx.app.info(why),
     }
@@ -184,6 +71,7 @@ fn grips(cx: &mut Cx<'_, '_>, t: &TagEntry) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::app::graph::Address;
     use crate::app::{Doc, tag_api, tag_tests};
     use crate::headless::{Headless, ONE_CONTEXT};
     use crate::script::{Button, Step};

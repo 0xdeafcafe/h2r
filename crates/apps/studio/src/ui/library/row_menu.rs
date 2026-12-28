@@ -9,6 +9,8 @@ use super::LibraryUi;
 #[cfg(feature = "native")]
 use crate::app::disc::DiscAction;
 use crate::app::graph::Address;
+use crate::app::interact::{Payload, Target as DropTarget};
+use crate::app::world_tool::WorldTool;
 use crate::app::{Action, App};
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::menu::{self, MenuRow};
@@ -26,6 +28,7 @@ use crate::ui::frame;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Do {
     Open,
+    Place,
     Beside(TagId),
     Uses,
     Copy,
@@ -39,6 +42,39 @@ pub(super) enum Do {
 
 /// Why the open level's own document cannot do it.
 const ELSEWHERE: &str = "Open a level that has it first";
+
+/// Object actions stay on the owner. Its parts keep the full tag menu.
+pub(super) fn object(ui: &Ui, app: &App, at: &Touch, address: &str, id: Option<TagId>) -> Option<Do> {
+    let _menu = menu::context(ui, &format!("library-row-{address}"), at)?;
+    let Ok(Address::Tag { key, .. }) = Address::parse(address) else { return None };
+    let place = app.world_tool_off(WorldTool::Place).or_else(|| {
+        if matches!(&key.group.0, b"scnr" | b"sky " | b"wgit" | b"wgtz" | b"wigl" | b"hudg") {
+            return Some("This kind of object cannot be placed in a level".to_owned());
+        }
+        app.drop_check(&Payload::Tag(address.into()), &DropTarget::Viewport { at: [0.0; 3] }).err()
+    });
+    let away = page_has_none(ELSEWHERE).filter(|_| id.is_none());
+    let package = if let Some(id) = id {
+        app.browsing().map(|_| "Go back to the open level first").or_else(|| app.put_refusal(id))
+    } else {
+        away.or_else(|| app.loaded_map().is_none().then_some("Open a level first"))
+    };
+    let mut asked = None;
+    for (key, name, icon, help, why, ask) in [
+        ("open", "Open", Icon::Open, "Open its settings in a tab", None, Do::Open),
+        ("place", "Place", Icon::Insert, "Click in the level to place this object", place.as_deref(), Do::Place),
+        ("copy", "Copy", Icon::Copy, "Copy the object reference", None, Do::Path),
+        ("uses", "Find uses", Icon::Link, "Show where this object is used", away, Do::Uses),
+        ("add", "Add to package", Icon::Package,
+            if id.is_some() { "Save its changes in the current package" } else { "Bring it and its parts into the level's package" },
+            package, id.map_or(Do::Take, Do::Put)),
+    ] {
+        if MenuRow::new(&format!("library-object-{key}"), name).icon(icon).does(help).off(why).show(ui) {
+            asked = Some(ask);
+        }
+    }
+    asked
+}
 
 /// Why the browser cannot, if this is the browser.
 const fn page_has_none(why: &'static str) -> Option<&'static str> {
@@ -114,6 +150,13 @@ pub(super) fn run(_ui: &Ui, app: &mut App, st: &mut LibraryUi, address: &str, as
     let Ok(Address::Tag { key, .. }) = Address::parse(address) else { return false };
     match ask {
         Do::Open => return true,
+        Do::Place => match app.open_world().and_then(|()| app.take_world_tool(WorldTool::Place)) {
+            Ok(()) => {
+                app.world.piece = Some(address.to_owned());
+                app.world.pieces_asked = false;
+            }
+            Err(why) => app.error(why),
+        },
         Do::Uses => {
             st.show_uses = true;
             // What is placed of it has a frame in the level's picture too.

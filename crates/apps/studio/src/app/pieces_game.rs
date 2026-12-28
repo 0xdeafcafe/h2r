@@ -11,6 +11,11 @@ use crate::app::bench_stage::StageView;
 use crate::app::map_pack::Picture;
 
 impl App {
+    pub(crate) fn hud_vitals(&self) -> Option<[f32; 2]> {
+        let (_, player) = self.pairing.player()?;
+        Some([player.shield, player.body])
+    }
+
     /// Ask the game for another picture.
     pub fn board_again(&mut self) {
         self.board.taken = None;
@@ -20,6 +25,24 @@ impl App {
     /// Ask the game for the picture the board shows, until it is there.
     /// Once a frame.
     pub(crate) fn board_service(&mut self, api: &mut crate::api::Api) {
+        if self.board.backdrop_on() || self.board.backdrop.job.is_some() {
+            if let Err(detail) = self.backdrop_step(api) {
+                self.board.backdrop = Default::default();
+                let why = if detail.contains("could not restore") {
+                    "The game could not show its HUD again. Turn off Hide HUD in the game"
+                } else {
+                    "No clean game picture was available. The plain background is in use"
+                };
+                self.board.backdrop.detail = Some(detail);
+                self.error(why);
+            }
+            // The preview service runs one job at a time. Let an in-flight
+            // capture finish restoring the HUD before asking for Game.
+            if self.board.backdrop.job.is_some() {
+                crate::perf::keep_drawing("the HUD backdrop");
+                return;
+            }
+        }
         let view = match self.board.show {
             Show::Game => StageView::Game,
             Show::Difference => StageView::Diff,
@@ -42,6 +65,40 @@ impl App {
         } else {
             crate::perf::keep_drawing("the game's picture");
         }
+    }
+
+    fn backdrop_step(&mut self, api: &mut crate::api::Api) -> Result<(), String> {
+        use studio_proto::method::{GAME_PREVIEW, GAME_RESULT};
+        let camera = (self.pairing.view.mode().name(), self.pairing.view.drawn().map(|p| p.params()));
+        if self.board.backdrop_on() && (self.backdrop_source().ok() != self.board.backdrop.requested
+            || self.board.backdrop.camera.as_ref().is_some_and(|was| *was != camera))
+        {
+            self.hud_backdrop(false)?;
+        }
+        if let Some(id) = self.board.backdrop.job {
+            let result = api.call(self, GAME_RESULT, json!({"id": id})).map_err(|e| e.message)?;
+            match result["state"].as_str() {
+                Some("sending" | "running") => return Ok(()),
+                Some("done") => {}
+                _ => return Err(result["why"].as_str().unwrap_or("The game took no picture").to_owned()),
+            }
+            self.board.backdrop.job = None;
+            if self.board.backdrop_on() {
+                let capture = &result["capture"];
+                if result["what"] != "backdrop" || result["reads"]["hud"]["shown"] != false
+                    || capture["method"] != "render.capture" || capture["black"] != false
+                {
+                    return Err("The game did not confirm a clean frame".into());
+                }
+                self.board.backdrop.frame = Some(read_picture(capture["path"].as_str().ok_or("Missing game picture")?)?);
+            }
+        } else if let Some(source) = &self.board.backdrop.requested && self.board.backdrop.frame.is_none() {
+            let preview = json!({"what": "backdrop", "target": source.map});
+            let answer = api.call(self, GAME_PREVIEW, preview).map_err(|e| e.message)?;
+            self.board.backdrop.job = Some(answer["id"].as_u64().ok_or("No picture was requested")?);
+            self.board.backdrop.camera = Some(camera);
+        }
+        Ok(())
     }
 
     fn board_ask(&mut self, api: &mut crate::api::Api, view: StageView, preview: &Json) -> Result<Option<Taken>, String> {
@@ -67,10 +124,15 @@ impl App {
         }
         let path = if view == StageView::Diff { &answer["diff"]["out"] } else { &answer["capture"] };
         let Some(path) = path.as_str() else { return Ok(None) };
-        let bytes = std::fs::read(path).map_err(|e| format!("{path}: {e}"))?;
-        let (width, height, rgba) = bitmap_edit::decode_png(&bytes).map_err(|e| format!("{path}: {e}"))?;
-        let all = u64::from(width) * u64::from(height);
+        let picture = Arc::new(read_picture(path)?);
+        let all = u64::from(picture.width) * u64::from(picture.height);
         let differs = answer["diff"]["differing"].as_u64().map(|n| (n, all));
-        Ok(Some(Taken { picture: Arc::new(Picture { width, height, rgba }), differs, rev }))
+        Ok(Some(Taken { picture, differs, rev }))
     }
+}
+
+fn read_picture(path: &str) -> Result<Picture, String> {
+    let bytes = std::fs::read(path).map_err(|e| format!("{path}: {e}"))?;
+    let (width, height, rgba) = bitmap_edit::decode_png(&bytes).map_err(|e| format!("{path}: {e}"))?;
+    Ok(Picture { width, height, rgba })
 }

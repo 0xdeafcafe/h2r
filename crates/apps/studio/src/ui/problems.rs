@@ -11,6 +11,7 @@ use std::collections::{HashMap, HashSet};
 use dear_imgui_rs::{ListClipper, Ui};
 
 use crate::api::checks::Severity;
+use crate::app::problems::level::Target;
 use crate::app::panel_state::Panel;
 use crate::app::problems::{Problem, SOURCES, source_label};
 use crate::app::{Action, App, flag_rules, rebuild, xbox};
@@ -109,6 +110,13 @@ fn place(p: &Problem) -> &str {
 /// names nothing to go to.
 fn fix(p: &Problem) -> (String, &'static str) {
     let goes = |words: &str, does| (words.to_owned(), does);
+    match Target::of(p) {
+        Some(Target::Start(_)) => return goes("Move it out", "Looks for nearby clear floor, moves the start in one undo step and checks it again"),
+        Some(Target::Pair(..)) => return goes("Show both", "Selects both pieces of scenery in the level"),
+        Some(Target::Lighting) => return goes("Bake level", "Opens Lightmaps for the current level"),
+        Some(Target::Gap(_)) => return goes("Show the gap", "Frames the disconnected part of the walkable floor"),
+        None => {}
+    }
     if p.area == flag_rules::AREA {
         return goes("Fix all flags", "Gives each netgame flag the game leaves out the settings its type needs, in one undo step");
     }
@@ -174,10 +182,10 @@ fn tools(cx: &mut Cx<'_, '_>, st: &mut ProblemsUi, w: f32) {
     let ui = cx.ui;
     let problems = &cx.app.problems;
     let (mut check, mut watch) = (false, None);
-    let search_w = if w > 620.0 { SEARCH_W } else { 0.0 };
+    let search_w = (w - 438.0).clamp(0.0, SEARCH_W);
     bar::pane_tools(ui, w, search_w, |end| {
         if end == End::Right {
-            if search_w > 0.0 {
+            if search_w >= 72.0 {
                 let tip = Tip::new("Search problems", "Finds a problem by its words, where it is or its code");
                 field::search(ui, "problems-find", tip, "Search problems", &mut st.find, search_w);
             }
@@ -189,7 +197,7 @@ fn tools(cx: &mut Cx<'_, '_>, st: &mut ProblemsUi, w: f32) {
             st.levels[n] = !st.levels[n];
         }
         bar::gap(ui);
-        let sources: Vec<String> = std::iter::once(("Everything", None))
+        let sources: Vec<String> = std::iter::once(("Everything open", None))
             .chain(SOURCES.iter().map(|s| (source_label(s), Some(*s))))
             .map(|(words, source)| match problems.of(source).count() {
                 0 => words.to_owned(),
@@ -344,14 +352,19 @@ fn one(ui: &Ui, p: &Problem, i: usize, inside: bool, st: &mut ProblemsUi, action
     let row = Finding::new(&id, level(p.severity), &p.message, place(p)).does(&more).fix(&words, does).inside(inside).selected(st.selected == Some(i), focused);
     let (hit, on) = row.show(ui);
     match hit {
-        Some(FindingHit::Pick) => st.selected = Some(i),
+        Some(FindingHit::Pick) => {
+            st.selected = Some(i);
+            if matches!(Target::of(p), Some(Target::Start(_))) {
+                actions.push(Action::OpenProblem(i));
+            }
+        }
         Some(FindingHit::Open) => {
             st.selected = Some(i);
             actions.push(Action::OpenProblem(i));
         }
         Some(FindingHit::Fix) => {
             st.selected = Some(i);
-            actions.push(if p.area == flag_rules::AREA { Action::FixLeftOutFlags } else { Action::OpenProblem(i) });
+            actions.push(repair(p, i));
         }
         Some(FindingHit::Fold(_)) | None => {}
     }
@@ -361,14 +374,22 @@ fn one(ui: &Ui, p: &Problem, i: usize, inside: bool, st: &mut ProblemsUi, action
     }
 }
 
+fn repair(p: &Problem, i: usize) -> Action {
+    match Target::of(p) {
+        Some(Target::Start(_)) => Action::MoveBlockedStart(p.clone()),
+        _ if p.area == flag_rules::AREA => Action::FixLeftOutFlags,
+        _ => Action::OpenProblem(i),
+    }
+}
+
 fn menu_rows(ui: &Ui, p: &Problem, i: usize, actions: &mut Vec<Action>) {
     let (words, does) = fix(p);
     let why = words.is_empty().then_some("It names no tag, file or page to open");
     if MenuRow::new("problem-open", "Go to it").does("Opens what it is about").off(why).show(ui) {
         actions.push(Action::OpenProblem(i));
     }
-    if p.area == flag_rules::AREA && MenuRow::new("problem-fix", &words).does(does).show(ui) {
-        actions.push(Action::FixLeftOutFlags);
+    if (p.area == flag_rules::AREA || matches!(Target::of(p), Some(Target::Start(_)))) && MenuRow::new("problem-fix", &words).does(does).show(ui) {
+        actions.push(repair(p, i));
     }
     menu::rule(ui);
     if MenuRow::new("problem-copy", "Copy").does("Copies its words").icon(Icon::Copy).show(ui) {

@@ -91,7 +91,7 @@ impl ExportUi {
                 Some(_) => {
                     app.watch_xbox(true);
                     app.frame.drawer = Some(Drawer::Problems);
-                    problems.source = Some(AREA);
+                    problems.only(AREA, "");
                     true
                 }
                 None => false,

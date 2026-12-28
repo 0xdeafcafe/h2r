@@ -639,8 +639,17 @@ package drops cached images for missing files and keeps unsaved edits.
 
 ### Font ids
 
-A text block's font index (`+0xa`, read at `0x2537d7`; flag
-bit 3 forces 1) becomes the widget's font id. Every text measure and draw
+A text block's font index (`+0xa`, read at `0x2537d7`) becomes the
+widget's font id. For a pane caption with flag bit 3, `Disc::block_face`
+uses font 1, no shadow and the shared scale at `wigl +0x4c`
+([`0x253765`, `0x22d04c`](../../engine/native-render/ui/native-menus-overlay.md)).
+The widget carries that scale as `caption_scale`. Wrapping, the baseline
+test, drawing and overflow checks apply it to font metrics. The rectangle
+stays in UI units. The Settings sample in
+`content/ui/retail-samples/settings.yaml` draws its two row labels from
+the screen's string table and focuses the row for the active pane.
+
+Every text measure and draw
 maps an id through the 11-entry table at `0x4e28f4` (`0x1407d8`,
 `0x122540`) to a slot (`0x1224c0`, under 10, stride `0x1d0` from
 `0x4e2920`), and the font init (`0x121fc0`) fills those slots line by line

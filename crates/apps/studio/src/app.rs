@@ -62,7 +62,7 @@ pub(crate) mod building;
 pub(crate) mod palettes;
 pub(crate) mod standing;
 pub(crate) mod structure_shelf;
-pub(crate) mod thing_pictures;
+pub(crate) mod object_pictures;
 pub(crate) mod new_map;
 pub(crate) mod replaced_map;
 pub mod notices;
@@ -595,6 +595,7 @@ pub enum Action {
         title: String,
         kind: starter_map::Kind,
         template: &'static str,
+        modes: Option<Vec<starter_map::Mode>>,
         /// In place of the map of its name (`app::replaced_map`).
         replace: bool,
     },
@@ -937,6 +938,7 @@ pub enum Action {
     /// Put every netgame flag the game leaves out in play, in one undo step
     /// (`app::flag_rules`).
     FixLeftOutFlags,
+    MoveBlockedStart(problems::Problem),
     /// Show a file in the Finder (`open -R`): a job's log (`app::jobs`).
     RevealPath(String),
     /// Run `game.preview` for a document (the front one without `doc`),
@@ -1361,7 +1363,7 @@ pub struct App {
     pub(crate) standing: standing::Standing,
     /// The open level's picture as the game lists it.
     pub(crate) map_picture: map_picture::MapPicture,
-    pub(crate) thing_pictures: thing_pictures::ThingPictures,
+    pub(crate) object_thumbnails: object_pictures::ObjectPictures,
     /// The Water tool: surfaces placed on the open level (`app::water`).
     pub water: water::Water,
     /// Ground and Paint: the level's height sheet (`app::terrain`).
@@ -1665,7 +1667,7 @@ pub struct App {
     pub workspace: workspace::Workspace,
     /// The Index over the tags tree (`app::graph`).
     pub graph: graph::GraphState,
-    pub(crate) things: graph::things::Cache,
+    pub(crate) objects: graph::objects::Cache,
     /// The frame: the chain of hops (`app::frame`).
     pub frame: Box<frame::Frame>,
     /// Here's share per kind of bench (`app::bench_share`).
@@ -1816,7 +1818,7 @@ impl App {
             upscale: crate::upscale::Upscale::at(content::store::default_data_root()),
             standing: Default::default(),
             map_picture: Default::default(),
-            thing_pictures: Default::default(),
+            object_thumbnails: Default::default(),
             water: Default::default(),
             terrain: Default::default(),
             path_tool: Default::default(),
@@ -1932,7 +1934,7 @@ impl App {
             command_panel: None,
             workspace: Default::default(),
             graph: Default::default(),
-            things: Default::default(),
+            objects: Default::default(),
             frame: Default::default(),
             bench_share: Default::default(),
             patch_state: Default::default(),
@@ -2571,10 +2573,15 @@ impl App {
             }
             // Render is the running game's picture, Edit Studio's own: the
             // switch is instant, the game stays booted.
-            Action::NewMap { title, kind, template, replace } => {
+            Action::NewMap { title, kind, template, replace, modes } => {
                 self.dialogs.land = true;
                 let built = starter_map::Template::named(template).map_err(|why| why.to_string())
-                    .and_then(|selected| self.start_new_map_with(&title, kind, replace, selected));
+                    .and_then(|mut selected| {
+                        if kind == starter_map::Kind::Multiplayer && let Some(modes) = modes {
+                            selected.multiplayer.modes = modes;
+                        }
+                        self.start_new_map_with(&title, kind, replace, selected)
+                    });
                 if let Err(e) = built {
                     self.dialogs.land = false;
                     self.error(format!("New map: {e}"));
@@ -2622,6 +2629,7 @@ impl App {
             Action::RevertAsset { asset } => self.revert_asset(&asset),
             Action::RefreshProblems(source) => self.refresh_problems(source.as_deref()),
             Action::OpenProblem(index) => self.open_problem(index),
+            Action::MoveBlockedStart(p) => self.show_placement_problem(&p, true),
             Action::FixLeftOutFlags => self.fix_left_out_flags(),
             Action::RevealPath(path) => self.reveal_path(&path),
             Action::PreviewInGame(doc) => self.preview_in_game(doc),

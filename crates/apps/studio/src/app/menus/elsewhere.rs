@@ -52,6 +52,14 @@ pub struct Elsewhere {
 }
 
 impl Elsewhere {
+    /// Dropping the picture also drops its warnings. Another view can
+    /// select a screen before its drawing is ready for checks.
+    pub(crate) fn retain_for(&mut self, front: Option<&Front>) {
+        if self.of.as_ref().is_some_and(|(of, _)| Some(of) != front) {
+            *self = Self::default();
+        }
+    }
+
     /// The faults there, once it was looked at.
     pub fn at(&self, there: Where) -> &[Check] {
         self.found.iter().find(|(w, _)| w.same(there)).map_or(&[], |(_, all)| all)

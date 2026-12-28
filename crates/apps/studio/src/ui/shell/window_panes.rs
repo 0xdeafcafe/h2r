@@ -62,7 +62,7 @@ pub(super) fn draw_window_pane(cx: &mut Cx<'_, '_>, WindowPane(pane): WindowPane
             problems::draw(cx, &mut st);
             cx.studio.problems = st;
         }
-        Drawer::Jobs => cx.studio.console.output(ui, cx.app, room, focused),
+        Drawer::Jobs => cx.studio.console.output(ui, cx.app, room, focused, cx.gpu, &mut cx.studio.map_list),
         Drawer::Console => {
             let studio = &mut *cx.studio;
             studio.console.console(ui, cx.app, &studio.fonts, room, focused);

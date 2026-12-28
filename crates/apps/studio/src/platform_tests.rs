@@ -9,11 +9,10 @@ use host_shell::Host;
 use host_shell::words::say_on;
 
 /// The files that do name a platform, and why it can't be asked for.
-const ALLOWED: [(&str, &str); 12] = [
+const ALLOWED: [(&str, &str); 11] = [
     ("ui.rs", "the rules page in a web view, a feature that only a Mac build has"),
     ("ui/about.rs", "a report names the system it was made on"),
     ("ui/game_view.rs", "a frame shared with the game's process is a different thing on each graphics driver"),
-    ("ui/interact.rs", "the rules page in a web view, a feature that only a Mac build has"),
     ("ui/native_menu.rs", "the Mac's own menu bar"),
     ("ui/native_menu/appkit.rs", "the Mac's own menu bar"),
     ("ui/screens/game_type/mod.rs", "the rules page in a web view, a feature that only a Mac build has"),

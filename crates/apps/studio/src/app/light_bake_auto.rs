@@ -326,10 +326,15 @@ impl App {
         lines
             .iter()
             .rev()
-            .filter_map(|l| l["text"].as_str())
-            .find_map(|t| match parse_line(t) {
-                Line::Progress { percent, .. } => Some(percent),
-                _ => None,
+            .find_map(|l| {
+                if let (Some(done), Some(total)) = (l["step"]["done"].as_u64(), l["step"]["total"].as_u64()) {
+                    return Some((done.saturating_mul(100)/total.max(1)).min(99) as u8);
+                }
+                match parse_line(l["text"].as_str()?) {
+                    Line::Progress { percent, .. } => Some(percent),
+                    Line::Starting { .. } | Line::Ended { .. } | Line::NoLightmap { .. } => Some(0),
+                    _ => None,
+                }
             })
             .unwrap_or(0)
     }

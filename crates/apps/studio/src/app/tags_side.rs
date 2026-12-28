@@ -481,7 +481,7 @@ struct Kept;
 impl Drop for Kept {
     fn drop(&mut self) {
         super::pose_thumbs::let_go();
-        super::thing_pictures::let_go();
+        super::object_pictures::let_go();
         super::store_models::let_go();
     }
 }

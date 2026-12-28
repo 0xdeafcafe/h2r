@@ -93,7 +93,7 @@ fn cancel_stops_the_running_job_and_drops_the_rest() {
 
 #[test]
 fn the_percents_the_summary_and_the_estimate() {
-    assert_eq!(item_percent(40, 0, 2), 40, "a paced bake's own");
+    assert_eq!(item_percent(40, 0, 2), 20, "a paced bake's own");
     assert_eq!(item_percent(0, 1, 4), 25);
     assert_eq!(item_percent(0, 5, 4), 83, "more BSPs than expected never reads 100");
     let mut q = Queue::new(&Plan { bsps: Bsps::One(0), ..plan(&["a", "b"]) }, |_| Some(9));

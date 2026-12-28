@@ -446,7 +446,9 @@ fn reference(
                     let glyph = theme::type_glyph::tag(t.group);
                     let w = crate::ui::kit::button::filter_chip_width(ui, Some(glyph.0), leaf);
                     let on = open.cursor.is_some_and(|at| list[at].id == t.id);
-                    if row.item(w, |ui| crate::ui::kit::button::filter_chip(ui, Some(glyph), leaf, &format!("pick-recent-{i}"), on)) {
+                    if row.item(w, |ui| {
+                        tips::told(ui, crate::ui::kit::button::filter_chip(ui, Some(glyph), leaf, &format!("pick-recent-{i}"), on), "Selects this recent tag")
+                    }) {
                         open.cursor = list.iter().position(|item| item.id == t.id);
                         open.clear = false;
                         keys.changed = true;

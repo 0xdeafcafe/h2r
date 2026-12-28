@@ -174,7 +174,7 @@ impl List {
         }
     }
 
-    pub(super) fn draw(&mut self, cx: &mut Cx<'_, '_>, find: bool) {
+    pub(super) fn draw(&mut self, cx: &mut Cx<'_, '_>, find: bool, view: super::View) {
         let ui = cx.ui;
         let [w, h] = cx.room;
         let [_, top] = ui.cursor_screen_pos();
@@ -214,8 +214,11 @@ impl List {
         tight(ui, || words::readout(ui, &counts, None));
         let room = [w, (h - (ui.cursor_screen_pos()[1] - top)).max(1.0)];
         if self.all.is_empty() {
-            let hint = "The tags of the level in front list here";
-            feedback::empty(ui, "extract-empty", Icon::Package, "No map is open", hint, None, room);
+            // Picked already gives the reason and the Choose a level action.
+            if view == super::View::Written {
+                let hint = "Choose a level in Picked to see its tags.";
+                feedback::empty(ui, "extract-empty", Icon::Package, "No tags to list", hint, None, room);
+            }
             return;
         }
         if self.shown.is_empty() {

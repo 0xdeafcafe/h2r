@@ -183,6 +183,7 @@ impl Editor {
         (self.saved_geometry(file), true)
     }
 
+    pub fn open_dialog(&mut self) {}
     pub fn new_map(&mut self) {}
 
     pub fn new_map_from_mesh_off(&self) -> Option<&'static str> {
@@ -330,6 +331,22 @@ impl Editor {
     pub fn show_campaigns(&mut self) {}
 
     pub fn show_game_types(&mut self) {}
+
+    pub fn show_controls(&mut self) {}
+
+    pub fn controls_in_front(&self) -> bool {
+        false
+    }
+
+    pub fn controls_dirty(&self) -> bool {
+        false
+    }
+
+    pub fn save_controls(&mut self) -> bool {
+        false
+    }
+
+    pub fn discard_controls(&mut self) {}
 
     pub fn show_playlists(&mut self) {}
 

@@ -168,7 +168,30 @@ pub fn run(
     settings: &Settings,
     build: bool,
     stop: impl Fn() -> bool,
+    progress: impl FnMut(Progress),
+) -> Result<Report> {
+    run_watching(disc, data, settings, build, stop, progress, |_, _| {})
+}
+
+/// Local events, never part of a socket reply. Borrow the first face for
+/// a thumbnail while it is already decoded. The completed blob can be
+/// previewed without installing a partial index.
+pub enum Frame<'a> {
+    Excluded,
+    Waiting { hash: &'a str, rgba: &'a [u8] },
+    Making,
+    Ready { hash: &'a str, blob: &'a str },
+    Refused,
+}
+
+pub fn run_watching(
+    disc: &Path,
+    data: &Path,
+    settings: &Settings,
+    build: bool,
+    stop: impl Fn() -> bool,
     mut progress: impl FnMut(Progress),
+    mut observe: impl FnMut(&Source, Frame<'_>),
 ) -> Result<Report> {
     settings.validate()?;
     let selection = Selection::read(data)?;
@@ -190,9 +213,17 @@ pub fn run(
             reused: report.reused,
             refused: report.refused,
         });
-        if !settings.kinds.contains(&src.kind) || selection.excluded.contains(&tag_key(&src.tag)) {
+        if selection.excluded.contains(&tag_key(&src.tag)) {
+            observe(src, Frame::Excluded);
             report.skipped += 1;
             return Ok(());
+        }
+        if !settings.kinds.contains(&src.kind) {
+            report.skipped += 1;
+            return Ok(());
+        }
+        if build {
+            observe(src, Frame::Making);
         }
         let scale = settings.scale;
         if src.width.max(src.height) > 8192 / scale
@@ -202,17 +233,22 @@ pub fn run(
                 * if src.cube { 6 } else { 1 }
                 > 64 << 20
         {
+            observe(src, Frame::Refused);
             report.refuse(src, anyhow::anyhow!("Picture too large"));
             return Ok(());
         }
         let faces = match read() {
             Ok(f) => f,
             Err(e) => {
+                observe(src, Frame::Refused);
                 report.refuse(src, e);
                 return Ok(());
             }
         };
         let source = pixel_hash(&faces);
+        if !build && let Some(rgba) = faces.first() {
+            observe(src, Frame::Waiting { hash: &source, rgba });
+        }
         let network = src.network(&faces, settings);
         let blob = src.key(&source, scale, network)?;
         let path = blob_path(data, &blob)?;
@@ -255,6 +291,7 @@ pub fn run(
                         report.written += 1;
                     }
                     Err(e) => {
+                        observe(src, Frame::Refused);
                         report.refuse(src, e);
                         return Ok(());
                     }
@@ -277,6 +314,9 @@ pub fn run(
                 row.pixel_bytes += gpu;
                 row.stored_bytes += bytes;
             }
+        }
+        if build {
+            observe(src, Frame::Ready { hash: &source, blob: &blob });
         }
         index.insert(&src.map, &src.tag, src.image, Entry { source, blob });
         Ok(())

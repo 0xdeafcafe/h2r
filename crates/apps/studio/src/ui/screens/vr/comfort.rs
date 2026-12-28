@@ -5,7 +5,10 @@
 use dear_imgui_rs::Ui;
 use serde_json::{Value, json};
 
-use super::{Request, buttons, note, part, why_not};
+use super::{Request, buttons, dials, frames, note, part, why_not};
+use crate::app::vr_desk::{View, dials::Group, fixed_setting};
+use crate::ui::kit::tokens::size;
+use crate::ui::screens::changes::parts::Sight;
 use crate::play::vr_editor::{EditorOp, Row, RowKind, SettingGroup};
 use crate::ui::kit::button::{Button, toggle};
 use crate::ui::kit::feedback::Level;
@@ -17,6 +20,8 @@ use crate::ui::shell::Cx;
 
 pub(super) struct Comfort {
     dials: [bool; 4],
+    stream: bool,
+    pacing: bool,
     open: [bool; 4],
     /// A number being dragged: its setting and where it is. It is sent when
     /// it is let go.
@@ -25,7 +30,7 @@ pub(super) struct Comfort {
 
 impl Default for Comfort {
     fn default() -> Self {
-        Self { dials: [true; 4], open: [true, false, false, false], held: None }
+        Self { dials: [true, true, false, false], open: [false; 4], stream: true, pacing: false, held: None }
     }
 }
 
@@ -49,15 +54,38 @@ fn when(row: &Row) -> &'static str {
 }
 
 impl Comfort {
-    pub(super) fn draw(&mut self, cx: &mut Cx<'_, '_>) {
+    pub(super) fn draw(&mut self, cx: &mut Cx<'_, '_>, focus: Option<bool>) {
         let (ui, room) = (cx.ui, cx.room);
-        let rows = cx.app.vr_desk.settings.clone();
+        let mut rows = cx.app.vr_desk.settings.clone();
+        rows.retain(|row| !fixed_setting(&row.key));
         let pause = Request::VrEditor(EditorOp::PauseMenu);
         let off = why_not(cx, &pause);
         let waits: Vec<_> = rows.iter().filter(|r| r.pending).map(|r| (Level::Info, format!("{}: {}", name_of(r), when(r)))).collect();
         let room = live::above(ui, "vr-comfort-said", &waits, room);
         touch::scroll(ui, "##vr-comfort", room, || {
-            super::dials::comfort(cx, &mut self.dials);
+            dials::comfort(cx, &mut self.dials);
+            if cx.app.vr_desk.view == View::Speed {
+                if let Some(rate) = focus {
+                    self.stream = true;
+                    self.pacing |= rate;
+                }
+                part(ui, "vr-speed-stream", "Stream", "", &mut self.stream, || {
+                    let density = cx.app.vr_desk.centre_ppd().map_or_else(
+                        || "Warped view".to_owned(), |v| format!("{v:.1} pixels per degree"),
+                    );
+                    dials::fixed(ui, "centre", "Centre", &density, "Only the edges can change sharpness");
+                    if focus == Some(false) {
+                        Sight::of(ui).bring(ui, size::ROW * 2.0);
+                    }
+                    dials::rows(cx, Group::Edges);
+                });
+                part(ui, "vr-speed-pacing", "Pacing", "", &mut self.pacing, || {
+                    if focus == Some(true) {
+                        Sight::of(ui).bring(ui, size::ROW * 2.0);
+                    }
+                    frames::pacing_rows(cx);
+                });
+            }
             if rows.is_empty() {
                 let play = &cx.studio.play.play;
                 note(ui, match (play.editor.graphics.reading, play.is_paired()) {

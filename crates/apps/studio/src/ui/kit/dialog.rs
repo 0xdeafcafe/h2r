@@ -204,7 +204,7 @@ fn head(ui: &Ui, title: &str, close_id: &str, bounds: &Layout) -> bool {
     let top = mid(y, h, side);
     ui.set_cursor_screen_pos([x + w - side - (top - y), top]);
     let tip = Tip::new("Close", "Dismisses this dialog").key(Bound::Own("Escape"));
-    let label = super::touch::label("Close", close_id);
+    let label = super::touch::label("", close_id);
     let on = touch(ui, &label, [side; 2], &tip);
     if on.hovered || on.held {
         fill(&dl, on.min, on.max, t::BUTTON);
@@ -269,6 +269,35 @@ impl Body<'_> {
             FIRST.set(old);
         });
         result
+    }
+
+    /// A compact list of kinds beside a scrolling form. The body and its
+    /// footer keep the same owners for Return, Escape and first-field focus.
+    pub(crate) fn categories(&self, id: &str, choices: &[(&str,Icon,&str)], current: usize,
+        draw: impl FnOnce(usize)) -> usize {
+        let ui = self.ui;
+        let [x,y] = ui.cursor_screen_pos();
+        let width = self.width();
+        let left = (width * 0.24).clamp(100.0,170.0).min(width * 0.4);
+        let gap = size::dialog_column();
+        let height = (self.bounds.body_max - 2.0 * size::dialog_inset()).clamp(130.0,336.0);
+        let mut selected = current.min(choices.len().saturating_sub(1));
+        let mut in_list = !ui.is_any_item_active() && !ui.is_any_item_focused();
+        super::touch::scroll(ui,&format!("##{id}-choices"),[left,height],|| {
+            super::touch::tight(ui,|| {
+                for (i,&(name,icon,does)) in choices.iter().enumerate() {
+                    let hit = Row::new(&format!("{id}-kind-{i}"),name).icon(icon).list()
+                        .selected(i==current,true).does(does).show(ui);
+                    in_list |= hit.at.focused;
+                    if hit.clicked || hit.opened { selected = i; }
+                }
+            });
+        });
+        if in_list { selected = self.step(selected, choices.len()); }
+        ui.set_cursor_screen_pos([x+left+gap,y]);
+        super::touch::scroll(ui,&format!("##{id}-form-{selected}"),[(width-left-gap).max(1.0),height],|| draw(selected));
+        end_at(ui,[x,y+height+space::edge()]);
+        selected
     }
 
     /// A page with its own tools and scrolling views needs a definite

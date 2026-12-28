@@ -314,6 +314,8 @@ pub struct MakeUi {
 /// The makers' state, on the app.
 #[derive(Default)]
 pub struct Maker {
+    /// Also covers indirect API routes such as opening a menu command.
+    pub(crate) from_api: bool,
     pub(crate) picture_uses: Option<(references::UseStamp, Result<usize, String>)>,
     pub(crate) pictures: Vec<references::Run>,
     pub(crate) next_reference: u64,

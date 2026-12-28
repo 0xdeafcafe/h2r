@@ -497,6 +497,19 @@ impl ScreenDoc {
     /// draws itself, and off the page. Over another piece is allowed, and
     /// is a finding ([`crate::ui_kit::findings`]), so it can be dragged past.
     pub fn with_part(&self, part: &str, at: [i16; 2]) -> Result<(ScreenDoc, String), String> {
+        // A settings dialog owns its layout. Its optional caption becomes
+        // a normal text widget, independent of the fixed help and rows.
+        if part == "caption" && self.settings.as_ref().is_some_and(|s| s.host == "menu") {
+            if self.widgets.contains_key(part) {
+                return Err("This dialog already has a caption. Select it to change its words".into());
+            }
+            let entry = PartUse { part: Some(part.into()), at, ..PartUse::default() };
+            let mut placed = pieces(part, &entry, &active()).map_err(|(_, why)| why)?;
+            let caption = placed.shift_remove("caption.words").ok_or("The caption needs a text piece")?;
+            let mut doc = self.clone();
+            doc.widgets.insert(part.into(), caption);
+            return Ok((doc.finished(&data::active_design())?, part.into()));
+        }
         self.with_use(part, PartUse { part: Some(part.into()), at, ..PartUse::default() })
     }
 

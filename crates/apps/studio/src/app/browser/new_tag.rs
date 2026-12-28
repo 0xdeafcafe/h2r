@@ -54,6 +54,18 @@ pub struct Preview {
 }
 
 impl Preview {
+    pub(crate) fn destination(&self) -> &str {
+        &self.package
+    }
+
+    /// The first and last lines are the tag and package shown in the form.
+    pub(crate) fn details(&self) -> Vec<String> {
+        let mut lines = self.text.lines();
+        lines.next();
+        lines.next_back();
+        lines.map(str::to_owned).collect()
+    }
+
     /// What stops the write: what does is said in place of a preview.
     pub fn problems(&self) -> Vec<String> {
         Vec::new()

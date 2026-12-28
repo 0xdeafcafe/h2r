@@ -39,6 +39,7 @@ pub mod map_list;
 /// The tools of one part of a level, or of a mesh.
 mod modeling;
 mod new_map_dialog;
+mod browser_open;
 mod package_dialogs;
 #[path = "browser/part_tools.rs"]
 mod part_tools;
@@ -102,6 +103,7 @@ pub(crate) struct Studio {
     string_ids: string_ids::StringIds,
     /// The page has pickers of its own, so a button that opens one is live.
     pub(crate) dialogs: bool,
+    pub(crate) open_picker: browser_open::Open,
     /// The card of the tag under the pointer.
     card: tags::preview::Card,
     /// A menu or a dialog was open in the frame before.
@@ -110,6 +112,14 @@ pub(crate) struct Studio {
 }
 
 impl Studio {
+    pub(crate) fn hud_paired(&self) -> bool {
+        false
+    }
+
+    pub(crate) fn hud_sender(&self) -> Result<fn(Option<serde_json::Value>), String> {
+        Err("Pair a game in the desktop editor".into())
+    }
+
     fn script_picture(&mut self, _app: &mut App, _gpu: &mut Gpu<'_>) -> Option<(dear_imgui_rs::TextureId, [u32; 2])> {
         None
     }
@@ -129,6 +139,7 @@ impl Studio {
             lips_face: Default::default(),
             string_ids: Default::default(),
             dialogs: true,
+            open_picker: Default::default(),
             card: Default::default(),
             popup: false,
             restart_scroll: Default::default(),
@@ -181,7 +192,8 @@ impl Studio {
         self.page_frame(ui, app, gpu, page, r, &mut actions);
         string_ids::draw(ui, app, &mut self.string_ids, &mut actions);
         bring::draw(ui, app);
-        new_map_dialog::modal(ui, app, &mut actions);
+        self.open_picker.draw(ui,app,&mut actions);
+        new_map_dialog::modal(ui, app, &mut actions, &mut self.map_list, gpu);
         self.level_export.modal(ui, app, gpu, &mut self.map_list);
         package_dialogs::import_dialog(ui, app);
         package_dialogs::picker_dialog(ui, app, &mut actions);

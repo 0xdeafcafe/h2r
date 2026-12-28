@@ -351,7 +351,7 @@ impl LinkPage {
             LinkPage::History => "History",
             LinkPage::Shortcuts => "Keyboard shortcuts",
             LinkPage::NewPicture => "New picture",
-            LinkPage::GenerateLightmaps => "Generate lightmaps",
+            LinkPage::GenerateLightmaps => "Lightmaps",
             LinkPage::Training => "Bots and training",
             LinkPage::Settings => "Settings",
             LinkPage::Kit => "Component kit",

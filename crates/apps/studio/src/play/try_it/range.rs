@@ -52,7 +52,7 @@ pub(super) fn start(app: &mut App, subject: TagId, mode: Effects) -> Result<Buil
     app.sync_play_tags();
     app.read_play_package();
     let additions = app.play_with().map(|with| (Arc::clone(with), app.tags_root()));
-    let scenario = app.session.scenario().ok_or("Open a scenario first")?;
+    let scenario = app.session.scenario().ok_or("Open a level first")?;
     let snapshot = PreviewSnapshot::showing(scenario, &app.geometry_writes(), &app.bitmap_changes());
     let (send, done) = mpsc::sync_channel(1);
     std::thread::Builder::new()

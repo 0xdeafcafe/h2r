@@ -167,13 +167,7 @@ impl App {
                 "library_open": self.frame.library.asked,
                 "drawer": self.frame.drawer.map(frame::Drawer::id),
                 "folded": self.frame.aside_folded,
-                "tags_home": {
-                    "maps": self.frame.tags_home.maps,
-                    "shared": self.frame.tags_home.shared,
-                    "by_thing": self.frame.tags_home.by_thing,
-                    "by_type": self.frame.tags_home.by_type,
-                    "search_tree": self.frame.tags_home.search_tree,
-                },
+                "tags_home": self.frame.tags_home.snapshot(),
             }),
             strings: self.string_drafts.restart_record(),
             ui: Value::Null,
@@ -282,20 +276,7 @@ impl App {
         self.frame.library.asked = layout["library_open"] == true;
         self.frame.drawer = layout["drawer"].as_str().and_then(frame::Drawer::parse);
         self.frame.aside_folded = layout["folded"] == true;
-        let tags = &layout["tags_home"];
-        self.frame.tags_home = frame::TagsHome {
-            maps: tags["maps"]
-                .as_array()
-                .into_iter()
-                .flatten()
-                .filter_map(Value::as_str)
-                .map(str::to_owned)
-                .collect(),
-            shared: tags["shared"] == true,
-            by_thing: tags["by_thing"] == true,
-            by_type: tags["by_type"] == true,
-            search_tree: tags["search_tree"] == true,
-        };
+        self.frame.tags_home = frame::TagsHome::restore(&layout["tags_home"]);
         if let Some(page) =
             LinkPage::from_key(&workspace.front).filter(|page| page_off(*page).is_none())
         {

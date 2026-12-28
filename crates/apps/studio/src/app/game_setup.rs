@@ -322,7 +322,7 @@ mod tests {
         assert_eq!(mode_blocker(OpenLevel::Multiplayer), None);
         for level in [OpenLevel::None, OpenLevel::Campaign, OpenLevel::Halo1, OpenLevel::Other] {
             let why = mode_blocker(level).unwrap();
-            assert!(why.contains("Level > Scenarios"), "{level:?}: {why}");
+            assert!(why.contains("File > Open > Open a level"), "{level:?}: {why}");
         }
     }
 

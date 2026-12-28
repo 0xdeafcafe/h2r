@@ -354,17 +354,17 @@ fn body(d: &Body<'_>, ui: &Ui, app: &mut App, uses: &Kept, list: &mut List, chan
         });
 
         let mut use_it = false;
-        let rows_h = (list.names.len().max(1) as f32 * size::row()).min(size::dialog_cap());
+        // A short search result still needs room for its usage summary and rows.
+        let rows_h = size::dialog_cap();
         let height = size::BAND + rows_h + size::dialog_border() * 4.0;
         let both = std::cell::RefCell::new(&mut *list);
-        d.preview_named("##string-ids-side", height.max(size::dialog_row() * 4.0), |left| {
+        d.preview_named("##string-ids-side", height, |left| {
             let mut list = both.borrow_mut();
             let [x, y] = ui.cursor_screen_pos();
             head(ui, &mut list, left);
             ui.set_cursor_screen_pos([x, y + size::BAND]);
             d.well("##string-ids-list", rows_h, || use_it = rows(ui, uses, &mut list, boxed, change));
         }, |_| {
-
             gone = side(ui, app.shown_tags(), uses, &mut both.borrow_mut());
         });
         (boxed, use_it)
@@ -504,7 +504,7 @@ fn side(ui: &Ui, doc: &TagDoc, uses: &Kept, list: &mut List) -> Option<(TagId, S
     }
     let mut gone = None;
     row::group(ui, &format!("Used by {}", plural(uses.len(), "field", "fields")));
-    for i in ListClipper::new(uses.len()).items_height(size::ROW).begin(ui).iter() {
+    for i in ListClipper::new(uses.len()).items_height(size::row()).begin(ui).iter() {
         let u = &uses[i];
         let Some(tag) = doc.tag(u.tag) else { continue };
         let does = format!("{}. Opens it there", tag.name);

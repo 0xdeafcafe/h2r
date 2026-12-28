@@ -13,7 +13,7 @@ use serde_json::json;
 use super::Front;
 use crate::app::map_pack::Picture;
 use crate::app::menus::parts::corner;
-use crate::app::pieces::{Sort, key_of};
+use crate::app::pieces::{SIZE, Sort, key_of};
 use crate::app::screen_kit::ui_kit::dialog;
 use crate::app::screen_kit::ui_kit::icons::{self, Art, Icon};
 use crate::app::screen_kit::ui_kit::parts;
@@ -50,6 +50,40 @@ impl IconTo {
             Self::Page(_) => "Puts it on the page, to move and copy as a piece",
         }
     }
+}
+
+/// Kept for the life of a drag so the Properties pane can show exactly
+/// what the canvas is offering, whichever pane draws first.
+pub(crate) struct IconPreview {
+    pub frame: usize,
+    pub front: Front,
+    pub icon: String,
+    pub rev: Option<u64>,
+    pub target: Result<Destination, String>,
+}
+
+pub(crate) struct Destination {
+    pub to: IconTo,
+    pub replaces: Option<String>,
+    /// The incoming art (or the line of text), in picture pixels.
+    pub at: [f32; 4],
+    /// The outgoing rectangle to redraw, and the picture without that
+    /// bitmap, or with the font mark appended.
+    pub under: Option<([f32; 4], Arc<Picture>)>,
+}
+
+impl Destination {
+    pub fn does(&self) -> String {
+        match &self.replaces {
+            Some(name) => format!("Replace {name}"),
+            None => self.to.does().to_owned(),
+        }
+    }
+}
+
+fn bounds([x, y]: [i16; 2], size: [u16; 2]) -> [f32; 4] {
+    let (x, y) = (SIZE[0] * 0.5 + f32::from(x), SIZE[1] * 0.5 - f32::from(y));
+    [x, y, x + f32::from(size[0]), y + f32::from(size[1])]
 }
 
 /// Whether the header of a settings dialog shows `icon`.
@@ -155,10 +189,90 @@ impl App {
         if on.sort != Sort::Picture {
             return Err("The piece picked is no picture. Pick one".to_owned());
         }
+        if matches!(front, Front::Menu(_)) && retail_block(0, id).is_err() {
+            return Err("This picture belongs to another part of the menu. Pick a separate picture".to_owned());
+        }
         if tag_api::find_tag(self.shown_tags(), &format!("bitm:{tag}")).is_none() {
             return Err(format!("The map that is open does not have it. It is for: {}", icon.place.words().to_lowercase()));
         }
         Ok(IconTo::Piece(id.to_owned()))
+    }
+
+    /// Resolve from the live document. Even a drop on the same spot goes
+    /// through menus_icon_to again when the action is dispatched.
+    pub(crate) fn menus_icon_preview(&mut self, front: &Front, piece: Option<&str>, at: [f32; 2], icon: &Icon) -> Result<Destination, String> {
+        let to = self.menus_icon_to(Some(front), piece, Some(at), icon)?;
+        let mut replaces = None;
+        let mut under = None;
+        let rect = match &to {
+            IconTo::Page(corner) => bounds(*corner, icon.size),
+            IconTo::Header => {
+                let Front::Ours(name) = front else { return Err("Choose a settings dialog".into()) };
+                let settings = self.ui_screens.edit.ours.doc(name)?.settings.as_ref();
+                if let Some(old) = settings.and_then(|s| s.icon.as_deref()) {
+                    replaces = Some(icons::named(old).map_or_else(|| "header picture".to_owned(), |i| i.words.clone()));
+                }
+                // A settings dialog draws its game type as its first art
+                // widget. Use its animated position when it is on screen.
+                if let Some(p) = self.pieces(front).and_then(|all| all.iter().find(|p| p.id == "art.0").cloned()) {
+                    under = self.ui_screens.icon_trial(&p.id, None).map(|pic| (p.at, pic));
+                    p.at
+                } else {
+                    bounds(dialog::QUICK_PICTURE.at, dialog::QUICK_PICTURE_SIZE)
+                }
+            }
+            IconTo::Text(id) | IconTo::Piece(id) => {
+                let pieces = self.pieces(front).ok_or("The picture is being read")?;
+                let p = pieces.iter().find(|p| p.id == *id).ok_or("Choose a visible piece")?;
+                if let Art::Glyph(c) = icon.art {
+                    under = self.ui_screens.icon_trial(id, Some(c)).map(|pic| (p.at, pic));
+                    p.at
+                } else {
+                    replaces = Some(p.name.clone());
+                    let size = icon.size.map(f32::from);
+                    if front.is_hud() {
+                        // Reading a sequence and drawing the other widgets can
+                        // open the level. Retain the answer until the HUD or
+                        // the target changes. icon_writes checks it on drop.
+                        let rev = self.flat_rev(front);
+                        if let Some(last) = &self.menus.icon_preview
+                            && last.front == *front && last.icon == icon.name && last.rev == rev
+                            && let Ok(old) = &last.target
+                            && old.to == to
+                        {
+                            return Ok(Destination { to, at: old.at, replaces, under: old.under.clone() });
+                        }
+                        let Art::Picture { tag, image } = &icon.art else { return Err("Choose a picture".into()) };
+                        let bitmap = tag_api::find_tag(self.shown_tags(), &format!("bitm:{tag}")).ok_or("The level lacks this picture")?;
+                        self.disc().read(("a HUD icon sequence", (u64::from(bitmap.0) << 16) | *image as u64), || {
+                            self.bitmap_sequence(bitmap, usize::try_from(*image).unwrap_or(0))
+                        }).map_err(|why| if crate::app::art_reads::is_reading(&why) { why } else { "This image has no sequence the HUD can draw".to_owned() })?;
+                        let key = key_of(id).ok_or("This piece has no picture")?;
+                        let state = self.hud.state.clone();
+                        let canvas = self.hud.read("the HUD beneath a picture", |s| {
+                            s.draw_only(&state, &|k| k != key).map(|pic| pic.canvas).ok_or_else(|| "The HUD could not be drawn".to_owned())
+                        })?;
+                        under = Some((p.at, Arc::new(Picture { width: canvas.width, height: canvas.height, rgba: canvas.rgba })));
+                        let widget = self.hud.session.as_ref().and_then(|s| s.hud()?.widget(key)).ok_or("Choose a HUD picture")?;
+                        let point = p.held.map(|[_, point]| point).ok_or("This HUD picture has no anchor")?;
+                        let r = hud_edit::place::bitmap_rect(point, size, widget.registration(state.mode));
+                        [r.x0, r.y0, r.x1, r.y1]
+                    } else {
+                        if let Some((tag, index)) = self.ui_screens.widget_bitmap(id)
+                            && let Some(old) = icons::all().iter().find(|i| {
+                                matches!(&i.art, Art::Picture { tag: path, image } if path.eq_ignore_ascii_case(&tag) && usize::try_from(*image) == Ok(index))
+                            })
+                        {
+                            replaces = Some(old.words.clone());
+                        }
+                        under = self.ui_screens.icon_trial(id, None).map(|pic| (p.at, pic));
+                        let [x, y, ..] = p.at;
+                        [x, y, x + size[0], y + size[1]]
+                    }
+                }
+            }
+        };
+        Ok(Destination { to, at: rect, replaces, under })
     }
 
     /// The names of the icons that go on `front`, `piece` the one picked on
@@ -290,7 +404,6 @@ impl App {
 mod tests {
     use super::*;
     use crate::app::Pick;
-    use crate::app::pieces::SIZE;
     use crate::app::screen_kit::ui_kit::data;
     use crate::app::screen_kit::ui_kit::views::{self, Options};
     use crate::app::ui_screens::UiScreens;
@@ -323,6 +436,25 @@ mod tests {
         assert_eq!(now(&mut app), was);
         let other = icons::all().iter().find(|i| matches!(i.art, Art::Picture { .. }) && !in_header(i)).unwrap();
         assert!(app.menus_icon_to(Some(&front), None, None, other).unwrap_err().contains("header"));
+    }
+
+    #[test]
+    fn trying_a_mark_or_free_picture_never_changes_the_page() {
+        let (mut app, front) = on("kit.example");
+        let glyph = icons::all().iter().find(|i| matches!(i.art, Art::Glyph(_))).unwrap();
+        let was = app.ui_screens.edit_widget("title").unwrap();
+        let trial = app.menus_icon_preview(&front, Some("title"), [120.0, 100.0], glyph).unwrap();
+        assert_eq!(trial.to, IconTo::Text("title".into()));
+        assert!(trial.under.is_some());
+        assert_eq!(app.ui_screens.edit_widget("title").unwrap(), was);
+
+        let (mut app, front) = on("layout.list");
+        let picture = icons::all().iter().find(|i| matches!(i.art, Art::Picture { .. }) && on_page(i)).unwrap();
+        let trial = app.menus_icon_preview(&front, None, [0.0, 0.0], picture).unwrap();
+        let corner = corner(picture.size, [0.0, 0.0]);
+        assert_eq!(trial.to, IconTo::Page(corner));
+        assert_eq!(trial.at, bounds(corner, picture.size));
+        assert!(app.ui_screens.edit.ours.doc("layout.list").unwrap().parts.is_empty());
     }
 
     #[test]

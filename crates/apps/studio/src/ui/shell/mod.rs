@@ -2,8 +2,8 @@
 //! says what it has through [`Screen`]: its document, the panes round it,
 //! its tools and its line of the status bar. The frame places them, draws
 //! their titles and tabs, and moves the keyboard between them, so a screen
-//! never draws a window, a title or a splitter. A page with no screen yet
-//! draws itself as the document (`Studio::old_page`).
+//! never draws a window, a title or a splitter. The last registered
+//! document screen handles pages without a specialised editor.
 //!
 //! ```text
 //! +-----------------------------------------------------------+

@@ -378,7 +378,7 @@ fn the_layout_sets_the_tags_home_map_filter_and_view_by() {
         (v["tags"]["maps"].clone(), v["tags"]["mode"].clone(), v["tags"]["group_by"].clone()),
         (json!(["alpha", "beta"]), json!("shared_by"), json!("type")),
     );
-    assert_eq!(app.frame.tags_home, crate::app::frame::TagsHome { maps: vec!["alpha".into(), "beta".into()], shared: true, by_type: true, by_thing: false, search_tree: true });
+    assert_eq!(app.frame.tags_home, crate::app::frame::TagsHome { maps: vec!["alpha".into(), "beta".into()], shared: true, by_type: true, objects: false, search_tree: true, ..Default::default() });
     assert_eq!(v["tags"]["results"], "tree");
     // One field alone leaves the others.
     let v = call(&mut api, &mut app, m::CHAIN_LAYOUT, json!({"tags": {"group_by": "folders"}}));

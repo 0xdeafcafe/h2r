@@ -88,7 +88,7 @@ impl MenuCommand {
         let playlists = app.tool == ToolKind::Playlists;
         let open = app.session.is_open();
         let selected = app.session.selected().is_some();
-        const SCENARIO: &str = "Open a scenario first";
+        const SCENARIO: &str = "Open a level first";
         const PLAYLISTS: &str = "Switch to Playlists";
         // The keys' own check (`ui.rs` `clip_command`): World in front,
         // its viewport or Outliner holding the keys, a placement selected.

@@ -112,7 +112,14 @@ pub struct Jobs {
     verify_help: bool,
 }
 
+pub(crate) use log::BakePage;
+
 impl Jobs {
+    pub(crate) fn bake_pages(&self, id: u64) -> impl DoubleEndedIterator<Item = &BakePage> {
+        self.entries.iter().find(|e| e.id == id).into_iter()
+            .flat_map(|e| &e.log.ring.lines).filter_map(|line| line.page.as_ref())
+    }
+
     #[cfg(test)]
     pub fn set_program(&mut self, path: PathBuf) {
         self.program = Some(path);
@@ -294,6 +301,9 @@ impl App {
         let task: Result<Box<dyn Job>, String> = match spec.action {
             catalog::Action::Child(prefix) => {
                 let mut words = spec.words(prefix, params);
+                if key == BAKE_LIGHTMAPS {
+                    words.push("--page-progress".into());
+                }
                 if key == "build-project" {
                     words.push("--repo".into());
                     words.push(self.tags_root().to_string_lossy().into_owned());

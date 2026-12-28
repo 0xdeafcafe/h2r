@@ -27,6 +27,18 @@ use crate::app::rush_session::{Harness, INSTALL_URL};
 /// which the owner is likely changing.
 const STALE: [Duration; 2] = [Duration::from_secs(600), Duration::from_secs(15)];
 
+/// Older clients sometimes report a failed sign-in as a plain diagnostic.
+/// It can contain a sign-in URL or the end of a key. Never quote it back.
+pub(super) fn sign_in_error(text: &str) -> bool {
+    let lower = text.to_ascii_lowercase();
+    [
+        "unauthorized", "not logged in", "not signed in", "sign in again", "log in again",
+        "authentication", "api key", "api_key", "refresh token", "oauth", "/login", "bearer ",
+    ]
+    .iter()
+    .any(|hint| lower.contains(hint)) || lower.split_whitespace().any(|word| word.starts_with("sk-"))
+}
+
 /// How a connection stands.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Standing {

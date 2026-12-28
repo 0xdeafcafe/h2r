@@ -5,6 +5,13 @@ opens: *Tag > Library*, then a tag; `Cmd+K` and type its name; *Open* in *Proper
 keys: data, browser
 next: model = change how a thing looks; packages = see all your changes; wrong = when a value is red
 
+## Find an object's parts
+1. *Open the Library*: Press `Cmd+L` and choose *Objects*. The filter switches between *In this level* and *All levels*.
+2. *Find the rifle*: Open *Weapons*, then *Sniper rifle*. Hover over the row to see its model and the levels that use it.
+3. *Open a part*: Choose *Weapon* for its own settings, or open *Pictures and materials* to find a texture. *Shared with others* holds parts that more than one object uses.
+
+Search opens the matching branches. Clear it to put them back. *Recent* keeps the last five objects you opened.
+
 ## What is where
 - *Form*: Every setting by name, with its value
 - *Bytes*: The same thing as raw numbers

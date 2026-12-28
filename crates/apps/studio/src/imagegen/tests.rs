@@ -389,8 +389,9 @@ fn failures_are_sorted_by_what_the_user_does_next() {
     ));
     assert!(matches!(codex::classify("rate limit reached"), GenError::Quota(_)));
     assert!(matches!(codex::classify("stream disconnected"), GenError::Failed(_)));
-    let e = codex::classify("401 Unauthorized");
+    let e = codex::classify("401 Unauthorized: private-details");
     assert!(e.message().contains("codex login"), "{e}");
+    assert!(!e.message().contains("private-details"));
 }
 
 #[test]
@@ -409,6 +410,7 @@ fn the_exec_call_puts_the_images_first_and_the_prompt_on_stdin() {
     assert!(a.windows(2).any(|w| w == ["--cd", "/job"]));
     assert!(a.windows(2).any(|w| w == ["--sandbox", "workspace-write"]));
     assert!(a.contains(&"--json".to_owned()));
+    assert!(!a.contains(&"--output-last-message".to_owned()));
     assert!(!a.contains(&"a star".to_owned()));
     let i = codex::instructions(&req);
     assert!(i.contains("a star"));
@@ -483,7 +485,7 @@ fn a_signed_out_codex_is_named_before_any_run() {
     };
     let e = cli.generate(&req).unwrap_err();
     assert_eq!(e.kind(), "unauthenticated");
-    assert!(e.message().contains("Not logged in"), "{e}");
+    assert!(e.message().contains("codex login"), "{e}");
     assert!(!t.path("ran").exists());
 }
 
@@ -580,8 +582,9 @@ fn a_codex_run_is_driven_and_its_picture_taken() {
     let prompt = std::fs::read_to_string(work.join("prompt.txt")).unwrap();
     assert!(prompt.contains("a star"));
     assert!(prompt.contains("image generation tool"));
-    // The events are kept beside the job.
-    assert!(work.join("codex-events.jsonl").is_file());
+    // A provider's transcript never goes into a job.
+    assert!(!work.join("codex-events.jsonl").exists());
+    assert!(!work.join("codex-last-message.txt").exists());
 }
 
 #[cfg(unix)]

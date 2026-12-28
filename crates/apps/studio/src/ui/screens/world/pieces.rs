@@ -80,12 +80,12 @@ pub(super) fn icon_of(entry: &Entry) -> Icon {
 
 /// The picture of piece `id`, once it is drawn.
 pub(super) fn picture(cx: &mut Cx<'_, '_>, id: &str) -> Option<TextureId> {
-    let picture = cx.app.thing_picture(id);
-    let turn = cx.app.thing_pictures.turn();
+    let picture = cx.app.object_picture(id);
+    let turn = cx.app.object_thumbnails.turn();
     if std::mem::replace(&mut cx.studio.pieces.turn, turn) != turn {
         cx.studio.map_list.forget(cx.gpu, PICTURES);
     }
-    if cx.app.thing_pictures.waiting() {
+    if cx.app.object_thumbnails.waiting() {
         crate::perf::keep_drawing("piece pictures");
     }
     cx.studio.map_list.picture(cx.gpu, &format!("{PICTURES}{id}"), &picture?)

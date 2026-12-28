@@ -24,7 +24,7 @@ use starter_map::{Kind, Request, Template, progress};
 pub enum Ask {
     /// A new map called `title`. `replace` takes the place of a map of that
     /// name.
-    New { title: String, kind: String, template: String, replace: bool },
+    New { title: String, kind: String, template: String, #[serde(default, skip_serializing_if = "Option::is_none")] modes: Option<Vec<starter_map::Mode>>, replace: bool },
     /// A multiplayer level built around one supplied mesh.
     Mesh { title: String, file: String },
     /// The map `name` again, out of what its package keeps now.
@@ -89,9 +89,13 @@ pub fn run(ask: &Ask, data: &Path, maps: &Path, says: impl Fn(&str, usize, usize
     let before = files_of(data).map_err(read)?;
     let disc = Folder(maps.to_owned());
     let written = progress::watched(says, || match ask {
-        Ask::New { title, kind, template, replace } => {
+        Ask::New { title, kind, template, modes, replace } => {
             let request = Request::new(title, Kind::parse(kind)?)?;
-            let built = starter_map::build::build_from(&Template::named(template)?, &request, &disc, None)?;
+            let mut starter = Template::named(template)?;
+            if request.kind == Kind::Multiplayer && let Some(modes) = modes {
+                starter.multiplayer.modes.clone_from(modes);
+            }
+            let built = starter_map::build::build_from(&starter, &request, &disc, None)?;
             starter_map::write(&built, data, *replace)
         }
         Ask::Mesh { title, file } => {
@@ -186,7 +190,7 @@ mod tests {
     #[test]
     fn an_ask_is_read_as_the_page_writes_it() {
         let read = |text: &str| serde_json::from_str::<Ask>(text).expect("an ask");
-        let new = Ask::New { title: "High Hill".into(), kind: "multiplayer".into(), template: "ground".into(), replace: false };
+        let new = Ask::New { title: "High Hill".into(), kind: "multiplayer".into(), template: "ground".into(), modes: None, replace: false };
         assert_eq!(read(r#"{"new":{"title":"High Hill","kind":"multiplayer","template":"ground","replace":false}}"#), new);
         let mesh = Ask::Mesh { title: "Yard".into(), file: "Yard.GLB".into() };
         assert_eq!(read(r#"{"mesh":{"title":"Yard","file":"Yard.GLB"}}"#), mesh);
@@ -212,7 +216,7 @@ mod tests {
     #[test]
     fn a_disc_without_the_base_makes_no_map_and_says_what_is_missing() {
         let dir = tempfile::tempdir().expect("a folder");
-        let ask = Ask::New { title: "Hill".into(), kind: "multiplayer".into(), template: "courtyard".into(), replace: false };
+        let ask = Ask::New { title: "Hill".into(), kind: "multiplayer".into(), template: "courtyard".into(), modes: None, replace: false };
         let why = run(&ask, &dir.path().join("data"), &dir.path().join("maps"), |_, _, _| {}).expect_err("no disc");
         assert!(why.contains("coagulation"), "{why}");
     }

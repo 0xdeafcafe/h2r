@@ -397,7 +397,7 @@ impl App {
             EditOwner::Strings => "Strings".into(),
             EditOwner::PackageHud => self.package_hud_front().unwrap_or_else(|| "HUD".to_owned()),
             EditOwner::Captures => "Captures".into(),
-            EditOwner::Tool(ToolKind::Scenario) => self.loaded_map().unwrap_or("Scenario").to_owned(),
+            EditOwner::Tool(ToolKind::Scenario) => self.loaded_map().unwrap_or("Level").to_owned(),
             // The Tags tool's own edits are the browsed maps'.
             EditOwner::Tool(ToolKind::Tags) if self.tool_dirty(ToolKind::Tags) => {
                 format!("Tags \u{b7} {}", self.browse_unsaved().join(", "))

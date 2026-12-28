@@ -491,7 +491,7 @@ the window and the API stay one path.
   both live as the `collision` row; the save writes the boxes;
   docs/tools/mesh-edit/modeling.md, "Interfaces".
 - **Interaction.** `api/interact.rs`: `clipboard.*`, `drop.check`,
-  `drop.apply` and `shortcut.list`, with the payload and target forms, in
+  `drop.apply`, `shortcut.list` and `shortcut.show`, with the payload and target forms, in
   [studio-redesign.md](../studio-redesign.md#interaction-over-the-api).
 - **BSP areas.** `api/areas.rs`: `area.list` gives each BSP with its
   clusters and instanced geometry (friendly name, face count, selected,
@@ -849,7 +849,7 @@ ground is laid live outside its built faces and null for the others
 built. `map.new`'s answer adds `template`, `holds` (the same) and `next`, the
 steps from there to a block-out and a play-test.
 
-`map.new {name, kind?, template?, replace?}` (`api/new_map.rs`) is File > New scenario
+`map.new {name, kind?, template?, replace?}` (`api/new_map.rs`) is the Level choice in File > New > New...
 ([editor.md](../editor.md), "New maps"). It builds a starter map over the open
 Halo 2 source and writes it as a derived package, waits for the build, then
 opens the map.
@@ -891,9 +891,9 @@ The block-out document is saved as `sources/<map>/blockout.yaml`, a ground as
 `REFUSED` while a map is built, shared or opened, and when the map that would go
 is open with unsaved edits.
 
-The dialog behind File > New scenario opens with `shell.dialog {id: "new-map",
+The Level form in New opens with `shell.dialog {id: "new-map",
 fields: {name?, kind?, starter?, replace?}}` and closes with `open: false`
-([agent-api.md](agent-api.md#dialogs)); `map.new` is its **Build map**. A map
+([agent-api.md](agent-api.md#dialogs)); `map.new` builds with the starter's default game types. A map
 built from the dialog opens with the Ground tool in hand when it has ground,
 else in block-out with the Plan tool on, and the status line names the next step ([editor-scenario.md](../editor-scenario.md#new-maps)).
 
@@ -1201,11 +1201,12 @@ themselves while a game is played on the machine: `state` is then `held` and
 | `train.start` | Starts a run of it, as a job at the lowest priority. `REFUSED` while another trains |
 | `train.pause`, `train.resume`, `train.stop` | Stops the rounds and keeps those that ended; goes on from them; ends the run at its last finished step |
 | `train.status` | `{state, why, run, name, step, steps, of, rounds: {done, of}, rounds_an_hour, curve: [{step, reward, within, win}], moved, compare, watching}` |
-| `train.step {step?, show?}` | A finished step: the clanker as it began, each try with its numbers and what it came to, the clanker it left, and the rounds to watch. `show` looks at it on the page |
+| `train.step {step?, show?}` | A finished step: the clanker as it began, each try with its numbers and what it came to, the clanker it left, and the rounds to watch. `show` selects it and brings Numbers and Test match forward on Training |
 | `train.runs`, `train.open {run}` | The runs on this machine, and one opened as it was left. `last` is the newest |
 | `train.watch {step?, round?, play?, at?, speed?, kill?, close?}` | A round in the World: opened, played, held, gone to a second or to the `next` or `last` kill, closed |
 | `train.save {name, step?}`, `train.models` | Keeps a step's clanker under `models/`, and lists those kept |
-| `train.compare {a?, b?, rounds?, stop?}` | Two clankers against each other on the maps of the setup, or how that is going |
+| `train.undo` | Undoes the last Keep or Setup change. A kept bot’s folder moves aside |
+| `train.compare {a?, b?, rounds?, stop?}` | A player can be a skill, a kept bot ID or `step:20` for the bot after step 20. A step uses the open run’s settings. Other pairs use Setup. Each seed plays both sides. With no arguments this returns status and the frozen players, run, setup, seeds and result |
 | `train.play {clanker, count?, team?}` | Seats a kept clanker in the paired game, by its `bots.add` |
 
 `rewards` is `{reward: weight}` from -10 to 10 and changes only those named.

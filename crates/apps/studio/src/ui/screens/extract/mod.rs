@@ -213,7 +213,7 @@ impl Screen for Extract {
         self.keys(cx);
         if id == TAGS {
             let find = std::mem::take(&mut self.find);
-            self.list.draw(cx, find);
+            self.list.draw(cx, find, self.view);
         } else if let Some(does) = self.options.draw(cx, &self.list) {
             self.run(cx, does);
         }
@@ -287,8 +287,12 @@ impl Screen for Extract {
         }
         if self.list.all().is_empty() {
             let act = Some(("Choose a level", "Goes to Home, which lists the levels"));
-            let hint = "Open one, or browse a map in the Library: its sounds, models and pictures list here";
-            if feedback::empty(ui, "extract-no-map", Icon::Package, "No map is open", hint, act, cx.room) {
+            let (title, hint) = if cx.app.shown_map_name().is_some() {
+                ("Nothing to extract", "This level has no tags that Extract can write. Choose another level.")
+            } else {
+                ("No level is open", "Open a level or browse one in the Library to list its sounds, models and pictures.")
+            };
+            if feedback::empty(ui, "extract-no-map", Icon::Package, title, hint, act, cx.room) {
                 cx.studio.run_fix(ui, cx.app, Fix::ShowLevels, cx.actions);
             }
             return;
@@ -324,7 +328,9 @@ impl Screen for Extract {
                 acts: true,
             });
         }
-        let hint = if n == 0 {
+        let hint = if self.list.all().is_empty() {
+            "Choose a level in Picked to see its tags."
+        } else if n == 0 {
             "Press a tag to pick it, Shift for all up to it. F finds, K shows one kind."
         } else {
             "E writes them, X lets go of them. Properties has the folder and the options."

@@ -151,6 +151,10 @@ fn read(app: &mut App, p: &P) -> Reply {
             let mut v = serde_json::to_value(e).unwrap_or_default();
             if let Entry::Used { tool, with, .. } = e {
                 v["line"] = json!(says::line(tool, with));
+                // Only the owner looking at the card gets the local renders.
+                if let Some(change) = v["changed"].as_object_mut() {
+                    change.remove("comparison");
+                }
             }
             v
         })

@@ -5,6 +5,19 @@ use super::*;
 use crate::app::App;
 use crate::app::graph::tests::{Temp, tree};
 
+#[test]
+fn objects_keeps_five_distinct_addresses_but_never_replays_a_reveal() {
+    let mut home = TagsHome { objects: true, ..Default::default() };
+    for name in ["a", "b", "c", "d", "e", "f", "b"] {
+        home.remember_object(&format!("tag:weap:{name}"));
+    }
+    assert_eq!(home.recent_objects, ["tag:weap:b", "tag:weap:f", "tag:weap:e", "tag:weap:d", "tag:weap:c"]);
+    home.show_object = Some("tag:weap:d".into());
+    let restored = TagsHome::restore(&home.snapshot());
+    home.show_object = None;
+    assert_eq!(restored, home);
+}
+
 fn tag(text: &str) -> Address {
     Address::parse(text).unwrap()
 }

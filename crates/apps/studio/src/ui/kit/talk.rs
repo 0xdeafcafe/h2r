@@ -63,7 +63,12 @@ impl Say<'_> {
         }
         let was = value.clone();
         theme::push_padding(dear_imgui_rs::sys::ImGuiStyleVar_FramePadding, [space::FIELD, space::FIELD]);
-        let flags = InputTextMultilineFlags::WORD_WRAP | InputTextMultilineFlags::CTRL_ENTER_FOR_NEW_LINE | InputTextMultilineFlags::ENTER_RETURNS_TRUE;
+        // Dear ImGui normally accepts a multiline box on Ctrl+Return.
+        // Invert it for plain Return, leaving Shift+Return at the caret.
+        let mut flags = InputTextMultilineFlags::WORD_WRAP | InputTextMultilineFlags::ENTER_RETURNS_TRUE;
+        if !ui.io().key_shift() {
+            flags |= InputTextMultilineFlags::CTRL_ENTER_FOR_NEW_LINE;
+        }
         let entered = bare(|| {
             ui.input_text_multiline(format!("##{}", self.id), value, [self.width, tall]).flags(flags).callback(InputTextCallback::ALWAYS, CaretEnd(end)).build()
         });
@@ -134,7 +139,7 @@ pub(crate) fn yours(ui: &Ui, id: &str, said: &str, width: f32) -> Touch {
     let on = touch(ui, &label("Your message", id), [width, tall], &tip);
     let dl = theme::paint();
     fill(&dl, [x, y], [x + width, y + tall], on.ease(t::BAND, t::POPUP_HOVER, t::BUTTON_PRESS));
-    line(&dl, [x, y], [x + width, y + tall], t::LINE);
+    fill(&dl, [x, y], [x + 2.0, y + tall], t::ACCENT);
     markdown::typed(ui, id, Some([x + PAD, y + PAD]), said, room, t::TEXT);
     on.ring(ui, &dl, false);
     end_at(ui, [x, y + tall]);
@@ -197,6 +202,27 @@ pub(crate) fn picture(ui: &Ui, id: &str, shown: Option<Shown>, width: f32) -> bo
     line(&dl, on.min, on.max, if on.hovered { t::LINK } else { t::LINE });
     on.ring(ui, &dl, false);
     on.clicked
+}
+
+/// A matched pair. Each caption starts on the same line above the
+/// corresponding photograph and both controls open the full image.
+pub(crate) fn comparison(ui: &Ui, id: &str, images: [Shown; 2], width: f32) -> Option<usize> {
+    let [x, y] = ui.cursor_screen_pos();
+    let w = ((width - space::WORD) * 0.5).floor().max(1.0);
+    let mut bottom = y;
+    let mut picked = None;
+    for (n, name) in ["Before", "After"].iter().enumerate() {
+        let left = x + n as f32 * (w + space::WORD);
+        ui.set_cursor_screen_pos([left, y]);
+        super::words::readout(ui, name, Some(t::LABEL));
+        ui.set_cursor_screen_pos([left, y + ui.text_line_height() + space::ICON]);
+        if picture(ui, &format!("assistant-pair-{id}-{n}"), Some(images[n]), w) {
+            picked = Some(n);
+        }
+        bottom = bottom.max(ui.item_rect_max()[1]);
+    }
+    end_at(ui, [x, bottom + space::WORD]);
+    picked
 }
 
 /// A picture as large as `room` lets it be.

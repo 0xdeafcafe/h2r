@@ -137,7 +137,7 @@ pub(crate) fn owners(app: &App, method: &str, params: &Value) -> Option<(Why, St
         return Some((*why, (*owner).to_owned()));
     }
     let on = |key: &str| params.get(key).and_then(Value::as_bool) == Some(true);
-    if method == m::MAKE_PICTURE_START && app.imagegen.source_name() == "openai" {
+    if method == m::MAKE_PICTURE_START && app.make_picture_source() == "openai" {
         let protected = !on("words_only") && app.maker.ui.picture.as_ref().is_some_and(|draft| {
             draft.references.iter().any(|r| r.words_only && r.send_pixels)
         });

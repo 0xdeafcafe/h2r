@@ -11,6 +11,9 @@ It reads the user's own disc and maps through the readers Studio already
 has, so a file holds what Studio shows. Nothing it writes goes into the
 repository.
 
+With no level open, **Picked** offers **Choose a level**. The Tags pane
+keeps its search and kind filter. **Written** keeps the last run visible.
+
 ```text
  [Picked 2|Written 0] | [Extract] | Pick shown | Clear
 +---------------------+------------------------------------+----------------------+

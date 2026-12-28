@@ -126,8 +126,8 @@ link | * | event | | Back at the menu, on Xbox Live | | game:186 | code | 0x1484
 # Main menu
 link | game:6 | A | 0 | Campaign | 0x0800010b | game:218 | code | 0x2308b8 |
 link | game:6 | A | 1 | Xbox Live | 0x09000283 | game:30 | code | 0x230903 | an account is in use
-link | game:6 | A | 1:account-asked | Xbox Live, account asked for | 0x09000283 | game:20 | code | 0x230988 |
-link | game:6 | A | 1:no-connection | Xbox Live, no connection | 0x09000283 | game:7 | code | 0x2309e1 | error 0x23
+link | game:6 | A | 1:account-asked | Xbox Live, sign in | 0x09000283 | game:20 | code | 0x230988 | an account is requested
+link | game:6 | A | 1:no-connection | Xbox Live, offline | 0x09000283 | game:7 | code | 0x2309e1 | no connection, error 0x23
 link | game:6 | A | 2 | Split screen | 0x0b000284 | game:30 | code | 0x230a42 |
 link | game:6 | A | 3 | System link | 0x0a000285 | game:30 | code | 0x230ac7 |
 link | game:6 | A | 3:no-cable | System link, no cable | 0x0a000285 | game:8 | code | 0x230af7 | error 0x3b
@@ -137,7 +137,7 @@ link | game:7 | A | | Sign out | | game:9 | code | 0x24ba7d | signs everybody ou
 link | game:30 | A | | Another player joins | | game:10 | code | 0x252acc |
 link | game:30 | A | | Go on, Xbox Live | | game:186 | code | 0x2529bc |
 link | game:30 | A | | Go on, system link | | game:13 | code | 0x2529c5 |
-link | game:30 | A | | Go on, split screen or co-op | | game:14 | code | 0x2529f9 | makes a party; the lobby opens as it is made (0x19b293)
+link | game:30 | A | | Split screen or co-op | | game:14 | code | 0x2529f9 | makes a party; the lobby opens as it is made (0x19b293)
 link | game:30 | B | | Leave? | | game:7 | code | 0x252aa2 | error 0x7e
 link | game:30 | B | | Leave | | game:9 | code | 0x252a41 |
 

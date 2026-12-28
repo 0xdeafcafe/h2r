@@ -49,6 +49,7 @@ to see individual findings. Empty groups stay hidden. A size refusal shows
 how much to remove, calculated from the excess bytes. **Choose where to save…**
 is disabled while anything has to change. Return then opens **Show in Problems**,
 which turns on the check and lists the same findings with links to their targets.
+These open the relevant tag, package item, placement list, script or sky.
 Use Tab to reach a control, arrows to change target, Space to open or close a
 group and Escape to leave the window.
 

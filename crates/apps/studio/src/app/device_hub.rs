@@ -52,6 +52,9 @@ pub struct Hub {
     pub(crate) picked: Option<String>,
     /// The page is asked to show what can be added.
     pub(crate) adds: bool,
+    /// The device being inspected, independent of the Play destination.
+    pub(crate) performance: Option<String>,
+    pub(crate) inspect: Option<String>,
     /// The device whose game the page last drew a picture of, and when.
     pub(crate) looked: Option<(String, Instant)>,
     /// The device a mission was started on, and the mission. It is played
@@ -62,7 +65,7 @@ pub struct Hub {
 
 impl Default for Hub {
     fn default() -> Self {
-        Self { board: Board::default(), machine: None, goes: Kept::named("play-on.json"), sends: Kept::named("device-sends.json"), picked: None, adds: false, looked: None, mission: None }
+        Self { board: Board::default(), machine: None, goes: Kept::named("play-on.json"), sends: Kept::named("device-sends.json"), picked: None, adds: false, performance: None, inspect: None, looked: None, mission: None }
     }
 }
 

@@ -10,6 +10,14 @@ use super::Traits;
 
 pub const MAX_REFERENCES: usize = 10;
 
+/// One picture request yields four choices, independent of the number of
+/// texture maps in a material. The local test source follows this layout too.
+pub(crate) const ALTERNATIVE_SHEET: &str =
+    "Draw a sheet of four distinct alternatives in two equal columns and two equal rows. \
+     Each cell is a complete picture. No gutters, borders, captions or labels. \
+     Keep the same framing and texture coordinates in each cell. \
+     Vary the finish and detail, keeping all four faithful to the request.";
+
 pub(crate) type UseStamp = (Target, u64, u64, u64);
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
@@ -94,6 +102,9 @@ pub struct Reference {
     pub path: PathBuf,
     pub words_only: bool,
     pub send_pixels: bool,
+    /// Only a pick in the window can authorise protected pixels on Make.
+    /// A draft prepared by a tool still requires the person to pick them.
+    pub picked: bool,
     pub(crate) traits: Traits,
     pub(crate) bytes: Arc<[u8]>,
     pub(crate) origin: Origin,
@@ -103,6 +114,8 @@ pub struct Reference {
 
 #[derive(Clone, Debug, Default)]
 pub struct Draft {
+    /// Window-local identity for undoing edits to one draft's references.
+    pub serial: u64,
     pub(crate) control: Option<crate::control_input::Destination>,
     pub target: Option<Target>,
     pub update: bool,
@@ -114,6 +127,13 @@ pub struct Draft {
     pub package: String,
     pub map_only: bool,
     pub run: Option<u64>,
+    pub provider: Option<&'static str>,
+    pub flat: bool,
+    pub before: bool,
+    pub ready: bool,
+    /// Local UV coverage for the part picked on the model.
+    pub part: Option<usize>,
+    pub mask: Option<Arc<[u8]>>,
     pub(crate) world: u64,
     pub(crate) original: Option<Reference>,
 }
@@ -143,6 +163,15 @@ pub(crate) struct Run {
     pub grid: (u32, u32),
     pub material: Option<String>,
     pub outputs: Vec<Output>,
+    /// A material keeps all its maps. An ordinary picture keeps only the
+    /// selected alternative, also exposed as the sole entry of outputs.
+    pub alternatives: Vec<Output>,
+    pub picked: usize,
+    pub part: Option<usize>,
+    pub mask: Option<Arc<[u8]>>,
+    pub fitting: Option<std::sync::mpsc::Receiver<Result<Vec<Output>, String>>>,
+    pub revision: u64,
+    pub stop: crate::imagegen::Stop,
     pub preview: Option<PathBuf>,
     pub why: Option<String>,
     pub kept: Option<Value>,

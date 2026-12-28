@@ -4,19 +4,24 @@
 
 use dear_imgui_rs::Ui;
 
+use super::{Part, Sections};
+use crate::assistant::conversation::Choice;
 use crate::assistant::extras::{Found, OWN, On, Runs, Server, Skill, Test, Turn};
 use crate::ui::file_dialog::FileDialog;
 use crate::ui::kit::button::{Button, Tone, Tool};
 use crate::ui::kit::feedback::{self, Level};
-use crate::ui::kit::field::{Combo, TextField};
+use crate::ui::kit::field::{self, Combo, TextField};
 use crate::ui::kit::form::{self, Property};
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::dialog::{Body, Dialog, Foot};
 use crate::ui::kit::tips::Tip;
 use crate::ui::kit::tokens::{self as t, size, space};
 use crate::ui::kit::touch::end_at;
-use crate::ui::kit::{talk, words};
+use crate::ui::kit::{menu, talk, words};
 use crate::ui::shell::Cx;
+
+#[path = "pictures.rs"]
+mod pictures;
 
 const ADD_SKILL: &str = "Add a skill###settings-add-skill";
 const ADD_SERVER: &str = "Add a server of tools###settings-add-server";
@@ -25,6 +30,7 @@ const NO_DIALOGS: &str = "File pickers open in the window only";
 const NAMED: usize = 12;
 
 pub(super) struct Assistant {
+    sample: pictures::Sample,
     open: [bool; 3],
     /// The link typed for a skill, while its dialog is up.
     link: Option<String>,
@@ -36,7 +42,7 @@ pub(super) struct Assistant {
 
 impl Default for Assistant {
     fn default() -> Self {
-        Self { open: [true; 3], link: None, added: Vec::new(), server: None, wrong: String::new() }
+        Self { sample: Default::default(), open: [true; 3], link: None, added: Vec::new(), server: None, wrong: String::new() }
     }
 }
 
@@ -95,7 +101,30 @@ fn row(ui: &Ui, id: &str, name: &str, about: &str, from: &str, places: &(Vec<(St
     let options: Vec<&str> = all.iter().map(|(words, _)| words.as_str()).collect();
     let mut asked = None;
     let tip = Tip::new(name, about).note(from);
-    Property { id, tip, ..Property::default() }.form(ui, |w, _| {
+    let note = match (tests.is_some(), from.contains("://")) {
+        (true, true) => "Web server",
+        (true, false) => "Local server",
+        (false, true) => "Web link",
+        (false, false) => "Local folder",
+    };
+    Property { id, tip, note, ..Property::default() }.form(ui, |w, name_hit| {
+        if let Some(_popup) = menu::context(ui, &format!("{id}-actions"), name_hit) {
+            menu::group(ui, "Where it is on");
+            for (i, (words, token)) in all.iter().enumerate() {
+                if menu::MenuRow::new(&format!("{id}-scope-{i}"), words).radio(i == *at)
+                    .does("Applies to the next message").show(ui)
+                {
+                    asked = Some(Asked::Turn(*token));
+                }
+            }
+            menu::rule(ui);
+            if menu::MenuRow::new(&format!("{id}-source"), "Copy source").does(from).show(ui) {
+                crate::ui::console::copy_text(ui, from);
+            }
+            if menu::MenuRow::new(&format!("{id}-forget"), "Remove").danger().does("Removes it and its keys from ick").show(ui) {
+                asked = Some(Asked::Remove);
+            }
+        }
         let [x, y] = ui.cursor_screen_pos();
         let tools = size::FIELD + space::ICON;
         let room = w - tools * if tests.is_some() { 2.0 } else { 1.0 };
@@ -124,14 +153,60 @@ fn row(ui: &Ui, id: &str, name: &str, about: &str, from: &str, places: &(Vec<(St
 }
 
 impl Assistant {
-    pub(super) fn draw(&mut self, cx: &mut Cx<'_, '_>) {
+    pub(super) fn draw(&mut self, cx: &mut Cx<'_, '_>, sections: &mut Sections, pictures: &mut bool) {
         cx.app.assistant_open();
         let ui = cx.ui;
+        if std::mem::take(&mut cx.app.upscale.open_settings) {
+            sections.go(Part::Pictures);
+        }
         let [mut who, mut skills, mut servers] = self.open;
-        form::section(ui, "settings-assistant", "Assistant", "", &mut who, || Self::who(cx));
-        form::section(ui, "settings-skills", "Skills", "", &mut skills, || self.skills(cx));
-        form::section(ui, "settings-servers", "Tools from other programs", "MCP", &mut servers, || self.servers(cx));
+        who |= sections.mark(ui, Part::Assistant);
+        form::section(ui, "settings-assistant", "Assistant", "", &mut who, || {
+            sections.mark(ui, Part::Connections);
+            Self::who(cx);
+        });
+        skills |= sections.mark(ui, Part::Skills);
+        let no_dialogs = (!cx.studio.dialogs).then_some(NO_DIALOGS);
+        let add = Button::new("settings-skill-add", "Add a skill", "Choose a folder or a link and review the skill").icon(Icon::Add);
+        let (mut add_folder, mut add_link) = (false, false);
+        let count = OWN.len() + cx.app.assistant.settings().skills.len();
+        form::Head {
+            id: "settings-skills", words: "Skills", note: &count.to_string(),
+            tools_w: add.natural(ui) + space::icon(),
+            ..Default::default()
+        }.show(ui, &mut skills, |_| (), || {
+            let popup = "##settings-skill-source";
+            if add.show(ui) {
+                menu::open_below(ui, popup, false);
+            }
+            if let Some(_popup) = menu::popup(ui, popup) {
+                add_folder = menu::MenuRow::new("settings-skill-folder", "Add from a folder")
+                    .does("Shows the skills in the folder before you add one").icon(Icon::Folder).off(no_dialogs).show(ui);
+                add_link = menu::MenuRow::new("settings-skill-link", "Add from a link")
+                    .does("Shows the skills at the link before you add one").icon(Icon::Link).show(ui);
+            }
+        }, || self.skills(cx));
+        if add_folder && let Some(folder) = FileDialog::new().set_title("A folder with a skill").pick_folder() {
+            self.begin_skill();
+            cx.app.assistant_look_at(&folder.display().to_string());
+        } else if add_link {
+            self.begin_skill();
+            cx.app.assistant.extras.offer = None;
+        }
+        servers |= sections.mark(ui, Part::Tools);
+        let add = Button::new("settings-server-add", "Add a server", "By the command that starts it, or its link").icon(Icon::Add);
+        let mut add_server = false;
+        form::Head {
+            id: "settings-servers", words: "Tools from other programs",
+            note: &cx.app.assistant.settings().servers.len().to_string(), tools_w: add.natural(ui) + space::icon(),
+            ..Default::default()
+        }.show(ui, &mut servers, |_| (), || add_server = add.show(ui), || self.servers(cx));
+        if add_server {
+            (self.server, self.wrong) = (Some(Draft::default()), String::new());
+        }
         self.open = [who, skills, servers];
+        *pictures |= sections.mark(ui, Part::Pictures);
+        form::section(ui, "settings-pictures", "Pictures", "", pictures, || self.sample.draw(cx, sections));
         self.skill_dialog(cx);
         self.server_dialog(cx);
     }
@@ -139,35 +214,78 @@ impl Assistant {
     fn who(cx: &mut Cx<'_, '_>) {
         let ui = cx.ui;
         let choice = cx.app.assistant.settings().choice;
-        let tip = Tip::new("Who answers", "Your own Claude or Codex, signed in or with a key");
-        Property { id: "settings-who", tip, note: choice.label(), ..Property::default() }.form(ui, |_, _| {
-            if Button::new("settings-connections", "Connections", "Opens the connections in the assistant's panel").show(ui) {
+        let tip = Tip::new("Who answers", "The program that starts new conversations");
+        let status = cx.app.assistant_standing(choice).words();
+        let labels = Choice::ALL.map(Choice::label);
+        let at = Choice::ALL.iter().position(|v| *v == choice).unwrap_or_default();
+        Property { id: "settings-who", tip, ..Property::default() }.form(ui, |w, _| {
+            let [x, y] = ui.cursor_screen_pos();
+            let link = Button::new("settings-connections", "Connections", "Opens Connections in the Assistant pane");
+            let reserved = link.natural(ui) + space::word();
+            let status_width = ui.calc_text_size(status)[0] + 2.0 * space::word();
+            let full = w - reserved > status_width + 108.0;
+            let room = if full { w - reserved - status_width } else { w };
+            if let Some(next) = Combo::new("settings-provider", tip, choice.label(), room).choose(ui, &labels, at)
+                && let Err(why) = cx.app.pick_default_assistant(Choice::ALL[next])
+            {
+                cx.app.error(why);
+            }
+            if full {
+                ui.set_cursor_screen_pos([x + room + space::word(), y]);
+            }
+            let [left, top] = ui.cursor_screen_pos();
+            field::Shown::new("settings-standing", Tip::new(status, "Reported by the program itself"), status, status_width.min(w)).show(ui);
+            if full || w >= status_width + reserved {
+                ui.set_cursor_screen_pos([left + status_width, top]);
+            }
+            if link.show(ui) {
                 (cx.app.frame.assistant.out, cx.app.frame.assistant.front) = (true, true);
                 cx.app.assistant.connect = true;
             }
         });
         super::in_a_copy(ui, cx.app);
+        let tip = Tip::new("May touch", "Where level changes go under the current request");
+        let scope = if cx.app.agent_edits.open().is_some() {
+            "Requested edit only"
+        } else if cx.app.loaded_map().is_none() {
+            "Edit this draft. A copy needs an open level."
+        } else if cx.app.assistants.works_in() == crate::app::assistants::WorksIn::Copy {
+            "A copy of the level, sent to Review"
+        } else {
+            "The open draft, with Undo"
+        };
+        Property { id: "settings-scope", tip, fixed: true, ..Property::default() }.form(ui, |w, _| {
+            field::Shown::new("settings-scope-value", tip, scope, w).show(ui);
+        });
     }
 
     fn skills(&mut self, cx: &mut Cx<'_, '_>) {
         let ui = cx.ui;
-        inset(ui, |w| {
-            let about = "A skill is a page the assistant reads before a kind of work. ick's own are read when their editor is in front.";
-            words::paragraph(ui, about, t::DIM, w);
-        });
         let settings = cx.app.assistant.settings();
         let package = cx.app.assistant_package();
         let name = package.as_deref().map(|p| cx.app.package_name(p)).unwrap_or_default();
         for own in OWN {
             let id = format!("settings-skill-{}", own.id);
             let tip = Tip::new(own.name, own.about).note("Comes with ick");
-            if let Some(on) = super::switch(ui, &id, tip, !settings.own_off.contains(own.id)) {
+            let mut on = !settings.own_off.contains(own.id);
+            let was = on;
+            Property { id: &id, tip, note: "Comes with ick", ..Property::default() }.form(ui, |_, name| {
+                if let Some(_popup) = menu::context(ui, &id, name) {
+                    menu::group(ui, "Comes with ick");
+                    if menu::MenuRow::new(&format!("{id}-turn"), "Use this skill").does(own.about).check(on).show(ui) {
+                        on = !on;
+                    }
+                }
+                let words = Tip { name: if on { "On" } else { "Off" }, ..tip };
+                crate::ui::kit::button::toggle(ui, &format!("{id}-on"), &words, &mut on, false, None);
+            });
+            if on != was {
                 cx.app.assistant_turn_own(own.id, on);
             }
         }
         for Skill { name: skill, about, from, on } in &settings.skills {
             let id = format!("settings-skill-{skill}");
-            match row(ui, &id, skill, about, &format!("From {from}"), &places(on, package.as_deref(), &name), None) {
+            match row(ui, &id, skill, about, from, &places(on, package.as_deref(), &name), None) {
                 Some(Asked::Turn(to)) => cx.app.assistant_turn_skill(skill, to),
                 Some(Asked::Remove) => {
                     if let Err(why) = cx.app.assistant_remove_skill(skill) {
@@ -177,7 +295,6 @@ impl Assistant {
                 Some(Asked::Test) | None => {}
             }
         }
-        let no_dialogs = (!cx.studio.dialogs).then_some(NO_DIALOGS);
         if self.link.is_none() && cx.app.assistant.extras.offer.is_some() {
             inset(ui, |_| {
                 if Button::new("settings-skill-resume", "Review skills", "Returns to the skill lookup").show(ui) {
@@ -185,20 +302,6 @@ impl Assistant {
                 }
             });
         }
-        inset(ui, |_| {
-            crate::ui::kit::bar::action_group_spaced(ui, space::icon(), |row| {
-                if row.show(Button::new("settings-skill-folder", "Add from a folder", "Looks for skills in a folder of yours. Nothing is added before you say so").icon(Icon::Folder).off(no_dialogs))
-                    && let Some(folder) = FileDialog::new().set_title("A folder with a skill").pick_folder()
-                {
-                    self.begin_skill();
-                    cx.app.assistant_look_at(&folder.display().to_string());
-                }
-                if row.show(Button::new("settings-skill-link", "Add from a link", "Looks for skills behind a link. Nothing is added before you say so").icon(Icon::Link)) {
-                    self.begin_skill();
-                    cx.app.assistant.extras.offer = None;
-                }
-            });
-        });
     }
 
     fn begin_skill(&mut self) {
@@ -207,11 +310,10 @@ impl Assistant {
 
     fn servers(&mut self, cx: &mut Cx<'_, '_>) {
         let ui = cx.ui;
-        inset(ui, |w| {
-            let about = "Programs and sites that give the assistant more tools. It asks you before it uses one.";
-            words::paragraph(ui, about, t::DIM, w);
-        });
         let settings = cx.app.assistant.settings();
+        if settings.servers.is_empty() {
+            inset(ui, |w| words::paragraph(ui, "Add a server to give the assistant tools from a program or site.", t::DIM, w));
+        }
         let package = cx.app.assistant_package();
         let name = package.as_deref().map(|p| cx.app.package_name(p)).unwrap_or_default();
         for server in &settings.servers {
@@ -220,7 +322,7 @@ impl Assistant {
             let busy = matches!(test, Some(Test::Asking(_)));
             let (level, says) = match test {
                 Some(Test::Asking(_)) => (Level::Info, "Asking it".to_owned()),
-                Some(Test::Went(Err(why))) => (Level::Error, why.clone()),
+                Some(Test::Went(Err(_))) => (Level::Error, "The test failed. Check this server and try again.".to_owned()),
                 _ if server.tools.is_empty() => (Level::Info, "Not tested yet".to_owned()),
                 _ => {
                     let names: Vec<String> = server.tools.iter().map(|tool| tool.name.clone()).collect();
@@ -229,10 +331,13 @@ impl Assistant {
             };
             let line = server.line();
             let about = if matches!(server.runs, Runs::Link { .. }) { "A server on the web" } else { "A program on this computer" };
-            let asked = row(ui, &id, &server.name, about, &line, &places(&server.on, package.as_deref(), &name), Some(busy));
+            let detail = match test {
+                Some(Test::Went(Err(why))) => why.as_str(),
+                _ => about,
+            };
+            let asked = row(ui, &id, &server.name, detail, &line, &places(&server.on, package.as_deref(), &name), Some(busy));
             inset(ui, |w| {
                 feedback::explain(ui, level, &says, w);
-                words::paragraph(ui, &line, t::DIM, w);
             });
             match asked {
                 Some(Asked::Turn(to)) => cx.app.assistant_turn_server(&server.name, to),
@@ -245,11 +350,6 @@ impl Assistant {
                 None => {}
             }
         }
-        inset(ui, |_| {
-            if Button::new("settings-server-add", "Add a server", "By the command that starts it, or its link").icon(Icon::Add).show(ui) {
-                (self.server, self.wrong) = (Some(Draft::default()), String::new());
-            }
-        });
     }
 
     fn skill_dialog(&mut self, cx: &mut Cx<'_, '_>) {
@@ -398,14 +498,14 @@ impl Assistant {
                 if d.input("Name", "settings-server-name", tip, "Name", &mut draft.name, name_error.as_deref()) {
                     wrong.clear();
                 }
-                let tip = Tip::new("Command or link", "The command that starts it on this computer, or the link of one on the web");
+                let tip = Tip::new("Command or link", "Enter the command or web address without API keys. Add keys separately below");
                 let line_error = Server::of(&draft.name, &draft.line).err().filter(|_| {
                     !draft.line.trim().is_empty() && Server::checked_name(&draft.name).is_ok()
                 });
                 if d.input("Command or link", "settings-server-line", tip, "npx -y some-server, or https://", &mut draft.line, line_error.as_deref()) {
                     wrong.clear();
                 }
-                keys(ui, draft, w);
+                keys(ui, draft, d);
                 let made = Server::of(&draft.name, &draft.line);
                 match &made {
                     Ok(server) => {
@@ -452,32 +552,35 @@ impl Assistant {
 }
 
 /// The keys of a server that is being added, and one more.
-fn keys(ui: &Ui, draft: &mut Draft, w: f32) {
+fn keys(ui: &Ui, draft: &mut Draft, d: &Body<'_>) {
     let link = draft.line.contains("://");
     let off = host_shell::can(host_shell::Offer::Vault).err();
     let mut gone = None;
-    let half = ((w - size::dialog_control() - 2.0 * space::icon()) * 0.5).max(60.0);
     for (n, (name, value)) in draft.keys.iter_mut().enumerate() {
-        let [x, y] = ui.cursor_screen_pos();
         let tip = match link {
             true => Tip::new("Header", "The header the key goes in, often Authorization"),
             false => Tip::new("Variable", "The variable the program reads the key from"),
         };
-        TextField::new(&format!("settings-key-{n}"), tip, if link { "Authorization" } else { "NAME" }, half).off(off).show(ui, name);
-        ui.set_cursor_screen_pos([x + half + space::icon(), y]);
+        d.form(tip.name, |room| {
+            let [x, y] = ui.cursor_screen_pos();
+            let side = size::dialog_control();
+            let width = (room - side - space::icon()).max(1.0);
+            TextField::new(&format!("settings-key-{n}"), tip, if link { "Authorization" } else { "NAME" }, width).off(off).show(ui, name);
+            ui.set_cursor_screen_pos([x + width + space::icon(), y]);
+            if Tool::new(&format!("settings-key-{n}-out"), Icon::Close, "Leave it out", "Takes this key off the list").side(side).show(ui) {
+                gone = Some(n);
+            }
+        });
         let tip = Tip::new("Key", "It goes in the Keychain and nowhere else");
-        TextField::new(&format!("settings-key-{n}-value"), tip, if link { "Bearer and the key" } else { "The key" }, half).secret().off(off).show(ui, value);
-        ui.set_cursor_screen_pos([x + 2.0 * (half + space::icon()), y]);
-        if Tool::new(&format!("settings-key-{n}-out"), Icon::Close, "Leave it out", "Takes this key off the list").side(size::dialog_control()).show(ui) {
-            gone = Some(n);
-        }
-        end_at(ui, [x, y + size::dialog_control() + space::icon()]);
+        let id = format!("settings-key-{n}-value");
+        let field = TextField::new(&id, tip, if link { "Bearer and the key" } else { "The key" }, d.width());
+        d.input_field("Key", field.secret().off(off), value, None);
     }
     if let Some(n) = gone {
         draft.keys.remove(n);
     }
     let words = if draft.keys.is_empty() { "It needs a key" } else { "Another key" };
-    if Button::new("settings-key-more", words, "For a server that wants a key of yours").tone(Tone::Link).off(off).show(ui) {
+    if d.form("", |_| Button::new("settings-key-more", words, "For a server that wants a key of yours").tone(Tone::Link).off(off).show(ui)) {
         draft.keys.push(Default::default());
     }
 }
@@ -507,6 +610,28 @@ mod tests {
     }
 
     #[test]
+    fn finding_a_picture_setting_edits_the_proposal_without_starting_a_job() {
+        let _one = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
+        let mut b = Bench::new();
+        let app = &mut b.app;
+        let mut h = Headless::new([1280.0, 800.0], 1.0).unwrap();
+        app.open_page("settings").unwrap();
+        frames(&mut h, app);
+        click(&mut h, app, "settings-find");
+        h.step(app, &Step::Type("sharpen".into())).unwrap();
+        frames(&mut h, app);
+        assert!(h.scene.find("##settings-section-skills").is_err());
+        click(&mut h, app, "settings-section-larger");
+        click(&mut h, app, "large-size-1");
+        assert_eq!(app.upscale.settings.scale, 4);
+        click(&mut h, app, "large-Normal");
+        assert!(app.upscale.settings.kinds.contains(&texture_upscale::Kind::Normal));
+        assert!(h.scene.find("##check-large").is_ok());
+        assert!(h.scene.find("##make-large").is_err());
+        assert!(!app.upscale.job().busy);
+    }
+
+    #[test]
     fn the_places_are_named_for_the_package_that_is_open() {
         let named = |on: &On, package: Option<&str>| {
             let (all, at) = places(on, package, "Rocks");
@@ -532,6 +657,7 @@ mod tests {
         shot(&mut h, app, "0-assistant");
         click(&mut h, app, "settings-skill-h2-rules-on");
         assert!(app.assistant.settings().own_off.contains("h2-rules"));
+        click(&mut h, app, "settings-skill-add");
         click(&mut h, app, "settings-skill-link");
         // The dialog shows what a folder has as it does what a link has.
         app.assistant_look_at(&from.path().display().to_string());

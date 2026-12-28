@@ -15,6 +15,7 @@ cargo xtask test --all --web        # every package, and the web app
 cargo xtask test --disc             # and the disc tier
 cargo xtask check                   # cli checks, crate rules and table, changed docs
 cargo xtask affected --why          # the affected packages, one per line
+cargo xtask backtest 400 --runs 5  # estimate test counts and audit recorded CI failures
 cargo xtask prune --dry-run [DIR]   # preview the automatic cleanup
 cargo xtask prune --compact --dry-run [DIR]  # include old library feature variants
 cargo xtask crate-graph layers --check   # the crate domain rules

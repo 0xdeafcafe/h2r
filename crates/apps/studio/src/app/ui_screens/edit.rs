@@ -363,17 +363,21 @@ impl UiScreens {
         shot.view.as_ref().or(shot.retail_view.as_ref())
     }
 
-    /// Widget `id` of [`UiScreens::edit_view`].
+    /// Widget `id` of [`UiScreens::edit_view`], with its own words for editing.
     pub fn edit_widget(&mut self, id: &str) -> Result<Widget, String> {
-        let view = self
-            .edit_view()
-            .ok_or("nothing is shown with widgets: pick a screen (a retail one needs the disc)")?;
-        view.widget(id).cloned().ok_or_else(|| {
+        let missing = "nothing is shown with widgets: pick a screen (a retail one needs the disc)";
+        let shot = self.shot().ok_or(missing)?;
+        let view = shot.view.as_ref().or(shot.retail_view.as_ref()).ok_or(missing)?;
+        let mut widget = view.widget(id).cloned().ok_or_else(|| {
             format!(
                 "{} has no widget {id:?} (ui.widgets lists them)",
                 view.screen
             )
-        })
+        })?;
+        if let (super::Kind::Text { text, .. }, Some(source)) = (&mut widget.kind, shot.source_words.get(id)) {
+            text.clone_from(source);
+        }
+        Ok(widget)
     }
 
     /// Widget `id`'s JSON, as `ui.widgets` lists it (rect in UI units and

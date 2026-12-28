@@ -306,7 +306,7 @@ fn file(cx: &mut Cx<'_, '_>, facts: Option<&MapFacts>) {
     shown(ui, "level-file-name", Tip::new("Map", "What the game's own files call the level"), &facts.name);
     shown(ui, "level-file-size", Tip::new("Size", "How big the map file says it is"), &size);
     shown(ui, "level-file-sum", Tip::new("Checksum", "The number the map file carries to say it is whole"), &sum);
-    let tip = Tip::new("Scenario", "The tag that everything placed in the level is in").note(&path);
+    let tip = Tip::new("Level tag", "Holds everything placed in the level").note(&path);
     let mut open = false;
     land::property(ui, "level-scenario", tip, None, |width| {
         let field = TagField {
@@ -319,7 +319,7 @@ fn file(cx: &mut Cx<'_, '_>, facts: Option<&MapFacts>) {
             takes: &[],
             width,
             change: Change::None,
-            off: Some("A level has one scenario, its own"),
+            off: Some("This tag belongs to the level"),
         };
         open = field.show(ui) == Some(TagHit::Open);
     });

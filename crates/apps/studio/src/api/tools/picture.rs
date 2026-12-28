@@ -14,8 +14,6 @@ use super::{Answer, Desk, RpcError};
 
 /// How many pictures one Studio keeps: the next is written over the oldest.
 const KEPT: u32 = 40;
-/// The widest an image of a tag comes back.
-const WIDEST: u64 = 1024;
 /// How far from a placement the camera stands, in world units.
 const NEAR: f32 = 6.0;
 
@@ -77,7 +75,14 @@ pub(super) fn call(desk: &mut Desk, p: &P) -> Result<Answer, RpcError> {
             };
             let key = ids::tag(desk.app, tag);
             match key.split(':').next().unwrap_or_default() {
-                "bitm" => bitmap(desk, &key, &out)?,
+                // A bitm resolved here is a map layer. The same layer is
+                // disc-marked by App::bitmap_png on the owner's export.
+                // Do not export it into the automatic MCP picture reply.
+                "bitm" => {
+                    let mut e = err(code::REFUSED, "A map texture stays on this computer. Pick the picture in Studio and press Make to use it as a reference.");
+                    e.data = Some(json!({"why":"ai.disc_upload"}));
+                    return Err(e);
+                }
                 "wgit" => return Err(err(code::INVALID_PARAMS, "of: a screen is drawn once it is open. call ui.pick with {\"retail\": its path}, then of menu")),
                 _ => {
                     let mut params = with(plain, &["size", "camera"]);
@@ -95,18 +100,6 @@ pub(super) fn call(desk: &mut Desk, p: &P) -> Result<Answer, RpcError> {
         }
     }
     Ok(told(&drawn, data))
-}
-
-/// The tag's image, halved until it is no wider than [`WIDEST`].
-fn bitmap(desk: &mut Desk, key: &str, out: &str) -> Result<Value, RpcError> {
-    let mut mip = 0;
-    loop {
-        let drawn = desk.ask(m::BITMAP_EXPORT, json!({"bitmap": key, "mip": mip, "out": out}))?;
-        if drawn["width"].as_u64().unwrap_or(0) <= WIDEST || mip == 4 {
-            return Ok(drawn);
-        }
-        mip += 1;
-    }
 }
 
 fn told(drawn: &Value, data: Value) -> Answer {

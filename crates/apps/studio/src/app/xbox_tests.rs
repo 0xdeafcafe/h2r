@@ -219,12 +219,12 @@ fn export_targets_share_a_window_and_a_refusal_opens_problems() {
     app.ask_game_export();
     h.frames(&mut app, 4).unwrap();
     assert!(app.xbox.this_game && h.scene.find("###xbox-problems").is_err());
-    let xbox = Step::Click("###export-for-1".into(), Button::Left);
+    let xbox = Step::Click("###export-target-1".into(), Button::Left);
     h.step(&mut app, &xbox).unwrap();
     app.wait_xbox();
     h.frames(&mut app, 4).unwrap();
     assert!(done(&app).bytes.is_some() && h.scene.find("###xbox-left_out").is_ok());
-    h.step(&mut app, &Step::Click("###export-for-0".into(), Button::Left)).unwrap();
+    h.step(&mut app, &Step::Click("###export-target-0".into(), Button::Left)).unwrap();
     h.frames(&mut app, 3).unwrap();
     assert!(app.xbox.this_game && done(&app).bytes.is_none());
     assert!(h.scene.find("###xbox-left_out").is_err());

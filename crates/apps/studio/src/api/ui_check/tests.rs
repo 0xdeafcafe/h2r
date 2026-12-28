@@ -44,6 +44,7 @@ fn text(id: &str, rect: [i16; 4], s: &str) -> Widget {
         kind: Kind::Text {
             text: s.into(),
             font: 1,
+            caption_scale: None,
             justify: Justify::Left,
             colour: [255, 255, 255],
         },

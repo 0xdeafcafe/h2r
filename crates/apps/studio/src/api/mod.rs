@@ -923,24 +923,24 @@ pub const METHODS: &[MethodDef] = &[
     ),
     def(
         m::CHAIN_LAYOUT,
-        "The Library, the World tool, the divider and the drawer: `library` {open, width, scope} opens, sizes or scopes the Library pane of the page in front (scope scenario, all, changed or favourites; width null for its usual one; the answer carries `library`); `level_tab` shows a tool of the World beside the level viewport (outliner, environment, geometry, encounters, playtest, scripts, cinematics, sky); `here` sets Here's share of the window against the Bench (75, 50 or 20, as ` steps them), `drawer` opens a drawer tab (console, problems or jobs) or closes it with \"\"; `tags` narrows the open level's tags that this answers: `types` the type chips on (bitmap, model, shader, biped, weapon, vehicle, equipment, projectile, scenery, effect, particle, sound, animation, collision, structure; [] is All), `text` words matched against the path, `uses` a tag whose referrers alone are listed and whose placements the viewport outlines (null lists every tag); `maps`, `mode`, `group_by` and `results` narrow and arrange the Library's own list. Answers the layout, with the groups of the level's tags when a level is open; chain.get carries it as `layout`",
-        r#"{"library?":"{open?:boolean,width?:number|null,scope?:scenario|all|changed|favourites}","here?":"75|50|20","drawer?":"string","level_tab?":"string","tags?":"{types?:[string],text?:string,uses?:tag id or name|null,maps?:[string],mode?:only_in|shared_by,group_by?:folders|type|thing,results?:list|tree}"}"#,
+        "The Library, the World tool, the divider and the drawer: `library` {open, width, scope} opens, sizes or scopes the Library pane of the page in front (scope scenario, all, changed or favourites; width null for its usual one; the answer carries `library`); `level_tab` shows a tool of the World beside the level viewport (outliner, environment, geometry, encounters, playtest, scripts, cinematics, sky); `here` sets Here's share of the window against the Bench (75, 50 or 20, as ` steps them), `drawer` opens a drawer tab (console, problems, jobs) or closes it with \"\"; `tags` narrows the open level's tags that this answers: `types` the type chips on (bitmap, model, shader, biped, weapon, vehicle, equipment, projectile, scenery, effect, particle, sound, animation, collision, structure; [] is All), `text` words matched against the path, `uses` a tag whose referrers alone are listed and whose placements the viewport outlines (null lists every tag); `maps`, `mode`, `group_by` and `results` narrow and arrange the Library's own list. Answers the layout, with the groups of the level's tags when a level is open; chain.get carries it as `layout`",
+        r#"{"library?":"{open?:boolean,width?:number|null,scope?:scenario|all|changed|favourites}","here?":"75|50|20","drawer?":"string","level_tab?":"string","tags?":"{types?:[string],text?:string,uses?:tag id or name|null,maps?:[string],mode?:only_in|shared_by,group_by?:folders|type|objects,results?:list|tree}"}"#,
         r#"{"library":"{open,width,scope}","here":"integer","drawer":"string|null","level_tab":"string|null","tags":"{types,text,uses,maps,mode,group_by,results,groups?:[{group,label,count,first}],shown?,total?}"}"#,
         r#"{"here":20,"drawer":"console"}"#,
     ),
     def(
         m::LAYOUT_GET,
-        "The panes round the page in front, and the World's fixed regions. `screen` is the key the page's arrangement is kept under; `panes` are its panes: where each sits (`place`: left, right, below, foot), whether it can move (`moves`; the window's own, at the foot of every page, cannot), whether it is `open`, whether its place is `docked` or put away to the window's edge, and whether it was `shown` in the last frame, with its `rect`. `pane_sizes` is how wide a place is (how tall, for below and foot), null for its usual size, and `put_away` the places put away. The regions: the library region (the Library pane, `library_open`, `library_width`), the main region (the world), the side panel (the inspector or a World tool: outliner, environment, geometry, encounters, firefight, siege, playtest, scripts, cinematics, sky) at the `side` edge, `side_open` and its `side_width` (null follows the window). `drawer` is the window's own pane docked at the foot (console, problems or jobs; null when they are put away) and `drawer_height` its height, null for the usual one. `world_mode` is the World's tool, `world_beside` the tag head's World beside switch (null keeps the World beside a tag; false parks it). `regions` names the panel each region showed in the last frame and its rect; each panel says its `region`, whether it is `open` and whether it was `shown`, with its `rect`",
+        "The panes around the current document. `screen` identifies the saved layout. Each pane has a place (left, right, below or foot), whether it moves, whether it is open and docked, and its rectangle if shown last frame. `pane_sizes` and `put_away` describe each place. The window shares the drawer (console, problems or jobs) across pages. `world_mode` selects a level tool and `world_beside` controls the World pane on Structure. Side settings, regions and panels report workspace state. Use `panes` for the current Window menu.",
         "{}",
         r#"{"workspace":"map|repository","library":"{open,width,scope}","locked":"boolean","side":"left|right","side_open":"boolean","side_width":"number|null","drawer":"string|null","drawer_height":"number|null","world_mode":"string|null","world_beside":"boolean|null","regions":"[{id,panel,rect}]","panels":"[{id,label,region,open,shown,rect}]","screen":"string","panes":"[{id,label,place,moves,open,docked,shown,rect}]","pane_sizes":"{left,right,below,foot}","put_away":"[place]"}"#,
         "null",
     ),
     def(
         m::LAYOUT_SET,
-        "Set the layout, as View → Layout, View → Panels and the dividers do: `library_open` opens or closes the Library pane of the page in front, `library_width` sets its width there in points (null for the usual one), `side` puts the side panel at the left or right edge, `side_open` hides or shows it, `side_width` pins its width in points (null follows the window), `drawer` docks one of the window's own panes at the foot (null puts them away), `drawer_height` pins the height there (null for the usual one), `world_mode` picks the World's tool and shows the side panel, `world_beside` sets the tag head's World beside switch (null keeps the World beside a tag; false parks it). For the page in front, `panes` gives a pane a place (left, right, below, foot), \"open\" or \"closed\", `pane_sizes` a place its size in points (null for the usual one), and `put_away` puts a place away to the window's edge, or docks it again. Any other key is INVALID_PARAMS naming these, as is a pane the page does not have; REFUSED for a move or a size change while the layout is locked, and for world_mode with no level open. A request with a bad part changes nothing. Answers layout.get",
+        "Arrange the current screen by pane id. `panes` moves a pane to left, right, below or foot, or sets it open or closed. `pane_sizes` sets points by place (null resets), and `put_away` folds or restores a place. Library and drawer settings control those panes. Side settings are stored with the workspace. `world_mode` selects a level tool. On a raw Halo 1 level, encounters opens Characters and cinematics opens Camera tracks. `world_beside` controls the World pane on Structure. Invalid requests change nothing. A locked layout refuses moves and resizing. Returns layout.get.",
         r#"{"library_open?":"boolean","library_width?":"number|null","side?":"left|right","side_open?":"boolean","side_width?":"number|null","drawer?":"console|problems|jobs|null","drawer_height?":"number|null","panes?":"{id: left|right|below|foot|open|closed}","pane_sizes?":"{place: number|null}","put_away?":"{place: boolean}","world_mode?":"string","world_beside?":"boolean|null"}"#,
         r#"{"workspace":"map|repository","library":"{open,width,scope}","locked":"boolean","side":"left|right","side_open":"boolean","side_width":"number|null","drawer":"string|null","drawer_height":"number|null","world_mode":"string|null","world_beside":"boolean|null","regions":"[{id,panel,rect}]","panels":"[{id,label,region,open,shown,rect}]","screen":"string","panes":"[{id,label,place,moves,open,docked,shown,rect}]","pane_sizes":"{left,right,below,foot}","put_away":"[place]"}"#,
-        r#"{"side":"left","drawer":"problems","world_mode":"environment"}"#,
+        r#"{"pane_sizes":{"left":340},"drawer":"problems","world_mode":"environment"}"#,
     ),
     def(
         m::DOC_LIST,
@@ -1329,14 +1329,14 @@ pub const METHODS: &[MethodDef] = &[
     ),
     def(
         m::SHELL_PANEL,
-        "Focus a dock panel and show its scope. The panel id is listed by the command pane. The Playlists panels are a Live admin's: REFUSED with why: not_admin for anyone else",
-        r#"{"panel":"string"}"#,
+        "Focus a dock panel and show its scope. The command pane lists panel ids. For assistant, open Connections or an existing conversation from assistant.list without sending a message. For console, query fills the Game prompt without running it. The Playlists panels are a Live admin's: REFUSED with why: not_admin for anyone else",
+        r#"{"panel":"string","connections?":"boolean","conversation?":"string","query?":"console only, a Game draft without running it"}"#,
         r#"{"panel":"string","scope":"string"}"#,
         r#"{"panel":"outliner"}"#,
     ),
     def(
         m::SHELL_MENU,
-        "Perform a menu item by `item`: its id or its label in any case (shell.menus lists them). A window item (a file picker, a gizmo, Play) is queued for the window's next frame (`queued`); REFUSED without a window or while unavailable. A bar item (Scenarios, Strings, Bake lightmaps...) runs at once (`result`). `account` answers live.status: sign in and out with live.sign_in and live.sign_out; the Codex rows (`codex-sign-in`, `codex-sign-out`, `codex-test`, `codex-status`) run their codex.* method, and `codex` answers codex.status. The Scenarios picker (`maps`) opens in the window only. An unknown item is refused naming every valid id",
+        "Perform a menu item by `item`: its id or its label in any case (shell.menus lists them). A window item (a file picker, a gizmo, Play) is queued for the window's next frame (`queued`); REFUSED without a window or while unavailable. A bar item (Open a level, Strings, Bake lightmaps...) runs at once (`result`). `account` answers live.status: sign in and out with live.sign_in and live.sign_out; the Codex rows (`codex-sign-in`, `codex-sign-out`, `codex-test`, `codex-status`) run their codex.* method, and `codex` answers codex.status. The level picker (`maps`) opens for shell.capture too. An unknown item is refused naming every valid id",
         r#"{"item":"string"}"#,
         r#"{"queued?":"string","result?":"any"}"#,
         r#"{"item":"snap-grid"}"#,
@@ -1357,15 +1357,15 @@ pub const METHODS: &[MethodDef] = &[
     ),
     def(
         m::SHELL_DIALOGS,
-        "Every dialog and picker ick opens over its window, with whether it is open now: New map, New asset, Generate lightmaps, Games (`imports`), New tag, and the window's own Scenarios picker and Open package. `window` marks the ones only the ick window draws",
+        "Every dialog and picker with whether it is open, including Bring into and New from this (`bring`). `window` marks the ones only the ick window draws",
         "{}",
         r#"{"dialogs":"[{id,label,about,open,window}]"}"#,
         "{}",
     ),
     def(
         m::SHELL_DIALOG,
-        "Open (`open` true, the default) or close a dialog by `id` (shell.dialogs lists them), as its menu item and its Cancel do. A tool's id (make, history, clouds, shortcuts) opens or closes its page of the strip, one tab each. A dialog whose state ick holds switches at once; the window's own popups (Scenarios, Open package, About) are queued for its next frame (`open` then says what was asked) and REFUSED without a window. `fields` presets the New scenario dialog: `name`, `kind` (multiplayer or campaign) and `starter` (a map.templates name). Press its Build with map.new",
-        r#"{"id":"string (play-setup, command-bar, new-map, new-asset, lightmaps, imports, new-tag, scenarios, open-package or about)","open?":"boolean (default true)","fields?":"{name?,kind?,starter?} for new-map or {query?,mode?:all|agent} for command-bar"}"#,
+        "Open (`open` true, the default) or close a dialog by `id` (shell.dialogs lists them), as its menu item and its Cancel do. A tool's id (make, history, clouds, shortcuts) opens or closes its page of the strip, one tab each. Open (scenarios or open-package) accepts a search query and can be drawn by shell.capture. About needs a window. New (new-map) takes a name, kind, starter and replacement choice. map.new runs the build",
+        r#"{"id":"string from shell.dialogs","open?":"boolean (default true)","fields?":"{name?,kind?,starter?,replace?} for new-map, {query?} for command-bar, scenarios or open-package, or {tag:group:path,copy?:boolean,text?:string,count?:boolean} for bring (preview only)"}"#,
         r#"{"id":"string","open":"boolean","queued":"string"}"#,
         r#"{"id":"new-map","fields":{"name":"Hill","starter":"empty"}}"#,
     ),
@@ -1823,7 +1823,12 @@ impl Api {
     /// it; `tag.browse` from the socket is held while a worker reads
     /// (docs/apps/studio/loading.md, "The agent API").
     pub fn call(&mut self, app: &mut App, method: &str, params: Value) -> Reply {
-        app.reads_for_call(method == m::TAG_BROWSE, |app| self.call_now(app, method, params))
+        // A drop or a command can add a reference just as the picture API
+        // can. None of these calls constitutes a person's pick in the window.
+        let previous = std::mem::replace(&mut app.maker.from_api, true);
+        let reply = app.reads_for_call(method == m::TAG_BROWSE, |app| self.call_now(app, method, params));
+        app.maker.from_api = previous;
+        reply
     }
 
     fn call_now(&mut self, app: &mut App, method: &str, params: Value) -> Reply {
@@ -1862,6 +1867,9 @@ impl Api {
             && let Some(e) = tools::gate::owner_refusal(app, method, &params)
         {
             return Err(e);
+        }
+        if self.commands.chat && method == m::SHELL_CAPTURE {
+            tools::check_window(app)?;
         }
         check_params(d, &params)?;
         // In Forge mode a call that edits the scenario is refused as the
@@ -1970,10 +1978,6 @@ impl Api {
         }
         if menu_bar::is_window_item(&id) {
             return menu_bar::request(app, self.window, p);
-        }
-        // The Scenarios picker is a popup of the window.
-        if id == "maps" && !self.window {
-            return Err(err(code::REFUSED, "the Scenarios picker needs the ick window: shell.open {map} opens a scenario"));
         }
         match menu_bar::bar_target(app, &id) {
             None | Some(BarTarget::Registered(_)) => Err(err(code::REFUSED, format!("{id} is unavailable"))),
@@ -2380,7 +2384,11 @@ impl Api {
             && let Some(reply) = shell_capture::window_answer(app, path)
         {
             let (inc, _) = self.captures.remove(0);
-            let reply = if inc.request.method == m::TOOLS_CALL { reply.map(tools::window_picture) } else { reply };
+            let reply = if inc.request.method == m::TOOLS_CALL {
+                reply.map(|drawn| tools::window_picture(app, drawn))
+            } else {
+                reply
+            };
             if let Some(id) = inc.request.id.clone() {
                 inc.answer(Some(match reply {
                     Ok(v) => Response::ok(id, v),

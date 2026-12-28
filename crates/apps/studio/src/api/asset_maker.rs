@@ -15,7 +15,8 @@ use crate::asset_maker::references::{Draft, Role, Target};
 /// The `make.*` provider.
 pub struct AssetMaker;
 
-const PICTURE_DRAFT: &str = r#"{"target":"bitmap|material|null","update":"bool","notes":"string","tag":"string","package":"string","map_only":"bool","rect":"[x,y,w,h]|null","size":"[w,h]|null","run":"integer|null","references":"[{index,name,role,thumbnail,protected,send_pixels}]"}"#;
+const PICTURE_DRAFT: &str = r#"{"target":"bitmap|material|null","update":"bool","notes":"string","tag":"string","package":"string","map_only":"bool","rect":"[x,y,w,h]|null","size":"[w,h]|null","view":"model|flat","before":"bool","part":"integer|null","run":"integer|null","references":"[{index,name,role,thumbnail,protected,send_pixels,picked}]"}"#;
+const PICTURE_RESULT: &str = r#"{"id":"integer","state":"running|done|failed|stopped","alternatives":"[{path}]","picked":"integer|null","outputs":"[{role,path?,state}]","preview":"path|null","error":"string|null","why":"string|null","kept":"object|null"}"#;
 
 const METHODS: &[MethodDef] = &[
     def(
@@ -34,15 +35,15 @@ const METHODS: &[MethodDef] = &[
     ),
     def(
         m::MAKE_PICTURE_OPEN,
-        "Open the Make page and prepare a draft. With a target, take its picture or material as the starting point. With update, prepare to replace that target in place. Makes nothing",
+        "Open Picture AI with an empty draft or a starting picture or material. With update, prepare to replace that target in place. This call cannot authorise sending a disc picture",
         r#"{"target?":"{kind:bitmap,bitmap,image?,package?}|{kind:material,material}","update?":"bool","rect?":"[x,y,w,h]"}"#,
         PICTURE_DRAFT,
         r#"{"target":{"kind":"bitmap","bitmap":"floor"}}"#,
     ),
     def(
         m::MAKE_PICTURE_DRAFT,
-        "Read or change the Make page's words, size and destination. An empty package uses the current edit target. Map only keeps the result in the open map. A picked target fixes size and an update keeps its destination",
-        r#"{"notes?":"string","size?":"[w,h]|null (clear with null)","tag?":"string","package?":"string","map_only?":"bool"}"#,
+        "Read or change Picture AI's words, size, destination, preview and part. A target fixes size. An empty package uses the edit target. A part limits the change to that part of the model. Pass null for the whole picture",
+        r#"{"notes?":"string","size?":"[w,h]|null (clear with null)","tag?":"string","package?":"string","map_only?":"bool","view?":"model|flat","before?":"bool (show the original)","part?":"integer (zero-based)|null"}"#,
         PICTURE_DRAFT,
         r#"{"notes":"A round blue badge","package":"mine","tag":"ui\\icons\\badge"}"#,
     ),
@@ -64,12 +65,12 @@ const METHODS: &[MethodDef] = &[
         m::MAKE_PICTURE_QUOTE,
         "Read the source, image count, size, source limits and use count before starting generation. Makes nothing",
         "{}",
-        r#"{"source":"string","account":"string","count":"integer","size":"[w,h]","used_by":"integer|null","cost":"number (USD)|null","map_available":"bool","limitation":"string|null"}"#,
+        r#"{"source":"string","account":"string","count":"integer","alternatives":"integer","size":"[w,h]","used_by":"integer|null","cost":"number (USD)|null","map_available":"bool","limitation":"string|null"}"#,
         "{}",
     ),
     def(
         m::MAKE_PICTURE_START,
-        "Generate the pictures in the current draft. Read make.picture.quote first. The API refuses to send protected pixels with ai.disc_upload. Use words_only for measurements of protected references, or have the person press Make in Studio",
+        "Generate the pictures in the current draft. Read make.picture.quote first. The API refuses to send protected pixels with ai.disc_upload. Use words_only for measurements of protected references, or have the person pick the pictures and press Make in Studio",
         r#"{"words_only?":"bool (use words for protected references)"}"#,
         r#"{"id":"integer","state":"running"}"#,
         r#"{"words_only":true}"#,
@@ -78,8 +79,29 @@ const METHODS: &[MethodDef] = &[
         m::MAKE_PICTURE_RESULT,
         "Read a run by id, or the current draft's run. When it finishes, see the fitted pictures and the material preview before Keep",
         r#"{"id?":"integer"}"#,
-        r#"{"id":"integer","state":"running|done|failed","outputs":"[{role,path?,state}]","preview":"path|null","why":"string|null","kept":"object|null"}"#,
+        PICTURE_RESULT,
         r#"{"id":1}"#,
+    ),
+    def(
+        m::MAKE_PICTURE_PICK,
+        "Preview one finished alternative without keeping it. Index zero is the first result after Before. A material's maps form a single result",
+        r#"{"id?":"integer","index":"integer (zero-based)"}"#,
+        PICTURE_RESULT,
+        r#"{"index":1}"#,
+    ),
+    def(
+        m::MAKE_PICTURE_STOP,
+        "Stop the current or named picture run. A result that has already finished stays available",
+        r#"{"id?":"integer"}"#,
+        PICTURE_RESULT,
+        "{}",
+    ),
+    def(
+        m::MAKE_PICTURE_MORE,
+        "Add the selected result as a reference to the draft. This sends nothing and starts no job",
+        r#"{"id?":"integer"}"#,
+        PICTURE_DRAFT,
+        "{}",
     ),
     def(
         m::MAKE_PICTURE_KEEP,
@@ -163,6 +185,9 @@ impl Provider for AssetMaker {
             m::MAKE_PICTURE_QUOTE => app.make_picture_quote().map_err(picture_refusal),
             m::MAKE_PICTURE_START => picture_start(app, &p),
             m::MAKE_PICTURE_RESULT => picture_result(app, &p),
+            m::MAKE_PICTURE_PICK => picture_pick(app, &p),
+            m::MAKE_PICTURE_STOP => picture_stop(app, &p),
+            m::MAKE_PICTURE_MORE => picture_more(app, &p),
             m::MAKE_PICTURE_KEEP => picture_keep(app, &p),
             m::MAKE_LIKE => like(app, &p),
             m::MAKE_LIKE_RESULT => like_result(app, &p),
@@ -214,6 +239,7 @@ fn draft_json(d: &Draft) -> Value {
             "thumbnail": r.path,
             "protected": r.words_only,
             "send_pixels": r.send_pixels,
+            "picked": r.picked,
         })
     }).collect();
     json!({
@@ -224,6 +250,9 @@ fn draft_json(d: &Draft) -> Value {
         "package": d.package,
         "map_only": d.map_only,
         "size": d.size,
+        "view": if d.flat { "flat" } else { "model" },
+        "before": d.before,
+        "part": d.part,
         "rect": d.rect,
         "run": d.run,
         "references": references,
@@ -256,7 +285,11 @@ fn picture_open(app: &mut App, p: &P) -> Reply {
         .map(|value| serde_json::from_value::<[u32; 4]>(value.clone()).map_err(|_| bad("rect: [x,y,w,h] in pixels")))
         .transpose()?;
     app.make_picture_open_rect(target, update, rect).map_err(picture_refusal)?;
-    Ok(draft_json(draft(app)?))
+    let d = draft_mut(app)?;
+    for r in d.references.iter_mut().chain(d.original.iter_mut()) {
+        r.picked = false;
+    }
+    Ok(draft_json(d))
 }
 
 fn picture_draft(app: &mut App, p: &P) -> Reply {
@@ -264,6 +297,13 @@ fn picture_draft(app: &mut App, p: &P) -> Reply {
     let tag = p.opt_str("tag")?;
     let package = p.opt_str("package")?;
     let map_only = p.get("map_only").map(|_| p.bool("map_only")).transpose()?;
+    let before = p.get("before").map(|_| p.bool("before")).transpose()?;
+    let flat = match p.opt_str("view")? {
+        Some("flat") => Some(true),
+        Some("model") => Some(false),
+        Some(_) => return Err(bad("view: model or flat")),
+        None => None,
+    };
     let size = p.get("size")
         .map(|v| {
             let invalid = || bad("size: two whole numbers from 1 to 4096");
@@ -275,17 +315,37 @@ fn picture_draft(app: &mut App, p: &P) -> Reply {
         })
         .transpose()?;
     let size_set = p.0.get("size").is_some();
-    let d = draft_mut(app)?;
+    let d = draft(app)?;
     if size_set && d.target.is_some() {
         return Err(bad("The target fixes the picture's size"));
     }
+    if before == Some(true) && d.original.is_none() {
+        return Err(err(code::REFUSED, "This draft has no original picture"));
+    }
+    if size_set && d.size != size
+        && let Some(id) = d.run
+        && app.make_picture_result(id).map_err(picture_refusal)?["state"] == "running"
+    {
+        return Err(err(code::REFUSED, "Stop the current run or let it finish before changing the size"));
+    }
+    if p.0.get("part").is_some() {
+        app.make_picture_part(p.opt_usize("part")?).map_err(picture_refusal)?;
+    }
+    let d = draft_mut(app)?;
+    if let Some(flat) = flat {
+        d.flat = flat;
+    }
+    if let Some(before) = before {
+        d.before = before;
+    }
     if let Some(notes) = notes.filter(|notes| *notes != d.notes.as_str()) {
         d.notes = notes.to_owned();
-        d.run = None;
     }
     if size_set && d.size != size {
         d.size = size;
         d.run = None;
+        d.ready = false;
+        d.before = false;
     }
     if let Some(tag) = tag {
         d.tag = tag.to_owned();
@@ -311,8 +371,16 @@ fn picture_reference_add(app: &mut App, p: &P) -> Reply {
         (None, Some(file)) => app.make_picture_add_file(std::path::Path::new(file), role),
         _ => return Err(bad("Give one reference: target or file")),
     }.map_err(picture_refusal)?;
+    added_by_api(app)
+}
+
+/// A file or tag from a call has no owner pick, even when its pixels
+/// are requested. Only the person at the window can make that choice.
+fn added_by_api(app: &mut App) -> Reply {
     let d = draft_mut(app)?;
-    d.run = None;
+    if let Some(r) = d.references.last_mut() {
+        r.picked = false;
+    }
     Ok(draft_json(d))
 }
 
@@ -333,10 +401,12 @@ fn picture_reference_set(app: &mut App, p: &P) -> Reply {
             r.role = role;
         }
         if let Some(send_pixels) = send_pixels {
+            if send_pixels {
+                r.picked = false;
+            }
             r.send_pixels = send_pixels;
         }
     }
-    d.run = None;
     Ok(draft_json(d))
 }
 
@@ -359,6 +429,24 @@ fn picture_run(app: &App, p: &P) -> Result<u64, agent_proto::RpcError> {
 fn picture_result(app: &mut App, p: &P) -> Reply {
     let id = picture_run(app, p)?;
     app.make_picture_result(id).map_err(picture_refusal)
+}
+
+fn picture_pick(app: &mut App, p: &P) -> Reply {
+    let id = picture_run(app, p)?;
+    app.make_picture_pick(id, p.usize("index")?).map_err(picture_refusal)?;
+    app.make_picture_result(id).map_err(picture_refusal)
+}
+
+fn picture_stop(app: &mut App, p: &P) -> Reply {
+    let id = picture_run(app, p)?;
+    app.make_picture_stop(id).map_err(picture_refusal)?;
+    app.make_picture_result(id).map_err(picture_refusal)
+}
+
+fn picture_more(app: &mut App, p: &P) -> Reply {
+    let id = picture_run(app, p)?;
+    app.make_picture_more(id).map_err(picture_refusal)?;
+    added_by_api(app)
 }
 
 fn picture_keep(app: &mut App, p: &P) -> Reply {

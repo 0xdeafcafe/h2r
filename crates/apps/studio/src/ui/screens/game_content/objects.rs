@@ -31,7 +31,7 @@ fn matches(row: &Object, query: &str) -> bool {
 }
 
 fn locate(cx: &mut Cx<'_, '_>, p: &objects::Place) {
-    cx.actions.extend([Action::OpenPage("world".into()), Action::Select(Some((p.kind, p.index))), Action::FocusSelected]);
+    cx.actions.extend([Action::Go(crate::app::shell::Dest::Key("world".into())), Action::Select(Some((p.kind, p.index))), Action::FocusSelected]);
 }
 
 fn edit(cx: &mut Cx<'_, '_>, id: TagId) {
@@ -133,7 +133,7 @@ impl Objects {
         });
         for (page, name) in [("skulls", "Skull sets"), ("campaigns", "Campaigns")] {
             let hit = Row::new(page, name).list().icon(Icon::Flag).does("Opens this collection in its own tab").show(ui);
-            if hit.clicked || hit.opened { cx.actions.push(Action::OpenPage(page.into())); }
+            if hit.clicked || hit.opened { cx.actions.push(Action::Go(crate::app::shell::Dest::Key(page.into()))); }
         }
     }
 

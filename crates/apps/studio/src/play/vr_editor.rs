@@ -267,7 +267,9 @@ pub struct Graphics {
 /// The headset stream into the editor's pane.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Stream {
+    /// An explicit stream request has its own lifetime beyond the VR page.
     pub on: bool,
+    document: bool,
     pub fps: f32,
     /// Frames drawn since it was switched on.
     pub frames: u64,
@@ -276,7 +278,21 @@ pub struct Stream {
 
 impl Default for Stream {
     fn default() -> Self {
-        Self { on: false, fps: STREAM_DEFAULT_FPS, frames: 0, asked_at: None }
+        Self { on: false, document: false, fps: STREAM_DEFAULT_FPS, frames: 0, asked_at: None }
+    }
+}
+
+impl Stream {
+    pub(crate) fn active(&self) -> bool {
+        self.on || self.document
+    }
+
+    fn show_document(&mut self, visible: bool) {
+        if visible && !self.active() {
+            self.asked_at = None;
+            self.frames = 0;
+        }
+        self.document = visible;
     }
 }
 
@@ -323,7 +339,7 @@ impl State {
                 "reading": self.graphics.reading,
                 "rows": self.graphics.rows.iter().map(Row::json).collect::<Vec<_>>(),
             },
-            "stream": {"on": self.stream.on, "fps": self.stream.fps, "frames": self.stream.frames},
+            "stream": {"on": self.stream.active(), "fps": self.stream.fps, "frames": self.stream.frames},
             "keys": {"listening": self.keys.listening.map(|(place, act)| json!({"place": place.id(), "action": act.id()}))},
             "record": {
                 "status": self.record.status,
@@ -358,7 +374,8 @@ impl Play {
     /// frame, the pad while a slot listens, and the forgetting when the
     /// session is gone.
     pub(super) fn editor_tick(&mut self, app: &mut App, now: Instant) {
-
+        let eyes = app.vr_desk.take_eyes() && self.vr.on() && self.can_stream_eyes();
+        self.editor.stream.show_document(eyes);
         if !self.is_paired() {
             let e = &mut self.editor;
             e.graphics = Graphics::default();
@@ -372,7 +389,7 @@ impl Play {
         if !self.editor.graphics.read && !self.editor.graphics.reading && self.has_method(SETTINGS_LIST) {
             self.editor_graphics(app, None);
         }
-        if self.editor.stream.on && self.vr.on() && !self.vr.busy() {
+        if self.editor.stream.active() && self.vr.on() && !self.vr.busy() {
             let every = Duration::from_secs_f32(1.0 / self.editor.stream.fps.clamp(STREAM_FPS.0, STREAM_FPS.1));
             if self.editor.stream.asked_at.is_none_or(|t| now >= t + every) {
                 self.editor.stream.asked_at = Some(now);
@@ -411,7 +428,7 @@ impl Play {
                 }
                 let s = self.editor.stream;
                 self.editor.say(
-                    if s.on { format!("Headset stream on, {:.0} frames a second", s.fps) } else { "Headset stream off".into() },
+                    if s.active() { format!("Headset stream on, {:.0} frames a second", s.fps) } else { "Headset stream off".into() },
                     false,
                 );
             }
@@ -459,6 +476,9 @@ impl Play {
                 self.call(SETTINGS_LIST, json!({"screen": "video"}), Purpose::VrEditor);
             }
             Some((key, value)) => {
+                if crate::app::vr_desk::fixed_setting(&key) {
+                    return self.editor_fail(app, crate::app::vr_desk::FIXED_RESOLUTION);
+                }
                 // A key the Video screen does not hold is not this page's to set.
                 if self.editor.graphics.read && !self.editor.graphics.rows.iter().any(|r| r.key == key) {
                     return self.editor_fail(app, format!("{key} is not a Video setting"));
@@ -604,6 +624,36 @@ impl Play {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn eyes_follow_the_visible_document_for_one_frame_without_owning_an_explicit_stream() {
+        use crate::app::vr_desk::{See, View, VrDesk};
+
+        let mut desk = VrDesk::default();
+        let mut stream = Stream::default();
+        let now = Instant::now();
+        for (view, see, eyes) in [
+            (View::Weapons, See::Here, true),
+            (View::Look, See::Eye, true),
+            (View::Look, See::Both, true),
+            (View::Look, See::Here, false),
+            (View::Look, See::Body, false),
+            (View::Speed, See::Eye, false),
+            (View::Controls, See::Both, false),
+        ] {
+            (desk.view, desk.see) = (view, see);
+            desk.look_document(now);
+            stream.show_document(desk.take_eyes());
+            assert_eq!(stream.active(), eyes);
+            desk.look(now);
+            stream.show_document(desk.take_eyes());
+            assert!(!stream.active(), "a pane alone requests no eye");
+        }
+        stream.on = true;
+        stream.show_document(true);
+        stream.show_document(false);
+        assert!(stream.active());
+    }
 
     #[test]
     fn the_settings_tab_groups_vr_rows_and_keeps_the_flat_video_rows() {

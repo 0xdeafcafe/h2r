@@ -3,13 +3,15 @@
 //! and every job, newest first, beside the picked one's lines. In a narrow
 //! pane the list is one combo.
 
-use dear_imgui_rs::Ui;
+use dear_imgui_rs::{Key, Ui};
+use crate::ui::kit::{card::Shown, pane::Splitter};
+use crate::ui::map_list::MapListUi;
+use crate::viewport::Gpu;
 use serde_json::Value;
 
 use super::ConsoleUi;
 use crate::app::activity::Task;
 use crate::app::{Action, App};
-use crate::theme;
 use crate::ui::kit::bar::{self, End};
 use crate::ui::kit::button::Button;
 use crate::ui::kit::feedback::{self, Level};
@@ -19,7 +21,7 @@ use crate::ui::kit::menu::{self, MenuRow};
 use crate::ui::kit::row::{self, Row};
 use crate::ui::kit::tips::{Bound, Tip};
 use crate::ui::kit::tokens::{self as t, size, space};
-use crate::ui::kit::touch::{Touch, end_at, fill, scroll, tight};
+use crate::ui::kit::touch::{Touch, end_at, scroll, tight};
 use crate::ui::kit::words::paragraph;
 
 /// Narrower than this, the list is a combo among the tools.
@@ -84,7 +86,8 @@ impl Entry<'_> {
 }
 
 impl ConsoleUi {
-    pub(in crate::ui) fn output(&mut self, ui: &Ui, app: &mut App, [w, h]: [f32; 2], focused: bool) {
+    pub(in crate::ui) fn output(&mut self, ui: &Ui, app: &mut App, [w, h]: [f32; 2], focused: bool, gpu: &mut Gpu<'_>, pictures: &mut MapListUi) {
+        if app.jobs.reveal.is_some() || app.jobs.focus.is_some() { self.output_filter = 0; }
         if let Some((id, seq)) = app.jobs.reveal.take() {
             self.select_job(id, Some(seq));
         }
@@ -95,26 +98,34 @@ impl ConsoleUi {
                 None => self.task = Some(key),
             }
         }
-        self.panes(ui, app, [w, h], focused);
+        self.panes(ui, app, [w, h], focused, gpu, pictures);
         // Over the pane, so it stays open while the pane's own parts change.
         if let Some(id) = self.form.draw(ui, app) {
+            self.output_filter = 0;
             self.select_job(id, None);
         }
     }
 
-    fn panes(&mut self, ui: &Ui, app: &mut App, [w, h]: [f32; 2], focused: bool) {
-        let jobs = app.jobs.list();
+    fn panes(&mut self, ui: &Ui, app: &mut App, [w, h]: [f32; 2], focused: bool, gpu: &mut Gpu<'_>, pictures: &mut MapListUi) {
+        let mut jobs = app.jobs.list();
+        if let Some(rows) = jobs.as_array_mut() {
+            rows.retain(|job| match self.output_filter {
+                1 => job["state"] == "running", 2 => job["state"] == "failed", _ => true,
+            });
+        }
         let rows = jobs.as_array().map(Vec::as_slice).unwrap_or_default();
         // Everything running (`App::activity`): the jobs take their share
         // from it, the rest run in the window itself.
         let tasks = app.activity();
-        let own: Vec<&Task> = tasks.iter().filter(|t| t.job.is_none()).collect();
+        let own: Vec<&Task> = tasks.iter().filter(|t| t.job.is_none() && self.output_filter != 2).collect();
         if self.task.as_ref().is_some_and(|k| !own.iter().any(|t| &t.key == k)) {
             self.task = None;
         }
         if self.selected.is_none_or(|id| !rows.iter().any(|job| job["id"] == id)) {
             self.selected = rows.last().and_then(|job| job["id"].as_u64());
             self.reveal = None;
+            self.raw_log = false;
+            self.enlarged = false;
         }
         if rows.is_empty() && self.task.is_none() {
             self.task = own.first().map(|t| t.key.clone());
@@ -132,16 +143,25 @@ impl ConsoleUi {
         });
         let wide = w >= WIDE;
         let mut picked = None;
-        let right = job.map_or(0.0, |job| self.log.tools_width(ui, job));
+        let steps = job.is_some_and(|j| j["key"] == crate::app::jobs::BAKE_LIGHTMAPS)
+            && self.log.lines.iter().any(|l| l["step"]["name"].is_string());
+        let toggle = Button::new("output-log-view", if self.raw_log { "Steps" } else { "Open log" }, "Switches between the bake steps and the full output");
+        let right = if steps { toggle.natural(ui) + space::WORD } else { 0.0 } + job.map_or(0.0, |job| self.log.tools_width(ui, job));
         bar::pane_tools(ui, w, right, |end| {
             if end == End::Right {
+                if steps {
+                    if bar::centred(ui, size::BUTTON, || toggle.show(ui)) {
+                        self.raw_log = !self.raw_log;
+                    }
+                    bar::next(ui);
+                }
                 if let Some(job) = job {
                     self.log.tools(ui, app, job);
                 }
                 return;
             }
             bar::action_group_spaced(ui, space::word(), |row| {
-                let run = Button::new("console-run-job", "Run a job\u{2026}", "Picks one of the jobs, and what it needs").key(Bound::Own("Cmd+R"));
+                let run = Button::new("console-run-job", "Run a job\u{2026}", "Picks one of the jobs, and what it needs").icon(Icon::Play).key(Bound::Own("Cmd+R"));
                 if row.item(run.natural(ui), |ui| bar::centred(ui, size::button(), || run.show(ui))) {
                     self.form.open();
                 }
@@ -155,10 +175,17 @@ impl ConsoleUi {
                         app.cancel_work(task);
                     }
                 }
-                if wide {
+                if wide || self.output_filter != 0 {
+                    let choices = ["All jobs", "Running", "Failed"];
+                    let tip = Tip::new("Jobs", "Shows all jobs, running work or failures");
+                    if let Some(to) = row.item(128.0, |ui| Combo::new("output-filter", tip, choices[self.output_filter], 128.0).bar().choose(ui, &choices, self.output_filter)) {
+                        self.output_filter = to;
+                    }
+                }
+                if w > 950.0 {
                     let count = summary(rows, tasks.len());
                     row.item(ui.calc_text_size(&count)[0].ceil(), |ui| bar::said(ui, &count));
-                } else if let Some(on) = on {
+                } else if !wide && let Some(on) = on {
                     let words: Vec<String> = all.iter().map(Entry::words).collect();
                     let words: Vec<&str> = words.iter().map(String::as_str).collect();
                     let tip = Tip::new("What ran", "Shows the output of another one");
@@ -168,6 +195,10 @@ impl ConsoleUi {
         });
         let h = (h - size::PANE_TOOLS).max(1.0);
         if all.is_empty() {
+            if self.output_filter != 0 {
+                if feedback::empty(ui, "output-filtered", Icon::Filter, "No matching jobs", "Choose another filter to see more", Some(("All jobs", "Clears the filter")), [w,h]) { self.output_filter = 0; }
+                return;
+            }
             let hint = "What runs in the background shows here: jobs, imports, light bakes, a level opening";
             feedback::empty(ui, "output-none", Icon::Console, "Nothing has run yet", hint, None, [w, h]);
             return;
@@ -175,15 +206,19 @@ impl ConsoleUi {
         let [x, y] = ui.cursor_screen_pos();
         let mut from = x;
         if wide {
-            let list = (w * 0.32).clamp(215.0, 310.0).floor();
+            let ends = [180.0, (w - 300.0).min(500.0)];
+            if self.output_width == 0.0 { self.output_width = 228.0; }
+            let list = self.output_width.clamp(ends[0], ends[1]);
             scroll(ui, "##output-list", [list, h], || picked = self.list(ui, app, &all, &tasks, on, focused));
-            fill(&theme::paint(), [x + list, y], [x + list + 1.0, y + h], t::LINE);
-            from += list + 1.0;
+            ui.set_cursor_screen_pos([x + list, y]);
+            Splitter { id: "output-divider", upright: true, length: h, after: false, usual: &[228.0], ends }.show(ui, &mut self.output_width);
+            from += list + size::PANE_GAP;
         }
         ui.set_cursor_screen_pos([from, y]);
         let room = [x + w - from, h];
         match (task, job) {
             (Some(task), _) => running(ui, app, task, room),
+            (None, Some(job)) if steps && !self.raw_log => self.steps(ui, app, job, room, gpu, pictures),
             (None, Some(job)) => self.log.lines(ui, job, room, focused),
             (None, None) => {}
         }
@@ -224,11 +259,19 @@ impl ConsoleUi {
                         // A running one's step and share are its task's.
                         let task = tasks.iter().find(|t| t.job.is_some() && t.job == job["id"].as_u64());
                         let step = task.map_or("", |t| &t.step);
-                        let hit = Row::new(&id, label(job)).list().icon(icon).note(&line).does(step).selected(lit, focused).show(ui);
+                        let failed = job["reason"].as_str();
+                        let map = job["id"].as_u64().and_then(|id| app.light_bake.run(id)).map(|r| r.ask.map.as_str());
+                        let subtitle = failed.map(|_| "Could not finish").or(map).unwrap_or(step);
+                        let hit = Row::new(&id, label(job)).icon(icon).note(&line).does(failed.unwrap_or(step))
+                            .list().of(&crate::ui::kit::lines::short_paths(subtitle)).selected(lit, focused).show(ui);
                         if let Some(_menu) = menu::context(ui, &id, &hit.at)
-                            && let Some(path) = job["log_path"].as_str()
                         {
-                            file_rows(ui, app, path);
+                            if MenuRow::new("open-job", "Open log").does("Shows the job's full output").show(ui) {
+                                if let Some(id) = job["id"].as_u64() { app.jobs.reveal = Some((id, job["last_seq"].as_u64().unwrap_or(1))); }
+                            }
+                            if job["state"] == "running" && MenuRow::new("stop-row", "Stop").does("Stops this job").show(ui)
+                                && let Some(id) = job["id"].as_u64() && let Err(why) = app.jobs.stop(id) { app.error(why); }
+                            if let Some(path) = job["log_path"].as_str() { file_rows(ui, app, path); }
                         }
                         if job["state"] == "running" {
                             under(ui, &hit.at, task.and_then(|t| t.amount.share()));
@@ -236,7 +279,7 @@ impl ConsoleUi {
                         hit
                     }
                 };
-                if hit.clicked {
+                if hit.clicked || hit.opened || (hit.at.focused && (ui.is_key_pressed(Key::UpArrow) || ui.is_key_pressed(Key::DownArrow))) {
                     picked = Some(n);
                 }
             }
@@ -294,6 +337,22 @@ mod tests {
     use super::*;
 
     #[test]
+    fn run_button_opens_the_job_form_with_an_empty_history() {
+        use crate::headless::{Headless, ONE_CONTEXT};
+        use crate::script::{Button as Mouse, Step};
+        let _one = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
+        let mut h = Headless::new([1440.0, 900.0], 1.0).unwrap();
+        let mut app = App::new();
+        app.leave_home();
+        app.frame.drawer = Some(crate::app::frame::Drawer::Jobs);
+        for _ in 0..4 { h.frame(&mut app, 1.0/60.0).unwrap(); }
+        h.step(&mut app, &Step::Click("###console-run-job".into(), Mouse::Left)).unwrap();
+        for _ in 0..3 { h.frame(&mut app, 1.0/60.0).unwrap(); }
+        assert!(app.jobs.list().as_array().unwrap().is_empty());
+        assert!(h.scene.find("###job-kind").is_ok());
+    }
+
+    #[test]
     fn the_combo_says_the_same_state_and_time_as_the_list() {
         let job = serde_json::json!({"id":7,"label":"Bake","state":"success","started_at":1000,"ended_at":62000});
         assert_eq!(Entry::Job(&job).words(), format!("Bake  {}", state_line(&job)));
@@ -306,4 +365,86 @@ mod tests {
         assert_eq!(summary(&rows, 1), "1 running, 1 failed, 2 in all");
         assert_eq!(summary(&[], 0), "");
     }
+}
+
+impl ConsoleUi {
+    fn steps(&mut self, ui: &Ui, app: &mut App, job: &Value, [w,h]: [f32;2], gpu: &mut Gpu<'_>, pictures: &mut MapListUi) {
+        let id = job["id"].as_u64().unwrap_or_default();
+        let map = app.light_bake.run(id).map(|r| r.ask.map.clone());
+        let shown = map.as_deref().and_then(|map| preview(app, id, map, &self.log.lines, gpu, pictures));
+        let [x,y] = ui.cursor_screen_pos();
+        let mut width = w;
+        if let Some((picture, title, area, sheet)) = shown.filter(|_| w >= 460.0) {
+            let column = if self.enlarged { w } else { (w * 0.32).min(310.0) };
+            width -= column + space::EDGE;
+            let width = column;
+            ui.set_cursor_screen_pos([x + w - width, y]);
+            let stage = crate::ui::kit::stage::Stage {
+                id: "output-preview", picture: Some(picture.0), icon: Icon::Light,
+                tip: Tip::new(&title, "Click or press Space to change the picture size"),
+                words: "", busy: false,
+            };
+            let scale = (width / picture.1[0].max(1) as f32).min((h-size::BAND).max(1.0) / picture.1[1].max(1) as f32);
+            let size = picture.1.map(|d| (d as f32 * scale).max(1.0));
+            ui.set_cursor_screen_pos([x + w - (width + size[0]) * 0.5, y]);
+            let hit = stage.show(ui, size);
+            if hit.touch.clicked || hit.touch.key(ui, Key::Space) {
+                self.enlarged = !self.enlarged;
+            }
+            ui.set_cursor_screen_pos([x + w - width, y + size[1]]);
+            if Button::new("output-show-bake", "Show in Lightmaps", &title).tone(crate::ui::kit::button::Tone::Link).show(ui) {
+                app.light_bake.dialog.inspect = map.clone().map(|m| (m, area, sheet));
+                app.open_tool_page(crate::app::shell::LinkPage::GenerateLightmaps);
+            }
+            if width == w { return; }
+            ui.set_cursor_screen_pos([x,y]);
+        }
+        let started = job["started_at"].as_u64().unwrap_or_default();
+        let steps: Vec<_> = self.log.lines.iter().filter(|l| l["step"]["name"].is_string()).collect();
+        let running = job["state"] == "running";
+        let task = app.light_bake.queue.items.iter().find(|i| i.job == Some(id));
+        let share = task.map(|i| f32::from(i.percent) / 100.0);
+        let mut reveal = None;
+        scroll(ui, "##output-steps", [width,h], || {
+            let heading = map.as_deref().unwrap_or_else(|| label(job));
+            let amount = task.map_or_else(|| state_line(job), |i| format!("{} areas finished   {}%", i.finished, i.percent));
+            row::group(ui, &format!("{heading}    {amount}"));
+            if running { feedback::progress(ui, ui.content_region_avail()[0], share); }
+            tight(ui, || {
+                for (n,line) in steps.iter().enumerate() {
+                    let elapsed = super::log::clock(line["at"].as_u64().unwrap_or(started).saturating_sub(started));
+                    let name = line["step"]["name"].as_str().unwrap_or_default();
+                    let area = line["step"]["area"].as_u64().map_or_else(String::new, |b| format!("Area {}", b+1));
+                    let last = n+1 == steps.len();
+                    let icon = if last { look(job["state"].as_str().unwrap_or_default()).0 } else { Icon::Done };
+                    let at = Row::new(&format!("output-step-{n}"), &format!("{elapsed}    {name}")).list()
+                        .icon(icon).note(&area).does("Opens this step in the log").show(ui);
+                    if at.clicked || at.opened { reveal = line["seq"].as_u64(); }
+                }
+            });
+        });
+        if reveal.is_some() { self.select_job(id, reveal); }
+    }
+}
+
+fn preview(app: &mut App, id: u64, map: &str, lines: &[Value], gpu: &mut Gpu<'_>, pictures: &mut MapListUi) -> Option<(Shown, String, Option<u16>, Option<usize>)> {
+    let area = lines.iter().rev().find_map(|l| l["step"]["area"].as_u64()).and_then(|v| v.try_into().ok());
+    if let Some(page) = app.jobs.bake_pages(id).rev().find(|p| p.picture.is_some())
+        && let Some(pic) = &page.picture
+        && let Some(tex) = pictures.picture(gpu, "output-light", pic) {
+        return Some(((tex,[pic.width, pic.height]),
+            format!("{map}, area {}, sheet {} of {}", page.area+1, page.done, page.total), Some(page.area), Some(page.index)));
+    }
+    let latest = lines.iter().rev().find(|l| l["step"]["preview"] == true);
+    if let Some(bsp) = latest.and_then(|l| l["step"]["area"].as_u64())
+        && let Some(b) = app.lightmaps_on_disk(map).into_iter().find(|b| u64::from(b.bsp) == bsp)
+        && let Some(pic) = app.lightmaps_view.thumb(&b.bundle)
+        && let Some(tex) = pictures.picture(gpu, "output-light", &pic) {
+        return Some(((tex,[pic.width, pic.height]),format!("{map}, baked light for area {}", bsp+1), Some(b.bsp), None));
+    }
+    let catalog = app.level_catalog("");
+    let pic = catalog.tabs.iter().flat_map(|t| &t.groups).flat_map(|g| &g.entries)
+        .find(|e| e.stem.eq_ignore_ascii_case(map) && e.picture.is_some())?.picture?;
+    let tex = pictures.picture(gpu, "output-level", pic)?;
+    Some(((tex,[pic.width,pic.height]), format!("{map}, level picture"), area, None))
 }

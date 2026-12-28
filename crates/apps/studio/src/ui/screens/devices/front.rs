@@ -65,8 +65,26 @@ impl Devices {
         self.head(cx, device);
         self.refused(cx.ui, &device.id);
         self.way(cx, device);
-        self.on_it(cx, device);
         self.details(cx, device);
+        if !self.details.open && cx.app.devices.board.live(&device.id).is_none() {
+            self.quiet(cx, device);
+        }
+    }
+
+    pub(super) fn watching(&self, app: &crate::app::App, device: &Device) -> bool {
+        !self.details.open && app.devices.board.run(&device.id).is_none() && app.devices.board.live(&device.id).is_some()
+    }
+
+    pub(super) fn contents(&mut self, cx: &mut Cx<'_, '_>) {
+        let Some(device) = cx.app.devices.shown().cloned() else {
+            said(cx.ui, None, "Pick a device to see what it holds.");
+            return;
+        };
+        if self.watching(cx.app, &device) {
+            end_at(cx.ui, [cx.ui.cursor_screen_pos()[0], cx.ui.cursor_screen_pos()[1] + space::EDGE]);
+            self.play_button(cx, &device, cx.ui.content_region_avail()[0]);
+        }
+        self.on_it(cx, &device);
     }
 
     /// Its picture, its name, whether it is here and what is on it.
@@ -126,12 +144,12 @@ impl Devices {
             outside(ui, x, PAD);
             return;
         }
-        let words = format!("Play on {name}");
+        let words = if self.watching(cx.app, device) { "Play latest".to_owned() } else { format!("Play on {name}") };
         let off = cx.app.devices.play_off(device);
         let play = cx.app.what_plays(&device.id);
         let does = "Builds what changed, sends what it lacks, starts it there and connects to it";
         let button = Button::new("device-play", &words, does).icon(Icon::Play).tone(Tone::Primary).key(Bound::Own("P"));
-        let live = cx.app.devices.board.live(&device.id).is_some();
+        let live = !self.watching(cx.app, device) && cx.app.devices.board.live(&device.id).is_some();
         bar::action_group_spaced(ui, space::word(), |row| {
             let play_button = button.off(off.as_deref()).big();
             let stop = Button::new("device-stop-game", "Stop", "Ends the game that runs there").icon(Icon::Stop).key(Bound::Own("S")).big();
@@ -149,8 +167,8 @@ impl Devices {
             Some(why) => why.clone(),
             None => plays(cx, device.kind, &play),
         };
-        text(ui, &crate::theme::paint(), x + PAD, foot, size::ROW, room, t::DIM, &what);
-        end_at(ui, [x, foot + size::ROW + space::EDGE]);
+        end_at(ui, [x, foot]);
+        said(ui, None, &what);
     }
 
     /// The run to it: its stages, what happens now and how long that takes;
@@ -220,6 +238,7 @@ impl Devices {
                 }
             }
             (Mend::MakeRoom, _) => {
+                cx.show_pane("running");
                 self.holds.show = true;
                 if let Some(device) = device {
                     self.ask(cx.app, &device.id, &Ask::Read { device: device.id.clone() });

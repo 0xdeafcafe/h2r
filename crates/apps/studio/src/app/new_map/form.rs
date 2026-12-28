@@ -1,13 +1,19 @@
-//! The New scenario dialog's fields and what it says of a starter, the same
+//! The New dialog's fields and what it says of a starter, the same
 //! wherever the map is built.
 
 use std::path::Path;
 
 use starter_map::{Kind, Template, replaced};
 
-/// The New scenario dialog's fields.
+/// The New dialog's fields.
 #[derive(Clone, Debug)]
 pub struct NewMapForm {
+    pub route: usize,
+    pub package: String,
+    pub rules: Option<String>,
+    pub voice: Option<String>,
+    pub query: String,
+    pub modes: Option<Vec<starter_map::Mode>>,
     pub title: String,
     pub kind: Kind,
     /// A starter's name (`map.templates`).
@@ -57,6 +63,12 @@ impl There {
 impl Default for NewMapForm {
     fn default() -> Self {
         Self {
+            route: 0,
+            package: String::new(),
+            rules: None,
+            voice: None,
+            query: String::new(),
+            modes: None,
             title: String::new(),
             kind: Kind::Multiplayer,
             template: starter_map::FIRST,
@@ -71,7 +83,7 @@ impl Default for NewMapForm {
 pub(crate) fn holds_line(t: &Template, kind: Kind) -> String {
     match kind {
         Kind::Multiplayer => format!(
-            "Holds {} spawns, {} flags, {} equipment spawners; starts {}",
+            "Holds {} spawns, {} flags, {} equipment spawners and supports {}",
             t.multiplayer.spawns.len(),
             t.multiplayer.flags.len(),
             t.multiplayer.items.len(),

@@ -70,7 +70,7 @@ impl Default for HudTool {
         HudTool {
             session: None,
             opened: None,
-            state: HudState::default(),
+            state: HudState::playing(),
             selected: None,
             fields: TagDoc::default(),
             follows: None,
@@ -171,15 +171,14 @@ impl HudTool {
         }
         self.shot.as_ref()
     }
-    /// The topmost widget of the edited HUD at HUD pixel `px` (hidden
-    /// widgets included when their rectangle is known).
+    /// The topmost drawn widget of the edited HUD at HUD pixel `px`.
     pub fn widget_at(&mut self, px: [f32; 2]) -> Option<WidgetKey> {
         let shot = self.shot()?;
         shot.picture
             .placed
             .iter()
             .rev()
-            .filter(|w| w.hud == 0 && w.shown)
+            .filter(|w| w.hud == 0 && w.drawn)
             .find(|w| w.rect.is_some_and(|r| r.contains_point(px)))
             .map(|w| w.key)
     }

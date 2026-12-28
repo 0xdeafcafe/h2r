@@ -7,7 +7,7 @@
 //! ```text
 //! codex exec --image ref1.png --image ref2.png \
 //!     --json --skip-git-repo-check --sandbox workspace-write \
-//!     --cd <job dir> --output-last-message <job dir>/codex-last-message.txt
+//!     --cd <job dir>
 //! ```
 //!
 //! with the prompt on stdin (`--image` takes many values, so a prompt
@@ -185,15 +185,16 @@ pub fn classify(message: &str) -> GenError {
         "token expired",
         "refresh token",
         "authentication",
+        "api key",
+        "api_key",
+        "oauth",
     ];
     if quota.iter().any(|k| m.contains(k)) {
-        GenError::Quota(format!("ChatGPT's image generation is out of allowance: {message}"))
+        GenError::Quota("ChatGPT has reached its picture usage limit. Try again later.".into())
     } else if auth.iter().any(|k| m.contains(k)) {
-        GenError::Unauthenticated(format!(
-            "Codex is not signed in: run `codex login` and sign in with ChatGPT ({message})"
-        ))
+        GenError::Unauthenticated("Sign in with ChatGPT through Codex. In a terminal, run `codex login`.".into())
     } else {
-        GenError::Failed(format!("codex failed: {message}"))
+        GenError::Failed("Codex could not make the picture. Check the connection and try again.".into())
     }
 }
 
@@ -241,8 +242,6 @@ pub fn exec_args(req: &GenRequest, model: Option<&str>) -> Vec<String> {
     );
     a.push("--cd".into());
     a.push(req.work_dir.display().to_string());
-    a.push("--output-last-message".into());
-    a.push(req.work_dir.join("codex-last-message.txt").display().to_string());
     if let Some(m) = model {
         a.push("--model".into());
         a.push(m.to_owned());
@@ -272,6 +271,9 @@ pub(crate) fn run_until(
     stop: &Stop,
 ) -> Result<(bool, String, String), GenError> {
     let mut cmd = Command::new(program);
+    for name in crate::app::rush_session::inherited_agent_env() {
+        cmd.env_remove(name);
+    }
     cmd.args(args)
         .stdin(if stdin.is_some() { Stdio::piped() } else { Stdio::null() })
         .stdout(Stdio::piped())
@@ -346,12 +348,11 @@ impl CodexCli {
     /// Codex is installed and signed in: its version line.
     pub fn check(&self) -> Result<String, GenError> {
         let short = Duration::from_secs(30);
-        let (ok, out, err) = run(&self.program, &["--version".into()], None, None, short)?;
+        let (ok, out, _) = run(&self.program, &["--version".into()], None, None, short)?;
         if !ok {
             return Err(GenError::Missing(format!(
-                "`{} --version` failed ({}): {INSTALL}",
-                self.program.display(),
-                err.trim()
+                "`{} --version` failed: {INSTALL}",
+                self.program.display()
             )));
         }
         let version = out.trim().to_owned();
@@ -362,12 +363,9 @@ impl CodexCli {
             None,
             short,
         )?;
-        let said = format!("{} {}", out.trim(), err.trim()).trim().to_owned();
-        if !ok || said.to_ascii_lowercase().contains("not logged in") {
-            return Err(GenError::Unauthenticated(format!(
-                "Codex is not signed in: run `codex login` and sign in with ChatGPT (codex login status: {})",
-                if said.is_empty() { "no answer" } else { &said }
-            )));
+        let codex = crate::app::rush_session::Harness::Codex;
+        if !codex.signed_in(ok, &out) && !codex.signed_in(ok, &err) {
+            return Err(GenError::Unauthenticated("Sign in with ChatGPT through Codex. In a terminal, run `codex login`.".into()));
         }
         Ok(version)
     }
@@ -395,9 +393,7 @@ impl CodexCli {
                 return Some(p);
             }
         }
-        let last = ev.last_message.clone().or_else(|| {
-            std::fs::read_to_string(work_dir.join("codex-last-message.txt")).ok()
-        })?;
+        let last = ev.last_message.as_deref()?;
         last.split_whitespace()
             .map(|w| w.trim_matches(|c: char| "`'\"()<>[],".contains(c)))
             .filter(|w| w.to_ascii_lowercase().ends_with(".png"))
@@ -434,8 +430,8 @@ impl ImageSource for CodexCli {
             self.timeout,
             stop,
         )?;
-        // Kept for a look when a run goes wrong; never credentials.
-        let _ = std::fs::write(req.work_dir.join("codex-events.jsonl"), &out);
+        // Events can include sign-in diagnostics. Read the picture paths
+        // here and keep no copy of the transcript beside the result.
         let ev = parse_events(&out);
         if let Some(png) = self.collect(&req.work_dir, &ev) {
             return Ok(Generated {
@@ -452,11 +448,6 @@ impl ImageSource for CodexCli {
             let tail = lines[lines.len().saturating_sub(5)..].join(" ");
             return Err(classify(if tail.trim().is_empty() { "codex exited with an error" } else { tail.trim() }));
         }
-        Err(GenError::NoImage(format!(
-            "codex finished without an image{}",
-            ev.last_message
-                .map(|m| format!(": it said {:?}", m.chars().take(300).collect::<String>()))
-                .unwrap_or_default()
-        )))
+        Err(GenError::NoImage("Codex finished without a picture. Try a different description.".into()))
     }
 }

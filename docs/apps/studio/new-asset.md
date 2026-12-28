@@ -4,7 +4,7 @@ Status: Built, in the desktop window and in the browser, which has no maker of p
 
 ```mermaid
 flowchart LR
-  E[File > New picture..., command pane] --> K[name, use, size, package]
+  E[New > Picture > Continue] --> K[name, use, size, package]
   K --> P[Paint it]
   K --> G[Start from one in the game: its size and use]
   K --> F[Bring one in: a file]
@@ -79,15 +79,16 @@ Every entry point opens one New tag flow (`App::open_new_tag`,
 
 | Entry point | Scope | Prefill |
 |---|---|---|
-| Library, **New tag** | All scenarios, or the open map | the selected tag's folder and type, else the type a `bipd:` search names |
-| Viewport **More > New scenario tag…** and its key | the open map | the page in front |
+| File > New > New tag... or New > Tag | All levels | the page in front, with any draft kept while switching kinds |
+| Library, **New tag** | All levels, or the open map | the selected tag's folder and type, else the type a `bipd:` search names |
+| Viewport **More > New level tag…** and its key | the open map | the page in front |
 | UI screens **New screen tag…** | Main menu | the page in front |
 | HUD **New HUD tag…** | the HUD's map | the page in front |
-| `shell.dialog {id:"new-tag"}` | All scenarios | the page in front |
-| Tag header **More > New tag…** | the link's own scope: All scenarios for a tag that reaches every map, the map for a level's tag (`frame::Scope`), never the loaded map's alone | the link's folder and type (`ui/frame/tag_header.rs`) |
+| `shell.dialog {id:"new-tag"}` | All levels | the page in front |
+| Tag header **More > New tag…** | the link's own scope: All levels for a tag that reaches every map, the map for a level's tag (`frame::Scope`), never the loaded map's alone | the link's folder and type (`ui/frame/tag_header.rs`) |
 
 **Applies to** is a choice when another scope is valid: a data tag's
-dialog offers All scenarios, the map it opened on and the loaded map
+dialog offers All levels, the map it opened on and the loaded map
 (`NewTagScope::choices`). A screen or HUD tag's scope is fixed. The check
 runs again on the chosen scope before **Create tag**.
 

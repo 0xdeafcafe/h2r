@@ -10,7 +10,7 @@ use std::time::{Duration, SystemTime};
 use super::Machine;
 use crate::app::App;
 use crate::devices::{
-    Ask, Beside, Board, Crash, Device, Frame, Holds, Item, Kind, Level, Line, Live, Mend, Met, Need, Reach, Run, SetUp, Shot, Sort, Stage, Stands, Step, Still, Store, Trouble, View,
+    Ask, Beside, Board, Crash, Device, Frame, Holds, Item, Kind, Level, Line, Live, Mend, Met, Need, Reach, Run, Sample, SetUp, Shot, Sort, Stage, Stands, Step, Still, Store, Trouble, View,
 };
 
 fn ago(s: u64) -> Option<SystemTime> {
@@ -105,6 +105,11 @@ pub(crate) fn live(device: &str, view: View) -> Live {
         let (level, from, words) = says[n % says.len()];
         Line { at_s: n as f32 * 3.7, level, from: from.into(), words: words.into() }
     });
+    let frame_ms: Vec<_> = (0..120).map(|n| if n % 37 == 30 { 27.0 } else { 14.6 + (n % 5) as f32 * 0.4 }).collect();
+    let memory_mb: Vec<_> = (0..120).map(|n| 1310.0 + (n as f32 * 0.21).sin() * 24.0 + n as f32 * 0.8).collect();
+    let samples = frame_ms.iter().zip(&memory_mb).enumerate().map(|(n, (&ms, &mb))| {
+        Sample { at_s: 126.0 + n as f32, frame_ms: Some(ms), memory_mb: Some(mb) }
+    }).collect();
     Live {
         device: device.into(),
         plays: "Coagulation, Slayer".into(),
@@ -116,8 +121,9 @@ pub(crate) fn live(device: &str, view: View) -> Live {
         edits: true,
         log: log.collect(),
         first: 0,
-        frame_ms: (0..120).map(|n| if n % 37 == 30 { 27.0 } else { 14.6 + (n % 5) as f32 * 0.4 }).collect(),
-        memory_mb: (0..120).map(|n| 1310.0 + (n as f32 * 0.21).sin() * 24.0 + n as f32 * 0.8).collect(),
+        frame_ms,
+        memory_mb,
+        samples,
         memory_most: Some(2850.0),
         steps_off: None,
         debugger_off: None,
@@ -231,7 +237,7 @@ impl Machine for Pretend {
                 }
                 Ask::Stop { device } => {
                     board.runs.retain(|r| r.device != device);
-                    board.live.retain(|l| l.device != device);
+                    board.finish_live(&device);
                 }
                 Ask::Pause { device } | Ask::Resume { device } => {
                     for live in board.live.iter_mut().filter(|l| l.device == device) {
@@ -262,7 +268,12 @@ impl Machine for Pretend {
                     }
                 }
                 Ask::LeaveSetUp => board.set_up = None,
-                Ask::Forget { device } => board.devices.retain(|d| d.id != device),
+                Ask::Forget { device } => {
+                    board.devices.retain(|d| d.id != device);
+                    board.live.retain(|l| l.device != device);
+                    board.ended.retain(|l| l.device != device);
+                    board.timings.remove(&device);
+                }
                 Ask::Look | Ask::Step { .. } | Ask::Debugger { .. } | Ask::Read { .. } | Ask::Bring { .. } | Ask::Clean { .. } => {}
             }
         }

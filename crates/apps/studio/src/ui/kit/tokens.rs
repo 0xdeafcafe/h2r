@@ -18,6 +18,29 @@ pub(crate) use crate::theme::{
 
 /// A field's label, a pane's title at rest: between [`TEXT`] and [`DIM`].
 pub(crate) const LABEL: [f32; 4] = grey(0xd0);
+/// A designed poster's tones: `lit` at its top, `deep` at its foot, and
+/// `ink` for its ring, glyph and eyebrow.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Poster {
+    pub lit: [f32; 4],
+    pub deep: [f32; 4],
+    pub ink: [f32; 4],
+}
+
+/// One tone a game and mode: cool for a campaign, warm for multiplayer,
+/// each game its own hue; slate for anything else.
+pub const POSTER_H2_CAMPAIGN: Poster = Poster { lit: rgb(48, 80, 124), deep: rgb(15, 22, 35), ink: ACCENT };
+pub const POSTER_H2_MULTIPLAYER: Poster =
+    Poster { lit: rgb(120, 86, 46), deep: rgb(34, 24, 15), ink: rgb(228, 191, 153) };
+pub const POSTER_H1_CAMPAIGN: Poster = Poster { lit: rgb(40, 94, 84), deep: rgb(13, 30, 28), ink: rgb(130, 208, 199) };
+pub const POSTER_H1_MULTIPLAYER: Poster =
+    Poster { lit: rgb(88, 94, 50), deep: rgb(26, 28, 15), ink: rgb(206, 210, 146) };
+pub const POSTER_H3_CAMPAIGN: Poster = Poster { lit: rgb(78, 62, 122), deep: rgb(23, 19, 38), ink: rgb(195, 173, 235) };
+pub const POSTER_H3_MULTIPLAYER: Poster =
+    Poster { lit: rgb(116, 58, 78), deep: rgb(34, 17, 24), ink: rgb(236, 170, 188) };
+pub const POSTER_OTHER: Poster = Poster { lit: rgb(60, 66, 76), deep: rgb(21, 23, 28), ink: DIM };
+
+pub(crate) const TOOLTIP_LINE: [f32; 4] = rgb(90, 90, 96);
 /// The outer edge of a dialog.
 pub(crate) const DIALOG_LINE: [f32; 4] = rgb(74, 74, 80);
 pub(crate) const DIALOG_HEAD: [f32; 4] = rgb(53, 53, 58);
@@ -136,6 +159,8 @@ pub(crate) const ON_NOW: [f32; 4] = PLAY_ON;
 /// Over a picture: a model's bones, and the points things go on.
 pub(crate) const BONE: [f32; 4] = [0.941, 0.894, 0.259, 1.0];
 pub(crate) const POINT: [f32; 4] = [0.8, 0.475, 0.655, 1.0];
+/// Shadow under a label projected over a picture.
+pub(crate) const OVERLAY_TEXT_SHADOW: [f32; 4] = crate::theme::black(0.9);
 /// Over a picture: the edges of a mesh, one pixel of the screen wide, a face
 /// of it that is picked, and the one under the pointer.
 pub(crate) const MESH_EDGE: [f32; 4] = [1.0, 1.0, 1.0, 0.3];

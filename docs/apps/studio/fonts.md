@@ -61,7 +61,7 @@ line in `font_table.txt`, or the one of the same name when the source changes.
 |---|---|
 | **Fonts**, on the left | Each font by its file name, the engine font ids that use it, and a line drawn in it. A font with few letters shows its own first characters. A press opens one; Up and Down go to the one beside |
 | **Sheet** | Every character, or those a search finds, at 1 to 8 points a pixel (the wheel with Cmd, a pinch, `+` and `-`). A press picks one; a double press or Return shows it large |
-| **Glyph** | The picked character, large, with a brush, a rubber and the lines it is placed by |
+| **Glyph** | Paint the picked character beside a narrow sheet of the same font. Search and selection carry between the sheets. Each keeps its own zoom. The narrow sheet folds away when space runs out |
 | **On screen** | Your line in the middle of a 640 by 480 screen, fitted or at its own size |
 | **Your line**, under the page | A line typed by hand, drawn as the game lays it out at 1x, 2x or 3x, how many of the screen's 640 pixels it takes, and where the screen ends when it is longer |
 | **Properties**, on the right | The picked character's numbers and its kerning, each a number to drag or type, marked when it is not as the font was read, with a press on the mark putting it back. **The font** has the line's height, the counts and **Saves to** |
@@ -76,7 +76,9 @@ run (`A-Z`, `0-9`, `U+E000-U+E0FF`), read by `font_edit::search_units`.
 
 In **Glyph** each line is taken by its end, outside the picture, so that a
 press on the picture always paints. The number changes once, when the line is
-let go; Escape gives the drag up.
+let go. Escape gives the drag up. The guide names sit outside the pixels.
+The status bar counts columns and rows from 1 at the top left. It shows the
+pixel under the pointer or the one marked with the arrows and the brush width.
 
 | Line | Dragging it | Sets |
 |---|---|---|
@@ -105,6 +107,7 @@ pairs the font was read with.
 | `F` `+` `-` | nearer and farther | fit, nearer, farther | the same |
 | `0` | | | its own size |
 | Escape | | back to the sheet | |
+| S | | show or hide the narrow sheet | |
 
 They are rows of the shortcut table (`Context::Fonts`).
 
@@ -164,7 +167,7 @@ takes the same slant.
 | Method | Params | Answers |
 |---|---|---|
 | `font.list` | `disc?`, `path?` | origin, fonts with bytes and table lines, the open font |
-| `font.read` | `font?`, `disc?`, `path?`, `units?`, `text?`, `out?` | header, kerning, glyph rows (512 listed, `more`), a PNG of `text` or the first unit |
+| `font.read` | `font?`, `disc?`, `path?`, `units?`, `text?`, `out?`, `show?`, `scale?` | header, kerning, glyph rows (512 listed, `more`), a PNG of `text` or the first unit. With `"show":"glyph"` the first listed character opens in Glyph beside the sheet. Your line shows `text` at `scale` (1 to 3, default 3) |
 | `font.glyph.set` | `unit`, `pixels?` or `png?`, `advance?`, `x_offset?`, `y_offset?`, `kerning?` | the glyph's row, kerning count, `edited`, `rev` |
 | `font.import` | `ttf?`, `size?`, `range?`, `italic?` | units imported, units left out with why |
 | `font.save` | `out`, `font?` | path, bytes |

@@ -13,6 +13,35 @@ fn retail(t: &Temp) -> App {
 }
 
 #[test]
+fn export_keeps_the_xbox_check_across_destination_switches_and_opens_it_in_problems() {
+    use crate::headless::{Headless, ONE_CONTEXT};
+    use crate::script::{Button, Step};
+
+    let _one = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
+    let t = Temp::new("export-switch");
+    let mut app = retail(&t);
+    app.ask_xbox_export();
+    app.wait_xbox();
+    let mut h = Headless::new([1440.0, 900.0], 1.0).unwrap();
+    let settle = |h: &mut Headless, app: &mut App| {
+        for _ in 0..4 {
+            h.frame(app, 1.0 / 60.0).unwrap();
+        }
+    };
+    let click = |name: &str| Step::Click(name.into(), Button::Left);
+    settle(&mut h, &mut app);
+    assert!(h.scene.find("###xbox-problems").is_ok());
+    h.step(&mut app, &click("###export-target-0")).unwrap();
+    settle(&mut h, &mut app);
+    assert!(app.xbox.asks && h.scene.find("###xbox-problems").is_err());
+    h.step(&mut app, &click("###export-target-1")).unwrap();
+    app.wait_xbox();
+    settle(&mut h, &mut app);
+    h.step(&mut app, &click("###xbox-problems")).unwrap();
+    assert!(app.xbox_watched() && !app.xbox.asks);
+}
+
+#[test]
 fn map_check_says_what_the_original_gets_and_writes_nothing() {
     let t = Temp::new("map-check");
     let (mut app, mut api) = (retail(&t), Api::new());

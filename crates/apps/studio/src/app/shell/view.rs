@@ -23,6 +23,13 @@ use crate::app::{Action, App, ToolKind};
 
 pub use super::page::{Dest, LinkPage, Page};
 
+impl App {
+    pub(crate) fn open_string_labels(&mut self) -> Action {
+        self.map_text.front = true;
+        Action::OpenPage("strings".into())
+    }
+}
+
 /// How many disagreements [`BodyCheck`] keeps.
 const KEPT: usize = 32;
 
@@ -278,6 +285,11 @@ impl App {
             Page::Sky if self.tabs.has(Doc::Map) => format!("{} sky", self.doc_title(Doc::Map)),
             Page::Sky => "Sky".to_owned(),
             Page::Link(LinkPage::Guide) => crate::app::guide::title(self.guide_page()).to_owned(),
+            Page::Link(LinkPage::Make) if self.maker.ui.route == crate::asset_maker::Route::References => {
+                let Some(draft) = &self.maker.ui.picture else { return LinkPage::Make.title().to_owned() };
+                let name = draft.original.as_ref().map_or("Picture AI", |r| r.name.rsplit('\\').next().unwrap_or(&r.name));
+                if draft.ready { format!("{name} •") } else { name.to_owned() }
+            }
             Page::Link(link) => link.title().to_owned(),
             Page::Doc(doc) => self.doc_title(doc),
         }
@@ -622,6 +634,9 @@ impl App {
     pub fn save_action(&self) -> Result<Action, &'static str> {
         let listed = || self.string_drafts.listed.as_ref().is_some_and(|group| self.string_drafts.count(&group.filter()) > 0);
         match self.front_page() {
+            page if self.of_menus(page) && self.menus.typed.dock_focus => {
+                if listed() { Ok(Action::SaveStrings) } else { Err("No unsaved strings in this language and package") }
+            }
             // A string table's tab lists the same strings.
             Page::Tag | Page::Doc(_) if self.strings_in_front() && listed() => Ok(Action::SaveStrings),
             Page::Link(LinkPage::Strings) if self.string_drafts.is_empty() => Err("Strings has no unsaved edits"),
@@ -730,7 +745,7 @@ impl App {
     /// page or the level's Scripts and Cinematics. Home and World stay.
     pub fn close_front_page(&mut self) -> Result<(), String> {
         match self.front_page() {
-            Page::Doc(Doc::Map) | Page::World => Err("World is pinned: File > Close scenario closes it".into()),
+            Page::Doc(Doc::Map) | Page::World => Err("World is pinned: File > Close level closes it".into()),
             Page::Doc(doc) => {
                 self.dispatch(Action::CloseDoc(doc));
                 Ok(())
@@ -981,7 +996,7 @@ impl App {
     fn open_level_page(&mut self, page: Page) -> Result<(), String> {
         let word = self.page_title(page).to_lowercase();
         if !self.tabs.has(Doc::Map) {
-            return Err(format!("{word} is the open level's: open a scenario first"));
+            return Err(format!("{word} is the open level's: open a level first"));
         }
         if page != Page::World && !self.level_tools() {
             return Err(format!("{word} is a Halo 2 level's: open one first"));

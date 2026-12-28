@@ -1,8 +1,4 @@
-//! Read-only Apple signing metadata for the device picker. Run on the
-//! background worker. No signing, unlock requests, or private key exports;
-//! the Android debug key, which the Devices page copies on request, is
-//! [`super::android_key`].
-use std::collections::{BTreeMap, BTreeSet};
+//! The signing picker only reads project team IDs. Xcode owns the accounts.
 use std::io::{Read, Write};
 use std::path::Path;
 use std::process::{Command, Stdio};
@@ -68,24 +64,15 @@ fn defaults(root: &Path) -> Inventory {
 
 pub fn discover(root: &Path) -> Inventory {
     let mut inventory = defaults(root);
-    if !cfg!(target_os = "macos") {
-        inventory.note = Some("Use a Mac with Xcode to discover Apple signing teams.".into());
-        return inventory;
-    }
-    let deadline = Instant::now() + Duration::from_secs(5);
-    match local_teams(deadline) {
-        Ok(teams) if !teams.is_empty() => inventory.teams = teams,
-        Ok(_) => inventory.note = Some(
-            "No Apple Development teams found. Add a signing account in Xcode or enter a team ID."
-                .into(),
-        ),
-        Err(note) => inventory.note = Some(note.into()),
+    for (name, id) in [("iOS project", &inventory.ios_team), ("Apple TV project", &inventory.tvos_team)] {
+        if let Some(id) = id && !inventory.teams.iter().any(|team| &team.id == id) {
+            inventory.teams.push(Team { id: id.clone(), name: name.into() });
+        }
     }
     inventory
 }
 
-// Commands share a single deadline and have bounded output. Neither raw command
-// output nor errors from Keychain or OpenSSL enter the inventory or logs.
+// Bounded output for the separate Android command handler.
 const FAILED: &str = "Could not read Apple signing identities. Check Xcode or enter a team ID.";
 pub(super) const TIMEOUT: &str = "Signing lookup timed out. Retry or enter a team ID.";
 type Lookup<T> = Result<T, &'static str>;
@@ -158,104 +145,6 @@ pub(super) fn output(
     }
 }
 
-fn identities(text: &str) -> BTreeSet<String> {
-    text.lines()
-        .filter_map(|line| {
-            let (_, item) = line.split_once(')')?;
-            let (hash, label) = item.trim().split_once(char::is_whitespace)?;
-            (label.trim().starts_with("\"Apple Development:")
-                && hash.len() == 40
-                && hash.bytes().all(|c| c.is_ascii_hexdigit()))
-            .then(|| hash.to_ascii_uppercase())
-        })
-        .collect()
-}
-
-// The suffix in the identity's display name may be a person's ID. Only
-// the subject's organizational unit is a team. Match the actual certificate
-// fingerprint against valid code-signing identities with a private key.
-fn certificate(subject: &str, valid: &BTreeSet<String>) -> Option<Team> {
-    let mut name = "Apple Development";
-    let mut id = None;
-    let mut matched = false;
-    for line in subject.lines() {
-        let Some((key, value)) = line.trim().split_once('=') else {
-            continue;
-        };
-        let value = value.trim();
-        match key.trim() {
-            "OU" => {
-                if id.is_some() {
-                    return None;
-                }
-                id = Some(team_id(value)?);
-            }
-            "O" if !value.is_empty()
-                && value.len() <= 128
-                && !value.contains('@')
-                && !value.chars().any(char::is_control) =>
-            {
-                name = value
-            }
-            key if key.eq_ignore_ascii_case("SHA1 Fingerprint")
-                || key.eq_ignore_ascii_case("SHA-1 Fingerprint") =>
-            {
-                matched = valid.contains(&value.replace(':', "").to_ascii_uppercase());
-            }
-            _ => {}
-        }
-    }
-    if !matched {
-        return None;
-    }
-    Some(Team {
-        id: id?,
-        name: name.to_owned(),
-    })
-}
-
-fn local_teams(deadline: Instant) -> Lookup<Vec<Team>> {
-    let valid = identities(&output(
-        "/usr/bin/security",
-        &["find-identity", "-v", "-p", "codesigning"],
-        None,
-        deadline,
-    )?);
-    if valid.is_empty() {
-        return Ok(Vec::new());
-    }
-    let pems = output(
-        "/usr/bin/security",
-        &["find-certificate", "-a", "-p", "-c", "Apple Development:"],
-        None,
-        deadline,
-    )?;
-    let mut teams = BTreeMap::new();
-    const END: &str = "-----END CERTIFICATE-----";
-    for pem in pems.split_inclusive(END).filter(|s| s.ends_with(END)) {
-        let info = output(
-            "/usr/bin/openssl",
-            &[
-                "x509",
-                "-noout",
-                "-subject",
-                "-nameopt",
-                "sep_multiline,sname,utf8,esc_ctrl",
-                "-fingerprint",
-                "-sha1",
-            ],
-            Some(&format!("{pem}\n")),
-            deadline,
-        )?;
-        if let Some(team) = certificate(&info, &valid) {
-            teams.entry(team.id.clone()).or_insert(team);
-        }
-    }
-    let mut teams: Vec<_> = teams.into_values().collect();
-    teams.sort_by(|a, b| a.name.cmp(&b.name));
-    Ok(teams)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -274,7 +163,8 @@ mod tests {
         .unwrap();
         std::fs::write(platforms.join("ios/Local.xcconfig"),
             "// DEVELOPMENT_TEAM = IGNORED123\nDEVELOPMENT_TEAM=AAAAA12345\n DEVELOPMENT_TEAM = BLEUE56789\n").unwrap();
-        let inv = defaults(root.path());
+        let inv = discover(root.path());
+        assert_eq!(inv.teams.len(), 2);
         assert_eq!(inv.ios_team.as_deref(), Some("BLEUE56789"));
         assert_eq!(inv.tvos_team.as_deref(), Some("ABCDE12345"));
         assert!(!format!("{inv:?}").contains("do-not-copy"));
@@ -283,33 +173,6 @@ mod tests {
                 configured(&format!("DEVELOPMENT_TEAM={invalid}"), inv.ios_team.clone()).is_none()
             );
         }
-    }
-
-    #[test]
-    fn valid_identity_and_certificate_ou_are_both_required() {
-        let hash = "ab".repeat(20);
-        let fp = ["AB"; 20].join(":");
-        let valid = identities(&format!(
-            "  1) {hash} \"Apple Development: User (NOTATEAMID)\"\n  2) {} \"Apple Distribution: Other\"\n  2 valid identities found",
-            "CD".repeat(20)
-        ));
-        assert_eq!(valid.len(), 1);
-        let subject = format!(
-            "subject=\n    CN=Apple Development: user@example.invalid (NOTATEAMID)\n    OU=ABCDE12345\n    O=Example Studio\nSHA1 Fingerprint={fp}\n"
-        );
-        let team = certificate(&subject, &valid).unwrap();
-        assert_eq!(team.id, "ABCDE12345");
-        assert_eq!(team.name, "Example Studio");
-        assert!(certificate(&subject.replace("ABCDE12345", "short"), &valid).is_none());
-        assert!(certificate(&subject.replace("OU=", "UID="), &valid).is_none());
-        assert!(certificate(&subject.replace("AB:", "CD:"), &valid).is_none());
-        assert!(certificate(&format!("{subject}    OU=OTHER12345"), &valid).is_none());
-        let personal = certificate(
-            &subject.replace("Example Studio", "mail@example.invalid"),
-            &valid,
-        )
-        .unwrap();
-        assert_eq!(personal.name, "Apple Development");
     }
 
     #[cfg(unix)]
