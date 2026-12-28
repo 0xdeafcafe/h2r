@@ -204,7 +204,7 @@ fn head(ui: &Ui, title: &str, close_id: &str, bounds: &Layout) -> bool {
     let top = mid(y, h, side);
     ui.set_cursor_screen_pos([x + w - side - (top - y), top]);
     let tip = Tip::new("Close", "Dismisses this dialog").key(Bound::Own("Escape"));
-    let label = super::touch::label("Close", close_id);
+    let label = super::touch::label("", close_id);
     let on = touch(ui, &label, [side; 2], &tip);
     if on.hovered || on.held {
         fill(&dl, on.min, on.max, t::BUTTON);

@@ -1886,7 +1886,7 @@ mod package_dialog_tests {
     }
 
     /// File > Open package lists the local packages with no scenario open,
-    /// and a row opens the package's document, as search does.
+    /// and Open opens the selected package's document, as search does.
     #[test]
     fn open_package_lists_local_packages_without_a_scenario() {
         use crate::script::Button;
@@ -1902,6 +1902,8 @@ mod package_dialog_tests {
         let _ = app.dialog_set("open-package", true, &serde_json::Value::Null, true);
         h.capture(&mut app, 3).unwrap();
         h.step(&mut app, &Step::Click("Review###open-local-package-review".into(), Button::Left)).unwrap();
+        assert_eq!(app.package_document.id(), None, "a click only selects the row");
+        h.step(&mut app, &Step::Click("Open###open-package-ok".into(), Button::Left)).unwrap();
         h.capture(&mut app, 2).unwrap();
         assert_eq!(app.package_document.id(), Some("review"));
     }
