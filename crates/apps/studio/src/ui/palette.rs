@@ -14,7 +14,6 @@ use super::kit::find::{self, CommandPane, Found, Go, On};
 use super::kit::focus;
 use super::kit::popup_anchor;
 use super::kit::tips::Bound;
-use super::kit::tokens::size;
 use super::map_list::MapListUi;
 use super::tags::preview::Card;
 use crate::api::Api;
@@ -196,7 +195,7 @@ impl PaletteUi {
             (text(row, "label").to_owned(), text(row, "detail").to_owned())
         }).unwrap_or_default();
         let dialog = Dialog::new(POPUP);
-        let dialog = if self.form.is_some() { dialog.title(&title).lead(&lead) } else { dialog.preview() };
+        let dialog = if self.form.is_some() { dialog.title(&title).lead(&lead) } else { dialog.command() };
         dialog.show(ui, &mut open, |d| {
             let mut pressed = self.pressed(ui, opening);
             pressed.escape = d.take_escape();
@@ -282,19 +281,12 @@ impl PaletteUi {
         }
         self.refresh(ui, app);
         popup_anchor::accent_edge();
-        let mut go = d.body(|| {
+        let wrong = self.pane.wrong.clone();
+        let mut go = d.command_results(&wrong, |room| {
             let (wells, rows) = (&mut self.wells, &self.rows);
-            // The drawing's search, kinds and results share the room left
-            // by the outline and key strip. The dialog supplies its own foot.
-            let border = size::dialog_border();
-            let hint = size::STATUS + 2.0 * border;
-            let height = d.preview_height().min(find::SIZE[1] - hint - 2.0 * border);
-            let room = [d.width(), height];
-            let go = self.pane.show(ui, room, &self.found, &mut |ui, n, size| {
+            self.pane.show(ui, room, &self.found, &mut |ui, n, size| {
                 rows.get(n).is_some_and(|row| wells.show(ui, app, gpu, pictures, row, size))
-            });
-            if !self.pane.wrong.is_empty() { d.error(&self.pane.wrong); }
-            go
+            })
         });
         let current = match self.pane.on { On::Result(n) => self.found.get(n).map(|f| (n, f)), _ => None };
         let inside = current.is_some_and(|(_, f)| f.inside);
@@ -315,6 +307,9 @@ impl PaletteUi {
         // What was picked was picked of the rows before this frame's typing.
         if let Some((n, how)) = go.filter(|_| !self.stale()) {
             self.go(ui, app, api, n, how);
+        }
+        if self.pane.wrong != wrong {
+            crate::perf::keep_drawing("command pane error");
         }
     }
 
