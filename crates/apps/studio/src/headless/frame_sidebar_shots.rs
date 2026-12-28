@@ -187,7 +187,8 @@ fn home_is_first_until_it_is_closed_in_each_state() {
         assert!(app.home_front());
         assert!(h.scene.find("###workspace-resume").is_err(), "Home alone has no editor to return to");
         // No tag tree: Home says so itself, under Needs you.
-        h.scene.find("win:pane-home-library").expect("the Library stands beside every page, Home too");
+        h.scene.find("##edge-side>###edge-library").expect("the Library is folded to its name beside Home");
+        assert!(h.scene.find("win:pane-home-library").is_err());
         h.scene.find("###home-tags-setup").expect("no tag tree: a row under Needs you");
         assert_eq!(app.frame.body_drawn, Some("page:home"));
         app.close_front_page().unwrap();

@@ -475,6 +475,43 @@ fn nothing_hides_the_names_at_the_left() {
     assert!(rig.rect(names[1]).is_some());
 }
 
+/// Home folds the Library and the Package to their names and a page brings
+/// them back, in the frame that shows it. What is folded or unfolded by
+/// hand holds for that place.
+#[test]
+fn home_folds_the_left_and_a_page_unfolds_it() {
+    let Some(mut rig) = Rig::new() else { return };
+    let [name, home] = ["##edge-side>###edge-library", "win:###screen-home"];
+    let docked = |rig: &Rig| rig.app.frame.panes.seen.iter().any(|p| p.id == LIBRARY && p.docked);
+    assert!(rig.rect(PLACES).is_some() && docked(&rig));
+
+    rig.app.dispatch(Action::ShowHome);
+    rig.h.frame(&mut rig.app, 1.0 / 60.0).unwrap();
+    assert!(!docked(&rig) && rig.rect(name).is_some(), "folded at once, the names stay");
+    let wide = rig.rect(home).expect("Home");
+    rig.wait();
+    assert_eq!(rig.rect(home), Some(wide), "Home is laid out once, at its new width");
+
+    // Slid out and pinned by hand, it stays on Home.
+    rig.click(name);
+    assert_eq!(rig.has(), Part::Out);
+    rig.click("##library-Pin");
+    assert!(docked(&rig) && rig.rect(home).unwrap()[0] > wide[0]);
+    rig.app.dispatch(Action::OpenPage("shortcuts".into()));
+    rig.wait();
+    assert!(docked(&rig));
+    rig.click("##places-Hide");
+    assert!(!docked(&rig));
+    rig.app.dispatch(Action::ShowHome);
+    rig.wait();
+    assert!(docked(&rig), "the page's choice is not Home's");
+
+    rig.click("##library-Hide");
+    rig.app.dispatch(Action::OpenPage("shortcuts".into()));
+    rig.wait();
+    assert!(!docked(&rig), "nor Home's the page's");
+}
+
 /// Cmd and ; goes to the pane at the left, from away too: to its search
 /// when it has one (`the_left_panes_search_has_a_key`), else to its rows.
 #[test]

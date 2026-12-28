@@ -676,7 +676,7 @@ impl App {
         // and floating panels) gives the default (`Dock::restore`).
         self.frame.dock = super::dock::Dock::restore(kept("dock", "docks"));
         self.frame.panes = super::panes::Panes::restore(&snap["panes"]);
-        self.frame.panes.fresh = snap["panes"].is_null();
+        self.frame.panes.fresh |= snap["panes"].is_null();
         self.frame.widths = super::frame::Widths::restore(&snap["widths"]);
         self.frame.tags_home = super::frame::TagsHome::restore(&snap["tags_home"]);
         // A session from before the tool panel had a width of its own kept
