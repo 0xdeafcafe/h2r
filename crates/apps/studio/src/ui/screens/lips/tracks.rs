@@ -24,7 +24,7 @@ use crate::ui::kit::{bar, tabs};
 use crate::ui::shell::Cx;
 
 /// How tall the pane starts.
-pub(super) const HIGH: f32 = 348.0;
+pub(super) const HIGH: f32 = size::EMPTY_WIDTH;
 /// How tall the curve starts.
 const CURVE: f32 = 64.0;
 const TICK: f32 = 1.0 / HZ;
@@ -132,16 +132,17 @@ impl Tracks {
     }
 
     pub(super) fn draw(&mut self, cx: &mut Cx<'_, '_>, s: &Showing) {
+        use crate::ui::kit::layout::{Area, Dock};
         let ui = cx.ui;
-        let [x, y] = ui.cursor_screen_pos();
-        let [w, h] = cx.room;
+        let mut pane = Dock::new(ui, Area::here(ui, cx.room));
         let of = Some((s.id, s.take));
         if self.of != of {
             *self = Self { of, high: self.high, ..Self::default() };
         }
         let app = &mut *cx.app;
-        bar::ground(ui, w, size::TOOLBAR);
-        bar::tools(ui, "lips-timeline-more", w, size::TOOL, |end, _| match end {
+        pane.top(size::TOOLBAR, |head| {
+        bar::ground(ui, head.width(), head.height());
+        bar::tools(ui, "lips-timeline-more", head.width(), size::TOOL, |end, _| match end {
             bar::End::Left => self.left(ui, app, s),
             bar::End::Right => {
                 if Tool::new("lips-fit", Icon::Fit, "Show all of it", "Puts the whole line in sight").key(Bound::Panel("Show all of it")).show(ui) {
@@ -149,14 +150,16 @@ impl Tracks {
                 }
             }
         });
-        ui.set_cursor_screen_pos([x, y + size::TOOLBAR]);
+        });
         self.follow(ui, app);
         if cx.focused && super::free(ui) && ui.is_key_pressed_with_repeat(Press::Escape, false) && !ui.is_mouse_down(MouseButton::Left) {
             let_go(app);
         }
-        for hit in self.show(ui, app, s, [w, (h - size::TOOLBAR).max(1.0)]) {
-            self.hit(ui, app, s, hit);
-        }
+        pane.fill(|timeline| {
+            for hit in self.show(ui, app, s, timeline.size()) {
+                self.hit(ui, app, s, hit);
+            }
+        });
         if !ui.is_mouse_down(MouseButton::Left) && std::mem::take(&mut self.pressed) {
             menu::open_here(ui, MOUTHS);
         }
