@@ -717,7 +717,7 @@
     "id": "home-first",
     "area": "shell",
     "calls": [
-      ["content.sources",{"folder":"$disc_dir","wait":true}],
+      ["content.sources",{"folder":"$empty_disc_dir","wait":true}],
       ["shell.open",{"page":"home"}]
     ],
     "capture": {"pose":{"lights":true}},

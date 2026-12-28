@@ -135,6 +135,7 @@ impl Studio {
             .ready()
             .with_context(|| format!("Studio worker {worker} (see {})", log_path.display()))?;
         if no_disc {
+            fs::create_dir_all(studio.empty_disc_dir())?;
             return Ok(studio);
         }
 
@@ -190,6 +191,12 @@ impl Studio {
 
     pub(super) fn drive_frame(&self) -> PathBuf {
         self.scratch.path().join("d").join("tour-drive-frame.png")
+    }
+
+    /// First run needs a completed scan with no games. Keep it separate
+    /// from both the supplied disc and the worker's example files.
+    pub(super) fn empty_disc_dir(&self) -> PathBuf {
+        self.scratch.path().join("empty-discs")
     }
 
     pub(super) fn disc_dir(&self) -> Option<&str> {
