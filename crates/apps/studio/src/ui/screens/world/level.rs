@@ -13,7 +13,7 @@ use scenario_edit::volumes::VolumeKind;
 use scenario_edit::{BlockKind, LabelKind, Scenario, Stood};
 use water_edit::LEVEL;
 
-use super::parts;
+use super::{items, parts};
 use super::water;
 use crate::app::events::{EventsNow, Reading};
 #[cfg(feature = "native")]
@@ -28,7 +28,7 @@ use crate::app::world_tool::{self, WorldTool};
 use crate::app::{Action, App, EncounterAction, tag_api};
 use crate::theme;
 use crate::ui::interact;
-use crate::ui::kit::button::{Tool, ToolHit};
+use crate::ui::kit::button::{Button, Tone, Tool, ToolHit};
 use crate::ui::kit::drag::{self, Cargo, Carried};
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::menu::{self, MenuRow};
@@ -39,7 +39,7 @@ use crate::ui::kit::tips::{Bound, Tip};
 use crate::ui::kit::tokens::{size, space};
 use crate::ui::kit::words;
 use crate::ui::kit::{bar, feedback, field};
-use crate::ui::kit::layout::{Area, Dock};
+use crate::ui::kit::layout::{Area, Dock, Pad};
 use crate::ui::outliner;
 use crate::ui::shell::{Cx, Pane, Place, SharedPane};
 
@@ -133,7 +133,7 @@ const KINDS: [(BlockKind, Icon, &str, &str); 16] = [
     (BlockKind::Vehicles, Icon::Vehicle, "Vehicles", "Vehicles and turrets"),
     (BlockKind::Weapons, Icon::Weapon, "Weapons", "Weapons lying in the level"),
     (BlockKind::Equipment, Icon::Weapon, "Equipment", "Grenades, ammunition and power-ups"),
-    (BlockKind::NetgameEquipment, Icon::Weapon, "Multiplayer items", "What a game type puts down, and how often"),
+    (BlockKind::NetgameEquipment, Icon::Weapon, "Weapons and vehicles", "What a game type puts down, and how often"),
     (BlockKind::StartingLocations, Icon::Players, "Player starts", "Where players come into the game"),
     (BlockKind::StartingEquipment, Icon::Players, "Starting equipment", "What players come in with"),
     (BlockKind::NetgameFlags, Icon::Flag, "Flags and goals", "Flags, hills and the other places a game type uses"),
@@ -145,41 +145,6 @@ const KINDS: [(BlockKind, Icon, &str, &str); 16] = [
     (BlockKind::SoundScenery, Icon::Sound, "Sounds", "Sounds with a place of their own"),
     (BlockKind::Decals, Icon::Decal, "Decals", "Marks on the ground and the walls"),
 ];
-
-/// What multiplayer item `i` puts down, as the kind that is placed by hand
-/// for it: its collection of vehicles, or by where its collection of items
-/// lies among the game's.
-fn holds(scenario: &Scenario, i: usize) -> Option<BlockKind> {
-    let held = scenario.object_tag(BlockKind::NetgameEquipment, i).filter(|r| !r.is_none())?;
-    held_kind(&held.group.0, scenario.tag_name(held.id).unwrap_or_default())
-}
-
-fn held_kind(class: &[u8; 4], path: &str) -> Option<BlockKind> {
-    match class {
-        b"vehc" | b"vehi" => Some(BlockKind::Vehicles),
-        b"weap" => Some(BlockKind::Weapons),
-        b"itmc" if path.contains("weapon") && !path.contains("ammo") => Some(BlockKind::Weapons),
-        b"itmc" | b"eqip" => Some(BlockKind::Equipment),
-        _ => None,
-    }
-}
-
-/// A group's count when the level's Multiplayer items put down `held` of its
-/// things as well as the `placed` ones.
-fn from_items(placed: usize, held: usize) -> String {
-    let held = crate::ui::kit::words::thousands(held);
-    if placed == 0 { format!("{held} from items") } else { format!("{} + {held} from items", crate::ui::kit::words::thousands(placed)) }
-}
-
-/// The same in a sentence, after what the group `does`. Each item is for the
-/// game types it names, so a match stands fewer of them.
-fn where_from(does: &str, placed: usize, held: usize) -> String {
-    let (verb, held) = (if held == 1 { "comes" } else { "come" }, crate::ui::kit::words::thousands(held));
-    match placed {
-        0 => format!("{does}. None is placed by hand: {held} {verb} from Multiplayer items, each in its own game types"),
-        _ => format!("{does}, placed by hand. {held} more {verb} from Multiplayer items, each in its own game types"),
-    }
-}
 
 /// How a placement is carried: `place:<kind>:<index>`.
 fn address((kind, index): Entry) -> String {
@@ -273,8 +238,6 @@ struct Group<'a> {
     found: usize,
     /// Whether the count is still unknown.
     unread: bool,
-    /// How many more the level's Multiplayer items put down.
-    held: usize,
     /// Its things show in the picture.
     shown: Option<bool>,
 }
@@ -284,7 +247,7 @@ impl Group<'_> {
         if finding {
             self.found > 0
         } else {
-            !short || self.count > 0 || self.held > 0 || self.unread || self.found > 0
+            !short || self.count > 0 || self.unread || self.found > 0
         }
     }
 }
@@ -342,12 +305,11 @@ impl Tree<'_> {
         let some = g.found > 0;
         let open = some && (self.finding() || self.level.open.contains(g.key));
         let count = match (g.count, self.finding() || g.found != g.count) {
-            (n, false) if g.held > 0 => from_items(n, g.held),
             (0, _) => if g.unread { "not read yet" } else { "none" }.to_owned(),
             (n, false) => crate::ui::kit::words::thousands(n),
             (n, true) => format!("{} of {}", g.found, crate::ui::kit::words::thousands(n)),
         };
-        let row = Row::new(g.key, g.words).icon(g.icon).note(&count).does(g.does).tree(depth, some.then_some(open)).dim((!some && g.held == 0) || g.shown == Some(false));
+        let row = Row::new(g.key, g.words).icon(g.icon).note(&count).does(g.does).tree(depth, some.then_some(open)).dim(!some || g.shown == Some(false));
         let row = match g.shown.filter(|_| some) {
             Some(true) => row.eye(true, "Hide", "Leaves these out of the picture"),
             Some(false) => row.eye(false, "Show again", "Puts these back in the picture"),
@@ -371,8 +333,15 @@ impl Tree<'_> {
         if count <= FEW || self.level.whole.contains(key) {
             return;
         }
+        self.show_all(key, count, depth);
+    }
+
+    fn show_all(&mut self, key: &str, count: usize, depth: usize) {
         let words = format!("Show all {}", crate::ui::kit::words::thousands(count));
-        if Row::new(&format!("{key}-all"), &words).tree(depth, None).dim(true).does("Shows the rest of them here").show(self.ui).clicked {
+        let pad = Pad { left: size::INDENT * depth as f32 + size::ARROW + space::EDGE, ..Pad::default() };
+        if crate::ui::screens::parts::inset(self.ui, pad, |_| {
+            Button::new(&format!("{key}-all"), &words, "Shows the rest of them here").tone(Tone::Link).show(self.ui)
+        }) {
             self.level.whole.insert(key.to_owned());
         }
     }
@@ -393,30 +362,27 @@ impl Tree<'_> {
         let key = kind.name();
         let position = scenario_edit::layout::block(kind).role(scenario_edit::Role::Position);
         let filter = self.finding() || app.bsp_only() && position.is_some();
+        let items = kind == BlockKind::NetgameEquipment;
+        let names = (items && (self.finding() || self.level.open.contains(key))).then(|| items::names(app, scenario));
+        let item_name = |i: usize| names.as_ref()?.get(i).map(String::as_str);
+        let query = self.find.to_lowercase();
         let found: Vec<usize> = if filter {
             (0..count).filter(|&i| {
                 if app.bsp_only() && position.is_some() && !self.level.here.contains(&(kind, i)) { return false; }
                 !self.finding() || outliner::placement_matches(self.find, scenario, kind, i)
+                    || item_name(i).is_some_and(|s| s.to_lowercase().contains(&query))
             }).collect()
         } else { Vec::new() };
         let found_n = if filter { found.len() } else { count };
         let shown = app.layers.placement(kind);
-        // A multiplayer level's vehicles and weapons are not placed by hand:
-        // its game types put them down.
-        let held = |of: BlockKind| (0..scenario.block(BlockKind::NetgameEquipment).len()).filter(|i| holds(scenario, *i) == Some(of)).count();
-        let from = match kind {
-            BlockKind::Vehicles | BlockKind::Weapons | BlockKind::Equipment => held(kind),
-            _ => 0,
-        };
-        let does = match kind {
-            _ if from > 0 => where_from(does, count, from),
-            BlockKind::NetgameEquipment if count > 0 => {
-                let [v, w, e] = [BlockKind::Vehicles, BlockKind::Weapons, BlockKind::Equipment].map(held);
-                format!("{does}: {v} of vehicles, {w} of weapons, {e} of grenades, ammunition and power-ups")
-            }
-            _ => does.to_owned(),
-        };
-        let Some((open, hit)) = self.group(&Group { key, icon, words, does: &does, count, found: found_n, unread: false, held: from, shown: Some(shown) }) else { return };
+        // Direct placements have their own groups. A respawning item is
+        // listed only at its source, even when it puts down a vehicle.
+        if count == 0 && !matches!(kind, BlockKind::Scenery | BlockKind::Crates | BlockKind::NetgameEquipment
+            | BlockKind::StartingLocations | BlockKind::NetgameFlags | BlockKind::LightFixtures | BlockKind::SoundScenery)
+        {
+            return;
+        }
+        let Some((open, hit)) = self.group(&Group { key, icon, words, does, count, found: found_n, unread: false, shown: Some(shown) }) else { return };
         if hit.trail {
             self.did.push(Did::Kind(kind, !shown));
         }
@@ -430,20 +396,21 @@ impl Tree<'_> {
         let mut folds = outliner::folds(&found, |i| {
             if self.level.folds { placement_fold(scenario, kind, i) } else { None }
         });
-        let icon_of = |i: usize| match holds(scenario, i).filter(|_| kind == BlockKind::NetgameEquipment) {
-            Some(BlockKind::Vehicles) => Icon::Vehicle,
-            Some(BlockKind::Equipment) => Icon::Crate,
-            _ => icon,
-        };
-        if kind == BlockKind::NetgameEquipment {
-            // Vehicles, then weapons, then the rest.
-            folds.sort_by_key(|(_, rows)| rows.first().and_then(|i| holds(scenario, *i)).map_or(KINDS.len(), |k| KINDS.iter().position(|row| row.0 == k).unwrap_or(KINDS.len())));
+        let icon_of = |i| if items { items::Kind::of(scenario, i).icon() } else { icon };
+        if items {
+            folds.sort_by_key(|(_, rows)| items::Kind::of(scenario, rows[0]));
         }
-        let row_count = folds.len();
-        for (tag, rows) in self.few(key, &folds) {
+        let limit = if items { 4 } else { FEW };
+        if !self.finding() && folds.iter().skip(limit).any(|(_, rows)| {
+            rows.iter().any(|&i| self.level.to.as_deref() == Some(address((kind, i)).as_str()))
+        }) {
+            self.level.whole.insert(key.to_owned());
+        }
+        let shown = if self.finding() || self.level.whole.contains(key) { folds.len() } else { folds.len().min(limit) };
+        for (tag, rows) in &folds[..shown] {
             let (Some(group), [_, _, ..]) = (*tag, rows.as_slice()) else {
                 for &i in rows {
-                    self.placement(app, actions, (kind, i), icon_of(i), 2);
+                    self.placement(app, actions, (kind, i), icon_of(i), 2, item_name(i));
                 }
                 continue;
             };
@@ -457,7 +424,7 @@ impl Tree<'_> {
                 }
             };
             let selected = all.iter().all(|e| app.session.is_selected(*e));
-            let open = self.level.open.contains(&fold);
+            let open = self.finding() || self.level.open.contains(&fold);
             let note = crate::ui::kit::words::thousands(rows.len());
             let does = format!("{path}. A click selects them all");
             let hit = Row::new(&fold, name).icon(icon_of(rows[0])).note(&note).tree(2, Some(open)).selected(selected, self.focused).does(&does).show(ui);
@@ -475,16 +442,18 @@ impl Tree<'_> {
             }
             if open {
                 for &i in self.few(&fold, rows) {
-                    self.placement(app, actions, (kind, i), icon_of(i), 3);
+                    self.placement(app, actions, (kind, i), icon_of(i), 3, item_name(i));
                 }
                 self.rest(&fold, rows.len(), 3);
             }
         }
-        self.rest(key, row_count, 2);
+        if shown < folds.len() {
+            self.show_all(key, found_n, 2);
+        }
     }
 
     /// Only rows reached through open folds take part in a range.
-    fn placement(&mut self, app: &App, actions: &mut Vec<Action>, entry: Entry, icon: Icon, depth: usize) {
+    fn placement(&mut self, app: &App, actions: &mut Vec<Action>, entry: Entry, icon: Icon, depth: usize, item: Option<&str>) {
         self.level.visible.push(entry);
         let ui = self.ui;
         let (kind, i) = entry;
@@ -495,8 +464,11 @@ impl Tree<'_> {
         if editable && self.name_row(named, &id) {
             return;
         }
-        let (name, what) = parts::called(app, kind, i);
-        let words = if depth > 2 && own().is_empty() { format!("#{i}") } else { name.clone() };
+        let (name, what) = match item {
+            Some(own) => (own.to_owned(), String::new()),
+            None => parts::called(app, kind, i),
+        };
+        let words = if item.is_none() && depth > 2 && own().is_empty() { format!("#{i}") } else { name.clone() };
         let note = if depth > 2 { String::new() } else { what };
         let path = app.session.scenario().and_then(|s| s.tag_name(s.object_tag(kind, i)?.id)).unwrap_or_default();
         let selected = app.session.is_selected(entry);
@@ -680,7 +652,6 @@ impl Tree<'_> {
             count,
             found,
             unread: false,
-            held: 0,
             shown: Some(shown),
         };
         let Some((open, hit)) = self.group(&group) else { return };
@@ -711,7 +682,6 @@ impl Tree<'_> {
                 count,
                 found: rows.len(),
                 unread: false,
-                held: 0,
                 shown: None,
             };
             if let Some((true, _)) = self.group_at(&group, 2) {
@@ -793,7 +763,6 @@ impl Tree<'_> {
             count,
             found: pools.len() + placed.len() + own.len(),
             unread: short.is_some(),
-            held: 0,
             shown: None,
         };
         let Some((true, _)) = self.group(&group) else { return };
@@ -837,7 +806,7 @@ impl Tree<'_> {
         let group = Group {
             key: "level-cameras", icon: Icon::Camera, words: "Cameras",
             does: cameras.unsure.unwrap_or("The level's cameras. Shot cameras are in Cinematics"),
-            count: cameras.own.len(), found: rows.len(), unread: false, held: 0, shown: None,
+            count: cameras.own.len(), found: rows.len(), unread: false, shown: None,
         };
         let Some((true, _)) = self.group(&group) else { return };
         for camera in rows {
@@ -872,7 +841,7 @@ impl Tree<'_> {
         let group = Group {
             key: "path-placed", icon: Icon::Path, words: "Paths", does: "Curves and the pieces they repeat",
             count: t.placed().len() + usize::from(draft.is_some()), found: paths.len() + usize::from(show_new),
-            unread: false, held: 0, shown: None,
+            unread: false, shown: None,
         };
         let Some((true, _)) = self.group(&group) else { return };
         let mut row = |id: Option<&str>, words: &str, note: String, missing: bool| {
@@ -924,7 +893,7 @@ impl Tree<'_> {
         }
         let group = Group {
             key: "level-events", icon: Icon::Event, words: "Events", does: "What happens during a match",
-            count: events.len(), found: found.len(), unread: false, held: 0, shown: None,
+            count: events.len(), found: found.len(), unread: false, shown: None,
         };
         let Some((true, _)) = self.group(&group) else { return };
         for &i in self.few(group.key, &found) {
@@ -948,7 +917,7 @@ impl Tree<'_> {
             || outliner::matches(self.find, "Flocks", &names[i], i)).collect();
         let group = Group {
             key: "level-flocks", icon: Icon::Creature, words: "Flocks", does: "Animals that move together",
-            count: flocks.len(), found: found.len(), unread: false, held: 0, shown: None,
+            count: flocks.len(), found: found.len(), unread: false, shown: None,
         };
         let Some((true, _)) = self.group(&group) else { return };
         let picked = app.desk().creature_selected().map(|p| p.flock());
@@ -972,7 +941,7 @@ impl Tree<'_> {
         let found: Vec<usize> = (0..names.len()).filter(|&i| (!app.bsp_only() || here(i))
             && (!self.finding() || outliner::matches(self.find, "Squads", &names[i], i))).collect();
         let group =
-            Group { key: "squads", icon: Icon::Squad, words: "Squads", does: "The characters that fight together", count: names.len(), found: found.len(), unread: false, held: 0, shown: None };
+            Group { key: "squads", icon: Icon::Squad, words: "Squads", does: "The characters that fight together", count: names.len(), found: found.len(), unread: false, shown: None };
         let Some((true, _)) = self.group(&group) else { return };
         for &i in self.few("squads", &found) {
             let on = matches!(app.encounters.selected, Some(SquadTarget::Squad(s) | SquadTarget::Start(s, _)) if s == i);
@@ -1018,7 +987,6 @@ impl Tree<'_> {
             count: doc.brushes.len(),
             found: found.len(),
             unread: false,
-            held: 0,
             shown: Some(shown),
         };
         let Some((open, hit)) = self.group(&group) else { return };
@@ -1089,7 +1057,6 @@ impl Tree<'_> {
             // Each goal has its row, with a way to place one.
             found: found.len().max(if self.finding() { 0 } else { 1 }),
             unread: false,
-            held: 0,
             shown: None,
         };
         let Some((true, _)) = self.group(&group) else { return };
@@ -1200,7 +1167,7 @@ impl Level {
             self.seen = now;
             if let (Some((kind, i)), Some(scenario)) = (now, app.session.scenario()) {
                 self.open.insert(kind.name().to_owned());
-                if i >= FEW {
+                if i >= FEW && kind != BlockKind::NetgameEquipment {
                     self.whole.insert(kind.name().to_owned());
                 }
                 if let Some(group) = placement_fold(scenario, kind, i) {
@@ -1284,7 +1251,7 @@ impl Level {
 
     fn add(cx: &mut Cx<'_, '_>, did: &mut Vec<Did>) {
         let ui = cx.ui;
-        let add = Tool::new("level-add", Icon::Add, "Add", "Puts something new in the level");
+        let add = Tool::new("level-add", Icon::Add, "Add", "Puts something new in the level").more();
         if let Some(hit) = add.answer(ui) {
             let held = hit == ToolHit::More && ui.is_mouse_down(MouseButton::Left);
             menu::open_below(ui, "##level-add-list", held);
@@ -1488,11 +1455,11 @@ impl Level {
         if app.world_tool() != WorldTool::Camera {
             tree.cameras(app, &cameras);
         }
-        if !matches!(tool, WorldTool::Volume | WorldTool::Event) {
-            tree.volumes(app, cx.actions, &event_areas);
-        }
         if !matches!(tool, WorldTool::Squad | WorldTool::Event) {
             tree.squads(app);
+        }
+        if !matches!(tool, WorldTool::Volume | WorldTool::Event) {
+            tree.volumes(app, cx.actions, &event_areas);
         }
         if tool != WorldTool::Creature {
             tree.flocks(app);
@@ -1796,16 +1763,9 @@ mod tests {
     }
 
     #[test]
-    fn a_multiplayer_item_is_known_by_what_it_puts_down() {
-        for (class, path, kind) in [
-            (b"vehc", r"multiplayer\vehicles\warthog", Some(BlockKind::Vehicles)),
-            (b"itmc", r"multiplayer\single_weapons\sniper_rifle", Some(BlockKind::Weapons)),
-            (b"itmc", r"multiplayer\single_weapon_ammo\shotgun_ammo", Some(BlockKind::Equipment)),
-            (b"itmc", r"multiplayer\powerups\overshield", Some(BlockKind::Equipment)),
-            (b"scen", r"objects\rock", None),
-        ] {
-            assert_eq!(held_kind(class, path), kind, "{path}");
-        }
+    fn multiplayer_folds_show_vehicles_before_weapons_and_pickups() {
+        use items::Kind::*;
+        assert!(Vehicle < Weapon && Weapon < Grenade && Grenade < Powerup);
     }
 
     #[test]
@@ -1814,26 +1774,16 @@ mod tests {
         let short = true;
         let mut group = Group {
             key: "weapons", icon: Icon::Weapon, words: "Weapons", does: "",
-            count: 0, found: 0, held: 0, shown: None, unread: false,
+            count: 0, found: 0, shown: None, unread: false,
         };
         assert!(!group.visible(false, short));
         assert!(group.visible(false, false));
-        group.held = 6;
+        group.count = 6;
         assert!(group.visible(false, short));
         assert!(!group.visible(true, short));
-        group.held = 0;
+        group.count = 0;
         group.unread = true;
         assert!(group.visible(false, short));
-    }
-
-    #[test]
-    fn what_the_items_put_down_is_counted_and_said() {
-        assert_eq!(from_items(0, 8), "8 from items");
-        assert_eq!(from_items(3, 1_200), "3 + 1200 from items");
-        assert_eq!(from_items(3, 12_000), "3 + 12,000 from items");
-        let vehicles = where_from("Things to drive", 0, 8);
-        assert_eq!(vehicles, "Things to drive. None is placed by hand: 8 come from Multiplayer items, each in its own game types");
-        assert_eq!(where_from("Things to drive", 2, 1), "Things to drive, placed by hand. 1 more comes from Multiplayer items, each in its own game types");
     }
 
     #[test]

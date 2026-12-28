@@ -178,6 +178,9 @@ impl BuildingView {
 /// The World's own state, `App::world`.
 #[derive(Clone, Debug, Default)]
 pub struct WorldState {
+    /// Multiplayer spawns have no script-name field. Keep their display names
+    /// with the open world, keyed by identity so undo and reordering are safe.
+    pub(crate) spawn_names: std::collections::BTreeMap<(u64, scenario_edit::scenario::PlacementId), String>,
     hand: WorldTool,
     pressed: Option<Pressed>,
     pub(crate) view_menu: Option<WorldViewMenu>,

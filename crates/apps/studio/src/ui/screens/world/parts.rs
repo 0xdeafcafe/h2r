@@ -105,6 +105,11 @@ pub(super) fn placement_tools(cx: &mut Cx<'_, '_>, boxing: &mut bool) {
 pub(super) fn called(app: &App, kind: BlockKind, index: usize) -> (String, String) {
     let label = scenario_edit::layout::block(kind).label;
     let Some(scenario) = app.session.scenario() else { return (label.to_owned(), format!("#{index}")) };
+    if kind == BlockKind::NetgameEquipment {
+        let title = super::items::Kind::of(scenario, index).title();
+        let name = super::items::names(app, scenario).get(index).cloned().unwrap_or_else(|| title.to_lowercase());
+        return (name, format!("{title} that comes back"));
+    }
     let (ty, _) = outliner::instance_columns(scenario, kind, index);
     let ty = (ty != "\u{2014}").then_some(ty);
     match (tag_api::placement_name(scenario, kind, index), ty) {
@@ -130,7 +135,13 @@ pub(super) fn selected(app: &App) -> Option<(String, String)> {
         return (!all.is_empty()).then(|| (format!("{} selected", all.len()), String::new()));
     };
     let (name, what) = called(app, kind, index);
-    Some((name, format!("{what}, {}", scenario_edit::layout::block(kind).label)))
+    if let Some(marker) = session.markers().iter().find(|m| (m.block, m.index) == (kind, index))
+        && let Some(bounds) = session.placement_bounds(marker)
+    {
+        let [x, y, z]: [f32; 3] = std::array::from_fn(|k| (bounds.max[k] - bounds.min[k]) * marker.scale.abs());
+        return Some((name, format!("{x:.1} × {y:.1} × {z:.1} units")));
+    }
+    Some((name, what))
 }
 
 /// Bring `at` to the middle of the picture, with `across` units of the level

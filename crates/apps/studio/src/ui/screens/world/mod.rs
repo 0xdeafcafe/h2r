@@ -22,6 +22,7 @@ mod goto;
 mod ground;
 mod hand;
 mod keyed;
+mod items;
 pub(super) mod land;
 #[cfg(feature = "native")]
 mod lay;
@@ -76,6 +77,7 @@ use crate::ui::kit::drag::{self, Cargo};
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::tips::Bound;
 use crate::ui::kit::tokens::{size, space};
+use crate::ui::kit::layout::{Area, Pad};
 #[cfg(feature = "native")]
 use crate::ui::kit::card;
 use crate::ui::kit::{bar, feedback, keys};
@@ -242,6 +244,12 @@ fn load(cargo: &Cargo) -> Option<Load> {
 }
 
 impl World {
+    fn caption(ui: &dear_imgui_rs::Ui, frame: Area, name: &str, facts: &str) {
+        let inset = frame.pad(Pad::all(space::WORD));
+        let (min, max) = inset.corners();
+        bar::facts(ui, [min[0], max[1]], inset.width(), name, facts);
+    }
+
     fn player_view(&self, _app: &App) -> bool {
         #[cfg(feature = "native")]
         if self.game.is_some() {
@@ -476,15 +484,16 @@ impl Screen for World {
 
     #[cfg(feature = "native")]
     fn rest(&mut self, cx: &mut Cx<'_, '_>) {
-        let ([x, y], [w, h]) = (cx.ui.cursor_screen_pos(), cx.room);
+        let area = Area::here(cx.ui, cx.room);
         let Some(picture) = cx.studio.play.last_picture(cx.app) else {
             feedback::empty(cx.ui, "world-rests", Icon::Level, "The level has not been drawn yet", "Press here to go to it", None, cx.room);
             return;
         };
-        card::cover(cx.ui, picture, [x, y], [x + w, y + h], [0.5; 2]);
-        let at = [x + space::WORD, y + h - space::WORD];
-        bar::facts(cx.ui, at, w - 2.0 * space::WORD, "As it was last drawn", "");
-        crate::ui::kit::touch::end_at(cx.ui, [x, y + h]);
+        area.draw(cx.ui, |frame| {
+            let (min, max) = frame.corners();
+            card::cover(cx.ui, picture, min, max, [0.5; 2]);
+            Self::caption(cx.ui, frame, "As it was last drawn", "");
+        });
     }
 
     fn document(&mut self, cx: &mut Cx<'_, '_>) {
@@ -493,8 +502,7 @@ impl Screen for World {
             return;
         }
         let ui = cx.ui;
-        let [x, y] = ui.cursor_screen_pos();
-        let [w, h] = cx.room;
+        let area = Area::here(ui, cx.room);
         self.colours.follow(cx);
         if let Some(id) = self.bring.take() {
             cx.show_pane(id);
@@ -555,6 +563,7 @@ impl Screen for World {
         }
         #[cfg(feature = "native")]
         {
+            let ([x, y], [w, h]) = (area.corners().0, area.size());
             cx.app.frame.dock_seen.push((dock::Panel::World, dock::Area::new(x, y, w, h)));
             let shown = cx.studio.take_world_picture(cx.app);
             level_picture::lend(cx, self.framing.take());
@@ -590,18 +599,19 @@ impl Screen for World {
             }
         }
         #[cfg(feature = "native")]
-        let foot = self.colours.over(cx, [x, y], [w, h]);
+        let foot = self.colours.over(cx, area);
         #[cfg(not(feature = "native"))]
         let foot = false;
-        self.landing(cx, [x, y], [x + w, y + h]);
+        let (min, max) = area.corners();
+        self.landing(cx, min, max);
         if !foot && !self.player_view(cx.app) && let Some((name, facts)) = self.hand(cx.app).facts(cx.app) {
-            bar::facts(ui, [x + space::WORD, y + h - space::WORD], w - 2.0 * space::WORD, &name, &facts);
+            Self::caption(ui, area, &name, &facts);
         }
         #[cfg(feature = "native")]
         {
             // Under the word at the top of a level as it was.
             let under = if cx.app.level_colours_open() { size::TOOL + space::WORD } else { 0.0 };
-            let corner = [x + space::WORD, y + space::WORD + under];
+            let corner = area.pad(Pad { top: space::WORD + under, ..Pad::all(space::WORD) });
             if !structures::ask(cx, corner) {
                 self.bake_ask(cx, corner);
             }
@@ -893,18 +903,17 @@ impl World {
 
     /// The question a change of the level's shape asks: its baked light is
     /// out of date.
-    fn bake_ask(&self, cx: &mut Cx<'_, '_>, at: [f32; 2]) {
+    fn bake_ask(&self, cx: &mut Cx<'_, '_>, area: Area) {
         use crate::app::light_bake_auto as auto;
         if !cx.app.light_bake.auto.ask_up(auto::now_ms()) {
             return;
         }
         let ui = cx.ui;
-        ui.set_cursor_screen_pos(at);
-        match feedback::toast(ui, "world-bake", feedback::Level::Info, auto::ASK_WORDS, "Bake", "Bakes the lighting now") {
+        area.draw(ui, |_| match feedback::toast(ui, "world-bake", feedback::Level::Info, auto::ASK_WORDS, "Bake", "Bakes the lighting now") {
             Some(feedback::ToastHit::Act) => cx.app.light_bake_ask_accept(),
             Some(feedback::ToastHit::Close) => cx.app.light_bake_ask_dismiss(),
             None => {}
-        }
+        });
     }
 }
 

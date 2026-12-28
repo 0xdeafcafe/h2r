@@ -160,13 +160,14 @@ The view keeps the way it looks.
 | Events | Lists events in the open script. Pick one to open its inspector and the events list |
 | A placement's row | Its name and kind on one line. The name shortens first. Hover for both in full |
 | Numbered placements | **One row for the same things** folds a series such as `palm_01`, `palm_02` under **palm** with its count, including variations of the same model. Expand it to pick one by its script name |
-| A group's row | Its count lines up with the counts at every depth. **Filter > Only what the level has** hides empty groups. Counts from items and water still to be read stay visible. A group with no rows has no triangle |
+| A group's row | Its count lines up with the counts at every depth. **Filter > Only what the level has** hides empty groups. Water still to be read stays visible. A group with no rows has no triangle |
 | Click, double click | Selects and leaves the camera, goes to it |
 | The eye, on hover or keyboard focus | Hides it here. The crossed eye stays visible until it is shown again. The game still has it |
 | Drag a row | Into a group; onto the World, a copy there |
 | The house | Back out of a building or a group to the whole level |
 | A group of hundreds | The first few, then **Show all 61** |
-| Vehicles, Weapons, Equipment | Its count, with what **Multiplayer items** put down beside it: **3 + 8 from items**, or **8 from items** with none placed by hand. It counts each item once, whatever game types it is for. The tooltip says where they come from. The rows of Multiplayer items are grouped by what they hold |
+| Weapons and vehicles | Respawning items appear once, vehicles first, grouped by collection. **Show all** gives the total number of placements. Vehicles, Weapons and Equipment list only things placed directly |
+| Item names | Level, Properties and the picture share one name. An unnamed item takes its collection name and the nearer flag base, or a number when the side is unclear. **Name** changes its display name for the open level. Clear it to restore the automatic name. Multiplayer spawns have no script-name field in the level file |
 | Structure | Makes the ground, walls and built-in pieces what a press picks, until it is pressed again |
 | A row under Structure | A [ready-made structure](../structure-pack.md#moved-by-hand) in the map: selects it. The last row says how far the map is with being built with them |
 | Structure > Textures | Its count once they are read. Opens the level's pictures, to [recolour together](colour.md#change-many) |
