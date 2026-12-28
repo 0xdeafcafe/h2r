@@ -38,14 +38,13 @@ use crate::ui::kit::icon::Icon;
 use crate::ui::kit::menu::{self, MenuRow};
 use crate::ui::kit::tips::{Bound, Tip};
 use crate::ui::kit::tokens::size;
-use crate::ui::kit::touch::end_at;
 use crate::ui::kit::{bar, feedback, run, tabs};
 use crate::ui::pose::{self, Who, short_name};
 use crate::ui::shell::{Bars, Cell, Cx, Pane, Place, Screen, Status};
 
 /// How tall the poses start.
-const POSES_H: f32 = 164.0;
-const SHOW_W: f32 = 72.0;
+const POSES_H: f32 = size::SCREEN_STRIP[0];
+const SHOW_W: f32 = size::VALUE_ROW_NUMBER;
 
 /// The benches of the screen, as [`RigBench::ALL`] has them.
 const BENCHES: [(&str, &str); 3] = [
@@ -513,19 +512,18 @@ impl Rig {
 
     /// The picture, and at its right the clip's bones and his.
     fn matched(&mut self, cx: &mut Cx<'_, '_>, c: &Character) {
+        use crate::ui::kit::layout::{self, Len};
         let (ui, room) = (cx.ui, cx.room);
-        let [x, y] = ui.cursor_screen_pos();
-        let wide = self.table.width(room[0]);
-        let left = (room[0] - wide - size::PANE_GAP).max(1.0);
-        cx.room = [left, room[1]];
-        self.view.draw(cx, c, &mut self.hand, &mut self.making);
-        ui.set_cursor_screen_pos([x + left, y]);
-        self.table.splitter(ui, room);
-        ui.set_cursor_screen_pos([x + left + size::PANE_GAP, y]);
-        cx.room = [wide, room[1]];
-        self.table.draw(cx, c);
+        let columns = [Len::REST, Len::Is(size::PANE_GAP), Len::Is(self.table.width(room[0]))];
+        layout::across(ui, room, &columns, 0.0, |n, cell| {
+            cx.room = cell.size();
+            match n {
+                0 => self.view.draw(cx, c, &mut self.hand, &mut self.making),
+                1 => self.table.splitter(ui, room),
+                _ => self.table.draw(cx, c),
+            }
+        });
         cx.room = room;
-        end_at(ui, [x, y + room[1]]);
     }
 
     /// What a drag does with the tool in hand.
@@ -683,8 +681,8 @@ impl Screen for Rig {
                 if cx.app.pose.bench == RigBench::Match {
                     self.matched(cx, c);
                 } else if !self.poses.draw_preview(cx, c) {
-                    let corner = cx.ui.cursor_screen_pos();
-                    let end = [corner[0] + cx.room[0], corner[1] + cx.room[1]];
+                    let area = crate::ui::kit::layout::Area::here(cx.ui, cx.room);
+                    let (corner, end) = area.corners();
                     self.view.draw(cx, c, &mut self.hand, &mut self.making);
                     self.poses.accept_drop(cx, c, [corner, end]);
                 }
