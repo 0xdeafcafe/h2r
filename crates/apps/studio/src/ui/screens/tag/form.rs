@@ -22,7 +22,8 @@ use crate::ui::kit::feedback::{self, Level};
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::pane::Splitter;
 use crate::ui::kit::tokens::{size, space};
-use crate::ui::kit::touch::end_at;
+use crate::ui::kit::layout::{Area, Dock, Len, Pad, across, column};
+use crate::ui::kit::pane::window;
 use crate::ui::shell::Cx;
 use crate::ui::tags::{self, SheetDrawn, TagsUi, keys, layout, receipt};
 use crate::ui::interact;
@@ -30,13 +31,13 @@ use crate::ui::interact;
 use crate::ui::{bring, states};
 
 /// Under this the results of a search take the form's place.
-const BESIDE_FROM: f32 = 560.0;
+const BESIDE_FROM: f32 = size::RIGHT.1[1];
 
 /// The tag's fields over the whole of the document.
 pub(super) fn draw(cx: &mut Cx<'_, '_>, t: &TagEntry) {
     let ui = cx.ui;
-    let [x, y] = ui.cursor_screen_pos();
-    let [w, h] = cx.room;
+    let page = Area::here(ui, cx.room);
+    let ([_, y], _) = page.corners();
     let _dense = crate::ui::kit::tokens::density::density(ui, crate::ui::kit::tokens::density::Density::Compact);
     interact::panel(ui, interact::Panel::TagData);
     if let Access::None(why) = &t.access {
@@ -73,83 +74,85 @@ pub(super) fn draw(cx: &mut Cx<'_, '_>, t: &TagEntry) {
         find::others(app, st, query, actions);
     }
 
-    ui.set_cursor_screen_pos([x + space::EDGE, y + space::ICON]);
-    let mut over = 0.0;
-    ui.group(|| {
-        let from = ui.cursor_screen_pos()[1];
-        #[cfg(feature = "native")]
-        from_elsewhere(ui, app, t);
-        #[cfg(not(feature = "native"))]
-        super::browser::no_editor(ui, t);
-        tags::access_band(ui, app, t);
-        receipt::bands(ui, app, st, t, actions);
-        problem(ui, st);
-        over = ui.cursor_screen_pos()[1] - from;
-    });
-    let top = y + space::ICON + over;
-    let tall = (y + h - top).max(1.0);
-
+    // The notices grow with their content. Search runs right up to the
+    // document bar when there are none. The form keeps its own top inset.
+    ui.group(|| column(ui, |column| {
+        column.inset(Pad::sides(space::EDGE, 0.0), |notices| {
+            notices.put(|_| {
+                #[cfg(feature = "native")]
+                from_elsewhere(ui, app, t);
+                #[cfg(not(feature = "native"))]
+                super::browser::no_editor(ui, t);
+                tags::access_band(ui, app, t);
+                receipt::bands(ui, app, st, t, actions);
+                problem(ui, st);
+            });
+        });
+    }));
+    let body = page.pad(Pad { top: ui.item_rect_size()[1], ..Pad::default() });
+    let mut dock = Dock::new(ui, body);
     st.panel.follow_level(app, t.id);
     let restore = st.restoring();
     let mut drawn = PaneRects { path_bar: app.tag_views.live.drawn.path_bar, ..PaneRects::default() };
-    st.found.alone = w < BESIDE_FROM;
+    st.found.alone = body.width() < BESIDE_FROM;
     let found = find::open(app, st);
     let alone = found && st.found.alone;
-    let mut left = 0.0;
     if found {
         let (usual, ends) = (size::RIGHT.0, size::LEFT.1);
-        let mut across = app.tag_views.live.widths.found.unwrap_or(usual).clamp(ends[0], ends[1]);
-        if alone {
-            across = w;
-        }
-        crate::ui::kit::pane::window::placed(ui, "##tag-found", [x, top], [across, tall], WindowFlags::empty(), ChildFlags::NONE, || {
-            find::draw(ui, app, st, t.id, actions);
+        let mut width = app.tag_views.live.widths.found.unwrap_or(usual).clamp(ends[0], ends[1]);
+        dock.left(Len::Is(if alone { body.width() } else { width }), |hits| {
+            drawn.found = Some(bounds(hits));
+            window::fixed(ui, "##tag-found", hits.size(), || find::draw(ui, app, st, t.id, actions));
         });
-        drawn.found = Some([x, top, x + across, top + tall]);
         if !alone {
-            ui.set_cursor_screen_pos([x + across, top]);
-            let splitter = Splitter { id: "tag-found-width", upright: true, length: tall, after: false, usual: &[usual], ends };
-            if splitter.show(ui, &mut across) {
-                app.tag_views.live.widths.found = (across != usual).then_some(across);
+            dock.left(Len::Is(size::PANE_GAP), |grip| {
+                let splitter = Splitter { id: "tag-found-width", upright: true, length: grip.height(), after: false, usual: &[usual], ends };
+                if splitter.show(ui, &mut width) {
+                    app.tag_views.live.widths.found = (width != usual).then_some(width);
+                }
+            });
+        }
+    }
+    st.panel.beside_hits = found && !alone;
+    dock.fill(|rest| {
+        let form = rest.pad(Pad { left: space::ICON, top: space::GROUP, ..Pad::default() });
+        form.draw(ui, |form| {
+            fields_in(ui, app, st, t, form, restore, dialogs, actions);
+            drawn.form = Some(bounds(form));
+            let top = form.corners().0[1];
+            let first = st.panel.drawn_y.iter().position(|row| *row >= top - 1.0).and_then(|i| st.panel.drawn.get(i));
+            if first.is_some() || st.panel.drawn.is_empty() {
+                app.tag_views.live.top_row = first.map(|d| d.path.clone());
             }
-            left = across + size::PANE_GAP;
-        }
-    }
-    if !alone {
-        st.panel.beside_hits = found;
-        let at = [x + left + space::ICON, top];
-        let room = [(w - left - space::ICON).max(1.0), tall];
-        fields_in(ui, app, st, t, at, room, restore, dialogs, actions);
-        drawn.form = Some([at[0], at[1], at[0] + room[0], at[1] + room[1]]);
-        let first = st.panel.drawn_y.iter().position(|row| *row >= top - 1.0).and_then(|i| st.panel.drawn.get(i));
-        if first.is_some() || st.panel.drawn.is_empty() {
-            app.tag_views.live.top_row = first.map(|d| d.path.clone());
-        }
-    }
+        });
+    });
     let selected = st.selected(app);
     let view = &mut app.tag_views.live;
     view.drawn = drawn;
-    view.class = layout::Class::of(w).id();
+    view.class = layout::Class::of(page.width()).id();
     view.selected = selected;
-    end_at(ui, [x, y + h]);
 }
 
-/// The fields at `at`, scrolling on their own.
+pub(super) fn bounds(area: Area) -> [f32; 4] {
+    let ([left, top], [right, bottom]) = area.corners();
+    [left, top, right, bottom]
+}
+
+/// The fields, scrolling on their own.
 #[allow(clippy::too_many_arguments)]
 fn fields_in(
     ui: &Ui,
     app: &mut App,
     st: &mut TagsUi,
     t: &TagEntry,
-    at: [f32; 2],
-    room: [f32; 2],
+    area: Area,
     restore: bool,
     dialogs: bool,
     actions: &mut Vec<Action>,
 ) {
     // The rows own Tab, Return and the arrows (`fields::cursor`): the
     // window takes no navigation of its own.
-    crate::ui::kit::pane::window::placed(ui, "##tag-form", at, room, WindowFlags::NO_NAV_INPUTS, ChildFlags::NONE, || {
+    window::scroll(ui, "##tag-form", area.size(), WindowFlags::NO_NAV_INPUTS, ChildFlags::NONE, "Field cursor owns navigation", || {
         if restore {
             ui.set_scroll_y(app.tag_views.live.scroll.form);
         }
@@ -192,15 +195,16 @@ fn pressed(ui: &Ui, app: &mut App, st: &mut TagsUi) {
 
 /// A line over the form with the one thing to do about it.
 fn line(ui: &Ui, id: &str, level: Level, words: &str, act: &str, does: &str) -> bool {
-    let [x, y] = ui.cursor_screen_pos();
-    let w = ui.content_region_avail()[0] - space::EDGE;
     let button = Button::new(id, act, does).tone(Tone::Link);
-    let across = button.natural(ui);
-    let words_w = (ui.calc_text_size(words)[0] + size::ICON + space::ICON + 1.0).min(w - across - space::WORD);
-    feedback::message(ui, level, words, words_w);
-    ui.set_cursor_screen_pos([x + words_w + space::WORD, y]);
-    let hit = button.show(ui);
-    end_at(ui, [x, y + size::ROW + space::ICON]);
+    let mut hit = false;
+    let row = Area::here(ui, [ui.content_region_avail()[0], size::row()]).pad(Pad { right: space::EDGE, ..Pad::default() });
+    across(ui, row.size(), &[Len::REST, Len::Is(button.natural(ui))], space::WORD, |n, cell| {
+        if n == 0 {
+            feedback::message(ui, level, words, cell.width());
+        } else {
+            hit = button.show(ui);
+        }
+    });
     hit
 }
 
@@ -267,7 +271,6 @@ pub(in crate::ui::screens) fn missing(cx: &mut Cx<'_, '_>) {
     let lost = level.zip(front(cx.app)).filter(|_| cx.app.loading().is_none()).map(|(map, (_, key))| (tags_side::lost_tag(map), key.path.clone()));
     let Some(((title, hint), path)) = lost else {
         states::panel(ui, cx.app, Panel::Inspector);
-        end_at(ui, ui.cursor_screen_pos());
         return;
     };
     let act = Some(("Find by name", "Searches every tag for its name"));

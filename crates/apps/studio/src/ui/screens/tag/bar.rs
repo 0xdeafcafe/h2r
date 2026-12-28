@@ -20,6 +20,7 @@ use crate::ui::kit::bar;
 use crate::ui::kit::button::Tool;
 use crate::ui::kit::field::{Combo, search};
 use crate::ui::kit::icon::Icon;
+use crate::ui::kit::layout::{Area, Dock, Edge, Len, Pad, Stick};
 use crate::ui::kit::menu::{self, MenuRow};
 use crate::ui::kit::tips::Tip;
 use crate::ui::kit::tokens::{size, space};
@@ -28,17 +29,6 @@ use crate::ui::shell::Cx;
 use crate::ui::tags::{TagsUi, keys};
 use crate::ui::interact;
 
-/// The room the parts at the bar's right take, and how little the crumbs
-/// are left before the words by the level choice go.
-const FIND_W: f32 = 152.0;
-const REACH_W: f32 = 136.0;
-const CRUMBS_LEAST: f32 = 260.0;
-/// Under this the views are one list, and the rest keep their icons: how
-/// wide each is then.
-const NARROW: f32 = 520.0;
-const NARROW_VIEWS_W: f32 = 68.0;
-const NARROW_FIND_W: f32 = 64.0;
-const NARROW_REACH_W: f32 = 44.0;
 const VIEW_LIST: &str = "##tag-view-list";
 const MORE_LIST: &str = "##tag-head-more-list";
 
@@ -75,77 +65,63 @@ fn views(link: &Link) -> Vec<(&'static str, &'static str, &'static str)> {
 /// Draw the bar for tag `id` of `link`, at the cursor a tool sits at.
 pub(super) fn draw(cx: &mut Cx<'_, '_>, link: &Link, id: Option<TagId>, view: View, bytes: &mut Bytes) {
     let ui = cx.ui;
-    let [x0, y0] = ui.cursor_screen_pos();
-    let width = cx.room[0] - 2.0 * space::icon();
+    let bar = Area::here(ui, [cx.room[0], size::TOOL])
+        .pad(Pad { right: space::icon() + space::icon(), ..Pad::default() });
     let views = views(link);
     let words: Vec<(&str, &str)> = views.iter().map(|(w, does, _)| (*w, *does)).collect();
     let on = views.iter().position(|(.., lens)| *lens == link.lens)
         .or_else(|| views.iter().position(|(.., lens)| *lens == view.id())).unwrap_or(0);
-    let narrow = width < NARROW;
-    let gap = space::icon();
-    let switch = if narrow { NARROW_VIEWS_W } else { tabs::switch_width(ui, &words) };
-    let find_w = if narrow { NARROW_FIND_W } else { FIND_W.min(width * 0.2) };
-    let compact = view == View::Bytes || !cx.studio.tags.panel.settings.search.is_empty();
-    let reach_w = if narrow { NARROW_REACH_W } else { (if compact { 128.0 } else { REACH_W }).min(width * 0.2) };
-    let searchable = matches!(view, View::Form | View::Bytes);
-    let mut tools = switch + gap + size::TOOL;
-    if id.is_some() {
-        tools += reach_w + gap;
-        if searchable {
-            tools += find_w + size::TOOL + 2.0 * gap;
-        }
-    }
-    let label = ui.calc_text_size(reach::WORDS)[0].ceil() + 2.0 * gap;
-    let labelled = width - tools - label - space::WORD >= CRUMBS_LEAST;
-    if labelled && id.is_some() {
-        tools += label;
-    }
-
-    bar::ends(ui, cx.room[0], tools, |end| match end {
-        bar::End::Left => {
-            if let Some(id) = id {
-                let room = (width - tools - space::WORD).max(1.0);
-                bar::centred(ui, size::BUTTON, || path::draw(ui, cx.app, &mut cx.studio.tags, id, room, cx.actions));
-            }
-        }
-        bar::End::Right => {
-            if let Some(id) = id {
-                let (app, st) = (&mut *cx.app, &mut cx.studio.tags);
-                if labelled {
-                    bar::word(ui, reach::WORDS);
-                }
-                reach::draw(ui, app, st, id, reach_w, keys::bound("scope"), cx.actions);
-                ui.same_line_with_spacing(0.0, gap);
-                if searchable {
-                    if view == View::Bytes {
-                        bytes.find_box(ui, app.shown_tags(), id, find_w);
-                        ui.same_line_with_spacing(0.0, gap);
-                        bytes.find_menu(ui, app);
-                    } else {
-                        find(ui, st, find_w);
-                        ui.same_line_with_spacing(0.0, gap);
-                        view_menu(ui, app, st, id);
-                    }
-                    ui.same_line_with_spacing(0.0, gap);
-                }
-            }
-            let picked = if narrow {
-                let names: Vec<_> = words.iter().map(|(w, _)| *w).collect();
-                let tip = Tip::new("Shown as", "The tag's fields by name, or its bytes");
-                Combo::new("tag-lens", tip, names[on], switch).bar().choose(ui, &names, on)
-            } else {
-                tabs::switch(ui, "tag-lens", &words, on)
-            };
-            if let Some(n) = picked.filter(|n| *n != on) {
-                super::show(cx.app, views[n].2);
-            }
-            ui.same_line_with_spacing(0.0, gap);
-            whole(cx, link, id);
-        }
+    let narrow = bar.width() < size::RIGHT.1[1];
+    let mut dock = Dock::new(ui, bar);
+    dock.gap(space::icon());
+    let more = dock.cut(Edge::Right, Len::Is(size::TOOL));
+    let switch = dock.cut(Edge::Right, Len::Is(if narrow { size::VALUE_ROW_NUMBER } else { tabs::switch_width(ui, &words) }));
+    let search = (id.is_some() && matches!(view, View::Form | View::Bytes)).then(|| {
+        let options = dock.cut(Edge::Right, Len::Is(size::TOOL));
+        let width = if narrow { Len::Is(size::VALUE_ROW_INLINE) }
+            else { Len::Part { share: 0.2, least: size::COMBO_MIN, most: size::LIST_SIDE_MIN } };
+        (dock.cut(Edge::Right, width), options)
     });
-    if id.is_some() {
-        cx.app.tag_views.live.drawn.path_bar = Some([x0, y0, x0 + width, y0 + size::TOOL]);
+    if let Some(id) = id {
+        let width = if narrow { size::DIALOG_FOOT } else { size::FORM_INLINE_MIN + size::ICON };
+        let choice = dock.cut(Edge::Right, Len::Is(width));
+        let head = dock.rest();
+        let label = ui.calc_text_size(reach::WORDS)[0].ceil() + 2.0 * space::icon();
+        let mut path_bar = Dock::new(ui, head);
+        let scope_label = (head.width() >= label + size::DIALOG_CAP).then(|| path_bar.cut(Edge::Right, Len::Is(label)));
+        let trail = path_bar.rest();
+        trail.stick(Stick::Left, [trail.width(), size::BUTTON]).draw(ui, |area| {
+            path::draw(ui, cx.app, &mut cx.studio.tags, id, area.width(), cx.actions);
+        });
+        let (app, st) = (&mut *cx.app, &mut cx.studio.tags);
+        if let Some(label) = scope_label {
+            label.draw(ui, |_| bar::word(ui, reach::WORDS));
+        }
+        choice.draw(ui, |area| reach::draw(ui, app, st, id, area.width(), keys::bound("scope"), cx.actions));
+        if let Some((well, options)) = search {
+            if view == View::Bytes {
+                well.draw(ui, |area| bytes.find_box(ui, app.shown_tags(), id, area.width()));
+                options.draw(ui, |_| bytes.find_menu(ui, app));
+            } else {
+                well.draw(ui, |area| find(ui, st, area.width()));
+                options.draw(ui, |_| view_menu(ui, app, st, id));
+            }
+        }
+        app.tag_views.live.drawn.path_bar = Some(super::form::bounds(bar));
     }
+    let picked = switch.draw(ui, |area| {
+        if narrow {
+            let names: Vec<_> = words.iter().map(|(w, _)| *w).collect();
+            let tip = Tip::new("Shown as", "The tag's fields by name, or its bytes");
+            Combo::new("tag-lens", tip, names[on], area.width()).bar().choose(ui, &names, on)
+        } else {
+            tabs::switch(ui, "tag-lens", &words, on)
+        }
+    }).flatten();
+    if let Some(n) = picked.filter(|n| *n != on) {
+        super::show(cx.app, views[n].2);
+    }
+    more.draw(ui, |_| whole(cx, link, id));
 }
 
 /// The menu of what can be done with the tag as a whole.

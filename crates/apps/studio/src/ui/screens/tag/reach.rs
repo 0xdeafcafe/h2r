@@ -32,7 +32,7 @@ use crate::ui::tags::TagsUi;
 pub(in crate::ui::screens) const WORDS: &str = "Edits apply to";
 /// How wide the list of uses is, and how many of them it shows before it
 /// scrolls and has a search.
-const LIST_W: f32 = 340.0;
+const LIST_W: f32 = size::EMPTY_WIDTH;
 const SHOWN: usize = 8;
 
 /// What the edits of a tag are for.
@@ -297,11 +297,11 @@ fn uses(ui: &Ui, st: &mut Uses, id: TagId, look: &Look) -> Option<Did> {
     let first = hits.iter().position(|i| look.here.contains(&look.uses[*i]));
     let opening = ui.is_window_appearing();
     let mut did = None;
-    crate::ui::kit::row::Rows::default().actions().scroll(ui, "##tag-reach-uses", [LIST_W, hits.len().min(SHOWN) as f32 * size::ROW], || {
+    crate::ui::kit::row::Rows::default().actions().scroll(ui, "##tag-reach-uses", [LIST_W, hits.len().min(SHOWN) as f32 * size::row()], || {
         if let Some(first) = first.filter(|_| opening) {
-            ui.set_scroll_y(first as f32 * size::ROW);
+            ui.set_scroll_y(first as f32 * size::row());
         }
-        for n in ListClipper::new(hits.len()).items_height(size::ROW).begin(ui).iter() {
+        for n in ListClipper::new(hits.len()).items_height(size::row()).begin(ui).iter() {
             let i = hits[n];
             let of = &look.uses[i];
             let on = look.here.contains(of);

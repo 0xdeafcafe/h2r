@@ -24,7 +24,7 @@ use crate::ui::tags::{TagsUi, class, go_to, go_to_tag, outline};
 const PICK_LIST: &str = "##tag-path-picker";
 /// The rows a list shows before it scrolls and can be searched.
 const ROWS: usize = 12;
-const LIST_W: f32 = 320.0;
+const LIST_W: f32 = size::RIGHT.0;
 
 /// What a crumb names.
 #[derive(Clone, Debug, PartialEq, Eq)]
