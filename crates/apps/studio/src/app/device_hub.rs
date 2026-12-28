@@ -12,7 +12,6 @@ use serde::{Deserialize, Serialize};
 
 use crate::app::App;
 use crate::app::kept::Kept;
-#[cfg(test)]
 pub(crate) mod stand_in;
 pub(crate) mod told;
 

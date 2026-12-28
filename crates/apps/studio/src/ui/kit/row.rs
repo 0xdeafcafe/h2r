@@ -325,6 +325,8 @@ impl<'a> Row<'a> {
         };
         let icon_alpha = if disabled { DISABLED_ICON } else if self.dim && !lit { 0.5 } else { 1.0 };
         let mut hit = RowHit { clicked: on.clicked, at: on, ..RowHit::default() };
+        let requested = crate::paint_probe::pose::anchor(self.id, self.words, [y, b[1]], self.open);
+        hit.fold = requested.filter(|open| Some(*open) != self.open);
         let icon_y = mid(y, height, size::ICON);
         let clip = (grid.name > grid.value).then(|| dl.clip(a, [grid.action, b[1]]));
         let on_arrow = self.open.is_some() && (grid.arrow..grid.icon).contains(&ui.io().mouse_pos()[0]);

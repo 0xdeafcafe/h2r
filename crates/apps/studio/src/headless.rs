@@ -183,7 +183,13 @@ impl Headless {
     /// Build and render one frame (`dt` seconds after the last).
     pub fn frame(&mut self, app: &mut App, dt: f32) -> Result<()> {
         self.ctx.io_mut().set_delta_time(dt.max(1e-4));
-        self.build(|ui, studio, api, gpu| studio.frame(ui, app, api, gpu))
+        let focus = probe::pose::reveal(app);
+        self.build(|ui, studio, api, gpu| {
+            studio.frame(ui, app, api, gpu);
+            if let Some(rect) = focus {
+                probe::pose::focus(ui, rect);
+            }
+        })
     }
 
     /// Build and render one frame of `widgets` alone, with no studio
@@ -211,6 +217,7 @@ impl Headless {
         crate::theme::refresh(self.ctx.style_mut());
         let ui = crate::theme::typography::frame(&mut self.ctx, [self.target.width(), self.target.height()], FORMAT);
         probe::begin();
+        probe::pose::begin();
         crate::paint_probe::begin(self.size);
         crate::ui::kit::audit::begin();
         let mut gpu = Gpu {
@@ -225,6 +232,8 @@ impl Headless {
             build(&*ui, &mut self.studio, &mut self.api, &mut gpu);
         }
         crate::perf::end_frame();
+        probe::pose::scroll();
+        probe::pose::lights(ui);
         self.scene = Scene {
             items: probe::items(),
             windows: probe::windows(),

@@ -16,6 +16,7 @@ type Colour = [u8; 4];
 
 mod quads;
 pub(crate) use quads::rendered_boxes;
+pub(crate) use crate::probe::pose;
 
 #[derive(Default, Serialize)]
 pub(crate) struct Frame {
