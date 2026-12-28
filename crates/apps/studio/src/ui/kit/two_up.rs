@@ -199,10 +199,6 @@ impl TwoUp {
         changed
     }
 
-    pub(crate) fn buttons_width() -> f32 {
-        4.0 * size::TOOL + 3.0 * bar::next_width()
-    }
-
     /// Both pictures over `room` from the cursor. `laid` is where the second
     /// lies when it is over the first: its top left and its size, as shares
     /// of the first. `over` draws on a picture, 0 or 1, at the place it has.
@@ -432,6 +428,14 @@ impl TwoUp {
 }
 
 impl Side<'_> {
+    /// It by itself over `room` from the cursor. `over` draws on it.
+    pub(crate) fn alone(&self, ui: &Ui, room: [f32; 2], mut over: impl FnMut(Area)) -> StageHit {
+        let all = Area::here(ui, room);
+        let hit = self.draw(ui, all, &mut over);
+        all.draw(ui, |_| ());
+        hit
+    }
+
     /// Where all of it is in `area`.
     fn place(&self, area: Area) -> Area {
         area.stick(Stick::Centre, whole(self.shape, area.size()))

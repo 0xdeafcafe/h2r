@@ -34,7 +34,7 @@ use super::App;
 use super::shell::{LinkPage, Page};
 use crate::ui::kit::two_up::{Stand, TwoUp};
 
-pub(crate) use motion::{LINES, Places, Rig};
+pub(crate) use motion::{LINES, Places};
 pub use put::Put;
 
 /// A joint counts as seen from here on.
@@ -338,6 +338,11 @@ impl Bench {
     /// The number of the drag in hand.
     pub fn run(&self) -> u64 {
         self.run
+    }
+
+    /// The number the take being recorded gets.
+    pub fn next_take(&self) -> u32 {
+        self.next
     }
 
     /// Nothing is held any more: the next edit is a step of its own.

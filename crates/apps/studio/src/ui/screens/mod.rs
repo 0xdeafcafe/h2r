@@ -46,6 +46,9 @@ pub(in crate::ui) mod lips;
 /// The browser build runs no script and asks for no picture.
 #[cfg(feature = "native")]
 pub(in crate::ui) mod maker;
+/// The browser has no camera ick reads a person from.
+#[cfg(feature = "native")]
+pub(in crate::ui) mod mocap;
 mod material;
 /// The menus are drawn by the game's own code, which the browser's build has
 /// with this feature.
@@ -125,6 +128,7 @@ pub(super) fn all() -> Vec<Box<dyn Screen>> {
         Box::new(voice::Voice::default()),
         Box::new(clip::Clip::default()),
         Box::new(lips::Lips::default()),
+        Box::new(mocap::Mocap::default()),
         Box::new(camera_track::CameraTrack::default()),
         Box::new(strings::Strings::default()),
         Box::new(tag::Tag::default()),
