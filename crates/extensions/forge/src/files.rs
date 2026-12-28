@@ -1,5 +1,5 @@
+use hostfs::{self as fs, PathExt as _};
 use std::{
-    fs,
     io::{ErrorKind, Read, Write},
     path::{Path, PathBuf},
     sync::atomic::{AtomicU64, Ordering},
@@ -7,12 +7,28 @@ use std::{
 
 use forge_doc::{ForgeDoc, Limits, MAX_DOC_BYTES, MAX_PREFAB_BYTES, Prefab};
 
+static REVISION: AtomicU64 = AtomicU64::new(0);
+
+/// Moves with each file this process writes or removes here, so a page that
+/// keeps the files between visits knows when to read them again.
+pub fn revision() -> u64 {
+    REVISION.load(Ordering::Relaxed)
+}
+
+/// `done`, counted by [`revision`] when it is one.
+fn counted<T, E>(done: Result<T, E>) -> Result<T, E> {
+    if done.is_ok() {
+        REVISION.fetch_add(1, Ordering::Relaxed);
+    }
+    done
+}
+
 // Check the real destination before creating the first missing directory.
 // This covers a .git file in a linked worktree as well as a .git directory.
 fn outside_checkout(path: &Path) -> Result<(), String> {
     if path
         .ancestors()
-        .any(|dir| dir.join(".git").symlink_metadata().is_ok())
+        .any(|dir| fs::symlink_metadata(dir.join(".git")).is_ok())
     {
         return Err("Forge documents belong outside Git checkouts.".into());
     }
@@ -20,16 +36,16 @@ fn outside_checkout(path: &Path) -> Result<(), String> {
 }
 
 fn check_dir(path: &Path) -> Result<PathBuf, String> {
-    let real = path.canonicalize().map_err(|e| e.to_string())?;
+    let real = path.fs_canonicalize().map_err(|e| e.to_string())?;
     outside_checkout(&real)?;
-    if !real.is_dir() {
+    if !real.fs_is_dir() {
         return Err(format!("{} is not a directory.", real.display()));
     }
     Ok(real)
 }
 
 fn ensure_dir(path: &Path) -> Result<PathBuf, String> {
-    match path.symlink_metadata() {
+    match fs::symlink_metadata(path) {
         Ok(_) => check_dir(path),
         Err(e) if e.kind() == ErrorKind::NotFound => {
             let parent = path.parent().ok_or_else(|| e.to_string())?;
@@ -68,7 +84,7 @@ fn create_unique(dir: &Path, base: &str, ext: &str, bytes: &[u8]) -> Result<Stri
                 let suffix = format!("-{n}");
                 format!("{}{suffix}", &base[..base.len().min(64 - suffix.len())])
             };
-            match fs::hard_link(&tmp, dir.join(format!("{name}.{ext}"))) {
+            match fs::link_new(&tmp, dir.join(format!("{name}.{ext}"))) {
                 Ok(()) => return Ok(name),
                 Err(e) if e.kind() == ErrorKind::AlreadyExists => continue,
                 Err(e) => return Err(e),
@@ -77,7 +93,7 @@ fn create_unique(dir: &Path, base: &str, ext: &str, bytes: &[u8]) -> Result<Stri
         Err(std::io::Error::other("No Forge file name available."))
     });
     let _ = fs::remove_file(tmp);
-    result.map_err(|e| e.to_string())
+    counted(result.map_err(|e| e.to_string()))
 }
 
 /// The map variant store (docs/extensions/forge/forge-map-variants.md, "The map variant
@@ -402,7 +418,7 @@ pub mod variants {
     }
 
     fn read_doc(path: &Path, limits: &Limits) -> Result<ForgeDoc, Problem> {
-        let meta = path.symlink_metadata().map_err(|_| Problem::Unreadable)?;
+        let meta = fs::symlink_metadata(path).map_err(|_| Problem::Unreadable)?;
         if !meta.is_file() {
             return Err(Problem::Unreadable);
         }
@@ -697,11 +713,11 @@ pub mod variants {
         let bytes = doc
             .canonical_json()
             .map_err(|e| Error::Name(e.to_string()))?;
-        let dir = ensure_dir(&std::path::absolute(map_dir(data, &doc.base.map)?).map_err(io)?)
+        let dir = ensure_dir(&fs::absolute(map_dir(data, &doc.base.map)?).map_err(io)?)
             .map_err(Error::Io)?;
         match named(&dir, &doc.title)? {
             Some(file) if replace => {
-                content::store::write_atomic(&path_of(&dir, &file), bytes.as_bytes())
+                counted(content::store::write_atomic(&path_of(&dir, &file), bytes.as_bytes()))
                     .map_err(io)?;
                 Ok(file)
             }
@@ -716,7 +732,7 @@ pub mod variants {
     pub fn has_live(data: &Path, map: &str, id: &str) -> bool {
         id.len() >= 16
             && map_dir(data, map)
-                .is_ok_and(|dir| path_of(&dir.join(LIVE_DIR), &format!("live-{}", &id[..16])).exists())
+                .is_ok_and(|dir| path_of(&dir.join(LIVE_DIR), &format!("live-{}", &id[..16])).fs_exists())
     }
 
     /// Keep a variant fetched from Live under `<map>/live/`, named by its
@@ -737,14 +753,14 @@ pub mod variants {
             ));
         }
         let live = map_dir(data, &doc.base.map)?.join(LIVE_DIR);
-        let dir = ensure_dir(&std::path::absolute(live).map_err(io)?).map_err(Error::Io)?;
+        let dir = ensure_dir(&fs::absolute(live).map_err(io)?).map_err(Error::Io)?;
         let path = path_of(&dir, &format!("live-{}", &id[..16]));
-        if path.exists() {
+        if path.fs_exists() {
             return Ok(false);
         }
         // The canonical bytes, as the store's own files are.
         let text = doc.canonical_json().map_err(|e| Error::Name(e.to_string()))?;
-        content::store::write_atomic(&path, text.as_bytes()).map_err(io)?;
+        counted(content::store::write_atomic(&path, text.as_bytes())).map_err(io)?;
         Ok(true)
     }
 
@@ -813,7 +829,7 @@ pub mod variants {
             return Err(Error::Missing(format!("{file} is not a map variant.")));
         }
         let path = path_of(&dir, file);
-        if path.symlink_metadata().is_err() {
+        if fs::symlink_metadata(&path).is_err() {
             return Err(Error::Missing(format!("{file} is not a map variant.")));
         }
         read_doc(&path, &Limits::default()).map_err(|p| Error::Problem(p, p.sentence(file, map)))
@@ -837,7 +853,7 @@ pub mod variants {
         let bytes = doc
             .canonical_json()
             .map_err(|e| Error::Name(e.to_string()))?;
-        content::store::write_atomic(&path_of(&dir, file), bytes.as_bytes()).map_err(io)
+        counted(content::store::write_atomic(&path_of(&dir, file), bytes.as_bytes())).map_err(io)
     }
 
     /// Copy a saved or packaged variant under a new name and return the
@@ -856,10 +872,10 @@ pub mod variants {
             return Err(packaged_refusal(file));
         }
         let path = path_of(&map_dir(data, map)?, file);
-        if !content::manifest::is_map_name(file) || path.symlink_metadata().is_err() {
+        if !content::manifest::is_map_name(file) || fs::symlink_metadata(&path).is_err() {
             return Err(Error::Missing(format!("{file} is not a map variant.")));
         }
-        fs::remove_file(path).map_err(io)
+        counted(fs::remove_file(path)).map_err(io)
     }
 }
 
@@ -874,12 +890,12 @@ const MAX_PREFABS: usize = 256;
 pub fn save_prefab(data: &Path, prefab: &Prefab) -> Result<(), String> {
     let bytes = prefab.canonical_json().map_err(|e| e.to_string())?;
     let path =
-        std::path::absolute(data.join("forge").join("prefabs")).map_err(|e| e.to_string())?;
+        fs::absolute(data.join("forge").join("prefabs")).map_err(|e| e.to_string())?;
     let dir = ensure_dir(&path)?;
-    content::store::write_atomic(
+    counted(content::store::write_atomic(
         &dir.join(format!("{}{PREFAB_SUFFIX}", prefab.name)),
         bytes.as_bytes(),
-    )
+    ))
     .map_err(|e| e.to_string())
 }
 
@@ -894,7 +910,7 @@ pub fn load_prefabs(data: &Path) -> Result<(Vec<Prefab>, Vec<String>), String> {
         Err(e) if e.kind() == ErrorKind::NotFound => return Ok((vec![], vec![])),
         Err(e) => return Err(e.to_string()),
     };
-    outside_checkout(&dir.canonicalize().map_err(|e| e.to_string())?)?;
+    outside_checkout(&dir.fs_canonicalize().map_err(|e| e.to_string())?)?;
     let mut files = vec![];
     for entry in entries {
         let entry = entry.map_err(|e| e.to_string())?;
@@ -919,8 +935,7 @@ pub fn load_prefabs(data: &Path) -> Result<(Vec<Prefab>, Vec<String>), String> {
 }
 
 fn read_prefab(path: &Path, stem: &str) -> Result<Prefab, String> {
-    if !path
-        .symlink_metadata()
+    if !fs::symlink_metadata(path)
         .map_err(|e| e.to_string())?
         .is_file()
     {

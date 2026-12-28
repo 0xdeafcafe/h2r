@@ -43,6 +43,35 @@ pub use std::fs::*;
 #[cfg(target_arch = "wasm32")]
 pub use api::*;
 
+/// `path` as an absolute one: `std::path::absolute`, which has no current
+/// directory to start from in the browser. There every path is under the root.
+pub fn absolute<P: AsRef<std::path::Path>>(path: P) -> std::io::Result<std::path::PathBuf> {
+    #[cfg(not(target_arch = "wasm32"))]
+    return std::path::absolute(path);
+    #[cfg(target_arch = "wasm32")]
+    return Ok(std::path::Path::new("/").join(path));
+}
+
+/// The file `from` at `to` too, which must not exist (`AlreadyExists`): a hard
+/// link. The browser's file systems have none, so there `from` is moved; a
+/// caller removes `from` after either.
+pub fn link_new<P: AsRef<std::path::Path>, Q: AsRef<std::path::Path>>(from: P, to: Q) -> std::io::Result<()> {
+    #[cfg(not(target_arch = "wasm32"))]
+    return std::fs::hard_link(from, to);
+    #[cfg(target_arch = "wasm32")]
+    return move_new(from.as_ref(), to.as_ref());
+}
+
+/// [`link_new`] where there are no links: one thread, so nothing is made at
+/// `to` between the look and the move.
+#[cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
+fn move_new(from: &std::path::Path, to: &std::path::Path) -> std::io::Result<()> {
+    if portable::exists(to)? {
+        return Err(std::io::ErrorKind::AlreadyExists.into());
+    }
+    portable::rename(from, to)
+}
+
 /// A number that differs between processes, for temporary file names:
 /// `std::process::id()` natively. The browser has one process, and
 /// `std::process::id()` panics on `wasm32-unknown-unknown`.

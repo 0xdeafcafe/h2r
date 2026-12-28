@@ -1,5 +1,5 @@
 use crate::portable as fs;
-use crate::{Fs, MemFs, OpenFlags, scoped};
+use crate::{Fs, MemFs, OpenFlags, move_new, scoped};
 use std::io::{ErrorKind, Read, Seek, SeekFrom, Write};
 use std::path::Path;
 use std::sync::Arc;
@@ -283,4 +283,18 @@ fn overlay_refuses_a_file_where_it_has_a_folder() {
     o.add(Path::new("/src/pc/one.map"), Arc::new(b"1".to_vec()))
         .unwrap();
     scoped(Arc::new(o), || assert_eq!(fs::read("/src/pc/one.map").unwrap(), b"1"));
+}
+
+#[test]
+fn a_move_to_a_new_name_replaces_nothing() {
+    on_memory(|| {
+        fs::write("/a", b"one").unwrap();
+        fs::write("/b", b"two").unwrap();
+        let taken = move_new(Path::new("/a"), Path::new("/b")).unwrap_err();
+        assert_eq!(taken.kind(), std::io::ErrorKind::AlreadyExists);
+        assert_eq!(fs::read("/b").unwrap(), b"two");
+        move_new(Path::new("/a"), Path::new("/c")).unwrap();
+        assert_eq!(fs::read("/c").unwrap(), b"one");
+        assert!(!fs::exists("/a").unwrap());
+    });
 }

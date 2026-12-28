@@ -10,10 +10,11 @@
 
 use std::path::Path;
 use std::sync::{Arc, Mutex, TryLockError};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use forge_doc::MapRows;
 use forge_doc::games::{ENGINES, GameSet, goal_games};
+use timeline::host_clock::Instant;
 
 use super::known::{self, Installed, Shared};
 use crate::lobby_mode::VariantEntry;
@@ -25,6 +26,8 @@ pub const READING: &str = "Reading its goals\u{2026}";
 /// The next picker asks for one given up on.
 const NOT_READY: Duration = Duration::from_millis(250);
 const GIVE_UP: Duration = Duration::from_secs(60);
+/// The browser's one thread cannot sleep: there the next picker asks again.
+const CAN_WAIT: bool = !cfg!(target_arch = "wasm32");
 
 /// A variant whose goals are wanted: its file, name and document id.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -45,7 +48,7 @@ pub fn describe(listed: &mut [VariantEntry], data: &Path, map: Option<u32>, vfs:
         return;
     }
     let (reader, theirs, data, vfs) = (Arc::clone(&state), path.clone(), data.to_owned(), Arc::clone(vfs));
-    let spawned = std::thread::Builder::new().name("map-variant-goals".into()).spawn(move || {
+    let spawned = background::spawn("map-variant-goals", move || {
         let rows = || rows(&theirs, &vfs);
         read(&reader, &theirs, &wanted, rows, |file| load(&data, &base, file));
     });
@@ -100,7 +103,7 @@ fn read(
         }
         match rows() {
             Ok(Some(rows)) => break Ok(Arc::new(rows)),
-            Ok(None) if since.elapsed() < GIVE_UP => std::thread::sleep(NOT_READY),
+            Ok(None) if CAN_WAIT && since.elapsed() < GIVE_UP => std::thread::sleep(NOT_READY),
             Ok(None) => {
                 logging::warn!(target: "map_variants", "the goals on {path} are not read: the map is not ready");
                 known::lock(state).reading_goals.remove(path);

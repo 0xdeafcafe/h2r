@@ -104,8 +104,18 @@ pub(super) fn hash(maps: &SharedMaps, map: &str) -> Installed {
         if let Some(hash) = st.hashes.get(&name) {
             return Installed::Read(*hash);
         }
-        if !st.wanted.contains(&name) {
+        let new = !st.wanted.contains(&name);
+        if new {
             st.wanted.push_back(name.clone());
+        }
+        // Read elsewhere: [`answer`] brings it.
+        if super::elsewhere::installed() {
+            st.hashing = true;
+            drop(st);
+            if new {
+                super::elsewhere::ask_hash(&name);
+            }
+            return Installed::Unread;
         }
         if st.hashing {
             return Installed::Unread;
@@ -146,6 +156,21 @@ fn read_wanted(state: &Shared, maps: &SharedMaps) {
             st.wanted.retain(|w| *w != name);
         }
     }
+}
+
+/// The hash of the map `map` of `maps`, read elsewhere
+/// ([`super::elsewhere::hash_answered`]).
+pub(super) fn answer(maps: &SharedMaps, map: &str, hash: Option<Sha256>) {
+    let name = map.to_ascii_lowercase();
+    let state = shared();
+    let mut st = lock(&state);
+    if !st.is_of(maps) {
+        return;
+    }
+    st.wanted.retain(|w| *w != name);
+    st.hashing = !st.wanted.is_empty();
+    st.hashes.insert(name, hash);
+    st.changes += 1;
 }
 
 /// [`hash`], waiting for the maps and the read: not on the game thread.
@@ -217,7 +242,7 @@ pub(super) fn package(maps: &SharedMaps, id: &MapId) -> Found {
 /// it: for a game that starts while the maps are held.
 pub(super) fn on_disk(data: &Path, id: &MapId) -> Option<PathBuf> {
     let dir = content::store::maps_dir(data).join(format!("forge-{}", &id.to_string()[..16]));
-    let text = std::fs::read_to_string(dir.join(MANIFEST_FILE)).ok()?;
+    let text = hostfs::read_to_string(dir.join(MANIFEST_FILE)).ok()?;
     let manifest = Manifest::from_toml(&text).ok()?;
     (manifest.map_id() == *id).then_some(dir)
 }

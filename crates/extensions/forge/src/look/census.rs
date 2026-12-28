@@ -346,7 +346,7 @@ pub fn cache_path(dir: &Path, key: &str) -> PathBuf {
 /// The cached census of `key`, or `None` when there is none or it is not
 /// readable (the caller runs the census again).
 pub fn load_cached(dir: &Path, key: &str) -> Option<Census> {
-    let bytes = std::fs::read(cache_path(dir, key)).ok()?;
+    let bytes = hostfs::read(cache_path(dir, key)).ok()?;
     Census::from_value(&serde_json::from_slice(&bytes).ok()?)
 }
 
@@ -354,7 +354,7 @@ pub fn load_cached(dir: &Path, key: &str) -> Option<Census> {
 /// an error when the file is there and unreadable, so the game can say so.
 pub fn load_latest(dir: &Path) -> Result<Option<Census>, String> {
     let path = dir.join(LATEST);
-    let bytes = match std::fs::read(&path) {
+    let bytes = match hostfs::read(&path) {
         Ok(b) => b,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
         Err(e) => return Err(format!("{}: {e}", path.display())),
@@ -368,12 +368,12 @@ pub fn load_latest(dir: &Path) -> Result<Option<Census>, String> {
 /// Caches `census` under `key`, and as the latest: each a temporary file,
 /// then a rename.
 pub fn store_cached(dir: &Path, key: &str, census: &Census) -> Result<(), String> {
-    std::fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
+    hostfs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
     let bytes = serde_json::to_vec_pretty(&census.to_value()).map_err(|e| e.to_string())?;
     for path in [cache_path(dir, key), dir.join(LATEST)] {
         let tmp = path.with_extension("json.tmp");
-        std::fs::write(&tmp, &bytes).map_err(|e| format!("{}: {e}", tmp.display()))?;
-        std::fs::rename(&tmp, &path).map_err(|e| format!("{}: {e}", path.display()))?;
+        hostfs::write(&tmp, &bytes).map_err(|e| format!("{}: {e}", tmp.display()))?;
+        hostfs::rename(&tmp, &path).map_err(|e| format!("{}: {e}", path.display()))?;
     }
     Ok(())
 }

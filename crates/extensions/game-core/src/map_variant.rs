@@ -15,6 +15,10 @@
 //! composition root supplies the [`Maps`] (`boot`'s `forge_maps`), through
 //! [`install`].
 //!
+//! **Built elsewhere.** A host with no thread to build on (the browser) gives
+//! an [`Elsewhere`] beside its [`Maps`] ([`install_elsewhere`]): the map's
+//! hash and the build are asked of it and answered later ([`elsewhere`]).
+//!
 //! **The kit start.** A game started from the lobby in Forge mode is a new
 //! map with the kit ([`pick_kit`]): the base map's empty draft in its session
 //! form (`forge_doc::session_form`, which asks for the `forge_kit` recipe),
@@ -67,12 +71,14 @@ use content_hash::Sha256;
 use forge::files::variants::{self, Error};
 use forge_doc::ForgeDoc;
 
+pub mod elsewhere;
 pub mod goals;
 pub mod known;
 pub mod map_packages;
 pub mod members;
 pub mod playlist;
 
+pub use elsewhere::{Elsewhere, install_elsewhere};
 pub use known::Installed;
 
 // Both hosts supply the active packages before the lobby reads the store.
@@ -266,7 +272,7 @@ pub fn reading() -> bool {
 /// Asks for the hash of each of `maps` with a variant under `data`, on a
 /// thread, so the first list opened finds them read.
 pub fn prime(data: PathBuf, maps: Vec<String>) {
-    let spawned = std::thread::Builder::new().name("map-variants".into()).spawn(move || {
+    let spawned = background::spawn("map-variants", move || {
         for map in maps {
             if variants::list(&data, &map, None).is_ok_and(|listed| !listed.is_empty()) {
                 let _ = installed(&map);
@@ -382,13 +388,13 @@ pub fn begin_run_replica() -> Result<(), Refusal> {
 /// one Forge layer names; `None` for a package with no such layer.
 pub(crate) fn document_in(dir: &Path) -> Result<Option<ForgeDoc>, Refusal> {
     let unreadable = |why: String| Refusal::new("variant_unreadable", format!("The map's document cannot be read ({why})."));
-    let text = std::fs::read_to_string(dir.join(content::manifest::MANIFEST_FILE))
+    let text = hostfs::read_to_string(dir.join(content::manifest::MANIFEST_FILE))
         .map_err(|e| unreadable(e.to_string()))?;
     let manifest = content::Manifest::from_toml(&text).map_err(|e| unreadable(e.to_string()))?;
     let Some(layer) = manifest.forge.first() else {
         return Ok(None);
     };
-    let bytes = std::fs::read(dir.join(&layer.document_file)).map_err(|e| unreadable(e.to_string()))?;
+    let bytes = hostfs::read(dir.join(&layer.document_file)).map_err(|e| unreadable(e.to_string()))?;
     ForgeDoc::from_bytes(&bytes, &forge_doc::Limits::default())
         .map(Some)
         .map_err(|e| unreadable(e.to_string()))
@@ -575,14 +581,17 @@ fn opened(mut picked: Picked, doc: ForgeDoc) -> (Picked, Option<ForgeDoc>) {
     }
 }
 
+/// What is left of a pick: its document to open once the map is hashed, or
+/// its map to build.
+enum Work {
+    Open(Open),
+    Build(Box<ForgeDoc>),
+}
+
 /// Holds the pick and gets its package: `Ready` at once when it is cached,
 /// else built once off the game thread. The document opens here when the
 /// map's hash is known, else on that thread too.
 fn begin(waiting: Picked, maps: &SharedMaps, open: Open) -> Option<JoinHandle<()>> {
-    enum Work {
-        Open(Open),
-        Build(Box<ForgeDoc>),
-    }
     let (mut picked, work) = match known::hash(maps, &waiting.map) {
         Installed::Unread => (waiting, Work::Open(open)),
         Installed::Read(installed) => {
@@ -600,6 +609,10 @@ fn begin(waiting: Picked, maps: &SharedMaps, open: Open) -> Option<JoinHandle<()
         }
     };
     let turn = set(picked.clone());
+    if elsewhere::installed() {
+        elsewhere::go_on(maps, turn, picked, work);
+        return None;
+    }
     let (maps, pick, state) = (Arc::clone(maps), cell(), known::shared());
     Some(std::thread::spawn(move || {
         // A pick that changed meanwhile keeps its own state.
@@ -705,7 +718,10 @@ pub fn hold() -> Option<String> {
         let p = p.as_ref()?;
         match &p.prep {
             Prep::Ready(_) => None,
-            Prep::Building => Some(format!("Building {}\u{2026}", p.name)),
+            Prep::Building => Some(match p.id.and_then(|id| elsewhere::doing(&id)) {
+                Some(doing) => format!("Building {}\u{2026} {doing}", p.name),
+                None => format!("Building {}\u{2026}", p.name),
+            }),
             Prep::Refused(r) => Some(r.sentence.clone()),
         }
     })
