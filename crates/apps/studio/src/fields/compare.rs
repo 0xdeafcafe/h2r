@@ -6,6 +6,7 @@
 //! [`lines`] is the comparison as data. Under 1700 pt it opens in the
 //! element's place, from the element menu's **Compare with** ([`Cx::compare_in_place`]);
 //! the second pane draws the same table with [`table`].
+use crate::ui::kit::words;
 use std::sync::Arc;
 
 use dear_imgui_rs::{TableColumnWidth, Ui};
@@ -106,14 +107,14 @@ pub fn table(ui: &Ui, id: &str, lines: &[Line], heads: (&str, &str), only_differ
             let [x, y] = ui.cursor_screen_pos();
             touch::fill(&theme::paint(), [x - 4.0, y], [x - 2.0, y + ui.text_line_height()], theme::ACCENT);
         }
-        ui.text(&l.label);
+        words::body(ui, &l.label);
         table.next_cell();
-        ui.text(&l.left);
+        words::body(ui, &l.left);
         table.next_cell();
         if l.differs {
-            ui.text(&l.right);
+            words::body(ui, &l.right);
         } else {
-            ui.text_disabled(&l.right);
+            words::muted(ui, &l.right);
         }
     }
 }
@@ -132,7 +133,7 @@ impl Cx<'_, '_> {
         let lines = lines(doc, child, side(shown), side(other));
         let differing = lines.iter().filter(|l| l.differs).count();
         ui.align_text_to_frame_padding();
-        ui.text_disabled(format!(
+        words::muted(ui, format!(
             "Compare  \u{b7}  {differing} of {} fields differ",
             lines.len()
         ));

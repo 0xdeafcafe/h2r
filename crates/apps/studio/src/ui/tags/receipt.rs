@@ -8,6 +8,7 @@
 //! - a write into data other tags share: the tags named, **Edit both**
 //!   (remembered for the tab) or **Cancel** (`App::answer_shared`).
 
+use crate::ui::kit::words;
 use std::path::PathBuf;
 
 use dear_imgui_rs::Ui;
@@ -122,7 +123,7 @@ fn recovered(ui: &Ui, app: &mut App, b: &mut Bands) {
     };
     let mut answer = None;
     band(ui, || {
-        ui.text_colored(theme::WARN, "This map has a draft that was not saved.");
+        words::warning(ui, "This map has a draft that was not saved.");
         let words = format!("Restore {} unsaved", changes(n));
         if Button::new("tag-draft-restore", &words, "Puts the draft back on the map's tags, one undo step a line").show(ui) {
             answer = Some(true);
@@ -202,7 +203,7 @@ fn receipt(ui: &Ui, app: &mut App, st: &mut super::TagsUi) {
             };
             {
                 let _colour = ui.push_style_color(dear_imgui_rs::StyleColor::Text, colour);
-                ui.text_wrapped(words);
+                words::wrapped(ui, words);
             }
             let said = match a {
                 Act::None => None,
@@ -219,7 +220,7 @@ fn receipt(ui: &Ui, app: &mut App, st: &mut super::TagsUi) {
         }
         if let Some(error) = &st.bands.error {
             let _colour = ui.push_style_color(dear_imgui_rs::StyleColor::Text, theme::ERROR);
-            ui.text_wrapped(error);
+            words::wrapped(ui, error);
         }
         crate::ui::kit::bar::action_group(ui, |row| {
             let mut press = |id: &str, words: &str, does: &str| {

@@ -8,6 +8,7 @@
 //!
 //! The lists come from the functions here, which `tag.choices` returns
 //! too, so the agent API sees the dialog's list.
+use crate::ui::kit::words;
 use crate::ui::kit::button::{Button, Tone};
 use crate::ui::kit::tips;
 use tips::Bound;
@@ -281,7 +282,7 @@ pub(super) fn draw(ui: &Ui, doc: &TagDoc, st: &mut PanelState, actions: &mut Vec
             let shown = super::shown_as(&st.settings, &open.key, &open.field, v);
             let list = views(len);
             st.listed = list.iter().map(|v| v.words().to_owned()).collect();
-            ui.text_disabled("Kept for this field of every tag of the kind.");
+            words::muted(ui, "Kept for this field of every tag of the kind.");
             for to in list {
                 let label = format!("{}##pick-{}", to.words(), to.id());
                 if crate::ui::kit::row::option_row(ui, label, shown == to) {
@@ -398,7 +399,7 @@ fn number_dialog(ui: &Ui, open: &mut Open, n: usize, now: &[u8], actions: &mut V
     ui.same_line();
     let cancel = cancel(ui);
     if let Some(why) = &open.problem {
-        ui.text_colored(theme::WARN, why);
+        words::warning(ui, why);
     }
     cancel
 }
@@ -440,7 +441,7 @@ fn reference(
     ui.align_text_to_frame_padding();
     theme::caption_label(ui, "Now");
     ui.same_line();
-    ui.text(crate::ui::kit::overlay::fit_text(ui, &current_name, (width - ui.cursor_pos()[0]).max(40.0)));
+    words::body(ui, crate::ui::kit::overlay::fit_text(ui, &current_name, (width - ui.cursor_pos()[0]).max(40.0)));
     // The kinds the field takes, in place: tabs while they fit, else a
     // menu; never a second dialog.
     let all = kinds(doc, groups);
@@ -522,9 +523,9 @@ fn reference(
     crate::theme::fixed_pane(ui, "##pick-full-path", [width, 3.0 * ui.text_line_height_with_spacing()], || {
         let _wrap = ui.push_text_wrap_pos(0.0);
         if let Some(name) = pointed {
-            ui.text(name);
+            words::body(ui, name);
         } else {
-            ui.text_disabled(format!("{} matches", list.len()));
+            words::muted(ui, format!("{} matches", list.len()));
         }
     });
     ui.separator();

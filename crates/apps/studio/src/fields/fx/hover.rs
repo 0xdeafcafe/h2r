@@ -1,5 +1,6 @@
 //! A card's picture of an effect, a particle or a decal. Its own clock
 //! leaves every screen as it was.
+use crate::ui::kit::words;
 use super::*;
 use crate::app::fx::render::{Batch, Look};
 use crate::theme::icon;
@@ -29,7 +30,7 @@ impl FxUi {
             return;
         };
         match read {
-            Err(why) => ui.text_wrapped(why),
+            Err(why) => words::wrapped(ui, why),
             Ok(Read::Effect(e)) => {
                 let e = e.clone();
                 let dots = preview::effect(&e, self.time);
@@ -39,7 +40,7 @@ impl FxUi {
                         self.time = start;
                         crate::perf::keep_drawing("effect loop");
                     } else {
-                        ui.text_wrapped("No particle burst in the preview range.");
+                        words::wrapped(ui, "No particle burst in the preview range.");
                     }
                     return;
                 }
@@ -55,7 +56,7 @@ impl FxUi {
                 let tint = sky::tinted(sky::lerp3(d.colour_lower, d.colour_upper, 0.5), d.opacity(0.0));
                 let bitmap = d.bitmap;
                 let Some(tex) = thumb(app, gpu, pictures, self, bitmap) else {
-                    ui.text_disabled("Decal bitmap unavailable");
+                    words::muted(ui, "Decal bitmap unavailable");
                     return;
                 };
                 let [x, y] = ui.cursor_screen_pos();
@@ -64,7 +65,7 @@ impl FxUi {
                 let (side, middle) = (0.92 * size[1], x + 0.5 * size[0]);
                 let top = y + 0.04 * size[1];
                 picture::part(ui, tex, [[middle - side * 0.5, top], [middle + side * 0.5, top + side]], [[0.0; 2], [1.0; 2]], tint);
-                ui.text_disabled("Decal · midpoint tint on grey");
+                words::muted(ui, "Decal · midpoint tint on grey");
             }
             _ => {}
         }
@@ -85,7 +86,7 @@ impl FxUi {
             match gpu.renderer.register_external_texture(stage.colour_view()) {
                 Ok(id) => self.rendered = Some(Rendered { stage, id, drawn: None }),
                 Err(e) => {
-                    ui.text_colored(theme::WARN, format!("{} No picture: {e}", icon::ALERT));
+                    words::warning(ui, format!("{} No picture: {e}", icon::ALERT));
                     return;
                 }
             }
@@ -123,8 +124,8 @@ impl FxUi {
         let corner = [x + room[0], y + room[1]];
         picture::part(ui, r.id.texture_id(), [[x, y], corner], [[0.0; 2], [1.0; 2]], theme::IMAGE);
         match refused {
-            Some(why) => ui.text_wrapped(why),
-            None => ui.text_disabled("GPU particles · studio motion · unlit"),
+            Some(why) => words::wrapped(ui, why),
+            None => words::muted(ui, "GPU particles · studio motion · unlit"),
         }
     }
 }

@@ -2,6 +2,7 @@
 //! hover card"): what a row of a list or a reference offers, where the card
 //! stands beside it and what it says of the tag. The picture or the sound
 //! under the words is `ui::tags::preview`'s.
+use crate::ui::kit::words;
 use std::cell::RefCell;
 
 use dear_imgui_rs::{ItemHoveredFlags, Key, MouseButton, Ui};
@@ -78,16 +79,16 @@ pub(super) fn offered(ui: &Ui) -> Option<Offer> {
 pub(super) fn words(ui: &Ui, app: &App, offer: &Offer) {
     let [leaf, kind_line, path, place] = identity(app, &offer.key);
     let (glyph, colour) = theme::type_glyph::tag(offer.key.group);
-    ui.text_colored(colour, glyph);
+    words::coloured(ui, colour, glyph);
     ui.same_line();
-    ui.text(leaf);
-    ui.text_disabled(kind_line);
+    words::body(ui, leaf);
+    words::muted(ui, kind_line);
     {
         let _wrap = ui.push_text_wrap_pos(ui.cursor_pos()[0] + CARD_W);
-        ui.text_wrapped(path);
-        ui.text_disabled(place);
+        words::wrapped(ui, path);
+        words::muted(ui, place);
         if !offer.note.is_empty() {
-            ui.text_disabled(&offer.note);
+            words::muted(ui, &offer.note);
         }
     }
 }

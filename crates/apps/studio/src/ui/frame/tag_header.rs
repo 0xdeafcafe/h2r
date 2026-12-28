@@ -7,6 +7,7 @@
 //! edge leftwards, **Save**, **Tag actions**, **Ask Agent**, a divider and
 //! Back and Forward, all on the title line's centre. How edits reach a
 //! game is the Live tab's, not the head's.
+use crate::ui::kit::words;
 use super::*;
 use crate::app::frame::Scope;
 use crate::app::live::Target;
@@ -430,7 +431,7 @@ impl Studio {
             let _title = ui.push_font(self.fonts.title);
             let shown = crate::ui::kit::overlay::fit_text(ui, &name, head.title.w);
             ui.set_cursor_screen_pos([sx + head.title.x, (line_mid - ui.text_line_height() * 0.5).round()]);
-            ui.text_colored(theme::TEXT, &shown);
+            words::coloured(ui, theme::TEXT, &shown);
             if shown != name {
                 tips::says(ui, &name);
             }
@@ -564,7 +565,7 @@ impl Studio {
         let picked = crate::ui::kit::menu::rich::rich_rows(ui, &rows, false);
         {
             let _wrap = ui.push_text_wrap_pos(ui.cursor_pos()[0] + 280.0);
-            ui.text_colored(theme::FAINT, "Saves go to this package. The map file is not touched until Export.");
+            words::coloured(ui, theme::FAINT, "Saves go to this package. The map file is not touched until Export.");
         }
         match picked {
             Some(Pick::Scratch) if package != scratch => {
@@ -611,7 +612,7 @@ fn history_menu(ui: &Ui, app: &mut App, here: Option<&str>, id: &str) {
         }
     }
     if chain.links.is_empty() {
-        ui.text_disabled("Nothing visited yet");
+        words::muted(ui, "Nothing visited yet");
     }
     if let Some(i) = go {
         app.frame.chain.restore(Some(i));

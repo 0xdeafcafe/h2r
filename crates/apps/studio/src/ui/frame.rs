@@ -3,6 +3,7 @@
 //! page with a screen (`ui::screens`) is drawn there too; one without is
 //! drawn here, in windows of its own over the rectangle it is given: the
 //! dock of the World, the Bench of a document, or the page itself.
+use crate::ui::kit::words;
 use dear_imgui_rs::{
     Key, StyleVar, Ui, Window, WindowFlags,
 };
@@ -209,22 +210,22 @@ pub(in crate::ui) fn live_rows(ui: &Ui, app: &mut App, a: &Address) {
     let v = match crate::api::bench::live_json(app, a) {
         Ok(v) if v["paired"] == false => return no_game(ui, app),
         Ok(v) => v,
-        Err(why) => return ui.text_disabled(why),
+        Err(why) => return words::muted(ui, why),
     };
     app.pairing.reads_game(std::time::Instant::now());
     if let Some(note) = v["note"].as_str() {
-        ui.text_wrapped(note);
+        words::wrapped(ui, note);
     }
     if let Some(needs) = v["needs"].as_str() {
-        ui.text_disabled(format!("Needs {needs}"));
+        words::muted(ui, format!("Needs {needs}"));
     }
     if let Some(s) = v.get("summary").filter(|s| !s.is_null()) {
-        ui.text(format!("{} players", s["players"]));
-        ui.text_disabled(format!("{}", s["by_type"]));
+        words::body(ui, format!("{} players", s["players"]));
+        words::muted(ui, format!("{}", s["by_type"]));
     }
     let objects = v["objects"].as_array().map(Vec::as_slice).unwrap_or(&[]);
     if objects.is_empty() {
-        ui.text_disabled("No live objects");
+        words::muted(ui, "No live objects");
         return;
     }
     let Some(table) = Table::data(ui, "##live-objects", 3, [0.0; 2]) else { return };
@@ -235,12 +236,12 @@ pub(in crate::ui) fn live_rows(ui: &Ui, app: &mut App, a: &Address) {
     for o in objects.iter().take(64) {
         table.row(0.0);
         table.next_cell();
-        ui.text(o["kind"].as_str().unwrap_or(""));
+        words::body(ui, o["kind"].as_str().unwrap_or(""));
         table.next_cell();
-        ui.text(o["tag"].as_str().unwrap_or(""));
+        words::body(ui, o["tag"].as_str().unwrap_or(""));
         table.next_cell();
         let at: Vec<String> = o["position"].as_array().map(|p| p.iter().map(|n| format!("{:.1}", n.as_f64().unwrap_or(0.0))).collect()).unwrap_or_default();
-        ui.text(at.join(", "));
+        words::body(ui, at.join(", "));
     }
 }
 
@@ -502,7 +503,7 @@ impl Studio {
         let r = Rect::new(origin[0], origin[1] + top, extent[0], extent[1] - top);
         if let Some(title) = app.restart_opening() {
             pinned(ui.window("##restart-opening"), r, WindowFlags::NO_FOCUS_ON_APPEARING).build(|| {
-                ui.text_disabled(format!("Opening {title}…"));
+                words::muted(ui, format!("Opening {title}…"));
             });
             app.frame.body_drawn = Some("opening");
         } else {

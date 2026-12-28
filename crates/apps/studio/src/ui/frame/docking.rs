@@ -227,7 +227,7 @@ impl Studio {
             ui.set_cursor_pos([ui.cursor_pos()[0], ((height - ui.text_line_height()) * 0.5).round()]);
             theme::type_glyph::lead(ui, theme::type_glyph::level_tab(tab));
             let _bold = ui.push_font(self.fonts.bold);
-            ui.text_colored(theme::TEXT, tab.label());
+            crate::ui::kit::words::coloured(ui, theme::TEXT, tab.label());
         });
     }
 

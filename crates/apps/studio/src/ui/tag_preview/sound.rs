@@ -1,5 +1,6 @@
 //! A sound as its previews play it: its waveform, its length and a button.
 
+use crate::ui::kit::words;
 use dear_imgui_rs::Ui;
 use map::TagId;
 
@@ -139,7 +140,7 @@ impl Sound {
                     return;
                 }
                 SoundRead::Failed(e) => {
-                    ui.text_wrapped(crate::plain::said(&e.to_string()));
+                    words::wrapped(ui, crate::plain::said(&e.to_string()));
                     return;
                 }
                 SoundRead::Ready { .. } => {}
@@ -152,7 +153,7 @@ impl Sound {
         let audio = match current {
             Ok(audio) => audio,
             Err(message) => {
-                ui.text_wrapped(crate::plain::shown(message));
+                words::wrapped(ui, crate::plain::shown(message));
                 return;
             }
         };
@@ -172,7 +173,7 @@ impl Sound {
         }
         ui.same_line();
         ui.align_text_to_frame_padding();
-        ui.text_disabled(seconds(audio.duration));
+        words::muted(ui, seconds(audio.duration));
         Band::Preview.show(ui, &audio.waveform, [ui.content_region_avail()[0].clamp(1.0, 480.0), 96.0]);
     }
 
@@ -195,7 +196,7 @@ impl Sound {
             Some(Ok(audio)) => seconds(audio.duration),
             _ => "\u{2013}.\u{2013}\u{2013} s".to_owned(),
         };
-        ui.text_disabled(format!("{length}  {state}"));
+        words::muted(ui, format!("{length}  {state}"));
     }
 }
 

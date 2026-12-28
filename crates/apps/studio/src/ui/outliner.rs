@@ -11,6 +11,7 @@ pub use rows::{Click, click, folds};
 pub(crate) use rows::placement_matches;
 pub(super) use rows::{instance_columns, matches};
 
+use crate::ui::kit::words;
 use dear_imgui_rs::{StyleVar, Ui};
 use crate::app::panel_state::Panel;
 use crate::app::{Action, App};
@@ -200,7 +201,7 @@ impl super::Studio {
             {
                 let _bold = ui.push_font(self.fonts.bold);
                 let shown = theme::fit_key(ui, &name, room);
-                ui.text(&shown);
+                words::body(ui, &shown);
                 if shown != name {
                     tips::says(ui, &name);
                 }
@@ -213,7 +214,7 @@ impl super::Studio {
                 let last = lines.len().saturating_sub(1);
                 for (i, line) in lines.iter().enumerate() {
                     let line = if more && i == last { theme::fit(ui, &format!("{line}{}", theme::ELLIPSIS), room) } else { line.clone() };
-                    ui.text_colored(theme::look_colour(theme::DIM), &line);
+                    words::coloured(ui, theme::look_colour(theme::DIM), &line);
                 }
             }
         });
@@ -261,7 +262,7 @@ impl super::Studio {
         let wrapped = crate::ui::kit::form::layout::wrap_value(&description, room, |s| ui.calc_text_size(s)[0]);
         if wrapped.len() > CARD_LINES {
             let _ink = ui.push_style_color(dear_imgui_rs::StyleColor::Text, theme::look_colour(theme::DIM));
-            ui.text_wrapped(&description);
+            words::wrapped(ui, &description);
         }
         let rev = app.session.world_rev();
         if self.map_facts.as_ref().is_none_or(|(m, r, _)| m != &map || *r != rev) {

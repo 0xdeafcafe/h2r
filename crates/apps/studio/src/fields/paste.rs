@@ -6,6 +6,7 @@
 //! The dialog has a set width: the tag identities are in **From** and
 //! **To**, a row names its field alone, and every column wraps, so old and
 //! new values stay in view.
+use crate::ui::kit::words;
 use dear_imgui_rs::{Key, TableColumnWidth, Ui};
 use map::TagId;
 use serde_json::Value;
@@ -91,13 +92,13 @@ pub(super) fn draw(ui: &Ui, doc: &TagDoc, tag: TagId, st: &mut PanelState, actio
     let destination = field_clip::tag_path(doc, review.tag, "");
     let width = review_width(ui.main_viewport().work_size()[0]);
     let wrap = ui.push_text_wrap_pos(ui.cursor_pos()[0] + width);
-    ui.text_disabled(format!("From: {source}"));
-    ui.text_disabled(format!("To: {}", field_clip::tag_path(doc, review.tag, &review.element)));
-    ui.text_disabled(review.clip.summary());
+    words::muted(ui, format!("From: {source}"));
+    words::muted(ui, format!("To: {}", field_clip::tag_path(doc, review.tag, &review.element)));
+    words::muted(ui, review.clip.summary());
     let mut count = None;
     match &review.plan {
         Err(why) => {
-            ui.text_colored(theme::WARN, why);
+            words::warning(ui, why);
         }
         Ok(plan) => {
             if !plan.changes.is_empty()
@@ -117,7 +118,7 @@ pub(super) fn draw(ui: &Ui, doc: &TagDoc, tag: TagId, st: &mut PanelState, actio
                 for c in &plan.changes {
                     table.row(0.0);
                     table.next_cell();
-                    ui.text(field_names(&c.from, &c.to));
+                    words::body(ui, field_names(&c.from, &c.to));
                     if ui.is_item_hovered() {
                         tips::says(ui, format!(
                             "{} to {}",
@@ -126,23 +127,23 @@ pub(super) fn draw(ui: &Ui, doc: &TagDoc, tag: TagId, st: &mut PanelState, actio
                         ));
                     }
                     table.next_cell();
-                    ui.text_disabled(show(&c.old));
+                    words::muted(ui, show(&c.old));
                     table.next_cell();
-                    ui.text(show(&c.new));
+                    words::body(ui, show(&c.new));
                 }
             }
             if plan.changes.is_empty() {
-                ui.text_disabled(plan.nothing());
+                words::muted(ui, plan.nothing());
             }
             if plan.unchanged > 0 {
-                ui.text_disabled(format!("{} already hold the value", plan.unchanged));
+                words::muted(ui, format!("{} already hold the value", plan.unchanged));
             }
             if !plan.skipped.is_empty() {
                 ui.separator();
-                ui.text_disabled("Skipped");
+                words::muted(ui, "Skipped");
                 for s in &plan.skipped {
                     ui.bullet();
-                    ui.text(format!("{}: {}", s.from, s.why));
+                    words::body(ui, format!("{}: {}", s.from, s.why));
                 }
             }
             count = Some(plan.changes.len());

@@ -3,6 +3,7 @@
 //! the kinds beside it open in a screen of their own
 //! (docs/apps/studio/design/effect.md).
 
+use crate::ui::kit::words;
 use std::collections::HashMap;
 use std::sync::Arc;
 
@@ -134,7 +135,7 @@ fn first_burst(effect: &Effect) -> Option<f32> {
 /// A view of the family where only a panel shows the tag: the Effect screen
 /// has the whole of it.
 pub fn placeholder(ui: &Ui, _app: &App, tag: TagId, _cx: &mut ViewCx<'_, '_>, actions: &mut Vec<Action>) {
-    ui.text_disabled("It opens in a tab of its own.");
+    words::muted(ui, "It opens in a tab of its own.");
     if Button::new("fx-open", "Open", "Opens the effect in a tab of its own").show(ui) {
         open(actions, tag);
     }
@@ -166,9 +167,9 @@ pub(super) fn thumb(
 /// A tag reference as words and **Open**: `label  name  [Open]`.
 pub(super) fn tag_row(ui: &Ui, doc: &TagDoc, label: &str, id: TagId, actions: &mut Vec<Action>) {
     let _id = ui.push_id(format!("fx-ref-{label}-{:x}", id.0).as_str());
-    ui.text_disabled(label);
+    words::muted(ui, label);
     ui.same_line();
-    ui.text(doc.tag_label(id.0));
+    words::body(ui, doc.tag_label(id.0));
     if id != TagId::NULL {
         ui.same_line();
         if Button::new("open", "Open", "Shows this tag").tone(Tone::Link).show(ui) {
@@ -255,7 +256,7 @@ pub(super) fn colour_row(
         actions.push(Action::Tag(TagAction::Seal));
     }
     ui.same_line();
-    ui.text_disabled(label);
+    words::muted(ui, label);
 }
 
 /// A screen rectangle: origin and size.

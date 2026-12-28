@@ -4,6 +4,7 @@
 //! paired game and taken away again. The Material screen draws it in its
 //! Code pane; the material itself is `ui::screens::material`.
 
+use crate::ui::kit::words;
 use std::collections::HashMap;
 
 use dear_imgui_rs::InputTextMultilineFlags;
@@ -48,7 +49,7 @@ pub(crate) struct CodeUi {
 /// has the whole of it.
 #[cfg(feature = "native")]
 pub fn placeholder(ui: &Ui, _app: &App, tag: TagId, _cx: &mut ViewCx<'_, '_>, actions: &mut Vec<Action>) {
-    ui.text_disabled("A material opens in a tab of its own.");
+    words::muted(ui, "A material opens in a tab of its own.");
     if Button::new("shader-open", "Open", "Opens the material in a tab of its own").show(ui) {
         actions.push(Action::Navigate(NavAction::Go { tag, path: None, element: None }));
     }
@@ -65,11 +66,11 @@ const ABOUT: &str = "What the renderer is given, to read. Not in the browser: an
 pub(crate) fn code(ui: &Ui, app: &App, read: &ShaderRead, st: &mut CodeUi, actions: &mut Vec<Action>) {
     let total: usize = read.passes.values().sum();
     if total == 0 {
-        ui.text_disabled("No pass of this material was read.");
+        words::muted(ui, "No pass of this material was read.");
         return;
     }
     let key = Key { tag: read.tag, rev: app.shown_tags().rev(), map: app.shown_map_name().map(str::to_owned) };
-    ui.text_disabled(ABOUT);
+    words::muted(ui, ABOUT);
     if st.code.as_ref().is_none_or(|(k, _)| *k != key) {
         st.code = Some((key, HashMap::new()));
     }
@@ -90,10 +91,10 @@ pub(crate) fn code(ui: &Ui, app: &App, read: &ShaderRead, st: &mut CodeUi, actio
             .entry(pass)
             .or_insert_with(|| app.shader_code(read.tag, pass, 0));
         match code {
-            Err(e) => ui.text_colored(theme::WARN, format!("{} {e}", icon::ALERT)),
+            Err(e) => words::warning(ui, format!("{} {e}", icon::ALERT)),
             Ok(c) => {
                 if c.implementations > 1 {
-                    ui.text_disabled(format!(
+                    words::muted(ui, format!(
                         "Implementation 0 of {}; `shader.code` reads the others.",
                         c.implementations
                     ));
@@ -139,7 +140,7 @@ fn override_box(
     let draft = app.shader_overrides.draft(&o.key);
     let Some(start) = draft.or(o.linked.as_deref().ok()) else {
         if let Err(why) = o.linked {
-            ui.text_colored(theme::WARN, format!("{} {why}", icon::ALERT));
+            words::warning(ui, format!("{} {why}", icon::ALERT));
         }
         return;
     };
@@ -153,7 +154,7 @@ fn override_box(
     if let Err(e) = &checked {
         crate::ui::kit::words::note(ui, &ovr::describe(e), Some(theme::WARN));
     }
-    ui.text("Game program");
+    words::body(ui, "Game program");
     crate::ui::kit::field::TextField::new(&format!("{id}-program"), crate::ui::kit::tips::Tip::new("Game program", "Which of the game's own programs this one replaces, as 16 hex digits"), "16 hex digits from render.programs", ui.content_region_avail()[0].max(1.0)).show(ui, program);
     let parsed = ovr::parse_program(program.trim());
     let edited = draft.is_some() || text != start;
@@ -193,8 +194,8 @@ fn override_box(
     });
     if let Some(_modal) = crate::ui::kit::dialog::auto_dialog(ui, &confirm, None) {
         let wrap = ui.push_text_wrap_pos(ui.cursor_pos()[0] + crate::ui::kit::dialog::dialog_width(ui, 360.0));
-        ui.text(format!("Discard the WGSL draft for pass {}?", o.key.pass));
-        ui.text_disabled("This cannot be undone. Any override already pushed stays in the game.");
+        words::body(ui, format!("Discard the WGSL draft for pass {}?", o.key.pass));
+        words::muted(ui, "This cannot be undone. Any override already pushed stays in the game.");
         drop(wrap);
         let (cancel, discard) = crate::ui::kit::bar::action_group(ui, |row| {
             let cancel = Button::new("shader-discard-cancel", "Cancel", "Keeps the draft").key(Bound::Own("Escape"));
@@ -211,8 +212,8 @@ fn override_box(
     for (p, pushed) in pushed {
         let line = format!("{}: {}", ovr::program_text(p), pushed.state.id());
         match pushed.state.why() {
-            Some(why) => ui.text_colored(theme::WARN, format!("{} {line} ({why})", icon::ALERT)),
-            None => ui.text_disabled(line),
+            Some(why) => words::warning(ui, format!("{} {line} ({why})", icon::ALERT)),
+            None => words::muted(ui, line),
         }
     }
 }
@@ -240,14 +241,14 @@ fn program(ui: &Ui, id: &str, title: &str, p: &ProgramCode) {
         return;
     };
     for w in &p.warnings {
-        ui.text_colored(theme::WARN, format!("{} {w}", icon::ALERT));
+        words::warning(ui, format!("{} {w}", icon::ALERT));
     }
     for (what, text) in [("Listing", &p.listing), ("WGSL", &p.wgsl)] {
         let Some(text) = text else {
-            ui.text_disabled(format!("{what}: none"));
+            words::muted(ui, format!("{what}: none"));
             continue;
         };
-        ui.text(what);
+        words::body(ui, what);
         let lines = text.lines().count().clamp(2, 16) as f32;
         // A copy each frame: the box is for reading and selecting, and
         // what is typed into it is dropped.

@@ -599,14 +599,14 @@ impl Card {
             PeekKind::Stage if !ready => return,
             #[cfg(not(feature = "native"))]
             PeekKind::Stage => {
-                ui.text_disabled(NO_EFFECT);
+                crate::ui::kit::words::muted(ui, NO_EFFECT);
                 return;
             }
             #[cfg(feature = "native")]
             PeekKind::Stage => {
                 match tag_api::find_tag(app.shown_tags(), &key_text(key)) {
                     Some(id) => self.fx.hover(ui, app, id, gpu, pictures, CARD_W),
-                    None => ui.text_disabled(OPEN_TO_PREVIEW),
+                    None => crate::ui::kit::words::muted(ui, OPEN_TO_PREVIEW),
                 }
                 return;
             }
@@ -616,10 +616,10 @@ impl Card {
                     self.texture = Some((cache_key, texture_of(app, key)));
                 }
                 let Some((_, Some(bitmap))) = &self.texture else {
-                    ui.text_disabled("No preview: no bitmap found in the shown map");
+                    crate::ui::kit::words::muted(ui, "No preview: no bitmap found in the shown map");
                     return;
                 };
-                ui.text_disabled("A texture it uses, not the rendered result");
+                crate::ui::kit::words::muted(ui, "A texture it uses, not the rendered result");
                 bitmap.clone()
             }
             PeekKind::Sound { looping } => {
@@ -637,7 +637,7 @@ impl Card {
                         let playing = self.auditioning.as_ref() == Some(key) && Sound::playing(app);
                         self.sound.still(ui, id, app, CARD_W, playing, theme::type_glyph::tag(key.group));
                     }
-                    None => ui.text_disabled("Open the tag to hear it"),
+                    None => crate::ui::kit::words::muted(ui, "Open the tag to hear it"),
                 }
                 return;
             }

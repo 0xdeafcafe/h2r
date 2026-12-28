@@ -24,7 +24,7 @@ pub(super) fn draw(ui: &Ui, app: &mut App, t: &TagEntry, actions: &mut Vec<Actio
     let mut open = None;
     band(ui, || {
         let names = if others.is_empty() { "another tag".to_owned() } else { others.join(", ") };
-        ui.text_wrapped(format!(
+        crate::ui::kit::words::wrapped(ui, format!(
             "{} These bytes are shared with {names}: an edit here changes {} too.",
             theme::icon::COPY,
             if others.len() > 1 { "them" } else { "it" }

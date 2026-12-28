@@ -820,7 +820,7 @@ impl Cx<'_, '_> {
         let [_, y] = ui.cursor_screen_pos();
         ui.set_cursor_screen_pos([row.x + row.place.x, y]);
         let _wrap = ui.push_text_wrap_pos(row.wx + row.place.x + row.place.w);
-        ui.text_colored(ink, text);
+        crate::ui::kit::words::coloured(ui, ink, text);
         crate::ui::kit::touch::end_at(ui, [row.x, ui.item_rect_max()[1] + 4.0]);
     }
 }

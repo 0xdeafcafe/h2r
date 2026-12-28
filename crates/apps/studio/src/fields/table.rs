@@ -429,7 +429,7 @@ impl Cx<'_, '_> {
             let count = format!("{} of {}", thousands(order.len() as u32), thousands(n));
             beside(ui.calc_text_size(&count)[0]);
             ui.align_text_to_frame_padding();
-            ui.text_disabled(count);
+            crate::ui::kit::words::muted(ui, count);
         }
         let jump_w = ui.calc_text_size("Go to #")[0] + 2.0 * theme::space().bar_control_pad + space::edge();
         beside(jump_w);
@@ -446,7 +446,7 @@ impl Cx<'_, '_> {
         {
             beside(ui.calc_text_size(why)[0]);
             ui.align_text_to_frame_padding();
-            ui.text_colored(theme::ERROR, why);
+            crate::ui::kit::words::coloured(ui, theme::ERROR, why);
         }
         let mut scroll_to = self.st.focus_blocks.contains(&r.address).then_some(shown).filter(|_| self.st.has_field_focus(tag));
         if entered && let Ok(i) = jumped {

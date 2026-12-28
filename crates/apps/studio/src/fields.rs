@@ -830,7 +830,7 @@ pub(crate) fn panel_with_marks(
         st.flag_boxes.clear();
     }
     let Some((at, layout)) = doc.resolve(tag, path) else {
-        ui.text_disabled("Nothing to show: the element is not in the map's metadata.");
+        crate::ui::kit::words::muted(ui, "Nothing to show: the element is not in the map's metadata.");
         return;
     };
     let (scene, form) = match root {

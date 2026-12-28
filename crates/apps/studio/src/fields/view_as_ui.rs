@@ -4,6 +4,7 @@
 //! The numbers and their rules are [`super::view_as`]; this
 //! draws them and writes the result through the panel's own edit
 //! (`Cx::write`, then a seal), so Apply is one undo step.
+use crate::ui::kit::words;
 use dear_imgui_rs::Ui;
 use map::FourCC;
 use tags::registry::{Field, Hint, Kind};
@@ -104,7 +105,7 @@ impl Cx<'_, '_> {
         let apply;
         let n = d.vals.len();
 
-        ui.text(f.name.replace('_', " "));
+        words::body(ui, f.name.replace('_', " "));
         let kinds = ViewAs::options(n);
         let words: Vec<&str> = kinds.iter().map(|k| k.words()).collect();
         let on = kinds.iter().position(|k| *k == d.kind).unwrap_or(usize::MAX);
@@ -127,7 +128,7 @@ impl Cx<'_, '_> {
             if i > 0 {
                 ui.same_line_with_pos(x0 + i as f32 * (each + 4.0));
             }
-            ui.text_disabled(name);
+            words::muted(ui, name);
         }
         let speed = if matches!(d.kind, ViewAs::Degrees | ViewAs::Euler) { 0.5 } else { 0.01 };
         if tips::told(ui, crate::ui::kit::number::number_row_f32(ui, "##math-values", &mut shown, BODY, speed, 4, false), "Value: drag a number, or type it. The tag keeps it in its own units") {
@@ -136,11 +137,11 @@ impl Cx<'_, '_> {
 
         // What they read as.
         let shown = d.shown();
-        ui.text_disabled(view_as::summary(d.kind, &shown));
+        words::muted(ui, view_as::summary(d.kind, &shown));
         for (label, value) in view_as::derived(d.kind, &shown) {
-            ui.text_disabled(&label);
+            words::muted(ui, &label);
             ui.same_line_with_pos(x0 + LABELS);
-            ui.text(&value);
+            words::body(ui, &value);
         }
         if matches!(d.kind, ViewAs::Rgb | ViewAs::Rgba) {
             // These are user-selected RGB(A) runs, with alpha last. Keep
@@ -195,7 +196,7 @@ impl Cx<'_, '_> {
             d.reset();
         }
 
-        ui.text_disabled("An expression per number (empty keeps it): x*2, x+0.5, max(x0, 0), c1");
+        words::muted(ui, "An expression per number (empty keeps it): x*2, x+0.5, max(x0, 0), c1");
         for i in 0..n {
             if i > 0 {
                 ui.same_line_with_spacing(0.0, 4.0);
@@ -207,7 +208,7 @@ impl Cx<'_, '_> {
             d.run(&op);
         }
         if let Some(why) = &d.message {
-            ui.text_colored(theme::WARN, why);
+            words::warning(ui, why);
         }
 
         ui.separator();

@@ -3,6 +3,7 @@
 //! set them. The dome is drawn by the model preview renderer; the sun chart
 //! and the fog strip are schematic, drawn from the numbers.
 
+use crate::ui::kit::words;
 use dear_imgui_rs::Ui;
 use map::TagId;
 use scenario_edit::native_view::preview::{self as model, Matrix};
@@ -53,7 +54,7 @@ fn angle_row(
 fn read_only(ui: &Ui, doc: &TagDoc, tag: TagId) -> bool {
     match doc.refusal(tag) {
         Some(why) => {
-            ui.text_colored(theme::WARN, format!("{} Read only: {why}", icon::ALERT));
+            words::warning(ui, format!("{} Read only: {why}", icon::ALERT));
             true
         }
         None => false,
@@ -66,8 +67,8 @@ fn the_read(ui: &Ui, app: &App, st: &mut FxUi, tag: TagId) -> Option<Read> {
         Some(Ok(r)) => Some(r.clone()),
         Some(Err(why)) => {
             let why = why.clone();
-            ui.text_colored(theme::WARN, format!("{} {why}", icon::ALERT));
-            ui.text_disabled("Tag data shows every field of this tag.");
+            words::warning(ui, format!("{} {why}", icon::ALERT));
+            words::muted(ui, "Tag data shows every field of this tag.");
             None
         }
         None => None,
@@ -86,7 +87,7 @@ pub fn draw_sky(ui: &Ui, app: &App, tag: TagId, cx: &mut ViewCx<'_, '_>, actions
     let locked = read_only(ui, doc, tag);
     dome(ui, app, tag, &s, cx);
     sun_chart(ui, &s);
-    ui.text("Colours");
+    words::body(ui, "Colours");
     colour_row(ui, doc, tag, &[], 0xa0, "Clear", actions);
     colour_row(ui, doc, tag, &[], 0x34, "Fallback (objects)", actions);
     colour_row(ui, doc, tag, &[], 0x24, "Indoor ambient", actions);
@@ -105,7 +106,7 @@ pub fn draw_sky(ui: &Ui, app: &App, tag: TagId, cx: &mut ViewCx<'_, '_>, actions
         let _id = ui.push_id(format!("fx-sky-light-{}", l.index).as_str());
         let element = [(0x78, l.index)];
         ui.separator();
-        ui.text(format!("Light {}", l.index));
+        words::body(ui, format!("Light {}", l.index));
         angle_row(ui, doc, tag, &fx::path(&element, 0xc), "Yaw", l.yaw, cx.panel, actions);
         angle_row(ui, doc, tag, &fx::path(&element, 0x10), "Pitch", l.pitch, cx.panel, actions);
         if let (Some(_), Some(power)) = (l.colour, l.power) {
@@ -132,7 +133,7 @@ pub fn draw_sky(ui: &Ui, app: &App, tag: TagId, cx: &mut ViewCx<'_, '_>, actions
 /// clear colour, once per revision of the document.
 fn dome(ui: &Ui, app: &App, tag: TagId, s: &fx::Sky, cx: &mut ViewCx<'_, '_>) {
     if s.model == TagId::NULL {
-        ui.text_disabled("No dome model.");
+        words::muted(ui, "No dome model.");
         return;
     }
     let doc = app.shown_tags();
@@ -154,7 +155,7 @@ fn dome(ui: &Ui, app: &App, tag: TagId, s: &fx::Sky, cx: &mut ViewCx<'_, '_>) {
             let w = ui.content_region_avail()[0].min(d.size[0] as f32);
             crate::ui::kit::tile::media_image(ui, d.id.texture_id(), [w, w * d.size[1] as f32 / d.size[0] as f32]);
         }
-        Some(Err(why)) => ui.text_disabled(format!("No dome picture: {why}")),
+        Some(Err(why)) => words::muted(ui, format!("No dome picture: {why}")),
         None => {}
     }
 }

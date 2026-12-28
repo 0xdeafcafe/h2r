@@ -119,6 +119,7 @@ mod vr_grip;
 #[cfg(all(target_os = "macos", feature = "rules-web"))]
 pub mod rules_slot;
 
+use crate::ui::kit::words;
 use std::path::PathBuf;
 
 use dear_imgui_rs::{
@@ -1465,7 +1466,7 @@ impl Studio {
         }
         if many {
             ui.same_line();
-            ui.text_disabled(format!("{} selected", app.session.selection().len()));
+            words::muted(ui, format!("{} selected", app.session.selection().len()));
         }
         ui.separator();
         areas::picker(ui, app, "outliner", actions);
@@ -1692,9 +1693,9 @@ impl Studio {
         let lines = b.lines;
         if lines.is_empty() {
             if filter.is_empty() {
-                ui.text_disabled("No placements");
+                words::muted(ui, "No placements");
             } else {
-                ui.text_disabled(format!("Nothing is named or tagged \u{201c}{filter}\u{201d}"));
+                words::muted(ui, format!("Nothing is named or tagged \u{201c}{filter}\u{201d}"));
             }
             return;
         }
@@ -2082,13 +2083,13 @@ impl Studio {
             use crate::ui::kit::button::{Button, ButtonKind};
             use crate::ui::kit::menu::{Foot, dialog_foot_buttons};
             let wrap = ui.push_text_wrap_pos(ui.cursor_pos()[0] + crate::ui::kit::dialog::dialog_width(ui, 420.0));
-            ui.text(format!("{} {who} has unsaved edits.", icon::ALERT));
-            ui.text_disabled(what.map_or_else(|| "Save them first?".to_owned(), |what| format!("Save them before {what}?")));
+            words::body(ui, format!("{} {who} has unsaved edits.", icon::ALERT));
+            words::muted(ui, what.map_or_else(|| "Save them first?".to_owned(), |what| format!("Save them before {what}?")));
             // The other editors that hold unsaved changes: Discard here
             // leaves them, and the prompt comes back for each.
             let others = app.pending_tool().map(|t| app.other_dirty_names(t)).unwrap_or_default();
             if !others.is_empty() {
-                ui.text_disabled(format!("Also unsaved: {}.", others.join(", ")));
+                words::muted(ui, format!("Also unsaved: {}.", others.join(", ")));
             }
             // Edits a package cannot hold: Save would leave them, so the
             // prompt offers Export map... for them (`App::save_to_edit_target`).
@@ -2099,7 +2100,7 @@ impl Studio {
                 _ => None,
             };
             if let Some((id, kinds)) = &beyond {
-                ui.text_disabled(format!(
+                words::muted(ui, format!(
                     "Its {} cannot be saved in {id}, which holds {}. Export map... writes the whole map with them.",
                     kinds.join(", "),
                     app.package_holds()
@@ -2351,7 +2352,7 @@ fn halo1_outliner(
 ) {
     use crate::app::block_of;
     use outliner::tree::{self, Hit};
-    ui.text_colored(theme::WARN, format!("{} Halo 1: read only", icon::EYE));
+    words::warning(ui, format!("{} Halo 1: read only", icon::EYE));
     let sel = app.session.selected();
     let mut b = tree::Build::new(state);
     for kind in h1_view::view::H1Kind::ALL {
@@ -2388,7 +2389,7 @@ fn compare_banner(ui: &Ui, c: &crate::app::Compare) {
         .sandbox
         .map(|s| format!(", {} sandbox", s.short()))
         .unwrap_or_default();
-    ui.text_colored(
+    words::coloured(ui,
         theme::ACCENT,
         format!(
             "{} Converted from Halo 1's {}{sandbox}",
@@ -2397,7 +2398,7 @@ fn compare_banner(ui: &Ui, c: &crate::app::Compare) {
         ),
     );
     match &c.view {
-        Ok(_) => ui.text_disabled("Halo 1 overlay: View > Halo 1 overlay"),
+        Ok(_) => words::muted(ui, "Halo 1 overlay: View > Halo 1 overlay"),
         Err(why) => states::stale_line(ui, &format!("No Halo 1 overlay: {why}")),
     }
     ui.separator();
@@ -2420,11 +2421,11 @@ impl Studio {
         app: &App,
         view: &h1_view::view::H1View,
     ) {
-        ui.text_colored(
+        words::coloured(ui,
             theme::WARN,
             format!("{} Halo 1 map {}: read only", icon::EYE, view.name),
         );
-        ui.text_wrapped("Halo 1 maps are shown as they are on the disc.");
+        words::wrapped(ui, "Halo 1 maps are shown as they are on the disc.");
         for n in &view.notes {
             states::failed(ui, "Part of this Halo 1 map did not read", n);
         }
@@ -2438,14 +2439,14 @@ impl Studio {
         };
         let f = ui.push_font(self.fonts.bold);
         theme::type_glyph::lead(ui, theme::type_glyph::placement(block));
-        ui.text(&p.label);
+        words::body(ui, &p.label);
         f.pop();
-        ui.text_disabled(format!("{} #{}", p.kind.label(), p.index));
+        words::muted(ui, format!("{} #{}", p.kind.label(), p.index));
         ui.separator();
         for (name, value) in &p.fields {
-            ui.text_disabled(*name);
+            words::muted(ui, *name);
             ui.same_line_with_pos(130.0);
-            ui.text(value);
+            words::body(ui, value);
         }
     }
 }

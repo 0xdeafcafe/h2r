@@ -15,6 +15,7 @@
 //! ported), sampled over the input's `[0, 1]`; the agent API's
 //! `function.sample` (api/curves.rs) reads the same values.
 
+use crate::ui::kit::words;
 use std::sync::Arc;
 
 use dear_imgui_rs::{Key, Ui};
@@ -403,17 +404,17 @@ pub(super) fn draw(ui: &Ui, doc: &TagDoc, st: &mut PanelState, actions: &mut Vec
 fn editor(ui: &Ui, doc: &TagDoc, open: &mut Open, actions: &mut Vec<Action>, docked: bool) -> bool {
     let mut done = ui.is_key_pressed(Key::Escape);
     let Some((n, start)) = doc.pair(open.tag, open.address) else {
-        ui.text_disabled("The data reference is unreadable.");
+        words::muted(ui, "The data reference is unreadable.");
         return true;
     };
     let Some(bytes) = doc.read(open.tag, start, n) else {
-        ui.text_disabled("The function's bytes are outside the tag's address space.");
+        words::muted(ui, "The function's bytes are outside the tag's address space.");
         return true;
     };
     let f = match Function::parse(&bytes) {
         Ok(f) => f,
         Err(e) => {
-            ui.text_disabled(why(e));
+            words::muted(ui, why(e));
             return true;
         }
     };
@@ -421,14 +422,14 @@ fn editor(ui: &Ui, doc: &TagDoc, open: &mut Open, actions: &mut Vec<Action>, doc
         return choices(ui, open, actions, start, &f, pick) || done;
     }
     if let Some(problem) = &open.problem {
-        ui.text_colored(theme::WARN, problem);
+        words::warning(ui, problem);
     }
     let read_only = doc.refusal(open.tag).is_some() || !f.kind.is_evaluated();
     if let Some(reason) = doc
         .refusal(open.tag)
         .or((!f.kind.is_evaluated()).then_some(EVALUATED_AS_ZERO))
     {
-        ui.text_colored(theme::WARN, reason);
+        words::warning(ui, reason);
     }
 
     // The plot, its input along the bottom and its output at the side,
@@ -470,7 +471,7 @@ fn editor(ui: &Ui, doc: &TagDoc, open: &mut Open, actions: &mut Vec<Action>, doc
 
     // The range input, when the two sets blend.
     if f.is_ranged() {
-        ui.text_disabled("Range input");
+        words::muted(ui, "Range input");
         ui.same_line();
         let tip = Tip::new("Range input", "Where between the two sets the plot is drawn. Nothing is stored");
         crate::ui::kit::field::Slider::typed(ui, "##blend", tip, &mut open.blend, size[0] * 0.5, [0.0, 1.0],
@@ -478,7 +479,7 @@ fn editor(ui: &Ui, doc: &TagDoc, open: &mut Open, actions: &mut Vec<Action>, doc
     }
 
     // The type row and the ranged switch.
-    ui.text_disabled("Type");
+    words::muted(ui, "Type");
     ui.same_line();
     if Button::from_label(&format!("{}##type", type_name(f.kind)), crate::ui::kit::button::ButtonKind::Secondary).width(150.0).show(ui) {
         open.pick = Some(Pick::Type);
@@ -502,7 +503,7 @@ fn editor(ui: &Ui, doc: &TagDoc, open: &mut Open, actions: &mut Vec<Action>, doc
         // patterns). Never feed them to float drags.
         colour_controls(ui, open, actions, start, read_only, &f);
     } else {
-        ui.text_disabled("Output range");
+        words::muted(ui, "Output range");
         for (index, value) in [lo, hi].into_iter().enumerate() {
             ui.same_line();
             let id = ["##lo", "##hi"][index];
@@ -534,10 +535,10 @@ fn colour_controls(
 ) {
     let (_, stops) = f.colour_stops();
     if stops.is_empty() {
-        ui.text_disabled("Direct output, no editable range or colour stops.");
+        words::muted(ui, "Direct output, no editable range or colour stops.");
         return;
     }
-    ui.text_disabled("Colour stops");
+    words::muted(ui, "Colour stops");
     tips::says(ui, "Click a swatch to edit a colour stop · Only colour properties use these values");
     let [x, y] = ui.cursor_screen_pos();
     let width = PLOT[0];
@@ -670,7 +671,7 @@ fn handles(
     set: usize,
 ) {
     let _id = ui.push_id(set);
-    ui.text_disabled(if set == 0 { "Set 0" } else { "Set 1" });
+    words::muted(ui, if set == 0 { "Set 0" } else { "Set 1" });
     match f.kind {
         FunctionType::Transition => selector(ui, open, f, set, read_only, "Shape", shape_name),
         FunctionType::Periodic => selector(ui, open, f, set, read_only, "Wave", wave_name),
@@ -680,7 +681,7 @@ fn handles(
         && !Tables::procedural().has_wave(f.sub_types[set])
         && f.sub_types[set] != 0
     {
-        ui.text_disabled(format!("{} {}", wave_name(f.sub_types[set]), ENGINE_WAVE));
+        words::muted(ui, format!("{} {}", wave_name(f.sub_types[set]), ENGINE_WAVE));
     }
     let Some(values) = f.set_values(set) else {
         return;
@@ -694,10 +695,10 @@ fn handles(
         handle(ui, open, actions, start, read_only, f, set, id, v, set_word)
     };
     match values {
-        Set::Identity => ui.text_disabled("The output is the input."),
+        Set::Identity => words::muted(ui, "The output is the input."),
         Set::Words(_) => {
             if f.kind == FunctionType::Constant {
-                ui.text_disabled("The engine reads no word of a constant.");
+                words::muted(ui, "The engine reads no word of a constant.");
             }
         }
         Set::Transition { from, to } => {
@@ -758,7 +759,7 @@ fn handles(
                 }
             });
             for (k, key) in keys.iter().enumerate() {
-                ui.text_disabled(format!("Key {}", k + 1));
+                words::muted(ui, format!("Key {}", k + 1));
                 put(
                     ui,
                     open,
@@ -809,11 +810,11 @@ fn handles(
                     }
                 });
                 ui.same_line();
-                ui.text_disabled(names[k]);
+                words::muted(ui, names[k]);
             }
             if f.kind == FunctionType::Spline2 {
                 for (k, p) in points.iter().enumerate() {
-                    ui.text_disabled(format!("Point {}", k + 1));
+                    words::muted(ui, format!("Point {}", k + 1));
                     put(ui, open, actions, &format!("##px{k}"), p[0], &|s, v| {
                         if let Set::Spline { points, .. } = s {
                             points[k][0] = v;
@@ -862,7 +863,7 @@ fn selector(
     label: &str,
     name: fn(u8) -> String,
 ) {
-    ui.text_disabled(label);
+    words::muted(ui, label);
     ui.same_line();
     let off = theme::off_if(ui, read_only, "Read only: see the note above the plot");
     if Button::from_label(&format!("{}##{label}-{set}", name(f.sub_types[set])), crate::ui::kit::button::ButtonKind::Secondary).width(150.0).show(ui) {
@@ -912,7 +913,7 @@ fn choices(
                 FunctionType::Transition => ("Shape", 6, shape_name as fn(u8) -> String, false),
                 _ => ("Wave", 12, wave_name as fn(u8) -> String, true),
             };
-            ui.text_disabled(label);
+            words::muted(ui, label);
             for sub in 0..count {
                 let words = format!("{}##{label}-{sub}", name(sub));
                 let does = format!("Uses this {} for the function", label.to_lowercase());

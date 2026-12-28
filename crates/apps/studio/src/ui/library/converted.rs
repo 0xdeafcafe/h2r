@@ -1,5 +1,6 @@
 //! Explicit Halo 1 / Halo 3 queries use tag.search's converted catalog.
 //! A checked take belongs to one result, source copy, level and package.
+use crate::ui::kit::words;
 use crate::app::{
     App,
     cross_game::{Availability, Discovery},
@@ -75,25 +76,25 @@ impl Results {
         let result = match found {
             Ok(d) => d,
             Err(e) => {
-                ui.text_wrapped(e);
+                words::wrapped(ui, e);
                 return;
             }
         };
         ui.same_line();
-        ui.text_disabled(format!(
+        words::muted(ui, format!(
             "{title}   {} of {}",
             result.hits.len(),
             result.total
         ));
         if !result.problems.is_empty() {
-            ui.text_colored(
+            words::coloured(ui,
                 theme::ERROR,
                 format!("{} catalog issues", result.problems.len()),
             );
             tips::says(ui, result.problems.join(" · "));
         }
         if result.hits.is_empty() {
-            ui.text_wrapped("No converted tags match. Check the conversion or try a shorter name.");
+            words::wrapped(ui, "No converted tags match. Check the conversion or try a shorter name.");
             return;
         }
         let mut next = self.selected;
@@ -150,7 +151,7 @@ impl Results {
                 crate::ui::console::copy_text(ui, &tag);
             }
             ui.same_line();
-            ui.text_wrapped(&tag);
+            words::wrapped(ui, &tag);
             if hit.here {
                 if tips::told(ui, crate::ui::kit::button::action(ui, "Open editor", "open"), "Opens the tag in this map") {
                     let level = app.loaded_map().map(str::to_owned);
@@ -162,7 +163,7 @@ impl Results {
                 }
                 return;
             }
-            ui.text_wrapped(&hit.reason);
+            words::wrapped(ui, &hit.reason);
             if hit.availability == Availability::Blocked {
                 return;
             }
@@ -185,18 +186,18 @@ impl Results {
                     }
                 }
             } else {
-                ui.text_disabled(format!("From {}", self.donor));
+                words::muted(ui, format!("From {}", self.donor));
             }
             let Some(level) = app.loaded_map().map(str::to_owned) else {
-                ui.text_wrapped("Open a destination scenario to check dependencies.");
+                words::wrapped(ui, "Open a destination scenario to check dependencies.");
                 return;
             };
             if let Some(msg) = &self.written {
-                ui.text_wrapped(msg);
+                words::wrapped(ui, msg);
                 return;
             }
             let pkg = app.patch_package(None);
-            ui.text_wrapped(format!("To {level} · {pkg}"));
+            words::wrapped(ui, format!("To {level} · {pkg}"));
             if tips::told(ui, crate::ui::kit::button::action(ui, "Check dependencies", "check"), "Lists the other tags it needs and whether this map has them. Writes nothing") {
                 self.checked = Some((|| {
                     let maps = app.bring_default_maps()?;
@@ -205,9 +206,9 @@ impl Results {
                 })());
             }
             match &self.checked {
-                Some(Err(e)) => ui.text_wrapped(e),
+                Some(Err(e)) => words::wrapped(ui, e),
                 Some(Ok(p)) => {
-                    ui.text_wrapped(p.text());
+                    words::wrapped(ui, p.text());
                     if p.ok() && tips::told(ui, crate::ui::kit::button::action(ui, "Write take to package", "write"), "Adds the tag and all it needs to the package named above") {
                         match app.bring_write(p) {
                             Ok(_) => {
