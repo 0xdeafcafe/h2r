@@ -8,7 +8,7 @@ use std::ops::Range;
 use dear_imgui_rs::{FocusedFlags, Key, Ui};
 use hs::Item;
 
-use super::{list, marks, shown, thing};
+use super::{list, marks, shown};
 use crate::app::App;
 use crate::app::script_live::{Global, Live, Thread};
 use crate::app::scripts::LinkKind;
@@ -21,7 +21,7 @@ use crate::ui::kit::tips::{Bound, Tip};
 use crate::ui::kit::tokens::size;
 use crate::ui::kit::words::thousands;
 use crate::ui::kit::{bar, card, form, tabs};
-use crate::ui::screens::parts::{button, words_in};
+use crate::ui::screens::parts::{button, level_things as thing, words_in};
 use crate::ui::shell::Cx;
 
 const VIEWS: [&str; 2] = ["Level", "Player's view"];

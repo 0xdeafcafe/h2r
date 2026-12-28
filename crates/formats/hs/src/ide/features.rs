@@ -203,8 +203,8 @@ fn completions(src: &str, pos: Position, ctx: &Context, related: bool) -> Vec<Co
         && prefix.chars().count() >= 2
     {
         let heading = match ty {
-            "ai" => "Also on this level, but not a who".into(),
-            _ => format!("Also on this level, outside the {} choices", ty.replace('_', " ")),
+            "ai" => format!("Also {}, but not a who", index.on_level()),
+            _ => format!("Also {}, outside the {} choices", index.on_level(), ty.replace('_', " ")),
         };
         let listed = out.iter().map(|row| row.label.as_str()).collect::<Vec<_>>();
         let names = index.related(&prefix, &[&key], &listed);

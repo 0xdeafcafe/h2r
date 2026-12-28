@@ -32,26 +32,32 @@ fn a_script_opens_with_its_options_and_its_problems_beside_it() {
     let mut h = Headless::new([1440.0, 900.0], 1.0).unwrap();
     frames(&mut h, &mut app, 4);
     assert!(app.rules.drawn.is_some(), "the text is drawn");
-    for part in ["tools-game-type>##rules-source", "tools-game-type>##rules-reload", "tools-game-type>###game-type-lens-0"] {
+    for part in ["tools-game-type>##rules-source", "##rules-reload", "tools-game-type>###game-type-lens-0"] {
         assert!(h.scene.find(part).is_ok(), "{part}");
     }
     assert!(h.scene.items.iter().any(|i| i.label.contains("rules-option-kill_points")), "Slayer declares it");
 }
 
 #[test]
-fn script_commands_and_requirements_are_visible_without_switching_panes() {
+fn the_bar_has_the_scripts_views_and_the_rest_in_its_menu() {
     let _one = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
     let mut app = opened("Capture the Flag");
     let mut h = Headless::new([1440.0, 900.0], 1.0).unwrap();
     frames(&mut h, &mut app, 4);
     let mut end = 0.0;
-    for label in ["Match###game-type-lens-0", "Script###game-type-lens-1", "Format###rules-format",
-        "Rename…###rules-rename-start", "Open in…###rules-open-in", "Run it in a match###rules-reload", "Run scenarios###rules-scenarios"] {
-        let (rect, _) = h.scene.find(&format!("tools-game-type>{label}")).unwrap();
+    for label in ["Match###game-type-lens-0", "Script###game-type-lens-1", "###rules-names", "Restart match###rules-restart",
+        "##rules-find", "##rules-split", "##rules-source"] {
+        let (rect, _) = h.scene.find(&format!("tools-game-type>{label}")).unwrap_or_else(|e| panic!("{label}: {e}"));
         assert!(rect[0] >= end, "{label} overlaps its neighbour");
         end = rect[2];
     }
     assert!(end <= h.scene.find("win:tools-game-type").unwrap().0[2]);
+    click(&mut h, &mut app, "tools-game-type>##rules-source");
+    for row in ["rules-new", "rules-format", "rules-rename-start", "rules-scenarios", "rules-mode-auto"] {
+        assert!(h.scene.items.iter().any(|i| i.label.contains(&format!("menu-{row}"))), "{row}");
+    }
+    h.step(&mut app, &Step::Key(dear_imgui_rs::Key::Escape, 1)).unwrap();
+    frames(&mut h, &mut app, 3);
     for id in ["rules-option-info", "rules-declaration", "rules-check-map", "rules-label-0"] {
         assert!(h.scene.find(&format!("pane-game-type-options>##{id}")).is_ok(), "{id}");
     }
@@ -91,14 +97,13 @@ fn the_lenses_change_what_is_in_front_and_take_the_scripts_panes_away() {
 }
 
 #[test]
-fn the_scenarios_run_from_the_bar_and_their_tab_says_how_many_failed() {
+fn the_scenarios_run_and_their_tab_says_how_many_failed() {
     let _one = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
     let mut app = opened("Slayer");
     let mut h = Headless::new([1440.0, 900.0], 1.0).unwrap();
     frames(&mut h, &mut app, 4);
-    click(&mut h, &mut app, "tools-game-type>##rules-scenarios");
+    click(&mut h, &mut app, "pane-game-type-scenarios>##rules-cases-run");
     assert!(app.rules.cases.ran() > 0);
-    assert!(h.scene.find("pane-game-type-scenarios>##rules-cases-run").is_ok(), "the pane comes to the front");
     assert_eq!(GameType::default().note(&app, "scenarios"), None, "they pass");
 
     let text = app.rules.text.replace("score(killer, kill_points)", "score(killer, 0)");
@@ -116,7 +121,7 @@ fn a_missed_capture_can_be_fixed_and_undone_from_the_script() {
     app.rules.set_text(bad.clone());
     let mut h = Headless::new([1440.0, 900.0], 1.0).unwrap();
     frames(&mut h, &mut app, 4);
-    click(&mut h, &mut app, "tools-game-type>##rules-scenarios");
+    click(&mut h, &mut app, "pane-game-type-scenarios>##rules-cases-run");
     assert_eq!(app.rules.cases.failed(), 1);
     click(&mut h, &mut app, "screen-game-type>##score-use-option");
     assert_eq!(app.rules.text, correct);
@@ -127,13 +132,66 @@ fn a_missed_capture_can_be_fixed_and_undone_from_the_script() {
 }
 
 #[test]
+fn a_handler_is_read_and_changed_as_steps_over_its_text() {
+    let _one = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
+    let mut app = opened("Slayer");
+    let before = app.rules.text.clone();
+    let at = before.find("score(").unwrap();
+    app.rules.look(at);
+    let mut h = Headless::new([1440.0, 900.0], 1.0).unwrap();
+    frames(&mut h, &mut app, 4);
+    assert!(!h.scene.items.iter().any(|i| i.label.contains("rules-step-0")));
+    click(&mut h, &mut app, "tools-game-type>###rules-view-1");
+    assert!(h.scene.items.iter().any(|i| i.label.contains("rules-step-0")), "the handler's steps show");
+    assert!(h.scene.find("screen-game-type>##rules-text").is_ok(), "over its text");
+    click(&mut h, &mut app, "##rules-add-do");
+    click(&mut h, &mut app, "###menu-rules-add-score");
+    assert_eq!(rules_steps::gaps(&app.rules.text).len(), 1, "{}", app.rules.text);
+    assert!(!app.rules.typing, "the keyboard stays with the steps");
+    h.pick_menu_item(&app, "undo", false);
+    frames(&mut h, &mut app, 3);
+    assert_eq!(app.rules.text, before, "a step is one undo step");
+}
+
+#[test]
+fn the_split_page_shows_the_script_twice() {
+    let _one = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
+    let mut app = opened("Slayer");
+    let mut h = Headless::new([1440.0, 900.0], 1.0).unwrap();
+    frames(&mut h, &mut app, 4);
+    click(&mut h, &mut app, "tools-game-type>##rules-split");
+    let mine = h.scene.find("screen-game-type>##rules-text").unwrap().0;
+    let other = h.scene.find("screen-game-type>##rules-text-beside").unwrap().0;
+    assert!(mine[2] <= other[0], "side by side: {mine:?} {other:?}");
+    click(&mut h, &mut app, "tools-game-type>##rules-split");
+    assert!(h.scene.find("screen-game-type>##rules-text-beside").is_err());
+}
+
+#[test]
+fn help_and_properties_say_what_the_cursor_is_on() {
+    let _one = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
+    let mut app = opened("Slayer");
+    let at = app.rules.text.find("score(").unwrap();
+    app.rules.look(at + 1);
+    let mut h = Headless::new([1440.0, 900.0], 1.0).unwrap();
+    frames(&mut h, &mut app, 4);
+    app.rules.ask_pane = Some("help");
+    frames(&mut h, &mut app, 3);
+    assert!(h.scene.find("win:pane-game-type-help").is_ok());
+    assert!(!h.scene.items.iter().any(|i| i.label.contains("rules-help-none")), "score is explained");
+    app.rules.ask_pane = Some("about");
+    frames(&mut h, &mut app, 3);
+    assert!(h.scene.items.iter().any(|i| i.label.contains("rules-here-kind")), "the handler has its facts");
+}
+
+#[test]
 fn what_is_wrong_is_counted_and_a_press_goes_to_it() {
     let mut app = opened("Slayer");
     app.rules.refresh();
     let screen = GameType::default();
     let cell = |app: &App, id: &str| screen.status(app).cells.into_iter().find(|c| c.id == id);
     assert_eq!(cell(&app, "problems").map(|c| (c.words, c.acts)), Some(("No problems".to_owned(), false)));
-    assert!(cell(&app, "game").is_none(), "nothing was reloaded");
+    assert!(cell(&app, "restart").is_none(), "no match was started again");
 
     app.rules.set_text(WRONG.to_owned());
     app.rules.refresh();

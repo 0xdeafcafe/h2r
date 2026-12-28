@@ -3,6 +3,8 @@
 
 mod level;
 pub(crate) mod rename;
+#[cfg(feature = "native")]
+mod running;
 
 use std::cell::RefCell;
 
@@ -32,6 +34,8 @@ pub(super) struct Cache {
     names: RefCell<Option<(Stamp, Index)>>,
     locales: RefCell<Option<(u64, Option<Localization>)>>,
     pub(crate) renames: rename::History,
+    #[cfg(feature = "native")]
+    running: running::Running,
 }
 
 impl App {
@@ -140,7 +144,7 @@ impl App {
         }
         add_enums(&mut builder);
         self.add_script_tag_sources(&mut builder);
-        let names = builder.finish();
+        let names = builder.finish().of_level(&self.session.map_name().map(|map| self.name_of_map(map)).unwrap_or_default());
         *cache.names.borrow_mut() = Some((stamp, names.clone()));
         names
     }
@@ -153,12 +157,20 @@ impl App {
     }
 
     /// Keep a rules draft's diagnostics and suggestions current, including
-    /// when the editor is driven through the agent API.
+    /// when the editor is driven through the agent API. With no level open
+    /// they are of the level the running game plays.
     pub(crate) fn sync_rules_names(&mut self) {
         self.sync_tags();
-        let names = self.level_name_index();
-        self.rules
-            .set_level_names(self.session.is_open().then_some(names));
+        let names = if self.session.is_open() {
+            Some(self.level_name_index())
+        } else {
+            #[cfg(feature = "native")]
+            let names = self.running_names();
+            #[cfg(not(feature = "native"))]
+            let names = None;
+            names
+        };
+        self.rules.set_level_names(names);
     }
 
     /// Open the definition named by a result from either language.

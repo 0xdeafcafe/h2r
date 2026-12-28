@@ -332,7 +332,6 @@ impl App {
     }
 
     /// The number of the step Undo (`undo`), or Redo, of the map takes next.
-    #[cfg(feature = "native")]
     pub(super) fn map_next_serial(&self, undo: bool) -> Option<u64> {
         self.map_next(undo).map(|(_, serial)| serial)
     }

@@ -8,12 +8,12 @@ use super::shown;
 use crate::app::script_swap::{Went, When};
 use crate::app::{Action, App, ScriptAction};
 use crate::ui::kit::bar;
-use crate::ui::kit::button::{Button, Tone};
+use crate::ui::kit::button::Button;
 use crate::ui::kit::feedback::Level;
+use crate::ui::kit::held::{self, Past};
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::menu::MenuRow;
 use crate::ui::kit::tabs;
-use crate::ui::kit::tips::Bound;
 use crate::ui::kit::tokens::size;
 use crate::ui::shell::Cx;
 
@@ -21,14 +21,6 @@ const WHEN: [&str; 2] = ["On save", "As I type"];
 const WHEN_DOES: [&str; 2] = [
     "Compiling a script into the level puts it in the running level too",
     "What you type goes in when you pause and it compiles. Nothing is saved",
-];
-
-/// A step: its control, its key as the table of keys says it, and what it does.
-const STEPS: [(StepHow, &str, &str, &str, &str); 4] = [
-    (StepHow::On, "script-carry-on", "Carry on", "Let the held script carry on, or play", "Lets the held script and the game go on"),
-    (StepHow::Over, "script-step", "Step", "Step to the next call", "Runs this call and holds at the next one"),
-    (StepHow::In, "script-step-in", "Step in", "Step into the script it calls", "Goes into the script this call runs, and holds there"),
-    (StepHow::Out, "script-step-out", "Step out", "Step out to the script that called it", "Runs to the end of this script and holds where it was called"),
 ];
 
 /// Whether the level's own test is running: what goes by it shows then.
@@ -64,15 +56,14 @@ fn step(app: &mut App, how: StepHow) {
 /// The four steps, on a bar.
 pub(super) fn steps(ui: &Ui, app: &mut App) {
     let off = app.can_step_script().err();
-    for (n, (how, id, words, key, does)) in STEPS.into_iter().enumerate() {
-        if n > 0 {
-            bar::next(ui);
-        }
-        let tone = if how == StepHow::On && off.is_none() { Tone::Primary } else { Tone::Plain };
-        if Button::new(id, words, does).tone(tone).key(Bound::Panel(key)).off(off).show(ui) {
-            step(app, how);
-        }
-    }
+    let how = match held::steps(ui, "script", off) {
+        Some(Past::On) => StepHow::On,
+        Some(Past::Over) => StepHow::Over,
+        Some(Past::In) => StepHow::In,
+        Some(Past::Out) => StepHow::Out,
+        None => return,
+    };
+    step(app, how);
 }
 
 /// Their keys, wherever on the page the keyboard is.

@@ -368,6 +368,7 @@ the workspace checks are in
 | `play-changes` | tools | Which steps of a level were made during play, each a row with what it goes with | [play-changes.md](tools/play-changes/play-changes.md) | in progress |
 | `play-check` | tools | Unattended level checks and reports over the game agent API |  |  |
 | `reference-kit` | tools | The visual bible's reference cards: the card schema, its checks, the index revision, and a card joined with this machine's measures (docs/apps/studio/visual-bible.md) | [visual-bible.md](apps/studio/visual-bible.md) | in progress |
+| `rules-steps` | tools | A game type's handler or function as steps, and the edits a step makes to the text |  |  |
 | `scenario-core` | tools | A Halo 2 scenario as data: typed scnr placement blocks, undoable edits written as patched .map files, and the structure, markers and art a picture of it is made from |  |  |
 | `scenario-edit` | tools | Sapien-style scenario placement editor: typed scnr placement blocks, undoable edits written as patched .map files, a UI-free session and an offscreen wgpu viewport | [scenario-editor.md](tools/scenario-edit/scenario-editor.md) | in progress |
 | `script-names` | tools | Typed names and their definitions for the Studio script editors |  |  |

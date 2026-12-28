@@ -176,6 +176,7 @@ device-play = { path = "../device-play" }
 scenario-edit = { path = "../../tools/scenario-edit", default-features = false, features = ["native-preview"] }
 script-names = { path = "../../tools/script-names" }
 script-steps = { path = "../../tools/script-steps" }
+rules-steps = { path = "../../tools/rules-steps" }
 # What is got ready in the background, and how fast (src/app/ready_work.rs).
 paced-work = { path = "../../tools/paced-work" }
 # Which changes were made during play (src/app/play_changes.rs).

@@ -85,17 +85,21 @@ impl Builder {
         for group in self.0.values_mut() {
             group.prepare();
         }
-        Index(Arc::new(self.0))
+        Index { groups: Arc::new(self.0), level: None }
     }
 }
 
 /// A snapshot of the editor's names. Cloning it shares the prepared search data.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct Index(Arc<BTreeMap<String, Group>>);
+pub struct Index {
+    groups: Arc<BTreeMap<String, Group>>,
+    /// What a person calls the level the names are of, when it is known.
+    level: Option<Arc<str>>,
+}
 
 impl Serialize for Index {
     fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        self.0.serialize(serializer)
+        self.groups.serialize(serializer)
     }
 }
 
@@ -106,27 +110,37 @@ impl<'de> Deserialize<'de> for Index {
 }
 
 impl Index {
+    /// The same names, said to be of the level called `name`.
+    pub fn of_level(self, name: &str) -> Self {
+        Self { level: (!name.is_empty()).then(|| name.into()), ..self }
+    }
+
+    /// `on Coagulation`, or `on this level` when it has no name here.
+    pub fn on_level(&self) -> String {
+        format!("on {}", self.level.as_deref().unwrap_or("this level"))
+    }
+
     pub fn same_snapshot(&self, other: &Self) -> bool {
-        Arc::ptr_eq(&self.0, &other.0)
+        Arc::ptr_eq(&self.groups, &other.groups) && self.level == other.level
     }
 
     pub fn is_empty(&self) -> bool {
-        self.0.is_empty()
+        self.groups.is_empty()
     }
 
     /// Whether a missing entry of this kind can be diagnosed.
     pub fn has_kind(&self, kind: &str) -> bool {
-        self.0.get(kind).is_some_and(|group| group.authoritative)
+        self.groups.get(kind).is_some_and(|group| group.authoritative)
     }
 
     pub fn groups(&self) -> impl Iterator<Item = (&str, &[Name])> {
-        self.0
+        self.groups
             .iter()
             .map(|(key, group)| (key.as_str(), group.entries.as_slice()))
     }
 
     pub fn get(&self, kind: &str, name: &str) -> Option<&Name> {
-        let group = self.0.get(kind)?;
+        let group = self.groups.get(kind)?;
         let at = group.folded.binary_search(&name.to_lowercase()).ok()?;
         group.entries.get(at)
     }
@@ -135,7 +149,7 @@ impl Index {
     /// first (closest use first). Prefixes precede other matches within the
     /// remaining names. Only the returned rows need formatting or cloning.
     pub fn search(&self, kind: &str, query: &str, nearby: &[&str], limit: usize) -> Vec<&Name> {
-        let Some(group) = self.0.get(kind) else {
+        let Some(group) = self.groups.get(kind) else {
             return Vec::new();
         };
         let query = query.to_lowercase();
@@ -192,7 +206,7 @@ impl Index {
         let mut seen: std::collections::HashSet<_> = listed.iter().map(|n| n.to_lowercase()).collect();
         let mut count = HashMap::new();
         let mut out = Vec::new();
-        for (key, group) in self.0.iter() {
+        for (key, group) in self.groups.iter() {
             if expected.contains(&key.as_str()) || key.starts_with("rules:label:")
                 || matches!(key.as_str(), "rules:tag" | "object_list")
             {
@@ -217,7 +231,7 @@ impl Index {
 
     /// The same kind's nearest real name. ASCII letters compare without case.
     pub fn nearest(&self, kind: &str, name: &str) -> Option<&Name> {
-        let group = self.0.get(kind)?;
+        let group = self.groups.get(kind)?;
         let name: Vec<_> = name.to_lowercase().chars().collect();
         let mut previous = vec![0; name.len() + 1];
         let mut current = previous.clone();

@@ -182,7 +182,7 @@ fn report(ui: &Ui, side: &mut Side, rep: &CheckReport, starts: &[String], quick:
 
 /// Whether the outline's `on timer`, with its own words beside it, is the
 /// handler a cost names `timer(next)`.
-fn is_handler(name: &str, detail: &str, event: &str) -> bool {
+pub(super) fn is_handler(name: &str, detail: &str, event: &str) -> bool {
     let (kind, of) = event.split_once('(').unwrap_or((event, ""));
     name.strip_prefix("on ") == Some(kind) && detail.contains(of.trim_end_matches(')'))
 }

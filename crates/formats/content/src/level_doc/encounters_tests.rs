@@ -26,7 +26,7 @@ fn row(list: &List, id: RowId, name: &str) -> Row {
 
 /// An invented level: a group, two squads (the first of two starting
 /// locations), a zone of one area and two positions, and an order whose goal
-/// is the area.
+/// is the area, and an AI trigger with one condition.
 fn level() -> Encounters {
     let all = lists();
     let (squads, zones, orders) = (&all[at("squads")], &all[at("zones")], &all[at("orders")]);
@@ -47,6 +47,10 @@ fn level() -> Encounters {
     zone.nested[1] = vec![source(&zones.nested[1], 0, "front")];
     let mut order = source(orders, 0, "advance");
     order.nested[0] = vec![source(&orders.nested[0], 0, "")];
+    let triggers = &all[at("triggers")];
+    let mut trigger = source(triggers, 0, "seen");
+    trigger.nested[0] = vec![source(&triggers.nested[0], 0, "")];
+    trigger.nested[0][0].element.texts.insert(0x10, "hold_line".into());
     Encounters {
         characters: vec![Some(GRUNT.into())],
         lists: vec![
@@ -54,6 +58,7 @@ fn level() -> Encounters {
             vec![first, source(squads, 1, "elites")],
             vec![zone],
             vec![order],
+            vec![trigger],
         ],
     }
 }
@@ -89,6 +94,22 @@ fn the_maps_own_encounters_say_nothing() {
         vehicles: &[],
     };
     assert_eq!(EncountersDoc::of(&level(), &level(), names).unwrap(), None);
+}
+
+#[test]
+fn a_triggers_script_reads_back_and_only_then_is_a_trigger_in_the_hash() {
+    let source = level();
+    let mut now = source.clone();
+    now.lists[at("triggers")][0].nested[0][0].element.texts.insert(0x10, "fall_back".into());
+    let doc = round(&source, &now).encounters.unwrap();
+    let mut other = source.clone();
+    other.lists[at("triggers")][0].element.texts.insert(0, "heard".into());
+    assert!(doc.check_source(&other).is_err());
+
+    let mut named = source.clone();
+    named.lists[at("squads")][1].element.texts.insert(0, "hunters".into());
+    let doc = round(&source, &named).encounters.unwrap();
+    doc.check_source(&other).unwrap();
 }
 
 #[test]

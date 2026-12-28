@@ -247,7 +247,7 @@ fn candidates(m: &Model, off: usize, cat: &TagCatalog) -> Vec<CompletionItem> {
 }
 
 /// Over what a place can take besides the declarations it is for.
-const ALSO_HERE: &str = "Also in this game type";
+pub(super) const ALSO_HERE: &str = "Also in this game type";
 
 /// The `hud` or `waypoint` declarations a call's first argument names, each
 /// with what it is; none anywhere else.

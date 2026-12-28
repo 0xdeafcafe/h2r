@@ -155,6 +155,30 @@ struct Query {
 }
 
 impl Editor {
+    /// The finder over the text is open.
+    pub(crate) fn finds(&self) -> bool {
+        self.search.open
+    }
+
+    /// Opens the finder over the text, or shuts it.
+    pub(crate) fn toggle_find(&mut self) {
+        if self.search.open {
+            self.search.open = false;
+        } else {
+            self.search.begin(&self.buffer, false);
+        }
+    }
+
+    /// Trades places with a second view of the same text: the cursors and how
+    /// far each is scrolled. What can be undone stays here.
+    pub(crate) fn trade(&mut self, other: &mut Self) {
+        let (mine, theirs) = (self.buffer.cursors().to_vec(), other.buffer.cursors().to_vec());
+        self.buffer.set_cursors(theirs);
+        other.buffer.set_cursors(mine);
+        std::mem::swap(&mut self.scroll, &mut other.scroll);
+        self.focus_next = true;
+    }
+
     /// Apply a caller's format, quick fix, or snippet as one transaction.
     pub(crate) fn apply(&mut self, edit: Edit) {
         // Keep the unchanged ends so byte anchors outside the edit survive.

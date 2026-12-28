@@ -63,7 +63,8 @@ fn rules_script_edit() -> Result<()> {
                 "Create did not open the blank script"
             );
             replace(w, FIRST_ABOUT)?;
-            w.click("##rules-format")?;
+            w.click("##rules-source")?;
+            w.click("###menu-rules-format")?;
             verify(w, FIRST_ABOUT, " ")?;
             w.gameplay_park()
         });

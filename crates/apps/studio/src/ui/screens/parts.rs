@@ -3,6 +3,8 @@
 //! value that is typed or dragged.
 
 pub(super) mod facts;
+pub(super) mod level_list;
+pub(super) mod level_things;
 
 use dear_imgui_rs::{TextureId, Ui};
 use map::{FourCC, TagId};

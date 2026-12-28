@@ -428,7 +428,7 @@ pub(crate) fn completions(m: &Model, off: usize, names: &Index, related: bool) -
                 }),
         );
     }
-    let heading = format!("Also on this level, outside the {} choices", slot.word());
+    let heading = format!("Also {}, outside the {} choices", names.on_level(), slot.word());
     for name in other.into_iter().filter(|name| name.name.len() <= MAX_TEXT_BYTES) {
         let insert = if string.is_some() { escape(&name.name) } else { format!("\"{}\"", escape(&name.name)) };
         out.push(CompletionItem {
@@ -445,6 +445,44 @@ pub(crate) fn completions(m: &Model, off: usize, names: &Index, related: bool) -
         });
     }
     Some(out)
+}
+
+/// Puts what the level has by the word at `off` after the script's own
+/// names, where the two stand under one heading: a place for a HUD or a
+/// waypoint, which takes neither first.
+pub(super) fn also(m: &Model, off: usize, names: &Index, rows: &mut Vec<CompletionItem>) {
+    let here = complete::ALSO_HERE;
+    if !rows.iter().any(|row| row.secondary.as_deref() == Some(here)) {
+        return;
+    }
+    let start = m.src[..off].rfind(|c: char| !(c.is_alphanumeric() || c == '_')).map_or(0, |i| {
+        i + m.src[i..].chars().next().map_or(0, char::len_utf8)
+    });
+    let listed: Vec<&str> = rows.iter().map(|row| row.label.as_str()).collect();
+    let found = names.related(&m.src[start..off], &[], &listed);
+    let found: Vec<_> = found.into_iter().filter(|name| name.name.len() <= MAX_TEXT_BYTES).collect();
+    if found.is_empty() {
+        return;
+    }
+    let both = format!("{here} and {}", names.on_level());
+    for row in rows.iter_mut().filter(|row| row.secondary.is_some()) {
+        row.secondary = Some(both.clone());
+    }
+    for name in found {
+        let insert = format!("\"{}\"", escape(&name.name));
+        rows.push(CompletionItem {
+            label: name.name.clone(),
+            kind: kind::VALUE,
+            detail: name.detail.clone(),
+            documentation: Markup::markdown(name.detail.clone()),
+            insert_text: insert.clone(),
+            insert_text_format: PLAIN_TEXT,
+            sort_text: format!("~{:04}", rows.len()),
+            map_name: Some(name.clone()),
+            secondary: Some(both.clone()),
+            text_edit: Some(TextEdit { range: m.li.range(start, off), new_text: insert }),
+        });
+    }
 }
 
 fn label_end(m: &Model, def: usize) -> Option<usize> {

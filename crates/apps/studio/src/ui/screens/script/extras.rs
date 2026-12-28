@@ -14,23 +14,17 @@ use crate::app::scripts::nav::Draft;
 use crate::app::scripts::{Entry, Loaded};
 use crate::app::{Action, App, ScriptAction};
 use crate::ui::kit::code::LineMark;
-use crate::ui::kit::drag::Carried;
 use crate::ui::kit::feedback::Level;
 use crate::ui::kit::icon::Icon;
-use crate::ui::kit::layout::{Dock, Edge, Len};
+use crate::ui::kit::layout::Dock;
 use crate::ui::kit::menu::MenuRow;
 use crate::ui::kit::tokens::size;
-use crate::ui::kit::touch::Touch;
-use crate::ui::kit::{bar, drag, tabs};
+use crate::ui::kit::{bar, steps};
 use crate::ui::shell::{Cell, Cx, Pane, Place};
 
 /// The editors Open in names: its row, what it says, and the program.
 const EDITORS: [(&str, &str, &str); 2] = [("script-in-code", "Open in VS Code", "code"), ("script-in-zed", "Open in Zed", "zed")];
 const OPENS_IN: &str = "Writes every script to a file and opens it there. What is saved there comes back here";
-const VIEWS_DO: [&str; 2] = [
-    "The script as it is written",
-    "When it starts, what it waits for and what it does, to change without writing",
-];
 /// What saving the script does.
 pub(super) const SAVES: &str = "Compiles it into the level as one step to undo. Saving the level writes it to its file";
 /// What the line over **Compile into level** is of.
@@ -41,6 +35,8 @@ pub(super) const STOPS: Option<Result<(), &str>> = Some(Ok(()));
 pub(super) const NO_ASSISTANT: Option<&str> = None;
 /// What a thing of the Level pane is for.
 pub(super) const PUTS: &str = "Drag it into a step, or press Return to put it in";
+/// There are steps to drag it into.
+pub(super) const CARRIES: bool = true;
 
 #[derive(Default)]
 pub(super) struct Extras {
@@ -92,12 +88,10 @@ impl Extras {
         if !self.steps || matches!(e.source.item, Item::Global(_)) {
             return;
         }
-        let above = dock.cut(Edge::Top, Len::Part { share: 0.64, least: size::SCREEN_STRIP[0], most: f32::MAX });
-        let said = above.draw(ui, |area| self.events.draw(ui, app, (l, e), d, focused, area)).unwrap_or_default();
+        let said = steps::over(ui, dock, |area| self.events.draw(ui, app, (l, e), d, focused, area)).unwrap_or_default();
         if let Some(range) = said.show {
             d.look(range.start);
         }
-        dock.top(size::PANE_TOOLS, |area| bar::pane_header(ui, area.width(), || bar::word(ui, "The same step as text")));
     }
 
     /// How many places of the steps have nothing in them.
@@ -113,9 +107,8 @@ impl Extras {
             Some(_) => Some("A global has no steps"),
             None => Some("Pick a script first"),
         };
-        let on = usize::from(self.steps && off.is_none());
-        if let Some(n) = tabs::segmented_all(ui, &["Text", "Events"], &VIEWS_DO, &[None, off], "script-view", on) {
-            self.steps = n == 1;
+        if let Some(steps) = steps::views(ui, "script-view", self.steps, off) {
+            self.steps = steps;
         }
         if item.is_some() {
             bar::gap(ui);
@@ -255,15 +248,4 @@ pub(super) fn game(app: &App) -> Option<Cell> {
         None => "Game not running".to_owned(),
     };
     Some(Cell { id: "game", words, does: "The running level, which its scripts are read from", acts: true })
-}
-
-/// Lets the row just drawn be dragged into a step.
-pub(super) fn carry(ui: &Ui, at: &Touch, name: &Name, icon: Icon) {
-    drag::carry(ui, at, || Carried {
-        what: events::cargo(name),
-        name: name.name.clone(),
-        icon,
-        picture: None,
-        count: 1,
-    });
 }

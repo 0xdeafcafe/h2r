@@ -175,6 +175,7 @@ pub fn fixture() -> Vec<u8> {
 
 /// Where [`fixture_with_encounters`] puts its blocks in the scenario.
 pub mod encounters_at {
+    pub const CONDITIONS: usize = 0xac0;
     pub const CHARACTERS: usize = 0xb00;
     pub const GROUPS: usize = 0xb10;
     pub const SQUADS: usize = 0xb60;
@@ -360,11 +361,19 @@ fn with_encounters(mut b: Vec<u8>) -> Vec<u8> {
     block(&mut b, 0x240, 1, at::ORDERS);
     let e = sfile(at::ORDERS);
     name(&mut b, e, "advance");
+    name(&mut b, e + 0x2c, "hold_line");
     nested(&mut b, e + 0x54, 1, at::PRIMARY);
     let e = sfile(at::PRIMARY);
     i16s(&mut b, e, &[(0, 2), (4, 0), (6, 1)]);
     block(&mut b, 0x248, 1, at::TRIGGERS);
-    name(&mut b, sfile(at::TRIGGERS), "t_seen");
+    let e = sfile(at::TRIGGERS);
+    name(&mut b, e, "t_seen");
+    nested(&mut b, e + 0x28, 1, at::CONDITIONS);
+    let e = sfile(at::CONDITIONS);
+    b[e..e + 0x38].fill(0);
+    // It asks whether a script is true.
+    i16s(&mut b, e, &[(0, 7), (2, -1), (4, -1), (0xc, -1), (0x30, 1)]);
+    name(&mut b, e + 0x10, "hold_line");
     b
 }
 

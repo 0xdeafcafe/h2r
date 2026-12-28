@@ -19,7 +19,6 @@ mod extras;
 mod find;
 mod foot;
 mod help;
-mod level;
 mod list;
 #[cfg(feature = "native")]
 mod marks;
@@ -32,8 +31,8 @@ mod run;
 mod running;
 mod side;
 mod text;
-mod thing;
 
+use std::collections::BTreeSet;
 use std::ops::Range;
 
 use hs::Item;
@@ -56,6 +55,7 @@ use crate::ui::kit::menu::{self, MenuRow};
 use crate::ui::kit::tips::{Bound, Tip};
 use crate::ui::kit::tokens::{size, space};
 use crate::ui::shell::{Bars, Cell, Cx, Pane, Place, Screen, Status};
+use crate::ui::screens::parts::{level_list, level_things as thing};
 
 const SCRIPT_MENU: &str = "##script-commands";
 
@@ -197,6 +197,15 @@ fn of_item<R>(app: &App, item: Item, f: impl FnOnce(&Loaded, &Entry, &mut Draft)
     Some(f(l, e, d))
 }
 
+/// The things of the level, of the kinds a script can name.
+struct Things(level_list::Things);
+
+impl Default for Things {
+    fn default() -> Self {
+        Self(level_list::Things::new(level_list::OF_SCRIPTS))
+    }
+}
+
 #[derive(Default)]
 pub(super) struct Scripts {
     list: list::List,
@@ -217,7 +226,7 @@ pub(super) struct Scripts {
     /// Where to go in a definition once it is in front.
     land: Option<(Item, Range<usize>)>,
     help: help::Help,
-    things: level::Things,
+    things: Things,
     about: side::About,
     calls: calls::Calls,
     builtins: builtins::Builtins,
@@ -383,7 +392,7 @@ impl Scripts {
                     extras.over(ui, app, (l, e), d, focused, &mut dock);
                 }
                 let extra = text::Extra { lines: if front { lines } else { &[] }, finds: finder.ranges(&key) };
-                dock.fill(|area| texts[side].draw(ui, app, &fonts, (l, e), d, extra, area.height())).unwrap_or_default()
+                dock.fill(|area| texts[side].draw(ui, app, &fonts, (l, e), d, extra, area.size())).unwrap_or_default()
             })
         })
         .flatten()
@@ -684,7 +693,13 @@ impl Screen for Scripts {
             }
 
             "level" => {
-                if let Some(name) = self.things.draw(cx) {
+                // The names the script has, whole: a place in a squad is the squad's.
+                let used: BTreeSet<String> = shown(cx.app, |_, _, d| {
+                    d.text.split(|c: char| c.is_whitespace() || matches!(c, '(' | ')' | '"' | ';'))
+                        .filter_map(|w| w.split('/').next()).filter(|w| !w.is_empty()).map(str::to_lowercase).collect()
+                }).unwrap_or_default();
+                let index = cx.app.level_name_index();
+                if let Some(name) = self.things.0.draw(cx, &index, &used, extras::PUTS, extras::CARRIES) {
                     shown(cx.app, |_, _, d| {
                         if !self.extras.take(d, &name) {
                             d.apply(crate::app::scripts::nav::code::insert(&d.text, d.caret.at, &name.name));

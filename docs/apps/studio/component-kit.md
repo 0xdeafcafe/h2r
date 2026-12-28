@@ -714,6 +714,25 @@ and shows while Option is held. An empty state's button takes one through
 | Brush in the World | One dab | One stroke | `[` and `]` size, ⇧ with them strength |
 | Gizmo | Selects its axis | Moves on it; ⌘ snaps | G, R, S, then X, Y, Z and a number |
 
+### Steps
+
+A script read as steps, over its text. The page says what the steps are and does
+what is asked, so a level's scripts and the game types draw theirs alike. Code:
+`crates/apps/studio/src/ui/kit/steps.rs`, `crates/apps/studio/src/ui/kit/step_card.rs`.
+
+| Part | Is |
+|---|---|
+| `views` | The bar's **Text**, **Events** |
+| `over` | The steps over the text, with a header between them and an edge to drag |
+| `StepList` | The cards and the buttons that add one. It keeps the step in hand |
+| `Asked` | What the page is to do: put a value, take a step out, add one |
+
+### Steps past a stop
+
+`held::steps` is the bar's **Carry on**, **Step over**, **Step into** and **Step
+out**. The page gives the reason they are off, which is their tooltip. Code:
+`crates/apps/studio/src/ui/kit/held.rs`.
+
 ## Choices
 
 `choice.rs` holds what a person picks by looking. The short film pages use all of them.

@@ -75,7 +75,8 @@
 //!   `rules.set`, `rules.save`, `rules.format` and `rules.reload`
 //!   ([`super::game_script`]); its options, scenarios and language are
 //!   `rules.options`, `rules.scenarios` and `rules.at`
-//!   ([`super::game_type_script`]).
+//!   ([`super::game_type_script`]), and its handlers as steps
+//!   `rules.steps` and `rules.step` ([`super::game_type_steps`]).
 //! - **content checks**: `sound.measure` ([`super::sound_measure`]),
 //!   `ui.check` ([`super::ui_check`]) and `check.run`, whose checks are
 //!   the rows of [`super::checks::CHECKS`].
@@ -386,6 +387,7 @@ pub fn register(api: &mut Api) {
     // What the Game types screen does with that script: its options, its
     // light, its scenarios and its language (app::rules_edit's form, cases).
     api.register(Box::new(super::game_type_script::GameTypeScript));
+    api.register(Box::new(super::game_type_steps::GameTypeSteps));
     // The tag workspace's projects and edit files over the tree
     // (workspace::project, workspace::edits).
     api.register(Box::new(super::projects::Projects));

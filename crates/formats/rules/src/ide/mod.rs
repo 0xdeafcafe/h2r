@@ -541,8 +541,13 @@ fn complete_in_level(src: &str, pos: Position, names: &Index, related: bool) -> 
         if m.all.iter().any(|t| t.k == scan::K::Comment && t.s < off && off <= t.e) {
             return Vec::new();
         }
-        map_names::completions(m, off, names, related)
-            .unwrap_or_else(|| complete::complete(m, off, tags::stock()))
+        map_names::completions(m, off, names, related).unwrap_or_else(|| {
+            let mut rows = complete::complete(m, off, tags::stock());
+            if related {
+                map_names::also(m, off, names, &mut rows);
+            }
+            rows
+        })
     })
 }
 

@@ -85,7 +85,7 @@ over the text asks: **Keep mine** or **Take the level's**.
 **Events** shows the script as steps, with the same text under them. A step is
 a reading of its lines by [script-steps](../../../tools/script-steps/script-steps.md),
 and a change to it is an edit of that text and one step of its undo.
-Code: `crates/apps/studio/src/ui/screens/script/events.rs`, `crates/apps/studio/src/ui/kit/step_card.rs`.
+Code: `crates/apps/studio/src/ui/screens/script/events.rs`, `crates/apps/studio/src/ui/kit/steps.rs`, `crates/apps/studio/src/ui/kit/step_card.rs`.
 
 | Part | Does |
 |---|---|
@@ -126,7 +126,13 @@ On a script or a global it changes the name in the level's tables, every script
 that uses it and every text being written, as one step of the scripts' undo
 (`App::rename_definition`, `crates/apps/studio/src/app/script_many.rs`). What is
 written in a draft stays, with the name changed in it. A comment is left as it
-is. A squad or an order that names the script in the level keeps the old name.
+is.
+
+A squad, an order or an AI trigger of the level can name a script to run or to
+ask. They take the new name too, in the same step, which is then one of the
+level's undo and is taken back or put again from either page
+(`App::rename_script_in_level`). The field says how many: "Renames the script
+and its 5 uses in 3 scripts, and changes 2 squads and 1 order in the level".
 The agent API has it as `script.rename`.
 Code: `crates/apps/studio/src/ui/screens/script/rename.rs`.
 

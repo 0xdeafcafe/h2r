@@ -148,8 +148,9 @@ before it is applied to the draft.
   over all of them, and answers `{places, scripts}`. `script.rename {name?,
   to, apply?}` gives a script or a global another name in the level's
   tables and in the drafts, one step, and answers `{name, item, applied,
-  uses, scripts}`; without `apply` nothing changes. A squad or an order
-  that names the script in the level is not changed.
+  uses, scripts, level: {squads, orders, triggers}}`; without `apply`
+  nothing changes. `level` counts what of the level names the script and
+  takes the new name in the same step. `script.undo` takes it back.
   `script.eval {expression, type?}` sends an expression to the paired
   game's `hs.eval` ([runtime/agent-api.md](../../../extensions/agent/agent-api-input.md#hseval))
   and returns `{ok: true, type, type_index, value, bits}`. Problems in the
@@ -254,6 +255,15 @@ before it is applied to the draft.
   `rules.rename {line, col, name}` renames the name there everywhere;
   `rules.fix {line, col, fix?}` makes fix number `fix`, the first by
   default.
+- **A handler as steps.** `rules.steps {line?, col?}` reads the handler or
+  function there, or at the cursor: `{name, handlers, steps, gaps}`. A step
+  has `step` (its number, from 0), `verb`, `says`, `depth`, `line` and its
+  `places`, each with `place`, `text`, `kind` and, when nothing is picked,
+  what it `asks`. `rules.step {do, step, ...}` changes one, as one step of
+  the script's undo, and answers the steps as they are after: `set` with
+  `place` and `value`, `add` with `kind` (`score`, `hud`, `call`, `set`,
+  `if`, `players`) and `inside?`, or `remove`. What starts a handler is not
+  taken out (`REFUSED`).
 - **Rules web view.** `rules.view {}` reads the disposable editor in the
   window. `requested_bounds` and `actual_bounds` are separate
   `[x, y, width, height]` rectangles in logical points from the top left

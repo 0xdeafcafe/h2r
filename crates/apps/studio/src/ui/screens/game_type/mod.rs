@@ -8,6 +8,7 @@ mod arena;
 mod check;
 mod clock;
 mod levels;
+mod events;
 mod files;
 #[cfg(feature = "native")]
 mod game;
@@ -21,6 +22,7 @@ mod pick;
 mod presets;
 mod problems;
 mod scenarios;
+mod side;
 mod text;
 #[cfg(all(target_os = "macos", feature = "rules-web"))]
 mod web;
@@ -40,12 +42,14 @@ use crate::app::rules_edit::{self, LensAction, RulesEditor, outline as declarati
 use crate::app::shell::Page;
 use crate::app::{Action, App, Doc};
 use crate::ui::interact;
-use crate::ui::kit::button::{Button, Tone, Tool};
+use crate::ui::kit::button::{Button, Tool};
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::layout::{Area, Dock, Edge, Len};
 use crate::ui::kit::tips::Bound;
+use crate::ui::kit::menu::MenuRow;
 use crate::ui::kit::tokens::{size, space};
-use crate::ui::kit::{bar, menu, tabs};
+use crate::ui::kit::{bar, menu, steps, tabs};
+use crate::ui::screens::parts::level_list;
 use crate::ui::screens::world::mode::Setup;
 use crate::ui::shell::{Bars, Cell, Cx, Pane, Place, Screen, Status};
 
@@ -57,9 +61,17 @@ const LENSES: [(&str, &str); 3] = [
     ("Map setup", "What a map has for it. Saved with the map"),
 ];
 const LENS_IDS: [&str; 3] = ["game-type-lens-0", "game-type-lens-1", "game-type-lens-2"];
-const EXPORT: &str = "##rules-export-list";
-#[cfg(feature = "native")]
-const OPEN_IN: &str = "##rules-open-in-list";
+const COMMANDS: &str = "##rules-commands";
+const PUTS: &str = "Drag it to a step, or press Return to put it in";
+
+/// The things of the level a game type can name.
+struct Things(level_list::Things);
+
+impl Default for Things {
+    fn default() -> Self {
+        Self(level_list::Things::new(level_list::OF_RULES))
+    }
+}
 
 #[derive(Default)]
 pub(in crate::ui) struct GameType {
@@ -73,6 +85,13 @@ pub(in crate::ui) struct GameType {
     levels: levels::Levels,
     arena: arena::Arena,
     map: Setup,
+    events: events::Events,
+    side: side::Side,
+    things: Things,
+    /// The second view of the text while the page is split, and whether it
+    /// is the left one.
+    other: Option<crate::ui::kit::code::Editor>,
+    right: bool,
     /// Where Save writes, as the last frame worked it out.
     saves: String,
 }
@@ -171,7 +190,29 @@ impl GameType {
             if let Some(fix) = &fix { Self::mend(cx, fix); }
             return;
         }
-        if let Some(said) = dock.fill(|area| text::text(ui, cx.app, &fonts, area.height(), &mut self.outline, fix.as_ref())) {
+        game::strip(cx, &mut dock);
+        let halves = match &self.other {
+            None => vec![dock.rest()],
+            Some(_) => dock.rest().columns(&[Len::Rest { weight: 1.0, least: 0.0 }; 2], space::ICON),
+        };
+        let front = usize::from(self.right && self.other.is_some());
+        if let Some((area, other)) = halves.get(1 - front).copied().zip(self.other.as_mut())
+            && area.draw(ui, |area| text::beside(ui, &mut cx.app.rules, &fonts, area.size(), other)) == Some(true)
+        {
+            // The keyboard went to the other half: it is worked in.
+            cx.app.rules.code_editor.trade(other);
+            cx.app.rules.cursor = cx.app.rules.code_editor.buffer.primary().head;
+            self.right = !self.right;
+        }
+        let focused = cx.focused;
+        let said = halves[front].draw(ui, |area| {
+            let mut dock = Dock::new(ui, area);
+            if self.events.on {
+                steps::over(ui, &mut dock, |area| self.events.draw(ui, &mut cx.app.rules, focused, area));
+            }
+            dock.fill(|area| text::text(ui, cx.app, &fonts, area.size(), &mut self.outline, fix.as_ref()))
+        }).flatten();
+        if let Some(said) = said {
             if said.lens == Some(LensAction::Check) {
                 cx.show_pane("check");
             }
@@ -188,59 +229,111 @@ impl GameType {
         cx.show_pane("scenarios");
     }
 
-    /// The script's own tools, left to right.
-    fn verbs(&mut self, cx: &mut Cx<'_, '_>) {
-        let (ui, dialogs) = (cx.ui, cx.studio.dialogs);
+    /// The left of the bar: the text or its steps, the handler the cursor is
+    /// in, and the steps past a stop.
+    fn views(&mut self, cx: &mut Cx<'_, '_>) {
+        let ui = cx.ui;
+        if let Some(steps) = steps::views(ui, "rules-view", self.events.on, None) {
+            self.events.on = steps;
+        }
+        bar::gap(ui);
         let app = &mut *cx.app;
-        if Tool::new("rules-source", Icon::FolderOpen, "Source", "Start a game type, read a rules file or export a copy").more().show(ui) {
-            menu::open_below(ui, EXPORT, false);
-        }
-        if let Some(_list) = menu::popup(ui, EXPORT) {
-            if menu::MenuRow::new("rules-new", "New game type…").icon(Icon::Add).does("Starts from a blank script or a game type").show(ui) {
-                self.new.open();
-            }
-            files::open(ui, app, dialogs);
-            menu::rule(ui);
-            menu::group(ui, "Export");
-            files::export(ui, app, dialogs);
-        }
-        bar::gap(ui);
-        let names = Tool::new("rules-names", Icon::List, "Find a name", "Every event, option and function the script declares");
-        let pressed = names.key(Bound::Panel("Find a name the script declares")).more().show(ui);
+        let on = side::here(&app.rules).map_or_else(|| "Find a name".to_owned(), |item| item.name.clone());
+        let names = Button::new("rules-names", &on, "Every event, option and function the script declares, to go to one")
+            .icon(Icon::Event).key(Bound::Panel("Find a name the script declares"));
+        let pressed = bar::centred(ui, size::button(), || names.show(ui));
         self.names.show(ui, app, pressed);
-        bar::next(ui);
-        let nowhere = (!app.rules.can_jump_back()).then_some("Nothing was jumped from yet");
-        if Tool::new("rules-back", Icon::Back, "Back", "Returns to where the last jump left").off(nowhere).show(ui) {
-            app.rules.jump_back();
+        if app.rules.dirty() {
+            bar::next(ui);
+            bar::said(ui, "Edited");
         }
-        bar::gap(ui);
-        let format = Button::new("rules-format", "Format", "Lays the script out the standard way").key(Bound::Panel("Format"));
-        if bar::centred(ui, size::button(), || format.show(ui))
-            && let Err(why) = app.rules.format()
+        game::steps(ui, app);
+    }
+
+    /// The commands that are not needed all the time.
+    fn commands(&mut self, cx: &mut Cx<'_, '_>) {
+        let (ui, dialogs) = (cx.ui, cx.studio.dialogs);
+        if Tool::new("rules-source", Icon::More, "Script commands", "Start, open, export, check and lay out a script, and the rest").show(ui) {
+            menu::open_below(ui, COMMANDS, false);
+        }
+        let Some(_list) = menu::popup(ui, COMMANDS) else { return };
+        if MenuRow::new("rules-new", "New game type…").icon(Icon::Add).does("Starts from a blank script or a game type").show(ui) {
+            self.new.open();
+        }
+        files::open(ui, cx.app, dialogs);
+        menu::group(ui, "Export");
+        files::export(ui, cx.app, dialogs);
+        menu::group(ui, "Script");
+        let built = cx.app.rules.analysis.check.as_ref().map(|report| report.ok);
+        let (words, icon) = match built {
+            Some(true) => ("Check: it builds", Icon::Done),
+            Some(false) => ("Check: it does not build", Icon::Error),
+            None => ("Check", Icon::Done),
+        };
+        if MenuRow::new("rules-build-state", words).icon(icon).does("Shows what it costs, or what stops it from building").show(ui) {
+            cx.app.rules.refresh();
+            cx.show_pane("check");
+        }
+        let off = cx.app.rules.cases_listed().is_empty().then_some("Keep a match in Scenarios first");
+        if MenuRow::new("rules-scenarios", "Run scenarios").icon(Icon::Play).key(Bound::Panel("Run the script's scenarios"))
+            .does("Simulates each scenario and checks the result").off(off).show(ui)
         {
-            app.error(why);
+            scenarios::run(cx.app, &mut self.scenarios, None);
+            cx.show_pane("scenarios");
         }
-        bar::next(ui);
-        let rename = Button::new("rules-rename-start", "Rename…", "Changes the name at the cursor and every use of it").key(Bound::Panel("Rename"));
-        if bar::centred(ui, size::button(), || rename.show(ui))
-            && let Err(why) = app.rules.start_rename()
+        if MenuRow::new("rules-format", "Format").key(Bound::Panel("Format")).does("Lays the script out the standard way").show(ui)
+            && let Err(why) = cx.app.rules.format()
         {
-            app.info(why);
+            cx.app.error(why);
         }
-        bar::gap(ui);
-        let edits = Button::new("rules-open-in", "Open in…", "Edits the script in an outside editor. What is saved there comes back here");
+        if MenuRow::new("rules-rename-start", "Rename…").key(Bound::Panel("Rename")).does("Changes the name at the cursor and every use of it").show(ui)
+            && let Err(why) = cx.app.rules.start_rename()
+        {
+            cx.app.info(why);
+        }
+        let nowhere = (!cx.app.rules.can_jump_back()).then_some("Nothing was jumped from yet");
+        if MenuRow::new("rules-back", "Back").icon(Icon::Back).does("Returns to where the last jump left").off(nowhere).show(ui) {
+            cx.app.rules.jump_back();
+        }
+        game::rows(ui, cx.app);
+        menu::group(ui, "Open in");
         #[cfg(feature = "native")]
-        {
-            if bar::centred(ui, size::button(), || edits.show(ui)) {
-                menu::open_below(ui, OPEN_IN, false);
-            }
-            if let Some(_list) = menu::popup(ui, OPEN_IN) {
-                files::open_in(ui, app);
-            }
-        }
+        files::open_in(ui, cx.app);
         #[cfg(not(feature = "native"))]
-        bar::centred(ui, size::button(), || edits.off(Some("A browser cannot start another program")).show(ui));
-        game::verb(ui, app);
+        MenuRow::new("rules-open-in", "An editor of yours").off(Some("A browser cannot start another program")).show(ui);
+    }
+
+    /// The right of the bar: the match again, and what shows the text.
+    fn shows_text(&mut self, cx: &mut Cx<'_, '_>) {
+        let ui = cx.ui;
+        game::restart(ui, cx.app);
+        let find = Tool::new("rules-find", Icon::Search, "Find", "Looks through the script, and replaces").key(Bound::Own("Cmd+F"));
+        if find.switch(cx.app.rules.code_editor.finds()).show(ui) {
+            cx.app.rules.code_editor.toggle_find();
+        }
+        bar::next(ui);
+        if Tool::new("rules-split", Icon::Split, "Split", "Shows another place of the script beside this one").switch(self.other.is_some()).show(ui) {
+            self.other = if self.other.is_some() { None } else { Some(Default::default()) };
+            self.right = false;
+        }
+        bar::next(ui);
+        self.commands(cx);
+    }
+
+    /// A thing picked in the Level pane goes in the step in hand, or in the
+    /// text at the cursor.
+    fn put(&mut self, app: &mut App, name: &script_names::Name) {
+        if self.events.on {
+            if let Err(why) = self.events.take(&mut app.rules, name) {
+                app.info(why);
+            }
+            return;
+        }
+        let r = &mut app.rules;
+        let words = events::in_text(r, name);
+        let at = r.cursor;
+        let text = format!("{}{words}{}", &r.text[..at], &r.text[at..]);
+        r.apply(rules_edit::Edit::to(text, at + words.len()));
     }
 }
 
@@ -284,11 +377,14 @@ impl Screen for GameType {
         }
         let mut all = vec![
             Pane::new("outline", "Outline", Icon::List, Place::Left),
-            Pane::new("options", "Options", Icon::Settings, Place::Right),
-            Pane::new("check", "Check", Icon::Done, Place::Right),
+            Pane::new("help", "Help", Icon::Help, Place::Right),
         ];
         all.extend(game::pane());
         all.extend([
+            Pane::new("level", "Level", Icon::Level, Place::Right),
+            Pane::new("about", "Properties", Icon::Info, Place::Right),
+            Pane::new("options", "Options", Icon::Settings, Place::Right),
+            Pane::new("check", "Check", Icon::Done, Place::Right),
             Pane::new("history", "History", Icon::Clock, Place::Right),
             Pane::new("scenarios", "Scenarios", Icon::Play, Place::Foot).size(size::SCENARIOS_PANE),
             Pane::new("problems", "Script problems", Icon::Warning, Place::Foot),
@@ -345,6 +441,16 @@ impl Screen for GameType {
             "problems" => problems::draw(cx),
             "scenarios" => scenarios::draw(cx, &mut self.scenarios),
             "game" => game::draw(cx, &mut self.options),
+            "help" => self.side.help(cx),
+            "about" => self.side.properties(cx, &self.saves),
+            "level" => {
+                cx.app.sync_rules_names();
+                let used = events::named(&cx.app.rules.text);
+                let index = cx.app.rules.level_names.clone().unwrap_or_default();
+                if let Some(name) = self.things.0.draw(cx, &index, &used, PUTS, true) {
+                    self.put(cx.app, &name);
+                }
+            }
             _ => {}
         }
     }
@@ -359,16 +465,8 @@ impl Screen for GameType {
         let placement = on == Lens::MapSetup || cx.app.game_type_info().map_mode.is_some() || !cx.app.session.is_open();
         let no_setup = (!placement).then_some("This game type needs nothing of the map");
         let script = scripting(cx.app);
-        let run = Button::new("rules-scenarios", "Run scenarios", "Simulates each scenario and checks the result")
-            .icon(Icon::Play).key(Bound::Panel("Run the script's scenarios"));
-        let built = cx.app.rules.analysis.check.as_ref().map(|report| report.ok);
-        let build = match built {
-            Some(true) => Button::new("rules-build-state", "Builds", "Show the script's build report").icon(Icon::Done),
-            Some(false) => Button::new("rules-build-state", "Does not build", "Show what stops the script from building").icon(Icon::Error),
-            None => Button::new("rules-build-state", "Check", "Check the script and show its build report").icon(Icon::Done),
-        }.tone(Tone::Ghost);
-        let run_w = if script { run.natural(ui) + build.natural(ui) + 2.0 * space::WORD } else { 0.0 };
-        bar::tools(ui, "rules-more", cx.room[0], run_w, |end, _| match end {
+        let shows_w = if script { game::restart_width(ui, cx.app) + 3.0 * size::TOOL + 2.0 * bar::next_width() } else { 0.0 };
+        bar::tools(ui, "rules-more", cx.room[0], shows_w, |end, _| match end {
             bar::End::Left => {
                 let at = VIEWS.iter().position(|l| *l == on).unwrap_or(0);
                 if let Some(n) = tabs::named_choices(ui, "game-type-lens", &LENS_IDS, &LENSES, &[None, None, no_setup], at, None) {
@@ -376,7 +474,7 @@ impl Screen for GameType {
                 }
                 if script {
                     bar::gap(ui);
-                    self.verbs(cx);
+                    self.views(cx);
                 } else if on == Lens::Presets {
                     bar::gap(ui);
                     self.arena.flags(ui);
@@ -397,18 +495,7 @@ impl Screen for GameType {
                     map::tools(cx);
                 }
             }
-            bar::End::Right if script => {
-                if bar::centred(ui, size::button(), || build.show(ui)) {
-                    cx.app.rules.refresh();
-                    cx.show_pane("check");
-                }
-                bar::gap(ui);
-                let off = cx.app.rules.cases_listed().is_empty().then_some("Keep a match in Scenarios first");
-                if bar::centred(ui, size::button(), || run.off(off).show(ui)) {
-                    scenarios::run(cx.app, &mut self.scenarios, None);
-                    cx.show_pane("scenarios");
-                }
-            }
+            bar::End::Right if script => self.shows_text(cx),
             bar::End::Right => {}
         });
         self.new.show(cx);
@@ -425,9 +512,16 @@ impl Screen for GameType {
         let r = &app.rules;
         let at = r.cursor_position();
         let hint = r.typing.then(|| r.signature()).flatten();
-        let hint = hint.unwrap_or_else(|| declarations::path(&r.analysis.outline, r.cursor).join(" \u{203a} "));
+        let hint = hint.unwrap_or_else(|| match r.live.runs() && !r.typing {
+            true => "Drag an option in Running to change the match".to_owned(),
+            false => declarations::path(&r.analysis.outline, r.cursor).join(" \u{203a} "),
+        });
+        let step = self.events.status();
+        let gaps = step.as_ref().map_or(0, |(_, gaps)| *gaps);
         let (errors, others) = wrong(r);
         let problems = match (errors, others) {
+            _ if gaps == 1 => "1 gap to fill".to_owned(),
+            _ if gaps > 1 => format!("{gaps} gaps to fill"),
             (0, 0) => "No problems".to_owned(),
             (0, n) => count(n, "warning"),
             (n, _) => count(n, "error"),
@@ -437,8 +531,11 @@ impl Screen for GameType {
             Cell { id: "problems", words: problems, does: "Goes to the next problem", acts: errors + others > 0 },
             saves,
         ];
-        if let Some((_, words, _)) = game::went(r) {
-            cells.insert(2, Cell { id: "game", words, does: "Shows what went into the match and why, and what the game says", acts: true });
+        if let Some((words, _)) = step {
+            cells.insert(1, Cell { id: "step", words, does: "The step in hand", acts: false });
+        }
+        if let Some(words) = game::restarted(r) {
+            cells.push(Cell { id: "restart", words, does: "When a change last started the match again, and which", acts: false });
         }
         if r.live.runs() {
             cells.push(Cell { id: "match", words: "Match running".to_owned(), does: "The running match has this script. Shows it", acts: true });

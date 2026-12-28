@@ -20,7 +20,7 @@ scnr +0x158 squad groups (0x24)
      +0x178 character palette (char refs)
      +0x240 orders (0x7c) ─┬─ +0x54 primary areas (zone, area)
                            └─ +0x5c secondary areas
-     +0x248 AI triggers (names only)
+     +0x248 AI triggers (0x30) ── +0x28 conditions (0x38)
 ```
 
 Offsets and their evidence are in `crates/formats/tag-defs-data/defs/scnr.txt`.
@@ -59,6 +59,14 @@ in [encounters.md](../../apps/studio/encounters.md#checks).
 pathfinding. It reads `nav_view::LevelPathfinding::locate` (the sector a
 point stands on) and `islands` (sectors joined by links).
 
+### The scripts they name
+
+A squad (`+0x50`), a starting location (`+0x40`), an order (`+0x2c`) and a
+trigger's condition (`+0x10`) each keep a script's name and its place in the
+level's list. `Encounters::script_uses` counts the squads, orders and triggers
+that name one, and `rename_script` gives it another name in all of them. The
+place stays. Code: `crates/tools/scenario-core/src/encounters/scripts.rs`.
+
 ### Writing
 
 | Change | Written as |
@@ -92,6 +100,8 @@ the package build writes into the scenario.
   entry's `+2` is written zero, as the Halo 1 converter writes it. The
   order's other nested blocks (triggers, transitions) are read, not
   written.
+- AI triggers and their conditions keep their count. Only a script's name in
+  one is written.
 - Halo 2 has no AI objectives block: orders are its squads' goals.
 
 ## Not verified
