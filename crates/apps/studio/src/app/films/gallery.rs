@@ -248,18 +248,24 @@ impl Films {
             if there { Ok(()) } else { Err(no_clip(root, &was)) }
         })?;
         let new = self.clip(root, &to_be).cloned().ok_or_else(|| no_clip(root, &to_be))?;
-        let old = Key::Clip { root: root.to_owned(), film: was.film.clone(), from: was.from_tick, to: was.to_tick };
-        if self.picked.remove(&old) {
-            self.picked.insert(Key::of_clip(&new));
-        }
-        if self.lead.as_ref() == Some(&old) {
-            self.lead = Some(Key::of_clip(&new));
-        }
-        if let Some(play) = self.player.clip.as_mut().filter(|p| p.root == root && p.clip.same_range(&was)) {
-            play.clip = new.clip.clone();
-        }
+        self.follow_range(root, &was, &new.clip);
         self.settle_picked();
         Ok(new)
+    }
+
+    /// The range is part of the key, even though trimming preserves the clip.
+    fn follow_range(&mut self, root: &Path, was: &Clip, now: &Clip) {
+        let key = |c: &Clip| Key::Clip { root: root.to_owned(), film: c.film.clone(), from: c.from_tick, to: c.to_tick };
+        let old = key(was);
+        if self.picked.remove(&old) {
+            self.picked.insert(key(now));
+        }
+        if self.lead.as_ref() == Some(&old) {
+            self.lead = Some(key(now));
+        }
+        if let Some(play) = self.player.clip.as_mut().filter(|p| p.root == root && p.clip.same_range(was)) {
+            play.clip = now.clone();
+        }
     }
 
     /// Whether an edit of a clip can be undone, and redone.
@@ -285,6 +291,14 @@ impl Films {
                 *clips = to.clone();
             }
         })?;
+        // Trim edits one range in place. Adds and deletions change the length.
+        if same && from.len() == to.len() {
+            for (was, now) in from.iter().zip(to) {
+                if was.film == now.film && !was.same_range(now) {
+                    self.follow_range(&step.root, was, now);
+                }
+            }
+        }
         self.reload_clips(&step.root);
         self.settle_picked();
         if !same {

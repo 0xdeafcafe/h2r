@@ -28,6 +28,8 @@ pub(super) enum Ask {
     Open(Key),
     /// A film's page, with nothing started.
     Show(PathBuf),
+    /// Keep a clip selected on its own film without starting playback.
+    InspectClip(Key),
     /// Open the level where a screenshot was taken.
     Level(PathBuf),
     Remove(BTreeSet<Key>),
@@ -57,7 +59,10 @@ pub(super) fn menu(cx: &mut Cx<'_, '_>, key: &Key, thing: &Thing) -> Option<Ask>
     let gone = film.is_none().then_some("Its film is not here");
     let film_words = if matches!(thing, Thing::Film(_)) { "Open without playing" } else { "Open its film" };
     if MenuRow::new("captures-film", film_words).icon(Icon::Film).does("Shows its timeline, its clips and who played").off(gone).show(ui) {
-        ask = film.map(Ask::Show);
+        ask = film.map(|path| match thing {
+            Thing::Clip(..) => Ask::InspectClip(key.clone()),
+            _ => Ask::Show(path),
+        });
     }
     if let Thing::Shot(s) = thing {
         let off = (!s.placeable()).then_some(NOWHERE);
@@ -127,6 +132,17 @@ impl Captures {
                 None => {}
             },
             Ask::Show(path) => cx.app.show_film(&path),
+            Ask::InspectClip(key) => {
+                if let Some(path) = cx.app.films.clip_at(&key).and_then(|clip| clip.film_path.clone()) {
+                    if self.at != super::At::Film(path.clone()) {
+                        cx.app.show_film(&path);
+                    }
+                    cx.app.films.pick(Some(key));
+                    cx.show_pane(super::PROPERTIES);
+                } else {
+                    cx.app.films.notice = Some("This clip's film is missing".into());
+                }
+            }
             Ask::Level(path) => {
                 let meta = cx.app.films.shot(&path).map(|s| s.meta.clone()).unwrap_or_default();
                 if let (Some(map), Some(pose)) = (meta.map, meta.camera) {

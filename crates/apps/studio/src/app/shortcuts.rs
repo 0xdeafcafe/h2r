@@ -917,6 +917,8 @@ pub const TABLE: &[Shortcut] = &[
     panel(key("R"), X::Maker, "Compare again, or have the assistant write it"),
     // The Captures screen (`ui::screens::captures`): the library, and a
     // screenshot that is open.
+    panel(key("B"), X::Captures, "Back to all captures"),
+    panel(key("B"), X::Film, "Back to all captures"),
     panel(key("Left"), X::Captures, "The capture before"),
     panel(key("Right"), X::Captures, "The capture after"),
     panel(key("Up"), X::Captures, "The row of captures above"),
@@ -942,6 +944,8 @@ pub const TABLE: &[Shortcut] = &[
     panel(key("="), X::Film, "Play it faster"),
     panel(key("I"), X::Film, "A clip starts here"),
     panel(key("O"), X::Film, "The clip ends here"),
+    panel(key("T"), X::Film, "Stop the film"),
+    panel(key("X"), X::Film, "Clear the clip marks"),
     panel(key("C"), X::Film, "Save the clip that is marked"),
     panel(key("P"), X::Film, "Take a picture of the film"),
     panel(key("1"), X::Film, "Go where you like in the film"),

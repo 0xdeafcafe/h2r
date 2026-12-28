@@ -160,8 +160,8 @@ pub const GATED: &[Gated] = &[
     },
     Gated {
         name: "Films and pictures of a game",
-        why: "a game on the computer takes them, and keeps them in a folder there",
-        instead: "none",
+        why: "the game keeps films, screenshots and clips on this computer",
+        instead: "open Captures in h2studio to watch a film, change cameras or trim a clip",
     },
     Gated {
         name: "Tags written out as files",
