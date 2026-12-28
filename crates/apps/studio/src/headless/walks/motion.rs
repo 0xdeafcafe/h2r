@@ -317,6 +317,103 @@ fn animation_draws_a_transition_and_reopens_the_graph() -> Result<()> {
 
 #[test]
 #[ignore = "needs a Halo 2 disc and a graphics adapter"]
+fn animation_folds_seats_cover_and_the_ways_he_runs() -> Result<()> {
+    walk("motion-groups", |run| {
+        let mut w = open_small(run)?;
+        w.level(LIPS_MAP);
+        w.step("seats-and-cover", |w| {
+            w.until("Delta Approach tags", |w| w.app.session.map_name() == Some(LIPS_MAP) && !w.app.shown_tags().tags().is_empty())?;
+            let vehicles = w.app.shown_tags().tags().iter().filter(|tag| tag.group == FourCC(*b"vehi")).map(|tag| tag.id);
+            let seats = crate::app::props::seat_roles(w.app.shown_tags(), vehicles, "label");
+            let graphs: Vec<_> = w.app.shown_tags().tags().iter()
+                .filter(|tag| tag.group == FourCC(*b"jmad") && tag.name.starts_with(r"objects\characters\"))
+                .map(|tag| (tag.id, tag.name.clone())).collect();
+            // One who both rides and takes cover, and runs more ways than one.
+            let (name, first) = graphs.into_iter().find_map(|(id, name)| {
+                let graph = w.app.anim_graph(id).ok()?;
+                let runs = graph.modes.first()?.classes.first()?.types.first()?.actions.iter().filter(|a| a.name.starts_with("move_")).count();
+                let modes: std::collections::BTreeSet<&str> = graph.clips.iter().filter_map(|clip| clip.name.split_once(':')).map(|(mode, _)| mode).collect();
+                let seat = modes.iter().find(|mode| seats.contains_key(**mode))?;
+                let cover = modes.iter().find(|mode| !seats.contains_key(**mode) && (mode.starts_with("corner_") || mode.starts_with("bunker_")))?;
+                (runs > 1).then(|| (name, [seat.to_string(), cover.to_string()]))
+            }).context("no character of the level rides, takes cover and runs")?;
+            open_tag(w, *b"jmad", &name)?;
+            w.until("animation ready", |w| w.app.clip_graph_read().is_some() && w.h.scene.find("###clip-display-1").is_ok())?;
+            let before = w.app.clip_graph_read().context("no graph shown")?;
+            let pane = "pane-clip-clips";
+            for (key, mode) in ["in-a-seat", "behind-cover"].into_iter().zip(first) {
+                let (row, mode) = (format!("{pane}>###clips-{key}"), format!("{pane}>###clips-mode-{mode}"));
+                // Only the rows in sight are drawn: down the list to the
+                // group's first mode, which its own row is just above.
+                for _ in 0..400 {
+                    if w.h.scene.find(&mode).is_ok() { break }
+                    w.h.aim(&format!("win:{pane}"))?;
+                    w.input(Step::Wheel(-3.0))?;
+                    w.input(Step::Wait(1))?;
+                }
+                w.h.scene.find(&mode).context(key)?;
+                w.click(&row)?;
+                ensure!(w.h.scene.find(&mode).is_err(), "folding {key} left its modes listed");
+                w.click(&row)?;
+                ensure!(w.h.scene.find(&mode).is_ok(), "opening {key} did not list its modes again");
+            }
+            ensure!(w.app.clip_graph_read().as_deref() == Some(before.as_ref()), "folding a group edited the graph");
+            Ok(())
+        });
+        w.step("ways-he-runs", |w| {
+            let before = w.app.clip_graph_read().context("no graph shown")?;
+            w.click("###clip-display-1")?;
+            let (group, folded) = ("###clip-graph-group-0", format!("###clip-graph-node-{}", u32::MAX));
+            w.until("the ways he runs, together", |w| w.h.scene.find(group).is_ok())?;
+            w.input(Step::Click(group.into(), Button::Double))?;
+            w.until("one node for the ways he runs", |w| w.h.scene.find(&folded).is_ok() && w.h.scene.find(group).is_err())?;
+            w.input(Step::Click(folded.clone(), Button::Double))?;
+            w.until("the ways he runs, apart", |w| w.h.scene.find(group).is_ok() && w.h.scene.find(&folded).is_err())?;
+            ensure!(w.app.clip_graph_read().as_deref() == Some(before.as_ref()), "folding the ways he runs edited the graph");
+            w.words("", "%");
+            Ok(())
+        });
+        Ok(())
+    })
+}
+
+#[test]
+#[ignore = "needs a Halo 2 disc and a graphics adapter"]
+fn pose_shuts_both_eyes_and_raises_both_brows() -> Result<()> {
+    walk("motion-pose-face", |run| {
+        let mut w = open_small(run)?;
+        w.level(LIPS_MAP);
+        w.step("blink-and-brows", |w| {
+            pose_page(w)?;
+            // Master Chief has no face: the first of the level who can blink.
+            let rows = w.app.pose_characters().map_err(anyhow::Error::msg)?;
+            let blinks = rows.iter().any(|row| w.app.pose_open(row.object).is_ok()
+                && matches!(w.app.pose_blink(), Ok(Some(_))) && w.app.pose_brows().is_ok_and(|brows| brows.len() > 1));
+            ensure!(blinks, "nobody on the level has eyelids and brows");
+            let (pane, lids, brow) = ("pane-rig-properties", "##rig-blinks-field", "##rig-brow-brows");
+            w.until("his eyelids", |w| w.h.scene.find(&format!("{pane}>{lids}")).is_ok())?;
+            let shut = |w: &Walk<'_>| Ok::<_, anyhow::Error>(w.app.pose_blink().map_err(anyhow::Error::msg)?.unwrap_or_default());
+            let open = shut(w)?;
+            w.reveal(pane, lids)?;
+            w.click(&at(w, lids, 0.8, 0.5)?)?;
+            ensure!(shut(w)? > 0.5, "Blinks did not shut his eyes");
+            w.shortcut(Key::Z, false)?;
+            ensure!((shut(w)? - open).abs() < 1e-3, "Undo left his eyes shut");
+            w.reveal(pane, brow)?;
+            w.click(&at(w, brow, 0.9, 0.5)?)?;
+            let brows = w.app.pose_brows().map_err(anyhow::Error::msg)?;
+            ensure!(brows.iter().all(|(_, raised)| *raised > 0.3), "Brows did not raise every end of both brows");
+            w.shortcut(Key::Z, false)?;
+            let brows = w.app.pose_brows().map_err(anyhow::Error::msg)?;
+            ensure!(brows.iter().all(|(_, raised)| raised.abs() < 1e-3), "Undo left the brows up");
+            rest_pointer(w)
+        });
+        Ok(())
+    })
+}
+
+#[test]
+#[ignore = "needs a Halo 2 disc and a graphics adapter"]
 fn clip_playback_choice_undoes_and_reopens() -> Result<()> {
     let playback = |w: &mut Walk<'_>| w.app.clip_showing().map(|s| s.summary.kind);
     walk("motion-clip-playback", |run| {
@@ -699,6 +796,18 @@ fn pose_turns_a_forearm_and_reopens_the_preset() -> Result<()> {
             w.click("pane-rig-bones>###bones-shown-0")?;
             ensure!(w.h.scene.find(&row(other)).is_ok(), "All did not restore the other forearm");
             ensure!(w.app.pose_serial() == change, "filtering edited the pose");
+            Ok(())
+        });
+        w.step("bones-over-him", |w| {
+            const WORDS: &str = "H hides the bones";
+            let [left, _, right, _] = bounds(w, POSE_PICTURE)?;
+            if right - left >= crate::ui::kit::tokens::size::DIALOG_WIDTH {
+                w.words("", WORDS);
+            }
+            w.click("pane-rig-bones>###bones-show")?;
+            ensure!(w.app.pose.bones_hidden && !crate::probe::says("", WORDS), "the picture offers to hide bones that are hidden");
+            w.click("pane-rig-bones>###bones-show")?;
+            ensure!(!w.app.pose.bones_hidden, "the bones did not come back");
             Ok(())
         });
         w.step("hands-and-bend", |w| {
