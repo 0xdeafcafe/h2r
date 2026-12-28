@@ -282,6 +282,8 @@ pub(in crate::ui) struct Level {
     rename_offer: Option<RenameOffer>,
     named_world: u64,
     seen_structure: Option<u32>,
+    /// Something was built into the level at the last look.
+    had_pieces: bool,
     /// The row to bring into view this frame.
     to: Option<String>,
     /// Leave out the kinds with nothing in them.
@@ -298,7 +300,7 @@ impl Default for Level {
         open.insert("level-cameras".into());
         open.extend(VOLUME_USES.map(|(_, key, _, _)| key.to_owned()));
         Self { classified: None, here: BTreeSet::new(), open, whole: BTreeSet::new(), seen: None, visible: Vec::new(), anchor: None, cursor: None, linked: None, link_targets: BTreeSet::new(),
-            sweep: None, box_select: false, seen_camera: None, seen_volume: None, seen_squad: None, seen_tool: WorldTool::Select, naming: None, rename_offer: None, named_world: 0, seen_structure: None, to: None, short: false, folds: true }
+            sweep: None, box_select: false, seen_camera: None, seen_volume: None, seen_squad: None, seen_tool: WorldTool::Select, naming: None, rename_offer: None, named_world: 0, seen_structure: None, had_pieces: false, to: None, short: false, folds: true }
     }
 }
 
@@ -1753,10 +1755,15 @@ impl Level {
             self.sweep = None;
             self.named_world = world;
             self.box_select = false;
-            if !cx.app.session.stood().is_empty() {
-                self.open.extend(["level-structure", "level-pieces"].map(String::from));
-            }
+            self.had_pieces = false;
         }
+        // What is built into the level shows with it, and the package that has
+        // it can be read after the level is.
+        let pieces = !cx.app.session.stood().is_empty();
+        if pieces && !self.had_pieces {
+            self.open.extend(["level-structure", "level-pieces"].map(String::from));
+        }
+        self.had_pieces = pieces;
         #[cfg(feature = "native")]
         let ground = cx.app.ground_state();
         let find = cx.app.filter.trim().to_owned();
