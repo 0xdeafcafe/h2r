@@ -277,7 +277,8 @@ drag to pan and double-click empty space to fit the whole level. The
 camera arrow appears only inside the frame. The current structure has
 a thin blue outer edge. Other structures keep their colours at lower
 brightness. Names sit beside the visible floors and match the rows and
-the World bar.
+the World bar. A dot marks the current structure in the list. **Follow me**
+stays above the list as it scrolls.
 
 Hover a row or use the arrow keys to frame its BSP. Each row shows a
 wide crop of its own layer. Hover either side to preview the structure
