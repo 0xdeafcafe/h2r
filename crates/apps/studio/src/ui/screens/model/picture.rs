@@ -629,7 +629,12 @@ impl View {
         }
         lay.on_model(&over, &beneath.faces, &camera, aspect);
         over.divide(ui, self.split.at, ["Stretch", "Squares"], on_line || self.split.held);
-        over.scale(ui, ["Coarse", "Sharp"], &stretch_inks());
+        let labels = ["Coarse", "Sharp"];
+        if primary {
+            over.scale(ui, labels, &stretch_inks());
+        } else {
+            over.weapon_scale(ui, labels, &stretch_inks());
+        }
     }
 
     /// A version's card let go of over the picture: the look wears it.

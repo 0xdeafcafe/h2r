@@ -803,10 +803,14 @@ line 2 wide round it. What the pointer is on, here or on the model, is gold
 tint, with a dashed line. The page draws the same on its model with
 `marks::Over::wash` and `lines`.
 
-`PieceCard` (`crates/apps/studio/src/ui/kit/piece.rs`) is one piece of a wrap,
-44 wide and 62 high: cut out of the picture to its own shape, with a word under
-it in the colour the page gives, and how many lie on its place at its top right.
-One of over 600 faces shows the box it lies in. A press picks it.
+`PieceCard` (`crates/apps/studio/src/ui/kit/piece.rs`) cuts each wrap
+piece out of its picture. The compact card measures 44 × 62. Vehicle
+cards use 68 pt of art with two lines for name, coverage, face count and
+sharpness. Weapon cards use 46 pt of art with a single sharpness caption
+in a 65 pt row. A count at the top right shows how many pieces share
+the same place. Above 600 faces the picture shows their bounding box.
+A press picks the piece. The stretch ramp measures 128 × 10 in the
+main view and 110 × 10 in the second weapon view.
 
 ## The timeline
 
