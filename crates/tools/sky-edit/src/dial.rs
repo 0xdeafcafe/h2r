@@ -145,6 +145,7 @@ fn all(sky: &mut Sky) -> Vec<(String, Slot<'_>)> {
         out.extend(number(id, "amount", &mut fall.amount, share, ""));
         out.extend(number(id, "speed", &mut fall.speed, [0.01, 1_000.0], "units a second"));
     }
+    out.extend(weather.tint.as_mut().and_then(|c| colour("weather", "tint", c)));
     out.extend(number("lightning", "often", &mut weather.lightning.often, [0.0, 60.0], "a minute"));
     out.extend(number("lightning", "strength", &mut weather.lightning.strength, bright, ""));
     out.extend(number("wind", "towards", &mut sky.wind.towards, [-360.0, 360.0], "degrees"));

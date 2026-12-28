@@ -25,6 +25,7 @@ use map::build::{Block, Fixup, FixupKind};
 use map::{FourCC, TagId};
 use tags::repo::TagKey;
 
+use crate::assets::Assets;
 use crate::build::{Cx, Failure, Loaded, Target};
 use crate::builders::Job;
 use crate::edits::parse_key;
@@ -128,7 +129,7 @@ pub fn apply(cx: &mut Cx<'_>, job: &Job<'_>) -> Result<(), Failure> {
 /// changes.
 pub fn lay_fog(base: &[u8], doc: &FogDoc) -> Result<Option<BuiltMap>, String> {
     let text = doc.to_toml()?;
-    let built = lay_one(base, &doc.map, (Kind::Fog, None), file(&doc.map), text)?;
+    let built = lay_one(base, &doc.map, (Kind::Fog, None), file(&doc.map), text, None)?;
     let changed = !built.report.added.is_empty() || !built.report.changed.is_empty();
     Ok(changed.then_some(built))
 }
@@ -137,17 +138,18 @@ pub fn lay_fog(base: &[u8], doc: &FogDoc) -> Result<Option<BuiltMap>, String> {
 /// `clds` tag's source) in it, at the path the game looks for them at. A map
 /// that has some already is refused.
 pub fn lay_clouds(base: &[u8], map: &str, source: &str) -> Result<BuiltMap, String> {
-    lay_one(base, map, (Kind::Tag, Some(CLOUDS)), format!("{map}.clds.yaml"), source.to_owned())
+    lay_one(base, map, (Kind::Tag, Some(CLOUDS)), format!("{map}.clds.yaml"), source.to_owned(), None)
 }
 
 /// `base`, the file of the map `map`, with one item laid over it: its kind
-/// and the tag it adds, and its file.
-fn lay_one(
+/// and the tag it adds, and its file. `assets` is where other maps' tags are.
+pub(crate) fn lay_one(
     base: &[u8],
     map: &str,
     (kind, tag): (Kind, Option<&str>),
     source: String,
     text: String,
+    assets: Option<&mut dyn Assets>,
 ) -> Result<BuiltMap, String> {
     const ID: &str = "level-own";
     let item = Item {
@@ -186,7 +188,7 @@ fn lay_one(
     };
     let strict = BTreeSet::from([ID.to_owned()]);
     let packages = [Loaded { package, files }];
-    crate::build_map_settled(base, &packages, &target, &strict, None)
+    crate::build_map_settled(base, &packages, &target, &strict, assets)
 }
 
 /// Whether a tag has an array at `at`.

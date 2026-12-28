@@ -130,7 +130,7 @@ fn a_map_wears_its_sky_and_its_water() {
         move |x: usize, y: usize| [0, 1, 2].map(|i| pixels[(y * 64 + x) * 4 + i])
     };
     let most = |p: [u8; 3]| (0..3).max_by_key(|&i| p[i]).unwrap();
-    let both = Dressing { sky: Some(sky), water: vec![lake] };
+    let both = Dressing { sky: Some(sky), water: vec![lake], ..Dressing::default() };
     let north = draw(1.0, both.clone());
     assert_eq!((most(north(32, 4)), most(north(32, 46))), (0, 1), "{:?} {:?}", north(32, 4), north(32, 46));
     let south = draw(-1.0, both);

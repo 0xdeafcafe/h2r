@@ -38,6 +38,7 @@ use crate::plants::Plants;
 use crate::read::{self, Facts, Kept, Objects, Step, Steps};
 use crate::scene::{self, Lit, Part, Sky};
 use crate::state::{DEFAULT_SIZE, Image, Pose, Shared, Wanted};
+use crate::weather::Weather;
 use crate::wire::{Eye, State};
 
 /// The clip planes of a pose's picture, the ones Studio unprojects a pick
@@ -78,6 +79,8 @@ struct Loaded {
     own_air: bool,
     /// The map's mists as the renderer has them ([`Wanted::mist`]).
     mists: LevelMists,
+    /// The rain or snow of what it wears.
+    weather: Arc<Mutex<Weather>>,
     /// The screen fog, which comes with the game's own worlds.
     fog: Option<Part<Fog>>,
     /// What the read could not bring.
@@ -150,6 +153,7 @@ impl Loaded {
         if let Some(fog) = &self.fog {
             gaps.extend(scene::gaps(fog, "screen fog", Fog::gaps));
         }
+        gaps.extend(lock(&self.weather).gaps());
         gaps.extend(GAPS.iter().map(|gap| (*gap).to_owned()));
         gaps
     }
@@ -230,6 +234,9 @@ impl Loaded {
         // Over the sky, as the game draws it.
         if let Some(fog) = self.fog_in(look) {
             layers.push(Arc::clone(fog) as SharedScene);
+        }
+        if look.fog && look.view.draws_world() && lock(&self.weather).moves() {
+            layers.push(Arc::clone(&self.weather) as SharedScene);
         }
         (layers, whole)
     }
@@ -379,6 +386,7 @@ impl Loaded {
         }
         self.own_sky = wanted.dressing.as_ref().is_some_and(|d| d.sky.is_some());
         self.own_air = wanted.air.as_ref().is_some_and(|air| !air.air_is_drawn);
+        lock(&self.weather).wear(wanted.dressing.as_ref().and_then(|d| d.weather.as_ref()), wanted.open.as_ref());
         // A map built with a ground of its own is drawn without it while
         // the sheet it was built from lies there.
         let laid = !lock(ground).is_empty();
@@ -825,6 +833,12 @@ impl Level {
         }
         self.finished();
         true
+    }
+
+    /// Whether something falls in the picture of `wanted`, so that it changes
+    /// with nothing asked.
+    pub fn weather_moves(&self, wanted: &Wanted) -> bool {
+        wanted.dressing.as_ref().is_some_and(|d| d.weather.is_some()) && lock(&self.loaded.weather).moves()
     }
 
     /// How many layers of the picture on show wait for a program.

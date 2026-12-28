@@ -386,6 +386,9 @@ pub struct DressParams {
     /// answered.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub water: Option<PathBuf>,
+    /// A file with the JSON of its weather ([`level_picture::dress::Falls`]).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub weather: Option<PathBuf>,
 }
 
 /// `level.air`'s params.

@@ -2,7 +2,7 @@
 
 use content_kit::stage::Player;
 
-use super::{Dressed, FILE, Loaded, Worn, dress, from_package, keep, kept, lamp, load, picture_file, read, read_worn, shown};
+use super::{Dressed, FILE, Loaded, Worn, dress, from_package, keep, kept, lamp, lay_weather, load, picture_file, read, read_worn, shown};
 use crate::disc::{Opened, Whole};
 use crate::template::{Kind, Template};
 use sky_edit::{Backdrop, Clock, Cut, GameCut, Kind as Layer, Orb, Path, Picture, Piece, Place, Sky, presets};
@@ -193,4 +193,27 @@ fn a_map_is_built_again_for_clouds_of_another_height() {
     let Layer::Clouds(clouds) = &mut higher.layers[0].kind else { panic!("clouds") };
     clouds.height = 480.0.into();
     assert_ne!(small(&clouded(0.5)).worn.key, small(&higher).worn.key);
+}
+
+/// A map is built again for its rain and for where it is dry.
+#[test]
+fn rain_and_where_it_is_dry_are_part_of_what_is_worn() {
+    let clear = small(&Sky::default()).worn.key;
+    let mut sky = Sky::default();
+    sky.weather.rain.amount = 0.5.into();
+    let wet = small(&sky).worn.key;
+    let shape = sky_edit::Shape::Round { at: [0.0; 2], size: [4.0; 2], turn: 0.0 };
+    sky.weather.dry.push(sky_edit::Volume { shape, floor: 0.0, ceiling: 3.0 });
+    let hut = small(&sky).worn.key;
+    assert!(clear != wet && wet != hut);
+}
+
+/// With nothing brought from a disc a map stays as it is.
+#[test]
+fn a_map_with_no_weather_brought_is_not_touched() {
+    let mut sky = Sky::default();
+    sky.weather.snow.amount = 0.5.into();
+    let template = Template::builtin().expect("the template").with_sky(Some(small(&sky)));
+    let (bytes, said) = lay_weather(vec![1, 2, 3], &template, "tiny").expect("nothing to lay");
+    assert_eq!((bytes, said.len()), (vec![1, 2, 3], 0));
 }

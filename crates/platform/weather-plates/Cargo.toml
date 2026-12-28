@@ -1,0 +1,12 @@
+[package]
+name = "weather-plates"
+description = "How the sheets of a Halo 2 weather tag move in front of an eye (docs/apps/studio/weather.md)"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+
+[lints]
+workspace = true
+
+[package.metadata.h2]
+doc = ["apps/studio/weather.md"]

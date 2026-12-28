@@ -6,6 +6,9 @@
 //! taken to its colour and strength ([`crate::baked_light`]), unless the
 //! document says the level keeps its own. The tag's fog stays the level's.
 //!
+//! What falls from it is the level's own weather ([`crate::weather`]). A document
+//! called `*.weather.json` gives that and nothing else.
+//!
 //! The pieces are cut from the maps of the tag tree the build has
 //! ([`crate::assets::Assets::another`]), so the document holds the names of
 //! them and no shape.
@@ -52,10 +55,16 @@ mod at {
     pub const CLEARS: u32 = 1 << 5;
 }
 
-/// The document and the files it names.
-fn read(job: &Job<'_>) -> Result<(Sky, Files), Failure> {
+/// The document alone.
+fn document(job: &Job<'_>) -> Result<Sky, Failure> {
     let sky: Sky = serde_json::from_slice(job.source).map_err(|e| Failure::at(e.line(), e.to_string()))?;
     sky.check().map_err(|e| e.to_string())?;
+    Ok(sky)
+}
+
+/// The document and the files it names.
+fn read(job: &Job<'_>) -> Result<(Sky, Files), Failure> {
+    let sky = document(job)?;
     if let Some(tag) = &job.item.tag
         && parse_key(tag)?.group != FourCC(*b"sky ")
     {
@@ -83,8 +92,16 @@ fn read(job: &Job<'_>) -> Result<(Sky, Files), Failure> {
     Ok((sky, files))
 }
 
+/// Whether the item is a map's weather alone.
+fn is_weather(job: &Job<'_>) -> bool {
+    job.item.source.as_deref().is_some_and(|s| s.ends_with(crate::weather::ONLY))
+}
+
 /// Whether the document reads and has its files, with no map to build it on.
 pub fn check(job: &Job<'_>) -> Result<(), Failure> {
+    if is_weather(job) {
+        return document(job).map(drop);
+    }
     read(job).map(drop)
 }
 
@@ -133,6 +150,9 @@ fn whose(cx: &mut Cx<'_>, job: &Job<'_>) -> Result<(TagKey, TagId), Failure> {
 
 /// Builds the document into the level's sky.
 pub fn apply(cx: &mut Cx<'_>, job: &Job<'_>) -> Result<(), Failure> {
+    if is_weather(job) {
+        return Ok(crate::weather::lay(cx, &document(job)?)?);
+    }
     let (sky, files) = read(job)?;
     let (key, id) = whose(cx, job)?;
     if let Some(by) = cx.state.skyboxes.get(&key).cloned() {
@@ -184,7 +204,7 @@ pub fn apply(cx: &mut Cx<'_>, job: &Job<'_>) -> Result<(), Failure> {
     cx.write_block(id, &key, tag)?;
     let package = cx.package.to_owned();
     cx.state.skyboxes.insert(key, package);
-    Ok(())
+    Ok(crate::weather::lay(cx, &sky)?)
 }
 
 /// Takes the light baked under the sky `id` to another. Why it stays, when

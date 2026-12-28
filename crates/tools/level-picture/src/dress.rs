@@ -62,11 +62,30 @@ pub struct Dressing {
     pub sky: Option<Dome>,
 
     pub water: Vec<Pool>,
+    /// Its rain or snow, which the level's process draws and [`DressStage`]
+    /// does not.
+    pub weather: Option<Falls>,
+}
+
+/// The rain or snow a map wears.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Falls {
+    pub sky: sky_edit::Sky,
+    /// The tag tree the disc's weather is read from.
+    pub tags: std::path::PathBuf,
+}
+
+impl Falls {
+    /// Whether rain or snow falls of `sky`.
+    pub fn any(sky: &sky_edit::Sky) -> bool {
+        level_weather::now(sky).0.is_some()
+    }
 }
 
 impl Dressing {
     pub fn is_empty(&self) -> bool {
-        self.sky.is_none() && self.water.is_empty()
+        self.sky.is_none() && self.water.is_empty() && self.weather.is_none()
     }
 
     /// Refuses what the stage cannot draw.
@@ -96,7 +115,7 @@ impl Dressing {
                 return Err(format!("water {i}: a triangle names a corner that is not there"));
             }
         }
-        Ok(())
+        self.weather.as_ref().map_or(Ok(()), |w| w.sky.check()).map_err(|e| e.to_string())
     }
 }
 

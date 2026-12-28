@@ -242,6 +242,7 @@ the workspace checks are in
 | `voice` | platform | The communicator under the title's own voice engine: microphone and headphone media objects over host capture and playback (docs/platform/voice/live-voice.md) | [live-voice.md](platform/voice/live-voice.md) |  |
 | `voice-f5` (bin `voice-f5`) | platform | Local F5-TTS v1 Base speech synthesis and voice adaptation |  |  |
 | `vr-tuning` | platform | The VR session's tuning: the numbers that shape how VR feels and where its HUD stands, as data the content/vr package sets (docs/extensions/game/vr-head-look.md, "Tuning is content") | [vr-head-look.md](extensions/game/vr-head-look.md) |  |
+| `weather-plates` | platform | How the sheets of a Halo 2 weather tag move in front of an eye (docs/apps/studio/weather.md) | [weather.md](apps/studio/weather.md) |  |
 | `wma` | platform | Native WMAv2 decoder ([wma.md](platform/wma/wma.md)) † | [wma.md](platform/wma/wma.md) | done |
 | `xapi` | platform | Guest XAPI service replacements for Halo 2 | [xapi.md](platform/xapi/xapi.md) | done |
 | `xr-projection` | platform | Stereo projection policy and the development module ABI | [vr-head-look.md](extensions/game/vr-head-look.md) |  |
@@ -344,6 +345,7 @@ the workspace checks are in
 | `level-picture` | tools | One frame of an open level drawn by the renderer with no game: its stages, how it looks and what the picture lacks, for Studio, the level-view process and the browser (docs/apps/studio/level-view.md) | [level-view.md](apps/studio/level-view.md) |  |
 | `level-read` | tools | The game's own levels off a disc, for the tools that build with them: each structure's faces, materials, rooms and doorways (docs/apps/studio/building-tool.md) | [building-tool.md](apps/studio/building-tool.md), [level-palettes.md](apps/studio/level-palettes.md) | in progress |
 | `level-sources` | tools | Where the levels Studio can open come from: the registry seam each game crate registers its finder with (docs/dev/multi-game.md) | [multi-game.md](dev/multi-game.md) |  |
+| `level-weather` | tools | A level's weather in Halo 2's own terms: which of the disc's rain or snow a sky document becomes and how its numbers are scaled, and the dry places under a level's roofs as weather polyhedra | [weather.md](apps/studio/weather.md) | in progress |
 | `light-bake` | tools | The light bake's core: the BVH, the GPU ray tracer with alpha tests, offline light transport, solve and cache (docs/engine/native-render/lighting/gpu-lightmaps.md) | [gpu-lightmaps.md](engine/native-render/lighting/gpu-lightmaps.md), [bake-cutouts.md](engine/native-render/lighting/bake-cutouts.md), [gpu-paths.md](engine/native-render/lighting/gpu-paths.md), [live-gi.md](engine/native-render/lighting/live-gi.md) | in progress |
 | `mesh-edit` | tools | The modeling kernel of h2studio: a radial-edge mesh in index arenas, selection, MeshOp operations as values, import and stable export (docs/tools/mesh-edit/modeling.md) | [modeling.md](tools/mesh-edit/modeling.md) | in progress |
 | `mesh-recipe` | tools | Editable solid recipes for Studio models, checked and painted from four views | [recipe.md](tools/mesh-recipe/recipe.md) | in progress |

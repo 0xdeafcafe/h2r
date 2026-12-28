@@ -204,6 +204,9 @@ pub struct Weather {
     pub snow: Fall,
     /// Neither falls here: under a roof, in a cave.
     pub dry: Vec<Volume>,
+    /// The colour drops and flakes are lit; none is the sky's own light.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub tint: Option<Colour>,
     pub lightning: Lightning,
     /// A looping sound that is heard everywhere with it, by the name of its
     /// tag.
@@ -217,6 +220,7 @@ impl Default for Weather {
             rain: Fall { amount: 0.0.into(), speed: 3.0.into(), size: 0.12, taken: 0.35 },
             snow: Fall { amount: 0.0.into(), speed: 0.45.into(), size: 0.012, taken: 0.9 },
             dry: Vec::new(),
+            tint: None,
             lightning: Lightning::default(),
             sound: None,
         }

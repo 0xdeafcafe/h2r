@@ -11,7 +11,7 @@ use std::path::Path;
 use std::sync::Arc;
 
 use level_packs::water_sheets::Mirror;
-use level_picture::dress::Dome;
+use level_picture::dress::{Dome, Falls};
 use sky_edit::{Clock, Day, Now, Op, Sky, Veils};
 use sky_light::own_light::OwnLight;
 use skybox::Picture;
@@ -80,6 +80,8 @@ pub(super) struct Drawn {
     /// The light level ground gets, linear.
     pub on_level: [f32; 3],
     pub mirror: Mirror,
+    /// The document, when rain or snow falls of it.
+    pub falls: Option<Sky>,
     pub notes: Vec<String>,
     /// The pieces that are not in it yet: their levels are being read.
     pub reading: Vec<String>,
@@ -132,7 +134,8 @@ pub(super) fn draw(
         }
     };
     let dome = Dome { width: picture.width, height: picture.height, rgba: picture.rgba };
-    Ok(Drawn { dome: Some(dome), air, key, on_level, mirror, notes, reading })
+    let falls = Falls::any(sky).then(|| sky.clone());
+    Ok(Drawn { dome: Some(dome), air, key, on_level, mirror, falls, notes, reading })
 }
 
 /// The six faces of a cube, +x -x +y -y +z -z, rows from the top, as the

@@ -464,7 +464,11 @@ fn dress(files: &Path, serial: u64, worn: &Worn) -> Result<DressParams, String> 
         [] => None,
         pools => Some(write("water.json", &serde_json::to_vec(pools).map_err(|e| e.to_string())?)?),
     };
-    Ok(DressParams { serial, sky, water })
+    let weather = match &dressing.weather {
+        Some(falls) => Some(write("weather.json", &serde_json::to_vec(falls).map_err(|e| e.to_string())?)?),
+        None => None,
+    };
+    Ok(DressParams { serial, sky, water, weather })
 }
 
 /// The running process and its picture. Dropping it ends both.

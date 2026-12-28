@@ -28,7 +28,7 @@ use content::fog_doc::{self, FogDoc, LevelFog};
 use content::package::{Item, Kind, Maps};
 use ground_edit::Ground;
 use hostfs::{self as fs, PathExt};
-use level_picture::dress::Dressing;
+use level_picture::dress::{Dressing, Falls};
 use sky_clouds::SkyClouds;
 use sky_edit::{Sky, Veils};
 use timeline::host_clock::Instant;
@@ -685,6 +685,7 @@ pub(crate) fn tick(app: &mut App, now: Instant) {
     let pieces = app.pairing.environment.own.sky.doc.as_ref().is_some_and(|s| s.pieces().next().is_some());
     let skies = if pieces { app.skies() } else { None };
     app.sky_waits_tick();
+    let tags = content::store::tags_root(&app.data_root());
     let looks = level_look::follow(app, seen, skies.clone());
     let own = &app.pairing.environment.own;
     // Asking on is what brings a piece's level in.
@@ -723,7 +724,7 @@ pub(crate) fn tick(app: &mut App, now: Instant) {
 
     let busy = own.drawing();
     if new {
-        own.dressing = dress(own.look_drawn().or(own.sky_drawn.made.as_ref()), own.water_drawn.made.as_ref());
+        own.dressing = dress(own.look_drawn().or(own.sky_drawn.made.as_ref()), own.water_drawn.made.as_ref(), &tags);
     }
     if busy || !sky_rests || !water_rests || own.autosave_pending() {
         crate::perf::keep_drawing("the level's sky, water and mist");
@@ -783,11 +784,13 @@ pub(super) fn ground(app: &mut App) -> Option<Arc<Ground>> {
     app.pairing.environment.own.ground.as_ref().map(|(_, g)| Arc::clone(g))
 }
 
-fn dress(sky: Option<&level_sky::Drawn>, water: Option<&level_water::Drawn>) -> Worn {
+/// `tags` is the tag tree the disc's weather is read from.
+fn dress(sky: Option<&level_sky::Drawn>, water: Option<&level_water::Drawn>, tags: &Path) -> Worn {
     let light = sky.map(|s| s.on_level);
     let dressing = Dressing {
         sky: sky.and_then(|s| s.dome.clone()),
         water: water.map(|w| w.pools(light)).unwrap_or_default(),
+        weather: sky.and_then(|s| s.falls.clone()).map(|sky| Falls { sky, tags: tags.to_owned() }),
     };
     Worn((!dressing.is_empty()).then(|| Arc::new(dressing)))
 }

@@ -65,13 +65,15 @@ fn a_page_looks_through_lenses_for_as_long_as_it_asks() {
 /// files the process reads.
 #[test]
 fn what_the_map_wears_crosses_as_files() {
-    use level_picture::dress::{Dome, Dressing, Pool};
+    use level_picture::dress::{Dome, Dressing, Falls, Pool};
     let t = Temp::new("level-view-dress");
     let pool = Pool { colour: [0.1; 3], clarity: 2.0, ripples: 0.0, shine: 0.0, corners: vec![[0.0; 5]; 3], triangles: vec![[0, 1, 2]] };
+    let falls = Falls { sky: sky_edit::Sky::default(), tags: "tags".into() };
     let worn = Dressing {
         sky: Some(Dome { width: 2, height: 1, rgba: vec![7; 8] }),
 
         water: vec![pool.clone()],
+        weather: Some(falls.clone()),
     };
     let worn = Worn(Some(Arc::new(worn)));
     let params = dress(&t.0, 4, &worn).unwrap();
@@ -79,6 +81,8 @@ fn what_the_map_wears_crosses_as_files() {
     assert_eq!(std::fs::read(params.sky.unwrap().file).unwrap(), [7; 8]);
     let water: Vec<Pool> = serde_json::from_slice(&std::fs::read(params.water.unwrap()).unwrap()).unwrap();
     assert_eq!(water, [pool]);
+    let weather: Falls = serde_json::from_slice(&std::fs::read(params.weather.unwrap()).unwrap()).unwrap();
+    assert_eq!(weather, falls);
     assert_eq!(dress(&t.0, 5, &Worn::default()).unwrap(), DressParams { serial: 5, ..Default::default() });
 
     let mut wanted = Wanted { dress: Some((1, worn)), ..Default::default() };

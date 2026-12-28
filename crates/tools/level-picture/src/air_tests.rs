@@ -114,7 +114,7 @@ fn a_pixel_has_what_the_sums_say() {
         corners: [[-far, -far], [far, -far], [far, far], [-far, far]].map(|[x, y]| [x, y, 0.0, 9.0, 1.0]).to_vec(),
         triangles: vec![[0, 1, 2], [0, 2, 3]],
     };
-    let floor = Arc::new(Dressing { sky: None, water: vec![floor] });
+    let floor = Arc::new(Dressing { sky: None, water: vec![floor], ..Dressing::default() });
     let size = (64usize, 48usize);
     let mut draw = |camera: RenderCamera, veils: &Arc<Veils>, seconds: f32| {
         let mut stage = DressStage::default();

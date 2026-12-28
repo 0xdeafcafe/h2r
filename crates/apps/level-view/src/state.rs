@@ -128,19 +128,20 @@ fn plants(file: &Path) -> Result<Vec<Plant>, String> {
         .collect()
 }
 
+/// What the JSON in `file` says.
+fn read_json<T: serde::de::DeserializeOwned>(file: &Path) -> Result<T, String> {
+    let text = std::fs::read(file).map_err(|e| format!("reading {}: {e}", file.display()))?;
+    serde_json::from_slice(&text).map_err(|e| format!("{}: {e}", file.display()))
+}
+
 fn dressing(params: &DressParams) -> Result<Dressing, String> {
-    let water = match &params.water {
-        Some(file) => {
-            let text =
-                std::fs::read(file).map_err(|e| format!("reading {}: {e}", file.display()))?;
-            serde_json::from_slice(&text).map_err(|e| format!("{}: {e}", file.display()))?
-        }
-        None => Vec::new(),
-    };
+    let water = params.water.as_deref().map(read_json).transpose()?;
+    let weather = params.weather.as_deref().map(read_json).transpose()?;
     let sky = params.sky.as_ref().map(Image::read).transpose()?;
     let dressing = Dressing {
         sky: sky.map(|Image { width, height, rgba }| Dome { width, height, rgba }),
-        water,
+        water: water.unwrap_or_default(),
+        weather,
     };
     dressing.check()?;
     Ok(dressing)
@@ -1099,6 +1100,7 @@ mod tests {
                 file: sky.clone(),
             }),
             water: Some(water.clone()),
+            weather: None,
         };
         std::fs::write(&water, pool(1)).unwrap();
         assert!(

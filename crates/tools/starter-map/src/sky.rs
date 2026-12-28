@@ -24,6 +24,7 @@ use content_kit::stage::timing;
 use map::{Map, ResourceFile};
 use serde::{Deserialize, Serialize};
 use sky_edit::{Art, Cut, Panorama, Pictures, Ramp, Ramps, Sky};
+use skybox::carried::Carried;
 use skybox::{Cutter, Files, Held};
 use tag_repo_build::extract::{MapSource, SharedFiles};
 use tags::repo::TagSource;
@@ -68,8 +69,8 @@ pub struct Lamp {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Worn {
-    /// SHA-256 over the picture, the pieces, the light, the fog and the clouds
-    /// with depth.
+    /// SHA-256 over the picture, the pieces, the light, the fog, the clouds
+    /// with depth and what falls.
     pub key: String,
     pub hour: f32,
     pub lamp: Lamp,
@@ -86,6 +87,10 @@ pub struct Dressed {
     /// The source of the map's clouds with depth, once the painted ones they
     /// stand in for are made (`Sky::depth_source`).
     pub clouds: Option<String>,
+    /// The document, of a sky with rain or snow in it.
+    pub falls: Option<Arc<Sky>>,
+    /// The disc's weather it is made from ([`Dressed::cut`]).
+    pub weather: Option<Arc<Carried>>,
     /// What of the document the build could not do, for the report.
     pub notes: Vec<String>,
 }
@@ -299,9 +304,12 @@ fn drawn(sky: &Sky, loaded: &Loaded, eye: [f32; 3], rows: usize) -> Result<Dress
     if let Some(clouds) = sky.depth(hour) {
         text.extend_from_slice(format!(" {clouds:?}").as_bytes());
     }
+    if let (Some(falls), _) = workspace::falling(sky) {
+        text.extend_from_slice(format!(" {falls:?} {:?}", sky.weather.dry).as_bytes());
+    }
     let key = tags::repo::hex(&tags::repo::sha256(&text));
     let dome = Dome { picture: Arc::new(picture), sky: None, haze, fog, beyond };
-    Ok(Dressed { dome, parts: None, worn: Worn { key, hour, lamp }, clouds: None, notes })
+    Ok(Dressed { dome, parts: None, worn: Worn { key, hour, lamp }, clouds: None, falls: None, weather: None, notes })
 }
 
 /// `bytes`, the map `map` as it is built, with the clouds with depth of the
@@ -312,6 +320,32 @@ pub(crate) fn lay_clouds(bytes: Vec<u8>, template: &crate::Template, map: &str) 
     timing::starts(progress::CLOUDS);
     let built = workspace::lay_clouds(&bytes, map, clouds);
     built.map(|b| b.bytes).map_err(|why| Error::Sky(format!("its clouds with depth: {why}")))
+}
+
+/// `bytes`, the map `map` as it is built, with the rain or snow of the
+/// template's sky in it, and what the report says of it. The map's structure
+/// is laid out anew by each build, so it is laid each time.
+pub(crate) fn lay_weather(bytes: Vec<u8>, template: &crate::Template, map: &str) -> Result<(Vec<u8>, Vec<String>)> {
+    let worn = template.worn.as_ref();
+    let Some((sky, disc)) = worn.and_then(|w| w.falls.as_ref().zip(w.weather.as_ref())) else {
+        return Ok((bytes, Vec::new()));
+    };
+    timing::starts(progress::CLOUDS);
+    let built = workspace::lay_weather(&bytes, map, sky, disc).map_err(|why| Error::Sky(format!("its weather: {why}")))?;
+    let Some(built) = built else { return Ok((bytes, Vec::new())) };
+    let said = built.report.skipped.into_iter().chain(built.report.notes);
+    Ok((built.bytes, said.map(|n| format!("sky: {n}")).collect()))
+}
+
+/// The tag of the disc the weather of `sky` is made from, with all it names.
+fn weather(sky: &Sky, disc: &impl Disc) -> std::result::Result<Option<Carried>, String> {
+    let Some((map, key)) = workspace::weather_source(sky) else { return Ok(None) };
+    let mut shared = SharedFiles::default();
+    let open = |name: &str| disc.open(name);
+    let mut from = Opens { disc: &open, free: vec![&mut shared] }.open(map)?;
+    let mut out = Carried::default();
+    out.take(&mut from, &key).map_err(|e| e.to_string())?;
+    Ok(Some(out))
 }
 
 /// The files `sky` names, read from `sources` for its pieces.
@@ -432,6 +466,7 @@ impl Dressed {
     pub(crate) fn with_parts(mut self, sky: &Sky, files: Arc<Files>) -> Dressed {
         let more = sky.pieces().next().is_some() || sky.has_clouds(self.worn.hour);
         self.parts = more.then(|| Arc::new((sky.clone(), files)));
+        self.falls = workspace::weather_source(sky).map(|_| Arc::new(sky.clone()));
         self
     }
 
@@ -442,6 +477,12 @@ impl Dressed {
         folder: &str,
         disc: &impl Disc,
     ) -> Result<()> {
+        if let Some(sky) = &self.falls {
+            match weather(sky, disc) {
+                Ok(tags) => self.weather = tags.map(Arc::new),
+                Err(why) => self.notes.push(format!("nothing falls from it: {why}")),
+            }
+        }
         let Some(of) = self.parts.take() else { return Ok(()) };
         timing::starts(progress::SKY);
         let (sky, files) = &*of;

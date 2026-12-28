@@ -106,6 +106,8 @@ material-look = { path = "../../platform/material-look" }
 # The `skybox` builder: the document and its build.
 sky-edit = { path = "../sky-edit" }
 skybox = { path = "../skybox" }
+# What of the document falls, as the disc's own weather tag, and where it is dry.
+level-weather = { path = "../level-weather" }
 # The game's list of directions is read from its program (`bumps`).
 xbe.workspace = true
 # The `material` builder's document (`shader_edit::graph::Graph`).
