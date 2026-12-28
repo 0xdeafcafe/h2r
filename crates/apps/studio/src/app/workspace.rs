@@ -838,6 +838,7 @@ impl App {
     /// editor's requests): log what it did, or why it wrote nothing.
     pub fn poll_workspace(&mut self) {
         self.poll_index();
+        self.poll_mix_saves();
         if !self.workspace.job.as_ref().is_some_and(|j| j.done()) {
             return;
         }

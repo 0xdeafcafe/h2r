@@ -24,6 +24,8 @@ mod page;
 mod play;
 mod record;
 mod save;
+#[cfg(feature = "native")]
+mod saving;
 mod take_out;
 
 use std::collections::BTreeMap;
@@ -127,6 +129,9 @@ pub struct Mixes {
     /// What waits for a take to come from the disc, which only the browser
     /// waits for ([`super::art_reads::READING`]).
     waiting: Vec<MixAction>,
+    /// Saves that wait for the game's tags to be read.
+    #[cfg(feature = "native")]
+    later: Vec<saving::Later>,
     /// The parts of a looping sound that are read, until all of them are, by
     /// their map, sound and take.
     pieces: Vec<((Option<String>, TagId, usize), Arc<Wave>)>,
@@ -659,6 +664,12 @@ impl App {
             MixAction::Sound { tag, range, permutation } => self.mix_open_sound(tag, range, permutation).map(drop),
             MixAction::Loop { tag, into, take } => self.mix_open_loop(tag, into, take).map(drop),
             MixAction::Item { package, source } => self.mix_open_item(&package, &source).map(drop),
+            #[cfg(feature = "native")]
+            MixAction::Save(id) => self.mix_save_when_read(id, None, false).map(|saved| match saved {
+                Some(saved) => self.info(saved.line()),
+                None => self.info("The game's tags are still being read. The sound is saved once they are"),
+            }),
+            #[cfg(not(feature = "native"))]
             MixAction::Save(id) => self.mix_save(id, None).map(|saved| self.info(saved.line())),
             #[cfg(not(feature = "native"))]
             MixAction::Download(id) => self.mix_download(id).map(|said| self.info(said)),
