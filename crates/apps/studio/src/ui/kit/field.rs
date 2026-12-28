@@ -16,7 +16,7 @@ use super::icon::{self, Icon};
 use super::menu::{self, MenuRow};
 use super::tips::{self, Bound, Tip};
 use super::tokens::{self as t, size, space};
-use super::touch::{Touch, end_at, fill, finish, label, left_out, line, mid, over, scroll, text, touch};
+use super::touch::{Touch, cut_to, end_at, fill, finish, label, left_out, line, mid, over, scroll, text, touch};
 use crate::{theme::{self, Paint}, ui::kit::touch::Pose};
 
 /// How a value stands against what the game shipped.
@@ -1396,7 +1396,12 @@ impl TagField<'_> {
         let tools = max[0] - BORDER - buttons as f32 * action_pitch();
         let left = x + VALUE_PAD;
         let name_x = left + size::ICON + space::icon();
+        let room = tools - name_x - space::icon() * 0.5;
+        let path = crate::ui::kit::words::fit_middle(ui, shown, room.max(0.0));
         let on = touch(ui, &label(shown, self.id), [(tools - x).max(1.0), size::field()], &self.tip);
+        if on.id != 0 {
+            cut_to(shown, &path);
+        }
         if name_x <= max[0] {
             icon::draw_at(ui, self.icon, [left, mid(y, size::field(), size::ICON)], size::ICON, if well.disabled { 0.35 } else { 1.0 });
         }
@@ -1410,9 +1415,6 @@ impl TagField<'_> {
                 count: 1,
             });
         }
-        // A long path keeps its end, the tag's own name.
-        let room = tools - name_x - space::icon() * 0.5;
-        let path = crate::ui::kit::words::fit_middle(ui, shown, room.max(0.0));
         let ink = if well.disabled { t::DISABLED } else if self.missing { t::ERROR } else if none { t::DIM } else { t::TEXT };
         text(ui, &dl, name_x, y, size::field(), room, ink, &path);
         drop(off);

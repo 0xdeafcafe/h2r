@@ -523,6 +523,7 @@ impl Values {
         let Some(value) = now(doc(cx.app, of), of.tag, &path) else { return };
         let full = value.as_str().unwrap_or_default().to_owned();
         let at = full.split_once(':').map_or(full.as_str(), |(_, path)| path);
+        let leaf = at.rsplit(['\\', '/']).next().unwrap_or(at);
         let missing = !at.is_empty() && tag_api::find_tag(doc(cx.app, of), &full).is_none();
         let picture = if class == "bitm" && !of.own { self.thumb(cx, at) } else { None };
         let stands = cx.studio.tags.panel.stands(doc(cx.app, of), of.tag, &path);
@@ -532,7 +533,7 @@ impl Values {
         let row = Property { id: &path, tip, change: stands.change, was: &stands.was, value: &full, off: of.off, ..Property::default() };
         let done = row.show(ui, |w, _| {
             let icon = crate::ui::tags::class::icon(group);
-            hit = TagField { id: &path, tip, icon, path: at, class: &class, missing, takes: &[&class], width: w, change: stands.change, off: of.off }.show(ui);
+            hit = TagField { id: &path, tip, icon, path: at, class: &class, missing, takes: &[&class], width: w, change: stands.change, off: of.off }.show_named(ui, leaf);
             if matches!(hit, Some(TagHit::Pick)) {
                 self.pick.open(ui, &list);
             }
