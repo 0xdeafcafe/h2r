@@ -12,13 +12,13 @@ fn no_disc(stem: &str) -> std::result::Result<Vec<u8>, String> {
 }
 
 /// One block with a hill in the middle of it.
-fn hill() -> Recipe {
+pub(crate) fn hill() -> Recipe {
     let raise = Op::Stroke(Stroke::new(Brush::Raise { by: 4.0 }, vec![[16.0, 16.0]], 10.0));
     Recipe { at: [0, 0], blocks: [1, 1], z: 0.5, steps: vec![Step::new("Hill", vec![raise])], pools: Vec::new() }
 }
 
 /// `recipe` with a plain picture for every material that shows.
-fn plainly(recipe: &Recipe) -> Ready {
+pub(crate) fn plainly(recipe: &Recipe) -> Ready {
     let mut ready = shaped(recipe).expect("a ground");
     let cloth = |k: usize| {
         let image = Image { width: 8, height: 8, pixels: [if k == 0 { 60 } else { 200 }, 90, 60, 255].repeat(64) };
@@ -86,7 +86,7 @@ fn a_wall_goes_down_from_every_edge_and_faces_out() {
 }
 
 /// Two blocks by two of field, with a cave down into it.
-fn with_a_cave() -> Recipe {
+pub(crate) fn with_a_cave() -> Recipe {
     let mut recipe = Recipe { at: [0, 0], blocks: [2, 2], z: 0.5, steps: Vec::new(), pools: Vec::new() }
         .dressed(Look::GrassAndRock)
         .expect("the look");

@@ -248,7 +248,7 @@ one is read here and not run (`map_load::names_its_maps`).
 
 | Test | What goes through it | Run |
 |---|---|---|
-| `crates/tools/starter-map/tests/original_xbox.rs` | four of the disc's maps as they are, three of them written again, and each template of New map | `H2_DISC`, `H2_XBE`: `cargo xtask test -p starter-map --disc -E 'binary(original_xbox)'` |
+| `crates/tools/starter-map/tests/original_xbox.rs` | four of the disc's maps as they are, three of them written again, and each template of New map, and a level whose ground was shaped, stood on in the console's memory by the simulation's collision | `H2_DISC`, `H2_XBE`: `cargo xtask test -p starter-map --disc -E 'binary(original_xbox)'` |
 | `crates/apps/studio/src/headless/xbox_disc.rs` | a multiplayer level and a level of the campaign, sculpted in Studio | the same: `cargo xtask test -p studio --disc -E 'test(xbox_disc)'` |
 | `scripts/xbox-boot-check.sh MAP...` | exported files played in this build with what is ours off, for 600 ticks, after which the player must have a body | `H2_DISC`, `H2_IMAGE` |
 

@@ -141,6 +141,10 @@ pub type Result<T> = std::result::Result<T, Error>;
 #[cfg(test)]
 mod incursion_tests;
 #[cfg(test)]
+mod loaded;
+#[cfg(test)]
+mod loaded_tests;
+#[cfg(test)]
 mod range_tests;
 #[cfg(test)]
 mod structure_tests;
