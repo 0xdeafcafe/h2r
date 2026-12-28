@@ -84,13 +84,6 @@ pub fn drawn() -> Vec<Drawn> {
     DRAWN.with(|d| d.borrow().clone().unwrap_or_default())
 }
 
-fn current_window() -> String {
-    #[cfg(feature = "native")]
-    { crate::probe::current_window() }
-    #[cfg(not(feature = "native"))]
-    { String::new() }
-}
-
 pub(crate) fn record(kind: Kind, label: &str) {
     record_shown(kind, label, visible(label));
 }
@@ -100,16 +93,24 @@ pub(crate) fn record_shown(kind: Kind, label: &str, shown: &str) {
     if !matches!(kind, Kind::Readout | Kind::Breadcrumb) {
         crate::ui::kit::tips::owed(label);
     }
+    record_item(kind, label, shown, || None);
+}
+
+fn record_item(kind: Kind, label: &str, shown: &str, sample: impl FnOnce() -> Option<RowSample>) {
     DRAWN.with(|d| {
         if let Some(v) = d.borrow_mut().as_mut() {
-            let cut = overlay::was_cut(shown);
+            let row = sample();
+            let cut = row.is_none() && overlay::was_cut(shown);
             v.push(Drawn {
                 kind,
                 label: label.to_owned(),
                 shown: shown.to_owned(),
-                window: current_window(),
+                #[cfg(feature = "native")]
+                window: crate::probe::current_window(),
+                #[cfg(not(feature = "native"))]
+                window: Default::default(),
                 cut,
-                row: None,
+                row,
             });
         }
     });
@@ -118,16 +119,8 @@ pub(crate) fn record_shown(kind: Kind, label: &str, shown: &str) {
 /// Record the coordinates used to paint, including blank slots. Keep them
 /// with the frame so checking a saved frame cannot read a later layout.
 pub(super) fn row(ui: &dear_imgui_rs::Ui, label: &str, grid: RowGrid, top: f32, height: f32) {
-    DRAWN.with_borrow_mut(|frame| {
-        let Some(frame) = frame else { return };
-        frame.push(Drawn {
-            kind: Kind::Readout,
-            label: label.to_owned(),
-            shown: String::new(),
-            window: current_window(),
-            cut: false,
-            row: Some(RowSample { grid, top, bottom: top + height, whole_list: super::row::Rows::here(ui).is_some() }),
-        });
+    record_item(Kind::Readout, label, "", || {
+        Some(RowSample { grid, top, bottom: top + height, whole_list: super::row::Rows::here(ui).is_some() })
     });
 }
 
@@ -186,7 +179,7 @@ fn name(label: &str) -> String {
 
 /// What breaks the grammar in a drawn frame: a control whose look is not
 /// its kind's, a labelled widget of [`CHROME`] drawn without a kind, and
-/// two controls with one name.
+/// two controls with one name. Rows also agree on the columns of their list.
 #[cfg_attr(not(test), allow(dead_code))]
 #[cfg(feature = "native")]
 pub fn check(items: &[crate::probe::Item], drawn: &[Drawn]) -> Vec<String> {
