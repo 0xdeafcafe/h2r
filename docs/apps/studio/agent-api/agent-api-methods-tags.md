@@ -416,14 +416,16 @@ Notes on some:
   its named values. Switches give `{bits: [{bit, name, label, on}]}`,
   every bit of the word, `name` null for a bit nothing names. A tag
   reference gives `{kinds: [{group, name}], tags: [{id, group, name}],
-  truncated}`: the kinds of the map's tags it takes, and every such tag
-  with no cap. `likely` gives same-field picks with their `uses` counts
+  truncated}`. A `kind` group code narrows the tags, and `limit` cuts the
+  list and sets `truncated`.
+
+  `likely` gives same-field picks with their `uses` counts
   and `off` when the tag cannot be linked. `likely_ready` and
   `likely_why` describe the scan, and `recent` lists recently linked tags.
   Where English text is available, a text list's contents also match
   `query`. `text_why` gives the reason when that text search is unavailable.
-  `kind`, a group code, narrows the tags as the dialog's
-  Kind row does; `limit` cuts them and sets `truncated`. An unnamed value
+
+  An unnamed value
   gives `{views: [{id, name}], shown}`, the **Show as** choices and the
   one in use. `query` narrows values and tags by matching every word in
   the name, or in `group:name` for a tag. A string ID
