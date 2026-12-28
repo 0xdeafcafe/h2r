@@ -4,6 +4,7 @@
 //! tag and opens it through `App::go`.
 use super::kit::button::{Button, Tone};
 use super::kit::{dialog::{Body, Choice, Dialog, Foot}, field::{Combo, TextField}, icon::Icon};
+use super::kit::{pane::window::RightRoom, tokens::size};
 use crate::theme;
 use crate::ui::kit::tips;
 use dear_imgui_rs::Ui;
@@ -47,6 +48,7 @@ pub(super) fn modal(ui: &Ui, app: &mut App, _actions: &mut Vec<Action>) {
                     switch = Some(route);
                     return;
                 }
+                let _inset = RightRoom::new(ui, size::dialog_inset());
                 let reviewed = d.form("Tag path", |width| {
                     let tip = tips::Tip::new("Tag path", "The folders and name of the new tag, with \\ between them");
                     let field = TextField::new("create-tag-path", tip, "Tag path", width);
