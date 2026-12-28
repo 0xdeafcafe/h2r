@@ -677,6 +677,7 @@ impl App {
     /// ([`super::side_reads`]) and the save that is written
     /// ([`super::saves`]). The window calls this between frames.
     pub fn poll_loads(&mut self) -> bool {
+        self.poll_bookmarks();
         let details = self.poll_details();
         let source = self.poll_source_open();
         let level = self.poll_level();
