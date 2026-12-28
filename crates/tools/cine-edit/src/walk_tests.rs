@@ -19,6 +19,7 @@ fn body(animation: &str, looped: bool) -> What {
         graph: r"objects\chief".into(),
         animation: animation.into(),
         looped,
+        anchor: None,
     })
 }
 

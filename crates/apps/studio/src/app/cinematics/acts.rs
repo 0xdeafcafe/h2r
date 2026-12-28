@@ -453,7 +453,7 @@ pub fn title(doc: &Cinematic, line: &Timeline, at: u32) -> Change {
 
 /// Something for `actor` to do: `animation` of `graph`.
 pub fn animation(actor: &str, graph: &str, animation: &str, at: u32, frames: u32) -> Change {
-    let what = What::Body(Body::Animation { graph: graph.to_owned(), animation: animation.to_owned(), looped: false });
+    let what = What::Body(Body::Animation { graph: graph.to_owned(), animation: animation.to_owned(), looped: false, anchor: None });
     let mut change = put(None, animation, at, frames.max(1), what);
     if let Change::AddClip { actor: a, .. } = &mut change {
         *a = Some(actor.to_owned());
@@ -677,12 +677,15 @@ impl App {
         if let Some(tag) = &actor.tag {
             return Some(tag.clone());
         }
-        let (block, index) = self.cinematic_placement_named(&actor.object)?;
-        let object = self.session.markers().iter().find(|m| m.block == block && m.index == index)?.object?;
-        let path = self.session.scenario()?.tag_name(object)?;
-        let is = |group, name: &str| acts(&tags::defs::fourcc_text(group)) && name.eq_ignore_ascii_case(path);
-        let class = tags::defs::fourcc_text(self.shown_tags().tags().iter().find(|t| is(t.group, &t.name))?.group);
-        Some(format!("{class}:{path}"))
+        let placed = || {
+            let (block, index) = self.cinematic_placement_named(&actor.object)?;
+            self.session.markers().iter().find(|m| m.block == block && m.index == index)?.object
+        };
+        // The editor's placements have no people among them.
+        let object = placed().or_else(|| self.cinematics.level()?.object(&actor.object)?.object)?;
+        let tag = self.shown_tags().tag(object)?;
+        let class = tags::defs::fourcc_text(tag.group);
+        acts(&class).then(|| format!("{class}:{}", tag.name))
     }
 
     /// The path of the animation graph the model of `actor` has.

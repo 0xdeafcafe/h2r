@@ -426,6 +426,7 @@ fn pose(plays: &mut Vec<Play>, clip: usize, b: &Flat, t: f64, weight: f64) -> Op
         graph,
         animation,
         looped,
+        ..
     }) = &b.clip.what
     else {
         return None;

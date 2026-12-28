@@ -137,6 +137,7 @@ pub fn every_kind() -> Cinematic {
                 graph: r"objects\chief".into(),
                 animation: "walk".into(),
                 looped: true,
+                anchor: None,
             }),
         ),
         (

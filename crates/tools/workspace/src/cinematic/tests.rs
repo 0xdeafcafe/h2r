@@ -108,6 +108,7 @@ fn walk(animation: &str) -> What {
         graph: GRAPH.into(),
         animation: animation.into(),
         looped: false,
+        anchor: None,
     })
 }
 
@@ -710,6 +711,7 @@ fn an_actor_goes_its_way_in_an_animation_of_the_map() {
         graph: GRAPH.into(),
         animation: "stride".into(),
         looped: true,
+        anchor: None,
     });
     put(&mut doc, 0, 60, stride);
     put(&mut doc, 10, 20, go());
@@ -824,6 +826,7 @@ fn talking() -> Cinematic {
         graph: GRAPH.into(),
         animation: "stride".into(),
         looped: true,
+        anchor: None,
     });
     put(&mut doc, 0, 60, stride);
     put(&mut doc, 10, 20, go());
@@ -1114,6 +1117,7 @@ fn a_way_needs_its_animations() {
         graph: r"invented\none".into(),
         animation: "walk".into(),
         looped: false,
+        anchor: None,
     });
     put(&mut doc, 15, 15, lost);
     put(&mut doc, 0, 20, go());

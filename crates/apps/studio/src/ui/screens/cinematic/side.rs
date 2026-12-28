@@ -888,7 +888,7 @@ impl Side {
         let id = clip.id;
         let to = |what: What| change(vec![acts::with(id, what)]);
         match &clip.what {
-            What::Body(Body::Animation { graph, animation, looped }) => {
+            What::Body(Body::Animation { graph, animation, looped, anchor }) => {
                 said(ui, "cine-graph", Tip::new("Out of", graph), leaf(graph), None);
                 let plays = self.animations(cx.app, graph);
                 let (names, off): (Vec<&str>, _) = match &plays {
@@ -897,11 +897,11 @@ impl Side {
                 };
                 let on = names.iter().position(|n| n.eq_ignore_ascii_case(animation));
                 if let Some(n) = pick(ui, "cine-animation", Tip::new("Animation", "What their body does"), &names, on, animation, off) {
-                    cx.actions.push(to(What::Body(Body::Animation { graph: graph.clone(), animation: names[n].to_owned(), looped: *looped })));
+                    cx.actions.push(to(What::Body(Body::Animation { graph: graph.clone(), animation: names[n].to_owned(), looped: *looped, anchor: anchor.clone() })));
                 }
                 let mut again = *looped;
                 if check(ui, "cine-animation-loops", Tip::new("Over again", "Starts again until its bar ends"), "Until its bar ends", &mut again, None) {
-                    cx.actions.push(to(What::Body(Body::Animation { graph: graph.clone(), animation: animation.clone(), looped: again })));
+                    cx.actions.push(to(What::Body(Body::Animation { graph: graph.clone(), animation: animation.clone(), looped: again, anchor: anchor.clone() })));
                 }
             }
             What::Body(Body::Recording { recording }) => said(ui, "cine-recording", Tip::new("Recorded", "What was kept when you played their part"), recording, None),

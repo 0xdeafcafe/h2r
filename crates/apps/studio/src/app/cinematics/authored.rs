@@ -577,7 +577,7 @@ impl App {
         if t.selected.is_none()
             && let Some(Ok(rows)) = &t.rows
         {
-            t.selected = rows.first().map(|r| r.name.clone());
+            t.selected = super::opens_on(rows).map(|r| r.name.clone());
             t.playhead = 0;
         }
         let picked_ok = match (t.authored.picked, t.selected.as_deref().and_then(|s| t.authored.doc(s))) {

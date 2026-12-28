@@ -423,6 +423,20 @@ pub struct Shake {
     pub seed: u32,
 }
 
+/// An object of the level that an animation is played in the frame of:
+/// whoever plays it is where it was made to be, seen from there.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Anchor {
+    /// Its name in the scenario.
+    pub object: String,
+    /// Where the level has it.
+    pub position: Vec3,
+    /// Which way it faces there, radians.
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub yaw: f64,
+}
+
 /// What a body does.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "by", rename_all = "snake_case")]
@@ -433,6 +447,10 @@ pub enum Body {
         animation: String,
         #[serde(default, skip_serializing_if = "is_default")]
         looped: bool,
+        /// The object it is played in the frame of, as the game's own
+        /// cutscenes have it. Without one, where the actor stands.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        anchor: Option<Anchor>,
     },
     /// A recording of the map: somebody's walk, aim and trigger.
     Recording { recording: String },

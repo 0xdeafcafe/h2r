@@ -402,7 +402,7 @@ fn becomes(c: &Call, piece: &SetPiece, found: &Found<'_>) -> Becomes {
         "custom_animation" | "custom_animation_loop" => {
             let (graph, animation) = (arg(1), arg(2));
             let looped = c.call.ends_with("_loop");
-            Becomes::Clip(animation.clone(), len, still, What::Body(Body::Animation { graph, animation, looped }))
+            Becomes::Clip(animation.clone(), len, still, What::Body(Body::Animation { graph, animation, looped, anchor: None }))
         }
         "sound_impulse_start" if arg(1) == "none" => {
             let sound = arg(0);

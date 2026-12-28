@@ -86,6 +86,7 @@ pub const ACTOR_CALLS: &[(&str, ActorKind)] = &[
     ("scenery_animation_start", ActorKind::Animation),
     ("scenery_animation_start_loop", ActorKind::Animation),
     ("scenery_animation_start_relative", ActorKind::Animation),
+    ("scenery_animation_start_relative_loop", ActorKind::Animation),
     ("scenery_animation_start_at_frame", ActorKind::Animation),
     ("object_create", ActorKind::Object),
     ("object_create_anew", ActorKind::Object),
@@ -292,6 +293,22 @@ impl SetPiece {
                     c.ticks = ticks_of(s);
                 }
             }
+        }
+    }
+
+    /// This piece doing `calls` as well, those of its helpers among them
+    /// ([`whole`](super::told::whole)): its shots and actors are theirs. It
+    /// is as long as it was, and no source has all of it.
+    pub fn doing(&self, calls: Vec<Call>) -> SetPiece {
+        SetPiece {
+            name: self.name.clone(),
+            ticks: self.ticks,
+            open: self.open,
+            shots: shots(&calls, &[], self.ticks),
+            actors: actors(&calls),
+            lines: Vec::new(),
+            calls,
+            sleeps: Vec::new(),
         }
     }
 

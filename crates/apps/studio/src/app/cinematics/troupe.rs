@@ -247,7 +247,7 @@ impl Troupe {
             }
         }
         for posed in &acting.body {
-            let Body::Animation { graph, animation, looped } = &posed.body else {
+            let Body::Animation { graph, animation, looped, .. } = &posed.body else {
                 him.notes.push("A recording is only played by the game".into());
                 continue;
             };

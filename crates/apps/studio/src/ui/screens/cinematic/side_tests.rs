@@ -95,7 +95,7 @@ fn the_pane_says_which_mouth_has_the_say() {
         let words = told(&doc, kind);
         assert!(words.starts_with("The sound's own mouth has the say"), "{words}");
     }
-    let body = What::Body(Body::Animation { graph: "graph".into(), animation: "idle".into(), looped: true });
+    let body = What::Body(Body::Animation { graph: "graph".into(), animation: "idle".into(), looped: true, anchor: None });
     line::change(&mut doc, &[theirs(line::put(None, "stands", 0, 60, body))]).unwrap();
     let words = told(&doc, Kind::Dialogue);
     assert!(words.starts_with("The Face clip \"talks\" has the say") && words.ends_with("shut for 1.0 s of the line"), "{words}");
