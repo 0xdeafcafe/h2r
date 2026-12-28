@@ -229,10 +229,16 @@ same mesh. So the Face lens has a Draft, works with no game, and the same
 analysis runs over a whole level as a check. The **Draft geometry** heading
 marks the source. In **Pick details**, a pixel's surface row opens the Face lens in the same pane. Other hits open their
 own details and object hits open [Running game](design/running-game.md).
-The pane groups vertices and neighbours separately and lists findings only
-when it detects a seam. A neighbouring edge opens its face. Its tooltip
-includes the angle and the texture and lightmap gaps. The Inspect toolbar
-holds the speed and step controls.
+The **Lightmap coordinates** grid labels the picked triangle and its
+neighbour, with the selected edge in gold. **Face measurements** keeps
+the geometry and UV plots together for comparison. Findings appear when
+the geometry check detects a problem.
+
+The pane below the picture switches between **Neighbours** and **Vertices**.
+Select an edge to compare the two faces or double-click to open the
+neighbour. The toolbar above the table holds the speed, step size and
+seam check. Where space allows it also shows Pause or Resume, Step and
+the current tick.
 
 | Studio method | Params | Result |
 |---|---|---|

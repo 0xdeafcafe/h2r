@@ -9,7 +9,7 @@ use crate::theme;
 type Triangle = [[f64; 2]; 3];
 type Positions = [[f32; 3]; 3];
 
-const LIGHTMAP_HEIGHT: f32 = 152.0;
+pub(crate) const LIGHTMAP_WIDTH: f32 = 284.0;
 const GRID_STEP: f32 = 16.0;
 
 /// Keep the sample itself visible between the four strokes.
@@ -73,6 +73,7 @@ pub(crate) fn show(
 
 /// Draws the two faces on one 152-point lightmap grid. The caller supplies
 /// the available width after insets and scopes the ID for multiple plots.
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn show_lightmap(
     ui: &Ui,
     width: f32,
@@ -81,19 +82,20 @@ pub(crate) fn show_lightmap(
     lightmap: [[f32; 2]; 3],
     other: Option<[[f32; 2]; 3]>,
     edge: usize,
+    numbers: [Option<u32>; 2],
 ) {
     if !width.is_finite() || width < 4.0 {
         return;
     }
     let edge = (edge < 3).then_some(edge);
     let joined = neighbour.zip(edge).and_then(|(next, edge)| matching_edge(positions, next, edge));
-    lightmap_panel(ui, [width, LIGHTMAP_HEIGHT], lightmap, other, [edge, joined], Panel::Lightmap);
+    lightmap_panel(ui, [width.min(LIGHTMAP_WIDTH), t::size::UV_PLOT], lightmap, other, [edge, joined], Panel::Lightmap(numbers));
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Panel {
     Captioned,
-    Lightmap,
+    Lightmap([Option<u32>; 2]),
 }
 
 fn lightmap_panel(
@@ -187,6 +189,25 @@ fn panel(ui: &Ui, id: &str, size: [f32; 2], tip: tips::Tip<'_>, faces: [Option<T
     for (points, edge) in [(face, edges[0]), (next, edges[1])] {
         if let (Some(points), Some(e)) = (points, edge) {
             dl.add_line(points[e], points[(e + 1) % 3], theme::ink(t::GOLD)).thickness(2.0).build();
+        }
+    }
+    if let Panel::Lightmap(numbers) = style {
+        // Position identifiers in the fitted triangles. A collapsed UV or two
+        // coincident centres must not create a second, unreadable caption.
+        let mut first: Option<([f32; 2], f32)> = None;
+        for (points, number) in [face, next].into_iter().zip(numbers) {
+            let (Some(points), Some(number)) = (points, number) else { continue };
+            let name = number.to_string();
+            let w = words::caption_width(ui, &name).ceil();
+            if hi[0] - lo[0] < w || hi[1] - lo[1] < line { continue; }
+            let centre = [0, 1].map(|i| (points[0][i] + points[1][i] + points[2][i]) / 3.0);
+            let x = (centre[0] - w * 0.5).clamp(lo[0], (hi[0] - w).max(lo[0]));
+            let y = (centre[1] - line * 0.5).clamp(lo[1], (hi[1] - line).max(lo[1]));
+            if first.is_some_and(|([a, b], width)| x < a + width && a < x + w && (y - b).abs() < line) {
+                continue;
+            }
+            words::caption_text(ui, &dl, [x, y], theme::ink(t::TEXT), &name);
+            first = Some(([x, y], w));
         }
     }
 }

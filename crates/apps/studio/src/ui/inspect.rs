@@ -27,7 +27,6 @@ use crate::ui::shell::{Cx, Pane, Place as DockSide, Status};
 use crate::ui::kit::button::{Button, Tool as ToolButton};
 
 const FACE_PANE: &str = "inspect-face";
-const LIGHTMAP_WIDTH: f32 = 284.0;
 
 pub(crate) struct Tool;
 
@@ -281,8 +280,9 @@ fn show_face(ui: &Ui, app: &mut App, rest: &str, e: &Explained) {
             column.inset(Pad { top: t::space::GROUP, bottom: t::space::EDGE, ..Pad::sides(t::space::EDGE, 0.0) }, |picture| {
                 picture.band(size::UV_PLOT, |area| {
                     face_pair::show_lightmap(
-                        ui, area.width().min(LIGHTMAP_WIDTH), f.positions, neighbour.as_ref().map(|n| n.face.positions),
+                        ui, area.width(), f.positions, neighbour.as_ref().map(|n| n.face.positions),
                         f.lightmap_uvs, neighbour.as_ref().map(|n| n.face.lightmap_uvs), edge,
+                        [Some(rest), next].map(|s| s.and_then(|s| inspect::FaceAddr::parse(s).ok()).map(|a| a.triangle)),
                     );
                 });
             });
