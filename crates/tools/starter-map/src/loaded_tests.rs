@@ -159,7 +159,7 @@ fn a_wall_that_was_moved_stops_a_shot_where_it_went() {
     let (mut s, whole, _) = shape(&source);
     let mesh = s.mesh(whole).expect("its faces").clone();
     let west = |f: &mesh_edit::FaceId| {
-        let ring: Vec<[f32; 3]> = mesh.face_verts(*f).map(|v| mesh.position(v)).collect();
+        let ring: Vec<[f32; 3]> = mesh.face_verts(*f).into_iter().map(|v| mesh.position(v)).collect();
         ring.iter().all(|p| (p[0] - PILLAR[0][0]).abs() < 0.01 && p[1] < -6.0)
     };
     let ids: Vec<u32> = mesh.face_ids().filter(west).map(|f| f.0).collect();
