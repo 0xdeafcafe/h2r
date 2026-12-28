@@ -204,8 +204,8 @@ strip = "none"
 opt-level = 3
 codegen-units = 16
 
-# The Studio somebody uses every day (docs/apps/studio/installed.md): optimised,
-# no debug checks, and still incremental, so the next one does not start over.
+# The Studio somebody uses every day (docs/dev/build-speed.md): optimised, with
+# no debug checks.
 [profile.dock]
 inherits = "engine-loop"
 opt-level = 2

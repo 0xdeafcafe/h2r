@@ -15,6 +15,11 @@ See [build cache](../recompiler/emit/build-cache.md) and
 
 `CARGO_INCREMENTAL=0`, which `scripts/agent-build` sets, wins over the profile: a `play` build under it is not incremental. The one exception is `engine-loop`, the profile Studio's **Rebuild the game** uses ([its page](../apps/studio/engine-loop.md#the-builds-profile)): `scripts/agent-build` turns incremental state back on for that profile, so agents keep it too.
 
+`cargo build --profile dock -p studio --bin h2studio` builds the Studio you
+keep open to work in: optimised, with no debug checks. A dev build draws the
+same pages much more slowly. Build `level-view` and `h2` in the same
+profile and put them beside it, since Studio starts both.
+
 Use `just mac-play profile=dev` for quick behaviour checks. To keep rebuilding
 in the same Cargo profile as you edit, run the matching binary with
 [`h2 play --watch --profile dev`](../apps/app/app-follow.md#watching-the-checkout-h2-play---watch).
