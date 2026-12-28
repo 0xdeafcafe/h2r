@@ -83,6 +83,8 @@ const OTHER_KINDS: &[&str] = &[
     "tool",
     // The Pose page (docs/apps/studio/pose-studio.md).
     "pose",
+    // A short film (docs/apps/studio/short-film.md).
+    "short-film",
     // The Extract tool (docs/apps/studio/extract.md).
     "extract",
 ];

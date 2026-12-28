@@ -43,6 +43,9 @@ mod colour;
 mod lit_by;
 mod library;
 pub(in crate::ui) mod lips;
+/// The browser has no writer of videos, and draws no film.
+#[cfg(feature = "native")]
+pub(in crate::ui) mod film;
 /// The browser build runs no script and asks for no picture.
 #[cfg(feature = "native")]
 pub(in crate::ui) mod maker;
@@ -125,6 +128,8 @@ pub(super) fn all() -> Vec<Box<dyn Screen>> {
         Box::new(voice::Voice::default()),
         Box::new(clip::Clip::default()),
         Box::new(lips::Lips::default()),
+        #[cfg(feature = "native")]
+        Box::new(film::ShortFilm::default()),
         Box::new(camera_track::CameraTrack::default()),
         Box::new(strings::Strings::default()),
         Box::new(tag::Tag::default()),

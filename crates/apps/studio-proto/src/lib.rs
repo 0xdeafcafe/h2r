@@ -647,6 +647,10 @@ pub mod method {
     pub const LIPS_VIEW: &str = "lips.view";
     pub const LIPS_DO: &str = "lips.do";
     pub const LIPS_LINES: &str = "lips.lines";
+    // Short films (api/film.rs, app/film.rs).
+    pub const FILM_STATE: &str = "film.state";
+    pub const FILM_DO: &str = "film.do";
+    pub const FILM_RENDER: &str = "film.render";
     // The lipsync face: the actor's head by the curve (api/lipsync.rs,
     // app/lipsync_face.rs).
     pub const LIPSYNC_FACE: &str = "lipsync.face";

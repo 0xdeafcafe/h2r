@@ -74,7 +74,7 @@ impl Card<'_> {
 }
 
 /// `cards` in rows of `columns` across the pane, each picture `high`.
-/// Answers each one's touch, for what is dragged off it.
+/// Answers the touch of each one in sight, for what is dragged off it.
 pub(crate) fn cards(ui: &Ui, columns: usize, high: f32, cards: &[Card<'_>], mut hit: impl FnMut(usize, &Touch)) {
     let [x, y] = ui.cursor_screen_pos();
     let columns = columns.max(1);
@@ -87,7 +87,11 @@ pub(crate) fn cards(ui: &Ui, columns: usize, high: f32, cards: &[Card<'_>], mut 
     let tall = Card::height(high);
     for (n, card) in cards.iter().enumerate() {
         let (column, row) = ((n % columns) as f32, (n / columns) as f32);
-        ui.set_cursor_screen_pos([x + space::EDGE + column * (wide + gap), y + space::EDGE + row * (tall + gap)]);
+        let at = [x + space::EDGE + column * (wide + gap), y + space::EDGE + row * (tall + gap)];
+        if !ui.is_rect_visible_min_max(at, [at[0] + wide, at[1] + tall]) {
+            continue;
+        }
+        ui.set_cursor_screen_pos(at);
         let on = card.show(ui, wide, high);
         hit(n, &on);
     }
@@ -316,5 +320,36 @@ pub(crate) fn frames(ui: &Ui, area: Area, count: usize, picture: impl Fn(usize) 
         if let Some(shown) = picture(n) {
             card::cover(ui, shown, from, to, [0.5; 2]);
         }
+    }
+}
+
+/// What is being said, over the foot of a picture: each word, and whether it
+/// is the one said now. They go on to the next line where the room ends.
+pub(crate) fn spoken(ui: &Ui, area: Area, words: &[(&str, bool)]) {
+    let _title = super::words::push_title(ui);
+    let high = ui.text_line_height();
+    let gap = ui.calc_text_size(" ")[0];
+    let ([x, _], [right, foot]) = area.corners();
+    let room = (right - x) - 4.0 * space::EDGE;
+    let mut lines: Vec<(f32, Vec<(f32, &str, bool)>)> = Vec::new();
+    for &(word, now) in words {
+        let wide = ui.calc_text_size(word)[0].ceil();
+        match lines.last_mut().filter(|(long, _)| *long + gap + wide <= room) {
+            Some((long, line)) => {
+                line.push((*long + gap, word, now));
+                *long += gap + wide;
+            }
+            None => lines.push((wide, vec![(0.0, word, now)])),
+        }
+    }
+    let dl = theme::paint();
+    let mut y = foot - 3.0 * space::EDGE - high * lines.len() as f32;
+    for (long, line) in lines {
+        let left = mid(x, right - x, long);
+        fill(&dl, [left - space::WORD, y], [left + long + space::WORD, y + high], t::GLASS);
+        for (at, word, now) in line {
+            text(ui, &dl, left + at, y, high, room, if now { t::STAGE_GOLD } else { t::TEXT }, word);
+        }
+        y += high;
     }
 }

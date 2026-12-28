@@ -368,7 +368,7 @@ mod page_tests {
 
         // The Engine pages, Devices and Games draw their own page, whatever the
         // dock shows or hides, and with no game paired say so.
-        for link in [LinkPage::Session, LinkPage::Rendering, LinkPage::Objects, LinkPage::Profiler, LinkPage::Devices, LinkPage::Games, LinkPage::Pose, LinkPage::Extract] {
+        for link in [LinkPage::Session, LinkPage::Rendering, LinkPage::Objects, LinkPage::Profiler, LinkPage::Devices, LinkPage::Games, LinkPage::Pose, LinkPage::ShortFilm, LinkPage::Extract] {
             app.dispatch(Action::Go(crate::app::shell::Dest::Key(link.key().into())));
             h.capture(&mut app, 2).unwrap();
             assert_eq!(app.front_page(), Page::Link(link));

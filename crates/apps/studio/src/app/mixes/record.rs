@@ -53,7 +53,7 @@ impl ByHand {
 }
 
 /// A device that is open.
-pub(super) trait Ear {
+pub(in crate::app) trait Ear {
     /// Its rate and its channels, or why it could not be opened. None until
     /// that is known.
     fn format(&self) -> Option<Result<(u32, usize), String>>;

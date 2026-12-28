@@ -155,6 +155,9 @@ pub enum LinkPage {
     Games,
     /// A character posed by hand (`pose:Pose`; docs/apps/studio/pose-studio.md).
     Pose,
+    /// A short film: who is in it, what they say, the cameras and the video
+    /// (`short-film:Film`; docs/apps/studio/short-film.md).
+    ShortFilm,
     /// The Extract tool: tags out as standard files (`extract:Extract`;
     /// docs/apps/studio/extract.md).
     Extract,
@@ -206,6 +209,7 @@ impl LinkPage {
             // The conversions had a page of their own.
             ("games" | "imports", _) => LinkPage::Games,
             ("pose", _) => LinkPage::Pose,
+            ("short-film", _) => LinkPage::ShortFilm,
             ("extract", _) => LinkPage::Extract,
             ("text", _) => LinkPage::Strings,
             ("font", _) => LinkPage::Fonts,
@@ -238,6 +242,7 @@ impl LinkPage {
             LinkPage::Devices => other("devices", "builds"),
             LinkPage::Games => other("games", "Games"),
             LinkPage::Pose => other("pose", "Pose"),
+            LinkPage::ShortFilm => other("short-film", "Film"),
             LinkPage::Extract => other("extract", "Extract"),
             LinkPage::Films => other(LIBRARY, LIBRARY_REST),
             LinkPage::Strings => other("text", "Text"),
@@ -254,7 +259,7 @@ impl LinkPage {
         }
     }
 
-    pub const ALL: [LinkPage; 24] = [
+    pub const ALL: [LinkPage; 25] = [
         LinkPage::Home,
         LinkPage::GettingReady,
         LinkPage::Guide,
@@ -266,6 +271,7 @@ impl LinkPage {
         LinkPage::Devices,
         LinkPage::Games,
         LinkPage::Pose,
+        LinkPage::ShortFilm,
         LinkPage::Extract,
         LinkPage::Films,
         LinkPage::Strings,
@@ -308,6 +314,7 @@ impl LinkPage {
             LinkPage::Devices => "devices",
             LinkPage::Games => "games",
             LinkPage::Pose => "pose",
+            LinkPage::ShortFilm => "short-film",
             LinkPage::Extract => "extract",
             LinkPage::Films => "films",
             LinkPage::Strings => "strings",
@@ -351,6 +358,7 @@ impl LinkPage {
             LinkPage::Devices => "Devices",
             LinkPage::Games => "Games",
             LinkPage::Pose => "Pose",
+            LinkPage::ShortFilm => "New short film",
             LinkPage::Extract => "Extract",
             LinkPage::Films => "Captures",
             LinkPage::Strings => "Strings",

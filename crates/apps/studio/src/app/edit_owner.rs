@@ -68,6 +68,9 @@ pub enum EditOwner {
     /// The VR page's own history: the hold, the scope, the pacing, the
     /// buttons and the settings changed there (`app::vr_desk`).
     Vr,
+    /// The short film that is open, while its page is in front (`app::film`).
+    #[cfg(feature = "native")]
+    ShortFilm,
     /// The strings that are not saved (`app::string_drafts`), or the labels
     /// on the map (`app::map_text`), while the page of either is in front.
     Strings,
@@ -116,6 +119,10 @@ impl App {
         }
         if self.vr_in_front() {
             return vec![EditOwner::Vr];
+        }
+        #[cfg(feature = "native")]
+        if self.film_in_front() {
+            return vec![EditOwner::ShortFilm];
         }
         if self.strings_in_front() {
             // A string table's tab has the tag's own steps after those.
@@ -228,6 +235,8 @@ impl App {
             EditOwner::Cinematic => self.cinematic_can(),
             EditOwner::Model => self.model_can(),
             EditOwner::Vr => (self.vr_desk.can_undo(), self.vr_desk.can_redo()),
+            #[cfg(feature = "native")]
+            EditOwner::ShortFilm => self.film.can(),
             EditOwner::Strings if self.map_text.front => self.map_text.can_step(),
             EditOwner::Strings => self.string_drafts.can_step(),
             EditOwner::PackageHud => self.package_hud_front().map_or((false, false), |name| self.package_huds.can(&name)),
@@ -285,6 +294,7 @@ impl App {
             || self.pose_in_front()
             || self.match_in_front()
             || self.vr_in_front()
+            || self.film_in_front()
             || self.front_page() == super::shell::Page::Link(super::shell::LinkPage::Strings)
             || self.front_doc_unstepped();
         if front.is_some() || own {
@@ -318,6 +328,11 @@ impl App {
 
     /// The Pose page is in front with a character on it to pose: Undo and
     /// Redo are its graph's document's, and a step it lacks is off.
+    /// A short film, or the page one starts on.
+    pub(crate) fn film_in_front(&self) -> bool {
+        self.front_page() == super::shell::Page::Link(super::shell::LinkPage::ShortFilm)
+    }
+
     pub(crate) fn pose_in_front(&self) -> bool {
         self.character_in_front(RigBench::Pose)
     }
@@ -394,6 +409,8 @@ impl App {
             EditOwner::Model => self.front_tag_doc().map_or_else(|| "Model".to_owned(), |id| self.doc_title(Doc::Tag(id))),
             EditOwner::Cinematic => self.cinematics.selected.clone().unwrap_or_else(|| "Cinematics".to_owned()),
             EditOwner::Vr => "VR".into(),
+            #[cfg(feature = "native")]
+            EditOwner::ShortFilm => self.film.title(),
             EditOwner::Strings => "Strings".into(),
             EditOwner::PackageHud => self.package_hud_front().unwrap_or_else(|| "HUD".to_owned()),
             EditOwner::Captures => "Captures".into(),
@@ -450,6 +467,8 @@ impl App {
                     self.info(format!("{}: {name}", if undo { "Undid" } else { "Redid" }));
                 }
             }
+            #[cfg(feature = "native")]
+            Some(EditOwner::ShortFilm) => self.film_history(undo),
             Some(EditOwner::Strings) => {
                 let done = if self.map_text.front { self.map_text.step(undo) } else { Ok(self.string_drafts.step(undo)) };
                 match done {
@@ -489,6 +508,8 @@ impl App {
             EditOwner::Font => self.open_link_page(super::shell::LinkPage::Fonts),
             EditOwner::Controls => self.open_link_page(super::shell::LinkPage::Controls),
             EditOwner::Vr => self.open_link_page(super::shell::LinkPage::Vr),
+            #[cfg(feature = "native")]
+            EditOwner::ShortFilm => self.open_link_page(super::shell::LinkPage::ShortFilm),
             EditOwner::Cinematic => {
                 if let Err(why) = self.open_page("cinematics") {
                     self.error(why);

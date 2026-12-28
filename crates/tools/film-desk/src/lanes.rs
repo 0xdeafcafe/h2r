@@ -5,7 +5,7 @@ use short_film::{Action, ActionKind, Hand, Span};
 
 use crate::LEAST;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Lane {
     Body,
     Head,

@@ -215,6 +215,8 @@ pub mod server;
 pub(crate) mod sound;
 pub(crate) mod lsnd;
 mod lips;
+#[cfg(feature = "native")]
+mod film;
 mod lipsync;
 mod string_ids;
 pub(crate) mod strings;

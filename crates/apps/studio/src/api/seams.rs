@@ -254,6 +254,10 @@ pub fn register(api: &mut Api) {
     // The Lips screen: a line's words and the mouth that says them
     // (docs/apps/studio/lips.md).
     api.register(Box::new(super::lips::Lips));
+    // Short films: what is in one, every change to it, and its video
+    // (docs/apps/studio/short-film.md).
+    #[cfg(feature = "native")]
+    api.register(Box::new(super::film::ShortFilm));
     api.register(Box::new(super::tags::TagGraph));
     // The Recordings tool (read): recording.list and recording.read.
     api.register(Box::new(super::recordings::Recordings));

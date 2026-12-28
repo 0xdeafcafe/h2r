@@ -246,7 +246,7 @@ fn a_lens_is_the_same_there_and_back_in_every_shape() {
 fn the_stage_has_everybody_of_the_film_under_their_own_number() {
     let desk = desk();
     let stage = moment::moment(desk.film(), 0.5, [640, 360], &|_, _| None);
-    assert_eq!(stage.people.iter().map(|p| u64::from(p.id)).collect::<Vec<_>>(), desk.film().people.iter().map(|p| p.id).collect::<Vec<_>>());
+    assert_eq!(stage.people.iter().map(|p| p.id).collect::<Vec<_>>(), desk.film().people.iter().map(|p| p.id).collect::<Vec<_>>());
     assert_eq!(stage.lights.len(), desk.film().lights.len());
     assert!(stage.people.iter().all(|p| p.object.starts_with("bipd:")));
 }

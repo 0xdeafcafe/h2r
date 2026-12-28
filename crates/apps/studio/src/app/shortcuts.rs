@@ -97,6 +97,10 @@ pub enum Context {
     Clip,
     /// The Lips screen: a line, its words and the mouth that says them.
     Lips,
+    /// A short film: who is in it and what they do.
+    ShortFilm,
+    /// The cameras of a short film, where the number keys add a shot.
+    ShortFilmCameras,
     /// A picture.
     Picture,
     /// The Fonts page: a font's sheet, a character of it and a line in it.
@@ -121,7 +125,7 @@ pub enum Context {
 
 impl Context {
     /// The cheat sheet's order.
-    pub const ALL: [Context; 53] = [
+    pub const ALL: [Context; 55] = [
         Context::Global,
         Context::Home,
         Context::Guide,
@@ -166,6 +170,8 @@ impl Context {
         Context::Voice,
         Context::Clip,
         Context::Lips,
+        Context::ShortFilm,
+        Context::ShortFilmCameras,
         Context::Picture,
         Context::Fonts,
         Context::Controls,
@@ -218,6 +224,8 @@ impl Context {
             | Context::Voice
             | Context::Clip
             | Context::Lips
+            | Context::ShortFilm
+            | Context::ShortFilmCameras
             | Context::Picture
             | Context::Fonts
             | Context::Controls
@@ -297,6 +305,8 @@ impl Context {
             Context::Voice => "voice",
             Context::Clip => "clip",
             Context::Lips => "lips",
+            Context::ShortFilm => "short-film",
+            Context::ShortFilmCameras => "short-film-cameras",
             Context::Picture => "picture",
             Context::Fonts => "fonts",
             Context::Controls => "controls",
@@ -356,6 +366,8 @@ impl Context {
             Context::Voice => "Voice",
             Context::Clip => "Clip",
             Context::Lips => "Lips",
+            Context::ShortFilm => "Short film",
+            Context::ShortFilmCameras => "Short film's cameras",
             Context::Picture => "Picture",
             Context::Fonts => "Fonts",
             Context::Controls => "Cursors and buttons",
@@ -1422,6 +1434,27 @@ pub const TABLE: &[Shortcut] = &[
     panel(key("F"), X::Lips, "Show all of it"),
     panel(key("Delete"), X::Lips, "Take away the keys picked"),
     panel(key("Escape"), X::Lips, "Let go of the keys, the shape, then the word"),
+    panel(key("1"), X::ShortFilm, "Act out what he does, or the first way to start"),
+    panel(key("2"), X::ShortFilm, "Give him an animation, or the second way to start"),
+    panel(key("3"), X::ShortFilm, "Pose him by hand, or the third way to start"),
+    panel(key("4"), X::ShortFilm, "Have him walk to a mark, or start with nothing"),
+    over(panel(key("Space"), X::ShortFilm, "Play the film, or stop")),
+    panel(key("Home"), X::ShortFilm, "To the start of the film"),
+    panel(key("End"), X::ShortFilm, "To the end of the film"),
+    panel(key("Delete"), X::ShortFilm, "Take what is picked out of the film"),
+    panel(key("Escape"), X::ShortFilm, "Stop the recording, the walk or the video"),
+    panel(key("1"), X::ShortFilmCameras, "Add a wide shot"),
+    panel(key("2"), X::ShortFilmCameras, "Add a shot of both of them"),
+    panel(key("3"), X::ShortFilmCameras, "Add a shot over the first one's shoulder"),
+    panel(key("4"), X::ShortFilmCameras, "Add a shot over the other's shoulder"),
+    panel(key("5"), X::ShortFilmCameras, "Add a close up"),
+    panel(key("6"), X::ShortFilmCameras, "Add a shot that pushes in"),
+    panel(key("7"), X::ShortFilmCameras, "Add a shot from below"),
+    panel(key("8"), X::ShortFilmCameras, "Add a shot that follows"),
+    over(panel(key("Space"), X::ShortFilmCameras, "Play the film, or stop")),
+    panel(key("Home"), X::ShortFilmCameras, "To the start of the film"),
+    panel(key("End"), X::ShortFilmCameras, "To the end of the film"),
+    panel(key("Delete"), X::ShortFilmCameras, "Take what is picked out of the film"),
     // A picture (`ui::screens::picture`).
     panel(key("Tab"), X::Picture, "Upscale: focus a divider, queue item or pack control"),
     panel(key("Left"), X::Picture, "Upscale: move the sample or divider left"),

@@ -38,7 +38,7 @@ pub fn of(frame: &Frame, size: [u32; 2], bones: &dyn Fn(&str, f64) -> Option<Vec
         });
         let hand = |h: Hand| if h == Hand::Left { stage::Hand::Left } else { stage::Hand::Right };
         stage::Person {
-            id: p.id as stage::Id,
+            id: p.id,
             map: p.map.clone().unwrap_or_default(),
             object: p.model.clone(),
             variant: p.variant.clone(),
@@ -60,7 +60,7 @@ pub fn of(frame: &Frame, size: [u32; 2], bones: &dyn Fn(&str, f64) -> Option<Vec
         }
     });
     let props = frame.props.iter().map(|p| stage::Prop {
-        id: p.id as stage::Id,
+        id: p.id,
         map: p.map.clone().unwrap_or_default(),
         object: p.model.clone(),
         variant: p.variant.clone(),
@@ -70,7 +70,7 @@ pub fn of(frame: &Frame, size: [u32; 2], bones: &dyn Fn(&str, f64) -> Option<Vec
         ..stage::Prop::default()
     });
     let lights = frame.lights.iter().map(|l| stage::Light {
-        id: l.id as stage::Id,
+        id: l.id,
         at: small(l.position),
         kind: stage::LightKind::Spot { toward: MIDDLE, wide: CONE },
         colour: small(l.colour),

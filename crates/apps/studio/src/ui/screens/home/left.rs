@@ -65,10 +65,11 @@ impl Way {
     }
 }
 
-const MAKE: [Way; 9] = [
+const MAKE: [Way; 10] = [
     way("home-new-level", Icon::Level, "Level", Goes::Run("new-map"), "").disc(),
     way("home-new-building", Icon::Building, "Building", Goes::Run("building-tool"), "").disc(),
     way("home-new-cinematic", Icon::Film, "Cinematic", Goes::Run("new-cinematic"), "").disc(),
+    way("home-new-short-film", Icon::Film, "Short film", Goes::Run("new-short-film"), "").disc(),
     way("home-new-sound", Icon::Sound, "Sound", Goes::Run("new-sound"), ""),
     way("home-new-voice", Icon::Mic, "Voice line", Goes::Voice, "Opens the voice to type the line in"),
     way("home-new-picture", Icon::Picture, "Picture", Goes::Run("new-asset"), ""),
