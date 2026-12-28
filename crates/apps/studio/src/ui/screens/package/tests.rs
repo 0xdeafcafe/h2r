@@ -141,6 +141,67 @@ fn another_package_and_its_history_are_a_press_away() {
 }
 
 #[test]
+fn a_package_starts_its_own_repository_from_about() {
+    page("package-repository", |h, app| {
+        let root = app.data_root().join(::workspace::PACKAGES_DIR).join("mine");
+        press(h, app, "##package-keep-in-git", Button::Left);
+        assert!(h.scene.find("win:###package-repository").is_ok());
+        press(h, app, "##versions-start", Button::Left);
+        assert_eq!(app.history.root, Some(root.canonicalize().unwrap()));
+        assert!(root.join(".git").is_dir());
+        assert_eq!(app.front_page(), Page::Doc(Doc::Package));
+        assert!(h.scene.find("##versions-stage-all").is_ok());
+    });
+}
+
+#[test]
+fn a_box_puts_the_two_package_files_in_the_next_commit_and_takes_them_out() {
+    use crate::api::history_command;
+    use std::process::Command;
+
+    page("package-repository-box", |h, app| {
+        let root = app.data_root().join(::workspace::PACKAGES_DIR).join("mine");
+        press(h, app, "##package-keep-in-git", Button::Left);
+        press(h, app, "##versions-start", Button::Left);
+        for (name, value) in [("user.name", "Test Author"), ("user.email", "test@example.com")] {
+            assert!(Command::new("git").current_dir(&root).args(["config", name, value]).status().unwrap().success());
+        }
+        history_command(app, m::HISTORY_STAGE, json!({}));
+        history_command(app, m::HISTORY_COMMIT, json!({"message": "Start"}));
+        std::fs::write(root.join("new.yaml"), "a: 1\n").unwrap();
+        std::fs::write(root.join("notes.yaml"), "b: 2\n").unwrap();
+        history_command(app, m::HISTORY_STATUS, json!({}));
+        frames(h, app, 3);
+
+        let sides = |app: &App| {
+            let status = app.history.status.as_ref().unwrap();
+            let staged = status.entries.iter().filter(|e| e.staged.is_some()).count();
+            let working = status.entries.iter().filter(|e| e.unstaged.is_some()).count();
+            (staged, working)
+        };
+        let box_files = |h: &mut Headless, app: &mut App, side: &str| {
+            let first = h.scene.find(&format!("###versions-{side}-new.yaml")).unwrap().1;
+            let last = h.scene.find(&format!("###versions-{side}-notes.yaml")).unwrap().1;
+            for (at, down) in [(first, false), (first, true), (last, true), (last, false)] {
+                h.mouse(at, down);
+                frames(h, app, 2);
+            }
+        };
+        assert_eq!(sides(app), (0, 2));
+        box_files(h, app, "working");
+        key(h, app, Key::Escape);
+        assert!(h.scene.find("win:###package-repository").is_ok(), "Escape clears the box selection first");
+        assert_eq!(sides(app), (0, 2));
+        box_files(h, app, "working");
+        key(h, app, Key::S);
+        assert_eq!(sides(app), (2, 0));
+        box_files(h, app, "staged");
+        key(h, app, Key::S);
+        assert_eq!(sides(app), (0, 2));
+    });
+}
+
+#[test]
 fn the_page_has_its_tools_its_cards_and_its_panes() {
     page("package-parts", |h, app| {
         for part in [

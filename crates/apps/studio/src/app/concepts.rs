@@ -2,7 +2,7 @@
 //! (docs/apps/studio/concepts.md, "Flow 2", "The board", "Ownership and
 //! Accept"): the estimates and sets the socket's `concept.*` start and read
 //! (`api::concepts`), and the owner's Key, Pick, Keep, Accept and Settle,
-//! which only the window runs ([`ConceptAction`], the Review panel's board
+//! which only the window runs ([`ConceptAction`], History's board
 //! and its Accept on a `concept_set` item).
 //!
 //! | Step | What it does | Writes |
@@ -1651,7 +1651,7 @@ impl App {
     /// run settles itself and is refused here.
     pub fn concept_settle(&mut self, dispatch: &str, outcome: Outcome, owner: bool) -> Result<Value, RpcError> {
         if !owner {
-            let mut e = refused("only the owner settles a paid hold: Settle it on the set's board in the Review panel");
+            let mut e = refused("only the owner settles a paid hold: Settle it on the set's board in History");
             e.data = Some(json!({"error": "concept.owner_only", "dispatch": dispatch}));
             return Err(e);
         }

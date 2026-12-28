@@ -90,7 +90,7 @@ impl Pick {
             return None;
         }
         let page = (ui.content_region_avail()[1] / LINE) as usize;
-        let to = crate::ui::interact::list_step(ui, self.anchor.map(|_| self.end), count, page)?;
+        let to = crate::ui::interact::result_step(ui, self.anchor.map(|_| self.end), count, page)?;
         self.move_to(to, last, ui.io().key_shift());
         Some(to)
     }
@@ -111,7 +111,7 @@ impl Pick {
 }
 
 fn owns_keys(ui: &Ui, focused: bool) -> bool {
-    focused && !crate::ui::interact::text_active(ui) && !ui.is_popup_open_with_flags("", PopupQueryFlags::ANY_POPUP)
+    focused && !crate::ui::interact::text_active(ui) && !ui.is_popup_open_with_flags("", PopupQueryFlags::ANY_POPUP_ID)
 }
 
 fn command(ui: &Ui) -> bool {
@@ -122,23 +122,50 @@ fn command(ui: &Ui) -> bool {
 /// `count` lines in `size`, those in sight drawn by `draw`. `show` is
 /// brought to the middle; with none, a log that has `grown` keeps its end
 /// in sight while it was.
-pub(crate) fn list(ui: &Ui, id: &str, size: [f32; 2], count: usize, grown: bool, show: Option<usize>, mut draw: impl FnMut(usize)) {
+pub(crate) fn list(ui: &Ui, id: &str, size: [f32; 2], count: usize, grown: bool, show: Option<usize>, draw: impl FnMut(usize)) {
     scroll(ui, id, size, || {
-        let _mono = theme::push_code(ui);
-        let end = (show.is_none() && grown && ui.scroll_y() >= ui.scroll_max_y() - 1.0).then(|| count.checked_sub(1)).flatten();
-        let to = show.filter(|&n| n < count).or(end);
-        tight(ui, || {
-            let mut rows = ListClipper::new(count).items_height(LINE).begin(ui);
-            if let Some(n) = to {
-                rows.include_item_by_index(n);
-            }
-            for n in rows.iter() {
-                draw(n);
-                if to == Some(n) {
-                    ui.set_scroll_here_y(if show.is_some() { 0.5 } else { 1.0 });
-                }
-            }
+        draw_list(ui, count, grown, show, draw);
+    });
+}
+
+/// A selectable diff in a dialog. Its own scroll view takes the keys.
+pub(crate) fn diff<T: AsRef<str>>(
+    ui: &Ui, id: &str, row_id: &str, size: [f32; 2], all: &[T], pick: &mut Pick, ink: impl Fn(&str) -> [f32; 4],
+) {
+    scroll(ui, id, size, || {
+        let focused = ui.is_window_focused();
+        let had_pick = pick.range().is_some();
+        if pick.keys(ui, focused) {
+            let words = pick.of(all).unwrap_or(all).iter().map(AsRef::as_ref).collect::<Vec<_>>().join("\n");
+            crate::ui::interact::set_system_text(ui, &words);
+            crate::ui::toast::push("Copied");
+        }
+        if had_pick && pick.range().is_none() {
+            crate::ui::interact::consume_escape();
+        }
+        let reveal = pick.navigate(ui, focused, all.len());
+        draw_list(ui, all.len(), false, reveal, |n| {
+            let words = all[n].as_ref();
+            line(ui, row_id, n, pick, "", words, ink(words), false);
         });
+    });
+}
+
+fn draw_list(ui: &Ui, count: usize, grown: bool, show: Option<usize>, mut draw: impl FnMut(usize)) {
+    let _mono = theme::push_code(ui);
+    let end = (show.is_none() && grown && ui.scroll_y() >= ui.scroll_max_y() - 1.0).then(|| count.checked_sub(1)).flatten();
+    let to = show.filter(|&n| n < count).or(end);
+    tight(ui, || {
+        let mut rows = ListClipper::new(count).items_height(LINE).begin(ui);
+        if let Some(n) = to {
+            rows.include_item_by_index(n);
+        }
+        for n in rows.iter() {
+            draw(n);
+            if to == Some(n) {
+                ui.set_scroll_here_y(if show.is_some() { 0.5 } else { 1.0 });
+            }
+        }
     });
 }
 

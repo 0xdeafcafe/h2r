@@ -908,15 +908,13 @@ pub enum Drawer {
 }
 
 impl Drawer {
-    pub const ALL: [Drawer; 5] = [Drawer::Console, Drawer::Problems, Drawer::Jobs, Drawer::Patches, Drawer::Review];
+    pub const ALL: [Drawer; 3] = [Drawer::Console, Drawer::Problems, Drawer::Jobs];
 
     pub fn id(self) -> &'static str {
         match self {
             Drawer::Console => "console",
             Drawer::Problems => "problems",
             Drawer::Jobs => "jobs",
-            Drawer::Patches => "patches",
-            Drawer::Review => "review",
         }
     }
 
@@ -925,8 +923,6 @@ impl Drawer {
             Drawer::Console => "Console",
             Drawer::Problems => "Problems",
             Drawer::Jobs => "Output",
-            Drawer::Patches => "Changes",
-            Drawer::Review => "Review",
         }
     }
 

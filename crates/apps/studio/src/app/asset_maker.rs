@@ -1015,7 +1015,7 @@ impl App {
         Ok("The brush's bench sets Material by face role".into())
     }
 
-    /// File > New, **Material look from a concept**: the Review panel, on the
+    /// File > New, **Material look from a concept**: the History, on the
     /// newest concept board when there is one. What it says once open.
     pub fn make_open_concepts(&mut self) -> String {
         let newest = self
@@ -1025,13 +1025,12 @@ impl App {
             .rev()
             .find(|i| matches!(i.kind, super::review::Kind::ConceptSet))
             .map(|i| i.id);
-        self.reviews.focus = true;
         match newest {
             Some(id) => {
-                self.reviews.selected = Some(id);
-                "The concept board is in the Review panel: Key a painting, then the look is made from it".into()
+                let _ = self.review_open(id);
+                "The concept board is in History: Key a painting, then the look is made from it".into()
             }
-            None => "No concept board yet: an agent makes one (concept.generate), and it shows in the Review panel".into(),
+            None => "No concept board yet: an agent makes one (concept.generate), and it shows in History".into(),
         }
     }
 }

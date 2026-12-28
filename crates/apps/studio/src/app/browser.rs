@@ -889,7 +889,7 @@ pub struct App {
     /// The package saves go to, as read last.
     edit_target_seen: working_package::Seen,
     pub(crate) patch_state: patch_store::PatchState,
-    /// What the Changes page shows and has picked.
+    /// What the package page shows and has picked.
     pub(crate) changes_page: changes_view::ChangesPage,
     /// Everything that was done, and what the History page shows of it.
     pub past: past::Past,

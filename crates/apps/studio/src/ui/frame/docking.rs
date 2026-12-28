@@ -47,7 +47,7 @@ pub(super) fn available(app: &App, panel: Panel) -> bool {
     match panel {
         Panel::World => (map_is_visible(app) || app.loaded_halo1().is_some()) && !home_parked(app),
         // Panes the shell places.
-        Panel::Library | Panel::Console | Panel::Problems | Panel::Jobs | Panel::Patches | Panel::Review => false,
+        Panel::Library | Panel::Console | Panel::Problems | Panel::Jobs => false,
         Panel::Bench => !level_panel::tools_front(app),
         _ => app.level_tab().is_some(),
     }
