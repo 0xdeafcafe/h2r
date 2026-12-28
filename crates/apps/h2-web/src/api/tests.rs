@@ -210,7 +210,7 @@ fn bad_values_and_structural_fields_are_refused() {
     // The scenario belongs to a tool the web editor does not have; the
     // globals have no layout in this registry.
     let scenario = "scnr:invented\\scenarios\\tiny";
-    assert!(refused(&mut doc, method::TAG_DATA, json!({ "tag": scenario })).contains("Scenario tool"));
+    assert!(refused(&mut doc, method::TAG_DATA, json!({ "tag": scenario })).contains("changed in World"));
     assert!(refused(&mut doc, method::TAG_DATA, json!({ "tag": "matg:globals\\globals" })).contains("no layout"));
     assert!(!doc.can_undo());
 }
