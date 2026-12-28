@@ -60,6 +60,7 @@ use super::art_reads::Got;
 use super::map_pack::Picture;
 use super::model_view::{self, Orbit, raster::Canvas};
 use super::object_picture::Stood;
+use super::shader_users::comes;
 use super::tag_browse::AnyMap;
 use crate::app::in_hands::seen::{self, Bases, Way};
 
@@ -239,9 +240,10 @@ pub struct Graph {
     pub levels: Vec<(TagId, Vec<TagId>)>,
 }
 
-/// The users of `bitmap` in `graph`, objects first (those of the open
-/// scenario before the rest, each by path), then the render models no
-/// object draws, then the level's surfaces, one for each shader in a BSP.
+/// The users of `bitmap` in `graph`, objects first (as [`comes`] has them,
+/// then those of the open level before the rest, each by path), then the
+/// render models no object draws, then the level's surfaces, one for each
+/// shader in a BSP.
 pub fn users_of(bitmap: TagId, graph: &Graph) -> Vec<User> {
     let shaders: HashSet<TagId> = graph
         .shaders
@@ -283,8 +285,9 @@ pub fn users_of(bitmap: TagId, graph: &Graph) -> Vec<User> {
         .filter_map(|&(o, m)| row(o, m))
         .collect();
     objects.sort_by(|a, b| {
-        b.in_scenario
-            .cmp(&a.in_scenario)
+        comes(a.group)
+            .cmp(&comes(b.group))
+            .then_with(|| b.in_scenario.cmp(&a.in_scenario))
             .then_with(|| a.name.cmp(&b.name))
             .then(a.group.0.cmp(&b.group.0))
     });

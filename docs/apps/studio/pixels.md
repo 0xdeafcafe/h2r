@@ -77,7 +77,7 @@ bitm ──named by──▶ shad ──material of──▶ mode ──drawn by
 | users | every object (`obje` and its children) whose model draws one of those render models; a render model no object draws (a first-person model) is a user of its own |
 | surfaces | every BSP of the scenario with a material whose shader is one of those (`native_view::surface::shaders`), one user for each such shader |
 
-`App::bitmap_users` reads the chain once per map and bitmap, `users_of` orders it (objects in a palette of the open scenario first, then the other objects, each by path, then the lone render models, then the level's surfaces). `bitmap.preview` names the first 64.
+`App::bitmap_users` reads the chain once per map and bitmap, `users_of` orders it (vehicles, characters, weapons and equipment first, then other things, then projectiles; of each the open level's own first, then by path; then the lone render models, then the level's surfaces). `bitmap.preview` names the first 64.
 
 | Subject | Drawn |
 |---|---|
@@ -94,7 +94,7 @@ Which subject shows (`bitmap_preview::choose`):
 | 1 | the pick by hand this visit, while it still draws the bitmap |
 | 2 | the user the bitmap was opened from: the frame chain's links before the bitmap, nearest first, naming the object itself, its render model or one of its shaders (`App::bitmap_preview_from`; `bitmap.preview {from}` stands in for it) |
 | 3 | the window's last pick for this bitmap |
-| 4 | the first user (the open scenario's first) |
+| 4 | the first user: the Warthog before its bumper |
 | 5 | the plane |
 
 A chain only counts while the link in front is the bitmap. The tooltip on the subject's button and the API's `why` say which rule chose it.
