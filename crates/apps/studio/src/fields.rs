@@ -1221,7 +1221,7 @@ impl Cx<'_, '_> {
                 let number = over.to_le_bytes()[..n].to_vec();
                 self.st.keep = Some(Keep { tag: self.tag, address: r.address, from: i * n, number, words: sheet::grouped(over) });
             }
-            refused = refused.or(got.refused);
+            refused = refused.take().or(got.refused);
             seal |= ui.is_item_deactivated_after_edit() || crate::ui::kit::number::number_settled();
             self.remember_value_item();
         });
@@ -1358,7 +1358,7 @@ impl Cx<'_, '_> {
                     out[4 * i..4 * i + 4].copy_from_slice(&stored.to_le_bytes());
                     self.write(a, out, &f.name);
                 }
-                refused = refused.or(sheet::checked(ui, verdict));
+                refused = refused.take().or(sheet::checked(ui, verdict));
                 self.after();
                 self.part(r, i, cell.corners().0, cell.width());
                 self.remember_value_item();
