@@ -315,7 +315,7 @@ pub fn snapshot(gpu: &Gpu, app: &mut App, p: &P) -> Reply {
     // other is drawn offscreen (`source: studio`).
     let own_camera = p.has("camera") || p.opt_str("projection")?.is_some_and(|s| s != "perspective");
     if !own_camera
-        && !app.pairing.level_view.is_seen()
+        && !app.pairing.level_view.has_world()
         && app.world_shown().source == crate::app::world::Source::Game
         && app.pairing.picture.as_ref().is_some_and(|pic| pic.frame().is_some())
     {

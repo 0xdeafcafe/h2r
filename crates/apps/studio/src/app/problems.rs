@@ -40,6 +40,9 @@ use crate::api::checks::{CHECKS, ContentCheck, Finding, Severity};
 pub const SOURCES: [&str; 8] =
     [super::game_says::AREA, "check", "ui", "hud", "package", "build", "ground", super::xbox::AREA];
 const WEAPON_PICTURE_AREA: &str = "hud.weapon-picture";
+/// The area of the row that says the World's own picture stopped
+/// (`play::level_view`).
+pub(crate) const DRAWING: &str = "level.picture";
 
 /// The source a check's findings belong to: the content checks' areas
 /// `ui` and `hud` are their own sources, `models` and `sounds` are `check`.
@@ -208,6 +211,8 @@ pub struct Problems {
     pub(crate) seen: std::collections::HashMap<String, Seen>,
     /// A check waits for the walkable floor to be read.
     pub(crate) floor: bool,
+    /// That the World's own picture stopped (`play::level_view`).
+    pub(crate) drawing: Option<&'static str>,
 }
 
 impl Problems {
@@ -244,7 +249,7 @@ impl Problems {
     }
 
     /// The rows of `area` in place of the ones it had.
-    pub(super) fn replace_rows(&mut self, area: &str, rows: Vec<Problem>) {
+    pub(crate) fn replace_rows(&mut self, area: &str, rows: Vec<Problem>) {
         self.rows.retain(|p| p.area != area);
         self.rows.extend(rows);
         self.sort();
@@ -465,6 +470,26 @@ fn script_rows(app: &mut App) -> Vec<Problem> {
         .collect()
 }
 
+impl App {
+    /// The World's own picture stopped being drawn.
+    pub(crate) fn level_drawing_rows(&self) -> Vec<Problem> {
+        let row = |message: &str| Problem {
+            source: "check",
+            area: DRAWING.to_owned(),
+            code: format!("{DRAWING}.stopped"),
+            severity: Severity::Warning,
+            message: message.to_owned(),
+            target: self.session.map_name().unwrap_or("The level").to_owned(),
+            path: None,
+            asset: None,
+            tool: None,
+            field: None,
+            at: None,
+        };
+        self.problems.drawing.map(row).into_iter().collect()
+    }
+}
+
 /// Read the problems of `source` (every one when `None`) over `checks`: the
 /// registered content checks, and the packages under `<data>/packages/`.
 /// A check that cannot run is under `skipped`, not a row.
@@ -524,6 +549,7 @@ pub fn gather(app: &mut App, source: Option<&str>, checks: &[ContentCheck]) -> P
     if wanted("check") {
         // What the pictures of the map's objects lack, as they last told it.
         out.rows.extend(app.picture_rows());
+        out.rows.extend(app.level_drawing_rows());
     }
     if wanted(super::game_says::AREA) {
         let rows = app.game_says_rows();

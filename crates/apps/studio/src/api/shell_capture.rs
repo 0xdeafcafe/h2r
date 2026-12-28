@@ -305,8 +305,15 @@ pub(super) fn call(
     let _turn = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
     let started = Instant::now();
     let none = |why: String| err(code::NO_GPU, format!("no renderer here: {why}"));
-    let made = gpu.get_or_insert_with(|| Gpu::new().map_err(|e| format!("{e:#}")));
-    let ctx = made.as_ref().map(|gpu| gpu.ctx.clone()).map_err(|why| none(why.clone()))?;
+    // On the device the level is drawn on already: its picture is a texture
+    // of that one, and another would have it read and drawn afresh.
+    let ctx = match app.pairing.level_view.device() {
+        Some(ctx) => ctx.clone(),
+        None => {
+            let made = gpu.get_or_insert_with(|| Gpu::new().map_err(|e| format!("{e:#}")));
+            made.as_ref().map(|gpu| gpu.ctx.clone()).map_err(|why| none(why.clone()))?
+        }
+    };
     let mut h = Headless::on(ctx, size, scale).map_err(|e| none(format!("{e:#}")))?;
     if let Some(pose) = &pose {
         h.studio.prepare_dialog_capture(app, pose).map_err(|why| err(code::REFUSED, why))?;

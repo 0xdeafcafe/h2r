@@ -874,7 +874,7 @@ pub struct LevelView {
     /// Why the last one ended on its own, since [`Self::restart`].
     last_end: Option<String>,
     /// The World shows this picture, not the game's.
-    seen: bool,
+    has_world: bool,
     /// `view.compare_renderers`.
     pub(crate) compare: Comparison,
     lenses: Option<Lenses>,
@@ -907,7 +907,7 @@ impl Default for LevelView {
             asked: None,
             hidden: None,
             last_end: None,
-            seen: false,
+            has_world: false,
             compare: Comparison::default(),
             lenses: None,
             turned: None,
@@ -946,8 +946,8 @@ impl LevelView {
 
     /// The World shows this picture, or waits for it, and not the running
     /// game's.
-    pub fn is_seen(&self) -> bool {
-        self.seen
+    pub fn has_world(&self) -> bool {
+        self.has_world
     }
 
     /// How long drawing the last frame held the window.
@@ -955,10 +955,16 @@ impl LevelView {
         Some(self.own()?.took()?.as_secs_f64() * 1000.0)
     }
 
-    /// Why the level is drawn again from the start, or not at all: for
-    /// Problems, until another level opens or it is asked for again.
-    pub fn trouble(&self) -> Option<&str> {
-        self.last_end.as_deref()
+    /// That the level is drawn again from the start, or not at all: for
+    /// Problems, until another level opens or it is asked for again. The log
+    /// has why.
+    fn trouble(&self) -> Option<&'static str> {
+        self.last_end.as_ref()?;
+        Some(if self.gave_up.is_some() {
+            "Drawing the level kept stopping, so it is left alone. Open the level again to have it drawn"
+        } else {
+            "Drawing the level stopped, and was started again from the beginning"
+        })
     }
 
     /// Draws the level for a pane of `size` pixels from `camera`, in the
@@ -1212,7 +1218,7 @@ impl LevelView {
 
     /// [`Self::run_lacks`] while the World shows this picture.
     pub fn run_undrawn(&self) -> Option<&[u32]> {
-        let (world, _) = self.asked.filter(|_| self.seen)?;
+        let (world, _) = self.asked.filter(|_| self.has_world)?;
         self.run_lacks(world)
     }
 
@@ -1384,6 +1390,7 @@ impl LevelView {
         let world = app.session.world_rev();
         if self.asked.is_none_or(|(on, _)| on != world) {
             self.asked = Some((world, now));
+            self.last_end = None;
         }
         if self.gave_up.as_ref().is_some_and(|(on, _)| *on != world) {
             (self.gave_up, self.ends, self.due, self.last_end) = (None, 0, None, None);
@@ -1605,12 +1612,18 @@ impl Play {
         view.step(app, self.world_size, now);
         // The running game has the creatures of its own copy.
         let by_game = self.picture_shown(app) && self.game_has_the_world(app);
-        view.seen = !by_game;
+        view.has_world = !by_game;
         app.creatures.drawn = !by_game && view.shows(app.session.world_rev());
         // Where the game draws the World, the plants are as its last build
         // had them.
         app.place_tools.plants_drawn = if by_game { BTreeSet::new() } else { view.plants_drawn(app.session.world_rev()) };
+        let trouble = view.trouble();
         app.pairing.level_view = view;
+        if app.problems.drawing != trouble {
+            app.problems.drawing = trouble;
+            let rows = app.level_drawing_rows();
+            app.problems.replace_rows(crate::app::problems::DRAWING, rows);
+        }
         if app.bsp_atlas().is_some() {
             app.refresh_bsp_pictures();
         } else {
@@ -1804,6 +1817,9 @@ fn set_background(_: u32, _: bool) -> bool {
     false
 }
 
+#[cfg(test)]
+#[path = "level_view/own_tests.rs"]
+mod own_tests;
 #[cfg(test)]
 #[path = "level_view/tests.rs"]
 pub(super) mod tests;

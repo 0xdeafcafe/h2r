@@ -264,7 +264,7 @@ fn status(app: &mut App) -> Value {
     );
     out["world"]["busy"] = app.pairing.busy.as_ref().map_or(Value::Null, crate::play::recovery::Busy::json);
     let view = &app.pairing.level_view;
-    let game = !view.is_seen();
+    let game = !view.has_world();
     out["world"]["drawn_by"] = json!(if game { "game" } else { "ick" });
     // ick draws each frame from the camera it shows it with. The game's is as
     // old as what it was last sent: input_to_frame_ms.
