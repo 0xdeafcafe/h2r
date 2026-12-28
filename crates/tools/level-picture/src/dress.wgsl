@@ -117,13 +117,13 @@ fn mirrored_at(back: vec3<f32>, body: vec3<f32>) -> vec3<f32> {
 
 @fragment
 fn fs_water(in: Water) -> @location(0) vec4<f32> {
-    let from = in.place - view.eye.xyz;
-    let to = normalize(from);
+    let ray = in.place - view.eye.xyz;
+    let to = normalize(ray);
     let p = in.place.xy;
     // The bed is what the picture has behind the water. With nothing there
     // it is as deep as the document says.
     let scene = textureLoad(behind, vec2<i32>(in.at.xy), 0);
-    let bed = view.eye.xyz + from * (scene * view.eye.w / max(in.far, 0.001));
+    let bed = view.eye.xyz + ray * (scene * view.eye.w / max(in.far, 0.001));
     let open = scene > 0.9999;
     let above = view.eye.z >= in.place.z;
     let deep = max(select(in.place.z - bed.z, in.wet.x, open), 0.0);
@@ -140,7 +140,7 @@ fn fs_water(in: Water) -> @location(0) vec4<f32> {
 
     if !above {
         // From under it, the water between the eye and its top is what hides.
-        let hidden = 1.0 - exp(-3.0 * length(from) / in.body.w);
+        let hidden = 1.0 - exp(-3.0 * length(ray) / in.body.w);
         let glint = 0.35 * clamp(length(tilt) * 2.0, 0.0, 1.0);
         let shown = pow(clamp(in.body.rgb * (1.0 + glint), vec3<f32>(0.0), vec3<f32>(1.0)), vec3<f32>(1.0 / 2.2));
         return vec4<f32>(shown, clamp(max(hidden, 0.25 + glint), 0.0, 1.0));
