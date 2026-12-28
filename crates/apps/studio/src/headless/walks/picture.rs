@@ -5,7 +5,7 @@ use std::sync::Arc;
 use anyhow::{Context, Result, ensure};
 
 use super::{SIZE, Walk};
-use crate::{headless::write_png, layout_check, probe, ui::controls};
+use crate::{headless::write_png, layout_check, probe, ui::kit::{audit, overlay}};
 
 pub(super) type Rect = [f32; 4]; // left, top, right, bottom in window points
 
@@ -33,8 +33,8 @@ impl Walk<'_> {
         found.extend(layout_check::check_text(items, |t| widths.get(t).copied()));
         self.faults.extend(found.iter().map(layout_check::Finding::line));
         let world = h.scene.find("win:screen-world").ok().map(|(r, _)| r);
-        self.faults.extend(controls::check_overlay(&h.overlay, world));
-        self.faults.extend(controls::check_id_conflicts(&std::mem::take(&mut h.id_conflicts)));
+        self.faults.extend(overlay::check_overlay(&h.overlay, world));
+        self.faults.extend(audit::check_id_conflicts(&std::mem::take(&mut h.id_conflicts)));
         if let Err(e) = built {
             self.faults.push(format!("{e:#}"));
         }
