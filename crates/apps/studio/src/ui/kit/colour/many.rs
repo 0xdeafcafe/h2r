@@ -305,6 +305,16 @@ pub(crate) fn show(what: Shows) {
     SHOWS.set(what);
 }
 
+/// Replace the level-wide adjustment, as the controls in Change many do.
+pub(crate) fn adjust(shift: Shift) {
+    OPEN.with(|open| {
+        if let Some(open) = open.borrow_mut().as_mut() {
+            open.take_up(shift);
+            open.say();
+        }
+    });
+}
+
 /// What was told since the last call.
 pub(crate) fn told() -> Vec<Told> {
     TOLD.with(|t| std::mem::take(&mut *t.borrow_mut()))

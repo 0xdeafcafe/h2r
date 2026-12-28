@@ -162,6 +162,29 @@ fn the_method_is_listed() {
     assert_eq!(row["status"], "ready");
 }
 
+#[test]
+fn together_sets_the_split_without_keeping_the_adjustment() {
+    use crate::ui::kit::colour::many::{self, Shows};
+
+    let t = Temp::new("together");
+    let (mut app, mut api) = open(&t);
+    let before = app.tags.undo_len();
+    let v = call(&mut api, &mut app, "colour.together", json!({
+        "shows": "both", "brightness": -0.14,
+    }));
+    assert_eq!(v["shows"], "both");
+    assert!(app.level_colours_open());
+    assert_eq!(many::shows(), Shows::Both);
+    let invalid = api.call(&mut app, "colour.together", json!({
+        "shows": "now", "brightness": 2.0,
+    }));
+    assert_eq!(code_of(invalid), code::INVALID_PARAMS);
+    assert_eq!(many::shows(), Shows::Both);
+    assert_eq!(app.tags.undo_len(), before);
+    many::close();
+    many::told();
+}
+
 /// `tag.colours` gives every colour row, in the panel's order, the list's
 /// elements included, with form, source, hex, channels and intensity.
 #[test]

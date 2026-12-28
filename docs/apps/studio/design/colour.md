@@ -213,6 +213,7 @@ page it is one window.
 | `colour.read_game` | Reads the disc for the game's sets |
 | `colour.found {tag?}` | The colours of a tag, or of the level, numbered |
 | `colour.shift {tag?, which?, hue?, richness?, brightness?, warmth?, strength?, recipe?}` | Changes many together, one step of Undo |
+| `colour.together {shows, hue?, richness?, brightness?, warmth?, strength?, recipe?}` | Opens Colours and Change many for the level. `shows` is `before`, `now` or `both`. Optional adjustment fields preview a shift in the same units as `colour.shift`. With no adjustment fields, the pending shift stays. Answers `shows`, `changed` and `total`. Keep in Studio saves the changes as one undo step |
 | `colour.pictures` | The level's pictures: what each is of, how much it covers, which other levels have it, its recipe, and why not |
 
 One colour of a tag is `tag.set`, one of the level's sky or water is
