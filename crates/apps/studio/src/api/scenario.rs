@@ -455,7 +455,18 @@ pub fn volume(app: &mut App, method: &str, p: &P) -> Reply {
                     format!("no trigger volume {i} (the map has {count})"),
                 ));
             }
+            let face = p.opt_usize("face")?;
+            if let Some(side) = face {
+                let Some(i) = index.filter(|_| side < 6) else {
+                    return Err(err(code::INVALID_PARAMS, "face needs a volume index and a side from 0 to 5"));
+                };
+                let trigger = &open(app)?.volumes.triggers[i];
+                if !trigger.in_world() || trigger.frame.axes().is_none() {
+                    return Err(err(code::REFUSED, "This volume has no fixed box in the level"));
+                }
+            }
             perform(app, Action::SelectVolume(index))?;
+            app.world.picked_face = index.zip(face).map(|(i, side)| (app.session.world_rev(), i, side));
             if index.is_some() && p.bool("focus")? {
                 perform(app, Action::FocusSelected)?;
             }

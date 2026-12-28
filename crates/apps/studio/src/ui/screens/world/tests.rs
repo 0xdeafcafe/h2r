@@ -910,6 +910,31 @@ fn several_say_where_they_differ_and_a_typed_value_goes_to_them_all() {
 }
 
 #[test]
+fn the_named_trigger_jumps_to_the_event_that_uses_it() {
+    use crate::app::events::EventAction;
+    use ::rules::events::{Action as Does, Audience, Event, Trigger, Who};
+    world("world-volume-event", |h, app| {
+        let map = app.data_root().join("yard.map");
+        std::fs::create_dir_all(app.data_root()).unwrap();
+        std::fs::write(&map, scenario_edit::fixture::fixture_with_named_volumes()).unwrap();
+        app.dispatch(Action::OpenSource(map));
+        frames(h, app, 4);
+        app.event_apply(EventAction::Start).unwrap();
+        let event = Event::new("arrival", Trigger::Enters { area: "yard".into(), who: Who::Players },
+            vec![Does::Message { to: Audience::All, text: "Welcome".into() }]);
+        app.event_apply(EventAction::Add { name: None, event: Some(Box::new(event)) }).unwrap();
+        app.event_apply(EventAction::Select(None)).unwrap();
+        let index = app.session.volumes().unwrap().triggers.iter().position(|v| v.name.as_deref() == Some("yard")).unwrap();
+        app.dispatch(Action::SelectVolume(Some(index)));
+        frames(h, app, 3);
+        press(h, app, &format!("{PROPERTIES}>###volume-event-0"));
+        assert_eq!(app.events.selected, Some(0));
+        assert_eq!(app.world_tool(), WorldTool::Event);
+        assert!(h.scene.find("pane-world-event>###event-area").is_ok());
+    });
+}
+
+#[test]
 fn a_volume_is_worked_on_in_the_same_pane() {
     world("world-volume", |h, app| {
         let map = app.data_root().join("volumes.map");
@@ -928,6 +953,15 @@ fn a_volume_is_worked_on_in_the_same_pane() {
         type_in(h, app, "##volume-size-2", "3");
         let now = size(app);
         assert!((now[2] - 3.0).abs() < 1e-3 && (now[0] - was[0]).abs() < 1e-3, "{now:?}");
+        press(h, app, &format!("{PROPERTIES}>###volume-edit-faces"));
+        type_in(h, app, "##volume-distance", "0.5");
+        press(h, app, &format!("{PROPERTIES}>###volume-move-face"));
+        let after = size(app);
+        assert!((after.iter().sum::<f32>() - now.iter().sum::<f32>() - 0.5).abs() < 1e-3);
+        app.dispatch(Action::Undo);
+        frames(h, app, 3);
+        assert_eq!(size(app), now);
+        assert!(h.scene.find(&format!("{PROPERTIES}>###volume-keep-opposite")).is_ok());
     });
 }
 

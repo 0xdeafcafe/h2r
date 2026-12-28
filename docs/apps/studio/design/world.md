@@ -149,6 +149,22 @@ types have it, and its state in the running game with **Put it back**. Many
 picked at once show the values they share; the rest say "differ" and a typed
 value goes to all. A trigger volume has its box and what uses it.
 
+**Faces** puts a square at each face centre. Drag one or choose a side,
+enter a signed distance and press **Move face**. Positive goes outwards.
+**Keep opposite** holds the far side still. Untick it to grow or shrink
+both sides equally. Each length stops at 0.01 units. **Isolate** hides other
+trigger outlines. With Volume in hand, `volume.select {"index":0,"focus":true,"face":1}`
+picks the front face. Sides 0 to 5 are back, front, right, left, bottom and top.
+
+**Used by** opens the matching trigger, condition or action in the open
+events script. Kill and structure links use volume indices. A sound action
+can use a named area as its source. **Sound** opens placed sound scenery,
+whose reach is a sphere or a vertical cylinder. **Fog** opens the mist
+document. Neither shape is stored on the trigger. Background sound, reverb
+and atmospheric fog belong to structure clusters. Planar fog uses planes
+and the level's fog palette. See `scnr.txt`, `sbsp.txt` and `fog_.txt` in
+`crates/formats/tag-defs-data/defs/`.
+
 A piece of the level itself is picked only while the **Structure** is what is
 worked on (its row in the Level pane): what it is, its material as a tag field,
 how often it stands, and **Go to it** and **Edit its shape**. A light, a decal or

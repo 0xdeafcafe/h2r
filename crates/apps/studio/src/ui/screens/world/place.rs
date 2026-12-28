@@ -416,15 +416,27 @@ impl Hand for Volume {
     }
 
     fn status(&self, _app: &App) -> Status {
-        Status { hint: "Drag on the ground to draw a box. Esc puts the tool away.".to_owned(), cells: Vec::new() }
+        Status { hint: "Drag on the ground to draw a box. Choose Faces to resize it.".to_owned(), cells: Vec::new() }
     }
 
     fn put_away(&mut self, cx: &mut Cx<'_, '_>) {
+        cx.studio.viewport.volume_faces = false;
+        cx.studio.viewport.volume_isolate = false;
         cx.studio.viewport.disarm();
     }
 
     fn frame(&mut self, cx: &mut Cx<'_, '_>) {
         let view = &mut cx.studio.viewport;
+        if let Some((world, index, face)) = cx.app.world.picked_face.take()
+            && world == cx.app.session.world_rev() && cx.app.session.selected_volume() == Some(index)
+        {
+            view.disarm();
+            view.volume_faces = true;
+            view.volume_face = face;
+        }
+        if view.volume_faces && cx.app.session.selected_volume().is_some() {
+            return;
+        }
         if view.modal.is_none() && !view.tool_armed() {
             view.arm_volume();
         }

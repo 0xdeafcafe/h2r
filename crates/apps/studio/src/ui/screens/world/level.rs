@@ -4,7 +4,9 @@
 
 use std::collections::BTreeSet;
 
+use ::rules::events::{Kind as EventKind, Resolver, Trigger};
 use dear_imgui_rs::{Key, MouseButton, Ui};
+use forge_doc::VolumeRow;
 use scenario_edit::encounters::Target as SquadTarget;
 use scenario_edit::layers::LayerId;
 use scenario_edit::volumes::VolumeKind;
@@ -13,6 +15,7 @@ use water_edit::LEVEL;
 
 use super::parts;
 use super::water;
+use crate::app::events::{EventsNow, Reading};
 #[cfg(feature = "native")]
 use crate::app::ground::GroundState;
 use crate::app::interact::{Payload, Target};
@@ -61,6 +64,36 @@ impl Named {
             }),
         }
     }
+}
+
+#[derive(Clone, Copy)]
+enum VolumeUse {
+    Kill,
+    Structure,
+    Event,
+    Ordinary,
+}
+
+const VOLUME_USES: [(VolumeUse, &str, &str, &str); 4] = [
+    (VolumeUse::Kill, "volumes-kill", "Kill volumes", "Volumes that kill on entry"),
+    (VolumeUse::Structure, "volumes-structure", "Structure changes", "Volumes that switch between structures"),
+    (VolumeUse::Event, "volumes-event", "Event triggers", "Volumes that start events on entry or exit"),
+    (VolumeUse::Ordinary, "volumes-ordinary", "Other triggers", "Trigger volumes without a listed use"),
+];
+
+fn event_volume_labels(now: &EventsNow) -> BTreeSet<String> {
+    if now.reading != Reading::Ready {
+        return BTreeSet::new();
+    }
+    let names = &now.level.names;
+    now.list.events.iter().filter_map(|event| {
+        let area = match &event.when {
+            Trigger::Enters { area, .. } | Trigger::Leaves { area, .. } => area,
+            _ => return None,
+        };
+        let thing = names.find(area)?;
+        (thing.kind == EventKind::Area && !names.is_flag(area)).then_some(thing.label)
+    }).collect()
 }
 
 /// The kinds of thing that are placed, in the tree's order.
@@ -180,7 +213,8 @@ pub(in crate::ui) struct Level {
 
 impl Default for Level {
     fn default() -> Self {
-        let open = [KINDS[0].0, KINDS[2].0, KINDS[3].0].map(|k| k.name().to_owned()).into();
+        let mut open: BTreeSet<String> = [KINDS[0].0, KINDS[2].0, KINDS[3].0].map(|k| k.name().to_owned()).into();
+        open.extend(VOLUME_USES.map(|(_, key, _, _)| key.to_owned()));
         Self { open, whole: BTreeSet::new(), seen: None, visible: Vec::new(), anchor: None, cursor: None,
             sweep: None, seen_volume: None, naming: None, named_world: 0, seen_structure: None, to: None, short: false, folds: true }
     }
@@ -245,6 +279,10 @@ impl Tree<'_> {
     /// its own rows follow, and what was done to it. Its eye is in
     /// `RowHit::trail`.
     fn group(&mut self, g: &Group<'_>) -> Option<(bool, RowHit)> {
+        self.group_at(g, 1)
+    }
+
+    fn group_at(&mut self, g: &Group<'_>, depth: usize) -> Option<(bool, RowHit)> {
         let left_out = if self.finding() { g.found == 0 } else { g.count + g.held == 0 && self.level.short };
         if left_out {
             return None;
@@ -258,7 +296,7 @@ impl Tree<'_> {
             (n, false) => crate::ui::kit::words::thousands(n),
             (n, true) => format!("{} of {}", g.found, crate::ui::kit::words::thousands(n)),
         };
-        let row = Row::new(g.key, g.words).icon(g.icon).note(&count).does(g.does).tree(1, some.then_some(open)).dim((!some && g.held == 0) || g.shown == Some(false));
+        let row = Row::new(g.key, g.words).icon(g.icon).note(&count).does(g.does).tree(depth, some.then_some(open)).dim((!some && g.held == 0) || g.shown == Some(false));
         let row = match g.shown.filter(|_| some) {
             Some(true) => row.trail_on_hover(Icon::Show, "Hide", "Leaves these out of the picture"),
             Some(false) => row.trail(Icon::Show, "Show again", "Puts these back in the picture"),
@@ -529,11 +567,43 @@ impl Tree<'_> {
         }
     }
 
-    fn volumes(&mut self, app: &App, actions: &mut Vec<Action>) {
+    fn volumes(&mut self, app: &App, actions: &mut Vec<Action>, event_areas: &BTreeSet<String>) {
         let ui = self.ui;
-        let Some(volumes) = app.session.volumes() else { return };
+        let (Some(volumes), Some(scenario)) = (app.session.volumes(), app.session.scenario()) else { return };
         let count = volumes.triggers.len();
-        let found: Vec<usize> = (0..count).filter(|i| !self.finding() || outliner::matches(self.find, "Trigger volumes", &volumes.caption(*i), *i)).collect();
+        let mut by_use: [Vec<usize>; VOLUME_USES.len()] = Default::default();
+        if self.finding() || self.level.open.contains("volumes") {
+            let block = scenario.volume_block(VolumeKind::Trigger);
+            let starts_event = |i, name| {
+                !event_areas.is_empty() && block.entry(i)
+                    .and_then(|entry| VolumeRow::of_entry(entry, name, i as u32).ok())
+                    .is_some_and(|row| event_areas.contains(&row.text))
+            };
+            for (i, volume) in volumes.triggers.iter().enumerate() {
+                // Keep one row per volume, with the same priority as its colour and picking.
+                let kind = match volumes.kinds(i).first() {
+                    Some(VolumeKind::Kill) => VolumeUse::Kill,
+                    Some(VolumeKind::BspSwitch) => VolumeUse::Structure,
+                    _ if starts_event(i, volume.name.as_deref()) => VolumeUse::Event,
+                    _ => VolumeUse::Ordinary,
+                };
+                by_use[kind as usize].push(i);
+            }
+        }
+        let groups = VOLUME_USES.map(|(kind, key, words, does)| {
+            let mut rows = std::mem::take(&mut by_use[kind as usize]);
+            let count = rows.len();
+            if self.finding() {
+                let category = format!("Trigger volumes {words}");
+                rows.retain(|&i| outliner::matches(self.find, &category, &volumes.caption(i), i));
+            }
+            (key, words, does, count, rows)
+        });
+        let found = if self.finding() {
+            groups.iter().map(|(_, _, _, _, rows)| rows.len()).sum()
+        } else {
+            count
+        };
         let shown = LayerId::VOLUMES.iter().any(|id| app.layers.visible(*id));
         let group = Group {
             key: "volumes",
@@ -541,7 +611,7 @@ impl Tree<'_> {
             words: "Trigger volumes",
             does: "Boxes that know when something is inside them",
             count,
-            found: found.len(),
+            found,
             none: "none",
             held: 0,
             shown: Some(shown),
@@ -557,29 +627,62 @@ impl Tree<'_> {
             return;
         }
         let picked = app.session.selected_volume();
-        for &i in self.few("volumes", &found) {
-            let id = format!("volume-{i}");
-            let named = Named::Volume(i);
-            if self.name_row(named, &id) {
+        let follow = picked.filter(|i| self.level.to.as_deref() == Some(format!("volume-{i}").as_str()));
+        let mut more = false;
+        for (key, words, does, count, rows) in groups {
+            if rows.is_empty() {
                 continue;
             }
-            let hit = Row::new(&id, &volumes.caption(i)).icon(Icon::Volume).tree(2, None).selected(picked == Some(i), self.focused).does("Trigger volume").show(ui);
-            self.land(&id);
-            if hit.opened {
-                actions.push(Action::FocusSelected);
-            } else if hit.clicked {
-                self.level.seen_volume = Some(i);
-                actions.push(Action::SelectVolume(Some(i)));
+            if follow.is_some_and(|i| rows.contains(&i)) {
+                self.level.fold(key, true);
             }
-            let mut rename = hit.rename;
-            if let Some(_menu) = menu::context(ui, &id, &hit.at) {
-                rename |= rename_menu(ui, "volume-rename", "Changes the name scripts call it");
-            }
-            if rename {
-                self.level.naming = Some(Draft::new(named, volumes.triggers[i].name.as_deref().unwrap_or_default()));
+            let group = Group {
+                key,
+                icon: Icon::Volume,
+                words,
+                does,
+                count,
+                found: rows.len(),
+                none: "none",
+                held: 0,
+                shown: None,
+            };
+            if let Some((true, _)) = self.group_at(&group, 2) {
+                more |= rows.len() > FEW;
+                for &i in self.few("volumes", &rows) {
+                    let id = format!("volume-{i}");
+                    let named = Named::Volume(i);
+                    if self.name_row(named, &id) {
+                        continue;
+                    }
+                    let selected = picked == Some(i);
+                    let hit = Row::new(&id, &volumes.caption(i))
+                        .icon(Icon::Volume)
+                        .tree(3, None)
+                        .selected(selected, self.focused)
+                        .does("Trigger volume")
+                        .show(ui);
+                    self.land(&id);
+                    if hit.clicked || (hit.opened && !selected) {
+                        self.level.seen_volume = Some(i);
+                        actions.push(Action::SelectVolume(Some(i)));
+                    }
+                    if hit.opened {
+                        actions.push(Action::FocusSelected);
+                    }
+                    let mut rename = hit.rename;
+                    if let Some(_menu) = menu::context(ui, &id, &hit.at) {
+                        rename |= rename_menu(ui, "volume-rename", "Changes the name scripts call it");
+                    }
+                    if rename {
+                        self.level.naming = Some(Draft::new(named, volumes.triggers[i].name.as_deref().unwrap_or_default()));
+                    }
+                }
             }
         }
-        self.rest("volumes", found.len());
+        if more {
+            self.rest("volumes", found);
+        }
     }
 
     /// One row: the sheet they are changed on has them all.
@@ -1010,6 +1113,14 @@ impl Level {
         #[cfg(feature = "native")]
         let ground = cx.app.ground_state();
         let find = cx.app.filter.trim().to_owned();
+        let event_areas = if (self.open.contains("volumes") || !find.is_empty())
+            && cx.app.rules.opened
+            && cx.app.session.volumes().is_some_and(|volumes| !volumes.triggers.is_empty())
+        {
+            event_volume_labels(&cx.app.events_now())
+        } else {
+            BTreeSet::new()
+        };
         if find.is_empty() {
             Self::heads(ui, cx.app, did);
         }
@@ -1057,7 +1168,7 @@ impl Level {
         for kind in KINDS {
             tree.placements(app, cx.actions, kind);
         }
-        tree.volumes(app, cx.actions);
+        tree.volumes(app, cx.actions, &event_areas);
         tree.squads(app);
         tree.brushes(app);
         tree.goals(app, cx.actions);

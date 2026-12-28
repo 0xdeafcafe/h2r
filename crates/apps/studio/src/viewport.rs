@@ -34,6 +34,8 @@ mod pool_tool;
 pub(crate) mod stage;
 pub(crate) mod terrain_tool;
 pub(crate) mod tools;
+mod volume_faces;
+pub(crate) use volume_faces::resize_face;
 mod used_marks;
 #[cfg(any(test, not(feature = "native")))]
 mod water_picture;
@@ -491,6 +493,12 @@ pub struct ViewportView {
     pub drawing_volume: bool,
     /// The drawn volume's first corner, and the surface it was pressed on.
     volume_from: Option<(GizmoSurface, [f32; 3])>,
+    pub(crate) volume_faces: bool,
+    pub(crate) volume_isolate: bool,
+    pub(crate) volume_keep_opposite: bool,
+    pub(crate) volume_face: usize,
+    volume_hover_face: Option<usize>,
+    volume_drag: Option<volume_faces::FaceDrag>,
     hovered: bool,
     /// The ray of the last click that picked, and how many things behind
     /// the first it took: a click again on the same spot takes the next.
@@ -593,6 +601,12 @@ impl ViewportView {
             placing_text: None,
             drawing_volume: false,
             volume_from: None,
+            volume_faces: false,
+            volume_isolate: false,
+            volume_keep_opposite: true,
+            volume_face: 0,
+            volume_hover_face: None,
+            volume_drag: None,
             hovered: false,
             cycle: None,
             alt_press: None,
@@ -650,8 +664,12 @@ impl ViewportView {
     /// The marks being worked on (`picture_marks::Focus`): the Outliner's
     /// row, what the armed tool places, and what the pointer is over.
     fn focus(&self, stage: &dyn Stage, frame: usize) -> picture_marks::Focus {
-        let volumes = self.drawing_volume || self.tools.on_volumes();
+        let volumes = self.drawing_volume || self.tools.on_volumes() || self.volume_faces;
         let mut focus = picture_marks::Focus { volumes, hover: self.hover, unseen: Arc::clone(&self.unseen), ..Default::default() };
+        if self.volume_isolate {
+            focus.isolated_volume = stage.desk().session.selected_volume();
+        }
+        focus.preview_volume = self.volume_drag.as_ref().and_then(volume_faces::FaceDrag::changed_volume);
         // A tree that is not drawn any more says nothing.
         for (row, _) in self.listed.iter().flatten().filter(|(_, at)| frame.saturating_sub(*at) <= 2) {
             match row {
@@ -719,6 +737,7 @@ impl ViewportView {
         // for one in Studio's place.
         let linked = BTreeSet::new();
         level_tools::begin(ui, stage, &over, actions);
+        let face_hit = self.volume_face_input(ui, stage, &over, hovered, cancel);
         let labelled = labels_selection(&stage.desk());
         // The layer overlays, then the placements' marks and captions,
         // hidden behind the level (`picture_marks`, `picture_depth`).
@@ -738,9 +757,15 @@ impl ViewportView {
             live.overlay(ui, &drawn_by, rect, by_game);
             level_tools::under(ui, &desk, &over, self.tools.camera.on);
             used_marks::overlay(ui, &desk, &drawn_by, rect);
-            self.picture_marks.draw(ui, &desk, &drawn_by, rect, labelled)
+            if self.volume_faces {
+                self.picture_marks.draw_geometry(ui, &desk, &drawn_by, rect);
+                let avoid = self.draw_volume_faces(ui, &desk, &over);
+                mirror::draw_labels(ui, &drawn_by, rect, self.picture_marks.labels(), labelled, &avoid)
+            } else {
+                self.picture_marks.draw(ui, &desk, &drawn_by, rect, labelled)
+            }
         };
-        let shots = hovered && !self.flying && !self.tools.camera.on;
+        let shots = hovered && !face_hit && !self.flying && !self.tools.camera.on;
         let over_setup = level_tools::setup_pick(ui, &stage.desk(), &over, shots, actions);
         // Say what the markers are, for the game to draw.
         if let Some(placed) = self.picture_marks.placed()
@@ -751,6 +776,7 @@ impl ViewportView {
 
         self.gizmo_seen = None;
         let (over_gizmo, using_gizmo) = self.gizmo(ui, stage, &drawn_by, origin, size);
+        let (over_gizmo, using_gizmo) = (over_gizmo || face_hit, using_gizmo || self.volume_drag.is_some());
         // The game draws the placement's or volume's gizmo: say where it is
         // and which handle is hot or held (`play::presence`).
         if let Some(mark) = self.gizmo_seen.take()
@@ -824,7 +850,7 @@ impl ViewportView {
             self.ask_menu(stage, menus::Ask::Pie, m);
         }
         // A grab, rotate or scale has the pointer until it is kept or cancelled.
-        if self.modal_input(ui, stage, &pointer, actions) {
+        if face_hit || self.modal_input(ui, stage, &pointer, actions) {
             return;
         }
         let alt_click = ui.is_mouse_released(MouseButton::Left)
@@ -1135,6 +1161,10 @@ impl ViewportView {
         }
         let mut over = false;
         let mut using = false;
+        // Face handles replace the move and scale gizmo on this box.
+        if self.volume_faces && stage.desk().session.selected_volume().is_some() {
+            return (false, false);
+        }
         // The selected world-space trigger volume, when one is shown.
         if let Some(index) = stage.desk().session.selected_volume()
             && let Some(before) = stage.desk().session.selected_volume_frame()

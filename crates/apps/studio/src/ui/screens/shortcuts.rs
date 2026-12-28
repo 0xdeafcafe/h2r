@@ -31,6 +31,10 @@ pub(super) struct Shortcuts {
 
 // Keys handled by the focused kit control, outside the global bindings.
 const WORLD_KEYS: &[(&str, &str)] = &[
+    ("Tab / Shift+Tab", "Volume: next or previous face over the picture"),
+    ("Return", "Volume: open Sound or Fog from Used by"),
+    ("Space", "Volume: toggle Faces, Isolate or Keep opposite"),
+    ("Return", "Volume: choose a face, move it or open a linked event"),
     ("Return", "Squad: open the focused order, area or event"),
 ];
 

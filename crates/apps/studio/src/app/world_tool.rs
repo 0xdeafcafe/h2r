@@ -147,11 +147,19 @@ struct Pressed {
     since: f64,
 }
 
+/// A menu to open the next time the World options bar is drawn.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum WorldViewMenu {
+    Perspective,
+    Show,
+}
+
 /// The World's own state, `App::world`.
 #[derive(Clone, Debug, Default)]
 pub struct WorldState {
     hand: WorldTool,
     pressed: Option<Pressed>,
+    pub(crate) view_menu: Option<WorldViewMenu>,
     /// Place was taken: the Library brings its pieces in front, and clears
     /// this.
     pub pieces_asked: bool,
@@ -165,6 +173,8 @@ pub struct WorldState {
     /// The picture is seen through the camera the Camera tool has picked
     /// (`super::world_cameras`).
     pub through: bool,
+    /// The socket picked a face, to show on the next picture of this volume.
+    pub picked_face: Option<(u64, usize, usize)>,
 }
 
 /// The piece that is a new entry of `kind`, with no tag of its own.
