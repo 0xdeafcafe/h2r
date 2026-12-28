@@ -14,9 +14,11 @@ use crate::ui::kit::button::{Button, Tone, check};
 use crate::ui::kit::field::{self, Change, Combo, Limit, Number, TagField, TagHit, TextField, Vector, note};
 use crate::ui::kit::form::{self, Property};
 use crate::ui::kit::icon::Icon;
+use crate::ui::kit::layout;
 use crate::ui::kit::rename::{self, Draft};
 use crate::ui::kit::row::Row;
 use crate::ui::kit::tips::Tip;
+use crate::ui::kit::tokens::{size, space};
 pub(super) use crate::ui::screens::parts::words_in;
 use crate::ui::screens::parts::{opens, row};
 use crate::ui::screens::pick::Pick;
@@ -130,32 +132,46 @@ impl Side {
         let graph = sheet.graph.clone();
         let Some(n) = graph.node(at) else { return };
         let moving = matches!(n.kind, Kind::Pulse { .. });
-        if !moving {
-            self.name(cx, id, Some(at), &n.name, n.kind.label());
-            let tip = Tip::new("What it does", "What this kind of node does");
-            Property { id: "node-about", tip, fixed: true, ..Property::default() }.show(ui, |w, _| {
-                field::Shown::new("node-description", tip, n.kind.about(), w).show(ui);
-            });
-        }
-        if sheet.pick_picture == Some(at) {
-            self.open[1] = true;
-        }
-        if opens(ui, "node-values", "Values", "", &mut self.open[1]) {
-            if moving {
-                self.name(cx, id, Some(at), &n.name, n.kind.label());
+        layout::column(ui, |column| {
+            if !moving {
+                column.put(|_| self.name(cx, id, Some(at), &n.name, n.kind.label()));
+                column.put(|_| {
+                    let tip = Tip::new("What it does", "What this kind of node does");
+                    Property { id: "node-about", tip, fixed: true, ..Property::default() }.show(ui, |w, _| {
+                        field::Shown::new("node-description", tip, n.kind.about(), w).show(ui);
+                    });
+                });
             }
-            self.fields(cx, id, sheet, n, false);
-            if moving {
-                if sheet.built.old.is_some() || n.off {
-                    words_in(ui, "The current pulse is not in the preview");
-                } else if let Some(time) = pulse(ui, &graph, n, preview.seconds) {
-                    preview.seconds = time;
-                    preview.playing = false;
+            if sheet.pick_picture == Some(at) {
+                self.open[1] = true;
+            }
+            if column.put(|_| opens(ui, "node-values", "Values", "", &mut self.open[1])) {
+                if moving {
+                    column.put(|_| self.name(cx, id, Some(at), &n.name, n.kind.label()));
+                }
+                column.put(|_| self.fields(cx, id, sheet, n, false));
+                if moving {
+                    column.put(|_| {
+                        if sheet.built.old.is_some() || n.off {
+                            words_in(ui, "The current pulse is not in the preview");
+                        } else if let Some(time) = pulse(ui, &graph, n, preview.seconds) {
+                            preview.seconds = time;
+                            preview.playing = false;
+                        }
+                    });
                 }
             }
-        }
+            if n.kind != Kind::Surface {
+                column.put(|_| self.used_by(ui, &graph, at, sheet));
+            }
+            column.put(|_| self.surface(cx, id, &graph));
+            column.put(|_| self.cost(ui, sheet));
+        });
+    }
+
+    fn used_by(&mut self, ui: &Ui, graph: &Graph, at: NodeId, sheet: &mut Sheet) {
         let users: Vec<_> = graph.wires.iter().filter(|w| w.from.node == at).collect();
-        if n.kind != Kind::Surface && opens(ui, "node-users", "Used by", &users.len().to_string(), &mut self.open[2]) {
+        if opens(ui, "node-users", "Used by", &users.len().to_string(), &mut self.open[2]) {
             for (i, w) in users.iter().enumerate() {
                 let Some(to) = graph.node(w.to.node) else { continue };
                 let port = to.kind.input(&w.to.port).map_or("", |p| p.label);
@@ -167,8 +183,6 @@ impl Side {
                 words_in(ui, "Nothing uses it yet");
             }
         }
-        self.surface(cx, id, &graph);
-        self.cost(ui, sheet);
     }
 
     /// A node’s picture, inputs and other settings in their reading order.
@@ -304,7 +318,9 @@ fn values(cx: &mut Cx<'_, '_>, id: u64, sheet: &mut Sheet, n: &Node, wide: bool)
         let hit = row(ui, wide, &property, |w| match (source, now) {
             (Some(end), _) => {
                 let words = words::from(&graph, end);
-                if Button::new(&format!("{key}-from"), &words, "Picks the node it comes from").tone(Tone::Link).show(ui) {
+                let input = format!("{key}-from");
+                let button = Button::new(&input, &words, "Picks the node it comes from").tone(Tone::Link).beside_field();
+                if button.width(button.natural(ui).min(w)).show(ui) {
                     go = Some(end.node);
                 }
             }
@@ -361,17 +377,23 @@ fn read(ty: Type, text: &str) -> Option<Value> {
 /// Several nodes: how many, and what is done to them together.
 fn several(cx: &mut Cx<'_, '_>, id: u64, sheet: &mut Sheet, count: usize) {
     let ui = cx.ui;
-    words_in(ui, &format!("{count} nodes are picked"));
-    crate::ui::kit::bar::action_group(ui, |row| {
-        if row.show(Button::new("nodes-duplicate", "Duplicate", "A copy of each, beside them").icon(Icon::Duplicate)) {
-            sheet.duplicate(cx.app, id, cx.actions);
-        }
-        if row.show(Button::new("nodes-group", "Group", "Frames them together under a name").icon(Icon::Group)) {
-            sheet.group(id, cx.actions);
-        }
-        if row.show(Button::new("nodes-delete", "Delete", "Takes them out, with their lines").icon(Icon::Delete)) {
-            sheet.delete(id, cx.actions);
-        }
+    let buttons = [
+        Button::new("nodes-duplicate", "Duplicate", "A copy of each, beside them").icon(Icon::Duplicate),
+        Button::new("nodes-group", "Group", "Frames them together under a name").icon(Icon::Group),
+        Button::new("nodes-delete", "Delete", "Takes them out, with their lines").icon(Icon::Delete),
+    ];
+    let sizes = buttons.map(|button| [button.natural(ui), size::button()]);
+    layout::column(ui, |column| {
+        column.put(|_| words_in(ui, &format!("{count} nodes are picked")));
+        column.put(|width| layout::flow(ui, width, [space::ICON, space::GROUP], &sizes, |n, cell| {
+            if buttons[n].width(cell.width()).show(ui) {
+                match n {
+                    0 => sheet.duplicate(cx.app, id, cx.actions),
+                    1 => sheet.group(id, cx.actions),
+                    _ => sheet.delete(id, cx.actions),
+                }
+            }
+        }));
     });
 }
 
