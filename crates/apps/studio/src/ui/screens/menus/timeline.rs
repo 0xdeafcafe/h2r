@@ -18,16 +18,17 @@ use crate::ui::kit::button::{Button, Tool};
 use crate::ui::kit::feedback;
 use crate::ui::kit::field::{Combo, Number};
 use crate::ui::kit::icon::Icon;
+use crate::ui::kit::layout::{Area, Dock};
 use crate::ui::kit::timeline::{Clip, Clock, Hit, Item, Key, Span, Switch, Timeline, Track, ink};
 use crate::ui::kit::tips::{self, Bound, Tip};
 use crate::ui::kit::tokens::{size, space};
 use crate::ui::shell::Cx;
 
-const MOMENT_W: f32 = 116.0;
-const SPEED_W: f32 = 76.0;
-const NUMBER_W: f32 = 84.0;
+const MOMENT_W: f32 = size::FORM_INLINE_MIN;
+const SPEED_W: f32 = size::VALUE_ROW_NUMBER;
+const NUMBER_W: f32 = size::FACT_LABEL[0];
 /// How tall a track with a curve is.
-const HIGH: f32 = 40.0;
+const HIGH: f32 = size::WAVE_TRACK;
 /// Room for this many keys in the numbers of a track's.
 const KEYS: u32 = 1000;
 
@@ -156,25 +157,25 @@ impl Moving {
         let motion = cx.app.menus_motion(front);
         let fixed = motion.as_ref().filter(|motion| motion.open_map.is_none()).and_then(|motion| motion.fixed.as_deref())
             .map(|why| (timing(front, moment), why));
-        self.bar(cx, front, moment, motion.as_deref(), fixed);
-        let Some(motion) = motion else {
+        let mut pane = Dock::new(ui, Area::here(ui, room));
+        pane.top(size::PANE_TOOLS, |bar| self.bar(cx, front, moment, motion.as_deref(), fixed, bar.width()));
+        let Some(motion) = motion.as_deref() else {
             crate::perf::keep_drawing("menus-motion");
             return;
         };
-        let mut bars = 1.0;
         if fixed.is_none() {
-            self.about(cx, front, &motion);
-            bars += 1.0;
+            pane.top(size::PANE_TOOLS, |bar| self.about(cx, front, motion, bar.width()));
         }
-        let left = [room[0], (room[1] - bars * size::PANE_TOOLS).max(size::ROW)];
-        if let Some(why) = &motion.still {
-            feedback::empty(ui, "menus-still", Icon::Clip, "Nothing moves", why, None, left);
-            return;
-        }
-        self.tracks(cx, front, &motion, left);
+        pane.fill(|area| {
+            if let Some(why) = &motion.still {
+                feedback::empty(ui, "menus-still", Icon::Clip, "Nothing moves", why, None, area.size());
+            } else {
+                self.tracks(cx, front, motion, area.size());
+            }
+        });
     }
 
-    fn bar(&mut self, cx: &mut Cx<'_, '_>, front: &Front, moment: Moment, motion: Option<&Motion>, fixed: Option<(&str, &str)>) {
+    fn bar(&mut self, cx: &mut Cx<'_, '_>, front: &Front, moment: Moment, motion: Option<&Motion>, fixed: Option<(&str, &str)>, width: f32) {
         let ui = cx.ui;
         let off = motion.and_then(|m| m.still.as_deref());
         let length = motion.map_or(1.0, |m| m.length);
@@ -182,7 +183,7 @@ impl Moving {
         let right = lock_w + size::TOOL + bar::NEXT + SPEED_W;
         let ticks = ticks(cx.app, front).unwrap_or_default();
         let play = &mut cx.app.menus.play;
-        bar::pane_tools(ui, cx.room[0], right, |end| match end {
+        bar::pane_tools(ui, width, right, |end| match end {
             bar::End::Left => {
                 let (icon, name, does) =
                     if play.on { (Icon::Pause, "Pause", "Holds it where it is") } else { (Icon::Play, "Play", "Shows it move as it does in the game") };
@@ -231,15 +232,14 @@ impl Moving {
     }
 
     /// The numbers of what is picked, or why there are none.
-    fn about(&mut self, cx: &mut Cx<'_, '_>, front: &Front, motion: &Motion) {
+    fn about(&mut self, cx: &mut Cx<'_, '_>, front: &Front, motion: &Motion, width: f32) {
         let ui = cx.ui;
         if let (Front::Menu(tag), Some(map), Some(why)) = (front, &motion.open_map, &motion.fixed) {
-            return map_prompt(ui, cx.app, cx.actions, tag, map, why, cx.room[0]);
+            return map_prompt(ui, cx.app, cx.actions, tag, map, why, width);
         }
         let mut acts = Vec::new();
         let mut one = self.span.picked.iter();
         let picked = one.next().copied().filter(|_| one.next().is_none());
-        let width = cx.room[0];
         bar::pane_tools(ui, width, 0.0, |end| {
             if end == bar::End::Right {
                 return;

@@ -38,6 +38,7 @@ use crate::app::{Action, App, Pick};
 use crate::ui::interact;
 use crate::ui::kit::button::{Button, Tool};
 use crate::ui::kit::icon::Icon;
+use crate::ui::kit::layout::{Area, Dock};
 use crate::ui::kit::tips::Bound;
 use crate::ui::kit::tokens::size;
 use crate::ui::kit::{bar, tabs};
@@ -51,8 +52,7 @@ const KIT: &str = "kit";
 const MOVING: &str = "timeline";
 /// The panes of the table of every string.
 const STRING: [&str; 2] = ["string", "unsaved"];
-const ANIMATION_H: f32 = 204.0;
-const VIEWS_H: f32 = 196.0;
+const DRAWER_H: f32 = size::LEFT.1[0];
 const NO_DISC: &str = "The game's own screens are read from its disc";
 
 const VIEWS: [(&str, &str); 3] = [
@@ -316,13 +316,16 @@ impl Menus {
             let lead = tabs::switch_width(ui, &words::TABLES) + bar::GAP;
             self.strings.foot(cx, lead, |ui| to = to.or(words::which(ui, every)));
         } else {
-            bar::pane_tools(ui, room[0], 0.0, |end| {
+            let mut drawer = Dock::new(ui, Area::here(ui, room));
+            drawer.top(size::PANE_TOOLS, |bar| bar::pane_tools(ui, bar.width(), 0.0, |end| {
                 if end == bar::End::Left {
                     to = words::which(ui, every);
                 }
+            }));
+            drawer.fill(|table| {
+                cx.room = table.size();
+                self.of_one(cx);
             });
-            cx.room = [room[0], (room[1] - size::PANE_TOOLS).max(size::ROW)];
-            self.of_one(cx);
             cx.room = room;
         }
         if let Some(to) = to {
@@ -361,7 +364,6 @@ impl Screen for Menus {
         self.ready(cx);
         self.pictures.begin(cx);
         let (ui, room) = (cx.ui, cx.room);
-        let [x, y] = ui.cursor_screen_pos();
         let front = self.front(cx);
         cx.app.menus.elsewhere.retain_for(front.as_ref());
         if cx.app.menus_view() != View::Design
@@ -370,33 +372,41 @@ impl Screen for Menus {
         {
             crate::perf::keep_drawing("menus");
         }
-        let tall = preview::draw(cx, front.as_ref());
-        ui.set_cursor_screen_pos([x, y + tall]);
-        cx.room = [room[0], (room[1] - tall).max(1.0)];
-        let free = cx.focused && model::free(ui);
-        if cx.app.menus.walk.on {
-            walk::presses(cx, free);
-        } else if free {
-            preview::keys(ui, cx, true);
-            timeline::keys(ui, cx, front.as_ref());
+        let mut page = Dock::new(ui, Area::here(ui, room));
+        page.top(size::PANE_TOOLS, |bar| {
+            cx.room = bar.size();
+            preview::draw(cx, front.as_ref());
+        });
+        if let Some((level, words)) = preview::missing(cx, front.as_ref()) {
+            page.top(size::row(), |notice| crate::ui::kit::feedback::message(ui, level, &words, notice.width()));
         }
-        match cx.app.menus_view() {
-            View::Flow => self.flow.draw(cx, &mut self.pictures),
-            View::Screens if self.shows_table() && front.is_some() => {
-                if let Some(front) = front.as_ref() {
-                    let corner = ui.cursor_screen_pos();
-                    let space = cx.room;
-                    self.shelf.moment(cx, front);
-                    self.strings.sample(cx, front, corner, space);
-                }
+        page.fill(|area| {
+            cx.room = area.size();
+            let free = cx.focused && model::free(ui);
+            if cx.app.menus.walk.on {
+                walk::presses(cx, free);
+            } else if free {
+                preview::keys(ui, cx, true);
+                timeline::keys(ui, cx, front.as_ref());
             }
-            View::Screens => self.shelf.draw(cx, &self.rows, &mut self.pictures),
-            // What moves is a picture: its pieces are where they are at rest.
-            View::Design => match front.filter(|_| cx.app.menus.play.shows) {
-                Some(front) => self.shelf.moment(cx, &front),
-                None => self.hud.document(cx),
-            },
-        }
+            match cx.app.menus_view() {
+                View::Flow => self.flow.draw(cx, &mut self.pictures),
+                View::Screens if self.shows_table() && front.is_some() => {
+                    if let Some(front) = front.as_ref() {
+                        let (corner, _) = area.corners();
+                        let space = cx.room;
+                        self.shelf.moment(cx, front);
+                        self.strings.sample(cx, front, corner, space);
+                    }
+                }
+                View::Screens => self.shelf.draw(cx, &self.rows, &mut self.pictures),
+                // What moves is a picture: its pieces are where they are at rest.
+                View::Design => match front.filter(|_| cx.app.menus.play.shows) {
+                    Some(front) => self.shelf.moment(cx, &front),
+                    None => self.hud.document(cx),
+                },
+            }
+        });
         cx.room = room;
         self.pictures.end(cx);
     }
@@ -420,23 +430,23 @@ impl Screen for Menus {
         }
         panes.push(Pane::new(KIT, "Kit", Icon::Package, Place::Left));
         if designs && app.menus_picked().as_ref().is_some_and(Front::is_menu) {
-            panes.push(Pane::new("views", "Views", Icon::Layers, Place::Foot).size(VIEWS_H));
+            panes.push(Pane::new("views", "Views", Icon::Layers, Place::Foot).size(DRAWER_H));
         }
         if app.menus_view() != View::Flow {
-            panes.push(Pane::new(MOVING, "Animation", Icon::Clip, Place::Foot).size(ANIMATION_H));
-            panes.push(Pane::new(STRINGS, "Strings", Icon::Text, Place::Foot).size(ANIMATION_H));
+            panes.push(Pane::new(MOVING, "Animation", Icon::Clip, Place::Foot).size(DRAWER_H));
+            panes.push(Pane::new(STRINGS, "Strings", Icon::Text, Place::Foot).size(DRAWER_H));
         }
         if views {
             for pane in &mut panes {
                 if pane.place == Place::Foot {
-                    *pane = pane.size(VIEWS_H);
+                    *pane = pane.size(DRAWER_H);
                 }
             }
         }
         if (self.shows_table() || app.menus.strings == Some(true)) && app.menus_view() != View::Flow {
             for pane in &mut panes {
                 if pane.place == Place::Foot {
-                    *pane = pane.size(380.0);
+                    *pane = pane.size(size::EMPTY_WIDTH);
                 }
             }
             panes.extend(self.strings.panes(app).into_iter().filter(|pane| STRING.contains(&pane.id)));
