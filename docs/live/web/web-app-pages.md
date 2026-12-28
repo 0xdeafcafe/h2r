@@ -8,10 +8,10 @@ links redirect there) is the record, laid out like
 a mid-2000s game stats site: a fixed 902px column on a navy page, a header
 with the Welcome box, a black nav strip, breadcrumbs, a banner strip, then a
 290px menu column (pill menu, People Finder, reports, Recent Games) beside
-the content. The header's logo and the banner strip's mark are the
-site's name, "h2 live", in plain white letters (`stats/Wordmark.tsx`), so it
-reads as `STATS_NAME` throughout. The nav's tabs start with the home,
-"h2 live"; the way back to the dashboard is the small "‹ Live Dashboard"
+the content. The header's logo is the
+site's name, "h2 live" (`STATS_NAME`), in plain white letters
+(`stats/Wordmark.tsx`), and the one place on the page that says it. The
+nav's tabs start with Home; the way back to the dashboard is the small "‹ Live Dashboard"
 chip in the header's corner (`DASH_NAME`, as are the other links back to
 it), not a tab, and every page's breadcrumbs start at "Home" (`/games/halo2`).
 

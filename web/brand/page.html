@@ -83,14 +83,9 @@ window.icon = async ({ src, size, svg, scale = 1 }) => {
   return out.toDataURL("image/png");
 };
 
-// A picture (a PNG data URL) cropped to `crop`, or whole, scaled to
-// width x height and made a JPEG.
-window.jpeg = async ({ src, crop, width, height, quality }) => {
-  const img = await load(src);
-  const cut = document.createElement("canvas");
-  cut.width = crop?.width ?? img.naturalWidth; cut.height = crop?.height ?? img.naturalHeight;
-  cut.getContext("2d").drawImage(img, -(crop?.x ?? 0), -(crop?.y ?? 0));
-  return downscale(cut, width, height).toDataURL("image/jpeg", quality / 100);
+// A picture (a PNG data URL) scaled to width x height and made a JPEG.
+window.jpeg = async ({ src, width, height, quality }) => {
+  return downscale(await load(src), width, height).toDataURL("image/jpeg", quality / 100);
 };
 
 // Cortana's face in the ick card, written out: a grid of letters from a

@@ -308,7 +308,7 @@ HTML of its own (`ick.html`) with the same block, filled in the same way.
 |---|---|---|---|
 | `/ick` | `ick.jpg` | ick | `brand/page.html`: the editor's window, Cortana's face written in script |
 | `/games/halo2` and the rest of the stats site, shared clips | `h2-live.jpg` | h2 live | `brand/card-live.html`: "h2 live" in Inter SemiBold over the strip's metal (`public/art/stats/header-shell@2x.webp`) |
-| `/`, `/dash`, the rooms, anything else | `dash.jpg` | Live Dashboard | `/dash` itself, built and photographed signed out, its clock stopped (`DASH_SHOT`) |
+| `/`, `/dash`, the rooms, anything else | `dash.jpg` | Live Dashboard | `brand/card-dash.html`: the orb of the dashboard's own scene (`src/xdash/`), its menu hidden |
 
 `test/brand.test.ts` holds `brand/plan.ts`'s list and `page_meta.rs`'s together.
 

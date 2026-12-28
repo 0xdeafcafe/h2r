@@ -64,15 +64,15 @@ beforeAll(async () => {
 describe("the stats home, rendered", () => {
   test("the nav has the home tab first and the dashboard as a way out, not a tab", () => {
     const nav = html.slice(html.indexOf('class="s-nav"'), html.indexOf("</nav>"));
-    expect(nav.indexOf(STATS_NAME)).toBeLessThan(nav.indexOf("My Stats"));
+    expect(nav.indexOf(">Home<")).toBeGreaterThan(-1);
+    expect(nav.indexOf(">Home<")).toBeLessThan(nav.indexOf("My Stats"));
     expect(nav).not.toContain("Dashboard");
     expect(html).toMatch(/<a [^>]*href="\/" class="s-exit[^"]*"[^>]*>‹ Live Dashboard<\/a>/);
   });
 
-  test("the marks are the site's name in one flat colour", () => {
-    // The header logo and the banner strip's mark are the wordmark.
+  test("the mark in the header is the site's name in one flat colour", () => {
     const marks = [...html.matchAll(/<svg [^>]*class="wordmark[^"]*"[^>]*>/g)].map((m) => m[0]);
-    expect(marks.length).toBeGreaterThanOrEqual(2);
+    expect(marks.length).toBe(1);
     for (const m of marks) expect(m).toContain(`aria-label="${STATS_NAME}"`);
     expect(html).not.toMatch(/linearGradient|stroke-opacity/);
     expect(html).not.toMatch(/h2 live Players Online/);

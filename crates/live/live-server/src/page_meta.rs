@@ -57,7 +57,7 @@ pub const LIVE_CARD: Card = Card {
 /// The dashboard's card, and every other page's.
 pub const DASH_CARD: Card = Card {
     image: "/og/dash.jpg",
-    alt: "The dashboard's main menu: a glowing green orb beside Sign In, Create Account, Games and Life's Short",
+    alt: "The dashboard's glowing green orb, a silver X across it",
 };
 
 /// The browser's colour on each side: the dashboard's dark green (the

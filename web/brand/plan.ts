@@ -60,14 +60,9 @@ export const CARDS = {
   ick: "og/ick.jpg",
   /** The stats site's (/games/halo2): "h2 live" over its header's metal. card-live.html draws it. */
   live: "og/h2-live.jpg",
-  /** Every other page's: the dashboard itself, photographed (DASH_SHOT). */
+  /** Every other page's: the dashboard's orb. card-dash.html draws it. */
   dash: "og/dash.jpg",
 } as const;
-
-/** How the dashboard's card is taken: /dash in a window of the card's size
- *  at twice its pixels, its clock stopped at `seconds`, cropped (in the
- *  window's own pixels) to the orb and the menu. */
-export const DASH_SHOT = { path: "/dash", scale: 2, seconds: 6, crop: { x: 192, y: 48, width: 855, height: 449 } } as const;
 
 /** `favicon.svg` is the micro source as it is, minus its fixed size, so
  *  it scales to the tab. */
