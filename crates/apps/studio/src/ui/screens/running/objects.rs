@@ -65,6 +65,11 @@ pub(super) fn turn(app: &mut App, back: bool) {
 
 /// To the picked object in the World, or to the tag it was made from.
 pub(super) fn go(app: &mut App, tag: bool) {
+    if app.pairing.engine_live.objects.selected.as_ref().is_some_and(|p| {
+        matches!(p.value, crate::play::engine::live::Selected::Gone)
+    }) {
+        return app.info("This object has left the level");
+    }
     match app.pairing.engine_live.query.selected.clone() {
         Some(object) => app.profiler.jump = Some(Jump { object, tag }),
         None => app.info("Pick an object first"),

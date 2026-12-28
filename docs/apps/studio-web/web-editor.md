@@ -224,13 +224,13 @@ The Building tool makes buildings of the structures of the disc's levels ([the t
 - **Bring into** the open level, in the menu of a tag that level lacks, says which level it comes from and how many tags come with it, then writes a `take` into the package ([tag-workspace.md](../../tools/workspace/tag-workspace.md#new-from-this-and-bring-into)). [Building the package](#a-package-built) reads the tag off the disc. The open level is one of the disc's.
 - A package's changes are written for the levels that have their tags once the Index is there. Without it, a change for every level is written for the open one.
 - The Index groups copies that name the same tags in the same order and have the same first-person and player representation slots. It holds no raw payloads.
-- [**By thing**](../studio/design/tags.md#by-thing) uses the worker's open-map list for **This level** and the Index for **All levels**. The page patches changed references in slices and shows the complete arrangement together.
+- [**Objects**](../studio/design/tags.md#objects) uses the worker's open-map list for **In this level** and the Index for **All levels**. The page patches changed references in slices and shows the complete arrangement together. Previews use the open map's models. Other rows show the kind's icon.
 - The Index stays in the module's memory. A list over a 64th of it is refused (`list_too_big`).
 - Not measured: how long a disc takes to read, and what its Index takes.
 
 ## A map made here
 
-**File > New scenario…**, or **New scenario…** on Home, builds a map out of the open disc with `h2studio`'s own dialog and builder ([New maps](../studio/editor-scenario.md#new-maps)): its ground, sky with its clouds and the things on it.
+**File > New… > Level**, or **New level…** on Home, builds a map out of the open disc with `h2studio`'s own dialog and builder ([New maps](../studio/editor-scenario.md#new-maps)): its ground, sky with its clouds and the things on it.
 
 ```text
  dialog ─> build {ask, package} ─> worker of its own ─> starter_map over the disc
@@ -397,7 +397,7 @@ A material of the visitor's own is a file, not a part of the map. File > New mat
 
 What Firefight or Siege has on a map is a map variant, which names its map by the SHA-256 of the whole file. The page holds a part of the map, so the first Save on a map asks the worker for the sum (`doc.sum`, `scenario-core`'s `carry::sum`), which reads the map through once, and the save goes on when it is here (`crates/apps/studio/src/app/browser/map_setup.rs`). With a worker module the browser kept from an older visit the save says to reload the page (`TWO_VERSIONS` in `web/src/halo2/protocol.ts`). The page keeps the sum while that map is open.
 
-A sound is like a material. File > New sound, Open a sound (WAV or FLAC) and a drop on the window make one, and Import and a drop with one in front put a file on its tracks. Ctrl or Cmd S saves it into the package saves go to, with its tracks beside it, by the native build's own code (`App::mix_save` in `crates/apps/studio/src/app/mixes/save.rs`): over the sound of the level it goes into, as one more take of it, or as a new sound. Its package's page opens it again with its tracks, and [builds it](#a-package-built) into the levels that play it. File > **Download the sound** gives the finished sound as a WAV (`App::mix_download` in `crates/apps/studio/src/app/browser/mix_files.rs`), and a looping one as three: its start, its loop and its end. A file of more than a sixteenth of the module's memory (32 MiB of 512 MiB) is refused (`file_too_big`).
+A sound is like a material. New > Sound > Make, Open a sound (WAV or FLAC) and a drop on the window make one, and Import and a drop with one in front put a file on its tracks. Ctrl or Cmd S saves it into the package saves go to, with its tracks beside it, by the native build's own code (`App::mix_save` in `crates/apps/studio/src/app/mixes/save.rs`): over the sound of the level it goes into, as one more take of it, or as a new sound. Its package's page opens it again with its tracks, and [builds it](#a-package-built) into the levels that play it. File > **Download the sound** gives the finished sound as a WAV (`App::mix_download` in `crates/apps/studio/src/app/browser/mix_files.rs`), and a looping one as three: its start, its loop and its end. A file of more than a sixteenth of the module's memory (32 MiB of 512 MiB) is refused (`file_too_big`).
 
 A painted bitmap of the map is a change of the map, as a tag's fields are: Save into the package writes the pictures and their layers into the package, by the native build's own code (`App::save_pictures`), and the patched copy has them too (`crates/apps/studio/src/app/browser/pictures.rs`). File > New picture makes one that the package adds. It is an item of the package, opened from its page or from Tools > Changes, and Ctrl or Cmd S saves it there. A picture file is brought in with the page's own buttons or by a drop on a picture in front (PNG, JPEG, TGA, PSD or DDS), and written out as a PNG download.
 
@@ -411,7 +411,7 @@ The World's tools and the game type page write the package files `h2studio` writ
               └────────────── kept {path, bytes} <─────────┘  when the page opens
 ```
 
-- `Kept::changed` looks over the files after a frame in which one changed (`MemFs::changes`) and no button is held, and asks the host to keep each one whose bytes are others. The host writes a frame's changes in one transaction.
+- `Kept::changed` looks over the files after a frame in which one changed (`MemFs::changes`) and no button is held, and asks the host to keep each one whose bytes are others. The host writes a frame's changes in one transaction. File names in both directions use `/`, including the leading `/data/`.
 - A file that comes back does not cover one written since the page opened.
 - Two pages open at once keep the files of whichever wrote last.
 - The disc and its maps are not kept. What is made of them, the [buildings](#buildings) and the [lists of tags](#every-maps-tags-at-once), is in a database of its own, marked "built from your disc", and so is the map of each package [made here](#a-map-made-here). What is placed on a level is, once it is saved. The ground, the sky and its clouds, the mist and the flocks are no part of a patched copy.
@@ -451,19 +451,19 @@ record validation. See [Updates and restart](../studio/update.md#the-workspace).
 
 ## Packages
 
-A visitor's packages are folders under `/data/packages`, read and written by the native build's own code (`app/package_doc/`, `app/patch_store.rs`, `app/package_stack.rs`) and kept with the rest of `/data`. Home's **Your packages** and Tools > Changes open the native Changes screen ([changes.md](../studio/design/changes.md)).
+A visitor's packages are folders under `/data/packages`, read and written by the native build's own code (`app/package_doc/`, `app/patch_store.rs`, `app/package_stack.rs`) and kept with the rest of `/data`. Home's **Your packages** and **Tools > Open package** open the [working package](../studio/design/package.md).
 
 | Do | How |
 |---|---|
-| Make one | **New package** on the Changes page: a name, and saves go to it |
+| Make one | **New** in Packages on the package page. Give it a name and new saves go to it |
 | Say where saves go | the same dialog, or **Save here** on a package |
 | Open one | **Import**, File > Open a package, or a `.h2pkg` dropped on the window. What it holds is shown first, and it is off until it is turned on |
 | Download one | **Export**: the `.h2pkg` that `h2studio` opens (`App::download_h2pkg`) |
 | Undo a save | its **History**, as in `h2studio` |
-| See what is in one | its own page, [the native one](../studio/design/package.md): **Open its page** on the Changes page. What it changes stands there beside the game's own, each value with **Undo it**. Its words and its picture are changed there, and an item is opened over its level or taken out |
+| See what is in one | its own page, [the native one](../studio/design/package.md). Select it from the Packages list. What it changes stands there beside the game's own, each value with **Undo it**. Its words and its picture are changed there, and an item is opened over its level or taken out |
 
 - A package with parts made from the disc is marked in its files (`content::disc_mark`). It stays in the browser's own storage: Export refuses it and names the part, and the page has no way to publish or upload any package.
-- **Not saved yet** on the Changes page lists the open map's changed tags and placements, and the string drafts. Tags and placements save into the working package. Each string draft saves into the package it was typed for.
+- **Not saved yet** on the page of the package that gets your saves lists the open map's changed tags and placements, and the string drafts. Tags and placements save into the working package. Each string draft saves into the package it was typed for.
 - What a change reaches is counted over the open level and the levels it names: [All levels](#every-maps-tags-at-once) is not asked.
 - A package turned on is laid over a level as it opens. **Build every level**, in its **More** menu and its Sharing pane, makes the levels the game plays with it ([A package built](#a-package-built)).
 
@@ -494,11 +494,11 @@ A visitor's packages are folders under `/data/packages`, read and written by the
 
 | Part | What it has |
 |---|---|
-| Menu bar | File (Open disc image, Open game folder, Open map files, New material, Open material, New sound, New picture, Open a sound, Open game type script, Continue with *name*, Open or Show the level, Save the material, Save the sound, Download the sound, Save the picture, Save the script, Keep the UI screens, Save the skull set, Save the campaign, Save the playlists, Save the strings, Download the font or Keep the pose while they are in front, Save into the package, Save patched copy, Export map for the original Xbox, Close map, Open a package, Back to h2r), Edit (Undo, Redo), Window (the panes round the page in front, Reset the panes), Tools (HUD, Game types, Game type script, Skulls, Campaigns, Playlists, Strings, Fonts, Skybox, Changes, Scripts, Cinematics, New camera track, Pose a character, UI Screens, each gated tool with why, and Settings), Help (Keyboard shortcuts, What is not in the browser) |
+| Menu bar | File (Open, Open game folder, Open map files, New, New level from mesh, New material, Open material, New sound, New picture, Open a sound, Open game type script, Continue with *name*, Open or Show the level, Save the material, Save the sound, Download the sound, Save the picture, Save the script, Keep the UI screens, Save the skull set, Save the campaign, Save the playlists, Save the strings, Download the font or Keep the pose while they are in front, Save into the package, Save patched copy, Export map for the original Xbox, Close map, Open a package, Back to h2r), Edit (Undo, Redo), Window (the panes round the page in front, Reset the panes), Tools (HUD, Game types, Game type script, Skulls, Campaigns, Playlists, Strings, Fonts, Skybox, Changes, Scripts, Cinematics, New camera track, Pose a character, UI Screens, each gated tool with why, and Settings), Help (Keyboard shortcuts, What is not in the browser) |
 | Tabs | Home, Games, the guide, the level, its Skybox, its scripts, its cinematics, Keyboard shortcuts, Settings, and a tab for each open tag, material of your own, sound and picture, the game type script and the package, with the native tabs' menu |
 | Home | what to open, and the open disc's maps: double click, Return or **Open** opens one |
 | Games | the disc or folder that is open, its maps, and what is only in ick for the computer |
-| Library | the open map's tags by folder, class or thing, [every level's](#every-maps-tags-at-once), and the changed ones, beside every page but Home, Games, the guide and Keyboard shortcuts |
+| Library | Objects and their parts, tags by folder or class, [every level's](#every-maps-tags-at-once), and the changed ones, beside every page but Home, Games, the guide and Keyboard shortcuts |
 | A tag | the native tag screen ([tag-editing.md](../studio/tag-editing.md)). **New from this** in its menu, and **Make a copy** in the Library's, make a tag of a path of its own in the package saves go to. A map opens on its scenario's tag until the level is read |
 | A material | the native Material screen ([material.md](../studio/design/material.md)): one of the disc as a form, as nodes and as code, and one of your own as nodes or a form with its preview |
 | A model | the native Model screen ([model.md](../studio/design/model.md)): Looks, Damage, Shape, Bumps, Wrap, Clips and Bring clips, a look with a health of its own, and a model brought in from a `.glb`, `.gltf` or `.obj` by its button or a drop. What Shape and Wrap change is drawn at once, and again from the package when the level opens. A model opens on it; a vehicle, a weapon and a character have it beside their form |
@@ -515,7 +515,7 @@ Undo is Ctrl or Cmd Z, redo Shift+Z or Y, except while a text field has focus. T
 
 Object previews share **Backdrop**, **Lit from** and **Brightness**.
 Grid and Plain default to Studio. Level defaults to the level's sun and sky.
-The browser remembers all three settings.
+Brightness starts on Auto and the browser remembers the mode.
 [Preview lighting](../studio/level-lights.md#the-light-of-an-objects-picture)
 
 ## One command set
@@ -555,7 +555,7 @@ The page reads the model from the open map and its available shared files. The d
 
 ## Level meshes
 
-**File > New scenario from mesh** takes a GLB, a glTF with embedded data or an OBJ. The mesh's file name gives the new multiplayer level its title. The map-build worker uses the disc's base map and the desktop's **Empty** starter and mesh importer, with the same scale, axis and material defaults. The result opens as a map package kept in this browser.
+**File > New level from mesh** takes a GLB, a glTF with embedded data or an OBJ. The mesh's file name gives the new multiplayer level its title. The map-build worker uses the disc's base map and the desktop's **Empty** starter and mesh importer, with the same scale, axis and material defaults. The result opens as a map package kept in this browser.
 
 **File > Export structure as GLB** downloads the open level's first BSP, including collision and portals. The disc worker reads the saved geometry and the available shared caches. Unsaved geometry is excluded. The export keeps the desktop's rules for marking disc meshes and refusing maps already marked as built from your disc.
 
@@ -583,11 +583,11 @@ Every native part the web build leaves out is a row of `gated::GATED`, shown in 
 | What agents leave for review, and looks made from a concept | they are made by programs on the computer (`app/review.rs`, `app/look.rs`) | none |
 | The scene behind a menu, and the sheet of every screen | the scene is the menu's level as the game's renderer draws it, and drawing every screen at once would hold the page up | [UI Screens](#ui-screens) shows each screen as it moves, and Export downloads the one that is picked |
 | A HUD beside the game's own picture of it | the picture and the state come from a game `h2studio` is paired with | [the HUD page](#huds) draws it at any state that is set, and Before shows it without the edits |
-| A new map in the place of another of its name | `h2studio` keeps the one that made way (`starter_map::replaced`), and a page has room for one of each name | **New scenario** takes another name, or the name of one that was deleted on Home |
+| A new map in the place of another of its name | `h2studio` keeps the one that made way (`starter_map::replaced`), and a page has room for one of each name | **New level** takes another name, or the name of one that was deleted on Home |
 | Playlists read from Live and published | Live takes them from an admin who is signed in to `h2studio` | [Playlists](#playlists) makes them, saves them into the package and hands over the file, which `h2studio` opens and publishes |
 | A campaign's missions started, and levels of Halo and Halo 3 in it | a page cannot start the game, and `h2studio` converts the levels of the other games | [Campaigns](#skulls-and-campaigns) puts the levels of the disc in order and sets what each is played on, and Skulls makes the sets |
 | The values of every level's tags searched | the search reads all of every map | [All levels](#every-maps-tags-at-once) opens a level that has the tag or brings it into the open one, and the search looks through the open level's values |
-| A package shared or played, and projects | Live is reached from `h2studio`, a page cannot start the game, and a project is a folder | the package's page [builds its levels](#a-package-built) for download, and its Export is a file `h2studio` opens |
+| A package shared or played | Live is reached from `h2studio`, a page cannot start the game, and package folders here are in browser storage | the package's page [builds its levels](#a-package-built) for download, and its Export is a file `h2studio` opens |
 | Saving over the source | a page cannot write the visitor's files | the `<map>.edited.map` download |
 | The check for the original Xbox as a level changes | `workspace::xbox::make` lays the whole level out again each time, in some four times the level's size of memory | File > **Export map for the original Xbox (2004)...** makes the file and lists the same rows when it is asked to ([xbox-export.md](../studio/xbox-export.md#in-the-browser)) |
 | Play and pair | `std::process::Command`, a Unix socket, `libc::kill` | none |
@@ -601,7 +601,7 @@ Every native part the web build leaves out is a row of `gated::GATED`, shown in 
 | A character of another level posed, and a sky or a level behind him | the page holds the open level alone, and those are read from the rest of the disc | [the characters of the open level](#bones), before a studio's wall, a colour or nothing |
 | Word of a job that ends while the tab is hidden | a browser stops drawing a hidden tab | a window in view behind another is told, and [Settings](../studio/notices.md) says of which jobs |
 | Agent API socket | a Unix socket server on its own thread | the methods in-process |
-| Console | `portable-pty` | none |
+| Console | Game and Director need a local game connection. Terminal starts a shell through `portable-pty` | Log shows activity in the browser |
 | Recording a sound | the page has no microphone | Import a WAV or a FLAC |
 | Announcer voice and image generation | `ureq` with TLS, `std::process::Command` | none |
 | Screenshots and scripted input | Dear ImGui's test engine is native-only | none |
@@ -630,7 +630,7 @@ The document's own rules:
 
 The Pages workflow (`.github/workflows/pages.yml`, "Build Studio for the browser") installs wasm-bindgen-cli and the Emscripten SDK and runs the script before `bun run build`. The step has `continue-on-error: true`, so a failed Studio build doesn't hold the site, but the step after it writes an error annotation on the run; the page then says Studio could not start. The page's host and the worker are the site's own, built by `bun run build`, and `h2-web.wasm` (`bun run wasm`) carries `h2w_doc_open`, `h2w_scenario_open`, `h2w_files_read` and `h2w_doc_save`.
 
-CI's wasm32 check (`.github/workflows/ci.yml`, job `wasm32`) compiles `studio-web` and, in a step of their own, the tools' documents for wasm32 on every push and pull request, so a change that breaks either fails there. On the host, `cargo xtask test -p studio` and `cargo xtask check` run `cargo check -p studio --no-default-features --features web` (`studio_web_check` in `crates/tools/xtask/src/main.rs`), the one build of the web feature set that needs no wasm32 toolchain: a native-gated module reached from `theme`, `web` or `h2-web` fails it.
+CI's wasm32 check (`.github/workflows/ci.yml`, job `Types (wasm)`) compiles `studio-web` and, in a step of their own, the tools' documents for wasm32 on every push and pull request, so a change that breaks either fails there. On the host, `cargo xtask test -p studio` and `cargo xtask check` run `cargo check -p studio --no-default-features --features web` (`studio_web_check` in `crates/tools/xtask/src/main.rs`), the one build of the web feature set that needs no wasm32 toolchain: a native-gated module reached from `theme`, `web` or `h2-web` fails it.
 
 Live reuses a complete Pages bundle from the same master commit ([deploy from CI](../../live/live-worker/live-worker-deploy.md#deploy-from-ci)). Otherwise the deploy workflow (`.github/workflows/live-deploy.yml`) runs the script in its own job (`web (studio)`), also `continue-on-error` with an error annotation when it fails (and a check that the module and the provider's three files exist), hands `web/public/halo2/studio/` to the deploy job as an artifact, and ships the site at live.forbes.red, so Studio is at /couch/halo2/edit/ there too; `/sofa/halo2/edit` and the old `/halo2/editor/` go there ([web-play.md](../h2-web/web-play.md#on-liveforbesred)). The page's importmap names the public files' path (`/halo2/studio/`) and the rest goes through `publicPath` (`web/src/halo2/siteBlobs.ts`). There `studio-web_bg.wasm` is a blob in R2: `main.ts` asks `siteUrl` and hands the glue `/halo2/blob/<sha256>`; the provider's `imgui-sys-v1.wasm` stays a static asset ([web-play.md](../h2-web/web-play.md#heavy-files)).
 

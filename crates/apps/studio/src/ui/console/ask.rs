@@ -5,7 +5,7 @@
 //! subject is no longer what is in front does not send. Once sent, the box
 //! shows the request where it was asked: what the assistant changed, original
 //! against proposed, its review, and the owner's Roll back, One undo step
-//! and End. Accept stays in the Review panel.
+//! and End. Accept stays in History.
 
 use crate::ui::kit::words;
 use std::cell::RefCell;
@@ -170,7 +170,7 @@ pub(super) fn button(
 }
 
 /// The request as the box shows it: original against proposed, notes,
-/// and the owner's buttons. Accept is the Review panel's.
+/// and the owner's buttons. Accept is History's.
 fn card(ui: &Ui, id: &str, view: &RequestView, actions: &mut Vec<Action>) {
     words::body(ui, format!("Agent request #{} · {}", view.id, view.phase.label()));
     if let Some((review, state)) = view.review {
@@ -215,19 +215,16 @@ fn card(ui: &Ui, id: &str, view: &RequestView, actions: &mut Vec<Action>) {
             if row.action_off("Open review", &format!("{id}-review"), None) {
                 actions.push(Action::Review(ReviewAction::Open(review)));
             }
-            tips::says(ui, "Accept, ask for changes or discard it in the Review panel");
+            tips::says(ui, "Accept, ask for changes or discard it in History");
         }
-        let rollback = row.action_off("Roll back all", &format!("{id}-rollback"), off(&view.roll_back).as_deref());
-        if tips::told(ui, rollback, "Undoes every edit the assistant made for this request") {
+        if tips::told(ui, row.action_off("Roll back all", &format!("{id}-rollback"), off(&view.roll_back).as_deref()), "Undoes every edit the assistant made for this request") {
             actions.push(agent(AgentAction::RollBack(view.id)));
         }
-        let group = row.action_off("One undo step", &format!("{id}-group"), off(&view.group).as_deref());
-        if tips::told(ui, group, "Joins the assistant's edits for this request, so one Undo takes them all back") {
+        if tips::told(ui, row.action_off("One undo step", &format!("{id}-group"), off(&view.group).as_deref()), "Joins the assistant's edits for this request, so one Undo takes them all back") {
             actions.push(agent(AgentAction::Group(view.id)));
         }
         let end = (!view.phase.open()).then_some("The request is closed");
-        let end = row.action_off("End request", &format!("{id}-end"), end);
-        if tips::told(ui, end, "Stops the assistant from editing for this request. What it changed stays") {
+        if tips::told(ui, row.action_off("End request", &format!("{id}-end"), end), "Stops the assistant from editing for this request. What it changed stays") {
             actions.push(agent(AgentAction::End(view.id)));
         }
     });
@@ -250,7 +247,7 @@ mod tests {
             context: EditContext {
                 map: "a10".into(),
                 package: None,
-                scope: "this scenario only (a10)".into(),
+                scope: "this level only (a10)".into(),
             },
         }
     }
@@ -259,7 +256,7 @@ mod tests {
     fn the_box_names_its_subject_and_scope() {
         let lines = lines(&squad(2));
         assert_eq!(lines[0], "Squad grunts (#2)");
-        assert_eq!(lines[1], "Map a10 · package none · this scenario only (a10)");
+        assert_eq!(lines[1], "Map a10 · package none · this level only (a10)");
     }
 
     #[test]

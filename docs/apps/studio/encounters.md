@@ -102,7 +102,8 @@ with nothing picked.
 A new squad is like the selected one: its character, weapons, team, group
 and order. With none selected, or for a dropped character, it is of the
 map's first character, or of the one dropped. Its zone is the one with the
-firing point nearest to it.
+nearest firing point in its structure. Where no such zone exists the
+squad has no initial zone. See [placement records](bsp-editing.md#which-bsp-a-placement-uses).
 
 A squad says how many of its members come out on normal and on legendary.
 One that uses them all goes on to as members are added and taken out. One
@@ -132,7 +133,7 @@ step as the edit:
 
 A point stands on a sector when it lies over the sector's polygon within
 0.75 units of its plane (`ON_SECTOR`), a floor before a wall, the zone's
-fixed BSP first. The surface's facing is set with it.
+fixed BSP only when set. The surface's facing is set with it.
 
 ### Checks
 

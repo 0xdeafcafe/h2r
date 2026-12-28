@@ -1,38 +1,27 @@
-//! The bands under a tag's head (docs/apps/studio/tag-editing.md, "Save
-//! and live"), each until it is answered or closed:
-//!
-//! - the last Save's receipt, with its journal change and the build's
-//!   applied, skipped, needs export and failed outcomes;
-//! - a draft of the map that was never saved: **Restore 3 unsaved
-//!   changes** or **Discard** (`App::restore_draft`, `discard_draft`);
-//! - a write into data other tags share: the tags named, **Edit both**
-//!   (remembered for the tab) or **Cancel** (`App::answer_shared`).
-
-use crate::ui::kit::words;
+//! A save leaves a short notice. The foot leads to its account in Changes.
+//! Only a pending edit or recovery needs space at the field being edited.
 use std::path::PathBuf;
 
 use dear_imgui_rs::Ui;
 
-use super::shared_band::{self, band};
-use crate::app::frame::Scope;
-use crate::app::graph::Address;
-use crate::app::tag_changes::{NEEDS, SaveReceipt};
+use crate::app::tag_changes::SaveReceipt;
 use crate::app::tag_doc::TagEntry;
 use crate::app::{Action, App};
-use crate::theme;
-use crate::ui::kit::button::Button;
 use crate::ui::kit::feedback::{self, Level};
+use crate::ui::kit::icon::Icon;
+use crate::ui::kit::menu::{self, MenuRow};
+use crate::ui::kit::row::Row;
+use crate::ui::kit::tips;
 use crate::ui::screens::changes::moving::{Move, Rename};
+use crate::ui::shell::{Cell, Cx};
 
-/// The bands' memory: the receipt closed, and the recovered draft's line
-/// count (read once per file).
 #[derive(Default)]
 pub struct Bands {
-    closed: Option<SaveReceipt>,
+    seen: Option<SaveReceipt>,
     recovered: Option<(PathBuf, usize)>,
+    related: String,
     rename: Option<Rename>,
     moving: Option<Move>,
-    error: Option<String>,
 }
 
 /// The way to keep what no package can hold: its button and what it does.
@@ -55,232 +44,168 @@ fn lines_in(path: &std::path::Path) -> usize {
         .map_or(0, |edits| edits.iter().map(|(e, _)| e.set.len() + e.block.len()).sum())
 }
 
-/// The receipt's lines, in order: the tone, the words and the action.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum Act {
-    None,
-    /// Show the changes in this state in the Changes lens.
-    Show,
-    ExportMap,
-    SaveAgain,
+/// A partial save must never look like an unqualified success.
+fn outcome(r: &SaveReceipt) -> String {
+    let mut parts = Vec::new();
+    if r.applied != 0 || r.clean() || r.change.is_some() {
+        parts.push(format!("Saved {}", changes(r.applied)));
+    }
+    for (count, label) in [
+        (r.skipped.len(), "skipped"),
+        (r.needs_export.len(), "to export"),
+        (r.failed.len(), "failed"),
+    ] {
+        if count > 0 {
+            parts.push(format!("{count} {label}"));
+        }
+    }
+    parts.join(" · ")
 }
 
-/// The receipt as lines (module docs): what each count says and offers.
-/// `name` is the package's display name (`App::package_name`).
-pub fn receipt_lines(r: &SaveReceipt, name: &str) -> Vec<(&'static str, String, Act)> {
-    let mut out = Vec::new();
-    if let Some(change) = &r.change {
-        let reach = if r.reach.is_empty() { String::new() } else { format!(" · {}", r.reach) };
-        out.push(("ok", format!("{} Saved “{}” to {name}{reach}", theme::icon::CHECK, change.name), Act::None));
-    } else if r.applied > 0 || r.clean() {
-        out.push(("ok", format!("{} Saved {} to {}", theme::icon::CHECK, changes(r.applied), name), Act::None));
-    }
-    if !r.skipped.is_empty() {
-        out.push(("warn", format!("{} {} skipped: {}", theme::icon::SKIP_FORWARD, r.skipped.len(), r.skipped.join("; ")), Act::Show));
-    }
-    if !r.needs_export.is_empty() {
-        out.push((
-            "warn",
-            format!("{} {} need {NEEDS}: {}", theme::icon::ALERT_TRIANGLE, r.needs_export.len(), r.needs_export.join("; ")),
-            Act::ExportMap,
-        ));
-    }
-    if !r.failed.is_empty() {
-        out.push(("error", format!("{} {} failed: {}", theme::icon::CLOSE, r.failed.len(), r.failed.join("; ")), Act::SaveAgain));
-    }
-    for e in &r.elsewhere {
-        out.push(("faint", e.clone(), Act::None));
-    }
-    out
+/// The status bar's press opens the Changes pane, including from Bytes.
+pub(in crate::ui) fn foot(app: &App) -> Option<Cell> {
+    let r = app.save_receipt()?;
+    Some(Cell {
+        id: "tag-save-outcome",
+        words: outcome(r),
+        does: "Shows the last save, its destination and any changes left out",
+        acts: true,
+    })
 }
 
-/// The bands for the tag `t`, at the cursor.
 pub fn bands(ui: &Ui, app: &mut App, st: &mut super::TagsUi, t: &TagEntry, actions: &mut Vec<Action>) {
-    if app.browsing().is_some() {
+    if app.rests() {
         return;
     }
-    recovered(ui, app, &mut st.bands);
-    shared_band::draw(ui, app, t, actions);
-    if let Some(why) = app.tag_refusal(t.id) {
-        let words = format!("The edit was not made: {why}");
-        band(ui, || feedback::message(ui, Level::Error, &words, ui.content_region_avail()[0]));
+    if matches!(t.access, crate::app::tag_doc::Access::Read(crate::app::tag_doc::TOO_SHORT)) {
+        super::related_editable(ui, app, t, &mut st.bands.related);
     }
-    receipt(ui, app, st);
+    if app.browsing().is_none() {
+        recovered(ui, app, &mut st.bands);
+    }
+    super::shared_band::draw(ui, app, t, actions);
+    if app.browsing().is_none() && let Some(why) = app.tag_refusal(t.id) {
+        let words = format!("Could not make this edit. {}", crate::plain::reason(why));
+        feedback::message(ui, Level::Error, &words, ui.content_region_avail()[0]);
+        tips::says(ui, why);
+    }
+    let last = app.save_receipt();
+    if st.bands.seen.as_ref() != last {
+        if let Some(r) = last {
+            crate::ui::toast::push(outcome(r));
+        }
+        st.bands.seen = last.cloned();
+    }
 }
 
 fn recovered(ui: &Ui, app: &mut App, b: &mut Bands) {
-    let Some(path) = app.recovered_draft().map(std::path::Path::to_path_buf) else {
+    const MENU: &str = "##tag-draft-options";
+    let Some(path) = app.recovered_draft() else {
         b.recovered = None;
         return;
     };
     let n = match &b.recovered {
-        Some((p, n)) if *p == path => *n,
+        Some((p, n)) if p == path => *n,
         _ => {
-            let n = lines_in(&path);
-            b.recovered = Some((path, n));
+            let n = lines_in(path);
+            b.recovered = Some((path.to_owned(), n));
             n
         }
     };
-    let mut answer = None;
-    band(ui, || {
-        words::warning(ui, "This map has a draft that was not saved.");
-        let words = format!("Restore {} unsaved", changes(n));
-        crate::ui::kit::bar::action_group(ui, |row| {
-            if row.show(Button::new("tag-draft-restore", &words, "Puts the draft back on the map's tags, one undo step a line")) {
-                answer = Some(true);
+    let label = if n == 0 { "Unsaved draft for this map".into() } else { format!("Unsaved draft for this map · {}", changes(n)) };
+    let hit = Row::new("tag-draft", &label).list().icon(Icon::Warning)
+        .does("Restore this map's draft or discard it").trail(Icon::More, "Draft", "Restore or discard this draft").show(ui);
+    if hit.clicked || hit.opened || hit.trail {
+        menu::open_below(ui, MENU, false);
+    }
+    if let Some(_menu) = menu::popup(ui, MENU) {
+        if MenuRow::new("tag-draft-restore", "Restore draft").does("Restores the edits to this map, with one undo step per change").show(ui) {
+            match app.restore_draft() {
+                Ok(n) => app.info(format!("Restored {}", changes(n))),
+                Err(e) => app.error(e),
             }
-            if row.show(Button::new("tag-draft-discard", "Discard", "Throws the draft away. The packages stay as they are")) {
-                answer = Some(false);
-            }
-        });
-    });
-    match answer {
-        Some(true) => match app.restore_draft() {
-            Ok(n) => app.info(format!("restored {}", changes(n))),
-            Err(e) => app.error(e),
-        },
-        Some(false) => app.discard_draft(),
-        None => {}
+        }
+        if MenuRow::new("tag-draft-discard", "Discard draft").does("Deletes the unsaved draft and leaves the packages alone").show(ui) {
+            app.discard_draft();
+        }
     }
 }
 
-/// **Applies to: this map (lockout) ▾**: where the tag's saves apply, in
-/// words, with the other choice in its menu. A pick moves what this
-/// package saved for the tag to the other reach, and the tag's next saves
-/// follow it. The tag in front, where it was reached from and the reach
-/// picked, when one was.
-fn applies_to(ui: &Ui, app: &mut App) -> Option<(::tags::repo::TagKey, Scope, Scope)> {
-    let link = app.drawn_link()?;
-    let (address, scope) = (link.address.clone(), link.scope.clone());
-    let Address::Tag { key, .. } = &address else { return None };
-    let maps = app.index().ok().and_then(|ix| ix.reach(&address)).map(|m| m.len());
-    let here = match &scope {
-        Scope::Level(m) => Some(m.clone()),
-        Scope::Everywhere => app.loaded_map().map(str::to_owned),
-    };
-    let text = format!("Applies to: {}", crate::app::changes::applies_words(&scope, maps));
-    let mut rows = Vec::new();
-    if let Some(m) = &here {
-        let level = Scope::Level(m.clone());
-        rows.push(
-            crate::ui::kit::menu::rich::MenuItem::new(level.clone(), "tag-reach-level", theme::icon::MAP, capitalise(&crate::app::changes::applies_words(&level, maps)), "Its saves change this map's tag alone")
-                .current(scope == level)
-                .row(),
-        );
-    }
-    rows.push(
-        crate::ui::kit::menu::rich::MenuItem::new(Scope::Everywhere, "tag-reach-all", theme::icon::LAYERS, capitalise(&crate::app::changes::applies_words(&Scope::Everywhere, maps)), "Its saves change the tag on every map that holds it")
-            .current(scope == Scope::Everywhere)
-            .row(),
-    );
-    let picked = crate::ui::kit::menu::rich::rich_menu(ui, &text, "tag-receipt-reach", "Where this tag's saves apply", || rows)?;
-    (picked != scope).then(|| (key.clone(), scope, picked))
-}
-
-/// `every map (3)` as a menu row starts it: `Every map (3)`.
-fn capitalise(s: &str) -> String {
-    let mut c = s.chars();
-    c.next().map_or_else(String::new, |f| f.to_uppercase().chain(c).collect())
-}
-
-fn receipt(ui: &Ui, app: &mut App, st: &mut super::TagsUi) {
-    let Some(r) = app.save_receipt().cloned() else { return };
-    if st.bands.closed.as_ref() == Some(&r) {
-        return;
-    }
-    let lines = receipt_lines(&r, &app.package_name(&r.package));
-    let mut act = None;
-    let mut close = false;
-    let mut reach = None;
-    let (mut rename, mut moving, mut show) = (false, false, false);
-    band(ui, || {
-        for (i, (tone, words, a)) in lines.iter().enumerate() {
-            let _id = ui.push_id(i as i32);
-            let colour = match *tone {
-                "ok" => theme::OK,
-                "warn" => theme::WARN,
-                "error" => theme::ERROR,
-                _ => theme::FAINT,
-            };
-            {
-                let _colour = ui.push_style_color(dear_imgui_rs::StyleColor::Text, colour);
-                words::wrapped(ui, words);
-            }
-            let said = match a {
-                Act::None => None,
-                Act::Show if r.change.is_some() => Some(("Show skipped", "Shows in Changes what was left out")),
-                Act::Show => Some(("Show in Changes", "Shows what was saved on the Changes page")),
-                Act::ExportMap => Some(EXPORT),
-                Act::SaveAgain => Some(("Save again", "Tries what failed once more")),
-            };
-            if let Some((words, does)) = said
-                && Button::new("tag-receipt-act", words, does).show(ui)
-            {
-                act = Some(a.clone());
-            }
-        }
-        if let Some(error) = &st.bands.error {
-            let _colour = ui.push_style_color(dear_imgui_rs::StyleColor::Text, theme::ERROR);
-            words::wrapped(ui, error);
-        }
-        crate::ui::kit::bar::action_group(ui, |row| {
-            let mut press = |id: &str, words: &str, does: &str| {
-                let button = Button::new(id, words, does);
-                row.item(button.natural(ui), |ui| button.show(ui))
-            };
-            if r.change.is_some() {
-                rename = press("tag-receipt-rename", "Rename", "Gives this change another name");
-                moving = press("tag-receipt-move", "Move…", "Puts this change in another package");
-                show = press("tag-receipt-history", "Show in Changes", "Shows this change on the Changes page");
-            }
-            close = press("tag-receipt-close", "Close", "Puts this message away");
-        });
-        if r.applied > 0 {
-            reach = applies_to(ui, app);
-        }
-    });
+fn destination(r: &SaveReceipt, package: &str) -> String {
+    let mut parts = Vec::new();
     if let Some(change) = &r.change {
-        if rename {
-            st.bands.error = None;
-            st.bands.rename = Some(Rename::new(change.clone()));
-        }
-        if moving {
-            st.bands.error = None;
-            match Move::save(app, change) {
-                Ok(dialog) => st.bands.moving = Some(dialog),
-                Err(error) => st.bands.error = Some(error),
+        parts.push(change.name.as_str());
+    }
+    parts.push(package);
+    if !r.reach.is_empty() {
+        parts.push(&r.reach);
+    }
+    parts.join(" · ")
+}
+
+/// One row above the filter in Changes. Its scope is the saved change's.
+/// The scope of the next edit stays in the document bar.
+pub(in crate::ui) fn in_changes(cx: &mut Cx<'_, '_>) {
+    const MENU: &str = "##tag-save-actions";
+    let ui = cx.ui;
+    let app = &mut *cx.app;
+    let st = &mut cx.studio.tags;
+    let Some(r) = app.save_receipt() else { return };
+    let start = ui.cursor_screen_pos()[1];
+    let icon = if !r.failed.is_empty() { Icon::Error } else if !r.clean() { Icon::Warning } else { Icon::Done };
+    let where_to = destination(r, &app.package_name(&r.package));
+    let hit = Row::new("tag-last-save", &outcome(r)).list().icon(icon)
+        .does(&where_to).trail(Icon::More, "Last save", "Shows the destination and actions for this save").show_width(ui, cx.room[0]);
+    cx.room[1] = (cx.room[1] - (ui.cursor_screen_pos()[1] - start)).max(1.0);
+    if hit.clicked || hit.opened || hit.trail {
+        menu::open_below(ui, MENU, false);
+    }
+    if let Some(_menu) = menu::popup(ui, MENU) {
+        let r = r.clone();
+        menu::group(ui, &where_to);
+        if let Some(change) = &r.change {
+            if MenuRow::new("tag-receipt-history", "Show in History").does("Opens this change in the package history").show(ui) {
+                app.open_change(&change.package, &change.id);
+            }
+            if MenuRow::new("tag-receipt-rename", "Rename…").does("Gives this change another name").show(ui) {
+                st.bands.rename = Some(Rename::new(change.clone()));
+            }
+            if MenuRow::new("tag-receipt-move", "Move…").does("Moves this change to another package").show(ui) {
+                match Move::save(app, change) {
+                    Ok(dialog) => st.bands.moving = Some(dialog),
+                    Err(error) => app.error(error),
+                }
             }
         }
-        if show {
-            app.open_change(&change.package, &change.id);
-        }
-        if let Some(renamed) = Rename::ask(&mut st.bands.rename, ui, app) {
-            app.rename_save_receipt(change, renamed.name);
-        }
-        close |= Move::ask(&mut st.bands.moving, ui, app);
-    }
-    if let Some((key, from, to)) = reach {
-        let tag = ::workspace::edits::key_text(&key);
-        match app.reach_saved(&r.package, &tag, &crate::app::changes::scope_maps(&from), crate::app::changes::scope_maps(&to)) {
-            Ok(_) => st.set_scope(app, &key, to),
-            Err(e) => app.error(e),
-        }
-    }
-    match act {
-        Some(Act::Show) => {
+        if !r.skipped.is_empty() && MenuRow::new("tag-receipt-skipped", "Show skipped")
+            .does(&r.skipped.join("\n")).show(ui)
+        {
+            st.changes_view.all = true;
             st.changes_view.only = Some(crate::ui::screens::tag::changes::Only::Skipped);
-            if let Some(link) = app.drawn_link_mut() {
-                link.lens = "changes".into();
-            }
         }
-        Some(Act::ExportMap) => app.ask_export(),
-        Some(Act::SaveAgain) => app.dispatch(Action::Save),
-        Some(Act::None) | None => {}
+        if !r.needs_export.is_empty() && MenuRow::new("tag-receipt-export", EXPORT.0)
+            .does(&format!("{}\n{}", EXPORT.1, r.needs_export.join("\n"))).show(ui)
+        {
+            app.ask_export();
+        }
+        if !r.failed.is_empty() && MenuRow::new("tag-receipt-retry", "Save again")
+            .does(&format!("Tries to save the remaining edits\n{}", r.failed.join("\n"))).show(ui)
+        {
+            app.dispatch(Action::Save);
+        }
+        for detail in &r.elsewhere {
+            menu::group(ui, &crate::plain::said(detail));
+        }
+        menu::rule(ui);
+        MenuRow::new("tag-receipt-close", "Close").does("Closes this list and keeps the last save in Changes").show(ui);
     }
-    if close {
-        st.bands.closed = Some(r);
-        st.bands.error = None;
+    if let Some(renamed) = Rename::ask(&mut st.bands.rename, ui, app)
+        && let Some(change) = app.save_receipt().and_then(|r| r.change.clone())
+        && renamed.id == change.id
+    {
+        app.rename_save_receipt(&change, renamed.name);
     }
+    Move::ask(&mut st.bands.moving, ui, app);
 }
 
 #[cfg(test)]
@@ -288,41 +213,21 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_receipt_counts_each_outcome_apart_with_its_action() {
+    fn partial_save_counts_and_a_failed_write_never_claim_complete_success() {
         let r = SaveReceipt {
-            package: "tag-b".into(),
-            reach: "this map only".into(),
-            applied: 12,
-            skipped: vec!["p-0003 (object.flags of weap:x): expected 0, map has 4".into()],
-            needs_export: vec!["weap:x sounds: length 78 to 80".into(), "weap:x parts: grown".into()],
-            failed: Vec::new(),
-            elsewhere: vec!["also changed by tag-a (2)".into()],
-            change: None,
+            applied: 1, skipped: vec!["flags".into()], needs_export: vec!["a".into(), "b".into()],
+            failed: vec!["write".into()], ..SaveReceipt::default()
         };
-        let lines = receipt_lines(&r, "tag-b");
-        assert_eq!(lines[0].1, format!("{} Saved 12 changes to tag-b", theme::icon::CHECK));
-        let unsorted = SaveReceipt { package: crate::app::patch_store::SCRATCH.into(), applied: 1, ..SaveReceipt::default() };
-        assert_eq!(receipt_lines(&unsorted, "Unsorted")[0].1, format!("{} Saved 1 change to Unsorted", theme::icon::CHECK));
-        assert_eq!((lines[1].0, &lines[1].2), ("warn", &Act::Show));
-        assert!(lines[2].1.starts_with(&format!("{} 2 need Export map", theme::icon::ALERT_TRIANGLE)));
-        assert_eq!(lines[2].2, Act::ExportMap);
-        assert_eq!(lines[3], ("faint", "also changed by tag-a (2)".to_owned(), Act::None));
-        let failed = SaveReceipt { package: "p".into(), failed: vec!["writing p: disk full".into()], ..SaveReceipt::default() };
-        let lines = receipt_lines(&failed, "p");
-        assert_eq!(lines.len(), 1, "nothing applied: no Saved line: {lines:?}");
-        assert_eq!(lines[0].2, Act::SaveAgain);
+        assert_eq!(outcome(&r), "Saved 1 change · 1 skipped · 2 to export · 1 failed");
+        assert_eq!(outcome(&SaveReceipt { failed: r.failed, ..SaveReceipt::default() }), "1 failed");
     }
 
     #[test]
-    fn the_tag_save_receipt_names_its_journal_change() {
+    fn destination_names_the_journal_change_and_the_reach_at_save_time() {
         let change = crate::app::package_journal::ChangeRef {
-            package: "scratch".into(), id: "c-0003".into(), name: "Tune BR spread".into(),
+            package: "scratch".into(), id: "c-0003".into(), name: "Tune spread".into(),
         };
-        let r = SaveReceipt {
-            package: change.package.clone(), change: Some(change), reach: "every map".into(), applied: 3,
-            ..SaveReceipt::default()
-        };
-        assert_eq!(receipt_lines(&r, "Unsorted")[0].1,
-            format!("{} Saved “Tune BR spread” to Unsorted · every map", theme::icon::CHECK));
+        let r = SaveReceipt { change: Some(change), reach: "every map".into(), applied: 3, ..SaveReceipt::default() };
+        assert_eq!(destination(&r, "Unsorted"), "Tune spread · Unsorted · every map");
     }
 }

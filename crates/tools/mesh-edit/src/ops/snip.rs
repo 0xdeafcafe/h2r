@@ -243,20 +243,56 @@ impl Mesh {
         Ok((m, pivot))
     }
 
+    // The inspector, face finder and actual weld must agree on what fits.
+    fn accepts_foot(&self, face: FaceId, normal: Vec3, points: &[Vec3]) -> Result<(), u8> {
+        let n = self.face_normal(face);
+        if math::dot(n, normal) >= -0.9999 { return Err(1); }
+        let d = math::dot(n, self.face_center(face));
+        if !points.iter().all(|&p| (math::dot(n, p) - d).abs() <= ON_PLANE) { return Err(2); }
+        if !points.iter().all(|&p| self.covers(face, p)) { return Err(3); }
+        Ok(())
+    }
+
+    /// Why a generated cap on the selected shell survived a stitch.
+    pub fn kept_foot_reason(&self, cap: FaceId) -> &'static str {
+        let shell: BTreeSet<_> = self.selection().faces().collect();
+        let normal = self.face_normal(cap);
+        let points = self.face_positions(cap);
+        let best = self.face_ids().filter(|g| !shell.contains(g))
+            .map(|g| self.accepts_foot(g, normal, &points).err().unwrap_or(4)).max();
+        match best {
+            Some(4) => "The corners do not weld and there is no clear ring around the foot",
+            Some(3) => "No single face contains the whole foot",
+            Some(2) => "The foot is off the plane of the facing surfaces",
+            _ => "No surface faces the foot",
+        }
+    }
+
+    /// A nearby face that can contain this cap when centred on it.
+    /// No rotation, scaling or topology changes. Only the weld can prove a ring.
+    pub fn flat_landing(&self, cap: FaceId, shell: &[FaceId]) -> Option<Vec3> {
+        if !self.is_face(cap) { return None; }
+        let shell: BTreeSet<_> = shell.iter().copied().collect();
+        let normal = self.face_normal(cap);
+        let points = self.face_positions(cap);
+        let centre = self.face_center(cap);
+        self.face_ids().filter(|g| !shell.contains(g)).filter_map(|g| {
+            if math::dot(self.face_normal(g), normal) >= -0.9999 { return None; }
+            let at = self.face_center(g);
+            let by = math::sub(at, centre);
+            let moved: Vec<_> = points.iter().map(|&p| math::add(p, by)).collect();
+            self.accepts_foot(g, normal, &moved).ok()?;
+            Some(at)
+        }).min_by(|a, b| math::dist2(*a, centre).total_cmp(&math::dist2(*b, centre)))
+    }
+
     /// Stitches foot cap `cap` into the face it landed flat on, if one
     /// takes it (see the module docs); `shell` is the piece's faces, which
     /// never take it. Whether it was stitched.
     pub(super) fn stitch(&mut self, cap: FaceId, shell: &BTreeSet<FaceId>) -> Result<bool, MeshError> {
         let (cn, cp) = (self.face_normal(cap), self.face_positions(cap));
         let Some(g) = self.face_ids().find(|&g| {
-            if shell.contains(&g) {
-                return false;
-            }
-            let gn = self.face_normal(g);
-            let d = math::dot(gn, self.face_center(g));
-            math::dot(gn, cn) < -0.9999
-                && cp.iter().all(|&p| (math::dot(gn, p) - d).abs() <= ON_PLANE)
-                && cp.iter().all(|&p| self.covers(g, p))
+            !shell.contains(&g) && self.accepts_foot(g, cn, &cp).is_ok()
         }) else {
             return Ok(false);
         };

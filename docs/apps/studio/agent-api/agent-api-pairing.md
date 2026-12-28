@@ -214,7 +214,7 @@ One game session per Studio instance, launched or connected locally or through a
   |---|---|
   | `vr.status` | The view, the weapon, the frames shown in a few numbers, what is unsaved |
   | `vr.look {stand?, heading_deg?, head?, walk?, hands?, rest?, sit?, centre?, shows?, both?, hud?}` | The headset that is not there: moves it, its head and its hands in the open level |
-  | `vr.comfort {set?, start?}` | Comfort, the menu, the HUD, the stand-in's lens and the edge detail, a row each; `start` begins from a named set |
+  | `vr.comfort {set?, start?}` | Comfort, the menu, the HUD, the stand-in's lens and the edge detail, with `fixed` reporting movement, turn, arms and centre density. `start` applies a named set. Menu rows include `trigger_press` and `trigger_release`. Use `controls.open {"view":"headset"}` for cursor size |
   | `vr.controls {place?, set?, both?, reset?, listen?, cancel?}` | The buttons on foot, in a vehicle or with two weapons, and the clashes. `listen` needs a game |
   | `vr.trial {stop?}` | Measures what is saved and what is set by one motion, one against the other |
   | `vr.show {view?, see?, weapon?, point?, from?, moves?, place?, run?, against?, frame?, late?, hold?, page?}` | Sets what is shown. A wrong value changes nothing |
@@ -224,8 +224,8 @@ One game session per Studio instance, launched or connected locally or through a
   | `vr.keep`, `vr.runs`, `vr.rename {run, name}`, `vr.delete {run}`, `vr.compare {run, against}` | The measurements kept |
   | `vr.pacing {set?, usual?}` | The stream's pacing: the page's, the file's and the game's |
   | `vr.hold {weapon?, points?, amounts?, way?, copy_to?, new?, headset?}` | A weapon's points in centimetres, the way it is held and its scope; copies it, begins one, or has the player fit it with the headset on |
-  | `vr.setting {key, value}` | One of the game's own Video settings |
-  | `vr.undo {redo?}`, `vr.save`, `vr.discard` | The page's steps and its files |
+  | `vr.setting {key, value}` | A game Video setting. VR Resolution is read-only to preserve centre detail |
+  | `vr.undo {redo?, measurement?}`, `vr.save`, `vr.discard` | The page’s steps and files. `measurement` undoes the last keep, rename or delete separately, without redo |
 
 - **VR.** `game.vr {op}` queues one step of the link to the headset
   ([game-view.md](../game-view.md#enable-vr)): `enable {lan?}` and `disable`
@@ -964,15 +964,16 @@ One game session per Studio instance, launched or connected locally or through a
   map: `h2 studio open mainmenu`, `h2 studio render-stats`, then
   `h2 studio snapshot` and look at the PNG.
 - **An object's light.** `view.object_light {}` returns `{light, brightness,
-  lights, waiting}` for Model, Material, Clip and the tag Preview pane.
-  Studio comes first, then Daylight and the level's spots. A floor gives
-  `page`, `base`, `way` and its measured `bright` where available. Studio's
-  floor fields are null. `{"name": "Studio", "brightness": 125}` sets the
-  shared choice and percentage. A null name restores the backdrop's default,
-  and a null brightness restores 100%. Brightness accepts 25 through 400.
-  Both settings persist. The level is read on a worker, with the reason in
-  `waiting` until its spots are available. Hover cards and thumbnails
-  always use Studio at 100%.
+  brightness_used, lights, waiting}` for Model, Material, Clip and the tag
+  Preview pane. Studio comes first, then Daylight and the level's spots.
+  A floor gives `page`, `base`, `way` and its measured `bright` where available.
+  Studio's floor fields are null. `{"name": "Studio", "brightness": "auto"}`
+  sets the light and enables metering. A number from 25 through 400 selects
+  manual brightness. A null name restores the backdrop's light. A null
+  brightness restores Auto. `brightness_used` is the percentage for the
+  full-size preview, or null with the light off. The light and brightness
+  mode persist. `waiting` reports why the level's spots are unavailable.
+  Hover cards and thumbnails use Studio with Auto brightness.
   [Preview lighting](../level-lights.md#the-light-of-an-objects-picture)
 - **What moves in an object's picture.** `view.object_time {}` returns
   `{seconds, running}`: the one clock of the glows and sliding textures in those
@@ -1051,6 +1052,10 @@ An accepted request remembers both choices between sessions. Omit either
 to use its saved value. An invalid or refused request keeps both settings.
 The open level always uses its own materials.
 
+A live Drive sample includes `speed` in world units per second and
+`speed_tick` from the same vehicle in the live stream. Both are null when
+the reading is stale, the vehicle is absent or another trial is active.
+
 All four methods answer immediately with state. Read `preview.state`
 until `ready` is true before using `preview.do`. Read `why` for an
 explanation if a try returns to `still` before it is ready.
@@ -1100,7 +1105,15 @@ are kept.
 | `animation` | an object tag with its group (required: `scen:<name>`, `vehi:`, `mach:`, `bloc:` or `crea:`), and `animation`, a name in the object's own graph (required) | `world.object` for the player, `sim.spawn` as for `object`, `world.object.animate`, `session.wait`, `world.query` near it, `render.scene`, the capture |
 | `ui` | the screen expected (optional) | `ui.audit`, `ui.stack` and `ui.screen` where listed, the capture |
 | `hud` | a `<name>.state` method to read with it (optional: `superbounce`, `pogo`) | `cheat.list`, `cheat.set hide_hud false` when it was on, `session.wait`, the state, `render.scene`, the capture, then `hide_hud` back on |
+| `backdrop` | the map name (required) | Checks `session.status` and `cheat.list`, sets `hide_hud` if needed, waits two ticks, checks that the HUD is hidden across a fresh `render.capture` and restores the original setting even on failure |
 | `sound` | a `snd!` tag's name or datum (required) | `audio.play` to `player`, or with `distance` (0 to 1000 world units) `world.object` for the player and `audio.play` at the point that far in front of them; `audio.voices` every 100 ms for `seconds` (0.1 to 30, default 2), `audio.loops` |
+
+A `backdrop` is the still behind **Now** in HUD Design. It always skips
+edits, takes no `ticks` argument and only accepts `view: "render"`. It
+fails if the game is outside gameplay, the level or session activation
+changes during capture, the HUD cannot be hidden or the picture is black
+or unreadable. It never uses the window's previous frame. Its result has
+`reads.map` and `reads.hud` with `shown: false`.
 
 An `animation` preview checks the game lists `world.object.animate`
 before it spawns anything, and fails the job when it does not. `ticks`

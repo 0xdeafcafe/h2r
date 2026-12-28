@@ -106,6 +106,8 @@ pub struct View {
     pub restart: Option<String>,
     /// Fractions from the live object, independent of the still model's hits.
     pub vitality: Option<[f32; 2]>,
+    /// Stream epoch, tick, ticks per second and world units per second.
+    pub speed: Option<(u64, u64, f64, f32)>,
     /// What is tried, from the press of Try it until all is put away.
     pub on: Option<(Kind, TagId)>,
     /// What it waits for.
@@ -192,6 +194,8 @@ pub fn wire(app: &App) -> Value {
         "restart": v.restart,
         "body": v.vitality.map(|v| v[0]),
         "shield": v.vitality.map(|v| v[1]),
+        "speed": v.speed.map(|(_, _, _, speed)| speed),
+        "speed_tick": v.speed.map(|(_, tick, _, _)| tick),
         "on": v.on.is_some(),
         "as": v.on.map(|(kind, _)| kind.id()),
         "tag": v.on.map(|(_, tag)| name(tag)),
@@ -1057,6 +1061,14 @@ impl Play {
                 place: if on.range.is_some() || on.building.is_some() { Place::Range } else { Place::Level },
                 live: on.live && !on.leaving,
                 restart: on.restart.clone(),
+                speed: on.thing.filter(|_| on.live && !on.leaving && on.kind == Kind::Drive).and_then(|thing| {
+                    let sample = app.pairing.shown.as_ref().filter(|s| !s.stale)?;
+                    let rate = app.pairing.mirror.as_ref()?.tick_rate()?;
+                    let object = sample.objects.iter().find(|o| o.id == thing.key)?;
+                    let [x, y, z] = object.velocity;
+                    let speed = x.hypot(y).hypot(z);
+                    (speed.is_finite() && rate.is_finite() && rate > 0.0).then_some((sample.epoch, sample.tick, rate, speed))
+                }),
                 vitality: on.thing.filter(|_| on.kind == Kind::Damage).and_then(|thing| {
                     let object = app.pairing.shown.as_ref()?.objects.iter().find(|o| o.id == thing.key)?;
                     Some([object.body, object.shield])

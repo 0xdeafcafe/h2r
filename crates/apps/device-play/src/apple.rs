@@ -281,16 +281,23 @@ pub fn list(tools: &dyn Tools, stop: &Stop, work: &Path) -> Result<Vec<Listed>, 
 
 /// The team the checkout's own settings name (`Local.xcconfig`).
 pub(crate) fn has_team(root: &Path, name: &str) -> bool {
-    ["apple", name].iter().any(|dir| {
+    let mut valid = false;
+    for dir in ["apple", name] {
         let file = root.join("ship/platform").join(dir).join("Local.xcconfig");
-        fs::read_to_string(file).is_ok_and(|text| {
-            text.lines().any(|line| {
-                line.split_once('=').is_some_and(|(key, value)| {
-                    key.trim() == "DEVELOPMENT_TEAM" && !value.trim().is_empty()
-                })
-            })
-        })
-    })
+        let Ok(text) = fs::read_to_string(file) else { continue };
+        for line in text.lines() {
+            if let Some((key, value)) = line.split("//").next().unwrap_or("").split_once('=')
+                && key.trim() == "DEVELOPMENT_TEAM"
+            {
+                valid = valid_team(value.trim().trim_matches('"'));
+            }
+        }
+    }
+    valid
+}
+
+pub(crate) fn valid_team(value: &str) -> bool {
+    value.len() == 10 && value.bytes().all(|c| c.is_ascii_uppercase() || c.is_ascii_digit())
 }
 
 /// A build's own version, from what it is made of: `CFBundleVersion` takes
@@ -456,7 +463,8 @@ impl Driver for Apple {
             return Err(Fail::Said("only a Mac builds for Apple's devices".into()));
         }
         let project = project(job.device.kind);
-        if job.sends.team.trim().is_empty() && !has_team(&job.places.root, project.name) {
+        let team = job.sends.team.trim();
+        if (team.is_empty() && !has_team(&job.places.root, project.name)) || (!team.is_empty() && !valid_team(team)) {
             return Err(Fail::Said("the app requires a development team".into()));
         }
         job.run(&xcrun(job.tools, "devicectl")?.arg("--version"))?;

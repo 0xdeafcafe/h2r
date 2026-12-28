@@ -190,7 +190,7 @@ impl Options {
                 ];
                 either(ui, "extract-format", "Format", "What a string list is written as", of, &mut o.strings);
             }
-            if has(Kind::Scenario) && opens(ui, "extract-scenarios", "Scenarios", "JSON", &mut self.scenarios) {
+            if has(Kind::Scenario) && opens(ui, "extract-scenarios", "Levels", "JSON", &mut self.scenarios) {
                 words_in(ui, "Its placements are written as one file. There is nothing to choose.");
             }
         });

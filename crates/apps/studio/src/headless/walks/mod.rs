@@ -1,0 +1,219 @@
+//! Native proof walks. See docs/apps/studio/proof-walks.md.
+use std::fs::{self, OpenOptions};
+use std::io::Write;
+use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
+
+use anyhow::{Context, Result, anyhow, ensure};
+use dear_imgui_rs::Key;
+
+use super::{Headless, ONE_CONTEXT, cine_shots};
+use crate::app::{App, package_doc};
+use crate::script::{Button, Step};
+
+mod geometry;
+mod picture;
+mod world;
+
+const SIZE: [f32; 2] = [1440., 900.];
+const OPEN: &str = "##studio-bar>##bar-maps";
+
+/// Only this survives a restart. In particular it owns no editor state.
+struct Run {
+    name: &'static str,
+    dir: PathBuf,
+    data: tempfile::TempDir,
+    disc: String,
+    number: usize,
+    lines: Vec<String>,
+    failed: bool,
+}
+
+impl Run {
+    fn record(&mut self, step: &str, faults: Vec<String>) -> Result<()> {
+        self.number += 1;
+        let verdict = if faults.is_empty() {
+            "yes".to_owned()
+        } else {
+            format!("broken: {}", faults.join(", ").replace(['\n', '\r'], " "))
+        };
+        let line = format!("{} | {} {step} | {verdict}\n", self.name, self.number);
+        self.failed |= !faults.is_empty();
+        self.lines.push(line.clone());
+        let mut log = OpenOptions::new().create(true).append(true).open(self.dir.with_file_name("walks.txt"))?;
+        log.write_all(line.as_bytes())?;
+        Ok(())
+    }
+
+    fn open(&mut self) -> Result<Walk<'_>> {
+        let h = Headless::new(SIZE, 1.)?;
+        // Launch settings only. Even the ISO is opened in the level picker.
+        let mut app = Box::new(App::new());
+        app.set_data_root(self.data.path().join("data"));
+        app.edits_to_target();
+        app.no_window = true;
+        app.loads.background = true;
+        app.pairing.game_never = true;
+        app.pairing.level_view.enabled = true;
+        let mut w = Walk { run: self, h, app, faults: Vec::new(), last: None };
+        w.step("disc", |w| {
+            w.input(Step::Wait(5))?;
+            w.click(OPEN)?;
+            crate::probe::want(vec!["##here-source-path".into()]);
+            let opened = w.click("###open-browse");
+            crate::probe::want(Vec::new());
+            opened?;
+            w.click("##here-source-path")?;
+            w.input(Step::Type(w.run.disc.clone()))?;
+            w.key(Key::Enter)?;
+            w.until("disc catalogue", |w| w.app.opening_source().is_none() && !w.app.maps().is_empty())
+        });
+        Ok(w)
+    }
+}
+
+/// A fatal setup error is a step too. Ordinary failures stay with their
+/// step, so an unavailable control cannot skip the rest of the walk.
+fn walk(name: &'static str, body: impl FnOnce(&mut Run) -> Result<()>) -> Result<()> {
+    let _turn = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
+    ensure!(!name.is_empty() && name.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'-'), "bad walk name");
+    let dir = std::env::temp_dir().join("studio-walks").join(name);
+    if dir.exists() {
+        // A game run may still need the previous package. Never mix its
+        // files with a new run, even if the new save fails.
+        let previous = tempfile::Builder::new().prefix("previous-").tempdir_in(dir.parent().unwrap())?;
+        fs::rename(&dir, previous.path().join(name))?;
+        let _ = previous.keep();
+    }
+    fs::create_dir_all(&dir)?;
+    let mut run =
+        Run { name, dir, data: tempfile::tempdir()?, disc: String::new(), number: 0, lines: Vec::new(), failed: false };
+    let setup = || {
+        let disc = cine_shots::disc().context("missing disc/halo2.iso or H2_DISC")?;
+        run.disc = disc.canonicalize()?.to_string_lossy().into_owned();
+        body(&mut run)
+    };
+    if let Err(e) = setup() {
+        run.record("setup", vec![format!("{e:#}")])?;
+    }
+    ensure!(!run.failed, "\n{}", run.lines.concat());
+    Ok(())
+}
+
+struct Walk<'a> {
+    run: &'a mut Run,
+    h: Headless,
+    app: Box<App>,
+    faults: Vec<String>,
+    last: Option<picture::Picture>,
+}
+
+impl Walk<'_> {
+    fn step(&mut self, name: &str, act: impl FnOnce(&mut Self) -> Result<()>) {
+        if let Err(e) = act(self) {
+            self.faults.push(format!("{e:#}"));
+        }
+        let path = self.run.dir.join(format!("{:02}-{name}.png", self.run.number + 1));
+        if let Err(e) = self.capture(&path) {
+            self.faults.push(format!("picture: {e:#}"));
+        }
+        if let Err(e) = self.run.record(name, std::mem::take(&mut self.faults)) {
+            self.run.failed = true;
+            self.run.lines.push(format!("writing walks.txt: {e}\n"));
+        }
+    }
+
+    fn check(&mut self, ok: bool, why: impl Into<String>) {
+        if !ok {
+            self.faults.push(why.into());
+        }
+    }
+
+    fn words(&mut self, window: &str, words: &str) {
+        self.check(crate::probe::says(window, words), format!("{window} did not draw {words:?}"));
+    }
+
+    fn input(&mut self, step: Step) -> Result<()> {
+        self.h.step(&mut self.app, &step).with_context(|| format!("{step:?}"))
+    }
+
+    fn click(&mut self, name: &str) -> Result<()> {
+        self.input(Step::Click(name.into(), Button::Left))
+    }
+
+    /// An off-screen item may have an ID. Bring it into the pane before
+    /// pressing, so the click cannot land on a different control.
+    fn reveal(&mut self, pane: &str, name: &str) -> Result<()> {
+        for _ in 0..24 {
+            let win = self.h.scene.windows.iter().find(|w| w.name.contains(pane)).context("missing scrolling pane")?;
+            let [_, top, _, bottom] = win.inner;
+            let ([_, a, _, b], _) = self.h.scene.find(&format!("{pane}>{name}"))?;
+            if a >= top && b <= bottom {
+                return Ok(());
+            }
+            self.h.aim(&format!("win:{pane}"))?;
+            self.input(Step::Wait(2))?;
+            self.input(Step::Wheel(if a < top { 1. } else { -1. }))?;
+        }
+        Err(anyhow!("could not scroll {name} into {pane}"))
+    }
+
+    fn key(&mut self, key: Key) -> Result<()> {
+        self.input(Step::Key(key, 1))
+    }
+
+    fn shortcut(&mut self, key: Key, shift: bool) -> Result<()> {
+        self.h.hold(Key::ModCtrl, true);
+        self.h.hold(Key::ModShift, shift);
+        let sent = self.key(key);
+        self.h.hold(Key::ModShift, false);
+        self.h.hold(Key::ModCtrl, false);
+        sent?;
+        self.input(Step::Wait(3))
+    }
+
+    fn until(&mut self, what: &str, ready: impl Fn(&Self) -> bool) -> Result<()> {
+        let start = Instant::now();
+        while !ready(self) {
+            ensure!(start.elapsed() < Duration::from_secs(60), "timed out waiting for {what}: {:?}", self.app.status());
+            self.input(Step::Sleep(15))?;
+        }
+        self.input(Step::Wait(2))
+    }
+
+    fn level(&mut self, name: &str) {
+        self.step("level", |w| {
+            ensure!(!w.app.maps().is_empty(), "disc catalogue unavailable");
+            w.click(OPEN)?;
+            w.input(Step::Type(name.into()))?;
+            w.click(&format!("###here-h2-{name}"))?;
+            w.click("###open-selection-ok")?;
+            w.until("level", |w| w.app.loading().is_none() && w.app.session.map_name() == Some(name))?;
+            w.settled()
+        });
+    }
+
+    /// Keep a full local package, including its manifest and base file.
+    fn hand_over(&self, id: &str, request: serde_json::Value) -> Result<()> {
+        fn copy(from: &Path, to: &Path) -> Result<()> {
+            fs::create_dir_all(to)?;
+            for item in fs::read_dir(from)? {
+                let item = item?;
+                let dest = to.join(item.file_name());
+                let kind = item.file_type()?;
+                if kind.is_dir() {
+                    copy(&item.path(), &dest)?;
+                } else {
+                    ensure!(kind.is_file(), "not a package file: {:?}", item.path());
+                    fs::copy(item.path(), dest)?;
+                }
+            }
+            Ok(())
+        }
+        let game = self.run.dir.join("game");
+        let from = package_doc::local_dir(&self.app.data_root(), id).map_err(|e| anyhow!("{e}"))?;
+        copy(&from, &game.join("packages").join(id))?;
+        fs::write(game.join("check.json"), serde_json::to_vec_pretty(&request)?)?;
+        Ok(())
+    }
+}

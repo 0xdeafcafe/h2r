@@ -42,13 +42,13 @@ pub struct Thumbs {
 }
 
 impl Thumbs {
-    /// A store for `source`, its pictures in `<cache dir>/studio/pose-thumbs-studio`
+    /// A store for `source`, its pictures in `<cache dir>/studio/pose-thumbs-auto`
     /// (tests keep theirs in memory).
     fn of(source: Option<PathBuf>) -> Self {
         let cache = if cfg!(test) {
             ThumbCache::default()
         } else {
-            ThumbCache::at(agent_proto::cache_dir().join("studio").join("pose-thumbs-studio"))
+            ThumbCache::at(agent_proto::cache_dir().join("studio").join("pose-thumbs-auto"))
         };
         Self { source, asked: 0, cache }
     }
@@ -192,7 +192,7 @@ fn draw(object: TagId) -> Result<Picture, String> {
     let mut picture = OPEN.with(|open| {
         let mut open = open.borrow_mut();
         let OpenMap { map, files, .. } = open.as_mut().ok_or("no map is open")?;
-        super::thing_pictures::thumbnail(map, files, &piece, false, [EDGE; 2])
+        super::object_pictures::thumbnail(map, files, &piece, false, [EDGE; 2])
     })?;
     // The character picker uses an opaque well behind its thumbnail.
     let clear = STAGE.map(|c| (c * 255.0).round() as u32);

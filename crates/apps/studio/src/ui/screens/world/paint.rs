@@ -42,7 +42,7 @@ pub(super) struct Paint {
     rule: Draft<Option<Rule>>,
     materials: Materials,
     plants: Option<fn(&mut Paint)>,
-    /// The store the pictures on the GPU are of (`ThingPictures::turn`).
+    /// The store the pictures on the GPU are of (`ObjectPictures::turn`).
     #[cfg(feature = "native")]
     turn: u32,
     #[cfg(feature = "native")]
@@ -439,7 +439,7 @@ impl Hand for Paint {
         #[cfg(feature = "native")]
         {
             self.plants = Some(|paint| paint.things.plants());
-            let turn = cx.app.thing_pictures.turn();
+            let turn = cx.app.object_thumbnails.turn();
             if std::mem::replace(&mut self.turn, turn) != turn {
                 cx.studio.map_list.forget(cx.gpu, PICTURES);
             }
@@ -455,7 +455,7 @@ impl Hand for Paint {
             land::say(ui, Level::Info, "Not in the browser: the palettes are read from every map of the disc. Place puts down what is in this level");
         });
         #[cfg(feature = "native")]
-        if cx.app.thing_pictures.waiting() {
+        if cx.app.object_thumbnails.waiting() {
             crate::perf::keep_drawing("paint pictures");
         }
     }

@@ -19,13 +19,15 @@ use crate::app::tag_structure::{self as structure, Op};
 use crate::app::ToolKind;
 use crate::app::{Action, BlockOp, NavAction, TagAction};
 use crate::ui::interact as pick;
-use crate::ui::kit::button::Button;
+use crate::ui::kit::button::{Button, Tool};
 use crate::ui::kit::drag::{self, Cargo, Carried};
 use crate::ui::kit::field::{Change, TextField};
+use crate::ui::kit::form::Head;
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::list::{BlockList, Entry, ListHit};
 use crate::ui::kit::menu::{self, MenuRow};
 use crate::ui::kit::tips::{Bound, Tip};
+use crate::ui::kit::tokens::size;
 use crate::ui::kit::touch::Touch;
 use crate::ui::tags::keys;
 
@@ -65,6 +67,32 @@ fn fact(v: &Value) -> String {
 fn facts(name: &str, cells: impl Iterator<Item = Value>) -> String {
     let told = |w: &String| !w.is_empty() && !name.starts_with(w.as_str());
     cells.map(|v| fact(&v)).filter(told).take(FACTS).collect::<Vec<_>>().join("   ")
+}
+
+/// A table uses the same commands as the compact list, without its rows
+/// or second filter. Both dispatch through list_hit, including multi-picks.
+fn table_tools(ui: &dear_imgui_rs::Ui, id: &str, bar: &Bar<'_>, paste_off: Option<&str>) -> Option<ListHit> {
+    let b = bar.b;
+    let after = bar.shown as usize + 1;
+    let tools = [
+        (0, "Add", "Adds an entry at the end", Icon::Add, "", b.add, ListHit::Add),
+        (2, "Insert below", "Inserts an entry after this one", Icon::Insert, "Insert", b.add, ListHit::Insert(after)),
+        (3, "Copy", "Copies the picked entries", Icon::Copy, "Cmd+C", None, ListHit::Copy),
+        (4, "Paste", "Pastes the copied entries after this one", Icon::Paste, "Cmd+V", b.add.or(paste_off), ListHit::Paste(after)),
+        (5, "Duplicate", "Copies the picked entries in place", Icon::Duplicate, "Cmd+D", b.duplicate, ListHit::Duplicate),
+        (6, "Delete", "Removes the picked entries", Icon::Close, "Delete", b.delete, ListHit::Delete),
+    ];
+    let mut hit = None;
+    crate::ui::kit::bar::action_group_spaced(ui, 0.0, |row| {
+        for (index, label, does, icon, key, why, command) in tools {
+            let id = format!("{id}-tool-{index}");
+            let tool = Tool::new(&id, icon, label, does).key(Bound::Focused(key)).side(size::field()).off(why);
+            if row.item(size::field(), |ui| tool.show(ui)) {
+                hit = Some(command);
+            }
+        }
+    });
+    hit
 }
 
 impl Cx<'_, '_> {
@@ -156,10 +184,20 @@ impl Cx<'_, '_> {
         let top = ui.cursor_screen_pos()[1];
         let by_keys = self.st.cursor.by_keys;
         let menu_key = key == Some("menu");
-        let table = self.form && self.st.settings.form.table(tag, &r.path).table;
+        // Take the mode once. A menu in either view can change it during
+        // this frame, but only one view may draw or handle the keys.
+        let table = n > 0 && self.form && self.st.settings.form.table(tag, &r.path).table;
+        if table && element && !self.st.block_keys && !ui.io().want_text_input()
+            && !ui.is_popup_open_with_flags("", dear_imgui_rs::PopupQueryFlags::ANY_POPUP)
+            && !ui.is_any_item_active() && !ui.io().key_ctrl() && !ui.io().key_super() && !ui.io().key_alt()
+            && ui.is_key_pressed_with_repeat(Key::Insert, false) && b.add.is_none()
+        {
+            let slot = shown + u32::from(!ui.io().key_shift());
+            self.bar_op(r, child, n, shown, BlockOp::Insert(slot));
+        }
         let form_focus = element && self.st.cursor.editing;
         let form = self.form;
-        let keyed = self.st.block_keys || table || (form && !form_focus);
+        let keyed = self.st.block_keys || (form && !form_focus);
         let hit = {
             let cell = RefCell::new(&mut *self);
             let on_head = |on: &Touch| cell.borrow_mut().list_head(&bar, &id, on, head && menu_key);
@@ -177,7 +215,22 @@ impl Cx<'_, '_> {
                 menu: Some(&more),
                 ..BlockList::new(&id, &r.label, n as usize, &entry)
             };
-            parts.show(ui, &mut picked, &mut open, || cell.borrow_mut().list_body(&bar, top, &titles, key))
+            let body = || cell.borrow_mut().list_body(&bar, top, &titles, key, table);
+            if table {
+                let mut hit = None;
+                let count = picked.all.len();
+                let note = if count > 1 { format!("{note}, {count} picked") } else { note.clone() };
+                let title = Head {
+                    id: &id, words: &r.label, note: &note, here: head && by_keys,
+                    tools_w: 6.0 * size::field(), ..Head::default()
+                };
+                title.show(ui, &mut open, on_head, || {
+                    hit = table_tools(ui, &id, &bar, paste_off);
+                }, body);
+                hit
+            } else {
+                parts.show(ui, &mut picked, &mut open, body)
+            }
         };
         if let Some(hit) = hit {
             let all: Vec<u32> = picked.all.iter().map(|i| *i as u32).collect();
@@ -240,9 +293,9 @@ impl Cx<'_, '_> {
         }
     }
 
-    /// Under the rows of an open list: its table when that is on, the
-    /// comparison, or the fields of the element shown.
-    fn list_body(&mut self, bar: &Bar<'_>, top: f32, titles: &[Option<String>], key: Option<&'static str>) {
+    /// Both modes keep the same cursor and show the entry or comparison
+    /// below the chosen set of rows.
+    fn list_body(&mut self, bar: &Bar<'_>, top: f32, titles: &[Option<String>], key: Option<&'static str>, table: bool) {
         let Bar { r, list, child, shown, .. } = *bar;
         let (tag, pair, n) = (self.tag, r.address, list.count);
         if self.form && self.st.cursor.visit(Place::Element(pair)) {
@@ -261,14 +314,24 @@ impl Cx<'_, '_> {
         }
         self.depth += 1;
         let view = self.st.settings.form.table(tag, &r.path);
-        let table = self.form && view.table;
         if table && let Some(i) = self.element_table(bar) {
             self.show_element(r, i);
         }
         let other = view.compare.filter(|&o| o < n && o != shown);
         let comparing = self.form && other.is_some_and(|o| self.compare_in_place(r, list, child, shown, o));
         if !comparing {
-            self.open_element(r, list, child, shown);
+            // A real section keeps both the block and entry in the form's
+            // sticky path after the rows have scrolled away.
+            let id = format!("entry-{pair:x}-{shown}");
+            let entry = titles::text(titles, shown);
+            let section = (tag, pair, id.clone());
+            let reveal = self.st.has_field_focus(tag) && self.st.focus_blocks.contains(&pair);
+            let mut open = reveal || matches!(key, Some("edit" | "tab_edit"))
+                || self.st.sections.get(&section).copied().unwrap_or(true);
+            crate::ui::kit::form::section(self.ui, &id, &entry, "", &mut open, || {
+                self.open_element(r, list, child, shown);
+            });
+            self.st.sections.insert(section, open);
         }
         self.depth -= 1;
     }

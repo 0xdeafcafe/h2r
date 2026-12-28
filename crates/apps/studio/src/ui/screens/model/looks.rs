@@ -29,8 +29,6 @@ use crate::ui::kit::tips::{Bound, Tip};
 use crate::ui::kit::tokens::{self as t, size, space};
 use crate::ui::kit::row::Row;
 
-use crate::ui::kit::touch::{end_at, scroll};
-use crate::ui::kit::words::paragraph;
 use crate::ui::shell::Cx;
 use crate::ui::tags::class;
 use crate::app::{Action, App, Doc};
@@ -85,13 +83,9 @@ struct Going {
     /// What starts with it starts with this one instead.
     next: Option<String>,
     uses: Vec<LookUse>,
-    /// The question is to open.
-    ask: bool,
 }
 
 const DELETE: &str = "Delete the look###model-look-delete";
-/// The most rows of what uses it before they scroll.
-const USES: usize = 8;
 
 /// A share or points typed in a Health cell: `12.5%`, `31`. A number alone
 /// is a share, unless the table shows `points`.
@@ -292,36 +286,24 @@ impl Table {
     fn deleting(&mut self, cx: &mut Cx<'_, '_>, f: &Facts, desk: &mut Desk) {
         let ui = cx.ui;
         let Some(going) = &mut self.going else { return };
-        if std::mem::take(&mut going.ask) {
-            ui.open_popup(DELETE);
-        }
         let mut answer = None;
-        if let Some(_dialog) = crate::ui::kit::dialog::auto_dialog(ui, DELETE, None) {
-            let w = crate::ui::kit::dialog::dialog_width(ui, size::FORM_W);
-            let gap = |ui: &Ui| {
-                let [x, y] = ui.cursor_screen_pos();
-                end_at(ui, [x, y + space::WORD]);
-            };
-            paragraph(ui, &going.asks(), t::TEXT, w);
-            gap(ui);
-            scroll(ui, "##model-look-uses", [w, going.uses.len().min(USES) as f32 * size::ROW], || {
-                for (n, of) in going.uses.iter().enumerate() {
-                    let note = if of.times > 1 { format!("{}, {} times", of.how.words(), of.times) } else { of.how.words().to_owned() };
-                    let id = format!("model-look-use-{n}");
-                    if Row::new(&id, short(&of.name)).list().note(&note).does("Leaves the look and opens this").show(ui).clicked {
-                        cx.actions.push(Action::OpenDoc(Doc::Tag(of.tag)));
-                        answer = Some(false);
+        crate::ui::kit::dialog::Dialog::new(DELETE).show(ui, &mut true, |d| {
+            d.body(|| {
+                d.ask(&going.asks(), "");
+                d.well("##model-look-uses", going.uses.len() as f32 * size::row(), || {
+                    for (n, of) in going.uses.iter().enumerate() {
+                        let note = if of.times > 1 { format!("{}, {} times", of.how.words(), of.times) } else { of.how.words().to_owned() };
+                        let id = format!("model-look-use-{n}");
+                        if Row::new(&id, short(&of.name)).list().note(&note).does("Leaves the look and opens this").show(ui).clicked {
+                            cx.actions.push(Action::OpenDoc(Doc::Tag(of.tag)));
+                            answer = Some(false);
+                        }
                     }
-                }
+                });
             });
-            gap(ui);
-            answer = menu::dialog_foot(ui, "model-look-delete", "Delete", true, None).or(answer);
-            if answer.is_some() {
-                ui.close_current_popup();
-            }
-        } else {
-            answer = Some(false);
-        }
+            answer = d.action("model-look-delete", "Delete", true, None).or(answer);
+            answer.is_some()
+        });
         if let Some(yes) = answer
             && let Some(going) = self.going.take()
         {
@@ -500,7 +482,7 @@ impl Table {
                     return desk.edit(cx.app, f, SetupEdit::Delete { index });
                 }
                 let next = looks.iter().find(|v| v.index != index).map(|v| v.name.clone());
-                self.going = Some(Going { index, name: look.name.clone(), next, uses, ask: true });
+                self.going = Some(Going { index, name: look.name.clone(), next, uses });
             }
         }
     }
@@ -763,7 +745,7 @@ mod tests {
     #[test]
     fn a_look_in_use_says_what_becomes_of_its_users() {
         let of = |how| LookUse { how, tag: map::TagId(1), name: "vehi:cart".into(), times: 1 };
-        let going = |uses| Going { index: 1, name: "wreck".into(), next: Some("new".into()), uses, ask: false };
+        let going = |uses| Going { index: 1, name: "wreck".into(), next: Some("new".into()), uses };
         assert_eq!(going(vec![of(How::Starts)]).asks(), "Delete wreck? One thing uses it. What starts with it starts with new instead.");
         let both = going(vec![of(How::Starts), of(How::Squad)]).asks();
         assert!(both.starts_with("Delete wreck? 2 things use it.") && both.contains("by name"), "{both}");

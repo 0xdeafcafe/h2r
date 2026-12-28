@@ -21,15 +21,33 @@ Switch: none.
  0:00.300 of 2 tracks. Delete closes the gap, Shift+Delete leaves silence.                  Loudest -6.0 dB  44100 Hz
 ```
 
-A sound opens here from its tag, a take at a time, from a package's sound
-(**Edit on tracks** on either) and from a file. A looping sound opens a track
-at a time ([Looping sounds](#looping-sounds)). The file is never written
-over: a change is a line in a list, and the sound is made again from the file
-each time.
+A disc tag opens a view of Sound. The view keeps its tag address. The
+middle of the document and its docks follow one selection.
 
-In the browser the screen is the same but for Record, which says the page has
-no microphone, and **Download it**, which gives the finished sound as a WAV in
-the place of a running game to hear it in. Save puts the sound and its tracks in
+| View | Left | Document | Below | Properties |
+|---|---|---|---|---|
+| Wave (`snd!`) | Pitch ranges and takes | One wave per channel on the same clock | Takes with levels, length and mouth ticks | Playback, encoding, replacement and preview |
+| Lines (`udlg`) | Search the recorded lines by name or sound | The chosen line's Wave | Takes of that line | Character, linked sound, take and playback |
+| Music (`lsnd`) | Tracks, pieces and occasional sounds | Start, loop and end in order, with alternate routes below | Takes and, on desktop, the Timeline rehearsal | Piece, track and rehearsal settings |
+| Tracks | Library | Editable clips and volume lines | Imported clips and recorded takes | Selection, destination and final sound |
+
+`disc.rs` reads the dialogue's assigned vocalisations and follows their
+sound references. `ui/sound.rs` reads the takes and their levels once for
+the panes. A missing recording leaves the settings and readable takes
+available. On desktop a sound held by another map plays from there.
+Properties names the map to open for editing.
+
+In `wave.rs`, drag across the wave to select a stretch on all channels.
+**Play** hears that stretch or starts at the playhead. **Cut**, **Fade in**
+and **Fade out** open the take on tracks and make one undoable edit.
+**Edit on tracks** carries the selection across without an edit. A take
+with an existing edit opens where it was left. Select on those tracks to
+change it further. Package sounds and files open on tracks too. Save keeps
+the changes in the package and leaves the source file intact.
+
+The browser plays takes and edits tracks. Record, Voice and the combined
+music rehearsal need the desktop. **Download it** gives the finished sound
+as a WAV. Save puts the sound and its tracks in
 the package in the page's own files
 ([web-editor.md](../../studio-web/web-editor.md#saving)).
 
@@ -125,7 +143,7 @@ loop marked, and Save cuts it there again.
 
 | Part | Is |
 |---|---|
-| Open one | **Edit on tracks** in its tag's Preview pane, which asks which part when there are several, or **Edit its start, loop and end on the Sound screen** in the Music window |
+| Open one | In Music, pick a track and choose **Edit the whole loop** in Properties, or choose **Edit piece** for just the selected recording |
 | Goes round from, Up to | Where the loop starts and ends: the part that repeats. Dragged on the ruler, typed here, or I and O |
 | **Go round this**, in Change | Makes the stretch the loop |
 | Blend | How many ms of the loop's end turn into its start. It hides a jump |
@@ -328,7 +346,7 @@ open again with the sound. Nothing is saved until **Save**.
 
 | State | Shows |
 |---|---|
-| Nothing in it | "Drop a sound here", with **Import** |
+| Nothing in it | Drop a sound, bring in a file, choose a game sound, record a take or open a voice. Takes starts empty |
 | A file is being read | "Reading the sound" |
 | A change is being worked out | The clip is heard as it was, and the status bar says how many are left |
 | Too loud | The finished sound would be cut off at its loudest: how many samples, in the status bar. A press on it evens it out |
@@ -377,6 +395,6 @@ can undo ([the calls](../../../tools/sound-edit/sound-editor.md#the-agent-api)).
 
 ## Not here
 
-All of a looping sound together, and the flags and fades of its tracks, are the
-[Music window's](../rich-editors.md#music-looping-sounds). The mouth that goes with a line is made again when the take is saved, and drawn by
+Rehearse all the tracks and edit their flags and fades in the
+[Music view](../rich-editors.md#music-looping-sounds). The mouth that goes with a line is made again when the take is saved, and drawn by
 hand on [Lips](../lips.md), beside the sound's wave.

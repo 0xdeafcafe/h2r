@@ -272,7 +272,7 @@ pub mod method {
     pub const PACKAGE_PLAY: &str = "package.play";
     pub const PACKAGE_DIFF: &str = "package.diff";
     // What a package changes (docs/apps/studio/design/package.md,
-    // docs/apps/studio/design/changes.md; api/change_rows.rs,
+    // docs/apps/studio/design/package.md; api/change_rows.rs,
     // api/change_page.rs).
     pub const CHANGE_ROWS: &str = "change.rows";
     pub const CHANGE_MOVE: &str = "change.move";
@@ -313,7 +313,7 @@ pub mod method {
     // and the Timeline (api/bench.rs; docs/apps/studio/frame.md).
     pub const NODE_COLUMN: &str = "node.column";
     pub const LIBRARY_LIST: &str = "library.list";
-    pub const LIBRARY_THING: &str = "library.thing";
+    pub const LIBRARY_OBJECT: &str = "library.object";
     // What fills the Tags home beside the tree (api/tags_side.rs).
     pub const TAGS_SIDE: &str = "tags.side";
     pub const BENCH_LIVE: &str = "bench.live";
@@ -868,6 +868,7 @@ pub mod method {
     pub const TRAIN_OPEN: &str = "train.open";
     pub const TRAIN_WATCH: &str = "train.watch";
     pub const TRAIN_SAVE: &str = "train.save";
+    pub const TRAIN_UNDO: &str = "train.undo";
     pub const TRAIN_MODELS: &str = "train.models";
     pub const TRAIN_COMPARE: &str = "train.compare";
     pub const TRAIN_PLAY: &str = "train.play";
@@ -1279,6 +1280,7 @@ pub mod method {
     pub const DROP_CHECK: &str = "drop.check";
     pub const DROP_APPLY: &str = "drop.apply";
     pub const SHORTCUT_LIST: &str = "shortcut.list";
+    pub const SHORTCUT_SHOW: &str = "shortcut.show";
     pub const GEOMETRY_LIST: &str = "geometry.list";
     pub const GEOMETRY_OPEN: &str = "geometry.open";
     pub const GEOMETRY_CLOSE: &str = "geometry.close";
@@ -1385,6 +1387,9 @@ pub mod method {
     pub const MAKE_PICTURE_QUOTE: &str = "make.picture.quote";
     pub const MAKE_PICTURE_START: &str = "make.picture.start";
     pub const MAKE_PICTURE_RESULT: &str = "make.picture.result";
+    pub const MAKE_PICTURE_PICK: &str = "make.picture.pick";
+    pub const MAKE_PICTURE_STOP: &str = "make.picture.stop";
+    pub const MAKE_PICTURE_MORE: &str = "make.picture.more";
     pub const MAKE_PICTURE_KEEP: &str = "make.picture.keep";
     pub const MAKE_LIKE: &str = "make.like";
     pub const MAKE_LIKE_RESULT: &str = "make.like.result";
@@ -1519,6 +1524,18 @@ pub mod method {
     pub const FILMS_CLIPS_DELETE: &str = "films.clips.delete";
     // The Captures page (docs/apps/studio/design/captures.md).
     pub const FILMS_PAGE: &str = "films.page";
+    // Cursors and buttons, the selected package's pointer and controller sets.
+    pub const CONTROLS_LIST: &str = "controls.list";
+    pub const CONTROLS_OPEN: &str = "controls.open";
+    pub const CONTROLS_READ: &str = "controls.read";
+    pub const CONTROLS_NEW: &str = "controls.new";
+    pub const CONTROLS_SET: &str = "controls.set";
+    pub const CONTROLS_DELETE: &str = "controls.delete";
+    pub const CONTROLS_UNDO: &str = "controls.undo";
+    pub const CONTROLS_DISCARD: &str = "controls.discard";
+    pub const CONTROLS_PREVIEW: &str = "controls.preview";
+    pub const CONTROLS_SAVE: &str = "controls.save";
+
     // The Font editor (docs/apps/studio/fonts.md).
     pub const FONT_LIST: &str = "font.list";
     pub const FONT_READ: &str = "font.read";

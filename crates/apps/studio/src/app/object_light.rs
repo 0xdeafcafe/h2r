@@ -6,9 +6,8 @@ use level_objects::host;
 use level_objects::host::{FloorTexels, HostLight};
 use level_objects::host::ObjectLight;
 use scenario_edit::geometry::{Camera, cross, normalize};
-#[cfg(any(test, feature = "native"))]
 use scenario_edit::geometry::dot;
-use scenario_edit::native_view::preview::{Lamp, ShapeLight};
+use scenario_edit::native_view::preview::{self, Lamp, ShapeLight};
 
 #[cfg(any(test, not(feature = "native")))]
 use super::App;
@@ -25,16 +24,81 @@ pub(crate) fn checked_brightness(value: f32) -> Result<f32, &'static str> {
         .ok_or("brightness must be between 25 and 400 percent")
 }
 
+/// Preview brightness as selected in the window or in a render request.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub(crate) enum Brightness {
+    #[default]
+    Auto,
+    Manual(f32),
+}
+
+impl Brightness {
+    pub(crate) fn resolve(self, metered: f32) -> f32 {
+        match self {
+            Self::Auto => metered,
+            Self::Manual(value) => value,
+        }
+    }
+
+    #[cfg(feature = "native")]
+    pub(crate) fn json(self) -> serde_json::Value {
+        match self {
+            Self::Auto => serde_json::json!("auto"),
+            Self::Manual(value) => serde_json::json!(value),
+        }
+    }
+
+    fn from_ini(value: &str) -> Self {
+        let manual = value.strip_prefix("manual:");
+        let Ok(value) = manual.unwrap_or(value).parse() else { return Self::Auto };
+        match checked_brightness(value) {
+            // The old layout always wrote 100, including at the default.
+            Ok(value) if manual.is_some() || value != DEFAULT_BRIGHTNESS => Self::Manual(value),
+            _ => Self::Auto,
+        }
+    }
+}
+
+/// Display value around 0.30 is already readable under the Studio rig.
+/// A very dark base map gets at most three times the shadow exposure.
+pub(crate) fn auto_brightness(value: Option<f32>) -> f32 {
+    let Some(value) = value.filter(|v| v.is_finite()) else { return DEFAULT_BRIGHTNESS };
+    let dark = ((0.31 - value) / 0.18).clamp(0.0, 1.0);
+    (100.0 + 200.0 * dark * dark * (3.0 - 2.0 * dark)).round()
+}
+
+/// Meter the same default piece that its thumbnail uses. This runs on the
+/// object's read, so turning it or playing a material never meters it again.
+pub(crate) fn read_auto_brightness<R: std::io::Read + std::io::Seek>(
+    map: &mut map::Map<R>,
+    files: &mut assets::ResourceFiles,
+    tags: &tags::object::Context,
+    object: map::TagId,
+) -> f32 {
+    let group = tags.catalog.get(object).map(|t| t.group.0);
+    let bare_model = match group.as_ref() {
+        Some(b"mode") => Some(object),
+        Some(b"hlmt") => tags.resolve_model(object, tags::localization::StringId(0))
+            .ok().and_then(|model| model.render_model).map(|tag| tag.id),
+        _ => None,
+    };
+    let piece = match bare_model {
+        Some(mode) => preview::render_model(map, files, mode),
+        None => preview::object(map, tags, files, object, None),
+    };
+    auto_brightness(piece.ok().and_then(|piece| piece.base_value()))
+}
+
 /// The one choice shared by every preview in the window.
 #[derive(Clone, Debug, PartialEq)]
 pub struct PreviewLight {
     pub(crate) picked: Option<String>,
-    pub(crate) brightness: f32,
+    pub(crate) brightness: Brightness,
 }
 
 impl Default for PreviewLight {
     fn default() -> Self {
-        Self { picked: None, brightness: DEFAULT_BRIGHTNESS }
+        Self { picked: None, brightness: Brightness::Auto }
     }
 }
 
@@ -50,8 +114,8 @@ impl PreviewLight {
                     // Names are quoted so even a saved spot with spaces survives.
                     settings.picked = serde_json::from_str(name).unwrap_or_default();
                 }
-                if let Some(value) = line.strip_prefix("Brightness=").and_then(|v| v.parse().ok()) {
-                    settings.brightness = checked_brightness(value).unwrap_or(DEFAULT_BRIGHTNESS);
+                if let Some(value) = line.strip_prefix("Brightness=") {
+                    settings.brightness = Brightness::from_ini(value);
                 }
             }
         }
@@ -65,7 +129,11 @@ impl PreviewLight {
     /// The fields within the preview section, alongside Backdrop.
     pub fn ini_fields(&self) -> String {
         let name = serde_json::to_string(&self.picked).expect("a light name is a string");
-        format!("Light={name}\nBrightness={}\n", self.brightness)
+        let brightness = match self.brightness {
+            Brightness::Auto => "auto".to_owned(),
+            Brightness::Manual(value) => format!("manual:{value}"),
+        };
+        format!("Light={name}\nBrightness={brightness}\n")
     }
 }
 
@@ -78,7 +146,7 @@ pub(crate) enum LightKey {
     #[cfg(feature = "native")]
     Floor([[u32; 3]; 3], u32),
     #[cfg(not(feature = "native"))]
-    Direct([[u32; 3]; 5]),
+    Direct([[u32; 3]; 5], u32),
 }
 
 impl Default for LightKey {
@@ -97,6 +165,32 @@ impl LightKey {
         Self::Floor([floor.page, floor.base, floor.way].map(|v| v.map(f32::to_bits)), brightness.to_bits())
     }
 
+    /// Dimming still changes the lamps. Brightening lifts the dark pixels
+    /// after shading, with the original highlights available to the shoulder.
+    pub(crate) fn for_preview(self) -> (Self, f32) {
+        let split = |bits: u32| {
+            let percent = f32::from_bits(bits);
+            (percent.min(100.0).to_bits(), percent.max(100.0) / 100.0)
+        };
+        match self {
+            Self::Flat => (Self::Flat, 1.0),
+            Self::Studio(bits) => {
+                let (base, gain) = split(bits);
+                (Self::Studio(base), gain)
+            }
+            #[cfg(feature = "native")]
+            Self::Floor(texels, bits) => {
+                let (base, gain) = split(bits);
+                (Self::Floor(texels, base), gain)
+            }
+            #[cfg(not(feature = "native"))]
+            Self::Direct(record, bits) => {
+                let (base, gain) = split(bits);
+                (Self::Direct(record, base), gain)
+            }
+        }
+    }
+
     #[cfg(feature = "native")]
     pub(crate) fn resolve(self, camera: &Camera, over: impl FnOnce(&FloorTexels) -> HostLight) -> HostLight {
         match self {
@@ -113,16 +207,16 @@ impl LightKey {
 
     #[cfg(not(feature = "native"))]
     pub(crate) fn direct(light: ObjectLight, brightness: f32) -> Self {
-        let ObjectLight { ambient, primary, primary_direction, secondary, secondary_direction } = scaled(light, brightness);
-        Self::Direct([ambient, primary, primary_direction, secondary, secondary_direction].map(|v| v.map(f32::to_bits)))
+        let ObjectLight { ambient, primary, primary_direction, secondary, secondary_direction } = light;
+        Self::Direct([ambient, primary, primary_direction, secondary, secondary_direction].map(|v| v.map(f32::to_bits)), brightness.to_bits())
     }
 
     #[cfg(not(feature = "native"))]
     pub(crate) fn resolve(self, camera: &Camera) -> ObjectLight {
         match self {
-            Self::Direct(bits) => {
+            Self::Direct(bits, brightness) => {
                 let [ambient, primary, primary_direction, secondary, secondary_direction] = bits.map(|v| v.map(f32::from_bits));
-                ObjectLight { ambient, primary, primary_direction, secondary, secondary_direction }
+                scaled(ObjectLight { ambient, primary, primary_direction, secondary, secondary_direction }, f32::from_bits(brightness))
             }
             Self::Studio(brightness) => scaled(studio_light(camera), f32::from_bits(brightness)),
             Self::Flat => by_its_colours(),
@@ -153,11 +247,18 @@ pub(crate) fn studio_light(camera: &Camera) -> ObjectLight {
 }
 
 /// Diffuse lighting for the lightweight painted thumbnails, in full units.
-#[cfg(any(test, feature = "native"))]
 pub(crate) fn diffuse_at(light: &ObjectLight, normal: [f32; 3]) -> [f32; 3] {
     let key = (-dot(normal, light.primary_direction)).max(0.0);
     let rim = (-dot(normal, light.secondary_direction)).max(0.0);
     std::array::from_fn(|c| 2.0 * (light.ambient[c] + key * light.primary[c] + rim * light.secondary[c]))
+}
+
+/// The same display-space shoulder as the backdrop pass. All channels
+/// share one factor so that brightening a saturated base keeps its hue.
+pub(crate) fn brighten(colour: [f32; 3], gain: f32) -> [f32; 3] {
+    let headroom = 1.0 - colour.into_iter().fold(0.0, f32::max).clamp(0.0, 1.0);
+    let factor = 1.0 + (gain - 1.0) * headroom * headroom;
+    colour.map(|c| c * factor)
 }
 
 fn scaled(mut light: ObjectLight, brightness: f32) -> ObjectLight {
@@ -265,10 +366,45 @@ mod tests {
     }
 
     #[test]
+    fn auto_lifts_dark_bases_and_leaves_readable_bases_near_standard() {
+        for value in [0.13, 0.16, 0.20, 0.22] {
+            let percent = auto_brightness(Some(value));
+            assert!((200.0..=300.0).contains(&percent), "{value}: {percent}%");
+        }
+        for value in [0.28, 0.30, 0.34, 0.44] {
+            let percent = auto_brightness(Some(value));
+            assert!((100.0..=125.0).contains(&percent), "{value}: {percent}%");
+        }
+        assert_eq!(auto_brightness(None), 100.0);
+        assert_eq!(auto_brightness(Some(f32::NAN)), 100.0);
+    }
+
+    #[test]
+    fn the_shadow_boost_keeps_shiny_trim_below_white() {
+        let barrel = [33.0 / 255.0; 3];
+        let stock = [57.0 / 255.0; 3];
+        let bright_trim = [0.78, 0.74, 0.70];
+        for (percent, gain) in [(200.0, 2.0), (300.0, 3.0), (400.0, 4.0)] {
+            assert_eq!(LightKey::studio(percent).for_preview(), (LightKey::studio(100.0), gain));
+            let barrel_gain = brighten(barrel, gain)[0] / barrel[0];
+            let stock_gain = brighten(stock, gain)[0] / stock[0];
+            let trim = brighten(bright_trim, gain);
+            assert!(barrel_gain > stock_gain && stock_gain > trim[0] / bright_trim[0]);
+            assert!(trim[0] < 0.90, "{percent}% burns the trim: {trim:?}");
+            assert_eq!(brighten([1.0; 3], gain), [1.0; 3]);
+        }
+        assert_eq!(LightKey::Flat.for_preview(), (LightKey::Flat, 1.0));
+        assert_eq!(LightKey::studio(25.0).for_preview(), (LightKey::studio(25.0), 1.0));
+    }
+
+    #[test]
     fn preview_lighting_survives_reload_of_the_layout() {
         let old_ini = "[Studio][Preview]\nBackdrop=plain\n";
         assert_eq!(PreviewLight::from_ini(old_ini), PreviewLight::default());
-        let saved = PreviewLight { picked: Some("My saved spot".into()), brightness: 137.5 };
+        assert_eq!(PreviewLight::from_ini("[Studio][Preview]\nBrightness=100\n").brightness, Brightness::Auto);
+        let explicit = PreviewLight { brightness: Brightness::Manual(100.0), ..PreviewLight::default() };
+        assert_eq!(PreviewLight::from_ini(&format!("{old_ini}{}", explicit.ini_fields())), explicit);
+        let saved = PreviewLight { picked: Some("My saved spot".into()), brightness: Brightness::Manual(137.5) };
         let ini = format!("{old_ini}{}\n[Other][Window]\nBrightness=25\n", saved.ini_fields());
         let mut restarted = PreviewLight::default();
         restarted.restore_ini(&ini);

@@ -539,9 +539,8 @@ impl App {
             keep.append(Kind::Material, file.clone(), None, maps.clone(), None);
             material_file = Some(file);
         }
-        let made_from_halo = provenance["disc_sent"]
-            .as_array()
-            .is_some_and(|sent| !sent.is_empty());
+        let made_from_halo = provenance["masked_disc"] == true
+            || provenance["disc_sent"].as_array().is_some_and(|sent| !sent.is_empty());
         provenance["package"] = json!(package);
         provenance["maps"] = json!(maps);
         provenance["update"] = json!(update);

@@ -34,6 +34,7 @@
 mod bytes;
 pub mod campaign_list;
 mod canonical;
+pub mod controls;
 pub mod creatures_doc;
 pub mod disc_mark;
 pub mod forge;

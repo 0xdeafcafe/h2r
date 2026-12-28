@@ -491,7 +491,7 @@ the window and the API stay one path.
   both live as the `collision` row; the save writes the boxes;
   docs/tools/mesh-edit/modeling.md, "Interfaces".
 - **Interaction.** `api/interact.rs`: `clipboard.*`, `drop.check`,
-  `drop.apply` and `shortcut.list`, with the payload and target forms, in
+  `drop.apply`, `shortcut.list` and `shortcut.show`, with the payload and target forms, in
   [studio-redesign.md](../studio-redesign.md#interaction-over-the-api).
 - **BSP areas.** `api/areas.rs`: `area.list` gives each BSP with its
   clusters and instanced geometry (friendly name, face count, selected,
@@ -502,12 +502,18 @@ the window and the API stay one path.
   collision view (`off`, `over`, `alone`); `area.hover {origin, dir}` is
   the hover a ray makes, with its `geometry` and `label`. Each state
   answer has `geometry` and `hover_geometry` (`render`, `collision`,
-  `both`, or null) and `collision_view`. `area.rendered` is the BSP the
-  paired game renders, read back from its status (`rendered`, `loading`,
-  the toolbar `label`, `refusal`, `follow`, `offer`, and each BSP with its
-  `index`, `name` and `bounds`); `area.render {bsp?, follow?}` switches it
-  by index or name through the game's `sim.bsp.switch {bsp, queue: true}`
-  and frames the camera once the game reads it
+  `both`, or null) and `collision_view`. `area.rendered {}` gives Studio's
+  `current` index, `why` (game, cinematic, selected, camera or picked),
+  `follow`, `bsps` in scenario order and the game's own `rendered` and
+  `loading`. Both calls accept `{"at":{"point":[x,y,z]}}` to look up
+  `at` without moving. `area.render {"bsp":1}` frames and holds by
+  index or name. `area.render {"follow":true}` resumes following.
+  A pick takes precedence when both fields are supplied. The Level
+  filter is `only`, set with `area.render {"only":true}`. Open or close
+  the World bar menu on the next frame with `area.render {"menu":true}`
+  or `{"menu":false}`. A single structure has no menu or filter.
+  `failure` is the reason a switch failed, or null. Only a held game
+  switches in the background
   ([bsp-editing.md](../bsp-editing.md#the-rendered-bsp)).
   docs/tools/mesh-edit/modeling.md, "Picking an area";
   [bsp-editing.md](../bsp-editing.md#visual-or-collision).
@@ -673,7 +679,7 @@ the window and the API stay one path.
   the Picture screen's Make). Apply, accept and discard write through the
   bitmap's own `BitmapAction`s ([Generating images](agent-api-media.md#generating-images)).
 - **Reviews.** `api/review.rs` registers `ReviewApi`: `review.*` over
-  `App::reviews`, the Review panel's list; a verdict runs the command
+  `App::reviews`, History's list; a verdict runs the command
   `Action::Review` runs ([Reviews](agent-api-media.md#reviews)).
 
 ## AI ground
@@ -785,8 +791,9 @@ nothing, even when the call made several.
 | `skulls.set` | `skull?` (key or index), `on?`, `dials?` `{key: number}`, `name?` | edits the open set and answers the skull's card |
 | `skulls.open` | `package` and `path`, or `new` | opens a saved set or starts a new one |
 | `skulls.save` | `package?`, `replace?` | writes `skulls/<slug>.skulls.toml`, or the set's own path when it was opened from or saved to that package; when the file holds a different set, `REFUSED` naming it, unless `replace` chooses as the page does: `true` overwrites it, `false` saves a copy under a free name (`Winter-Storm 2`) |
-| `game_content.list` | `search?`, `origin?` (`built-in`, `example`, `package`) | Game content, a row per game type's `.rules` file: `shown`, `focus` and `rows` (`id`, `origin`, `title`, `source`, `presets` (names), `about` (the script's `about` line, else what its type is), `type`, `handlers`, `ok`, `checks`, `used_by` (the open playlist file's entries naming one of its presets), `game_type`, `map_mode`, `actions`); the search matches the title, source and preset names |
-| `game_content.open` | `id?`, `action?` (`open`, `playtest`, `map-setup`, `reveal`), `lens?` (`rules`, `presets`, `map-setup`), `discard?` | with no `id` shows Game content; else runs the action (default `open`, on `lens`, default `rules`); `UNSAVED` when it would replace a changed script, unless `discard`; answers `{said, front, game_type, lens}` |
+| `game_content.list` | `objects?` (boolean), `search?`, `origin?` (`built-in`, `example`, `package`) | Game content, a row per game type's `.rules` file: `shown`, `focus` and `rows` (`id`, `origin`, `title`, `source`, `presets` (names), `about` (the script's `about` line, else what its type is), `type`, `handlers`, `ok`, `checks`, `used_by` (the open playlist file's entries naming one of its presets), `game_type`, `map_mode`, `actions`); the search matches the title, source and preset names |
+| `game_content.list` with `objects: true` | `search?` | The displayed map's objects, each with a decimal tag ID string, name, path, group and placements (name, position and facing in degrees). Search matches name, group and path. |
+| `game_content.open` | `objects?` (boolean), `object?` (unique name, path or decimal tag ID), `angle?` (degrees), `placement?` (zero-based), `id?`, `action?` (`open`, `playtest`, `map-setup`, `reveal`), `lens?` (`rules`, `presets`, `map-setup`), `discard?` | with no `id` shows Game content. `objects` selects Objects when true or Game types when false. `object` picks a model with optional yaw `angle` or opens its `placement` in the level preview. With `id` runs the action (default `open`, on `lens`, default `rules`); `UNSAVED` when it would replace a changed script, unless `discard`; answers `{said, front, game_type, lens}` |
 | `game_type.status` | | the game type page: `key`, `title`, `retail_type`, `map_mode`, `lens`, `lenses` (`lens`, `offered`: every lens on every view, Map setup saying so where `map_mode` is null, `dirty`, `save_refused`), its `presets` (`name`, `values`) and `pending_replace` |
 | `game_type.lens` | `lens` (`rules`, `presets`, `map-setup`) | shows that lens; answers as `game_type.status` |
 | `game_type.save` | `lens`, `package?` | `rules` and `presets` save the one file, rules and presets together, to `package` or the edit target; `map-setup` the open map's map variant; `REFUSED` with the lens's `save_refused`; answers `{lens, package, path}` |
@@ -848,7 +855,7 @@ ground is laid live outside its built faces and null for the others
 built. `map.new`'s answer adds `template`, `holds` (the same) and `next`, the
 steps from there to a block-out and a play-test.
 
-`map.new {name, kind?, template?, replace?}` (`api/new_map.rs`) is File > New scenario
+`map.new {name, kind?, template?, replace?}` (`api/new_map.rs`) is the Level choice in File > New > New...
 ([editor.md](../editor.md), "New maps"). It builds a starter map over the open
 Halo 2 source and writes it as a derived package, waits for the build, then
 opens the map.
@@ -890,9 +897,9 @@ The block-out document is saved as `sources/<map>/blockout.yaml`, a ground as
 `REFUSED` while a map is built, shared or opened, and when the map that would go
 is open with unsaved edits.
 
-The dialog behind File > New scenario opens with `shell.dialog {id: "new-map",
+The Level form in New opens with `shell.dialog {id: "new-map",
 fields: {name?, kind?, starter?, replace?}}` and closes with `open: false`
-([agent-api.md](agent-api.md#dialogs)); `map.new` is its **Build map**. A map
+([agent-api.md](agent-api.md#dialogs)); `map.new` builds with the starter's default game types. A map
 built from the dialog opens with the Ground tool in hand when it has ground,
 else in block-out with the Plan tool on, and the status line names the next step ([editor-scenario.md](../editor-scenario.md#new-maps)).
 
@@ -1164,7 +1171,7 @@ A block-out's plan, `sources/<map>/plan.yaml`, the Plan bench's draft (a calibra
 
 **Calibration.** `scale` is `{from: [column, row], to: [column, row], is}`: two distinct pixel centres inside the picture, row 0 at the top, and the world units between them. The lower-left pixel's centre sits on `origin` (default `[0, 0]`), image Y runs north, then the picture turns `turn` quarter turns anticlockwise about `origin` (`plan_gen::sketch`). A picture that does not decode or is too large, a pixel outside it, one pixel twice, a length that is not positive or a turn past 3 is `INVALID_PARAMS`.
 
-**The read.** A draft the socket has touched is an agent's read (`lineage: agent`): `plan.generate {draft}` is `REFUSED` until the owner approves its digest (sketch, calibration and marks together) through `review.add {kind: "plan_read", target: {draft}}` and the Review panel. Any edit of the draft takes the approval away, a hand edit in the window included; `review.resolve` cannot give it. A draft drawn only in the window is hand-drawn and needs none. The draft, the sheet and the approval write no package file.
+**The read.** A draft the socket has touched is an agent's read (`lineage: agent`): `plan.generate {draft}` is `REFUSED` until the owner approves its digest (sketch, calibration and marks together) through `review.add {kind: "plan_read", target: {draft}}` and History. Any edit of the draft takes the approval away, a hand edit in the window included; `review.resolve` cannot give it. A draft drawn only in the window is hand-drawn and needs none. The draft, the sheet and the approval write no package file.
 
 Accept is `REFUSED` when the proposal was refused, is already accepted or discarded, the block-out has changed since it was generated, or its draft has changed or lost its approval. A write that fails puts every file back; Undo and Redo restore all of them, and a file changed outside Studio since stops the step. A brush its mark made at the last Accept and a person has since changed or removed is never overwritten: the next proposal lists it in `conflicts`. An unknown proposal id is `INVALID_PARAMS`; no block-out document, plan or proposal is `NO_DOCUMENT`.
 
@@ -1200,11 +1207,12 @@ themselves while a game is played on the machine: `state` is then `held` and
 | `train.start` | Starts a run of it, as a job at the lowest priority. `REFUSED` while another trains |
 | `train.pause`, `train.resume`, `train.stop` | Stops the rounds and keeps those that ended; goes on from them; ends the run at its last finished step |
 | `train.status` | `{state, why, run, name, step, steps, of, rounds: {done, of}, rounds_an_hour, curve: [{step, reward, within, win}], moved, compare, watching}` |
-| `train.step {step?, show?}` | A finished step: the clanker as it began, each try with its numbers and what it came to, the clanker it left, and the rounds to watch. `show` looks at it on the page |
+| `train.step {step?, show?}` | A finished step: the clanker as it began, each try with its numbers and what it came to, the clanker it left, and the rounds to watch. `show` selects it and brings Numbers and Test match forward on Training |
 | `train.runs`, `train.open {run}` | The runs on this machine, and one opened as it was left. `last` is the newest |
 | `train.watch {step?, round?, play?, at?, speed?, kill?, close?}` | A round in the World: opened, played, held, gone to a second or to the `next` or `last` kill, closed |
 | `train.save {name, step?}`, `train.models` | Keeps a step's clanker under `models/`, and lists those kept |
-| `train.compare {a?, b?, rounds?, stop?}` | Two clankers against each other on the maps of the setup, or how that is going |
+| `train.undo` | Undoes the last Keep or Setup change. A kept bot’s folder moves aside |
+| `train.compare {a?, b?, rounds?, stop?}` | A player can be a skill, a kept bot ID or `step:20` for the bot after step 20. A step uses the open run’s settings. Other pairs use Setup. Each seed plays both sides. With no arguments this returns status and the frozen players, run, setup, seeds and result |
 | `train.play {clanker, count?, team?}` | Seats a kept clanker in the paired game, by its `bots.add` |
 
 `rewards` is `{reward: weight}` from -10 to 10 and changes only those named.

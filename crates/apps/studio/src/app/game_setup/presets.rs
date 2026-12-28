@@ -927,3 +927,16 @@ mod tests {
         assert_eq!(app.rules.text, broken, "nothing was written");
     }
 }
+
+impl App {
+    /// The clock changes the file default, even on a type without presets.
+    /// Keep it on the Match history so a drag and the next preset edit undo in order.
+    pub(crate) fn match_light(&mut self, name: &str, value: Option<i32>) -> Result<(), String> {
+        let text = rules::form::set_setting(&self.rules.text, name, value)?;
+        if text != self.rules.text {
+            self.preset_write(text, self.game_setup.presets.selected.clone(), Some(format!("light:{name}")));
+            self.presets_sync();
+        }
+        Ok(())
+    }
+}

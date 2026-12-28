@@ -165,7 +165,7 @@ H2_AGENT=<cache>/h2recomp/editor-<pid>-<n>.sock H2_MAP_DIR=$TMPDIR/h2studio-play
 ```
 
 - `h2` is the path in Game > Advanced, else `$H2_BIN`, else the `h2` beside the
-  editor's executable (a checkout's `target/<profile>/h2`), first beside the
+  editor's executable (`h2.exe` beside `h2studio.exe` on Windows), first beside the
   file a symlinked editor points to (`~/.cargo/bin/h2studio` into
   `target/release`) and then beside the link itself, else
   `~/.cargo/bin/h2`, else `h2` on the `PATH`, else the lab host's copy
@@ -284,7 +284,9 @@ status, and a second connection for the binary live mirror.
   plate show the largest issue count. Clicking the bar's count opens
   **Pending**. On a conflicted field, choose **Take the game's value**
   to put the game's value in the document or **Overwrite** to send the
-  document's value. The field badge shows when the game reads it.
+  document's value. In a narrow column the first link reads **Use game**.
+  Rest the pointer on **Changed in game** or **Refused** for the game's reason.
+  The field badge shows when the game reads it.
   Moving or turning a placement also moves its linked live object. Deleting
   a placement deletes that object. **Respawn now** applies creation-time
   edits using the loaded placement. Pending shows when a changed block or

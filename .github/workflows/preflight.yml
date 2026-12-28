@@ -1,0 +1,61 @@
+name: Repository checks
+on:
+  workflow_call:
+    inputs:
+      commit:
+        type: string
+        default: ''
+      focused:
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  repo:
+    name: Formatting, lock, layers and docs
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      CARGO_INCREMENTAL: '0'
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          ref: ${{ inputs.commit || github.sha }}
+          fetch-depth: 2
+      - name: Check patch formatting
+        run: git -c core.whitespace=blank-at-eol,blank-at-eof diff --check HEAD^ HEAD
+      - name: CI routing and deploy selection
+        run: scripts/tests/ci.sh
+      - uses: ./.github/actions/setup
+        with:
+          lfs: 'false'
+          sccache: 'true'
+      - id: compiler
+        name: Check the lock file and compile xtask
+        run: cargo build --locked -p xtask
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: linux-xtask
+          path: target/debug/xtask
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 1
+      - name: Crate layers
+        run: target/debug/xtask crate-graph layers --check
+      - name: Crate table
+        if: "!cancelled() && steps.compiler.outcome == 'success'"
+        run: target/debug/xtask crate-table --check
+      - name: Docs
+        if: "!cancelled() && steps.compiler.outcome == 'success'"
+        env:
+          FOCUSED: ${{ inputs.focused }}
+        run: |
+          if [[ $FOCUSED == true ]]; then
+            mapfile -d '' -t docs < <(git diff --name-only -z --diff-filter=ACMR HEAD^ HEAD -- 'docs/*.md')
+            if (( ${#docs[@]} == 0 )); then exit 0; fi
+            target/debug/xtask docs-check --strict "${docs[@]}"
+          else
+            target/debug/xtask docs-check --strict
+          fi

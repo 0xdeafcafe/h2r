@@ -25,11 +25,11 @@ conversations, one conversation, and the connections.
 | Part | What it does |
 |---|---|
 | Text | Markdown: heads, lists, tables, code with a copy button, links that open web pages only (`markdown::page`). A text that comes in lumps shows at an even speed (`said::shows`). |
-| The end | Stays in view as more comes. A turn of the wheel leaves it, and **Newest** goes back. |
+| The end | Short conversations sit against the input. A longer one follows the newest reply until the reader scrolls up. **Newest** resumes following. |
 | A tool | One plain line (`says::line`). It folds open to what it was given and what came back. |
 | A picture | In the text, and large when it is pressed. It is kept beside the conversation. |
-| A change | A card: each value before and after, **Accept**, **Take back**. One that waits in Review has **Pick in Review** instead. Accepted or undone, the card is one line. |
-| A step only the owner takes | A card with why, the method and all of its parameters, and a button that runs it as the owner's own call. |
+| A change | Press **Before** or **After** for a larger picture. **Show changes** lists the values. **Accept** folds the edit into one line and **Take back** undoes it. A proposal has only **Pick in Review**. A refusal says why nothing changed. |
+| A step only the owner takes | The card gives the reason and the action. Picture generation stays in its editor, where the owner picks the references and presses **Make**. |
 | A question, or a permission | A card with the choices and a field, or **Allow**, **Always here** and **No**. |
 | The owner's message | Pressed, it has **Edit and send again** and **Copy**. |
 | The box | `Return` sends, `Shift+Return` begins a line. What is sent while it works waits above the box, and goes back into it when pressed. |
@@ -39,6 +39,23 @@ conversations, one conversation, and the connections.
 (`App::can_take_back`); otherwise it is off and says why. Only what is in view
 is laid out, so a long conversation costs no more than a short one
 (`screens/assistant/said.rs`).
+
+For a live level edit, `assistant/comparison.rs` renders the same camera
+before and after the `change` tool. The card keeps both pictures, the camera
+and their size beside the local conversation. If the camera moved, a render
+failed or both pictures are identical, the card shows values alone. Neither
+the tool result nor `assistant.read` includes the comparison. The assistant
+also rejects attachments from the local texture pack, including linked files.
+It checks pictures for the disc mark at attachment and again before sending.
+Map textures stay out of automatic picture replies. The owner can still
+export them locally and attach pictures of their own.
+
+The lock beside the model changes the same level preference as Settings.
+**Edit this draft** puts edits on Undo. **Work in a copy** sends them to
+Review. An open Agent request names the only edit allowed and takes
+precedence over that preference. The assistant cannot set its own scope.
+If the level or package changes during a reply, the conversation's editing
+tools refuse further changes until the owner asks again.
 
 ## Conversations
 
@@ -85,8 +102,10 @@ name for each.
 | The programs are the owner's, as installed. | `Machine::find` looks for them; none is bundled, downloaded or changed. A missing one has a link to its maker's page. |
 | An API key is where the system keeps passwords and nowhere else: the macOS Keychain or Windows Credential Manager. | `host_shell::vault`, services `ick-assistant-claude` and `ick-assistant-codex`. The program gets it in its environment. `assistant.json` says only that there is one. |
 
-A connection's state is asked again after ten minutes, or after 15 seconds
-when it was a no (`connect::STALE`).
+The CLI checks its own sign-in separately. Only the signed-in state is kept.
+The next check is after ten minutes, or 15 seconds when signed out
+(`connect::STALE`). A reply in progress can finish after a settings change.
+The next message starts a fresh process with the current settings.
 
 ### Claude
 
@@ -111,7 +130,7 @@ claude -p --input-format=stream-json --output-format=stream-json --verbose
 
 ### Codex
 
-JSON lines over stdin and stdout: `initialize`, `account/read`,
+Codex exchanges JSON lines over stdin and stdout with `initialize`,
 `thread/start`, `thread/resume` or `thread/fork`, `turn/start` and
 `turn/interrupt`. It runs with `approvalPolicy: on-request` and `sandbox:
 workspace-write`. Its approval requests are answered by their own ids. An
@@ -142,6 +161,10 @@ owner's step in it. Without a socket (`--no-listen`) there are no tools, and
 the conversation says so.
 
 ## Skills
+
+Closing **Add a skill** during a lookup leaves the lookup running.
+**Review skills** in Settings opens its progress or the results. Adding a
+skill requires a separate click on its card.
 
 A skill is a folder with a `SKILL.md`: a page the assistant reads before a
 kind of work. **Tools > Settings**, or **Skills and tools** on the connections
@@ -177,7 +200,7 @@ added in Settings by a name and its command or link, with the keys it needs.
 | Step | What happens |
 |---|---|
 | Add | The dialog shows the whole command, and says that it runs on the owner's computer each time a conversation begins, or the address that is sent to. **Add it** also tests it |
-| Keys | In the system's password store, services `ick-tools-<server>-<key>`. The settings have only their names. `assistant-server` (`serve.rs`) gives them to the program as variables, or to the address as headers, so none is on a command line |
+| Keys | The system keychain holds `ick-tools-<server>-<key>`. Settings keeps only the names. The form refuses common key arguments and credentials in URLs and points to **Keys**. `assistant-server` (`serve.rs`) passes keys as environment variables or headers. |
 | Start | The command is taken apart as a shell does, and no shell runs it. It does not get the owner's Claude or Codex key, nor the way to the editor (`serve::NOT_THEIRS`) |
 | Use | Each tool is asked about in the panel |
 | Test | Starts it, asks for its tools, and ends it. The row lists them by name, or says why there are none |
@@ -286,7 +309,7 @@ makes its steps one undo step named `Agent #N: <request>` (`TagDoc::squash`),
 unless an edit of the owner's sits between them; then they stay separate and
 the card says so. One undo step does the same by hand.
 
-**The owner's buttons.** Open review shows the item in the Review panel, where
+**The owner's buttons.** Open review opens its entry in History, where
 Accept, Comment and Discard stay. Roll back all undoes exactly the assistant's
 steps of the tag, newest first; it is off while an edit of the owner's to the
 tag is newer than the assistant's oldest, or while the request is stale. When
@@ -326,7 +349,7 @@ h2studio mcp ── tools.call ──► studio-chat.sock (Listener::chat)
 | Part | Rule |
 |---|---|
 | Socket | `studio-chat.sock` beside the ordinary socket (`studio.sock` gives `studio-chat.sock`), mode 0600, on the ordinary socket's queue. The window opens it with the ordinary one (`main.rs`); `--no-listen` and `--serve` open neither. |
-| Owner's verdicts | `scope::OWNER_ONLY`: `plan.accept`, `look.accept`, `concept.settle`, `review.resolve`, `image.accept`, `image.apply`, `make.picture.keep`, `make.like.keep`, `make.code.keep`, `asset.new.keep`, `codex.sign_in`, `codex.sign_out`, `package.enable`, `package.export`, `director.start`, `director.act`, `director.incursion.act`, `director.terrain`, `director.site`, `director.template`, `director.rate`, and `assistant.send`, `assistant.stop` and `assistant.answer`. `scope::chat_call_refusal` reserves `start` and `stop` for the owner on both `director.incursion` and `director.expedition`. Only the owner may call [Incursion](director.md#incursion-api) actions `compose` and `geometry`. The assistant may read `status` and run the offline `check`. Refused before the handler with `REFUSED`, `data: {scope: "chat", why: "owner_only", method}`. Key, picks, Keep and spend confirmations are the Review panel's and the handlers' own refusals ([studio-agent.md](studio-agent.md), [Studio agent skill](../../../.claude/skills/h2-studio-agent/SKILL.md)). |
+| Owner's verdicts | `scope::OWNER_ONLY`: `plan.accept`, `look.accept`, `concept.settle`, `review.resolve`, `image.accept`, `image.apply`, `make.picture.keep`, `make.like.keep`, `make.code.keep`, `asset.new.keep`, `codex.sign_in`, `codex.sign_out`, `package.enable`, `package.export`, `director.start`, `director.act`, `director.incursion.act`, `director.terrain`, `director.site`, `director.template`, `director.rate`, and `assistant.send`, `assistant.stop` and `assistant.answer`. `scope::chat_call_refusal` reserves `start` and `stop` for the owner on both `director.incursion` and `director.expedition`. Only the owner may call [Incursion](director.md#incursion-api) actions `compose` and `geometry`. The assistant may read `status` and run the offline `check`. Refused before the handler with `REFUSED`, `data: {scope: "chat", why: "owner_only", method}`. Key, picks, Keep and spend confirmations are History's and the handlers' own refusals ([studio-agent.md](studio-agent.md), [Studio agent skill](../../../.claude/skills/h2-studio-agent/SKILL.md)). |
 | Agent request | While one is open, its gate and attribution ([Agent requests](#agent-requests)). |
 | The owner's bar | `shell.command` is refused (`scope::chat_call_refusal`, `REFUSED`, `data: {scope: "chat", why: "owner_bar", method}`): the assistant calls `command.run` or the method itself. The method a `command.run` row runs passes the same check as the assistant's own call of it (`CommandBar::chat`, set by `Api::take`), so `command.run` of an owner's verdict answers `owner_only` too. |
 | The owner's gates | Publishing, what may cost money, saving over a file, deleting and taking the window away are refused in `Api::call_now` with `data: {scope: "owner", why, button, owner, method, params}` ([The owner's gates](agent-api/studio-tools.md#the-owners-gates)). The panel shows the step as a card with its button. |
@@ -343,6 +366,7 @@ against a process that finds the ordinary socket: that is the owner's API.
 |---|---|---|
 | `assistant.list {all?}` | anyone | the conversations of what is open, or all |
 | `assistant.read {conversation?, last?}` | anyone | what was said in one, what waits, and its questions |
+| `shell.panel {panel:"assistant", conversation?}` | the window | opens a loaded conversation without sending a message. Use `connections:true` for Connections |
 | `assistant.send {text, conversation?}` | the owner | sends a message |
 | `assistant.stop {conversation?}` | the owner | ends the answer |
 | `assistant.answer {conversation?, ask, answer?, picked?}` | the owner | answers a question |

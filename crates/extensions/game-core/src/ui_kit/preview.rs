@@ -248,6 +248,18 @@ impl Fonts {
             None => text_layout::lines_drawn(height, spec::fallback::LINE, spec::fallback::LINE),
         }
     }
+    /// With integer advances and ascent, x * scale < room is
+    /// x < ceil(room / scale). Keep the strict edge and baseline tests.
+    fn box_lines(&self, index: i16, text: &str, place: Rect, scale: f32) -> (Vec<text_layout::Line>, usize) {
+        let room = |n: i32| (n as f32 / scale).ceil() as i32;
+        (self.wrap(index, text, room(place.width())), self.lines_drawn(index, room(place.height())))
+    }
+
+    fn visible_lines(&self, index: i16, text: &str, place: Rect, scale: f32) -> String {
+        let (lines, shown) = self.box_lines(index, text, place, scale);
+        lines.into_iter().take(shown).map(|l| l.text).collect::<Vec<_>>().join("\n")
+    }
+
     /// Whether font `index` has its own picture for `c` (not record 0,
     /// nor the filler every unused icon code point draws).
     pub fn has(&self, index: i16, c: char) -> bool {
@@ -452,6 +464,29 @@ pub fn shared_screen_ids(iso: &Path) -> Result<Vec<i16>> {
 type Drawn = std::sync::Arc<(View, Canvas)>;
 
 impl Disc {
+    /// The text widget constructor (0x253765) overrides the stored font
+    /// for bit 3, clears the shadow and takes the scale from wigl +0x4c.
+    /// The draw (0x22d04c) scales advances and leaves the box alone.
+    fn block_face(&self, block: &tui::TextBlock) -> (i16, Option<f32>) {
+        if block.flags & (1 << 3) == 0 {
+            return (block.font, None);
+        }
+        let scale = self.shared.text_parameter;
+        (1, Some(if scale.is_finite() && scale > 0.0 { scale } else { 1.0 }))
+    }
+
+    fn draw_block_text(&self, c: &mut Canvas, block: &tui::TextBlock, text: &str, at: Rect, alpha: u8) {
+        let (font, caption) = self.block_face(block);
+        let colour = block.text_color.map(|x| (x.clamp(0.0, 1.0) * 255.0) as u8);
+        let just = tui::justification(block.flags);
+        if let Some(scale) = caption {
+            let lines = self.fonts.visible_lines(font, text, at, scale);
+            c.caption(&self.fonts, font, scale, &lines, at, just, colour, alpha);
+        } else {
+            c.text_boxed(&self.fonts, font, text, at, just, colour, alpha);
+        }
+    }
+
     pub fn open(iso: &Path) -> Result<Disc> {
         Self::open_map(iso, MENU_MAP)
     }
@@ -1090,7 +1125,7 @@ impl Disc {
         // The texts as the opener's sample state has them, as
         // `retail_view_edited` reads them: units substituted, hidden
         // blocks left out.
-        let (table, name, named) = parts.strings();
+        let (table, name, named) = parts.strings(None);
         let state = retail_sample::State {
             sample: retail_sample::for_screen(o.tag).map_err(|e| anyhow!(e))?,
             pane: o.pane,
@@ -1127,7 +1162,7 @@ impl Disc {
                 },
             });
         }
-        let text = |id: String, r: Rect, font: i16, j: u8, text: String, colour| Widget {
+        let text = |id: String, r: Rect, (font, caption_scale), j: u8, text: String, colour| Widget {
             id,
             rect: [r.top, r.left, r.bottom, r.right],
             layer: Layer::Content,
@@ -1135,6 +1170,7 @@ impl Disc {
             kind: Kind::Text {
                 text,
                 font,
+                caption_scale,
                 justify: Justify::from_flag(j),
                 colour,
             },
@@ -1146,7 +1182,7 @@ impl Disc {
             w.push(text(
                 "opener.title".into(),
                 self.shared.header_layouts[layout].header,
-                self.shared.header_fonts[layout],
+                (self.shared.header_fonts[layout], None),
                 0,
                 h,
                 rgb([
@@ -1165,7 +1201,7 @@ impl Disc {
                 w.push(text(
                     format!("opener.text.{i}"),
                     t.rect,
-                    t.font,
+                    self.block_face(t),
                     tui::justification(t.flags),
                     s,
                     rgb(t.text_color),
@@ -1372,7 +1408,7 @@ impl Disc {
         let header = edits.apply(&mut pane, parts.screen.header.0);
         let screen = &parts.screen;
         let skins = &parts.skins;
-        let (table, name, named) = parts.strings();
+        let (table, name, named) = parts.strings(Some(edits));
         let state = retail_sample::State {
             sample: match on.level.and_then(|l| l.sample(r.tag)) {
                 Some(own) => Some(own),
@@ -1557,15 +1593,7 @@ impl Disc {
             let id = format!("text.{i}");
             if let Some(text) = lookup(&id, t.string.0).filter(|s| !s.is_empty()) {
                 let (alpha, by) = stands(&[&id]);
-                c.text_boxed(
-                    &self.fonts,
-                    t.font,
-                    &text,
-                    moved(t.rect, by),
-                    tui::justification(t.flags),
-                    rgb(t.text_color),
-                    alpha,
-                );
+                self.draw_block_text(&mut c, t, &text, moved(t.rect, by), alpha);
             }
         }
         // The caller's cells are names alone, on the cell's lowest
@@ -1642,15 +1670,7 @@ impl Disc {
                         left: (i32::from(t.rect.left) + ox) as i16,
                         right: (i32::from(t.rect.right) + ox) as i16,
                     };
-                    c.text_boxed(
-                        &self.fonts,
-                        t.font,
-                        &cell.text,
-                        at,
-                        tui::justification(t.flags),
-                        rgb(t.text_color),
-                        cell_alpha,
-                    );
+                    self.draw_block_text(&mut c, t, &cell.text, at, cell_alpha);
                 }
             }
         }
@@ -1749,7 +1769,7 @@ impl Disc {
             .with_context(|| format!("{} has no pane {}", r.tag, r.pane))?
             .clone();
         let header = edits.apply(&mut pane, parts.screen.header.0);
-        let (table, name, named) = parts.strings();
+        let (table, name, named) = parts.strings(Some(edits));
         let state = retail_sample::State {
             sample: sample_of(r)?,
             pane: r.pane,
@@ -1765,7 +1785,7 @@ impl Disc {
         let rgb = |v: [f32; 3]| v.map(|x| (x.clamp(0.0, 1.0) * 255.0) as u8);
         let edges = |r: Rect| [r.top, r.left, r.bottom, r.right];
         let flag = |flags: u32| Justify::from_flag(tui::justification(flags));
-        let text = |id: String, rect: [i16; 4], font: i16, justify, s: String, colour| Widget {
+        let text = |id: String, rect: [i16; 4], (font, caption_scale), justify, s: String, colour| Widget {
             id,
             rect,
             layer: Layer::Content,
@@ -1773,6 +1793,7 @@ impl Disc {
             kind: Kind::Text {
                 text: s,
                 font,
+                caption_scale,
                 justify,
                 colour,
             },
@@ -1809,7 +1830,7 @@ impl Disc {
             w.push(text(
                 "title".into(),
                 edges(self.shared.header_layouts[layout].header),
-                self.shared.header_fonts[layout],
+                (self.shared.header_fonts[layout], None),
                 Justify::Left,
                 h,
                 rgb(g.header_colour),
@@ -1820,7 +1841,7 @@ impl Disc {
             w.push(text(
                 format!("button.{i}"),
                 edges(b.rect),
-                b.font,
+                (b.font, None),
                 flag(b.flags),
                 s,
                 rgb(b.text_color),
@@ -1834,7 +1855,7 @@ impl Disc {
             w.push(text(
                 format!("text.{i}"),
                 edges(t.rect),
-                t.font,
+                self.block_face(t),
                 flag(t.flags),
                 s,
                 rgb(t.text_color),
@@ -2024,17 +2045,24 @@ impl RetailParts {
     /// ([`retail_sample::Strings`]): a string id's text, its name, and
     /// the text of the string named so.
     #[allow(clippy::type_complexity)]
-    fn strings(
-        &self,
+    fn strings<'a>(
+        &'a self,
+        edits: Option<&'a RetailEdits>,
     ) -> (
-        impl Fn(u32) -> Option<String> + '_,
-        impl Fn(u32) -> Option<String> + '_,
-        impl Fn(&str) -> Option<String> + '_,
+        impl Fn(u32) -> Option<String> + 'a,
+        impl Fn(u32) -> Option<String> + 'a,
+        impl Fn(&str) -> Option<String> + 'a,
     ) {
         (
             move |id: u32| self.text(id),
             move |id: u32| self.names.get(&id).cloned(),
-            move |name: &str| self.ids.get(name).and_then(|id| self.text(*id)),
+            move |name: &str| {
+                let id = *self.ids.get(name)?;
+                if self.say != tags::say::Say::Ids && let Some(s) = edits.and_then(|e| e.text(id)) {
+                    return Some(s);
+                }
+                self.text(id)
+            },
         )
     }
 
@@ -2223,6 +2251,10 @@ impl Metrics for Disc {
 /// What a [`View`] is drawn from: the disc ([`Disc`]) or nothing
 /// ([`SyntheticSource`]).
 pub trait Source: Metrics {
+    /// Disc fonts for the shadowless captions of retail screens.
+    fn caption_fonts(&self) -> Option<&Fonts> {
+        None
+    }
     /// The image art names; `None` draws a placeholder box.
     fn art(&self, a: &Art) -> Option<Image>;
     /// Whether the source can resolve an image, or None when it has no art.
@@ -2264,6 +2296,9 @@ fn justify_flag(j: Justify) -> u8 {
 }
 
 impl Source for Disc {
+    fn caption_fonts(&self) -> Option<&Fonts> {
+        Some(&self.fonts)
+    }
     fn art(&self, a: &Art) -> Option<Image> {
         Disc::art(self, a)
     }
@@ -2371,6 +2406,7 @@ impl Source for SyntheticSource {
                     kind: Kind::Text {
                         text: (*row).into(),
                         font: 1,
+                        caption_scale: None,
                         justify: Justify::Left,
                         colour: ROW_TEXT,
                     },
@@ -2403,6 +2439,7 @@ impl Source for SyntheticSource {
                         font,
                         justify,
                         colour,
+                        ..
                     } = &w.kind
                     {
                         self.text(c, *font, text, w.rect(), *justify, *colour, w.alpha);
@@ -2501,12 +2538,14 @@ impl FromXywh for Rect {
 /// Whether text widget `w`'s text overflows its rect in `m`: a line wider
 /// than it, or more lines than its height holds.
 pub fn overflows(w: &crate::ui_kit::view::Widget, m: &dyn Metrics) -> bool {
-    let Kind::Text { text, font, .. } = &w.kind else {
+    let Kind::Text { text, font, caption_scale, .. } = &w.kind else {
         return false;
     };
     let r = w.rect();
     let lines = text.split('\n').count() as i32;
-    !text.is_empty() && (m.width(*font, text) > r.width() || lines * m.line_height(*font) > r.height())
+    let scale = caption_scale.unwrap_or(1.0);
+    !text.is_empty() && (m.width(*font, text) as f32 * scale > r.width() as f32
+        || (lines * m.line_height(*font)) as f32 * scale > r.height() as f32)
 }
 
 /// `v` drawn at 640 by 480 from `src`: the backing, then its widgets by
@@ -2805,19 +2844,27 @@ fn paint<'a>(
             Kind::Text {
                 text,
                 font,
+                caption_scale,
                 justify,
                 colour,
             } => {
-                src.text(c, *font, text, r, *justify, *colour, w.alpha);
+                let draw = |c: &mut Canvas| {
+                    if let (Some(scale), Some(fonts)) = (caption_scale, src.caption_fonts()) {
+                        c.caption(fonts, *font, *scale, text, r, justify_flag(*justify), *colour, w.alpha);
+                    } else {
+                        src.text(c, *font, text, r, *justify, *colour, w.alpha);
+                    }
+                };
+                draw(c);
                 if marks && overflows(w, src) {
                     c.outline(r, [230, 40, 40, 255]);
                 }
                 trace.is_some().then(|| {
                     let s = scratch.get_or_insert_with(|| Canvas::new(W as u32, H as u32, [0; 4]));
-                    src.text(s, *font, text, r, *justify, *colour, w.alpha);
+                    draw(s);
                     // Every row the text can reach: its lines from the
                     // top, a line's slack either side.
-                    let lh = src.line_height(*font).max(1);
+                    let lh = (src.line_height(*font) as f32 * caption_scale.unwrap_or(1.0)).ceil().max(1.0) as i32;
                     let lines = text.split('\n').count() as i32;
                     let top = 240 - i32::from(r.top) - lh;
                     Footprint::of_scratch(&w.id, s, top, top + (lines + 2) * lh)
@@ -3194,6 +3241,7 @@ mod footprint_tests {
             Kind::Text {
                 text: "x".into(),
                 font: 1,
+                caption_scale: None,
                 justify: Justify::Left,
                 colour: [255; 3],
             },
@@ -3236,6 +3284,7 @@ mod footprint_tests {
                     Kind::Text {
                         text: "ab".into(),
                         font: 1,
+                        caption_scale: None,
                         justify: Justify::Left,
                         colour: [255; 3],
                     },

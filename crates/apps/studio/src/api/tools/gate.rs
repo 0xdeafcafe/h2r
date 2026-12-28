@@ -71,7 +71,7 @@ impl Why {
 /// [`scope::OWNER_ONLY`], and where the owner does it.
 pub(crate) const GATED: &[(&str, Why, &str)] = &[
     ("ai.accept", Why::Verdict, "Accept it where it was made"),
-    (m::COPY_TAKE, Why::Verdict, "choose on it in the Review panel"),
+    (m::COPY_TAKE, Why::Verdict, "choose on it in History"),
     ("forge.upload", Why::Publishing, "upload it from the Forge page"),
     ("map.share", Why::Publishing, "File > Share map"),
     ("live.sign_in", Why::Publishing, "Tools > Live account"),
@@ -137,7 +137,7 @@ pub(crate) fn owners(app: &App, method: &str, params: &Value) -> Option<(Why, St
         return Some((*why, (*owner).to_owned()));
     }
     let on = |key: &str| params.get(key).and_then(Value::as_bool) == Some(true);
-    if method == m::MAKE_PICTURE_START && app.imagegen.source_name() == "openai" {
+    if method == m::MAKE_PICTURE_START && app.make_picture_source() == "openai" {
         let protected = !on("words_only") && app.maker.ui.picture.as_ref().is_some_and(|draft| {
             draft.references.iter().any(|r| r.words_only && r.send_pixels)
         });

@@ -10,7 +10,7 @@
 //! |---|---|---|
 //! | 1 | the scene's own `switch_bsp` / `switch_bsp_by_name` before the shot | that BSP |
 //! | 2 | the last switch before the call to the scene in a script that calls it, else in that one's callers (three levels) | that BSP |
-//! | 3 | the BSP whose bounds hold the shot's camera point, or the cutscene flag its camera animation is put at | that BSP |
+//! | 3 | the BSP containing the shot's camera point, or the cutscene flag its camera animation is put at | that BSP |
 //!
 //! The game is sent the scene's BSP (2, else 3 of its first shot) with the
 //! seek that starts a scrub, after the start is saved, and before Play in
@@ -18,7 +18,7 @@
 //! scene's own switches (1) the game runs itself.
 
 use super::super::App;
-use super::super::rendered_bsp::{ScenarioBsp, inside};
+use super::super::rendered_bsp::ScenarioBsp;
 use super::set_piece::{SetPiece, Shot};
 use hs::cinematic::level::{CameraPoint, Flag};
 
@@ -114,11 +114,6 @@ pub fn resolve(r: &BspRef, list: &[ScenarioBsp]) -> Option<u16> {
     }
 }
 
-/// The first BSP whose bounds hold `p`.
-pub fn holding(list: &[ScenarioBsp], p: [f32; 3]) -> Option<u16> {
-    list.iter().find(|b| b.bounds.is_some_and(|bounds| inside(bounds, p))).map(|b| b.index)
-}
-
 /// Where a shot's camera is put: its camera point, else the cutscene flag
 /// its camera animation is relative to (an argument of the camera call
 /// that names one of the level's flags), with that flag.
@@ -148,6 +143,11 @@ impl App {
     /// The BSP the shown scene plays in by the scripts that call it, else
     /// by where its first shot's camera is ([`inherited`], [`anchor`]).
     pub fn cinematic_scene_bsp(&mut self) -> Option<u16> {
+        let first = self.cinematics.piece()?.shots.first()?.start;
+        self.cinematic_default_bsp(first)
+    }
+
+    fn cinematic_default_bsp(&mut self, tick: u32) -> Option<u16> {
         let name = self.cinematics.selected.clone()?;
         let list = self.scenario_bsps();
         if list.len() < 2 {
@@ -165,8 +165,7 @@ impl App {
         if let Some(i) = by_callers.as_ref().and_then(|r| resolve(r, &list)) {
             return Some(i);
         }
-        let first = self.cinematics.piece()?.shots.first()?.start;
-        self.cinematic_anchor_bsp(first, &list)
+        self.cinematic_anchor_bsp(tick)
     }
 
     /// The BSP of the shot at `tick`: the scene's own switch before it,
@@ -179,16 +178,16 @@ impl App {
         if let Some(i) = self.cinematics.piece().and_then(|p| own_switch(p, tick)).and_then(|r| resolve(&r, &list)) {
             return Some(i);
         }
-        self.cinematic_scene_bsp()
+        self.cinematic_default_bsp(tick)
     }
 
-    fn cinematic_anchor_bsp(&self, tick: u32, list: &[ScenarioBsp]) -> Option<u16> {
+    fn cinematic_anchor_bsp(&self, tick: u32) -> Option<u16> {
         let tool = &self.cinematics;
         let piece = tool.piece()?;
         let shot = piece.shot_at(tick)?;
         let level = tool.level()?;
         let (at, _) = anchor(piece, shot, &tool.shown_points(), &level.flags)?;
-        holding(list, at)
+        self.bsp_at(at)
     }
 
     /// The game's BSP for a seek or a play of the shown scene: the scene's,
@@ -214,6 +213,7 @@ impl App {
             return;
         }
         self.cinematics.shot_seen = seen;
+        self.update_bsp();
         let bsp = self.cinematic_shot_bsp(tick);
         let list = self.scenario_bsps();
         self.cinematics.shot_bsp = bsp.map(|i| (i, list.iter().find(|b| b.index == i).map_or_else(|| format!("BSP {i}"), |b| b.name.clone())));

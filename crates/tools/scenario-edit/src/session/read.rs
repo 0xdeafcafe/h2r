@@ -349,6 +349,7 @@ impl Session {
         self.stood_selected = None;
         self.drag = None;
         self.gesture = None;
+        self.current_bsp = None;
         self.world_rev += 1;
         self.refresh_markers();
     }

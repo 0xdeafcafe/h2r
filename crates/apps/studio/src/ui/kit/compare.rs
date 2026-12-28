@@ -3,6 +3,7 @@
 //! pixels of both are told apart. A sound is two waves ([`waves`]) and a
 //! text two columns ([`text`]).
 
+pub(crate) mod sizes;
 pub(crate) mod text;
 pub(crate) mod waves;
 
@@ -178,7 +179,7 @@ impl Compare<'_> {
         let mouse = ui.io().mouse_pos();
         let under = corners[usize::from(self.way == Way::Beside && mouse[0] >= corners[1][0])];
         let lies = Lies::new(own, self.pixels, under, each, sight);
-        self.steer(ui, &on, &lies, each, sight);
+        Self::steer(ui, &on, &lies, each, sight, Some(self.way));
         let lies = corners.map(|corner| {
             let own = self.pictures.map(|p| p.map_or(own, |p| p.1));
             own.map(|own| Lies::new(own, self.pixels, corner, each, sight))
@@ -210,7 +211,7 @@ impl Compare<'_> {
     }
 
     /// The wheel, a pinch, `+`, `-`, `0`, and a drag.
-    fn steer(&self, ui: &Ui, on: &Touch, lies: &Lies, room: [f32; 2], sight: &mut Sight) {
+    fn steer(ui: &Ui, on: &Touch, lies: &Lies, room: [f32; 2], sight: &mut Sight, way: Option<Way>) {
         if crate::ui::kit::touch::posed().is_some() || crate::ui::kit::touch::disabled::off_now().is_some() {
             return;
         }
@@ -239,13 +240,13 @@ impl Compare<'_> {
             if sight.is_near() {
                 ui.set_mouse_cursor(Some(MouseCursor::Hand));
                 sight.mid = [0, 1].map(|i| sight.mid[i] - io.mouse_delta()[i] / wide[i]);
-            } else if self.way == Way::Line && !middle {
+            } else if way == Some(Way::Line) && !middle {
                 let [a, b] = lies.seen(on.min, on.max);
                 sight.line = Over::new(a, [b[0] - a[0], b[1] - a[1]]).along(io.mouse_pos());
             }
         }
         for (key, by) in [(Key::LeftArrow, [-1.0, 0.0]), (Key::RightArrow, [1.0, 0.0]), (Key::UpArrow, [0.0, -1.0]), (Key::DownArrow, [0.0, 1.0])] {
-            if sight.is_near() && on.key(ui, key) {
+            if way.is_some() && sight.is_near() && on.key(ui, key) {
                 let wide = [0, 1].map(|i| (lies.b[i] - lies.a[i]).max(1.0));
                 sight.mid = [0, 1].map(|i| sight.mid[i] + by[i] * room[i] * 0.1 / wide[i]);
             }

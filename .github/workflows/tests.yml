@@ -1,0 +1,313 @@
+name: Package tests
+
+on:
+  workflow_call:
+    inputs:
+      preflight:
+        description: The caller has already built xtask on Linux
+        type: boolean
+        default: false
+      suite:
+        type: string
+        required: true
+      packages:
+        type: string
+        default: ''
+      filter:
+        type: string
+        default: ''
+      parts:
+        type: number
+        default: 1
+      docs:
+        type: boolean
+        default: true
+      all:
+        type: boolean
+        default: false
+      commit:
+        type: string
+        default: ''
+
+permissions:
+  contents: read
+
+env:
+  SUITE: ${{ inputs.suite }}
+  PARTS: ${{ inputs.parts }}
+  FILTER: ${{ inputs.filter }}
+  DOCTESTS: ${{ inputs.docs }}
+  CARGO_BUILD_JOBS: 4
+  CARGO_INCREMENTAL: '0'
+  CARGO_PROFILE_TEST_DEBUG: '0'
+  RUSTC_WRAPPER: ''
+  H2_GAPS: panic
+  H2_BUILD_SHA: unknown
+  H2_BUILD_BRANCH: unknown
+  H2_BUILD_UNIX: '0'
+
+jobs:
+  plan:
+    name: Plan
+    runs-on: &runner ${{ inputs.suite == 'windows' && 'windows-latest' || (inputs.suite == 'mac' || inputs.suite == 'apple') && 'macos-latest' || 'ubuntu-latest' }}
+    timeout-minutes: 20
+    outputs:
+      packages: ${{ steps.plan.outputs.packages }}
+      docs: ${{ steps.plan.outputs.docs }}
+      matrix: ${{ steps.plan.outputs.matrix }}
+    steps:
+      - &lf
+        name: Keep source and fixture line endings
+        if: runner.os == 'Windows'
+        run: git config --global core.autocrlf false
+      - &checkout
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          ref: ${{ inputs.commit || github.sha }}
+      - uses: ./.github/actions/setup
+        with:
+          sccache: ${{ runner.os == 'Linux' }}
+      - uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        if: inputs.filter == ''
+        with:
+          path: ${{ runner.temp }}/proof/ledger.json
+          key: passes-v1-${{ inputs.suite }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: passes-v1-${{ inputs.suite }}-
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        if: inputs.preflight && runner.os == 'Linux'
+        with:
+          name: linux-xtask
+          path: target/debug
+      - id: plan
+        name: Resolve the selected packages
+        env:
+          REQUESTED: ${{ inputs.packages }}
+          MODE: ${{ inputs.filter != '' && 'filtered' || (inputs.all || vars.CI_LEDGER_VERIFIED != 'true' || github.event_name == 'pull_request') && 'all' || 'select' }}
+        shell: pwsh
+        run: |
+          if ($IsLinux -and (Test-Path target/debug/xtask)) {
+            chmod +x target/debug/xtask
+          } else {
+            cargo build --locked -p xtask
+          }
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $dir = "$env:RUNNER_TEMP/proof"
+          $tool = if ($IsWindows) { 'xtask.exe' } else { 'xtask' }
+          & "./target/debug/$tool" ci-plan $dir $env:SUITE "$env:REQUESTED" $env:PARTS $env:MODE
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          Copy-Item "target/debug/$tool" "$dir/$tool"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: ${{ inputs.suite }}-plan
+          path: |
+            ${{ runner.temp }}/proof/plan.json
+            ${{ runner.temp }}/proof/xtask*
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 1
+
+  build:
+    name: Build and test
+    needs: plan
+    if: needs.plan.outputs.packages != ''
+    runs-on: *runner
+    timeout-minutes: 120
+    env:
+      PACKAGES: ${{ needs.plan.outputs.packages }}
+      DOCS: ${{ needs.plan.outputs.docs }}
+      PART: 1
+    outputs:
+      archive: ${{ steps.archive.outputs.artifact-id }}
+      docs: ${{ steps.docs.outcome }}
+      run: ${{ steps.run.outcome }}
+    steps:
+      - *lf
+      - *checkout
+      - uses: ./.github/actions/setup
+        with:
+          platform: ${{ runner.os == 'Linux' && 'linux' || runner.os == 'Windows' && 'windows' || '' }}
+          sccache: ${{ runner.os == 'Linux' && 'true' || 'workspace' }}
+          nextest: 'true'
+          vulkan: ${{ runner.os == 'Linux' && inputs.parts == 1 }}
+          studio: ${{ inputs.parts == 1 && inputs.suite != 'mac' }}
+      # Git Bash has its own link.exe. Prefer MSVC for native links.
+      - name: Choose the C compiler and linker
+        shell: pwsh
+        run: |
+          if ($IsWindows) {
+            "CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_LINKER=$((Get-Command link.exe).Source)" >> $env:GITHUB_ENV
+          } else {
+            'CC=clang' >> $env:GITHUB_ENV
+            'CXX=clang++' >> $env:GITHUB_ENV
+          }
+      - name: Compile once
+        if: inputs.parts > 1
+        shell: bash
+        run: scripts/ci/test-packages.sh archive
+      - id: archive
+        if: inputs.parts > 1
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: ${{ inputs.suite }}-tests
+          path: ${{ runner.temp }}/tests.tar.zst
+          compression-level: 0
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 1
+      - &proof
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: ${{ inputs.suite }}-plan
+          path: ${{ runner.temp }}/proof
+      - id: run
+        name: Run tests
+        if: inputs.parts == 1
+        shell: bash
+        env:
+          H2_STUDIO_SHOT_DIR: ${{ runner.temp }}/shots
+        run: scripts/ci/test-packages.sh run
+      - &junit
+        name: Keep the test report
+        if: "!cancelled() && steps.run.outcome != 'skipped'"
+        shell: bash
+        run: |
+          report="$RUNNER_TEMP/part-$PART.xml"
+          cp target/nextest/xtask/junit.xml "$report"
+          dir="$RUNNER_TEMP/proof"
+          tool=xtask
+          if [[ $RUNNER_OS == Windows ]]; then tool=xtask.exe; fi
+          chmod +x "$dir/$tool"
+          "$dir/$tool" ci-summary "$report" "$dir/plan.json"
+      - &report
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: "!cancelled() && steps.run.outcome != 'skipped'"
+        with:
+          name: ${{ inputs.suite }}-junit-${{ env.PART }}
+          path: ${{ runner.temp }}/part-${{ env.PART }}.xml
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 1
+      - &shots
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: "!cancelled() && inputs.suite == 'branch' && steps.run.outcome != 'skipped'"
+        with:
+          name: shots-${{ env.PART }}
+          path: |
+            ${{ runner.temp }}/shots
+            /tmp/studio-*.png
+          if-no-files-found: ignore
+          overwrite: true
+          retention-days: 3
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: "!cancelled() && inputs.suite == 'studio'"
+        with:
+          name: studio-build-timings
+          path: target/cargo-timings/cargo-timing.html
+          overwrite: true
+          retention-days: 7
+      # Reuse the builder's target directory for doctests.
+      - id: docs
+        name: Doctests
+        if: "!cancelled() && inputs.docs && env.DOCS != '' && (steps.archive.outcome == 'success' || steps.run.outcome == 'success' || steps.run.outcome == 'failure')"
+        shell: bash
+        run: |
+          dir="$RUNNER_TEMP/proof"
+          if ! scripts/ci/test-packages.sh docs 2>&1 | tee "$RUNNER_TEMP/docs.log"; then
+            chmod +x "$dir/xtask"
+            "$dir/xtask" ci-docs "$dir" "$RUNNER_TEMP/docs.log"
+            echo 'failed=true' >> "$GITHUB_OUTPUT"
+          fi
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: "!cancelled() && steps.docs.outputs.failed == 'true'"
+        with:
+          name: ${{ inputs.suite }}-junit-docs
+          path: ${{ runner.temp }}/proof/failed-docs.json
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 1
+      - name: Cache statistics
+        if: always()
+        run: sccache --show-stats
+
+  test:
+    name: tests (${{ matrix.part }} of ${{ inputs.parts }})
+    needs: [plan, build]
+    if: needs.build.outputs.archive != ''
+    runs-on: *runner
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        part: ${{ fromJSON(needs.plan.outputs.matrix) }}
+    env:
+      PART: ${{ matrix.part }}
+    steps:
+      - *lf
+      - *checkout
+      - uses: ./.github/actions/setup
+        with:
+          platform: ${{ runner.os == 'Linux' && 'linux' || '' }}
+          vulkan: ${{ runner.os == 'Linux' }}
+          cache: none
+          nextest: 'true'
+          studio: ${{ inputs.suite != 'workspace' }}
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: ${{ inputs.suite }}-tests
+          path: ${{ runner.temp }}
+      - *proof
+      - id: run
+        name: Run tests
+        env:
+          H2_STUDIO_SHOT_DIR: ${{ runner.temp }}/shots
+        shell: bash
+        run: scripts/ci/test-packages.sh run
+      - *junit
+      - *report
+      - *shots
+
+  record:
+    name: Verify the ledger
+    needs: [plan, build, test]
+    if: >-
+      !cancelled() && (inputs.filter == '' || inputs.docs) && needs.plan.outputs.packages != '' &&
+      (needs.test.result != 'skipped' || needs.build.outputs.run == 'success' || needs.build.outputs.run == 'failure')
+    runs-on: *runner
+    timeout-minutes: 5
+    steps:
+      - *proof
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          pattern: ${{ inputs.suite }}-junit-*
+          merge-multiple: true
+          path: ${{ runner.temp }}/proof
+      # A different lane can finish while this one compiles. Merge into
+      # the latest snapshot so we do not restore an unrelated failed pass.
+      - uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        if: &publish >-
+          inputs.filter == '' && github.ref == 'refs/heads/master' &&
+          (github.event_name == 'schedule' || github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+        with:
+          path: ${{ runner.temp }}/proof/ledger.json
+          key: passes-v1-${{ inputs.suite }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: passes-v1-${{ inputs.suite }}-
+      - name: Compare with previous passes
+        shell: bash
+        env:
+          RESULT: ${{ inputs.parts == 1 && needs.build.outputs.run || needs.test.result }}
+          DOC_RESULT: ${{ needs.build.outputs.docs }}
+        run: |
+          dir="$RUNNER_TEMP/proof"
+          chmod +x "$dir"/xtask*
+          if [[ $DOC_RESULT == failure ]]; then RESULT=incomplete; fi
+          tool=xtask
+          if [[ $RUNNER_OS == Windows ]]; then tool=xtask.exe; fi
+          "$dir/$tool" ci-record "$dir" "$RESULT"
+      - uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        if: *publish
+        with:
+          path: ${{ runner.temp }}/proof/ledger.json
+          key: passes-v1-${{ inputs.suite }}-${{ github.run_id }}-${{ github.run_attempt }}
+      - name: Fail for reported doctests
+        shell: bash
+        run: test ! -f "$RUNNER_TEMP/proof/failed-docs.json"

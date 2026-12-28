@@ -24,7 +24,7 @@ use screens::world::arrange;
 /// The cells of a level's parts.
 mod areas {
     mod cells;
-    pub(super) use cells::picker;
+    pub(super) use cells::{BSP_WIDTH, bsp_menu, picker};
 }
 pub mod kit;
 /// New from this.
@@ -53,6 +53,7 @@ pub mod map_list;
 /// The tools of one part of a level, or of a mesh.
 mod modeling;
 mod new_map_dialog;
+mod browser_open;
 mod package_dialogs;
 #[path = "browser/part_tools.rs"]
 mod part_tools;
@@ -107,14 +108,13 @@ pub(crate) struct Studio {
     pub(crate) tags: tags::TagsUi,
     /// The character of the Clip page.
     pub(crate) pose: pose::PoseUi,
-    /// The take of a sound that is picked, and its wave.
-    pub(crate) sound: sound::SoundUi,
     /// The face of who says the line on the Lips screen.
     pub(crate) lips_face: screens::lips::Portrait,
     /// The names of the level, and what uses each.
     string_ids: string_ids::StringIds,
     /// The page has pickers of its own, so a button that opens one is live.
     pub(crate) dialogs: bool,
+    pub(crate) open_picker: browser_open::Open,
     /// The card of the tag under the pointer.
     card: tags::preview::Card,
     /// A menu or a dialog was open in the frame before.
@@ -123,6 +123,18 @@ pub(crate) struct Studio {
 }
 
 impl Studio {
+    pub(crate) fn hud_paired(&self) -> bool {
+        false
+    }
+
+    pub(crate) fn hud_sender(&self) -> Result<fn(Option<serde_json::Value>), String> {
+        Err("Pair a game in the desktop editor".into())
+    }
+
+    fn script_picture(&mut self, _app: &mut App, _gpu: &mut Gpu<'_>) -> Option<(dear_imgui_rs::TextureId, [u32; 2])> {
+        None
+    }
+
     pub(crate) fn new() -> Self {
         Self {
             viewport: ViewportView::new(),
@@ -134,10 +146,10 @@ impl Studio {
             chrome: Default::default(),
             tags: Default::default(),
             pose: Default::default(),
-            sound: Default::default(),
             lips_face: Default::default(),
             string_ids: Default::default(),
             dialogs: true,
+            open_picker: Default::default(),
             card: Default::default(),
             popup: false,
             restart_scroll: Default::default(),
@@ -189,8 +201,9 @@ impl Studio {
         restart_scroll::begin(scroll_key, std::mem::take(&mut self.restart_scroll));
         self.page_frame(ui, app, gpu, page, r, &mut actions);
         string_ids::draw(ui, app, &mut self.string_ids, &mut actions);
-        bring::dialog(ui, app);
-        new_map_dialog::modal(ui, app, &mut actions);
+        bring::draw(ui, app);
+        self.open_picker.draw(ui,app,&mut actions);
+        new_map_dialog::modal(ui, app, &mut actions, &mut self.map_list, gpu);
         xbox_dialog::modal(ui, app);
         package_dialogs::import_dialog(ui, app);
         package_dialogs::picker_dialog(ui, app, &mut actions);
@@ -316,10 +329,15 @@ impl Studio {
         }
         let typing = interact::text_active(ui);
         let world = app.front_page() == Page::World;
+        let geometry = world && app.world_tool() == WorldTool::Geometry;
+        if geometry && self.geometry_running(ui) {
+            return;
+        }
         let in_fog = world && app.world_tool() == WorldTool::Fog;
         let day = world && app.fog.placing.day_has_keys(ui.frame_count());
         let mist = in_fog && (day || self.viewport.hovered() && app.mist_off().is_none());
         let context = interact::pane_context(app.front_page(), interact::focused()).unwrap_or_else(|| match app.front_page() {
+            Page::World if geometry => Context::MeshEdit,
             Page::World if mist => Context::Fog,
             // The day of the Sky tool answers its own, as on its page.
             Page::World if day => Context::Skybox,
@@ -334,10 +352,15 @@ impl Studio {
             _ if screens::lips::has_keys(app) => Context::Lips,
             _ if screens::cinematic::has_keys(app) => Context::Cinematic,
             _ if screens::playlists::has_keys(app) => Context::Playlists,
+            Page::Scripts => Context::LevelScripts,
+            Page::Doc(Doc::Skulls) => Context::Skulls,
+            Page::Doc(Doc::Campaigns) => Context::Campaigns,
+            Page::Doc(Doc::GameContent) => Context::GameContent,
+            Page::Doc(Doc::Rules) => Context::Script,
             _ if screens::fonts::has_keys(app) => Context::Fonts,
+            Page::Link(LinkPage::Controls) => Context::Controls,
             Page::Tag | Page::Doc(Doc::Tag(_)) if self.tags.data_active => Context::TagData,
-            // The Changes screen answers its own.
-            Page::Link(LinkPage::Packages) => Context::Changes,
+            // History answers its own keys.
             Page::Link(LinkPage::History) => Context::History,
             _ => Context::Global,
         });
@@ -391,6 +414,7 @@ impl Studio {
                 continue;
             }
             match command {
+                Command::Tool("bsps") if world => app.areas.rendered.open_menu = Some(true),
                 Command::CheatSheet => interact::toggle_sheet(app),
                 Command::Home => app.open_tool_page(LinkPage::Home),
                 Command::Row("guide") => app.open_tool_page(LinkPage::Guide),
@@ -536,6 +560,9 @@ impl Studio {
                 _ => {}
             }
         }
+        if geometry && !typing && context == Context::MeshEdit {
+            self.geometry_keys(ui, app, actions);
+        }
     }
 }
 
@@ -560,6 +587,7 @@ fn answers(place: Context, run: Run) -> bool {
         Run::Shell(command) => matches!(
             command,
             C::OpenSource
+                | C::Tool("bsps")
                 | C::Save
                 | C::Undo
                 | C::Redo

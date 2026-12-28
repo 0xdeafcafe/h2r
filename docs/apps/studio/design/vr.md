@@ -30,9 +30,9 @@ open document stays as it is.
 | View | Panes that come with it |
 |---|---|
 | Look | **Headset**, **Comfort** |
-| Weapons | **Weapons**, **Hold** |
+| Weapons | **Weapons** with headset status, **Grip**, **Hold** |
 | Controls | **Headset**, **Controls** |
-| Speed | **Measurements**, **Late pictures** |
+| Speed | **Measurements**, **Comfort**, **Late pictures** |
 
 **Menu and HUD**, **Motion**, **Picture** and **Stream** stand behind them as
 tabs. The toolbar's arrow opens controls that do not fit. In Weapons, Give
@@ -74,7 +74,7 @@ Every row changes the picture at once and is a step of Undo.
 |---|---|
 | Start from | As shipped, Gentle, Seated or Quick: several rows as one step |
 | Turning | The speed, and how far the stick goes first. The stick turns for as long as it is held, and there is no turn by steps |
-| Walking | Where the head looks or the hand points, and how small a turn is let go |
+| Walking | Follows the head. The arms start at the shoulders |
 | Height | How far the eyes are raised, and how far a head may go up and down |
 | Menu, HUD | Distance, width and drop of the panel, distance and width of the HUD |
 | Lens of the stand-in | What each eye takes in, and how far apart they are |
@@ -82,18 +82,33 @@ Every row changes the picture at once and is a step of Undo.
 As shipped, walking goes where the head looks. A seated player needs no mode of
 their own: Menu held down makes the head's place the standing one, which **Sit** and then **Centre** show.
 
+**Menu and HUD → Menu → Pointing** groups the trigger's press and
+release thresholds. Release stays below press. **Size** (Z) opens
+**Controls → Headset** to edit the package's cursor size. Smoothing,
+direct tracking speed, hold during a squeeze, the stick threshold and
+the hand movement that resumes pointing stay in the tuning file.
+
 The rows are `content/vr/tuning.vr.yaml`. A solo game takes each one while it
 runs (`vr.tuning.set`), and Save writes the file. Beneath them are the running
 game's own VR and Video settings, which the game keeps.
 
 ## Weapons
 
-The gun with the hands on it, from the tags alone. A weapon has a grip in
+The left eye of the paired game sits beside a stand-in. The eye shows
+what the player holds. Selecting a weapon changes the stand-in and Grip.
+**Give it to the player** is a separate action. Without a stream, the desk
+and grip editor stay available. The status shows the connection and the
+pose reported by the game. A test pose counts too. Eye reads requested by this document stop when
+it leaves the screen. A stream requested independently through the API
+keeps its own lifetime.
+
+Search the grouped list by weapon name. Grip draws the first-person model
+from the open level, with its own camera. A weapon has a grip in
 `content/vr/grips`, and may have a scope in `content/vr/sights`.
 
 | Seen from | Is |
 |---|---|
-| Outside | Walked round by dragging, with every point as a handle |
+| Outside | Side and Top shade the skinned mesh to scale on a centimetre grid. Orbit uses a textured view |
 | Eye | From the headset's left eye, with the hands as they are held |
 | Original | The headset's eye beside the game's own first person, at its own field of view |
 
@@ -111,10 +126,13 @@ weapon a grip file of its own, begun from the one in front.
 
 | Part | When the running game shows a change |
 |---|---|
-| Right hand | At once, in a solo game that Studio may edit |
+| Right hand | The label appears after the solo game accepts this contact for the equipped weapon |
 | Left hand, stock, muzzle, the turn, the settling | When a level loads |
 | The scope | From the next build. The renderer has the sights built in |
 | Reach and steadying | At once |
+
+**Seat** in Hold and the stand-in use the same head height. Centre returns
+it to standing. Hold also has the menu, HUD and lens dials from Look.
 
 ### Fitting with the headset on
 
@@ -192,9 +210,16 @@ first with the pacing and the tuning as they are saved, then as they are set,
 one held against the other. Measurements are kept as files (`studio/vr-frames`
 in the app's folder).
 
-The **Stream** pane has the pacing, which is how the stream keeps to what the
-way and the decoder carry, and **Edge detail**, how sharp the picture is away
-from its middle. The middle has a number of its own that no row here lowers.
+Pick a late picture in the foot of Speed to see where its time went. Compare
+with another measurement to see the usual time in each stage beside it.
+Right-click a measurement to use it for comparison, rename it or delete it.
+
+**Comfort** holds the stick speed and dead zone, seat, **Stream** and **Pacing**.
+Movement follows the head, turning is smooth and arms start at the shoulders.
+The stream can change edge detail while preserving the centre. Studio shows
+the inset density at the game's resolution, or at the package reference scale
+before the game answers. A warped view has no separate inset. Studio leaves
+the game's overall VR resolution alone, including when applying a preset.
 
 ## Headset
 
@@ -268,10 +293,17 @@ needs of them:
 | W, P, T | Weapons | The next weapon, point, way it is held |
 | O, R | Weapons | The next place to look from, the next movement |
 | C, G, H | Weapons | Copy to like weapons, give it to the player, fit in the headset |
+| K, J, N | Weapons | Show hands, sit or stand, change what the stand-in sees |
+| Y, X | Grip | Cycle Side, Top and Orbit, switch between moving and rotating |
+| I, Q | Weapons | Show the HUD, reset the hands |
+| U, C | Stand-in | Stand at the World camera, centre |
+| D | All | Open the headset in Devices |
 | B, F | Weapons | The other set of the reach, fit the gun in the view |
 | X | Controls | On foot, in a vehicle, two weapons |
 | T | Speed | Compare with what is saved |
 | H, K, A | Speed | Hold the frames, keep them, against another |
+| Y | Speed | Undo the last keep, rename or delete |
+| F2, Delete | Speed | Rename or delete the selected measurement |
 | Comma, full stop | Speed | The late one before, the late one after |
 | Left, Right, Home, End | Speed | Along the frames |
 

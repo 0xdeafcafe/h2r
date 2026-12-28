@@ -80,7 +80,7 @@ In Studio, a field's open icon opens **String IDs** (`ui/string_ids.rs`):
 |---|---|
 | Search, and the list beside it | All names, the game's, yours, or those nothing uses. Typing picks the best match |
 | The list | Each name, where it is from and how many fields use it. A column's head sorts by it. Up and Down walk it, ⌘ and ⇧ click pick several |
-| Beside the list | What the name joins, and every field that uses it. A click opens the tag at the field |
+| Beside the list | What the name joins, and every field that uses it. Both lists scroll and keep their height as the search narrows. A click opens the tag at the field |
 | **New…** | `string_id.new` |
 | **Rename…** | The rename below, for the name picked |
 | **Merge…** | The same for two names or more. It starts on the most used one |

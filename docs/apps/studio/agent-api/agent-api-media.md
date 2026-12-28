@@ -176,17 +176,16 @@ quality are configurable in [switches](../../../runtime/switches.md).
   on the user's ChatGPT sign-in to the Codex CLI, with no API key. It
   first runs `codex --version` and `codex login status`. Then it runs
   `codex exec --image <ref>... --json --skip-git-repo-check --sandbox
-  workspace-write --cd <job dir> --output-last-message <job
-  dir>/codex-last-message.txt` once, with the prompt on stdin (`--image`
+  workspace-write --cd <job dir>` once, with the prompt on stdin (`--image`
   takes many values, so a prompt argument after it would be read as an
   image). The prompt asks Codex to make one image with its image
   generation tool and copy it to `out.png` in the job's directory. The
   picture is `out.png`, else a `saved_path` in the run's events, else
   the newest PNG in `$CODEX_HOME/generated_images/<thread id>/` (Codex
   saves each picture there, the thread id from the `thread.started`
-  event), else a PNG path in the last message. The events are kept as
-  `codex-events.jsonl` in the job's directory. A run may take up to ten
-  minutes. Studio never reads Codex's credentials.
+  event), else a PNG path in the last message. Studio reads events in
+  memory. It saves neither a transcript nor raw sign-in diagnostics in
+  the job. A run may take up to ten minutes. Codex handles its own sign-in.
 - **The fake** (`imagegen::fake::FakeSource`) draws a disc on a
   transparent ground, its colour from the prompt. The tests use it, and
   `H2_IMAGEGEN=fake` tries the flow with no generator.
@@ -255,20 +254,24 @@ h2 studio asset.new.keep '{"package":"mine"}'
 
 ### Pictures from references
 
-A target is `{kind:"bitmap", bitmap, image?, package?}` or
+Picture AI opens with a target or an empty draft. A target is
+`{kind:"bitmap", bitmap, image?, package?}` or
 `{kind:"material", material}`. The bitmap's image defaults to zero. Name its
-package when it is a package picture. A draft can also start with nothing
-picked.
+package when it is a package picture. A run continues when you leave the
+page. Calls that omit `id` use the open draft's run.
 
 | Method | Does |
 |---|---|
 | `make.picture.open {target?, update?, rect?}` | Opens a draft with a pick or an empty draft. `update` prepares to replace the target in place. For a bitmap, `rect: [x,y,w,h]` picks a sprite in the image. |
-| `make.picture.draft {notes?, size?, tag?, package?, map_only?}` | Reads or changes the draft. A target fixes its size. Without a target, `size: [w,h]` sets the size in pixels and `size: null` returns to the reference's size. An empty package uses the edit target. Map only needs an open map. |
-| `make.picture.reference.add {target?, file?, role?}` | Adds one picked tag or local file. `role` is `style`, `shape` or `colours` and defaults to `style`. The draft gives each reference's `index`, `name`, `role`, `thumbnail`, `protected` and `send_pixels`. |
+| `make.picture.draft {notes?, size?, tag?, package?, map_only?, view?, before?, part?}` | Reads or changes the draft. A target fixes its size. Without a target, `size: [w,h]` sets the size in pixels and `size: null` returns to the reference's size. Change size between runs. An empty package uses the edit target. Map only needs an open map. Use `view: "model"` or `view: "flat"`. Set `before: true` to show the original and `false` to return to the selection. A model part has a zero-based index. Pass `part: null` to change the whole picture. |
+| `make.picture.reference.add {target?, file?, role?}` | Adds one tag or local file. `role` is `style`, `shape` or `colours` and defaults to `style`. Each reference has `index`, `name`, `role`, `thumbnail`, `protected`, `send_pixels` and `picked`. |
 | `make.picture.reference.set {index, role?, send_pixels?, remove?}` | Changes a reference's role or pixel setting, or removes it. Set `send_pixels: false` to use measured words. |
-| `make.picture.quote` | Gives the source, account, image count, size, cost in USD where available, use count for an update and any source limitation. |
+| `make.picture.quote` | Gives the source, account, request count, number of alternatives, size, cost in USD where available, use count for an update and any source limitation. |
 | `make.picture.start {words_only?}` | Makes the draft on request after the quote. `words_only: true` uses measurements for protected references. Returns the run `id`. |
-| `make.picture.result {id?}` | Gives the current or named run's state, fitted pictures, material preview when there is one, and where the result was kept. |
+| `make.picture.result {id?}` | Returns `state` (`running`, `done`, `failed` or `stopped`), `preview`, `outputs`, `alternatives`, `picked`, `error`, `why` and `kept`. A picture has four alternatives. A material has one set of maps in `outputs` and no alternatives. |
+| `make.picture.pick {id?, index}` | Selects a finished alternative in the open draft and returns the updated result. Index zero is the first result after Before. Only the selected picture appears in `outputs`. |
+| `make.picture.stop {id?}` | Stops the run and returns its result. A finished picture stays available. |
+| `make.picture.more {id?}` | Adds the selected result as a reference and returns the draft. It sends nothing. Editing the words or references for the next run leaves the current result available. |
 | `make.picture.keep {id?, accept_used_by?}` | Owner's. Keeps the previewed picture or material and its provenance in the chosen destination. To replace a shared asset, pass the use count shown for the update when asked. |
 
 Studio reads the origin as it adds a reference. Disc pictures, including
@@ -276,9 +279,11 @@ marked copies, and pictures of unknown origin are protected. A call to
 `make.picture.start` with protected pictures set to send returns
 `REFUSED` with `data.error: "ai.disc_upload"`. Set those references to
 words or give `words_only: true` to generate through the API. To send a
-protected picture whole, the person presses **Make** in Studio. The same
-button starts a paid OpenAI run prepared by the assistant. The assistant
-prepares the draft, reads the quote and stops at the result.
+protected picture whole, the person picks it in Studio and presses **Make**.
+The read-only `picked` flag records that personal choice. Opening a target,
+adding a reference, choosing **More like this** or enabling `send_pixels`
+through the API leaves the affected reference unpicked. Upscaled pictures
+stay local. Only the owner can start a paid OpenAI run or keep a result.
 
 ```sh
 h2 studio make.picture.open '{"target":{"kind":"bitmap","bitmap":"mp_games2","image":3}}'
@@ -331,9 +336,9 @@ stateDiagram-v2
     changes_asked --> discarded: Discard
 ```
 
-`review.*` is the Review panel's list: work an agent leaves for the
+`review.*` is History's list: work an agent leaves for the
 owner's verdict (`crates/apps/studio/src/api/review.rs`,
-`src/app/review.rs`, `src/ui/review.rs`). The panel's buttons and
+`src/app/review.rs`, `src/ui/review.rs`). History's review buttons and
 `review.resolve` run the same command (`App::review_resolve`). What
 the owner does is on the guide's page
 [Assistant and review](../../../../crates/apps/studio/assets/guide/assistant.md).
@@ -391,7 +396,7 @@ under `content/reference/` ([visual-bible.md](../visual-bible.md#review-and-appr
 
 | `verdict` | The card becomes |
 |---|---|
-| `accepted` | `approved`; only the owner's verdict in the Review panel, an agent's `review.resolve` is `REFUSED` |
+| `accepted` | `approved`; only the owner's verdict in History, an agent's `review.resolve` is `REFUSED` |
 | `changes_asked` | `measured`, the comment kept on the item |
 | `discarded` | `retired` |
 
@@ -401,7 +406,7 @@ agent's `review.resolve` accepting it is `REFUSED`; `changes_asked` and
 `discarded` write nothing.
 
 A `look_proposal` item is the owner's alone, like `plan_read`:
-`review.resolve` refuses it. Its Accept in the Review panel, once every
+`review.resolve` refuses it. Its Accept in History, once every
 measured outline is confirmed, writes the look into the package
 ([Look](#look)); its Discard drops the proposal and writes nothing.
 
@@ -459,7 +464,7 @@ OpenAI API) as the edit input, and the paintings come back beside it
 (`crates/apps/studio/src/api/concepts.rs`, `src/app/concepts.rs`;
 [concepts.md](../concepts.md#the-board)). The socket estimates, starts,
 reads and cancels. The key, the picks, Keep, Accept and settling money
-are the owner's, on the board in the Review panel on a `concept_set`
+are the owner's, on the board in History on a `concept_set`
 item.
 
 | Method | Params | Answers |
@@ -979,7 +984,7 @@ materials and its sun and fill (`crates/apps/studio/src/api/look.rs`,
 [concepts.md](../concepts.md#material-look),
 [Lighting](../concepts.md#lighting)). The socket
 measures, suggests, stages and generates the exact patch. Confirming each
-outline and Accept are the owner's, in the Review panel on a
+outline and Accept are the owner's, in History on a
 `look_proposal` item; nothing reaches the package before.
 
 | Method | Params | Answers |

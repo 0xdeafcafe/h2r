@@ -500,9 +500,8 @@ by thing, before and after, the levels it reaches, what it is made of, its
 picture and words, its marks, **Send to a game**, **Share** and **Export**.
 
 **New package...** in the Packages root or the toolbar's **Saves to** list creates
-a local package, makes it the edit target and opens it. Its name field has
-the keyboard and Enter creates; the ID the name makes is checked as it is
-typed (`edit_target::new_package`), and a taken one is named before
+a local package, makes it the edit target and opens it. The first row becomes the name field. It takes the keyboard and Return
+creates the package. Studio checks the ID as the name is typed (`edit_target::new_package`), and a taken one is named before
 anything closes. **Add to package**
 in the shared header adds a manifest item for a source already in the
 selected local package. A tag header supplies its tag path to the form.

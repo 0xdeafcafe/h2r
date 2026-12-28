@@ -24,7 +24,7 @@ use crate::ui::kit::feedback::{self, Level};
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::menu::{self, MenuRow};
 use crate::ui::kit::row::Row;
-use crate::ui::kit::tips::Bound;
+use crate::ui::kit::tips::{self, Bound, Tip};
 use crate::ui::kit::tokens::{self as t, size, space};
 use crate::ui::kit::touch::{end_at, scroll};
 use crate::ui::kit::{markdown, talk, words};
@@ -48,6 +48,8 @@ pub(super) struct Said {
     of: String,
     /// Each entry's look, in short, and how tall it was drawn so.
     tall: Vec<(u64, f32)>,
+    /// Height without the space above a short conversation.
+    content: f32,
     follow: bool,
     /// How far down it was at the last frame.
     was: f32,
@@ -100,7 +102,7 @@ fn look(e: &Entry, width: f32, open: &HashSet<String>, shows: usize, foot: bool)
         Entry::Used { id, went, text, pictures, changed, yours, .. } => {
             (*went as u8, text.len(), pictures.len()).hash(&mut h);
             [id.clone(), card(id), rows(id)].map(|key| open.contains(&key)).hash(&mut h);
-            changed.as_ref().map(|c| (c.rows.len(), c.kept, c.undone, c.review)).hash(&mut h);
+            changed.as_ref().map(|c| (c.rows.len(), c.kept, c.undone, c.review, c.comparison.is_some(), c.refused.is_some())).hash(&mut h);
             yours.as_ref().map(|y| y.done).hash(&mut h);
         }
         Entry::Note { text, .. } => text.len().hash(&mut h),
@@ -222,7 +224,10 @@ impl Assistant {
             let [left, top] = ui.cursor_screen_pos();
             let left = left + space::EDGE;
             page.left = left;
-            let mut down = top + space::WORD;
+            // Pad above short conversations only. Re-measure without that
+            // padding, so extra space never becomes part of the scroll range.
+            let pad = if self.said.content > 0.0 { (height - self.said.content).max(0.0) } else { 0.0 };
+            let mut down = top + pad + space::WORD;
             for (n, e) in entries.iter().enumerate() {
                 let turn_ends = matches!(entries.get(n + 1), Some(Entry::You { .. })) || (n + 1 == entries.len() && !working);
                 let part = match (&shows, e) {
@@ -248,10 +253,14 @@ impl Assistant {
             todo = page.todo;
             ui.set_cursor_screen_pos([left, down]);
             asks = self.asks.draw(cx, id, width);
-            let foot = ui.cursor_screen_pos()[1];
-            end_at(ui, [left, foot + space::WORD]);
+            let foot = ui.cursor_screen_pos()[1] + space::WORD;
+            self.said.content = foot - top - pad;
+            if (pad - (height - self.said.content).max(0.0)).abs() > 0.5 {
+                crate::perf::keep_drawing("assistant");
+            }
+            end_at(ui, [left, foot]);
             if self.said.follow {
-                ui.set_scroll_y(foot - top + height);
+                ui.set_scroll_y((self.said.content - height).max(0.0));
             }
         });
         if !following && !self.said.follow {
@@ -283,8 +292,7 @@ impl Assistant {
             Standing::Missing => (format!("{} is not on this computer", choice.label()), Some(("Connections\u{2026}", "Shows who can answer here, and how to get them"))),
             Standing::SignedOut => (format!("{} is not signed in", choice.label()), Some(("Connections\u{2026}", "Shows who can answer here, and how to sign in"))),
         };
-        let hint = "It works on the open draft, and you can undo it";
-        if feedback::empty(cx.ui, "assistant-first", Icon::Chat, &words, hint, act, room) {
+        if feedback::empty(cx.ui, "assistant-first", Icon::Chat, &words, "", act, room) {
             cx.app.assistant.connect = true;
         }
     }
@@ -300,7 +308,9 @@ impl Assistant {
                 if !self.open.remove(&key) {
                     self.open.insert(key);
                 }
-                (self.said.follow, self.said.hold) = (false, 3);
+                if self.said.content > cx.room[1] {
+                    (self.said.follow, self.said.hold) = (false, 3);
+                }
                 Ok(())
             }
             Do::Large(path) => {
@@ -332,7 +342,9 @@ impl Page<'_, '_> {
                 if !files.is_empty() {
                     said.push_str(&format!("\n{}", files.join(", ")));
                 }
-                let on = talk::yours(ui, &key, if said.is_empty() { "A picture" } else { &said }, width);
+                let inset = (width * 0.07).round();
+                ui.set_cursor_screen_pos([self.left + inset, ui.cursor_screen_pos()[1]]);
+                let on = talk::yours(ui, &key, if said.is_empty() { "A picture" } else { &said }, width - inset);
                 self.pictures(&key, &message.pictures, width);
                 let after = ui.cursor_screen_pos();
                 let anchor = crate::ui::kit::popup_anchor::Rect { min: on.min, max: on.max };
@@ -354,12 +366,12 @@ impl Page<'_, '_> {
                 }
             }
             Entry::Used { id, tool, with, went, text, pictures, changed, yours } => {
-                self.used(id, tool, with, *went, text, width);
-                self.pictures(id, pictures, width);
                 if let Some(changed) = changed {
-                    self.apart();
-                    self.changed(id, changed, width);
+                    self.changed(id, changed, with, text, width);
+                } else if !yours.as_ref().is_some_and(Yours::needs_make) {
+                    self.used(id, tool, with, *went, text, width);
                 }
+                self.pictures(id, pictures, width);
                 if let Some(yours) = yours {
                     self.apart();
                     self.yours(id, yours, width);
@@ -427,70 +439,126 @@ impl Page<'_, '_> {
         if !open {
             return;
         }
+        Self::details(ui, &key, tool, with, text, width, &mut self.todo);
+    }
+
+    fn details(ui: &Ui, key: &str, tool: &str, with: &Value, text: &str, width: f32, todo: &mut Vec<Do>) {
+        let left = ui.cursor_screen_pos()[0];
         for (n, (head, said)) in [(tool, pretty(with)), ("What came back", text.to_owned())].into_iter().enumerate() {
             if said.trim().is_empty() {
                 continue;
             }
-            self.apart();
+            ui.set_cursor_screen_pos([left, ui.cursor_screen_pos()[1] + space::ICON]);
             if markdown::code(ui, &format!("{key}-{n}"), head, &clip(&said, SHOWN), width) {
-                self.todo.push(Do::Copy(said));
+                todo.push(Do::Copy(said));
             }
         }
     }
 
-    /// A change: what it is of, each value before and after, and Accept and
-    /// Undo.
-    fn changed(&mut self, id: &str, c: &Changed, width: f32) {
+    /// One edit batch has one verdict. A failed trial must never offer
+    /// Accept for the rows that happened to pass it.
+    fn changed(&mut self, id: &str, c: &Changed, with: &Value, text: &str, width: f32) {
         let ui = self.ui;
         let over = c.kept || c.undone;
         let count = match c.rows.len() {
-            1 => "1 value".to_owned(),
-            n => format!("{n} values"),
+            1 => "1 change".to_owned(),
+            n => format!("{n} changes"),
         };
+        let subject = if let Some(level) = c.subject.strip_prefix("map:") {
+            self.app.name_of_map(level)
+        } else if c.subject.is_empty() {
+            with["label"].as_str().unwrap_or(if c.review.is_some() { "Waiting for review" } else { "Draft edit" }).to_owned()
+        } else {
+            c.subject.rsplit([':', '\\', '/']).next().unwrap_or_default().replace('_', " ")
+        };
+        let open = self.open.contains(id);
+        let header = |title: &str, w: f32, todo: &mut Vec<Do>| {
+            let key = format!("assistant-used-{id}");
+            let [x, y] = ui.cursor_screen_pos();
+            let row = Row::new(&key, title).tree(0, Some(open)).icon(Icon::Level)
+                .does("Show the request and its result").show_width(ui, w);
+            if row.clicked || row.fold.is_some() {
+                todo.push(Do::Fold(id.to_owned()));
+            }
+            end_at(ui, [x, y + size::ROW]);
+            if open {
+                Self::details(ui, &key, "Request", with, text, w, todo);
+            }
+        };
+        let mut todo = Vec::new();
+        if let Some(reason) = c.reason() {
+            talk::card(ui, width, t::WARN, |w| {
+                header(&format!("{subject} refused"), w, &mut todo);
+                let why = if reason.contains(['\\', '{']) || reason.contains("field \"") {
+                    "A value does not fit the draft. Nothing was changed.".into()
+                } else {
+                    crate::plain::said(reason)
+                };
+                words::paragraph(ui, &why, t::DIM, w);
+                tips::last(ui, &Tip::new("Nothing changed", reason));
+            });
+            self.todo.extend(todo);
+            return;
+        }
         if over && !self.open.contains(&card(id)) {
             let [x, y] = ui.cursor_screen_pos();
-            let (icon, note) = if c.undone { (Icon::Undo, "Undone") } else { (Icon::Done, "Accepted") };
+            let (icon, note) = if c.undone { (Icon::Undo, "Taken back") } else { (Icon::Done, "Accepted") };
             let key = format!("assistant-card-{id}");
-            if Row::new(&key, &c.subject).tree(0, Some(false)).icon(icon).of(&count).note(note).does("Folds open: what it was, and what it is now").show(ui).clicked {
+            let hit = Row::new(&key, &subject).tree(0, Some(false)).icon(icon).of(&count).note(note)
+                .does("Show what changed").show_width(ui, width);
+            if hit.clicked || hit.fold.is_some() {
                 self.todo.push(Do::Fold(card(id)));
             }
             return end_at(ui, [x, y + size::ROW]);
         }
+        let pair = c.comparison.as_ref().and_then(|pair| {
+            let [before, after] = &pair.paths;
+            let a = self.pictures.on(self.studio, self.gpu, before);
+            let b = self.pictures.on(self.studio, self.gpu, after);
+            Some((&pair.paths, [a?, b?]))
+        });
         let edge = if c.undone { t::LINE } else if c.kept { t::OK } else { t::ACCENT };
         let all = self.open.contains(&rows(id));
-        let mut todo = Vec::new();
         talk::card(ui, width, edge, |w| {
-            words::paragraph(ui, &c.subject, t::TEXT, w);
-            for row in c.rows.iter().take(if all { usize::MAX } else { ROWS }) {
-                talk::change(ui, &row.path, &row.was, &row.now, row.refused.as_deref(), w);
+            header(&subject, w, &mut todo);
+            if let Some((paths, images)) = pair
+                && let Some(n) = talk::comparison(ui, id, images, w)
+            {
+                todo.push(Do::Large(paths[n].clone()));
             }
-            if c.rows.len() > ROWS && !all {
-                let more = format!("{} more", c.rows.len() - ROWS);
-                if Button::new(&format!("assistant-rows-{id}"), &more, "Shows every value it changed").tone(Tone::Link).show(ui) {
-                    todo.push(Do::Fold(rows(id)));
-                }
+            let limit = if all { usize::MAX } else if pair.is_some() { 0 } else { ROWS };
+            for row in c.rows.iter().take(limit) {
+                let name = row.path.rsplit(['\\', '/']).next().unwrap_or_default().replace('_', " ");
+                talk::change(ui, &name, &row.was, &row.now, None, w);
             }
             bar::action_group_spaced(ui, space::icon(), |row| {
-                if !over && row.show(Button::new(&format!("assistant-keep-{id}"), "Accept", "Keeps it, and folds the card").tone(Tone::Primary)) {
+                if let Some(item) = c.review {
+                    let does = "Open Review to choose which changes to take";
+                    if row.show(Button::new(&format!("assistant-review-{id}"), "Pick in Review", does).tone(Tone::Primary)) {
+                        todo.push(Do::Review(item));
+                    }
+                    return;
+                }
+                if !over && row.show(Button::new(&format!("assistant-keep-{id}"), "Accept", "Keep this change in the draft and fold its card").tone(Tone::Primary)) {
                     todo.push(Do::Keep(id.to_owned()));
                 }
-                if !c.undone && c.review.is_none() {
+                if !c.undone {
                     let off = match c.step {
-                        None => Some("It was made before ick was last opened: undo it on its own page"),
-                        Some(step) if !self.app.can_take_back(step) => Some("Later changes sit on top of it: undo those first"),
+                        None => Some("Use Undo on the page where the change was made"),
+                        Some(step) if !self.app.can_take_back(step) => Some("Undo the newer changes first"),
                         Some(_) => None,
                     };
-                    if row.show(Button::new(&format!("assistant-undo-{id}"), "Take back", "Puts every value back as it was").icon(Icon::Undo).off(off)) {
+                    if row.show(Button::new(&format!("assistant-undo-{id}"), "Take back", "Put every value back as it was").off(off)) {
                         todo.push(Do::Undo(id.to_owned()));
                     }
                 }
-                if let Some(item) = c.review {
-                    let does = "Opens it in Review, where you pick which of it to take";
-                    if row.show(Button::new(&format!("assistant-review-{id}"), "Pick in Review", does)) {
-                        todo.push(Do::Review(item));
+                if pair.is_some() || c.rows.len() > ROWS {
+                    let label = if all { "Show less".into() } else { format!("Show {count}") };
+                    if row.show(Button::new(&format!("assistant-rows-{id}"), &label, "Show or hide the individual values").tone(Tone::Link)) {
+                        todo.push(Do::Fold(rows(id)));
                     }
                 }
-                if over && row.show(Button::new(&format!("assistant-fold-{id}"), "Fold", "Makes the card one line again").tone(Tone::Link)) {
+                if over && row.show(Button::new(&format!("assistant-fold-{id}"), "Fold", "Make the card one line again").tone(Tone::Link)) {
                     todo.push(Do::Fold(card(id)));
                 }
             });
@@ -503,6 +571,10 @@ impl Page<'_, '_> {
         let ui = self.ui;
         let mut todo = Vec::new();
         talk::card(ui, width, if y.done { t::OK } else { t::WARN }, |w| {
+            if y.needs_make() && !y.done {
+                words::paragraph(ui, "Open the picture, pick your references and press Make.", t::TEXT, w);
+                return;
+            }
             words::paragraph(ui, &y.why, t::TEXT, w);
             let with = pretty(&y.params);
             if !with.is_empty() && markdown::code(ui, &format!("assistant-yours-with-{id}"), &y.method, &with, w) {

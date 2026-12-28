@@ -9,7 +9,7 @@ use std::time::{Duration, Instant};
 use device_link::pairing::{Listens, new};
 
 use crate::board::{
-    Ask, Beside, Board, Kind, Mend, Need, Play, Sends, Sort, Stage, Stands, Still, View,
+    Ask, Beside, Board, Kind, Live, Mend, Need, Play, Sends, Sort, Stage, Stands, Still, View,
 };
 use crate::build::Places;
 use crate::build::tests::{device, places};
@@ -276,6 +276,24 @@ fn drivers(_: Kind) -> Option<Box<dyn crate::driver::Driver>> {
 }
 
 #[test]
+fn only_the_latest_ended_game_survives_and_it_cannot_be_controlled() {
+    let mut board = Board::default();
+    for title in ["first", "second"] {
+        board.live.push(Live {
+            device: ID.into(),
+            plays: title.into(),
+            edits: true,
+            ..Live::default()
+        });
+        board.finish_live(ID);
+        assert!(board.live(ID).is_none());
+        assert_eq!(board.ended.len(), 1);
+        assert_eq!(board.ended[0].plays, title);
+        assert!(!board.ended[0].edits);
+    }
+}
+
+#[test]
 fn the_board_follows_a_game_from_play_to_stop() {
     let desk = desk("m");
     *DEVICE.lock().unwrap() = Some(Arc::clone(&desk.device));
@@ -336,6 +354,7 @@ fn the_board_follows_a_game_from_play_to_stop() {
     });
     let live = board.live(ID).unwrap();
     assert_eq!((live.frame_ms[0], live.memory_most), (20.0, Some(200.0)));
+    assert!(live.samples.iter().any(|s| s.frame_ms == Some(20.0) && s.at_s <= live.for_s));
     assert_eq!(live.shot.size, [2, 1]);
     assert!(live.shot.rgba[0].abs_diff(200) < 9);
     let Still::Here(whole) = &live.still else {
@@ -388,6 +407,7 @@ fn the_board_follows_a_game_from_play_to_stop() {
         .ask(&Ask::Forget { device: ID.into() }, None, &sends)
         .unwrap();
     until(&mut machine, &mut board, "let go of", |b| b.live.is_empty());
+    assert!(board.ended.is_empty(), "forgetting discards historical readings too");
     assert!(desk.memory_of_file().is_none(), "its pairing is gone here");
     let end = Instant::now() + Duration::from_secs(20);
     while desk.device.path("private/pair.json").exists() {

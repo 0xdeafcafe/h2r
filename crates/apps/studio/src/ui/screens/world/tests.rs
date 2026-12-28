@@ -1122,6 +1122,34 @@ fn a_piece_of_the_library_is_a_card_that_is_taken_with_a_press() {
 }
 
 #[test]
+fn inspecting_a_structure_before_drop_does_not_change_the_map() {
+    use structure_pack::{Index, Recipes, pack::{FOLDER, Row, Summary}};
+    world("structure-inspect", |h, app| {
+        let recipe = Recipes::built_in().unwrap().structures.remove(0);
+        let key = recipe.key.clone();
+        let summary = Summary {
+            recipe, from: "Yard".into(), size: [1.0; 3], triangles: 12, objects: 0,
+            holes_closed: 0, holes_left: 2, joints: 0, rims: 0, solid_faces: 6, ladders: 0,
+            open: 0.0, open_objects: 0, things: vec![], parted: 0, missing: vec![],
+        };
+        let dir = app.data_root().join(FOLDER);
+        std::fs::create_dir_all(&dir).unwrap();
+        let mut index = Index::default();
+        index.structures.push(Row { summary, pictures: vec![] });
+        level_read::pack::finish(&dir, &index).unwrap();
+        press(h, app, "strip-world>##place");
+        press(h, app, "pane-world-library>###structures");
+        press(h, app, &format!("pane-world-library>###structures-{key}"));
+        assert_eq!(app.structure_shelf.picked.as_ref(), Some(&key));
+        assert!(app.session.stood().is_empty());
+        assert!(h.scene.find("pane-world-properties>###stand-source").is_ok());
+        press(h, app, "pane-world-properties>###close-source");
+        assert!(app.structure_shelf.picked.is_none());
+        assert!(h.scene.find("pane-world-properties>###stand-source").is_err());
+    });
+}
+
+#[test]
 fn the_library_lists_another_game_and_says_what_is_missing() {
     world("world-other-games", |h, app| {
         let discs = app.data_root().join("discs");

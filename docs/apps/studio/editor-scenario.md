@@ -238,17 +238,10 @@ overlay when there is none.
 
 ### The Maps list's cards
 
-Every card of the map grid is drawn the same way (`ui::map_list::Row`):
-a map with a card shows a thumbnail of its picture (18 pt tall) beside
-the game's name for it, and on hover the whole picture (shrunk to 260 pt
-wide when larger), the name, the description wrapped at 260 pt, and a
-dim line with the file and where it comes from
-(`03a_oldmombasa.map, on the Halo 2 disc`). A map with no card keeps its
-file name and icon, and its tooltip says what it is: `mainmenu`,
-`shared` and `single_player_shared` are not levels
-(`map_cards::halo2_note`, `halo1_note`). The pictures go to the GPU once
-each, in one cache keyed by the row
-(`MapListUi::texture`: `map-<name>`, `h1-<name>`), and are replaced when a card's picture changes.
+`ui::screens::home::levels` reads each level name and picture from the
+level catalogue. The Guide uses the same pictures as Home. Each picture
+is uploaded to the GPU once per key and replaced when its source changes
+(`ui::map_list::MapListUi::picture`, with keys such as `home-<id>`).
 
 `editor_core::map_groups::MapGroup` classifies source maps using the
 cache type and reserved file names. `MapSource::map_groups` and
@@ -256,8 +249,7 @@ cache type and reserved file names. `MapSource::map_groups` and
 without a recognised type uses its menu card's kind when available and
 falls under **Other maps** otherwise. `app::map_cards::MapEntry` supplies
 the display name and case-insensitive ordering to Maps, Tags, HUD and
-`source.maps`. The **Shared and menu** rows use a layers icon and the
-subtitle “Shared resources and menu screens”. The Playlists picker uses
+`source.maps`. The Playlists picker uses
 the multiplayer catalogue with the same name sort.
 
 Where each map's picture comes from, best first (`app::map_cards`,
@@ -437,21 +429,28 @@ and saves one edit.
 
 ### New maps
 
-**File > New scenario…** (also **File > New > New scenario...**, Home's
-**New** and `shell.dialog {id: "new-map"}`) opens one dialog, built from
-the shared controls (`ui/new_map_dialog.rs`):
+**File > New > New...** (Cmd+N in the editor) opens the kit dialog in
+`ui/new_map_dialog.rs`. Choose Level, Tag, Picture, Sound, Voice, Game type,
+Cinematic or Package on the left. Tab moves to the form. Return runs its
+primary action and Escape cancels. Switching kinds keeps the fields of the
+level and tag. Picture, Voice and Cinematic continue in their own editors.
+File > New > New picture... and New sound... select Picture and Sound
+in this dialog. New tag... and New effect... open the Tag form with the
+current context or the effect type. The browser offers a camera track for
+Tag and leaves voice recording to the desktop.
 
-| Part | What it is |
+| Level field | What it does |
 |---|---|
-| **Name (required)** | The field starts empty with **Hill** in faint ink as an example. The line under the starters asks for a name, explains a refusal or shows where the map goes (`maps/<name>/`) |
-| **Replace** | Shown when a map has the name already, with what that one holds and that it is kept ([In place of another map](#in-place-of-another-map)). **Build map** is off until it is on, and reads **Replace and build** then |
-| **Kind** | **Multiplayer** or **Campaign**, with a line of what it makes |
-| **Starter** | one tile for each starter `map.templates` lists, under the same names (**Ground**, picked at first, **Empty**, **Courtyard**, **Weapon range**, **Incursion**), all on one row when the work area has the room, else rows of equal length; the one picked says what it is and what a map made from it holds for the kind picked. The name, the help lines and the tiles share the row's width. On a short window the tiles and their description scroll on their own, so the line under them and the buttons stay in view |
-| **Cancel** and **Build map** | **Build map** is off until the name is a map name and the base map is there, and its tooltip says which |
+| Name | Sets the title. **Saves to** shows the derived package under `maps/<name>/`. |
+| Replace | On desktop, shows what another level of this name holds. [Replace and build](#in-place-of-another-map) keeps that level aside. |
+| Kind | Multiplayer or Campaign |
+| Start from | Search the starters from `map.templates` by name, description or source level. The source picture comes from that level's card when available. |
+| Made for | Pick at least one supported multiplayer game type. The starter supplies its own goals and equipment. |
+| Make | Checks the name, replacement, source level and game types before starting the build. |
 
 Studio builds Halo 2 maps as a derived package that opens ready to play
-(`[base] derived = true`) in `<data>/maps/<name>/`. When the build ends the
-dialog closes and the new map opens with its first tool in hand
+(`[base] derived = true`) in `<data>/maps/<name>/`. **Carry on behind** dismisses the progress dialog while the build runs.
+When the build ends the new map opens with its first tool in hand
 (`App::land_new_map`), and the status line gives the next step. A map with
 ground opens with the Ground tool. Any other opens in block-out with the Plan
 tool on: draw the plan, then build the block-out. If the map has no block-out
@@ -1337,8 +1336,9 @@ scene reads.
   collision); an object whose model the native loader refuses
   (`native_render::model_load`) draws nothing, and `view.stats` names
   it. Live objects, markers and overlays draw over the level with its
-  depth (view depth over the far plane, floored to D24's step as the
-  game's W-buffer stores it; `native_view::DEPTH_RULE`), so a mark on a
+  depth (perspective-interpolated view depth over the far plane,
+  floored to D24's step as the game's W-buffer stores it;
+  `native_view::DEPTH_RULE`), so a mark on a
   surface passes the depth test against it. A map whose BSPs the native
   loader does not read (a Halo 1 reference) draws no level; the editor's
   overlays still draw.

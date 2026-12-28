@@ -680,6 +680,9 @@ mod hud_screen_shots;
 mod font_screen_shots;
 
 #[cfg(all(test, unix))]
+mod control_screen_shots;
+
+#[cfg(all(test, unix))]
 mod maker_shots;
 
 #[cfg(all(test, unix))]
@@ -698,7 +701,7 @@ mod past_shots;
 mod tag_types_shots;
 
 #[cfg(all(test, unix))]
-mod things;
+mod objects;
 
 #[cfg(all(test, unix))]
 mod tagdata_1;
@@ -722,7 +725,13 @@ mod wrap_disc;
 mod held_disc;
 
 #[cfg(all(test, unix))]
+mod walks;
+
+#[cfg(all(test, unix))]
 mod xbox_disc;
+
+#[cfg(all(test, unix))]
+mod bsp_disc;
 
 #[cfg(all(test, unix))]
 mod tag_bsp_shots;
@@ -744,9 +753,6 @@ mod glyph_shots;
 
 #[cfg(test)]
 pub(crate) mod package_shots;
-
-#[cfg(all(test, unix))]
-mod changes_shots;
 
 #[cfg(all(test, unix))]
 mod package_page_shots;
@@ -1169,27 +1175,27 @@ mod tests {
         let (view, level) = ("##menu-row>###menus-head-2", "##menu-row>###menus-head-3");
         // With none open, a hover opens nothing.
         h.step(&mut app, &Step::Hover(level.into())).unwrap();
-        assert!(!has(&h, "###menu-maps"));
+        assert!(!has(&h, "###menu-scripts"));
         // Open one; the pointer over the next opens it and closes the first.
         h.step(&mut app, &click(view)).unwrap();
-        assert!(has(&h, "###menu-back") && !has(&h, "###menu-maps"));
+        assert!(has(&h, "###menu-back") && !has(&h, "###menu-scripts"));
         h.step(&mut app, &Step::Move(level.into())).unwrap();
-        assert!(has(&h, "###menu-maps"), "the hovered menu did not open");
+        assert!(has(&h, "###menu-scripts"), "the hovered menu did not open");
         assert!(!has(&h, "###menu-back"), "the first menu stayed open");
         // Left and Right move to the neighbour.
         h.step(&mut app, &Step::Key(Key::LeftArrow, 1)).unwrap();
-        assert!(has(&h, "###menu-back") && !has(&h, "###menu-maps"));
+        assert!(has(&h, "###menu-back") && !has(&h, "###menu-scripts"));
         h.step(&mut app, &Step::Key(Key::RightArrow, 1)).unwrap();
-        assert!(has(&h, "###menu-maps") && !has(&h, "###menu-back"));
+        assert!(has(&h, "###menu-scripts") && !has(&h, "###menu-back"));
         h.step(&mut app, &Step::Key(Key::Escape, 2)).unwrap();
-        assert!(!has(&h, "###menu-maps"), "Escape puts the menu away");
+        assert!(!has(&h, "###menu-scripts"), "Escape puts the menu away");
         h.step(&mut app, &Step::Key(Key::F10, 1)).unwrap();
         assert!(has(&h, "###menu-save"), "F10 opens File");
         h.step(&mut app, &Step::Key(Key::Escape, 2)).unwrap();
         h.ctx.io_mut().add_key_event(Key::ModAlt, true);
         h.step(&mut app, &Step::Key(Key::L, 1)).unwrap();
         h.ctx.io_mut().add_key_event(Key::ModAlt, false);
-        assert!(has(&h, "###menu-maps"), "Option and its letter open Level");
+        assert!(has(&h, "###menu-scripts"), "Option and its letter open Level");
     }
 
     /// Game > Game types (`game-content`) opens a page, not the Browse
@@ -1209,28 +1215,6 @@ mod tests {
         let modal = |w: &str| w.contains("game-modes-hub") || w.starts_with("Browse rules");
         assert!(!h.scene.windows.iter().any(|w| modal(&w.name)), "the old dialog is drawn");
         assert!(h.scene.find("win:screen-game-content").is_ok(), "the page is not drawn");
-    }
-
-    /// An item opened for review docks the Review pane under the World: it
-    /// never floats over the page's columns.
-    #[test]
-    fn a_review_docks_under_the_world() {
-        let Some((_turn, mut h)) = headless() else { return };
-        let source = crate::app::map_cards_tests::Temp::new("review-drawer");
-        let path = source.0.join("invented.map");
-        std::fs::write(&path, fixture::fixture()).unwrap();
-        let mut app = App::new();
-        app.set_data_root(source.0.join("data"));
-        app.dispatch(Action::OpenSource(path));
-        h.frames(&mut app, 4).unwrap();
-        app.reviews.focus = true;
-        h.frames(&mut app, 4).unwrap();
-        assert_eq!(app.frame.drawer, Some(crate::app::frame::Drawer::Review));
-        let review = h.scene.find("win:pane-window-review").expect("the Review pane shows").0;
-        let world = h.scene.find("win:screen-world").expect("the World shows").0;
-        assert!(review[1] >= world[3], "the Review pane sits under the World: {review:?} {world:?}");
-        let tops: Vec<_> = h.scene.windows.iter().filter(|w| w.name.ends_with("review")).collect();
-        assert_eq!(tops.len(), 1, "one Review pane, docked, none floating");
     }
 
     #[test]
@@ -1361,7 +1345,7 @@ mod tests {
             let source = std::fs::read_to_string(file).unwrap();
             let source = source.split("#[cfg(test)]").next().unwrap();
             for (n, line) in source.lines().enumerate() {
-                if line.contains("pub const CHEVRON") {
+                if name.ends_with("/ui/kit/audit.rs") && line.trim_start().starts_with("pub(crate) const CHEVRON: &str") {
                     continue;
                 }
                 // Cut a `//` comment that is not inside a string.
@@ -1418,6 +1402,7 @@ mod tests {
             ("play/stage_act.rs", "time scales"),
             ("play/pane_size.rs", "texture coordinates"),
             ("play/apart.rs", "a sample frame's spheres"),
+            ("play/try_it/course.rs", "grayscale pixels in the course's generated textures"),
         ];
         fn check(src: &Path, file: &Path, found: &mut Vec<String>) {
             if file.is_dir() {
@@ -2249,11 +2234,13 @@ mod tests {
         assert_eq!(h.studio.tags.panel.listed, names(&item, "tags"));
         assert_eq!(h.studio.tags.panel.listed, ["objects\\test\\kit"]);
         h.step(&mut app, &click("No tag##pick-none")).unwrap();
+        h.step(&mut app, &click("###pick-use")).unwrap();
         let none = bytes_at(&app, tag_tests::PARTS, 8);
         assert_eq!(none[..4], map::FourCC(*b"itmc").as_u32().to_le_bytes(), "No tag keeps the kind");
         assert_eq!(none[4..], u32::MAX.to_le_bytes());
         h.step(&mut app, &click("##ref-pick")).unwrap();
         h.step(&mut app, &click("objects\\test\\kit##pick-t0")).unwrap();
+        h.step(&mut app, &click("###pick-use")).unwrap();
         assert_eq!(bytes_at(&app, tag_tests::PARTS + 4, 4), fixture::id(3).0.to_le_bytes());
 
         // Clear in the row menu preserves the tag kind and is one undo step.
@@ -2695,7 +2682,7 @@ mod tests {
 
     /// The map grid, shown while no map is open, names and pictures a
     /// folder's maps through its widgets (`app::map_cards_tests`' invented
-    /// files): a click on a named map opens it. Skipped without a wgpu
+    /// files): selecting a named level and pressing Open loads it. Skipped without a wgpu
     /// adapter.
     #[test]
     fn the_map_grid_opens_a_named_map() {
@@ -2719,7 +2706,7 @@ mod tests {
         h.frames(&mut app, 3).unwrap();
         // The toolbar's Open works before there is a map on the strip.
         assert!(h.scene.find("##document-tabs>###document-Map").is_err());
-        for target in ["##studio-bar>##bar-maps", "###here-h2-02_pier"] {
+        for target in ["##studio-bar>##bar-maps", "###here-h2-02_pier", "###open-selection-ok"] {
             h.step(&mut app, &Step::Click(target.into(), Button::Left)).unwrap();
         }
         h.frames(&mut app, 2).unwrap();
@@ -3470,7 +3457,7 @@ mod tests {
         let check = |h: &Headless| {
             let (search, _) = h.scene.find("##title-row>###bar-studio").expect("the find box");
             let (menu, _) = h.scene.find("##menu-row>###menus-head-0").expect("File");
-            let (tool, _) = h.scene.find("##studio-bar>##bar-maps").expect("Open a level");
+            let (tool, _) = h.scene.find("##studio-bar>##bar-maps").expect("Open");
             assert!(search[2] > search[0] && search[3] <= menu[1] && menu[3] <= tool[1], "{search:?} {menu:?} {tool:?}");
         };
         h.frames(&mut app, 4).unwrap();
@@ -3589,7 +3576,7 @@ mod tests {
         assert!(app.source().is_none());
         assert!(
             h.studio.states.iter().any(|s| {
-                s.window == "##studio-busy"
+                s.window == "##status-row"
                     && s.kind == Kind::Loading
                     && s.text == "Opening invented.map"
             }),

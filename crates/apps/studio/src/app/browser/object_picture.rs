@@ -34,7 +34,7 @@ use scenario_edit::render::lock;
 use super::App;
 use super::art_reads::{Again, MapKey};
 use super::model_view::{Posed, Shading, framing};
-use super::object_light::{DAYLIGHT, LightKey, STUDIO, daylight, level_light, studio_light};
+use super::object_light::{DAYLIGHT, DEFAULT_BRIGHTNESS, LightKey, STUDIO, daylight, level_light, read_auto_brightness, studio_light};
 use super::picture_lacks::Lack;
 use super::pose_backdrop_gpu::{self as backdrop, Scene, stage_view};
 use super::pose_background::{Background, Backdrop, Kind};
@@ -114,6 +114,7 @@ struct Whole {
     defaults: Option<frame_scene::Defaults>,
     device: wgpu::Device,
     light: ObjectLight,
+    exposure: f32,
     /// Where the materials' clock stands.
     seconds: f64,
     /// What came of the last frame: why it drew nothing, whether some of
@@ -203,7 +204,7 @@ fn load(
     let (device, queue) = (ctx.device.clone(), ctx.queue.clone());
     let wanted = wanted.to_vec();
     Ok(move || {
-        let (mut map, files) = map.open_native()?;
+        let (mut map, mut files) = map.open_native()?;
         // A collection stands for its first entry.
         let tags = tags::object::Context::read(&mut map).map_err(|e| e.to_string())?;
         let resolve = |object| -> Result<TagId, String> {
@@ -219,6 +220,7 @@ fn load(
         let mut wanted: Vec<_> = definitions.values().copied().collect();
         wanted.sort_unstable_by_key(|tag| tag.0);
         wanted.dedup();
+        let exposure = read_auto_brightness(&mut map, &mut files, &tags, definition);
         let objects = HostObjects::load_to_dress(
             map,
             files,
@@ -247,6 +249,7 @@ fn load(
             defaults,
             device,
             light,
+            exposure,
             seconds: 0.0,
             error: None,
             warming: false,
@@ -462,13 +465,22 @@ impl ObjectPicture {
     /// object has drawn once, or when the object stage refuses it, which the
     /// next [`Self::follow`] says.
     pub(crate) fn draw(&mut self, app: &mut App, gpu: &mut Gpu<'_>, shot: Shot, stood: &[Stood]) -> Option<TextureId> {
-        let light = app.preview_light_key(shot.backdrop.unwrap_or(app.model_view.backdrop), shot.flat);
+        let metered = self.metered();
+        if self.set.is_none() {
+            app.preview_auto_brightness = metered;
+        }
+        let light = app.preview_light_key(shot.backdrop.unwrap_or(app.model_view.backdrop), shot.flat, metered);
         self.draw_lit(app, gpu, shot, stood, light)
     }
 
     pub(crate) fn draw_thumbnail(&mut self, app: &mut App, gpu: &mut Gpu<'_>, shot: Shot, stood: &[Stood]) -> Option<TextureId> {
         let shot = Shot { backdrop: Some(Backdrop::Plain), flat: false, ..shot };
-        self.draw_lit(app, gpu, shot, stood, LightKey::default())
+        let light = LightKey::studio(self.metered());
+        self.draw_lit(app, gpu, shot, stood, light)
+    }
+
+    fn metered(&self) -> f32 {
+        self.whole.as_ref().map_or(DEFAULT_BRIGHTNESS, |(_, whole)| lock(whole).exposure)
     }
 
     fn draw_lit(&mut self, app: &mut App, gpu: &mut Gpu<'_>, shot: Shot, stood: &[Stood], light: LightKey) -> Option<TextureId> {
@@ -512,6 +524,7 @@ impl ObjectPicture {
         };
         if !self.shows.as_ref().is_some_and(|(of, taken, posed, was, key, lit)| (*of, *taken) == (rev, shot) && posed.as_slice() == stood && *was == stands && *key == light_key && *lit == lighting) {
             let (w, h) = (shot.size[0].max(1), shot.size[1].max(1));
+            let (light, gain) = light_key.unwrap_or(LightKey::Flat).for_preview();
             {
                 let mut whole = lock(whole);
                 whole.light = set.map_or_else(|| light.resolve(&shot.camera), |set| set.light);
@@ -587,7 +600,7 @@ impl ObjectPicture {
                     (frame.draw(r, (w, h), self.tick), camera.far)
                 });
                 let behind = under.as_ref().map(|(frame, far)| backdrop::Behind::Level { colour: &frame.colour, depth: &frame.depth, far: *far });
-                self.keep(gpu, &scene, &background, [w, h], behind);
+                self.keep(gpu, &scene, &background, [w, h], behind, gain);
                 self.shows = Some((rev, shot, stood.to_vec(), stands, light_key, lighting));
                 let words = app.lack_words(&lacks);
                 if self.lacks != words {
@@ -680,6 +693,7 @@ impl ObjectPicture {
         background: &Background,
         size: [u32; 2],
         behind: Option<backdrop::Behind<'_>>,
+        gain: f32,
     ) {
         let Some(frame) = &self.frame else { return };
         if self.target.as_ref().is_none_or(|t| t.size != size) {
@@ -708,7 +722,7 @@ impl ObjectPicture {
         }
         let Some(target) = &self.target else { return };
         let mut encoder = gpu.device.create_command_encoder(&Default::default());
-        backdrop::encode(
+        backdrop::encode_object(
             gpu.device,
             &mut encoder,
             &frame.colour,
@@ -719,6 +733,7 @@ impl ObjectPicture {
             size,
             background,
             scene,
+            gain,
         );
         gpu.queue.submit([encoder.finish()]);
     }
@@ -780,14 +795,14 @@ impl App {
     }
 
     pub(crate) fn light_key(&self) -> LightKey {
-        self.preview_light_key(self.model_view.backdrop, !self.lit())
+        self.preview_light_key(self.model_view.backdrop, !self.lit(), DEFAULT_BRIGHTNESS)
     }
 
-    fn preview_light_key(&self, backdrop: Backdrop, flat: bool) -> LightKey {
+    fn preview_light_key(&self, backdrop: Backdrop, flat: bool, metered: f32) -> LightKey {
         if flat {
             return LightKey::Flat;
         }
-        let brightness = self.preview_light.brightness;
+        let brightness = self.preview_light.brightness.resolve(metered);
         match self.light_name(backdrop) {
             LEVEL_SUN => LightKey::direct(level_light(self), brightness),
             DAYLIGHT => LightKey::direct(daylight(), brightness),
@@ -809,9 +824,9 @@ mod tests {
         assert_eq!(app.object_light_choices()[1].name, DAYLIGHT);
         app.pick_object_light(Some("daylight")).unwrap();
         assert_eq!(app.light_name(Backdrop::Level), DAYLIGHT);
-        let previous = app.preview_light_key(Backdrop::Grid, false);
-        app.preview_light.brightness = 200.0;
-        assert_ne!(app.preview_light_key(Backdrop::Grid, false), previous);
-        assert_eq!(app.preview_light_key(Backdrop::Grid, true), LightKey::Flat);
+        let previous = app.preview_light_key(Backdrop::Grid, false, 100.0);
+        app.preview_light.brightness = crate::app::object_light::Brightness::Manual(200.0);
+        assert_ne!(app.preview_light_key(Backdrop::Grid, false, 100.0), previous);
+        assert_eq!(app.preview_light_key(Backdrop::Grid, true, 100.0), LightKey::Flat);
     }
 }

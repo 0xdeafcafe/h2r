@@ -36,11 +36,15 @@ the level as it is open, unsaved edits too
 | The World's bar > **Preview as** (under **View** in a narrow bar) | **This game** or **Original Xbox** ([Play it as the original has it](#play-it-as-the-original-has-it)) |
 | Problems > **Original Xbox** | keeps the check on: it runs again when the level has been left alone for 2 seconds |
 
-The window writes nothing until **Choose where to save...**. With something
-under **Has to change** there is no such choice: each line names what to
-change. **Show in Problems** turns the check on and lists the same lines
-there, where each opens what it is about: the tag, the package's item, the
-list of placements, the scripts or the sky.
+**Export level** opens with **Original Xbox (2004)** selected. The File
+and Tag memory bars show how much each uses against the console's limits.
+Switch to **This game** to export the full level. This choice leaves Play
+and the project's save destination alone.
+
+**Choose where to save...** opens the system save sheet. A finding under
+**Has to change** blocks the Xbox file. **Show in Problems** turns the
+check on and lists the same lines there. Each opens the relevant tag,
+package item, placement list, script or sky.
 
 In Problems the source is `xbox`. What stops an export is an error. What is
 left out and the room that is taken (file size, tag memory, how many of each
@@ -176,7 +180,9 @@ the window: "about 1064 MB of memory" ─► Make the file
 | Make | `h2_web::xbox::make`: the level of the disc, or a map made here, with its saved geometry laid over it, the packages built in, then `workspace::xbox::make_step` |
 | Give out | the file stays with the page until **Save to downloads**, and goes when the window closes |
 
-- **Cancel** ends the worker, and its memory goes back to the browser.
+- **Carry on behind**, Close and Escape hide progress while the worker runs.
+  Open the export again to see progress or save the completed file.
+  **Stop** ends the worker and releases its memory.
 - The file is made of the visitor's own disc and is sent nowhere. One with
   something built from the disc in it says so in the window and in its words.
 - There is no check in Problems: it would lay the level out again at every

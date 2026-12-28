@@ -54,6 +54,8 @@ web-screens = ["dep:game-core", "dep:game-forge", "dep:game-theater", "dep:hud-e
 # provider module; the font atlas feature lets the theme load its fonts
 # there. Enabling these on a native target changes nothing.
 web = [
+    # Pressed by reads the browser gamepads through the same capture logic.
+    "dep:input",
     # The kit's node graph lays out with the first, and marks are lettered with the second.
     "dep:shader-edit", "dep:ab_glyph",
     # The game's fonts, and the characters made for one.
@@ -398,10 +400,14 @@ web-sys = { version = "0.3.107", optional = true, features = [
     "Element",
     "Event",
     "EventTarget",
+    "Gamepad",
+    "GamepadButton",
+    "GamepadMappingType",
     "HtmlCanvasElement",
     "HtmlElement",
     "KeyboardEvent",
     "Location",
+    "Navigator",
     "Node",
     "Performance",
     "Window",

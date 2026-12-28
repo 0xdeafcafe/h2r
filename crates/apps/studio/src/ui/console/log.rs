@@ -37,7 +37,7 @@ const RECENT: &str = "Show recent output";
 pub(super) struct Stream {
     pick: Pick,
     id: Option<u64>,
-    lines: Vec<Value>,
+    pub(super) lines: Vec<Value>,
     highlight: Option<u64>,
     /// The lines round one that has left the running log.
     saved: Option<Vec<Value>>,
@@ -172,7 +172,13 @@ impl Stream {
             // The time since the job began.
             let time = clock(line["at"].as_u64().unwrap_or(started).saturating_sub(started));
             let lit = highlight.is_some() && line["seq"].as_u64() == highlight;
-            lines::line(ui, "job-line", n, pick, &time, line["text"].as_str().unwrap_or_default(), ink, lit);
+            let words = line["text"].as_str().unwrap_or_default();
+            let at = lines::line(ui, "job-line", n, pick, &time, words, ink, lit);
+            use crate::ui::kit::menu::{self, MenuRow};
+            if let Some(_menu) = menu::context(ui, &format!("job-line-menu-{n}"), &at)
+                && MenuRow::new("copy-line", "Copy line").does("Copies this line with its full paths").show(ui) {
+                copy_text(ui, words);
+            }
         });
     }
 }

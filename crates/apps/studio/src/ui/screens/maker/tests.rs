@@ -65,6 +65,7 @@ fn the_page_key_opens_it_and_the_keys_change_the_maker() {
     page("maker-keys", false, |h, app, _| {
         assert!(has_keys(app) && app.maker.ui.open);
         assert!(has(h, "win:pane-maker-about") && has(h, MAKE));
+        assert!(has(h, "tools-maker>Like another###maker-view-0"));
         assert!(!has(h, "##maker-own"), "there is no level to pick from");
         press(h, app, MAKE);
         assert!(app.maker.sets.is_empty(), "it wants a picture");
@@ -75,6 +76,13 @@ fn the_page_key_opens_it_and_the_keys_change_the_maker() {
         assert_eq!(app.maker.ui.view, View::Like);
         press(h, app, "tools-maker>##maker-view-1");
         assert_eq!(app.maker.ui.view, View::Code);
+        app.make_picture_open(None, false).unwrap();
+        frames(h, app, 3);
+        assert!(has(h, "tools-maker>From references###maker-view-0") && !has(h, MAKE));
+        press(h, app, "tools-maker>##maker-view-1");
+        assert_eq!(app.maker.ui.view, View::Code);
+        press(h, app, "tools-maker>From references###maker-view-0");
+        assert!(with_references(app) && !has(h, MAKE));
     });
 }
 

@@ -57,6 +57,8 @@ pub(crate) struct Wrong<'a> {
     /// Its own among them.
     pub id: &'a str,
     pub at: [f32; 4],
+    /// Shade a clipped strip differently from an overlap.
+    pub hatch: bool,
     /// By how much: "12 px".
     pub words: &'a str,
     /// The line of its tooltip.
@@ -65,6 +67,31 @@ pub(crate) struct Wrong<'a> {
 
 fn over(colour: [f32; 4], alpha: f32) -> [f32; 4] {
     [colour[0], colour[1], colour[2], alpha]
+}
+
+/// Keep the stroke spacing constant as the picture zooms. A clipped
+/// sentence can run a long way beyond the visible part of the picture.
+fn hatch(dl: &Paint, place: &Place, a: [f32; 2], b: [f32; 2]) {
+    let [x, y] = [0, 1].map(|i| a[i].max(place.corner[i]));
+    let [right, bottom] = [0, 1].map(|i| b[i].min(place.corner[i] + place.room[i]));
+    if right <= x || bottom <= y {
+        return;
+    }
+    let colour = crate::theme::ink(over(t::ERROR, 0.75));
+    let mut along = 6.0;
+    while along < right - x + bottom - y {
+        let low = (along - (bottom - y)).max(0.0);
+        let high = along.min(right - x);
+        dl.add_line([x + low, y + along - low], [x + high, y + along - high], colour).build();
+        along += 6.0;
+    }
+}
+
+fn offset_words([x, y]: [f32; 2], [to_x, to_y]: [f32; 2]) -> String {
+    let (across, down) = ((to_x - x).round() as i32, (to_y - y).round() as i32);
+    let horizontal = if across < 0 { "left" } else { "across" };
+    let vertical = if down < 0 { "up" } else { "down" };
+    format!("{} {horizontal}, {} {vertical}", across.unsigned_abs(), down.unsigned_abs())
 }
 
 /// The room between two numbers of a ruler, in pixels of the picture, and
@@ -89,6 +116,28 @@ pub(in crate::ui::kit) fn distance_plate(ui: &Ui, dl: &Paint, at: [f32; 2], wide
 }
 
 impl Flat<'_> {
+    /// Name the held part and show the offset in picture pixels, even on a
+    /// wide or zoomed view. Keep the labels beside the art.
+    pub(super) fn paint_held(&self, ui: &Ui, dl: &Paint, place: &Place) {
+        let (Some([from, to]), Some((_, part))) = (self.held, self.picked()) else { return };
+        let (a, b) = place.rect(&part.at);
+        let [right, bottom] = [0, 1].map(|i| place.corner[i] + place.room[i]);
+        if a[0] > right || a[1] > bottom || b[0] < place.corner[0] || b[1] < place.corner[1] {
+            return;
+        }
+        let offset = offset_words(from, to);
+        let wide = plate_width(ui, part.name).max(plate_width(ui, &offset)).min(200.0);
+        let x = if b[0] + space::ICON + wide <= right { b[0] + space::ICON } else { a[0] - space::ICON - wide };
+        let x = x.max(place.corner[0]);
+        let top = a[1].min(bottom - 2.0 * PLATE).max(place.corner[1]);
+        let y = (place.to(from)[1] - PLATE * 0.5).max(top + PLATE).min(bottom - PLATE);
+        for (words, at, ink) in [(part.name, top, t::MARK), (offset.as_str(), y, t::GOLD)] {
+            let w = plate_width(ui, words).min(wide);
+            fill(dl, [x, at], [x + w, at + PLATE], t::MARK_EDGE);
+            text(ui, dl, x + PLATE_PAD, at, PLATE, w - PLATE_PAD, ink, words);
+        }
+    }
+
     /// Where the plate of `wrong` is: over its top left corner, and inside
     /// where there is no room over it.
     fn plate(&self, ui: &Ui, place: &Place, wrong: &Wrong<'_>) -> [[f32; 2]; 2] {
@@ -117,8 +166,12 @@ impl Flat<'_> {
     pub(super) fn paint_wrongs(&self, ui: &Ui, dl: &Paint, place: &Place, plates: &[Touch]) {
         for wrong in self.wrongs {
             let (a, b) = place.rect(&wrong.at);
-            let b = [b[0].max(a[0] + 2.0), b[1].max(a[1] + 2.0)];
+            let least = if wrong.hatch { 1.0 } else { 2.0 };
+            let b = [b[0].max(a[0] + least), b[1].max(a[1] + least)];
             fill(dl, a, b, over(t::ERROR, WASH));
+            if wrong.hatch {
+                hatch(dl, place, a, b);
+            }
             line(dl, a, b, t::ERROR);
         }
         for (wrong, on) in self.wrongs.iter().zip(plates) {
@@ -136,7 +189,11 @@ impl Flat<'_> {
             let p = place.to([measure.from[0] + l.at, measure.from[1] + l.at]);
             if l.down {
                 fill(dl, [p[0], a[1]], [p[0] + 1.0, b[1]], ink);
-                text(ui, dl, p[0] + space::ICON, b[1] - PLATE, PLATE, APART * 2.0, t::LINK, l.name);
+                let top = (a[1] + space::ICON).max(place.corner[1] + size::RULER);
+                let x = p[0] + space::ICON;
+                let w = plate_width(ui, l.name);
+                fill(dl, [x, top], [x + w, top + PLATE], t::MARK_EDGE);
+                text(ui, dl, x + PLATE_PAD, top, PLATE, w, t::LINK, l.name);
             } else {
                 fill(dl, [a[0], p[1]], [b[0], p[1] + 1.0], ink);
                 text(ui, dl, b[0] - APART * 2.0, p[1], PLATE, APART * 2.0, t::LINK, l.name);
@@ -227,6 +284,12 @@ impl Flat<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn held_distances_are_signed_from_the_anchor() {
+        assert_eq!(offset_words([48.0, 440.0], [60.0, 422.0]), "12 across, 18 up");
+        assert_eq!(offset_words([592.0, 40.0], [580.0, 58.0]), "12 left, 18 down");
+    }
 
     #[test]
     fn a_ruler_has_room_between_its_numbers_at_any_zoom() {

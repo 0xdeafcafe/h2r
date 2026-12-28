@@ -6,7 +6,7 @@ use dear_imgui_rs::Ui;
 
 use super::super::parts::{opens, row, words_in};
 use crate::app::rules_edit::form::{Light, Read};
-use crate::ui::kit::button::{Button, Tone, toggle};
+use crate::ui::kit::button::{Button, Tone, tick};
 use crate::ui::kit::feedback::{self, Level};
 use crate::ui::kit::field::{Change, Combo, Number};
 use crate::ui::kit::form::{Property, RowHit};
@@ -89,8 +89,7 @@ fn option(ui: &Ui, wide: bool, o: &Declared, was: Option<&Declared>) -> Option<A
         }
         Holds::Switch => {
             let mut on = o.default != 0;
-            let words = Tip { name: if on { "On" } else { "Off" }, ..tip };
-            if toggle(ui, &field, &words, &mut on, change != Change::None, None) {
+            if tick(ui, &field, &tip, &mut on, None) {
                 to = Some(i32::from(on));
             }
         }
@@ -132,8 +131,7 @@ fn light(ui: &Ui, wide: bool, l: &Light, was: Option<&Light>, off: Option<&str>)
     let hit = row(ui, wide, &property, |w| {
         if l.name == "day_night" {
             let mut on = value != 0;
-            let words = Tip { name: if on { "On" } else { "Off" }, ..tip };
-            if toggle(ui, &field, &words, &mut on, change != Change::None, off) {
+            if tick(ui, &field, &tip, &mut on, off) {
                 to = Some(i32::from(on));
             }
             return;
@@ -187,11 +185,10 @@ pub(super) fn draw(cx: &mut Cx<'_, '_>, side: &mut Side) {
         ui.set_cursor_screen_pos([x + space::EDGE, y + space::ICON]);
         feedback::message(ui, Level::Error, "The script does not compile", w - 2.0 * space::EDGE);
         end_at(ui, [x, y + space::ICON + size::ROW]);
-        words_in(ui, why);
-        words_in(ui, "Its options are back when it does.");
+        words_in(ui, "Fix the problem to edit the defaults.");
         let [x, y] = ui.cursor_screen_pos();
         ui.set_cursor_screen_pos([x + space::EDGE, y]);
-        let go = Button::new("rules-options-problem", "Go to the problem", "Puts the cursor on it").icon(Icon::Error).tone(Tone::Plain);
+        let go = Button::new("rules-options-problem", "Go to the problem", why).icon(Icon::Error).tone(Tone::Plain);
         if go.key(Bound::Panel("The next problem")).show(ui) {
             super::problems::step(cx.app, false);
         }

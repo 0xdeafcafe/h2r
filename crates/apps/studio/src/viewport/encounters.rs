@@ -186,6 +186,13 @@ fn facing_tick(from: [f32; 2], to: [f32; 2], size: [f32; 2]) -> Option<[[f32; 2]
     }))
 }
 
+fn visible(desk: &Desk<'_>, zone: &enc::Zone, at: Vec3) -> bool {
+    let Some(bsp) = desk.session.current_bsp() else { return true };
+    let fixed = enc::audit::zone_bsp(&zone.raw);
+    desk.session.collision().and_then(|c| c.locate(at, fixed)).map(|l| l.bsp)
+        .or(fixed).is_none_or(|i| i == bsp)
+}
+
 /// Every spawn and firing position with where it is: what a click picks.
 fn pickable(state: &EncounterState) -> impl Iterator<Item = (Target, Vec3)> + '_ {
     let e = &state.now;
@@ -288,7 +295,11 @@ pub(crate) fn input(tool: &mut SquadInput, stage: &mut dyn Stage, pointer: &Poin
     if press.pressed && inside {
         let desk = stage.desk();
         let Some(state) = desk.session.encounters() else { return false };
-        let Some(target) = pick(state, &pointer.camera, pointer.aspect, size, pixel) else {
+        let candidates = pickable(state).filter(|(t, at)| match *t {
+            Target::Position(z, _) => visible(&desk, &state.now.zones[z], *at),
+            _ => true,
+        });
+        let Some(target) = nearest(candidates, &pointer.camera, pointer.aspect, size, pixel) else {
             return place(stage, pointer, press.double);
         };
         let was = match target {
@@ -437,7 +448,7 @@ pub(super) fn world(desk: &Desk<'_>, marks: &mut super::world_marks::Marks) {
     let e = &state.now;
     for (z, zone) in e.zones.iter().enumerate() {
         for a in 0..zone.areas.len() {
-            let points: Vec<Vec3> = zone.area_positions(a).into_iter().map(|p| enc::position_at(&zone.positions[p])).collect();
+            let points: Vec<Vec3> = zone.area_positions(a).into_iter().map(|p| enc::position_at(&zone.positions[p])).filter(|&p| visible(desk, zone, p)).collect();
             let corners = hull(&points);
             let mut colour = area_colour(z, a);
             let on = area == Some((z, a));
@@ -450,6 +461,7 @@ pub(super) fn world(desk: &Desk<'_>, marks: &mut super::world_marks::Marks) {
             }
         }
         for (p, raw) in zone.positions.iter().enumerate() {
+            if !visible(desk, zone, enc::position_at(raw)) { continue; }
             let at = enc::position_at(raw);
             let a = usize::try_from(enc::position_area(raw)).unwrap_or(usize::MAX);
             let colour = area_colour(z, a.min(64));
@@ -545,7 +557,7 @@ pub(super) fn overlay(ui: &Ui, desk: &Desk<'_>, cam: &Camera, rect: [f32; 4], by
     // Areas' hulls, then their positions.
     for (z, zone) in e.zones.iter().enumerate() {
         for a in 0..zone.areas.len() {
-            let points: Vec<Vec3> = zone.area_positions(a).into_iter().map(|p| enc::position_at(&zone.positions[p])).collect();
+            let points: Vec<Vec3> = zone.area_positions(a).into_iter().map(|p| enc::position_at(&zone.positions[p])).filter(|&p| visible(desk, zone, p)).collect();
             let corners: Vec<[f32; 2]> =
                 hull(&points).into_iter().filter(|_| !by_game).filter_map(screen).collect();
             let mut colour = area_colour(z, a);
@@ -560,6 +572,7 @@ pub(super) fn overlay(ui: &Ui, desk: &Desk<'_>, cam: &Camera, rect: [f32; 4], by
             }
         }
         for (p, raw) in zone.positions.iter().enumerate() {
+            if !visible(desk, zone, enc::position_at(raw)) { continue; }
             let Some(at) = screen(enc::position_at(raw)).filter(|_| !by_game) else { continue };
             let a = usize::try_from(enc::position_area(raw)).unwrap_or(usize::MAX);
             let colour = area_colour(z, a.min(64));

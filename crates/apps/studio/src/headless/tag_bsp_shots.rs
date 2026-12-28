@@ -1,16 +1,16 @@
-//! A real BSP's Tag data (docs/apps/studio/editor-tags.md, "The form"): a
-//! multiplayer map from the disc, its structure BSP on Tag data with
+//! A multiplayer map from the disc, its Structure summary and Form with
 //! **Structure leaves** (thousands of elements) open as a table, at 1440
 //! and 900 wide: the page's top, the table, then the shown element's
 //! fields under it.
 //! Without the disc it passes without a look. One PNG each in
 //! `<temp>/studio-frame-shots/`
-//! (`tagdata-bsp-leaves-<w>.png`, `tagdata-bsp-leaves-<w>-picked.png` down
-//! the form,
-//! `tagdata-bsp-top-<w>.png`), and a sound's Wave tab (`tag-wave-<w>.png`).
+//! (`tag-bsp-summary-<w>.png`, `tagdata-bsp-top-<w>.png`,
+//! `tagdata-bsp-leaves-<w>.png`, `tagdata-bsp-leaves-<w>-picked.png`),
+//! and a sound's Wave view (`tag-wave-<w>.png`).
 //! Needs `disc/halo2.iso` or `$H2_DISC`.
 use super::*;
 use crate::app::{Action, App, Doc, ToolKind};
+use crate::script::{Button, Step};
 use serde_json::{Value, json};
 
 /// Maps tried in order; the first on the disc is used.
@@ -78,7 +78,7 @@ fn a_bsps_structure_leaves_open_as_a_table_at_1440_and_900() {
         app.frame.chain.restore(None);
         app.frame.chain.hop(crate::app::frame::Link {
             address: crate::app::graph::Address::tag(&key),
-            lens: "data".into(),
+            lens: "primary".into(),
             selection: None,
             scope: crate::app::frame::Scope::Everywhere,
         });
@@ -88,6 +88,19 @@ fn a_bsps_structure_leaves_open_as_a_table_at_1440_and_900() {
         }
         h.frames(&mut app, 4).unwrap();
         let w = size[0] as u32;
+        for id in ["Structure###tag-lens", "###tag-reach", "###bsp-open-geometry", "###bsp-frame"] {
+            assert!(h.scene.find(id).is_ok(), "{w}: Structure has {id}");
+        }
+        h.screenshot(&mut app, 4, &shots.join(format!("tag-bsp-summary-{w}.png"))).unwrap();
+        let click = |name: &str| Step::Click(name.into(), Button::Left);
+        if h.scene.find("Form###tag-lens-1").is_ok() {
+            h.step(&mut app, &click("Form###tag-lens-1")).unwrap();
+        } else {
+            h.step(&mut app, &click("Structure###tag-lens")).unwrap();
+            h.step(&mut app, &click("Form###menu-tag-lens-1")).unwrap();
+        }
+        h.frames(&mut app, 4).unwrap();
+        h.scene.find("win:###screen-tag").expect("the structure's form");
         h.screenshot(&mut app, 4, &shots.join(format!("tagdata-bsp-top-{w}.png"))).unwrap();
 
         // The leaves list, by its label, focused through the navigation.
@@ -102,20 +115,32 @@ fn a_bsps_structure_leaves_open_as_a_table_at_1440_and_900() {
                 panic!("no Structure leaves row: {labels:?}")
             });
         call(&mut app, "tag.view", json!({"field": leaves}));
-        // Open: its table and the shown element's fields under it.
+        // The block opens as a list. Switch to a table in its menu.
         let mut settings = h.studio.tags.panel.settings.clone();
         settings.form.set_open(id, &leaves, true);
         h.studio.tags.panel.set_settings(settings);
         h.frames(&mut app, 6).unwrap();
-        assert!(h.scene.find("table-columns").is_ok(), "{w}: 8,895 leaves open as a table");
+        if !h.studio.tags.panel.settings.form.table(id, &leaves).table {
+            h.step(&mut app, &Step::Click("Structure leaves###list-".into(), Button::Right)).unwrap();
+            h.step(&mut app, &click("###menu-list-table")).unwrap();
+        }
+        crate::probe::want(vec!["##table-filter".into(), "##table-jump".into()]);
+        h.frames(&mut app, 3).unwrap();
+        crate::probe::want(Vec::new());
+        for control in ["##table-filter", "##table-jump", "###table-columns"] {
+            assert!(h.scene.find(control).is_ok(), "{w}: leaves table has {control}");
+        }
         h.screenshot(&mut app, 4, &shots.join(format!("tagdata-bsp-leaves-{w}.png"))).unwrap();
         let table = call(&mut app, "tag.table", json!({"tag": id.0, "path": leaves}));
         eprintln!("{name}: {w} wide, leaves {}", table["count"]);
 
-        // Down the form: the element's fields under the table.
+        // Pick a different leaf and scroll down to its fields under the table.
+        h.step(&mut app, &click("1##row1")).unwrap();
+        h.frames(&mut app, 3).unwrap();
+        assert_eq!(h.studio.tags.panel.settings.form.element(id, &leaves), 1);
         if let Some(form) = app.tag_views.live.drawn.form {
-            h.mouse([(form[0] + form[2]) * 0.5, form[3] - 40.0], false);
-            h.step(&mut app, &crate::script::Step::Wheel(-5.0)).unwrap();
+            h.mouse([form[0] + 4.0, form[3] - 40.0], false);
+            h.step(&mut app, &Step::Wheel(-5.0)).unwrap();
         }
         h.frames(&mut app, 6).unwrap();
         h.screenshot(&mut app, 4, &shots.join(format!("tagdata-bsp-leaves-{w}-picked.png"))).unwrap();
@@ -124,7 +149,7 @@ fn a_bsps_structure_leaves_open_as_a_table_at_1440_and_900() {
     drop(turn);
 }
 
-/// A real sound's Wave tab (docs/apps/studio/tag-editing.md, "Tabs"): its
+/// A real sound's Wave view, with its
 /// facts in a grid on the document's edge, the waveform, the transport,
 /// at 1440 and 900 wide (`tag-wave-<w>.png`).
 #[test]
@@ -173,14 +198,15 @@ fn a_real_sounds_wave_tab_at_1440_and_900() {
         }
         // The read runs on a worker: frames until the waveform is drawn.
         for _ in 0..600 {
-            if h.scene.find("##sound-wave").is_ok() {
+            if h.scene.find("###sound-wave-clip-1").is_ok() {
                 break;
             }
             h.frames(&mut app, 1).unwrap();
         }
         let w = size[0] as u32;
-        assert!(h.scene.find("##tag-tab-wave").is_ok(), "{w}: a sound opens on Wave");
-        assert!(h.scene.find("##sound-wave").is_ok(), "{w}: {name}'s waveform is drawn");
+        assert!(h.scene.find("win:###screen-sound").is_ok(), "{w}: a sound opens on Wave");
+        h.scene.find("tools-sound>##tag-head-more").expect("tag actions on the Sound toolbar");
+        assert!(h.scene.find("###sound-wave-clip-1").is_ok(), "{w}: {name}'s waveform is drawn");
         // The permutations are a table's rows; only speech is offered a new
         // pane; each take's full-scale samples and clipped runs.
         let info = app.sound_info(id).unwrap();

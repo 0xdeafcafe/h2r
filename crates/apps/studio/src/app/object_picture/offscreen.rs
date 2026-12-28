@@ -15,6 +15,7 @@ use serde_json::{Value, json};
 use super::shared::{Missed, NO_TABLES, Of, Read, Shared};
 use super::{Shot, Stood, picture_texture};
 use crate::api::doing::doing;
+use crate::app::object_light::Brightness;
 use crate::app::object_lights::Light;
 use crate::app::App;
 use crate::app::picture_lacks;
@@ -50,7 +51,8 @@ pub(crate) struct Still {
     pub size: [u32; 2],
     /// The light it stands in, by name; none by its base maps alone.
     pub light: Option<String>,
-    pub brightness: Option<f32>,
+    pub brightness: Option<Brightness>,
+    pub brightness_used: Option<f32>,
     /// What of the objects it lacks, each named in full.
     pub left_out: Vec<String>,
     /// The time on the clock of what moves in it, and how long the slowest of
@@ -75,7 +77,7 @@ pub(crate) const ASKED_PLAIN: &str = "it was asked for plain";
 /// What a call's answer says of its picture: the light it stands in, why it
 /// is plain, what it lacks, and the time in it. `got` is none for a call that
 /// has no picture.
-pub(crate) fn told(got: Option<&Result<Still, String>>) -> [(&'static str, Value); 6] {
+pub(crate) fn told(got: Option<&Result<Still, String>>) -> [(&'static str, Value); 7] {
     let still = got.and_then(|got| got.as_ref().ok());
     let plain = got.and_then(|got| got.as_ref().err());
     [
@@ -84,7 +86,8 @@ pub(crate) fn told(got: Option<&Result<Still, String>>) -> [(&'static str, Value
         ("left_out", json!(still.map_or(&[][..], |still| &still.left_out[..]))),
         ("seconds", json!(still.map(|still| still.seconds))),
         ("swing", json!(still.and_then(|still| still.swing))),
-        ("brightness", json!(still.and_then(|still| still.brightness))),
+        ("brightness", still.and_then(|still| still.brightness).map_or(Value::Null, Brightness::json)),
+        ("brightness_used", json!(still.and_then(|still| still.brightness_used))),
     ]
 }
 
@@ -107,7 +110,7 @@ impl App {
         own: Option<(u64, MapSource)>,
         stood: &[Stood],
         shot: &Shot,
-        (light, brightness): (Light, f32),
+        (light, brightness): (Light, Brightness),
     ) -> Result<Still, String> {
         let first = stood.first().ok_or("there is nothing to draw")?.object;
         if self.session.scene_palette.is_none() {
@@ -143,7 +146,11 @@ impl App {
         }
         offscreen.kept.push(Arc::clone(&read));
         let whole = read.got().ok_or("its read did not finish")??;
-        lock(&whole).draws(first)?;
+        let brightness_used = {
+            let whole = lock(&whole);
+            whole.draws(first)?;
+            brightness.resolve(whole.auto_brightness(first))
+        };
         if shown {
             self.paint_objects(&whole, &ctx.queue, true);
         }
@@ -153,7 +160,7 @@ impl App {
         let lighting = self.preview_lighting();
         let offscreen = &mut self.object_pictures.offscreen;
         let _step = doing("making the object's pipelines and its picture");
-        let key = light.key(brightness, shot.flat);
+        let key = light.key(brightness_used, shot.flat);
         let mut take = || offscreen.shared.take(&ctx, &whole, stood, shot, key, level.as_ref(), lighting).map_err(Missed::why);
         let mut taken = take()?;
         let mut frames = 1;
@@ -176,6 +183,7 @@ impl App {
             size: taken.size,
             light: (!shot.flat).then_some(light.name),
             brightness: (!shot.flat).then_some(brightness),
+            brightness_used: (!shot.flat).then_some(brightness_used),
             left_out: picture_lacks::texts(&taken.left_out),
             seconds: shot.seconds.unwrap_or(0.0),
             swing: lock(&whole).swing(stood),

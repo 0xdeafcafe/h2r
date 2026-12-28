@@ -172,10 +172,11 @@ Both `h2 lab fetch <id>` and `h2 lab run --name "Memory check" --wait --to DIR` 
 back with the rest of the run, including on failure.
 
 To investigate a finished job, run `h2 lab mem <id> [--to DIR]`. The host
-sends the job's `mem/` directory. The driver computes the footprint change
-and prints up to twenty growing counters, heap tags and sampled stacks from
-the fetched files. The default destination matches `fetch`. The
-`postmortem` field in `meta.json` carries the same summary for a game that
+sends the job's `mem/` directory as `<id>/mem` in the archive on every
+platform (`h2_lab_client::transfer::Artifacts`). The driver computes the
+footprint change and prints up to twenty growing counters, heap tags and
+sampled stacks from the fetched files. The default destination matches
+`fetch`. The `postmortem` field in `meta.json` carries the same summary for a game that
 exits abnormally, a job stopped under memory pressure or a run the host
 finds interrupted on restart. If the process died before producing evidence,
 the field records why attribution is unavailable.

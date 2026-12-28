@@ -1,20 +1,12 @@
-//! Compact controls for the docked picture, and the old shortcut IDs that
-//! lead to the World tools.
+//! Route viewport commands to the World tools and the precision menu.
 
 use dear_imgui_rs::Ui;
 
 use crate::app::panes::Place;
+#[cfg(test)]
 use crate::app::shortcuts::{self, Command};
 use crate::app::world_tool::WorldTool;
 use crate::app::{Action, App};
-use crate::theme::icon;
-use crate::ui::kit::bar;
-use crate::ui::kit::button::{self, Tool};
-use crate::ui::kit::icon::Icon;
-use crate::ui::kit::menu::rich::{self, MenuItem, MenuRow};
-use crate::ui::kit::popup_anchor;
-use crate::ui::kit::tips::Bound;
-use crate::ui::kit::tokens::size;
 use crate::ui::screens::world;
 use crate::viewport::{GizmoOp, ViewportView};
 
@@ -90,34 +82,7 @@ impl Route {
         })
     }
 
-    fn key(self) -> Command {
-        Command::Tool(match self {
-            Take(Select) => "objects",
-            Take(WorldTool::Place) => "place",
-            Take(tool @ (Geometry | Path | Volume)) => tool.id(),
-            Take(tool) => return Command::Take(tool),
-            Forge => "forge",
-            Blockout => "blockout",
-            Brush => "brush",
-            Cut => "cut",
-            Plan => "plan",
-            Axes => return Command::LocalAxes,
-            Drop => return Command::SnapToGround,
-            Precision => "options",
-            Delete => return Command::Delete,
-            Duplicate => return Command::Duplicate,
-            Show => "view",
-            Camera => "camera",
-            BuildGround => "ground",
-            Inspect => "inspect",
-            Find => return Command::Find,
-            Bsps => "bsps",
-            MapText => "map-text",
-            NewTag => "new-tag",
-        })
-    }
-
-    fn off(self, app: &App) -> Option<String> {
+    fn off(self, app: &mut App) -> Option<String> {
         use crate::app::forge_mode as fm;
         let why = match self {
             Take(Scale) if app.forge_mode_on() => Some("A map variant has no scale"),
@@ -133,7 +98,7 @@ impl Route {
             Duplicate if app.session.selection().is_empty() && app.session.selected_stood().is_none() => {
                 Some("Select a placement first")
             }
-            Bsps if app.bsp_groups().is_empty() => Some("This level has no BSPs to pick"),
+            Bsps if app.scenario_bsps().len() <= 1 => Some("This level has no BSPs to pick"),
             _ => None,
         };
         why.map(str::to_owned).or_else(|| match self {
@@ -176,7 +141,7 @@ impl Route {
             BuildGround => actions.push(Action::BuildGround),
             Inspect => take(app, view, if app.pairing.inspect.on { Select } else { WorldTool::Inspect }),
             Find => asked.find = true,
-            Bsps => asked.bsps = true,
+            Bsps => app.areas.rendered.open_menu = Some(true),
             MapText if app.session.is_open() && app.loaded_halo1().is_none() => view.arm_map_text(app),
             NewTag if app.loaded_halo1().is_none() => {
                 if let Some(map) = crate::app::places::here_map(app) {
@@ -246,193 +211,6 @@ pub(super) fn keyed_body(ui: &Ui, app: &mut App, viewport: &mut ViewportView, _a
     }
 }
 
-const HANDS: &[Route] = &[
-    Take(Select), Take(Move), Take(Rotate), Take(Scale), Take(WorldTool::Place),
-    Take(Geometry), Take(Path), Take(Volume),
-];
-
-const GROUPS: &[(&str, &[Route])] = &[
-    ("Tools", HANDS),
-    ("Arrange", &[Axes, Drop, Duplicate, Delete]),
-    ("Block-out and Forge", &[Blockout, Brush, Cut, Plan, Forge]),
-    ("Picture", &[Camera, Show, Inspect, BuildGround]),
-];
-
-fn quick_hand(app: &App) -> Route {
-    match app.world_tool() {
-        tool @ (Move | Rotate | Scale | WorldTool::Place | Geometry | Path | Volume) => Take(tool),
-        _ => Take(Select),
-    }
-}
-
-/// The controls that fit beside More, in priority order. Place is the
-/// first optional control after the tool in hand.
-const QUICK: usize = 5;
-
-fn quick_count(room: f32, pitch: f32, more_width: f32) -> usize {
-    (((room - more_width) / pitch).floor().max(0.0) as usize).min(QUICK)
-}
-
-/// Leave enough room for Find and BSPs when they fit with the controls.
-pub(super) fn picker_budget(ui: &Ui, room: f32) -> Option<f32> {
-    let spacing = ui.clone_style().item_spacing()[0];
-    let needed = button::button_width(ui, "Find placements…")
-        + rich::menu_width(ui, "BSPs")
-        + rich::menu_width(ui, "More") - spacing
-        + QUICK as f32 * (size::TOOL + spacing);
-    (room >= needed).then(|| (room - needed + ui.calc_text_size("BSPs")[0]).min(160.0))
-}
-
-pub(super) fn draw(
-    ui: &Ui,
-    app: &mut App,
-    viewport: &mut ViewportView,
-    actions: &mut Vec<Action>,
-    hint: &mut Option<String>,
-    right: f32,
-    narrow: bool,
-) -> Asked {
-    let spacing = ui.clone_style().item_spacing()[0];
-    let more = rich::menu_width(ui, "More") - spacing;
-    let room = right - ui.cursor_screen_pos()[0];
-    let count = quick_count(room, size::TOOL + spacing, more);
-    let hand = quick_hand(app);
-    let other = if hand == Take(WorldTool::Place) { Take(Select) } else { Take(WorldTool::Place) };
-    let quick = [hand, other, Camera, Show, Precision];
-    let mut asked = Asked::default();
-
-    bar::action_group_spaced(ui, spacing, |row| {
-        for &route in &quick[..count] {
-            row.item(size::TOOL, |ui| {
-                if route == Precision {
-                    if super::tool_options::button(ui, app, viewport) {
-                        *hint = Some("Change nudge steps, snap and ground settings".to_owned());
-                    }
-                } else if quick_button(ui, app, hint, route) {
-                    route.run(app, viewport, actions, &mut asked);
-                }
-            });
-        }
-        row.item(more, |ui| {
-            let mut show = false;
-            let menu = rich::drop_menu(ui, "More", "toolbar-more", "Tools for the level and its picture", Bound::None, || {
-                show = !quick[..count].contains(&Show) && show_drag(ui);
-                false
-            });
-            if show {
-                Show.run(app, viewport, actions, &mut asked);
-            }
-            let Some(_more) = menu else { return };
-            let rows = more_rows(app, viewport, narrow, &quick[..count]);
-            if let Some(route) = rich::rich_rows(ui, &rows, false)
-                && matches!(route.run(app, viewport, actions, &mut asked), Keyed::List)
-            {
-                popup_anchor::open_popup_below(ui, "##more-options");
-            }
-            let _style = popup_anchor::style(ui);
-            if let Some(_options) = popup_anchor::begin_popup_below(ui, "##more-options") {
-                super::tool_options::controls(ui, app, viewport);
-            }
-        });
-    });
-    asked
-}
-
-fn quick_button(ui: &Ui, app: &App, hint: &mut Option<String>, route: Route) -> bool {
-    let (id, icon, name, does) = match route {
-        Take(Select) => ("#area-objects", Icon::Select, "Select", "Pick placements in the level"),
-        Take(Move) => ("#toolbar-transform-0", Icon::Move, "Move", "Drag the selection along an axis"),
-        Take(Rotate) => ("#toolbar-transform-1", Icon::Rotate, "Rotate", "Turn the selection about an axis"),
-        Take(Scale) => ("#toolbar-transform-2", Icon::Scale, "Scale", "Change the size of the selection"),
-        Take(WorldTool::Place) => ("#viewport-place", Icon::Crate, "Place", "Open the World pieces and placement controls"),
-        Take(Geometry) => ("#area-geometry", Icon::Mesh, "Geometry", "Edit the geometry of the level"),
-        Take(Path) => ("#path-tool", Icon::Path, "Path", "Repeat pieces along a curve"),
-        Take(Volume) => ("Draw trigger volume", Icon::Volume, "Trigger volume", "Drag on the level to draw a trigger box"),
-        Camera => ("#Camera mode", Icon::Camera, "Camera", "Open Perspective for framing, fly speed and lens"),
-        Show => ("#viewport-show", Icon::Show, "Show", "Open the World controls for layers and markers"),
-        _ => return false,
-    };
-    let off = route.off(app);
-    let tool = Tool::new(id, icon, name, does)
-        .key(Bound::Shell(route.key()))
-        .on(route == Take(app.world_tool()))
-        .off(off.as_deref());
-    let clicked = tool.show(ui);
-    if ui.is_item_hovered() {
-        *hint = Some(does.to_owned());
-    }
-    clicked || (route == Show && show_drag(ui))
-}
-
-fn show_drag(ui: &Ui) -> bool {
-    crate::ui::interact::dragging_over(ui, |payload| {
-        matches!(payload, crate::app::interact::Payload::Placements(_))
-    })
-}
-
-fn more_rows(app: &App, view: &ViewportView, narrow: bool, quick: &[Route]) -> Vec<MenuRow<Route>> {
-    let mut rows = Vec::new();
-    if narrow && (app.session.is_open() || app.loaded_halo1().is_some()) {
-        rows.push(more_row(app, view, Find));
-        if !app.bsp_groups().is_empty() {
-            rows.push(more_row(app, view, Bsps));
-        }
-    }
-    if app.loaded_halo1().is_none() {
-        if app.session.is_open() {
-            rows.push(more_row(app, view, MapText));
-        }
-        if crate::app::places::here_map(app).is_some() {
-            rows.push(more_row(app, view, NewTag));
-        }
-    }
-    for &(title, routes) in GROUPS {
-        rows.push(MenuRow::group(title));
-        rows.extend(routes.iter().copied().filter(|route| !quick.contains(route)).map(|route| more_row(app, view, route)));
-    }
-    if !quick.contains(&Precision) {
-        rows.push(MenuRow::Rule);
-        rows.push(more_row(app, view, Precision));
-    }
-    rows
-}
-
-fn more_row(app: &App, view: &ViewportView, route: Route) -> MenuRow<Route> {
-    let item = |id, glyph, name, does| MenuItem::new(route, id, glyph, name, does);
-    let row = match route {
-        Take(Select) => item("more-objects", icon::POINTER, "Select", "Pick placements in the level"),
-        Take(Move) => item("more-move", icon::MOVE, "Move", "Drag the selection along an axis"),
-        Take(Rotate) => item("more-rotate", icon::ROTATE, "Rotate", "Turn the selection about an axis"),
-        Take(Scale) => item("more-scale", icon::MAXIMIZE, "Scale", "Change the size of the selection"),
-        Take(WorldTool::Place) => item("more-place", icon::PLUS, "Place", "Open the World pieces and placement controls"),
-        Take(Geometry) => item("more-geometry", icon::BOX, "Geometry", "Edit the geometry of the level"),
-        Take(Path) => item("more-path", icon::BOXES, "Path", "Repeat pieces along a curve"),
-        Take(Volume) => item("more-volume", icon::BOX, "Trigger volume", "Drag on the level to draw a trigger box"),
-        Take(_) => unreachable!("only the tools listed in HANDS have overflow rows"),
-        Axes => item("more-axes", icon::BOX, "Local axes", "The handles follow the selected thing").switch(view.local),
-        Drop => item("more-ground-snap", icon::MOUNTAIN, "Drop to the ground", "Put the selection on the surface below it"),
-        Precision => item("more-options", icon::SLIDERS, "Tool options", "Change nudge steps, snap and ground settings").submenu(),
-        Delete => item("more-delete", icon::TRASH, "Delete", "Remove the selection"),
-        Duplicate => item("more-duplicate", icon::COPY, "Duplicate", "Copy the selection in place"),
-        Blockout => item("more-blockout", icon::PENCIL_RULER, "Block-out", "Lay brushes on a grid").switch(app.blockout.on),
-        Brush => item("more-brush", icon::BOX, "Brush shape", "Open the Block-out pane for the next brush"),
-        Cut => item("more-cut", icon::DIFF, "Cut brush", "Make new brushes cut holes").switch(app.blockout.new_cut),
-        Plan => item("more-plan", icon::MAP_PLUS, "Plan", "Draw regions, paths and points").switch(app.plan.tool.kind.is_some()),
-        Forge => item("more-forge", icon::PENCIL_RULER, "Forge", "Edit the level as a map variant").switch(app.forge_mode_on()),
-        Camera => item("more-camera", icon::FOCUS, "Camera", "Open Perspective for framing, fly speed and lens"),
-        Show => item("more-view", icon::EYE, "Show", "Open the World controls for layers and markers"),
-        Inspect => item("more-inspect", icon::EYE, "Inspect", "Pick what is under the pointer").switch(app.pairing.inspect.on),
-        BuildGround => item("more-ground", icon::FLAG, "Build AI ground", "Bake where the AI can walk"),
-        Find => item("more-find", icon::SEARCH, "Find placements…", "Search placements by name or type"),
-        Bsps => item("more-bsps", icon::MAP, "BSPs…", "Switch BSP or pick an area of geometry"),
-        MapText => item("add-map-text", icon::SCROLL, "Add map text…", "Click the level to pin a note there"),
-        NewTag => item("new-map-tag", icon::PLUS, "New scenario tag…", "Make a tag that lives in this scenario"),
-    };
-    let row = if let Take(tool) = route { row.current(app.world_tool() == tool) } else { row };
-    row.shortcut(shortcuts::text(route.key())).off(route.off(app)).row()
-}
-
-/// What each placeable block is, for the viewport Add menu.
 pub(super) fn place_explain(kind: scenario_edit::BlockKind) -> &'static str {
     use scenario_edit::BlockKind::*;
     match kind {
@@ -472,10 +250,6 @@ mod tests {
                 assert!(!shortcuts::flies(row.chord), "{id} would fire while flying");
             }
         }
-        assert_eq!(quick_count(59.0, 26.0, 60.0), 0);
-        assert_eq!(quick_count(85.0, 26.0, 60.0), 0);
-        assert_eq!(quick_count(86.0, 26.0, 60.0), 1);
-        assert_eq!(quick_count(500.0, 26.0, 60.0), QUICK);
     }
 
     fn world(test: impl FnOnce(&mut Headless, &mut App)) {

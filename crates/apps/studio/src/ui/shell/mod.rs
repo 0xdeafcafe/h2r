@@ -2,8 +2,8 @@
 //! says what it has through [`Screen`]: its document, the panes round it,
 //! its tools and its line of the status bar. The frame places them, draws
 //! their titles and tabs, and moves the keyboard between them, so a screen
-//! never draws a window, a title or a splitter. A page with no screen yet
-//! draws itself as the document (`Studio::old_page`).
+//! never draws a window, a title or a splitter. The last registered
+//! document screen handles pages without a specialised editor.
 //!
 //! ```text
 //! +-----------------------------------------------------------+
@@ -413,6 +413,10 @@ impl Studio {
     /// document, the panes round it and the foot.
     pub(super) fn page_frame(&mut self, ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, page: Page, r: Rect, actions: &mut Vec<Action>) {
         self.follow_split(app);
+        // A press on another page must never rebind a button.
+        if page != Page::Link(crate::app::shell::LinkPage::Controls) {
+            app.controls_cancel();
+        }
         let n = self.shell.screen_of(app, page);
         // The frame is off the window while it draws, so a screen can use
         // the rest of it.

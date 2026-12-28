@@ -437,37 +437,29 @@ impl Palette {
             self.library = None;
         }
         let save = PREFAB_DIALOG;
+        let mut shown = ui.is_popup_open(save);
         if crate::ui::kit::button::ghost(ui, "Save selection as prefab", "forge-prefab-save") {
             self.prefab_name.clear();
             self.error = None;
-            ui.open_popup(save);
+            shown = true;
         }
         tips::says(ui, "Keep the selected things as a prefab of the palette");
-        let mut shown = true;
-        if let Some(_modal) = crate::ui::kit::dialog::auto_dialog(ui, save, Some(&mut shown)) {
-            theme::section(ui, "Name");
-            crate::ui::kit::field::TextField::new("prefab-name", crate::ui::kit::tips::Tip::new("Prefab name", "What the group is called in the palette"), "", crate::ui::kit::dialog::dialog_width(ui, 320.0)).show(ui, &mut self.prefab_name);
-            if let Some(e) = &self.error {
-                crate::ui::states::failed(ui, "The prefab was not saved", e)
-            }
-            use crate::ui::kit::button::{Button, Tone};
-            use crate::ui::kit::menu::{Foot, dialog_foot_buttons};
-
-            let cancel = Button::new("forge-prefab-cancel", "Cancel", "Closes this without saving a prefab").tone(Tone::Ghost);
-            let save = Button::new("forge-prefab-ok", "Save", "Saves the picked pieces as one prefab to place again").tone(Tone::Primary);
-            let picked = dialog_foot_buttons(ui, &[(Foot::Leaves, cancel), (Foot::Does, save)], None, Some(Foot::Leaves));
-            if picked == Some(Foot::Leaves) {
-                ui.close_current_popup();
-            } else if picked == Some(Foot::Does) {
-                match app.forge_prefab_save(self.prefab_name.trim()) {
-                    Ok(_) => {
-                        self.library = None;
-                        ui.close_current_popup();
-                    }
-                    Err(e) => self.error = Some(e),
+        crate::ui::kit::dialog::Dialog::new(save).lead("Keep the selected pieces together in the palette.").show(ui, &mut shown, |d| {
+            d.body(|| {
+                let tip = crate::ui::kit::tips::Tip::new("Prefab name", "What the group is called in the palette");
+                if d.input("Name", "prefab-name", tip, "", &mut self.prefab_name, self.error.as_deref()) {
+                    self.error = None;
                 }
+            });
+            let off = self.prefab_name.trim().is_empty().then_some("Give the prefab a name");
+            match d.action("forge-prefab", "Save", false, off) {
+                Some(true) => match app.forge_prefab_save(self.prefab_name.trim()) {
+                    Ok(_) => { self.library = None; true }
+                    Err(e) => { self.error = Some(e); false }
+                }
+                hit => hit.is_some(),
             }
-        }
+        });
     }
 }
 

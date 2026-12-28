@@ -248,8 +248,7 @@ impl PlayUi {
                     Way::Recover(offer) => self.recover_off(app, link, offer.act),
                     Way::OpenGameMap | Way::Cancel => None,
                 };
-                let clicked = row.action_off(label, id, off);
-                if tips::told(ui, clicked, way.does()) {
+                if tips::told(ui, row.action_off(label, id, off), way.does()) {
                     match way {
                         Way::Recover(offer) => self.recover(app, offer.act),
                         Way::OpenGameMap => self.play.open_game_map(app),

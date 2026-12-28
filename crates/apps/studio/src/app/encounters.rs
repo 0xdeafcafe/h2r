@@ -462,6 +462,7 @@ impl App {
     /// Select, and what a click adds follows what is selected.
     fn encounter_pick(&mut self, target: Option<Target>) {
         self.encounters.selected = target;
+        self.note_encounter_pick();
         self.encounters.placing = self.encounters.placing.map(|p| p.after(target));
     }
 
@@ -680,7 +681,8 @@ impl App {
             .now
             .zones
             .get(zone)
-            .and_then(|z| scenario_edit::encounters::audit::zone_bsp(&z.raw));
+            .and_then(|z| scenario_edit::encounters::audit::zone_bsp(&z.raw))
+            .or(self.session.current_bsp());
         let step = (fill.spacing / 2.0).max(scenario_edit::nav_view::MIN_STEP);
         let candidates: Vec<Vec3> = nav.floor_points(center, radius, height, step, bsp).into_iter().map(|(p, _)| p).collect();
         let picked = scenario_edit::nav_view::pick_spaced(

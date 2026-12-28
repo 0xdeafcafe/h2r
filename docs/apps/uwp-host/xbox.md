@@ -249,13 +249,13 @@ the same signing folder for updates.
 osslsigncode signs with the package's block-map hash (SHA-256).
 
 **CI.** [The Xbox workflow](../../../.github/workflows/xbox.yml) runs on
-`windows-latest` every six hours on `master`'s head, for pull requests and
-manual dispatches. It builds `h2uwp.exe` with the link line `build.sh` uses (static
+`windows-latest` on demand and through [CI](../cli/building.md#ci) for pull requests
+and scheduled checks. It builds `h2uwp.exe` with the link line `build.sh` uses (static
 CRT, `/APPCONTAINER`, delay-loaded `opengl32` and `gdi32`) on a Windows
-host, where the rustup toolchain has the Windows `std` and `-Zbuild-std` is
-not needed, then runs `cargo test -p uwp-host` and the app-container import
-check (a failure of that check is reported without failing the job). It
-builds no package: `h2game.dll`, `disc/` and `bootcache/` come from the
+host with the Windows `std`. A second runner runs `cargo test -p uwp-host`
+in parallel. The import checker shares the release dependencies with
+the app. Only the app links with `/APPCONTAINER`. Import findings are
+advisory. CI omits the package because `h2game.dll`, `disc/` and `bootcache/` come from the
 disc, which CI never has, and the signing certificate stays off the
 repository.
 

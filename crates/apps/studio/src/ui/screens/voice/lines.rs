@@ -118,7 +118,7 @@ impl Lines {
         paragraph(ui, words, t::TEXT, REMOVE_W);
         let [x, y] = ui.cursor_screen_pos();
         ui.set_cursor_screen_pos([x, y + space::WORD]);
-        let Some(yes) = menu::dialog_foot(ui, "voice-remove", "Remove", true, None) else { return };
+        let Some(yes) = menu::popup_actions(ui, "voice-remove", "Remove", true, None) else { return };
         ui.close_current_popup();
         if let (true, Some((pick, _))) = (yes, self.asked.take()) {
             match pick {

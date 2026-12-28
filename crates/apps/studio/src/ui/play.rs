@@ -24,7 +24,7 @@ use crate::play::pair::Request;
 use crate::play::{self, LinkState, LinkView, Play, Spawn, launch, phase_label};
 use crate::theme::{self, icon};
 use crate::ui::kit::button::{Button, ButtonKind};
-use crate::ui::kit::menu::{Foot, dialog_foot_buttons};
+use crate::ui::kit::dialog::{Dialog, Foot};
 use crate::ui::kit::tips::{self, Bound};
 use crate::viewport::{Gpu, ViewportView};
 
@@ -357,14 +357,9 @@ impl PlayUi {
         let clicked = clicked || std::mem::take(&mut self.open_link_menu);
         self.link_popup(ui, app, view, clicked, anchor);
         const ASK: &str = "Playtest";
-        if app.pairing.prompt.is_some() && !ui.is_popup_open(ASK) {
-            ui.open_popup(ASK);
-        }
-        if let Some(_modal) = crate::ui::kit::dialog::auto_dialog(ui, ASK, None) {
-            let Some(prompt) = app.pairing.prompt.clone() else {
-                ui.close_current_popup();
-                return;
-            };
+        let mut want = app.pairing.prompt.is_some();
+        Dialog::new(ASK).show(ui, &mut want, |d| {
+            let Some(prompt) = app.pairing.prompt.clone() else { return true };
             let (message, yes, no, alternative, [yes_does, no_does]) = match prompt.ask {
                 play::playtest::Ask::Send => (
                     "Send your edits to the live view?", "Send edits".into(), "Cancel".into(), "cancel",
@@ -378,19 +373,24 @@ impl PlayUi {
                     ["Moves the running game to the map that is open here", "Opens the map the game is on, in place of this one"],
                 ),
             };
-            words::body(ui, message);
+            d.body(|| d.ask(message, ""));
             let confirm = Button::new("play-confirm", &yes, yes_does).tone(crate::ui::kit::button::Tone::Primary);
             let other = Button::new("play-other", &no, no_does);
-            let choice = match dialog_foot_buttons(ui, &[(Foot::Does, confirm), (Foot::Other, other)], None, None) {
-                Some(Foot::Does) => Some(prompt.ask.name()),
-                Some(Foot::Other) => Some(alternative),
-                _ => None,
+            let cancel = Button::new("play-cancel", "Cancel", "Leaves both maps as they are");
+            let answer = if alternative == "cancel" {
+                d.buttons(&[(Foot::Does, confirm), (Foot::Leaves, other)])
+            } else {
+                d.buttons(&[(Foot::Does, confirm), (Foot::Other, other), (Foot::Leaves, cancel)])
             };
-            if let Some(choice) = choice {
-                self.play.request(Request::PlayAnswer(prompt, choice.into()));
-                ui.close_current_popup();
-            }
-        }
+            let choice = match answer {
+                Some(Foot::Does) => prompt.ask.name(),
+                Some(Foot::Other) => alternative,
+                Some(Foot::Leaves) => "cancel",
+                None => return false,
+            };
+            self.play.request(Request::PlayAnswer(prompt, choice.into()));
+            true
+        });
     }
 
     fn link_popup(&mut self, ui: &Ui, app: &mut App, view: &LinkView, clicked: bool, anchor: [f32; 2]) {
@@ -782,51 +782,52 @@ impl PlayUi {
             return;
         };
         let mode = app.pairing.modes.get(&document);
-        if Button::from_label(&format!("{}##start mode", mode.label()), ButtonKind::Secondary).show(ui) {
-            ui.open_popup(MODE_POPUP);
-        }
+        let mut open = Button::from_label(&format!("{}##start mode", mode.label()), ButtonKind::Secondary).show(ui)
+            || ui.is_popup_open(MODE_POPUP);
         tips::says(ui, "Choose rules or a variant file");
-        let mut open = true;
-        let Some(_modal) = crate::ui::kit::dialog::auto_dialog(ui, MODE_POPUP, Some(&mut open)) else {
-            return;
-        };
-        let mut chosen = None;
-        let entries = Mode::catalogue();
-        theme::bounded_list(ui, "##start-modes", 320.0, ui.text_line_height_with_spacing(), entries.len() + 4, 18, || {
-            let mut group = "";
-            for entry in &entries {
-                if entry.group != group {
-                    group = entry.group;
-                    words::muted(ui, group);
-                }
-                if crate::ui::kit::row::option_row(ui, format!("{}##{}", entry.label, entry.mode.id()), entry.mode == mode) {
-                    chosen = Some(entry.mode.clone());
-                }
-            }
-        });
-        ui.separator();
-        crate::ui::kit::field::TextField::new("start-mode-file",
-            crate::ui::kit::tips::Tip::new("Game type file", "The path of a .h2variant or .rules file on this Mac"),
-            "a .h2variant or .rules file", 320.0).show(ui, &mut self.mode_file);
-        let path = self.mode_file.trim();
-        let use_file = Button::from_label("Use file", ButtonKind::Primary)
-            .does("Starts the game with this file's rules")
-            .off(path.is_empty().then_some("Type a .h2variant or .rules file first"));
-        match dialog_foot_buttons(ui, &[(Foot::Does, use_file)], None, Some(Foot::Leaves)) {
-            Some(Foot::Does) => {
-                chosen = Some(if path.to_ascii_lowercase().ends_with(".rules") {
+        Dialog::new(MODE_POPUP).lead(&format!("Choose the rules to start *{document}* with.")).show(ui, &mut open, |d| {
+            let entries = Mode::catalogue();
+            let current = entries.iter().position(|e| e.mode == mode).unwrap_or_default();
+            let mut at = d.cursor(entries.len(), current);
+            d.body(|| {
+                d.list("##start-modes", entries.len(), false, || {
+                    for (i, entry) in entries.iter().enumerate() {
+                        let label = format!("{}##{}", entry.label, entry.mode.id());
+                        let row = crate::ui::kit::row::Row::from_label(&label).note(entry.group).does("Starts with these rules");
+                        if d.pick(row, at == i) {
+                            at = i;
+                            self.mode_file.clear();
+                        }
+                    }
+                });
+                d.select(at);
+                let tip = crate::ui::kit::tips::Tip::new("Game type file", "The path of a .h2variant or .rules file on this Mac");
+                d.input("Or use a file", "start-mode-file", tip, "A .h2variant or .rules file", &mut self.mode_file, None);
+            });
+            let path = self.mode_file.trim();
+            let use_file = Button::from_label("Use file", ButtonKind::Primary)
+                .does("Starts the game with this file's rules")
+                .off(path.is_empty().then_some("Type a .h2variant or .rules file first"));
+            let select = Button::new("start-mode-ok", "Use mode", "Starts with the selected mode")
+                .tone(crate::ui::kit::button::Tone::Primary).off(entries.is_empty().then_some("No modes available"));
+            let cancel = Button::new("start-mode-cancel", "Cancel", "Keeps the current mode");
+            let answer = if path.is_empty() {
+                d.buttons(&[(Foot::Does, select), (Foot::Other, use_file), (Foot::Leaves, cancel)])
+            } else {
+                d.buttons(&[(Foot::Does, use_file), (Foot::Leaves, cancel)])
+            };
+            if answer == Some(Foot::Does) {
+                let chosen = if path.is_empty() {
+                    entries[at].mode.clone()
+                } else if path.to_ascii_lowercase().ends_with(".rules") {
                     Mode::Script(path.to_owned())
                 } else {
                     Mode::Variant(path.into())
-                });
+                };
+                app.pairing.modes.set(&document, chosen);
             }
-            Some(Foot::Leaves) => ui.close_current_popup(),
-            _ => {}
-        }
-        if let Some(chosen) = chosen {
-            app.pairing.modes.set(&document, chosen);
-            ui.close_current_popup();
-        }
+            answer.is_some()
+        });
     }
 
     fn session(&mut self, ui: &Ui, app: &mut App, view: &LinkView) {

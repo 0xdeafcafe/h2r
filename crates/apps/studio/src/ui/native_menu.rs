@@ -13,15 +13,16 @@ use dear_imgui_rs::{Io, Ui};
 use super::kit::icon::Icon;
 use super::kit::menu::MenuRow;
 use super::kit::tips::Bound;
+use super::play::WalkPick;
 use super::{Studio, interact, kit};
 use crate::app::commands::MenuCommand;
 use crate::app::commands::catalogue::{self, Bind, Def, Menu as Place, Run, SUBMENUS};
 #[cfg(target_os = "macos")]
 use crate::app::commands::catalogue::System as Std;
 use crate::app::commands::menu_bar::{ACCOUNT, WindowItem};
-use crate::app::dock::Panel;
 use crate::app::rules_view::RulesViewCommand;
 use crate::app::shortcuts::{self, Chord, Command as K, Context, Typing};
+use crate::app::world::GameAt;
 use crate::app::{Action, App};
 
 #[cfg(target_os = "macos")]
@@ -46,7 +47,7 @@ mod appkit {
 }
 
 /// What a menu item runs: a command of the catalogue, the Rules spike's
-/// own Find and Select All, or a panel of the dock (View > Panels).
+/// own Find and Select All, a launch option or a pane of the current page.
 #[derive(Clone, Copy)]
 pub(super) enum Entry {
     Def(&'static Def),
@@ -54,8 +55,65 @@ pub(super) enum Entry {
     RulesFind,
     #[cfg_attr(not(all(feature = "rules-web", target_os = "macos")), allow(dead_code))]
     RulesSelectAll,
-    /// Show a closed panel where it was, or close an open one.
-    Panel(Panel),
+    Pane { id: &'static str, words: &'static str },
+    Play(PlayOption),
+}
+
+/// The same launch options are available on the Play arrow, in Game
+/// and on the system menu. Their readiness follows the displayed link.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum PlayOption {
+    Walk(WalkPick),
+    Launch,
+    Forge,
+    Setup,
+    WithoutPackage,
+}
+
+impl PlayOption {
+    fn words(self) -> (&'static str, &'static str, Icon) {
+        match self {
+            Self::Walk(WalkPick::Plain) => ("walk-here", "Walk here", Icon::Camera),
+            Self::Walk(WalkPick::Superbounce) => ("walk-superbounce", "Walk here with Superbounce", Icon::Camera),
+            Self::Walk(WalkPick::Simulate) => ("simulate", "Simulate", Icon::Play),
+            Self::Launch => ("launch", "Launch a round", Icon::Play),
+            Self::Forge => ("launch-forge", "Launch in Forge", Icon::Rules),
+            Self::Setup => ("play-setup", "Play setup...", Icon::Settings),
+            Self::WithoutPackage => ("without-package", "Without the package", Icon::Package),
+        }
+    }
+
+    fn does(self, app: &App) -> String {
+        match self {
+            Self::Walk(WalkPick::Plain) => "Puts a Spartan where the camera is",
+            Self::Walk(WalkPick::Superbounce) => "Walk with the assist, readout and guide on",
+            Self::Walk(WalkPick::Simulate) => "Runs the level and leaves you the free camera",
+            Self::Launch => "Starts the mission or the round chosen beside Play",
+            Self::Forge => "Starts the level in Forge with the open map variant",
+            Self::Setup => "Choose the level's sandbox and starting loadout",
+            Self::WithoutPackage => {
+                if let Some(package) = app.play_package_front() {
+                    return format!("Starts the level without {} from the next start", package.name);
+                }
+                "Starts the level without its package"
+            }
+        }.to_owned()
+    }
+}
+
+fn play_options() -> Vec<Row> {
+    use PlayOption::*;
+    let option = |pick| item(Entry::Play(pick));
+    vec![
+        option(Walk(WalkPick::Plain)),
+        option(Walk(WalkPick::Superbounce)),
+        option(Walk(WalkPick::Simulate)),
+        Row::Separator,
+        option(Launch),
+        option(Forge),
+        option(Setup),
+        option(WithoutPackage),
+    ]
 }
 
 impl Entry {
@@ -197,6 +255,9 @@ fn handed(entry: Entry, by: By, front: Option<(Context, Typing)>) -> Handed {
         Bind::Shell(k) => shortcuts::shell_row(k),
         Bind::Panel(label) => shortcuts::panel_row(label),
     };
+    if interact::recording() && let Some(row) = row {
+        return if again { Handed::Nobody } else { Handed::Page(row.chord) };
+    }
     match row.filter(|row| shortcuts::claims(front, typing, row)) {
         None => Handed::Item,
         Some(_) if again => Handed::Nobody,
@@ -249,7 +310,7 @@ const RULES_ONLY: &str = "Click into the rules editor first: these are its keys"
 fn keeps_key_in_window(entry: Entry) -> bool {
     match entry {
         Entry::RulesFind | Entry::RulesSelectAll => true,
-        Entry::Panel(_) => false,
+        Entry::Pane { .. } | Entry::Play(_) => false,
         Entry::Def(d) => matches!(
             d.run,
             Run::Clip(_)
@@ -274,7 +335,7 @@ fn key_text(entry: Entry) -> String {
         Entry::Def(d) => d.shortcut(),
         Entry::RulesSelectAll => "Cmd+A".into(),
         Entry::RulesFind => shortcuts::text(K::Find),
-        Entry::Panel(_) => String::new(),
+        Entry::Pane { .. } | Entry::Play(_) => String::new(),
     }
 }
 
@@ -298,25 +359,8 @@ fn entry_icon(entry: Entry) -> Option<Icon> {
         Entry::Def(d) => return picture(d.id),
         Entry::RulesFind => Icon::Search,
         Entry::RulesSelectAll => Icon::Marquee,
-        Entry::Panel(panel) => match panel {
-            Panel::World => Icon::Level,
-            Panel::Library => Icon::Folder,
-            Panel::Bench => Icon::Split,
-            Panel::Outliner => Icon::List,
-            Panel::Environment => Icon::Sky,
-            Panel::Lighting => Icon::Light,
-            Panel::Geometry => Icon::Mesh,
-            Panel::Encounters => Icon::Encounter,
-            Panel::Firefight | Panel::Siege => Icon::Rules,
-            Panel::Playtest => Icon::Play,
-            Panel::Scripts => Icon::Script,
-            Panel::Cinematics => Icon::Film,
-            Panel::Console => Icon::Console,
-            Panel::Problems => Icon::Warning,
-            Panel::Jobs => Icon::Clock,
-            Panel::Patches => Icon::Package,
-            Panel::Review => Icon::Done,
-        },
+        Entry::Pane { .. } => Icon::Split,
+        Entry::Play(option) => option.words().2,
     })
 }
 
@@ -328,7 +372,13 @@ fn group_icon(title: &str) -> Option<Icon> {
         "Import" => Icon::Download,
         "Export" => Icon::Upload,
         "Snapping" => Icon::Snap,
-        "Layout" | "Panels" => Icon::Split,
+        "Layout" => Icon::Split,
+        "Materials" => Icon::Material,
+        "Switches" | "Write rules" => Icon::Settings,
+        "Play options" => Icon::Play,
+        "Control" => Icon::Controller,
+        "Live editing" => Icon::Paint,
+        "Running game" => Icon::Level,
         "Game types" => Icon::Rules,
         "Start the game" => Icon::Play,
         "Inspect" => Icon::Profile,
@@ -341,39 +391,21 @@ fn title(entry: Entry) -> String {
         Entry::Def(d) => d.label.to_owned(),
         Entry::RulesFind => "Find".to_owned(),
         Entry::RulesSelectAll => "Select All".to_owned(),
-        // The Inspector's row shows and hides the whole side panel.
-        Entry::Panel(Panel::Bench) => "Side panel".to_owned(),
-        Entry::Panel(p) => p.label().to_owned(),
+        Entry::Pane { words, .. } => words.to_owned(),
+        Entry::Play(option) => option.words().1.to_owned(),
     }
 }
 
 /// An item's words this frame: Undo and Redo name the owner they act on
 /// while they can run (`MenuItem::title`), the rest are their label.
 fn shown_title(app: &App, entry: Entry) -> String {
+    if let Entry::Def(d) = entry && let Some(view) = catalogue::reference_view(app, d) {
+        return view.words().0.to_owned();
+    }
     match entry.run() {
         Some(Run::Command(c)) => c.item(app).title(),
         _ => title(entry),
     }
-}
-
-/// A View > Panels row's mark. The
-/// side panel has one visibility check (the Inspector's row, **Side
-/// panel**); a level tool is marked only while it is the tool the side
-/// panel shows, one mark among them, and is off with no level open.
-fn panel_checked(app: &App, panel: Panel) -> bool {
-    match panel.tool() {
-        Some(tab) => app.panel_open(panel) && app.level_tab() == Some(tab),
-        None => app.panel_open(panel),
-    }
-}
-
-/// Why a View > Panels row cannot run now: a main-view panel never
-/// closes, a level tool needs a level.
-fn panel_off(app: &App, panel: Panel) -> Option<&'static str> {
-    if !panel.closable() {
-        return Some("The main view is always shown");
-    }
-    (panel.tool().is_some() && app.level_tab().is_none()).then_some("Open a scenario first: the side panel's tools are a level's")
 }
 
 /// An entry's [`State`]: `window` answers a window item's reason and mark.
@@ -384,7 +416,7 @@ fn state_of(app: &App, entry: Entry, window: impl Fn(WindowItem) -> (Option<&'st
         Entry::Def(d) => match d.run {
             Run::Window(item) => {
                 let (why, checked) = window(item);
-                (why.map(str::to_owned), checked)
+                (catalogue::reference_off(app, d).or(why).map(str::to_owned), checked)
             }
             Run::Command(c) => {
                 (c.item(app).off.map(str::to_owned), catalogue::on(app, d).unwrap_or(false))
@@ -393,7 +425,13 @@ fn state_of(app: &App, entry: Entry, window: impl Fn(WindowItem) -> (Option<&'st
             _ => (catalogue::off(app, d), catalogue::current(app, d)),
         },
         Entry::RulesFind | Entry::RulesSelectAll => (Some(RULES_ONLY.to_owned()), false),
-        Entry::Panel(p) => (panel_off(app, p).map(str::to_owned), panel_checked(app, p)),
+        Entry::Pane { id, .. } => {
+            let pane = app.frame.panes.seen.iter().find(|pane| pane.id == id);
+            let why = pane.is_none().then(|| "This pane belongs to another page".to_owned());
+            (why, pane.is_some_and(|pane| pane.rect.is_some()))
+        }
+        // The game link and the choice of campaign or round belong to the window.
+        Entry::Play(_) => (None, false),
     };
     State { enabled: why.is_none(), checked, title: shown_title(app, entry), why }
 }
@@ -428,13 +466,29 @@ fn item(entry: Entry) -> Row {
 
 /// The menus, in the bar's order (`catalogue::Menu::ALL`), each its
 /// [`rows`].
-pub(super) fn menus(_app: &App) -> Vec<Menu> {
-    Place::ALL.into_iter().map(|menu| Menu { title: menu.title(), rows: rows(menu) }).collect()
+pub(super) fn menus(app: &App) -> Vec<Menu> {
+    Place::ALL.into_iter().map(|menu| {
+        let mut rows = rows(menu);
+        if menu == Place::Window && !app.frame.panes.seen.is_empty() {
+            rows.push(Row::Separator);
+            rows.extend(app.frame.panes.seen.iter().map(|p| item(Entry::Pane { id: p.id, words: p.words })));
+        }
+        Menu { title: menu.title(), rows }
+    }).collect()
+}
+
+/// Only a change of panes needs a new NSMenu. Changing which pane is
+/// visible only changes the checks, which sync updates in place.
+fn same_panes(entries: &[Entry], app: &App) -> bool {
+    let installed = entries.iter().filter_map(|e| match *e {
+        Entry::Pane { id, words } => Some((id, words)),
+        _ => None,
+    });
+    installed.eq(app.frame.panes.seen.iter().map(|p| (p.id, p.words)))
 }
 
 /// A menu's catalogue rows, group by group: a group of [`SUBMENUS`] is a
-/// submenu, any other a section between rules. View ends with the dock's
-/// panels.
+/// submenu, any other a section between rules.
 fn rows(menu: Place) -> Vec<Row> {
     let mut rows: Vec<Row> = Vec::new();
     // Whether the last group drawn was a submenu: two submenus sit
@@ -471,19 +525,11 @@ fn rows(menu: Place) -> Vec<Row> {
         } else {
             add(&mut rows, false, group_rows);
         }
-    }
-    if menu == Place::View {
-        let panels = Panel::ALL.into_iter().filter(|p| in_view(*p)).map(|p| item(Entry::Panel(p))).collect();
-        add(&mut rows, true, vec![Row::Submenu("Panels", panels)]);
+        if menu == Place::Game && group == "Run" {
+            add(&mut rows, true, vec![Row::Submenu("Play options", play_options())]);
+        }
     }
     rows
-}
-
-/// The panels View > Panels has: those that can hide (`Panel::closable`),
-/// but for the window's own, which the Window menu lists with the page's
-/// other panes.
-fn in_view(panel: Panel) -> bool {
-    panel.closable() && panel.drawer().is_none()
 }
 
 /// The menus of the window's own row. The product's menu is the system's:
@@ -622,19 +668,71 @@ impl Studio {
 
     /// Whether an entry can run now, whether it shows a check (a toggle
     /// that is on, or the page in front), its words now, and why it is off.
-    fn native_state(&self, app: &App, entry: Entry) -> State {
+    fn native_state(&mut self, app: &App, entry: Entry) -> State {
+        if let Entry::Play(option) = entry {
+            return self.play_option_state(app, option);
+        }
         state_of(app, entry, |item| (self.item_off(item, app), self.item_checked(item, app)))
+    }
+
+    fn play_option_state(&mut self, app: &App, option: PlayOption) -> State {
+        let view = self.play.play.displayed_link(app);
+        let held = app.pairing.held && view.paired && matches!(app.game_at(), GameAt::Here);
+        let mut title = option.words().1.to_owned();
+        let mut checked = false;
+        let why = match option {
+            PlayOption::WithoutPackage => {
+                checked = app.play_package_front().is_some() && app.play_with().is_none();
+                app.play_package_front().is_none().then_some("This level has no active package")
+            }
+            _ if app.session.map_name().is_none() => Some("Open a level first"),
+            PlayOption::Setup => None,
+            _ if view.game_never => Some(crate::play::pair::GAME_NEVER),
+            PlayOption::Walk(_) => {
+                (!held && !view.play_waits).then_some("Wait until the live view of the level is ready")
+            }
+            PlayOption::Forge if self.play.campaign(app) => Some("Forge needs a multiplayer level"),
+            PlayOption::Launch | PlayOption::Forge => {
+                if option == PlayOption::Forge {
+                    title = format!("Launch in {}", crate::play::start::forge_label(app));
+                } else if self.play.campaign(app) {
+                    title = "Launch the mission".to_owned();
+                }
+                (!view.can_play && !held).then_some("Wait until the live view of the level is ready")
+            }
+        };
+        State { enabled: why.is_none(), checked, title, why: why.map(str::to_owned) }
+    }
+
+    fn pick_play_option(&mut self, app: &mut App, option: PlayOption) {
+        match option {
+            PlayOption::Walk(pick) => self.play.walk_pick(app, pick, None),
+            PlayOption::Launch => self.play.launch_chosen(app),
+            PlayOption::Forge => self.play.launch_forge(app),
+            PlayOption::Setup => {
+                let _ = app.dialog_set("play-setup", true, &serde_json::Value::Null, true);
+            }
+            PlayOption::WithoutPackage => {
+                let with = app.play_with().is_none();
+                if let Err(why) = app.set_play_with(with) {
+                    app.error(why);
+                }
+            }
+        }
     }
 
     /// What a row says on hover: why it is off, else what it does, for
     /// the panel that has the keyboard (Edit follows the focus).
     fn entry_line(&self, ui: &Ui, app: &App, entry: Entry) -> Option<String> {
-        if let Entry::Panel(p) = entry {
-            return panel_off(app, p).map(str::to_owned);
+        if let Entry::Play(option) = entry {
+            return Some(option.does(app));
         }
         let Entry::Def(d) = entry else { return None };
+        if let Some(view) = catalogue::reference_view(app, d) {
+            return Some(view.words().1.to_owned());
+        }
         let off = match d.run {
-            Run::Window(item) => self.item_off(item, app).map(str::to_owned),
+            Run::Window(item) => catalogue::reference_off(app, d).or_else(|| self.item_off(item, app)).map(str::to_owned),
             Run::Clip(command) => {
                 let context = interact::context();
                 // Resolving a group paste opens its review. Hover only
@@ -660,15 +758,10 @@ impl Studio {
     /// The system menu's state for this frame, and what it was picked to
     /// do since the last one.
     pub(super) fn native_menu_frame(&mut self, ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
-        let states: Vec<State> = self
-            .native_entries
-            .iter()
-            .map(|entry| self.native_state(app, *entry))
-            .collect();
-        let rules_front = app.rules_view.enabled && app.front_doc() == Some(crate::app::Doc::Rules);
-        appkit::sync(&states, rules_front);
+        // Tags are indices into the menu that was on screen at the time
+        // of the pick. Resolve them before replacing a page's pane rows.
         for pick in std::mem::take(&mut self.native_picks) {
-            if let (Some(entry), Some(state)) = (self.native_entries.get(pick.tag).copied(), states.get(pick.tag)) {
+            if let Some(entry) = self.native_entries.get(pick.tag).copied() {
                 if pick.rules {
                     let command = match (entry, entry.id()) {
                         (_, Some("save")) => RulesViewCommand::Save,
@@ -680,11 +773,27 @@ impl Studio {
                     if !app.rules_view.request(command) {
                         app.error("Rules spike command unavailable");
                     }
-                } else if state.enabled {
+                } else if matches!(pick.by, By::Key { again: true }) && matches!(entry.id(), Some("new-map" | "open-source")) {
+                    continue;
+                } else if matches!(pick.by, By::Key { .. }) && entry.id() == Some("open-source") {
+                    self.level_picker.ask(0);
+                } else if self.native_state(app, entry).enabled {
                     self.run_native(ui, app, entry, actions);
                 }
             }
         }
+        let rules_front = app.rules_view.enabled && app.front_doc() == Some(crate::app::Doc::Rules);
+        if !same_panes(&self.native_entries, app) {
+            self.install_native_menu(app);
+            appkit::set_rules_focus(rules_front && app.rules_view.focus_owner == "editor");
+        }
+        let states: Vec<State> = (0..self.native_entries.len())
+            .map(|i| {
+                let entry = self.native_entries[i];
+                self.native_state(app, entry)
+            })
+            .collect();
+        appkit::sync(&states, rules_front);
     }
 
     /// The menus in the window (docs/apps/studio/frame.md, "Menus"): the
@@ -697,20 +806,34 @@ impl Studio {
         kit::menu::bar(ui, "menus", &heads, ask, |ui, n| {
             let rows = window_rows(app, places[n]);
             self.draw_rows(ui, app, &rows, actions);
-            if places[n] == Place::Window {
+            if places[n] == Place::Window && !app.frame.panes.seen.is_empty() {
                 kit::menu::rule(ui);
                 self.shell.pane_rows(ui, app);
             }
         });
     }
 
-    /// The File > New rows, for the toolbar's New.
-    pub(super) fn new_rows(&mut self, ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
+    /// File and the toolbar offer the same choices, including the same
+    /// reasons why a source or a kind cannot be opened.
+    fn file_rows(&mut self, ui: &Ui, app: &mut App, group: &str, actions: &mut Vec<Action>) {
         for row in window_rows(app, Place::File) {
-            if let Row::Submenu("New", rows) = row {
+            if let Row::Submenu(title, rows) = row && title == group {
                 self.draw_rows(ui, app, &rows, actions);
+                break;
             }
         }
+    }
+
+    pub(super) fn new_rows(&mut self, ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
+        self.file_rows(ui, app, "New", actions);
+    }
+
+    pub(super) fn open_rows(&mut self, ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
+        self.file_rows(ui, app, "Open", actions);
+    }
+
+    pub(super) fn play_rows(&mut self, ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
+        self.draw_rows(ui, app, &play_options(), actions);
     }
 
     fn draw_rows(&mut self, ui: &Ui, app: &mut App, rows: &[Row], actions: &mut Vec<Action>) {
@@ -728,12 +851,18 @@ impl Studio {
                     let does = self.entry_line(ui, app, item.entry).unwrap_or_default();
                     let (id, key) = match item.entry {
                         Entry::Def(d) => (d.id.to_owned(), bound(d)),
-                        Entry::Panel(p) => (format!("panel-{}", p.label().to_lowercase().replace(' ', "-")), Bound::None),
+                        Entry::Pane { id, .. } => (format!("pane-{id}"), Bound::None),
+                        Entry::Play(option) => (option.words().0.to_owned(), Bound::None),
                         Entry::RulesFind => ("rules-find".to_owned(), Bound::Shell(K::Find)),
                         Entry::RulesSelectAll => ("rules-select-all".to_owned(), Bound::Own("Cmd+A")),
                     };
                     // The words change (Undo names its owner); the id stays.
-                    let mut row = MenuRow::new(&id, &state.title).does(&does).key(key).mark(state.checked).off(state.why.as_deref());
+                    let row = MenuRow::new(&id, &state.title).does(&does).key(key).off(state.why.as_deref());
+                    let mut row = if matches!(item.entry, Entry::Play(PlayOption::WithoutPackage)) {
+                        row.check(state.checked)
+                    } else {
+                        row.mark(state.checked)
+                    };
                     if let Some(icon) = entry_icon(item.entry) {
                         row = row.icon(icon);
                     }
@@ -768,7 +897,8 @@ impl Studio {
                     actions.extend(catalogue::action(app, d));
                 }
             },
-            Entry::Panel(p) => app.toggle_panel(p),
+            Entry::Pane { id, .. } => self.shell.pick(id),
+            Entry::Play(option) => self.pick_play_option(app, option),
             // The system runs these itself.
             Entry::RulesFind | Entry::RulesSelectAll => {}
         }
@@ -869,11 +999,41 @@ mod tests {
     }
 
     #[test]
+    fn window_lists_the_live_panes_and_a_pick_hides_and_restores_the_same_pane() {
+        use crate::headless::{Headless, ONE_CONTEXT};
+        use crate::script::{Button, Step};
+
+        let _turn = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
+        let Ok(mut h) = Headless::new([1400.0, 900.0], 1.0) else { return };
+        let mut app = App::new();
+        app.dispatch(Action::OpenPage("shortcuts".into()));
+        h.frames(&mut app, 5).unwrap();
+        let entries = flat(&menus(&app));
+        assert!(same_panes(&entries, &app));
+        let places = entries.iter().copied().find(|e| matches!(e, Entry::Pane { id: "places", .. })).unwrap();
+        for shown in [true, false] {
+            assert_eq!(h.scene.find("win:###pane-shortcuts-places").is_ok(), shown);
+            assert_eq!(state_of(&app, places, |_| unreachable!()).checked, shown);
+            let click = |at: &str| Step::Click(at.into(), Button::Left);
+            h.step(&mut app, &click("##menu-row>###menus-head-8")).unwrap();
+            h.frames(&mut app, 3).unwrap();
+            h.step(&mut app, &click("###menu-pane-places")).unwrap();
+            h.frames(&mut app, 5).unwrap();
+            assert!(same_panes(&entries, &app));
+        }
+        assert!(h.scene.find("win:###pane-shortcuts-places").is_ok());
+        app.dispatch(Action::ShowHome);
+        h.frames(&mut app, 5).unwrap();
+        assert!(!same_panes(&entries, &app));
+        assert!(!state_of(&app, places, |_| unreachable!()).enabled);
+    }
+
+    #[test]
     fn submenu_rows_and_commands_use_the_kit_icons() {
         for &(_, title) in SUBMENUS {
             assert!(group_icon(title).is_some(), "{title}");
         }
-        assert_eq!(group_icon("Panels"), Some(Icon::Split));
+        assert_eq!(group_icon("Play options"), Some(Icon::Play));
         for d in catalogue::CATALOGUE {
             assert_eq!(picture(d.id), d.icon, "{}", d.id);
         }
@@ -893,18 +1053,18 @@ mod tests {
         assert_eq!(menu_of("about"), Some(crate::brand::PRODUCT));
         let about = all.iter().find(|(_, i)| i.entry.id() == Some("about")).unwrap();
         assert!(matches!(about.1.entry.run(), Some(Run::Window(WindowItem::About))));
-        // File owns open, save, export and Close scenario.
+        // File owns open, save, export and Close level.
         for id in ["open-source", "save", "export-map", "close-scenario"] {
             assert_eq!(menu_of(id), Some("File"), "{id}");
         }
         // File > Sources: Games, a section between rules.
         assert_eq!(menu_of("games"), Some("File"));
-        // Game > Inspect: the running game's pages and VR.
+        // Game > Running game and Inspect.
         for id in ["engine-session", "engine-rendering", "engine-objects", "engine-physics", "profiler", "engine-vr"] {
             assert_eq!(menu_of(id), Some("Game"), "{id}");
         }
         // View owns Home, the history and the layout; the tabs are Window's.
-        for id in ["home", "back", "forward", "fold-panes", "lock-layout", "side-panel", "dock-side", "reset-layout"] {
+        for id in ["home", "back", "forward", "fold-panes", "lock-layout", "reset-layout"] {
             assert_eq!(menu_of(id), Some("View"), "{id}");
         }
         for id in ["next-tab", "previous-tab", "close-page"] {
@@ -916,12 +1076,12 @@ mod tests {
             .map(|(_, i)| i.title.as_str())
             .collect();
         assert_eq!(clip, ["Cut", "Copy", "Paste"]);
-        // Window keeps the system's three beside the tabs; the panels are
-        // View's.
+        // Window keeps the system's three beside the tabs.
         let system = all.iter().filter(|(m, i)| *m == "Window" && matches!(i.entry.run(), Some(Run::System(_)))).count();
         assert_eq!(system, 3);
-        let panels = all.iter().filter(|(m, i)| *m == "View" && matches!(i.entry, Entry::Panel(_))).count();
-        assert_eq!(panels, Panel::ALL.iter().filter(|p| in_view(**p)).count());
+        assert!(menu_of("side-panel").is_none() && menu_of("dock-side").is_none());
+        assert_eq!(menu_of("maps"), Some("File"));
+        assert!(!menus.iter().flat_map(|m| &m.rows).any(|r| matches!(r, Row::Submenu("Panels", _))));
         // The submenus of File and View.
         let file = menus.iter().find(|m| m.title == "File").unwrap();
         let subs: Vec<&str> = file

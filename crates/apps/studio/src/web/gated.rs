@@ -24,9 +24,9 @@ pub const GATED: &[Gated] = &[
         instead: "the level's materials in their baked light as far as 128 MiB go, and its base maps for the rest, with its sky, fog, decals and plants, the models of its placements as far as 96 MiB go, and marks for the rest",
     },
     Gated {
-        name: "The assistant",
-        why: "a page cannot start the Claude or Codex on your computer, and has no safe place for a key",
-        instead: "h2studio has it, with your own Claude or Codex",
+        name: "Assistant",
+        why: "the browser cannot start Claude or Codex on your computer or use the system keychain",
+        instead: "open Assistant in the desktop editor to edit the draft or a copy, compare Before and After and take changes back",
     },
     Gated {
         name: "A picture made from words, and a painted one as the game draws it",
@@ -40,7 +40,7 @@ pub const GATED: &[Gated] = &[
     },
     Gated {
         name: "New baked light in a level",
-        why: "a bake stops for the graphics card's answer after each of its many steps, which a page may not do, and only h2studio's game draws what it makes",
+        why: "Lightmaps needs the desktop baker to show room progress. The baker waits for the graphics card between steps, which a browser page cannot do",
         instead: "a map made here has the light of its sun and its sky when it is built, and Light moves and adds the level's own lights",
     },
     Gated {
@@ -51,7 +51,7 @@ pub const GATED: &[Gated] = &[
     Gated {
         name: "A structure of the game stood in a level, and a building moved by hand",
         why: "the structures come from a pack that a program on the computer cuts",
-        instead: "Building makes one, stands it in a map made with File > New scenario, stands it elsewhere and takes it out again",
+        instead: "Building makes one, stands it in a map made with File > New, stands it elsewhere and takes it out again",
     },
     Gated {
         name: "Other clouds for a level the game gives some",
@@ -66,7 +66,7 @@ pub const GATED: &[Gated] = &[
     Gated {
         name: "Painting with things, and new ground in a level of the disc",
         why: "the things come from a list of what every map of the disc has, and only a map made here is built again",
-        instead: "Place puts down what is in the level. Ground is built into a map made with File > New scenario, and saves its land as a file for any other level",
+        instead: "Place puts down what is in the level. Ground is built into a map made with File > New, and saves its land as a file for any other level",
     },
     Gated {
         name: "A Forge map made or changed",
@@ -114,14 +114,14 @@ pub const GATED: &[Gated] = &[
         instead: "All levels in the Library lists every level's tags, opens a level that has the one you want or brings it into yours, and the search looks through the open level's values",
     },
     Gated {
-        name: "A package shared or played, and projects",
-        why: "Live is reached from h2studio, a page cannot start the game, and a project is a folder on the computer",
+        name: "A package shared or played",
+        why: "Live is reached from h2studio, a page cannot start the game, and package folders here are in browser storage",
         instead: "the package's page builds its levels for you to download, and exports it as a file h2studio opens",
     },
     Gated {
         name: "A new map in the place of another of its name",
         why: "h2studio keeps the one that made way, and a page has room for one of each name",
-        instead: "New scenario takes another name, or the name of one that was deleted on Home",
+        instead: "New level takes another name, or the name of one that was deleted on Home",
     },
     Gated {
         name: "Saving over the source",
@@ -139,24 +139,29 @@ pub const GATED: &[Gated] = &[
         instead: "none",
     },
     Gated {
-        name: "What a running game is doing",
-        why: "its session, its objects, its physics and its times come from a game that h2studio started",
-        instead: "none",
+        name: "Profiler",
+        why: "the browser cannot collect frame times or memory readings from a running game",
+        instead: "open Game > Inspect > Profiler in the desktop app to record a game, inspect a slow frame and compare recordings",
     },
     Gated {
-        name: "Matches and missions run with no picture, and bots that are trained",
-        why: "each is a game of its own, which a page cannot start",
-        instead: "none",
+        name: "Running game",
+        why: "the browser cannot read live objects, drawing passes or memory use from a game",
+        instead: "open Game > Inspect > Running game in the desktop app to inspect a session, find an object or check drawing passes and memory use",
     },
     Gated {
-        name: "The game on a phone, a television, a headset or an Xbox",
-        why: "a page cannot build and sign a program, install one or find the devices near you",
-        instead: "h2studio has it under Tools > Devices",
+        name: "Bots and training",
+        why: "the browser cannot start the games that train bots and test levels",
+        instead: "open Tools > Bots and training in the desktop app to test a step against a kept bot, play matches on a level or try superbounces",
+    },
+    Gated {
+        name: "Devices",
+        why: "the browser cannot pair your devices, sign the game or install it",
+        instead: "open Tools > Devices in the desktop app for pairing, signing, setup checks, game logs, frame times and memory",
     },
     Gated {
         name: "VR",
-        why: "how a weapon is held is set against a game that runs in a headset",
-        instead: "h2studio has it under Game > VR",
+        why: "the browser cannot connect to the running game to read headset pictures or frame times",
+        instead: "open Controls > Headset for cursor size. Use Game > Inspect > VR in the desktop app for weapon grips, comfort and frame times",
     },
     Gated {
         name: "Films and pictures of a game",
@@ -169,8 +174,8 @@ pub const GATED: &[Gated] = &[
         instead: "a picture, a sound and a screen are downloaded from their own pages",
     },
     Gated {
-        name: "Make pictures, materials and sounds",
-        why: "the image sources and script runner need the desktop app",
+        name: "Picture AI and Make from code",
+        why: "the programs that make pictures, materials and sounds need the desktop app",
         instead: "the Picture and the Sound pages take a file",
     },
     Gated {
@@ -190,7 +195,7 @@ pub const GATED: &[Gated] = &[
     },
     Gated {
         name: "Console",
-        why: "a page cannot start a shell",
+        why: "No local game is connected. The browser cannot run Game commands, Terminal or Director",
         instead: "the Log pane shows what was said and done",
     },
     Gated {
@@ -234,20 +239,33 @@ pub const GATED: &[Gated] = &[
 /// the browser has, and for the component kit, which is for whoever builds ick.
 pub fn of_page(page: LinkPage) -> Option<&'static Gated> {
     find(match page {
-        LinkPage::Session | LinkPage::Rendering | LinkPage::Objects | LinkPage::Profiler => "What a running game is doing",
+        LinkPage::Session | LinkPage::Rendering | LinkPage::Objects => "Running game",
+        LinkPage::Profiler => "Profiler",
         LinkPage::Vr => "VR",
-        LinkPage::Devices => "The game on a phone, a television, a headset or an Xbox",
+        LinkPage::Devices => "Devices",
         LinkPage::Extract => "Tags written out as files",
         LinkPage::Films => "Films and pictures of a game",
-        LinkPage::Make => "Make pictures, materials and sounds",
-        LinkPage::Git => "A package shared or played, and projects",
+        LinkPage::Make => "Picture AI and Make from code",
         LinkPage::GenerateLightmaps => "New baked light in a level",
-        LinkPage::Training => "Matches and missions run with no picture, and bots that are trained",
-        LinkPage::Home | LinkPage::Guide | LinkPage::Games | LinkPage::Packages | LinkPage::History | LinkPage::Shortcuts | LinkPage::NewPicture | LinkPage::Pose | LinkPage::Fonts | LinkPage::Strings | LinkPage::Settings | LinkPage::Kit => return None,
+        LinkPage::Training => "Bots and training",
+        LinkPage::Home | LinkPage::Guide | LinkPage::Games | LinkPage::History | LinkPage::Shortcuts | LinkPage::NewPicture | LinkPage::Pose | LinkPage::Fonts | LinkPage::Controls | LinkPage::Strings | LinkPage::Settings | LinkPage::Kit => return None,
     })
 }
 
 /// The row of [`GATED`] named `name`.
 pub fn find(name: &str) -> Option<&'static Gated> {
     GATED.iter().find(|g| g.name == name)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn training_points_to_the_desktop_tool() {
+        let page = LinkPage::Training;
+        let row = of_page(page).expect("Training needs local games");
+        assert_eq!(row.name, page.title());
+        assert!(row.instead.contains("Tools > Bots and training"));
+    }
 }

@@ -1,24 +1,39 @@
 //! The Face lens and the strip (docs/apps/studio/inspect.md, "A face" and
-//! "Time"): a `game:face/..` or `game:pixel/..` link's bench. The Face is
+//! "Time"): a `game:face/..` or `game:pixel/..` link's Inspect pane. The Face is
 //! explained from the open level's `sbsp` (`app::inspect`), so it draws with
 //! no game; the strip's speed and step size are the game's `game_speed` and
 //! the global bar's Step. Every control is provided by `ui::kit`.
-use dear_imgui_rs::{Ui, WindowFlags};
+use dear_imgui_rs::Ui;
 
-use super::frame::{self, Rect, pinned};
+use super::frame::{self, Rect};
 use crate::app::App;
 use crate::app::graph::Address;
 use crate::app::inspect::{self, Explained, Place, hit_address};
 use crate::play::inspect::{Ask, SPEEDS, STEPS};
 use crate::theme;
-use crate::ui::kit::{bar::{ActionGroup, action_group}, button::inline::chip_width, tabs, words};
+use crate::ui::kit::bar::action_group;
+use crate::ui::kit::form::Property;
+use crate::ui::kit::icon::Icon;
+use crate::ui::kit::row::Row;
+use crate::ui::kit::tips::{self, Tip};
+use crate::ui::kit::{disclosure, field, tabs, words};
+
+/// A tag or placement's Game view opens the same table as a World pick.
+pub(super) fn show_objects(app: &mut App, address: Option<&str>, filter: Option<&str>) {
+    let id = address.and_then(|s| s.strip_prefix("game:")).and_then(|rest| frame::docking::picked_object(app, rest));
+    let live = &mut app.pairing.engine_live;
+    live.set_filter(filter.unwrap_or_default());
+    live.set_offset(0);
+    live.select(id);
+    app.hop_to(Address::Other { kind: "game".into(), rest: "objects".into() }, "primary");
+}
 
 mod table;
 mod views;
 
 use crate::app::world_tool::WorldTool;
 use crate::ui::shell::{Cx, Pane, Place as Dock, Status};
-use crate::ui::kit::{button::Button, icon::Icon, tips};
+use crate::ui::kit::button::Button;
 
 pub(crate) struct Tool;
 
@@ -61,7 +76,7 @@ impl crate::ui::screens::world::Hand for Tool {
             3 => views::values(ui, app),
             _ => {
                 match rest {
-                    Some(rest) => details(ui, app, &rest),
+                    Some(rest) => { details(ui, app, &rest); }
                     None => words::wrapped(ui, "Pick a surface in the game or open a face from Problems."),
                 }
                 if check(ui, app) {
@@ -115,27 +130,81 @@ fn face_of(app: &App, rest: &str) -> Result<String, String> {
     }
 }
 
-/// Links opened from the address chain use the same inspection as World.
+fn fact(ui: &Ui, id: &str, name: &str, text: &str) {
+    let tip = Tip::new(name, text);
+    Property { id, tip, fixed: true, ..Property::default() }.show(ui, |w, _| {
+        field::note(ui, &words::fit(ui, text, w));
+    });
+}
+
+fn title(rest: &str) -> String {
+    match inspect::place_of(rest) {
+        Place::Face(f) => format!("Face {} · Part {}", f.triangle, f.part),
+        Place::Pixel => {
+            let at = rest.rsplit('/').next().unwrap_or_default();
+            at.split_once('@').map_or_else(|| "Pixel".into(), |(xy, frame)| format!("Pixel {xy} · Frame {frame}"))
+        }
+        Place::Other => rest.strip_prefix("object/").map_or_else(|| "Object".into(), |id| format!("Object {id}")),
+    }
+}
+
+/// Keep the pick beside the World. A pixel can still name the surface
+/// under it when the level that supplied that surface is no longer open.
 pub(super) fn face_window(ui: &Ui, app: &mut App, r: Rect, rest: &str) {
-    pinned(ui.window("Face###bench-face"), r, WindowFlags::empty()).build(|| {
-        strip(ui, app);
+    crate::ui::kit::pane::window::inset(ui, "##bench-face", r.size, || {
+        let pixel = inspect::place_of(rest) == Place::Pixel;
+        words::group_header(ui, &title(rest));
+        let hit = app.pairing.inspect.hits.get(&format!("game:{rest}"));
+        if let Some(hit) = hit {
+            if let Some(distance) = hit["distance"].as_f64() {
+                fact(ui, "pick-distance", "Distance", &format!("{distance:.3} world units"));
+            }
+            if let Some(point) = hit.get("point").and_then(|v| serde_json::from_value::<[f32; 3]>(v.clone()).ok()) {
+                fact(ui, "pick-point", "Hit position", &v3(point));
+            }
+            if let Some(weights) = hit.get("bary").and_then(|v| serde_json::from_value::<[f32; 3]>(v.clone()).ok()) {
+                fact(ui, "face-bary", "Corner weights", &v3(weights));
+            }
+        }
+        let source = face_of(app, rest);
+        if pixel && let Ok(face) = &source {
+            let hit = Row::new("pick-face", &title(face)).list().icon(Icon::Mesh).does("Open the surface under this pixel").show(ui);
+            if hit.clicked {
+                frame::hop(app, Address::Other { kind: "game".into(), rest: face.clone() });
+            }
+        }
+        let pick = &app.pairing.inspect;
+        let others: Vec<_> = pick.landed.iter().chain(&pick.rail).cloned().collect();
+        let other_hits = others.iter().enumerate().filter(|(_, a)| {
+            !matches!(a, Address::Other { rest: link, .. } if link == rest || source.as_ref().ok() == Some(link))
+        });
+        for (i, a) in other_hits {
+            let Address::Other { rest, .. } = a else { continue };
+            let hit = Row::new(&format!("pick-rail-{i}"), &title(rest)).list().icon(Icon::Target)
+                .does("Open another hit from the same pick").show(ui);
+            if hit.clicked {
+                frame::hop(app, a.clone());
+            }
+        }
         views::choose(ui, app);
         match app.pairing.inspect.lens {
             1 => views::why(ui, app),
             2 => views::layers(ui, app),
             3 => views::values(ui, app),
             _ => {
-                if let Ok(face) = face_of(app, rest) {
-                    if let Some(e) = details(ui, app, &face) {
+                if let Ok(rest) = source {
+                    if let Some(e) = details(ui, app, &rest) {
                         comparison(ui, app, &e);
                     }
                 } else {
-                    words::wrapped(ui, "No level face was found at this point.");
+                    words::muted(ui, "No surface was recorded at this pixel");
                 }
                 check(ui, app);
             }
         }
-        rail(ui, app);
+        if disclosure::fold(ui, "Time###pick-time", app.pairing.published.is_some()) {
+            strip(ui, app);
+        }
     });
 }
 
@@ -224,24 +293,14 @@ fn check(ui: &Ui, app: &mut App) -> bool {
     ran
 }
 
-/// The other hits of the last pick: each a chip that hops.
 fn rail(ui: &Ui, app: &mut App) {
-    let rail = app.pairing.inspect.rail.clone();
-    if rail.is_empty() {
-        return;
-    }
-    crate::ui::kit::words::group_header(ui, "Other hits");
-    action_group(ui, |row| {
-        for (i, a) in rail.into_iter().enumerate() {
-            hop_chip(row, app, a, &format!("pick-rail-{i}"));
+    for (i, a) in app.pairing.inspect.rail.clone().into_iter().enumerate() {
+        if let Address::Other { rest, .. } = &a
+            && Row::new(&format!("pick-rail-{i}"), &title(rest)).list().icon(Icon::Target)
+                .does("Open another hit from the same pick").show(ui).clicked
+        {
+            frame::hop(app, a);
         }
-    });
-}
-
-fn hop_chip(row: &mut ActionGroup<'_>, app: &mut App, a: Address, id: &str) {
-    let width = chip_width(row.ui(), theme::type_glyph::address(&a).0, &crate::app::frame::short_name(&a));
-    if row.item(width, |ui| frame::chip(ui, app, &a, id)) {
-        frame::hop(app, a);
     }
 }
 

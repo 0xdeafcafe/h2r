@@ -557,3 +557,14 @@ mod tests {
         assert!(!rows.iter().any(|r| r.title == "Duel"), "Duel is Slayer's preset, listed under it");
     }
 }
+
+/// Shared by the dock and game_content.open. An explicit choice survives
+/// visiting another page. Without a level the script library comes first.
+#[derive(Default)]
+pub(crate) struct ObjectSelection {
+    pub show: Option<bool>,
+    pub query: String,
+    pub id: Option<map::TagId>,
+    pub place: Option<usize>,
+    pub angle: Option<f32>,
+}

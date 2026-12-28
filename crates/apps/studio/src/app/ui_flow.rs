@@ -62,6 +62,11 @@ pub fn area(id: &str) -> usize {
     AREAS.iter().position(|(a, _)| *a == id).unwrap_or(AREAS.len() - 1)
 }
 
+/// The same title for a game screen in the tree, Properties and Flow.
+pub(crate) fn game_title(tag: &str) -> Option<&'static str> {
+    table::game().screens.iter().find(|s| s.tag.as_deref() == Some(tag)).map(|s| s.name.as_str())
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Kind {
@@ -402,6 +407,18 @@ impl Graph {
     /// The links that leave screen `n`, by their place in the graph.
     pub fn out(&self, n: usize) -> impl Iterator<Item = (usize, &Link)> {
         self.links.iter().enumerate().filter(move |(_, l)| l.from == n)
+    }
+
+    /// The main menu's Campaign button opens the destination in links.yaml.
+    /// Keep the original route in the source graph, but show just the active
+    /// button in its original position, including after a destination edit.
+    pub fn buttons(&self, n: usize) -> impl Iterator<Item = (usize, &Link)> {
+        let campaign = (self.screens[n].id == "game:6").then(|| self.out(n).find(|(_, l)| l.port() == "campaign")).flatten();
+        self.out(n).filter_map(move |(i, link)| match (link.port(), campaign) {
+            ("row.0", Some(active)) => Some(active),
+            ("campaign", Some(_)) => None,
+            _ => Some((i, link)),
+        })
     }
 
     /// The links that open screen `n`.

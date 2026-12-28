@@ -133,7 +133,7 @@ impl List {
                 let picture = drawn.and_then(|d| d.as_ref().ok()).and_then(|p| Some((cx.studio.map_list.picture(cx.gpu, &format!("{KEY}{}", f.name), p)?, [p.width, p.height])));
                 let nothing = match drawn {
                     None => "Reading\u{2026}",
-                    Some(Err(why)) => why.as_str(),
+                    Some(Err(_)) => "This font could not draw a sample",
                     Some(Ok(_)) => "It draws nothing",
                 };
                 let (id, note, does) = (format!("font-row-{}", f.name), called(&f.slots), does(f));

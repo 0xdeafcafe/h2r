@@ -792,7 +792,7 @@ fn edit(
 /// Project and pick through the same frame, including the centre crop
 /// while the game is resizing. Steering still writes to the editor's
 /// independent camera. A legacy feed has only the last requested pose.
-fn picture_camera(
+pub(super) fn picture_camera(
     requested: crate::play::camera::Pose,
     drawn: Option<agent_proto::picture::PictureCamera>,
     frame: [u32; 2],

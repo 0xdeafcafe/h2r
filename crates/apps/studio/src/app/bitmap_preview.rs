@@ -71,6 +71,7 @@ mod game;
 #[cfg(not(feature = "native"))]
 #[path = "bitmap_preview/game_off.rs"]
 mod game;
+mod maker;
 mod shading;
 mod shared;
 mod skin;
@@ -472,6 +473,8 @@ fn surface_mesh(s: Surface) -> Mesh {
 /// other materials have.
 pub struct Worn {
     pub mesh: Mesh,
+    /// The original piece's exposure meter, independent of proposed finishes.
+    base_value: Option<f32>,
     /// The materials that show the picture.
     painted: Vec<u16>,
     others: HashMap<u16, Image>,
@@ -498,6 +501,7 @@ impl Worn {
         };
         Self {
             mesh: piece_mesh(piece),
+            base_value: piece.base_value(),
             painted,
             others: others.collect(),
             bases,
@@ -731,6 +735,8 @@ pub struct BitmapPreview {
     pub both: bool,
     ways_kept: both::Kept,
     comparison: upscale::Comparison,
+    /// Picture AI draws its draft without changing the open bitmap or its camera.
+    maker: maker::Kept,
     /// What the bitmap was opened from, as `group:path` nearest first, set
     /// by `bitmap.preview {from}`; `None` reads the frame chain.
     pub from: Option<Vec<String>>,
@@ -1075,6 +1081,7 @@ impl App {
                 let surface = surface::read(&mut map, &mut files, bsp, &painted)?;
                 return Ok(Worn {
                     mesh: surface_mesh(surface),
+                    base_value: None,
                     painted,
                     others: HashMap::new(),
                     bases: Vec::new(),

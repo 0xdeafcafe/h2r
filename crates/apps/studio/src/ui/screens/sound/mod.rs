@@ -6,10 +6,13 @@
 //! Everything it does to the sound is an [`Edit`], as `mix.*`'s calls are.
 
 mod chain;
+mod disc;
 mod line;
+mod pieces;
 mod side;
 mod tools;
 mod tracks;
+mod wave;
 
 use std::collections::BTreeMap;
 
@@ -24,9 +27,8 @@ use crate::app::{Action, App};
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::timeline::Item;
 use crate::ui::kit::tips::Bound;
-use crate::ui::kit::tokens::size;
 use crate::ui::kit::{drag, feedback, keys as kit_keys, menu};
-use crate::ui::shell::{Bars, Cell, Cx, Pane, Place, Screen, Status};
+use crate::ui::shell::{Bars, Cell, Cx, Pane, Screen, Status};
 
 const PROPERTIES: &str = "properties";
 const MENU: &str = "##sound-menu";
@@ -236,6 +238,7 @@ fn pressed(ui: &Ui, key: Key) -> bool {
 
 #[derive(Default)]
 pub(super) struct Sound {
+    disc: disc::Disc,
     /// How each open sound is looked at.
     views: BTreeMap<u64, tracks::View>,
     held: Held,
@@ -410,11 +413,42 @@ impl Sound {
             }
             return;
         }
-        let bring = Some(("Import", "Picks a file", Bound::Panel("Import a sound")));
         if reading {
             feedback::empty(ui, "sound-reading", Icon::Wave, "Reading the sound", "Its waveform shows as soon as it is read", None, room);
-        } else if feedback::empty_keyed(ui, "sound-import", Icon::Wave, "Drop a sound here", "A WAV or a FLAC, or a sound from the Library", bring, room) {
-            import(cx, id);
+        } else {
+            use crate::ui::kit::{card::Card, pane, tips::Tip, touch::scroll, words};
+            #[cfg(feature = "native")]
+            let off = None;
+            #[cfg(not(feature = "native"))]
+            let off = Some(crate::app::mixes::NOT_HERE);
+            scroll(ui, "##sound-start", room, || pane::inset(ui, room[0], |width| {
+                words::section(ui, "Drop a sound here");
+                let choice = |id, name, note, icon, off| {
+                    Card { id, tip: Tip::new(name, note), note, picture: None, icon, selected: false, off }
+                        .choice(ui, width.min(420.0)).clicked
+                };
+                if choice("sound-import", "Bring in a file", "Choose a WAV or FLAC", Icon::FolderOpen, None) {
+                    import(cx, id);
+                }
+                if choice("sound-library", "Start from one in the game", "Drag a sound from the Library onto this page", Icon::Sound, None) {
+                    cx.show_pane("library");
+                }
+                if choice("sound-mic", "Record it here", "Set up the microphone and record a take", Icon::Record, off) {
+                    side::press(cx, id);
+                    cx.show_pane(PROPERTIES);
+                }
+                #[cfg(feature = "native")]
+                let speech = None;
+                #[cfg(not(feature = "native"))]
+                let speech = Some("Open Studio on the desktop to make a spoken line");
+                if choice("sound-voice", "Have it said", "Open a voice to make a spoken line", Icon::Mic, speech) {
+                    #[cfg(feature = "native")]
+                    {
+                        let voice = cx.app.voices.doc.clone().unwrap_or_else(|| crate::app::voices::ANNOUNCER.into());
+                        cx.app.open_voice(&voice);
+                    }
+                }
+            }));
         }
         if let Some(what) = drag::land(ui, [x, y], [x + room[0], y + room[1]], tracks::takes)
             && let drag::Cargo::Tag { path, .. } = what.what
@@ -429,12 +463,12 @@ impl Screen for Sound {
         "sound"
     }
 
-    fn shows(&self, _app: &App, page: Page) -> bool {
-        matches!(page, Page::Doc(Doc::Sound(_)))
+    fn shows(&self, app: &App, page: Page) -> bool {
+        matches!(page, Page::Doc(Doc::Sound(_))) || disc::front(app, page).is_some()
     }
 
     fn document(&mut self, cx: &mut Cx<'_, '_>) {
-        let Page::Doc(Doc::Sound(id)) = cx.page else { return };
+        let Page::Doc(Doc::Sound(id)) = cx.page else { return self.disc.document(cx) };
         let ui = cx.ui;
         for (gone, _) in self.views.extract_if(.., |v, _| cx.app.mixes.get(*v).is_err()) {
             cx.studio.map_list.forget(cx.gpu, &tracks::picture_of(gone));
@@ -460,12 +494,24 @@ impl Screen for Sound {
         crate::ui::kit::touch::settle_cursor(ui);
     }
 
-    fn panes(&self, _app: &App) -> Vec<Pane> {
-        vec![Pane::new(PROPERTIES, "Properties", Icon::Settings, Place::Right).size(size::RIGHT.0)]
+    fn panes(&self, app: &App) -> Vec<Pane> {
+        disc::panes(app)
     }
 
-    fn pane(&mut self, _id: &str, cx: &mut Cx<'_, '_>) {
-        if let Page::Doc(Doc::Sound(id)) = cx.page {
+    fn note(&self, app: &App, id: &str) -> Option<String> {
+        if let Some(mix) = front(app) {
+            if id != disc::TAKES { return None; }
+            let m = app.mixes.get(mix).ok()?;
+            return Some(m.project().tracks.iter().map(|t| t.clips.len()).sum::<usize>().to_string());
+        }
+        self.disc.note(id)
+    }
+
+    fn pane(&mut self, pane: &str, cx: &mut Cx<'_, '_>) {
+        let Page::Doc(Doc::Sound(id)) = cx.page else { return self.disc.pane(pane, cx) };
+        if pane == disc::TAKES {
+            wave::sources(cx, id);
+        } else if pane == PROPERTIES {
             let point = self.view(id).point();
             self.side.draw(cx, id, point, &mut self.held);
         }
@@ -476,7 +522,7 @@ impl Screen for Sound {
     }
 
     fn tools(&mut self, cx: &mut Cx<'_, '_>) {
-        let Page::Doc(Doc::Sound(id)) = cx.page else { return };
+        let Page::Doc(Doc::Sound(id)) = cx.page else { return self.disc.tools(cx) };
         let Ok(project) = cx.app.mixes.get(id).map(|m| m.project().clone()) else { return };
         if self.tools.draw(cx, id, &project, &mut self.held, &mut self.free) {
             self.view(id).find(&project);
@@ -484,7 +530,14 @@ impl Screen for Sound {
     }
 
     fn status(&self, app: &App) -> Status {
-        let Some(mix) = front(app).and_then(|id| app.mixes.get(id).ok()) else { return Status::default() };
+        let Some(mix) = front(app).and_then(|id| app.mixes.get(id).ok()) else {
+            let hint = match disc::front(app, app.front_page()).map(|k| k.group) {
+                Some(crate::app::lsnd::LSND) => "Pick a piece to see its takes. Double click to hear it.",
+                Some(_) => "Click to play from a point. Drag to select a stretch. Space plays or stops it.",
+                None => return Status::default(),
+            };
+            return Status { hint: hint.into(), ..Status::default() };
+        };
         let rate = mix.rate();
         let view = front(app).and_then(|id| self.views.get(&id));
         let point = view.and_then(|v| v.point()).and_then(|(whose, n)| whose.line(mix.project())?.points().get(n).copied());

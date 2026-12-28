@@ -723,6 +723,7 @@ def root_exports():
             "content/ui/retail-edits/game_engine_category_listing_lobby.yaml",
             "content/ui/retail-edits/pregame_lobby.yaml",
             "content/ui/retail-samples/pregame_lobby.yaml",
+            "content/ui/retail-samples/settings.yaml",
             "content/ui/retail-samples/squad_settings_dialog.switch-to.yaml",
             "content/ui/retail-samples/squad_settings_dialog.yaml",
             "content/ui/screens/.gitkeep",

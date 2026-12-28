@@ -219,6 +219,8 @@ pub(in crate::ui) struct Picture {
     ready: Option<(usize, Front)>,
 }
 
+/// The room the choices of a stroke want on the bar before it says "See".
+const STROKE_ROOM: f32 = 560.0;
 /// The views as [`View::ALL`] has them, the tag's fields and the local pack.
 const VIEWS: [(&str, &str); 5] = [
     ("Paint", "The picture, to paint on"),
@@ -301,6 +303,9 @@ impl Picture {
             self.of = Some(of);
             self.at = LayerId::default();
             self.frames.other(cx);
+        }
+        if cx.app.upscale_showing().is_some() && cx.app.front_tag_doc() == at.tag() {
+            self.at = cx.app.pixels.at;
         }
         if let Some(tag) = at.tag() {
             self.at = self.frames.follow(cx.app, tag, self.at);
@@ -757,6 +762,14 @@ impl Screen for Picture {
         if !at.is_some_and(Front::is_there) {
             return Vec::new();
         }
+        if let Some((model, _)) = app.upscale_showing() {
+            if !app.upscale.desktop() { return Vec::new(); }
+            let mut panes = vec![Pane::new("upscale-queue", "Queue", Icon::Picture, Place::Right)];
+            if model {
+                panes.push(Pane::new("preview", "Preview", Icon::Show, Place::Below).size(PREVIEW_H));
+            }
+            return panes;
+        }
         if at.and_then(Front::tag).is_none() {
             return vec![
                 Pane::new("preview", "Preview", Icon::Show, Place::Right).size(PREVIEW_H),
@@ -795,6 +808,7 @@ impl Screen for Picture {
     fn pane(&mut self, pane: &str, cx: &mut Cx<'_, '_>) {
         let Some(at) = self.ready(cx).filter(|at| at.is_there()) else { return };
         match pane {
+            "upscale-queue" => self.upscale.queue(cx),
             "layers" if self.state == State::Open => {
                 let off = self.off.clone();
                 let (mut open, copy, mut from) = (!self.folded, self.only_seen(cx.app), None);
@@ -854,22 +868,22 @@ impl Screen for Picture {
             Front::Missing => None,
         };
         let ui = cx.ui;
-        let see = ui.calc_text_size("See")[0].ceil() + 2.0 * space::ICON + tools::SEE_W + bar::NEXT + size::TOOL;
+        let see_word = ui.calc_text_size("See")[0].ceil() + 2.0 * space::ICON;
+        let see = tools::SEE_W + bar::NEXT + size::TOOL;
         let open = self.state == State::Open;
         let comparing = cx.app.upscale_showing().filter(|_| open && at.tag().is_some());
         let two = comparing.is_none() && open && self.view != View::Make;
         let sides = if two { tabs::switch_width(ui, &SIDES) + bar::GAP } else { 0.0 };
         let right = tabs::switch_width(ui, views) + if comparing.is_none() { see + bar::GAP + sides } else { 0.0 };
+        // The brush's own choices come before a word its field's tooltip says too.
+        let worded = open && comparing.is_none() && cx.room[0] - right - see_word > STROKE_ROOM;
+        let right = right + if worded { see_word } else { 0.0 };
         bar::tools(ui, "picture-more", cx.room[0], right, |end, room| match end {
             bar::End::Left => {
                 if let Some((model, line)) = comparing {
                     return self.upscale.tools(cx, model, line);
                 }
                 let from = ui.cursor_screen_pos()[0];
-                if let Some(target) = &target {
-                    picture_actions::tool(ui, "picture-maker", size::TOOL, target, cx.actions);
-                    bar::gap(ui);
-                }
                 if two && let Some(made) = &self.made {
                     self.turn = tools::paint_on(ui, made).or(self.turn);
                 }
@@ -878,10 +892,16 @@ impl Screen for Picture {
                 let press = press.filter(|_| cx.app.pixels.copy == 0);
                 let room = room - (ui.cursor_screen_pos()[0] - from);
                 tools::options(ui, cx.app, &mut self.hand, press, off.as_deref(), room);
+                if let Some(target) = &target {
+                    bar::gap(ui);
+                    picture_actions::tool(ui, "picture-maker", size::TOOL, target, cx.actions);
+                }
             }
             bar::End::Right => {
                 if open && comparing.is_none() {
-                    bar::word(ui, "See");
+                    if worded {
+                        bar::word(ui, "See");
+                    }
                     let over = self.over.as_ref().is_some_and(Over::is_there);
                     tools::sees(ui, cx.app, &mut self.see, over, &mut self.copy);
                     bar::next(ui);
@@ -904,7 +924,7 @@ impl Screen for Picture {
                             self.wrap.leave(cx);
                             self.sheet.leave(cx.app);
                             self.bands.leave(&mut self.run);
-                            cx.app.upscale_view(Some(false), 0.5);
+                            cx.app.upscale_view(Some(false), 1.0 / 3.0);
                         }
                     } else {
                         cx.app.upscale_view(None, 0.5);
@@ -962,8 +982,8 @@ impl Screen for Picture {
             return Status { hint: String::new(), cells };
         }
         if let Some((model, _)) = app.upscale_showing() {
-            let hint = if model { "Choose and turn the model in Preview. Drag the line or use the arrow keys." }
-                else { "Drag the line or use the arrow keys. Zoom with + and -, fit with 0." };
+            let hint = if model { "Choose and turn the model in Preview. Tab to a divider and use the arrow keys." }
+                else { "Drag either divider. Arrows move the loupe or the focused divider. Zoom with + and −, fit with 0." };
             return Status { hint: hint.into(), cells };
         }
         if let Some(d) = &app.pixels.doc {

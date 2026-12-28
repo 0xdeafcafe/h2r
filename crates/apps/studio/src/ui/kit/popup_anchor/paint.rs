@@ -4,7 +4,7 @@ use std::cell::Cell;
 
 use dear_imgui_rs::sys;
 
-use crate::theme::{self, ACCENT, ANIM_POPUP, Paint, RULE, TOOLTIP_SWAP, black, rgb};
+use crate::theme::{self, ACCENT, ANIM_POPUP, Paint, RULE, TOOLTIP_SWAP, black};
 
 thread_local! {
     /// The window whose edge is in the accent this frame (0: none).
@@ -57,9 +57,9 @@ pub(crate) fn paint_edges() {
             let edge = if accent != 0 && (*w).ID == accent {
                 ACCENT
             } else if tip {
-                rgb(90, 90, 96)
+                crate::ui::kit::tokens::TOOLTIP_LINE
             } else if flags & sys::ImGuiWindowFlags_Modal != 0 {
-                rgb(85, 85, 90)
+                crate::ui::kit::tokens::DIALOG_LINE
             } else {
                 RULE
             };

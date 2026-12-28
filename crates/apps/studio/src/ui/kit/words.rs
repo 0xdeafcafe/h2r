@@ -132,7 +132,12 @@ pub(crate) fn warning(ui: &Ui, text: impl AsRef<str>) {
 /// `text` in the body style, wrapped to `width`.
 pub(crate) fn paragraph(ui: &Ui, text: &str, colour: [f32; 4], width: f32) {
     let _wrap = ui.push_text_wrap_pos(ui.cursor_pos()[0] + width);
-    coloured(ui, colour, crate::plain::shown(text));
+    let shown = crate::plain::shown(text);
+    coloured(ui, colour, &shown);
+    #[cfg(all(test, feature = "native"))]
+    if ui.is_item_visible() {
+        crate::probe::painted(&shown);
+    }
 }
 
 /// A status read-out: text with no frame. `colour` None is the dim text.

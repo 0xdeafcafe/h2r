@@ -18,8 +18,40 @@ pub(crate) use crate::theme::{
 
 /// A field's label, a pane's title at rest: between [`TEXT`] and [`DIM`].
 pub(crate) const LABEL: [f32; 4] = grey(0xd0);
+/// A designed poster's tones: `lit` at its top, `deep` at its foot, and
+/// `ink` for its ring, glyph and eyebrow.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Poster {
+    pub lit: [f32; 4],
+    pub deep: [f32; 4],
+    pub ink: [f32; 4],
+}
+
+/// One tone a game and mode: cool for a campaign, warm for multiplayer,
+/// each game its own hue; slate for anything else.
+pub const POSTER_H2_CAMPAIGN: Poster = Poster { lit: rgb(48, 80, 124), deep: rgb(15, 22, 35), ink: ACCENT };
+pub const POSTER_H2_MULTIPLAYER: Poster =
+    Poster { lit: rgb(120, 86, 46), deep: rgb(34, 24, 15), ink: rgb(228, 191, 153) };
+pub const POSTER_H1_CAMPAIGN: Poster = Poster { lit: rgb(40, 94, 84), deep: rgb(13, 30, 28), ink: rgb(130, 208, 199) };
+pub const POSTER_H1_MULTIPLAYER: Poster =
+    Poster { lit: rgb(88, 94, 50), deep: rgb(26, 28, 15), ink: rgb(206, 210, 146) };
+pub const POSTER_H3_CAMPAIGN: Poster = Poster { lit: rgb(78, 62, 122), deep: rgb(23, 19, 38), ink: rgb(195, 173, 235) };
+pub const POSTER_H3_MULTIPLAYER: Poster =
+    Poster { lit: rgb(116, 58, 78), deep: rgb(34, 17, 24), ink: rgb(236, 170, 188) };
+pub const POSTER_OTHER: Poster = Poster { lit: rgb(60, 66, 76), deep: rgb(21, 23, 28), ink: DIM };
+
+pub(crate) const TOOLTIP_LINE: [f32; 4] = rgb(90, 90, 96);
 /// The outer edge of a dialog.
-pub(crate) const DIALOG_LINE: [f32; 4] = crate::theme::RULE_STRONG;
+pub(crate) const DIALOG_LINE: [f32; 4] = rgb(74, 74, 80);
+pub(crate) const DIALOG_HEAD: [f32; 4] = rgb(53, 53, 58);
+pub(crate) const DIALOG_FOOT: [f32; 4] = rgb(37, 37, 39);
+pub(crate) const DIALOG_RULE: [f32; 4] = rgb(28, 28, 30);
+pub(crate) const DIALOG_WELL: [f32; 4] = rgb(30, 30, 32);
+pub(crate) const DIALOG_PICK: [f32; 4] = rgb(14, 99, 156);
+pub(crate) const DIALOG_LABEL: [f32; 4] = rgb(180, 180, 184);
+pub(crate) const DIALOG_DANGER: [f32; 4] = rgb(194, 85, 72);
+pub(crate) const DIALOG_LOSS: [f32; 4] = rgb(255, 180, 168);
+pub(crate) const DIALOG_ERROR: [f32; 4] = rgb(255, 157, 143);
 /// The selected row of a pane that has not got the keyboard.
 pub(crate) const SELECTED_IDLE: [f32; 4] = LINE;
 /// The dots of a pane's grip, and on a focused pane's title.
@@ -31,8 +63,9 @@ pub(crate) const TOOL_LINE: [f32; 4] = GRIP;
 pub(crate) const ON_ACCENT_HOVER: [f32; 4] = [0.32, 0.69, 0.94, 1.0];
 /// A selected card, under its picture.
 pub(crate) const SELECTED_CARD: [f32; 4] = [0.122, 0.231, 0.341, 1.0];
-/// A form's row under the pointer, darker than its boxes.
-pub(crate) const ROW_LIT: [f32; 4] = rgb(40, 40, 43);
+/// Over a form's row under the pointer: darker than the page or the pane
+/// it stands on, so its boxes stand out.
+pub(crate) const ROW_LIT: [f32; 4] = [0.0, 0.0, 0.0, 0.36];
 /// The ground of a list inside a form.
 pub(crate) const LIST: [f32; 4] = [0.169, 0.169, 0.184, 1.0];
 /// How far a number with known ends goes, behind its digits.
@@ -126,6 +159,8 @@ pub(crate) const ON_NOW: [f32; 4] = PLAY_ON;
 /// Over a picture: a model's bones, and the points things go on.
 pub(crate) const BONE: [f32; 4] = [0.941, 0.894, 0.259, 1.0];
 pub(crate) const POINT: [f32; 4] = [0.8, 0.475, 0.655, 1.0];
+/// Shadow under a label projected over a picture.
+pub(crate) const OVERLAY_TEXT_SHADOW: [f32; 4] = crate::theme::black(0.9);
 /// Over a picture: the edges of a mesh, one pixel of the screen wide, a face
 /// of it that is picked, and the one under the pointer.
 pub(crate) const MESH_EDGE: [f32; 4] = [1.0, 1.0, 1.0, 0.3];
@@ -254,11 +289,38 @@ pub(crate) mod size {
     /// A button, a dialog's, a tool.
     pub(crate) const BUTTON: f32 = 20.0;
     pub(crate) const DIALOG_BUTTON: [f32; 2] = [80.0, 24.0];
-    pub(crate) const DIALOG_TITLE: f32 = crate::theme::PANE_HEAD_H;
-    pub(crate) const DIALOG_TITLE_FONT: f32 = crate::theme::PANE_TITLE_SIZE;
+    pub(crate) const DIALOG_TITLE: f32 = 32.0;
+    draw_number!("size", dialog_title, DIALOG_TITLE);
+    pub(crate) const DIALOG_FOOT: f32 = 48.0;
+    draw_number!("size", dialog_footer, DIALOG_FOOT);
+    pub(crate) const DIALOG_WIDTH: f32 = 480.0;
+    draw_number!("size", modal_width, DIALOG_WIDTH);
+    pub(crate) const DIALOG_WIDE: f32 = 760.0;
+    draw_number!("size", dialog_wide, DIALOG_WIDE);
+    pub(crate) const DIALOG_PREVIEW: f32 = 280.0;
+    draw_number!("size", dialog_preview, DIALOG_PREVIEW);
+    pub(crate) const DIALOG_ROW: f32 = 28.0;
+    draw_number!("size", dialog_row, DIALOG_ROW);
+    pub(crate) const DIALOG_CONTROL: f32 = 26.0;
+    draw_number!("size", dialog_control, DIALOG_CONTROL);
+    pub(crate) const DIALOG_MIN_BUTTON: f32 = 88.0;
+    draw_number!("size", dialog_min_button, DIALOG_MIN_BUTTON);
+    pub(crate) const DIALOG_LABEL: f32 = 112.0;
+    draw_number!("size", dialog_label, DIALOG_LABEL);
+    pub(crate) const DIALOG_INSET: f32 = 16.0;
+    draw_number!("size", dialog_inset, DIALOG_INSET);
+    pub(crate) const DIALOG_LINE_H: f32 = 18.0;
+    draw_number!("size", dialog_line_h, DIALOG_LINE_H);
+    pub(crate) const DIALOG_CAP: f32 = 252.0;
+    draw_number!("size", dialog_cap, DIALOG_CAP);
+    pub(crate) const DIALOG_CLOSE: f32 = 24.0;
+    draw_number!("size", dialog_close, DIALOG_CLOSE);
+    pub(crate) const DIALOG_COLUMN: f32 = 12.0;
+    draw_number!("size", dialog_column, DIALOG_COLUMN);
+    pub(crate) const DIALOG_PAD: f32 = 14.0;
+    draw_number!("size", dialog_pad, DIALOG_PAD);
     pub(crate) const DIALOG_BORDER: f32 = 1.0;
-    pub(crate) const DIALOG_RADIUS: f32 = crate::theme::CONTAINER_R;
-    pub(crate) const DIALOG_BODY_MIN: f32 = 180.0;
+    draw_number!("size", dialog_border, DIALOG_BORDER);
     /// The one thing a page is there to do.
     pub(crate) const BIG_BUTTON: f32 = 32.0;
     pub(crate) const TOOL: f32 = 24.0;

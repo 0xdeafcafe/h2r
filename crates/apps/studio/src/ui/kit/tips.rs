@@ -108,6 +108,7 @@ struct Asked {
     key: String,
     /// The picture and whether it is a whole screen.
     picture: Option<(TextureId, bool)>,
+    cutout: Option<(TextureId, [f32; 2])>,
     /// The sides of the window the part is in, and the part's top.
     beside: Option<([f32; 2], f32)>,
 }
@@ -375,6 +376,7 @@ pub(super) fn offer(ui: &Ui, tip: &Tip<'_>, min: [f32; 2], max: [f32; 2]) {
         why: say(&why).into_owned(),
         key: tip.key.chord(),
         picture: tip.shown(),
+        cutout: None,
         beside,
     };
     TIPS.with(|s| s.borrow_mut().asked = Some(asked));
@@ -384,6 +386,29 @@ pub(super) fn offer(ui: &Ui, tip: &Tip<'_>, min: [f32; 2], max: [f32; 2]) {
 /// kit: an edge that is dragged, a picture.
 pub(crate) fn last(ui: &Ui, tip: &Tip<'_>) {
     offer(ui, tip, ui.item_rect_min(), ui.item_rect_max());
+}
+
+/// A model alongside its list. Preserve the crop's aspect ratio, including
+/// long weapons, and keep the preview inside the window at the last row.
+pub(crate) fn cutout(at: &super::touch::Touch, name: &str, used: &str, picture: Option<(TextureId, [f32; 2])>) {
+    if super::touch::posed().is_some() {
+        return;
+    }
+    // Anchor to the row rather than the root window. A dock can share its
+    // root with the viewport, particularly in the browser.
+    TIPS.with_borrow_mut(|s| {
+        s.asked = Some(Asked {
+            id: at.id,
+            name: say(name).into_owned(),
+            does: say(used).into_owned(),
+            note: String::new(),
+            why: String::new(),
+            key: String::new(),
+            picture: None,
+            cutout: picture,
+            beside: Some(([at.min[0], at.max[0]], at.min[1])),
+        });
+    });
 }
 
 /// A page shows a card of its own for what is under the pointer: no tip
@@ -436,8 +461,12 @@ pub(super) fn draw(ui: &Ui) {
     if let Some(([left, right], y)) = tip.beside {
         const GAP: f32 = 4.0;
         const NARROW: f32 = 228.0;
-        wide = NARROW - 2.0 * INSET;
-        let (x, pivot) = if left >= NARROW + GAP { (left - GAP, 1.0) } else { (right + GAP, 0.0) };
+        let w = if tip.cutout.is_some() { WIDTH + 2.0 * INSET } else { NARROW };
+        wide = w - 2.0 * INSET;
+        let (x, pivot) = if left >= w + GAP { (left - GAP, 1.0) } else { (right + GAP, 0.0) };
+        let y = if tip.cutout.is_some() {
+            y.min((ui.io().display_size()[1] - CUTOUT_HEIGHT - 2.0 * INSET - 3.0 * ROW).max(0.0))
+        } else { y };
         // SAFETY: sets the next window's place on the UI thread's context.
         unsafe { sys::igSetNextWindowPos(sys::ImVec2_c { x, y }, sys::ImGuiCond_Always, sys::ImVec2_c { x: pivot, y: 0.0 }) };
     }
@@ -449,6 +478,11 @@ pub(super) fn draw(ui: &Ui) {
             let _clip = dl.push_clip_rect_full_screen();
             surface(a, [a[0] + w, a[1] + h]);
         }
+        if let Some((texture, pixels)) = tip.cutout {
+            let at = ui.cursor_screen_pos();
+            super::card::picture::fitted(ui, texture, pixels, [at, [wide, CUTOUT_HEIGHT]], f32::INFINITY, [1.0; 4]);
+            ui.dummy([wide, CUTOUT_HEIGHT]);
+        }
         face(ui, &tip.name, &tip.key, &tip.does, &tip.note, &tip.why, tip.picture, wide);
     });
 }
@@ -456,6 +490,7 @@ pub(super) fn draw(ui: &Ui) {
 const PADDING: f32 = 8.0;
 const INSET: f32 = PADDING + 1.0;
 const WIDTH: f32 = 320.0 - 2.0 * INSET;
+const CUTOUT_HEIGHT: f32 = 140.0;
 const ROW: f32 = 16.0;
 const GAP: f32 = 8.0;
 

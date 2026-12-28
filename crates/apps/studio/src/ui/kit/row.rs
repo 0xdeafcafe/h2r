@@ -52,7 +52,11 @@ pub(crate) fn list_heading_space(ui: &Ui) {
 
 /// When disabled while focused, the old keyboard ring and its actions go too.
 fn row_touch(ui: &Ui, id: &str, width: f32, tip: &Tip<'_>, disabled: bool) -> Touch {
-    let on = tight(ui, || touch(ui, id, [width, size::row()], tip));
+    row_target(ui, id, width, size::row(), tip, disabled)
+}
+
+fn row_target(ui: &Ui, id: &str, width: f32, height: f32, tip: &Tip<'_>, disabled: bool) -> Touch {
+    let on = tight(ui, || touch(ui, id, [width, height], tip));
     if disabled {
         Touch { min: on.min, max: on.max, id: on.id, ..Touch::default() }
     } else {
@@ -99,6 +103,8 @@ pub(crate) struct Row<'a> {
     words: &'a str,
     icon: Option<Icon>,
     picture: Option<TextureId>,
+    cutout: Option<(TextureId, [f32; 2])>,
+    enlarge: bool,
     tick: Option<bool>,
     swatch: Option<[f32; 4]>,
     of: &'a str,
@@ -138,6 +144,19 @@ impl<'a> Row<'a> {
     pub(crate) fn picture(mut self, picture: Option<TextureId>) -> Self {
         self.picture = picture;
         self
+    }
+
+    /// An object silhouette occupies one row square, without a frame or
+    /// backing. Its kind's icon takes the same place until it is ready.
+    pub(crate) fn cutout(mut self, picture: Option<(TextureId, [f32; 2])>) -> Self {
+        self.cutout = picture;
+        self
+    }
+
+    /// Keep a thumbnail in the row and show the picture at reading size on hover.
+    pub(crate) fn thumbnail(mut self, picture: Option<TextureId>) -> Self {
+        self.enlarge = true;
+        self.picture(picture)
     }
 
     /// A tick before all else: a press anywhere on the row, or Space, is a
@@ -242,16 +261,22 @@ impl<'a> Row<'a> {
         self.show_sized(ui, width, size::row(), None)
     }
 
+    pub(super) fn pick(&self, ui: &Ui) -> RowHit {
+        self.show_sized(ui, ui.content_region_avail()[0], size::dialog_row(), None)
+    }
+
     fn show_sized(&self, ui: &Ui, width: f32, height: f32, selection: Option<SelectableFlags>) -> RowHit {
         let _alpha = self.off.map(|_| ui.push_style_var(StyleVar::DisabledAlpha(1.0)));
         let _off = crate::ui::kit::touch::disabled::off(ui, self.off);
         let disabled = self.off.is_some() || crate::ui::kit::touch::disabled::off_now().is_some() || (selection.is_none() && crate::ui::kit::field::state::read_only_now());
         let [x, y] = ui.cursor_screen_pos();
         let w = width.min(ui.content_region_avail()[0]).max(1.0);
-        let icon_gap = space::icon();
+        let picking = selection.is_none() && height != size::row();
+        let icon_gap = if picking { space::edge() } else { space::icon() };
         let trail = if self.trail.is_some() { height.min(w - 1.0) } else { 0.0 };
         let item = self.label.map_or_else(|| std::borrow::Cow::Owned(label(self.words, self.id)), std::borrow::Cow::Borrowed);
         let tip = Tip::new(if self.words.is_empty() { "Choice" } else { self.words }, self.does).note(self.note);
+        let tip = if self.enlarge { tip.picture(self.picture) } else { tip };
         let ink = ui.style_color(StyleColor::Text);
         let natural = selection.is_some() && width == 0.0;
         let on = if let Some(flags) = selection {
@@ -264,7 +289,7 @@ impl<'a> Row<'a> {
             let width = if natural { 0.0 } else { w };
             tight(ui, || selectable(ui, &item, self.selected, [width, height], flags, &tip.key(Bound::Focused("Return"))))
         } else {
-            let on = row_touch(ui, &item, w - trail, &tip, disabled);
+            let on = row_target(ui, &item, w - trail, height, &tip, disabled);
             crate::ui::interact::copy_row(ui, &[self.words]);
             on
         };
@@ -278,7 +303,7 @@ impl<'a> Row<'a> {
         let face = Touch { hovered: on.hovered || (!disabled && trail > 0.0 && over(ui, [on.max[0], y], b)), ..on };
         let lit = !disabled && row_lit(&on, self.selected, self.focused);
         if !disabled {
-            fill(&dl, a, b, row_fill(&face, self.selected, self.focused));
+            fill(&dl, a, b, if picking && lit { t::DIALOG_PICK } else { row_fill(&face, self.selected, self.focused) });
         }
         let [label_ink, note_ink] = if selection.is_some() {
             [theme::on_select(lit, ink), t::DIM]
@@ -321,7 +346,11 @@ impl<'a> Row<'a> {
             line(&dl, a, b, t::LINE);
             at += SWATCH_W + icon_gap;
         }
-        if let Some(picture) = self.picture {
+        if let Some((picture, pixels)) = self.cutout {
+            super::card::picture::fitted(ui, picture, pixels, [[at, y], [height; 2]], f32::INFINITY,
+                theme::ink([1.0, 1.0, 1.0, icon_alpha]));
+            at += height + icon_gap;
+        } else if let Some(picture) = self.picture {
             let faint = if !disabled && self.dim && !lit { 0.4 } else { icon_alpha };
             let a = [at, mid(y, height, PICTURE[1])];
             let b = [a[0] + PICTURE[0], a[1] + PICTURE[1]];
@@ -538,7 +567,7 @@ impl<'ui> Table<'ui> {
 
     /// A heading made of the columns' names.
     pub(crate) fn head(&self, right: &[usize]) {
-        crate::ui::kit::row::table_head(self.ui, right);
+        names_head(self.ui, right);
     }
 
     /// Start a heading whose cells hold their own controls.
@@ -694,7 +723,23 @@ pub(crate) fn sort_by(sorted: &mut Option<(usize, bool)>, by: usize) {
     };
 }
 
-pub(super) fn cell(ui: &Ui, c: &Column<'_>, [x, y]: [f32; 2], w: f32, h: f32, ink: [f32; 4], words: &str) {
+/// A two-sided comparison uses a fixed centre and one scale for the table.
+/// An absent result leaves a blank cell. A measured zero still has a rule.
+pub(crate) fn difference(at: [f32; 2], width: f32, delta: Option<f64>, maximum: f64, ink: [f32; 4]) {
+    let Some(value) = delta.filter(|v| v.is_finite()) else { return };
+    let dl = theme::paint();
+    let x = at[0] + width * 0.5;
+    let y = at[1] + size::row() * 0.5;
+    let span = (width * 0.5 - space::icon()).max(0.0);
+    let extent = if maximum > 0.0 { (value / maximum).clamp(-1.0, 1.0) as f32 * span } else { 0.0 };
+    if extent != 0.0 {
+        let colour = if ink == t::ON_SELECTED { ink } else if extent > 0.0 { t::GOLD } else { t::OK };
+        fill(&dl, [x + extent.min(0.0), y - 4.0], [x + extent.max(0.0), y + 4.0], colour);
+    }
+    fill(&dl, [x, y - 7.0], [x + 1.0, y + 7.0], ink);
+}
+
+pub(crate) fn cell(ui: &Ui, c: &Column<'_>, [x, y]: [f32; 2], w: f32, h: f32, ink: [f32; 4], words: &str) {
     let room = w - 2.0 * space::edge();
     let ink = if c.right && ink == t::TEXT { t::DIM } else { ink };
     let shown = crate::ui::kit::words::fit(ui, words, room);
@@ -870,7 +915,7 @@ pub fn table_flags() -> TableOptions {
 /// chrome surface, one row tall, level with the first row's text. The
 /// columns in `right` (the numbers) align at the right edge, as their
 /// cells do ([`cell_right`]). The columns are set up by the caller.
-pub fn table_head(ui: &Ui, right: &[usize]) {
+fn names_head(ui: &Ui, right: &[usize]) {
     ui.table_next_row_with_flags(dear_imgui_rs::TableRowFlags::HEADERS, size::BAND);
     for column in 0..ui.table_get_column_count() {
         ui.table_set_column_index(column);

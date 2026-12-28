@@ -1,7 +1,7 @@
 # The guide
 
-Status: Built. The guide has no pictures with numbers on them yet: its pages say in words what is where.
-Code: `crates/apps/studio/src/app/guide.rs` (the pages, the ten things to make and what a try opens), `crates/apps/studio/assets/guide/` (the pages' words), `crates/apps/studio/src/app/practice.rs` (Practice), `crates/apps/studio/src/ui/screens/guide/` (`begin.rs` Getting started, `opens.rs` its right pane, `page.rs` a page, `tree.rs` the list, `first.rs` the first steps), `crates/apps/studio/src/ui/kit/prose.rs` (its parts), `crates/apps/studio/src/ui/guide.rs` (icons, the steps' words, what is new). Tests: beside each, `ui/screens/guide/tests.rs`, `app/practice_tests.rs`, `api/guide.rs`.
+Status: Built. Sound has a numbered diagram. Where a topic has no illustration the guide uses its name and icon.
+Code: `crates/apps/studio/src/app/guide.rs` (the pages, the ten things to make and what a try opens), `crates/apps/studio/assets/guide/` (the pages' words), `crates/apps/studio/src/app/practice.rs` (Practice), `crates/apps/studio/src/ui/screens/guide/` (`begin.rs` Getting started, `opens.rs` its right pane, `page.rs` a page, `tree.rs` the list, `first.rs` the first steps, `tools.rs` the document bar, `illustration.rs` examples), `crates/apps/studio/src/ui/kit/prose.rs` (its parts), `crates/apps/studio/src/ui/guide.rs` (icons, the steps' words, what is new). Tests: beside each, `ui/screens/guide/tests.rs`, `app/practice_tests.rs`, `api/guide.rs`.
 Switch: none.
 
 A page of the strip (`LinkPage::Guide`, key `guide`), opened by **Help > The
@@ -35,7 +35,19 @@ Arrows go between the cards, Escape goes to Home, Cmd+F to the search
 (`app::shortcuts`, "Guide"). Five cards stand side by side, or three, or two:
 no word is cut.
 
+**On this page** shares the right dock with **What it opens**. Pick a heading
+to scroll to it, or a topic to reveal its card and show what a try opens.
+The Sound and Voice previews show the waveforms of two example clips from
+the project. A level picture comes from the disc where one is available.
+
 ## A page
+
+The document bar follows the same history as Back and Forward. It shows
+the path to this page. **Copy page** (C) puts its text on the clipboard,
+including the generated list on **Every key**. **Fit page** (F) hides and
+restores the Guide panes. Numbered parts of the Sound editor correspond
+to the descriptions in **What is where**. The shortcuts under each article
+and on **Every key** come from the current shortcut table.
 
 The words of an editor's page are a text file in
 `crates/apps/studio/assets/guide/`. They are the only guide there is: the docs
@@ -94,6 +106,7 @@ Practice: the pane says how to keep a copy.
 | The pages, or the words of one | `guide.read` |
 | Try it | `guide.try` |
 | Practice, and its buttons | `guide.practice` |
+| Show the Sound card on Getting started | `shell.open {"page":"guide:start/sound"}` |
 | Show a page | `shell.open {page: "guide:sound"}` |
 
 ## What each page is to hold

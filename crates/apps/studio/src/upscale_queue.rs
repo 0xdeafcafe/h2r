@@ -1,0 +1,31 @@
+//! Values shared by the desktop and browser picture screens. No paths to
+//! pack files, image bytes for export or provider credentials.
+use std::sync::Arc;
+use crate::app::map_pack::Picture;
+
+pub(crate) type Copies = [Option<Arc<Picture>>; 2];
+
+#[derive(Default)]
+pub(crate) struct Summary {
+    pub phase: &'static str,
+    pub busy: bool,
+    pub scale: u32,
+    pub complete: u64,
+    pub total: u64,
+    pub bytes: u64,
+    pub seconds: [u64; 2],
+    pub active: Option<usize>,
+    pub next: Option<u32>,
+    pub count: usize,
+    pub seen: u64,
+    pub refused: u64,
+}
+
+#[derive(Clone)]
+pub(crate) struct Item {
+    pub map: String,
+    pub tag: String,
+    pub image: u32,
+    pub status: &'static str,
+    pub picture: Option<Arc<Picture>>,
+}

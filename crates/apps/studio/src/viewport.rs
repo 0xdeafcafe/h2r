@@ -523,6 +523,9 @@ pub struct ViewportView {
     area: area::AreaHandles,
     /// Where the last frame showed the image: origin and size in points.
     shown: Option<[f32; 4]>,
+    /// The lens and pose the picture actually used, including any crop.
+    #[cfg(test)]
+    pub(crate) drawn_by: Option<geometry::Camera>,
     /// Which of the viewport and the Game panel's picture hold a drag.
     holds: GizmoHolds,
     /// Each surface's gizmo drag: where it started, for the readout.
@@ -622,6 +625,8 @@ impl ViewportView {
             menus: Default::default(),
             area: Default::default(),
             shown: None,
+            #[cfg(test)]
+            drawn_by: None,
             holds: GizmoHolds::default(),
             drag: [None; 2],
             slide_drag: [None, None],
@@ -721,6 +726,10 @@ impl ViewportView {
         let over = Over { camera: &drawn_by, origin, size, by_game };
         let rect = over.rect();
         self.shown = Some(rect);
+        #[cfg(test)]
+        {
+            self.drawn_by = Some(drawn_by);
+        }
         let aspect = size[0] / size[1].max(1.0);
         stage.begin_world(aspect);
         if self.bare {

@@ -88,7 +88,7 @@ impl MenuCommand {
         let playlists = app.tool == ToolKind::Playlists;
         let open = app.session.is_open();
         let selected = app.session.selected().is_some();
-        const SCENARIO: &str = "Open a scenario first";
+        const SCENARIO: &str = "Open a level first";
         const PLAYLISTS: &str = "Switch to Playlists";
         // The keys' own check (`ui.rs` `clip_command`): World in front,
         // its viewport or Outliner holding the keys, a placement selected.
@@ -677,7 +677,7 @@ impl App {
 
     /// Runs `action` and answers the lines it logged, each with whether it
     /// is an error: what a caller that saves on someone's behalf (the
-    /// Changes page's unsaved list) says back, rather than pointing at the log.
+    /// package page's unsaved list) says back, rather than pointing at the log.
     pub(super) fn run_logged(&mut self, action: Action) -> Vec<(bool, String)> {
         let before = self.log.mark();
         self.run(action);
