@@ -4,6 +4,7 @@
 use dear_imgui_rs::{Key, Ui};
 use ::rules::events::Event;
 
+use super::super::parts::SEARCH_W;
 use super::{ask, scope};
 use crate::app::events::{EventAction, EventsNow, EventsView, Reading, make, words};
 use crate::app::{Action, App, Doc};
@@ -14,15 +15,14 @@ use crate::ui::kit::menu::{self, MenuRow};
 use crate::ui::kit::rename::{self, Draft};
 use crate::ui::kit::row::{self, Column};
 use crate::ui::kit::tips::{Bound, Tip};
-use crate::ui::kit::tokens::{size, space};
-use crate::ui::kit::touch::{Touch, end_at, mid, scroll};
+use crate::ui::kit::tokens::size;
+use crate::ui::kit::touch::{Touch, scroll};
 use crate::ui::kit::{bar, feedback, find, tabs};
 use crate::ui::screens::game_type;
 use crate::ui::shell::Cx;
 
 const VIEWS: [(&str, &str); 2] = [("List", "Every event as a row"), ("Script", "The same events as text. An edit in either shows in the other")];
 
-const SEARCH_W: f32 = size::FACT_LABEL[1] + size::ICON;
 
 /// The same edit as Properties, including renaming references in the script.
 pub(super) fn rename_event(app: &mut App, index: usize, event: &Event, name: &str) -> Result<(), String> {
@@ -59,44 +59,51 @@ impl List {
 
     fn tools(&mut self, cx: &mut Cx<'_, '_>, now: &EventsNow, w: f32) {
         let ui = cx.ui;
-        let [x, y] = ui.cursor_screen_pos();
-        ui.set_cursor_screen_pos([x + space::ICON, mid(y, size::PANE_TOOLS, size::TOOL)]);
-        let why = now.reading.why();
-        let picked = cx.app.events.selected;
-        let none = why.as_deref().or(picked.is_none().then_some("Pick an event first"));
-        let add = Tool::new("events-add", Icon::Add, "Add an event", "Adds an event after the picked one").off(why.as_deref());
-        if add.show(ui) {
-            cx.actions.push(Action::Event(EventAction::Add { name: None, event: None }));
-        }
-        bar::next(ui);
-        let copy = Tool::new("events-copy", Icon::Duplicate, "Duplicate", "Adds a copy of the picked event after it").off(none);
-        if copy.show(ui) && let Some(i) = picked {
-            cx.actions.push(Action::Event(EventAction::Duplicate(i)));
-        }
-        bar::next(ui);
-        let delete = Tool::new("events-delete", Icon::Delete, "Delete", "Takes the picked event out").key(Bound::Own("Delete")).off(none);
-        if delete.show(ui) && let Some(i) = picked {
-            cx.actions.push(Action::Event(EventAction::Remove(i)));
-        }
-        bar::gap(ui);
-        let closed = (now.reading == Reading::NoScript).then_some("No game type script is open");
-        if Tool::new("events-page", Icon::Script, "Open the script", "Shows the whole script on its own page").off(closed).show(ui) {
-            cx.actions.push(Action::FocusDoc(Doc::Rules));
-        }
-        bar::next(ui);
-        let on = usize::from(cx.app.events.view == EventsView::Script);
-        if let Some(n) = tabs::switch(ui, "events-view", &VIEWS, on) {
-            let view = if n == 0 { EventsView::List } else { EventsView::Script };
-            cx.actions.push(Action::Event(EventAction::View(view)));
-        }
-        // The search goes with the list, and where there is room for it.
-        let from = x + w - space::ICON - SEARCH_W;
-        if on == 0 && now.reading == Reading::Ready && ui.item_rect_max()[0] + space::WORD < from {
-            ui.set_cursor_screen_pos([from, mid(y, size::PANE_TOOLS, size::SEARCH)]);
-            let tip = Tip::new("Search events", "Finds an event by its name, what sets it off or what it does");
-            field::search(ui, "events-find", tip, "Search events", &mut cx.app.events.search, SEARCH_W);
-        }
-        end_at(ui, [x, y + size::PANE_TOOLS]);
+        let search = cx.app.events.view == EventsView::List && now.reading == Reading::Ready;
+        let width = if search { SEARCH_W } else { 0.0 };
+        bar::pane_bar(ui, "events-tools", w, width, |end, _| match end {
+            bar::End::Left => {
+                let why = now.reading.why();
+                let picked = cx.app.events.selected;
+                let none = why.as_deref().or(picked.is_none().then_some("Pick an event first"));
+                let add = Tool::new("events-add", Icon::Add, "Add an event", "Adds an event after the picked one").off(why.as_deref());
+                if add.show(ui) {
+                    cx.actions.push(Action::Event(EventAction::Add { name: None, event: None }));
+                }
+                bar::next(ui);
+                let copy = Tool::new("events-copy", Icon::Duplicate, "Duplicate", "Adds a copy of the picked event after it").off(none);
+                if copy.show(ui) && let Some(i) = picked {
+                    cx.actions.push(Action::Event(EventAction::Duplicate(i)));
+                }
+                bar::next(ui);
+                let delete = Tool::new("events-delete", Icon::Delete, "Delete", "Takes the picked event out").key(Bound::Own("Delete")).off(none);
+                if delete.show(ui) && let Some(i) = picked {
+                    cx.actions.push(Action::Event(EventAction::Remove(i)));
+                }
+                bar::gap(ui);
+                let off = cx.app.event_try_off();
+                let play = Tool::new("events-try", Icon::Play, "Try this event", "Restarts the match with this event alone, one second into the round");
+                if play.off(none.or(off.as_deref())).show(ui) && let Some(i) = picked {
+                    cx.actions.push(Action::Event(EventAction::Try(i)));
+                }
+                bar::gap(ui);
+                let closed = (now.reading == Reading::NoScript).then_some("No game type script is open");
+                if Tool::new("events-page", Icon::Script, "Open the script", "Shows the whole script on its own page").off(closed).show(ui) {
+                    cx.actions.push(Action::FocusDoc(Doc::Rules));
+                }
+                bar::next(ui);
+                let on = usize::from(cx.app.events.view == EventsView::Script);
+                if let Some(n) = tabs::switch(ui, "events-view", &VIEWS, on) {
+                    let view = if n == 0 { EventsView::List } else { EventsView::Script };
+                    cx.actions.push(Action::Event(EventAction::View(view)));
+                }
+            }
+            bar::End::Right => {
+                if !search { return; }
+                let tip = Tip::new("Search events", "Finds an event by its name, what sets it off or what it does");
+                field::search(ui, "events-find", tip, "Search events", &mut cx.app.events.search, SEARCH_W);
+            }
+        });
     }
 
     fn rows(&mut self, cx: &mut Cx<'_, '_>, now: &EventsNow, [w, h]: [f32; 2]) {

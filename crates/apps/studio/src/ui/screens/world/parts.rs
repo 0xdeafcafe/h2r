@@ -19,6 +19,9 @@ use crate::ui::outliner;
 use crate::ui::shell::Cx;
 use crate::viewport::{ANGLE_STEPS, GRID_STEPS};
 
+/// Search at the right end of the tables under the World.
+pub(super) const SEARCH_W: f32 = 180.0;
+
 const GRID_W: f32 = 56.0;
 const ANGLE_W: f32 = 52.0;
 const AXES_W: f32 = 68.0;

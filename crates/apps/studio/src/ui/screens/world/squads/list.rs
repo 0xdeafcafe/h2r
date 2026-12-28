@@ -5,6 +5,7 @@
 use dear_imgui_rs::{Key, MouseButton};
 use scenario_edit::encounters::{EncounterState, Finding, Target};
 
+use super::super::parts::SEARCH_W;
 use super::form::{new_area, thing_menu};
 use super::names::{self, Names, TEAMS, severity_icon};
 use crate::app::encounters::{Placing, fresh_name, removal_off};
@@ -18,8 +19,8 @@ use crate::ui::kit::icon::Icon;
 use crate::ui::kit::rename::{self, Draft};
 use crate::ui::kit::row::{self, Column};
 use crate::ui::kit::tips::{Bound, Tip};
-use crate::ui::kit::tokens::{size, space};
-use crate::ui::kit::touch::{end_at, mid, scroll};
+use crate::ui::kit::tokens::size;
+use crate::ui::kit::touch::scroll;
 use crate::ui::kit::{bar, feedback, find, menu, tabs};
 
 const VIEWS: [(&str, &str); 6] = [
@@ -35,7 +36,6 @@ const AREAS: usize = 1;
 const PROBLEMS: usize = 4;
 const GAME: usize = 5;
 
-const SEARCH_W: f32 = size::FACT_LABEL[1] + size::ICON;
 
 #[derive(Default)]
 pub(super) struct List {
@@ -151,74 +151,73 @@ impl List {
 
     fn tools(&mut self, s: &mut Shown<'_>, w: f32) {
         let ui = s.ui;
-        let [x, y] = ui.cursor_screen_pos();
-        ui.set_cursor_screen_pos([x + space::ICON, mid(y, size::PANE_TOOLS, size::TOOL)]);
-        let e = &s.state.now;
-        if self.view == AREAS {
-            if Tool::new("squads-add-zone", Icon::Layers, "Add a zone", "Adds a zone with one area, for firing points").off(s.full).show(ui) {
-                let name = fresh_name("zone", e.zones.iter().map(|z| z.name()));
-                let made = Target::Area(e.zones.len(), 0);
-                s.acts.extend([Do::AddZone { name }, Do::Select(Some(made)), Do::Arm(Some(Placing::Position))]);
+        bar::pane_bar(ui, "squads-tools", w, SEARCH_W, |end, _| match end {
+            bar::End::Left => {
+                let e = &s.state.now;
+                if self.view == AREAS {
+                    if Tool::new("squads-add-zone", Icon::Layers, "Add a zone", "Adds a zone with one area, for firing points").off(s.full).show(ui) {
+                        let name = fresh_name("zone", e.zones.iter().map(|z| z.name()));
+                        let made = Target::Area(e.zones.len(), 0);
+                        s.acts.extend([Do::AddZone { name }, Do::Select(Some(made)), Do::Arm(Some(Placing::Position))]);
+                    }
+                    bar::next(ui);
+                    let zone = match s.selected {
+                        Some(Target::Zone(z) | Target::Area(z, _) | Target::Position(z, _)) => Some(z),
+                        _ => None,
+                    };
+                    let off = s.full.or(zone.is_none().then_some("Pick a zone or one of its areas first"));
+                    let add = Tool::new("squads-add-area", Icon::Add, "Add an area", "Adds an area to the picked zone").off(off);
+                    if add.show(ui) && let Some(z) = zone {
+                        s.acts.push(new_area(e, z));
+                    }
+                } else {
+                    let does = "Adds a squad with nobody in it. Then press on the ground where each one stands";
+                    if Tool::new("squads-add", Icon::Add, "Add a squad", does).off(s.full).show(ui) {
+                        self.turn(SQUADS);
+                        s.acts.extend(new_squad(e, "squad"));
+                    }
+                }
+                bar::next(ui);
+                let picked = s.selected;
+                let none = picked.is_none().then_some("Pick something first");
+                let off = none.or_else(|| picked.and_then(|t| removal_off(s.state, t)));
+                let delete = Tool::new("squads-delete", Icon::Delete, "Delete", "Takes what is picked out").key(Bound::Own("Delete")).off(off);
+                if delete.show(ui) && let Some(target) = picked {
+                    s.acts.push(Do::Remove(target));
+                }
+                bar::next(ui);
+                let go = Tool::new("squads-go", Icon::Fit, "Go to it", "Brings the camera to what is picked").key(Bound::Own("F")).off(none);
+                if go.show(ui) && let Some(target) = picked {
+                    s.acts.push(Do::Frame(target));
+                }
+                bar::next(ui);
+                let off = (!s.findings.iter().any(|f| f.bindable)).then_some("Every firing point has the ground it stands on");
+                let does = "Gives every firing point of the level the piece of walkable ground it stands on";
+                if Tool::new("squads-bind", Icon::Link, "Bind to the walkable ground", does).off(off).show(ui) {
+                    s.acts.push(Do::Bind { zone: None });
+                }
+                bar::gap(ui);
+                if let Some(view) = tabs::switch(ui, "squads-view", &VIEWS, self.view) {
+                    self.turn(view);
+                    // Reading the game starts with the first look at it.
+                    if view == GAME && s.game.is_none() && s.no_game.is_none() {
+                        s.acts.push(Do::Live(true));
+                    }
+                }
             }
-            bar::next(ui);
-            let zone = match s.selected {
-                Some(Target::Zone(z) | Target::Area(z, _) | Target::Position(z, _)) => Some(z),
-                _ => None,
-            };
-            let off = s.full.or(zone.is_none().then_some("Pick a zone or one of its areas first"));
-            let add = Tool::new("squads-add-area", Icon::Add, "Add an area", "Adds an area to the picked zone").off(off);
-            if add.show(ui) && let Some(z) = zone {
-                s.acts.push(new_area(e, z));
+            bar::End::Right => {
+                let words = match self.view {
+                    SQUADS => "Search squads",
+                    AREAS => "Search areas",
+                    2 => "Search orders",
+                    3 => "Search groups",
+                    PROBLEMS => "Search problems",
+                    _ => "Search live squads",
+                };
+                let tip = Tip::new(words, "Finds a row by any word in it");
+                field::search(ui, "squads-find", tip, words, s.search, SEARCH_W);
             }
-        } else {
-            let does = "Adds a squad with nobody in it. Then press on the ground where each one stands";
-            if Tool::new("squads-add", Icon::Add, "Add a squad", does).off(s.full).show(ui) {
-                self.turn(SQUADS);
-                s.acts.extend(new_squad(e, "squad"));
-            }
-        }
-        bar::next(ui);
-        let picked = s.selected;
-        let none = picked.is_none().then_some("Pick something first");
-        let off = none.or_else(|| picked.and_then(|t| removal_off(s.state, t)));
-        let delete = Tool::new("squads-delete", Icon::Delete, "Delete", "Takes what is picked out").key(Bound::Own("Delete")).off(off);
-        if delete.show(ui) && let Some(target) = picked {
-            s.acts.push(Do::Remove(target));
-        }
-        bar::next(ui);
-        let go = Tool::new("squads-go", Icon::Fit, "Go to it", "Brings the camera to what is picked").key(Bound::Own("F")).off(none);
-        if go.show(ui) && let Some(target) = picked {
-            s.acts.push(Do::Frame(target));
-        }
-        bar::next(ui);
-        let off = (!s.findings.iter().any(|f| f.bindable)).then_some("Every firing point has the ground it stands on");
-        let does = "Gives every firing point of the level the piece of walkable ground it stands on";
-        if Tool::new("squads-bind", Icon::Link, "Bind to the walkable ground", does).off(off).show(ui) {
-            s.acts.push(Do::Bind { zone: None });
-        }
-        bar::gap(ui);
-        if let Some(view) = tabs::switch(ui, "squads-view", &VIEWS, self.view) {
-            self.turn(view);
-            // Reading the game starts with the first look at it.
-            if view == GAME && s.game.is_none() && s.no_game.is_none() {
-                s.acts.push(Do::Live(true));
-            }
-        }
-        let from = x + w - space::ICON - SEARCH_W;
-        if ui.item_rect_max()[0] + space::WORD < from {
-            ui.set_cursor_screen_pos([from, mid(y, size::PANE_TOOLS, size::SEARCH)]);
-            let words = match self.view {
-                SQUADS => "Search squads",
-                AREAS => "Search areas",
-                2 => "Search orders",
-                3 => "Search groups",
-                PROBLEMS => "Search problems",
-                _ => "Search live squads",
-            };
-            let tip = Tip::new(words, "Finds a row by any word in it");
-            field::search(ui, "squads-find", tip, words, s.search, SEARCH_W);
-        }
-        end_at(ui, [x, y + size::PANE_TOOLS]);
+        });
     }
 
     /// What stands where the rows would. False when the rows are drawn all
