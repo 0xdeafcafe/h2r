@@ -237,7 +237,7 @@ fn whereabouts(a: &[u8], b: &[u8]) -> String {
     let (mut from, mut to, mut most) = ([usize::MAX; 2], [0; 2], 0);
     for (n, (a, b)) in a.chunks_exact(4).zip(b.chunks_exact(4)).enumerate() {
         let off = (0..3).map(|i| a[i].abs_diff(b[i])).max().unwrap_or(0);
-        if off > 6 {
+        if off > SOFT_EDGE {
             let at = [n % 640, n / 640];
             from = [from[0].min(at[0]), from[1].min(at[1])];
             to = [to[0].max(at[0]), to[1].max(at[1])];
@@ -248,8 +248,19 @@ fn whereabouts(a: &[u8], b: &[u8]) -> String {
 }
 
 fn differing(a: &[u8], b: &[u8]) -> usize {
-    a.chunks_exact(4).zip(b.chunks_exact(4)).filter(|(x, y)| x.iter().zip(*y).any(|(p, q)| p.abs_diff(*q) > 6)).count()
+    differing_by(a, b, 6)
 }
+
+/// How many pixels differ by more than `most` of 255.
+fn differing_by(a: &[u8], b: &[u8], most: u8) -> usize {
+    a.chunks_exact(4).zip(b.chunks_exact(4)).filter(|(x, y)| x.iter().zip(*y).any(|(p, q)| p.abs_diff(*q) > most)).count()
+}
+
+/// What the soft edge of a cascade's shadow may differ by. Each view draws
+/// a shadow map of its own, and the edges come out a little apart: by 4 of
+/// 255 at most on an M1 Max, by 7 on the virtual GPU of GitHub's Macs. A
+/// shadow that is missing or moved is far over it.
+const SOFT_EDGE: u8 = 10;
 
 fn look() -> Look {
     Look { sun: Sun::Hour(15.0), ..Look::noon() }
@@ -407,7 +418,7 @@ fn dynamic_follows_the_sun_with_the_cascades_shadow() {
     let (high_game, high) = at([0.0, 89.0]);
     let (low_game, low) = at([0.0, 30.0]);
     for (a, b, which) in [(&high_game, &high, "high"), (&low_game, &low, "low")] {
-        let off = differing(a, b);
+        let off = differing_by(a, b, SOFT_EDGE);
         assert!(off <= total / 1000, "{which} sun: Studio's view and the game's frame differ in {off} of {total} pixels, {}", whereabouts(a, b));
     }
     let (shadowed, lit) = (centre_light(&high), centre_light(&low));
