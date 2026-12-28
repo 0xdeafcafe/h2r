@@ -18,7 +18,7 @@ use crate::ui::kit::dialog::{Body, Dialog, Foot};
 use crate::ui::kit::row::Table;
 use crate::ui::kit::tips::Tip;
 use crate::ui::kit::tokens::{self as t, size, space};
-use crate::ui::kit::touch::{line, text, Touch};
+use crate::ui::kit::touch::{line, Touch};
 use crate::ui::kit::{menu, talk, words};
 use crate::ui::shell::Cx;
 
@@ -102,10 +102,7 @@ fn entry(ui: &Ui, table: &Table<'_>, id: &str, tip: Tip<'_>, source: &str) -> To
     table.cell(0);
     let name = field::Shown { ink: t::TEXT, ..field::Shown::new(&format!("{id}-name"), tip, tip.name, ui.content_region_avail()[0].max(1.0)) }.show(ui);
     table.cell(1);
-    let [x, _] = ui.cursor_screen_pos();
-    let y = name.min[1];
-    let height = name.max[1] - y;
-    text(ui, &crate::theme::paint(), x, y, height, ui.content_region_avail()[0], t::DIM, source);
+    table.text_beside(&name, t::DIM, source);
     table.cell(2);
     name
 }
