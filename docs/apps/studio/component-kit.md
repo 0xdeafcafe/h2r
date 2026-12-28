@@ -1019,7 +1019,9 @@ Where both do not fit side by side, the right one stands under the left.
   click and two to a line where their names fit. Up to ten named flags
   are shown together. A longer list starts compact, with up to eight named flags
   in definition order. Every named flag that is on or changed is included,
-  even when that takes more than eight. Turning one off keeps it in place
+  even when that takes more than eight. The vehicle form asks for six
+  names and each seat for four, with the same rule for active or changed
+  flags. Turning one off keeps it in place
   until the list is opened or closed, or the tag is left.
 - **Show all** opens the list and the count beside it includes every bit
   that is on. **Show fewer** restores the compact view. Unnamed bits sit
@@ -1029,8 +1031,9 @@ Where both do not fit side by side, the right one stands under the left.
   the focused list if Studio leaves the key free. Return flips the only
   match or moves to the first of several. Escape clears the search, then
   closes the list. The flag rows and fold stay on the same arrow path.
-- A reference is one line: its kind's icon, its path, open, pick and clear.
-  Pointing at it shows the picture, name, facts and what uses it.
+- A reference fits its kind's icon, short name, open, pick and clear on
+  one line. The tooltip and drag carry the full path. Pointing at it also
+  shows the picture, facts and what uses it.
 - A position with a direction (a camera, a marker, a bone, a joint) has **Steer in 3D**. It
   shows the thing from outside and through it; rings turn it and a drag or a
   controller moves it. Return keeps it, Escape goes back. The rig is

@@ -84,10 +84,11 @@ Flags stand two to a line when the captions fit. The compact view shortens
 long vehicle and seat captions. Hover or expand to read the full names.
 Both searches use the full names.
 
-A field with more than ten named flags starts compact. It shows every
-named flag that is on or changed, then fills up to eight in definition
-order. Turning off a visible flag leaves it in place while the box is
-closed. **Show all** opens the list in place, with search at the top and
+Vehicle flags start with six names and each seat with four. Other fields
+with more than ten named flags start with eight. Each grid keeps every
+named flag that is on or changed, even if it exceeds that count, and fills
+the remaining places in definition order. Turning off a visible flag
+leaves it in place while the box is closed. **Show all** opens the list in place, with search at the top and
 unnamed bits at the end. **Show fewer** closes it. Studio keeps the
 open choice for the field name as you move between tags.
 
