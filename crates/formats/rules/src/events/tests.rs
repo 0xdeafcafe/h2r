@@ -1003,3 +1003,19 @@ fn a_name_the_level_lost_stays_in_the_script_and_the_check_says_so() {
     let lost = check(&script.base, &script.list, &bare);
     assert!(matches!(&lost[0].problem, Problem::Unknown { name, .. } if name == "Yard"), "{}", shown(&lost));
 }
+
+#[test]
+fn the_block_is_the_events_lines_and_nothing_else() {
+    assert_eq!(super::block(BASE), None);
+    let events = list(vec![Event::new("In", Trigger::RoundStart, vec![message("a")])]);
+    let written = write(BASE, &events, &level()).unwrap().source;
+    let block = super::block(&written).expect("a block");
+    assert!(block.contains("// event in \"In\""), "{block}");
+    assert!(!block.contains(BASE.lines().next().unwrap()), "{block}");
+    // What else the script says does not change it.
+    let more = format!("{written}\n// a note\n");
+    assert_eq!(super::block(&more), Some(block));
+    // One whose end was taken off is still a block.
+    let cut = written.replace("// ---- end of events ----", "");
+    assert!(super::block(&cut).is_some_and(|b| b != block));
+}

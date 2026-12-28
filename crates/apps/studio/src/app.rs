@@ -2396,6 +2396,10 @@ impl App {
         }
         self.packages_changed();
         self.sync_tool_tabs(!docked);
+        // A level that opened at once has landed: with its events.
+        if self.loads.generation() != started && !self.loads.busy() {
+            self.open_saved_events();
+        }
         // A tool's document the action opened and brought to the front is
         // a page of the strip like any other: Home and the Tags home give
         // way to it rather than hide it (docs/apps/studio/frame.md, "Pages
@@ -3454,6 +3458,13 @@ impl App {
             }
             SaveTarget::EditTarget(id) => self.save_to_edit_target(&id),
             SaveTarget::Nothing => self.error("open an editable map first"),
+        }
+        // A map with a file of its own: its events go where scripts do.
+        if self.events_unsaved() && matches!(self.save_target(), SaveTarget::File(_) | SaveTarget::Package(_)) {
+            match self.save_package(None).and_then(|id| self.save_events(&id)) {
+                Ok(what) => self.info(format!("saved {what}")),
+                Err(why) => self.error(format!("Not saved: {why}")),
+            }
         }
         self.bake_after_save();
     }

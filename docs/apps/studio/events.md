@@ -24,7 +24,7 @@ rule that must hold: the list and the script never say two things.
 
 | `events.list` state | When | What can be done |
 |---|---|---|
-| `no_script` | no game type script is open | start one: blank, named after the level. The level stays in front |
+| `no_script` | no game type script is open | start one: the level's own when it has one saved, else a blank one named after it. The level stays in front |
 | `built_in` | the script plays a built-in game (`uses`) | start one |
 | `unread` | a line of the block was changed in a way the list cannot show | fix the line in the script; nothing is written over it |
 | `ready` | any other script | every edit |
@@ -146,6 +146,22 @@ to the placements and the tags. A step is taken only while the script's
 text is as the step left it: what was typed on the script's page since is
 that page's to undo.
 
+### Save
+
+Save on the level writes its events with it, in the same press
+(`App::save_events`): the script goes into the package the level goes to,
+`rules/<level>.rules` the first time and its own file after that. A
+level whose events are not saved has the mark on its tab. What was typed in
+the script beside its events is the script page's to save.
+
+A script that cannot be written, as when its file was changed outside ick,
+is named after **Not saved** with the reason, and comes to the front with its
+edits. The level's other edits are saved all the same.
+
+A level opens with the events saved under its name in that package
+(`App::open_saved_events`), when no other script is open, and **Start a
+script** opens those before it makes a new one.
+
 ### Try
 
 `EventAction::Try` sends the paired game the open script with one event and
@@ -184,6 +200,8 @@ A `value` is `rules::events::Event` as JSON:
 
 - One script is open at a time, so a level's events are those of the script
   that is open, and opening another level keeps the script.
+- In a browser a level's events are saved with it, and open from **Start a
+  script**.
 - In a browser no event is tried: the page has no game.
 - A squad of the level's own comes out where the level has it. Only the
   Firefight kit's sixteen, `ff_slot_00` to `ff_slot_15`, are put at a place

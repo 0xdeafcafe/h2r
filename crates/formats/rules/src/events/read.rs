@@ -84,6 +84,24 @@ fn at_line(event: Option<(usize, &str)>, part: Part, problem: Problem) -> Findin
     }
 }
 
+/// The lines a script's events are written in, marks and all, as they
+/// stand. Two scripts with the same block have the same events, whatever
+/// else they hold.
+pub fn block(source: &str) -> Option<&str> {
+    let mut at = 0;
+    let mut start = None;
+    for line in source.split_inclusive('\n') {
+        let from = at;
+        at += line.len();
+        match (start, line.trim()) {
+            (None, BLOCK_START) => start = Some(from),
+            (Some(from), BLOCK_END) => return Some(&source[from..at]),
+            _ => {}
+        }
+    }
+    start.map(|from| &source[from..])
+}
+
 /// Reads the events of a script. A script with no block has none; a block
 /// the list cannot show in full is refused, with a finding at each event
 /// that is in the way.

@@ -22,7 +22,8 @@ impl App {
     /// "Saving") and the placements as its level document
     /// (`App::save_level`), the plants as theirs (`App::save_plants`), the
     /// flocks as theirs (`App::save_creatures`) and the fog as its own
-    /// (`App::save_fog`). The other edits ([`App::edits_beyond_lines`])
+    /// (`App::save_fog`). Events changed on the level are written with their
+    /// script (`App::save_events`). The other edits ([`App::edits_beyond_lines`])
     /// are none of these, so Save names them as not saved and
     /// asks the window for Export map... The map counts as saved only when
     /// the package holds every edit: the tag edits counted are those the
@@ -153,6 +154,13 @@ impl App {
         } else {
             None
         };
+        // The events are lines of the script, and were changed on the level.
+        if self.events_unsaved() {
+            match self.save_events(id) {
+                Ok(what) => held.push(what),
+                Err(why) => missed.push(why),
+            }
+        }
         let beyond = self.edits_beyond_lines();
         let mut said = Vec::new();
         if !held.is_empty() {

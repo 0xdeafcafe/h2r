@@ -31,7 +31,7 @@ use crate::ir::Ir;
 use crate::ty::fixed;
 use crate::verify::Report;
 
-pub use read::{Script, read};
+pub use read::{Script, block, read};
 pub use write::{Written, write};
 
 /// The most characters an event's name has.

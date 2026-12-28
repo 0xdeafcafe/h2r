@@ -534,13 +534,70 @@ impl App {
         same.or_else(|| saved.events.get(i).filter(|e| !there(&e.name))).cloned()
     }
 
+    /// The level's events are not as the script's file has them. What else
+    /// was typed in the script is the script's own to save.
+    pub fn events_unsaved(&self) -> bool {
+        self.events_hold() && self.rules.dirty() && doc::block(&self.rules.text) != doc::block(self.rules.saved_text())
+    }
+
+    /// Save the script the events are in, with the level and into the
+    /// package `id` it goes to. Answers what was saved, in words. One that
+    /// cannot be written comes to the front with its edits, where its own
+    /// Save is.
+    pub(super) fn save_events(&mut self, id: &str) -> Result<String, String> {
+        let saved = if self.rules.conflict.is_some() {
+            Err("its file was changed outside ick, and the script's page asks which to keep".to_owned())
+        } else {
+            self.save_rules_item(id).map_err(|e| e.to_string())
+        };
+        let name = self.rules.display_name();
+        match saved {
+            Ok(path) => {
+                #[cfg(feature = "native")]
+                self.rules_kept();
+                let file = path.file_name().map(|f| f.to_string_lossy().into_owned()).unwrap_or(name);
+                Ok(format!("the events ({file})"))
+            }
+            Err(why) => {
+                self.rules.show = true;
+                Err(format!("the events in the script {name} ({why}): Save on the script's page writes them"))
+            }
+        }
+    }
+
+    /// Where the script the level's events were started in is saved: the
+    /// package its saves go to has it under the level's name.
+    fn events_file(&self) -> Option<std::path::PathBuf> {
+        let dir = super::package_doc::local_dir(&self.data_root(), &self.patch_package(None)).ok()?;
+        let file = super::rules_edit::script_file_name(&self.doc_title(Doc::Map));
+        let path = dir.join("rules").join(file);
+        hostfs::exists(&path).unwrap_or(false).then_some(path)
+    }
+
+    /// Open the script the level's events are saved in, when no script is
+    /// open. The level stays in front.
+    #[cfg(feature = "native")]
+    pub(super) fn open_saved_events(&mut self) {
+        if self.rules.opened || self.session.scenario().is_none() {
+            return;
+        }
+        let Some(path) = self.events_file() else { return };
+        if let Err(why) = self.rules.replace_with(&Replacement::Path(path)) {
+            return self.error(format!("The level's events were not opened: {why}"));
+        }
+        self.sync_tool_tabs(false);
+        self.rules.show = false;
+    }
+
     fn events_start(&mut self, now: &EventsNow) -> Result<(), Refusal> {
         if now.reading == Reading::Ready {
             return Err(Refusal::Refused("the open script holds the level's events".into()));
         }
         // The question the script's page asks: its words are not the
         // events', so nothing is lost by starting another.
-        let named = Replacement::Named(self.doc_title(Doc::Map));
+        // One the level has already is opened, not made a second time.
+        let own = self.events_file().filter(|path| self.rules.path.as_ref() != Some(path) || !self.rules.opened);
+        let named = own.map_or_else(|| Replacement::Named(self.doc_title(Doc::Map)), Replacement::Path);
         if !self.rules_replace(named).map_err(Refusal::Refused)? {
             return Err(Refusal::Refused("the open script has unsaved edits: save it or let it go first".into()));
         }

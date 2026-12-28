@@ -59,7 +59,7 @@ impl App {
         self.settle_pieces()?;
         let setups = self.modes_unsaved();
         // With a setup alone there is nothing else to save, or to say so of.
-        if setups.is_empty() || self.map_edited() || self.tags_unsaved() || self.cinematics_edited() || self.level_changed() {
+        if setups.is_empty() || self.map_edited() || self.tags_unsaved() || self.cinematics_edited() || self.level_changed() || self.events_unsaved() {
             let id = self.save_package(None)?;
             self.save_to_edit_target(&id);
         }
