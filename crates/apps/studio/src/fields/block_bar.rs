@@ -24,7 +24,7 @@ use crate::ui::kit::drag::{self, Cargo, Carried};
 use crate::ui::kit::field::{Change, TextField};
 use crate::ui::kit::form::Head;
 use crate::ui::kit::icon::Icon;
-use crate::ui::kit::list::{BlockList, Entry, ListHit};
+use crate::ui::kit::list::{BlockList, Entry, ListHit, Title};
 use crate::ui::kit::menu::{self, MenuRow};
 use crate::ui::kit::tips::{Bound, Tip};
 use crate::ui::kit::tokens::size;
@@ -197,6 +197,7 @@ impl Cx<'_, '_> {
         }
         let form_focus = element && self.st.cursor.editing;
         let form = self.form;
+        let nested = self.depth > 0;
         let keyed = self.st.block_keys || (form && !form_focus);
         let hit = {
             let cell = RefCell::new(&mut *self);
@@ -229,7 +230,12 @@ impl Cx<'_, '_> {
                 }, body);
                 hit
             } else {
-                parts.show(ui, &mut picked, &mut open, body)
+                let title = Title {
+                    open_picker: element && key == Some("edit"),
+                    nested,
+                    ..Title::default()
+                };
+                parts.title(ui, &mut picked, &mut open, title, body)
             }
         };
         if let Some(hit) = hit {
