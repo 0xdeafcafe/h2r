@@ -61,9 +61,13 @@ pub(super) fn draw(cx: &mut Cx<'_, '_>, setup: &mut Setup) {
         if !open {
             return mode::to_levels(cx);
         }
-        #[cfg(feature = "native")]
-        cx.actions.push(Action::OpenForge);
+        open_forge(cx);
     }
+}
+
+pub(super) fn open_forge(_cx: &mut Cx<'_, '_>) {
+    #[cfg(feature = "native")]
+    _cx.actions.push(Action::OpenForge);
 }
 
 #[cfg(test)]

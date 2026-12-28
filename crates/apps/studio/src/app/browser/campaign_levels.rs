@@ -196,3 +196,106 @@ impl App {
         Ok(Played { mission, started: false, on: None })
     }
 }
+
+/// A level on this disc that a match can be set up on.
+pub(crate) struct TestLevel {
+    pub map: String,
+    pub name: String,
+    pub current: bool,
+    pub picture: Option<Arc<Picture>>,
+    path: String,
+}
+
+impl TestLevel {
+    pub(crate) fn open(self, app: &mut App, _actions: &mut Vec<super::Action>) {
+        // The shell checks for unsaved edits before changing levels.
+        app.start.ask(Ask::Map(self.path));
+    }
+}
+
+impl App {
+    pub(crate) fn test_levels(&mut self) -> Vec<TestLevel> {
+        self.read_match_levels();
+        let maps = self.start.disc.iter().flat_map(|disc| &disc.maps).filter(|m| m.kind == "multiplayer");
+        maps.map(|m| {
+            let map = stem(m);
+            let level = self.match_named(&map);
+            let name = level.map_or_else(|| self.name_of_map(&map), |l| l.name.clone());
+            let picture = self.test_level_picture(&map);
+            let current = self.start.file.as_deref().is_some_and(|file| file.eq_ignore_ascii_case(m.file()));
+            TestLevel { map, name, current, picture, path: m.path.clone() }
+        }).collect()
+    }
+
+    fn match_named(&self, map: &str) -> Option<&MpLevel> {
+        self.level_cards.matches.iter().flatten().find(|l| l.stem().is_some_and(|s| s.eq_ignore_ascii_case(map)))
+    }
+
+    pub(crate) fn test_level_picture(&self, map: &str) -> Option<Arc<Picture>> {
+        self.level_cards.pictures.get(&self.match_named(map)?.picture?)?.clone()
+    }
+
+    pub(crate) fn match_play_off(&self) -> Option<String> {
+        self.in_game_off(super::Doc::Rules).as_deref().map(str::to_owned)
+    }
+
+    pub(crate) fn match_forge_off(&self) -> Option<&'static str> {
+        Some("Forge needs desktop Studio")
+    }
+
+    pub(crate) fn test_level_off(&self) -> Option<&'static str> {
+        self.start.reading.is_some().then_some("The disc is being read")
+    }
+}
+
+/// The browser has room for one level. Reuse its World picture and its
+/// ongoing reads, with a match camera and light for this frame alone.
+#[derive(Default)]
+pub(crate) struct MatchView;
+
+impl MatchView {
+    pub(crate) fn close(&mut self, _gpu: &mut crate::viewport::Gpu<'_>) {
+        // The World owns the texture and closes it with the level.
+    }
+
+    pub(crate) fn draw(
+        &mut self,
+        app: &mut App,
+        studio: &mut crate::ui::Studio,
+        gpu: &mut crate::viewport::Gpu<'_>,
+        camera: scenario_edit::geometry::Camera,
+        size: [u32; 2],
+        hour: Option<i32>,
+    ) -> Option<dear_imgui_rs::TextureId> {
+        use crate::app::environment;
+        use crate::viewport::edit_picture::Land;
+        use scenario_edit::render::DayLight;
+
+        let now = timeline::host_clock::Instant::now();
+        let day = match hour {
+            None => environment::picture_light(app, now),
+            Some(h) => environment::tag_sun(app).and_then(|(tag, _)| {
+                let at = environment::SunAt::Hour((h % 24) as f32);
+                let world = environment::world(app);
+                let night = native_render::day_cycle::night();
+                environment::preview(&world, &night, tag, at, 1.0, None)
+                    .map(|p| DayLight { to_light: p.to_light, light: p.light, tag_to_sun: p.tag, ambient: p.ambient, sky: p.sky })
+            }),
+        };
+        let dug = std::mem::take(&mut app.terrain.undrawn);
+        let land = Land {
+            framed: true,
+            art: app.read_level_art(gpu.ctx),
+            objects: app.read_level_objects(gpu.ctx),
+            scenery: app.read_level_scenery(gpu.ctx),
+            lit: true,
+            dug: &dug,
+            worn: app.pairing.environment.own.dressing(),
+            air: app.level_haze(),
+            clouds: None,
+            sky_lights_mist: false,
+            day,
+        };
+        studio.picture.draw(gpu, &app.desk(), app.level, &land, &camera, size)
+    }
+}

@@ -8,7 +8,6 @@ use dear_imgui_rs::{Key, Ui};
 
 use crate::app::rules_edit::{self, Replacement, Resolve, outline};
 use crate::app::{App, Doc};
-use crate::theme;
 use crate::ui::kit::button::{Button, Tone};
 use crate::ui::kit::field::{TextField, search};
 use crate::ui::kit::row::{self, Row};
@@ -49,13 +48,13 @@ pub(in crate::ui) fn replace_dialog(ui: &Ui, app: &mut App) {
             ("rules-replace-discard", "Discard", "Lets the changes go and opens the other", Tone::Danger, Resolve::Discard),
             ("rules-replace-cancel", "Cancel", "Keeps the script open as it is", Tone::Plain, Resolve::Cancel),
         ];
-        for (id, words, does, tone, resolve) in choices {
-            if Button::new(id, words, does).tone(tone).dialog(ui).show(ui) {
-                answer = Some(resolve);
+        bar::action_group(ui, |row| {
+            for (id, words, does, tone, resolve) in choices {
+                if row.show(Button::new(id, words, does).tone(tone).dialog(ui)) {
+                    answer = Some(resolve);
+                }
             }
-            ui.same_line_with_spacing(0.0, space::EDGE);
-        }
-        ui.new_line();
+        });
         answer.is_some()
     });
     if answer.is_none() && !want && app.rules.replacing.is_some() {
@@ -159,7 +158,7 @@ impl New {
                 Some(l) => all.iter().find(|(x, _)| x == l).map_or("", |(_, s)| *s),
             };
             scroll(ui, "##rules-new-source", [(w - LIST_W - space::WORD).max(1.0), room], || {
-                let _mono = theme::push_code(ui);
+                let _mono = crate::ui::kit::words::push_code(ui);
                 let text = src.lines().take(SHOWN).collect::<Vec<_>>().join("\n");
                 crate::ui::kit::words::coloured(ui, t::LABEL, text);
             });

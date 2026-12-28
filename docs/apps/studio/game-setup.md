@@ -51,16 +51,17 @@ Game content
 | > Examples         3 |  [ Bumper Cars    ] [ Capture the Flag    ] |   Duel                |
 +----------------------+---------------------------------------------+-----------------------+
 
-Game type page: Slayer, Presets lens
-+----------------------+--------------------------------------------------------------------+
-| Presets              | New Start | Copy Delete | Play Export | Only    [Rules|Presets|Map setup] |
-|  SWAT     11 changed | Name                  [SWAT                                    ]    |
-|  Duel      5 changed | Description           [No shields, no motion sensor             ]    |
-|                      | Shields: None · Starting weapon: Battle Rifle · Motion sensor off  |
-|                      | v Match options 5, 1 changed                                       |
-|                      || Score to win         [50                                       ] was 25 |
-|                      |  Time limit (seconds) [480                             8 minutes]   |
-+----------------------+--------------------------------------------------------------------+
+Game type page, Match
++----------------------+--------------------------------------+----------------------+
+| Presets              | Start from   Export   Only changed   | Options              |
+| Search   + Copy Take |                                      | Name and description |
+|  SWAT                |       Test level and objectives      | Find an option       |
+|  Duel                |                                      | Match options        |
+| Test level           |                                      | Team options         |
+| Search               | Start time                           | Equipment            |
+|  Level pictures      | 00       06       12       18     24 | Script options       |
+|                      | Use level light   Sun moves   Length |                      |
++----------------------+--------------------------------------+----------------------+
 ```
 
 ## How it works
@@ -210,19 +211,18 @@ a changed script asks first.
 ### Game type page
 
 A row opens one game type (`App::game_type_open`) in the rules editor's
-document (`Doc::Rules`), seen through its lenses. The page shows all
-three on every view, so the switch never moves (`LENSES` in `ui/screens/game_type/mod.rs`);
-only Firefight and Siege have a map setup (`game_type.status`'s
-`map_mode`), and any other game type's **Map setup** says it needs nothing,
-with **Open Forge**, where the map's own spawns are set, or **Open a level**
-while none is open. A map setup with no multiplayer map open says what to
+document (`Doc::Rules`), seen through its lenses. The switch puts Match before Script.
+With a level open, Firefight and Siege keep a third tab for Map setup.
+Other types use Edit in Forge from Match to change the level's own spawns.
+The saved Map setup view still opens by address. When no level is open
+it offers Open a level. A map setup with no multiplayer map open says what to
 open, with **Open a level**. With one open, **Show on the map** goes to the
 World with the same pane beside the picture (`ui/screens/game_type/map.rs`):
 
 | Lens | Shows | Save writes |
 |---|---|---|
-| Rules | the script, its options, scenarios and the running game ([Game types](design/game-types.md)) | the file, rules and presets, to the edit target |
-| Presets | the file's presets and the selected one's form | the same file |
+| Script | the script, its options, scenarios and the running game ([Game types](design/game-types.md)) | the file, rules and presets, to the edit target |
+| Match | the presets, test level, clock and options | the same file |
 | Map setup | the open map's Firefight or Siege editor | the map variant of the open map |
 
 Rules and Presets are one file: one dirty mark and one Save
@@ -254,6 +254,8 @@ its tab reads that name, and its first Save writes `<name>.rules`
 
 ### Presets lens
 
+The tab reads **Match**. Scripts, saved addresses and agent calls keep the lens name `presets`.
+
 The source is the one truth: the lens reads the presets from the script's
 text each time it changes (`presets::parse`), and every change it makes
 is written back into that text (`Preset` → `rules::preset::render` →
@@ -261,9 +263,14 @@ is written back into that text (`Preset` → `rules::preset::render` →
 
 | Area | Holds |
 |---|---|
-| Bar | **New preset** (a free name, nothing set), **Start from** (a copy of one of the file's, or a `.h2variant` file), **Duplicate**, **Delete** (Undo brings it back, so nothing asks), **Play it**, **Export**, and **Only what it changes**. At 32 presets nothing more can be added |
-| **Presets** pane | in front of the Library until that is picked; a row a preset in source order, with how many values it changes (**11 changed**; then the values only the Rules lens shows, **11 changed +2**, or **Rules sets 2** for a preset of only those; **No changes** only for one that sets nothing). Its tooltip has its description and those values |
-| Form | **Name** and **Description**, stored when the field is left; what the preset changes in a line (`presets::preset_summary`: **First to 50 · Time limit: 8 minutes · Shields: Overshields · Motion sensor off**); with no disc, a line that says so and **Open a disc or a map**; the record's settings in the variant's sections (`Schema::pages_for`), each open when it holds a value the preset sets; then **The script's options** |
+| Bar | Start from a preset or import a variant, export the picked preset and show only changed values |
+| Presets | Search, add, duplicate and delete above the list. F2 renames the focused row. Delete removes it and Undo brings it back. F7 or the row menu plays the preset on the open level. The file holds up to 32 presets. |
+| Test level | Filter multiplayer levels and open one from the person's disc. Pictures come from the level catalogue. |
+| Centre | Drag or use arrows to turn, scroll or use + and - to zoom, pick a marker or press Return for the next one, and press F to fit. A menu picture without a camera has no markers or relighting. Drag the clock or use Left and Right for whole hours. Use level light clears the starting hour. Sun moves and day length control the cycle. These edit the script defaults, even with no preset selected. Each drag is one Match undo step. |
+| Options | Name and description, a search and the game variant settings by section, followed by the script options. |
+
+Numeric time limits show minutes, converted back to whole seconds in the
+variant record. Disc choices retain their labels and values.
 
 **Only what it changes** leaves out every value the preset does not set. A
 value set by a line no source names is in neither count: the form says how
@@ -288,7 +295,7 @@ Each setting gets the control its values call for (`presets/lines.rs`,
 | two values, off and on | a box | the disc's choices; else `rules::settings::TABLE`'s `Bool`, or bounds `0..=1` |
 | named values (shields, vehicle sets, respawn modifier) | a list of the names. More than 10 of them (the weapons) have the names that are no one choice first (Map Default, None, Random), then the rest from A to Z, and a long list has a search | the disc's choices; else the table's `Choice` names, a value it does not name shown as `N (unnamed)` |
 | rounds | a list: **1 round**, **2 rounds**, **4 rounds**, **6 rounds**, **First to 2**, **First to 3**, **First to 4** (`presets::ROUNDS`, from the round resolution: [notes/2026-11-27-next-round.md](../../formats/rules/notes/2026-11-27-next-round.md)) | the disc's choices; else this |
-| a real number | a number that is dragged or typed, held to what the setting stores (`presets::setting_bounds`), the unit in its name (**Time limit (seconds)**), and in the box what the value means (`presets::number_meaning`): **No limit** for a score or time limit of 0, **Unlimited** lives at 0, **Off** for another setting whose 0 is none (a hill that never moves), a time of a minute or more in words (**8 minutes**) | the rest |
+| a real number | a number that is dragged or typed, held to what the setting stores (`presets::setting_bounds`), the unit in its name (**Respawn time (seconds)**), and in the box what the value means (`presets::number_meaning`): **No limit** for a score or time limit of 0, **Unlimited** lives at 0, **Off** for another setting whose 0 is none (a hill that never moves), a time of a minute or more in words (**8 minutes**) | the rest |
 
 Without the disc's definitions the sections are the built-in model's
 (`variants::schema::FALLBACK_SECTIONS`, one per setting:

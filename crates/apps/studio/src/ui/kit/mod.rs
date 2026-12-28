@@ -5,6 +5,7 @@
 
 pub(crate) mod adjust;
 pub(crate) mod anchored;
+pub(crate) mod arena;
 pub(crate) mod art;
 pub(crate) mod audit;
 pub(crate) mod bar;

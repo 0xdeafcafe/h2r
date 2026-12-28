@@ -51,8 +51,8 @@ impl Lens {
 
     pub fn label(self) -> &'static str {
         match self {
-            Self::Rules => "Rules",
-            Self::Presets => "Presets",
+            Self::Rules => "Script",
+            Self::Presets => "Match",
             Self::MapSetup => "Map setup",
         }
     }

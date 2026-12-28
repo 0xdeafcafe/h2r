@@ -1,8 +1,6 @@
-//! The Presets lens (docs/apps/studio/game-setup.md, "Presets lens"): the
-//! file's presets in a list at the left, and the one picked as a form, a
-//! section a page of the game's own editor and one for the script's
-//! options. A value the preset sets has the mark of a change, with what the
-//! game type has after it.
+//! The Match tab's side panes. The presets above the test levels pick
+//! which values the inspector edits. Each section comes from the game's
+//! own editor or the options the script declares.
 
 mod lines;
 
@@ -22,14 +20,14 @@ use crate::theme;
 #[cfg(feature = "native")]
 use crate::ui::file_dialog::FileDialog;
 use crate::ui::kit::bar;
-use crate::ui::kit::button::{Button, Tool, check};
+use crate::ui::kit::button::{Button, Tool, tick};
+use crate::ui::kit::card::{self, Card};
 use crate::ui::kit::feedback::{self, Level};
-use crate::ui::kit::field::{Boxed, Change, Combo, Number};
+use crate::ui::kit::field::{Boxed, Change, Combo, Number, search};
 use crate::ui::kit::form::{self, Property};
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::menu::{self, MenuRow};
-use crate::ui::kit::rename::Draft;
-use crate::ui::kit::row::Row;
+use crate::ui::kit::rename::{self, Draft};
 use crate::ui::kit::tips::{Bound, Tip};
 use crate::ui::kit::tokens::{self as t, size, space};
 use crate::ui::kit::touch::{end_at, scroll, text};
@@ -40,6 +38,7 @@ use crate::web::start::Ask;
 
 const START: &str = "##preset-start-list";
 const FORM: &str = "presets-form";
+const FIX_SCRIPT: &str = "Fix the errors in Script first";
 /// Said while the form has no disc's settings.
 #[cfg(feature = "native")]
 const BUILT_IN: &str = "These are the settings built into ick. A disc has the game's own names and ranges.";
@@ -50,6 +49,8 @@ const NO_FILES: &str = "File pickers open in the window only";
 
 #[derive(Default)]
 pub(super) struct Presets {
+    find_preset: String,
+    find_option: String,
     /// The name or the line under it, while it is typed.
     held: Held,
     naming: Option<Draft<(String, String)>>,
@@ -73,7 +74,7 @@ pub(super) fn hint(app: &App) -> &'static str {
     if app.game_setup.presets.selected.is_none() {
         "A preset is a set of this game type's values with a name, which players pick"
     } else {
-        "Drag a number, or click it and type. The words after a changed value put the game type's own back"
+        "Drag a number, or click it and type. Press a filled square to restore the game type's value"
     }
 }
 
@@ -95,40 +96,16 @@ impl Presets {
 
     pub(super) fn tools(&mut self, cx: &mut Cx<'_, '_>) {
         let (ui, dialogs) = (cx.ui, cx.studio.dialogs);
-        let wrong = cx.app.presets_parsed().problem.is_some().then_some("The script does not build. Put it right in Rules first");
+        let wrong = cx.app.presets_parsed().problem.is_some().then_some(FIX_SCRIPT);
         let none = wrong.or(cx.app.game_setup.presets.selected.is_none().then_some("Pick a preset first"));
-        let full = (cx.app.presets_listed().len() >= MAX_PRESETS).then(|| format!("A game type holds at most {MAX_PRESETS} presets"));
+        let full = (cx.app.presets_parsed().presets.len() >= MAX_PRESETS).then(|| format!("A game type holds at most {MAX_PRESETS} presets"));
         let no_more = wrong.or(full.as_deref());
-        if Tool::new("preset-new", Icon::New, "New preset", "Adds one with the game type's own values").off(no_more).show(ui) {
-            edit(cx, PresetEdit::New);
-        }
-        bar::next(ui);
         let start = Tool::new("preset-start", Icon::Add, "Start from", "Adds a copy of a preset, or one from a game variant file");
         if start.more().off(no_more).show(ui) {
             menu::open_below(ui, START, false);
         }
         start_list(cx);
         bar::gap(ui);
-        if Tool::new("preset-duplicate", Icon::Duplicate, "Duplicate", "Adds a copy of the preset").off(none.or(no_more)).show(ui) {
-            edit(cx, PresetEdit::Duplicate);
-        }
-        bar::next(ui);
-        let delete = Tool::new("preset-delete", Icon::Delete, "Delete", "Takes the preset out of the file. Undo brings it back");
-        if delete.key(Bound::Focused("Delete")).off(none).show(ui) {
-            edit(cx, PresetEdit::Delete);
-        }
-        bar::gap(ui);
-        #[cfg(feature = "native")]
-        let no_level = (!cx.app.session.is_open()).then_some("Open a level first: the game plays it there");
-        #[cfg(not(feature = "native"))]
-        let no_game = cx.app.in_game_off(crate::app::Doc::Rules);
-        #[cfg(not(feature = "native"))]
-        let no_level = no_game.as_deref();
-        let play = Tool::new("preset-playtest", Icon::Play, "Play it", "Starts the game on the level that is open, with this preset");
-        if play.off(none.or(no_level)).show(ui) {
-            edit(cx, PresetEdit::Playtest);
-        }
-        bar::next(ui);
         let export = Tool::new("preset-export", Icon::Upload, "Export", "Writes it to a .h2variant file, for a playlist or Live");
         if export.off(none.or((!dialogs).then_some(NO_FILES))).show(ui) {
             export_to_file(cx);
@@ -141,47 +118,110 @@ impl Presets {
         }
     }
 
-    /// The pane at the left: the file's presets.
-    pub(super) fn list(&mut self, cx: &mut Cx<'_, '_>) {
+    fn list_tools(&mut self, cx: &mut Cx<'_, '_>, wrong: Option<&str>, count: usize) {
         let ui = cx.ui;
-        let listed = cx.app.presets_listed();
-        let selected = cx.app.game_setup.presets.selected.clone();
-        let mut asked = None;
-        scroll(ui, "##presets", cx.room, || {
-            if listed.is_empty() {
-                words_in(ui, "None yet.");
+        let w = cx.room[0];
+        let none = wrong.or(cx.app.game_setup.presets.selected.is_none().then_some("Pick a preset first"));
+        let full = (count >= MAX_PRESETS).then(|| format!("A game type holds at most {MAX_PRESETS} presets"));
+        let find_w = (w - 3.0 * size::TOOL - space::EDGE).max((w * 0.45).floor());
+        bar::pane_bar(ui, "preset-tools", w, find_w, |end, width| match end {
+            bar::End::Left => {
+                let new = Tool::new("preset-new", Icon::Add, "New preset", "Starts with the game type's own values");
+                if new.off(wrong.or(full.as_deref())).show(ui) {
+                    self.find_preset.clear();
+                    edit(cx, PresetEdit::New);
+                }
+                bar::next(ui);
+                let copy = Tool::new("preset-duplicate", Icon::Duplicate, "Duplicate", "Adds a copy of the preset");
+                if copy.off(none.or(full.as_deref())).show(ui) {
+                    edit(cx, PresetEdit::Duplicate);
+                }
+                bar::next(ui);
+                let delete = Tool::new("preset-delete", Icon::Delete, "Delete", "Removes the preset. Undo brings it back");
+                if delete.key(Bound::Focused("Delete")).off(none).show(ui) {
+                    edit(cx, PresetEdit::Delete);
+                }
             }
+            bar::End::Right => {
+                let tip = Tip::new("Find a preset", "Searches names, descriptions and settings");
+                bar::centred(ui, size::SEARCH, || search(ui, "preset-find", tip, "Find a preset", &mut self.find_preset, width));
+            }
+        });
+    }
+
+    /// The top of the left pane. Leave the rest to the level list.
+    pub(super) fn list(&mut self, cx: &mut Cx<'_, '_>) {
+        use variants::record::GameType;
+        let ui = cx.ui;
+        let [w, h] = cx.room;
+        let parsed = cx.app.presets_parsed();
+        let wrong = parsed.problem.is_some().then_some(FIX_SCRIPT);
+        let listed = parsed.presets.clone();
+        self.list_tools(cx, wrong, listed.len());
+        let selected = cx.app.game_setup.presets.selected.clone();
+        let icon = match cx.app.game_setup.presets.editor().and_then(|e| e.current()).map(|v| v.game_type()) {
+            Some(GameType::Ctf | GameType::Territories) => Icon::Flag,
+            Some(GameType::Slayer | GameType::Oddball) => Icon::Skull,
+            Some(GameType::King | GameType::Assault) => Icon::Target,
+            _ => Icon::Rules,
+        };
+        let why = cx.app.match_play_off();
+        let no_level = why.as_deref();
+        let query = self.find_preset.trim().to_lowercase();
+        scroll(ui, "##presets", [w, (h - size::PANE_TOOLS).max(1.0)], || {
+            if listed.is_empty() {
+                return words_in(ui, wrong.unwrap_or("No presets yet."));
+            }
+            let mut found = false;
             for (n, p) in listed.iter().enumerate() {
+                let count = self.counts.as_ref().and_then(|c| c.get(n)).copied();
+                let changes = presets::preset_summary(p);
+                let about = p.about.as_deref().filter(|s| !s.is_empty());
+                let note = count.map_or_else(|| presets::values_text(p.len()), Count::words);
+                let description = about.unwrap_or(if changes.is_empty() { &note } else { &changes });
+                if !query.is_empty() && ![p.name.as_str(), description, changes.as_str()].iter().any(|s| s.to_lowercase().contains(&query)) {
+                    continue;
+                }
+                found = true;
                 if let Some(draft) = self.naming.as_mut().filter(|draft| draft.of.1 == p.name && draft.of.0 == cx.app.rules.display_name()) {
-                    if draft.row_checked(ui, "preset-row-name", size::ROW, |name| cx.app.rename_preset(&p.name, name)).is_some() {
+                    if draft.row_checked(ui, "preset-row-name", card::CHOICE, |name| cx.app.rename_preset(&p.name, name)).is_some() {
                         self.naming = None;
                     }
                     continue;
                 }
-                let count = self.counts.as_ref().and_then(|c| c.get(n)).copied();
-                let note = count.map_or_else(|| p.values_text(), Count::words);
-                let does: Vec<String> = [p.about.clone(), count.and_then(Count::rest)].into_iter().flatten().collect();
-                let does = if does.is_empty() { "Shows its values".to_owned() } else { does.join("\n") };
+                let rest = count.and_then(Count::rest);
+                let details = [about, Some(changes.as_str()), Some(note.as_str()), rest.as_deref()].into_iter()
+                    .flatten().filter(|s| !s.is_empty()).collect::<Vec<_>>().join("\n");
                 let on = selected.as_ref() == Some(&p.name);
                 let id = format!("preset-{}", p.name);
-                let hit = Row::new(&id, &p.name).list().icon(Icon::Settings).note(&note).does(&does).selected(on, cx.focused).show(ui);
-                let mut rename = hit.rename;
-                if let Some(_menu) = menu::context(ui, &id, &hit.at) {
+                let tip = Tip::new(&p.name, "Shows this preset's options").note(&details).key(Bound::Focused("Return"));
+                let card = Card { id: &id, tip, note: description, picture: None, icon, selected: on, off: None };
+                let hit = card.choice(ui, ui.content_region_avail()[0]);
+                let mut rename = rename::requested(ui, &hit);
+                let mut play = no_level.is_none() && hit.key(ui, Key::F7) && ui.is_key_pressed_with_repeat(Key::F7, false);
+                if let Some(_menu) = menu::context(ui, &id, &hit) {
                     rename |= MenuRow::new("preset-row-rename", "Rename").does("Changes the name players pick").key(Bound::Own("F2")).show(ui);
+                    play |= MenuRow::new("preset-playtest", "Play this preset").icon(Icon::Play)
+                        .does("Starts the game on the open level with this preset").key(Bound::Panel("Play this preset")).off(no_level).show(ui);
                 }
                 if rename {
                     self.naming = Some(Draft::new((cx.app.rules.display_name(), p.name.clone()), &p.name));
                     crate::perf::keep_drawing("preset rename");
-                } else if on && hit.at.key(ui, Key::Delete) {
-                    asked = Some(PresetEdit::Delete);
-                } else if (hit.clicked || hit.opened) && !on {
-                    asked = Some(PresetEdit::Select(p.name.clone()));
+                } else if on && hit.key(ui, Key::Delete) {
+                    edit(cx, PresetEdit::Delete);
+                } else if hit.clicked || play {
+                    if !on {
+                        edit(cx, PresetEdit::Select(p.name.clone()));
+                    }
+                    if play {
+                        edit(cx, PresetEdit::Playtest);
+                    }
                 }
             }
+            if !found {
+                words_in(ui, "No presets match this search.");
+            }
         });
-        if let Some(asked) = asked {
-            edit(cx, asked);
-        }
     }
 
     pub(super) fn draw(&mut self, cx: &mut Cx<'_, '_>) {
@@ -200,10 +240,19 @@ impl Presets {
         let sections = lines::sections(cx.app, &p);
         let at = cx.app.presets_parsed().presets.iter().position(|q| q.name == p.name);
         let count = at.and_then(|n| self.counts.as_ref()?.get(n).copied()).unwrap_or_default();
+        let tip = Tip::new("Search options", "Looks in section names, options and their descriptions");
+        if search(ui, "preset-option-find", tip, "Search options", &mut self.find_option, cx.room[0]) {
+            form::to_top(FORM);
+            self.folds.retain(|id, _| !id.ends_with("-search"));
+        }
+        let query = self.find_option.trim().to_lowercase();
         form::form(ui, FORM, || {
-            self.head(cx, &p);
+            if query.is_empty() {
+                self.head(cx, &p);
+            }
             if let Some(why) = cx.app.game_setup.presets.refused.clone() {
-                return says(ui, Level::Error, &format!("These values don't make a game variant: {why}"));
+                let tip = Tip::new("Cannot use these values", "Check the preset in Script").note(&why);
+                return feedback::state(ui, "preset-refused", Some(Level::Error), &tip);
             }
             match cx.app.game_setup.presets.note {
                 Some(note) if note == editor_core::variant_sources::NO_DISC => {
@@ -229,13 +278,17 @@ impl Presets {
                 }
                 return;
             }
+            let mut found = false;
             for (n, section) in sections.iter().enumerate() {
-                self.section(cx, section, n == 0);
+                found |= self.section(cx, section, n < 4, &query);
+            }
+            if !found && !query.is_empty() {
+                words_in(ui, "No options match this search.");
             }
         });
     }
 
-    /// Its name, what players read under it, and what it changes in a line.
+    /// Its name and what players read under it.
     fn head(&mut self, cx: &mut Cx<'_, '_>, p: &Preset) {
         let ui = cx.ui;
         let about = p.about.clone().unwrap_or_default();
@@ -244,7 +297,7 @@ impl Presets {
         if self.name_field.as_ref().is_none_or(|draft| draft.of != key) {
             self.name_field = Some(Draft::new(key, &p.name).unfocused());
         }
-        Property { id: "preset-name", tip: named, fixed: true, ..Property::default() }.form(ui, |w, _| {
+        Property { id: "preset-name", tip: named, fixed: true, ..Property::default() }.show(ui, |w, _| {
             let draft = self.name_field.as_mut().expect("preset name is visible");
             let field = Boxed { tip: named, width: w, ..Boxed::default() };
             if draft.boxed_checked(ui, "##preset-name", field, "A name", |name| cx.app.rename_preset(&p.name, name)).is_some() {
@@ -255,28 +308,36 @@ impl Presets {
         });
         let said = Tip::new("Description", "The line players read under its name").note(&about);
         let mut to = None;
-        Property { id: "preset-about", tip: said, fixed: true, ..Property::default() }.form(ui, |w, _| {
+        Property { id: "preset-about", tip: said, fixed: true, ..Property::default() }.show(ui, |w, _| {
             to = self.held.show(ui, "preset-about", &Boxed { tip: said, width: w, ..Boxed::default() }, "None", &about);
         });
         if let Some(words) = to {
             edit(cx, PresetEdit::About(words));
         }
-        let changes = presets::preset_summary(p);
-        words_in(ui, if changes.is_empty() { "It changes nothing: every value is the game type's own." } else { &changes });
     }
 
-    fn section(&mut self, cx: &mut Cx<'_, '_>, section: &Section, first: bool) {
+    fn section(&mut self, cx: &mut Cx<'_, '_>, section: &Section, expanded: bool, query: &str) -> bool {
         let ui = cx.ui;
-        let lines: Vec<&Line> = section.lines.iter().filter(|l| !self.changed || l.set).collect();
+        let entire = query.is_empty() || section.name.to_lowercase().contains(query);
+        let lines: Vec<&Line> = section.lines.iter()
+            .filter(|l| !self.changed || l.set)
+            .filter(|l| entire || l.name.to_lowercase().contains(query) || l.help.to_lowercase().contains(query))
+            .collect();
         if lines.is_empty() {
-            return;
+            return false;
         }
         let sets = lines.iter().filter(|l| l.set).count();
-        // Those of Only what it changes are folded on their own.
-        let key = if self.changed { format!("{}-changed", section.id) } else { section.id.clone() };
-        let was = self.folds.get(&key).copied().unwrap_or(first || sets > 0);
+        // Looking for a value must not fold the sections left open before the search.
+        let mut key = section.id.clone();
+        if self.changed {
+            key.push_str("-changed");
+        }
+        if !query.is_empty() {
+            key.push_str("-search");
+        }
+        let was = self.folds.get(&key).copied().unwrap_or(expanded || sets > 0 || !query.is_empty());
         let mut open = was;
-        let note = if sets == 0 || self.changed { lines.len().to_string() } else { format!("{}, {sets} changed", lines.len()) };
+        let note = if open || sets == 0 { String::new() } else { format!("{sets} changed") };
         form::section(ui, &section.id, &section.name, &note, &mut open, || {
             for line in &lines {
                 if let Some(to) = row(ui, line) {
@@ -287,6 +348,7 @@ impl Presets {
         if open != was {
             self.folds.insert(key, open);
         }
+        true
     }
 }
 
@@ -298,10 +360,10 @@ fn row(ui: &Ui, line: &Line) -> Option<i32> {
     let was = line.own.map(|own| line.words(own)).unwrap_or_default();
     let words = line.words(line.value);
     let mut to = None;
-    let hit = Property { id: &line.id, tip, change, was: &was, value: &words, ..Property::default() }.form(ui, |w, _| match &line.control {
+    let hit = Property { id: &line.id, tip, change, was: &was, value: &words, ..Property::default() }.show(ui, |w, _| match &line.control {
         Control::Switch(off, on) => {
             let mut now = line.value == *on;
-            if check(ui, &line.id, &Tip { name: &words, ..tip }, &mut now, changed, None) {
+            if tick(ui, &line.id, &tip.key(Bound::Focused("Space")), &mut now, None) {
                 to = Some(if now { *on } else { *off });
             }
         }
@@ -310,9 +372,24 @@ fn row(ui: &Ui, line: &Line) -> Option<i32> {
             let on = names.iter().position(|(v, _)| *v == line.value).unwrap_or(names.len());
             to = Combo::new(&line.id, tip, &words, w).change(change).choose(ui, &options, on).map(|n| names[n].0);
         }
-        Control::Number(_) => {
+        Control::Number(_) if line.minutes() => {
+            let mut minutes = line.value as f32 / 60.0;
+            let number = Number::new(&line.id, tip, w).step(0.1, 2).unit("min").change(change);
+            if number.show(ui, &mut minutes) {
+                to = Some(line.held(minutes * 60.0));
+            }
+        }
+        Control::Number(bounds) => {
             let mut now = line.value as f32;
-            if Number::new(&line.id, tip, w).step(0.2, 0).unit(&line.meaning).change(change).show(ui, &mut now) {
+            let mut number = Number::new(&line.id, tip, w).step(0.2, 0).unit(&line.meaning).change(change);
+            // Fit a range to the field only if one point of drag still moves at most one step.
+            if let Some((lo, hi)) = bounds.filter(|(lo, hi)| hi > lo && hi.saturating_sub(*lo) <= w as i32) {
+                number = number.ends([lo as f32, hi as f32]);
+            }
+            if let Some(own) = line.own {
+                number = number.usual(own as f32);
+            }
+            if number.show(ui, &mut now) {
                 to = Some(line.held(now));
             }
         }
@@ -380,11 +457,12 @@ fn script_error(cx: &mut Cx<'_, '_>, message: &str, at: Option<(u32, u32)>) {
     let [x, y] = ui.cursor_screen_pos();
     let half = (cx.room[1] * 0.5).max(120.0);
     let (words, go) = match at {
-        Some((line, _)) => (format!("Line {line}: {message}"), format!("Go to line {line}")),
-        None => (message.to_owned(), "Show the script".to_owned()),
+        Some((line, _)) => (format!("Check line {line} in Script"), format!("Go to line {line}")),
+        None => ("Check the game type script".to_owned(), "Show the script".to_owned()),
     };
     let hint = "The presets can't be read until the script builds";
-    let pressed = feedback::empty(ui, "presets-error", Icon::Error, &words, hint, Some((&go, "Shows it in Rules")), [cx.room[0], half]);
+    let why = format!("Shows the problem in Script. {message}");
+    let pressed = feedback::empty(ui, "presets-error", Icon::Error, &words, hint, Some((&go, &why)), [cx.room[0], half]);
     if let Some((line, col)) = at {
         let _mono = crate::ui::kit::words::push_code(ui);
         // A letter of the code font is as wide as any other.

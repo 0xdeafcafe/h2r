@@ -118,6 +118,7 @@ pub mod game_setup {
     pub mod steps;
     pub mod variant_doc;
     pub use super::campaign_levels::LevelsFrom;
+    pub(crate) use super::campaign_levels::MatchView;
     pub use super::map_setup::Saved;
     pub use super::rules_edit::Resolve;
     pub use super::script_page::{GameSetup, SetupAction};

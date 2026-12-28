@@ -26,6 +26,7 @@ pub mod variant_doc;
 
 pub use super::rules_edit::Resolve;
 pub use campaign_levels::LevelsFrom;
+pub(crate) use campaign_levels::MatchView;
 pub use map_mode::{Check, MapMode, OpenLevel, mode_blocker};
 pub use one_open::{Replace, SaveAs};
 

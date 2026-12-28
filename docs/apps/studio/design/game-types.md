@@ -6,7 +6,7 @@ Code: `crates/apps/studio/src/ui/screens/game_type/mod.rs` (`GameType`), `crates
 Switch: none.
 
 ```text
- New Open | Names Back | Format Rename | Export Open in | Reload Run          [Rules|Presets|Map setup]
+ New Open | Names Back | Format Rename | Export Open in | Reload Run          [Match|Script|Map setup]
 +----------------------------------------------------------------+  +-------------------------------+
 |  1  rules "Slayer" 1       Check · Run in game                 |  | Options | Check               |
 |  2  type slayer                                                |  | v Options                   3 |
@@ -28,9 +28,11 @@ Switch: none.
 ```
 
 A game type is one `.rules` file. It opens here from **Game > Game types**, from
-a package and from **Open**. **Presets** and **Map setup** are the page's other
-two lenses, drawn by the older panels
-([game-setup.md](../game-setup.md#game-type-page)). They have no panes.
+a package and from **Open**. **Match** and **Script** share the open file and Save. The API and saved
+workspaces call them `presets` and `rules`. Match puts the preset list and
+test levels on the left, the picked preset's options on the right, and
+the level and starting light between them. **Map setup** keeps the level's
+own settings separate ([game-setup.md](../game-setup.md#game-type-page)).
 
 ## The bar
 

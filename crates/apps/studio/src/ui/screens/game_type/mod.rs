@@ -4,7 +4,10 @@
 //! says of it along the foot. Its presets and what it needs of the map are
 //! the other two lenses of the page.
 
+mod arena;
 mod check;
+mod clock;
+mod levels;
 mod files;
 mod game;
 mod map;
@@ -39,10 +42,11 @@ use crate::ui::kit::{bar, menu, tabs};
 use crate::ui::screens::world::mode::Setup;
 use crate::ui::shell::{Bars, Cell, Cx, Pane, Place, Screen, Status};
 
-/// The page's lenses, in the order of [`Lens::ALL`].
+/// The match comes first. The saved lens names remain stable.
+const VIEWS: [Lens; 3] = [Lens::Presets, Lens::Rules, Lens::MapSetup];
 const LENSES: [(&str, &str); 3] = [
-    ("Rules", "The script: what the game type does"),
-    ("Presets", "The ways to play it that the lobby offers"),
+    ("Match", "Set up a preset and try it on a level"),
+    ("Script", "Edit the rules of this game type"),
     ("Map setup", "What a map has for it. Saved with the map"),
 ];
 const EXPORT: &str = "##rules-export-list";
@@ -57,6 +61,8 @@ pub(in crate::ui) struct GameType {
     check: check::Side,
     scenarios: scenarios::Side,
     presets: presets::Presets,
+    levels: levels::Levels,
+    arena: arena::Arena,
     map: Setup,
     /// Where Save writes, as the last frame worked it out.
     saves: String,
@@ -234,7 +240,7 @@ impl Screen for GameType {
             Lens::Rules => self.script(cx),
             Lens::Presets => {
                 self.presets.turn(cx.ui, cx.app);
-                self.presets.draw(cx);
+                clock::draw(cx, &mut self.arena);
             }
             Lens::MapSetup => map::draw(cx, &mut self.map),
         }
@@ -242,7 +248,10 @@ impl Screen for GameType {
 
     fn panes(&self, app: &App) -> Vec<Pane> {
         if lens(app) == Lens::Presets {
-            return vec![Pane::new("presets", "Presets", Icon::List, Place::Left)];
+            return vec![
+                Pane::new("presets", "Presets", Icon::List, Place::Left),
+                Pane::new("options", "Options", Icon::Settings, Place::Right),
+            ];
         }
         if !scripting(app) {
             return Vec::new();
@@ -280,7 +289,19 @@ impl Screen for GameType {
 
     fn pane(&mut self, id: &str, cx: &mut Cx<'_, '_>) {
         if id == "presets" {
-            return self.presets.list(cx);
+            let room = cx.room;
+            let [x, y] = cx.ui.cursor_screen_pos();
+            let split = (room[1] * 0.53).floor();
+            cx.room[1] = split;
+            self.presets.list(cx);
+            cx.ui.set_cursor_screen_pos([x, y + split]);
+            cx.room[1] = room[1] - split;
+            self.levels.draw(cx);
+            cx.room = room;
+            return;
+        }
+        if id == "options" && lens(cx.app) == Lens::Presets {
+            return self.presets.draw(cx);
         }
         self.keys(cx);
         match id {
@@ -300,15 +321,26 @@ impl Screen for GameType {
     fn tools(&mut self, cx: &mut Cx<'_, '_>) {
         let ui = cx.ui;
         let on = lens(cx.app);
-        bar::ends(ui, cx.room[0], tabs::switch_width(ui, &LENSES) + space::ICON, |end| match end {
+        let placement = on == Lens::MapSetup || cx.app.game_type_info().map_mode.is_some() || !cx.app.session.is_open();
+        let lenses = &LENSES[..if placement { 3 } else { 2 }];
+        bar::ends(ui, cx.room[0], tabs::switch_width(ui, lenses) + space::ICON, |end| match end {
             bar::End::Left if scripting(cx.app) => self.verbs(cx),
-            bar::End::Left if on == Lens::Presets => self.presets.tools(cx),
+            bar::End::Left if on == Lens::Presets => {
+                self.presets.tools(cx);
+                if !placement {
+                    bar::gap(ui);
+                    let off = cx.app.match_forge_off();
+                    if Tool::new("match-forge", Icon::Level, "Edit in Forge", "Edit the open level's spawns and objectives").off(off).show(ui) {
+                        map::open_forge(cx);
+                    }
+                }
+            }
             bar::End::Left if on == Lens::MapSetup => map::tools(cx),
             bar::End::Left => {}
             bar::End::Right => {
-                let at = Lens::ALL.iter().position(|l| *l == on).unwrap_or(0);
-                if let Some(n) = tabs::switch(ui, "game-type-lens", &LENSES, at) {
-                    cx.actions.push(Action::GameSetup(SetupAction::Lens(Lens::ALL[n])));
+                let at = VIEWS.iter().position(|l| *l == on).unwrap_or(0);
+                if let Some(n) = tabs::switch(ui, "game-type-lens", lenses, at) {
+                    cx.actions.push(Action::GameSetup(SetupAction::Lens(VIEWS[n])));
                 }
             }
         });

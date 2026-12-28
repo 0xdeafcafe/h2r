@@ -32,7 +32,7 @@ fn a_script_opens_with_its_options_and_its_problems_beside_it() {
     let mut h = Headless::new([1440.0, 900.0], 1.0).unwrap();
     frames(&mut h, &mut app, 4);
     assert!(app.rules.drawn.is_some(), "the text is drawn");
-    for part in ["tools-game-type>##rules-new", "tools-game-type>##rules-reload", "tools-game-type>###game-type-lens-1"] {
+    for part in ["tools-game-type>##rules-new", "tools-game-type>##rules-reload", "tools-game-type>###game-type-lens-0"] {
         assert!(h.scene.find(part).is_ok(), "{part}");
     }
     assert!(h.scene.items.iter().any(|i| i.label.contains("rules-option-kill_points")), "Slayer declares it");
@@ -44,11 +44,11 @@ fn the_lenses_change_what_is_in_front_and_take_the_scripts_panes_away() {
     let mut app = opened("Slayer");
     let mut h = Headless::new([1440.0, 900.0], 1.0).unwrap();
     frames(&mut h, &mut app, 4);
-    click(&mut h, &mut app, "tools-game-type>###game-type-lens-1");
-    assert_eq!(lens(&app), Lens::Presets);
-    assert_eq!(GameType::default().panes(&app).iter().map(|p| p.id).collect::<Vec<_>>(), ["presets"]);
-    assert!(h.scene.find("tools-game-type>##rules-new").is_err());
     click(&mut h, &mut app, "tools-game-type>###game-type-lens-0");
+    assert_eq!(lens(&app), Lens::Presets);
+    assert_eq!(GameType::default().panes(&app).iter().map(|p| p.id).collect::<Vec<_>>(), ["presets", "options"]);
+    assert!(h.scene.find("tools-game-type>##rules-new").is_err());
+    click(&mut h, &mut app, "tools-game-type>###game-type-lens-1");
     assert_eq!(lens(&app), Lens::Rules);
     assert!(h.scene.find("tools-game-type>##rules-new").is_ok());
 }
@@ -147,4 +147,24 @@ fn the_menus_keys_are_the_scripts_while_it_is_typed_in() {
     h.pick_menu_item(&app, "maps", true);
     frames(&mut h, &mut app, 1);
     assert!(app.dialog_open("scenarios"), "a search box is no script");
+}
+
+#[test]
+fn the_match_clock_writes_the_script_and_undo_restores_the_level_light() {
+    let _one = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
+    let mut app = opened("Slayer");
+    let before = app.rules.text.clone();
+    let mut h = Headless::new([1440.0, 900.0], 1.0).unwrap();
+    frames(&mut h, &mut app, 4);
+    click(&mut h, &mut app, "tools-game-type>###game-type-lens-0");
+    click(&mut h, &mut app, "screen-game-type>##match-hour");
+    assert!(app.rules.form_read().light.iter().any(|l| l.name == "time_of_day" && l.value == Some(12)));
+    assert!(h.scene.items.iter().any(|i| i.label.contains("match-default")));
+    click(&mut h, &mut app, "screen-game-type>###match-moves");
+    assert!(app.rules.text.contains("day_night = true"));
+    assert!(app.presets_step(true));
+    assert!(app.presets_step(true));
+    frames(&mut h, &mut app, 3);
+    assert_eq!(before, app.rules.text);
+    assert!(h.scene.find("screen-game-type>##match-hour").is_ok());
 }
