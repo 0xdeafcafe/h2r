@@ -84,6 +84,7 @@ pub(crate) enum ShotSize {
     Standard,
     Shelf,
     Object,
+    SkyPicker,
 }
 
 impl ShotSize {
@@ -92,6 +93,7 @@ impl ShotSize {
             Self::Standard => (width * 9.0 / 16.0).round(),
             Self::Shelf => 84.0,
             Self::Object => size::OBJECT_PICTURE[1],
+            Self::SkyPicker => size::SKY_PICKER_PICTURE.min(width * 9.0 / 12.0),
         }
     }
 }

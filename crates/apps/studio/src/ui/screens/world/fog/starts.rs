@@ -6,6 +6,7 @@ use crate::app::map_pack::Picture;
 use crate::ui::kit::card::Card;
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::tips::Tip;
+use crate::ui::kit::tokens::size;
 use crate::ui::screens::world::swatch;
 use crate::ui::shell::Cx;
 
@@ -70,7 +71,7 @@ impl Starts {
                 off,
             })
             .collect();
-        swatch::cards_over(cx.ui, &cards).map(|n| Some(fogs::NAMES[n?]))
+        swatch::picture_cards(cx.ui, &cards, size::FOG_PRESET).map(|n| Some(fogs::NAMES[n?]))
     }
 }
 

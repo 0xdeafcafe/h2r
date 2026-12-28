@@ -8,6 +8,7 @@ use crate::ui::kit::card::Card;
 use crate::ui::kit::tile;
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::tips::Tip;
+use crate::ui::kit::tokens::size;
 use crate::ui::screens::world::swatch;
 use crate::ui::shell::Cx;
 
@@ -54,7 +55,7 @@ impl Skies {
     }
 
     pub(super) fn draw_compact(&mut self, cx: &mut Cx<'_, '_>, now: Option<&Sky>) -> Option<&'static str> {
-        let (mut first, rest) = card_groups(&self.all, now);
+        let (mut first, rest) = card_groups(&self.all, now, if now.is_some() { 4 } else { 3 });
         if self.more_open {
             first.extend(rest);
         }
@@ -81,7 +82,8 @@ impl Skies {
                 tile::Thumb::new(id, words, tip)
             }).collect();
             let selected = indices.iter().position(|&i| now == Some(&self.all[i].1));
-            let hit = swatch::presets(cx.ui, &tiles, selected, tile::LAYER, Icon::Sky, |i| shown[i].2);
+            let picture = if now.is_some() { size::SKY_HOUR_PICTURE } else { size::SKY_PICTURE };
+            let hit = swatch::presets(cx.ui, &tiles, selected, picture, Icon::Sky, |i| shown[i].2);
             return hit.map(|n| self.all[indices[n]].0);
         }
         let cards: Vec<Card<'_>> = shown
@@ -101,8 +103,8 @@ impl Skies {
     }
 }
 
-fn card_groups(all: &[(&str, Sky)], now: Option<&Sky>) -> (Vec<usize>, Vec<usize>) {
-    let mut first: Vec<_> = (0..all.len().min(3)).collect();
+fn card_groups(all: &[(&str, Sky)], now: Option<&Sky>, count: usize) -> (Vec<usize>, Vec<usize>) {
+    let mut first: Vec<_> = (0..all.len().min(count)).collect();
     if let Some(i) = all.iter().position(|(_, sky)| Some(sky) == now)
         && !first.contains(&i)
         && let Some(last) = first.last_mut()
@@ -135,7 +137,7 @@ mod tests {
     fn sky_cards_keep_the_active_preset_in_the_first_row() {
         let skies = Skies::default();
         let last = skies.all.len() - 1;
-        let (first, rest) = card_groups(&skies.all, Some(&skies.all[last].1));
+        let (first, rest) = card_groups(&skies.all, Some(&skies.all[last].1), 3);
         assert_eq!(first, [0, 1, last]);
         assert_eq!(first.len() + rest.len(), skies.all.len());
         assert!(!rest.contains(&last));

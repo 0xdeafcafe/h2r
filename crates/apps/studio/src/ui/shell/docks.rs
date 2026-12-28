@@ -130,7 +130,7 @@ impl Go {
 /// starts there asks for.
 fn usual(items: &[Item], groups: &[Group], place: Place) -> f32 {
     let group = groups.iter().find(|g| g.place == place);
-    if let Some(front) = group.map(|g| &items[g.front()]).filter(|i| i.fixed()) {
+    if let Some(front) = group.map(|g| &items[g.front()]).filter(|i| i.fixed() || i.pane.use_size_when_front) {
         return front.pane.size;
     }
     let first = group.and_then(|g| g.here.iter().map(|&i| &items[i].pane).find(|p| p.place == place));

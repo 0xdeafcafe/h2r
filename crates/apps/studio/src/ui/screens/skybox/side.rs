@@ -82,7 +82,7 @@ struct Sizing {
 }
 
 pub(super) struct Side {
-    whole: Sky,
+    pub(super) whole: Sky,
     list: List,
     folded: BTreeSet<&'static str>,
     details: bool,

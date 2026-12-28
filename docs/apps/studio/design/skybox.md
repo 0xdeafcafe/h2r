@@ -250,7 +250,10 @@ angles or the wind arrow to set direction and speed. Arrows adjust the
 focused control. The controls use the same sky document as World.
 
 The pieces have a compact timeline under their shelf. Its title or the
-**The day** tab opens the expanded timeline with the ground light samples.
+**The day** tab opens the taller timeline with the ground light samples.
+Picking the sun opens this view and puts Clouds and Fog under the backdrop
+controls at the left. The inspector heading follows the picked sky part while
+the pane keeps its **Picked** tab.
 **The day** is the kit's [timeline](../component-kit.md#the-timeline)
 over 24 hours. Its first track is the horizon's colour, the next are what is in
 the sky, nearest first, and then what else has keys. A track is painted in the
