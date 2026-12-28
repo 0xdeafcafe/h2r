@@ -771,7 +771,7 @@ fn palette(
     action(w, PAINT, "###paint-palette")?;
     // The full palette list has a search.
     w.input(Step::Type(palette.title().into()))?;
-    w.click(&format!("###paint-palette-{n}"))?;
+    w.click(&format!("###menu-paint-palette-{n}"))?;
     let filter = Filter { within: Within::One(palette), ..Filter::default() };
     let catalogue = w.app.palettes.known().context("no disc catalogue")?;
     let id = catalogue
@@ -799,8 +799,10 @@ fn paint_rocks_and_plants() -> Result<()> {
         new_ground(&mut w);
         w.step("things-brush", |w| {
             ground_view(w, WorldTool::Paint)?;
-            w.click("###paint-side-1")?;
-            ensure!(w.app.paints_things(), "Things tab did not take the brush");
+            if !w.app.paints_things() {
+                w.click("tools-world>##paint-other-brush")?;
+            }
+            ensure!(w.app.paints_things(), "Paint things did not take the brush");
             Ok(())
         });
         let baseline = w.last.clone();
