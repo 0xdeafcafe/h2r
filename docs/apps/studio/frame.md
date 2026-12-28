@@ -819,6 +819,8 @@ pane of the World.
 |---|---|
 | Search | Every word must match the name, the tag's path, the type or `#index`. The groups that hold a match open and count "3 of 54". With nothing found it says so, with **Clear** |
 | Group | Its count and its eye. An empty one is grey, says "none" and has no triangle. Right click places a new one |
+| Ground | A level with a ground sheet has a row for it, with its size. A click takes the Ground tool. A level without one lists Ground under **Not used here** |
+| Structure | How many faces it has, counting what was put in and taken out since the level opened (`App::structure_faces`) |
 | Eye | Hides the kind in the picture (`LayerId::Placement`, the volume layers, the block-out layer). The game still has it. A hidden group is grey and keeps its eye |
 | Row | A click selects and leaves the camera; a double click goes to it. Cmd or Ctrl adds or takes away one, Shift takes the run. Right click: go to it, duplicate, place a copy, delete |
 | Fold | Placements of one tag with no name of their own are one row with their count (`outliner::folds`). A click selects them all |

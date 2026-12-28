@@ -526,12 +526,16 @@ fn an_operation_is_one_step_and_its_numbers_become_the_tools() {
     let e = api.call(&mut app, m::BSP_WHOLE_BUILD, json!({"op": "inset"})).unwrap_err();
     assert!(e.code == code::REFUSED && e.message.contains("pick faces"), "{}", e.message);
     all_faces(&mut api, &mut app);
+    let read = app.structure_faces();
     let s = call(&mut api, &mut app, m::BSP_WHOLE_BUILD, json!({"op": "inset", "thickness": 0.5}));
     assert!(s["faces"].as_u64().unwrap() > 2, "{s}");
+    let more = s["faces"].as_u64().unwrap() as usize - 2;
+    assert_eq!(app.structure_faces(), read + more, "the Level pane counts them as they are now");
     assert_eq!((s["collision"]["state"].clone(), s["trying"].clone()), (json!("in_step"), Value::Null));
     assert_eq!(app.bsp.build.inset, 0.5);
     call(&mut api, &mut app, m::BSP_MESH_UNDO, json!({}));
     assert_eq!(call(&mut api, &mut app, m::BSP_WHOLE_STATE, json!({}))["faces"], 2);
+    assert_eq!(app.structure_faces(), read);
 
     let r = api.call(&mut app, m::BSP_WHOLE_BUILD, json!({"op": "pull", "distance": 0}));
     assert_eq!(code_of(r), code::REFUSED, "a pull of nothing");

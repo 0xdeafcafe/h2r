@@ -321,6 +321,17 @@ impl Desk<'_> {
             .collect()
     }
 
+    /// How many faces the open level's structure has: as it was read, with
+    /// what was put in and taken out of its areas since.
+    pub(crate) fn structure_faces(&self) -> usize {
+        let g = &self.modeling.session;
+        let edited = g.open_targets().into_iter().filter(|t| t.kind == TargetKind::Cluster && !g.ops(*t).is_empty());
+        edited.fold(self.session.world().0.len(), |n, t| {
+            let faces = |mesh: Option<&Arc<Mesh>>| mesh.map_or(0, |m| m.face_count());
+            (n + faces(g.mesh(t))).saturating_sub(faces(g.original(t)))
+        })
+    }
+
     /// The whole BSP's meshes as they are now.
     pub(crate) fn whole_meshes(&self) -> Vec<(Target, Arc<Mesh>)> {
         self.whole_targets()
