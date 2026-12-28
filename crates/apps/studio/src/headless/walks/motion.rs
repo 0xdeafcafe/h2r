@@ -62,7 +62,7 @@ fn open_tag(w: &mut Walk<'_>, group: [u8; 4], path: &str) -> Result<TagId> {
     let is_tag_row = |label: &str| label.contains("###command-pane-") && label.to_ascii_lowercase().starts_with(&leaf);
     w.until("tag search result", |w| w.h.scene.items.iter().any(|item| is_tag_row(&item.label)))?;
     let label = w.h.scene.items.iter().find(|item| is_tag_row(&item.label)).context("tag row")?.label.clone();
-    w.input(Step::Click(label, Button::Double))?;
+    w.input(Step::Click(label, Button::Left))?;
     w.until("tag in front", |w| w.app.visible_doc() == Some(Doc::Tag(tag)))?;
     Ok(tag)
 }

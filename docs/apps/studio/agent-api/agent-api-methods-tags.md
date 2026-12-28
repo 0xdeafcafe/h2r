@@ -202,8 +202,8 @@ Notes on some:
   description, type words, choice and switch names), or `spread` when
   the words are split (the label for an empty query and in **Changed
   only**). `ranked` orders the hits by `on` (an exact label first),
-  the walk's order within a class; the command pane's field rows use
-  it. The walk covers every element of every list from `path` (a
+  the walk's order within a class. The [command pane](../command-pane.md)
+  ranks labels, paths and values across kinds. The walk covers every element of every list from `path` (a
   list element to search within; the root by default), to 12 lists
   below it and 5,000 list items, in the panel's order; reaching the
   budget sets `truncated` with the sentence in `why`. `changed` keeps

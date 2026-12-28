@@ -405,6 +405,17 @@ impl Headless {
         Ok(())
     }
 
+    /// Draw until the command worker's answer reaches the actual window.
+    #[cfg(test)]
+    fn command_frame(&mut self, app: &mut App, target: &str, visible: bool) -> Result<()> {
+        let start = std::time::Instant::now();
+        while self.scene.find(target).is_ok() != visible {
+            anyhow::ensure!(start.elapsed().as_secs() < 10, "command pane did not reach {target} (visible {visible})");
+            self.frames(app, 1)?;
+        }
+        self.frames(app, 2)
+    }
+
     fn aim(&mut self, target: &str) -> Result<()> {
         let (_, at) = self.scene.find(target)?;
         self.mouse = at;
@@ -1614,10 +1625,8 @@ mod tests {
             "##playlist-entries",
             "##playlist-about",
             "##playlist-live",
-            // The command pane's list, and the picked one's side of it.
+            // The command pane's list and the argument form.
             "##command-pane-list",
-            "##command-pane-well",
-            "##command-pane-facts",
             "##command-pane-fields",
             "##empty-card",
             "##browser-rows",
@@ -1977,7 +1986,7 @@ mod tests {
         assert!(field[0] > panel[0] && field[1] >= panel[1] && field[2] < panel[2]);
         h.step(&mut app, &Step::Type(">Redo".into())).unwrap();
         h.step(&mut app, &Step::Key(Key::Enter, 1)).unwrap();
-        h.frames(&mut app, 2).unwrap();
+        h.command_frame(&mut app, "win:###palette", false).unwrap();
         assert!(!app.can_redo());
         assert!(h.scene.find("win:###palette").is_err());
     }
@@ -1999,7 +2008,7 @@ mod tests {
         h.frames(&mut app, 2).unwrap();
         // Return on a method with arguments opens their form.
         h.step(&mut app, &Step::Key(Key::Enter, 1)).unwrap();
-        h.frames(&mut app, 3).unwrap();
+        h.command_frame(&mut app, "###command-pane-run", true).unwrap();
         let (form, _) = h.scene.find("win:###palette").unwrap();
         let (run, _) = h.scene.find("###command-pane-run").unwrap();
         let (back, _) = h.scene.find("###command-pane-back").unwrap();

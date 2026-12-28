@@ -1202,55 +1202,32 @@ belong to that level alone.
 
 ## Command pane
 
-⌘K (or ⌘P) opens one search over everything, from any screen.
-
-| Start with | Finds |
+| Control | Behaviour |
 |---|---|
-| nothing | everything, a few of each kind with a row for the rest, and recent places last |
-| `#` | tags |
-| `@` | objects in this level |
-| `:` | fields of the open tag |
-| `>` | commands, with their keys |
-| `/` | settings |
-| `?` | help: every key |
-| `=` | fields of the open tag, by their value alone |
+| Cmd/Ctrl+K or Cmd/Ctrl+P | Opens a focused search under the toolbar. Recent work comes first |
+| Search | The [command index](command-pane.md) ranks every kind in one list. Type a prefix to narrow it |
+| Up, Down | Move one row |
+| Page Up, Page Down | Move one screenful |
+| Home, End | Mark the first or last row |
+| Return or click | Open the row or run its command |
+| Right-click | Show applicable actions and their keys |
+| Cmd/Ctrl+Return or Cmd/Ctrl+click | Open a tag beside the front tab |
+| Alt+Return | Show the tag in the Library |
+| Tab | Search the tag's fields |
+| Cmd/Ctrl+U | List the tags that use it across levels |
+| Backspace in an empty field | Leave the tag and restore the previous search |
+| Shift+Cmd/Ctrl+C | Copy the path |
+| Cmd/Ctrl+Y | Play or stop a sound |
+| Escape or click outside | Close the results. Escape from an argument form returns to the list |
 
-`find::CommandPane` draws it from a list of `Found`, the best first: the group
-of the best comes first. What the keys do with the picked one is at its right,
-under its picture and facts, and only what it takes is there:
+`find::CommandPane` lays out only the visible rows of `Found`. The
+[dialog](#dialog-commands) fits the list up to 860 × 520 pt. Each row
+has an icon, a name with the matching letters picked out, a short kind
+and location, and a shortcut for commands. Rows have no tooltip.
 
-| Key | Does |
-|---|---|
-| Return | opens it, or runs it |
-| ⌘Return | opens it beside what is in front |
-| ⌥Return | shows it in its tree |
-| Tab | searches inside it. Escape, or Backspace with nothing typed, goes back |
-| ⌘U | lists the tags that use it, in any level (`command.list {users_of}`). Escape and Backspace go back the same way |
-| ⇧⌘C | copies its path |
-| ⌘Y | plays it, or stops it |
-| Up and Down, Page Up and Page Down | the next result, the next group |
-
-A press picks a result and a press on the picked one opens it. One that is off
-can be picked, and says why. With nothing to search inside it, Tab goes on from
-the picked result to its actions, past the other results. Closing the pane puts
-the focus back where it was.
-
-The picture is made off the window's thread, so typing never waits for one
-(`App::tag_picture`, [level-palettes.md](level-palettes.md#pictures)):
-
-| Picked | Its picture |
-|---|---|
-| An object, a model or a render model | The model at rest, as in the Library and larger. The Library's own stands in while it is made |
-| An animation graph, a collision or a physics model | The model of the same name |
-| A shader or a bitmap | Its first picture |
-| A tag with unsaved changes, or one the disc lacks | What the Tag Explorer's card shows, read once the pick holds still |
-| An effect, a sound, a level | The effect as it plays, the sound's player, the level's own picture |
-| Anything else, and until a picture comes | Its icon |
-
-The [dialog](#dialog-commands) opens the results below the toolbar.
-The frame is 860 × 520 pt where space allows. Group headings take 20 pt,
-results 24 pt and the strip of key hints and actions 26 pt. A method with
-arguments opens a form in the same dialog. Escape returns to the results.
+A ready picture takes space on the right. With no picture the list fills
+the width. One line below the results gives the keys, the reason the
+marked action is off or an error.
 
 ## What a conversation is made of
 

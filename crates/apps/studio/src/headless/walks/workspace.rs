@@ -52,8 +52,7 @@ pub(super) fn command(w: &mut Walk<'_>, words: &str) -> Result<()> {
     ensure!(w.app.dialog_open("command-bar"), "command pane did not open");
     text(w, words)?;
     w.key(Key::Enter)?;
-    w.input(Step::Wait(3))?;
-    ensure!(!w.app.dialog_open("command-bar"), "{words:?} did not run");
+    w.until(words, |w| !w.app.dialog_open("command-bar"))?;
     Ok(())
 }
 
@@ -566,8 +565,8 @@ fn command_pane_runs_the_same_command_by_mouse_and_keys() -> Result<()> {
         w.step("run-by-mouse", |w| {
             w.click("##title-row>###bar-studio")?;
             text(w, ">Settings")?;
+            w.until("Settings result", |w| w.h.scene.find("Settings###command-pane-").is_ok())?;
             w.click("Settings###command-pane-")?;
-            w.click("###command-pane-ok")?;
             page(w, LinkPage::Settings)
         });
         w.step("run-by-keyboard", |w| {

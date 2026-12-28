@@ -366,44 +366,25 @@ the full chain.
 
 ## Command pane
 
-Cmd/Ctrl+K, Cmd/Ctrl+P and the title's find box open one search over
-everything (`ui/palette.rs`, the kit's
-[command pane](component-kit.md#command-pane) on the rows of
-`command.list`). What it does not run goes to the assistant
-([assistant.md](assistant.md#the-command-pane)).
-
-```
-+---------------------------------------------------------------+
-| Command pane                                               ×   |
-| (search) warthog                                   34 matches |
-| Everything  Tags #  In this level @  Fields :  Commands >  .. |
-+---------------------------------------+-----------------------+
-| Tags                               12 |                       |
-| [i] warthog.vehicle   objects\..   ⏎  |       picture         |
-| [i] warthog.model     objects\..      |                       |
-|     9 more                            | warthog.vehicle       |
-| In this level                       2 | objects\vehicles\..   |
-| [i] Warthog, Blue base   (1, 2, 3)    | Vehicle · vehi · 4 KB |
-| Commands                            1 | Used by 14 tags       |
-| [i] Drive the Warthog           ⌘D    | ⏎   Open              |
-|                                       | ⌘⏎  Open beside       |
-|                                       | ⇥   Search inside it  |
-|                                       | ⌘U  List what uses it |
-+---------------------------------------+-----------------------+
-| ↑↓ Move   Esc Close   ⌘K Command pane          [Open] [Cancel] |
-+---------------------------------------------------------------+
+```text
++-----------------------------------------------------+
+| hello                                               |
+| Nothing found                                       |
+|   Ask the assistant                                 |
+|   ↑↓ Move   Return Ask                              |
++-----------------------------------------------------+
 ```
 
-| Part | Is |
+The title bar's find box opens the [command pane](command-pane.md).
+Right-click for **Paste and search** with the first line of the clipboard.
+Drop a tag to list what uses it (`PaletteUi::open_users`).
+
+| Part | Source |
 |---|---|
-| Rows | `palette/rows.rs` turns each row of `command.list` into the kit's result: a tag by its file name (`battle_rifle.weapon`), its folder after it, with its level first when that is not the one shown; a field by its lists and its label, its value after it; a command with its place and its keys. One that is off says where it is and why |
-| Keys | Return opens or runs. A tag also takes ⌘Return (beside the front one, `Action::OpenTagBeside`), ⌥Return (shown in the Library, `take_reveal`), Tab (its fields alone, `command.list`'s `in`), ⌘U (the tags that use it, `users_of`), ⇧⌘C (its path) and, for a sound, ⌘Y. One of another level opens, but not beside, and cannot be searched inside |
-| Out | Escape goes back from a form, then from inside a tag, then closes; Backspace with nothing typed also leaves a tag, and what was typed before is put back; ⌘K or ⌘P again, or a click outside, closes (`palette::verdict`) |
-| Find box | A press opens the pane empty. Its right-click menu has **Paste and search**, with the first line of what was copied. A tag dropped on it opens the pane on the tags that use it (`PaletteUi::open_users`). They come from the Index: while it is being read the pane says how far it is, and lists them when it is done |
-| Cut | `command.list` is asked for 200 rows a time. When it stops there the count says **The best 200** |
-| Side | The picked result's picture and facts (`palette/wells.rs`), read once it has held 0.15 s so typing and arrowing never wait on one. A tag: its type and size, the levels it is in, how many tags use it (`Index::reach`, `Index::users`) and, by `tag_preview::peek_kind` as on the [tag hover card](frame.md#tag-hover-card), a picture, an effect's birth or the sound's waveform. A voice: its state, what is left to set up, and a few lines of its dataset. A package's picture item: the picture. A level: its card's picture and description |
-| Form | A method with arguments opens a page with a field for each (`palette/form.rs`): Return runs it, **Back** or Escape returns to the same words and pick |
-| Assistant | **Ask the assistant**, with what is typed. It comes first, so Return sends, when the first row does not name the text; else last (`palette/ask.rs` `place` over `api::command::route`). Its side says which conversation the text goes to. The pane closes and the assistant comes out. Words that nobody takes wait in its box |
+| Rows and keys | [Command pane controls](component-kit.md#command-pane), `ui/palette/rows.rs` |
+| Picture | `ui/palette/wells.rs` uses the level card, the Library worker and the [tag hover card](frame.md#tag-hover-card) bitmap reader |
+| Method arguments | `ui/palette/form.rs` keeps the query and marked row while the form is open. Return runs it, Back or Escape returns to the list |
+| Last row | [Ask the assistant](assistant.md#the-command-pane) sends the text only when chosen |
 
 ## The test, read-only
 

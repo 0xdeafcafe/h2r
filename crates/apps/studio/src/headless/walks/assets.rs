@@ -52,7 +52,7 @@ fn command(w: &mut Walk<'_>, query: &str) -> Result<()> {
     w.shortcut(Key::K, false)?;
     w.input(Step::Type(query.into()))?;
     w.key(Key::Enter)?;
-    w.input(Step::Wait(3))
+    w.until(query, |w| !w.app.dialog_open("command-bar"))
 }
 
 fn tag(w: &mut Walk<'_>, group: [u8; 4], path: &str) -> Result<TagId> {
