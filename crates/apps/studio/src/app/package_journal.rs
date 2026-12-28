@@ -235,6 +235,7 @@ impl App {
         } else {
             self.sound_files_back(pkg, &names)?;
         }
+        self.cinematic_files_back(pkg, &names);
         let after = journal::read(&dir)?;
         after
             .changes

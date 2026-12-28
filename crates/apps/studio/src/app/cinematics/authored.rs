@@ -827,6 +827,35 @@ impl App {
         self.cinematic_authored_rows();
     }
 
+    /// Files of package `package` were put back as an earlier save had them:
+    /// a document that is shown as it was saved is shown as it is now, and
+    /// one with edits of its own keeps them.
+    pub(crate) fn cinematic_files_back(&mut self, package: &str, files: &[String]) {
+        let ours = self.cinematics.authored.package.as_deref() == Some(package);
+        if !ours || !files.iter().any(|f| f.ends_with(".cine.yaml")) {
+            return;
+        }
+        let Some(map) = self.cinematics.authored.map.clone() else { return };
+        let read = read_package(&self.data_root(), package, &map);
+        let a = &mut self.cinematics.authored;
+        let (docs, unread) = match read {
+            Ok(read) => read,
+            Err(why) => return a.issue = Some(format!("{package}: {why}")),
+        };
+        let edited: Vec<Cinematic> = a.docs.iter().filter(|d| a.unsaved(d)).cloned().collect();
+        a.saved = docs.iter().map(|d| (d.script.to_ascii_lowercase(), d.clone())).collect();
+        a.docs = docs;
+        for doc in edited {
+            match a.index(&doc.script) {
+                Some(i) => a.docs[i] = doc,
+                None => a.docs.push(doc),
+            }
+        }
+        a.issue = (!unread.is_empty()).then(|| unread.join("; "));
+        a.keys = KeyHistory::default();
+        self.cinematic_authored_rows();
+    }
+
     /// The open map's documents that differ from the package: script and
     /// title. None for a map the page has not read.
     pub fn cinematic_authored_unsaved(&self) -> Vec<(String, String)> {

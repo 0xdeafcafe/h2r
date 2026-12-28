@@ -477,3 +477,23 @@ fn a_mouth_with_nothing_said_is_refused_by_name() {
     assert_eq!(code, code::REFUSED);
     assert!(says.contains("gone: the level does not have the sound"), "{says}");
 }
+
+/// Taking a saved change back takes it off the page too, or the next save
+/// would write it again.
+#[test]
+fn a_reverted_save_is_gone_from_the_open_cinematic() {
+    let (_t, mut app, mut api, _) = arrival("cine-revert");
+    let title = |api: &mut Api, app: &mut App, text: &str| {
+        call(api, app, m::CINEMATIC_TITLE_SET, json!({"text": text}));
+        call(api, app, m::CINE_SAVE, json!({}));
+    };
+    title(&mut api, &mut app, "Chapter one");
+    let kept = app.cinematics.authored.doc("the_arrival").unwrap().clone();
+    title(&mut api, &mut app, "Chapter two");
+    assert_ne!(app.cinematics.authored.doc("the_arrival"), Some(&kept));
+    let list = call(&mut api, &mut app, m::CHANGE_LIST, json!({"package": PACKAGE}));
+    let last = list["changes"][0]["id"].clone();
+    call(&mut api, &mut app, m::CHANGE_REVERT, json!({"package": PACKAGE, "id": last}));
+    assert_eq!(app.cinematics.authored.doc("the_arrival"), Some(&kept));
+    assert!(authored_rows(&app).is_empty(), "nothing is left to save");
+}
