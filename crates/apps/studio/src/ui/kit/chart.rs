@@ -5,10 +5,11 @@
 
 use dear_imgui_rs::{Key, MouseButton, Ui};
 
+use super::layout::Area;
 use super::tips::{Bound, Tip};
 use super::tokens::{self as t, space};
-use super::touch::{Touch, fill, line, text, touch};
-use crate::theme;
+use super::touch::{Touch, fill, line, mid, text, touch};
+use crate::theme::{self, Paint};
 
 /// The least a bar is wide, with the point between two.
 const LEAST: f32 = 2.0;
@@ -18,6 +19,14 @@ const MOST: f32 = 8.0;
 const CAP: f32 = 3.0;
 /// How tall a line's words are.
 const WORDS: f32 = 14.0;
+const GUIDE_DASH: f32 = 4.0;
+const AXIS_LEFT: f32 = 64.0;
+const AXIS_BOTTOM: f32 = 22.0;
+const AXIS_RIGHT: f32 = 20.0;
+const AXIS_MIN_WIDTH: f32 = 180.0;
+const AXIS_MIN_HEIGHT: f32 = 56.0;
+const MAX_TICKS: usize = 5;
+const SWATCH: f32 = 8.0;
 
 /// One value.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -58,6 +67,29 @@ pub(crate) struct ChartHit {
     pub picked: Option<u64>,
     pub menu: bool,
     pub at: Touch,
+    plot: PlotArea,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+struct PlotArea {
+    min: [f32; 2],
+    max: [f32; 2],
+    numbered: bool,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Trace { Bars, Numbered, Trend }
+
+impl PlotArea {
+    fn new([x, y]: [f32; 2], [w, h]: [f32; 2], numbered: bool) -> Self {
+        let numbered = numbered && w >= AXIS_MIN_WIDTH && h >= AXIS_MIN_HEIGHT;
+        let (left, right, bottom) = if numbered { (AXIS_LEFT, AXIS_RIGHT, AXIS_BOTTOM) } else { (1.0, 1.0, 1.0) };
+        Self { min: [x + left, y + 1.0], max: [x + w - right, y + h - bottom], numbered }
+    }
+
+    fn width(self) -> f32 {
+        self.max[0] - self.min[0]
+    }
 }
 
 /// The bars as they are drawn: each is the longest of `each` values.
@@ -105,10 +137,10 @@ impl Chart<'_> {
     /// A time label at the picked bar. Uses the same grouping as the strip.
     pub(crate) fn picked_time(&self, ui: &Ui, hit: &ChartHit, picked: Option<u64>) {
         let Some(n) = picked.and_then(|id| self.bars.iter().position(|b| b.id == id)) else { return };
-        let [left, y] = hit.at.min;
-        let right = hit.at.max[0];
-        let fit = Fit::new(self.bars.len(), right - left - 2.0);
-        let x = fit.x(n / fit.each, right - 1.0);
+        let [left, y] = hit.plot.min;
+        let right = hit.plot.max[0];
+        let fit = Fit::new(self.bars.len(), hit.plot.width());
+        let x = fit.x(n / fit.each, right);
         let b = self.bars[n];
         let words = format!("{} · {:.2} ms", b.id, b.value);
         let w = ui.calc_text_size(&words)[0].ceil() + 2.0 * space::ICON;
@@ -117,8 +149,11 @@ impl Chart<'_> {
         let dl = theme::paint();
         let top = y + space::ICON;
         let h = super::tokens::size::row();
-        fill(&dl, [start, top], [start + w, top + h], t::SELECTED);
-        text(ui, &dl, start + space::ICON, top, h, w, t::ON_SELECTED, &words);
+        if top + h <= hit.plot.max[1] {
+            fill(&dl, [start, top], [start + w, top + h], t::VALUE);
+            line(&dl, [start, top], [start + w, top + h], t::INFO);
+            text(ui, &dl, start + space::ICON, top, h, w - 2.0 * space::ICON, t::ON_SELECTED, &words);
+        }
     }
 
     /// Draw it `size` big, of times in ms. `picked` is the bar picked.
@@ -128,28 +163,36 @@ impl Chart<'_> {
 
     /// [`Self::show`], of values in `unit`.
     pub(crate) fn show_in(&self, ui: &Ui, size: [f32; 2], picked: Option<u64>, unit: &str) -> ChartHit {
-        self.trace(ui, size, picked, unit, false)
+        self.trace(ui, size, picked, unit, Trace::Bars)
+    }
+
+    /// Frame times with rule labels on the left and frame numbers at the foot.
+    /// A time-series page that supplies its own time axis uses [`Self::show`].
+    #[allow(dead_code)] // For the Profiler and VR page layouts.
+    pub(crate) fn show_numbered(&self, ui: &Ui, size: [f32; 2], picked: Option<u64>) -> ChartHit {
+        self.trace(ui, size, picked, "ms", Trace::Numbered)
     }
 
     /// The same time scale, selection and keyboard behaviour as the bars.
     /// A non-finite value leaves a hole in both the line and its fill.
     pub(crate) fn trend(&self, ui: &Ui, size: [f32; 2], picked: Option<u64>, unit: &str) -> ChartHit {
-        self.trace(ui, size, picked, unit, true)
+        self.trace(ui, size, picked, unit, Trace::Trend)
     }
 
-    fn trace(&self, ui: &Ui, size: [f32; 2], picked: Option<u64>, unit: &str, trend: bool) -> ChartHit {
-        let [x, y] = ui.cursor_screen_pos();
-        let right = x + size[0] - 1.0;
-        let fit = Fit::new(self.bars.len(), size[0] - 2.0);
-        let mouse = ui.io().mouse_pos()[0];
-        let under = fit.at(mouse, right).and_then(|n| longest(self.bars, &fit, n));
+    fn trace(&self, ui: &Ui, size: [f32; 2], picked: Option<u64>, unit: &str, trace: Trace) -> ChartHit {
+        let frame = Area::here(ui, size);
+        let plot = PlotArea::new(ui.cursor_screen_pos(), size, trace == Trace::Numbered);
+        let fit = Fit::new(self.bars.len(), plot.width());
+        let [mx, my] = ui.io().mouse_pos();
+        let under = (mx >= plot.min[0] && (!plot.numbered || my >= plot.min[1] && my < plot.max[1]))
+            .then(|| fit.at(mx, plot.max[0])).flatten().and_then(|n| longest(self.bars, &fit, n));
         let said = under.map(|b| said(&b, &fit, unit)).unwrap_or_default();
         let mut tip = Tip::new(self.name, self.does).note(&said);
         if self.picks {
             tip = tip.key(Bound::Focused("Left, Right"));
         }
         let on = touch(ui, &format!("##{}", self.id), size, &tip);
-        let mut hit = ChartHit { menu: on.asks_menu(ui), at: on, ..ChartHit::default() };
+        let mut hit = ChartHit { menu: on.asks_menu(ui), at: on, plot, ..ChartHit::default() };
         if self.picks && crate::ui::kit::touch::posed().is_none() {
             if on.held && ui.is_mouse_down(MouseButton::Left) {
                 hit.picked = under.map(|b| b.id).filter(|id| Some(*id) != picked);
@@ -160,34 +203,41 @@ impl Chart<'_> {
                 }
             }
         }
-        self.paint(ui, &fit, [x, y], [x + size[0], y + size[1]], picked, under.filter(|_| on.hovered), trend);
+        self.paint(ui, frame, &fit, hit.plot, picked, under.filter(|_| on.hovered), trace == Trace::Trend);
         on.ring(ui, &theme::paint(), false);
         hit
     }
 
-    fn paint(&self, ui: &Ui, fit: &Fit, a: [f32; 2], b: [f32; 2], picked: Option<u64>, under: Option<Bar>, trend: bool) {
+    fn paint(&self, ui: &Ui, frame: Area, fit: &Fit, plot: PlotArea, picked: Option<u64>, under: Option<Bar>, trend: bool) {
+        let (a, b) = frame.corners();
         let dl = theme::paint();
-        fill(&dl, a, b, t::WELL);
-        let (top, foot) = (a[1] + 1.0, b[1] - 1.0);
+        fill(&dl, a, b, t::DOCUMENT);
+        let [start, top] = plot.min;
+        let [right, foot] = plot.max;
         let high = foot - top;
+        if right <= start || high <= 0.0 { return }
+        let _clip = dl.clip(a, b);
         let up = |v: f32| foot - (v / self.top.max(f32::MIN_POSITIVE)).clamp(0.0, 1.0) * high;
         let mut points = Vec::new();
         for n in 0..fit.drawn {
             let Some(bar) = longest(self.bars, fit, n) else { continue };
-            let left = fit.x(n, b[0] - 1.0);
+            let left = fit.x(n, right);
             let end = left + (fit.wide - if fit.wide > LEAST { 1.0 } else { 0.0 });
             if bar.gap {
                 fill(&dl, [left, top], [end, foot], t::SHADE);
             }
             if !bar.value.is_finite() {
-                points.push([f32::NAN; 2]);
+                if trend {
+                    points.push([f32::NAN; 2]);
+                }
                 continue;
             }
             if trend {
                 let x = left + fit.wide * 0.5;
+                if bar.gap {
+                    points.push([f32::NAN; 2]);
+                }
                 points.push([x, up(bar.value)]);
-                fill(&dl, [left, up(bar.value)], [left + fit.wide, foot], theme::faded(self.colour, 0.22));
-                fill(&dl, [x - 0.75, up(bar.value)], [x + 0.75, up(bar.value) + 1.0], self.colour);
                 continue;
             }
             let ink = match self.rules.first() {
@@ -202,20 +252,91 @@ impl Chart<'_> {
             }
         }
         if trend {
-            super::plot::Stroke::Joined.draw(&dl, &points, self.colour, 1.6);
+            trend_fill(&dl, &points, foot, self.colour);
         }
-        for rule in self.rules.iter().filter(|r| r.at < self.top) {
-            let at = up(rule.at).round();
-            fill(&dl, [a[0] + 1.0, at], [b[0] - 1.0, at + 1.0], theme::faded(t::TEXT, 0.45));
-            text(ui, &dl, a[0] + space::EDGE, at - WORDS, WORDS, 160.0, t::LABEL, rule.name);
+        for rule in self.rules.iter().filter(|r| r.at >= 0.0 && r.at <= self.top) {
+            let y = up(rule.at).round().clamp(top, (foot - 1.0).max(top));
+            guide(&dl, start, right, y);
+            if plot.numbered {
+                let room = AXIS_LEFT - 2.0 * space::EDGE;
+                let words = format!("{:.1} ms", rule.at);
+                let w = ui.calc_text_size(&words)[0].ceil().min(room);
+                let label_y = (y - WORDS * 0.5).clamp(top, (foot - WORDS).max(top));
+                text(ui, &dl, start - space::EDGE - w, label_y, WORDS, w, t::DIM, &words);
+            } else if high >= WORDS {
+                let y = (y - WORDS).clamp(top, foot - WORDS);
+                text(ui, &dl, start + space::EDGE, y, WORDS, plot.width() - 2.0 * space::EDGE, t::LABEL, rule.name);
+            }
+        }
+        if plot.numbered {
+            fill(&dl, [start, foot], [right, foot + 1.0], t::LINE);
+            self.numbers(ui, &dl, fit, plot);
         }
         // The picked one may be inside a bar that stands for several.
         if let Some(n) = picked.and_then(|id| self.bars.iter().position(|b| b.id == id)) {
-            let left = fit.x(n / fit.each, b[0] - 1.0);
+            let left = fit.x(n / fit.each, right);
             fill(&dl, [left - 1.0, top], [left, foot], t::ON_SELECTED);
             fill(&dl, [left + fit.wide - 1.0, top], [left + fit.wide, foot], t::ON_SELECTED);
         }
         line(&dl, a, b, t::LINE);
+    }
+
+    fn numbers(&self, ui: &Ui, dl: &Paint, fit: &Fit, plot: PlotArea) {
+        let [right, foot] = plot.max;
+        let Some(last) = fit.drawn.checked_sub(1) else { return };
+        let longest_id = self.bars.iter().map(|b| b.id).max().unwrap_or_default();
+        let pitch = ui.calc_text_size(&longest_id.to_string())[0].ceil() + space::WORD;
+        let ticks = ((last as f32 * fit.wide / pitch) as usize + 1).min(MAX_TICKS).min(fit.drawn);
+        for i in 0..ticks {
+            let n = tick_bar(i, ticks, last);
+            let at = if n == last { self.bars.len() - 1 } else { n * fit.each };
+            let number = self.bars[at].id.to_string();
+            let w = ui.calc_text_size(&number)[0].ceil();
+            let x = fit.x(n, right) + (fit.wide - w) * 0.5;
+            text(ui, dl, x.max(plot.min[0]), foot + space::ICON, WORDS, w, t::DIM, &number);
+        }
+    }
+}
+
+fn tick_bar(index: usize, count: usize, last: usize) -> usize {
+    if count <= 1 { last } else { index * last / (count - 1) }
+}
+
+fn guide(dl: &Paint, left: f32, right: f32, y: f32) {
+    let mut x = left;
+    while x < right {
+        fill(dl, [x, y], [(x + GUIDE_DASH).min(right), y + 1.0], t::DIM);
+        x += 2.0 * GUIDE_DASH;
+    }
+}
+
+fn trend_fill(dl: &Paint, points: &[[f32; 2]], foot: f32, colour: [f32; 4]) {
+    let wash = theme::faded(theme::look_colour(colour), 0.22);
+    for run in points.split(|[x, _]| !x.is_finite()) {
+        if let [[x, y]] = run {
+            fill(dl, [x - 0.75, *y], [x + 0.75, y + 1.0], colour);
+        }
+        for pair in run.windows(2) {
+            dl.add_poly(&[pair[0], pair[1], [pair[1][0], foot], [pair[0][0], foot]], wash);
+        }
+    }
+    super::plot::Stroke::Joined.draw(dl, points, colour, 1.6);
+}
+
+/// Paint a right-aligned key at the cursor. Keep whole entries on narrow bands.
+#[allow(dead_code)] // The page supplies the series and threshold names.
+pub(crate) fn legend(ui: &Ui, width: f32, height: f32, entries: &[(&str, [f32; 4])]) {
+    let [x, y] = ui.cursor_screen_pos();
+    let mut right = x + width;
+    let dl = theme::paint();
+    for &(label, ink) in entries.iter().rev() {
+        let w = ui.calc_text_size(label)[0].ceil();
+        let left = right - w - space::ICON - SWATCH;
+        if left < x { break }
+        let top = mid(y, height, SWATCH);
+        fill(&dl, [left, top], [left + SWATCH, top + SWATCH], ink);
+        text(ui, &dl, left + SWATCH + space::ICON, y, height, w, t::TEXT, label);
+        right = left - space::WORD;
     }
 }
 
@@ -277,6 +398,18 @@ mod tests {
         assert_eq!(fit.x(9, 400.0), 392.0);
         assert_eq!([395.0, 321.0, 319.0, 401.0].map(|x| fit.at(x, 400.0)), [Some(9), Some(0), None, None]);
         assert_eq!(Fit::new(0, 400.0).at(399.0, 400.0), None);
+    }
+
+    #[test]
+    fn numbers_reserve_gutters_only_when_the_chart_can_fit_them() {
+        let plot = PlotArea::new([10.0, 20.0], [400.0, 100.0], true);
+        assert_eq!(plot.min, [74.0, 21.0]);
+        assert_eq!(plot.max, [390.0, 98.0]);
+        assert!(plot.numbered);
+        assert!(!PlotArea::new([0.0; 2], [400.0, 48.0], true).numbered);
+        assert!(!PlotArea::new([0.0; 2], [160.0, 100.0], true).numbered);
+        assert_eq!((0..5).map(|i| tick_bar(i, 5, 199)).collect::<Vec<_>>(), [0, 49, 99, 149, 199]);
+        assert_eq!(tick_bar(0, 1, 199), 199);
     }
 
     #[test]
