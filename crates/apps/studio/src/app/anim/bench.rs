@@ -66,6 +66,23 @@ struct Copied {
     across: Option<(usize, [f32; 4])>,
 }
 
+/// Which page of a graph's clips is in front.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) enum ClipPage {
+    #[default]
+    Clip,
+    Graph,
+    Table,
+}
+
+impl ClipPage {
+    pub(crate) const ALL: [Self; 3] = [Self::Clip, Self::Graph, Self::Table];
+
+    pub(crate) fn id(self) -> &'static str {
+        ["clip", "graph", "table"][self as usize]
+    }
+}
+
 /// What the Clip screen shows and has in hand.
 pub struct Bench {
     pub(crate) tag: Option<TagId>,
@@ -88,6 +105,7 @@ pub struct Bench {
     /// Another clip came in front: he is framed again if he is not where the
     /// one before had him.
     pub(crate) put: bool,
+    pub(crate) page: ClipPage,
     pub(crate) hands: Hands,
     /// Only what is picked has tracks.
     pub(crate) only: bool,
@@ -158,6 +176,7 @@ impl Default for Bench {
             keys: BTreeSet::new(),
             view: View::default(),
             put: false,
+            page: ClipPage::Clip,
             hands: Hands::default(),
             only: false,
             only_missing_overlays: false,
@@ -498,6 +517,7 @@ impl App {
                 (bench.clip, bench.model, bench.base) = (kept.clip, kept.model, kept.base);
             } else {
                 bench.model = 0;
+                bench.page = ClipPage::Clip;
                 bench.view.bounds = None;
                 bench.starts.clear();
                 // The clip a graph opens on is not a pick: it names no element.

@@ -12,16 +12,16 @@ use tags::anim_keys::Kind;
 
 use super::{MethodDef, P, Reply, anim_tag, def, err, failed, find_animation, summary_json};
 use crate::App;
-use crate::app::anim::bench::{Act, Hands, KeyAt};
+use crate::app::anim::bench::{Act, Hands, KeyAt, ClipPage};
 use crate::app::anim::node_label;
 use crate::app::anim::sheet::{Of, Row};
 use crate::app::anim::view::Clip;
 
 pub(super) const VIEW: MethodDef = def(
     m::CLIP_VIEW,
-    "What the Clip screen shows, and what it is told to show: the clip by name or number (or a new one by doc), the frame, what plays, the bones and the keys picked, and what a drag in the picture does. Holding names a weapon for the character's right hand, or null for none. Nothing in the clip changes. clip.do works on what is picked here",
-    r#"{"tag?":"string (a jmad; default the one shown last)","clip?":"string|integer (its name or number)","doc?":"integer (instead of clip)","model?":"string (who wears it)","holding?":"string|null (a weapon tag, or none)","over?":"string|integer|null (what an overlay is seen over)","frame?":"number","play?":"boolean","speed?":"number (0.1 to 4)","repeat?":"boolean","range?":"[from,to]|null (frames)","bones?":"[string|integer]","keys?":"[{bone:string|integer,channel:rotation|translation|scale,frame:integer}]","open?":"boolean (the tracks answer with their curves' ends)","only?":"boolean (tracks for what is picked alone)","only_missing_overlays?":"boolean (filter the Also plays pane)","hands?":"{tool?:pick|turn|move|size,key_as_i_go?:boolean,hold?:boolean,mirror?:boolean,snap?:boolean,catch?:boolean,bones?:boolean}"}"#,
-    r#"{"tag":"string","clip":"{index,name,type,frames,codecs,aim_grid,error}|null","new":"boolean","doc":"integer|null","why":"string|null (it has no keys)","model":"string|null","holding":"string|null","over":"integer|null","frame":"number","frames":"integer","playing":"boolean","speed":"number","repeat":"boolean","range":"[from,to]|null","bones":"[string]","keys":"[{bone,channel,frame}]","hands":"object","tracks":"[{track:moments|sounds|moves|bone|channel,bone?,channel?,name,note,starts?:[{list,index,frame,to,name}],keys?:[integer],range?:[number,number],wrong?}]","said":"string|null","copied":"boolean","only_missing_overlays":"boolean"}"#,
+    "What the Clip screen shows, and what it is told to show: the clip by name or number (or a new one by doc), the frame, what plays, the bones and the keys picked, and what a drag in the picture does. page is the one in front: the clip, the graph of the ways between states, or the table of them. Holding names a weapon for the character's right hand, or null for none. Nothing in the clip changes. clip.do works on what is picked here",
+    r#"{"tag?":"string (a jmad; default the one shown last)","page?":"clip|graph|table","clip?":"string|integer (its name or number)","doc?":"integer (instead of clip)","model?":"string (who wears it)","holding?":"string|null (a weapon tag, or none)","over?":"string|integer|null (what an overlay is seen over)","frame?":"number","play?":"boolean","speed?":"number (0.1 to 4)","repeat?":"boolean","range?":"[from,to]|null (frames)","bones?":"[string|integer]","keys?":"[{bone:string|integer,channel:rotation|translation|scale,frame:integer}]","open?":"boolean (the tracks answer with their curves' ends)","only?":"boolean (tracks for what is picked alone)","only_missing_overlays?":"boolean (filter the Also plays pane)","hands?":"{tool?:pick|turn|move|size,key_as_i_go?:boolean,hold?:boolean,mirror?:boolean,snap?:boolean,catch?:boolean,bones?:boolean}"}"#,
+    r#"{"tag":"string","page":"clip|graph|table","clip":"{index,name,type,frames,codecs,aim_grid,error}|null","new":"boolean","doc":"integer|null","why":"string|null (it has no keys)","model":"string|null","holding":"string|null","over":"integer|null","frame":"number","frames":"integer","playing":"boolean","speed":"number","repeat":"boolean","range":"[from,to]|null","bones":"[string]","keys":"[{bone,channel,frame}]","hands":"object","tracks":"[{track:moments|sounds|moves|bone|channel,bone?,channel?,name,note,starts?:[{list,index,frame,to,name}],keys?:[integer],range?:[number,number],wrong?}]","said":"string|null","copied":"boolean","only_missing_overlays":"boolean"}"#,
     r#"{"tag":"jmad:invented\\stickman","clip":"combat:idle","frame":1,"bones":["body"]}"#,
 );
 
@@ -70,6 +70,8 @@ fn follow(app: &mut App, p: &P) -> Result<(), agent_proto::RpcError> {
 }
 
 pub(super) fn view(app: &mut App, p: &P) -> Reply {
+    let page = p.opt_str("page")?;
+    let page = page.map(|id| ClipPage::ALL.into_iter().find(|page| page.id() == id).ok_or_else(|| invalid(format!("page: clip, graph or table, not {id}")))).transpose()?;
     follow(app, p)?;
     let info = app.clip_info().ok_or_else(|| err(code::FAILED, "the graph did not read"))?;
     match (p.get("clip"), p.opt_u64("doc")?) {
@@ -131,6 +133,9 @@ pub(super) fn view(app: &mut App, p: &P) -> Reply {
         && play != bench.head.playing
     {
         bench.head.toggle(s.frames);
+    }
+    if let Some(page) = page {
+        bench.page = page;
     }
     if let Some(only) = flag(p, "only")? {
         bench.only = only;
@@ -241,6 +246,7 @@ fn answer(app: &mut App, open: bool) -> Reply {
         "said": bench.said.as_ref().map(|s| match s { Ok(s) | Err(s) => s }),
         "copied": bench.has_copied(),
         "only_missing_overlays": bench.only_missing_overlays,
+        "page": bench.page.id(),
     }))
 }
 

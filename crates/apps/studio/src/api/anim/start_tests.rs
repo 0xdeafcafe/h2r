@@ -80,6 +80,11 @@ fn a_thing_says_what_it_still_needs() {
     let blank = call(&mut api, &mut app, m::MODEL_NEEDS, json!({ "tag": BLANK }));
     assert_eq!(blank["blank"], true);
     assert!(blank["needs"].as_array().unwrap().iter().all(|n| n["has"].is_null()));
+
+    let page = call(&mut api, &mut app, m::MODEL_VIEW, json!({ "tag": BLANK }));
+    assert_eq!((&page["blank"], &page["benches"]), (&json!(true), &json!([])));
+    let e = api.call(&mut app, m::MODEL_VIEW, json!({ "tag": BLANK, "bench": "shape" })).unwrap_err();
+    assert_eq!(e.code, code::REFUSED, "{e}");
     // It has no picture to read, and says so.
     let e = api.call(&mut app, m::MODEL_SETUP_READ, json!({ "tag": BLANK })).unwrap_err();
     assert_eq!(e.code, code::REFUSED);
