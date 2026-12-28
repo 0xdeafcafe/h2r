@@ -40,7 +40,10 @@ The placement walks in `headless/walks/placement.rs` use the World context
 menu and Shift+A to place scenery, weapons, vehicles, player starts and CTF
 markers on Coagulation. The flag walk also types a return goal in Properties.
 Separate walks drag a trigger volume, place a squad and a firing position on
-Delta Approach, and save and reopen a Forge variant. Each walk checks the
+Delta Approach, and save and reopen a Forge variant. `placement/path.rs` draws a path,
+changes its spaces, its pieces and one point, places it, and takes it away again.
+`placement/camera.rs` looks through a level camera, frames the level's picture,
+then moves and turns the camera from its fields and from the view. Each walk checks the
 edited entries, picture, Undo and Redo, and the saved package after a fresh
 launch. Its `game/check.json` describes the in-game check.
 
@@ -180,6 +183,7 @@ service in their respective runtime.
 `headless/walks/landscape.rs` opens the disc and makes a Ground starter in
 a temporary data folder. Its tests use the landscape tools' controls, and `landscape/shape.rs`
 takes each tool of Ground in turn, new ground, weather and the water level.
+`landscape/lights.rs` puts down a point light and a spot, names one and changes its numbers.
 They check the ground recipe, placed things, water, sky, fog and lightmaps
 after reopening the level package. The ground, water, rocks and sky walks
 build the edited level through Studio before copying it into their game

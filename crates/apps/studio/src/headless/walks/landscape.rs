@@ -9,6 +9,7 @@ use serde_json::json;
 use super::{Button, OPEN, Step, Walk, picture::Rect, walk, world::point};
 use crate::app::{App, pools::Way, terrain::ShapeTool, world_tool::WorldTool};
 
+mod lights;
 mod shape;
 
 const MAP: &str = "walkyard";
