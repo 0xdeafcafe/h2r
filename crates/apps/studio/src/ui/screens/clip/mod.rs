@@ -36,7 +36,7 @@ use crate::app::tag_doc::TagEntry;
 use crate::app::{App, frame};
 use crate::ui::interact;
 use crate::ui::kit::button::{Tool, check as check_box};
-use crate::ui::kit::field::{Combo, Shown as FieldValue};
+use crate::ui::kit::field::Combo;
 use crate::ui::kit::form::Settings;
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::layout::{Area, Dock, Len};
@@ -445,9 +445,7 @@ impl Clip {
         if let Some(n) = rows.show(ui, "On", |width| {
             Combo::new("clip-on", tip, shown.get(on).copied().unwrap_or("Nobody"), width).off(none).choose(ui, &shown, on)
         }) {
-            app.anim.bench.model = n;
-            // Another body is another size.
-            app.anim.bench.view.bounds = None;
+            app.clip_wearer(n);
         }
         if s.overlay() {
             let info = app.clip_info();
@@ -465,16 +463,32 @@ impl Clip {
             if to_clips {
                 cx.show_pane(CLIPS);
             }
-        } else {
-            let tip = Tip::new("Holding", "The weapon in his hand").note("A weapon is not drawn in his hand here yet");
-            rows.show(ui, "Holding", |width| FieldValue::new("clip-holding", tip, "Nothing", width).show(ui));
+        }
+        let current = app.anim.bench.weapon;
+        let off = app.clip_hand_marker().err();
+        let tags = app.shown_tags();
+        let mut weapons: Vec<_> = tags.tags().iter().filter(|t| t.group.0 == *b"weap")
+            .map(|t| (t.id, t.name.as_str())).collect();
+        weapons.sort_unstable_by_key(|(_, name)| *name);
+        let options: Vec<_> = std::iter::once("None").chain(weapons.iter().map(|(_, name)| *name)).collect();
+        let on = current.and_then(|id| weapons.iter().position(|(tag, _)| *tag == id)).map_or(0, |n| n + 1);
+        let tip = Tip::new("Holding", "Choose a weapon to show in the character's right hand");
+        let picked = rows.show(ui, "Holding", |width| {
+            Combo::new("clip-holding", tip, short(options[on]), width).off(off.as_deref()).choose(ui, &options, on)
+        });
+        if let Some(n) = picked {
+            let weapon = n.checked_sub(1).map(|i| weapons[i].0);
+            let done = app.clip_hold_weapon(weapon);
+            tell(app, done);
         }
     }
 
     fn settings(&mut self, cx: &mut Cx<'_, '_>, s: &Showing) {
         let ui = cx.ui;
         let swing = self.view.swing();
-        let mut labels = vec!["On", if s.overlay() { "Over" } else { "Holding" }, "Lit from", "Brightness"];
+        let mut labels = vec!["On"];
+        labels.extend(s.overlay().then_some("Over"));
+        labels.extend(["Holding", "Lit from", "Brightness"]);
         labels.extend(swing.map(|_| "Time"));
         let rows = Settings::new(ui, &labels);
         self.wearer(cx, s, &rows);

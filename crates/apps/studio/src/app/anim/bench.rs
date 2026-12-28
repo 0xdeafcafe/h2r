@@ -11,6 +11,7 @@ use std::sync::Arc;
 use anim_edit::graph::{Edit, EventList, Graph, Pick, What};
 use anim_edit::{AnimDoc, Bone, ClipEdit, ClipKind, Gesture, Interp, Key, Node, ik, mirror, turn};
 use map::TagId;
+use scenario_edit::native_view::preview::ModelMarker;
 use serde::{Deserialize, Serialize};
 use tags::anim_keys::{self, Kind, Tolerance};
 use tags::anim_move::{self, Step};
@@ -74,6 +75,8 @@ pub struct Bench {
     steps: Option<(usize, Result<Arc<Vec<Step>>, String>)>,
     pub(crate) clip: Clip,
     pub(crate) model: usize,
+    /// A weapon shown in the wearer's hand, only in the preview.
+    pub(crate) weapon: Option<TagId>,
     /// The clip an overlay is seen over.
     pub(crate) base: Option<usize>,
     pub(crate) head: Transport,
@@ -144,6 +147,7 @@ impl Default for Bench {
             steps: None,
             clip: Clip::Retail(0),
             model: 0,
+            weapon: None,
             base: None,
             head: Transport { looping: true, ..Transport::default() },
             bones: BTreeSet::new(),
@@ -497,6 +501,7 @@ impl App {
             }
             (bench.tag, bench.key, bench.info, bench.graph, bench.steps, bench.found) = (Some(tag), Some(key), Some(info), Some(graph), None, None);
             if kept.is_none() {
+                self.anim.bench.weapon = None;
                 self.clip_put_in_front(Clip::Retail(0));
             }
         }
@@ -520,6 +525,57 @@ impl App {
 
     pub(crate) fn clip_info(&self) -> Option<Arc<AnimInfo>> {
         self.anim.bench.info.as_ref()?.as_ref().ok().cloned()
+    }
+
+    pub(crate) fn clip_wearer(&mut self, model: usize) {
+        let bench = &mut self.anim.bench;
+        if bench.model != model {
+            bench.model = model;
+            bench.weapon = None;
+            bench.view.bounds = None;
+        }
+    }
+
+    /// The attachment that the current wearer names for the right hand.
+    pub(crate) fn clip_hand_marker(&self) -> Result<ModelMarker, String> {
+        let bench = &self.anim.bench;
+        let info = self.clip_info().ok_or("The animation graph could not be read")?;
+        let wearer = info.users.get(bench.model).ok_or("Nobody in this level wears the clip")?;
+        let doc = self.shown_tags();
+        let unit = doc.tag(wearer.object).filter(|tag| tag.group.0 == *b"bipd")
+            .ok_or("The model wearing this clip is not a character")?;
+        let at = unit.address + crate::app::in_hands::UNIT_RIGHT_HAND as u32;
+        let hand = doc.read(wearer.object, at, 4)
+            .and_then(|bytes| Some(u32::from_le_bytes(bytes.try_into().ok()?)))
+            .and_then(|id| doc.string(id))
+            .ok_or("The character has no right-hand marker for a weapon")?;
+        let mode = self.model_of(wearer.object).and_then(|hlmt| crate::app::model_view::named(doc, hlmt, "render_model"))
+            .ok_or("The character has no render model")?;
+        let all = self.model_markers(mode)?;
+        let marker = all.iter().filter(|m| m.name == hand)
+            .min_by_key(|m| (m.region != -1, m.permutation != -1))
+            .ok_or_else(|| format!("The model has no marker called {hand}"))?;
+        Ok(ModelMarker {
+            name: marker.name.clone(),
+            node: usize::from(marker.bone),
+            translation: marker.at,
+            rotation: marker.turn,
+        })
+    }
+
+    pub(crate) fn clip_hold_weapon(&mut self, weapon: Option<TagId>) -> Result<(), String> {
+        if let Some(weapon) = weapon {
+            self.clip_hand_marker()?;
+            let doc = self.shown_tags();
+            if !doc.tag(weapon).is_some_and(|tag| tag.group.0 == *b"weap") {
+                return Err("Choose a weapon from this level".to_owned());
+            }
+            if self.model_of(weapon).and_then(|hlmt| crate::app::model_view::named(doc, hlmt, "render_model")).is_none() {
+                return Err("That weapon has no render model in this level".to_owned());
+            }
+        }
+        self.anim.bench.weapon = weapon;
+        Ok(())
     }
 
     fn clip_put_in_front(&mut self, clip: Clip) {

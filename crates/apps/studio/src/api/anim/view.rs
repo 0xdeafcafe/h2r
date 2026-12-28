@@ -19,16 +19,16 @@ use crate::app::anim::view::Clip;
 
 pub(super) const VIEW: MethodDef = def(
     m::CLIP_VIEW,
-    "What the Clip screen shows, and what it is told to show: the clip by name or number (or a new one by doc), the frame, what plays, the bones and the keys picked, and what a drag in the picture does. The answer lists the tracks under the picture. Nothing in the clip changes. clip.do works on what is picked here",
-    r#"{"tag?":"string (a jmad; default the one shown last)","clip?":"string|integer (its name or number)","doc?":"integer (instead of clip)","model?":"string (who wears it)","over?":"string|integer|null (what an overlay is seen over)","frame?":"number","play?":"boolean","speed?":"number (0.1 to 4)","repeat?":"boolean","range?":"[from,to]|null (frames)","bones?":"[string|integer]","keys?":"[{bone:string|integer,channel:rotation|translation|scale,frame:integer}]","open?":"boolean (the tracks answer with their curves' ends)","only?":"boolean (tracks for what is picked alone)","only_missing_overlays?":"boolean (filter the Also plays pane)","hands?":"{tool?:pick|turn|move|size,key_as_i_go?:boolean,hold?:boolean,mirror?:boolean,snap?:boolean,catch?:boolean,bones?:boolean}"}"#,
-    r#"{"tag":"string","clip":"{index,name,type,frames,codecs,aim_grid,error}|null","new":"boolean","doc":"integer|null","why":"string|null (it has no keys)","model":"string|null","over":"integer|null","frame":"number","frames":"integer","playing":"boolean","speed":"number","repeat":"boolean","range":"[from,to]|null","bones":"[string]","keys":"[{bone,channel,frame}]","hands":"object","tracks":"[{track:moments|sounds|moves|bone|channel,bone?,channel?,name,note,starts?:[{list,index,frame,to,name}],keys?:[integer],range?:[number,number],wrong?}]","said":"string|null","copied":"boolean","only_missing_overlays":"boolean"}"#,
+    "What the Clip screen shows, and what it is told to show: the clip by name or number (or a new one by doc), the frame, what plays, the bones and the keys picked, and what a drag in the picture does. Holding names a weapon for the character's right hand, or null for none. Nothing in the clip changes. clip.do works on what is picked here",
+    r#"{"tag?":"string (a jmad; default the one shown last)","clip?":"string|integer (its name or number)","doc?":"integer (instead of clip)","model?":"string (who wears it)","holding?":"string|null (a weapon tag, or none)","over?":"string|integer|null (what an overlay is seen over)","frame?":"number","play?":"boolean","speed?":"number (0.1 to 4)","repeat?":"boolean","range?":"[from,to]|null (frames)","bones?":"[string|integer]","keys?":"[{bone:string|integer,channel:rotation|translation|scale,frame:integer}]","open?":"boolean (the tracks answer with their curves' ends)","only?":"boolean (tracks for what is picked alone)","only_missing_overlays?":"boolean (filter the Also plays pane)","hands?":"{tool?:pick|turn|move|size,key_as_i_go?:boolean,hold?:boolean,mirror?:boolean,snap?:boolean,catch?:boolean,bones?:boolean}"}"#,
+    r#"{"tag":"string","clip":"{index,name,type,frames,codecs,aim_grid,error}|null","new":"boolean","doc":"integer|null","why":"string|null (it has no keys)","model":"string|null","holding":"string|null","over":"integer|null","frame":"number","frames":"integer","playing":"boolean","speed":"number","repeat":"boolean","range":"[from,to]|null","bones":"[string]","keys":"[{bone,channel,frame}]","hands":"object","tracks":"[{track:moments|sounds|moves|bone|channel,bone?,channel?,name,note,starts?:[{list,index,frame,to,name}],keys?:[integer],range?:[number,number],wrong?}]","said":"string|null","copied":"boolean","only_missing_overlays":"boolean"}"#,
     r#"{"tag":"jmad:invented\\stickman","clip":"combat:idle","frame":1,"bones":["body"]}"#,
 );
 
 pub(super) const DO: MethodDef = def(
     m::CLIP_DO,
-    "Do what a press on the Clip screen does, to the clip clip.view shows: the bones and the keys picked there, at its frame. One step of Undo. `do` is key; put {bone,tool:turn|move|size,to:[number]} (degrees about X, Y and Z); reach {bone,to:[x,y,z]}; unkey; clear; thin; mirror; copy; paste {across?}; between {shape:step|linear|smooth}; shift {by}; length {frames}; fewer; edit {edit} (an edit of anim.clip.edit); moment {starts:{event:integer}|{sound:string}|{effect:string},frame?}; move_moment and remove_moment {list:frame|sound|effect,index}; repeats {from}; name {name}; plays {doing?,holding?,weapon?,when?}; new {name,frames?}; duplicate {clip?,name?}; from {doc}; bring {file}",
-    r#"{"do":"string","bone?":"string|integer","tool?":"turn|move|size","to?":"[number]","across?":"boolean","shape?":"step|linear|smooth","by?":"integer (frames)","frames?":"integer","edit?":"object","starts?":"{event:integer}|{sound:string}|{effect:string}","frame?":"integer","list?":"frame|sound|effect","index?":"integer","from?":"integer","name?":"string","doing?":"string","holding?":"string","weapon?":"string","when?":"string","clip?":"integer","doc?":"integer","file?":"string"}"#,
+    "Do what a press on the Clip screen does, to the clip clip.view shows: the bones and the keys picked there, at its frame. One step of Undo. `do` is key; put {bone,tool:turn|move|size,to:[number]} (degrees about X, Y and Z); reach {bone,to:[x,y,z]}; unkey; clear; thin; mirror; copy; paste {across?}; between {shape:step|linear|smooth}; shift {by}; length {frames}; fewer; edit {edit} (an edit of anim.clip.edit); moment {starts:{event:integer}|{sound:string}|{effect:string},frame?}; move_moment and remove_moment {list:frame|sound|effect,index}; repeats {from}; name {name}; playback {kind:base|overlay|replacement} before adding keys or layers; plays {doing?,holding?,weapon?,when?}; new {name,frames?}; duplicate {clip?,name?}; from {doc}; bring {file}",
+    r#"{"do":"string","bone?":"string|integer","tool?":"turn|move|size","to?":"[number]","across?":"boolean","shape?":"step|linear|smooth","by?":"integer (frames)","frames?":"integer","edit?":"object","starts?":"{event:integer}|{sound:string}|{effect:string}","frame?":"integer","list?":"frame|sound|effect","index?":"integer","from?":"integer","name?":"string","kind?":"base|overlay|replacement","doing?":"string","holding?":"string","weapon?":"string","when?":"string","clip?":"integer","doc?":"integer","file?":"string"}"#,
     r#"{"did":"string","doc":"integer|null","revision":"integer|null","frames":"integer"}"#,
     r#"{"do":"key"}"#,
 );
@@ -89,7 +89,16 @@ pub(super) fn view(app: &mut App, p: &P) -> Reply {
     }
     if let Some(name) = p.opt_str("model")? {
         let names: Vec<&str> = info.users.iter().map(|u| u.name.as_str()).collect();
-        app.anim.bench.model = names.iter().position(|n| *n == name).ok_or_else(|| invalid(format!("model: {name:?} (it has: {})", names.join(", "))))?;
+        let model = names.iter().position(|n| *n == name).ok_or_else(|| invalid(format!("model: {name:?} (it has: {})", names.join(", "))))?;
+        app.clip_wearer(model);
+    }
+    if let Some(value) = p.0.get("holding") {
+        let weapon = if value.is_null() {
+            None
+        } else {
+            Some(crate::app::tag_api::lookup(app.shown_tags(), value).map_err(invalid)?)
+        };
+        app.clip_hold_weapon(weapon).map_err(|why| err(code::REFUSED, why))?;
     }
     match p.0.get("over") {
         None => {}
@@ -217,6 +226,7 @@ fn answer(app: &mut App, open: bool) -> Reply {
         "doc": s.doc,
         "why": s.why,
         "model": s.model,
+        "holding": bench.weapon.and_then(|id| crate::app::edit_lines::tag_ref(app.shown_tags(), id)),
         "over": s.base,
         "frame": bench.head.frame,
         "frames": s.frames,

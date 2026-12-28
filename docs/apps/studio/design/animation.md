@@ -45,8 +45,9 @@ The character in the middle, his bones at the left, the kit's one
 [timeline](../component-kit.md#the-timeline) below. The bones, rings and tools
 are [Rig](rig.md)'s.
 
-**Preview settings** picks who wears the clip, the clip under an overlay, the
-light and its brightness. **Time** is the clock of what moves in the
+**Preview settings** picks who wears the clip, the weapon in their right
+hand, the clip under an overlay, the light and its brightness. **Holding**
+requires a character with a named hand marker. **Time** is the clock of what moves in the
 materials. The lamp and Run stay on the bar.
 
 | Track | Holds |

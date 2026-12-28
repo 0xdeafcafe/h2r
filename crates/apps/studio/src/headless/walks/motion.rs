@@ -333,6 +333,48 @@ fn clip_playback_choice_undoes_and_reopens() -> Result<()> {
     })
 }
 
+#[test]
+#[ignore = "needs a Halo 2 disc and a graphics adapter"]
+fn clip_holding_previews_a_weapon_without_editing_the_clip() -> Result<()> {
+    const MARINE: &str = r"objects\characters\marine\marine";
+    const RIFLE: &str = r"objects\weapons\rifle\battle_rifle\battle_rifle";
+    walk("motion-clip-holding", |run| {
+        let mut w = open_small(run)?;
+        w.level(LIPS_MAP);
+        w.step("open-clip", |w| {
+            open_tag(w, *b"jmad", MARINE)?;
+            w.until("clip picture", |w| w.h.scene.find(CLIP_PICTURE).is_ok())?;
+            w.app.clip_hand_marker().map_err(anyhow::Error::msg)?;
+            Ok(())
+        });
+        w.step("hold-weapon", |w| {
+            let doc = clip_doc(w)?;
+            let revision = w.app.anim_doc(doc).map_err(anyhow::Error::msg)?.revision();
+            let rifle = w.app.shown_tags().tags().iter()
+                .find(|t| t.group.0 == *b"weap" && t.name == RIFLE)
+                .context("the level has no battle rifle")?.id;
+            w.click("##clip-settings")?;
+            w.click("###clip-holding")?;
+            w.input(Step::Type(RIFLE.to_owned()))?;
+            w.key(Key::Enter)?;
+            ensure!(w.app.anim.bench.weapon == Some(rifle), "the preview did not pick the rifle");
+            ensure!(w.app.anim_doc(doc).map_err(anyhow::Error::msg)?.revision() == revision, "preview edited the clip");
+            Ok(())
+        });
+        w.step("put-weapon-down", |w| {
+            if w.h.scene.find("###clip-holding").is_err() {
+                w.click("##clip-settings")?;
+            }
+            w.click("###clip-holding")?;
+            w.input(Step::Type("None".to_owned()))?;
+            w.click("###clip-holding-0")?;
+            ensure!(w.app.anim.bench.weapon.is_none(), "None left the weapon in his hand");
+            Ok(())
+        });
+        Ok(())
+    })
+}
+
 /// The Warthog's own graph has its body, its wheels and what they hang on;
 /// the turret on it is another model.
 #[test]
