@@ -53,11 +53,12 @@ pub(super) fn hint(app: &App) -> Option<String> {
 pub(super) fn lend(cx: &mut Cx<'_, '_>, left: Option<Framing>) {
     cx.studio.viewport.crop_source = None;
     let p = &cx.app.map_picture;
+    let keys = cx.focused && free(cx.ui);
     cx.studio.viewport.framing = p.framing().then(|| {
         let mut frame = left.unwrap_or_else(|| Framing::new(p.crop));
         // The agent API moves it too.
         frame.crop = p.crop;
-        frame.keys = cx.focused && free(cx.ui);
+        frame.keys = keys;
         frame
     });
 }
@@ -468,5 +469,37 @@ mod tests {
     fn it_is_in_front_only_with_a_level() {
         let app = App::new();
         assert!(!holds(&app) && hint(&app).is_none());
+    }
+
+    #[cfg(feature = "native")]
+    #[test]
+    fn cancel_puts_the_frame_away_and_keeps_the_picture_pane() {
+        use crate::app::Action;
+        use crate::app::world_tool::WorldTool;
+        use crate::headless::ONE_CONTEXT;
+        use crate::play::testing::Temp;
+        use crate::script::{Button as Press, Step};
+
+        let _one = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
+        let dir = Temp::new("picture-cancel");
+        let mut app = App::new();
+        app.set_data_root(dir.0.join("data"));
+        app.dispatch(Action::OpenSource(dir.map("example")));
+        let form = app.session.form_defaults();
+        app.save_map_package(&form);
+        let mut h = super::super::tests::window(&mut app, WorldTool::Select);
+        app.dispatch(Action::LevelPicture);
+        h.frame(&mut app, 1.0 / 60.0).unwrap();
+        h.frame(&mut app, 1.0 / 60.0).unwrap();
+        assert!(app.map_picture.framing());
+        assert!(h.scene.find("pane-world-picture>###picture-use").is_ok());
+        let before = app.picture_facts_held().unwrap().size;
+        h.step(&mut app, &Step::Click("pane-world-picture>###picture-cancel".into(), Press::Left)).unwrap();
+        h.frame(&mut app, 1.0 / 60.0).unwrap();
+        assert!(!app.map_picture.framing());
+        assert!(app.map_picture.open());
+        assert_eq!(app.picture_facts_held().unwrap().size, before);
+        assert!(h.scene.find("pane-world-picture>###picture-frame").is_ok());
+        assert!(h.scene.find("pane-world-picture>###picture-cancel").is_err());
     }
 }

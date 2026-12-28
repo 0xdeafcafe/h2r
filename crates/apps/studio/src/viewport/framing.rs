@@ -168,7 +168,6 @@ impl Framing {
 
 impl ViewportView {
     /// Whether there was a World surface for the framing overlay.
-    #[cfg(feature = "native")]
     pub(crate) fn picture_surface_drawn(&self) -> bool {
         self.shown.is_some()
     }
