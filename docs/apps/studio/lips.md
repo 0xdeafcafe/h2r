@@ -154,10 +154,12 @@ says so, and the line gets its curve all the same.
 **Brows** raises or lowers the rig's paired brow bones. **Blinks** moves
 each upper lid towards the corresponding lower lid. A slider explains when
 the speaker's rig has no bones for it. Changing a value adds a key at the
-playhead. A double-click on a key goes to its tick, a drag moves it and
-Delete removes it. Values blend linearly between keys and use the neutral
-pose before the first key. They affect the portrait and keep their own keys
-when the mouth is redrawn.
+playhead.
+
+Double-click a key to go to its tick, drag to move it or press Delete to
+remove it. Values blend linearly between keys and use the neutral pose
+before the first key. The portrait uses these keys even when the mouth is
+redrawn.
 
 The picture is drawn at twice the size it is shown and only when something in
 it changed (`Portrait`). A frame that does not show it lets it go.
@@ -210,7 +212,6 @@ Shapes are in [agent-api-methods-assets.md](agent-api/agent-api-methods-assets.m
 | The shapes on the face | the picture and the game show how far open the mouth is. The shapes make that curve and are kept with the words |
 | Pictures in the grid of mouths | icons |
 | **Looks at** | the line's portrait has no staged target |
-| **Between keys** | shows how hand-drawn keys join, always in straight lines, a byte a tick |
 | Another length | not there: a curve is as long as its line |
 | A line whose mouth is in a shared cache | changed for the level that is open, not for every level at once. Most lines of the campaign are |
 | The words the level shows | not changed by what is typed here. Its strings are |

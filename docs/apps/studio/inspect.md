@@ -162,6 +162,7 @@ Face compares an edge and its neighbour in a local projection and in
 lightmap UV space. Click a shared edge in the picture or select its row
 below to change edges. `inspect.face {address, show: true, edge}` selects
 the same edge by its zero-based number.
+
 Return opens the neighbour. Vertices shows the three corners. A gap
 suggests where to look for a seam. Check all faces sends geometry
 findings to Problems. Instances still use definition space.
