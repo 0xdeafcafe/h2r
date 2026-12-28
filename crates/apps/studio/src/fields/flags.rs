@@ -8,6 +8,21 @@ use crate::ui::kit::flags::{Command, Flag, Flags, Keys, State, name_matches};
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::menu::MenuRow;
 
+/// Short captions for long switches in the vehicle and seat grids. The
+/// tooltip, expanded list and both searches retain the definition wording.
+fn compact_name(name: &str) -> Option<&'static str> {
+    Some(match name {
+        "can_trigger_automatic_opening_doors" => "Can open automatic doors",
+        "kills_riders_at_terminal_velocity" => "Terminal speed kills riders",
+        "first_person_camera_slaved_to_gun" => "First person follows gun",
+        "allow_vehicle_communication_animations" => "Vehicle comms animations",
+        "ai_firing_disabled_by_maximum_acceleration" => "Max accel. stops AI fire",
+        "boarding_need_any_passenger" => "Boarding needs a rider",
+        "invisible_under_major_damage" => "Hidden with major damage",
+        _ => return None,
+    })
+}
+
 /// The local query a flag-name hit passes from Find a field.
 fn local_query<'a>(query: &'a str, list: &[Flag<'_>]) -> &'a str {
     let query = query.trim();
@@ -27,7 +42,7 @@ impl Cx<'_, '_> {
         let value = row::le(b);
         let bits = picker::bits(names, u32::from(bytes) * 8);
         let does = super::rows::does(r);
-        let list: Vec<_> = bits.iter().map(|b| Flag { bit: b.bit, name: if b.name.is_some() { &b.label } else { "" }, does }).collect();
+        let mut list: Vec<_> = bits.iter().map(|b| Flag { bit: b.bit, name: if b.name.is_some() { &b.label } else { "" }, does }).collect();
         let selected = self.st.selected.as_ref().is_some_and(|s| s.tag == self.tag && s.address == r.address);
         let query = if self.form && selected { local_query(&self.st.settings.search, &list) } else { "" };
         let was = (r.edited || r.saved_edited).then(|| self.set_beside(at, r)).flatten().map(|b| row::le(&b));
@@ -60,6 +75,16 @@ impl Cx<'_, '_> {
         let remembered = self.st.open_flags.contains(&r.field.name);
         let state = self.st.flag_boxes.entry(r.address).or_insert_with(|| State::new(remembered));
         state.page_search(query);
+        if !state.is_open() {
+            for (flag, bit) in list.iter_mut().zip(&bits) {
+                if let Some(short) = bit.name.as_deref().and_then(compact_name) {
+                    if r.read_only.is_none() {
+                        flag.does = flag.name;
+                    }
+                    flag.name = short;
+                }
+            }
+        }
         state.keep_changed(other_changes);
         let mut next = value;
         let used_space = keys.as_ref().is_some_and(|keys| matches!(keys.command, Some(Command::Space)));
@@ -136,7 +161,7 @@ mod tests {
                 "\
 group weap 0x10
   0x0 f32 speed
-  0x4 flags32 flags bits=loud|quiet|a|b|c|d|e|f|g|h|i|j|k|l|m|heavy_recoil|light_recoil
+  0x4 flags32 flags bits=loud|quiet|a|b|c|d|e|f|g|h|i|j|k|l|allow_vehicle_communication_animations|heavy_recoil|light_recoil
   0x8 pad 0x8
 ",
             )
@@ -187,12 +212,18 @@ group weap 0x10
         let read = |app: &crate::App| row::le(&app.tags.read(tag, addr, 4).unwrap());
         let id = |bit: u32| format!("###flags-{addr:x}-{bit}");
         assert_eq!(read(&app), 0x20001);
+        let loud = h.scene.find(&id(0)).unwrap().0;
+        let quiet = h.scene.find(&id(1)).unwrap().0;
+        assert_eq!(loud[1], quiet[1], "the first two flags share a line");
+        assert!(loud[2] <= quiet[0], "the two click targets do not overlap");
         assert!(h.scene.find(&format!("Bit 17{}", id(17))).is_err(), "folded");
         click(&mut h, &mut app, &mut st, &format!("Quiet{}", id(1)));
         assert_eq!(read(&app), 0x20003);
         app.dispatch(Action::Undo);
         assert_eq!(read(&app), 0x20001);
         click(&mut h, &mut app, &mut st, &format!("###flags-{addr:x}-fold"));
+        let full = row::words("allow_vehicle_communication_animations");
+        assert!(h.scene.find(&format!("{full}{}", id(14))).is_ok(), "expansion restores the definition name");
         click(&mut h, &mut app, &mut st, &format!("Bit 17{}", id(17)));
         assert_eq!(read(&app), 1);
 

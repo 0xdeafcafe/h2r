@@ -125,8 +125,9 @@ pub(crate) fn help(ui: &Ui, id: &str, text: &str) {
 /// A line whose status or content supplies its ink.
 pub(crate) fn coloured(ui: &Ui, colour: [f32; 4], text: impl AsRef<str>) {
     let text = text.as_ref();
-    let colour = theme::look_colour(colour);
-    crate::paint_probe::stock_text(ui, text, Some(colour), StyleColor::Text, || ui.text_colored(colour, text));
+    crate::paint_probe::stock_text(ui, text, Some(theme::look_colour(colour)), StyleColor::Text, || {
+        ui.text_colored(theme::look_colour(colour), text);
+    });
 }
 
 /// A warning in the active font.

@@ -13,10 +13,9 @@ mod side;
 mod shelf;
 mod table;
 
-pub(in crate::ui) use rows::unsaved_row;
-
 use dear_imgui_rs::{Key as K, Ui};
 
+pub(in crate::ui) use self::rows::unsaved_row;
 use self::command::{Ask, MOVE, OUT, Picked, TAKE_OUT, TURN};
 use self::moving::Move;
 use self::parts::{Pack, beside, counted};
@@ -290,14 +289,14 @@ impl Changes {
 
     fn shelf(&mut self, cx: &mut Cx<'_, '_>, pack: &Pack) -> Option<Ask> {
         let ui = cx.ui;
-        let mut dock = Dock::new(ui, Area::here(ui, cx.room));
-        dock.top(size::PANE_TOOLS, |area| {
+        let mut pane = Dock::new(ui, Area::here(ui, cx.room));
+        pane.top(size::PANE_TOOLS, |area| {
             bar::pane_bar(ui, "changes-filters", area.width(), size::TOOL, |end, width| match end {
                 bar::End::Left => self.cards.filters(ui, width),
                 bar::End::Right => Self::list(cx),
             });
         });
-        dock.fill(|area| {
+        pane.fill(|area| {
             if cx.app.changes_page.list {
                 self.rows.draw(cx, pack, area.size())
             } else {
@@ -312,7 +311,9 @@ impl Changes {
     }
 
     pub(in crate::ui::screens) fn past_button(&self, cx: &mut Cx<'_, '_>) {
-        if Tool::new("changes-past", Icon::Clock, "Its history", "Everything that was done to it, in History").key(Bound::Panel(PAST)).show(cx.ui) {
+        if crate::ui::kit::button::Button::new("changes-past", "Its history", "Everything that was done to it, in History")
+            .icon(Icon::Clock).key(Bound::Panel(PAST)).show(cx.ui)
+        {
             cx.app.changes_past(&self.shown);
         }
     }
@@ -331,25 +332,23 @@ impl Changes {
     /// The view in front, over `room`.
     fn body(&mut self, cx: &mut Cx<'_, '_>, room: [f32; 2], wrong: Option<String>) {
         let pack = self.pack();
-        let ui = cx.ui;
         let mut said = self.says(cx, &pack);
         said.extend(wrong.map(|why| (Level::Warning, why)));
+        let ui = cx.ui;
         let mut dock = Dock::new(ui, Area::here(ui, room));
-        messages(ui, &mut dock, &said);
+        messages(ui, &said, &mut dock);
         self.destination(cx, &mut dock);
-        let room = dock.rest();
         let ask = match view_of(cx.app) {
             View::Changes if !self.cards.is_empty() => {
-                let mut dock = Dock::new(ui, room);
-                let controls = cx.app.changes_front().is_some() && room.height() > 2.0 * size::toolbar();
+                let controls = cx.app.changes_front().is_some() && room[1] > 2.0 * size::toolbar();
                 let foot = controls.then(|| dock.cut(Edge::Bottom, Len::Is(size::toolbar())));
-                self.compare.draw(cx, &mut self.pictures, &pack, dock.rest());
-                foot.and_then(|area| area.draw(ui, |area| self.subject(cx, area.width())).flatten())
+                dock.fill(|area| self.compare.draw(cx, &mut self.pictures, &pack, area));
+                foot.and_then(|area| area.draw(ui, |area| self.subject(cx, area.width()))).flatten()
             }
-            View::Changes if cx.app.changes_page.list => room.draw(ui, |area| self.rows.draw(cx, &pack, area.size())).flatten(),
-            View::Changes => room.draw(ui, |area| self.cards.draw(cx, &mut self.pictures, &pack, area.size())).flatten(),
+            View::Changes if cx.app.changes_page.list => dock.fill(|area| self.rows.draw(cx, &pack, area.size())).flatten(),
+            View::Changes => dock.fill(|area| self.cards.draw(cx, &mut self.pictures, &pack, area.size())).flatten(),
             View::History => None,
-            View::Levels => room.draw(ui, |area| self.levels.draw(cx, &pack, area.size())).flatten(),
+            View::Levels => dock.fill(|area| self.levels.draw(cx, &pack, area.size())).flatten(),
             View::Files | View::Sharing => None,
         };
         if let Some(ask) = ask {
@@ -440,17 +439,16 @@ impl Changes {
 
 }
 
-/// Rows of messages at the top of the document.
-fn messages(ui: &Ui, dock: &mut Dock<'_>, said: &[(Level, String)]) {
+/// Rows of messages at the top of `room`. The room left under them.
+fn messages(ui: &Ui, said: &[(Level, String)], dock: &mut Dock<'_>) {
     if said.is_empty() {
         return;
     }
-    let high = 2.0 * space::icon() + said.len() as f32 * size::row();
-    dock.top(high, |area| {
-        let inner = area.pad(Pad::sides(space::edge(), space::icon()));
-        let mut lines = Dock::new(ui, inner);
-        for (level, words) in said {
-            lines.top(size::row(), |row| feedback::message(ui, *level, words, row.width()));
+    let rows = vec![Len::Is(size::row()); said.len()];
+    dock.top(size::row() * said.len() as f32 + 2.0 * space::icon(), |area| {
+        let rows = area.pad(Pad::sides(space::edge(), space::icon())).rows(&rows, 0.0);
+        for (area, (level, words)) in rows.into_iter().zip(said) {
+            area.draw(ui, |area| feedback::message(ui, *level, words, area.width()));
         }
     });
 }

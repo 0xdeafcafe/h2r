@@ -26,6 +26,7 @@ A string table (`unic`) opens on its own page. **Form** shows the tag's fields.
 | Search | Matches a name, key or the words on screen, including drafts. The match count appears beside the query |
 | Column heading | Sorts up, down, then returns to the game's order. Only visible rows are drawn |
 | State | **Changed** means the package supplies the words. **Not saved** means there is a draft |
+| Table | Shows the string table’s full tag path |
 | Words | Counts UTF-16 units out of 255. Drag to select. The preview below the field uses the game's button pictures when available |
 | Icons | Inserts a glyph at the cursor. A, B, X and Y are also beside the picker. X appears as `‹E102›` in the field and counts as one unit |
 | Put back | Drops the draft and shows the saved words |

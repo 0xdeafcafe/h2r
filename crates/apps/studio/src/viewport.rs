@@ -31,6 +31,7 @@ pub(crate) mod placed;
 pub(crate) mod placements;
 pub(crate) mod placing;
 mod pool_tool;
+mod selection_outline;
 pub(crate) mod stage;
 pub(crate) mod terrain_tool;
 pub(crate) mod tools;
@@ -1226,6 +1227,10 @@ impl ViewportView {
                 }
             }
             let op = gizmo_operation(self.op, &t, scale.is_some());
+            if op == Operation::TRANSLATE {
+                let picture = gizmo_look::Picture::new(&at.camera, at.origin, at.size);
+                gizmo_look::placement_move(&gizmo, &picture, t.position, ui.io().mouse_pos());
+            }
             let start = model;
             let mut config = gizmo
                 .manipulate_config(&view, &proj, &mut model)
@@ -1237,6 +1242,9 @@ impl ViewportView {
             let changed = config.build();
             over = gizmo.is_over();
             using = gizmo.is_using();
+            if op == Operation::TRANSLATE {
+                gizmo_look::end_placement_move(&gizmo);
+            }
             self.decorate(ui, &gizmo, at, &start, &model, op, &snap);
             // A move in slide mode (the option, or Shift held) follows the
             // surface under the pointer, not the handle's axes.
@@ -1318,9 +1326,9 @@ impl ViewportView {
 
     /// The selection's in-view widget (docs/apps/studio/editor-scenario.md,
     /// "The gizmo"): one 2D bracket round a multi-selection, or round a
-    /// lone placement without a model box (a model's box draws its own
-    /// corner brackets, `gameplay_view::bracket_edges`), and a label
-    /// (type glyph and name, or the count) beside it, clear of the
+    /// lone placement without a model box. A placed item has its own
+    /// silhouette. A respawn label waits for hover or Show. Other labels
+    /// (type glyph and name, or the count) stand beside it, clear of the
     /// gizmo's disc and of the captions drawn.
     fn selection_widget(&mut self, ui: &Ui, desk: &desk::Desk<'_>, camera: &geometry::Camera, rect: [f32; 4], labelled: bool, captions: &[[f32; 4]]) {
         self.selection_chip = None;
@@ -1328,7 +1336,7 @@ impl ViewportView {
             return;
         }
         let selection: Vec<_> = desk
-                    .session
+            .session
             .selection()
             .into_iter()
             .filter(|(kind, _)| desk.layers.placement(*kind))
@@ -1336,6 +1344,11 @@ impl ViewportView {
         let Some(&first) = selection.first() else {
             return;
         };
+        if let &[(BlockKind::NetgameEquipment, i)] = selection.as_slice()
+            && !self.picture_marks.drawn().contains(&scenario_edit::gameplay_view::Target::Placement(first.0, i))
+        {
+            return;
+        }
         let (origin, size) = ([rect[0], rect[1]], [rect[2], rect[3]]);
         let view = [rect[0], rect[1], rect[0] + rect[2], rect[1] + rect[3]];
         let picture = gizmo_look::Picture::new(camera, origin, size);
@@ -1365,7 +1378,7 @@ impl ViewportView {
         let many = selection.len() > 1;
         let list = ui.get_window_draw_list();
         let _clip = list.push_clip_rect(origin, [view[2], view[3]], true);
-        if many || !boxed {
+        if many || (!boxed && first.0 != BlockKind::NetgameEquipment) {
             gizmo_look::draw_bracket(&list, target, crate::theme::TEXT, 1.5);
         }
         let (kind, i) = desk.session.selected().filter(|p| selection.contains(p)).unwrap_or(first);

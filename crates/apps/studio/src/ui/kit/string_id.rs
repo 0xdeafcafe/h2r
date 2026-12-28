@@ -16,7 +16,7 @@
 use dear_imgui_rs::{Key, MouseButton, Ui, WindowFlags, sys};
 
 use super::button::Button;
-use super::field::{Boxed, Change, action_end, action_pitch, field_action, field_off, typed};
+use super::field::{ActionBounds, Boxed, Change, action_end, action_pitch, field_action, field_off, typed};
 use super::icon::Icon;
 use super::menu;
 use super::row::{self, Row};
@@ -212,6 +212,13 @@ impl StringField<'_> {
     /// `find` answers the strings that fit a text. The part typed in stays
     /// the last item.
     pub(crate) fn show(&self, ui: &Ui, typing: &mut Typing, find: impl FnOnce(&str) -> Found) -> Option<StringHit> {
+        self.show_measured(ui, typing, &mut ActionBounds::default(), find)
+    }
+
+    pub(crate) fn show_measured(
+        &self, ui: &Ui, typing: &mut Typing, bounds: &mut ActionBounds, find: impl FnOnce(&str) -> Found,
+    ) -> Option<StringHit> {
+        *bounds = ActionBounds::default();
         let [x, y] = ui.cursor_screen_pos();
         let max = [x + self.width, y + size::field()];
         let can_open = !self.value.is_empty();
@@ -251,7 +258,9 @@ impl StringField<'_> {
             if can_open && tools >= x {
                 ui.set_cursor_screen_pos([tools, y]);
                 let tip = Tip::new("Open", &does);
-                if field_action(ui, &format!("{}-open", self.id), Icon::Open, tip, size::field(), None).clicked {
+                let on = field_action(ui, &format!("{}-open", self.id), Icon::Open, tip, size::field(), None);
+                bounds.open = Some(ActionBounds::area(&on));
+                if on.clicked {
                     hit = Some(StringHit::Open);
                 }
             }
@@ -260,6 +269,7 @@ impl StringField<'_> {
                 ui.set_cursor_screen_pos([pick_x, y]);
                 let tip = Tip::new("Pick", "Lists the level's strings").key(Bound::Focused("Return"));
                 let on = field_action(ui, &format!("{}-pick", self.id), Icon::Search, tip, size::field(), self.off);
+                bounds.pick = Some(ActionBounds::area(&on));
                 picks = on.clicked;
                 picking = on.held;
             }

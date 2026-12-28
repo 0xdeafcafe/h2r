@@ -2,6 +2,7 @@
 //! controller. The inspection well shares the tile's source and tooltip.
 use super::button::{self, Button};
 use super::card::{Shown, picture};
+use super::form::Property;
 use super::icon::Icon;
 use super::menu::{self, MenuRow};
 use super::tips::{Bound, Tip};
@@ -9,7 +10,21 @@ use super::tokens::{self as t, size, space};
 use super::touch::{across, end_at, fill, label, line, mid, text, touch};
 use super::words;
 use crate::theme;
-use dear_imgui_rs::{Key, MouseButton, Ui};
+use dear_imgui_rs::{Key, MouseButton, StyleVar, Ui};
+
+const TILE_SIZE: [f32; 2] = [136.0, 144.0];
+const ART_ZONE: f32 = 48.0;
+const ART_GAP: f32 = 12.0;
+const CAPTION_LINE: f32 = 16.0;
+const FALLBACK_TOP: f32 = 20.0;
+const FALLBACK_ALPHA: f32 = 0.52;
+const SELECTED_EDGE: f32 = 2.0;
+const PROMPT_HEIGHT: f32 = 76.0;
+const PROMPT_EDGE: f32 = 1.0;
+const PROMPT_INSET: f32 = 20.0;
+const PROMPT_BOTTOM: f32 = 24.0;
+const PICKUP_SHADE: f32 = 1.0 / 3.0;
+const INSPECT_WELL: f32 = 240.0;
 
 pub(crate) struct Tile<'a> {
     pub name: &'a str,
@@ -45,9 +60,24 @@ pub(crate) struct Board<'a> {
 }
 
 fn centred(ui: &Ui, at: [f32; 2], size: [f32; 2], words: &str, colour: [f32; 4]) {
+    let dl = theme::paint();
+    let _clip = dl.clip(at, [at[0] + size[0], at[1] + size[1]]);
     let shown = words::fit(ui, words, size[0]);
     let x = mid(at[0], size[0], ui.calc_text_size(&shown)[0]);
-    text(ui, &theme::paint(), x, at[1], size[1], size[0], colour, &shown);
+    text(ui, &dl, x, at[1], size[1], size[0], colour, &shown);
+}
+
+/// Fit the nominal tile if there is room, then keep the wide grid until
+/// the names need a narrower column count.
+fn grid_columns(available: f32, name_w: f32, gap: f32) -> (usize, f32) {
+    let fits = |cols: usize, cell: f32| available >= cols as f32 * (cell + gap) - gap;
+    let cols = if fits(6, name_w.min(TILE_SIZE[0])) { 6 } else if fits(3, name_w.min(TILE_SIZE[0])) { 3 } else { 1 };
+    let cell = ((available + gap) / cols as f32 - gap).floor().clamp(1.0, TILE_SIZE[0]);
+    (cols, cell)
+}
+
+fn grid_span(cells: usize, cell: f32, gap: f32) -> f32 {
+    cells as f32 * cell + cells.saturating_sub(1) as f32 * gap
 }
 
 impl Board<'_> {
@@ -68,7 +98,9 @@ impl Board<'_> {
         let picked = self.set == set && self.unit == unit;
         let id = format!("controls-tile-{set}-{unit}");
         let name = format!("{} · {}", self.sets[set], tile.name);
-        let does = if set < self.stock {
+        let does = if self.listening {
+            "Stop listening before choosing another button"
+        } else if set < self.stock {
             "Use New set to make an editable copy"
         } else if set != self.set {
             "Pick this column before dropping a picture here"
@@ -79,34 +111,47 @@ impl Board<'_> {
         ui.set_cursor_screen_pos(at);
         let on = touch(ui, &label("", &id), [w, h], &tip);
         let dl = theme::paint();
-        let rest = if picked { t::SELECTED_CARD } else { theme::FLAT_BUTTON };
-        fill(&dl, on.min, on.max, on.ease(rest, t::FIELD_HOVER, t::BUTTON_PRESS));
+        let _clip = dl.clip(on.min, on.max);
+        let rest = if picked { t::SELECTED_CARD } else { t::DOCUMENT };
+        let hover = if picked { t::SELECTED_CARD } else { t::FIELD_HOVER };
+        let face = if self.listening { rest } else { on.ease(rest, hover, t::BUTTON_PRESS) };
+        fill(&dl, on.min, on.max, face);
         if picked {
             line(&dl, on.min, on.max, t::LINK);
+            if !self.compare && w > 2.0 * SELECTED_EDGE {
+                let inset = SELECTED_EDGE - 1.0;
+                line(&dl, on.min.map(|v| v + inset), on.max.map(|v| v - inset), t::LINK);
+            }
         }
         let gap = space::icon();
-        let caption = ui.text_line_height() + gap;
-        let image_h = if self.compare { h } else { (h - caption * 2.0).max(1.0) };
+        let image_top = if self.compare { at[1] } else { mid(at[1], h, ART_ZONE + ART_GAP + CAPTION_LINE) };
+        let image_h = if self.compare { h } else { ART_ZONE };
         if let Some((texture, pixels)) = tile.art {
             picture::fitted(
                 ui,
                 texture,
                 pixels.map(|n| n as f32),
-                [[at[0] + gap, at[1]], [(w - 2.0 * gap).max(1.0), image_h]],
+                [[at[0] + gap, image_top], [(w - 2.0 * gap).max(1.0), image_h]],
                 if self.compare { 1.0 } else { 2.0 },
-                if tile.fallback { theme::faded(theme::IMAGE, 0.45) } else { theme::IMAGE },
+                if tile.fallback { theme::faded(theme::IMAGE, FALLBACK_ALPHA) } else { theme::IMAGE },
             );
         } else if self.compare {
             centred(ui, at, [w, h], "Disc", t::DIM);
         }
         if !self.compare {
-            let below = if tile.art.is_some() { at[1] + image_h } else { mid(at[1], h, caption) };
-            centred(ui, [at[0], below], [w, caption], tile.name, t::TEXT);
+            let below = image_top + ART_ZONE + ART_GAP;
+            centred(ui, [at[0], below], [w, CAPTION_LINE], tile.name, t::TEXT);
             if tile.fallback {
-                centred(ui, [at[0], below + caption], [w, caption], "Xbox", t::DIM);
+                let _font = words::push_caption(ui);
+                let _fade = ui.push_style_var(StyleVar::Alpha(ui.clone_style().alpha() * FALLBACK_ALPHA));
+                centred(ui, [at[0], below + FALLBACK_TOP], [w, CAPTION_LINE], "Xbox", t::TEXT);
             }
         }
-        on.ring(ui, &dl, picked);
+        if picked && !self.compare && w > 2.0 * SELECTED_EDGE {
+            super::touch::finish(ui, &dl, on.min.map(|v| v + SELECTED_EDGE), on.max.map(|v| v - SELECTED_EDGE), on.focused, true);
+        } else {
+            on.ring(ui, &dl, picked);
+        }
         if on.hovered && set == self.set {
             hit.hover = Some(unit);
         }
@@ -156,54 +201,59 @@ impl Board<'_> {
     pub(crate) fn draw(&self, ui: &Ui, room: [f32; 2], keys: bool, tiles: &[Tile<'_>], prompts: &[Prompt<'_>]) -> Hit {
         let mut hit = Hit::default();
         let [x, y] = ui.cursor_screen_pos();
-        let edge = space::edge().min(room[1] * 0.06);
+        let [width, height] = room;
+        if self.sets.is_empty() || self.order.is_empty() || width < 1.0 || height < 1.0 {
+            return hit;
+        }
+        fill(&theme::paint(), [x, y], [x + width, y + height], t::DOCUMENT);
         let gap = space::icon();
-        let row_h = size::row() + 2.0;
-        let strip = (room[1] * 0.15).clamp(row_h * 2.0, row_h * 3.5);
-        let height = (room[1] - strip - 3.0 * edge).max(1.0);
-        let width = (room[0] - 4.0 * edge).max(1.0);
-        ui.set_cursor_screen_pos([x + 2.0 * edge, y + edge]);
-        across(ui, if self.compare { "##controls-table" } else { "##controls-grid" }, [width, height], || {
+        let row_h = size::PROPERTY;
+        let strip = if prompts.is_empty() { 0.0 } else { (PROMPT_HEIGHT + 2.0 * PROMPT_EDGE).min(height * 0.5) };
+        let bottom = if prompts.is_empty() { 0.0 } else { PROMPT_BOTTOM.min((height - strip) * 0.5) };
+        let board_h = (height - strip - bottom).max(1.0);
+        let compare_edge = if self.compare { space::edge().min((width - 1.0) * 0.25).min((board_h - 1.0) * 0.5) } else { 0.0 };
+        ui.set_cursor_screen_pos([x + 2.0 * compare_edge, y + compare_edge]);
+        let board_size = [width - 4.0 * compare_edge, board_h - 2.0 * compare_edge];
+        across(ui, if self.compare { "##controls-table" } else { "##controls-grid" }, board_size, || {
             let [a, b] = ui.cursor_screen_pos();
-            let available = ui.content_region_avail()[0].max(1.0);
+            let [available, visible_h] = ui.content_region_avail().map(|n| n.max(1.0));
             let name_w = tiles.iter().map(|t| ui.calc_text_size(t.name)[0]).fold(0.0, f32::max) + 2.0 * gap;
-            let cols = if self.compare {
-                self.sets.len()
-            } else if available >= name_w * 6.0 {
-                6
+            let (cols, cell, grid_gap) = if self.compare {
+                let cols = self.sets.len();
+                let w = ((available - name_w) / cols as f32).floor().max(size::FORM_LABEL_MIN);
+                (cols, [w, row_h], 0.0)
             } else {
-                3
+                let (cols, w) = grid_columns(available, name_w, gap);
+                (cols, [w, TILE_SIZE[1]], gap)
             };
-            let rows = if self.compare { self.order.len() } else { self.order.len().div_ceil(cols) };
-            let (pitch, tall) = if self.compare {
-                (((available - name_w) / cols as f32).floor().max(size::FORM_LABEL_MIN), row_h)
+            let rows = self.order.len().div_ceil(cols);
+            let start = if self.compare {
+                [name_w, row_h]
             } else {
-                (
-                    (available / cols as f32).floor().max(1.0),
-                    (height / rows as f32).floor().clamp(ui.text_line_height() * 3.0 + 2.0 * gap, row_h * 6.7),
-                )
+                [
+                    mid(0.0, available, grid_span(cols, cell[0], grid_gap)).max(0.0),
+                    mid(0.0, visible_h, grid_span(rows, cell[1], grid_gap)).max(0.0),
+                ]
             };
-            let top = if self.compare { b + tall } else { b + ((height - rows as f32 * tall) * 0.5).max(0.0).floor() };
-            let left = if self.compare { a + name_w } else { a };
+            let pitch = cell.map(|n| n + grid_gap);
             if self.compare {
                 for (col, name) in self.sets.iter().enumerate() {
-                    let x = left + pitch * col as f32;
-                    centred(ui, [x, b], [pitch, tall], name, if col == self.set { t::LINK } else { t::LABEL });
+                    let x = a + start[0] + pitch[0] * col as f32;
+                    centred(ui, [x, b], cell, name, if col == self.set { t::LINK } else { t::LABEL });
                 }
             }
             for (i, &unit) in self.order.iter().enumerate() {
                 let row = if self.compare { i } else { i / cols };
-                let y = top + row as f32 * tall;
+                let y = b + start[1] + row as f32 * pitch[1];
                 if self.compare {
-                    text(ui, &theme::paint(), a, y, tall, name_w - gap, t::LABEL, tiles[unit].name);
+                    text(ui, &theme::paint(), a, y, cell[1], name_w - gap, t::LABEL, tiles[unit].name);
                 }
                 for col in 0..if self.compare { cols } else { 1 } {
                     let set = if self.compare { col } else { self.set };
                     let pos = if self.compare { col } else { i % cols };
-                    let pad = if self.compare { 0.0 } else { gap * 0.5 };
-                    let at = [left + pos as f32 * pitch + pad, y + pad];
+                    let at = [a + start[0] + pos as f32 * pitch[0], y];
                     let tile = &tiles[col * self.order.len() + unit];
-                    self.tile(ui, at, [(pitch - 2.0 * pad).max(1.0), tall - 2.0 * pad], [set, unit], tile, &mut hit);
+                    self.tile(ui, at, cell, [set, unit], tile, &mut hit);
                 }
             }
             if keys && !self.listening {
@@ -213,14 +263,14 @@ impl Board<'_> {
                         let moved = self.moved(cols, dx, dy);
                         if let Action::Pick(set, unit) = moved {
                             let i = self.order.iter().position(|u| *u == unit).unwrap_or(0);
-                            let row = if self.compare { i + 1 } else { i / cols };
+                            let row = if self.compare { i } else { i / cols };
                             let col = if self.compare { set } else { i % cols };
-                            let start = [(left - a) + col as f32 * pitch, row as f32 * tall];
-                            if start[0] < ui.scroll_x() || start[0] + pitch > ui.scroll_x() + available {
-                                ui.set_scroll_x((start[0] - (available - pitch) * 0.5).max(0.0));
+                            let at = [start[0] + col as f32 * pitch[0], start[1] + row as f32 * pitch[1]];
+                            if at[0] < ui.scroll_x() || at[0] + cell[0] > ui.scroll_x() + available {
+                                ui.set_scroll_x((at[0] - (available - cell[0]) * 0.5).max(0.0));
                             }
-                            if start[1] < ui.scroll_y() || start[1] + tall > ui.scroll_y() + height {
-                                ui.set_scroll_y((start[1] - (height - tall) * 0.5).max(0.0));
+                            if at[1] < ui.scroll_y() || at[1] + cell[1] > ui.scroll_y() + visible_h {
+                                ui.set_scroll_y((at[1] - (visible_h - cell[1]) * 0.5).max(0.0));
                             }
                         }
                         hit.action = Some(moved);
@@ -231,33 +281,48 @@ impl Board<'_> {
                 }
             }
         });
-        draw_prompts(ui, [x + 2.0 * edge, y + height + 2.0 * edge], [width, strip], prompts);
-        end_at(ui, [x, y + room[1]]);
+        if !prompts.is_empty() && strip >= 1.0 {
+            let inset = PROMPT_INSET.min((width - 1.0) * 0.5);
+            draw_prompts(ui, [x + inset, y + board_h], [width - 2.0 * inset, strip], prompts);
+        }
+        end_at(ui, [x, y + height]);
         hit
     }
 
     pub(crate) fn inspect(&self, ui: &Ui, room: [f32; 2], tile: &Tile<'_>, physical: &str) -> Hit {
         let mut hit = Hit::default();
         let [x, y] = ui.cursor_screen_pos();
-        let width = room[0];
+        let width = room[0].max(1.0);
         let edge = space::edge();
         let gap = space::icon();
         let h = size::button();
-        let tall = (room[1] - 5.0 * h - 4.0 * edge).clamp(3.0 * h, 12.0 * h);
         let locked = (self.set < self.stock).then_some("Use New set to make an editable copy");
         let tip =
             Tip::new(tile.name, locked.unwrap_or("Choose a picture or drop one here")).note(&tile.note).key(Bound::Focused("Return"));
         let off = locked.or(self.listening.then_some("Stop listening before changing the picture"));
+        let replace = Button::new("controls-replace", "Replace…", "Choose a picture for this control")
+            .icon(Icon::FolderOpen)
+            .key(Bound::Own("Return"))
+            .off(off);
+        let copy =
+            Button::new("controls-copy", "Copy from another set…", "Choose the set whose picture to use").icon(Icon::Copy).off(off);
+        let button_room = (width - 2.0 * edge).max(1.0);
+        let (replace_w, copy_w) = (replace.natural(ui), copy.natural(ui));
+        let wide = replace_w + edge + copy_w <= button_room;
+        let tools_h = h + 2.0 * gap + if wide { 0.0 } else { h + gap };
+        let tall = (room[1] - tools_h - size::PROPERTY - 2.0 * space::GROUP).clamp((3.0 * h).min(INSPECT_WELL), INSPECT_WELL);
         let on = {
             let _off = super::touch::disabled::off(ui, off);
             touch(ui, &label("", "controls-button-picture"), [width, tall], &tip)
         };
         let dl = theme::paint();
-        let face = on.ease(t::DOCUMENT, t::FIELD_HOVER, t::BUTTON_PRESS);
+        let face = if off.is_some() { t::DOCUMENT } else { on.ease(t::DOCUMENT, t::FIELD_HOVER, t::BUTTON_PRESS) };
         fill(&dl, on.min, on.max, face);
         if let Some((id, pixels)) = tile.art {
             let [pw, ph] = pixels.map(|n| n as f32);
-            let scale = ((width - 4.0 * edge) / pw).min((tall - 4.0 * edge) / ph).min(10.0).max(0.01);
+            let scale = ((width - 4.0 * edge).max(1.0) / pw.max(1.0))
+                .min((tall - 4.0 * edge).max(1.0) / ph.max(1.0))
+                .min(10.0);
             let (w, h) = (pw * scale, ph * scale);
             let left = mid(x, width, w);
             let top = mid(y, tall, h);
@@ -280,28 +345,19 @@ impl Board<'_> {
         if on.hovered {
             hit.hover = Some(self.unit);
         }
-        if locked.is_none() && on.clicked {
+        if off.is_none() && on.clicked {
             hit.action = Some(Action::Replace);
         }
-        let replace = Button::new("controls-replace", "Replace…", "Choose a picture for this control")
-            .icon(Icon::FolderOpen)
-            .key(Bound::Own("Return"))
-            .off(off);
-        let copy =
-            Button::new("controls-copy", "Copy from another set…", "Choose the set whose picture to use").icon(Icon::Copy).off(off);
-        let wide = replace.natural(ui) + edge + copy.natural(ui) <= width - 2.0 * edge;
-        ui.set_cursor_screen_pos([x + edge, y + tall + gap]);
-        if replace.show(ui) {
+        let top = y + tall + gap;
+        ui.set_cursor_screen_pos([x + edge, top]);
+        if replace.width(replace_w.min(button_room)).show(ui) {
             hit.action = Some(Action::Replace);
         }
-        if wide {
-            ui.same_line_with_spacing(0.0, edge);
-        } else {
-            ui.set_cursor_screen_pos([x + edge, y + tall + 2.0 * gap + h]);
-        }
-        let open = copy.show(ui);
+        let copy_at = if wide { [x + 2.0 * edge + replace_w, top] } else { [x + edge, top + h + gap] };
+        ui.set_cursor_screen_pos(copy_at);
+        let open = copy.width(copy_w.min(button_room)).show(ui);
         button::fly_out(ui, "controls-copy", open, || self.sources(ui, &mut hit));
-        let y = y + tall + gap + edge + h + if wide { 0.0 } else { gap + h };
+        end_at(ui, [x, y + tall + tools_h + space::GROUP]);
         let how = format!("Press a different control to replace {physical}. Escape stops listening.");
         let (words, key) = if self.listening {
             ("Listening…", Bound::Own("Escape"))
@@ -311,11 +367,17 @@ impl Board<'_> {
             ("Press a button", Bound::Own("P"))
         };
         let listen = Button::new("controls-listen", words, &how).icon(Icon::Controller).key(key).off(locked);
-        let label_w = ui.calc_text_size("Pressed by")[0];
-        let start = mid(x, width, label_w + edge + listen.natural(ui)).max(x + edge);
-        text(ui, &dl, start, y, h, label_w, t::LABEL, "Pressed by");
-        ui.set_cursor_screen_pos([start + label_w + edge, y]);
-        if listen.show(ui) {
+        let field_w = listen.natural(ui);
+        let property = Property {
+            id: "controls-binding",
+            tip: Tip::new("Pressed by", &how),
+            fixed: true,
+            off: locked,
+            ..Property::default()
+        };
+        let mut pressed = false;
+        let row = property.show(ui, |room, _| pressed = listen.width(field_w.min(room)).show(ui));
+        if pressed || row.edit {
             hit.action = Some(if self.listening { Action::Cancel } else { Action::Listen });
         }
         hit
@@ -334,62 +396,79 @@ pub(crate) struct Prompt<'a> {
     pub backdrop: Option<Shown>,
 }
 
-fn draw_prompts(ui: &Ui, [x, y]: [f32; 2], [w, h]: [f32; 2], prompts: &[Prompt<'_>]) {
-    let gap = space::icon();
+fn draw_prompts(ui: &Ui, at: [f32; 2], [w, h]: [f32; 2], prompts: &[Prompt<'_>]) {
     let width = |part: &Part<'_>| part.art.map_or_else(|| ui.calc_text_size(part.words)[0], |(_, s)| s[0] as f32);
-    let lengths: Vec<f32> = prompts.iter().map(|p| p.parts.iter().map(&width).sum::<f32>() + gap * 2.0).collect();
-    let row_width = lengths.iter().sum::<f32>();
+    let lengths: Vec<f32> = prompts.iter().map(|p| p.parts.iter().map(&width).sum::<f32>()).collect();
     let widest = lengths.iter().copied().fold(0.0, f32::max);
     let n = prompts.len() as f32;
-    let draw = |[mut left, y]: [f32; 2], room: [f32; 2]| {
+    let rules = (n + 1.0) * PROMPT_EDGE;
+    let min_w = n * (widest + 2.0 * space::icon()) + rules;
+    let draw = |[x, y]: [f32; 2], [w, h]: [f32; 2]| {
         let dl = theme::paint();
+        let _strip = dl.clip([x, y], [x + w, y + h]);
+        fill(&dl, [x, y], [x + w, y + h], t::LINE);
+        let cell = ((w - rules) / n).max(1.0);
+        let tall = (h - 2.0 * PROMPT_EDGE).max(1.0);
+        let top = y + PROMPT_EDGE;
         for (i, p) in prompts.iter().enumerate() {
-            let cell = if widest * n <= room[0] { room[0] / n } else { lengths[i] + (room[0] - row_width) / n };
-            let size = [[left, y], [left + cell, y + room[1]]];
+            let left = x + PROMPT_EDGE + i as f32 * (cell + PROMPT_EDGE);
+            let size = [[left, top], [left + cell, top + tall]];
+            let _cell = dl.clip(size[0], size[1]);
             fill(
                 &dl,
                 size[0],
                 size[1],
                 match i {
-                    0 => t::SPACE,
+                    0 => t::PROMPT_MENU,
                     1 => t::WELL,
                     _ => t::DOCUMENT,
                 },
             );
             if let Some((id, [pw, ph])) = p.backdrop {
-                let ratio = cell * ph as f32 / (room[1] * pw as f32);
+                let ratio = cell * ph as f32 / (tall * pw as f32);
                 let half = [0.5 * ratio.min(1.0), 0.5 * (1.0 / ratio).min(1.0)];
-                picture::part(ui, id, size, [half.map(|v| 0.5 - v), half.map(|v| 0.5 + v)], theme::faded(theme::IMAGE, 0.45));
+                picture::part(ui, id, size, [half.map(|v| 0.5 - v), half.map(|v| 0.5 + v)], theme::IMAGE);
+                super::touch::fill_value(&dl, size[0], size[1], theme::black(PICKUP_SHADE));
             }
-            let mut px = mid(left, cell, lengths[i] - 2.0 * gap);
+            let mut px = mid(left, cell, lengths[i]);
             for part in &p.parts {
                 let span = width(part);
                 if let Some((texture, [_, ph])) = part.art {
-                    let py = mid(y, room[1], ph as f32);
+                    let py = mid(top, tall, ph as f32);
                     super::icon::part(ui, texture, [px, py], [px + span, py + ph as f32], [0.0; 2], [1.0; 2]);
                 } else {
-                    text(ui, &dl, px, y, room[1], span, t::SPLASH_TEXT, part.words);
+                    text(ui, &dl, px, top, tall, span, t::SPLASH_TEXT, part.words);
                 }
                 px += span;
             }
-            line(&dl, size[0], size[1], t::LINE);
-            left += cell;
         }
     };
-    if row_width > w {
-        ui.set_cursor_screen_pos([x, y]);
+    if min_w > w {
+        ui.set_cursor_screen_pos(at);
         across(ui, "##controls-prompt-strip", [w, h], || {
-            draw(ui.cursor_screen_pos(), [row_width, (h - size::row()).max(size::row())]);
-            ui.dummy([row_width, (h - size::row()).max(size::row())]);
+            let tall = (h - ui.clone_style().scrollbar_size()).max(1.0);
+            draw(ui.cursor_screen_pos(), [min_w, tall]);
+            ui.dummy([min_w, tall]);
         });
     } else {
-        draw([x, y], [w, h]);
+        draw(at, [w, h]);
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn button_grid_fits_the_drawing_and_reflows_in_narrow_panes() {
+        let gap = space::ICON;
+        let (cols, width) = grid_columns(880.0, 100.0, gap);
+        assert_eq!((cols, width), (6, 136.0));
+        assert_eq!(grid_span(cols, width, gap), 836.0);
+        assert_eq!(grid_span(18_usize.div_ceil(cols), TILE_SIZE[1], gap), 440.0);
+        assert_eq!(grid_columns(432.0, 100.0, gap), (3, 136.0));
+        assert_eq!(grid_columns(95.0, 100.0, gap), (1, 95.0));
+    }
+
     #[test]
     fn arrows_follow_picture_order_and_compare_preserves_the_control() {
         let board = Board {

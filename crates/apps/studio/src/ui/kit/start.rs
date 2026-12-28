@@ -13,6 +13,7 @@ use super::button::{Button, Tone, Tool};
 use super::card::{Shown, picture as card_picture};
 pub(crate) use super::card::topic::Topic;
 use super::icon::{self, Icon};
+use super::layout::{Area, Pad, Stick};
 use super::row::RowGrid;
 use super::tips::Tip;
 use super::tokens::{self as t, size, space};
@@ -53,20 +54,23 @@ fn under(dl: &Paint, x: f32, foot: f32, width: f32) {
 /// The bar over a section: its title, and at its right end what `draw`
 /// draws, which is `right` big.
 pub(crate) fn section<T>(ui: &Ui, title: &str, width: f32, right: [f32; 2], draw: impl FnOnce() -> T) -> T {
-    let [x, y] = ui.cursor_screen_pos();
-    let foot = y + SECTION;
-    let grid = RowGrid::new(ui, x, width, 0, right[0]);
+    let band = Area::here(ui, [width, SECTION]);
+    let (a, b) = band.corners();
+    let inside = band.pad(Pad::sides(INSET, 0.0));
+    let (title_at, _) = inside.corners();
+    let (action, _) = inside.stick(Stick::Right, right).corners();
+    let gap = if right[0] > 0.0 { space::WORD } else { 0.0 };
     {
         let dl = theme::paint();
-        wash(&dl, [x, y], [x + width, foot], t::BAND);
-        fill(&dl, [x, y], [x + width, y + 1.0], t::BAND_EDGE);
-        fill(&dl, [x, foot - 1.0], [x + width, foot], t::LINE);
+        wash(&dl, a, b, t::BAND);
+        fill(&dl, a, [b[0], a[1] + 1.0], t::BAND_EDGE);
+        fill(&dl, [a[0], b[1] - 1.0], b, t::LINE);
         let _bold = crate::ui::kit::words::push_bold(ui);
-        text(ui, &dl, grid.name, y, SECTION, grid.value - grid.name, t::TEXT, title);
+        text(ui, &dl, title_at[0], title_at[1], SECTION, action[0] - title_at[0] - gap, t::TEXT, title);
     }
-    ui.set_cursor_screen_pos([grid.action, mid(y, SECTION, right[1])]);
+    ui.set_cursor_screen_pos(action);
     let out = draw();
-    end_at(ui, [x, foot]);
+    end_at(ui, [a[0], b[1]]);
     out
 }
 
@@ -399,7 +403,10 @@ pub(super) const MARK: f32 = 20.0;
 
 pub(super) fn mark(ui: &Ui, dl: &Paint, at: [f32; 2], n: usize, stage: Stage) {
     let (face, ink) = match stage {
-        Stage::Done => return icon::draw_at(ui, Icon::Done, at, MARK, 1.0),
+        Stage::Done => {
+            let inset = (MARK - size::ICON) * 0.5;
+            return icon::draw_at(ui, Icon::Done, [at[0] + inset, at[1] + inset], size::ICON, 1.0);
+        }
         Stage::Next => (t::ACCENT, t::ON_SELECTED),
         Stage::Later => (t::BUTTON, t::LABEL),
     };
@@ -446,8 +453,14 @@ pub(crate) fn steps(ui: &Ui, id: &str, steps: &[(&str, &str)], done: &[bool]) ->
     hit
 }
 
+const STEP_HEIGHT: f32 = 44.0;
+const STEP_INSET: f32 = 16.0;
+const STEP_MARK: f32 = size::ICON;
+const DISC_STEP_HEIGHT: f32 = 40.0;
+const DISC_STEP_INSET: f32 = 20.0;
+
 /// Where the words of a [`step`] start.
-pub(crate) const STEP_WORDS: f32 = 20.0 + MARK + INSET;
+pub(crate) const STEP_WORDS: f32 = STEP_INSET + STEP_MARK + space::WORD;
 
 /// One step of a list of them, `width` wide: its mark, what it is and a
 /// line about it.
@@ -462,19 +475,54 @@ pub(crate) fn rule(ui: &Ui, width: f32) {
     under(&theme::paint(), x, y, width);
 }
 
-/// A [`step`] that goes on: what it asks for is drawn under it, from
-/// [`STEP_WORDS`] in, and then a [`rule`].
+/// A [`step`] with room for its controls below, inset by [`STEP_WORDS`].
 pub(crate) fn step_open(ui: &Ui, n: usize, stage: Stage, title: &str, about: &str, width: f32) {
-    const PAD: f32 = 10.0;
+    step_outcome(ui, n, stage, title, about, "", width);
+}
+
+/// A step with a trailing outcome supplied by the page.
+pub(crate) fn step_outcome(ui: &Ui, n: usize, stage: Stage, title: &str, about: &str, outcome: &str, width: f32) {
     let [x, y] = ui.cursor_screen_pos();
     let dl = theme::paint();
-    mark(ui, &dl, [x + 20.0, y + PAD], n, stage);
-    let room = width - STEP_WORDS - 20.0;
+    if title.is_empty() && about.is_empty() && outcome.is_empty() {
+        // Home's disc reader supplies its own text and row.
+        mark(ui, &dl, [x + DISC_STEP_INSET, mid(y, DISC_STEP_HEIGHT, MARK)], n, stage);
+        end_at(ui, [x, y + DISC_STEP_HEIGHT]);
+        return;
+    }
+
+    if stage == Stage::Next {
+        fill(&dl, [x, y], [x + width, y + STEP_HEIGHT], t::VALUE);
+    }
+    let mark_x = x + STEP_INSET;
+    if stage == Stage::Done {
+        icon::draw_at(ui, Icon::Done, [mark_x, mid(y, STEP_HEIGHT, STEP_MARK)], STEP_MARK, 1.0);
+    } else {
+        let number = (n + 1).to_string();
+        let top = mid(y, STEP_HEIGHT, STEP_MARK);
+        let left = [mark_x, top];
+        let right = [mark_x + STEP_MARK, top + STEP_MARK];
+        fill(&dl, left, right, t::WELL);
+        line(&dl, left, right, t::LINE);
+        let w = ui.calc_text_size(&number)[0].min(STEP_MARK);
+        text(ui, &dl, mark_x + ((STEP_MARK - w) * 0.5).floor(), y, STEP_HEIGHT, w, t::LABEL, &number);
+    }
+
+    let room = (width - STEP_WORDS - STEP_INSET).max(0.0);
+    let outcome_w = ui.calc_text_size(outcome)[0].ceil().min(room * 0.5);
+    let title_room = if outcome_w > 0.0 { room - outcome_w - space::WORD } else { room };
     {
         let _bold = crate::ui::kit::words::push_bold(ui);
-        text(ui, &dl, x + STEP_WORDS, y + PAD, MARK, room, t::TEXT, title);
+        let ink = if stage == Stage::Later { t::DIM } else { t::TEXT };
+        text(ui, &dl, x + STEP_WORDS, y, STEP_HEIGHT, title_room, ink, title);
     }
-    let foot = y + PAD + MARK + flow(ui, &dl, [x + STEP_WORDS, y + PAD + MARK], room, LINE, t::DIM, about) + PAD;
+    text(ui, &dl, x + width - STEP_INSET - outcome_w, y, STEP_HEIGHT, outcome_w, t::DIM, outcome);
+
+    let mut foot = y + STEP_HEIGHT;
+    if !about.is_empty() {
+        foot += INSET;
+        foot += flow(ui, &dl, [x + STEP_WORDS, foot], room, LINE, t::DIM, about);
+    }
     end_at(ui, [x, foot]);
 }
 

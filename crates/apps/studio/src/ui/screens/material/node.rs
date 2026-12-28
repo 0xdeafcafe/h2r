@@ -4,26 +4,28 @@
 
 use std::collections::BTreeSet;
 
-use dear_imgui_rs::{StyleVar, Ui};
+use dear_imgui_rs::Ui;
 use shader_edit::graph::{Graph, Kind, Look, MAX_FUNCTIONS, MAX_NODES, MAX_TEXTURES, MAX_VALUES, Node, NodeId, Op, Type, Unwired, Value};
 
-use super::sheet::{Sheet, edit};
+use super::preview::Preview;
+use super::sheet::{Sheet, edit, pulse};
 use super::words;
 use crate::ui::kit::button::{Button, Tone, check};
-use crate::ui::kit::field::{self, Change, Combo, Number, TagField, TagHit, TextField, Vector, note};
+use crate::ui::kit::field::{self, Change, Combo, Limit, Number, TagField, TagHit, TextField, Vector, note};
 use crate::ui::kit::form::{self, Property};
 use crate::ui::kit::icon::Icon;
+use crate::ui::kit::layout;
 use crate::ui::kit::rename::{self, Draft};
 use crate::ui::kit::row::Row;
 use crate::ui::kit::tips::Tip;
-use crate::ui::kit::tokens::space;
+use crate::ui::kit::tokens::{size, space};
 pub(super) use crate::ui::screens::parts::words_in;
 use crate::ui::screens::parts::{opens, row};
 use crate::ui::screens::pick::Pick;
 use crate::ui::shell::Cx;
 
 /// The bands of the pane.
-const BANDS: usize = 4;
+const BANDS: usize = 5;
 
 pub(super) struct Side {
     pick: Pick,
@@ -42,13 +44,11 @@ impl Default for Side {
 impl Side {
     /// The Properties pane of graph `id`. `left` is what a disc material it
     /// was made from has that no node does.
-    pub(super) fn draw(&mut self, cx: &mut Cx<'_, '_>, id: u64, sheet: &mut Sheet, left: &[String]) {
-        let ui = cx.ui;
-        let _wide = ui.push_style_var(StyleVar::ItemSpacing([0.0, 0.0]));
+    pub(super) fn draw(&mut self, cx: &mut Cx<'_, '_>, id: u64, sheet: &mut Sheet, left: &[String], preview: &mut Preview) {
         let picked = sheet.picked();
         match picked.as_slice() {
             [] => self.whole(cx, id, sheet, left),
-            [one] => self.one(cx, id, sheet, *one),
+            [one] => self.one(cx, id, sheet, *one, preview),
             many => several(cx, id, sheet, many.len()),
         }
     }
@@ -57,14 +57,13 @@ impl Side {
     pub(super) fn form(&mut self, cx: &mut Cx<'_, '_>, id: u64, sheet: &mut Sheet) {
         let ui = cx.ui;
         let graph = sheet.graph.clone();
-        form::form(ui, "material-form", || {
+        form::page(ui, "material-form", || {
             let surface = graph.nodes.iter().filter(|n| n.kind == Kind::Surface);
             for n in surface.chain(graph.nodes.iter().filter(|n| n.kind != Kind::Surface)) {
                 let mut open = !self.folded.contains(&n.id);
                 let said = if n.name.is_empty() { "" } else { n.kind.label() };
                 form::section(ui, &format!("material-form-{}", n.id.0), n.title(), said, &mut open, || {
-                    self.settings(cx, id, sheet, n, true);
-                    values(cx, id, sheet, n, true);
+                    self.fields(cx, id, sheet, n, true);
                 });
                 if open {
                     self.folded.remove(&n.id);
@@ -118,49 +117,61 @@ impl Side {
         let graph = sheet.graph.clone();
         if opens(ui, "material-whole", "Material", "", &mut self.open[0]) {
             self.name(cx, id, None, &graph.name, "Name");
-            let on = words::COVERS.iter().position(|(c, _)| *c == graph.look.cover).unwrap_or(0);
-            let tip = Tip::new("Covers", "Whether what is behind it shows, by its Opacity");
-            let change = if graph.look.cover == Look::default().cover { Change::None } else { Change::Everywhere };
-            let was = words::COVERS.iter().find(|(c, _)| *c == Look::default().cover).map_or("", |(_, w)| w);
-            let hit = Property { id: "material-covers", tip, change, was, value: words::COVERS[on].1, ..Property::default() }.show(ui, |w, _| {
-                let names = words::COVERS.map(|(_, w)| w);
-                if let Some(n) = Combo::new("material-covers-field", tip, names[on], w).choose(ui, &names, on) {
-                    cx.actions.push(edit(id, vec![Op::Look { look: Look { cover: words::COVERS[n].0, ..graph.look } }]));
-                }
-            });
-            if hit.reset {
-                cx.actions.push(edit(id, vec![Op::Look { look: Look { cover: Look::default().cover, ..graph.look } }]));
-            }
-            let tip = Tip::new("Two sided", "Draws the backs of its triangles too");
-            Property { id: "material-sides", tip, ..Property::default() }.show(ui, |_, _| {
-                let mut on = graph.look.two_sided;
-                if check(ui, "material-sides-field", &tip, &mut on, false, None) {
-                    cx.actions.push(edit(id, vec![Op::Look { look: Look { two_sided: on, ..graph.look } }]));
-                }
-            });
         }
+        self.surface(cx, id, &graph);
         if !left.is_empty() && opens(ui, "material-left", "Left out of the one it was made from", &left.len().to_string(), &mut self.open[1]) {
             for (n, line) in left.iter().enumerate() {
                 Row::new(&format!("material-left-{n}"), line).icon(Icon::Info).does(line).list().show(ui);
             }
         }
-        self.limits(ui, &graph);
+        self.cost(ui, sheet);
     }
 
-    fn one(&mut self, cx: &mut Cx<'_, '_>, id: u64, sheet: &mut Sheet, at: NodeId) {
+    fn one(&mut self, cx: &mut Cx<'_, '_>, id: u64, sheet: &mut Sheet, at: NodeId, preview: &mut Preview) {
         let ui = cx.ui;
         let graph = sheet.graph.clone();
         let Some(n) = graph.node(at) else { return };
-        if opens(ui, "node-about", n.kind.label(), "", &mut self.open[0]) {
-            self.name(cx, id, Some(at), &n.name, n.kind.label());
-            words_in(ui, n.kind.about());
-            self.settings(cx, id, sheet, n, false);
-        }
-        if !n.kind.inputs().is_empty() && opens(ui, "node-values", "Values", "", &mut self.open[1]) {
-            values(cx, id, sheet, n, false);
-        }
+        let moving = matches!(n.kind, Kind::Pulse { .. });
+        layout::column(ui, |column| {
+            if !moving {
+                column.put(|_| self.name(cx, id, Some(at), &n.name, n.kind.label()));
+                column.put(|_| {
+                    let tip = Tip::new("What it does", "What this kind of node does");
+                    Property { id: "node-about", tip, fixed: true, ..Property::default() }.show(ui, |w, _| {
+                        field::Shown::new("node-description", tip, n.kind.about(), w).show(ui);
+                    });
+                });
+            }
+            if sheet.pick_picture == Some(at) {
+                self.open[1] = true;
+            }
+            if column.put(|_| opens(ui, "node-values", "Values", "", &mut self.open[1])) {
+                if moving {
+                    column.put(|_| self.name(cx, id, Some(at), &n.name, n.kind.label()));
+                }
+                column.put(|_| self.fields(cx, id, sheet, n, false));
+                if moving {
+                    column.put(|_| {
+                        if sheet.built.old.is_some() || n.off {
+                            words_in(ui, "The current pulse is not in the preview");
+                        } else if let Some(time) = pulse(ui, &graph, n, preview.seconds) {
+                            preview.seconds = time;
+                            preview.playing = false;
+                        }
+                    });
+                }
+            }
+            if n.kind != Kind::Surface {
+                column.put(|_| self.used_by(ui, &graph, at, sheet));
+            }
+            column.put(|_| self.surface(cx, id, &graph));
+            column.put(|_| self.cost(ui, sheet));
+        });
+    }
+
+    fn used_by(&mut self, ui: &Ui, graph: &Graph, at: NodeId, sheet: &mut Sheet) {
         let users: Vec<_> = graph.wires.iter().filter(|w| w.from.node == at).collect();
-        if n.kind != Kind::Surface && opens(ui, "node-users", "Used by", &users.len().to_string(), &mut self.open[2]) {
+        if opens(ui, "node-users", "Used by", &users.len().to_string(), &mut self.open[2]) {
             for (i, w) in users.iter().enumerate() {
                 let Some(to) = graph.node(w.to.node) else { continue };
                 let port = to.kind.input(&w.to.port).map_or("", |p| p.label);
@@ -172,11 +183,10 @@ impl Side {
                 words_in(ui, "Nothing uses it yet");
             }
         }
-        self.limits(ui, &graph);
     }
 
-    /// What a node is set to that is no value: its picture, its shape.
-    fn settings(&mut self, cx: &mut Cx<'_, '_>, id: u64, sheet: &mut Sheet, n: &Node, wide: bool) {
+    /// A node’s picture, inputs and other settings in their reading order.
+    fn fields(&mut self, cx: &mut Cx<'_, '_>, id: u64, sheet: &mut Sheet, n: &Node, wide: bool) {
         let ui = cx.ui;
         let mut to: Option<Kind> = None;
         if let Some(path) = n.kind.picture() {
@@ -190,7 +200,8 @@ impl Side {
             row(ui, wide, &Property { id: &key, tip, value: path, ..Property::default() }, |w| {
                 let field = TagField { id: &key, tip, icon: Icon::Picture, path, class: "bitm", missing, takes: &["bitm"], width: w, change: Change::None, off: None };
                 ui.group(|| hit = field.show(ui));
-                if hit == Some(TagHit::Pick) {
+                if hit == Some(TagHit::Pick) || sheet.pick_picture == Some(n.id) {
+                    sheet.pick_picture = None;
                     self.pick.open(ui, &list);
                 }
                 picked = self.pick.show(ui, doc, &list, &[words::BITM], path);
@@ -205,6 +216,7 @@ impl Side {
                 _ => picked,
             };
             to = path.map(|p| words::with_picture(&n.kind, &p));
+            values(cx, id, sheet, n, wide);
         }
         if let Some((name, does, options, on)) = words::choice(&n.kind) {
             let key = format!("node-{}-choice", n.id.0);
@@ -226,24 +238,63 @@ impl Side {
                 }
             });
         }
+        if n.kind.picture().is_none() {
+            values(cx, id, sheet, n, wide);
+        }
         if let Some(kind) = to {
             cx.actions.push(edit(id, vec![Op::Settings { node: n.id, kind }]));
         }
     }
 
-    fn limits(&mut self, ui: &Ui, graph: &Graph) {
-        if !opens(ui, "material-limits", "Limits", "", &mut self.open[3]) {
+    fn surface(&mut self, cx: &mut Cx<'_, '_>, id: u64, graph: &Graph) {
+        let ui = cx.ui;
+        if !opens(ui, "material-surface", "Surface", "", &mut self.open[4]) {
             return;
         }
-        let cost = words::cost(graph);
-        for (id, name, does, has, most) in [
-            ("nodes", "Nodes", "A material holds this many", graph.nodes.len(), MAX_NODES),
-            ("pictures", "Pictures", "A repeated picture and a clamped copy use separate bindings", cost.pictures, MAX_TEXTURES),
-            ("values", "Values", "All occupied slots, including wired inputs", cost.slots, MAX_VALUES),
-            ("functions", "Object values", "Values of the object it reads by name", cost.functions, MAX_FUNCTIONS),
-        ] {
-            Property { id, tip: Tip::new(name, does), ..Property::default() }.show(ui, |_, _| note(ui, &format!("{has} of {most}")));
+        let on = words::COVERS.iter().position(|(c, _)| *c == graph.look.cover).unwrap_or(0);
+        let tip = Tip::new("Cover", "Whether what is behind it shows, by its Opacity");
+        let change = if graph.look.cover == Look::default().cover { Change::None } else { Change::Everywhere };
+        let was = words::COVERS.iter().find(|(c, _)| *c == Look::default().cover).map_or("", |(_, w)| w);
+        let hit = Property { id: "material-covers", tip, change, was, value: words::COVERS[on].1, ..Property::default() }.show(ui, |w, _| {
+            let names = words::COVERS.map(|(_, w)| w);
+            if let Some(n) = Combo::new("material-covers-field", tip, names[on], w).choose(ui, &names, on) {
+                cx.actions.push(edit(id, vec![Op::Look { look: Look { cover: words::COVERS[n].0, ..graph.look } }]));
+            }
+        });
+        if hit.reset {
+            cx.actions.push(edit(id, vec![Op::Look { look: Look { cover: Look::default().cover, ..graph.look } }]));
         }
+        let tip = Tip::new("Both sides", "Draws the backs of its triangles too");
+        Property { id: "material-sides", tip, ..Property::default() }.show(ui, |_, _| {
+            let mut on = graph.look.two_sided;
+            if check(ui, "material-sides-field", &Tip::new("Draw both", tip.does), &mut on, false, None) {
+                cx.actions.push(edit(id, vec![Op::Look { look: Look { two_sided: on, ..graph.look } }]));
+            }
+        });
+    }
+
+    fn cost(&mut self, ui: &Ui, sheet: &Sheet) {
+        let Some(cost) = &sheet.cost else { return };
+        if !opens(ui, "material-limits", "Cost", "per draw", &mut self.open[3]) {
+            return;
+        }
+        for (id, name, does, now, most) in [
+            ("nodes", "Nodes", "A material holds this many", sheet.graph.nodes.len(), MAX_NODES),
+            ("values", "Values", "All occupied slots, including wired inputs", cost.slots, MAX_VALUES),
+            ("pictures", "Pictures", "A repeated picture and a clamped copy use separate bindings", cost.pictures, MAX_TEXTURES),
+            ("functions", "Object inputs", "Values of the object it reads by name", cost.functions, MAX_FUNCTIONS),
+        ] {
+            let tip = Tip::new(name, does);
+            Property { id, tip, fixed: true, ..Property::default() }.show(ui, |width, _| {
+                Limit { id, tip, now, most, width }.show(ui);
+            });
+        }
+        let (passes, does) = if sheet.graph.glows() { ("2 passes", "Surface and glow") } else { ("1 pass", "Surface") };
+        Row::new("material-passes", passes).icon(Icon::Layers).note(does).show(ui);
+        Row::new("material-value-cost", "Change a value").icon(Icon::Curve)
+            .note("Update values only").does(sheet.built.change.unwrap_or("The program stays the same when only the values change")).show(ui);
+        Row::new("material-wire-cost", "Change a wire").icon(Icon::Link)
+            .note("Compile again").does("A different program is compiled when the graph changes").show(ui);
     }
 }
 
@@ -267,17 +318,22 @@ fn values(cx: &mut Cx<'_, '_>, id: u64, sheet: &mut Sheet, n: &Node, wide: bool)
         let hit = row(ui, wide, &property, |w| match (source, now) {
             (Some(end), _) => {
                 let words = words::from(&graph, end);
-                if Button::new(&format!("{key}-from"), &words, "Picks the node it comes from").tone(Tone::Link).show(ui) {
+                let input = format!("{key}-from");
+                let button = Button::new(&input, &words, "Picks the node it comes from").tone(Tone::Link).beside_field();
+                if button.width(button.natural(ui).min(w)).show(ui) {
                     go = Some(end.node);
                 }
             }
             (None, Some(Value::Number(mut v))) => {
-                if Number::new(&format!("{key}-n"), tip, w).step(0.01, 2).change(change).show(ui, &mut v) {
+                let input = format!("{key}-n");
+                let edit = Number::new(&input, tip, w).step(0.01, 2).change(change);
+                let fill = matches!(port.id, "amount" | "gloss" | "opacity").then_some([0.0, 1.0]);
+                if edit.show_meter(ui, &mut v, fill) {
                     set = Some(Value::Number(v));
                 }
             }
             (None, Some(Value::Uv(mut v))) => {
-                let field = Vector { id: &key, tip, width: w, speed: 0.01, decimals: 2, unit: "", steers: false, change, off: None };
+                let field = Vector { id: &key, tip, width: w, speed: 0.01, decimals: if port.id == "tiling" { 1 } else { 2 }, unit: "", steers: false, change, off: None };
                 if field.show(ui, &mut v).changed {
                     set = Some(Value::Uv(v));
                 }
@@ -321,19 +377,23 @@ fn read(ty: Type, text: &str) -> Option<Value> {
 /// Several nodes: how many, and what is done to them together.
 fn several(cx: &mut Cx<'_, '_>, id: u64, sheet: &mut Sheet, count: usize) {
     let ui = cx.ui;
-    words_in(ui, &format!("{count} nodes are picked"));
-    let [x, y] = ui.cursor_screen_pos();
-    ui.set_cursor_screen_pos([x + space::EDGE, y + space::ICON]);
-    crate::ui::kit::bar::action_group_spaced(ui, space::icon(), |row| {
-        if row.show(Button::new("nodes-duplicate", "Duplicate", "A copy of each, beside them").icon(Icon::Duplicate)) {
-            sheet.duplicate(cx.app, id, cx.actions);
-        }
-        if row.show(Button::new("nodes-group", "Group", "Frames them together under a name").icon(Icon::Group)) {
-            sheet.group(id, cx.actions);
-        }
-        if row.show(Button::new("nodes-delete", "Delete", "Takes them out, with their lines").icon(Icon::Delete)) {
-            sheet.delete(id, cx.actions);
-        }
+    let buttons = [
+        Button::new("nodes-duplicate", "Duplicate", "A copy of each, beside them").icon(Icon::Duplicate),
+        Button::new("nodes-group", "Group", "Frames them together under a name").icon(Icon::Group),
+        Button::new("nodes-delete", "Delete", "Takes them out, with their lines").icon(Icon::Delete),
+    ];
+    let sizes = buttons.map(|button| [button.natural(ui), size::button()]);
+    layout::column(ui, |column| {
+        column.put(|_| words_in(ui, &format!("{count} nodes are picked")));
+        column.put(|width| layout::flow(ui, width, [space::ICON, space::GROUP], &sizes, |n, cell| {
+            if buttons[n].width(cell.width()).show(ui) {
+                match n {
+                    0 => sheet.duplicate(cx.app, id, cx.actions),
+                    1 => sheet.group(id, cx.actions),
+                    _ => sheet.delete(id, cx.actions),
+                }
+            }
+        }));
     });
 }
 

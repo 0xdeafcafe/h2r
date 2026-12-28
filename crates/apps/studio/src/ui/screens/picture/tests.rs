@@ -1026,9 +1026,26 @@ fn the_brush_presses_into_the_bumps_of_a_thing() {
     assert_eq!((shown(&app, [0, 0]), names(&app).len()), (LEANS, 1), "what its numbers stand for");
     // The two ways it is kept are looked at beside each other, until it is
     // put on something again.
-    let both = "pane-picture-layers>###picture-both-on";
+    let both = "##picture-layers>###picture-both-on";
+    assert!(app.bumps_by_number().is_some_and(|by| by.is_ok()));
+    let in_view = |h: &Headless| {
+        let (_, [x, y]) = h.scene.find(both).unwrap();
+        let [left, top, right, bottom] = h.scene.windows.iter()
+            .find(|window| window.name.contains("##picture-layers"))
+            .expect("the Layers scroll pane").inner;
+        (left..right).contains(&x) && (top..bottom).contains(&y)
+    };
+    for _ in 0..8 {
+        if in_view(&h) {
+            break;
+        }
+        step(&mut h, &mut app, &Step::Move("win:##picture-layers".into()));
+        step(&mut h, &mut app, &Step::Wheel(-3.0));
+    }
+    assert!(in_view(&h), "Show both can be reached in the Layers pane");
     click(&mut h, &mut app, both);
-    assert!(app.bitmap_preview.both && app.bumps_by_number().is_some_and(|by| by.is_ok()));
+    assert!(app.bitmap_preview.both);
+    assert!(app.bitmap_both_ways([64, 32]).is_ok());
     frames(&mut h, &mut app, 2);
     click(&mut h, &mut app, both);
     assert!(!app.bitmap_preview.both);
@@ -1230,7 +1247,8 @@ fn comparing_without_a_pack_leaves_the_picture_and_its_layers_alone() {
     app.upscale_view(Some(true), 0.25);
     frames(&mut h, &mut app, 2);
     assert_eq!(app.upscale_showing(), Some((true, 0.25)));
-    click(&mut h, &mut app, "tools-picture>###picture-view-0");
+    click(&mut h, &mut app, "tools-picture>##picture-upscale-views");
+    click(&mut h, &mut app, "###picture-view-0");
     assert_eq!(app.upscale_showing(), None);
     assert!(h.scene.find(SHEET).is_ok());
     assert_eq!(names(&app), layers);

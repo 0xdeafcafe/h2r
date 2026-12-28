@@ -9,12 +9,13 @@ use super::layers::stays;
 use super::sheet::{doc, ink, pick_layer, picked};
 use crate::app::App;
 use crate::theme;
+use crate::ui::kit::layout::{self, Len, Pad};
 use crate::ui::kit::button::Button;
 use crate::ui::kit::field::{self, Change, Slider};
 use crate::ui::kit::form::Property;
 use crate::ui::kit::tips::Tip;
 use crate::ui::kit::tokens::{self as t, size, space};
-use crate::ui::kit::touch::{end_at, fill_value as fill, line, touch};
+use crate::ui::kit::touch::{fill_value as fill, line, touch};
 use crate::ui::screens::parts::{Run, opens, words_in};
 use crate::ui::shell::Cx;
 
@@ -104,14 +105,17 @@ impl Colour {
         {
             app.info(why);
         }
-        let [x, y] = ui.cursor_screen_pos();
-        ui.set_cursor_screen_pos([x + space::EDGE, y + space::ICON]);
-        if Button::new("colour-invert", "Turn over", "Light is dark and each colour is the one across from it").off(off).show(ui)
-            && let Err(why) = invert(app, disc)
-        {
-            app.info(why);
-        }
-        end_at(ui, [x, y + size::BUTTON + 2.0 * space::ICON]);
+        layout::column(ui, |column| {
+            column.inset(Pad::sides(space::EDGE, space::ICON), |inner| {
+                inner.put(|_| {
+                    if Button::new("colour-invert", "Turn over", "Light is dark and each colour is the one across from it").off(off).show(ui)
+                        && let Err(why) = invert(app, disc)
+                    {
+                        app.info(why);
+                    }
+                });
+            });
+        });
         if disc && app.pixels.active == 0 {
             words_in(ui, &format!("{}. A change goes on a copy of it, over it.", stays(app)));
         }
@@ -164,13 +168,13 @@ fn invert(app: &mut App, disc: bool) -> Result<(), String> {
 fn recent(ui: &Ui, app: &App, hand: &mut Hand) {
     let tip = Tip::new("Used last", "Press one to paint with it");
     Property { id: "colour-recent", tip, fixed: true, ..Property::default() }.show(ui, |w, _| {
-        let [x, y] = ui.cursor_screen_pos();
         let step = size::FIELD + space::ICON;
         let fits = ((w + space::ICON) / step).floor() as usize;
-        for (n, c) in app.textures.recent.iter().take(fits).enumerate() {
-            ui.set_cursor_screen_pos([x + n as f32 * step, y]);
+        let cells = vec![Len::Is(size::FIELD); fits.min(app.textures.recent.len())];
+        layout::across(ui, [w, size::FIELD], &cells, space::ICON, |n, cell| {
+            let c = &app.textures.recent[n];
             let hex = format!("#{:02X}{:02X}{:02X}", c[0], c[1], c[2]);
-            let on = touch(ui, &format!("##colour-recent-{n}"), [size::FIELD; 2], &Tip::new(&hex, "Paints with it"));
+            let on = touch(ui, &format!("##colour-recent-{n}"), cell.size(), &Tip::new(&hex, "Paints with it"));
             let dl = theme::paint();
             fill(&dl, on.min, on.max, ink([c[0], c[1], c[2], 255]));
             line(&dl, on.min, on.max, on.ease(t::FIELD_LINE, t::TEXT, t::ACCENT));
@@ -178,7 +182,6 @@ fn recent(ui: &Ui, app: &App, hand: &mut Hand) {
             if on.clicked {
                 hand.colours[0] = [c[0], c[1], c[2]];
             }
-        }
-        end_at(ui, [x, y + size::FIELD]);
+        });
     });
 }

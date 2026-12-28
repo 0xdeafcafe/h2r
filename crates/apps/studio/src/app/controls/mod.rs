@@ -40,6 +40,7 @@ pub struct Desk {
     pub hover: Option<usize>,
     pub over_picture: bool,
     pub listening: bool,
+    pub(crate) tour_listen: bool,
     pub error: Option<String>,
     key: Option<String>,
     root: std::path::PathBuf,

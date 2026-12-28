@@ -8,6 +8,7 @@
 use super::kit::dialog::{Body, Dialog};
 use super::kit::feedback::{self, Level};
 use super::kit::icon::Icon;
+use super::kit::layout;
 use super::kit::row::Row;
 use super::kit::tokens as t;
 use super::kit::words::paragraph;
@@ -115,6 +116,17 @@ pub(super) fn suggested_name(known: &[(String, String, bool)]) -> String {
     }
 }
 
+/// A name collision can name the duplicate directly. A slug collision
+/// between different display names still identifies the conflicting ID.
+pub(super) fn package_name_issue(name: &str, known: &[(String, String, bool)]) -> Option<String> {
+    let check = new_package(name, known);
+    if matches!(&check, NewPackage::Taken { name: taken, .. } if taken.eq_ignore_ascii_case(name.trim())) {
+        Some("There is a package called that already".into())
+    } else {
+        check.refusal()
+    }
+}
+
 /// Both package pickers keep the draft in the first row. Filtering never
 /// moves the keyboard from the search to that row.
 pub(super) fn packages(d: &Body<'_>, app: &App, picker: &mut Picker, from: Option<&str>) {
@@ -123,7 +135,8 @@ pub(super) fn packages(d: &Body<'_>, app: &App, picker: &mut Picker, from: Optio
     } else {
         ("##edit-target-list", "edit-target-new", "edit-target-name", "edit-target", "edit-target-find")
     };
-    let searched = d.search(search, "Find a package", &mut picker.find);
+    let search_first = !(picker.creating && picker.focus);
+    let searched = d.search_with_initial_focus(search, "Find a package", &mut picker.find, search_first);
     let query = picker.find.trim().to_lowercase();
     let all = app.package_summaries();
     let rows: Vec<_> = all.iter()
@@ -209,34 +222,36 @@ pub(super) fn picker_dialog(ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
     let mut want = true;
     let mut answer = None;
     Dialog::new(PICKER).lead("Saves go to the package you pick.").show(ui, &mut want, |d| {
-        d.body(|| {
-            packages(d, app, &mut picker, None);
+        d.body(|| layout::column(ui, |column| {
+            column.put(|_| packages(d, app, &mut picker, None));
             if picker.error.is_none() && picker.creating {
                 match new_package(&picker.new_name, &app.known_packages()) {
                     NewPackage::Free(id) => d.note(format!("Package ID {id}")),
                     NewPackage::Taken { id, name, local, free } if picker.checked_name => {
-                        if local
-                            && Row::new("edit-target-existing", &format!("Use {name}"))
+                        if local && column.put(|width| {
+                            Row::new("edit-target-existing", &format!("Use {name}"))
                                 .icon(Icon::Package)
                                 .does("Saves go to this package")
-                                .show(ui)
+                                .show_width(ui, width)
                                 .clicked
+                        })
                         {
                             answer = Some(EditChoice::Existing(id));
                         }
-                        if Row::new("edit-target-free", &format!("Make it as {free}"))
-                            .icon(Icon::New)
-                            .does("Makes the package with a free ID")
-                            .show(ui)
-                            .clicked
-                        {
+                        if column.put(|width| {
+                            Row::new("edit-target-free", &format!("Make it as {free}"))
+                                .icon(Icon::New)
+                                .does("Makes the package with a free ID")
+                                .show_width(ui, width)
+                                .clicked
+                        }) {
                             answer = Some(EditChoice::NewAs(picker.new_name.clone(), free));
                         }
                     }
                     NewPackage::Taken { .. } | NewPackage::Empty => {}
                 }
             }
-        });
+        }));
         let off = picker.refusal(app);
         match d.action("edit-target", if picker.creating { "Make package" } else { "Use package" }, false, off.as_deref()) {
             Some(true) => {

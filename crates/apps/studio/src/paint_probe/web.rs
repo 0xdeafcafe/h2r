@@ -39,4 +39,11 @@ pub(crate) mod pose {
     pub(crate) fn anchor(_: &str, _: &str, _: [f32; 2], _: Option<bool>) -> Option<bool> { None }
     pub(crate) fn tab(_: &str, _: &str, _: bool, _: bool) {}
     pub(crate) fn menu(_: &str) {}
+    pub(crate) fn options() -> bool { false }
+    pub(crate) fn options_drawn() {}
+    pub(crate) fn pick<'a>(_: bool, _: impl IntoIterator<Item = (&'a str, &'a str)>) -> Option<usize> { None }
+    pub(crate) fn weapon() -> Option<(usize, String)> { None }
+    pub(crate) fn weapon_drawn() {}
+    pub(crate) fn colour(_: &str, _: &str) -> Option<(bool, Option<usize>, Option<[f32; 2]>)> { None }
+    pub(crate) fn colour_drawn(_: &str, _: bool, _: Option<usize>) {}
 }

@@ -1,6 +1,6 @@
 //! The Library's tags (docs/apps/studio/frame.md, "The Library"): every tag
 //! of what it lists by path, the folders of its path as a file tree with the count
-//! of the tags under each, a tag named as its file with its class code at
+//! of the tags under each, a tag by name with its kind at
 //! the right; or the tags a package or the open level's edits change.
 //! Only the rows of the open folders are drawn, through a list clipper.
 //! Words typed list the matches flat and ranked (**As a list**, the
@@ -30,20 +30,21 @@ pub(crate) use words::{group_code, grouped};
 pub(super) use words::{editor_lens, open_editor, open_fields};
 
 #[cfg(feature = "native")]
-use super::kit::button::{self, Tool, ToolHit};
+use super::kit::button;
+use super::kit::button::{Tool, ToolHit};
+use super::kit::layout::{Area, Dock, Len, solve};
+use super::kit::popup_anchor::AnchoredPopup;
 use super::kit::icon::Icon;
 use super::kit::menu::{self, MenuRow};
 use super::kit::row::{self, Row};
 use super::kit::tips::Tip;
 use super::kit::tokens::size;
-#[cfg(feature = "native")]
-use super::kit::tokens::space;
 use super::kit::drag::{self, Cargo, Carried};
-use super::kit::touch::{Touch, scroll};
+use super::kit::touch::Touch;
 #[cfg(not(feature = "native"))]
 use super::kit::feedback::{self, Level};
 use super::kit::keys;
-use super::kit::{bar, field};
+use super::kit::field;
 use super::tag_explorer;
 use super::tag_tree::{self, Node, Tag, Tree};
 use super::tags::{class, preview};
@@ -746,62 +747,63 @@ pub(in crate::ui) fn pane(
     let objects = app.frame.tags_home.objects;
     st.choose_objects(app, objects);
     let focus = std::mem::take(&mut app.frame.library.focus);
-    if objects {
-        let tip = Tip::new("Search objects", "Find an object or a part. Clearing the search restores the branches you opened.");
-        crate::ui::kit::touch::tight(ui, || {
+    let mut dock = Dock::new(ui, Area::here(ui, ui.content_region_avail()));
+    dock.top(size::SEARCH, |bar| {
+        if objects {
+            let tip = Tip::new("Search objects", "Find an object or a part. Clearing the search restores the branches you opened.");
             if focus { ui.set_keyboard_focus_here(); }
-            field::search(ui, "library-text-here", tip, "Search the Library", &mut st.text, ui.content_region_avail()[0]);
-        });
-    } else {
-        #[cfg(feature = "native")]
-        tools(ui, app, st, focus, actions);
-        #[cfg(not(feature = "native"))]
-        objects::browser_tools(ui, app, st, focus);
-    }
-    let scope = app.library_scope();
-    list(ui, app, st, scope, actions, gpu, pictures);
-}
-
-/// The search, then New and the choice of what the list shows beside it.
-#[cfg(feature = "native")]
-fn tools(ui: &Ui, app: &mut App, st: &mut LibraryUi, focus: bool, actions: &mut Vec<Action>) {
-    let w = ui.content_region_avail()[0];
-    let beside = 2.0 * size::TOOL;
-    bar::pane_tools(ui, w, beside, |end| match end {
-        bar::End::Left => tag_explorer::search(ui, &mut st.text, focus, w - beside - 2.0 * space::ICON),
-        bar::End::Right => {
-            let hit = Tool::new("library-new", Icon::New, "New tag", "Makes a tag, beside the one picked. Hold it, or press Down, for everything else there is to make")
-                .more()
-                .answer(ui);
-            if hit == Some(ToolHit::Run) {
-                let tk = tokens(&st.text);
-                let context = new_tag_context(st.selected.as_deref(), tk.group.as_deref());
-                super::new_tag::open_with(app, crate::app::assets::NewTagScope::Repository, context);
-            }
-            button::fly_out(ui, "library-new-kinds", hit == Some(ToolHit::More), || new_rows(ui, app, actions));
-            bar::next(ui);
-            let searching = !tokens(&st.text).text.is_empty();
-            let narrowed = st.ty > 0 || st.origin > 0 || !app.frame.tags_home.maps.is_empty();
-            let filter = Tool::new("library-filter", Icon::Filter, "What the list shows", "Classes, and how the tags are arranged").switch(narrowed).more();
-            if let Some(hit) = filter.answer(ui) {
-                let held = hit == ToolHit::More && ui.is_mouse_down(MouseButton::Left);
-                menu::open_below(ui, FILTERS, held);
-            }
-            if std::mem::take(&mut st.levels_ask) {
-                menu::open_below(ui, LEVELS, false);
-            }
-            if let Some(_list) = menu::popup(ui, FILTERS) {
-                filters(ui, app, st, searching);
-            }
-            if let Some(_list) = menu::popup(ui, LEVELS) {
-                let index = app.index_now();
-                let levels: Vec<String> = index.as_ref().map(|ix| ix.maps.keys().cloned().collect()).unwrap_or_default();
-                let mut levels: Vec<(String, String)> = levels.into_iter().map(|map| (app.name_of_map(&map), map)).collect();
-                levels.sort_by_cached_key(|(name, _)| name.to_lowercase());
-                by_level(ui, &mut st.level_words, &mut app.frame.tags_home, &levels);
-            }
+            field::search(ui, "library-text-here", tip, "Search the Library", &mut st.text, bar.width());
+        } else {
+            tag_explorer::search(ui, &mut st.text, focus, bar.width());
         }
     });
+    let scope = app.library_scope();
+    dock.fill(|_| list(ui, app, st, scope, actions, gpu, pictures));
+}
+
+/// The filter lives beside the scope. A level choice replaces its popup.
+pub(super) fn options<'ui>(ui: &'ui Ui, app: &mut App, st: &mut LibraryUi, _actions: &mut Vec<Action>, compact: bool) -> Option<AnchoredPopup<'ui>> {
+    let narrowed = st.ty > 0 || st.origin > 0 || !app.frame.tags_home.maps.is_empty();
+    let filter = Tool::new("library-filter", Icon::Filter, "What the list shows", "Classes, levels and how the tags are arranged").switch(narrowed).more();
+    if let Some(hit) = filter.answer(ui) {
+        menu::open_below(ui, FILTERS, hit == ToolHit::More && ui.is_mouse_down(MouseButton::Left));
+    }
+    if std::mem::take(&mut st.levels_ask) {
+        menu::open_below(ui, LEVELS, false);
+    }
+    if let Some(_list) = menu::popup(ui, LEVELS) {
+        let index = app.index_now();
+        let mut levels: Vec<_> = index.iter().flat_map(|ix| ix.maps.keys()).map(|m| (app.name_of_map(m), m.clone())).collect();
+        levels.sort_by_cached_key(|(name, _)| name.to_lowercase());
+        by_level(ui, &mut st.level_words, &mut app.frame.tags_home, &levels);
+        return None;
+    }
+    let list = menu::popup(ui, FILTERS)?;
+    #[cfg(feature = "native")]
+    new_tool(ui, app, st, _actions);
+    if compact && MenuRow::from_label("Objects###library-side-1").does("Weapons, vehicles, characters and their parts").show(ui) {
+        st.choose_objects(app, true);
+    }
+    let searching = !tokens(&st.text).text.is_empty();
+    filters(ui, app, st, searching);
+    menu::rule(ui);
+    Some(list)
+}
+
+/// Keep the New tool's press, hold and keyboard choices together.
+#[cfg(feature = "native")]
+fn new_tool(ui: &Ui, app: &mut App, st: &LibraryUi, actions: &mut Vec<Action>) {
+    super::kit::bar::word(ui, "New tag");
+    let hit = Tool::new("library-new", Icon::New, "New tag", "Makes a tag, beside the one picked. Hold it, or press Down, for everything else there is to make")
+        .more()
+        .answer(ui);
+    if hit == Some(ToolHit::Run) {
+        ui.close_current_popup();
+        let tk = tokens(&st.text);
+        let context = new_tag_context(st.selected.as_deref(), tk.group.as_deref());
+        super::new_tag::open_with(app, crate::app::assets::NewTagScope::Repository, context);
+    }
+    button::fly_out(ui, "library-new-kinds", hit == Some(ToolHit::More), || new_rows(ui, app, actions));
 }
 
 /// Every kind there is to make: the rows of File > New.
@@ -857,9 +859,12 @@ fn list(ui: &Ui, app: &mut App, st: &mut LibraryUi, scope: LibraryScope, actions
     }
     let height = tag_explorer::list_height(ui);
     #[cfg(not(feature = "native"))]
-    let (away, height) = match every_map::away(app, st) {
-        Some(levels) if scope == LibraryScope::Everything => (Some(levels), (height - size::form_row()).max(size::ROW)),
-        _ => (None, height),
+    let (away, height) = {
+        let room = Area::here(ui, [ui.content_region_avail()[0], height]);
+        let mut dock = Dock::new(ui, room);
+        let away = every_map::away(app, st).filter(|_| scope == LibraryScope::Everything)
+            .map(|levels| (levels, dock.cut(super::kit::layout::Edge::Bottom, Len::Is(size::form_row()))));
+        (away, dock.rest().height())
     };
     let asked = match &st.read {
         None => return,
@@ -876,8 +881,8 @@ fn list(ui: &Ui, app: &mut App, st: &mut LibraryUi, scope: LibraryScope, actions
         Some((_, Ok(View::Tree(..)))) => tree(ui, app, st, &home, height),
     };
     #[cfg(not(feature = "native"))]
-    if let Some(levels) = &away {
-        every_map::foot(ui, app, st, levels);
+    if let Some((levels, foot)) = away {
+        foot.draw(ui, |_| every_map::foot(ui, app, st, &levels));
     }
     let mut opened = asked.opened;
     if let Some((address, ask)) = asked.menu
@@ -990,12 +995,12 @@ fn filters(ui: &Ui, app: &mut App, st: &mut LibraryUi, searching: bool) {
 /// The levels to list the tags of, each by its name and its map file, found
 /// by either.
 fn by_level(ui: &Ui, find: &mut String, home: &mut TagsHome, levels: &[(String, String)]) {
-    const WIDTH: f32 = 240.0;
+    let width = size::LEFT.0;
     const ROWS: usize = 14;
     if ui.is_window_appearing() {
         ui.set_keyboard_focus_here();
     }
-    field::search(ui, "tag-levels-find", Tip::new("Find a level", "Words of the level's name, or its map file's"), "Find a level", find, WIDTH);
+    field::search(ui, "tag-levels-find", Tip::new("Find a level", "Words of the level's name, or its map file's"), "Find a level", find, width);
     for (id, words, does, shared) in [
         ("library-only-in", "No other level has them", "Tags the chosen levels hold and no other does", false),
         ("library-shared-by", "Each of them has them", "Tags every chosen level holds", true),
@@ -1011,7 +1016,8 @@ fn by_level(ui: &Ui, find: &mut String, home: &mut TagsHome, levels: &[(String, 
         menu::group(ui, if levels.is_empty() { "The levels are not read yet" } else { "No level matches" });
         return;
     }
-    scroll(ui, "##tag-levels", [WIDTH, shown.len().min(ROWS) as f32 * size::dialog_row()], || {
+    let list = Area::here(ui, [width, shown.len().min(ROWS) as f32 * size::dialog_row()]);
+    list.scroll(ui, "##tag-levels", |column| column.put(|_| {
         for (name, level) in shown {
             let on = home.maps.contains(level);
             let does = format!("Lists the tags this level holds. Map file: {level}");
@@ -1023,7 +1029,7 @@ fn by_level(ui: &Ui, find: &mut String, home: &mut TagsHome, levels: &[(String, 
                 }
             }
         }
-    });
+    }));
 }
 
 /// The library cannot be listed: what is wrong and what to do about it.
@@ -1086,6 +1092,7 @@ fn results(ui: &Ui, app: &mut App, st: &mut LibraryUi, height: f32) -> Asked {
         if tags.is_empty() {
             row::group(ui, "No tags match");
         }
+        let folder_width = solve(&[Len::Part { share: 0.4, least: 0.0, most: f32::INFINITY }], ui.content_region_avail()[0], 0.0)[0].1;
         let mut clipper = ListClipper::new(tags.len()).items_height(size::ROW).begin(ui);
         if let (true, Some(at)) = (moved, cursor) {
             clipper.include_item_by_index(at);
@@ -1095,7 +1102,7 @@ fn results(ui: &Ui, app: &mut App, st: &mut LibraryUi, height: f32) -> Asked {
             let group = group_code(&tag.group);
             let (dim, mark) = edit_mark(app, st.level_tags.get(&tag.address).copied(), st.package_mark(&tag.address));
             let (folder, name) = tag.path.rsplit_once(['\\', '/']).unwrap_or(("", tag.path.as_str()));
-            let folder = end_of(ui, folder, ui.content_region_avail()[0] * 0.4);
+            let folder = end_of(ui, folder, folder_width);
             let on = cursor == Some(i);
             let (id, name) = (format!("library-result-{}", tag.address), kinds::file_name(name, group));
             let shipped = st.shipped_by(&tag.address).filter(|_| mark.is_none());
@@ -1242,12 +1249,12 @@ fn tree(ui: &Ui, app: &mut App, st: &mut LibraryUi, home: &TagsHome, height: f32
                 Node::Tag { name, group, address } => {
                     let code = group_code(group);
                     let (dim, mark) = edit_mark(app, st.level_tags.get(address).copied(), st.package_mark(address));
-                    let (id, words) = (format!("lib-here-{address}"), kinds::file_name(name, code));
+                    let id = format!("lib-here-{address}");
                     // The folder of a class says it already.
-                    let class_code = if by_type { String::new() } else { kinds::group_code_text(code) };
+                    let kind = if by_type { String::new() } else { kinds::group_label(code).to_lowercase() };
                     let on = folder_on.is_none() && st.selected.as_deref() == Some(address.as_str());
                     let shipped = st.shipped_by(address).filter(|_| mark.is_none());
-                    let shown = Row::new(&id, &words).icon(class::icon(code)).note(shipped.unwrap_or(&class_code)).tree(row.depth, None).selected(on, inside);
+                    let shown = Row::new(&id, name).icon(class::icon(code)).note(shipped.unwrap_or(&kind)).tree(row.depth, None).selected(on, inside);
                     let hit = shown.changed(mark.is_some()).dim(dim).show(ui);
                     if hit.at.focused || hit.at.asks_menu(ui) || hit.clicked || on && !keys::steering() && folder_on.is_none() {
                         if folder_on.take().is_some() {
@@ -1258,7 +1265,7 @@ fn tree(ui: &Ui, app: &mut App, st: &mut LibraryUi, home: &TagsHome, height: f32
                     if let Some(ask) = row_menu::show(ui, app, &hit.at, address, st.level_tags.get(address).copied()) {
                         asked.menu = Some((address.clone(), ask));
                     }
-                    carried(ui, &hit.at, &words, group, address);
+                    carried(ui, &hit.at, &kinds::file_name(name, code), group, address);
                     row_peek(ui, app, address, mark, shipped);
                     if hit.opened {
                         asked.opened = Some(address.clone());

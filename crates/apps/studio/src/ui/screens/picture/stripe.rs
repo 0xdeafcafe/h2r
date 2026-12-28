@@ -26,8 +26,8 @@ use crate::ui::kit::tips::Tip;
 use crate::ui::kit::tokens::{self as t, size};
 use crate::ui::screens::parts::{Run, opens};
 
-const NUMBER_W: f32 = 64.0;
-const WAY_W: f32 = 116.0;
+const NUMBER_W: f32 = size::VALUE_ROW_INLINE;
+const WAY_W: f32 = size::FORM_INLINE_MIN;
 /// How wide a band is, in centimetres, and the least and the most.
 const WIDE: f32 = 4.0;
 const WIDTHS: [f32; 2] = [0.1, 5000.0];

@@ -9,6 +9,7 @@ use tags::registry::{Field, Kind, Layout};
 
 use super::cursor::Place;
 use super::{Compare, Cx, EMPTY_FOLD, Element, Row, RowAt, Selected, empty_list, form, level, picker, row, view_as};
+use crate::app::frame::plural;
 use crate::app::interact::{ClipAction, PasteTo, Source};
 use crate::app::level_values::Reach;
 use crate::app::string_ids::Ask;
@@ -23,10 +24,11 @@ use crate::ui::kit::feedback::{self, Level};
 use crate::ui::kit::field::Change;
 use crate::ui::kit::form::{Head, Property, RowHit, top_rail};
 use crate::ui::kit::icon::Icon;
+use crate::ui::kit::layout::{Area, Dock, Len, Pad, Stick, column, column_wide};
 use crate::ui::kit::menu::{self, MenuRow};
 use crate::ui::kit::row as list_row;
 use crate::ui::kit::tips::Tip;
-use crate::ui::kit::tokens::size;
+use crate::ui::kit::tokens::{size, space};
 use crate::ui::kit::touch::{finish, row_drawn, row_light};
 use crate::ui::tags::keys;
 
@@ -78,7 +80,22 @@ impl Cx<'_, '_> {
         let was = open;
         let id = format!("section-{at:x}-{name}");
         let count = named.len();
-        let note = if changed > 0 { format!("{count}, {changed} changed") } else { count.to_string() };
+        let lists = named.iter().filter(|r| matches!(r.field.kind, Kind::Block(_))).count();
+        let mut note = if open {
+            String::new()
+        } else if lists == 0 {
+            plural(count, "field", "fields")
+        } else if lists == count {
+            plural(lists, "list", "lists")
+        } else {
+            format!("{}, {}", plural(count - lists, "field", "fields"), plural(lists, "list", "lists"))
+        };
+        if changed > 0 {
+            if !note.is_empty() {
+                note.push_str(", ");
+            }
+            note.push_str(&format!("{changed} changed"));
+        }
         let names: Vec<_> = named.iter().filter(|r| plain(r)).map(|r| r.field.name.clone()).collect();
         let mut clip = pick::fields_clip();
         if let Some(group) = &mut clip {
@@ -191,9 +208,16 @@ impl Cx<'_, '_> {
         }
     }
 
-    pub(super) fn grid(&self) -> sheet::Grid {
-        let inset = (self.ui.cursor_screen_pos()[0] - self.body_x).max(0.0);
-        sheet::Grid::inset(self.ui.content_region_avail()[0], inset)
+    fn grid(&self, line: Area) -> sheet::Grid {
+        // A side list and Find leave less space for the label. Spend the
+        // difference as an inset so the kit still handles rails and stacking.
+        let (edge, label) = match self.entry_x {
+            Some(left) => (left, sheet::LEAD + size::DIALOG_LABEL),
+            None if self.st.beside_hits => (self.body_x, crate::ui::kit::form::RAIL + size::SCREEN_THUMB[1]),
+            None => (self.body_x, sheet::label_width()),
+        };
+        let inset = (line.corners().0[0] - edge).max(0.0);
+        sheet::Grid::inset(line.width(), inset + sheet::label_width() - label)
     }
 
     /// The line that shows or hides an element's empty lists (`empties`,
@@ -228,10 +252,10 @@ impl Cx<'_, '_> {
             return;
         }
         let ui = self.ui;
-        let y = ui.cursor_screen_pos()[1];
+        let ([_, y], [_, end]) = Area::here(ui, [ui.content_region_avail()[0], size::form_row()]).corners();
         // The header that stays covers the form's first line.
         let top = ui.window_pos()[1] + size::BLOCK;
-        if y < top || y + size::form_row() > ui.window_pos()[1] + ui.window_size()[1] {
+        if y < top || end > ui.window_pos()[1] + ui.window_size()[1] {
             self.jump_y = Some(y);
         }
     }
@@ -276,17 +300,18 @@ impl Cx<'_, '_> {
             }
         }
         self.st.drawn.push(r.drawn());
-        self.st.drawn_y.push(ui.cursor_screen_pos()[1]);
-        let [x, y] = ui.cursor_screen_pos();
-        let right = x + ui.content_region_avail()[0];
+        let line = Area::here(ui, [ui.content_region_avail()[0], size::form_row()]);
+        let ([x, y], [right, first_bottom]) = line.corners();
+        self.st.drawn_y.push(y);
         let list = matches!(r.field.kind, Kind::Block(_));
         let row = ui.get_id("row").raw();
-        if !list {
+        let mut bottom = first_bottom;
+        if list {
+            self.field(at, layout, r);
+        } else {
             row_light(ui, row, [x, y], right);
-        }
-        self.field(at, layout, r);
-        if !list {
-            let bottom = ui.cursor_screen_pos()[1].max(y + size::field());
+            self.value_row(at, layout, r, line);
+            bottom = Area::here(ui, ui.content_region_avail()).corners().0[1].max(first_bottom);
             row_drawn(ui, row, [x, y], [right, bottom]);
             // A click reaches the row while another control is held or being
             // typed in: Dear ImGui's plain window hover is off then.
@@ -313,8 +338,7 @@ impl Cx<'_, '_> {
             // line stays for a row the pointer made current. A list's
             // header draws its own.
             if self.st.cursor.by_keys && !list {
-                let bottom = (ui.cursor_screen_pos()[1] - 2.0).max(y + size::form_row());
-                finish(ui, &theme::paint(), [x, y - 1.0], [right, bottom], true, false);
+                finish(ui, &theme::paint(), [x, y], [right, bottom], true, false);
             }
             if self.st.cursor.marked {
                 self.st.help_line = self.help_body(at, r);
@@ -407,17 +431,33 @@ impl Cx<'_, '_> {
         bytes(self.doc, self.tag, at, r.field)
     }
 
-    /// The start of a row ([`sheet::Grid`]): the bar that marks a change
-    /// and the name (a click selects the row, a right-click or the menu key
-    /// opens its menu, a changed one drags its value), then the cursor
-    /// where the field goes. A field with no room beside its name goes
-    /// under it. [`Cx::tail`] ends the row.
-    pub(super) fn label(&mut self, at: u32, layout: &Arc<Layout>, r: &Row) {
+    /// The label and value share one line unless the grid stacks them.
+    /// The value column grows with flags, multiline values and notices.
+    fn value_row(&mut self, at: u32, layout: &Arc<Layout>, r: &Row, line: Area) {
         let ui = self.ui;
-        let [x, top] = ui.cursor_screen_pos();
-        let wx = ui.cursor_pos()[0];
-        let grid = self.grid();
-        let place = grid.place();
+        let grid = self.grid(line);
+        let mut place = grid.place();
+        if self.st.beside_hits && self.entry_x.is_none() {
+            place.w = place.w.min(size::RIGHT.0);
+        }
+        let above = if place.under { size::form_row() } else { 0.0 };
+        let area = Area::here(ui, [line.width(), above + size::form_row()]);
+        let row = RowAt { area, grid, place };
+        column(ui, |body| {
+            self.label(at, layout, r, row);
+            self.row = Some(row);
+            let inset = Pad { left: place.x, top: above + size::form_field(), ..Pad::default() };
+            body.inset(inset, |value| {
+                value.put(|_| self.field(at, layout, r));
+            });
+            self.row = None;
+        });
+    }
+
+    /// The name selects the row, carries its value and opens its menu.
+    fn label(&mut self, at: u32, layout: &Arc<Layout>, r: &Row, row: RowAt) {
+        let ui = self.ui;
+        let RowAt { area, grid, place } = row;
         let facts = self.facts(r);
         let change = self.change(r);
         // The value as `tag.set` takes it, so another row can.
@@ -438,15 +478,12 @@ impl Cx<'_, '_> {
         }
         self.row_menu(at, layout, r);
         if plain(r) && r.read_only.is_none() {
-            let end = [x + place.x + place.w, top + size::form_row()];
-            name.take_value(ui, [x, top], end, &mut hit);
+            let (start, end) = area.columns(&[Len::Is(place.x + place.w)], 0.0)[0].corners();
+            name.take_value(ui, start, end, &mut hit);
         }
         if let Some(text) = hit.copied {
             self.take_copied(r, &text);
         }
-        let control_y = size::form_field() + if place.under { top + size::form_row() } else { top };
-        ui.set_cursor_screen_pos([x + place.x, control_y]);
-        self.row = Some(RowAt { x, top, wx, grid, place, control_y });
     }
 
     /// Another row's value, dropped on this one, as one undo step.
@@ -473,32 +510,43 @@ impl Cx<'_, '_> {
     pub(super) fn tail(&mut self, r: &Row) {
         let ui = self.ui;
         let Some(row) = self.row.take() else { return };
-        // The field's own line left the form's spacing after it: the row has
-        // the same room under the field as over it.
-        let (foot, cursor) = (ui.item_rect_max()[1], ui.cursor_screen_pos()[1]);
-        let spaced = (cursor - foot - ui.clone_style().item_spacing()[1]).abs() < 0.5;
-        let end = if spaced { foot + size::form_field() } else { cursor };
-        let bottom = end.max(row.control_y - size::form_field() + size::form_row());
-        let mut x = row.x + row.place.x + row.place.w + 8.0;
-        let right = row.x + row.grid.avail;
+        let ([left, top], [right, base]) = row.area.corners();
+        let foot = ui.item_rect_max()[1];
+        let cursor = Area::here(ui, ui.content_region_avail()).corners().0[1];
+        let bottom = cursor.max(foot + size::form_field()).max(base);
         if crate::paint_probe::active() {
             let [field_left, field_top] = ui.item_rect_min();
             let field_right = ui.item_rect_max()[0];
-            crate::paint_probe::form_row(&r.label, [row.x, row.top, right, bottom],
+            crate::paint_probe::form_row(&r.label, [left, top, right, bottom],
                 if row.place.under { 0.0 } else { row.grid.label_w },
                 [field_left, field_top, field_right, foot]);
         }
+        // Keep the measured height of the field. Its old value and status
+        // sit alongside the first line even for a tall grid of switches.
+        row.area.draw(ui, |_| {
+            let value = row.area.stick(Stick::Bottom, [row.area.width(), size::form_row()]);
+            let side = value.pad(Pad { left: row.place.x + row.place.w + space::WORD, ..Pad::sides(0.0, size::form_field()) });
+            self.trail(r, side);
+        });
+        // Notes and the byte editor inset once from the same left edge.
+        column(ui, |below| below.space(bottom - base));
+    }
+
+    fn trail(&mut self, r: &Row, side: Area) {
+        if side.is_empty() { return }
+        let ui = self.ui;
+        let mut tail = Dock::new(ui, side);
         if let Some(chip) = r.chip {
             let w = feedback::state_width(ui, chip);
-            if x + w <= right {
+            if w <= side.width() {
                 let warn = r.effect == Effect::Reload || r.sending == Some(row::Sending::NotSent);
                 let tip = match &r.live {
                     Some(live) => Tip::new(chip, &live.text),
                     None => Tip::new(chip, r.effect.sentence()).note(r.why),
                 };
-                ui.set_cursor_screen_pos([x, row.control_y]);
-                feedback::state(ui, &format!("state-{}", r.path), warn.then_some(Level::Warning), &tip);
-                x += w + 6.0;
+                tail.gap(space::WORD).left(Len::Is(w), |_| {
+                    feedback::state(ui, &format!("state-{}", r.path), warn.then_some(Level::Warning), &tip);
+                });
             }
         }
         let change = self.change(r);
@@ -515,14 +563,12 @@ impl Cx<'_, '_> {
             .or(own.as_ref().and_then(|o| o.why.as_deref()))
             .or((!plain(r)).then_some("Its entries are put back one at a time"));
         let words = Property { id: &r.path, tip: Tip::new(&r.label, ""), change, was: &was, note: &numbers_note(r.field), value: "", selected: false, off: fixed, fixed: false };
-        ui.set_cursor_screen_pos([x, row.control_y]);
-        words.trail(ui, (right - x).max(0.0), &mut hit);
+        tail.fill(|area| words.trail(ui, area.width(), &mut hit));
         if hit.reset && own.is_some() {
             self.st.level.ask(self.tag, &r.path, level::Ask::Clear);
         } else if hit.reset {
             self.reset_row(r, disc);
         }
-        crate::ui::kit::touch::end_at(ui, [row.x, bottom]);
     }
 
     /// Put the row's value back to the disc's, else to the saved one.
@@ -824,11 +870,12 @@ impl Cx<'_, '_> {
     /// was refused, or what is odd about the value.
     pub(super) fn under_note(&self, row: RowAt, text: &str, ink: [f32; 4]) {
         let ui = self.ui;
-        let [_, y] = ui.cursor_screen_pos();
-        ui.set_cursor_screen_pos([row.x + row.place.x, y]);
-        let _wrap = ui.push_text_wrap_pos(row.wx + row.place.x + row.place.w);
-        crate::ui::kit::words::coloured(ui, ink, text);
-        crate::ui::kit::touch::end_at(ui, [row.x, ui.item_rect_max()[1] + 4.0]);
+        column_wide(ui, row.area.width(), |body| {
+            let inset = Pad { left: row.place.x, bottom: space::GROUP, ..Pad::default() };
+            body.inset(inset, |note| note.put(|width| {
+                crate::ui::kit::words::paragraph(ui, text, ink, row.place.w.min(width));
+            }));
+        });
     }
 }
 

@@ -227,9 +227,9 @@ pub(crate) fn level_tab(ui: &Ui, tab: crate::app::level_tab::LevelTab, selected:
     answer == Some(super::button::ToolHit::Run)
 }
 
-/// A segmented switch, centred in a toolbar's 24-point slot.
+/// A segmented switch. The target and its field share one height.
 pub(crate) fn switch(ui: &Ui, id: &str, words: &[(&str, &str)], on: usize) -> Option<usize> {
-    switch_with(ui, id, &[], words.len(), on, false, |n| (words[n].0, words[n].1, None))
+    switch_with(ui, id, &[], words.len(), on, false, None, |n| (words[n].0, words[n].1, None))
 }
 
 /// A choice between views named by their labels.
@@ -248,7 +248,7 @@ pub(crate) fn segmented_all(ui: &Ui, options: &[&str], tips: &[&str], off: &[Opt
     if options.len() <= 1 {
         return None;
     }
-    switch_with(ui, id, &[], options.len(), selected, true, |n| {
+    switch_with(ui, id, &[], options.len(), selected, true, None, |n| {
         (options[n], choice_tip(tips, n), off.get(n).copied().flatten())
     })
 }
@@ -258,13 +258,25 @@ fn choice_tip<'a>(tips: &[&'a str], n: usize) -> &'a str {
 }
 
 pub(crate) fn named(ui: &Ui, id: &str, ids: &[&str], words: &[(&str, &str)], on: usize) -> Option<usize> {
-    switch_with(ui, id, ids, words.len(), on, true, |n| (words[n].0, words[n].1, None))
+    named_choices(ui, id, ids, words, &[], on, None)
 }
 
+/// Stable item IDs and refusal reasons survive switching between natural
+/// and equal-width segments. A width requests the full joined row.
+pub(crate) fn named_choices(
+    ui: &Ui, id: &str, ids: &[&str], words: &[(&str, &str)], off: &[Option<&str>], on: usize, width: Option<f32>,
+) -> Option<usize> {
+    switch_with(ui, id, ids, words.len(), on, true, width, |n| (words[n].0, words[n].1, off.get(n).copied().flatten()))
+}
+
+#[allow(clippy::too_many_arguments)]
 fn switch_with<'a>(
     ui: &Ui, id: &str, ids: &[&str], count: usize, on: usize, audit: bool,
+    width: Option<f32>,
     choice: impl Fn(usize) -> (&'a str, &'a str, Option<&'a str>),
 ) -> Option<usize> {
+    let columns = width.map(|w| super::layout::solve(&vec![super::layout::Len::REST; count], w, 0.0));
+    let height = size::field();
     let mut hit = None;
     for n in 0..count {
         let (word, tip, why) = choice(n);
@@ -273,22 +285,24 @@ fn switch_with<'a>(
         if !first {
             ui.same_line_with_spacing(0.0, 0.0);
         }
-        let w = segment_width(ui, word) + if last { 1.0 } else { 0.0 };
+        let w = columns.as_ref().map_or_else(|| segment_width(ui, word) + if last { 1.0 } else { 0.0 }, |c| c[n].1);
+        if w < 1.0 {
+            continue;
+        }
         let item = if let Some(key) = ids.get(n) { label(word, key) } else { label(word, &format!("{id}-{n}")) };
         let off = crate::ui::kit::touch::disabled::off(ui, why);
         let disabled = crate::ui::kit::touch::disabled::off_now().is_some();
         if !disabled {
             tab_focus(ui, id, n);
         }
-        let at = touch(ui, &item, [w, size::TOOL], &Tip::new(word, tip));
+        let at = touch(ui, &item, [w, height], &Tip::new(word, tip));
         drop(off);
         if audit && at.id != 0 {
             super::audit::record(super::audit::Kind::Tab, &item);
         }
         let dl = theme::paint();
-        let top = mid(at.min[1], size::TOOL, size::field());
-        let a = [at.min[0], top];
-        let b = [at.max[0], top + size::field()];
+        let top = at.min[1];
+        let (a, b) = (at.min, at.max);
         let selected = n == on;
         let face = if selected && theme::is_light() { t::SELECTED_CARD } else if selected { t::PANE } else if disabled { t::FIELD } else { at.ease(t::FIELD, t::FIELD_HOVER, t::ACCENT_PRESS) };
         fill(&dl, a, b, face);
@@ -305,7 +319,8 @@ fn switch_with<'a>(
             }
         }
         let ink = if disabled { t::DISABLED } else if selected { t::TEXT } else if at.held { t::ON_SELECTED } else { t::LABEL };
-        text(ui, &dl, a[0] + space::word(), top, size::field(), w - 2.0 * space::word(), ink, word);
+        let inset = if columns.is_some() { ((w - ui.calc_text_size(word)[0]) * 0.5).max(space::FIELD) } else { space::word() };
+        text(ui, &dl, a[0] + inset, top, height, w - 2.0 * inset, ink, word);
         finish(ui, &dl, a, b, at.focused, false);
         if !disabled {
             let step = tab_step(ui, id, at.focused, n, count, |to| choice(to).2.is_none());
@@ -359,6 +374,10 @@ pub(crate) fn choice(ui: &Ui, name: &str, options: &[&str], does: &[&str], id: &
 
 /// The panes that share a place, at its foot. The one shown joins it.
 pub(crate) fn foot_tabs(ui: &Ui, id: &str, words: &[&str], on: usize, width: f32) -> Option<usize> {
+    foot_tabs_told(ui, id, words, &[], on, width)
+}
+
+pub(crate) fn foot_tabs_told(ui: &Ui, id: &str, words: &[&str], tips: &[&str], on: usize, width: f32) -> Option<usize> {
     let [x, y] = ui.cursor_screen_pos();
     let dl = theme::paint();
     fill(&dl, [x, y], [x + width, y + size::FOOT_TAB], t::WINDOW);
@@ -374,7 +393,8 @@ pub(crate) fn foot_tabs(ui: &Ui, id: &str, words: &[&str], on: usize, width: f32
         }
         ui.set_cursor_screen_pos([left, y]);
         tab_focus(ui, id, n);
-        let at = tight(ui, || touch(ui, &label(word, &format!("{id}-{n}")), [w, size::FOOT_TAB], &Tip::new(word, "Shows this pane")));
+        let does = tips.get(n).copied().unwrap_or("Shows this pane");
+        let at = tight(ui, || touch(ui, &label(word, &format!("{id}-{n}")), [w, size::FOOT_TAB], &Tip::new(word, does)));
         let face = if shown { t::PANE } else { at.ease(theme::FLAT_BUTTON, t::LINE, t::BUTTON_PRESS) };
         fill(&dl, at.min, at.max, face);
         if shown {

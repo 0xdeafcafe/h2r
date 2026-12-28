@@ -27,7 +27,9 @@ use crate::app::map_pack::Picture;
 use crate::app::reference::{self as bible, Entry, FACTIONS, Notes};
 use crate::app::review::{Kind as ReviewKind, Target};
 use crate::theme::{self, Fonts, icon};
-use crate::ui::kit::{bar::action_group, feedback::badge, tips};
+use crate::ui::kit::layout::{Area, column};
+use crate::ui::kit::tokens::{size, space};
+use crate::ui::kit::{bar::action_group_spaced, feedback::badge, tips};
 use crate::viewport::Gpu;
 
 mod article;
@@ -40,9 +42,6 @@ use article::capital;
 
 /// How old a card page's read may be before the page reads again.
 const FRESH: Duration = Duration::from_secs(2);
-
-/// The tallest an evidence picture is drawn, points.
-const PICTURE_HEIGHT: f32 = 520.0;
 
 /// The glyph and colour of a state's mark: the dot of a card's row.
 pub fn state_mark(s: State) -> (&'static str, [f32; 4]) {
@@ -189,9 +188,13 @@ pub fn ready(app: &mut App) -> bool {
 /// Library's search text. A click on a card opens its page on the
 /// Repository (`repo`); in the drawer a double click or Enter does.
 pub fn library(ui: &Ui, app: &mut App, st: &mut BibleUi, text: &mut String, id: &str, repo: bool) {
-    let avail = ui.content_region_avail()[0];
     let focus = std::mem::take(&mut app.frame.library.focus);
-    crate::ui::kit::field::Search::new(&format!("##library-bible-text-{id}"), "Search cards and articles", avail).input(ui, text, &mut false, focus, dear_imgui_rs::InputTextFlags::empty()).0;
+    column(ui, |head| {
+        head.put(|width| {
+            crate::ui::kit::field::Search::new(&format!("##library-bible-text-{id}"), "Search cards and articles", width)
+                .input(ui, text, &mut false, focus, dear_imgui_rs::InputTextFlags::empty());
+        });
+    });
     let entries = app.reference.entries().to_vec();
     let notes = app.reference.notes().clone();
     let broken = app.reference.unreadable() + app.reference.articles().unreadable.len();
@@ -421,54 +424,68 @@ impl CardUi {
                 return;
             }
         };
-        let card = &p.card;
-        let name = if card.title.is_empty() { card.id.as_str() } else { card.title.as_str() };
-        crate::ui::kit::words::title(ui, fonts, name);
-        let entry = Entry::of("", card);
-        crate::ui::kit::words::caption(ui, fonts, &subtitle(&entry), None);
-        let (_, colour) = state_mark(card.state);
-        action_group(ui, |row| {
-            let state = bible::state_name(card.state);
-            row.item(badge::width(ui, state), |ui| badge::badge(ui, colour, state));
-            if p.stale {
-                let stale = "Captured on another disc";
-                row.item(badge::width(ui, stale), |ui| badge::badge(ui, theme::WARN, stale));
-            }
+        column(ui, |document| {
+            document.gap(space::icon());
+            document.put(|_| card_head(ui, fonts, p));
+            document.space(space::edge());
+            document.put(|_| card_tools(ui, app, p));
+            document.put(|width| evidence(ui, gpu, &mut self.pictures, p, &read.pics, id, width));
+            document.put(|_| rules(ui, p));
         });
-        ui.spacing();
-        if let Some(verb) = actions(ui, app, p, &read.pics) {
-            match verb {
-                Verb::Plan => {
-                    if !app.reference.plan.remove(id) {
-                        app.reference.plan.insert(id.to_owned());
-                    }
-                }
-                Verb::Asset => {
-                    if !app.reference.asset.remove(id) {
-                        app.reference.asset.insert(id.to_owned());
-                    }
-                }
-                Verb::Capture => {
-                    app.reference.capture_ask = Some(id.to_owned());
-                    app.reference.captured = Some("Capturing".to_owned());
-                }
-                Verb::Review => review(app, p),
-            }
-        }
-        if let Some(line) = &app.reference.captured {
-            words::muted(ui, line);
-        }
-        evidence(ui, gpu, &mut self.pictures, p, &read.pics, id);
-        rules(ui, p);
     }
 
     fn details(&mut self, ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, id: &str) {
         self.load(app, gpu, id);
         let Some(read) = &self.read else { return };
         let Ok(p) = &read.page else { return };
-        measured(ui, p);
-        sources(ui, p);
-        applications(ui, app, p);
+        column(ui, |details| {
+            details.gap(space::icon());
+            details.put(|_| measured(ui, p));
+            details.put(|_| sources(ui, p));
+            details.put(|_| applications(ui, app, p));
+        });
+    }
+}
+
+fn card_head(ui: &Ui, fonts: &Fonts, page: &Page) {
+    let card = &page.card;
+    let name = if card.title.is_empty() { &card.id } else { &card.title };
+    let entry = Entry::of("", card);
+    words::title(ui, fonts, name);
+    words::caption(ui, fonts, &subtitle(&entry), None);
+    let (_, colour) = state_mark(card.state);
+    action_group_spaced(ui, space::icon(), |row| {
+        let state = bible::state_name(card.state);
+        row.item(badge::width(ui, state), |ui| badge::badge(ui, colour, state));
+        if page.stale {
+            let stale = "Captured on another disc";
+            row.item(badge::width(ui, stale), |ui| badge::badge(ui, theme::WARN, stale));
+        }
+    });
+}
+
+fn card_tools(ui: &Ui, app: &mut App, page: &Page) {
+    let id = &page.card.id;
+    match actions(ui, app, page) {
+        Some(Verb::Plan) => {
+            if !app.reference.plan.remove(id) {
+                app.reference.plan.insert(id.clone());
+            }
+        }
+        Some(Verb::Asset) => {
+            if !app.reference.asset.remove(id) {
+                app.reference.asset.insert(id.clone());
+            }
+        }
+        Some(Verb::Capture) => {
+            app.reference.capture_ask = Some(id.clone());
+            app.reference.captured = Some("Capturing".to_owned());
+        }
+        Some(Verb::Review) => review(app, page),
+        None => {}
+    }
+    if let Some(line) = &app.reference.captured {
+        words::muted(ui, line);
     }
 }
 
@@ -481,7 +498,7 @@ enum Verb {
 }
 
 /// The four verbs of a card, in a row that wraps. The one pressed.
-fn actions(ui: &Ui, app: &App, p: &Page, _pics: &HashMap<String, Option<Arc<Picture>>>) -> Option<Verb> {
+fn actions(ui: &Ui, app: &App, p: &Page) -> Option<Verb> {
     let card = &p.card;
     let id = card.id.as_str();
     let usable = !matches!(card.state, State::Retired | State::Stale);
@@ -532,7 +549,7 @@ fn actions(ui: &Ui, app: &App, p: &Page, _pics: &HashMap<String, Option<Arc<Pict
         ),
     ];
     let mut hit = None;
-    action_group(ui, |row| {
+    action_group_spaced(ui, space::icon(), |row| {
         for (verb, label, id, off, why) in rows {
             if row.action_off(label, id, off) {
                 hit = Some(verb);
@@ -565,7 +582,7 @@ fn review(app: &mut App, p: &Page) {
 }
 
 /// **Evidence**: the card's local captures, shown only here.
-fn evidence(ui: &Ui, gpu: &mut Gpu<'_>, pictures: &mut MapListUi, p: &Page, pics: &HashMap<String, Option<Arc<Picture>>>, id: &str) {
+fn evidence(ui: &Ui, gpu: &mut Gpu<'_>, pictures: &mut MapListUi, p: &Page, pics: &HashMap<String, Option<Arc<Picture>>>, id: &str, width: f32) {
     if !crate::ui::kit::disclosure::fold_count(ui, "Evidence##card-evidence", p.captures.len(), true) {
         return;
     }
@@ -589,8 +606,12 @@ fn evidence(ui: &Ui, gpu: &mut Gpu<'_>, pictures: &mut MapListUi, p: &Page, pics
         };
         crate::ui::kit::words::caption_label(ui, &c.id);
         if let Some(tex) = pictures.picture(gpu, &format!("reference/{id}/{}", c.id), pic) {
-            let scale = (ui.content_region_avail()[0].max(1.0) / pic.width as f32).min(PICTURE_HEIGHT / pic.height as f32).min(1.0);
-            crate::ui::kit::tile::media_image(ui, tex, [pic.width as f32 * scale, pic.height as f32 * scale]);
+            let pixels = [pic.width.max(1) as f32, pic.height.max(1) as f32];
+            let height = size::DIALOG_WIDTH;
+            let scale = (width / pixels[0]).min(height / pixels[1]).min(1.0);
+            let room = [(pixels[0] * scale).min(width), (pixels[1] * scale).min(height)];
+            Area::here(ui, room).draw(ui, |area| crate::ui::kit::tile::media_image(ui, tex, area.size()));
+
         }
     }
 }

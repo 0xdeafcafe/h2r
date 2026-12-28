@@ -7,10 +7,11 @@ use dear_imgui_rs::{Condition, FocusedFlags, Key, MouseButton, StyleVar, Ui, Win
 
 use super::dropper;
 use crate::theme;
+use crate::ui::kit::layout::{Area, Pad, column_wide};
 use crate::ui::kit::pane::{PaneHit, Pin, Title};
 use crate::ui::kit::tips::Bound;
 use crate::ui::kit::tokens::{self as t, size, space};
-use crate::ui::kit::touch::{end_at, line};
+use crate::ui::kit::touch::line;
 
 thread_local! {
     /// The title being dragged, and how far the pointer is from its corner.
@@ -40,22 +41,26 @@ pub(super) fn moved(ui: &Ui, id: &str, at: &mut [f32; 2]) -> bool {
 /// tall it came to.
 pub(super) fn face<T>(ui: &Ui, id: &'static str, words: &str, pin: Pin, at: [f32; 2], width: f32, body: impl FnOnce() -> T) -> (T, Option<PaneHit>, f32) {
     let wide = width + 2.0 * space::edge();
-    let [x, y] = ui.cursor_screen_pos();
+    let (a, _) = Area::here(ui, [wide, 0.0]).corners();
     let pointer = ui.io().mouse_pos();
     let focused = ui.is_window_focused_with_flags(FocusedFlags::CHILD_WINDOWS);
     let title = Title { id, words, focused, pin, menu: false, closes: true, moves: false, fills: false, key: Bound::None };
     let tools = if pin == Pin::None { 2.0 } else { 3.0 } * size::field();
-    let hit = title.show(ui, wide);
-    let bar = [x + wide - tools, y + size::PANE_TITLE];
-    if crate::ui::kit::touch::posed().is_none() && ui.is_window_hovered() && ui.is_mouse_clicked(MouseButton::Left) && ui.is_mouse_hovering_rect([x, y], bar) {
-        MOVE.set(Some((id, [pointer[0] - at[0], pointer[1] - at[1]])));
-    }
-    ui.set_cursor_screen_pos([x + space::edge(), y + size::PANE_TITLE + space::edge()]);
-    let out = ui.group(body);
-    let foot = ui.item_rect_max()[1] + space::edge();
-    line(&theme::paint(), [x, y], [x + wide, foot], if focused { t::ACCENT } else { t::LINE });
-    end_at(ui, [x, foot]);
-    (out, hit, foot - y)
+    let (out, hit) = column_wide(ui, wide, |frame| {
+        let hit = frame.band(size::PANE_TITLE, |area| {
+            let hit = title.show(ui, area.width());
+            let (a, b) = area.pad(Pad { right: tools, ..Pad::default() }).corners();
+            if crate::ui::kit::touch::posed().is_none() && ui.is_window_hovered() && ui.is_mouse_clicked(MouseButton::Left) && ui.is_mouse_hovering_rect(a, b) {
+                MOVE.set(Some((id, [pointer[0] - at[0], pointer[1] - at[1]])));
+            }
+            hit
+        }).flatten();
+        let out = frame.inset(Pad::all(space::EDGE), |inner| inner.put(|_| body()));
+        (out, hit)
+    });
+    let (_, b) = Area::here(ui, [wide, 0.0]).corners();
+    line(&theme::paint(), a, b, if focused { t::ACCENT } else { t::LINE });
+    (out, hit, b[1] - a[1])
 }
 
 /// The window `id` called `words`, with `width` of room for `body`, at `at`,

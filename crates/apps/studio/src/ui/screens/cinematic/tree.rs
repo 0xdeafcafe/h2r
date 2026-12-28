@@ -271,22 +271,26 @@ fn stand(app: &App, name: &str) -> Option<Vec3> {
 
 impl Tree {
     pub(super) fn draw(&mut self, cx: &mut Cx<'_, '_>) {
+        use crate::ui::kit::layout::{Area, Dock};
         let ui = cx.ui;
         interact::panel(ui, Panel::Page);
-        let [w, h] = cx.room;
-        let [x, y] = ui.cursor_screen_pos();
-        bar::ground(ui, w, size::PANE_TOOLS);
-        bar::ends(ui, w, 2.0 * size::TOOL + bar::NEXT, |end| match end {
-            bar::End::Left => Self::looks(cx),
-            bar::End::Right => self.adds(cx),
+        let mut pane = Dock::new(ui, Area::here(ui, cx.room));
+        pane.top(size::PANE_TOOLS, |head| {
+            bar::ground(ui, head.width(), head.height());
+            bar::ends(ui, head.width(), 2.0 * size::TOOL + bar::NEXT, |end| match end {
+                bar::End::Left => Self::looks(cx),
+                bar::End::Right => self.adds(cx),
+            });
         });
-        ui.set_cursor_screen_pos([x, y + size::PANE_TOOLS]);
-        interact::find_here(ui, Panel::Page);
-        let tip = Tip::new("Search", "Finds what is in it, and the level's other cinematics, by name").key(Bound::Shell(Command::Find));
-        field::search(ui, "cine-find", tip, "Search this cinematic", &mut self.find, w);
-        ui.set_cursor_screen_pos([x, y + size::PANE_TOOLS + size::SEARCH]);
-        let room = [w, (h - size::PANE_TOOLS - size::SEARCH).max(1.0)];
-        crate::ui::kit::row::Rows::default().actions().scroll(ui, "##cine-rows", room, || self.rows(cx, room));
+        pane.top(size::SEARCH, |search| {
+            interact::find_here(ui, Panel::Page);
+            let tip = Tip::new("Search", "Finds what is in it, and the level's other cinematics, by name").key(Bound::Shell(Command::Find));
+            field::search(ui, "cine-find", tip, "Search this cinematic", &mut self.find, search.width());
+        });
+        pane.fill(|body| {
+            let room = body.size();
+            crate::ui::kit::row::Rows::default().actions().scroll(ui, "##cine-rows", room, || self.rows(cx, room));
+        });
     }
 
     fn looks(cx: &mut Cx<'_, '_>) {

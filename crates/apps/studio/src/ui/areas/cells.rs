@@ -20,7 +20,7 @@ use crate::ui::kit::row::Row;
 use crate::ui::kit::tips::Bound;
 use crate::ui::kit::words;
 
-pub(in crate::ui) const BSP_WIDTH: f32 = 112.0;
+pub(in crate::ui) const BSP_WIDTH: f32 = crate::ui::kit::tokens::size::CONCEPT_PREVIEW;
 
 pub(in crate::ui) fn bsp_menu(ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
     use crate::ui::kit::{bar, bsp_map::{Picker, Region}, field::Combo, tips::Tip};

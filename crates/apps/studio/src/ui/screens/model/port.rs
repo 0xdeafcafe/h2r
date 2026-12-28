@@ -5,29 +5,27 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use anim_edit::NodeMapping;
-use dear_imgui_rs::{ListClipper, StyleVar, Ui};
+use dear_imgui_rs::{ListClipper, Ui};
 use map::TagId;
 
 use super::Facts;
-use super::parts::{Names, Picking, find, tools, words_in};
+use super::parts::{Names, Picking, find, words_in};
 use crate::app::App;
 use crate::app::anim::port::PortRequest;
 use crate::app::art_reads::is_reading;
 use crate::app::frame;
-use crate::ui::kit::bar;
+use crate::ui::kit::bar::{self, End};
 use crate::ui::kit::button::{Button, Tool};
 use crate::ui::kit::feedback;
 use crate::ui::kit::field::{Change, Combo, TextField, search};
 use crate::ui::kit::form::Property;
 use crate::ui::kit::icon::Icon;
+use crate::ui::kit::layout::{Area, Dock, Edge, Len, Pad, Stick};
 use crate::ui::kit::row::{self, Row};
 use crate::ui::kit::tips::Tip;
 use crate::ui::kit::tokens::{size, space};
-use crate::ui::kit::touch::scroll;
+use crate::ui::kit::words;
 use crate::ui::shell::Cx;
-
-const FROM_W: f32 = 240.0;
-const NAME_W: f32 = 160.0;
 
 /// A bone of the other thing by its place, its name, and the bone of this
 /// one that its name found.
@@ -114,19 +112,9 @@ impl Ports {
 
     fn form(&mut self, cx: &mut Cx<'_, '_>, to: TagId, form: &mut Form) {
         let ui = cx.ui;
-        let room = cx.room;
+        let mut page = Dock::new(ui, Area::here(ui, cx.room));
         let from = find(cx.app.shown_tags(), &form.from).map(|t| t.id);
-        let (mut ask, mut other) = (None, false);
-        tools(ui, || {
-            bar::word(ui, "From");
-            let names = Names { id: "model-port-from", tip: Tip::new("From", "The graph the clips are in: another character's, or another weapon's"), now: &form.from, takes: &["jmad"], off: None };
-            if let Some(tag) = bar::centred(ui, size::FIELD, || self.picking.field(cx, names, FROM_W)) {
-                form.come_from(tag);
-                other = true;
-            }
-            bar::gap(ui);
-            ask = asks(ui, form, from.is_some());
-        });
+        let (ask, other) = page.top(size::PANE_TOOLS, |area| self.tools(cx, form, from.is_some(), area)).unwrap_or_default();
         if other {
             // `from` is still the last one: its clips are read in the next frame.
             crate::perf::keep_drawing("another graph");
@@ -134,7 +122,9 @@ impl Ports {
         }
         let Some(from) = from else {
             let hint = "Bones are matched by name, and any pair can be changed before the clips are made";
-            feedback::empty(ui, "model-port-start", Icon::Download, "Pick the graph the clips are in", hint, None, [room[0], room[1] - size::PANE_TOOLS]);
+            page.fill(|area| {
+                feedback::empty(ui, "model-port-start", Icon::Download, "Pick the graph the clips are in", hint, None, area.size());
+            });
             return;
         };
         if form.clips.is_none() {
@@ -142,7 +132,7 @@ impl Ports {
             if let Err(why) = &clips
                 && is_reading(why)
             {
-                feedback::empty(ui, "model-port-reading", Icon::Film, "Reading its clips", why, None, [room[0], room[1] - size::PANE_TOOLS]);
+                page.fill(|area| feedback::empty(ui, "model-port-reading", Icon::Film, "Reading its clips", why, None, area.size()));
                 return;
             }
             form.clips = Some(clips);
@@ -152,17 +142,51 @@ impl Ports {
             form.waits = done.as_ref().is_err_and(|why| is_reading(why)).then_some(ask);
             form.said = Some(done);
         }
-        let said = if form.said.is_some() { 2.0 * size::ROW } else { 0.0 };
         if let Some(said) = &form.said {
             let (Ok(words) | Err(words)) = said;
-            scroll(ui, "##model-port-said", [room[0], 2.0 * size::ROW], || words_in(ui, words));
+            page.cut(Edge::Top, Len::Is(size::WAVE_TRACK)).scroll(ui, "##model-port-said", |column| {
+                column.put(|_| words_in(ui, words));
+            });
         }
-        let h = (room[1] - size::PANE_TOOLS - said).max(size::ROW);
-        let half = ((room[0] - space::edge()) * 0.5).floor();
-        bar::action_group_spaced(ui, space::edge(), |row| {
-            row.item(half, |ui| ui.group(|| clip_rows(ui, form, [half, h])));
-            row.item(half, |ui| ui.group(|| bone_rows(ui, form, [half, h])));
+        page.fill(|area| {
+            for (n, column) in area.columns(&[Len::REST; 2], space::edge()).into_iter().enumerate() {
+                column.draw(ui, |column| {
+                    if n == 0 {
+                        clip_rows(ui, form, column);
+                    } else {
+                        bone_rows(ui, form, column);
+                    }
+                });
+            }
         });
+    }
+
+    fn tools(&mut self, cx: &mut Cx<'_, '_>, form: &mut Form, has_from: bool, area: Area) -> (Option<Ask>, bool) {
+        let ui = cx.ui;
+        let label = "From";
+        let [label_w, label_h] = ui.calc_text_size(label);
+        let mut bar = Dock::new(ui, area.pad(Pad::sides(space::ICON, 0.0)));
+        bar.gap(space::ICON);
+        let label_area = bar.cut(Edge::Left, Len::Is(label_w));
+        label_area.stick(Stick::Left, [label_w, label_h]).draw(ui, |_| words::muted(ui, label));
+        let source = bar.cut(Edge::Left, Len::Part { share: 0.4, least: size::FORM_INLINE_MIN, most: size::LEFT.0 });
+        let named = source.stick(Stick::Left, [source.width(), size::FIELD]).draw(ui, |field| {
+            let names = Names { id: "model-port-from", tip: Tip::new("From", "The graph the clips are in: another character's, or another weapon's"), now: &form.from, takes: &["jmad"], off: None };
+            self.picking.field(cx, names, field.width())
+        }).flatten();
+        let other = named.is_some();
+        if let Some(tag) = named {
+            form.come_from(tag);
+        }
+        let mut ask = None;
+        bar.fill(|area| {
+            bar::pane_bar(ui, "model-port-tools", area.width(), 0.0, |end, _| {
+                if end == End::Left {
+                    ask = asks(ui, form, has_from).or(ask);
+                }
+            });
+        });
+        (ask, other)
     }
 }
 
@@ -175,7 +199,7 @@ fn asks(ui: &Ui, form: &mut Form, from: bool) -> Option<Ask> {
     };
     if let (1, Some(own)) = (form.picked.len(), form.picked.first().cloned()) {
         let tip = Tip::new("Its name here", "What the clip is called on this model. Leave it empty to keep its own");
-        let field = TextField::new("model-port-name", tip, &own, NAME_W);
+        let field = TextField::new("model-port-name", tip, &own, size::LIST_SIDE_MIN);
         bar::centred(ui, size::FIELD, || field.show(ui, &mut form.name));
         bar::gap(ui);
     }
@@ -185,69 +209,75 @@ fn asks(ui: &Ui, form: &mut Form, from: bool) -> Option<Ask> {
         ("model-port-bring", Icon::Download, "Bring them", "Makes the clips on this model and plays the first", Ask::Bring),
         ("model-port-keep", Icon::Crate, "Bring and keep", "Makes them and puts them in the package you work in", Ask::Keep),
     ];
-    bar::action_group_spaced(ui, space::icon(), |row| {
-        for (id, icon, words, does, what) in all {
-            let button = Button::new(id, words, does).icon(icon).off(off);
-            if row.item(button.natural(ui), |ui| bar::centred(ui, size::button(), || button.show(ui))) {
-                ask = Some(what);
-            }
+    for (id, icon, words, does, what) in all {
+        let button = Button::new(id, words, does).icon(icon).off(off);
+        if bar::centred(ui, size::button(), || button.show(ui)) {
+            ask = Some(what);
         }
-        if row.item(size::TOOL, |ui| Tool::new("model-port-names", Icon::Refresh, "Match by name again", "Forgets the pairs that were changed by hand").off(form.map.is_empty().then_some("Every pair is by name")).show(ui)) {
-            form.map.clear();
-        }
-    });
+        bar::next(ui);
+    }
+    if Tool::new("model-port-names", Icon::Refresh, "Match by name again", "Forgets the pairs that were changed by hand").off(form.map.is_empty().then_some("Every pair is by name")).show(ui) {
+        form.map.clear();
+    }
     ask
 }
 
-fn clip_rows(ui: &Ui, form: &mut Form, [w, h]: [f32; 2]) {
+fn clip_rows(ui: &Ui, form: &mut Form, area: Area) {
     let clips = match &form.clips {
         Some(Ok(clips)) => clips,
         Some(Err(why)) => {
-            feedback::empty(ui, "model-port-bad", Icon::Warning, "Its clips could not be read", why, None, [w, h]);
+            feedback::empty(ui, "model-port-bad", Icon::Warning, "Its clips could not be read", why, None, area.size());
             return;
         }
         None => return,
     };
-    search(ui, "model-port-find", Tip::new("Search its clips", "Shows only the clips with these words"), "Search its clips", &mut form.typed, w);
+    let mut pane = Dock::new(ui, area);
+    pane.top(size::SEARCH, |bar| {
+        search(ui, "model-port-find", Tip::new("Search its clips", "Shows only the clips with these words"), "Search its clips", &mut form.typed, bar.width());
+    });
     let typed = form.typed.trim().to_lowercase();
     let found: Vec<&String> = clips.iter().filter(|n| n.to_lowercase().contains(&typed)).collect();
-    row::group(ui, &format!("{} of {} picked", form.picked.len(), frame::plural(clips.len(), "clip", "clips")));
-    let _tight = ui.push_style_var(StyleVar::ItemSpacing([0.0, 0.0]));
-    scroll(ui, "##model-port-clips", [w, (h - size::SEARCH - size::ROW - space::ICON).max(size::ROW)], || {
-        let rows = ListClipper::new(found.len()).items_height(size::ROW).begin(ui);
-        for name in rows.iter().filter_map(|n| found.get(n)) {
-            let on = form.picked.contains(*name);
-            let id = format!("model-port-clip-{name}");
-            if Row::new(&id, name).icon(Icon::Film).list().selected(on, true).does("A press picks it too, and another leaves it out").show(ui).clicked && !form.picked.remove(*name) {
-                form.picked.insert((*name).clone());
+    pane.top(size::ROW, |_| row::group(ui, &format!("{} of {} picked", form.picked.len(), frame::plural(clips.len(), "clip", "clips"))));
+    pane.rest().scroll(ui, "##model-port-clips", |column| {
+        column.put(|_| {
+            let rows = ListClipper::new(found.len()).items_height(size::ROW).begin(ui);
+            for name in rows.iter().filter_map(|n| found.get(n)) {
+                let on = form.picked.contains(*name);
+                let id = format!("model-port-clip-{name}");
+                if Row::new(&id, name).icon(Icon::Film).list().selected(on, true).does("A press picks it too, and another leaves it out").show(ui).clicked && !form.picked.remove(*name) {
+                    form.picked.insert((*name).clone());
+                }
             }
-        }
+        });
     });
 }
 
 /// Which bone of theirs moves which of this model's.
-fn bone_rows(ui: &Ui, form: &mut Form, [w, h]: [f32; 2]) {
+fn bone_rows(ui: &Ui, form: &mut Form, area: Area) {
     let Some((pairs, own)) = form.bones.take() else {
-        feedback::empty(ui, "model-port-unmatched", Icon::Bone, "No match yet", "Pick a clip, then See the match", None, [w, h]);
+        feedback::empty(ui, "model-port-unmatched", Icon::Bone, "No match yet", "Pick a clip, then See the match", None, area.size());
         return;
     };
     let matched = pairs.iter().filter(|p| form.moves(p).is_some()).count();
-    row::group(ui, &format!("{matched} of {} matched", frame::plural(pairs.len(), "bone", "bones")));
+    let mut pane = Dock::new(ui, area);
+    pane.top(size::ROW, |_| row::group(ui, &format!("{matched} of {} matched", frame::plural(pairs.len(), "bone", "bones"))));
     let mut names = vec!["Left out"];
     names.extend(own.iter().map(String::as_str));
-    scroll(ui, "##model-port-bones", [w, (h - size::ROW).max(size::ROW)], || {
+    pane.rest().scroll(ui, "##model-port-bones", |column| {
         for pair in &pairs {
-            let on = form.moves(pair).map_or(0, |n| n + 1);
-            let id = format!("model-port-bone-{}", pair.0);
-            let change = if form.map.contains_key(&pair.0) { Change::Everywhere } else { Change::None };
-            let tip = Tip::new(&pair.1, "The bone of this model it moves");
-            let mut to = None;
-            Property { id: &id, tip, change, ..Property::default() }.show(ui, |w, _| {
-                to = Combo::new(&format!("{id}-to"), tip, names.get(on).copied().unwrap_or("Left out"), w).change(change).choose(ui, &names, on);
+            column.put(|_| {
+                let on = form.moves(pair).map_or(0, |n| n + 1);
+                let id = format!("model-port-bone-{}", pair.0);
+                let change = if form.map.contains_key(&pair.0) { Change::Everywhere } else { Change::None };
+                let tip = Tip::new(&pair.1, "The bone of this model it moves");
+                let mut to = None;
+                Property { id: &id, tip, change, ..Property::default() }.show(ui, |w, _| {
+                    to = Combo::new(&format!("{id}-to"), tip, names.get(on).copied().unwrap_or("Left out"), w).change(change).choose(ui, &names, on);
+                });
+                if let Some(n) = to {
+                    form.pair(pair, n.checked_sub(1));
+                }
             });
-            if let Some(n) = to {
-                form.pair(pair, n.checked_sub(1));
-            }
         }
     });
     form.bones = Some((pairs, own));

@@ -23,13 +23,14 @@ use crate::ui::kit::menu::{self, MenuRow};
 use crate::ui::kit::tile::{LAYER, Layer};
 use crate::ui::kit::tips::{Bound, Tip};
 use crate::ui::kit::tokens::{size, space};
-use crate::ui::kit::touch::{Touch, end_at, scroll};
+use crate::ui::kit::layout::{self, Area, Dock, Len, Pad, Stick};
+use crate::ui::kit::touch::Touch;
 use crate::ui::screens::parts::Run;
 use crate::ui::shell::Cx;
 
 /// A layer's small picture, a side at most.
 const SMALL: u32 = 64;
-const MIX_W: f32 = 118.0;
+const MIX_W: f32 = size::FORM_INLINE_MIN;
 const OWN: &str = "picture-layers";
 const DISCS: &str = "The disc's own picture stays as it is";
 const MADE: &str = "What is made from the full size stays as it is";
@@ -109,14 +110,15 @@ impl Layers {
         let disc = is_disc(cx.app);
         self.stays = stays(cx.app);
         self.reliefs = doc(cx.app).is_some_and(|d| d.has_reliefs());
-        let mut ask = self.tools(cx.ui, &nodes, now, disc, off);
-        let y = cx.ui.cursor_screen_pos()[1];
-        self.laid(cx, &nodes, now, run, disc, off);
-        let went = size::PANE_TOOLS + cx.ui.cursor_screen_pos()[1] - y;
         let ui = cx.ui;
-        scroll(ui, "##picture-layers", [cx.room[0], (cx.room[1] - went).max(1.0)], || {
-            ask = self.rows(cx, &nodes, now, disc, off).or(ask.take());
-            under(cx, run);
+        let mut pane = Dock::new(ui, Area::here(ui, cx.room));
+        let mut ask = pane.top(size::PANE_TOOLS, |_| self.tools(ui, &nodes, now, disc, off)).flatten();
+        if now.is_some_and(|id| nodes.iter().any(|n| n.id == id)) {
+            pane.top(size::PROPERTY + space::ICON, |row| self.laid(cx, row, &nodes, now, run, disc, off));
+        }
+        pane.rest().scroll(ui, "##picture-layers", |column| {
+            column.put(|_| ask = self.rows(cx, &nodes, now, disc, off).or(ask.take()));
+            column.put(|_| under(cx, run));
         });
         if let Some(ask) = ask
             && let Err(why) = self.answer(cx.app, ask)
@@ -165,38 +167,42 @@ impl Layers {
     }
 
     /// How the picked layer lies on what is under it: its mix and its share.
-    fn laid(&self, cx: &mut Cx<'_, '_>, nodes: &[Arc<Node>], now: Option<NodeId>, run: &mut Run, disc: bool, off: Option<&str>) {
+    fn laid(&self, cx: &mut Cx<'_, '_>, row: Area, nodes: &[Arc<Node>], now: Option<NodeId>, run: &mut Run, disc: bool, off: Option<&str>) {
         let ui = cx.ui;
         let Some(node) = nodes.iter().find(|n| Some(n.id) == now) else { return };
         let fixed = (disc && nodes.first().is_some_and(|n| n.id == node.id)).then_some(self.stays);
         let off = off.or(fixed);
-        let [x, y] = ui.cursor_screen_pos();
-        let w = ui.content_region_avail()[0];
-        ui.set_cursor_screen_pos([x + space::EDGE, y]);
-        let names = BlendMode::ALL.map(mix_words);
-        let at = BlendMode::ALL.iter().position(|m| *m == node.blend).unwrap_or(0);
         let all = self.all(nodes, now);
-        let tip = Tip::new("Mix", "How the layer meets what is under it");
-        let mixes = off.or(node.relief.then_some("It is pressed in, so it mixes with nothing"));
-        if let Some(n) = Combo::new("layer-mix", tip, names[at], MIX_W).off(mixes).choose(ui, &names, at) {
-            set_all(cx.app, None, &all, &Change::Blend(BlendMode::ALL[n]));
-        }
-        ui.set_cursor_screen_pos([x + space::EDGE + MIX_W + space::WORD, y]);
-        let mut share = node.opacity * 100.0;
-        let slider = Slider {
-            id: "layer-share",
-            tip: Tip::new("Strength", "How much of the layer is seen"),
-            width: (w - MIX_W - space::WORD - 2.0 * space::EDGE).max(40.0),
-            ends: [0.0, 100.0],
-            decimals: 0,
-            unit: "%",
-            usual: 100.0,
-            off,
-        };
-        if slider.show(ui, &mut share) {
-            set_all(cx.app, run.typed(), &all, &Change::Opacity((share / 100.0).clamp(0.0, 1.0)));
-        }
-        end_at(ui, [x, y + size::PROPERTY + space::ICON]);
+        row.pad(Pad::sides(space::EDGE, 0.0)).draw(ui, |row| {
+            layout::across(ui, [row.width(), size::FIELD], &[Len::Is(MIX_W), Len::REST], space::WORD, |n, area| {
+                area.draw(ui, |field| {
+                    if n == 0 {
+                        let names = BlendMode::ALL.map(mix_words);
+                        let at = BlendMode::ALL.iter().position(|m| *m == node.blend).unwrap_or(0);
+                        let tip = Tip::new("Mix", "How the layer meets what is under it");
+                        let mixes = off.or(node.relief.then_some("It is pressed in, so it mixes with nothing"));
+                        if let Some(n) = Combo::new("layer-mix", tip, names[at], field.width()).off(mixes).choose(ui, &names, at) {
+                            set_all(cx.app, None, &all, &Change::Blend(BlendMode::ALL[n]));
+                        }
+                    } else {
+                        let mut share = node.opacity * 100.0;
+                        let slider = Slider {
+                            id: "layer-share",
+                            tip: Tip::new("Strength", "How much of the layer is seen"),
+                            width: field.width(),
+                            ends: [0.0, 100.0],
+                            decimals: 0,
+                            unit: "%",
+                            usual: 100.0,
+                            off,
+                        };
+                        if slider.show(ui, &mut share) {
+                            set_all(cx.app, run.typed(), &all, &Change::Opacity((share / 100.0).clamp(0.0, 1.0)));
+                        }
+                    }
+                });
+            });
+        });
     }
 
     /// The layers that are picked, the lowest first.
@@ -207,8 +213,8 @@ impl Layers {
     fn rows(&mut self, cx: &mut Cx<'_, '_>, nodes: &[Arc<Node>], now: Option<NodeId>, disc: bool, off: Option<&str>) -> Option<Ask> {
         let ui = cx.ui;
         let mut ask = None;
-        let [x, top] = ui.cursor_screen_pos();
         let w = ui.content_region_avail()[0];
+        let drop_zone = Area::here(ui, [w, LAYER * nodes.len() as f32]);
         for (n, node) in nodes.iter().enumerate().rev() {
             let picture = self.small(cx, node);
             let fixed = disc && n == 0;
@@ -272,8 +278,8 @@ impl Layers {
                 ask = self.menu(ui, node, n, disc, cx.app.pixels.alpha(), off).or(ask);
             }
         }
-        let foot = ui.cursor_screen_pos()[1];
-        let dropped = drag::land_between(ui, [x, top], [x + w, foot], LAYER, |c| match &c.what {
+        let (top, foot) = drop_zone.corners();
+        let dropped = drag::land_between(ui, top, foot, LAYER, |c| match &c.what {
             Cargo::Entry { of, .. } if of == OWN => Some(Ok("Put it here in the order".to_owned())),
             _ => None,
         });
@@ -317,11 +323,14 @@ impl Layers {
     fn name(&mut self, ui: &Ui, w: f32) -> Option<Ask> {
         let draft = self.naming.as_mut()?;
         let id = draft.of;
-        let [x, y] = ui.cursor_screen_pos();
-        ui.set_cursor_screen_pos([x + space::EDGE, y + (LAYER - size::FIELD) * 0.5]);
-        let field = TextField::new("layer-name", Tip::new("Name", "Return keeps it. Escape puts it back"), "A name", w - 2.0 * space::EDGE);
-        let finished = draft.show(ui, field);
-        end_at(ui, [x, y + LAYER]);
+        let row = Area::here(ui, [w, LAYER]);
+        let finished = row.draw(ui, |row| {
+            let content = row.pad(Pad::sides(space::EDGE, 0.0));
+            content.stick(Stick::Left, [content.width(), size::FIELD]).draw(ui, |area| {
+                let field = TextField::new("layer-name", Tip::new("Name", "Return keeps it. Escape puts it back"), "A name", area.width());
+                draft.show(ui, field)
+            }).flatten()
+        }).flatten();
         if let Some(name) = finished {
             self.naming = None;
             return name.map(|name| Ask::Set(id, Change::Name(name)));

@@ -6,6 +6,8 @@ mod body;
 mod look;
 mod placed;
 
+pub(super) use look::card_words;
+
 use level_packs::water_authored::PLAIN;
 use water_edit::{Body, LEVEL, Level as Everywhere, Look, Op, Under};
 
@@ -25,7 +27,6 @@ use crate::ui::kit::icon::Icon;
 use crate::ui::kit::tabs;
 use crate::ui::kit::tips::{Bound, Tip};
 use crate::ui::kit::tokens::size;
-use crate::ui::kit::touch::scroll;
 use crate::ui::shell::{Cx, Pane, Place, Status};
 use placed::style_at;
 #[cfg(feature = "native")]
@@ -218,7 +219,7 @@ impl Water {
             }
             Target::Next => self.next(cx),
         }
-        let look = self.looks.draw(cx, &on, &waters, &mut self.look_open);
+        let look = self.looks.draw(cx, &on, &waters, &mut self.look_open, &mut self.settings_open);
         let (flow, under, floats) = match &on {
             Target::Body(b) => (Some(b.flow).filter(|_| b.shape.z().is_some()), &b.under, b.floats),
             Target::Everywhere(level) => (Some(level.flow), &level.under, level.floats),
@@ -241,7 +242,6 @@ impl Water {
     }
 
     fn settings(&mut self, cx: &mut Cx<'_, '_>, on: &Target, waters: &water_edit::Waters, look: Option<&Look>) {
-        form::band(cx.ui, "water-settings", "More water settings", "", &mut self.settings_open);
         if self.settings_open {
             if let Target::Body(body) = on {
                 self.picked.shape(cx, body);
@@ -403,7 +403,7 @@ impl Hand for Water {
 
     fn pane(&mut self, _id: &str, cx: &mut Cx<'_, '_>) {
         let (ui, room) = (cx.ui, cx.room);
-        scroll(ui, "##water-pane", room, || self.draw(cx));
+        land::inspector(ui, "##water-pane", room, || self.draw(cx));
     }
 
     fn facts(&self, app: &App) -> Option<(String, String)> {
@@ -432,6 +432,7 @@ impl Hand for Water {
             match app.pool().map(|body| &body.shape) {
                 Some(water_edit::Shape::River { .. }) => "Drag a bend to move it. Double-click an edge to add one.",
                 Some(water_edit::Shape::Lake { .. }) => "Drag the arrow to change the height.",
+                _ if tool.way == Way::Sheet => "Drag on the ground for a new sheet. Drag a corner to shape it, the arrow for its height.",
                 _ => "Drag a corner to shape it or the arrow to change its height.",
             }
         } else {
@@ -449,8 +450,11 @@ mod tests {
     fn water_empty_state_follows_the_selected_creation_tool() {
         let app = App::new();
         assert_eq!(selected_way_hint(&app, Way::Sheet), draw_hint(Way::Sheet));
+        let reason = app.pools_need_ground().expect("there is no editable ground");
         for way in [Way::Fill, Way::Stream] {
-            assert!(selected_way_hint(&app, way).starts_with("Choose Sheet"));
+            let hint = selected_way_hint(&app, way);
+            assert!(hint.starts_with(reason.trim_end_matches('.')), "{hint}");
+            assert!(hint.ends_with("Choose Sheet to draw water here."), "{hint}");
         }
         assert!(Water::default().status(&app).hint.is_empty());
     }

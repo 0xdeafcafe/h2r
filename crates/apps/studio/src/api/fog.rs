@@ -15,8 +15,9 @@ use super::level_sky::{level, refused, written};
 use super::{MethodDef, P, Provider, Reply, def, err};
 use crate::App;
 use crate::app::level_fog::{FogView, NOT_ON_THE_DISCS, shown};
+use crate::app::mist_places::Way;
 
-const STATE_RESULT: &str = r#"{"map":"string","air":"{whose:level|document|sky,near,beyond,sight:{far,hides}|null}","mist":"object|null","places":"[object]","picked":"string|null","kept_in":"string|null","like":"[string]","ground":"{low,high}","presets":"[string]","hour":"number","mist_hour":"number","mist_waits_for_build":"boolean","air_refused":"string|null","mist_refused":"string|null","volumes_refused":"string|null","view":"all|game|off","view_shown":"all|game|off","game_view_refused":"string|null","places_in_game":"string|null"}"#;
+const STATE_RESULT: &str = r#"{"map":"string","air":"{whose:level|document|sky,near,beyond,sight:{far,hides}|null}","mist":"object|null","places":"[object]","picked":"string|null","way":"air|box|round|draw|hollow","kept_in":"string|null","like":"[string]","ground":"{low,high}","presets":"[string]","hour":"number","mist_hour":"number","mist_waits_for_build":"boolean","air_refused":"string|null","mist_refused":"string|null","volumes_refused":"string|null","view":"all|game|off","view_shown":"all|game|off","game_view_refused":"string|null","places_in_game":"string|null"}"#;
 
 const STATE: MethodDef = def(
     m::FOG_STATE,
@@ -84,8 +85,8 @@ const ORDER: MethodDef = def(
 
 const VIEW: MethodDef = def(
     m::FOG_VIEW,
-    "Set how much of the fog Studio's picture has. `view` is all, game (without what the game leaves out) or off (clear air and no mist). No document is changed. The picture goes by it while the Fog tool is in hand (world.tool {tool: fog}): `view_shown` says what it has now, and `view` what is set. REFUSED for game where the game shows all of it, for which `game_view_refused` has the words",
-    r#"{"view":"all|game|off"}"#,
+    "Set how much fog the picture has or the Fog toolbar action in hand, without changing the level. `view` is all, game (without what the game leaves out) or off (clear air and no mist); `way` is air, box, round, draw or hollow. The picture goes by the view while the Fog tool is in hand (world.tool {tool: fog}). REFUSED for game where the game shows all of it",
+    r#"{"view?":"all|game|off","way?":"air|box|round|draw|hollow"}"#,
     STATE_RESULT,
     r#"{"view":"off"}"#,
 );
@@ -155,6 +156,7 @@ fn state(app: &App) -> Value {
         "mist": app.level_mist(),
         "places": app.placed_mists().iter().map(placed).collect::<Vec<_>>(),
         "picked": app.placed_mist().map(|p| &p.id),
+        "way": way_id(app.fog.placing.way),
         "kept_in": app.level_file.fog.package,
         "like": app.drifting_fogs(),
         "ground": {"low": ground.low, "high": ground.high},
@@ -442,11 +444,35 @@ fn order(app: &mut App, p: &P) -> Result<(), RpcError> {
     app.mist_to(name, row + usize::from(row > from)).map_err(refused)
 }
 
+fn way_id(way: Way) -> &'static str {
+    match way {
+        Way::Air => "air",
+        Way::Box => "box",
+        Way::Round => "round",
+        Way::Draw => "draw",
+        Way::Hollow => "hollow",
+    }
+}
+
 fn view(app: &mut App, p: &P) -> Result<(), RpcError> {
-    let id = p.str("view")?;
-    let view = FogView::ALL.into_iter().find(|v| v.id() == id);
-    let view = view.ok_or_else(|| invalid(format!("view: all, game or off, not {id:?}")))?;
-    app.fog_look(view).map_err(refused)
+    let view = p.opt_str("view")?.map(|id| {
+        FogView::ALL.into_iter().find(|v| v.id() == id)
+            .ok_or_else(|| invalid(format!("view: all, game or off, not {id:?}")))
+    }).transpose()?;
+    let way = p.opt_str("way")?.map(|id| {
+        Way::ALL.into_iter().find(|&way| way_id(way) == id)
+            .ok_or_else(|| invalid(format!("way: air, box, round, draw or hollow, not {id:?}")))
+    }).transpose()?;
+    if view.is_none() && way.is_none() {
+        return Err(invalid("Give view or way"));
+    }
+    if let Some(view) = view {
+        app.fog_look(view).map_err(refused)?;
+    }
+    if let Some(way) = way {
+        app.fog.placing.take(way);
+    }
+    Ok(())
 }
 
 #[cfg(test)]

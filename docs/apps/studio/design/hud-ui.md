@@ -60,7 +60,7 @@ All three views keep the preview settings when the selection changes. The bar
 shows Size, Split screen, Language and Words or String IDs as space permits.
 **Preview settings** holds the remaining fields. Play appears on menus.
 Safe area and All sizes stay on the bar.
-Design's **Preview settings**, beside Fit, picks the picture to compare.
+The Design bar picks the picture to compare. When the bar is narrow, the choices are in **Preview settings** beside Fit.
 
 | Part | Does |
 |---|---|
@@ -154,11 +154,10 @@ changes to another file. Its pieces are moved and changed; adding and taking awa
 needs a level. A HUD of the level is not drawn while such a map has unsaved
 changes.
 
-**Placement** compares the selected piece at 4:3, 16:9 Edges, 21:9 Edges and
+**Placement** opens at the foot of HUD Design and compares the selected piece at 4:3, 16:9 Edges, 21:9 Edges and
 21:9 Centred over the level backdrop. Choose a picture to try its size and position. The three stored
 offsets belong to player splits. No comparison changes them. A hidden piece
-has an outline. Below the comparisons are the placement rules, each
-with how it is known: read in the game's code, seen in the game, or only assumed
+has an outline. The **Placement rules** band below the comparisons gives the evidence for each rule: read in the game's code, seen in the game, or only assumed
 (`hud_edit::place::RULES`).
 
 ## The picture
@@ -326,8 +325,9 @@ In a package's HUD a piece under another has that one's pixels.
 ## Moments
 
 **Animation** at the foot has a track for each piece over the moment picked
-(`app/menus/moments.rs`). Space plays it. The picture is the moment's until **At
-rest**.
+(`app/menus/moments.rs`). Its bar gives the time in milliseconds. The status bar
+shows game ticks for opening and closing animations. Space plays the moment
+and **At rest** restores the picture.
 
 | Of | Moments | Timing |
 |---|---|---|
@@ -522,7 +522,7 @@ another says which to take.
 
 | On | It goes |
 |---|---|
-| A settings dialog of ours | In the header, if it is one of the pictures a header shows. **Fits the header** lists those alone |
+| A settings dialog of ours | In the header, if it is one of the pictures a header shows. Enable **Fits the header** in Kit’s settings to list those alone |
 | A text of a screen of ours | At the end of its words, for a button or a mark of the game's font |
 | The page of a screen of ours | As a piece of its own, to move, copy and delete, if a menu of the game has its picture or its font the character |
 | A picture of a menu or a HUD of the game that is open | In place of what the piece draws: its bitmap and its image, as one step. The map has to have the bitmap |
@@ -543,9 +543,9 @@ the preview to that sprite's rectangle and replaces those pixels in the atlas.
 |---|---|
 | View | Of a screen of ours, with no piece picked: the view it is on and its options ([Kit](#kit)) |
 | Part, Icon | Of a piece the kit put on the screen: what it is, its name in the file, and the way to it in the Kit ([Parts](#parts)). Of a package's HUD: also which pieces have moved in it, and buttons to put them back and to pick all of it |
-| Place | A HUD's: the corner it is held to, and Across and Down in pixels for each of the three shapes. A menu's: Left, Top, Width and Height in pixels. Both: the size and the [margins](#measure) |
-| Looks | The picture and the material as one line each, with the picture itself in the tooltip; which image, for each shape; mirrored |
-| Text | The string as one line; how it lines up; the font for each shape; what it writes instead of the string |
+| Place | A HUD's: the corner it is held to, and Across and Down in pixels for each of the three shapes. A menu's: Left, Top, Width, Height and [margins](#measure) in pixels. The HUD margins are under **More** |
+| Looks | The picture and material, with the picture itself in the tooltip, and the image for the shape shown. **More** holds the images for the other shapes and mirroring |
+| Text | A menu’s words in a multiline field. For a HUD, the string, its alignment, the font for each shape and which value it can write |
 | Reads | The values the game hands it, by name, with the number each has in the state shown |
 | Shows when, Hides when | The conditions that show it and those that hide it. The ones nobody knows the meaning of are folded, by number |
 

@@ -1,7 +1,7 @@
 //! The tag page fixes as pictures, at 1440x900 and 1100x760, one PNG each
 //! in `<temp>/studio-frame-shots/tag-fixes/` (`<name>-<w>x<h>.png`):
 //!
-//! - `peek`: the peek card open over the page (`chain_row::peek_card`);
+//! - `peek`: the tag's media hover card held open over the page;
 //! - `name-text`: a 32-byte text field (`char[32]`, as styl `name`) as one
 //!   text box (`fields::Cx::fixed_text`);
 //! - `status-data`, `status-bytes`: the status bar with a field selected,
@@ -164,7 +164,9 @@ fn the_tag_page_fixes_at_two_windows() {
             missing.push(format!("the peek card {size:?}: Space over the Name row opened no peek"));
         }
         shot(&mut h, &mut app, "peek", size, &mut missing);
-        expect(&h, "win:##studio-peek", "the peek card", size, &mut missing);
+        if !crate::probe::says("##Tooltip", "Space or Esc closes") {
+            missing.push(format!("the peek card {size:?}: no held tag preview"));
+        }
         let _ = std::fs::remove_dir_all(&dir);
 
         // The repository: the sniper search, flat and by Path, and the

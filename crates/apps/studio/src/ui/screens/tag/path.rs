@@ -1,6 +1,6 @@
 //! The way down to the selected field, at the left of the tag's bar
-//! (docs/apps/studio/design/tags.md, "The bar"): the tag, its section, each
-//! list and entry, the field, each in the colour of its rail in the form.
+//! (docs/apps/studio/design/tags.md, "The bar"): the section, the tag, each
+//! list and entry, then the field. The last step is plain.
 //! A press goes there; an entry's opens the list of its fellows. A right
 //! click on any step lists what stands beside it: the tags of its folder,
 //! the other sections, lists or fields.
@@ -24,7 +24,7 @@ use crate::ui::tags::{TagsUi, class, go_to, go_to_tag, outline};
 const PICK_LIST: &str = "##tag-path-picker";
 /// The rows a list shows before it scrolls and can be searched.
 const ROWS: usize = 12;
-const LIST_W: f32 = 320.0;
+const LIST_W: f32 = size::RIGHT.0;
 
 /// What a crumb names.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -37,7 +37,7 @@ pub enum CrumbKind {
     Element { list: String, index: u32, count: u32 },
     /// The row itself.
     Field,
-    /// The tag itself, alone while nothing is selected.
+    /// The tag itself.
     Tag,
 }
 
@@ -92,7 +92,7 @@ pub fn crumbs(doc: &TagDoc, tag: TagId, path: &str) -> Vec<Crumb> {
             (tags::registry::Kind::Block(child), Some(at)) => doc.block(tag, at + s.field.offset, child).map_or(0, |(n, _)| n),
             _ => 0,
         };
-        out.push(Crumb { text: format!("{} {count}", row::label(&s.field)), kind: CrumbKind::Block { path: list.clone() } });
+        out.push(Crumb { text: row::label(&s.field), kind: CrumbKind::Block { path: list.clone() } });
         let title = row::element_title(doc, tag, s.at, &s.layout);
         out.push(Crumb {
             text: row::element_text(s.index, title.as_deref()),
@@ -100,8 +100,13 @@ pub fn crumbs(doc: &TagDoc, tag: TagId, path: &str) -> Vec<Crumb> {
         });
         up = Some(s.at);
     }
-    if let Some(f) = field.filter(|f| !matches!(f.kind, tags::registry::Kind::Block(_))) {
-        out.push(Crumb { text: row::label(&f), kind: CrumbKind::Field });
+    if let Some(f) = field {
+        let kind = if matches!(f.kind, tags::registry::Kind::Block(_)) {
+            CrumbKind::Block { path: path.to_owned() }
+        } else {
+            CrumbKind::Field
+        };
+        out.push(Crumb { text: row::label(&f), kind });
     }
     out
 }
@@ -116,35 +121,30 @@ pub fn shown_path(app: &App, st: &TagsUi, id: TagId) -> (String, bool) {
     }
 }
 
-/// The crumbs the bar shows for `path`: the tag's own name, then every one
-/// down to a field the author selected. With nothing selected the name
-/// stands alone, never a place nobody picked.
+/// The kind and the tag until a row is selected. Its section then leads
+/// the path, leaving the field or entry at the end.
 pub fn trail(doc: &TagDoc, tag: TagId, path: &str, selected: bool) -> Vec<Crumb> {
-    let mut out = vec![Crumb { text: tag_api::display_name(doc, tag), kind: CrumbKind::Tag }];
-    if selected {
-        out.extend(crumbs(doc, tag, path));
+    let mut out = if selected { crumbs(doc, tag, path) } else { Vec::new() };
+    if out.is_empty() && let Some(t) = doc.tag(tag) {
+        out.push(Crumb { text: row::kind_name(doc, t.group), kind: CrumbKind::Section { name: String::new() } });
     }
+    let after_section = usize::from(matches!(out.first().map(|c| &c.kind), Some(CrumbKind::Section { .. })));
+    out.insert(after_section, Crumb { text: tag_api::display_name(doc, tag), kind: CrumbKind::Tag });
     out
 }
 
-/// The colour of each crumb: its level's rail in the form beside it.
-fn inks(doc: &TagDoc, tag: TagId, list: &[Crumb], own_first: bool) -> Vec<[f32; 4]> {
-    let mut rail = form::top_rail(0);
-    list.iter()
-        .map(|c| match &c.kind {
-            CrumbKind::Tag | CrumbKind::Field => k::TEXT,
-            CrumbKind::Section { name } => {
-                let order = doc.layout(tag).map(|l| outline::section_order(&l.fields, own_first)).unwrap_or_default();
-                rail = form::top_rail(order.iter().position(|s| s == name).unwrap_or(0));
-                rail
-            }
-            CrumbKind::Block { .. } => {
-                rail = form::rail_in(Some(rail));
-                rail
-            }
-            CrumbKind::Element { .. } => rail,
-        })
-        .collect()
+/// The list row is selected when the author picks an entry. Show the
+/// entry the form is editing, even before one of its fields is picked.
+fn current_entry(doc: &TagDoc, tag: TagId, path: &str, index: u32) -> Option<Crumb> {
+    let (at, _, field) = tag_api::resolve(doc, tag, path).ok()?;
+    let tags::registry::Kind::Block(child) = field.kind else { return None };
+    let (count, first) = doc.block(tag, at + field.offset, &child)?;
+    let index = index.min(count.checked_sub(1)?);
+    let title = row::element_title(doc, tag, first + index * child.size, &child);
+    Some(Crumb {
+        text: row::element_text(index, title.as_deref()),
+        kind: CrumbKind::Element { list: path.to_owned(), index, count },
+    })
 }
 
 /// Where a row of a step's list goes.
@@ -247,11 +247,18 @@ fn fitting(count: usize, typed: &str, words: &dyn Fn(u32) -> String) -> Vec<u32>
 /// The tag, and the way down to the field selected in it.
 pub(super) fn draw(ui: &Ui, app: &mut App, st: &mut TagsUi, id: TagId, room: f32, actions: &mut Vec<Action>) {
     let (path, selected) = shown_path(app, st, id);
-    let list = trail(app.shown_tags(), id, &path, selected);
+    let mut list = trail(app.shown_tags(), id, &path, selected);
+    let form = &st.panel.settings.form;
+    if matches!(list.last().map(|c| &c.kind), Some(CrumbKind::Block { .. }))
+        && form.is_open(id, &path)
+        && let Some(entry) = current_entry(app.shown_tags(), id, &path, form.element(id, &path))
+    {
+        list.push(entry);
+    }
     app.tag_views.live.path_bar = list.iter().map(|c| c.text.clone()).collect();
     let own_first = app.tag_views.live.own_first;
-    let inks = inks(app.shown_tags(), id, &list, own_first);
-    let words: Vec<(&str, [f32; 4])> = list.iter().zip(inks).map(|(c, ink)| (c.text.as_str(), ink)).collect();
+    // The kit paints the last step in the normal text colour.
+    let words: Vec<_> = list.iter().map(|c| (c.text.as_str(), k::LINK)).collect();
     if let Some(form::CrumbHit { step, at, menu }) = form::crumb_row(ui, "tag-path", &words, Some("lists what stands beside it"), room) {
         let kind = &list[step].kind;
         match kind {
@@ -265,6 +272,8 @@ pub(super) fn draw(ui: &Ui, app: &mut App, st: &mut TagsUi, id: TagId, room: f32
                 let first = app.shown_tags().layout(id).and_then(|l| l.fields.iter().find(|f| f.section == *name)).map(|f| f.name.clone());
                 if let Some(first) = first {
                     go_to(app, id, &first, actions);
+                } else {
+                    form::to_top("tag-form");
                 }
             }
             CrumbKind::Block { path } => go_to(app, id, path, actions),
@@ -377,15 +386,15 @@ mod tests {
         assert!(matches!(kinds[0], CrumbKind::Section { .. }), "{list:?}");
         assert!(matches!(kinds[1], CrumbKind::Block { path } if path == "parts"), "{list:?}");
         assert!(matches!(kinds[2], CrumbKind::Element { index: 1, .. }), "{list:?}");
-        assert!(list[1].text.starts_with("Parts "), "the list's count beside its name: {list:?}");
-        // The tag leads them, and each level wears its own rail's colour.
+        assert_eq!(list[1].text, "Parts");
         let whole = trail(&app.tags, weap, "parts[1].item", true);
-        assert_eq!(whole[0].kind, CrumbKind::Tag);
-        assert_eq!(whole[1..], list[..]);
-        let inks = inks(&app.tags, weap, &whole, false);
-        assert_eq!((inks[2], inks[3]), (form::rail_in(Some(inks[1])), inks[2]));
-        assert_ne!(inks[1], inks[2]);
-        assert_eq!(trail(&app.tags, weap, "parts[1].item", false).len(), 1, "nothing picked: the tag alone");
+        assert_eq!(whole[0], list[0]);
+        assert_eq!(whole[1].kind, CrumbKind::Tag);
+        assert_eq!(whole[2..], list[1..]);
+        let block = trail(&app.tags, weap, "parts", true);
+        assert_eq!(block.last(), Some(&list[1]));
+        assert_eq!(current_entry(&app.tags, weap, "parts", 1).as_ref(), Some(&list[2]));
+        assert_eq!(trail(&app.tags, weap, "parts[1].item", false).len(), 2, "nothing picked: kind and tag");
         let _ = std::fs::remove_dir_all(&dir);
     }
     #[test]
@@ -399,10 +408,10 @@ mod tests {
         let whole = trail(&app.tags, weap, path, true);
         let near = |n: usize| beside(&app.tags, weap, &whole[n], path, false);
         let one_on = |list: &[Near]| list.iter().filter(|r| r.on).count() == 1;
-        // The tag, its section, the list, the entry, the field.
+        // The section, the tag, the list, the entry, the field.
         assert_eq!(whole.len(), 5);
-        assert!(near(0).iter().any(|r| r.on && r.go == Go::Tag(weap)));
-        assert!(one_on(&near(1)));
+        assert!(near(1).iter().any(|r| r.on && r.go == Go::Tag(weap)));
+        assert!(one_on(&near(0)));
         assert!(near(2).iter().any(|r| r.on && r.go == Go::Path("parts".into())));
         assert!(near(3).is_empty(), "entries are read as they are drawn");
         let fields = near(4);

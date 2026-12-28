@@ -44,9 +44,9 @@ const LINES: &str = "lines";
 const TIMELINE: &str = "timeline";
 const PROPERTIES: &str = "properties";
 
-const SPEAKER_W: f32 = 128.0;
-const OR_FROM_W: f32 = 72.0;
-const SHOW_W: f32 = 72.0;
+const SPEAKER_W: f32 = size::SCREEN_THUMB[1];
+const OR_FROM_W: f32 = size::VALUE_ROW_NUMBER;
+const SHOW_W: f32 = size::VALUE_ROW_NUMBER;
 
 /// The two sides of a line's sound.
 pub(in crate::ui) const SIDES: [(&str, &str); 2] =

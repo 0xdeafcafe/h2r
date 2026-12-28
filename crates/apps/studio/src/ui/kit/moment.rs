@@ -14,13 +14,15 @@ use super::touch::{Touch, end_at, fill, label, line, mid, text, tight, touch};
 use crate::theme::{self, Paint};
 
 /// How tall an entry is, a heading, the hours of a sitting, a save point.
-pub(crate) const MOMENT: f32 = 22.0;
+pub(crate) const MOMENT: f32 = 52.0;
 pub(crate) const HEAD: f32 = size::BAND;
 pub(crate) const SITTING: f32 = 22.0;
-pub(crate) const POINT: f32 = MOMENT;
+pub(crate) const POINT: f32 = size::BAND;
 
-const PICTURE: [f32; 2] = [size::ICON; 2];
-const DOT: f32 = 3.0;
+const PICTURE: [f32; 2] = size::RECENT_PICTURE;
+const PICTURE_ICON: f32 = 20.0;
+const DOT: f32 = size::MARKER;
+const POINT_RADIUS: f32 = size::MARKER * std::f32::consts::FRAC_1_SQRT_2;
 /// How bright one is that no longer stands.
 const FAINT: f32 = 0.45;
 
@@ -51,19 +53,32 @@ impl Moment<'_> {
         let lit = self.selected && self.active;
         fill(&dl, on.min, on.max, face(&on, self.selected, lit));
         let bright = if self.faint && !self.selected { FAINT } else { 1.0 };
-        let grid = RowGrid::new(ui, on.min[0], width, 1, 0.0);
-        let y = on.min[1];
-        self.picture(ui, &dl, [grid.icon, mid(y, MOMENT, size::ICON)], bright);
-        if let Some(ink) = self.dot {
-            let centre = [grid.arrow + size::ICON * 0.5, y + MOMENT * 0.5];
-            dl.add_circle(centre, DOT, theme::ink(if lit { t::ON_SELECTED } else { ink })).filled(true).build();
+        let [x, y] = on.min;
+        let [right, bottom] = on.max;
+        fill(&dl, [x, bottom - 1.0], on.max, t::ROW_LINE);
+        let clip = dl.clip(on.min, on.max);
+
+        let mut left = x + space::EDGE;
+        let mut end = right - space::EDGE;
+        if let Some(ink) = self.dot.filter(|_| end - left >= DOT) {
+            let centre = [end - DOT * 0.5, (y + bottom) * 0.5];
+            let ink = theme::faded(if lit { t::ON_SELECTED } else { ink }, bright);
+            dl.add_circle(centre, DOT * 0.5, theme::ink(ink)).filled(true).build();
+            end -= DOT + space::WORD;
         }
-        super::audit::row(ui, self.id, grid, y, MOMENT);
-        let fit = grid.fit(ui, self.tip.name, self.note);
+        if end - left >= PICTURE[0] + space::WORD + size::ICON {
+            self.picture(ui, &dl, [left, mid(y, MOMENT, PICTURE[1])], bright);
+            left += PICTURE[0] + space::WORD;
+        }
+        let room = (end - left).max(0.0);
+        let [title, caption] = super::layout::Area::new([left, y], [room, MOMENT]).two_lines();
         let ink = theme::faded(if lit { t::ON_SELECTED } else { t::TEXT }, bright);
-        text(ui, &dl, grid.name, y, MOMENT, fit.room, ink, self.tip.name);
+        text(ui, &dl, left, title.corners().0[1], title.height(), room, ink, self.tip.name);
         let ink = theme::faded(if lit { t::ON_SELECTED_NOTE } else { t::DIM }, bright);
-        text(ui, &dl, fit.x, y, MOMENT, fit.width, ink, fit.value);
+        let _small = super::words::push_caption(ui);
+        text(ui, &dl, left, caption.corners().0[1], caption.height(), room, ink, self.note);
+        super::audit::record_shown(super::audit::Kind::Readout, self.id, self.tip.name);
+        drop(clip);
         on.ring(ui, &dl, lit);
         on
     }
@@ -72,7 +87,8 @@ impl Moment<'_> {
         let b = [a[0] + PICTURE[0], a[1] + PICTURE[1]];
         fill(dl, a, b, t::WELL);
         let Some((picture, own)) = self.picture else {
-            icon::draw_at(ui, self.icon, [mid(a[0], PICTURE[0], size::ICON), a[1]], size::ICON, 0.7 * bright);
+            let centre = [mid(a[0], PICTURE[0], PICTURE_ICON), mid(a[1], PICTURE[1], PICTURE_ICON)];
+            icon::draw_at(ui, self.icon, centre, PICTURE_ICON, 0.7 * bright);
             line(dl, a, b, t::LINE);
             return;
         };
@@ -155,21 +171,28 @@ pub(crate) fn point(ui: &Ui, id: &str, tip: &Tip<'_>, time: &str, selected: bool
     fill(&dl, on.min, on.max, face(&on, selected, lit));
     let y = on.min[1];
     let middle = (y + POINT * 0.5).floor();
-    let grid = RowGrid::new(ui, on.min[0], width, 1, 0.0);
-    diamond(&dl, [grid.icon + size::ICON * 0.5, middle], 4.0, theme::on_select(lit, t::GOLD));
-    super::audit::row(ui, id, grid, y, POINT);
-    let fit = grid.fit(ui, &words, time);
-    let x = grid.name;
-    let rule_end = fit.x - space::WORD;
+    let clip = dl.clip(on.min, on.max);
+    let left = on.min[0] + space::EDGE;
+    let right = on.max[0] - space::EDGE;
+    diamond(&dl, [left + DOT * 0.5, middle], POINT_RADIUS, theme::on_select(lit, t::GOLD));
+
+    let x = left + DOT + space::WORD;
+    let time_w = ui.calc_text_size(time)[0].ceil();
+    let time_fits = right - x >= time_w + space::WORD + size::ICON;
+    let rule_end = if time_fits { right - time_w - space::WORD } else { right };
     let used = {
         let _bold = super::words::push_bold(ui);
-        text(ui, &dl, x, y, POINT, fit.room, if lit { t::ON_SELECTED } else { t::GOLD }, &words)
+        text(ui, &dl, x, y, POINT, rule_end - x, theme::on_select(lit, t::TEXT), tip.name)
     };
     let rule_start = x + used + space::WORD;
     if rule_end > rule_start {
         fill(&dl, [rule_start, middle], [rule_end, middle + 1.0], theme::faded(t::GOLD, 0.35));
     }
-    text(ui, &dl, fit.x, y, POINT, fit.width, if lit { t::ON_SELECTED_NOTE } else { t::DIM }, fit.value);
+    if time_fits {
+        text(ui, &dl, right - time_w, y, POINT, time_w, if lit { t::ON_SELECTED_NOTE } else { t::DIM }, time);
+    }
+    super::audit::record_shown(super::audit::Kind::Readout, id, tip.name);
+    drop(clip);
     on.ring(ui, &dl, lit);
     on
 }

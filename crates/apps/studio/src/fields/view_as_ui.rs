@@ -17,6 +17,7 @@ use crate::ui::kit::bar;
 use crate::ui::kit::button::{self, Button, Tone};
 use crate::ui::kit::colour::{ColourField, Kept};
 use crate::ui::kit::field::{Combo, TextField};
+use crate::ui::kit::layout::{self, Len};
 use crate::ui::kit::{number, popup_anchor};
 use crate::ui::kit::menu::{self, MenuRow};
 use crate::ui::kit::tips;
@@ -26,8 +27,6 @@ use crate::ui::kit::touch;
 
 /// The popover's id.
 const POPOVER: &str = "##view-math";
-/// The height of the picture, in points.
-const PICTURE: f32 = 112.0;
 
 impl Cx<'_, '_> {
     fn view_key(&self, f: &Field) -> String {
@@ -137,7 +136,6 @@ impl Cx<'_, '_> {
         // The numbers, each under its name.
         let mut shown = d.shown();
         let names = view_as::component_names(d.kind, n);
-        let (columns, each) = super::run_layout(n.min(4), width);
         let line = ui.text_line_height();
         let unit = match d.kind {
             ViewAs::Degrees | ViewAs::Euler => Some("°"),
@@ -149,23 +147,23 @@ impl Cx<'_, '_> {
         let _draft_numbers = number::sheet_numbers(unit, None);
         let speed = if matches!(d.kind, ViewAs::Degrees | ViewAs::Euler) { 0.5 } else { 0.01 };
         let mut edited = false;
-        for (chunk, values) in shown.chunks_mut(columns).enumerate() {
-            bar::action_group_spaced(ui, gap, |row| {
-                for name in names.iter().skip(chunk * columns).take(values.len()) {
-                    row.item(each, |ui| {
-                        let [x, y] = ui.cursor_screen_pos();
-                        touch::text(ui, &theme::paint(), x, y, line, each, theme::FAINT, name);
-                        ui.dummy([each, line]);
-                    });
-                }
+        let height = size::field();
+        layout::tiles(ui, width, [super::RUN_MIN, line + height], gap, shown.len(), |i, tile| {
+            let rows = tile.rows(&[Len::Is(line), Len::REST], 0.0);
+            if let Some(name) = names.get(i) {
+                rows[0].draw(ui, |label| {
+                    words::coloured(ui, theme::FAINT, words::fit(ui, name, label.width()));
+                });
+            }
+            rows[1].draw(ui, |field| {
+                let id = format!("##math-values-{i}");
+                edited |= tips::told(
+                    ui,
+                    number::number_f32(ui, &id, &mut shown[i], field.width(), speed, 4),
+                    "Drag a number or type it. The tag keeps its own units",
+                );
             });
-            bar::action_group_spaced(ui, gap, |row| {
-                for (i, value) in values.iter_mut().enumerate() {
-                    let id = format!("##math-values-{}", chunk * columns + i);
-                    edited |= row.item(each, |ui| tips::told(ui, number::number_f32(ui, &id, value, each, speed, 4), "Drag a number or type it. The tag keeps its own units"));
-                }
-            });
-        }
+        });
         if edited {
             d.set_shown(&shown);
         }
@@ -196,25 +194,34 @@ impl Cx<'_, '_> {
                 d.set_shown(&rgba[..n]);
             }
         } else {
-            let origin = ui.cursor_screen_pos();
-            ui.dummy([width, PICTURE]);
-            draw_picture(ui, d.kind, &shown, origin, [width, PICTURE]);
+            layout::column_wide(ui, width, |column| {
+                column.band(size::SCREEN_THUMB[1], |area| {
+                    draw_picture(ui, d.kind, &shown, area.corners().0, area.size());
+                });
+            });
         }
 
         // The operations.
         ui.separator();
-        let pair = if width >= 2.0 * (super::RUN_MIN + button) + 3.0 * gap { (width - gap) / 2.0 } else { width };
-        let field = (pair - button - gap).max(1.0);
-        bar::action_group_spaced(ui, gap, |row| {
-            let factor = number::sheet_numbers(None, None);
-            row.item(field, |ui| tips::told(ui, number::number_f32(ui, "##math-scale", &mut d.scale, field, 0.01, 3), "Multiply each value by this factor"));
-            drop(factor);
-            if row.show(scale.width(button)) {
-                d.run(&Op::Scale(d.scale));
-            }
-            row.item(field, |ui| tips::told(ui, number::number_f32(ui, "##math-offset", &mut d.offset, field, 0.01, 3), "Add this amount to each value"));
-            if row.show(offset.width(button)) {
-                d.run(&Op::Offset(d.offset));
+        let min_pair = super::RUN_MIN + button + gap;
+        layout::tiles(ui, width, [min_pair, height], gap, 2, |i, pair| {
+            let (id, value, help, action) = if i == 0 {
+                ("##math-scale", &mut d.scale, "Multiply each value by this factor", scale)
+            } else {
+                ("##math-offset", &mut d.offset, "Add this amount to each value", offset)
+            };
+            let mut run = false;
+            layout::across(ui, pair.size(), &[Len::REST, Len::Is(button)], gap, |part, cell| {
+                if part == 0 {
+                    let _factor = (i == 0).then(|| number::sheet_numbers(None, None));
+                    tips::told(ui, number::number_f32(ui, id, value, cell.width(), 0.01, 3), help);
+                } else {
+                    run = action.width(cell.width()).show(ui);
+                }
+            });
+            if run {
+                let op = if i == 0 { Op::Scale(*value) } else { Op::Offset(*value) };
+                d.run(&op);
             }
         });
         bar::action_group(ui, |row| {
@@ -232,13 +239,10 @@ impl Cx<'_, '_> {
         });
 
         words::wrapped(ui, "Leave an expression blank to keep that value. Try x*2 or max(x0, 0).");
-        bar::action_group_spaced(ui, gap, |row| {
-            for (i, name) in names.iter().enumerate() {
-                row.item(each, |ui| {
-                    TextField::new(&format!("math-expr{i}"), Tip::new(name, "Expression for this value"), name, each)
-                        .show(ui, &mut d.exprs[i])
-                });
-            }
+        layout::tiles(ui, width, [super::RUN_MIN, height], gap, names.len(), |i, area| {
+            let name = &names[i];
+            TextField::new(&format!("math-expr{i}"), Tip::new(name, "Expression for this value"), name, area.width())
+                .show(ui, &mut d.exprs[i]);
         });
         if Button::new("math-expr-go", "Run expressions", "Works out each number that has an expression").beside_field().show(ui) {
             let op = Op::Expr(d.exprs.clone());

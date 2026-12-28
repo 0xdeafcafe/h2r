@@ -47,15 +47,16 @@ use crate::ui::kit::easel::{Corners, Easel, Mark, View};
 use crate::ui::kit::field::{Combo, Slider};
 use crate::ui::kit::form::Settings;
 use crate::ui::kit::icon::{self, Icon};
+use crate::ui::kit::layout::{Area, Dock, Edge, Len, Pad, Stick};
 use crate::ui::kit::marks::Over;
-use crate::ui::kit::{keys, run, tabs};
+use crate::ui::kit::{keys, run, tabs, words};
 use crate::ui::kit::tips::{Bound, Tip};
 use crate::ui::kit::tokens::{self as t, size, space};
-use crate::ui::kit::touch::{end_at, mid, still, text};
+use crate::ui::kit::touch::still;
 use crate::ui::kit::unwrap::{Unwrapped, Ways};
 use crate::ui::shell::Cx;
 
-const HINT: &str = "Drag a piece on the picture to move it on every picture of the material, or press G, R or S to move, turn or size it. Tab goes to the next piece, N to the next thing wrong.";
+const HINT: &str = "Pick a face on either side and it lights on the other. Drag a piece to move it on the picture.";
 const HINT_EDGE: &str = "Drag an edge on the picture, or press G, R or S. C cuts the piece along what is picked, Shift and C joins it to what is beside it on the model. Shift and a press adds.";
 const HINT_LOOSE: &str = "Drag what is picked on the picture, or press G, R or S. Shift and a press adds, a drag beside it all goes round some. Shift with 1, 2, 3 or 4 picks points, edges, faces or pieces.";
 const PLANNED: &str = "The outlines are where the pieces would go. Return keeps them, Escape leaves it all as it is.";
@@ -64,11 +65,8 @@ const OFFERED_SMALL: &str = "The pieces don't fit at their size. The pane has wh
 const GRABS: &str = "X or Y keeps it to a line. Type a number, then click or Return. Escape takes it back.";
 /// Why one point is not turned.
 const ONE_POINT: &str = "One point has no size. Pick two or more to turn or size them";
-/// More pictures than this are a list, not a switch.
 /// How far from the ends of the room the line between two pictures stays.
 const LINE_ENDS: [f32; 2] = [0.04, 0.9];
-/// How wide the slider for a brighter picture is.
-const BRIGHTER_W: f32 = 104.0;
 /// A picture that can't be read is a square of this many pixels.
 const BLANK: [u32; 2] = [256; 2];
 /// What the model wears, by the names on the switch.
@@ -77,6 +75,14 @@ const WEARING: [(&str, &str, Look); 3] = [
     ("Squares", "Squares in the picture's place. Where they are not square it is pulled out of shape. Q", Look::Checker),
     ("Stretch", "Each face in a colour: red has wider pixels than usual here, blue has narrower ones. Q", Look::Stretch),
 ];
+
+fn wearing_words(sheets: usize) -> [(&'static str, &'static str); 3] {
+    let mut words = WEARING.map(|(name, tip, _)| (name, tip));
+    if sheets == 1 {
+        words[0].0 = "Its picture";
+    }
+    words
+}
 
 /// What a row of Check is about.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -401,6 +407,12 @@ pub(super) struct Lay {
     /// The cards of pieces nothing is wrong with are left out, and more of
     /// them show than the first rows.
     wrong_only: bool,
+    card_order: side::CardOrder,
+    footer: bool,
+    place_open: bool,
+    hands: Option<bool>,
+    weapon: bool,
+    compare_model: Option<bool>,
     all: bool,
     /// The cards go to the piece that is picked, once.
     to_card: bool,
@@ -430,7 +442,7 @@ pub(super) struct Lay {
     boxed: Option<([f32; 2], bool)>,
     /// The lines round every piece where Even out would lay it, until that is
     /// kept or left, and what it is done to.
-    plan: Option<(Vec<Line>, String)>,
+    plan: Option<(Vec<Line>, String, bool)>,
     /// How wide the pieces come out, when Pack was asked for and has to make
     /// them smaller: until it is said what is to be done.
     offer: Option<Fits>,
@@ -475,6 +487,12 @@ impl Default for Lay {
             wide: None,
             tall: None,
             wrong_only: false,
+            card_order: side::CardOrder::default(),
+            footer: false,
+            place_open: true,
+            hands: None,
+            weapon: false,
+            compare_model: None,
             all: false,
             to_card: false,
             tag: None,
@@ -776,6 +794,7 @@ impl Lay {
             return if fits.own.is_some() { OFFERED } else { OFFERED_SMALL }.to_owned();
         }
         let usual = match self.mode {
+            Mode::Piece if self.ways.look == Look::Stretch && (self.weapon || self.diagnostic()) => "Red is coarse, blue is sharp, white is the usual. Drag the line to see more of either.",
             Mode::Piece => HINT,
             Mode::Edge => HINT_EDGE,
             _ => HINT_LOOSE,
@@ -812,9 +831,9 @@ impl Lay {
     }
 
     /// Where Even out would lay every piece, to look at first.
-    fn plan(&self, app: &mut App) -> Result<(Vec<Line>, String), String> {
+    fn plan(&self, app: &mut App, all: bool) -> Result<(Vec<Line>, String, bool), String> {
         let shows = self.shows.as_ref().ok_or("Nothing it shows has a material")?;
-        let faces = self.picked.map_or_else(Vec::new, |w| shows.whole(w));
+        let faces = self.picked.filter(|_| !all).map_or_else(Vec::new, |w| shows.whole(w));
         let mut lines = Vec::new();
         // Where the change itself will lay them.
         let wider = self.tag.map(|tag| app.laid_by_hidden(tag, &shows.laid)).transpose()?.flatten();
@@ -824,15 +843,20 @@ impl Lay {
         }
         let picked: BTreeSet<u32> = faces.iter().filter_map(|n| shows.laid.piece_of(*n)).collect();
         let what = if picked.is_empty() { "every piece".to_owned() } else { plural(picked.len(), "piece", "pieces") };
-        Ok((lines, format!("{what}, and all of them packed")))
+        Ok((lines, format!("{what}, and all of them packed"), all))
     }
 
     /// Does `op` to what is picked, or says why not.
     fn change(&mut self, cx: &mut Cx<'_, '_>, op: WrapOp) {
+        self.change_wrap(cx, op, false);
+    }
+
+    fn change_wrap(&mut self, cx: &mut Cx<'_, '_>, op: WrapOp, even_all: bool) {
         self.refresh();
+        let plan = self.plan.take();
         // New sizes are looked at before they are kept.
-        if self.plan.take().is_none() && op == WrapOp::Even && self.off.is_none() {
-            match self.plan(cx.app) {
+        if plan.is_none() && op == WrapOp::Even && self.off.is_none() {
+            match self.plan(cx.app, even_all) {
                 Ok(plan) => (self.plan, self.why) = (Some(plan), None),
                 Err(why) => {
                     cx.app.info(why.clone());
@@ -870,6 +894,7 @@ impl Lay {
         let alone = loose.zip(map).map(|(l, map)| (l.points.clone(), map));
         // Some of a piece can be laid out again without the rest of it.
         let faces = if matches!(op, WrapOp::Flat | WrapOp::Lay(_)) { picked.or(whole) } else { whole }.unwrap_or_default();
+        let faces = if op == WrapOp::Even && plan.is_some_and(|(_, _, all)| all) { Vec::new() } else { faces };
         let several = matches!(self.picked, Some(What::Several(_)));
         let along = matches!(op, WrapOp::Cut | WrapOp::Join | WrapOp::Pin);
         let spots = map.or(along.then_some(Map::NONE)).filter(|_| several).map(|map| (shows.several.picks.mode, laid.spots(&shows.several.picks, &map)));
@@ -1000,10 +1025,10 @@ impl Lay {
             return Some(("A face".to_owned(), "of another material".to_owned()));
         };
         let name = format!("Piece {}", n + 1);
+        let coverage = format!("{}, {}% of the picture", faces(row.faces), super::parts::tidy(row.covers * 100.0));
         Some(match what {
-            What::Face(_) => (name, format!("a face of its {}", thousands(row.faces))),
             What::Place(_) => (name, format!("and all that wear its place, {}", faces(shows.faces(what).len()))),
-            _ => (name, faces(row.faces)),
+            _ => (name, coverage),
         })
     }
 
@@ -1188,16 +1213,92 @@ impl Lay {
         cx.studio.map_list.picture(cx.gpu, "model-under", &solid)
     }
 
-    /// What a press picks in the Wrap view.
+    /// The model, material and ways of seeing the wrap.
     pub(super) fn tools(&mut self, cx: &mut Cx<'_, '_>) {
         let ui = cx.ui;
         let Some(read) = self.read.as_ref().filter(|_| self.live(ui)) else { return };
-        if settled(self.material, &read.made).is_none() {
+        let Some(now) = settled(self.material, &read.made) else {
             return bar::word(ui, "Nothing it shows has a material");
+        };
+        let made = &read.made[now];
+        let wearing = wearing_words(made.sheets.len());
+        let on = WEARING.iter().position(|w| w.2 == self.ways.look).unwrap_or(0);
+        let mut wear = None;
+        let mut material = None;
+        // The shared model toolbar keeps its view controls at the right.
+        let reserve = Self::ENDS_W + 4.0 * (size::TOOL + bar::NEXT) + space::edge();
+        let has_room = |width| ui.content_region_avail()[0] >= reserve + width;
+        let label_width = |words| ui.calc_text_size(words)[0] + 2.0 * space::icon();
+        let wear_width = label_width("Wearing") + tabs::switch_width(ui, &wearing) + bar::GAP + size::TOOL;
+        let weapon = self.weapon;
+        if let Some(hands) = self.hands {
+            if has_room(wear_width + label_width("Model") + tabs::switch_width(ui, &side::MODELS) + bar::GAP) {
+                bar::word(ui, "Model");
+                if let Some(n) = tabs::switch(ui, "lay-hands", &side::MODELS, usize::from(!hands)) {
+                    cx.app.model_view.state.show_hands(n == 0);
+                }
+                bar::gap(ui);
+            }
+        } else if (!weapon || read.made.len() > 1) && has_room(wear_width + label_width("Material") + size::COMBO_MIN + bar::GAP) {
+            let names: Vec<_> = read.made.iter().map(|m| if m.shader.is_empty() { "No material" } else { short(&m.shader) }).collect();
+            let tip = Tip::new("Material", "The material whose texture is shown");
+            bar::word(ui, "Material");
+            let to = Combo::new("model-lay-material-bar", tip, names[now], size::COMBO_MIN).icon(Icon::Material).bar().choose(ui, &names, now);
+            material = to.map(|n| read.made[n].material);
+            bar::gap(ui);
         }
-        let on = MODES.iter().position(|m| m.2 == self.mode).unwrap_or(0);
-        if let Some(n) = tabs::switch(ui, "model-lay-mode", &MODES.map(|(word, does, ..)| (word, does)), on) {
-            self.go_to(MODES[n].2);
+        if has_room(wear_width) {
+            bar::word(ui, "Wearing");
+            wear = tabs::switch(ui, "model-lay-wearing-bar", &wearing, on);
+            bar::gap(ui);
+        }
+        let sheets = &made.sheets;
+        let mut sheet = None;
+        if weapon && self.hands.is_none() && (2..=3).contains(&sheets.len()) {
+            let opts: Vec<_> = sheets.iter().map(|s| (sheet_word(&s.name), "Shows this picture on the sheet")).collect();
+            let tip = Tip::new("Compare", "Two of them at once, with a line to drag between").key(Bound::Own("Shift+V"));
+            let on = place_of(sheets, self.sheet.as_deref());
+            let none = other(sheets, on).is_none().then_some("No other of its pictures lies the same way");
+            let compare = crate::ui::kit::button::Button::new("model-lay-compare-bar", tip.name, tip.does).key(tip.key).off(none);
+            if has_room(label_width("Sheet") + tabs::switch_width(ui, &opts) + compare.natural(ui) + 2.0 * bar::GAP + size::TOOL) {
+                bar::word(ui, "Sheet");
+                sheet = tabs::switch(ui, "model-lay-picture-bar", &opts, on).map(|n| sheets[n].name.clone());
+                bar::next(ui);
+                if bar::centred(ui, size::BUTTON, || compare.show(ui)) {
+                    self.compares ^= true;
+                }
+                bar::gap(ui);
+            }
+        }
+        let selected = MODES.iter().position(|m| m.2 == self.mode).unwrap_or(0);
+        let open = Tool::new("model-lay-pick", Icon::Face, "Pick", MODES[selected].1).more().show(ui);
+        let mut mode = None;
+        crate::ui::kit::button::fly_out(ui, "model-lay-pick", open, || {
+            for (n, (words, does, ..)) in MODES.into_iter().enumerate() {
+                let key = ["Shift+1", "Shift+2", "Shift+3", "Shift+4"][n];
+                if crate::ui::kit::menu::MenuRow::from_label(&format!("{words}###model-lay-mode-{n}"))
+                    .does(does).key(Bound::Own(key)).radio(n == selected).show(ui)
+                {
+                    mode = Some(n);
+                }
+            }
+            if !weapon && crate::ui::kit::menu::MenuRow::new("model-lay-diagnostic", "Compare stretch and squares")
+                .does("Splits the model between stretch and squares").check(self.diagnostic()).show(ui)
+            {
+                self.compare_model = Some(!self.diagnostic());
+            }
+        });
+        if let Some(mode) = mode {
+            self.go_to(MODES[mode].2);
+        }
+        if let Some(n) = wear {
+            self.wear(cx, WEARING[n].2);
+        }
+        if let Some(name) = sheet {
+            self.sheet = Some(name);
+        }
+        if let Some(material) = material {
+            (self.material, self.picked) = (Some(material), None);
         }
     }
 
@@ -1208,6 +1309,14 @@ impl Lay {
         let made = &read.made;
         let Some(now) = settled(self.material, made) else { return };
         let sheets = &made[now].sheets;
+        if let Some(hands) = self.hands {
+            let tip = Tip::new("Model", side::TWO).key(Bound::Own("H"));
+            super::parts::property(ui, "lay-hands-row", tip, "", None, |_| {
+                if let Some(n) = tabs::switch(ui, "lay-hands", &side::MODELS, usize::from(!hands)) {
+                    cx.app.model_view.state.show_hands(n == 0);
+                }
+            });
+        }
         if made.len() > 1 {
             let names: Vec<&str> = made.iter().map(|m| if m.shader.is_empty() { "No material" } else { short(&m.shader) }).collect();
             let tip = Tip::new("Material", "The material whose texture is shown");
@@ -1219,7 +1328,7 @@ impl Lay {
         }
         let on = WEARING.iter().position(|w| w.2 == self.ways.look).unwrap_or(0);
         let tip = Tip::new("Wearing", "How the texture is shown on the model");
-        let names = WEARING.map(|(word, _, _)| word);
+        let names = wearing_words(sheets.len()).map(|(word, _)| word);
         let wears = rows.show(ui, "Wearing", |width| Combo::new("model-lay-wearing", tip, names[on], width).choose(ui, &names, on));
         if sheets.len() > 1 {
             let on = place_of(sheets, self.sheet.as_deref());
@@ -1238,18 +1347,34 @@ impl Lay {
                 self.compares = n == 1;
             }
         }
+        if !self.weapon && self.shows.as_ref().is_some_and(|s| s.flat.bitmap.is_some() && s.flat.picture.is_ok()) {
+            rows.show(ui, "Brighter", |width| self.brighter(cx, width));
+        }
         if let Some(n) = wears {
             self.wear(cx, WEARING[n].2);
         }
     }
 
+    /// A weapon keeps its normal view above a second, split model.
+    /// On other models the comparison fills the model view itself.
+    pub(super) fn split_model(&self, ui: &Ui) -> bool {
+        !self.weapon && self.diagnostic() && self.live(ui) && self.shows.is_some()
+    }
+
+    fn diagnostic(&self) -> bool {
+        self.compare_model.unwrap_or(self.ways.look == Look::Stretch)
+    }
+
     fn wear(&mut self, cx: &mut Cx<'_, '_>, look: Look) {
+        if self.ways.look != look {
+            self.compare_model = None;
+        }
         self.ways.look = look;
         cx.app.model_view.wearing.look = look;
     }
 
     /// How wide [`Lay::ends`] is.
-    pub(super) const ENDS_W: f32 = 3.0 * size::TOOL + 2.0 * bar::NEXT + bar::GAP;
+    pub(super) const ENDS_W: f32 = size::TOOL * 3.0 + bar::NEXT * 2.0 + bar::GAP;
 
     /// The bar's own at its right: the lines, and the picture itself.
     pub(super) fn ends(&mut self, cx: &mut Cx<'_, '_>) {
@@ -1291,14 +1416,15 @@ impl Lay {
         }
     }
 
-    /// Draws the picture flat over `room`, from the cursor on.
-    fn flat(&mut self, cx: &mut Cx<'_, '_>, room: [f32; 2]) {
+    /// Draws the picture flat in its view.
+    fn flat(&mut self, cx: &mut Cx<'_, '_>, area: Area) {
         let ui = cx.ui;
-        let corner = ui.cursor_screen_pos();
+        let (corner, _) = area.corners();
+        let room = area.size();
         self.refresh();
         let picture = self.texture(cx);
         let under = self.texture_under(cx);
-        let Some(shows) = &self.shows else { return end_at(ui, [corner[0], corner[1] + room[1]]) };
+        let Some(shows) = &self.shows else { return };
         let laid = &shows.laid;
         let checker = (self.ways.look == Look::Checker).then(|| cx.app.bitmap_preview.checker(laid.size));
         let checker = checker.and_then(|p| cx.studio.map_list.picture(cx.gpu, "model-lay-squares", &p));
@@ -1354,7 +1480,7 @@ impl Lay {
             } else {
                 marks.extend(lies.marks(&ways).into_iter().chain(points).chain(lit_dots(dots[0])));
             }
-            if let Some((lines, _)) = &self.plan {
+            if let Some((lines, _, _)) = &self.plan {
                 marks.push(Mark::Rim { lines, ink: t::KEYFRAME, dashed: true });
             }
             if let Some(from) = from {
@@ -1401,7 +1527,7 @@ impl Lay {
         }
         let mut asked = None;
         let said = grab.as_ref().zip(held).map(|(g, h)| g.words(h.ends()));
-        let said = said.or(self.plan.as_ref().map(|(_, what)| ("Even out".to_owned(), what.clone())));
+        let said = said.or(self.plan.as_ref().map(|(_, what, _)| ("Even out".to_owned(), what.clone())));
         if let (Some(g), Some(held)) = (grab, held) {
             let map = g.map(held.ends());
             if done && !back {
@@ -1429,6 +1555,7 @@ impl Lay {
         if let Some((name, _)) = shows.under.as_ref().filter(|_| below.is_some()) {
             over.level(ui, self.line, sheet_word(name), on_line || self.line_held);
         }
+        let texel = (!self.weapon && hit.touch.hovered && hit.at.iter().zip(laid.size).all(|(at, dim)| *at >= 0.0 && *at < dim as f32)).then(|| hit.at.map(|p| p.floor() as u32));
         if let Some(what) = lifted {
             self.pick(Some(what), false);
         } else if let Some(ends) = round {
@@ -1436,19 +1563,20 @@ impl Lay {
         } else if pressed {
             self.take(&there, keys.shift);
         }
-        self.chips(cx, corner, room, said);
+        self.chips(cx, area, &over, said);
+        if let Some([u, v]) = texel {
+            over.count(ui, &format!("{u}, {v}   {:.0}%", hit.lies.zoom * 100.0));
+        }
         if let Some(op) = asked {
             self.change(cx, op);
         }
-        end_at(ui, [corner[0], corner[1] + room[1]]);
     }
 
     /// What the picture is, or what is `said` of a move under way, and how
     /// bright it is shown.
-    fn chips(&self, cx: &mut Cx<'_, '_>, corner: [f32; 2], room: [f32; 2], said: Option<(String, String)>) {
+    fn chips(&self, cx: &mut Cx<'_, '_>, area: Area, over: &Over, said: Option<(String, String)>) {
         let ui = cx.ui;
         let Some(shows) = &self.shows else { return };
-        let over = Over::new(corner, room);
         let [w, h] = shows.laid.size;
         let name = shows.flat.bitmap.and_then(|(id, _)| Some(short(&cx.app.shown_tags().tag(id)?.name).to_owned())).unwrap_or_else(|| "No picture".to_owned());
         let times = if shows.tile == Tile::default() { String::new() } else { format!(". {}", repeats(Some(shows.tile))) };
@@ -1460,34 +1588,61 @@ impl Lay {
             Ok(_) => over.title(ui, &name, &format!("{w} by {h}{times}")),
             Err(why) => over.title(ui, &name, why),
         }
-        if shows.flat.picture.is_err() {
+        if !self.weapon || shows.flat.picture.is_err() {
             return;
         }
-        let words = ["Brighter", "on screen only"];
-        let [name_w, note_w] = words.map(|s| ui.calc_text_size(s)[0].ceil());
-        let parts = [size::ICON, name_w, BRIGHTER_W, note_w];
-        let wide = parts.iter().sum::<f32>() + 5.0 * space::WORD;
-        ui.set_cursor_screen_pos([corner[0] + space::WORD, corner[1] + room[1] - size::TOOL - space::WORD]);
-        still(ui, "##model-lay-brighter", [wide.min(room[0] - 2.0 * space::WORD), size::TOOL], || {
-            let [x, y] = ui.cursor_screen_pos();
-            bar::glass(ui, [wide, size::TOOL]);
-            let mut at = x + space::WORD;
-            icon::draw(ui, Icon::Light, [at, mid(y, size::TOOL, size::ICON)]);
-            at += parts[0] + space::WORD;
-            text(ui, &theme::paint(), at, y, size::TOOL, name_w + 1.0, t::TEXT, words[0]);
-            at += parts[1] + space::WORD;
-            ui.set_cursor_screen_pos([at, mid(y, size::TOOL, size::FIELD)]);
-            let wearing = &mut cx.app.model_view.wearing.bright;
-            let mut by = wearing.unwrap_or(shows.flat.usual);
-            let tip = Tip::new("Brighter", "Lifts a dark picture on screen. It is never saved. Twice gives what it starts with");
-            let slider = Slider { id: "model-lay-bright", tip, width: BRIGHTER_W, ends: [1.0, bright::MOST], decimals: 1, unit: "\u{d7}", usual: shows.flat.usual, off: None };
-            if slider.show(ui, &mut by) {
-                let by = (by * 10.0).round() / 10.0;
-                *wearing = (by != shows.flat.usual).then_some(by);
-            }
-            at += parts[2] + space::WORD;
-            text(ui, &theme::paint(), at, y, size::TOOL, note_w + 1.0, t::DIM, words[1]);
+        self.bright_chip(cx, area);
+    }
+
+    /// The screen-only slider floats at the foot of the weapon sheet.
+    fn bright_chip(&self, cx: &mut Cx<'_, '_>, area: Area) {
+        let ui = cx.ui;
+        let (name, note) = ("Brighter", "on screen only");
+        let [name_w, note_w] = [name, note].map(|text| ui.calc_text_size(text)[0].ceil());
+        let gap = space::word();
+        let slider = size::VALUE_ROW_NUMBER;
+        let inner = area.pad(Pad::all(space::edge()));
+        let labelled = size::ICON + name_w + 4.0 * gap;
+        let full = labelled + slider + note_w + gap;
+        let has_note = inner.width() >= full;
+        let has_label = inner.width() >= labelled + size::VALUE_ROW_BAR;
+        let width = if has_note { full } else if has_label { labelled + slider } else { slider + 2.0 * gap };
+        inner.stick(Stick::BottomLeft, [width, size::CHIP]).draw(ui, |chip| {
+            still(ui, "##model-lay-brighter", chip.size(), || {
+                bar::glass(ui, chip.size());
+                let content = Area::here(ui, chip.size()).pad(Pad::sides(gap, 0.0));
+                let mut row = Dock::new(ui, content);
+                row.gap(gap);
+                if has_label {
+                    row.cut(Edge::Left, Len::Is(size::ICON))
+                        .stick(Stick::Left, [size::ICON, size::ICON])
+                        .draw(ui, |icon| icon::draw(ui, Icon::Light, icon.corners().0));
+                    row.cut(Edge::Left, Len::Is(name_w))
+                        .stick(Stick::Left, [name_w, ui.text_line_height()])
+                        .draw(ui, |_| words::coloured(ui, t::TEXT, name));
+                }
+                if has_note {
+                    row.cut(Edge::Right, Len::Is(note_w))
+                        .stick(Stick::Left, [note_w, ui.text_line_height()])
+                        .draw(ui, |_| words::coloured(ui, t::DIM, note));
+                }
+                row.rest().stick(Stick::Left, [slider, size::field()])
+                    .draw(ui, |field| self.brighter(cx, field.width()));
+            });
         });
+    }
+
+    fn brighter(&self, cx: &mut Cx<'_, '_>, width: f32) {
+        let Some(shows) = &self.shows else { return };
+        let usual = shows.flat.usual;
+        let wearing = &mut cx.app.model_view.wearing.bright;
+        let mut by = wearing.unwrap_or(usual);
+        let tip = Tip::new("Brighter", "Lifts a dark picture on screen. It is never saved. Twice gives what it starts with");
+        let slider = Slider { id: "model-lay-bright", tip, width, ends: [1.0, bright::MOST], decimals: 1, unit: "×", usual, off: None };
+        if slider.show(cx.ui, &mut by) {
+            let by = (by * 10.0).round() / 10.0;
+            *wearing = (by != usual).then_some(by);
+        }
     }
 
     /// The bench's own keys: the next look, piece and thing that is wrong.
@@ -1506,6 +1661,11 @@ impl Lay {
         }
         if ui.is_key_pressed(Key::V) {
             self.turn_over(back);
+        }
+        if ui.is_key_pressed_with_repeat(Key::H, false)
+            && let Some(hands) = self.hands
+        {
+            cx.app.model_view.state.show_hands(!hands);
         }
         for (_, _, mode, key) in MODES {
             if back && ui.is_key_pressed_with_repeat(key, false) {
@@ -1534,6 +1694,9 @@ impl Lay {
             } else {
                 self.pack_on_its_own(cx);
             }
+        }
+        if back && ui.is_key_pressed_with_repeat(Key::E, false) {
+            self.change_wrap(cx, WrapOp::Even, true);
         }
         for (key, op) in [(Key::U, WrapOp::Flat), (Key::P, WrapOp::Pack), (Key::E, WrapOp::Even)] {
             if ui.is_key_pressed(key) && !back {

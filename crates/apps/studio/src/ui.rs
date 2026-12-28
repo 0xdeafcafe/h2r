@@ -21,6 +21,7 @@ pub(crate) use screens::world_tools;
 #[allow(dead_code)]
 mod shell;
 mod chain_row;
+mod open_parts;
 pub(crate) mod console;
 pub mod interact;
 pub mod forge_variant;
@@ -135,7 +136,7 @@ use crate::viewport::{Gpu, ViewportView};
 use screens::world::arrange;
 
 const UNSAVED: &str = "Unsaved changes###unsaved";
-const OPEN_DIALOG: &str = "Open###studio-open";
+const OPEN_DIALOG: &str = kit::dialog::OPEN;
 
 fn open_panel(app: &mut App, id: &str) {
     if let Some(panel) = crate::app::commands::panels::PANELS.iter().find(|p| p.id == id) {
@@ -208,6 +209,7 @@ pub struct Studio {
     palette: palette::PaletteUi,
     /// The menu a serve capture asked to see open, by its title.
     pub(crate) want_menu: Option<&'static str>,
+    capture_move: Option<screens::changes::moving::Move>,
     /// A drawer tab asked for from outside the frame (a state's fix).
     show_drawer: Option<crate::app::frame::Drawer>,
     /// A new pick opens Inspect once. Closing it leaves the pick intact.
@@ -410,6 +412,7 @@ impl Studio {
             over_level: false,
             palette: Default::default(),
             want_menu: None,
+            capture_move: None,
             show_drawer: None,
             inspected: None,
             hint: None,
@@ -690,7 +693,7 @@ impl Studio {
         // clear it: an open peek closes when it moves to another row.
         app.frame.hovered_before = app.frame.hovered.clone();
         let bar_span = span("ui.bar");
-        let top = self.chrome(ui, app, &mut actions);
+        let body = self.chrome(ui, app, &mut actions);
         // The page picks the device when it is drawn.
         if app.device_build.open_target.is_some() {
             screens::devices::open(app);
@@ -722,7 +725,7 @@ impl Studio {
             app.info(format!("{asset}: open it from the Library"));
         }
         self.command_panel(app);
-        self.frame_body(ui, app, gpu, top, &mut actions);
+        self.frame_body(ui, app, gpu, body, &mut actions);
         self.previous_scope = Some(scope);
         // Make's script runs tick with its page shut; the tools draw on
         // their pages (`tool_pages`).
@@ -1525,23 +1528,22 @@ impl Studio {
             && !ui.is_popup_open_with_flags("", dear_imgui_rs::PopupQueryFlags::ANY_POPUP)
             && !app.pairing.input.captured()
             && ui.is_key_pressed(Key::Escape);
+        let picture = kit::layout::Area::here(ui, game_view::pane(ui).0);
         if shown.engine {
-            let [[x, y], [w, h]] = [ui.cursor_screen_pos(), ui.content_region_avail()];
             play.level_game(ui, app, gpu, &mut self.viewport, &mut self.hint, cancel, actions);
-            areas::rendered_note(ui, app, [x, y, w, h]);
+            areas::rendered_note(ui, app, picture);
         } else if shown.level {
-            let [[x, y], [w, h]] = [ui.cursor_screen_pos(), ui.content_region_avail()];
             play.level_drawn(ui, app, gpu, &mut self.viewport, &mut self.hint, cancel, actions);
-            areas::rendered_note(ui, app, [x, y, w, h]);
+            areas::rendered_note(ui, app, picture);
         } else {
             // The footer owns the cancellable read.
             self.viewport.hide_surface();
             if map_is_visible(app) {
-                let [x, y] = ui.cursor_screen_pos();
-                let ([w, h], _) = game_view::pane(ui);
-                ui.dummy([w, h]);
-                play.overlay(ui, app, Some([x, y, w, h]));
-                areas::rendered_note(ui, app, [x, y, w, h]);
+                picture.draw(ui, |area| {
+                    let [x, y] = area.corners().0;
+                    play.overlay(ui, app, Some([x, y, area.width(), area.height()]));
+                });
+                areas::rendered_note(ui, app, picture);
             } else {
                 // A ready panel with no level on show (a source open, no
                 // level picked) draws nothing.
@@ -1561,6 +1563,23 @@ impl Studio {
             true => pane.out = false,
             false => pane.front = true,
         }
+    }
+
+    pub(crate) fn prepare_dialog_capture(&mut self, app: &mut App, pose: &crate::probe::pose::Pose) -> Result<(), String> {
+        if let Some(request) = &pose.package_move {
+            self.capture_move = Some(screens::changes::moving::Move::for_capture(app, request)?);
+        }
+        if pose.close_level {
+            let close = Action::CloseDoc(Doc::Map);
+            if app.pending().is_some() || !app.doc_dirty(Doc::Map) {
+                return Err("pose close_level needs an unsaved level with no held action".into());
+            }
+            app.dispatch(close);
+            if !matches!(app.pending(), Some(Action::CloseDoc(Doc::Map))) {
+                return Err("the level did not ask before closing".into());
+            }
+        }
+        Ok(())
     }
 
     fn modals(&mut self, ui: &Ui, app: &mut App, actions: &mut Vec<Action>, gpu: &mut Gpu<'_>) {
@@ -1627,14 +1646,20 @@ impl Studio {
             };
             use crate::ui::kit::button::{Button, ButtonKind};
             use crate::ui::kit::dialog::Foot;
-            let beyond = d.body(|| {
-                d.ask(&format!("{who} has unsaved edits."), &what.map_or_else(|| "Save them first?".to_owned(), |what| format!("Save them before {what}?")));
-                let wrap = ui.push_text_wrap_pos(0.0);
+            let closing_level = matches!(app.pending(), Some(Action::CloseDoc(Doc::Map)));
+            let beyond = d.body(|| crate::ui::kit::layout::column(ui, |column| {
+                let (question, detail) = if closing_level {
+                    (format!("{who} has changes that aren’t saved."), "Save them before closing the level?".to_owned())
+                } else {
+                    let detail = what.map_or_else(|| "Save them first?".to_owned(), |what| format!("Save them before {what}?"));
+                    (format!("{who} has unsaved edits."), detail)
+                };
+                column.put(|_| d.ask(&question, &detail));
                 // The other editors that hold unsaved changes: Discard here
                 // leaves them, and the prompt comes back for each.
                 let others = app.pending_tool().map(|t| app.other_dirty_names(t)).unwrap_or_default();
                 if !others.is_empty() {
-                    words::muted(ui, format!("Also unsaved: {}.", others.join(", ")));
+                    column.put(|width| words::paragraph(ui, &format!("Also unsaved: {}.", others.join(", ")), theme::DIM, width));
                 }
                 // Edits a package cannot hold: Save would leave them, so the
                 // prompt offers Export map... for them (`App::save_to_edit_target`).
@@ -1645,21 +1670,22 @@ impl Studio {
                     _ => None,
                 };
                 if let Some((id, kinds)) = &beyond {
-                    words::muted(ui, format!(
+                    let why = format!(
                         "Its {} cannot be saved in {id}, which holds {}. Export map... writes the whole map with them.",
                         kinds.join(", "),
                         app.package_holds()
-                    ));
+                    );
+                    column.put(|width| words::paragraph(ui, &why, theme::DIM, width));
                 }
-                drop(wrap);
                 beyond
-            });
+            }));
             let direct_save = matches!(tool, Surface::Playlists)
                 || (matches!(tool, Surface::Scene) && beyond.is_none()
                     && matches!(app.save_target(), SaveTarget::File(_) | SaveTarget::Package(_) | SaveTarget::EditTarget(_)));
             let save = match tool {
                 Surface::Scene | Surface::Playlists => Some(if direct_save {
-                    (format!("{} Save", icon::SAVE), "Saves the changes, then carries on")
+                    let label = if closing_level { "Save and close".to_owned() } else { format!("{} Save", icon::SAVE) };
+                    (label, "Saves the changes, then carries on")
                 } else {
                     (format!("{} Export map...", icon::SAVE), "Writes the whole map to a file you pick, then carries on")
                 }),
@@ -1668,7 +1694,7 @@ impl Studio {
             };
             let cancel = Button::from_label("Cancel", ButtonKind::Ghost)
                 .does("Goes back to your work. Nothing is saved or lost");
-            let discard = Button::from_label("Discard", ButtonKind::Danger)
+            let discard = Button::from_label(if closing_level { "Don’t save" } else { "Discard" }, ButtonKind::Danger)
                 .does("Carries on without these changes, which are lost");
             let picked = if let Some((label, tip)) = &save {
                 let save = Button::from_label(label, ButtonKind::Primary).does(tip);
@@ -1690,6 +1716,7 @@ impl Studio {
             app.pending().is_none() || app.playlist_table.ask.is_some()
         });
 
+        screens::changes::moving::Move::ask(&mut self.capture_move, ui, app);
         package_dialogs::picker_dialog(ui, app, actions);
         new_tag::modal(ui, app, actions);
         new_map_dialog::modal(ui, app, actions, &mut self.map_list, gpu);

@@ -23,7 +23,7 @@ use sky_edit::Op;
 use crate::app::environment as env;
 use crate::app::environment::level_sky::Built;
 use crate::app::shell::Page;
-use crate::app::sky_list::{Arrange, SkyAction, Turns};
+use crate::app::sky_list::{Arrange, Item, SkyAction, Turns};
 use crate::app::sky_screen::{From, Hand};
 use crate::app::App;
 #[cfg(feature = "native")]
@@ -31,8 +31,10 @@ use crate::app::dock;
 use crate::ui::interact;
 use crate::ui::kit::drag;
 use crate::ui::kit::icon::Icon;
+use crate::ui::kit::layout::{Area, Dock, Edge, Len};
+use crate::ui::kit::pane::{Pin, Title};
 use crate::ui::kit::tokens::size;
-use crate::ui::screens::world::day::{Day, TALL, Whose};
+use crate::ui::screens::world::day::{Day, Whose};
 use crate::ui::shell::{Bars, Cell, Cx, Pane, Place, Screen, Status};
 
 pub(in crate::ui) use picture::rest;
@@ -247,6 +249,31 @@ impl Skybox {
             self.left.find = true;
         }
     }
+
+    fn shelf_and_day(&mut self, cx: &mut Cx<'_, '_>) {
+        let ui = cx.ui;
+        let room = cx.room;
+        let mut dock = Dock::new(ui, Area::here(ui, room));
+        let shelf = Len::Part { share: 0.56, least: size::PANE_TOOLS, most: size::SCREEN_STRIP[0] - size::PANE_TITLE };
+        dock.gap(size::PANE_GAP).cut(Edge::Top, shelf).draw(ui, |area| {
+            cx.room = area.size();
+            self.library.draw(cx);
+        });
+        dock.gap(0.0).top(size::PANE_TITLE, |area| {
+            if (Title {
+                id: "skybox-compact-day", words: "The day", focused: false, pin: Pin::None, menu: false,
+                closes: false, moves: false, fills: false, key: crate::ui::kit::tips::Bound::None,
+            }).show(ui, area.width()).is_some() {
+                cx.show_pane(DAY);
+            }
+        });
+        dock.fill(|area| {
+            cx.room = area.size();
+            let done = self.day.draw(cx, Whose::Sky);
+            told(cx.app, done);
+        });
+        cx.room = room;
+    }
 }
 
 impl Screen for Skybox {
@@ -264,7 +291,9 @@ impl Screen for Skybox {
         let _ = env::ensure(cx.app);
         #[cfg(feature = "native")]
         {
-            let ([x, y], [w, h]) = (ui.cursor_screen_pos(), cx.room);
+            let area = Area::here(ui, cx.room);
+            let ([x, y], _) = area.corners();
+            let [w, h] = area.size();
             cx.app.frame.dock_seen.push((dock::Panel::World, dock::Area::new(x, y, w, h)));
         }
         self.keys(cx);
@@ -275,13 +304,18 @@ impl Screen for Skybox {
         crate::ui::kit::touch::settle_cursor(ui);
     }
 
-    fn panes(&self, _app: &App) -> Vec<Pane> {
+    fn panes(&self, app: &App) -> Vec<Pane> {
+        let picked = match app.sky_picked().lead() {
+            Some(Item::Volume) => "Clouds",
+            None if app.pairing.environment.picked == Some(env::SkyPick::Sun) => "Sun",
+            _ => "Picked",
+        };
         vec![
-            Pane::new(LAYERS, "In this sky", Icon::Layers, Place::Left).size(260.0),
-            Pane::new(PICKED, "Picked", Icon::Settings, Place::Right).size(size::RIGHT.0),
+            Pane::new(LAYERS, "In this sky", Icon::Layers, Place::Left),
+            Pane::new(PICKED, picked, Icon::Settings, Place::Right).size(size::RIGHT.0),
             Pane::new(SKY, "Sky", Icon::Sky, Place::Right).size(size::RIGHT.0),
-            Pane::new(DAY, "The day", Icon::Clock, Place::Foot).size(TALL + 92.0),
-            Pane::new(PIECES, "Pieces of the game's skies", Icon::Mesh, Place::Foot).size(TALL),
+            Pane::new(DAY, "The day", Icon::Clock, Place::Foot).size(size::SCREEN_STRIP[0] + size::SCREEN_STRIP[1] + size::FOOT_TAB),
+            Pane::new(PIECES, "Pieces of the game's skies", Icon::Mesh, Place::Foot).size(size::SCREEN_STRIP[0] + size::DIALOG_LABEL + size::FOOT_TAB),
         ]
     }
 
@@ -289,7 +323,7 @@ impl Screen for Skybox {
         match place {
             Place::Left => Some(LAYERS),
             Place::Right => Some(PICKED),
-            Place::Foot => Some(DAY),
+            Place::Foot => Some(PIECES),
             Place::Below => None,
         }
     }
@@ -303,7 +337,7 @@ impl Screen for Skybox {
                 let done = self.day.draw(cx, Whose::Sky);
                 told(cx.app, done);
             }
-            _ => self.library.draw(cx),
+            _ => self.shelf_and_day(cx),
         }
     }
 

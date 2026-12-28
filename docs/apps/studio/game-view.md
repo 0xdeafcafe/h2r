@@ -1474,6 +1474,7 @@ the editor camera and its lens, 70 degrees by default, `view.camera
 | Block-out's grid, the built structure's edges, gauges, cuts, brushes and plan lines | the game, in the placements' entry; `blockout::overlay` draws them only as the fallback | the game's |
 | The gizmo of a placement or a trigger volume | the game, as an `editor.marks` entry ([The gizmo is the game's](#the-gizmo-is-the-games)); `ViewportView::gizmo` draws it itself only where the game does not (no paired game, an older game, a host without a window) | over everything |
 | The gizmo of the camera point, an encounter's spawn, the area handles, the whole-BSP and Edit-mode gizmos | `ViewportView::gizmo` and the tools' own overlays | over everything |
+| A selected weapon, vehicle or pickup | `viewport/selection_outline.rs` merges projected triangle spans and outlines the visible model. Spawn marks and timers appear on hover or through **Show** | over the game picture |
 | The selection's bracket and label | `ViewportView::selection_widget` | over everything |
 | Edit mode's wire, selection, normals and the area outlines | the game, in the placements' entry; `ViewportView::mesh_overlay` and `area_overlay` draw them only as the fallback (the area's outline is its bounding box in the game, its screen-space hull in the fallback) | the game's |
 

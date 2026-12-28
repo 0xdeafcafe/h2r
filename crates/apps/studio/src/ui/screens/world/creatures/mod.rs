@@ -19,7 +19,8 @@ use super::pieces;
 use crate::app::creatures::{Pick, Put};
 use crate::app::world_tool::WorldTool;
 use crate::app::{Action, App, CreatureAction};
-use crate::ui::kit::button::{self, Tool};
+use crate::ui::kit::button::{self, Tool, ToolHit};
+use crate::ui::kit::layout::{Area, Dock};
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::tips::{Bound, Tip};
 use crate::ui::kit::tokens::{size, space};
@@ -125,7 +126,7 @@ impl Hand for Creatures {
             let on = now == Some(put);
             // Pressed again, a press only picks.
             let _off = crate::ui::kit::touch::disabled::off(ui, off);
-            if button::named_tool(ui, name, id, on) {
+            if crate::ui::kit::tips::told(ui, button::named_tool(ui, name, id, on), "Choose what a click in the level places") {
                 cx.actions.push(Action::Creature(CreatureAction::Arm((!on).then_some(put))));
             }
         }
@@ -136,19 +137,24 @@ impl Hand for Creatures {
         let turns = area || matches!(picked, Some(Pick::Source(..)));
         let op = &mut cx.studio.viewport.op;
         for (kind, id, icon, name, does, off) in [
-            (GizmoOp::Translate, "creature-move", Icon::Move, "Move", "Shows arrows on what is picked", (!area && !place).then_some("Pick a flock or a place of one first")),
+            (GizmoOp::Translate, "creature-move", Icon::Move, "Move", "Shows arrows on what is picked. Hold or right-click for Snap", (!area && !place).then_some("Pick a flock or a place of one first")),
             (GizmoOp::Rotate, "creature-turn", Icon::Rotate, "Turn", "Shows a ring round what is picked", (!turns).then_some("Pick a flock, or where one comes from, first")),
             (GizmoOp::Scale, "creature-size", Icon::Scale, "Size", "Makes the area larger or smaller", (!area).then_some("Pick a flock with an area first")),
         ] {
             if kind != GizmoOp::Translate {
                 bar::next(ui);
             }
-            if Tool::new(id, icon, name, does).on(*op == kind).off(off).show(ui) {
-                *op = kind;
+            let tool = Tool::new(id, icon, name, does).on(*op == kind).off(off);
+            let tool = if kind == GizmoOp::Translate { tool.behind() } else { tool };
+            match tool.answer(ui) {
+                Some(ToolHit::Run) => *op = kind,
+                Some(ToolHit::More) => menu::open_below(ui, "##creature-snap", ui.is_mouse_down(MouseButton::Left)),
+                None => {}
             }
         }
-        bar::gap(ui);
-        parts::snap(cx);
+        if let Some(_menu) = menu::popup(ui, "##creature-snap") {
+            parts::snap(cx);
+        }
         bar::gap(ui);
         let mut moving = cx.app.creatures.moving;
         let off = cx.app.session.flocks().is_empty().then_some("Add a flock first");
@@ -249,14 +255,14 @@ impl Creatures {
             return;
         };
         let mut acts = Vec::new();
-        let [w, h] = cx.room;
+        let mut pane = Dock::new(ui, Area::here(ui, cx.room));
         let zoom = format!("{:.0}%", self.sheet.view.zoom() * 100.0);
         let mut flight = cx.app.creatures.show_flight;
         let flight_tip = Tip::new("Show flight", "Traces the last eight seconds of one animal’s movement");
         let flight_off = (!cx.app.creatures.life.flies(f)).then_some("This creature stays on the ground");
         let flight_width = (size::CHECK + space::tab() + ui.calc_text_size(flight_tip.name)[0]).ceil();
         let preview_width = flight_width + bar::NEXT + size::TOOL;
-        bar::pane_bar(ui, "flock-graph-tools", w, preview_width, |end, _| match end {
+        pane.top(size::PANE_TOOLS, |bar| bar::pane_bar(ui, "flock-graph-tools", bar.width(), preview_width, |end, _| match end {
             bar::End::Left => {
                 if Tool::new("behaviour-add", Icon::Add, "Add a rule", "One more thing they do").show(ui) {
                     menu::open_below(ui, "##behaviour-add-list", false);
@@ -285,12 +291,13 @@ impl Creatures {
                     cx.app.creatures.restart();
                 }
             }
-        });
+        }));
         cx.app.creatures.show_flight = flight;
         let name = species::called(&flock.creature);
         let picture = if flock.creature.is_empty() { None } else { picture(cx, &flock.creature) };
-        let room = [w, (h - size::PANE_TOOLS).max(1.0)];
-        let (edits, asks) = self.sheet.show(ui, &flock, f, Itself { name: &name, picture }, room, None);
+        let (edits, asks) = pane.fill(|graph| {
+            self.sheet.show(ui, &flock, f, Itself { name: &name, picture }, graph.size(), None)
+        }).unwrap_or_default();
         acts.extend(edits);
         cx.actions.extend(acts.into_iter().map(Action::Creature));
         for ask in asks {

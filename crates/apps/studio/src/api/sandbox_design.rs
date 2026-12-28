@@ -7,12 +7,59 @@ use crate::{
     ui::sandbox::{self as desk, GAMES, Mode, weapons},
 };
 use agent_proto::RpcError;
+use hud_edit::{HudSession, Mode as HudMode};
 use serde_json::{Value, json};
 use std::path::Path;
 use studio_proto::code;
 
 pub struct Design;
 const RESULT: &str = r#"{"playback":"object","size":"string","width":"integer","position":"string","view":"string","game":"string","panel":"string","panels":"[string]","piece":"string|null","pieces":"[object]","weapon":"string|null","fit":"object","state":"object","undo":"boolean","redo":"boolean"}"#;
+
+pub(super) const TOUR_HUD_COMPARE: MethodDef = def(
+    "tour.hud_compare",
+    "Open the three HUD Compare columns in isolated serve mode. Two local variants of the open Halo 2 HUD stand in for the other games. No game starts and no HUD is saved.",
+    r#"{"piece?":"string (default shield)","state?":"object"}"#,
+    r#"{"view":"compare","piece":"string","stand_in":"boolean"}"#,
+    r#"{}"#,
+);
+
+/// Reopen the real HUD's source for each example so the three columns have
+/// separate edits and the normal counterpart and Differences code runs.
+pub(super) fn tour_hud_compare(app: &mut App, p: &P) -> Reply {
+    let piece = p.opt_str("piece")?.unwrap_or("shield");
+    hud::state(app, p)?;
+    desk::open(app, Mode::Design, 1, None).map_err(refused)?;
+    pick(app, piece)?;
+    let desk = &mut app.sandbox_design;
+    let key = desk.pick.ok_or_else(|| refused("Pick a HUD piece".into()))?;
+    let base = desk.sessions[1].as_ref().ok_or_else(|| refused("Open a Halo 2 HUD first".into()))?;
+    let id = base.current.ok_or_else(|| refused("Open a player HUD first".into()))?;
+    let widget = base.hud().and_then(|hud| hud.widget(key))
+        .ok_or_else(|| refused("The selected HUD piece is unavailable".into()))?;
+    let variant = |shift: i16| -> Result<HudSession, RpcError> {
+        let failed = |error: anyhow::Error| err(code::FAILED, format!("{error:#}"));
+        let mut session = HudSession::open(base.source.clone(), &base.name).map_err(failed)?;
+        session.select(id).map_err(failed)?;
+        for &overlay in &base.with {
+            session.set_with(overlay, true).map_err(failed)?;
+        }
+        for mode in [HudMode::Full, HudMode::Half] {
+            let (x, y) = widget.offset(mode);
+            session.move_to(key, mode, (x.saturating_add(shift), y), false).map_err(failed)?;
+        }
+        Ok(session)
+    };
+    let left = variant(-8)?;
+    let right = variant(16)?;
+    desk.sessions[0] = Some(left);
+    desk.sessions[2] = Some(right);
+    desk.game = 2;
+    desk::enter(app, Mode::Compare);
+    let layout = app.frame.panes.edit("sandbox-compare");
+    layout.show("state", crate::app::panes::Place::Below);
+    layout.show("differences", crate::app::panes::Place::Foot);
+    Ok(json!({"view":"compare", "piece":id_of(key), "stand_in":true}))
+}
 impl Provider for Design {
     fn methods(&self) -> Vec<MethodDef> {
         vec![
@@ -434,5 +481,20 @@ mod tests {
             .unwrap_err();
         assert_eq!(response.code, code::REFUSED);
         assert!(Design.call(&mut app, "hud.render", &json!({})).is_none());
+    }
+}
+
+#[cfg(test)]
+mod tour_tests {
+    use super::*;
+    use crate::api::Api;
+
+    #[test]
+    fn hud_compare_fixture_is_only_listed_in_isolated_studio() {
+        let has_fixture = |api: Api| {
+            api.methods().into_iter().any(|method| method.name == TOUR_HUD_COMPARE.name)
+        };
+        assert!(!has_fixture(Api::new()));
+        assert!(has_fixture(Api::isolated()));
     }
 }

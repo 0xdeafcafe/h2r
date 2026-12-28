@@ -537,6 +537,28 @@ impl ImageGen {
     }
 
     /// Replaces the source (tests, `H2_IMAGEGEN`).
+    /// One local result, or a job held by an isolated tour until capture.
+    pub(crate) fn add_tour_job(
+        &mut self,
+        spec: Spec,
+        outcome: Option<Outcome>,
+    ) -> (u64, Option<mpsc::Sender<Result<Outcome, GenError>>>) {
+        let (id, dir) = self.next_dir();
+        self.next = id;
+        let (state, sender) = match outcome {
+            Some(result) => (State::Done(Ok(result)), None),
+            None => {
+                let (send, receive) = mpsc::channel();
+                (State::Running(receive), Some(send))
+            }
+        };
+        self.jobs.push(Job {
+            id, spec, dir, generator: "Tour stand-in",
+            started: Instant::now(), state, stop: Stop::default(), applied: None, accepted: None, discarded: false,
+        });
+        (id, sender)
+    }
+
     pub fn set_source(&mut self, source: Arc<dyn ImageSource>) {
         self.source = source;
     }

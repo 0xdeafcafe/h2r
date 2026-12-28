@@ -2,9 +2,12 @@
 //! part of, each ticked or not: a colour's row has what it was beside what
 //! it is to be, and a picture is a card ([`super::cards`]).
 
-use dear_imgui_rs::{MouseButton, Ui};
+use std::cell::Cell;
 
-use super::{Faces, Item, Open, Own, Told, W, tell, with};
+use dear_imgui_rs::{Key, MouseButton, Ui};
+
+use super::cards::{PictureGrid, ROW_GAP};
+use super::{Faces, Item, Open, Own, Stuff, Told, W, tell, with};
 use crate::theme;
 use crate::ui::kit::bar;
 use crate::ui::kit::button::{Button, Tone, tick};
@@ -17,18 +20,34 @@ use crate::ui::kit::field::{Number, search};
 use crate::ui::kit::find::fits;
 use crate::ui::kit::form::band_with;
 use crate::ui::kit::icon::Icon;
+use crate::ui::kit::layout::{Area, Dock, Edge, Len, Pad, Stick, flow};
 use crate::ui::kit::menu::{self, MenuRow};
-use crate::ui::kit::tabs::{switch, switch_width};
+use crate::ui::kit::tabs::{choice, switch, switch_width};
 use crate::ui::kit::tips::Tip;
 use crate::ui::kit::tokens::{self as t, size, space};
-use crate::ui::kit::touch::{Touch, end_at, fill, fill_value, line, mid, over, scroll, text, tight, touch};
+use crate::ui::kit::touch::{Touch, end_at, fill, fill_value, label, line, mid, over, text, tight, touch};
 
 /// A colour's cell: across at the least, and tall.
 const COLOUR: [f32; 2] = [196.0, 24.0];
 /// What it was, and what it is to be.
-const PAIR: [f32; 2] = [20.0, 24.0];
+const PAIR: [f32; 2] = [20.0, 28.0];
 const PAIR_H: f32 = 18.0;
 const SEARCH_W: f32 = 180.0;
+const TEXTURE_SEARCH_W: f32 = 160.0;
+const CATEGORY_MENU_W: f32 = 104.0;
+const CATEGORIES: [(Option<Stuff>, &str, &str); 6] = [
+    (None, "All", "Shows all texture categories"),
+    (Some(Stuff::Ground), "Ground", "Shows ground textures"),
+    (Some(Stuff::Rock), "Rock", "Shows rock textures"),
+    (Some(Stuff::Leaves), "Leaves", "Shows leaves and grass textures"),
+    (Some(Stuff::Bark), "Bark", "Shows bark and wood textures"),
+    (Some(Stuff::Made), "Built", "Shows buildings and objects"),
+];
+
+thread_local! {
+    /// The most recent texture filter, shared by the toolbar and its overflow.
+    static CATEGORY: Cell<Option<Stuff>> = const { Cell::new(None) };
+}
 
 /// The sheet over the room a screen's pane has. `faces` has the pictures'
 /// textures.
@@ -53,52 +72,87 @@ impl Open {
         let (colour, near) = self.close_to;
         let named = |i: &Item| typed.is_empty() || fits(&i.name, typed).or(fits(&i.group, typed)).or(fits(&i.note, typed)).is_some();
         let near = |i: &Item| near >= 100.0 || apart(i.colour.shown, colour) <= near;
-        self.items.iter().enumerate().filter(|(_, i)| (!self.textures || i.picture) && named(i) && near(i)).map(|(n, _)| n).collect()
+        let category = CATEGORY.get();
+        let in_sheet = |i: &Item| !self.textures || (i.picture && category.is_none_or(|c| i.stuff == c));
+        self.items.iter().enumerate().filter(|(_, i)| in_sheet(i) && named(i) && near(i)).map(|(n, _)| n).collect()
     }
 
     pub(super) fn sheet(&mut self, ui: &Ui, [w, h]: [f32; 2], faces: &mut Faces<'_>) {
-        let floats = w <= W;
-        if floats {
-            let tip = Tip::new("Find", "Shows the ones whose name or part has these words");
-            search(ui, "colour-many-find", tip, "Find", &mut self.typed, w);
-        } else {
-            self.finder(ui, w);
-        }
-        let used = if floats { size::field() } else { size::PANE_TOOLS };
-        let _tight = ui.push_style_var(dear_imgui_rs::StyleVar::ItemSpacing([0.0; 2]));
-        scroll(ui, "##colour-many-rows", [w, (h - used).max(1.0)], || self.groups(ui, faces));
+        let mut dock = Dock::new(ui, Area::here(ui, [w, h]));
+        let floats = !self.textures && w <= W;
+        let head = if floats { size::SEARCH } else { size::PANE_TOOLS };
+        dock.top(head, |area| {
+            if self.textures {
+                self.texture_finder(ui, area.width());
+            } else if floats {
+                let tip = Tip::new("Search colours", "Shows the ones whose name or part has these words");
+                search(ui, "colour-many-find", tip, "Search colours", &mut self.typed, area.width());
+            } else {
+                self.finder(ui, area.width());
+            }
+        });
+        dock.rest().scroll(ui, "##colour-many-rows", |body| body.put(|_| self.groups(ui, faces)));
     }
 
     /// Whose, how near to which colour, and by name.
     fn finder(&mut self, ui: &Ui, w: f32) {
         bar::pane_tools(ui, w, SEARCH_W, |end| match end {
             bar::End::Left => {
-                if self.textures {
-                    for (id, name, on) in [("all", "Tick all", true), ("none", "None", false)] {
-                        if Button::new(&format!("colour-many-{id}"), name, if on { "Tick every matching picture" } else { "Untick every matching picture" })
-                            .tone(Tone::Link).show(ui) {
-                            self.tick_all(on);
-                        }
-                        bar::next(ui);
-                    }
-                    bar::gap(ui);
-                } else if self.scopes.len() > 1 {
+                if self.scopes.len() > 1 {
                     self.scopes(ui);
                     bar::gap(ui);
                 }
-                bar::word(ui, "Close to");
-                let tip = Tip::new("Close to", "Shows only the colours near this one. Its picker has the eyedropper");
-                ColourField::new("colour-many-close", tip, size::field() * 1.6, Kept::Screen).show(ui, &mut self.close_to.0);
-                bar::next(ui);
-                let tip = Tip::new("How near", "How far from it a colour can be. 100 shows them all");
-                Number::new("colour-many-near", tip, 72.0).ends([0.0, 100.0]).step(0.5, 0).unit("%").show(ui, &mut self.close_to.1);
+                self.near_tools(ui);
             }
             bar::End::Right => {
-                let hint = if self.textures { "Search textures" } else { "Search colours" };
+                let hint = "Search colours";
                 let tip = Tip::new(hint, "Shows the ones whose name, part or tag has these words");
                 search(ui, "colour-many-find", tip, hint, &mut self.typed, SEARCH_W);
             }
         });
+    }
+
+    fn texture_finder(&mut self, ui: &Ui, w: f32) {
+        let search_w = TEXTURE_SEARCH_W.min(w * 0.6).max(1.0);
+        bar::pane_bar(ui, "colour-many-texture-tools", w, search_w, |end, room| match end {
+            bar::End::Left => {
+                let words = CATEGORIES.map(|(_, name, does)| (name, does));
+                let names = CATEGORIES.map(|(_, name, _)| name);
+                let tips = CATEGORIES.map(|(_, _, does)| does);
+                let active = CATEGORIES.iter().position(|(stuff, ..)| *stuff == CATEGORY.get()).unwrap_or(0);
+                let [x, y] = ui.cursor_screen_pos();
+                let segments = switch_width(ui, &words);
+                let category_room = (room - size::TOOL).max(size::TOOL);
+                let width = if segments <= category_room { segments } else { CATEGORY_MENU_W.min(category_room) };
+                if let Some(n) = choice(ui, "Category", &names, &tips, "colour-many-category", active, width) {
+                    CATEGORY.set(CATEGORIES[n].0);
+                }
+                end_at(ui, [x + width, y]);
+                bar::gap(ui);
+                for (id, name, on) in [("all", "Tick all", true), ("none", "None", false)] {
+                    let does = if on { "Ticks every matching picture" } else { "Unticks every matching picture" };
+                    if Button::new(&format!("colour-many-{id}"), name, does).tone(Tone::Link).show(ui) {
+                        self.tick_all(on);
+                    }
+                    bar::next(ui);
+                }
+                bar::gap(ui);
+                self.near_tools(ui);
+            }
+            bar::End::Right => {
+                let tip = Tip::new("Search textures", "Shows the pictures whose name, part or tag has these words");
+                search(ui, "colour-many-find", tip, "Search textures", &mut self.typed, search_w);
+            }
+        });
+    }
+
+    fn near_tools(&mut self, ui: &Ui) {
+        bar::word(ui, "Close to");
+        let tip = Tip::new("Close to", "Shows only the colours near this one. Its picker has the eyedropper");
+        ColourField::new("colour-many-close", tip, if self.textures { 32.0 } else { 56.0 }, Kept::Screen).show(ui, &mut self.close_to.0);
+        bar::next(ui);
+        let tip = Tip::new("How near", "How far from it a colour can be. 100 shows them all");
+        Number::new("colour-many-near", tip, if self.textures { 72.0 } else { 84.0 }).ends([0.0, 100.0]).step(0.5, 0).unit("%").show(ui, &mut self.close_to.1);
     }
 
     fn scopes(&mut self, ui: &Ui) {
@@ -119,14 +173,27 @@ impl Open {
         if found.is_empty() && self.waits.is_none() {
             said(ui, if self.textures { "No matching textures" } else if self.items.is_empty() { "Nothing here has a colour" } else { "No colour here is like that" });
         }
-        let mut names: Vec<String> = Vec::new();
-        for n in &found {
-            if !names.contains(&self.items[*n].group) {
-                names.push(self.items[*n].group.clone());
+        let mut groups: Vec<(String, Vec<usize>)> = Vec::new();
+        for n in found {
+            let name = &self.items[n].group;
+            if let Some((_, here)) = groups.iter_mut().find(|(group, _)| group.as_str() == name.as_str()) {
+                here.push(n);
+            } else {
+                groups.push((name.clone(), vec![n]));
             }
         }
-        for (g, name) in names.iter().enumerate() {
-            let here: Vec<usize> = found.iter().copied().filter(|n| self.items[*n].group == *name).collect();
+        if self.textures {
+            self.texture_groups(ui, &groups, faces);
+        } else {
+            self.colour_groups(ui, &groups, faces);
+        }
+        if let Some(words) = &self.waits {
+            said(ui, words);
+        }
+    }
+
+    fn colour_groups(&mut self, ui: &Ui, groups: &[(String, Vec<usize>)], faces: &mut Faces<'_>) {
+        for (g, (name, here)) in groups.iter().enumerate() {
             let ticked = here.iter().filter(|n| self.on[**n]).count();
             let mut open = !self.folded.contains(name);
             let words = if name.is_empty() { "Colours" } else { name };
@@ -144,7 +211,7 @@ impl Open {
                 }
             });
             if let Some(on) = all {
-                for n in &here {
+                for n in here {
                     self.on[*n] = on && self.items[*n].off.is_none();
                 }
             }
@@ -155,90 +222,166 @@ impl Open {
                 }
             }
             if open && self.items[here[0]].picture {
-                self.cards(ui, &here, faces);
+                self.cards(ui, here, faces);
             } else if open {
-                self.cells(ui, &here);
+                self.cells(ui, here);
             }
         }
-        if let Some(words) = &self.waits {
-            said(ui, words);
+    }
+
+    fn texture_groups(&mut self, ui: &Ui, groups: &[(String, Vec<usize>)], faces: &mut Faces<'_>) {
+        let [x, y] = ui.cursor_screen_pos();
+        let mut grid = PictureGrid::new(ui.content_region_avail()[0]);
+        for (name, here) in groups {
+            let open = !self.folded.contains(name);
+            let ([left, top], width) = grid.place(here.len(), open);
+            let at = [x + left, y + top];
+            let overhang = space::ICON.min(grid.inset);
+            self.texture_heading(ui, name, here, [at[0] - overhang, at[1]], width + 2.0 * overhang, open);
+            if open {
+                for (cell, &n) in here.iter().enumerate() {
+                    let [dx, dy] = grid.tile(cell);
+                    let tile = [at[0] + dx, at[1] + size::BAND + ROW_GAP + dy];
+                    let end = [tile[0] + grid.cell, tile[1] + PictureGrid::row_height()];
+                    if ui.is_rect_visible_min_max(tile, end) {
+                        self.texture_card(ui, n, tile, grid.cell, faces);
+                    }
+                }
+            }
+        }
+        if !groups.is_empty() {
+            end_at(ui, [x, y + grid.bottom()]);
+        }
+    }
+
+    fn texture_heading(&mut self, ui: &Ui, name: &str, here: &[usize], [x, y]: [f32; 2], width: f32, open: bool) {
+        let end = [x + width, y + size::BAND];
+        let dl = theme::paint();
+        let (top, bottom) = t::wash(t::BAND);
+        dl.add_rect_down([x, y], end, theme::ink(top), theme::ink(bottom));
+        fill(&dl, [x, y], [end[0], y + 1.0], t::BAND_EDGE);
+        let ticked = here.iter().filter(|&&n| self.on[n]).count();
+        let eligible = here.iter().filter(|&&n| self.items[n].off.is_none()).count();
+        let count = format!("{ticked} of {}", here.len());
+        let id = format!("colour-many-group-{name}");
+        let mut all = eligible > 0 && ticked == eligible;
+        ui.set_cursor_screen_pos([x + space::ICON, mid(y, size::BAND, size::button())]);
+        let tip = Tip::new(name, "Ticks or unticks the matching pictures in this group").note(&count);
+        if tick(ui, &format!("{id}-tick"), &tip, &mut all, (eligible == 0).then_some("None of these pictures can be changed")) {
+            for &n in here {
+                self.on[n] = all && self.items[n].off.is_none();
+            }
+        }
+        let left = x + size::CHECK + 2.0 * space::ICON;
+        let room = (end[0] - left - space::ICON).max(0.0);
+        if room == 0.0 {
+            return;
+        }
+        ui.set_cursor_screen_pos([left, y]);
+        let tip = Tip::new(name, if open { "Folds this group" } else { "Opens this group" }).note(&count);
+        let on = touch(ui, &label(name, &id), [room, size::BAND], &tip);
+        let count_w = ui.calc_text_size(&count)[0].ceil();
+        let _bold = crate::ui::kit::words::push_bold(ui);
+        let name_w = ui.calc_text_size(name)[0].ceil();
+        text(ui, &dl, left, y, size::BAND, room, t::TEXT, name);
+        drop(_bold);
+        if name_w + count_w + space::WORD <= room {
+            text(ui, &dl, left + name_w + space::WORD, y, size::BAND, count_w, t::DIM, &count);
+        }
+        on.ring(ui, &dl, false);
+        if (open && (on.clicked || on.key(ui, Key::LeftArrow))) || (!open && (on.clicked || on.key(ui, Key::RightArrow))) {
+            if open {
+                self.folded.push(name.to_owned());
+            } else {
+                self.folded.retain(|folded| folded != name);
+            }
         }
     }
 
     /// `here` in as many columns as there is room for.
     fn cells(&mut self, ui: &Ui, here: &[usize]) {
-        let [x, y] = ui.cursor_screen_pos();
         let room = ui.content_region_avail()[0].max(1.0);
-        let [least, tall] = COLOUR;
-        let across = ((room / least).floor() as usize).max(1);
-        let wide = (room / across as f32).floor();
-        for (i, n) in here.iter().enumerate() {
-            let at = [x + (i % across) as f32 * wide, y + space::icon() + (i / across) as f32 * tall];
-            ui.set_cursor_screen_pos(at);
+        flow(ui, room, [0.0; 2], &vec![COLOUR; here.len()], |i, tile| {
             // Off the screen it takes its room and no more.
-            if ui.is_rect_visible_min_max(at, [at[0] + wide, at[1] + tall]) {
-                self.cell(ui, *n, at, [wide, tall]);
+            let (a, b) = tile.corners();
+            if ui.is_rect_visible_min_max(a, b) {
+                self.cell(ui, here[i], tile);
             }
-        }
-        end_at(ui, [x, y + 2.0 * space::icon() + here.len().div_ceil(across) as f32 * tall]);
+        });
     }
 
-    fn cell(&mut self, ui: &Ui, n: usize, [x, y]: [f32; 2], [w, h]: [f32; 2]) {
+    fn cell(&mut self, ui: &Ui, n: usize, area: Area) {
         let item = self.items[n].clone();
         let dl = theme::paint();
         let (was, now) = (self.was(n), self.to_be(n, &self.last.0));
         if self.picked == Some(n) {
-            fill(&dl, [x, y], [x + w, y + h], t::SELECTED);
+            area.paint(t::SELECTED);
         }
-        ui.set_cursor_screen_pos([x + space::edge(), mid(y, h, size::BUTTON)]);
-        let tip = Tip::new(&item.name, "Whether it changes with the others");
-        tight(ui, || tick(ui, &format!("colour-many-{n}"), &tip, &mut self.on[n], item.off.as_deref()));
-        let left = x + space::edge() + size::CHECK + space::edge();
+        let padded = area.pad(Pad { left: space::EDGE, right: space::FIELD, ..Pad::default() });
+        let mut row = Dock::new(ui, padded);
+        row.gap(space::WORD).left(Len::Is(size::CHECK), |cell| {
+            cell.stick(Stick::Centre, [size::CHECK, size::button()]).draw(ui, |_| {
+                let tip = Tip::new(&item.name, "Whether it changes with the others");
+                tick(ui, &format!("colour-many-{n}"), &tip, &mut self.on[n], item.off.as_deref());
+            });
+        });
         let words = format!("{} to {}. {}", was.words(), now.words(), item.note);
-        let ([a, b], high) = (PAIR, PAIR_H);
-        let top = mid(y, h, high);
-        ui.set_cursor_screen_pos([left, top]);
-        let on = tight(ui, || touch(ui, &format!("##colour-many-was-{n}"), [a, high], &Tip::new("Before", "What it was. Drag it on to a colour to give it that").note(&words)));
-        chip(ui, &on, was);
-        swatches::carry(ui, &on, was);
-        ui.set_cursor_screen_pos([left + a, top]);
-        let does = "What it is to be. Press to pick it alone, or drag it on to a colour";
-        let to = tight(ui, || touch(ui, &format!("##colour-many-now-{n}"), [b, high], &Tip::new("Now", does).note(&words)));
-        chip(ui, &to, now);
-        line(&dl, on.min, to.max, t::FIELD_LINE);
-        swatches::carry(ui, &to, now);
-        let mut alone = to.clicked;
-
-        let name_x = left + a + b + space::edge();
-        let own = self.own[n] != Own::With;
-        let mark_w = if own { size::field() } else { 0.0 };
-        let name_w = (x + w - name_x - mark_w).max(1.0);
-        ui.set_cursor_screen_pos([name_x, y]);
-        let tip = Tip::new(&item.name, item.off.as_deref().unwrap_or("Press twice to pick this colour alone")).note(&words);
-        let on = tight(ui, || touch(ui, &format!("##colour-many-name-{n}"), [name_w, h], &tip));
-        let ink = match (self.picked == Some(n), self.on[n] || own) {
-            (true, _) => t::ON_SELECTED,
-            (_, true) => t::TEXT,
-            _ => t::DIM,
-        };
-        text(ui, &dl, name_x, y, h, name_w, ink, &item.name);
-        on.ring(ui, &dl, self.picked == Some(n));
-        if on.clicked {
-            self.picked = Some(n);
-            tell(Told::Flash(item.key.clone()));
+        let pair = row.cut(Edge::Left, Len::Is(PAIR[0] + PAIR[1]));
+        let pair = pair.stick(Stick::Centre, [pair.width(), PAIR_H]);
+        let cells = pair.columns(&PAIR.map(Len::Is), 0.0);
+        let before = cells[0].draw(ui, |cell| {
+            let tip = Tip::new("Before", "What it was. Drag it on to a colour to give it that").note(&words);
+            let on = touch(ui, &format!("##colour-many-was-{n}"), cell.size(), &tip);
+            chip(ui, &on, was);
+            swatches::carry(ui, &on, was);
+            on
+        });
+        let after = cells[1].draw(ui, |cell| {
+            let does = "What it is to be. Press to pick it alone, or drag it on to a colour";
+            let tip = Tip::new("Now", does).note(&words);
+            let to = touch(ui, &format!("##colour-many-now-{n}"), cell.size(), &tip);
+            chip(ui, &to, now);
+            swatches::carry(ui, &to, now);
+            to
+        });
+        if let (Some(before), Some(after)) = (&before, &after) {
+            line(&dl, before.min, after.max, t::FIELD_LINE);
         }
-        alone |= on.hovered && ui.is_mouse_double_clicked(MouseButton::Left);
-        if own {
-            self.own_mark(ui, n, [x + w - mark_w, mid(y, h, size::field())]);
+        let own = self.own[n] != Own::With;
+        let mark = own.then(|| row.gap(space::FIELD).cut(Edge::Right, Len::Is(size::field())));
+        let name = row.rest().draw(ui, |cell| {
+            let tip = Tip::new(&item.name, item.off.as_deref().unwrap_or("Press twice to pick this colour alone")).note(&words);
+            let on = touch(ui, &format!("##colour-many-name-{n}"), cell.size(), &tip);
+            let ink = match (self.picked == Some(n), self.on[n] || own) {
+                (true, _) => t::ON_SELECTED,
+                (_, true) => t::TEXT,
+                _ => t::DIM,
+            };
+            let [x, y] = on.min;
+            text(ui, &dl, x, y, cell.height(), cell.width(), ink, &item.name);
+            on.ring(ui, &dl, self.picked == Some(n));
+            if on.clicked {
+                self.picked = Some(n);
+                tell(Told::Flash(item.key.clone()));
+            }
+            on
+        });
+        if let Some(mark) = mark {
+            mark.stick(Stick::Centre, [size::field(); 2]).draw(ui, |_| self.own_mark(ui, n));
         }
         if item.off.is_none() {
-            self.alone(ui, n, &item, &to, now, alone);
+            if let Some(chip) = &after {
+                let alone = chip.clicked || name.as_ref().is_some_and(|on| on.hovered && ui.is_mouse_double_clicked(MouseButton::Left));
+                self.alone(ui, n, &item, chip, now, alone);
+            }
             let takes = |c: &Carried| matches!(c.what, Cargo::Colour(_)).then(|| Ok(format!("Give {} this colour", item.name)));
-            if let Some(Carried { what: Cargo::Colour(c), .. }) = drag::land(ui, [x, y], [x + w, y + h], takes) {
+            let (a, b) = area.corners();
+            if let Some(Carried { what: Cargo::Colour(c), .. }) = drag::land(ui, a, b, takes) {
                 self.own[n] = Own::Colour(Colour { alpha: item.colour.alpha, strength: c.strength.min(item.most.max(1.0)), ..c });
             }
         }
-        self.menu(ui, n, &item, now, &[&on, &to]);
+        let parts: Vec<_> = name.iter().chain(after.iter()).collect();
+        self.menu(ui, n, &item, now, &parts);
     }
 
     /// The picker on this one colour, beside the sheet.
@@ -325,5 +468,24 @@ mod tests {
         assert_eq!(o.found(), [0]);
         o.tick_all(false);
         assert_eq!(o.on, [false, true, true], "only those that show");
+    }
+
+    #[test]
+    fn a_texture_filter_limits_search_and_bulk_ticks_to_its_category() {
+        let picture = |name: &str, stuff| Item { name: name.into(), picture: true, stuff, ..Item::default() };
+        open("", vec![
+            picture("Fine rock", Stuff::Rock),
+            picture("Fine ground", Stuff::Ground),
+            picture("Grass", Stuff::Ground),
+        ]);
+        let mut o = OPEN.with(|o| o.borrow_mut().take()).unwrap();
+        o.textures = true;
+        o.typed = "fine".into();
+        let previous = CATEGORY.replace(Some(Stuff::Ground));
+        let visible = o.found();
+        o.tick_all(true);
+        CATEGORY.set(previous);
+        assert_eq!(visible, [1]);
+        assert_eq!(o.on, [false, true, false]);
     }
 }

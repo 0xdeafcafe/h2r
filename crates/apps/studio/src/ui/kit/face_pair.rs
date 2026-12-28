@@ -9,6 +9,9 @@ use crate::theme;
 type Triangle = [[f64; 2]; 3];
 type Positions = [[f32; 3]; 3];
 
+const LIGHTMAP_HEIGHT: f32 = 152.0;
+const GRID_STEP: f32 = 16.0;
+
 /// Keep the sample itself visible between the four strokes.
 pub(crate) fn crosshair(origin: [f32; 2], size: [f32; 2], uv: [f32; 2]) {
     if !uv.iter().all(|v| (0.0..=1.0).contains(v)) { return; }
@@ -55,6 +58,52 @@ pub(crate) fn show(
         ""
     };
 
+    let gap = t::space::ICON.min(size[0] * 0.25);
+    let panel_size = [(size[0] - gap) * 0.5, size[1]];
+    let geometry_tip = tips::Tip::new(
+        "Level geometry",
+        "Blue is the picked face and grey is its neighbour. Gold marks the selected edge.",
+    )
+    .note(geometry_note);
+    panel(ui, "##inspect-face-geometry", panel_size, geometry_tip, [face, next], [edge, None], Panel::Captioned);
+
+    ui.same_line_with_spacing(0.0, gap);
+    lightmap_panel(ui, panel_size, lightmap, other, [edge, joined], Panel::Captioned);
+}
+
+/// Draws the two faces on one 152-point lightmap grid. The caller supplies
+/// the available width after insets and scopes the ID for multiple plots.
+pub(crate) fn show_lightmap(
+    ui: &Ui,
+    width: f32,
+    positions: Positions,
+    neighbour: Option<Positions>,
+    lightmap: [[f32; 2]; 3],
+    other: Option<[[f32; 2]; 3]>,
+    edge: usize,
+) {
+    if !width.is_finite() || width < 4.0 {
+        return;
+    }
+    let edge = (edge < 3).then_some(edge);
+    let joined = neighbour.zip(edge).and_then(|(next, edge)| matching_edge(positions, next, edge));
+    lightmap_panel(ui, [width, LIGHTMAP_HEIGHT], lightmap, other, [edge, joined], Panel::Lightmap);
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Panel {
+    Captioned,
+    Lightmap,
+}
+
+fn lightmap_panel(
+    ui: &Ui,
+    size: [f32; 2],
+    lightmap: [[f32; 2]; 3],
+    other: Option<[[f32; 2]; 3]>,
+    edges: [Option<usize>; 2],
+    style: Panel,
+) {
     let uv = uv_triangle(lightmap);
     let next_uv = other.and_then(uv_triangle);
     let uv_note = if uv.is_none() {
@@ -66,26 +115,15 @@ pub(crate) fn show(
     } else {
         ""
     };
-
-    let gap = t::space::ICON.min(size[0] * 0.25);
-    let panel_size = [(size[0] - gap) * 0.5, size[1]];
-    let geometry_tip = tips::Tip::new(
-        "Level geometry",
-        "Blue is the picked face and grey is its neighbour. Gold marks the selected edge.",
-    )
-    .note(geometry_note);
-    panel(ui, "##inspect-face-geometry", panel_size, geometry_tip, [face, next], [edge, None]);
-
-    ui.same_line_with_spacing(0.0, gap);
     let uv_tip = tips::Tip::new(
         "Lightmap UVs",
         "Both faces use one UV scale. A gap between the gold edges can indicate a lightmap seam.",
     )
     .note(uv_note);
-    panel(ui, "##inspect-face-lightmap-uvs", panel_size, uv_tip, [uv, next_uv], [edge, joined]);
+    panel(ui, "##inspect-face-lightmap-uvs", size, uv_tip, [uv, next_uv], edges, style);
 }
 
-fn panel(ui: &Ui, id: &str, size: [f32; 2], tip: tips::Tip<'_>, faces: [Option<Triangle>; 2], edges: [Option<usize>; 2]) {
+fn panel(ui: &Ui, id: &str, size: [f32; 2], tip: tips::Tip<'_>, faces: [Option<Triangle>; 2], edges: [Option<usize>; 2], style: Panel) {
     let at = touch::aside(ui, || {
         let _off = touch::disabled::off(ui, Some("This view is read-only"));
         touch::touch(ui, id, size, &tip)
@@ -101,20 +139,35 @@ fn panel(ui: &Ui, id: &str, size: [f32; 2], tip: tips::Tip<'_>, faces: [Option<T
     dl.add_rect(min, max, theme::ink(t::LINE)).build();
 
     let pad = t::space::EDGE;
+    let captioned = style == Panel::Captioned;
     let line = words::caption_line(ui);
     let width = (size[0] - 2.0 * pad).max(0.0);
     let caption = |text, y, colour| {
         let fitted = words::fit_caption(ui, text, width);
         words::caption_text(ui, &dl, [min[0] + pad, y], theme::ink(colour), &fitted);
     };
-    caption(tip.name, min[1] + t::space::ICON, t::LABEL);
+    if captioned {
+        caption(tip.name, min[1] + t::space::ICON, t::LABEL);
+    } else {
+        let grid = theme::ink(t::LINE);
+        for axis in 0..2 {
+            for step in 1..(size[axis] / GRID_STEP).ceil() as usize {
+                let mut a = min;
+                let mut b = max;
+                a[axis] += step as f32 * GRID_STEP;
+                b[axis] = a[axis];
+                dl.add_line(a, b, grid).build();
+            }
+        }
+    }
     if !tip.note.is_empty() && size[1] >= 2.0 * (line + t::space::ICON) {
         caption(tip.note, max[1] - line - t::space::ICON, t::DIM);
     }
 
-    // Reserve room for the status even when both faces are present.
-    let lo = [min[0] + pad, min[1] + line + pad];
-    let hi = [max[0] - pad, max[1] - line - pad];
+    let top = if captioned { pad + line } else { pad };
+    let foot = if captioned || !tip.note.is_empty() { pad + line } else { pad };
+    let lo = [min[0] + pad, min[1] + top];
+    let hi = [max[0] - pad, max[1] - foot];
     let [face, next] = fit(faces, lo, hi);
     for (points, fill, outline) in [
         (next, theme::faded(t::LABEL, 0.08), t::LABEL),

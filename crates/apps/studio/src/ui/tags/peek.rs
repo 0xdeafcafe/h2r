@@ -2,7 +2,6 @@
 //! hover card"): what a row of a list or a reference offers, where the card
 //! stands beside it and what it says of the tag. The picture or the sound
 //! under the words is `ui::tags::preview`'s.
-use crate::ui::kit::words;
 use std::cell::RefCell;
 
 use dear_imgui_rs::{ItemHoveredFlags, Key, MouseButton, Ui};
@@ -10,9 +9,11 @@ use tags::repo::TagKey;
 
 use crate::app::{App, frame, graph::Address, tag_api};
 use crate::theme;
+use crate::ui::kit::layout::column_wide;
+use crate::ui::kit::{tokens::{self as t, size, space}, words};
 
 /// The card's content width.
-pub(super) const CARD_W: f32 = 320.0;
+pub(super) const CARD_W: f32 = size::RIGHT.0;
 
 #[derive(Clone)]
 pub(super) struct Offer {
@@ -54,7 +55,8 @@ pub(crate) fn offer_keyboard(ui: &Ui, key: &TagKey, note: &str) {
 /// Where the card stands: right of the row, else left of it, else inside the
 /// screen's left edge; raised as far as it must be to end on screen.
 pub(super) fn card_pos(min: [f32; 2], max: [f32; 2], card: [f32; 2], origin: [f32; 2], screen: [f32; 2]) -> [f32; 2] {
-    const GAP: f32 = 12.0;
+    // Viewport placement for a floating window, outside the page's containers.
+    const GAP: f32 = space::EDGE + space::ICON;
     let right = origin[0] + screen[0];
     let x = if max[0] + GAP + card[0] <= right {
         max[0] + GAP
@@ -102,18 +104,19 @@ pub(super) fn offered(ui: &Ui, app: &mut App) -> (Option<Offer>, bool) {
 /// The card's words, in the tooltip being drawn.
 pub(super) fn words(ui: &Ui, app: &App, offer: &Offer) {
     let [leaf, kind_line, path, place] = identity(app, &offer.key);
-    let (glyph, colour) = theme::type_glyph::tag(offer.key.group);
-    crate::ui::kit::icon::lead(ui, (glyph, colour));
-    words::body(ui, leaf);
-    words::muted(ui, kind_line);
-    {
-        let _wrap = ui.push_text_wrap_pos(ui.cursor_pos()[0] + CARD_W);
-        words::wrapped(ui, path);
-        words::muted(ui, place);
+    column_wide(ui, CARD_W, |column| {
+        column.gap(space::GROUP);
+        column.put(|_| {
+            crate::ui::kit::icon::lead(ui, theme::type_glyph::tag(offer.key.group));
+            words::body(ui, leaf);
+        });
+        column.put(|_| words::muted(ui, kind_line));
+        column.put(|width| words::paragraph(ui, &path, t::TEXT, width));
+        column.put(|width| words::paragraph(ui, &place, t::DIM, width));
         if !offer.note.is_empty() {
-            words::muted(ui, &offer.note);
+            column.put(|width| words::paragraph(ui, &offer.note, t::DIM, width));
         }
-    }
+    });
 }
 
 pub(super) fn key_text(key: &TagKey) -> String {

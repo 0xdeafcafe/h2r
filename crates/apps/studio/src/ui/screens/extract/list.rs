@@ -11,19 +11,23 @@ use crate::ui::kit::feedback;
 use crate::ui::kit::field::{Combo, search, seeking};
 use crate::ui::kit::form::band;
 use crate::ui::kit::icon::Icon;
+use crate::ui::kit::layout::{Area, Dock};
 use crate::ui::kit::menu::{self, MenuRow};
 use crate::ui::kit::row::{Row, Rows};
 use crate::ui::kit::selection::{self, Drag, Sweep};
 use crate::ui::kit::tips::{Bound, Tip};
 use crate::ui::kit::tokens::size;
-use crate::ui::kit::touch::tight;
 use crate::ui::kit::{bar, focus, keys, words};
 use crate::ui::screens::changes::parts::Sight;
 use crate::ui::screens::parts::leaf;
 use crate::ui::shell::Cx;
 
-const KIND_W: f32 = 112.0;
+const KIND_W: f32 = size::DIALOG_LABEL;
 const FIND: &str = "Find tags";
+
+fn kind_name(kind: Kind) -> &'static str {
+    if kind == Kind::Bitmap { "Pictures" } else { kind.label() }
+}
 
 pub(super) fn icon(kind: Kind) -> Icon {
     match kind {
@@ -190,73 +194,47 @@ impl List {
 
     pub(super) fn draw(&mut self, cx: &mut Cx<'_, '_>, find: bool, view: super::View) {
         let ui = cx.ui;
-        let [w, h] = cx.room;
-        let [_, top] = ui.cursor_screen_pos();
-        bar::pane_bar(ui, "extract-filters", w, KIND_W, |end, room| match end {
-            bar::End::Left => {
-                bar::centred(ui, size::SEARCH, || {
-                    let tip = Tip::new(FIND, "Searches tag and folder names").key(Bound::Own("F"));
-                    let room = (room - bar::NEXT).max(1.0);
-                    let mut draw = || {
-                        search(ui, "extract-find", tip, FIND, &mut cx.app.extract.query, room);
-                    };
-                    if find {
-                        seeking(draw);
-                    } else {
-                        draw();
-                    }
-                });
-            }
-            bar::End::Right => {
-                let words: Vec<&str> = std::iter::once("Every kind").chain(Kind::ALL.map(Kind::label)).collect();
-                let kinds = &mut cx.app.extract.kinds;
-                let on = match kinds.as_slice() {
-                    [] => 0,
-                    [k] => *k as usize + 1,
-                    _ => words.len(),
-                };
-                let shown = words.get(on).copied().unwrap_or("Selected kinds");
-                let tip = Tip::new("Kind", "Choose a kind, or cycle through the kinds with K").key(Bound::Own("K"));
-                if let Some(n) = Combo::new("extract-kind", tip, shown, KIND_W).bar().choose(ui, &words, on) {
-                    *kinds = n.checked_sub(1).map(|n| Kind::ALL[n]).into_iter().collect();
-                }
-            }
-        });
+        let mut pane = Dock::new(ui, Area::here(ui, cx.room));
+        pane.top(size::PANE_TOOLS, |area| filters(cx, area.width(), find));
         self.filter(cx.app, false);
         let picked: HashSet<_> = cx.app.extract.picked.iter().copied().collect();
         if !picked.is_empty() && self.shown.len() < self.all.len() {
             let hidden = picked.len().saturating_sub(self.shown.iter().filter(|item| picked.contains(&item.tag)).count());
             if hidden > 0 {
-                tight(ui, || words::readout(ui, &format!("{hidden} picked outside this filter"), None));
+                pane.top(size::row(), |_| words::readout(ui, &format!("{hidden} picked outside this filter"), None));
             }
         }
-        let room = [w, (h - (ui.cursor_screen_pos()[1] - top)).max(1.0)];
-        if self.all.is_empty() {
-            // Picked already gives the reason and the Choose a level action.
-            if view == super::View::Written {
-                let hint = "Choose a level in Picked to see its tags.";
-                feedback::empty(ui, "extract-empty", Icon::Package, "No tags to list", hint, None, room);
+        pane.fill(|area| {
+            if self.all.is_empty() {
+                // Picked already gives the reason and the Choose a level action.
+                if view == super::View::Written {
+                    let hint = "Choose a level in Picked to see its tags.";
+                    feedback::empty(ui, "extract-empty", Icon::Package, "No tags to list", hint, None, area.size());
+                }
+            } else if self.shown.is_empty() {
+                let act = Some(("Clear filters", "Empties the search and lists every kind"));
+                let hint = "Try a different name or kind";
+                if feedback::empty(ui, "extract-none", Icon::Search, "No matching tags", hint, act, area.size()) {
+                    cx.app.extract.query.clear();
+                    cx.app.extract.kinds.clear();
+                    self.filter(cx.app, false);
+                }
+            } else {
+                self.entries(cx, area, &picked);
             }
-            return;
-        }
-        if self.shown.is_empty() {
-            let act = Some(("Clear filters", "Empties the search and lists every kind"));
-            let hint = "Try a different name or kind";
-            if feedback::empty(ui, "extract-none", Icon::Search, "No matching tags", hint, act, room) {
-                cx.app.extract.query.clear();
-                cx.app.extract.kinds.clear();
-                self.filter(cx.app, false);
-            }
-            return;
-        }
+        });
+    }
+
+    fn entries(&mut self, cx: &mut Cx<'_, '_>, area: Area, picked: &HashSet<TagId>) {
+        let ui = cx.ui;
         let mut take = None;
         let mut boxed = None;
         let mut focused_tag = None;
         let focus_on = self.focus.take();
         let row_h = size::row();
-        Rows::default().scroll(ui, "##extract-tags", room, || {
+        Rows::default().scroll(ui, "##extract-tags", area.size(), || {
             let sight = Sight::of(ui);
-            let origin = ui.cursor_screen_pos();
+            let origin = Area::here(ui, area.size()).corners().0;
             let view = selection::window(ui);
             let sweep = selection::sweep(ui, &mut self.sweep, origin, view);
             let square = match &sweep {
@@ -274,7 +252,7 @@ impl List {
                 }
                 let note = format!("{checked} of {count} picked");
                 let mut open = !self.folded.contains(&kind);
-                if band(ui, &format!("extract-kind-{}", kind.id()), kind.label(), &note, &mut open) {
+                if band(ui, &format!("extract-kind-{}", kind.id()), kind_name(kind), &note, &mut open) {
                     match open {
                         true => self.folded.retain(|k| *k != kind),
                         false => self.folded.push(kind),
@@ -284,8 +262,9 @@ impl List {
                     continue;
                 }
                 for item in of {
-                    let [x, y] = ui.cursor_screen_pos();
-                    let rect = [[x, y], [view[1][0], y + row_h]];
+                    let bounds = Area::here(ui, [ui.content_region_avail()[0], row_h]);
+                    let (min, max) = bounds.corners();
+                    let rect = [min, max];
                     if sweep.is_none() && self.sweep.is_none() && selection::pressed(ui, rect) {
                         let [mx, my] = ui.io().mouse_pos();
                         let before = cx.app.extract.picked.iter().copied().collect();
@@ -314,7 +293,7 @@ impl List {
                         .note(group.unwrap_or(item.group.as_str()))
                         .selected(checked, cx.focused)
                         .does(&does)
-                        .show(ui);
+                        .show_width(ui, bounds.width());
                     let has_focus = cx.focused && focus::owns(ui, hit.at.id);
                     if has_focus {
                         focused_tag = Some(item.tag);
@@ -325,28 +304,7 @@ impl List {
                         take = Some(if ui.io().key_shift() { Pick::To(item.tag) } else { Pick::One(item.tag) });
                     }
                     if let Some(_menu) = menu::context(ui, &id, &hit.at) {
-                        let words = if checked { "Clear pick" } else { "Pick" };
-                        let does = "Changes the selection for this tag";
-                        if MenuRow::new("extract-one", words).does(does).icon(Icon::Done).show(ui) {
-                            take = Some(Pick::One(item.tag));
-                        }
-                        let kinds = kind.label().to_lowercase();
-                        let words = format!("Pick these {kinds}");
-                        let does = "Picks every one of the kind that the list shows";
-                        if MenuRow::new("extract-these", &words).does(does).icon(icon(kind)).show(ui) {
-                            take = Some(Pick::Kind(kind));
-                        }
-                        let words = format!("Clear these {kinds}");
-                        let does = "Clears the visible picks of this kind";
-                        if MenuRow::new("extract-drop", &words).does(does).icon(Icon::Remove).show(ui) {
-                            take = Some(Pick::Drop(kind));
-                        }
-                        menu::rule(ui);
-                        let does = "Copies its group and its path";
-                        if MenuRow::new("extract-copy", "Copy its path").does(does).icon(Icon::Copy).show(ui) {
-                            crate::ui::console::copy_text(ui, &item.id);
-                            crate::ui::toast::push("Copied");
-                        }
+                        take = row_menu(ui, item, kind, checked).or(take.take());
                     }
                 }
             }
@@ -366,7 +324,7 @@ impl List {
         } else if self.sweep.is_none() && let Some(tag) = focused_tag {
             let listed = self.listed();
             let at = listed.iter().position(|&id| id == tag);
-            let page = (room[1] / row_h) as usize;
+            let page = (area.height() / row_h) as usize;
             if let Some(to) = crate::ui::interact::list_step(ui, at, listed.len(), page).filter(|&n| Some(n) != at) {
                 self.focus = Some(listed[to]);
                 keys::take();
@@ -374,6 +332,66 @@ impl List {
             }
         }
     }
+}
+
+fn filters(cx: &mut Cx<'_, '_>, width: f32, find: bool) {
+    let ui = cx.ui;
+    bar::pane_bar(ui, "extract-filters", width, KIND_W, |end, room| match end {
+        bar::End::Left => {
+            bar::centred(ui, size::SEARCH, || {
+                let tip = Tip::new(FIND, "Searches tag and folder names").key(Bound::Own("F"));
+                let mut draw = || {
+                    search(ui, "extract-find", tip, FIND, &mut cx.app.extract.query, room.max(1.0));
+                };
+                if find {
+                    seeking(draw);
+                } else {
+                    draw();
+                }
+            });
+        }
+        bar::End::Right => {
+            let words: Vec<&str> = std::iter::once("Every kind").chain(Kind::ALL.map(kind_name)).collect();
+            let kinds = &mut cx.app.extract.kinds;
+            let on = match kinds.as_slice() {
+                [] => 0,
+                [k] => *k as usize + 1,
+                _ => words.len(),
+            };
+            let shown = words.get(on).copied().unwrap_or("Selected kinds");
+            let tip = Tip::new("Kind", "Choose a kind, or cycle through the kinds with K").key(Bound::Own("K"));
+            if let Some(n) = Combo::new("extract-kind", tip, shown, KIND_W).bar().choose(ui, &words, on) {
+                *kinds = n.checked_sub(1).map(|n| Kind::ALL[n]).into_iter().collect();
+            }
+        }
+    });
+}
+
+fn row_menu(ui: &dear_imgui_rs::Ui, item: &Item, kind: Kind, checked: bool) -> Option<Pick> {
+    let mut picked = None;
+    let words = if checked { "Clear pick" } else { "Pick" };
+    let does = "Changes the selection for this tag";
+    if MenuRow::new("extract-one", words).does(does).icon(Icon::Done).show(ui) {
+        picked = Some(Pick::One(item.tag));
+    }
+    let kinds = kind_name(kind).to_lowercase();
+    let words = format!("Pick these {kinds}");
+    let does = "Picks every one of the kind that the list shows";
+    if MenuRow::new("extract-these", &words).does(does).icon(icon(kind)).show(ui) {
+        picked = Some(Pick::Kind(kind));
+    }
+    let words = format!("Clear these {kinds}");
+    let does = "Clears the visible picks of this kind";
+    if MenuRow::new("extract-drop", &words).does(does).icon(Icon::Remove).show(ui) {
+        picked = Some(Pick::Drop(kind));
+    }
+    menu::rule(ui);
+    let does = "Copies its group and its path";
+    if MenuRow::new("extract-copy", "Copy its path").does(does).icon(Icon::Copy).show(ui) {
+        crate::ui::console::copy_text(ui, &item.id);
+        crate::ui::toast::push("Copied");
+    }
+    picked
 }
 
 /// Picks `tags` with those that are picked, each once.

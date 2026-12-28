@@ -10,7 +10,7 @@ use super::names::{self, Names, concerns, member_parts, severity_icon};
 use super::sheet::{Sheet, Typed};
 use crate::app::EncounterAction as Do;
 use crate::app::encounters::{Fill, FillSource, Placing, fresh_name, removal_off};
-use crate::ui::kit::button::{Button, Tone, Tool};
+use crate::ui::kit::button::{Button, Tool};
 use crate::ui::kit::field::{Combo, Number};
 use crate::ui::kit::form::{self, Property};
 use crate::ui::kit::icon::Icon;
@@ -19,8 +19,9 @@ use crate::ui::kit::rename::Draft;
 use crate::ui::kit::row::Row;
 use crate::ui::kit::tips::{Bound, Tip};
 use crate::ui::kit::tokens::{self as t, size, space};
-use crate::ui::kit::touch::{end_at, scroll};
+use crate::ui::kit::layout::Area;
 use crate::ui::kit::words;
+use crate::ui::screens::parts::button;
 use crate::ui::screens::world::parts::lines;
 use crate::viewport::encounters::area_of;
 
@@ -72,9 +73,9 @@ impl Form {
     }
 
     /// Its rows. The caller has said why there are none.
-    pub(super) fn show(&mut self, about: &mut About<'_>, target: Target, room: [f32; 2]) {
+    pub(super) fn show(&mut self, about: &mut About<'_>, target: Target, area: Area) {
         let ui = about.ui;
-        scroll(ui, "##squad-form", room, || {
+        area.scroll(ui, "##squad-form", |col| col.put(|_| {
             // What is picked in a thing keeps the thing over it.
             let (whole, part) = match target {
                 Target::Start(s, _) => (Target::Squad(s), Some(target)),
@@ -104,20 +105,21 @@ impl Form {
                 self.fields(about, target, |f| more(target, f));
             }
             self.problems(about, target);
-        });
+        }));
     }
 
     fn arrivals(&mut self, about: &mut About<'_>, s: usize) {
         let Some(q) = about.state.now.squads.get(s) else { return };
         let calls = super::callers(about.events);
         let Some(rows) = calls.get(&q.name().to_ascii_lowercase()) else { return };
-        if !self.band(about.ui, "squad-arrivals", "When they come", &rows.len().to_string()) {
+        let note = if rows.len() == 1 { String::new() } else { rows.len().to_string() };
+        if !self.band(about.ui, "squad-arrivals", "When they come", &note) {
             return;
         }
         for &(i, row) in rows {
             let e = &about.events.list.events[i];
             let detail = crate::app::events::words::action(&e.actions[row]);
-            if super::super::events::link(about.ui, &format!("squad-event-{i}-{row}"), e, &detail) {
+            if super::super::events::summary::link(about.ui, &format!("squad-event-{i}-{row}"), e, &detail, rows.len() == 1) {
                 *about.follow = Some((i, row));
             }
         }
@@ -180,7 +182,16 @@ impl Form {
         {
             self.named_fields(about, target, MEMBER);
         }
-        if self.band(ui, "squad-does", "Orders", "") {
+        let assigned = usize::try_from(order).ok().filter(|&i| i < about.state.now.orders.len());
+        let open = self.band_with(ui, "squad-does", "Orders", "", size::TOOL, || {
+            if let Some(o) = assigned
+                && Tool::new("#squad-edit-order", Icon::Open, "Edit order", "Opens the order editor with both area lists")
+                    .key(Bound::Focused("Return")).show(ui)
+            {
+                about.acts.push(Do::Select(Some(Target::Order(o))));
+            }
+        });
+        if open {
             self.named_fields(about, whole, ORDERS);
             self.squad_order(about, order);
         }
@@ -197,23 +208,19 @@ impl Form {
         let Ok(o) = usize::try_from(index) else { return };
         let Some(order) = about.state.now.orders.get(o) else { return };
         order_sharing(ui, &about.state.now, o);
-        let edit = Button::new("squad-edit-order", "Edit order", "Opens the order editor with both area lists")
-            .tone(Tone::Link)
-            .icon(Icon::Link)
-            .key(Bound::Focused("Return"));
-        if wide(ui, &edit) {
-            about.acts.push(Do::Select(Some(Target::Order(o))));
-        }
         for (id, label, set) in [
             ("squad-order-primary", "Hold", AreaSet::Primary),
             ("squad-order-secondary", "Fall back to", AreaSet::Secondary),
         ] {
             let refs = order.set(set);
-            if !self.band(ui, id, label, &refs.len().to_string()) {
+            if refs.len() <= 1 {
+                if let Some(target) = area_link(ui, about.state, o, refs.first(), id, label) {
+                    about.acts.push(Do::Select(Some(target)));
+                }
                 continue;
             }
-            if refs.is_empty() {
-                words::note(ui, "No areas assigned.", None);
+            if !self.band(ui, id, label, &refs.len().to_string()) {
+                continue;
             }
             for (n, r) in refs.iter().enumerate() {
                 let area = names::area(about.state, r.zone, r.area);
@@ -295,7 +302,7 @@ impl Form {
             rows(about, &parts, None, &mut self.row_name);
         }
         let does = "Gives each firing point of the zone the piece of walkable ground it stands on";
-        if wide(ui, &Button::new("squad-bind", "Bind to the walkable ground", does).icon(Icon::Link)) {
+        if button(ui, Button::new("squad-bind", "Bind to the walkable ground", does).icon(Icon::Link)) {
             about.acts.push(Do::Bind { zone: Some(z) });
         }
     }
@@ -551,16 +558,39 @@ fn fill(about: &mut About<'_>, zone: usize, area: usize) {
         }
     });
     let does = "Adds the points round the area, as one step to undo";
-    if wide(ui, &Button::new("squad-fill-go", "Fill", does).icon(Icon::Target).off(about.full)) {
+    if button(ui, Button::new("squad-fill-go", "Fill", does).icon(Icon::Target).off(about.full)) {
         about.acts.push(Do::Fill { zone, area });
     }
 }
 
-/// A button on a line of the pane.
-fn wide(ui: &Ui, button: &Button<'_>) -> bool {
-    let [x, y] = ui.cursor_screen_pos();
-    ui.set_cursor_screen_pos([x + space::EDGE, y + space::ICON]);
-    let hit = button.show(ui);
-    end_at(ui, [x, y + size::BUTTON + 2.0 * space::ICON]);
-    hit
+/// One linked area fits in a property. A longer set keeps its fold and rows.
+fn area_link(ui: &Ui, state: &EncounterState, order: usize, first: Option<&enc::AreaRef>, id: &str, label: &str) -> Option<Target> {
+    let area = first.and_then(|r| names::area(state, r.zone, r.area));
+    let text = match area.as_deref() {
+        Some("") => "Unnamed area",
+        Some(name) => name,
+        None if first.is_some() => "Missing area",
+        None => "No areas assigned",
+    };
+    let mut picked = None;
+    let tip = Tip::new(label, "Open the area or edit the order's areas");
+    Property { id, tip, fixed: true, ..Property::default() }.show(ui, |w, _| {
+        Combo::new(id, tip, text, w).icon(Icon::Marquee).list(ui, || {
+            if let Some(r) = first {
+                let row_id = format!("{id}-0");
+                let row = MenuRow::new(&row_id, text)
+                    .does("Opens the area and its firing points")
+                    .off(area.is_none().then_some("This area is missing from the level"));
+                if row.show(ui)
+                    && let (Ok(zone), Ok(area)) = (usize::try_from(r.zone), usize::try_from(r.area))
+                {
+                    picked = Some(Target::Area(zone, area));
+                }
+            }
+            if MenuRow::new("order-edit-areas", "Edit order").does("Opens the order editor with both area lists").show(ui) {
+                picked = Some(Target::Order(order));
+            }
+        });
+    });
+    picked
 }

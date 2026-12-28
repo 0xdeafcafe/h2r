@@ -480,17 +480,17 @@ fn the_properties_panel_draws_every_kind_with_one_set_of_controls() {
     let kinds: [(BlockKind, &str, &[&str]); 5] = [
         (NetgameFlags, "flag", &["placed-position-0", "placed-facing", "placed-type", "placed-team", "placed-identifier", "placed-group", "placed-free"]),
         (StartingLocations, "spawn", &["placed-position-0", "placed-facing", "placed-team"]),
-        (Weapons, "weapon", &["placed-position-0", "placed-rotation-0", "placed-palette-index", "placed-scale"]),
+        (Weapons, "weapon", &["placed-position-0", "placed-rotation-2", "placed-palette-index", "placed-scale"]),
         (Scenery, "scenery", &["placed-position-0", "placed-rotation-0", "placed-palette-index"]),
-        (NetgameEquipment, "item", &["placed-position-0", "placed-orientation-0", "placed-item"]),
+        (NetgameEquipment, "item", &["placed-position-0", "placed-orientation-2", "placed-item", "placed-type", "placed-ground", "placed-respawn-mode"]),
     ];
     for (kind, name, rows) in kinds {
         app.dispatch(Action::Select(Some((kind, 0))));
         shot(&mut h, &mut app, &dir, &format!("11-properties-{name}"));
-        for id in ["placed-go", "placed-delete", "placed-previous"] {
+        for id in ["placed-tools", "properties-copy", "properties-paste", "properties-lock", "properties-text", "placed-search"] {
             assert!(has(&h, id), "{name}: the header draws {id}");
         }
-        for id in rows.iter().copied().chain(["placed-drop", "placed-face"]) {
+        for id in rows.iter().copied() {
             assert!(has(&h, id), "{name}: no {id} among {:?}", h.scene.items.iter().map(|i| &i.label).collect::<Vec<_>>());
         }
     }
@@ -499,7 +499,7 @@ fn the_properties_panel_draws_every_kind_with_one_set_of_controls() {
     // previous or next of one kind.
     app.dispatch(Action::SelectMany(vec![(Weapons, 0), (Weapons, 1)]));
     shot(&mut h, &mut app, &dir, "11-properties-two-weapons");
-    assert!(has(&h, "placed-position-0") && has(&h, "placed-go"));
+    assert!(has(&h, "placed-position-0") && has(&h, "placed-tools"));
     assert!(!has(&h, "placed-previous"), "a multi-selection has no previous");
 
     // A moved flag: its reset mark puts the map's value back, one click.
@@ -1850,10 +1850,7 @@ fn what_comes_does_not_move_what_is_read() {
     it.says(&[init("s"), text("m1", &long(40))]);
     assert!(!it.has("###assistant-newest"), "it is at the end");
     it.shot("05-long-at-the-end-900");
-    let over = it.h.scene.items.iter().find(|i| i.label.contains("assistant-say")).expect("the box").label.clone();
-    it.step(Step::Hover(over));
-    let [x, y] = it.h.ctx.io_mut().mouse_pos();
-    it.h.ctx.io_mut().add_mouse_pos_event([x, y - 250.0]);
+    it.step(Step::Move("win:##assistant-said".into()));
     it.step(Step::Wheel(6.0));
     it.frames(20);
     assert!(it.has("###assistant-newest"), "the owner went up");

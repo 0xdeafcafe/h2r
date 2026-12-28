@@ -786,8 +786,8 @@ pub const METHODS: &[MethodDef] = &[
     def(
         m::PROBLEMS_LIST,
         "The Problems panel's list, read again: every source or one. `check` is check.run's models and sounds, `ui` is ui.check, `hud` is hud.check and the HUD kit's, `package` is the manifest checks over the packages under <data>/packages/, `build` is what the game's package set refuses to load and background job diagnostics (area jobs); the open script's diagnostics are `check` rows of area `scripts`, with their `line` and `col`. `asset` (an asset id) keeps the rows about that asset, as the count on the header's Check is. For a package item it refreshes package checks and open-script diagnostics. Worst first; each row names what opens it (`asset`: a tag, a package or an item; `field`; or the `tool` that holds a screen or a HUD). A check that cannot run is under `skipped`",
-        r#"{"source?":"check|ui|hud|package|build|ground|xbox","asset?":"string"}"#,
-        r#"{"problems":"[{source,area,code,severity,message,target,path?,asset?,field?,tool?,line?,col?}]","counts":"{error,warning,note,total,by_source:{source:integer}}","ran":"[{source,check,findings}]","skipped":"[{source,check,why}]"}"#,
+        r#"{"source?":"check|ui|hud|package|build|ground|xbox","asset?":"string","select?":"string (code prefix of a finding to select in the pane)"}"#,
+        r#"{"problems":"[{source,area,code,severity,message,target,path?,asset?,field?,tool?,line?,col?}]","counts":"{error,warning,note,total,by_source:{source:integer}}","ran":"[{source,check,findings}]","skipped":"[{source,check,why}]","selected?":"object (with select, unavailable with asset)"}"#,
         r#"{"source":"package"}"#,
     ),
     def(
@@ -1038,7 +1038,7 @@ pub const METHODS: &[MethodDef] = &[
     def(
         m::SHELL_CAPTURE,
         "Draw the shell as it is for the open state, at `size` points (default 1440 x 900) and `scale` (1, 1.5 or 2), over `frames` settling frames, write the picture (a PNG, by default under studio/shell in the cache directory; refused inside a Git checkout) and check its geometry: `findings` lists each widget that overlaps another, is cut by its window's or the screen's edge, or lies where nothing scrolls it into view. `windows` are the panels drawn. In serve mode a current sketch is enough by default, and `settle` waits for the whole picture. In serve mode, `menu` opens a menu of the menu row in this capture only, by its title in any case. Use components to draw the native control catalogue in either density instead of the shell. In the window the picture is the window's own next frame (covered or not), at the window's size: `size`, `scale` and `frames` are not used there, and the answer is `{path, size, source: \"window\", scope, tool}` with no findings; In a serve capture `panels` lists each docked panel the frame drew with its `rect` and `width`, `items` every labelled widget with its `label`, `window` and `rect` (`items: false` leaves them out), and `body` the body drawn (as shell.tabs). the call waits for the frame (15 s at most). NO_GPU with no renderer",
-        r#"{"theme?":"dark|light|system (serve only, for this picture)","size?":"[w, h]","scale?":"1|1.5|2","frames?":"integer","settle?":"boolean (serve only, default false)","settle_timeout_ms?":"1..120000 (serve only; draw until the shell is ready or the wait expires)","out?":"string (a path outside Git)","menu?":"file|edit|view|level|tag|game|animate|tools|window|help","components?":"comfortable|compact","items?":"boolean (default true)","paint?":"boolean (serve only, default false)","pose?":"{focus?,scroll?:{target,window?,align?},folds?:[{target,window?,open}],lights?} (isolated serve only)"}"#,
+        r#"{"theme?":"dark|light|system (serve only, for this picture)","size?":"[w, h]","scale?":"1|1.5|2","frames?":"integer","settle?":"boolean (serve only, default false)","settle_timeout_ms?":"1..120000 (serve only; draw until the shell is ready or the wait expires)","out?":"string (a path outside Git)","menu?":"file|edit|view|level|tag|game|animate|tools|window|help","components?":"comfortable|compact","items?":"boolean (default true)","paint?":"boolean (serve only, default false)","pose?":"{focus?,scroll?:{target,window?,align?},folds?:[{target,window?,open}],lights?,options?,pick?,weapon?,colour?,shortcut?} (isolated serve only)"}"#,
         r#"{"path":"string","size":"[w, h]","scale":"number","scope":"string","tool":"string","body":"string|null","windows":"[{name,rect,docked,transient}]","panels":"[{id,rect,width}]","panes":"[{id,place,rect}]","items":"[{label,window,rect}]","widgets":"integer","findings":"[{kind,window,item,other,rect}]","settled?":"boolean (with settle_timeout_ms)","settle_ms?":"integer","pending?":"[string]","errors?":"[string]","paint?":"{size,text,boxes,structures} (with paint: true)","state?":"visible document and pane state (with paint or pose)","pose?":"{problems:[string]} (with pose)"}"#,
         r#"{"size":[1024,700],"scale":2,"out":"$OUT/shell.png"}"#,
     ),
@@ -1827,6 +1827,16 @@ impl Api {
         for provider in extra {
             table.to_mut().extend(provider.methods());
         }
+        if self.isolated_serve() {
+            table.to_mut().extend([
+                tour_state::example::METHOD,
+                tour_state::geometry::METHOD,
+                tour_state::console::METHOD,
+                tour_state::playlists::METHOD,
+                problems::TOUR_START,
+                sandbox_design::TOUR_HUD_COMPARE,
+            ]);
+        }
         table
     }
 
@@ -1858,6 +1868,9 @@ impl Api {
 
     fn call_now(&mut self, app: &mut App, method: &str, params: Value) -> Reply {
         let _scope = mem_watch::scope("agent.request");
+        if self.window && method == tour_state::METHOD {
+            return Err(err(code::REFUSED, "Tour stand-ins require isolated headless Studio"));
+        }
         let methods = self.method_table();
         let Some(d) = methods.get(method) else {
             return Err(err(
@@ -1897,6 +1910,24 @@ impl Api {
             tools::check_window(app)?;
         }
         check_params(d, &params)?;
+        if method == tour_state::example::METHOD.name {
+            return tour_state::example::call(self, app, params);
+        }
+        if method == tour_state::geometry::METHOD.name {
+            return tour_state::geometry::open(self, app, params);
+        }
+        if method == tour_state::console::METHOD.name && self.isolated_serve() {
+            return tour_state::console::set(app, &P(&params));
+        }
+        if method == tour_state::playlists::METHOD.name && self.isolated_serve() {
+            return tour_state::playlists::set(self, app, &P(&params));
+        }
+        if method == problems::TOUR_START.name && self.isolated_serve() {
+            return problems::tour_start(self, app, &P(&params));
+        }
+        if method == sandbox_design::TOUR_HUD_COMPARE.name && self.isolated_serve() {
+            return sandbox_design::tour_hud_compare(app, &P(&params));
+        }
         // In Forge mode a call that edits the scenario is refused as the
         // window's action is (`app::forge_mode`).
         if app.forge_mode_on()

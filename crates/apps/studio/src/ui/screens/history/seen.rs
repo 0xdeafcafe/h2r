@@ -11,30 +11,30 @@ use dear_imgui_rs::Ui;
 use super::upload;
 use crate::app::frame::plural;
 use crate::app::past::{Art, Drawing, Page, Sides, Thing, Wave, Way};
-use crate::theme;
 use crate::ui::kit::bar;
 use crate::ui::kit::button::{Button, Tone, Tool};
 use crate::ui::kit::compare::text::{Pair, lines};
 use crate::ui::kit::compare::waves::{Lane, WaveHit, waves};
 use crate::ui::kit::compare::{self, Compare, Ghost, Sight};
 use crate::ui::kit::delta::{DELTA, Delta};
+use crate::ui::kit::form;
 use crate::ui::kit::icon::Icon;
+use crate::ui::kit::layout::{self, Area, Dock, Len};
 use crate::ui::kit::tabs;
 use crate::ui::kit::tips::{Bound, Tip};
-use crate::ui::kit::tokens::{self as t, size, space};
-use crate::ui::kit::touch::{end_at, mid, scroll, text};
+use crate::ui::kit::tokens::{size, space};
 use crate::ui::map_list::MapListUi;
 use crate::ui::shell::Cx;
 
 /// The least a picture is given, and the most its values are.
-pub(super) const PICTURE: f32 = 180.0;
+pub(super) const PICTURE: f32 = size::SCREEN_STRIP[0];
 const VALUES: usize = 4;
 /// From this width on values stand in two columns.
-const TWO: f32 = 860.0;
+const TWO: f32 = size::FORM_W + size::FORM_W;
 /// Between the two columns.
-const GAP: f32 = 24.0;
+const GAP: f32 = space::EDGE;
 /// How far a key moves the line, as a share of the picture.
-const NUDGE: f32 = 0.02;
+const NUDGE_STEPS: u8 = 50;
 
 const WAYS: [(&str, &str); 3] = [
     ("Line", "One over the other, with a line to drag"),
@@ -58,12 +58,14 @@ pub(in crate::ui::screens) struct Seen {
     open: BTreeSet<usize>,
     /// Every value is listed.
     all: bool,
+    /// The values band is folded.
+    values_shut: bool,
 }
 
 impl Seen {
     /// The line between before and after, moved by a key.
     pub(in crate::ui::screens) fn nudge(&mut self, by: f32) {
-        self.sight.line = (self.sight.line + by * NUDGE).clamp(0.0, 1.0);
+        self.sight.line = (self.sight.line + by / f32::from(NUDGE_STEPS)).clamp(0.0, 1.0);
     }
 
     /// The ways to look at `thing`, at the left of a bar.
@@ -176,68 +178,82 @@ impl Seen {
         if thing.values.is_empty() || !has_picture(thing) {
             return 0.0;
         }
+        if self.values_shut {
+            return size::BAND + space::GROUP;
+        }
         let rows = thing.values.len().div_ceil(columns(wide));
         let rows = if self.all { rows } else { rows.min(VALUES) };
-        let want = space::EDGE + size::TOOLBAR + rows as f32 * DELTA;
+        let want = size::BAND + 2.0 * space::GROUP + rows as f32 * DELTA;
         want.min((room - size::TOOLBAR - PICTURE).max(0.0))
     }
 
-    /// The values of `thing`, each with its own way back: the one that is
-    /// to go back. `most` is how many are listed before all are asked for.
+    /// The values of `thing`, each with its own way back.
     pub(in crate::ui::screens) fn values(&mut self, ui: &Ui, thing: &Thing, room: [f32; 2], most: Option<usize>) -> Option<usize> {
-        let [x, y] = ui.cursor_screen_pos();
-        let columns = columns(room[0]);
-        let most = most.unwrap_or(VALUES * columns);
-        let from = self.values_heading(ui, thing, room[0], most);
+        let most = most.unwrap_or(VALUES * columns(room[0]));
+        self.value_columns(ui, thing, room, most, DELTA, |n, cell| {
+            let value = &thing.values[n];
+            let delta = Delta {
+                id: &format!("history-value-{n}"),
+                name: &value.name,
+                was: &value.was,
+                is: &value.is,
+                share: value.share,
+                undone: value.undone,
+                off: value.off.as_deref(),
+            };
+            delta.show(ui, cell.width())
+        })
+    }
+
+    /// The fold and a scrollable set of columns, filled down each column.
+    fn value_columns(
+        &mut self, ui: &Ui, thing: &Thing, room: [f32; 2], most: usize, row_height: f32,
+        mut draw: impl FnMut(usize, Area) -> bool,
+    ) -> Option<usize> {
+        let mut dock = Dock::new(ui, Area::here(ui, room));
+        let header = size::BAND + if self.values_shut { space::GROUP } else { 2.0 * space::GROUP };
+        let open = dock.top(header, |_| self.values_heading(ui, thing, most)).unwrap_or(false);
         let shown = if self.all { thing.values.len() } else { thing.values.len().min(most) };
+        if !open || shown == 0 {
+            return None;
+        }
+        let count = columns(room[0]).min(shown);
+        let down = shown.div_ceil(count);
+        let widths = vec![Len::REST; count];
         let mut back = None;
-        ui.set_cursor_screen_pos([x, from]);
-        scroll(ui, "history-values", [room[0], (y + room[1] - from).max(1.0)], || {
-            let [x, y] = ui.cursor_screen_pos();
-            let each = ((ui.content_region_avail()[0] - GAP * (columns - 1) as f32) / columns as f32).floor();
-            let down = shown.div_ceil(columns);
-            for (n, value) in thing.values.iter().take(shown).enumerate() {
-                // Down the first column, then the next.
-                let (column, row) = (n / down.max(1), n % down.max(1));
-                ui.set_cursor_screen_pos([x + column as f32 * (each + GAP), y + row as f32 * DELTA]);
-                let delta = Delta {
-                    id: &format!("history-value-{n}"),
-                    name: &value.name,
-                    was: &value.was,
-                    is: &value.is,
-                    share: value.share,
-                    undone: value.undone,
-                    off: value.off.as_deref(),
-                };
-                if delta.show(ui, each) {
-                    back = Some(n);
-                }
-            }
-            end_at(ui, [x, y + down as f32 * DELTA]);
+        dock.rest().scroll(ui, "history-values", |column| {
+            column.put(|width| {
+                layout::across(ui, [width, down as f32 * row_height], &widths, GAP, |group, cell| {
+                    let first = group * down;
+                    layout::column_wide(ui, cell.width(), |column| {
+                        for n in first..(first + down).min(shown) {
+                            if column.band(row_height, |row| draw(n, row)).unwrap_or(false) {
+                                back = Some(n);
+                            }
+                        }
+                    });
+                });
+            });
         });
         back
     }
 
-    fn values_heading(&mut self, ui: &Ui, thing: &Thing, width: f32, most: usize) -> f32 {
-        let [x, y] = ui.cursor_screen_pos();
-        let top = y + space::EDGE;
+    fn values_heading(&mut self, ui: &Ui, thing: &Thing, most: usize) -> bool {
         let head = if thing.values.is_empty() { "Nothing else is known about it".to_owned() } else { plural(thing.values.len(), "value changed", "values changed") };
-        let used = {
-            let _bold = crate::ui::kit::words::push_bold(ui);
-            text(ui, &theme::paint(), x, top, size::TOOLBAR, width, t::TEXT, &head)
-        };
-        if thing.values.len() > most {
-            let words = if self.all { "Show fewer" } else { "Show all" };
-            ui.set_cursor_screen_pos([x + used + space::EDGE, mid(top, size::TOOLBAR, size::button())]);
-            if Button::new("history-values-all", words, "Lists every value, or the first few")
-                .tone(Tone::Link)
-                .key(Bound::Focused("Return"))
-                .show(ui)
-            {
+        let mut open = !self.values_shut;
+        let words = if self.all { "Show fewer" } else { "Show all" };
+        let more = (open && thing.values.len() > most).then(|| {
+            Button::new("history-values-all", words, "Lists every value, or the first few")
+                .tone(Tone::Link).key(Bound::Focused("Return"))
+        });
+        let room = more.as_ref().map_or(0.0, |button| button.natural(ui) + space::edge());
+        form::band_with(ui, "history-value-band", &head, "", &mut open, room, || {
+            if more.is_some_and(|button| button.show(ui)) {
                 self.all ^= true;
             }
-        }
-        top + size::TOOLBAR
+        });
+        self.values_shut = !open;
+        open
     }
 }
 

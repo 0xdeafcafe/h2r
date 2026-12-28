@@ -25,37 +25,6 @@ pub(super) fn reading(ui: &Ui) {
     feedback::message(ui, Level::Info, "Finding the parts of each object", ui.content_region_avail()[0]);
 }
 
-#[cfg(not(feature = "native"))]
-pub(super) fn browser_tools(ui: &Ui, app: &mut App, st: &mut LibraryUi, focus: bool) {
-    use crate::ui::kit::{button::Tool, tokens::space};
-    let width = ui.content_region_avail()[0];
-    bar::pane_tools(ui, width, size::TOOL, |end| match end {
-        bar::End::Left => tag_explorer::search(ui, &mut st.text, focus, width - size::TOOL - 2.0 * space::ICON),
-        bar::End::Right => {
-            let narrowed = st.ty > 0 || !app.frame.tags_home.maps.is_empty();
-            if Tool::new("library-filter", Icon::Filter, "What the list shows", "Classes, levels and how the tags are arranged")
-                .switch(narrowed)
-                .show(ui)
-            {
-                menu::open_below(ui, FILTERS, false);
-            }
-            if std::mem::take(&mut st.levels_ask) {
-                menu::open_below(ui, LEVELS, false);
-            }
-            if let Some(_menu) = menu::popup(ui, FILTERS) {
-                let searching = !tokens(&st.text).text.is_empty();
-                filters(ui, app, st, searching);
-            }
-            if let Some(_menu) = menu::popup(ui, LEVELS) {
-                let mut levels: Vec<_> =
-                    app.index_now().iter().flat_map(|ix| ix.maps.keys()).map(|m| (app.name_of_map(m), m.clone())).collect();
-                levels.sort_by_cached_key(|(name, _)| name.to_lowercase());
-                by_level(ui, &mut st.level_words, &mut app.frame.tags_home, &levels);
-            }
-        }
-    });
-}
-
 struct Branch {
     name: String,
     path: String,

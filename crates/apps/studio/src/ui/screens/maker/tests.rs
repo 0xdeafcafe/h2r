@@ -90,10 +90,10 @@ fn the_page_key_opens_it_and_the_keys_change_the_maker() {
         frames(h, app, 3);
         assert!(with_references(app) && !has(h, MAKE));
         assert!(!has(h, "###maker-view-0") && !has(h, "###maker-view-mode-0"));
-        let (_, menu) = h.scene.find("tools-maker>Start: Words and references###maker-view").unwrap();
+        let (_, menu) = h.scene.find("tools-maker>Start: From words###maker-view").unwrap();
         let ([_, _, right, _], _) = h.scene.find("win:###screen-maker").unwrap();
         assert!(right - menu[0] <= size::FORM_LABEL_W);
-        from_code(h, app, "Words and references", 2);
+        from_code(h, app, "From words", 2);
         key(h, app, Key::Key1);
         assert!(with_references(app) && !has(h, MAKE));
         key(h, app, Key::Key3);
@@ -160,6 +160,8 @@ fn the_librarys_new_lists_every_kind_there_is_to_make() {
         app.frame.tags_home.objects = false;
         app.show_library(None);
         frames(h, app, 4);
+        h.step(app, &Step::Click("##library-filter".into(), Press::Left)).unwrap();
+        frames(h, app, 2);
         h.step(app, &Step::Click("##library-new".into(), Press::Right)).unwrap();
         frames(h, app, 3);
         let kinds = CATALOGUE.iter().filter(|d| d.menu == Menu::File && d.group == "New");

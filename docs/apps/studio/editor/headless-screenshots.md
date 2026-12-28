@@ -146,11 +146,12 @@ also contains each worker's Studio log.
 ## Studio match
 
 `studio-match` reads the drawing recipes in the photo tour manifest.
-Each recipe starts with a fresh isolated Studio. Three workers replay
-independently. Chrome or Chromium draws the matching HTML at the same
-1440 × 900 point viewport and 2× scale. The bundled browser helper uses
-Node.js on PATH and loads the drawings with their local CSS, fonts and
-images.
+Three workers replay independently. Each recipe starts with a fresh
+isolated Studio and seeds Canyon night through `tour.example`.
+First-run recipes use an empty Studio so they can show the source
+picker. Chrome or Chromium draws the matching HTML at 2× scale. The
+bundled browser helper uses Node.js on PATH and loads the drawings with
+their local CSS, fonts and images.
 
 ```sh
 cargo xtask studio-match --studio target/debug/h2studio --disc disc/halo2.iso --drawings /path/to/drawings
@@ -163,20 +164,47 @@ fresh `match-*` directory. The default parent is `studio-match` under
 Use the Studio containing the paint capture API and its matching
 `level-view` beside it for the World steps.
 
-A recipe's ID is the file stem in the drawings directory. Its
-`reference` gives the theme, any known replay gaps, and `no_disc` for a
-first-run state. The ordered calls open the pictured documents and select
-real objects on the local disc. The tour's `tour.select_placement` action
+A page recipe's ID is its file stem in the drawings directory. Pages
+use a 1440 × 900 point viewport. A contact sheet supplies individual
+recipes with a `drawing` stem and `reference.crop`. The crop names a
+CSS `selector`, a zero-based `index`, and an optional browser
+`viewport`. A `studio_window` selects the corresponding native window
+by exact name or unique substring. The cropped pictures keep their
+point scale on a common canvas. `reference` also gives the theme,
+known structural gaps, and `no_disc` for an empty first-run state.
+
+A recipe can declare `reference.omissions` for a held drag or a second
+popup. Each omission names the transient state and the reason it is
+omitted. A selector can hide the overlay in the drawing without
+moving other elements. With `outline_only: true`, the target stays
+visible and only its drag outline is suppressed. All other state
+checks still apply, and the omission appears in the page report.
+
+The ordered calls open the pictured tools and documents and select
+real objects on the local disc. `$disc_dir` names the supplied disc's
+parent folder. `$example_picture` names the painted source saved by
+the example. The tour's `tour.select_placement` action
 uses the scenario API to resolve a name or the nearest named example of
 the same object kind. Capture poses locate named panes, rows and bands.
 The [isolated stand-ins](../agent-api/agent-api-workspace.md#isolated-tour-stand-ins)
-supply the fixture data that normally comes from another process.
+supply the fixture data that normally comes from another process. They feed
+Studio’s device board, game readings, job list, recordings, catalogue and
+conversation. Capture uses the page’s ordinary drawers and controls.
+The game, device, generator and account can all be absent.
+
+`tour.hud_compare` uses the real Halo 2 HUD and two local variants
+as stand-ins for the other columns. The native Compare editor draws
+the piece lists, controls and differences from those sessions.
+Fixed progress is a settled state for its own fixture. A missing input,
+such as a game picture or a page’s selected subtab, stays in
+`reference.gaps` until the recipe can reproduce it.
 Photo-only registry cases remain available through `studio-tour`.
 
-A layout measurement requires comparable states. The check uses the
-visible tabs in order, front and unsaved markers, panes and their focus,
-named bands, selection kind, menu and popup state, window lights, game
-status and at least two thirds of the fixed words. The report lists
+A layout measurement requires comparable structure. The check uses the
+tab count and positions of front and unsaved markers, panes and their
+focus, bands and row kinds, selection kind, menus and popups, and
+observed tools and modes. Levels, names, values, wording and pictures
+can differ. The report lists
 **NOT COMPARABLE** and the reasons for missing recipes, known recipe
 gaps, failed replay calls and observed state mismatches. These pages
 have no pair, geometry overlay or layout measurements, and a geometry
@@ -184,7 +212,7 @@ acceptance cannot clear a state mismatch.
 
 | Measurement | Source and match |
 | --- | --- |
-| Captions | Chrome supplies computed font family, size, weight, ink and background plus text bounds. Studio supplies the kit's painted text runs. Fixed words pair by visible caption. Repeated captions pair by position and role. |
+| Captions | Chrome supplies computed font family, size, weight, ink and background plus text bounds. Studio supplies the kit's painted text runs. Captions pair by text when available, then by position and role. Different wording can still be measured for typography and ink. |
 | Lists and forms | Comparable rows pair by label first and then by layout role and proximity. Measurements include row pitch, arrow, icon and name insets, the reserved gap at the right edge, label column width, field height and gaps around groups. Variable text pairs by role for typography and ink. |
 | Boxes | Bands, fields and other named boxes pair by role and position. Unlabelled paint needs a close geometric match. The comparison measures position, width, height, fill, gradient ends where available, and line colour. |
 
@@ -203,7 +231,7 @@ when both are known. The contrast ratio is a diagnostic where text and
 background are available. Text runs and rectangles reflect each
 renderer's measuring conventions. Unpaired items and unavailable
 measurements appear in the report. An unavailable capture, a missing
-reference or an unmatched required caption or structure exits 1 along
+reference or an unmatched required structure exits 1 along
 with out-of-tolerance measurements. The paint probe sees kit controls
 and common drawing primitives. Image content, arbitrary vector paths,
 stock ImGui drawing outside those hooks and a separate window covering

@@ -89,6 +89,7 @@ pub(crate) mod splash;
 pub(crate) mod split;
 pub(crate) mod stage;
 pub(crate) mod stages;
+pub(crate) mod strip;
 pub(crate) mod start;
 pub(crate) mod steer;
 pub(crate) mod string_id;

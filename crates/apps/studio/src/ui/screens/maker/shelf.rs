@@ -7,11 +7,12 @@ use std::sync::{Arc, Weak};
 use ::workspace::GameSet;
 
 use self::pictures::{Destination, PackagePicture};
-use crate::app::Action;
-use crate::ui::kit::bar::{self, End};
+use crate::app::{Action, App};
+use crate::ui::kit::bar;
 use crate::ui::kit::button::Button;
-use crate::ui::kit::card::{Card, PICTURE_ROW};
+use crate::ui::kit::card::{CHOICE, Card, picture};
 use crate::ui::kit::icon::Icon;
+use crate::ui::kit::layout::{Area, Dock, Len, Pad, Stick};
 use crate::ui::kit::menu::{self, MenuRow};
 use crate::ui::kit::tips::{Bound, Tip};
 use crate::ui::kit::tokens::{size, space};
@@ -20,11 +21,17 @@ use crate::ui::kit::words;
 use crate::ui::screens::parts::leaf;
 use crate::ui::shell::Cx;
 
-/// Leave room for the package bar, picture cards and the horizontal scroll bar.
-pub(super) const HEIGHT: f32 = size::PANE_TITLE + size::FOOT_TAB + size::PANE_TOOLS + PICTURE_ROW + size::ICON;
+/// Leave room for the pane title, picture cards and horizontal scroll bar.
+pub(super) const HEIGHT: f32 = size::FORM_INLINE_MIN;
 const CARD_W: f32 = size::LEFT.0;
 const TEXTURES: &str = "maker-shelf/";
 const OPEN_PACKAGE: &str = "maker-shelf-package";
+
+pub(super) fn package_name(app: &App) -> String {
+    let package = app.staged_package();
+    app.local_packages().into_iter().find(|(id, _)| *id == package)
+        .map_or_else(|| crate::app::patch_store::package_label(&package).to_owned(), |(_, name)| name)
+}
 
 #[derive(Default)]
 pub(super) struct Shelf {
@@ -46,22 +53,22 @@ impl Shelf {
         }
 
         let ui = cx.ui;
-        let width = cx.room[0].min(ui.content_region_avail()[0]).max(1.0);
+        let body = Area::here(ui, cx.room).pad(Pad::all(space::edge()));
+        let strip = body.stick(Stick::Left, [body.width(), body.height().min(CHOICE + size::ICON)]);
+        let mut layout = Dock::new(ui, strip);
         let destination = self.destination.as_ref();
-        let open = Button::new(OPEN_PACKAGE, "Open package", "Shows the destination package")
+        let does = destination.map_or_else(|| "Shows the destination package".to_owned(), |to| {
+            format!("Shows the destination package, {}", to.name)
+        });
+        let open = Button::new(OPEN_PACKAGE, "Open package", &does)
             .icon(Icon::Package)
             .key(Bound::Focused("Return"))
             .off(destination.is_none().then_some("Choose an existing destination package first"));
-        let button_w = open.natural(ui);
-        let name_w = (width - button_w - 3.0 * space::EDGE).max(0.0);
-        let mut open_package = false;
-        bar::pane_tools(ui, width, button_w, |end| match end {
-            End::Left => {
-                let name = destination.map_or("Destination", |to| to.name.as_str());
-                bar::word(ui, &words::fit(ui, name, name_w));
-            }
-            End::Right => open_package = open.show(ui),
-        });
+        let open_package = layout.gap(space::edge()).right(Len::Is(open.natural(ui)), |right| {
+            right.stick(Stick::Centre, [right.width(), size::button()]).draw(ui, |slot| {
+                open.width(slot.width()).show(ui)
+            }).unwrap_or(false)
+        }).unwrap_or(false);
         if open_package {
             cx.actions.push(Action::OpenAsset {
                 asset: format!("package:{}", self.package),
@@ -83,9 +90,8 @@ impl Shelf {
         }
 
         let child = format!("##maker-shelf-{}", self.package);
-        let height = ui.content_region_avail()[1].min(cx.room[1]).max(1.0);
         let mut asked = None;
-        across(ui, &child, [width, height], || {
+        layout.fill(|area| across(ui, &child, area.size(), || {
             for (at, picture) in pictures.iter().enumerate() {
                 if at > 0 {
                     bar::next(ui);
@@ -94,7 +100,7 @@ impl Shelf {
                     asked = Some((at, action));
                 }
             }
-        });
+        }));
         if let Some((at, action)) = asked {
             let picture = &pictures[at];
             let (done, why) = match action {
@@ -122,8 +128,7 @@ enum Ask {
 
 fn picture_card(cx: &mut Cx<'_, '_>, picture: &PackagePicture) -> Option<Ask> {
     let ui = cx.ui;
-    let min = ui.cursor_screen_pos();
-    let max = [min[0] + CARD_W, min[1] + PICTURE_ROW];
+    let (min, max) = Area::here(ui, [CARD_W, CHOICE]).corners();
     let id = format!("maker-shelf-picture-{}", picture.index);
     let visible = ui.is_rect_visible_ex(min, max);
     if visible {
@@ -136,7 +141,7 @@ fn picture_card(cx: &mut Cx<'_, '_>, picture: &PackagePicture) -> Option<Ask> {
     let note = preview.map_or_else(|| "Picture unavailable".to_owned(), |preview| {
         let [w, h] = preview.size;
         format!(
-            "{} · {} × {}",
+            "{} · {} by {}",
             picture.kind().label,
             words::thousands(w as usize),
             words::thousands(h as usize),
@@ -154,7 +159,16 @@ fn picture_card(cx: &mut Cx<'_, '_>, picture: &PackagePicture) -> Option<Ask> {
         selected: false,
         off,
     };
-    let hit = card.row(ui, CARD_W);
+    let hit = card.drawn(ui, CARD_W, size::VALUE_ROW_NUMBER, |centre, room| {
+        let min = [0, 1].map(|i| (centre[i] - room[i] * 0.5).round());
+        let max = [0, 1].map(|i| min[i] + room[i]);
+        let dl = crate::theme::paint();
+        if let (Some(texture), Some(preview)) = (texture, preview) {
+            picture::fitted(ui, texture, [preview.thumbnail.width as f32, preview.thumbnail.height as f32], [min, room], f32::INFINITY, crate::theme::IMAGE);
+        } else {
+            picture::preview(ui, &dl, min, max, None, Icon::Picture);
+        }
+    });
     if let Some(_menu) = menu::context(ui, &id, &hit) {
         if MenuRow::new("maker-shelf-open", "Open")
             .icon(Icon::Open)
@@ -175,7 +189,7 @@ fn picture_card(cx: &mut Cx<'_, '_>, picture: &PackagePicture) -> Option<Ask> {
             return Some(Ask::Blank);
         }
     }
-    (hit.clicked && preview.is_some()).then_some(Ask::Open)
+    ((hit.clicked || hit.return_pressed(ui)) && preview.is_some()).then_some(Ask::Open)
 }
 
 #[cfg(test)]

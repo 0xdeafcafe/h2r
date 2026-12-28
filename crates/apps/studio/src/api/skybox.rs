@@ -8,7 +8,7 @@ use std::path::PathBuf;
 use agent_proto::RpcError;
 use serde_json::{Value, json};
 use sky_edit::{GameCut, Kind};
-use skybox::{Camera, Sort};
+use skybox::{Camera, Entry, Sort};
 use studio_proto::{code, method as m};
 
 use super::level_sky::{level, refused, written};
@@ -42,8 +42,8 @@ const PIECES: MethodDef = def(
 
 const ADD: MethodDef = def(
     m::SKYBOX_ADD,
-    "Put a piece in the level's own sky, as one step of Undo. It is a `cut` skybox.library lists, or a `mesh` skybox.mesh put in the package. It stands as its own sky has it, or `azimuth` and `up` degrees from the eye, `distance` units off, with the same side to the eye. `order` is its place among the layers, the nearest with none. Every other number of it is level_sky.do's. INVALID_PARAMS for neither or both, REFUSED for a piece this disc does not have",
-    r#"{"cut?":"{map,model,section,part,bit?,shader}","mesh?":"string","azimuth?":"number","up?":"number","distance?":"number","order?":"integer","id?":"string"}"#,
+    "Put a piece in the level's own sky, as one step of Undo. Give one of a `cut` skybox.library lists, a `mesh` skybox.mesh put in the package, or `retail` for the first piece skybox.library lists for its map, sort and find. It stands as its own sky has it, or `azimuth` and `up` degrees from the eye, `distance` units off, with the same side to the eye. `order` is its place among the layers, the nearest with none. Every other number of it is level_sky.do's. REFUSED for a piece this disc does not have",
+    r#"{"cut?":"{map,model,section,part,bit?,shader}","mesh?":"string","retail?":"{map:string,sort?:string,find?:string}","azimuth?":"number","up?":"number","distance?":"number","order?":"integer","id?":"string"}"#,
     r#"{"id":"string"}"#,
     r#"{"mesh":"spire","azimuth":40,"up":8,"distance":3000}"#,
 );
@@ -155,8 +155,7 @@ fn camera(p: &P) -> Result<(Camera, [usize; 2]), RpcError> {
     Ok((camera, size))
 }
 
-fn listed(app: &mut App, p: &P) -> Reply {
-    let skies = app.skies().ok_or_else(|| refused(NO_DISC))?;
+fn library_filter(p: &P) -> Result<impl Fn(&Entry) -> bool + use<>, RpcError> {
     let sort: Option<Sort> = match p.get("sort") {
         None => None,
         Some(v) => Some(serde_json::from_value(v.clone()).map_err(|_| {
@@ -165,15 +164,18 @@ fn listed(app: &mut App, p: &P) -> Reply {
         })?),
     };
     let find = p.opt_str("find")?.unwrap_or_default().to_ascii_lowercase();
+    Ok(move |e: &Entry| sort.is_none_or(|s| s == e.sort) && e.name.to_ascii_lowercase().contains(&find))
+}
+
+fn listed(app: &mut App, p: &P) -> Reply {
+    let skies = app.skies().ok_or_else(|| refused(NO_DISC))?;
+    let matches = library_filter(p)?;
     let maps = json!(app.maps());
     let Some(map) = p.opt_str("map")? else {
         return Ok(json!({"maps": maps, "map": null, "skies": [], "pieces": []}));
     };
     let all = skies.library(map).map_err(refused)?;
-    let kept: Vec<_> = all
-        .iter()
-        .filter(|e| sort.is_none_or(|s| s == e.sort) && e.name.to_ascii_lowercase().contains(&find))
-        .collect();
+    let kept: Vec<_> = all.iter().filter(|e| matches(e)).collect();
     Ok(json!({"maps": maps, "map": map, "skies": skies.skies(map).map_err(refused)?, "pieces": kept}))
 }
 
@@ -214,13 +216,27 @@ fn pieces(app: &mut App, p: &P) -> Reply {
 }
 
 fn add(app: &mut App, p: &P) -> Reply {
-    let new = match (p.get("cut"), p.opt_str("mesh")?) {
-        (Some(cut), None) => {
+    let new = match (p.get("cut"), p.opt_str("mesh")?, p.get("retail")) {
+        (Some(cut), None, None) => {
             let cut: GameCut = serde_json::from_value(cut.clone()).map_err(|e| invalid(format!("cut: {e}")))?;
             New::Game(cut)
         }
-        (None, Some(mesh)) => New::Own(mesh.to_owned()),
-        _ => return Err(invalid("a `cut` of skybox.library, or the name of a `mesh`")),
+        (None, Some(mesh), None) => New::Own(mesh.to_owned()),
+        (None, None, Some(request)) => {
+            let request = P(request);
+            let map = request.str("map")?;
+            let matches = library_filter(&request)?;
+            let skies = app.skies().ok_or_else(|| refused(NO_DISC))?;
+            let entries = skies.library(map).map_err(refused)?;
+            let cut = entries
+                .iter()
+                .find(|entry| matches(entry))
+                .ok_or_else(|| refused(format!("No sky piece in {map:?} matches the library filter")))?
+                .cut
+                .clone();
+            New::Game(cut)
+        }
+        _ => return Err(invalid("give one of `cut`, `mesh` or `retail`")),
     };
     let to = match (p.opt_f32("azimuth")?, p.opt_f32("up")?) {
         (None, None) => None,

@@ -21,7 +21,7 @@ What a package changes of Halo 2 is another question. That is on
 
 ```text
 +-History------------2 waiting-+-------------------------------------------------------------+
-| [Find in History           ] | Battle rifle has a longer barrel [a]  [Undo it][Look at it then]
+| [Find in history           ] | Battle rifle has a longer barrel [a]  [Undo it][Look at it then]
 | [Everything][Anyone][Every v]| You, yesterday at 21:14, 3 edits. In Reach BR                |
 |=Waiting for you============2=| +----------+ +----------+                                    |
 | [pic] Outpost by the ruin    | |  [pic]   | |  [pic]   |   a card for each thing it changed |
@@ -45,7 +45,7 @@ What a package changes of Halo 2 is another question. That is on
 
 | Part | What it is |
 |---|---|
-| The list | Everything, the newest first, 332 wide. A search and three filters stand on it: what, who, which package |
+| The list | Everything, the newest first, in a 304-point pane. Search and three filters stand above it: what, who and which package |
 | The words | What the entry did, as a sentence. The label beside them renames it |
 | The line under them | Who, when, how many edits, which package, and what took it back |
 | The cards | One for each thing the entry changed, when there are more than one |
@@ -152,8 +152,9 @@ open, the same place offers **Save point…**, also available with `S`.
 
 What an assistant made is shown like any other entry, with what it was asked
 for and a field to say what to change. **Keep this one** leaves a part out.
-The review state filter also finds proposals after a verdict or a request
-for changes. **View > Review** opens History on proposals.
+The review state filter at the foot of the **Everything** menu also finds
+proposals after a verdict or a request for changes. **View > Review** opens
+History on proposals.
 
 A proposal's detail has its note, its target and the controls for what it is.
 Pictures can be made again. Concept boards have Key, Pick and Settle, and

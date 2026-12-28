@@ -8,10 +8,11 @@ use crate::ui::kit::{
     feedback::{self, Level},
     field::Shown,
     form::Property,
+    layout::{Len, Stick, across, column_wide, flow},
     tabs,
     tips::Tip,
     tokens::{self as t, size, space},
-    touch::{disabled, end_at},
+    touch::disabled,
     words::{self, Words},
 };
 use dear_imgui_rs::Ui;
@@ -28,11 +29,14 @@ fn amount(bytes: u64) -> String {
 /// The narrow Library puts the value under the name. Settings uses the
 /// same property columns as the surrounding form.
 fn field(ui: &Ui, w: f32, id: &str, tip: Tip, body: impl FnOnce(f32)) {
-    if w >= size::form_label_w() + 180.0 {
+    if w >= size::form_label_w() + size::FORM_INLINE_MIN {
         Property { id, tip, ..Property::default() }.form(ui, |room, _| body(room));
     } else {
-        words::paragraph(ui, tip.name, Words::Dim.colour(), w);
-        body(w);
+        column_wide(ui, w, |column| {
+            column.gap(space::GROUP);
+            column.put(|width| words::paragraph(ui, tip.name, Words::Dim.colour(), width));
+            column.put(body);
+        });
     }
 }
 
@@ -53,15 +57,12 @@ const KINDS: [(Kind, &str, &str); 7] = [
 ];
 
 fn kinds(ui: &Ui, room: f32, s: &mut Settings) {
-    let [x, mut y] = ui.cursor_screen_pos();
-    let mut left = x;
-    for (kind, name, help) in KINDS {
-        let need = (size::CHECK + space::tab() + ui.calc_text_size(name)[0]).ceil();
-        if left > x && left + need > x + room {
-            left = x;
-            y += size::form_row();
-        }
-        ui.set_cursor_screen_pos([left, y]);
+    let sizes = KINDS.map(|(_, name, _)| [
+        (size::CHECK + space::tab() + ui.calc_text_size(name)[0]).ceil(),
+        size::button(),
+    ]);
+    flow(ui, room, [space::word(), space::GROUP], &sizes, |index, _| {
+        let (kind, name, help) = KINDS[index];
         let mut on = s.kinds.contains(&kind);
         if button::check(ui, &format!("large-{kind:?}"), &Tip::new(name, help), &mut on, false, None) {
             if on {
@@ -70,9 +71,35 @@ fn kinds(ui: &Ui, room: f32, s: &mut Settings) {
                 s.kinds.remove(&kind);
             }
         }
-        left = ui.item_rect_max()[0] + space::word();
+    });
+}
+
+/// Keep the action on the right while its readout fits on the same line.
+fn action(ui: &Ui, room: f32, readout: Option<&str>, button: Button<'_>) -> bool {
+    let button_w = button.natural(ui);
+    let Some(readout) = readout else {
+        return button.width(button_w.min(room)).show(ui);
+    };
+    let words_w = ui.calc_text_size(readout)[0].ceil();
+    if words_w + space::word() + button_w > room {
+        return column_wide(ui, room, |column| {
+            column.gap(space::GROUP);
+            column.put(|width| words::paragraph(ui, readout, t::TEXT, width));
+            column.put(|width| button.width(button_w.min(width)).show(ui))
+        });
     }
-    end_at(ui, [x, y + size::field()]);
+
+    let mut pressed = false;
+    across(ui, [room, size::button()], &[Len::REST, Len::Is(button_w)], space::word(), |index, cell| {
+        if index == 0 {
+            cell.stick(Stick::Left, [cell.width(), ui.text_line_height()]).draw(ui, |words| {
+                words::paragraph(ui, readout, t::TEXT, words.width());
+            });
+        } else {
+            pressed = button.width(cell.width()).show(ui);
+        }
+    });
+    pressed
 }
 
 pub(crate) fn choices(ui: &Ui, app: &mut App, w: f32) {
@@ -96,18 +123,23 @@ pub(crate) fn choices(ui: &Ui, app: &mut App, w: f32) {
         }
     });
     field(ui, w, "large-detail", Tip::new("Colour detail", "How to enlarge colour pictures"), |room| {
-        let labels = [("Sharpen", "Use the processor, even offline"), ("Model", "Use Real-ESRGAN on your graphics card")];
-        if let Some(i) = tabs::switch(ui, "large-method", &labels, usize::from(s.network)) {
-            s.network = i == 1;
-        }
-        if s.network {
-            let note = if super::model_program().is_some() {
-                "The first build downloads the model. Your pictures stay here."
-            } else {
-                super::MISSING_RUNNER
-            };
-            words::paragraph(ui, note, t::DIM, room);
-        }
+        column_wide(ui, room, |column| {
+            column.gap(space::GROUP);
+            column.put(|_| {
+                let labels = [("Sharpen", "Use the processor, even offline"), ("Model", "Use Real-ESRGAN on your graphics card")];
+                if let Some(i) = tabs::switch(ui, "large-method", &labels, usize::from(s.network)) {
+                    s.network = i == 1;
+                }
+            });
+            if s.network {
+                let note = if super::model_program().is_some() {
+                    "The first build downloads the model. Your pictures stay here."
+                } else {
+                    super::MISSING_RUNNER
+                };
+                column.put(|width| words::paragraph(ui, note, t::DIM, width));
+            }
+        });
     });
     field(ui, w, "large-kinds", Tip::new("Include", "Which kinds of picture go into the pack"), |room| kinds(ui, room, s));
 }
@@ -137,18 +169,17 @@ pub(crate) fn estimate(ui: &Ui, app: &mut App, w: f32) {
     };
     field(ui, w, "large-disc", Tip::new("Disc", "Count the matching pictures without building"), |room| {
         let check = Button::new("check-large", "Check space and time", "Checks the selected size, method and kinds on the open disc").off(off);
-        let [x, y] = ui.cursor_screen_pos();
-        let check_width = check.natural(ui);
-        if disc.is_some() && room >= check_width + space::word() + ui.calc_text_size("Halo 2")[0] {
-            words::paragraph(ui, "Halo 2", t::TEXT, room - check_width - space::word());
-            ui.set_cursor_screen_pos([x + room - check_width, y]);
-        }
-        if check.show(ui) && let Err(why) = app.start_upscale(settings.clone(), false) {
-            app.error(why);
-        }
-        if let Some(reason) = off {
-            words::paragraph(ui, reason, t::DIM, room);
-        }
+        column_wide(ui, room, |column| {
+            column.gap(space::GROUP);
+            if column.put(|width| action(ui, width, disc.is_some().then_some("Halo 2"), check))
+                && let Err(why) = app.start_upscale(settings.clone(), false)
+            {
+                app.error(why);
+            }
+            if let Some(reason) = off {
+                column.put(|width| words::paragraph(ui, reason, t::DIM, width));
+            }
+        });
     });
     if checking {
         crate::perf::keep_drawing("larger-pictures");
@@ -200,20 +231,12 @@ pub(crate) fn estimate(ui: &Ui, app: &mut App, w: f32) {
     } else {
         None
     };
-    let action = if active { "Queue" } else { "Build" };
-    let label = format!("{action} {}× pack", settings.scale);
+    let verb = if active { "Queue" } else { "Build" };
+    let label = format!("{verb} {}× pack", settings.scale);
     field(ui, w, "large-time", Tip::new("Estimated time", "Time to build, plus reading the disc"), |room| {
         let time = format!("{} to {} min plus reading", minutes[0], minutes[1]);
         let build = Button::new("make-large", &label, "Make the missing pictures on this computer").tone(Tone::Primary).off(blocked);
-        let button_w = build.natural(ui);
-        let [x, y] = ui.cursor_screen_pos();
-        let together = room > button_w + space::word() + ui.calc_text_size(&time)[0];
-        let time_w = if together { room - button_w - space::word() } else { room };
-        words::paragraph(ui, &time, t::TEXT, time_w);
-        if together {
-            ui.set_cursor_screen_pos([x + room - button_w, y]);
-        }
-        if build.show(ui) && let Err(why) = app.start_upscale(settings, true) {
+        if action(ui, room, Some(&time), build) && let Err(why) = app.start_upscale(settings, true) {
             app.error(why);
         }
     });
@@ -253,13 +276,20 @@ pub(crate) fn progress(ui: &Ui, app: &mut App, w: f32) {
         let name = p.tag.rsplit(['/', '\\']).next().unwrap_or_default();
         let tip = Tip::new("On this computer", "Stopping keeps finished pictures for the next build").note(&p.tag);
         field(ui, w, "large-progress", tip, |room| {
-            feedback::progress_labelled(ui, [room, size::field()], ratio, t::ACCENT, &words);
-            if !name.is_empty() {
-                words::paragraph(ui, &format!("{} · {name}", p.map), t::DIM, room);
-            }
-            if Button::new("stop-large", "Stop", "Stop this job and clear the queue. Finished pictures are kept").show(ui)
-                && let Err(why) = app.upscale.cancel()
-            {
+            let stop = column_wide(ui, room, |column| {
+                column.gap(space::GROUP);
+                column.put(|width| {
+                    feedback::progress_labelled(ui, [width, size::field()], ratio, t::ACCENT, &words);
+                });
+                if !name.is_empty() {
+                    column.put(|width| words::paragraph(ui, &format!("{} · {name}", p.map), t::DIM, width));
+                }
+                column.put(|width| {
+                    let stop = Button::new("stop-large", "Stop", "Stop this job and clear the queue. Finished pictures are kept");
+                    stop.width(stop.natural(ui).min(width)).show(ui)
+                })
+            });
+            if stop && let Err(why) = app.upscale.cancel() {
                 app.error(why);
             }
         });

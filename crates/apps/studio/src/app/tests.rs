@@ -1483,8 +1483,8 @@ fn items_package(dir: &Path) {
     std::fs::create_dir_all(dir.join("scripts")).unwrap();
     std::fs::create_dir_all(dir.join("edits")).unwrap();
     std::fs::create_dir_all(dir.join("sound/invented")).unwrap();
-    // Opening the item uses the sound already in the fixture map.
-    std::fs::write(dir.join("sound/invented/line.wav"), b"unused fixture").unwrap();
+    let wave = ::sound_edit::Wave { channels: 1, rate: 22_050, pcm: vec![1000; 640] };
+    std::fs::write(dir.join("sound/invented/line.wav"), wave.to_wav()).unwrap();
     std::fs::write(
         dir.join("package.toml"),
         r#"[package]
@@ -1568,23 +1568,25 @@ fn an_items_double_click_opens_the_editor_of_what_it_builds() {
     assert_eq!(app.front_doc(), Some(Doc::Rules));
     assert_eq!(app.doc_id(Doc::Rules), "item:items:1");
 
-    // The `sound` item opens the `snd!` it builds in the sound editor.
+    // The `sound` item opens its source in Sound, with the tag as its target.
     app.dispatch(open("item:items:2"));
-    let front = app.front_doc().unwrap();
-    assert!(matches!(front, Doc::Tag(_)), "{front:?}");
-    let tag = app
-        .tags
-        .tag(match front {
-            Doc::Tag(id) => id,
-            _ => unreachable!(),
-        })
-        .unwrap();
-    assert_eq!(
-        format!("{}:{}", tags::defs::fourcc_text(tag.group), tag.name),
-        r"snd!:objects\test\blaster",
-        "the tag the item builds"
-    );
-    assert_eq!(super::kinds::kind(tag.group).editor, super::kinds::Editor::Audition, "the sound editor");
+    let Some(Doc::Sound(id)) = app.front_doc() else { panic!("expected Sound, got {:?}", app.front_doc()) };
+    let mix = app.mixes.get(id).unwrap();
+    assert_eq!(mix.opened_from, Some(super::mixes::MixInput::Package {
+        id: "items".into(),
+        path: "sound/invented/line.wav".into(),
+    }));
+    assert_eq!(mix.project().tracks.len(), 1);
+    assert_eq!(mix.project().target.as_ref().map(|t| t.tag.as_str()), Some(r"objects\test\blaster"));
+
+    // Asking for the item in this level still opens the cooked tag.
+    let map = app.loaded_map().unwrap().to_owned();
+    app.dispatch(Action::OpenAsset { asset: "item:items:2".into(), map: Some(map) });
+    let Some(Doc::Tag(tag)) = app.front_doc() else { panic!("expected a sound tag, got {:?}", app.front_doc()) };
+    let tag = app.tags.tag(tag).unwrap();
+    assert_eq!(tag.group.0, *b"snd!");
+    assert_eq!(tag.name, r"objects\test\blaster");
+    assert_eq!(super::kinds::kind(tag.group).editor, super::kinds::Editor::Audition);
 
     // The `edits` item opens the tag its file names.
     app.dispatch(open("item:items:3"));

@@ -98,7 +98,11 @@ fn the_bar_changes_what_a_click_and_a_drag_take() {
     click(&mut h, &mut app, "tools-world>###geometry-pick-3");
     assert!(app.bsp.build.piece);
     assert!(h.scene.find("pane-world-geometry>###geometry-rest").is_ok(), "Piece opens the cutting tools");
-    assert!(h.scene.find("pane-world-geometry>###geometry-piece-own").is_ok());
+    assert!(h.scene.find("tools-world>###geometry-piece-own").is_ok());
+    let top = |id: &str| h.scene.find(&format!("pane-world-geometry>###{id}")).unwrap().0[1];
+    assert!(top("geometry-piece") < top("geometry-move-cut"));
+    assert!(top("geometry-move-cut") < top("geometry-limits"));
+    assert!(h.scene.find("pane-world-geometry>###geometry-surface").is_err());
     assert_eq!(mode(&mut app), Some(SelectMode::Face), "a piece is faces");
     click(&mut h, &mut app, "tools-world>###geometry-pick-1");
     assert!(!app.bsp.build.piece);
@@ -273,7 +277,7 @@ fn the_limits_use_the_open_bsp_and_refresh_when_its_scope_changes() {
     assert_eq!(now.status.as_ref().unwrap().tag, tag);
     assert_eq!(limits.map(|(_, name, _, _)| name), ["Faces", "Rooms", "Openings"]);
     assert_eq!(limits[1].3.used, 1);
-    assert_eq!(limits[2].3.used, 0);
+    assert_eq!(limits[2].3.used, 1, "the fixture's single portal");
 
     // Reopening a BSP with placed pieces changes scope even if the mesh
     // revision is identical. Selection and material data must be read again.

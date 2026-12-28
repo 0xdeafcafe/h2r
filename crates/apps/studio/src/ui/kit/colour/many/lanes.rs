@@ -10,8 +10,11 @@ use super::changes::{curve, ready, share};
 use super::shift::{BRIGHTEST, Ramp, Shift, Stuff, luminance};
 use super::{Item, Open};
 use crate::theme::{self, Paint};
-use crate::ui::kit::colour::gradient::{Along, Gradient};
-use crate::ui::kit::colour::value::display;
+use crate::ui::kit::colour::gradient::{self, Along, Gradient};
+use crate::ui::kit::colour::picker::{self, Of};
+use crate::ui::kit::colour::stops::{self, Past};
+use crate::ui::kit::colour::strip::{Laid, Strip};
+use crate::ui::kit::colour::value::{Kept, display};
 use crate::ui::kit::colour::wheel::whole;
 use crate::ui::kit::icon::{self, Icon};
 use crate::ui::kit::tips::Tip;
@@ -29,7 +32,16 @@ const MADE: usize = 5;
 /// A row, its name, and the hills under the rows.
 const ROW: f32 = 24.0;
 const NAME_W: f32 = 76.0;
+const TEXTURE_NAME_W: f32 = 52.0;
+const TEXTURE_LANE_BAR: f32 = 92.0;
+const TEXTURE_LANE_H: f32 = 12.0;
 const HILLS_H: f32 = 52.0;
+const DETAIL_INSET: f32 = 12.0;
+const DETAIL_H: f32 = 104.0;
+const RAMP_H: f32 = 22.0;
+const STOP_SIZE: [f32; 2] = [12.0, 18.0];
+const STOP_TIP: f32 = 6.0;
+const LIGHTNESS: Along<'static> = Along { name: "Lightness", ends: [0.0, BRIGHTEST], unit: "%", step: 1.0, decimals: 0, clock: false };
 /// Pieces a bar is painted in.
 const PIECES: usize = 16;
 
@@ -98,11 +110,13 @@ pub(super) struct Lane {
     /// None until one is made: the bar has the group's own colours.
     ramp: Option<Keyed<[f32; 3]>>,
     far: f32,
+    detail_stop: usize,
 }
 
 impl Lane {
     pub(super) fn clear(&mut self) {
         (self.ramp, self.far) = (None, 0.0);
+        self.detail_stop = 0;
     }
 
     pub(super) fn laid(&self) -> Ramp {
@@ -111,6 +125,14 @@ impl Lane {
 
     fn wear(&mut self, ramp: &Ramp) {
         (self.ramp, self.far) = (Some(curve(ramp)), ramp.how_far);
+        self.detail_stop = 0;
+    }
+
+    fn edit(&mut self, ramp: Keyed<[f32; 3]>) {
+        self.ramp = Some(ramp);
+        if self.far == 0.0 {
+            self.far = 1.0;
+        }
     }
 }
 
@@ -152,7 +174,7 @@ impl Open {
         for item in &self.items {
             let name = lane_of(item);
             if !self.lanes.iter().any(|l| l.name == name) {
-                self.lanes.push(Lane { name: name.to_owned(), stuff: item.stuff, ramp: None, far: 0.0 });
+                self.lanes.push(Lane { name: name.to_owned(), stuff: item.stuff, ramp: None, far: 0.0, detail_stop: 0 });
             }
         }
         // The new ones do nothing yet: that is not to be told.
@@ -200,7 +222,8 @@ impl Open {
     pub(super) fn gradients(&mut self, ui: &Ui) {
         let [x, y] = ui.cursor_screen_pos();
         let left = x + space::edge();
-        let wide = ui.content_region_avail()[0] - 2.0 * space::edge();
+        let room = ui.content_region_avail()[0];
+        let wide = (room - 2.0 * space::edge()).max(1.0);
         let rows: Vec<(usize, Tones)> = (0..self.lanes.len()).filter_map(|n| Some((n, self.lane_tones(n)?))).collect();
         let Some(first) = rows.first().map(|(n, _)| *n) else {
             text(ui, &theme::paint(), left, y, ROW, wide, t::DIM, "Tick something to lay a gradient over it");
@@ -211,7 +234,9 @@ impl Open {
             self.lane = first;
         }
         let arrow = size::ICON + 2.0 * space::icon();
-        let long = ((wide - NAME_W - arrow) * 0.5).floor().max(1.0);
+        let name_w = if self.textures { TEXTURE_NAME_W } else { NAME_W };
+        let long = ((wide - name_w - arrow) * 0.5).floor().max(1.0);
+        let long = if self.textures { long.min(TEXTURE_LANE_BAR) } else { long };
         for (i, (n, tones)) in rows.iter().enumerate() {
             let y = y + i as f32 * ROW;
             let selected = self.lane_row(ui, *n, tones, [left, y], long);
@@ -219,17 +244,28 @@ impl Open {
                 self.lane = *n;
             }
         }
-        let y = y + rows.len() as f32 * ROW + space::icon();
-        if let Some((_, tones)) = rows.iter().find(|(n, _)| *n == self.lane) {
-            self.hills(ui, tones, [left, y], wide);
+        // The loop can only select a lane with a row.
+        let selected = self.lane;
+        let Some((_, tones)) = rows.iter().find(|(n, _)| *n == selected) else { return };
+        let y = y + rows.len() as f32 * ROW;
+        if self.textures {
+            let left = x + DETAIL_INSET;
+            let top = y + space::EDGE;
+            let wide = (room - 2.0 * DETAIL_INSET).max(1.0);
+            self.hills(ui, tones, [left, top], wide);
+            self.lanes[selected].detail(ui, selected, tones, [left, top + HILLS_H], wide);
+            end_at(ui, [x, top + DETAIL_H]);
+        } else {
+            let top = y + space::icon();
+            self.hills(ui, tones, [left, top], wide);
+            end_at(ui, [x, top + HILLS_H + space::icon()]);
         }
-        end_at(ui, [x, y + HILLS_H + space::icon()]);
-        let lane = &mut self.lanes[self.lane];
+        let lane = &mut self.lanes[selected];
         let mut far = lane.far;
         let name = format!("How far, {}", lane.name);
         share(ui, "colour-many-ramp-far", Tip::new("How far", "From not at all to these colours alone").note(&name), &mut far, 0.0, None);
         if far > 0.0 && lane.ramp.is_none() {
-            lane.ramp = rows.iter().find(|(n, _)| *n == self.lane).map(|(_, tones)| tones.gradient());
+            lane.ramp = Some(tones.gradient());
         }
         lane.far = far;
     }
@@ -237,29 +273,27 @@ impl Open {
     /// What lane `n` is, and beside it what it is to be.
     fn lane_row(&mut self, ui: &Ui, n: usize, tones: &Tones, [x, y]: [f32; 2], long: f32) -> bool {
         let on = self.lane == n;
+        let name_w = if self.textures { TEXTURE_NAME_W } else { NAME_W };
+        let high = if self.textures { TEXTURE_LANE_H } else { ROW - 10.0 };
         let lane = &mut self.lanes[n];
         let own = tones.gradient();
         let dl = theme::paint();
-        let bars = x + NAME_W;
+        let bars = x + name_w;
         let does = "What the ticked ones are, from the darkest to the lightest. Press it for how much of them is that dark";
         ui.set_cursor_screen_pos([x, y]);
-        let was = tight(ui, || touch(ui, &format!("##colour-many-lane-{n}"), [NAME_W + long, ROW], &Tip::new(&lane.name, does)));
-        text(ui, &dl, x, y, ROW, NAME_W - space::icon(), if on { t::TEXT } else { was.ease(t::LABEL, t::TEXT, t::TEXT) }, &lane.name);
-        bar(&dl, [bars, y + 5.0], [bars + long, y + ROW - 5.0], &own);
+        let was = tight(ui, || touch(ui, &format!("##colour-many-lane-{n}"), [name_w + long, ROW], &Tip::new(&lane.name, does)));
+        text(ui, &dl, x, y, ROW, name_w - space::icon(), if on { t::TEXT } else { was.ease(t::LABEL, t::TEXT, t::TEXT) }, &lane.name);
+        let top = mid(y, ROW, high);
+        bar(&dl, [bars, top], [bars + long, top + high], &own);
         was.ring(ui, &dl, false);
         icon::draw(ui, Icon::Forward, [bars + long + space::icon(), mid(y, ROW, size::ICON)]);
         ui.set_cursor_screen_pos([bars + long + size::ICON + 2.0 * space::icon(), mid(y, ROW, size::field())]);
-        let along = Along { name: "Lightness", ends: [0.0, BRIGHTEST], unit: "%", step: 1.0, decimals: 0, clock: false };
         let tip = Tip::new(&lane.name, "What the darkest, the lightest and those between become. Drag it on to another row to give that the same");
         let id = format!("colour-many-gradient-{n}");
         let mut ramp = lane.ramp.clone().unwrap_or(own);
-        let changed = (Gradient { along, ..Gradient::new(&id, tip, long) }).show(ui, &mut ramp).changed;
+        let changed = (Gradient { along: LIGHTNESS, ..Gradient::new(&id, tip, long) }).show(ui, &mut ramp).changed;
         if changed {
-            lane.ramp = Some(ramp);
-            if lane.far == 0.0 {
-                // It began as what is there: all of it is what was changed.
-                lane.far = 1.0;
-            }
+            lane.edit(ramp);
         }
         ui.set_cursor_screen_pos([x, y + ROW]);
         was.clicked || changed
@@ -282,13 +316,68 @@ impl Open {
         for (n, hill) in tones.hills.iter().enumerate().filter(|(_, h)| **h > 0.0) {
             let left = x + n as f32 * each;
             let tall = ((HILLS_H - 6.0) * hill / most).max(1.0);
-            let ink = whole(ramp.at((n as f64 + 0.5) / HILLS as f64 * BRIGHTEST));
+            let right = left + each - 1.0_f32.min(each * 0.25);
+            let ink = if self.textures { t::DIM } else { whole(ramp.at((n as f64 + 0.5) / HILLS as f64 * BRIGHTEST)) };
             // The darkest would not be seen on the pane.
-            fill(&dl, [left, b[1] - tall - 1.0], [left + each - 1.0, b[1]], t::DIM);
-            fill(&dl, [left, b[1] - tall], [left + each - 1.0, b[1]], ink);
+            fill(&dl, [left, b[1] - tall - 1.0], [right, b[1]], t::DIM);
+            fill(&dl, [left, b[1] - tall], [right, b[1]], ink);
         }
         line(&dl, a, b, t::FIELD_LINE);
         on.ring(ui, &dl, false);
+    }
+}
+
+impl Lane {
+    /// Full-width ramp and stop strip in the Textures histogram. Editing
+    /// goes through the same stop picker as the compact lane fields.
+    fn detail(&mut self, ui: &Ui, n: usize, tones: &Tones, [x, y]: [f32; 2], width: f32) {
+        let ramp = self.ramp.clone().unwrap_or_else(|| tones.gradient());
+        let mut keys = stops::out_of(&ramp);
+        let past = Past::of(&keys, &LIGHTNESS, |at| stops::raw(&ramp.at(at)));
+        let laid = Laid { along: LIGHTNESS, kept: Kept::Screen, most: 1.0, sheer: false, fixed: false };
+        let name = &self.name;
+        let tip = Tip::new(name, "Pick a stop along the ramp to open its colour and position controls");
+        ui.set_cursor_screen_pos([x, y]);
+        let id = format!("##colour-many-ramp-detail-{n}");
+        let on = tight(ui, || touch(ui, &id, [width, DETAIL_H - HILLS_H], &tip));
+        let of = Of { id: on.id, name, kept: laid.kept, most: laid.most, sheer: laid.sheer, off: None };
+        let list = format!("{id}-picker");
+        let mut changed = picker::follow_stops(ui, &of, laid, &mut keys, past.clone());
+        if crate::ui::kit::touch::posed().is_none() && (on.clicked || picker::passes(ui, on.id)) {
+            if on.clicked && !on.focused {
+                let at = LIGHTNESS.at(f64::from((ui.io().mouse_pos()[0] - x) / width));
+                self.detail_stop = stops::nearest(&keys, at);
+            }
+            picker::open_stops(ui, &list, &of, &on, Strip::new(laid, &keys, past.clone(), self.detail_stop));
+        }
+        changed |= picker::popup_stops(ui, &list, &of, &on, &mut keys);
+        self.detail_stop = self.detail_stop.min(stops::count(&keys).saturating_sub(1));
+        let dl = theme::paint();
+        let b = [x + width, y + RAMP_H];
+        gradient::paint(&dl, [x, y], b, &LIGHTNESS, laid.kept, &keys, |at| past.at(&keys, &LIGHTNESS, at));
+        line(&dl, [x, y], b, t::FIELD_LINE);
+        let order = (0..stops::count(&keys)).filter(|n| *n != self.detail_stop).chain(std::iter::once(self.detail_stop));
+        for n in order {
+            let Some(at) = stops::place(&keys, n) else { continue };
+            let x = x + LIGHTNESS.share(at) * width;
+            let y = b[1] + 2.0;
+            let half = STOP_SIZE[0] * 0.5;
+            let shape = |inset: f32| [
+                [x, y + inset],
+                [x + half - inset, y + STOP_TIP + inset],
+                [x + half - inset, y + STOP_SIZE[1] - inset],
+                [x - half + inset, y + STOP_SIZE[1] - inset],
+                [x - half + inset, y + STOP_TIP + inset],
+            ];
+            let selected = n == self.detail_stop;
+            dl.add_poly(&shape(0.0), theme::ink(if selected { t::TEXT } else { t::LABEL }));
+            let colour = laid.kept.read(stops::value(&keys, n)).ink();
+            dl.add_poly(&shape(if selected { 2.0 } else { 1.0 }), theme::value_ink(colour));
+        }
+        on.ring(ui, &dl, false);
+        if changed {
+            self.edit(stops::back(&ramp, &keys));
+        }
     }
 }
 
@@ -314,7 +403,7 @@ mod tests {
 
     #[test]
     fn a_lane_does_nothing_until_it_goes_somewhere() {
-        let mut lane = Lane { name: "Rock".into(), stuff: Stuff::Rock, ramp: Some(plain_ramp()), far: 0.0 };
+        let mut lane = Lane { name: "Rock".into(), stuff: Stuff::Rock, ramp: Some(plain_ramp()), far: 0.0, detail_stop: 0 };
         assert_eq!(lane.laid(), Ramp::default());
         lane.wear(&ready(0, lane.stuff, 0.0));
         assert_eq!(lane.laid().stops, ready(0, Stuff::Rock, 0.0).stops);

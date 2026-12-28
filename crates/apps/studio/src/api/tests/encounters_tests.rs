@@ -144,6 +144,12 @@ fn a_squad_with_a_place_comes_with_its_first_member_as_one_step() {
     let t = Temp::new("encounters-place-squad");
     let (mut api, mut app) = open_from(&t, fixture::fixture_with_encounters_and_room());
     app.session.set_allow_growth(true);
+    let collision = app.session.collision().expect("the fixture's collision");
+    let encounters = &app.session.encounters().unwrap().now;
+    for raw in &encounters.zones[0].positions {
+        let point = scenario_edit::encounters::position_at(raw);
+        assert_eq!(collision.locate(point, None).map(|hit| hit.bsp), Some(0), "{point:?}");
+    }
     let add = |more: Value| {
         let mut p = json!({"op": "add", "kind": "squad", "position": [19.0, 8.0, 0.0], "facing": 0.5});
         p.as_object_mut().unwrap().extend(more.as_object().unwrap().clone());

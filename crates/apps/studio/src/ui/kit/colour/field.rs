@@ -16,6 +16,7 @@ use super::value::{Colour, Kept, parse};
 use crate::theme;
 use crate::ui::kit::drag::{self, Cargo, Carried};
 use crate::ui::kit::field::{Change, Number, TextField};
+use crate::ui::kit::layout::Area;
 use crate::ui::kit::tips::Tip;
 use crate::ui::kit::tokens::{self as t, size, space};
 use crate::ui::kit::touch::{fill_value, line, touch};
@@ -25,6 +26,21 @@ const SWATCH: f32 = 32.0;
 const NUMBER: f32 = 52.0;
 /// The hex is left out sooner than cut.
 const HEX: f32 = 60.0;
+
+/// Visible focus targets in the colour row, including optional numeric fields.
+#[derive(Clone, Copy, Default)]
+pub(crate) struct ColourBounds {
+    pub swatch: Option<Area>,
+    pub hex: Option<Area>,
+    pub strength: Option<Area>,
+    pub alpha: Option<Area>,
+}
+
+fn last_box(ui: &Ui) -> Area {
+    let a = ui.item_rect_min();
+    let b = ui.item_rect_max();
+    Area::new(a, [b[0] - a[0], b[1] - a[1]])
+}
 
 /// One colour, as a field of a form.
 #[derive(Clone, Copy, Debug)]
@@ -92,11 +108,16 @@ impl<'a> ColourField<'a> {
 
     /// Three numbers are a colour, four one with how much there is of it.
     pub(crate) fn show<V: Value>(&self, ui: &Ui, value: &mut V) -> Hit {
+        self.show_measured(ui, value, &mut ColourBounds::default())
+    }
+
+    pub(crate) fn show_measured<V: Value>(&self, ui: &Ui, value: &mut V, bounds: &mut ColourBounds) -> Hit {
+        *bounds = ColourBounds::default();
         let _off = crate::ui::kit::touch::disabled::off(ui, self.off);
         let was = raw(value);
         let now = self.kept.read(was);
         let mut next = now;
-        let hit = self.draw(ui, V::PARTS > 3, &mut next);
+        let hit = self.draw(ui, V::PARTS > 3, &mut next, bounds);
         if !hit.changed || next == now {
             return Hit { changed: false, ..hit };
         }
@@ -104,11 +125,12 @@ impl<'a> ColourField<'a> {
         hit
     }
 
-    fn draw(&self, ui: &Ui, sheer: bool, c: &mut Colour) -> Hit {
+    fn draw(&self, ui: &Ui, sheer: bool, c: &mut Colour, bounds: &mut ColourBounds) -> Hit {
         let words = c.words();
         let note = format!("{words}, {}. {}", c.name(), self.kept.says());
         let tip = if self.tip.note.is_empty() { self.tip.note(&note) } else { self.tip };
         let on = touch(ui, &format!("##{}-swatch", self.id), [SWATCH, size::field()], &tip);
+        bounds.swatch = Some(last_box(ui));
         let dl = theme::paint();
         let middle = (on.min[0] + on.max[0]) * 0.5;
         fill_value(&dl, on.min, on.max, c.ink());
@@ -125,6 +147,12 @@ impl<'a> ColourField<'a> {
         let mut changed = picker::follow(ui, &of, c);
         let list = format!("##{}-picker", self.id);
         let next = picker::passes(ui, on.id);
+        if let Some((pinned, None, at)) = crate::paint_probe::pose::colour(self.id, self.tip.name)
+            && self.off.is_none() && !picker::is_on(of.id)
+        {
+            picker::place_capture(pinned, at);
+            picker::open(ui, &list, &of, &on, *c);
+        }
         if (on.clicked || self.opens || next) && self.off.is_none() {
             picker::open(ui, &list, &of, &on, *c);
         }
@@ -142,14 +170,17 @@ impl<'a> ColourField<'a> {
         let hex_w = self.width - SWATCH - space::icon() - beside;
         if hex_w >= HEX {
             changed |= self.hex(ui, hex_w, c);
+            bounds.hex = Some(last_box(ui));
         }
         if self.most > 1.0 {
             let tip = Tip::new("Strength", "How many times as strong as white it is");
             changed |= self.number(ui, "strength", tip, [1.0, self.most], "\u{d7}", &mut c.strength);
+            bounds.strength = Some(last_box(ui));
         }
         if sheer {
             let tip = Tip::new("How much", "How much there is of the colour");
             changed |= self.number(ui, "alpha", tip, [0.0, 1.0], "", &mut c.alpha);
+            bounds.alpha = Some(last_box(ui));
         }
         let hit = settled(ui, on.id, changed);
         if hit.done {

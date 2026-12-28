@@ -298,6 +298,11 @@ fn a_strangers_clip_is_matched_and_becomes_one_of_his() {
     let row = json!({"index": 1, "from": "Arm", "to": "arm", "why": "name", "because": "Same name", "follow": null});
     assert_eq!((got["rows"].clone(), got["matched"].clone(), got["refused"].clone()), (json!([row]), json!(1), json!(null)), "{got}");
     assert_eq!(app.pose.bench.id(), "match");
+    let e = api.call(&mut app, m::POSE_MATCH, json!({"select": "Body"})).unwrap_err();
+    assert_eq!(e.code, code::INVALID_PARAMS);
+    let got = call(&mut api, &mut app, m::POSE_MATCH, json!({"select": "Arm"}));
+    assert_eq!(got["selected"], "Arm");
+    assert_eq!(app.pose.matching.picked, Some(1));
 
     // He is drawn in it, at the frame asked for, and his pose is as it was.
     // The file's z is his x.

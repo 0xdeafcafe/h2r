@@ -7,12 +7,12 @@ use dear_imgui_rs::Ui;
 use serde_json::{Value, json};
 use studio_proto::method;
 
+use super::kit::tokens::size;
 use super::map_list::MapListUi;
 use crate::api::{Provider, blockout::Blockout, models::Models};
 use crate::app::{App, map_cards, map_pack::Picture};
 use crate::viewport::Gpu;
 
-pub(super) const THUMB: f32 = 24.0;
 const PREFIX: &str = "forge-thumbnail-";
 
 #[derive(Default)]
@@ -49,7 +49,7 @@ impl Thumbnails {
         gpu: &mut Gpu<'_>,
         pictures: &mut MapListUi,
     ) -> Option<dear_imgui_rs::TextureId> {
-        if !ui.is_rect_visible([THUMB; 2]) {
+        if !ui.is_rect_visible([size::CHIP; 2]) {
             return None;
         }
         let map = app.forge_variants.open.as_ref().map(|o| o.map.clone());

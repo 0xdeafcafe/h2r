@@ -267,6 +267,9 @@ impl Play {
     /// Once a frame: the game followed, its answers taken, and what the
     /// page or a recording wants asked for.
     pub(super) fn profiler_pump(&mut self, app: &mut App, now: Instant) {
+        if crate::api::tour_state::profiler_readings() {
+            return;
+        }
         let dir = app.data_root().join("studio").join("profiler");
         app.profiler.open_files(dir);
         let session = self.is_paired().then(|| app.pairing.resolver.current()).flatten().map(|s| (s.nonce, s.endpoint.clone()));

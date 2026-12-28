@@ -23,8 +23,9 @@ use crate::ui::kit::icon::Icon;
 use crate::ui::kit::row::{self, Row};
 use crate::ui::kit::tile::Plate;
 use crate::ui::kit::tips::{self, Bound, Tip};
+use crate::ui::kit::layout::{self, Len, Pad};
 use crate::ui::kit::tokens::{size, space};
-use crate::ui::kit::touch::{end_at, scroll};
+use crate::ui::kit::touch::scroll;
 use crate::ui::screens::parts::{button, fact, opens, words_in};
 use crate::ui::shell::Cx;
 use dear_imgui_rs::TextureId;
@@ -328,28 +329,33 @@ impl Shelf {
         };
         let room = ui.content_region_avail()[0];
         feedback::message(ui, Level::Info, &words, room);
-        let width = ((room - 2.0 * space::EDGE - space::WORD) * 0.5).max(1.0).floor();
         for (n, change) in all.iter().take(SHOWN).enumerate() {
             let name = name_of(&Front::Ours(change.screen.clone()));
             if let Err(why) = &change.after {
                 feedback::message(ui, Level::Warning, &format!("{name} can't have it. {why}"), room);
                 continue;
             }
-            let [x, y] = ui.cursor_screen_pos();
-            for (side, after) in [false, true].into_iter().enumerate() {
-                // Another part of the name is another picture.
-                let key = format!("change {} {} {after}", change.screen, self.tries);
-                let got = page(cx, &key);
-                if got.is_none() {
-                    wanted.get_or_insert(Wanted::Change { key: key.clone(), n, after });
-                }
-                let (picture, nothing) = got.unwrap_or((None, "Being drawn"));
-                ui.set_cursor_screen_pos([x + space::EDGE + side as f32 * (width + space::WORD), y + space::ICON]);
-                let words = if after { "After" } else { "Before" };
-                let id = format!("menus-kit-change-{n}-{side}");
-                Plate { id: &id, tip: Tip::new(words, &name).note(&change.screen), picture, nothing, mark: None, selected: false }.show(ui, width);
-            }
-            end_at(ui, [x, y + space::ICON + Plate::height(width) + size::ROW * 0.25]);
+            layout::column(ui, |column| column.inset(Pad::sides(space::EDGE, space::GROUP), |pictures| {
+                let width = pictures.width();
+                let lengths = [Len::REST; 2];
+                let tall = layout::solve(&lengths, width, space::WORD).into_iter()
+                    .map(|(_, width)| Plate::height(width)).fold(0.0, f32::max);
+                pictures.band(tall, |row| {
+                    layout::across(ui, row.size(), &lengths, space::WORD, |side, cell| {
+                        let after = side == 1;
+                        // Another part of the name is another picture.
+                        let key = format!("change {} {} {after}", change.screen, self.tries);
+                        let got = page(cx, &key);
+                        if got.is_none() {
+                            wanted.get_or_insert(Wanted::Change { key: key.clone(), n, after });
+                        }
+                        let (picture, nothing) = got.unwrap_or((None, "Being drawn"));
+                        let words = if after { "After" } else { "Before" };
+                        let id = format!("menus-kit-change-{n}-{side}");
+                        Plate { id: &id, tip: Tip::new(words, &name).note(&change.screen), picture, nothing, mark: None, selected: false }.show(ui, cell.width());
+                    });
+                });
+            }));
         }
         if all.len() > SHOWN {
             words_in(ui, &format!("And {} more", all.len() - SHOWN));

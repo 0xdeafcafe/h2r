@@ -19,12 +19,12 @@ use crate::ui::kit::menu::{self, MenuRow};
 use crate::ui::kit::row::{self, Row};
 use crate::ui::kit::tips::{Bound, Tip};
 use crate::ui::kit::tokens::{size, space};
-use crate::ui::kit::touch::{end_at, scroll};
+use crate::ui::kit::layout::{self, Area, Dock};
 use crate::ui::kit::bar;
 use crate::ui::shell::Cx;
 
 const ADD: &str = "##voice-add";
-const ADD_W: f32 = 260.0;
+const ADD_W: f32 = size::DIALOG_CAP;
 /// The most lines listed under one voice, and the fewest letters lines are
 /// looked for with.
 const FOUND: usize = 6;
@@ -75,25 +75,28 @@ impl Voices {
     pub(super) fn draw(&mut self, cx: &mut Cx<'_, '_>, ears: &mut Ears) {
         let ui = cx.ui;
         interact::panel(ui, Panel::Page);
-        let [w, h] = cx.room;
-        let [x, y] = ui.cursor_screen_pos();
-        bar::ground(ui, w, size::PANE_TOOLS);
-        bar::pane_tools(ui, w, size::TOOL, |end| match end {
-            bar::End::Left => self.adds(cx, ears),
-            bar::End::Right => {
-                let does = "Leaves out the voices with no line on the level that is open";
-                if Tool::new("voices-short", Icon::Filter, "Only this level's", does).switch(self.short).show(ui) {
-                    self.short = !self.short;
+        let mut dock = Dock::new(ui, Area::here(ui, cx.room));
+        dock.top(size::PANE_TOOLS, |area| {
+            let w = area.width();
+            bar::ground(ui, w, size::PANE_TOOLS);
+            bar::pane_tools(ui, w, size::TOOL, |end| match end {
+                bar::End::Left => self.adds(cx, ears),
+                bar::End::Right => {
+                    let does = "Leaves out the voices with no line on the level that is open";
+                    if Tool::new("voices-short", Icon::Filter, "Only this level's", does).switch(self.short).show(ui) {
+                        self.short = !self.short;
+                    }
                 }
-            }
+            });
         });
-        ui.set_cursor_screen_pos([x, y + size::PANE_TOOLS]);
-        let tip = Tip::new("Search", "Finds a voice by its name, and lines by their words").key(Bound::Shell(Command::Find));
-        search(ui, "voices-find", tip, "Search voices and lines", &mut self.find, w);
-        let top = y + size::PANE_TOOLS + size::SEARCH;
-        ui.set_cursor_screen_pos([x, top]);
-        let room = [w, (y + h - top).max(1.0)];
-        scroll(ui, "##voices-rows", room, || self.rows(cx, ears, room));
+        dock.top(size::SEARCH, |area| {
+            let tip = Tip::new("Search", "Finds a voice by its name, and lines by their words").key(Bound::Shell(Command::Find));
+            search(ui, "voices-find", tip, "Search voices and lines", &mut self.find, area.width());
+        });
+        let rows = dock.rest();
+        rows.scroll(ui, "##voices-rows", |column| {
+            column.put(|w| self.rows(cx, ears, [w, rows.height()]));
+        });
     }
 
     fn adds(&mut self, cx: &mut Cx<'_, '_>, ears: &mut Ears) {
@@ -108,10 +111,12 @@ impl Voices {
                 ui.set_keyboard_focus_here();
             }
             TextField::new("voices-name", Tip::new("Name", "What the voice is called"), "Name", ADD_W).show(ui, &mut self.name);
-            let [x, y] = ui.cursor_screen_pos();
-            ui.set_cursor_screen_pos([x, y + space::WORD]);
             let off = self.name.trim().is_empty().then_some("Type a name first");
-            match menu::popup_actions(ui, "voices-add", "Add it", false, off) {
+            let answer = layout::column(ui, |column| {
+                column.space(space::WORD);
+                column.put(|_| menu::popup_actions(ui, "voices-add", "Add it", false, off))
+            });
+            match answer {
                 Some(true) => {
                     let done = cx.app.voice_cast_add(self.name.trim());
                     if let Some(id) = tell(cx.app, done) {
@@ -190,10 +195,10 @@ impl Voices {
         }
         // The level's own voices need a level.
         if any && cx.app.voice_level().map().is_none() && find.is_empty() {
-            let [x, y] = ui.cursor_screen_pos();
-            ui.set_cursor_screen_pos([x, y + space::WORD]);
-            row::group(ui, "Open a level to see who speaks on it");
-            end_at(ui, [x, ui.cursor_screen_pos()[1]]);
+            layout::column(ui, |column| {
+                column.space(space::WORD);
+                column.put(|_| row::group(ui, "Open a level to see who speaks on it"));
+            });
         }
     }
 }

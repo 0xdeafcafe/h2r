@@ -14,9 +14,9 @@ use crate::app::changes_rows::RowKey;
 use crate::ui::kit::tips::Tip;
 use crate::ui::kit::feedback::{self, Level};
 use crate::ui::kit::icon::Icon;
-use crate::ui::kit::layout::{self, Area, Pad};
 use crate::ui::kit::row::Row;
 use crate::ui::kit::tokens::space;
+use crate::ui::kit::layout::{self, Area, Pad};
 use crate::ui::shell::Cx;
 
 #[derive(Default)]
@@ -30,16 +30,14 @@ impl Side {
     pub(super) fn draw(&mut self, cx: &mut Cx<'_, '_>, pack: &Pack) -> Option<Ask> {
         let (ui, room) = (cx.ui, cx.room);
         let mut ask = None;
-        Area::here(ui, room).scroll(ui, "##changes-side", |column| {
-            ask = column.put(|_| {
-                let picked = Picked::of(cx);
-                match picked.keys.as_slice() {
-                    [] => None,
-                    [one] => self.one(cx, pack, one, &picked),
-                    _ => self.many(cx, &picked),
-                }
-            });
-        });
+        Area::here(ui, room).scroll(ui, "##changes-side", |column| column.put(|_| {
+            let picked = Picked::of(cx);
+            ask = match picked.keys.as_slice() {
+                [] => None,
+                [one] => self.one(cx, pack, one, &picked),
+                _ => self.many(cx, &picked),
+            };
+        }));
         ask
     }
 
@@ -62,17 +60,17 @@ impl Side {
             return None;
         }
         let mut ask = None;
-        if does(ui, "changes-go", Icon::Open, "Open where it is edited", "Goes to the field, or to the file, on a level that has it", None) {
+        if does(ui, "changes-go", Icon::Open, "Open in the editor", "Goes to the field, or to the file, on a level that has it", "Return", None) {
             ask = Some(Ask::Open(lead.clone()));
         }
-        if does(ui, "changes-move-row", Icon::Package, "Move to\u{2026}", MOVE, None) {
+        if does(ui, "changes-move-row", Icon::Package, "Move to\u{2026}", MOVE, "M", None) {
             ask = Some(Ask::Move(picked.keys.clone()));
         }
         let (words, _) = picked.switch();
-        if does(ui, "changes-turn-row", Icon::Show, words, TURN, picked.switch_off()) {
+        if does(ui, "changes-turn-row", Icon::Show, words, TURN, "O", picked.switch_off()) {
             ask = Some(Ask::Turn(picked.switched.clone(), !picked.on));
         }
-        if does(ui, "changes-out-row", Icon::Delete, "Take out", if picked.keys.len() > 1 { OUT } else { TAKE_OUT }, None) {
+        if does(ui, "changes-out-row", Icon::Delete, "Take out", if picked.keys.len() > 1 { OUT } else { TAKE_OUT }, "Delete", None) {
             ask = Some(Ask::TakeOut(picked.keys.clone()));
         }
         ask
@@ -81,8 +79,8 @@ impl Side {
 }
 
 /// Something to do, as a row of the pane.
-fn does(ui: &Ui, id: &str, icon: Icon, words: &str, does: &str, off: Option<&str>) -> bool {
-    Row::new(id, words).icon(icon).does(does).off(off).show(ui).clicked
+fn does(ui: &Ui, id: &str, icon: Icon, words: &str, does: &str, key: &str, off: Option<&str>) -> bool {
+    Row::new(id, words).icon(icon).does(does).note(key).off(off).show(ui).clicked
 }
 
 /// Words that stand out, in the pane's edges.
@@ -91,14 +89,12 @@ fn said(ui: &Ui, level: Level, words: &str) {
 }
 
 fn said_with_detail(ui: &Ui, level: Level, words: &str, detail: Option<&str>) {
-    layout::column(ui, |column| {
-        column.inset(Pad::sides(space::edge(), space::icon()), |inset| {
-            inset.put(|width| {
-                feedback::explain(ui, level, words, width);
-                if let Some(detail) = detail {
-                    crate::ui::kit::tips::last(ui, &Tip::new("Level coverage", words).note(detail));
-                }
-            });
+    layout::column(ui, |column| column.inset(Pad::sides(space::edge(), space::icon()), |column| {
+        column.put(|width| {
+            feedback::explain(ui, level, words, width);
+            if let Some(detail) = detail {
+                crate::ui::kit::tips::last(ui, &Tip::new("Level coverage", words).note(detail));
+            }
         });
-    });
+    }));
 }

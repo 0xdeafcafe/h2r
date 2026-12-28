@@ -32,7 +32,8 @@ use crate::ui::kit::stage::{self, Stage, StageHit};
 use crate::ui::kit::tips::{self, Bound, Tip};
 use crate::ui::kit::tile::media_image;
 use crate::ui::kit::tokens::{self as t, size, space};
-use crate::ui::kit::touch::{Touch, end_at};
+use crate::ui::kit::layout::Area;
+use crate::ui::kit::touch::Touch;
 use crate::ui::pose::short_name;
 use crate::ui::screens::parts;
 use crate::ui::shell::Cx;
@@ -233,6 +234,11 @@ impl View {
     }
 
     pub(super) fn draw(&mut self, cx: &mut Cx<'_, '_>, c: &Character, hand: &mut Hand, making: &mut Making) {
+        let ui = cx.ui;
+        Area::here(ui, cx.room).draw(ui, |area| self.draw_stage(cx, c, hand, making, area));
+    }
+
+    fn draw_stage(&mut self, cx: &mut Cx<'_, '_>, c: &Character, hand: &mut Hand, making: &mut Making, area: Area) {
         const RESTART: &str = "rig stage";
         use crate::ui::tags::restart::OrbitRecord;
         let identity = serde_json::to_string(&(&c.map, &c.group, &c.name)).unwrap_or_default();
@@ -244,8 +250,8 @@ impl View {
             }
         }
         let ui = cx.ui;
-        let room = cx.room;
-        let corner = ui.cursor_screen_pos();
+        let room = area.size();
+        let (corner, _) = area.corners();
         let scale = ui.io().display_framebuffer_scale();
         let texels = [0, 1].map(|i| (room[i] * scale[i]).round().max(1.0) as u32);
         let shot = match cx.studio.pose.shot(cx.app, cx.gpu, c, texels, ui.io().delta_time()) {
@@ -457,7 +463,6 @@ impl View {
         let camera = OrbitRecord::from(app.pose.view);
         cx.studio.tags.keep_preview(RESTART, &camera);
         parts::left_out(cx, "rig-left-out", corner, room, &lacks);
-        end_at(ui, [corner[0], corner[1] + room[1]]);
     }
 
     /// The picture and what the mouse did on it. While the pointer is on a

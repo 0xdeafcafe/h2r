@@ -704,7 +704,9 @@ fn hurting(cx: &mut Cx<'_, '_>, id: TagId, actions: Area, body: Area) -> String 
     }).unwrap_or(false);
 
     let mut dock = Dock::new(ui, body);
-    if let Ok((plan, hurt)) = &hurt {
+    if let Ok((plan, hurt)) = &hurt
+        && !plan.parts.is_empty()
+    {
         let rows = (plan.parts.len() as f32 * size::row()).min((body.height() * 0.4).max(size::row()));
         let list = dock.cut(Edge::Bottom, Len::Is(rows));
         dock.fill(|body| model(cx, id, body.size()));

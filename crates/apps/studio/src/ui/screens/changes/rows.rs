@@ -183,6 +183,12 @@ impl Rows {
     }
 }
 
+/// An edit that is not saved: what it is, and a button to save it.
+pub(in crate::ui) fn unsaved_row(ui: &Ui, id: &str, words: &str, edit: &PendingEdit, does: &str) -> RowHit {
+    let row = Row::new(id, words).icon(Icon::Save).changed(true).does(does);
+    row.trail_on_hover(Icon::SaveAll, "Save it", edit.saves()).show(ui)
+}
+
 /// What is edited and not saved, over what is.
 pub(super) fn unsaved_band(ui: &Ui, unsaved: &[(PendingEdit, String)], shut: &mut bool) -> Option<Ask> {
     if unsaved.is_empty() {
@@ -203,12 +209,6 @@ pub(super) fn unsaved_band(ui: &Ui, unsaved: &[(PendingEdit, String)], shut: &mu
         }
     }
     ask
-}
-
-/// A pending edit can be opened or saved from either Changes list.
-pub(in crate::ui) fn unsaved_row(ui: &Ui, id: &str, words: &str, edit: &PendingEdit, does: &str) -> RowHit {
-    Row::new(id, words).icon(Icon::Save).changed(true).does(does)
-        .trail_on_hover(Icon::SaveAll, "Save it", edit.saves()).show(ui)
 }
 
 /// Why the list is empty, and what would put something in it.

@@ -16,16 +16,17 @@ use crate::ui::kit::menu::{self, MenuRow};
 use crate::ui::kit::row::{self, Column};
 use crate::ui::kit::tips::Bound;
 use crate::ui::kit::tokens::{self as t, size, space};
-use crate::ui::kit::touch::{Touch, end_at};
+use crate::ui::kit::layout::{self, Area, Pad};
+use crate::ui::kit::touch::Touch;
 use crate::ui::kit::words::paragraph;
 use crate::ui::shell::Cx;
 
 const REMOVE: &str = "##voice-remove";
-const REMOVE_W: f32 = 320.0;
-const EMPTY_H: f32 = 160.0;
+const REMOVE_W: f32 = size::EMPTY_WIDTH;
+const EMPTY_H: f32 = size::LIST_SIDE_MIN;
 /// Under this the table's columns are the narrow ones.
-const WIDE: f32 = 760.0;
-const LENGTH_W: f32 = 60.0;
+const WIDE: f32 = size::DIALOG_WIDE;
+const LENGTH_W: f32 = size::VALUE_ROW_INLINE;
 
 #[derive(Default)]
 pub(super) struct Lines {
@@ -115,10 +116,12 @@ impl Lines {
             Pick::Made(_) => "Remove this line? Its sound is deleted from this Mac. The copy a package has stays.",
             _ => "Remove this line? Takes it made before stay in the list.",
         };
-        paragraph(ui, words, t::TEXT, REMOVE_W);
-        let [x, y] = ui.cursor_screen_pos();
-        ui.set_cursor_screen_pos([x, y + space::WORD]);
-        let Some(yes) = menu::popup_actions(ui, "voice-remove", "Remove", true, None) else { return };
+        let answer = layout::column_wide(ui, REMOVE_W, |column| {
+            column.gap(space::WORD);
+            column.put(|w| paragraph(ui, words, t::TEXT, w));
+            column.put(|_| menu::popup_actions(ui, "voice-remove", "Remove", true, None))
+        });
+        let Some(yes) = answer else { return };
         ui.close_current_popup();
         if let (true, Some((pick, _))) = (yes, self.asked.take()) {
             match pick {
@@ -164,7 +167,7 @@ impl Lines {
             return;
         }
 
-        let (name_w, wave_w, from_w) = if w >= WIDE { (212.0, 140.0, 168.0) } else { (148.0, 72.0, 104.0) };
+        let (name_w, wave_w, from_w) = if w >= WIDE { (size::SCREEN_THUMB[1], size::LEVEL_CARD, size::DIALOG_MIN_BUTTON) } else { (size::SCREEN_THUMB[1], size::VALUE_ROW_NUMBER, size::DIALOG_MIN_BUTTON) };
         let col = |title, width, right| Column { title, width, right };
         let columns = [col("Line", name_w, false), col("Sound", wave_w, false), col("Length", LENGTH_W, true), col("Words", 0.0, false), col("Words from", from_w, false)];
         if let Some(n) = row::table_head(ui, "voice-lines", &columns, self.sorted).filter(|n| *n != 1) {
@@ -174,24 +177,26 @@ impl Lines {
                 _ => Some((n, true)),
             };
         }
-        let [x, top] = ui.cursor_screen_pos();
         if std::mem::take(&mut self.go)
             && let Some(i) = rows.iter().position(|r| cx.app.voices.view.picked.as_ref() == Some(&r.pick))
         {
+            let ([_, top], _) = Area::here(ui, [w, size::ROW]).corners();
             ui.set_scroll_from_pos_y(top + size::ROW * i as f32 - ui.window_pos()[1], 0.5);
         }
         for i in ListClipper::new(rows.len()).items_height(size::ROW).begin(ui).iter() {
             self.row(cx, voice, i, &rows[i], &columns, [name_w, wave_w], ears);
         }
-        end_at(ui, [x, top + size::ROW * rows.len() as f32]);
         if most < total {
-            let y = ui.cursor_screen_pos()[1] + space::ICON;
-            ui.set_cursor_screen_pos([x + space::EDGE, y]);
-            let words = format!("Show all {total}");
-            if Button::new("voice-all", &words, "Lists every line").tone(Tone::Link).show(ui) {
-                cx.app.voices.view.all = true;
-            }
-            end_at(ui, [x, y + size::BUTTON + space::EDGE]);
+            layout::column_wide(ui, w, |column| {
+                column.inset(Pad::sides(space::EDGE, space::ICON), |inner| {
+                    inner.put(|_| {
+                        let words = format!("Show all {total}");
+                        if Button::new("voice-all", &words, "Lists every line").tone(Tone::Link).show(ui) {
+                            cx.app.voices.view.all = true;
+                        }
+                    });
+                });
+            });
         }
     }
 

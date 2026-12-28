@@ -5,6 +5,8 @@ use super::*;
 use crate::app::fx::render::{Batch, Look};
 use crate::theme::icon;
 use crate::ui::kit::card::picture;
+use crate::ui::kit::layout::{self, Area, Stick};
+use crate::ui::kit::tokens::space;
 use crate::ui::map_list::MapListUi;
 
 /// Behind the particles (sRGB-encoded, as the picture).
@@ -25,12 +27,11 @@ enum Framing {
 impl FxUi {
     pub(crate) fn hover(&mut self, ui: &Ui, app: &App, tag: TagId, gpu: &mut Gpu<'_>, pictures: &mut MapListUi, width: f32) {
         let size = [width, width * 0.58];
-        let _wrap = ui.push_text_wrap_pos(ui.cursor_pos()[0] + width);
         let Some(read) = self.read(app, tag) else {
             return;
         };
         match read {
-            Err(why) => words::wrapped(ui, why),
+            Err(why) => words::paragraph(ui, why, theme::TEXT, width),
             Ok(Read::Effect(e)) => {
                 let e = e.clone();
                 let dots = preview::effect(&e, self.time);
@@ -40,7 +41,7 @@ impl FxUi {
                         self.time = start;
                         crate::perf::keep_drawing("effect loop");
                     } else {
-                        words::wrapped(ui, "No particle burst in the preview range.");
+                        words::paragraph(ui, "No particle burst in the preview range.", theme::TEXT, width);
                     }
                     return;
                 }
@@ -64,25 +65,40 @@ impl FxUi {
                     words::muted(ui, "Decal bitmap unavailable");
                     return;
                 };
-                let [x, y] = ui.cursor_screen_pos();
-                ui.dummy(size);
-                picture::frame(ui, [[x, y], [x + size[0], y + size[1]]], theme::RULE_STRONG, None);
-                let (side, middle) = (0.92 * size[1], x + 0.5 * size[0]);
-                let top = y + 0.04 * size[1];
-                picture::part(ui, tex, [[middle - side * 0.5, top], [middle + side * 0.5, top + side]], [[0.0; 2], [1.0; 2]], tint);
-                words::muted(ui, "Decal · midpoint tint on grey");
+                layout::column_wide(ui, width, |column| {
+                    column.gap(space::FIELD);
+                    column.band(size[1], |area| {
+                        let (a, b) = area.corners();
+                        picture::frame(ui, [a, b], theme::RULE_STRONG, None);
+                        let decal = area.stick(Stick::Centre, [0.92 * area.height(); 2]);
+                        let (a, b) = decal.corners();
+                        picture::part(ui, tex, [a, b], [[0.0; 2], [1.0; 2]], tint);
+                    });
+                    column.put(|_| words::muted(ui, "Decal · midpoint tint on grey"));
+                });
             }
             _ => {}
         }
     }
 
-    /// `draws` by the game's particle draw
-    /// (`app::fx::render`), and under it what it leaves out. Its room is a
-    /// dummy, so the card takes no input.
+    /// The particle picture, followed by its render status.
     fn picture(&mut self, ui: &Ui, app: &App, gpu: &mut Gpu<'_>, draws: &[Batch], framing: Framing, room: [f32; 2]) {
-        let [x, y] = ui.cursor_screen_pos();
-        ui.dummy(room);
-        let size = picture_size(room);
+        layout::column_wide(ui, room[0], |column| {
+            column.gap(space::FIELD);
+            if let Some(result) = column.band(room[1], |area| self.draw_picture(ui, app, gpu, draws, framing, area)) {
+                column.put(|width| match result {
+                    Ok(Some(why)) => words::paragraph(ui, &why, theme::TEXT, width),
+                    Ok(None) => words::muted(ui, "GPU particles · studio motion · unlit"),
+                    Err(why) => words::paragraph(ui, &why, theme::WARN, width),
+                });
+            }
+        });
+    }
+
+    fn draw_picture(
+        &mut self, ui: &Ui, app: &App, gpu: &mut Gpu<'_>, draws: &[Batch], framing: Framing, area: Area,
+    ) -> Result<Option<String>, String> {
+        let size = picture_size(area.size());
         if self.rendered.as_ref().is_none_or(|r| r.stage.size() != size) {
             if let Some(old) = self.rendered.take() {
                 let _ = gpu.renderer.unregister_external_texture(old.id);
@@ -90,17 +106,14 @@ impl FxUi {
             let stage = render::Stage::new(gpu.device, size);
             match gpu.renderer.register_external_texture(stage.colour_view()) {
                 Ok(id) => self.rendered = Some(Rendered { stage, id, drawn: None }),
-                Err(e) => {
-                    words::warning(ui, format!("{} No picture: {e}", icon::ALERT));
-                    return;
-                }
+                Err(e) => return Err(format!("{} No picture: {e}", icon::ALERT)),
             }
         }
         let tags = render::particles(draws);
         self.build(app, &tags);
         let rev = app.shown_tags().rev();
         let Some(r) = self.rendered.as_mut() else {
-            return;
+            return Err("No picture".to_owned());
         };
         let mut refused: Option<String> = None;
         for t in &tags {
@@ -126,11 +139,8 @@ impl FxUi {
             r.stage.draw_on(gpu.device, gpu.queue, &camera, BACKGROUND, draws, grid);
             r.drawn = Some(key);
         }
-        let corner = [x + room[0], y + room[1]];
-        picture::part(ui, r.id.texture_id(), [[x, y], corner], [[0.0; 2], [1.0; 2]], theme::IMAGE);
-        match refused {
-            Some(why) => words::wrapped(ui, why),
-            None => words::muted(ui, "GPU particles · studio motion · unlit"),
-        }
+        let (a, b) = area.corners();
+        picture::part(ui, r.id.texture_id(), [a, b], [[0.0; 2], [1.0; 2]], theme::IMAGE);
+        Ok(refused)
     }
 }

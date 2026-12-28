@@ -60,6 +60,7 @@ fn ground_samples_leave_the_clock_alone_until_pressed() {
     page("ground-clock", Some(SKY_WITH_MOON), |h, app| {
         env::set_playing(app, false).unwrap();
         env::set_hour(app, 9.0).unwrap();
+        app.sky_screen.pane = Some("day");
         frames(h, app, 4);
         assert!((app.sky_hour() - 9.0).abs() < 0.01);
         press(h, app, "pane-skybox-day>##ground-3");
@@ -72,10 +73,10 @@ fn ground_samples_leave_the_clock_alone_until_pressed() {
 #[test]
 fn the_page_has_its_picture_its_list_its_numbers_and_its_day() {
     page("sky-parts", Some(SKY_WITH_MOON), |h, app| {
-        for part in ["win:screen-skybox", "win:pane-skybox-layers", "win:pane-skybox-picked", "win:pane-skybox-day"] {
+        for part in ["win:screen-skybox", "win:pane-skybox-layers", "win:pane-skybox-picked", "win:pane-skybox-pieces", "pane-skybox-pieces>###skybox-compact-day"] {
             assert!(h.scene.find(part).is_ok(), "{part}");
         }
-        // The whole sky's numbers, and the pieces, are a tab away.
+        // The full day and the whole sky's numbers are a tab away.
         assert_eq!(app.front_page(), Page::Sky);
     });
 }

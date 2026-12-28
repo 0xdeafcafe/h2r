@@ -270,7 +270,12 @@ pub fn fixture_with_encounters() -> Vec<u8> {
 
 /// A growable encounter whose firing positions are in an invented BSP.
 pub fn fixture_with_encounters_and_room() -> Vec<u8> {
-    at_end(with_encounters(fixture_with_tree(&collision_room([11.0, 3.0, 0.0]))))
+    let mut bytes = with_encounters(fixture_with_tree(&collision_room([11.0, 3.0, 0.0])));
+    // Both front firing positions must also stand on the room's floor.
+    for (index, x) in [(0, 12.0), (1, 13.0)] {
+        putf(&mut bytes, sfile(encounters_at::POSITIONS + index * 0x20), x);
+    }
+    at_end(bytes)
 }
 
 fn with_encounters(mut b: Vec<u8>) -> Vec<u8> {

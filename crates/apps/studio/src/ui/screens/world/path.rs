@@ -6,14 +6,15 @@
 
 use std::collections::{HashMap, HashSet};
 
-use dear_imgui_rs::{ListClipper, TextureId, Ui};
+use dear_imgui_rs::{ListClipper, MouseButton, TextureId, Ui};
 use dear_imgui_wgpu::ExternalTextureId;
 use path_array::{Align, Spacing};
 use scenario_edit::native_view::preview::{self, Matrix};
 use scenario_edit::{BlockKind, Role};
 
 use super::land;
-use super::place::piece_words;
+use super::place::{piece_words, preview as piece_preview};
+use crate::ui::kit::card::Card;
 use crate::app::App;
 use crate::app::model_view::framing::{angles, fit};
 use crate::app::path_tool::{Budget, auto_handles, is_smooth, split};
@@ -30,15 +31,11 @@ use crate::ui::kit::row::Row;
 use crate::ui::kit::tabs;
 use crate::ui::kit::tips::{Bound, Tip};
 use crate::ui::kit::tokens::{size, space};
-use crate::ui::kit::touch::scroll;
+use crate::ui::kit::layout::Area;
 use crate::ui::kit::words::thousands;
 use crate::ui::shell::Cx;
 
 pub(super) const ID: &str = "path";
-
-/// The spaces and offsets go this far, in the world's units.
-const FAR: f32 = 10.0;
-const OFF: f32 = 5.0;
 
 pub(super) struct Pane {
     /// The path, its pieces, their spacing, their turn and the point.
@@ -98,7 +95,8 @@ impl Pictures {
                 return None;
             }
             Model::Ready(piece) => piece.bounds().and_then(|bounds| {
-                let size = [52, 32]; // The kit row's 26 by 16 point picture at 2×.
+                // Keep enough detail for a single repeat piece, even after removing a second one.
+                let size = piece_preview::PATH.map(|side| (side * 2.0) as u32);
                 let camera = fit(bounds, &[], angles(group, bounds), size, 0.0);
                 let gpu = &mut cx.gpu;
                 let texture = preview::render(
@@ -176,7 +174,7 @@ fn fact(ui: &Ui, id: &str, name: &str, does: &str, value: &str) {
     });
 }
 
-fn pieces_of(n: usize) -> String {
+pub(super) fn pieces_of(n: usize) -> String {
     format!("{n} {}", if n == 1 { "piece" } else { "pieces" })
 }
 
@@ -202,13 +200,13 @@ impl Pane {
                 }
             }
         } else {
-            scroll(ui, "##path-pane", room, || {
-                self.path(cx, drawn);
-                self.pieces(cx, &items);
+            Area::here(ui, room).scroll(ui, "##path-pane", |col| {
+                col.put(|_| self.path(cx, drawn));
+                col.put(|_| self.pieces(cx, &items));
                 if !cx.app.path_tool.doc.pieces.is_empty() {
-                    self.spacing(cx);
-                    self.turn(cx);
-                    self.point(cx);
+                    col.put(|_| self.spacing(cx));
+                    col.put(|_| self.turn(cx));
+                    col.put(|_| self.point(cx));
                 }
             });
         }
@@ -254,7 +252,7 @@ impl Pane {
         let Some(id) = id else {
             let off = made.map_or(Some("Draw it first"), |m| m.off());
             let button = Button::new("path-place", "Place it", "Puts the pieces in the level as one step of Undo")
-                .key(Bound::Own("Return")).tone(Tone::Primary).off(off);
+                .icon(Icon::Done).key(Bound::Own("Return")).tone(Tone::Primary).off(off);
             let mut place = false;
             land::acts(ui, |w| {
                 bar::ends(ui, w, button.natural(ui), |end| {
@@ -329,12 +327,22 @@ impl Pane {
             let kind = scenario_edit::layout::block(piece.block).label;
             let picture = library_piece.as_ref().and_then(|(tag, group)| self.pictures.show(cx, tag, *group));
             let does = "Double-click or press Enter to replace this piece";
-            let hit = Row::new(&id, &name).list().icon(Icon::Crate).thumbnail(picture).of(kind)
-                .selected(self.piece == i, cx.focused).does(does).show(ui);
-            if hit.clicked || hit.opened {
-                self.piece = i;
-            }
-            if hit.opened && !items.is_empty() {
+            let opened = if count == 1 {
+                let from = cx.app.session.map_name().map(|name| cx.app.name_of_map(name)).unwrap_or_default();
+                let note = piece_preview::source(kind, &from);
+                let card = Card { id: &id, tip: Tip::new(&name, does), note: &note, picture, icon: Icon::Crate, selected: false, off: None };
+                piece_preview::show(ui, card, piece_preview::PATH, &[]).is_some_and(|hit| {
+                    (hit.hovered && ui.is_mouse_double_clicked(MouseButton::Left)) || hit.return_pressed(ui)
+                })
+            } else {
+                let hit = Row::new(&id, &name).list().icon(Icon::Crate).thumbnail(picture).of(kind)
+                    .selected(self.piece == i, cx.focused).does(does).show(ui);
+                if hit.clicked || hit.opened {
+                    self.piece = i;
+                }
+                hit.opened
+            };
+            if opened && !items.is_empty() {
                 self.ask_for_piece(i);
             }
         }
@@ -435,7 +443,7 @@ impl Pane {
             Spacing::PieceLength => {}
             Spacing::Gap { gap } => {
                 let tip = Tip::new("Gap", "The space after each. Below nothing, they overlap");
-                changed |= number(ui, "path-gap", tip, 0.5, gap, |n| n.ends([-0.9 * shortest, FAR]).step(0.02, 2).unit("units"));
+                changed |= number(ui, "path-gap", tip, 0.5, gap, |n| n.ends([-0.9 * shortest, 10.0]).step(0.02, 2).unit("units"));
             }
             Spacing::Count { count } => {
                 let tip = Tip::new("How many", "Exactly this many, over the whole path");
@@ -483,7 +491,7 @@ impl Pane {
             ("path-side", Tip::new("To the side", "Off the line to its right. Below nothing, to its left"), 0),
             ("path-lift", Tip::new("Up", "Off the line, upwards"), 1),
         ] {
-            changed |= number(ui, id, tip, 0.0, &mut recipe.offset[at], |n| n.ends([-OFF, OFF]).step(0.02, 2).unit("units"));
+            changed |= number(ui, id, tip, 0.0, &mut recipe.offset[at], |n| n.ends([-5.0, 5.0]).step(0.02, 2).unit("units"));
         }
         let tip = Tip::new("Roll", "Turns every one of them about the line");
         changed |= number(ui, "path-bank", tip, 0.0, &mut recipe.bank, |n| n.ends([-180.0, 180.0]).step(0.5, 0).unit("\u{b0}"));
@@ -509,7 +517,8 @@ impl Pane {
             let tip = Tip::new("Shape", "How the line goes through this point");
             let mut shape = None;
             land::property(ui, "path-point-shape", tip, None, |_| {
-                shape = tabs::segmented(ui, &["Corner", "Curve"], "path-point-shape", now);
+                shape = tabs::segmented_tips(ui, &["Corner", "Curve"],
+                    &["Lets the handles turn independently", "Keeps both handles on one line"], "path-point-shape", now);
             });
             if let Some(k) = shape.filter(|&k| k != now) {
                 auto_handles(&mut recipe.points, i, closed, k == 1);

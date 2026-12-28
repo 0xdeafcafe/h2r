@@ -46,7 +46,13 @@ any window size.
 | `flow` | Buttons, tags and chips that go on to the next line |
 | `tiles` | Equal cards or pictures, as many beside each other as fit |
 | `Area::stick` | One thing in a corner or in the centre, over a picture |
-| `Area::scroll` | A column taller than its room |
+| `Area::scroll`, `Area::scroll_across` | Content taller or wider than its room |
+| `Dock::top_column` | Reserve the height used by a column and leave the rest for the page |
+| `Column::beside`, `Column::cards` | Fit the tallest neighbour in each row of columns or wrapping cards |
+| `flow_height`, `tile_columns` | Measure the same wrap or column count before placing the contents |
+| `Area::inset` | Anchor a part inside padded edges |
+| `Area::two_lines` | Centre a body line and caption together |
+| `Area::overlay`, `Area::overlay_controls` | Draw over the base area or give controls their own input region |
 
 A length is one of three: `Len::Is` a size from the tokens or the width of
 its words, `Len::Rest` what the others leave (with a least), or `Len::Part`
@@ -73,7 +79,8 @@ each page against its drawing.
 
 ## Sizes
 
-The grid is 4 points. Adjacent toolbar tools have 2 points between them, the fields in a form 6.
+The grid is 4 points. Tools have a 2 pt gap in the main toolbar, 4 pt in document bars and no gap in pane bars.
+A screen can supply a changing pane heading with `Screen::pane_title`. The tab keeps its short name and stable ID.
 
 | Part | Points |
 |---|---|
@@ -82,21 +89,30 @@ The grid is 4 points. Adjacent toolbar tools have 2 points between them, the fie
 | Options bar, pane tools | 28 |
 | Pane title, pane tabs, search, status bar | 24 |
 | Section bar, menu row, table head | 24 |
-| Row of a list, tree or table | 20, indent 16 a level. Home links and recent work, Games, History entries and dialog choices use 22 |
-| Form row | 24, with a 20 high field that always has its line. The whole row lights up under the pointer |
+| List, tree or dense table | 20, indent 16 a level. `Row::subtitle` uses 44 for two lines |
+| File and shortcut tables | 24 for `TableRow::Standard` and `TableRow::Binding`. Use the same height for clipping and selection |
+| Home | 28 section with 12 at both ends, 22 links and recent work, 44 setup steps with a green tick for completion |
+| Games | 36 desktop, 40 compact |
+| History | 52 event with 68 × 40 picture, 24 save point, 44 ruler in a 60 band |
+| Status message | `size::MESSAGE_ROW` reserves 24, with 8 between icon and text. A wrapped explanation grows with its contents |
+| Form row | 22, with a 20 high field or segmented switch centred in the row. The whole row lights up under the pointer |
 | Field, combo, button | 20 |
-| Dialog button | 26 high, 88 wide or more |
+| Dialog button | 24 high, 80 wide or more |
 | Tool button | 24 square, 16 icon |
 | Tool strip | 32 wide |
 | Tile of a pane's grid of tools | 52 high, four across, 20 icon over its name |
 | Layer | 44 high with its eye, a 32 picture, its name over what lays it, its share |
 | Small picture | One of many in a square: a frame, a side, one that was made. The one that is worked on has a blue edge |
-| Picture strip | A list's row with a picture under its name, a point for each of its pixels, 14 to 48 high: a font, by a line drawn in it (`tile::Strip`) |
+| Font specimen | 56, preview at native scale between 14 and 48 high (`tile::Strip`) |
+| Bake queue and Upscale | 56 with a 76 × 44 picture for baking, 44 with a 36 square and status for Upscale |
+| Picture AI | Dashed Add tile 44 high. `feedback::picture_job` uses 420 × 54, padding 12 and a 24 bottom inset |
 | Tick box | 14, and the whole row takes the click |
-| Key plate, tooltip | 14 high text on 11; 8 inside |
+| Key plate | 16 high with a 1 edge and 4 padding each side. ⌘K spans 27.5. Binding cells use 14 high and a minimum width of 32 |
+| Keyboard | Six rows of 44 high keys, 4 gaps, 12 above, 16 at the sides and below. Short windows use 20 high keys |
+| Tooltip | 8 inside |
 | Tag form | label 208 less 8 for each rail, value 440 |
 | Property pane | label 100, value to the edge, 8 for its mark |
-| Preview settings | 24 high, label measured across the group, field to the shared right edge |
+| Preview settings | 22 high, label measured across the group, field to the shared right edge |
 | Left pane, right pane | 240 (200 to 480), 304 (240 to 560) |
 | Gap between panes | 4 |
 | Inside a field, a word, a pane, a dialog | 4, 8, 8, 16 |
@@ -107,9 +123,9 @@ The grid is 4 points. Adjacent toolbar tools have 2 points between them, the fie
 | Style | Size, line | For |
 |---|---|---|
 | Text | 12, 16 | Everything |
-| Strong | 12, 16 semibold | Section names, the open level |
+| Strong | 12, 16 semibold (600) | Section names, the open level |
 | Small | 11, 14 | Second lines, key plates, axis numbers |
-| Heading | 16, 20 semibold | A page's own name, once |
+| Heading | 16, 20 semibold (600) | A page's own name, once |
 | Title | 28, 36 light | Start only |
 | Code | 12, 18 JetBrains Mono | Scripts, bytes, console |
 
@@ -138,10 +154,10 @@ in local storage. System uses dark if the host reports no preference.
 |---|---|---|
 | Window, pane, document, popup | `2d2d30 252526 1e1e1e 1b1b1c` | `efeff2 f8f8fa ffffff fdfdfe` |
 | Field, its outline, decorative rule | `333337 434346 3f3f46` | `ffffff 787984 c9cad1` |
-| Text, label, quiet, off | `f1f1f1 d0d0d0 a0a0a0 7a7a7a` | `0b0c0e 1c1e22 41444a 62636b` |
+| Text, label, quiet, off | `f1f1f1 d0d0d0 a0a0a0 7a7a7a` | `101014 303038 535660 62636b` |
 | Active tool, focused pane and primary button | `007acc` | `007acc` |
 | Selected, selected elsewhere | `2a76c9 3f3f45` | `006cba cddff1` |
-| Focus and links, value fill | `55aaff 1f4a6b` | `0048b8 c9e5fa` |
+| Focus and links, value fill | `55aaff 1f4a6b` | `005596 c9e5fa` |
 | Changed, warning, good, bad | `4ea6ea e8c15a 7cc36e e8685c` | `005995 795300 206329 a32920` |
 | Playing, nothing open | `c45000 66206f` | `aa4200 66206f` |
 | Form rails | `3f7fb5 5c9a50 b98a3a 8a6fc0` | `236595 397030 83580c 674398` |
@@ -266,7 +282,7 @@ box belongs to the drawing. A larger target does not stretch the art.
 | `.b` `.b.big` | Height, padding and type | 20, sides 8, gap 4. Large 24, sides 12, minimum 80, regular 12/16 | 20 or 24. Natural widths add 18 or 26 including border, plus 14 and 4 for an icon | `button.rs:99` |
 | `.b.h` `.b.p` `.b.fo` `.b.x` | Face and edge | 46464d to 3d3d44 with 555558. Hover 4a4a52 with 6a6a70. Press 007acc. Focus double link. Off window, line, off text | Same stops and states, outer focus rule extends 1 | `button.rs:157` |
 | `.b.prim` `.b.bad` `.lk` | Action colours | 1a8ad8 to 0074c4 with 2a95e0, hover 1c97ea, press 0061a3. Red a5382e with c9584c. Link 55aaff | Same colours, white action text. Link underlines on hover and turns white when held | `button.rs:145`, `tokens.rs:150` |
-| `.seg` `.seg.w` `.seg .o` | Choices | Height 20, field and 1 field line, sides 8 or equal widths with 4, selected pane, white, inset link | 20 faces in 24 targets, 8 sides and shared 1 separators, dark selected face with link edge. Width follows text in the toolbar | `tabs.rs:205` |
+| `.seg` `.seg.w` `.seg .o` | Choices | Height 20, field and 1 field line, sides 8 or equal widths with 4, selected pane, white, inset link | 20 face and target, shared 1 separators, selected pane with link edge. Natural width with 8 sides or equal widths with 4 | `tabs.rs:205` |
 | `.t.tg` `.b.tg` | Latched | 252526 with link edge | Tool switch uses 252526 and 55aaff. Word choices use the segmented switch | `button.rs:263`, `tabs.rs:205` |
 
 ### Panes, menus and fields
@@ -278,7 +294,7 @@ box belongs to the drawing. A larger target does not stretch the art.
 | `.pb` `.pl` | Body and tools | Pane, 1 line, clipped below tools. Tools 28, sides 2, gap 0, dim label margins 8 and 4 | Dock frame starts under title. Bars and search occupy the start of the scroll child. Tools 28, 2, 0. Word padding 4 either side | `../shell/docks.rs:562`, `bar.rs:431` |
 | `.ft` `.ft .o` | Pane choices | 24, sides 8, line 22, selected pane, link, 1 line except top | 24, 8, 22, three selected edges, keyboard steps | `tabs.rs:251` |
 | `.tabs` `.tab` `.tab.o` `.tab.idle` `.tab.h` | Documents | 22 over 2 accent, gap 4, sides 8, active right 4. Active blue ramp, idle line, hover 1c97ea | 22 plus 2, 4 gap, 14 icons, pin and close in front. Focus ramp, idle grey and hover blue | `tabs.rs:91`, `tabs.rs:164` |
-| `.db` `.db label` | Document tools | 28, sides and gap 4, 1 bottom line, dim, left 4 | 28, 4 inset, bottom line. Shared toolbar groups use 2 between tools, labels have 4 padding | `bar.rs:26`, `bar.rs:338` |
+| `.db` `.db label` | Document tools | 28, sides and gap 4, 1 bottom line, dim, left 4 | 28, 4 inset, bottom line. Document groups use 4 between tools, labels have 4 padding | `bar.rs:26`, `bar.rs:338` |
 | `.pop` | Edge and elevation | 1b1b1c, 1 square 3f3f46, black 60% shadow at 0,4 blur 12 | 1 horizontal and 3 vertical inset including edge, sampled shadow around window, modal edge 4a4a50 | `menu.rs:140`, `../../theme.rs:2006`, `../../theme.rs:5218` |
 | `.mi` `.mi .ic` `.mi .n` | Row | 24, left 4, icon column 20, gap 8, right 8, dim key with 24 extra left | Icon at 6,4 in row, text x 32, key gap at least 32. Submenu arrow box 12 | `menu.rs:287` |
 | `.mi.h` `.mi.x` | Pointer, keyboard, disabled | Hover 333334, disabled 7a7a7a and icon 35% | Focus and hover 333334, drag or press accent with white. Disabled has no highlight and no action | `menu.rs:309` |
@@ -301,7 +317,7 @@ bar can open the same rows from its **Preview settings** button.
 | `.sec` `.sec .n` | Section | 24, 4 inset and gap, 3e3e43 to 38383c, 1 top 4a4a4f, semibold title and regular dim count | 24 band, 4, same ramp and rule, hover 47474d, keyboard fold | `form.rs:241`, `form.rs:285` |
 | `.fs` `.f` `.f>.l` `.f.L` `.f>span.r` | Inspector | Vertical inset 4, 22 row, 100 right label or left with L, 8 gap, stretching value, 4 right | Container supplies inset. Right label in 100, field at 108 with 1 above and below, left names in forms. Tall controls extend the row | `form.rs:107`, `form.rs:154` |
 | `.f>.mk` `.mk.y` `.mk.g` | Change | 8 square, 77777c edge, text or gold fill, 4 from value | 8 visible, 12 hit area, 16 reserved beside field including margins, text or gold | `form.rs:178` |
-| `.form` `.fm` `.fm>.l` `.fm>.w` `.fm>.k` | Tag layout | Outer 4,8,8,0. Minimum 22, vertical 1, line 20, label 208 less depth, value 440, dim note after 8 | Form starts at caller cursor. Field y + 3, 208 less 8 per rail, up to 440, note gap 8. A narrow sheet can stack | `form.rs:209`, `form/sheet.rs` |
+| `.form` `.fm` `.fm>.l` `.fm>.w` `.fm>.k` | Tag layout | Outer 4,8,8,0. Minimum 22, vertical 1, line 20, label 208 less depth, value 440, dim note after 8 | Form starts at caller cursor. Field y + 1, 208 less 8 per rail, up to 440, note gap 8. A narrow sheet can stack | `form.rs:209`, `form/sheet.rs` |
 | `.fm.ed` `.fm.gd` | Change bar | 2 wide at −5, top and bottom 2, info or gold | 2 in the label lead, 2 clear above and below, info or gold | `form.rs:55` |
 | `.lv` `.lv.a1` `.lv.a2` `.lv.a3` `.lv.a4` | Nesting | 4 outer margin, 3 rail and 5 inset. 3f7fb5, 5c9a50, b98a3a, 8a6fc0 | 8 per level, rail 3, four colours. Inner rail differs from its parent | `form.rs:307`, `tokens.rs:45` |
 | `.crumb` | Navigation | Gap 2, words padded 4 | Clickable words with 12 separator space. Middle folds into a 32 menu at narrow widths | `form.rs:453`, `form.rs:508` |
@@ -324,7 +340,7 @@ bar can open the same rows from its **Preview settings** button.
 | `.tip` | Tooltip | Padding 8, 424248f2 to 2c2c30f2, 1 edge 5a5a60, shadow 0,4 blur 12 at 53% | Same stops, padding and edge, sampled shadow, optional 104 × 66 image | `tips.rs:456`, `../../theme.rs:5218` |
 | `.kc` `.kh` | Shortcut plate and hint | 11/14, 4 sides. Plate popup with 555558 edge. Hint semibold document ink on text, shadow 0,1 blur 3 | Plate inset 5 including 1 edge. Hint 14 high, padding 4, after 300 ms, soft shadow | `tips.rs:518`, `keys.rs:307` |
 | `.th` `.card.o` | Picture and caption | 1a1a1c cover, line, selected 1f3b57 with link border and outer 1 | Cover preserves aspect. 1 frame, double selection edge, caption 34 including 16 and 14 lines | `card.rs:43`, `card.rs:101`, `card.rs:150` |
-| `.note` `.lkk` | Notes and links | Label with 8 inset. Link 24, gap 8, link ink | Pane inset 8. Start link 24 or 44 with second line | `pane.rs:170`, `start.rs:115` |
+| `.note` `.lkk` | Notes and links | Label with 8 inset. Link 24, gap 8, link ink | Pane inset 8. Start link 22 or 44 with second line | `pane.rs:170`, `start.rs:115` |
 | `.lay` `.lay.o` `.lay.on` | Layer | 44, gap and padding 8, bottom 303033. Idle 3f3f46, selected 1f3b57 | 44 with 32 image, 8 spacing, 1 bottom line and two selection strengths | `tile.rs:217`, `tile.rs:253` |
 | `.q` `.bt` `.bt.o` `.bt.h` | Tool grid | Four equal columns, 4 gaps and 4 by 8 padding. Tiles 52, selected 1f3b57 with link border, hover field hover | Caller chooses column count. 52 with 20 icon, 4 gap, 14 caption, same spacing and state colours | `tile.rs:16`, `tile.rs:55` |
 | `.cl` `.cl.o` `.cl.x` | Clip | 11/14, sides 4, black 47% rule. Picked white then 50% white inset. Faint 45% | 18 inside 20 track, 4 padding, same edges and opacity. Keys 9, ruler 20 | `timeline.rs:33`, `timeline.rs:1439` |
@@ -483,11 +499,17 @@ one outside the visible range.
 |---|---|
 | Arrow | 4 pt in from the edge, 16 more at each depth, blank on a leaf |
 | Icon | Starts 4 pt after the arrow's 16 pt square. In a flat list, and on a fixed root, it starts 4 pt in from the edge |
-| Name | Starts 4 pt after the icon. It is only cut for a count |
+| Name | Starts 4 pt after the icon. Standalone rows without an icon start 8 pt from the edge |
 | Value | One line, 8 pt in from the right at every depth. A count (up to 40 pt) is kept whole. Longer words are cut to what the name leaves, and the tooltip holds them |
 | Action | At the right edge. The eye appears on hover or keyboard focus, with the value to its left, and stays crossed out while hidden |
 
-A group of properties has 4 pt over its first row and under its last
+Findings keep a 32 pt severity column. The Problems pane assigns 45% to
+the message and 28% to the location. Menus uses 44% and 25%. Material
+uses 330 and 190 pt, scaling down below 880 pt. The action takes the
+remaining space. Pass the same `findings::Layout` to `findings::head_for`
+and `Finding::show_in` to keep headings, rules and cells aligned.
+
+A group of properties has 4 pt over its first row and 8 pt under its last
 (`ui/kit/form.rs`, `band_with`). `ui/kit/audit.rs` compares the columns of the
 painted rows, allowing for the depth of the arrow, icon and name.
 
@@ -622,12 +644,12 @@ and shows while Option is held. An empty state's button takes one through
 | What opens, or is needed (`prose::thing`): an icon, a name and a note, under it where there is no room beside it | | | |
 | The splash (`splash::Splash`, 620 by 330) | | | |
 | [History](design/history.md) entry (`moment::Moment`) with a thumbnail or icon, a sentence, who and when. A dot marks work waiting or unsaved and a gold diamond marks a save point | Picks it | Right click opens its actions | Return, Up and Down |
-| Before and after (`compare::Compare`): a picture with a line across it, side by side, or one after the other. `Sight` keeps the line and the zoom, `Ghost` is the box of a thing that moved | Changes the one that is up, with reduced motion | The line; near, the picture | Left and Right the line; `+`, `-` and `0` the zoom |
+| Before and after (`compare::Compare`): a picture with a line across it, side by side, or one after the other. `Sight` keeps the line and the zoom, `Ghost` is the box of a thing that moved. The divider starts at 44%. Each source covers its own well, with a 4 pt gap in side-by-side mode. Fit shows the full source. `show_labeled` can place names at the bottom | Changes the one that is up, with reduced motion | The line; near, the picture | Left and Right the line; `+`, `-` and `0` the zoom |
 | Two waves on one scale (`compare::waves::waves`), each with **Play** | Plays from there | | Return |
 | A text before and after (`compare::text::lines`), in two columns or one | A fold opens its lines | | Return |
 | A value before and after (`delta::Delta`): its name, both, a small bar for a number with a scale, and its own **Restore value**. 28 high | The button does it | | Tab |
 | One of two ways (`either::Either`): how it is and how it was, each with a picture | Picks one | | Return |
-| The strip of time (`when::When`): a mark for each thing done, days, save points, and where one looks at. 52 high | Goes there | Follows | Left and Right, Home, End |
+| The strip of time (`when::When`): a mark for each thing done, days, save points, and the current position. 44 high in a 60 pt band | Goes there | Follows | Left and Right, Home, End |
 | Key or curve point | Selects | Moves; Shift holds one axis | Arrows; K adds a key |
 | Brush in the World | One dab | One stroke | `[` and `]` size, ⇧ with them strength |
 | Gizmo | Selects its axis | Moves on it; ⌘ snaps | G, R, S, then X, Y, Z and a number |
@@ -799,10 +821,10 @@ says what may be dropped. It never draws its own.
 
 | Size | Points |
 |---|---|
-| Names | 240, drags 120 to 480 by their edge, in the ruler or at any track; a double click puts them back |
-| A track, a clip in it | 20, 16 |
-| A curve or a wave opened | 44, drags 20 to 240 |
-| A key | 10, with 20 to hit |
+| Names | 196 by default, 160 for sound and 126 for `Span::film`. The rail drags 120 to 480 by their edge, in the ruler or at any track; a double click puts them back |
+| A track, a clip in it | 20, 18. Film uses 24, 22 |
+| A curve or a wave opened | 40, drags 20 to 160 |
+| A key | 9 inside a 10 pt square |
 | Ruler | Lines 8 and 4 high, names at least 40 apart |
 | The name's strip of a clip with a waveform | 14, over the waveform |
 | Fade and trim ends | 6 wide inside the clip |
@@ -1243,12 +1265,12 @@ Dialog::new("Rename###rename").lead("Rename *Cairn*.").show(ui, &mut open, |d| {
 
 | Part | Layout and behaviour |
 |---|---|
-| Frame | Centred, 480 pt wide by default, 560 with `.report()`, 668 with `.creation()` and 760 with `.preview()`. The work area leaves 16 pt clear on each side. The square edge is 1 pt with a soft shadow. |
-| Head | 32 pt high, 13 pt semibold title, Close at the right. The title, lead, body and footer note share a 16 pt inset. Stars in the lead mark a name in semibold. |
-| Body | `body` scrolls between the fixed bands. Use `search`, `list` and `pick` together. The frame adds 4 pt to the rows, each 22 pt up to 252 pt of content. `editable_list` keeps the `new_row` name and any refusal together in the first row. `well` holds custom rows. |
-| Form | `form` uses `form::dialog_row` for right-aligned labels in 112 pt, a 12 pt gap and full-width 22 pt fields. `dialog::Choice` opens up to eight choices in place and longer lists in a grouped, searchable picker. `input` shows a refusal after leaving the field or trying to submit. `ask` adds a warning icon. `preview` places the selection and its detail side by side. `split_preview` adds a draggable divider for interactive previews. `panel` gives Saved entries and Keep the package in Git room for their tools and scrolling views. |
+| Frame | Centred, 480 pt wide by default, 560 with `.report()`, 672 with `.creation()` and 760 with `.preview()`. The work area leaves 16 pt clear on each side. The square edge is 1 pt with a soft shadow. |
+| Head | 32 pt high (28 for reports), 12 pt semibold title, Close at the right. The title, lead, body and footer note share a 16 pt inset. Stars in the lead mark a name in semibold. |
+| Body | `body` scrolls between the fixed bands. Use `search`, `list` and `pick` together. Plain picks use 28 pt rows up to 252 pt of content. Edit rows use 36 pt. New, Open and report bodies start 12 pt below the head. New has a 156 pt rail with 36 pt rows. Open pairs 36 pt rows and 48 × 28 pictures with a 12 pt divider gap and a 312 pt preview. `editable_list` keeps the `new_row` name and any refusal together in the first row. `well` holds custom rows. |
+| Form | `form` uses `form::dialog_row` for right-aligned labels in 104 pt, an 8 pt gap and full-width 24 pt fields on a 32 pt pitch. Starter pictures use 144 × 84 pt. `dialog::Choice` opens up to eight choices in place and longer lists in a grouped, searchable picker. `input` shows a refusal after leaving the field or trying to submit. `ask` adds a warning icon. `preview` places the selection and its detail side by side. `split_preview` adds a draggable divider for interactive previews. `panel` gives Saved entries and Keep the package in Git room for their tools and scrolling views. |
 | Work | `working` estimates time left from completed steps and otherwise shows elapsed time. `progress` accepts a job’s own status line. `background` lets the user dismiss a job while it runs. Only **Stop** interrupts it. |
-| Foot | A rule above a 48 pt band. `note` at the left, then a group at the right with the main action first, other actions and **Cancel** last. `action`, `actions` and `buttons` use the same layout. A destructive button has a red outline. An unavailable main action shows its reason beside the button and in its tip. |
+| Foot | A 48 pt band with a top rule. Reports reserve one extra point for the rule. `note` at the left, then a group at the right with the main action first, other actions and **Cancel** last. `action`, `actions` and `buttons` use the same layout. A destructive button has a red outline. An unavailable main action shows its reason beside the button and in its tip. |
 
 The first input or search takes focus. Arrows move the selection while
 the search keeps the caret. Return runs the enabled main action unless a

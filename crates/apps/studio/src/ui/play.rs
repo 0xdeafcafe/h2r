@@ -24,6 +24,8 @@ use crate::play::{self, LinkState, LinkView, Play, Spawn, launch, phase_label};
 use crate::theme::{self, icon};
 use crate::ui::kit::button::{Button, ButtonKind};
 use crate::ui::kit::dialog::{Dialog, Foot};
+use crate::ui::kit::layout::{Area, Len, column, solve};
+use crate::ui::kit::tokens::{size, space};
 use crate::ui::kit::tips::{self, Bound};
 use crate::viewport::{Gpu, ViewportView};
 
@@ -291,30 +293,35 @@ pub(super) fn play_picture_controls(ui: &Ui, app: &mut App, cameras: bool) {
 pub(super) fn game_pane(cx: &mut crate::ui::shell::Cx<'_, '_>) {
     use crate::ui::kit::{button, tips::Tip};
     let ui = cx.ui;
-    crate::ui::kit::touch::scroll(ui, "##round-game", cx.room, || {
-        let captured = cx.app.pairing.input.captured();
-        words::body(ui, if captured { "Game has the keys" } else { "Studio has the keys" });
+    Area::here(ui, cx.room).scroll(ui, "##round-game", |pane| {
+        pane.gap(space::icon());
+        pane.put(|_| {
+            let captured = cx.app.pairing.input.captured();
+            words::body(ui, if captured { "Game has the keys" } else { "Studio has the keys" });
+        });
         if let Some(game) = crate::pads::shared(cx.app) {
             for (id, name, on) in [
                 ("view-pad-camera", "Controller flies the camera", !game),
                 ("view-pad-game", "Controller plays the game", game),
             ] {
-                if button::radio(ui, id, &Tip::new(name, "Menu or Options switches the controller between Studio and the game"), on, false, None) {
-                    cx.actions.push(crate::app::Action::HandOverController);
-                }
+                pane.put(|_| {
+                    if button::radio(ui, id, &Tip::new(name, "Menu or Options switches the controller between Studio and the game"), on, false, None) {
+                        cx.actions.push(crate::app::Action::HandOverController);
+                    }
+                });
             }
         }
         let play = &mut cx.studio.play;
         let view = play.play.displayed_link(cx.app);
-        play.game_details(ui, cx.app, &view);
+        pane.put(|_| play.game_details(ui, cx.app, &view));
     });
 }
 
 pub(super) fn game_changes_pane(cx: &mut crate::ui::shell::Cx<'_, '_>) {
     let play = &mut cx.studio.play.play;
     let view = play.displayed_link(cx.app);
-    crate::ui::kit::touch::scroll(cx.ui, "##changes-during-play", cx.room, || {
-        changes::draw(cx.ui, cx.app, &view, play);
+    Area::here(cx.ui, cx.room).scroll(cx.ui, "##changes-during-play", |pane| {
+        pane.put(|_| changes::draw(cx.ui, cx.app, &view, play));
     });
 }
 
@@ -724,17 +731,20 @@ impl PlayUi {
         // game’s controls in the Game pane (`PlayUi::game_details`).
         // Every way to play is on the toolbar; a click on the Spartan's
         // picture takes control and Escape gives it back.
-        let [x, y] = ui.cursor_screen_pos();
-        let ([w, h], _) = super::game_view::pane(ui);
-        let rect = [x, y, w, h];
-        self.game_view.draw(ui, app, gpu, viewport, &self.play, cancel, actions);
-        let captured = app.pairing.input.captured();
-        if let Some(busy) = &app.pairing.busy {
-            recovery::busy(ui, rect, &busy.line());
-        } else {
-            super::game_view::notice(ui, rect, &self.game_view.line, captured);
-        }
-        toasts::draw(ui, &self.play, rect);
+        let (room, _) = super::game_view::pane(ui);
+        Area::here(ui, room).draw(ui, |picture| {
+            let ([x, y], _) = picture.corners();
+            let [w, h] = picture.size();
+            let rect = [x, y, w, h];
+            self.game_view.draw(ui, app, gpu, viewport, &self.play, cancel, actions);
+            let captured = app.pairing.input.captured();
+            if let Some(busy) = &app.pairing.busy {
+                recovery::busy(ui, rect, &busy.line());
+            } else {
+                super::game_view::notice(ui, rect, &self.game_view.line, captured);
+            }
+            toasts::draw(ui, &self.play, rect);
+        });
         self.walk_key(ui, app, ui.is_window_hovered());
         if app.pairing.input.captured() && let Some(keys) = app.pairing.possession.input_hint() {
             *hint = Some(keys);
@@ -747,63 +757,89 @@ impl PlayUi {
 
     /// The round is separate from the choices for the next start.
     fn game_details(&mut self, ui: &Ui, app: &mut App, view: &LinkView) {
-        use crate::ui::kit::{button, disclosure::fold, tips::Tip};
-        if fold(ui, "Playing", true) {
-            self.session(ui, app, view);
-            crate::ui::kit::bar::action_group(ui, |row| {
-                let ask = self.pause_ask(app, view, false);
-                let pause = if view.paused { "Resume" } else { "Pause" };
-                let off = ask.as_ref().map_or_else(
-                    || if view.paused { view.controls.resume } else { view.controls.pause },
-                    |request| request.refusal(view),
-                );
-                if row.show(Button::new("play-pane-pause", pause, "Toggles the simulation").off(off).key(Bound::Panel(PAUSE))) {
-                    self.pause_or_resume(app, false);
-                }
-                if row.show(Button::new("play-pane-stop", "Stop", "Returns to editing the level").off((!view.can_stop).then_some("This game cannot be stopped here")).key(Bound::Panel(STOP))) {
-                    app.pairing.input.request_release();
-                    self.play.request(Request::Stop);
+        use crate::ui::kit::disclosure::fold;
+        column(ui, |pane| {
+            pane.gap(space::icon());
+            pane.put(|_| {
+                if fold(ui, "Playing", true) {
+                    self.playing_details(ui, app, view);
                 }
             });
-        }
-        roster::show(ui, &mut self.play);
-        if fold(ui, "Next start", false) {
-            let mode = app.session.map_name().map(|doc| app.pairing.modes.launch_mode(doc).label()).unwrap_or_default();
-            let shown = launch_options::setup_words(&mode, self.play.bots.map_or(0, |bots| bots.count));
-            let mission = self.campaign(app);
-            self.next_start.show(ui, app, &mut self.play, &shown, ui.content_region_avail()[0], false, mission);
-        }
-        if fold(ui, "While playing", false) {
-            self.edit_switch(ui, view);
-            if view.own.as_ref().is_some_and(|own| own.editor) {
-                overlay_menu(ui, app);
+            pane.put(|_| roster::show(ui, &mut self.play));
+            pane.put(|width| {
+                if fold(ui, "Next start", false) {
+                    let mode = app.session.map_name().map(|doc| app.pairing.modes.launch_mode(doc).label()).unwrap_or_default();
+                    let shown = launch_options::setup_words(&mode, self.play.bots.map_or(0, |bots| bots.count));
+                    let mission = self.campaign(app);
+                    self.next_start.show(ui, app, &mut self.play, &shown, width, false, mission);
+                }
+            });
+            pane.put(|width| {
+                if fold(ui, "While playing", false) {
+                    self.edit_switch(ui, view);
+                    if view.own.as_ref().is_some_and(|own| own.editor) {
+                        overlay_menu(ui, app, width);
+                    }
+                }
+            });
+            if view.own.is_some() {
+                pane.put(|_| {
+                    if fold(ui, "When you stop", true) {
+                        self.stop_details(ui, app, view);
+                    }
+                });
             }
-        }
-        if view.own.is_some() && fold(ui, "When you stop", true) {
-            let tip = Tip::new("Keep level open", "Keeps a ready game loaded for the next Play when the game supports it");
-            button::check(ui, "game-keep", &tip, &mut app.pairing.keep_game_loaded, false, None);
-            let close = view.stop_ends || !app.pairing.keep_game_loaded || !view.paired
-                || app.pairing.play_state == play::warm::PlayState::Booting;
-            let line = if close {
-                "Studio closes this game. The level document stays open."
-            } else if app.pairing.sim_speed != 1 {
-                "This game closes. Studio prepares the level again at normal speed."
-            } else if self.play.rests() {
-                "The level stays open. If the game can read the player, the Spartan and held weapon stay as a figure until Play."
-            } else if view.controls.pause.is_none() {
-                "The game stays loaded and paused for the next Play."
-            } else {
-                "This game cannot stay paused. Studio closes it."
-            };
-            words::wrapped(ui, line);
-            words::wrapped(ui, "The round is temporary. Save to keep your edits.");
-        }
-        if fold(ui, "Player", false) {
-            self.player(ui, app, view);
-        }
-        if fold(ui, "Advanced", false) {
-            self.advanced(ui, app);
-        }
+            pane.put(|_| {
+                if fold(ui, "Player", false) {
+                    self.player(ui, app, view);
+                }
+            });
+            pane.put(|_| {
+                if fold(ui, "Advanced", false) {
+                    self.advanced(ui, app);
+                }
+            });
+        });
+    }
+
+    fn playing_details(&mut self, ui: &Ui, app: &mut App, view: &LinkView) {
+        self.session(ui, app, view);
+        crate::ui::kit::bar::action_group_spaced(ui, space::icon(), |row| {
+            let ask = self.pause_ask(app, view, false);
+            let pause = if view.paused { "Resume" } else { "Pause" };
+            let off = ask.as_ref().map_or_else(
+                || if view.paused { view.controls.resume } else { view.controls.pause },
+                |request| request.refusal(view),
+            );
+            if row.show(Button::new("play-pane-pause", pause, "Toggles the simulation").off(off).key(Bound::Panel(PAUSE))) {
+                self.pause_or_resume(app, false);
+            }
+            if row.show(Button::new("play-pane-stop", "Stop", "Returns to editing the level").off((!view.can_stop).then_some("This game cannot be stopped here")).key(Bound::Panel(STOP))) {
+                app.pairing.input.request_release();
+                self.play.request(Request::Stop);
+            }
+        });
+    }
+
+    fn stop_details(&self, ui: &Ui, app: &mut App, view: &LinkView) {
+        use crate::ui::kit::{button, tips::Tip};
+        let tip = Tip::new("Keep level open", "Keeps a ready game loaded for the next Play when the game supports it");
+        button::check(ui, "game-keep", &tip, &mut app.pairing.keep_game_loaded, false, None);
+        let close = view.stop_ends || !app.pairing.keep_game_loaded || !view.paired
+            || app.pairing.play_state == play::warm::PlayState::Booting;
+        let line = if close {
+            "Studio closes this game. The level document stays open."
+        } else if app.pairing.sim_speed != 1 {
+            "This game closes. Studio prepares the level again at normal speed."
+        } else if self.play.rests() {
+            "The level stays open. If the game can read the player, the Spartan and held weapon stay as a figure until Play."
+        } else if view.controls.pause.is_none() {
+            "The game stays loaded and paused for the next Play."
+        } else {
+            "This game cannot stay paused. Studio closes it."
+        };
+        words::wrapped(ui, line);
+        words::wrapped(ui, "The round is temporary. Save to keep your edits.");
     }
 
     fn session(&mut self, ui: &Ui, app: &mut App, view: &LinkView) {
@@ -875,13 +911,24 @@ impl PlayUi {
         words::muted(ui, self.play.grip.weapon().unwrap_or_default());
         let mut cm = self.play.grip.contact_cm();
         let (mut changed, mut active, mut done) = (false, false, false);
-        for (i, axis) in ["Forward", "Left", "Up"].into_iter().enumerate() {
-            let tip = crate::ui::kit::tips::Tip::new(axis, "How far the hand sits from the gun's own grip, -80 to 80 cm");
-            changed |= crate::ui::kit::field::Slider::typed(ui, &format!("{axis} (cm)##grip-{i}"), tip, &mut cm[i], 220.0,
-                [-80.0, 80.0], dear_imgui_rs::NumericFormat::new("%.3f").expect("a valid float format"), dear_imgui_rs::SliderFlags::empty());
-            active |= ui.is_item_active();
-            done |= ui.is_item_deactivated_after_edit();
-        }
+        column(ui, |fields| {
+            fields.gap(space::icon());
+            for (i, axis) in ["Forward", "Left", "Up"].into_iter().enumerate() {
+                fields.put(|width| {
+                    let tip = crate::ui::kit::tips::Tip::new(axis, "How far the hand sits from the gun's own grip, -80 to 80 cm");
+                    let label = format!("{axis} (cm)");
+                    let reserve = ui.calc_text_size(&label)[0] + space::word();
+                    let room = solve(&[Len::Is(reserve), Len::REST], width, 0.0)[1].1.min(size::SCREEN_STRIP[1]);
+                    if room < 1.0 {
+                        return;
+                    }
+                    changed |= crate::ui::kit::field::Slider::typed(ui, &format!("{label}##grip-{i}"), tip, &mut cm[i], room,
+                        [-80.0, 80.0], dear_imgui_rs::NumericFormat::new("%.3f").expect("a valid float format"), dear_imgui_rs::SliderFlags::empty());
+                    active |= ui.is_item_active();
+                    done |= ui.is_item_deactivated_after_edit();
+                });
+            }
+        });
         if active {
             self.play.grip_begin_drag();
         }
@@ -891,7 +938,7 @@ impl PlayUi {
         if done {
             self.play.grip_end_drag(app);
         }
-        crate::ui::kit::bar::action_group(ui, |row| {
+        crate::ui::kit::bar::action_group_spaced(ui, space::icon(), |row| {
             let undo = Button::from_label("Undo##grip", ButtonKind::Secondary)
                 .off((!self.play.grip.can_undo()).then_some("Nothing to undo"))
                 .does("Takes back the last change to the grip");
@@ -920,7 +967,7 @@ impl PlayUi {
             let teleport_tip = format!("Moves the player to the ground the camera looks at. {} puts them under the cursor", Bound::Panel(PLAYER_HERE).chord());
             let go = Button::from_label(&go_label, ButtonKind::Secondary).does("Moves the view to where the player is");
             let teleport = Button::from_label(&teleport_label, ButtonKind::Secondary).does(&teleport_tip);
-            crate::ui::kit::bar::action_group(ui, |row| {
+            crate::ui::kit::bar::action_group_spaced(ui, space::icon(), |row| {
                 if row.item(go.natural(ui), |ui| go.show(ui)) {
                     self.play.go_to_player(app);
                 }
@@ -974,12 +1021,9 @@ impl PlayUi {
 
         // Every state draws a card, a loading line or the game's picture:
         // the World is never blank (docs/apps/studio/frame-world.md, "One World").
+        let picture = Area::new([x, y], [w, h]);
         let card = |glyph: &str, title: &str, hint: &str, cmd: Option<EmptyAction<'_>>| {
-            let back = ui.cursor_screen_pos();
-            ui.set_cursor_screen_pos([x, y]);
-            let clicked = empty_card(ui, [w, h], glyph, title, hint, cmd);
-            ui.set_cursor_screen_pos(back);
-            clicked
+            picture.draw(ui, |area| empty_card(ui, area.size(), glyph, title, hint, cmd)).unwrap_or(false)
         };
         if app.frame.world.asked == Source::Draft {
             // `world.source draft` (tests): no picture, said so.
@@ -1207,10 +1251,10 @@ impl PlayUi {
 
 /// The panel toolbar's overlays on the editor-mode game's picture: each
 /// `debug.view` kind and the selection (`play::overlays`).
-fn overlay_menu(ui: &Ui, app: &mut App) {
+fn overlay_menu(ui: &Ui, app: &mut App, width: f32) {
     let overlays = &mut app.pairing.overlays;
     let count = overlays.on().count() + usize::from(overlays.selection());
-    if let Some(_combo) = tips::told(ui, crate::ui::kit::field::combo(ui, "##Game overlays", &format!("Overlays ({count})"), 124.0), "Overlays: what the running game draws over its picture to show how it works") {
+    if let Some(_combo) = tips::told(ui, crate::ui::kit::field::combo(ui, "##Game overlays", &format!("Overlays ({count})"), size::FACT_LABEL[1].min(width)), "Overlays: what the running game draws over its picture to show how it works") {
         let mut selection = overlays.selection();
         if tips::told(ui, crate::ui::kit::button::inline::checkbox(ui, "Selection##overlay-selection", &mut selection), "Marks what is picked here in the running game's picture") {
             overlays.set_selection(selection);

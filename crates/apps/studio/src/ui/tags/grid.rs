@@ -1,25 +1,12 @@
 //! The tag document's grid (docs/apps/studio/design-standards.md, "The tag
-//! document grid"): one left edge, one row height, one gap scale, one
-//! label-column rule and one value-column rule, which the head
-//! (`frame/tag_header.rs`), the view row and the field grid
-//! (`crate::ui::kit::form::sheet`) all place themselves on.
-//! A tab's own content (Bytes, a group's view) fits itself to the same
-//! numbers.
-//!
-//! ```text
-//!  EDGE                                                          EDGE
-//! A│▣ Title  snd!  (● package · reach ▾)  3 unsaved    Save  Tag actions ▾  Ask │ ‹ ›│ HEAD_H 56
-//!  │  sound › weapons › name ⎘                                                 │
-//! B│Wave  Tag data  Bytes  Live ●  Changes ●3                                │ TABS_H 32
-//! D│The kind's own page
-//! ```
+//! document grid"): the pane-head alignment shared with the kit and the
+//! spacing and columns of the field sheet.
 
-// The grid names every measure, used or not yet: a tab's content (Bytes,
-// a group's view) fits itself to these names, not to copies of them.
 #![allow(dead_code, unused_imports)]
 
 use crate::theme;
 use crate::ui::kit::form::sheet;
+use crate::ui::kit::layout::Area;
 
 pub use sheet::{LABEL, VALUE};
 
@@ -30,14 +17,8 @@ pub use sheet::{LABEL, VALUE};
 /// Every band and pane window of the document takes it as its horizontal
 /// padding, so a pane's own x 0 is on the edge.
 pub const EDGE: f32 = theme::WINDOW_PADDING[0];
-/// The bands' heights, top to bottom (docs/apps/studio/design-standards.md,
-/// "The tag document grid"): A the head, B the tabs, D the body (the rest).
+/// The shared pane-head height.
 pub const HEAD_H: f32 = theme::PANE_HEAD_H;
-pub const TABS_H: f32 = 32.0;
-/// The head's second row, where the commands go on a document under
-/// [`HEAD_TWO_ROWS_UNDER`] wide.
-pub const HEAD_ROW2_H: f32 = 34.0;
-pub const HEAD_TWO_ROWS_UNDER: f32 = 560.0 + (theme::RAIL_W - 28.0);
 /// The gap between the parts of a row.
 pub const GAP: f32 = sheet::GAP;
 /// The gap between two rows: the form density's item spacing.
@@ -62,14 +43,17 @@ pub fn head_inset(row: f32) -> f32 {
 /// A head first in a window includes its top padding. Nested heads
 /// start at the cursor. Keep both in the window's scroll coordinates.
 pub fn head_top(ui: &dear_imgui_rs::Ui) -> f32 {
-    let y = ui.cursor_pos()[1];
-    let top = ui.cursor_screen_pos()[1];
-    if y <= EDGE { top - y } else { top }
+    let ([_, top], _) = Area::here(ui, ui.content_region_avail()).corners();
+    let window_top = ui.window_pos()[1] - ui.scroll_y();
+    if top - window_top <= EDGE { window_top } else { top }
 }
 
 /// Centre a normal control row without changing its hit height.
 pub fn head_row(ui: &dear_imgui_rs::Ui) {
-    ui.set_cursor_screen_pos([ui.cursor_screen_pos()[0], head_top(ui) + head_inset(row())]);
+    let area = Area::here(ui, ui.content_region_avail());
+    let top = area.corners().0[1];
+    let inset = head_top(ui) + head_inset(row()) - top;
+    Area::here(ui, [area.width(), inset]).draw(ui, |_| {});
 }
 
 #[cfg(test)]

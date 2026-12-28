@@ -26,6 +26,7 @@ use crate::ui::kit::drag::{self, Cargo, Carried};
 use crate::ui::kit::feedback::{self, Level, ToastHit};
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::inset::Inset;
+use crate::ui::kit::layout::{Area, Pad, Stick};
 use crate::ui::kit::marks::{Arms, Over};
 use crate::ui::kit::menu::{self, MenuRow};
 use crate::ui::kit::tips::{Bound, Tip};
@@ -35,11 +36,11 @@ use crate::ui::screens::world::sky::layers;
 use crate::ui::shell::Cx;
 
 /// The other picture, in the corner of the large one.
-const INSET: [f32; 2] = [248.0, 180.0];
+const INSET: [f32; 2] = [size::DIALOG_CAP, size::LEVEL_CARD];
 /// The widest a picture Studio draws itself is, in pixels.
 const FINEST: f32 = 960.0;
 /// How far a press goes before it is a drag, in points.
-const SLOP: f32 = 4.0;
+const SLOP: f32 = space::FIELD;
 /// How near a line the pointer takes it.
 const NEAR: f32 = 6.0;
 /// How much of a turn a point of a drag is, from outside.
@@ -452,39 +453,43 @@ impl Picture {
             }
         }
         let ui = cx.ui;
-        let origin = ui.cursor_screen_pos();
-        let room = cx.room;
+        let area = Area::here(ui, cx.room);
+        let room = area.size();
+        let (origin, end) = area.corners();
         let has = cx.app.level_sky().is_some();
         let large = cx.app.sky_screen.from;
         let fits = has && wears.is_none() && room[0] > 2.2 * INSET[0] && room[1] > 1.6 * INSET[1];
-        let corner = [origin[0] + space::WORD, origin[1] + room[1] - INSET[1] - space::WORD];
+        let inset = area.pad(Pad::all(space::WORD)).stick(Stick::BottomLeft, INSET);
+        let (corner, _) = inset.corners();
         // The corner takes its press before the picture under it does.
-        let inset = if fits { Some(self.corner(cx, corner, large)) } else { None };
-        ui.set_cursor_screen_pos(origin);
-        let (view, hovered) = match (wears, large) {
+        let small = if fits { Some(self.corner(cx, inset, large)) } else { None };
+        let Some((view, hovered)) = area.draw(ui, |_| match (wears, large) {
             (Some(looked), _) => self.wear(cx, looked, origin, room),
             (None, From::Outside) if has => self.outside(cx, origin, room),
             _ => self.level(cx, origin, room),
-        };
+        }) else { return };
         if let (Some(view), None) = (&view, wears) {
             self.hands(cx, view, hovered);
-            ui.with_clip_rect(origin, [origin[0] + room[0], origin[1] + room[1]], true, || self.marks(cx, view));
+            ui.with_clip_rect(origin, end, true, || self.marks(cx, view));
             self.landing(cx, view, library);
             if has || on_clouds(cx.app) {
                 self.menu(cx);
             }
         }
-        if let Some((picture, name, does)) = inset {
+        if let Some((picture, name, does)) = small {
             let words = "It is on its way";
-            Inset { id: "skybox-inset", name, does, picture, words, key: Bound::Panel("From the level, or from outside") }.paint(ui, corner, INSET);
+            Inset { id: "skybox-inset", name, does, picture, words, key: Bound::Panel("From the level, or from outside") }.paint(ui, corner, inset.size());
         }
         if let (true, Some(view)) = (has, &view) {
             self.said(cx, view, wears);
         }
-        if !has {
-            self.made_with(cx, origin);
-        }
-        self.trouble(cx, [origin[0] + space::WORD, origin[1] + space::WORD]);
+        area.pad(Pad::all(space::WORD)).draw(ui, |overlay| {
+            if has {
+                self.trouble(cx);
+            } else {
+                self.made_with(cx, overlay.width());
+            }
+        });
         let sky = &cx.app.sky_screen;
         cx.studio.tags.keep_preview(RESTART, &Restart {
             look: sky.look,
@@ -496,9 +501,9 @@ impl Picture {
     }
 
     /// The other picture in the corner.
-    fn corner(&mut self, cx: &mut Cx<'_, '_>, at: [f32; 2], large: From) -> (Option<dear_imgui_rs::TextureId>, &'static str, &'static str) {
+    fn corner(&mut self, cx: &mut Cx<'_, '_>, area: Area, large: From) -> (Option<dear_imgui_rs::TextureId>, &'static str, &'static str) {
         let ui = cx.ui;
-        let pixels = Inset::picture_of(INSET).map(|v| (v * 2.0) as usize);
+        let pixels = Inset::picture_of(area.size()).map(|v| (v * 2.0) as usize);
         let (key, made, name, does) = if large == From::Level {
             let made = cx.app.sky_outside(pixels, self.busy(ui)).map(|o| std::sync::Arc::clone(&o.picture));
             ("sky-outside-small#", made, "From outside", "The whole sky with the level at its middle. A drag turns it, and the wheel goes nearer")
@@ -509,7 +514,8 @@ impl Picture {
         };
         let picture = made.ok().and_then(|made| cx.studio.map_list.picture(cx.gpu, key, &made));
         let inset = Inset { id: "skybox-inset", name, does, picture, words: "It is on its way", key: Bound::Panel("From the level, or from outside") };
-        let hit = inset.show(ui, at, INSET);
+        let (at, _) = area.corners();
+        let hit = inset.show(ui, at, area.size());
         if hit.swapped {
             other_side(cx.app);
         }
@@ -584,7 +590,6 @@ impl Picture {
     fn drawn(&self, cx: &mut Cx<'_, '_>, key: &str, made: Result<std::sync::Arc<crate::app::map_pack::Picture>, String>, origin: [f32; 2], room: [f32; 2]) -> bool {
         let ui = cx.ui;
         let end = [origin[0] + room[0], origin[1] + room[1]];
-        ui.set_cursor_screen_pos(origin);
         let made = match made {
             Ok(made) => made,
             Err(why) => {
@@ -687,6 +692,12 @@ impl Picture {
                 told(cx.app, done);
             } else if cx.app.level_sky().is_some() {
                 click(cx.app, &drag, view, press(ui));
+                if cx.app.sky_picked().lead().is_none()
+                    && cx.app.pairing.environment.picked == Some(crate::app::environment::SkyPick::Sun)
+                {
+                    cx.show_pane(super::PICKED);
+                    cx.show_pane(super::DAY);
+                }
             }
             return;
         }
@@ -938,11 +949,10 @@ impl Picture {
     }
 
     /// The sky is the one the level was made with, which is only looked at.
-    fn made_with(&mut self, cx: &mut Cx<'_, '_>, [x, y]: [f32; 2]) {
+    fn made_with(&mut self, cx: &mut Cx<'_, '_>, width: f32) {
         let ui = cx.ui;
-        ui.set_cursor_screen_pos([x + space::WORD, y + space::WORD]);
         if cx.app.sky_waits() {
-            feedback::message(ui, Level::Info, "Reading the sky from your disc", (cx.room[0] - 2.0 * space::WORD).max(1.0));
+            feedback::message(ui, Level::Info, "Reading the sky from your disc", width);
             return;
         }
         // The page's picture has none of the level's own models, its sky among
@@ -959,7 +969,7 @@ impl Picture {
     }
 
     /// What of the sky is not in the picture, and why.
-    fn trouble(&mut self, cx: &mut Cx<'_, '_>, at: [f32; 2]) {
+    fn trouble(&mut self, cx: &mut Cx<'_, '_>) {
         let app = &mut *cx.app;
         if app.level_sky().is_none() {
             return;
@@ -979,7 +989,6 @@ impl Picture {
             return;
         }
         let ui = cx.ui;
-        ui.set_cursor_screen_pos(at);
         let words = if all.len() == 1 { all[0].clone() } else { format!("{} things of this sky are not as they will be in the game", all.len()) };
         match feedback::toast(ui, "skybox-trouble", Level::Warning, &words, "Say all", &all.join("\n")) {
             Some(ToastHit::Act) => all.into_iter().for_each(|why| cx.app.info(why)),

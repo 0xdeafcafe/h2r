@@ -34,6 +34,7 @@ use super::App;
 use super::package_share::{Part, Says, named, newer_words};
 
 mod send;
+mod tour;
 pub use send::{PLAYLISTS_MOVED, Publish, Published, Replaced, Served};
 
 /// The Keychain service and account the sign-in is kept under.

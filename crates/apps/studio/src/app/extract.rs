@@ -431,7 +431,7 @@ pub struct Extract {
 }
 
 impl Extract {
-    fn remember_run(&mut self, out: PathBuf, rows: Vec<Written>) {
+    pub(crate) fn remember_run(&mut self, out: PathBuf, rows: Vec<Written>) {
         self.last_root = Some(out);
         self.last = rows;
     }

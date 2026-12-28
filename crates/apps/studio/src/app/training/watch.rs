@@ -135,7 +135,7 @@ impl Track {
 }
 
 impl Watching {
-    fn of(step: u32, round: &str, setup: &Setup, trace: &Trace) -> Watching {
+    pub(crate) fn of(step: u32, round: &str, setup: &Setup, trace: &Trace) -> Watching {
         Watching { step, round: round.to_owned(), ..Watching::laid(trace, Some(learner_team(setup, round))) }
     }
 

@@ -17,6 +17,7 @@ use crate::app::picture_files;
 use crate::app::picture_material::{Material, PaintOn};
 use crate::app::pixels::Alpha;
 use crate::theme;
+use crate::ui::kit::layout::{Area, Stick};
 use crate::ui::kit::bar;
 use crate::ui::kit::button::{self, Tool, ToolHit};
 use crate::ui::kit::field::{Combo, Number, TextField};
@@ -30,16 +31,16 @@ use crate::ui::screens::model::free;
 use crate::ui::screens::parts::Run;
 use crate::ui::shell::Cx;
 
-const NUMBER_W: f32 = 56.0;
-const MIX_W: f32 = 104.0;
-const WORDS_W: f32 = 180.0;
-const SELECT_W: f32 = 112.0;
-pub(super) const SEE_W: f32 = 116.0;
+const NUMBER_W: f32 = size::VALUE_ROW_INLINE;
+const MIX_W: f32 = size::DIALOG_LABEL;
+const WORDS_W: f32 = size::LEVEL_CARD;
+const SELECT_W: f32 = size::FORM_INLINE_MIN;
+pub(super) const SEE_W: f32 = size::FORM_INLINE_MIN;
 const MENU: &str = "##picture-menu";
 const BRUSHES: &str = "picture-brush";
 /// A colour of the strip, a side, and the room the two take.
-const SWATCH: f32 = 17.0;
-const SWATCHES: [f32; 2] = [24.0, 28.0];
+const SWATCH: f32 = size::ICON;
+const SWATCHES: [f32; 2] = [size::TOOL, size::PANE_TOOLS];
 
 /// The words last agreed on by the text tool and the layer that says them.
 #[derive(Default)]
@@ -285,17 +286,18 @@ pub(super) fn follow_words(app: &mut App, hand: &mut Hand, said: &mut Said, run:
 
 /// **Paint on**: which of the pictures of `made` the brush paints, and the
 /// one that is asked for.
-pub(super) fn paint_on(ui: &Ui, made: &Material) -> Option<PaintOn> {
+pub(super) fn paint_on(ui: &Ui, made: &Material) -> (Option<PaintOn>, f32) {
     let all = made.paints();
     if all.len() < 2 {
-        return None;
+        return (None, 0.0);
     }
     let words: Vec<(&str, &str)> = all.iter().map(|on| (on.label(), brings(*on))).collect();
     let now = all.iter().position(|on| made.on == Some(*on)).unwrap_or(all.len());
     bar::word(ui, "Paint on");
     let to = tabs::switch(ui, "picture-paint-on", &words, now);
     bar::gap(ui);
-    to.filter(|n| *n != now).map(|n| all[n])
+    let width = ui.calc_text_size("Paint on")[0].ceil() + 2.0 * space::icon() + tabs::switch_width(ui, &words) + bar::GAP;
+    (to.filter(|n| *n != now).map(|n| all[n]), width)
 }
 
 fn brings(on: PaintOn) -> &'static str {
@@ -358,14 +360,14 @@ pub(super) fn strip(ui: &Ui, app: &mut App, hand: &mut Hand, off: Option<&str>) 
         }
         for face in *group {
             let tool = Tool::new(face.id, face.icon, face.name, face.does).key(Bound::Own(face.key)).on(hand.hold == face.hold && off.is_none()).off(off);
-            let [x, y] = ui.cursor_screen_pos();
             let hit = if face.hold == Hold::Brush { tool.more().answer(ui) } else { tool.answer(ui) };
             if hit.is_some() {
                 hand.hold = face.hold;
             }
             if face.hold == Hold::Brush {
+                let (a, b) = (ui.item_rect_min(), ui.item_rect_max());
                 button::fly_out(ui, BRUSHES, hit == Some(ToolHit::More), || brush_rows(ui, app, hand));
-                if off.is_none() && !app.pixels.dropped.is_empty() && over(ui, [x, y], [x + size::TOOL, y + size::TOOL]) {
+                if off.is_none() && !app.pixels.dropped.is_empty() && over(ui, a, b) {
                     for path in std::mem::take(&mut app.pixels.dropped) {
                         add_brush(app, hand, &path);
                     }
@@ -381,27 +383,27 @@ pub(super) fn strip(ui: &Ui, app: &mut App, hand: &mut Hand, off: Option<&str>) 
 /// Colour pane, the one behind takes its place.
 fn swatches(ui: &Ui, hand: &mut Hand, off: Option<&str>) -> bool {
     let _off = crate::ui::kit::touch::disabled::off(ui, off);
-    let [x, y] = ui.cursor_screen_pos();
+    let pair = Area::here(ui, SWATCHES);
     let hex = |c: [u8; 3]| format!("#{:02X}{:02X}{:02X}", c[0], c[1], c[2]);
-    let draw = |at: [f32; 2], c: [u8; 3], id: &str, tip: &Tip<'_>| {
-        ui.set_cursor_screen_pos(at);
-        let on = touch(ui, &format!("##{id}"), [SWATCH, SWATCH], tip);
-        let dl = theme::paint();
-        fill(&dl, on.min, on.max, ink([c[0], c[1], c[2], 255]));
-        line(&dl, on.min, on.max, on.ease(t::TEXT, t::LINK, t::ACCENT));
-        on.ring(ui, &dl, false);
-        on.clicked
+    let draw = |corner: Stick, c: [u8; 3], id: &str, tip: &Tip<'_>| {
+        pair.stick(corner, [SWATCH; 2]).draw(ui, |area| {
+            let on = touch(ui, &format!("##{id}"), area.size(), tip);
+            let dl = theme::paint();
+            fill(&dl, on.min, on.max, ink([c[0], c[1], c[2], 255]));
+            line(&dl, on.min, on.max, on.ease(t::TEXT, t::LINK, t::ACCENT));
+            on.ring(ui, &dl, false);
+            on.clicked
+        }).unwrap_or_default()
     };
-    let [front, behind] = hand.colours.map(hex);
-    let lower = [x + SWATCHES[0] - SWATCH, y + SWATCHES[1] - SWATCH];
-    let swap = draw(lower, hand.colours[1], "picture-colour-behind", &Tip::new("The colour behind", "Takes the place of the one that paints").note(&behind).key(Bound::Own("X")));
-    let asked = draw([x, y], hand.colours[0], "picture-colour-front", &Tip::new("The colour that paints", "Opens the Colour pane").note(&front));
-    if swap {
-        hand.swap();
-    }
-    ui.set_cursor_screen_pos([x, y]);
-    ui.dummy(SWATCHES);
-    asked
+    pair.draw(ui, |_| {
+        let [front, behind] = hand.colours.map(hex);
+        let swap = draw(Stick::BottomRight, hand.colours[1], "picture-colour-behind", &Tip::new("The colour behind", "Takes the place of the one that paints").note(&behind).key(Bound::Own("X")));
+        let asked = draw(Stick::TopLeft, hand.colours[0], "picture-colour-front", &Tip::new("The colour that paints", "Opens the Colour pane").note(&front));
+        if swap {
+            hand.swap();
+        }
+        asked
+    }).unwrap_or_default()
 }
 
 /// The picture at `path` in the list of brushes, and in hand.

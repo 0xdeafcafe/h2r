@@ -12,6 +12,7 @@ use crate::app::object_clock::Clock;
 use crate::app::picture_material::{Material, PaintOn, Under};
 use crate::app::tag_api;
 use crate::theme;
+use crate::ui::kit::layout::Area;
 use crate::ui::kit::colour::{ColourField, Kept};
 use crate::ui::kit::field::{Change, Combo, Number, TagField, TagHit};
 use crate::ui::kit::form::Property;
@@ -159,8 +160,8 @@ impl Glows {
             let stood = stands(was.as_ref(), own);
             let (mut hit, mut at) = (crate::ui::kit::colour::Hit::default(), false);
             let row = Property { id: &id, tip, change: stood, was: was.as_deref().unwrap_or(""), value: &hex(glow.colours[n]), off, ..Property::default() }.show(ui, |w, name| {
-                let a = ui.cursor_screen_pos();
-                at = name.hovered || over(ui, a, [a[0] + w, a[1] + size::FIELD]);
+                let (a, b) = Area::here(ui, [w, size::FIELD]).corners();
+                at = name.hovered || over(ui, a, b);
                 hit = ColourField::new(&id, tip, w, Kept::Screen).change(stood).off(off).show(ui, &mut c);
             });
             if row.reset {

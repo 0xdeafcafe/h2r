@@ -13,15 +13,18 @@ use crate::ui::kit::field::Combo;
 use crate::ui::kit::icon::{self, Icon};
 use crate::ui::kit::tips::{Bound, Tip};
 use crate::ui::kit::tokens::{size, space};
-use crate::ui::kit::touch::end_at;
+use crate::ui::kit::layout::{self, Len, Pad};
 use crate::ui::kit::words::paragraph;
 use crate::ui::outliner;
 use crate::ui::shell::Cx;
 use crate::viewport::{ANGLE_STEPS, GRID_STEPS};
 
-const GRID_W: f32 = 64.0;
-const ANGLE_W: f32 = 56.0;
-const AXES_W: f32 = 76.0;
+/// Search at the right end of the tables under the World.
+pub(super) const SEARCH_W: f32 = size::LIST_SIDE_MIN + size::FIELD;
+
+const GRID_W: f32 = size::VALUE_ROW_BAR + size::ICON;
+const ANGLE_W: f32 = size::PANE_TOOLS + size::TOOL;
+const AXES_W: f32 = super::view::SHOW_W;
 
 /// Snap, and the steps it goes in. Picking a step turns it on.
 pub(super) fn snap(cx: &mut Cx<'_, '_>) {
@@ -65,8 +68,8 @@ pub(super) fn axes(cx: &mut Cx<'_, '_>) {
     }
 }
 
-/// Drop to the ground and Duplicate, for what is selected.
-pub(super) fn drop_and_copy(cx: &mut Cx<'_, '_>) {
+/// Commands beside the axes when arranging placements.
+pub(super) fn placement_tools(cx: &mut Cx<'_, '_>, boxing: &mut bool) {
     let ui = cx.ui;
     let none = cx.app.session.selected().is_none();
     let off = none.then_some("Select something first");
@@ -75,10 +78,25 @@ pub(super) fn drop_and_copy(cx: &mut Cx<'_, '_>) {
         cx.actions.push(crate::ui::snap_to_ground_action(cx.app));
     }
     bar::next(ui);
+    if Tool::new("world-box", Icon::Group, "Select box", "Drag over the picture to select placements. Shift adds, Cmd toggles").on(*boxing).show(ui) {
+        *boxing = !*boxing;
+    }
+    bar::next(ui);
     let off = off.or_else(|| cx.app.session.duplicate_selection_refusal());
     let does = "Puts a copy of what is selected beside it";
     if Tool::new("world-duplicate", Icon::Duplicate, "Duplicate", does).key(Bound::Shell(Command::Duplicate)).off(off).show(ui) {
         cx.actions.push(Action::Duplicate);
+    }
+    bar::next(ui);
+    let session = &cx.app.session;
+    let single = session.selection().len() == 1;
+    let target = session.selected().zip(session.selected_transform()).filter(|(_, at)| single && at.rotation.is_some());
+    let off = target.is_none().then_some("Select one placement with a direction");
+    if Tool::new("world-mirror", Icon::Mirror, "Mirror", "Reflects its direction in the world X axis, keeping its position").off(off).show(ui)
+        && let Some((_, at)) = target
+    {
+        let [yaw, pitch, roll] = at.ypr();
+        cx.actions.extend([Action::GestureSet { position: at.position, ypr: [-yaw, pitch, -roll] }, Action::EndGesture]);
     }
 }
 
@@ -87,6 +105,11 @@ pub(super) fn drop_and_copy(cx: &mut Cx<'_, '_>) {
 pub(super) fn called(app: &App, kind: BlockKind, index: usize) -> (String, String) {
     let label = scenario_edit::layout::block(kind).label;
     let Some(scenario) = app.session.scenario() else { return (label.to_owned(), format!("#{index}")) };
+    if super::items::named(kind) {
+        let title = super::items::title(kind, scenario, index);
+        let name = super::items::names(app, scenario, kind).get(index).cloned().unwrap_or_else(|| title.to_lowercase());
+        return (name, if kind == BlockKind::NetgameEquipment { format!("{title} that comes back") } else { title.to_owned() });
+    }
     let (ty, _) = outliner::instance_columns(scenario, kind, index);
     let ty = (ty != "\u{2014}").then_some(ty);
     match (tag_api::placement_name(scenario, kind, index), ty) {
@@ -112,7 +135,13 @@ pub(super) fn selected(app: &App) -> Option<(String, String)> {
         return (!all.is_empty()).then(|| (format!("{} selected", all.len()), String::new()));
     };
     let (name, what) = called(app, kind, index);
-    Some((name, format!("{what}, {}", scenario_edit::layout::block(kind).label)))
+    if let Some(marker) = session.markers().iter().find(|m| (m.block, m.index) == (kind, index))
+        && let Some(bounds) = session.placement_bounds(marker)
+    {
+        let [x, y, z]: [f32; 3] = std::array::from_fn(|k| (bounds.max[k] - bounds.min[k]) * marker.scale.abs());
+        return Some((name, format!("{x:.1} × {y:.1} × {z:.1} units")));
+    }
+    Some((name, what))
 }
 
 /// Bring `at` to the middle of the picture, with `across` units of the level
@@ -133,14 +162,18 @@ pub(super) fn open_tag(cx: &mut Cx<'_, '_>, name: &str, class: Option<[u8; 4]>) 
 
 /// Words in a pane as long as they are, with an icon before them.
 pub(super) fn lines(ui: &Ui, icon: Icon, ink: [f32; 4], words: &str) {
-    let [x, y] = ui.cursor_screen_pos();
-    let w = ui.content_region_avail()[0];
-    let left = x + space::EDGE + size::ICON + space::WORD;
-    icon::draw(ui, icon, [x + space::EDGE, y + space::ICON]);
-    ui.set_cursor_screen_pos([left, y + space::ICON]);
-    paragraph(ui, words, ink, (x + w - space::EDGE - left).max(1.0));
-    let foot = ui.item_rect_max()[1].max(y + size::ROW);
-    end_at(ui, [x, foot + space::ICON]);
+    crate::ui::screens::parts::inset(ui, Pad::sides(space::EDGE, space::ICON), |w| {
+        let spans = layout::solve(&[Len::Is(size::ICON), Len::REST], w, space::WORD);
+        let rows = crate::ui::kit::words::wrap_lines(ui, words, spans[1].1.max(1.0));
+        let height = (ui.text_line_height() * rows.len() as f32).max(size::ICON);
+        layout::across(ui, [w, height], &[Len::Is(size::ICON), Len::REST], space::WORD, |n, cell| {
+            if n == 0 {
+                icon::draw(ui, icon, cell.corners().0);
+            } else {
+                paragraph(ui, words, ink, cell.width());
+            }
+        });
+    });
 }
 
 /// How many things are selected.

@@ -22,20 +22,24 @@ one choice per open map for the session. Pick [Map native](editor-play.md#sandbo
 or one game's preset. **Mix sources** opens the mixer. Multiplayer and
 Campaign each have Gameplay, Weapons, Vehicles, Players, AI characters and
 HUD. Map follows the level. Own lists installed alternatives. A row's tip
-names what follows it. **Try mix** plays the level once. **Use for Play**
-changes the session's setup. **Next load** marks differences from a connected
-Studio launch, and **Reload to use them** applies the draft and starts play.
+names what follows it. **Try mix** plays the level once. In the Mixes pane's
+options menu, **Use for Play** changes the session's setup. **Next load**
+marks differences from a connected Studio launch, and **Reload to use them**
+applies the draft and starts play.
 The backdrop uses the open level's picture while its HUD source changes.
 
-Save a named mix in the working package and bind it to that package, its
+Enter a name in Properties and choose **Save a copy** in Mixes to save it
+in the working package. Bind the saved mix to that package, its
 map variant or a game type. An explicit setup takes priority. Forge checks
 the selected variant and Play checks the game type before the package.
 The package journal covers changes to `sandbox-mixes.json`. Equivalent
 choices may reopen as inherited when they have the same canonical ID.
 
 On multiplayer maps, choose a primary, secondary and starting grenades
-or leave each to the game mode. Long lists open a grouped picker with
-search. A script can replace these choices on spawn.
+or leave each to the game mode. Long lists open a searchable picker with
+weapons and game settings in groups. The preview names the selection,
+with its stock tag path where Studio knows it. **Use it** stages the
+choice. A script can replace these choices on spawn.
 
 **Apply** ends Studio's game for that map. With live World on, Studio
 prepares the new setup at rest. **Defaults** stages a reset and **Cancel**

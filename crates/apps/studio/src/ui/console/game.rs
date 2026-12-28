@@ -17,12 +17,13 @@ use crate::ui::kit::popup_anchor::Rect;
 use crate::ui::kit::row::Row;
 use crate::ui::kit::tips::{Bound, Tip};
 use crate::ui::kit::tokens::{self as t, size, space};
-use crate::ui::kit::touch::{scroll, tight};
+use crate::ui::kit::layout::{Area, Dock, Edge, Len, Pad, Stick};
 
 #[derive(Default)]
 pub(super) struct Game {
     session: String,
     level: String,
+    stand_in: bool,
     off: Option<&'static str>,
     pending: Option<Receiver<Result<Value, String>>>,
     loading: bool,
@@ -219,10 +220,19 @@ impl Game {
     }
 
     pub(super) fn connected(&self) -> bool {
-        !self.level.is_empty() && self.off.is_none()
+        !self.stand_in && !self.level.is_empty() && self.off.is_none()
     }
 
     pub(super) fn sync(&mut self, app: &App) {
+        if app.dialogs.game_stand_in {
+            if !self.stand_in {
+                self.use_stand_in();
+            }
+            return;
+        }
+        if self.stand_in {
+            *self = Self::default();
+        }
         let Ok((endpoint, paused)) = crate::api::preview::paired(app) else {
             self.off = Some("No game is running. Start a game or connect to one to use Game commands.");
             self.level.clear();
@@ -279,6 +289,33 @@ impl Game {
         }
     }
 
+    fn use_stand_in(&mut self) {
+        *self = Self {
+            level: "Coagulation (stand-in)".into(),
+            stand_in: true,
+            ..Self::default()
+        };
+        for (command, answer) in [
+            ("(list_count (players))", "1"),
+            ("(object_get_health (list_get (players) 0))", "1.00"),
+            ("(object_get_shield (list_get (players) 0))", "0.68"),
+        ] {
+            self.prompt.history.push(command.into());
+            self.lines.push(Line { command: command.into(), words: format!("> {command}"), reply: None, ink: t::TEXT });
+            self.lines.push(Line { command: command.into(), words: answer.into(), reply: Some(answer.into()), ink: t::OK });
+        }
+        for (name, returns, usage) in [
+            ("object_get_health", "real", "Health left, from 0 to 1"),
+            ("object_get_shield", "real", "Shield left, from 0 to 1"),
+            ("object_get_parent", "object", "The object this one is attached to"),
+        ] {
+            self.prompt.names.push(json!({
+                "name": name, "returns": returns, "usage": usage,
+                "call": format!("({name} <object>)"), "parameters": ["object"]
+            }));
+        }
+    }
+
     fn copy(&self, ui: &Ui) {
         let rows = self.pick.of(&self.lines).unwrap_or(&self.lines);
         super::copy_text(ui, &rows.iter().map(|l| l.words.as_str()).collect::<Vec<_>>().join("\n"));
@@ -296,17 +333,61 @@ impl Game {
         if Tool::new("game-clear", Icon::Delete, "Clear", "Clears the replies and keeps command history").off(off).show(ui) { self.clear(); }
     }
 
-    pub(super) fn draw(&mut self, ui: &Ui, app: &App, [w,h]: [f32;2], focused: bool) {
-        let [x,y] = ui.cursor_screen_pos();
-        pane::ground(ui, [w, h], true);
-        let body = (h - size::PANE_TOOLS).max(1.0);
+    pub(super) fn draw(&mut self, ui: &Ui, app: &App, room: [f32; 2], focused: bool) {
+        pane::ground(ui, room, true);
+        let mut page = Dock::new(ui, Area::here(ui, room));
         let reason = self.off.or(if self.loading { Some("Reading commands from the game…") }
             else if self.pending.is_some() { Some("Waiting for the game…") } else { None });
+        let prompt_height = size::PANE_TOOLS.max(crate::ui::kit::tokens::density::control_h() + 2.0 * space::FIELD);
+        let typing = page.bottom(prompt_height, |area| self.draw_prompt(ui, app, reason, area)).unwrap_or_default();
+        if let Some(why) = self.off {
+            page.fill(|body| feedback::empty(ui, "game-off", Icon::Console, "Game commands are unavailable", why, None, body.size()));
+            return;
+        }
+        page.top_column(|head| {
+            if let Some(why) = &self.unavailable {
+                let retry = Button::new("retry-game-names", "Read commands again", why);
+                if head.put(|_| retry.show(ui)) { self.unavailable = None; }
+            }
+            head.put(|width| pane::inset(ui, width, |_| {
+                let _mono = words::push_code(ui);
+                words::muted(ui, format!("Halo 2  ·  {}", self.level()));
+            }));
+        });
+        let body = page.rest();
+        if !typing && self.pick.keys(ui, focused) { self.copy(ui); }
+        let mut clear = false;
+        let grown = std::mem::take(&mut self.grown);
+        page.fill(|body| lines::list(ui, "##game-replies", body.size(), self.lines.len(), grown, None, |n| {
+            let line = &self.lines[n];
+            let (prompt, text) = if line.words.starts_with("> ") {
+                (">", line.command.as_str())
+            } else {
+                ("", line.reply.as_deref().unwrap_or(&line.words))
+            };
+            let hit = lines::line(ui, "game-reply", n, &mut self.pick, prompt, text, line.ink, false);
+            if let Some(_menu) = menu::context(ui, &format!("game-line-{n}"), &hit) {
+                if MenuRow::new("copy", "Copy").does("Copies this line").show(ui) { super::copy_text(ui, &line.words); }
+                if MenuRow::new("command", "Copy command").does("Copies the expression without the prompt").show(ui) { super::copy_text(ui, &line.command); }
+                clear = MenuRow::new("clear", "Clear").does("Clears the conversation").show(ui);
+            }
+        }));
+        if clear { self.clear(); }
+        if reason.is_none() { self.completions(ui, body); }
+    }
+
+    fn draw_prompt(&mut self, ui: &Ui, app: &App, reason: Option<&str>, area: Area) -> bool {
         let previous = self.text.clone();
         let hint = reason.is_none() && !self.prompt.matches.is_empty();
-        let badge = if hint { feedback::key_hint_width(ui, "Tab", "") } else { 0.0 };
-        let width = (w - 2.0 * space::FIELD - badge).max(1.0);
-        ui.set_cursor_screen_pos([x + space::FIELD, y + body + space::FIELD]);
+        let badge = if hint { feedback::badge::key_hint_width(ui, "Tab", "") } else { 0.0 };
+        let mut row = Dock::new(ui, area.pad(Pad::all(space::FIELD)));
+        let hint_area = row.cut(Edge::Right, Len::Is(badge));
+        let typing = row.fill(|field| self.prompt_field(ui, app, reason, field.width(), previous)).unwrap_or_default();
+        hint_area.draw(ui, |_| feedback::badge::key_hint(ui, "Tab", ""));
+        typing
+    }
+
+    fn prompt_field(&mut self, ui: &Ui, app: &App, reason: Option<&str>, width: f32, previous: String) -> bool {
         if reason.is_none() && std::mem::take(&mut self.focus) { ui.set_keyboard_focus_here(); }
         let tip = Tip::new("Game command", "Tab completes a name. Up and Down choose a match or recall a command").key(Bound::Own("Enter"));
         let _mono = words::push_code(ui);
@@ -317,13 +398,10 @@ impl Game {
         let from = Rect { min: ui.item_rect_min(), max: ui.item_rect_max() };
         let menu = ui.is_item_hovered() && ui.is_mouse_clicked(MouseButton::Right)
             || ui.is_item_focused() && (ui.is_key_pressed(Key::Menu) || ui.io().key_shift() && ui.is_key_pressed(Key::F10));
-        let off = reason.or(self.text.trim().is_empty().then_some("Type an expression first"));
+        let off = reason.or(self.stand_in.then_some("The isolated Console only shows examples"))
+            .or(self.text.trim().is_empty().then_some("Type an expression first"));
         if let Some(_menu) = menu::context_at(ui, "game-prompt", from, menu) {
             send |= MenuRow::new("game-send", "Run").icon(Icon::Play).does("Reads this expression from the game").off(off).show(ui);
-        }
-        if hint {
-            ui.same_line_with_spacing(0.0, 0.0);
-            feedback::key_hint(ui, "Tab", "");
         }
         if typing && !self.prompt.matches.is_empty() { keys::hold_tab(); }
         if ui.is_key_pressed(Key::Escape) && (!self.prompt.matches.is_empty() || self.prompt.signature.is_some()) {
@@ -344,49 +422,19 @@ impl Game {
             self.focus = true;
             self.grown = true;
         }
-        ui.set_cursor_screen_pos([x,y]);
-        if let Some(why) = self.off {
-            feedback::empty(ui, "game-off", Icon::Console, "Game commands are unavailable", why, None, [w,body]);
-            return;
-        }
-        if let Some(why) = &self.unavailable {
-            let retry = Button::new("retry-game-names", "Read commands again", why);
-            if retry.show(ui) { self.unavailable = None; }
-        }
-        pane::inset(ui, w, |_| {
-            let _mono = words::push_code(ui);
-            words::muted(ui, format!("Halo 2  ·  {}", self.level()));
-        });
-        let top = ui.cursor_screen_pos()[1];
-        let room = (body - (top-y)).max(1.0);
-        if !typing && self.pick.keys(ui, focused) { self.copy(ui); }
-        let mut clear = false;
-        let grown = std::mem::take(&mut self.grown);
-        lines::list(ui, "##game-replies", [w,room], self.lines.len(), grown, None, |n| {
-            let line = &self.lines[n];
-            let (prompt, text) = if line.words.starts_with("> ") {
-                (">", line.command.as_str())
-            } else {
-                ("", line.reply.as_deref().unwrap_or(&line.words))
-            };
-            let hit = lines::line(ui, "game-reply", n, &mut self.pick, prompt, text, line.ink, false);
-            if let Some(_menu) = menu::context(ui, &format!("game-line-{n}"), &hit) {
-                if MenuRow::new("copy", "Copy").does("Copies this line").show(ui) { super::copy_text(ui, &line.words); }
-                if MenuRow::new("command", "Copy command").does("Copies the expression without the prompt").show(ui) { super::copy_text(ui, &line.command); }
-                clear = MenuRow::new("clear", "Clear").does("Clears the conversation").show(ui);
-            }
-        });
-        if clear { self.clear(); }
-        if reason.is_none() && let Some(signature) = self.prompt.matches.get(self.prompt.selected).copied().or(self.prompt.signature) {
+        typing
+    }
+
+    fn completions(&mut self, ui: &Ui, body: Area) {
+        if let Some(signature) = self.prompt.matches.get(self.prompt.selected).copied().or(self.prompt.signature) {
             let p = &mut self.prompt;
             let start = p.selected.saturating_sub(2);
             let count = p.matches.len().saturating_sub(start).min(3);
-            let height = (size::ROW * count as f32 + 2.0 * size::ROW + space::FIELD).min(room);
-            let width = w.min(288.0);
-            ui.set_cursor_screen_pos([x + 384.0_f32.min(w - width), y + body - height]);
-            scroll(ui, "##game-matches", [width, height], || tight(ui, || {
-                let at = ui.cursor_screen_pos();
-                crate::ui::kit::touch::fill(&crate::theme::paint(), at, [at[0] + width, at[1] + height], t::POPUP);
+            let height = (size::ROW * count as f32 + 2.0 * size::ROW + space::FIELD).min(body.height());
+            let width = body.width().min(size::LEVEL_DETAILS[0]);
+            let slot = body.stick(Stick::BottomLeft, [size::EMPTY_WIDTH + size::TOOL + width, height]);
+            let popup = slot.stick(Stick::BottomRight, [width, height]);
+            popup.paint(t::POPUP).scroll(ui, "##game-matches", |column| column.put(|_| {
                 for n in start..start+count {
                     let f = &p.names[p.matches[n]];
                     let hit = Row::new(&format!("game-match-{n}"), f["name"].as_str().unwrap_or_default()).list()

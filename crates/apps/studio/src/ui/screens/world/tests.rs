@@ -26,6 +26,21 @@ fn press(h: &mut Headless, app: &mut App, part: &str) {
     frames(h, app, 3);
 }
 
+/// Press a World tool directly or from the bar's overflow.
+pub(super) fn press_tool(h: &mut Headless, app: &mut App, id: &str) {
+    let toolbar = format!("tools-world>{id}");
+    if h.scene.find(&toolbar).is_ok() {
+        press(h, app, &toolbar);
+    } else {
+        press(h, app, "tools-world>##world-more");
+        let overflow = format!("##Popup>{id}");
+        press(h, app, &overflow);
+        if h.scene.find(&overflow).is_ok() {
+            h.step(app, &Step::Key(Key::Escape, 1)).unwrap();
+        }
+    }
+}
+
 /// `app`'s window with `tool` in hand, for the tools' own tests. Hold
 /// `ONE_CONTEXT`.
 pub(super) fn window(app: &mut App, tool: WorldTool) -> Headless {
@@ -86,15 +101,39 @@ fn a_level_opens_with_its_tools_its_options_and_its_panes() {
             "strip-world>##place",
             "strip-world>##light",
             "tools-world>##world-snap",
+            "tools-world>##world-drop",
+            "tools-world>##world-box",
+            "tools-world>##world-duplicate",
+            "tools-world>##world-mirror",
+            "pane-world-level>##level-show",
+            "pane-world-level>##level-add",
             "tools-world>###world-view",
             "tools-world>###world-lighting",
             "pane-world-level>##find-in-level",
             "pane-world-level>###scenery",
             "win:pane-world-properties",
+            "pane-world-properties>##properties-copy",
+            "pane-world-properties>##placed-search",
         ] {
             assert!(h.scene.find(part).is_ok(), "{part}");
         }
+        assert!(h.scene.find("tools-world>###world-plays-as").is_err());
         assert!(h.scene.find("win:side-rail").is_err(), "the old rail is gone from the World");
+    });
+}
+
+#[test]
+fn the_level_root_folds_and_a_new_selection_opens_it() {
+    world("world-root", |h, app| {
+        let root = "pane-world-level>###level-root";
+        let scenery = "pane-world-level>###scenery";
+        let y = |id| h.scene.find(id).unwrap().0[1];
+        assert_eq!(y(root) - y("pane-world-level>##find-in-level"), size::SEARCH + space::GROUP);
+        press(h, app, root);
+        assert!(h.scene.find(scenery).is_err());
+        app.dispatch(Action::Select(Some((BlockKind::Weapons, 0))));
+        frames(h, app, 3);
+        assert!(h.scene.find(scenery).is_ok());
     });
 }
 
@@ -618,7 +657,6 @@ fn the_day_is_dragged_and_a_number_takes_keys_over_it() {
         let hour = |app: &App| app.level_sky().unwrap().day.hour(0.0);
         assert!((hour(app) - 12.0).abs() < 0.2, "{}", hour(app));
         press(h, app, "pane-world-sky>###sky-settings");
-        press(h, app, "pane-world-sky>###sky-sun");
         press(h, app, "pane-world-sky>##sky-sun-glow-key");
         let keys = |app: &App| app.level_sky().unwrap().dials(0.0).into_iter().find(|d| d.name == "sun.glow").unwrap().keys.len();
         assert_eq!(keys(app), 1);
@@ -654,16 +692,21 @@ fn a_level_gets_air_and_mist_from_the_fog_pane_and_undo_takes_each_back() {
         press(h, app, "pane-world-fog>###fog-start-marsh");
         assert_eq!(app.level_air().whose, Whose::Document);
         let mist = app.level_mist().cloned().expect("a preset has both");
-        for part in ["##fog-curve", "##fog-colours", "###fog-sight", "###fog-near-full", "###fog-height", "###fog-deep", "###fog-lift"] {
+        for part in ["##fog-curve", "##fog-colours", "###fog-near-full", "###fog-height", "###fog-deep", "##fog-ground-options"] {
             assert!(h.scene.find(&format!("pane-world-fog>{part}")).is_ok(), "{part}");
         }
+        press(h, app, "pane-world-fog>##fog-air-options");
+        assert!(h.scene.find("###fog-sight").is_ok());
+        h.step(app, &Step::Key(Key::Escape, 1)).unwrap();
+        frames(h, app, 3);
         assert!(h.scene.find("pane-world-fog>###fog-glow").is_err(), "Retail draws none");
         app.dispatch(Action::Undo);
         frames(h, app, 2);
         assert_eq!((app.level_air(), app.level_mist()), (came, None), "one press is one step");
         press(h, app, "pane-world-fog>###fog-lay");
         assert!(app.level_mist().is_some_and(|m| *m != mist));
-        press(h, app, "pane-world-fog>###fog-lift");
+        press(h, app, "pane-world-fog>##fog-ground-options");
+        press(h, app, "###fog-lift");
         assert!(app.level_mist().is_none());
     });
 }
@@ -708,7 +751,7 @@ fn mist_in_one_place_has_its_tools_its_row_and_its_numbers() {
         let shape = content::fog_doc::Shape::Rectangle { at: [0.0; 2], size: [4.0; 2], turn: 0.0 };
         app.mist_new(shape, 0.0).unwrap();
         frames(h, app, 3);
-        for part in ["###fog-place-mist-1", "###fog-floor", "###fog-ceiling", "###fog-place-sight", "###fog-edge", "###fog-glow", "###fog-remove"] {
+        for part in ["###fog-place-mist-1", "###fog-floor", "###fog-ceiling", "###fog-place-sight", "###fog-edge", "###fog-glow", "##fog-place-options"] {
             assert!(h.scene.find(&format!("pane-world-fog>{part}")).is_ok(), "{part}");
         }
         assert!(h.scene.find("pane-world-fog>###fog-height").is_err(), "the level's mist has its own numbers");
@@ -719,10 +762,11 @@ fn mist_in_one_place_has_its_tools_its_row_and_its_numbers() {
         press(h, app, "pane-world-fog-day>##day-key");
         assert!(app.placed_mist().unwrap().amount.is_keyed(), "all of the picked row has a key");
         app.dispatch(Action::Undo);
-        // The row of the colour's day goes with its keys, and Remove moves up.
+        // The row of the colour's day goes with its keys.
         frames(h, app, 2);
         assert!(!app.placed_mist().unwrap().colour.is_keyed(), "one press is one step");
-        press(h, app, "pane-world-fog>###fog-remove");
+        press(h, app, "pane-world-fog>##fog-place-options");
+        press(h, app, "###fog-remove");
         assert!(app.placed_mists().is_empty());
         app.dispatch(Action::Undo);
         assert_eq!(app.placed_mists().len(), 1);
@@ -736,8 +780,6 @@ fn what_is_put_in_the_sky_is_picked_and_can_go_behind_the_next() {
         press(h, app, "pane-world-sky>###sky-start-night-under-the-ring");
         let names = |app: &App| app.level_sky().unwrap().layers.iter().map(|l| l.id.clone()).collect::<Vec<_>>();
         let was = names(app);
-        press(h, app, "pane-world-sky>###sky-settings");
-        press(h, app, "pane-world-sky>###sky-layers");
         press(h, app, "pane-world-sky>###sky-layer-moon");
         assert!(h.scene.find("pane-world-sky>###sky-place").is_ok(), "a moon's own numbers");
         press(h, app, "pane-world-sky>###sky-further");
@@ -900,9 +942,9 @@ fn a_map_with_edits_is_asked_to_be_saved_over_the_picture() {
     });
 }
 
-/// Types `words` into the number `id` of Properties.
-fn type_in(h: &mut Headless, app: &mut App, id: &str, words: &str) {
-    h.step(app, &Step::Click(format!("{PROPERTIES}>{id}"), Button::Double)).unwrap();
+/// Types a replacement from the number's single-click editing face.
+pub(super) fn type_in(h: &mut Headless, app: &mut App, id: &str, words: &str) {
+    press(h, app, &format!("{PROPERTIES}>{id}-press"));
     h.step(app, &Step::Type(words.into())).unwrap();
     h.step(app, &Step::Key(Key::Enter, 1)).unwrap();
     frames(h, app, 3);
@@ -913,13 +955,50 @@ fn position(app: &App, kind: BlockKind, index: usize) -> [f32; 3] {
 }
 
 #[test]
+fn an_item_shares_its_display_name_and_has_one_heading_when_level() {
+    world("world-item-fields", |h, app| {
+        let block = BlockKind::NetgameEquipment;
+        app.dispatch(Action::Select(Some((block, 0))));
+        app.dispatch(Action::SetField { block, index: 0, field: "orientation".into(), value: scenario_edit::Value::Vec3([1.0, 0.0, 0.0]), merge: None });
+        frames(h, app, 4);
+        let y = |id| h.scene.find(&format!("{PROPERTIES}>{id}")).unwrap().0[1];
+        assert!(y("##properties-copy") < y("##placed-search"));
+        assert!(y("##placed-search") < y("##placed-name"));
+        assert!(y("###placed-item") < y("###placed-type"));
+        assert!(y("##placed-orientation-2") < y("##placed-ground"));
+        assert!(y("##placed-respawn-time") < y("###placed-respawn-mode"));
+        assert!(y("###placed-respawn-mode") < y("##placed-abandon-limit"));
+        assert!(h.scene.find("##placed-orientation-1").is_err());
+        assert!(h.scene.find("###placed-go").is_err());
+        let before = parts::called(app, block, 0);
+        assert_eq!(before.1, "Weapon that comes back");
+        assert!(!before.0.contains('#'));
+        press(h, app, "pane-world-properties>##placed-name");
+        h.step(app, &Step::Type("courtyard_weapon".into())).unwrap();
+        h.step(app, &Step::Key(Key::Enter, 1)).unwrap();
+        frames(h, app, 3);
+        assert_eq!(parts::selected(app).unwrap().0, "courtyard_weapon");
+        assert_eq!(items::names(app, app.session.scenario().unwrap(), block)[0], "courtyard_weapon");
+    });
+}
+
+#[test]
 fn a_placement_shows_its_own_rows_and_its_mark_puts_a_value_back() {
     world("world-placed", |h, app| {
         app.dispatch(Action::Select(Some((BlockKind::NetgameFlags, 0))));
         frames(h, app, 3);
-        for part in ["###placed", "###placed-type", "###placed-team", "###placed-position", "###placed-facing", "###placed-go", "##placed-next"] {
+        for part in ["###placed", "###placed-type", "###placed-team", "###placed-position", "###placed-facing", "##placed-tools", "##properties-copy", "##properties-paste", "##properties-lock", "##properties-text"] {
             assert!(h.scene.find(&format!("{PROPERTIES}>{part}")).is_ok(), "{part}");
         }
+        let top = |id| h.scene.find(&format!("{PROPERTIES}>{id}")).unwrap().0[1];
+        assert!(top("##properties-copy") < top("##placed-search"));
+        assert!(top("##placed-search") < top("###placed"));
+        press(h, app, "##placed-tools");
+        for item in ["###placed-go", "###placed-delete", "##placed-next", "###placed-steer", "###placed-drop", "###placed-face"] {
+            assert!(h.scene.find(item).is_ok(), "{item}");
+        }
+        h.step(app, &Step::Key(Key::Escape, 1)).unwrap();
+        frames(h, app, 3);
         let was = position(app, BlockKind::NetgameFlags, 0);
         type_in(h, app, "##placed-position-2", "7.5");
         assert_eq!(position(app, BlockKind::NetgameFlags, 0), [was[0], was[1], 7.5]);
@@ -933,7 +1012,9 @@ fn placement_search_finds_a_field_without_its_neighbours() {
     world("world-placed-search", |h, app| {
         app.dispatch(Action::Select(Some((BlockKind::NetgameFlags, 0))));
         frames(h, app, 3);
-        type_in(h, app, "##placed-search", "position");
+        press(h, app, &format!("{PROPERTIES}>##placed-search"));
+        h.step(app, &Step::Type("position".into())).unwrap();
+        frames(h, app, 3);
         assert!(h.scene.find(&format!("{PROPERTIES}>###placed-position")).is_ok());
         assert!(h.scene.find(&format!("{PROPERTIES}>###placed-facing")).is_err());
     });
@@ -984,7 +1065,10 @@ fn several_say_where_they_differ_and_a_typed_value_goes_to_them_all() {
         let two = [(BlockKind::Weapons, 0), (BlockKind::Weapons, 1)];
         app.dispatch(Action::SelectMany(two.to_vec()));
         frames(h, app, 3);
-        assert!(h.scene.find(&format!("{PROPERTIES}>##placed-next")).is_err(), "several have no next one");
+        press(h, app, "##placed-tools");
+        assert!(h.scene.find("##placed-next").is_err(), "several have no next one");
+        h.step(app, &Step::Key(Key::Escape, 1)).unwrap();
+        frames(h, app, 3);
         let before = two.map(|(k, i)| position(app, k, i));
         type_in(h, app, "##placed-position-2", "4");
         let after = two.map(|(k, i)| position(app, k, i));
@@ -1041,7 +1125,9 @@ fn a_volume_is_worked_on_in_the_same_pane() {
         let now = size(app);
         assert!((now[2] - 3.0).abs() < 1e-3 && (now[0] - was[0]).abs() < 1e-3, "{now:?}");
         press(h, app, &format!("{PROPERTIES}>###volume-edit-faces"));
-        type_in(h, app, "##volume-distance", "0.5");
+        press(h, app, &format!("{PROPERTIES}>##volume-distance-press"));
+        h.step(app, &Step::Type("0.5".into())).unwrap();
+        h.step(app, &Step::Key(Key::Tab, 1)).unwrap();
         press(h, app, &format!("{PROPERTIES}>###volume-move-face"));
         let after = size(app);
         assert!((after.iter().sum::<f32>() - now.iter().sum::<f32>() - 0.5).abs() < 1e-3);
@@ -1120,7 +1206,8 @@ fn along_a_path_takes_the_path_tool_with_the_piece_and_one_comes_back() {
         press(h, app, "tools-world>##place-along");
         assert_eq!(app.world_tool(), WorldTool::Path);
         assert_eq!(app.path_tool.doc.pieces[0].block, BlockKind::Weapons);
-        press(h, app, "tools-world>##place-one");
+        press(h, app, "tools-world>##path-ways");
+        press(h, app, "###place-one");
         assert_eq!(app.world_tool(), WorldTool::Place);
         assert!(h.studio.viewport.tool_armed());
     });
@@ -1312,11 +1399,11 @@ fn a_light_is_picked_from_the_list_copied_and_taken_away() {
         press(h, app, &format!("{LIGHT}>###light-all"));
         press(h, app, &format!("{LIGHT}>###lights-placed:0"));
         assert_eq!(app.session.selected(), Some((BlockKind::LightFixtures, 0)), "it is selected in the level too");
-        press(h, app, "tools-world>##light-copy");
+        press_tool(h, app, "##light-copy");
         assert_eq!(app.lighting_tool.selected.as_deref(), Some("placed:1"));
         press(h, app, &format!("{LIGHT}>###light-used"));
         assert!(h.scene.find(&format!("{LIGHT}>###light-user-placed:0")).is_ok(), "both are said to use the tag");
-        press(h, app, "tools-world>##light-delete");
+        press_tool(h, app, "##light-delete");
         assert_eq!((app.lighting_tool.rows.iter().filter(|r| r.placement.is_some()).count(), app.lighting_tool.selected.as_deref()), (1, None));
         // A kind of light folds away.
         press(h, app, &format!("{LIGHT}>###lights-placed"));

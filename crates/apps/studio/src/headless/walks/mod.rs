@@ -72,6 +72,9 @@ impl Run {
         w.step("disc", |w| {
             w.input(Step::Wait(5))?;
             w.click(OPEN)?;
+            if w.h.scene.find("##open-more").is_ok() {
+                w.click("##open-more")?;
+            }
             crate::probe::want(vec!["##here-source-path".into()]);
             let opened = w.click("###open-browse");
             crate::probe::want(Vec::new());

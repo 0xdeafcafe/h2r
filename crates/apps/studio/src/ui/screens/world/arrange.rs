@@ -3,19 +3,28 @@
 //! would do. G, R and S, and the pie's Move, Rotate and Scale, begin the run
 //! itself ([`start`]).
 
-use dear_imgui_rs::Ui;
+use dear_imgui_rs::{Key, MouseButton, Ui};
+use scenario_edit::BlockKind;
 
 use super::hand::Hand;
 use super::parts;
-use crate::app::App;
+use crate::app::{Action, App};
 use crate::app::world_tool::WorldTool;
 use crate::ui::kit::bar;
+use crate::ui::kit::selection::{self, Drag, Follow};
 use crate::ui::kit::icon::Icon;
 use crate::ui::shell::{Cx, Status};
 use crate::viewport::modal::Kind;
 use crate::viewport::{GizmoOp, ViewportView};
 
+#[derive(Default)]
+struct BoxSelect {
+    armed: bool,
+    drag: Option<Drag<Vec<(BlockKind, usize)>>>,
+}
+
 pub(super) struct Arrange {
+    selection: BoxSelect,
     tool: WorldTool,
     icon: Icon,
     name: &'static str,
@@ -25,10 +34,10 @@ pub(super) struct Arrange {
 /// The four, in the strip's order.
 pub(super) fn all() -> [Arrange; 4] {
     [
-        Arrange { tool: WorldTool::Select, icon: Icon::Select, name: "Select", does: "Picks things in the picture: click one, or hold Cmd to add to it" },
-        Arrange { tool: WorldTool::Move, icon: Icon::Move, name: "Move", does: "Moves what is selected along an arrow. The key starts it at the pointer" },
-        Arrange { tool: WorldTool::Rotate, icon: Icon::Rotate, name: "Rotate", does: "Turns what is selected round a ring. The key starts it at the pointer" },
-        Arrange { tool: WorldTool::Scale, icon: Icon::Scale, name: "Size", does: "Makes what is selected larger or smaller. The key starts it at the pointer" },
+        Arrange { selection: BoxSelect::default(), tool: WorldTool::Select, icon: Icon::Select, name: "Select", does: "Picks things in the picture: click one, or hold Cmd to add to it" },
+        Arrange { selection: BoxSelect::default(), tool: WorldTool::Move, icon: Icon::Move, name: "Move", does: "Moves what is selected along an arrow. The key starts it at the pointer" },
+        Arrange { selection: BoxSelect::default(), tool: WorldTool::Rotate, icon: Icon::Rotate, name: "Rotate", does: "Turns what is selected round a ring. The key starts it at the pointer" },
+        Arrange { selection: BoxSelect::default(), tool: WorldTool::Scale, icon: Icon::Scale, name: "Size", does: "Makes what is selected larger or smaller. The key starts it at the pointer" },
     ]
 }
 
@@ -115,7 +124,64 @@ impl Hand for Arrange {
         bar::gap(cx.ui);
         parts::axes(cx);
         bar::gap(cx.ui);
-        parts::drop_and_copy(cx);
+        parts::placement_tools(cx, &mut self.selection.armed);
+    }
+
+    fn put_away(&mut self, _: &mut Cx<'_, '_>) {
+        self.selection = BoxSelect::default();
+    }
+
+    fn frame(&mut self, cx: &mut Cx<'_, '_>) {
+        if cx.ui.is_key_pressed_with_repeat(Key::Escape, false) || cx.studio.viewport.modal.is_some() || super::playing(cx.app).is_some() {
+            self.selection = BoxSelect::default();
+        }
+        // Take the pointer for the box instead of starting a move on the
+        // first thing under it. Bare supplies the actual lens and crop.
+        if self.selection.armed {
+            cx.studio.viewport.bare_by = None;
+            cx.studio.viewport.bare = true;
+        }
+    }
+
+    fn drawn(&mut self, cx: &mut Cx<'_, '_>) {
+        if !self.selection.armed {
+            self.selection.drag = None;
+            return;
+        }
+        cx.studio.viewport.bare = false;
+        let Some(by) = cx.studio.viewport.bare_by.take() else { return };
+        let ui = cx.ui;
+        if by.hovered && ui.is_mouse_clicked(MouseButton::Left) {
+            self.selection.drag = Some(Drag::new(ui, ui.io().mouse_pos(), cx.app.session.selection()));
+        }
+        let Some(mut drag) = self.selection.drag.take() else { return };
+        let follow = drag.follow(ui);
+        let Follow::Box { point, done } = follow else {
+            if matches!(follow, Follow::Waiting) {
+                self.selection.drag = Some(drag);
+            } else {
+                self.selection.armed = false;
+            }
+            return;
+        };
+        let [x, y] = by.origin;
+        let [w, h] = by.size;
+        let view = [by.origin, [x + w, y + h]];
+        let rect = selection::bounds(drag.from, selection::clamp(point, view));
+        if !done {
+            selection::paint(view, rect);
+            self.selection.drag = Some(drag);
+            return;
+        }
+        self.selection.armed = false;
+        let hits = cx.app.session.markers().iter().filter(|m| cx.app.layers.placement(m.block)).filter_map(|m| {
+            let [u, v] = by.camera.project(m.position, w / h.max(1.0))?;
+            let at = [x + u * w, y + v * h];
+            selection::overlaps(rect, [at, at]).then_some((m.block, m.index))
+        });
+        let before = drag.before.iter().copied().collect();
+        let picked = selection::primary_first(drag.mode.apply(&before, hits), drag.before.first().copied());
+        cx.actions.push(Action::SelectMany(picked));
     }
 
     fn facts(&self, app: &App) -> Option<(String, String)> {

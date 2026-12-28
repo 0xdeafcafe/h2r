@@ -17,8 +17,8 @@ use super::touch::{end_at, fill, label, line, text, tight, touch};
 use crate::theme::{self, Paint};
 
 /// A line of text, and one of code.
-const LINE: f32 = 17.0;
-const CODE_LINE: f32 = 16.0;
+const LINE: f32 = 18.0;
+const CODE_LINE: f32 = 18.0;
 /// Between two paragraphs, and round the text of a code block.
 const GAP: f32 = 7.0;
 const PAD: f32 = 6.0;

@@ -22,11 +22,11 @@ use crate::ui::kit::feedback::{self, Level};
 use crate::ui::kit::field::{self, Combo, Number, TextField};
 use crate::ui::kit::form::Property;
 use crate::ui::kit::icon::Icon;
+use crate::ui::kit::layout::{self, Area, Column, Len, Pad, Stick};
 use crate::ui::kit::menu::{self, MenuRow};
 use crate::ui::kit::tabs;
 use crate::ui::kit::tips::{Bound, Tip};
 use crate::ui::kit::tokens::{self as t, size, space};
-use crate::ui::kit::touch::{end_at, scroll};
 use crate::ui::kit::words;
 use crate::ui::screens::parts::leaf;
 use crate::ui::shell::{Cx, Status};
@@ -52,6 +52,11 @@ fn remember(app: &mut App, result: Result<(), String>) {
 }
 
 impl References {
+    pub(super) fn focus(&mut self, pictures: bool) {
+        self.focus_prompt = !pictures;
+        self.pick.focus(pictures);
+    }
+
     fn collect(&mut self, app: &mut App) {
         let run = app.maker.ui.picture.as_ref().and_then(|d| d.run);
         self.result = match run {
@@ -232,38 +237,35 @@ impl References {
     pub(super) fn rows(&mut self, cx: &mut Cx<'_, '_>) {
         let ui = cx.ui;
         self.collect(cx.app);
-        scroll(ui, "##picture-request", cx.room, || {
-            let [x, y] = ui.cursor_screen_pos();
-            let pad = 2.0 * space::edge();
-            let left = x + pad;
-            let w = (ui.content_region_avail()[0] - 2.0 * pad).max(1.0);
-            let next = |gap| end_at(ui, [left, ui.item_rect_max()[1] + gap]);
-            ui.set_cursor_screen_pos([left, y + pad]);
-            let title = "What do you want?";
-            words::section(ui, title);
-            next(space::word());
-            if std::mem::take(&mut self.focus_prompt) { ui.set_keyboard_focus_here() }
-            let Some(d) = cx.app.maker.ui.picture.as_mut() else { return };
-            let tip = Tip::new(title, "Describe the picture or the change you want").key(Bound::Panel(GO_KEY));
-            let height = (cx.room[1] * 0.19).clamp(4.0 * size::row(), 7.0 * size::row());
-            if field::area_hint(ui, "maker-picture-notes", tip, &mut d.notes, [w, height], EXAMPLE) {
-                cx.app.maker.ui.said = None;
-            }
-            next(2.0 * space::edge());
-            self.pick.draw(cx, w);
-            ui.set_cursor_screen_pos([left, ui.cursor_screen_pos()[1] + 2.0 * space::edge()]);
-            let report = cx.app.make_picture_quote();
-            self.scope(cx, left, w, &report);
-            if !self.running() {
-                self.action(cx, w, &report);
-                next(space::word());
-            }
-            self.provider(cx, w);
-            next(pad);
+        Area::here(ui, cx.room).scroll(ui, "##picture-request", |column| {
+            column.inset(Pad::all(2.0 * space::edge()), |inset| {
+                inset.gap(space::word());
+                let title = "What do you want?";
+                inset.put(|_| words::section(ui, title));
+                let Some(d) = cx.app.maker.ui.picture.as_mut() else { return };
+                let tip = Tip::new(title, "Describe the picture or the change you want").key(Bound::Panel(GO_KEY));
+                let height = size::SCREEN_THUMB[1];
+                if inset.put(|width| {
+                    if std::mem::take(&mut self.focus_prompt) {
+                        ui.set_keyboard_focus_here();
+                    }
+                    field::area_hint(ui, "maker-picture-notes", tip, &mut d.notes, [width, height], EXAMPLE)
+                }) {
+                    cx.app.maker.ui.said = None;
+                }
+                inset.put(|width| self.pick.draw(cx, width));
+                inset.space(space::edge());
+                let report = cx.app.make_picture_quote();
+                self.scope(cx, inset, &report);
+                if !self.running() {
+                    inset.put(|width| self.action(cx, width, &report));
+                }
+                inset.put(|width| self.provider(cx, width));
+            });
         });
     }
 
-    fn scope(&mut self, cx: &mut Cx<'_, '_>, left: f32, w: f32, report: &Result<Value, String>) {
+    fn scope(&mut self, cx: &mut Cx<'_, '_>, column: &mut Column<'_>, report: &Result<Value, String>) {
         let (ui, app) = (cx.ui, &mut *cx.app);
         let target = app.make_picture_model_target();
         let parts = target.as_ref().and_then(|(tag, size)| app.maker_part_count(tag, *size).ok()).unwrap_or(0);
@@ -281,32 +283,46 @@ impl References {
             else { "Makes a new picture".into() };
         let new = !d.update && d.control.is_none();
         if parts == 0 && !new && part.is_none() {
-            words::paragraph(ui, &label, t::LABEL, w);
-            end_at(ui, [left, ui.item_rect_max()[1] + space::word()]);
+            column.put(|width| words::paragraph(ui, &label, t::LABEL, width));
             return;
         }
-        let shown = words::fit_middle(ui, &label, (w - size::TOOL - 2.0 * space::edge()).max(1.0));
-        let button = Button::new("maker-picture-scope", &shown, &label).tone(Tone::Ghost).icon(Icon::Down);
-        if button.show(ui) {
-            self.find_part.clear();
-            menu::open_below(ui, "maker-parts", false);
+        column.put(|width| {
+            let caption = layout::solve(&[Len::REST, Len::Is(size::TOOL)], width, 2.0 * space::edge())[0].1;
+            let shown = words::fit_middle(ui, &label, caption.max(1.0));
+            let button = Button::new("maker-picture-scope", &shown, &label).tone(Tone::Ghost).icon(Icon::Down);
+            if button.width(button.natural(ui).min(width)).show(ui) {
+                self.find_part.clear();
+                menu::open_below(ui, "maker-parts", false);
+            }
+            self.parts_menu(ui, app, new, parts, part);
+        });
+        if self.destination && new {
+            column.put(|_| destination(ui, app, report.as_ref().is_ok_and(|r| r["map_available"] == true)));
+            if let Some(d) = app.maker.ui.picture.as_mut().filter(|d| d.target.is_none())
+                && let Ok(v) = report && !self.running()
+            {
+                column.put(|_| dimensions_row(ui, d, v));
+            }
         }
-        let mut bottom = ui.item_rect_max()[1];
+    }
+
+    fn parts_menu(&mut self, ui: &Ui, app: &mut App, new: bool, parts: usize, part: Option<usize>) {
         if let Some(_popup) = menu::popup(ui, "maker-parts") {
             if new && MenuRow::new("maker-picture-destination", "Name and destination").does("Choose where Keep puts this picture").mark(self.destination).show(ui) {
                 self.destination = !self.destination;
             }
             let mut select = None;
             if parts > 0 || part.is_some() {
+                let width = size::LEVEL_CARD;
                 if MenuRow::new("maker-picture-all", "Whole picture").radio(part.is_none()).does("Clear the part outline").show(ui) {
                     select = Some(None);
                 }
                 if parts > 12 {
-                    field::search(ui, "maker-part-search", Tip::new("Find a part", "Search by number"), "Find a part", &mut self.find_part, 180.0);
+                    field::search(ui, "maker-part-search", Tip::new("Find a part", "Search by number"), "Find a part", &mut self.find_part, width);
                 }
                 let list = (0..parts).filter(|n| (n + 1).to_string().contains(&self.find_part)).collect::<Vec<_>>();
                 let height = (list.len().clamp(1, 12) as f32) * size::dialog_row();
-                scroll(ui, "##maker-parts-list", [180.0, height], || {
+                Area::here(ui, [width, height]).scroll(ui, "##maker-parts-list", |column| column.put(|_| {
                     for i in ListClipper::new(list.len()).begin(ui).iter() {
                         let n = list[i];
                         if MenuRow::new(&format!("maker-picture-part-{n}"), &format!("Part {}", n + 1))
@@ -315,24 +331,13 @@ impl References {
                             select = Some(Some(n));
                         }
                     }
-                });
+                }));
             }
             if let Some(n) = select {
                 self.part(app, n);
                 ui.close_current_popup();
             }
         }
-        if self.destination && new {
-            end_at(ui, [left, bottom + space::icon()]);
-            destination(ui, app, report.as_ref().is_ok_and(|r| r["map_available"] == true));
-            if let Some(d) = app.maker.ui.picture.as_mut().filter(|d| d.target.is_none())
-                && let Ok(v) = report && !self.running()
-            {
-                dimensions_row(ui, d, v);
-            }
-            bottom = ui.item_rect_max()[1].max(ui.cursor_screen_pos()[1]);
-        }
-        end_at(ui, [left, bottom + space::word()]);
     }
 
     fn provider(&self, cx: &mut Cx<'_, '_>, width: f32) {
@@ -345,13 +350,12 @@ impl References {
         let source = app.make_picture_source();
         let at = makers.iter().position(|m| m.0 == source).unwrap_or(0);
         let names = makers.iter().map(|m| m.1).collect::<Vec<_>>();
-        let w = (ui.calc_text_size(names[at])[0] + 42.0).min(width);
-        let [left, y] = ui.cursor_screen_pos();
-        ui.set_cursor_screen_pos([left + (width - w) * 0.5, y]);
+        let w = (ui.calc_text_size(names[at])[0] + size::TOOL + 2.0 * space::word()).min(width);
+        let slot = Area::here(ui, [width, size::row()]).stick(Stick::Top, [w, size::row()]);
         let tip = Tip::new("Made by", "Choose the program for the next Make. Claude takes words and measurements only.");
-        if let Some(i) = Combo::new("maker-picture-program", tip, names[at], w).cell().choose(ui, &names, at)
-            && i != at
-        {
+        if let Some(i) = slot.draw(ui, |area| {
+            Combo::new("maker-picture-program", tip, names[at], area.width()).cell().choose(ui, &names, at)
+        }).flatten().filter(|i| *i != at) {
             if let Some(d) = app.maker.ui.picture.as_mut() {
                 d.provider = (makers[i].0 != default).then_some(makers[i].0);
                 if self.result["state"] == "failed" { d.run = None }
@@ -381,10 +385,11 @@ impl References {
 
     fn action(&mut self, cx: &mut Cx<'_, '_>, w: f32, report: &Result<Value, String>) {
         let (ui, app) = (cx.ui, &mut *cx.app);
-        let [left, _] = ui.cursor_screen_pos();
         let explain = |reason: &str| {
-            feedback::explain(ui, Level::Warning, reason, w);
-            end_at(ui, [left, ui.item_rect_max()[1] + space::word()]);
+            layout::column_wide(ui, w, |column| {
+                column.put(|width| feedback::explain(ui, Level::Warning, reason, width));
+                column.space(space::word());
+            });
         };
         let failed = self.result["state"] == "failed";
         let error = self.result["error"].as_str();
@@ -460,8 +465,10 @@ impl References {
             });
         }
         if let Some(cost) = report.as_ref().ok().and_then(|v| v["cost"].as_f64()).filter(|v| *v > 0.0) {
-            words::paragraph(ui, &format!("Estimated cost US${cost:.2}"), t::LABEL, w);
-            end_at(ui, [left, ui.item_rect_max()[1] + space::word()]);
+            layout::column_wide(ui, w, |column| {
+                column.put(|width| words::paragraph(ui, &format!("Estimated cost US${cost:.2}"), t::LABEL, width));
+                column.space(space::word());
+            });
         }
         let again = self.done();
         let label = if failed { "Try again" } else if again { "Make again" } else { "Make" };

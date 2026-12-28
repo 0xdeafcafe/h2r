@@ -157,11 +157,12 @@ blank script or a starter. Recent returns to an open document.
 
 For a picture, **From a file** shows the file before it writes anything.
 Choose or drop a picture. Zoom, fit and switch between Colour and Alpha.
-Properties shows the source size and transparency, and checks the name, use and destination. **Keep and open** checks
+Properties shows the source file, size and transparency, and checks the name, use and destination. **Keep and open** checks
 again, writes the previewed pixels and opens Picture. A marked file from
-the disc is refused. **In this package** appears for an existing local destination. Open a
-picture there or use its size and type for a blank. **Open package**
-leaves the draft in Make. **Blank** goes to [New picture](new-asset.md),
+the disc is refused. **Pictures** appears for an existing
+local destination. Each thumbnail shows the picture's name, use and size.
+Open a picture there or use its size and type for a blank. **Open package**
+at the right of the shelf leaves the draft in Make. **Blank** goes to [New picture](new-asset.md),
 where a game picture can supply dimensions without supplying its pixels.
 Browser Studio has the same file preview in New picture.
 
@@ -173,7 +174,7 @@ commands appear in the Library and command pane.
 ### Picture AI
 
 The **Start** menu keeps the other ways to begin beside the preview.
-Describe the change under **What do you want?** Drop pictures on the
+Describe the change in the single prompt under **What do you want?**. Choose the program just below **Make**. Drop pictures on the
 reference strip, paste them or use **+** to pick a file, an open picture
 or a Library tag. Open a square to choose **Style**, **Shape**, **Colours**
 or **Words and measurements only**. The menu also undoes reference changes.
@@ -197,7 +198,7 @@ rectangles and package-only pictures use this view.
 picture. You can edit the next request or go elsewhere while it runs.
 A dot on the tab marks finished pictures. Studio asks for a two-by-two
 sheet, fits each quarter to the target and applies any part mask locally.
-The strip shows **Before** and the alternatives on the same model when
+The strip along the bottom shows **Before** and the alternatives on the same model when
 one is available. Left and Right change the selection. Hold Space to see
 the original. **More like this** adds the chosen result to the next
 request. Only **Make again** starts another job.
@@ -222,7 +223,8 @@ art made from a Halo picture. The note does not stop sharing.
 
 ### Like another and From code
 
-**Words and references** keeps the Picture AI draft in Make. **Like another**
+**From words** and **References** open the same Picture AI draft in Make, with
+the prompt or reference picker focused. **Like another**
 and **From code** show their own controls in Properties.
 
 | Part | Like another | From code |

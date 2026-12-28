@@ -39,11 +39,12 @@ use crate::ui::interact;
 use crate::ui::kit::button::Tool;
 use crate::ui::kit::field::{Combo, search};
 use crate::ui::kit::icon::Icon;
+use crate::ui::kit::layout::{Area, Dock};
 use crate::ui::kit::menu::{self, MenuRow};
 use crate::ui::kit::row::{self, Column};
 use crate::ui::kit::tips::{Bound, Tip};
 use crate::ui::kit::tokens::{self as t, size, space};
-use crate::ui::kit::touch::{scroll, still, text};
+use crate::ui::kit::touch::text;
 use crate::ui::kit::{bar, feedback, tabs};
 use crate::ui::screens::glyphs::{self, Icons};
 use crate::ui::screens::tag;
@@ -62,10 +63,8 @@ const LENSES: [(&str, &str); 2] = [
 /// A string table's own tab, and the tag it is.
 const TABLE_VIEWS: [(&str, &str); 2] = [("Strings", "The words it holds"), ("Form", "Every field of the tag")];
 const FIND: &str = "Find a string";
-const FIND_W: f32 = 200.0;
-const LANGUAGE_W: f32 = 104.0;
-/// The table's last column.
-const STATE_W: f32 = 84.0;
+const FIND_W: f32 = size::LEFT.1[0];
+const LANGUAGE_W: f32 = size::FORM_INLINE_MIN;
 
 #[derive(Default)]
 pub(in crate::ui) struct Strings {
@@ -117,8 +116,9 @@ impl Strings {
         let count = if self.find.trim().is_empty() { "" } else { matches.as_str() };
         let right = FIND_W + LANGUAGE_W + size::TOOL + 2.0 * bar::NEXT;
         let right = right.min((room[0] - lead_w).max(0.0));
-        let find_w = (right - LANGUAGE_W - size::TOOL - 2.0 * bar::NEXT).max(50.0);
-        bar::pane_bar(ui, "strings-foot", room[0], right, |end, _| match end {
+        let find_w = (right - LANGUAGE_W - size::TOOL - 2.0 * bar::NEXT).max(size::VALUE_ROW_INLINE);
+        let mut dock = Dock::new(ui, Area::here(ui, room));
+        dock.top(size::PANE_TOOLS, |area| bar::pane_bar(ui, "strings-foot", area.width(), right, |end, _| match end {
             bar::End::Left => {
                 lead(ui);
                 bar::gap(ui);
@@ -142,9 +142,11 @@ impl Strings {
                     cx.actions.push(cx.app.open_string_labels());
                 }
             }
+        }));
+        dock.fill(|area| {
+            cx.room = area.size();
+            self.table(cx);
         });
-        cx.room = [room[0], (room[1] - size::PANE_TOOLS).max(size::ROW)];
-        self.table(cx);
         cx.room = room;
     }
 
@@ -291,20 +293,21 @@ impl Strings {
             }
             return;
         }
-        let name_w = (room[0] * 0.32).clamp(140.0, 360.0).floor();
+        let name_w = (room[0] * 0.28).floor();
+        let words_w = (room[0] * 0.53).floor();
         let column = |title, width| Column { title, width, right: false };
-        let columns = [column("Name", name_w), column("Words", 0.0), column("State", STATE_W)];
-        let mut sort = None;
-        still(ui, "##strings-head", [room[0], size::BAND], || sort = row::table_head(ui, "strings-by", &columns, self.sorted));
-        if let Some(by) = sort {
+        let columns = [column("Name", name_w), column("Words", words_w), column("State", 0.0)];
+        let mut dock = Dock::new(ui, Area::here(ui, room));
+        if let Some(Some(by)) = dock.top(size::BAND, |_| row::table_head(ui, "strings-by", &columns, self.sorted)) {
             row::sort_by(&mut self.sorted, by);
         }
         let sheet = self.icons.sheet(cx);
         let (mut picked, mut edit, mut does) = (None, false, None);
-        scroll(ui, "##strings", [room[0], (room[1] - size::BAND).max(size::ROW)], || {
+        let body = dock.rest();
+        body.scroll(ui, "##strings", |column| column.put(|_| {
             let mut on = self.on.as_ref().and_then(|(id, tag)| self.shown.iter().position(|n| all[*n].is((id, tag))));
             let mut go = std::mem::take(&mut self.go);
-            let page = ((room[1] - size::BAND) / size::ROW) as usize;
+            let page = (body.height() / size::row()) as usize;
             let owns = cx.focused && !crate::ui::kit::keys::steering() && !ui.is_any_item_active()
                 && !interact::text_active(ui) && !ui.is_popup_open_with_flags("", dear_imgui_rs::PopupQueryFlags::ANY_POPUP);
             if owns
@@ -358,7 +361,7 @@ impl Strings {
                     does = does.or(menu_rows(ui, draft.is_some(), line.own.is_some()));
                 }
             }
-        });
+        }));
         if let Some((id, tag)) = picked {
             self.pick(&id, &tag);
             cx.show_pane(STRING);
@@ -612,14 +615,12 @@ impl Strings {
     fn string_status(&self, app: &App) -> Status {
         let Some(Ok(all)) = &self.lines else { return Status::default() };
         let count = if self.shown.len() == all.len() { many(all.len(), "string") } else { format!("{} of {}", self.shown.len(), many(all.len(), "string")) };
-        let mut cells = vec![
-            Cell { id: "shown", words: count, does: "How many the table lists", acts: false },
-            Cell { id: "to", words: format!("Saves to {}", package_label(&self.of.package)), does: "The package Save writes them into", acts: false },
-        ];
+        let mut cells = vec![Cell { id: "shown", words: count, does: "How many the table lists", acts: false }];
         let left = app.string_drafts.len();
         if left > 0 {
-            cells.insert(0, Cell { id: UNSAVED, words: format!("{left} not saved"), does: "Lists them", acts: true });
+            cells.push(Cell { id: UNSAVED, words: format!("{} not saved", many(left, "string")), does: "Lists them", acts: true });
         }
+        cells.push(Cell { id: "to", words: package_label(&self.of.package).to_owned(), does: "The package Save writes them into", acts: false });
         let hint = if self.on.is_some() { "Return edits the words. An icon counts as one character." } else { "Press a string to change its words" };
         Status { hint: hint.to_owned(), cells }
     }

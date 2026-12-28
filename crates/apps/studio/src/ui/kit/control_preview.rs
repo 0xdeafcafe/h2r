@@ -5,8 +5,36 @@ use dear_imgui_rs::{Key, MouseButton, TextureId, Ui};
 
 use super::tips::{Bound, Tip};
 use super::touch::{self, Touch};
-use super::{focus, tokens as t};
-use crate::theme;
+use super::{bar, focus, tokens as t};
+use crate::theme::{self, Paint};
+
+const MENU_SIZE: [f32; 2] = [640.0, 480.0];
+const REFERENCE_STAGE_WIDTH: f32 = 880.0;
+const REFERENCE_FOCAL: f32 = 960.0;
+const REFERENCE_LIFT: f32 = 14.0;
+const SHADOW_OFFSET: f32 = 12.0;
+const SHADOW_BLUR: f32 = 32.0;
+const SHADOW_OPACITY: f32 = 0.6;
+const GROUND_SEGMENTS: usize = 32;
+
+fn ground(dl: &Paint, on: Touch) {
+    let _clip = dl.clip(on.min, on.max);
+    let centre = [0, 1].map(|i| (on.min[i] + on.max[i]) * 0.5);
+    let half = [0, 1].map(|i| (on.max[i] - on.min[i]) * 0.5);
+    let middle = theme::value_ink(t::HEADSET_CENTRE);
+    let edge = theme::value_ink(t::HEADSET_GROUND);
+    // The ellipse reaches the far corners of the stage. Give the
+    // rectangle's rim the colour of the ellipse where it crosses it.
+    let rim: [_; GROUND_SEGMENTS + 1] = std::array::from_fn(|i| {
+        let angle = std::f32::consts::TAU * (i % GROUND_SEGMENTS) as f32 / GROUND_SEGMENTS as f32;
+        let (y, x) = angle.sin_cos();
+        let reach = x.abs().max(y.abs()).recip();
+        let at = [centre[0] + x * reach * half[0], centre[1] + y * reach * half[1]];
+        let fade = reach * std::f32::consts::FRAC_1_SQRT_2;
+        (at, [0, 1, 2, 3].map(|i| middle[i] + (edge[i] - middle[i]) * fade))
+    });
+    dl.add_fan(centre, middle, &rim);
+}
 
 #[derive(Clone, Copy)]
 pub(crate) struct Panel {
@@ -36,17 +64,24 @@ impl Eye {
         let height = on.max[1] - on.min[1];
         let min = [on.min[0] + index as f32 * width, on.min[1]];
         let max = [min[0] + width, on.max[1]];
-        let fit = width.min(height * 4.0 / 3.0);
+        let fit = width.min(height * MENU_SIZE[0] / MENU_SIZE[1]);
         // A fixed field of view, framed for a 1.6 m panel at 2 m. Changing
         // distance alters panel size but keeps angular cursor size constant.
-        let focal = fit * (960.0 / 880.0);
+        let focal = fit * (REFERENCE_FOCAL / REFERENCE_STAGE_WIDTH);
         let offset = if !both { 0.0 } else if index == 0 { 0.032 } else { -0.032 };
         let (w, shift) = match panel {
             Some(p) => (focal * p.width_m / p.distance_m, focal * offset / p.distance_m),
             None => (fit, 0.0),
         };
-        let origin = [min[0] + (width - w) * 0.5 + shift, min[1] + (height - w * 0.75) * 0.5];
-        Self { min, max, origin, scale: w / 640.0, focal, offset }
+        let scale = w / MENU_SIZE[0];
+        let headroom = (height - MENU_SIZE[1] * scale) * 0.5;
+        let lift = if panel.is_some() {
+            (fit * (REFERENCE_LIFT / REFERENCE_STAGE_WIDTH)).min(headroom.max(0.0))
+        } else {
+            0.0
+        };
+        let origin = [min[0] + (width - w) * 0.5 + shift, min[1] + headroom - lift];
+        Self { min, max, origin, scale, focal, offset }
     }
 
     fn at(&self, point: [f32; 2]) -> [f32; 2] {
@@ -55,7 +90,11 @@ impl Eye {
 
     fn aim(&self, point: [f32; 2]) -> Option<[f32; 2]> {
         let [x, y] = [0, 1].map(|i| (point[i] - self.origin[i]) / self.scale);
-        (point[0] >= self.min[0] && point[0] < self.max[0] && (0.0..640.0).contains(&x) && (0.0..480.0).contains(&y)).then_some([x, y])
+        ((self.min[0]..self.max[0]).contains(&point[0])
+            && (self.min[1]..self.max[1]).contains(&point[1])
+            && (0.0..MENU_SIZE[0]).contains(&x)
+            && (0.0..MENU_SIZE[1]).contains(&y))
+        .then_some([x, y])
     }
 
     fn beam(&self, ui: &Ui, p: Panel, hit: [f32; 2]) -> f32 {
@@ -131,12 +170,24 @@ impl Canvas {
     pub(crate) fn show(&self, ui: &Ui, menu: TextureId, aim: [f32; 2], cursor: Option<Sprite>) {
         let dl = theme::paint();
         let on = self.on;
-        touch::fill(&dl, on.min, on.max, theme::STAGE);
+        if self.panel.is_some() {
+            ground(&dl, on);
+        } else {
+            touch::fill(&dl, on.min, on.max, theme::STAGE);
+        }
         let eyes = if self.panel.is_some_and(|p| p.both) { 2 } else { 1 };
         for index in 0..eyes {
             let eye = Eye::new(on, self.panel, index);
             let _clip = dl.clip(eye.min, eye.max);
-            let end = eye.at([640.0, 480.0]);
+            let end = eye.at(MENU_SIZE);
+            if self.panel.is_some() {
+                let frame_min = eye.origin.map(|p| p - 1.0);
+                let frame_max = end.map(|p| p + 1.0);
+                bar::drop_shadow(frame_min, frame_max, SHADOW_OFFSET, SHADOW_BLUR, SHADOW_OPACITY, |a, b, ink| {
+                    touch::fill_value(&dl, a, b, ink);
+                });
+                touch::line(&dl, frame_min, frame_max, t::HEADSET_EDGE);
+            }
             dl.image(menu, eye.origin, end, [0.0; 2], [1.0; 2], theme::value_ink(theme::IMAGE));
             let hit = eye.at(aim);
             let angular = self.panel.map(|p| eye.beam(ui, p, hit));
@@ -158,7 +209,11 @@ impl Canvas {
     pub(crate) fn unavailable(&self, ui: &Ui, why: &str) {
         let dl = theme::paint();
         let on = self.on;
-        touch::fill(&dl, on.min, on.max, t::WELL);
+        if self.panel.is_some() {
+            ground(&dl, on);
+        } else {
+            touch::fill(&dl, on.min, on.max, t::WELL);
+        }
         let room = on.max[0] - on.min[0];
         let x = touch::mid(on.min[0], room, ui.calc_text_size(why)[0].min(room));
         touch::text(ui, &dl, x, on.min[1], on.max[1] - on.min[1], room, t::DIM, why);
@@ -172,6 +227,20 @@ mod tests {
 
     fn panel() -> Panel {
         Panel { width_m: 1.6, distance_m: 2.0, left: false, colour: [115, 217, 255], ray_width_m: 0.004, cursor_deg: 1.6, both: true }
+    }
+
+    #[test]
+    fn headset_panel_uses_the_drawn_bounds_and_aim_origin() {
+        let on = Touch { min: [40.0, 60.0], max: [920.0, 776.0], ..Touch::default() };
+        let eye = Eye::new(on, Some(Panel { both: false, ..panel() }), 0);
+        for (projected, expected) in [(eye.origin, [96.0, 116.0]), (eye.at(MENU_SIZE), [864.0, 692.0])] {
+            for i in 0..2 {
+                assert!((projected[i] - expected[i]).abs() < 0.001);
+            }
+        }
+        assert_eq!(eye.aim(eye.origin), Some([0.0; 2]));
+        assert_eq!(eye.aim([eye.origin[0], eye.origin[1] - 1.0]), None);
+        assert_eq!(Eye::new(on, None, 0).origin, [40.0, 88.0]);
     }
 
     #[test]

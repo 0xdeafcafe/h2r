@@ -10,7 +10,7 @@ use dear_imgui_rs::{Key, Ui};
 use map::{FourCC, TagId};
 use scenario_edit::geometry::Camera;
 
-use super::parts::{property, short, thousands, words_in};
+use super::parts::{actions, property, short, thousands, words_in};
 use super::picture::texels;
 use super::{Bench, Desk, free};
 use crate::app::App;
@@ -22,13 +22,13 @@ use crate::ui::kit::button::{Button, Tone};
 use crate::ui::kit::field::{Change, Number, Vector};
 use crate::ui::kit::form::band;
 use crate::ui::kit::icon::Icon;
+use crate::ui::kit::layout::Area;
 use crate::ui::kit::marks::Over;
 use crate::ui::kit::pad::Does;
 use crate::ui::kit::row::Row;
 use crate::ui::kit::stage::{Stage, StageHit};
 use crate::ui::kit::tips::{Bound, Tip};
-use crate::ui::kit::tokens::{self as t, size, space};
-use crate::ui::kit::touch::end_at;
+use crate::ui::kit::tokens::{self as t, space};
 use crate::ui::screens::pick::Pick;
 use crate::ui::shell::Cx;
 
@@ -115,14 +115,16 @@ impl Build {
     pub(super) fn document(&mut self, cx: &mut Cx<'_, '_>, desk: &mut Desk) {
         let Some((tag, mut body)) = cx.app.model_view.build.take() else { return };
         let was = (body.rev(), body.orbit);
-        self.stage(cx, desk, &mut body);
+        let ui = cx.ui;
+        Area::here(ui, cx.room).draw(ui, |area| self.stage(cx, desk, &mut body, area));
         again_soon(was, &body);
         cx.app.model_view.build = Some((tag, body));
     }
 
-    fn stage(&mut self, cx: &mut Cx<'_, '_>, desk: &mut Desk, body: &mut Body) {
+    fn stage(&mut self, cx: &mut Cx<'_, '_>, desk: &mut Desk, body: &mut Body, area: Area) {
         let ui = cx.ui;
-        let (room, corner) = (cx.room, ui.cursor_screen_pos());
+        let room = area.size();
+        let (corner, _) = area.corners();
         let size = capped(texels(ui, room));
         let aspect = size[0] as f32 / size[1].max(1) as f32;
         let camera = body.orbit.camera(body.frame(), size);
@@ -171,7 +173,6 @@ impl Build {
             let long = [0, 1, 2].map(|i| structure_import::model::length(hi[i] - lo[i])).join(" by ");
             over.facts(ui, &body.pieces()[n].name, &format!("all of it is {long}"));
         }
-        end_at(ui, [corner[0], corner[1] + room[1]]);
     }
 
     /// Moves the piece that is picked while it is dragged.
@@ -253,20 +254,18 @@ impl Build {
             words_in(ui, "Pieces of the game's models come from your disc, so a package with this model stays on this machine. What you draw is yours.");
         }
 
-        let [x, y] = ui.cursor_screen_pos();
-        ui.set_cursor_screen_pos([x + space::EDGE, y + space::WORD]);
         let none = body.pieces().is_empty().then(|| "There is no piece yet".to_owned());
         let drawing = body.drawing.is_some().then(|| "Close the outline first, or leave it with Escape".to_owned());
         let off = cx.app.mesh_refusal(tag).or(none).or(drawing);
-        let make = crate::ui::kit::bar::action_group_spaced(ui, space::word(), |row| {
-            let make = row.show(Button::new("build-make", "Build it", "Makes one model of the pieces, each a part of it, and goes to Shape").tone(if off.is_none() { Tone::Primary } else { Tone::default() }).off(off.as_deref()));
-            if row.show(Button::new("build-back", "Not this", "Goes back to the ways to start one. The pieces stay until another level is opened")) {
-                body.open = false;
-            }
-            make
-        });
-        end_at(ui, [x, (y + 2.0 * space::WORD + size::button()).max(ui.item_rect_max()[1] + space::WORD)]);
-        make && self.make(cx, desk, tag, body)
+        let mut action = None;
+        actions(ui, space::WORD, [
+            Button::new("build-make", "Build it", "Makes one model of the pieces, each a part of it, and goes to Shape").tone(if off.is_none() { Tone::Primary } else { Tone::default() }).off(off.as_deref()),
+            Button::new("build-back", "Not this", "Goes back to the ways to start one. The pieces stay until another level is opened"),
+        ], |n| action = Some(n));
+        if action == Some(1) {
+            body.open = false;
+        }
+        action == Some(0) && self.make(cx, desk, tag, body)
     }
 
     fn make(&mut self, cx: &mut Cx<'_, '_>, desk: &mut Desk, tag: TagId, body: &Body) -> bool {
@@ -314,28 +313,26 @@ impl Build {
     /// Where the pieces come from: the models of the game, and then drawing.
     fn sources(&mut self, cx: &mut Cx<'_, '_>, desk: &mut Desk, body: &mut Body) {
         let ui = cx.ui;
-        let [x, y] = ui.cursor_screen_pos();
-        ui.set_cursor_screen_pos([x + space::EDGE, y + space::ICON]);
         let first = if body.pieces().is_empty() { Tone::Primary } else { Tone::default() };
-        let picked = crate::ui::kit::bar::action_group_spaced(ui, space::word(), |row| {
-            if row.show(Button::new("build-take", "Take a piece", "Lists the models of the level, to take parts of one").icon(Icon::Search).tone(first)) {
+        let outline = if let Some(round) = &body.drawing {
+            Button::new("build-close", "Close it", "Joins the last corner to the first and pulls the outline up").key(Bound::Own("Return")).off(outline_refusal(round))
+        } else {
+            Button::new("build-draw", "Draw one", "Click corners on the ground, and pull the outline up").icon(Icon::Extrude)
+        };
+        actions(ui, space::ICON, [
+            Button::new("build-take", "Take a piece", "Lists the models of the level, to take parts of one").icon(Icon::Search).tone(first),
+            outline,
+        ], |n| {
+            if n == 0 {
                 self.pick.open(ui, LIST);
-            }
-            let picked = self.pick.show(ui, cx.app.shown_tags(), LIST, &[FourCC(*b"hlmt")], "");
-            if body.drawing.is_some() {
-                let round = body.drawing.as_deref().unwrap_or_default();
-                let off = outline_refusal(round);
-                if row.show(Button::new("build-close", "Close it", "Joins the last corner to the first and pulls the outline up").key(Bound::Own("Return")).off(off)) {
-                    close(cx, desk, body);
-                }
-            } else if row.show(Button::new("build-draw", "Draw one", "Click corners on the ground, and pull the outline up").icon(Icon::Extrude)) {
+            } else if body.drawing.is_some() {
+                close(cx, desk, body);
+            } else {
                 body.drawing = Some(Vec::new());
                 body.pick(None);
             }
-            picked
         });
-        end_at(ui, [x, (y + 2.0 * space::ICON + size::button()).max(ui.item_rect_max()[1] + space::ICON)]);
-        if let Some(path) = picked {
+        if let Some(path) = self.pick.show(ui, cx.app.shown_tags(), LIST, &[FourCC(*b"hlmt")], "") {
             let doc = cx.app.shown_tags();
             let from = doc.tags().iter().find(|t| t.group == FourCC(*b"hlmt") && t.name.eq_ignore_ascii_case(&path)).map(|t| t.id);
             match from.ok_or_else(|| format!("{} is not on the level", short(&path))).and_then(|id| cx.app.pieces_of(id)) {
@@ -436,19 +433,16 @@ fn numbers(ui: &Ui, body: &mut Body, n: usize) {
             body.pull(n, *tall);
         }
     }
-    let [x, y] = ui.cursor_screen_pos();
-    ui.set_cursor_screen_pos([x + space::EDGE, y + space::ICON]);
-    let (again, out) = crate::ui::kit::bar::action_group_spaced(ui, space::word(), |row| {
-        let again = row.show(Button::new("build-again", "Another like it", "Puts a copy of it beside it").icon(Icon::Duplicate).key(Bound::Own("Cmd+D")));
-        let out = row.show(Button::new("build-out", "Take it out", "Takes the piece out of what is built").icon(Icon::Remove).key(Bound::Own("Delete")));
-        (again, out)
+    actions(ui, space::ICON, [
+        Button::new("build-again", "Another like it", "Puts a copy of it beside it").icon(Icon::Duplicate).key(Bound::Own("Cmd+D")),
+        Button::new("build-out", "Take it out", "Takes the piece out of what is built").icon(Icon::Remove).key(Bound::Own("Delete")),
+    ], |action| {
+        if action == 0 {
+            body.again(n);
+        } else {
+            body.remove(n);
+        }
     });
-    end_at(ui, [x, (y + 2.0 * space::ICON + size::button()).max(ui.item_rect_max()[1] + space::ICON)]);
-    if again {
-        body.again(n);
-    } else if out {
-        body.remove(n);
-    }
 }
 
 #[cfg(test)]

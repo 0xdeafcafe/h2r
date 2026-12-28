@@ -5,7 +5,7 @@
 
 use std::sync::Arc;
 
-use dear_imgui_rs::{Key, MouseButton, TextureId};
+use dear_imgui_rs::{Key, MouseButton, TextureId, Ui};
 
 use super::pictures::{Pictures, Small};
 use super::{Rows, full_name, no_disc, walk};
@@ -18,11 +18,12 @@ use crate::app::ui_screens::scene::Step;
 use crate::ui::kit::button::{Button, Tone, Tool};
 use crate::ui::kit::flat::{Flat, Hit, View};
 use crate::ui::kit::icon::Icon;
+use crate::ui::kit::layout::{self, Area, Dock, Edge, Len, Pad};
 use crate::ui::kit::menu::{self, MenuRow};
 use crate::ui::kit::tile::Plate;
 use crate::ui::kit::tips::{Bound, Tip};
-use crate::ui::kit::tokens::{size, space};
-use crate::ui::kit::touch::{Touch, end_at, scroll, still, tight};
+use crate::ui::kit::tokens::{self as t, size, space};
+use crate::ui::kit::touch::{Touch, still};
 use crate::ui::kit::{bar, feedback, flat, row, words};
 use crate::ui::screens::{hud, model};
 use crate::ui::shell::Cx;
@@ -35,20 +36,22 @@ const AGAIN: f64 = 2.0;
 const SOON: f64 = 0.25;
 const GAP: f32 = space::WORD;
 const NEARBY: usize = 4;
+const SHELF_W: f32 = size::SCREEN_STRIP[1];
+const SHELF_PICTURE: f32 = size::FORM_INLINE_MIN;
 
 /// Protect a 4:3 picture at actual size when there is room. On a
 /// portrait canvas keep the names below, leaving at least one visible.
-fn layout([w, h]: [f32; 2]) -> ([f32; 2], [f32; 2], bool) {
-    let [min, max] = size::SCREEN_STRIP;
+fn neighbours_at([w, h]: [f32; 2]) -> (Edge, f32) {
+    let [min, _] = size::SCREEN_STRIP;
     let beside = w >= SIZE[0] + min
         || (w >= 3.0 * min && w > h * 1.25 && h < SIZE[1] + size::PANE_TOOLS + size::row());
     if beside {
-        let column = (w / NEARBY as f32).clamp(min, max).min(w - min).floor();
-        ([w - column, h], [column, h], true)
+        let column = (w - SIZE[0]).clamp(min, SHELF_W).min(w - min).floor();
+        (Edge::Right, column)
     } else {
         let cards = Plate::height(size::SCREEN_THUMB[0]) + 2.0 * GAP;
         let under = (2.0 * size::PANE_TOOLS + cards).min(h * 0.4).floor();
-        ([w, h - under], [w, under], false)
+        (Edge::Bottom, under)
     }
 }
 
@@ -70,6 +73,36 @@ pub(super) fn tools(cx: &mut Cx<'_, '_>, front: Option<&Front>) {
         }
         _ => {}
     });
+}
+
+fn shelf_head<'a>(
+    ui: &Ui,
+    head: Area,
+    place: &str,
+    count: usize,
+    [prev, next]: [Option<&'a Front>; 2],
+    free: bool,
+) -> Option<&'a Front> {
+    let mut pick = None;
+    head.paint(t::WINDOW).draw(ui, |bar| {
+        bar::pane_tools(ui, bar.width(), 2.0 * size::TOOL + bar::NEXT, |end| match end {
+            bar::End::Left => bar::said(ui, &format!("{place} {count}")),
+            bar::End::Right => {
+                let before = Tool::new("menus-previous", Icon::Back, "Previous", "Preview the previous screen in this group")
+                    .key(Bound::Own("Page Up")).off(prev.is_none().then_some("There is no earlier screen in this group"));
+                if before.show(ui) || free && ui.is_key_pressed(Key::PageUp) {
+                    pick = prev;
+                }
+                bar::next(ui);
+                let after = Tool::new("menus-next", Icon::Forward, "Next", "Preview the next screen in this group")
+                    .key(Bound::Own("Page Down")).off(next.is_none().then_some("There is no later screen in this group"));
+                if after.show(ui) || free && ui.is_key_pressed(Key::PageDown) {
+                    pick = next;
+                }
+            }
+        });
+    });
+    pick
 }
 
 enum PlateLayout {
@@ -105,10 +138,10 @@ pub(super) struct Shelf {
 }
 
 impl Shelf {
-    fn open_level(cx: &mut Cx<'_, '_>) {
+    fn open_level(cx: &mut Cx<'_, '_>, room: [f32; 2]) {
         let act = ("Open a level", "Choose a level on Home to see and edit its HUD", Bound::Own("Return"));
         let pressed = feedback::empty_keyed(cx.ui, "menus-open-level", Icon::Level, "This HUD needs a level",
-            "Open a campaign or multiplayer level that contains it.", Some(act), cx.room);
+            "Open a campaign or multiplayer level that contains it.", Some(act), room);
         if (pressed || cx.focused && model::free(cx.ui) && cx.ui.is_key_pressed(Key::Enter))
             && let Err(why) = cx.app.open_page("home")
         {
@@ -154,49 +187,43 @@ impl Shelf {
         }
         let place = front.as_ref().map_or(Place::Hud, Place::of);
         let others = self.fronts(cx, rows, place);
-        let [x, y] = cx.ui.cursor_screen_pos();
-        let room = cx.room;
+        let (ui, room) = (cx.ui, cx.room);
         let Some(front) = front else {
             if others.is_empty() {
                 if cx.app.loaded_map().is_none() {
-                    return Self::open_level(cx);
+                    return Self::open_level(cx, room);
                 }
                 let why = cx.app.menus_huds_why().map(str::to_owned);
                 let hint = why.unwrap_or_else(|| if cfg!(feature = "native") { "Open a disc or a level to see its HUDs" } else { "Open a map on Home to see its HUDs" }.to_owned());
                 feedback::empty(cx.ui, "menus-no-huds", Icon::Picture, "There is no HUD to show", &hint, None, room);
                 return;
             }
-            let across = ((room[0] / (size::SCREEN_STRIP[1] + GAP)) as usize).max(1);
-            return self.gallery(cx, pictures, &others, room, across);
+            return self.gallery(cx, pictures, &others, Area::here(ui, room));
         };
-        let (large, rest, beside) = layout(room);
-        cx.room = large;
-        self.hero(cx, &front);
-        cx.room = room;
-        cx.ui.set_cursor_screen_pos(if beside { [x + large[0], y] } else { [x, y + large[1]] });
-        self.neighbours(cx, pictures, &front, &others, rest, beside);
-        end_at(cx.ui, [x, y + room[1]]);
+        let mut page = Dock::new(ui, Area::here(ui, room));
+        let (edge, span) = neighbours_at(room);
+        let neighbours = page.cut(edge, Len::Is(span));
+        page.fill(|picture| self.hero(cx, &front, picture));
+        neighbours.draw(ui, |strip| self.neighbours(cx, pictures, &front, &others, strip, edge == Edge::Right));
     }
 
     /// The one that is open, at the moment it is at: its pieces are taken
     /// hold of at rest.
     pub(super) fn moment(&mut self, cx: &mut Cx<'_, '_>, front: &Front) {
-        self.hero(cx, front);
+        let area = Area::here(cx.ui, cx.room);
+        self.hero(cx, front, area);
     }
 
-    /// The one picked.
-    fn hero(&mut self, cx: &mut Cx<'_, '_>, front: &Front) {
+    fn hero(&mut self, cx: &mut Cx<'_, '_>, front: &Front, area: Area) {
         if self.shown.as_ref().is_some_and(|(of, ..)| of != front) {
             self.shown = None;
         }
         if cx.app.menus_needs_level(front) {
             self.shown = None;
             self.step = None;
-            return Self::open_level(cx);
+            return Self::open_level(cx, area.size());
         }
-        let (ui, room) = (cx.ui, cx.room);
-        let corner = ui.cursor_screen_pos();
-        let walks = cx.app.menus.walk.on;
+        let ui = cx.ui;
         self.step = front.is_menu().then(|| {
             cx.app.sync_ui_level();
             cx.app.menu_scene_step()
@@ -204,8 +231,18 @@ impl Shelf {
         if self.step.is_some_and(|step| step != Step::Done) {
             crate::perf::keep_drawing("menu scene");
         }
-        let foot = if walks { size::PANE_TOOLS } else { 0.0 };
-        let area = [room[0], (room[1] - foot).max(1.0)];
+        let mut desk = Dock::new(ui, area);
+        let walk = cx.app.menus.walk.on.then(|| desk.cut(Edge::Bottom, Len::Is(size::PANE_TOOLS)));
+        desk.fill(|picture| self.preview(cx, front, picture));
+        if let Some(walk) = walk {
+            walk.draw(ui, |bar| still(ui, "##menus-walking", bar.size(), || walk::foot(ui, cx, bar.width())));
+        }
+    }
+
+    fn preview(&mut self, cx: &mut Cx<'_, '_>, front: &Front, picture: Area) {
+        let ui = cx.ui;
+        let area = picture.size();
+        let (corner, edge) = picture.corners();
         let mut why = "Reading it from the disc".to_owned();
         let mut frames = Vec::new();
         let mut cells = Vec::new();
@@ -217,7 +254,7 @@ impl Shelf {
             }
             Some(Err(detail)) => {
                 why = "This picture could not be drawn. Point here for details.".to_owned();
-                if ui.is_mouse_hovering_rect(corner, [corner[0] + area[0], corner[1] + area[1]]) {
+                if ui.is_mouse_hovering_rect(corner, edge) {
                     crate::ui::kit::tips::tooltip_data_now(ui, &[detail]);
                 }
                 self.shown = None;
@@ -263,20 +300,15 @@ impl Shelf {
                 self.view.fit();
             }
         }
-        let on_it = ui.is_mouse_hovering_rect(corner, [corner[0] + area[0], corner[1] + area[1]]);
+        let on_it = ui.is_mouse_hovering_rect(corner, edge);
         if on_it && ui.is_window_hovered_with_flags(dear_imgui_rs::WindowHoveredFlags::CHILD_WINDOWS) && ui.is_mouse_double_clicked(MouseButton::Left) {
             act = Some(MenusAction::Design(front.clone()));
         }
         cx.actions.extend(act.map(Action::Menus));
-        if walks {
-            ui.set_cursor_screen_pos([corner[0], corner[1] + area[1]]);
-            still(ui, "##menus-walking", [room[0], foot], || walk::foot(ui, cx, room[0]));
-        }
-        end_at(ui, [corner[0], corner[1] + room[1]]);
     }
 
     /// The header and footer stay in view while all screens are browsed.
-    fn neighbours(&mut self, cx: &mut Cx<'_, '_>, pictures: &mut Pictures, front: &Front, others: &[Front], room: [f32; 2], beside: bool) {
+    fn neighbours(&mut self, cx: &mut Cx<'_, '_>, pictures: &mut Pictures, front: &Front, others: &[Front], area: Area, beside: bool) {
         let ui = cx.ui;
         let place = Place::of(front);
         let here = others.iter().position(|f| f == front);
@@ -287,67 +319,57 @@ impl Shelf {
         let expanded = self.expanded.is_some();
         let mut pick = None;
         let mut open = false;
-        still(ui, "##menus-strip", room, || {
-            let [x, y] = ui.cursor_screen_pos();
-            bar::ground(ui, room[0], size::PANE_TOOLS);
-            ui.set_cursor_screen_pos([x, y]);
-            bar::pane_tools(ui, room[0], 2.0 * size::TOOL, |end| match end {
-                bar::End::Left => bar::said(ui, &format!("{} {}", place.words().0, others.len())),
-                bar::End::Right => {
-                    let before = Tool::new("menus-previous", Icon::Back, "Previous", "Preview the previous screen in this group")
-                        .key(Bound::Own("Page Up")).off(prev.is_none().then_some("There is no earlier screen in this group"));
-                    if before.show(ui) || free && ui.is_key_pressed(Key::PageUp) {
-                        pick = prev;
-                    }
-                    bar::next(ui);
-                    let after = Tool::new("menus-next", Icon::Forward, "Next", "Preview the next screen in this group")
-                        .key(Bound::Own("Page Down")).off(next.is_none().then_some("There is no later screen in this group"));
-                    if after.show(ui) || free && ui.is_key_pressed(Key::PageDown) {
-                        pick = next;
-                    }
-                }
-            });
+        still(ui, "##menus-strip", area.size(), || {
+            let frame = Area::here(ui, area.size());
+            let mut strip = Dock::new(ui, frame);
+            let head = strip.cut(Edge::Top, Len::Is(size::PANE_TOOLS));
+            pick = shelf_head(ui, head, place.words().0, others.len(), [prev, next], free);
             let [min, max] = size::SCREEN_THUMB;
-            let available_h = room[1] - 2.0 * size::PANE_TOOLS - GAP;
-            let fit = if beside {
-                (available_h / (Plate::beside_height(min) + GAP)).round() as usize
+            let room = strip.rest();
+            let card_height = Plate::height(min) + 2.0 * GAP;
+            let compact = !beside && room.height() < card_height;
+            let gap = if beside || compact { 0.0 } else { GAP };
+            let available_h = room.height() - size::PANE_TOOLS;
+            let fit = if compact {
+                1
+            } else if beside {
+                (available_h / Plate::beside_height(min)).round() as usize
             } else {
-                ((room[0] - GAP) / (max + GAP)) as usize
+                ((room.width() - GAP) / (max + GAP)) as usize
             };
             let nearby = fit.clamp(1, NEARBY);
-            let has_footer = others.len() > nearby && room[1] > 2.0 * size::PANE_TOOLS + size::ROW;
-            let footer = if has_footer { size::PANE_TOOLS } else { 0.0 };
-            let height = room[1] - size::PANE_TOOLS - footer;
-            if height > 0.0 && !others.is_empty() {
-                // A bar's last item resets ImGui's horizontal cursor. Use
-                // the strip's origin again before opening the scroll child.
-                ui.set_cursor_screen_pos([x, y + size::PANE_TOOLS]);
+            // After reserving Show all, leave room for the same kind of
+            // entry. A footer cannot turn a thumbnail into a sliver.
+            let entry_height = if beside || compact { size::row() } else { card_height };
+            let foot = (others.len() > nearby && available_h >= entry_height)
+                .then(|| strip.cut(Edge::Bottom, Len::Is(size::PANE_TOOLS)));
+            let list = strip.rest();
+            if !others.is_empty() {
                 let child = if expanded { "##menus-shelf-all" } else { "##menus-shelf-nearby" };
-                scroll(ui, child, [room[0], height], || tight(ui, || {
-                    let [left, top] = ui.cursor_screen_pos();
-                    let available = (ui.content_region_avail()[0] - 2.0 * GAP).max(1.0);
-                    let image = if beside {
-                        let by_height = ((height - GAP) / nearby as f32 - GAP - 2.0 * space::edge()) / 0.75;
-                        by_height.clamp(1.0, max).min(available * 0.6).floor().max(1.0)
+                list.scroll(ui, child, |column| column.inset(Pad::all(gap), |column| column.put(|available| {
+                    let image = if compact {
+                        0.0
+                    } else if beside {
+                        let by_height = (list.height() / nearby as f32 - 2.0 * space::edge()) / 0.75;
+                        by_height.clamp(1.0, SHELF_PICTURE).min(available * 0.6).floor().max(1.0)
                     } else {
-                        ((height - 2.0 * GAP - size::row()) / 0.75).floor().clamp(1.0, max).min(available)
+                        ((list.height() - 2.0 * gap - size::row()) / 0.75).floor().clamp(1.0, max).min(available)
                     };
-                    let across = if beside { 1 } else { (((available + GAP) / (image + GAP)) as usize).clamp(1, nearby) };
-                    let count = if beside { nearby } else { across };
+                    let count = if beside || compact { nearby } else { (((available + gap) / (image + gap)) as usize).clamp(1, nearby) };
                     let on = here.unwrap_or(0);
                     let first = self.first.filter(|(was, _)| *was == place).map_or(on.saturating_sub(count / 2), |(_, first)| first);
                     let first = first.clamp(on.saturating_sub(count - 1), on).min(others.len().saturating_sub(count));
                     self.first = Some((place, first));
                     let shown = if expanded { others } else { &others[first..(first + count).min(others.len())] };
-                    let width = if beside { available } else { image };
+                    let width = if beside || compact { available } else { image };
                     let tall = if beside { Plate::beside_height(image) } else { Plate::height(image) };
-                    for (n, other) in shown.iter().enumerate() {
-                        let at = [left + GAP + (n % across) as f32 * (width + GAP), top + GAP + (n / across) as f32 * (tall + GAP)];
-                        ui.set_cursor_screen_pos(at);
+                    let cells = vec![[width, tall]; shown.len()];
+                    layout::flow(ui, available, [gap; 2], &cells, |n, cell| {
+                        let other = &shown[n];
                         let selected = other == front;
-                        let visible = ui.is_rect_visible([width, tall]);
-                        let look = if beside { PlateLayout::Beside(image) } else { PlateLayout::Below };
-                        let (hit, opened) = Self::plate(cx, pictures, other, width, visible, selected, look);
+                        let visible = ui.is_rect_visible(cell.size());
+                        let look = (!compact).then_some(if beside { PlateLayout::Beside(image) } else { PlateLayout::Below });
+                        let (hit, opened) = Self::plate(cx, pictures, other, cell.width(), visible, selected, look);
                         if selected && std::mem::take(&mut self.reveal) && !visible {
                             ui.set_scroll_here_y(0.5);
                         }
@@ -355,18 +377,18 @@ impl Shelf {
                             pick = Some(other);
                             open = opened;
                         }
-                    }
-                    end_at(ui, [left, top + GAP + shown.len().div_ceil(across) as f32 * (tall + GAP)]);
-                }));
+                    });
+                })));
             }
-            if has_footer {
-                ui.set_cursor_screen_pos([x + GAP, y + room[1] - footer]);
-                let caption = if expanded { "Show fewer".to_owned() } else { format!("Show all {}", others.len()) };
-                let button = Button::new("menus-strip-all", &caption, "Expand or shorten this group's thumbnail strip").tone(Tone::Link);
-                if button.width(button.natural(ui).min((room[0] - 2.0 * GAP).max(1.0))).show(ui) {
-                    self.expanded = (!expanded).then_some(place);
-                    self.reveal = true;
-                }
+            if let Some(foot) = foot {
+                foot.pad(Pad { left: GAP, right: GAP, ..Pad::default() }).draw(ui, |bar| {
+                    let caption = if expanded { "Show fewer".to_owned() } else { format!("Show all {}", others.len()) };
+                    let button = Button::new("menus-strip-all", &caption, "Expand or shorten this group's thumbnail strip").tone(Tone::Link);
+                    if button.width(button.natural(ui).min(bar.width())).show(ui) {
+                        self.expanded = (!expanded).then_some(place);
+                        self.reveal = true;
+                    }
+                });
             }
         });
         if open || (free && pick.is_none() && !cx.app.menus_needs_level(front) && ui.is_key_pressed_with_repeat(Key::Enter, false)) {
@@ -377,31 +399,43 @@ impl Shelf {
     }
 
     /// The HUD gallery before a HUD has been selected.
-    fn gallery(&mut self, cx: &mut Cx<'_, '_>, pictures: &mut Pictures, others: &[Front], room: [f32; 2], across: usize) {
+    fn gallery(&mut self, cx: &mut Cx<'_, '_>, pictures: &mut Pictures, others: &[Front], area: Area) {
         let ui = cx.ui;
-        scroll(ui, "##menus-shelf", room, || {
-            row::group(ui, "Every HUD, to open");
-            let [x, y] = ui.cursor_screen_pos();
-            let width = ((ui.content_region_avail()[0] - GAP) / across as f32 - GAP).max(1.0).floor();
-            let step = Plate::height(width) + GAP;
-            for (n, front) in others.iter().enumerate() {
-                let cell = [(n % across) as f32, (n / across) as f32];
-                ui.set_cursor_screen_pos([x + GAP + cell[0] * (width + GAP), y + cell[1] * step]);
-                let visible = ui.is_rect_visible([width, Plate::height(width)]);
-                let (hit, opened) = Self::plate(cx, pictures, front, width, visible, false, PlateLayout::Below);
-                if opened {
-                    cx.actions.push(Action::Menus(MenusAction::Design(front.clone())));
-                } else if hit.clicked {
-                    cx.actions.push(Action::Menus(MenusAction::Pick(front.clone())));
-                }
-            }
-            end_at(ui, [x, y + others.len().div_ceil(across) as f32 * step]);
+        area.scroll(ui, "##menus-shelf", |column| {
+            column.put(|_| row::group(ui, "Every HUD, to open"));
+            column.inset(Pad::all(GAP), |cards| cards.put(|width| {
+                let cols = ((width + GAP) / (size::SCREEN_STRIP[1] + GAP)) as usize;
+                let cols = cols.clamp(1, others.len());
+                let card = ((width + GAP) / cols as f32 - GAP).floor().max(1.0);
+                layout::tiles(ui, width, [card, Plate::height(card)], GAP, others.len(), |n, cell| {
+                    let front = &others[n];
+                    let card_area = cell.stick(crate::ui::kit::layout::Stick::Top, [card, cell.height()]);
+                    card_area.draw(ui, |card_area| {
+                        let visible = ui.is_rect_visible(card_area.size());
+                        let (hit, opened) = Self::plate(cx, pictures, front, card_area.width(), visible, false, Some(PlateLayout::Below));
+                        if opened {
+                            cx.actions.push(Action::Menus(MenusAction::Design(front.clone())));
+                        } else if hit.clicked {
+                            cx.actions.push(Action::Menus(MenusAction::Pick(front.clone())));
+                        }
+                    });
+                });
+            }));
         });
     }
 
-    fn plate(cx: &mut Cx<'_, '_>, pictures: &mut Pictures, front: &Front, width: f32, visible: bool, selected: bool, layout: PlateLayout) -> (Touch, bool) {
+    fn plate(cx: &mut Cx<'_, '_>, pictures: &mut Pictures, front: &Front, width: f32, visible: bool, selected: bool, layout: Option<PlateLayout>) -> (Touch, bool) {
         let ui = cx.ui;
-        let mut does = "Press to preview. Double press to open in Design.".to_owned();
+        let (name, full) = (name_of(front), full_name(front));
+        let id = format!("menus-plate-{full}");
+        let does = "Press to preview. Double press to open in Design.";
+        let Some(layout) = layout else {
+            let row = row::Row::new(&id, &name).icon(Icon::Picture).list()
+                .does(does).selected(selected, cx.focused).show_width(ui, width);
+            let opened = context(cx, &id, &row.at, &full) || row.opened;
+            return (row.at, opened);
+        };
+        let mut does = does.to_owned();
         let (picture, pixels, nothing) = if visible {
             match pictures.get(cx, front) {
                 Small::Ready(texture, size) => (Some(texture), size, ""),
@@ -419,8 +453,6 @@ impl Shelf {
         if !found.is_empty() {
             does = found.join("\n");
         }
-        let (name, full) = (name_of(front), full_name(front));
-        let id = format!("menus-plate-{full}");
         let mark = (!found.is_empty()).then_some((Icon::Warning, count.as_str()));
         let tip = Tip::new(&name, &does).note(&full).key(Bound::Focused("Return"));
         let plate = Plate { id: &id, tip, picture, nothing, mark, selected };

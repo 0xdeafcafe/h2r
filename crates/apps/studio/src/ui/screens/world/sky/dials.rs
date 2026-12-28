@@ -7,6 +7,7 @@ use sky_edit::{Dial, Kind, Op, Sky, Worth};
 use crate::fields::colour::STRONGEST;
 use crate::ui::kit::colour::{Along, Gradient, Kept};
 use crate::ui::kit::field::Number;
+use crate::ui::kit::layout::{self, Len};
 use crate::ui::kit::tips::Tip;
 use crate::ui::kit::tokens::{size, space};
 use crate::ui::screens::world::keyed::{self, HAS_KEYS, RUNS};
@@ -181,25 +182,43 @@ impl<'a> Dials<'a> {
         for dial in &self.all {
             let Some((of, field)) = dial.name.rsplit_once('.') else { continue };
             if of == part && (only.is_empty() || only.contains(&field)) {
-                asked = self.row(cx, dial, of, field).or(asked);
+                asked = self.row(cx, dial, of, field, None).or(asked);
             }
         }
         asked
     }
 
-    fn row(&self, cx: &Cx<'_, '_>, dial: &Dial, part: &str, field: &str) -> Option<Op> {
+    /// An inspector can give its rows their own order and shorter labels.
+    pub(in crate::ui::screens) fn show_named(&self, cx: &Cx<'_, '_>, part: &str, fields: &[(&str, &str)]) -> Option<Op> {
+        let mut asked = None;
+        for &(field, name) in fields {
+            let id = format!("{part}.{field}");
+            if let Some(dial) = self.all.iter().find(|dial| dial.name == id) {
+                let name = (!name.is_empty()).then_some(name);
+                asked = self.row(cx, dial, part, field, name).or(asked);
+            }
+        }
+        asked
+    }
+
+    fn row(&self, cx: &Cx<'_, '_>, dial: &Dial, part: &str, field: &str, name: Option<&str>) -> Option<Op> {
         let ui = cx.ui;
         let said = words(part_of(self.sky, part), field)?;
         let id = format!("sky-{part}-{field}");
         let keyed = !dial.keys.is_empty();
         let here = dial.keys.iter().any(|k| (k - self.hour).abs() < NEAR);
         let off = (keyed && self.runs).then_some(RUNS);
-        let tip = Tip::new(said.name, said.does).note(if keyed { HAS_KEYS } else { "" });
+        let tip = Tip::new(name.unwrap_or(said.name), said.does).note(if keyed { HAS_KEYS } else { "" });
         let (mut worth, mut changed, mut flipped) = (dial.worth, false, false);
         land::property(ui, &id, tip, None, |width| {
-            crate::ui::kit::bar::action_group_spaced(ui, space::icon(), |row| {
-                let w = width - size::field() - space::icon();
-                changed = row.item(w, |ui| match &mut worth {
+            let cells = [Len::REST, Len::Is(size::field())];
+            layout::across(ui, [width, size::field()], &cells, space::icon(), |n, slot| {
+                if n == 1 {
+                    flipped = keyed::key(ui, &id, here, keyed, self.runs.then_some(RUNS));
+                    return;
+                }
+                let w = slot.width();
+                changed = match &mut worth {
                     Worth::Number { value, range: [lo, hi], unit: of } => {
                         let (of, step, decimals) = unit(*of);
                         let of = if part == "sun" && field == "strength" { "×" } else { of };
@@ -207,8 +226,7 @@ impl<'a> Dials<'a> {
                         Number::new(&id, tip, w).ends(ends).step(step, decimals).unit(of).off(off).show(ui, value)
                     }
                     Worth::Colour(value) => swatch::colour_in(ui, &id, tip, value, w, STRONGEST, off),
-                });
-                flipped = row.item(size::field(), |ui| keyed::key(ui, &id, here, keyed, self.runs.then_some(RUNS)));
+                };
             });
         });
         if flipped {

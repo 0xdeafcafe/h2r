@@ -25,6 +25,7 @@ use crate::ui::kit::feedback::{self, Level};
 use crate::ui::kit::field::Combo;
 use crate::ui::kit::form::Settings;
 use crate::ui::kit::icon::Icon;
+use crate::ui::kit::layout::{Area, Dock, Edge, Len, Pad, Stick};
 use crate::ui::kit::menu::{self, MenuRow};
 use crate::ui::kit::pad::Does;
 use crate::ui::kit::row::Row;
@@ -32,7 +33,7 @@ use crate::ui::kit::stage::Stage;
 use crate::ui::kit::tabs;
 use crate::ui::kit::tips::{Bound, Tip};
 use crate::ui::kit::tokens::{size, space};
-use crate::ui::kit::touch::{end_at, mid, scroll};
+use crate::ui::kit::touch::{scroll, still};
 use crate::ui::screens::lit_by;
 use crate::ui::shell::Cx;
 use crate::ui::tags::{class, go_to_tag, preview as peek};
@@ -104,6 +105,22 @@ fn tabs_of(shows: Shows, group: FourCC) -> Vec<(Tab, (&'static str, &'static str
     out
 }
 
+/// Keep the indices used by the agent and the running trial. The trial for
+/// this tag comes first. Leaving a vehicle to fire a weapon is in Settings.
+fn strip(tabs: &[(Tab, (&str, &str))], group: FourCC, selected: usize) -> Vec<usize> {
+    let mut order: Vec<_> = (0..tabs.len()).collect();
+    if matches!(&group.0, b"vehi" | b"weap") {
+        order.retain(|&i| &group.0 != b"vehi" || tabs[i].0 != Tab::Try(Kind::Fire) || i == selected);
+        order.sort_by_key(|&i| match tabs[i].0 {
+            Tab::Try(Kind::Drive | Kind::Fire) => 0,
+            Tab::Look => 1,
+            Tab::Try(Kind::Damage) => 2,
+            Tab::Materials => 3,
+        });
+    }
+    order
+}
+
 /// The pane's own state.
 #[derive(Default)]
 pub(super) struct Preview {
@@ -141,8 +158,7 @@ impl Preview {
 /// The pane, of the tag `t`.
 pub(super) fn draw(cx: &mut Cx<'_, '_>, st: &mut Preview, t: &TagEntry) {
     let ui = cx.ui;
-    let [w, h] = cx.room;
-    let [x, y] = ui.cursor_screen_pos();
+    let mut dock = Dock::new(ui, Area::here(ui, cx.room));
     let Some(what) = shows(t.group) else { return };
     if st.of != Some(t.id) {
         st.effect.free(cx.gpu);
@@ -171,42 +187,85 @@ pub(super) fn draw(cx: &mut Cx<'_, '_>, st: &mut Preview, t: &TagEntry) {
             cx.app.model_view.state_for(t.id).show_damage = kind == Kind::Damage;
         }
     }
-    let words: Vec<_> = tabs.iter().map(|(_, words)| *words).collect();
     st.tab = st.tab.min(tabs.len() - 1);
-    let trial = matches!(tabs[st.tab].0, Tab::Try(_));
-    let end = [x + w - space::ICON, mid(y, size::PANE_TOOLS, size::TOOL)];
-    let tools_w = if trial {
-        ui.set_cursor_screen_pos([end[0] - size::TOOL, end[1]]);
-        let name = if st.expanded { "Back to the pane" } else { "Expand trial" };
-        if Tool::new("expand-trial", Icon::Fit, name, "Swap the trial and the tag fields without stopping the game")
-            .switch(st.expanded).off((super::view_of(cx.app) != Some(super::View::Form)).then_some("Open Tag data first")).show(ui) {
-            st.expanded = !st.expanded;
+    let picked = dock.top(size::PANE_TOOLS, |bar| toolbar(cx, st, t, what, &tabs, bar.width())).flatten();
+    if let Some(n) = picked {
+        if n != st.tab {
+            let from = match tabs[st.tab].0 { Tab::Try(k) => Some(k), _ => None };
+            let to = match tabs[n].0 { Tab::Try(k) => Some(k), _ => None };
+            st.trial.switch(cx.app, t.id, from, to);
+            st.expanded &= to.is_some();
+            st.tab = n;
         }
-        size::TOOL + 2.0 * space::ICON
-    } else if tabs::strip_width(ui, &words) + 4.0 * size::TOOL > w && &t.group.0 == b"vehi" {
-        0.0
-    } else { tools(cx, t.id, what, end) };
-    ui.set_cursor_screen_pos([x + space::ICON, mid(y, size::PANE_TOOLS, size::TOOL)]);
-    ui.with_clip_rect([x, y], [x + w - tools_w, y + size::PANE_TOOLS], true, || {
-        if let Some(n) = tabs::strip_tabs(ui, "tag-preview-tab", &words, st.tab) {
-            if n != st.tab {
-                let from = match tabs[st.tab].0 { Tab::Try(k) => Some(k), _ => None };
-                let to = match tabs[n].0 { Tab::Try(k) => Some(k), _ => None };
-                st.trial.switch(cx.app, t.id, from, to);
-                st.expanded &= to.is_some();
-                st.tab = n;
+        if what == Shows::Model {
+            cx.app.model_view.state_for(t.id).show_damage = tabs[n].0 == Tab::Try(Kind::Damage);
+        }
+    }
+    let tab = tabs[st.tab].0;
+    dock.fill(|body| content(cx, st, t, what, tab, &key, body));
+}
+
+fn toolbar(cx: &mut Cx<'_, '_>, st: &mut Preview, t: &TagEntry, what: Shows, tabs: &[(Tab, (&str, &str))], width: f32) -> Option<usize> {
+    let ui = cx.ui;
+    let trial = matches!(tabs[st.tab].0, Tab::Try(_));
+    let order = strip(tabs, t.group, st.tab);
+    let words: Vec<_> = order.iter().map(|&i| tabs[i].1).collect();
+    let ids: Vec<_> = order.iter().map(|i| format!("tag-preview-tab-{i}")).collect();
+    let on = order.iter().position(|&i| i == st.tab).unwrap_or_default();
+    let tools_w = if what == Shows::Model { 2.0 } else { 1.0 } * size::TOOL;
+    let available = (width - tools_w - space::ICON).max(1.0);
+    let mut picked = None;
+    bar::pane_tools(ui, width, tools_w, |end| match end {
+        bar::End::Left => {
+            if tabs::strip_width(ui, &words) <= available {
+                let ids: Vec<_> = ids.iter().map(String::as_str).collect();
+                picked = tabs::named(ui, "tag-preview-tab", &ids, &words, on).map(|n| order[n]);
+            } else {
+                let tip = Tip::new("Preview", "Choose what the preview shows");
+                Combo::new("tag-preview-tab", tip, words[on].0, available).bar().list(ui, || {
+                    for (&i, id) in order.iter().zip(&ids) {
+                        let (name, does) = tabs[i].1;
+                        if MenuRow::from_label(&format!("{name}###{id}")).does(does).radio(i == st.tab).show(ui) {
+                            picked = Some(i);
+                        }
+                    }
+                });
+            }
+        }
+        bar::End::Right => {
+            if trial {
+                let name = if st.expanded { "Back to the pane" } else { "Expand trial" };
+                if Tool::new("expand-trial", Icon::Fit, name, "Swap the trial and the tag fields without stopping the game")
+                    .switch(st.expanded).off((super::view_of(cx.app) != Some(super::View::Form)).then_some("Open Tag data first")).show(ui) {
+                    st.expanded = !st.expanded;
+                }
+            } else if what == Shows::Model {
+                light(cx);
+            } else {
+                tools(cx, t.id, what);
             }
             if what == Shows::Model {
-                // What Damage did to the model is not how it looks.
-                cx.app.model_view.state_for(t.id).show_damage = tabs[n].0 == Tab::Try(Kind::Damage);
+                bar::next(ui);
+                Settings::popup(ui, "tag-preview-settings", || {
+                    model_options(cx, t.id);
+                    tools(cx, t.id, what);
+                    if let Some((i, (_, (name, does)))) = tabs.iter().enumerate().find(|(i, _)| !order.contains(i)) {
+                        if MenuRow::from_label(&format!("{name}###tag-preview-tab-{i}")).does(does).show(ui) {
+                            picked = Some(i);
+                        }
+                    }
+                });
             }
         }
     });
-    let tab = tabs[st.tab].0;
-    end_at(ui, [x, y + size::PANE_TOOLS]);
-    let room = [w, (h - size::PANE_TOOLS).max(1.0)];
+    picked
+}
+
+fn content(cx: &mut Cx<'_, '_>, st: &mut Preview, t: &TagEntry, what: Shows, tab: Tab, key: &TagKey, body: Area) {
+    let ui = cx.ui;
+    let room = body.size();
     let name = tag_tree::leaf(&t.name).to_owned();
-    if !st.loaded(ui, &key, &name, room) {
+    if !st.loaded(ui, key, &name, room) {
         return;
     }
     if let Tab::Try(kind) = tab {
@@ -223,16 +282,17 @@ pub(super) fn draw(cx: &mut Cx<'_, '_>, st: &mut Preview, t: &TagEntry) {
         Shows::Model if tab == Tab::Materials => materials(cx, st, t.id, room),
         Shows::Model => model(cx, t.id, room),
         Shows::Sound { looping } => sound(cx, t.id, looping, room),
-        Shows::Picture => picture(cx, &key, room),
+        Shows::Picture => picture(cx, key, body),
         Shows::Texture => {
             let of = (key.clone(), cx.app.shown_tags().rev());
             if st.texture.as_ref().is_none_or(|(at, _)| *at != of) {
-                st.texture = Some((of, peek::texture_of(cx.app, &key)));
+                st.texture = Some((of, peek::texture_of(cx.app, key)));
             }
             match st.texture.as_ref().and_then(|(_, bitmap)| bitmap.clone()) {
                 Some(bitmap) => {
-                    feedback::message(ui, Level::Info, "A picture it uses, not how the game draws it", w);
-                    picture(cx, &bitmap, [w, (room[1] - size::ROW).max(1.0)]);
+                    let mut dock = Dock::new(ui, body);
+                    dock.top(size::row(), |line| feedback::message(ui, Level::Info, "A picture it uses, not how the game draws it", line.width()));
+                    dock.fill(|picture_area| picture(cx, &bitmap, picture_area));
                 }
                 None => {
                     feedback::empty(ui, "tag-preview-none", Icon::Picture, "No picture to show", "It reaches no picture this level has", None, room);
@@ -241,25 +301,24 @@ pub(super) fn draw(cx: &mut Cx<'_, '_>, st: &mut Preview, t: &TagEntry) {
         }
         Shows::Effect => {
             let rows = Settings::new(ui, &["Backdrop"]);
-            rows.show(ui, "Backdrop", |width| lit_by::backdrop(cx, "tag-preview-backdrop", width));
-            st.effect.show(ui, cx.app, cx.gpu, t.id, [w, (room[1] - Settings::height(1)).max(1.0)]);
+            let mut dock = Dock::new(ui, body);
+            dock.top(Settings::height(1), |_| rows.show(ui, "Backdrop", |width| lit_by::backdrop(cx, "tag-preview-backdrop", width)));
+            dock.fill(|stage| st.effect.show(ui, cx.app, cx.gpu, t.id, stage.size()));
         }
     }
 }
 
-/// The tools at the right of the tabs, up to `end`. How wide they are.
-fn tools(cx: &mut Cx<'_, '_>, id: TagId, what: Shows, end: [f32; 2]) -> f32 {
+fn light(cx: &mut Cx<'_, '_>) {
+    let lit = cx.app.lit();
+    if Tool::new("tag-preview-light", Icon::Light, "Light", "Lights the picture, or shows its colours flat").switch(lit).show(cx.ui) {
+        cx.actions.push(App::light_action(!lit));
+    }
+}
+
+fn tools(cx: &mut Cx<'_, '_>, id: TagId, what: Shows) {
     let ui = cx.ui;
-    let count = if what == Shows::Model { 3.0 } else { 1.0 };
-    let width = count * size::TOOL;
-    ui.set_cursor_screen_pos([end[0] - width, end[1]]);
     bar::action_group_spaced(ui, 0.0, |row| {
         if what == Shows::Model {
-            let lit = cx.app.lit();
-            if row.item(size::TOOL, |ui| Tool::new("tag-preview-light", Icon::Light, "Light", "Lights the picture, or shows its colours flat").switch(lit).show(ui)) {
-                cx.actions.push(App::light_action(!lit));
-            }
-
             if row.item(size::TOOL, |ui| Tool::new("tag-preview-fit", Icon::Fit, "See it whole", "Looks at the model from where it started").show(ui)) {
                 cx.app.model_view.state_for(id).orbit = Default::default();
             }
@@ -276,7 +335,6 @@ fn tools(cx: &mut Cx<'_, '_>, id: TagId, what: Shows, end: [f32; 2]) -> f32 {
             }
         }
     });
-    width + 2.0 * space::ICON
 }
 
 /// A variant's name in the list.
@@ -289,10 +347,10 @@ fn variant_name(setup: &Setup, n: usize) -> String {
 }
 
 /// The variant shown and the parts picked over it.
-fn setup_row(ui: &Ui, app: &mut App, id: TagId, setup: &Setup, rows: Settings) -> bool {
+fn setup_row(ui: &Ui, app: &mut App, id: TagId, setup: &Setup, rows: Settings) {
     let parts: Vec<_> = setup.regions.iter().filter(|r| r.permutations.len() > 1).collect();
     if setup.variants.len() < 2 && parts.is_empty() {
-        return false;
+        return;
     }
     let picked = setup.regions.iter().any(|r| r.overridden);
     let mut part_edit = None;
@@ -348,12 +406,87 @@ fn setup_row(ui: &Ui, app: &mut App, id: TagId, setup: &Setup, rows: Settings) -
     {
         app.error(why);
     }
-    true
 }
 
 fn model_settings(ui: &Ui, tools: bool) -> Settings {
     let rows = Settings::new(ui, &MODEL_SETTINGS);
     if tools { rows.with_tools() } else { rows }
+}
+
+fn model_options(cx: &mut Cx<'_, '_>, id: TagId) {
+    let ui = cx.ui;
+    cx.app.model_view.state_for(id);
+    let Ok(setup) = cx.app.model_setup(id) else { return };
+    let swing = cx.studio.tags.model.swing();
+    let rows = model_settings(ui, setup.variants.len() > 1 || swing.is_some());
+    rows.show(ui, "Backdrop", |width| lit_by::backdrop(cx, "tag-preview-backdrop", width));
+    rows.show(ui, "Lit from", |width| lit_by::lit_from(cx, "tag-preview-lit-from", width, Bound::None, false));
+    rows.show(ui, "Brightness", |width| lit_by::brightness(cx, "tag-preview-brightness", width));
+    setup_row(ui, cx.app, id, &setup, rows);
+    if let Some(swing) = swing {
+        let running = cx.app.object_clock.runs();
+        let mut toggled = false;
+        rows.show_with(ui, "Time", |width| lit_by::time_field(cx, "tag-preview-time", width, swing), || {
+            toggled = lit_by::run_button(ui, "tag-preview-runs", running, Bound::None);
+        });
+        if toggled {
+            cx.app.object_clock.run(!running);
+        }
+    }
+}
+
+/// A turret can be part of the mesh or an object carried by a variant.
+/// Pick an existing appearance for the preview. Only Model edits a fitting.
+fn turret(cx: &mut Cx<'_, '_>, id: TagId, setup: &Setup, inset: Area) {
+    if inset.height() < size::TOOL * 2.0 + space::GROUP || inset.width() < size::FORM_INLINE_MIN {
+        return;
+    }
+    let is_turret = |name: &str| name.to_ascii_lowercase().contains("turret");
+    let mut choices = Vec::new();
+    let on = if let Some(part) = setup.regions.iter().find(|r| is_turret(&r.name) && !r.permutations.is_empty()) {
+        for name in &part.permutations {
+            choices.push((name.as_str(), SetupEdit::Pick { region: part.name.clone(), permutation: Some(name.clone()) }));
+        }
+        let current = part.picked.as_ref().and_then(|p| part.permutations.iter().position(|v| v == p));
+        choices.push(("Hidden", SetupEdit::Pick { region: part.name.clone(), permutation: None }));
+        current.unwrap_or(choices.len() - 1)
+    } else if let Some(point) = setup.fitting_points().into_iter().find(|p| is_turret(p)) {
+        let Some(current) = setup.variant.and_then(|n| setup.variants.get(n)) else { return };
+        let mut objects = Vec::new();
+        for (n, variant) in setup.variants.iter().enumerate() {
+            let object = variant.fitted(point).and_then(|f| f.object.as_deref());
+            if !objects.contains(&object) {
+                objects.push(object);
+                choices.push((object.map_or("None", crate::ui::screens::model::parts::short), SetupEdit::Select(Some(n))));
+            }
+        }
+        let worn = current.fitted(point).and_then(|f| f.object.as_deref());
+        objects.iter().position(|o| *o == worn).unwrap_or_default()
+    } else {
+        return;
+    };
+    let ui = cx.ui;
+    let labels: Vec<_> = choices.iter().map(|(name, _)| *name).collect();
+    let panel = inset.stick(Stick::TopLeft, [size::LEVEL_CARD, size::TOOL]);
+    let mut picked = None;
+    panel.draw(ui, |area| {
+        still(ui, "##tag-turret-controls", area.size(), || {
+            bar::glass(ui, area.size());
+            let mut line = Dock::new(ui, area.pad(Pad::sides(space::icon(), 0.0)));
+            line.left(Len::Is(ui.calc_text_size("Turret")[0].ceil() + space::WORD), |_| bar::word(ui, "Turret"));
+            line.fill(|cell| {
+                let tip = Tip::new("Turret", "Preview this part or the look that carries it");
+                picked = Combo::new("tag-preview-turret", tip, labels[on], cell.width()).bar()
+                    .off((labels.len() == 1).then_some("This model has one turret"))
+                    .choose(ui, &labels, on);
+            });
+        });
+    });
+    if let Some(n) = picked.filter(|&n| n != on)
+        && let Err(why) = cx.app.model_setup_edit(id, choices.swap_remove(n).1)
+    {
+        cx.app.error(why);
+    }
 }
 
 pub(super) fn model(cx: &mut Cx<'_, '_>, id: TagId, [w, h]: [f32; 2]) {
@@ -366,25 +499,8 @@ pub(super) fn model(cx: &mut Cx<'_, '_>, id: TagId, [w, h]: [f32; 2]) {
             return;
         }
     };
-    let swing = cx.studio.tags.model.swing();
-    let rows = model_settings(ui, setup.variants.len() > 1 || swing.is_some());
-    rows.show(ui, "Backdrop", |width| lit_by::backdrop(cx, "tag-preview-backdrop", width));
-    rows.show(ui, "Lit from", |width| lit_by::lit_from(cx, "tag-preview-lit-from", width, Bound::None, false));
-    rows.show(ui, "Brightness", |width| lit_by::brightness(cx, "tag-preview-brightness", width));
-    let setup_shown = setup_row(ui, cx.app, id, &setup, rows);
-    if let Some(swing) = swing {
-        let running = cx.app.object_clock.runs();
-        let mut toggled = false;
-        rows.show_with(ui, "Time", |width| lit_by::time_field(cx, "tag-preview-time", width, swing), || {
-            toggled = lit_by::run_button(ui, "tag-preview-runs", running, Bound::None);
-        });
-        if toggled {
-            cx.app.object_clock.run(!running);
-        }
-    }
-    let row = Settings::height(3 + usize::from(setup_shown) + usize::from(swing.is_some()));
-    let [x, y] = ui.cursor_screen_pos();
-    let room = [w, (h - row).max(1.0)];
+    let room = [w, h];
+    let area = Area::here(ui, room);
     let studio = &mut *cx.studio;
     let look = model_view::look(ui, cx.app, (id, &setup), cx.gpu, &mut studio.map_list, &mut studio.tags.model, room);
     let (picture, words) = match &look {
@@ -405,9 +521,16 @@ pub(super) fn model(cx: &mut Cx<'_, '_>, id: TagId, [w, h]: [f32; 2]) {
     if let Ok(look) = &look {
         let name = setup.variant.filter(|_| !setup.variants.is_empty()).map_or_else(|| "The model".to_owned(), |n| variant_name(&setup, n));
         let facts = look.said.clone().unwrap_or_else(|| format!("{} triangles", crate::ui::kit::words::thousands(look.triangles)));
-        bar::facts(ui, [x + space::WORD, y + room[1] - space::WORD], w - 2.0 * space::WORD, &name, &facts);
+        let inset = area.pad(Pad::all(space::WORD));
+        if setup.target.group.0 == *b"vehi" {
+            turret(cx, id, &setup, inset);
+        }
+        let caption = inset.stick(Stick::BottomLeft, [inset.width(), size::TOOL]);
+        caption.draw(ui, |caption| {
+            let ([left, _], [_, bottom]) = caption.corners();
+            bar::facts(ui, [left, bottom], caption.width(), &name, &facts);
+        });
     }
-    end_at(ui, [x, y + room[1]]);
 }
 
 /// The shaders the model's parts wear.
@@ -453,16 +576,20 @@ fn materials(cx: &mut Cx<'_, '_>, st: &mut Preview, id: TagId, room: [f32; 2]) {
 }
 
 /// The tag's picture as it is stored.
-fn picture(cx: &mut Cx<'_, '_>, key: &TagKey, [_, h]: [f32; 2]) {
+fn picture(cx: &mut Cx<'_, '_>, key: &TagKey, area: Area) {
     let studio = &mut *cx.studio;
-    // What it covers stands on a line of its own under it.
-    let tall = (h - size::ROW - space::ICON).max(size::ROW);
-    studio.tags.visual.draw_in_well(cx.ui, cx.app, key, cx.gpu, &mut studio.map_list, "tag-form", tall, false);
+    let mut dock = Dock::new(cx.ui, area);
+    // The picture component draws its coverage line below the well.
+    dock.cut(Edge::Bottom, Len::Is(size::row() + space::ICON));
+    let well = dock.rest();
+    if !well.is_empty() {
+        studio.tags.visual.draw_in_well(cx.ui, cx.app, key, cx.gpu, &mut studio.map_list, "tag-form", well.height(), false);
+    }
 }
 
 fn sound(cx: &mut Cx<'_, '_>, id: TagId, looping: bool, room: [f32; 2]) {
     let ui = cx.ui;
-    let [x, y] = ui.cursor_screen_pos();
+    let body = Area::here(ui, room);
     let playing = cx.app.audition.state().playing;
     let player = &mut cx.studio.tags.sound;
     match player.heard(cx.app, id, looping) {
@@ -476,49 +603,60 @@ fn sound(cx: &mut Cx<'_, '_>, id: TagId, looping: bool, room: [f32; 2]) {
             return;
         }
         peek::Heard::Ready { length } => {
-            let tall = (room[1] - size::PANE_TOOLS).clamp(size::ROW, 6.0 * size::ROW);
-            player.wave(ui, [room[0], tall]);
-            ui.set_cursor_screen_pos([x + space::ICON, y + tall + space::ICON]);
-            let (icon, name, does) = if playing {
-                (Icon::Stop, "Stop", "Stops the sound")
-            } else {
-                (Icon::Play, "Play", if looping { "Plays the sound it loops" } else { "Plays the sound" })
-            };
-            bar::action_group_spaced(ui, 0.0, |row| {
-                if row.item(size::TOOL, |ui| Tool::new("tag-preview-play", icon, name, does).show(ui)) {
-                    player.toggle(cx.app);
-                }
-                let does = if looping { "Opens its start, its loop and its end on the Sound screen, one after the other" } else { "Opens the sound on the Sound screen, to cut and mix" };
-                let all = if looping { rounds(cx.app.shown_tags(), id) } else { Vec::new() };
-                let mut tracks = Tool::new("tag-preview-tracks", Icon::Wave, "Edit on tracks", does);
-                if all.len() > 1 {
-                    tracks = tracks.more();
-                }
-                let hit = row.item(size::TOOL, |ui| tracks.show(ui));
-                let open = |into| Action::Mix(MixAction::Loop { tag: id, into, take: 0 });
-                if hit && all.len() > 1 {
-                    menu::open_below(ui, ROUNDS, false);
-                }
-                if let Some(_list) = menu::popup(ui, ROUNDS) {
-                    for (n, round) in all.iter().enumerate() {
-                        if MenuRow::new(&format!("tag-preview-round-{n}"), &round.name).does("Opens this part of the looping sound").icon(Icon::Wave).show(ui) {
-                            cx.actions.push(open(round.into));
-                        }
-                    }
-                }
-                if let ([one], true) = (all.as_slice(), hit) {
-                    cx.actions.push(open(one.into));
-                } else if hit && all.is_empty()
-                    && let Some((tag, range)) = player.held()
-                {
-                    cx.actions.push(Action::Mix(MixAction::Sound { tag, range, permutation: 0 }));
-                }
-                let width = ui.calc_text_size(&length)[0].ceil() + 2.0 * space::icon();
-                row.item(width, |ui| bar::word(ui, &length));
+            let mut dock = Dock::new(ui, body);
+            dock.cut(Edge::Bottom, Len::Is(size::PANE_TOOLS));
+            let waveform = dock.rest().stick(Stick::TopLeft, [body.width(), 3.0 * size::WAVE_TRACK]);
+            waveform.draw(ui, |wave| player.wave(ui, wave.size()));
+            let mut bands = Dock::new(ui, body);
+            bands.cut(Edge::Top, Len::Is(waveform.height()));
+            bands.top(size::PANE_TOOLS, |bar| {
+                bar.pad(Pad { left: space::ICON, top: space::ICON, ..Pad::default() }).draw(ui, |_| {
+                    sound_tools(ui, cx.app, cx.actions, player, id, looping, playing, &length);
+                });
             });
         }
     }
-    end_at(ui, [x, y + room[1]]);
+}
+
+#[allow(clippy::too_many_arguments)]
+fn sound_tools(ui: &Ui, app: &mut App, actions: &mut Vec<Action>, player: &mut peek::Sound, id: TagId, looping: bool, playing: bool, length: &str) {
+    let (icon, name, does) = if playing {
+        (Icon::Stop, "Stop", "Stops the sound")
+    } else {
+        (Icon::Play, "Play", if looping { "Plays the sound it loops" } else { "Plays the sound" })
+    };
+    bar::action_group_spaced(ui, 0.0, |row| {
+        if row.item(size::TOOL, |ui| Tool::new("tag-preview-play", icon, name, does).show(ui)) {
+            player.toggle(app);
+        }
+        let does = if looping { "Opens its start, its loop and its end on the Sound screen, one after the other" } else { "Opens the sound on the Sound screen, to cut and mix" };
+        let all = if looping { rounds(app.shown_tags(), id) } else { Vec::new() };
+        let mut tracks = Tool::new("tag-preview-tracks", Icon::Wave, "Edit on tracks", does);
+        if all.len() > 1 {
+            tracks = tracks.more();
+        }
+        let hit = row.item(size::TOOL, |ui| tracks.show(ui));
+        let open = |into| Action::Mix(MixAction::Loop { tag: id, into, take: 0 });
+        if hit && all.len() > 1 {
+            menu::open_below(ui, ROUNDS, false);
+        }
+        if let Some(_list) = menu::popup(ui, ROUNDS) {
+            for (n, round) in all.iter().enumerate() {
+                if MenuRow::new(&format!("tag-preview-round-{n}"), &round.name).does("Opens this part of the looping sound").icon(Icon::Wave).show(ui) {
+                    actions.push(open(round.into));
+                }
+            }
+        }
+        if let ([one], true) = (all.as_slice(), hit) {
+            actions.push(open(one.into));
+        } else if hit && all.is_empty()
+            && let Some((tag, range)) = player.held()
+        {
+            actions.push(Action::Mix(MixAction::Sound { tag, range, permutation: 0 }));
+        }
+        let width = ui.calc_text_size(length)[0].ceil() + 2.0 * space::icon();
+        row.item(width, |ui| bar::word(ui, length));
+    });
 }
 
 #[cfg(test)]
@@ -587,6 +725,16 @@ mod tests {
             drop(padding);
             let _ = context.render_legacy();
         }
+    }
+
+    #[test]
+    fn trials_lead_the_strip_without_renumbering_tabs() {
+        let vehicle = FourCC(*b"vehi");
+        let tabs = tabs_of(Shows::Model, vehicle);
+        assert_eq!(strip(&tabs, vehicle, 0), [2, 0, 3, 1]);
+        assert!(strip(&tabs, vehicle, 4).contains(&4));
+        let weapon = FourCC(*b"weap");
+        assert_eq!(strip(&tabs_of(Shows::Model, weapon), weapon, 0), [2, 0, 1]);
     }
 
     #[test]

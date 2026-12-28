@@ -21,8 +21,6 @@ use crate::app::map_pack::Picture;
 #[cfg(feature = "native")]
 use crate::play::pane_size;
 #[cfg(feature = "native")]
-use crate::theme;
-#[cfg(feature = "native")]
 use crate::ui::kit::bar;
 #[cfg(feature = "native")]
 use crate::ui::kit::button::Tool;
@@ -40,10 +38,12 @@ use crate::ui::kit::split::split;
 use crate::ui::kit::tabs::{switch, switch_width};
 #[cfg(feature = "native")]
 use crate::ui::kit::tips::Tip;
+use crate::ui::kit::layout::Area;
 #[cfg(feature = "native")]
-use crate::ui::kit::tokens::{self as t, size, space};
+use crate::ui::kit::marks::Over;
+use crate::ui::kit::tokens::size;
 #[cfg(feature = "native")]
-use crate::ui::kit::touch::text;
+use crate::ui::kit::tokens::{self as t, space};
 use crate::ui::shell::{Cell, Cx, Pane, Place};
 
 const SHEET: &str = "colours-sheet";
@@ -89,8 +89,8 @@ pub(super) fn panes(app: &App) -> Vec<Pane> {
     }
     let (sheet, changes) = if many::textures_open() { ("Textures", "Recolour") } else { ("Colours", "Change many") };
     vec![
-        Pane::new(SHEET, sheet, Icon::Colour, Place::Foot).size(252.0),
-        Pane::new(CHANGES, changes, Icon::Colour, Place::Right).size(304.0),
+        Pane::new(SHEET, sheet, Icon::Colour, Place::Foot).size(size::DIALOG_CAP),
+        Pane::new(CHANGES, changes, Icon::Colour, Place::Right).size(size::RIGHT.0),
     ]
 }
 
@@ -126,11 +126,6 @@ pub(super) fn tools(ui: &Ui, app: &App) {
     if !app.level_colours_open() {
         return;
     }
-    let does = "Takes a colour from anything in the window, the level's picture included";
-    if Tool::new("world-dropper", Icon::Dropper, "Eyedropper", does).key(dropper::KEY).off(dropper::why_not()).show(ui) {
-        dropper::start();
-    }
-    bar::gap(ui);
     bar::word(ui, "Shows");
     let on = Shows::ALL.iter().position(|s| *s == many::shows()).unwrap_or(1);
     let off = app.colours_no_picture();
@@ -139,6 +134,11 @@ pub(super) fn tools(ui: &Ui, app: &App) {
         if let Some(n) = switch(ui, "world-colours-shows", &SHOWS, on).filter(|_| off.is_none()) {
             many::show(Shows::ALL[n]);
         }
+    }
+    bar::gap(ui);
+    let does = "Takes a colour from anything in the window, the level's picture included";
+    if Tool::new("world-dropper", Icon::Dropper, "Eyedropper", does).key(dropper::KEY).off(dropper::why_not()).show(ui) {
+        dropper::start();
     }
     bar::gap(ui);
 }
@@ -169,15 +169,16 @@ impl Together {
 
     /// Draws the pane `id`, when it is one of these.
     pub(super) fn draw(&mut self, id: &str, cx: &mut Cx<'_, '_>) -> bool {
-        let (ui, room) = (cx.ui, cx.room);
+        let ui = cx.ui;
+        let area = Area::here(ui, cx.room);
         match id {
             #[cfg(feature = "native")]
-            SHEET => many::sheet(ui, room, &mut |key| self.faces_of(cx, key)),
+            SHEET => area.draw(ui, |sheet| many::sheet(ui, sheet.size(), &mut |key| self.faces_of(cx, key))),
             #[cfg(not(feature = "native"))]
-            SHEET => many::sheet(ui, room, &mut |_| Face::default()),
-            CHANGES => many::changes(ui, room),
+            SHEET => area.draw(ui, |sheet| many::sheet(ui, sheet.size(), &mut |_| Face::default())),
+            CHANGES => area.draw(ui, |changes| many::changes(ui, changes.size())),
             _ => return false,
-        }
+        };
         true
     }
 
@@ -212,11 +213,9 @@ impl Together {
         let scale = ui.io().display_framebuffer_scale();
         // The picture leaves a line under it for what the game says.
         let drawn = cx.app.frame.world.drawn.map_or(room, |d| [0, 1].map(|i| (d.pane[i] as f32 / scale[i].max(0.1)).min(room[i])));
-        let [w, h] = drawn;
+        let overlay = Over::new([x, y], drawn);
         let shows = many::shows();
         let over = cx.app.colours_over();
-        let foot = [x + space::WORD, y + h - space::WORD];
-        let wide = w - 2.0 * space::WORD;
         // A still of now hides the level while it is as it was.
         if let Some(now) = &over.now {
             lay(cx, "now-still", now, [x, y], drawn, 1.0);
@@ -227,17 +226,23 @@ impl Together {
         let Some(before) = &over.before else {
             // With nothing changed the two are the same.
             let words = cx.app.colours_compare_why().filter(|_| many::changed());
-            bar::facts(ui, foot, wide, "Before", words.unwrap_or("Nothing is changed yet"));
+            overlay.facts(ui, "Before", words.unwrap_or("Nothing is changed yet"));
             return true;
         };
         let to = if shows == Shows::Before { 1.0 } else { self.line };
         lay(cx, "before-still", before, [x, y], drawn, to);
-        chip(ui, "Before", x + space::WORD, y + space::WORD, false);
+        overlay.title(ui, "Before", "");
         if shows == Shows::Both {
-            chip(ui, "Now", x + w - space::WORD, y + space::WORD, true);
+            overlay.chip(ui, [x + drawn[0], y + space::EDGE], "Now", t::TEXT);
             let tip = Tip::new("Before and now", "Drag it over the picture. The arrows move it too");
             split(ui, "world-colours-line", &tip, [x, y], drawn, &mut self.line);
-            bar::facts(ui, foot, wide, "Before and now", "Drag the line");
+            if many::textures_open() {
+                let [changed, _] = many::count();
+                let noun = if changed == 1 { "picture" } else { "pictures" };
+                overlay.facts(ui, &format!("{changed} {noun}"), "Drag the line");
+            } else {
+                overlay.facts(ui, "Before and now", "Drag the line");
+            }
         }
         shows == Shows::Both
     }
@@ -275,17 +280,6 @@ fn lay(cx: &mut Cx<'_, '_>, name: &str, picture: &Arc<Picture>, at: [f32; 2], [w
     let right = (w * to).round();
     let u = if w > 0.0 { u0 + (u1 - u0) * right / w } else { u0 };
     icon::part(cx.ui, texture, at, [at[0] + right, at[1] + h], [u0, v0], [u, v1]);
-}
-
-/// A word on glass, its left end at `x`, or its right (`ends`).
-#[cfg(feature = "native")]
-fn chip(ui: &Ui, words: &str, x: f32, y: f32, ends: bool) {
-    let room = ui.calc_text_size(words)[0].ceil() + 1.0;
-    let w = room + 2.0 * space::WORD;
-    let x = if ends { x - w } else { x };
-    ui.set_cursor_screen_pos([x, y]);
-    bar::glass(ui, [w, size::TOOL]);
-    text(ui, &theme::paint(), x + space::WORD, y, size::TOOL, room, t::TEXT, words);
 }
 
 #[cfg(all(test, feature = "native"))]

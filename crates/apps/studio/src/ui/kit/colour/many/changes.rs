@@ -12,15 +12,18 @@ use super::lanes::plain_ramp;
 use super::shift::{BRIGHTEST, READY, Ramp, Stuff, ink};
 use super::{Open, Own, Told, with};
 use crate::theme;
+use crate::ui::kit::bar;
 use crate::ui::kit::button::{Button, Tone, tick};
 use crate::ui::kit::colour::field::ColourField;
 use crate::ui::kit::colour::value::{Colour, Kept, from_hsv, to_hsv};
 use crate::ui::kit::colour::wheel;
 use crate::ui::kit::field::{Change, Number};
-use crate::ui::kit::form::{Property, band};
+use crate::ui::kit::form::{Property, Settings, band, band_with};
+use crate::ui::kit::layout::{Area, Dock, Edge, Len, Pad, Stick, column};
+use crate::ui::kit::tokens::size::TOOL;
 use crate::ui::kit::tips::{Bound, Tip};
 use crate::ui::kit::tokens::{self as t, size, space};
-use crate::ui::kit::touch::{end_at, fill, line, scroll, text, tight, touch};
+use crate::ui::kit::touch::{fill, line, text, tight, touch};
 use crate::ui::kit::words::paragraph;
 
 /// The floating window's height for it.
@@ -34,6 +37,8 @@ const NEAR: f32 = 7.0;
 const FAR: f32 = 0.6;
 /// The gradients' names before their bars.
 const NAME_W: f32 = 88.0;
+/// The five looks in the colour pane, by their existing preset IDs.
+const SHOWN: [usize; 5] = [1, 4, 7, 8, 9];
 
 /// What the pointer has hold of on the wheel.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -114,17 +119,26 @@ impl Open {
     /// Answers what was pressed at the foot, if anything was.
     pub(super) fn changes(&mut self, ui: &Ui, room: [f32; 2]) -> Option<Told> {
         let mut told = None;
-        let _tight = ui.push_style_var(dear_imgui_rs::StyleVar::ItemSpacing([0.0; 2]));
         self.trying = None;
-        let foot = size::BUTTON + 2.0 * space::edge();
-        scroll(ui, "##colour-many-changes", [room[0], (room[1] - foot).max(1.0)], || {
-            if !self.textures { self.wheel(ui); }
-            self.bands(ui);
-            if self.textures && self.band(ui, 6, "colour-many-wheel-fold", "Colour wheel") {
-                self.wheel(ui);
-            }
+        let mut dock = Dock::new(ui, Area::here(ui, room));
+        let foot = dock.cut(Edge::Bottom, Len::Is(size::BUTTON + 2.0 * space::EDGE));
+        dock.rest().scroll(ui, "##colour-many-changes", |body| {
+            body.put(|_| {
+                if !self.textures {
+                    self.wheel_panel(ui);
+                }
+                self.bands(ui);
+                if self.textures && self.band(ui, 6, "colour-many-wheel-fold", "Colour wheel") {
+                    self.wheel_panel(ui);
+                }
+            });
         });
-        let [x, y] = ui.cursor_screen_pos();
+        foot.pad(Pad::all(space::EDGE)).draw(ui, |area| told = self.foot(ui, area));
+        told
+    }
+
+    fn foot(&mut self, ui: &Ui, area: Area) -> Option<Told> {
+        let mut told = None;
         let moved = self.moved();
         let off = (moved == 0).then_some("Nothing is changed");
         let noun = match (self.textures, moved) {
@@ -133,30 +147,35 @@ impl Open {
         let words = format!("Keep {moved} {noun}");
         let back = Button::new("colour-many-back", "Put back", "Every one as it was").key(Bound::Own("Esc")).off(off);
         let keep = Button::new("colour-many-keep", &words, "Keeps the changes, as one step of Undo").tone(Tone::Primary).key(Bound::Own("Return")).off(off);
-        let right = x + room[0] - space::edge();
-        let keep_x = right - keep.natural(ui);
-        ui.set_cursor_screen_pos([keep_x - space::edge() - back.natural(ui), y + space::edge()]);
-        if back.show(ui) {
-            self.put_back();
-        }
-        ui.set_cursor_screen_pos([keep_x, y + space::edge()]);
-        if keep.show(ui) {
-            told = Some(Told::Keep);
-        }
-        end_at(ui, [x, y + foot]);
+        let width = back.natural(ui) + space::WORD + keep.natural(ui);
+        area.stick(Stick::Right, [width, size::BUTTON]).draw(ui, |_| {
+            bar::action_group_spaced(ui, space::WORD, |row| {
+                if row.show(back) {
+                    self.put_back();
+                }
+                if row.show(keep) {
+                    told = Some(Told::Keep);
+                }
+            });
+        });
         told
     }
 
+    fn wheel_panel(&mut self, ui: &Ui) {
+        let side = 2.0 * RADIUS;
+        column(ui, |body| body.inset(Pad { top: ROUND, bottom: space::EDGE, ..Pad::default() }, |body| {
+            body.band(side, |area| area.stick(Stick::Top, [side; 2]).draw(ui, |wheel| self.wheel(ui, wheel.width())));
+        }));
+    }
+
     /// The wheel: a dot for each ticked one, with a line from where it was.
-    fn wheel(&mut self, ui: &Ui) {
-        let [x, y] = ui.cursor_screen_pos();
-        let w = ui.content_region_avail()[0];
+    fn wheel(&mut self, ui: &Ui, side: f32) {
         let tip = Tip::new("Every ticked colour", "Drag to turn them all. Drag a dot to move that one alone. With Shift they are pulled towards that place")
             .key(Bound::Own("Left, Right turn the hue. Up, Down lighter, darker"));
-        ui.set_cursor_screen_pos([x + (w * 0.5 - RADIUS).floor(), y + ROUND]);
-        let on = tight(ui, || touch(ui, "##colour-many-wheel", [2.0 * RADIUS; 2], &tip));
-        let centre = [on.min[0] + RADIUS, on.min[1] + RADIUS];
-        let r = RADIUS - 1.0;
+        let on = tight(ui, || touch(ui, "##colour-many-wheel", [side; 2], &tip));
+        let radius = side * 0.5;
+        let centre = [on.min[0] + radius, on.min[1] + radius];
+        let r = (radius - 1.0).max(1.0);
         let wear = self.last.0.clone();
         let at = |c: Colour| {
             let [h, s, _] = to_hsv(c.shown);
@@ -211,7 +230,6 @@ impl Open {
             }
         }
         on.ring(ui, &dl, false);
-        end_at(ui, [x, y + 2.0 * RADIUS + 2.0 * ROUND - space::icon()]);
     }
 
     fn steer(&mut self, ui: &Ui, hand: Hand, here: [f32; 2]) {
@@ -246,29 +264,82 @@ impl Open {
     }
 
     fn bands(&mut self, ui: &Ui) {
-        let ticked = |o: &Open, of: &dyn Fn(&super::Item) -> bool| o.items.iter().zip(&o.on).any(|(i, on)| *on && of(i));
-        let colours = ticked(self, &|i| !i.picture);
-        let strong = ticked(self, &|i| i.most > 1.0);
-        if self.band(ui, 4, "colour-many-ready", "Ready-made") {
-            for n in 0..READY.len() {
-                self.ready(ui, n);
+        if self.textures {
+            if self.band(ui, 4, "colour-many-ready", "Ready-made") {
+                for n in 0..READY.len() {
+                    self.ready(ui, n);
+                }
+            }
+            self.ramps(ui);
+            self.movement(ui);
+            self.pull_together(ui);
+        } else {
+            self.pull_together(ui);
+            self.movement(ui);
+        }
+        if self.band(ui, 3, "colour-many-leave", "Leave alone") {
+            let [greys, teams] = &mut self.leave;
+            flag(ui, "colour-many-greys", Tip::new("Greys", "Leaves what has next to no colour as it is"), "", greys);
+            let tip = Tip::new("Team colours", "Leaves what has red or blue in its name as it is: it tells the teams apart");
+            flag(ui, "colour-many-teams", tip, "red and blue stay", teams);
+        }
+        if !self.textures {
+            let mut open = self.bands[4];
+            band_with(ui, "colour-many-ready", "Ready-made", "", &mut open, TOOL, || {
+                Settings::popup(ui, "colour-many-more-gradients", || {
+                    for n in (0..READY.len()).filter(|n| !SHOWN.contains(n)) {
+                        self.ready(ui, n);
+                    }
+                    self.ramps(ui);
+                });
+            });
+            self.bands[4] = open;
+            if open {
+                for n in SHOWN {
+                    self.ready(ui, n);
+                }
             }
         }
+        if let Some(words) = self.copies.clone().or_else(|| self.textures.then(|| "Keep applies the recipes to this level only. Other levels keep their pictures.".to_owned()))
+            && self.band(ui, 5, "colour-many-copies", "Copies")
+        {
+            ui.indent_by(space::EDGE);
+            paragraph(ui, &words, t::LABEL, ui.content_region_avail()[0] - space::EDGE);
+            ui.unindent_by(space::EDGE);
+        }
+    }
+
+    fn ramps(&mut self, ui: &Ui) {
         if self.band(ui, 2, "colour-many-ramp", "Dark to light") {
             self.gradients(ui);
         }
-        if self.band(ui, 1, "colour-many-move", "Move them all") {
+    }
+
+    fn movement(&mut self, ui: &Ui) {
+        let ticked = |of: &dyn Fn(&super::Item) -> bool| self.items.iter().zip(&self.on).any(|(i, on)| *on && of(i));
+        let colours = ticked(&|i| !i.picture);
+        let strong = ticked(&|i| i.most > 1.0);
+        let mut open = self.bands[1];
+        band_with(ui, "colour-many-move", "Move them all", "", &mut open, if self.textures { 0.0 } else { TOOL }, || {
+            Settings::popup(ui, "colour-many-move-options", || {
+                let off = (!colours).then_some("A picture is made warmer with Towards");
+                share(ui, "colour-many-warm", Tip::new("Warmth", "Cooler as a clear sky, or warmer as a candle. Pictures take a colour from Towards"), &mut self.shift.warmth, -100.0, off);
+            });
+        });
+        self.bands[1] = open;
+        if open {
             let s = &mut self.shift;
             number(ui, "colour-many-hue", Tip::new("Hue", "Turns every one by the same, round the wheel"), 0.0, &mut s.hue, [-180.0, 180.0], 0, "\u{b0}", None);
             share(ui, "colour-many-rich", Tip::new("Rich", "Nearer to grey, or to the plain colour"), &mut s.saturation, -100.0, None);
             share(ui, "colour-many-light", Tip::new("Light", "Up to four times darker or lighter"), &mut s.brightness, -100.0, None);
             if !self.textures {
-                let off = (!colours).then_some("A picture is made warmer with Towards");
-                share(ui, "colour-many-warm", Tip::new("Warmth", "Cooler as a clear sky, or warmer as a candle. Pictures take a colour from Towards"), &mut s.warmth, -100.0, off);
                 let off = (!strong).then_some("Tick a light: a painted colour stops at white");
                 number(ui, "colour-many-strong", Tip::new("Strength", "How many times as strong the lights are"), 1.0, &mut s.strength, [0.0, 4.0], 2, "\u{d7}", off);
             }
         }
+    }
+
+    fn pull_together(&mut self, ui: &Ui) {
         if self.band(ui, 0, "colour-many-together", if self.textures { "Tint" } else { "Pull together" }) {
             let toward = &mut self.shift.toward;
             let tip = Tip::new("Towards", "The colour they are pulled to. A picture keeps its lights and darks");
@@ -286,27 +357,14 @@ impl Open {
             let tip = Tip::new("Keep brightness", "Each stays as light as it was and only takes the colour");
             flag(ui, "colour-many-keeps", tip, "", &mut toward.keep_brightness);
         }
-        if self.band(ui, 3, "colour-many-leave", "Leave alone") {
-            let [greys, teams] = &mut self.leave;
-            flag(ui, "colour-many-greys", Tip::new("Greys", "Leaves what has next to no colour as it is"), "", greys);
-            let tip = Tip::new("Team colours", "Leaves what has red or blue in its name as it is: it tells the teams apart");
-            flag(ui, "colour-many-teams", tip, "red and blue stay", teams);
-        }
-        if let Some(words) = self.copies.clone().or_else(|| self.textures.then(|| "Keep applies the recipes to this level only. Other levels keep their pictures.".to_owned()))
-            && self.band(ui, 5, "colour-many-copies", "Copies")
-        {
-            let [x, y] = ui.cursor_screen_pos();
-            ui.set_cursor_screen_pos([x + space::edge(), y]);
-            paragraph(ui, &words, t::LABEL, ui.content_region_avail()[0] - space::edge());
-            end_at(ui, [x, ui.cursor_screen_pos()[1]]);
-        }
     }
 
     /// Under the pointer the level wears it; a press keeps it on.
     fn ready(&mut self, ui: &Ui, n: usize) {
         let (name, stops) = (READY[n].name, READY[n].all);
-        let [x, y] = ui.cursor_screen_pos();
-        let w = ui.content_region_avail()[0];
+        let area = Area::here(ui, [ui.content_region_avail()[0], size::BAND]);
+        let ([x, y], _) = area.corners();
+        let w = area.width();
         let tip = Tip::new(name, "Sets the gradient of every group: leaves have one of their own. The ticked ones wear them while the pointer is here");
         let on = tight(ui, || touch(ui, &format!("##colour-many-ready-{n}"), [w, size::BAND], &tip));
         let dl = theme::paint();
@@ -319,7 +377,6 @@ impl Open {
         }
         line(&dl, a, b, t::FIELD_LINE);
         on.ring(ui, &dl, false);
-        end_at(ui, [x, y + size::BAND]);
         if on.clicked {
             self.wear_ready(n);
         } else if on.hovered && crate::ui::kit::touch::posed().is_none() && !ui.is_mouse_down(dear_imgui_rs::MouseButton::Left) {

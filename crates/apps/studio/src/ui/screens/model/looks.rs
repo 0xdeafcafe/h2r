@@ -12,7 +12,7 @@ use std::rc::Rc;
 
 use dear_imgui_rs::Ui;
 
-use super::parts::{THINGS, candidates, class_of, percent, short, tidy, tools};
+use super::parts::{THINGS, candidates, class_of, percent, short, tidy};
 use super::{Desk, Facts};
 use crate::app::model_damage::edit::Edit;
 use crate::app::model_view::looks::Wears;
@@ -24,6 +24,7 @@ use crate::ui::kit::feedback;
 use crate::ui::kit::field::Combo;
 use crate::ui::kit::grid::{Cell, Cells, Grid, GridHit, Heading, Place, Slide, Spot, Takes};
 use crate::ui::kit::icon::Icon;
+use crate::ui::kit::layout::{Area, Dock};
 use crate::ui::kit::menu::{self, MenuRow};
 use crate::ui::kit::tips::{Bound, Tip};
 use crate::ui::kit::tokens::{self as t, size, space};
@@ -33,11 +34,11 @@ use crate::ui::shell::Cx;
 use crate::ui::tags::class;
 use crate::app::{Action, App, Doc};
 
-pub(super) const PART_W: f32 = 136.0;
-pub(super) const HEALTH_W: f32 = 88.0;
-const LOOK_W: f32 = 120.0;
-const LOOK_ENDS: [f32; 2] = [80.0, 240.0];
-const COMPARE_W: f32 = 104.0;
+pub(super) const PART_W: f32 = size::FORM_INLINE_MIN + size::ICON;
+pub(super) const HEALTH_W: f32 = size::DIALOG_MIN_BUTTON;
+const LOOK_W: f32 = size::FORM_INLINE_MIN;
+const LOOK_ENDS: [f32; 2] = [size::DIALOG_BUTTON[0], size::LEFT.0];
+const COMPARE_W: f32 = size::LABEL_W;
 /// The columns before the looks.
 const HELD: usize = 2;
 
@@ -177,10 +178,10 @@ impl Table {
 
     pub(super) fn draw(&mut self, cx: &mut Cx<'_, '_>, f: &Facts, desk: &mut Desk) {
         let ui = cx.ui;
-        let room = cx.room;
+        let mut pane = Dock::new(ui, Area::here(ui, cx.room));
         let lines = self.lines(f);
         self.follow(f, desk, &lines);
-        let mut asked = self.tools(cx, f, desk);
+        let mut asked = pane.top(size::PANE_TOOLS, |bar| self.tools(cx, f, desk, bar.width())).flatten();
         let edit = interact::model_command(ui, cx.focused, ModelTable::Looks);
         asked = asked.or(match edit {
             Some(Command::Copy) => Some(Ask::Copy),
@@ -188,10 +189,9 @@ impl Table {
             Some(Command::Paste) => Some(Ask::Paste),
             _ => None,
         });
-        let h = room[1] - size::PANE_TOOLS;
         if lines.is_empty() {
             let (words, hint) = if self.differs { ("Every look is the same", "Turn off Only what differs to see its parts") } else { ("It has no parts", "The render model has no regions") };
-            feedback::empty(ui, "model-no-parts", Icon::Star, words, hint, None, [room[0], h]);
+            pane.fill(|body| feedback::empty(ui, "model-no-parts", Icon::Star, words, hint, None, body.size()));
             if let Some(ask) = asked {
                 self.answer(cx, f, desk, &lines, ask);
             }
@@ -216,7 +216,7 @@ impl Table {
             menu: Some(&menu),
             add: Some(("New look", "Makes a look of what the picture shows, and waits for its name", f.full())),
         };
-        let hit = grid.show(ui, &mut self.cells, [room[0], h]);
+        let hit = pane.fill(|body| grid.show(ui, &mut self.cells, body.size())).flatten();
         asked = asked.or(from_menu.get());
 
         // The picture tries on the version the pointer is over.
@@ -376,58 +376,62 @@ impl Table {
         out
     }
 
-    fn tools(&mut self, cx: &mut Cx<'_, '_>, f: &Facts, desk: &mut Desk) -> Option<Ask> {
+    fn tools(&mut self, cx: &mut Cx<'_, '_>, f: &Facts, desk: &mut Desk, width: f32) -> Option<Ask> {
         let ui = cx.ui;
-        let room = cx.room[0];
         let mut ask = None;
-        let [x, y] = ui.cursor_screen_pos();
-        tools(ui, || {
-            let look = f.setup.variant.filter(|_| !f.setup.variants.is_empty());
-            let none = f.off().or(look.is_none().then_some("It has no look yet"));
-            if Tool::new("looks-add", Icon::Add, "New look", "Makes a look of what the picture shows, and waits for its name").key(Bound::Own("Cmd+D")).off(f.full()).show(ui) {
-                desk.keep(cx.app, f);
+        let words = "Compare with";
+        let compare = f.setup.variants.len() > 1;
+        let compare_width = COMPARE_W + ui.calc_text_size(words)[0].ceil() + 2.0 * space::icon();
+        let fits = compare && width >= compare_width + size::TOOL;
+        bar::pane_bar(ui, "looks-tools-more", width, if fits { compare_width } else { 0.0 }, |end, _| {
+            if end == bar::End::Right && !fits {
+                return;
             }
-            bar::next(ui);
-            if Tool::new("looks-duplicate", Icon::Duplicate, "Duplicate", "A copy of the look the picture wears, with every chance it has").off(f.full().or(none)).show(ui) {
-                ask = look.map(Ask::Copied);
-            }
-            bar::next(ui);
-            if Tool::new("looks-delete", Icon::Delete, "Delete the look", "Takes the look the picture wears out of the model").off(none).show(ui) {
-                ask = look.map(Ask::Delete);
-            }
-            bar::gap(ui);
-            let usual = none.or(why_not_usual(f));
-            if Tool::new("looks-usual", Icon::Star, "The usual one", "It starts with this look where nothing says another").off(usual).show(ui) {
-                ask = look.map(Ask::Usual);
-            }
-            bar::next(ui);
-            if Tool::new("looks-copy", Icon::Copy, "Copy", "Copies what the picked cells wear").key(Bound::Own("Cmd+C")).show(ui) {
-                ask = Some(Ask::Copy);
-            }
-            bar::next(ui);
-            let to = PasteTo::Model(ModelTable::Looks);
-            let system = interact::system_text(ui);
-            let why = cx.app.editor_paste_refusal(&to, system.as_deref());
-            let empty = f.off().or(why.as_deref());
-            if Tool::new("looks-paste", Icon::Paste, "Paste", "Puts what was copied on the picked cells").key(Bound::Own("Cmd+V")).off(empty).show(ui) {
-                ask = Some(Ask::Paste);
-            }
-            bar::gap(ui);
-            let tip = Tip::new("Only what differs", "Hides the rows every look has the same");
-            bar::centred(ui, size::BUTTON, || check(ui, "looks-differs", &tip, &mut self.differs, false, None));
-            let words = "Compare with";
-            let left = ui.item_rect_max()[0] + space::WORD;
-            let words_w = ui.calc_text_size(words)[0].ceil() + 2.0 * space::ICON;
-            let right = x + room - space::ICON - COMPARE_W;
-            if f.setup.variants.len() > 1 && right - words_w > left {
-                ui.set_cursor_screen_pos([right - words_w, y + (size::PANE_TOOLS - size::TOOL) * 0.5]);
-                bar::word(ui, words);
-                let names: Vec<&str> = f.setup.variants.iter().map(|v| v.name.as_str()).collect();
-                let on = compared(f, desk).unwrap_or(0);
-                let tip = Tip::new(words, "What is the same as in this look is dim in the others");
-                if let Some(n) = Combo::new("looks-compare", tip, names[on], COMPARE_W).bar().choose(ui, &names, on) {
-                    desk.compare = Some(names[n].to_owned());
+            if end == bar::End::Left {
+                let look = f.setup.variant.filter(|_| !f.setup.variants.is_empty());
+                let none = f.off().or(look.is_none().then_some("It has no look yet"));
+                if Tool::new("looks-add", Icon::Add, "New look", "Makes a look of what the picture shows, and waits for its name").key(Bound::Own("Cmd+D")).off(f.full()).show(ui) {
+                    desk.keep(cx.app, f);
                 }
+                bar::next(ui);
+                if Tool::new("looks-duplicate", Icon::Duplicate, "Duplicate", "A copy of the look the picture wears, with every chance it has").off(f.full().or(none)).show(ui) {
+                    ask = look.map(Ask::Copied);
+                }
+                bar::next(ui);
+                if Tool::new("looks-delete", Icon::Delete, "Delete the look", "Takes the look the picture wears out of the model").off(none).show(ui) {
+                    ask = look.map(Ask::Delete);
+                }
+                bar::gap(ui);
+                let usual = none.or(why_not_usual(f));
+                if Tool::new("looks-usual", Icon::Star, "The usual one", "It starts with this look where nothing says another").off(usual).show(ui) {
+                    ask = look.map(Ask::Usual);
+                }
+                bar::next(ui);
+                if Tool::new("looks-copy", Icon::Copy, "Copy", "Copies what the picked cells wear").key(Bound::Own("Cmd+C")).show(ui) {
+                    ask = Some(Ask::Copy);
+                }
+                bar::next(ui);
+                let to = PasteTo::Model(ModelTable::Looks);
+                let system = interact::system_text(ui);
+                let why = cx.app.editor_paste_refusal(&to, system.as_deref());
+                let empty = f.off().or(why.as_deref());
+                if Tool::new("looks-paste", Icon::Paste, "Paste", "Puts what was copied on the picked cells").key(Bound::Own("Cmd+V")).off(empty).show(ui) {
+                    ask = Some(Ask::Paste);
+                }
+                bar::gap(ui);
+                let tip = Tip::new("Only what differs", "Hides the rows every look has the same");
+                bar::centred(ui, size::BUTTON, || check(ui, "looks-differs", &tip, &mut self.differs, false, None));
+                if fits || !compare {
+                    return;
+                }
+                bar::gap(ui);
+            }
+            bar::word(ui, words);
+            let names: Vec<&str> = f.setup.variants.iter().map(|v| v.name.as_str()).collect();
+            let on = compared(f, desk).unwrap_or(0);
+            let tip = Tip::new(words, "What is the same as in this look is dim in the others");
+            if let Some(n) = Combo::new("looks-compare", tip, names[on], COMPARE_W).bar().choose(ui, &names, on) {
+                desk.compare = Some(names[n].to_owned());
             }
         });
         ask

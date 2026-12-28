@@ -8,18 +8,20 @@ use sound_edit::fx::{Band, BandShape, Chain, Effect, SourceRange};
 
 use super::{EVEN, Held, ask, edit};
 use crate::app::mixes::{Edit, EffectOp, Whose};
+use crate::ui::kit::layout::{self, Len};
 use crate::ui::kit::button::{self, Button};
 use crate::ui::kit::field::Combo;
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::menu::{self, MenuRow};
 use crate::ui::kit::tips::Tip;
+use crate::ui::kit::tokens::{size, space};
 use crate::ui::screens::world::land;
 use crate::ui::shell::Cx;
 
 /// The steepnesses a cut of the lows or the highs has, dB an octave.
 const SLOPES: [u32; 4] = [12, 24, 36, 48];
 const SLOPE_WORDS: [&str; 4] = ["Gentle", "Steeper", "Steep", "Very steep"];
-const REMOVE_W: f32 = 64.0;
+const REMOVE_W: f32 = size::VALUE_ROW_INLINE;
 
 /// What an effect is called, and what it does.
 fn words(effect: &Effect) -> (&'static str, &'static str) {
@@ -161,22 +163,25 @@ pub(super) fn draw(cx: &mut Cx<'_, '_>, id: u64, whose: Whose, chain: &Chain, no
         Whose::Track(_) => "track",
         Whose::Mix => "mix",
     };
-    for (n, slot) in chain.slots.iter().enumerate() {
+    for (slot_index, slot) in chain.slots.iter().enumerate() {
         let (name, does) = words(&slot.effect);
-        let at = format!("sound-fx-{key}-{n}");
+        let at = format!("sound-fx-{key}-{slot_index}");
         let tip = Tip::new(name, does);
         let mut lit = slot.on;
         let mut gone = false;
         land::property(ui, &at, tip, None, |w| {
-            let [x, y] = ui.cursor_screen_pos();
-            if button::toggle(ui, &format!("{at}-on"), &Tip::new(if lit { "On" } else { "Off" }, does), &mut lit, false, None) {
-                ask(cx, id, on(EffectOp::Set { index: n, effect: None, on: Some(lit) }));
-            }
-            ui.set_cursor_screen_pos([x + w - REMOVE_W, y]);
-            gone = Button::new(&format!("{at}-gone"), "Remove", "Takes it away").width(REMOVE_W).beside_field().show(ui);
+            layout::across(ui, [w, size::FIELD], &[Len::REST, Len::Is(REMOVE_W)], space::FIELD, |n, cell| {
+                if n == 0 {
+                    if button::toggle(ui, &format!("{at}-on"), &Tip::new(if lit { "On" } else { "Off" }, does), &mut lit, false, None) {
+                        ask(cx, id, on(EffectOp::Set { index: slot_index, effect: None, on: Some(lit) }));
+                    }
+                } else {
+                    gone = Button::new(&format!("{at}-gone"), "Remove", "Takes it away").width(cell.width()).beside_field().show(ui);
+                }
+            });
         });
         if gone {
-            ask(cx, id, on(EffectOp::Remove(n)));
+            ask(cx, id, on(EffectOp::Remove(slot_index)));
             return;
         }
         if !slot.on {
@@ -205,7 +210,7 @@ pub(super) fn draw(cx: &mut Cx<'_, '_>, id: u64, whose: Whose, chain: &Chain, no
             }
         }
         if changed {
-            let set = EffectOp::Set { index: n, effect: Some(now), on: None };
+            let set = EffectOp::Set { index: slot_index, effect: Some(now), on: None };
             cx.actions.push(edit(id, on(set), Some(held.run())));
         }
     }

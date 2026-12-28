@@ -106,10 +106,11 @@ pub(in crate::ui::screens) mod try_it {
             Kind::Fire => "Fire",
             Kind::Damage => "Live damage",
         };
-        let y = cx.ui.cursor_screen_pos()[1];
+        use crate::ui::kit::{layout::{Area, Dock}, tokens::size};
+        let ui = cx.ui;
+        let mut page = Dock::new(ui, Area::here(ui, room));
         let why = format!("Use the {} desktop app to try {} in a running game.", crate::brand::PRODUCT, label.to_lowercase());
-        feedback::message(cx.ui, Level::Info, &why, room[0]);
-        let height = (room[1] - (cx.ui.cursor_screen_pos()[1] - y)).max(1.0);
-        still(cx, [room[0], height]);
+        page.top(size::row(), |line| feedback::message(ui, Level::Info, &why, line.width()));
+        page.fill(|body| still(cx, body.size()));
     }
 }

@@ -136,7 +136,7 @@ fn menu_captures(sizes: &[[f32; 2]], scale: f32, suffix: &str) {
                 "view" => "back",
                 "level" => "scripts",
                 "tag" => "tags",
-                "game" => "game-audio",
+                "game" => "group-switches",
                 "animate" => "films",
                 "tools" => "device-builds",
                 "window" => "next-tab",

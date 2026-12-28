@@ -12,14 +12,14 @@ use crate::ui::kit::field::{self, Combo};
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::tips::Tip;
 use crate::ui::kit::tokens::{size, space};
-use crate::ui::kit::touch::{end_at, scroll};
+use crate::ui::kit::layout::{self, Area, Pad};
 use crate::ui::kit::{find, menu};
 use crate::ui::shell::Cx;
 
 const ACROSS: usize = 4;
 const GAP: f32 = space::ICON;
 /// The list's width, with room for its scroll bar, and its height.
-const LIST: [f32; 2] = [ACROSS as f32 * (SMALL[0] + GAP) + GAP + 16.0, 3.0 * (SMALL[1] + size::MENU_ROW)];
+const LIST: [f32; 2] = [ACROSS as f32 * (SMALL[0] + GAP) + GAP + size::ICON, 3.0 * (SMALL[1] + size::MENU_ROW)];
 /// The group of what is of no level.
 const OTHER: &str = "Forerunner";
 
@@ -66,30 +66,27 @@ impl Materials {
             if !opening && (ui.is_key_pressed(Key::Enter) || ui.is_key_pressed(Key::KeypadEnter)) {
                 picked = found.first().map(|(_, of)| of[0]);
             }
-            scroll(ui, &format!("##{id}-found"), LIST, || {
+            Area::here(ui, LIST).scroll(ui, &format!("##{id}-found"), |column| {
                 if found.is_empty() {
-                    menu::group(ui, "No material by that name");
+                    column.put(|_| menu::group(ui, "No material by that name"));
                 }
                 for (title, of) in &found {
-                    menu::group(ui, title);
-                    let [x, y] = ui.cursor_screen_pos();
-                    for (at, n) in of.iter().enumerate() {
-                        let name = &offers[*n];
-                        ui.set_cursor_screen_pos([
-                            x + GAP + (at % ACROSS) as f32 * (SMALL[0] + GAP),
-                            y + (at / ACROSS) as f32 * (SMALL[1] + GAP),
-                        ]);
-                        // Only what is on screen is drawn off the disc.
-                        let picture = if ui.is_rect_visible(SMALL) { cx.app.material_picture(name) } else { None };
-                        let picture = texture(cx, name, picture);
-                        let (words, kind) = (material_words(name), kind(name));
-                        let tip = Tip::new(&words, "Makes the layer of this").note(name);
-                        let card = Card { id: name, tip, note: &kind, picture, icon: Icon::Material, selected: on == Some(name.as_str()), off: None };
-                        if card.small(ui, SMALL[0], "").clicked {
-                            picked = Some(*n);
-                        }
-                    }
-                    end_at(ui, [x, y + of.len().div_ceil(ACROSS) as f32 * (SMALL[1] + GAP)]);
+                    column.put(|_| menu::group(ui, title));
+                    column.inset(Pad { top: 0.0, ..Pad::all(GAP) }, |group| {
+                        group.put(|width| layout::flow(ui, width, [GAP; 2], &vec![SMALL; of.len()], |at, tile| {
+                            let n = of[at];
+                            let name = &offers[n];
+                            // Only what is on screen is drawn off the disc.
+                            let picture = if ui.is_rect_visible(tile.size()) { cx.app.material_picture(name) } else { None };
+                            let picture = texture(cx, name, picture);
+                            let (words, kind) = (material_words(name), kind(name));
+                            let tip = Tip::new(&words, "Makes the layer of this").note(name);
+                            let card = Card { id: name, tip, note: &kind, picture, icon: Icon::Material, selected: on == Some(name.as_str()), off: None };
+                            if card.small(ui, tile.width(), "").clicked {
+                                picked = Some(n);
+                            }
+                        }));
+                    });
                 }
             });
             if picked.is_some() {

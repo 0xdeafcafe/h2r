@@ -1,9 +1,11 @@
 //! A local destination for one draft. Choosing a package here must never
 //! apply the edits waiting for the workspace's edit-target picker.
 use crate::app::{App, edit_target::slug_of, new_asset::PackageDraft, package_doc};
-use crate::app::{patch_store::{SCRATCH, SCRATCH_LABEL}, working_package};
-use crate::ui::kit::{dialog::{Body, Choice, Dialog}, field::TextField, icon::Icon, tips::Tip};
+use crate::app::patch_store::{SCRATCH, SCRATCH_LABEL};
+use crate::ui::kit::{dialog::{Body, Choice, Dialog}, field::TextField, icon::Icon, layout, tips::Tip};
 use dear_imgui_rs::Ui;
+
+use super::package_dialogs::package_name_issue;
 
 type Local = (String, String);
 
@@ -93,18 +95,20 @@ impl PackageDraft {
             let mut shown = true;
             Dialog::new("New package###destination-create").show(ui, &mut shown, |nested| {
                 let known = app.known_packages();
-                nested.body(|| {
-                    let why = working_package::new_package(&self.name, &known).refusal();
-                    let tip = Tip::new("Name", "The name of the new local package");
-                    let field = TextField::new("destination-name", tip, "Package name", nested.width()).select_all();
-                    if nested.input_field("Name", field, &mut self.name, why.as_deref()) {
+                nested.body(|| layout::column(ui, |column| {
+                    if column.put(|width| {
+                        let why = package_name_issue(&self.name, &known);
+                        let tip = Tip::new("Name", "The name of the new local package");
+                        let field = TextField::new("destination-name", tip, "Package name", width).select_all();
+                        nested.input_field("Name", field, &mut self.name, why.as_deref())
+                    }) {
                         self.error = None;
                     }
                     if let Some(why) = &self.error {
-                        nested.form("", |_| nested.error(why));
+                        column.put(|_| nested.form("", |_| nested.error(why)));
                     }
-                });
-                let off = working_package::new_package(&self.name, &known).refusal();
+                }));
+                let off = package_name_issue(&self.name, &known);
                 match nested.action("package-create", "Make", false, off.as_deref()) {
                     Some(true) => {
                         self.create(app, selected);

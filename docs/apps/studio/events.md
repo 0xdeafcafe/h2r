@@ -78,7 +78,7 @@ script finds it by its name. An object with none is refused.
  |                                       |  | When       happens, area |
  |                                       |  | Only if    + conditions  |
  +-- Events -----------------------------+  | Do 3       + rows        |
- | + copy delete        | List  Script   |  | Open gate  its values    |
+ | + copy delete  Try   | List  Script   |  | Open gate  its values    |
  | Name  When  If  After  How often  Do  |  | In a match gold, red     |
  +---------------------------------------+  +--------------------------+
 ```

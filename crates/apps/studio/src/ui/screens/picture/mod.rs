@@ -66,24 +66,26 @@ use crate::app::shell::Page;
 use crate::app::textures::BitmapAction;
 use crate::app::{App, Doc, frame, picture_files};
 use crate::ui::interact;
-use crate::ui::kit::button::Tool;
+use crate::ui::kit::button::{Tool, fly_out};
 use crate::ui::kit::feedback;
 use crate::ui::kit::icon::Icon;
+use crate::ui::kit::layout::{Area, Dock, Edge, Len, Pad};
+use crate::ui::kit::menu::MenuRow;
 use crate::ui::kit::pane::Splitter;
 use crate::ui::kit::tips::Bound;
 use crate::ui::kit::tokens::{size, space};
-use crate::ui::kit::touch::scroll;
+use crate::ui::kit::touch::{label, scroll};
 use crate::ui::kit::{bar, keys, tabs};
 use crate::ui::shell::{Bars, Cell, Cx, Pane, Place, Screen, Status};
 
 const BITM: FourCC = FourCC(*b"bitm");
 /// The Preview's height to start.
-const PREVIEW_H: f32 = 252.0;
+const PREVIEW_H: f32 = size::DIALOG_CAP;
 const GLOWS: &str = "White glows, black does not. The colour comes from How it glows.";
 /// The status while a brush is in hand on bumps.
 const PRESSES: &str = "White stands out, black sinks in. X swaps the two.";
 /// The least either side has of the page, across.
-const SIDE_W: f32 = 160.0;
+const SIDE_W: f32 = size::LIST_SIDE_MIN;
 
 /// What is in front.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -223,7 +225,7 @@ pub(in crate::ui) struct Picture {
 }
 
 /// The room the choices of a stroke want on the bar before it says "See".
-const STROKE_ROOM: f32 = 560.0;
+const STROKE_ROOM: f32 = size::DIALOG_REPORT;
 /// The views as [`View::ALL`] has them, the tag's fields and the local pack.
 const VIEWS: [(&str, &str); 5] = [
     ("Paint", "The picture, to paint on"),
@@ -520,19 +522,21 @@ impl Picture {
     fn paint(&mut self, cx: &mut Cx<'_, '_>, at: Front) {
         let ui = cx.ui;
         let tag = at.tag();
-        let [x, y] = ui.cursor_screen_pos();
-        let mut room = cx.room;
+        let mut page = Dock::new(ui, Area::here(ui, cx.room));
         let many = tag.filter(|tag| cx.app.textures.open.get(tag).is_some_and(|o| frames::all(o).len() > 1));
-        if let Some(to) = many.and_then(|tag| self.frames.row(cx, tag, self.at, room[0])) {
-            self.at = to;
+        if let Some(tag) = many {
+            page.top(frames::ROW, |bar| {
+                if let Some(to) = self.frames.row(cx, tag, self.at, bar.width()) {
+                    self.at = to;
+                }
+            });
         }
-        let mut y = if many.is_some() { y + frames::ROW } else { y };
-        ui.set_cursor_screen_pos([x, y]);
-        if many.is_some() {
-            room[1] = (room[1] - frames::ROW).max(1.0);
-        }
+        let area = page.rest();
+        if area.is_empty() { return; }
+        let room = area.size();
         if let Some((model, line)) = cx.app.upscale_showing() {
-            return self.upscale.draw(cx, room, model, line);
+            area.draw(ui, |area| self.upscale.draw(cx, area, model, line));
+            return;
         }
         if self.dropped.is_some_and(|f| f < ui.frame_count()) {
             for path in std::mem::take(&mut cx.app.pixels.dropped) {
@@ -575,23 +579,27 @@ impl Picture {
             let clock = &mut cx.app.object_clock;
             clock.run(!clock.runs());
         }
-        let foot = y + room[1];
+        let mut flat_area = area;
         if sides != Sides::Flat {
             let wide = room[0] - size::PANE_GAP;
             let half = (wide * 0.5).floor().max(1.0);
             let ends = [SIDE_W.min(half), (wide - SIDE_W).max(half)];
             let flat = if sides == Sides::Both { self.share.map_or(half, |s| (wide * s).round()).clamp(ends[0], ends[1]) } else { 0.0 };
-            let on = if sides == Sides::Both { flat + size::PANE_GAP } else { 0.0 };
-            ui.set_cursor_screen_pos([x + on, y]);
-            self.wrap.draw(cx, [(room[0] - on).max(1.0), room[1]], &mut self.hand, &self.sheet, &self.bands, &how);
+            let mut split = Dock::new(ui, area);
+            let mut divider = None;
             if sides == Sides::Both {
-                ui.set_cursor_screen_pos([x + flat, y]);
+                flat_area = split.cut(Edge::Left, Len::Is(flat));
+                divider = Some(split.cut(Edge::Left, Len::Is(size::PANE_GAP)));
+            }
+            split.fill(|model| self.wrap.draw(cx, model.size(), &mut self.hand, &self.sheet, &self.bands, &how));
+            if let Some(divider) = divider {
                 let mut to = flat;
-                let bar = Splitter { id: "picture-sides-bar", upright: true, length: room[1], after: false, usual: &[half], ends };
-                if bar.show(ui, &mut to) {
-                    self.share = (to != half).then_some(to / wide.max(1.0));
-                }
-                room[0] = flat;
+                divider.draw(ui, |bar| {
+                    let splitter = Splitter { id: "picture-sides-bar", upright: true, length: bar.height(), after: false, usual: &[half], ends };
+                    if splitter.show(ui, &mut to) {
+                        self.share = (to != half).then_some(to / wide.max(1.0));
+                    }
+                });
             }
         }
         let on_thing = self.wrap.under.filter(|_| sides != Sides::Flat);
@@ -600,7 +608,6 @@ impl Picture {
                 self.stripe(cx, None);
             }
             tools::at_pointer(ui, cx.app, &mut self.hand);
-            ui.set_cursor_screen_pos([x, foot]);
             if on_thing.is_some_and(|id| tabbed(ui, id)) {
                 cx.app.pixels.page.show(sides.next());
             }
@@ -608,20 +615,15 @@ impl Picture {
         }
         // The row over the picture: how it lies in Wrap when it is alone, and
         // what it is beside what wears it.
-        ui.set_cursor_screen_pos([x, y]);
-        let row = match (self.view, sides) {
+        let mut picture = Dock::new(ui, flat_area);
+        match (self.view, sides) {
             (View::Wrap, Sides::Flat) => {
-                self.wrap.alone(cx, room[0], &self.sheet);
-                true
+                picture.top(size::PANE_TOOLS, |bar| self.wrap.alone(cx, bar.width(), &self.sheet));
             }
             (View::Paint, Sides::Both) => {
-                head(cx, room[0], self.made.as_deref(), self.see);
-                true
+                picture.top(size::PANE_TOOLS, |bar| head(cx, bar.width(), self.made.as_deref(), self.see));
             }
-            _ => false,
-        };
-        if row {
-            (y, room[1]) = (y + size::PANE_TOOLS, (room[1] - size::PANE_TOOLS).max(1.0));
+            _ => {}
         }
         if let Some(at) = self.wrap.go.take() {
             self.sheet.view.go(at);
@@ -631,9 +633,9 @@ impl Picture {
         let bands = self.bands.on_picture();
         let mut marks = lies.marks();
         marks.extend(bands.marks());
-        ui.set_cursor_screen_pos([x, y]);
         how.lies = &marks;
-        let hit = self.sheet.draw(cx, room, &mut self.hand, &how, &mut self.run);
+        let surface = picture.rest();
+        let Some(hit) = surface.draw(ui, |canvas| self.sheet.draw(cx, canvas.size(), &mut self.hand, &how, &mut self.run)) else { return };
         if hit.touch.asks_menu(ui) && how.off.is_none() {
             tools::ask_menu(ui);
         }
@@ -652,18 +654,17 @@ impl Picture {
             }
         }
         tools::at_pointer(ui, cx.app, &mut self.hand);
-        let mut foot_at = [x, y + room[1]];
+        let mut status_area = surface;
         if let Some((words, faces)) = self.bands.said() {
             let does = "Every piece of the picture that it meets. It is as wide on each as on the model. Outlines them on both sides";
             let chip = Chip { id: "picture-stripe-is", words: &words, more: "cut and turned to fit each", does };
-            let on = chip.show(ui, foot_at, room[0]);
+            let on = chip.show(ui, surface);
             self.wrap.outline(Of::Stripe, on.then_some(faces));
-            foot_at[1] -= size::TOOL + space::ICON;
+            status_area = surface.pad(Pad { bottom: size::TOOL + space::ICON, ..Pad::default() });
         } else {
             self.wrap.outline(Of::Stripe, None);
         }
-        self.sheet.glass(ui, cx.app, foot_at);
-        ui.set_cursor_screen_pos([x, foot]);
+        self.sheet.glass(ui, cx.app, status_area);
         let on = on_thing.or(hit.touch.hovered.then_some(hit.touch.id));
         if on.is_some_and(|id| tabbed(ui, id)) && !self.sheet.busy() {
             cx.app.pixels.page.show(sides.next());
@@ -751,6 +752,48 @@ fn own_cells(app: &App, n: usize) -> Vec<Cell> {
     kept.into_iter().chain([game]).collect()
 }
 
+impl Picture {
+    fn upscale_tools(&mut self, cx: &mut Cx<'_, '_>, model: bool, line: f32) {
+        let ui = cx.ui;
+        let choices = upscale::Page::choices_width(cx, model);
+        let at_right = choices > 0.0 && cx.room[0] >= size::LEFT.0 + choices + size::TOOL;
+        let width = size::TOOL + if at_right { choices + bar::NEXT } else { 0.0 };
+        let mut to = None;
+        bar::tools(ui, "picture-more", cx.room[0], width, |end, _| match end {
+            bar::End::Left => {
+                self.upscale.tools(cx, model, line);
+                if !at_right && choices > 0.0 {
+                    bar::gap(ui);
+                    self.upscale.choices(cx, model);
+                }
+            }
+            bar::End::Right => {
+                if at_right {
+                    self.upscale.choices(cx, model);
+                    bar::next(ui);
+                }
+                let id = "picture-upscale-views";
+                let open = Tool::new(id, Icon::Down, "Picture view", "Show the other views of this picture").show(ui);
+                fly_out(ui, id, open, || {
+                    for (n, &(name, does)) in VIEWS.iter().enumerate() {
+                        let item = label(name, &format!("picture-view-{n}"));
+                        if MenuRow::from_label(&item).does(does).radio(n == VIEWS.len() - 1).show(ui) {
+                            to = Some(n);
+                        }
+                    }
+                });
+            }
+        });
+        if let Some(to) = to.filter(|&n| n < VIEWS.len() - 1) {
+            cx.app.upscale_view(None, 0.5);
+            match View::ALL.get(to) {
+                Some(&view) => self.go(cx, view),
+                None => tag::show(cx.app, "data"),
+            }
+        }
+    }
+}
+
 impl Screen for Picture {
     fn id(&self) -> &'static str {
         "picture"
@@ -767,7 +810,7 @@ impl Screen for Picture {
         }
         if let Some((model, _)) = app.upscale_showing() {
             if !app.upscale.desktop() { return Vec::new(); }
-            let mut panes = vec![Pane::new("upscale-queue", "Queue", Icon::Picture, Place::Right)];
+            let mut panes = vec![Pane::new("upscale-queue", "Queue", Icon::Picture, Place::Right).size(size::RIGHT.0 + size::ICON)];
             if model {
                 panes.push(Pane::new("preview", "Preview", Icon::Show, Place::Below).size(PREVIEW_H));
             }
@@ -775,7 +818,7 @@ impl Screen for Picture {
         }
         if at.and_then(Front::tag).is_none() {
             return vec![
-                Pane::new("preview", "Preview", Icon::Show, Place::Right).size(PREVIEW_H),
+                Pane::new("preview", "Preview", Icon::Show, Place::Right),
                 Pane::new("layers", "Layers", Icon::Layers, Place::Below),
                 Pane::new("colour", "Colour", Icon::Colour, Place::Below),
             ];
@@ -783,7 +826,7 @@ impl Screen for Picture {
         let mut panes = vec![Pane::new("layers", "Layers", Icon::Layers, Place::Below), Pane::new("colour", "Colour", Icon::Colour, Place::Below), Pane::new("frames", "Frames", Icon::Film, Place::Below)];
         for pane in tag::side::panes(BITM, false) {
             if pane.id == "preview" {
-                panes.insert(0, Pane { size: PREVIEW_H, ..pane });
+                panes.insert(0, pane);
             } else {
                 panes.push(pane);
             }
@@ -818,12 +861,12 @@ impl Screen for Picture {
                 let mut who = !self.who_folded;
                 let made = self.made.clone();
                 self.layers.draw(cx, &mut self.run, off.as_deref(), |cx, run| {
+                    from = side::draw(cx, at, copy, &mut open, &mut self.named, off.as_deref());
                     self.bands.fields(cx.ui, cx.app, run, off.as_deref());
                     if let Some(made) = &made {
                         self.turn = self.glows.draw(cx, run, made).or(self.turn);
                     }
                     who::draw(cx.ui, cx.app, &mut who);
-                    from = side::draw(cx, at, copy, &mut open, &mut self.named, off.as_deref());
                 });
                 (self.folded, self.who_folded) = (!open, !who);
                 if let Some(path) = from {
@@ -874,26 +917,28 @@ impl Screen for Picture {
         let see_word = ui.calc_text_size("See")[0].ceil() + 2.0 * space::ICON;
         let see = tools::SEE_W + bar::NEXT + size::TOOL;
         let open = self.state == State::Open;
-        let comparing = cx.app.upscale_showing().filter(|_| open && at.tag().is_some());
-        let two = comparing.is_none() && open && self.view != View::Make;
+        if let Some((model, line)) = cx.app.upscale_showing().filter(|_| open && at.tag().is_some()) {
+            self.upscale_tools(cx, model, line);
+            return;
+        }
+        let two = open && self.view != View::Make;
         let sides = if two { tabs::switch_width(ui, &SIDES) + bar::GAP } else { 0.0 };
-        let right = tabs::switch_width(ui, views) + if comparing.is_none() { see + bar::GAP + sides } else { 0.0 };
+        let right = tabs::switch_width(ui, views) + see + bar::GAP + sides;
         // The brush's own choices come before a word its field's tooltip says too.
-        let worded = open && comparing.is_none() && cx.room[0] - right - see_word > STROKE_ROOM;
+        let worded = open && cx.room[0] - right - see_word > STROKE_ROOM;
         let right = right + if worded { see_word } else { 0.0 };
         bar::tools(ui, "picture-more", cx.room[0], right, |end, room| match end {
             bar::End::Left => {
-                if let Some((model, line)) = comparing {
-                    return self.upscale.tools(cx, model, line);
-                }
-                let from = ui.cursor_screen_pos()[0];
+                let mut used = 0.0;
                 if two && let Some(made) = &self.made {
-                    self.turn = tools::paint_on(ui, made).or(self.turn);
+                    let (to, width) = tools::paint_on(ui, made);
+                    self.turn = to.or(self.turn);
+                    used = width;
                 }
                 let off = self.holds().map(str::to_owned);
                 let press = self.made.as_deref().and_then(Material::presses).map(Result::err);
                 let press = press.filter(|_| cx.app.pixels.copy == 0);
-                let room = room - (ui.cursor_screen_pos()[0] - from);
+                let room = room - used;
                 tools::options(ui, cx.app, &mut self.hand, press, off.as_deref(), room);
                 if let Some(target) = &target {
                     bar::gap(ui);
@@ -901,7 +946,7 @@ impl Screen for Picture {
                 }
             }
             bar::End::Right => {
-                if open && comparing.is_none() {
+                if open {
                     if worded {
                         bar::word(ui, "See");
                     }
@@ -920,15 +965,12 @@ impl Screen for Picture {
                     }
                     bar::gap(ui);
                 }
-                let selected = if comparing.is_some() { VIEWS.len() - 1 } else { self.view as usize };
-                if let Some(to) = tabs::switch(ui, "picture-view", views, selected) {
+                if let Some(to) = tabs::switch(ui, "picture-view", views, self.view as usize) {
                     if to == VIEWS.len() - 1 {
-                        if comparing.is_none() {
-                            self.wrap.leave(cx);
-                            self.sheet.leave(cx.app);
-                            self.bands.leave(&mut self.run);
-                            cx.app.upscale_view(Some(false), 1.0 / 3.0);
-                        }
+                        self.wrap.leave(cx);
+                        self.sheet.leave(cx.app);
+                        self.bands.leave(&mut self.run);
+                        cx.app.upscale_view(Some(false), 1.0 / 3.0);
                     } else {
                         cx.app.upscale_view(None, 0.5);
                         match View::ALL.get(to) {
@@ -986,7 +1028,7 @@ impl Screen for Picture {
         }
         if let Some((model, _)) = app.upscale_showing() {
             let hint = if model { "Choose and turn the model in Preview. Tab to a divider and use the arrow keys." }
-                else { "Drag either divider. Arrows move the loupe or the focused divider. Zoom with + and −, fit with 0." };
+                else { "Drag either line to compare sizes. Move the pointer to inspect the same detail in all three." };
             return Status { hint: hint.into(), cells };
         }
         if let Some(d) = &app.pixels.doc {

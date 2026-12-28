@@ -1160,10 +1160,12 @@ mod tests {
         h.frames(&mut app, 3).unwrap();
         let click = |label: &str| Step::Click(label.into(), Button::Left);
         h.step(&mut app, &click("##status-row>###link-pill")).unwrap();
-        h.step(&mut app, &click("###local-rescan")).unwrap();
+        h.step(&mut app, &Step::Hover("###menu-pair-lab".into())).unwrap();
         assert!(h.scene.find("###lab-pair").is_ok());
+        h.step(&mut app, &Step::Hover("###menu-pair-local".into())).unwrap();
+        h.step(&mut app, &click("###menu-local-rescan")).unwrap();
         assert!(h.studio.play.play.endpoint().is_none());
-        h.step(&mut app, &click(&format!("###local-connect-{}", second.path.display()))).unwrap();
+        h.step(&mut app, &click(&format!("###menu-local-connect-{}", second.path.display()))).unwrap();
         let play = &mut h.studio.play.play;
         fake::until(play, &mut app, "chosen game", |p, _| p.map() == Some("example"));
         assert_eq!(play.endpoint(), Some(&Endpoint::Unix(second.path.clone())));
@@ -1293,7 +1295,7 @@ mod tests {
             app.dispatch(action);
         }
         h.frames(&mut app, 2).unwrap();
-        h.step(&mut app, &click("pane-world-geometry>###pull")).unwrap();
+        h.step(&mut app, &click("tools-world>###pull")).unwrap();
         assert!(app.modeling.session.mesh(target).unwrap().vert_count() > original);
     }
 
@@ -1384,7 +1386,7 @@ mod tests {
 
         let mut found = Vec::new();
         check(&Path::new(env!("CARGO_MANIFEST_DIR")).join("src"), &mut found);
-        assert!(found.is_empty(), "characters neither Inter nor the icon font has:\n{}", found.join("\n"));
+        assert!(found.is_empty(), "characters missing from the UI fonts:\n{}", found.join("\n"));
     }
 
     /// No file under `src/` but `theme.rs` and the kit's `tokens.rs` writes
@@ -1436,10 +1438,11 @@ mod tests {
             {
                 return;
             }
-            let code = crate::source_scan::shipped(&std::fs::read_to_string(file).unwrap());
+            let code = crate::source_scan::without_test_items(crate::source_scan::code(&std::fs::read_to_string(file).unwrap()));
             for value in code.split('[').filter_map(|s| s.split_once(']').map(|(v, _)| v)) {
                 let numbers: Vec<_> = value.split(',').map(str::trim).filter(|v| !v.is_empty()).collect();
-                let float = |n: &&str| n.contains('.') && n.trim_end_matches("_f32").parse::<f32>().is_ok();
+                let float = |n: &&str| n.contains('.') && n.trim_end_matches("_f32").parse::<f32>()
+                    .is_ok_and(|value| (0.0..=1.0).contains(&value));
                 if numbers.len() == 4 && numbers.iter().all(float) {
                     found.push(format!("{rel} has a colour literal [{value}]"));
                 }
@@ -3005,6 +3008,8 @@ mod tests {
         let place = |app: &App| app.session.selected_transform().expect("a scenery transform");
         let start = place(&app);
         let begin = |h: &mut Headless, app: &mut App| {
+            h.step(app, &Step::Click("##placed-tools".into(), Button::Left)).unwrap();
+            h.frames(app, 3).unwrap();
             h.step(app, &Step::Click("###placed-steer".into(), Button::Left)).unwrap();
             h.frames(app, 60).unwrap();
             assert!(matches!(h.studio.viewport.modal.as_ref().map(|m| m.kind), Some(Kind::Steer)), "it is steered");

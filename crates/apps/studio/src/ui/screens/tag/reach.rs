@@ -20,19 +20,19 @@ use crate::app::tag_doc::Access;
 use crate::app::tag_tree::leaf;
 use crate::app::{Action, App};
 use crate::ui::kit::feedback::{self, Level};
-use crate::ui::kit::field::{Change, Combo, note, search};
+use crate::ui::kit::field::{Combo, note, search};
 use crate::ui::kit::find::fits;
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::menu::{self, MenuRow};
 use crate::ui::kit::row::Row;
 use crate::ui::kit::tips::{Bound, Tip};
-use crate::ui::kit::tokens::{size, space};
+use crate::ui::kit::tokens::size;
 use crate::ui::tags::TagsUi;
 
 pub(in crate::ui::screens) const WORDS: &str = "Edits apply to";
 /// How wide the list of uses is, and how many of them it shows before it
 /// scrolls and has a search.
-const LIST_W: f32 = 340.0;
+const LIST_W: f32 = size::EMPTY_WIDTH;
 const SHOWN: usize = 8;
 
 /// What the edits of a tag are for.
@@ -160,8 +160,13 @@ pub(in crate::ui::screens) fn draw(ui: &Ui, app: &mut App, st: &mut TagsUi, id: 
     };
     let map = level.as_deref().map(|m| app.name_of_map(m));
     // Keep room for the scope icon and the list arrow.
-    let text_room = width - space::FIELD - 14.0 - space::ICON - 16.0;
-    let shown = [at.words(), at.short()].into_iter().find(|words| ui.calc_text_size(words)[0] <= text_room).unwrap_or("");
+    let text_room = width - size::DIALOG_FOOT;
+    let label = match (at, map.as_deref()) {
+        (For::Map, Some(name)) => format!("Only {name}"),
+        (For::Every, _) => "Every level".to_owned(),
+        _ => at.words().to_owned(),
+    };
+    let shown = [label.as_str(), at.short()].into_iter().find(|words| ui.calc_text_size(words)[0] <= text_room).unwrap_or("");
     let tip = Tip::new(WORDS, "What an edit of this tag changes: one thing, all that uses it on this map, or every map. Its list says what uses it")
         .note(at.words())
         .key(key);
@@ -169,7 +174,6 @@ pub(in crate::ui::screens) fn draw(ui: &Ui, app: &mut App, st: &mut TagsUi, id: 
     Combo::new("tag-reach", tip, shown, width)
         .bar()
         .icon(at.icon())
-        .change(if at == For::Every { Change::None } else { Change::Level })
         .off(off)
         .open(std::mem::take(&mut st.reach.asked))
         .list(ui, || {
@@ -292,11 +296,11 @@ fn uses(ui: &Ui, st: &mut Uses, id: TagId, look: &Look) -> Option<Did> {
     let first = hits.iter().position(|i| look.here.contains(&look.uses[*i]));
     let opening = ui.is_window_appearing();
     let mut did = None;
-    crate::ui::kit::row::Rows::default().actions().scroll(ui, "##tag-reach-uses", [LIST_W, hits.len().min(SHOWN) as f32 * size::ROW], || {
+    crate::ui::kit::row::Rows::default().actions().scroll(ui, "##tag-reach-uses", [LIST_W, hits.len().min(SHOWN) as f32 * size::row()], || {
         if let Some(first) = first.filter(|_| opening) {
-            ui.set_scroll_y(first as f32 * size::ROW);
+            ui.set_scroll_y(first as f32 * size::row());
         }
-        for n in ListClipper::new(hits.len()).items_height(size::ROW).begin(ui).iter() {
+        for n in ListClipper::new(hits.len()).items_height(size::row()).begin(ui).iter() {
             let i = hits[n];
             let of = &look.uses[i];
             let on = look.here.contains(of);

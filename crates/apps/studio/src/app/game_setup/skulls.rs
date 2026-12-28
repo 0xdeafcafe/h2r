@@ -169,6 +169,12 @@ impl SkullsPage {
         self.set != self.saved
     }
 
+    /// The original set at the step that split its copy from the file.
+    pub(crate) fn duplicate_before(&self) -> Option<&SkullSet> {
+        let before = self.steps.oldest(&self.set);
+        (self.copied_from.is_some() && *before == self.saved).then_some(before)
+    }
+
     /// Apply `edit`. A change to the set is a step of [`Self::steps`]:
     /// the letters of a name, or one dial dragged, are one step.
     pub fn apply(&mut self, edit: SkullsEdit) -> Result<(), String> {

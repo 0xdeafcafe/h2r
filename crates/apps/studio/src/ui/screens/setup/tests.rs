@@ -75,6 +75,12 @@ fn filtering_skulls_keeps_their_real_indices_and_never_changes_the_set() {
         assert!(shown(h, "famine") && shown(h, "blind") && shown(h, "low_gravity"));
         assert!(!shown(h, "iron") && !shown(h, "acrophobia"));
         press(h, app, &format!("{SKULLS}###skull-card-famine"));
+        assert_eq!(app.game_setup.skulls.selected, 4);
+        step(h, app, Step::Key(Key::Tab, 1));
+        if app.game_setup.skulls.selected == 6 {
+            step(h, app, Step::Key(Key::LeftArrow, 1));
+        }
+        assert_eq!(app.game_setup.skulls.selected, 4, "keyboard navigation is at Famine");
         step(h, app, Step::Key(Key::RightArrow, 1));
         assert_eq!(app.game_setup.skulls.selected, 6, "Blind follows Famine here");
         step(h, app, Step::Key(Key::Space, 1));
@@ -98,6 +104,8 @@ fn duplicating_a_set_keeps_the_original_and_undo_returns_to_its_file() {
         press(h, app, &format!("{SKULLS}##skull-card-iron-has"));
         let package = app.save_package(None).unwrap();
         let path = app.skulls_save(&package).unwrap();
+        let kind = content::package::Kind::Data;
+        let original = crate::app::package_doc::item_file(&app.data_root(), &package, kind, &path).unwrap().unwrap();
         h.frames(app, 3).unwrap();
         press(h, app, "tools-skulls>##skulls-copy");
         let page = &app.game_setup.skulls;
@@ -105,19 +113,24 @@ fn duplicating_a_set_keeps_the_original_and_undo_returns_to_its_file() {
         assert_eq!(page.set.on, ["iron"]);
         assert_eq!(page.selected, 11);
         assert!(page.source.is_none() && page.dirty());
-        assert_ne!(app.skulls_destination(&package).path, path);
+        let destination = app.skulls_destination(&package).path;
+        assert_ne!(destination, path);
         assert_eq!(app.edit_steps(true, 1), ["Duplicate the skull set"]);
         press(h, app, "tools-skulls>###skull-filter-1");
         assert!(h.scene.find("screen-skulls>###skull-card-iron").is_ok());
         assert!(h.scene.find("screen-skulls>###skull-card-blind").is_err());
-        let copy = app.skulls_save(&package).unwrap();
-        assert_ne!(copy, path);
         assert!(app.game_setup.skulls.step(true));
         assert_eq!(app.skulls_destination(&package).path, path);
         assert!(!app.game_setup.skulls.dirty());
+        assert_eq!(app.edit_steps(false, 1), ["Duplicate the skull set"]);
         assert!(app.game_setup.skulls.step(false));
+        assert_eq!(app.skulls_destination(&package).path, destination);
+        assert!(app.game_setup.skulls.dirty());
+        let copy = app.skulls_save(&package).unwrap();
+        assert_eq!(copy, destination);
         assert_eq!(app.skulls_destination(&package).path, copy);
         assert!(!app.game_setup.skulls.dirty());
+        assert_eq!(crate::app::package_doc::item_file(&app.data_root(), &package, kind, &path).unwrap(), Some(original));
     });
 }
 
@@ -215,6 +228,10 @@ fn the_start_belongs_to_the_picked_mission() {
         let set = CampaignEdit::Set { index: 0, set: serde_json::json!({ "start": 2 }) };
         app.dispatch(Action::GameSetup(SetupAction::Campaign(set)));
         press(h, app, &format!("{MISSIONS}###mission-one"));
+        let ([_, mission, _, _], _) = h.scene.find(&format!("{MISSIONS}###mission-one")).unwrap();
+        let ([_, start, _, _], _) = h.scene.find(&format!("{MISSIONS}##mission-start-mark")).unwrap();
+        let ([_, next, _, _], _) = h.scene.find(&format!("{MISSIONS}###mission-two")).unwrap();
+        assert!(mission < start && start < next, "start settings follow their mission");
         press(h, app, &format!("{MISSIONS}##mission-start-mark"));
         assert_eq!(app.game_setup.campaign.missions[0].start, None);
         assert!(h.scene.items.iter().all(|i| !i.label.contains("mission-locate")));

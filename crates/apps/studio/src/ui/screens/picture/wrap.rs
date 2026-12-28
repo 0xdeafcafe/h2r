@@ -19,6 +19,7 @@ use crate::app::art_reads::Got;
 use crate::app::bitmap_preview::{Marked, Met, Skin, Subject, User};
 use crate::app::model_view::Orbit;
 use crate::app::object_picture::ObjectPicture;
+use crate::ui::kit::layout::{Area, Dock, Pad};
 use crate::ui::kit::bar::{self, End};
 use crate::ui::kit::button::Tool;
 use crate::ui::kit::easel::Mark;
@@ -35,7 +36,6 @@ const KEY: &str = "picture-wrap";
 /// How near and how far it is looked at from, as in the Preview pane.
 const FAR: [f32; 2] = [0.05, 5.0];
 /// The least the thing has.
-const LEAST: f32 = 80.0;
 /// How far apart, in points, a straight line finds the thing again, and how
 /// many times at most.
 const APART: f32 = 3.0;
@@ -43,7 +43,7 @@ const MOST: f32 = 2048.0;
 /// How wide the ring of a tool that has no size is, in pixels.
 const DOT: f32 = 6.0;
 /// What the row over it needs beside the time and the light in full.
-const NAME_W: f32 = 180.0;
+const NAME_W: f32 = size::LEVEL_CARD;
 const HINT: &str = "Paint on it or on the picture. Drag beside it, or with Space held, to turn it, wheel to go nearer.";
 const PICKS: &str = "Press a face on the picture or on the model to see it on both. Again on the picture goes to the next one there.";
 
@@ -328,20 +328,20 @@ impl Wrap {
 
     pub(super) fn draw(&mut self, cx: &mut Cx<'_, '_>, room: [f32; 2], hand: &mut Hand, sheet: &Sheet, bands: &Bands, how: &How<'_>) {
         let ui = cx.ui;
-        let [x, y] = ui.cursor_screen_pos();
+        let mut page = Dock::new(ui, Area::here(ui, room));
         let got = cx.app.bitmap_skin();
         let tag = cx.app.pixels.tag.clone().unwrap_or_default();
         let known = cx.app.bitmap_preview_users_known(&tag);
         let users = if known { cx.app.bitmap_users(&tag).unwrap_or_default() } else { Vec::new() };
         let now = known.then(|| cx.app.bitmap_preview_subject(&users));
-        if self.plain {
-            self.head(cx, room[0], now.as_ref(), &users);
-        } else {
-            self.tools(cx, room[0], sheet);
-        }
-        let stage = [room[0], (room[1] - size::PANE_TOOLS).max(LEAST)];
-        ui.set_cursor_screen_pos([x, y + size::PANE_TOOLS]);
-        self.stage(cx, stage, got, hand, sheet, bands, how);
+        page.top(size::PANE_TOOLS, |head| {
+            if self.plain {
+                self.head(cx, head.width(), now.as_ref(), &users);
+            } else {
+                self.tools(cx, head.width(), sheet);
+            }
+        });
+        page.fill(|stage| self.stage(cx, stage, got, hand, sheet, bands, how));
     }
 
     /// How long what moves by itself on the thing takes to come round.
@@ -404,9 +404,10 @@ impl Wrap {
 
     /// The thing the picture is on.
     #[allow(clippy::too_many_arguments)]
-    fn stage(&mut self, cx: &mut Cx<'_, '_>, room: [f32; 2], got: Option<Got<Arc<Skin>>>, hand: &mut Hand, sheet: &Sheet, bands: &Bands, how: &How<'_>) {
+    fn stage(&mut self, cx: &mut Cx<'_, '_>, stage: Area, got: Option<Got<Arc<Skin>>>, hand: &mut Hand, sheet: &Sheet, bands: &Bands, how: &How<'_>) {
         let ui = cx.ui;
-        let corner = ui.cursor_screen_pos();
+        let (corner, _) = stage.corners();
+        let room = stage.size();
         if self.doing != Doing::Nothing {
             crate::perf::keep_drawing(KEY);
         }
@@ -497,7 +498,7 @@ impl Wrap {
         let hit = Stage { id: KEY, tip, picture, icon: Icon::Picture, words: &words, busy: waits }.show_with(ui, room, &over);
         if let Some(skin) = &skin {
             let up = if words.is_empty() { 0.0 } else { size::TOOL + space::ICON };
-            self.shared(ui, skin, &places, [corner[0], corner[1] + room[1] - up], room[0]);
+            self.shared(ui, skin, &places, stage.pad(Pad { bottom: up, ..Pad::default() }));
         }
         let lacks = self.whole.left_out(self.in_game).to_vec();
         left_out(cx, "picture-left-out", corner, room, &lacks);
@@ -561,11 +562,11 @@ impl Wrap {
 
     /// At its foot, where else what is painted goes: of the dot the pointer
     /// is on, which is at `places`, or else of the whole picture.
-    fn shared(&mut self, ui: &Ui, skin: &Skin, places: &[Met], corner: [f32; 2], wide: f32) {
+    fn shared(&mut self, ui: &Ui, skin: &Skin, places: &[Met], stage: Area) {
         let Some(shared) = skin.shared() else { return };
         let (words, more) = if places.is_empty() { shared.words() } else { (skin.worn_words(places), "") };
         let does = "Places of it that lie on the same part of the picture take the same paint. Outlines every piece that has another like it";
-        let on = Chip { id: "picture-shared", words: &words, more, does }.show(ui, corner, wide);
+        let on = Chip { id: "picture-shared", words: &words, more, does }.show(ui, stage);
         let some = on && !shared.faces.is_empty();
         self.outline(Of::Shared, some.then_some(&shared.faces));
     }

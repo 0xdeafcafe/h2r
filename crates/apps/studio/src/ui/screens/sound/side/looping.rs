@@ -8,14 +8,14 @@ use sound_edit::{Looping, Project, Target, When};
 use super::{Side, said};
 use crate::app::audition::SoundInfo;
 use crate::app::mixes::{Edit, MixAction, Takes};
+use crate::ui::kit::layout::{self, Pad};
 use crate::ui::kit::button::Button;
 use crate::ui::kit::feedback::Level;
 use crate::ui::kit::field::Number;
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::plot::{Level as At, Plot, Point};
 use crate::ui::kit::tips::{Bound, Tip};
-use crate::ui::kit::tokens::space;
-use crate::ui::kit::touch::end_at;
+use crate::ui::kit::tokens::{size, space};
 use crate::ui::screens::sound::{Held, act, ask, edit, tracks};
 use crate::ui::screens::world::land;
 use crate::ui::shell::Cx;
@@ -23,7 +23,7 @@ use crate::ui::shell::Cx;
 /// How much is drawn on each side of the join, ms: about as much as a click
 /// is heard in.
 const NEAR_MS: f64 = 5.0;
-const PLOT_H: f32 = 112.0;
+const PLOT_H: f32 = size::DIALOG_LABEL;
 /// The longest blend its field goes to, ms.
 const LONGEST: f32 = 1000.0;
 
@@ -119,13 +119,15 @@ impl Side {
             said: &|n| join.samples.get(n).map(|s| format!("{:+.2} ms: {s:.3}", ms(n))).unwrap_or_default(),
             feet: ["The end", "The start"],
         };
-        let [x, y] = ui.cursor_screen_pos();
-        let w = ui.content_region_avail()[0] - 2.0 * space::ICON;
-        ui.set_cursor_screen_pos([x + space::ICON, y + space::ICON]);
-        if let Some(n) = plot.show(ui, [w.max(1.0), PLOT_H], self.near.filter(|n| *n < points.len())).picked {
-            self.near = Some(n);
-        }
-        end_at(ui, [x, y + PLOT_H + 2.0 * space::ICON]);
+        layout::column(ui, |column| {
+            column.inset(Pad::all(space::ICON), |inner| {
+                inner.band(PLOT_H, |area| {
+                    if let Some(n) = plot.show(ui, area.size(), self.near.filter(|n| *n < points.len())).picked {
+                        self.near = Some(n);
+                    }
+                });
+            });
+        });
         if join.clicks() {
             land::say(ui, Level::Warning, "It clicks where it goes back. A longer blend hides that, or an end where the sound is as it is at its start");
         } else {

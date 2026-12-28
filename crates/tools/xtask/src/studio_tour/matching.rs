@@ -2,6 +2,7 @@
 //! See docs/apps/studio/editor/headless-screenshots.md, "Studio match".
 
 mod compare;
+mod crop;
 mod report;
 mod state;
 
@@ -14,7 +15,7 @@ use anyhow::{Context, Result, ensure};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use super::{Options, Record, Step, capture_all, manifest, run_dir};
+use super::{DrawingCrop, DrawingOmission, Options, Record, Step, capture_all, manifest, run_dir};
 
 const USAGE: &str = "cargo xtask studio-match --studio PATH --disc PATH --drawings DIR
                         [--only PATTERN] [--theme dark|light|both] [--out DIR]
@@ -191,12 +192,14 @@ fn apply_acceptances(page: &mut Page, list: &[Acceptance]) {
 }
 
 #[derive(Serialize)]
-struct BrowserJob {
+struct BrowserJob<'a> {
     drawing: PathBuf,
     png: PathBuf,
     measure: PathBuf,
     size: [u32; 2],
     theme: &'static str,
+    crop: Option<&'a DrawingCrop>,
+    omissions: &'a [DrawingOmission],
 }
 
 #[derive(Clone, Copy)]
@@ -210,19 +213,19 @@ fn browser_jobs<'a>(
     out: &Path,
     steps: &[&'a Step],
 ) -> (
-    Vec<BrowserJob>,
+    Vec<BrowserJob<'a>>,
     BTreeMap<(&'a str, &'static str), Reference>,
 ) {
     let mut jobs = Vec::new();
     let mut references = BTreeMap::new();
-    for step in steps {
+    for &step in steps {
         for &theme in options.themes {
             if !step.runs_in(theme, true)
                 || step.reference.as_ref().is_some_and(|r| !r.gaps.is_empty())
             {
                 continue;
             }
-            let drawing = dir.join(format!("{}.html", step.id));
+            let drawing = dir.join(format!("{}.html", step.reference_stem()));
             if !drawing.is_file() {
                 continue;
             }
@@ -237,6 +240,11 @@ fn browser_jobs<'a>(
                     .join(format!("{}-{theme}.json", step.id)),
                 size: step.size(),
                 theme,
+                crop: step
+                    .reference
+                    .as_ref()
+                    .and_then(|state| state.crop.as_ref()),
+                omissions: step.reference.as_ref().map_or(&[], |state| &state.omissions),
             });
             references.insert((step.id.as_str(), theme), Reference { job });
         }
@@ -244,7 +252,7 @@ fn browser_jobs<'a>(
     (jobs, references)
 }
 
-fn measure_drawings(out: &Path, jobs: &[BrowserJob]) -> Result<()> {
+fn measure_drawings(out: &Path, jobs: &[BrowserJob<'_>]) -> Result<()> {
     if jobs.is_empty() {
         return Ok(());
     }
@@ -287,20 +295,31 @@ fn read_frame(value: Value, size: [u32; 2]) -> Result<Frame> {
     Ok(frame)
 }
 
-fn read_drawing(job: &BrowserJob) -> Result<Frame> {
-    let value = serde_json::from_reader(
+fn read_drawing(job: &BrowserJob<'_>) -> Result<Frame> {
+    let value: Value = serde_json::from_reader(
         fs::File::open(&job.measure)
             .with_context(|| format!("reading {}", job.measure.display()))?,
     )?;
-    let frame = read_frame(value, job.size)?;
+    let size = if job.crop.is_some() && value.get("error").is_none() {
+        let [w, h]: [u32; 2] = serde_json::from_value(value["size"].clone())
+            .context("reading the drawing crop size")?;
+        ensure!(
+            w > 0 && h > 0 && w <= 4096 && h <= 4096,
+            "invalid drawing crop size"
+        );
+        [w, h]
+    } else {
+        job.size
+    };
+    let frame = read_frame(value, size)?;
     let dimensions = image::image_dimensions(&job.png)?;
     ensure!(
-        dimensions == (2 * job.size[0], 2 * job.size[1]),
+        dimensions == (2 * size[0], 2 * size[1]),
         "drawing PNG is {}×{}, expected {}×{}",
         dimensions.0,
         dimensions.1,
-        2 * job.size[0],
-        2 * job.size[1]
+        2 * size[0],
+        2 * size[1]
     );
     Ok(frame)
 }
@@ -324,7 +343,7 @@ pub fn run(root: &Path, args: &[String]) -> Result<i32> {
     let selected: Vec<_> = steps
         .iter()
         .filter(|step| {
-            options.only.is_match(&step.id)
+            (options.only.is_match(&step.id) || options.only.is_match(step.reference_stem()))
                 && options.themes.iter().any(|theme| step.runs_in(theme, true))
         })
         .collect();
@@ -346,7 +365,7 @@ pub fn run(root: &Path, args: &[String]) -> Result<i32> {
             && options.themes.contains(&theme)
             && !steps
                 .iter()
-                .any(|step| step.id == stem && step.reference.is_some())
+                .any(|step| step.reference_stem() == stem && step.reference.is_some())
         {
             unregistered.push(Page {
                 id: stem.into(),
@@ -390,6 +409,18 @@ pub fn run(root: &Path, args: &[String]) -> Result<i32> {
             .reference
             .expect("a matched step has a drawing state");
         page.not_comparable.extend(reference.gaps.iter().cloned());
+        page.notes.extend(reference.omissions.iter().map(|omission| {
+            format!("Omitted transient state · {}", omission.reason)
+        }));
+        page.notes.extend(record.notes.iter().map(|note| {
+            format!(
+                "Example {} · {}",
+                note["stage"].as_str().unwrap_or("setup"),
+                note["message"]
+                    .as_str()
+                    .unwrap_or("An optional example edit was unavailable")
+            )
+        }));
         page.not_comparable
             .extend(record.errors.iter().map(|error| {
                 let phase = error["phase"].as_str().unwrap_or("Studio");
@@ -407,7 +438,10 @@ pub fn run(root: &Path, args: &[String]) -> Result<i32> {
         if page.not_comparable.is_empty() {
             if let Some(reference) = references.get(&(record.id, record.theme)) {
                 let job = &jobs[reference.job];
-                page.notes.push(format!("Source: {}.html", record.id));
+                page.notes.push(format!(
+                    "Source: {}",
+                    job.drawing.file_name().unwrap().to_string_lossy()
+                ));
                 match read_drawing(job) {
                     Ok(drawn) => {
                         let captured = record
@@ -422,11 +456,20 @@ pub fn run(root: &Path, args: &[String]) -> Result<i32> {
                                     "state".into(),
                                     record.capture_state.take().unwrap_or(Value::Null),
                                 );
-                                let built = read_frame(value.clone(), record.size)?;
-                                Ok((built, value))
+                                let region = job
+                                    .crop
+                                    .and_then(|crop| crop.studio_window.as_deref())
+                                    .map(|anchor| {
+                                        crop::window(&record.windows, anchor, record.size)
+                                    })
+                                    .transpose()?;
+                                let size = region
+                                    .map_or(record.size, |region| crop::scope(&mut value, region));
+                                let built = read_frame(value.clone(), size)?;
+                                Ok((built, value, region))
                             });
                         match captured {
-                            Ok((built, raw)) => {
+                            Ok((built, raw, region)) => {
                                 page.not_comparable
                                     .extend(state::mismatches(&drawn, &built));
                                 page.not_comparable.extend(state::replay_mismatches(
@@ -439,9 +482,30 @@ pub fn run(root: &Path, args: &[String]) -> Result<i32> {
                                         let drawing = Path::new("drawings")
                                             .join(job.png.file_name().unwrap());
                                         let measurement = drawing.with_extension("json");
-                                        move_output(&job.png, &out.join(&drawing))?;
+                                        if job.crop.is_some() {
+                                            page.size = std::array::from_fn(|i| {
+                                                drawn.size[i].max(built.size[i]) as u32
+                                            });
+                                            crop::keep_picture(
+                                                &job.png,
+                                                &out.join(&drawing),
+                                                None,
+                                                page.size,
+                                            )?;
+                                            crop::keep_picture(
+                                                &staging.path().join(shot),
+                                                &out.join(shot),
+                                                region,
+                                                page.size,
+                                            )?;
+                                        } else {
+                                            move_output(&job.png, &out.join(&drawing))?;
+                                            move_output(
+                                                &staging.path().join(shot),
+                                                &out.join(shot),
+                                            )?;
+                                        }
                                         move_output(&job.measure, &out.join(measurement))?;
-                                        move_output(&staging.path().join(shot), &out.join(shot))?;
                                         let measurements = out.join("measurements");
                                         fs::create_dir_all(&measurements)?;
                                         let name = format!("{}-{}.json", record.id, record.theme);

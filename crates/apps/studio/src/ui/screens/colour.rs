@@ -6,7 +6,8 @@ use crate::app::App;
 use crate::app::shell::Page;
 use crate::ui::kit::colour::docked;
 use crate::ui::kit::icon::Icon;
-use crate::ui::kit::pane::inset;
+use crate::ui::kit::layout::{Area, Pad};
+use crate::ui::kit::tokens::{size, space};
 use crate::ui::shell::{Cx, Pane, Place, SharedPane};
 
 #[derive(Default)]
@@ -14,7 +15,7 @@ pub(super) struct Colour;
 
 impl SharedPane for Colour {
     fn pane(&self) -> Pane {
-        Pane::new("colour-picker", "Colour picker", Icon::Colour, Place::Below).size(430.0).floats()
+        Pane::new("colour-picker", "Colour picker", Icon::Colour, Place::Below).size(size::FORM_W).floats()
     }
 
     fn beside(&self, _: &App, _: Page) -> bool {
@@ -40,6 +41,8 @@ impl SharedPane for Colour {
     }
 
     fn draw(&mut self, cx: &mut Cx<'_, '_>) {
-        inset(cx.ui, cx.room[0], |wide| docked::show(cx.ui, wide));
+        Area::here(cx.ui, cx.room).scroll(cx.ui, "##docked-colour", |body| {
+            body.inset(Pad::all(space::EDGE), |picker| picker.put(|wide| docked::show(cx.ui, wide)));
+        });
     }
 }

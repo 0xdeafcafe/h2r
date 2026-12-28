@@ -78,8 +78,8 @@ impl PackagePicture {
             let png = ::workspace::decode_png(&bytes).ok()?;
             let size = [u32::from(png.width), u32::from(png.height)];
             let image = image::RgbaImage::from_raw(size[0], size[1], png.rgba)?;
-            // Card::row uses the grid's square icon slot. Keep enough
-            // detail for the larger picture shown on hover.
+            // The shelf and tooltip share a square thumbnail that holds
+            // the whole image, including images wider or taller than it.
             let [width, height] = [(2.0 * SMALL_PICTURE[0]) as u32; 2];
             let fitted = image::DynamicImage::ImageRgba8(image).thumbnail(width, height).into_rgba8();
             let mut backing = image::RgbaImage::new(width, height);

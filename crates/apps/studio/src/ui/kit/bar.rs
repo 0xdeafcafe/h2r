@@ -10,7 +10,7 @@ use super::button::{self, Button, Tool, fly_out};
 use super::icon::{self, Icon};
 use super::tips::Tip;
 use super::tokens::{self as t, size, space};
-use super::touch::{Room, Touch, end_at, fill, follows, glass as glass_fill, label, line, mid, parts, text, tight, touch, within};
+use super::touch::{Room, Touch, end_at, fill, follows, glass as glass_fill, label, mid, parts, text, tight, touch, within};
 use crate::theme;
 
 const RULE: [f32; 4] = t::TOOL_LINE;
@@ -224,14 +224,23 @@ thread_local! {
     static TOOL_GAP: Cell<f32> = const { Cell::new(NEXT) };
 }
 
+/// Document tools use a four-point gap. Window tools use two, pane tools zero.
+pub(crate) fn document_tools(draw: impl FnOnce()) {
+    tool_spacing(space::icon(), draw);
+}
+
 fn pane_spacing(draw: impl FnOnce()) {
+    tool_spacing(0.0, draw);
+}
+
+fn tool_spacing(gap: f32, draw: impl FnOnce()) {
     struct Restore(f32);
     impl Drop for Restore {
         fn drop(&mut self) {
             TOOL_GAP.set(self.0);
         }
     }
-    let _restore = Restore(TOOL_GAP.replace(0.0));
+    let _restore = Restore(TOOL_GAP.replace(gap));
     draw();
 }
 
@@ -378,36 +387,7 @@ pub(crate) fn status(ui: &Ui, mode: Mode, width: f32, hint: &str, right: &[Statu
 /// It is a button: the typing happens in the pane, and it is lit while that
 /// is `open`.
 pub(crate) fn find(ui: &Ui, id: &str, hint: &str, tip: &Tip<'_>, width: f32, open: bool) -> Touch {
-    const HEIGHT: f32 = 22.0;
-    const GLASS: f32 = 14.0;
-    const CAP_H: f32 = 16.0;
-    let [x, y] = ui.cursor_screen_pos();
-    ui.set_cursor_screen_pos([x, mid(y, size::SEARCH, HEIGHT)]);
-    let on = touch(ui, &label(hint, id), [width, HEIGHT], tip);
-    let dl = theme::paint();
-    let focused = open || on.focused;
-    fill(&dl, on.min, on.max, if on.hovered || on.held { t::FIELD_HOVER } else { t::FIELD });
-    line(&dl, on.min, on.max, if focused { t::LINK } else { t::LINE });
-    let glass = on.max[0] - 1.0 - space::icon() - GLASS;
-    icon::draw_on(ui, &dl, Icon::Search, [glass, mid(on.min[1], HEIGHT, GLASS)], GLASS, 1.0);
-    let chord = tip.key.chord();
-    let mut end = glass - space::icon();
-    if !chord.is_empty() && width > 140.0 {
-        let _small = crate::ui::kit::words::push_caption(ui);
-        let inset = 1.0 + space::icon();
-        let w = (ui.calc_text_size(&chord)[0] + 2.0 * inset).ceil();
-        let top = mid(on.min[1], HEIGHT, CAP_H);
-        let a = [end - w, top];
-        let b = [end, top + CAP_H];
-        fill(&dl, a, b, t::POPUP);
-        line(&dl, a, b, t::BUTTON_LINE);
-        text(ui, &dl, a[0] + inset, top, CAP_H, w - 2.0 * inset, t::LABEL, &chord);
-        end = a[0] - space::icon();
-    }
-    let left = on.min[0] + 1.0 + space::edge();
-    text(ui, &dl, left, on.min[1], HEIGHT, end - left, if focused { t::TEXT } else { t::DIM }, hint);
-    super::touch::finish(ui, &dl, on.min, on.max, false, false);
-    on
+    super::field::search_button(ui, id, hint, tip, width, open)
 }
 
 /// A panel that floats over the 3D view, `size` big at the cursor: seen
@@ -600,14 +580,15 @@ pub(crate) const NEXT: f32 = 2.0;
 pub(crate) fn facts(ui: &Ui, at: [f32; 2], room: f32, name: &str, facts: &str) {
     let inset = 2.0 * space::WORD;
     let name_w = ui.calc_text_size(name)[0].min((room - inset).max(0.0)).ceil();
-    let facts_w = if facts.is_empty() { 0.0 } else { ui.calc_text_size(facts)[0].ceil() + space::WORD };
+    const GAP: f32 = 12.0;
+    let facts_w = if facts.is_empty() { 0.0 } else { ui.calc_text_size(facts)[0].ceil() + GAP };
     let w = (name_w + facts_w + inset).min(room);
     let [x, y] = [at[0], at[1] - size::TOOL];
     ui.set_cursor_screen_pos([x, y]);
     glass(ui, [w, size::TOOL]);
     let dl = theme::paint();
     text(ui, &dl, x + space::WORD, y, size::TOOL, name_w + 1.0, t::TEXT, name);
-    let after = x + space::WORD + name_w + space::WORD;
+    let after = x + space::WORD + name_w + GAP;
     text(ui, &dl, after, y, size::TOOL, x + w - space::WORD - after + 1.0, t::LABEL, facts);
 }
 
@@ -625,6 +606,11 @@ mod tests {
         pane_spacing(|| {
             assert_eq!(TOOL_GAP.get(), 0.0);
             assert_eq!(whole(&ends, room, TOOL_GAP.get() + size::TOOL), Some(24.0));
+        });
+        document_tools(|| {
+            assert_eq!(TOOL_GAP.get(), 4.0);
+            pane_spacing(|| assert_eq!(TOOL_GAP.get(), 0.0));
+            assert_eq!(TOOL_GAP.get(), 4.0);
         });
         assert_eq!(TOOL_GAP.get(), 2.0);
     }

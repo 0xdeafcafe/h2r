@@ -14,7 +14,7 @@ use crate::ui::shell::{Cell, Cx};
 
 pub(super) const ID: &str = "world-at";
 const LIST: &str = "##world-go";
-const FIELD: f32 = 220.0;
+const FIELD: f32 = size::SCREEN_STRIP[1] - space::ICON;
 
 /// The three numbers of a place, however they are set apart: `1 2 3`,
 /// `1.5, -2, 3`, or the status bar's own `X 1.50   Y -2.00   Z 3.00`.
@@ -69,7 +69,7 @@ impl Go {
             return;
         }
         let [w, h] = ui.io().display_size();
-        popup_anchor::next_over_right([w - space::ICON, h - size::STATUS - 2.0]);
+        popup_anchor::next_over_right([w - space::ICON, h - size::STATUS - size::TAB_LINE]);
         let Some(_list) = menu::here(ui, LIST) else { return };
         if let Some(at) = self.body(ui) {
             cx.app.go_to_place(at);

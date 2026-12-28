@@ -82,6 +82,8 @@ fn ui_screens_keeps_its_pictures_and_its_properties_in_their_panes() {
         app.dispatch(Action::UiPick(Pick::Native { screen: screen.into(), state: states[0].clone() }));
         checked(&mut h, &mut app, "ui-screens", &["screen-menus", "pane-menus"], |h| {
             assert!(h.scene.find("win:screen-menus").is_ok());
+            assert!(h.scene.items.iter().any(|item| item.label.contains("###menus-plate-")),
+                "the nearby screens still have a target");
         });
     }
     drop(turn);

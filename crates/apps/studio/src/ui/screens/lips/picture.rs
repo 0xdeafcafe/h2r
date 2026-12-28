@@ -15,42 +15,43 @@ use crate::app::lips::{HZ, Showing};
 use crate::theme;
 use crate::ui::kit::feedback::Level;
 use crate::ui::kit::icon::Icon;
+use crate::ui::kit::layout::{Area, Len, Pad, Stick};
 use crate::ui::kit::stage::Stage;
 use crate::ui::kit::tips::Tip;
 use crate::ui::kit::tokens::{self as t, size, space};
-use crate::ui::kit::touch::{end_at, text};
+use crate::ui::kit::touch::text;
 use crate::ui::kit::{bar, feedback};
 use crate::ui::shell::Cx;
 
 /// Where the face is seen from, and how far round that is.
 pub(super) const SEEN: [(&str, f32); 4] = [("Front", 0.0), ("Between", FRAC_PI_2 * 0.5), ("His left", FRAC_PI_2), ("His right", -FRAC_PI_2)];
 
-/// The most of the picture's width the sentence takes.
-const WIDEST: f32 = 0.8;
-
 pub(super) fn draw(cx: &mut Cx<'_, '_>, s: &Showing) {
     let ui = cx.ui;
-    let [x, y] = ui.cursor_screen_pos();
-    let room = cx.room;
-    let note = match cx.app.lips_speaker() {
-        Some((actor, _)) => face(cx, s, actor),
-        None => {
-            nobody(cx);
-            None
+    let stage = Area::here(ui, cx.room);
+    stage.draw(ui, |area| {
+        let note = match cx.app.lips_speaker() {
+            Some((actor, _)) => face(cx, s, actor),
+            None => {
+                nobody(cx);
+                None
+            }
+        };
+        let content = area.pad(Pad::all(space::WORD));
+        if let Some(note) = note {
+            let (top, _) = content.corners();
+            on_glass(ui, "lips-note", top, Some(Level::Warning), &[(note, t::TEXT)]);
         }
-    };
-    if let Some(note) = note {
-        on_glass(ui, "lips-note", [x + space::WORD, y + space::WORD], Some(Level::Warning), &[(note, t::TEXT)]);
-    }
-    let foot = y + room[1] - space::WORD - size::TOOL;
-    if cx.app.lips.said_shown {
-        let (time, open) = (format!("{:.2} s", cx.app.lips.head), opened(cx.app, s));
-        on_glass(ui, "lips-open", [x + space::WORD, foot], None, &[(time.as_str(), t::TEXT), (open.as_str(), t::LABEL)]);
-    }
-    if cx.app.lips.words_shown {
-        caption(ui, cx.app, s, [x + room[0] * 0.5, foot - space::WORD], room[0] * WIDEST);
-    }
-    end_at(ui, [x, y + room[1]]);
+        if cx.app.lips.said_shown {
+            let (time, open) = (format!("{:.2} s", cx.app.lips.head), opened(cx.app, s));
+            let (foot, _) = content.stick(Stick::BottomLeft, [content.width(), size::TOOL]).corners();
+            on_glass(ui, "lips-open", foot, None, &[(time.as_str(), t::TEXT), (open.as_str(), t::LABEL)]);
+        }
+        if cx.app.lips.words_shown {
+            let captions = content.pad(Pad { bottom: size::TOOL + space::WORD, ..Pad::default() });
+            caption(ui, cx.app, s, captions);
+        }
+    });
 }
 
 /// The face at the playhead. What is to be said of it.
@@ -124,9 +125,8 @@ fn laid(widths: &[f32], gap: f32, room: f32) -> Vec<Range<usize>> {
     out
 }
 
-/// The sentence at the playhead, the word that is said in gold. `at` is the
-/// middle of its foot.
-fn caption(ui: &Ui, app: &App, s: &Showing, at: [f32; 2], room: f32) {
+/// The sentence at the playhead, the word that is said in gold.
+fn caption(ui: &Ui, app: &App, s: &Showing, area: Area) {
     let words = &s.sheet.words;
     let (round, now) = sentence(words, f64::from(app.lips.head * HZ));
     let first = round.start;
@@ -136,22 +136,25 @@ fn caption(ui: &Ui, app: &App, s: &Showing, at: [f32; 2], room: f32) {
     }
     let widths: Vec<f32> = shown.iter().map(|w| ui.calc_text_size(w)[0]).collect();
     let gap = ui.calc_text_size(" ")[0];
-    let lines = laid(&widths, gap, room.max(1.0));
+    let caption_width = [Len::Part { share: 0.8, least: 1.0, most: area.width() }];
+    let room = area.columns(&caption_width, 0.0)[0].width();
+    let lines = laid(&widths, gap, room);
     let long = |line: &Range<usize>| widths[line.clone()].iter().sum::<f32>() + gap * (line.len() - 1) as f32;
     let wide = lines.iter().map(long).fold(0.0, f32::max).ceil() + 2.0 * space::EDGE;
     let tall = lines.len() as f32 * size::ROW + 2.0 * space::ICON;
-    let (left, top) = ((at[0] - wide * 0.5).round(), (at[1] - tall).round());
-    ui.set_cursor_screen_pos([left, top]);
-    bar::glass(ui, [wide, tall]);
-    let dl = theme::paint();
-    for (n, line) in lines.iter().enumerate() {
-        let mut x = at[0] - long(line) * 0.5;
-        for i in line.clone() {
-            let ink = if now == Some(first + i) { t::GOLD } else { t::TEXT };
-            text(ui, &dl, x, top + space::ICON + n as f32 * size::ROW, size::ROW, widths[i] + 1.0, ink, shown[i]);
-            x += widths[i] + gap;
+    area.stick(Stick::Bottom, [wide, tall]).draw(ui, |caption| {
+        let ([left, top], _) = caption.corners();
+        bar::glass(ui, caption.size());
+        let dl = theme::paint();
+        for (n, line) in lines.iter().enumerate() {
+            let mut x = left + (caption.width() - long(line)) * 0.5;
+            for i in line.clone() {
+                let ink = if now == Some(first + i) { t::GOLD } else { t::TEXT };
+                text(ui, &dl, x, top + space::ICON + n as f32 * size::ROW, size::ROW, widths[i] + 1.0, ink, shown[i]);
+                x += widths[i] + gap;
+            }
         }
-    }
+    });
 }
 
 #[cfg(test)]

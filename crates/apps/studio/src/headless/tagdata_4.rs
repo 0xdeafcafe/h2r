@@ -262,13 +262,15 @@ fn a_clicked_row_wears_no_outline_until_a_key_moves_the_cursor() -> Result<()> {
     h.screenshot(&mut app, 2, &file("on-after-key"))?;
     row(&h, base + 4, true);
 
-    // A click takes the outline off; its row is the cursor's again.
-    h.step(&mut app, &Step::Click("###speed-name".into(), Button::Left))?;
-    assert!(h.studio.tags.panel.cursor_on(base));
-    assert!(!h.studio.tags.panel.cursor_by_keys(), "a click hides the outline");
+    // A click takes the outline off. Use a different row so the two
+    // consecutive clicks do not start an edit by double-clicking Speed.
+    h.step(&mut app, &Step::Click("###mode-name".into(), Button::Left))?;
+    row(&h, base + 6, false);
+    assert!(!h.studio.tags.panel.editing_row());
 
     // Escape clears the cursor, and the line holds the row keys again.
-    h.step(&mut app, &Step::Key(Key::DownArrow, 1))?;
+    h.step(&mut app, &Step::Key(Key::UpArrow, 1))?;
+    row(&h, base + 4, true);
     h.step(&mut app, &Step::Key(Key::Escape, 1))?;
     assert_eq!(h.studio.tags.panel.cursor_at(), "None", "Escape clears the cursor");
     assert!(h.studio.tags.panel.help_line.contains("every key"), "{}", h.studio.tags.panel.help_line);

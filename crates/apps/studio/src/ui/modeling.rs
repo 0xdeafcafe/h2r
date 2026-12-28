@@ -14,11 +14,12 @@ use crate::ui::kit::feedback::Level;
 use crate::ui::kit::field::{Combo, Number, Shown};
 use crate::ui::kit::form::Property;
 use crate::ui::kit::icon::Icon;
+use crate::ui::kit::layout::{Area, Len, column, solve};
 use crate::ui::kit::menu::MenuRow;
 use crate::ui::kit::plot::{Canvas, Stroke};
 use crate::ui::kit::run::{self, Run, Takes, Went};
 use crate::ui::kit::tips::{Bound, Tip};
-use crate::ui::kit::tokens::space;
+use crate::ui::kit::tokens::{size, space};
 use crate::ui::kit::tools::{self as kit_tools, Mark, ToolItem};
 use crate::ui::kit::{focus, tile, words};
 use crate::ui::shell::Cx;
@@ -172,7 +173,8 @@ impl super::Studio {
         {
             return;
         }
-        panel.transform(ui, cx.app, part, ui.cursor_screen_pos(), cx.room);
+        let picture = Area::here(ui, cx.room);
+        panel.transform(ui, cx.app, part, picture.corners().0, picture.size());
     }
 }
 
@@ -209,12 +211,14 @@ fn part_properties(ui: &Ui, app: &mut App, t: Target, actions: &mut Vec<Action>)
     if !structure_part(t) || crate::viewport::mesh_tool::mesh_target(&app.modeling) != Some(t) {
         return;
     }
-    if t.kind == TargetKind::Cluster && app.modeling.brush.on {
-        words::group_header(ui, "Sculpt brush");
-        sculpt_options(ui, &mut app.modeling.brush);
-    }
-    collision_box(ui, app, t, actions);
-    checks(ui, app, t);
+    column(ui, |properties| {
+        if t.kind == TargetKind::Cluster && app.modeling.brush.on {
+            properties.put(|_| words::group_header(ui, "Sculpt brush"));
+            properties.put(|_| sculpt_options(ui, &mut app.modeling.brush));
+        }
+        properties.put(|_| collision_box(ui, app, t, actions));
+        properties.put(|_| checks(ui, app, t));
+    });
 }
 
 /// The desktop caller supplies the paired game's receipt. Its full line and
@@ -425,8 +429,12 @@ fn sculpt_falloff(ui: &Ui, falloff: &mut Falloff) {
     let selected = Falloff::ALL.iter().position(|f| *f == *falloff);
     Property { id, tip, fixed: true, ..Default::default() }.show(ui, |width, _| {
         let gap = space::edge();
-        let cols = if width >= 4.0 * 48.0 + 3.0 * gap { 4.0 } else { 2.0 };
-        let size = [((width - (cols - 1.0) * gap) / cols).max(1.0), 28.0];
+        let minimum = size::DIALOG_FOOT;
+        let four = [Len::at_least(minimum); 4];
+        let cols = if solve(&four, width, gap).iter().all(|&(_, w)| w >= minimum) { 4 } else { 2 };
+        let widths = solve(&[Len::REST; 4][..cols], width, gap);
+        let tile_width = widths.into_iter().map(|(_, width)| width).fold(f32::INFINITY, f32::min).max(1.0);
+        let size = [tile_width, size::PANE_TOOLS];
         let picked = tile::thumbnail_grid(ui, &tiles, selected, size, |dl, i, a, b| {
             let size = [b[0] - a[0], b[1] - a[1]];
             Canvas { origin: a, size }.ground(dl, theme::WELL);

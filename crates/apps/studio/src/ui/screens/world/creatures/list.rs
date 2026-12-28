@@ -15,8 +15,8 @@ use crate::ui::kit::menu::MenuRow;
 use crate::ui::kit::rename::Draft;
 use crate::ui::kit::row::Row;
 use crate::ui::kit::tips::{Bound, Tip};
-use crate::ui::kit::tokens::{size, space};
-use crate::ui::kit::touch::{end_at, mid, scroll};
+use crate::ui::kit::tokens::size;
+use crate::ui::kit::layout::{Area, Dock};
 use crate::ui::kit::{bar, feedback, find, menu};
 use crate::ui::shell::Cx;
 
@@ -28,32 +28,31 @@ fn note(flock: &Flock) -> String {
 
 pub(super) fn show(cx: &mut Cx<'_, '_>, typed: &mut String, naming: &mut Option<Draft<(usize, String)>>) {
     let ui = cx.ui;
-    let [w, h] = cx.room;
+    let mut pane = Dock::new(ui, Area::here(ui, cx.room));
     let picked = cx.app.desk().creature_selected();
     let mut acts = Vec::new();
-    let [x, y] = ui.cursor_screen_pos();
-    ui.set_cursor_screen_pos([x + space::ICON, mid(y, size::PANE_TOOLS, size::TOOL)]);
-    let none = picked.is_none().then_some("Pick a flock first");
-    let copy = Tool::new("flocks-copy", Icon::Duplicate, "Duplicate", "Puts one like it beside it, with an area of its own").off(none);
-    if copy.show(ui) && let Some(pick) = picked {
-        acts.push(Do::Copy(pick.flock()));
-    }
-    bar::next(ui);
-    let go = Tool::new("flocks-go", Icon::Fit, "Go to it", "Brings the camera to what is picked").key(Bound::Own("F")).off(none);
-    if go.show(ui) && let Some(pick) = picked {
-        acts.push(Do::Frame(pick));
-    }
-    bar::next(ui);
-    let delete = Tool::new("flocks-delete", Icon::Delete, "Delete", "Takes what is picked out").key(Bound::Own("Delete")).off(none);
-    if delete.show(ui) && let Some(pick) = picked {
-        acts.push(Do::Remove(pick));
-    }
-    let from = x + w - space::ICON - SEARCH_W;
-    if ui.item_rect_max()[0] + space::WORD < from {
-        ui.set_cursor_screen_pos([from, mid(y, size::PANE_TOOLS, size::SEARCH)]);
-        field::search(ui, "flocks-find", Tip::new("Search flocks", "Finds a flock by its name or what it is of"), "Search", typed, SEARCH_W);
-    }
-    end_at(ui, [x, y + size::PANE_TOOLS]);
+    pane.top(size::PANE_TOOLS, |bar| bar::pane_bar(ui, "creatures-tools", bar.width(), SEARCH_W, |end, _| match end {
+        bar::End::Left => {
+            let none = picked.is_none().then_some("Pick a flock first");
+            let copy = Tool::new("flocks-copy", Icon::Duplicate, "Duplicate", "Puts one like it beside it, with an area of its own").off(none);
+            if copy.show(ui) && let Some(pick) = picked {
+                acts.push(Do::Copy(pick.flock()));
+            }
+            bar::next(ui);
+            let go = Tool::new("flocks-go", Icon::Fit, "Go to it", "Brings the camera to what is picked").key(Bound::Own("F")).off(none);
+            if go.show(ui) && let Some(pick) = picked {
+                acts.push(Do::Frame(pick));
+            }
+            bar::next(ui);
+            let delete = Tool::new("flocks-delete", Icon::Delete, "Delete", "Takes what is picked out").key(Bound::Own("Delete")).off(none);
+            if delete.show(ui) && let Some(pick) = picked {
+                acts.push(Do::Remove(pick));
+            }
+        }
+        bar::End::Right => {
+            field::search(ui, "flocks-find", Tip::new("Search flocks", "Finds a flock by its name or what it is of"), "Search", typed, SEARCH_W);
+        }
+    }));
 
     let flocks = cx.app.session.flocks().to_vec();
     let search = typed.trim().to_owned();
@@ -62,16 +61,16 @@ pub(super) fn show(cx: &mut Cx<'_, '_>, typed: &mut String, naming: &mut Option<
         .filter(|(i, flock)| search.is_empty() || find::fits(&format!("{} {}", title(flock, *i), called(&flock.creature)), &search).is_some())
         .map(|(i, _)| i)
         .collect();
-    let room = [w, (h - size::PANE_TOOLS).max(1.0)];
+    let rows = pane.rest();
     if found.is_empty() {
         if here.count() > 0 && !search.is_empty() {
             let action = Some(("Clear search", "Shows all flocks in view"));
-            if feedback::empty(ui, "flocks-none", Icon::Search, "Nothing matches", "Try a flock or creature name.", action, room) {
+            if rows.draw(ui, |area| feedback::empty(ui, "flocks-none", Icon::Search, "Nothing matches", "Try a flock or creature name.", action, area.size())) == Some(true) {
                 typed.clear();
             }
         }
     } else {
-        scroll(ui, "##flocks", room, || {
+        rows.scroll(ui, "##flocks", |col| col.put(|_| {
             for f in found {
                 let (flock, mine) = (&flocks[f], Pick::Flock(f));
                 let on = picked.is_some_and(|p| p.flock() == f);
@@ -116,7 +115,7 @@ pub(super) fn show(cx: &mut Cx<'_, '_>, typed: &mut String, naming: &mut Option<
                     }
                 }
             }
-        });
+        }));
     }
     cx.actions.extend(acts.into_iter().map(Action::Creature));
 }

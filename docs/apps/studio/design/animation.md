@@ -3,7 +3,7 @@
 Status: Partly built. What plays when, one clip on a timeline, and a face for
 a line. [Clip](#clip) is in, as [animation-editor.md](../animation-editor.md)
 has it with its limits, and so is [Lips](#lips), as [lips.md](../lips.md) has
-it with its; the graph is not. Drawn with the marine's
+it with its limits. The graph and table show the routes read from the tag. Drawn with the marine’s
 rifle clips, his grenade throw, Miranda's line and an empty clip.
 Code: `crates/apps/studio/src/ui/screens/clip/`, `crates/apps/studio/src/ui/screens/lips/`, `crates/apps/studio/src/app/lips.rs`, `crates/apps/studio/src/app/anim.rs`, `crates/apps/studio/src/app/anim/player.rs`, `crates/apps/studio/src/app/lipsync.rs`, `crates/apps/studio/src/app/lipsync_face.rs`.
 Switch: none.
@@ -19,48 +19,17 @@ flowchart LR
 
 ## What plays when
 
-```text
- add join | Doing [combat] Holding [rifle] Which [any rifle] | play     Show | [Graph|Table]
-+--------------------------------------------------------------+  +-----------+
-| [patrol: idle]<--19--[ idle ]==13==>[ Move            ]      |  | Preview   |
-| [crouch: idle]<--15--[      ]<--22--[ front <-> back  ]      |  +-----------+
-|                         ^ \          [ left <-> right  ]     |  | the way   |
-| [land_hard]--15---------/  8-->[walk_front]                  |  | between   |
-+--------------------------------------------------------------+  |           |
-| Also plays   throws a grenade  57  whole body  lets go at 35 |  |           |
-+--------------------------------------------------------------+  +-----------+
-```
+The **Clips** pane lists clips by use. **Doing**, **Holding**, and **Which** choose a mode, weapon class, and weapon type from the graph. Use **Graph** to see how states connect, **Table** to compare transitions, and **Clip** to edit the current clip.
 
-The left pane is **Clips**, by use: what he is doing, then what he holds.
-**By name** is the plain list. A weapon that has no clips of its own uses
-**any**, and the tree says so in grey.
-
-| Box | Is |
+| Part | Shows |
 |---|---|
-| A clip | Its name, its frames, a picture of its middle frame |
-| A group | Clips that swap with each other: any way he runs |
-| A line | He can go from one to the other. The number is how many frames it takes; "now" is none |
+| State | Its name and the frame count of its local clip, when available |
+| Connection | A transition between states. A destination in another mode includes the mode name |
+| Table | From, Goes to, Clip and Lasts |
+| Also plays | The overlays of the current selection |
+| Preview and Properties | The selected local clip and the selected transition’s clip name and length |
 
-| Gesture | Does |
-|---|---|
-| Click | Selects a clip or a line. The preview plays it |
-| Double click | Opens the clip |
-| Drag from a clip's edge | A line to where you drop it. ick offers clips that would fit, or a plain blend |
-| Drag a clip from the Library | Adds it, asking when it plays |
-| Drop a clip on a clip | Takes its place |
-| Drag a box | Moves it. Where boxes stand is kept with the package |
-| Right click | Open, replace, take out, use for other weapons, find every use |
-
-**Also plays** lists what sits on top of the rest or takes over for a moment.
-**Table** has everything as rows, which is quicker for filling gaps. **Only
-what is missing** shows what a weapon like this usually has and this one does
-not.
-
-| Size | Points |
-|---|---|
-| A clip's box | 144 by 106 |
-| Dot grid | 16; boxes snap to 8 |
-| Also plays | 204 high |
+Click a state, connection, transition row or overlay to see its local clip. Double-click a state to open its clip for editing. A reference to a parent graph is marked **Inherited clip**. Changes to connections belong in the tag fields.
 
 ## Clip
 
