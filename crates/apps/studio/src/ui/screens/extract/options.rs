@@ -102,7 +102,14 @@ fn folder_field(ui: &Ui, width: f32, output: &mut String, default: &str, full: &
     if TextField::new("extract-out", tip, &hint, width).show_at_end(ui, &mut value, &mut opening) {
         *output = value;
     }
-    *edit = ui.is_item_active().then_some(false);
+    // The keyboard comes in a frame after it is asked for: until the caret
+    // stands at the end the field stays, or it would go before a letter came.
+    *edit = if opening {
+        crate::perf::keep_drawing("focus the extract destination");
+        Some(true)
+    } else {
+        ui.is_item_active().then_some(false)
+    };
 }
 
 fn destination(ui: &Ui, output: &mut String, default: &str, full: &str, edit: &mut Option<bool>, dialogs: bool) -> Option<Does> {
