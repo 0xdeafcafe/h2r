@@ -151,7 +151,7 @@ pub const GATED: &[Gated] = &[
     Gated {
         name: "Devices",
         why: "the browser cannot pair your devices, sign the game or install it",
-        instead: "open Tools > Devices in the desktop app for pairing, signing, setup checks and the running game",
+        instead: "open Tools > Devices in the desktop app for pairing, signing, setup checks, game logs, frame times and memory",
     },
     Gated {
         name: "VR",

@@ -148,6 +148,12 @@ impl Devices {
             return;
         }
         self.adding |= std::mem::take(&mut cx.app.devices.adds);
+        if let Some(id) = cx.app.devices.inspect.take() {
+            self.adding = false;
+            self.details.open = false;
+            self.watch = watch::State::default();
+            self.pick(cx.app, &id);
+        }
         let opened = now != self.seen + 1;
         self.seen = now;
         // Another page asks for a kind: its first device, or its set-up.
@@ -261,6 +267,13 @@ impl Devices {
             self.details.toggle();
         }
         let Some(device) = cx.app.devices.shown().cloned().filter(|_| !self.adding) else { return };
+        if pressed(Key::V) && self.has_readings(cx.app, &device) {
+            let to = !self.performance(cx.app, &device);
+            self.change_view(cx, &device, to);
+        }
+        if pressed(Key::Escape) {
+            self.watch.sample = None;
+        }
         if pressed(Key::P) && cx.app.devices.play_off(&device).is_none() {
             self.play(cx.app, &device);
         }
@@ -291,16 +304,21 @@ impl Screen for Devices {
         let mut panes = vec![
             Pane::new("devices", "Devices", Icon::Device, Place::Left).size(LIST_W),
         ];
+        let performance = app.devices.shown().is_some_and(|d| self.performance(app, d));
         if self.adding || app.devices.adds {
             panes.push(Pane::new("checks", "Checks", Icon::Device, Place::Right).size(GAME_W));
             if app.devices.board.set_up.is_some() {
                 panes.push(Pane::new("setup-log", "Setup history", Icon::Console, Place::Foot));
             }
         } else {
-            panes.push(Pane::new("running", "What is on it", Icon::Play, Place::Right).size(GAME_W));
-            panes.push(Pane::new("crashes", "Crashes", Icon::Warning, Place::Right).size(GAME_W));
+            if performance {
+                panes.push(Pane::new("last", "Last picture", Icon::Play, Place::Right).size(GAME_W));
+                panes.push(Pane::new("memory", "Memory", Icon::Device, Place::Below).size(GAME_W));
+            }
+            panes.push(Pane::new("running", "What is on it", Icon::Play, if performance { Place::Below } else { Place::Right }).size(GAME_W));
+            panes.push(Pane::new("crashes", "Crashes", Icon::Warning, if performance { Place::Below } else { Place::Right }).size(GAME_W));
         }
-        if !self.adding && !app.devices.adds && app.devices.shown().is_some_and(|d| app.devices.board.live(&d.id).is_some()) {
+        if !self.adding && !app.devices.adds && app.devices.shown().is_some_and(|d| self.watching(app, d) || performance || app.devices.board.live(&d.id).is_some()) {
             panes.push(Pane::new("game-log", "Game log", Icon::Console, Place::Foot));
         }
         if app.device_build.state != State::Idle {
@@ -316,7 +334,7 @@ impl Screen for Devices {
             Place::Foot if self.adding => Some("setup-log"),
             Place::Right => Some("running"),
             Place::Foot => Some("game-log"),
-            Place::Below => None,
+            Place::Below => Some("memory"),
         }
     }
 
@@ -335,6 +353,8 @@ impl Screen for Devices {
         self.keys(cx);
         match id {
             "devices" => self.list_pane(cx),
+            "last" => self.last_picture(cx),
+            "memory" => scroll(cx.ui, "##device-memory-panel", cx.room, || self.memory_panel(cx)),
             "checks" => scroll(cx.ui, "##setup-checks", cx.room, || self.checks(cx)),
             "setup-log" => self.setup_log(cx),
             "running" => scroll(cx.ui, "##device-contents", cx.room, || self.contents(cx)),
@@ -351,6 +371,13 @@ impl Screen for Devices {
     fn tools(&mut self, cx: &mut Cx<'_, '_>) {
         self.turn(cx);
         let ui = cx.ui;
+        if let Some(device) = cx.app.devices.shown().cloned().filter(|d| !self.adding && self.has_readings(cx.app, d)) {
+            let switch = [("Game", "Shows the game picture (V)"), ("Performance", "Compares frame times with memory use (V)")];
+            if let Some(view) = crate::ui::kit::tabs::switch(ui, "device-view", &switch, usize::from(self.performance(cx.app, &device))) {
+                self.change_view(cx, &device, view == 1);
+            }
+            bar::gap(ui);
+        }
         let does = "Shows how a phone, an Apple TV, a Quest or an Xbox is set up, step by step";
         if Tool::new("device-add", Icon::Add, "Add a device", does).key(Bound::Own("A")).on(self.adding).show(ui) {
             self.adding = !self.adding;
@@ -381,6 +408,7 @@ impl Screen for Devices {
         let room = cx.room;
         match shown {
             _ if self.adding => scroll(cx.ui, "##device-setup", room, || self.setup_page(cx)),
+            Some(device) if self.performance(cx.app, &device) => self.performance_page(cx, &device),
             Some(device) if self.watching(cx.app, &device) => self.watch_pane(cx),
             Some(device) => scroll(cx.ui, "##device-front", room, || self.front(cx, &device)),
             None => self.nothing(cx),
@@ -391,6 +419,7 @@ impl Screen for Devices {
         let hub = &app.devices;
         let hint = match hub.shown() {
             _ if self.adding => "Each step ticks itself off when it is seen to be done".to_owned(),
+            Some(d) if self.performance(app, d) => "Choose a second to see its log lines. Esc follows the latest reading. V returns to Game.".into(),
             Some(d) if hub.under_way(&d.id).is_some() => "It goes on when you leave the page. S stops it".to_owned(),
             Some(d) if hub.board.live(&d.id).is_some() => format!("P plays what is open on {} again, S stops it", d.name),
             Some(d) if hub.play_off(d).is_none() => format!("P plays on {}", d.name),

@@ -72,6 +72,7 @@ struct Inner {
 
 enum News {
     Found(Found),
+    Forgotten(String),
     Crashes(String, Vec<Crash>),
     Store(String, Store),
     /// A copy of these ended.
@@ -391,6 +392,7 @@ impl Machine {
             .map(|at| self.live.remove(at).0.way());
         let forgot = self.inner.memory.forget(device);
         forgot.map_err(|e| format!("It is not kept: {e}"))?;
+        let _ = self.to.send(News::Forgotten(device.to_owned()));
         let mut found = (*self.found).clone();
         found.devices.retain(|d| d.id != device);
         self.found = Arc::new(found);
@@ -542,6 +544,10 @@ impl Machine {
 
     fn take(&mut self, news: News, board: &mut Board) {
         match news {
+            News::Forgotten(id) => {
+                board.ended.retain(|l| l.device != id);
+                board.timings.remove(&id);
+            }
             News::Found(found) => {
                 self.looks = false;
                 board.looked = true;
@@ -621,6 +627,7 @@ impl Machine {
                     }
                     self.live.retain(|(f, _)| f.device != id);
                     board.live.retain(|l| l.device != id);
+                    board.ended.retain(|l| l.device != id);
                     let relay =
                         relay::Relay::open_in(&self.inner.config.agents, &id, reached.way.clone())
                             .inspect_err(|e| eprintln!("devices: no socket here for the game: {e}"))
@@ -694,8 +701,12 @@ impl Machine {
     fn follow(&mut self, board: &mut Board) {
         let going = |id: &str| self.runs.iter().any(|g| g.order.device.id == id);
         let mut gone = Vec::new();
-        self.live.retain(|(f, _)| match f.gone() {
+        self.live.retain_mut(|(f, _)| match f.gone() {
             Some(asked) => {
+                // Include any lines and measurements queued just before exit.
+                if let Some(live) = board.live.iter_mut().find(|l| l.device == f.device) {
+                    f.fill(live);
+                }
                 gone.push((f.device.clone(), asked || going(&f.device)));
                 false
             }
@@ -703,7 +714,7 @@ impl Machine {
         });
         for (id, asked) in gone {
             let plays = board.live(&id).map(|l| l.plays.clone());
-            board.live.retain(|l| l.device != id);
+            board.finish_live(&id);
             let Some(device) = self.found.devices.iter().find(|d| d.id == id).cloned() else {
                 continue;
             };

@@ -31,6 +31,11 @@ starts nothing on a device, and leaving it stops nothing.
 | A | Adds a device, and goes back |
 | D | Opens and shuts Details |
 | R | Looks for devices again |
+| V | Switches between Game and Performance |
+| Left, Right, Home, End | Picks a second on the focused chart |
+| Esc | Follows the latest readings |
+| Shift F10 | Opens actions for the current row |
+| Cmd C | Copies selected lines or the open crash report |
 
 Tab and the arrows, or a controller, reach every control
 ([component kit](../component-kit.md#keyboard)).
@@ -114,6 +119,15 @@ here shows there, and has the run while it is under way.
 | Pause, one step, stop, **Open in the debugger** | Off, with why |
 | Frame times and memory of the last two minutes | Two lines of words in a low window |
 | Its log, by level and by the words that are in it | |
+
+**Performance** aligns the last two minutes of samples with the game log.
+The time is elapsed run time. A gap means no reading. Frame duration is
+an average derived from the reported frame rate. The lines show the 60
+and 30 fps display budgets. Choose a bar or drag along either graph to
+highlight lines from that second. A device must report a memory limit
+before Studio can show how much room is left. When the game ends, the
+last picture, readings and log remain available until restart or forget.
+The old readings have no live controls.
 
 **Crashes** has each time the game ended by itself, in words, with the call
 stack: the game's own functions bright, the system's dim.

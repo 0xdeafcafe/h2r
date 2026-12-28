@@ -16,7 +16,8 @@ use crate::ui::kit::feedback;
 use crate::ui::kit::field;
 use crate::ui::kit::icon::{self, Icon};
 use crate::ui::kit::lines::{self, Pick};
-use crate::ui::kit::plot::{Plot, Point};
+use crate::ui::kit::row::{self, facts};
+use crate::ui::kit::start;
 use crate::ui::kit::tabs;
 use crate::ui::kit::tips::{Bound, Tip};
 use crate::ui::kit::tokens::{self as t, size, space};
@@ -35,6 +36,8 @@ const THIRTY: f32 = 1000.0 / 30.0;
 #[derive(Default)]
 pub(super) struct State {
     find: String,
+    pub(super) sample: Option<u64>,
+    revealed: Option<u64>,
     /// The least serious lines that show.
     level: Level,
     pick: Pick,
@@ -77,6 +80,96 @@ fn memory_words(live: &Live) -> String {
 }
 
 impl Devices {
+    pub(super) fn has_readings(&self, app: &crate::app::App, d: &Device) -> bool {
+        readings(&app.devices.board, &d.id).is_some()
+    }
+
+    pub(super) fn performance(&self, app: &crate::app::App, d: &Device) -> bool {
+        !self.details.open && app.devices.performance.as_deref() == Some(&d.id)
+            && self.has_readings(app, d) && app.devices.under_way(&d.id).is_none()
+    }
+
+    pub(super) fn change_view(&mut self, cx: &mut Cx<'_, '_>, d: &Device, performance: bool) {
+        cx.app.devices.performance = performance.then(|| d.id.clone());
+        self.details.open = false;
+        self.watch.sample = None;
+        self.watch.revealed = None;
+        cx.show_pane(if performance { "memory" } else { "running" });
+    }
+
+    pub(super) fn performance_page(&mut self, cx: &mut Cx<'_, '_>, device: &Device) {
+        let ui = cx.ui;
+        let [w, h] = cx.room;
+        let top = ui.cursor_screen_pos()[1];
+        if let Some(live) = held(&mut cx.app.devices.board, &device.id) {
+            self.acts(cx, device, &live, w);
+            give_back(&mut cx.app.devices.board, live);
+        } else {
+            said(ui, Some(feedback::Level::Warning), "The game ended. These are its last readings.");
+        }
+        let Some(live) = readings(&cx.app.devices.board, &device.id) else { return };
+        if live.samples.is_empty() {
+            said(ui, None, "There are no timed readings from this game yet.");
+            return;
+        }
+        let selected = &mut self.watch.sample;
+        *selected = selected.filter(|id| live.samples.iter().any(|s| s.at_s as u64 == *id));
+        let at = selected.and_then(|id| live.samples.iter().find(|s| s.at_s as u64 == id)).or_else(|| live.samples.last()).unwrap();
+        let ms = at.frame_ms.map_or_else(|| "No frame reading".into(), |v| format!("{v:.1} ms average"));
+        let mb = at.memory_mb.map_or_else(|| "No memory reading".into(), |v| format!("{v:.0} MB"));
+        let height = ((top + h - ui.cursor_screen_pos()[1] - 2.0 * start::SECTION - size::BUTTON - size::ROW - 2.0 * space::EDGE) * 0.5).max(28.0);
+        for memory in [false, true] {
+            let (title, value) = if memory { ("Memory", &mb) } else { ("Frame time", &ms) };
+            start::section_note(ui, title, value, w);
+            if let Some(id) = history(ui, live, memory, [w, height], *selected, true) {
+                *selected = Some(id);
+            }
+        }
+        let first = told::clock(live.samples[0].at_s);
+        let last = told::clock(live.samples.last().unwrap().at_s);
+        let [x, y] = ui.cursor_screen_pos();
+        for (i, label) in [first, told::clock(at.at_s), last].iter().enumerate() {
+            let left = x + space::EDGE + (w - ui.calc_text_size(label)[0] - space::EDGE * 2.0) * i as f32 * 0.5;
+            text(ui, &crate::theme::paint(), left, y, size::ROW, w, t::DIM, label);
+        }
+        end_at(ui, [x, y + size::ROW]);
+        if Button::new("device-follow", "Follow latest", "Returns both charts and the log to the latest readings")
+            .key(Bound::Own("Esc")).off(selected.is_none().then_some("Already following")).show(ui) {
+            *selected = None;
+        }
+    }
+
+    pub(super) fn last_picture(&mut self, cx: &mut Cx<'_, '_>) {
+        let Some(device) = cx.app.devices.shown() else { return };
+        let Some(live) = readings(&cx.app.devices.board, &device.id) else { return };
+        let last = Live { device: live.device.clone(), shot: live.shot.clone(), view: live.view.clone(), ..Live::default() };
+        let [w, h] = cx.room;
+        self.picture(cx, &last, [w, (h - size::ROW).max(1.0)]);
+    }
+
+    pub(super) fn memory_panel(&mut self, cx: &mut Cx<'_, '_>) {
+        let Some(device) = cx.app.devices.shown().cloned() else { return };
+        let Some(live) = readings(&cx.app.devices.board, &device.id) else { return };
+        let ui = cx.ui;
+        let used = self.watch.sample.map_or_else(|| live.samples.last(), |id| live.samples.iter().find(|s| s.at_s as u64 == id)).and_then(|s| s.memory_mb);
+        row::group(ui, &device.name);
+        let amount = |v: Option<f32>| v.map_or_else(|| "Unknown".into(), |m| format!("{m:.0} MB"));
+        let limit = live.memory_most.filter(|v| *v > 0.0);
+        facts::kv(ui, "In use", &amount(used));
+        facts::kv(ui, "Limit", &amount(limit));
+        if let Some((used, max)) = used.zip(limit) {
+            facts::kv(ui, "Room left", &amount(Some((max - used).max(0.0))));
+            feedback::progress(ui, ui.content_region_avail()[0], Some((used / max).clamp(0.0, 1.0)));
+        }
+        row::group(ui, "What to try");
+        if used.zip(limit).is_some_and(|(m, limit)| m >= 0.9 * limit) {
+            said(ui, Some(feedback::Level::Warning), "Close to the memory limit. Try the same level with fewer packages and compare the readings.");
+        } else {
+            said(ui, None, "Compare the same section of the level twice. Check the log at a slow sample for loading or memory warnings.");
+        }
+        self.previous_exits(cx, &device);
+    }
+
     pub(super) fn watch_pane(&mut self, cx: &mut Cx<'_, '_>) {
         let Some(device) = cx.app.devices.shown().cloned() else {
             feedback::empty(cx.ui, "device-watch-none", Icon::Play, "No device yet", "The game on it shows here: picture, log and times", None, cx.room);
@@ -123,9 +216,14 @@ impl Devices {
 
     pub(super) fn log_of_game(&mut self, cx: &mut Cx<'_, '_>) {
         let Some(id) = cx.app.devices.shown().map(|d| d.id.clone()) else { return };
-        let Some(live) = held(&mut cx.app.devices.board, &id) else { return };
-        self.game_log(cx, &live, cx.room);
-        give_back(&mut cx.app.devices.board, live);
+        if let Some(live) = held(&mut cx.app.devices.board, &id) {
+            self.game_log(cx, &live, cx.room);
+            give_back(&mut cx.app.devices.board, live);
+        } else if let Some(at) = cx.app.devices.board.ended.iter().position(|l| l.device == id) {
+            let previous = cx.app.devices.board.ended.remove(at);
+            self.game_log(cx, &previous, cx.room);
+            cx.app.devices.board.ended.insert(at, previous);
+        }
     }
 
     /// Pause, step, stop and the debugger.
@@ -176,7 +274,9 @@ impl Devices {
     /// The game's picture, or why there is none.
     fn picture(&mut self, cx: &mut Cx<'_, '_>, live: &Live, room: [f32; 2]) {
         let ui = cx.ui;
-        cx.app.devices.looked = Some((live.device.clone(), Instant::now()));
+        if cx.app.devices.board.live(&live.device).is_some() {
+            cx.app.devices.looked = Some((live.device.clone(), Instant::now()));
+        }
         let [x, y] = ui.cursor_screen_pos();
         let [w, h] = live.shot.size;
         let whole = w > 0 && h > 0 && live.shot.rgba.len() == (w as usize * h as usize * 4);
@@ -236,10 +336,6 @@ impl Devices {
             foot += size::TOOL + space::ICON;
         }
         end_at(ui, [x, foot]);
-        if take {
-            let whole: Vec<String> = lines.iter().map(|n| told::log_line(&live.log[*n])).collect();
-            copied(ui, &self.watch.pick.of(&whole).unwrap_or(&whole).join("\n"));
-        }
         let room = [width, (y + height - foot).max(1.0)];
         if lines.is_empty() {
             let (words, hint) = if live.log.is_empty() { ("Nothing said yet", "What the game says comes here") } else { ("No line is like that", "Fewer words or a lower level show more") };
@@ -247,11 +343,20 @@ impl Devices {
             return;
         }
         let pick = &mut self.watch.pick;
-        let reveal = pick.navigate(ui, cx.focused, lines.len());
-        lines::list(ui, "##device-game-log", room, lines.len(), true, reveal, |n| {
+        let second = self.watch.sample;
+        let in_second = |n: usize| Some(live.log[lines[n]].at_s.floor() as u64) == second;
+        let jump = second.is_some() && self.watch.revealed != second;
+        let resume = second.is_none() && self.watch.revealed.is_some();
+        self.watch.revealed = second;
+        let reveal = pick.navigate(ui, cx.focused, lines.len()).or_else(|| resume.then_some(lines.len() - 1)).or_else(|| jump.then(|| (0..lines.len()).find(|&n| in_second(n))).flatten());
+        lines::list(ui, "##device-game-log", room, lines.len(), second.is_none(), reveal, |n| {
             let line = &live.log[lines[n]];
-            lines::line(ui, "device-game-line", n, pick, &told::clock(line.at_s), &format!("{}: {}", line.from, line.words), ink(line.level), false);
+            take |= lines::copy_row(ui, "device-game-line", n, pick, &told::clock(line.at_s), &format!("{}: {}", line.from, line.words), ink(line.level), in_second(n));
         });
+        if take {
+            let whole: Vec<String> = lines.iter().map(|n| told::log_line(&live.log[*n])).collect();
+            copied(ui, &pick.of(&whole).unwrap_or(&whole).join("\n"));
+        }
     }
 }
 
@@ -279,32 +384,36 @@ fn times(ui: &Ui, live: &Live, width: f32) {
     let room = width * 0.5 - 2.0 * space::EDGE;
     text(ui, &dl, x + space::EDGE, y, size::ROW, room, t::LABEL, &frames_words(live));
     ui.set_cursor_screen_pos([x + space::EDGE, y + size::ROW]);
-    let bars: Vec<Bar> = live.frame_ms.iter().enumerate().map(|(n, ms)| Bar { id: n as u64, value: *ms, marked: false, gap: false }).collect();
-    let rules = [Rule { at: SIXTY, name: "60" }, Rule { at: THIRTY, name: "30" }];
-    let does = "How long a frame took, a bar a second. A line is that many frames a second. The bars can't be picked";
-    let top = live.frame_ms.iter().copied().fold(THIRTY * 1.2, f32::max).min(100.0);
-    Chart { id: "device-frames", name: "Frame times", does, bars: &bars, rules: &rules, top, colour: t::ACCENT, picks: false }.show(ui, [room, CHART], None);
+    history(ui, live, false, [room, CHART], None, false);
     let left = x;
     let x = x + width * 0.5;
     text(ui, &dl, x + space::EDGE, y, size::ROW, room, t::LABEL, &memory_words(live));
     ui.set_cursor_screen_pos([x + space::EDGE, y + size::ROW]);
-    let points: Vec<Point> = live.memory_mb.iter().enumerate().map(|(n, mb)| Point { x: n as f32, y: *mb, within: None, marked: false }).collect();
-    let most = live.memory_mb.iter().copied().fold(0.0, f32::max);
-    let last = points.len().saturating_sub(1);
-    let plot = Plot {
-        id: "device-memory",
-        name: "Memory",
-        does: "What memory the game had, once a second",
-        points: &points,
-        others: &[],
-        level: None,
-        ends: Some([0.0, live.memory_most.unwrap_or(most * 1.2).max(1.0)]),
-        value: &|mb| format!("{mb:.0} MB"),
-        said: &|n| format!("{:.0} MB, {} s ago", points[n].y, last - n),
-        feet: ["Earlier", "Latest"],
-    };
-    plot.show(ui, [room, PLOT], None);
+    history(ui, live, true, [room, PLOT], None, false);
     end_at(ui, [left, y + size::ROW + PLOT + space::ICON]);
+}
+
+fn readings<'a>(board: &'a Board, id: &str) -> Option<&'a Live> {
+    board.live(id).or_else(|| board.ended.iter().find(|l| l.device == id))
+}
+
+fn history(ui: &Ui, live: &Live, memory: bool, size: [f32; 2], selected: Option<u64>, picks: bool) -> Option<u64> {
+    let bars: Vec<Bar> = live.samples.iter().map(|s| {
+        let v = if memory { s.memory_mb } else { s.frame_ms };
+        Bar { id: s.at_s as u64, value: v.unwrap_or(f32::NAN), gap: v.is_none(), marked: !memory && v.is_some_and(|ms| ms > THIRTY) }
+    }).collect();
+    let high = if memory { live.memory_most.unwrap_or(1.0) } else { THIRTY * 1.3 };
+    let top = bars.iter().fold(high, |a, b| a.max(b.value * 1.05));
+    if memory {
+        let chart = Chart { id: "device-memory", name: "Memory", does: "Memory used each second. Gaps mean no reading arrived.",
+            bars: &bars, rules: &[], top, colour: t::OK, picks };
+        chart.trend(ui, size, selected, "MB").picked
+    } else {
+        let rules = [Rule { at: SIXTY, name: "16.7 ms" }, Rule { at: THIRTY, name: "33.3 ms" }];
+        let chart = Chart { id: "device-frames", name: "Frame time", does: "Average per sample. The guides show 60 and 30 frames a second. Gaps mean no reading arrived.",
+            bars: &bars, rules: &rules, top, colour: t::ACCENT, picks };
+        chart.show(ui, size, selected).picked
+    }
 }
 
 #[cfg(test)]

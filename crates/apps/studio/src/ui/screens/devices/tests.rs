@@ -163,6 +163,28 @@ fn details_replaces_the_picture_without_stopping_or_restarting_the_game() {
 }
 
 #[test]
+fn performance_keeps_the_log_and_shows_when_the_game_has_ended() {
+    let board = || Board { live: vec![stand_in::live("tv", stand_in::LIVE)], ..stand_in::board() };
+    state("performance", board, |h, app, asked| {
+        h.step(app, &click("###device-view-1")).unwrap();
+        h.frames(app, 3).unwrap();
+        assert_eq!(app.devices.performance.as_deref(), Some("tv"));
+        assert!(has(h, "##device-frames") && has(h, "##device-memory") && has(h, "##device-log-find"));
+        assert!(has(h, "###device-follow") && has(h, "##device-pause"));
+        let live = app.devices.board.live.remove(0);
+        app.devices.board.ended.push(live);
+        h.frames(app, 3).unwrap();
+        assert!(has(h, "##device-frames") && has(h, "##device-log-find"));
+        assert!(!has(h, "##device-pause") && !has(h, "##device-stop-live"));
+        let count = asked.borrow().len();
+        h.step(app, &click("###device-view-0")).unwrap();
+        h.frames(app, 3).unwrap();
+        assert_eq!(asked.borrow().len(), count);
+        assert!(has(h, "###device-play"));
+    });
+}
+
+#[test]
 fn a_device_that_sends_stills_or_no_picture_says_so() {
     for (name, view) in [("stills", View::Stills { age_s: 4.0 }), ("blind", View::None("An Xbox shows its picture on its own screen only".into()))] {
         let board = || {

@@ -869,7 +869,12 @@ pub const TABLE: &[Shortcut] = &[
     panel(key("K"), X::Devices, "Pause or resume the game on this device"),
     panel(key("."), X::Devices, "Advance the paused game on this device by one tick"),
     typed(panel(key("Enter"), X::Devices, "Use a valid team ID or submit a pairing code")),
-    panel(cmd("C"), X::Devices, "Copy selected log lines or setup history"),
+    panel(cmd("C"), X::Devices, "Copy log lines, setup history or the current crash report"),
+    panel(key("V"), X::Devices, "Switch between Game and Performance"),
+    panel(key("Left"), X::Devices, "Previous sample on the focused chart"),
+    panel(key("Right"), X::Devices, "Next sample on the focused chart"),
+    panel(key("Escape"), X::Devices, "Follow the latest reading"),
+    panel(shift("F10"), X::Devices, "Open the actions for a device, file, log line or crash report"),
     // The Package screen (`ui::screens::package`).
     over(panel(cmd("Enter"), X::Package, "Send the package to a game")),
     over(panel(key("Delete"), X::Package, "Take the item out")),
