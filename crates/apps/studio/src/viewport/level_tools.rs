@@ -347,7 +347,7 @@ impl ViewportView {
     pub(super) fn tool_takes(&mut self, ui: &Ui, stage: &mut dyn Stage, pointer: &Pointer, press: Press, free: bool, size: [f32; 2]) -> bool {
         // The Path tool, except from a tool armed for one click
         // (viewport/path_tool.rs).
-        if !self.tool_armed() && path_tool::input(ui, &mut stage.desk_mut(), pointer, press, free, size) {
+        if !self.tool_armed() && path_tool::input(ui, &mut stage.desk_mut(), pointer, press, free, size, &mut self.path_trim) {
             return true;
         }
         // A click that places editor text is no tool's.

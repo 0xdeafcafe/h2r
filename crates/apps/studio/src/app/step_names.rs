@@ -257,6 +257,7 @@ impl App {
         } else {
             steps.extend(self.tags_undone(made).map(|(serial, label)| (serial, label.into())));
         }
+        steps.extend(self.path_steps(undo).map(|(serial, label)| (serial, label.into())));
         steps.extend(self.events_steps(undo).map(|(serial, label)| (serial, label.into())));
         steps.extend(self.structures_steps(undo).map(|(serial, label)| (serial, label.into())));
         steps.extend(self.picture_steps(undo).map(|(serial, label)| (serial, label.into())));

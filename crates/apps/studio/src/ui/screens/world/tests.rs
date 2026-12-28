@@ -1050,7 +1050,14 @@ fn a_path_is_placed_changed_and_taken_out_from_its_pane() {
         press(h, app, &format!("{PATH}>###path-place"));
         assert!(app.path_tool.placed().is_empty(), "there is nothing to place yet");
         app.path_tool.push_point([0.0, 0.0, 0.0]);
+        app.desk_mut().path_settle();
         app.path_tool.push_point([6.0, 0.0, 0.0]);
+        app.desk_mut().path_settle();
+        frames(h, app, 3);
+        app.dispatch(Action::Undo);
+        assert_eq!(app.path_tool.doc.recipe.points.len(), 1);
+        app.dispatch(Action::Redo);
+        assert_eq!(app.path_tool.doc.recipe.points.len(), 2);
         app.path_tool.point = Some(0);
         frames(h, app, 3);
         assert!(h.scene.find(&format!("{PATH}>###path-point-split")).is_ok());
@@ -1058,6 +1065,10 @@ fn a_path_is_placed_changed_and_taken_out_from_its_pane() {
         assert_eq!(app.path_tool.placed().len(), 1);
         let placed = weapons(app);
         assert!(placed > before);
+        press(h, app, "tools-world>##path-new");
+        assert!(app.path_tool.id.is_none());
+        press(h, app, "pane-world-level>###path-row-path-1");
+        assert_eq!(app.path_tool.id.as_deref(), Some("path-1"));
         // Upright is one step of Undo, and is written at once.
         press(h, app, &format!("{PATH}>###path-align"));
         press(h, app, "###menu-path-align-1");

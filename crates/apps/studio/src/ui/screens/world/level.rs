@@ -182,6 +182,7 @@ enum Did {
     Take(WorldTool),
     /// Mist in one place by its id, or the one over the whole level.
     Mist(Option<String>),
+    Path(Option<String>, bool),
     Squad(usize),
     Brush(String),
     Label(LabelKind),
@@ -214,6 +215,7 @@ pub(in crate::ui) struct Level {
 impl Default for Level {
     fn default() -> Self {
         let mut open: BTreeSet<String> = [KINDS[0].0, KINDS[2].0, KINDS[3].0].map(|k| k.name().to_owned()).into();
+        open.insert("path-placed".into());
         open.extend(VOLUME_USES.map(|(_, key, _, _)| key.to_owned()));
         Self { open, whole: BTreeSet::new(), seen: None, visible: Vec::new(), anchor: None, cursor: None,
             sweep: None, seen_volume: None, naming: None, named_world: 0, seen_structure: None, to: None, short: false, folds: true }
@@ -758,6 +760,46 @@ impl Tree<'_> {
         }
     }
 
+    fn paths(&mut self, app: &App) {
+        let t = &app.path_tool;
+        let draft = t.unplaced();
+        if t.placed().is_empty() && draft.is_none() && !t.on {
+            return;
+        }
+        let show_new = draft.is_some() && (!self.finding() || outliner::matches(self.find, "Paths", "Unplaced preview", 0));
+        let paths: Vec<_> = t.placed().iter().enumerate()
+            .filter(|(i, p)| !self.finding() || outliner::matches(self.find, "Paths", &p.id, *i))
+            .collect();
+        let group = Group {
+            key: "path-placed", icon: Icon::Path, words: "Paths", does: "Curves and the pieces they repeat",
+            count: t.placed().len() + usize::from(draft.is_some()), found: paths.len() + usize::from(show_new),
+            none: "none", held: 0, shown: None,
+        };
+        let Some((true, _)) = self.group(&group) else { return };
+        let mut row = |id: Option<&str>, words: &str, note: String, missing: bool| {
+            let key = id.map_or_else(|| "path-row-preview".into(), |id| format!("path-row-{id}"));
+            let on = t.on && t.id.as_deref() == id;
+            let tip = if missing { "Editing this path replaces missing pieces" }
+                else if id.is_none() { "Resume this drawing. Place it before saving the level" }
+                else { "Edit this path. Open it to frame the curve" };
+            let hit = Row::new(&key, words).tree(2, None)
+                .icon(if missing { Icon::Warning } else { Icon::Path }).note(&note)
+                .selected(on, self.focused).does(tip).show(self.ui);
+            if hit.opened || hit.clicked && !on {
+                self.did.push(Did::Path(id.map(str::to_owned), hit.opened));
+            }
+        };
+        if show_new && let Some(doc) = draft {
+            row(None, "Unplaced preview", format!("{} points", doc.recipe.points.len()), false);
+        }
+        for (_, path) in paths {
+            let n = path.entries.len();
+            let note = if path.missing > 0 { format!("{} missing", path.missing) }
+                else if n == 1 { "1 piece".into() } else { format!("{n} pieces") };
+            row(Some(&path.id), &path.id, note, path.missing > 0);
+        }
+    }
+
     fn squads(&mut self, app: &App) {
         let ui = self.ui;
         let Some(state) = app.session.encounters() else { return };
@@ -1113,6 +1155,7 @@ impl Level {
         #[cfg(feature = "native")]
         let ground = cx.app.ground_state();
         let find = cx.app.filter.trim().to_owned();
+        cx.app.desk_mut().paths_follow();
         let event_areas = if (self.open.contains("volumes") || !find.is_empty())
             && cx.app.rules.opened
             && cx.app.session.volumes().is_some_and(|volumes| !volumes.triggers.is_empty())
@@ -1164,9 +1207,15 @@ impl Level {
         tree.structures(app, cx.actions);
         #[cfg(feature = "native")]
         tree.textures(app);
+        if app.path_tool.on {
+            tree.paths(app);
+        }
         tree.waters(app);
         for kind in KINDS {
             tree.placements(app, cx.actions, kind);
+        }
+        if !app.path_tool.on {
+            tree.paths(app);
         }
         tree.volumes(app, cx.actions, &event_areas);
         tree.squads(app);
@@ -1335,6 +1384,27 @@ fn apply(cx: &mut Cx<'_, '_>, did: Did) {
         Did::Mist(id) => {
             if take(app, WorldTool::Fog) {
                 app.fog.placing.pick(id);
+            }
+        }
+        Did::Path(id, frame) => {
+            if !take(app, WorldTool::Path) {
+                return;
+            }
+            if app.path_tool.id != id && let Err(why) = app.desk_mut().path_select(id.as_deref()) {
+                app.error(why);
+                return;
+            }
+            if frame {
+                let mut bounds = scenario_edit::geometry::Bounds::EMPTY;
+                for p in app.path_tool.doc.line() {
+                    bounds.add(p);
+                }
+                if !bounds.is_empty() {
+                    let camera = app.session.camera_mut();
+                    camera.target = bounds.center();
+                    camera.distance = (bounds.radius() * 1.25 / (0.5 * camera.fov_y).sin().max(0.01)).max(1.0);
+                    camera.exact = None;
+                }
             }
         }
         Did::Squad(i) => {

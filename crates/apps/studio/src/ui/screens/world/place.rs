@@ -376,6 +376,10 @@ impl Hand for Path {
         self.pane.draw(cx);
     }
 
+    fn frame(&mut self, cx: &mut Cx<'_, '_>) {
+        cx.app.read_path_preview_models();
+    }
+
     fn status(&self, app: &App) -> Status {
         let mut hint = crate::viewport::path_tool::hint(&app.desk());
         if hint.is_empty() {

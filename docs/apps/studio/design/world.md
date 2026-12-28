@@ -282,12 +282,19 @@ is seen where it will be before it is put down
 | **Along a path** | Takes the Path tool with the piece as what it lays |
 | **Scatter** | A drag draws a box or a circle. Every point shows its piece, and **Place n** in the pane puts them down as one step of Undo |
 
+**Level → Paths** lists the draft and the placed recipes. Pick one to
+work on it and double-click to frame it. The Path pane groups the length,
+count and budget with Place. Gold labels trim the ends of the curve. The
+preview uses the chosen meshes and identifies pieces it cannot show.
+[Path tool](../../../tools/path-array/studio-path-tool.md) covers spacing,
+placement limits and which changes Undo can recover.
+
 | Band of the pane | What is there |
 |---|---|
 | The piece | Its picture, size, triangles and the levels that have it. A press goes to the Library |
-| How it lands | On the ground, with the slope, onto the marker near it. A scatter keeps its own answers and always lies on the ground |
+| How it lands | On the ground, with the slope, onto the marker near it. Scatter has its own ground and slope settings |
 | Each one differs | Turn, tilt and roll; in a scatter, turn and size |
-| Scatter | Box or circle, a number or so many by the area, how far apart, how far from what is there, **Shuffle** |
+| Scatter | Box, circle, volume or flag, a number or so many by the area, how far apart, how far from what is there, **Shuffle** |
 | More like this | Up to six pictures. A press takes that one |
 | Room in the level | How many of its kind there are, and the most there can be |
 

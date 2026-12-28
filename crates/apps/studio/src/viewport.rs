@@ -82,6 +82,7 @@ mod lighting;
 pub(crate) mod mesh_tool;
 #[cfg(feature = "native")]
 mod paint;
+mod path_mesh;
 pub(crate) mod path_tool;
 #[cfg(feature = "native")]
 pub(crate) mod place_tools;
@@ -499,6 +500,7 @@ pub struct ViewportView {
     pub(crate) volume_face: usize,
     volume_hover_face: Option<usize>,
     volume_drag: Option<volume_faces::FaceDrag>,
+    path_trim: Option<path_tool::TrimDrag>,
     hovered: bool,
     /// The ray of the last click that picked, and how many things behind
     /// the first it took: a click again on the same spot takes the next.
@@ -607,6 +609,7 @@ impl ViewportView {
             volume_face: 0,
             volume_hover_face: None,
             volume_drag: None,
+            path_trim: None,
             hovered: false,
             cycle: None,
             alt_press: None,

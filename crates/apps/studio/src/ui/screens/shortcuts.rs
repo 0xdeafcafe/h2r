@@ -31,6 +31,8 @@ pub(super) struct Shortcuts {
 
 // Keys handled by the focused kit control, outside the global bindings.
 const WORLD_KEYS: &[(&str, &str)] = &[
+    ("Arrows on a gold end label", "Trim the start or end of the path"),
+    ("Return on a path row", "Pick its recipe and take the Path tool"),
     ("Tab / Shift+Tab", "Volume: next or previous face over the picture"),
     ("Return", "Volume: open Sound or Fog from Used by"),
     ("Space", "Volume: toggle Faces, Isolate or Keep opposite"),
