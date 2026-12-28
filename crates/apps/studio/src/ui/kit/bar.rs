@@ -78,7 +78,7 @@ pub(crate) fn top(ui: &Ui, row: Top, width: f32) {
 thread_local! {
     /// The lines of tools drawn this frame: their window, their top, and
     /// where they start and end across.
-    static LINES: RefCell<(i32, Vec<(u32, f32, [f32; 2])>)> = const { RefCell::new((-1, Vec::new())) };
+    static LINES: RefCell<(usize, Vec<(u32, f32, [f32; 2])>)> = const { RefCell::new((usize::MAX, Vec::new())) };
 }
 
 /// Says that a line of tools [`size::TOOL`] tall starts at `top`, between

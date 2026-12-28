@@ -79,6 +79,8 @@ pub(crate) mod prose;
 mod never;
 #[cfg(test)]
 mod raw;
+#[cfg(all(test, feature = "native"))]
+mod stress;
 #[cfg(test)]
 mod told;
 pub(crate) mod rename;

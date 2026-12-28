@@ -87,6 +87,12 @@ impl Capture {
 }
 
 impl Frame {
+    /// Each run of words as it was drawn, where, and in which window.
+    #[cfg(test)]
+    pub(crate) fn texts(&self) -> Vec<(String, Rect, String)> {
+        self.text.iter().filter(|t| t.role != "icon").map(|t| (t.text.clone(), t.rect, t.group.clone())).collect()
+    }
+
     /// Inspector bands and properties are separate calls. The following
     /// band gives a real lower edge for the group between those calls.
     fn finish_groups(&mut self) {
