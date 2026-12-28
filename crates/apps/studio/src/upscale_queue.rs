@@ -14,6 +14,8 @@ pub(crate) struct Summary {
     pub total: u64,
     pub bytes: u64,
     pub seconds: [u64; 2],
+    /// Seconds left of a build under way, once its pace is known.
+    pub left: Option<u64>,
     pub active: Option<usize>,
     pub next: Option<u32>,
     pub count: usize,

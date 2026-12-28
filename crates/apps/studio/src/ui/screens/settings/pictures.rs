@@ -211,6 +211,13 @@ impl Sample {
             let total = words::thousands(job.total as usize);
             format!("{done} of {total}   {:.0}%", ratio * 100.0)
         });
+        let rest = [
+            (job.total > 0).then(|| format!("Allow {} on disk", controls::amount(job.bytes))),
+            job.left.map(|left| match left.div_ceil(60) {
+                0 | 1 => "Less than a minute left".to_owned(),
+                minutes => format!("About {minutes} min left"),
+            }),
+        ].map(Option::unwrap_or_default);
         let queue = Button::new("settings-show-queue", "Show queue", "Opens the queue in Upscale")
             .off(target.is_none().then_some("Open a level with a picture to show its queue"));
         let stop = Button::new("stop-large", "Stop", "Stop this job and clear the queue. Finished pictures are kept")
@@ -235,11 +242,11 @@ impl Sample {
                                     crate::ui::kit::touch::line(&crate::theme::paint(), a, b, t::LINE);
                                 });
                             } else {
-                                Self::job_readout(ui, cell, &title, tag, map, &count, ratio);
+                                Self::job_readout(ui, cell, &title, tag, map, &count, ratio, &rest);
                             }
                         });
                     } else {
-                        Self::job_readout(ui, body, &title, tag, map, &count, ratio);
+                        Self::job_readout(ui, body, &title, tag, map, &count, ratio, &rest);
                     }
                 };
                 let mut draw_actions = |body: &mut layout::Column<'_>| {
@@ -280,7 +287,8 @@ impl Sample {
         }
     }
 
-    fn job_readout(ui: &Ui, column: &mut layout::Column<'_>, title: &str, tag: &str, map: &str, count: &str, ratio: Option<f32>) {
+    #[allow(clippy::too_many_arguments)]
+    fn job_readout(ui: &Ui, column: &mut layout::Column<'_>, title: &str, tag: &str, map: &str, count: &str, ratio: Option<f32>, [space, left]: &[String; 2]) {
         column.gap(space::GROUP);
         let tip = Tip::new("On this computer", "Stopping keeps finished pictures for the next build").note(tag);
         let count_w = ui.calc_text_size(count)[0].ceil();
@@ -300,6 +308,15 @@ impl Sample {
             column.put(|width| words::paragraph(ui, count, t::TEXT, width));
         }
         column.put(|width| feedback::progress(ui, width, ratio));
+        if !space.is_empty() || !left.is_empty() {
+            let left_w = ui.calc_text_size(left)[0].ceil();
+            column.band(size::BODY_LINE, |row| {
+                layout::across(ui, row.size(), &[Len::REST, Len::Is(left_w)], space::word(), |n, cell| {
+                    let (words, width) = if n == 0 { (space, cell.width()) } else { (left, cell.width()) };
+                    words::coloured(ui, t::DIM, words::fit(ui, words, width));
+                });
+            });
+        }
         if !map.is_empty() {
             column.put(|width| words::paragraph(ui, map, t::DIM, width));
         }
