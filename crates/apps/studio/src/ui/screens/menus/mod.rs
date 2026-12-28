@@ -254,7 +254,13 @@ impl Menus {
         }
         if let Some(ask) = cx.app.menus.kit.take() {
             self.kit.go(ask.tab, ask.name.as_deref());
+            if cx.app.menus_view() == View::Design && self.front(cx).as_ref().is_some_and(Front::is_menu) {
+                cx.show_pane("views");
+            }
             cx.show_pane(KIT);
+        }
+        if let Some(pane) = cx.app.menus.pane.take() {
+            cx.show_pane(pane);
         }
         self.moving.follow(cx);
         self.hud.follow_level(cx);
@@ -289,6 +295,10 @@ impl Menus {
         if view != View::Design {
             let front = self.front(cx);
             return self.about.draw(cx, front.as_ref(), self.shelf.step.unwrap_or(Step::Done));
+        }
+        let front = self.front(cx);
+        if self.kit.properties(cx, front.as_ref()) {
+            return;
         }
         let words = &mut self.words;
         #[cfg(feature = "native")]
@@ -417,6 +427,9 @@ impl Screen for Menus {
             panes.push(Pane::new(PROPERTIES, "Properties", Icon::Settings, Place::Right));
         }
         panes.push(Pane::new(KIT, "Kit", Icon::Package, Place::Left));
+        if designs && app.menus_picked().as_ref().is_some_and(Front::is_menu) {
+            panes.push(Pane::new("views", "Views", Icon::Layers, Place::Foot).size(174.0));
+        }
         if app.menus_view() != View::Flow {
             panes.push(Pane::new(MOVING, "Animation", Icon::Clip, Place::Foot).size(STRINGS_H));
             panes.push(Pane::new(STRINGS, "Strings", Icon::Text, Place::Foot).size(STRINGS_H));
@@ -464,6 +477,10 @@ impl Screen for Menus {
             }
             PROPERTIES => self.properties(cx),
             KIT => self.kit(cx),
+            "views" => {
+                let front = self.front(cx);
+                self.kit.strip(cx, front.as_ref());
+            }
             STRINGS => self.table(cx),
             MOVING => {
                 let front = self.front(cx);

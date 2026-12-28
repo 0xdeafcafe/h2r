@@ -383,23 +383,21 @@ the list, over the views of the kit
 ([ui-icons.md](../../../extensions/game/ui-icons.md)), each with a search.
 
 ```text
- [Views|Parts|Icons]           [Views|Parts|Icons]
- [find a view        ]         [find an icon       ]
- +--------+ +--------+         Game types
- | list   | | form   |         [o][o][o][o][o][o]
- +--------+ +--------+         Marks in a row or a line
- | message| | cards  |         [o][o][o][o]
- ---------------------         ---------------------
- List          on it           Crown on a hill
- [ picture, as tried ]         [dark][panel][focused row]
- [Use it on this screen]       King of the Hill.
- Place        Left   v         [Use it]
- Description  Beside v         Use it for / Not for
+ Kit                          Design                   Properties
+ [Views|Parts|Icons]          Quick options            Crown on a hill
+ [Find an icon     ]          +-------------------+    Size, ink, tint
+ Crown on a hill   40 × 40    | Drop in header    |    Source
+ ...                          |                   |    Destination
+ [dark][panel][focused row]   +-------------------+    Replaces
+ [Use it]                     Views
+                              [List] [Form] [Cards] ...
 ```
 
 ### Views
 
 Every view is drawn with sample words, and the one the open screen is on is marked.
+In Design the horizontal **Views** strip stays open under a menu while Kit
+shows Parts or Icons. Choosing a picture opens its trial in Kit.
 The options under a view are tried on its picture first: options that don't go together
 say why there. **Use it on this screen** puts the screen on it with those options. Its
 words and its rows stay, and what it placed by hand goes. A screen the view has no room
@@ -471,6 +469,13 @@ The files of the checkout stand in for the parts ick comes with, and are read ag
 they change. One that is not a part is left out, and the pane says why.
 
 ### Icons
+
+The list pairs each icon with its name and size. In Design, Properties shows
+the selected icon's size, ink, tint, source and destination. Dragging over a
+valid destination previews the replacement in green and names the outgoing
+picture. The HUD uses the icon's source colours during the drag. The final
+material can change its colour and crop. Release checks the destination again.
+Escape cancels the drag.
 
 By group, or by the words typed with the best match first. Each stands on black, on a
 panel and on the row that has the focus, both cut from the kit's own pages. Under it is
