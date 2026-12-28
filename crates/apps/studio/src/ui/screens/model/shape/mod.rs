@@ -225,9 +225,17 @@ impl Shape {
                 return Err(not(Icon::Mesh, "One moment", "The part is being shown"));
             }
         }
-        let shown = f.setup.regions.iter().filter(|r| r.picked.is_some());
         if desk.part.as_ref().is_none_or(|p| !f.setup.regions.iter().any(|r| r.name == *p)) {
-            let first = shown.map(|r| r.name.clone()).next();
+            // The part edit mode is on, while the picture shows it: the bench
+            // comes back to what was in hand.
+            let on = cx.app.modeling.session.active.filter(|t| t.kind == TargetKind::ModeSection && t.tag == mode);
+            let on = on.and_then(|t| copy_of(&copies, t.index as usize));
+            let on = on.filter(|(c, _)| f.setup.regions.iter().any(|r| r.name == c.part && r.picked.as_deref() == Some(&c.version)));
+            if let Some((c, copy)) = &on {
+                (self.copy, self.copy_of) = (*copy, Some((c.part.clone(), c.version.clone())));
+            }
+            let shown = || f.setup.regions.iter().find(|r| r.picked.is_some()).map(|r| r.name.clone());
+            let first = on.map(|(c, _)| c.part.clone()).or_else(shown);
             desk.part = Some(first.ok_or_else(|| not(Icon::Show, "Nothing of it is shown", "Show a part at the left to work on its shape"))?);
         }
         let part = desk.part.clone().unwrap_or_default();

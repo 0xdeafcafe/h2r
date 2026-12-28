@@ -32,6 +32,9 @@ const PLAIN: [f32; 4] = [0.6, 0.6, 0.6, 1.0];
 /// A length past which a thing's size is asked about, and one under which it
 /// is, in world units: 60 metres, and 3 centimetres.
 const ODD: [f32; 2] = [0.01, 20.0];
+/// Faces that meet at less than this are shaded as one round surface where the
+/// file has no shading, in degrees.
+const ROUND: f32 = 30.0;
 
 /// How a file is taken. What is not given is as the file has it.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -585,18 +588,26 @@ impl Making {
             return None;
         }
         let name = names.give(&mesh.name, "part");
-        let mut soft = vec![[0.0f32; 3]; places.len()];
+        // Shading the file has not got: a corner takes the faces that meet at
+        // its place and lie nearly the way its own does, so a box keeps its
+        // edges and a barrel is round.
+        let place = |v: u32| places[v as usize].map(|c| (c + 0.0).to_bits());
+        let mut meets: HashMap<[u32; 3], Vec<[f32; 3]>> = HashMap::new();
         if mesh.normals.is_empty() {
             said.no_normals.push(name.clone());
             for t in &faces {
                 let n = across(&t.vertices);
                 for v in t.vertices {
-                    (0..3).for_each(|k| soft[v as usize][k] += n[k]);
+                    meets.entry(place(v)).or_default().push(n);
                 }
             }
-        } else {
-            soft = mesh.normals.iter().map(|n| space.turn(*n)).collect();
         }
+        let made = |v: u32, own: [f32; 3]| {
+            let near = |n: &&[f32; 3]| (0..3).map(|k| n[k] * own[k]).sum::<f32>() >= ROUND.to_radians().cos() * long(n) * long(&own);
+            let all = meets.get(&place(v)).into_iter().flatten();
+            all.filter(near).fold([0.0f32; 3], |sum, n| std::array::from_fn(|k| sum[k] + n[k]))
+        };
+        let soft: Vec<[f32; 3]> = mesh.normals.iter().map(|n| space.turn(*n)).collect();
         if mesh.uvs.is_empty() {
             said.no_wrap.push(name.clone());
         }
@@ -612,10 +623,10 @@ impl Making {
             by.sort_by(|a, b| b.1.total_cmp(&a.1));
             std::array::from_fn(|k| by.get(k).copied().unwrap_or(if k == 0 { (bone as i16, 1.0) } else { none }))
         };
-        let corner = |v: u32, side: Option<usize>, other: bool| {
+        let corner = |v: u32, normal: [f32; 3], side: Option<usize>, other: bool| {
             let v = v as usize;
-            let len = long(&soft[v]);
-            let normal = if len > 1e-9 { soft[v].map(|c| c / len) } else { [0.0, 0.0, 1.0] };
+            let len = long(&normal);
+            let normal = if len > 1e-9 { normal.map(|c| c / len) } else { [0.0, 0.0, 1.0] };
             let p = places[v];
             let uv = match side {
                 // A picture a world unit across.
@@ -625,17 +636,19 @@ impl Making {
             Vertex { position: p, normal: if other { normal.map(|c| -c) } else { normal }, uv, bones: moved(v) }
         };
         let (mut vertices, mut out) = (Vec::new(), Vec::new());
-        let mut seen: HashMap<(u32, Option<usize>, bool), u32> = HashMap::new();
+        let mut seen: HashMap<(u32, [u32; 3], Option<usize>, bool), u32> = HashMap::new();
         for t in faces {
             let both = t.material.and_then(|m| scene.materials.get(m as usize)).is_some_and(|m| m.two_sided);
             said.both_sides += usize::from(both);
-            let n = across(&t.vertices).map(f32::abs);
+            let own = across(&t.vertices);
+            let n = own.map(f32::abs);
             let side = mesh.uvs.is_empty().then(|| (0..3).fold(0, |a, b| if n[b] > n[a] { b } else { a }));
             let paint = paints.at(t.material);
             for other in [false, true].into_iter().take(1 + usize::from(both)) {
                 let mut vertices = t.vertices.map(|v| {
-                    *seen.entry((v, side, other)).or_insert_with(|| {
-                        vertices.push(corner(v, side, other));
+                    let normal = soft.get(v as usize).copied().unwrap_or_else(|| made(v, own));
+                    *seen.entry((v, normal.map(f32::to_bits), side, other)).or_insert_with(|| {
+                        vertices.push(corner(v, normal, side, other));
                         vertices.len() as u32 - 1
                     })
                 });
