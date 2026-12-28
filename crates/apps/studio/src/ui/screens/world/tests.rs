@@ -611,19 +611,32 @@ fn water_and_a_path_have_a_pane_and_no_window_over_the_picture() {
 #[test]
 fn a_sheet_of_water_has_its_numbers_and_takes_a_look_from_its_picture() {
     // High enough for the whole pane to be there without scrolling.
-    world_of([1440.0, 1800.0], "world-pool", |h, app| {
+    world_of([1440.0, 2800.0], "world-pool", |h, app| {
         press(h, app, "strip-world>##water");
         assert!(h.scene.find("pane-world-water>###water-height").is_err(), "nothing is picked");
         let shape = crate::app::pools::sheet([-4.0, -4.0, 0.0], [4.0, 4.0, 0.0]).unwrap();
         app.pool_new(shape).unwrap();
         frames(h, app, 3);
         assert!(h.scene.find("pane-world-water>###water-size").is_err());
-        press(h, app, "pane-world-water>###water-settings");
-        for part in ["###water-name", "###water-height", "###water-size", "###water-look-sea", "###water-colour", "###water-flow", "###water-look-new"] {
+        water_tab(h, app, 1);
+        for part in ["###water-name", "###water-height", "###water-size", "###water-flow"] {
             assert!(h.scene.find(&format!("pane-world-water>{part}")).is_ok(), "{part}");
         }
+        water_tab(h, app, 2);
+        for part in ["###water-fog", "###water-under", "###water-drown"] {
+            assert!(h.scene.find(&format!("pane-world-water>{part}")).is_ok(), "{part}");
+        }
+        water_tab(h, app, 0);
+        for part in ["###water-look-sea", "###water-strong", "###water-mix", "###water-colour", "###water-crests", "###water-look-new", "##water-whose-halo3"] {
+            assert!(h.scene.find(&format!("pane-world-water>{part}")).is_ok(), "{part}");
+        }
+        press(h, app, "pane-world-water>##water-colour-lock");
+        assert_eq!(app.water_look_locked(), [water_edit::Part::Colour]);
+        press(h, app, "pane-world-water>##water-colour-lock");
         press(h, app, "pane-world-water>###water-look-sea");
         assert_eq!(app.pool().map(|b| b.look.as_str()), Some("sea"));
+        press(h, app, "pane-world-water>###water-with-mood");
+        assert!(!app.water_goes_with_mood());
         press(h, app, "pane-world-water>###water-look-new");
         assert_eq!(app.pool().map(|b| b.look.as_str()), Some("sea 2"), "its own, to change alone");
         press(h, app, "tools-world>##water-delete");
@@ -631,6 +644,12 @@ fn a_sheet_of_water_has_its_numbers_and_takes_a_look_from_its_picture() {
         app.dispatch(Action::Undo);
         assert!(app.level_water().is_some_and(|w| w.bodies.len() == 1));
     });
+}
+
+/// Presses a tab of the Water pane: Look, Shape or Under it.
+fn water_tab(h: &mut Headless, app: &mut App, n: usize) {
+    press(h, app, &format!("pane-world-water>###water-tab-{n}"));
+    frames(h, app, 2);
 }
 
 /// Presses a tab of the Sky pane.

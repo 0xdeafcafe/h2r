@@ -3545,7 +3545,7 @@ mod tests {
         h.frames(&mut app, 3).unwrap();
         let body = app.pool().cloned().expect("it is laid, and picked");
         assert_eq!(body.shape.z(), Some(crate::app::pools::LIFT), "just over the ground");
-        assert!(h.scene.find("pane-world-water>###water-height").is_ok());
+        assert!(h.scene.find("pane-world-water>###water-look-sea").is_ok());
         h.step(&mut app, &at(0.5, 0.5)).unwrap();
         for step in [Step::Down, at(0.55, 0.5), at(0.6, 0.5), Step::Up] {
             h.step(&mut app, &step).unwrap();

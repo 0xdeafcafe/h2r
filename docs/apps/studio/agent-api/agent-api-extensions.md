@@ -1110,6 +1110,7 @@ The sky and the water the open level has of its own ([water-and-sky.md](../water
 | `level_water.state {}` | `water`, the ground's `level`, the `bodies` as they lie with their size, depth and notes, `needs_ground` (lakes and rivers with no sheet to lie on), `looks`, `shows` |
 | `level_water.do {ops}` | 1 to 64 changes as one undo step. The height of the level is the ground's: `terrain.do` |
 | `level_water.of {of?}` | whose all of the level's water is, and the water made next: `halo1`, `halo2` or `halo3`, in one undo step ([Water of](../water-and-sky.md#water-of)). Without `of` it reads. Answers `all`, `next`, `listed` and what was `said` |
+| `level_water.look {id?, look?, all?, strong?, mix?, share?, words?, locked?, with_mood?}` | how the level's own water looks, as the [Water pane](../water-and-sky.md#how-it-looks) sets it: a look, how strong it is and a second one mixed in as one undo step, or `words` such as "rough and dark". `locked` names the parts a look leaves alone, `with_mood` whether it goes with the level's mood. With only `id` it reads. Answers the `look`, `strong`, `mix`, `mood`, `changed`, `locked`, `with_mood` and why it is `off` |
 | `level_water.select {id?}` | Pick a named body in the Water inspector or omit `id` to clear the selection. Returns `selected`. |
 
 No level open is `NO_DOCUMENT`. A change that does not read, or that the document cannot take, is `INVALID_PARAMS`. A level with no sky, and a document whose file does not read, are `REFUSED`.

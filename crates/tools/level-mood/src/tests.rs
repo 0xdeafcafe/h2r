@@ -161,6 +161,31 @@ fn a_sun_that_stands_still_only_goes_up_and_down() {
 }
 
 #[test]
+fn water_that_is_poured_after_a_mood_is_in_the_next_one() {
+    use water_edit::{Body, Look, Op, Shape};
+    let before = disc();
+    let last = first(&before, &full(Mood::BigStorm));
+    let shape = Shape::Rectangle { at: [0.0; 2], size: [8.0; 2], turn: 0.0, z: 1.0 };
+    let river = Body { id: "a".into(), look: "river".into(), of: Halo::Halo3, shape, floats: true, flow: [0.0; 2], deep: 4.0, under: Default::default() };
+    let mut water = Waters::default();
+    water.apply(&Op::Put { body: river, at: None }).unwrap();
+    let now = Level { water: Some(water.clone()), ..last.clone() };
+    assert!(changed(&last, &now).is_empty(), "pouring water changes no look");
+    let Change { level: next, water: poured, .. } = change(&before, &last, &now, &full(Mood::BigStorm), &[]);
+    let is = next.water.clone().unwrap();
+    assert_eq!(is.bodies, water.bodies);
+    assert_eq!(is.look("river").unwrap(), Look { name: "river".into(), ..Look::preset("sea").unwrap() });
+    // Taken off, it is as it was poured.
+    let before = Level { water: poured, ..before };
+    let none = change(&before, &next, &next, &Ask { strong: 0.0, ..full(Mood::BigStorm) }, &[]).level;
+    assert_eq!(none.water.unwrap().look("river"), Look::preset("river"));
+    // A look that is changed by hand says so.
+    let mut hand = is;
+    hand.apply(&Op::PutLook { look: Look { clarity: 1.0, ..hand.look("river").unwrap() }, at: None }).unwrap();
+    assert_eq!(changed(&next, &Level { water: Some(hand), ..next.clone() }), [Row::Water]);
+}
+
+#[test]
 fn water_keeps_its_names_and_whose_it_is() {
     let mut water = Waters::default();
     water.level.of = Halo::Halo3;

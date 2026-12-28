@@ -86,7 +86,7 @@ impl App {
     }
 
     /// Whether ground is under water to a height.
-    fn water_everywhere(&self) -> bool {
+    pub(super) fn water_everywhere(&self) -> bool {
         self.terrain.sheet().is_some_and(|sheet| sheet.ground().water().is_some())
     }
 

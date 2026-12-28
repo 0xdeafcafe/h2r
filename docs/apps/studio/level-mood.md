@@ -56,7 +56,8 @@ cannot be blended, such as the sound, comes from the larger share.
 |---|---|
 | The level's own sky | always. A mood starts from the sky the level has, or the one it was built with (`App::sky_to_change`), and refuses with the reason when that cannot be read. A weather card does the same |
 | What was changed by hand since the pick | when the strength or the mix changes. The row says it was changed, and its arrow puts the mood's own back |
-| A locked row | whatever is picked |
+| A locked row | whatever is picked. The Water row's lock is **Goes with the mood** in the [Water pane](water-and-sky.md#how-it-looks), the other way round |
+| Water the level came with | always. Only a style and a shore can be set on it, so a mood changes the level's own water and says that it leaves the rest |
 | What was added by hand, or taken away | clouds, fogs and layers are matched one by one |
 
 Another mood starts again from the level as it was before the first one, so

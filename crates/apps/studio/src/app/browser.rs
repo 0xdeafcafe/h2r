@@ -397,6 +397,7 @@ pub mod ui_flow;
 pub mod ui_screens;
 pub mod water;
 pub mod water_of;
+pub mod water_look;
 /// The whole look of a level in one pick.
 pub mod mood;
 /// Weather in one pick.

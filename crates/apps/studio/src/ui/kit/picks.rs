@@ -33,6 +33,12 @@ pub(crate) fn cards(ui: &Ui, cards: &[Card<'_>], [width, height]: [f32; 2]) -> [
     grid(ui, cards, [width, Card::swatch_height(height)], space::WORD, |card, wide| card.swatch(ui, [wide, height]))
 }
 
+/// Two fields beside each other in the room of one: `draw` is asked for the
+/// first, then for the second, each so wide.
+pub(crate) fn halves(ui: &Ui, width: f32, mut draw: impl FnMut(bool, f32)) {
+    layout::across(ui, [width, size::field()], &[Len::REST; 2], space::icon(), |n, cell| draw(n == 0, cell.width()));
+}
+
 /// Plain words that ask for something, with a button that does it.
 pub(crate) struct Words<'a> {
     pub id: &'a str,

@@ -31,18 +31,19 @@ fn change_every_row_of_the_water() -> Result<()> {
             pool(&w.app)?;
             clear_pointer(w)
         });
-        // Colour and Clear to, Waves, Foam at edges and Shine are the look's;
-        // Flows, Towards and Fog are the sheet's own.
-        for (id, words) in [
-            ("water-clear", "3.5"),
-            ("water-waves", "0.45"),
-            ("water-foam", "0.35"),
-            ("water-shine", "0.55"),
-            ("water-flow", "1.5"),
-            ("water-towards", "90"),
-            ("water-fog", "7.5"),
+        // Clear to, Waves, Foam at edges and Shine are the look's; Flows and
+        // Towards, on the Shape tab, and Fog, under it, are the sheet's own.
+        for (tab, id, words) in [
+            (0, "water-clear", "3.5"),
+            (0, "water-waves", "0.45"),
+            (0, "water-foam", "0.35"),
+            (0, "water-shine", "0.55"),
+            (1, "water-flow", "1.5"),
+            (1, "water-towards", "90"),
+            (2, "water-fog", "7.5"),
         ] {
             w.step(id, |w| {
+                action(w, WATER, &format!("###water-tab-{tab}"))?;
                 let was = waters(&w.app)?;
                 type_number(w, WATER, &format!("##{id}"), words)?;
                 there_and_back(w, id, &was, waters)?;

@@ -220,10 +220,10 @@ What is started and not finished is in [unfinished.md](../../unfinished.md#studi
 | Keep a building | Saves it in your package as a list of pieces, to open on another day | Building |  | Yes | Yes | `building.save`, `building.open`, `building.keep` |
 | **Water** ([guide](guide/ground.md)) | | | | | | |
 | Water | Lays a sheet of water, fills a hollow, or draws a stream that runs downhill | **Level > Land > Water** | `1`, `2`, `3` | Yes | Yes | `level_water.do`, `level_water.state`, `water.tool` |
-| Pick a look | Ready waters of all three games by their pictures, or the look of any water you press | Water > Look |  | Yes | In part: Halo 2's | `level_water.of`, `water.looks` |
+| Pick a look | Ready waters of all three games by their pictures, or the look of any water you press | Water > Look |  | Yes | In part: Halo 2's | `level_water.look`, `level_water.of`, `water.looks` |
 | Waves, foam and shore | How high it moves, where it breaks, how far one sees into it, and its colour | Water > the pane |  | Yes | Yes | `level_water.do` |
 | Raise, move and size it | By its handles or by a number, from a pond to the edge of the level | World, with water picked |  | Yes | Yes | `level_water.do` |
-| Under the water | The colour and the haze once the camera is below it | Water > Under the water |  | Yes | Yes | `level_water.do` |
+| Under the water | The colour and the haze once the camera is below it | Water > Under it |  | Yes | Yes | `level_water.do` |
 | The level's own water | Changes the water a level came with | Water > All water in this level |  | Yes | Yes | `water.list`, `water.set` |
 | Water in the game | Sends it to the running game, where one swims in it and things float | Water |  | Yes | No | `water.apply` |
 | **Sky, weather and fog** ([guide](guide/sky.md)) | | | | | | |

@@ -1,5 +1,6 @@
 //! "Water of": whose water the picked one is, Halo 1's, Halo 2's or Halo 3's,
-//! first in the pane; and whose the next one is, on the options bar.
+//! first in what the pane says of its look; and whose the next one is, on the
+//! options bar.
 
 use super::{placed, told};
 use crate::app::water_of::{Halo, own_material};
@@ -44,9 +45,9 @@ fn off(app: &App) -> Option<&'static str> {
     own_material(&waters.look(look)?)
 }
 
-/// First in the pane. `whole` is whether a pick is for all of the level's
-/// water.
-pub(super) fn row(cx: &mut Cx<'_, '_>, whole: &mut bool) {
+/// Whose the picked water is. `whole` is whether a pick is for all of the
+/// level's water.
+pub(super) fn row(cx: &mut Cx<'_, '_>, whole: bool) {
     let ui = cx.ui;
     let on = cx.app.water_picked_of();
     let mut to = None;
@@ -68,20 +69,28 @@ pub(super) fn row(cx: &mut Cx<'_, '_>, whole: &mut bool) {
         }
     } else {
         // A pick for all of it takes a material off its look too.
-        let off = off(cx.app).filter(|_| !*whole);
+        let off = off(cx.app).filter(|_| !whole);
         let tip = Tip::new(NAME, "Which Halo's water it is drawn as. Any of them goes in any level");
         let ids = ["water-whose-halo1", "water-whose-halo2", "water-whose-halo3"];
         land::property(ui, "water-whose", tip, None, |width| to = three(cx, "water-whose", ids, on, off, Some(width)));
     }
-    let does = cx.app.water.short().unwrap_or("Changes all of the level's water together, and what is made next");
-    if land::tick(ui, "water-of-all", "Changes", "All water in this level", does, whole) && *whole {
-        to = to.or(on);
-    }
     let Some(of) = to else { return };
-    if *whole {
+    if whole {
         cx.actions.push(Action::WaterOf(of));
         return;
     }
     let done = cx.app.water_picked_is(of);
     told(cx.app, done);
+}
+
+/// Whether what is picked is for all of the level's water. Ticked, all of it
+/// is of the Halo the picked one is.
+pub(super) fn all(cx: &mut Cx<'_, '_>, whole: &mut bool) {
+    let does = cx.app.water.short().unwrap_or("Changes all of the level's water together, and what is made next. A look is for the water you made");
+    if !land::tick(cx.ui, "water-of-all", "Changes", "All water in this level", does, whole) || !*whole {
+        return;
+    }
+    if let Some(of) = cx.app.water_picked_of() {
+        cx.actions.push(Action::WaterOf(of));
+    }
 }

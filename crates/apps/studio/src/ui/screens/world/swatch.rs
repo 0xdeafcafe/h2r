@@ -8,15 +8,14 @@ use dear_imgui_rs::{TextureId, Ui};
 
 use super::land;
 use crate::app::map_pack::Picture;
-use crate::ui::kit::button::Tool;
 use crate::ui::kit::card::{Card, SMALL, picture::preview};
 use crate::ui::kit::icon::Icon;
-use crate::ui::kit::layout::{self, Len, Pad};
+use crate::ui::kit::layout::{self, Pad};
 use crate::ui::kit::picks;
-use crate::ui::kit::{form, tile};
+use crate::ui::kit::tile;
 use crate::ui::kit::colour::{ColourField, Kept, value::display};
 use crate::ui::kit::tips::Tip;
-use crate::ui::kit::tokens::{size, space};
+use crate::ui::kit::tokens::space;
 use crate::ui::shell::Cx;
 
 /// A made picture's size: a small card's, at one and a half times.
@@ -44,29 +43,6 @@ pub(in crate::ui::screens) fn cards(ui: &Ui, cards: &[Card<'_>]) -> Option<usize
 /// The same: the one that was pressed, and the one under the pointer.
 pub(super) fn cards_over(ui: &Ui, cards: &[Card<'_>]) -> [Option<usize>; 2] {
     picks::grid(ui, cards, SMALL, space::ICON, |card, wide| card.small(ui, wide, ""))
-}
-
-/// The preset list and the extra inspector settings share the heading.
-pub(super) fn preset_band(
-    ui: &Ui, id: &str, name: &str, note: &str, open: &mut bool,
-    more: (Option<Tool<'_>>, &mut bool), settings: (Tool<'_>, &mut bool),
-) {
-    let count = if more.0.is_some() { 2 } else { 1 };
-    let width = size::TOOL * count as f32;
-    let mut expand = false;
-    form::band_with(ui, id, name, note, open, width, || {
-        layout::across(ui, [width, size::TOOL], &[Len::REST; 2][..count], 0.0, |n, _| {
-            if n == 0 && let Some(tool) = more.0 {
-                expand = tool.switch(*more.1).show(ui);
-            } else if settings.0.switch(*settings.1).show(ui) {
-                *settings.1 = !*settings.1;
-            }
-        });
-    });
-    if expand {
-        *more.1 = !*open || !*more.1;
-        *open = true;
-    }
 }
 
 /// One caption under each preset. Keep the whole picture's aspect ratio.

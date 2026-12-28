@@ -336,12 +336,10 @@ Undo and Redo take the changes of all three in the order they were made
 
 | In the pane | Has |
 |---|---|
-| **Water of** | [Halo 1, Halo 2 or Halo 3](#water-of), first in the pane, with **All water in this level** |
-| The picked water | Its name, height and what the ground beneath it allows |
-| **Look** | Three pictures and the common settings. A press applies the look to the picked water or the next one made. Use **More looks** on the heading for the rest |
-| **Moves**, **Under the water** | Flow, whether things float, how far one sees under water and the colour there, the looping sound of the level heard there, and whether it drowns |
-| **More water settings** on Look | Shape, position, wave and foam details. **Keep as new** makes a look for this water alone. **As it was** restores a preset |
-| **Shape** | Size, position and turn for a rectangle placed with [`water.add`](water.md) |
+| The picked water | Its name, over three tabs: **Look**, **Shape** and **Under it** |
+| **Look** | [How it looks](#how-it-looks), with **Water of** ([Halo 1, Halo 2 or Halo 3](#water-of)) |
+| **Shape** | Height, place, size, turn, flow and what the ground beneath allows. The size, place and turn of a rectangle placed with [`water.add`](water.md) too |
+| **Under it** | How far one sees under water and the colour there, the looping sound of the level heard there, whether things float and whether it drowns |
 
 Pick existing water under **Water** in **Level**. **All low ground** is
 available on a ground sheet. Pick built-in water for its style controls.
@@ -353,6 +351,32 @@ What a gesture makes of a body is `app::pools`, with no screen. **Tests:**
 
 The sound under water, floating
 and drowning are kept in `water.json`; the game does none of them.
+
+### How it looks
+
+| In **Look** | Does |
+|---|---|
+| Words, and **Set it** or Return | "rough and dark": a look, or a change to the one it has |
+| The cards | a press gives the look to the picked water, or to all water of the level's own with **All water in this level**. A press on the one it has brings it back as it came. With nothing picked, the next water made has it |
+| **How strong** | from plain still water (0) to the whole look (1) |
+| **Mix in**, and its share | a second look blended in |
+| **Goes with the mood** | the level's [mood](level-mood.md) says how the water looks. While it does, the strength and the mix are the mood's and are off here. It is the lock of the mood's Water row |
+| A row for each part | its number, a lock, and an arrow back once it was changed by hand |
+| **Keep as new** | a look of the level's own, made of the numbers of this one |
+| **Original Xbox** | what goes across |
+
+A look belongs to the map: all water with that look changes with it. A locked
+part stays whatever is picked, and a part changed by hand stays when the
+strength or the mix changes. How each look was picked and the locks are kept in
+`mood.json` with the mood (`Held` in `app/water_look.rs`); the look itself is in
+`water.json`. Each press or drag is one step of Undo.
+
+Water the level came with has a style and a shore only, set under
+[`water.set`](water.md), so neither a look nor a mood changes it, and the pane
+says so.
+
+The blend and the words are `water_edit::dress`. **Tests:** `dress`,
+`app::water_look`, `api::tests::level_water_tests`.
 
 ### Water of
 

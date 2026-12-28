@@ -280,6 +280,11 @@ impl Ask {
         Ask { mood, strong: USUAL, mix: None }
     }
 
+    /// The look its water has, by its name.
+    pub fn water(&self) -> &'static str {
+        kinds::water(self.lead())
+    }
+
     /// The mood that has the larger share: what cannot be blended is its own.
     pub(crate) fn lead(&self) -> Mood {
         self.mix.filter(|(_, share)| *share > 0.5).map_or(self.mood, |(other, _)| other)

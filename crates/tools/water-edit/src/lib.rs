@@ -5,6 +5,7 @@
 //!   and the bodies of water beside it. [`Op`] changes it, and gives the op
 //!   that undoes it.
 //! - [`look`]: colour, clarity, waves and foam, by name.
+//! - [`dress`]: a look by a share, with another mixed in, and by plain words.
 //! - [`halo`]: whose water it is, Halo 1, Halo 2 or Halo 3.
 //! - [`lay`]: [`Pools`], the document laid on a [`ground_edit::Ground`]: where
 //!   each body is wet, how high it stands and how far the shore is.
@@ -20,6 +21,7 @@
 //! document on the same ground gives the same water.
 
 pub mod doc;
+pub mod dress;
 pub mod game;
 pub mod halo;
 pub mod lake;
@@ -31,6 +33,7 @@ pub mod rects;
 pub mod river;
 
 pub use doc::{Bend, Body, Level, Op, Shape, Under, Waters};
+pub use dress::{Part, Wear};
 pub use halo::Halo;
 pub use lay::{LEVEL, Laid, Note, Pools};
 pub use look::{Foam, Look, Waves};

@@ -274,10 +274,10 @@ guide = "ground"
 places = ["scene", "viewport"]
 features = [
   { name = "Water", is = "Lays a sheet of water, fills a hollow, or draws a stream that runs downhill", at = "*Level > Land > Water*", keys = "1, 2, 3", browser = "yes", api = "level_water.do, level_water.state, water.tool" },
-  { name = "Pick a look", is = "Ready waters of all three games by their pictures, or the look of any water you press", at = "Water > Look", browser = "Halo 2's", api = "level_water.of, water.looks" },
+  { name = "Pick a look", is = "Ready waters of all three games by their pictures, or the look of any water you press", at = "Water > Look", browser = "Halo 2's", api = "level_water.look, level_water.of, water.looks" },
   { name = "Waves, foam and shore", is = "How high it moves, where it breaks, how far one sees into it, and its colour", at = "Water > the pane", browser = "yes", api = "level_water.do" },
   { name = "Raise, move and size it", is = "By its handles or by a number, from a pond to the edge of the level", at = "World, with water picked", browser = "yes", api = "level_water.do" },
-  { name = "Under the water", is = "The colour and the haze once the camera is below it", at = "Water > Under the water", browser = "yes", api = "level_water.do" },
+  { name = "Under the water", is = "The colour and the haze once the camera is below it", at = "Water > Under it", browser = "yes", api = "level_water.do" },
   { name = "The level's own water", is = "Changes the water a level came with", at = "Water > All water in this level", browser = "yes", api = "water.list, water.set" },
   { name = "Water in the game", is = "Sends it to the running game, where one swims in it and things float", at = "Water", browser = "no", api = "water.apply" },
 ]
