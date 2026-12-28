@@ -63,8 +63,9 @@ label column. A deeper level takes its rail from the label's side. A number and 
 
 The vehicle form leads with type, flags, forward and reverse speed, turn
 rate and Seats. Each seat starts with its label, entry marker, entry radius,
-yaw and flags. The rest of the definition follows. Storage order keeps the
-definition's sequence. A scalar at zero shows the start of its bar even
+turn limits and flags. The rest of the definition follows. **Its own fields
+first** changes the order of the sections and keeps those controls together.
+A scalar at zero shows the start of its bar even
 when it has no range.
 
 A block of 2–40 entries at least 720 pt wide shows the entries beside

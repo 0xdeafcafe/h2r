@@ -1019,13 +1019,27 @@ impl Cx<'_, '_> {
     }
 
     fn element(&mut self, at: u32, layout: &Arc<Layout>) {
-        let shown = row::rows(self.doc, self.tag, at, layout, &self.st.context(&self.prefix));
-        let (mut named, unnamed) = row::split(&shown);
+        let mut shown = row::rows(self.doc, self.tag, at, layout, &self.st.context(&self.prefix));
         let root = self.form && self.depth == 0;
-        // Show the controls a driver needs together, before the detailed
-        // physics. The storage view and the byte offsets are unchanged.
-        let vehicle = self.form && !self.st.storage_order && self.doc.tag(self.tag).is_some_and(|t| t.group.0 == *b"vehi");
-        if vehicle && self.depth == 1 && self.prefix.starts_with("seats[") {
+        // The section switch orders Vehicle, Unit and Object. Within
+        // Vehicle, keep the driving controls together in either order.
+        let vehicle = self.form && self.doc.tag(self.tag).is_some_and(|t| t.group.0 == *b"vehi");
+        let seat = vehicle && self.depth == 1 && self.prefix.starts_with("seats[");
+        if vehicle && (root || seat) {
+            for r in &mut shown {
+                if r.field.label.is_some() { continue; }
+                let words = match (seat, r.field.name.as_str()) {
+                    (false, "vehicle_type") => "Type",
+                    (false, "vehicle_flags") => "Flags",
+                    (true, "entry_marker_name") => "Entry marker",
+                    (true, "yaw") => "Turn limits",
+                    _ => continue,
+                };
+                r.label = words.to_owned();
+            }
+        }
+        let (mut named, unnamed) = row::split(&shown);
+        if seat {
             order_fields(&mut named, &["label", "entry_marker_name", "entry_radius", "yaw", "flags", "camera_tracks", "unit_hud_interface"]);
         }
         if !root && named.iter().all(|r| r.field.section.is_empty()) {
