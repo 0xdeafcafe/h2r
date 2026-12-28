@@ -526,6 +526,17 @@ pub(crate) mod size {
     pub(crate) const STATUS: f32 = 24.0;
     /// A checkbox's box.
     pub(crate) const CHECK: f32 = 14.0;
+    /// Empty editor actions and the audio and motion panes (docs/apps/studio/design).
+    pub(crate) const START_CHOICES: f32 = 400.0;
+    pub(crate) const SOUND_TAKES: f32 = 220.0;
+    pub(crate) const SOUND_TAKE_ROW: f32 = 36.0;
+    pub(crate) const MUSIC_TIMELINE: f32 = 248.0;
+    pub(crate) const MUSIC_WAVE_ROW: f32 = 34.0;
+    pub(crate) const CINEMATIC_TIMELINE: f32 = 328.0;
+    pub(crate) const CINEMATIC_LENS: f32 = 64.0;
+    pub(crate) const RIG_MATCH_COLUMNS: [f32; 3] = [196.0, 204.0, 204.0];
+    pub(crate) const POSE_CARD: [f32; 2] = [100.0, 72.0];
+
     /// The timeline: its ruler, a track and a track with a waveform.
     pub(crate) const RULER: f32 = 20.0;
     pub(crate) const TRACK: f32 = 20.0;
