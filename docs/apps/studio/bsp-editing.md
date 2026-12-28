@@ -268,16 +268,21 @@ triggers in world space, squads and the structure tree. **Here** marks
 squads in this structure. A single structure and play keep their usual
 picture.
 
-The plan at the left looks north (+Y) up. Its arrow follows the camera.
-Each structure has the same name on the plan, in its row and in the
-World bar. The current structure has a blue edge and the rest keep
-their colours at lower brightness. Each row shows a crop of its own
-layer. Hover either side to preview a BSP on both sides and outline its
-visible surfaces in the World. Click a name or floor to enter at a
-standing point and hold there. Repeat a click on overlapping floors to
-cycle the structures at that point. The arrows preview, Enter picks and
-Escape cancels the preview. Hover a squad or a structure warning in
-Problems for the same crop.
+The plan at the left looks north (+Y) up. It fits the current BSP and
+the floors touching or overlapping it. Scroll to zoom at the pointer,
+drag to pan and double-click empty space to fit the whole level. The
+camera arrow appears only inside the frame. The current structure has
+a thin blue outer edge. Other structures keep their colours at lower
+brightness. Names sit beside the visible floors and match the rows and
+the World bar.
+
+Hover a row or use the arrow keys to frame its BSP. Each row shows a
+wide crop of its own layer. Hover either side to preview the structure
+on both sides and outline its visible surfaces in the World. Click a
+name or floor to enter at a standing point and hold there. Repeat a
+click on overlapping floors to cycle the structures at that point.
+Enter picks and Escape cancels the preview. Hover a squad or a structure
+warning in Problems for a larger crop.
 
 `level_view::atlas::Atlas` fits the pathfinding floors, using visible
 collision or opaque mesh faces where a structure lacks sectors. It
@@ -287,13 +292,16 @@ floor gives the standing eye. Horizontal rays find an open view along
 the ground. The first picture cuts walls at 0.6 world units above the
 local floor, including on slopes. The browser keeps this wall plan.
 
-Native Studio draws the textured layers on a worker for the open level.
+Native Studio prepares the plan, neighbouring views and textured layers
+on a worker for the open level. Each BSP fills a separate 720 × 720
+texture for the 360-point panel at 2× scale. The picker places these
+layers in the current view without redrawing the geometry.
 `level_view::atlas_picture::Renderer` projects the BSP's opaque triangles
-into the same frame and clips above the local walking height. It samples
-the level's base maps and lightmap pages, using the sky light for unbaked
-surfaces. It needs neither a live World frame nor an open menu.
+and clips above the local walking height. It filters the level's base
+maps between mip levels and lights them evenly so materials stay
+readable in shadow. It needs neither a live World frame nor an open menu.
 `play/level_view/bsp_cache.rs` keeps complete layers under
-`studio/bsp-pictures/v2/<map SHA-256>/` in the local cache. The layer
+`studio/bsp-pictures/v3/<map SHA-256>/` in the local cache. The layer
 contains no labels, selection or camera. Packages carry no pictures.
 A failure leaves the wall plan in place with a warning and a log entry.
 
@@ -317,7 +325,7 @@ current target. Only one request goes out at a time.
 `area.render` accepts a name or index in `bsp`, or `follow: true`.
 `area.rendered` includes each row's `picture` and overhead `map` state
 (`plan`, `ready` or `failed`) and `picture_error` when a draw fails.
-`area.map {"out":"…/plan.png"}` writes the 360 × 360 picture with the
+`area.map {"out":"…/plan.png"}` writes the 720 × 720 picture with the
 camera and preview outside Git. The menu adds the clickable names.
 **Draw BSP switch volume** in Level structure still takes the Volume
 tool. Draw the trigger, then set **Change structure here** in Properties.

@@ -514,7 +514,7 @@ the window and the API stay one path.
   draw failure. Read `picture_error` on a failed BSP for its reason and
   at the top level for the first failure or cache warning. The game's
   `rendered` flag is independent of these pictures.
-  `area.map {"out":"…/plan.png"}` writes the 360 × 360 picture with the
+  `area.map {"out":"…/plan.png"}` writes the 720 × 720 picture with the
   camera arrow and hover to a PNG outside Git and returns `picture_error`
   with the path and dimensions. Use `shell.capture` for
   the menu's clickable names and rows. Both structure calls
@@ -524,7 +524,10 @@ the window and the API stay one path.
   A pick takes precedence when both fields are supplied. The Level
   filter is `only`, set with `area.render {"only":true}`. Open or close
   the World bar menu on the next frame with `area.render {"menu":true}`
-  or `{"menu":false}`. A single structure has no menu or filter.
+  or `{"menu":false}`. A request such as `area.render {"bsp":0,"menu":true}`
+  opens the picker even when BSP 0 is current. Successive `shell.capture`
+  calls on World preserve the open picker. A single structure has no
+  menu or filter.
   `failure` is the reason a switch failed, or null. Only a held game
   switches in the background
   ([bsp-editing.md](../bsp-editing.md#the-rendered-bsp)).
