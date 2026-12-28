@@ -179,16 +179,17 @@ fn a_bone_picked_in_the_tree_is_picked_everywhere() {
     });
 }
 
-/// The retail clip's playback and movement are off with reasons.
+/// How a clip moves him is only shown. Its length and how it plays are
+/// chosen in a copy: off on the retail clip, and marked once changed.
 #[test]
 fn what_nothing_changes_in_a_clip_has_no_mark() {
     page("clip-plain", |h, _app| {
         let has = |h: &Headless, part: &str| h.scene.find(&format!("pane-clip-properties>##{part}")).is_ok();
         for part in ["clip-plays", "clip-moves"] {
             assert!(h.scene.find(&format!("pane-clip-properties>###{part}-field")).is_ok(), "{part}");
-            assert!(!has(h, &format!("{part}-mark")), "{part}");
         }
-        assert!(has(h, "clip-length-mark"));
+        assert!(!has(h, "clip-moves-mark"));
+        assert!(has(h, "clip-plays-mark") && has(h, "clip-length-mark"));
     });
 }
 
