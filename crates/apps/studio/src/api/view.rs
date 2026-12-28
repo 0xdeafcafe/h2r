@@ -753,7 +753,7 @@ pub fn object_time(app: &mut App, p: &P) -> Reply {
 /// `view.pick`: what a plain left click at `uv` (0..1 over the viewport's
 /// picture, x right, y down) would pick (docs/apps/studio/light-lens.md,
 /// "Sky, clouds and sun in the viewport"), in the order the viewport
-/// tests it: the time bar along the foot, the sun's or the moon's handle
+/// tests it: the sun's or the moon's handle
 /// (`app::sky_pick`, as `viewport::daylight` draws them), a live object, a
 /// placement, a trigger volume, a navigation pick or a collision surface
 /// (`viewport::pick_action`), a shown surface with nothing on it, else
@@ -788,20 +788,17 @@ pub fn pick(app: &mut App, p: &P) -> Reply {
     let camera = *app.session.camera();
     let ray = camera.ray(uv[0], uv[1], aspect);
     let lit = crate::viewport::daylight::shown(&app.desk(), size);
-    let bar = lit && uv[1] > crate::viewport::daylight::foot(size[1]);
 
     // The handles take the click first, unless the map's script moves the sun.
     let lights = sky_pick::lights(app, timeline::host_clock::Instant::now());
-    let light = lights.filter(|l| !l.scripted && !bar && lit).and_then(|l| {
-        let h = sky_pick::handles(&camera, aspect, &l, crate::viewport::daylight::foot(size[1]));
+    let light = lights.filter(|l| !l.scripted && lit).and_then(|l| {
+        let h = sky_pick::handles(&camera, aspect, &l, 1.0);
         sky_pick::light_at(&h, uv, size)
     });
 
     let empty = std::collections::BTreeSet::new();
     let mut out = json!({});
-    let kind = if bar {
-        "bar"
-    } else if let Some(light) = light {
+    let kind = if let Some(light) = light {
         match light {
             Light::Sun => "sun",
             Light::Moon => "moon",
@@ -845,7 +842,6 @@ pub fn pick(app: &mut App, p: &P) -> Reply {
 
     if select {
         match kind {
-            "bar" => {}
             "sun" | "moon" => app.pairing.environment.picked = Some(crate::app::environment::SkyPick::Sun),
             "sky" | "clouds" => {
                 app.dispatch(Action::Select(None));

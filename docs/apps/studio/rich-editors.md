@@ -1130,8 +1130,8 @@ moves. `strings.set {stage: true}` and `strings.draft.list`, `.save` and
 
 An effect (`effe`), a particle (`prt3`), a decal (`deca`), a flare (`lens`)
 and a light (`ligh`) open in the [Effect screen](design/effect.md). A sky
-(`sky `) has a view of its own beside its fields (`fields::fx::sky`). A
-card's picture of one of these is `FxUi::hover` (`fields::fx`).
+(`sky `) opens the [Skybox](design/skybox.md) when it is the open level's
+primary sky. Other sky tags open their fields in **Form**. A card's picture of one of these is `FxUi::hover` (`fields::fx`).
 
 For a decal, **Form → Preview** draws its bitmap at the larger radius,
 with the midpoint tint and initial opacity. Drag to orbit, scroll to
@@ -1361,7 +1361,7 @@ the first one whose needs are met.
 | N1 (built) | **Strings, read**: every string by name and language, searched | S | nothing | an invented table lists and searches in each language |
 | K4 | **Re-record from input**: the game's `recording.capture`, the capture flow | L | K2, K3 | a capture on the fake game encodes to a stream that walks clean; the determinism check is in "Not verified" |
 | S6 | **Xbox shader programs, write**: the vertex assembler, the combiner encoder and parser, the writes | L | S4, X2 | `assemble(disassemble(p)) == p` and `encode(decode(d)) == d` on invented programs; over-limit and untranslatable programs are refused |
-| E1 (built) | **Effects family tabs**: Effect (tracks, stage, emitters), Particle, Decal (with the level's placed decals in the viewport), Sky (dome, sun chart, fog), Flare, Light; `fx.read` | L | F1, C1, S1 | invented `effe`, `prt3`, `deca`, `sky `, `lens`, `ligh` and scenario decals read back their values and paths; the preview births a tick's rate on the shape and is the same at the same time |
+| E1 (built) | **Effects family tabs**: Effect (tracks, stage, emitters), Particle, Decal (with the level's placed decals in the viewport), Sky (Skybox), Flare, Light; `fx.read` | L | F1, C1, S1 | invented `effe`, `prt3`, `deca`, `sky `, `lens`, `ligh` and scenario decals read back their values and paths; the preview births a tick's rate on the shape and is the same at the same time |
 | E2 (built) | **Rendered effects and In use**: the Effect and Particle stages through the game's particle draw (`app::fx::render`), Schematic kept; the Particle tab's effects that emit it; the Shader tab's objects that draw it; `fx.render` | M | E1, S1 | Studio's particles become mirror births at their own age and life, grouped one GPU system a `prt3`; the rendered camera projects as the schematic's; refusals keep the game's names; a particle's and a shader's users are the systems and objects that name them; `fx.render` starts at the first burst, fits its camera to the births and warns of what it leaves out |
 | A5 (built) | **Facial sequences**: the engine read of the second extra-info payload, written up as a note | S | A2 | the note states the layout with addresses, or that the disc has none |
 

@@ -1,6 +1,6 @@
 //! What the Tag screen (`ui::screens::tag`) draws with: a tag's form rows
 //! ([`form`]), its facts and the editors of the kinds that have no screen yet
-//! ([`kind_view`]). Actions go through the same navigation and editing
+//! Actions go through the same navigation and editing
 //! commands as the scene inspector.
 use std::collections::HashMap;
 #[cfg(feature = "native")]
@@ -32,10 +32,6 @@ use crate::theme;
 use crate::ui::kit::feedback::{self, Level};
 use crate::ui::kit::form as kit_form;
 use crate::ui::kit::row::Row;
-#[cfg(feature = "native")]
-use crate::ui::map_list::MapListUi;
-#[cfg(feature = "native")]
-use crate::viewport::Gpu;
 
 #[path = "disc.rs"]
 pub(in crate::ui) mod disc;
@@ -405,36 +401,6 @@ pub(in crate::ui) fn facts(app: &App, t: &TagEntry) -> (String, String) {
         dev = format!("{dev} \u{b7} {line}");
     }
     (words.join(" \u{b7} "), dev)
-}
-
-/// Draw the views hosted in the tag document. Dedicated editors own
-/// their screens and fall back to Form here.
-#[cfg(feature = "native")]
-pub(in crate::ui) fn kind_view(ui: &Ui, app: &mut App, st: &mut TagsUi, id: TagId, gpu: &mut Gpu<'_>, pictures: &mut MapListUi, actions: &mut Vec<Action>) {
-    let doc = app.shown_tags();
-    let Some(t) = doc.tag(id) else { return };
-    let group = t.group;
-    if matches!(t.access, Access::None(_)) || coverage(doc, id).is_none() {
-        return;
-    }
-    st.panel.follow(app);
-    let shown = fields::rich::tab(group, &st.panel.settings.tab);
-    let Some(view) = fields::rich::tag_view(group, shown) else { return };
-    if view.id == super::clouds_tab::TAB {
-        // The Clouds tab draws with the app mutable: it opens the World.
-        super::clouds_tab::tab(ui, app, id);
-    } else if group == crate::app::fx::SKY {
-        let mut cx = fields::rich::ViewCx {
-            gpu,
-            pictures,
-            panel: &mut st.panel,
-            fx: &mut st.fx,
-        };
-        fields::fx::sky::draw_sky(ui, app, id, &mut cx, actions);
-    } else {
-        st.panel.settings.tab = fields::rich::DATA_TAB.to_owned();
-    }
-    st.panel.store(app);
 }
 
 /// The fields of tag `id`, or of the one element the navigation opened

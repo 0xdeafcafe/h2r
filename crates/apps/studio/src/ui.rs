@@ -44,8 +44,6 @@ mod rebuild;
 mod restart_views;
 mod restart_scroll;
 mod pose;
-/// The Clouds tab of a `clds` tag; `fields::rich` names it.
-pub(crate) mod clouds_tab;
 pub mod library;
 pub mod tag_tree;
 mod source_view;
@@ -1545,7 +1543,7 @@ impl Studio {
             self.viewport.hide_surface();
             if map_is_visible(app) {
                 let [x, y] = ui.cursor_screen_pos();
-                let ([w, h], _) = game_view::pane(ui, app);
+                let ([w, h], _) = game_view::pane(ui);
                 ui.dummy([w, h]);
                 play.overlay(ui, app, Some([x, y, w, h]));
                 areas::rendered_note(ui, app, [x, y, w, h]);

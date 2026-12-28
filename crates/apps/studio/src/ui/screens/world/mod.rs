@@ -108,6 +108,13 @@ pub(in crate::ui) fn shows(app: &App) -> bool {
     app.front_page() == Page::World && app.loaded_halo1().is_none() && app.campaign_evolved_view().is_none() && Studio::world_has(app)
 }
 
+#[cfg(feature = "native")]
+pub(in crate::ui) fn variant_looks(cx: &mut Cx<'_, '_>) {
+    view::show(cx);
+    bar::gap(cx.ui);
+    view::light(cx);
+}
+
 /// The browser opens Halo 2's levels alone.
 #[cfg(not(feature = "native"))]
 pub(in crate::ui) fn shows(app: &App) -> bool {
@@ -607,14 +614,15 @@ impl Screen for World {
     fn panes(&self, app: &App) -> Vec<Pane> {
         if Self::variant(app).is_some() {
             return vec![
-                Pane::new("forge-palette", "Palette", Icon::Crate, Place::Left).size(size::RIGHT.0),
-                Pane::new("forge-variant", "Placement", Icon::Settings, Place::Right).size(size::RIGHT.0),
+                Pane::new("forge-palette", "Palette", Icon::Crate, Place::Left).size(size::LEFT.0),
+                Pane::new("forge-variant", "Forge variant", Icon::Settings, Place::Right).size(size::RIGHT.0),
             ];
         }
         let mut panes = self.hand(app).panes(app);
         panes.push(Pane::new(PROPERTIES, "Properties", Icon::Settings, Place::Right).size(size::RIGHT.0));
         if self.game.is_some() {
             panes.push(Pane::new("game", "Game", Icon::Play, Place::Right).size(size::RIGHT.0));
+            panes.push(Pane::new("play-changes", "Changes during play", Icon::Undo, Place::Foot));
         }
         panes.extend(aside::here(app).into_iter().map(aside::Aside::pane));
         panes.extend(colours::panes(app));
@@ -641,6 +649,8 @@ impl Screen for World {
                     draw(cx);
                 }
             }
+            #[cfg(feature = "native")]
+            "play-changes" => crate::ui::play::game_changes_pane(cx),
             _ if self.asides.draw(id, cx) => {}
             _ if self.colours.draw(id, cx) => {}
             _ => {

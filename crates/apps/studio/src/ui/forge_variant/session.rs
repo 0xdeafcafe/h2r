@@ -1,8 +1,7 @@
 use super::*;
 
 use crate::app::live_account::LiveAction;
-use crate::play::pair::GAME_NEVER;
-use crate::theme::{self, icon};
+use crate::theme;
 use crate::ui::kit::touch::disabled;
 use crate::ui::kit::{bar as kit_bar, button, disclosure, feedback, overlay, tips, words};
 
@@ -50,14 +49,11 @@ fn meter(ui: &Ui, label: &str, used: u64, limit: u64) {
     } else {
         theme::OK
     };
-    words::muted(ui, label);
-    feedback::progress_labelled(
-        ui,
-        [ui.content_region_avail()[0], ui.text_line_height()],
-        Some(fraction),
-        ink,
-        &format!("{used} of {limit}"),
-    );
+    let value = format!("{used} of {limit}");
+    let tip = tips::Tip::new(label, &value);
+    crate::ui::kit::form::Property { id: label, tip, fixed: true, ..Default::default() }.show(ui, |width, _| {
+        feedback::progress_labelled(ui, [width, crate::ui::kit::tokens::size::field()], Some(fraction), ink, &value);
+    });
 }
 
 pub(super) fn live(ui: &Ui, app: &App, actions: &mut Vec<Action>) {
@@ -69,29 +65,6 @@ pub(super) fn live(ui: &Ui, app: &App, actions: &mut Vec<Action>) {
                 format!("Forge session: {} placements, {} changed", things.len(), state.changed()),
             ),
             None => words::muted(ui, "Forge session: placements unavailable"),
-        }
-        if tips::told(
-            ui,
-            button::ghost(ui, icon::ROTATE, "forge-live-refresh"),
-            "Read the game's placements and object pool again",
-        ) {
-            actions.push(Action::Forge(ForgeAction::Refresh));
-        }
-    } else {
-        let off = if app.pairing.game_never {
-            Some(GAME_NEVER)
-        } else if app.session.map_name().is_none() {
-            Some("Open a level to start Forge")
-        } else {
-            None
-        };
-        let label = format!("{} Start in Forge###forge-live-start", icon::MAP);
-        if tips::told(
-            ui,
-            button::label_action(ui, &label, off),
-            "Start the open level in Forge with its open variant, if one is available",
-        ) {
-            actions.push(Action::Forge(ForgeAction::Play));
         }
     }
     if let Some(error) = &app.forge_variants.live.error {
@@ -161,35 +134,35 @@ pub(super) fn tools(ui: &Ui, app: &App, actions: &mut Vec<Action>) {
         None
     };
 
-    kit_bar::action_group(ui, |row| {
-        let width = kit_bar::action_width(row.ui(), "Objects", button::ButtonKind::Ghost);
-        let picked = row.item(width, |ui| {
-            let _off = disabled::off(ui, objects_off);
-            tips::told(
-                ui,
-                button::named_tool(ui, "Objects", "forge-tool-objects", editing),
-                "Open the variant's object editor in Studio",
-            )
+    let rows = [
+        [
+            ("Objects", "forge-tool-objects", "Open the variant's object editor in Studio", objects_off),
+            ("Links", "forge-tool-links", "Connect placed objects", Some("Choose Links in the game's Forge tools")),
+            ("Nav", "forge-tool-nav", "Build and inspect the navigation mesh", Some("Choose Nav in the game's Forge tools")),
+            ("AI", "forge-tool-ai", "Set up AI encounters", Some("Choose AI in the game's Forge tools")),
+        ],
+        [
+            ("Volumes", "forge-tool-volumes", "Place barriers and triggers", Some("Forge variants cannot store editable barriers or triggers")),
+            ("Emitters", "forge-tool-emitters", "Place projectile emitters", Some("Forge variants cannot store projectile emitters")),
+            ("Shape", "forge-tool-shape", "Edit level geometry", Some("Forge variants cannot store mesh or collision edits")),
+            ("Paint", "forge-tool-paint", "Paint level surfaces", Some("Forge variants cannot store surface paint")),
+        ],
+    ];
+    for tools in rows {
+        kit_bar::action_group(ui, |row| {
+            for (name, id, does, why) in tools {
+                let objects = id == "forge-tool-objects";
+                let width = kit_bar::action_width(row.ui(), name, button::ButtonKind::Ghost);
+                let pressed = row.item(width, |ui| {
+                    let _off = disabled::off(ui, why);
+                    tips::told(ui, button::named_tool(ui, name, id, objects && editing), does)
+                });
+                if pressed && objects {
+                    actions.push(Action::OpenForge);
+                }
+            }
         });
-        if picked {
-            actions.push(Action::OpenForge);
-        }
-        for (name, id, does, why) in [
-            ("Links", "forge-tool-links", "Connect placed objects", "Choose Links in the game's Forge tools"),
-            ("Nav", "forge-tool-nav", "Build and inspect the navigation mesh", "Choose Nav in the game's Forge tools"),
-            ("AI", "forge-tool-ai", "Set up AI encounters", "Choose AI in the game's Forge tools"),
-            ("Volumes", "forge-tool-volumes", "Place barriers and triggers", "Forge variants cannot store editable barriers or triggers"),
-            ("Emitters", "forge-tool-emitters", "Place projectile emitters", "Forge variants cannot store projectile emitters"),
-            ("Shape", "forge-tool-shape", "Edit level geometry", "Forge variants cannot store mesh or collision edits"),
-            ("Paint", "forge-tool-paint", "Paint level surfaces", "Forge variants cannot store surface paint"),
-        ] {
-            let width = kit_bar::action_width(row.ui(), name, button::ButtonKind::Ghost);
-            row.item(width, |ui| {
-                let _off = disabled::off(ui, Some(why));
-                tips::told(ui, button::named_tool(ui, name, id, false), does);
-            });
-        }
-    });
+    }
 }
 
 #[cfg(all(test, feature = "native"))]

@@ -72,11 +72,6 @@ impl Starts {
             .collect();
         swatch::cards_over(cx.ui, &cards).map(|n| Some(fogs::NAMES[n?]))
     }
-
-    /// All of them in one list, for the bar over the picture.
-    pub(super) fn names() -> Vec<String> {
-        fogs::NAMES.map(titled).to_vec()
-    }
 }
 
 fn picture(name: &str) -> Picture {

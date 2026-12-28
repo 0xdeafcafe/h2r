@@ -159,6 +159,19 @@ impl Screen for Settings {
                 ) && let Err(why) = cx.app.update.set_restart_when_built(on) {
                     cx.app.error(format!("The setting was not kept: {why}"));
                 }
+                if !cx.app.upscale.desktop()
+                    && let Some(on) = switch(
+                        ui,
+                        "settings-unverified-geometry",
+                        Tip::new(
+                            "Allow unverified geometry writes",
+                            "Lets a saved copy of the level include geometry edits that have not been checked in game",
+                        ),
+                        cx.app.modeling.allow_unverified,
+                    )
+                {
+                    cx.app.dispatch(crate::app::Action::SetAllowUnverifiedGeometry(on));
+                }
                 self.sections.mark(ui, Part::Appearance);
                 appearance(ui, cx.app);
                 let tip = Tip::new("Motion", "Change Reduce Motion in your system's accessibility settings");

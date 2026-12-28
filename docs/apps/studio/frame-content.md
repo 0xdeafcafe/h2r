@@ -318,7 +318,8 @@ bench shows; none is Here alone.
 `node.peek` reads what a click would open without moving the chain: type,
 path, destination, reach and variants, whether the open level holds the node
 (`here`), who changes it, the actions (`place` only for placeable groups),
-and the edit strip. Space shows it as a card beside the pointer, opening
+and the edit strip. Space on a tag opens the shared [tag preview](frame.md#tag-hover-card).
+On other links, Space opens the facts card beside the pointer, opening
 away from the nearer window edges (`chain_row::peek_card`,
 `frame::peek_corner`; under the bar's left end when the pointer is off the
 window): the type's glyph and the name with its type in words, the path,

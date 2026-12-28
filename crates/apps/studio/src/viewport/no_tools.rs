@@ -27,7 +27,7 @@ pub(crate) struct ToolView {
     /// Edit mode's pointer, hover and gizmo drag.
     pub(super) mesh: mesh_tool::MeshInput,
     daylight: daylight::Daylight,
-    /// The time-of-day bar stays away: the picture's screen has bars of its
+    /// The sun and moon handles stay away: the picture's screen has bars of its
     /// own.
     pub(crate) no_daylight: bool,
     /// The Building tool's press ([`building_tool`]).
@@ -163,7 +163,7 @@ impl ViewportView {
         self.measured(ui, &*stage, over);
         // The level's own cameras, with the Camera tool.
         self.level_cameras(ui, &*stage, over);
-        // The time-of-day bar along the foot and the sun's handle in the sky.
+        // The sun and moon handles in the sky.
         let (over_day, using_day) =
             if self.tools.no_daylight { (false, false) } else { self.tools.daylight.run(ui, stage, origin, size, camera) };
         (over_brush || over_whole || over_day, using_brush || using_whole || using_day)

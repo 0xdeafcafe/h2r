@@ -279,7 +279,9 @@ ick writes in a folder of games.
 
 Its row's details have what can be brought in: the level e10 as a grey box, and
 its weapons and player. **See its files** lists what is in its containers in a
-**Files** pane beside Levels, **One file...** does so for one `.utoc` or
+**Files** pane beside Levels. Its Container choice filters the same entries
+table at every width, and selecting a tag opens its read-only facts and root
+fields. **One file...** does so for one `.utoc` or
 `.pak`, and **Definitions...** picks the folder that says how its tags are read
 ([import.md](../../../games/campaign-evolved/import.md#studio-import)).
 

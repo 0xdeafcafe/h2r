@@ -575,13 +575,14 @@ impl Sky {
             let done = env::set_hour(cx.app, to).map(drop);
             self.told(done);
         }
-        let scripted = off.is_some();
-        let words: &[&str] = if scripted { &["Stands still", "Runs", "Is a script's"] } else { &["Stands still", "Runs"] };
+        let authored = env::own_sky(cx.app);
+        let kinds = [CycleKind::Static, CycleKind::Cycle, CycleKind::Scripted];
+        let labels = ["Stands still", "Runs", "Is a script's"];
         let tip = Tip::new("Clock", "Whether it is always this hour, or the day goes on from it while one plays");
-        let on = if scripted { 2 } else { usize::from(runs) };
-        if let Some(n) = land::choice(ui, "sky-clock", tip, words, on).filter(|n| *n != on) {
-            let kind = [CycleKind::Static, CycleKind::Cycle, CycleKind::Scripted][n];
-            let done = env::set_kind(cx.app, kind).map(drop);
+        let on = if authored { usize::from(runs) } else { kinds.iter().position(|&kind| kind == cx.app.pairing.environment.draft.kind).unwrap_or(0) };
+        let labels = if authored { &labels[..2] } else { &labels[..] };
+        if let Some(n) = land::choice(ui, "sky-clock", tip, labels, on).filter(|n| *n != on) {
+            let done = env::set_kind(cx.app, kinds[n]).map(drop);
             self.told(done);
         }
         let time = env::clock(hour(cx.app));
@@ -594,13 +595,28 @@ impl Sky {
             #[cfg(feature = "native")]
             self.heard(own::strength(cx));
         }
-        if runs {
+        if runs && off.is_none() {
             let mut minutes = cx.app.pairing.environment.draft.period_minutes;
+            let speeds = env::speeds(cx.app);
+            let labels = speeds.map(|(label, _)| label);
+            let on = speeds.iter().position(|&(_, value)| (minutes - value).abs() < 0.001).unwrap_or(usize::MAX);
+            let tip = Tip::new("Speed presets", "Sets how many minutes a day takes");
+            if let Some(n) = land::one_of(ui, "sky-speed-preset", tip, &labels, on) {
+                minutes = speeds[n].1;
+                self.told(env::set_speed(cx.app, minutes).map(drop));
+            }
             let tip = Tip::new("A day takes", "From one midnight to the next, while one plays");
             if number(ui, "sky-minutes", tip, 24.0, &mut minutes, [0.5, PERIOD_MAX], 0.25, "minutes") {
                 let done = env::set_speed(cx.app, minutes).map(drop);
                 self.told(done);
             }
+        }
+        if !authored && cx.app.pairing.environment.draft.sun.is_some() {
+            land::acts(ui, |width| {
+                if Button::new("sky-reset-sun", "Reset sun", "Puts the sun back on the day's path").width(width).off(off).show(ui) {
+                    self.told(env::reset_sun(cx.app).map(drop));
+                }
+            });
         }
     }
 

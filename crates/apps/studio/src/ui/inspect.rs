@@ -5,28 +5,17 @@
 //! the global bar's Step. Every control is provided by `ui::kit`.
 use dear_imgui_rs::Ui;
 
-use super::frame::{self, Rect};
+use super::frame;
 use crate::app::App;
 use crate::app::graph::Address;
 use crate::app::inspect::{self, Explained, Place, hit_address};
 use crate::play::inspect::{Ask, SPEEDS, STEPS};
 use crate::theme;
 use crate::ui::kit::bar::action_group;
-use crate::ui::kit::form::Property;
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::row::Row;
 use crate::ui::kit::tips::{self, Tip};
-use crate::ui::kit::{disclosure, field, tabs, words};
-
-/// A tag or placement's Game view opens the same table as a World pick.
-pub(super) fn show_objects(app: &mut App, address: Option<&str>, filter: Option<&str>) {
-    let id = address.and_then(|s| s.strip_prefix("game:")).and_then(|rest| frame::docking::picked_object(app, rest));
-    let live = &mut app.pairing.engine_live;
-    live.set_filter(filter.unwrap_or_default());
-    live.set_offset(0);
-    live.select(id);
-    app.hop_to(Address::Other { kind: "game".into(), rest: "objects".into() }, "primary");
-}
+use crate::ui::kit::{tabs, words};
 
 mod table;
 mod views;
@@ -69,22 +58,11 @@ impl crate::ui::screens::world::Hand for Tool {
             }
             return;
         }
-        views::choose(ui, app);
-        match app.pairing.inspect.lens {
-            1 => views::why(ui, app),
-            2 => views::layers(ui, app),
-            3 => views::values(ui, app),
-            _ => {
-                match rest {
-                    Some(rest) => { details(ui, app, &rest); }
-                    None => words::wrapped(ui, "Pick a surface in the game or open a face from Problems."),
-                }
-                if check(ui, app) {
-                    cx.studio.problems.only("check", "geometry.seams");
-                }
-            }
-        }
-        rail(ui, app);
+        let picked = app.pairing.inspect.landed.as_ref().and_then(|address| match address {
+            Address::Other { rest, .. } => Some(rest.clone()),
+            _ => None,
+        });
+        crate::ui::kit::touch::scroll(cx.ui, "##inspect-pick", cx.room, || pane(cx, picked.as_deref(), false));
     }
 
     fn status(&self, app: &App) -> Status {
@@ -130,13 +108,6 @@ fn face_of(app: &App, rest: &str) -> Result<String, String> {
     }
 }
 
-fn fact(ui: &Ui, id: &str, name: &str, text: &str) {
-    let tip = Tip::new(name, text);
-    Property { id, tip, fixed: true, ..Property::default() }.show(ui, |w, _| {
-        field::note(ui, &words::fit(ui, text, w));
-    });
-}
-
 fn title(rest: &str) -> String {
     match inspect::place_of(rest) {
         Place::Face(f) => format!("Face {} · Part {}", f.triangle, f.part),
@@ -148,65 +119,45 @@ fn title(rest: &str) -> String {
     }
 }
 
-/// Keep the pick beside the World. A pixel can still name the surface
-/// under it when the level that supplied that surface is no longer open.
-pub(super) fn face_window(ui: &Ui, app: &mut App, r: Rect, rest: &str) {
-    crate::ui::kit::pane::window::inset(ui, "##bench-face", r.size, || {
-        let pixel = inspect::place_of(rest) == Place::Pixel;
+/// The same inspector serves a picture pick and an address opened from
+/// Problems or the chain.
+pub(super) fn pane(cx: &mut Cx<'_, '_>, picked: Option<&str>, show_comparison: bool) {
+    let (ui, app) = (cx.ui, &mut *cx.app);
+    let source = picked.and_then(|rest| face_of(app, rest).ok());
+    if let Some(rest) = picked.filter(|rest| inspect::place_of(rest) == Place::Pixel) {
         words::group_header(ui, &title(rest));
-        let hit = app.pairing.inspect.hits.get(&format!("game:{rest}"));
-        if let Some(hit) = hit {
-            if let Some(distance) = hit["distance"].as_f64() {
-                fact(ui, "pick-distance", "Distance", &format!("{distance:.3} world units"));
-            }
-            if let Some(point) = hit.get("point").and_then(|v| serde_json::from_value::<[f32; 3]>(v.clone()).ok()) {
-                fact(ui, "pick-point", "Hit position", &v3(point));
-            }
-            if let Some(weights) = hit.get("bary").and_then(|v| serde_json::from_value::<[f32; 3]>(v.clone()).ok()) {
-                fact(ui, "face-bary", "Corner weights", &v3(weights));
+        if let Some(face) = &source
+            && Row::new("pick-face", &title(face)).list().icon(Icon::Mesh).does("Open the surface under this pixel").show(ui).clicked
+        {
+            app.pairing.inspect.lens = 0;
+            frame::hop(app, Address::Other { kind: "game".into(), rest: face.clone() });
+        }
+    }
+    views::choose(ui, app);
+    match app.pairing.inspect.lens {
+        1 => views::why(ui, app, picked),
+        2 => {
+            if Button::new("inspect-rendering", "Open Rendering", "Shows the running game's passes and timing").show(ui) {
+                app.open_tool_page(crate::app::shell::LinkPage::Rendering);
             }
         }
-        let source = face_of(app, rest);
-        if pixel && let Ok(face) = &source {
-            let hit = Row::new("pick-face", &title(face)).list().icon(Icon::Mesh).does("Open the surface under this pixel").show(ui);
-            if hit.clicked {
-                app.pairing.inspect.lens = 0;
-                frame::hop(app, Address::Other { kind: "game".into(), rest: face.clone() });
-            }
-        }
-        let pick = &app.pairing.inspect;
-        let others: Vec<_> = pick.landed.iter().chain(&pick.rail).cloned().collect();
-        let other_hits = others.iter().enumerate().filter(|(_, a)| {
-            !matches!(a, Address::Other { rest: link, .. } if link == rest || source.as_ref().ok() == Some(link))
-        });
-        for (i, a) in other_hits {
-            let Address::Other { rest, .. } = a else { continue };
-            let hit = Row::new(&format!("pick-rail-{i}"), &title(rest)).list().icon(Icon::Target)
-                .does("Open another hit from the same pick").show(ui);
-            if hit.clicked {
-                frame::hop(app, a.clone());
-            }
-        }
-        views::choose(ui, app);
-        match app.pairing.inspect.lens {
-            1 => views::why(ui, app),
-            2 => views::layers(ui, app),
-            3 => views::values(ui, app),
-            _ => {
-                if let Ok(rest) = source {
-                    if let Some(e) = details(ui, app, &rest) {
-                        comparison(ui, app, &e);
-                    }
-                } else {
-                    words::muted(ui, "No surface was recorded at this pixel");
+        3 => views::values(ui, app),
+        _ => {
+            if let Some(rest) = &source {
+                if let Some(explained) = details(ui, app, rest)
+                    && show_comparison
+                {
+                    comparison(ui, app, &explained);
                 }
-                check(ui, app);
+            } else {
+                words::wrapped(ui, "Pick a surface in the game or open a face from Problems.");
+            }
+            if check(ui, app) {
+                cx.studio.problems.only("check", "geometry.seams");
             }
         }
-        if disclosure::fold(ui, "Time###pick-time", app.pairing.published.is_some()) {
-            strip(ui, app);
-        }
-    });
+    }
+    rail(ui, app, picked, source.as_deref());
 }
 
 fn details(ui: &Ui, app: &mut App, rest: &str) -> Option<Explained> {
@@ -294,13 +245,21 @@ fn check(ui: &Ui, app: &mut App) -> bool {
     ran
 }
 
-fn rail(ui: &Ui, app: &mut App) {
-    for (i, a) in app.pairing.inspect.rail.clone().into_iter().enumerate() {
-        if let Address::Other { rest, .. } = &a
-            && Row::new(&format!("pick-rail-{i}"), &title(rest)).list().icon(Icon::Target)
-                .does("Open another hit from the same pick").show(ui).clicked
+fn rail(ui: &Ui, app: &mut App, picked: Option<&str>, source: Option<&str>) {
+    let state = &app.pairing.inspect;
+    let hits: Vec<_> = state.landed.iter().chain(&state.rail).enumerate().filter_map(|(i, a)| {
+        let Address::Other { rest, .. } = a else { return None };
+        (Some(rest.as_str()) != picked && Some(rest.as_str()) != source).then(|| (i, a.clone(), title(rest)))
+    }).collect();
+    if hits.is_empty() {
+        return;
+    }
+    words::group_header(ui, "Other hits");
+    for (i, address, name) in hits {
+        if Row::new(&format!("pick-rail-{i}"), &name).list().icon(Icon::Target)
+            .does("Open another hit from the same pick").show(ui).clicked
         {
-            frame::hop(app, a);
+            frame::hop(app, address);
         }
     }
 }

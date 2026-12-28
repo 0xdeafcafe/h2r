@@ -51,6 +51,10 @@ as a WAV. Save puts the sound and its tracks in
 the package in the page's own files
 ([web-editor.md](../../studio-web/web-editor.md#saving)).
 
+Opening a WAV item from a package opens its Sound document. It reads the saved
+project beside the item when there is one, otherwise it puts the source and its
+saved edits on one track. Opening the same item again focuses that document.
+
 ## Hands on it
 
 | Gesture | Does |

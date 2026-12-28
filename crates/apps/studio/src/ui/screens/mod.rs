@@ -97,10 +97,12 @@ pub(super) fn all() -> Vec<Box<dyn Screen>> {
         Box::new(shortcuts::Shortcuts::default()),
         Box::new(material::Material::default()),
         Box::new(model::Model::default()),
+        Box::new(model::source::SourceModel::default()),
         Box::new(rig::Rig::default()),
         Box::new(profiler::Profiler::default()),
         Box::new(running::Running::default()),
         Box::new(vr::Vr::default()),
+        Box::new(super::vr_grip::Grip),
         Box::new(devices::Devices::default()),
         Box::new(effect::EffectScreen::default()),
         Box::new(picture::Picture::default()),
@@ -133,7 +135,6 @@ pub(super) fn all() -> Vec<Box<dyn Screen>> {
         Box::new(Tools(LinkPage::GenerateLightmaps)),
         Box::new(Document::new("structure")),
         Box::new(Document::new("source")),
-        Box::new(Document::new("forge")),
         Box::new(Document::new("document")),
     ]
 }

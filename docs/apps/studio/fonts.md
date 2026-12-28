@@ -140,13 +140,13 @@ with the last successful save, including after undo and redo. The API's
 
 ## In the browser
 
-**Tools > Fonts** in the browser's Studio is the same page (`crates/apps/studio/src/app/browser/fonts.rs`). What differs:
+**Tag > Fonts** in the browser's Studio is the same page (`crates/apps/studio/src/app/browser/fonts.rs`). What differs:
 
 | Part | In the browser |
 |---|---|
 | The disc's fonts | read while the page shows and a level of the disc is open, one after the other: `font_table.txt`, then the font that is asked for or that the game calls first, then the rest. A press on one that is not here yet opens it once it is |
 | **Open a font file…** | the browser's picker. The file's name needs no ending: what it holds says that it is a font (`App::takes_font`) |
-| A folder of fonts | read with the game folder that has it (**File > Open game folder**) |
+| A folder of fonts | read with the game folder that has it (**File > Open from this device > Open game folder**) |
 | **Import** | takes a TTF or OTF from the picker or dropped on the page |
 | **Download the font**, Ctrl+S | gives the visitor the edited font under its own name. There is no **Saves to**: a package holds no fonts |
 | Another font over unsaved edits | is refused once, with why. The same press again drops them |

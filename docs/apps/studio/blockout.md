@@ -168,7 +168,7 @@ verdicts are the gauge findings of `blockout.check`.
 
 ### In the browser
 
-**Tools > Block-out** is the same mode on a [map made there](../studio-web/web-editor.md#a-map-made-here): its shapes, snaps, groups, materials, size guides and Undo. It has no Plan, no Reference and no **Play here**.
+**Level > Block-out** is the same mode on a [map made there](../studio-web/web-editor.md#a-map-made-here): its shapes, snaps, groups, materials, size guides and Undo. It has no Plan, no Reference and no **Play here**.
 
 | Part | In the page |
 |---|---|

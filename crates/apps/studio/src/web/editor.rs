@@ -397,15 +397,6 @@ impl Editor {
         self.app.xbox_made(got);
     }
 
-    /// Whether a save may write a level's geometry.
-    pub fn unverified_geometry(&self) -> bool {
-        self.app.modeling.allow_unverified
-    }
-
-    pub fn allow_unverified_geometry(&mut self, allow: bool) {
-        self.app.dispatch(Action::SetAllowUnverifiedGeometry(allow));
-    }
-
     /// Files of the last visit came back: the ground, the water and the sky
     /// are read again, unless there is one already.
     pub fn files_came_back(&mut self) {
@@ -761,11 +752,6 @@ impl Editor {
         crate::app::App::takes_picture(name)
     }
 
-    /// Open New with Picture selected.
-    pub fn new_picture(&mut self) {
-        self.app.dialogs.new_map.get_or_insert_default().route = 2;
-    }
-
     /// Whether a picture that a package adds is in front.
     pub fn picture_in_front(&self) -> bool {
         self.app.own_picture_in_front().is_some()
@@ -792,11 +778,6 @@ impl Editor {
     /// Whether a sound is in front.
     pub fn sound_in_front(&self) -> bool {
         self.app.front_sound().is_some()
-    }
-
-    /// Open New with Sound selected.
-    pub fn new_sound(&mut self) {
-        self.app.dialogs.new_map.get_or_insert_default().route = 3;
     }
 
     /// Ask the page for a sound's file, to open as one of its own.
@@ -871,6 +852,11 @@ impl Editor {
     /// Bring the settings to the front.
     pub fn show_settings(&mut self) {
         self.app.open_tool_page(LinkPage::Settings);
+    }
+
+    /// Open the shared Guide.
+    pub fn show_guide(&mut self) {
+        self.app.open_tool_page(LinkPage::Guide);
     }
 
     /// Bring the list of keys to the front.

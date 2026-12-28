@@ -854,8 +854,9 @@ arrangement ([agent-api-workspace.md](agent-api/agent-api-workspace.md)).
 ### Tag hover card
 
 Use `h1` or `h3` at the start of a search in the Library
-to inspect a converted store. Pick a donor level and check the dependency
-list against the open map before writing a take. A blocker prevents the
+to inspect a converted store. Open a result to bring it into the current
+level. The Bring dialog picks a donor level and counts its dependencies
+before writing a take. A blocker prevents the
 write. The picker for an existing reference lists tags available in the
 current map.
 
@@ -869,7 +870,8 @@ takes no focus or clicks.
 |---|---|
 | At once | Name, type, game, literal path, then where it is in one line (`tag_preview::place_line`): how many maps hold it and whether the shown map, the one the scope chip names, is one (`In 32 maps, not 00a_introduction`); for a picture or a sound, its slot at its final size with a skeleton in it ([Preview slots](design-standards.md#preview-slots)) |
 | After 0.27 s (`PEEK_DELAY`) | The draft bitmap or a framed model ([in Studio light with Auto brightness](level-lights.md#the-light-of-an-objects-picture)), fitted in a 320 by 240 slot, or the waveform in a 56 pt band (its length and `Space plays`), fading in over the skeleton a frame after the delay. A tinted decal or a particle render for `effe` and `prt3`. A shader or legacy particle can show a labelled source bitmap |
-| Space on a sound | Plays or stops it (and does not peek). Leaving the row stops it. Space typed into a search box does not audition |
+| Space on a tag, outside an active field | Holds the same card beside the pointer, opening its preview immediately. Space again or Esc closes it |
+| Space on a hovered sound | Plays or stops it (and does not peek). Leaving the row stops it. Space typed into a search box does not audition |
 | Mouse button down, or Esc | No card |
 
 A preview needs the tag in the shown map. A tag the shown map lacks says

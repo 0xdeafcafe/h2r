@@ -601,7 +601,7 @@ pub(super) fn crop(w: u32, h: u32) -> ([f32; 2], [f32; 2]) {
     }
 }
 
-/// The card of Space on a chip or row (`frame::peek_rows`), beside the pointer:
+/// The card of Space on a non-tag chip or row, beside the pointer:
 /// the type's glyph and the name, the path, then its facts as two columns.
 /// It reads the node and moves nothing; Space or Esc closes it, and so do
 /// any click and the pointer reaching another row (`frame::peek_stays`).
@@ -609,6 +609,9 @@ pub(super) fn peek_card(ui: &Ui, app: &mut App) {
     let Some(address) = app.frame.peek.clone() else {
         return;
     };
+    if matches!(address, Address::Tag { .. }) {
+        return; // Tag previews use the shared media card.
+    }
     let clicked = [MouseButton::Left, MouseButton::Right, MouseButton::Middle].into_iter().any(|b| ui.is_mouse_clicked(b));
     if !frame::peek_stays(&address, app.frame.hovered_before.as_ref(), clicked) {
         app.frame.peek = None;

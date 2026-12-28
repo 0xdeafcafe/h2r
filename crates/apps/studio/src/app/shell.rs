@@ -1876,7 +1876,6 @@ impl App {
             v["asset"] = json!(source.asset());
             v["editor"] = json!(match &source.view {
                 super::assets::SourceView::Tag(_) => "tag_source",
-                super::assets::SourceView::Sound { .. } => "audition",
                 super::assets::SourceView::Model(_) => "modeling",
                 super::assets::SourceView::Picture(_) => "picture",
                 super::assets::SourceView::VrGrip(_) => "vr_grip",

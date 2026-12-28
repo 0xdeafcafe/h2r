@@ -441,12 +441,13 @@ fn the_frame_screens_render_with_one_shape() {
     let explained = crate::app::inspect::explain(&level, &face, None).unwrap();
     assert!(!explained.findings.is_empty(), "the seam is on the face");
     app.seed_face(explained);
-    app.pairing.inspect.on = true;
+    app.open_world().unwrap();
+    app.take_world_tool(crate::app::world_tool::WorldTool::Inspect).unwrap();
     app.pairing.inspect.rail = vec![crate::app::places::game_address(0x0001_0007)];
     app.frame.chain.restore(None);
     hop(&mut app, face.address(), "primary", Scope::Everywhere);
     shot(&mut h, &mut app, &dir, "10-face-lens");
-    assert!(rect(&h, "bench-face").is_some(), "the Face lens is the bench");
+    assert!(rect(&h, "pane-world-inspect-details").is_some(), "the Face lens is in World Inspect");
     assert!(
         h.controls.iter().any(|c| c.label.starts_with("1/10")),
         "the strip's speed is a segmented control of the helpers"

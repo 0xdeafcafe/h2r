@@ -48,7 +48,7 @@ on a paired game, and written into the tag's `content/sky` source by **Save**
 | The clouds' row in the Sky tool's list | `sky/layers.rs`, for `Item::Volume` |
 | The Sky tool's Clouds band, on a level with no clouds in a sky of its own | `sky.rs`, `Part::Clouds` |
 | A double-click on the clouds in the viewport | `clouds::open_editor`: the World, with the clouds picked. A single click, and `view.pick {select: true}`, only pick them and leave the open tool alone. Where the clouds are the sky's, the nearest Clouds layer of it is picked |
-| A `clds` tag in Tags | its **Clouds** tab says where they are edited, and **Open the clouds** goes there (`ui::clouds_tab`) |
+| A `clds` tag in Tags | **Sky** opens the clouds pane for the open level's cloud tag. Other tags open in **Form** (`ui/screens/tag/mod.rs`) |
 
 `Volume` holds the folds, the drag and the pictures. Each screen that draws
 the pane keeps one of its own.

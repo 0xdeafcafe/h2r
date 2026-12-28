@@ -24,7 +24,7 @@ use crate::ui::kit::bar;
 use crate::ui::kit::button::{Button, Tone, Tool};
 use crate::ui::kit::colour::{Along, Gradient, Kept, value::display};
 use crate::ui::kit::feedback::Level;
-use crate::ui::kit::field::{Combo, Number};
+use crate::ui::kit::field::Number;
 use crate::ui::kit::form;
 use crate::ui::kit::haze::{HazeLine, Slope, round_past};
 use crate::ui::kit::icon::Icon;
@@ -44,7 +44,6 @@ const VIEWS: [(FogView, &str, Icon, &str, &str, &str); 2] = [
     (FogView::Game, "fog-as-in-game", Icon::Controller, "As in game", "Leaves out what the game cannot do", "The mist as the game has it, or all of it"),
     (FogView::Off, "fog-off", Icon::Sun, "Without fog", "Clear air and no mist, in the picture alone. The level keeps its fog", "The level without fog, or with it"),
 ];
-const START_W: f32 = 120.0;
 const SIGHT_W: f32 = 104.0;
 /// What a line of the mist's numbers starts at when nothing gives one.
 const SHEETS: (f32, f32, f32) = (0.4, 16.0, 0.4);
@@ -574,15 +573,7 @@ impl Hand for Fog {
         let ui = cx.ui;
         let refusal = cx.app.air_refusal();
         let off = refusal.as_deref();
-        let names = Starts::names();
-        let words: Vec<&str> = names.iter().map(String::as_str).collect();
-        let tip = Tip::new("To start from", "Air and mist in place of the level's. The pane has their pictures");
-        if let Some(n) = Combo::new("fog-start", tip, "To start from", START_W).bar().icon(Icon::Fog).off(off).choose(ui, &words, usize::MAX) {
-            let done = cx.app.fog_preset(sky_edit::fogs::NAMES[n]);
-            self.told(done);
-        }
         if cx.app.mist_off().is_none() {
-            bar::gap(ui);
             places::tools(cx);
         }
         if let Some(was) = cx.app.level_sight() {

@@ -93,6 +93,14 @@ impl App {
     /// Opens the sound `source` of `package`, in front: the document beside
     /// it, when it was made from one.
     pub fn mix_open_item(&mut self, package: &str, source: &str) -> Result<u64, String> {
+        let input = MixInput::Package { id: package.to_owned(), path: source.to_owned() };
+        if let Some(id) = self.mixes.all().iter()
+            .find(|mix| mix.opened_from.as_ref() == Some(&input))
+            .map(|mix| mix.id)
+        {
+            self.show_mix(id);
+            return Ok(id);
+        }
         let dir = super::super::sound_replace::package_dir_in(&self.data_root(), package)?;
         let saved = mix_beside(&dir.join(source));
         let id = if saved.fs_is_file() {
@@ -108,7 +116,7 @@ impl App {
         };
         let mix = self.mixes.get_mut(id)?;
         mix.package = Some(package.to_owned());
-        mix.opened_from = Some(MixInput::Package { id: package.to_owned(), path: source.to_owned() });
+        mix.opened_from = Some(input);
         Ok(id)
     }
 

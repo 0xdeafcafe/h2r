@@ -3,12 +3,9 @@ use super::{View, form, show};
 use crate::app::shell::{Dest, LinkPage};
 use crate::app::tag_doc::{Access, TagEntry};
 use crate::app::Action;
-use crate::fields::{self, rich::DATA_TAB};
-use crate::ui::interact;
 use crate::ui::kit::feedback;
 use crate::ui::kit::icon::Icon;
 use crate::ui::shell::Cx;
-use crate::ui::tags::{self, receipt};
 
 /// A live link is a destination, not a second, truncated object table.
 /// Leave the tag on its previous view so Back cannot reopen Running game.
@@ -31,27 +28,12 @@ pub(super) fn draw(cx: &mut Cx<'_, '_>, t: &TagEntry, view: View) {
         View::Live => return live(cx, t),
         View::Grips => return grips(cx, t),
         View::Form | View::Bytes => return,
-        // The toolbar can select Model while this frame still draws the
-        // Tag screen. Leave that request for the next screen selection.
         View::Kind if cx.app.shows_model(cx.page) => return,
-        View::Kind => {}
-    }
-    let ui = cx.ui;
-    let (app, studio, actions) = (&mut *cx.app, &mut *cx.studio, &mut *cx.actions);
-    let st = &mut studio.tags;
-    let _dense = crate::ui::kit::tokens::density::density(ui, crate::ui::kit::tokens::density::Density::Compact);
-    crate::ui::kit::pane::window::inset(ui, "##tag-kind", cx.room, || {
-        interact::panel(ui, interact::Panel::TagData);
-        tags::access_band(ui, app, t);
-        receipt::bands(ui, app, st, t, actions);
-        st.panel.curve_docked = true;
-        st.panel.block_keys |= fields::curve::is_open(&st.panel);
-        tags::kind_view(ui, app, st, t.id, cx.gpu, &mut studio.map_list, actions);
-        st.play_reference(app);
-        if app.tag_fields.tab == DATA_TAB {
-            show(app, View::Form.id());
+        View::Kind => {
+            show(cx.app, View::Form.id());
+            form::draw(cx, t);
         }
-    });
+    }
 }
 
 /// How the weapon `t` is held is the VR page's.

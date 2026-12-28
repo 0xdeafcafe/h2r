@@ -276,7 +276,7 @@ written over (**Test** `a_file_that_does_not_read_is_said_and_not_written_over`)
 | A drag is one undo step, and written once it pauses | `a_drag_of_one_control_is_one_step_and_adding_a_layer_is_its_own`, `a_drag_is_written_once_it_pauses_and_each_level_keeps_its_own` |
 | A failed document write keeps its draft for the next save. A build waits for its source files to be written successfully | `a_failed_water_write_keeps_the_water_and_sky_for_the_next_save` |
 | All changes of a call go in, or none | `all_of_a_call_goes_in_or_none_and_undo_takes_it_back_in_the_package_too` |
-| While a level has a sky of its own, the time bar, the sun handle and the sun's strength change that sky | `the_time_bar_and_the_sun_handle_change_the_sky_and_the_game_gets_what_it_can` |
+| While a level has a sky of its own, the time, the sun handle and the sun's strength change that sky | `the_time_bar_and_the_sun_handle_change_the_sky_and_the_game_gets_what_it_can` |
 | All ground under the ground's water level is under water, with no document too | `all_below_the_ground_s_water_level_is_under_water_with_no_document` |
 | The ground's paint has a shore round each body once it rests, and the built ground is dark where it is wet. `terrain.json` says where they stand (`pools`), for the build | `a_lake_paints_its_own_beach_and_takes_it_along`, `ground_is_dark_in_a_pool_and_just_round_it` |
 | A level with no height sheet takes rectangles and outlines, and names the lakes and rivers left out | `a_level_with_no_height_sheet_has_pools_and_no_lakes_or_rivers` |

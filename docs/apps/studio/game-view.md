@@ -971,8 +971,11 @@ zero-tick frame before mounting the simulation.
 World opens **Game** beside the picture when a round starts
 (`ui/screens/world/mod.rs`, `ui/play.rs`). Click the Spartan picture to
 play. Escape gives back a borrowed unit first, then releases the keys.
-Choose Free cam to edit. The player and controller rows belong to Game.
-The Game pane closes when the round ends. The browser has no running host.
+The picture toolbar switches between **Spartan** and **Free cam** and takes
+or releases the controls. The player and controller rows belong to Game.
+The Game pane closes when the round ends. Pending edits shows the game
+journal, its save destination and the choices for conflicts. The browser has
+no running host.
 
 **When you stop** describes the current game. With **Keep level open**,
 a game that supports unmounting can keep a figure of the player and
@@ -1307,7 +1310,7 @@ as a PNG through `Headless::shot`).
 Input goes to a launched game only, and only while the panel holds it.
 
 - A click on the picture while the camera is Spartan (which has no pose
-  to edit from), or **Take control** in the popped-out Game window,
+  to edit from), or **Take controls** in the popped-out Game window,
   captures the keyboard, the mouse and the gamepad. So does getting in a
   vehicle or taking a character over
   ([editor-play.md](editor-play.md#get-in-or-take-over)): Escape gives that
@@ -1666,10 +1669,10 @@ window to return the picture to World. The agent equivalents are
 | Part | How |
 |---|---|
 | Mechanism | a second winit window Studio owns (`main.rs`, `GameWin`, a `side_window.rs` `SideWindow`) with its own wgpu surface on the main window's instance and device, and its own Dear ImGui context, `WinitPlatform` and `WgpuRenderer`. Only one context is current at a time: `side_window::with_ctx` suspends Studio's around the Game window's events and frame. Dear ImGui's multi-viewport mode (dear-imgui-rs 0.23, `multi-viewport-winit`) was not used: it hands the renderer to a `WinitViewportRoute` and changes every texture registration (`Gpu.renderer`), applies to every popup and tooltip that leaves the main window, and needs a platform backend the headless frames do not have |
-| The window | `ui::game_window::GameWindowUi`: a bar (Snap back; in Play, Spartan and Free cam; Take control or Release; Pause, Resume or Play) over the picture, fitted to its aspect, and the panel's status line. It uses plain widgets, since the theme's helpers push the main context's fonts (`theme::load_body_font`). Editing in the picture stays in the dock |
+| The window | `ui::game_window::GameWindowUi`: a kit toolbar for Snap back, camera, input, pause and stop over the centred game frame. Load, stall and input notices sit over the picture. Editing in the picture stays in World |
 | Picture | the same `Bridge.picture`; the Game window uploads it to a texture of its own renderer. No second `render.picture.open` is made (`game.status.picture.stream` stays the same) |
 | Dock | while the picture is in the Game window, World offers **Snap back** (`PlayUi::show_engine_picture`) |
-| Input | `app::game_window::GameWindow::feeds`: the docked panel feeds the capture while docked; the Game window feeds it while popped out and only while it has the focus. It plays by the panel's own `game_view::play_input` (click a Player picture or Take control to capture, Escape releases). Losing the focus releases |
+| Input | `app::game_window::GameWindow::feeds`: the docked panel feeds the capture while docked. The Game window feeds it while popped out and focused. Click the Spartan picture or Take controls to capture, and press Escape to release (`game_view::play_input`). Losing the focus releases |
 | Frames | the Game window draws right after the main window's frame, so the capture fed there is sent at the next frame's `Play::drive_input`. While the main window draws nothing (minimised or covered) for 250 ms, the Game window's own redraw runs the game link first and draws alone (`Win::redraw_game_alone`) |
 | F5 and Play | go to the surface showing the picture: popped out, each Play request (`Play::take_requests`) and `PlayUi::focus_level_game` raise the Game window, and the dock keeps its viewport. F5 in the Game window plays and Shift+F5 stops, unless the game holds the keys |
 | Remembered | the window's last frame (logical position and size) and the placement go in `session.json` (`game_window`). Studio closed with the window open opens it again at start |
@@ -1723,7 +1726,7 @@ game the choice waits too. `world.lighting {mode?}` does the same for agents
 
 #### Sun
 
-The map's time of day is set first on the level viewport's time-of-day bar,
+The map's time of day is set first on the World's **Sky** pane or **The day**,
 shown with the Light and Sky tools,
 and by dragging the sun's handle in its sky ([light-lens.md](light-lens.md),
 "Time of day"); a paired game follows each frame. The Sun strip below is

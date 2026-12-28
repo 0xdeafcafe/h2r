@@ -362,15 +362,16 @@ The right pane follows the selected placement. A row and its picture share
 the same variant target even when deleting an entry changes the display
 indices. An object's seven game types keep at least one tick. Spawners
 use their own fields. Open a row's menu to delete it or restore a changed
-level entry. The pane also shows the play-form check for Save and Export,
-**Start in Forge** and the Live upload fold. Links, Nav and AI are game
+level entry. The **Variant** group shows the save and export check, and the Live upload
+fold sits beneath it. The toolbar has **Start in Forge** and switches
+between the level and the variant. Links, Nav and AI are game
 tools. Volumes, Emitters, Shape and Paint have no editable variant records.
 
 | Step | Action | API |
 |---|---|---|
 | Edit a field | `Forge(ForgeAction::Set)`: the write that gives the field its value takes the new one, of the same type, and the document must still pass `forge_doc::validate` | `forge.variant.set` |
 | Undo, redo | `UndoDoc(Doc::Forge)`, `RedoDoc(Doc::Forge)`: one step per field edit | `doc.undo`, `doc.redo` |
-| Save | `Forge(ForgeAction::Save)`, the header's **Save** and Cmd/Ctrl+S: a `map-variant` item of the edit target (`App::save_forge_item`) | `forge.variant.save {package?}` |
+| Save | `Forge(ForgeAction::Save)`, the **Variant** group's **Save** and Cmd/Ctrl+S: a `map-variant` item of the edit target (`App::save_forge_item`) | `forge.variant.save {package?}` |
 
 | Opened from | Save writes | The document is then |
 |---|---|---|
@@ -404,12 +405,11 @@ properties, and the game's saved files in the command pane.
 A mode of the World for the open scenario: the scenario is edited as a Forge
 map variant, with only what a variant can hold. **Level > Forge** turns it on for the open level and brings the variant forward
 (`Action::OpenForge`; the command pane's `menu:forge`), as does the switch in the
-viewport strip's More list (and in the strip while the mode is on), the switch
-in the variant's header, and `forge.mode {on}`. The Forge document is one column
-that fits the Inspector: the header (the variant's name, **Save**, **Open
-variant...**, **Export...** and the mode switch), a folded **Budget** with a bar
-for each category in use, the palette inline (a search, the categories as chips,
-and a short list of rows: pick a row, then a surface), and the variant's things as rows.
+viewport strip's More list, the variant toolbar's **Forge variant** choice and
+`forge.mode {on}`. The level picture sits between the palette and the
+variant inspector. The inspector holds the selected placement, the
+searchable list of edits, the file actions and Live upload. The palette
+holds the available pieces and budget.
 **Open variant...** is a searchable dialog of the variants of every map,
 grouped by map (`forge.variant.list`, `forge.variant.picker`). The selected
 thing's fields are typed controls: a switch, a number, a row of numbers, a
@@ -425,7 +425,7 @@ no edits. Code: `app/forge_mode.rs`, `ui/forge_variant.rs`, `ui/toolbar.rs`,
 | Not offered | BSP and geometry, block-out, lighting, tag fields, scripts, AI and encounters, trigger volumes, scale, and adding or deleting the map's own placements. Each tool is disabled with a one-line reason (its hover; `forge.budget` lists them), each action and API call is refused with `Forge mode: <reason>` |
 | Edits go to | the map variant document (`Doc::Forge`, "Forge variants and items"): the open variant of this map, else a new one named `Forge <map>` over the map file's hash |
 | Undo, Redo, Save | act on the variant: `Action::Undo` and `Redo` run `UndoDoc(Doc::Forge)` and `RedoDoc(Doc::Forge)`, `Action::Save` runs `Forge(ForgeAction::Save)` (the `map-variant` item of the edit target, FL18) |
-| Export | `ForgeAction::Export(path)`, the header's **Export...**, `forge.export {path}`: the variant file, written after `check_variant` and read back with `forge_doc` |
+| Export | `ForgeAction::Export(path)`, the **Variant** group's **Export**, `forge.export {path}`: the variant file, written after `check_variant` and read back with `forge_doc` |
 | Off | restores the scenario, its selection and its Undo and Redo history; the variant's tab stays open only if it has unsaved edits |
 
 The mode refuses to start with Block-out on, with no scenario open, or
@@ -536,16 +536,16 @@ the variant and brings the Game panel forward; a save reloads it.
 **Check**, **Build**, **Play** and **Publish...** finish it.
 
 The Browser's **...** menu has **Import sound...**, which opens the WAV
-in a sound source tab with a waveform and playback, and **Add model...**,
+on a track in the Sound document, and **Add model...**,
 which takes a primitive model
-YAML and the atlas PNG it names beside it, and opens a wireframe of the
-source mesh. Both ask for the destination tag path and use the edit
+YAML and the atlas PNG it names beside it, and opens the authored mesh in an orbiting Model stage with shaded and
+wireframe views. Both ask for the destination tag path and use the edit
 target. The package source tabs show authored inputs before a map
 contains the built tags.
 
 ## Interfaces
 
-- `asset.copy`, `import.sound` and `import.model` open the new source tab,
+- `asset.copy`, `import.sound` and `import.model` open the new document,
   using the edit target when `package` is omitted.
 - `asset.links {asset}` (built): the link table above, in
   `crates/apps/studio/src/api/assets.rs`; it also answers `problems`,

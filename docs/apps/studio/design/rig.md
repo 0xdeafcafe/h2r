@@ -138,7 +138,7 @@ A file dropped on the window starts a new level from it: **From** is the way in.
 
 ## In the browser
 
-**Tools > Pose a character** opens the same screen
+**Animate > Pose a character** opens the same screen
 (`crates/apps/studio/src/app/browser/pose_page.rs`).
 
 | Part | In a page |

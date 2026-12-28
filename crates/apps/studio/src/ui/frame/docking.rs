@@ -20,14 +20,14 @@ impl SharedPane for Inspect {
         Pane::new("inspect", "Inspect", Icon::Eyedrop, Place::Right)
     }
 
-    fn beside(&self, app: &App, _: Page) -> bool {
+    fn beside(&self, app: &App, page: Page) -> bool {
         level_panel::face(app).is_some()
+            && !(page == Page::World && app.world_tool() == crate::app::world_tool::WorldTool::Inspect)
     }
 
     fn draw(&mut self, cx: &mut Cx<'_, '_>) {
         if let Some(rest) = level_panel::face(cx.app).map(str::to_owned) {
-            let at = room(cx);
-            crate::ui::inspect::face_window(cx.ui, cx.app, at, &rest);
+            kit::touch::scroll(cx.ui, "##inspect-address", cx.room, || crate::ui::inspect::pane(cx, Some(&rest), true));
         }
     }
 }
@@ -83,7 +83,13 @@ impl Studio {
                     }
                     app.pairing.engine_live.select(picked);
                 } else {
-                    self.shell.reveal(app, "inspect");
+                    app.pairing.inspect.lens = usize::from(rest.starts_with("pixel/"));
+                    if app.world_tool() == crate::app::world_tool::WorldTool::Inspect {
+                        app.pairing.inspect.landed = Some(Address::Other { kind: "game".into(), rest: rest.to_owned() });
+                        self.shell.reveal(app, "inspect-details");
+                    } else {
+                        self.shell.reveal(app, "inspect");
+                    }
                 }
             }
         }
@@ -143,22 +149,9 @@ fn editor(app: &App) -> &'static str {
         };
     }
     match app.visible_doc() {
-        Some(Doc::Forge) => "forge",
         Some(Doc::SourceAsset(_)) => "source",
         _ => "document",
     }
-}
-
-fn forge(cx: &mut Cx<'_, '_>) {
-    if cx.app.forge_variants.open.is_none() {
-        return unavailable(cx);
-    }
-    next(room(cx));
-    let studio = &mut *cx.studio;
-    crate::ui::forge_variant::window(
-        cx.ui, cx.app, &mut studio.forge_variant, cx.actions,
-        &mut studio.forge_palette, cx.gpu, &mut studio.map_list,
-    );
 }
 
 fn tag(app: &App) -> bool {
@@ -191,11 +184,7 @@ impl Screen for Document {
     fn panes(&self, app: &App) -> Vec<Pane> {
         let mut panes = Vec::new();
         if world_beside(app) {
-            if self.id == "forge" {
-                panes.push(Pane::new("variant", "Forge variant", Icon::Settings, Place::Right).size(400.0));
-            } else {
-                panes.push(Pane::new("world", "World", Icon::Level, Place::Right).size(400.0));
-            }
+            panes.push(Pane::new("world", "World", Icon::Level, Place::Right).size(400.0));
         }
         if tag(app) {
             panes.extend(self.tag.panes(app));
@@ -206,7 +195,6 @@ impl Screen for Document {
     fn pane(&mut self, id: &str, cx: &mut Cx<'_, '_>) {
         match id {
             "world" => level_panel::picture(cx),
-            "variant" => forge(cx),
             _ => self.tag.pane(id, cx),
         }
     }
@@ -224,13 +212,9 @@ impl Screen for Document {
     }
 
     fn document(&mut self, cx: &mut Cx<'_, '_>) {
-        if self.id == "forge" {
-            return if world_beside(cx.app) { level_panel::picture(cx) } else { forge(cx) };
-        }
         let ui = cx.ui;
         let at = room(cx);
         let app = &mut *cx.app;
-        let studio = &mut *cx.studio;
         if app.pairing.input.captured() && !app.game_window.popped() && app.frame.panes.rect("world").is_none() {
             app.pairing.input.request_release();
         }
@@ -245,13 +229,10 @@ impl Screen for Document {
                     _ => self.tag.document(cx),
                 }
             }
-            Some(frame::Link { address, lens, .. }) if lens == "live" => {
-                kit::pane::window::inset(ui, "##live-values", at.size, || live_rows(ui, app, &address));
-            }
             _ => match app.visible_doc() {
                 Some(doc @ Doc::SourceAsset(_)) => {
                     kit::pane::window::inset(ui, "##source-item", at.size, || {
-                        crate::ui::source_view::draw(ui, app, doc, cx.actions, &mut studio.play.play, &studio.grip_view);
+                        crate::ui::source_view::draw(ui, app, doc);
                     });
                 }
                 _ => unavailable(cx),

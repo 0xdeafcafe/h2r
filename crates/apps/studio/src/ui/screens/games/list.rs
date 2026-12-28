@@ -58,7 +58,8 @@ impl Games {
         let off = (!cx.studio.dialogs).then_some(NO_WINDOW);
         let needs = self.rows.iter().filter(|r| r.needs()).count();
         let mut ask = None;
-        bar::tools(ui, "games-more", cx.room[0], FIND_W, |end, _| match end {
+        let find_width = (cx.room[0] * 0.42).clamp(size::FORM_VALUE_MIN, FIND_W);
+        bar::tools(ui, "games-more", cx.room[0], find_width, |end, _| match end {
             bar::End::Left => {
                 let add = Button::new("games-add", ADD.0, ADD.1).tone(Tone::Primary).key(Bound::Own("Cmd+O")).off(off);
                 if bar::centred(ui, size::BUTTON, || add.show(ui)) {
@@ -85,7 +86,7 @@ impl Games {
             }
             bar::End::Right => bar::centred(ui, size::SEARCH, || {
                 crate::ui::interact::find_here(ui, crate::ui::interact::Panel::Page);
-                search(ui, "games-find", Tip::new(FIND, "By a game, a level or the folder it is in"), FIND, &mut cx.app.imports.query, FIND_W);
+                search(ui, "games-find", Tip::new(FIND, "By a game, a level or the folder it is in"), FIND, &mut cx.app.imports.query, find_width);
             }),
         });
         ask

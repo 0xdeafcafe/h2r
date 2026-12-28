@@ -156,7 +156,7 @@ stand still in a game, and what has depth drifts with the wind.
 | A sky tag's menu, **Take apart in the level** | The same, with that sky over the open level in pieces (`App::sky_take`) |
 | The Sky tool's Skies band, **Take the level's own apart** | The same, with the sky the level was made with |
 | The Sky tool's **Open the Skybox** | This screen |
-| In the browser, Tools > Skybox | This screen, as a tab after the level's |
+| In the browser, Level > Skybox | This screen, as a tab after the level's |
 
 ## The Library
 
@@ -216,8 +216,8 @@ A drag is one step of Undo (`App::sky_hold`, `sky_pull`, `sky_let_go`): each
 move works out the whole sky it wants from the one there was when it began and
 sends what differs.
 
-**View** and **Standing at** are in **Preview settings**. **From the level**
-is the picture the World has, drawn by the game's own
+The toolbar switches between **From the level** and **From outside**.
+**From the level** is the picture the World has, drawn by the game's own
 renderer with nothing of the World's tools over it (`Viewport::bare`), from the
 place **Standing at** names: the middle, or one of the level's starts. The
 World has its own view back when another page is in front. Where there is no

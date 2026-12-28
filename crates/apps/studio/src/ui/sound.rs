@@ -7,17 +7,11 @@ use dear_imgui_rs::Ui;
 use map::TagId;
 use tags::repo::TagKey;
 use crate::app::audition::{Clip, SoundInfo, SoundRead, SoundRow};
-#[cfg(feature = "native")]
-use crate::app::mixes::MixAction;
-#[cfg(feature = "native")]
-use crate::ui::kit::waveform::Band;
 use crate::app::tag_doc::Access;
 use crate::app::{Action, App};
 #[cfg(feature = "native")]
 use crate::app::{Doc, audition::HeldRead};
 use crate::ui::kit::tips;
-#[cfg(feature = "native")]
-use crate::ui::kit::words;
 
 pub(crate) fn group(group: map::FourCC) -> bool {
     matches!(&group.0, b"snd!" | b"lsnd" | b"udlg")
@@ -152,15 +146,6 @@ impl SoundUi {
     }
 }
 
-#[cfg(feature = "native")]
-const WAVE_HEIGHT: f32 = 96.0;
-
-/// `m:ss.t` of `ms`.
-#[cfg(feature = "native")]
-fn clock(ms: u64) -> String {
-    format!("{}:{:02}.{}", ms / 60_000, ms / 1000 % 60, ms / 100 % 10)
-}
-
 /// A permutation's cells in the **Permutations** table: its index (the
 /// pitch range's too when the sound has several), length, loudness,
 /// peak, the Clipped mark's words and the mouth curve's ticks, the
@@ -288,47 +273,6 @@ pub(in crate::ui) fn new_line(ui: &Ui, app: &mut App, tag: &str) {
         app.error(why.readable());
     }
 }
-
-/// A WAV source has a waveform and playback before its map permutations exist.
-#[cfg(feature = "native")]
-pub(super) fn source(ui: &Ui, app: &mut App, doc: Doc) {
-    let Some(asset) = app.source_asset(doc) else { return; };
-    let crate::app::assets::SourceView::Sound { clip, peaks } = &asset.view
-    else {
-        return;
-    };
-    let package = asset.package.clone();
-    let index = asset.id.rsplit(':').next().and_then(|s| s.parse::<usize>().ok());
-    words::body(ui, format!("{} Hz · {} channels · {}", clip.rate, clip.channels, clock(clip.duration_ms())));
-    let width = ui.content_region_avail()[0].max(1.0);
-    Band::Editor.show(ui, peaks, [width, WAVE_HEIGHT]);
-    words::muted(ui, "Source waveform · playback includes saved edits");
-    let (play, looping, stop, tracks) = crate::ui::kit::bar::action_group(ui, |row| {
-        let play = tips::told(row.ui(), row.primary_action_off("Play draft", "draft-play", None), "Plays the sound as it is with your edits, from its start");
-        let looping = tips::told(row.ui(), row.action_off("Loop draft", "draft-loop", None), "Plays it over and over until you press Stop");
-        let stop = tips::told(row.ui(), row.action_off("Stop", "draft-stop", (!app.sound_state().playing).then_some("Nothing is playing")), "Stops whatever sound is playing");
-        let tracks = tips::told(row.ui(), row.action_off("Edit on tracks", "draft-tracks", None), "Opens the sound on tracks, to cut it and lay other sounds over it");
-        (play, looping, stop, tracks)
-    });
-    if play || looping || tracks {
-        let source = index.and_then(|index| {
-            let dir = crate::app::sound_import::package_dir(&app.data_root(), &package).ok()?;
-            let loaded = ::workspace::Loaded::from_dir(&dir).ok()?;
-            loaded.package.manifest.items.get(index)?.source.clone()
-        });
-        match source {
-            Some(source) if tracks => app.dispatch(Action::Mix(MixAction::Item { package, source })),
-            Some(source) => if let Err(e) = app.sound_play_draft(&package, &source, None, looping) {
-                app.error(e.to_string());
-            },
-            None => app.error("Cannot find this package sound's source".to_string()),
-        }
-    }
-    if stop {
-        app.sound_stop();
-    }
-}
-
 
 /// What plays sound `id` in the running game, or why it cannot.
 #[cfg(feature = "native")]

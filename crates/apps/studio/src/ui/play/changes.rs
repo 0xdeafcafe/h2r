@@ -58,21 +58,6 @@ pub(super) fn draw(ui: &Ui, app: &mut App, view: &LinkView, play: &mut Play) {
     };
     live::note(ui, "play-changes-reload-note", notes);
 
-    if view.paired {
-        let edit_off = (!view.state.can_edit()).then(|| {
-            view.why.as_deref().map_or_else(
-                || "Wait for the game to be ready".into(),
-                crate::plain::from_game,
-            )
-        });
-        let on = play.live_edits;
-        let _off = crate::ui::kit::touch::disabled::off(ui, edit_off.as_deref());
-        if button::switch(ui, "Send edits to game", "edit-switch", on) {
-            play.request(Request::Edit(!on));
-        }
-        tips::says(ui, "Sends supported changes as you edit");
-    }
-
     draw_game_changes(ui, app, view, loading);
     draw_view_settings(ui, app);
 }
@@ -105,7 +90,7 @@ fn reload_refusal(view: &LinkView, needed: bool, loading: bool) -> Option<String
     view.reload_off.as_deref().map(crate::plain::from_game)
 }
 
-fn waiting_label(change: &Value, current_game: bool) -> &'static str {
+pub(super) fn waiting_label(change: &Value, current_game: bool) -> &'static str {
     if !current_game {
         "Game status unavailable"
     } else if change["unknown"] == true {
@@ -121,7 +106,7 @@ fn waiting_label(change: &Value, current_game: bool) -> &'static str {
     }
 }
 
-fn journal_label(change: &Value) -> &'static str {
+pub(super) fn journal_label(change: &Value) -> &'static str {
     if change["live"] == true {
         "Confirmed by game"
     } else {
@@ -178,7 +163,7 @@ fn draw_game_changes(ui: &Ui, app: &mut App, view: &LinkView, loading: bool) {
     }
 }
 
-fn journal_name(app: &App, change: &Value) -> String {
+pub(super) fn journal_name(app: &App, change: &Value) -> String {
     let name = change["name"].as_str().and_then(tag_api::path_leaf).unwrap_or("Game field edit");
     if let Ok(tag) = tag_api::lookup(&app.tags, &change["tag"])
         && let Some(path) = change["path"].as_str()

@@ -256,12 +256,6 @@ impl Editor {
         self.said.push((Tone::Info, format!("{missing} of {of} are to be read, and {} failed", failed.len())));
     }
 
-    pub fn unverified_geometry(&self) -> bool {
-        false
-    }
-
-    pub fn allow_unverified_geometry(&mut self, _allow: bool) {}
-
     pub fn material_in_front(&self) -> bool {
         false
     }
@@ -277,8 +271,6 @@ impl Editor {
     pub fn takes_picture(_name: &str) -> bool {
         false
     }
-
-    pub fn new_picture(&mut self) {}
 
     pub fn picture_in_front(&self) -> bool {
         false
@@ -458,8 +450,6 @@ impl Editor {
         false
     }
 
-    pub fn new_sound(&mut self) {}
-
     pub fn pick_sound(&mut self) {}
 
     pub fn sound_came(&mut self, _name: &str, _bytes: &[u8]) {}
@@ -505,6 +495,8 @@ impl Editor {
     pub fn show_settings(&mut self) {
         self.level_front = false;
     }
+
+    pub fn show_guide(&mut self) {}
 
     pub fn show_keys(&mut self) {
         self.level_front = false;

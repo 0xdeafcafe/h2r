@@ -1006,6 +1006,15 @@ fn open_source(
             .map(|(at, _)| at),
     )
     .ok_or("its source is missing or ambiguous in the package")?;
+    let item = &manifest.items[at];
+    if item.kind == ::content::package::Kind::Sound
+        && let Some(path) = item.source.as_deref()
+    {
+        if !::workspace::added_tag(item).is_some_and(|key| crate::app::assets::tag_id(&key) == asset) {
+            return Err("the package source now names a different tag".into());
+        }
+        return app.mix_open_item(package, path).map(Doc::Sound);
+    }
     if let Some(source) = crate::app::assets::source_asset(&data, package, at) {
         if source.asset() != asset {
             return Err("the package source now names a different tag".into());

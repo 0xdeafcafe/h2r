@@ -362,12 +362,25 @@ pub(in crate::ui::screens) fn add(cx: &mut Cx<'_, '_>, sky: &Sky, asked: &mut Ve
         let full = (sky.layers.len() >= sky_edit::doc::MAX_LAYERS).then_some("A sky holds no more than this");
         picked = Combo::new("sky-add", tip, "Add to the sky", w).icon(Icon::Add).off(full).choose(ui, &words, usize::MAX);
     });
-    let Some((_, word)) = picked.and_then(|n| ADDS.get(n)) else { return };
+    if let Some(op) = picked.and_then(|n| add_layer(cx.app, sky, n)) {
+        asked.push(op);
+    }
+}
+
+pub(in crate::ui::screens) fn add_rows(ui: &Ui, app: &mut App, sky: &Sky) -> Option<Op> {
+    let full = (sky.layers.len() >= sky_edit::doc::MAX_LAYERS).then_some("A sky holds no more than this");
+    ADDS.iter().enumerate().find_map(|(n, &(name, word))| {
+        if MenuRow::new(word, name).off(full).show(ui) { add_layer(app, sky, n) } else { None }
+    })
+}
+
+fn add_layer(app: &mut App, sky: &Sky, n: usize) -> Option<Op> {
+    let (_, word) = ADDS.get(n)?;
     let kind = new(word);
     let at = Some(place(&sky.layers, &kind));
     let id = sky.new_id(word);
-    cx.app.sky_pick(vec![Item::Layer(id.clone())]);
-    asked.push(Op::PutLayer { layer: Layer::new(id, kind), at });
+    app.sky_pick(vec![Item::Layer(id.clone())]);
+    Some(Op::PutLayer { layer: Layer::new(id, kind), at })
 }
 
 /// Under the numbers: nearer, further and out.

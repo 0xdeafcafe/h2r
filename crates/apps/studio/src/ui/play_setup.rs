@@ -410,6 +410,14 @@ mod tests {
     }
 
     #[test]
+    fn a_loadout_keeps_saved_values_visible_when_no_choice_matches() {
+        let all = choices();
+        assert_eq!(name(&all, None), MODE_DEFAULT);
+        assert_eq!(name(&all, Some("br")), "Battle Rifle");
+        assert_eq!(name(&all, Some("unknown")), "unknown");
+    }
+
+    #[test]
     fn a_draft_is_not_applied_to_another_map() {
         assert!(same_map("lockout", Some("lockout")));
         assert!(!same_map("lockout", Some("midship")));

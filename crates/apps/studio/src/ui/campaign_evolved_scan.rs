@@ -4,7 +4,7 @@ use std::{cell::RefCell, collections::HashMap, path::Path};
 use dear_imgui_rs::{ListClipper, TableColumnWidth, Ui};
 use serde_json::Value;
 use crate::{app::{App, campaign_evolved_scan::Scan}, theme};
-use crate::ui::kit::{feedback, field::Combo, row::Table, tips::Tip};
+use crate::ui::kit::{feedback, field::Combo, row::Table, tips::{self, Tip}, tokens::{density, size, space}};
 
 #[derive(Default)]
 struct Rows {
@@ -119,28 +119,31 @@ pub(super) fn draw(ui: &Ui, app: &mut App, query: &str, only_errors: bool) {
         rows.kind = usize::from(view["kind"] == "files");
         rows.class = text(&view, "type").to_owned();
         rows.status = match text(&view, "state") { "ready" => 1, "on_demand" => 2, "error" => 3, _ => 0 };
-        words::wrapped(ui, scan.source().display().to_string());
-        if state["done"] == true {
-            words::wrapped(ui, format!("{} containers indexed · {} package files", state["containers_indexed"], rows.files.len()));
-            if state["assets_total"].as_u64().unwrap_or(0) > 0 || state["errors"].as_u64().unwrap_or(0) > 0 {
-                words::wrapped(ui, format!("{} ready · {} on demand · {} errors", state["assets_decoded"], state["assets_deferred"], state["errors"]));
-            }
+        let available = ui.content_region_avail()[0];
+        let found = state["containers_found"].as_u64().unwrap_or(0);
+        let indexed = state["containers_indexed"].as_u64().unwrap_or(0);
+        let total = state["assets_total"].as_u64().unwrap_or(0);
+        let processed = state["assets_processed"].as_u64().unwrap_or(0);
+        let status = if state["done"] == true {
+            format!("{indexed} containers · {} ready · {} on demand · {} errors",
+                state["assets_decoded"], state["assets_deferred"], state["errors"])
         } else {
-            words::wrapped(ui, format!("{} / {} containers indexed · {} / {} assets processed", state["containers_indexed"], state["containers_found"], state["assets_processed"], state["assets_total"]));
-            let total = state["assets_total"].as_u64().unwrap_or(0);
-            if total > 0 {
-                let progress = state["assets_processed"].as_u64().unwrap_or(0) as f32 / total as f32;
-                feedback::progress(ui, ui.content_region_avail()[0], Some(progress));
-            }
+            format!("Indexing {indexed} of {found} containers · {processed} of {total} tags")
+        };
+        words::muted(ui, words::fit(ui, &status, available));
+        tips::says(ui, format!("{status} · {}", scan.source().display()));
+        if state["done"] != true {
+            feedback::progress(ui, available, (total > 0).then(|| processed as f32 / total as f32));
         }
-        if state["has_more"] == true { words::muted(ui, "Receiving results…"); }
-        if let Some(error) = &rows.error { words::wrapped(ui, error); }
-        const FILTER_WIDTH: f32 = 140.0;
+        if let Some(error) = &rows.error {
+            feedback::explain(ui, feedback::Level::Error, error, available);
+        }
+        let filter_width = ((available - 2.0 * space::edge()) / 3.0).clamp(size::FORM_LABEL_MIN, size::FORM_LABEL_W);
         crate::ui::kit::bar::action_group(ui, |row| {
             let kinds = ["Halo tags", "All package files"];
             let tip = Tip::new("Contents", "Shows the Halo tags or all the files in the packages");
-            let kind = row.item(FILTER_WIDTH, |ui| {
-                Combo::from_label("##campaign-evolved-kind", tip, kinds[rows.kind], FILTER_WIDTH).choose(ui, &kinds, rows.kind)
+            let kind = row.item(filter_width, |ui| {
+                Combo::from_label("##campaign-evolved-kind", tip, kinds[rows.kind], filter_width).choose(ui, &kinds, rows.kind)
             });
             if let Some(kind) = kind.filter(|&kind| kind != rows.kind) {
                 rows.kind = kind;
@@ -148,8 +151,8 @@ pub(super) fn draw(ui: &Ui, app: &mut App, query: &str, only_errors: bool) {
             }
             let states = ["All states", "Ready", "On demand", "Errors"];
             let tip = Tip::new("State", "Filters the entries by whether they are ready, on demand or have errors");
-            if let Some(status) = row.item(FILTER_WIDTH, |ui| {
-                Combo::from_label("##campaign-evolved-state", tip, states[rows.status], FILTER_WIDTH).choose(ui, &states, rows.status)
+            if let Some(status) = row.item(filter_width, |ui| {
+                Combo::from_label("##campaign-evolved-state", tip, states[rows.status], filter_width).choose(ui, &states, rows.status)
             }) {
                 rows.status = status;
             }
@@ -160,30 +163,28 @@ pub(super) fn draw(ui: &Ui, app: &mut App, query: &str, only_errors: bool) {
             let class = if rows.class.is_empty() { 0 } else { classes.iter().position(|c| *c == rows.class).unwrap_or(0) };
             let labels: Vec<_> = classes.iter().map(String::as_str).collect();
             let tip = Tip::new("Type", "Shows every type or only the selected type");
-            if let Some(class) = row.item(FILTER_WIDTH, |ui| {
-                Combo::from_label("##campaign-evolved-type", tip, labels[class], FILTER_WIDTH).choose(ui, &labels, class)
+            if let Some(class) = row.item(filter_width, |ui| {
+                Combo::from_label("##campaign-evolved-type", tip, labels[class], filter_width).choose(ui, &labels, class)
             }) {
                 rows.class = if class == 0 { String::new() } else { classes[class].clone() };
             }
         });
-        let wide = ui.content_region_avail()[0] >= 650.0;
-        let height = ui.content_region_avail()[1].max(crate::ui::kit::tokens::density::row_h() * 4.0);
-        if wide {
-            crate::ui::kit::pane::window::fixed(ui, "##campaign-evolved-containers", [200.0, height], || containers(ui, &mut rows));
-            ui.same_line();
-        } else {
-            let names: Vec<_> = std::iter::once("All containers".to_owned()).chain(rows.containers.iter().map(|c| container_label(text(c, "path")))).collect();
-            let selected = rows.container.as_ref().and_then(|c| rows.containers.iter().position(|v| text(v, "path") == c)).map_or(0, |i| i + 1);
-            let labels: Vec<_> = names.iter().map(String::as_str).collect();
-            let tip = Tip::new("Container", "Shows the entries in one package or in all containers");
-            let width = ui.content_region_avail()[0];
-            if let Some(selected) = Combo::from_label("##campaign-evolved-container", tip, labels[selected], width).choose(ui, &labels, selected) {
-                rows.container = selected.checked_sub(1).map(|i| text(&rows.containers[i], "path").to_owned());
-            }
+        let names: Vec<_> = std::iter::once("All containers".to_owned())
+            .chain(rows.containers.iter().map(|container| container_label(text(container, "path"))))
+            .collect();
+        let selected = rows.container.as_ref()
+            .and_then(|path| rows.container_index.get(path))
+            .map_or(0, |index| index + 1);
+        let labels: Vec<_> = names.iter().map(String::as_str).collect();
+        let tip = Tip::new("Container", "Shows the entries in one package or in all containers");
+        let width = available.min(size::FORM_W);
+        if let Some(selected) = Combo::from_label("##campaign-evolved-container", tip, labels[selected], width)
+            .choose(ui, &labels, selected)
+        {
+            rows.container = selected.checked_sub(1).map(|i| text(&rows.containers[i], "path").to_owned());
         }
         rows.filter(query, only_errors);
-        let available = ui.content_region_avail();
-        crate::ui::kit::pane::window::fixed(ui, "##campaign-evolved-entries", [available[0], if wide { height } else { available[1].max(crate::ui::kit::tokens::density::row_h() * 3.0) }], || entries(ui, &scan, &mut rows));
+        entries(ui, &scan, &mut rows);
         let next = serde_json::json!({"container":rows.container.as_deref().unwrap_or(""),
             "kind":if rows.kind == 0 {"tags"} else {"files"},"type":rows.class,
             "state":(["all","ready","on_demand","error"][rows.status])});
@@ -192,30 +193,23 @@ pub(super) fn draw(ui: &Ui, app: &mut App, query: &str, only_errors: bool) {
         if after.is_some() && before != after { app.campaign_evolved_inspect_selection(); }
     });
 }
-fn containers(ui: &Ui, rows: &mut Rows) {
-    if crate::ui::kit::row::list_row(ui, "All containers", rows.container.is_none()) { rows.container = None; }
-    for container in &rows.containers {
-        let path = text(container, "path");
-        let label = format!("{}###container-{path}", container_label(path));
-        if crate::ui::kit::row::list_row(ui, &label, rows.container.as_deref() == Some(path)) { rows.container = Some(path.to_owned()); }
-        crate::ui::kit::tips::tooltip_data(ui, &[path, text(container, "status")]);
-    }
-}
 fn entries(ui: &Ui, scan: &Scan, rows: &mut Rows) {
     if let Some(container) = rows.container.as_ref().and_then(|path| rows.container_index.get(path)).map(|&i| &rows.containers[i]) {
         if let Some(error) = container["error"].as_str() { words::wrapped(ui, error); }
         else { words::muted(ui, text(container, "mount")); }
     }
     words::muted(ui, format!("{} matching entries", rows.visible.len()));
-    let columns = if ui.content_region_avail()[0] >= 440.0 { 4 } else { 2 };
+    let columns = if ui.content_region_avail()[0] >= size::FORM_W { 4 } else { 2 };
     let selected = scan.inspection();
-    if let Some(table) = Table::data(ui, "##campaign-evolved-table", columns, [0.0; 2]) {
+    let height = ui.content_region_avail()[1].max(3.0 * density::row_h());
+    if let Some(table) = Table::data(ui, "##campaign-evolved-table", columns, [0.0, height]) {
+        table.freeze_head();
         table.column("Name", Some(TableColumnWidth::Stretch(3.0)));
         if columns == 4 {
             table.column("Type", Some(TableColumnWidth::Stretch(1.0)));
-            table.column("Size", Some(TableColumnWidth::Fixed(76.0)));
+            table.column("Size", Some(TableColumnWidth::Fixed(size::FORM_LABEL_MIN)));
         }
-        table.column("State", Some(TableColumnWidth::Fixed(76.0)));
+        table.column("State", Some(TableColumnWidth::Fixed(size::FORM_LABEL_MIN)));
         table.head(&[]);
         let entries = if rows.kind == 0 { &rows.assets } else { &rows.files };
         for visible in ListClipper::new(rows.visible.len()).begin(ui).iter() {
@@ -223,7 +217,7 @@ fn entries(ui: &Ui, scan: &Scan, rows: &mut Rows) {
             let asset = &entries[i];
             let name = text(asset, "name");
             let container = text(asset, "container");
-            table.row(crate::ui::kit::tokens::density::row_h());
+            table.row(density::row_h());
             table.next_cell();
             let picked = selected.as_ref().is_some_and(|s| text(s, "container") == container && text(s, "name") == name);
             let shown = crate::ui::kit::words::fit(ui, short(name), ui.content_region_avail()[0]);
@@ -284,12 +278,21 @@ pub(super) fn inspector(ui: &Ui, app: &mut App, scan: &Scan, asset: &Value) {
         if let Some(value) = asset[key].as_str() { words::wrapped(ui, value); }
     }
     if let Some(fields) = asset["fields"].as_array() {
-        crate::ui::kit::words::group_header(ui, "Root fields");
-        words::muted(ui, "Up to 256 root fields; blocks and buffers show their sizes.");
-        for field in fields {
-            words::wrapped(ui, format!("{} · {}", text(field, "name"), text(field, "type")));
-            words::wrapped(ui, text(field, "value"));
-            crate::ui::kit::words::section_gap(ui);
+        words::group_header(ui, "Root fields");
+        if let Some(table) = Table::data(ui, "campaign-evolved-root-fields", 3, [0.0; 2]) {
+            table.column("Field", None);
+            table.column("Type", None);
+            table.column("Value", Some(TableColumnWidth::Stretch(2.0)));
+            table.head(&[]);
+            for field in fields {
+                table.row(density::row_h());
+                for key in ["name", "type", "value"] {
+                    table.next_cell();
+                    let value = text(field, key);
+                    words::body(ui, words::fit(ui, value, ui.content_region_avail()[0]));
+                    tips::tooltip_data(ui, &[value]);
+                }
+            }
         }
     } else if let Some(blocks) = asset["facts"]["blocks"].as_array() {
         for block in blocks { words::wrapped(ui, format!("{} · {} elements", text(block, "name"), block["count"])); }

@@ -166,6 +166,8 @@ pub struct BringOpen {
     pub copy: bool,
     /// What the user typed.
     pub text: String,
+    /// Known source levels when opened from a converted search result.
+    pub(crate) donors: Vec<String>,
     /// The destination of this copy only. An unopened form uses the working package.
     pub(crate) package: Option<String>,
     pub(crate) destination: crate::app::new_asset::PackageDraft,
@@ -179,6 +181,7 @@ impl BringOpen {
             tag: tag.to_owned(),
             copy,
             text,
+            donors: Vec::new(),
             package: None,
             destination: Default::default(),
             preview: None,

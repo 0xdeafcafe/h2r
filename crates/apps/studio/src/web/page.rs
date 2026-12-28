@@ -20,13 +20,11 @@ use crate::app::pose_background::Backdrop;
 use crate::theme::{self, Theme};
 use wasm_bindgen::JsCast;
 use wasm_bindgen::prelude::*;
-use web_sys::HtmlElement;
 
 use super::made::{Built, Own};
 use super::shell::{Cut, DiscMap, Incoming, Request, cut_too_big, file_too_big, level_too_big, list_too_big, memory, too_big};
 
 /// The page's status line over the canvas (`web/couch/halo2/edit/index.html`).
-const STATUS_ID: &str = "studio-status";
 const THEME_KEY: &str = "h2r.studio.theme";
 const BACKDROP_KEY: &str = "h2r.studio.preview-backdrop";
 const LIGHT_KEY: &str = "h2r.studio.preview-light";
@@ -406,17 +404,36 @@ pub fn install_clock() {
     });
 }
 
-/// Show `message` over the canvas, or hide the status line (`None`).
+/// Show the startup or restore progress, or uncover the canvas.
 pub fn status(message: Option<&str>) {
-    let Some(el) = web_sys::window()
-        .and_then(|w| w.document())
-        .and_then(|d| d.get_element_by_id(STATUS_ID))
-    else {
-        return;
-    };
-    el.set_text_content(message);
-    if let Ok(el) = el.dyn_into::<HtmlElement>() {
-        let _ = el.style().set_property("display", if message.is_some() { "block" } else { "none" });
+    start_view(message, None);
+}
+
+/// Keep technical errors behind the recovery action.
+pub fn start_failed(detail: &str) {
+    start_view(Some("The editor could not open."), Some(detail));
+}
+
+fn start_view(message: Option<&str>, detail: Option<&str>) {
+    let Some(doc) = web_sys::window().and_then(|w| w.document()) else { return };
+    if let Some(status) = doc.get_element_by_id("studio-status")
+        && status.text_content().as_deref().filter(|s| !s.is_empty()) != message
+    {
+        status.set_text_content(message);
+    }
+    if let Some(text) = doc.get_element_by_id("studio-detail")
+        && text.text_content().as_deref().filter(|s| !s.is_empty()) != detail
+    {
+        text.set_text_content(detail);
+    }
+    for (id, hidden) in [
+        ("studio-start", message.is_none()),
+        ("studio-progress", detail.is_some()),
+        ("studio-recovery", detail.is_none()),
+    ] {
+        if let Some(element) = doc.get_element_by_id(id) {
+            let _ = if hidden { element.set_attribute("hidden", "") } else { element.remove_attribute("hidden") };
+        }
     }
 }
 

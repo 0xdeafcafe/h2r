@@ -1,5 +1,6 @@
 //! A save leaves a short notice. The foot leads to its account in Changes.
 //! Only a pending edit or recovery needs space at the field being edited.
+#[cfg(feature = "native")]
 use std::path::PathBuf;
 
 use dear_imgui_rs::Ui;
@@ -18,6 +19,7 @@ use crate::ui::shell::{Cell, Cx};
 #[derive(Default)]
 pub struct Bands {
     seen: Option<SaveReceipt>,
+    #[cfg(feature = "native")]
     recovered: Option<(PathBuf, usize)>,
     related: String,
     rename: Option<Rename>,
@@ -37,6 +39,7 @@ fn changes(n: usize) -> String {
 }
 
 /// The lines of a recovery file: a patch's `set` and `block` lines.
+#[cfg(feature = "native")]
 fn lines_in(path: &std::path::Path) -> usize {
     hostfs::read_to_string(path)
         .ok()
@@ -80,9 +83,6 @@ pub fn bands(ui: &Ui, app: &mut App, st: &mut super::TagsUi, t: &TagEntry, actio
     if matches!(t.access, crate::app::tag_doc::Access::Read(crate::app::tag_doc::TOO_SHORT)) {
         super::related_editable(ui, app, t, &mut st.bands.related);
     }
-    if app.browsing().is_none() {
-        recovered(ui, app, &mut st.bands);
-    }
     super::shared_band::draw(ui, app, t, actions);
     if app.browsing().is_none() && let Some(why) = app.tag_refusal(t.id) {
         let words = format!("Could not make this edit. {}", crate::plain::reason(why));
@@ -98,12 +98,17 @@ pub fn bands(ui: &Ui, app: &mut App, st: &mut super::TagsUi, t: &TagEntry, actio
     }
 }
 
-fn recovered(ui: &Ui, app: &mut App, b: &mut Bands) {
+#[cfg(feature = "native")]
+pub(in crate::ui) fn recovered(ui: &Ui, app: &mut App, b: &mut Bands, pressed: bool, at: [f32; 2]) {
     const MENU: &str = "##tag-draft-options";
     let Some(path) = app.recovered_draft() else {
         b.recovered = None;
         return;
     };
+    if pressed {
+        menu::open_at(ui, MENU, Some(crate::ui::kit::popup_anchor::Rect { min: at, max: at }));
+    }
+    let Some(_menu) = menu::popup(ui, MENU) else { return };
     let n = match &b.recovered {
         Some((p, n)) if p == path => *n,
         _ => {
@@ -113,21 +118,15 @@ fn recovered(ui: &Ui, app: &mut App, b: &mut Bands) {
         }
     };
     let label = if n == 0 { "Unsaved draft for this map".into() } else { format!("Unsaved draft for this map · {}", changes(n)) };
-    let hit = Row::new("tag-draft", &label).list().icon(Icon::Warning)
-        .does("Restore this map's draft or discard it").trail(Icon::More, "Draft", "Restore or discard this draft").show(ui);
-    if hit.clicked || hit.opened || hit.trail {
-        menu::open_below(ui, MENU, false);
+    menu::group(ui, &label);
+    if MenuRow::new("tag-draft-restore", "Restore draft").does("Restores the edits to this level, with one undo step per change").show(ui) {
+        match app.restore_draft() {
+            Ok(n) => app.info(format!("Restored {}", changes(n))),
+            Err(e) => app.error(e),
+        }
     }
-    if let Some(_menu) = menu::popup(ui, MENU) {
-        if MenuRow::new("tag-draft-restore", "Restore draft").does("Restores the edits to this map, with one undo step per change").show(ui) {
-            match app.restore_draft() {
-                Ok(n) => app.info(format!("Restored {}", changes(n))),
-                Err(e) => app.error(e),
-            }
-        }
-        if MenuRow::new("tag-draft-discard", "Discard draft").does("Deletes the unsaved draft and leaves the packages alone").show(ui) {
-            app.discard_draft();
-        }
+    if MenuRow::new("tag-draft-discard", "Discard draft").does("Deletes the unsaved draft and leaves the packages alone").show(ui) {
+        app.discard_draft();
     }
 }
 
