@@ -23,12 +23,6 @@ pub(super) const POPUP: &str = "Export level###xbox-export";
 const TARGETS: [&str; 2] = ["This game", "Original Xbox (2004)"];
 const TIPS: [&str; 2] = ["Make a copy for this build of the game", "Check the file against the original Xbox limits"];
 
-// The report sets its content widths. The kit supplies the frame and control heights.
-const LEVEL_PREVIEW_WIDTH: f32 = 104.0;
-const FILE_COLUMN: f32 = 256.0;
-const METER_WIDTH: f32 = 180.0;
-const FINDING_NAME_WIDTH: f32 = 136.0;
-
 #[derive(Default)]
 pub(super) struct ExportUi {
     folded: [bool; 4],
@@ -103,8 +97,8 @@ fn gauges(ui: &Ui, check: &Check, width: f32) {
     let gap = space::edge();
     let labels: Vec<_> = bars.iter().map(|g| ui.calc_text_size(&*g.what)[0].ceil()).collect();
     let cells: Vec<_> = labels.iter().enumerate().map(|(i, label)| {
-        let wanted = label + gap + METER_WIDTH;
-        [if i == 0 { wanted.max(FILE_COLUMN) } else { wanted }, size::field()]
+        let wanted = label + gap + size::EXPORT_METER;
+        [if i == 0 { wanted.max(size::EXPORT_FILE) } else { wanted }, size::field()]
     }).collect();
     layout::flow(ui, width, [gap; 2], &cells, |n, tile| {
         let label = labels[n].min(tile.width() / 2.0);
@@ -114,7 +108,7 @@ fn gauges(ui: &Ui, check: &Check, width: f32) {
             let name = words::fit(ui, &bars[n].what, cell.width());
             cell.stick(Stick::Left, ui.calc_text_size(&name)).draw(ui, |_| words::body(ui, name));
         });
-        row.fill(|cell| meter(ui, bars[n], cell.stick(Stick::Left, [METER_WIDTH, size::field()])));
+        row.fill(|cell| meter(ui, bars[n], cell.stick(Stick::Left, [size::EXPORT_METER, size::field()])));
     });
 }
 
@@ -157,8 +151,7 @@ fn finding<'a>(row: &'a Row, over: Option<&'a Gauge>) -> (&'a str, String) {
 fn checklist_note(ui: &Ui, of_disc: bool, file: &str, width: f32) {
     let note = format!("The checklist goes beside the map as {file}.txt.");
     let inset = if of_disc { size::ICON + space::WORD } else { 0.0 };
-    let start = ui.cursor_screen_pos();
-    layout::column_wide(ui, width, |column| {
+    let area = layout::measured(ui, width, || layout::column_wide(ui, width, |column| {
         column.inset(Pad { left: inset, ..Pad::default() }, |body| {
             if of_disc {
                 body.put(|width| {
@@ -170,10 +163,9 @@ fn checklist_note(ui: &Ui, of_disc: bool, file: &str, width: f32) {
                 tips::says(ui, "A successful file check cannot confirm play on hardware.");
             });
         });
-    });
+    }));
     if of_disc {
-        let height = ui.cursor_screen_pos()[1] - start[1];
-        let icon = Area::new(start, [size::ICON, height]).stick(Stick::Left, [size::ICON; 2]);
+        let icon = area.stick(Stick::Left, [size::ICON; 2]);
         super::kit::icon::draw_at(ui, Level::Info.icon(), icon.corners().0, size::ICON, 1.0);
     }
 }
@@ -204,8 +196,7 @@ impl ExportUi {
     }
 
     fn findings(&mut self, ui: &Ui, check: &Check, width: f32) {
-        let start = ui.cursor_screen_pos();
-        Rows::default().within(ui, || {
+        let area = layout::measured(ui, width, || Rows::default().within(ui, || {
             let _surface = theme::Around::default().colour(StyleColor::TableRowBg, t::PANE)
                 .colour(StyleColor::TableRowBgAlt, t::PANE);
             for (i, fate) in Fate::ALL.into_iter().enumerate() {
@@ -221,7 +212,7 @@ impl ExportUi {
                     continue;
                 }
                 let Some(table) = Table::data(ui, &format!("{id}-rows"), 2, [width, 0.0]) else { continue };
-                let name_width = (FINDING_NAME_WIDTH + size::ICON + space::WORD).min(width / 2.0);
+                let name_width = (size::EXPORT_FINDING + size::ICON + space::WORD).min(width / 2.0);
                 table.column("What", Some(TableColumnWidth::Fixed(name_width)));
                 table.column("Why", Some(TableColumnWidth::stretch(1.0)));
                 for row in check.of(fate) {
@@ -236,16 +227,16 @@ impl ExportUi {
                     words::paragraph(ui, &advice, t::LABEL, ui.content_region_avail()[0]);
                 }
             }
-        });
-        let bottom = ui.cursor_screen_pos()[1];
-        touch::line(&theme::paint(), start, [start[0] + width, bottom], t::LINE);
+        }));
+        let (start, end) = area.corners();
+        touch::line(&theme::paint(), start, end, t::LINE);
     }
 
     /// The switch is always reachable, including during preparation and after a refusal.
     fn target(&mut self, ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, pictures: &mut MapListUi, width: f32) {
         let this = app.xbox.this_game;
         let (map, art, caption) = export_host::level(app);
-        let image_w = LEVEL_PREVIEW_WIDTH;
+        let image_w = size::EXPORT_LEVEL;
         let height = 2.0 * (size::BODY_LINE + space::GROUP) + size::field();
         let controls = tabs::segmented_width(ui, &TARGETS.map(str::to_owned));
         let off = [(!app.session.is_open()).then_some("Open a level first"), app.xbox_export_off()];
