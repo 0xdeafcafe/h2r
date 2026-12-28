@@ -69,7 +69,7 @@ use crate::ui::interact;
 use crate::ui::kit::button::{Tool, fly_out};
 use crate::ui::kit::feedback;
 use crate::ui::kit::icon::Icon;
-use crate::ui::kit::layout::{Area, Dock, Edge, Len};
+use crate::ui::kit::layout::{Area, Dock, Edge, Len, Pad};
 use crate::ui::kit::menu::MenuRow;
 use crate::ui::kit::pane::Splitter;
 use crate::ui::kit::tips::Bound;
@@ -225,7 +225,7 @@ pub(in crate::ui) struct Picture {
 }
 
 /// The room the choices of a stroke want on the bar before it says "See".
-const STROKE_ROOM: f32 = 560.0;
+const STROKE_ROOM: f32 = size::DIALOG_REPORT;
 /// The views as [`View::ALL`] has them, the tag's fields and the local pack.
 const VIEWS: [(&str, &str); 5] = [
     ("Paint", "The picture, to paint on"),
@@ -654,18 +654,17 @@ impl Picture {
             }
         }
         tools::at_pointer(ui, cx.app, &mut self.hand);
-        let (a, b) = surface.corners();
-        let mut foot_at = [a[0], b[1]];
+        let mut status_area = surface;
         if let Some((words, faces)) = self.bands.said() {
             let does = "Every piece of the picture that it meets. It is as wide on each as on the model. Outlines them on both sides";
             let chip = Chip { id: "picture-stripe-is", words: &words, more: "cut and turned to fit each", does };
-            let on = chip.show(ui, foot_at, surface.width());
+            let on = chip.show(ui, surface);
             self.wrap.outline(Of::Stripe, on.then_some(faces));
-            foot_at[1] -= size::TOOL + space::ICON;
+            status_area = surface.pad(Pad { bottom: size::TOOL + space::ICON, ..Pad::default() });
         } else {
             self.wrap.outline(Of::Stripe, None);
         }
-        self.sheet.glass(ui, cx.app, foot_at);
+        self.sheet.glass(ui, cx.app, status_area);
         let on = on_thing.or(hit.touch.hovered.then_some(hit.touch.id));
         if on.is_some_and(|id| tabbed(ui, id)) && !self.sheet.busy() {
             cx.app.pixels.page.show(sides.next());
@@ -930,14 +929,16 @@ impl Screen for Picture {
         let right = right + if worded { see_word } else { 0.0 };
         bar::tools(ui, "picture-more", cx.room[0], right, |end, room| match end {
             bar::End::Left => {
-                let from = ui.cursor_screen_pos()[0];
+                let mut used = 0.0;
                 if two && let Some(made) = &self.made {
-                    self.turn = tools::paint_on(ui, made).or(self.turn);
+                    let (to, width) = tools::paint_on(ui, made);
+                    self.turn = to.or(self.turn);
+                    used = width;
                 }
                 let off = self.holds().map(str::to_owned);
                 let press = self.made.as_deref().and_then(Material::presses).map(Result::err);
                 let press = press.filter(|_| cx.app.pixels.copy == 0);
-                let room = room - (ui.cursor_screen_pos()[0] - from);
+                let room = room - used;
                 tools::options(ui, cx.app, &mut self.hand, press, off.as_deref(), room);
                 if let Some(target) = &target {
                     bar::gap(ui);

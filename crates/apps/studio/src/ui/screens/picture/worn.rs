@@ -17,20 +17,20 @@ use crate::ui::kit::field::search;
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::tips::Tip;
 use crate::ui::kit::tokens::{self as t, size, space};
-use crate::ui::kit::touch::{still, text};
+use crate::ui::kit::layout::{Area, Dock, Edge, Len, Pad, solve};
+use crate::ui::kit::strip::Strip;
+use crate::ui::kit::touch::text;
 use crate::ui::screens::parts::{leaf, open_tag, texels, words_in};
 use crate::ui::shell::Cx;
 use crate::ui::tags::class;
 
 const KEY: &str = "picture-worn";
-const CARD_W: f32 = 104.0;
+const CARD_W: f32 = size::DIALOG_LABEL;
 const STEP: f32 = CARD_W + space::ICON;
 /// With more than this many there is a search.
 const MANY: usize = 8;
-const FIND_W: f32 = 180.0;
-/// The most of the pane's width it takes beside the cards of one thing, and
-/// the least.
-const SHARE: f32 = 0.45;
+const FIND_W: f32 = size::LEVEL_CARD;
+/// The least the shelf asks for beside the cards.
 const LEAST: f32 = 2.0 * STEP + space::ICON;
 /// How many of those that Studio draws itself are drawn again in a frame.
 const AGAIN: usize = 2;
@@ -75,7 +75,11 @@ impl Worn {
         match (count, beside) {
             (0 | 1, _) => 0.0,
             (_, false) => room,
-            (n, true) => (n as f32 * STEP + space::ICON).max(LEAST).min((room * SHARE).floor()),
+            (n, true) => {
+                let part = Len::Part { share: 0.45, least: 0.0, most: f32::MAX };
+                let cap = solve(&[part], room, 0.0)[0].1;
+                (n as f32 * STEP + space::ICON).max(LEAST).min(cap)
+            }
         }
     }
 
@@ -90,42 +94,34 @@ impl Worn {
     /// picked.
     pub(super) fn draw(&mut self, cx: &mut Cx<'_, '_>, room: [f32; 2], users: &[User], levels: Option<usize>) -> Option<Subject> {
         let ui = cx.ui;
-        let [x, y] = ui.cursor_screen_pos();
+        let mut pane = Dock::new(ui, Area::here(ui, room));
         let all = things(users);
         let on = thing_of(users, &cx.app.bitmap_preview_subject(users)).map(User::key);
-        let head = self.head(cx, room[0], all.len(), levels);
+        let head = if all.len() > MANY { size::SEARCH } else { size::ROW };
+        pane.top(head, |area| self.head(cx, area, all.len(), levels));
         let typed = self.typed.to_lowercase();
         let found: Vec<(usize, &User)> = all.into_iter().enumerate().filter(|(_, u)| has(u, &typed)).collect();
         let at = found.iter().position(|(_, u)| Some(u.key()) == on);
-        let sight = (room[0] - 2.0 * space::ICON).max(CARD_W);
-        let most = (found.len() as f32 * STEP - space::ICON - sight).max(0.0);
-        if self.seen != on {
-            if let Some(n) = at {
-                let x = n as f32 * STEP;
-                self.from = self.from.clamp(x + CARD_W - sight, x);
-            }
+        let reveal = if self.seen != on {
             self.seen = on;
-        }
-        ui.set_cursor_screen_pos([x, y + head]);
+            at
+        } else {
+            None
+        };
+        let mut from = self.from;
+        let strip = Strip { count: found.len(), card: CARD_W, gap: space::ICON, pad: Pad::sides(space::ICON, 0.0) };
         let (mut to, mut opens) = (None, None);
-        still(ui, "##picture-worn", [room[0], (room[1] - head).max(1.0)], || {
+        strip.show(ui, "##picture-worn", pane.rest(), &mut from, reveal, |visible| {
             if found.is_empty() {
                 return words_in(ui, "Nothing by that name");
             }
-            let mut over = None;
-            if ui.is_window_hovered() {
-                self.from -= (ui.io().mouse_wheel() + ui.io().mouse_wheel_h()) * STEP;
-            }
-            self.from = self.from.clamp(0.0, most);
-            let [x, y] = ui.cursor_screen_pos();
-            let first = (self.from / STEP).floor() as usize;
-            let count = (sight / STEP).ceil() as usize + 1;
-            let shown: Vec<&User> = found.iter().skip(first).take(count).map(|(_, u)| *u).collect();
+            let range = visible.range();
+            let shown: Vec<&User> = found[range.clone()].iter().map(|(_, u)| *u).collect();
             let read = cx.app.bitmap_worn_by(&shown);
             let pictures = self.pictures(cx, &shown, &read);
-            for (k, ((number, user), picture)) in found.iter().skip(first).zip(pictures).enumerate() {
-                let n = first + k;
-                ui.set_cursor_screen_pos([x + space::ICON + n as f32 * STEP - self.from, y]);
+            let mut over = None;
+            for (k, (n, picture)) in range.zip(pictures).enumerate() {
+                let (number, user) = &found[n];
                 let (id, key) = (format!("{KEY}-{number}"), user.key());
                 let level = user.surface.is_some();
                 let note = match (&read[k], user.in_scenario) {
@@ -148,7 +144,7 @@ impl Worn {
                     selected: at == Some(n),
                     off: None,
                 };
-                let hit = card.small(ui, CARD_W, "");
+                let Some(hit) = visible.card(n).draw(ui, |area| card.small(ui, area.width(), "")) else { continue };
                 if hit.hovered || hit.focused {
                     over = Some(k);
                 }
@@ -167,6 +163,7 @@ impl Worn {
             let over = over.and_then(|k| Some((shown[k], read[k].as_ref()?.as_ref().ok()?)));
             self.light(cx, over);
         });
+        self.from = from;
         if let Some(user) = opens {
             let shader = user.shaders.first().filter(|_| user.surface.is_some());
             let (class, path) = shader.map_or((user.group, &user.name), |s| (FourCC(*b"shad"), s));
@@ -175,32 +172,31 @@ impl Worn {
         to.map(|n| Subject::User(found[n].1.key()))
     }
 
-    /// The line over the row, with the search when there are many. How high
-    /// it is.
-    fn head(&mut self, cx: &Cx<'_, '_>, width: f32, count: usize, levels: Option<usize>) -> f32 {
+    /// The count and, when there are many cards, a search at the right.
+    fn head(&mut self, cx: &Cx<'_, '_>, area: Area, count: usize, levels: Option<usize>) {
         let ui = cx.ui;
-        let [x, y] = ui.cursor_screen_pos();
         let [words, more] = said(count, levels);
-        let finds = count > MANY;
-        let high = if finds { size::SEARCH } else { size::ROW };
-        let mut left = width - 2.0 * space::ICON;
         let wide = ui.calc_text_size(&words)[0].ceil();
-        if finds {
-            let find = FIND_W.min(left - wide - space::WORD).max(size::SEARCH * 2.0);
-            ui.set_cursor_screen_pos([x + width - find, y]);
-            let tip = Tip::new("Find", "Shows only what has these words");
-            search(ui, "picture-worn-find", tip, "Find", &mut self.typed, find);
-            left -= find;
+        let mut head = Dock::new(ui, area.pad(Pad { left: space::ICON, ..Pad::default() }));
+        head.gap(space::ICON);
+        if count > MANY {
+            let find = FIND_W.min(head.rest().width() - wide - space::WORD).max(size::SEARCH * 2.0);
+            head.right(Len::Is(find), |field| {
+                let tip = Tip::new("Find", "Shows only what has these words");
+                search(ui, "picture-worn-find", tip, "Find", &mut self.typed, field.width());
+            });
         } else {
             self.typed.clear();
         }
+        let label = head.cut(Edge::Left, Len::Is(wide));
         let dl = theme::paint();
-        text(ui, &dl, x + space::ICON, y, high, left, t::TEXT, &words);
-        let left = left - wide - space::ICON;
-        if ui.calc_text_size(&more)[0] <= left {
-            text(ui, &dl, x + 2.0 * space::ICON + wide, y, high, left, t::DIM, &more);
+        let ([x, y], _) = label.corners();
+        text(ui, &dl, x, y, label.height(), label.width(), t::TEXT, &words);
+        let note = head.rest();
+        if ui.calc_text_size(&more)[0] <= note.width() {
+            let ([x, y], _) = note.corners();
+            text(ui, &dl, x, y, note.height(), note.width(), t::DIM, &more);
         }
-        high
     }
 
     /// A picture of each of `shown`: by the game's renderer for what that

@@ -13,6 +13,8 @@ use super::layers::over_squares;
 use crate::app::map_pack::Picture;
 use crate::app::textures::{BitmapAction, OpenBitmap, SequenceInfo};
 use crate::app::{Action, App};
+use crate::ui::kit::layout::{self, Area, Pad};
+use crate::ui::kit::strip::Strip;
 use crate::ui::kit::bar::{self, End};
 use crate::ui::kit::button::Tool;
 use crate::ui::kit::field::{Number, TextField};
@@ -21,14 +23,13 @@ use crate::ui::kit::icon::Icon;
 use crate::ui::kit::tile::{Layer, Small};
 use crate::ui::kit::tips::{Bound, Tip};
 use crate::ui::kit::tokens::{size, space};
-use crate::ui::kit::touch::{end_at, scroll, still};
+use crate::ui::kit::touch::{scroll};
 use crate::ui::screens::parts::{opens, words_in};
 use crate::ui::shell::Cx;
 
 /// A small picture of the row, and the row.
-const SIDE: f32 = 44.0;
+const SIDE: f32 = crate::ui::kit::tile::LAYER;
 pub(super) const ROW: f32 = SIDE + 2.0 * space::ICON;
-const STEP: f32 = SIDE + space::ICON;
 /// A small picture's pixels, a side at most.
 const PIXELS: u32 = 96;
 
@@ -149,33 +150,24 @@ impl Frames {
     pub(super) fn row(&mut self, cx: &mut Cx<'_, '_>, tag: TagId, now: LayerId, room: f32) -> Option<LayerId> {
         let ui = cx.ui;
         let list = all(cx.app.textures.open.get(&tag)?);
-        let wide = list.len() as f32 * STEP - space::ICON;
-        let sight = (room - 2.0 * space::EDGE).max(SIDE);
-        let most = (wide - sight).max(0.0);
         let at = list.iter().position(|a| *a == now).unwrap_or(0);
-        if self.seen != Some(now) {
-            self.seen = Some(now);
-            let x = at as f32 * STEP;
-            self.from = self.from.clamp(x + SIDE - sight, x);
-        }
+        let reveal = (self.seen != Some(now)).then_some(at);
+        self.seen = Some(now);
+        let mut from = self.from;
         let mut to = None;
-        still(ui, "##picture-frames", [room, ROW], || {
-            if ui.is_window_hovered() {
-                self.from -= (ui.io().mouse_wheel() + ui.io().mouse_wheel_h()) * STEP;
-            }
-            self.from = self.from.clamp(0.0, most);
-            let [x, y] = ui.cursor_screen_pos();
-            let first = (self.from / STEP).floor() as usize;
-            let count = (sight / STEP).ceil() as usize + 1;
-            for (n, id) in list.iter().copied().enumerate().skip(first).take(count) {
+        let strip = Strip { count: list.len(), card: SIDE, gap: space::ICON, pad: Pad::sides(space::EDGE, space::ICON) };
+        strip.show(ui, "##picture-frames", Area::here(ui, [room, ROW]), &mut from, reveal, |visible| {
+            for n in visible.range() {
+                let id = list[n];
                 let picture = self.picture(cx, tag, id, None);
                 let Some(open) = cx.app.textures.open.get(&tag) else { return };
                 let words = name(open, id);
                 let size = open.bitmap.layer(id).map_or([1, 1], |l| [l.canvas.width(), l.canvas.height()]);
                 let note = format!("{} \u{d7} {}", size[0], size[1]);
-                ui.set_cursor_screen_pos([x + space::EDGE + n as f32 * STEP - self.from, y + space::ICON]);
                 let tip = Tip::new(&words, "Works on this one. Left and Right go to the ones beside it").note(&note);
-                let on = Small { id: &format!("frame-{n}"), tip, picture, size, on: id == now }.show(ui, SIDE);
+                let Some(on) = visible.card(n).draw(ui, |area| {
+                    Small { id: &format!("frame-{n}"), tip, picture, size, on: id == now }.show(ui, area.width())
+                }) else { continue };
                 if on.clicked {
                     to = Some(id);
                 }
@@ -186,6 +178,7 @@ impl Frames {
                 }
             }
         });
+        self.from = from;
         to
     }
 
@@ -390,8 +383,7 @@ impl Frames {
         if now != before {
             self.draft = Some(Draft::Sprite(at.0, at.1, now));
         }
-        let [x, y] = ui.cursor_screen_pos();
-        end_at(ui, [x, y + space::ICON]);
+        layout::column(ui, |column| column.space(space::ICON));
     }
 
     /// The box of the picked part, when picture `now` is the one it is of.

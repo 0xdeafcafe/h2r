@@ -22,6 +22,7 @@ use crate::app::texture_editor::Clip;
 use crate::theme;
 use crate::ui::kit::bar;
 use crate::ui::kit::easel::{Easel, EaselHit, Lies, Mark, View};
+use crate::ui::kit::layout::{Area, Len, Pad, Stick};
 use crate::ui::kit::tips::Tip;
 use crate::ui::kit::tokens::{self as t, size, space};
 use crate::ui::kit::touch::{fill_value as fill, line, mid, still, text};
@@ -738,7 +739,7 @@ impl Sheet {
 
     /// Where the pointer is, the colour there and how near it is, at the
     /// bottom left of the picture.
-    pub(super) fn glass(&self, ui: &Ui, app: &App, [x, bottom]: [f32; 2]) {
+    pub(super) fn glass(&self, ui: &Ui, app: &App, stage: Area) {
         let mut words = Vec::new();
         let colour = self.over.and_then(|[px, py]| {
             words.push(format!("{px}, {py}"));
@@ -751,24 +752,31 @@ impl Sheet {
         let near = self.view.zoom() * 100.0;
         words.push(if near < 10.0 { format!("{near:.1}%") } else { format!("{near:.0}%") });
         let gap = 2.0 * space::WORD;
-        let swatch = if colour.is_some() { size::ICON + space::ICON } else { 0.0 };
-        let wide = words.iter().map(|w| ui.calc_text_size(w)[0].ceil() + gap).sum::<f32>() + swatch;
-        ui.set_cursor_screen_pos([x + space::EDGE, bottom - size::TOOL - space::EDGE]);
-        still(ui, "##picture-glass", [wide, size::TOOL], || {
-            bar::glass(ui, [wide, size::TOOL]);
-            let [mut x, y] = ui.cursor_screen_pos();
-            x += space::WORD;
-            let dl = theme::paint();
-            for (n, words) in words.iter().enumerate() {
-                if let (1, Some(c)) = (n, colour) {
-                    let a = [x, mid(y, size::TOOL, size::ICON)];
-                    let b = a.map(|v| v + size::ICON);
-                    fill(&dl, a, b, ink([c[0], c[1], c[2], 255]));
-                    line(&dl, a, b, t::FIELD_LINE);
-                    x += swatch;
+        let mut widths: Vec<_> = words.iter().map(|w| ui.calc_text_size(w)[0].ceil()).collect();
+        if colour.is_some() {
+            widths[1] += size::ICON + space::ICON;
+        }
+        let wide = widths.iter().sum::<f32>() + gap * words.len() as f32;
+        let widths: Vec<_> = widths.into_iter().map(Len::Is).collect();
+        stage.pad(Pad::all(space::EDGE)).stick(Stick::BottomLeft, [wide, size::TOOL]).draw(ui, |chip| {
+            still(ui, "##picture-glass", chip.size(), || {
+                bar::glass(ui, chip.size());
+                let content = Area::here(ui, chip.size()).pad(Pad::sides(space::WORD, 0.0));
+                let dl = theme::paint();
+                for (n, (words, cell)) in words.iter().zip(content.columns(&widths, gap)).enumerate() {
+                    let label = if let (1, Some(c)) = (n, colour) {
+                        let marks = cell.columns(&[Len::Is(size::ICON), Len::REST], space::ICON);
+                        let (a, b) = marks[0].stick(Stick::Centre, [size::ICON; 2]).corners();
+                        fill(&dl, a, b, ink([c[0], c[1], c[2], 255]));
+                        line(&dl, a, b, t::FIELD_LINE);
+                        marks[1]
+                    } else {
+                        cell
+                    };
+                    let ([x, y], _) = label.corners();
+                    text(ui, &dl, x, y, label.height(), label.width(), if n == 0 { t::TEXT } else { t::LABEL }, words);
                 }
-                x += text(ui, &dl, x, y, size::TOOL, wide, if n == 0 { t::TEXT } else { t::LABEL }, words).ceil() + gap;
-            }
+            });
         });
     }
 }
