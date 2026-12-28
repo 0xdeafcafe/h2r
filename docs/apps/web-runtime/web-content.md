@@ -375,8 +375,8 @@ with an empty hard disk and every setting at its default.
   that the map list shows the converted levels and that choosing one loads it
   (`game-core`'s `new_maps` and `vfs::level_map` read the data root through
   `hostfs`); that the feature plan runs with a data root (`/data`) in a
-  browser. The browser does not read retail preview frames for imported
-  multiplayer pictures (`ReaderDisc::preview`).
+  browser. That the pictures of the disc's own map list slots decode there
+  (`ReaderDisc::preview`), for the maps built on them and the frame of the others.
 
 - The content set in a browser: that `workspace` and the rewrite run for
   `wasm32-unknown-unknown`, that our screens and the `glyphs` kit's marks

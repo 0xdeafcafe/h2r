@@ -210,6 +210,16 @@ pub fn register_game(features: &mut hooks::Registry, host: Host<'_>) -> anyhow::
     // The native stages read the maps through these, as boot mounts them.
     #[cfg(feature = "gpu")]
     let native_sources = vfs.clone().map(|vfs| crate::native_map::mount(vfs, None, data_root));
+    let forge = local_forge(features.switches(), None, false, false, false);
+    // Our settings screens and rows, and the skulls menu
+    // (docs/formats/settings/settings-menu.md), over the host's store.
+    let model = settings
+        .clone()
+        .map(|store| {
+            let rows = crate::video_screen::Switches { forge_body: forge, ..crate::video_screen::Switches::PAGE };
+            crate::video_screen::model(store, rows).map(Arc::new).map_err(anyhow::Error::msg)
+        })
+        .transpose()?;
     let core = register_core(
         features,
         CoreInputs {
@@ -217,7 +227,7 @@ pub fn register_game(features: &mut hooks::Registry, host: Host<'_>) -> anyhow::
             rt,
             telemetry,
             vfs: vfs.clone(),
-            model: None,
+            model,
             theater: None,
             campaigns,
             settings: settings.clone(),
@@ -259,7 +269,7 @@ pub fn register_game(features: &mut hooks::Registry, host: Host<'_>) -> anyhow::
             data_root,
         },
     )?;
-    if local_forge(features.switches(), None, false, false, false) {
+    if forge {
         crate::forge_glue::install(features, late.agent.as_ref(), vfs, data_root, settings, live)?;
     }
     register_sim(features, rt)?;

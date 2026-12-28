@@ -908,17 +908,11 @@ impl IsoDisc {
         let file = self
             .map_file(name)?
             .with_context(|| format!("the disc has no {name}.map"))?;
-        Ok(assets::Region {
-            path: file.path,
-            base: file.offset,
-            length: file.len,
-        })
+        Ok(region_of(file))
     }
 
     fn mainmenu(&mut self) -> Result<map::Map<BufReader<File>>> {
-        let r = self.region("mainmenu")?;
-        map::Map::from_region(BufReader::new(File::open(&r.path)?), r.base, r.length)
-            .context("parsing mainmenu.map")
+        open_map(&self.region("mainmenu")?).context("parsing mainmenu.map")
     }
 }
 
@@ -974,39 +968,54 @@ impl Disc for IsoDisc {
     }
 
     fn preview(&mut self, slot: &[u8]) -> Result<Vec<u8>> {
-        let id = u32::from_le_bytes(
-            slot.get(SLOT_BITMAP..SLOT_BITMAP + 4)
-                .context("short slot")?
-                .try_into()
-                .unwrap(),
-        );
+        let id = slot_picture(slot)?;
         if let Some(px) = self.previews.get(&id) {
             return Ok(px.clone());
         }
-        let mut files = assets::ResourceFiles::new();
-        let menu = self.region("mainmenu")?;
-        files.set(map::ResourceFile::Local, menu.clone())?;
-        files.set(map::ResourceFile::MainMenu, menu)?;
-        files.set(map::ResourceFile::Shared, self.region("shared")?)?;
-        let mut m = self.mainmenu()?;
-        let tags::TagData::Bitmap(b) = tags::DecodedTag::read(&mut m, map::TagId(id))?.data else {
-            bail!("the level's picture {id:#x} is not a bitmap");
-        };
-        let image = b.images.first().context("a bitmap with no images")?;
-        let d = assets::decode_image(image, &mut files)?;
-        let l = d
-            .levels
-            .into_iter()
-            .find(|l| l.level == 0 && l.face == 0)
-            .context("no base level")?;
-        let px = map_list::preview_from_rgba(
-            l.width as usize,
-            l.height as usize,
-            &l.rgba[..(l.width * l.height * 4) as usize],
-        );
+        let px = read_picture(id, self.region("mainmenu")?, self.region("shared")?)?;
         self.previews.insert(id, px.clone());
         Ok(px)
     }
+}
+
+/// The bitmap tag of the map list slot's picture, in `mainmenu.map`.
+pub fn slot_picture(slot: &[u8]) -> Result<u32> {
+    let id = slot.get(SLOT_BITMAP..SLOT_BITMAP + 4).context("short slot")?;
+    Ok(u32::from_le_bytes(id.try_into().unwrap()))
+}
+
+/// The map list picture that bitmap has, as [`Disc::preview`] gives it: for any
+/// host whose disc has `mainmenu.map` and `shared.map` in a file.
+pub fn read_picture(id: u32, menu: assets::Region, shared: assets::Region) -> Result<Vec<u8>> {
+    let mut m = open_map(&menu).context("parsing mainmenu.map")?;
+    let mut files = assets::ResourceFiles::new();
+    files.set(map::ResourceFile::Local, menu.clone())?;
+    files.set(map::ResourceFile::MainMenu, menu)?;
+    files.set(map::ResourceFile::Shared, shared)?;
+    let tags::TagData::Bitmap(b) = tags::DecodedTag::read(&mut m, map::TagId(id))?.data else {
+        bail!("the level's picture {id:#x} is not a bitmap");
+    };
+    let image = b.images.first().context("a bitmap with no images")?;
+    let d = assets::decode_image(image, &mut files)?;
+    let l = d
+        .levels
+        .into_iter()
+        .find(|l| l.level == 0 && l.face == 0)
+        .context("no base level")?;
+    Ok(map_list::preview_from_rgba(
+        l.width as usize,
+        l.height as usize,
+        &l.rgba[..(l.width * l.height * 4) as usize],
+    ))
+}
+
+fn open_map(r: &assets::Region) -> Result<map::Map<BufReader<File>>> {
+    Ok(map::Map::from_region(BufReader::new(File::open(&r.path)?), r.base, r.length)?)
+}
+
+/// `file` as the decoders read it.
+pub fn region_of(file: vfs::HostFile) -> assets::Region {
+    assets::Region { path: file.path, base: file.offset, length: file.len }
 }
 
 #[cfg(test)]

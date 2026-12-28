@@ -8,9 +8,10 @@
 //! (docs/apps/web-runtime/web-forge.md), and is made again when one is built
 //! ([`publish`]).
 
-use anyhow::{Context, Result, bail};
-use game::new_maps::{Disc, install_on, mainmenu_slots};
+use anyhow::{Context, Result};
+use game::new_maps::{Disc, install_on, mainmenu_slots, read_picture, region_of, slot_picture};
 use h1_import::disc::DiscRef;
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use tag_repo_build::drive::{DiscEntry, disc_entries};
@@ -22,14 +23,16 @@ const DISC: &str = "/disc/halo2.iso";
 /// Halo 2's disc as the map list install reads it: the map names from the
 /// disc's directory and `mainmenu.map`'s level list from its bytes.
 ///
-/// The disc is at [`DISC`] for a package that builds on one of its maps. The pictures of the disc's own slots are not read
-/// ([`Disc::preview`] names that); the install tolerates it as it does a
-/// picture that fails natively.
+/// The disc is at [`DISC`] for a package that builds on one of its maps, and
+/// for the picture of the slot such a package is listed with.
 pub struct ReaderDisc {
     maps: Vec<DiscEntry>,
     slots: Vec<Vec<u8>>,
     campaigns: Vec<u32>,
     campaign_maps: Vec<u32>,
+    /// The slots' pictures read so far, by their bitmap: the list is made
+    /// again with each map built.
+    previews: HashMap<u32, Vec<u8>>,
 }
 
 impl ReaderDisc {
@@ -42,7 +45,7 @@ impl ReaderDisc {
         let mut menu = map::Map::from_region(stream, e.base, e.len).context("parsing mainmenu.map")?;
         let slots = mainmenu_slots(&mut menu)?;
         let (campaigns, campaign_maps) = game::campaigns::mainmenu_ids(&mut menu)?;
-        Ok(Self { maps, slots, campaigns, campaign_maps })
+        Ok(Self { maps, slots, campaigns, campaign_maps, previews: HashMap::new() })
     }
 
     fn entry(&self, name: &str) -> Option<&DiscEntry> {
@@ -63,8 +66,17 @@ impl Disc for ReaderDisc {
         Ok(self.slots.clone())
     }
 
-    fn preview(&mut self, _slot: &[u8]) -> Result<Vec<u8>> {
-        bail!("the browser reads no pictures from the disc's own map list entries")
+    fn preview(&mut self, slot: &[u8]) -> Result<Vec<u8>> {
+        let id = slot_picture(slot)?;
+        if let Some(px) = self.previews.get(&id) {
+            return Ok(px.clone());
+        }
+        let mut region = |name: &str| -> Result<_> {
+            Ok(region_of(self.map_file(name)?.with_context(|| format!("the disc has no {name}.map"))?))
+        };
+        let px = read_picture(id, region("mainmenu")?, region("shared")?)?;
+        self.previews.insert(id, px.clone());
+        Ok(px)
     }
 }
 
@@ -464,6 +476,7 @@ mod tests {
             slots: Vec::new(),
             campaigns: vec![1],
             campaign_maps: vec![101],
+            previews: HashMap::new(),
         };
         let state = campaigns(&data, &disc).unwrap();
         let menu = Menu { data: data.clone(), campaigns: Arc::new(state) };

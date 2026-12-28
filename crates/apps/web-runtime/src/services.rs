@@ -1488,7 +1488,7 @@ mod enabled {
             assert!(game.late.agent.is_some(), "the agent is in the plan");
             let plan = features.build(&hooks::Base).map_err(|c| format!("{c:?}")).unwrap();
             assert!(plan.is_on("agent"), "the tick observer is planned");
-            for id in ["h1-recordings", "campaign-squad-pools", "h1-ai-control", "h1-hud-text", "h1-scope-zoom", "level-water"] {
+            for id in ["h1-recordings", "campaign-squad-pools", "h1-ai-control", "h1-hud-text", "h1-scope-zoom", "level-water", "video-screen"] {
                 assert!(plan.is_on(id), "missing browser feature {id}");
             }
         }

@@ -519,7 +519,7 @@ lobby, and the maps saved in Forge are kept in the browser
 
 The game's saves and profiles (the hard disk's E: and C:) are kept for
 each disc, by the SHA-256 of its `default.xbe`, and the game's settings
-(every settings page, the skulls, the HUD position, the Graphics rows)
+(every settings page the game has there, the skulls, the HUD position, the Graphics rows)
 once for every disc, both in the browser's origin private file system
 beside the lifted module (`web/src/halo2/gameKeep.ts`). The next visit
 boots with them. A change is written within two seconds, and at once when

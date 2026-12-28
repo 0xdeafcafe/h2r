@@ -344,7 +344,10 @@ store), the viewer skips and, in a `gpu` build that presents, the frame
 step (`RenderFrame`). `services::install_plan` calls `register_game` with
 `registration::profile_switches(Switches::defaults(), false)`, boot's own
 switches. Forge and Firefight are on: a worker of the page's builds their maps
-([web-forge.md](web-forge.md)). The plan takes these services:
+([web-forge.md](web-forge.md)). Our settings screens have the rows of
+`video_screen::Switches::PAGE`: Video with Display and Graphics, Fall Assist and
+Forge Body; none for the window, a headset, a pad's speaker or voice. The plan
+takes these services:
 
 | Service | The page's | The native host's |
 |---|---|---|

@@ -1280,3 +1280,11 @@ fn only_stamped_builtin_firefight_packages_get_a_cast_recipe() {
     package.dir = t.0.join("custom");
     assert!(kit_level(&package, "m-1").is_none());
 }
+
+#[test]
+fn a_slots_picture_is_its_bitmap_and_a_short_slot_has_none() {
+    let mut slot = vec![0; SLOT_BITMAP + 4];
+    slot[SLOT_BITMAP..].copy_from_slice(&0xe174_0012u32.to_le_bytes());
+    assert_eq!(slot_picture(&slot).unwrap(), 0xe174_0012);
+    assert!(slot_picture(&slot[..SLOT_BITMAP + 3]).is_err());
+}
