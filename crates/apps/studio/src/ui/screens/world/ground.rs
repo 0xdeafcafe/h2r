@@ -333,8 +333,12 @@ fn land_ways(ui: &Ui, w: &mut Ways, [kind, seeds, rise]: [&str; 3]) {
     if land::number(ui, seeds, tip, 1.0, &mut seed, |n| n.step(0.05, 0)) {
         w.seed = seed.round().clamp(0.0, 1_000_000.0) as u32;
     }
-    let tip = Tip::new("Height", "How high the land rises from its lowest place");
-    land::optional(ui, rise, tip, "As the style has it", 14.0, &mut w.rise, |n| n.ends([0.5, 64.0]).step(0.05, 1).unit("units"));
+    let tip = Tip::new("Height", "How high the land rises from its lowest place. The style has its own");
+    let own = w.style.size().0;
+    let mut high = w.rise.unwrap_or(own);
+    if land::number(ui, rise, tip, own, &mut high, |n| n.ends([0.5, 64.0]).step(0.05, 1).unit("units")) {
+        w.rise = (high != own).then_some(high);
+    }
 }
 
 /// Does the last step again from the next seed.

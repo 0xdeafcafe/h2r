@@ -1079,13 +1079,14 @@ pub(crate) struct Number<'a> {
     axis: Option<[f32; 4]>,
     ends: Option<[f32; 2]>,
     differs: bool,
+    unset: Option<&'a str>,
     change: Change,
     off: Option<&'a str>,
 }
 
 impl<'a> Number<'a> {
     pub(crate) fn new(id: &'a str, tip: Tip<'a>, width: f32) -> Self {
-        Self { id, tip, width, speed: 0.05, decimals: 2, usual: None, unit: "", axis: None, ends: None, differs: false, change: Change::None, off: None }
+        Self { id, tip, width, speed: 0.05, decimals: 2, usual: None, unit: "", axis: None, ends: None, differs: false, unset: None, change: Change::None, off: None }
     }
 
     /// What a point of drag adds, and the places it shows.
@@ -1136,6 +1137,13 @@ impl<'a> Number<'a> {
         self
     }
 
+    /// There is no number: it says so in `words` until one is typed or
+    /// dragged, from the one given.
+    pub(crate) fn unset(mut self, words: &'a str) -> Self {
+        self.unset = Some(words);
+        self
+    }
+
     pub(crate) fn show(&self, ui: &Ui, value: &mut f32) -> bool {
         self.show_meter(ui, value, self.ends)
     }
@@ -1156,19 +1164,19 @@ impl<'a> Number<'a> {
         let dl = theme::paint();
         let well = Well::at(ui, [x, y], max);
         fill(&dl, [x, y], max, well.face());
-        if let Some([lo, hi]) = scale.filter(|_| !well.disabled && !self.differs) {
+        let says = self.unset.or(self.differs.then_some(DIFFER));
+        if let Some([lo, hi]) = scale.filter(|_| !well.disabled && says.is_none()) {
             range_fill(&dl, [x, y], max, crate::ui::kit::number::bar_fraction(*value, lo, hi));
         }
         // A hair off the first one's own, so that typing that very number is
         // a change too: it is one for the others.
-        let mut now = if self.differs { value.next_up() } else { *value };
-        let says = self.differs.then_some(DIFFER);
+        let mut now = if says.is_some() { value.next_up() } else { *value };
         let pad = VALUE_PAD + if self.axis.is_some() && !well.disabled { 1.0 } else { 0.0 };
-        let words = if self.differs { DIFFER.to_owned() } else { format!("{:.*}", self.decimals, *value) };
+        let words = says.map_or_else(|| format!("{:.*}", self.decimals, *value), str::to_owned);
         let width = ui.calc_text_size(&words)[0].ceil();
         let unit_w = ui.calc_text_size(self.unit)[0].ceil();
         let right = max[0] - VALUE_PAD;
-        let unit_x = number_unit(self.unit, x + pad, right, width, unit_w);
+        let unit_x = number_unit(self.unit, x + pad, right, width, unit_w).filter(|_| self.unset.is_none());
         let suffix = inline_unit(self.unit);
         let (moved, invalid) = {
             let _size = crate::ui::kit::tokens::density::density(ui, crate::ui::kit::tokens::density::Density::Compact);

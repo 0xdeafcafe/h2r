@@ -99,7 +99,6 @@ fn shape_the_ground_with_every_tool() -> Result<()> {
         })?;
         one_step(&mut w, "flatten-to-a-height", |w| {
             shape(w, ShapeTool::Flatten)?;
-            action(w, GROUND, "###ground-level")?;
             let to = flat + 1.;
             type_number(w, GROUND, "##ground-level", &format!("{to:.1}"))?;
             ensure!(w.app.terrain.ways.level.is_some_and(|z| (z - to).abs() < 0.06), "To did not take {to:.1}");
@@ -231,7 +230,6 @@ fn shape_the_ground_with_every_tool() -> Result<()> {
         })?;
         one_step(&mut w, "raise-stops-at-a-height", |w| {
             shape(w, ShapeTool::Raise)?;
-            action(w, GROUND, "###ground-stop")?;
             let stop = flat + 1.;
             type_number(w, GROUND, "##ground-stop", &format!("{stop:.1}"))?;
             drag(w, LEFT, [LEFT[0], LEFT[1] - 1.])?;
@@ -245,7 +243,6 @@ fn shape_the_ground_with_every_tool() -> Result<()> {
             action(w, GROUND, "###ground-style")?;
             w.click("###menu-ground-style-4")?;
             type_number(w, GROUND, "##ground-seed", "7")?;
-            action(w, GROUND, "###ground-rise")?;
             type_number(w, GROUND, "##ground-rise", "20")?;
             let ways = w.app.terrain.ways;
             ensure!((ways.style, ways.seed, ways.rise) == (Style::SnowRidges, 7, Some(20.)), "the pane took {ways:?}");
@@ -267,8 +264,6 @@ fn shape_the_ground_with_every_tool() -> Result<()> {
             finished(w)
         })?;
         w.step("water-level", |w| {
-            action(w, GROUND, "###ground-water")?;
-            ensure!(water(&w.app).is_some(), "No water did not start a level");
             let to = flat + 4.;
             type_number(w, GROUND, "##ground-water", &format!("{to:.1}"))?;
             ensure!(water(&w.app).is_some_and(|z| (z - to).abs() < 0.06), "Fills below is {:?}, not {to:.1}", water(&w.app));
