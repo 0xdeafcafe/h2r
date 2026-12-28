@@ -131,7 +131,7 @@ fn live(cx: &mut Cx<'_, '_>, t: &TagEntry) {
     // The Objects page keeps its picked handle across filters. It resets
     // paging itself only when the query changes.
     cx.app.pairing.engine_live.set_filter(&t.name);
-    let address = LinkPage::Objects.address(&cx.app.write_target_name());
+    let address = LinkPage::Objects.address();
     cx.actions.push(Action::Go(Dest::Hop { address, lens: "primary".into() }));
 }
 
