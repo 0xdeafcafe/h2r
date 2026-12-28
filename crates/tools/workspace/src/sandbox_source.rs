@@ -2184,22 +2184,31 @@ impl<S: TagSource> SandboxSource<S> {
         let mut hud_rec = self.rec_of(&hud_tag)?;
         // The bitmaps of the panel's picture: those of the bitmap widgets
         // whose name holds the sandbox's text.
+        let baked = matches!(marker.as_str(), "background" | "weapon_background");
         let named = |w: &Record| match w.get("name") {
             Some(Val::String(Str::Text(n))) if n.contains(marker.as_str()) => Some(false),
-            Some(Val::String(Str::Text(n))) if marker == "background" && n == "backpack" => Some(true),
+            Some(Val::String(Str::Text(n))) if baked && n == "backpack" => Some(true),
             _ => None,
         };
-        let mut sheets = Vec::new();
+        let mut sheets = Vec::<(TagKey, bool, BTreeSet<i64>)>::new();
         if let Some(Val::Block(widgets)) = hud_rec.get("bitmap_widgets") {
             for w in widgets {
-                if let (Some(pack), Some(Val::Ref { target: Target::Key(k), .. })) = (named(w), w.get("bitmap"))
-                    && !sheets.contains(&(k.clone(), pack))
-                {
-                    sheets.push((k.clone(), pack));
-                }
+                let (Some(pack), Some(Val::Ref { target: Target::Key(k), .. })) =
+                    (named(w), w.get("bitmap"))
+                else { continue };
+                let slots = match sheets.iter().position(|(sheet, stowed, _)| sheet == k && *stowed == pack) {
+                    Some(i) => &mut sheets[i].2,
+                    None => {
+                        sheets.push((k.clone(), pack, BTreeSet::new()));
+                        &mut sheets.last_mut().expect("just pushed a sheet").2
+                    }
+                };
+                slots.extend(["sequence_full", "sequence_half", "sequence_quarter"].map(|field| {
+                    sandbox_health_meter::int(w, field).unwrap_or(0)
+                }));
             }
         }
-        if !sheets.iter().any(|(_, pack)| !*pack) {
+        if !sheets.iter().any(|(_, pack, _)| !*pack) {
             return Err(self.fail(
                 &key,
                 format!("its HUD {hud} has no bitmap widget named {marker:?}: no panel picture to replace (a row with `hud_icon: donor` keeps the donor's)"),
@@ -2207,7 +2216,7 @@ impl<S: TagSource> SandboxSource<S> {
         }
         let wp = self.weapon_silhouette(weapon)?;
         let mut made: Vec<(TagKey, TagKey, (usize, usize), String)> = Vec::new();
-        for (n, (sheet, pack)) in sheets.iter().enumerate() {
+        for (n, (sheet, pack, sequences)) in sheets.iter().enumerate() {
             let suffix = if n == 0 { String::new() } else { (n + 1).to_string() };
             let derived = TagKey::new(FourCC(*b"bitm"), format!("{}_icon_bkd{suffix}", key.path));
             if self.inner.read(&derived)?.is_some() || self.strip_bitmaps.contains_key(&derived) {
@@ -2216,7 +2225,7 @@ impl<S: TagSource> SandboxSource<S> {
             let (size, drawn) = if *pack {
                 self.backpack_picture(&key, &wp, &derived)?
             } else {
-                self.icon_bitmap(&key, &wp, sheet, &derived, marker == "background")?
+                self.icon_bitmap(&key, &wp, sheet, &derived, baked.then_some(sequences))?
             };
             made.push((sheet.clone(), derived, size, drawn));
         }
@@ -2224,7 +2233,7 @@ impl<S: TagSource> SandboxSource<S> {
             for w in widgets {
                 let Some(Val::Ref { group, target: Target::Key(k) }) = w.get("bitmap").cloned() else { continue };
                 let Some(pack) = named(w) else { continue };
-                if let Some(i) = sheets.iter().position(|(sheet, stowed)| *sheet == k && *stowed == pack) {
+                if let Some(i) = sheets.iter().position(|(sheet, stowed, _)| *sheet == k && *stowed == pack) {
                     let to = &made[i].1;
                     if pack {
                         for field in ["sequence_full", "sequence_half", "sequence_quarter"] {
@@ -2291,8 +2300,8 @@ impl<S: TagSource> SandboxSource<S> {
         Ok(icon::weapon_of(&mode.path, &loose))
     }
 
-    /// A copy of the donor bitmap `sheet` with the picture of each of its
-    /// images replaced by the silhouette of `wp`, written as `derived`
+    /// A copy of the donor bitmap `sheet` with the panel images replaced
+    /// by the silhouette of `wp`, written as `derived`
     /// and served like the health strips. The picture's size and how it
     /// was drawn.
     fn icon_bitmap(
@@ -2301,7 +2310,7 @@ impl<S: TagSource> SandboxSource<S> {
         wp: &weapon_glyph::draw::Weapon,
         sheet: &TagKey,
         derived: &TagKey,
-        baked: bool,
+        baked_sequences: Option<&BTreeSet<i64>>,
     ) -> Result<((usize, usize), String)> {
         let Some(tag) = self.inner.read(sheet)? else {
             return Err(self.fail(key, format!("its panel picture is {sheet}, which the store lacks")));
@@ -2311,25 +2320,33 @@ impl<S: TagSource> SandboxSource<S> {
             Some(Val::Block(b)) => b.len(),
             _ => 0,
         };
+        let selected = match baked_sequences {
+            Some(sequences) => icon::panel_images(&rec, sequences, count)
+                .map_err(|why| self.fail(key, format!("{sheet}: {why}")))?,
+            None => (0..count).collect(),
+        };
         let mut images = Vec::new();
-        for i in 0..count {
+        for i in selected {
             let (w, h, rgba) = sandbox_health_meter::image_rgba(&rec, i, &mut |r| {
                 self.inner.raw(r).map_err(|e| e.to_string())
             })
             .map_err(|e| self.fail(key, format!("{sheet}: {e}")))?;
-            images.push((w, h, rgba));
+            images.push((i, (w, h, rgba)));
         }
-        let size = if baked {
-            // Split-screen and full-size sheets may have different dimensions.
-            // Keep each sequence's original image indices when reassembling.
+        let size = if baked_sequences.is_some() {
+            // Zoomed and unzoomed panels can have different dimensions.
+            // The same atlas can also hold unrelated scope and meter art.
             let mut groups = std::collections::BTreeMap::new();
-            for (i, (w, h, _)) in images.iter().enumerate() {
+            for (i, (_, (w, h, _))) in images.iter().enumerate() {
                 groups.entry((*w, *h)).or_insert_with(Vec::new).push(i);
             }
             let mut first = None;
-            for (dims, indices) in groups {
+            for (_, indices) in groups {
                 let mut layers: Vec<_> = indices.iter()
-                    .map(|&i| (dims.0, dims.1, std::mem::take(&mut images[i].2)))
+                    .map(|&i| {
+                        let (_, (w, h, rgba)) = &mut images[i];
+                        (*w, *h, std::mem::take(rgba))
+                    })
                     .collect();
                 let size = match self.design.pictures.get(&key.path) {
                     Some(picture) => icon::panel_with(&mut layers, |r| {
@@ -2341,25 +2358,29 @@ impl<S: TagSource> SandboxSource<S> {
                     first = Some(size);
                 }
                 for (i, layer) in indices.into_iter().zip(layers) {
-                    images[i] = layer;
+                    images[i].1 = layer;
                 }
             }
             first.ok_or_else(|| self.fail(key, format!("{sheet} has no images")))?
         } else {
             // Dedicated sprites keep their own registration and colour.
             // Transparent import slots take the widget shader's tint.
-            for (w, h, rgba) in &mut images {
+            for (_, (w, h, rgba)) in &mut images {
                 let ink = rgba.chunks_exact(4).max_by_key(|p| p[3])
                     .filter(|p| p[3] != 0).map_or([255; 4], |p| [p[0], p[1], p[2], p[3]]);
                 *rgba = self.sprite(key, wp, *w, *h, ink).map_err(|why| self.fail(key, why))?;
             }
-            let (w, h, _) = images.first().ok_or_else(|| self.fail(key, format!("{sheet} has no images")))?;
+            let (_, (w, h, _)) = images.first().ok_or_else(|| self.fail(key, format!("{sheet} has no images")))?;
             (*w, *h)
         };
         let Some(Val::Block(blocks)) = rec.get_mut("images") else {
             return Err(self.fail(key, format!("{sheet} has no images")));
         };
-        for (i, (_, _, rgba)) in images.into_iter().enumerate() {
+        for image in blocks.iter_mut() {
+            image.set("own_tag", Val::Datum(Target::Key(derived.clone())))
+                .map_err(|why| self.fail(key, format!("{sheet}: {why}")))?;
+        }
+        for (i, (_, _, rgba)) in images {
             let (res, pixels) = icon::rgba_lod(&mut blocks[i], derived, &rgba)
                 .map_err(|why| self.fail(key, format!("{sheet} image {i}: {why}")))?;
             self.strip_pixels.insert(res.hash, pixels);

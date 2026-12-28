@@ -406,6 +406,81 @@ fn a_blank_linked_layer_uses_the_same_placement_and_its_own_ramp() {
 }
 
 #[test]
+fn a_near_edge_picture_is_replaced_in_both_bright_and_fade_layers() {
+    let mut bright = blank_frame(6);
+    let mut fade = vec![0; W * H * 4];
+    for y in 2..10 {
+        for x in 14..28 {
+            let i = (y * W + x) * 4;
+            bright[i + 2] = 251;
+            bright[i + 3] = 254;
+            fade[i..i + 4].copy_from_slice(&[0, 0, 125, 177]);
+        }
+    }
+    // A small fleck in the fade's margin is separate from the icon.
+    let fleck = (W + W - 2) * 4;
+    fade[fleck..fleck + 4].copy_from_slice(&[0, 0, 7, 85]);
+    let before = bright.clone();
+    let mut images = [(W, H, bright), (W, H, fade)];
+    let size = panel_linked(&mut images, &model()).unwrap();
+    assert_eq!(found(&images[0].2).pixels, found(&images[1].2).pixels);
+    assert_eq!(size, (14, 7));
+    assert_eq!(&images[0].2[..W * 4], &before[..W * 4]);
+    assert_eq!(&images[1].2[fleck..fleck + 4], &[0, 0, 7, 85]);
+}
+
+#[test]
+fn a_fade_mask_separates_a_picture_that_touches_the_bright_frame() {
+    let mut bright = blank_frame(6);
+    let mut fade = vec![0; W * H * 4];
+    for y in 1..11 {
+        for x in 12..30 {
+            let i = (y * W + x) * 4;
+            bright[i + 2] = 251;
+            bright[i + 3] = 254;
+            fade[i..i + 4].copy_from_slice(&[0, 0, 125, 177]);
+        }
+    }
+    assert!(find(&bright, W, H).is_none());
+    let frame = bright[..W * 4].to_vec();
+    let mut images = [(W, H, bright), (W, H, fade)];
+    let size = panel_linked(&mut images, &model()).unwrap();
+    assert_eq!(size, (18, 9));
+    assert_eq!(&images[0].2[..W * 4], frame.as_slice());
+    let blank = (10 * W + 12) * 4;
+    assert_eq!(images[0].2[blank + 2], 0);
+    assert_eq!(images[1].2[blank + 2], 0);
+    let centre = (5 * W + 20) * 4;
+    assert!(images[0].2[centre + 2] > 0);
+    assert!(images[1].2[centre + 2] > 0);
+}
+
+#[test]
+fn panel_sequences_include_flash_frames_and_exclude_the_scope_images() {
+    use std::collections::BTreeSet;
+
+    use map::FourCC;
+    use tags::defs::{Val, default_record};
+
+    use crate::edit::def_of;
+    use crate::sandbox_weapon_icon::panel_images;
+
+    let def = def_of(FourCC(*b"bitm")).unwrap();
+    let mut bitmap = default_record(def);
+    let sequence = |first| {
+        let mut sequence = default_record(def.child("sequences").unwrap());
+        sequence.set("first_image", Val::Int(first)).unwrap();
+        sequence.set("image_count", Val::Int(2)).unwrap();
+        sequence
+    };
+    bitmap.set("sequences", Val::Block([0, 2, 4, 6].map(sequence).into())).unwrap();
+    assert_eq!(
+        panel_images(&bitmap, &BTreeSet::from([0, 3]), 8).unwrap(),
+        BTreeSet::from([0, 1, 6, 7]),
+    );
+}
+
+#[test]
 fn a_bad_linked_image_leaves_the_group_intact() {
     let mut images = [(W, H, blank_frame(19)), (W - 1, H, vec![0; (W - 1) * H * 4])];
     let original = images.clone();

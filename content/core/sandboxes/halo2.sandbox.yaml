@@ -47,7 +47,7 @@ homes:
 zoom_donors: [weapon.rifle.battle, weapon.carbine, weapon.sniper, weapon.beam.rifle]
 # The blue channel in each panel carries the model silhouette. Empty
 # panels use the space after the divider. See docs/dev/cross-game-data.md.
-weapon_icon: { widgets: background }
+weapon_icon: { widgets: weapon_background }
 # The zoom label of a Halo 2 weapon HUD is baked art (a bitmap widget named
 # for its number), so a weapon of another game whose zoom is not these
 # numbers draws a text widget of its own magnification in its place. Per
