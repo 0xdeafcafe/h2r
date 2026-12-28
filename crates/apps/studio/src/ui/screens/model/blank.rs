@@ -3,7 +3,7 @@
 //! Properties, and what the other panes say until then. Starting one is
 //! `app::model_view::blank`.
 
-use dear_imgui_rs::{Key, StyleVar, Ui};
+use dear_imgui_rs::{Key, Ui};
 use map::{FourCC, TagId};
 
 use super::parts::{property, short, words_in};
@@ -11,21 +11,20 @@ use super::side::names_tag;
 use super::{Desk, bring, build, free};
 use crate::app::model_view::blank::{Need, What};
 use crate::app::{App, kinds};
-use crate::theme;
 use crate::ui::kit::bar;
 use crate::ui::kit::button::Tool;
 use crate::ui::kit::card::{CHOICE, Card};
-use crate::ui::kit::field::{Shown, search};
+use crate::ui::kit::field::Shown;
 use crate::ui::kit::form::band;
 use crate::ui::kit::icon::Icon;
-use crate::ui::kit::row::{Column, Row, table_head};
+use crate::ui::kit::layout::{self, Area, Column, Pad, Stick};
+use crate::ui::kit::row::{Column as Heading, Row, table_head};
 use crate::ui::kit::tips::Tip;
 use crate::ui::kit::tokens::{self as t, size, space};
-use crate::ui::kit::touch;
+use crate::ui::kit::{touch, words};
 use crate::ui::screens::pick::Pick;
 use crate::ui::shell::Cx;
 
-const WIDE: f32 = 400.0;
 /// The list of what it can start from.
 const LIST: &str = "##model-start-list";
 
@@ -78,8 +77,6 @@ impl Blank {
             return self.build.document(cx, desk);
         }
         let ui = cx.ui;
-        let [x, y] = ui.cursor_screen_pos();
-        let [w, h] = cx.room;
         let off = cx.app.no_model_start(tag);
         let no_file = cx.app.mesh_refusal(tag);
         let no_build = no_file.as_deref().or(build::REFUSAL);
@@ -90,34 +87,41 @@ impl Blank {
             ("model-start-build", Icon::Crate, "Build it here", "Put pieces or outlines together", "Puts parts of the game's own models together, and outlines you draw and pull up, then goes to Shape", no_build),
             ("model-start-words", Icon::Star, "Have one made", "From words, or from a picture of your own", missing, Some(missing)),
         ];
-        let wide = WIDE.min(w - 2.0 * space::WORD).max(1.0);
-        let tall = size::ROW + (CHOICE + space::WORD) * starts.len() as f32;
-        touch::fill(&theme::paint(), [x, y], [x + w, y + h], t::THUMB);
-        ui.set_cursor_screen_pos([touch::mid(x, w, wide), touch::mid(y, h.max(tall), tall)]);
-        let _card_gap = ui.push_style_var(StyleVar::ItemSpacing([0.0, space::WORD]));
+        let gap = space::word();
+        let tall = size::row() + (CHOICE + gap) * starts.len() as f32;
+        let picture = Area::here(ui, cx.room).paint(t::THUMB);
+        let stack = picture.pad(Pad::sides(space::edge(), 0.0)).stick(Stick::Centre, [size::EMPTY_WIDTH, tall]);
         let head = format!("What does the {} look like?", called(cx.app, tag));
         let enter = cx.focused && free(ui) && !ui.is_any_item_focused() && !ui.is_any_item_active()
             && [Key::Enter, Key::KeypadEnter].into_iter().any(|key| ui.is_key_pressed_with_repeat(key, false));
-        ui.group(|| {
-            {
-                let _bold = crate::ui::kit::words::push_bold(ui);
-                ui.text(crate::ui::kit::words::fit(ui, &head, wide));
-            }
+        let cards = |column: &mut Column<'_>| {
+            column.gap(gap);
+            column.band(size::row(), |heading| {
+                let _bold = words::push_bold(ui);
+                words::body(ui, words::fit(ui, &head, heading.width()));
+            });
             for (id, icon, name, note, does, off) in starts {
-                let selected = id == "model-start-file";
-                let card = Card { id, tip: Tip::new(name, does), note, picture: None, icon, selected, off };
-                let hit = card.choice(ui, wide);
-                if off.is_none() && (hit.clicked || hit.return_pressed(ui) || (selected && enter)) {
-                    match id {
-                        "model-start-file" => bring::begin(cx, desk, tag),
-                        "model-start-build" => self.build.begin(cx, desk, tag),
-                        "model-start-game" => self.pick.open(ui, LIST),
-                        _ => {}
+                column.band(CHOICE, |area| {
+                    let selected = id == "model-start-file";
+                    let card = Card { id, tip: Tip::new(name, does), note, picture: None, icon, selected, off };
+                    let hit = card.choice(ui, area.width());
+                    if off.is_none() && (hit.clicked || hit.return_pressed(ui) || (selected && enter)) {
+                        match id {
+                            "model-start-file" => bring::begin(cx, desk, tag),
+                            "model-start-build" => self.build.begin(cx, desk, tag),
+                            "model-start-game" => self.pick.open(ui, LIST),
+                            _ => {}
+                        }
                     }
-                }
+                });
             }
-        });
-        self.picked(cx, desk, tag);
+            self.picked(cx, desk, tag);
+        };
+        if stack.height() < tall {
+            stack.scroll(ui, "##model-start-scroll", cards);
+        } else {
+            stack.draw(ui, |area| layout::column_wide(ui, area.width(), cards));
+        }
     }
 
     /// The list while it is open, and starting from what is picked in it.
@@ -203,8 +207,15 @@ impl Blank {
 
     /// The Model pane until there is one.
     pub(super) fn tree(&mut self, ui: &Ui) {
-        let tip = Tip::new("Search this model", "Shows only the parts, points, materials and bones with these words");
-        search(ui, "model-find", tip, tip.name, &mut self.typed, ui.content_region_avail()[0]);
+        super::tree::tools(ui, Some(CELL), Some(CELL));
+        layout::column(ui, |column| {
+            column.band(size::SEARCH, |bar| super::tree::find_model(ui, &mut self.typed, bar.width()));
+            column.gap(space::ICON);
+            column.put(|_| self.rows(ui));
+        });
+    }
+
+    fn rows(&self, ui: &Ui) {
         let groups = [
             ("parts", "Parts", Icon::Crate),
             ("points", "Points", Icon::Target),
@@ -223,22 +234,28 @@ impl Blank {
 /// The Looks table before there are parts or looks to edit.
 pub(super) fn looks(ui: &Ui, width: f32, words: &str) {
     let off = Some(CELL);
-    bar::pane_tools(ui, width, 0.0, |end| {
-        if end == bar::End::Left {
-            Tool::new("looks-add", Icon::Add, "New look", "Makes a look of what the picture shows, and waits for its name").off(off).show(ui);
-            bar::next(ui);
-            Tool::new("looks-duplicate", Icon::Duplicate, "Duplicate", "A copy of the look the picture wears, with every chance it has").off(off).show(ui);
-            bar::next(ui);
-            Tool::new("looks-delete", Icon::Delete, "Delete the look", "Takes the look the picture wears out of the model").off(off).show(ui);
-        }
+    layout::column_wide(ui, width, |column| {
+        column.band(size::PANE_TOOLS, |bar| {
+            bar::pane_tools(ui, bar.width(), 0.0, |end| {
+                if end == bar::End::Left {
+                    Tool::new("looks-add", Icon::Add, "New look", "Makes a look of what the picture shows, and waits for its name").off(off).show(ui);
+                    bar::next(ui);
+                    Tool::new("looks-duplicate", Icon::Duplicate, "Duplicate", "A copy of the look the picture wears, with every chance it has").off(off).show(ui);
+                    bar::next(ui);
+                    Tool::new("looks-delete", Icon::Delete, "Delete the look", "Takes the look the picture wears out of the model").off(off).show(ui);
+                }
+            });
+        });
+        column.put(|_| {
+            let columns = [
+                Heading { title: "Part", width: super::looks::PART_W, right: false },
+                Heading { title: "Health", width: super::looks::HEALTH_W, right: false },
+            ];
+            let _off = touch::disabled::off(ui, off);
+            table_head(ui, "model-blank-looks", &columns, None);
+            words_in(ui, words);
+        });
     });
-    let columns = [
-        Column { title: "Part", width: super::looks::PART_W, right: false },
-        Column { title: "Health", width: super::looks::HEALTH_W, right: false },
-    ];
-    let _off = touch::disabled::off(ui, off);
-    table_head(ui, "model-blank-looks", &columns, None);
-    words_in(ui, words);
 }
 
 /// What a table at the foot says until there is one.

@@ -8,7 +8,7 @@ use std::rc::Rc;
 use dear_imgui_rs::Ui;
 use map::TagId;
 
-use super::parts::{class_of, find, short, tools};
+use super::parts::{class_of, find, short};
 use super::picture::View;
 use super::{Desk, Facts};
 use crate::app::model_view::SetupEdit;
@@ -96,7 +96,7 @@ impl Tree {
         let mut pane = Dock::new(ui, Area::here(ui, cx.room));
         let read = self.read(cx, f);
         pane.top(size::PANE_TOOLS, |_| {
-            tools(ui, || self.tools(cx, f, desk, view));
+            self.tools(cx, f, desk, view);
         });
         pane.top(size::SEARCH, |bar| find_model(ui, &mut self.typed, bar.width()));
         let list = pane.rest().pad(Pad { top: space::ICON, ..Pad::default() });
@@ -110,13 +110,13 @@ impl Tree {
     fn tools(&self, cx: &mut Cx<'_, '_>, f: &Facts, desk: &mut Desk, view: &mut View) {
         let ui = cx.ui;
         let hidden = f.setup.regions.iter().any(|r| r.overridden && r.picked.is_none());
-        let none = (!hidden).then_some("Nothing is hidden");
-        if Tool::new("model-show-all", Icon::Show, "Show every part", "Puts back the parts that were hidden from the picture").key(Bound::Own("Alt+H")).off(none).show(ui) {
+        let show_off = (!hidden).then_some("Nothing is hidden");
+        let go_off = (desk.part.is_none() && desk.point.is_none()).then_some("Pick a part first");
+        let (show, go) = tools(ui, show_off, go_off);
+        if show {
             desk.edit(cx.app, f, SetupEdit::Reset);
         }
-        bar::next(ui);
-        let none = (desk.part.is_none() && desk.point.is_none()).then_some("Pick a part first");
-        if Tool::new("model-go-to", Icon::Target, "Go to it", "Moves the picture until the part fills it").key(Bound::Own("F")).off(none).show(ui) {
+        if go {
             view.frame(cx, f, desk.part.clone().as_deref(), desk.point.clone().as_deref());
         }
     }
@@ -251,6 +251,16 @@ impl Tree {
         }
         rows.len()
     }
+}
+
+pub(super) fn tools(ui: &Ui, show_off: Option<&str>, go_off: Option<&str>) -> (bool, bool) {
+    let (mut show, mut go) = (false, false);
+    super::parts::tools(ui, || {
+        show = Tool::new("model-show-all", Icon::Show, "Show every part", "Puts back the parts that were hidden from the picture").key(Bound::Own("Alt+H")).off(show_off).show(ui);
+        bar::next(ui);
+        go = Tool::new("model-go-to", Icon::Target, "Go to it", "Moves the picture until the part fills it").key(Bound::Own("F")).off(go_off).show(ui);
+    });
+    (show, go)
 }
 
 pub(super) fn find_model(ui: &Ui, value: &mut String, width: f32) {
