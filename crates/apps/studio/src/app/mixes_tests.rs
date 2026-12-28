@@ -975,3 +975,46 @@ fn a_document_reads_nothing_outside_its_folder() {
     assert!(app.mix_open(&bad).unwrap_err().contains("beside it"));
     assert_eq!(app.mixes.all().len(), 1);
 }
+
+#[test]
+fn game_sound_defaults_come_from_the_open_levels_sound_header() {
+    let t = Temp::new("kind-default");
+    let mut base = sound_map();
+    base[META_FILE + 0x1100 + 2] = 4;
+    let mut app = app_on(&t, base);
+    let id = open(&mut app, &file(&t, "fire.wav", 4000, 600));
+    let defaults = app.mix_kind_defaults(sound_edit::SoundKind::Gun, None).unwrap();
+    assert_eq!(defaults.reference, SND);
+    assert_eq!(defaults.class, "weapon_fire");
+    assert_eq!(defaults.format, Some(sound_edit::GameFormat { rate: 22_050, channels: 1 }));
+    app.mix_use_kind(id, &defaults, None).unwrap();
+    let target = mix(&app, id).project().target.as_ref().unwrap();
+    assert_eq!(target.kind, Some(sound_edit::SoundKind::Gun));
+    assert_eq!(target.class.as_deref(), Some("weapon_fire"));
+    app.mix_undo_redo(id, true).unwrap();
+    assert!(mix(&app, id).project().target.is_none());
+}
+
+#[test]
+fn saving_label_takes_writes_consecutive_permutations() {
+    let t = Temp::new("label-takes");
+    let mut app = app_with(&t);
+    let id = open(&mut app, &file(&t, "label takes.wav", 4000, 600));
+    let labels = app.mixes.get_mut(id).unwrap().step("Labels", None, |project| {
+        let a = project.add_label(0, 200, "First sound");
+        let b = project.add_label(300, 600, "Second sound");
+        Ok(vec![a, b])
+    }).unwrap();
+    app.mix_game_labels(id, labels.clone()).unwrap();
+    let first = app.mix_save(id, None).unwrap();
+    let wav = first.path.with_extension("").with_extension("wav");
+    let settings = first.path.with_extension("").with_extension("sound.yaml");
+    let sidecar = SoundDoc::from_yaml(&std::fs::read_to_string(settings).unwrap()).unwrap();
+    assert_eq!(sidecar.permutations.len(), 1);
+    assert_eq!(Wave::from_wav(&std::fs::read(&wav).unwrap()).unwrap().frames(), 200);
+    let dir = crate::app::sound_replace::package_dir_in(&app.data_root(), &first.package).unwrap();
+    let second = dir.join(&sidecar.permutations[0].file);
+    assert_eq!(Wave::from_wav(&std::fs::read(second).unwrap()).unwrap().frames(), 300);
+    let project = sound_edit::Project::from_yaml(&std::fs::read_to_string(first.path).unwrap()).unwrap();
+    assert_eq!(project.target.unwrap().labels, labels);
+}

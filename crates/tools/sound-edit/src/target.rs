@@ -3,6 +3,8 @@
 //! writes it (`workspace::sound`).
 use serde::{Deserialize, Serialize};
 
+use crate::mixdown::{GAME_RATES, Output};
+
 /// The furthest a distance may be, world units.
 const FURTHEST: f64 = 10_000.0;
 /// The most a pitch may differ, cents: two octaves.
@@ -35,6 +37,18 @@ pub struct Target {
     /// How much lower and higher it may play each time, cents.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pitch_cents: Option<[i16; 2]>,
+    /// The kind that supplied the starting values.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub kind: Option<SoundKind>,
+    /// The rate and channel layout the package should write.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub format: Option<GameFormat>,
+    /// The lowest and highest gain the game draws, dB.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub volume_db: Option<[f64; 2]>,
+    /// Labels to save as consecutive permutations, in timeline order.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub labels: Vec<u64>,
     /// A looping sound's detail is heard once in so many seconds, from the
     /// first to the second.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -127,7 +141,16 @@ impl Target {
         }
         self.every.map_or(Ok(()), check_every)?;
         self.distance.map_or(Ok(()), check_distance)?;
-        self.pitch_cents.map_or(Ok(()), check_pitch)
+        self.pitch_cents.map_or(Ok(()), check_pitch)?;
+        self.volume_db.map_or(Ok(()), check_volume)?;
+        self.format.map_or(Ok(()), GameFormat::check)?;
+        if !self.labels.is_empty() && self.looping.is_some() {
+            return Err("save the loop from its loop marks. Label takes are of individual sounds".into());
+        }
+        if self.labels.iter().enumerate().any(|(i, label)| self.labels[..i].contains(label)) {
+            return Err("use each label once".into());
+        }
+        Ok(())
     }
 }
 
@@ -156,5 +179,80 @@ pub(crate) fn check_pitch([low, high]: [i16; 2]) -> Result<(), String> {
         Err(format!(
             "pitch_cents {low} to {high}: the lower first, both within {BEND}"
         ))
+    }
+}
+
+/// Sound categories presented in the game destination picker.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SoundKind {
+    Gun,
+    Footstep,
+    Speech,
+    Loop,
+    Door,
+    Impact,
+    Ambience,
+    Music,
+    Ui,
+}
+
+impl SoundKind {
+    pub const ALL: [Self; 9] = [
+        Self::Gun,
+        Self::Footstep,
+        Self::Speech,
+        Self::Loop,
+        Self::Door,
+        Self::Impact,
+        Self::Ambience,
+        Self::Music,
+        Self::Ui,
+    ];
+
+    /// The sound classes eligible to supply this kind's settings.
+    pub fn classes(self) -> &'static [&'static str] {
+        match self {
+            Self::Gun => &["weapon_fire"],
+            Self::Footstep => &["unit_footsteps"],
+            Self::Speech => &["unit_dialog", "mission_dialog", "cinematic_dialog", "cortana_mission", "cortana_cinematic"],
+            Self::Loop => &["object_looping", "vehicle_engine", "device_machinery", "device_stationary", "weapon_idle"],
+            Self::Door => &["device_door"],
+            Self::Impact => &["object_impacts", "projectile_impact", "vehicle_collision", "particle_impacts"],
+            Self::Ambience => &["ambient_nature", "ambient_machinery"],
+            Self::Music => &["music", "cinematic_music"],
+            Self::Ui => &["ui", "game_event"],
+        }
+    }
+}
+
+/// A rate and channel layout for the game's Xbox ADPCM writer.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct GameFormat {
+    pub rate: u32,
+    pub channels: u16,
+}
+
+impl GameFormat {
+    pub fn check(self) -> Result<(), String> {
+        if GAME_RATES.contains(&self.rate) && (1..=2).contains(&self.channels) {
+            Ok(())
+        } else {
+            Err("Game sound format needs 22,050, 32,000 or 44,100 Hz and mono or stereo".into())
+        }
+    }
+
+    pub fn output(self) -> Output {
+        Output { rate: self.rate, channels: self.channels, dither: true }
+    }
+}
+
+pub(crate) fn check_volume([low, high]: [f64; 2]) -> Result<(), String> {
+    let edge = crate::edit::MAX_GAIN_DB;
+    if (-edge..=edge).contains(&low) && (low..=edge).contains(&high) {
+        Ok(())
+    } else {
+        Err(format!("volume: lowest and highest first, both within {edge} dB"))
     }
 }
