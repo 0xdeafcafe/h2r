@@ -9,21 +9,23 @@ use dear_imgui_rs::Ui;
 use super::super::parts::words_in;
 use super::super::tag::try_it;
 use super::options;
+use super::text::NO_STOPS;
 use crate::app::props::{team_name, team_swatch};
 use crate::app::rules_edit::watch::Side;
-use crate::app::rules_edit::{ReloadState, RulesEditor};
+use crate::app::rules_edit::{self, ReloadState, RulesEditor};
 use crate::app::{App, Doc};
 use crate::ui::kit::bar;
 use crate::ui::kit::button::Button;
 use crate::ui::kit::feedback::{self, Level};
-use crate::ui::kit::field::Combo;
+use crate::ui::kit::held;
 use crate::ui::kit::icon::Icon;
-use crate::ui::kit::layout::{Area, Dock, Edge, Len, Stick};
+use crate::ui::kit::layout::{Area, Dock, Edge, Len, Pad, Stick};
+use crate::ui::kit::menu::{self, MenuRow};
 use crate::ui::kit::row::{self, Row};
 use crate::ui::kit::stage::Stage;
 use crate::ui::kit::tabs;
 use crate::ui::kit::tips::{Bound, Tip};
-use crate::ui::kit::tokens::size;
+use crate::ui::kit::tokens::{size, space};
 use crate::ui::shell::{Cx, Pane, Place};
 
 const MODES: [ReloadMode; 3] = [ReloadMode::Auto, ReloadMode::InPlace, ReloadMode::Restart];
@@ -75,25 +77,25 @@ pub(super) fn reload(app: &mut App) {
     }
 }
 
-/// What puts the script in the game, on the page's bar after a gap.
-pub(super) fn verb(ui: &Ui, app: &mut App) {
-    bar::gap(ui);
-    let why = off(app);
-    let (words, does) = go(app);
-    let button = Button::new("rules-reload", words, does)
-        .icon(Icon::Play).key(Bound::Panel("Reload the script into the game")).off(why.as_deref());
-    if bar::centred(ui, size::button(), || button.show(ui)) {
-        reload(app);
-    }
-    bar::next(ui);
+fn restart_button(why: Option<&str>) -> Button<'_> {
+    Button::new("rules-restart", "Restart match", "Starts the match again on the same level with the same options and players, with the script as it is here")
+        .icon(Icon::Refresh).off(why)
+}
+
+/// How wide [`restart`] is with the gap after it.
+pub(super) fn restart_width(ui: &Ui, app: &App) -> f32 {
+    restart_button(restart_off(app).as_deref()).natural(ui) + bar::gap_width()
+}
+
+/// **Restart match**, on the page's bar before a gap.
+pub(super) fn restart(ui: &Ui, app: &mut App) {
     let why = restart_off(app);
-    let again = Button::new("rules-restart", "Restart match", "Starts the match again on the same level with the same options and players, with the script as it is here")
-        .icon(Icon::Refresh).off(why.as_deref());
-    if bar::centred(ui, size::button(), || again.show(ui))
+    if bar::centred(ui, size::button(), || restart_button(why.as_deref()).show(ui))
         && let Err(why) = app.rules.queue_text(None, ReloadMode::Restart)
     {
         app.error(format!("The match was not started again: {why}"));
     }
+    bar::gap(ui);
 }
 
 /// Why the match can not be started again.
@@ -172,38 +174,92 @@ fn facts(s: &State, here: Option<&str>) -> Vec<Fact> {
     list
 }
 
-fn tools(cx: &mut Cx<'_, '_>, area: Area) {
-    let ui = cx.ui;
-    bar::pane_bar(ui, "rules-game-tools", area.width(), 0.0, |end, w| {
-        if end != bar::End::Left {
-            return;
+/// How it goes in, in the page's menu.
+pub(super) fn rows(ui: &Ui, app: &mut App) {
+    const DOES: [&str; 3] = [
+        "Keeps the scores and the players when it can, and starts the match again when it cannot",
+        "Never starts the match again. What cannot go in says why",
+        "Starts the match again each time",
+    ];
+    menu::group(ui, "Updating the game");
+    let now = app.rules.mode;
+    for ((mode, id), does) in MODES.into_iter().zip(["rules-mode-auto", "rules-mode-in-place", "rules-mode-restart"]).zip(DOES) {
+        if MenuRow::new(id, mode_words(mode)).does(does).check(mode == now).show(ui) {
+            app.rules.mode = mode;
         }
-        let why = off(cx.app);
-        let (words, does) = go(cx.app);
-        let go = Button::new("rules-game-reload", words, does);
-        if bar::centred(ui, size::FIELD, || go.icon(Icon::Play).key(Bound::Panel("Reload the script into the game")).beside_field().off(why.as_deref()).show(ui)) {
-            reload(cx.app);
-        }
+    }
+}
+
+/// The steps past a stop, while a match has the script. A handler runs whole,
+/// so there is nothing to step.
+pub(super) fn steps(ui: &Ui, app: &App) {
+    if app.rules.live.runs() {
         bar::gap(ui);
-        let r = &mut cx.app.rules;
-        let when = match (r.live.as_typed, r.reload_on_save) {
-            (true, _) => 1,
-            (false, true) => 0,
-            // Neither: turned off over the agent API.
-            (false, false) => WHEN.len(),
+        held::steps(ui, "rules", Some(NO_STOPS));
+    }
+}
+
+/// How the script stands with the match, in a few words, how bad that is,
+/// and what it waits for.
+fn stands(r: &RulesEditor, paired: bool) -> (Level, String) {
+    let (level, mut words) = match went(r) {
+        Some((level, did, why)) if why.is_empty() => (level, format!("{did}.")),
+        Some((level, did, why)) => (level, format!("{did}. {why}.")),
+        None if paired => (Level::Info, "The match does not have the script yet".to_owned()),
+        None => (Level::Info, "No match is running".to_owned()),
+    };
+    if let Some(waits) = r.waits() {
+        let line = r.analysis.diagnostics.iter().filter(|d| rules_edit::severity_name(d.severity) == "error").map(|d| d.range.start.line + 1).min();
+        let waits = match line.filter(|_| r.live.as_typed) {
+            Some(line) => format!("Line {line} waits until it is finished"),
+            None => waits.to_owned(),
         };
-        if let Some(n) = bar::centred(ui, size::FIELD, || tabs::segmented_tips(ui, &WHEN, &WHEN_DOES, "rules-game-when", when)) {
-            (r.live.as_typed, r.reload_on_save) = (n == 1, true);
-        }
-        bar::gap(ui);
-        bar::word(ui, "How");
-        let r = &mut cx.app.rules;
-        let on = MODES.iter().position(|m| *m == r.mode).unwrap_or(0);
-        let tip = Tip::new("How it is reloaded", "Auto keeps the scores and the players when it can, and restarts the game when it cannot. In place never restarts, Restart always does");
-        if let Some(n) = Combo::new("rules-game-mode", tip, mode_words(r.mode), size::COMBO_MIN.min(w)).bar().choose(ui, &MODES.map(mode_words), on) {
-            r.mode = MODES[n];
+        words = format!("{words} {waits}.");
+    }
+    (level, words)
+}
+
+/// The strip under the text: how the script stands with the match, what puts
+/// it in, and when it goes in by itself.
+pub(super) fn strip(cx: &mut Cx<'_, '_>, dock: &mut Dock<'_>) {
+    dock.bottom(size::PANE_TOOLS, |area| strip_in(cx, area.width()));
+}
+
+fn strip_in(cx: &mut Cx<'_, '_>, width: f32) {
+    let ui = cx.ui;
+    let paired = cx.app.game_paired();
+    let (level, words) = stands(&cx.app.rules, paired);
+    let why = off(cx.app);
+    let (put, does) = go(cx.app);
+    let put = Button::new("rules-reload", put, does).key(Bound::Panel("Reload the script into the game")).beside_field().off(why.as_deref());
+    let when_w = tabs::segmented_width(ui, &WHEN.map(str::to_owned));
+    bar::pane_bar(ui, "rules-strip", width, put.natural(ui) + bar::gap_width() + when_w, |end, _| match end {
+        bar::End::Left => feedback::state(ui, "rules-stands", Some(level), &Tip::new(&words, "How the script stands with the running match")),
+        bar::End::Right => {
+            if bar::centred(ui, size::FIELD, || put.show(ui)) {
+                reload(cx.app);
+            }
+            bar::gap(ui);
+            let r = &mut cx.app.rules;
+            let when = match (r.live.as_typed, r.reload_on_save) {
+                (true, _) => 1,
+                (false, true) => 0,
+                // Neither: turned off over the agent API.
+                (false, false) => WHEN.len(),
+            };
+            if let Some(n) = bar::centred(ui, size::FIELD, || tabs::segmented_tips(ui, &WHEN, &WHEN_DOES, "rules-game-when", when)) {
+                (r.live.as_typed, r.reload_on_save) = (n == 1, true);
+            }
         }
     });
+}
+
+/// **Last restart 14:02, a new option**, once a text started the match again.
+pub(super) fn restarted(r: &RulesEditor) -> Option<String> {
+    let (at, why) = r.live.restarted.as_ref()?;
+    let ms = at.duration_since(std::time::UNIX_EPOCH).ok()?.as_millis() as u64;
+    let (.., hour, minute) = host_shell::clock::local(ms)?;
+    Some(format!("Last restart {hour:02}:{minute:02}, {why}"))
 }
 
 /// The match, beside the script. A press goes to it to play.
@@ -225,32 +281,38 @@ fn picture(cx: &mut Cx<'_, '_>, area: Area) {
     }
 }
 
+/// **Match** or **Map labels**: what the pane shows of the match.
+fn shows(ui: &Ui, side: &mut options::Side) {
+    let on = usize::from(side.labels);
+    if let Some(n) = bar::centred(ui, size::FIELD, || tabs::segmented_tips(ui, &SHOWS, &SHOWS_DOES, "rules-game-show", on)) {
+        side.labels = n == 1;
+    }
+}
+
 pub(super) fn draw(cx: &mut Cx<'_, '_>, side: &mut options::Side) {
     let ui = cx.ui;
     let mut dock = Dock::new(ui, Area::here(ui, cx.room));
-    dock.top(size::PANE_TOOLS, |area| tools(cx, area));
     let last = went(&cx.app.rules);
     let paired = cx.app.game_paired();
+    let own = paired && cx.app.pairing.link.as_ref().is_some_and(|l| l.own.is_some());
     if paired {
         cx.app.rules.said.want();
         cx.app.rules.watch.want();
-        dock.top(size::PANE_TOOLS, |area| bar::pane_bar(ui, "rules-game-shows", area.width(), 0.0, |end, _| {
-            if end != bar::End::Left {
-                return;
-            }
-            let on = usize::from(side.labels);
-            if let Some(n) = bar::centred(ui, size::FIELD, || tabs::segmented_tips(ui, &SHOWS, &SHOWS_DOES, "rules-game-show", on)) {
-                side.labels = n == 1;
-            }
-        }));
+        if side.labels || !own {
+            dock.top(size::PANE_TOOLS, |area| bar::pane_header(ui, area.width(), || shows(ui, side)));
+        }
         if side.labels {
             return labels(ui, dock.rest(), &cx.app.rules);
         }
     }
-    if paired && cx.app.pairing.link.as_ref().is_some_and(|l| l.own.is_some()) {
+    if own {
         let room = dock.rest();
         let tall = (room.width() * 9.0 / 16.0).min(room.height() * PICTURE_SHARE);
-        dock.top(tall, |area| picture(cx, area));
+        dock.top(tall, |area| {
+            picture(cx, area);
+            let over = [tabs::segmented_width(ui, &SHOWS.map(str::to_owned)), size::FIELD];
+            area.inset(Stick::TopLeft, over, Pad::all(space::EDGE)).overlay_controls(ui, "rules-game-shows", |_| shows(ui, side));
+        });
     }
     let sides = if paired { cx.app.rules.watch.sides() } else { Vec::new() };
     if !sides.is_empty() {

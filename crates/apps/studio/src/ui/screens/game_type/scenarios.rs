@@ -411,7 +411,7 @@ mod tests {
             h.step(app, &Step::Click(item.into(), Button::Left)).unwrap();
             h.frames(app, 4).unwrap();
         };
-        press(&mut h, &mut app, "tools-game-type>##rules-scenarios");
+        press(&mut h, &mut app, "pane-game-type-scenarios>##rules-cases-run");
         let run = app.rules.cases.run_of("ctf_capture").unwrap();
         let strip = events::Strip::from_run(run).unwrap();
         assert_eq!(run.ticks, 12);

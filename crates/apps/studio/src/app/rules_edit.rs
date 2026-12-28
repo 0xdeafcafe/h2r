@@ -409,6 +409,9 @@ pub struct RulesEditor {
     pub ask_pane: Option<&'static str>,
     /// Scroll to the cursor's line when the text is next drawn (a jump).
     pub reveal: bool,
+    /// The next change or place for the text leaves the keyboard where it is:
+    /// the steps over it go on having it.
+    pub(crate) quiet: bool,
     /// What New, Open or a starter pick would put in place of a script
     /// with unsaved edits, waiting on Save, Discard or Cancel
     /// ([`App::rules_replace`]).
@@ -462,6 +465,7 @@ impl Default for RulesEditor {
             name_jump: None,
             ask_pane: None,
             reveal: false,
+            quiet: false,
             jumps: Vec::new(),
             replacing: None,
             form: form::Form::default(),
@@ -789,6 +793,13 @@ impl RulesEditor {
         self.cursor = self.code_editor.buffer.primary().head;
         self.edit = Some(edit);
         self.menu = None;
+    }
+
+    /// Takes an edit as one undo step, with the keyboard left where it is.
+    pub(crate) fn apply_quietly(&mut self, edit: Edit) {
+        self.apply(edit);
+        self.quiet = true;
+        self.reveal = true;
     }
 
     /// Replaces the whole text (`rules.set`) while keeping the cursor
@@ -1226,6 +1237,13 @@ impl RulesEditor {
         self.cursor = at;
         self.menu = None;
         self.reveal = true;
+    }
+
+    /// Shows byte `at` in the text, with the keyboard left where it is.
+    /// **Back** does not come back from it.
+    pub(crate) fn look(&mut self, at: usize) {
+        self.go(at);
+        self.quiet = true;
     }
 
     /// The uses of the name at the cursor (`rules::ide::references`),

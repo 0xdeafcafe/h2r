@@ -12,7 +12,7 @@ use super::button::Button;
 use super::drag::{self, Cargo, Carried};
 use super::field::{note, search};
 use super::icon::Icon;
-use super::layout::{Area, Pad};
+use super::layout::{Area, Dock, Edge, Len, Pad};
 use super::menu::{self, MenuRow};
 use super::popup_anchor::Rect;
 use super::row::Row;
@@ -27,6 +27,10 @@ const PICK_ROWS: usize = 14;
 const INDENT: f32 = 24.0;
 /// What a thing of the level is carried as, from any list of them.
 const CARRIED: &str = "level-thing";
+const VIEWS_DO: [&str; 2] = [
+    "The script as it is written",
+    "When it starts, what it waits for and what it does, to change without writing",
+];
 const WHERE: [&str; 2] = ["Inside", "After"];
 const WHERE_DO: [&str; 2] = ["A new step goes in the step in hand, first", "A new step goes after the step in hand and all it holds"];
 
@@ -39,6 +43,22 @@ pub(crate) fn cargo(kind: &str, name: &str) -> Cargo {
 pub(crate) fn carried(c: &Carried) -> Option<(&str, &str)> {
     let Cargo::Entry { of, key } = &c.what else { return None };
     key.split_once(':').filter(|_| of == CARRIED)
+}
+
+/// **Text** or **Events** at the left of the bar of a script's page: whether
+/// the steps show. `off` says why it has none. The one that was pressed.
+pub(crate) fn views(ui: &Ui, id: &str, steps: bool, off: Option<&str>) -> Option<bool> {
+    let on = usize::from(steps && off.is_none());
+    tabs::segmented_all(ui, &["Text", "Events"], &VIEWS_DO, &[None, off], id, on).map(|n| n == 1)
+}
+
+/// The steps drawn by `body` at the top of `dock`, over the text they are
+/// read off, which has what is left.
+pub(crate) fn over<T>(ui: &Ui, dock: &mut Dock<'_>, body: impl FnOnce(Area) -> T) -> Option<T> {
+    let above = dock.cut(Edge::Top, Len::Part { share: 0.64, least: size::SCREEN_STRIP[0], most: f32::MAX });
+    let said = above.draw(ui, body);
+    dock.top(size::PANE_TOOLS, |area| bar::pane_header(ui, area.width(), || bar::word(ui, "The same step as text")));
+    said
 }
 
 /// What a press on a place does.

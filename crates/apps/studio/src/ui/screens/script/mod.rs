@@ -392,7 +392,7 @@ impl Scripts {
                     extras.over(ui, app, (l, e), d, focused, &mut dock);
                 }
                 let extra = text::Extra { lines: if front { lines } else { &[] }, finds: finder.ranges(&key) };
-                dock.fill(|area| texts[side].draw(ui, app, &fonts, (l, e), d, extra, area.height())).unwrap_or_default()
+                dock.fill(|area| texts[side].draw(ui, app, &fonts, (l, e), d, extra, area.size())).unwrap_or_default()
             })
         })
         .flatten()

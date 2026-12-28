@@ -294,10 +294,10 @@ pub(super) fn conflict_band(ui: &Ui, area: Area, e: &Entry, d: &mut Draft) {
 }
 
 impl Text {
-    pub(super) fn draw(&mut self, ui: &Ui, app: &App, fonts: &Fonts, (l, e): (&Loaded, &Entry), d: &mut Draft, extra: Extra<'_>, height: f32) -> Said {
+    pub(super) fn draw(&mut self, ui: &Ui, app: &App, fonts: &Fonts, (l, e): (&Loaded, &Entry), d: &mut Draft, extra: Extra<'_>, size: [f32; 2]) -> Said {
         let key = DraftKey::of(&l.map, e);
         let mut said = Said::default();
-        crate::ui::kit::pane::window::code(ui, "##script-body", height, || said = self.editor(ui, app, fonts, (l, e, &key), d, extra));
+        crate::ui::kit::pane::window::code(ui, "##script-body", size, || said = self.editor(ui, app, fonts, (l, e, &key), d, extra));
         said
     }
 

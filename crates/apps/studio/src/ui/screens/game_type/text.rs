@@ -24,21 +24,21 @@ pub(super) struct Said {
     pub apply_score: bool,
 }
 
-/// The script's text alone, `height` tall, for the World's Events pane: the
+/// The script's text alone, `size` large, for the World's Events pane: the
 /// same text, cursor and undo as this screen's.
-pub(in crate::ui) fn text_alone(ui: &Ui, app: &mut App, fonts: &Fonts, height: f32) {
-    if text(ui, app, fonts, height, &mut Outline::default(), None).lens == Some(LensAction::Check) {
+pub(in crate::ui) fn text_alone(ui: &Ui, app: &mut App, fonts: &Fonts, size: [f32; 2]) {
+    if text(ui, app, fonts, size, &mut Outline::default(), None).lens == Some(LensAction::Check) {
         app.rules.ask_pane = Some("check");
         app.dispatch(Action::FocusDoc(Doc::Rules));
     }
 }
 
-/// The text, `height` tall. **Run in game** on the header reloads it; the
+/// The text, `size` large. **Run in game** on the header reloads it; the
 /// check asked for there is the caller's to show.
-pub(super) fn text(ui: &Ui, app: &mut App, fonts: &Fonts, height: f32, outline: &mut Outline, score: Option<&ScoreFix>) -> Said {
+pub(super) fn text(ui: &Ui, app: &mut App, fonts: &Fonts, size: [f32; 2], outline: &mut Outline, score: Option<&ScoreFix>) -> Said {
     app.sync_rules_names();
     let (mut notes, mut said) = (Vec::new(), Said::default());
-    crate::ui::kit::pane::window::code(ui, "##rules-body", height, || {
+    crate::ui::kit::pane::window::code(ui, "##rules-body", size, || {
         (notes, said) = editor(ui, &mut app.rules, fonts, score, outline.fold.take());
     });
     for note in notes {
@@ -211,6 +211,7 @@ fn editor(ui: &Ui, r: &mut RulesEditor, fonts: &Fonts, score: Option<&ScoreFix>,
         cursor: r.want_cursor.take(),
         edit: r.edit.take(),
         reveal: std::mem::take(&mut r.reveal),
+        quiet: std::mem::take(&mut r.quiet),
         faults: &faults,
         notes: &line_notes,
         lines: &lines,
@@ -245,4 +246,33 @@ fn editor(ui: &Ui, r: &mut RulesEditor, fonts: &Fonts, score: Option<&ScoreFix>,
         lens: result.lens,
         apply_score: result.fault_action.is_some() && result.fault_action == score_fault,
     })
+}
+
+/// The other half of the split page: the same text at another place, `size`
+/// large. Whether the keyboard went to it.
+pub(super) fn beside(ui: &Ui, r: &mut RulesEditor, fonts: &Fonts, size: [f32; 2], other: &mut crate::ui::kit::code::Editor) -> bool {
+    let offsets = CodeOffsets::new(&r.text);
+    let faults: Vec<_> = r.analysis.diagnostics.iter().map(|d| Fault {
+        range: offsets.range(d.range),
+        severity: rules_edit::severity_name(d.severity),
+        message: &d.message,
+        action: None,
+    }).collect();
+    let language = Rules { names: r.level_names.as_ref(), diagnostics: &r.analysis.diagnostics };
+    let mut text = r.text.clone();
+    let mut said = None;
+    crate::ui::kit::pane::window::code(ui, "##rules-body-beside", size, || {
+        said = Some(other.show(ui, fonts, "##rules-text-beside", &mut text, &language, View {
+            faults: &faults,
+            overview: true,
+            stops: Some(Err(NO_STOPS)),
+            diagnostic_stamp: r.level_names_revision,
+            ..Default::default()
+        }));
+    });
+    let Some(said) = said else { return false };
+    if said.changed {
+        r.apply(rules_edit::Edit::to(text, said.cursor));
+    }
+    said.focused
 }

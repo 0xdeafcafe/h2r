@@ -51,7 +51,7 @@ impl List {
         pane.fill(|body| {
             if cx.app.events.view == EventsView::Script && now.reading != Reading::NoScript {
                 let fonts = cx.studio.fonts();
-                game_type::text_alone(cx.ui, cx.app, &fonts, body.height());
+                game_type::text_alone(cx.ui, cx.app, &fonts, body.size());
             } else if now.reading == Reading::Ready {
                 self.rows(cx, now, body);
             }

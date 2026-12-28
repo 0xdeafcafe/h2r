@@ -61,11 +61,11 @@ pub(crate) fn flagged(ui: &Ui, id: &str, flags: ChildFlags, draw: impl FnOnce())
 }
 
 /// Source text below its pinned tools, with horizontal scrolling.
-pub(crate) fn code(ui: &Ui, id: &str, height: f32, draw: impl FnOnce()) {
+pub(crate) fn code(ui: &Ui, id: &str, size: [f32; 2], draw: impl FnOnce()) {
     child(
         ui,
         id,
-        [0.0, height],
+        size,
         WindowFlags::HORIZONTAL_SCROLLBAR,
         ChildFlags::NONE,
         draw,

@@ -6,7 +6,7 @@
 //! A text that does not build is never sent, and one the game refused is not
 //! sent again until it changes.
 
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime};
 
 use agent_proto::rules::{ReloadMode, Reloaded};
 use rules::caps::TICKS_PER_SECOND;
@@ -33,6 +33,8 @@ pub struct Live {
     rests: Option<(String, Instant)>,
     /// What changed between the last two texts the game took.
     what: String,
+    /// When a text last started the match again, and why.
+    pub restarted: Option<(SystemTime, String)>,
     /// The line of each op of a text's handlers.
     lines: Option<(String, Option<Vec<Vec<u32>>>)>,
 }
@@ -80,6 +82,18 @@ fn changed(old: &str, new: &str) -> String {
     }
 }
 
+/// Why the match started again, in a few words.
+fn restart_words(old: Option<&str>, new: &str, reasons: &[String]) -> String {
+    let Some(old) = old else { return "the script went in".to_owned() };
+    let Some(first) = reasons.first() else { return "you asked for it".to_owned() };
+    let options = |text: &str| rules::compile(text).map_or(0, |ir| ir.options.len());
+    match (options(old), options(new)) {
+        (old, new) if new > old => "a new option".to_owned(),
+        (old, new) if new < old => "an option was taken out".to_owned(),
+        _ => first.clone(),
+    }
+}
+
 /// Both build, and the second keeps the first's options, variables and the
 /// rest of what a match holds.
 fn in_place(old: &str, new: &str) -> bool {
@@ -105,8 +119,11 @@ impl Live {
     /// Takes the game's answer to the last text sent.
     fn heard(&mut self, reload: &ReloadState) {
         match reload {
-            ReloadState::Done(_) => {
+            ReloadState::Done(done) => {
                 if let Some(text) = self.sending.take() {
+                    if done.mode == Reloaded::Restarted {
+                        self.restarted = Some((SystemTime::now(), restart_words(self.running.as_deref(), &text, &done.reasons)));
+                    }
                     self.what = self.running.as_deref().map(|was| changed(was, &text)).unwrap_or_default();
                     self.running = Some(text);
                 }

@@ -51,6 +51,7 @@ pub(crate) mod graph;
 pub(crate) mod grid;
 pub(crate) mod haze;
 pub(crate) mod hex;
+pub(crate) mod held;
 pub(crate) mod icon;
 mod icon_art;
 pub(crate) mod inset;
