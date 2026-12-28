@@ -96,6 +96,69 @@ pub(crate) fn section_link(ui: &Ui, title: &str, link: &Button<'_>, width: f32) 
     section(ui, title, width, [link.natural(ui), size::BUTTON], || link.show(ui))
 }
 
+/// A quick action with its key cap at the far end of the face.
+pub(crate) enum Quick {
+    Search,
+    Action(Icon),
+}
+
+impl Quick {
+    pub(crate) const fn height(&self) -> f32 {
+        match self { Self::Search => 36.0, Self::Action(_) => 32.0 }
+    }
+
+    pub(crate) fn show(&self, ui: &Ui, id: &str, tip: Tip<'_>, width: f32) -> bool {
+        use super::keys::cap;
+        let h = self.height();
+        let on = touch(ui, &label(tip.name, id), [width, h], &tip);
+        let dl = theme::paint();
+        let search = matches!(self, Self::Search);
+        let shown = match self {
+            Self::Search => Icon::Search,
+            Self::Action(icon) => *icon,
+        };
+        if search {
+            fill(&dl, on.min, on.max, on.ease(t::FIELD, t::FIELD_HOVER, t::BUTTON_PRESS));
+        } else {
+            let top = on.ease(t::QUICK_ACTION, t::BUTTON_HOVER, t::BUTTON_PRESS);
+            let foot = on.ease(t::FIELD, t::BUTTON_HOVER, t::BUTTON_PRESS);
+            dl.add_rect_down(on.min, on.max, theme::ink(top), theme::ink(foot));
+        }
+        let edge = if search || on.focused { t::LINK } else { t::BUTTON_LINE };
+        line(&dl, on.min, on.max, edge);
+        let pad = INSET.min(width * 0.1);
+        let left = on.min[0] + pad;
+        let mut right = on.max[0] - pad;
+        if right - left >= size::ICON {
+            icon::draw_on(ui, &dl, shown, [left, mid(on.min[1], h, size::ICON)], size::ICON, 1.0);
+        }
+        let left = left + size::ICON + space::WORD;
+        let chord = tip.key.chord();
+        let cap = cap::width(ui, &chord);
+        if cap > 0.0 && right - left > cap + space::WORD + 36.0 {
+            let y = mid(on.min[1], h, cap::HEIGHT);
+            cap::draw(ui, &dl, [[right - cap, y], [right, y + cap::HEIGHT]], &chord);
+            right -= cap + space::WORD;
+        }
+        let _font = search.then(|| ui.push_font_with_size(None, 14.0));
+        text(ui, &dl, left, on.min[1], h, right - left, if search { t::DIM } else { t::TEXT }, tip.name);
+        on.ring(ui, &dl, false);
+        on.clicked
+    }
+}
+
+/// A plain section heading with a link at the right.
+pub(crate) fn quick_heading(ui: &Ui, area: Area, title: &str, action: Button<'_>) -> bool {
+    let width = action.natural(ui).min(if title.is_empty() { area.width() } else { area.width() * 0.6 });
+    let pos = area.stick(Stick::Right, [width, size::button()]);
+    {
+        let _title = super::words::push_title_at(ui, 14.0);
+        let (a, _) = area.corners();
+        text(ui, &theme::paint(), a[0], a[1], area.height(), (area.width() - width - space::WORD).max(0.0), t::TEXT, title);
+    }
+    pos.draw(ui, |area| action.width(area.width()).show(ui)).unwrap_or(false)
+}
+
 /// A command, a document or a guide, as an icon and a link.
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct Link<'a> {

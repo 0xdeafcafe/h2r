@@ -192,6 +192,7 @@ pub(crate) const OVER_ANY: [f32; 4] = [1.0, 1.0, 1.0, 0.16];
 pub(crate) const HELD_ANY: [f32; 4] = [0.0, 0.0, 0.0, 0.22];
 /// The window's top rows, from the title's top edge to the toolbar's foot:
 /// one gradient, with a step at each row's edge.
+pub(crate) const QUICK_ACTION: [f32; 4] = rgb(58, 58, 64);
 pub(crate) const COMMAND_FACE: [[f32; 4]; 2] = [rgb(47, 47, 51), WINDOW];
 pub(crate) const TOP: [[f32; 4]; 4] = [[0.216, 0.216, 0.231, 1.0], [0.196, 0.196, 0.212, 1.0], [0.184, 0.184, 0.2, 1.0], WINDOW];
 
@@ -271,7 +272,7 @@ pub(crate) mod size {
     pub(crate) const WINDOW_SETUP: [f32; 2] = [90.0, 132.0];
     pub(crate) const WINDOW_SAVES: f32 = 168.0;
     pub(crate) const TAB_LIMIT: f32 = 180.0;
-    pub(crate) const EMPTY_SHORTCUTS: f32 = 280.0;
+    pub(crate) const EMPTY_SHORTCUTS: f32 = 576.0;
 
     // The window's lower drawers and Output's job details.
     pub(crate) const DRAWER_HEIGHT: f32 = 280.0;

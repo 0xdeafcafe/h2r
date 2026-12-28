@@ -156,6 +156,31 @@ impl Shot<'_> {
         on
     }
 
+    pub(crate) fn recent_height(width: f32) -> f32 {
+        ShotSize::Standard.picture_height(width) + 48.0
+    }
+
+    /// A recently opened document: a photo and two lines in its border.
+    pub(crate) fn recent(&self, ui: &Ui, width: f32, first: bool) -> Touch {
+        let on = touch(ui, &label(self.tip.name, self.id), [width, Self::recent_height(width)], &self.tip);
+        super::focus::row(ui);
+        let dl = theme::paint();
+        let foot = on.min[1] + ShotSize::Standard.picture_height(width);
+        fill(&dl, on.min, on.max, on.ease(t::PANE, t::FIELD_HOVER, t::FIELD));
+        self.face(ui, &on, foot);
+        let edge = if first || on.hovered || on.focused { t::LINK } else { t::LINE };
+        line(&dl, on.min, on.max, edge);
+        let left = on.min[0] + space::WORD;
+        let room = width - 2.0 * space::WORD;
+        {
+            let _bold = super::words::push_bold(ui);
+            text(ui, &dl, left, foot + 5.0, size::BODY_LINE, room, t::TEXT, self.tip.name);
+        }
+        text(ui, &dl, left, foot + 23.0, size::BODY_LINE, room, t::DIM, self.note);
+        on.ring(ui, &dl, false);
+        on
+    }
+
     /// How tall one of a grid to pick from is, `width` wide.
     pub(crate) fn pick_height(width: f32) -> f32 {
         Self::pick_height_as(width, ShotSize::Standard)

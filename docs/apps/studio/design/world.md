@@ -24,7 +24,7 @@ click does. Everything else stays put. The frame round it is
 
 ## World shortcuts
 
-While playing, the **Game** pane shows who has the keys, the gameâs
+While playing, the **Game** pane shows who has the keys, the game’s
 answers to edits, bots and what Stop keeps. **Next start** holds the
 launch choices. See [the game view](../game-view.md#bots).
 
@@ -53,7 +53,7 @@ clears a brush mix. Paint pieces opens Paint.
 
 | Key | Tool | Right pane | Click | Drag |
 |---|---|---|---|---|
-| Q | Select | Properties | Picks; â§ adds, â takes away | On nothing, a box. On a thing, moves it over the ground |
+| Q | Select | Properties | Picks; ⇧ adds, ⌘ takes away | On nothing, a box. On a thing, moves it over the ground |
 | G R S | Move, Rotate, Scale | Properties | As Select | On an arrow, a ring or a square, along it |
 | A | Place | Place | Places one | Places and turns it |
 | P | Path | Path | Adds a point | Bends the curve |
@@ -72,7 +72,7 @@ clears a brush mix. Paint pieces opens Paint.
 | U | Sound | Sounds | Puts one, once it is picked at the right | |
 | D | Decal | Decals | Puts one on the wall or the ground, once it is picked at the right | |
 | C | Camera | Cameras | Picks a camera of the level's | On an arrow or a ring, moves or turns it |
-| â§R | Measure | Properties | Sets where to measure from, then where to | |
+| ⇧R | Measure | Properties | Sets where to measure from, then where to | |
 
 - G, R and S move, turn and size what is selected at once, with the pointer
   over the picture and no button held. X, Y or Z keeps it to a line and a
@@ -161,7 +161,7 @@ The view keeps the way it looks.
 | Sky and air | The arrow opens Fog and mist and the places where it stands |
 | Level name | Folds the tree. A search still finds rows inside it |
 | Show | Chooses the same marks as **Show** above the picture |
-| Cinematics | Lists the levelâs scenes and opens the selected scene in Cinematics |
+| Cinematics | Lists the level’s scenes and opens the selected scene in Cinematics |
 | Events | Lists events in the open script. Pick one to open its inspector and the events list |
 | A placement's row | Its name and kind on one line. The name shortens first. Hover for both in full |
 | Numbered placements | **One row for the same things** folds a series such as `palm_01`, `palm_02` under **palm** with its count, including variations of the same model. Expand it to pick one by its script name |
@@ -169,7 +169,7 @@ The view keeps the way it looks.
 | Click, double click | Selects and leaves the camera, goes to it |
 | The eye, on hover or keyboard focus | Hides it here. The crossed eye stays visible until it is shown again. The game still has it |
 | Drag a row | Into a group; onto the World, a copy there |
-| Drag a link dot | Sets a teleporter entrance’s channel from its exit, or assigns an existing device group. The drop is one undo step. Properties shows the picked entry’s stored links |
+| Drag a link dot | Sets the channel of an entrance from its exit, or assigns an existing device group. The drop is one undo step. Properties shows the picked entry's stored links |
 | The house | Back out of a building or a group to the whole level |
 | A group of hundreds | The first few, then **Show all 61** |
 | Weapons and vehicles | Respawning items appear once, vehicles first, grouped by collection. **Show all** gives the total number of placements. Vehicles, Weapons and Equipment list only things placed directly |
@@ -184,20 +184,20 @@ The view keeps the way it looks.
 
 **Select box** above the picture selects placements by their centres. Drag
 once, holding Shift to add or Cmd to toggle. **Mirror** reflects the selected
-placementâs direction across the world X axis, leaving its position alone.
+placement’s direction across the world X axis, leaving its position alone.
 
 Name and kind, then what it is, where it is, when it comes back, which game
 types have it and, for linked placements, its state in the running game. Many
 picked at once show the values they share. The rest say "differ" and a typed
 value goes to all. For a placement with a script name, edit **Name** and
-press Return. The placement bandâs menu frames, deletes, drops, turns or steers
+press Return. The placement band’s menu frames, deletes, drops, turns or steers
 the selection and steps between placements of one kind. Right-click its
 heading to open the same menu.
 
 For a respawning item, **Gives** opens, finds or clears its collection.
 **Counts as** chooses which game settings affect it. **Turn** shows the
 heading in degrees. Pitch and roll appear when either is non-zero, and
-in **Every field**. **On the ground** shares the placement toolâs gravity
+in **Every field**. **On the ground** shares the placement tool’s gravity
 setting. Turning it on drops the selection. **Counting from** controls
 what starts the timer. The game stream does not identify a multiplayer
 spawn by its collection, so its inspector cannot infer the live vehicle
@@ -284,7 +284,7 @@ shows the crop, **Cancel** and **Use this view**.
 
 | To | Do |
 |---|---|
-| Pick one | Press its row in Level â Cameras or in the Camera pane, or pick it in the picture. All three share the selection |
+| Pick one | Press its row in Level → Cameras or in the Camera pane, or pick it in the picture. All three share the selection |
 | Try a lens | Change **Lens** in the Camera pane. Only the view changes. The value also appears in Perspective |
 | Move it in 3D | Its arrows, or its ring with **Turn** in the options bar |
 | Fly it | **Look through it**, or a double click on its row. The view is the camera then: what moves the one moves the other |
@@ -346,7 +346,7 @@ is seen where it will be before it is put down
 Hold Place or right-click **Any way round** for the other placement options.
 The list menu beside **New path** switches between One, Along a path and Scatter.
 
-**Level â Paths** lists the draft and the placed recipes. Pick one to
+**Level → Paths** lists the draft and the placed recipes. Pick one to
 work on it and double-click to frame it. The Path pane groups the length,
 count and budget with Place. Gold labels trim the ends of the curve. The
 preview uses the chosen meshes and identifies pieces it cannot show.
@@ -376,7 +376,7 @@ Water and Edge. Without a ground sheet, choose **Edit geometry** for the
 current structure or **Lay ground sheet** to make one.
 
 Size, strength and soft edge are in the options bar.
-`[` and `]` change the size, with â§ the strength. â digs and â§ smooths while
+`[` and `]` change the size, with ⇧ the strength. ⌃ digs and ⇧ smooths while
 held.
 
 A label at the brush gives the height and slope, and turns gold with "A
@@ -409,7 +409,7 @@ Skies as pictures, the day as a curve with the sun on it, clouds, weather,
 the night and the air. Dragging the sun along the curve sets the hour. **Run the day**
 plays it. **Clock** says whether it stands still, runs, or is a script's.
 
-**More sky settings â Show day keyframes** opens the skyâs keys by the hour under the picture, as the
+**More sky settings → Show day keyframes** opens the sky’s keys by the hour under the picture, as the
 [Skybox](skybox.md#the-day) does. Its parts:
 [the Sky tool](../water-and-sky.md#the-sky-tool).
 
@@ -434,7 +434,7 @@ Its parts: [the Light tool](../lighting-editor.md).
 points, edges, faces or whole pieces, then an operation such as pull out, inset,
 bevel, cut, divide, slice in half, bridge, fill, mirror, copy half,
 weld, delete. The pane has the operation's numbers, the surface, the room and
-the open BSPâs limits. **Wrap** sits below the picture. The number follows the pointer or is typed; Return keeps it,
+the open BSP’s limits. **Wrap** sits below the picture. The number follows the pointer or is typed; Return keeps it,
 Escape puts it back. An edge that opens the level to the void is red, with
 **Not sealed** beside it, while the operation is still being tried. Its parts:
 [the Geometry tool](../bsp-editing.md#the-geometry-tool).
