@@ -2172,10 +2172,20 @@ pub fn publish_ready() -> bool {
 /// built-in Firefight kits): [`packages_changed`], then the VFS reads the
 /// folder again. A no-op before [`publish_ready`].
 pub fn publish_packages(disc: &Path) {
+    publish_with(|data_root| crate::new_maps::install_at_boot(data_root, disc));
+}
+
+/// [`publish_packages`] for a host whose disc has no path (the browser's):
+/// `install` installs the offers under the data root it is given and answers
+/// how many found no slot (`new_maps::install_on`).
+pub fn publish_with(install: impl FnOnce(&Path) -> usize) {
     if !publish_ready() {
         return;
     }
-    packages_changed(disc);
+    let (Some(sel), Some(sources)) = (PREPARED.get(), SOURCES.get()) else {
+        return;
+    };
+    refresh(sel, sources, || install(&sources.data_root));
     if let Some(rescan) = VFS_RESCAN.get() {
         rescan();
     }

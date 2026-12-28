@@ -511,18 +511,16 @@ tunnel host ([game-traffic.md](../../live/live-hle/game-traffic.md)).
 
 ### Firefight and Forge
 
-Firefight and Forge are off in the browser: each starts on a kit built
-from the disc into a data root, which the page has none of, and no
-pre-built kit comes from Live. The browser's plan switches both off
-(`game::plan::browser_switches`), so the lobby offers neither mode and the
-main menu has no FIREFIGHT row
-([web-runtime.md](../web-runtime/web-runtime.md#the-feature-plan)).
+Forge and Firefight are modes of the lobby, as on the desktop: a worker builds
+their maps from the disc, Firefight's the first time the lobby is a Firefight
+lobby, and the maps saved in Forge are kept in the browser
+([web-forge.md](../web-runtime/web-forge.md)).
 
 ### Kept between visits
 
 The game's saves and profiles (the hard disk's E: and C:) are kept for
 each disc, by the SHA-256 of its `default.xbe`, and the game's settings
-(every settings page, the skulls, the HUD position, the Graphics rows)
+(every settings page the game has there, the skulls, the HUD position, the Graphics rows)
 once for every disc, both in the browser's origin private file system
 beside the lifted module (`web/src/halo2/gameKeep.ts`). The next visit
 boots with them. A change is written within two seconds, and at once when

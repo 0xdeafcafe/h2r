@@ -236,6 +236,7 @@
 }
 :where(.h2p) .land-foot a { color: inherit; }
 :where(.h2p) .land-music { display: inline-flex; align-items: center; gap: .4em; min-height: 32px; padding: .15em .2em; color: inherit; font: inherit; border: 0; background: none; cursor: pointer; }
+:where(.h2p) .forge-shelf ul { margin: 0; padding: 0; list-style: none; max-height: 30vh; overflow: auto; }
 :where(.h2p) .land-music:hover, :where(.h2p) .land-music:focus-visible, :where(.h2p) .land-foot a:hover { color: #fff; }
 /* The label by the pointer in the room (src/roomHover.ts): a dashboard badge and what a click does. */
 :where(.h2p) .room-tip {

@@ -19,7 +19,7 @@ import { LIFTER_MODULE, devicePixels, hasWebGpu, RUNTIME_GLUE, RUNTIME_MODULE, d
 import { accountsFromFile, gameLiveOptions } from "./gameLive";
 import { identity } from "../state/identity";
 import { padPorts } from "./padPorts";
-import { Held, VIEW_KEYS, gameFocused, portNames, portReports } from "./pageInput";
+import { Held, VIEW_KEYS, gameFocused, portNames, portReports, wheelNotches } from "./pageInput";
 import { rtcPage, type PeerLike } from "./rtcPage";
 import { publicPath, siteFile } from "./siteBlobs";
 import { stageOf, type GameStage } from "./bootFlow";
@@ -100,6 +100,9 @@ export function LiftedGame(props: {
   const mouseMove = (e: MouseEvent) => {
     if (locked()) held.motion(e.movementX, e.movementY);
   };
+  const wheel = (e: WheelEvent) => {
+    if (locked()) held.wheel(wheelNotches(e));
+  };
   const capture = () => {
     canvas.focus();
     if (!locked()) void Promise.resolve(canvas.requestPointerLock()).catch(() => {});
@@ -141,6 +144,7 @@ export function LiftedGame(props: {
     addEventListener("mousedown", mouseDown);
     addEventListener("mouseup", mouseUp);
     addEventListener("mousemove", mouseMove);
+    addEventListener("wheel", wheel, { passive: true });
     const image = discImage(props.opened);
     if (typeof image === "string") {
       fail(image);
@@ -249,6 +253,7 @@ export function LiftedGame(props: {
     removeEventListener("mousedown", mouseDown);
     removeEventListener("mouseup", mouseUp);
     removeEventListener("mousemove", mouseMove);
+    removeEventListener("wheel", wheel);
     cancelAnimationFrame(frame);
     if (locked()) document.exitPointerLock();
     resize?.disconnect();

@@ -342,17 +342,16 @@ starts with `register_core`, the render stream, `register_late`, Forge
 (`registration::local_forge`), the simulation (`SimNative`, the lightmap
 store), the viewer skips and, in a `gpu` build that presents, the frame
 step (`RenderFrame`). `services::install_plan` calls `register_game` with
-`registration::profile_switches(Switches::defaults(), false)` under
-`plan::browser_switches`, which turns Firefight and Forge off: each needs a
-kit built from the disc into a data root ([web-content.md](web-content.md#content)), and
-no pre-built kit comes from Live. So the lobby offers neither mode
-(`lobby_tabs::Present`), the main menu has no FIREFIGHT row, and their
-pages and content packages are left out; the game shows nothing that
-cannot start. The plan takes these services:
+`registration::profile_switches(Switches::defaults(), false)`, boot's own
+switches. Forge and Firefight are on: a worker of the page's builds their maps
+([web-forge.md](web-forge.md)). Our settings screens have the rows of
+`video_screen::Switches::PAGE`: Video with Display and Graphics, Fall Assist and
+Forge Body; none for the window, a headset, a pad's speaker or voice. The plan
+takes these services:
 
 | Service | The page's | The native host's |
 |---|---|---|
-| Files | the kernel's VFS, the disc served through the baked content set ("Content"); the settings from the page's kept `settings.toml` text (`page_settings::store`, `plan::text_settings`: one store for the plan and the renderer's rows and frame rate, each save into the text, "Kept between visits"), and the browser data root when serving installed levels | the VFS, the settings store, `<data>` and its packages |
+| Files | the kernel's VFS, the disc served through the baked content set ("Content"); the settings from the page's kept `settings.toml` text (`page_settings::store`, `plan::text_settings`: one store for the plan and the renderer's rows and frame rate, each save into the text, "Kept between visits"), and the browser's data root (`/data`) | the VFS, the settings store, `<data>` and its packages |
 | Network | the transport every Live client sends through: the worker's synchronous requests and its WebSockets (`net::install`, "The network"); the Live HLE when the page gives `live` (`install_live`: `live_glue::install_configured` with the page's server and accounts, at 127.0.0.1:3074, no map gate), else none; no telemetry transport; with option `agent=1` the agent with no listener, its connections relayed by the worker ("The agent API"), else none | the Live HLE over ureq, tungstenite and UDP sockets, telemetry, `H2_AGENT` |
 | Pads | XAPI over `PagePads` | XAPI over the host's backends |
 | Presenter | the canvas: with feature `draw` the plan is the `gpu` profile (`game/gpu`), the renderer and its glue are boot's (`render_glue::install_game`), and the frame step, the scene step and the native stages are in it; a `draw` build given no device installs no renderer and passes `presents: false`, so its plan has no frame step; without `draw` the plan is the Slim profile, as a native build without `gpu` | the window |
@@ -411,7 +410,8 @@ host the level as a System Link lobby those bots join, as
 `game::editor_bots` does natively. Its XNet keys come of `live_seed`, 32
 random bytes in hex, which the page gives. A map given by `h2rt_play_map` is
 served byte for byte over the content packages' rewrite; without one the
-disc's own level goes through it. Saves and settings are neither read nor
+disc's own level goes through it. `forge=1` starts it in Forge
+([web-forge.md](web-forge.md#a-start-in-forge)). Saves and settings are neither read nor
 kept ([web-play.md](../studio-web/web-play.md)).
 
 ### The agent API

@@ -325,6 +325,11 @@ impl Library {
         }
     }
 
+    /// Lists only the packages `wanted` answers true for.
+    pub fn keep(&mut self, wanted: impl FnMut(&Package) -> bool) {
+        self.packages.retain(wanted);
+    }
+
     /// Change the cache's size cap.
     pub fn with_cache_cap(mut self, cap: u64) -> Self {
         self.cache_cap = cap;

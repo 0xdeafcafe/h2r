@@ -248,7 +248,11 @@ impl WebMachine {
                     let file = given.clone().or_else(|| crate::play::on_disc(&mut disc, &wanted.stem))
                         .ok_or_else(|| format!("play {}: the disc has no level by that name", wanted.stem))?;
                     let listed = crate::play::on_disc(&mut disc, "mainmenu");
-                    Some(crate::play::request(&file, listed.as_ref(), wanted)?)
+                    let mut level = crate::play::request(&file, listed.as_ref(), wanted)?;
+                    if wanted.forge {
+                        crate::forge::start(&mut level)?;
+                    }
+                    Some(level)
                 }
                 None => None,
             };
@@ -267,7 +271,7 @@ impl WebMachine {
         kernel
             .set_vfs({
                 #[cfg(feature = "services")]
-                let vfs = store.vfs_with(disc, levels)?;
+                let vfs = store.vfs_with(disc, levels, Some((game::new_maps::mounted_packages(), content::store::maps_dir(&data))))?;
                 #[cfg(not(feature = "services"))]
                 let vfs = store.vfs(disc)?;
                 vfs

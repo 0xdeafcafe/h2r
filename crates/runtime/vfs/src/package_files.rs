@@ -64,7 +64,9 @@ impl<B: Backend> PackageFiles<B> {
         }
     }
 
-    pub(crate) fn with_packages(
+    /// The mounted package maps at their paths, from `root` (the data
+    /// partition's host folder), with the copies a server gave in `server_maps`.
+    pub fn with_packages(
         mut self,
         maps: crate::ContentMaps,
         root: &std::path::Path,

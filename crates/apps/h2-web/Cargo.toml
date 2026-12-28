@@ -78,6 +78,13 @@ structure-import = { path = "../../tools/structure-import", optional = true }
 # A package's build, and what it changes of a level's file.
 workspace = { path = "../../tools/workspace", optional = true }
 content = { workspace = true, optional = true }
+# A Forge map for the game in the browser (src/forge_maps.rs).
+forge-build = { path = "../../tools/forge-build", optional = true }
+forge-doc = { workspace = true, optional = true }
+content-hash = { workspace = true, optional = true }
+# Firefight's maps for the game in the browser (src/firefight_maps.rs).
+firefight-kit = { path = "../../tools/firefight-kit", optional = true }
+tag-repo-build = { workspace = true, optional = true }
 
 [dev-dependencies]
 # The web editor's method names are Studio's: a test checks them against

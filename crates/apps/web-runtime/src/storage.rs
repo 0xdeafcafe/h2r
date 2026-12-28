@@ -175,7 +175,9 @@ fn generated_content(partition: u8, path: &str) -> bool {
     false
 }
 
-/// The five partitions, by number (index 0 is Partition1).
+/// The five partitions, by number (index 0 is Partition1). A clone holds the
+/// same volumes.
+#[derive(Clone)]
 pub struct Storage {
     partitions: [SharedVolume; 5],
 }
@@ -260,16 +262,19 @@ impl Storage {
     /// A VFS with `disc` ([`open_disc`]) on `\Device\CdRom0` and these
     /// partitions mounted.
     pub fn vfs(&self, disc: impl Backend + 'static) -> std::result::Result<Vfs, String> {
-        self.vfs_with(disc, None)
+        self.vfs_with(disc, None, None)
     }
 
     /// [`Storage::vfs`] with the store's levels at qualified DVD paths and the
     /// content paths the map list install registered
-    /// (`vfs::level_map::LevelMapBackend::on_paths`), as `vfs::Vfs::with_storage` does.
+    /// (`vfs::level_map::LevelMapBackend::on_paths`), and the mounted packages'
+    /// maps under the maps folder `packages` gives (`vfs::PackageFiles`), as
+    /// `vfs::Vfs::with_storage` does.
     pub fn vfs_with(
         &self,
         disc: impl Backend + 'static,
         levels: Option<(vfs::level_map::LevelServe, vfs::level_map::LevelPaths)>,
+        packages: Option<(vfs::ContentMaps, std::path::PathBuf)>,
     ) -> std::result::Result<Vfs, String> {
         let mut v = Vfs::new();
         let levels = match levels {
@@ -289,13 +294,20 @@ impl Storage {
                 None
             }
         };
+        let data = |p: &SharedVolume| {
+            let files = vfs::PackageFiles::new(p.clone());
+            match &packages {
+                Some((maps, root)) => files.with_packages(maps.clone(), root, None),
+                None => files,
+            }
+        };
         for (i, p) in self.partitions.iter().enumerate() {
             let device = partition_device(i as u8 + 1);
             let mounted = match (&levels, i) {
                 (Some(l), 0) => v.mount(
                     &device,
                     vfs::level_map::LevelMapBackend::on_paths(
-                        p.clone(),
+                        data(p),
                         l.root.clone(),
                         l.builds.clone(),
                         l.active.clone(),
@@ -303,6 +315,7 @@ impl Storage {
                     )
                     .with_preview(l.preview.clone()),
                 ),
+                (None, 0) => v.mount(&device, data(p)),
                 _ => v.mount(&device, p.clone()),
             };
             mounted.map_err(|e| format!("{device}: mount: {e:?}"))?;
@@ -389,7 +402,7 @@ mod tests {
         let active = serve.active.clone();
         let storage = Storage::new(mappack_layout::HALO2_TITLE).unwrap();
         let disc = MemoryBackend::new("DVD", 0, 1 << 20);
-        let mut v = storage.vfs_with(disc, Some((serve, dvd))).unwrap();
+        let mut v = storage.vfs_with(disc, Some((serve, dvd)), None).unwrap();
         // Each backend's worker also resolves its table's levels ahead, under
         // whatever sandbox is in force (vfs::level_map::ahead), so the calls
         // are a set the worker adds to, not a sequence. An open waits for its
