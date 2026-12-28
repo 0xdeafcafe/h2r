@@ -17,7 +17,7 @@ use crate::state::HudState;
 pub const W: u32 = SCREEN[0] as u32;
 pub const H: u32 = SCREEN[1] as u32;
 
-/// RGBA, 640 by 480, top-left origin.
+/// RGBA, top-left origin. A plain HUD uses 640 by 480.
 #[derive(Clone)]
 pub struct Canvas {
     pub width: u32,
@@ -764,9 +764,31 @@ pub fn draw_answered<R: Read + Seek>(
     st: &HudState,
     answers: &dyn Answers,
 ) -> Picture {
+    draw_on(map, art, fonts, huds, st, answers, None)
+}
+
+/// A single view. Blend the actual shader passes over the photograph at
+/// their final positions. The plain preview is already opaque, so copying
+/// its pixels here would leave the checker showing through glass.
+pub(crate) struct Backdrop {
+    pub canvas: Canvas,
+    pub window: crate::shapes::Window,
+    pub pinned: bool,
+}
+
+pub(crate) fn draw_on<R: Read + Seek>(
+    map: &mut Map<R>,
+    art: &mut Art,
+    fonts: Option<&Fonts>,
+    huds: &[&Hud],
+    st: &HudState,
+    answers: &dyn Answers,
+    backdrop: Option<Backdrop>,
+) -> Picture {
     let mode: Mode = st.mode;
     let frame = Frame::for_mode(mode);
-    let mut canvas = Canvas::backdrop();
+    let view = backdrop.as_ref().map(|b| (b.window, b.pinned));
+    let mut canvas = backdrop.map_or_else(Canvas::backdrop, |b| b.canvas);
     let mut placed = Vec::new();
     let masks = st.masks();
     for (h, hud) in huds.iter().enumerate() {
@@ -787,6 +809,9 @@ pub fn draw_answered<R: Read + Seek>(
                 cover: None,
                 notes,
             };
+            if let Some((window, pinned)) = view && let Some(point) = &mut p.point {
+                point[0] += crate::shapes::shift(window, mode, p.held, pinned) as f32;
+            }
             match w.key.kind {
                 WidgetKind::Bitmap => {
                     draw_bitmap(map, art, &mut canvas, w, st, (h, answers), &mut p)
@@ -875,8 +900,8 @@ fn draw_bitmap<R: Read + Seek>(
         let edge = |v: u32| (i64::from(v) - i64::from(origin)).clamp(0, i64::from(len)) as u32;
         edge(0)..edge(limit)
     };
-    for y in visible(y0, ph, H) {
-        for x in visible(x0, pw, W) {
+    for y in visible(y0, ph, canvas.height) {
+        for x in visible(x0, pw, canvas.width) {
             // The texel this pixel shows, before mirroring.
             let (tx, ty) = match turn {
                 None => (x, y),

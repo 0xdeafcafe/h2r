@@ -125,7 +125,10 @@ changes to another file. Its pieces are moved and changed; adding and taking awa
 needs a level. A HUD of the level is not drawn while such a map has unsaved
 changes.
 
-**Placement**, a tab at the foot, has the rules the picture is placed by, each
+**Placement** compares the selected piece at 4:3, 16:9 Edges, 21:9 Edges and
+21:9 Centred. Choose a picture to try its size and position. The three stored
+offsets belong to player splits. No comparison changes them. A hidden piece
+has an outline. Below the comparisons are the placement rules, each
 with how it is known: read in the game's code, seen in the game, or only assumed
 (`hud_edit::place::RULES`).
 
@@ -135,9 +138,17 @@ It is Studio's own draw at 640 by 480, the size the game lays a HUD and a menu
 out at. A HUD piece has a place for each split screen, and an edit is of the one
 shown. A menu has one.
 
+On a level HUD, **Game backdrop** or H takes one still from the paired game
+playing that level. Studio requests a fresh frame with the HUD hidden, restores
+the previous setting and fits the still to the preview by cropping the centre.
+The editable HUD is drawn once over it. Another press clears it. This works
+in Now at a single size with the layers together. When the game cannot supply
+a clean picture, the plain background remains. Game and Difference keep their
+own captures.
+
 | Over it | Is |
 |---|---|
-| The dashed frame | With **Safe area** on: where the game keeps a HUD's corners, or a menu's safe area. Named at its corner |
+| The dashed frame | With **Safe area** on, the HUD anchors or menu safe area. Its label sits below the picture |
 | Thin boxes | Every piece, with **Outlines** on. A warning's are yellow, one the state does not draw is faint, and so are those of a HUD drawn with it |
 | Bright boxes | The pieces of the check under the mouse |
 | Red | [A fault](#faults-in-red), with by how much |
@@ -552,8 +563,8 @@ What the picture is drawn at. Nothing here is saved.
 | Drawn with it | The HUDs of a weapon or a vehicle to draw with this one, as the game does. They are looked at and not changed, and the checks find what overlaps |
 
 **From the game** takes the shield and the health of the player in the paired
-game, once or, with **Follow**, as they change. **Hold it in the game** makes
-the game's HUD show this state until **Let go**, so the two can be compared. A
+game, once or, with **Follow**, as they change. Rounds stay manual.
+**Hold in game** makes the game's HUD show this state until **Release**. A
 change to the state goes to the game while it is held.
 
 A screen of ours has its named states (which row is lit, what is open, what is
@@ -605,7 +616,7 @@ team: the colours a team gives it are worked out by its material.
 | Words of the game's | Shown in every language, and not typed: a string is written to a package on the computer |
 | Every string | Not there: the table has the screen picked alone |
 | Now, Before | As here. Game and Difference are not there |
-| From the game, Follow, Hold it in the game | Not there |
+| From the game, Follow, Hold in game, Game backdrop | Require the paired desktop game |
 | Play | With the keys |
 | A package's HUD | Its file is kept in the browser. **Download** in the bar gives it |
 | Make | Its menu says that picture sources need the desktop app |
@@ -627,6 +638,7 @@ team: the colours a team gives it are worked out by its material.
 | Up, Down in the list | Picks the next, with Shift one more, with Option moves the picked |
 | S, O | Snap, Outlines |
 | M, L | Measure, Layers apart |
+| H | Take or clear the level HUD's game backdrop |
 | 1 to 4 | How many players, in its panes too |
 | A, G, I | All sizes, Safe area, String IDs, in its panes too |
 | P, Space | Plays the menu, plays the moment |
@@ -637,7 +649,7 @@ team: the colours a team gives it are worked out by its material.
 
 | For | Calls |
 |---|---|
-| The page | `menus.read`, `menus.set` (the view, the size, the language, the words, the moment, measure, layers), `menus.list`. When given together the explicit screen wins over the selection remembered on leaving Design |
+| The page | `menus.read`, `menus.set` (view, screen, button, size, language, words, moment, measure, layers, backdrop), `menus.list`. An explicit screen wins over the selection remembered on leaving Design. Use `pane` to show animation, placement, checks or views. For a requested still, read `backdrop_pending` and `backdrop_detail` |
 | Words | `menus.texts`, `menus.type` |
 | Its large picture, at the size and in the words set | `menus.render` |
 | Movement, Play | `menus.motion`, `menus.track`, `menus.press` |

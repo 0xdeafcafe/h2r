@@ -161,7 +161,7 @@ impl App {
     }
 
     /// The pixels of the pieces `on` of `front`.
-    fn menus_sheet(&mut self, front: &Front, on: &BTreeSet<&str>) -> Option<Vec<u8>> {
+    pub(crate) fn menus_sheet(&mut self, front: &Front, on: &BTreeSet<&str>) -> Option<Vec<u8>> {
         match front {
             Front::Hud(_) => {
                 let state = self.hud.state.clone();

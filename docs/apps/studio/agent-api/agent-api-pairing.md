@@ -1100,7 +1100,15 @@ are kept.
 | `animation` | an object tag with its group (required: `scen:<name>`, `vehi:`, `mach:`, `bloc:` or `crea:`), and `animation`, a name in the object's own graph (required) | `world.object` for the player, `sim.spawn` as for `object`, `world.object.animate`, `session.wait`, `world.query` near it, `render.scene`, the capture |
 | `ui` | the screen expected (optional) | `ui.audit`, `ui.stack` and `ui.screen` where listed, the capture |
 | `hud` | a `<name>.state` method to read with it (optional: `superbounce`, `pogo`) | `cheat.list`, `cheat.set hide_hud false` when it was on, `session.wait`, the state, `render.scene`, the capture, then `hide_hud` back on |
+| `backdrop` | the map name (required) | Checks `session.status` and `cheat.list`, sets `hide_hud` if needed, waits two ticks, checks that the HUD is hidden across a fresh `render.capture` and restores the original setting even on failure |
 | `sound` | a `snd!` tag's name or datum (required) | `audio.play` to `player`, or with `distance` (0 to 1000 world units) `world.object` for the player and `audio.play` at the point that far in front of them; `audio.voices` every 100 ms for `seconds` (0.1 to 30, default 2), `audio.loops` |
+
+A `backdrop` is the still behind **Now** in HUD Design. It always skips
+edits, takes no `ticks` argument and only accepts `view: "render"`. It
+fails if the game is outside gameplay, the level or session activation
+changes during capture, the HUD cannot be hidden or the picture is black
+or unreadable. It never uses the window's previous frame. Its result has
+`reads.map` and `reads.hud` with `shown: false`.
 
 An `animation` preview checks the game lists `world.object.animate`
 before it spawns anything, and fails the job when it does not. `ticks`

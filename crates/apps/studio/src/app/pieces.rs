@@ -297,6 +297,7 @@ pub struct Taken {
 #[derive(Debug, Default)]
 pub struct Board {
     pub show: Show,
+    backdrop: backdrop::Backdrop,
     /// What was asked, and what came of it.
     taken: Option<(String, Result<Taken, String>)>,
     /// The pictures taken since the start, which name them to the GPU.
@@ -395,6 +396,11 @@ fn of_view(view: &View, was: Option<&View>, ours: bool) -> Vec<Piece> {
 /// What the file of a screen of ours says of its piece `p`: whether it is of
 /// a part, or of the view it is on.
 fn of_doc(p: &mut Piece, doc: &ScreenDoc) {
+    if doc.settings.is_some() && ours::settings_part(&p.id) {
+        let why = Some("The settings dialog places and sizes this piece");
+        (p.stays, p.keeps) = (why, why);
+        return;
+    }
     let Some(id) = doc.part_of(&p.id) else {
         if p.stays.is_none() && doc.placed.as_ref().is_some_and(|v| v.piece_named(&p.id).is_some()) {
             (p.stays, p.keeps) = (Some(BY_VIEW), Some(BY_VIEW));
@@ -444,7 +450,7 @@ pub(super) fn of_hud(picture: &HudPicture, now: &Hud, was: Option<&Hud>) -> Vec<
         let plain = || format!("{} {}", sort.words().0, p.key.index + 1);
         Some(Piece {
             id: id_of(p.key),
-            name: if w.name.is_empty() { plain() } else { w.name.clone() },
+            name: if w.name.is_empty() { plain() } else { super::menus::places::plain(&w.name) },
             sort,
             at: at.map(f32::round),
             drawn: p.drawn,
@@ -541,10 +547,17 @@ impl App {
                     Front::Ours(name) => self.ui_screens.edit.ours.look(name).ok(),
                     _ => None,
                 };
-                let view = self.ui_screens.edit_view()?;
+                let shot = self.ui_screens.shot()?;
+                let view = shot.view.as_ref().or(shot.retail_view.as_ref())?;
                 let mut all = of_view(view, was.as_ref(), matches!(front, Front::Ours(_)));
                 if let Some(doc) = &doc {
                     for piece in &mut all {
+                        if let Some(source) = shot.source_words.get(&piece.id) {
+                            piece.text = Some(source.clone());
+                            if let Some(name) = words(source) {
+                                piece.name = name;
+                            }
+                        }
                         // What is typed over is all of a text the picture cut.
                         if piece.text.is_some()
                             && let Some(whole) = view.widget(&piece.id).and_then(|w| ours::whole(doc, w))
@@ -691,6 +704,9 @@ impl App {
         }
     }
 }
+
+#[path = "pieces_backdrop.rs"]
+mod backdrop;
 
 #[cfg(feature = "native")]
 #[path = "pieces_game.rs"]

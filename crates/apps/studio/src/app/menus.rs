@@ -137,6 +137,8 @@ pub struct Menus {
     pub needs_level: bool,
     /// Flow button requested for the selected screen, as named in flow.graph.
     pub flow_button: Option<String>,
+    /// A named pane requested with the next view change.
+    pub(crate) pane: Option<&'static str>,
     pub size: Size,
     /// How wide the window of one's own is, at 480 lines.
     pub own: u32,
@@ -181,6 +183,7 @@ pub struct Menus {
     level_icons: HashMap<String, (usize, Option<Arc<Picture>>)>,
     /// The Kit pane is to come in front, on this.
     pub kit: Option<kit::Ask>,
+    pub(crate) icon_preview: Option<kit::IconPreview>,
     /// How many icons were put on a piece.
     icons_put: u64,
 }
@@ -193,6 +196,7 @@ impl Default for Menus {
             picks: 0,
             needs_level: false,
             flow_button: None,
+            pane: None,
             size: Size::default(),
             own: 960,
             players: 1,
@@ -215,6 +219,7 @@ impl Default for Menus {
             layers: layers::Kept::default(),
             level_icons: HashMap::new(),
             kit: None,
+            icon_preview: None,
             icons_put: 0,
         }
     }

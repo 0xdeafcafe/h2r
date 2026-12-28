@@ -200,9 +200,10 @@ impl Canvas {
             Some(sheet.cells[home].spots.iter().find(|s| s.piece.id == *first)?.moved())
         });
         let wrongs = over::wrongs(&marks, &f.checks);
+        let picture = cx.app.hud_on_game(&f.front, [sheet.picture.width, sheet.picture.height]);
         let flat = Flat {
             id: SHEET,
-            picture: cx.studio.map_list.picture(cx.gpu, SHEET, &sheet.picture),
+            picture: cx.studio.map_list.picture(cx.gpu, SHEET, picture.as_ref().unwrap_or(&sheet.picture)),
             words: "It could not be drawn",
             size: sheet.size(),
             parts: &parts,
@@ -234,6 +235,9 @@ impl Canvas {
 
     /// Our own drawing `show`, on the GPU.
     fn ours(&mut self, cx: &mut Cx<'_, '_>, f: &Facts, show: Show) -> Option<TextureId> {
+        if show == Show::Now && let Some(picture) = cx.app.hud_on_game(&f.front, SIZE.map(|v| v as u32)) {
+            return cx.studio.map_list.picture(cx.gpu, KEY, &picture);
+        }
         let before = show == Show::Before;
         let of = |rev: u64, width: u32, height: u32, rgba: &[u8], kept: &mut Option<((Front, Show, u64), Arc<Picture>)>| {
             if kept.as_ref().is_none_or(|((front, at, n), _)| (*at, *n) != (show, rev) || *front != f.front) {
@@ -376,7 +380,7 @@ impl Canvas {
         let over = under.min_by(|a, b| area(a).total_cmp(&area(b))).map(|p| p.id.clone());
         let (a, b) = self.view.on_screen(corner, cx.room, &[0.0, 0.0, SIZE[0], SIZE[1]]);
         let at = [(x - a[0]) / (b[0] - a[0]).max(1.0) * SIZE[0], (y - a[1]) / (b[1] - a[1]).max(1.0) * SIZE[1]];
-        menus::kit::land(cx, &f.front, over, at, corner, [corner[0] + cx.room[0], corner[1] + cx.room[1]]);
+        menus::kit::land(cx, &f.front, over, at, corner, &self.view);
     }
 
     /// The layers apart from each other, the lowest at the left foot. Its
@@ -500,7 +504,7 @@ impl Canvas {
         if p.text.is_some() && MenuRow::new("hud-menu-type", "Change its words").does("Types them where they stand").icon(Icon::Text).key(Bound::Own("Return")).show(ui) {
             self.typing.open(cx, f, p);
         }
-        if MenuRow::new("hud-menu-copy", "Copy it").does(COPIES).icon(Icon::Duplicate).key(Bound::Own("Cmd+D")).off(f.fixed()).show(ui) {
+        if MenuRow::new("hud-menu-copy", "Copy it").does(COPIES).icon(Icon::Duplicate).key(Bound::Own("Cmd+D")).off(f.fixed(false)).show(ui) {
             desk.copy(cx, f, false);
         }
         if let (Front::Hud(_), Some(key)) = (&f.front, key_of(&p.id)) {
@@ -527,7 +531,7 @@ impl Canvas {
         }
         maker(cx, &f.front, p, true);
         menu::rule(ui);
-        if MenuRow::new("hud-menu-delete", "Delete").does(DELETES).icon(Icon::Delete).key(Bound::Own("Delete")).danger().off(f.fixed()).show(ui) {
+        if MenuRow::new("hud-menu-delete", "Delete").does(DELETES).icon(Icon::Delete).key(Bound::Own("Delete")).danger().off(f.fixed(true)).show(ui) {
             desk.copy(cx, f, true);
         }
     }
@@ -550,6 +554,8 @@ impl Canvas {
                     say(None, "Its 3D scene is loading");
                 } else if cx.app.flat_reads(&f.front) {
                     say(None, READING);
+                } else if matches!(f.front, Front::Hud(_)) && !self.every && cx.app.board.backdrop_pending() {
+                    say(None, "Taking a picture without the game's HUD");
                 } else if no_fonts {
                     say(Some(Level::Warning), if hud { "The disc's fonts were not found: texts are boxes" } else { "Drawn without the disc: its pictures and fonts are stand-ins" });
                 }

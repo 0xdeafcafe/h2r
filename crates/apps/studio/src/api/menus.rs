@@ -50,7 +50,7 @@ const fn def(name: &'static str, summary: &'static str, params: &'static str, re
     MethodDef { name, summary, params, result, example, planned: None }
 }
 
-const STATE: &str = r#"{"view":"flow|screens|design","button":"string|null","screen":"string|null","open":"boolean","size":"string","window":"[w,h]","own":"integer","players":"integer","centred":"boolean","safe":"boolean","all_sizes":"boolean","language":"string","words":"text|ids","moment":"string|null","at":"number|null","playing":"boolean","loop":"boolean","speed":"number","piece":"string|null","measure":"boolean","layers_apart":"boolean","pieces_by_layer":"boolean","walk":{"on":"boolean","lit":"integer","said":"string","ask":"[{words,screen}]"}}"#;
+const STATE: &str = r#"{"view":"flow|screens|design","button":"string|null","backdrop":"boolean","backdrop_pending":"boolean","backdrop_detail":"string|null","screen":"string|null","open":"boolean","size":"string","window":"[w,h]","own":"integer","players":"integer","centred":"boolean","safe":"boolean","all_sizes":"boolean","language":"string","words":"text|ids","moment":"string|null","at":"number|null","playing":"boolean","loop":"boolean","speed":"number","piece":"string|null","measure":"boolean","layers_apart":"boolean","pieces_by_layer":"boolean","walk":{"on":"boolean","lit":"integer","said":"string","ask":"[{words,screen}]"}}"#;
 
 /// A screen is `menu:<tag>` of the game's, `ours:<name>`, `hud:<tag>` or
 /// `package:<HUD>`, as `menus.list` gives them.
@@ -64,8 +64,8 @@ const METHODS: &[MethodDef] = &[
     ),
     def(
         m::MENUS_SET,
-        "Change the page Menus and HUD, which comes in front. `screen` picks one, and `view` puts a view up: design opens the one picked. In Flow, `button` selects a port of that screen from flow.graph. `size` is 480p, 720p, 1080p, 21:9, phone, browser, headset or own, and `own` how wide that one is for its 480 lines (640 to 1600). `players` 1 to 4 share the screen, `centred` is the game's setting HUD Position. `language` is a code (en, ja, de, fr, es, it, ko, zh, pt), longest (each text in its longest language) or stretched (the English drawn out). `words` ids draws the string IDs in their place. `moment` is one of open, close, picked, pressed, back, waiting of a menu, or shield-down, low-shield, pick-up, reload, damage of a HUD, or rest; `at` holds it that many seconds in, and `playing` plays it. `loop` starts it over, `speed` is 0.25, 0.5, 1 or 2, and `piece` a line of menus.motion that moves alone (null: all of them). In Design `measure` draws the rulers and the distances, `layers_apart` the layers apart from each other, and `pieces_by_layer` lists the pieces by what covers what. `kit` brings the Kit pane in front on its views, parts or icons, or on one of them (views:list, parts:note, icons:crown)",
-        r#"{"screen?":"string","view?":"string","button?":"string|null","size?":"string","own?":"integer","players?":"integer 1..4","centred?":"boolean","safe?":"boolean","all_sizes?":"boolean","language?":"string","words?":"text|ids","moment?":"string","at?":"number","playing?":"boolean","loop?":"boolean","speed?":"number","piece?":"string|null","measure?":"boolean","layers_apart?":"boolean","pieces_by_layer?":"boolean","kit?":"string"}"#,
+        "Change the page Menus and HUD, which comes in front. `screen` picks one, and `view` puts a view up: design opens the one picked. In Flow, `button` selects a port of that screen from flow.graph. `pane` opens animation, checks, placement or views. For a level HUD in Design, `backdrop` takes one HUD-free picture of the paired game or returns to the plain background. `size` is 480p, 720p, 1080p, 21:9, phone, browser, headset or own, and `own` how wide that one is for its 480 lines (640 to 1600). `players` 1 to 4 share the screen, `centred` is the game's setting HUD Position. `language` is a code (en, ja, de, fr, es, it, ko, zh, pt), longest (each text in its longest language) or stretched (the English drawn out). `words` ids draws the string IDs in their place. `moment` is one of open, close, picked, pressed, back, waiting of a menu, or shield-down, low-shield, pick-up, reload, damage of a HUD, or rest; `at` holds it that many seconds in, and `playing` plays it. `loop` starts it over, `speed` is 0.25, 0.5, 1 or 2, and `piece` a line of menus.motion that moves alone (null: all of them). In Design `measure` draws the rulers and the distances, `layers_apart` the layers apart from each other, and `pieces_by_layer` lists the pieces by what covers what. `kit` brings the Kit pane in front on its views, parts or icons, or on one of them (views:list, parts:note, icons:crown)",
+        r#"{"screen?":"string","view?":"string","button?":"string|null","pane?":"animation|checks|placement|views","backdrop?":"boolean","size?":"string","own?":"integer","players?":"integer 1..4","centred?":"boolean","safe?":"boolean","all_sizes?":"boolean","language?":"string","words?":"text|ids","moment?":"string","at?":"number","playing?":"boolean","loop?":"boolean","speed?":"number","piece?":"string|null","measure?":"boolean","layers_apart?":"boolean","pieces_by_layer?":"boolean","kit?":"string"}"#,
         STATE,
         r#"{"size":"720p","language":"longest"}"#,
     ),
@@ -283,6 +283,9 @@ fn state(app: &App) -> Value {
         "view": app.menus_view().key(),
         "screen": app.menus_picked().as_ref().map(key_of),
         "button": menus.flow_button,
+        "backdrop": app.board.backdrop_on(),
+        "backdrop_pending": app.board.backdrop_pending(),
+        "backdrop_detail": app.board.backdrop_detail(),
         "open": app.menus_open().is_some(),
         "size": menus.size.key(),
         "window": menus.window().size,
@@ -358,6 +361,8 @@ fn set(app: &mut App, p: &P) -> Reply {
     let (plays, round) = (flag("playing")?, flag("loop")?);
     let (measure, apart, by_layer) = (flag("measure")?, flag("layers_apart")?, flag("pieces_by_layer")?);
     let kit = p.opt_str("kit")?.map(|key| kit_ask(app, key)).transpose()?;
+    let backdrop = flag("backdrop")?;
+    let pane = p.opt_str("pane")?;
     let (at, speed) = (p.opt_f32("at")?, p.opt_f32("speed")?);
     // Null is a value of its own: all of them.
     let alone = p.0.get("piece").map(|_| p.opt_str("piece").map(|id| id.map(str::to_owned))).transpose()?;
@@ -379,6 +384,14 @@ fn set(app: &mut App, p: &P) -> Reply {
     // Leaving Design remembers its document. Do that before applying an
     // explicit pick or the old document wins over the requested screen.
     let view = view.unwrap_or_else(|| app.menus_view());
+    let pane = match pane {
+        None => None,
+        Some("animation") if view != View::Flow => Some("timeline"),
+        Some("checks") if view == View::Design => Some("checks"),
+        Some("placement") if view == View::Design && of.as_ref().is_some_and(Front::is_hud) => Some("placement"),
+        Some("views") if view == View::Design && of.as_ref().is_some_and(Front::is_menu) => Some("views"),
+        Some(_) => return Err(bad("That pane is not available in this view".into())),
+    };
     let mut acts = Vec::new();
     match (view, to) {
         (View::Design, Some(front)) => acts.push(MenusAction::Design(front)),
@@ -410,6 +423,12 @@ fn set(app: &mut App, p: &P) -> Reply {
     }
     if let Some(centred) = centred {
         app.shapes.centred = centred;
+    }
+    if let Some(on) = backdrop {
+        app.hud_backdrop(on).map_err(|why| refused(why.to_owned()))?;
+    }
+    if pane.is_some() {
+        app.menus.pane = pane;
     }
     let length = app.menus_picked().and_then(|front| {
         match when {

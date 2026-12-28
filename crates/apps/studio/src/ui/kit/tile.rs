@@ -120,6 +120,17 @@ pub(crate) struct Plate<'a> {
     pub selected: bool,
 }
 
+/// One layer in a viewport. All three rectangles use the viewport's
+/// coordinates, including the part of the layer outside its edges.
+pub(crate) struct Projection {
+    pub pixels: [f32; 2],
+    pub frame: [f32; 4],
+    pub layer: [f32; 4],
+    /// Bottom right of the part of the texture used by this view.
+    pub uv: [f32; 2],
+    pub piece: [f32; 4],
+}
+
 impl Plate<'_> {
     /// How tall one `width` wide is.
     pub(crate) fn height(width: f32) -> f32 {
@@ -139,6 +150,24 @@ impl Plate<'_> {
                 let x = min[0] + ((width - ui.calc_text_size(&words)[0]) * 0.5).floor();
                 text(ui, dl, x, min[1], max[1] - min[1], width, t::DIM, &words);
             }
+        })
+    }
+
+    /// Scale every view in a comparison by the same amount. A piece can
+    /// still be placed by its outline while its pixels are unavailable.
+    pub(crate) fn projected(&self, ui: &Ui, view: &Projection, scale: f32) -> Touch {
+        let size = view.pixels.map(|v| (v * scale).round().max(1.0));
+        self.show_with(ui, size, size::row(), |dl, min, _| {
+            let rect = |[l, t, r, b]: [f32; 4]| {
+                [[l, t], [r, b]].map(|p| [0, 1].map(|i| (min[i] + p[i] * scale).round()))
+            };
+            let [a, b] = rect(view.frame);
+            super::flat::dashed_frame(dl, a, b);
+            if let Some(texture) = self.picture {
+                picture::part(ui, texture, rect(view.layer), [[0.0; 2], view.uv], theme::ink(theme::IMAGE));
+            }
+            let [a, b] = rect(view.piece);
+            line(dl, a.map(|v| v - 1.0), b.map(|v| v + 1.0), if self.picture.is_some() { t::LINK } else { t::GOLD });
         })
     }
 
