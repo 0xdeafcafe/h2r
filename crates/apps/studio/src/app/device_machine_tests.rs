@@ -104,7 +104,6 @@ fn a_run_keeps_the_window_drawing_until_it_is_over() {
 /// it there, and is let go when the run ends without a game.
 #[test]
 fn a_walk_on_a_device_waits_for_the_level_to_run_there() {
-    use crate::app::device_hub::stand_in;
     let mut app = App::new();
     let socket = PathBuf::from("/tmp/tv.sock");
     let there = [("tv".to_owned(), Some(socket.clone()))];
