@@ -578,7 +578,7 @@ and shows while Option is held. An empty state's button takes one through
 | Button in red (`Tone::Danger`) | The same. Only for what Undo does not bring back | | |
 | Tool button with more | Runs. Held 300 ms opens its others | Down into them picks one | Down opens |
 | Checkbox and flag row | Anywhere on the row switches it | Down a flag list switches each row passed to the same value | Space toggles. Arrows move through the shown flags to the fold |
-| Combo | Opens its list under the field, or over it where there is no room, at least as wide as the field, with the current choice ticked and in view. The arrow has its own square at the right. More than 12 choices have a search over them, and more than 16 scroll | Straight into the list picks on release | Arrows change, Return picks, Esc closes, a letter goes to the next choice that starts with it |
+| Combo | Opens its list under the field, or over it where there is no room, at least as wide as the field, with the current choice ticked and in view. `Combo::along` fills it as far as what it names has come, as a number's box fills. The arrow has its own square at the right. More than 12 choices have a search over them, and more than 16 scroll | Straight into the list picks on release | Arrows change, Return picks, Esc closes, a letter goes to the next choice that starts with it |
 | Web link (`button::web_link`) | Opens the page in the browser; its tooltip is the address | | Return |
 | Menu bar | Opens a menu; the pointer over another title then opens that one | Down into the menu picks on release | F10 opens the first, ⌥ and an underlined letter that one; Left and Right step |
 | Menu row with a menu | Pointing at it opens its menu beside it | Down into the menu picks on release | Right opens, Left closes; a pick closes every menu |
@@ -720,7 +720,7 @@ writes nothing.
 ## Devices
 
 `kit::device::Model` is the picture of a device wherever one is shown: a card,
-the Devices page, the box beside Play and the VR page.
+the Devices page and the VR page.
 
 | Part | Takes | Draws |
 |---|---|---|

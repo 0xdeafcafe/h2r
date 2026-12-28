@@ -117,9 +117,21 @@ always gets the game from its start: its recipe takes only the whole app.
 
 ## From anywhere
 
-The box beside Play in the toolbar has where Play goes: this computer, with
-[this game or the original Xbox's file](../xbox-export.md#play-it-as-the-original-has-it),
-then each device. Playing on a device from the page picks it there too.
+The box beside [Play](../frame.md#the-play-button) in the toolbar has where
+Play goes: this computer, then each device with how it stands. Playing on a
+device from the page picks it there too. Opening the box looks for devices
+again.
+
+| In the box | Means |
+|---|---|
+| Ready, Asleep, Locked | Play plays there |
+| `43%`, Running | The game is on its way there, or runs |
+| Not linked, Not set up | A pick opens the device on this page, where a person links it. Nothing links one by itself |
+| Not here | It was seen before and is away |
+
+**Walk here** on a device sends the level, then puts you where the camera was
+once the game there takes edits (`device_machine::walked`). A game that rests
+behind the level on this computer is let go.
 
 While a device is picked, Play, Stop, Pause and Resume in the toolbar and the
 menus are the device's (`ui/menu_commands.rs`). One that is gone says so: Play
@@ -251,7 +263,7 @@ page does, but for a set-up, which is the person's.
 | `###device-pause`, `###device-step`, `###device-debugger`, `##device-log-find`, `###device-log-level-<n>` | The game that runs |
 | `###device-crash-<id>`, `###device-frame-<n>` | A crash and a place of its stack |
 | `###device-details`, `##device-discs`, `###device-iso`, `-mappack`, `-halo1`, `-halo3`, `###device-by-hand`, `###device-command-run`, `###device-clean`, `###device-forget` | Details |
-| `###menu-bar-play-on`, `###menu-play-on-<id>`, `###menu-play-on-add` | **Play on** in Play's menu |
+| `###bar-place`, `###menu-play-on-here`, `###menu-play-on-<id>`, `###menu-play-on-join`, `###menu-play-on-add` | The box beside Play |
 
 ## Related
 
