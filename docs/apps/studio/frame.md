@@ -791,7 +791,7 @@ Studio saves the last tool for each level in the session
 
 The central document strip keeps the level available beside open tags.
 Scripts, Cinematics and Sky use the document area, each in a tab from the time you
-open it (**Level > Scripts**, **Level > Cinematics**, **Level > Skybox**). **World** returns to the level. **Devices** stays available on Home and displays the active
+open it (**Level > Scripts**, **Level > Cinematics**, **Level > Land > Skybox**). **World** returns to the level. **Devices** stays available on Home and displays the active
 build status while you work.
 
 Pick a tag in the [Library](#the-library) to preview it.

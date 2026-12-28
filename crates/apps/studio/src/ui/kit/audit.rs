@@ -391,6 +391,7 @@ mod tests {
                 // ImGui determines the scrollbar from the preceding frame.
                 for extra in [false, false, true, true, false, false] {
                     let mut edge = 0.0;
+                    let mut scrolls = false;
                     h.draw(|ui| {
                         ui.window("Rows###row-grid-host")
                             .position([12.0, 12.0], Condition::Always)
@@ -398,8 +399,9 @@ mod tests {
                             .build(|| {
                                 edge = ui.cursor_screen_pos()[0];
                                 Rows::default().rooted().actions().scroll(ui, "##grid-rows", [width, 140.0], || {
-                                    saw_bar |= ui.scroll_max_y() > 0.0;
-                                    saw_clear |= ui.scroll_max_y() == 0.0;
+                                    scrolls = ui.scroll_max_y() > 0.0;
+                                    saw_bar |= scrolls;
+                                    saw_clear |= !scrolls;
                                     Row::new("root", "Level").tree(0, None).icon(Icon::Level).note("125").show(ui);
                                     Row::new("branch", "Scenery").tree(1, Some(true)).icon(Icon::Crate).note("11").eye(true, "Hide", "Hide scenery").show(ui);
                                     Row::new("fog", "Fog").tree(1, None).icon(Icon::Fog).note("you see 150 units").show(ui);
@@ -428,7 +430,13 @@ mod tests {
                     // The name is read first: a long note is whole only where there is room.
                     assert!(crate::probe::says("grid-rows", "Sky"));
                     assert_eq!(crate::probe::says("grid-rows", long), width > 300.0);
-                    assert_eq!(*baseline.get_or_insert(grids[0]), grids[0]);
+                    // A row ends as far from its pane's edge as it is drawn, or from
+                    // the scrollbar while there is one. Nothing else of it moves.
+                    let bar = if scrolls { theme::SCROLLBAR_W } else { 0.0 };
+                    let whole = grids[0];
+                    assert_eq!(whole.end, edge + width - bar - super::super::tokens::space::WORD);
+                    let whole = RowGrid { value: whole.value + bar, action: whole.action + bar, end: whole.end + bar, ..whole };
+                    assert_eq!(*baseline.get_or_insert(whole), whole);
                 }
                 assert!(saw_bar && saw_clear);
             }

@@ -163,7 +163,7 @@ fn a_bake_refuses_an_unknown_tier_or_no_map() {
     assert!(app.light_bake_start(a).unwrap_err().contains("tier"));
     let mut a = ask(Bsps::All);
     a.map = " ".into();
-    assert!(app.light_bake_start(a).unwrap_err().contains("no map"));
+    assert!(app.light_bake_start(a).unwrap_err().contains("no level to bake"));
 }
 
 #[test]

@@ -144,7 +144,7 @@ keeps its rectangle on it.
 | A list that is empty, being read or in error keeps its bar and search | Draw the search before any early return |
 | The switch folds into a list on every side at the same width | `tabs::choice` with the same room on each side. Both forms use the ids `ID-0` and on |
 | Words that change with state come last, or keep one width | The width of the widest word it can hold |
-| Controls are 20 or 24 high and share a middle | `bar::centred`, `size::field`, `size::TOOL` |
+| Controls are 20 or 24 high, a search 22, and share a middle | `bar::centred`, `size::field`, `size::TOOL`, `size::PANE_FIELD` |
 | The right inset is the left one | `bar.rs` measures the right end and keeps `bar::PANE_INSET` after it |
 
 `PaneHead` (`ui/kit/pane_head.rs`) draws a pane's head with those places:

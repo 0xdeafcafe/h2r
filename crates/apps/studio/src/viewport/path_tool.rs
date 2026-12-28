@@ -827,7 +827,7 @@ mod tests {
         assert_eq!(app.path_tool.doc_of(app.path_tool.find(&id).unwrap()).recipe.start_offset, 2.0);
         let shown = overlay_kit::overlay_texts();
         let label = shown.iter().find(|label| label.text == "Start 2.00").unwrap();
-        assert!(shown.iter().any(|label| label.text == "1"));
+        assert!(shown.iter().any(|label| label.text == "Point 1 of 2"));
         let grab = [0, 1].map(|i| (label.rect[i] + label.rect[i + 2]) * 0.5);
         let end = screen.at([8.0, 0.0, 0.0]).unwrap();
         let pull = [0, 1].map(|i| grab[i] + (end[i] - at[i]) * 1.1);

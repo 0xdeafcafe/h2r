@@ -689,7 +689,15 @@ pub const RETAIL_INDEX_SIZE: usize = 0x1000;
 /// (`map::build::TagSet::from_map`) takes no other, so this is the fixture
 /// to build a package into. The copy-time checksum covers the new layout.
 pub fn fixture_retail() -> Vec<u8> {
-    let mut b = fixture_at_end();
+    as_retail(fixture_at_end())
+}
+
+/// [`fixture_with_spare`] laid out as [`fixture_retail`] is.
+pub fn fixture_retail_with_spare(class: [u8; 4]) -> Vec<u8> {
+    as_retail(fixture_with_spare(class))
+}
+
+fn as_retail(mut b: Vec<u8>) -> Vec<u8> {
     let meta_size = b.len() - META_FILE;
     let base = INDEX_VIRTUAL_BASE + RETAIL_INDEX_SIZE as u32;
     let word = |b: &[u8], at: usize| u32::from_le_bytes([b[at], b[at + 1], b[at + 2], b[at + 3]]);
@@ -1724,5 +1732,17 @@ mod tests {
         let mut built = Map::from_reader(Cursor::new(bytes)).unwrap();
         assert!(built.tags().iter().any(|t| t.group == class && t.name.as_deref() == Some("objects\\test\\storm")));
         assert_eq!(weapons(Scenario::read(&mut built).unwrap()), held);
+    }
+
+    #[test]
+    fn the_retail_layout_keeps_the_spare_tag() {
+        let light = FourCC(*b"ligh");
+        let mut map = Map::from_reader(Cursor::new(fixture_retail_with_spare(*b"ligh"))).unwrap();
+        map.validate_checksum().unwrap();
+        let (bytes, _) = TagSet::from_map(&mut map).unwrap().build().unwrap();
+        let built = Map::from_reader(Cursor::new(bytes)).unwrap();
+        let names = |m: &Map<Cursor<Vec<u8>>>| m.tags().iter().filter(|t| t.group == light).map(|t| t.name.clone()).collect::<Vec<_>>();
+        assert_eq!(names(&map).len(), 1);
+        assert_eq!(names(&built), names(&map));
     }
 }

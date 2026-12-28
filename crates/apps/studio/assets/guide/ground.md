@@ -1,7 +1,7 @@
 # Ground and paint
 Shape the land, and paint it with grass, rock, trees and animals. Each drag is one step, `Cmd+Z` takes it back, and your disc is never written to.
 
-opens: *Level > Ground* (`T`); *Level > Paint* (`B`)
+opens: *Level > Land > Ground* (`T`); *Level > Land > Paint* (`B`)
 keys: scene
 next: level = place things on it; geometry = walls and floors; sky = the light it stands in
 

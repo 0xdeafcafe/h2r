@@ -167,11 +167,11 @@ stand still in a game, and what has depth drifts with the wind.
 
 | From | Opens |
 |---|---|
-| The command pane, Level > Skybox, ⌥⌘K | This screen (`App::open_skybox`) |
+| The command pane, Level > Land > Skybox, ⌥⌘K | This screen (`App::open_skybox`) |
 | A sky tag's menu, **Take apart in the level** | The same, with that sky over the open level in pieces (`App::sky_take`) |
 | The Sky tool's Skies band, **Take the level's own apart** | The same, with the sky the level was made with |
 | The Sky tool's **Open the Skybox** | This screen |
-| In the browser, Level > Skybox | This screen, as a tab after the level's |
+| In the browser, Level > Land > Skybox | This screen, as a tab after the level's |
 
 ## The Library
 

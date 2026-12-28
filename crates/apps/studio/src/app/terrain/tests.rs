@@ -214,6 +214,8 @@ fn undo_stops_where_the_level_was_made() {
     opened(&mut app);
     let was = height(&app, [0.0, 0.0]);
     assert!(was > 1.0);
+    // Undo is the ground's while its tool is in hand.
+    app.take_world_tool(WorldTool::Ground).unwrap();
     app.dispatch(Action::Undo);
     assert_eq!((height(&app, [0.0, 0.0]), steps(&app).len()), (was, 2), "nobody did anything yet");
     hill(&mut app, 3.0);
