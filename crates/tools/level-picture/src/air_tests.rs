@@ -111,6 +111,8 @@ fn a_pixel_has_what_the_sums_say() {
         clarity: 0.01,
         ripples: 0.0,
         shine: 0.0,
+        waves: [0.0; 2],
+        shore: [0.0; 2],
         corners: [[-far, -far], [far, -far], [far, far], [-far, far]].map(|[x, y]| [x, y, 0.0, 9.0, 1.0]).to_vec(),
         triangles: vec![[0, 1, 2], [0, 2, 3]],
     };

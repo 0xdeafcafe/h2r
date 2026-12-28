@@ -18,7 +18,8 @@ struct View {
 @group(0) @binding(0) var<uniform> view: View;
 @group(0) @binding(1) var sky: texture_2d<f32>;
 @group(0) @binding(2) var around: sampler;
-
+// What stands behind the water.
+@group(1) @binding(0) var behind: texture_depth_2d;
 
 const PI: f32 = 3.14159265;
 
@@ -62,6 +63,9 @@ struct Water {
     // How strong its ripples are, how much it mirrors looked straight down on.
     @location(3) @interpolate(flat) face: vec2<f32>,
     @location(4) far: f32,
+    // How high its waves are and how far apart; how far out foam lies and how
+    // much, for water that does not know its shore.
+    @location(5) @interpolate(flat) seas: vec4<f32>,
 };
 
 @vertex
@@ -70,6 +74,7 @@ fn vs_water(
     @location(1) wet: vec2<f32>,
     @location(2) body: vec4<f32>,
     @location(3) face: vec2<f32>,
+    @location(4) seas: vec4<f32>,
 ) -> Water {
     var out: Water;
     out.at = view.clip * vec4<f32>(place, 1.0);
@@ -78,44 +83,88 @@ fn vs_water(
     out.body = body;
     out.face = face;
     out.far = out.at.w;
+    out.seas = seas;
     return out;
 }
 
-struct Drawn {
-    @location(0) colour: vec4<f32>,
-    @builtin(frag_depth) depth: f32,
-};
+// As the world's programs write it, for what is drawn over the water.
+fn depth_at(far: f32) -> f32 {
+    return clamp(floor(far * view.depth.x / view.eye.w) / view.depth.x, 0.0, 1.0);
+}
 
 fn ripple(p: vec2<f32>, way: vec2<f32>, length: f32) -> vec2<f32> {
     return way * cos(dot(p, way) * 2.0 * PI / length);
 }
 
+// How the waves lean: three trains of them, the steepest `height` high and
+// `length` apart.
+fn waves(p: vec2<f32>, height: f32, length: f32) -> vec2<f32> {
+    if height <= 0.0 || length <= 0.0 {
+        return vec2<f32>(0.0);
+    }
+    var lean = ripple(p, vec2<f32>(0.94, 0.34), length) * 0.6 + ripple(p, vec2<f32>(0.53, -0.85), length * 0.62) * 0.45;
+    lean = lean + ripple(p, vec2<f32>(-0.2, 0.98), length * 1.7) * 0.35;
+    return lean * PI * height / length;
+}
+
+// What the water mirrors: the map's own sky, else a plain day's.
+fn mirrored_at(back: vec3<f32>, body: vec3<f32>) -> vec3<f32> {
+    if view.depth.y > 0.5 {
+        return pow(sky_at(back), vec3<f32>(2.2));
+    }
+    return body + mix(vec3<f32>(0.36, 0.40, 0.44), vec3<f32>(0.05, 0.09, 0.15), sqrt(clamp(back.z, 0.0, 1.0)));
+}
+
 @fragment
-fn fs_water(in: Water) -> Drawn {
-    let to = normalize(in.place - view.eye.xyz);
+fn fs_water(in: Water) -> @location(0) vec4<f32> {
+    let from = in.place - view.eye.xyz;
+    let to = normalize(from);
     let p = in.place.xy;
+    // The bed is what the picture has behind the water. With nothing there
+    // it is as deep as the document says.
+    let scene = textureLoad(behind, vec2<i32>(in.at.xy), 0);
+    let bed = view.eye.xyz + from * (scene * view.eye.w / max(in.far, 0.001));
+    let open = scene > 0.9999;
+    let above = view.eye.z >= in.place.z;
+    let deep = max(select(in.place.z - bed.z, in.wet.x, open), 0.0);
+
     var tilt = ripple(p, vec2<f32>(0.8, 0.6), 1.7) + ripple(p, vec2<f32>(-0.45, 0.89), 1.1);
     tilt = tilt + ripple(p, vec2<f32>(0.28, -0.96), 0.7) + ripple(p, vec2<f32>(-0.97, -0.24), 2.9);
     // Ripples smaller than a pixel would only shimmer.
-    let calm = in.face.x * 0.03 / (1.0 + in.far * 0.02);
-    let up = normalize(vec3<f32>(tilt * calm, 1.0));
+    tilt = tilt * in.face.x * 0.03 / (1.0 + in.far * 0.02);
+    // Waves go down as the water gets shallow.
+    let height = in.seas.x * clamp(deep / max(in.seas.x, 0.001), 0.0, 1.0);
+    tilt = tilt + waves(p, height, in.seas.y) / (1.0 + in.far * 0.02 / max(in.seas.y, 0.1));
+    let up = normalize(vec3<f32>(tilt, 1.0));
     let square = clamp(abs(dot(to, up)), 0.0, 1.0);
+
+    if !above {
+        // From under it, the water between the eye and its top is what hides.
+        let hidden = 1.0 - exp(-3.0 * length(from) / in.body.w);
+        let glint = 0.35 * clamp(length(tilt) * 2.0, 0.0, 1.0);
+        let shown = pow(clamp(in.body.rgb * (1.0 + glint), vec3<f32>(0.0), vec3<f32>(1.0)), vec3<f32>(1.0 / 2.2));
+        return vec4<f32>(shown, clamp(max(hidden, 0.25 + glint), 0.0, 1.0));
+    }
+
     let mirrors = in.face.y + (1.0 - in.face.y) * pow(1.0 - square, 5.0);
     var back = reflect(to, up);
     back.z = abs(back.z);
-    var mirrored = in.body.rgb * 2.0;
-    if view.depth.y > 0.5 {
-        mirrored = pow(sky_at(back), vec3<f32>(2.2));
-    }
-    let seen = exp(-3.0 * max(in.wet.x, 0.0) / in.body.w / max(square, 0.2));
-    let foam = clamp(in.wet.y, 0.0, 1.0);
+    let mirrored = mirrored_at(back, in.body.rgb);
+    let seen = exp(-3.0 * deep / in.body.w / max(square, 0.2));
+    // The bank under the edge goes up about one in three.
+    let edge = clamp(1.0 - deep * 3.0 / max(in.seas.z, 0.001), 0.0, 1.0);
+    let torn = 0.75 + 0.25 * sin(p.x * 5.1 + 2.0 * sin(p.y * 3.7)) * sin(p.y * 4.3 + 2.0 * sin(p.x * 2.9));
+    let lies = select(in.seas.w * edge * torn, 0.0, open);
+    let foam = clamp(max(in.wet.y, lies), 0.0, 1.0);
     let hides = mix(1.0 - (1.0 - mirrors) * seen, 1.0, foam);
     var lit = in.body.rgb * (1.0 - mirrors) * (1.0 - seen) + mirrored * mirrors;
     lit = lit / max(1.0 - (1.0 - mirrors) * seen, 0.001);
     lit = mix(lit, vec3<f32>(0.6), foam);
     let shown = pow(clamp(lit, vec3<f32>(0.0), vec3<f32>(1.0)), vec3<f32>(1.0 / 2.2));
-    var out: Drawn;
-    out.colour = vec4<f32>(shown, hides);
-    out.depth = clamp(floor(in.far * view.depth.x / view.eye.w) / view.depth.x, 0.0, 1.0);
-    return out;
+    return vec4<f32>(shown, hides);
+}
+
+@fragment
+fn fs_water_depth(in: Water) -> @builtin(frag_depth) f32 {
+    return depth_at(in.far);
 }

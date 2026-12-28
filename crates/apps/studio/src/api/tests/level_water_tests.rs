@@ -128,3 +128,24 @@ fn water_has_the_light_and_the_mirror_of_the_level_s_own_sky() {
     let worn = app.pairing.environment.own.dressing().0.expect("water");
     assert!(worn.sky.is_some(), "the picture has the level under the sky it was given");
 }
+
+#[test]
+fn a_placed_rectangle_is_in_the_level_s_picture_until_it_is_taken_out() {
+    let t = Temp::new("level-water-placed");
+    let (mut api, mut app) = (Api::new(), app(&t));
+    let heights = |app: &App| -> Vec<f32> {
+        let worn = app.pairing.environment.own.dressing().0;
+        worn.map(|w| w.water.iter().map(|p| p.corners[0][2]).collect()).unwrap_or_default()
+    };
+    call(&mut api, &mut app, m::WATER_ADD, json!({"id": "pond", "rect": [0, 0, 8, 6], "height": 1.5}));
+    settle(&mut app);
+    // The browser's picture lays it itself.
+    let laid = |z: f32| if cfg!(feature = "native") { vec![z] } else { Vec::new() };
+    assert_eq!(heights(&app), laid(1.5));
+    call(&mut api, &mut app, m::WATER_SET, json!({"id": "pond", "height": 2.5}));
+    settle(&mut app);
+    assert_eq!(heights(&app), laid(2.5));
+    call(&mut api, &mut app, m::WATER_REMOVE, json!({"id": "pond"}));
+    settle(&mut app);
+    assert!(heights(&app).is_empty());
+}

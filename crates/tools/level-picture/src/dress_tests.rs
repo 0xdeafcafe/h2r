@@ -22,6 +22,8 @@ fn pool() -> Pool {
         clarity: 2.0,
         ripples: 0.5,
         shine: 0.02,
+        waves: [0.1, 3.0],
+        shore: [1.0, 0.25],
         corners: vec![[0.0, 0.0, 1.0, 2.0, 0.0], [1.0, 0.0, 1.0, 2.0, 0.5], [0.0, 1.0, 1.0, 2.0, 1.0]],
         triangles: vec![[0, 1, 2]],
     }
@@ -106,6 +108,8 @@ fn a_map_wears_its_sky_and_its_water() {
         clarity: 0.1,
         ripples: 0.0,
         shine: 0.0,
+        waves: [0.0; 2],
+        shore: [0.0; 2],
         corners: vec![
             [-far, -far, 0.0, 9.0, 0.0],
             [far, -far, 0.0, 9.0, 0.0],

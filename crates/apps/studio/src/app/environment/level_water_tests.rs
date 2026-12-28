@@ -42,7 +42,7 @@ fn the_picture_and_the_game_get_the_same_water() {
 #[test]
 fn a_drag_draws_fewer_triangles_and_many_bodies_share_them() {
     let count = |waters: &Waters, fine| -> usize {
-        draw(waters, Some(ground()), fine).expect("it draws").0.iter().map(|s| s.triangles.len()).sum()
+        draw(waters, Some(ground()), fine).expect("it draws").sheets.iter().map(|s| s.triangles.len()).sum()
     };
     let few = waters();
     assert!(count(&few, false) <= TRIANGLES_DRAGGED && count(&few, true) <= TRIANGLES);
@@ -63,7 +63,7 @@ fn a_level_with_no_height_sheet_has_pools_and_no_lakes_or_rivers() {
     assert_eq!((pool.z, pool.extent(&laid.ground).size), (Some(3.0), [6.0, 6.0]));
     assert!(pool.notes.is_empty());
     let drawn = draw(&waters(), None, true).expect("it draws");
-    assert!(drawn.0[0].corners.iter().all(|c| c[3] == 4.0), "as deep as it says");
+    assert!(drawn.sheets[0].corners.iter().all(|c| c[3] == 4.0), "as deep as it says");
 }
 
 #[test]
