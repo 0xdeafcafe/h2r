@@ -15,7 +15,9 @@ use crate::app::tag_doc::Access;
 use crate::app::{Action, App};
 #[cfg(feature = "native")]
 use crate::app::{Doc, audition::HeldRead};
-use crate::ui::kit::{tips, words};
+use crate::ui::kit::tips;
+#[cfg(feature = "native")]
+use crate::ui::kit::words;
 
 pub(crate) fn group(group: map::FourCC) -> bool {
     matches!(&group.0, b"snd!" | b"lsnd" | b"udlg")
@@ -273,29 +275,6 @@ pub fn shown_id(app: &App, key: &TagKey) -> Option<TagId> {
     let doc = app.shown_tags();
     let id = crate::app::tag_api::find_key(doc, key)?;
     doc.tag(id).filter(|t| !matches!(t.access, Access::None(_))).map(|t| t.id)
-}
-
-// The outer dispatchers still name these entries. Sound claims primary
-// before either dispatcher, including in the browser.
-#[cfg(feature = "native")]
-pub fn window(ui: &Ui, app: &mut App, st: &mut SoundUi, key: &TagKey) {
-    if let Some(id) = shown_id(app, key) {
-        page(ui, app, st, id);
-    }
-}
-
-pub(in crate::ui) fn page(ui: &Ui, app: &mut App, _: &mut SoundUi, id: TagId) {
-    match read(app, id) {
-        Read::Loading(step) => crate::ui::states::loading_step(ui, &step),
-        Read::Failed(why) => crate::ui::states::failed(ui, "Cannot read this sound", why),
-        Read::Ready(bank) => {
-            let Some(take) = bank.first() else { return words::wrapped(ui, "This sound contains no takes.") };
-            match bank.clip(take) {
-                Ok(c) => crate::ui::kit::waveform::Band::Editor.show(ui, &c.peaks(512), [ui.content_region_avail()[0], 96.0]),
-                Err(why) => crate::ui::states::failed(ui, "Cannot read this take", why),
-            }
-        }
-    }
 }
 
 /// The way to the Voice screen, with a line started beside sound `tag`.

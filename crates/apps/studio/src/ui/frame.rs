@@ -802,19 +802,6 @@ impl Studio {
                     super::bsp_summary::draw(ui, app, key, actions);
                 });
             }
-            (Address::Tag { key, .. }, "primary") if t == NodeType::SOUND => {
-                next(r);
-                match &key.group.0 {
-                    b"snd!" => super::sound::window(ui, app, &mut self.sound, key),
-                    b"lsnd" => super::music::window(ui, app, &mut self.music, key),
-                    // A dialogue tag is a list of its lines' sounds.
-                    _ => {
-                        pane(ui.window("Sound###sound"), WindowFlags::empty()).build(|| {
-                            feedback::empty_heading(ui, "A dialogue tag lists its lines' sounds: open one from Tag data", || {});
-                        });
-                    }
-                }
-            }
             (Address::Other { kind, .. }, _) if kind == "place" => self.place_window(ui, app, r),
             (Address::Other { kind, rest }, "primary")
                 if kind == "game" && crate::app::inspect::place_of(rest) != crate::app::inspect::Place::Other =>

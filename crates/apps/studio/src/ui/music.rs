@@ -713,14 +713,6 @@ impl View {
     }
 }
 
-// The shared frame still names this entry. Sound claims the primary lens
-// before it reaches the frame. There is no separate Music window.
-pub fn window(ui: &Ui, app: &mut App, st: &mut MusicUi, key: &tags::repo::TagKey) {
-    if let Some(id) = super::sound::shown_id(app, key) {
-        st.timeline(ui, app, id, &mut (0, 0), &Waves::new());
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;

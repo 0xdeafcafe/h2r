@@ -272,8 +272,6 @@ pub struct Studio {
     rebuild: rebuild::RebuildUi,
     /// The Open level picker's search and group.
     level_picker: chain_row::LevelPicker,
-    /// The Sound window over the Tags tool's selected `snd!`.
-    sound: sound::SoundUi,
     /// The face on the Lips screen.
     lips_face: screens::lips::Portrait,
     music: music::MusicUi,
@@ -456,7 +454,6 @@ impl Studio {
             map_list: map_list::MapListUi::default(),
             rebuild: Default::default(),
             level_picker: Default::default(),
-            sound: sound::SoundUi::default(),
             lips_face: screens::lips::Portrait::default(),
             music: music::MusicUi::default(),
             pose: pose::PoseUi::default(),

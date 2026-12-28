@@ -93,8 +93,6 @@ pub(crate) struct Studio {
     pub(crate) tags: tags::TagsUi,
     /// The character of the Clip page.
     pub(crate) pose: pose::PoseUi,
-    /// The take of a sound that is picked, and its wave.
-    pub(crate) sound: sound::SoundUi,
     /// The face of who says the line on the Lips screen.
     pub(crate) lips_face: screens::lips::Portrait,
     /// The names of the level, and what uses each.
@@ -120,7 +118,6 @@ impl Studio {
             chrome: Default::default(),
             tags: Default::default(),
             pose: Default::default(),
-            sound: Default::default(),
             lips_face: Default::default(),
             string_ids: Default::default(),
             dialogs: true,

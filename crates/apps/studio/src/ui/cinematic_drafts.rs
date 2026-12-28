@@ -10,7 +10,9 @@ use hs::cinematic::{Event, Track};
 
 use crate::app::cinematic_drafts::{self, Draft};
 use crate::app::cinematics::{timeline::timecode, words::call_words};
-use crate::app::{Action, App};
+use crate::app::App;
+#[cfg(test)]
+use crate::app::Action;
 use crate::ui::kit::button::{Button, Tone, Tool};
 use crate::ui::kit::feedback::Level;
 use crate::ui::kit::field::{Shown, TextField};
@@ -216,16 +218,6 @@ fn cues(ui: &Ui, app: &mut App, focused: bool) -> bool {
 /// The right dock when the tree lives in Cinematic.
 pub(super) fn pane(cx: &mut Cx<'_, '_>) {
     touch::scroll(cx.ui, "##cine-draft", cx.room, || inspector(cx.ui, cx.app));
-}
-
-/// Single-pane host. The same tree stays available above the inspector
-/// where the screen gives the draft only its right dock.
-pub(super) fn draw(ui: &Ui, app: &mut App, _actions: &mut Vec<Action>) {
-    let room = [ui.content_region_avail()[0], size::row() * 7.0];
-    touch::scroll(ui, "##cine-draft-list", room, || {
-        INDEX.with_borrow_mut(|index| index.rows(ui, app, "", true));
-    });
-    inspector(ui, app);
 }
 
 fn inspector(ui: &Ui, app: &mut App) {
