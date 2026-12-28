@@ -38,6 +38,8 @@ pub struct Options {
     /// `level`: an installed level's qualified name, e.g. `halo1/a10`.
     /// Omit to start at the menu.
     pub level: Option<String>,
+    /// `play` and its companions: the level Studio starts at once.
+    pub play: Option<Play>,
     /// `pace`: `on` (the default) holds logical time to wall time, so the
     /// page steps only when a step is due (`WebMachine::due`); `off` steps
     /// at every animation frame, as fast as the display runs, for a
@@ -49,6 +51,27 @@ pub struct Options {
     /// every access through `h2abi_v1_read`/`write`, for bisecting a
     /// divergence or comparing a profile.
     pub fast_memory: bool,
+}
+
+/// A level started at once with no menu and no loading screen (`crate::play`,
+/// docs/apps/web-runtime/web-runtime.md, "A level Studio hands over").
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Play {
+    /// `play`: the map file's stem (`lockout`, `03a_oldmombasa`). The map is
+    /// the disc's, or the file `h2rt_play_map` named.
+    pub stem: String,
+    /// `variant`: a stock game type's name (slayer, king, ctf); Slayer when
+    /// left out.
+    pub variant: Option<String>,
+    /// `time_limit`: the round's time limit in seconds, 0 for none.
+    pub time_limit: Option<u32>,
+    /// `score`: the score to win, 0 for none.
+    pub score: Option<u32>,
+    /// `difficulty`: a campaign level's (easy, normal, heroic, legendary).
+    pub difficulty: Option<String>,
+    /// `hold`: `1` leaves the simulation at rest once the level is loaded:
+    /// it draws and nothing moves until `sim.mount`.
+    pub hold: bool,
 }
 
 /// The game's Live, from the page (docs/apps/h2-web/web-play.md, "Xbox Live").
@@ -94,6 +117,7 @@ impl Default for Options {
             live: None,
             agent: false,
             level: None,
+            play: None,
             pace: true,
             fast_memory: true,
         }
@@ -117,12 +141,17 @@ fn number(key: &str, value: &str) -> Result<u64, String> {
         .map_err(|_| format!("option {key}: {value:?} is not a whole number"))
 }
 
+fn small(key: &str, value: &str) -> Result<u32, String> {
+    u32::try_from(number(key, value)?).map_err(|_| format!("option {key}: {value:?} is too large"))
+}
+
 impl Options {
     /// `key=value` pairs separated by `&`, `;` or whitespace. An unknown
     /// key or a value out of range is an error, not ignored.
     pub fn parse(text: &str) -> Result<Self, String> {
         let mut o = Self::default();
         let (mut server, mut accounts, mut seed) = (None, Vec::new(), None);
+        let (mut play, mut stem) = (Play::default(), None);
         for pair in text.split(['&', ';', ' ', '\t', '\n', '\r']).filter(|p| !p.is_empty()) {
             let (key, value) = pair
                 .split_once('=')
@@ -164,6 +193,23 @@ impl Options {
                     }
                     o.level = Some(value.to_owned());
                 }
+                "play" => {
+                    if value.is_empty() || value.contains(['/', '\\', ':', '.']) {
+                        return Err(format!("option play: {value:?} is not a map file's name without its folder or ending"));
+                    }
+                    stem = Some(value.to_owned());
+                }
+                "variant" => play.variant = Some(value.to_owned()),
+                "difficulty" => play.difficulty = Some(value.to_owned()),
+                "time_limit" => play.time_limit = Some(small(key, value)?),
+                "score" => play.score = Some(small(key, value)?),
+                "hold" => {
+                    play.hold = match value {
+                        "1" => true,
+                        "0" => false,
+                        _ => return Err(format!("option hold: {value:?} is not 0 or 1")),
+                    };
+                }
                 "agent" => {
                     o.agent = match value {
                         "1" => true,
@@ -198,6 +244,14 @@ impl Options {
                 }
                 _ => return Err(format!("unknown option {key:?}")),
             }
+        }
+        o.play = match stem {
+            Some(stem) => Some(Play { stem, ..play }),
+            None if play != Play::default() => return Err("options variant, difficulty, time_limit, score and hold: need play".into()),
+            None => None,
+        };
+        if o.play.is_some() && o.level.is_some() {
+            return Err("options play and level: one level at a time".into());
         }
         o.live = match (server, seed) {
             (Some(server), Some(seed)) => Some(Live { server, accounts, seed }),
@@ -239,6 +293,18 @@ mod tests {
         assert!(!Options::parse("fastmem=off").unwrap().fast_memory);
         assert!(Options::parse("fastmem=on").unwrap().fast_memory);
         for bad in ["slices=0", "frame_hz=0", "utility_partition=2", "speed=11", "slices", "transfers=-1", "transfer_yields=x", "agent=yes", "pace=1", "fastmem=0"] {
+            assert!(Options::parse(bad).is_err(), "{bad}");
+        }
+    }
+
+    /// A level to start at once carries its game type; the companions mean
+    /// nothing alone, and a path is not a level's name.
+    #[test]
+    fn options_carry_the_level_studio_plays() {
+        let play = Options::parse("play=lockout variant=king score=5 time_limit=600 hold=1").unwrap().play.unwrap();
+        assert_eq!((play.stem.as_str(), play.variant.as_deref(), play.score, play.time_limit, play.hold), ("lockout", Some("king"), Some(5), Some(600), true));
+        assert_eq!(Options::parse("play=lockout").unwrap().play.unwrap(), Play { stem: "lockout".into(), ..Play::default() });
+        for bad in ["play=", "play=maps/lockout", "play=lockout.map", "variant=king", "hold=1", "play=a hold=2", "play=a score=x", "play=a level=halo1/a10"] {
             assert!(Options::parse(bad).is_err(), "{bad}");
         }
     }

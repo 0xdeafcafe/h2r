@@ -51,6 +51,28 @@ const METHODS: &[&str] = &[
     "profile.gpu",
     "render.stats",
     "render.first_person",
+    "render.view",
+    "render.view.live",
+    "render.view.current",
+    "render.spawn_view",
+    "render.flycam",
+    "render.sun",
+    "render.environment",
+    "world.placement.edit",
+    "world.placement.fill",
+    "world.object.set",
+    "world.object.animate",
+    "world.object.delete",
+    "world.object.respawn",
+    "map.reload",
+    "edit.map",
+    "edit.tags",
+    "edit.get",
+    "edit.set",
+    "edit.read",
+    "edit.batch",
+    "edit.changes",
+    "edit.revert",
 ];
 
 /// Method groups the browser answers, by prefix: reads of the game at a
@@ -66,7 +88,7 @@ fn why(method: &str) -> String {
     let what = if matches!(method, "session.pause" | "session.step") {
         "the page's step loop can't hold the game inside a tick; read at ticks with session.wait"
     } else if method.starts_with("render.") || method.starts_with("frame.") {
-        "the page has no files or GPU readbacks for this method (use render.stats or render.first_person)"
+        "the page has no files or GPU readbacks for this method (use render.stats, render.first_person or render.view)"
     } else if method.starts_with("state.") {
         "machine snapshots are boot's"
     } else if method.starts_with("trace.")
@@ -132,6 +154,13 @@ mod tests {
             "profile.gpu",
             "render.stats",
             "render.first_person",
+            "render.view",
+            "render.view.live",
+            "render.flycam",
+            "sim.mount",
+            "sim.state.set",
+            "world.object.delete",
+            "world.placement.edit",
         ] {
             assert_eq!(browser_gate(m), Ok(()), "{m}");
         }
@@ -147,7 +176,7 @@ mod tests {
             ("input.record", "files"),
             ("profile.sample.start", "files"),
             ("host.metrics", "native host"),
-            ("edit.set", "\"The browser game\""),
+            ("edit.overlay", "\"The browser game\""),
         ] {
             let why = browser_gate(m).unwrap_err();
             assert!(why.starts_with(&format!("{m} is not available in the browser game: ")), "{why}");

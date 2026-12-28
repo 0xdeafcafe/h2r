@@ -238,10 +238,32 @@ impl WebMachine {
             },
         )
         .map_err(|e| format!("kernel: {e:?}"))?;
+        // The level the page plays at once, read from the disc as it is: the
+        // packages change nothing its start needs.
+        #[cfg(feature = "services")]
+        let (level, played) = {
+            let given = crate::play::take();
+            let level = match &options.play {
+                Some(wanted) => {
+                    let file = given.clone().or_else(|| crate::play::on_disc(&mut disc, &wanted.stem))
+                        .ok_or_else(|| format!("play {}: the disc has no level by that name", wanted.stem))?;
+                    let listed = crate::play::on_disc(&mut disc, "mainmenu");
+                    Some(crate::play::request(&file, listed.as_ref(), wanted)?)
+                }
+                None => None,
+            };
+            (level, options.play.as_ref().map(|p| p.stem.as_str()).zip(given))
+        };
         // The content set's rewrite: its per-map items, and its kits on the
         // page's inputs (`services::content_disc`).
         #[cfg(feature = "services")]
         let disc = crate::services::content_disc(disc, packages, menu.as_ref());
+        // A level Studio hands over stands in for the disc's, above the
+        // packages: the page built it with everything that is in it.
+        #[cfg(feature = "services")]
+        let played_size = played.as_ref().map_or(0, |(_, file)| file.len());
+        #[cfg(feature = "services")]
+        let disc = crate::play::PlayDisc::new(disc, played);
         kernel
             .set_vfs({
                 #[cfg(feature = "services")]
@@ -264,7 +286,7 @@ impl WebMachine {
         web.extras = extras;
         web.halo2_disc = Some(halo2_reader);
         #[cfg(feature = "services")]
-        crate::services::attach(&web, &xbe_bytes, options, menu)?;
+        crate::services::attach(&web, &xbe_bytes, options, menu, level, played_size)?;
         #[cfg(not(feature = "services"))]
         crate::services::attach(&web, &xbe_bytes, options.live.as_ref())?;
         #[cfg(feature = "services")]

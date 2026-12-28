@@ -224,11 +224,26 @@ mod enabled {
         xbe: &[u8],
         options: &crate::options::Options,
         menu: Option<crate::levels::Menu>,
+        play: Option<game::level_boot::Request>,
+        played_size: u64,
     ) -> Result<(), String> {
         let live = options.live.as_ref();
-        let level = options.level.as_deref()
-            .map(|name| menu.as_ref().ok_or_else(|| format!("level {name:?}: no installed levels"))?.request(name))
-            .transpose()?;
+        let level = match play {
+            Some(play) => Some(play),
+            None => options.level.as_deref()
+                .map(|name| menu.as_ref().ok_or_else(|| format!("level {name:?}: no installed levels"))?.request(name))
+                .transpose()?,
+        };
+        // Studio holds this game: its level starts with no loading screen,
+        // and at rest when it asks (`level_boot::set_editor`).
+        if let Some(play) = &options.play {
+            game::level_boot::set_editor(play.hold);
+            if play.hold {
+                game::level_boot::set_holder(Arc::new(|| {
+                    game::sim_mount::set_mounted(false);
+                }));
+            }
+        }
         let runtime = Arc::clone(web.runtime());
         let kernel = Arc::clone(web.kernel());
         // The network every Live client sends through: the worker's
@@ -265,7 +280,7 @@ mod enabled {
         let view = None;
         let live = live.map(|l| install_live(&runtime, &kernel, l)).transpose()?.flatten();
         let agent = AGENT_WANTED.with(std::cell::Cell::get);
-        let (plan, game) = install_plan(web, &xapi, settings, presents, view, live.clone(), agent, menu, level)?;
+        let (plan, game) = install_plan(web, &xapi, settings, presents, view, live.clone(), agent, menu, level, played_size)?;
         let agent = game.late.agent.as_ref().map(|glue| agent::relay::Relay::new(glue.agent.clone()));
         // The localized-string lookup's providers and the variant list's
         // additions, as boot installs them after its plan: our strings
@@ -679,6 +694,10 @@ mod enabled {
             Some(Box::new(pads.clone())),
             convert,
         )));
+        // `render.flycam`: while the free camera is on, the pads fly it and
+        // the game sees neutral ones, as boot's do.
+        #[cfg(feature = "draw")]
+        input.add_gate(Box::new(game::agent_flycam::gate()));
         let mut config = xapi::Config::for_gamepad(xapi::register::addr::XDEVICE_TYPE_GAMEPAD);
         config.devices.voice = Some(xapi::VoiceTypes::RETAIL);
         let x = xapi::Xapi::new(config, input, xapi::VfsStorage::new(vfs)).map_err(|e| format!("xapi: {e}"))?;
@@ -757,6 +776,7 @@ mod enabled {
         agent: bool,
         menu: Option<crate::levels::Menu>,
         level: Option<game::level_boot::Request>,
+        played_size: u64,
     ) -> Result<(hooks::Installed, game::plan::Game), String> {
         let rt = web.runtime();
         let k = web.kernel();
@@ -764,6 +784,14 @@ mod enabled {
         if let Some(menu) = &menu {
             let extra = menu.configure_cache(&mut features, rt)?;
             web.grow_caches(extra);
+        } else if played_size > 0 {
+            // A level the page built may be larger than the disc's own: its
+            // cache slot is sized as an installed level's is.
+            let mut cfg = vfs::Config::new(std::path::Path::new(""), mappack_layout::HALO2_TITLE);
+            let large = played_size > u64::from(game::campaign_cache::NATIVE_MULTIPLAYER_FILE_LIMIT);
+            game::campaign_cache::configure(&mut features, rt, &mut cfg, &[], large, None, false)
+                .map_err(|e| format!("map cache: {e:#}"))?;
+            web.grow_caches(cfg.extra_cache_bytes);
         }
         let nowhere = std::path::Path::new("");
         let served = menu.as_ref().map(|m| m.data.as_path()).unwrap_or(nowhere);
@@ -809,7 +837,7 @@ mod enabled {
         })?;
         let installed = plan.install(rt).map_err(|e| format!("installing the feature plan: {e}"))?;
         if let Some(glue) = &game.late.agent {
-            agent::configure(glue, &game, &plan, &installed, &rt);
+            agent::configure(glue, &game, &plan, &installed, rt, k.vfs());
         }
         Ok((installed, game))
     }
@@ -833,6 +861,7 @@ mod enabled {
             plan: &hooks::Plan,
             installed: &hooks::Installed,
             rt: &Arc<runtime::Runtime>,
+            vfs: Option<Arc<std::sync::Mutex<vfs::Vfs>>>,
         ) {
             glue.set_plan(plan, installed);
             game::agent_methods::add_runtime_methods(&glue.agent, rt);
@@ -842,6 +871,28 @@ mod enabled {
             if installed.off_reason("agent").is_some() {
                 glue.agent.set_no_tick_hook();
             }
+            // `edit.*`, `render.sun`, `render.environment` and tag names for
+            // `sim.give`, `sim.spawn` and `world.*`, as boot adds them. Maps
+            // are read as the VFS serves them: no host files here.
+            let sources = || {
+                vfs.clone().map(|vfs| -> game::hot_glue::MapSourceLocator {
+                    Box::new(move |guest| {
+                        let mut v = vfs.lock().unwrap_or_else(|e| e.into_inner());
+                        game::map_override::active_map_bytes(&mut v, guest)
+                    })
+                })
+            };
+            let arena = game::hot_glue::install(&glue.agent, rt, None, sources(), vfs.clone(), false, false);
+            if let Some(sim) = &glue.sim {
+                sim.set_tags(Box::new(game::hot_glue::map_tags(rt, sources())));
+                if let Some(calls) = sim.calls() {
+                    ::agent::sim::calls::lock(&calls).set_arena(arena);
+                    game::hot_glue::install_collision_activation(&glue.agent, calls);
+                }
+            }
+            glue.agent.set_tag_names(Box::new(game::hot_glue::map_tags(rt, sources())));
+            // `sim.mount`: the simulation at rest or running, Studio's Pause.
+            game::sim_mount::install_method(&glue.agent);
             glue.agent.set_gate(crate::agent::browser_gate);
         }
 
