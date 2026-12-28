@@ -25,6 +25,7 @@ pub(super) struct LevelChecks {
     picked: BTreeSet<String>,
     search: String,
     filter: levels::Filter,
+    difficulty: Option<usize>,
     pictures: MapListUi,
     art: BTreeMap<String, Option<Arc<Picture>>>,
     evidence: detail::Evidence,

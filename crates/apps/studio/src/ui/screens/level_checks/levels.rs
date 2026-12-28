@@ -12,6 +12,12 @@ use crate::App;
 
 use super::{Ask, LevelChecks, first_fault, game_name};
 
+const DIFFICULTIES: [(&str, &str, &str); 4] = [
+    ("Easy", "easy", "Runs the selected campaign levels on Easy"),
+    ("Normal", "normal", "Runs the selected campaign levels on Normal"),
+    ("Heroic", "heroic", "Runs the selected campaign levels on Heroic"),
+    ("Legendary", "legendary", "Runs the selected campaign levels on Legendary"),
+];
 const MULTIPLAYER: [&str; 6] = ["Opens", "Spawns", "Walking", "Weapons", "Vehicles", "Game types"];
 const CAMPAIGN: [&str; 5] = ["Starts", "Encounters", "Doors", "Saves", "To the end"];
 const MP_GROUPS: [Group; 6] = [Group::Opens, Group::Spawns, Group::Walk, Group::Weapons, Group::Vehicles, Group::Matches];
@@ -150,8 +156,17 @@ impl LevelChecks {
                         self.filter = [Filter::All, Filter::Failed, Filter::Changed][n];
                     }
                     bar::gap(ui);
-                    field::search(ui, "checks-search", Tip::new("Search levels", "Finds a level by name or file stem"),
-                        "Search levels", &mut self.search, report::SEARCH);
+                    if kind == Kind::Campaign {
+                        bar::said(ui, "Played as");
+                        bar::next(ui);
+                        let modes = DIFFICULTIES.map(|(name, _, tip)| (name, tip));
+                        if let Some(mode) = tabs::switch(ui, "checks-difficulty", &modes, self.difficulty.unwrap_or(1)) {
+                            self.difficulty = Some(mode);
+                        }
+                    } else {
+                            field::search(ui, "checks-search", Tip::new("Search levels", "Finds a level by name or file stem"),
+                            "Search levels", &mut self.search, report::SEARCH);
+                    }
                 }
                 bar::End::Right => {
                     if failed_button.show(ui) {
@@ -230,6 +245,11 @@ impl LevelChecks {
             report::line(ui, bar.rest(), t::LABEL, note);
             report::line(ui, right, t::LABEL, &counts);
         });
+        if let Some(Ask::Run(spec)) = &mut ask {
+            if kind == Kind::Campaign {
+                spec.difficulty = Some(DIFFICULTIES[self.difficulty.unwrap_or(1)].1.into());
+            }
+        }
         ask
     }
 
@@ -394,7 +414,10 @@ fn summary(report: Option<&LevelReport>) -> String {
             return format!("{word}    {}", check.message);
         }
     }
-    failed.map_or_else(String::new, |c| format!("Still    {}", c.message))
+    failed.map_or_else(String::new, |c| {
+        let word = if c.previous == Some(Status::Failed) { "Still" } else { "Fault" };
+        format!("{word}    {}", c.message)
+    })
 }
 
 fn mark<'a>(ui: &Ui, height: f32, checks: impl Iterator<Item = &'a CheckResult>, old: bool) {

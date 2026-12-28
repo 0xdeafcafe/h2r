@@ -77,7 +77,7 @@ impl App {
             let report = selected.as_ref()?;
             let matches = |row: &&play_check::CheckResult| match view {
                 View::Physics => row.requested_physics == Some(Game::Halo1) && !row.numbers.is_empty(),
-                View::Campaign => row.id.starts_with("campaign.trigger."),
+                View::Campaign => row.is_campaign_place(),
                 View::Fault => row.status == Status::Failed,
                 View::Levels => false,
             };
@@ -106,7 +106,7 @@ impl App {
 /// only one observed point. This does not imply the player took a straight
 /// line between them.
 pub(super) fn route_camera(points: &[[f32; 3]]) -> Option<scenario_edit::geometry::Camera> {
-    use scenario_edit::geometry::{Camera, Ortho};
+    use scenario_edit::geometry::Camera;
     let mut lo = *points.first()?;
     let mut hi = lo;
     for point in points.iter().skip(1) {
@@ -122,7 +122,7 @@ pub(super) fn route_camera(points: &[[f32; 3]]) -> Option<scenario_edit::geometr
         yaw: std::f32::consts::FRAC_PI_2,
         pitch: 1.56,
         distance: span + hi[2] - lo[2],
-        ortho: Some(Ortho { span, near: 0.05, far: span * 3.0 + hi[2] - lo[2] }),
+        fov_y: crate::camera::vertical_of(crate::camera::DEFAULT_FOV),
         ..Camera::default()
     })
 }

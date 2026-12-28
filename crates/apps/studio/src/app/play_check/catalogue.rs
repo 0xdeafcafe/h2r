@@ -36,9 +36,9 @@ impl PlayCheck {
     }
 
     pub(crate) fn last_for(&self, entry: &Entry) -> Option<&LevelReport> {
-        self.report().and_then(|report| {
+        self.catalogue.saved.get(&entry.level.load_name).or_else(|| self.report().and_then(|report| {
             report.levels.iter().find(|row| row.level.load_name == entry.level.load_name && !row.checks.is_empty())
-        }).or_else(|| self.catalogue.saved.get(&entry.level.load_name))
+        }))
     }
 }
 

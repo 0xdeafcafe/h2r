@@ -1,5 +1,5 @@
 use dear_imgui_rs::Ui;
-use play_check::{CheckResult, Game, Group, LevelReport, Picture, Status};
+use play_check::{CheckResult, Game, Group, LevelReport, Status};
 
 use crate::ui::kit::{bar, card::Shown, feedback, report, row, touch, words};
 use crate::ui::kit::button::{Button, Tone};
@@ -129,21 +129,18 @@ impl LevelChecks {
         ask
     }
 
-    pub(super) fn frame_picture(&mut self, cx: &mut Cx<'_, '_>, frame: &Picture) -> Option<Shown> {
-        let key = format!("check-evidence/{}/{}", cx.app.play_check.out().display(), frame.path);
+    pub(super) fn frame_picture(&mut self, cx: &mut Cx<'_, '_>, frame: &str) -> Option<Shown> {
+        let key = format!("check-evidence/{}/{}", cx.app.play_check.out().display(), frame);
         let picture = self.art.entry(key.clone()).or_insert_with(|| cx.app.play_check.saved_picture(frame)).as_ref()?;
         self.pictures.picture(cx.gpu, &key, picture).map(|id| (id, [picture.width, picture.height]))
     }
 
-    pub(super) fn frames(&mut self, cx: &mut Cx<'_, '_>, area: Area, frames: &[Picture]) {
+    pub(super) fn frames(&mut self, cx: &mut Cx<'_, '_>, area: Area, frames: &[String]) {
         area.scroll_across(cx.ui, "##check-frames", || {
             for (n, frame) in frames.iter().enumerate() {
                 if n != 0 { bar::next(cx.ui); }
-                let title = if !frame.caption.is_empty() {
-                    frame.caption.clone()
-                } else {
-                    frame.tick.map_or_else(|| format!("Picture {}", n + 1), |tick| format!("Tick {tick}"))
-                };
+                let title = std::path::Path::new(frame).file_stem().and_then(|stem| stem.to_str())
+                    .map_or_else(|| format!("Picture {}", n + 1), |stem| stem.replace(['-', '_'], " "));
                 let pic = self.frame_picture(cx, frame);
                 if report::frame(cx.ui, &format!("checks-frame-{n}"), &title, pic, self.evidence.shown() == Some(n)) {
                     self.evidence.pick(n);
@@ -252,6 +249,7 @@ pub(super) fn retry(pressed: usize, result: &LevelReport, row: Option<&CheckResu
         game: Some(level.game.name().into()),
         level: Some(level.name.clone()),
         only: group.map(|g| g.name().into()),
+        difficulty: result.checks.iter().find(|r| r.id == "campaign.difficulty").map(|r| r.message.clone()),
         ..Default::default()
     }))
 }

@@ -20,8 +20,8 @@ impl LevelChecks {
         };
         let level = &result.level;
         let checks = &result.checks;
-        let triggers = checks.iter().filter(|row| row.id.starts_with("campaign.trigger.")).collect::<Vec<_>>();
-        let cutscenes = checks.iter().filter(|row| is_cutscene(row)).collect::<Vec<_>>();
+        let triggers = checks.iter().filter(|row| row.is_campaign_place()).collect::<Vec<_>>();
+        let cutscenes = checks.iter().filter(|row| row.is_cutscene()).collect::<Vec<_>>();
         let chosen = cx.app.play_check.page.check.as_deref().and_then(|id| checks.iter().find(|row| row.id == id))
             .or_else(|| triggers.iter().copied().find(|row| row.status == Status::Failed))
             .or_else(|| triggers.first().copied());
@@ -29,20 +29,21 @@ impl LevelChecks {
         let fault = triggers.iter().copied().find(|row| row.status == Status::Failed)
             .or_else(|| checks.iter().find(|r| r.group == Group::Campaign && r.status == Status::Failed));
         let end = check(&result, "campaign.end");
-        let reached = route.and_then(|r| r.numbers.get("reached")).copied();
-        let total = route.and_then(|r| r.numbers.get("triggers")).copied();
+        let reached = number(end, "triggers_reached").or_else(|| number(route, "reached"));
+        let total = number(end, "triggers").or_else(|| number(route, "triggers"));
         let run = reached.zip(total).map(|(reached, total)| format!("{reached:.0} of {total:.0}"));
         let title = match (fault, end) {
-            (Some(fault), _) if fault.id.starts_with("campaign.trigger.") => {
+            (Some(fault), _) if fault.is_campaign_place() && !fault.id.starts_with("campaign.crash.") => {
                 let name = trigger_name(fault);
                 let progress = run.as_ref().map_or_else(String::new, |run| format!(", {run}"));
                 format!("The level gets stuck at {name}{progress}")
             }
-            (Some(_), _) => "The level check stopped".into(),
+            (Some(fault), _) if fault.id.starts_with("campaign.crash.") => "The game stopped during the level".into(),
+            (Some(_), _) => "The level check found a fault".into(),
             (None, Some(end)) if end.status == Status::Passed => "The level can be played to the end".into(),
             _ => run.as_ref().map_or_else(|| "The way through is not checked yet".into(), |run| format!("Reached {run} triggers")),
         };
-        let note = chosen.or(route).or(fault).map_or("The report has no observation for this place.", |row| row.message.as_str());
+        let note = chosen.or(route).or(end).or(fault).map_or("The report has no observation for this place.", |row| row.message.as_str());
         let severity = if fault.is_some() {
             feedback::Level::Error
         } else if end.is_some_and(|r| r.status == Status::Passed) {
@@ -82,9 +83,13 @@ impl LevelChecks {
                 });
             }
             col.put(|_| row::group_height(ui, "Crashes", report::GROUP));
-            let mut crashes = checks.iter().filter(|row| row.group == Group::Faults).peekable();
+            let mut crashes = checks.iter().filter(|row| row.id.starts_with("campaign.crash.")
+                || row.group == Group::Faults && row.status == Status::Failed).peekable();
             if crashes.peek().is_none() {
-                col.put(|_| words::muted(ui, "Not checked yet"));
+                col.put(|_| {
+                    let count = number(end, "crashes").map_or_else(|| "Not checked yet".into(), |count| format!("{count:.0} observed"));
+                    words::muted(ui, count);
+                });
             }
             for row in crashes {
                 col.put(|_| {
@@ -100,6 +105,13 @@ impl LevelChecks {
                     words::muted(ui, format!("Difficulty   {difficulty}"));
                 });
             });
+            for (key, name) in [("saves", "Saves observed"), ("played_ticks", "Ticks played")] {
+                if let Some(value) = number(end, key) {
+                    col.inset(Pad::sides(space::EDGE, 0.0), |col| {
+                        col.put(|_| words::muted(ui, format!("{name}   {value:.0}")));
+                    });
+                }
+            }
             col.put(|_| row::group_height(ui, "Cutscenes", report::GROUP));
             if cutscenes.is_empty() {
                 col.put(|_| words::muted(ui, "Not checked yet"));
@@ -163,15 +175,20 @@ impl LevelChecks {
         if frames.is_empty() && let Some(row) = chosen {
             let card = picture.inset(Stick::BottomLeft, [report::NOTE, report::EVIDENCE], Pad::all(space::EDGE));
             card.paint(t::PANE).pad(Pad::all(space::EDGE)).scroll(ui, "##check-campaign-evidence", |col| {
-                col.put(|_| row::group_height(ui, if is_cutscene(row) { "Cutscene" } else { "What it was waiting for" }, report::GROUP));
+                col.put(|_| row::group_height(ui, if row.is_cutscene() { "Cutscene" } else { "What it was waiting for" }, report::GROUP));
                 col.put(|w| words::paragraph(ui, &row.message, t::TEXT, w));
+                if row.id.starts_with("campaign.crash.") {
+                    for line in &row.log {
+                        col.put(|w| words::paragraph(ui, line, t::LABEL, w));
+                    }
+                }
                 if let Some(expected) = &row.expected {
                     col.put(|w| words::paragraph(ui, &format!("Needed   {expected}"), t::LABEL, w));
                 }
                 if let Some(tick) = row.tick {
                     col.put(|_| words::muted(ui, format!("Tick {tick}")));
                 }
-                if is_cutscene(row) {
+                if row.is_cutscene() {
                     col.put(|_| words::muted(ui, "No pictures were recorded for this cutscene."));
                 }
             });
@@ -189,13 +206,17 @@ fn trigger_name(row: &CheckResult) -> String {
     let tagged = row.message.strip_prefix("Reached ").or_else(|| row.message.strip_prefix("Stopped at "))
         .and_then(|message| message.split_once(", used by ").map(|(trigger, _)| trigger));
     tagged.map_or_else(|| {
-        let n = row.id.trim_start_matches("campaign.trigger.");
-        format!("Trigger {n}")
+        let name = row.id.splitn(3, '.').nth(2).unwrap_or(&row.id);
+        if row.id.starts_with("campaign.trigger.") {
+            format!("Trigger {name}")
+        } else {
+            name.replace('_', " ")
+        }
     }, str::to_owned)
 }
 
-fn is_cutscene(row: &CheckResult) -> bool {
-    row.group == Group::Campaign && (row.id.starts_with("campaign.cutscene.") || row.id.starts_with("campaign.cinematic."))
+fn number(check: Option<&CheckResult>, key: &str) -> Option<f64> {
+    check?.numbers.get(key).copied()
 }
 
 fn cutscene_name(row: &CheckResult) -> String {

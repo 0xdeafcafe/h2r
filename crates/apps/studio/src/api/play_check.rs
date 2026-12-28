@@ -24,7 +24,7 @@ impl Provider for PlayCheckApi {
     fn methods(&self) -> Vec<MethodDef> {
         vec![
             def(START, "Start a headless play check of installed Halo 1, Halo 2 and Halo 3 levels. The state method gives each verdict as it arrives.",
-                r#"{"game?":"halo1|halo2|halo3","level?":"string","levels?":["qualified level"],"only?":"opens|faults|spawns|walk|vehicles|weapons|grenades|devices|powerups|matches|campaign|performance","physics?":"halo1|halo2|halo3","out?":"directory","image?":"directory with the prebuilt game"}"#,
+                r#"{"game?":"halo1|halo2|halo3","level?":"string","levels?":["qualified level"],"only?":"opens|faults|spawns|walk|vehicles|weapons|grenades|devices|powerups|matches|campaign|performance","physics?":"halo1|halo2|halo3","difficulty?":"easy|normal|heroic|legendary","out?":"directory","image?":"directory with the prebuilt game"}"#,
                 STATE_RESULT, r#"{"game":"halo1","level":"bloodgulch","only":"vehicles"}"#),
             def(STATE, "Read the current run, or include one level's latest saved result by naming its game and level.",
                 r#"{"game?":"halo1|halo2|halo3","level?":"string"}"#,
@@ -87,6 +87,8 @@ fn start(app: &mut App, p: &P<'_>) -> Reply {
         levels,
         only: only.map(str::to_owned),
         physics: p.opt_str("physics")?.map(game).transpose()?.map(|game| game.name().to_owned()),
+        difficulty: p.opt_str("difficulty")?.map(boot::level_boot::Difficulty::parse).transpose()
+            .map_err(|why| err(code::INVALID_PARAMS, why.to_string()))?.map(|difficulty| difficulty.to_string()),
         out: p.opt_str("out")?.map(PathBuf::from),
         image: p.opt_str("image")?.map(PathBuf::from),
     };

@@ -32,6 +32,7 @@ pub(crate) struct Spec {
     pub levels: Vec<String>,
     pub only: Option<String>,
     pub physics: Option<String>,
+    pub difficulty: Option<String>,
     pub out: Option<PathBuf>,
     pub image: Option<PathBuf>,
 }
@@ -91,8 +92,8 @@ impl PlayCheck {
         &self.out
     }
 
-    pub(crate) fn saved_picture(&self, image: &play_check::Picture) -> Option<std::sync::Arc<crate::app::map_pack::Picture>> {
-        let relative = content::manifest::relative(&image.path).ok()?;
+    pub(crate) fn saved_picture(&self, path: &str) -> Option<std::sync::Arc<crate::app::map_pack::Picture>> {
+        let relative = content::manifest::relative(path).ok()?;
         let root = self.out.canonicalize().ok()?;
         let file = root.join(relative).canonicalize().ok()?;
         file.starts_with(&root).then(|| super::map_cards::file_picture(&file)).flatten()
@@ -216,22 +217,21 @@ impl PlayCheck {
     }
 
     pub(crate) fn level(&self, game: Game, name: &str) -> Result<LevelReport, String> {
-        if let Some(level) = self.report.as_ref().and_then(|report| {
-            report.levels.iter().find(|row| row.level.game == game && row.level.name.eq_ignore_ascii_case(name))
-        }) {
-            return Ok(level.clone());
-        }
         if name.is_empty() || matches!(name, "." | "..")
             || name.contains(['/', '\\', ':']) || name.chars().any(char::is_control)
         {
             return Err("Give a level name without a path.".into());
         }
         let path = self.out.join("levels").join(game.name()).join(format!("{}.json", name.to_ascii_lowercase()));
-        let bytes = fs::read(&path).map_err(|why| match why.kind() {
-            std::io::ErrorKind::NotFound => format!("{name} has no saved play-check result."),
-            _ => format!("Could not read the result for {name}. {why}."),
-        })?;
-        serde_json::from_slice(&bytes).map_err(|why| format!("Could not read the result for {name}. {why}."))
+        match fs::read(&path) {
+            Ok(bytes) => serde_json::from_slice(&bytes).map_err(|why| format!("Could not read the result for {name}. {why}.")),
+            Err(why) if why.kind() == std::io::ErrorKind::NotFound => {
+                self.report.as_ref().and_then(|report| {
+                    report.levels.iter().find(|row| row.level.game == game && row.level.name.eq_ignore_ascii_case(name))
+                }).cloned().ok_or_else(|| format!("{name} has no saved play-check result."))
+            }
+            Err(why) => Err(format!("Could not read the result for {name}. {why}.")),
+        }
     }
 
     pub(crate) fn json(&self) -> Value {
@@ -297,6 +297,7 @@ impl App {
         for (flag, value) in [
             ("--game", spec.game), ("--level", spec.level),
             ("--only", spec.only), ("--physics", spec.physics),
+            ("--difficulty", spec.difficulty),
         ] {
             if let Some(value) = value {
                 command.arg(flag).arg(value);
@@ -430,7 +431,7 @@ impl App {
             preview,
             position: at,
             overview: if preview && id.is_none() && self.play_check.page.view == View::Campaign {
-                level.checks.iter().filter(|row| row.id.starts_with("campaign.trigger."))
+                level.checks.iter().filter(|row| row.is_campaign_place())
                     .filter_map(|row| row.position.map(|p| p.map(|x| x as f32)))
                     .filter(|p| p.iter().all(|x| x.is_finite())).collect()
             } else {

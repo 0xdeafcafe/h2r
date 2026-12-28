@@ -119,20 +119,13 @@ pub enum Status {
     NotRun,
 }
 
-/// A frame captured by the game. The path is relative to the report directory.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Picture {
-    pub path: String,
-    pub tick: Option<u64>,
-    #[serde(default)]
-    pub caption: String,
-}
-
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct CheckResult {
     pub id: String,
     pub group: Group,
     pub status: Status,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub previous: Option<Status>,
     pub message: String,
     pub position: Option<[f64; 3]>,
     pub thing: Option<String>,
@@ -143,8 +136,9 @@ pub struct CheckResult {
     pub log: Vec<String>,
     #[serde(default)]
     pub picture: bool,
+    /// Pictures kept with the report, by their path in its folder.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub pictures: Vec<Picture>,
+    pub pictures: Vec<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub expected: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -168,6 +162,7 @@ impl CheckResult {
             id: id.into(),
             group,
             status,
+            previous: None,
             message: message.into(),
             position: None,
             thing: None,
@@ -182,6 +177,17 @@ impl CheckResult {
             moved_tick: None,
             numbers: BTreeMap::new(),
         }
+    }
+
+    /// A saved route point or stopping place that can be shown on the level.
+    pub fn is_campaign_place(&self) -> bool {
+        self.group == Group::Campaign && ["campaign.trigger.", "campaign.stuck.", "campaign.crash."]
+            .iter().any(|prefix| self.id.starts_with(prefix))
+    }
+
+    pub fn is_cutscene(&self) -> bool {
+        self.group == Group::Campaign && ["campaign.scene.", "campaign.cutscene.", "campaign.cinematic."]
+            .iter().any(|prefix| self.id.starts_with(prefix))
     }
 
     pub(crate) fn at(
@@ -236,10 +242,11 @@ impl LevelReport {
 
     /// Compare only checks with a verdict on both runs. A filtered or
     /// interrupted run leaves the last observed verdict alone.
-    pub fn record(&mut self, check: CheckResult, previous: &BTreeMap<String, Status>) {
+    pub fn record(&mut self, mut check: CheckResult, previous: &BTreeMap<String, Status>) {
         use ChangeStatus::*;
         use Status::*;
-        let changed = match (previous.get(&check.id), check.status) {
+        check.previous = previous.get(&check.id).copied();
+        let changed = match (check.previous.as_ref(), check.status) {
             (Some(Passed), Failed) => Some(NewlyBroken),
             (Some(Failed), Passed) => Some(NewlyMended),
             _ => None,
@@ -251,6 +258,18 @@ impl LevelReport {
             });
         }
         self.checks.push(check);
+    }
+
+    /// Save the last reported observation for each check. A narrow or
+    /// interrupted run leaves checks it did not report available.
+    pub fn record_latest(&mut self, check: &CheckResult, change: Option<&Change>) {
+        if let Some(old) = self.checks.iter_mut().find(|old| old.id == check.id) {
+            *old = check.clone();
+        } else {
+            self.checks.push(check.clone());
+        }
+        self.changes.retain(|old| old.id != check.id);
+        self.changes.extend(change.cloned());
     }
 
     pub fn remember(&self, previous: &mut BTreeMap<String, Status>) {

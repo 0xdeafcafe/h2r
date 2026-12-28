@@ -1,6 +1,6 @@
 //! A private stand-in for the isolated tour and native proof walks.
 
-use play_check::{Change, ChangeStatus, CheckResult, Game, Group, Kind, Level, LevelReport, Picture, RunReport, RunState, Status};
+use play_check::{Change, ChangeStatus, CheckResult, Game, Group, Kind, Level, LevelReport, RunReport, RunState, Status};
 
 use super::{App, Spec};
 
@@ -111,7 +111,7 @@ fn sample() -> Vec<LevelReport> {
     }
     mission.checks.push(route);
     let mut opening = row(Group::Campaign, "campaign.cutscene.opening", Status::Passed, "The opening ended.");
-    opening.pictures.push(Picture { path: "not-captured.png".into(), tick: Some(12), caption: "Opening shot".into() });
+    opening.pictures.push("opening-shot.png".into());
     mission.checks.push(opening);
 
     let mut valhalla = level(Game::Halo3, "riverworld", Kind::Multiplayer);
