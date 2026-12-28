@@ -102,7 +102,7 @@ const PARTS: &[Part] = &[
         Shown::new("shown", tip, w.name, w.room).show(ui);
         Boxed { tip, width: w.room, icon: Some(Icon::Lock), ..Default::default() }.says(ui, "says", w.name);
         Number::new("number", tip, w.room).unit("units").show(ui, &mut 1_234_567.0);
-        TagField { id: "tag", tip, path: w.name, takes: &[], width: w.room, change: Default::default(), off: None }.show(ui);
+        TagField { id: "tag", tip, icon: Icon::Crate, path: w.name, class: "vehi", missing: false, takes: &[], width: w.room, change: Default::default(), off: None }.show(ui);
         field::with_button(ui, w.room, Button::new("beside", "Browse", "Finds one"), |width| Shown::opens("opens", tip, w.name, width).show(ui));
     }),
     ("form", |ui, w| {
