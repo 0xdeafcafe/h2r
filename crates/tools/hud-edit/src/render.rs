@@ -141,14 +141,24 @@ pub struct SpriteAt {
 /// its first image whole; a bitmap without sequences (or a sequence out
 /// of range) draws image 0.
 pub fn sprite_at(b: &tags::Bitmap, seq: i8) -> Result<SpriteAt, String> {
+    sprite_in(b, seq, 0)
+}
+
+/// [`sprite_at`] for the sequence's sprite `frame`. Only the first has a
+/// stand-in.
+fn sprite_in(b: &tags::Bitmap, seq: i8, frame: u8) -> Result<SpriteAt, String> {
     let mut note = None;
     let pick = usize::try_from(seq).ok().and_then(|s| b.sequences.get(s));
     if pick.is_none() && !b.sequences.is_empty() {
         note = Some(format!("sequence {seq} is not in the bitmap: image 0 drawn"));
     }
+    let frame = usize::from(frame);
     let (image, bounds) = match pick {
+        _ if frame > 0 && pick.is_none_or(|s| s.sprites.len() <= frame) => {
+            return Err(format!("sequence {seq} has no picture of the digit {frame}"));
+        }
         Some(s) if !s.sprites.is_empty() => {
-            let p = &s.sprites[0];
+            let p = &s.sprites[frame];
             (usize::try_from(p.image_index).unwrap_or(0), p.bounds)
         }
         Some(s) => (
@@ -213,11 +223,12 @@ impl Art {
         map: &mut Map<R>,
         id: TagId,
         seq: i8,
+        frame: u8,
     ) -> Result<SpriteAt, String> {
         let b = self
             .bitmap(map, id)
             .ok_or_else(|| format!("{id} is not a readable bitmap"))?;
-        sprite_at(b, seq)
+        sprite_in(b, seq, frame)
     }
 
     /// Image `image` of bitmap `id` whole, decoded once: its top level's
@@ -260,6 +271,17 @@ impl Art {
         id: TagId,
         seq: i8,
     ) -> Result<Sprite, String> {
+        self.sprite_frame(map, id, seq, 0)
+    }
+
+    /// [`Art::sprite`] for the sequence's sprite `frame` ([`digit`]).
+    fn sprite_frame<R: Read + Seek>(
+        &mut self,
+        map: &mut Map<R>,
+        id: TagId,
+        seq: i8,
+        frame: u8,
+    ) -> Result<Sprite, String> {
         let b = self
             .bitmap(map, id)
             .ok_or_else(|| format!("{id} is not a readable bitmap"))?;
@@ -268,7 +290,7 @@ impl Art {
             bounds,
             size,
             mut note,
-        } = sprite_at(b, seq)?;
+        } = sprite_in(b, seq, frame)?;
         let px = size.map(|v| v.round().max(0.0) as u32);
         let rgba = match self.image(map, id, image) {
             Ok((w, h, rgba)) => {
@@ -424,7 +446,9 @@ impl Fonts {
 /// Whether widget `w` of HUD `h` is shown, and the point it is placed
 /// from (the frame's centre, with a note, when its anchor is not a
 /// corner): the start of the preview's walk and the overlay's.
-pub(crate) fn shown_and_point(
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn shown_and_point<R: Read + Seek>(
+    map: &mut Map<R>,
     frame: &Frame,
     mode: Mode,
     masks: [u16; 4],
@@ -436,7 +460,8 @@ pub(crate) fn shown_and_point(
     let shown = answers.shown(h, w).unwrap_or_else(|| {
         st.visible(w.state(), masks, answers.weapon(h))
             && (!st.gate || w.key.kind != WidgetKind::Bitmap
-                || hud_kit_core::walk::target_shown(&w.bytes, &w.inputs().map(|n| st.input(n).0)))
+                || hud_kit_core::walk::target_shown(&w.bytes, &st.values(w.inputs())))
+            && (!st.gate || told(map, w, st, notes))
     });
     let point = place::widget_point(frame, w.anchor(), w.offset(mode));
     let point = point.or_else(|| {
@@ -447,6 +472,34 @@ pub(crate) fn shown_and_point(
         place::widget_point(frame, 4, w.offset(mode))
     });
     (shown, point)
+}
+
+/// Whether the game has something to say in a converted weapon widget: a
+/// warning whose condition holds, a readout with a target.
+fn told<R: Read + Seek>(map: &mut Map<R>, w: &Widget, st: &HudState, notes: &mut Vec<String>) -> bool {
+    use tags::weapon_hud as weapon;
+    let [kind, warning, ..] = w.inputs();
+    match kind {
+        weapon::WARNING => match crate::effects::warning_lows(map, w) {
+            Ok(low) => st.warns(warning, low),
+            Err(e) => {
+                notes.push(format!("hidden: this warning cannot be read ({e})"));
+                false
+            }
+        },
+        weapon::RANGE | weapon::ELEVATION => st.values(w.inputs())[0].is_finite(),
+        _ => true,
+    }
+}
+
+/// The sprite of its sequence widget `w` draws, and how many of its own
+/// widths it moves: a digit widget (`tags::hud_digit`) draws its place's
+/// digit as that sprite, and a centred number moves with its length.
+/// `None`: a digit widget with no digit at this value.
+pub(crate) fn digit(w: &Widget, st: &HudState) -> Option<(u8, f32)> {
+    let Some((place, pad)) = tags::hud_digit::parse(w.special()) else { return Some((0, 0.0)) };
+    let [value, ..] = st.values(w.inputs());
+    Some((tags::hud_digit::digit(value, place, pad)?, tags::hud_digit::centre_shift(w.special(), value)))
 }
 
 /// The fill a bitmap widget shows when it is a meter, 0 to 1: a meter
@@ -469,7 +522,7 @@ pub(crate) fn meter_fill<R: Read + Seek>(
         .shader()
         .and_then(|s| map.tag(s).ok().and_then(|t| t.name.clone()))
         .unwrap_or_default();
-    shader.contains("meter").then(|| st.input(w.inputs()[0]).0)
+    shader.contains("meter").then(|| st.values(w.inputs())[0])
 }
 
 /// Text colour for an unavailable material or an unshaded overlay list.
@@ -708,7 +761,7 @@ pub fn widget_text(w: &Widget, string: Option<&str>, st: &HudState) -> String {
             .and_then(|d| d.parse::<usize>().ok())
             .filter(|d| (1..=4).contains(d));
         let v = match n {
-            Some(d) => st.input(w.inputs()[d - 1]).0,
+            Some(d) => st.values(w.inputs())[d - 1],
             None => 0.0,
         };
         let v = v.max(0.0).round() as u32;
@@ -796,7 +849,7 @@ pub(crate) fn draw_on<R: Read + Seek>(
         for w in &hud.widgets {
             let mut notes = Vec::new();
             let (shown, point) =
-                shown_and_point(&frame, mode, masks, st, (h, answers), w, &mut notes);
+                shown_and_point(map, &frame, mode, masks, st, (h, answers), w, &mut notes);
             let mut p = Placed {
                 hud: h,
                 key: w.key,
@@ -849,7 +902,9 @@ fn draw_bitmap<R: Read + Seek>(
         p.notes.push("no bitmap".into());
         return;
     };
-    let sprite = match art.sprite(map, bitmap, w.sequence(mode)) {
+    let digit = digit(w, st);
+    let (frame, shift) = digit.unwrap_or_default();
+    let sprite = match art.sprite_frame(map, bitmap, w.sequence(mode), frame) {
         Ok(s) => s,
         Err(e) => {
             p.notes.push(e);
@@ -862,9 +917,10 @@ fn draw_bitmap<R: Read + Seek>(
     };
     p.notes.extend(sprite.note.clone());
     let size = [sprite.size[0] * scale[0], sprite.size[1] * scale[1]];
+    point[0] += shift * size[0];
     let rect = place::bitmap_rect(point, size, w.registration(mode));
     p.rect = Some(rect);
-    if !p.shown {
+    if !p.shown || digit.is_none() {
         return;
     }
     if w.shader().is_none() {

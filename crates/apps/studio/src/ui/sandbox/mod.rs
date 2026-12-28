@@ -5,6 +5,7 @@ mod canvas;
 pub(crate) mod game_picture;
 pub(crate) mod compare;
 mod load;
+mod names;
 mod save;
 pub(crate) use save::save;
 pub(crate) mod mixer;

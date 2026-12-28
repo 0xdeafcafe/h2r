@@ -70,7 +70,7 @@ impl Materials {
             .as_mut().map_err(|e| e.clone())?;
         let shader = self.shaders.entry((id, elite, layer)).or_insert_with(|| resolve(lib, id, elite, layer))
             .as_ref().map_err(|e| e.name().to_owned())?;
-        let mut values = w.inputs().map(|n| st.input(n).0);
+        let mut values = st.values(w.inputs());
         if w.key.kind == WidgetKind::Bitmap && w.special() == SPECIAL_SHIELD {
             let level = (st.shield - layer as f32).clamp(0.0, 1.0);
             values[0] = level;

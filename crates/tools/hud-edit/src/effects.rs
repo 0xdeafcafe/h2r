@@ -67,10 +67,10 @@ fn transform<R: Read + Seek>(
         } else {
             let name = string(map, id);
             match name.as_deref() {
-                Some("hud_input1") => state.input(w.inputs()[0]).0,
-                Some("hud_input2") => state.input(w.inputs()[1]).0,
-                Some("hud_input3") => state.input(w.inputs()[2]).0,
-                Some("hud_input4") => state.input(w.inputs()[3]).0,
+                Some("hud_input1") => state.values(w.inputs())[0],
+                Some("hud_input2") => state.values(w.inputs())[1],
+                Some("hud_input3") => state.values(w.inputs())[2],
+                Some("hud_input4") => state.values(w.inputs())[3],
                 _ => bail!("unsupported input {id:#x}"),
             }
         };
@@ -94,4 +94,17 @@ fn transform<R: Read + Seek>(
         [1.0; 2]
     };
     Ok((shift, scale))
+}
+
+/// The low thresholds a converted Halo 1 warning carries where its effect
+/// has no rotation (`tags::weapon_hud`): reserve, loaded, heat, battery.
+pub(crate) fn warning_lows<R: Read + Seek>(map: &mut Map<R>, w: &Widget) -> Result<[i16; 4]> {
+    ensure!(w.effects() != 0, "it has no thresholds");
+    let file = map.file_offset(u32_at(&w.bytes, bitmap::EFFECTS + 4), 0x68)?;
+    let effect = map.read_file_range(file, 0x68)?;
+    let size = u32_at(&effect, 0x38);
+    ensure!(size as usize == tags::weapon_hud::WARNING_BYTES, "its thresholds are {size} bytes");
+    let file = map.file_offset(u32_at(&effect, 0x3c), size)?;
+    let bytes = map.read_file_range(file, u64::from(size))?;
+    Ok(std::array::from_fn(|n| i16::from_le_bytes([bytes[n * 2], bytes[n * 2 + 1]])))
 }

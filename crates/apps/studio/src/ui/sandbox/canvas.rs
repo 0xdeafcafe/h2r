@@ -11,6 +11,7 @@ use scenario_edit::MapSource;
 use tags::say::Say;
 use workspace::sandbox_weapon_icon;
 
+use super::names;
 use crate::app::map_pack::Picture;
 use crate::app::{App, pieces};
 use crate::ui::kit::card::picture;
@@ -168,21 +169,6 @@ fn huds(session: &HudSession) -> impl Iterator<Item = &Hud> {
         .chain(session.with.iter().filter_map(|&id| session.hud_by(id)))
 }
 
-fn piece_name(name: &str, key: WidgetKey) -> String {
-    let name = name.replace('_', " ");
-    let mut chars = name.chars();
-    chars
-        .next()
-        .map(|c| c.to_uppercase().chain(chars).collect())
-        .unwrap_or_else(|| {
-            let kind = if key.kind == WidgetKind::Bitmap {
-                "Picture"
-            } else {
-                "Text"
-            };
-            format!("{kind} {}", key.index + 1)
-        })
-}
 
 fn edges(rect: Rect) -> [f32; 4] {
     [rect.x0, rect.y0, rect.x1, rect.y1]
@@ -276,6 +262,7 @@ impl Drawing {
         weapons: bool,
     ) -> Option<Self> {
         let shot = shape.draw(session, state, before)?;
+        let hud = session.hud()?;
         let parts = shot
             .placed
             .iter()
@@ -285,7 +272,7 @@ impl Drawing {
                 Some(Piece {
                     key: p.key,
                     id: pieces::id_of(p.key),
-                    name: piece_name(&p.name, p.key),
+                    name: names::piece(hud, hud.widget(p.key)?),
                     at,
                     drawn: p.drawn,
                 })

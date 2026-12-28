@@ -251,12 +251,76 @@ impl HudState {
         (v, Source::Known(preview_input_name(n).unwrap_or("")))
     }
 
+    /// The four values a widget draws from, by its four input bytes. A
+    /// converted weapon widget may start with one of `tags::weapon_hud`'s
+    /// inputs, which takes the other three bytes as its own numbers
+    /// (docs/games/h1-runtime/hud-weapons.md).
+    pub fn values(&self, inputs: [u8; 4]) -> [f32; 4] {
+        use tags::weapon_hud as weapon;
+        const LAST_METER: u8 = weapon::METER + 5;
+        let [kind, a, b, c] = inputs;
+        if self.inputs.contains_key(&kind) {
+            return inputs.map(|n| self.input(n).0);
+        }
+        let value = match kind {
+            weapon::WARNING => 0.0,
+            weapon::MAGAZINES => (self.number(a) / f32::from(self.magazine.max(1))).trunc(),
+            weapon::METER..=LAST_METER => {
+                let source = [0x33, 0x30, weapon::HEAT_BYTE, 0x32, weapon::SECOND_RESERVE, weapon::SECOND_LOADED];
+                weapon::meter_fill(self.number(source[usize::from(kind - weapon::METER)]) as i16, [a, b, c])
+            }
+            weapon::RANGE | weapon::ELEVATION | weapon::SECOND_RESERVE | weapon::SECOND_LOADED | weapon::HEAT_BYTE => self.number(kind),
+            _ => return inputs.map(|n| self.input(n).0),
+        };
+        [value, 0.0, 0.0, 0.0]
+    }
+
+    /// A weapon number by its selector. The state has one magazine and no
+    /// target, so a second magazine is empty and a range is not a number.
+    fn number(&self, selector: u8) -> f32 {
+        use tags::weapon_hud as weapon;
+        match selector {
+            weapon::SECOND_RESERVE | weapon::SECOND_LOADED => 0.0,
+            weapon::HEAT_BYTE => (self.heat * 255.0).trunc(),
+            weapon::RANGE | weapon::ELEVATION => f32::NAN,
+            0x32 => (self.battery * 100.0).trunc(),
+            other => self.input(other).0,
+        }
+    }
+
+    /// Whether a converted Halo 1 warning of type `kind` is on, given its
+    /// weapon's low thresholds: reserve, loaded, heat, battery
+    /// (`h1_runtime::h1_hud_text::weapon`, `Weapon::warning`). The game
+    /// flashes 8, 9 and 18 as the player pulls the trigger or throws. A
+    /// still has neither, so they show while there is nothing to fire or
+    /// throw. Types 11 to 15 and 17 read a second magazine.
+    pub fn warns(&self, kind: u8, low: [i16; 4]) -> bool {
+        let (loaded, reserve) = (i32::from(self.rounds_loaded), i32::from(self.rounds_reserve));
+        let [low_reserve, low_loaded, low_heat, low_battery] = low.map(i32::from);
+        match kind {
+            3 => reserve != 0 && loaded <= low_loaded,
+            4 => self.heat * 100.0 >= low_heat as f32,
+            5 => reserve <= low_reserve,
+            6 => self.battery > 0.0 && self.battery * 100.0 <= low_battery as f32,
+            8 => loaded == 0 && reserve == 0,
+            9 => self.no_grenades(),
+            10 => reserve == 0 && loaded != 0 && loaded <= low_loaded,
+            16 => true,
+            18 => self.battery <= 0.0,
+            _ => false,
+        }
+    }
+
+    fn no_grenades(&self) -> bool {
+        self.frags == 0 && self.plasmas == 0 && self.spikes() <= 0.0 && self.firebombs() <= 0.0
+    }
+
     /// Keep the gate's empty slot and first zoom defaults across all
     /// four grenade slots. A converted highlight needs a positive count.
     pub fn masks(&self) -> [u16; 4] {
         let mut w = self.words;
         w[0] &= !(0x04 | 0x08 | 0x40);
-        let empty = self.frags == 0 && self.plasmas == 0 && self.spikes() <= 0.0 && self.firebombs() <= 0.0;
+        let empty = self.no_grenades();
         if self.gate && (empty || w[0] & 2 != 0) {
             w[0] |= 2;
         } else {
@@ -288,6 +352,14 @@ impl HudState {
     pub(crate) fn visible(&self, state: &[u8], mut words: [u16; 4], weapon: bool) -> bool {
         if !self.gate {
             return true;
+        }
+        // The screens a converted weapon widget is for, on its last state
+        // byte: any, the whole screen, or a split one.
+        let split = self.mode != Mode::Full;
+        match state.get(0x13).map(|b| b.wrapping_sub(tags::weapon_hud::SCREEN)) {
+            Some(1) if split => return false,
+            Some(2) if !split => return false,
+            _ => {}
         }
         let record = weapon.then(|| {
             if words[2] & 7 == 0 {
@@ -527,6 +599,26 @@ mod tests {
         s.clock_seconds = None;
         s.set_extra_shield(0.0);
         assert_eq!(s.masks(), [0x114, 0x20, 0x38, 0x90]);
+    }
+
+    /// A converted meter takes the byte its source did: rounds loaded, 0
+    /// at least, 4 a round, 1 more (`tags::weapon_hud::meter_fill`).
+    #[test]
+    fn converted_weapon_inputs_take_the_whole_tuple() {
+        use tags::weapon_hud as weapon;
+        let mut s = HudState { rounds_loaded: 30, rounds_reserve: 90, ..HudState::playing() };
+        assert_eq!(s.values([weapon::METER + 1, 0, 4, 1]), [121.0 / 255.0, 0.0, 0.0, 0.0]);
+        assert_eq!(s.values([weapon::MAGAZINES, 0x33, 0, 0])[0], 2.0, "two whole magazines of 36 in 90");
+        assert!(s.values([weapon::RANGE, 0, 0, 0])[0].is_nan(), "no target");
+        assert_eq!(s.values([16, 17, 0, 1]), [1.0, 1.0, 0.0, 1.0], "a retail widget reads each byte");
+        let low = [0, 8, 0, 10];
+        assert!(![3, 8, 9, 10].iter().any(|&k| s.warns(k, low)));
+        s.rounds_loaded = 8;
+        assert!(s.warns(3, low) && !s.warns(10, low));
+        s.rounds_reserve = 0;
+        assert!(!s.warns(3, low) && s.warns(10, low));
+        s.rounds_loaded = 0;
+        assert!(s.warns(8, low) && !s.warns(10, low));
     }
 
     #[test]

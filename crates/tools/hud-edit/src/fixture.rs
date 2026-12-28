@@ -235,3 +235,67 @@ fn widget_effects_move_rows_and_scale_their_opaque_cover() {
     assert_eq!(p.placed[0].rect.unwrap().pixels(), [48, 36, 112, 52]);
     assert!(p.placed[0].notes.iter().any(|s| s.contains("effect unavailable")));
 }
+
+/// A converted HUD's widgets: a count drawn in a sheet's own digits, one
+/// widget a place, and a warning that waits for a low magazine.
+#[test]
+fn a_converted_hud_counts_in_its_own_digits_and_warns_when_low() {
+    use crate::model;
+    use crate::render::{self, Art};
+    use crate::state::HudState;
+    use scenario_edit::MapSource;
+    use tags::{hud_digit, weapon_hud};
+
+    let mut set = TagSet::new(CacheType::Multiplayer, "digits", "invented\\digits");
+    for g in [b"bitm", b"shad", b"nhdt"] {
+        set.add_group(FourCC(*g), None, None);
+    }
+    // Ten digits of 4 by 16, each starting at a blue of 16 times its own.
+    let mut sheet = panel();
+    let digit = |d: u16| Sprite {
+        image: 0,
+        bounds: [f32::from(d) / 16.0, f32::from(d + 1) / 16.0, 0.0, 1.0],
+        registration: [0.0, 0.0],
+    };
+    sheet.sequences = vec![Sequence { name: "digits".into(), first_image: 0, image_count: 1, sprites: (0..10).map(digit).collect() }];
+    let bitmap = sheet.convert().unwrap().install(&mut set, "digits").unwrap();
+    let shader = set.add_tag(FourCC(*b"shad"), "plain", TagPayload::Built(Block::zeroed(16))).unwrap();
+    let place = |x: i16, special: u16| {
+        let mut w = bitmap_widget("count", 1, (x, 0), 0, 20, [0.0; 2], bitmap, shader, ALWAYS);
+        w.put_u16(bw::SPECIAL, special);
+        w
+    };
+    let mut warning = bitmap_widget("reload", 1, (100, 0), 0, weapon_hud::WARNING, [0.0; 2], bitmap, shader, ALWAYS);
+    warning.bytes[bw::INPUTS + 1] = 3;
+    let mut limits = Block::zeroed(weapon_hud::WARNING_BYTES);
+    limits.put_u16(2, 5);
+    let mut effect = Block::zeroed(0x68);
+    effect.data(0x38, limits);
+    warning.block(bw::EFFECTS as u32, 1, effect);
+    let widgets = vec![
+        place(8, hud_digit::special(0, false)),
+        place(4, hud_digit::special(1, false)),
+        place(0, hud_digit::special(2, false)),
+        place(40, hud_digit::centred(0, 3)),
+        warning,
+    ];
+    let root = nhdt(widgets, Vec::new());
+    let id = set.add_tag(FourCC(*b"nhdt"), "converted", TagPayload::Built(root)).unwrap();
+    let source = MapSource { bytes: Some(set.build().unwrap().0.into()), ..MapSource::file("digits.map") };
+    let mut map = source.open().unwrap();
+    let hud = model::read(&mut map, id).unwrap();
+    let mut art = Art::new(scenario_edit::scene::resource_files(&source));
+    let mut state = HudState { frags: 12, ..HudState::playing() };
+    let p = render::draw(&mut map, &mut art, None, &[&hud], &state);
+    let blue = |n: usize| {
+        let [x, y, ..] = p.placed[n].rect.unwrap().pixels();
+        p.canvas.rgba[((y as u32 * p.canvas.width + x as u32) * 4 + 2) as usize]
+    };
+    assert_eq!([blue(0), blue(1)], [2 * 16, 16], "12: its ones, then its tens");
+    assert_eq!(p.placed.iter().map(|w| w.drawn).collect::<Vec<_>>(), [true, true, false, true, false]);
+    let left = |n: usize| p.placed[n].rect.unwrap().x0;
+    assert_eq!(left(3) - left(2), 42.0, "two digits, centred: half a cell right of its point");
+    state.rounds_loaded = 5;
+    let p = render::draw(&mut map, &mut art, None, &[&hud], &state);
+    assert!(p.placed[4].drawn, "{:?}", p.placed[4].notes);
+}
