@@ -1,4 +1,4 @@
-//! The form's side of a value kept for the open level alone
+n.as_f64().and_then(|n| (n as f32).to_string().parse::<f64>().ok()).map_or_else(|| v.clone(), Into::into)//! The form's side of a value kept for the open level alone
 //! (docs/apps/studio/editor-tags.md, "Everywhere, or one level";
 //! `app/level_values.rs`): which rows have one, what they are everywhere
 //! else, and what a row asks to be done with it. The form draws from the
@@ -7,6 +7,7 @@
 use std::collections::HashMap;
 
 use map::TagId;
+use serde_json::Value;
 
 use super::{PanelState, row, titles};
 use crate::app::level_values::{FieldValues, Reach};
@@ -25,9 +26,19 @@ pub(super) struct Own {
 impl Own {
     fn of(v: &FieldValues, angle: bool) -> Self {
         let everywhere = v.everywhere.as_ref().map_or_else(String::new, |v| {
-            if angle { titles::value_words(&row::degrees_json(v)) } else { titles::value_words(v) }
+            titles::value_words(&if angle { row::degrees_json(v) } else { short(v) })
         });
         Self { everywhere, why: v.why.clone() }
+    }
+}
+
+/// A value with the places it was written with: 0.035, where the tag's own
+/// single number is 0.0350000015 as a double.
+fn short(v: &Value) -> Value {
+    match v {
+        Value::Array(list) => list.iter().map(short).collect(),
+        Value::Number(n) if n.is_f64() => n.as_f64().and_then(|n| (n as f32).to_string().parse::<f64>().ok()).map_or_else(|| v.clone(), Into::into),
+        _ => v.clone(),
     }
 }
 
@@ -108,6 +119,12 @@ mod tests {
     use crate::app::package_doc;
     use crate::app::tag_tests::{app as tags_app, weap_id};
     use serde_json::json;
+
+    #[test]
+    fn what_it_is_elsewhere_has_the_places_it_was_written_with() {
+        assert_eq!(short(&json!(4.324_077_129_364_014)), json!(4.324077));
+        assert_eq!(short(&json!([1.0, 0.035_000_000_149_011_61, 7])), json!([1.0, 0.035, 7]));
+    }
 
     /// The mark follows the level's own value: there when an edit is for
     /// the level, gone when the row moves it to everywhere or takes it away.

@@ -29,7 +29,7 @@ holds nothing of its own. Every field in it has the path `tag.set` takes.
 
 | Slot | Name | Reads as |
 |---|---|---|
-| Bitmap | `Base map`, `Bump map`, `Reflection map`, ... | picture, image, mip softness |
+| Bitmap | `Base map`, `Bump map`, `Reflection map`, ... | picture, image, how many sizes smaller a copy is loaded (`lod_offset`; the edit is `softness`) |
 | Colour | `Highlight, head on`, `Reflection tint, at the edges`, ... | `0xaarrggbb` |
 | Vector | `Detail tiling`, `Highlight from lights, head on`, ... | four numbers |
 
