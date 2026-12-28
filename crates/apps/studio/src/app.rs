@@ -244,6 +244,7 @@ pub mod recordings;
 pub mod script_edit;
 pub(crate) mod script_live;
 pub(crate) mod script_sample;
+pub mod script_swap;
 pub mod scripts;
 pub mod shared_refs;
 pub mod effect_edit;

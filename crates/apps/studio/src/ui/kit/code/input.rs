@@ -138,7 +138,9 @@ impl Editor {
                 self.drag = Some(Drag::Overview);
             } else if let Some(line) = geometry.line_at(&self.layout, mouse[1]) {
                 let at = geometry.byte(&self.layout, &self.buffer, mouse);
-                if geometry.over_fold(mouse) && self.buffer.is_foldable(line) {
+                if self.stops && geometry.over_stop(mouse) {
+                    // The paint takes the press, where the stop is drawn.
+                } else if geometry.over_fold(mouse) && self.buffer.is_foldable(line) {
                     self.buffer.toggle_fold(line);
                     self.layout.invalidate();
                 } else if modifiers.command && geometry.over_source(mouse) {
@@ -292,6 +294,10 @@ impl Editor {
         }
         if kit::rename::pressed(ui) {
             response.rename = true;
+            return false;
+        }
+        if self.stops && keys.key(Key::F9) {
+            response.stop = Some(self.buffer.line_of(self.buffer.primary().head));
             return false;
         }
         if keys.key(Key::F12) {

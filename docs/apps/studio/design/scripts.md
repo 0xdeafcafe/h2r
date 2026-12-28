@@ -116,6 +116,25 @@ The readings cannot locate a statement in a draft or tell
 whether a particular condition passed. See `app/script_sample.rs`,
 `ui/screens/script/running.rs` and `ui/screens/script/calls.rs`.
 
+## While the level runs
+
+The head of **In the game** puts the script shown into the running test of this
+level, which is not loaded again
+([script-swap.md](../../../formats/hs/script-swap.md)). Everything else in the
+level goes on.
+Code: `crates/apps/studio/src/app/script_swap.rs`, `crates/apps/studio/src/ui/screens/script/live.rs`.
+
+| Part | Does |
+|---|---|
+| Update the game | Puts the text in as it is typed, and saves nothing |
+| On save | **Compile into level** and **Save to the level** put it in as well |
+| As I type | What is typed goes in after a pause of 0.7 seconds, once it compiles |
+| If it is running | **Start again** runs the new text from its top. **Finish first** lets the old one end |
+| The line under them | What became of each script, or why it did not go in. **Put in test** then loads the level again with it |
+
+A text that does not compile is never sent. A level that is loaded again has
+the scripts that were compiled into it, so what was only typed is not in it.
+
 ## The names of the functions
 
 The game's executable lists its functions without names. A level's scripts name

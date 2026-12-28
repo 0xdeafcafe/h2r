@@ -1428,6 +1428,16 @@ pub struct Vm {
     inits: [Vec<i32>; 4],
     warnings: Vec<Warning>,
     report: verify::Report,
+    /// Where each handler last left off, by its place in the script.
+    ran: Vec<Option<Ran>>,
+}
+
+/// The last op a handler ran, and when. `lang::lines` has the line of the
+/// source it is of. No part of the state: a match runs the same without it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Ran {
+    pub tick: u32,
+    pub op: u16,
 }
 
 /// The three booleans the game queries for a role holder. A script may
@@ -1481,6 +1491,7 @@ impl Vm {
         };
         Ok(Vm {
             role_traits: role_traits(&ir, options),
+            ran: vec![None; ir.handlers.len()],
             ir,
             options,
             ext,
@@ -1540,6 +1551,7 @@ impl Vm {
         }
         Ok(Vm {
             role_traits: role_traits(&ir, options),
+            ran: vec![None; ir.handlers.len()],
             ir,
             options,
             ext,
@@ -1555,13 +1567,15 @@ impl Vm {
     /// verify and keep the state shape ([`crate::reload::compatible`]);
     /// otherwise nothing changes. A stopped script runs again.
     pub fn swap_program(&mut self, ir: Ir) -> Result<(), crate::reload::SwapError> {
-        use crate::reload::{SwapError, carry, compatible};
+        use crate::reload::{SwapError, carry, compatible, option_bits};
         let report = verify::verify(&ir)?;
         compatible(&self.ir, &ir).map_err(SwapError::Incompatible)?;
         carry(&self.ir, &ir, &mut self.ext);
         let (pos, inits) = layout(&ir);
         self.ext.stopped = None;
+        self.options = option_bits(&self.ir, &ir, self.options);
         self.role_traits = role_traits(&ir, self.options);
+        self.ran = vec![None; ir.handlers.len()];
         self.ir = ir;
         self.pos = pos;
         self.inits = inits;
@@ -1571,6 +1585,17 @@ impl Vm {
 
     pub fn ir(&self) -> &Ir {
         &self.ir
+    }
+
+    /// The option bits it runs with.
+    pub fn options(&self) -> u32 {
+        self.options
+    }
+
+    /// Where each handler last left off, by its place in the script; none
+    /// for one that has not run since the script went in.
+    pub fn ran(&self) -> &[Option<Ran>] {
+        &self.ran
     }
 
     pub fn ext(&self) -> &RulesExt {
@@ -2196,7 +2221,7 @@ impl Vm {
     }
 
     fn run(&mut self, game: &mut dyn Game, handler: usize, args: &[i32]) -> Fired {
-        let result = {
+        let (result, last) = {
             let mut run = Run {
                 ir: &self.ir,
                 ext: &mut self.ext,
@@ -2206,9 +2231,13 @@ impl Vm {
                 warnings: &mut self.warnings,
                 handler: handler as u16,
                 holes: Vec::new(),
+                last: None,
             };
-            run.exec(game, args)
+            (run.exec(game, args), run.last)
         };
+        if let Some(op) = last {
+            self.ran[handler] = Some(Ran { tick: self.ext.tick, op });
+        }
         match result {
             Ok(()) => Fired::Ran,
             Err((pc, kind)) => {
@@ -2284,6 +2313,8 @@ struct Run<'a> {
     /// The values `fmt_*` calls queued for the next `message`, at most
     /// [`caps::MAX_HOLES`] (the verifier's message rule).
     holes: Vec<Arg>,
+    /// The last op begun.
+    last: Option<u16>,
 }
 
 type Fault = (u16, ErrorKind);
@@ -2320,6 +2351,7 @@ impl<'a> Run<'a> {
                 return Err((here, ErrorKind::Budget));
             }
             self.ext.ops += 1;
+            self.last = Some(here);
             pc += 1;
             match code[here as usize] {
                 Op::Const { dst, value } => regs[dst as usize] = value,
@@ -3911,6 +3943,30 @@ mod tests {
         vm.fire(&mut g, Input::RoundEnd);
         g.after(&Input::RoundEnd);
         assert_eq!((path(&vm), g.music), (None, None));
+    }
+
+    /// The place a handler left off is a line of its source, through a
+    /// function and past the branch not taken.
+    #[test]
+    fn a_handler_says_the_line_it_left_off_at() {
+        let src = "rules \"Ran\" 1\ntype slayer\nglobal var n: int = 0\n\
+                   fn add() {\n n = n + 1\n}\n\
+                   on tick {\n add()\n if n == 2 {\n n = 10\n }\n}\n\
+                   on round_end {\n n = 0\n}\n";
+        let lines = crate::lang::lines(src).unwrap();
+        let mut vm = Vm::new(crate::compile(src).unwrap(), 0, 0).unwrap();
+        assert_eq!(lines.iter().map(Vec::len).collect::<Vec<_>>(), vm.ir().handlers.iter().map(|h| h.code.len()).collect::<Vec<_>>());
+        let mut g = crate::fake::FakeGame::with_players(1);
+        let mut left = |vm: &mut Vm, tick| {
+            vm.begin_tick(tick);
+            vm.update(&mut g);
+            let ran = vm.ran()[0].unwrap();
+            (ran.tick, lines[0][ran.op as usize])
+        };
+        assert_eq!(vm.ran(), [None, None]);
+        assert_eq!(left(&mut vm, 1), (1, 9), "the branch was not taken");
+        assert_eq!(left(&mut vm, 2), (2, 10));
+        assert_eq!(vm.ran()[1], None, "the round goes on");
     }
 
     /// The script's clock stands in the state over the settings': the read

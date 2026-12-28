@@ -13,7 +13,10 @@ use crate::app::rules_edit::{self, CodeOffsets, LensAction, MenuKind, RulesEdito
 use crate::app::rules_edit::cases::ScoreFix;
 use crate::app::{Action, App, Doc};
 use crate::theme::Fonts;
-use crate::ui::kit::code::{Fault, FaultAction, View};
+use crate::ui::kit::code::{Fault, FaultAction, LineMark, View, Went};
+
+/// A handler runs whole inside one tick of the match.
+pub(super) const NO_STOPS: &str = "A game type can not be held part way: each handler runs whole in one tick";
 
 #[derive(Default)]
 pub(super) struct Said {
@@ -153,6 +156,12 @@ fn editor(ui: &Ui, r: &mut RulesEditor, fonts: &Fonts, score: Option<&ScoreFix>,
         Some(index)
     } else { None };
     let line_notes = rules_edit::line_notes(&r.analysis.hints, &r.analysis.lenses);
+    let lines: Vec<LineMark> = if r.live.runs() {
+        r.said.want();
+        r.lit().into_iter().map(|lit| LineMark { line: lit.line, went: Went::Ran, words: lit.words(), ..Default::default() }).collect()
+    } else {
+        Vec::new()
+    };
     let fixes = r.menu.as_ref().filter(|m| m.kind == MenuKind::Fixes)
         .map_or(&[][..], |m| m.choices.as_slice());
     let language = Rules { tags: r.tags.as_ref().map(|(_, tags)| tags.as_ref()), diagnostics: &r.analysis.diagnostics };
@@ -162,6 +171,9 @@ fn editor(ui: &Ui, r: &mut RulesEditor, fonts: &Fonts, score: Option<&ScoreFix>,
         reveal: std::mem::take(&mut r.reveal),
         faults: &faults,
         notes: &line_notes,
+        lines: &lines,
+        overview: true,
+        stops: Some(Err(NO_STOPS)),
         fixes,
         fold,
         ..Default::default()

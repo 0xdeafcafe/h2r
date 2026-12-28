@@ -8,6 +8,8 @@
 mod ask;
 mod builtins;
 mod calls;
+#[cfg(feature = "native")]
+mod live;
 mod running;
 mod foot;
 mod list;
@@ -465,7 +467,14 @@ impl Screen for Scripts {
         cx.app.sync_scripts();
         match id {
             "scripts" => self.list.draw(cx),
-            "running" => self.running.draw(cx, &self.list),
+            "running" => {
+                #[cfg(feature = "native")]
+                {
+                    live::draw(cx);
+                    cx.room = cx.ui.content_region_avail();
+                }
+                self.running.draw(cx, &self.list);
+            }
             "calls" => self.calls.draw(cx),
             "about" => self.about.draw(cx),
             "builtins" => self.builtins.draw(cx),

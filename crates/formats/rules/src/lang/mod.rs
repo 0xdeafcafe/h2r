@@ -204,6 +204,25 @@ fn diagnose_text(src: &str) -> Compiled {
     Compiled { ir, diagnostics, presets: checked.presets }
 }
 
+/// The source line (from 1) of each op of each handler, as [`compile`]
+/// orders them: what [`crate::vm::Ran`] is a place in. None for a text that
+/// does not compile, and for one of several files.
+pub fn lines(src: &str) -> Option<Vec<Vec<u32>>> {
+    if src.len() > MAX_SOURCE_BYTES || modules::mentions_use(src) {
+        return None;
+    }
+    let (tokens, errors) = lex::lex_tolerant(src);
+    let (script, more) = parse::parse_recovering(&tokens);
+    if !errors.is_empty() || !more.is_empty() {
+        return None;
+    }
+    let checked = check::check(&script);
+    if checked.has_errors() {
+        return None;
+    }
+    lower::lower_with_lines(&checked).ok().map(|(_, lines)| lines)
+}
+
 /// Compiles source text to IR, or gives the first error. The result
 /// still goes through [`crate::verify`] before it runs. [`diagnose`]
 /// gives every error and the warnings.

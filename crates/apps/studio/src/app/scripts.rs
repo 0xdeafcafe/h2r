@@ -154,6 +154,9 @@ pub struct ScriptsTool {
     pub compile: Option<super::script_edit::Outcome>,
     /// Compiles and undos run, so the tab can tell its own has finished.
     pub compiles: u64,
+    /// What goes into the running level while it is written.
+    #[cfg(feature = "native")]
+    pub swap: super::script_swap::Swap,
     /// The last expression sent to the paired game (`hs.eval`) and what
     /// it answered, as one line, or why it did not.
     #[cfg(feature = "native")]
@@ -200,6 +203,9 @@ pub enum ScriptAction {
     ApplyToTest { source: String },
     #[cfg(feature = "native")]
     ApplyWorkingToTest,
+    /// Put `source` in the running level without loading it (`hs.swap`).
+    #[cfg(feature = "native")]
+    PutInGame { source: String },
     /// Compile the definitions the working copy changed or added.
     #[cfg(feature = "native")]
     CompileWorking,
@@ -679,6 +685,14 @@ impl super::App {
         }
     }
 
+    /// The last compile was a save: it goes into the running level too.
+    #[cfg(feature = "native")]
+    fn saved_script_goes_in(&mut self, source: &str) {
+        if matches!(&self.scripts.compile, Some(super::script_edit::Outcome::Done(report)) if report.applied) {
+            self.script_saved(source);
+        }
+    }
+
     pub(crate) fn run_script(&mut self, action: ScriptAction) {
         self.sync_scripts();
         match action {
@@ -718,7 +732,11 @@ impl super::App {
             }
             #[cfg(feature = "native")]
             ScriptAction::Agent(action) => self.agent_action(action),
-            ScriptAction::Compile { source, apply } => self.run_script_compile(&source, apply),
+            ScriptAction::Compile { source, apply } => {
+                self.run_script_compile(&source, apply);
+                #[cfg(feature = "native")]
+                self.saved_script_goes_in(&source);
+            }
             ScriptAction::Add { source } => {
                 self.run_script_compile(&source, true);
                 if let Some(super::script_edit::Outcome::Done(r)) = &self.scripts.compile
@@ -740,7 +758,14 @@ impl super::App {
                 }
                 self.run_script_compile(&source, true);
                 if matches!(&self.scripts.compile, Some(super::script_edit::Outcome::Done(report)) if report.applied) {
+                    self.scripts.swap.level_loads();
                     self.pairing.requests.push(crate::play::pair::Request::Apply(crate::play::Apply::Reload));
+                }
+            }
+            #[cfg(feature = "native")]
+            ScriptAction::PutInGame { source } => {
+                if let Err(why) = self.script_swap(&source) {
+                    self.scripts.swap.went = super::script_swap::Went::Refused(why.line());
                 }
             }
             #[cfg(feature = "native")]
@@ -765,7 +790,10 @@ impl super::App {
             ScriptAction::CompileWorking => {
                 self.check_working_copy(std::time::Instant::now(), true);
                 match self.working_edits() {
-                    Ok(source) => self.run_script_compile(&source, true),
+                    Ok(source) => {
+                        self.run_script_compile(&source, true);
+                        self.saved_script_goes_in(&source);
+                    }
                     Err(why) => self.error(format!("script not compiled: {why}")),
                 }
             }

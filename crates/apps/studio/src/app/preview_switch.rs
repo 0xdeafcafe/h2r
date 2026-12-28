@@ -51,6 +51,9 @@ pub struct PreviewSwitch {
     pub last_job: Option<u64>,
     pub report: Option<Value>,
     pub focus_game: bool,
+    /// The script's page asked: its match runs in a pane beside it, and the
+    /// script stays in front.
+    pub beside: bool,
 }
 
 pub(crate) enum Route {

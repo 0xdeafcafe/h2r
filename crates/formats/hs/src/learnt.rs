@@ -47,6 +47,12 @@ impl Learnt {
         disagree
     }
 
+    /// Names given by index, as `map` is said to spell them.
+    pub fn from_names(map: &str, names: impl IntoIterator<Item = (u16, String)>) -> Self {
+        let spelt = |name| Spelt { name, map: map.to_owned() };
+        Self { names: names.into_iter().map(|(i, name)| (i, spelt(name))).collect() }
+    }
+
     pub fn name(&self, index: usize) -> Option<&str> {
         Some(self.at(index)?.name.as_str())
     }

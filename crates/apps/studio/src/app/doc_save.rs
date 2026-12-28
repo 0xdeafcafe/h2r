@@ -135,7 +135,7 @@ impl App {
                 let result = self.save_rules_item(&target).map_err(|e| e.to_string());
                 // Game content reads its rows from the files again.
                 self.game_setup.rows = None;
-                if result.is_ok() && self.rules.reload_on_save
+                if result.is_ok() && self.rules.save_sends()
                     && let Err(why) = self.rules.queue_reload()
                 {
                     self.error(format!("Script not reloaded: {why}"));

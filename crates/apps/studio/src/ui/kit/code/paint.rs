@@ -3,7 +3,7 @@ use std::ops::Range;
 use code_edit::{Buffer, Token, TokenKind};
 use dear_imgui_rs::{MouseButton, MouseCursor, Ui};
 
-use super::Fault;
+use super::{Fault, LineMark, Went};
 use crate::app::rules_edit::{LensAction, LineNote};
 use crate::theme::{self, ink};
 use crate::ui::kit::{button::{Button, Tone}, icon::{self, Icon}, tokens};
@@ -11,6 +11,13 @@ use crate::ui::kit::{button::{Button, Tone}, icon::{self, Icon}, tokens};
 const NUMBER_W: f32 = 48.0;
 const MARK_W: f32 = 24.0;
 const OVERVIEW_W: f32 = 12.0;
+/// The whole text drawn small, and one of its lines.
+const MINI_W: f32 = 84.0;
+const MINI_LINE: f32 = 2.0;
+const MINI_CELL: f32 = 1.0;
+const MINI_PAD: f32 = 6.0;
+/// A stop's room at the left of a line's number.
+const STOP_W: f32 = 18.0;
 const INSET: f32 = 8.0;
 const ICON: f32 = 14.0;
 const TAB: usize = 4;
@@ -125,10 +132,11 @@ pub(super) struct Geometry {
 }
 
 impl Geometry {
-    pub fn new(ui: &Ui, buffer: &Buffer, min: [f32; 2], max: [f32; 2], longest: usize) -> Self {
+    pub fn new(ui: &Ui, buffer: &Buffer, min: [f32; 2], max: [f32; 2], longest: usize, overview: bool) -> Self {
         let cell = ui.calc_text_size("M")[0].max(1.0);
         let number = min[0] + NUMBER_W.max(cell * buffer.line_count().to_string().len() as f32 + INSET * 2.0);
-        let end = (max[0] - OVERVIEW_W).max(min[0]);
+        let edge = if overview { MINI_W } else { OVERVIEW_W };
+        let end = (max[0] - edge).max(min[0]);
         let code = (number + MARK_W).min(end);
         let mut geometry = Self {
             min, max, end, number, cell, lh: ROW_H.max(ui.text_line_height()),
@@ -165,6 +173,11 @@ impl Geometry {
 
     pub fn over_source(&self, mouse: [f32; 2]) -> bool {
         mouse[0] >= self.code && mouse[0] < self.end
+    }
+
+    /// Left of the line's number, where a stop goes.
+    pub fn over_stop(&self, mouse: [f32; 2]) -> bool {
+        mouse[0] >= self.min[0] && mouse[0] < self.min[0] + STOP_W
     }
 
     pub fn over_fold(&self, mouse: [f32; 2]) -> bool {
@@ -227,6 +240,7 @@ pub(super) fn byte_at_column(buffer: &Buffer, line: usize, at: usize) -> usize {
 pub(super) struct Hits {
     pub lens: Option<LensAction>,
     pub fault: Option<usize>,
+    pub stop: Option<usize>,
 }
 
 pub(super) fn draw(
@@ -238,6 +252,9 @@ pub(super) fn draw(
     tokens: &[Token],
     faults: &[Fault<'_>],
     notes: &[LineNote],
+    lines: &[LineMark],
+    stops: Option<Result<(), &str>>,
+    overview: bool,
     uses: &[Range<usize>],
     finds: &[Range<usize>],
     matched: Option<(usize, usize)>,
@@ -326,6 +343,47 @@ pub(super) fn draw(
                 theme::SCRIPT_LINE
             };
             list.add_rect([g.min[0], y], [g.end, y + g.lh], ink(colour)).filled(true).build();
+        }
+        let mark = lines.binary_search_by_key(&line, |m| m.line).ok().map(|n| &lines[n]);
+        if let Some(mark) = mark {
+            let wash = match mark.went {
+                Went::Held => Some(theme::WARN_SOFT),
+                Went::Ran => Some(theme::OK_SOFT),
+                _ => None,
+            };
+            if let Some(wash) = wash {
+                list.add_rect([g.min[0], y], [g.end, y + g.lh], ink(wash)).filled(true).build();
+            }
+            if matches!(mark.went, Went::Past | Went::Ran) {
+                list.add_rect([g.code - 4.0, y], [g.code - 2.0, y + g.lh], ink(theme::OK)).filled(true).build();
+            }
+            let glyph = match mark.went {
+                Went::Held => Some(Icon::Forward),
+                Went::Ran => Some(Icon::Play),
+                Went::Waits => Some(Icon::Clock),
+                _ => None,
+            };
+            if let Some(glyph) = glyph {
+                icon::draw_on(ui, &theme::paint(), glyph, [g.code - ICON - 5.0, y + (g.lh - ICON) * 0.5], ICON, 1.0);
+            }
+        }
+        if let Some(can) = stops {
+            let over = hover && ui.is_mouse_hovering_rect([g.min[0], y], [g.min[0] + STOP_W, y + g.lh]);
+            let set = mark.is_some_and(|m| m.stop);
+            if set || (over && can.is_ok()) {
+                let at = [g.min[0] + STOP_W * 0.5 + 2.0, y + g.lh * 0.5];
+                list.add_circle(at, 6.0, ink(if set { theme::ERROR } else { theme::ERROR_SOFT })).filled(true).build();
+            }
+            if over {
+                ui.tooltip(|| ui.text(match can {
+                    Ok(()) if set => "Take the stop off this line (F9)",
+                    Ok(()) => "Stop the game when a script gets to this line (F9)",
+                    Err(why) => why,
+                }));
+                if can.is_ok() && ui.is_mouse_clicked(MouseButton::Left) {
+                    hits.stop = Some(line);
+                }
+            }
         }
         let number = (line + 1).to_string();
         let x = g.number - INSET - ui.calc_text_size(&number)[0];
@@ -449,6 +507,23 @@ pub(super) fn draw(
                     list.add_line([x, y + 1.0], [x, y + g.lh - 1.0], ink(theme::TEXT)).build();
                 }
             }
+            if let Some(mark) = mark {
+                let _regular = ui.push_font(fonts.regular);
+                let mut right = g.end - INSET;
+                let text = y + (g.lh - ui.text_line_height()) * 0.5;
+                if !mark.value.is_empty() {
+                    let left = right - ui.calc_text_size(&mark.value)[0] - INSET;
+                    list.add_rect([left, y + 1.0], [right, y + g.lh - 1.0], ink(theme::CONTROL)).filled(true).build();
+                    list.add_rect([left, y + 1.0], [right, y + g.lh - 1.0], ink(theme::LINE_STRONG)).build();
+                    list.add_text([left + INSET * 0.5, text], ink(theme::TEXT), &mark.value);
+                    right = left - INSET;
+                }
+                if !mark.words.is_empty() {
+                    let colour = if mark.went == Went::Held { theme::WARN } else { theme::DIM };
+                    let left = right - ui.calc_text_size(&mark.words)[0];
+                    list.add_text([left.max(x(end) + g.cell), text], ink(colour), &mark.words);
+                }
+            }
             let first_note = notes.partition_point(|note| note.line < line);
             for note in notes[first_note..].iter().take_while(|n| n.line == line) {
                 let mut left = x(end) + 2.0 * g.cell;
@@ -483,6 +558,29 @@ pub(super) fn draw(
         list.add_rect([g.end + 1.0, thumb_y], [g.max[0] - 1.0, (thumb_y + thumb_h).min(g.max[1])], ink(theme::SCRIPT_MARK))
             .filled(true).build();
     }
+    if overview {
+        // One bar a run of same-coloured text. A text longer than the edge
+        // is thinned to a row a pixel pair, so the work is bounded.
+        let count = rows.rows.len();
+        let slots = ((height / MINI_LINE) as usize).max(1);
+        let by = count.div_ceil(slots).max(1);
+        let _clip = ui.push_clip_rect([g.end, g.min[1]], g.max, true);
+        for row in (0..count).step_by(by) {
+            let Row::Source(line) = rows.rows[row] else { continue };
+            let y = mark_y(row);
+            let start = buffer.line_start(line);
+            let source = buffer.line(line);
+            let first = tokens.partition_point(|t| t.range.end <= start);
+            for token in tokens[first..].iter().take_while(|t| t.range.start < start + source.len()) {
+                let from = column(source, token.range.start.saturating_sub(start));
+                let to = column(source, (token.range.end - start).min(source.len()));
+                let at = |col: usize| (g.end + MINI_PAD + col as f32 * MINI_CELL).min(g.max[0]);
+                let mut ink_colour = colour(token.kind, light);
+                ink_colour[3] *= 0.6;
+                list.add_rect([at(from), y], [at(to), y + MINI_LINE * 0.75], ink(ink_colour)).filled(true).build();
+            }
+        }
+    }
     let marker = |line: usize, colour| {
         let y = mark_y(rows.line_row(line));
         list.add_line([g.end + 2.0, y], [g.max[0] - 2.0, y], ink(colour)).thickness(2.0).build();
@@ -498,6 +596,15 @@ pub(super) fn draw(
             last_pixel = Some(pixel);
         }
     }
+    for mark in lines {
+        match mark.went {
+            _ if mark.stop => marker(mark.line, theme::ERROR),
+            Went::Held => marker(mark.line, theme::WARN),
+            Went::Ran => marker(mark.line, theme::OK),
+            _ => {}
+        }
+    }
+    marker(cursor_line, theme::ACCENT_BRIGHT);
     for fault in faults {
         marker(buffer.line_of(fault.range.start), theme::severity_colour(fault.severity));
     }

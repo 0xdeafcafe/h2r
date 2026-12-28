@@ -449,7 +449,7 @@ builds with the `rules` cargo feature; with the `rules` switch off
 
 | Method and access | Parameters | Result |
 |---|---|---|
-| `rules.state` (read) | `{}` or omitted | `{running, refused?, script?, version?, hash?, source?, carrier?, scoring?, options?, authority?, stopped?, budget?, pending, errors, last_reload?, blocked?, labelled?}` |
+| `rules.state` (read) | `{}` or omitted | `{running, refused?, script?, version?, hash?, source?, carrier?, scoring?, options?, authority?, stopped?, budget?, pending, errors, last_reload?, blocked?, labelled?, ran?}` |
 | `rules.zones` (read) | `{}` or omitted | `{zones: [{id, label, number?, shape: "area" \| "corners" \| "default" \| "volume", area, at, reports}]}` |
 | `rules.reload` (act) | `{ir_b64 \| source, mode?: auto \| in_place \| restart}` | `{mode: in_place \| restarted, hash, reasons, tick}` |
 
@@ -464,7 +464,7 @@ not built"). `hash` is the blob's SHA-256 in hex, or the record's
 and `version` are its header's, `source` is `builtin` or `live`,
 `carrier` the active variant record's physical index (6 on a script-index
 record), `scoring` who scores the game,
-`options` the record's option bits, and `authority` what
+`options` the option bits it runs with, and `authority` what
 `GAME_ENGINE_AUTHORITATIVE` answered at the first tick boundary (absent
 before it). `scoring` is `script`: the running script's VM scores. A
 script with a `uses` line has `scoring` `carrier`; its game
@@ -477,7 +477,9 @@ estimate. `pending` counts the calls waiting for the next tick boundary.
 `errors` holds the latest 16 calls the engine refused, each with its
 `tick`, `call` (the entry's name) and `error`. `last_reload` is the
 last `rules.reload` on this run: its `mode` (`in_place`, `restarted` or
-`refused`), `hash`, `tick` and `reasons` (for a refusal, why).
+`refused`), `hash`, `tick` and `reasons` (for a refusal, why). `ran` has where
+each handler last left off, `{handler, op, tick}`: its place in the script and
+the op in it, whose source line `rules::lang::lines` gives.
 
 `blocked` lists every problem the host's start gate found with the map
 ([rules-start-gate.md](../../formats/rules/rules-start-gate.md)), in the check's
@@ -517,7 +519,8 @@ corners name the same zone and report none)
 (`ir_b64`, the IR's bytes in base64, as Studio sends it) or the
 `source` to compile; exactly one. With `mode` `auto` (the default) a
 script that keeps the running one's state shape goes in place between
-ticks, and keeps every variable's value; any other restarts the game on
+ticks, and keeps every variable's value; an option whose default changed runs
+with the new one; any other restarts the game on
 the same map and variant with the new script, and `reasons` says why it
 could not go in place. `in_place` refuses rather than restart;
 `restart` always restarts. A restart answers once the game has taken

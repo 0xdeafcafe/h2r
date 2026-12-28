@@ -50,6 +50,7 @@ pub mod host_threads;
 pub mod memory_forensics;
 pub mod memory_serve;
 pub mod hot;
+pub mod hs;
 pub mod picture;
 pub mod picture_surface;
 pub mod live;

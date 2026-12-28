@@ -622,6 +622,37 @@ h2 agent hs.eval '{"expression":"my_global"}'
 h2 agent hs.eval '{"expression":"(begin (set counter 3) counter)","type":"short"}'
 ```
 
+### `hs.swap`
+
+`hs.swap` puts changed scripts into the running level at a tick boundary,
+without loading it
+([script-swap.md](../../formats/hs/script-swap.md);
+`crates/extensions/agent/src/hot/script_swap.rs`). It is an act method, gated
+as the tag writes are.
+
+| Param | Is |
+|---|---|
+| `source` | The changed scripts and globals. One the level has already as it is changes nothing |
+| `threads` | `start_again` (the default) or `finish`: what a thread inside a changed script does |
+| `run_finished` | Start a changed script that had run to its end once more |
+| `check` | Say what it would do, and change nothing |
+| `names` | `[{type, name, value}]`: names the level's own scripts do not use yet, as the caller's level has them |
+| `builtins` | `{index: name}`: builtins the level's scripts do not call |
+| `epoch`, `confirm_peers` | As the tag writes take them |
+
+The answer is `{applied, tick, scripts, globals, unchanged, nodes, free_nodes,
+moved, line}`. Each of `scripts` has its `name`, `added`, `inside` and how it
+`stands`: `when_called`, `starts_again`, `finishing`, `asleep`, `finished` or
+`starts`. `line` says it in a sentence.
+
+Problems in the text are `INVALID_PARAMS` with `data.problems`, as `hs.eval`'s.
+A change the running level cannot take is `REFUSED` with `data {why, reload:
+true}`: load the level again with the script.
+
+```sh
+h2 agent hs.swap '{"source":"(script startup waits (begin (sleep 30) (log 1)))"}'
+```
+
 ## `pointer`: the menu pointer
 
 These four drive the same `input::pointer` slots a mouse or a VR hand does,

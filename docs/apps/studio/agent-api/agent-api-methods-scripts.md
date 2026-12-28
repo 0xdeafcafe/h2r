@@ -143,6 +143,16 @@ problems also have `code`.
   game, with the game paused (the call answers on its next tick) or with a
   game that does not list `hs.eval`. The Scripts tab's expression box sends
   the same call.
+  `script.swap {source?, threads?, run_finished?}` puts a script into
+  Studio's own running level without loading it, through the game's
+  `hs.swap` ([agent-api-input.md](../../../extensions/agent/agent-api-input.md#hsswap)).
+  The text (default: the one being edited) is compiled here first with the
+  level's names; problems are an answer, `{ok: false, errors}`. It answers
+  `{ok: true, queued: true}`, and `script.live`'s `went` has the game's
+  answer or its reason for refusing. `REFUSED` with no running test of the
+  level. `script.live {when?, threads?}` reads or sets when a script goes in
+  by itself (`asked`, `on_save`, `as_typed`) and what a running one does with
+  its new text (`start_again`, `finish`).
 - **Game type scripts.** `rules.*` drive the one script the Game types
   screen shows (`app/rules_edit.rs`). Each answers its state:
   `title`, `path`, `dirty`, `problems` (each `line`, `col` from 1,
@@ -169,6 +179,12 @@ problems also have `code`.
   in_place | restarted, hash, tick, reasons}` or `{state: refused, why}`
   (not paired, a game without `rules.reload`, or the game's refusal;
   [Rules scripts](../../../extensions/agent/agent-api-modes.md#rules-scripts)).
+  `rules.live {on_save?, as_typed?, mode?}` reads or sets how the script goes
+  into the match by itself. Its answer has what the last update `did` and
+  `why`, `runs` (the match has this script or an earlier text of it),
+  `waits` (why what is typed is not in yet) and `lit`: the lines the match's
+  handlers left off at in the last ten seconds, while it has this very text.
+  While it runs, `rules.option.set` changes the option in the match at once.
   `rules.get`'s `game` is what the game says of the script it plays:
   `state`, its own `rules.state` as it last answered, and `why` when it
   could not. Each `rules.get` has Studio ask the game again, at most once

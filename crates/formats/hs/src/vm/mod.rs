@@ -21,6 +21,7 @@ mod limits;
 pub mod mock;
 mod state;
 mod suspend;
+mod swap;
 mod thread;
 mod value;
 
@@ -36,6 +37,7 @@ pub use limits::{
 pub use thread::{Category, DORMANT, FINISHED, Schedule, ScheduleSlot, Thread, ThreadState};
 pub use state::{StateError, VmState};
 pub use suspend::{Answer, Pass, PendingCall, Started};
+pub use swap::{Stands, Threads};
 pub use value::{Cell, HsType, StringRef, Value};
 
 use crate::{Catalog, Datum, Node, Scenario};

@@ -89,6 +89,13 @@ const METHODS: &[MethodDef] = &[
         r#"{"mode":"auto"}"#,
     ),
     def(
+        m::RULES_LIVE,
+        "How the script goes into the running match by itself, and what the match has: `on_save` (each save puts it in), `as_typed` (what is typed goes in after a pause, once it builds, without a save) and `mode` (rules.reload's). `runs`: the match has this script, or an earlier text of it. `waits`: why what is typed is not in yet. `lit`: the lines the match's handlers left off at in the last ten seconds, while it has this very text. While it runs, rules.option.set changes the option in the match at once. With no params it only answers",
+        r#"{"on_save?":"boolean","as_typed?":"boolean","mode?":"auto|in_place|restart"}"#,
+        r#"{"on_save":"boolean","as_typed":"boolean","mode":"string","runs":"boolean","did":"string|null","why":"string|null","waits":"string|null","reload":"{state,...} (rules.get's)","lit":"[{line,seconds}]"}"#,
+        r#"{"as_typed":true}"#,
+    ),
+    def(
         m::RULES_EXTERNAL,
         "Open the script in VS Code (editor code), Zed (zed) or any editor (auto, the default), at line (default: the cursor's): saved to its file, or a new one under the data root, which is watched both ways. launch false only answers the file and the commands that would open it. REFUSED when launching and no such editor is found",
         r#"{"editor?":"code|zed|auto","line?":"integer","launch?":"boolean"}"#,
@@ -167,6 +174,31 @@ fn save(app: &mut App, p: &P) -> Reply {
     }
 }
 
+/// `rules.live`.
+fn live(r: &mut RulesEditor, p: &P) -> Reply {
+    let mode = p.opt_str("mode")?.map(mode).transpose()?;
+    let on_save = if p.has("on_save") { Some(p.bool("on_save")?) } else { None };
+    let as_typed = if p.has("as_typed") { Some(p.bool("as_typed")?) } else { None };
+    r.mode = mode.unwrap_or(r.mode);
+    r.reload_on_save = on_save.unwrap_or(r.reload_on_save);
+    r.live.as_typed = as_typed.unwrap_or(r.live.as_typed);
+    r.refresh();
+    r.said.want();
+    let (did, why) = r.went_words().unzip();
+    let lit: Vec<Value> = r.lit().into_iter().map(|l| json!({ "line": l.line + 1, "seconds": l.ago })).collect();
+    Ok(json!({
+        "on_save": r.reload_on_save,
+        "as_typed": r.live.as_typed,
+        "mode": mode_name(r.mode),
+        "runs": r.live.runs(),
+        "did": did,
+        "why": why,
+        "waits": r.waits(),
+        "reload": reload(&r.reload),
+        "lit": lit,
+    }))
+}
+
 fn call(app: &mut App, method: &str, p: &P) -> Reply {
     match method {
         m::RULES_EXTERNAL => return external(app, p),
@@ -176,6 +208,7 @@ fn call(app: &mut App, method: &str, p: &P) -> Reply {
     }
     let r = &mut app.rules;
     match method {
+        m::RULES_LIVE => live(r, p),
         m::RULES_OPEN => {
             let given = ["path", "starter", "source"].iter().filter(|k| p.has(k)).count();
             if given > 1 {
