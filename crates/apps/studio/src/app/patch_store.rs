@@ -72,6 +72,9 @@ pub struct PatchState {
     /// The dialog's "New from this" or "Bring into", asked and not yet
     /// written ([`bring`]).
     pub bring: Option<bring::BringOpen>,
+    /// The last look at the levels' tags came while they were still being
+    /// read, so what asked waits (`App::world_read`).
+    pub(crate) unread: bool,
     /// An archive read and waiting for **Import** (`app::package_stack`).
     pub import: Option<super::package_stack::ImportOpen>,
     /// The local packages' counts, per package set (`App::package_summaries`).

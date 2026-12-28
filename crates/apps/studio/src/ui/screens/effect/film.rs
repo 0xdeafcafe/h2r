@@ -418,11 +418,12 @@ impl Film {
         self.drawn = Some(key);
     }
 
-    /// The bitmap `tag` as a texture to lay flat, once it is in.
-    fn flat(&mut self, app: &mut App, gpu: &mut Gpu<'_>, tag: TagId) -> Option<ExternalTextureId> {
+    /// The bitmap `tag` as a texture to lay flat, once it is in: all of it,
+    /// or one `mark` of a sheet of them.
+    fn flat(&mut self, app: &mut App, gpu: &mut Gpu<'_>, tag: TagId, mark: bool) -> Option<ExternalTextureId> {
         let path = app.shown_tags().tag(tag)?.name.clone();
         if self.flat.as_ref().is_none_or(|f| f.path != path) {
-            let got = app.art_image(&path)?;
+            let got = if mark { app.art_mark(&path)? } else { app.art_image(&path)? };
             if let Some(id) = self.flat.take().and_then(|f| f.id) {
                 let _ = gpu.renderer.unregister_external_texture(id);
             }
@@ -526,7 +527,7 @@ impl Film {
         }
         match of {
             Of::Decal(d) => {
-                let id = self.flat(cx.app, cx.gpu, d.bitmap);
+                let id = self.flat(cx.app, cx.gpu, d.bitmap, true);
                 let ink = lines::between(d.colour_lower, d.colour_upper, d.opacity(self.time));
                 if let (Some(id), Some(corners)) = (id, lines::flat(&view, lines::decal_radius(d))) {
                     faces.push(Over::Face { picture: id.texture_id(), corners, ink });
@@ -534,7 +535,7 @@ impl Film {
                 over.extend(lines::square(lines::decal_radius(d), t::DIM));
             }
             Of::Lens(l) => {
-                let id = self.flat(cx.app, cx.gpu, l.bitmap);
+                let id = self.flat(cx.app, cx.gpu, l.bitmap, false);
                 lines::flare(l, aspect, id.map(|id| id.texture_id()), &mut faces);
             }
             Of::Light(l) => over.extend(lines::light(l)),

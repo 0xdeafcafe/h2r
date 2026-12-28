@@ -122,7 +122,7 @@ impl TagDoc {
     fn lay_copy(&self, like: TagId) -> Result<(u32, Vec<u8>), String> {
         let from = self.tag(like).ok_or("no such tag")?;
         let layout = self.layout(like).ok_or(NO_LAYOUT)?;
-        let l = self.loaded.as_ref().ok_or("no scenario is open")?;
+        let l = self.loaded.as_ref().ok_or("no level is open")?;
         let base = (u64::from(l.ext_base) + l.ext.len() as u64).next_multiple_of(16);
         let base = u32::try_from(base).map_err(|_| "no address room left")?;
         let mut lay = Lay { doc: self, from: like, base, bytes: Vec::new() };
@@ -154,7 +154,7 @@ impl TagDoc {
         let (tag, label) = (first.id, format!("drop {}", first.name));
         let step = Step { label, shape: true, gone, ..Step::default() };
         self.changed_tag_step(tag, &step);
-        let l = self.loaded.as_mut().ok_or("no scenario is open")?;
+        let l = self.loaded.as_mut().ok_or("no level is open")?;
         step.gone.iter().for_each(|gone| l.take_out(gone));
         self.push_step(tag, step);
         self.sealed = true;

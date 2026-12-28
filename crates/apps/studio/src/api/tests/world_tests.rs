@@ -427,6 +427,26 @@ fn textures_open_on_the_level_and_preserve_the_sheet_when_switching_views() {
     crate::ui::kit::colour::many::close();
 }
 
+/// Textures opens by its name, as the row in the level's tree opens it, and
+/// asking twice keeps the sheet.
+#[test]
+fn textures_open_by_their_name() {
+    let mut app = App::new();
+    let mut api = Api::new();
+    let e = api.call(&mut app, m::SHELL_OPEN, json!({"page":"textures"})).unwrap_err();
+    assert_eq!(e.code, code::REFUSED, "{}", e.message);
+    assert!(e.message.contains("open a level first"), "{}", e.message);
+
+    let t = Temp::new("world-textures-page");
+    let mut app = super::app(&t);
+    for _ in 0..2 {
+        let shown = call(&mut api, &mut app, m::SHELL_OPEN, json!({"page":"textures"}));
+        assert_eq!(shown["page"], "world");
+        assert!(app.level_colours_open() && crate::ui::kit::colour::many::textures_open());
+    }
+    crate::ui::kit::colour::many::close();
+}
+
 #[test]
 fn world_tool_takes_a_tool_as_the_strip_does_and_reads_what_is_in_hand() {
     let mut app = App::new();

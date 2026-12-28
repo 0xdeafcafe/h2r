@@ -1149,7 +1149,7 @@ and a light (`ligh`) open in the [Effect screen](design/effect.md). A sky
 (`sky `) opens the [Skybox](design/skybox.md) when it is the open level's
 primary sky. Other sky tags open their fields in **Form**. A card's picture of one of these is `FxUi::hover` (`fields::fx`).
 
-For a decal, **Form → Preview** draws its bitmap at the larger radius,
+For a decal, **Form → Preview** draws one mark of its bitmap at the larger radius,
 with the midpoint tint and initial opacity. Drag to orbit, scroll to
 zoom and press F to fit. The picture keeps the distance it opened at, so a
 decal or a light of another size is seen as larger or smaller, and the glass says how wide a decal is and how

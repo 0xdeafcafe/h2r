@@ -110,9 +110,8 @@ fn render(app: &mut App, gpu: &mut Option<Result<Gpu, String>>, p: &P) -> Reply 
     let (mut opened, tag, effect_id) = if app.fx_render_is_shown(map_name.as_deref()) {
         let tag = tag_fields::resolve(app, p)?;
         let group = app.shown_tags().tag(tag).map(|t| t.group);
-        if group.is_some_and(|g| g != fx::EFFE && g != fx::PRT3) {
-            let g = tags::defs::fourcc_text(group.unwrap_or(fx::EFFE));
-            return Err(err(code::REFUSED, format!("{g} tags have no rendered preview (effe and prt3 do)")));
+        if let Some(g) = group.filter(|g| *g != fx::EFFE && *g != fx::PRT3) {
+            return Err(err(code::REFUSED, pic::not_drawn(g)));
         }
         let effect = match &effect_param {
             Some(v) => Some(tag_fields::resolve(app, &P(&json!({ "tag": v })))?),

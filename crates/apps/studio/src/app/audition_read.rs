@@ -246,7 +246,7 @@ impl App {
             let f = std::fs::File::open(&path).map_err(|e| format!("{}: {e}", path.display()))?;
             return Ok(MapAt { reader: Box::new(std::io::BufReader::new(f)), region, name: b.map.clone(), files });
         }
-        let s = self.session.source().ok_or("no scenario is open")?;
+        let s = self.session.source().ok_or("no level is open")?;
         let (reader, base, len) = s.reader_region().map_err(|e| e.to_string())?;
         let name = self.shown_map_name().unwrap_or("the open scenario").to_owned();
         Ok(MapAt { reader: Box::new(reader), region: Some((base, len)), name, files })

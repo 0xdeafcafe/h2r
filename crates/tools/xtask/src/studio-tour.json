@@ -4006,10 +4006,10 @@
     ]
   },
   {
-    "id":"world-textures-compare","area":"world","level":"beavercreek",
+    "id":"world-textures-compare","area":"world","page":"textures","level":"beavercreek",
     "calls": [
       ["shell.open",{"map":"$level","discard":true}],
-      ["shell.open",{"page":"world"}],
+      ["shell.open",{"page":"textures"}],
       ["world.tool",{"textures":"both"}]
     ]
   },

@@ -347,11 +347,11 @@ impl Loaded {
             LinkKind::Global => Ok(Target::Item(Item::Global(link.raw as usize))),
             LinkKind::Tag => Ok(Target::Tag(TagId(link.raw))),
             LinkKind::Object => {
-                let s = scenario.ok_or("no scenario is open")?;
+                let s = scenario.ok_or("no level is open")?;
                 object(s, &link.name)
             }
             LinkKind::Volume => {
-                let s = scenario.ok_or("no scenario is open")?;
+                let s = scenario.ok_or("no level is open")?;
                 let mut found = s
                     .volumes
                     .triggers
@@ -660,7 +660,7 @@ impl super::App {
 
     fn read_scripts(&self) -> Result<Loaded, String> {
         let name = self.session.map_name().unwrap_or("map").to_owned();
-        let source = self.session.source().ok_or("no scenario is open")?;
+        let source = self.session.source().ok_or("no level is open")?;
         let mut map = source.open().map_err(|e| e.to_string())?;
         #[cfg(feature = "native")]
         let executable = match self.source() {
@@ -681,7 +681,7 @@ impl super::App {
 
     /// The scenario payload's address and table header, from the source.
     fn read_script_header(&self) -> Result<(u32, Vec<u8>), String> {
-        let source = self.session.source().ok_or("no scenario is open")?;
+        let source = self.session.source().ok_or("no level is open")?;
         let mut map = source.open().map_err(|e| e.to_string())?;
         hs::Scenario::read_header(&mut map).map_err(|e| e.to_string())
     }

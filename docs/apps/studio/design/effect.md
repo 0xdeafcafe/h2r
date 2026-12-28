@@ -121,7 +121,7 @@ missing name for its path. Bring missing tags into the map before using
 local preview and checks. It cannot connect to a game. Individual playback,
 replay and stop need simulation support and stay disabled.
 
-For a decal, **Form → Preview** draws the bitmap at the larger radius
+For a decal, **Form → Preview** draws one mark of the bitmap at the larger radius
 with the midpoint tint and starting opacity. Drag to orbit, scroll to
 zoom and press F to fit.
 

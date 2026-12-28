@@ -1014,7 +1014,7 @@ impl App {
             return Err(if self.has_bitmaps() {
                 "the open scenario has no bitmaps".to_owned()
             } else {
-                "no scenario is open".to_owned()
+                "no level is open".to_owned()
             });
         }
         if let Ok(n) = u32::from_str_radix(key.strip_prefix("0x").unwrap_or(key), 16)
@@ -1083,7 +1083,7 @@ impl App {
                     .to_owned(),
             );
         }
-        self.session.source().cloned().ok_or_else(|| "no scenario is open".to_owned())
+        self.session.source().cloned().ok_or_else(|| "no level is open".to_owned())
     }
 
     /// Hand the map's save what the Textures tool has changed: every edited

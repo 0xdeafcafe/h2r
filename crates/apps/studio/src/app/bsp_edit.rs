@@ -467,7 +467,7 @@ impl App {
     pub(super) fn bsp_save_ready(&mut self) -> Result<(), String> {
         self.sync_modeling();
         if !self.session.is_open() {
-            return Err("no scenario is open".into());
+            return Err("no level is open".into());
         }
         if let Some(why) = self.bsp_save_refusal() {
             return Err(why);
@@ -501,9 +501,9 @@ impl App {
                 Ok(BspSaved { to: dir.display().to_string(), patch: None, bytes: 0 })
             }
             SaveTarget::File(_) | SaveTarget::Package(_) => Err(
-                "this scenario saves to its own file or map package: save it there (leave out the package)".into(),
+                "this level saves to its own file or map package: save it there (leave out the package)".into(),
             ),
-            SaveTarget::Nothing => Err("no scenario is open".into()),
+            SaveTarget::Nothing => Err("no level is open".into()),
             SaveTarget::EditTarget(_) => self.save_bsp_patch(package),
         }
     }
@@ -511,12 +511,12 @@ impl App {
     /// [`Self::save_bsp`] into a package as a `map-patch` item.
     #[cfg(feature = "native")]
     fn save_bsp_patch(&mut self, package: Option<&str>) -> Result<BspSaved, String> {
-        let source = self.session.source().cloned().ok_or("no scenario is open")?;
+        let source = self.session.source().cloned().ok_or("no level is open")?;
         // One with a package's geometry laid over it is still the disc's.
         if (source.bytes.is_some() && self.laid_geometry().is_none()) || self.session.is_derived() {
-            return Err("the open scenario is a package's map, not the disc's: save it with its package".into());
+            return Err("the open level is a package's map, not the disc's: save it with its package".into());
         }
-        let map = self.session.map_name().ok_or("no scenario is open")?.to_owned();
+        let map = self.session.map_name().ok_or("no level is open")?.to_owned();
         let changes = self.geometry_changes();
         let base = source.read_base().map_err(|e| format!("the disc map does not read: {e}"))?;
         let title = format!("{map} level geometry");

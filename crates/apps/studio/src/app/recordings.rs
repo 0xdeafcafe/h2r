@@ -217,7 +217,7 @@ impl super::App {
     }
 
     pub(crate) fn read_recordings(&self) -> Result<(Vec<Row>, Doc), String> {
-        let source = self.session.source().ok_or("no scenario is open")?;
+        let source = self.session.source().ok_or("no level is open")?;
         let mut map = source.open().map_err(|e| e.to_string())?;
         let (rows, doc) = read(&mut map)?;
         // A level opened from a package has its own.

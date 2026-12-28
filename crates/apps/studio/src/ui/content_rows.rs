@@ -63,7 +63,7 @@ pub enum Row {
 }
 
 impl Row {
-    /// The reason this row has nothing to do while no scenario is open.
+    /// The reason this row has nothing to do while no level is open.
     pub fn needs_scenario(self) -> Option<&'static str> {
         match self {
             Self::MapTags => Some("Open a level first: it lists its tags"),

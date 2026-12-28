@@ -132,7 +132,7 @@ impl Mesh {
         let bevelled: BTreeSet<EdgeId> = edges.iter().copied().collect();
         let mut plan = Plan::default();
         for &e in edges {
-            let [l1, l2] = self.edge_loops(e)[..] else { return Err(MeshError::NotBoundary) };
+            let [l1, l2] = self.edge_loops(e)[..] else { return Err(MeshError::OneFace) };
             if self.loop_face(l1) == self.loop_face(l2) || self.loop_vert(l1) == self.loop_vert(l2) {
                 return Err(bad("a bevelled edge needs two faces that run it in opposite directions"));
             }

@@ -198,3 +198,16 @@ fn a_graph_goes_on_one_material_and_the_rest_keep_their_look() {
     let none = draw(&gpu, &mut painter, &mesh, None, 0.0);
     assert!(count(&none, 1) == 0 && count(&none, 0) > 100);
 }
+
+/// A decal lays one mark of its sheet, not all of them.
+#[test]
+fn a_mark_is_cut_out_of_its_sheet() {
+    // Four marks across, each of one colour, two texels to a side.
+    let texel = |x: u32| [x as u8 / 2, 0, 0, 255];
+    let rgba: Vec<u8> = (0..2).flat_map(|_| (0..8).flat_map(texel)).collect();
+    let sheet = Image::from_rgba(8, 2, rgba, Vec::new());
+    let mark = cut_out(&sheet, [0.5, 0.75, 0.0, 1.0]);
+    assert_eq!((mark.width, mark.height), (2, 2));
+    assert_eq!(mark.rgba, [2u8, 0, 0, 255].repeat(4));
+    assert_eq!(cut_out(&sheet, [0.5, 0.5, 0.0, 1.0]), sheet, "no part of it is all of it");
+}

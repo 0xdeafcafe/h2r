@@ -1105,14 +1105,14 @@ pub const METHODS: &[MethodDef] = &[
     ),
     def(
         m::TAG_NEW_FROM,
-        "New from this (docs/tools/workspace/tag-workspace.md, \"New and take\"): copy tag `tag` as a new tag at `path` (same group), written as a `new` patch in the write target (else `scratch`) over `maps` (a class word or a list; omitted: the open level; INVALID_PARAMS with none open). Each map the patch applies to has its closure counted first: the tags the copy names that the map lacks, the bytes of raw resources copied and the shared-cache pointers kept, and what blocks it (a tag in no layer, one not held exactly, a sound, a group with no definition). With `preflight` nothing is written; otherwise a blocker is REFUSED, named, and nothing is written. Needs the Index (REFUSED while it builds)",
+        "New from this (docs/tools/workspace/tag-workspace.md, \"New and take\"): copy tag `tag` as a new tag at `path` (same group), written as a `new` patch in the write target (else `scratch`) over `maps` (a class word or a list; omitted: the open level; INVALID_PARAMS with none open). Each map the patch applies to has its closure counted first: the tags the copy names that the map lacks, the bytes of raw resources copied and the shared-cache pointers kept, and what blocks it (a tag in no layer, one not held exactly, a sound, a group with no definition). With `preflight` nothing is written; otherwise a blocker is REFUSED, named, and nothing is written. While the levels' tags are still being read it waits, and answers once they are in (workspace.status index says how far they are)",
         r#"{"tag":"string","path":"string","maps?":"string|[string]","package?":"string","label?":"string","preflight?":"boolean"}"#,
         r#"{"package":"string","patch":"{id,tag,op,maps,maps_text,effect}","resolution":"{applies,of,variants,skipped,lacks,summary,effect}","closure":"[{map,summary,added,held,raw_bytes,ok,blockers,notes,tags:[{tag,named_by,held,raw_bytes,shared_pointers,campaign_shared}]}]","ok":"boolean","problems":"[string]","text":"string","wrote":"boolean","receipt?":"{maps,applies,skips,off}"}"#,
         r#"{"tag":"weap:objects\\weapons\\rifle","path":"objects\\weapons\\rifle_copy","maps":["nowhere"],"preflight":true}"#,
     ),
     def(
         m::TAG_TAKE,
-        "Bring into (docs/tools/workspace/tag-workspace.md, \"New and take\"): take tag `tag` from map `from` (omitted: the first map that holds it as its main content) into `maps` (omitted: the open level), written as a `take` patch: the package holds the key and the donor map, never the disc's bytes, and the receiving map's build adds the tag and what it reaches that the map lacks. A map that holds the tag already is skipped, and so is every map when the donor holds only a variant of it. The closure of each applying map is counted first, as `tag.new_from` does. With `preflight` nothing is written; a blocker is REFUSED, named",
+        "Bring into (docs/tools/workspace/tag-workspace.md, \"New and take\"): take tag `tag` from map `from` (omitted: the first map that holds it as its main content) into `maps` (omitted: the open level), written as a `take` patch: the package holds the key and the donor map, never the disc's bytes, and the receiving map's build adds the tag and what it reaches that the map lacks. A map that holds the tag already is skipped, and so is every map when the donor holds only a variant of it. The closure of each applying map is counted first, as `tag.new_from` does. With `preflight` nothing is written; a blocker is REFUSED, named. It waits for the levels' tags as `tag.new_from` does",
         r#"{"tag":"string","from?":"string","maps?":"string|[string]","package?":"string","label?":"string","preflight?":"boolean"}"#,
         r#"{"package":"string","patch":"{id,tag,op,maps,maps_text,effect}","resolution":"{applies,of,variants,skipped,lacks,summary,effect}","closure":"[{map,summary,added,held,raw_bytes,ok,blockers,notes,tags:[{tag,named_by,held,raw_bytes,shared_pointers,campaign_shared}]}]","ok":"boolean","problems":"[string]","text":"string","wrote":"boolean","receipt?":"{maps,applies,skips,off}"}"#,
         r#"{"tag":"weap:objects\\weapons\\rifle","from":"alpha","maps":["beta"],"preflight":true}"#,
@@ -1755,6 +1755,10 @@ pub struct Api {
     /// The socket's `game.wait_frame` calls with no frame yet, answered
     /// between frames ([`Self::settle_waits`]).
     frame_waits: Vec<game_wait::Parked>,
+    /// `tag.new_from` and `tag.take` calls that came while the levels' tags
+    /// were still being read: they run once those are in
+    /// ([`Self::settle_waits`]).
+    tag_waits: Vec<server::Incoming>,
     /// The assistant's questions the owner has yet to answer.
     asks: Vec<assistant::Held>,
     /// `shell.capture` calls the window has yet to draw: the connection and
@@ -1801,6 +1805,7 @@ impl Api {
             window: false,
             waits: Vec::new(),
             frame_waits: Vec::new(),
+            tag_waits: Vec::new(),
             asks: Vec::new(),
             captures: Vec::new(),
             held: Default::default(),
@@ -2359,6 +2364,18 @@ impl Api {
         Some(inc)
     }
 
+    /// Keeps a `tag.new_from` or `tag.take` that the levels' tags were not
+    /// read for yet, to run again once they are; any other call comes back
+    /// to be answered. Neither has written anything by then.
+    fn hold_for_tags(&mut self, app: &mut App, inc: server::Incoming) -> Option<server::Incoming> {
+        let unread = std::mem::take(&mut app.patch_state.unread);
+        if unread && inc.request.id.is_some() && matches!(inc.request.method.as_str(), m::TAG_NEW_FROM | m::TAG_TAKE) {
+            self.tag_waits.push(inc);
+            return None;
+        }
+        Some(inc)
+    }
+
     /// Answers one request from the socket. A `review.wait` with no
     /// verdict yet, or a `game.wait_frame` with no frame yet, is not
     /// answered here: it is parked, so the window stays live
@@ -2374,6 +2391,7 @@ impl Api {
     }
 
     fn take_one(&mut self, app: &mut App, inc: server::Incoming) {
+        app.patch_state.unread = false;
         // An agent connection's call: the scope, before anything else
         // (review.wait and game.wait_frame are not on its list, so are
         // never parked for it).
@@ -2387,6 +2405,9 @@ impl Api {
                 self.call_as(app, &b, &inc.request.method, inc.request.params.clone())
             });
             let Some(inc) = self.hold_for_load(app, generation, inc) else {
+                return;
+            };
+            let Some(inc) = self.hold_for_tags(app, inc) else {
                 return;
             };
             let Some(inc) = self.park_capture(inc, r.as_ref().ok()) else {
@@ -2446,6 +2467,9 @@ impl Api {
                 app.agent_attribute(w, &inc.request.method, &inc.request.params, &mut r);
             }
             let Some(inc) = self.hold_for_load(app, generation, inc) else {
+                return;
+            };
+            let Some(inc) = self.hold_for_tags(app, inc) else {
                 return;
             };
             let said = r.as_ref().and_then(|x| x.result.as_ref());
@@ -2512,6 +2536,11 @@ impl Api {
         self.waits.retain(|parked| !parked.settle(app));
         self.frame_waits.retain(|parked| !parked.settle(app));
         self.asks.retain(|held| !held.settle(app));
+        if !self.tag_waits.is_empty() && !app.levels_being_read() && !app.loads.busy() {
+            for inc in std::mem::take(&mut self.tag_waits) {
+                self.take(app, inc);
+            }
+        }
         // The owner pressed the button of a step the assistant was refused.
         for errand in std::mem::take(&mut app.assistant.errands) {
             let went = self.call(app, &errand.method, errand.params.clone());
@@ -2539,6 +2568,11 @@ impl Api {
     /// How many `review.wait` calls are parked.
     pub fn waiting(&self) -> usize {
         self.waits.len()
+    }
+
+    /// How many calls wait for the levels' tags to be read.
+    pub fn tags_waiting(&self) -> usize {
+        self.tag_waits.len()
     }
 
     /// How many `game.wait_frame` calls are parked.
