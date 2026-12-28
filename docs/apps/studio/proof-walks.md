@@ -40,7 +40,9 @@ and size, drags to turn a piece and Shift clicks to keep the second one's
 height. It checks the original scenery entries through Undo, Redo and a
 fresh launch.
 Separate walks drag a trigger volume, place a squad and a firing position on
-Delta Approach, and save and reopen a Forge variant. Each walk checks the
+Delta Approach, and save and reopen a Forge variant. The squad walk
+also types a facing for the second member and checks that the first
+member stays unchanged. Each walk checks the
 edited entries, picture, Undo and Redo, and the saved package after a fresh
 launch. Its `game/check.json` describes the in-game check.
 `resize_and_link_trigger` moves the near face by 0.75 units with the opposite
