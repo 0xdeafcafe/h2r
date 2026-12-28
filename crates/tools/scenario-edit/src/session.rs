@@ -92,6 +92,7 @@ struct Doc {
     saved_step: Option<u64>,
     world: Arc<Vec<Tri>>,
     max_clusters: Option<usize>,
+    opening_point: Option<usize>,
     /// How many BSP sections failed to load.
     world_failed: usize,
     /// The water the map came with, or why it did not read
@@ -1050,6 +1051,10 @@ impl Session {
                 .errors
                 .push((TagId::NULL, format!("reading new models: {e}"))),
         }
+    }
+
+    pub fn opening_point(&self) -> Option<usize> {
+        self.doc.as_ref()?.opening_point
     }
 
     pub fn camera(&self) -> &Camera {

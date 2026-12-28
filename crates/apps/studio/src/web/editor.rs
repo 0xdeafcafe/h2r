@@ -133,7 +133,7 @@ impl Editor {
 
     /// Show the level, read from the same map. It comes to the front unless
     /// another page was opened while it was read.
-    pub fn open_level(&mut self, session: Session, details: Box<scenario_edit::session::ReadDetails>, background: bool) {
+    pub fn open_level(&mut self, session: Session, mut details: Box<scenario_edit::session::ReadDetails>, background: bool) {
         let previous = self.app.front_page();
         let link = background.then(|| self.app.frame.chain.current().cloned()).flatten();
         let waiting = match self.app.front_page() {
@@ -142,6 +142,7 @@ impl Editor {
             _ => true,
         };
         self.app.open_level(session);
+        details.restore_opening(&mut self.app.session);
         self.details = Some((self.app.level, details));
         self.first_frame = true;
         if background {

@@ -174,11 +174,11 @@ pub fn read_map_offering(
     }
     stage(ReadStage::Structure)?;
     let mut raw = geometry::RawFiles::open(&source)?;
-    let lit = geometry::world_parts_lit(&mut map, &mut raw).unwrap_or_default();
+    let (lit, leaves) = geometry::world_parts_for_open(&mut map, &mut raw).unwrap_or_default();
     let world_failed = lit.failed;
     let world = geometry::opaque_triangles(&lit.parts);
     let indexed = Instant::now();
-    let index = crate::collision_view::RenderIndex::new(&world);
+    let mut index = crate::collision_view::RenderIndex::new(&world, leaves);
     let index_time = indexed.elapsed();
     let water = crate::water::read(&mut map, &lit).map_err(|e| e.to_string());
     stage(ReadStage::Pathfinding)?;
@@ -197,7 +197,9 @@ pub fn read_map_offering(
     });
     began.push(("the opening camera", Instant::now()));
     let poses = OpeningPoses::of(&scenario, &markers, map.header().cache_type == map::CacheType::Multiplayer);
-    let camera = poses.choose(&mut map, &index, &world, &markers, Some(&pathfinding), options.opening_aspect);
+    let camera = poses.choose(&mut index, &world, &markers, Some(&pathfinding), options.opening_aspect);
+    let opening_point = camera.exact.and_then(|_| scenario.camera_poses().take(4)
+        .position(|(eye, angles)| Camera::at(eye, angles) == Some(camera)));
     let fitted_aspect = (world.is_empty() && camera.exact.is_none()).then_some(options.opening_aspect);
     let ends = began.iter().skip(1).map(|(_, at)| *at).chain([Instant::now()]);
     let mut times: Vec<_> = began.iter().zip(ends).map(|((what, at), end)| (*what, end.duration_since(*at))).collect();
@@ -240,6 +242,7 @@ pub fn read_map_offering(
         opened_plants: Default::default(),
         world: Arc::new(world),
         max_clusters: lit.max_clusters,
+        opening_point,
         world_failed,
         water,
         collision: None,
@@ -331,6 +334,23 @@ impl MapDetail {
 }
 
 impl ReadDetails {
+    /// Check the document's moved first camera against the same geometry
+    /// and remaining ray allowance before handing the read to a worker.
+    pub fn restore_opening(&mut self, session: &mut Session) {
+        if session.cache_type() != Some(map::CacheType::Multiplayer) { return; }
+        let Some((at, angles)) = session.scenario().and_then(|s| s.moved_camera(0)) else { return };
+        let began = Instant::now();
+        if let Some(camera) = Camera::at(at, angles)
+            && self.collision.as_mut().is_some_and(|read| read.accepts_camera(camera))
+        {
+            *session.camera_mut() = camera;
+            if let Some(doc) = session.doc.as_mut() { doc.opening_point = Some(0); }
+        } else if let Some(doc) = session.doc.as_mut() && doc.opening_point == Some(0) {
+            doc.opening_point = None;
+        }
+        if let Some((_, time)) = self.times.last_mut() { *time += began.elapsed(); }
+    }
+
     pub fn stage(&self) -> Option<ReadStage> {
         if self.collision.is_some() { Some(ReadStage::Collision) }
         else { self.art.as_ref().map(|_| ReadStage::Art) }

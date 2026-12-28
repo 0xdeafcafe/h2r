@@ -86,22 +86,22 @@ impl<'a> Payload<'a> {
 // coll
 // ---------------------------------------------------------------------------
 
-/// Point location before the editor has decoded any surface rings. Borrow
-/// the structure's arrays in place, visiting only the nodes on the path.
-pub struct StructureLeaves<'a> {
-    nodes: &'a [u8],
-    planes: &'a [u8],
-    clusters: &'a [u8],
+/// The three raw arrays needed for point location. Keep these out of the
+/// structure tag already in hand so a camera probe needs no file reads.
+pub struct StructureLeaves {
+    nodes: Box<[u8]>,
+    planes: Box<[u8]>,
+    clusters: Box<[u8]>,
 }
 
-impl<'a> StructureLeaves<'a> {
-    pub fn read(bytes: &'a [u8], base: u32) -> Result<Self> {
+impl StructureLeaves {
+    pub fn read(bytes: &[u8], base: u32) -> Result<Self> {
         let view = crate::geometry::TagView::new(bytes, base);
         let bsp = view.block_bytes(bytes, crate::pathfinding::SBSP_COLLISION_FIELD, Bsp::STRUCTURE_SIZE)?;
         Ok(Self {
-            nodes: view.block_bytes(bsp, 0, 8)?,
-            planes: view.block_bytes(bsp, 8, 16)?,
-            clusters: view.block_bytes(bytes, 0x2c, 8)?,
+            nodes: view.block_bytes(bsp, 0, 8)?.into(),
+            planes: view.block_bytes(bsp, 8, 16)?.into(),
+            clusters: view.block_bytes(bytes, 0x2c, 8)?.into(),
         })
     }
 
@@ -118,7 +118,7 @@ impl<'a> StructureLeaves<'a> {
                 Child::None => return false,
                 Child::Leaf(i) => {
                     let at = i as usize * 8;
-                    return at + 2 <= self.clusters.len() && i16_at(self.clusters, at) >= 0;
+                    return at + 2 <= self.clusters.len() && i16_at(&self.clusters, at) >= 0;
                 }
                 Child::Node(i) => i as usize * 8,
             };

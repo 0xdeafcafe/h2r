@@ -1,9 +1,8 @@
 //! A fixed number of views from places the level actually uses. The same
 //! candidates and tests serve Studio, the browser and level-view.
 use super::{BlockKind, Camera, Marker, Scenario, Tri, geometry, opening_bounds};
-use crate::collision_view::{Opening, RenderIndex};
+use crate::collision_view::RenderIndex;
 use crate::geometry::add;
-use crate::save::MapReader;
 
 #[derive(Default)]
 pub struct OpeningPoses {
@@ -50,8 +49,7 @@ impl OpeningPoses {
     /// surface rings or instances. Render probes include instanced walls.
     pub fn choose(
         &self,
-        map: &mut map::Map<MapReader>,
-        index: &RenderIndex,
+        index: &mut RenderIndex,
         world: &[Tri],
         markers: &[Marker],
         nav: Option<&crate::nav_view::LevelPathfinding>,
@@ -67,7 +65,7 @@ impl OpeningPoses {
         if let Some(nav) = nav {
             let stride = (nav.sectors.len() / 8).max(1);
             for group in nav.sectors.chunks(stride).take(8) {
-                if let Some(floor) = group.iter().filter(|s| s.floor() && s.ring.len() >= 3)
+                if let Some(floor) = group.iter().take(32).filter(|s| s.floor() && (3..=64).contains(&s.ring.len()))
                     .max_by_key(|s| s.ring.len())
                 {
                     let eye = add(floor.center(), [0., 0., 0.6]);
@@ -77,23 +75,8 @@ impl OpeningPoses {
                 }
             }
         }
-        let mut inside = vec![false; candidates.len()];
-        let mut trees = false;
-        for id in geometry::scenario_bsps(map).unwrap_or_default() {
-            let Some(base) = map.tag(id).ok().and_then(|t| t.location).map(|l| l.address) else { continue };
-            let Ok(bytes) = map.read_tag_bytes(id) else { continue };
-            let Ok(tree) = tags::collision::StructureLeaves::read(&bytes, base) else { continue };
-            if !tree.has_clusters() { continue; }
-            trees = true;
-            for (valid, camera) in inside.iter_mut().zip(&candidates) {
-                *valid |= tree.contains(camera.eye());
-            }
-            if inside.iter().all(|v| *v) { break; }
-        }
-        let mut probes = Opening::new(index, world);
-        candidates.iter().zip(inside)
-            .find(|(camera, valid)| (!trees || *valid) && probes.sees_level(camera))
-            .map_or_else(|| index.overview(aspect), |(camera, _)| *camera)
+        index.pick(world, candidates)
+            .unwrap_or_else(|| index.overview(aspect))
     }
 }
 

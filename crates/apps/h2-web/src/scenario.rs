@@ -139,17 +139,10 @@ pub fn record(
     let level = maps_path(&noted.first().ok_or("no map to read")?.0);
     let fs: Arc<dyn Fs> = Arc::new(fs);
     load_tags(&fs, &level, registry)?;
-    let (session, details) = open_shape(fs.clone(), &level)?;
+    // The shape already reads every structure tag for its materials and
+    // point-location tables. The continuation needs no additional ranges.
+    let (session, details) = open_shape(fs, &level)?;
     drop(details);
-    // The continuation only reads the raw structure tags. Record their
-    // ranges here without classifying every face a second time.
-    let mut map = MapSource::on(fs, &level).open().map_err(|e| e.to_string())?;
-    if let Some(scenario) = session.scenario() {
-        for id in scenario.structure_bsps().unwrap_or_default() {
-            let _ = map.read_tag_bytes(id);
-        }
-    }
-    drop(map);
     let mut summary =
         Summary { placements: session.markers().len(), triangles: session.world().0.len(), held: 0 };
     // Its memory goes before the bytes are read again.

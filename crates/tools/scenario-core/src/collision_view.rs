@@ -221,7 +221,7 @@ pub fn render_triangles(parts: &[WorldPart]) -> Vec<Tri> {
 }
 
 mod opening;
-pub use opening::{Opening, RenderIndex};
+pub use opening::RenderIndex;
 
 /// A grid of render triangles by their bounds, for [`classify`].
 struct Grid {
@@ -553,7 +553,15 @@ impl CollisionRead {
         }
     }
 
+    /// The saved document is applied before the first collision step,
+    /// while only opaque triangles are in the grid.
+    pub fn accepts_camera(&mut self, camera: geometry::Camera) -> bool {
+        self.render.is_empty() || (self.glass.is_empty() && self.next == 0
+            && self.index.pick(&self.render, [camera]).is_some())
+    }
+
     pub fn step<R: Read + Seek>(&mut self, map: &mut Map<R>) -> Option<LevelCollision> {
+        self.index.leaves.clear();
         if !self.transparent.is_empty() {
             let at = self.glass.len();
             while let Some(part) = self.transparent.pop() {

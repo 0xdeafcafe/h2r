@@ -519,18 +519,20 @@ impl Job {
         let parts = self.timed("the structure, for the camera and collision", || {
             let map = open.as_mut()?;
             let mut raw = RawFiles::open(source).ok()?;
-            geometry::world_parts(map, &mut raw).ok()
+            geometry::world_parts_for_open(map, &mut raw).ok()
         });
-        let (parts, _) = parts.unwrap_or_default();
+        let (lit, leaves) = parts.unwrap_or_default();
+        let parts = lit.parts;
+        drop(lit.lightmaps);
         current()?;
-        let (world, index) = self.timed("the structure index", || {
+        let (world, mut index) = self.timed("the structure index", || {
             let world = geometry::opaque_triangles(&parts);
-            let index = RenderIndex::new(&world);
+            let index = RenderIndex::new(&world, leaves);
             (world, index)
         });
         current()?;
         let camera = self.timed("the opening camera", || {
-            open.as_mut().map_or_else(Camera::default, |map| poses.choose(map, &index, &world, markers, None, FRAME_ASPECT))
+            poses.choose(&mut index, &world, markers, None, FRAME_ASPECT)
         });
         self.send(Step::Camera(camera));
         current()?;

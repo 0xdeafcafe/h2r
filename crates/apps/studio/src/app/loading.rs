@@ -526,7 +526,6 @@ fn work(
     let Some(plan) = tags else {
         let read = read_map_offering(source, &name, cache_key, options, &mut progress, offer)
             .map_err(|e| e.to_string())?;
-        if !options.defer_details { log_times(&read); }
         return Ok(Landed::Level { read, package, laid, tags: None, copy: early });
     };
     // The tag document reads beside the level, from its own cursor over
@@ -550,14 +549,7 @@ fn work(
         (read, tags)
     });
     let read = read.map_err(|e| e.to_string())?;
-    if !options.defer_details { log_times(&read); }
     Ok(Landed::Level { read, package, laid, tags, copy: early })
-}
-
-/// One line of Studio's log: what each part of a level's read took. The
-/// tags are read beside them, with a line of their own.
-fn log_times(read: &ReadMap) {
-    eprintln!("studio: {} read: {}", read.name(), read.times());
 }
 
 impl App {
@@ -604,7 +596,7 @@ impl App {
         self.session.bake_roots = self.bake_roots();
         let mut options = self.session.read_options();
         options.opening_aspect = self.opening_aspect();
-        options.defer_details = self.loads.background || self.loads.stream_details;
+        options.defer_details = true;
         let stage = Arc::new(AtomicUsize::new(0));
         let cancel = Arc::new(AtomicBool::new(false));
         if !self.loads.background || self.loads.replaying {
@@ -694,6 +686,16 @@ impl App {
 
     fn start_details(&mut self, name: String, mut details: Box<ReadDetails>) {
         let world = self.session.world_rev();
+        details.restore_opening(&mut self.session);
+        if !self.loads.background && !self.loads.stream_details {
+            while details.stage().is_some() {
+                if let Some(detail) = details.step(&|| false) {
+                    self.session.install_detail(world, detail);
+                }
+            }
+            eprintln!("studio: {name} read: {}", details.times());
+            return;
+        }
         let cancel = Arc::new(AtomicBool::new(false));
         let flag = cancel.clone();
         let (tx, rx) = mpsc::channel();
@@ -992,10 +994,6 @@ impl App {
                 }
                 self.open_made_mist();
             }
-        }
-        // Nothing was fitted: the view is the level's first camera point.
-        if self.session.camera().exact.is_some() && self.session.cache_type() == Some(map::CacheType::Multiplayer) {
-            self.see_moved_opening();
         }
         self.accept_opening_camera(fitted_aspect);
         if let Open::Derived { key, .. } = open {

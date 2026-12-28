@@ -90,7 +90,18 @@ impl App {
             }
         }
         self.frame.level_framed = true;
-        self.session.frame_play(aspect);
+        if has_world {
+            // The loader validated this eye. Only an explicit Frame all
+            // gets another fit on resize. Never rank placements on the UI.
+            if fresh {
+                self.frame.level_fit = None;
+            } else {
+                self.frame_level_camera();
+            }
+            return;
+        }
+        let bounds = self.session.opening_bounds();
+        *self.session.camera_mut() = scenario_edit::geometry::Camera::frame_play(&bounds, aspect);
         self.frame.level_fit = Some((*self.session.camera(), aspect, has_world));
     }
 
@@ -139,16 +150,8 @@ impl App {
     /// A level newly open: the chain starts at its scenario and the World
     /// shows the level's opening camera.
     fn open_level(&mut self) {
-        // The World frames the level the moment it is open, whether or not
-        // its scenario is known yet (`Session::frame_play`: the box its
-        // spawns, flags and netgame equipment mark, else the trimmed
-        // structure's bounds, seen from open air).
         let level = self.see_level();
-        // Framed on the first frame the level has anything to frame: the
-        // placements load after the level is open, and framing on an empty
-        // level leaves the camera at its default, far off. It fits again
-        // when the structure arrives or the picture changes shape, until
-        // the camera is moved by hand.
+        // Keep the worker's eye. Placement-only levels can still fit the pane.
         if level.is_some() {
             self.fit_level_camera();
         }

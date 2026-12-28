@@ -398,9 +398,26 @@ pub fn world_parts_lit<R: Read + Seek>(
     map: &mut Map<R>,
     raw: &mut dyn RawSource,
 ) -> crate::Result<LitWorld> {
+    read_parts(map, raw, None)
+}
+
+/// As world_parts_lit, keeping the small point-location tables from the
+/// same structure reads for the opening camera.
+pub fn world_parts_for_open<R: Read + Seek>(
+    map: &mut Map<R>, raw: &mut dyn RawSource,
+) -> crate::Result<(LitWorld, Vec<tags::collision::StructureLeaves>)> {
+    let mut leaves = Vec::new();
+    let lit = read_parts(map, raw, Some(&mut leaves))?;
+    Ok((lit, leaves))
+}
+
+fn read_parts<R: Read + Seek>(
+    map: &mut Map<R>, raw: &mut dyn RawSource,
+    mut leaves: Option<&mut Vec<tags::collision::StructureLeaves>>,
+) -> crate::Result<LitWorld> {
     let mut out = LitWorld::default();
     for (id, lightmap) in scenario_bsp_lightmaps(map)? {
-        let shaders = bsp_shaders(map, id).unwrap_or_default();
+        let shaders = read_shaders(map, id, leaves.as_deref_mut()).unwrap_or_default();
         // A wide twin keeps the sections in the structure's `wgeo` tag
         // (docs/engine/wide-geometry.md, "What the guest keeps").
         let read = StructureRender::read(map, id).ok().and_then(|bsp| {
@@ -512,11 +529,23 @@ pub fn opaque_triangles(parts: &[WorldPart]) -> Vec<Tri> {
 /// Per BSP material, its shader's tag ID (`sbsp +0xa4`, stride 0x20, shader
 /// ID at `+0xc`; docs/formats/map/map-format.md).
 pub fn bsp_shaders<R: Read + Seek>(map: &mut Map<R>, bsp: TagId) -> crate::Result<Vec<TagId>> {
+    read_shaders(map, bsp, None)
+}
+
+fn read_shaders<R: Read + Seek>(
+    map: &mut Map<R>, bsp: TagId, leaves: Option<&mut Vec<tags::collision::StructureLeaves>>,
+) -> crate::Result<Vec<TagId>> {
     let tag = map.tag(bsp)?.clone();
     let location = tag
         .location
         .ok_or(crate::Error::Invalid("BSP has no payload"))?;
     let bytes = map.read_tag_bytes(bsp)?;
+    if let Some(trees) = leaves
+        && let Ok(tree) = tags::collision::StructureLeaves::read(&bytes, location.address)
+        && tree.has_clusters()
+    {
+        trees.push(tree);
+    }
     let view = TagView::new(&bytes, location.address);
     Ok(view
         .block(view.at(0, 0xac)?, 0xa4, 0x20)?
