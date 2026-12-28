@@ -1614,6 +1614,7 @@ def root_exports():
             "web/src/halo2/studio/model.ts",
             "web/src/halo2/studio/otherGames.ts",
             "web/src/halo2/studio/packageLevels.ts",
+            "web/src/halo2/studio/palettes.ts",
             "web/src/halo2/studio/play.ts",
             "web/src/halo2/studio/structures.ts",
             "web/src/halo2/studio/tagLists.ts",

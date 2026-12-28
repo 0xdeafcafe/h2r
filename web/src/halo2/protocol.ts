@@ -86,6 +86,15 @@ export type Request = Base &
     /** The tags of a map and which of them each names (`TagsListed`), for a
      * worker of its own (side.ts). */
     | { op: "tags.list"; file: DiscFile }
+    /** What the part of a map is kept under, a string (crates/tools/level-read/src/palettes.rs, `part_key`). */
+    | { op: "palettes.key"; handle: number; inside?: string }
+    /** What the map `level`, the first of `files`, adds to the palettes: an
+     * ArrayBuffer, transferred. A level takes its while, so it has a worker of
+     * its own (side.ts). */
+    | { op: "palettes.part"; files: DiscFile[]; level: string }
+    /** The palettes' catalogue of `parts`, named in the order the disc has
+     * their maps (`PalettesJoined`). */
+    | { op: "palettes.join"; parts: DiscFile[] }
     /** Open a movie (intro.ts): the file at `inside` of the disc image
      * `handle`, or a loose `file` (a game folder's). Answers MovieInfo. */
     | { op: "movie.open"; handle: number; inside: string }
@@ -169,6 +178,10 @@ export interface XboxMade { check: unknown; file: Blob | null; of_disc: boolean 
 /** What `tags.list` answers: how many tags there are, and the list
  * (crates/apps/h2-web/src/tag_lists.rs, `MapTags::encode`), transferred. */
 export interface TagsListed { tags: number; list: ArrayBuffer }
+
+/** What `palettes.join` answers: how many maps it is of, what did not decode,
+ * and the catalogue (crates/tools/level-palettes) as JSON, transferred. */
+export interface PalettesJoined { maps: number; problems: string[]; catalogue: ArrayBuffer }
 
 /** What `scenario.open` answers: how much the level holds, the bytes sent,
  * and the files buffer (crates/apps/h2-web/src/scenario.rs, `encode`), transferred. */

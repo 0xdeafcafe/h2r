@@ -36,7 +36,7 @@ buildings = ["scenario", "dep:level-read", "dep:editor-core"]
 # A map of the visitor's own, built over their disc for Studio
 # (src/made_maps.rs, docs/apps/studio-web/web-editor.md, "A map made here"),
 # and a package built on a level (src/package_build.rs, "A package built").
-maps = ["buildings", "dep:anyhow", "dep:starter-map", "dep:structure-pack", "dep:structure-import", "dep:content", "dep:workspace"]
+maps = ["buildings", "dep:anyhow", "dep:starter-map", "dep:structure-pack", "dep:structure-import", "dep:content", "dep:workspace", "dep:forge"]
 
 [dependencies]
 xiso = { path = "../../formats/xiso" }
@@ -71,6 +71,8 @@ starter-map = { path = "../../tools/starter-map", optional = true }
 # The ready-made structures of a level (src/structures.rs).
 structure-pack = { path = "../../tools/structure-pack", optional = true }
 anyhow = { workspace = true, optional = true }
+# What the things of the palettes are called (src/palettes.rs).
+forge = { workspace = true, optional = true }
 # File > Export structure as GLB.
 structure-import = { path = "../../tools/structure-import", optional = true }
 # A package's build, and what it changes of a level's file.

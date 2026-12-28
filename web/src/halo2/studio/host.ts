@@ -27,6 +27,7 @@ import { asFile, build, forget, isNew, joined, parted, stopBuild, whole, type Pa
 import { buildPackage, builtLevel, forgetLevels, stopPackage } from "./packageLevels";
 import { StudioPlay } from "./play";
 import { forgetStructures, forStudio, keptLevels, keptOf, stopStructures, structureFiles, structures } from "./structures";
+import { palettes, stopPalettes } from "./palettes";
 import { stopLists, tagLists } from "./tagLists";
 import { convertedMap, convertedPath, donorsIn, isOther, otherGames, reportOf } from "./otherGames";
 import { makeXbox, stopXbox, why as xboxWhy, xboxFile } from "./xbox";
@@ -161,6 +162,7 @@ async function readDiscFiles(files: File[], name: string, prepared: GameFolder |
   discTurn++;
   stopCut();
   stopLists();
+  stopPalettes();
   stopBuild();
   forgetStructures();
   forgetLevels();
@@ -507,6 +509,19 @@ async function lists(go: boolean) {
   await tagLists(of, go, push);
 }
 
+/** Hand Studio what every map of the disc can place (palettes.ts). `how` is
+ * `kept` for what this browser has of it, `read` to read the rest of the maps,
+ * and `again` to read all of them. */
+async function readPalettes(how: string) {
+  const disc = opened;
+  if (!disc) throw new Error("No disc is open.");
+  const of = maps.map((m) => {
+    const name = fileName(m.path).replace(/\.map$/i, "").toLowerCase();
+    return { name, files: () => discLevel(name), key: () => ask<string>({ op: "palettes.key", ...disc.where(m) }) };
+  });
+  await palettes(of, { go: how !== "kept", again: how === "again" }, push);
+}
+
 function download(blob: Blob, name: string) {
   const url = URL.createObjectURL(blob);
   const a = document.createElement("a");
@@ -682,6 +697,12 @@ async function request(kind: string, text: string, bytes?: Uint8Array) {
         const why = (e as Error).message ?? String(e);
         push({ kind: "lists", missing: maps.length, of: maps.length, failed: [why] });
       });
+      break;
+    case "palettes":
+      await readPalettes(text).catch((e) => push({ kind: "palettes", why: (e as Error).message ?? String(e) }));
+      break;
+    case "stopPalettes":
+      stopPalettes();
       break;
     case "otherDisc":
       if (isOther(text)) await others.disc(text, input);

@@ -6613,6 +6613,7 @@ dependencies = [
  "content",
  "editor-core",
  "font",
+ "forge",
  "hostfs",
  "infinitier_bik_decoder",
  "level-geo",

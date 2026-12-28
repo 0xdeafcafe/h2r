@@ -6,7 +6,7 @@
 
 import { pieces, type Run } from "./pieces";
 import { TWO_VERSIONS } from "./protocol";
-import type { BuildingsCut, DiscFile, DocLaid, DocOpened, DocPatched, DocSaved, DocSummed, FilesRead, Heard, LevelBuilt, LevelRow, MapBuilt, MovieFrame, Request, Reply, ScenarioOpened, StructureExported, StructuresCut, TagsListed, XboxMade } from "./protocol";
+import type { BuildingsCut, DiscFile, DocLaid, DocOpened, DocPatched, DocSaved, DocSummed, FilesRead, Heard, LevelBuilt, LevelRow, MapBuilt, MovieFrame, Request, Reply, ScenarioOpened, StructureExported, PalettesJoined, StructuresCut, TagsListed, XboxMade } from "./protocol";
 
 /** Said when the browser kept the module from before the site changed. */
 const OLD_MODULE = "this page is part old and part new. Reload the page, then try again.";
@@ -56,6 +56,10 @@ interface Exports {
   // module the browser kept from before it was there.
   h2w_tag_list_key?(handle: number, pathPtr: number, pathLen: number): number;
   h2w_tag_list?(handle: number, pathPtr: number, pathLen: number): number;
+  // What a map adds to the palettes (crates/apps/h2-web/src/palettes.rs); as above.
+  h2w_palettes_key?(handle: number, pathPtr: number, pathLen: number): number;
+  h2w_palettes_part?(filesPtr: number, filesLen: number, levelPtr: number, levelLen: number): number;
+  h2w_palettes_join?(filesPtr: number, filesLen: number, nonePtr: number, noneLen: number): number;
   h2w_saved_ptr(): number;
   h2w_saved_len(): number;
   h2w_saved_free(): void;
@@ -344,6 +348,24 @@ self.onmessage = async (ev: MessageEvent<Request>) => {
         } finally {
           files.delete(h);
         }
+        break;
+      }
+      case "palettes.key": {
+        const read = m.h2w_palettes_key;
+        if (!read) throw new Error(OLD_MODULE);
+        reply({ ok: call(m, (p, n) => read(q.handle, p, n), q.inside ?? "") });
+        break;
+      }
+      case "palettes.part": {
+        withDisc(m, m.h2w_palettes_part, q.files, q.level, OLD_MODULE);
+        const part = takeSaved(m).buffer as ArrayBuffer;
+        reply({ ok: part }, [part]);
+        break;
+      }
+      case "palettes.join": {
+        const info = withDisc(m, m.h2w_palettes_join, q.parts, "", OLD_MODULE) as Omit<PalettesJoined, "catalogue">;
+        const catalogue = takeSaved(m).buffer as ArrayBuffer;
+        reply({ ok: { ...info, catalogue } satisfies PalettesJoined }, [catalogue]);
         break;
       }
       case "buildings.key":

@@ -5,6 +5,7 @@ import { joined, layerPath, parted } from "../../src/halo2/studio/madeMaps";
 import { builtLevel } from "../../src/halo2/studio/packageLevels";
 import { boxed, forStudio, structureFiles, unboxed } from "../../src/halo2/studio/structures";
 import { NO_ROOM, why, xboxFile } from "../../src/halo2/studio/xbox";
+import { palettes } from "../../src/halo2/studio/palettes";
 import { tagLists } from "../../src/halo2/studio/tagLists";
 import { askedFiles, discFiles, droppedOwn, hostEvents, levelFiles, routeDrop } from "../../src/halo2/studio/model";
 import type { HostEvent } from "../../src/halo2/studio/model";
@@ -207,5 +208,21 @@ describe("tagLists", () => {
     const events: HostEvent[] = [];
     await tagLists([listed("bad.map", () => Promise.reject(new Error("cut short")))], true, (e) => events.push(e));
     expect(events).toMatchObject([{ kind: "lists", missing: 0, of: 1, failed: ["bad.map: cut short"] }]);
+  });
+});
+
+describe("palettes", () => {
+  const map = (name: string, key: () => Promise<string>) => ({ name, files: () => [], key });
+
+  test("what is not all kept is not read before it is asked for, and says nothing", async () => {
+    const events: HostEvent[] = [];
+    await palettes([map("lockout", async () => "1"), map("zanzibar", async () => "2")], { go: false }, (e) => events.push(e));
+    expect(events).toEqual([]);
+  });
+
+  test("a disc none of whose maps read says why", async () => {
+    const events: HostEvent[] = [];
+    await palettes([map("bad", () => Promise.reject(new Error("cut short")))], { go: true }, (e) => events.push(e));
+    expect(events).toEqual([{ kind: "palettes", why: "bad: cut short" }]);
   });
 });

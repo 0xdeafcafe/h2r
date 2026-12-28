@@ -59,6 +59,8 @@ pub mod made_maps;
 mod map_exports;
 #[cfg(feature = "maps")]
 pub mod package_build;
+#[cfg(all(target_arch = "wasm32", feature = "module", feature = "maps"))]
+mod palettes;
 #[cfg(feature = "movie")]
 pub mod movie;
 #[cfg(feature = "module")]
@@ -351,6 +353,12 @@ mod editor {
     pub(super) fn page_region(f: &LevelFile) -> Result<PageRegion, String> {
         let (base, len) = region(f.handle, &f.inside)?;
         Ok(PageRegion { handle: f.handle, base, len })
+    }
+
+    /// `tag_lists::key` of the map as `h2w_doc_open` names it.
+    #[cfg(feature = "maps")]
+    pub(super) fn page_region_key(handle: u32, path: &str) -> Result<String, String> {
+        region(handle, path).and_then(|(base, len)| tag_lists::key(PageFile::new(handle), base, len))
     }
 
     /// Makes `bytes` the binary result.
