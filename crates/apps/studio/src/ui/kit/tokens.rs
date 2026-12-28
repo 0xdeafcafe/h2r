@@ -412,6 +412,12 @@ pub(crate) mod size {
     /// A tree's or a list's row, and a level of its indent.
     pub(crate) const ROW: f32 = 20.0;
     pub(crate) const TABLE_ROW: f32 = 24.0;
+    /// Output's drawer, job list, filter and lightmap preview.
+    pub(crate) const OUTPUT_PANE: f32 = 280.0;
+    pub(crate) const OUTPUT_JOBS: f32 = 228.0;
+    pub(crate) const OUTPUT_FILTER: f32 = 128.0;
+    pub(crate) const OUTPUT_PREVIEW: f32 = 300.0;
+    pub(crate) const OUTPUT_STEP_TIME: f32 = TWO_LINE_ROW + super::space::EDGE;
     /// Minimum band for an inline status or refusal, including its icon.
     pub(crate) const MESSAGE_ROW: f32 = 24.0;
     pub(crate) const TWO_LINE_ROW: f32 = 44.0;

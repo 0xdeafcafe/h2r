@@ -880,13 +880,14 @@ pub(crate) enum TableRow {
     Dense,
     Standard,
     Binding,
+    Trace,
 }
 
 impl TableRow {
     pub(crate) fn height(self) -> f32 {
         match self {
             Self::Dense => size::row(),
-            Self::Standard | Self::Binding => size::TABLE_ROW,
+            Self::Standard | Self::Binding | Self::Trace => size::TABLE_ROW,
         }
     }
 
@@ -895,6 +896,31 @@ impl TableRow {
         self, ui: &Ui, id: &str, columns: &[Column<'_>], cells: &[&str], selected: bool, focused: bool, off: Option<&str>,
     ) -> Touch {
         self.show_with(ui, id, None, columns, cells, selected, focused, off)
+    }
+
+    /// A step in a job's trace. The time and result keep their own ink and
+    /// the row's rule runs below them.
+    pub(crate) fn step(ui: &Ui, id: &str, name: &str, elapsed: &str, icon: Icon, detail: &str) -> Touch {
+        let detail_width = ui.calc_text_size(detail)[0].ceil() + 2.0 * space::edge();
+        let columns = [
+            Column { title: "Time", width: size::OUTPUT_STEP_TIME, right: false },
+            Column { title: "", width: size::CHECK + space::edge(), right: false },
+            Column { title: "Step", width: 0.0, right: false },
+            Column { title: "Result", width: detail_width, right: true },
+        ];
+        let tip = Tip::new(name, "Opens this step in the log");
+        Self::Trace.drawn(ui, id, &tip, &columns, false, false, |n, at, w, ink| {
+            let h = Self::Trace.height();
+            match n {
+                0 => cell(ui, &columns[n], at, w, h, t::DIM, elapsed),
+                1 if w >= size::CHECK + space::edge() => {
+                    icon::on_face(ui, icon, [at[0] + space::edge(), mid(at[1], h, size::CHECK)], size::CHECK, 1.0, false);
+                }
+                2 => cell(ui, &columns[n], at, w, h, ink, name),
+                3 => cell(ui, &columns[n], at, w, h, t::DIM, detail),
+                _ => {}
+            }
+        })
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -957,9 +983,13 @@ impl TableRow {
         for (n, (cx, cw)) in places.into_iter().enumerate().filter(|(_, (_, cw))| *cw > 0.0) {
             let at = [on.min[0] + cx, on.min[1]];
             draw(n, at, cw, ink);
-            if n + 1 < columns.len() && cx + cw < w {
+            if self != Self::Trace && n + 1 < columns.len() && cx + cw < w {
                 table_rule(&dl, at, cw, height, CELL_LINE);
             }
+        }
+        if self == Self::Trace {
+            let [x, y] = on.max;
+            fill(&dl, [on.min[0], y - 1.0], [x, y], CELL_LINE);
         }
         on.ring(ui, &dl, lit);
         on
