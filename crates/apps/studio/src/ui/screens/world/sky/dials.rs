@@ -182,20 +182,33 @@ impl<'a> Dials<'a> {
         for dial in &self.all {
             let Some((of, field)) = dial.name.rsplit_once('.') else { continue };
             if of == part && (only.is_empty() || only.contains(&field)) {
-                asked = self.row(cx, dial, of, field).or(asked);
+                asked = self.row(cx, dial, of, field, None).or(asked);
             }
         }
         asked
     }
 
-    fn row(&self, cx: &Cx<'_, '_>, dial: &Dial, part: &str, field: &str) -> Option<Op> {
+    /// An inspector can give its rows their own order and shorter labels.
+    pub(in crate::ui::screens) fn show_named(&self, cx: &Cx<'_, '_>, part: &str, fields: &[(&str, &str)]) -> Option<Op> {
+        let mut asked = None;
+        for &(field, name) in fields {
+            let id = format!("{part}.{field}");
+            if let Some(dial) = self.all.iter().find(|dial| dial.name == id) {
+                let name = (!name.is_empty()).then_some(name);
+                asked = self.row(cx, dial, part, field, name).or(asked);
+            }
+        }
+        asked
+    }
+
+    fn row(&self, cx: &Cx<'_, '_>, dial: &Dial, part: &str, field: &str, name: Option<&str>) -> Option<Op> {
         let ui = cx.ui;
         let said = words(part_of(self.sky, part), field)?;
         let id = format!("sky-{part}-{field}");
         let keyed = !dial.keys.is_empty();
         let here = dial.keys.iter().any(|k| (k - self.hour).abs() < NEAR);
         let off = (keyed && self.runs).then_some(RUNS);
-        let tip = Tip::new(said.name, said.does).note(if keyed { HAS_KEYS } else { "" });
+        let tip = Tip::new(name.unwrap_or(said.name), said.does).note(if keyed { HAS_KEYS } else { "" });
         let (mut worth, mut changed, mut flipped) = (dial.worth, false, false);
         land::property(ui, &id, tip, None, |width| {
             let cells = [Len::REST, Len::Is(size::field())];

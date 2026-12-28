@@ -21,12 +21,13 @@ use crate::ui::interact;
 use crate::ui::kit::button::Tool;
 use crate::ui::kit::field::{Number, TextField};
 use crate::ui::kit::icon::Icon;
+use crate::ui::kit::layout::{Area, Dock, Edge, Len, Stick, across as cells, column_wide};
 use crate::ui::kit::keys as steer;
 use crate::ui::kit::menu::{self, MenuRow};
 use crate::ui::kit::tabs::switch;
 use crate::ui::kit::tips::{Bound, Tip};
 use crate::ui::kit::tokens::{self as t, size, space};
-use crate::ui::kit::touch::{Touch, end_at, fill, fill_value, finish, line, text, tight, touch};
+use crate::ui::kit::touch::{Touch, fill, fill_value, finish, line, text, tight, touch};
 
 /// The room the parts have.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -52,6 +53,7 @@ const UPRIGHT: f32 = 20.0;
 const UPRIGHT_W: f32 = 64.0;
 /// Between the wheel, the upright bar and the tools.
 const APART: f32 = 16.0;
+const DOCKED_APART: f32 = 12.0;
 /// What an arrow moves the wheel's dot or a bar by, of its length; Shift
 /// ten times it.
 const STEP: f32 = 0.01;
@@ -197,44 +199,50 @@ fn paste(ui: &Ui, o: &mut Open) {
 
 /// All of it, from the cursor down.
 pub(super) fn show(ui: &Ui, o: &mut Open, room: Room) {
-    if ui.is_mouse_clicked(MouseButton::Left) && ui.is_window_hovered() {
-        HAND.set(FIRST);
-    }
-    if let Some(s) = &mut o.strip {
-        let on = s.on;
-        let was = s.stops.clone();
-        s.show(ui, room.wide);
-        if s.on != on || s.stops != was {
-            o.takes_stop();
+    column_wide(ui, room.wide, |body| {
+        if ui.is_mouse_clicked(MouseButton::Left) && ui.is_window_hovered() {
+            HAND.set(FIRST);
         }
-        rule(ui, room.wide);
-    }
-    steer::own(o.strip.is_some() && !hand_is_a_colour(), o.strip.is_none() || hand_is_a_colour());
-    let was = o.now;
-    top(ui, o, room);
-    sides(ui, o, room.wide);
-    if room.tabs && o.strip.is_none() {
-        tabs(ui);
-    }
-    bars(ui, o, room.wide);
-    code(ui, o, room.wide);
-    if o.now != was {
-        o.gives_stop();
-    }
-    rule(ui, room.wide);
-    if o.strip.is_some() {
-        let s = o.strip.as_ref().map(strip::Strip::clip);
-        if let Some(this) = s
-            && let Some(clip) = swatches::gradients(ui, room.wide, room.swatches, &this, |c| o.strip.as_ref().and_then(|s| s.refuses(c)))
-        {
-            if let Some(s) = &mut o.strip {
-                s.wear(&clip);
+        if let Some(s) = &mut o.strip {
+            let on = s.on;
+            let was = s.stops.clone();
+            body.put(|width| s.show(ui, width));
+            if s.on != on || s.stops != was {
+                o.takes_stop();
             }
-            o.takes_stop();
+            body.space(space::GROUP);
+            body.band(1.0, |area| area.paint(t::LINE));
+            body.space(space::EDGE);
         }
-    } else if let Some(c) = swatches::rows(ui, room.wide, room.swatches, o.now) {
-        o.take(c);
-    }
+        steer::own(o.strip.is_some() && !hand_is_a_colour(), o.strip.is_none() || hand_is_a_colour());
+        let was = o.now;
+        body.put(|_| top(ui, o, room));
+        body.space(space::EDGE);
+        body.put(|width| sides(ui, o, width));
+        body.space(space::GROUP);
+        if room.tabs && o.strip.is_none() {
+            body.put(|_| tabs(ui));
+        }
+        body.put(|width| bars(ui, o, width));
+        body.space(size::FORM_FIELD);
+        body.put(|width| code(ui, o, width));
+        if o.now != was {
+            o.gives_stop();
+        }
+        body.band(1.0, |area| area.paint(t::LINE));
+        body.space(space::GROUP);
+        body.put(|width| {
+            if let Some(s) = &mut o.strip {
+                let this = s.clip();
+                if let Some(clip) = swatches::gradients(ui, width, room.swatches, &this, |c| s.refuses(c)) {
+                    s.wear(&clip);
+                    o.takes_stop();
+                }
+            } else if let Some(c) = swatches::rows(ui, width, room.swatches, o.now) {
+                o.take(c);
+            }
+        });
+    });
 }
 
 thread_local! {
@@ -246,53 +254,49 @@ fn hand_is_a_colour() -> bool {
     HAND.get() != FIRST && COLOURED.get()
 }
 
-/// A line across, with room over and under it.
-fn rule(ui: &Ui, wide: f32) {
-    let [x, y] = ui.cursor_screen_pos();
-    let at = y + space::icon();
-    fill(&theme::paint(), [x - space::edge(), at], [x + wide + space::edge(), at + 1.0], t::LINE);
-    end_at(ui, [x, at + 1.0 + space::icon()]);
-}
-
 /// The wheel or the square, how strong it is, and the tools.
 fn top(ui: &Ui, o: &mut Open, room: Room) {
-    let [x, y] = ui.cursor_screen_pos();
-    let side = room.wheel;
-    let mut hsv = o.hsv;
-    let before = to_hsv(o.before.shown);
-    let moved = if LOOK.get().square { square(ui, side, &mut hsv) } else { round(ui, side, &mut hsv, before) };
-    if moved {
-        o.turn(hsv);
-    }
-    let left = x + side + APART;
-    ui.set_cursor_screen_pos([left, y]);
-    upright(ui, o, side);
-    ui.set_cursor_screen_pos([left + UPRIGHT_W + APART, y]);
-    tools(ui, o);
-    end_at(ui, [x, y + side + space::edge()]);
+    let apart = if room.tabs { APART } else { DOCKED_APART };
+    let side = room.wheel.min((room.wide - 2.0 * apart - UPRIGHT_W - size::TOOL).max(size::TOOL));
+    let toolbar = 4.0 * size::TOOL + 3.0 * space::FIELD;
+    let parts = [Len::Is(side), Len::Is(UPRIGHT_W), Len::Is(size::TOOL)];
+    cells(ui, [room.wide, side.max(toolbar)], &parts, apart, |n, cell| match n {
+        0 => {
+            let mut hsv = o.hsv;
+            let before = to_hsv(o.before.shown);
+            let side = cell.width();
+            let moved = if LOOK.get().square { square(ui, side, &mut hsv) } else { round(ui, side, &mut hsv, before) };
+            if moved {
+                o.turn(hsv);
+            }
+        }
+        1 => upright(ui, o, side),
+        _ => tools(ui, o),
+    });
 }
 
 fn tools(ui: &Ui, o: &mut Open) {
-    let [x, y] = ui.cursor_screen_pos();
-    let mut at = y;
-    let mut tool = |tool: Tool<'_>| {
-        ui.set_cursor_screen_pos([x, at]);
-        at += size::TOOL + space::icon();
-        tool.show(ui)
-    };
-    if tool(Tool::new("colour-dropper", Icon::Dropper, "Dropper", "Takes a colour from anything in the window, the level included").key(Bound::Own("E")).on(dropper::on()).off(dropper::why_not())) {
-        dropper::start();
-    }
-    if tool(Tool::new("colour-back", Icon::Undo, "Back to before", "Makes it what it was when the picker opened")) {
-        o.put_back();
-    }
-    if tool(Tool::new("colour-keep", Icon::Star, "Keep in Yours", "Puts the colour with your own, saved with the package").key(Bound::Own("S"))) {
-        swatches::ask(Ask::Keep(o.now));
-    }
     const LIST: &str = "##colour-look";
-    if tool(Tool::new("colour-look-open", Icon::Settings, "How it shows", "A wheel or a square, and which numbers the bars are")) {
-        menu::open_below(ui, LIST, false);
-    }
+    column_wide(ui, size::TOOL, |buttons| {
+        buttons.gap(space::FIELD);
+        let mut tool = |tool: Tool<'_>| buttons.put(|_| tool.show(ui));
+        let drop = Tool::new("colour-dropper", Icon::Dropper, "Dropper", "Takes a colour from anything in the window, the level included")
+            .key(Bound::Own("E")).on(dropper::on()).off(dropper::why_not());
+        if tool(drop) {
+            dropper::start();
+        }
+        if tool(Tool::new("colour-back", Icon::Undo, "Back to before", "Makes it what it was when the picker opened")) {
+            o.put_back();
+        }
+        if tool(Tool::new("colour-keep", Icon::Star, "Keep in Yours", "Puts the colour with your own, saved with the package").key(Bound::Own("S"))) {
+            swatches::ask(Ask::Keep(o.now));
+        }
+        buttons.put(|_| {
+            if Tool::new("colour-look-open", Icon::Settings, "How it shows", "A wheel or a square, and which numbers the bars are").show(ui) {
+                menu::open_below(ui, LIST, false);
+            }
+        });
+    });
     let Some(_list) = menu::popup(ui, LIST) else { return };
     let mut look = LOOK.get();
     if MenuRow::new("wheel", "Wheel").does("Hue round, richness out from the middle").radio(!look.square).show(ui) {
@@ -319,13 +323,11 @@ fn tools(ui: &Ui, o: &mut Open) {
 }
 
 fn tabs(ui: &Ui) {
-    let [x, y] = ui.cursor_screen_pos();
     let look = LOOK.get();
     let words = [("Red green blue", "A bar for each of the screen's three lights"), ("Hue, rich, light", "Which colour, how much of it, and how light")];
     if let Some(n) = switch(ui, "colour-bars", &words, usize::from(look.hue)) {
         LOOK.set(Look { hue: n == 1, ..look });
     }
-    end_at(ui, [x, y + size::TOOL + space::icon()]);
 }
 
 /// What was pressed is a part of the colour, not a stop.
@@ -516,31 +518,31 @@ fn ink_over(c: Colour) -> [f32; 4] {
 
 /// Before and now, side by side. Before is pressed to go back to it.
 fn sides(ui: &Ui, o: &mut Open, wide: f32) {
-    let [x, y] = ui.cursor_screen_pos();
-    let half = (wide * 0.5).floor();
     let words = [o.before.words(), o.now.words()];
     let back = Tip::new("Before", "What it was when the picker opened. Press it to go back to it").key(Bound::Own("X")).note(&words[0]);
-    let on = tight(ui, || touch(ui, "##colour-before", [half, SIDES], &back));
-    ui.set_cursor_screen_pos([x + half, y]);
     let now = Tip::new("Now", "What it is now. Drag it on to any colour, or into Yours").note(&words[1]);
-    let to = tight(ui, || touch(ui, "##colour-now", [wide - half, SIDES], &now));
-    let dl = theme::paint();
-    for (at, c, name) in [(&on, o.before, "Before"), (&to, o.now, "Now")] {
+    let mut restore = false;
+    cells(ui, [wide, SIDES], &[Len::REST; 2], 0.0, |n, cell| {
+        let (id, tip, c) = if n == 0 { ("##colour-before", back, o.before) } else { ("##colour-now", now, o.now) };
+        let at = touch(ui, id, cell.size(), &tip);
+        let dl = theme::paint();
         let c = Colour { alpha: if o.sheer { c.alpha } else { 1.0 }, ..c };
         if c.alpha < 1.0 {
             squares(&dl, at.min, at.max);
         }
         fill_value(&dl, at.min, at.max, [c.shown[0], c.shown[1], c.shown[2], c.alpha]);
-        text(ui, &dl, at.min[0] + space::WORD, at.min[1], SIDES, half - space::WORD, ink_over(c), name);
+        text(ui, &dl, at.min[0] + space::WORD, at.min[1], SIDES, cell.width() - space::WORD, ink_over(c), tip.name);
+        line(&dl, at.min, at.max, t::FIELD_LINE);
         at.ring(ui, &dl, false);
-    }
-    line(&dl, on.min, to.max, t::FIELD_LINE);
-    fill(&dl, [to.min[0], to.min[1]], [to.min[0] + 1.0, to.max[1]], t::MARK_EDGE);
-    swatches::carry(ui, &to, o.now);
-    if on.clicked && acts() {
+        if n == 0 {
+            restore = at.clicked;
+        } else {
+            swatches::carry(ui, &at, o.now);
+        }
+    });
+    if restore && acts() {
         o.put_back_colour();
     }
-    end_at(ui, [x, y + SIDES + space::icon()]);
 }
 
 /// One bar: its name, its length and its number.
@@ -557,13 +559,36 @@ impl Bar<'_> {
     /// `along` is how far along it is, 0 to 1, or nothing when it has no
     /// place there; `number` goes from that to what is said and back.
     fn show(&self, ui: &Ui, wide: f32, along: Option<f32>, number: [&dyn Fn(f32) -> f32; 2], paint: impl FnOnce(&Paint, [f32; 2], [f32; 2])) -> Option<f32> {
-        let [x, y] = ui.cursor_screen_pos();
+        let mut to = None;
+        let mut paint = Some(paint);
+        let parts = [Len::Is(NAME_W), Len::REST, Len::Is(NUMBER_W)];
+        cells(ui, [wide, ROW], &parts, space::WORD, |n, cell| match n {
+            0 => name_at_right(ui, cell, self.tip.name),
+            1 => {
+                if let Some(paint) = paint.take() {
+                    to = self.slider(ui, cell, along, paint);
+                }
+            }
+            _ => {
+                let area = cell.stick(Stick::Centre, [cell.width(), size::field()]);
+                area.draw(ui, |area| match to.or(along) {
+                    Some(v) => {
+                        let mut said = number[0](v);
+                        let id = format!("colour-{}-number", self.id);
+                        if Number::new(&id, self.tip, area.width()).step((self.ends[1] - self.ends[0]) / 200.0, self.decimals).unit(self.unit).show(ui, &mut said) {
+                            to = Some(number[1](said).clamp(0.0, 1.0));
+                        }
+                    }
+                    None => crate::ui::kit::words::muted(ui, "none"),
+                });
+            }
+        });
+        to
+    }
+
+    fn slider(&self, ui: &Ui, area: Area, along: Option<f32>, paint: impl FnOnce(&Paint, [f32; 2], [f32; 2])) -> Option<f32> {
+        let long = area.width();
         let dl = theme::paint();
-        let name_w = ui.calc_text_size(self.tip.name)[0].min(NAME_W);
-        text(ui, &dl, x + NAME_W - name_w, y, ROW, name_w + 1.0, t::LABEL, self.tip.name);
-        let from = x + NAME_W + space::edge();
-        let long = (wide - NAME_W - NUMBER_W - 2.0 * space::edge()).max(1.0);
-        ui.set_cursor_screen_pos([from, y]);
         let tip = self.tip.key(Bound::Own("Left, Right, with Shift further"));
         let on = tight(ui, || touch(ui, &format!("##colour-{}", self.id), [long, ROW], &tip));
         coloured(&on);
@@ -594,21 +619,15 @@ impl Bar<'_> {
             handle(&dl, [at - 3.0, a[1] - 3.0], [at + 3.0, b[1] + 3.0]);
         }
         finish(ui, &dl, on.min, on.max, on.focused, false);
-        let left = x + wide - NUMBER_W;
-        ui.set_cursor_screen_pos([left, y + (ROW - size::field()) * 0.5]);
-        let id = format!("colour-{}-number", self.id);
-        match to.or(along) {
-            Some(v) => {
-                let mut said = number[0](v);
-                if Number::new(&id, self.tip, NUMBER_W).step((self.ends[1] - self.ends[0]) / 200.0, self.decimals).unit(self.unit).show(ui, &mut said) {
-                    to = Some(number[1](said).clamp(0.0, 1.0));
-                }
-            }
-            None => _ = text(ui, &dl, left + space::FIELD, y, ROW, NUMBER_W, t::DIM, "none"),
-        }
-        end_at(ui, [x, y + ROW]);
         to
     }
+}
+
+fn name_at_right(ui: &Ui, area: Area, words: &str) {
+    let wide = ui.calc_text_size(words)[0].ceil();
+    let name = area.stick(Stick::Right, [wide, area.height()]);
+    let ([x, y], _) = name.corners();
+    text(ui, &theme::paint(), x, y, name.height(), name.width(), t::LABEL, words);
 }
 
 /// Where `v` is from `lo` to `hi` when each step is the same share more.
@@ -686,52 +705,74 @@ fn bars(ui: &Ui, o: &mut Open, wide: f32) {
 
 /// The code with copy and paste, and how many times as strong as white.
 fn code(ui: &Ui, o: &mut Open, wide: f32) {
-    const STRONG: f32 = 56.0;
-    let [x, y] = ui.cursor_screen_pos();
-    let y = y + 2.0;
-    let dl = theme::paint();
-    let top = y + (ROW - size::field()) * 0.5;
-    let name_w = ui.calc_text_size("Code")[0];
-    text(ui, &dl, x + NAME_W - name_w, y, ROW, name_w + 1.0, t::LABEL, "Code");
-    let mut left = x + NAME_W + space::edge();
-    let strong = if o.most > 1.0 { ui.calc_text_size("Strength")[0].ceil() + space::icon() + STRONG + space::icon() } else { 0.0 };
-    let width = (x + wide - left - 2.0 * size::TOOL - strong).clamp(1.0, 84.0);
-    ui.set_cursor_screen_pos([left, top]);
-    let tip = Tip::new("Code", "Type #RRGGBB, or three numbers to 255 or to 1");
-    let field = TextField::new("colour-hex", tip, "#RRGGBB", width);
-    let mut hex = o.now.hex();
-    if field.show(ui, &mut hex)
-        && let Some(to) = parse(&hex)
-        && Colour::plain(to).bytes() != o.now.bytes()
-    {
-        o.show(to);
-    }
-    left += width;
-    let mut tool = |tool: Tool<'_>| {
-        ui.set_cursor_screen_pos([left, y - 1.0]);
-        left += size::TOOL;
-        tool.show(ui)
-    };
-    if tool(Tool::new("colour-copy", Icon::Copy, "Copy the code", "Puts #RRGGBB on the clipboard")) {
-        interact::set_system_text(ui, &o.now.hex());
-    }
-    if tool(Tool::new("colour-paste", Icon::Paste, "Paste a code", "Takes #RRGGBB, or three numbers, from the clipboard"))
-        && let Some(to) = interact::system_text(ui).as_deref().and_then(parse)
-    {
-        o.show(to);
-    }
-    if o.most > 1.0 {
-        let at = x + wide - STRONG;
-        let words = ui.calc_text_size("Strength")[0].ceil();
-        text(ui, &dl, at - space::icon() - words, y, ROW, words + 1.0, t::DIM, "Strength");
-        ui.set_cursor_screen_pos([at, top]);
-        let mut to = o.now.strength;
-        let tip = Tip::new("Strength", "How many times as strong as white the light is");
-        if Number::new("colour-strength", tip, STRONG).ends([1.0, o.most]).step(0.01, 2).unit("\u{d7}").show(ui, &mut to) {
-            o.now.strength = to;
+    let label = ui.calc_text_size("Strength")[0].ceil();
+    let strength = label + space::FIELD + NUMBER_W;
+    let tight = o.most > 1.0 && wide < NAME_W + 2.0 * space::WORD + size::VALUE_ROW_INLINE + 2.0 * size::TOOL + strength;
+    column_wide(ui, wide, |body| {
+        body.put(|width| code_row(ui, o, width, if tight { None } else { (o.most > 1.0).then_some((label, strength)) }));
+        if tight {
+            body.band(size::TOOL, |area| strength_row(ui, o, area, label));
         }
+    });
+}
+
+fn code_row(ui: &Ui, o: &mut Open, wide: f32, strength: Option<(f32, f32)>) {
+    let mut row = Dock::new(ui, Area::here(ui, [wide, size::TOOL]));
+    row.gap(space::WORD).left(Len::Is(NAME_W), |cell| name_at_right(ui, cell, "Code"));
+    let end = strength.map(|(label, width)| (label, row.cut(Edge::Right, Len::Is(width))));
+    row.rest().draw(ui, |area| {
+        let room = area.width();
+        let width = (room - 2.0 * size::TOOL).max(1.0);
+        let parts = [Len::Is(width.min(size::FACT_LABEL[0])), Len::Is(size::TOOL), Len::Is(size::TOOL)];
+        cells(ui, area.size(), &parts, 0.0, |n, cell| match n {
+            0 => {
+                cell.stick(Stick::Centre, [cell.width(), size::field()]).draw(ui, |field| {
+                    let tip = Tip::new("Code", "Type #RRGGBB, or three numbers to 255 or to 1");
+                    let mut hex = o.now.hex();
+                    if TextField::new("colour-hex", tip, "#RRGGBB", field.width()).show(ui, &mut hex)
+                        && let Some(to) = parse(&hex)
+                        && Colour::plain(to).bytes() != o.now.bytes()
+                    {
+                        o.show(to);
+                    }
+                });
+            }
+            1 => {
+                if Tool::new("colour-copy", Icon::Copy, "Copy the code", "Puts #RRGGBB on the clipboard").show(ui) {
+                    interact::set_system_text(ui, &o.now.hex());
+                }
+            }
+            _ => {
+                if Tool::new("colour-paste", Icon::Paste, "Paste a code", "Takes #RRGGBB, or three numbers, from the clipboard").show(ui)
+                    && let Some(to) = interact::system_text(ui).as_deref().and_then(parse)
+                {
+                    o.show(to);
+                }
+            }
+        });
+    });
+    if let Some((label, area)) = end {
+        area.draw(ui, |area| strength_row(ui, o, area, label));
     }
-    end_at(ui, [x, y + ROW]);
+}
+
+fn strength_row(ui: &Ui, o: &mut Open, area: Area, label: f32) {
+    let [width, height] = area.size();
+    let part = label + space::FIELD + NUMBER_W;
+    let slot = area.stick(Stick::Right, [part.min(width), height]);
+    slot.draw(ui, |slot| cells(ui, slot.size(), &[Len::Is(label), Len::REST], space::FIELD, |n, cell| {
+        if n == 0 {
+            name_at_right(ui, cell, "Strength");
+        } else {
+            cell.stick(Stick::Centre, [cell.width(), size::field()]).draw(ui, |field| {
+                let mut to = o.now.strength;
+                let tip = Tip::new("Strength", "How many times as strong as white the light is");
+                if Number::new("colour-strength", tip, field.width()).ends([1.0, o.most]).step(0.01, 2).unit("\u{d7}").show(ui, &mut to) {
+                    o.now.strength = to;
+                }
+            });
+        }
+    }));
 }
 
 #[cfg(test)]

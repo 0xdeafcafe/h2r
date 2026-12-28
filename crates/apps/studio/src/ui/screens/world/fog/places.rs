@@ -18,27 +18,23 @@ use crate::app::pools::words;
 use crate::app::shortcuts::Command;
 use crate::ui::kit::bar;
 use crate::ui::kit::button::{self, Button, Tool};
-use crate::ui::kit::card;
+use crate::ui::kit::card::Card;
 use crate::ui::kit::drag::{self, Cargo, Carried};
 use crate::ui::kit::feedback::Level;
 use crate::ui::kit::field::{Number, TextField};
+use crate::ui::kit::form;
 use crate::ui::kit::icon::Icon;
+use crate::ui::kit::layout::{Area, Len, across, column};
 use crate::ui::kit::menu::{self, MenuRow};
 use crate::ui::kit::rename::Draft;
 use crate::ui::kit::row::Row;
 use crate::ui::kit::tips::{Bound, Tip};
-use crate::ui::kit::tokens::{self as t, size};
-use crate::ui::kit::layout::{Area, Pad, Stick};
-use crate::ui::kit::touch::line;
+use crate::ui::kit::tokens::{size, space};
 use crate::ui::screens::world::swatch;
 use crate::ui::shell::Cx;
-use crate::theme;
 
-const SIZE_W: f32 = size::DIAL_ENTRY;
-/// The longer side of the picture of what the brush did.
-const PAINTED: f32 = size::SCREEN_THUMB[0];
 /// What the mist over the whole level is called.
-pub(super) const OVER_ALL: &str = "Over the level";
+pub(super) const OVER_ALL: &str = "Ground mist";
 /// A level has one, and it is one of [`MAX_PLACES`].
 const HAS_ONE: &str = "The level has a mist over all of it already";
 /// What a carried row's list is called.
@@ -85,7 +81,7 @@ pub(super) fn tools(cx: &mut Cx<'_, '_>) {
         bar::next(ui);
         bar::word(ui, "Size");
         let tip = Tip::new("Size", "How far the brush reaches from its middle").key(Bound::Own("[ ]"));
-        let field = Number::new("fog-size", tip, SIZE_W).ends(SIZES).step(0.05, 2).unit("units");
+        let field = Number::new("fog-size", tip, size::DIAL_ENTRY).ends(SIZES).step(0.05, 2).unit("units");
         bar::centred(ui, size::FIELD, || field.show(ui, &mut cx.app.fog.placing.size));
     }
     bar::gap(ui);
@@ -100,6 +96,9 @@ pub(super) fn hint(app: &App) -> Option<&'static str> {
     Some(match (placing.brush, placing.way) {
         (Some(Brush::Thicken), _) => "Paint mist on the ground. [ and ] change the brush's size.",
         (Some(Brush::Thin), _) => "Paint mist away. [ and ] change the brush's size.",
+        (None, _) if app.placed_mist().is_some_and(|p| matches!(p.shape, Shape::Rectangle { .. })) => {
+            "Drag a corner or a side. Twice on an edge adds a corner. Shift keeps it square."
+        }
         (None, _) if app.placed_mist().is_some() => "Drag inside it to move it, its squares to shape it, and its arrows for its ceiling and floor.",
         (None, Way::Air) => return None,
         (None, Way::Box | Way::Round) => "Drag on the ground to lay mist.",
@@ -226,12 +225,17 @@ pub(super) fn list(cx: &mut Cx<'_, '_>, off: Option<&str>, naming: &mut Option<D
     let ui = cx.ui;
     let picked = cx.app.placed_mist().map(|p| p.id.clone());
     let mut done = Ok(());
-    let rows = all(cx.app);
-    // Only the placed mists take part in a reorder.
-    let top = if rows.first().is_some_and(|r| r.id.is_none()) { size::ROW } else { 0.0 };
-    let list = Area::here(ui, [ui.content_region_avail()[0], rows.len() as f32 * size::ROW]);
-    let (a, b) = list.pad(Pad { top, ..Pad::default() }).corners();
+    let w = ui.content_region_avail()[0];
+    let (top, _) = Area::here(ui, [w, 0.0]).corners();
+    let mut ground_row = None;
+    let mut rows = all(cx.app);
+    if rows.first().is_some_and(|one| one.id.is_none()) {
+        rows.rotate_left(1);
+    }
     for One { id, name, note, hidden, colour } in rows {
+        if id.is_none() {
+            ground_row = Some(Area::here(ui, [w, 0.0]).corners().1);
+        }
         if let Some(draft) = naming.as_mut().filter(|draft| id.as_ref() == Some(&draft.of)) {
             if draft.row_checked(ui, "fog-place-rename", size::ROW, |name| {
                 cx.app.fog.placing.pick(id.clone());
@@ -255,7 +259,7 @@ pub(super) fn list(cx: &mut Cx<'_, '_>, off: Option<&str>, naming: &mut Option<D
             .list()
             .selected(picked == id, cx.focused)
             .dim(hidden || why.is_some())
-            .note(if hidden { "hidden" } else { &note })
+            .note(if hidden { "hidden" } else if id.is_none() { "whole level" } else { &note })
             .does(why.unwrap_or(match &id {
                 Some(_) if skipped => NOT_ON_THE_DISCS,
                 Some(_) => "Its colour, and what it is. Its numbers are under the list. Drag it up or down for its place here: mists that meet add up, whichever is higher",
@@ -302,7 +306,8 @@ pub(super) fn list(cx: &mut Cx<'_, '_>, off: Option<&str>, naming: &mut Option<D
             });
         }
     }
-    let dropped = drag::land_between(ui, a, b, size::ROW, |c| match &c.what {
+    let foot = ground_row.unwrap_or_else(|| Area::here(ui, [w, 0.0]).corners().1);
+    let dropped = drag::land_between(ui, top, foot, size::ROW, |c| match &c.what {
         Cargo::Entry { of, .. } if of == LIST => Some(Ok("Put it here in the list".into())),
         _ => None,
     });
@@ -358,9 +363,8 @@ impl Picked {
     /// `dark` is set while its light is held off.
     pub(super) fn draw(&mut self, cx: &mut Cx<'_, '_>, was: &Place, volumes: Option<&str>, bands: &mut Bands, dark: &mut bool) -> Result<(), String> {
         let ui = cx.ui;
-        let open = bands.band(ui, Part::Own, &words(&was.id), &kind(was));
         if let Some(why) = volumes {
-            if open {
+            if bands.band(ui, Part::Own, &words(&was.id), &kind(was)) {
                 land::say(ui, Level::Info, &format!("It is kept, and not drawn: {}", lower(why)));
             }
             return Ok(());
@@ -369,40 +373,43 @@ impl Picked {
         let mut now = was.clone();
         let ground = was.ground.is_some();
         let (mut on, mut remove) = (ground, false);
-        if open {
-            if self.name(cx, &was.id) {
-                // Its numbers are under its other name from the next frame.
-                return Ok(());
-            }
-            shape(ui, was, &mut now);
-            land::tick(ui, "fog-ground", "Lies", "On the ground", "It goes up and down with the ground, and its floor and ceiling are over it", &mut on);
-            let mut out = was.keeps_out;
-            if land::tick(ui, "fog-out", "Is", "Clear of mist", "It is no mist: it keeps the others out, as of a room", &mut out) {
-                now.keeps_out = out;
-            }
-            lies(ui, &mut now, hour);
-            land::acts(ui, |w| {
-                remove = Button::new("fog-remove", "Remove", "Takes it out of the level").key(Bound::Shell(Command::Delete)).width(w).show(ui);
+        let mut renamed = false;
+        let open = bands.band_with(ui, Part::Own, &words(&was.id), "", size::TOOL, || {
+            form::Settings::popup(ui, "fog-place-options", || {
+                renamed = self.name(cx, &was.id);
+                if renamed {
+                    return;
+                }
+                shape(ui, was, &mut now);
+                land::tick(ui, "fog-ground", "Lies", "On the ground", "It goes up and down with the ground, and its floor and ceiling are over it", &mut on);
+                land::tick(ui, "fog-out", "Is", "Clear of mist", "It is no mist: it keeps the others out, as of a room", &mut now.keeps_out);
+                remove = MenuRow::from_label("Remove###fog-remove").does("Takes it out of the level").key(Bound::Shell(Command::Delete)).danger().show(ui);
             });
-            if !cx.app.game_skips_volumes() {
-                land::say(ui, Level::Info, "The game draws it under Evolve. Retail has one flat mist for a level, and leaves this out");
-            }
+        });
+        if renamed {
+            return Ok(());
+        }
+        if remove {
+            return cx.app.mist_take_out(&was.id);
+        }
+        if open {
+            lies(ui, &mut now, hour);
         }
         if !now.keeps_out {
             let usual = cx.app.usual_mist().body;
             *dark = body(ui, bands, &usual, &mut now.body);
         }
         let brushed = self.painted(cx, was, bands);
-        let mut done = if now == *was { Ok(()) } else { cx.app.mist_put(now) };
-        if on != ground {
-            done = done.and(cx.app.mist_on_ground(on));
+        if !cx.app.game_skips_volumes() && bands.band(ui, Part::Game, "In a game", "") {
+            land::say(ui, Level::Info, "Retail shows one flat mist for a level. Evolve shows this one.");
         }
         if let Some(brushed) = brushed {
             cx.app.fog_let_go();
-            done = done.and(cx.app.mist_put(Place { brushed, ..was.clone() }));
+            now.brushed = brushed;
         }
-        if remove {
-            done = done.and(cx.app.mist_take_out(&was.id));
+        let mut done = if now == *was { Ok(()) } else { cx.app.mist_put(now) };
+        if on != ground {
+            done = done.and(cx.app.mist_on_ground(on));
         }
         done
     }
@@ -412,36 +419,36 @@ impl Picked {
     /// What it is to be instead.
     fn painted(&mut self, cx: &mut Cx<'_, '_>, was: &Place, bands: &mut Bands) -> Option<Option<Plan>> {
         let (ui, plan) = (cx.ui, was.brushed.as_ref()?);
-        if !bands.band(ui, Part::Painted, "Painted", "") {
+        if !bands.band(ui, Part::Painted, "Painted", "1") {
             return None;
         }
         let picture = self.paint.show(cx, &was.id, plan, |plan| swatch::paint(|u, v| [plan.at([u, 1.0 - v]) * 0.5; 3]));
         let [wide, deep] = was.shape.frame().size.map(|s| s.max(0.01));
-        land::acts(ui, |width| {
-            let most = PAINTED.min(width) / wide.max(deep);
-            let room = [wide, deep].map(|s| (s * most).max(size::MARKER).round());
-            Area::here(ui, [width, room[1]]).stick(Stick::TopLeft, room).draw(ui, |frame| {
-                let (a, b) = frame.corners();
-                if let Some(picture) = picture {
-                    // All of it, in the shape of its box.
-                    card::cover(ui, (picture, frame.size().map(|s| s as u32)), a, b, [0.5; 2]);
-                }
-                line(&theme::paint(), a, b, t::LINE);
-            });
-        });
-        land::say(ui, Level::Info, "Lighter is thicker, where you painted");
+        let side = size::VALUE_ROW_INLINE;
+        let most = side / wide.max(deep);
+        let room = [wide, deep].map(|s| (s * most).max(space::WORD).round());
         // With no shape under it the paint is all there is.
         let all = matches!(was.shape, Shape::Painted { .. });
         let [thinnest, thickest] = plan.ends();
         let (mut fill, mut clear) = (false, false);
-        land::action_row(ui, |w, buttons| {
-            let half = land::half(w);
-            let does = if all { "All of the box it was painted in is as thick as its thickest" } else { "All of it is as thick as its thickest" };
-            let even = (thinnest == thickest && thickest > 0.0).then_some("It is as thick all over");
-            fill = buttons.show(Button::new("fog-fill-paint", "Fill", does).width(half).off(even));
-            let does = if all { "Takes the paint off. None of it is left until you paint more" } else { "Takes the paint off. It is whole again, as it was before the brush" };
-            let none = (all && thickest == 0.0).then_some("There is no paint on it");
-            clear = buttons.show(Button::new("fog-unpaint", "Clear", does).width(half).off(none));
+        let width = ui.content_region_avail()[0];
+        across(ui, [width, side], &[Len::Is(room[0]), Len::REST], space::WORD, |n, cell| {
+            if n == 0 {
+                let tip = Tip::new("Painted", "Lighter is thicker, where you painted");
+                Card { id: "fog-painted-preview", tip, note: "", picture, icon: Icon::Paint, selected: false, off: None }.plain(ui, [cell.width(), room[1]]);
+            } else {
+                column(ui, |body| {
+                    body.put(|_| crate::ui::kit::words::muted(ui, "Thicker where you painted."));
+                    body.put(|_| bar::action_group_spaced(ui, space::FIELD, |buttons| {
+                    let does = if all { "All of the box it was painted in is as thick as its thickest" } else { "All of it is as thick as its thickest" };
+                    let even = (thinnest == thickest && thickest > 0.0).then_some("It is as thick all over");
+                    fill = buttons.show(Button::new("fog-fill-paint", "Fill", does).off(even));
+                    let does = if all { "Takes the paint off. None of it is left until you paint more" } else { "Takes the paint off. It is whole again, as it was before the brush" };
+                    let none = (all && thickest == 0.0).then_some("There is no paint on it");
+                    clear = buttons.show(Button::new("fog-unpaint", "Clear", does).off(none));
+                    }));
+                });
+            }
         });
         // A shape without paint is even already.
         let even = |amount: f32| (all || amount != 1.0).then(|| Plan::even(amount));
@@ -494,12 +501,14 @@ fn shape(ui: &Ui, was: &Place, now: &mut Place) {
 fn lies(ui: &Ui, now: &mut Place, hour: Hour) {
     let over = if now.ground.is_some() { "units over the ground" } else { "units" };
     let whole = now.keeps_out;
+    if !whole {
+        hour.colour(ui, "fog-place-colour", Tip::new("Colour", "What it is seen in"), &mut now.colour);
+    }
     let tip = Tip::new("Floor", "It begins at this height. It is the arrow that points down");
     hour.number(ui, "fog-floor", tip, &mut now.floor, |n| n.step(0.05, 2).unit(over));
     let tip = Tip::new("Ceiling", "It goes up to this height. It is the arrow that points up").key(Bound::Own("Up Down"));
     hour.number(ui, "fog-ceiling", tip, &mut now.ceiling, |n| n.step(0.05, 2).unit(over));
     if !whole {
-        hour.colour(ui, "fog-place-colour", Tip::new("Colour", "What it is seen in"), &mut now.colour);
         let tip = Tip::new("See in it", "How far off a thing is gone, for one who stands in it");
         hour.number(ui, "fog-place-sight", tip, &mut now.sight, |n| n.ends([0.5, 200.0]).step(0.05, 2).unit("units"));
     }

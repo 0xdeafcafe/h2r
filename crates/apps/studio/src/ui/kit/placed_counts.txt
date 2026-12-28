@@ -103,12 +103,9 @@
 6 ui/screens/rig/poses.rs
 1 ui/screens/rig/poses/thumbs.rs
 4 ui/screens/rig/side.rs
-7 ui/screens/skybox/left.rs
-12 ui/screens/skybox/library.rs
-2 ui/screens/skybox/mod.rs
-8 ui/screens/skybox/open.rs
-11 ui/screens/skybox/picture.rs
-4 ui/screens/skybox/side.rs
+1 ui/screens/skybox/mod.rs
+5 ui/screens/skybox/picture.rs
+1 ui/screens/skybox/side.rs
 3 ui/screens/sound/chain.rs
 1 ui/screens/sound/line.rs
 1 ui/screens/sound/mod.rs
