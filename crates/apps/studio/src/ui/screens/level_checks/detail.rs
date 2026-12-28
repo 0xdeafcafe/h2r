@@ -1,8 +1,10 @@
+use std::sync::Arc;
+
 use dear_imgui_rs::Ui;
 use play_check::{CheckResult, Game, Group, LevelReport, Status};
 
 use crate::ui::kit::{bar, card::Shown, feedback, report, row, touch, words};
-use crate::ui::kit::button::{Button, Tone};
+use crate::ui::kit::button::{Button, Tone, Tool};
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::layout::{Area, Dock, Edge, Len, Pad, Stick};
 use crate::ui::kit::tokens::{self as t, space};
@@ -41,12 +43,12 @@ impl LevelChecks {
                 (Group::Faults, "Crashes", Icon::Warning),
             ] {
                 let checks: Vec<_> = levels::checks_in(Some(&result), group).collect();
-                let (passed, failed, unmeasured) = levels::tally(checks.iter().copied());
+                let (passed, failed, unmeasured) = play_check::tally(checks.iter().copied());
                 let note = if failed != 0 { format!("{failed} faults") } else if passed != 0 {
                     format!("{passed} of {}", passed + unmeasured)
                 } else { "Not checked yet".to_owned() };
                 col.put(|_| {
-                    row::Row::new(&format!("checks-fault-group-{}", group.name()), heading).icon(icon).note(&note).show(ui);
+                    report::group_summary(ui, heading, icon, &note);
                 });
                 for check in checks.into_iter().filter(|row| row.status == Status::Failed || chosen.is_some_and(|c| c.id == row.id)) {
                     let picked = chosen.is_some_and(|c| c.id == check.id);
@@ -60,8 +62,15 @@ impl LevelChecks {
             col.put(|_| row::group_height(ui, "This fault", report::GROUP));
             col.inset(Pad::sides(space::EDGE, space::ICON), |col| col.put(|w| {
                 if let Some(check) = chosen {
-                    words::paragraph(ui, &check.message, t::TEXT, w);
-                    words::muted(ui, if known { "Known fault" } else { "No known mark" });
+                    let expected = check.expected.as_deref().unwrap_or("Not recorded");
+                    words::paragraph(ui, &format!("Expected   {expected}"), t::LABEL, w);
+                    words::paragraph(ui, &format!("Found   {}", check.message), t::TEXT, w);
+                    if let Some(previous) = check.previous {
+                        words::muted(ui, format!("Before that   {}", status(previous).1));
+                    }
+                    if known {
+                        words::muted(ui, "Known fault");
+                    }
                 } else {
                     words::note(ui, "No fault is selected.", None);
                 }
@@ -88,14 +97,14 @@ impl LevelChecks {
         }
 
         let frames = chosen.map_or(&[][..], |c| c.pictures.as_slice());
-        let frame = cx.app.play_check.page.picture.and_then(|n| frames.get(n)).and_then(|frame| self.frame_picture(cx, frame));
-        if let Some(frame) = frame {
-            report::image(ui, picture, Some(frame), Icon::Picture);
+        let selected = cx.app.play_check.page.picture.and_then(|n| frames.get(n));
+        if let Some(path) = selected {
+            self.show_frame(cx, picture, path);
         } else {
             if let Some(world) = world(cx, picture, &result) && let Some(row) = chosen && let Some(p) = row.position {
                 if let Some(at) = world.project(p) {
                     report::points(ui, world.area, &[report::Point {
-                        id: "checks-fault-place", at, label: "!", caption: &title, status: tone, selected: true,
+                        id: None, at, label: "!", caption: &title, status: tone, selected: true,
                     }], false);
                 }
             }
@@ -125,6 +134,14 @@ impl LevelChecks {
         ask
     }
 
+    pub(super) fn show_frame(&mut self, cx: &mut Cx<'_, '_>, area: Area, path: &str) {
+        if let Some(frame) = self.frame_picture(cx, path) {
+            report::image(cx.ui, area, Some(frame), Icon::Picture);
+        } else {
+            no_report(cx.ui, area, "Could not read the recorded picture", path);
+        }
+    }
+
     pub(super) fn frame_picture(&mut self, cx: &mut Cx<'_, '_>, frame: &str) -> Option<Shown> {
         let key = format!("check-evidence/{}/{}", cx.app.play_check.out().display(), frame);
         let picture = self.art.entry(key.clone()).or_insert_with(|| cx.app.play_check.saved_picture(frame)).as_ref()?;
@@ -132,7 +149,37 @@ impl LevelChecks {
     }
 
     pub(super) fn frames(&mut self, cx: &mut Cx<'_, '_>, area: Area, frames: &[String]) {
-        area.scroll_across(cx.ui, "##check-frames", || {
+        let ui = cx.ui;
+        let mut film = Dock::new(ui, area);
+        let chosen = cx.app.play_check.page.picture;
+        film.top(report::BAR, |bar_area| {
+            bar::pane_tools(ui, bar_area.width(), 0.0, |end| {
+                if end == bar::End::Right { return; }
+                let prev = Tool::new("checks-previous-picture", Icon::Back, "Previous picture", "Shows the preceding saved picture")
+                    .off(chosen.filter(|n| *n > 0).is_none().then_some("There is no preceding saved picture"));
+                let next = Tool::new("checks-next-picture", Icon::Forward, "Next picture", "Shows the next saved picture")
+                    .off(chosen.is_some_and(|n| n + 1 >= frames.len()).then_some("This is the last saved picture"));
+                let pick = if prev.show(ui) {
+                    Some(chosen.and_then(|n| n.checked_sub(1)))
+                } else {
+                    None
+                };
+                bar::next(ui);
+                let pick = if next.show(ui) {
+                    Some(Some(chosen.map_or(0, |n| n + 1)))
+                } else {
+                    pick
+                };
+                bar::gap(ui);
+                let back = Button::new("checks-live-picture", "Level picture", "Return to the level view")
+                    .off(chosen.is_none().then_some("The level picture is already shown"));
+                let pick = if back.show(ui) { Some(None) } else { pick };
+                if let Some(pick) = pick && let Err(why) = cx.app.play_check_picture(pick) {
+                    cx.app.error(why);
+                }
+            });
+        });
+        film.rest().scroll_across(ui, "##check-frames", || {
             for (n, frame) in frames.iter().enumerate() {
                 if n != 0 { bar::next(cx.ui); }
                 let title = std::path::Path::new(frame).file_stem().and_then(|stem| stem.to_str())
@@ -149,10 +196,10 @@ impl LevelChecks {
     }
 }
 
-pub(super) fn detail_nav(app: &App, ui: &Ui, nav: Area) -> (Option<LevelReport>, Option<Ask>) {
+pub(super) fn detail_nav(app: &App, ui: &Ui, nav: Area) -> (Option<Arc<LevelReport>>, Option<Ask>) {
     let state = &app.play_check.page;
     let game = state.game.unwrap_or(Game::Halo1);
-    let result = state.level.as_deref().and_then(|name| app.play_check.level(game, name).ok());
+    let result = state.level.as_deref().and_then(|name| app.play_check.cached_level(game, name));
     let head = nav.stick(Stick::Top, [nav.width(), report::BAR]);
     let back = head.pad(Pad::sides(space::EDGE, 0.0)).draw(ui, |_| back(ui, game)).flatten();
     (result, back)
@@ -266,7 +313,12 @@ pub(super) fn show_check(view: View, result: &LevelReport, row: &CheckResult) ->
 
 pub(super) fn select_check(ui: &Ui, prefix: &str, check: &CheckResult, label: &str, selected: bool) -> bool {
     let (severity, verdict) = status(check.status);
-    let hit = row::Row::new(&format!("{prefix}-{}", check.id), label).list()
+    let height = match check.group {
+        Group::Campaign => report::STEP,
+        Group::Vehicles | Group::Walk if prefix == "checks-trial" => report::TRIAL,
+        _ => report::GROUP,
+    };
+    let hit = row::Row::new(&format!("{prefix}-{}", check.id), label).list().pitch(height)
         .icon(severity.icon()).selected(selected, true).note(verdict)
         .does("Shows the saved result and looks at its recorded place").show(ui);
     hit.clicked || hit.opened

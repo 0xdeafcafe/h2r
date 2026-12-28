@@ -2,6 +2,7 @@
 
 use std::collections::BTreeMap;
 use std::path::PathBuf;
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use play_check::{Game, Kind, Level, LevelReport};
@@ -14,6 +15,7 @@ pub(crate) struct Entry {
     pub title: String,
     /// Disc and imported levels have their own artwork and provenance.
     pub source: &'static str,
+    pub installed: bool,
 }
 
 #[derive(Default)]
@@ -22,7 +24,7 @@ pub(super) struct Catalogue {
     disc: Option<PathBuf>,
     disc_levels: Vec<Level>,
     entries: Vec<Entry>,
-    saved: BTreeMap<String, LevelReport>,
+    saved: BTreeMap<String, Arc<LevelReport>>,
     error: Option<String>,
 }
 
@@ -35,8 +37,16 @@ impl PlayCheck {
         self.catalogue.error.as_deref().or(self.catalogue_read_error.as_deref())
     }
 
+    pub(crate) fn cached_level(&self, game: Game, name: &str) -> Option<Arc<LevelReport>> {
+        let key = format!("{}/{}", game.name(), name.to_ascii_lowercase());
+        self.catalogue.saved.get(&key).cloned().or_else(|| {
+            self.report()?.levels.iter().find(|row| row.level.game == game && row.level.name.eq_ignore_ascii_case(name))
+                .map(|report| Arc::new(report.clone()))
+        })
+    }
+
     pub(crate) fn last_for(&self, entry: &Entry) -> Option<&LevelReport> {
-        self.catalogue.saved.get(&entry.level.load_name).or_else(|| self.report().and_then(|report| {
+        self.catalogue.saved.get(&entry.level.load_name).map(Arc::as_ref).or_else(|| self.report().and_then(|report| {
             report.levels.iter().find(|row| row.level.load_name == entry.level.load_name && !row.checks.is_empty())
         }))
     }
@@ -74,7 +84,7 @@ impl App {
 
         let mut entries: BTreeMap<_, _> = self.play_check.catalogue.disc_levels.iter().map(|level| {
             let title = self.halo2_card(&level.name).map_or_else(|| level.name.clone(), |card| card.name.clone());
-            (level.load_name.clone(), Entry { level: level.clone(), title, source: "On the Halo 2 disc" })
+            (level.load_name.clone(), Entry { level: level.clone(), title, source: "On the Halo 2 disc", installed: true })
         }).collect();
 
         let root = self.tags_root();
@@ -94,7 +104,7 @@ impl App {
                     h1_store::LevelKind::Multiplayer => Kind::Multiplayer,
                 };
                 let level = level(game, row.stem, kind);
-                entries.insert(level.load_name.clone(), Entry { level, title, source });
+                entries.insert(level.load_name.clone(), Entry { level, title, source, installed: true });
             }
         }
 
@@ -120,8 +130,9 @@ impl App {
                     title: self.play_check_level_title(level),
                     level: level.clone(),
                     source: if self.play_check.fixture.is_some() { "Stand-in levels" } else { "Source unavailable" },
+                    installed: self.play_check.fixture.is_some(),
                 });
-                saved.insert(key, report);
+                saved.insert(key, Arc::new(report));
             }
         }
 
@@ -134,6 +145,7 @@ impl App {
                     title: self.play_check_level_title(level),
                     level: level.clone(),
                     source: "Source unavailable",
+                    installed: false,
                 });
             }
         }
@@ -160,7 +172,7 @@ impl App {
         let path = h1_store::preview_path(&self.tags_root().join(store.dir()), &level.name)?;
         crate::app::map_cards::file_picture(&path)
     }
-    
+
     pub(crate) fn play_check_level_title(&self, level: &Level) -> String {
         match level.game {
             Game::Halo1 => self.name_in_store(h1_store::key::Game::Halo1, &level.name),

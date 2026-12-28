@@ -321,7 +321,7 @@ impl App {
             self.maps().iter().any(|stem| stem.eq_ignore_ascii_case(name))
                 || self.play_check.entries().iter().any(|entry| {
                     entry.level.game == game && entry.level.name.eq_ignore_ascii_case(name)
-                        && entry.source != "Source unavailable"
+                        && entry.installed
                 })
         } else {
             h1_store::key::Game::from_dir(game.name()).is_some_and(|game| self.store_holds(game, name))

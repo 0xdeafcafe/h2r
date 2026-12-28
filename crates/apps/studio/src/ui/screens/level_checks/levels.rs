@@ -1,5 +1,5 @@
 use dear_imgui_rs::{Key, TableColumnWidth, Ui};
-use play_check::{ChangeStatus, CheckResult, Game, Group, Kind, LevelReport, Status};
+use play_check::{ChangeStatus, CheckResult, Game, Group, Kind, LevelReport, Status, tally};
 
 use crate::app::play_check::{Entry, Spec, View};
 use crate::ui::kit::{bar, field, feedback, icon::Icon, report, row, tabs, words};
@@ -78,7 +78,7 @@ impl LevelChecks {
             .map(|entry| Row {
                 entry,
                 result: view.last_for(entry),
-                verdict: playable(view.last_for(entry), kind),
+                verdict: playable(view.last_for(entry)),
                 checking: active.and_then(|r| r.current_level.as_ref()).is_some_and(|level| level.load_name == entry.level.load_name),
             }).collect();
 
@@ -109,13 +109,17 @@ impl LevelChecks {
         } else {
             format!("{mended} mended and {broke} broke since last time")
         };
-        let progress = active.map_or_else(|| if view.stopping() { "Stopping the play check…".into() } else { "Starting the play check…".into() }, |run| {
+        let progress = if view.stopping() {
+            "Stopping the play check…".into()
+        } else if let Some(run) = active {
             let finished = run.levels.len().saturating_sub(usize::from(run.current_level.is_some()));
             run.current_level.as_ref().map_or_else(
                 || format!("{finished} of {}", run.total_levels),
                 |level| format!("Checking {} · {finished} of {}", app.play_check_level_title(level), run.total_levels),
             )
-        });
+        } else {
+            "Starting the play check…".into()
+        };
         let ratio = active.and_then(|run| (run.total_levels > 0).then(|| {
             run.levels.len().saturating_sub(usize::from(run.current_level.is_some())) as f32 / run.total_levels as f32
         }));
@@ -127,7 +131,16 @@ impl LevelChecks {
             Button::new("checks-run-all", "Run all", "Checks every installed level in this group")
                 .tone(Tone::Primary).off(app.play_check_run_off().or(no_installed(&rows)))
         };
-        if report::heading(ui, head, feedback::Level::Info, &title, &details, &[button], view.running().then_some((&progress, ratio))).is_some() {
+        let latest = view.report().filter(|run| run.levels.iter().any(|row| row.level.game == game && row.level.kind == Some(kind)));
+        let finished = latest.and_then(|run| run.finished_at_ms);
+        let checked = finished.map(checked_at);
+        let elapsed = latest.and_then(|run| run.elapsed_ms).map(run_time).unwrap_or_default();
+        let aside = if view.running() {
+            Some(report::Aside::Progress { note: &progress, done: ratio })
+        } else {
+            checked.as_deref().map(|when| report::Aside::Checked { when, took: &elapsed })
+        };
+        if report::heading(ui, head, feedback::Level::Info, &title, &details, &[button], aside).is_some() {
             ask = Some(if view.running() { Ask::Stop } else { run(&rows, |_| true) });
         }
 
@@ -356,15 +369,14 @@ fn side(ui: &Ui, app: &App, nav: Area, game: Game, kind: Kind) -> Option<(Game, 
                 let mut passed = 0;
                 for entry in app.play_check.entries().iter().filter(|entry| entry.level.game == source && entry.level.kind == Some(group)) {
                     all += 1;
-                    passed += usize::from(playable(app.play_check.last_for(entry), group) == Status::Passed);
+                    passed += usize::from(playable(app.play_check.last_for(entry)) == Status::Passed);
                 }
                 let count = format!("{passed} of {all}");
                 let id = format!("checks-{}-{id}", source.name());
                 let selected = (game, kind) == (source, group);
                 column.put(|_| {
-                    let row = row::Row::new(&id, name).list().icon(icon).note(&count).selected(selected, true)
-                        .does("Shows the installed levels and their most recent results").show(ui);
-                    if row.clicked || row.opened {
+                    let ratio = (all != 0).then(|| passed as f32 / all as f32);
+                    if report::group_pick(ui, &id, name, icon, &count, ratio.or(Some(0.0)), selected) {
                         next = Some((source, Some(group)));
                     }
                 });
@@ -393,7 +405,7 @@ fn no_installed(rows: &[Row<'_>]) -> Option<&'static str> {
 }
 
 fn can_run(row: &Row<'_>) -> bool {
-    row.entry.source != "Source unavailable"
+    row.entry.installed
 }
 
 fn run(rows: &[Row<'_>], choose: impl Fn(&Row<'_>) -> bool) -> Ask {
@@ -432,14 +444,6 @@ fn mark<'a>(ui: &Ui, height: f32, checks: impl Iterator<Item = &'a CheckResult>,
     centre(ui, height, if old { t::DIM } else { ink }, &value);
 }
 
-pub(super) fn tally<'a>(checks: impl Iterator<Item = &'a CheckResult>) -> (usize, usize, usize) {
-    checks.fold((0, 0, 0), |(passed, failed, unmeasured), c| match c.status {
-        Status::Passed => (passed + 1, failed, unmeasured),
-        Status::Failed => (passed, failed + 1, unmeasured),
-        Status::NotRun => (passed, failed, unmeasured + 1),
-    })
-}
-
 pub(super) fn checks_in(result: Option<&LevelReport>, group: Group) -> impl Iterator<Item = &CheckResult> {
     result.into_iter().flat_map(|r| &r.checks).filter(move |r| r.group == group)
 }
@@ -448,28 +452,24 @@ pub(super) fn check_named<'a>(result: Option<&'a LevelReport>, id: &'a str) -> i
     result.into_iter().flat_map(|r| &r.checks).filter(move |r| r.id == id)
 }
 
-fn playable(result: Option<&LevelReport>, kind: Kind) -> Status {
-    let Some(result) = result else { return Status::NotRun };
-    let native = |row: &&CheckResult| row.requested_physics.is_none_or(|game| game == result.level.game);
-    let (opened, failed, _) = tally(checks_in(Some(result), Group::Opens).filter(native));
-    if failed > 0 { return Status::Failed; }
-    match kind {
-        Kind::Campaign => {
-            if checks_in(Some(result), Group::Campaign).any(|r| r.status == Status::Failed) {
-                return Status::Failed;
-            }
-            check_named(Some(result), "campaign.end").next().map_or(Status::NotRun, |r| r.status)
-        }
-        Kind::Multiplayer => {
-            let coverage = [Group::Spawns, Group::Walk, Group::Matches]
-                .map(|group| tally(checks_in(Some(result), group).filter(native)));
-            if coverage.iter().any(|(_, failed, _)| *failed != 0) {
-                Status::Failed
-            } else if opened > 0 && coverage.iter().all(|(passed, _, unmeasured)| *passed > 0 && *unmeasured == 0) {
-                Status::Passed
-            } else {
-                Status::NotRun
-            }
-        }
+fn playable(result: Option<&LevelReport>) -> Status {
+    result.map_or(Status::NotRun, LevelReport::playable)
+}
+
+fn checked_at(ms: u64) -> String {
+    use crate::app::dates;
+    let (_, _, _, hour, minute) = dates::local_time(ms);
+    let date = dates::day_heading(ms, dates::now() * 1_000);
+    format!("Checked {} at {hour:02}:{minute:02}", date.to_lowercase())
+}
+
+fn run_time(ms: u64) -> String {
+    let seconds = ms / 1_000;
+    if seconds >= 3_600 {
+        format!("Took {} h {} min", seconds / 3_600, (seconds / 60) % 60)
+    } else if seconds >= 60 {
+        format!("Took {} min {} s", seconds / 60, seconds % 60)
+    } else {
+        format!("Took {seconds} s")
     }
 }

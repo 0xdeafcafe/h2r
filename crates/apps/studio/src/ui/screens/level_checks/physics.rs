@@ -32,7 +32,7 @@ impl LevelChecks {
             cx.app.play_check.entries().iter().filter(|entry| entry.level.game == Game::Halo1)
                 .filter_map(|entry| cx.app.play_check.last_for(entry))
                 .find(|report| report.checks.iter().any(|row| row.requested_physics.is_some() && !row.numbers.is_empty()))
-                .cloned()
+                .and_then(|report| cx.app.play_check.cached_level(report.level.game, &report.level.name))
         });
         let Some(result) = option else {
             detail::no_report(ui, body, "Halo 1 physics", "Run a Halo level check to measure the player and vehicles.");
@@ -140,7 +140,7 @@ impl LevelChecks {
                     let picked = track.iter().min_by_key(|sample| sample.tick.saturating_sub(first).abs_diff(self.physics.tick))?;
                     let at = world.project(picked.position)?;
                     Some(report::Point {
-                        id: if n == 0 { "checks-h1-sample" } else { "checks-compare-sample" },
+                        id: None,
                         at, label: if n == 0 { "1" } else { "2" }, caption: names[n],
                         status: feedback::Level::Info, selected: true,
                     })

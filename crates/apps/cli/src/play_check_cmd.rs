@@ -135,7 +135,11 @@ pub fn run(args: Vec<String>) -> Result<()> {
     let mut report = RunReport::new(0);
     report.runner_pid = Some(std::process::id());
     output.snapshot(&report)?;
+    let start = Instant::now();
     let result = execute(&cfg, &output, &mut report);
+    report.finished_at_ms = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)
+        .ok().and_then(|when| u64::try_from(when.as_millis()).ok());
+    report.elapsed_ms = u64::try_from(start.elapsed().as_millis()).ok();
     report.current_level = None;
     report.state = if result.is_err() {
         RunState::Failed

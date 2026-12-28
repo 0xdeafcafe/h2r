@@ -57,6 +57,14 @@ pub(crate) fn split(ui: &Ui, room: [f32; 2], wide: bool) -> (Area, Area) {
 }
 
 pub(crate) const HEAD: f32 = 56.0;
+const TITLE: f32 = 18.0;
+const TITLE_LINE: f32 = 24.0;
+const PACE: f32 = 44.0;
+
+pub(crate) enum Aside<'a> {
+    Progress { note: &'a str, done: Option<f32> },
+    Checked { when: &'a str, took: &'a str },
+}
 
 pub(crate) fn heading(
     ui: &Ui,
@@ -65,7 +73,7 @@ pub(crate) fn heading(
     title: &str,
     detail: &str,
     actions: &[Button<'_>],
-    beside: Option<(&str, Option<f32>)>,
+    beside: Option<Aside<'_>>,
 ) -> Option<usize> {
     area.paint(t::WINDOW);
     area.stick(Stick::Bottom, [area.width(), 1.0]).paint(t::LINE);
@@ -82,23 +90,36 @@ pub(crate) fn heading(
             }
         });
     }
-    if let Some((note, ratio)) = beside {
+    if let Some(beside) = beside {
         let cell = dock.cut(Edge::Right, Len::Part { share: 0.32, least: 96.0, most: RUN_PROGRESS });
-        cell.stick(Stick::Centre, [cell.width(), 26.0]).draw(ui, |cell| {
-            let caption = cell.stick(Stick::Top, [cell.width(), 18.0]);
-            line(ui, caption, t::LABEL, note);
-            cell.stick(Stick::Bottom, [cell.width(), 6.0]).draw(ui, |a| {
-                feedback::progress_labelled(ui, a.size(), ratio, t::ACCENT, "");
-            });
-        });
+        match beside {
+            Aside::Progress { note, done } => {
+                cell.stick(Stick::Centre, [cell.width(), 26.0]).draw(ui, |cell| {
+                    let caption = cell.stick(Stick::Top, [cell.width(), 18.0]);
+                    line(ui, caption, t::LABEL, note);
+                    cell.stick(Stick::Bottom, [cell.width(), 6.0]).draw(ui, |a| {
+                        feedback::progress_labelled(ui, a.size(), done, t::ACCENT, "");
+                    });
+                });
+            }
+            Aside::Checked { when, took } => {
+                let [check, elapsed] = cell.two_lines();
+                let right = |row: Area, words: &str| row.stick(Stick::Right, [ui.calc_text_size(words)[0], row.height()]);
+                line(ui, right(check, when), t::TEXT, when);
+                line(ui, right(elapsed, took), t::LABEL, took);
+            }
+        }
     }
     let mut head = Dock::new(ui, dock.rest());
     head.gap(space::ICON);
     let dot = head.cut(Edge::Left, Len::Is(size::ICON));
     icon::draw(ui, status.icon(), dot.stick(Stick::Centre, [size::ICON; 2]).corners().0);
-    let [title_row, detail_row] = head.rest().two_lines();
+    let words = head.rest();
+    let block = words.stick(Stick::Centre, [words.width(), TITLE_LINE + size::BODY_LINE]);
+    let title_row = block.stick(Stick::Top, [block.width(), TITLE_LINE]);
+    let detail_row = block.stick(Stick::Bottom, [block.width(), size::BODY_LINE]);
     {
-        let _title = words::push_title(ui);
+        let _title = words::push_title_at(ui, TITLE);
         line(ui, title_row, t::TEXT, title);
     }
     line(ui, detail_row, t::LABEL, detail);
@@ -130,7 +151,7 @@ pub(crate) fn verdict(ui: &Ui, status: Level, label: &str) {
 /// Numbered observations on a real picture. Coordinates are fractions of
 /// that picture, from a camera projection, never authored screen points.
 pub(crate) struct Point<'a> {
-    pub id: &'a str,
+    pub id: Option<&'a str>,
     pub at: [f32; 2],
     pub label: &'a str,
     pub caption: &'a str,
@@ -166,23 +187,25 @@ pub(crate) fn points(ui: &Ui, area: Area, points: &[Point<'_>], connect: bool) -
         let [x, y] = at(point);
         let side = size::BADGE;
         let here = Area::new([x - side * 0.5, y - side * 0.5], [side; 2]);
-        here.overlay(ui, |_| {
-            let tip = super::tips::Tip::new(point.caption, "Shows this observed place and its check");
-            let on = super::touch::touch(ui, &super::touch::label(point.caption, point.id), here.size(), &tip);
-            let ink = match point.status {
-                Level::Done => t::ACCENT,
-                Level::Warning => t::WARN,
-                Level::Error => t::ERROR,
-                Level::Info => t::DIM,
-            };
-            dl.add_circle([x, y], side * 0.5, theme::ink(ink)).filled(true).build();
-            let w = ui.calc_text_size(point.label)[0];
-            line(ui, here.stick(Stick::Centre, [w, side]), t::TEXT, point.label);
-            on.ring(ui, &dl, false);
-            if on.clicked {
-                pressed = Some(n);
-            }
-        });
+        let ink = match point.status {
+            Level::Done => t::ACCENT,
+            Level::Warning => t::WARN,
+            Level::Error => t::ERROR,
+            Level::Info => t::DIM,
+        };
+        dl.add_circle([x, y], side * 0.5, theme::ink(ink)).filled(true).build();
+        let w = ui.calc_text_size(point.label)[0];
+        line(ui, here.stick(Stick::Centre, [w, side]), t::TEXT, point.label);
+        if let Some(id) = point.id {
+            here.overlay(ui, |_| {
+                let tip = super::tips::Tip::new(point.caption, "Shows this observed place and its check");
+                let on = super::touch::touch(ui, &super::touch::label(point.caption, id), here.size(), &tip);
+                on.ring(ui, &dl, false);
+                if on.clicked {
+                    pressed = Some(n);
+                }
+            });
+        }
         if point.selected {
             let label = ui.calc_text_size(point.caption)[0].min(area.width() / 2.0) + 2.0 * space::EDGE;
             let name = Area::new([x - label * 0.5, y - side * 1.65], [label, size::CHIP]).paint(t::WINDOW);
@@ -289,4 +312,35 @@ pub(crate) fn trace_key(ui: &Ui, area: Area, title: &str, compared: &str) {
     let [a, b] = area.two_lines();
     line(ui, a, t::GOLD, title);
     line(ui, b, t::LINK, compared);
+}
+
+/// A group in a report's navigation, with a count and its proportion.
+pub(crate) fn group_pick(
+    ui: &Ui, id: &str, name: &str, icon: Icon, count: &str,
+    done: Option<f32>, selected: bool,
+) -> bool {
+    let area = Area::here(ui, [ui.content_region_avail()[0], BAR]);
+    let line = super::row::Row::new(id, name).list().pitch(BAR).icon(icon).note(count)
+        .selected(selected, true).does("Shows the installed levels and their most recent results");
+    // Reserve room beside the item without moving its keyboard target.
+    let hit = line.show_width(ui, (area.width() - PACE - space::EDGE).max(1.0));
+    if area.width() >= 168.0 {
+        let road = area.pad(Pad { right: space::EDGE, ..Pad::default() }).stick(Stick::Right, [PACE, 4.0]);
+        road.overlay(ui, |a| feedback::progress_labelled(ui, a.size(), done, t::OK, ""));
+    }
+    hit.clicked || hit.opened
+}
+
+/// A group caption with a measure at its far edge.
+pub(crate) fn group_summary(ui: &Ui, title: &str, icon: Icon, measure: &str) {
+    let area = Area::here(ui, [ui.content_region_avail()[0], GROUP]);
+    area.draw(ui, |area| {
+        let mut row = Dock::new(ui, area.pad(Pad::sides(space::EDGE, 0.0)));
+        row.gap(space::ICON);
+        let glyph = row.cut(Edge::Left, Len::Is(size::ICON));
+        icon::draw(ui, icon, glyph.stick(Stick::Centre, [size::ICON; 2]).corners().0);
+        let width = ui.calc_text_size(measure)[0].min(area.width() * 0.56);
+        line(ui, row.cut(Edge::Right, Len::Is(width)), t::DIM, measure);
+        line(ui, row.rest(), t::LABEL, title);
+    });
 }

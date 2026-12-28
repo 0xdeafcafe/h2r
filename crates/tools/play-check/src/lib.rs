@@ -6,6 +6,9 @@ mod checks;
 mod items;
 mod terrain;
 mod vehicles;
+mod verdict;
+
+pub use verdict::tally;
 
 pub use checks::{Connection, Fault, FaultKind, check_level, log_is_fault};
 
@@ -318,6 +321,10 @@ pub struct RunReport {
     pub runner_pid: Option<u32>,
     pub state: RunState,
     pub total_levels: usize,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub finished_at_ms: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub elapsed_ms: Option<u64>,
     pub current_level: Option<Level>,
     #[serde(default)]
     pub levels: Vec<LevelReport>,
@@ -330,6 +337,8 @@ impl RunReport {
             runner_pid: None,
             state: RunState::Running,
             total_levels,
+            finished_at_ms: None,
+            elapsed_ms: None,
             current_level: None,
             levels: Vec::new(),
             error: None,

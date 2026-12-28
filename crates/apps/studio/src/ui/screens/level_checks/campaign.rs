@@ -152,16 +152,16 @@ impl LevelChecks {
             self.frames(cx, film, frames);
         }
         let picture = dock.rest();
-        let frame = cx.app.play_check.page.picture.and_then(|n| frames.get(n)).and_then(|frame| self.frame_picture(cx, frame));
+        let frame = cx.app.play_check.page.picture.and_then(|n| frames.get(n));
         if let Some(frame) = frame {
-            report::image(ui, picture, Some(frame), Icon::Film);
+            self.show_frame(cx, picture, frame);
         } else if let Some(world) = detail::world(cx, picture, &result) {
             let cues: Vec<_> = triggers.iter().enumerate().filter_map(|(n, row)| {
                 let at = world.project(row.position?)?;
                 Some((row, at, format!("{}", n + 1), trigger_name(row), format!("checks-route-pin-{}", row.id)))
             }).collect();
             let points: Vec<_> = cues.iter().map(|(row, at, number, name, id)| report::Point {
-                id, at: *at, label: number, caption: name, status: status(row.status).0, selected: chosen.is_some_and(|r| r.id == row.id),
+                id: Some(id), at: *at, label: number, caption: name, status: status(row.status).0, selected: chosen.is_some_and(|r| r.id == row.id),
             }).collect();
             if let Some(n) = report::points(ui, world.area, &points, true) {
                 ask = Some(show_check(View::Campaign, &result, cues[n].0));
