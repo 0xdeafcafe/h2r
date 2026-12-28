@@ -112,17 +112,21 @@ The gameplay walks live under `headless/walks/gameplay/`. Select them with
 `-E 'test(headless::walks::gameplay)'`. The three HUD walks and the Sandbox
 mixer need an extracted tag store with Lockout and the imported Halo and
 Halo 3 sandbox sources. Set `H2_TAGS` to that store. Each walk keeps its
-personal HUD design beside an isolated view of the store. The three
-HUD walks switch to Before and back to Now after editing a piece and
+personal HUD design beside an isolated view of the store.
+
+The three HUD walks switch to Before and back to Now after editing a piece and
 check the piece's drawn position and its draft offset.
 
 Each walk also clicks Follow and feeds a test player sample to the paired
 readout. It checks that shield and health follow the sample and that
-the hand-set values return when Follow is turned off. With a test game socket,
-it also clicks Hold in game and Release and checks the renderer inputs
-sent on the connection. Game and Difference share one test capture. Now
-returns to the local drawing. The Halo walk also picks its health meter and
-clicks each of the four segment samples.
+the hand-set values return when Follow is turned off.
+
+With a test game socket, each walk clicks Hold in game and Release and
+checks the renderer inputs sent on the connection. Game and Difference
+share one test capture, and Now returns to the local drawing.
+
+The Halo walk clicks each of the four health samples. The Halo 3 walk
+checks the three shield levels and starts Recharge.
 
 Playlists uses the offline Live fixture for admin access. The walk opens
 and saves through the editor, then reopens the file from the command pane's

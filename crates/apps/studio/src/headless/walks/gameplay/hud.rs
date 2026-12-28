@@ -216,8 +216,10 @@ fn hud(name: &'static str, game: usize) -> Result<()> {
             );
             Ok(())
         });
-        if game == 0 {
-            w.step("health-samples", health_samples);
+        match game {
+            0 => w.step("health-samples", health_samples),
+            2 => w.step("shield-samples", shield_samples),
+            _ => {}
         }
         w.step("follow-player", |w| {
             use agent_proto::live::{Object, Player};
@@ -295,6 +297,33 @@ fn health_samples(w: &mut Walk<'_>) -> Result<()> {
     }
     ensure!(!w.app.sandbox_design.sessions[0].as_ref().is_some_and(|session| session.is_dirty()),
         "Choosing a health sample did not keep the saved HUD clean");
+    Ok(())
+}
+
+fn shield_samples(w: &mut Walk<'_>) -> Result<()> {
+    use crate::ui::{sandbox::playback, shell::Place};
+
+    let key = w.app.sandbox_design.sessions[2].as_ref().and_then(|session| session.hud())
+        .and_then(|hud| hud.widgets.iter().find(|widget| {
+            widget.key.kind == WidgetKind::Bitmap && widget.inputs().contains(&16)
+                && !widget.inputs().contains(&17)
+        }))
+        .context("No Halo 3 shield meter")?.key;
+    w.app.frame.panes.edit("sandbox-design").show("behaviour", Place::Foot);
+    w.click(&format!("###bitmap-{}", key.index))?;
+    ensure!(w.app.sandbox_design.pick == Some(key), "The shield meter was not picked");
+    let position = offset(w, 2, key)?;
+    for (sample, shield) in [1.0, 0.4, 0.0].into_iter().enumerate() {
+        w.click(&format!("###sandbox-vital-sample-{sample}"))?;
+        ensure!(playback::state(&w.app).shield == shield, "Sample did not set the expected shield");
+        ensure!(offset(w, 2, key)? == position, "Sample moved the meter");
+    }
+    w.click("###sandbox-vital-sample-3")?;
+    ensure!(w.app.sandbox_design.playback.name() == Some("recharge"), "Recharge did not start");
+    w.click("###sandbox-vital-sample-0")?;
+    ensure!(w.app.sandbox_design.playback.name().is_none(), "Full did not stop Recharge");
+    ensure!(!w.app.sandbox_design.sessions[2].as_ref().is_some_and(|session| session.is_dirty()),
+        "Choosing a shield sample did not keep the saved HUD clean");
     Ok(())
 }
 
