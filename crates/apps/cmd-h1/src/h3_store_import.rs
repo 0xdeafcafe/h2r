@@ -138,15 +138,7 @@ pub fn run(args: &[String]) -> Result<()> {
         return Ok(());
     }
     let sum = import(&req, &mut |s| println!("{s}"))?;
-    let entered: Vec<&str> =
-        sum.maps.iter().filter(|m| m.level.entered).map(|m| m.stem.as_str()).collect();
-    println!(
-        "{} map(s) converted, {} named error(s); levels entered: {}; store {}",
-        sum.maps.iter().filter(|m| !m.skipped && m.failed.is_none()).count(),
-        sum.rejection_count(),
-        if entered.is_empty() { "none".to_owned() } else { entered.join(", ") },
-        content::store::tags_root(&data).display()
-    );
+    println!("the store is {}", content::store::tags_root(&data).display());
     sum.check_complete()
 }
 

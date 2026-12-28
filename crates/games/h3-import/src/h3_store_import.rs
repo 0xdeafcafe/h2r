@@ -269,7 +269,7 @@ impl MapReport {
         }
         if self.skipped && self.failed.is_none() {
             return match self.errors.len() {
-                0 => format!("{}: imported already", self.stem),
+                0 => format!("{}: unchanged", self.stem),
                 n => format!("{}: cached with {n} unresolved conversion error(s)", self.stem),
             };
         }
@@ -347,6 +347,23 @@ pub struct Summary {
     pub maps: Vec<MapReport>,
     /// Shared character exports, kept out of the requested map count.
     pub shared: Vec<MapReport>,
+}
+
+impl Summary {
+    /// How the import ended, `wanted` maps having been asked for. A map
+    /// with only some of its steps run again counts as converted.
+    pub(crate) fn ending(&self, wanted: usize) -> h1_import::console::Ending {
+        // Converted and not listed is failed too.
+        let failed = |m: &&MapReport| m.failed.is_some() || (!m.skipped && !m.level.entered);
+        let unchanged = self.maps.iter().filter(|m| !failed(m) && m.skipped && m.refreshed.is_empty()).count();
+        let failed = self.maps.iter().filter(failed).count();
+        h1_import::console::Ending {
+            converted: self.maps.len() - failed - unchanged,
+            unchanged,
+            failed,
+            left: wanted.saturating_sub(self.maps.len()),
+        }
+    }
 }
 
 /// A [`Sink`] into a Halo 3 store, for one source.
@@ -772,7 +789,9 @@ pub fn import_with_until(
     let log = root.join(Game::Halo3.dir()).join("import.log");
     let elapsed = started.elapsed();
     let timings = run.timings.lines(elapsed);
-    if let Err(e) = run.console.write_log(&log, &timings) {
+    let ending = sum.ending(r.maps.len()).words("Halo 3");
+    let tail: Vec<String> = timings.iter().chain([&ending]).cloned().collect();
+    if let Err(e) = run.console.write_log(&log, &tail) {
         say(format!("{}: not written: {e}", log.display()));
     }
     if r.verbose {
@@ -782,6 +801,7 @@ pub fn import_with_until(
     } else {
         say(format!("total: {}", crate::h3_store_console::seconds(elapsed)));
     }
+    say(ending);
     Ok(sum)
 }
 
