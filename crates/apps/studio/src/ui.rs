@@ -4,6 +4,7 @@
 //! [`App`] as [`Action`]s.
 
 mod about;
+mod appears_in;
 mod bsp_summary;
 pub(crate) mod kit;
 /// What can be made, the first steps and what is new, for Home and the

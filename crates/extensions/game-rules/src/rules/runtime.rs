@@ -773,6 +773,17 @@ impl Running {
     pub fn game_type(&self) -> Type {
         self.game_type
     }
+
+    /// The kind of game whose weapons and vehicles the game has: what
+    /// [`::rules::ir::Header::item_kind`] says of the record's script. A
+    /// `uses` script's VM plays the built-in of the type it uses.
+    pub fn item_kind(&self) -> Type {
+        if self.game_type.is_retail() {
+            self.game_type
+        } else {
+            self.vm.ir().header.item_kind()
+        }
+    }
 }
 
 /// The `uses` script a game's record names

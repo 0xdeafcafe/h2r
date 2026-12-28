@@ -47,6 +47,9 @@
 //!   `before` in the default class: the spawn gather's unchecked jump on
 //!   the engine index is answered as Slayer's case for the script index
 //!   ([`super::engine_object`]).
+//! - `ITEM_GAME_TYPE_MATCH`, a `before` in the default class: the two item
+//!   passes match a map's weapons and vehicles by the kind of the script
+//!   ([`super::item_kind`]).
 //!
 //! A script with a `uses` line (docs/formats/variants/rules-variants.md, "A script
 //! that keeps its carrier's rules") runs the built-in script of the type it
@@ -469,6 +472,7 @@ impl hooks::Feature for Rules {
         super::roles::register(b, &self.shared);
         super::record::register(b);
         super::engine_object::register(b)?;
+        super::item_kind::register(b, &self.shared);
         register_spawns(b, &self.shared);
         register_bodies(b, &self.shared);
         let s = Arc::clone(&self.shared);

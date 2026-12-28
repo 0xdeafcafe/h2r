@@ -1541,6 +1541,13 @@ points! { ALL;
     /// Its one caller is the per-tick update `0x15ae70` (`0x15b1aa`), on
     /// the authority only.
     NETGAME_ITEM_SPAWN @ 0x0015_aad0: [fn(state: stack 0, index: stack 1) ret 8], Optional; "docs/extensions/forge/notes/2026-11-27-forge-spawner-rows.md";
+    /// The item game-type matcher: EDI the entry's game-type slots (`i16`
+    /// each), EDX the running game's code, the slot count on the stack; EAX
+    /// the first slot that matches, or -1. Its two callers are the
+    /// per-tick update `0x15ae70` (`0x15af32`) and the starting equipment
+    /// pass `0x19ef40` (`0x19ef91`); each loads EDX from the engine
+    /// object's slot `+0x00` just before and reads nothing of it after.
+    ITEM_GAME_TYPE_MATCH @ 0x0015_a090: [fn(slots: edi, code: edx, count: stack 0) -> eax ret 4], Optional; "docs/formats/rules/notes/2026-11-23-item-game-types.md";
     /// The game engine globals' allocation, the game engine row's
     /// initialize slot (the lifecycle table at `0x0043cbd0`): `0xc9c` bytes
     /// of the game-state arena (`[0x4e6080]`, cursor `[0x4e6084]`), its size

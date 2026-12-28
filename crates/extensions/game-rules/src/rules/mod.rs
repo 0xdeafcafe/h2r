@@ -15,7 +15,8 @@
 //! clean-up, the wire codec and the protocol map for the script index;
 //! `base_hud` feeds the HUD kit's base HUD (score and clock) in a Party
 //! game alone; `engine_object` puts the script index's engine object in the engine
-//! table and answers the spawn gather's jump on it.
+//! table and answers the spawn gather's jump on it; `item_kind` gives the
+//! item passes the kind of the running script.
 
 pub mod base_hud;
 pub mod census;
@@ -26,6 +27,7 @@ pub mod firefight;
 pub use game_core::rules_gate as gate;
 pub mod guest;
 pub use game_core::rules_header as header;
+pub mod item_kind;
 pub mod objectives;
 pub mod record;
 pub mod reload;

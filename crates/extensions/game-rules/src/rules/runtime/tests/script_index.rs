@@ -518,3 +518,75 @@ fn the_base_hud_shows_in_a_party_game_alone() {
     let (m, _) = guest(block(prefix(&party.id()), 0), 2);
     assert!(!base_hud::shows(&m));
 }
+
+/// A game on the script index whose record names `src`, started, with
+/// `src`'s blob fetched as a script from Live is.
+fn playing(src: &str) -> (Arc<Shared>, FakeGuest) {
+    let ir = ::rules::compile(src).unwrap();
+    let (blob, id) = (ir.encode(), ir.id());
+    let s = shared(&Local::default(), Box::new(move |_: [u8; 8]| Ok::<_, String>(blob.clone())));
+    let (m, _) = script_game(block(prefix(&id), 0));
+    s.lock().start(&m, false);
+    (s, m)
+}
+
+/// A map's weapons and vehicles, by the kind of the running script: one
+/// ticked for Capture the Flag alone is in Capture the Flag and in no
+/// other game, and one ticked for Slayer alone is not in everything.
+#[test]
+fn a_maps_items_match_the_kind_of_the_script() {
+    use crate::rules::item_kind::{Named, code};
+    use ::rules::builtin;
+    use map::scenario_layout::game_types;
+    const PARTY: &str = "rules \"Double Points\" 1\ntype party\n\non kill(victim, killer) { if killer != none { score(killer, 2) } }\n";
+    const PARTY_JUGGERNAUT: &str = "rules \"Hunted\" 1\ntype party\nuses juggernaut\nsettings {\n    score_limit = 50\n}\n";
+    // The items: CTF's, Slayer's, Juggernaut's and King of the Hill's own,
+    // then the group values, every game (12) and all but CTF and Assault (13).
+    let items = [[1; 4], [2; 4], [7; 4], [0; 4], [12; 4], [13; 4]];
+    let cases = [
+        (builtin::CTF, 1, [true, false, false, false, true, false]),
+        (builtin::ASSAULT, 9, [true, false, false, false, true, false]),
+        (builtin::SLAYER, 2, [false, true, false, false, true, true]),
+        (builtin::KING, 0, [false, false, false, true, true, true]),
+        (PARTY, 2, [false, true, false, false, true, true]),
+        (PARTY_JUGGERNAUT, 7, [false, false, true, false, true, true]),
+    ];
+    for (src, want, spawns) in cases {
+        let (s, m) = playing(src);
+        let name = ::rules::compile(src).unwrap().header.name;
+        let got = code(&m, &s, &Named::default());
+        assert_eq!(got, Some(want), "{name}");
+        let has = items.map(|slots: [i16; 4]| game_types::first_match(&slots, got).is_some());
+        assert_eq!(has, spawns, "{name}");
+        // The object still answers with Slayer's body, for the HUD.
+        let vtable = m.u32(m.u32(engine_object::table_slot()).unwrap()).unwrap();
+        assert_eq!(m.u32(vtable), Ok(slayer_body(0)), "{name}");
+    }
+    let (s, _) = playing(PARTY_JUGGERNAUT);
+    assert!(s.lock().running().is_some(), "the party script runs the built-in Juggernaut");
+}
+
+/// The kind is the record's, so a machine whose runtime is not running the
+/// script (a guest, a Forge session the gate refused) says what the host
+/// says; with no script to read, and in Firefight, items are Slayer's.
+#[test]
+fn a_machine_that_runs_no_script_matches_items_by_the_records() {
+    use crate::rules::item_kind::{Named, code};
+    let idle = shared(&Local::default(), Box::new(no_fetch));
+    let named = Named::default();
+    for b in builtins() {
+        let (m, _) = script_game(block(prefix(&b.id), 0));
+        let want = ::rules::types::Type::of_engine(b.engine).unwrap().item_code();
+        for _ in 0..2 {
+            assert_eq!(code(&m, &idle, &named), Some(want), "engine {}", b.engine);
+        }
+    }
+    let firefight = Ext { script: Script { mode: Mode::Firefight, prefix: [3; 8], options: 0 }, ..Ext::default() };
+    for bytes in [[0; LEN], block([9; 8], 0), firefight.encode()] {
+        let (m, _) = script_game(bytes);
+        assert_eq!(code(&m, &idle, &named), Some(2));
+    }
+    // Off the script index the engine's own answer stands.
+    let (m, _) = guest([0; LEN], SLAYER);
+    assert_eq!(code(&m, &idle, &named), None);
+}

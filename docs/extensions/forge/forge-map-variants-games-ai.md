@@ -9,7 +9,7 @@ engines, or all of them.
 
 | Kind | Where the set lives | Who filters in a match |
 |---|---|---|
-| Item spawner | the entry's game-type slots | the engine, as retail: the tick skips an entry the matcher `0x15a090` does not match (**E**) |
+| Item spawner | the entry's game-type slots | the engine: the tick skips an entry the matcher `0x15a090` does not match (**E**), asked for the kind of the running script ("The kind of a script") |
 | Starting point | nowhere: no retail reader of a game type was found (**E**, **S**, as in "Fields by kind") | not filtered |
 | Goal, teleporter | the flag's type: a flag is its game type's by what it is | the engine: each game engine walks the types it reads |
 | Object | the `games` property | the materialiser, at build time |
@@ -23,6 +23,22 @@ engines, or all of them.
   is refused with "An item can name four game types at most."
   `decode(slots)` gives the set back, and an entry whose slots hold a
   value the table does not know is shown as it is and not edited.
+  Studio's **Appears in** (`ui/appears_in.rs`,
+  [world.md](../../apps/studio/design/world.md)) edits the slots in Level and
+  the `games` property in a Forge variant. A set with no slots stays a
+  choice in the pane, with the reason, until it has some.
+- **The kind of a script.** Every multiplayer record is on the script
+  index, whose engine object answers 2, Slayer, at `+0x00`. The two item
+  passes that ask it, the equipment tick (`0x15ae70`) and the starting
+  equipment (`0x19ef40`), hand the answer to the matcher in EDX, and a
+  `before` of the matcher (`ITEM_GAME_TYPE_MATCH`, `rules::item_kind`)
+  puts the running script's code there: its `type` when that is a retail
+  one, else the game it `uses`, else Slayer
+  (`rules::ir::Header::item_kind`, `Type::item_code`). A machine that runs
+  no script takes the kind of the script the record names. So a party
+  game, Firefight, Siege or Incursion with no `uses` has the items that
+  are in Slayer. The object's own answer stays 2 for its other reader, the
+  HUD's state (`0x15f3a0`).
 - **In a session.** The session runs the lobby's game type
   ([forge-firefight-ui.md](forge-firefight-ui.md), "The lobbies"), so
   the engine spawns that game type's items and reads its goals, and

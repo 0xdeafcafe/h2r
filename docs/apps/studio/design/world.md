@@ -186,8 +186,8 @@ The view keeps the way it looks.
 once, holding Shift to add or Cmd to toggle. **Mirror** reflects the selected
 placementâs direction across the world X axis, leaving its position alone.
 
-Name and kind, then what it is, where it is, when it comes back, which game
-types have it and, for linked placements, its state in the running game. Many
+Name and kind, then what it is, where it is, when it comes back, which games
+it appears in and, for linked placements, its state in the running game. Many
 picked at once show the values they share. The rest say "differ" and a typed
 value goes to all. For a placement with a script name, edit **Name** and
 press Return. The placement bandâs menu frames, deletes, drops, turns or steers
@@ -205,6 +205,23 @@ from a matching model. For a linked object, **In the game** shows health
 and distance moved. The stream identifies an empty vehicle, but does
 not say which seat an occupant is in. **Every field** includes the other
 live readings.
+
+**Appears in** says which games a respawning item is there for: **Every
+game**, or **Only these** with a tick for each kind of game. The heading
+gives the count (`every game`, `all but 1`, `4 of 6`). Under a kind are the
+game types that play with its weapons and vehicles, a package's own first.
+Press a name to open that game type. After three names, **N more** opens the
+list of them all. A game type joins the kind its script names with `type`,
+or with `uses` when its own type is not one of these. A party game or
+Firefight with no `uses` is under Slayer, so there is no row for them.
+
+The level's file has four places for an item's kinds, and Capture the Flag
+and Assault share one, so they share a row. It holds up to four kinds, every
+game, or all but Capture the Flag and Assault. A choice of five others is
+kept in the pane with the reason under it, and saved once another tick is
+taken off. The last tick stays on. The same rows are in a Forge variant's
+pane for scenery, crates and machines (`ui/appears_in.rs`), where the two
+flag games are apart and any choice is saved.
 
 **Copy** puts the properties on the clipboard as text. **Paste** offers
 the copied values one at a time for placements of the same kind in this

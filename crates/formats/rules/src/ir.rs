@@ -172,6 +172,18 @@ impl Header {
     pub fn engine(&self) -> u8 {
         self.uses.unwrap_or(self.game_type).engine()
     }
+
+    /// The kind of game whose weapons and vehicles the script plays with:
+    /// its `type` when that is a retail one, else the game it `uses`, else
+    /// Slayer. The host asks it for the item passes
+    /// (`docs/extensions/forge/forge-map-variants-games-ai.md`, "Game
+    /// types") and Studio for the kind it lists a game type under.
+    pub fn item_kind(&self) -> Type {
+        Some(self.game_type)
+            .filter(|ty| ty.is_retail())
+            .or(self.uses)
+            .unwrap_or(Type::Slayer)
+    }
 }
 
 /// The header byte of a script with no `uses` line.
@@ -2016,6 +2028,21 @@ pub(crate) mod tests {
         h.game_type = Type::Party;
         h.uses = Some(Type::Juggernaut);
         assert_eq!(h.engine(), 7);
+    }
+
+    #[test]
+    fn items_follow_the_type_then_the_game_it_uses_then_slayer() {
+        let mut h = sample().header;
+        let mut kind = |ty, uses| {
+            (h.game_type, h.uses) = (ty, uses);
+            h.item_kind()
+        };
+        assert_eq!(kind(Type::Ctf, None), Type::Ctf);
+        assert_eq!(kind(Type::Slayer, Some(Type::Koth)), Type::Slayer);
+        assert_eq!(kind(Type::Party, Some(Type::Juggernaut)), Type::Juggernaut);
+        for ours in [Type::Party, Type::Firefight, Type::Siege, Type::Incursion] {
+            assert_eq!(kind(ours, None), Type::Slayer);
+        }
     }
 
     #[test]

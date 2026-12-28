@@ -983,6 +983,34 @@ fn an_item_shares_its_display_name_and_has_one_heading_when_level() {
 }
 
 #[test]
+fn an_item_appears_in_the_kinds_ticked_once_its_slots_can_hold_them() {
+    // High enough for the whole pane to be there without scrolling.
+    world_of([1440.0, 1800.0], "world-item-games", |h, app| {
+        const SLOTS: [&str; 4] = ["game type 1", "game type 2", "game type 3", "game type 4"];
+        let block = BlockKind::NetgameEquipment;
+        let slots = |app: &App| SLOTS.map(|f| app.session.scenario().unwrap().get(block, 0, f).unwrap().as_int().unwrap());
+        for field in SLOTS {
+            app.dispatch(Action::SetField { block, index: 0, field: field.into(), value: scenario_edit::Value::Int(12), merge: None });
+        }
+        app.dispatch(Action::Select(Some((block, 0))));
+        frames(h, app, 4);
+        let shown = |h: &Headless, id: &str| h.scene.find(&format!("{PROPERTIES}>{id}")).is_ok();
+        assert!(!shown(h, "##placed-games-2"), "every game needs no list");
+        press(h, app, &format!("{PROPERTIES}>##placed-games-only"));
+        assert!(shown(h, "Slayer###placed-games-2-name-0"), "the game types are under their kind");
+        press(h, app, &format!("{PROPERTIES}>##placed-games-7"));
+        assert_eq!(slots(app), [12; 4], "five kinds do not go in four slots");
+        press(h, app, &format!("{PROPERTIES}>##placed-games-8"));
+        let mut now = slots(app);
+        now.sort_unstable();
+        assert_eq!(now, [0, 1, 2, 3]);
+        app.dispatch(Action::Undo);
+        frames(h, app, 3);
+        assert_eq!(slots(app), [12; 4], "one step");
+    });
+}
+
+#[test]
 fn a_placement_shows_its_own_rows_and_its_mark_puts_a_value_back() {
     world("world-placed", |h, app| {
         app.dispatch(Action::Select(Some((BlockKind::NetgameFlags, 0))));

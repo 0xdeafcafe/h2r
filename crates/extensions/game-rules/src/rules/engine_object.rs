@@ -12,7 +12,10 @@
 //! that keeps the engine-globals entity working:
 //!
 //! - `+0x00` answers 2, Slayer's index, for the readers that ask the
-//!   object which engine it is;
+//!   object which engine it is. There are three (**E**, every call through
+//!   the slot): the HUD's game state (`0x15f498`), which keeps that answer,
+//!   and the two item passes (`0x15af29`, `0x19ef88`), whose matcher
+//!   [`super::item_kind`] gives the script's kind instead;
 //! - `+0x04`, the start, zeroes the Slayer globals (`E+0xfc`) that the
 //!   shared entity bodies `+0xb0` to `+0xb8` read;
 //! - `+0x9c`, the engine-globals entity type, answers 0, Slayer's, so a

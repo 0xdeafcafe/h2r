@@ -52,6 +52,12 @@ pub fn script_type(script: Script) -> Option<Type> {
     header_of(script).map(|ir| ir.header.game_type)
 }
 
+/// The kind of game whose weapons and vehicles a record's script plays with
+/// ([`::rules::ir::Header::item_kind`]), when this machine has the script.
+pub fn script_item_kind(script: Script) -> Option<Type> {
+    header_of(script).map(|ir| ir.header.item_kind())
+}
+
 /// Whether a record's script reference names a script that asks for the
 /// superbounce mode ([`asks_superbounce`]), when this machine has it. A
 /// guest asks of the reference in its host's block, so it needs no

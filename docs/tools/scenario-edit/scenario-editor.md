@@ -200,7 +200,10 @@ its tick `0x0015ae70`:
 code, slot `+0x00` of the engine's vtable (King of the Hill 0, CTF 1,
 Slayer 2, Oddball 3, Juggernaut 7, Territories 8, Assault 9;
 [engine-vtables](../../engine/notes/2026-11-21-engine-vtables.md)), and
-returns the first slot that matches, or -1. A slot matches when it equals
+returns the first slot that matches, or -1. On the script index, which
+every multiplayer game runs on, the code is the kind of the running script
+([forge-map-variants-games-ai.md](../../extensions/forge/forge-map-variants-games-ai.md),
+"The kind of a script"). A slot matches when it equals
 the code; when code and slot are each 1 or 9; when it is 12; or when it is
 13 or 14 and the code is neither 1 nor 9. With no engine object only a
 slot of 0 matches. Its only other caller is the starting equipment pass,
