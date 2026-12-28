@@ -1,4 +1,4 @@
-n.as_f64().and_then(|n| (n as f32).to_string().parse::<f64>().ok()).map_or_else(|| v.clone(), Into::into)//! The form's side of a value kept for the open level alone
+//! The form's side of a value kept for the open level alone
 //! (docs/apps/studio/editor-tags.md, "Everywhere, or one level";
 //! `app/level_values.rs`): which rows have one, what they are everywhere
 //! else, and what a row asks to be done with it. The form draws from the
