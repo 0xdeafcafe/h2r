@@ -120,9 +120,9 @@ pub(super) fn page(ui: &Ui, app: &mut App, studio: &mut Studio, gpu: &mut Gpu<'_
     let room = Area::here(ui, ui.content_region_avail());
     let mut dock = Dock::new(ui, room);
     let stacked = room.width() < size::EMPTY_WIDTH + size::RIGHT.0 + size::PANE_GAP;
-    let (picture, divider, settings, drag) = if stacked {
+    let (picture, settings, splitter) = if stacked {
         let picture = dock.cut(Edge::Top, Len::Part { share: 0.44, least: 0.0, most: f32::INFINITY });
-        (picture, None, dock.rest(), None)
+        (picture, dock.rest(), None)
     } else {
         let limit = Len::Part { share: 0.52, least: size::EMPTY_WIDTH, most: size::RIGHT.1[1] };
         let ends = [size::RIGHT.0, solve(&[limit], room.width(), 0.0)[0].1];
@@ -131,14 +131,14 @@ pub(super) fn page(ui: &Ui, app: &mut App, studio: &mut Studio, gpu: &mut Gpu<'_
         let side = if view.width == 0.0 { usual } else { view.width }.clamp(ends[0], ends[1]);
         let settings = dock.cut(Edge::Right, Len::Is(side));
         let divider = dock.cut(Edge::Right, Len::Is(size::PANE_GAP));
-        (dock.rest(), Some(divider), settings, Some((side, usual, ends)))
+        (dock.rest(), settings, Some((divider, side, usual, ends)))
     };
     picture.draw(ui, |area| {
         touch::still(ui, "##bake-scene", area.size(), || {
             scene(ui, app, studio, gpu, &mut view, &map, here, job);
         });
     });
-    if let Some((divider, (side, usual, ends))) = divider.zip(drag) {
+    if let Some((divider, side, usual, ends)) = splitter {
         divider.draw(ui, |area| {
             let mut next = side;
             kit::pane::Splitter { id: "lq-divider", upright: true, length: area.height(), after: true, usual: &[usual], ends }
@@ -165,7 +165,7 @@ fn bake_settings(ui: &Ui, app: &mut App, studio: &mut Studio, gpu: &mut Gpu<'_>,
         app.light_bake.dialog.note = None;
     }
     if !app.light_bake.queue.items.is_empty() && !app.light_bake.dialog.setup {
-        queue_view(ui,app,studio,gpu,view,map);
+        queue_view(ui, app, studio, gpu, view, map);
     } else if form(ui, app, view) {
         app.close_tool_page(LinkPage::GenerateLightmaps);
     }
@@ -185,7 +185,6 @@ fn bake_settings(ui: &Ui, app: &mut App, studio: &mut Studio, gpu: &mut Gpu<'_>,
         });
         view.hide_rooms = !open;
     }
-
 }
 
 /// Keep each option's explanation available even when the box is narrow.
@@ -278,7 +277,7 @@ fn form(ui: &Ui, app: &mut App, view: &mut View) -> bool {
         words::note(ui, &d.summary_of(p), None);
     }
     let has_queue = !app.light_bake.queue.items.is_empty();
-    let (generate, cancel) = bar::action_group(ui, |row| {
+    let (generate, cancel) = bar::action_group_spaced(ui, space::icon(), |row| {
         let generate = row.show(Button::new("lq-generate", "Generate", "Adds these levels to the queue and starts baking")
             .tone(Tone::Primary).off(off));
         let cancel = row.show(Button::new("lq-cancel", "Cancel", "Closes without baking anything").tone(Tone::Ghost));
@@ -483,7 +482,7 @@ fn queue_view(ui: &Ui, app: &mut App, studio: &mut Studio, gpu: &mut Gpu<'_>, vi
     let mut stop = false;
     let mut again = false;
     let mut output = None;
-    bar::action_group(ui, |row| {
+    bar::action_group_spaced(ui, space::icon(), |row| {
         let job = q.items.iter().find(|i| i.map == map).and_then(|i| i.job);
         if row.show(Button::new("lq-output", "Show in Output", "Opens the selected bake's steps and log")
             .tone(Tone::Link).off(job.is_none().then_some("This level has no job yet"))) { output = job; }
@@ -561,7 +560,7 @@ fn scene(ui: &Ui, app: &mut App, studio: &mut Studio, gpu: &mut Gpu<'_>, view: &
 fn scene_tools(ui: &Ui, app: &mut App, studio: &mut Studio, view: &mut View, here: bool) {
     let selected = view.rooms.iter().find(|r| here && Some(r.target) == view.selected);
     let game = here && matches!(app.game_at(),crate::app::world::GameAt::Here);
-    bar::action_group(ui,|row| {
+    bar::action_group_spaced(ui, space::icon(), |row| {
         let choices = [("Rooms","Shows the level and the rooms it contains"),("Light only","Shows the latest ambient sheet for the area")];
         if let Some(i) = row.item(kit::tabs::switch_width(ui,&choices),|ui|
             kit::tabs::segmented_tips(ui,&choices.map(|p|p.0),&choices.map(|p|p.1),"lq-mode",usize::from(view.light))) {
