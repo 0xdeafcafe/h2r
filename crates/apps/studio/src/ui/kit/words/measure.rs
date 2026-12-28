@@ -115,10 +115,10 @@ pub(crate) fn wrap_lines(ui: &Ui, text: &str, width: f32) -> Vec<String> {
     out
 }
 
-/// `n` with its thousands grouped by commas (`25,009`) once it is over 9999.
+/// `n` with its thousands grouped by commas (`25,009`) starting at four digits.
 pub(crate) fn thousands(n: usize) -> String {
     let digits = n.to_string();
-    if n <= 9999 {
+    if n < 1000 {
         return digits;
     }
     let mut out = String::new();
@@ -133,7 +133,14 @@ pub(crate) fn thousands(n: usize) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::key_tail;
+    use super::{key_tail, thousands};
+
+    #[test]
+    fn four_digits_have_a_separator() {
+        assert_eq!(thousands(999), "999");
+        assert_eq!(thousands(4032), "4,032");
+        assert_eq!(thousands(1000000), "1,000,000");
+    }
 
     #[test]
     fn a_key_is_cut_before_its_last_component() {

@@ -2,7 +2,7 @@
 //! and what its text is set in. The colours are the theme's
 //! (`crate::theme`), under the names the components use.
 //!
-//! Sizes stand on 4 points; a form has 4 between two of its boxes
+//! Sizes stand on 4 points; a form has 2 between two of its boxes
 //! (docs/apps/studio/component-kit.md, "Sizes").
 
 pub(crate) mod density;
@@ -236,12 +236,18 @@ pub(crate) mod rich_menu;
 
 /// Sizes, in points.
 pub(crate) mod size {
+    /// Line boxes, independent of the font's em and its raster scale.
+    pub(crate) const BODY_LINE: f32 = 16.0;
+    pub(crate) const CAPTION_LINE: f32 = 14.0;
+    pub(crate) const STARTER_PICTURE: [f32; 2] = [144.0, 84.0];
     pub(crate) const FACT_LABEL: [f32; 2] = [84.0, 124.0];
     pub(crate) const LEVEL_CARD: f32 = 168.0;
     pub(crate) const LEVEL_PICTURE: f32 = 84.0;
 
     /// A tree's or a list's row, and a level of its indent.
     pub(crate) const ROW: f32 = 20.0;
+    pub(crate) const TABLE_ROW: f32 = 24.0;
+    pub(crate) const TWO_LINE_ROW: f32 = 44.0;
     pub(crate) const INDENT: f32 = 16.0;
     /// The room a row's arrow takes.
     pub(crate) const ARROW: f32 = 20.0;
@@ -288,7 +294,7 @@ pub(crate) mod size {
     pub(crate) const FLAG: f32 = 20.0;
     /// A tag form: its row, how far down it the field starts, its label
     /// column (less a rail for each level) and its one value column.
-    pub(crate) const FORM_ROW: f32 = 24.0;
+    pub(crate) const FORM_ROW: f32 = PROPERTY;
     pub(crate) const FORM_FIELD: f32 = (FORM_ROW - FIELD) * 0.5;
     pub(crate) const FORM_LABEL_W: f32 = 208.0;
     pub(crate) const FORM_W: f32 = 440.0;
@@ -309,7 +315,7 @@ pub(crate) mod size {
     draw_number!("size", dialog_footer, DIALOG_FOOT);
     pub(crate) const DIALOG_WIDTH: f32 = 480.0;
     draw_number!("size", modal_width, DIALOG_WIDTH);
-    pub(crate) const DIALOG_CREATION: f32 = 668.0;
+    pub(crate) const DIALOG_CREATION: f32 = 672.0;
     draw_number!("size", dialog_creation, DIALOG_CREATION);
     pub(crate) const DIALOG_REPORT: f32 = 560.0;
     draw_number!("size", dialog_report, DIALOG_REPORT);
@@ -317,13 +323,13 @@ pub(crate) mod size {
     draw_number!("size", dialog_wide, DIALOG_WIDE);
     pub(crate) const DIALOG_PREVIEW: f32 = 280.0;
     draw_number!("size", dialog_preview, DIALOG_PREVIEW);
-    pub(crate) const DIALOG_ROW: f32 = 22.0;
+    pub(crate) const DIALOG_ROW: f32 = 28.0;
     draw_number!("size", dialog_row, DIALOG_ROW);
-    pub(crate) const DIALOG_CONTROL: f32 = 22.0;
+    pub(crate) const DIALOG_CONTROL: f32 = DIALOG_BUTTON[1];
     draw_number!("size", dialog_control, DIALOG_CONTROL);
-    pub(crate) const DIALOG_MIN_BUTTON: f32 = 88.0;
+    pub(crate) const DIALOG_MIN_BUTTON: f32 = DIALOG_BUTTON[0];
     draw_number!("size", dialog_min_button, DIALOG_MIN_BUTTON);
-    pub(crate) const DIALOG_LABEL: f32 = 112.0;
+    pub(crate) const DIALOG_LABEL: f32 = 104.0;
     draw_number!("size", dialog_label, DIALOG_LABEL);
     pub(crate) const DIALOG_INSET: f32 = 16.0;
     draw_number!("size", dialog_inset, DIALOG_INSET);

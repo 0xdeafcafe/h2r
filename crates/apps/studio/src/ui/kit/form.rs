@@ -384,12 +384,12 @@ fn section_face(dl: &Paint, a: [f32; 2], b: [f32; 2], on: &Touch) {
 }
 
 /// A category of an inspector: a band that folds what is under it.
-/// `note` is a count at its right. Left and Right fold and open it.
+/// `note` follows the title. Left and Right fold and open it.
 pub(crate) fn band(ui: &Ui, id: &str, words: &str, note: &str, open: &mut bool) -> bool {
     band_with(ui, id, words, note, open, 0.0, || {})
 }
 
-/// A folding heading with its count on the value edge and any tools in
+/// A folding heading with its count beside the title and any tools in
 /// the action column. Lists with actions also keep this space on plain bands.
 pub(crate) fn band_with(ui: &Ui, id: &str, words: &str, note: &str, open: &mut bool, tools_w: f32, tools: impl FnOnce()) -> bool {
     let rows = super::row::Rows::here(ui);
@@ -413,16 +413,11 @@ pub(crate) fn band_with(ui: &Ui, id: &str, words: &str, note: &str, open: &mut b
     if rows.is_some() {
         super::audit::row(ui, id, grid, y, size::BAND);
     }
-    let fit = grid.fit(ui, words, note);
-    let arrow = if *open { Icon::Opened } else { Icon::Closed };
-    icon::draw(ui, arrow, [grid.icon, mid(on.min[1], size::BAND, size::ICON)]);
     {
         let _paint = crate::paint_probe::role("band");
-        let _font = super::words::push_bold(ui);
-        cut_to(words, &super::words::fit(ui, words, fit.room));
-        text(ui, &dl, grid.name, on.min[1], size::BAND, fit.room, t::TEXT, words);
+        let after = fold_head(ui, &dl, on.min, grid.value, size::BAND, words, *open) + space::icon();
+        text(ui, &dl, after, y, size::BAND, grid.value - after, t::DIM, note);
     }
-    text(ui, &dl, fit.x, on.min[1], size::BAND, fit.width, t::DIM, fit.value);
     on.ring(ui, &dl, false);
     let flipped = folded(ui, &on, open) || before != *open;
     if tools_w > 0.0 {
@@ -449,13 +444,12 @@ fn window_id() -> u32 {
     unsafe { (*dear_imgui_rs::sys::igGetCurrentWindow()).ID }
 }
 
-/// A group of properties has the same room under its last row as over its
-/// first: none at the top of a pane, nor between two bands.
+/// Leave the foot clear only after a populated group.
 fn group_foot(ui: &Ui) {
     let y = ui.cursor_pos()[1];
     if LAST_BAND.get() != (window_id(), y) && y > ui.cursor_start_pos()[1] {
         let [x, y] = ui.cursor_screen_pos();
-        end_at(ui, [x, y + space::GROUP]);
+        end_at(ui, [x, y + space::edge()]);
     }
 }
 
@@ -579,8 +573,6 @@ pub(crate) fn page(ui: &Ui, id: &str, body: impl FnOnce()) {
 /// Where a page's fields start, from the left of its rows: the name's room
 /// and the space after it.
 pub(crate) const PAGE_FIELD: f32 = 160.0;
-/// The room over and under the rows of a page's section.
-const PAGE_PAD: f32 = 6.0;
 
 /// A tag's form in the window being drawn, which scrolls it: `body` draws
 /// its sections and rows. Once a section's own header has scrolled off, it
@@ -838,7 +830,7 @@ fn section_with(
             let _font = super::words::push_bold(ui);
             text(ui, &dl, x + LEAD, y, size::BLOCK, on.max[0] - x - LEAD, t::TEXT, words);
         } else {
-            let after = fold_head(ui, &dl, on.min, on.max[0], size::BLOCK, words, *open) + space::edge();
+            let after = fold_head(ui, &dl, on.min, on.max[0], size::BLOCK, words, *open) + space::icon();
             if entry.is_none() {
                 text(ui, &dl, after, y, size::BLOCK, on.max[0] - after, t::DIM, note);
             }
@@ -855,7 +847,7 @@ fn section_with(
         ui.set_cursor_screen_pos([x + w - tools_w, mid(y, size::BLOCK, size::field())]);
         tools();
     }
-    end_at(ui, [x, y + size::BLOCK + if railed { 2.0 } else { PAGE_PAD }]);
+    end_at(ui, [x, y + size::BLOCK + if *open { space::GROUP } else { 0.0 }]);
     let at = FORMS.with(|f| {
         let mut f = f.borrow_mut();
         let words = match entry {
@@ -884,7 +876,7 @@ fn section_with(
                 s.foot = foot;
             }
         });
-        end_at(ui, [x, foot + if railed { space::icon() } else { PAGE_PAD }]);
+        end_at(ui, [x, foot + space::edge()]);
         crate::paint_probe::form_group(words, [x, y, x + w, foot], y + size::BLOCK, ui.cursor_screen_pos()[1]);
     } else if !railed {
         end_at(ui, [x, y + size::BLOCK]);
@@ -899,7 +891,7 @@ mod tests {
     fn form_columns_keep_the_same_value_edge_at_each_depth() {
         assert_eq!(size::LABEL_W + space::tab(), 108.0);
         assert_eq!(PROPERTY_TRAIL, 16.0);
-        assert_eq!((size::form_row(), size::form_field(), BAR_W), (24.0, 2.0, 2.0));
+        assert_eq!((size::form_row(), size::form_field(), BAR_W), (22.0, 1.0, 2.0));
         for n in 0..4 {
             let inset = n as f32 * RAIL;
             let (label, value) = form_columns(648.0 - inset, n);
