@@ -630,11 +630,12 @@ impl Textures {
         tags
     }
 
-    /// The tool has edits the map's save has not been handed, or the map
-    /// has changes it has not written (`map_dirty`).
+    /// The tool has edits no package was given, and that the map's save has
+    /// not been handed, or the map has changes it has not written
+    /// (`map_dirty`).
     pub fn is_unsaved(&self, map_dirty: bool) -> bool {
         self.open.values().any(|o| {
-            self.edited(o) && (map_dirty || self.pushed.get(&o.tag) != Some(&self.stamp(o)))
+            self.edited(o) && self.kept.get(&o.tag) != Some(&self.stamp(o)) && (map_dirty || self.pushed.get(&o.tag) != Some(&self.stamp(o)))
         })
     }
 
