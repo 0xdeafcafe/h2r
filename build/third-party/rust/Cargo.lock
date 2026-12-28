@@ -9289,6 +9289,7 @@ dependencies = [
  "resvg",
  "rfd",
  "ring",
+ "rmp-serde",
  "rustc-demangle",
  "rustc-hash 2.1.3",
  "rustfft",

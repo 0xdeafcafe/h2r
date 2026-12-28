@@ -23794,6 +23794,12 @@ cargo.rust_library(
     deps = [":num-traits-0.2"],
 )
 
+alias(
+    name = "rmp-serde",
+    actual = ":rmp-serde-1",
+    visibility = ["PUBLIC"],
+)
+
 http_archive(
     name = "rmp-serde-1.3.1.crate",
     sha256 = "72f81bee8c8ef9b577d1681a70ebbc962c232461e397b22c208c43c04b67a155",

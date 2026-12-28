@@ -1,0 +1,12 @@
+[package]
+name = "mocap"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+serde.workspace = true
+rmp-serde = "1"
+
+[lints]
+workspace = true
