@@ -333,15 +333,19 @@ impl App {
     /// rows it leaves alone. The same mood at another strength leaves alone what
     /// was changed by hand as well.
     ///
-    /// `back` is a row that gets the mood's own again.
-    fn mood_of(&mut self, ask: &Ask, back: Option<Row>) -> Result<(Worn, level_mood::Change, Vec<Row>), String> {
+    /// `back` is a row that gets the mood's own again. The last rows of the
+    /// answer are those that were changed by hand and still are.
+    fn mood_of(&mut self, ask: &Ask, back: Option<Row>) -> Result<(Worn, level_mood::Change, Vec<Row>, Vec<Row>), String> {
         let (now, mut notes) = self.mood_level()?;
         let mut keep = self.mood_locked().to_vec();
         let exposure = self.pairing.environment.draft.exposure;
+        let same = self.mood_worn().is_some_and(|worn| worn.ask.mood.is(&ask.mood));
+        let mut hand = Vec::new();
         let mut worn = match self.mood_worn() {
             Some(worn) => {
-                if worn.ask.mood.is(&ask.mood) {
-                    keep.extend(self.mood_changed(worn, &now));
+                if same {
+                    hand = self.mood_changed(worn, &now);
+                    keep.extend(&hand);
                 }
                 worn.clone()
             }
@@ -353,19 +357,21 @@ impl App {
             }
         };
         keep.retain(|row| Some(*row) != back);
+        hand.retain(|row| Some(*row) != back);
         let mut change = change(&worn.before, &worn.last, &now, ask, &keep);
+        worn.last = if same { level_mood::left(&worn.last, &now, &change.level, &hand) } else { change.level.clone() };
         worn.before.water = change.water.take();
         worn.before.lamps = std::mem::take(&mut change.lamps);
         notes.append(&mut change.notes);
         change.notes = notes;
-        Ok((worn, change, keep))
+        Ok((worn, change, keep, hand))
     }
 
     /// Shows the level under a mood. Asked for each frame, and gone soon after
     /// the last.
     pub fn mood_show(&mut self, mood: &Which) {
         let ask = self.mood_ask(mood.clone());
-        if let Ok((_, change, _)) = self.mood_of(&ask, None) {
+        if let Ok((_, change, ..)) = self.mood_of(&ask, None) {
             self.sky_show(change.level.sky);
         }
     }
@@ -495,7 +501,7 @@ impl App {
             return Err(why);
         }
         let new = self.level_sky().is_none();
-        let (worn, level_mood::Change { level, mut notes, .. }, keep) = self.mood_of(&ask, back)?;
+        let (worn, level_mood::Change { level, mut notes, .. }, keep, hand) = self.mood_of(&ask, back)?;
         let none = ask.strong <= 0.0;
         let free = |row: Row| !keep.contains(&row);
         let layer = free(Row::Clouds).then(|| clouds::of_look(self, &level.sky)).flatten();
@@ -531,9 +537,12 @@ impl App {
             return Err(why);
         }
         put_picture(self, grade, exposure);
-        let fog = self.session.fog().cloned().unwrap_or(worn.fog);
+        // What was changed by hand is told by what the mood left, not by what
+        // is there now.
+        let fog = self.session.fog().filter(|_| !hand.contains(&Row::Fog)).cloned().unwrap_or(worn.fog);
+        let exposure = if hand.contains(&Row::Picture) { worn.exposure } else { exposure };
         let lamps = if free(Row::Lamps) { ask.lamps().filter(|_| !level.lamps.is_empty()) } else { worn.lamps };
-        let worn = Worn { ask, wash: level.wash, last: level, fog, exposure, lamps, ..worn };
+        let worn = Worn { ask, wash: level.wash, fog, exposure, lamps, ..worn };
         let looks = if none || leaves { worn.water_before.clone() } else { Default::default() };
         self.mood_keep(|held| {
             held.worn = Some(worn).filter(|_| !none);

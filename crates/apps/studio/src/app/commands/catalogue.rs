@@ -606,7 +606,7 @@ pub(crate) const CATALOGUE: &[Def] = &[
     def("slide-ground", M::View, "Snapping", Some(Icon::Ground), "Slide along the ground", "Moved placements keep to the ground", R::Window(W::SlideGround)),
     def("overlay", M::View, "Show", Some(Icon::Layers), "Halo 1 overlay", "Show the Halo 1 level over this one", R::Command(MenuCommand::Overlay)),
     def("light-lens", M::View, "Show", Some(Icon::Sky), "Sky and weather", "The level's day, its sky, its clouds and its air", R::Window(W::LightLens)).key(K::LightLens),
-    def("game-text", M::View, "Show", Some(Icon::Warning), "Game text", "What the running game says is wrong with the level, over its picture", R::Window(W::GameText)).key(K::GameText),
+    def("game-text", M::View, "Show", Some(Icon::Warning), "Game text", "What the running game says is wrong, over the level's picture", R::Window(W::GameText)).key(K::GameText),
     def("review", M::View, "Show", Some(Icon::Done), "Review", "Work that waits for you in History", R::Window(W::Review)),
     def("assistant", M::View, "Show", Some(Icon::Chat), "Assistant", "Ask Claude or Codex about the open document or edit it", R::Window(W::Assistant)).key(K::Row("assistant")),
     def("fold-panes", M::View, "Layout", Some(Icon::Split), "Fold the panes away", "Leaves the document alone in the window", R::Window(W::FoldPanes)).key(K::FoldPanes),

@@ -9,7 +9,7 @@ use crate::app::sky_list::{Item, Press, SkyAction, Turns};
 const METRES: f32 = 3.048;
 
 /// An upright square, 400 units a side, that looks along x.
-fn spire() -> Vec<u8> {
+pub(crate) fn spire() -> Vec<u8> {
     let s = 200.0 * METRES;
     let mut bin: Vec<u8> = Vec::new();
     for v in [[0.0, -s, -s], [0.0, -s, s], [0.0, s, s], [0.0, s, -s]].iter().flatten() {

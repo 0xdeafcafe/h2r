@@ -161,8 +161,18 @@ fn what_was_chosen_is_there_another_day_without_the_pictures() {
     read(&mut app);
     assert_eq!((app.faces.settings().cloned(), app.faces_made().unwrap()), was);
     assert!(app.faces.taken().unwrap().pictures.is_empty(), "no picture was ever written");
-    let folders = std::fs::read_dir(app.data_root().join("studio/faces")).unwrap().flatten();
-    let mut files: Vec<_> = folders.flat_map(|d| std::fs::read_dir(d.path()).unwrap().flatten()).map(|f| f.file_name().into_string().unwrap()).collect();
+    // The folder is under those of the sound's own path.
+    let mut folders = vec![app.data_root().join("studio/faces")];
+    let mut files = Vec::new();
+    while let Some(folder) = folders.pop() {
+        for entry in std::fs::read_dir(folder).unwrap().flatten() {
+            if entry.path().is_dir() {
+                folders.push(entry.path());
+            } else {
+                files.push(entry.file_name().into_string().unwrap());
+            }
+        }
+    }
     files.sort();
     assert_eq!(files, ["1.take", "capture.json"]);
 }

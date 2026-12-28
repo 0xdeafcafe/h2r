@@ -132,7 +132,7 @@ mod level_mood_tests;
 mod level_sky_tests;
 mod fog_tests;
 mod level_water_tests;
-mod skybox_tests;
+pub(crate) mod skybox_tests;
 mod terrain_tests;
 mod water_tests;
 mod update_tests;

@@ -116,7 +116,10 @@ mod tests {
 
     #[test]
     fn a_mood_colours_the_lamps_of_the_level_in_its_own_step() {
-        let t = Temp::with("mood-lamps", &fixture::fixture_with_spare(*b"ligh"));
+        // A light tag as long as the game's, which has its colours far in.
+        let mut map = fixture::fixture_with_spare(*b"ligh");
+        fixture::put(&mut map, fixture::INDEX + 32 + 4 * 12 + 3 * 16 + 12, 0xe4);
+        let t = Temp::with("mood-lamps", &map);
         let mut app = t.open();
         lighting::add(&mut app, r"ligh:objects\test\kit", [1.0, 2.0, 3.0]).unwrap();
         lighting::add(&mut app, r"ligh:objects\test\kit", [4.0, 2.0, 3.0]).unwrap();

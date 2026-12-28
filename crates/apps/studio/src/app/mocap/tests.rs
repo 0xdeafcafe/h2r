@@ -135,7 +135,7 @@ fn joins(value: Value) -> Act {
 #[test]
 fn how_it_joins_is_one_step_and_is_kept() {
     let (_temp, mut app) = app("mocap-joins");
-    app.mocap.add(take(30), Vec::new());
+    app.mocap_take_in(take(30), Vec::new()).unwrap();
     app.mocap_act(&Act::Rename { name: "wave".to_owned() }).unwrap();
     app.mocap_act(&joins(json!({"blend_in": 4, "times": 3, "legs": "stance"}))).unwrap();
     assert_eq!((app.mocap.joined().blend_in, app.mocap.joined().times), (4, 3));

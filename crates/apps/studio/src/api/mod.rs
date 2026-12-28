@@ -276,7 +276,7 @@ mod changes;
 mod workspace;
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;
 
 pub(crate) use history::history_command;
 

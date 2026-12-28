@@ -82,7 +82,8 @@ const PLACED: [Option<(&str, &str)>; OBJECT_TYPES] = [
     Some(("scenery", "Scenery")),
     Some(("machines", "Machines")),
     Some(("controls", "Controls")),
-    Some(("light-fixtures", "Light fixtures")),
+    // Halo 2 has no `lifi` tag, so the block of these is empty in every level.
+    None,
     Some(("sounds", "Placed sounds")),
     Some(("crates", "Crates")),
     Some(("creatures", "Creatures")),

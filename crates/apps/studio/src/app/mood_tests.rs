@@ -63,6 +63,7 @@ fn a_drag_of_how_strong_is_one_step_and_keeps_what_was_changed_by_hand() {
     }
     let wind = |app: &App| sky_edit::day::at(&app.level_sky().unwrap().wind.speed, 12.0);
     assert_eq!(wind(&app), 9.0);
+    assert_eq!(changed(&mut app), [Row::Wind], "and it still says so");
     assert!(app.environment_undo_redo(true));
     assert_eq!(app.mood_now().unwrap().strong, level_mood::USUAL, "the drag was one step");
     app.mood_set(Ask::of(Mood::BigStorm)).unwrap();
@@ -77,6 +78,12 @@ fn by_hand(app: &mut App) -> Vec<Row> {
 #[test]
 fn a_level_that_is_saved_and_opened_again_has_its_mood() {
     let (t, mut app) = with_a_sky("mood-again");
+    // The meshes of its pieces, which the package has with the sky.
+    let meshes = t.data().join("packages/mine/sources/example/sky");
+    std::fs::create_dir_all(&meshes).unwrap();
+    for piece in ["dome.glb", "cliffs.glb"] {
+        std::fs::write(meshes.join(piece), crate::api::tests::skybox_tests::spire()).unwrap();
+    }
     let ask = Ask { mix: Some((Mood::Dust.into(), 0.25)), strong: 0.6, ..Ask::of(Mood::BigStorm) };
     app.mood_set_but(ask.clone(), vec![Row::Wind, Row::Sound]).unwrap();
     let hand = |app: &mut App| app.level_sky_edit(&sky_edit::Op::Number { name: "sun.strength".into(), value: 0.9.into() }).unwrap();
