@@ -550,7 +550,7 @@ fn an_event_has_its_squads_counted_at_the_skill() {
     let squad = app.session.encounters().unwrap().now.squads.iter().position(|s| s.name() == "elites").unwrap();
     let fields = vec![("normal_count".to_owned(), Val::Int(3)), ("legendary_count".to_owned(), Val::Int(6))];
     app.encounter_apply(EncounterAction::Set { target: Target::Squad(squad), fields }).unwrap();
-    let sends = Event { actions: vec![Does::SpawnSquad { squad: "Elites".into(), order: None }], ..enters("ambush") };
+    let sends = Event::new("ambush", Trigger::RoundStart, vec![Does::SpawnSquad { squad: "elites".into(), order: None }]);
     add(&mut app, sends);
     let at = |app: &mut App, skill: Skill| {
         app.event_apply(EventAction::Skill(skill)).unwrap();
