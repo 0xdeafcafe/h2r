@@ -83,6 +83,7 @@ struct Now {
     material: Option<u16>,
     /// Why the level cannot be saved.
     save_off: Option<String>,
+    cut_cost: Option<geometry_edit::Fill>,
 }
 
 #[derive(Default)]
@@ -119,6 +120,8 @@ impl Now {
         self.materials = app.whole_material_faces().into_iter().collect();
         self.materials.sort_by_key(|(index, faces)| (std::cmp::Reverse(*faces), *index));
         self.save_off = app.bsp_save_refusal();
+        let session = &app.modeling.session;
+        self.cut_cost = app.surgery.last(session).and_then(|cut| session.saved_room_corners(cut.room));
     }
 
     /// Why `op` cannot be done.

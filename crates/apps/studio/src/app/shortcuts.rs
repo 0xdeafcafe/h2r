@@ -1362,6 +1362,9 @@ pub fn cheat_sheet() -> Vec<(Context, Vec<(String, String)>)> {
                 lines.push(("Tab, Enter".into(), "Effect: switch Preview or In the game, inspect missing tags, play the level or choose a marker".into()));
                 lines.push(("Enter".into(), "Pick the centre of the focused game picture on the level".into()));
             }
+            if context == Context::Scene {
+                lines.push(("Tab, Enter".into(), "Geometry: choose Piece, move or copy, choose caps to join, frame a check or find a flat face".into()));
+            }
             (!lines.is_empty()).then_some((context, lines))
         })
         .collect()

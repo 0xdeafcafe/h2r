@@ -103,6 +103,8 @@ pub(super) struct Form {
     pictures: HashMap<TagId, Option<Arc<Picture>>>,
     /// The checks come into view the next time the pane is drawn.
     seek: bool,
+    was_piece: bool,
+    join: Caps,
 }
 
 impl Default for Form {
@@ -115,6 +117,8 @@ impl Default for Form {
             looks: Looks::default(),
             pictures: HashMap::new(),
             seek: false,
+            was_piece: false,
+            join: Caps::default(),
         }
     }
 }
@@ -386,8 +390,14 @@ impl Form {
         if self.band(ui, ROOM, "geometry-room", "Room", "") {
             rooms(cx, now, s);
         }
+        let mode = cx.app.bsp.build.piece;
+        if mode && !self.was_piece {
+            self.open[PIECE] = true;
+            ui.set_scroll_here_y(0.0);
+        }
+        self.was_piece = mode;
         if self.band(ui, PIECE, "geometry-piece", "Pieces", "") {
-            piece(cx, now, some);
+            piece(cx, now, some, &mut self.join);
         }
         if std::mem::take(&mut self.seek) {
             ui.set_scroll_here_y(0.0);
@@ -839,7 +849,7 @@ fn stale(cx: &mut Cx<'_, '_>, tag: TagId) {
 
 /// A piece of the level cut out of it: to stand somewhere else, or on its
 /// own with a name to place it by.
-fn piece(cx: &mut Cx<'_, '_>, now: &Now, some: bool) {
+fn piece(cx: &mut Cx<'_, '_>, now: &Now, some: bool, join: &mut Caps) {
     let ui = cx.ui;
     let act = |a: SurgeryAction| Action::Bsp(BspAction::Surgery(a));
     let within = &mut cx.app.surgery.connected;
@@ -906,6 +916,12 @@ fn piece(cx: &mut Cx<'_, '_>, now: &Now, some: bool) {
             }
         });
     }
+    if placed > 0 {
+        land::acts(ui, |room| {
+            let why = "Saving puts each copy into its room. The game cannot load new shared copies yet";
+            Button::new("geometry-shared", "Shared copies", why).off(Some(why)).width(room).show(ui);
+        });
+    }
     let snipped: Vec<(usize, usize, usize)> = cx.app.modeling.session.snipped().iter().enumerate()
         .flat_map(|(d, s)| (0..s.placements.len()).map(move |p| (d, p, s.mesh.face_count())))
         .collect();
@@ -919,12 +935,143 @@ fn piece(cx: &mut Cx<'_, '_>, now: &Now, some: bool) {
             cx.actions.push(act(SurgeryAction::PickInstance((!on).then_some((d, p)))));
         }
     }
+    if placed > 0 {
+        join.show(cx, picked);
+    }
+}
+
+type Cap = (usize, usize);
+
+#[derive(Default)]
+struct Caps {
+    fixed: Option<Cap>,
+    moving: Option<Cap>,
+    checked: Option<(u64, Cap, Cap, Result<Option<bool>, &'static str>)>,
+}
+
+impl Caps {
+    fn show(&mut self, cx: &mut Cx<'_, '_>, picked: Option<Cap>) {
+        let ui = cx.ui;
+        let session = &cx.app.modeling.session;
+        let pieces = session.snipped();
+        let Some((d, _)) = picked else { return };
+        let Some(piece) = pieces.get(d) else { return };
+        if let Some(passed) = piece.crossing {
+            let message = if passed { "Seam samples clear" } else { "No clear crossing in the seam samples" };
+            long(ui, Level::Info, &format!("{message}. Actor clearance is untested."));
+        }
+        let mut caps = Vec::new();
+        for (i, p) in pieces.iter().enumerate() {
+            if p.structure == piece.structure && p.placements.len() == 1 {
+                caps.extend((0..p.caps.len()).map(|n| (i, n)));
+            }
+        }
+        let fixed: Vec<_> = caps.iter().copied().filter(|c| c.0 == d).collect();
+        let moving: Vec<_> = caps.iter().copied().filter(|c| c.0 != d).collect();
+        let choose = |id, title, list: &[Cap], choice: &mut Option<Cap>| {
+            if !choice.is_some_and(|c| list.contains(&c)) { *choice = list.first().copied(); }
+            if list.is_empty() { return; }
+            let names: Vec<_> = list.iter().map(|(i, n)| format!("Piece {}, cap {}", i + 1, n + 1)).collect();
+            let labels: Vec<_> = names.iter().map(String::as_str).collect();
+            let on = list.iter().position(|c| Some(*c) == *choice).unwrap_or(0);
+            let tip = Tip::new(title, "Only caps made by a cut can be joined. Each piece must have one placement");
+            land::property(ui, id, tip, None, |width| {
+                if let Some(n) = Combo::new(id, tip, labels[on], width).choose(ui, &labels, on) {
+                    *choice = Some(list[n]);
+                }
+            });
+        };
+        choose("geometry-cap-here", "Keep here", &fixed, &mut self.fixed);
+        choose("geometry-cap-there", "Bring here", &moving, &mut self.moving);
+        let pair = self.fixed.zip(self.moving);
+        let off = if let Some((a, b)) = pair {
+            let rev = session.rev();
+            if !matches!(self.checked, Some((r, x, y, _)) if (r,x,y) == (rev,a,b)) {
+                let check = session.check_join(a, b).map_err(|why| match why {
+                    geometry_edit::Error::Refused { reason, .. } if reason.contains("overlap") => "The two pieces would overlap",
+                    geometry_edit::Error::Refused { reason, .. } if reason.contains("flat") => "Both caps must be flat",
+                    geometry_edit::Error::Refused { reason, .. } if reason.contains("collision") => "Collision cannot be rebuilt at this join",
+                    _ => "The two rims must face one another and match corner for corner",
+                });
+                self.checked = Some((rev, a, b, check));
+            }
+            self.checked.and_then(|(_, _, _, result)| result.err())
+        } else {
+            Some("Choose two capped pieces in this structure with one placement each")
+        };
+        land::acts(ui, |room| {
+            let tip = "Bring the second piece to the first, remove both caps and weld the matching rims";
+            if Button::new("geometry-join-caps", "Join caps", tip).off(off).width(room).show(ui)
+                && let Some((first, second)) = pair
+            {
+                cx.actions.push(Action::Bsp(BspAction::Surgery(SurgeryAction::Join { first, second })));
+            }
+        });
+    }
+}
+
+/// A check always frames what it refers to. The original and the landing
+/// can be far apart, and the room is what will actually be written.
+fn cut_checks(cx: &mut Cx<'_, '_>, now: &Now, s: &WholeStatus) {
+    let ui = cx.ui;
+    let session = &cx.app.modeling.session;
+    let Some(cut) = cx.app.surgery.last(session).filter(|cut| cut.room.tag == s.tag) else { return };
+    let room = cut.room;
+    let info = match now.cut_cost {
+        Some(fill) => format!("Room {}   {} of {} corners", room.index, thousands(fill.used), thousands(fill.most)),
+        None => format!("Room {}   Check the placement before saving", room.index),
+    };
+    long(ui, Level::Info, &info);
+    let mut go = None;
+    let opening = if cut.copy { "Original kept" } else if !cut.opening { "No opening" } else { "Old opening closed" };
+    let settled = cut.placed.is_some() && session.placed_pieces() == 0;
+    let cap = if settled { "Set into the room" } else if cut.foot.is_empty() { "Closed piece" } else if cut.reason.is_some() { "Foot capped" } else { "Foot joined" };
+    let light = format!("{} faces need new light", s.lightmap_stale);
+    let save = format!("Room faces in {}", cx.app.write_target_name());
+    for (id, name, at, tip) in [
+        ("geometry-opening", opening, cut.origin, "Frame the original cut"),
+        ("geometry-check-collision", collision(s.collision), cut.at, "Frame the moved surface"),
+        ("geometry-check-cap", cap, cut.at, "Frame the foot, shown in amber"),
+        ("geometry-check-light", light.as_str(), cut.at, "Frame the changed piece. The count covers the structure"),
+        ("geometry-check-room", save.as_str(), cut.at, "Frame the room that takes the piece on save"),
+    ] {
+        if Row::new(id, name).icon(Icon::Crate).list().does(tip).show(ui).clicked {
+            go = Some((at, id == "geometry-check-room"));
+        }
+    }
+    if let Some(reason) = cut.reason.filter(|_| !settled) {
+        long(ui, Level::Warning, reason);
+    }
+    let mut no_fit = false;
+    if let Some(&cap) = cut.caps.first()
+        && let Some(mesh) = session.mesh(room).filter(|m| m.is_face(cap))
+    {
+        land::acts(ui, |width| {
+            let tip = "Frame the nearest face that fits this centred foot. The piece stays where it is";
+            if Button::new("geometry-flat-face", "Find a flat face", tip).width(width).show(ui) {
+                go = mesh.flat_landing(cap, &cut.faces).map(|p| (p, false));
+                no_fit = go.is_none();
+            }
+        });
+    }
+    if no_fit { cx.app.info("No single flat face in this room fits the foot"); }
+    if let Some((at, whole)) = go {
+        if whole {
+            cx.app.frame_area(room);
+        } else {
+            let camera = cx.app.session.camera_mut();
+            camera.exact = None;
+            camera.target = at;
+            camera.distance = camera.distance.clamp(1.0, 8.0);
+        }
+    }
 }
 
 /// How much of what the game holds is used, why it would refuse the level,
 /// where the edits have got to, and Save.
 fn checks(cx: &mut Cx<'_, '_>, now: &Now, s: &WholeStatus) {
     let ui = cx.ui;
+    cut_checks(cx, now, s);
     if let Some(health) = &now.health {
         let level = if health.seal.is_sealed() { Level::Done } else { Level::Error };
         land::say(ui, level, &sealed(health));
