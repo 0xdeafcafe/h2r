@@ -1,6 +1,6 @@
 # Editing the level's geometry in the Geometry tool
 
-Status: Partly built (the whole BSP: the tool with its bar, pane and keys, the operations, selection, soft shaping, the viewport gizmo, retexturing, painting and a shader dropped on the surface are built; re-clustering and face-only paint are not, see the [plan](notes/2026-12-07-whole-bsp-editing.md)). Tested on the invented level map only; no game run has loaded a saved geometry patch.
+Status: Partly built (the whole BSP: the tool with its bar, pane and keys, the operations, selection, soft shaping, the viewport gizmo, retexturing, painting and a shader dropped on the surface are built; re-clustering and face-only paint are not, see the [plan](notes/2026-12-07-whole-bsp-editing.md)). The [proof walk](proof-walks.md) targets a base wall on Coagulation. A game run with a saved geometry patch remains unverified.
 Code: `crates/apps/studio/src/app/bsp_edit.rs` (`BspAction`, `App::bsp_status`, `App::save_bsp`, `geometry_map`), `crates/apps/studio/src/ui/screens/world/geometry/` (`Geometry`, `Form`), `crates/apps/studio/src/viewport/bsp_area.rs` (`area_input`, `bsp_tab`), `crates/apps/studio/src/app/geometry_kind.rs` (`GeometryKind`, `CollisionView`), `crates/apps/studio/src/api/bsp_mesh.rs` (`bsp.mesh.*`), `crates/apps/studio/src/app/package_doc/map_patch.rs` (`put_map_patch`, `mesh_patch_files`), `crates/tools/geometry-edit/src/bsp_step.rs` (`keep_collision`, `rebuild_collision`, `CollisionState`, `lightmap_stale`), `crates/tools/mesh-edit/src/coplanar.rs` (`coplanar_faces`), the whole BSP: `crates/apps/studio/src/app/bsp_whole.rs` (`WholeAction`), `crates/apps/studio/src/app/bsp_build.rs` (`BuildOp`, `BuildTools`), `crates/tools/geometry-edit/src/{whole_build,health}.rs`, `crates/apps/studio/src/app/bsp_surface.rs` (`surface_plan`, `surface_apply`), `crates/apps/studio/src/api/bsp_whole.rs` (`bsp.whole.*`), `crates/tools/geometry-edit/src/whole.rs` (`Whole`), `GeometrySession::{open_structure, apply_many}`. The rendered BSP: `crates/apps/studio/src/app/rendered_bsp.rs` (`RenderedBsp`, `camera_bsp`), `crates/apps/studio/src/play/rendered_bsp.rs` (`Play::pump_rendered_bsp`), `crates/apps/studio/src/ui/areas/cells.rs` (`picker`), `crates/apps/studio/src/ui/areas.rs` (`bsp_picker`, `rendered_note`, `level_details_row`), `crates/apps/studio/src/api/areas.rs` (`area.rendered`, `area.render`). Tests: `app::rendered_bsp::tests`, `ui::areas::tests`, `ui::screens::world::geometry::stage_tests`, `ui::uv::tests`, `geometry_edit::whole::tests`, `api::tests::bsp_whole_tests`, `geometry_edit::session::bsp_step::tests`, `mesh_edit::coplanar::tests`, `app::bsp_edit::tests`, `app::geometry_kind::tests`, `ui::screens::world::geometry::tests`, `app::bsp_build::tests`, `viewport::bsp_build::tests`, `geometry_edit::session::health::tests`, `api::tests::bsp_mesh_tests`, `api::tests::areas_tests`, `agent::sim::tests` (`a_queued_bsp_switch_answers_at_once_and_sim_bsps_reads_it_pending_until_the_switch`).
 Switch: none (Edit > Allow unverified geometry writes gates the save).
 
@@ -60,16 +60,18 @@ chip and the status bar, `geometry/form.rs` (`Form`) the pane, `geometry/looks.r
 | Level structure | structure, cluster or instance definition, with face counts and access to the raw tags | `WholeAction::Open`, `WholeSelect::Room`, `AreaAction::Edit` | `area.list`, `area.select`, `bsp.whole.select {room}` |
 | Room | include placed pieces, keep collision in step and choose what the stage shows | `WholeAction::Open`, `BspAction::KeepCollision`, `CollisionView`, `RebuildCollision` | `bsp.whole.open`, `area.mode`, `bsp.mesh.rebuild_collision` |
 | Pieces | take the rest of a piece, move it, copy it, make it a placed piece, set placed pieces into their rooms, as a save does ([bsp-surgery.md](bsp-surgery.md)) | `BspAction::Surgery` | `bsp.mesh.snip`, `bsp.mesh.transform`, `bsp.mesh.settle` |
-| Limits and saving | sealed or not, how full the level is, why a room would be refused, where the edits have got to in the paired game, **Save the geometry** | `BspAction::Save` | `bsp.whole.check`, `bsp.mesh.save` |
+| Limits and saving | sealed or not, whether collision follows the edit, how full the level is, why a room would be refused, where the edits have got to in the paired game, **Save the geometry** | `BspAction::Save` | `bsp.whole.check`, `bsp.mesh.save` |
 
 - **Why the game would refuse it** stands in the picture beside what it is
   about: the opened edges, and the middle of each room or placed piece a
   save would refuse (`viewport/bsp_build.rs`, `draw_notes`). The status bar
   has it too, and a press there goes to Limits.
-- What the pane needs of the level is worked out once a revision
-  (`Now::read`). While something is moved or tried only the opened edges
-  are, each time it stops, so a cut that opens the level says so before it
-  is kept (`GeometrySession::opened_edges`).
+- `Now::read` checks the level once per revision and when write permission
+  changes. During a drag it checks for opened edges each time the pointer
+  stops, so a cut that opens the level says so before it is kept
+  (`GeometrySession::opened_edges`).
+- With the whole level open, Undo, Redo and their history lists use the
+  geometry session's steps (`App::geometry_takes_undo`).
 - **Light** the edits left behind is said only for a custom map
   ([light-bake-background.md](light-bake-background.md#which-maps-bake)):
   a disc map keeps the light it shipped with.

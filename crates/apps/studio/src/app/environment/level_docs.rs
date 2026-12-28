@@ -603,7 +603,9 @@ fn give_level(data: &Path, package: &str, map: &str, sources: &Path, own: &mut O
         return Err(why);
     }
     write_doc(&at, Some(sky))?;
-    let named = |f: &PathBuf| f.strip_prefix(sources).ok().map(|f| format!("{folder}/{}", f.display()));
+    let named = |f: &PathBuf| {
+        f.strip_prefix(sources).ok().map(|f| format!("{folder}/{}", hostfs::slash_path(f)))
+    };
     // A level with one sky needs no name for it.
     let tag = own.sky_tags.first().filter(|_| own.sky_tags.len() > 1).map(|path| format!("sky :{path}"));
     item(Some(Item {

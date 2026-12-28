@@ -225,7 +225,7 @@ impl Line {
 }
 
 /// Take away the table the game wrote for this window: one every half a
-/// second fills its folder. Only of a game on this Mac, and only a file
+/// second fills its folder. Only of a game on this computer, and only a file
 /// that is named as those are.
 fn tidy(endpoint: &Endpoint, v: &Value, starts: &str) {
     let (Endpoint::Unix(_), Some(csv)) = (endpoint, v["csv"].as_str()) else { return };
@@ -412,12 +412,13 @@ mod tests {
 
     #[test]
     fn only_a_window_s_own_table_is_taken_away() {
-        let is = |p: &str| a_window_s_table(Path::new(p), "capture-");
-        assert!(is("/cache/h2/captures/capture-1766000000000.csv"));
-        assert!(!is("/cache/h2/captures/bench.csv"));
-        assert!(!is("/cache/h2/captures/capture-mine.csv"));
-        assert!(!is("/cache/h2/capture-1766000000000.csv"));
-        assert!(!is("captures/capture-1.csv"));
-        assert!(!is("/cache/h2/captures/gpu-1766000000000.csv"));
+        let root = std::env::current_dir().unwrap().join("cache/h2");
+        let is = |p: &str| a_window_s_table(&root.join(p), "capture-");
+        assert!(is("captures/capture-1766000000000.csv"));
+        assert!(!is("captures/bench.csv"));
+        assert!(!is("captures/capture-mine.csv"));
+        assert!(!is("capture-1766000000000.csv"));
+        assert!(!a_window_s_table(Path::new("captures/capture-1.csv"), "capture-"));
+        assert!(!is("captures/gpu-1766000000000.csv"));
     }
 }

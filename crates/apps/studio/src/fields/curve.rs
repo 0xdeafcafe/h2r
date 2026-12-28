@@ -276,7 +276,7 @@ pub struct Open {
     pick: Option<Pick>,
     /// Why the last choice was not taken.
     problem: Option<String>,
-    opening: bool,
+
 }
 
 /// What a choice row in the dialog is listing.
@@ -306,7 +306,7 @@ impl Open {
             blend: 0.5,
             pick: None,
             problem: None,
-            opening: true,
+
         }
     }
 }
@@ -363,7 +363,7 @@ pub fn panel(ui: &Ui, doc: &TagDoc, st: &mut PanelState, actions: &mut Vec<Actio
     let Some(mut open) = st.curve.take() else {
         return;
     };
-    open.opening = false;
+
     let _id = ui.push_id("curve-panel");
     crate::ui::kit::words::group_header(ui, &open.title);
     if editor(ui, doc, &mut open, actions, true) {
@@ -384,18 +384,25 @@ pub(super) fn draw(ui: &Ui, doc: &TagDoc, st: &mut PanelState, actions: &mut Vec
     let Some(mut open) = st.curve.take() else {
         return;
     };
-    let opening = std::mem::take(&mut open.opening);
+    use crate::ui::kit::dialog::{Dialog, Foot};
     let title = format!("{}###curve", open.title);
-    if opening {
-        ui.open_popup(&title);
-    }
     let mut shown = true;
-    let Some(_modal) = crate::ui::kit::dialog::auto_dialog(ui, &title, Some(&mut shown)) else {
-        return;
-    };
-    if editor(ui, doc, &mut open, actions, false) {
-        ui.close_current_popup();
-    } else {
+    Dialog::new(&title).preview().lead("Changes to this function apply as you edit.").show(ui, &mut shown, |d| {
+        let picking = open.pick.is_some();
+        let done = d.body(|| editor(ui, doc, &mut open, actions, false));
+        if picking {
+            let leave = Button::new("pick-cancel", "Cancel", "Leaves the function as it is");
+            if d.buttons(&[(Foot::Leaves, leave)]).is_some() {
+                open.pick = None;
+                open.problem = None;
+            }
+            done
+        } else {
+            let close = Button::new("curve-close", "Close", "Closes it. What was changed stays");
+            d.buttons(&[(Foot::Does, close)]).is_some() || done
+        }
+    });
+    if shown {
         st.curve = Some(open);
     }
 }
@@ -403,7 +410,7 @@ pub(super) fn draw(ui: &Ui, doc: &TagDoc, st: &mut PanelState, actions: &mut Vec
 /// The dialog's body: the curve as it stands, or the choice list a row
 /// opened. Returns true when the dialog closes.
 fn editor(ui: &Ui, doc: &TagDoc, open: &mut Open, actions: &mut Vec<Action>, docked: bool) -> bool {
-    let mut done = ui.is_key_pressed(Key::Escape);
+    let mut done = docked && ui.is_key_pressed(Key::Escape);
     let Some((n, start)) = doc.pair(open.tag, open.address) else {
         words::muted(ui, "The data reference is unreadable.");
         return true;
@@ -420,7 +427,7 @@ fn editor(ui: &Ui, doc: &TagDoc, open: &mut Open, actions: &mut Vec<Action>, doc
         }
     };
     if let Some(pick) = open.pick {
-        return choices(ui, open, actions, start, &f, pick) || done;
+        return choices(ui, open, actions, start, &f, pick, docked) || done;
     }
     if let Some(problem) = &open.problem {
         words::warning(ui, problem);
@@ -522,8 +529,10 @@ fn editor(ui: &Ui, doc: &TagDoc, open: &mut Open, actions: &mut Vec<Action>, doc
         ui.separator();
         handles(ui, open, actions, start, read_only, &f, 1);
     }
-    ui.separator();
-    done |= Button::new("curve-close", "Close", "Closes it. What was changed stays").key(Bound::Own("Escape")).show(ui);
+    if docked {
+        ui.separator();
+        done |= Button::new("curve-close", "Close", "Closes it. What was changed stays").key(Bound::Own("Escape")).show(ui);
+    }
     done
 }
 
@@ -893,8 +902,9 @@ fn choices(
     start: u32,
     f: &Function,
     pick: Pick,
+    docked: bool,
 ) -> bool {
-    let done = ui.is_key_pressed(Key::Escape);
+    let done = docked && ui.is_key_pressed(Key::Escape);
     match pick {
         Pick::Type => {
             let mut list: Vec<FunctionType> = Vec::new();
@@ -941,8 +951,7 @@ fn choices(
             }
         }
     }
-    ui.separator();
-    if Button::new("pick-cancel", "Cancel", "Leaves it as it is").key(Bound::Own("Escape")).show(ui) {
+    if docked && Button::new("pick-cancel", "Cancel", "Leaves it as it is").key(Bound::Own("Escape")).show(ui) {
         open.pick = None;
         open.problem = None;
     }

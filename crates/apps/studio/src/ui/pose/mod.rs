@@ -275,7 +275,7 @@ pub(super) fn choose(ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, pictures: &mut M
     crate::ui::kit::pane::section_card::card_filling(ui, "##pose-choose-card", crate::ui::kit::pane::section_card::CardHead::new("Choose a character"), || {
         let width = ui.content_region_avail()[0];
         crate::ui::kit::field::Search::new("pose-body-search", FIND, width).show(ui, &mut query, &mut false).0;
-        picked = catalog_list(ui, app, &query, 0.0, "pose-body", gpu, pictures, &mut st.row_pictures);
+        picked = catalog_list(ui, app, &query, None, "pose-body", gpu, pictures, &mut st.row_pictures);
     });
     app.pose.characters.query = query;
     if let Some((map, object)) = picked {
@@ -320,4 +320,3 @@ fn first_pick(app: &mut App) -> bool {
         None => false,
     }
 }
-

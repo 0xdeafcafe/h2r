@@ -91,7 +91,9 @@ impl App {
             return Err("The HUD piece has no bitmap".into());
         };
         let sprite = hud_edit::render::sprite_at(&picture, sequence)?;
-        let rect = if sprite.bounds == [0.0, 1.0, 0.0, 1.0] {
+        let [from_x, to_x, from_y, to_y] = sprite.bounds;
+        let whole = from_x == 0.0 && to_x == 1.0 && from_y == 0.0 && to_y == 1.0;
+        let rect = if whole {
             None
         } else {
             let [w, h, _] = picture.images[sprite.image].dimensions.map(f32::from);

@@ -226,7 +226,7 @@ picture (a sound, or a tag that does not read) has its palette's icon.
 
 | Thing | Its picture |
 |---|---|
-| An object tag | Its model at rest, from the front and a little above. Parts that are seen through are left out, but for leaves, which are cut out by their alpha |
+| An object tag | Its model and the attachments of its default variant, at rest. The picture fits their visible outline. Leaves use their alpha cut-outs |
 | A level's own rock or plant | Its faces where it first stands (`level_read::sight`) |
 | A ground cover or a decal | The bitmap it is drawn with, whole |
 | A material of the ground ([ground.md](ground.md#paints-two-sides)) | A quarter of the square the game repeats |
@@ -238,8 +238,8 @@ under a name made from the disc and the thing, so each is made once. Six wait
 at most, and only what is on screen is asked for. The worker keeps the map and
 the level it read last. `App::tag_picture` asks for any tag's, twice as large,
 for the command pane
-([component-kit.md](component-kit.md#command-pane)). Tests draw invented triangles
-(`app::thing_pictures`).
+([component-kit.md](component-kit.md#command-pane)). Tests draw invented triangles and a model with a child attached at a marker
+(`app::thing_pictures`, `app::attach::tests`).
 
 ### The calls
 

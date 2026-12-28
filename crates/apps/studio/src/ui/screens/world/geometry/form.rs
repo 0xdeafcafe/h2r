@@ -1007,8 +1007,11 @@ fn checks(cx: &mut Cx<'_, '_>, now: &Now, s: &WholeStatus) {
             long(ui, Level::Error, &format!("{what} {}: {why}", target.index));
         }
     }
-    let level = if s.collision == CollisionState::Stale { Level::Warning } else { Level::Info };
-    land::say(ui, level, collision(s.collision));
+    match s.collision {
+        CollisionState::InStep { .. } => land::say(ui, Level::Done, collision(s.collision)),
+        CollisionState::Pending | CollisionState::Stale => land::say(ui, Level::Warning, collision(s.collision)),
+        CollisionState::File => {}
+    }
     // Only a level of the user's own is baked again: a disc map keeps the
     // light it shipped with.
     #[cfg(feature = "native")]

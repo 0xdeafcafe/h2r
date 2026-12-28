@@ -48,16 +48,16 @@ impl Compare {
             *self = Self { of, ..Self::default() };
         }
         let [x, y] = ui.cursor_screen_pos();
-        let [w, h] = [(cx.room[0] - 2.0 * space::EDGE).max(1.0), cx.room[1]];
-        ui.set_cursor_screen_pos([x + space::EDGE, y]);
+        let [w, h] = [(cx.room[0] - 2.0 * space::edge()).max(1.0), cx.room[1]];
+        ui.set_cursor_screen_pos([x + space::edge(), y]);
         let (seen, page) = (&mut self.seen, &mut cx.app.past.page);
         bar::tools(ui, "changes-ways", w, 0.0, |end, _| {
             if end == bar::End::Left {
                 seen.ways(ui, page, &thing);
             }
         });
-        let at = [x + space::EDGE, y + size::TOOLBAR];
-        let room = [w, (h - size::TOOLBAR - space::EDGE).max(1.0)];
+        let at = [x + space::edge(), y + size::toolbar()];
+        let room = [w, (h - size::toolbar() - space::edge()).max(1.0)];
         if !has_picture(&thing) {
             return self.values(cx, &thing, at, room);
         }
@@ -73,8 +73,8 @@ impl Compare {
             cx.app.error(why);
         }
         if aside {
-            let left = picture[0] + 2.0 * space::EDGE;
-            self.values(cx, &thing, [at[0] + left, y], [w - left, h - space::EDGE]);
+            let left = picture[0] + 2.0 * space::edge();
+            self.values(cx, &thing, [at[0] + left, y], [w - left, h - space::edge()]);
         } else if under > 0.0 {
             self.values(cx, &thing, [at[0], at[1] + picture[1]], [w, under]);
         }

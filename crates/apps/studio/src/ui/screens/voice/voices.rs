@@ -111,7 +111,7 @@ impl Voices {
             let [x, y] = ui.cursor_screen_pos();
             ui.set_cursor_screen_pos([x, y + space::WORD]);
             let off = self.name.trim().is_empty().then_some("Type a name first");
-            match menu::dialog_foot(ui, "voices-add", "Add it", false, off) {
+            match menu::popup_actions(ui, "voices-add", "Add it", false, off) {
                 Some(true) => {
                     let done = cx.app.voice_cast_add(self.name.trim());
                     if let Some(id) = tell(cx.app, done) {

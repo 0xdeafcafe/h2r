@@ -153,13 +153,7 @@ fn view_of(app: &App) -> Option<View> {
 #[cfg(not(feature = "native"))]
 fn view_of(app: &App) -> Option<View> {
     let (link, key) = front(app)?;
-    if key.group.0 == *b"snd!" {
-        match link.lens.as_str() {
-            "mouth" => return None,
-            "primary" => return Some(View::Kind),
-            _ => {}
-        }
-    } else if crate::app::shell::kind_here(key.group) && frame::kind_tab(key.group).is_some_and(|k| k.lens == link.lens) {
+    if crate::app::shell::kind_here(key.group) && frame::kind_tab(key.group).is_some_and(|k| k.lens == link.lens) {
         return None;
     }
     Some(if link.lens == "bytes" { View::Bytes } else { View::Form })
@@ -286,9 +280,7 @@ impl Screen for Tag {
             #[cfg(feature = "native")]
             view => views::draw(cx, &t, view),
             #[cfg(not(feature = "native"))]
-            View::Kind => browser::wave(cx, &t),
-            #[cfg(not(feature = "native"))]
-            View::Grips | View::Live => {}
+            View::Kind | View::Grips | View::Live => {}
         }
         let curve = fields::curve::is_open(&cx.studio.tags.panel);
         // Its pane is there from the frame after it opens.

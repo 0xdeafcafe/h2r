@@ -7,7 +7,7 @@
 //! **To**, a row names its field alone, and every column wraps, so old and
 //! new values stay in view.
 use crate::ui::kit::words;
-use dear_imgui_rs::{Key, TableColumnWidth, Ui};
+use dear_imgui_rs::{TableColumnWidth, Ui};
 use map::TagId;
 use serde_json::Value;
 
@@ -15,11 +15,10 @@ use super::PanelState;
 use crate::app::field_clip::{self, FieldsClip, Plan};
 use crate::app::interact::{ClipAction, PasteTo};
 use crate::app::{Action, TagDoc};
-use crate::theme;
 use crate::ui::interact;
 use crate::ui::kit::button::{Button, Tone};
 use crate::ui::kit::tips;
-use tips::Bound;
+use crate::ui::kit::dialog::{Dialog, Foot};
 
 /// The dialog's state while it is open.
 pub struct Review {
@@ -27,7 +26,7 @@ pub struct Review {
     element: String,
     clip: FieldsClip,
     plan: Result<Plan, String>,
-    opening: bool,
+
 }
 
 /// A value in a row of the review.
@@ -41,11 +40,6 @@ fn show(v: &Value) -> String {
     } else {
         text
     }
-}
-
-/// The dialog's width in a viewport `room` wide.
-fn review_width(room: f32) -> f32 {
-    (room - 64.0).clamp(180.0, 760.0)
 }
 
 /// The field a row changes: one path when source and destination name it
@@ -68,7 +62,7 @@ pub(super) fn draw(ui: &Ui, doc: &TagDoc, tag: TagId, st: &mut PanelState, actio
             element: ask.element,
             clip: ask.clip,
             plan,
-            opening: true,
+
         });
     }
     let Some(mut review) = st.review.take() else {
@@ -79,99 +73,90 @@ pub(super) fn draw(ui: &Ui, doc: &TagDoc, tag: TagId, st: &mut PanelState, actio
         "Paste {n} field{}###field-paste-review",
         if n == 1 { "" } else { "s" }
     );
-    if std::mem::take(&mut review.opening) {
-        ui.open_popup(&title);
-    }
-    let mut shown = true;
-    let Some(_modal) = crate::ui::kit::dialog::auto_dialog(ui, &title, Some(&mut shown)) else {
-        return;
-    };
     // Recompute while open so the review reflects edits made since it opened.
     review.plan = field_clip::plan(doc, review.tag, &review.element, &review.clip);
     let source = review.clip.source().unwrap_or("Source unavailable (older clipboard)");
     let destination = field_clip::tag_path(doc, review.tag, "");
-    let width = review_width(ui.main_viewport().work_size()[0]);
-    let wrap = ui.push_text_wrap_pos(ui.cursor_pos()[0] + width);
-    words::muted(ui, format!("From: {source}"));
-    words::muted(ui, format!("To: {}", field_clip::tag_path(doc, review.tag, &review.element)));
-    words::muted(ui, review.clip.summary());
-    let mut count = None;
-    match &review.plan {
-        Err(why) => {
-            words::warning(ui, why);
-        }
-        Ok(plan) => {
-            if !plan.changes.is_empty()
-                && let Some(table) = crate::ui::kit::row::Table::plain(
-                    ui,
-                    "##review-changes",
-                    3,
-                    [width, 0.0],
-                )
-            {
-                for (name, weight) in [("Field", 2.0), ("Old", 1.0), ("New", 1.0)] {
-                    table.column(name, Some(TableColumnWidth::Stretch(weight)));
+    let mut shown = true;
+    let lead = format!("Paste from *{source}* into *{}*.", field_clip::tag_path(doc, review.tag, &review.element));
+    Dialog::new(&title).preview().lead(&lead).show(ui, &mut shown, |d| {
+        let count = d.body(|| {
+            let width = d.width();
+            let wrap = ui.push_text_wrap_pos(ui.cursor_pos()[0] + width);
+            words::muted(ui, review.clip.summary());
+            let mut count = None;
+            match &review.plan {
+                Err(why) => {
+                    words::warning(ui, why);
                 }
-                table.head(&[]);
-                // Each cell wraps at its own right edge.
-                let _wrap = ui.push_text_wrap_pos(0.0);
-                for c in &plan.changes {
-                    table.row(0.0);
-                    table.next_cell();
-                    words::body(ui, field_names(&c.from, &c.to));
-                    if ui.is_item_hovered() {
-                        tips::says(ui, format!(
-                            "{} to {}",
-                            field_clip::display_field(source, &c.from),
-                            field_clip::display_field(&destination, &c.to)
-                        ));
+                Ok(plan) => {
+                    if !plan.changes.is_empty()
+                        && let Some(table) = crate::ui::kit::row::Table::plain(
+                            ui,
+                            "##review-changes",
+                            3,
+                            [width, 0.0],
+                        )
+                    {
+                        for (name, weight) in [("Field", 2.0), ("Old", 1.0), ("New", 1.0)] {
+                            table.column(name, Some(TableColumnWidth::Stretch(weight)));
+                        }
+                        table.head(&[]);
+                        // Each cell wraps at its own right edge.
+                        let _wrap = ui.push_text_wrap_pos(0.0);
+                        for c in &plan.changes {
+                            table.row(0.0);
+                            table.next_cell();
+                            words::body(ui, field_names(&c.from, &c.to));
+                            if ui.is_item_hovered() {
+                                tips::says(ui, format!(
+                                    "{} to {}",
+                                    field_clip::display_field(source, &c.from),
+                                    field_clip::display_field(&destination, &c.to)
+                                ));
+                            }
+                            table.next_cell();
+                            words::muted(ui, show(&c.old));
+                            table.next_cell();
+                            words::body(ui, show(&c.new));
+                        }
                     }
-                    table.next_cell();
-                    words::muted(ui, show(&c.old));
-                    table.next_cell();
-                    words::body(ui, show(&c.new));
+                    if plan.changes.is_empty() {
+                        words::muted(ui, plan.nothing());
+                    }
+                    if plan.unchanged > 0 {
+                        words::muted(ui, format!("{} already hold the value", plan.unchanged));
+                    }
+                    if !plan.skipped.is_empty() {
+                        ui.separator();
+                        words::muted(ui, "Skipped");
+                        for s in &plan.skipped {
+                            ui.bullet();
+                            words::body(ui, format!("{}: {}", s.from, s.why));
+                        }
+                    }
+                    count = Some(plan.changes.len());
                 }
             }
-            if plan.changes.is_empty() {
-                words::muted(ui, plan.nothing());
-            }
-            if plan.unchanged > 0 {
-                words::muted(ui, format!("{} already hold the value", plan.unchanged));
-            }
-            if !plan.skipped.is_empty() {
-                ui.separator();
-                words::muted(ui, "Skipped");
-                for s in &plan.skipped {
-                    ui.bullet();
-                    words::body(ui, format!("{}: {}", s.from, s.why));
-                }
-            }
-            count = Some(plan.changes.len());
-        }
-    }
-    drop(wrap);
-    ui.separator();
-    let (cancel, apply) = crate::ui::kit::bar::action_group(ui, |row| {
-        let cancel = Button::new("review-cancel", "Cancel", "Pastes nothing").key(Bound::Own("Escape"));
-        let cancel = row.item(cancel.natural(ui), |ui| cancel.show(ui)) || ui.is_key_pressed(Key::Escape);
-        let apply = count.is_some_and(|k| {
-            let words = format!("Paste {k} field{}", if k == 1 { "" } else { "s" });
-            let paste = Button::new("review-apply", &words, "Writes the values listed here, as one undo step")
-                .tone(Tone::Primary)
-                .off((k == 0).then_some("No field would change"));
-            row.item(paste.natural(ui), |ui| paste.show(ui))
+            drop(wrap);
+            count
         });
-        (cancel, apply)
+        let k = count.unwrap_or_default();
+        let words = format!("Paste {k} field{}", if k == 1 { "" } else { "s" });
+        let paste = Button::new("review-apply", &words, "Writes the values listed here, as one undo step")
+            .tone(Tone::Primary)
+            .off((k == 0).then_some("No field would change"));
+        let cancel = Button::new("review-cancel", "Cancel", "Pastes nothing");
+        let answer = d.buttons(&[(Foot::Does, paste), (Foot::Leaves, cancel)]);
+        if answer == Some(Foot::Does) {
+            actions.push(Action::Clipboard(ClipAction::Paste {
+                to: PasteTo::Fields { tag: review.tag, element: review.element.clone() },
+                system: Some(crate::app::interact::Clip::Fields(review.clip.clone()).to_text()),
+            }));
+        }
+        answer.is_some()
     });
-    if apply && !cancel {
-        actions.push(Action::Clipboard(ClipAction::Paste {
-            to: PasteTo::Fields { tag: review.tag, element: review.element.clone() },
-            system: Some(crate::app::interact::Clip::Fields(review.clip.clone()).to_text()),
-        }));
-        ui.close_current_popup();
-    } else if cancel {
-        ui.close_current_popup();
-    } else {
+    if shown {
         st.review = Some(review);
     }
 }
@@ -186,10 +171,4 @@ mod tests {
         assert_eq!(field_names("rounds", "barrels[1].rounds"), "rounds -> barrels[1].rounds");
     }
 
-    #[test]
-    fn the_review_fits_the_viewport() {
-        assert_eq!(review_width(1920.0), 760.0);
-        assert_eq!(review_width(600.0), 536.0);
-        assert_eq!(review_width(100.0), 180.0);
-    }
 }

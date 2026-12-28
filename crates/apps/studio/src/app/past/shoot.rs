@@ -204,7 +204,7 @@ fn list(top: &Path, dir: &Path, out: &mut Vec<(String, u64)>) -> std::io::Result
     for entry in std::fs::read_dir(dir)? {
         let entry = entry?;
         let path = entry.path();
-        let name = path.strip_prefix(top).unwrap_or(&path).components().map(|c| c.as_os_str().to_string_lossy()).collect::<Vec<_>>().join("/");
+        let name = hostfs::slash_path(path.strip_prefix(top).unwrap_or(&path));
         if name.starts_with("journal.") || name.starts_with(".git") {
             continue;
         }

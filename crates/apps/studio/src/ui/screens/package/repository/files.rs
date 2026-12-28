@@ -150,8 +150,12 @@ impl Files {
         self.many.len() > 1
     }
 
-    pub(super) fn escape(&mut self) {
+    pub(super) fn escape(&mut self) -> bool {
+        if self.many.is_empty() || self.sweep.is_some() {
+            return false;
+        }
         self.many.clear();
+        true
     }
 
     fn rows(&self, status: &Status) -> Vec<At> {
@@ -206,7 +210,7 @@ impl Files {
                 _ => None,
             };
             if sweep.is_none() && self.sweep.is_none()
-                && selection::pressed(ui, [origin, [view[1][0], origin[1] + rows.len() as f32 * size::ROW]])
+                && selection::pressed(ui, [origin, [view[1][0], origin[1] + rows.len() as f32 * size::row()]])
             {
                 let [x, y] = ui.io().mouse_pos();
                 let before = if self.many.is_empty() { on.iter().cloned().collect() } else { self.many.clone() };
@@ -217,19 +221,19 @@ impl Files {
                 At::Side(..) => None,
             };
             let hit_box = |n: usize| {
-                let y = origin[1] + n as f32 * size::ROW;
-                let rect = [[origin[0], y], [view[1][0], y + size::ROW]];
+                let y = origin[1] + n as f32 * size::row();
+                let rect = [[origin[0], y], [view[1][0], y + size::row()]];
                 square.is_some_and(|square| selection::overlaps(square.rect, rect))
             };
             if std::mem::take(&mut self.go)
                 && let Some(at) = rows.iter().position(|r| matches!(r, At::File(side, n) if on.as_ref().is_some_and(|(p, s)| p == &status.entries[*n].path && s == side)))
             {
-                let (row, top) = (at as f32 * size::ROW, ui.scroll_y());
-                if row < top || row + size::ROW > top + room[1] {
+                let (row, top) = (at as f32 * size::row(), ui.scroll_y());
+                if row < top || row + size::row() > top + room[1] {
                     ui.set_scroll_y((row - room[1] * 0.5).max(0.0));
                 }
             }
-            let seen = ListClipper::new(rows.len()).items_height(size::ROW).begin(ui);
+            let seen = ListClipper::new(rows.len()).items_height(size::row()).begin(ui);
             for (n, row) in seen.iter().filter_map(|n| rows.get(n).map(|row| (n, row))) {
                 match row {
                     At::Side(side, many, open) => {
@@ -288,25 +292,18 @@ impl Files {
             self.pick.clear();
         }
         let [x, y] = ui.cursor_screen_pos();
-        ui.set_cursor_screen_pos([x + space::EDGE, y]);
+        ui.set_cursor_screen_pos([x + space::edge(), y]);
         let words = format!("{}: {} in, {} out", d.path, counted(d.added as usize, "line"), d.removed);
-        feedback::message(ui, Level::Info, &words, room[0] - 2.0 * space::EDGE);
-        let left = [room[0], (room[1] - size::ROW).max(1.0)];
-        end_at(ui, [x, y + size::ROW]);
+        feedback::message(ui, Level::Info, &words, room[0] - 2.0 * space::edge());
+        let left = [room[0], (room[1] - size::row()).max(1.0)];
+        end_at(ui, [x, y + size::row()]);
         if d.binary || d.text.is_empty() {
             let words = if d.binary { "It is not text, so its lines can't be shown" } else { "The two are the same" };
             feedback::empty(ui, "versions-diff-none", Icon::Text, words, "", None, left);
             return;
         }
         let all: Vec<&str> = d.text.lines().collect();
-        if self.pick.keys(ui, cx.focused) {
-            crate::ui::interact::set_system_text(ui, &self.pick.of(&all).unwrap_or(&all).join("\n"));
-            crate::ui::toast::push("Copied");
-        }
-        let reveal = self.pick.navigate(ui, cx.focused, all.len());
-        lines::list(ui, "##versions-diff", left, all.len(), false, reveal, |n| {
-            lines::line(ui, "versions-diff-line", n, &mut self.pick, "", all[n], ink(all[n]), false);
-        });
+        lines::diff(ui, "##versions-diff", "versions-diff-line", left, &all, &mut self.pick, ink);
     }
 }
 
@@ -343,7 +340,7 @@ fn file(cx: &mut Cx<'_, '_>, e: &Entry, side: Side, picked: bool, sweeping: bool
         if MenuRow::new("versions-turn", does).icon(does_icon).does(says).show(ui) {
             turn(cx, &e.path, side);
         }
-        if MenuRow::new("versions-log", "The file's commits").icon(Icon::List).does("Lists every commit that changed it, at the foot").show(ui) {
+        if MenuRow::new("versions-log", "The file's commits").icon(Icon::List).does("Lists every commit that changed it").show(ui) {
             call(cx, m::HISTORY_LOG, json!({"path": e.path}));
         }
         let new = e.unstaged == Some(Change::Untracked) && e.staged.is_none();

@@ -9,6 +9,7 @@ use dear_imgui_rs::{Key, MouseButton, Ui, WindowHoveredFlags};
 use serde_json::{Value, json};
 use studio_proto::{code, method as m};
 
+use super::kit::dialog::{Body, Dialog};
 use super::kit::find::{self, CommandPane, Found, Go, On};
 use super::map_list::MapListUi;
 use super::tags::preview::Card;
@@ -31,8 +32,6 @@ const POPUP: &str = "Command pane###palette";
 /// Rows the pane asks `command.list` for: the open tag's fields, and the
 /// other kinds together.
 const LIMIT: usize = 200;
-/// How wide the pane is on a page with a few words on it.
-const PAGE_W: f32 = 560.0;
 /// Why a tag of another level cannot open beside the front tab.
 const NOT_SHOWN: &str = "Open its level first: a tag opens beside another of the shown level";
 
@@ -107,6 +106,7 @@ enum Start {
 
 #[derive(Default)]
 pub(super) struct PaletteUi {
+    closing: bool,
     opening: bool,
     start: Start,
     pane: CommandPane,
@@ -154,9 +154,8 @@ impl PaletteUi {
         self.reveal.take()
     }
 
-    fn close(&mut self, ui: &Ui, api: &mut Api) {
-        ui.close_current_popup();
-        api.end_command_bar();
+    fn close(&mut self) {
+        self.closing = true;
     }
 
     pub fn draw(&mut self, ui: &Ui, app: &mut App, api: &mut Api, gpu: &mut Gpu<'_>, pictures: &mut MapListUi) {
@@ -185,20 +184,24 @@ impl PaletteUi {
             }
             self.wells.afresh();
             api.begin_command_bar();
-            ui.open_popup(POPUP);
         }
-        let size = match self.depth() {
-            Depth::Everything | Depth::Within => find::SIZE,
-            Depth::Form => [PAGE_W, 0.0],
-        };
-        let open = find::window(ui, POPUP, size, || {
-            let gone = asked == Some(false);
-            match verdict(self.pressed(ui, opening), self.depth()) {
-                Verdict::Close => self.close(ui, api),
-                _ if gone => self.close(ui, api),
+        self.closing = false;
+        let mut open = asked.unwrap_or(opening || ui.is_popup_open(POPUP));
+        let (title, lead) = self.form.as_ref().map(|form| {
+            let row = &self.rows[form.row];
+            (text(row, "label").to_owned(), text(row, "detail").to_owned())
+        }).unwrap_or_default();
+        let dialog = Dialog::new(POPUP);
+        let dialog = if self.form.is_some() { dialog.title(&title).lead(&lead) } else { dialog.preview() };
+        dialog.show(ui, &mut open, |d| {
+            let mut pressed = self.pressed(ui, opening);
+            pressed.escape = d.take_escape();
+            match verdict(pressed, self.depth()) {
+                Verdict::Close => self.close(),
                 Verdict::Back => self.back(),
-                Verdict::Stay => self.page(ui, app, api, gpu, pictures, size),
+                Verdict::Stay => self.page(d, ui, app, api, gpu, pictures),
             }
+            self.closing
         });
         if !open {
             api.end_command_bar();
@@ -218,7 +221,7 @@ impl PaletteUi {
         let io = ui.io();
         let key = |k| ui.is_key_pressed_with_repeat(k, false);
         Pressed {
-            escape: key(Key::Escape),
+            escape: false,
             // The press that opens the pane is not also the one that closes it.
             toggle: !opening && (io.key_super() || io.key_ctrl()) && (key(Key::K) || key(Key::P)),
             outside: !opening && ui.is_mouse_clicked(MouseButton::Left) && !ui.is_window_hovered_with_flags(WindowHoveredFlags::ROOT_AND_CHILD_WINDOWS),
@@ -251,14 +254,14 @@ impl PaletteUi {
     }
 
     #[allow(clippy::too_many_arguments)]
-    fn page(&mut self, ui: &Ui, app: &mut App, api: &mut Api, gpu: &mut Gpu<'_>, pictures: &mut MapListUi, room: [f32; 2]) {
+    fn page(&mut self, d: &Body<'_>, ui: &Ui, app: &mut App, api: &mut Api, gpu: &mut Gpu<'_>, pictures: &mut MapListUi) {
         if let Some(form) = &mut self.form {
             let n = form.row;
             let row = &self.rows[n];
-            match form::draw(ui, row, form, &self.pane.wrong) {
+            match form::draw(d, ui, row, form, &self.pane.wrong) {
                 Some(Answer::Back) => self.back(),
                 Some(Answer::Run) => match form::arguments(fields(row), &form.typed) {
-                    Ok(params) => self.run(ui, app, api, n, params),
+                    Ok(params) => self.run(app, api, n, params),
                     Err(why) => self.pane.wrong = why,
                 },
                 None => {}
@@ -272,13 +275,24 @@ impl PaletteUi {
             crate::perf::keep_drawing("command pane waits for the Index");
         }
         self.refresh(ui, app);
-        // The window may be smaller than the pane would like to be.
-        let avail = ui.content_region_avail();
-        let room = [room[0].min(avail[0]), room[1].min(avail[1])];
-        let (wells, rows) = (&mut self.wells, &self.rows);
-        let go = self.pane.show(ui, room, &self.found, &mut |ui, n, size| {
-            rows.get(n).is_some_and(|row| wells.show(ui, app, gpu, pictures, row, size))
+        let mut go = d.body(|| {
+            let (wells, rows) = (&mut self.wells, &self.rows);
+            let room = [d.width(), d.preview_height()];
+            let go = self.pane.show(ui, room, &self.found, &mut |ui, n, size| {
+                rows.get(n).is_some_and(|row| wells.show(ui, app, gpu, pictures, row, size))
+            });
+            if !self.pane.wrong.is_empty() { d.error(&self.pane.wrong); }
+            go
         });
+        d.note(format!("{} results", self.found.len()));
+        let current = match self.pane.on { On::Result(n) => self.found.get(n).map(|f| (n, f)), _ => None };
+        let verb = current.and_then(|(_, f)| Go::Open.words(f)).unwrap_or_else(|| "Open".into());
+        let off = current.map_or(Some("Choose a result first"), |(_, f)| Go::Open.off(f));
+        match d.action("command-pane", &verb, false, off) {
+            Some(true) if go.is_none() => go = current.map(|(n, _)| (n, Go::Open)),
+            Some(false) => return self.close(),
+            _ => {}
+        }
         // What was picked was picked of the rows before this frame's typing.
         if let Some((n, how)) = go.filter(|_| !self.stale()) {
             self.go(ui, app, api, n, how);
@@ -361,13 +375,13 @@ impl PaletteUi {
         if self.ask.is_some_and(|(at, _)| at == n) {
             let typed = self.pane.typed.trim().to_owned();
             ask::send(app, &typed);
-            return self.close(ui, api);
+            return self.close();
         }
         let row = &self.rows[n];
         let tag = tag_parts(text(row, "id")).map(|(_, group, path)| TagKey::new(group, path));
         match (how, tag) {
             (Go::Open, _) => match fields(row).len() {
-                0 => self.run(ui, app, api, n, json!({})),
+                0 => self.run(app, api, n, json!({})),
                 count => {
                     self.pane.wrong.clear();
                     self.form = Some(Form::new(n, count));
@@ -376,13 +390,13 @@ impl PaletteUi {
             (Go::Beside, _) => match wells::here(app, row) {
                 Some((_, id)) => {
                     app.dispatch(Action::OpenTagBeside(id));
-                    self.close(ui, api);
+                    self.close();
                 }
                 None => self.pane.wrong = NOT_SHOWN.to_owned(),
             },
             (Go::InTree, Some(key)) => {
                 self.reveal = Some(Address::tag(&key));
-                self.close(ui, api);
+                self.close();
             }
             (Go::Inside, Some(key)) => self.enter(&key, false),
             (Go::Users, Some(key)) => self.enter(&key, true),
@@ -404,10 +418,10 @@ impl PaletteUi {
         }
     }
 
-    fn run(&mut self, ui: &Ui, app: &mut App, api: &mut Api, n: usize, params: Value) {
+    fn run(&mut self, app: &mut App, api: &mut Api, n: usize, params: Value) {
         let call = self.of(json!({"id": self.rows[n]["id"], "query": self.pane.typed, "params": params}));
         match api.call(app, m::COMMAND_RUN, call) {
-            Ok(_) => self.close(ui, api),
+            Ok(_) => self.close(),
             Err(error) => self.pane.wrong = error.message,
         }
     }

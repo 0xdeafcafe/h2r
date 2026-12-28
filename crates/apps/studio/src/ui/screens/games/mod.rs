@@ -30,12 +30,9 @@ use crate::ui::file_dialog::FileDialog;
 use crate::ui::interact;
 use crate::ui::kit::button;
 use crate::ui::kit::feedback;
-use crate::ui::kit::field::TextField;
 use crate::ui::kit::icon::Icon;
-use crate::ui::kit::menu;
 use crate::ui::kit::tips::Tip;
-use crate::ui::kit::tokens::{self as t, size, space};
-use crate::ui::kit::touch::{end_at, scroll};
+use crate::ui::kit::tokens::{self as t, size};
 use crate::ui::kit::words::paragraph;
 use crate::ui::shell::{Bars, Cell, Cx, Pane, Place, Screen, Status};
 
@@ -52,8 +49,6 @@ const NARROW: f32 = 900.0;
 const TAKE_OFF: &str = "Take it off the list###games-take-off-ask";
 const START: &str = "Start a level###games-start-ask";
 const DELETE: &str = "Delete converted levels###games-delete-ask";
-/// As many levels as the dialog lists before they scroll.
-const DELETE_ROWS: f32 = 10.0;
 
 /// The page is in front, so its keys are the keyboard's.
 pub(in crate::ui) fn has_keys(app: &App) -> bool {
@@ -159,8 +154,6 @@ enum Keep {
 struct Asked {
     id: String,
     name: String,
-    /// It is still to be asked.
-    ask: bool,
 }
 
 /// A level that is about to be started from another.
@@ -174,8 +167,6 @@ struct Starting {
     name: String,
     /// Why it did not start.
     why: Option<String>,
-    /// It is still to be asked.
-    ask: bool,
 }
 
 /// Levels that are about to be deleted.
@@ -186,8 +177,6 @@ struct Deleting {
     on: BTreeSet<String>,
     /// Why they were not deleted.
     why: Option<String>,
-    /// It is still to be asked.
-    ask: bool,
 }
 
 #[derive(Default)]
@@ -373,7 +362,7 @@ impl Games {
             Ask::Start(id, stem) => {
                 let Some(from) = self.row(&id).and_then(|r| r.level(&stem)).map(|l| l.title.clone()) else { return };
                 let name = cx.app.games_start_title(&from);
-                self.starting = Some(Starting { id, stem, from, name, why: None, ask: true });
+                self.starting = Some(Starting { id, stem, from, name, why: None });
             }
             Ask::Convert(id, what) => {
                 // The one looked at stays in front if another fails meanwhile.
@@ -409,7 +398,7 @@ impl Games {
                 let Some(row) = self.row(&id) else { return };
                 match cx.app.games_stays(row) {
                     Some(why) => cx.app.info(why.to_owned()),
-                    None => self.asked = Some(Asked { id, name: row.name.clone(), ask: true }),
+                    None => self.asked = Some(Asked { id, name: row.name.clone() }),
                 }
             }
             Ask::PutBack => cx.app.games_put_back(),
@@ -515,7 +504,7 @@ impl Games {
         }
         let last = matches!(row.state, State::Kept | State::Gone) || cx.app.games_low_room().is_some();
         if stems.is_empty() || last {
-            self.deleting = Some(Deleting { id, on: stems.into_iter().collect(), why: None, ask: true });
+            self.deleting = Some(Deleting { id, on: stems.into_iter().collect(), why: None });
         } else if let Err(why) = cx.app.games_delete(&id, &stems, false) {
             cx.app.games.said = Some(crate::app::games::Said::Refused(why));
         }
@@ -531,89 +520,78 @@ impl Games {
             return;
         };
         let Some(deleting) = &mut self.deleting else { return };
-        if std::mem::take(&mut deleting.ask) {
-            ui.open_popup(DELETE);
-        }
-        let mut answer = Some(false);
-        if let Some(_dialog) = crate::ui::kit::dialog::auto_dialog(ui, DELETE, None) {
-            let w = crate::ui::kit::dialog::dialog_width(ui, size::FORM_W);
-            let gap = || {
-                let [x, y] = ui.cursor_screen_pos();
-                end_at(ui, [x, y + space::WORD]);
-            };
-            paragraph(
-                ui,
-                &format!("The files ick made of these levels of {} go. The game itself, your own levels and your packages stay, with everything they use.", row.name),
-                t::TEXT,
-                w,
-            );
-            gap();
-            let there: Vec<_> = row.levels.iter().filter(|l| l.state.opens()).collect();
-            let free: BTreeSet<String> = there.iter().filter(|l| !cx.app.games_level_shown(game, &l.stem)).map(|l| l.stem.clone()).collect();
-            deleting.on.retain(|l| free.contains(l));
-            let mut every = !free.is_empty() && deleting.on == free;
-            if button::check(ui, "games-delete-all", &Tip::new("All of them", "Ticks every level, or none"), &mut every, false, None) {
-                deleting.on = if every { free.clone() } else { BTreeSet::new() };
-            }
-            scroll(ui, "##games-delete-levels", [w, (there.len() as f32).min(DELETE_ROWS) * size::BUTTON], || {
-                let _tight = ui.push_style_var(StyleVar::ItemSpacing([0.0, 0.0]));
-                for level in &there {
-                    let words = match cx.app.games_room(game, std::slice::from_ref(&level.stem)) {
-                        Room::Takes(bytes) => format!("{}, {}", level.title, size_line(bytes)),
-                        _ => level.title.clone(),
-                    };
-                    let mut on = deleting.on.contains(&level.stem);
-                    let shown = (!free.contains(&level.stem)).then_some(levels::SHOWN);
-                    let tip = Tip::new(&words, "The room is what no level that stays, and nothing of yours, needs");
-                    if button::check(ui, &format!("games-delete-{}", level.stem), &tip, &mut on, false, shown) {
-                        if on {
-                            deleting.on.insert(level.stem.clone())
-                        } else {
-                            deleting.on.remove(&level.stem)
+        let mut want = true;
+        let lead = format!("Remove converted levels of *{}*. Your game, levels and packages stay.", row.name);
+        crate::ui::kit::dialog::Dialog::new(DELETE).lead(&lead).show(ui, &mut want, |d| {
+            let (picked, count, low) = d.body(|| {
+                let w = d.width();
+                let there: Vec<_> = row.levels.iter().filter(|l| l.state.opens()).collect();
+                let free: BTreeSet<String> = there.iter().filter(|l| !cx.app.games_level_shown(game, &l.stem)).map(|l| l.stem.clone()).collect();
+                deleting.on.retain(|l| free.contains(l));
+                let mut every = !free.is_empty() && deleting.on == free;
+                if button::check(ui, "games-delete-all", &Tip::new("All of them", "Ticks every level, or none"), &mut every, false, None) {
+                    deleting.on = if every { free.clone() } else { BTreeSet::new() };
+                }
+                d.well("##games-delete-levels", there.len() as f32 * size::button(), || {
+                    let _tight = ui.push_style_var(StyleVar::ItemSpacing([0.0, 0.0]));
+                    for level in &there {
+                        let words = match cx.app.games_room(game, std::slice::from_ref(&level.stem)) {
+                            Room::Takes(bytes) => format!("{}, {}", level.title, size_line(bytes)),
+                            _ => level.title.clone(),
                         };
+                        let mut on = deleting.on.contains(&level.stem);
+                        let shown = (!free.contains(&level.stem)).then_some(levels::SHOWN);
+                        let tip = Tip::new(&words, "The room is what no level that stays, and nothing of yours, needs");
+                        if button::check(ui, &format!("games-delete-{}", level.stem), &tip, &mut on, false, shown) {
+                            if on {
+                                deleting.on.insert(level.stem.clone())
+                            } else {
+                                deleting.on.remove(&level.stem)
+                            };
+                        }
+                    }
+                });
+
+                let picked: Vec<String> = deleting.on.iter().cloned().collect();
+                let count = plural(picked.len(), "level", "levels");
+                let room = match cx.app.games_room(game, &picked) {
+                    _ if picked.is_empty() => "No level is ticked.".to_owned(),
+                    Room::Takes(bytes) => format!("{count}, {} in all.", size_line(bytes)),
+                    Room::Working => format!("{count}. Working out the room that gives back."),
+                    Room::Unknown => format!("{count}."),
+                };
+                // A line of its own, so that nothing moves as the room is known.
+                d.note(room);
+
+                let low = cx.app.games_low_room();
+                let gone = if matches!(row.state, State::Kept | State::Gone) { " Its disc is not here, and without it they can't be converted again." } else { "" };
+                match low {
+                    Some(free) => {
+                        let words = format!("There is only {} free on the disk, so the files go at once and this can't be undone.{gone}", size_line(free));
+                        feedback::explain(ui, feedback::Level::Warning, &words, w);
+                    }
+                    None => {
+                        let gone = gone.replace("without it", "once the files are gone");
+                        paragraph(ui, &format!("Undo has them back until ick needs the room.{gone}"), t::TEXT, w);
                     }
                 }
+                if let Some(why) = &deleting.why {
+
+                    feedback::explain(ui, feedback::Level::Error, why, w);
+                }
+
+                (picked, count, low)
             });
-            gap();
-            let picked: Vec<String> = deleting.on.iter().cloned().collect();
-            let count = plural(picked.len(), "level", "levels");
-            let room = match cx.app.games_room(game, &picked) {
-                _ if picked.is_empty() => "No level is ticked.".to_owned(),
-                Room::Takes(bytes) => format!("{count}, {} in all.", size_line(bytes)),
-                Room::Working => format!("{count}. Working out the room that gives back."),
-                Room::Unknown => format!("{count}."),
-            };
-            // A line of its own, so that nothing moves as the room is known.
-            paragraph(ui, &room, t::TEXT, w);
-            gap();
-            let low = cx.app.games_low_room();
-            let gone = if matches!(row.state, State::Kept | State::Gone) { " Its disc is not here, and without it they can't be converted again." } else { "" };
-            match low {
-                Some(free) => {
-                    let words = format!("There is only {} free on the disk, so the files go at once and this can't be undone.{gone}", size_line(free));
-                    feedback::explain(ui, feedback::Level::Warning, &words, w);
-                }
-                None => {
-                    let gone = gone.replace("without it", "once the files are gone");
-                    paragraph(ui, &format!("Undo has them back until ick needs the room.{gone}"), t::TEXT, w);
-                }
-            }
-            if let Some(why) = &deleting.why {
-                gap();
-                feedback::explain(ui, feedback::Level::Error, why, w);
-            }
-            gap();
             let off = picked.is_empty().then_some("Tick a level first");
-            answer = menu::dialog_foot(ui, "games-delete", &format!("Delete {count}"), low.is_some(), off);
-            if answer == Some(true) {
-                deleting.why = cx.app.games_delete(&deleting.id, &picked, low.is_some()).err();
-                answer = deleting.why.is_none().then_some(true);
+            match d.action("games-delete", &format!("Delete {count}"), low.is_some(), off) {
+                Some(true) => {
+                    deleting.why = cx.app.games_delete(&deleting.id, &picked, low.is_some()).err();
+                    deleting.why.is_none()
+                }
+                picked => picked.is_some(),
             }
-            if answer.is_some() {
-                ui.close_current_popup();
-            }
-        }
-        if answer.is_some() {
+        });
+        if !want {
             self.deleting = None;
         }
     }
@@ -622,47 +600,25 @@ impl Games {
     fn start(&mut self, cx: &mut Cx<'_, '_>) {
         let ui = cx.ui;
         let Some(starting) = &mut self.starting else { return };
-        let fresh = std::mem::take(&mut starting.ask);
-        if fresh {
-            ui.open_popup(START);
-        }
-        let mut answer = Some(false);
-        if let Some(_dialog) = crate::ui::kit::dialog::auto_dialog(ui, START, None) {
-            let w = crate::ui::kit::dialog::dialog_width(ui, size::FORM_W);
-            let gap = |by: f32| {
-                let [x, y] = ui.cursor_screen_pos();
-                end_at(ui, [x, y + by]);
-            };
-            let words = format!(
-                "Makes a level of your own that begins as {}, all of it, with its lighting. It opens in the World and saves go to it. {0} stays as it is.",
-                starting.from
-            );
-            paragraph(ui, &words, t::TEXT, w);
-            gap(space::WORD);
-            if fresh {
-                ui.set_keyboard_focus_here();
-            }
-            if TextField::new("games-start-name", Tip::new("Name", "What the new level is called, here and in the game"), "The new level's name", w)
-                .show(ui, &mut starting.name)
-            {
-                starting.why = None;
-            }
-            if let Some(why) = &starting.why {
-                gap(space::WORD);
-                feedback::explain(ui, feedback::Level::Error, why, w);
-            }
-            gap(space::WORD);
+        let mut want = true;
+        let lead = format!("Start a new level from *{}* with its lighting. The original stays as it is.", starting.from);
+        crate::ui::kit::dialog::Dialog::new(START).lead(&lead).show(ui, &mut want, |d| {
+            d.body(|| {
+                let tip = Tip::new("Name", "What the new level is called here and in the game");
+                if d.input("Name", "games-start-name", tip, "The new level's name", &mut starting.name, starting.why.as_deref()) {
+                    starting.why = None;
+                }
+            });
             let off = starting.name.trim().is_empty().then_some("Give it a name first");
-            answer = menu::dialog_foot(ui, "games-start", "Start it", false, off);
-            if answer == Some(true) {
-                starting.why = cx.app.games_start(&starting.id, &starting.stem, &starting.name).err();
-                answer = starting.why.is_none().then_some(true);
+            match d.action("games-start", "Start it", false, off) {
+                Some(true) => {
+                    starting.why = cx.app.games_start(&starting.id, &starting.stem, &starting.name).err();
+                    starting.why.is_none()
+                }
+                hit => hit.is_some(),
             }
-            if answer.is_some() {
-                ui.close_current_popup();
-            }
-        }
-        if answer.is_some() {
+        });
+        if !want {
             self.starting = None;
         }
     }
@@ -671,21 +627,12 @@ impl Games {
     fn question(&mut self, cx: &mut Cx<'_, '_>) {
         let ui = cx.ui;
         let Some(asked) = &mut self.asked else { return };
-        if std::mem::take(&mut asked.ask) {
-            ui.open_popup(TAKE_OFF);
-        }
-        let mut answer = Some(false);
-        if let Some(_dialog) = crate::ui::kit::dialog::auto_dialog(ui, TAKE_OFF, None) {
-            let words =
-                format!("Take {} off the list? Its disc, the levels that were converted from it and your packages stay. Add it again to have it back.", asked.name);
-            paragraph(ui, &words, t::TEXT, crate::ui::kit::dialog::dialog_width(ui, size::FORM_W));
-            let [x, y] = ui.cursor_screen_pos();
-            end_at(ui, [x, y + space::WORD]);
-            answer = menu::dialog_foot(ui, "games-take-off", "Take it off", false, None);
-            if answer.is_some() {
-                ui.close_current_popup();
-            }
-        }
+        let mut answer = None;
+        crate::ui::kit::dialog::Dialog::new(TAKE_OFF).show(ui, &mut true, |d| {
+            d.body(|| d.ask(&format!("Take {} off the list?", asked.name), "Its disc, converted levels and your packages stay. Add it again to have it back."));
+            answer = d.action("games-take-off", "Take it off", false, None);
+            answer.is_some()
+        });
         let Some(yes) = answer else { return };
         if let Some(asked) = self.asked.take()
             && yes

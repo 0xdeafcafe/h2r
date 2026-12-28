@@ -53,8 +53,8 @@ impl Next {
             fact(ui, "versions-last", "After", "The last commit, which this one comes after", &last);
             fact(ui, "versions-in", "Files", "How many files are in it", &staged(&status).to_string());
             below(ui);
-            let w = ui.content_region_avail()[0] - 2.0 * space::EDGE;
-            let x = ui.cursor_screen_pos()[0] + space::EDGE;
+            let w = ui.content_region_avail()[0] - 2.0 * space::edge();
+            let x = ui.cursor_screen_pos()[0] + space::edge();
             let y = ui.cursor_screen_pos()[1];
             ui.set_cursor_screen_pos([x, y]);
             let tip = Tip::new("Message", "What changed and why, kept with the commit").key(Bound::Panel(MESSAGE_KEY));
@@ -62,6 +62,7 @@ impl Next {
                 ui.set_keyboard_focus_here();
             }
             TextField::new("versions-message", tip, "What changed", w).show(ui, &mut self.message);
+            crate::ui::interact::cancelled_edit(ui);
             let entered = cx.focused && ui.io().want_text_input() && (ui.io().key_super() || ui.io().key_ctrl()) && ui.is_key_pressed_with_repeat(Key::Enter, false);
             below(ui);
             ui.set_cursor_screen_pos([x, ui.cursor_screen_pos()[1]]);

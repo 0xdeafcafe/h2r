@@ -2,7 +2,7 @@
 //! to take (docs/apps/studio/agent-api/studio-tools.md, "A copy of its own").
 //! A set holds the edits as `change` takes them, each with what it was made
 //! over, so that what the owner has changed since is found field by field
-//! (`api::tools::bring`). The Review panel shows one, and only its Accept
+//! (`api::tools::bring`). History shows one, and only its Accept
 //! makes the edits.
 //!
 //! A set is a file of this machine, `<data>/studio/change-sets/<id>.json`:

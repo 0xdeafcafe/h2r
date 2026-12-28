@@ -1,0 +1,2 @@
+# Its script only turns on debug symbols when asked.
+buildscript.run = false

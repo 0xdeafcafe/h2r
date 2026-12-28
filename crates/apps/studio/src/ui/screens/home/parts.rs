@@ -66,7 +66,7 @@ impl Pen {
                 at = [self.x, at[1] + tall + space::WORD];
             }
             ui.set_cursor_screen_pos(at);
-            if tight(ui, || button.dialog(ui).show(ui)) {
+            if tight(ui, || button.wide(ui).show(ui)) {
                 hit = Some(n);
             }
             at[0] += w + space::WORD;

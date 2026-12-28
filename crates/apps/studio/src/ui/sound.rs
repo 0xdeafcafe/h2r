@@ -1,106 +1,162 @@
-//! The sound editor, the document of a `snd!` tag
-//! (docs/apps/studio/studio-redesign.md, "The sound editor"): the tag
-//! page's **Wave** tab, drawing the sound of the tab's own address, read
-//! on a worker (`App::sound_read`; a spinner line and the shape of what
-//! comes while it reads), or with no map that holds it read from the
-//! source map that does ([`held`]). The sound's facts, a table of its
-//! permutations with the levels `sound.measure` gives each ([`permutations`]),
-//! the picked one's waveform, **Play** and
-//! **Stop**, and a click on the waveform to play from there.
-//! Decoding and playing are the app's ([`crate::app::audition`]); the
-//! agent API's `sound.read` and `sound.play` use the same calls.
-//!
-//! A sound with a voiced take has **Wave** and **Lips** at its top: Lips is
-//! the words and the mouth that says them, a screen of its own
-//! (`super::screens::lips`, docs/apps/studio/lips.md).
-//!
-//! Under all that, for speech alone ([`is_dialogue`]), **Make a new line**
-//! starts one beside this sound, on the Voice screen
-//! (`super::screens::voice`).
-//!
-//! Up front, the header's facts: class, flags by name, and the playback
-//! row's gain, gain spread, pitch bounds and distances. A drag on the
-//! waveform selects a part; **Loop** repeats the selection (or the whole
-//! permutation) until **Stop** (`App::sound_play_region`, `sound.play`'s
-//! `loop`). **Edit on tracks** opens the permutation on the Sound screen
-//! (`super::screens::sound`). **Replace…** puts a WAV or FLAC file in its place
-//! as a package patch (`App::sound_replace`, `sound.replace`), **Play
-//! replacement** hears it here, and **Preview in game** plays the sound on
-//! the paired game (`Action::PreviewInGame`, `game.preview` with
-//! `what: "sound"`), which hears a replacement once its package is built.
-//!
-//! The browser's Tag screen draws the same page (`super::screens::tag`), of a
-//! sound the open map holds.
-//!
-//! The window is one scrolling body. The waveform has a height of its own;
-//! it never takes the leftover height.
-use crate::ui::kit::words;
+//! The Sound document's disc reader. The worker resolves the sound gestalt,
+//! decodes its chunks and measures its takes. The panes share one answer,
+//! including when the sound comes from a different map.
+
 use std::sync::Arc;
-
-use dear_imgui_rs::{MouseButton, Ui};
+use dear_imgui_rs::Ui;
 use map::TagId;
-
+use tags::repo::TagKey;
+use crate::app::audition::{Clip, SoundInfo, SoundRead, SoundRow};
 #[cfg(feature = "native")]
-use crate::app::audition::HeldRead;
-use crate::app::audition::{Clip, SoundError, SoundInfo, SoundRead, SoundRow};
 use crate::app::mixes::MixAction;
 #[cfg(feature = "native")]
+use crate::ui::kit::waveform::Band;
 use crate::app::tag_doc::Access;
 use crate::app::{Action, App};
 #[cfg(feature = "native")]
-use crate::app::Doc;
-use crate::ui::kit::{bar::action_group, row::Table, tips::{self, Bound, Tip}, touch, waveform::{self, Band}};
+use crate::app::{Doc, audition::HeldRead};
+use crate::ui::kit::tips;
 #[cfg(feature = "native")]
-use tags::repo::TagKey;
-use crate::theme::{self, icon};
+use crate::ui::kit::words;
 
-/// The map shown and the tag.
-type Key = (Option<String>, TagId);
-
-/// The waveform's height, pixels.
-const WAVE_HEIGHT: f32 = 96.0;
-
-/// The window's own state: the permutation picked, and what was decoded for
-/// it, so a frame does not decode again (and a refusal is not asked for
-/// again each frame).
-#[derive(Default)]
-pub struct SoundUi {
-    info: Option<(Key, Result<SoundInfo, SoundError>)>,
-    /// Each permutation's levels, measured once per sound.
-    rows: Option<(Key, Result<Vec<SoundRow>, SoundError>)>,
-    /// Pitch range and permutation picked.
-    pick: (usize, usize),
-    clip: Option<((Key, (usize, usize)), Result<Arc<Clip>, SoundError>)>,
-    peaks: Option<((Key, (usize, usize), usize), Vec<[i16; 2]>)>,
-    problem: Option<String>,
-    /// The part of the permutation selected on the waveform, ms, and the
-    /// press a drag started from (ms, pointer x).
-    selection: Option<(u64, u64)>,
-    anchor: Option<(u64, f32)>,
-    /// **Loop**: play repeats the selection, or the whole permutation.
-    looping: bool,
-    /// What the last replace wrote.
-    note: Option<String>,
-    /// A held sound's waveforms (the tag, the width they were made for,
-    /// one per permutation), and the permutation it plays.
-    held_peaks: Option<(String, usize, Vec<Vec<[i16; 2]>>)>,
-    held_playing: Option<(String, usize)>,
+pub(crate) fn group(group: map::FourCC) -> bool {
+    matches!(&group.0, b"snd!" | b"lsnd" | b"udlg")
 }
 
-impl SoundUi {
-    /// Waveform selections, unfinished pointer gestures and replacement
-    /// receipts all belong to the previous take.
-    fn select_take(&mut self, pick: (usize, usize)) {
-        self.pick = pick;
-        self.clip = None;
-        self.problem = None;
-        self.note = None;
-        self.selection = None;
-        self.anchor = None;
+pub(in crate::ui) type Take = (usize, usize);
+
+pub(in crate::ui) struct Bank {
+    pub info: SoundInfo,
+    pub rows: Vec<SoundRow>,
+    pub clips: Vec<Result<Arc<Clip>, String>>,
+    pub thumbnails: Vec<Vec<[i16; 2]>>,
+    /// The map that supplied a read-only audition, if different.
+    pub held: Option<String>,
+}
+
+impl Bank {
+    fn new(info: SoundInfo, rows: Vec<SoundRow>, clips: Vec<Result<Arc<Clip>, String>>, held: Option<String>) -> Self {
+        let thumbnails = clips.iter().map(|c| c.as_ref().map(|c| c.peaks(192)).unwrap_or_default()).collect();
+        Self { info, rows, clips, thumbnails, held }
+    }
+
+    pub fn first(&self) -> Option<Take> {
+        let n = self.clips.iter().position(|c| c.as_ref().is_ok_and(|c| c.rate > 0 && c.channels > 0 && c.frames() > 0)).unwrap_or(0);
+        self.rows.get(n).map(|r| (r.range, r.permutation))
+    }
+
+    pub fn at(&self, pick: Take) -> Option<usize> {
+        self.rows.iter().position(|r| (r.range, r.permutation) == pick)
+    }
+
+    pub fn clip(&self, pick: Take) -> Result<&Clip, &str> {
+        let n = self.at(pick).ok_or("This sound has no takes")?;
+        let clip = self.clips[n].as_deref().map_err(String::as_str)?;
+        if clip.rate == 0 || clip.channels == 0 || clip.frames() == 0 { return Err("This take has no playable samples"); }
+        Ok(clip)
     }
 }
 
+/// A temporary read never becomes a cached error.
+pub(in crate::ui) enum Read {
+    Loading(String),
+    Failed(String),
+    Ready(Arc<Bank>),
+}
+
+pub(in crate::ui) fn read(app: &mut App, id: TagId) -> Read {
+    match app.sound_read_all(id) {
+        SoundRead::Reading { map, .. } => return Read::Loading(format!("Reading the sound from {map}")),
+        SoundRead::Failed(e) => {
+            // The browser may have the header but no decoder for the first
+            // take. Keep its settings and the other takes available.
+            #[cfg(feature = "native")]
+            return Read::Failed(e.to_string());
+            #[cfg(not(feature = "native"))]
+            if app.sound_info(id).is_err() {
+                return Read::Failed(e.to_string());
+            }
+        }
+        SoundRead::Ready { .. } => {}
+    }
+    let info = match app.sound_info(id) {
+        Ok(info) => info,
+        Err(e) => return Read::Failed(e.to_string()),
+    };
+    let rows = match app.sound_rows(id) {
+        Ok(rows) => rows,
+        Err(e) => return Read::Failed(e.to_string()),
+    };
+    let mut clips = Vec::with_capacity(rows.len());
+    for r in &rows {
+        let clip = match &r.levels {
+            Ok(_) => app.sound_clip(id, r.range, r.permutation).map_err(|e| e.to_string()),
+            Err(why) => Err(why.clone()),
+        };
+        if clip.as_ref().is_err_and(|e| crate::app::art_reads::is_reading(e)) {
+            return Read::Loading("Reading the takes".into());
+        }
+        clips.push(clip);
+    }
+    Read::Ready(Arc::new(Bank::new(info, rows, clips, None)))
+}
+
+#[cfg(feature = "native")]
+pub(in crate::ui) fn held(app: &mut App, key: &TagKey) -> Read {
+    let sound = match app.sound_held(key) {
+        HeldRead::Reading { .. } => return Read::Loading("Looking for the sound in the other maps".into()),
+        HeldRead::Failed(e) => return Read::Failed(e.to_string()),
+        HeldRead::Ready { sound, .. } => sound,
+    };
+    let rows = sound.takes.iter().map(|t| SoundRow {
+        range: t.range,
+        permutation: t.permutation,
+        encoded_bytes: sound.info.ranges[t.range][t.permutation].encoded_bytes,
+        levels: t.clip.as_ref().map(|c| audio::meter::measure(&c.pcm, c.channels, c.rate)).map_err(Clone::clone),
+        mouth_ticks: None,
+    }).collect();
+    let clips = sound.takes.into_iter().map(|t| t.clip).collect();
+    Read::Ready(Arc::new(Bank::new(sound.info, rows, clips, Some(sound.map))))
+}
+
+#[cfg(not(feature = "native"))]
+pub(in crate::ui) fn held(_: &mut App, _: &TagKey) -> Read {
+    Read::Failed("Open a level that contains this sound to hear its takes in the browser".into())
+}
+
+pub struct SoundUi {
+    pub(in crate::ui) pick: Take,
+    pub(in crate::ui) problem: Option<String>,
+    pub(in crate::ui) note: Option<String>,
+    pub(in crate::ui) span: crate::ui::kit::timeline::Span,
+    pub(in crate::ui) looping: bool,
+    pub(in crate::ui) playing_from: Option<f32>,
+}
+
+impl Default for SoundUi {
+    fn default() -> Self {
+        Self {
+            pick: (0, 0), problem: None, note: None, looping: false, playing_from: None,
+            span: crate::ui::kit::timeline::Span::sweeping(),
+        }
+    }
+}
+
+impl SoundUi {
+    pub(in crate::ui) fn select_take(&mut self, pick: Take) {
+        self.pick = pick;
+        self.problem = None;
+        self.note = None;
+        self.span = crate::ui::kit::timeline::Span::sweeping();
+        self.playing_from = None;
+    }
+}
+
+#[cfg(feature = "native")]
+const WAVE_HEIGHT: f32 = 96.0;
+
 /// `m:ss.t` of `ms`.
+#[cfg(feature = "native")]
 fn clock(ms: u64) -> String {
     format!("{}:{:02}.{}", ms / 60_000, ms / 1000 % 60, ms / 100 % 10)
 }
@@ -215,159 +271,21 @@ pub fn is_dialogue(info: &SoundInfo, rows: &[SoundRow]) -> bool {
 /// tag the Tag data tab and its player read. `None` when no map is open, or
 /// the shown one does not hold it (the Wave tab then reads it from the
 /// source map that does, [`held`]).
-#[cfg(feature = "native")]
 pub fn shown_id(app: &App, key: &TagKey) -> Option<TagId> {
     let doc = app.shown_tags();
-    let id = crate::app::tag_api::find_tag(doc, &::workspace::edits::key_text(key))?;
+    let id = crate::app::tag_api::find_key(doc, key)?;
     doc.tag(id).filter(|t| !matches!(t.access, Access::None(_))).map(|t| t.id)
-}
-
-/// The Wave tab of sound `key`: the tag of the tab's own address, never
-/// the selection or the front tab (a New line's map reads, another tab,
-/// or a browse must not take it away). Something is always drawn: the
-/// sound, its read in progress, or why it can't be read.
-#[cfg(feature = "native")]
-pub fn window(ui: &Ui, app: &mut App, st: &mut SoundUi, key: &TagKey) {
-    let shown = shown_id(app, key);
-    // The tab's content stands on the tag document's edge, as the head's
-    // does; its own children draw with the usual padding (a token pushed
-    // outside the window is closed outside it).
-    let edge = crate::ui::tags::grid::EDGE;
-    let pad = ui.push_style_var(dear_imgui_rs::StyleVar::WindowPadding([edge, edge]));
-    super::frame::pane(ui.window("Sound###sound"), dear_imgui_rs::WindowFlags::empty())
-        .build(|| {
-            let _usual = ui.push_style_var(dear_imgui_rs::StyleVar::WindowPadding(crate::ui::kit::tokens::density::space().window_padding));
-            let Some(id) = shown else {
-                held(ui, app, st, key);
-                return;
-            };
-            page(ui, app, st, id);
-            // A new line beside this one is the Voice screen's
-            // (docs/apps/studio/design/voice.md). Only speech asks for it: a
-            // dialogue class or a voiced take.
-            let speech = match (&st.info, &st.rows) {
-                (Some((_, Ok(info))), Some((_, Ok(rows)))) => is_dialogue(info, rows),
-                (Some((_, Ok(info))), _) => is_dialogue(info, &[]),
-                _ => false,
-            };
-            if speech {
-                new_line(ui, app, &key.path);
-            }
-        });
-    drop(pad);
-}
-
-/// The page of sound `id` of the shown map, in the window it is drawn in.
-pub(in crate::ui) fn page(ui: &Ui, app: &mut App, st: &mut SoundUi, id: TagId) {
-    body(ui, app, st, id, (app.shown_map_name().map(str::to_owned), id));
 }
 
 /// The way to the Voice screen, with a line started beside sound `tag`.
 #[cfg(feature = "native")]
-fn new_line(ui: &Ui, app: &mut App, tag: &str) {
+pub(in crate::ui) fn new_line(ui: &Ui, app: &mut App, tag: &str) {
     crate::ui::kit::words::section_gap(ui);
     let off = crate::app::links::voice_of(tag).is_none().then_some("No voice here says this sound: make one on the Voice screen, with this sound's folder");
     if tips::told(ui, crate::ui::kit::button::action_off(ui, "Make a new line", "sound-new-line", off), "Goes to the Voice screen to make speech in this character's voice")
         && let Err(why) = app.new_line_beside(tag)
     {
         app.error(why.readable());
-    }
-}
-
-/// While a read runs: the shape of what comes (a permutation row and an
-/// empty waveform band) under a spinner line naming the map being read.
-fn reading(ui: &Ui, map: &str, ms: u64) {
-    super::states::loading_step(ui, &format!("Reading the sound from {map} ({:.1} s)", ms as f64 / 1000.0));
-    crate::ui::kit::words::section_gap(ui);
-    words::muted(ui, "[0.0]  …");
-    crate::ui::kit::words::section_gap(ui);
-    let width = ui.content_region_avail()[0].max(64.0);
-    Band::Editor.show(ui, &[], [width, WAVE_HEIGHT]);
-}
-
-/// A sound no shown map holds (no map is open, or the open one does not
-/// use it), read from the source map that does: its format, then each
-/// permutation's length, waveform and **Play** / **Stop**. Read only: its
-/// edits (Replace, the mouth curve, New line) need the map that holds it
-/// open, and the line under the format says so.
-#[cfg(feature = "native")]
-fn held(ui: &Ui, app: &mut App, st: &mut SoundUi, key: &TagKey) {
-    let sound = match app.sound_held(key) {
-        HeldRead::Reading { ms } => {
-            reading(ui, "the source's maps", ms);
-            return;
-        }
-        HeldRead::Failed(e) => {
-            super::states::failed(ui, "The sound could not be read", e.to_string());
-            if tips::told(ui, crate::ui::kit::button::action(ui, "Try again", "sound-held-again"), "Reads the sound again") {
-                app.sound_held_again(key);
-            }
-            return;
-        }
-        HeldRead::Ready { sound, .. } => sound,
-    };
-    facts(ui, &sound.info, None);
-    crate::ui::kit::words::section_gap(ui);
-    crate::ui::kit::words::note(ui, &format!("Read from {}, read only: open that map to edit this sound", sound.map), None);
-    crate::ui::kit::words::section_gap(ui);
-    if sound.takes.is_empty() {
-        words::muted(ui, "This sound has no permutations");
-        return;
-    }
-    let state = app.sound_state();
-    let width = ui.content_region_avail()[0].max(64.0);
-    let bins = width as usize;
-    let text = ::workspace::edits::key_text(key);
-    if st.held_peaks.as_ref().is_none_or(|(k, b, _)| *k != text || *b != bins) {
-        let peaks = sound
-            .takes
-            .iter()
-            .map(|t| t.clip.as_ref().map(|c| c.peaks(bins)).unwrap_or_default())
-            .collect();
-        st.held_peaks = Some((text.clone(), bins, peaks));
-    }
-    for (i, take) in sound.takes.iter().enumerate() {
-        let _id = ui.push_id(i as i32);
-        let head = format!("[{}.{}]", take.range, take.permutation);
-        match &take.clip {
-            Ok(clip) => {
-                let playing = state.playing && st.held_playing == Some((text.clone(), i));
-                let (glyph, tip) = if playing { (icon::STOP, "Stop") } else { (icon::PLAY, "Play this permutation") };
-                action_group(ui, |row| {
-                    let side = crate::ui::kit::tokens::density::control_h();
-                    if row.item(side, |ui| crate::ui::kit::button::icon_button_sized(ui, glyph, "held-play", tip, playing, side)) {
-                        if playing {
-                            app.sound_stop();
-                            st.held_playing = None;
-                        } else {
-                            match app.sound_play_clip(clip) {
-                                Ok(_) => st.held_playing = Some((text.clone(), i)),
-                                Err(e) => st.problem = Some(e.to_string()),
-                            }
-                        }
-                    }
-                    let info = format!(
-                        "{head}  {}   {} Hz, {} channel{}",
-                        clock(clip.duration_ms()),
-                        clip.rate,
-                        clip.channels,
-                        if clip.channels == 1 { "" } else { "s" }
-                    );
-                    row.item(ui.calc_text_size(&info)[0], |ui| {
-                        ui.align_text_to_frame_padding();
-                        words::muted(ui, info);
-                    });
-                });
-                let peaks = st.held_peaks.as_ref().and_then(|(_, _, p)| p.get(i)).map_or(&[][..], Vec::as_slice);
-                Band::Editor.show(ui, peaks, [width, WAVE_HEIGHT]);
-            }
-            Err(why) => {
-                words::warning(ui, format!("{} {head}  {why}", icon::ALERT));
-            }
-        }
-    }
-    if let Some(p) = &st.problem {
-        super::states::failed(ui, "The sound did not play", p);
     }
 }
 
@@ -412,87 +330,31 @@ pub(super) fn source(ui: &Ui, app: &mut App, doc: Doc) {
 }
 
 
-/// A fact: its label, its value, and what a hover on it says (the value
-/// whole when it is cut, or its tooltip).
-type Fact<'a> = (&'a str, String, Option<String>);
-
-/// The sound's facts as a grid of label and value cells, as many columns
-/// as fit: its format, class and flags (named, the hex value on hover),
-/// the playback row's gain, pitch and distance, and with `take` (one
-/// permutation) its length and levels.
-fn facts(ui: &Ui, info: &SoundInfo, take: Option<&SoundRow>) {
-    let mut cells: Vec<Fact> = vec![
-        ("Rate", info.sample_rate.map_or_else(|| "unknown".to_owned(), |r| format!("{r} Hz")), None),
-        ("Channels", info.encoding.to_string(), None),
-        ("Compression", compression_words(&info.compression), None),
-        ("Class", ::workspace::import::class_name(info.class).unwrap_or("unnamed class").to_owned(), Some(format!("Class {}", info.class))),
-        ("Flags", flag_words(info.flags), Some(format!("{:#06x}", info.flags))),
-    ];
-    if let Some(p) = info.playback {
-        cells.push(("Gain", format!("{:+.1} dB \u{b1} {:.1}", p.gain_db, p.gain_range_db), None));
-        cells.push(("Pitch", format!("{:+} to {:+} cents", p.pitch_cents[0], p.pitch_cents[1]), None));
-        cells.push(("Distance", format!("{:.1} to {:.1}", p.distance[0], p.distance[1]), None));
-    }
-    if let Some(row) = take {
-        let c = row_cells(row, false);
-        match &row.levels {
-            Ok(_) => {
-                cells.push(("Length", c.length, None));
-                cells.push(("Loudness", format!("{} LUFS", c.loudness), None));
-                let clipped = if c.clipped.is_some() { ", clipped" } else { "" };
-                cells.push(("Peak", format!("{} dBFS{clipped}", c.peak), c.clipped.or(c.peak_tip)));
-            }
-            Err(why) => cells.push(("Levels", why.clone(), None)),
-        }
-        if let Some(t) = c.mouth {
-            cells.push(("Mouth", t, None));
-        }
-    }
-    crate::ui::kit::row::facts::grid(ui, &cells);
-}
-
-/// Play the picked permutation from `from` ms, looping the selection (or
-/// the whole) when **Loop** is on.
-fn play_from(app: &mut App, st: &mut SoundUi, id: TagId, from: u64, duration: u64) {
-    let (range, permutation) = st.pick;
-    let played = if st.looping {
-        let region = st.selection.unwrap_or((0, duration));
-        let from = if (region.0..region.1).contains(&from) { from } else { region.0 };
-        app.sound_play_region(id, range, permutation, from, Some(region))
-    } else {
-        app.sound_play(id, range, permutation, from)
-    };
-    match played {
-        Ok(_) => st.problem = None,
-        Err(e) => st.problem = Some(e.to_string()),
-    }
-}
-
 /// What plays sound `id` in the running game, or why it cannot.
 #[cfg(feature = "native")]
-fn in_game(app: &App, id: TagId) -> Result<Action, String> {
+pub(in crate::ui) fn in_game(app: &App, id: TagId) -> Result<Action, String> {
     super::preview_switch::in_game(app, Some(Doc::Tag(id)))
 }
 
 #[cfg(not(feature = "native"))]
-fn in_game(_: &App, _: TagId) -> Result<Action, String> {
+pub(in crate::ui) fn in_game(_: &App, _: TagId) -> Result<Action, String> {
     Err("Not in the browser: the page runs no game beside the sound".to_owned())
 }
 
 /// The key that does it.
 #[cfg(feature = "native")]
-fn in_game_key(app: &App, id: TagId) -> tips::Bound {
+pub(in crate::ui) fn in_game_key(app: &App, id: TagId) -> tips::Bound {
     super::preview_switch::key(app, Doc::Tag(id))
 }
 
 #[cfg(not(feature = "native"))]
-fn in_game_key(_: &App, _: TagId) -> tips::Bound {
+pub(in crate::ui) fn in_game_key(_: &App, _: TagId) -> tips::Bound {
     tips::Bound::None
 }
 
 /// Asks for the file that takes the picked permutation's place.
 #[cfg(feature = "native")]
-fn pick_replacement(app: &mut App, st: &mut SoundUi, id: TagId) {
+pub(in crate::ui) fn pick_replacement(app: &mut App, st: &mut SoundUi, id: TagId) {
     let dialog = crate::ui::file_dialog::FileDialog::new().set_title("Replace this permutation with a WAV or FLAC file").add_filter("Audio", &["wav", "flac"]);
     let Some(path) = dialog.pick_file() else { return };
     let (range, permutation) = st.pick;
@@ -508,315 +370,9 @@ fn pick_replacement(app: &mut App, st: &mut SoundUi, id: TagId) {
 
 /// The page's picker hands it over later, and what came of it is in the log.
 #[cfg(not(feature = "native"))]
-fn pick_replacement(app: &mut App, st: &mut SoundUi, id: TagId) {
+pub(in crate::ui) fn pick_replacement(app: &mut App, st: &mut SoundUi, id: TagId) {
     let (range, permutation) = st.pick;
     app.pick_level_sound(id, crate::app::level_sound::SoundFor::Take { range, permutation });
-}
-
-/// **Edit on tracks**, **Replace…**, **Play replacement** and **Preview in
-/// game**.
-fn replace_row(ui: &Ui, app: &mut App, st: &mut SoundUi, id: TagId) {
-    let (range, permutation) = st.pick;
-    let ready = in_game(app, id);
-    let preview_key = in_game_key(app, id);
-    let replacement = app.sound_replacement(id, range, permutation);
-    let (tracks, replace, listen, preview) = crate::ui::kit::bar::action_group(ui, |row| {
-        let tracks = tips::told(row.ui(), row.action_off("Edit on tracks", "sound-tracks", None), "Opens the sound on tracks, to cut it and lay other sounds over it");
-        let replace = tips::told(row.ui(), row.action_off("Replace…", "sound-replace", None), "Picks a sound file of yours to play in place of this one");
-        let listen = replacement.is_some() && tips::told(row.ui(), row.action_off("Play replacement", "sound-replacement", None), "Plays the file that takes this sound's place");
-        let preview = tips::told_key(row.ui(), row.action_off("Preview in game", "sound-in-game", ready.as_ref().err().map(String::as_str)), "Plays the sound with your edits in the running game", preview_key);
-        (tracks, replace, listen, preview)
-    });
-    if tracks {
-        app.dispatch(Action::Mix(MixAction::Sound { tag: id, range, permutation }));
-    }
-    if replace {
-        pick_replacement(app, st, id);
-    }
-    if listen && let Some(w) = replacement {
-        let clip = Clip { rate: w.rate, channels: w.channels, pcm: w.pcm.clone().into() };
-        if let Err(e) = app.sound_play_clip(&clip) {
-            st.problem = Some(e.to_string());
-        }
-    }
-    if preview && let Ok(action) = ready {
-        app.dispatch(action);
-    }
-    if let Some(n) = &st.note {
-        crate::ui::kit::words::note(ui, n, Some(theme::OK));
-    }
-}
-
-/// The **Permutations** table's width at most: its numbers stay near
-/// their index on a wide page.
-const TAKES_MAX_W: f32 = 640.0;
-/// The rows the table shows before it scrolls: a long bank of takes must
-/// leave room to inspect the waveform and keys.
-const VISIBLE_TAKES: usize = 6;
-
-/// The **Permutations** table: a row a permutation, with its index,
-/// length, loudness, peak and a Clipped mark ([`row_cells`]), the gain
-/// column when a permutation has a gain of its own and the mouth column
-/// when one is voiced. A click on a row picks it: the permutation it
-/// returns.
-fn permutations(ui: &Ui, info: &SoundInfo, rows: &[SoundRow], pick: (usize, usize)) -> Option<(usize, usize)> {
-    use dear_imgui_rs::TableColumnWidth;
-    let gain = |row: &SoundRow| {
-        info.ranges.get(row.range).and_then(|r| r.get(row.permutation)).map_or(0, |p| p.gain_db)
-    };
-    let gains = rows.iter().any(|r| gain(r) != 0);
-    let voiced = rows.iter().any(|r| r.mouth_ticks.is_some());
-    let ranges = rows.iter().any(|r| r.range > 0);
-    let mut heads = vec![("Index", 0.6), ("Length", 1.0), ("Loudness (LUFS)", 1.4), ("Peak (dBFS)", 1.2), ("Clipped", 1.0)];
-    if gains {
-        heads.push(("Gain (dB)", 1.0));
-    }
-    if voiced {
-        heads.push(("Mouth", 1.0));
-    }
-    let numbers: Vec<usize> = heads
-        .iter()
-        .enumerate()
-        .filter(|(_, (h, _))| !matches!(*h, "Index" | "Clipped" | "Mouth"))
-        .map(|(i, _)| i)
-        .collect();
-    let row_h = crate::ui::kit::tokens::density::row_h();
-    let width = ui.content_region_avail()[0].min(TAKES_MAX_W);
-    let height = if rows.len() > VISIBLE_TAKES {
-        (VISIBLE_TAKES + 1) as f32 * row_h
-    } else {
-        0.0
-    };
-    let mut picked = None;
-    let table = Table::data(ui, "##sound-takes", heads.len(), [width, height])?;
-    table.freeze_head();
-    for (head, weight) in &heads {
-        table.column(*head, Some(TableColumnWidth::Stretch(*weight)));
-    }
-    table.head(&numbers);
-    for row in rows {
-        let at = (row.range, row.permutation);
-        let c = row_cells(row, ranges);
-        table.row(row_h);
-        table.next_cell();
-        let label = format!("{}##sound-perm-{}-{}", c.index, row.range, row.permutation);
-        let tip = Tip::new(&c.index, "Shows this take's waveform and playback controls");
-        if table.pick(&label, &tip, pick == at, row_h) {
-            picked = Some(at);
-        }
-        let cell = |text: &str, tip: Option<&str>| {
-            table.next_cell();
-            ui.align_text_to_frame_padding();
-            crate::ui::kit::row::cell_right(ui, text);
-            if let Some(t) = tip {
-                tips::says(ui, t);
-            }
-        };
-        cell(&c.length, None);
-        match &row.levels {
-            Ok(_) => cell(&c.loudness, None),
-            // Why it has no levels, cut to the cell (whole on hover).
-            Err(why) => {
-                table.next_cell();
-                ui.align_text_to_frame_padding();
-                let shown = crate::ui::kit::overlay::fit_text(ui, why, ui.content_region_avail()[0]);
-                words::warning(ui, &shown);
-                tips::says(ui, why);
-            }
-        }
-        cell(&c.peak, c.peak_tip.as_deref());
-        table.next_cell();
-        ui.align_text_to_frame_padding();
-        if let Some(tip) = &c.clipped {
-            words::warning(ui, format!("{} Clipped", icon::ALERT));
-            tips::says(ui, tip);
-        }
-        if gains {
-            let g = gain(row);
-            cell(&if g != 0 { format!("{g:+}") } else { String::new() }, None);
-        }
-        if voiced {
-            table.next_cell();
-            ui.align_text_to_frame_padding();
-            words::muted(ui, c.mouth.as_deref().unwrap_or(""));
-        }
-    }
-    picked
-}
-
-/// The switch to the mouth, for a sound with a voiced take; 2 is its key.
-fn sides(ui: &Ui, app: &mut App, st: &SoundUi, id: TagId) {
-    use super::screens::{lips, tag};
-    let Some((_, Ok(rows))) = &st.rows else { return };
-    let voiced = |r: &&SoundRow| r.mouth_ticks.is_some_and(|t| t > 0);
-    let Some(first) = rows.iter().find(voiced) else { return };
-    let typed = ui.is_any_item_active() || ui.io().want_text_input() || ui.io().key_super() || ui.io().key_ctrl() || ui.io().key_alt();
-    let pressed = !typed && lips::wave_has_keys(app) && ui.is_key_pressed_with_repeat(dear_imgui_rs::Key::Key2, false);
-    if lips::switch(ui, 0).is_some() || pressed {
-        // The take picked here, if it has a mouth.
-        let picked = rows.iter().filter(voiced).any(|r| (r.range, r.permutation) == st.pick);
-        app.lips_follow(id);
-        app.lips.show(if picked { st.pick } else { (first.range, first.permutation) });
-        tag::show(app, "mouth");
-    }
-    crate::ui::kit::words::section_gap(ui);
-}
-
-fn body(ui: &Ui, app: &mut App, st: &mut SoundUi, id: TagId, key: Key) {
-    // The read runs on a worker (`App::sound_read_all`): until it lands the
-    // tab draws its shape and what it reads, never an empty page.
-    match app.sound_read_all(id) {
-        SoundRead::Reading { map, ms } => {
-            reading(ui, &map, ms);
-            return;
-        }
-        SoundRead::Failed(e) => {
-            super::states::failed(ui, "The sound could not be read", e.to_string());
-            if tips::told(ui, crate::ui::kit::button::action(ui, "Try again", "sound-read-again"), "Reads the sound from the map again") {
-                app.sound_read_again(id);
-                st.info = None;
-            }
-            return;
-        }
-        SoundRead::Ready { .. } => {}
-    }
-    if st.info.as_ref().map(|i| &i.0) != Some(&key) {
-        st.info = Some((key.clone(), app.sound_info(id)));
-        st.rows = Some((key.clone(), app.sound_rows(id)));
-        st.select_take((0, 0));
-    }
-    let info = match st.info.as_ref().map(|i| &i.1) {
-        Some(Ok(info)) => info.clone(),
-        Some(Err(e)) => {
-            super::states::failed(ui, "The sound could not be read", e.to_string());
-            if tips::told(ui, crate::ui::kit::button::action(ui, "Try again", "sound-info"), "Reads the sound from the map again") {
-                app.sound_read_again(id);
-                st.info = None;
-            }
-            return;
-        }
-        None => {
-            super::states::loading_step(ui, "Reading the sound");
-            return;
-        }
-    };
-    sides(ui, app, st, id);
-    // The facts, with one permutation's length and levels among them;
-    // several are a table of their own.
-    let rows = match &st.rows {
-        Some((_, Ok(rows))) => rows.as_slice(),
-        _ => &[],
-    };
-    facts(ui, &info, (rows.len() == 1).then(|| &rows[0]));
-    if rows.len() > 1 {
-        crate::ui::kit::words::section(ui, format!("Permutations  {}", rows.len()));
-        let _tag = ui.push_id(id.0 as usize);
-        if let Some(pick) = permutations(ui, &info, rows, st.pick)
-            && pick != st.pick
-        {
-            st.select_take(pick);
-        }
-    }
-    crate::ui::kit::words::section_gap(ui);
-    let (range, permutation) = st.pick;
-    let ck = (key.clone(), st.pick);
-    if st.clip.as_ref().map(|c| &c.0) != Some(&ck) {
-        st.clip = Some((ck, app.sound_clip(id, range, permutation)));
-    }
-    let clip = match st.clip.as_ref().map(|c| &c.1) {
-        Some(Ok(clip)) => Some(clip.clone()),
-        Some(Err(e)) => {
-            words::warning(ui, format!("{} {e}", icon::ALERT));
-            if tips::told(ui, crate::ui::kit::button::action(ui, "Try again", "sound-clip"), "Reads the sound from the map again") {
-                st.clip = None;
-            }
-            None
-        }
-        None => {
-            super::states::loading_step(ui, "Decoding the permutation");
-            return;
-        }
-    };
-    let state = app.sound_state();
-    let here = state.tag == Some(id) && (state.range, state.permutation) == st.pick;
-    let heard = state.playing && here;
-    let width = ui.content_region_avail()[0].max(64.0);
-    if let Some(clip) = &clip {
-        let duration = clip.duration_ms();
-
-        // The waveform: one column per pixel, the playhead over it, a click
-        // plays from there.
-        let bins = width as usize;
-        let pk = (key, st.pick, bins);
-        if st.peaks.as_ref().map(|p| &p.0) != Some(&pk) {
-            st.peaks = Some((pk, clip.peaks(bins)));
-        }
-        let origin = ui.cursor_screen_pos();
-        let tip = Tip::new("Sound wave", "Click to play from there, or drag over a part to pick it")
-            .key(Bound::Focused("Return"));
-        let wave = touch::touch(ui, "##sound-wave", [width, WAVE_HEIGHT], &tip);
-        let peaks = st.peaks.as_ref().map_or(&[][..], |(_, peaks)| peaks.as_slice());
-        Band::Editor.paint(ui, peaks, origin, [width, WAVE_HEIGHT], 1.0);
-        // A press plays from there; a drag selects a part.
-        let mx = ui.io().mouse_pos()[0];
-        let ms_at = |x: f32| (((x - origin[0]) / width).clamp(0.0, 1.0) as f64 * duration as f64) as u64;
-        if wave.held && ui.is_mouse_down(MouseButton::Left) {
-            let (start, sx) = *st.anchor.get_or_insert((ms_at(mx), mx));
-            if (mx - sx).abs() > 3.0 {
-                let now = ms_at(mx);
-                st.selection = Some((start.min(now), start.max(now)));
-            }
-        } else if let Some((start, sx)) = st.anchor.take()
-            && (mx - sx).abs() <= 3.0
-        {
-            play_from(app, st, id, start, duration);
-        } else if wave.clicked && wave.focused && !ui.is_mouse_released(MouseButton::Left) {
-            let start = st.selection.map_or(0, |(start, _)| start);
-            play_from(app, st, id, start, duration);
-        }
-        waveform::playback(
-            ui,
-            origin,
-            [width, WAVE_HEIGHT],
-            duration,
-            st.selection,
-            here.then_some(state.position_ms),
-        );
-        wave.ring(ui, &theme::paint(), false);
-        if heard {
-            if tips::told(ui, crate::ui::kit::button::action(ui, "Stop", "sound-stop"), "Stops the sound") {
-                app.sound_stop();
-            }
-        } else if tips::told(ui, crate::ui::kit::button::action(ui, &format!("{} Play", icon::SOUND), "sound-play"), "Plays the sound, or only the part picked on the wave") {
-            let from = st.selection.map_or(0, |s| s.0);
-            play_from(app, st, id, from, duration);
-        }
-        crate::ui::kit::bar::same_line_with_room(ui, crate::ui::kit::button::switch_width(ui, "Loop"));
-        tips::told(ui, crate::ui::kit::button::flip_setting(ui, "Loop", "sound-loop", &mut st.looping), "Plays it over and over until you stop it");
-        let position = if here {
-            state.position_ms.min(duration)
-        } else {
-            0
-        };
-        // The rate and channels are among the facts above.
-        let status = format!("{} / {}", clock(position), clock(duration));
-        crate::ui::kit::bar::same_line_with_room(ui, ui.calc_text_size(&status)[0]);
-        words::muted(ui, status);
-        if let Some((a, b)) = st.selection {
-            let selected = format!("selected {} to {}", clock(a), clock(b));
-            crate::ui::kit::bar::same_line_with_room(ui, ui.calc_text_size(&selected)[0]);
-            words::muted(ui, selected);
-            crate::ui::kit::bar::same_line_if_fits(ui, "Clear");
-            if tips::told(ui, crate::ui::kit::button::action(ui, "Clear", "sound-sel-clear"), "Lets go of the part picked on the wave") {
-                st.selection = None;
-            }
-        }
-    }
-    replace_row(ui, app, st, id);
-
-    if let Some(p) = &st.problem {
-        crate::ui::states::failed(ui, "The sound was not changed", p);
-    }
 }
 
 #[cfg(test)]
@@ -854,12 +410,12 @@ mod tests {
         let mut st = SoundUi::default();
         st.note = Some("replaced in a package".into());
         st.problem = Some("old error".into());
-        st.selection = Some((10, 20));
-        st.anchor = Some((10, 1.0));
+        st.span.head = 1.0;
+        st.playing_from = Some(0.5);
         st.select_take((1, 2));
         assert_eq!(st.pick, (1, 2));
-        assert!(st.note.is_none() && st.problem.is_none() && st.selection.is_none());
-        assert!(st.anchor.is_none());
+        assert!(st.note.is_none() && st.problem.is_none() && st.playing_from.is_none());
+        assert_eq!(st.span.head, 0.0);
     }
 
     /// An invented sound opens as a tab in the sound editor, and its Wave

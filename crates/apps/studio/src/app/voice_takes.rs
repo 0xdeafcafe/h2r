@@ -575,7 +575,7 @@ impl Draft {
 pub(super) fn inside(dir: &Path, file: &Path) -> Result<String, String> {
     file.strip_prefix(dir)
         .map_err(|_| format!("{} is not in {}", file.display(), dir.display()))
-        .map(|p| p.to_string_lossy().replace('\\', "/"))
+        .map(hostfs::slash_path)
 }
 
 #[cfg(test)]
