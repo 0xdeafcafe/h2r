@@ -3,6 +3,8 @@
 //! editor"). What a layer or a thing does is `app::terrain::coat`'s.
 
 #[cfg(feature = "native")]
+mod grass;
+#[cfg(feature = "native")]
 mod things;
 
 use std::sync::Arc;
@@ -52,6 +54,8 @@ pub(super) struct Paint {
     turn: u32,
     #[cfg(feature = "native")]
     things: things::Things,
+    #[cfg(feature = "native")]
+    grass: grass::Grass,
 }
 
 impl Default for Paint {
@@ -68,6 +72,8 @@ impl Default for Paint {
             turn: 0,
             #[cfg(feature = "native")]
             things: Default::default(),
+            #[cfg(feature = "native")]
+            grass: Default::default(),
         }
     }
 }
@@ -268,6 +274,22 @@ fn open_shader(cx: &mut Cx<'_, '_>, name: &str, path: &str) {
     }
 }
 
+/// What grows on a layer, where there is no disc to read plants from.
+#[cfg(not(feature = "native"))]
+fn no_grass(ui: &Ui) {
+    let off = Some("Plant palettes need the desktop editor and the disc maps");
+    let tip = Tip::new("Grass blades", "The small plants that grow where this layer lies");
+    land::property(ui, "paint-grass", tip, None, |width| {
+        let field = TagField {
+            id: "paint-grass", tip, icon: Icon::Scenery, path: "", class: "DECR", missing: false, takes: &["DECR"],
+            width, change: Change::None, off,
+        };
+        field.show(ui);
+    });
+    let tip = Tip::new("How thick", "How close the plants stand");
+    land::number(ui, "paint-grass-thick", tip, 0.0, &mut 0.0, |n| n.ends([0.0, 100.0]).step(0.5, 0).unit("%").off(off));
+}
+
 /// `picture` on the GPU, once it is drawn.
 pub(super) fn texture(cx: &mut Cx<'_, '_>, id: &str, picture: Option<Arc<Picture>>) -> Option<TextureId> {
     cx.studio.map_list.picture(cx.gpu, &format!("{PICTURES}{id}"), &picture?)
@@ -397,8 +419,14 @@ impl Paint {
                 }
             }
         }
-        form::band(ui, "paint-plants", "Plants", "", &mut self.open[3]);
+        form::band(ui, "paint-plants", "Plants on this layer", "", &mut self.open[3]);
         if self.open[3] {
+            #[cfg(feature = "native")]
+            {
+                asked = asked.and(self.grass.draw(cx, picked));
+            }
+            #[cfg(not(feature = "native"))]
+            no_grass(ui);
             let plants = self.plants;
             let off = plants.is_none().then_some("Plant palettes need the desktop editor and the disc maps");
             let mut paint_plants = false;

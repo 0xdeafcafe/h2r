@@ -339,6 +339,27 @@ fn paint_a_ground_layer() -> Result<()> {
             ensure!(recipe(&w.app)? == painted, "Browse was not one Undo step");
             clear_pointer(w)
         });
+        w.step("grass-on-the-layer", |w| {
+            let plants = |w: &Walk<'_>| w.app.session.plants().map_or(0, |p| p.count());
+            let before = plants(w);
+            action(w, PAINT, "##paint-grass-pick")?;
+            w.until("disc palettes", |w| w.app.palettes.known().is_some())?;
+            w.input(Step::Type("grass".into()))?;
+            w.key(Key::Enter)?;
+            type_number(w, PAINT, "##paint-grass-thick", "60")?;
+            let grown = plants(w);
+            ensure!(grown > before, "no plants grew on the layer");
+            type_number(w, PAINT, "##paint-grass-thick", "30")?;
+            ensure!(plants(w) < grown, "thinner grass has as many plants");
+            w.shortcut(Key::Z, false)?;
+            ensure!(plants(w) == grown, "thinning was not one Undo step");
+            action(w, PAINT, "##paint-grass-clear")?;
+            ensure!(plants(w) == before, "Clear left plants on the layer");
+            w.shortcut(Key::Z, false)?;
+            w.shortcut(Key::Z, false)?;
+            ensure!(plants(w) == before && recipe(&w.app)? == painted, "growing was not one Undo step");
+            clear_pointer(w)
+        });
         w.step("paint-picture", |w| w.compare(&base, w.view()?, patch(w, BRUSH, 12., 1.)?, true));
         terrain_history(&mut w, &mouse, &painted);
         w.step("save-and-build", build_ground);

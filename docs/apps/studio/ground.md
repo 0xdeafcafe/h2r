@@ -369,9 +369,18 @@ turned to match (`level_objects::ground::picture::laid`). The build gives each
 grain its own repeat (`starter_map::ground`, **Test**
 `a_layer_is_built_in_its_own_size_turn_and_sound`).
 
-**Paint plants** opens the desktop Things brush on Plants. Its placements
-remain separate from the paint weights. See
-`ui/screens/world/paint.rs` and `ui/screens/world/paint/things.rs`.
+**Plants on this layer** grows a set of small plants where the layer lies now
+(`app::plants::layer`). **Grass blades** is the set, from this level or another;
+**How thick** is how many cells of the ground have one, 100% being 3 to the
+square unit. None grows under a floor that lies on the ground. They are the
+level's own laid plants: the plant brush adds to them, the eraser takes them
+off, and each change is one step of Undo (**Test**
+`a_layer_grows_its_own_plants_as_thick_as_it_says_and_only_where_it_lies`).
+Paint laid later has none until **How thick** is set again. The browser has no
+plant palettes, so there both are off.
+
+**Paint plants** opens the desktop Things brush on Plants. See
+`ui/screens/world/paint.rs`, `paint/grass.rs` and `paint/things.rs`.
 
 ```
  pointer ──► viewport::terrain_tool ─┐
