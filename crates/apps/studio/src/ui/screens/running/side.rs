@@ -624,6 +624,9 @@ impl Side {
         live.want(Which::Rendering);
         let ready = |w| cx.app.pairing.engine_live.state(w) == State::Ready;
         let live = &cx.app.pairing.engine_live;
+        if let Some(tab) = crate::api::tour_state::memory_tab() {
+            self.memory_view = tab;
+        }
         let view = &mut self.memory_view;
         let mut dock = Dock::new(ui, Area::here(ui, cx.room));
         let summary = live.objects.memory.as_ref().filter(|_| *view != 0).map(|p| {

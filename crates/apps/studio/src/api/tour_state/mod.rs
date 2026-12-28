@@ -81,10 +81,19 @@ enum Upscale {
     Building,
 }
 
+#[derive(Clone, Copy, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+enum Memory {
+    Process,
+    DataArrays,
+    OnTheGpu,
+}
+
 #[derive(Default, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 struct Request {
     game: Option<Game>,
+    memory: Option<Memory>,
     devices: Option<Devices>,
     buttons: Option<bool>,
     history: Option<History>,
@@ -108,6 +117,7 @@ impl Request {
             .map_err(|why| err(code::INVALID_PARAMS, format!("{METHOD}: {why}")))?;
         if request.clear
             && (request.game.is_some()
+                || request.memory.is_some()
                 || request.devices.is_some()
                 || request.buttons.is_some()
                 || request.history.is_some()
@@ -135,6 +145,7 @@ impl Request {
 #[derive(Clone, Copy, Default)]
 pub(super) struct Pose {
     game: Game,
+    memory: Option<Memory>,
     upscale: bool,
     profiler: bool,
     vr: bool,
@@ -241,6 +252,9 @@ impl StandIns {
             let mut pose = self.pose.get();
             if let Some(game) = request.game {
                 pose.game = game;
+            }
+            if request.memory.is_some() {
+                pose.memory = request.memory;
             }
             pose.upscale = self.upscale.is_some();
             pose.profiler = self.profiler.is_some();
@@ -379,7 +393,7 @@ impl Provider for StandIns {
         vec![def(
             METHOD,
             "Select stand-in data for isolated headless captures. Choices supply the pages’ ordinary device, game, recording, job, catalogue, picture and conversation state. Dirty makes one unsaved edit in the isolated level. Clear removes the stand-ins.",
-            r#"{"game?":"none|running|playing|drive","devices?":"none|list|setup|debug|installing","buttons?":"boolean","history?":"none|entries","dirty?":"world","assistant?":"none|settings|conversation","upscale?":"none|building","profiler?":"boolean","jobs?":"boolean","training?":"boolean","extract?":"boolean","captures?":"boolean","vr?":"none|hold|comfort","catalogue?":"none|converting|failed|states","picture?":"none|file|paint|empty|upscale|draft|running|results","clear?":"boolean"}"#,
+            r#"{"game?":"none|running|playing|drive","memory?":"process|data-arrays|on-the-gpu","devices?":"none|list|setup|debug|installing","buttons?":"boolean","history?":"none|entries","dirty?":"world","assistant?":"none|settings|conversation","upscale?":"none|building","profiler?":"boolean","jobs?":"boolean","training?":"boolean","extract?":"boolean","captures?":"boolean","vr?":"none|hold|comfort","catalogue?":"none|converting|failed|states","picture?":"none|file|paint|empty|upscale|draft|running|results","clear?":"boolean"}"#,
             r#"{"stand_in":"boolean","game":"none|running|playing|drive"}"#,
             r#"{"game":"running"}"#,
         ), rig::METHOD]
@@ -438,7 +452,7 @@ fn dirty_world(app: &mut App) -> Result<(), agent_proto::RpcError> {
 }
 
 thread_local! {
-    static CAPTURE: Cell<Pose> = const { Cell::new(Pose { game: Game::None, upscale: false, profiler: false, vr: false, making: false, film: false }) };
+    static CAPTURE: Cell<Pose> = const { Cell::new(Pose { game: Game::None, memory: None, upscale: false, profiler: false, vr: false, making: false, film: false }) };
 }
 
 struct Restore(Pose);
@@ -468,6 +482,14 @@ pub(crate) fn profiler_readings() -> bool {
 
 fn driving() -> bool {
     CAPTURE.get().game == Game::Drive
+}
+
+pub(crate) fn memory_tab() -> Option<usize> {
+    CAPTURE.get().memory.map(|view| match view {
+        Memory::Process => 0,
+        Memory::DataArrays => 1,
+        Memory::OnTheGpu => 2,
+    })
 }
 
 pub(crate) fn game_readings() -> bool {
@@ -551,6 +573,17 @@ pub(super) fn capture(pose: Pose, app: &mut App, draw: impl FnOnce(&mut App) -> 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn memory_tab_is_scoped_to_the_capture() {
+        let request = Request::parse(&json!({"memory":"data-arrays"})).unwrap();
+        assert_eq!(memory_tab(), None);
+        let scoped = Restore(CAPTURE.replace(Pose { memory: request.memory, ..Pose::default() }));
+        assert_eq!(memory_tab(), Some(1));
+        drop(scoped);
+        assert_eq!(memory_tab(), None);
+        assert!(Request::parse(&json!({"memory":"unknown"})).is_err());
+    }
 
     #[test]
     fn tour_stand_in_rejects_mixed_clear() {
