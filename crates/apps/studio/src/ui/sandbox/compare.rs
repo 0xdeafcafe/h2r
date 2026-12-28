@@ -893,7 +893,7 @@ fn facts(app: &App, game: usize, key: WidgetKey) -> Option<Facts> {
         )
     };
     let state = &super::playback::state(app);
-    let visible = !state.gate || hud_edit::state::shown(w.state(), state.masks());
+    let visible = session.current.is_some_and(|hud| session.shows(hud, w, state));
     let inputs = w
         .inputs()
         .into_iter()

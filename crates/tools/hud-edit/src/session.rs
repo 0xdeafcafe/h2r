@@ -46,6 +46,8 @@ pub struct HudSession {
     pub huds: Vec<HudEntry>,
     /// HUDs read so far, edited or not, by datum.
     open: BTreeMap<u32, Hud>,
+    /// The low thresholds of each warning they have, by HUD.
+    lows: BTreeMap<u32, Vec<(WidgetKey, [i16; 4])>>,
     /// The HUD shown and edited.
     pub current: Option<TagId>,
     /// HUDs drawn with it (a weapon held, a vehicle seat), read-only.
@@ -130,6 +132,7 @@ impl HudSession {
             map,
             huds,
             open: BTreeMap::new(),
+            lows: BTreeMap::new(),
             current: None,
             with: Vec::new(),
             art: Art::new(files),
@@ -204,6 +207,14 @@ impl HudSession {
     fn load(&mut self, id: TagId) -> Result<()> {
         if !self.open.contains_key(&id.0) {
             let hud = model::read(&mut self.map, id)?;
+            let mut lows = Vec::new();
+            for w in hud.widgets.iter().filter(|w| w.inputs()[0] == tags::weapon_hud::WARNING) {
+                // One whose thresholds do not read is hidden, as it is drawn.
+                if let Ok(low) = crate::effects::warning_lows(&mut self.map, w) {
+                    lows.push((w.key, low));
+                }
+            }
+            self.lows.insert(id.0, lows);
             self.open.insert(id.0, hud);
         }
         Ok(())
@@ -225,6 +236,22 @@ impl HudSession {
             self.with.push(id);
         }
         Ok(())
+    }
+
+    /// Whether `widget` of HUD `hud` is shown at `st`, as the preview draws
+    /// it: its show and hide conditions, and what a warning waits for.
+    pub fn shows(&self, hud: TagId, widget: &Widget, st: &HudState) -> bool {
+        if !st.gate {
+            return true;
+        }
+        if !crate::state::shown(widget.state(), st.masks()) {
+            return false;
+        }
+        let [input, kind, ..] = widget.inputs();
+        if input != tags::weapon_hud::WARNING {
+            return true;
+        }
+        self.lows.get(&hud.0).and_then(|lows| lows.iter().find(|(key, _)| *key == widget.key)).is_some_and(|(_, low)| st.warns(kind, *low))
     }
 
     pub fn hud(&self) -> Option<&Hud> {
