@@ -7,19 +7,21 @@ use dear_imgui_rs::{Key, Ui};
 use super::moment::diamond;
 use super::tips::{Bound, Tip};
 use super::tokens::{self as t, space};
-use super::touch::{Touch, fill, label, text, touch};
+use super::touch::{Touch, end_at, fill, label, text, tight, touch};
 use crate::theme;
 
-/// How tall it is.
-pub(crate) const WHEN: f32 = 52.0;
+/// History reserves the full footer, including the space above and below the ruler.
+pub(crate) const WHEN: f32 = RULER + 2.0 * space::EDGE;
 
-/// The room of "Now" at its right, and the most two marks stand apart.
-const NOW: f32 = 52.0;
+const RULER: f32 = 44.0;
+const NOW_RULE: f32 = 2.0;
+/// The most two marks stand apart.
 const APART: f32 = 34.0;
-/// The line the marks stand on, from its top, and how tall they are.
-const GROUND: f32 = 42.0;
-const TALL: [f32; 2] = [5.0, 17.0];
-const DAY: f32 = 16.0;
+const TALL: [f32; 2] = [8.0, 20.0];
+const TICK: f32 = 2.0;
+const PICKED_TICK: f32 = 4.0;
+const SAVE_RADIUS: f32 = 5.0;
+const DAY: f32 = 14.0;
 /// The head of the mark that says when.
 const HEAD: f32 = 5.0;
 
@@ -63,8 +65,8 @@ struct Scale {
 
 impl Scale {
     fn new(x: f32, width: f32, count: usize) -> Self {
-        let now = x + (width - NOW).max(0.0);
-        let step = ((now - x - space::EDGE) / (count.max(1) as f32 + 0.5)).clamp(0.01, APART);
+        let now = x + (width - NOW_RULE * 0.5).max(0.0);
+        let step = ((now - x - TICK * 0.5).max(0.0) / (count.max(1) as f32 + 0.5)).min(APART);
         Self { now, step, count }
     }
 
@@ -75,17 +77,25 @@ impl Scale {
     /// Those that are drawn of the rest, where they stand closer than a
     /// point: so many apart, so no more than there are points.
     fn drawn(&self) -> impl Iterator<Item = usize> + use<> {
-        (0..self.count).step_by((1.0 / self.step).ceil().max(1.0) as usize)
+        let count = if self.step > 0.0 { self.count } else { 0 };
+        (0..count).step_by((1.0 / self.step).ceil().max(1.0) as usize)
     }
 
     /// The one nearest to `x`. Past the last half step it is now.
     fn near(&self, x: f32) -> usize {
+        if self.step == 0.0 {
+            return self.count;
+        }
         let back = ((self.now - x) / self.step).round().max(0.0);
         self.count - (back as usize).min(self.count)
     }
 
     fn cursor(&self, at: usize) -> Option<f32> {
-        (at < self.count).then(|| (self.at(at) + (self.step * 0.5).min(6.0)).round().min(self.now - 2.0))
+        (self.step > 0.0 && at < self.count).then(|| {
+            (self.at(at) + (self.step * 0.5).min(space::FIELD))
+                .min(self.now - NOW_RULE)
+                .round()
+        })
     }
 }
 
@@ -93,15 +103,21 @@ impl When<'_> {
     /// Draw it across `width`. When to look at, where that changed.
     pub(crate) fn show(&self, ui: &Ui, width: f32) -> Option<usize> {
         let [x, y] = ui.cursor_screen_pos();
+        let width = width.max(1.0);
+        let ruler_width = (width - space::EDGE).max(1.0);
         let count = self.count;
-        let scale = Scale::new(x, width, count);
-        let mouse = ui.io().mouse_pos();
-        let over = scale.near(mouse[0]);
+        let scale = Scale::new(x, ruler_width, count);
+        let over = scale.near(ui.io().mouse_pos()[0]);
         let [name, note] = if over < count { (self.said)(over) } else { ["Now".to_owned(), String::new()] };
-        let tip = Tip::new(&name, "Drag to see everything as it was then").note(&note).key(Bound::Focused("\u{2190} \u{2192}"));
-        let on = touch(ui, &label("", self.id), [width, WHEN], &tip);
+        let tip = Tip::new(&name, "Drag to see everything as it was then").note(&note).key(Bound::Focused("← →"));
+        let dl = theme::paint();
+        fill(&dl, [x, y], [x + width, y + WHEN], t::PANE);
+        fill(&dl, [x, y], [x + width, y + 1.0], t::LINE);
+        ui.set_cursor_screen_pos([x, y + space::EDGE]);
+        let on = tight(ui, || touch(ui, &label("", self.id), [ruler_width, RULER], &tip));
         self.draw(ui, &on, &scale, over);
         let to = self.steer(ui, &on, over);
+        end_at(ui, [x, y + WHEN]);
         to.filter(|n| *n != self.at)
     }
 
@@ -125,82 +141,69 @@ impl When<'_> {
     fn draw(&self, ui: &Ui, on: &Touch, scale: &Scale, over: usize) {
         let dl = theme::paint();
         let [x, y] = on.min;
-        let end = on.max[0];
-        fill(&dl, on.min, on.max, t::PANE);
-        fill(&dl, on.min, [end, y + 1.0], t::LINE);
-        let ground = y + GROUND;
+        let ground = on.max[1] - space::FIELD;
         let _clip = dl.clip(on.min, on.max);
-        let history = dl.clip(on.min, [scale.now, on.max[1]]);
         let cursor = scale.cursor(self.at);
         if let Some(at) = cursor {
-            fill(&dl, [at, y + 1.0], [scale.now, on.max[1]], t::SHADE);
+            fill(&dl, [at, y], on.max, t::SHADE);
         }
-        fill(&dl, [x, ground], [scale.now, ground + 1.0], t::BUTTON_LINE);
-        let half = (scale.step * 0.5 - 1.0).clamp(0.5, 2.0);
+        let half = TICK * 0.5;
         let hot = Some(over).filter(|n| on.hovered && *n < self.count);
         let picked = self.picked.filter(|n| *n < self.count);
-        for n in scale.drawn().chain(hot).filter(|n| Some(*n) != picked) {
+        for n in scale.drawn().filter(|n| Some(*n) != hot).chain(hot).filter(|n| Some(*n) != picked) {
             let tick = (self.tick)(n);
             if tick.point {
                 continue;
             }
-            let at = scale.at(n);
+            let at = scale.at(n).round();
             let tall = tick_height(tick);
             let ink = if hot == Some(n) { t::TEXT } else { theme::faded(t::LABEL, if n > self.at { 0.35 } else { 0.8 }) };
             fill(&dl, [at - half, ground - tall], [at + half, ground], ink);
         }
         if let Some(at) = cursor {
-            fill(&dl, [at - 1.0, y + 4.0], [at + 1.0, on.max[1] - 4.0], t::TEXT);
+            fill(&dl, [at - half, y], [at + half, on.max[1]], t::TEXT);
             dl.add_poly(&[[at - HEAD, y + 1.0], [at + HEAD, y + 1.0], [at, y + 1.0 + HEAD * 1.4]], theme::ink(t::TEXT));
         }
-        // Where the last name of a day ends, and where the last point stands.
-        let (mut words_end, mut stood) = (x, f32::MIN);
-        for n in self.always.iter().copied() {
+        let _caption = super::words::push_caption(ui);
+        let now_width = ui.calc_text_size("Now")[0].ceil();
+        let label_end = on.max[0] - NOW_RULE - space::FIELD;
+        let day_end = label_end - now_width - space::WORD;
+        let (mut words_end, mut last_point) = (x, f32::MIN);
+        for n in self.always.iter().copied().take_while(|_| scale.step > 0.0) {
             let at = scale.at(n);
             let edge = (at - scale.step * 0.5).round().max(x);
-            // One that has no room is not looked at.
-            if at - stood < 1.0 && edge < words_end {
-                continue;
-            }
             let tick = (self.tick)(n);
             if !tick.day.is_empty() && edge >= words_end {
-                let _small = crate::ui::kit::words::push_caption(ui);
-                let w = ui.calc_text_size(tick.day)[0];
-                if edge + w + space::WORD < scale.now {
-                    fill(&dl, [edge, y + 5.0], [edge + 1.0, ground], t::LINE);
-                    text(ui, &dl, edge + space::ICON + 1.0, y + 2.0, DAY, w + 1.0, t::DIM, tick.day);
-                    words_end = edge + w + 2.0 * space::WORD;
+                let w = ui.calc_text_size(tick.day)[0].ceil();
+                let left = edge + space::FIELD;
+                if left + w <= day_end {
+                    fill(&dl, [edge, y], [edge + 1.0, on.max[1]], t::LINE);
+                    text(ui, &dl, left, y, DAY, w, t::DIM, tick.day);
+                    words_end = left + w + space::FIELD;
                 }
             }
-            if tick.point {
-                if Some(n) != picked {
-                    diamond(&dl, [at.round(), ground], 5.0, theme::faded(t::GOLD, if n > self.at { 0.4 } else { 1.0 }));
-                }
-                stood = at;
+            if tick.point && Some(n) != picked && at - last_point >= 1.0 {
+                let ink = theme::faded(t::GOLD, if n > self.at { 0.4 } else { 1.0 });
+                diamond(&dl, [at.round(), ground - SAVE_RADIUS], SAVE_RADIUS, ink);
+                last_point = at;
             }
         }
-        if let Some(n) = picked {
+        if let Some(n) = picked.filter(|_| scale.step > 0.0) {
             let tick = (self.tick)(n);
             let at = scale.at(n).round();
-            let base = if tick.point { ground - 5.0 } else { ground };
-            fill(&dl, [at - 2.0, base - tick_height(tick).max(10.0)], [at + 2.0, base], t::LINK);
+            let base = if tick.point { ground - 2.0 * SAVE_RADIUS } else { ground };
+            let half = PICKED_TICK * 0.5;
+            fill(&dl, [at - half, base - tick_height(tick)], [at + half, base], t::LINK);
             if tick.point {
-                diamond(&dl, [at, ground], 5.0, t::GOLD);
+                diamond(&dl, [at, ground - SAVE_RADIUS], SAVE_RADIUS, t::GOLD);
             }
         }
-        drop(history);
-        self.now(ui, on, scale.now, cursor.is_none());
+        fill(&dl, [on.max[0] - NOW_RULE, y], on.max, t::LINK);
+        if label_end - now_width >= x {
+            let ink = if cursor.is_none() { t::TEXT } else { t::DIM };
+            text(ui, &dl, label_end - now_width, y, DAY, now_width, ink, "Now");
+        }
         on.ring(ui, &dl, false);
-    }
-
-    /// Now has its own part of the strip, beside the last historical mark.
-    fn now(&self, ui: &Ui, on: &Touch, at: f32, active: bool) {
-        let dl = theme::paint();
-        let y = on.min[1];
-        let ink = if active { t::TEXT } else { t::LABEL };
-        fill(&dl, [at, y + 4.0], [at + 1.0, on.max[1] - 4.0], ink);
-        let _bold = active.then(|| crate::ui::kit::words::push_bold(ui));
-        text(ui, &dl, at + space::WORD, y, WHEN, NOW - space::WORD, ink, "Now");
     }
 }
 
@@ -216,8 +219,8 @@ mod tests {
     fn the_newest_stand_by_now_and_the_pointer_takes_the_nearest() {
         let few = Scale::new(0.0, 1000.0, 4);
         assert_eq!(few.step, APART, "a few are not spread over the whole strip");
-        assert_eq!(few.at(4), 1000.0 - NOW);
-        assert_eq!((few.near(few.at(2) + 3.0), few.near(995.0), few.near(-50.0)), (2, 4, 0));
+        assert_eq!(few.at(4), 1000.0 - NOW_RULE * 0.5);
+        assert_eq!((few.near(few.at(2) + 3.0), few.near(1000.0), few.near(-50.0)), (2, 4, 0));
         let many = Scale::new(0.0, 1000.0, 5000);
         assert!(many.at(0) >= 0.0 && many.near(many.at(1234)) == 1234);
         assert_eq!(few.drawn().count(), 4);
@@ -226,12 +229,20 @@ mod tests {
     }
 
     #[test]
-    fn now_keeps_its_own_space_even_when_the_last_tick_is_a_fraction_away() {
+    fn now_is_distinct_even_when_the_last_tick_is_a_fraction_away() {
         let scale = Scale::new(0.0, 1000.0, 5000);
         assert_eq!(scale.near(scale.at(4999)), 4999);
         assert_eq!(scale.near(scale.now), 5000);
-        assert_eq!(scale.near(scale.now + NOW * 0.5), 5000);
-        assert!(scale.cursor(4999).unwrap() <= scale.now - 2.0);
+        assert_eq!(scale.near(1000.0), 5000);
+        assert!(scale.cursor(4999).unwrap() <= (scale.now - NOW_RULE).round());
         assert_eq!(scale.cursor(5000), None);
+    }
+
+    #[test]
+    fn a_collapsed_ruler_points_to_now() {
+        let scale = Scale::new(12.0, 1.0, 10_000);
+        assert_eq!(scale.drawn().next(), None);
+        assert_eq!(scale.near(12.0), 10_000);
+        assert_eq!(scale.cursor(0), None);
     }
 }
