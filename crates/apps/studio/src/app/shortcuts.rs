@@ -1251,7 +1251,7 @@ pub const TABLE: &[Shortcut] = &[
     panel(key("K"), X::Extract, "Next kind of tag"),
     panel(key("A"), X::Extract, "Pick the tags shown"),
     panel(key("X"), X::Extract, "Clear the picked tags"),
-    panel(key("Space"), X::Extract, "Pick or release this tag"),
+    over(panel(key("Space"), X::Extract, "Pick or release this tag")),
     panel(key("Up"), X::Extract, "Previous tag"),
     panel(key("Down"), X::Extract, "Next tag"),
     panel(shift("Space"), X::Extract, "Pick the range to this tag"),
@@ -1809,8 +1809,33 @@ pub fn clashes(rows: &[Row]) -> Vec<String> {
     out
 }
 
-/// The cheat sheet: each context's rows under its title, a chord's text
-/// and what it does. Rows that are the same chord and label are one line.
+/// How controls use their local navigation keys after they take focus.
+const FOCUSED_HINTS: &[(Context, &str, &str)] = &[
+    (Context::Scene, "Tab, Enter", "Show only this BSP in Level, retry a switch, fix a problem or fix all BSP problems"),
+    (Context::Scene, "Tab, Enter", "Structures: filter style, inspect a cut, follow matching ends or place at view centre"),
+    (Context::Skybox, "Arrows", "Adjust the focused sun, wind or hour on the arc"),
+    (Context::Skybox, "Enter", "Visit a ground sample"),
+    (Context::Skybox, "Shift+F10", "Pin or reset a ground sample"),
+    (Context::TagData, "Up, Down, Tab", "Show the previous or next entry, then edit its first field"),
+    (Context::TagData, "Insert, Shift+Insert", "Insert an entry below or above"),
+    (Context::TagData, "Home, End, Page Up, Page Down", "Move through the matching entries"),
+    (Context::TagData, "Enter, Escape", "Pick the highlighted entry or close the list"),
+    (Context::TagData, "Tab, Enter", "Material: frame a node or picture, choose a model, part or light"),
+    (Context::TagData, "F", "Fit the focused material preview"),
+    (Context::TagData, "Shift+F10", "Material preview: fit, show all parts or change model"),
+    (Context::TagData, "Arrows", "Inspect a Pulse sample and stop the previews at its time"),
+    (Context::TagData, "Tab, Enter", "Vehicle: expand the trial, switch Drive, Damage or Fire, choose a weapon or course and start"),
+    (Context::TagData, "Enter", "Take control of the focused trial picture"),
+    (Context::TagData, "Arrows", "Inspect a speed sample. Tab to Freeze, Resume or Clear"),
+    (Context::TagData, "Escape", "End the trial and release the controls"),
+    (Context::TagData, "Tab, Enter", "Effect: switch Preview or In the game, inspect missing tags, play the level or choose a marker"),
+    (Context::TagData, "Enter", "Pick the centre of the focused game picture on the level"),
+    (Context::Scene, "Tab, Enter", "Geometry: choose Piece, move or copy, choose caps to join, frame a check or find a flat face"),
+    (Context::TagData, "Tab, Enter", "Model: choose a starting point or fill a missing part"),
+];
+
+/// The cheat sheet: each context's bindings and focused-control hints under
+/// its title. Bindings with the same chord and label share a line.
 pub fn cheat_sheet() -> Vec<(Context, Vec<(String, String)>)> {
     let rows = all();
     Context::ALL
@@ -1823,43 +1848,8 @@ pub fn cheat_sheet() -> Vec<(Context, Vec<(String, String)>)> {
                     lines.push(line);
                 }
             }
-            // Focused kit controls share Return. These describe their local action
-            // without binding another command over the viewport.
-            if context == Context::Scene {
-                lines.push(("Tab, Enter".into(), "Show only this BSP in Level, retry a switch, fix a problem or fix all BSP problems".into()));
-                lines.push(("Tab, Enter".into(), "Structures: filter style, inspect a cut, follow matching ends or place at view centre".into()));
-            }
-            if context == Context::Skybox {
-                lines.push(("Arrows".into(), "Adjust the focused sun, wind or hour on the arc".into()));
-                lines.push(("Enter".into(), "Visit a ground sample".into()));
-                lines.push(("Shift+F10".into(), "Pin or reset a ground sample".into()));
-            }
-            if context == Context::TagData {
-                lines.push(("Up, Down, Tab".into(), "Show the previous or next entry, then edit its first field".into()));
-                lines.push(("Insert, Shift+Insert".into(), "Insert an entry below or above".into()));
-                lines.push(("Home, End, Page Up, Page Down".into(), "Move through the matching entries".into()));
-                lines.push(("Enter, Escape".into(), "Pick the highlighted entry or close the list".into()));
-                lines.push(("Tab, Enter".into(), "Material: frame a node or picture, choose a model, part or light".into()));
-                lines.push(("F".into(), "Fit the focused material preview".into()));
-                lines.push(("Shift+F10".into(), "Material preview: fit, show all parts or change model".into()));
-                lines.push(("Arrows".into(), "Inspect a Pulse sample and stop the previews at its time".into()));
-            }
-            if context == Context::TagData {
-                lines.push(("Tab, Enter".into(), "Vehicle: expand the trial, switch Drive, Damage or Fire, choose a weapon or course and start".into()));
-                lines.push(("Enter".into(), "Take control of the focused trial picture".into()));
-                lines.push(("Arrows".into(), "Inspect a speed sample. Tab to Freeze, Resume or Clear".into()));
-                lines.push(("Escape".into(), "End the trial and release the controls".into()));
-            }
-            if context == Context::TagData {
-                lines.push(("Tab, Enter".into(), "Effect: switch Preview or In the game, inspect missing tags, play the level or choose a marker".into()));
-                lines.push(("Enter".into(), "Pick the centre of the focused game picture on the level".into()));
-            }
-            if context == Context::Scene {
-                lines.push(("Tab, Enter".into(), "Geometry: choose Piece, move or copy, choose caps to join, frame a check or find a flat face".into()));
-            }
-            if context == Context::TagData {
-                lines.push(("Tab, Enter".into(), "Model: choose a starting point or fill a missing part".into()));
-            }
+            lines.extend(FOCUSED_HINTS.iter().filter(|(place, ..)| *place == context)
+                .map(|&(_, chord, label)| (chord.to_owned(), label.to_owned())));
             (!lines.is_empty()).then_some((context, lines))
         })
         .collect()
@@ -2088,6 +2078,8 @@ mod tests {
         // Global rows reach every context.
         assert_eq!(resolve(X::Outliner, cmd("Z")), Some(C::Undo));
         assert_eq!(resolve(X::Browser, shift_cmd("Z")), Some(C::Redo));
+        assert_eq!(resolve(X::Extract, key("Space")), None);
+        assert_eq!(resolve(X::Global, key("Space")), Some(C::Peek));
         // The Scene list's arrows are its own; the viewport's are the
         // nudge keys' (a panel row), not the list's.
         assert_eq!(resolve(X::Outliner, key("Up")), Some(C::RowUp));
@@ -2171,20 +2163,19 @@ mod tests {
 
     #[test]
     fn the_cheat_sheet_is_the_table() {
+        use std::collections::HashSet;
+
         let sheet = cheat_sheet();
-        let lines: usize = sheet.iter().map(|(_, l)| l.len()).sum();
-        let mut distinct: Vec<(Context, String, String)> = all()
+        let expected: HashSet<_> = all()
             .into_iter()
             .map(|r| (r.context, r.chord.label(), r.label))
+            .chain(FOCUSED_HINTS.iter().map(|&(place, chord, label)| (place, chord.to_owned(), label.to_owned())))
             .collect();
-        distinct.dedup();
-        let mut seen = Vec::new();
-        for d in distinct {
-            if !seen.contains(&d) {
-                seen.push(d);
-            }
-        }
-        assert_eq!(lines, seen.len());
+        let lines: Vec<_> = sheet.iter()
+            .flat_map(|(place, lines)| lines.iter().map(|(chord, label)| (*place, chord.clone(), label.clone())))
+            .collect();
+        assert_eq!(lines.len(), expected.len(), "one line for each binding and focused-control hint");
+        assert_eq!(lines.into_iter().collect::<HashSet<_>>(), expected);
         // Every context with a row has a section, in the sheet's order.
         let titles: Vec<&str> = sheet.iter().map(|(c, _)| c.title()).collect();
         assert_eq!(titles.first(), Some(&"Everywhere"));
