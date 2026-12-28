@@ -1,8 +1,7 @@
-//! The field panel's dialog for a raw enum number, a tag reference
-//! (**No tag**, then
-//! every tag of the allowed kinds, with a chip per kind when several are
-//! allowed and a **Recent** row of the tags last picked) and an unnamed
-//! value's `Show as`. A search box narrows the list by words (a tag's
+//! The field panel's dialogs for a raw enum number, a tag reference
+//! and an unnamed value's `Show as`. A reference pick previews a tag
+//! from the results or recents. Use it commits the choice, including
+//! an explicit No tag. A search box narrows the list by words (a tag's
 //! group, path and kind name); the list is never capped (it is clipped as
 //! it scrolls).
 //!
@@ -10,7 +9,13 @@
 //! too, so the agent API sees the dialog's list.
 use crate::ui::kit::words;
 use crate::ui::kit::button::{Button, Tone};
+use crate::ui::kit::feedback::{self, Level};
+use crate::ui::kit::menu::{self, Foot};
+use crate::ui::kit::pane::window;
+use crate::ui::kit::row::Row;
+use crate::ui::kit::tokens::{size, space};
 use crate::ui::kit::tips;
+use crate::ui::tags::preview;
 use tips::Bound;
 use ::tags::registry::{Field, Kind};
 use dear_imgui_rs::{Key, ListClipper, Ui};
@@ -53,6 +58,8 @@ pub struct Open {
     pub problem: Option<String>,
     opening: bool,
     cursor: Option<usize>,
+    /// Only an explicit pick of No tag can clear the field.
+    clear: bool,
 }
 
 impl Open {
@@ -77,6 +84,7 @@ impl Open {
             problem: None,
             opening: true,
             cursor: None,
+            clear: false,
         }
     }
 }
@@ -226,26 +234,31 @@ pub fn views(len: u32) -> Vec<View> {
         .collect()
 }
 
+fn maximum(bytes: usize) -> u64 {
+    match bytes {
+        8.. => u64::MAX,
+        n => (1u64 << (8 * n)) - 1,
+    }
+}
+
+fn number_hint(bytes: usize) -> String {
+    format!("Type a whole number from 0 to {}.", maximum(bytes))
+}
+
 /// A typed number (decimal, or hex after `0x`) that a field of `bytes`
 /// bytes holds.
 pub fn number(text: &str, bytes: usize) -> Result<u64, String> {
-    let max = match bytes {
-        8.. => u64::MAX,
-        n => (1u64 << (8 * n)) - 1,
-    };
     let t = text.trim();
     let parsed = match t.strip_prefix("0x").or_else(|| t.strip_prefix("0X")) {
         Some(h) => u64::from_str_radix(h, 16).ok(),
         None => t.parse().ok(),
     };
     match parsed {
-        Some(v) if v <= max => Ok(v),
-        _ => Err(format!("Type a whole number from 0 to {max}.")),
+        Some(v) if v <= maximum(bytes) => Ok(v),
+        _ => Err(number_hint(bytes)),
     }
 }
 
-/// The list's width, in points.
-const WIDTH: f32 = 420.0;
 /// Rows the list shows before it scrolls.
 const ROWS: usize = 14;
 
@@ -266,7 +279,8 @@ pub(super) fn draw(ui: &Ui, doc: &TagDoc, st: &mut PanelState, actions: &mut Vec
         st.listed.clear();
         return;
     };
-    let mut done = ui.is_key_pressed(Key::Escape);
+    let mut done = ui.is_key_pressed(Key::Escape)
+        && !ui.is_popup_open_with_flags("", dear_imgui_rs::PopupQueryFlags::ANY_POPUP_ID);
     let now = doc
         .read(open.tag, open.address, open.field.kind.width())
         .unwrap_or_default();
@@ -307,11 +321,11 @@ pub(super) fn draw(ui: &Ui, doc: &TagDoc, st: &mut PanelState, actions: &mut Vec
 
 /// The search box, focused as the dialog opens.
 fn search(ui: &Ui, open: &mut Open, opening: bool) -> SearchKeys {
-    let width = if open.what == What::Reference { reference_width(ui) } else { crate::ui::kit::dialog::dialog_width(ui, WIDTH) };
+    let width = reference_width(ui);
     let search = crate::ui::kit::field::Search {
         id: "pick-search",
-        tip: tips::Tip::new("Search", "Shows only matching choices. Enter takes the one lit"),
-        hint: "Search · ↑ ↓ to choose · Enter to apply",
+        tip: tips::Tip::new("Find a tag", "Use the arrows to preview a tag and Return to use it"),
+        hint: "Find a tag",
         width,
         count: "",
     };
@@ -356,7 +370,7 @@ impl SearchKeys {
     fn reveal(&self, ui: &Ui, cursor: Option<usize>, offset: usize) {
         if self.changed || self.up || self.down {
             let row = cursor.map_or(0, |i| i + offset);
-            ui.set_scroll_y((row as f32 * theme::row_h() - ui.window_size()[1] * 0.4).max(0.0));
+            ui.set_scroll_y((row as f32 * size::row() - ui.window_size()[1] * 0.4).max(0.0));
         }
     }
 }
@@ -384,31 +398,33 @@ fn number_dialog(ui: &Ui, open: &mut Open, n: usize, now: &[u8], actions: &mut V
         open.number = le(now, 0, n.min(now.len())).to_string();
         ui.set_keyboard_focus_here();
     }
-    let width = crate::ui::kit::dialog::dialog_width(ui, WIDTH * 0.5);
-    let entered = crate::ui::kit::field::TextField::new("pick-number-text", crate::ui::kit::tips::Tip::new("Number", "The value itself, for one that no name stands for"), "", width).on_return().select_all().show(ui, &mut open.number);
-    let set = Button::new("pick-number-set", "Set", "Stores the number").tone(Tone::Primary).key(Bound::Own("Return"));
-    let (set, cancel) = crate::ui::kit::bar::action_group(ui, |row| {
-        let set = row.show(set);
-        (set, row.show(cancel()))
-    });
-    if entered | set {
-        match number(&open.number, n) {
-            Ok(v) => {
-                pick(open, v.to_le_bytes()[..n].to_vec(), actions);
-                return true;
-            }
-            Err(why) => open.problem = Some(why),
-        }
-    }
+    let preferred = ui.calc_text_size(number_hint(n))[0] + 2.0 * size::ICON;
+    let width = crate::ui::kit::dialog::dialog_width(ui, preferred);
+    let tip = tips::Tip::new("Number", "Type a whole number or start a hexadecimal number with 0x");
+    let entered = crate::ui::kit::field::TextField::new("pick-number-text", tip, "Number", width)
+        .on_return().select_all().show(ui, &mut open.number);
+    let parsed = number(&open.number, n);
+    open.problem = parsed.as_ref().err().cloned();
     if let Some(why) = &open.problem {
-        words::warning(ui, why);
+        crate::ui::kit::form::sheet::refused_edge(ui);
+        feedback::explain(ui, Level::Error, why, width);
     }
-    cancel
+    ui.separator();
+    match menu::dialog_foot_typed(ui, "pick-number", "Set", open.problem.as_deref(), entered) {
+        Some(true) => {
+            let Ok(value) = parsed else { return false };
+            pick(open, value.to_le_bytes()[..n].to_vec(), actions);
+            true
+        }
+        Some(false) => true,
+        None => false,
+    }
 }
 
-/// A tag reference's dialog; true when it is done.
+/// Room for the search, results and the shared preview beside them.
 fn reference_width(ui: &Ui) -> f32 {
-    crate::ui::kit::dialog::dialog_width(ui, 760.0)
+    let columns = 2.0 * crate::ui::tags::PREVIEW_WIDTH + 4.0 * space::edge();
+    crate::ui::kit::dialog::dialog_width(ui, columns)
 }
 
 fn reference_name(t: &TagEntry) -> String {
@@ -438,46 +454,56 @@ fn reference(
     };
     let width = reference_width(ui);
     // What the field holds now, on one line over the search.
-    let current_name = doc.tag(TagId(current))
-        .map(reference_name).unwrap_or_else(|| doc.tag_label(current));
-    let row = crate::ui::kit::form::Settings::new(ui, &["Now"]);
-    row.show(ui, "Now", |room| {
-        words::body(ui, crate::ui::kit::overlay::fit_text(ui, &current_name, room));
-    });
+    let current_name = row::reference_text(doc, current);
+    words::muted(ui, words::fit(ui, &format!("Current tag  {current_name}"), width));
+    if let Some(t) = doc.tag(TagId(current)) {
+        preview::offer(ui, &::tags::repo::TagKey::new(t.group, &t.name), "The tag the field holds");
+    }
     // The kinds the field takes, in place: tabs while they fit, else a
     // menu; never a second dialog.
     let all = kinds(doc, groups);
     if all.len() > 1 {
-        let words: Vec<String> = all.iter().map(|g| row::kind_words(doc, *g)).collect();
+        let words: Vec<String> = all.iter().map(|g| row::kind_name(doc, *g)).collect();
         let options: Vec<&str> = std::iter::once("All kinds").chain(words.iter().map(String::as_str)).collect();
         let selected = open.kind.and_then(|k| all.iter().position(|g| *g == k)).map_or(0, |i| i + 1);
         if let Some(i) = crate::ui::kit::tabs::choice(ui, "Kind", &options, &["Shows every kind the field can hold", "Shows the tags of this kind only"], "pick-kind", selected, width) {
             open.kind = i.checked_sub(1).map(|i| all[i]);
             open.cursor = None;
+            open.clear = false;
         }
     }
-    let keys = search(ui, open, opening);
-    // The tags visited last that this field takes: one click each.
+    let mut keys = search(ui, open, opening);
+    let list = tags(doc, groups, open.kind, &open.query);
+    st.listed = list.iter().map(|t| t.name.clone()).collect();
+    if opening {
+        open.cursor = list.iter().position(|t| t.id.0 == current);
+    }
+    let entered = keys.step(&mut open.cursor, list.len()).is_some();
+    if keys.changed || open.cursor.is_some() {
+        open.clear = false;
+    }
+    // Recent tags only move the pick, just like rows in the results.
     let others: Vec<TagId> = st.recent.iter().copied().filter(|id| *id != open.tag).collect();
     let recents = if open.query.is_empty() {
         recent(doc, &others, groups, open.kind)
     } else {
         Vec::new()
     };
-    let mut chosen: Option<(Option<FourCC>, u32)> = None;
     if !recents.is_empty() {
         crate::ui::kit::bar::action_group(ui, |row| {
             row.item(ui.calc_text_size("Recent")[0], |ui| {
                 ui.align_text_to_frame_padding();
-                theme::caption_label(ui, "Recent");
+                words::caption_label(ui, "Recent");
             });
             for (i, t) in recents.iter().enumerate() {
                 let leaf = t.name.rsplit(['\\', '/']).next().unwrap_or(&t.name);
                 let glyph = theme::type_glyph::tag(t.group);
                 let w = crate::ui::kit::button::filter_chip_width(ui, Some(glyph.0), leaf);
-                let on = t.id.0 == current;
+                let on = open.cursor.is_some_and(|at| list[at].id == t.id);
                 if row.item(w, |ui| crate::ui::kit::button::filter_chip(ui, Some(glyph), leaf, &format!("pick-recent-{i}"), on)) {
-                    chosen = Some((Some(t.group), t.id.0));
+                    open.cursor = list.iter().position(|item| item.id == t.id);
+                    open.clear = false;
+                    keys.changed = true;
                 }
                 if ui.is_item_hovered() {
                     tips::says(ui, reference_name(t));
@@ -485,70 +511,107 @@ fn reference(
             }
         });
     }
-    let list = tags(doc, groups, open.kind, &open.query);
-    st.listed = list.iter().map(|t| t.name.clone()).collect();
-    if let Some(i) = keys.step(&mut open.cursor, list.len()) {
-        chosen = Some((Some(list[i].group), list[i].id.0));
-    }
-    let height = theme::row_h();
-    let mut pointed = open.cursor.map(|i| reference_name(list[i]));
-    theme::bounded_list(ui, "##pick-list", width, height, list.len() + 1, ROWS, || {
+    // The shared picture is painted after the document on both hosts.
+    // Anchor it to the whole list so it stays still while rows change.
+    let card = crate::ui::tags::PREVIEW_WIDTH;
+    let aside = card + 4.0 * space::edge();
+    let image = all.iter().any(|g| preview::peek_kind(*g) != preview::PeekKind::Info);
+    let preview_h = (if image { card * 0.75 } else { 0.0 }) + 7.0 * ui.text_line_height_with_spacing() + 2.0 * space::edge();
+    let side = width >= aside + 240.0 && ui.main_viewport().work_size()[1] >= preview_h + 240.0;
+    let list_w = if side { width - aside } else { width };
+    let row_h = size::row();
+    let rows = (list.len() + 1).clamp(2, ROWS) as f32 * row_h;
+    let available = ui.main_viewport().work_size()[1] * 0.45;
+    let height = if side { preview_h.max(rows.min(available)) } else { rows.min(available) };
+    let [x, y] = ui.cursor_screen_pos();
+    let mut over = None;
+    let mut use_now = entered;
+    window::fixed(ui, "##pick-list", [list_w, height], || {
+        let _face = window::face(ui);
+        keys.changed |= opening;
         keys.reveal(ui, open.cursor, 1);
-        // The dialog opens scrolled to the tag the field holds.
-        if opening && let Some(at) = list.iter().position(|t| t.id.0 == current) {
-            ui.set_scroll_y((((at + 1) as f32) * height - ui.window_size()[1] * 0.4).max(0.0));
+        let empty = Row::from_label("No tag##pick-none").list().selected(open.clear, true)
+            .does("Clears the reference when you choose Use it").show(ui);
+        if empty.clicked || empty.opened {
+            open.cursor = None;
+            open.clear = true;
+            use_now |= empty.opened;
         }
-        if crate::ui::kit::row::list_row(ui, "No tag##pick-none", open.cursor.is_none() && current == u32::MAX) {
-            chosen = Some((None, u32::MAX));
+        if list.is_empty() {
+            words::muted(ui, "No matching tags");
         }
-        for i in ListClipper::new(list.len()).items_height(height).begin(ui).iter() {
+        for i in ListClipper::new(list.len()).items_height(row_h).begin(ui).iter() {
             let t = list[i];
-            // Keep the group in the same label so it never paints over
-            // the path. Show leaf first if the whole path won't fit.
-            let full = reference_name(t);
-            let label = if ui.calc_text_size(&full)[0] <= width - 36.0 {
-                full.clone()
+            let leaf = crate::app::tag_tree::leaf(&t.name);
+            let label = format!("{leaf}##{}##pick-t{i}", t.name);
+            let kind = row::kind_name(doc, t.group);
+            let hit = Row::from_label(&label).list().icon(crate::ui::tags::class::icon(t.group))
+                .note(&kind).name_first().selected(open.cursor == Some(i), true)
+                .does("Click to preview or double-click to use this tag").show(ui);
+            if hit.clicked || hit.opened {
+                open.cursor = Some(i);
+                open.clear = false;
+                use_now |= hit.opened;
+            }
+            if hit.at.hovered {
+                over = Some(t);
+                if !side {
+                    preview::offer(ui, &::tags::repo::TagKey::new(t.group, &t.name), "Click to preview this tag");
+                }
+            }
+        }
+    });
+    let selected = open.cursor.and_then(|i| list.get(i).copied());
+    let shown = over.or(selected);
+    let note = if open.clear { "Use it clears this reference" } else { "Pick a tag to see it here" };
+    if side {
+        if let Some(t) = shown {
+            preview::offer_keyboard(ui, &::tags::repo::TagKey::new(t.group, &t.name), "");
+        }
+        ui.set_cursor_screen_pos([x + list_w + space::edge(), y]);
+        window::inset(ui, "##pick-preview", [aside - space::edge(), height], || {
+            // A held mouse button suppresses the shared preview.
+            if let Some(t) = shown {
+                words::wrapped(ui, &t.name);
             } else {
-                let leaf = t.name.rsplit(['\\', '/']).next().unwrap_or_default();
-                format!("{}:{}    {}", ::tags::defs::fourcc_text(t.group), leaf, t.name)
-            };
-            if crate::ui::kit::row::list_row(ui, &format!("{label}##pick-t{i}"), open.cursor.map_or(t.id.0 == current, |at| at == i)) {
-                chosen = Some((Some(t.group), t.id.0));
+                words::muted(ui, note);
             }
-            if ui.is_item_hovered() {
-                pointed = Some(full);
-                crate::ui::tags::preview::offer(ui, &::tags::repo::TagKey::new(t.group, &t.name), "Click to choose · Enter chooses the highlighted one");
+        });
+        crate::ui::kit::touch::end_at(ui, [x, y + height + space::edge()]);
+    } else {
+        window::fixed(ui, "##pick-full-path", [width, 3.0 * ui.text_line_height_with_spacing()], || {
+            if let Some(t) = shown {
+                words::wrapped(ui, &t.name);
+            } else {
+                words::muted(ui, note);
             }
-        }
-    });
-    // Fixed space keeps hover from moving the popup under the pointer.
-    crate::theme::fixed_pane(ui, "##pick-full-path", [width, 3.0 * ui.text_line_height_with_spacing()], || {
-        let _wrap = ui.push_text_wrap_pos(0.0);
-        if let Some(name) = pointed {
-            words::body(ui, name);
-        } else {
-            words::muted(ui, format!("{} matches", list.len()));
-        }
-    });
+        });
+    }
+    words::muted(ui, format!("{} matching tags", words::thousands(list.len())));
     ui.separator();
-    // **Open**: the highlighted tag, else the one the field holds, in a
-    // tab beside; the reference is left as it is.
-    let target = open.cursor.and_then(|i| list.get(i)).map(|t| t.id)
-        .or_else(|| doc.tag(TagId(current)).map(|t| t.id));
-    let mut done = false;
-    let beside = Button::new("pick-open", "Open in tab", "Opens the highlighted tag, else the field's, in a tab beside. The field keeps its tag")
+    let target = selected.or_else(|| doc.tag(TagId(current)));
+    let beside = Button::new("pick-open", "Open in tab", "Opens the highlighted tag or the current tag without changing the reference")
         .off(target.is_none().then_some("Highlight a tag to open it"));
-    crate::ui::kit::bar::action_group(ui, |row| {
-        if row.show(beside)
-            && let Some(id) = target
-        {
-            actions.push(Action::OpenTagBeside(id));
-            done = true;
+    let off = (selected.is_none() && !open.clear).then_some("Choose a tag or No tag");
+    let apply = Button::new("pick-use", "Use it", "Sets this reference to the selected value").tone(Tone::Primary).off(off);
+    let buttons = [(Foot::Other, beside), (Foot::Does, apply), (Foot::Leaves, cancel())];
+    let answer = menu::dialog_foot_buttons(ui, &buttons, off.is_none().then_some(Foot::Does), Some(Foot::Leaves));
+    match answer {
+        Some(Foot::Other) => {
+            if let Some(t) = target {
+                actions.push(Action::OpenTagBeside(t.id));
+            }
+            return true;
         }
-        done |= row.show(cancel());
-    });
-    let Some((g, id)) = chosen else {
-        return done;
+        Some(Foot::Leaves) => return true,
+        Some(Foot::Does) => {}
+        None if !use_now => return false,
+        None => {}
+    }
+    let (g, id) = match selected {
+        Some(t) => (Some(t.group), t.id.0),
+        None if open.clear => (None, u32::MAX),
+        None => return false,
     };
     let bytes = if tagref {
         // No tag keeps the group the field had.
