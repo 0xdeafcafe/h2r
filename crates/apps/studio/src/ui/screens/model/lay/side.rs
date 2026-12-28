@@ -3,13 +3,15 @@
 
 use std::collections::HashSet;
 
+use bitmap_edit::density;
 use dear_imgui_rs::{ListClipper, Ui};
 
-use super::super::parts::{property, short, thousands, tidy};
-use super::super::Facts;
-use super::super::side::Side;
+use super::super::parts::{find, property, short, thousands, tidy};
+use super::super::{Desk, Facts};
+use super::super::side::{Side, names_tag};
 use super::hand::Hold;
 use super::{Lay, ONE_POINT, What, Wrong, page, repeats, sheet_of, sheet_word};
+use crate::app::edit_lines::tag_ref;
 use crate::app::frame::plural;
 use crate::app::model_view::bench::Wearing;
 use crate::app::model_view::laid::points::project::Seen;
@@ -33,7 +35,9 @@ use crate::ui::shell::Cx;
 const COMPACT_ROWS: usize = 2;
 const SORT_WIDTH: f32 = size::MODEL_OPTION;
 const INSPECTOR_GRID_PAD: Pad = Pad::sides(space::WORD + space::FIELD, space::EDGE);
-const EVEN_OUT: &str = "Makes what is picked as sharp as usual here, or every piece when nothing is, and packs them all again. The new places show as outlines first";
+const EVEN_OUT: &str = "Makes what is picked as sharp as Make it says, or every piece when nothing is, and packs them all again. The new places show as outlines first";
+/// The least and the most Make it takes.
+const MAKE: [f32; 2] = [0.1, 4.0];
 const JOIN: &str = "Lays the smaller piece along the larger where they are one edge of the model, with its paint. The edge it goes to is lit, dashed";
 const MIRROR: (&str, &str, &str, WrapOp) = ("lay-mirror", "Mirror", "Turns the whole piece over, left to right", WrapOp::Mirror);
 const STRAIGHTEN: (&str, &str, &str, WrapOp) = ("lay-straighten", "Straighten", "The least turn of the whole piece that lines the edge that is picked up with the picture, or else its longest side", WrapOp::Straighten);
@@ -122,7 +126,7 @@ pub(super) fn cards(laid: &Laid, survey: &Survey) -> Vec<Cut> {
 pub(super) fn name_of(wrong: Wrong) -> &'static str {
     match wrong {
         Wrong::Far => "Stretched far off",
-        Wrong::Shared => "Pieces that share a place",
+        Wrong::Shared => "Faces on the same spot",
         Wrong::Outside => "Pieces that go round the picture",
         Wrong::Nowhere => "Faces with no place",
         Wrong::Over => "Over the edge",
@@ -160,9 +164,15 @@ fn check(survey: &Survey) -> Vec<Said> {
         let words = format!("Over the edge by {dots}");
         out.push(Said { words, ..row(Icon::Warning, Wrong::Over, note, "What is past the edge shows the other side of the picture. Press to pick it") });
     }
-    if survey.places < survey.rows.len() {
-        let note = format!("{} in {}", thousands(survey.rows.len()), thousands(survey.places));
-        out.push(row(Icon::Info, Wrong::Shared, note, "What is painted on one shows on the others. That is no fault. Press to pick them"));
+    let shared = survey.rows.iter().filter(|r| r.there > 1);
+    if survey.places < survey.rows.len() || !survey.sides.is_empty() {
+        let (note, does) = if shared.clone().all(|r| survey.sides.contains(&r.place)) {
+            ("both sides".to_owned(), "The left of the model and the right of it show the same half of the picture. That is no fault. Press to pick them")
+        } else {
+            let note = format!("{} in {}", thousands(survey.rows.len()), thousands(survey.places));
+            (note, "What is painted on one shows on the others. That is no fault. Press to pick them")
+        };
+        out.push(row(Icon::Info, Wrong::Shared, note, does));
     }
     match survey.outside.as_slice() {
         [] if survey.over.is_empty() => out.push(fine("All inside the picture", "No face goes past its edge")),
@@ -200,7 +210,7 @@ fn fact(ui: &Ui, id: &str, name: &str, does: &str, words: &str) {
 
 impl Lay {
     /// Draws the pane at the right.
-    pub(in crate::ui::screens::model) fn side(&mut self, cx: &mut Cx<'_, '_>, f: &Facts, bands: &mut Side) {
+    pub(in crate::ui::screens::model) fn side(&mut self, cx: &mut Cx<'_, '_>, f: &Facts, bands: &mut Side, desk: &mut Desk) {
         let ui = cx.ui;
         if self.shows.is_none() {
             return note(ui, "Nothing it shows has a material. Pick a version of a part that draws something.");
@@ -228,7 +238,7 @@ impl Lay {
         }
         self.check(ui, bands);
         if !page::weapon(f) && self.ways.look != super::Look::Stretch {
-            self.pictures(cx, bands);
+            self.pictures(cx, bands, desk);
         }
         if page::weapon(f) || !self.footer {
             self.inspector_cards(cx, bands);
@@ -395,7 +405,7 @@ impl Lay {
                     asked = Some(WrapOp::Pack);
                 }
             } else if menu::MenuRow::from_label(&format!("{even}###lay-even")).does(EVEN_OUT).key(Bound::Own("E")).off(off).show(ui) {
-                asked = Some(WrapOp::Even);
+                asked = Some(WrapOp::Even(self.sharp));
             }
             if !separate_cuts {
                 for (id, words, does, key, op) in [CUT, flat(cx.app.model_view.wearing)] {
@@ -472,8 +482,17 @@ impl Lay {
         if let Some(row) = picked {
             fact(ui, "lay-sharp", "Now", "How many pixels it has for its size, beside the others here", &format!("{} the usual", sharp(row)));
         }
-        fact(ui, "lay-sharp-target", "Make it", "Even out uses the usual sharpness for this material", "1.0×");
-        let off = self.off.as_deref();
+        let needs = picked.and_then(|row| density::needs(row.sharp, self.sharp, row.covers, survey.free));
+        let off = self.off.clone();
+        let off = off.as_deref();
+        let tip = Tip::new("Make it", "How sharp Even out makes it, beside the usual for this material. Drag for sharper or coarser");
+        property(ui, "lay-make-row", tip, "", off, |w| {
+            let to = self.draft.number(ui, "lay-make", tip, self.sharp, w, |n| n.step(0.01, 1).unit("×").ends(MAKE).off(off));
+            if let Some(to) = to {
+                // The outlines that show are of what was asked for before.
+                (self.sharp, self.plan) = (to, None);
+            }
+        });
         let pending = self.plan.is_some();
         let (one, all) = actions(ui, |row| {
             let one = if pending || picked.is_some() {
@@ -485,8 +504,11 @@ impl Lay {
             let all = !pending && row.show(Button::new("lay-even-all", "Even out all", EVEN_OUT).key(Bound::Own("Shift+E")).off(off));
             (one, all)
         });
+        if let Some(needs) = needs {
+            note(ui, &needs);
+        }
         if one || all {
-            self.change_wrap(cx, WrapOp::Even, all);
+            self.change_wrap(cx, WrapOp::Even(self.sharp), all);
         }
     }
 
@@ -546,29 +568,30 @@ impl Lay {
         note(ui, "What other faces show is never painted over, and what was painted at its old place is left there.");
     }
 
-    fn pictures(&mut self, cx: &mut Cx<'_, '_>, bands: &mut Side) {
+    fn pictures(&mut self, cx: &mut Cx<'_, '_>, bands: &mut Side, desk: &mut Desk) {
         let ui = cx.ui;
         let Some(made) = self.read.as_ref().and_then(|r| r.made.iter().find(|m| Some(m.material) == self.material)) else { return };
         if made.sheets.is_empty() || !bands.band(ui, "lay-pictures", "Picture", "", true) {
             return;
         }
-        let tags = cx.app.shown_tags();
-        let mut open = None;
+        let material = made.material;
+        let mut to = None;
         for sheet in &made.sheets {
-            let Some(tag) = tags.tag(sheet.bitmap) else { continue };
-            let name = short(&tag.name);
+            let Some(now) = tag_ref(cx.app.shown_tags(), sheet.bitmap) else { continue };
             let label = if sheet_word(&sheet.name) == "Colour" { "Picture" } else { sheet_word(&sheet.name) };
-            let tip = Tip::new(label, "The bitmap used by this material");
-            let id = format!("lay-picture-ref-{}", sheet.name);
-            Property { id: &id, tip, fixed: true, ..Property::default() }.show(ui, |w, _| {
-                let button = Button::new(&id, name, "Opens the picture to paint or change").icon(Icon::Picture).width(w);
-                if button.show(ui) {
-                    open = Some(sheet.bitmap);
-                }
-            });
+            let tip = Tip::new(label, "The picture all with this material wear. Pick or drop another here, or drop one on the model");
+            let id = format!("lay-picture-{}", sheet_word(&sheet.name).to_lowercase());
+            if let Some(path) = names_tag(cx, desk, &id, tip, &["bitm"], Some(&now), self.off.as_deref()) {
+                to = Some((sheet.name.clone(), path));
+            }
         }
-        if let Some(bitmap) = open {
-            cx.actions.push(super::Action::OpenDoc(crate::app::Doc::Tag(bitmap)));
+        match to {
+            Some((name, Some(path))) => match find(cx.app.shown_tags(), &path).map(|t| t.id) {
+                Some(bitmap) => self.put_on(cx, material, &name, bitmap),
+                None => self.refuse(cx.app, format!("{} is not on the level", short(&path))),
+            },
+            Some((_, None)) => self.refuse(cx.app, "A material needs a picture there. Pick another, or take it out on the material's page".to_owned()),
+            None => {}
         }
         if let Some(Ok((also, _))) = self.others(cx.app)
             && let Some(many) = also.many()
@@ -597,9 +620,14 @@ impl Lay {
         fact(ui, "lay-faces", "Faces", "How many faces hang together in it", &thousands(row.faces));
         fact(ui, "lay-covers", "Covers", "How much of the picture it lies on", &format!("{}% of the picture", tidy(row.covers * 100.0)));
         fact(ui, "lay-sharp", "Sharpness", "How many pixels it has for its size, beside the others here", &format!("{} the usual", sharp(row)));
-        let worn = plural(row.there, "place", "places");
-        fact(ui, "lay-worn-in", "Worn in", "How many pieces of the model lie on this place", &worn);
-        if row.round > 1 {
+        let sides = survey.sides.contains(&row.place);
+        if sides {
+            fact(ui, "lay-sides", "Sides", "What is painted on it shows on the left of the model and on the right", "share one half");
+        } else {
+            let worn = plural(row.there, "place", "places");
+            fact(ui, "lay-worn-in", "Worn in", "How many pieces of the model lie on this place", &worn);
+        }
+        if row.round > 1 && !sides {
             fact(ui, "lay-round", "Goes round", "How often it lies on its own place: what is painted there shows as often", &format!("{} times", row.round));
         }
     }
@@ -874,6 +902,8 @@ mod tests {
         let rows = check(&shared);
         assert!(rows.iter().all(|r| r.icon != Icon::Warning), "neither is a fault");
         assert_eq!(rows.iter().map(|r| r.note.as_str()).collect::<Vec<_>>(), ["", "2 in 1", "1 face"]);
+        let sides = Survey { sides: [0].into(), ..shared.clone() };
+        assert_eq!(check(&sides)[1].note, "both sides");
         let far = Survey { far: vec![1, 2], nowhere: vec![3], over: vec![(1, 2.2)], outside: Vec::new(), ..shared };
         let rows = check(&far);
         assert_eq!(rows.iter().map(|r| r.about).collect::<Vec<_>>(), [Wrong::Far, Wrong::Nowhere, Wrong::Over, Wrong::Shared].map(Some));

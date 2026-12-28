@@ -8,6 +8,7 @@
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
+use bitmap_edit::density;
 use dear_imgui_rs::{TextureId, Ui};
 use dear_imgui_wgpu::ExternalTextureId;
 use map::TagId;
@@ -406,6 +407,12 @@ impl View {
             let orbit = &mut cx.app.model_view.state.orbit;
             crate::fields::model_view::turn(orbit, drawn.camera, drawn.bounds, room, &hit, turn, ui);
         }
+        if faces && drag::carrying() {
+            let mouse = ui.io().mouse_pos();
+            let uv = [0, 1].map(|i| (mouse[i] - corner[i]) / room[i].max(1.0));
+            let met = self.drawn.as_mut().and_then(|d| d.as_mut().ok()).and_then(|d| d.face_at(uv));
+            lay.dropped(cx, area, met);
+        }
         self.dropped(cx, f, desk, corner);
         if hit.picked && (!faces || !lay.frame_selection()) {
             self.frame(cx, f, desk.part.clone().as_deref(), desk.point.clone().as_deref());
@@ -600,9 +607,13 @@ impl View {
             crate::fields::model_view::turn(orbit, beneath.camera, drawn.bounds, room, &hit, hit.turn, ui);
         }
         let (camera, aspect) = (beneath.camera, beneath.aspect);
+        let uv = [0, 1].map(|i| (mouse[i] - corner[i]) / room[i].max(1.0));
         if hit.touch.hovered && !hit.touch.held && !on_line {
-            let uv = [0, 1].map(|i| (mouse[i] - corner[i]) / room[i].max(1.0));
             lay.over(drawn.face_from(&camera, aspect, uv));
+        }
+        if drag::carrying() {
+            let met = drawn.face_from(&camera, aspect, uv);
+            lay.dropped(cx, area, met);
         }
         if let Some((at, whole)) = lay.model_click(ui, &hit).filter(|_| !was_held && !boxing) {
             desk.pick(drawn.part_from(cx, f.tag, &camera, aspect, at));
@@ -616,12 +627,14 @@ impl View {
         }
         lay.on_model(&over, &beneath.faces, &camera, aspect);
         over.divide(ui, self.split.at, ["Stretch", "Squares"], on_line || self.split.held);
+
         let labels = ["Coarse", "Sharp"];
-        if primary {
-            over.scale(ui, labels, &stretch_inks());
-            wrap_count(ui, &over, &drawn.posed, lay);
-        } else {
-            over.weapon_scale(ui, labels, &stretch_inks());
+        let shade = if primary { over.scale(ui, labels, &stretch_inks()) } else { over.weapon_scale(ui, labels, &stretch_inks()) };
+        let shade = shade.map(|along| format!("This shade is {:.2}× the usual sharpness", density::of_shade(along)));
+        match shade.or_else(|| lay.density()) {
+            Some(words) => over.count(ui, &words),
+            None if primary => wrap_count(ui, &over, &drawn.posed, lay),
+            None => {}
         }
     }
 
@@ -739,8 +752,8 @@ fn count(ui: &Ui, over: &Over, posed: &Posed) {
 
 fn wrap_count(ui: &Ui, over: &Over, posed: &Posed, lay: &Lay) {
     let all = thousands(posed.piece.triangles());
-    let words = lay.material_faces().map_or_else(|| format!("{all} faces"), |wearing| {
-        format!("{all} faces · {} wearing this material", thousands(wearing))
+    let words = lay.wearing_faces().map_or_else(|| format!("{all} faces"), |wearing| {
+        format!("{all} faces   {} wear this picture", thousands(wearing))
     });
     over.count(ui, &words);
 }

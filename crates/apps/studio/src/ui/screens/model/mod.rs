@@ -65,6 +65,12 @@ const ID: &str = crate::fields::model_view::ID;
 const WRAP_PAGE: &str = "model-wrap";
 const PREVIEW_CONTROL: f32 = size::MODEL_PREVIEW_CONTROL;
 
+/// Whether what a model is lit by has room on the bar of the Wrap bench.
+/// It is in Preview settings as well.
+fn wrap_light(room: f32) -> bool {
+    room >= 10.0 * PREVIEW_CONTROL
+}
+
 /// Show, the divider, the light switch and selector, and Run when it has a clock.
 fn preview_tools_width(run: bool) -> f32 {
     let gap = bar::next_width();
@@ -618,6 +624,10 @@ impl Model {
             if let Some(link) = tag::front(cx.app).map(|(link, _)| link.clone()) {
                 tag::bar::whole(cx, &link, Some(f.tag));
             }
+            if wrap_light(cx.room[0]) {
+                bar::next(ui);
+                lit_by::lit_from(cx, "model-lit-from-bar", PREVIEW_CONTROL, Bound::Own("L"), true);
+            }
         } else {
             let key = if bench == Bench::Shape { Bound::None } else { Bound::Own("L") };
             lit_by::lit_from(cx, "model-lit-from", PREVIEW_CONTROL, key, true);
@@ -810,7 +820,7 @@ impl Screen for Model {
                 match bench {
                     Bench::Shape => return self.shape.side(cx, f, &mut self.desk),
                     Bench::Bumps => return self.bumps.side(cx, &mut self.desk),
-                    Bench::Wrap => return self.lay.side(cx, f, &mut self.side),
+                    Bench::Wrap => return self.lay.side(cx, f, &mut self.side, &mut self.desk),
                     _ => {}
                 }
                 // What was just started, or is a copy of yours, says what it lacks.
@@ -890,7 +900,8 @@ impl Screen for Model {
         if bench == Bench::Wrap {
             bar::document_tools(|| {
                 let tools = 3.0 + f32::from(u8::from(run));
-                let right = lay::Lay::ends_width() + tools * size::TOOL + (tools - 1.0) * bar::next_width();
+                let light = if wrap_light(room) { bar::next_width() + PREVIEW_CONTROL } else { 0.0 };
+                let right = lay::Lay::ends_width() + tools * size::TOOL + (tools - 1.0) * bar::next_width() + light;
                 bar::ends(ui, room, right, draw);
             });
         } else {

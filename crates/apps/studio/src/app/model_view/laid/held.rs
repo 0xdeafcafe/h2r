@@ -346,16 +346,21 @@ impl Laid {
         self.arranged(|_| 1.0)
     }
 
-    /// The same, with the pieces `faces` are of made as sharp as usual here,
-    /// or all of them when there are none.
-    pub fn evened(&self, faces: &[u32]) -> Result<Vec<(Held, Map)>, String> {
+    /// The same, with the pieces `faces` are of made `sharp` times as sharp
+    /// as usual here, or all of them when there are none.
+    pub fn evened(&self, faces: &[u32], sharp: f32) -> Result<Vec<(Held, Map)>, String> {
         let of: HashSet<u32> = faces.iter().filter_map(|n| self.piece_of(*n)).collect();
         let to = |row: &Row| {
             let picked = of.is_empty() || of.contains(&row.piece);
-            if picked && row.sharp.is_finite() && row.sharp > 0.0 { (1.0 / row.sharp).clamp(1.0 / MOST_EVEN, MOST_EVEN) } else { 1.0 }
+            if picked && row.sharp.is_finite() && row.sharp > 0.0 { (sharp / row.sharp).clamp(1.0 / MOST_EVEN, MOST_EVEN) } else { 1.0 }
         };
         if self.survey().rows.iter().all(|r| (to(r) - 1.0).abs() < NEARLY) {
-            return Err(if of.is_empty() { "They are all as sharp as each other already" } else { "It is as sharp as usual here already" }.to_owned());
+            return Err(match (of.is_empty(), (sharp - 1.0).abs() < NEARLY) {
+                (true, true) => "They are all as sharp as each other already".to_owned(),
+                (false, true) => "It is as sharp as usual here already".to_owned(),
+                (true, false) => format!("They are all {sharp:.1}× the usual already"),
+                (false, false) => format!("It is {sharp:.1}× the usual already"),
+            });
         }
         self.arranged(to)
     }

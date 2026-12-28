@@ -12,9 +12,10 @@ mod pick;
 mod side;
 
 use std::cell::OnceCell;
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashMap};
 use std::sync::Arc;
 
+use bitmap_edit::density;
 use bitmap_edit::unwrap::{Line, Look};
 use dear_imgui_rs::{Key, MouseButton, TextureId, Ui};
 use geometry_edit::mesh_edit::ModalKind;
@@ -32,7 +33,7 @@ use crate::app::model_view::bright;
 use crate::app::model_view::laid::held::{Held, Map};
 use crate::app::model_view::laid::points::{Loose, Mode, Spot};
 use crate::app::model_view::laid::points::project::Seen;
-use crate::app::model_view::laid::{Laid, Made, Met, Sheet, Shown, Skinned, Survey, Tile, others};
+use crate::app::model_view::laid::{Laid, Made, Met, Sheet, Shown, Skinned, Survey, Tile, faces_of, others};
 use crate::app::model_view::wearers::Wearers;
 use crate::app::model_view::wrap_edit::{Done, Fits, Named, PINNED, WrapOp};
 use crate::app::model_view::wrap_paint::Paint;
@@ -45,13 +46,14 @@ use crate::app::shell::Dest;
 use crate::theme;
 use crate::ui::kit::bar;
 use crate::ui::kit::button::{self, Tool};
+use crate::ui::kit::drag::{self, Cargo};
 use crate::ui::kit::easel::{Corners, Easel, Mark, View};
 use crate::ui::kit::field::{Combo, Slider};
 use crate::ui::kit::form::Settings;
 use crate::ui::kit::icon::{self, Icon};
 use crate::ui::kit::layout::{Area, Dock, Edge, Len, Pad, Stick};
 use crate::ui::kit::marks::Over;
-use crate::ui::kit::{keys, run, tabs, words};
+use crate::ui::kit::{keys, run, tabs, tips, words};
 use crate::ui::kit::tips::{Bound, Tip};
 use crate::ui::kit::tokens::{self as t, size, space};
 use crate::ui::kit::unwrap::{Unwrapped, Ways};
@@ -183,6 +185,8 @@ enum Waits {
     Own(Option<u16>, bool),
     /// The other model of this weapon laid as the one that shows is.
     Match(TagId),
+    /// This picture worn by a material where it wears another.
+    Wear(u16, String, TagId),
 }
 
 /// The materials of the piece that is drawn.
@@ -190,6 +194,8 @@ struct Read {
     piece: Arc<Piece>,
     tags: u64,
     made: Vec<Made>,
+    /// How many faces each material is on.
+    faces: HashMap<u16, usize>,
 }
 
 /// A picture of the material, flat.
@@ -275,7 +281,7 @@ impl Shows {
             What::Wrong(Wrong::Outside) => self.survey().outside.clone(),
             What::Wrong(Wrong::Over) => pieces(self.survey().over.iter().map(|(p, _)| *p).collect()),
             What::Wrong(Wrong::Nowhere) => self.survey().nowhere.clone(),
-            What::Wrong(Wrong::Shared) => pieces(self.survey().rows.iter().filter(|r| r.there > 1).map(|r| r.piece).collect()),
+            What::Wrong(Wrong::Shared) => pieces(self.survey().rows.iter().filter(|r| r.there > 1 || self.survey().sides.contains(&r.place)).map(|r| r.piece).collect()),
         }
     }
 
@@ -399,6 +405,11 @@ pub(super) struct Lay {
     /// does so far.
     lit: Option<What>,
     next: Option<What>,
+    /// The face of the material the pointer is on, in the same way.
+    on_face: Option<u32>,
+    next_face: Option<u32>,
+    /// How sharp Even out makes a piece, the usual being 1.
+    pub sharp: f32,
     /// What [`Lay::marks`] are of.
     of: [Option<What>; 3],
     marks: [Option<Marked>; 3],
@@ -489,6 +500,9 @@ impl Default for Lay {
             model_box: None,
             lit: None,
             next: None,
+            on_face: None,
+            next_face: None,
+            sharp: 1.0,
             of: [None; 3],
             marks: [None, None, None],
             near: false,
@@ -608,6 +622,10 @@ impl Lay {
             self.lit = next;
             crate::perf::keep_drawing("a face pointed at");
         }
+        let face = self.next_face.take();
+        if std::mem::replace(&mut self.on_face, face) != face {
+            crate::perf::keep_drawing("a face pointed at");
+        }
     }
 
     /// Its picture is in sight.
@@ -641,6 +659,13 @@ impl Lay {
         };
         // One of another material is lit by itself.
         self.next = met.map(|met| on(met).unwrap_or(What::Face(met.face))).or(self.next);
+        self.next_face = met.map(|met| met.face).or(self.next_face);
+    }
+
+    /// How sharp the face the pointer is on is, while the stretch shows.
+    pub(super) fn density(&self) -> Option<String> {
+        let (dots, wide) = self.shows.as_ref()?.laid.density(self.on_face?)?;
+        Some(format!("{} dots to a unit, {:.1}× the usual", super::parts::tidy(dots), 1.0 / wide.max(1e-6)))
     }
 
     /// A face of the model was pressed, whose material comes with it. A
@@ -809,6 +834,56 @@ impl Lay {
         }
     }
 
+    /// Has `material` show picture `bitmap` where it shows the one called
+    /// `name`. One step of Undo.
+    fn put_on(&mut self, cx: &mut Cx<'_, '_>, material: u16, name: &str, bitmap: TagId) {
+        let Some(made) = self.read.as_ref().and_then(|r| r.made.iter().find(|m| m.material == material)) else { return };
+        let Some(sheet) = made.sheets.iter().find(|s| s.name == name) else {
+            return self.refuse(cx.app, "Its material wears no picture there".to_owned());
+        };
+        match cx.app.wear_picture(made, sheet, bitmap) {
+            Ok(()) => {
+                self.why = None;
+                let picture = cx.app.shown_tags().tag(bitmap).map(|t| short(&t.name).to_owned()).unwrap_or_default();
+                cx.app.info(format!("{picture} is worn instead, by all with this material"));
+            }
+            Err(why) if is_reading(&why) => self.wait(Waits::Wear(material, name.to_owned(), bitmap)),
+            Err(why) => self.refuse(cx.app, why),
+        }
+    }
+
+    /// A picture let go of over the model: the material under the pointer
+    /// wears it instead of the picture that shows. `met` is the face there.
+    pub(super) fn dropped(&mut self, cx: &mut Cx<'_, '_>, area: Area, met: Option<Met>) {
+        let (corner, end) = area.corners();
+        let off = self.off.clone();
+        let mut to = None;
+        let landed = drag::land(cx.ui, corner, end, |c| {
+            let Cargo::Tag { class, .. } = &c.what else { return None };
+            if class != "bitm" {
+                return Some(Err("Only a picture can be worn here".to_owned()));
+            }
+            if let Some(off) = off {
+                return Some(Err(off));
+            }
+            let Some(met) = met else { return Some(Err("Let it go over the model".to_owned())) };
+            let made = self.read.as_ref().and_then(|r| r.made.iter().find(|m| m.material == met.material));
+            // Where the picture that shows is the material's own, that one.
+            let name = self.sheet.as_deref().filter(|_| self.material == Some(met.material));
+            let Some(sheet) = made.and_then(|m| sheet_of(&m.sheets, name)) else {
+                return Some(Err("Its material wears no picture there".to_owned()));
+            };
+            let words = format!("Wears it as its {}", sheet_word(&sheet.name).to_lowercase());
+            to = Some((met.material, sheet.name.clone()));
+            Some(Ok(words))
+        });
+        let (Some(Cargo::Tag { path, .. }), Some((material, name))) = (landed.map(|c| c.what), to) else { return };
+        match super::parts::find(cx.app.shown_tags(), &format!("bitm:{path}")).map(|t| t.id) {
+            Some(bitmap) => self.put_on(cx, material, &name, bitmap),
+            None => self.refuse(cx.app, format!("{} is not on the level", short(&path))),
+        }
+    }
+
     /// Why the pictures of its own that were offered can't be had, when they
     /// can't be yet or at all.
     fn own_off(&mut self, app: &mut App) -> Option<String> {
@@ -902,7 +977,7 @@ impl Lay {
         let mut lines = Vec::new();
         // Where the change itself will lay them.
         let wider = self.tag.map(|tag| app.laid_by_hidden(tag, &shows.laid)).transpose()?.flatten();
-        for (held, map) in wider.as_ref().unwrap_or(&shows.laid).evened(&faces)? {
+        for (held, map) in wider.as_ref().unwrap_or(&shows.laid).evened(&faces, self.sharp)? {
             let of: Vec<u32> = held.parts.iter().flat_map(|p| p.faces.iter().copied()).collect();
             lines.extend(shows.laid.rim_of(&of).into_iter().map(|l| l.map(|p| map.at(p))));
         }
@@ -920,7 +995,7 @@ impl Lay {
         self.refresh();
         let plan = self.plan.take();
         // New sizes are looked at before they are kept.
-        if plan.is_none() && op == WrapOp::Even && self.off.is_none() {
+        if plan.is_none() && matches!(op, WrapOp::Even(_)) && self.off.is_none() {
             match self.plan(cx.app, even_all) {
                 Ok(plan) => (self.plan, self.why) = (Some(plan), None),
                 Err(why) => {
@@ -959,7 +1034,7 @@ impl Lay {
         let alone = loose.zip(map).map(|(l, map)| (l.points.clone(), map));
         // Some of a piece can be laid out again without the rest of it.
         let faces = if matches!(op, WrapOp::Flat { .. } | WrapOp::Lay(_)) { picked.or(whole) } else { whole }.unwrap_or_default();
-        let faces = if op == WrapOp::Even && plan.is_some_and(|(_, _, all)| all) { Vec::new() } else { faces };
+        let faces = if matches!(op, WrapOp::Even(_)) && plan.is_some_and(|(_, _, all)| all) { Vec::new() } else { faces };
         let several = matches!(self.picked, Some(What::Several(_)));
         let along = matches!(op, WrapOp::Cut | WrapOp::Join | WrapOp::Pin);
         let spots = map.or(along.then_some(Map::NONE)).filter(|_| several).map(|map| (shows.several.picks.mode, laid.spots(&shows.several.picks, &map)));
@@ -1097,6 +1172,18 @@ impl Lay {
         })
     }
 
+    /// What is said beside the pointer on the picture while the stretch
+    /// shows: the piece there, and how sharp it is.
+    fn say_piece(&self, ui: &Ui) {
+        let Some(shows) = self.shows.as_ref().filter(|_| self.ways.look == Look::Stretch) else { return };
+        let Some((n, row)) = self.next_face.and_then(|f| shows.laid.piece_of(f)).and_then(|p| shows.survey().row(p)) else { return };
+        let of = if row.faces == 1 { "1 face".to_owned() } else { format!("{} faces", thousands(row.faces)) };
+        let does = format!("{of}, {:.1}× the usual sharpness. {}.", row.sharp, density::dots(row.sharp));
+        let here = self.next_face.and_then(|f| shows.laid.density(f));
+        let note = here.map(|(dots, _)| format!("{} dots to a unit here", super::parts::tidy(dots))).unwrap_or_default();
+        tips::over_mark(ui, &format!("lay-under-{n}"), Tip::new(&format!("Piece {}", n + 1), &does).note(&note));
+    }
+
     /// How often a mark on what is picked shows, when who else wears its
     /// place is to be said, and whether that is once.
     pub(super) fn also(&self) -> Option<(String, bool)> {
@@ -1122,8 +1209,13 @@ impl Lay {
         })
     }
 
-    pub(super) fn material_faces(&self) -> Option<usize> {
-        Some(self.shows.as_ref()?.laid.faces())
+    /// The faces of the model that wear the picture that shows, of whichever
+    /// material.
+    pub(super) fn wearing_faces(&self) -> Option<usize> {
+        let picture = self.shows.as_ref()?.flat.bitmap?;
+        let read = self.read.as_ref()?;
+        let wear = read.made.iter().filter(|m| m.sheets.iter().any(|s| (s.bitmap, s.image) == picture));
+        Some(wear.filter_map(|m| read.faces.get(&m.material)).sum())
     }
 
     /// Reads what is shown of `piece`: its materials, and the picture of the
@@ -1153,7 +1245,7 @@ impl Lay {
                 self.material = made.iter().find(|m| Some(&m.shader) == shader.as_ref()).map(|m| m.material);
                 (self.kept, self.again) = (None, false);
             }
-            (self.read, anew) = (Some(Read { piece: piece.clone(), tags, made }), true);
+            (self.read, anew) = (Some(Read { faces: faces_of(piece), piece: piece.clone(), tags, made }), true);
         }
         if self.part != desk.part {
             let mut waits = false;
@@ -1255,6 +1347,7 @@ impl Lay {
             Some(Waits::Pack) => self.change(cx, WrapOp::Pack),
             Some(Waits::Own(material, packs)) if material == self.material => self.own_picture(cx, packs),
             Some(Waits::Match(tag)) if tag == f.tag => self.match_other(cx, tag),
+            Some(Waits::Wear(material, name, bitmap)) => self.put_on(cx, material, &name, bitmap),
             _ => {}
         }
         // It was said how wide they come out there.
@@ -1295,7 +1388,8 @@ impl Lay {
         let mut wear = None;
         let mut material = None;
         // The shared model toolbar keeps its view controls at the right.
-        let reserve = Self::ends_width() + 4.0 * (size::TOOL + bar::next_width()) + space::edge();
+        let light = if super::wrap_light(cx.room[0]) { super::PREVIEW_CONTROL + bar::next_width() } else { 0.0 };
+        let reserve = Self::ends_width() + 4.0 * (size::TOOL + bar::next_width()) + light + space::edge();
         let has_room = |width| ui.content_region_avail()[0] >= reserve + width;
         let label_width = |words| ui.calc_text_size(words)[0] + 2.0 * space::icon();
         let wear_width = label_width("Wearing") + tabs::switch_width(ui, &wearing) + bar::gap_width() + size::TOOL;
@@ -1622,6 +1716,10 @@ impl Lay {
         }
         let there = if hit.touch.hovered { Under::on_picture(laid, mode, hit.at, hit.lies.zoom) } else { Under::default() };
         let first = there.first(laid, mode);
+        self.next_face = there.faces.first().copied().or(self.next_face);
+        if hit.touch.hovered && !hit.touch.held && !there.faces.is_empty() {
+            self.say_piece(ui);
+        }
         let on = match (self.picked, held) {
             (Some(What::Several(_)), _) => shows.several.has(&there),
             (_, Some(Hold::Pieces(h))) => there.faces.iter().any(|n| h.parts.iter().any(|p| p.faces.contains(n))),
@@ -1825,15 +1923,15 @@ impl Lay {
         }
         if (self.plan.is_some() || self.offer.is_some()) && [Key::Enter, Key::KeypadEnter].iter().any(|k| ui.is_key_pressed_with_repeat(*k, false)) {
             if self.plan.is_some() {
-                self.change(cx, WrapOp::Even);
+                self.change(cx, WrapOp::Even(self.sharp));
             } else {
                 self.pack_on_its_own(cx);
             }
         }
         if back && ui.is_key_pressed_with_repeat(Key::E, false) {
-            self.change_wrap(cx, WrapOp::Even, true);
+            self.change_wrap(cx, WrapOp::Even(self.sharp), true);
         }
-        for (key, op) in [(Key::U, cx.app.model_view.wearing.flat()), (Key::P, WrapOp::Pack), (Key::E, WrapOp::Even)] {
+        for (key, op) in [(Key::U, cx.app.model_view.wearing.flat()), (Key::P, WrapOp::Pack), (Key::E, WrapOp::Even(self.sharp))] {
             if ui.is_key_pressed(key) && !back {
                 self.change(cx, op);
             }

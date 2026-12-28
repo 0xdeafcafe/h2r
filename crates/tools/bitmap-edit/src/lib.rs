@@ -79,6 +79,7 @@ mod selection;
 mod text;
 mod tiles;
 mod transform;
+pub mod density;
 pub mod unwrap;
 mod view;
 mod warp;

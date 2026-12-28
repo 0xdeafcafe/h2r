@@ -7,7 +7,7 @@ use std::collections::BTreeSet;
 use map::TagId;
 use shader_edit::instance::{Edit, ShaderTag, Slot, SlotKind, SlotValue};
 
-use super::laid::Made;
+use super::laid::{Made, Sheet};
 use super::wearers::{Wearers, once, wearing};
 use super::wrap_edit::NO_LEVEL;
 use crate::app::shader_users::Graph;
@@ -27,6 +27,15 @@ fn slots(shader: &ShaderTag, of: &BTreeSet<Picture>, find: impl Fn(&str) -> Opti
         of.contains(&picture).then_some((slot, picture))
     };
     (0..shader.slots(SlotKind::Bitmap)).filter_map(shows).collect()
+}
+
+/// The slot of `shader` that shows `sheet`: by what it is for, then by the
+/// picture in it.
+fn slot_of(shader: &ShaderTag, sheet: &Sheet, find: impl Fn(&str) -> Option<TagId>) -> Option<usize> {
+    let names = shader.names();
+    let named = |slot: usize| names.of(Slot::new(SlotKind::Bitmap, slot)).is_some_and(|n| n.name == sheet.name);
+    let there = slots(shader, &[(sheet.bitmap, sheet.image)].into(), find);
+    there.iter().find(|(slot, _)| named(*slot)).or(there.first()).map(|(slot, _)| *slot)
 }
 
 /// Whether another of the materials `all` of a model than the one with
@@ -69,6 +78,31 @@ impl App {
         once(made).into_iter().filter(shown).collect()
     }
 
+    /// Has material `made` show bitmap `picture` where it shows `sheet`, as
+    /// one step of Undo. All with the material show it.
+    pub(crate) fn wear_picture(&mut self, made: &Made, sheet: &Sheet, picture: TagId) -> Result<(), String> {
+        if self.browsing().is_some() || !self.session.is_open() {
+            return Err(NO_LEVEL.to_owned());
+        }
+        let shader = self.material_of(made)?;
+        if let Some(why) = self.shown_tags().refusal(shader) {
+            return Err(format!("Its material can't be changed: {why}"));
+        }
+        let path = self.shown_tags().tag(picture).filter(|t| t.group.0 == *b"bitm").map(|t| t.name.clone()).ok_or("Only a picture can be worn")?;
+        if picture == sheet.bitmap {
+            return Err("It wears that picture already".to_owned());
+        }
+        let open = self.disc().read(("worn instead", u64::from(shader.0)), || self.shader_doc(shader))?;
+        let slot = slot_of(&open.shader, sheet, |path| tag_api::find_tag(self.shown_tags(), &format!("bitm:{path}"))).ok_or(NO_SLOT)?;
+        let images = self.image_count(&path);
+        let mut edits = vec![Edit::Bitmap { slot, path: Some(path), images }];
+        // The new one can have fewer images than the old.
+        if sheet.image >= usize::from(images.max(1)) {
+            edits.push(Edit::Image { slot, image: 0 });
+        }
+        self.edit_shader(shader, &edits, None)
+    }
+
     /// Gives material `made` of render model `mode` a copy of each of its
     /// pictures that lies on it once and that other models or other materials
     /// of this one show, as one step of Undo: how many those are. `two` is
@@ -106,7 +140,6 @@ impl App {
 
 #[cfg(test)]
 mod tests {
-    use super::super::laid::Sheet;
     use super::*;
 
     #[test]

@@ -108,21 +108,22 @@ impl Over {
         self.chip(ui, [self.min[0] + space::WORD, y - size::TOOL * 0.5], under, t::TEXT);
     }
 
-    /// Vehicle-width colour scale in a chip at the foot on the left.
-    pub(crate) fn scale(&self, ui: &Ui, labels: [&str; 2], inks: &[[f32; 4]]) {
-        self.draw_scale(ui, labels, inks, VEHICLE_SCALE);
+    /// Vehicle-width colour scale in a chip at the foot on the left. How far
+    /// along the colours the pointer is, 0 to 1, while it is on them.
+    pub(crate) fn scale(&self, ui: &Ui, labels: [&str; 2], inks: &[[f32; 4]]) -> Option<f32> {
+        self.draw_scale(ui, labels, inks, VEHICLE_SCALE)
     }
 
     /// Colour scale for stacked weapon views.
-    pub(crate) fn weapon_scale(&self, ui: &Ui, labels: [&str; 2], inks: &[[f32; 4]]) {
-        self.draw_scale(ui, labels, inks, WEAPON_SCALE);
+    pub(crate) fn weapon_scale(&self, ui: &Ui, labels: [&str; 2], inks: &[[f32; 4]]) -> Option<f32> {
+        self.draw_scale(ui, labels, inks, WEAPON_SCALE)
     }
 
-    fn draw_scale(&self, ui: &Ui, [from, to]: [&str; 2], inks: &[[f32; 4]], ideal: f32) {
+    fn draw_scale(&self, ui: &Ui, [from, to]: [&str; 2], inks: &[[f32; 4]], ideal: f32) -> Option<f32> {
         let [a, b] = [from, to].map(|w| ui.calc_text_size(w)[0].ceil());
         let room = self.max[0] - self.min[0] - a - b - 6.0 * space::WORD;
         if room < 2.0 || self.max[1] - self.min[1] < size::TOOL + 2.0 * space::WORD {
-            return;
+            return None;
         }
         let ramp = room.min(ideal);
         let w = a + b + ramp + 4.0 * space::WORD;
@@ -145,6 +146,8 @@ impl Over {
             line(&dl, [left, top], [left + ramp, top + SCALE_H], t::MARK_EDGE);
         }
         text(ui, &dl, left + ramp + space::WORD, y, size::TOOL, b + 1.0, t::LABEL, to);
+        let on = ui.is_window_hovered() && ui.is_mouse_hovering_rect([left, y], [left + ramp, y + size::TOOL]);
+        on.then(|| (ui.io().mouse_pos()[0] - left) / ramp)
     }
 
     /// The chip at its foot on the left: a line about what is picked, after

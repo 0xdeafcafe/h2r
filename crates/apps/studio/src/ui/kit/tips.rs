@@ -467,7 +467,7 @@ pub(crate) fn last(ui: &Ui, tip: &Tip<'_>) {
 }
 
 /// A tip for a picture handle whose shape supplies its own hover test.
-pub(super) fn over_mark(ui: &Ui, id: &str, tip: Tip<'_>) {
+pub(crate) fn over_mark(ui: &Ui, id: &str, tip: Tip<'_>) {
     let asked = Asked {
         id: ui.get_id(id).raw(),
         name: say(tip.name).into_owned(),

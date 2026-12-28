@@ -189,7 +189,9 @@ with them.
 | Go through what is wrong | `N`, or a row of **Check**, which lights and picks its faces |
 | See another of its pictures | **Sheet** or `V`. **Compare** or `Shift+V` shows two with a line to drag. Both are in **Preview settings** when the bar is too narrow |
 | See a dark one | **Brighter**, on screen alone |
-| Change the picture | **Open the picture**, `Cmd+Down` |
+| Paint on the picture | **Open the picture**, `Cmd+Down` |
+| Wear another picture | Drop one on the model, where the material under the pointer takes it, or pick or drop one in **Picture** in Properties. One step of Undo. All with that material wear it (`App::wear_picture`) |
+| Read a sharpness | In **Stretch**, point at a face for its dots to a unit, at a piece on the picture for what is wrong with it, or at the colours for what a shade means |
 
 | To change how it lies | Do |
 |---|---|
@@ -203,7 +205,7 @@ with them.
 | **From ahead**, **From six sides**, **Round it** | The picked faces as one, seen from where they look to; each from the side it looks to; or as a label goes round a tin, cut open once. As sharp as the rest, and where there is room |
 | **Pin**, `Shift+P` | What is picked stays where it lies: a move goes without it and the faces round it stretch, and **Lay flat** brings what it lays out to it. Again unpins it, and with nothing picked all of them |
 | **Pack**, `P` | Every piece beside the others, and beside what the model's other materials show on the same picture, with 4 pixels between, at the size they are. When they don't fit so, the pane says what can be done. Those that share a place still do |
-| **Even out**, `E` | Gives what is picked, or every piece with nothing picked, the sharpness that is usual here, and packs them again. The new places show as outlines first: `E` or Return keeps them, Escape leaves them |
+| **Even out**, `E` | Gives what is picked, or every piece with nothing picked, the sharpness **Make it** says, 1 being the usual here, and packs them again. The pane says when that needs more room than is free. The new places show as outlines first: `E` or Return keeps them, Escape leaves them |
 | **Give this its own** | One of several on a place goes to where nothing lies. The pane says how much it needs and how much is free |
 
 - Points, edges and faces go alone, and the faces beside them stretch after
@@ -316,7 +318,7 @@ with them.
 | Stretched far off | A face's pixels are over twice as wide or as narrow as usual. Usual is the mean of the doublings, each face by its size |
 | Faces with no place | They lie on a line or a point of the picture |
 | Over the edge by N dots | A piece crosses the edge by half a pixel to a sixteenth of the picture, and the picture does not repeat |
-| Pieces that share a place | A note: each covers most of the other, or they lie corner on corner |
+| Faces on the same spot | A note: each covers most of the other, or they lie corner on corner. **both sides** when all that do are the left and the right of the model |
 | Pieces that go round the picture | A note: they go past the edge farther than that, or the picture repeats |
 
 - The page has panes of its own. What the model is made of starts put away,
