@@ -29,7 +29,7 @@ impl References {
     }
 }
 
-struct Buffer {
+pub(in crate::app) struct Buffer {
     before: String,
     after: String,
     edits: Vec<(Range<usize>, String)>,
@@ -45,7 +45,19 @@ impl Buffer {
         }
     }
 
-    fn expected(&self, undo: bool) -> &str {
+    /// Another text's part of a change: `edits` in the order they stand.
+    pub(in crate::app) fn ranges(text: &str, edits: Vec<(Range<usize>, String)>) -> Result<Self, String> {
+        let (mut after, mut from) = (String::with_capacity(text.len()), 0);
+        for (range, new) in &edits {
+            after.push_str(text.get(from..range.start).ok_or("The text changed while it was looked through")?);
+            after.push_str(new);
+            from = range.end;
+        }
+        after.push_str(text.get(from..).ok_or("The text changed while it was looked through")?);
+        Ok(Self { before: text.to_owned(), after, edits })
+    }
+
+    pub(in crate::app) fn expected(&self, undo: bool) -> &str {
         if undo { &self.after } else { &self.before }
     }
 
@@ -390,6 +402,12 @@ impl App {
             .is_some_and(|(_, after)| same_tables(&current.tables, after))
     }
 
+    /// Whether such a rename is what Undo of the level takes next.
+    pub(in crate::app) fn level_rename_is_next(&self) -> bool {
+        self.level_rename_holds_script_undo()
+            && self.map_newest().is_some_and(|serial| self.scripts.level_names.renames.steps.contains_key(&serial))
+    }
+
     fn take_script_rename(&mut self, step: &Step, serial: u64, undo: bool) -> Result<(), String> {
         if let Some(change) = &step.game_type
             && (self.rules.path != change.path
@@ -453,7 +471,7 @@ impl App {
     }
 }
 
-fn rename_code(
+pub(in crate::app) fn rename_code(
     editor: &mut crate::ui::kit::code::Editor,
     text: &mut String,
     cursor: usize,

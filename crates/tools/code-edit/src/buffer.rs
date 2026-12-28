@@ -749,6 +749,13 @@ impl Buffer {
         self.redo.last().is_some_and(|action| action.transaction.is_none())
     }
 
+    /// The next step back (`undo`) or on is part of a change to several
+    /// buffers, which its owner steps.
+    pub fn owner_steps(&self, undo: bool) -> bool {
+        let next = if undo { self.undo.back() } else { self.redo.last() };
+        next.is_some_and(|action| action.transaction.is_some())
+    }
+
     pub fn undo(&mut self) -> bool {
         self.can_undo() && self.undo_action()
     }

@@ -61,7 +61,7 @@ scripts are shown. Each definition keeps its own source undo history.
 | **Option+Shift+F** | Format the definition |
 | A gutter arrow | Fold or expand the body while keeping the original line numbers |
 
-| **F2** | Renames the squad or trigger volume under the cursor ("Renaming") |
+| **F2** | Renames the script, global, squad or trigger volume under the cursor ("Renaming") |
 | **F9**, or a press left of the line number | Sets a stop on the line, or takes it off |
 | The folded overview at the right edge | The whole text, small. A press goes there |
 
@@ -109,7 +109,7 @@ Code: `crates/apps/studio/src/ui/screens/script/find.rs`.
 |---|---|
 | **Return**, **Shift+Return**, the arrows | Goes to the next or the one before, in whichever script has it |
 | Aa, Whole name | Matches capitals, and leaves out longer names and comments |
-| Replace, Replace all | Changes the texts, not the level. Replace all is a step of undo in each script |
+| Replace, Replace all | Changes the texts, not the level. Replace all is one step of undo over every script it changed (`App::scripts_replace`), taken back from any of them. When one of the texts changed after it, Undo says which |
 | In | This level, or the script shown |
 
 **Uses** lists every place the name under the cursor stands, with what the call
@@ -120,8 +120,14 @@ there does. While the finder is open it lists what was found. A press goes to it
 **F2** on a squad or a trigger volume opens a field over the name. It says how
 many uses change, and **Rename** changes the level's thing and all of them as
 one step of the level's undo (`App::rename_with_scripts`). A name another thing
-has is refused with the reason. On a script or a global it opens the finder on
-every whole use, for **Replace all**. Other things are renamed on their own page.
+has is refused with the reason. Other things are renamed on their own page.
+
+On a script or a global it changes the name in the level's tables, every script
+that uses it and every text being written, as one step of the scripts' undo
+(`App::rename_definition`, `crates/apps/studio/src/app/script_many.rs`). What is
+written in a draft stays, with the name changed in it. A comment is left as it
+is. A squad or an order that names the script in the level keeps the old name.
+The agent API has it as `script.rename`.
 Code: `crates/apps/studio/src/ui/screens/script/rename.rs`.
 
 ## Help

@@ -17,6 +17,7 @@ use std::time::Instant;
 use agent_proto::RpcError;
 use agent_proto::hs::{StepHow, SwapThreads};
 use hs::{Item, NameFrom, Purpose};
+use script_steps::Find;
 use serde_json::{Value, json};
 use studio_proto::{code, method as m};
 
@@ -82,6 +83,20 @@ const METHODS: &[MethodDef] = &[
         r#"{"name?":"string","start":"integer","end":"integer","source":"string","was?":"string"}"#,
         r#"{"name":"string","item":"script|global","changed":"boolean","dirty":"boolean"}"#,
         r#"{"name":"main","start":0,"end":0,"source":"; Main script\n"}"#,
+    ),
+    def(
+        m::SCRIPT_REPLACE_ALL,
+        "Replace every place `find` stands in the level's scripts, as they are being written, in one undo step over all of them (script.undo takes it back). `case` makes capitals and small letters matter, `whole` leaves out longer names that have it in them, and comments. The edits stay in the drafts until compiled",
+        r#"{"find":"string","with":"string","case?":"boolean","whole?":"boolean"}"#,
+        r#"{"places":"integer","scripts":"integer"}"#,
+        r#"{"find":"door","with":"gate","whole":true}"#,
+    ),
+    def(
+        m::SCRIPT_RENAME,
+        "Give a script or a global of the level another name, with every script that uses it, in one undo step over the level and the drafts (F2 on its name). Without `apply` nothing changes and the answer says how many uses change. REFUSED for a name another one has, one the game's scripts can not spell, or one too long",
+        r#"{"name?":"string","to":"string","apply?":"boolean"}"#,
+        r#"{"name":"string","item":"script|global","applied":"boolean","uses":"integer","scripts":"integer"}"#,
+        r#"{"name":"helper","to":"open_the_door"}"#,
     ),
     def(
         m::SCRIPT_AT,
@@ -273,6 +288,20 @@ fn call(app: &mut App, method: &str, p: &P) -> Reply {
             }))
         }
         m::SCRIPT_TEXT | m::SCRIPT_REPLACE | m::SCRIPT_AT => code_text(app, method, p),
+        m::SCRIPT_REPLACE_ALL => {
+            let what = p.str("find")?;
+            let edits = app.scripts_edits(what, Find { case: p.bool("case")?, whole: p.bool("whole")? }, p.str("with")?);
+            let reach = edits.and_then(|edits| app.scripts_replace(edits, format!("replace {what}")));
+            let reach = reach.map_err(|why| err(code::REFUSED, why))?;
+            Ok(json!({ "places": reach.places, "scripts": reach.scripts }))
+        }
+        m::SCRIPT_RENAME => {
+            let item = pick(app, p.opt_str("name")?)?;
+            let (to, apply) = (p.str("to")?, p.bool("apply")?);
+            let reach = if apply { app.rename_definition(item, to) } else { app.preview_definition_rename(item, to) };
+            let reach = reach.map_err(|why| err(code::REFUSED, why))?;
+            Ok(json!({ "name": to, "item": item_kind(item), "applied": apply, "uses": reach.places, "scripts": reach.scripts }))
+        }
         m::SCRIPT_FOLLOW => {
             let item = pick(app, p.opt_str("name")?)?;
             let index = p.usize("link")?;

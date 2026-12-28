@@ -181,7 +181,7 @@ pub fn method_refusal(method: &str) -> Option<&'static str> {
     if matches!(method, "ground.build" | "ground.save") {
         return Some(HIDDEN[4].1);
     }
-    if matches!(method, "script.compile" | "script.undo") {
+    if matches!(method, "script.compile" | "script.rename" | "script.undo") {
         return Some(HIDDEN[3].1);
     }
     if matches!(method, "tag.set" | "tag.reset" | "tag.level.clear" | "tag.level.move" | "tag.own.make" | "tag.own.share" | "tag.take" | "tag.import" | "tag.new_from")

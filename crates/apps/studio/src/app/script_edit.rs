@@ -24,12 +24,16 @@
 //! compile.
 
 use ::content::level_doc::ScriptsDoc;
+use std::collections::{BTreeMap, BTreeSet};
+use std::sync::Arc;
+
 use hs::casts::types::{OBJECT_NAME, SCENERY_NAME};
 use hs::table_writes;
 use hs::{Expression, Item, Literal, Message, Options, Scenario};
 use scenario_edit::NameKind;
 
 use super::level_file::grown;
+use super::script_many::Texts;
 use super::scripts::Loaded;
 
 /// The map's tables as opened and the header they were read from, with
@@ -46,6 +50,8 @@ pub struct Doc {
     /// with the compile's stamp.
     undo: Vec<(u64, Scenario)>,
     redo: Vec<(u64, Scenario)>,
+    /// What a step did to the texts being written, by its stamp.
+    texts: BTreeMap<u64, Arc<Texts>>,
     /// The last compile's stamp.
     stamp: u64,
 }
@@ -58,6 +64,7 @@ impl Doc {
             header,
             undo: Vec::new(),
             redo: Vec::new(),
+            texts: BTreeMap::new(),
             stamp: 0,
         }
     }
@@ -65,6 +72,26 @@ impl Doc {
     /// Compiles that can be undone, and undone ones that can be redone.
     pub fn depth(&self) -> (usize, usize) {
         (self.undo.len(), self.redo.len())
+    }
+
+    /// Keeps the tables as they were before a step, and what the step does
+    /// to the texts. Gives the step's stamp.
+    pub(super) fn keep(&mut self, was: Scenario, texts: Option<Arc<Texts>>) -> u64 {
+        self.stamp += 1;
+        self.undo.push((self.stamp, was));
+        self.redo.clear();
+        if let Some(texts) = texts {
+            self.texts.insert(self.stamp, texts);
+        }
+        let stands: BTreeSet<u64> = self.undo.iter().map(|(stamp, _)| *stamp).collect();
+        self.texts.retain(|stamp, _| stands.contains(stamp));
+        self.stamp
+    }
+
+    /// What the steps are called, the next to be taken first.
+    pub fn titles(&self, redo: bool) -> impl Iterator<Item = &str> {
+        let stack = if redo { &self.redo } else { &self.undo };
+        stack.iter().rev().map(|(stamp, _)| self.texts.get(stamp).map_or("compile the scripts", |t| t.title.as_str()))
     }
 
     pub(super) fn clear_redo(&mut self) {
@@ -428,9 +455,7 @@ impl super::App {
         let Some(Ok(l)) = &mut self.scripts.state else {
             unreachable!("read above");
         };
-        doc.stamp += 1;
-        doc.undo.push((doc.stamp, std::mem::replace(l, next).tables));
-        doc.redo.clear();
+        doc.keep(std::mem::replace(l, next).tables, None);
         self.scripts_hold_names();
         self.scripts_compiled();
         self.scripts_said(said);
@@ -443,7 +468,15 @@ impl super::App {
     pub fn script_step(&mut self, redo: bool) -> Result<bool, Refusal> {
         self.sync_scripts();
         if !redo && self.level_rename_holds_script_undo() {
-            return Err(Refusal::refused("Undo the level rename from World to take back its script edits too"));
+            // A squad or a volume renamed here is the level's step.
+            if !self.level_rename_is_next() {
+                return Err(Refusal::refused("The level was changed after that rename. Undo those changes on its page first"));
+            }
+            return Ok(self.map_step(true));
+        }
+        let texts = self.scripts.edit.as_ref().and_then(|doc| doc.texts.get(&doc.top(redo)?).cloned());
+        if let Some(why) = texts.as_ref().and_then(|t| self.texts_refusal(t, !redo)) {
+            return Err(Refusal::Refused(why));
         }
         let doc = self
             .scripts
@@ -503,6 +536,10 @@ impl super::App {
         self.scripts_hold_names();
         self.scripts_compiled();
         self.scripts_said(said);
+        if let Some(texts) = texts {
+            self.move_texts(&texts, stamp, !redo);
+            self.scripts.compiles += 1;
+        }
         Ok(true)
     }
 

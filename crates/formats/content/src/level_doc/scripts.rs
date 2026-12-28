@@ -54,6 +54,9 @@ pub struct DefineDoc {
     /// [`source_hash`] of the map's own; none for one the map does not have.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub was: Option<String>,
+    /// What the map calls it, for one the level gave another name.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub from: Option<String>,
     /// How many lines of the map's own scripts are in it ([`kept_lines`]).
     #[serde(default, skip_serializing_if = "is_none")]
     pub kept: u32,
@@ -177,6 +180,7 @@ mod tests {
             kind: SCRIPT.into(),
             name: name.into(),
             was: None,
+            from: None,
             kept: 0,
             source: source.into(),
         }

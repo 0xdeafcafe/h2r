@@ -106,6 +106,12 @@ impl<'a> Button<'a> {
         self
     }
 
+    /// One that stays on until it is pressed again, and whether it is on.
+    pub(crate) fn switched(mut self, on: bool) -> Self {
+        self.switched = on;
+        self
+    }
+
     /// As tall as the field it stands beside.
     pub(crate) fn beside_field(mut self) -> Self {
         self.height = Some(size::field());

@@ -90,9 +90,17 @@ pub fn said(
     };
     let mut doc = ScriptsDoc::default();
     let mut changed = Vec::new();
-    for d in definitions(now, catalog)? {
+    let all = definitions(now, catalog)?;
+    // One the map has at the same place, under a name that nothing has now.
+    let from = |d: &ItemSource| {
+        let was = own.iter().find(|o| o.item == d.item && o.name != d.name)?;
+        named(&all, kind(d.item), &was.name).is_none().then_some(was)
+    };
+    for d in &all {
         let Some(at) = root(now, d.item) else { continue };
-        let before = named(&own, kind(d.item), &d.name);
+        let kept_name = named(&own, kind(d.item), &d.name);
+        let renamed = kept_name.is_none().then(|| from(d)).flatten();
+        let before = kept_name.or(renamed);
         if let Some(b) = before
             && b.source == d.source
             && let Some(was_at) = root(was, b.item)
@@ -103,10 +111,11 @@ pub fn said(
         changed.push(at);
         doc.defines.push(DefineDoc {
             kind: kind(d.item).to_owned(),
-            name: d.name,
+            name: d.name.clone(),
             was: before.map(|b| source_hash(&b.source)),
+            from: renamed.map(|b| b.name.clone()),
             kept: kept_lines(&d.source, before.map(|b| b.source.as_str()), &sources),
-            source: d.source,
+            source: d.source.clone(),
         });
     }
     if changed.is_empty() {
@@ -136,7 +145,7 @@ pub fn compile(was: &Scenario, doc: &ScriptsDoc, find: Find<'_>) -> Result<Scena
     let own = definitions(was, &catalog)?;
     for d in &doc.defines {
         let (what, name) = (&d.kind, &d.name);
-        match (&d.was, named(&own, what, name)) {
+        match (&d.was, named(&own, what, d.from.as_ref().unwrap_or(name))) {
             (Some(hash), Some(o)) if *hash != source_hash(&o.source) => {
                 return Err(format!("the map's {what} {name} is not the one the level was edited over"));
             }
@@ -148,6 +157,7 @@ pub fn compile(was: &Scenario, doc: &ScriptsDoc, find: Find<'_>) -> Result<Scena
     for c in &doc.calls {
         catalog.teach(&signature(c, &catalog)?).map_err(|e| e.to_string())?;
     }
+    let was = &with_names(was, &own, doc)?;
     let source = doc.source();
     let resolve = |_: u16, ty: &str, token: &[u8]| find(ty, std::str::from_utf8(token).ok()?);
     let options = Options {
@@ -158,6 +168,35 @@ pub fn compile(was: &Scenario, doc: &ScriptsDoc, find: Find<'_>) -> Result<Scena
         Ok(made) => Ok(made.scenario),
         Err(messages) => Err(why_not(doc, &messages)),
     }
+}
+
+/// The map's own tables with the names the level gave them. One takes a name
+/// another has only once that one has let it go.
+fn with_names(was: &Scenario, own: &[ItemSource], doc: &ScriptsDoc) -> Result<Scenario, String> {
+    let mut out = was.clone();
+    let mut left: Vec<&DefineDoc> = doc.defines.iter().filter(|d| d.from.is_some()).collect();
+    while !left.is_empty() {
+        let before = left.len();
+        let mut why = String::new();
+        let mut refused = Vec::new();
+        for d in left {
+            let Some(o) = d.from.as_ref().and_then(|from| named(own, &d.kind, from)) else {
+                return Err(format!("the map has no {} for {}, which the level gives another name", d.kind, d.name));
+            };
+            match out.with_definition_named(o.item, &d.name) {
+                Ok((next, _)) => out = next,
+                Err(e) => {
+                    why = format!("the {} {} can't be called {}: {e}", d.kind, o.name, d.name);
+                    refused.push(d);
+                }
+            }
+        }
+        if refused.len() == before {
+            return Err(why);
+        }
+        left = refused;
+    }
+    Ok(out)
 }
 
 /// Why `doc` does not compile: its first problem, and how many more.

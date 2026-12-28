@@ -11,9 +11,9 @@ use script_steps::Find;
 
 use super::text::Under;
 use crate::app::App;
-use crate::app::rules_edit::Edit;
-use crate::app::scripts::nav::{Draft, Key as DraftKey};
-use crate::ui::kit::button::{Button, Tool, check};
+use crate::app::script_many::Edits;
+use crate::app::scripts::nav::Key as DraftKey;
+use crate::ui::kit::button::{Button, Tool};
 use crate::ui::kit::field::{Combo, TextField};
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::layout::{Area, Dock, Len};
@@ -95,8 +95,8 @@ pub(super) struct Finder {
 /// What the finder asks of the page.
 pub(super) enum Ask {
     Go(Place),
-    /// These texts, in place of the drafts'.
-    Replace(Vec<(DraftKey, Edit)>),
+    /// These places of the drafts changed, and what the step is called.
+    Replace(Vec<(DraftKey, Edits)>, String),
 }
 
 impl Finder {
@@ -108,12 +108,6 @@ impl Finder {
             words.clone_into(&mut self.words);
             self.at = 0;
         }
-    }
-
-    /// Opens it on every whole `name` of the level, to give it another.
-    pub(super) fn whole(&mut self, name: &str) {
-        self.begin(name);
-        (self.how.whole, self.here) = (true, false);
     }
 
     pub(super) fn ranges(&self, key: &DraftKey) -> &[Range<usize>] {
@@ -169,7 +163,8 @@ impl Finder {
                 ("script-find-case", "Aa", "Capitals and small letters have to be the same", &mut self.how.case),
                 ("script-find-whole", "Whole name", "Leaves out longer names that have it in them, and comments", &mut self.how.whole),
             ] {
-                bar::centred(ui, size::CHECK, || check(ui, id, &Tip::new(name, does), on, false, None));
+                let button = Button::new(id, name, does).switched(*on).beside_field();
+                *on ^= bar::centred(ui, size::FIELD, || button.show(ui));
                 bar::next(ui);
             }
             bar::word(ui, "Replace with");
@@ -178,7 +173,7 @@ impl Finder {
             bar::next(ui);
             one = bar::centred(ui, size::FIELD, || Button::new("script-replace", "Replace", "Puts it in the place of this one and goes to the next").beside_field().off(off).show(ui));
             bar::next(ui);
-            all = bar::centred(ui, size::FIELD, || Button::new("script-replace-all", "Replace all", "Puts it in the place of every one found: a step to undo in each script").beside_field().off(off).show(ui));
+            all = bar::centred(ui, size::FIELD, || Button::new("script-replace-all", "Replace all", "Puts it in the place of every one found, as one step to undo").beside_field().off(off).show(ui));
             bar::gap(ui);
             bar::word(ui, "In");
             let tip = Tip::new("Look in", "Every script and global of the level, or the one shown");
@@ -192,7 +187,7 @@ impl Finder {
             return None;
         }
         if one || all {
-            return Some(Ask::Replace(self.replaced(app, all)));
+            return Some(Ask::Replace(self.replaced(all), format!("replace {}", self.words)));
         }
         let by = by?;
         if count == 0 {
@@ -202,36 +197,14 @@ impl Finder {
         self.places.all.get(self.at).cloned().map(Ask::Go)
     }
 
-    /// The texts with the words found replaced: every one, or the one the
-    /// finder is at.
-    fn replaced(&self, app: &App, all: bool) -> Vec<(DraftKey, Edit)> {
-        let Ok(l) = app.scripts_loaded() else { return Vec::new() };
-        let drafts = app.scripts.drafts.borrow();
-        let one = self.places.all.get(self.at).filter(|_| !all);
-        let mut out = Vec::new();
-        for (key, ranges) in self.places.by.iter().filter(|(key, _)| one.is_none_or(|p| p.key == **key)) {
-            let source = l.entries.iter().find(|e| DraftKey::of(&l.map, e) == *key).map(|e| e.source.source.as_str());
-            let Some(text) = drafts.get(key).map(|d| d.text.as_str()).or(source) else { continue };
-            let (mut new, mut from, mut cursor) = (String::new(), 0, 0);
-            for r in ranges.iter().filter(|r| one.is_none_or(|p| p.at.range == **r)) {
-                new.push_str(&text[from..r.start]);
-                new.push_str(&self.into);
-                (from, cursor) = (r.end, new.len());
-            }
-            new.push_str(&text[from..]);
-            out.push((key.clone(), Edit::to(new, cursor)));
+    /// What goes in the place of the words found: of every one, or of the
+    /// one the finder is at.
+    fn replaced(&self, all: bool) -> Vec<(DraftKey, Edits)> {
+        let new = |range: &Range<usize>| (range.clone(), self.into.clone());
+        if !all {
+            return self.places.all.get(self.at).map(|p| (p.key.clone(), vec![new(&p.at.range)])).into_iter().collect();
         }
-        out
-    }
-}
-
-/// Puts `edits` in the drafts. A script nobody had open gets one.
-pub(super) fn put(app: &App, edits: Vec<(DraftKey, Edit)>) {
-    let Ok(l) = app.scripts_loaded() else { return };
-    let mut drafts = app.scripts.drafts.borrow_mut();
-    for (key, edit) in edits {
-        let Some(e) = l.entries.iter().find(|e| DraftKey::of(&l.map, e) == key) else { continue };
-        drafts.entry(key).or_insert_with(|| Draft::new(&e.source.source)).apply(edit);
+        self.places.by.iter().map(|(key, ranges)| (key.clone(), ranges.iter().map(new).collect())).collect()
     }
 }
 

@@ -114,12 +114,12 @@ impl Language {
         out
     }
 
-    /// `text` with `ahead` (whole lines) declared before it.
     /// What is known of the game's function `name`.
     pub fn builtin(&self, name: &str) -> Option<&ide::BuiltinInfo> {
         self.context.builtins.iter().find(|b| b.name.as_deref() == Some(name))
     }
 
+    /// `text` with `ahead` (whole lines) declared before it.
     pub fn source<'a>(&'a self, ahead: &'a str, text: &'a str) -> Source<'a> {
         Source {
             language: self,
@@ -281,6 +281,16 @@ impl Source<'_> {
 
     pub fn level_name_at(&self, byte: usize) -> Option<script_names::Name> {
         ide::map_name_at(&self.whole(), self.position(byte), &self.language.context)
+    }
+
+    /// The places that name the script (or, `global`, the global) `old`,
+    /// each with `new` in it.
+    pub fn definition_named(&self, global: bool, old: &str, new: &str) -> Vec<(Range<usize>, String)> {
+        let offsets = CodeOffsets::new(self.text);
+        let byte = |p| self.draft_position(p).map(|p| offsets.byte(p));
+        ide::rename_definition(&self.whole(), &self.language.context, global, old, new).into_iter()
+            .filter_map(|edit| Some((byte(edit.range.start)?..byte(edit.range.end)?, edit.new_text)))
+            .collect()
     }
 
     pub fn fixes(&self, cursor: usize) -> Vec<Choice> {

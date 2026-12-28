@@ -91,6 +91,9 @@ pub(crate) struct View<'a> {
 pub(crate) struct Response {
     /// The page's finder was asked for, with its replacement or without.
     pub find: Option<bool>,
+    /// Undo (or, `false`, Redo) reached a change made to several texts at
+    /// once, which the page steps.
+    pub beyond: Option<bool>,
     pub focused: bool,
     pub changed: bool,
     pub cursor: usize,
@@ -136,6 +139,8 @@ pub(crate) struct Editor {
     /// The page has a finder of its own, and what it was asked for.
     finder: bool,
     asked: Option<bool>,
+    /// Undo or Redo of a step that is the page's.
+    beyond: Option<bool>,
 }
 
 #[derive(Clone, Debug)]
@@ -345,6 +350,7 @@ impl Editor {
         }
 
         response.find = self.asked.take();
+        response.beyond = self.beyond.take();
         response.cursor = self.buffer.primary().head;
         response.changed = revision != self.buffer.revision() && self.buffer.text() != text;
         if response.changed {

@@ -1111,6 +1111,8 @@ fn setup(api: &mut Api, app: &mut App, t: &Temp, name: &str) {
         | m::SCRIPT_SOURCE
         | m::SCRIPT_TEXT
         | m::SCRIPT_REPLACE
+        | m::SCRIPT_REPLACE_ALL
+        | m::SCRIPT_RENAME
         | m::SCRIPT_AT
         | m::SCRIPT_FOLLOW
         | m::SCRIPT_USES
