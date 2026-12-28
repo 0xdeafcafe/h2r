@@ -53,8 +53,10 @@ selection changes, so the same tag chosen in the tree is no one object.
    in the sample the viewport draws (`play/live_object.rs`): its handle,
    tag, place in the world, speed, health and shield; for a player's unit
    the player, team and what they hold; for a carried object who or what
-   carries it. The stream has no animation, so none shows. Read only: the
-   object is moved, removed and remade by editing its placement
+   carries it. The stream has no animation, so none shows. **Put it back**
+   beside Moved sends the object to its place in the level
+   (`Request::PutBack`, the game's `world.object.set`). The rest is read only:
+   the object is moved, removed and remade by editing its placement
    ([editor-play.md](editor-play.md)). An agent reads the same from
    `mirror.objects`.
 

@@ -542,6 +542,8 @@ pub fn rows(app: &mut App) -> Vec<Row> {
     let camera = *app.session.camera();
     let drag = app.lighting_tool.drag;
 
+    let names = |i| app.session.scenario().and_then(|s| tag_api::placement_name(s, LIGHTS, i)).map(str::to_owned);
+
     // Placed lights.
     for (i, f) in fixtures.iter().enumerate() {
         let held = f.tag.and_then(|id| key_of(doc, id));
@@ -569,7 +571,7 @@ pub fn rows(app: &mut App) -> Vec<Row> {
         out.push(Row {
             id: format!("placed:{i}"),
             kind: Some(LightKind::Placed),
-            name: key.as_deref().map_or_else(|| format!("Light {i}"), short_name),
+            name: names(i).unwrap_or_else(|| key.as_deref().map_or_else(|| format!("Light {i}"), short_name)),
             source: format!("light_fixtures[{i}]{}", key.as_deref().map_or(String::new(), |k| format!(" · {k}"))),
             tag: key.clone(),
             tag_id,

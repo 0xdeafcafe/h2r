@@ -325,6 +325,9 @@ pub enum Request {
     /// with its simulation mounted (docs/apps/studio/editor-play.md, "Walk
     /// here and Launch").
     WalkHere(Option<scenario_edit::geometry::Vec3>),
+    /// **Put it back** beside Moved: the live object `object` (its datum and
+    /// its kind in the stream) goes to where the level has it.
+    PutBack { object: (u32, u8), pos: scenario_edit::geometry::Vec3, forward: scenario_edit::geometry::Vec3, up: scenario_edit::geometry::Vec3 },
     /// Into the level's own vehicle: walks to it first where nobody plays
     /// (`play::possession`).
     GetIn((scenario_edit::BlockKind, usize)),
@@ -380,6 +383,7 @@ impl Request {
             Self::WalkHere(_) | Self::Simulate | Self::Mode { .. } | Self::GetIn(_) if !link.paired || link.own.is_none() => {
                 Some("wait until the live view of the level is ready")
             }
+            Self::PutBack { .. } if !link.paired => Some("no game runs with it in"),
             Self::Need(_) if !link.paired => Some("no game runs for it: play the level first (F5)"),
             Self::StartOwn | Self::StartWalkthrough | Self::StartMission(_) | Self::StartOwnVariant(_) | Self::StartOwnForge
             | Self::TryMix { .. } | Self::Launch(_) | Self::LaunchSimulation { .. } if !link.can_play => {

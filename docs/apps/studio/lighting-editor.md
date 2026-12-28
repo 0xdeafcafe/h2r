@@ -32,6 +32,7 @@ and the status bar says how many places that is.
 
 | Part | What it does |
 |---|---|
+| Name | a placed light's own name, typed (`Action::NameObject`); with none it goes by its tag. A glow, the sun and a light of a tag only show theirs |
 | Tag | the light a placement is; another takes its place as one step of Undo (`lighting::give_tag`). **Put one down**, on a light tag, makes it what the next press puts down |
 | Colour, Strength, Reaches, Fades from, Cone | the tag's `diffuse_colour_upper` (the lower colour keeps its share), `intensity_bounds` (the lower bound keeps its share), `radius` (a cone's `cutoff_distance`), `falloff_distance` and `field_of_view`. A drag is one undo step |
 | Pattern, Flare | the tag's `bitmap` and `lens_flare` |

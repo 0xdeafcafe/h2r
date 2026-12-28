@@ -1,13 +1,16 @@
 //! How the picked light shines, and what the next one is made with.
 
+use scenario_edit::BlockKind;
+
 use crate::app::light_hand::placement;
 use crate::app::lighting::{self, Bake, Edit, LightKind, Row};
 use crate::app::map_pack::Picture;
 use crate::app::new_light::{Flicker, PRESETS, SPHERE, STYLES, Spec};
+use crate::app::{Action, tag_api};
 use crate::ui::kit::button::Button;
 use crate::ui::kit::card::Card;
 use crate::ui::kit::feedback::Level;
-use crate::ui::kit::field::{self, Change};
+use crate::ui::kit::field::{self, Change, TextField};
 use crate::ui::kit::form;
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::tips::Tip;
@@ -16,6 +19,7 @@ use crate::ui::screens::world::properties::shown;
 use crate::ui::screens::world::{land, swatch};
 use crate::ui::shell::Cx;
 
+const LIGHT: BlockKind = BlockKind::LightFixtures;
 const UNITS: &str = "units";
 const TIMES: &str = "\u{d7}";
 /// What a light lights, by when it is drawn.
@@ -114,11 +118,35 @@ fn shared(row: &Row) -> &'static str {
     if row.placed > 1 { "Every light that uses its tag changes with it" } else { "" }
 }
 
+/// Its name: a placed light's own to type, any other's as it comes.
+fn name(cx: &mut Cx<'_, '_>, row: &Row) {
+    let ui = cx.ui;
+    let tip = Tip::new("Name", "The light’s name in Level. Clear it to go by its tag");
+    let place = row.placement.filter(|_| row.kind() == LightKind::Placed);
+    let Some((index, mut own)) = place.zip(cx.app.session.scenario()).filter(|(_, s)| {
+            let def = s.block(LIGHT).def;
+            def.object_type.is_some() && def.field("name index").is_some()
+        })
+        .map(|(i, s)| (i, tag_api::placement_name(s, LIGHT, i).unwrap_or_default().to_owned()))
+    else {
+        return shown(ui, "light-name", Tip::new("Name", "The light’s name in Level"), &row.name);
+    };
+    let _entry = ui.push_id(&format!("{}-{index}", cx.app.session.world_rev()));
+    let mut typed = false;
+    land::property(ui, "light-name", tip, None, |w| {
+        typed = TextField::new("light-name", tip, &row.name, w).on_return().select_all().show(ui, &mut own);
+    });
+    if typed {
+        let new = own.trim();
+        cx.actions.push(Action::NameObject { block: LIGHT, index, name: (!new.is_empty()).then(|| new.to_owned()) });
+    }
+}
+
 impl Looks {
     /// Which light it is.
     pub(super) fn which(&mut self, cx: &mut Cx<'_, '_>, row: &Row) {
         let ui = cx.ui;
-        shown(ui, "light-name", Tip::new("Name", "The light’s name in Level"), &row.name);
+        name(cx, row);
         let tip = Tip::new("Tag", "The light it is: its colour, how far it reaches and when it shines");
         if row.kind() == LightKind::Emitter || row.to_come {
             shown(ui, "light-tag", tip, row.tag.as_deref().unwrap_or(&row.source));

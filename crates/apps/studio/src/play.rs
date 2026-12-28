@@ -2658,6 +2658,11 @@ impl Play {
                 }
                 Request::PlayHere => self.teleport_to_camera(app),
                 Request::WalkHere(at) => self.walk_here(app, at),
+                Request::PutBack { object, pos, forward, up } => {
+                    if let Err(why) = self.put_back(object, pos, [forward, up]) {
+                        self.game_refusal(app, why);
+                    }
+                }
                 Request::GetIn(entry) => self.get_in(app, entry, now),
                 // The game is there: it stays while it is used.
                 Request::Need(_) => self.upkeep.needed(now),
@@ -3704,6 +3709,18 @@ impl Play {
             self.game_refusal(app, why);
         }
         self.apply_superbounce(app.pairing.superbounce);
+    }
+
+    /// A live object back where the level has it, turned as it is there. The
+    /// answer is "game: put back", or why the game did not.
+    fn put_back(&mut self, (key, kind): (u32, u8), pos: Vec3, [forward, up]: [Vec3; 2]) -> Result<(), String> {
+        self.require_method(agent_proto::sim::method::OBJECT_SET)?;
+        let kind = objects::wire_kind(kind).ok_or("The game does not say what kind of thing it is")?;
+        let id = agent_proto::ObjectId { kind, key };
+        let params = json!({"id": id.to_string(), "pos": pos, "forward": forward, "up": up});
+        self.ensure_claim();
+        self.call(agent_proto::sim::method::OBJECT_SET, params, Purpose::Control("put back"));
+        Ok(())
     }
 
     /// Move the player to the ground under the camera's focus.

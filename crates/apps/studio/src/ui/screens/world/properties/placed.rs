@@ -189,6 +189,9 @@ struct Asked {
     actions: Vec<Action>,
     #[cfg(feature = "native")]
     fix: Option<Apply>,
+    /// **Put it back** beside Moved.
+    #[cfg(feature = "native")]
+    put_back: Option<Request>,
     say: Option<String>,
     /// **Steer in 3D** was pressed.
     steer: bool,
@@ -896,6 +899,10 @@ impl Placed {
             cx.app.info(why);
         }
         #[cfg(feature = "native")]
+        if let Some(put_back) = asked.put_back {
+            cx.app.pairing.requests.push(put_back);
+        }
+        #[cfg(feature = "native")]
         if let Some(fix) = asked.fix {
             cx.app.pairing.requests.push(Request::Apply(fix));
         }
@@ -1051,7 +1058,7 @@ impl Placed {
         let slots = more.iter().any(|f| f.name == SLOTS[0]);
         let raw_slots = multiplayer && slots && !sheet.games(&mut self.open[7]);
         #[cfg(feature = "native")]
-        self.in_the_game(ui, sheet.app, named);
+        self.in_the_game(ui, sheet.app, named, &mut sheet.asked.put_back);
         let rest: Vec<_> = if named { fields } else { more.into_iter().filter(|f| raw_slots || !SLOTS.contains(&f.name)).collect() };
         if !rest.is_empty() {
             form::band(ui, "placed-more", "Every field", &rest.len().to_string(), &mut self.open[3]);
@@ -1068,7 +1075,7 @@ impl Placed {
 
     /// What it is doing in the running game.
     #[cfg(feature = "native")]
-    fn in_the_game(&mut self, ui: &Ui, app: &App, named: bool) {
+    fn in_the_game(&mut self, ui: &Ui, app: &App, named: bool, put_back: &mut Option<Request>) {
         let Some(object) = live_object::selected(app) else {
             if matches!(app.session.selection().as_slice(), [(BlockKind::NetgameEquipment, _)])
                 && crate::play::select::matching(app) && super::super::view::in_play(app)
@@ -1108,7 +1115,32 @@ impl Placed {
             && let Some(marker) = app.session.markers().iter().find(|m| (m.block, m.index) == entry)
         {
             let moved = (0..3).map(|k| (at[k] - marker.position[k]).powi(2)).sum::<f32>().sqrt();
-            shown(ui, "placed-live-moved", Tip::new("Moved", "Distance from its place in the level"), &format!("{moved:.1} units"));
+            let kind = app.pairing.shown.as_ref().and_then(|s| s.objects.iter().find(|o| o.id == object.id)).map(|o| o.kind);
+            let off = if object.stale {
+                Some("The game has stopped sending")
+            } else if object.on.is_some() {
+                Some("Something carries it: it goes where that goes")
+            } else if moved < 0.05 {
+                Some("It is where the level has it")
+            } else {
+                None
+            };
+            let tip = Tip::new("Moved", "Distance from its place in the level");
+            land::property(ui, "placed-live-moved", tip, None, |width| {
+                layout::across(ui, [width, size::FIELD], &[Len::REST; 2], space::WORD, |n, slot| {
+                    if n == 0 {
+                        Shown::new("placed-live-moved", tip, &format!("{moved:.1} units"), slot.width()).show(ui);
+                        return;
+                    }
+                    let does = "Puts it where the level has it, turned as it is there. The level does not change";
+                    if Button::new("placed-live-back", "Put it back", does).width(slot.width()).off(off).beside_field().show(ui)
+                        && let Some(kind) = kind
+                    {
+                        let [forward, _, up] = marker.axes;
+                        *put_back = Some(Request::PutBack { object: (object.id, kind), pos: marker.position, forward, up });
+                    }
+                });
+            });
         }
     }
 }
