@@ -199,8 +199,12 @@ fn map_list(ui: &Ui, d: &mut Dialog, sections: &[Section], sweep: &mut MapSweep)
             crate::ui::kit::bar::ends(ui, width, 110.0, |end| match end {
                 crate::ui::kit::bar::End::Left => words::readout(ui, &section.label.to_uppercase(), Some(theme::FAINT)),
                 crate::ui::kit::bar::End::Right => {
-                    let pressed = crate::ui::kit::button::ghost(ui, if all_on { "Clear" } else { "Select all" }, &format!("lq-section-{n}"));
-                    toggle = tips::told(ui, pressed, "Picks every map of this group, or none of them");
+                    let label = if all_on { "Clear" } else { "Select all" };
+                    toggle = tips::told(
+                        ui,
+                        crate::ui::kit::button::ghost(ui, label, &format!("lq-section-{n}")),
+                        "Picks every map of this group, or none of them",
+                    );
                 }
             });
             if toggle && !swept {

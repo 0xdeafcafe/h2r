@@ -248,8 +248,7 @@ fn source_setup(ui: &Ui, app: &App, state: &mut LevelPicker) -> Option<Pick> {
         ui.set_keyboard_focus_here();
     }
     bar::action_group(ui, |row| {
-        let disc = row.ghost("Choose disc or map\u{2026}", "here-source-choose");
-        if tips::told_key(ui, disc, "Picks a disc image or a map file on this Mac and opens it", Bound::Shell(Command::OpenSource))
+        if tips::told_key(ui, row.ghost("Choose disc or map\u{2026}", "here-source-choose"), "Picks a disc image or a map file on this Mac and opens it", Bound::Shell(Command::OpenSource))
             && let Some(p) = crate::ui::file_dialog::FileDialog::new()
                 .set_title("Open a disc image or map")
                 .add_filter("Disc image or map", &["iso", "xiso", "map"])
@@ -257,8 +256,7 @@ fn source_setup(ui: &Ui, app: &App, state: &mut LevelPicker) -> Option<Pick> {
         {
             pick = Some(Pick::Source(p));
         }
-        let folder = row.ghost("Choose maps folder\u{2026}", "here-source-folder");
-        if tips::told(ui, folder, "Picks a folder on this Mac and lists the maps in it")
+        if tips::told(ui, row.ghost("Choose maps folder\u{2026}", "here-source-folder"), "Picks a folder on this Mac and lists the maps in it")
             && let Some(p) = crate::ui::file_dialog::FileDialog::new().set_title("Open a folder of maps").pick_folder()
         {
             pick = Some(Pick::Source(p));
