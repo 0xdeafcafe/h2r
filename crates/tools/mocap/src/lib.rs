@@ -4,9 +4,13 @@ use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 
+mod chart;
+mod join;
 mod motion;
 mod rig;
-pub use motion::{Live, solve};
+pub use chart::{Curve, Group, action, busy, curves};
+pub use join::{Around, Joins, Legs, Moves, into_game};
+pub use motion::{Live, joints_at, sliding, solve};
 
 pub const FPS: u32 = 30;
 pub const TAKE_FORMAT: u32 = 1;
@@ -89,6 +93,10 @@ pub struct Take {
     pub source: Source,
     pub height: f32,
     pub frames: Vec<Frame>,
+    /// How wide and how high its picture was, in pixels. The picture itself is
+    /// never here.
+    #[serde(default)]
+    pub shape: Option<[u32; 2]>,
 }
 
 impl Take {
@@ -166,6 +174,10 @@ pub struct Clean {
     pub right_hand: Hand,
     pub limit_bends: bool,
     pub keep_arms_out: bool,
+    /// Joints put somewhere by hand.
+    pub fixes: Vec<Fix>,
+    /// Guesses that were looked at and are right.
+    pub settled: Vec<Guess>,
 }
 
 impl Default for Clean {
@@ -185,6 +197,8 @@ impl Default for Clean {
             right_hand: Hand::Relaxed,
             limit_bends: true,
             keep_arms_out: true,
+            fixes: Vec::new(),
+            settled: Vec::new(),
         }
     }
 }
@@ -209,7 +223,22 @@ pub struct Map {
     pub missing: Vec<Part>,
 }
 
-#[derive(Clone, Debug, PartialEq)]
+/// A joint put somewhere by hand at one moment. The joint goes through it, and
+/// what the camera saw of it within [`Fix::NEAR`] seconds is left out.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Fix {
+    pub part: Part,
+    /// Source time in seconds.
+    pub at: f64,
+    /// Hip-relative metres, in a frame's axes.
+    pub to: [f32; 3],
+}
+
+impl Fix {
+    pub const NEAR: f64 = 0.15;
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Guess {
     pub part: Part,
     pub from: f64,
