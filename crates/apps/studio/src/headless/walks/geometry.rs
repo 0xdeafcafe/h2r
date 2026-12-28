@@ -8,6 +8,7 @@ use serde_json::json;
 
 use super::{Button, Step, Walk, walk, world::point};
 use crate::app::{App, Doc, bsp_build::{BuildOp, Way}, modeling::UNVERIFIED_REFUSAL, package_doc, world_tool::WorldTool};
+use crate::app::bsp_edit::properties::{self, Palette};
 
 mod wall;
 use wall::Wall;
@@ -159,6 +160,53 @@ fn round_edge(w: &mut Walk<'_>, wall: Wall, slot: u16) -> Result<()> {
     face_mode(w, true)?;
     w.click(&point(w.project(wall.cap(DISTANCE))?))?;
     wall.surface(&w.app, DISTANCE, slot)
+}
+
+fn palette_choice(w: &mut Walk<'_>, id: &str, opener: &str, from: impl Fn(&App) -> Option<Palette>) -> Result<()> {
+    let palette = from(&w.app).context("no property in the level data")?;
+    let Some((n, next)) = palette.entries.iter().enumerate().find(|(_, e)| {
+        e.index != palette.current && palette.entries.iter().filter(|other| other.name == e.name).count() == 1
+    }) else {
+        return Ok(());
+    };
+    let next_index = next.index;
+    w.reveal(PANE, opener)?;
+    w.click(opener)?;
+    if palette.entries.len() > 12 {
+        w.input(Step::Type(next.name.clone()))?;
+        w.key(Key::Enter)?;
+    } else {
+        w.click(&format!("###menu-{id}-{n}"))?;
+    }
+    let current = |w: &Walk<'_>| from(&w.app).map(|p| p.current);
+    ensure!(current(w) == Some(next_index), "{id} did not write the chosen index");
+    w.shortcut(Key::Z, false)?;
+    ensure!(current(w) == Some(palette.current), "{id} did not undo in one step");
+    Ok(())
+}
+
+fn room_properties(w: &mut Walk<'_>, wall: Wall) -> Result<()> {
+    let ambience = |app: &App| properties::ambience(&app.tags, wall.room.tag, wall.room.index);
+    if let Some(palette) = ambience(&w.app).filter(|p| !p.entries.is_empty() || p.current != -1) {
+        if palette.current != -1 {
+            w.reveal(PANE, "##geometry-ambience-clear")?;
+            w.click("##geometry-ambience-clear")?;
+            ensure!(ambience(&w.app).is_some_and(|p| p.current == -1), "Clear did not take away the ambience");
+            w.shortcut(Key::Z, false)?;
+            ensure!(ambience(&w.app).is_some_and(|p| p.current == palette.current), "ambience did not undo");
+        }
+        palette_choice(w, "geometry-ambience", "##geometry-ambience-pick", ambience)?;
+    }
+    let sound = |app: &App| {
+        let bsp = app.bsp.whole.as_ref()?;
+        let slot = app.whole_selected_material()?;
+        let shader = bsp.materials.iter().find(|m| m.index == slot)?.shader?;
+        properties::sounds_like(&app.tags, wall.room.tag, shader)
+    };
+    if sound(&w.app).is_some() {
+        palette_choice(w, "geometry-sounds-like", "###geometry-sounds-like", sound)?;
+    }
+    Ok(())
 }
 
 fn pull_arrows(w: &mut Walk<'_>, wall: Wall) -> Result<()> {
@@ -399,6 +447,7 @@ fn coagulation_base_wall() -> Result<()> {
         });
         w.step("material-row", |w| material_row(w, wall()?, paint_slot()?));
         w.step("round-edge", |w| round_edge(w, wall()?, paint_slot()?));
+        w.step("room-properties", |w| room_properties(w, wall()?));
         w.step("refused-bridge", refuse);
         w.step("finished-wall", |w| {
             if w.app.unseen_error().is_some() {

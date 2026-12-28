@@ -3066,11 +3066,7 @@ impl App {
         // A target in edit mode, or the whole BSP open, takes the map's undo
         // (docs/tools/mesh-edit/modeling.md, docs/apps/studio/bsp-editing.md).
         if tool == ToolKind::Scenario && self.geometry_takes_undo() {
-            return self.run_model(if undo {
-                modeling::ModelAction::Undo
-            } else {
-                modeling::ModelAction::Redo
-            });
+            return self.geometry_step(undo);
         }
         let done = match tool {
             ToolKind::Scenario => self.map_step(undo),

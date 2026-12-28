@@ -14,6 +14,7 @@ use super::looks::{Look, Looks};
 use super::{FALLOFFS, Now, count, whole};
 use crate::app::bsp_build::{BuildOp, BuildTools, Way};
 use crate::app::bsp_edit::{BspAction, NOTHING_TO_SAVE};
+use crate::app::bsp_edit::properties::{self, Palette};
 use crate::app::bsp_surgery::SurgeryAction;
 use crate::app::bsp_whole::{WholeAction, WholeMaterial, WholeSelect, WholeShape, WholeStatus, WholeTools};
 use crate::app::flat_picture::shrink;
@@ -492,6 +493,9 @@ impl Form {
         let ui = cx.ui;
         let pieces = cx.app.bsp.build.piece;
         let some = s.selected > 0;
+        if some && !pieces {
+            cx.app.sync_tags();
+        }
         if pieces && !self.piece_mode {
             self.open[PIECE] = true;
             self.move_open = true;
@@ -520,6 +524,12 @@ impl Form {
             };
             let tip = Tip::new("In", "The rooms in this BSP that contain the selection");
             land::property(ui, "geometry-in", tip, None, |w| words::readout(ui, &words::fit(ui, &room, w), None));
+            if let [room] = now.rooms.as_slice()
+                && let Some(palette) = properties::ambience(&cx.app.tags, s.tag, *room)
+                && (!palette.entries.is_empty() || palette.current != -1)
+            {
+                ambience(cx, &palette, s.trying.is_some());
+            }
         }
         let receipt = pieces && cx.app.surgery.last(&cx.app.modeling.session).is_some_and(|cut| cut.room.tag == s.tag);
         if std::mem::take(&mut self.seek) {
@@ -740,7 +750,70 @@ impl Form {
             let op = texture(larger.unwrap_or(1.0), turned.unwrap_or(0.0), slide.unwrap_or([0.0; 2]));
             cx.actions.push(whole(WholeAction::Op { ops: vec![op], merge: None }));
         }
+        if let (Some(s), Some(shader)) = (&now.status, shader)
+            && let Some(palette) = properties::sounds_like(&cx.app.tags, s.tag, shader)
+        {
+            sounds_like(cx, &palette, s.trying.is_some());
+        }
     }
+}
+
+fn sounds_like(cx: &mut Cx<'_, '_>, palette: &Palette, trying: bool) {
+    let ui = cx.ui;
+    let id = "geometry-sounds-like";
+    let tip = Tip::new("Sounds like", "Sets the physical material for every face that uses this collision material")
+        .key(Bound::Focused("Return"));
+    let choices: Vec<_> = palette.entries.iter().map(|e| e.name.as_str()).collect();
+    let on = palette.entries.iter().position(|e| e.index == palette.current);
+    let shown = on.map_or("None", |n| choices[n]);
+    let off = palette.off.as_deref().or(trying.then_some("Finish the current edit first"));
+    land::property(ui, id, tip, None, |width| {
+        if let Some(n) = Combo::new(id, tip, shown, width).off(off).choose(ui, &choices, on.unwrap_or(choices.len()))
+            && let Some(write) = palette.edit(palette.entries[n].index)
+        {
+            cx.actions.push(Action::Bsp(BspAction::Property(write)));
+        }
+    });
+}
+
+fn ambience(cx: &mut Cx<'_, '_>, palette: &Palette, trying: bool) {
+    let ui = cx.ui;
+    let id = "geometry-ambience";
+    let tip = Tip::new("Ambience", "Sets the background sound for this room").key(Bound::Focused("Return"));
+    let choices: Vec<_> = palette.entries.iter().map(|e| e.name.as_str()).collect();
+    let on = palette.entries.iter().position(|e| e.index == palette.current);
+    let entry = on.map(|n| &palette.entries[n]);
+    let tag = entry.and_then(|e| e.tag);
+    let path = tag.and_then(|tag| cx.app.tags.tag(tag)).map_or("", |t| t.name.as_str());
+    let shown = entry.map_or(if palette.current == -1 { "None" } else { "Missing" }, |e| e.name.as_str());
+    let off = palette.off.as_deref().or(trying.then_some("Finish the current edit first"));
+    land::property(ui, id, tip, None, |width| {
+        let field = TagField {
+            id, tip, icon: Icon::Sound, path, class: "lsnd", takes: &["lsnd"],
+            missing: entry.is_none() && palette.current != -1, width, change: Change::None, off,
+        };
+        let access = PaletteActions {
+            open_off: tag.is_none().then_some("The room has no sound tag"),
+            clear_off: (palette.current == -1).then_some("The room has no ambience"),
+        };
+        let (hit, choice) = field.choose_palette(ui, shown, &choices, on.unwrap_or(choices.len()), access);
+        let next = match hit {
+            Some(TagHit::Open) => {
+                if let Some(tag) = tag {
+                    cx.actions.push(Action::OpenTagBeside(tag));
+                }
+                None
+            }
+            Some(TagHit::Clear) => Some(-1),
+            Some(TagHit::Drop(path)) => palette.entries.iter().find(|e| {
+                e.tag.and_then(|id| cx.app.tags.tag(id)).is_some_and(|t| t.name == path)
+            }).map(|e| e.index),
+            _ => choice.map(|n| palette.entries[n].index),
+        };
+        if off.is_none() && let Some(write) = next.and_then(|index| palette.edit(index)) {
+            cx.actions.push(Action::Bsp(BspAction::Property(write)));
+        }
+    });
 }
 
 /// What stands in the pane while the whole level is not open.
