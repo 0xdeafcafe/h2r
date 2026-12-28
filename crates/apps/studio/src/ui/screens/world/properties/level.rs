@@ -22,7 +22,7 @@ use crate::ui::kit::icon::Icon;
 use crate::ui::kit::rename::Draft;
 use crate::ui::kit::tips::Tip;
 use crate::ui::kit::tokens::{size, space};
-use crate::ui::kit::touch::end_at;
+use crate::ui::kit::layout::{self, Pad};
 use crate::ui::screens::parts::facts::band;
 #[cfg(feature = "native")]
 use crate::ui::screens::parts::thumbnail;
@@ -277,16 +277,14 @@ fn mission(cx: &Cx<'_, '_>, facts: &MapFacts, cached: &mut Option<(u64, u16, usi
 /// The game types, two across: a tick for each that what is placed in the
 /// level makes playable.
 fn plays(ui: &Ui, facts: &MapFacts) {
-    let [x, y] = ui.cursor_screen_pos();
-    let half = ((ui.content_region_avail()[0] - 2.0 * space::EDGE) * 0.5).floor().max(1.0);
-    let mut rows = 0;
-    for (n, (name, has, needs)) in facts.plays().enumerate() {
-        let does = if has { format!("The level has {needs}") } else { format!("It needs {needs}, and the level has none") };
-        rows = n / 2 + 1;
-        ui.set_cursor_screen_pos([x + space::EDGE + (n % 2) as f32 * half, y + (n / 2) as f32 * size::ROW]);
-        button::has(ui, &format!("level-plays-{n}"), &Tip::new(name, &does), has, half);
-    }
-    end_at(ui, [x, y + rows as f32 * size::ROW]);
+    let games = facts.plays().collect::<Vec<_>>();
+    crate::ui::screens::parts::inset(ui, Pad::sides(space::EDGE, 0.0), |width| {
+        layout::tiles(ui, width, [size::FORM_INLINE_MIN, size::ROW], 0.0, games.len(), |n, tile| {
+            let (name, has, needs) = &games[n];
+            let does = if *has { format!("The level has {needs}") } else { format!("It needs {needs}, and the level has none") };
+            button::has(ui, &format!("level-plays-{n}"), &Tip::new(name, &does), *has, tile.width());
+        });
+    });
 }
 
 /// How near the level is to what a game can hold.

@@ -35,7 +35,7 @@ use crate::ui::kit::form::{self, Property};
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::tips::{Bound, Tip};
 use crate::ui::kit::tokens::{self as t, size, space};
-use crate::ui::kit::touch::{self, fill};
+use crate::ui::kit::layout::{self, Area, Len, Stick};
 #[cfg(feature = "native")]
 use crate::ui::screens::world::other_games;
 use crate::ui::screens::world::{land, parts};
@@ -506,28 +506,23 @@ impl Sheet<'_> {
         let ui = self.ui;
         let turn = f.role == Role::Rotation;
         let axes = if turn { ["roll", "pitch", "yaw"] } else { ["X", "Y", "Z"] };
-        let each = ((look.w - 2.0 * space::icon()) / 3.0).max(1.0);
-        crate::ui::kit::bar::action_group_spaced(ui, space::icon(), |row| {
-            for (axis, letter) in axes.into_iter().enumerate() {
-                let (k, sign) = axis_component(turn, axis);
-                let differs = values.iter().any(|o| o.as_vec3().is_some_and(|o| o[k] != v[k]));
-                let name = format!("{} {letter}", look.tip.name);
-                let mut to = if turn { degrees(sign * v[k]) } else { v[k] };
-                row.item(each, |ui| {
-                    let at = ui.cursor_screen_pos();
-                    let (step, decimals) = if turn { (0.5, 1) } else { (0.05, 2) };
-                    let number = Number::new(&format!("{}-{axis}", look.id), Tip { name: &name, ..look.tip }, each)
-                        .step(step, decimals)
-                        .change(look.change)
-                        .differs(differs)
-                        .show(ui, &mut to);
-                    if number {
-                        let to = if turn { sign * to.to_radians() } else { to };
-                        self.asked.edits.push((f.name, FieldEdit::Component(k, to), f.name));
-                    }
-                    fill(&theme::paint(), at, [at[0] + theme::AXIS_EDGE, at[1] + size::field()], theme::AXES[axis]);
-                });
+        layout::across(ui, [look.w, size::field()], &[Len::REST; 3], space::icon(), |axis, cell| {
+            let letter = axes[axis];
+            let (k, sign) = axis_component(turn, axis);
+            let differs = values.iter().any(|o| o.as_vec3().is_some_and(|o| o[k] != v[k]));
+            let name = format!("{} {letter}", look.tip.name);
+            let mut to = if turn { degrees(sign * v[k]) } else { v[k] };
+            let (step, decimals) = if turn { (0.5, 1) } else { (0.05, 2) };
+            let number = Number::new(&format!("{}-{axis}", look.id), Tip { name: &name, ..look.tip }, cell.width())
+                .step(step, decimals)
+                .change(look.change)
+                .differs(differs)
+                .show(ui, &mut to);
+            if number {
+                let to = if turn { sign * to.to_radians() } else { to };
+                self.asked.edits.push((f.name, FieldEdit::Component(k, to), f.name));
             }
+            cell.stick(Stick::Left, [theme::AXIS_EDGE, cell.height()]).paint(theme::AXES[axis]);
         });
     }
 
@@ -744,7 +739,7 @@ impl Placed {
         let mut asked = Asked::default();
         let room = cx.room;
         let mut edited = false;
-        touch::scroll(ui, "##world-properties-placed", room, || {
+        Area::here(ui, room).scroll(ui, "##world-properties-placed", |col| col.put(|_| {
             let app = &*cx.app;
             let Some(scenario) = app.session.scenario() else { return };
             let mut sheet = Sheet { ui, app, scenario, all: &all, kind, index, asked: std::mem::take(&mut asked) };
@@ -768,7 +763,7 @@ impl Placed {
                     other_games::physics(cx, &id);
                 }
             }
-        });
+        }));
         if let Some(why) = asked.say {
             cx.app.info(why);
         }

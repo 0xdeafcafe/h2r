@@ -13,18 +13,18 @@ use crate::ui::kit::field::Combo;
 use crate::ui::kit::icon::{self, Icon};
 use crate::ui::kit::tips::{Bound, Tip};
 use crate::ui::kit::tokens::{size, space};
-use crate::ui::kit::touch::end_at;
+use crate::ui::kit::layout::{self, Len, Pad};
 use crate::ui::kit::words::paragraph;
 use crate::ui::outliner;
 use crate::ui::shell::Cx;
 use crate::viewport::{ANGLE_STEPS, GRID_STEPS};
 
 /// Search at the right end of the tables under the World.
-pub(super) const SEARCH_W: f32 = 180.0;
+pub(super) const SEARCH_W: f32 = size::LIST_SIDE_MIN + size::FIELD;
 
-const GRID_W: f32 = 56.0;
-const ANGLE_W: f32 = 52.0;
-const AXES_W: f32 = 68.0;
+const GRID_W: f32 = size::VALUE_ROW_BAR + size::ICON;
+const ANGLE_W: f32 = size::PANE_TOOLS + size::TOOL;
+const AXES_W: f32 = super::view::SHOW_W;
 
 /// Snap, and the steps it goes in. Picking a step turns it on.
 pub(super) fn snap(cx: &mut Cx<'_, '_>) {
@@ -151,14 +151,18 @@ pub(super) fn open_tag(cx: &mut Cx<'_, '_>, name: &str, class: Option<[u8; 4]>) 
 
 /// Words in a pane as long as they are, with an icon before them.
 pub(super) fn lines(ui: &Ui, icon: Icon, ink: [f32; 4], words: &str) {
-    let [x, y] = ui.cursor_screen_pos();
-    let w = ui.content_region_avail()[0];
-    let left = x + space::EDGE + size::ICON + space::WORD;
-    icon::draw(ui, icon, [x + space::EDGE, y + space::ICON]);
-    ui.set_cursor_screen_pos([left, y + space::ICON]);
-    paragraph(ui, words, ink, (x + w - space::EDGE - left).max(1.0));
-    let foot = ui.item_rect_max()[1].max(y + size::ROW);
-    end_at(ui, [x, foot + space::ICON]);
+    crate::ui::screens::parts::inset(ui, Pad::sides(space::EDGE, space::ICON), |w| {
+        let spans = layout::solve(&[Len::Is(size::ICON), Len::REST], w, space::WORD);
+        let rows = crate::ui::kit::words::wrap_lines(ui, words, spans[1].1.max(1.0));
+        let height = (ui.text_line_height() * rows.len() as f32).max(size::ICON);
+        layout::across(ui, [w, height], &[Len::Is(size::ICON), Len::REST], space::WORD, |n, cell| {
+            if n == 0 {
+                icon::draw(ui, icon, cell.corners().0);
+            } else {
+                paragraph(ui, words, ink, cell.width());
+            }
+        });
+    });
 }
 
 /// How many things are selected.

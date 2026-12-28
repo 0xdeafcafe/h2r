@@ -38,7 +38,8 @@ use crate::ui::kit::selection::{self, Bounds, Drag, Follow};
 use crate::ui::kit::tips::{Bound, Tip};
 use crate::ui::kit::tokens::{size, space};
 use crate::ui::kit::words;
-use crate::ui::kit::{bar, feedback, field, touch};
+use crate::ui::kit::{bar, feedback, field};
+use crate::ui::kit::layout::{Area, Dock};
 use crate::ui::outliner;
 use crate::ui::shell::{Cx, Pane, Place, SharedPane};
 
@@ -1414,7 +1415,7 @@ impl Level {
         if find.is_empty() {
             self.heads(ui, cx.app, cx.focused, did);
         }
-        let origin = ui.cursor_screen_pos();
+        let origin = Area::here(ui, cx.room).corners().0;
         let view = selection::window(ui);
         let sweep = self.sweep.take().map(|mut sweep| {
             let follow = sweep.follow(ui);
@@ -1506,7 +1507,7 @@ impl Level {
         let inside = std::mem::take(&mut tree.inside);
         let renamed = tree.renamed.take();
         drop(tree);
-        if selection::pressed(ui, [[origin[0], ui.cursor_screen_pos()[1]], view[1]]) {
+        if selection::pressed(ui, [Area::here(ui, cx.room).corners().0, view[1]]) {
             let point = ui.io().mouse_pos();
             let from = [point[0] - origin[0], point[1] - origin[1]];
             self.sweep = Some(Drag::new(ui, from, app.session.selection()));
@@ -1741,15 +1742,17 @@ impl SharedPane for Level {
         let ui = cx.ui;
         interact::panel(ui, interact::Panel::Outliner);
         let mut did = Vec::new();
-        let [w, h] = cx.room;
-        bar::pane_bar(ui, "level-more", w, size::TOOL, |end, _| match end {
-            bar::End::Left => self.tools(cx),
-            bar::End::Right => Self::add(cx, &mut did),
+        let mut pane = Dock::new(ui, Area::here(ui, cx.room));
+        pane.top(size::PANE_TOOLS, |bar| {
+            bar::pane_bar(ui, "level-more", bar.width(), size::TOOL, |end, _| match end {
+                bar::End::Left => self.tools(cx),
+                bar::End::Right => Self::add(cx, &mut did),
+            });
         });
         let tip = Tip::new("Search", "Finds things by their name, their tag or their number").key(Bound::Shell(Command::Find));
-        touch::tight(ui, || {
+        pane.top(size::SEARCH, |search| {
             interact::find_here(ui, interact::Panel::Outliner);
-            field::search(ui, "find-in-level", tip, "Search this level (⌘;)", &mut cx.app.filter, w);
+            field::search(ui, "find-in-level", tip, "Search this level (⌘;)", &mut cx.app.filter, search.width());
         });
         // What stands in the way of a tree: a level being read, one that
         // could not be.
@@ -1759,9 +1762,10 @@ impl SharedPane for Level {
         let ready = true;
         if ready && cx.app.session.scenario().is_some() {
             self.follow(cx.app);
-            let room = [w, (h - size::PANE_TOOLS - size::SEARCH).max(1.0)];
-            crate::ui::kit::row::Rows::default().actions().scroll(ui, "##level-rows", room, || self.rows(cx, &mut did));
-            self.select_visible(cx, room[1]);
+            pane.fill(|body| {
+                crate::ui::kit::row::Rows::default().actions().scroll(ui, "##level-rows", body.size(), || self.rows(cx, &mut did));
+                self.select_visible(cx, body.height());
+            });
         }
         for asked in did {
             apply(cx, asked);

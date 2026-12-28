@@ -15,7 +15,8 @@ use crate::ui::kit::form::Property;
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::tips::{Bound, Tip};
 use crate::ui::kit::tokens::{size, space};
-use crate::ui::kit::touch::end_at;
+use crate::ui::kit::layout::{self, Pad, Stick};
+use crate::ui::screens::parts::inset;
 use crate::ui::shell::Cx;
 
 /// A property's row. `was` is its usual value in words while it has another;
@@ -121,14 +122,8 @@ pub(super) fn add(ui: &Ui, id: &str, tip: Tip<'_>, words: &str, of: &[String], n
 
 /// Buttons under the fields, in their column. `draw` has the column's width.
 pub(in crate::ui::screens) fn acts(ui: &Ui, draw: impl FnOnce(f32)) {
-    let [x, y] = ui.cursor_screen_pos();
-    let left = size::LABEL_W + space::tab();
-    let w = ui.content_region_avail()[0] - left - size::MARKER - 2.0 * space::FIELD;
-    let inset = space::icon();
-    ui.set_cursor_screen_pos([x + left, y + inset]);
-    ui.group(|| draw(w.max(1.0)));
-    let bottom = ui.item_rect_max()[1].max(y + inset + size::button());
-    end_at(ui, [x, bottom + inset]);
+    let pad = Pad { left: size::LABEL_W + space::tab(), right: size::MARKER + 2.0 * space::FIELD, ..Pad::all(space::icon()) };
+    inset(ui, pad, |w| ui.group(|| draw(w)));
 }
 
 /// A kit action group aligned to the fields in this pane.
@@ -143,18 +138,13 @@ pub(in crate::ui::screens) fn half(w: f32) -> f32 {
 
 /// Words across the pane, with its inset, on as many lines as they need.
 pub(in crate::ui::screens) fn say(ui: &Ui, level: Level, words: &str) {
-    let [x, y] = ui.cursor_screen_pos();
-    let w = ui.content_region_avail()[0] - 2.0 * space::ICON;
-    ui.set_cursor_screen_pos([x + space::ICON, y]);
-    if ui.calc_text_size(words)[0] <= w - size::ICON - space::ICON {
-        feedback::message(ui, level, words, w);
-        end_at(ui, [x, y + size::ROW]);
-        return;
-    }
-    ui.set_cursor_screen_pos([x + space::ICON, y + space::ICON]);
-    ui.group(|| feedback::explain(ui, level, words, w));
-    let foot = ui.item_rect_max()[1].max(y + size::ROW);
-    end_at(ui, [x, foot + space::ICON]);
+    layout::column(ui, |col| col.inset(Pad::sides(space::ICON, 0.0), |inner| {
+        if ui.calc_text_size(words)[0] + size::ICON + space::ICON <= inner.width() {
+            inner.put(|w| feedback::message(ui, level, words, w));
+        } else {
+            inner.inset(Pad::sides(0.0, space::ICON), |text| text.put(|w| feedback::explain(ui, level, words, w)));
+        }
+    }));
 }
 
 /// The places shown of a number that goes from `lo` to `hi`: fewer, the
@@ -187,11 +177,7 @@ pub(in crate::ui::screens) fn tick(ui: &Ui, id: &str, name: &str, words: &str, d
 
 /// A line of progress across the pane.
 pub(in crate::ui::screens) fn progress(ui: &Ui, done: Option<f32>) {
-    let [x, y] = ui.cursor_screen_pos();
-    let w = ui.content_region_avail()[0];
-    ui.set_cursor_screen_pos([x + space::ICON, y + space::ICON]);
-    feedback::progress(ui, w - 2.0 * space::ICON, done);
-    end_at(ui, [x, y + 3.0 * space::ICON]);
+    inset(ui, Pad::all(space::ICON), |w| feedback::progress(ui, w, done));
 }
 
 /// A value on its way to the ground: it shows as it is dragged or typed, and
@@ -292,15 +278,15 @@ pub(super) fn ready(cx: &mut Cx<'_, '_>) -> bool {
         {
             cx.app.error(why);
         }
-        let [x, y] = ui.cursor_screen_pos();
         let edit = Button::new("land-geometry", "Edit as geometry", "Changes the level's own ground, corner by corner");
-        ui.set_cursor_screen_pos([x + ((room[0] - edit.natural(ui)) * 0.5).max(0.0).round(), y + space::ICON]);
-        if edit.show(ui)
+        let hit = layout::column(ui, |col| col.band(size::PANE_TOOLS, |row| {
+            row.stick(Stick::Centre, [edit.natural(ui), size::BUTTON]).draw(ui, |cell| edit.width(cell.width()).show(ui))
+        }));
+        if hit == Some(Some(true))
             && let Err(why) = cx.app.take_world_tool(WorldTool::Geometry)
         {
             cx.app.info(why);
         }
-        end_at(ui, [x, y + size::BUTTON + 2.0 * space::ICON]);
         return false;
     }
     if let Some(why) = &cx.app.terrain.game_refused {

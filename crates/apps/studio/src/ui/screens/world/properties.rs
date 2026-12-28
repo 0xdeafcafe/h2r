@@ -37,7 +37,8 @@ use crate::theme;
 use crate::ui::interact;
 use crate::ui::kit::button::{Button, Tone, Tool};
 use crate::ui::kit::menu::{self, MenuRow};
-use crate::ui::kit::{bar, field, touch, words};
+use crate::ui::kit::{bar, field, words};
+use crate::ui::kit::layout::{Area, Dock};
 use crate::ui::kit::feedback::{self, Level};
 use crate::ui::kit::field::{Change, Shown, TagField, TagHit};
 use crate::ui::kit::form;
@@ -321,11 +322,11 @@ impl Properties {
         }
         if matches!(subject, About::Placed | About::Level) || self.header.locked.is_some() {
             let ui = cx.ui;
-            let [w, h] = full;
+            let mut pane = Dock::new(ui, Area::here(ui, full));
             let mut copy = false;
             let mut lock = false;
             let head = &mut self.header;
-            bar::pane_bar(ui, "properties-more", w, size::TOOL, |end, _| match end {
+            pane.top(size::PANE_TOOLS, |tools| bar::pane_bar(ui, "properties-more", tools.width(), size::TOOL, |end, _| match end {
                 bar::End::Left => {
                     copy |= Tool::new("properties-copy", Icon::Copy, "Copy", "Copies the properties as text and keeps their values for Paste").show(ui);
                     bar::next(ui);
@@ -366,12 +367,12 @@ impl Properties {
                         head.text = !head.text;
                     }
                 }
-            });
-            touch::tight(ui, || {
+            }));
+            pane.top(size::SEARCH, |search| {
                 let tip = Tip::new("Search properties", "Finds a field by its label or its name in the level");
-                field::search(ui, "placed-search", tip, "Search properties", &mut self.placed.find, w);
+                field::search(ui, "placed-search", tip, "Search properties", &mut self.placed.find, search.width());
             });
-            let body = [w, (h - size::PANE_TOOLS - size::SEARCH).max(1.0)];
+            let body = pane.rest();
             let summary = subject == About::Level && !self.placed.find.trim().is_empty();
             if lock && head.locked.take().is_some() {
                 lock = false;
@@ -389,11 +390,11 @@ impl Properties {
                     head.locked = Some(snapshot.clone());
                 }
                 if head.text || head.locked.is_some() || summary {
-                    scroll(ui, "##properties-read", body, || snapshot.show(ui, &self.placed.find, head.text));
+                    body.scroll(ui, "##properties-read", |col| col.put(|_| snapshot.show(ui, &self.placed.find, head.text)));
                     return;
                 }
             }
-            cx.room = body;
+            cx.room = body.size();
         }
         self.body(cx, subject);
         cx.room = full;

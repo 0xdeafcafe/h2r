@@ -16,16 +16,17 @@ use crate::ui::kit::feedback::{self, Level};
 use crate::ui::kit::field::{self, Boxed, search};
 use crate::ui::kit::form::{Property, RowHit, band};
 use crate::ui::kit::icon::{self, Icon};
+use crate::ui::kit::layout::{self, Area, Dock, Len, Pad, Stick};
 use crate::ui::kit::menu::{self, MenuRow};
 use crate::ui::kit::tips::Tip;
 use crate::ui::kit::tokens::{self as t, size, space};
-use crate::ui::kit::touch::{end_at, fill, label, line, mid, scroll, still, text, touch};
+use crate::ui::kit::touch::{fill, label, line, mid, scroll, still, text, touch};
 use crate::ui::shell::Cx;
 use crate::ui::tags::go_to_tag;
 
 /// Objects, and the collections that stand for their first.
 const OBJECTS: [FourCC; 3] = [FourCC(*b"obje"), FourCC(*b"itmc"), FourCC(*b"vehc")];
-const LIST_W: f32 = 280.0;
+const LIST_W: f32 = size::DIALOG_PREVIEW;
 /// Rows of the list of objects seen at once, and how many it finds.
 const LIST_ROWS: usize = 12;
 const FOUND: usize = 60;
@@ -90,8 +91,7 @@ pub(super) fn on_glass(ui: &Ui, id: &str, at: [f32; 2], level: Option<Level>, pa
     ui.set_cursor_screen_pos(at);
     still(ui, &format!("##{id}"), [wide, size::TOOL], || {
         bar::glass(ui, [wide, size::TOOL]);
-        let [mut x, y] = ui.cursor_screen_pos();
-        x += GLASS_IN;
+        let ([mut x, y], _) = Area::here(ui, [wide, size::TOOL]).pad(Pad::sides(GLASS_IN, 0.0)).corners();
         if let Some(level) = level {
             icon::draw(ui, level.icon(), [x, mid(y, size::TOOL, size::ICON)]);
             x += lead;
@@ -162,30 +162,29 @@ pub(super) fn row(ui: &Ui, wide: bool, p: &Property<'_>, field: impl FnOnce(f32)
 /// A picture `wide` by `tall` of its own pixels in a well of `side`, large
 /// in its tooltip (`tip.picture`). Whether it was pressed.
 pub(super) fn thumbnail(ui: &Ui, id: &str, tip: &Tip<'_>, picture: Option<TextureId>, [wide, tall]: [u32; 2], side: [f32; 2]) -> bool {
-    let at = ui.cursor_screen_pos();
+    let area = Area::here(ui, side);
     let on = touch(ui, &format!("##{id}"), side, tip);
     let dl = theme::paint();
     fill(&dl, on.min, on.max, t::WELL);
     match picture {
         Some(picture) => {
-            ui.set_cursor_screen_pos(at);
-            icon::fitted(ui, picture, [wide as f32, tall as f32], side);
+            area.draw(ui, |cell| icon::fitted(ui, picture, [wide as f32, tall as f32], cell.size()));
         }
-        None => icon::draw_at(ui, Icon::Picture, [mid(at[0], side[0], size::ICON), mid(at[1], side[1], size::ICON)], size::ICON, 0.5),
+        None => icon::draw_at(ui, Icon::Picture, area.stick(Stick::Centre, [size::ICON; 2]).corners().0, size::ICON, 0.5),
     }
     line(&dl, on.min, on.max, on.ease(t::FIELD_LINE, t::TEXT, t::ACCENT));
     on.ring(ui, &dl, false);
-    end_at(ui, [on.min[0], on.max[1]]);
     on.clicked
 }
 
 /// A field with its name before it, in `w` points.
 pub(super) fn named(ui: &Ui, words: &str, w: f32, field: impl FnOnce(f32)) {
-    let [x, y] = ui.cursor_screen_pos();
-    let said = ui.calc_text_size(words)[0].ceil() + space::ICON;
-    text(ui, &theme::paint(), x, y, size::FIELD, said, t::LABEL, words);
-    ui.set_cursor_screen_pos([x + said, y]);
-    field((w - said).max(1.0));
+    let mut row = Dock::new(ui, Area::here(ui, [w, size::FIELD]));
+    row.gap(space::ICON).left(Len::Is(ui.calc_text_size(words)[0].ceil()), |label| {
+        let [x, y] = label.corners().0;
+        text(ui, &theme::paint(), x, y, label.height(), label.width(), t::LABEL, words);
+    });
+    row.fill(|cell| field(cell.width()));
 }
 
 /// A band, and whether what is under it shows.
@@ -198,7 +197,7 @@ pub(super) fn opens(ui: &Ui, id: &str, words: &str, note: &str, open: &mut bool)
 pub(super) fn fact(ui: &Ui, id: &str, name: &str, does: &str, value: &str) {
     let line = Property { id, tip: Tip::new(name, does), fixed: true, ..Property::default() };
     line.show(ui, |w, _| {
-        let [x, y] = ui.cursor_screen_pos();
+        let [x, y] = Area::here(ui, [w, size::FIELD]).corners().0;
         text(ui, &theme::paint(), x, y, size::FIELD, w, t::TEXT, value);
         ui.dummy([w, size::FIELD]);
     });
@@ -206,33 +205,24 @@ pub(super) fn fact(ui: &Ui, id: &str, name: &str, does: &str, value: &str) {
 
 /// A line of dim words across the pane.
 pub(super) fn words_in(ui: &Ui, words: &str) {
-    let [x, y] = ui.cursor_screen_pos();
-    let room = ui.content_region_avail()[0] - 2.0 * space::EDGE;
-    ui.set_cursor_screen_pos([x + space::EDGE, y]);
-    {
-        let _wrap = ui.push_text_wrap_pos(ui.cursor_pos()[0] + room.max(40.0));
-        crate::ui::kit::words::muted(ui, crate::plain::shown(words));
-    }
-    end_at(ui, [x, (ui.item_rect_max()[1] + space::ICON).max(y + size::ROW)]);
+    inset(ui, Pad { top: 0.0, ..Pad::sides(space::EDGE, space::ICON) }, |w| {
+        crate::ui::kit::words::paragraph(ui, words, t::DIM, w);
+    });
+}
+
+/// Content which sets its own height, with the pane's margins.
+pub(super) fn inset<T>(ui: &Ui, pad: Pad, body: impl FnOnce(f32) -> T) -> T {
+    layout::column(ui, |col| col.inset(pad, |inner| inner.put(body)))
 }
 
 /// A button on a line of a pane, no wider than the pane.
 pub(super) fn button(ui: &Ui, button: Button<'_>) -> bool {
-    let [x, y] = ui.cursor_screen_pos();
-    let room = ui.content_region_avail()[0] - 2.0 * space::EDGE;
-    ui.set_cursor_screen_pos([x + space::EDGE, y + space::ICON]);
-    let hit = button.width(button.natural(ui).min(room.max(1.0))).show(ui);
-    end_at(ui, [x, y + space::ICON + size::BUTTON + space::ICON]);
-    hit
+    inset(ui, Pad::sides(space::EDGE, space::ICON), |w| button.width(button.natural(ui).min(w)).show(ui))
 }
 
 /// A message in a pane, as long as it needs to be.
 pub(super) fn says(ui: &Ui, level: Level, words: &str) {
-    let [x, y] = ui.cursor_screen_pos();
-    let room = ui.content_region_avail()[0] - 2.0 * space::EDGE;
-    ui.set_cursor_screen_pos([x + space::EDGE, y + space::ICON]);
-    ui.group(|| feedback::explain(ui, level, words, room.max(40.0)));
-    end_at(ui, [x, ui.item_rect_max()[1] + space::ICON]);
+    inset(ui, Pad::sides(space::EDGE, space::ICON), |w| feedback::explain(ui, level, words, w));
 }
 
 /// Text that is stored when its field is left, not letter by letter: the

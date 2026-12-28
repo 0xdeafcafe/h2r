@@ -23,9 +23,9 @@ use crate::ui::kit::tips::{Bound, Tip};
 use crate::ui::kit::tokens::size;
 use crate::ui::shell::Cx;
 
-const VIEW_W: f32 = 100.0;
+const VIEW_W: f32 = size::LABEL_W;
 pub(in crate::ui::screens) const NAV_W: f32 = VIEW_W + bar::NEXT + SHOW_W;
-pub(in crate::ui::screens) const SHOW_W: f32 = 68.0;
+pub(in crate::ui::screens) const SHOW_W: f32 = size::VALUE_ROW_INLINE + crate::ui::kit::tokens::space::WORD;
 #[cfg(feature = "native")]
 const MODE_W: f32 = SHOW_W;
 
