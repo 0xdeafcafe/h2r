@@ -299,6 +299,11 @@ pub fn read_map_offering(
 }
 
 impl Session {
+    /// Meshes for fitting a structure that has no recorded floor.
+    pub fn picker_geometry(&self) -> Option<&geometry::LitWorld> {
+        self.doc.as_ref()?.picker_geometry.as_ref()
+    }
+
     /// Transfer the meshes already read for picking, without rereading the level.
     pub fn take_picker_geometry(&mut self) -> Option<geometry::LitWorld> {
         self.doc.as_mut()?.picker_geometry.take()
