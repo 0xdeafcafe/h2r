@@ -189,7 +189,7 @@ pub(crate) struct MapPicture {
     border: Option<Vec<u8>>,
     #[cfg(not(feature = "native"))]
     browser: browser::Capture,
-    facts: Option<(u64, Instant, Result<Facts, String>)>,
+    facts: Option<((u64, u64), Instant, Result<Facts, String>)>,
     #[cfg(feature = "native")]
     made: Option<(Made, Instant)>,
     #[cfg(all(not(feature = "native"), feature = "web-screens"))]
@@ -854,13 +854,14 @@ impl App {
     }
 
     /// [`Self::picture_facts`] for a page's every frame: read again after a
-    /// change here, and once a second for one made elsewhere.
+    /// change here or to a package, and once a second for a map package's,
+    /// whose folder is not among those, and while there are none.
     pub(crate) fn picture_facts_held(&mut self) -> Result<Facts, String> {
         self.follow_picture();
-        let rev = self.map_picture.rev;
+        let rev = (self.map_picture.rev, self.packages_written());
         if let Some((at, read, facts)) = &self.map_picture.facts
             && *at == rev
-            && read.elapsed() < Duration::from_secs(1)
+            && (facts.as_ref().is_ok_and(|f| !f.at_once) || read.elapsed() < Duration::from_secs(1))
         {
             return facts.clone();
         }

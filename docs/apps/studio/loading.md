@@ -1,7 +1,7 @@
 # Loading levels off the UI thread
 
 Status: Partly built. Levels (a source's map, a Map Pack map, a package, a new map, an imported level, a Halo 1 map) and their tag documents, another map's tags, bitmaps and meshes read on a worker, and the open map's saves write on one; a source's directory and executable, the preview of a hovered tag and check runs still read on the UI thread.
-Code: `crates/apps/studio/src/app/loading.rs` (`App::start_open`, `App::poll_loads`, `TagsPlan`), `crates/apps/studio/src/app/side_reads.rs` (`App::read_waits`, `App::poll_reads`), `crates/apps/studio/src/app/saves.rs` (`App::poll_saves`), `crates/tools/scenario-edit/src/save_job.rs` (`SaveJob`), `crates/apps/studio/src/app/tag_doc.rs` (`TagDoc::into_read`, `TagDoc::adopt`), `crates/apps/studio/src/ui/play/loading.rs` (the World's waiting line), `crates/apps/studio/src/app/tag_browse.rs` (`SharedCacheFiles`), `crates/tools/scenario-edit/src/session/read.rs` (`read_map`, `read_map_offering`, `Session::install`), `crates/apps/studio/src/play/warm_copy.rs` (`Pending::offered`, the play copy). Tests: `crates/apps/studio/src/app/loading_tests.rs`, `crates/apps/studio/src/app/side_reads_tests.rs`, `crates/apps/studio/src/app/saves_tests.rs`, `crates/apps/studio/src/api/tests/load_hold_tests.rs`, `crates/apps/studio/src/play/warm_copy.rs` (its tests).
+Code: `crates/apps/studio/src/app/loading.rs` (`App::start_open`, `App::poll_loads`, `TagsPlan`), `crates/apps/studio/src/app/side_reads.rs` (`App::read_waits`, `App::poll_reads`), `crates/apps/studio/src/app/saves.rs` (`App::poll_saves`), `crates/apps/studio/src/app/kept_read.rs` (`Kept`), `crates/apps/studio/src/app/package_set.rs` (`App::packages_written`), `crates/tools/scenario-edit/src/save_job.rs` (`SaveJob`), `crates/apps/studio/src/app/tag_doc.rs` (`TagDoc::into_read`, `TagDoc::adopt`), `crates/apps/studio/src/ui/play/loading.rs` (the World's waiting line), `crates/apps/studio/src/app/tag_browse.rs` (`SharedCacheFiles`), `crates/tools/scenario-edit/src/session/read.rs` (`read_map`, `read_map_offering`, `Session::install`), `crates/apps/studio/src/play/warm_copy.rs` (`Pending::offered`, the play copy). Tests: `crates/apps/studio/src/app/loading_tests.rs`, `crates/apps/studio/src/headless/never_blocks.rs`, `crates/apps/studio/src/app/side_reads_tests.rs`, `crates/apps/studio/src/app/saves_tests.rs`, `crates/apps/studio/src/api/tests/load_hold_tests.rs`, `crates/apps/studio/src/play/warm_copy.rs` (its tests).
 Switch: none (`Loads::background`, set by the window).
 
 Studio opens the level as soon as its shape, placements and starting view
@@ -378,6 +378,36 @@ start that names what to show (`--pick`, `--package`, `--tool`,
 `--select`, `--camera` and the rest) opens everything before the window,
 inline through the shape. The window receives collision and art as usual.
 
+## What a click may cost
+
+A page or a pane opens in the frame it is asked for. What it shows of files
+is read on a thread, and the pane has the last answer, or the kit's quiet
+line, until the new one is in. A slot keeps its answer until something it was
+made from is another.
+
+| Shown | Kept by | Read again when |
+|---|---|---|
+| The package set (`app/package_set.rs`) | the stamp of `<data>/packages`: names, sizes and times | a file there is another. `App::packages_written` counts the sets given |
+| One package's files (`app/package_doc/kept.rs`) | the stamp of its folder, for the whole process | a file of it is another |
+| The Package pane, the packages' counts, a package's findings, its check before sharing, its changes, levels and history | a `Kept` slot (`app/kept_read.rs`), by the package and `App::packages_written` | that count is another |
+| The game's menus and their fonts (`app/screen_kit.rs`) | the disc and the map | the disc is another |
+| The map the listed HUDs are of (`app/menus/huds.rs`) | its name | another map has them |
+| The skulls' marks (`ui/kit/skull_art.rs`) | the process | never |
+
+- An action does not drop the package set. `App::packages_acted` has the
+  package thread look at once, and what was made from the set stands unless
+  a file is another. Code that writes a package calls
+  `App::packages_changed`, and the next read of the set looks for itself.
+- `App::packages_written` is the key for what is made from packages alone.
+  `Cache::rev` also counts actions, for what depends on more.
+- An agent's call, a run without a window and the browser read there and
+  then (`App::aside`). A call that needs what a thread is reading waits for
+  it.
+- A reader that takes longer than a frame says so with
+  `perf::reads_files`. `headless::never_blocks` opens every page and pane
+  over 40 packages and fails when the window's thread runs one while it
+  draws, or when a frame makes over a million allocations.
+
 ## Rules and limits
 
 - Still on the UI thread: `MapSource::open` (a disc's directory) and the
@@ -393,6 +423,8 @@ inline through the shape. The window receives collision and art as usual.
   Package panel's list) reads inline.
 - The cached scenes are copied into the worker as shared `Arc`s; a scene
   built by a superseded read is dropped with it.
+- What is found wrong with a menu is found by drawing it, on the UI thread
+  (`ui_kit::findings`).
 - The tag document's read is not a progress stage: the level's stages
   name the progress, and the landing waits for whichever read ends last.
 - The font and icon atlases and the GPU pipelines are built before the

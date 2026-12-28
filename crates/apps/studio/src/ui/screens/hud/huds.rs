@@ -142,6 +142,10 @@ impl Huds {
         let mut all = entries(cx.app);
         if all.is_empty() {
             let of = cx.app.menus_huds();
+            if cx.app.menus_huds_reading() {
+                crate::ui::screens::parts::words_in(cx.ui, "Reading the HUDs from the disc\u{2026}");
+                return 1;
+            }
             all = of.into_iter().map(|e| Entry { users: e.name.clone(), name: e.name, group: e.of, changed: false }).collect();
         }
         let mut shown = self.here(cx, &all);

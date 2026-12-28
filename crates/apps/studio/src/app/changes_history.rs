@@ -295,14 +295,18 @@ pub(super) fn line_diff(before: &str, after: &str) -> Vec<String> {
 impl App {
     /// The journal of package `pkg`, the newest change first.
     pub(super) fn history_of(&self, pkg: &str) -> Result<Vec<Entry>, String> {
-        let dir = super::package_journal::dir_of(&self.data_root(), pkg)?;
-        let items = dir.as_deref().and_then(|dir| super::changes::read_dir(dir).1).map_or_else(Vec::new, |m| m.items);
+        let (changes, items) = super::changes_read::past_of(&self.data_root(), pkg)?;
+        Ok(self.entries_of(changes, &items))
+    }
+
+    /// `changes` of a package that has `items`, the newest first.
+    pub(super) fn entries_of(&self, changes: Vec<Change>, items: &[content::package::Item]) -> Vec<Entry> {
         let entry = |change: Change| Entry {
-            levels: reach(&change, &items, |map| self.name_of_map(map)),
+            levels: reach(&change, items, |map| self.name_of_map(map)),
             ms: ms_of(&change.at).unwrap_or(0),
             change,
         };
-        Ok(self.change_list(pkg)?.into_iter().rev().map(entry).collect())
+        changes.into_iter().rev().map(entry).collect()
     }
 
     /// What `change` of package `pkg` did.

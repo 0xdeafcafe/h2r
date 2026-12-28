@@ -6,8 +6,16 @@ use serde_json::{Value, json};
 
 use super::method as m;
 use super::files::Res;
-use super::read_with;
+use super::{problems, read_unchecked, read_with};
+use crate::app::kept_read::Kept;
 use crate::app::{App, Doc};
+
+/// The open package as it was when its findings were read: its id, the
+/// document's revision and the packages (`App::packages_written`).
+type CheckedOf = (String, u64, u64);
+
+/// A package as the Package pane shows it, by its id and the packages.
+pub(crate) type PaneRead = Kept<(String, u64), Option<Value>>;
 
 /// The package tab and its most recent command's result.
 #[derive(Default)]
@@ -23,6 +31,11 @@ pub(crate) struct Document {
     /// in place of the reply.
     pub receipt: Option<String>,
     pub revision: u64,
+    /// The packages `read` was read from (`App::packages_written`).
+    written: u64,
+    /// The findings, which are read on a thread: they are over the whole tag
+    /// store.
+    checked: Kept<CheckedOf, Vec<Value>>,
 }
 
 impl Document {
@@ -55,8 +68,10 @@ impl App {
         if !valid_slug(id) {
             return self.error(format!("invalid package id {id:?}"));
         }
+        let written = self.packages_written();
         match self.read_package(id) {
             Ok(read) => {
+                self.package_document.written = written;
                 self.package_document.cover_target = None;
                 self.package_document.read = Some(read);
                 self.package_document.picked_item = None;
@@ -85,12 +100,66 @@ impl App {
                 "items": [], "problems": [],
             }));
         }
-        read_with(&data, id, store.as_deref())
+        if !self.reads_kept_aside() {
+            return read_with(&data, id, store.as_deref());
+        }
+        // What was found of it last stands until [`Self::package_checked`]
+        // has what is found of it now.
+        let mut read = read_unchecked(&data, &self.package_set(), id)?;
+        if let Some(last) = self.package_document.read.as_ref().filter(|last| last["id"] == id) {
+            read["problems"] = last["problems"].clone();
+        }
+        read["checking"] = json!(true);
+        Ok(read)
     }
 
     /// Package `id` as its page shows it; none for one that is not there.
     pub(crate) fn package_as_read(&self, id: &str) -> Option<Value> {
         self.read_package(id).ok()
+    }
+
+    /// Keeps the open document up with the packages as they are, and with
+    /// what is found wrong with it, which a thread reads where opening it did
+    /// not. The page asks every frame.
+    pub(crate) fn package_checked(&mut self) {
+        let aside = self.reads_kept_aside();
+        let written = self.packages_written();
+        let Some(id) = self.package_document.id().filter(|_| aside).map(str::to_owned) else { return };
+        if self.package_document.written != written {
+            self.package_document.written = written;
+            if let Ok(read) = self.read_package(&id) {
+                self.package_document.read = Some(read);
+            }
+        }
+        if self.package_document.read.as_ref().is_none_or(|r| r["checking"] != true) {
+            return;
+        }
+        let of = (id.clone(), self.package_document.revision, written);
+        let data = self.data_root();
+        #[cfg(feature = "native")]
+        let store = Some(self.tags_root());
+        #[cfg(not(feature = "native"))]
+        let store: Option<std::path::PathBuf> = None;
+        let doc = &mut self.package_document;
+        let found = doc.checked.get(&of, aside, || move || problems(&data, &id, store.as_deref()));
+        let mut found = found.filter(|(seen, _)| **seen == of).map(|(_, found)| Value::Array(found.to_vec()));
+        if doc.checked.stopped(&of) {
+            found = Some(json!([{"kind": "read", "message": "The check stopped. The Log says why"}]));
+        }
+        if let (Some(read), Some(found)) = (&mut doc.read, found) {
+            read["problems"] = found;
+            read["checking"] = json!(false);
+        }
+    }
+
+    /// Package `id` for the pane beside a document, without what is wrong
+    /// with it: `None` until it is read, then the last one read, which is
+    /// `None` for a package that is not there.
+    pub(crate) fn package_beside(&self, kept: &mut PaneRead, id: &str) -> Option<Option<Value>> {
+        let of = (id.to_owned(), self.packages_written());
+        let (data, set, package) = (self.data_root(), self.package_set(), id.to_owned());
+        let (last, read) = kept.get(&of, self.reads_kept_aside(), || move || read_unchecked(&data, &set, &package).ok())?;
+        (last.0 == id).then(|| Option::clone(read))
     }
 
     pub(crate) fn refresh_package_document(&mut self) {

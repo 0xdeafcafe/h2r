@@ -70,6 +70,20 @@ fn allocations() -> Option<u64> {
     }
 }
 
+#[cfg(test)]
+pub(crate) mod watched;
+
+/// Said by what reads files that take longer than a frame may: every
+/// package, a tree, a disc. The window's thread is not to do any of it while
+/// it draws, and `headless::never_blocks` fails when it does.
+#[inline]
+pub(crate) fn reads_files(what: &'static str) {
+    #[cfg(test)]
+    watched::read(what);
+    #[cfg(not(test))]
+    let _ = what;
+}
+
 /// One finished frame.
 #[derive(Clone, Debug, Default)]
 pub struct Frame {

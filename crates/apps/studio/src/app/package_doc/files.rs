@@ -6,6 +6,7 @@
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use ::workspace::journal::{self, Note, Row};
 use ::workspace::{Loaded, PACKAGES_DIR};
@@ -15,6 +16,7 @@ use content::package::{
 use hostfs::{self as fs, PathExt};
 use serde_json::{Value, json};
 
+use super::kept;
 use crate::app::{package_journal, patch_store};
 
 /// Why a call is refused.
@@ -44,19 +46,22 @@ pub(super) fn root(data: &Path) -> PathBuf {
     data.join(PACKAGES_DIR)
 }
 
+/// Reads every package under `data`, so that the window finds them read.
+#[cfg(feature = "native")]
+pub(in crate::app) fn warm(data: &Path) {
+    known(data);
+}
+
 /// Every package that reads: the built-in ones, then the folders under
 /// `<data>/packages/`, with the folder of a local one.
 pub(super) struct Known {
     pub(super) data: PathBuf,
-    all: Vec<(Loaded, Option<PathBuf>)>,
+    all: Vec<(Arc<Loaded>, Option<PathBuf>)>,
 }
 
 pub(super) fn known(data: &Path) -> Known {
-    #[cfg(feature = "native")]
-    let mut all: Vec<(Loaded, Option<PathBuf>)> = boot::packages::baked().0.into_iter().map(|l| (l, None)).collect();
-    // The page has no built-in packages: those are the game's.
-    #[cfg(not(feature = "native"))]
-    let mut all: Vec<(Loaded, Option<PathBuf>)> = Vec::new();
+    crate::perf::reads_files("every package, one by one");
+    let mut all: Vec<(Arc<Loaded>, Option<PathBuf>)> = kept::baked().iter().map(|l| (Arc::clone(l), None)).collect();
     let mut dirs: Vec<PathBuf> = fs::read_dir(root(data))
         .into_iter()
         .flatten()
@@ -66,7 +71,7 @@ pub(super) fn known(data: &Path) -> Known {
         .collect();
     dirs.sort();
     for dir in dirs {
-        if let Ok(l) = Loaded::from_dir(&dir)
+        if let Ok(l) = kept::folder(&dir)
             && !all
                 .iter()
                 .any(|(b, _)| b.package.name() == l.package.name())
@@ -80,18 +85,29 @@ pub(super) fn known(data: &Path) -> Known {
     }
 }
 
+/// Package `id` with nothing beside it: a built-in one, or the one in the
+/// folder of its name. `None` where another folder may have it.
+pub(super) fn alone(data: &Path, id: &str) -> Option<Known> {
+    let built_in = kept::baked().iter().find(|l| l.package.name() == id).map(|l| (Arc::clone(l), None));
+    let one = built_in.or_else(|| {
+        let dir = root(data).join(id);
+        dir.join(MANIFEST_FILE).fs_is_file().then(|| kept::folder(&dir).ok()).flatten().map(|l| (l, Some(dir)))
+    });
+    one.filter(|(l, _)| l.package.name() == id).map(|one| Known { data: data.to_owned(), all: vec![one] })
+}
+
 impl Known {
     pub(super) fn packages(&self) -> Vec<content::package::Package> {
         self.all.iter().map(|(l, _)| l.package.clone()).collect()
     }
 
-    pub(super) fn get(&self, id: &str) -> Option<&(Loaded, Option<PathBuf>)> {
-        self.all.iter().find(|(l, _)| l.package.name() == id)
+    pub(super) fn get(&self, id: &str) -> Option<(&Loaded, &Option<PathBuf>)> {
+        self.all.iter().find(|(l, _)| l.package.name() == id).map(|(l, dir)| (&**l, dir))
     }
 
     /// The package, or why it is not here (a folder that does not read says
     /// what is wrong with it).
-    pub(super) fn need(&self, id: &str) -> Res<&(Loaded, Option<PathBuf>)> {
+    pub(super) fn need(&self, id: &str) -> Res<(&Loaded, &Option<PathBuf>)> {
         if let Some(found) = self.get(id) {
             return Ok(found);
         }

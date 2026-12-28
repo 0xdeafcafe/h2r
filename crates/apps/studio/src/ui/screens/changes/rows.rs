@@ -211,8 +211,15 @@ pub(super) fn unsaved_band(ui: &Ui, unsaved: &[(PendingEdit, String)], shut: &mu
     ask
 }
 
+/// Said where a package is being read for the first time.
+pub(super) const READING: &str = "Reading what it changes\u{2026}";
+
 /// Why the list is empty, and what would put something in it.
 pub(super) fn nothing(cx: &mut Cx<'_, '_>, pack: &Pack, room: [f32; 2]) -> Option<Ask> {
+    if cx.app.changes_reading() {
+        feedback::quiet(cx.ui, READING, room);
+        return None;
+    }
     if !cx.app.changes_page.find.trim().is_empty() {
         let act = Some(("Show everything", "Empties the search"));
         if feedback::empty(cx.ui, "changes-everything", Icon::Search, "Nothing here fits", "Try a tag, a field, a value or a level", act, room) {

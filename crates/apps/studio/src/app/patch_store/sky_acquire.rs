@@ -187,7 +187,7 @@ impl App {
         if let Some(why) = have.and_then(|parts| sky_light::far::check_anchors(&preset.far, parts).err()) {
             return Some(why);
         }
-        let world = self.patch_state.world.as_ref().map(|(_, _, _, w)| std::sync::Arc::clone(w));
+        let world = self.patch_state.tree.as_ref().map(|t| std::sync::Arc::clone(&t.world));
         match &world {
             Some(w) => sources(preset, &art, &mut |p| find_sky_in(w, p), &mut |m, p| find_in(w, m, p)).err(),
             // No Index: the checks that need none (a structure, a missing
