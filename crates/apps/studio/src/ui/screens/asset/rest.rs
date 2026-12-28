@@ -90,7 +90,7 @@ struct StateModel {
     file: Option<String>,
     lost: BTreeSet<String>,
     model: Result<Arc<Loaded>, String>,
-    thumbnail: Option<Picture>,
+    thumbnail: Option<Arc<Picture>>,
 }
 
 const DAMAGE_STATES: [Option<Hurt>; 5] = [
@@ -317,7 +317,7 @@ impl Rest {
                     let pixels = [192, 120];
                     let camera = base.body.orbit.camera(base.body.frame(), pixels);
                     let canvas = model.body.picture(&camera, pixels, Inks { ground: t::OVER_ANY, picked: t::MESH_FACE });
-                    cache.thumbnail = Some(Picture { width: canvas.width, height: canvas.height, rgba: canvas.rgba });
+                    cache.thumbnail = Some(Arc::new(Picture { width: canvas.width, height: canvas.height, rgba: canvas.rgba }));
                 }
                 let key = format!("asset-{id}-damage-{name}");
                 let picture = cache.thumbnail.as_ref().and_then(|picture| {
