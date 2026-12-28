@@ -155,6 +155,39 @@ impl Library {
         Library::read_with(style, structures, settings, false)
     }
 
+    /// The style's library from what was kept of each of its levels
+    /// ([`crate::keep`]), as [`Library::read`] gives it but for the pieces
+    /// the modules were put together from, which are left empty.
+    pub fn of_modules(style: &Style, levels: Vec<crate::Kept>) -> Library {
+        let mut modules = Vec::new();
+        let mut areas: BTreeMap<String, (Material, f32)> = BTreeMap::new();
+        for level in levels {
+            modules.extend(level.modules);
+            for (material, area, _) in level.materials {
+                let had = areas.entry(material.name.clone());
+                had.or_insert((material, 0.0)).1 += area;
+            }
+        }
+        let mut materials: Vec<(Material, f32)> = areas.into_values().collect();
+        materials.sort_by(|a, b| b.1.total_cmp(&a.1));
+        let kinds = modules::kinds(&mut modules);
+        let by_id = modules.iter().enumerate();
+        Library {
+            style: style.clone(),
+            pieces: Vec::new(),
+            skipped: Skipped::default(),
+            joined: Joined::default(),
+            tees: Tees::default(),
+            materials,
+            turns: modules::turns(&modules),
+            module_by_id: by_id.map(|(i, m)| (m.id.clone(), i)).collect(),
+            modules,
+            grouping: Grouping::default(),
+            kinds,
+            by_id: BTreeMap::new(),
+        }
+    }
+
     fn read_with(
         style: &Style,
         structures: &[Structure],

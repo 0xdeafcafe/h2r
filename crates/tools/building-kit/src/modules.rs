@@ -91,7 +91,8 @@ pub struct Join {
 }
 
 impl Join {
-    pub(crate) fn new(segments: Vec<Segment>, across: Across) -> Join {
+    /// A join of these edges, measured.
+    pub fn new(segments: Vec<Segment>, across: Across) -> Join {
         let (mut whole, mut run, mut rise, mut sum) = (0.0, 0.0, 0.0, [0.0; 3]);
         for s in &segments {
             let [a, b] = s.ends;

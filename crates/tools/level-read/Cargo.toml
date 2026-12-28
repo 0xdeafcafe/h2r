@@ -17,6 +17,7 @@ anyhow.workspace = true
 assets.workspace = true
 building-chunks = { path = "../building-chunks" }
 building-kit = { path = "../building-kit" }
+building-rooms = { path = "../building-rooms" }
 # The pack's package, and the mark of what was made from the disc.
 content.workspace = true
 # Names what is kept.

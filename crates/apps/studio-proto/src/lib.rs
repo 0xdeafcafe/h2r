@@ -1270,6 +1270,14 @@ pub mod method {
     pub const BUILDING_PLACE: &str = "building.place";
     pub const BUILDING_SAVE: &str = "building.save";
     pub const BUILDING_GET: &str = "building.get";
+    // Buildings made of single pieces ("From single pieces").
+    pub const BUILDING_BEGIN: &str = "building.begin";
+    pub const BUILDING_PICK: &str = "building.pick";
+    pub const BUILDING_PIECES: &str = "building.pieces";
+    pub const BUILDING_KEEP: &str = "building.keep";
+    pub const BUILDING_REMOVE: &str = "building.remove";
+    pub const BUILDING_CHANGE: &str = "building.change";
+    pub const BUILDING_FILL: &str = "building.fill";
     pub const BLOCKOUT_MODE: &str = "blockout.mode";
     pub const BLOCKOUT_ADD: &str = "blockout.add";
     pub const BLOCKOUT_SET: &str = "blockout.set";

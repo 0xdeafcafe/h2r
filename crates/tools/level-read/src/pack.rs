@@ -12,7 +12,9 @@ use std::fs::File;
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result, anyhow, bail};
-use building_kit::{Library, Style};
+use building_kit::geom::{Vec3, add, cross, dot, sub};
+use building_kit::picture::{ANYWHERE, Paint, Pane, View};
+use building_kit::{Face, Library, MaterialKind, Style};
 use content::disc_mark;
 use content::package::{LOCK_FILE, Lock, MANIFEST_FILE};
 use content::store::write_atomic;
@@ -20,9 +22,10 @@ use content_hash::Sha256;
 use editor_core::MapSource;
 use structure_pack::pack::{Drawn, FOLDER, INDEX, Row, file_of, picture_of};
 use structure_pack::recipe::{LevelRow, Recipe};
-use structure_pack::{Index, Level, Packed, Placements, Proposal, Recipes, Taken, Words, placed};
+use structure_pack::{Index, Kind, Level, Packed, Placements, Proposal, Recipes, Taken, Words, placed};
 
 use crate::looks::{Looks, Rgb, TEXTURES, keep};
+use crate::ready::Stop;
 use crate::{side_by_side, structures};
 
 const MANIFEST: &str = "[package]
@@ -50,6 +53,58 @@ pub struct Cut<'a> {
 /// Draws a structure for the library, as a PNG.
 pub type Portrait<'a> = &'a (dyn Fn(&Cut<'_>, &Proposal) -> Result<Vec<u8>> + Sync);
 
+/// A portrait's pixels, and how high the eyes of who stands before it are.
+const PORTRAIT: [usize; 2] = [1600, 900];
+const EYES: f32 = 0.62;
+const SKY: Rgb = [112, 124, 138];
+/// A material whose texture could not be read.
+const PLAIN: Rgb = [176, 172, 164];
+
+/// What someone standing before a structure sees, in its materials' average
+/// colours.
+pub fn portrait(cut: &Cut<'_>, p: &Proposal) -> Result<Vec<u8>> {
+    let mut pane = Pane::new(PORTRAIT, SKY);
+    let (s, c) = p.recipe.front.to_radians().sin_cos();
+    let height = p.recipe.ground + EYES;
+    let view = View::standing([c, s, 0.0], height, p.taken.bounds, PORTRAIT);
+    let mut draw = |face: &Face, has_back: bool| {
+        let own = cut.colours.get(usize::from(face.material));
+        let colour = own.copied().flatten().unwrap_or(PLAIN);
+        let material = &cut.level.structure.materials[usize::from(face.material)];
+        // Seen into: the near walls of a room, and what is of glass.
+        let is_through = p.recipe.kind == Kind::Room || material.kind == MaterialKind::Clear;
+        let dark = colour.map(|c| (u16::from(c) * 2 / 5) as u8);
+        let paint = Paint {
+            colour,
+            back: (has_back && !is_through).then_some(dark),
+            lines: false,
+            within: ANYWHERE,
+        };
+        pane.face(&view, shown(face), &paint);
+    };
+    p.taken.faces.iter().for_each(|f| draw(&f.face, true));
+    let patches = p.settled.closed.closed.iter().flat_map(|(_, p)| p);
+    patches.flat_map(|p| &p.faces).for_each(|f| draw(&f.face, false));
+    let picture = structure_import::Picture {
+        name: p.recipe.key.clone(),
+        width: PORTRAIT[0] as u32,
+        height: PORTRAIT[1] as u32,
+        rgba: pane.rgba(),
+    };
+    Ok(structure_import::picture::encode_png(&picture)?)
+}
+
+/// A face's corners, counter-clockwise from the side its normals show.
+fn shown(face: &Face) -> [Vec3; 3] {
+    let [a, b, c] = face.corners.map(|c| c.position);
+    let normal = face.corners.iter().fold([0.0; 3], |sum, c| add(sum, c.normal));
+    if dot(cross(sub(b, a), sub(c, a)), normal) < 0.0 {
+        [a, c, b]
+    } else {
+        [a, b, c]
+    }
+}
+
 /// Cuts structures out of one level and writes their files to `dir`. One
 /// with no `portrait` has no picture in the library.
 pub fn cut(
@@ -59,6 +114,19 @@ pub fn cut(
     dir: &Path,
     portrait: Option<Portrait<'_>>,
 ) -> Result<Vec<Row>> {
+    cut_while(source, row, recipes, dir, portrait, &|| false)?.context("the cut was stopped")
+}
+
+/// The same for as long as `stop` says no; `None` once it said yes. What it
+/// wrote by then is on no list, and goes with the next [`finish`].
+fn cut_while(
+    source: &MapSource,
+    row: &LevelRow,
+    recipes: &[&Recipe],
+    dir: &Path,
+    portrait: Option<Portrait<'_>>,
+    stop: Stop,
+) -> Result<Option<Vec<Row>>> {
     let read = structures::level(source, &row.name, false)?;
     let mut looks = Looks::open(source, &row.name)?;
     let words = row.words();
@@ -81,11 +149,17 @@ pub fn cut(
             &building_kit::Settings::default(),
         )?;
         let cut = side_by_side(AT_ONCE, here.len(), |i| {
+            if stop() {
+                return None;
+            }
             // Closing it takes it out of the level as well.
             let mut p = Proposal::new(here[i].1.clone(), Taken::default());
             p.close(level, &words, &library);
-            p
+            Some(p)
         });
+        let Some(cut) = cut.into_iter().collect::<Option<Vec<Proposal>>>() else {
+            return Ok(None);
+        };
         if let Some(p) = cut.iter().find(|p| p.taken.faces.is_empty()) {
             bail!(
                 "{}: nothing of the level is inside its volume",
@@ -102,6 +176,9 @@ pub fn cut(
         let used: BTreeSet<u16> = taken.collect();
         let mut pictures = Vec::new();
         for material in used {
+            if stop() {
+                return Ok(None);
+            }
             let name = &level.structure.materials[usize::from(material)].name;
             let shader = shaders[usize::from(material)];
             if let Some(picture) = looks.picture(shader, name) {
@@ -139,20 +216,32 @@ pub fn cut(
             rows[*i] = Some(row?);
         }
     }
-    Ok(rows.into_iter().flatten().collect())
+    Ok(Some(rows.into_iter().flatten().collect()))
 }
 
 /// Adds `recipes` to the pack of the data directory `data`, and makes the
 /// pack when there is none. One it has already, cut the same way, stays as
 /// it is. Answers how many it cut.
 pub fn add(source: &MapSource, data: &Path, recipes: &[Recipe]) -> Result<usize> {
+    add_while(source, data, recipes, None, &|| false)?.context("the cut was stopped")
+}
+
+/// The same for as long as `stop` says no, each with a `portrait`. `None`
+/// once it said yes, and the pack is as it was.
+pub(crate) fn add_while(
+    source: &MapSource,
+    data: &Path,
+    recipes: &[Recipe],
+    portrait: Option<Portrait<'_>>,
+    stop: Stop,
+) -> Result<Option<usize>> {
     let known = Recipes::built_in().map_err(|e| anyhow!("the committed levels: {e}"))?;
     let _held = hold(data)?;
     let dir = data.join(FOLDER);
     let mut index = had(&dir)?;
     let missing = missing(&index, recipes);
     if missing.is_empty() {
-        return Ok(0);
+        return Ok(Some(0));
     }
     let mut rows = Vec::new();
     let levels: BTreeSet<&str> = missing.iter().map(|r| r.level.as_str()).collect();
@@ -165,11 +254,15 @@ pub fn add(source: &MapSource, data: &Path, recipes: &[Recipe]) -> Result<usize>
             .copied()
             .filter(|r| r.level == name)
             .collect();
-        rows.extend(cut(source, row, &here, &dir, None).with_context(|| name.to_owned())?);
+        let done = cut_while(source, row, &here, &dir, portrait, stop);
+        match done.with_context(|| name.to_owned())? {
+            Some(done) => rows.extend(done),
+            None => return Ok(None),
+        }
     }
     index.renew(rows);
     finish(&dir, &index)?;
-    Ok(missing.len())
+    Ok(Some(missing.len()))
 }
 
 /// Those of `recipes` the pack lacks, or has cut another way, each once.

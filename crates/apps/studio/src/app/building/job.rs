@@ -59,6 +59,8 @@ pub(super) type Job = Box<dyn FnMut(&Arc<Ready>, &Say) -> Option<Result<Done, St
 pub(crate) struct Say {
     at: Arc<Mutex<Progress>>,
     stop: Arc<AtomicBool>,
+    /// What there is to show before the job is done.
+    early: Arc<Mutex<Option<Done>>>,
 }
 
 impl Say {
@@ -77,6 +79,15 @@ impl Say {
 
     pub(super) fn progress(&self) -> Progress {
         self.at.lock().unwrap_or_else(|e| e.into_inner()).clone()
+    }
+
+    /// Shows this meanwhile. Only the last that nobody took yet is kept.
+    pub(super) fn early(&self, done: Done) {
+        *self.early.lock().unwrap_or_else(|e| e.into_inner()) = Some(done);
+    }
+
+    pub(super) fn take_early(&self) -> Option<Done> {
+        self.early.lock().unwrap_or_else(|e| e.into_inner()).take()
     }
 
     pub(super) fn stop(&self) {

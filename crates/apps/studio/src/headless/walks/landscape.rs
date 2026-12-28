@@ -11,6 +11,7 @@ use crate::app::{App, pools::Way, terrain::ShapeTool, world_tool::WorldTool};
 
 mod building;
 mod lights;
+mod rooms;
 mod rows;
 mod shape;
 mod weather;

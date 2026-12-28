@@ -1190,10 +1190,15 @@ impl ViewportView {
             stand.turn = (stand.turn + io.mouse_wheel() * step).rem_euclid(360.0);
             stage.desk_mut().building.set_ghost(Some(stand));
         }
+        let piece_wheel = at.hovered && !at.using_gizmo && !self.flying
+            && building_tool::rooms::wheel_turns(&self.tools.building, stage.desk().building);
+        if piece_wheel && io.mouse_wheel() != 0.0 {
+            stage.desk_mut().building.rooms.turn(if io.mouse_wheel() > 0.0 { 1 } else { -1 });
+        }
         let input = camera::Input {
             dt: io.delta_time(),
             mouse: io.mouse_delta(),
-            wheel: if (at.hovered || self.flying) && !self.tools.ate_wheel() && !water_wheel && !building_wheel {
+            wheel: if (at.hovered || self.flying) && !self.tools.ate_wheel() && !water_wheel && !building_wheel && !piece_wheel {
                 io.mouse_wheel()
             } else {
                 0.0

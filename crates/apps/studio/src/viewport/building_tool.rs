@@ -19,10 +19,14 @@ use super::terrain_tool::{head, off};
 use super::tools::{Pointer, Press};
 use super::world_marks::{MARK_WIDTH, Marks};
 use super::{ViewportView, snap_to_grid};
+use crate::app::building::rooms::Picked;
 use crate::app::building::{BuildingTool, InHand, pulled};
 use crate::app::rays::axis_param;
+use crate::app::world_tool::BuildingView;
 use crate::theme;
 use crate::ui::kit::{layout::Area, tokens::{self as t, size, space}};
+
+pub(super) mod rooms;
 
 const LINES: [f32; 4] = [0.62, 0.84, 1.0, 0.85];
 const WRONG: [f32; 4] = theme::WARN;
@@ -49,6 +53,14 @@ pub(crate) struct BuildingInput {
     hot: Option<String>,
     /// The part whose row in the pane is under the pointer: it is marked.
     pub(crate) marked: Option<String>,
+    /// How a building of single pieces is looked at, and which floor: the
+    /// edges of what is hidden are too.
+    pub(crate) view: BuildingView,
+    pub(crate) floor: usize,
+    /// The open edge under the pointer.
+    hot_edge: Option<building_rooms::EdgeKey>,
+    /// The pointer is over a building of single pieces.
+    is_over: bool,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -64,6 +76,8 @@ pub(crate) enum Asked {
     /// Look for what goes in the wall there, with the building's middle over
     /// 0,0 and its front to +x.
     Adds(Puts, Vec3),
+    /// Pick this edge or piece of a building of single pieces.
+    Pick(Picked),
 }
 
 /// A press that is still down.
@@ -74,6 +88,9 @@ enum Drag {
     /// A handle: how far along it the press was, and the notches it is
     /// pulled by.
     Handle { id: String, from: f32, times: i32 },
+    /// A single piece that is pressed: where on the picture, from the
+    /// pointer to the building's middle, and which piece.
+    Held { from: [f32; 2], by: [f32; 2], piece: u32 },
 }
 
 /// Where a handle is in the level, and which way it is pulled.
@@ -188,7 +205,7 @@ impl BuildingInput {
 
     /// Its lines, for the game to draw in its own frame.
     pub(super) fn world(&self, desk: &Desk<'_>, marks: &mut Marks) {
-        for ([a, b], colour) in self.lines(desk) {
+        for ([a, b], colour) in self.lines(desk).into_iter().chain(self.rooms_lines(desk)) {
             marks.line(a, b, colour, MARK_WIDTH);
         }
     }
@@ -196,21 +213,25 @@ impl BuildingInput {
     /// The arrows and what is said of the one in hand, over the picture
     /// `camera` drew; and the lines where no game draws them.
     pub(super) fn overlay(&self, ui: &Ui, desk: &Desk<'_>, camera: &Camera, origin: [f32; 2], size: [f32; 2], by_game: bool) {
-        let Some((hand, at)) = shown(desk.building).filter(|_| self.on) else { return };
         let aspect = size[0] / size[1].max(1.0);
         let place = |p: Vec3| {
             let s = camera.project(p, aspect)?;
             Some([origin[0] + s[0] * size[0], origin[1] + s[1] * size[1]])
         };
         let list = ui.get_window_draw_list();
-        let _clip = list.push_clip_rect(origin, [origin[0] + size[0], origin[1] + size[1]], true);
+        let clip = list.push_clip_rect(origin, [origin[0] + size[0], origin[1] + size[1]], true);
         if !by_game {
-            for (ends, colour) in self.lines(desk) {
+            for (ends, colour) in self.lines(desk).into_iter().chain(self.rooms_lines(desk)) {
                 if let [Some(a), Some(b)] = ends.map(place) {
                     list.add_line(a, b, colour).thickness(1.0).build();
                 }
             }
         }
+        let Some((hand, at)) = shown(desk.building).filter(|_| self.on) else {
+            drop(clip);
+            drop(list);
+            return self.rooms_overlay(ui, desk, camera, origin, size);
+        };
         // Carried it cannot be pulled, and one change comes after another.
         if desk.building.is_carried() || desk.building.is_busy() || desk.building.adding().is_some() {
             return;
@@ -265,15 +286,17 @@ impl ViewportView {
     /// Its frame. `free` is a pointer on the picture and off every handle of
     /// the others. Answers whether the pointer was taken.
     pub(crate) fn building_input(&mut self, stage: &mut dyn Stage, pointer: &Pointer, press: Press, free: bool, size: [f32; 2]) -> bool {
-        self.tools.building.hot = None;
+        let input = &mut self.tools.building;
+        (input.hot, input.hot_edge, input.is_over) = (None, None, false);
         if !self.tools.building.on || self.tool_armed() || stage.desk().building.is_busy() {
             self.tools.building.drag = None;
             return false;
         }
-        let Some(hand) = stage.desk().building.hand().cloned() else {
+        if stage.desk().building.held().is_none() {
             self.tools.building.drag = None;
             return false;
-        };
+        }
+        let hand = stage.desk().building.hand().cloned();
         if let Some(drag) = self.tools.building.drag.take() {
             if press.cancel {
                 if let Drag::Whole { was, .. } = drag {
@@ -281,7 +304,12 @@ impl ViewportView {
                 }
                 return true;
             }
-            return self.building_drag(stage, pointer, press, &hand, drag);
+            if let Drag::Held { from, by, piece } = drag {
+                let was = stage.desk().building.ghost();
+                self.tools.building.drag = self.rooms_held(pointer, press, size, was, (from, by, piece));
+                return true;
+            }
+            return self.building_drag(stage, pointer, press, hand.as_deref(), drag);
         }
         if !free || !pointer.uv.iter().all(|c| (0.0..=1.0).contains(c)) {
             return false;
@@ -299,6 +327,10 @@ impl ViewportView {
             return press.pressed;
         }
         let Some(at) = ghost else { return false };
+        if let Some(rooms) = stage.desk().building.rooms().cloned() {
+            return self.rooms_input(stage, pointer, press, &rooms, at, size);
+        }
+        let Some(hand) = hand else { return false };
         if let Some(puts) = stage.desk().building.adding() {
             let there = on_wall(&hand, &at, &pointer.ray).filter(|_| press.pressed);
             if let Some(there) = there {
@@ -334,7 +366,7 @@ impl ViewportView {
     }
 
     /// One frame of a press that is down.
-    fn building_drag(&mut self, stage: &mut dyn Stage, pointer: &Pointer, press: Press, hand: &InHand, mut drag: Drag) -> bool {
+    fn building_drag(&mut self, stage: &mut dyn Stage, pointer: &Pointer, press: Press, hand: Option<&InHand>, mut drag: Drag) -> bool {
         let Some(at) = stage.desk().building.ghost() else { return true };
         match &mut drag {
             Drag::Whole { by, .. } => {
@@ -346,12 +378,15 @@ impl ViewportView {
                 }
             }
             Drag::Handle { id, from, times } => {
-                let Some(handle) = hand.handles.iter().find(|h| h.id == *id) else { return true };
+                let Some((hand, handle)) = hand.and_then(|hand| Some((hand, hand.handles.iter().find(|h| h.id == *id)?))) else {
+                    return true;
+                };
                 let [foot, out] = grip(hand, &at, handle);
                 if let Some(t) = axis_param(&pointer.ray, foot, out) {
                     *times = notches(t - *from, handle);
                 }
             }
+            Drag::Held { .. } => return true,
         }
         if !press.released {
             self.tools.building.drag = Some(drag);

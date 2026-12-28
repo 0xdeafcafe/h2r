@@ -6,7 +6,7 @@
 use starter_map::Kind;
 use starter_map::placed::{self, Placements};
 
-use super::{Ground, New, Past, Placing, SUFFIX, Stood};
+use super::{Ground, Kept, New, Past, Placing, SUFFIX, Stood};
 use crate::app::App;
 use crate::app::structure::StructureError::{self, Failed, NoDocument, Refused};
 use crate::web::start::Ask;
@@ -26,6 +26,8 @@ impl App {
     pub(super) fn start_standing(&mut self, map: &str, _kind: Kind, _doing: String, to: Placements, new: Option<New>) -> Result<(), String> {
         let mut building = None;
         if let Some(New { disc: Disc, hand, key, name }) = new {
+            // The page takes none of single pieces in hand (`building_rooms`).
+            let Kept::Whole(hand) = hand else { return Err("a building of single pieces is built by ick on your computer".into()) };
             let data = self.data_root();
             if !placed::has_building(&data, &key) {
                 let standing = hand.ready.styled.standing(&hand.held, &key, &name, &|_| None);

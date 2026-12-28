@@ -1,7 +1,10 @@
 //! The Building tool in the World, with invented halls for a disc's.
 use std::time::Duration;
 
+use dear_imgui_rs::Key;
+
 use super::*;
+use crate::app::building::rooms::{Picked, tests::with_a_room};
 use crate::app::building::tests::{front, with_doors, with_halls, with_one};
 use crate::app::shell_tests::{Temp, level_app};
 use crate::headless::{Headless, ONE_CONTEXT};
@@ -155,4 +158,43 @@ fn the_view_switch_shows_a_floor_plan_only_on_request() {
     click(&mut h, &mut app, "tools-world>###building-view-0");
     assert_eq!(app.world.building_view, crate::app::world_tool::BuildingView::Outside);
     assert!(h.scene.find(section).is_err());
+}
+
+#[test]
+fn single_pieces_are_kept_picked_and_taken_out_by_the_page_and_the_keys() {
+    let _one = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
+    let t = Temp::new("building-rooms-page");
+    let mut app = level_app(&t.0);
+    with_a_room(&mut app);
+    app.building.set_ghost(Some(structure_pack::Stand { at: [0.0; 3], turn: 0.0 }));
+    app.building.carry(false);
+    let mut h = window(&mut app, WorldTool::Building);
+    let count = |app: &App| app.building.rooms().unwrap().building.pieces.len();
+    let key = |h: &mut Headless, app: &mut App, key| {
+        h.step(app, &Step::Key(key, 1)).unwrap();
+        h.step(app, &Step::Wait(3)).unwrap();
+    };
+    h.step(&mut app, &Step::Wait(3)).unwrap();
+
+    // The card in hand, pressed, is kept. So is what Return keeps.
+    let first = app.building.rooms.piece().unwrap().kind;
+    click(&mut h, &mut app, &format!("pane-world-building-fits>###building-piece-{first}"));
+    assert_eq!(count(&app), 1);
+    assert!(app.wait_rooms(Duration::from_secs(30)));
+    h.step(&mut app, &Step::Wait(3)).unwrap();
+    key(&mut h, &mut app, Key::Enter);
+    assert_eq!(count(&app), 2);
+
+    // The tree lists the open edges, and picks one.
+    let edge = app.building.rooms().unwrap().open.last().unwrap().key;
+    click(&mut h, &mut app, &format!("pane-world-building-outline>###building-open-{edge}"));
+    assert_eq!(app.building.rooms.picked(), Some(Picked::Edge(edge)));
+
+    // Delete is the picked piece's, whatever is selected in the level.
+    let piece = app.building.rooms().unwrap().building.pieces[1].id;
+    app.rooms_pick(Some(Picked::Piece(piece))).unwrap();
+    assert!(app.rooms_have_delete());
+    key(&mut h, &mut app, Key::Delete);
+    assert_eq!(count(&app), 1);
+    assert!(!app.rooms_have_delete());
 }

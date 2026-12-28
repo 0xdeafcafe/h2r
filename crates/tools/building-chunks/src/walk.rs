@@ -10,8 +10,10 @@
 
 use std::collections::{BTreeMap, VecDeque};
 
+use building_kit::Material;
 use building_kit::geom::{Vec2, Vec3, normalize};
 
+use crate::judge::stops;
 use crate::mass::Mass;
 
 /// A square's side.
@@ -398,6 +400,24 @@ pub struct WayIn {
     pub path: Vec<Vec3>,
     /// A place in the open by the door that leaves the way free.
     pub beside: Vec3,
+}
+
+/// Of some rooms, given as boxes, which a player walks into from the ground
+/// outside: a place in the room that is not the ground under it, or the
+/// ground itself when nothing is over it. `None` for a building too wide to
+/// be looked at.
+pub fn reached(mass: &Mass, materials: &[Material], rooms: &[[Vec3; 2]]) -> Option<Vec<bool>> {
+    let grid = Grid::new(mass, &stops(materials))?;
+    let mut is_in = vec![false; rooms.len()];
+    for floor in grid.reach().0 {
+        let p = grid.place(floor);
+        for (room, is_in) in rooms.iter().zip(&mut is_in) {
+            // A floor may lie a little under its room's.
+            let is_at = p[2] >= room[0][2] - STEP && p[2] < room[1][2];
+            *is_in |= is_at && (0..2).all(|k| p[k] > room[0][k] && p[k] < room[1][k]);
+        }
+    }
+    Some(is_in)
 }
 
 /// How many square units of floor under a building's roof, a unit or more in

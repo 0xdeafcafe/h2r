@@ -112,7 +112,7 @@ impl Target {
 
 /// A segment where its module stands. A mirror swaps left and right:
 /// walked back, the face is on the left again.
-fn moved(s: &Segment, at: &Transform) -> Segment {
+pub fn moved(s: &Segment, at: &Transform) -> Segment {
     let ([a, b], [ua, ub]) = (s.ends.map(|p| at.point(p)), s.uvs);
     Segment {
         ends: if at.mirror { [b, a] } else { [a, b] },
@@ -201,7 +201,7 @@ impl Refusal {
     }
 
     /// Whether this module came nearer than `other`.
-    pub(crate) fn beats(&self, other: &Refusal) -> bool {
+    pub fn beats(&self, other: &Refusal) -> bool {
         let (a, b) = (self.rank(), other.rank());
         a.0.cmp(&b.0).then(a.1.total_cmp(&b.1)).is_gt()
     }

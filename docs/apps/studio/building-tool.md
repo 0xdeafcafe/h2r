@@ -1,7 +1,7 @@
 # The Building tool
 
 Status: Built.
-Code: `crates/apps/studio/src/app/building.rs`, `crates/apps/studio/src/app/building/job.rs` (`Job`), `crates/apps/studio/src/app/building/work.rs`, `crates/apps/studio/src/app/building/stand.rs`, `crates/apps/studio/src/app/building/stand/build.rs`, `crates/apps/studio/src/app/structure/made.rs`, in the browser `crates/apps/studio/src/app/building/cuts.rs` (`Cuts`), `crates/apps/studio/src/app/browser/building_work.rs` and `crates/apps/studio/src/app/browser/building_stand.rs`, `crates/apps/studio/src/api/building.rs`, `crates/apps/studio/src/ui/screens/world/building/` (`Building`), `crates/apps/studio/src/viewport/building_tool.rs` (`BuildingInput`). Tests: `crates/apps/studio/src/app/building/tests.rs`, `crates/apps/studio/src/app/building/tests/cutting.rs`, `crates/apps/studio/src/api/tests/building_tests.rs`, `crates/apps/studio/src/ui/screens/world/building/tests.rs`.
+Code: `crates/apps/studio/src/app/building.rs`, `crates/apps/studio/src/app/building/job.rs` (`Job`), `crates/apps/studio/src/app/building/work.rs`, `crates/apps/studio/src/app/building/stand.rs`, `crates/apps/studio/src/app/building/stand/build.rs`, `crates/apps/studio/src/app/structure/made.rs`, in the browser `crates/apps/studio/src/app/building/cuts.rs` (`Cuts`), `crates/apps/studio/src/app/browser/building_work.rs` and `crates/apps/studio/src/app/browser/building_stand.rs`, `crates/apps/studio/src/api/building.rs`, `crates/apps/studio/src/ui/screens/world/building/` (`Building`), `crates/apps/studio/src/viewport/building_tool.rs` (`BuildingInput`), from single pieces `crates/apps/studio/src/app/building/rooms.rs` (`Rooms`, `InRooms`), `crates/apps/studio/src/app/browser/building_rooms.rs`, `crates/apps/studio/src/api/building/rooms.rs` and `crates/apps/studio/src/viewport/building_tool/rooms.rs`. Tests: `crates/apps/studio/src/app/building/rooms/tests.rs`, `crates/apps/studio/src/app/building/tests.rs`, `crates/apps/studio/src/app/building/tests/cutting.rs`, `crates/apps/studio/src/api/tests/building_tests.rs`, `crates/apps/studio/src/ui/screens/world/building/tests.rs`.
 Switch: none.
 
 The Building tool makes whole buildings out of the owner's disc, lets a
@@ -20,6 +20,11 @@ building:
 |---|---|
 | [Buildings from whole structures](../../tools/building-chunks/building-chunks.md) | how one is made, measured and changed (`building-chunks`), and `h2 building make` |
 | [Pieces and modules of a level](../../tools/building-kit/building-pieces.md) | how a level is cut into single things and what fits an open edge (`building-kit`), and `h2 building report` |
+| [Buildings from single pieces](../../tools/building-rooms/building-rooms.md) | rooms, open edges, what is offered, filling and the checks (`building-rooms`) |
+
+There are two ways to build, with one hand, one file name, one Undo and one
+way to stand in a level: change a whole structure, or put
+[single pieces](#from-single-pieces) round named rooms.
 
 ## In Studio
 
@@ -32,7 +37,7 @@ bar shows how far it is.
 | Call | Does |
 |---|---|
 | `building.styles` | the styles of the disc at hand (`level_read::chunks::styles`) |
-| `building.offer {style?, seed?, count?, wish?, like?}` | tries 1,500 seeds and keeps the best as cards, fewer than `count` where the rest are too alike; `like` goes on from a card, or from the building in `hand`, or keeps the `shape` of that; `stop` ends it |
+| `building.offer {style?, seed?, count?, wish?, like?}` | tries 1,500 seeds and keeps the best as cards, fewer than `count` where the rest are too alike. The best so far show after 48, 144 and 336 tries, and one can be taken while the rest are made. A style none of whose first 240 tries hold together ends there and says why; `like` goes on from a card, or from the building in `hand`, or keeps the `shape` of that; `stop` ends it |
 | `building.open {card}` or `{file}` | puts one in hand |
 | `building.handles` | what can be pulled, which way and how far |
 | `building.parts` | its storeys with the heights they can have, its roof, its openings and its stairs |
@@ -44,6 +49,8 @@ bar shows how far it is.
 | `building.place {at, turn?, id?}` | stands it in the open map |
 | `building.save {name?}` | writes its file |
 | `building.get {file?}` | the tool as it stands, and a file's document |
+
+Single pieces have calls of their own ([below](#from-single-pieces)).
 
 A call that starts work waits up to five seconds for it. While it goes on,
 the answer has `working`, and `building.get` gives what came of it.
@@ -142,9 +149,82 @@ With `id` the building in hand takes the place of one that stands there.
 Others of the same file follow. The far end stays where it is while an end
 is pulled.
 
+## From single pieces
+
+**Build from pieces** puts a building with one empty room in hand. From there
+the pieces that fit an open edge are offered, and each one kept opens the
+next edges. A piece is always one of the style's own
+([pieces](../../tools/building-kit/building-pieces.md)), where its edge really
+meets the open one.
+
+```text
+ begin ─> room_1, empty ─> a piece begins it ─> its open edges, gold
+                                                   │ pick one
+              fill the rest by the seed <─ keep <─ what fits it, best first
+```
+
+| Where | What |
+|---|---|
+| Building outline | The floors with their rooms and piece counts, **Outside**, **Light from openings**, and **Open edges** by room and side. A press picks it in the view |
+| Building | Name, **Built like**, **Taken from**. Shape: floors, floor height, two sides match, broken up, seed, **Show 12 more**, **Fill open edges**. The picked room: size, floor, ways in, light. Checks |
+| Pieces that fit | The offers for the picked edge or empty room, by kind and by name. A card shows the piece where it would go, and pressed again keeps it |
+| The picture | Gold lines for open edges with a dot at each corner, a blue line round the piece in hand with its name and how it fits, and the counts of the picked room |
+
+| Key or press | Does |
+|---|---|
+| A gold edge, a piece | Picks it |
+| A piece, dragged | Moves the building |
+| Tab, Shift and Tab | The next piece that fits, or the one before |
+| The wheel over the building | Turns the piece in hand to the next way it goes there. Elsewhere it is the camera's |
+| Return | Keeps the piece, and picks the next open edge of the room |
+| Delete | Takes the picked piece out |
+
+What is offered is found in a few milliseconds of each frame
+(`App::poll_rooms`), the level's own neighbour first, so the first pieces show
+at once and the rest follow. Pieces that are the same but for where they
+stood are one card.
+
+| Call | Does |
+|---|---|
+| `building.begin {style?}` | begins one with an empty room |
+| `building.pick {room}`, `{edge}`, `{piece}` or `{outside}` | picks it, and looks for what fits |
+| `building.pieces {role?, count?}` | what fits, best first; `{piece, way?}`, `{next}` and `{turn}` choose the one in hand |
+| `building.keep` | puts it where it is shown |
+| `building.remove {piece}` | takes one out |
+| `building.change {…}` | one thing of the shape or of a room |
+| `building.fill` | closes the open edges; `{more}` makes 12 others, `{open}` takes one of them, `{stop}` ends it |
+
+`building.open`, `building.step {undo}`, `building.checks`, `building.place`,
+`building.save` and `building.get` work on either kind. `world.tool
+{building_view, floor}` looks inside.
+
+An open edge does not keep a building out of a level, and nor does a room
+that cannot be walked to: those checks warn. It is refused with no piece in
+it, and over the 32,767 triangles a level holds.
+
+### Ready before it is opened
+
+A style's levels are read one at a time, and the tool works with those that
+are there. `building.get` has `reading`, how many of how many, and the pane
+says the same; what fits grows as each arrives. `level_read::ready` reads a
+level and keeps it in `buildings` of the cache folder:
+
+| Call | Does |
+|---|---|
+| `ready::prepare` | one level's pieces and its whole structures, a file each. It returns at once for a level that is kept for this disc and these rules (`building_kit::keep::CUT`) |
+| `ready::prepare_pack` | one level's structures into the player's pack |
+| `ready::levels` | the levels there are to read |
+| `App::building_wants` | the levels the tool waits for, to be read first |
+
+A file is written whole or not at all, and two that want the same level wait
+for one another rather than cut it twice.
+
 ## In the browser
 
-The tool, its panes, the building's file and its placing are the native ones.
+Building from single pieces needs ick on a computer, and the button says so:
+a page cannot keep a level's pieces.
+
+For whole structures the tool, its panes, the building's file and its placing are the native ones.
 Two things differ: how the structures come, and how the work runs.
 
 A page's memory does not take a whole style's levels at once, so they are cut

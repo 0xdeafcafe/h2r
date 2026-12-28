@@ -66,6 +66,11 @@ impl Work {
     pub(crate) fn stop(&self) {
         self.say.stop();
     }
+
+    /// What there is to show before it is done.
+    pub(super) fn early(&self) -> Option<Done> {
+        self.say.take_early()
+    }
 }
 
 impl BuildingTool {

@@ -554,8 +554,12 @@ fn tool(app: &mut App, p: &P) -> Reply {
         if view == BuildingView::Outside && floor.is_some() {
             return Err(err(code::INVALID_PARAMS, "A floor needs Inside or Cutaway"));
         }
-        let hand = app.building.hand().ok_or_else(|| err(code::REFUSED, "Take a building in hand first"))?;
-        if view != BuildingView::Outside && hand.parts.iter().filter(|p| p.kind == building_chunks::Kind::Storey).nth(floor.unwrap_or(0)).is_none() {
+        let floors = match (app.building.rooms(), app.building.hand()) {
+            (Some(hand), _) => hand.building.floors.len(),
+            (None, Some(hand)) => hand.parts.iter().filter(|p| p.kind == building_chunks::Kind::Storey).count(),
+            (None, None) => return Err(err(code::REFUSED, "Take a building in hand first")),
+        };
+        if view != BuildingView::Outside && floor.unwrap_or(0) >= floors {
             return Err(err(code::REFUSED, "This building has no such storey"));
         }
         app.take_world_tool(WorldTool::Building).map_err(refused)?;
@@ -625,7 +629,7 @@ fn tool(app: &mut App, p: &P) -> Reply {
         result["pick_from"] = json!(app.world.pick_from.id());
         result["pool"] = json!(app.pick_pool(app.world.pick_from));
     }
-    if app.world_tool() == WorldTool::Building && app.building.hand().is_some() {
+    if app.world_tool() == WorldTool::Building && app.building.held().is_some() {
         result["building_view"] = json!(app.world.building_view.label().to_ascii_lowercase());
         if app.world.building_view != world_tool::BuildingView::Outside {
             result["floor"] = json!(app.world.building_floor);

@@ -28,6 +28,11 @@ impl Work {
         self.say.stop();
     }
 
+    /// What there is to show before it is done.
+    pub(super) fn early(&self) -> Option<Done> {
+        self.say.take_early()
+    }
+
     fn ended(&mut self) -> Option<Ended> {
         match self.ended.try_recv() {
             Ok(ended) => Some(ended),

@@ -4,9 +4,10 @@
 use std::collections::BTreeMap;
 
 use building_kit::geom::{Vec2, Vec3};
-use building_kit::{Face, MaterialKind, Part};
+use building_kit::{Face, Material, MaterialKind, Part};
 use structure_pack::collide::{Collision, Solid};
 use structure_pack::pack::{Drawn, Look, Packed, Summary};
+use structure_pack::recipe::Recipe;
 
 use crate::grow::Styled;
 use crate::hold::Held;
@@ -88,10 +89,7 @@ pub struct Standing {
 impl Styled {
     /// The materials a building is made of.
     pub fn materials_of(&self, held: &Held) -> Vec<u16> {
-        let mut out: Vec<u16> = held.mass.skins.iter().map(|s| s.material).collect();
-        out.sort_unstable();
-        out.dedup();
-        out
+        used(&held.mass)
     }
 
     pub fn frame(&self, held: &Held) -> Frame {
@@ -126,85 +124,102 @@ impl Styled {
         name: &str,
         picture: &dyn Fn(u16) -> Option<Drawn>,
     ) -> Standing {
-        let base = &self.sources[held.base];
-        let mass = &held.mass;
-        let [low, high] = mass.bounds();
-        let frame = self.frame(held);
-        let turned = |v: Vec3| frame.vector(v);
-        let placed = |p: Vec3| frame.point(p);
-
-        let used = self.materials_of(held);
-        let number = |id: u16| used.binary_search(&id).unwrap_or(0) as u16;
-        let look = |id: &u16| Look::new(&self.materials[usize::from(*id)], picture(*id));
-        let materials: Vec<Look> = used.iter().map(look).collect();
-        let mut faces = Vec::with_capacity(mass.skins.len());
-        let mut solids = Vec::new();
-        for skin in &mass.skins {
-            let mut corners = skin.corners;
-            for at in &mut corners {
-                at.position = placed(at.position);
-                at.normal = turned(at.normal);
-            }
-            let material = number(skin.material);
-            if is_solid(&materials[usize::from(material)]) {
-                solids.push(Solid {
-                    ring: corners.map(|c| c.position).to_vec(),
-                    material: Some(material),
-                    flags: 0,
-                    placement: None,
-                });
-            }
-            faces.push(Face {
-                corners,
-                material,
-                part: skin.object.map_or(Part::Room(0), Part::Object),
-            });
-        }
-        let rings = |list: Vec<Vec<Vec3>>| -> Vec<Vec<Vec3>> {
-            let ring = |r: Vec<Vec3>| r.into_iter().map(placed).collect();
-            list.into_iter().map(ring).collect()
-        };
-        let Footing { rims, pads } = footing(mass);
-        let (rims, pads) = (rings(rims), rings(pads));
-        let mut recipe = base.recipe.clone();
+        let mut recipe = self.sources[held.base].recipe.clone();
         (recipe.key, recipe.name) = (key.into(), name.into());
         recipe.part_of = None;
-        let sides = [0, 1, 2].map(|k| high[k] - low[k]);
-        let size = turned(sides).map(f32::abs);
-        let missing = materials.iter().filter(|m| m.picture.is_none());
-        let summary = Summary {
-            recipe,
-            from: "The Building tool".into(),
-            size,
-            triangles: faces.len(),
-            objects: 0,
-            holes_closed: 0,
-            holes_left: usize::from(judge(mass, &self.materials).holes > 0.0),
-            joints: 0,
-            rims: rims.len(),
-            solid_faces: solids.len(),
-            ladders: 0,
-            open: 0.0,
-            open_objects: 0,
-            things: Vec::new(),
-            parted: 0,
-            missing: missing.map(|m| m.shader.clone()).collect(),
-        };
-        let packed = Packed {
-            summary,
-            faces,
-            openings: Vec::new(),
-            collision: Collision {
-                materials: materials.iter().map(|m| m.shader.clone()).collect(),
-                solids,
-            },
-            materials,
-            things: Vec::new(),
-            rims,
-            joints: Vec::new(),
-        };
-        Standing { packed, pads }
+        packed(&held.mass, &self.materials, &self.frame(held), recipe, picture)
     }
+}
+
+fn used(mass: &Mass) -> Vec<u16> {
+    let mut out: Vec<u16> = mass.skins.iter().map(|s| s.material).collect();
+    out.sort_unstable();
+    out.dedup();
+    out
+}
+
+/// A building's faces as the pack holds a structure: on the ground, moved to
+/// `frame`. `recipe` is what it goes by, `all` its materials and `picture`
+/// what each is drawn with.
+pub fn packed(
+    mass: &Mass,
+    all: &[Material],
+    frame: &Frame,
+    recipe: Recipe,
+    picture: &dyn Fn(u16) -> Option<Drawn>,
+) -> Standing {
+    let [low, high] = mass.bounds();
+    let turned = |v: Vec3| frame.vector(v);
+    let placed = |p: Vec3| frame.point(p);
+
+    let used = used(mass);
+    let number = |id: u16| used.binary_search(&id).unwrap_or(0) as u16;
+    let look = |id: &u16| Look::new(&all[usize::from(*id)], picture(*id));
+    let materials: Vec<Look> = used.iter().map(look).collect();
+    let mut faces = Vec::with_capacity(mass.skins.len());
+    let mut solids = Vec::new();
+    for skin in &mass.skins {
+        let mut corners = skin.corners;
+        for at in &mut corners {
+            at.position = placed(at.position);
+            at.normal = turned(at.normal);
+        }
+        let material = number(skin.material);
+        if is_solid(&materials[usize::from(material)]) {
+            solids.push(Solid {
+                ring: corners.map(|c| c.position).to_vec(),
+                material: Some(material),
+                flags: 0,
+                placement: None,
+            });
+        }
+        faces.push(Face {
+            corners,
+            material,
+            part: skin.object.map_or(Part::Room(0), Part::Object),
+        });
+    }
+    let rings = |list: Vec<Vec<Vec3>>| -> Vec<Vec<Vec3>> {
+        let ring = |r: Vec<Vec3>| r.into_iter().map(placed).collect();
+        list.into_iter().map(ring).collect()
+    };
+    let Footing { rims, pads } = footing(mass);
+    let (rims, pads) = (rings(rims), rings(pads));
+    let sides = [0, 1, 2].map(|k| high[k] - low[k]);
+    let size = turned(sides).map(f32::abs);
+    let missing = materials.iter().filter(|m| m.picture.is_none());
+    let summary = Summary {
+        recipe,
+        from: "The Building tool".into(),
+        size,
+        triangles: faces.len(),
+        objects: 0,
+        holes_closed: 0,
+        holes_left: usize::from(judge(mass, all).holes > 0.0),
+        joints: 0,
+        rims: rims.len(),
+        solid_faces: solids.len(),
+        ladders: 0,
+        open: 0.0,
+        open_objects: 0,
+        things: Vec::new(),
+        parted: 0,
+        missing: missing.map(|m| m.shader.clone()).collect(),
+    };
+    let packed = Packed {
+        summary,
+        faces,
+        openings: Vec::new(),
+        collision: Collision {
+            materials: materials.iter().map(|m| m.shader.clone()).collect(),
+            solids,
+        },
+        materials,
+        things: Vec::new(),
+        rims,
+        joints: Vec::new(),
+    };
+    Standing { packed, pads }
 }
 
 /// Plants, cracks and what is only seen through are walked through, but not

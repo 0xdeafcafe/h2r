@@ -1059,6 +1059,10 @@ impl Studio {
                 if app.placement_edit_refusal(false).is_some() {
                     return None;
                 }
+                // The Building tool takes its picked piece out itself.
+                if command == C::Delete && app.rooms_have_delete() {
+                    return None;
+                }
                 if command == C::Delete
                     && let Some(target) = app.desk().encounter_in_hand()
                 {

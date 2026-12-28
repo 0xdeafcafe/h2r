@@ -1,0 +1,272 @@
+//! Filling: the open edges closed one after the other. What it puts there is
+//! marked, so that another seed replaces it and what a person put stays.
+
+use std::collections::BTreeSet;
+
+use building_kit::fit::{Ask, fit};
+use building_kit::geom::Vec3;
+use building_kit::{Grade, Library, Module, Role};
+
+use crate::clash::is_blocked;
+use crate::doc::{Building, Light, Room, outside};
+use crate::offer::Way;
+use crate::put::put;
+use crate::stood::{EdgeKey, OpenEdge, Stood, faces};
+use crate::{Error, Result};
+
+/// How far a piece may stand out of its room, in units.
+const OUT: f32 = 0.6;
+/// Of what fits an edge, this many are tried for whether they run through
+/// something, best first.
+const TRIED: usize = 24;
+/// Pieces at most, so that filling ends.
+const MOST: usize = 600;
+/// What luck, a wanted doorway and a wanted broken piece count for, beside a
+/// fit's own score (`building_kit::fit::Fit::score`).
+const LUCK: f32 = 0.35;
+const WANTED: f32 = 1.5;
+/// What a piece that needs trim costs.
+const TRIM: f32 = 0.5;
+
+/// SplitMix64: the same draws on every machine.
+struct Luck(u64);
+
+impl Luck {
+    /// From 0 up to 1.
+    fn draw(&mut self) -> f32 {
+        self.0 = self.0.wrapping_add(0x9e37_79b9_7f4a_7c15);
+        let mut z = self.0;
+        z = (z ^ (z >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
+        z = (z ^ (z >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
+        ((z ^ (z >> 31)) >> 40) as f32 / (1u64 << 24) as f32
+    }
+}
+
+/// Filling a building, a piece at a time.
+pub struct Filling {
+    pub building: Building,
+    stood: Stood,
+    /// Edges nothing was found for.
+    left: BTreeSet<EdgeKey>,
+    luck: Luck,
+    pub put: usize,
+}
+
+/// What one step did.
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+pub enum Step {
+    /// It closed an edge.
+    Put,
+    /// Nothing fits that edge, and it stays open.
+    Left,
+    Done,
+}
+
+impl Filling {
+    /// Begins with what a person put there; what filling put before goes.
+    pub fn new(building: &Building, library: &Library, seed: u64) -> Result<Filling> {
+        let mut building = building.clone();
+        building.seed = seed;
+        building.pieces.retain(|p| !p.filled);
+        building.forget_twins();
+        if building.pieces.is_empty() {
+            return Err(Error::NoEdge);
+        }
+        Ok(Filling {
+            stood: Stood::new(&building, library)?,
+            building,
+            left: BTreeSet::new(),
+            luck: Luck(seed),
+            put: 0,
+        })
+    }
+
+    /// How many edges are open.
+    pub fn open(&self) -> usize {
+        self.stood.open(&self.building).len()
+    }
+
+    /// Closes the next edge, or finds that nothing does.
+    pub fn step(&mut self, library: &Library) -> Step {
+        let open = self.stood.open(&self.building);
+        let next = open.iter().filter(|e| !self.left.contains(&e.key));
+        // From the ground up, so that walls stand before their roof.
+        let next = next.min_by(|a, b| {
+            a.middle[2].total_cmp(&b.middle[2]).then(a.key.cmp(&b.key))
+        });
+        let Some(edge) = next.filter(|_| self.building.pieces.len() < MOST) else {
+            return Step::Done;
+        };
+        for way in self.ways(library, edge) {
+            let put = put(&mut self.building, &mut self.stood, library, &way, edge.room, true);
+            if put.is_ok() {
+                self.put += 1;
+                return Step::Put;
+            }
+        }
+        self.left.insert(edge.key);
+        Step::Left
+    }
+
+    /// What closes an edge and stays in its room, best first.
+    fn ways(&mut self, library: &Library, edge: &OpenEdge) -> Vec<Way> {
+        let Ok(target) = self.stood.target(library, edge.key) else {
+            return Vec::new();
+        };
+        let room = edge.room.and_then(|id| self.building.room(id).ok()).cloned();
+        let wants_broken = self.luck.draw() < self.building.broken;
+        let wants_door = room.as_ref().is_some_and(|r| self.doorways(library, r.id) < r.ways_in as usize);
+        let mut found: Vec<(f32, &Module, Way)> = Vec::new();
+        for module in &library.modules {
+            let luck = LUCK * self.luck.draw();
+            if module.role == Role::Lamp {
+                continue;
+            }
+            let Ok(fits) = fit(&target, module, &library.style, &library.turns, &Ask::default()) else {
+                continue;
+            };
+            let own = if (module.role == Role::Broken) == wants_broken { 0.0 } else { WANTED };
+            let door = match module.role {
+                Role::Doorway if wants_door => -WANTED,
+                Role::Doorway => WANTED,
+                _ => 0.0,
+            };
+            for f in fits.into_iter().take(4) {
+                let trim = if f.grade == Grade::NeedsTrim { TRIM } else { 0.0 };
+                let way = Way {
+                    module: f.module,
+                    at: f.at,
+                    grade: Some(f.grade),
+                    covers: f.covers,
+                    score: f.score,
+                };
+                found.push((f.score + luck + own + door + trim, module, way));
+            }
+        }
+        found.sort_by(|a, b| a.0.total_cmp(&b.0));
+        let height = self.building.floor_height;
+        let stays = |module: &Module, way: &Way| {
+            room.as_ref().is_none_or(|r| stays_in(module, way, r, height))
+        };
+        let own = found.into_iter().filter(|(_, module, way)| stays(module, way));
+        let clear = own.take(TRIED).filter(|(_, module, way)| !is_blocked(&self.stood, module, &way.at));
+        clear.map(|(_, _, way)| way).collect()
+    }
+
+    fn doorways(&self, library: &Library, room: u32) -> usize {
+        let own = self.stood.stands.iter().filter(|s| s.room == Some(room));
+        own.filter(|s| library.modules[s.module].role == Role::Doorway).count()
+    }
+}
+
+/// Takes away what filling put in a room and no longer stays in it. Gives how
+/// many went.
+pub fn keep_to_room(building: &mut Building, library: &Library, room: u32) -> Result<usize> {
+    let (own, height) = (building.room(room)?.clone(), building.floor_height);
+    let before = building.pieces.len();
+    building.pieces.retain(|p| {
+        let way = || Way {
+            module: p.module.clone(),
+            at: p.at,
+            grade: p.grade,
+            covers: 0.0,
+            score: 0.0,
+        };
+        let is_in = || library.module(&p.module).is_none_or(|m| stays_in(m, &way(), &own, height));
+        !p.filled || p.room != Some(room) || is_in()
+    });
+    building.forget_twins();
+    Ok(before - building.pieces.len())
+}
+
+/// Whether a piece stays in the room's box, and out of the gap in its roof.
+fn stays_in(module: &Module, way: &Way, room: &Room, height: f32) -> bool {
+    let bounds = room.bounds(height);
+    let faces = faces(module, &way.at);
+    let points = || faces.iter().flatten();
+    if points().any(|p| outside(&bounds, *p) > OUT) {
+        return false;
+    }
+    let is_roof = module.role == Role::Roof;
+    match room.light {
+        Light::Openings => true,
+        Light::Sky => !is_roof,
+        Light::RoofGap => {
+            let [x, y] = room.middle;
+            let over = |k: usize, at: f32| {
+                let (low, high) = points().fold((f32::INFINITY, f32::NEG_INFINITY), |(l, h), p: &Vec3| {
+                    (l.min(p[k]), h.max(p[k]))
+                });
+                low < at && at < high
+            };
+            !(is_roof && over(0, x) && over(1, y))
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::fixtures::{begun, library};
+
+    fn filled(building: &Building, library: &Library, seed: u64) -> Building {
+        let mut filling = Filling::new(building, library, seed).unwrap();
+        for _ in 0..200 {
+            if filling.step(library) == Step::Done {
+                return filling.building;
+            }
+        }
+        panic!("filling does not end");
+    }
+
+    #[test]
+    fn a_floor_gets_the_rest_of_its_room() {
+        let library = library();
+        let building = begun(&library);
+        let before = Stood::new(&building, &library).unwrap().open(&building).len();
+        let done = filled(&building, &library, 7);
+        assert!(done.pieces.len() > building.pieces.len());
+        let after = Stood::new(&done, &library).unwrap().open(&done).len();
+        assert!(after < before, "{after} of {before} are still open");
+        assert_eq!(done.pieces[0], building.pieces[0]);
+        assert!(done.pieces[1..].iter().all(|p| p.filled && p.grade.is_some()));
+        assert_eq!(done, filled(&building, &library, 7), "one seed, one building");
+    }
+
+    #[test]
+    fn another_seed_keeps_what_a_person_put() {
+        let library = library();
+        let building = begun(&library);
+        let done = filled(&building, &library, 1);
+        let again = filled(&done, &library, 2);
+        assert_eq!(again.pieces[0], building.pieces[0]);
+        assert_eq!(again.seed, 2);
+    }
+
+    #[test]
+    fn nothing_is_put_out_of_the_room() {
+        let library = library();
+        let mut building = begun(&library);
+        building.rooms[0].size[2] = 1.0;
+        let done = filled(&building, &library, 1);
+        assert_eq!(done.pieces.len(), 1, "every wall is higher than the room");
+    }
+
+    #[test]
+    fn a_smaller_room_loses_what_filling_put_past_it() {
+        let library = library();
+        let building = begun(&library);
+        let mut done = filled(&building, &library, 7);
+        let room = done.rooms[0].id;
+        assert_eq!(keep_to_room(&mut done, &library, room), Ok(0));
+        done.rooms[0].size[2] = 1.0;
+        assert!(keep_to_room(&mut done, &library, room).unwrap() > 0);
+        assert_eq!(done.pieces, building.pieces);
+    }
+
+    #[test]
+    fn an_empty_building_has_nothing_to_fill_from() {
+        let library = library();
+        assert!(Filling::new(&Building::new("invented"), &library, 1).is_err());
+    }
+}

@@ -1,4 +1,4 @@
-//! The game's own levels, read off the owner's disc for the tools that
+The game's own levels, read off the owner's disc for the tools that
 //! build with them.
 //!
 //! - [`building`]: a level's structures as `building_kit` is handed them,
@@ -14,6 +14,10 @@
 //! - [`pack`]: the player's pack of structures, written to their data
 //!   directory; [`looks`]: what a level's materials are drawn with;
 //!   [`sight`]: one object of a level's geometry, to draw a picture of.
+//! - [`ready`]: what the Building tool needs of a level, one level at a time
+//!   and before anyone asks.
+//! - [`rooms`]: a style's single pieces, and a building put together from
+//!   them as a level takes it.
 //!
 //! The crates these are read for hold no file code, so they also run in the
 //! browser. Everything here opens the disc.
@@ -25,6 +29,8 @@ pub mod cutter;
 pub mod looks;
 pub mod pack;
 pub mod palettes;
+pub mod ready;
+pub mod rooms;
 mod side_by_side;
 pub mod sight;
 pub mod structures;

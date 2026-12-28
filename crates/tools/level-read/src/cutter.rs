@@ -7,12 +7,14 @@ use std::path::PathBuf;
 use anyhow::{Context, Result, bail};
 use building_chunks::Form;
 use building_kit::Style;
+use building_rooms::Building;
 use content_hash::Sha256;
 use editor_core::MapSource;
-use structure_pack::placed::Building;
+use structure_pack::placed::Building as Named;
 use structure_pack::{Cutter, Packed, Recipe};
 
-use crate::chunks::{Ready, styles};
+use crate::chunks::{FOLDER, Ready, styles};
+use crate::rooms::{self, Pieces};
 use crate::pack;
 
 /// Cuts from `source`, and keeps a building style's structures in the cache
@@ -51,18 +53,38 @@ impl OffDisc {
         read().map_err(told)
     }
 
-    fn style(&self, form: &Form) -> Result<Style> {
-        let known = styles(&self.source)?.into_iter().find(|s| s.key == form.style);
-        known.with_context(|| format!("this disc has no buildings of the style {}", form.style))
+    fn style(&self, key: &str) -> Result<Style> {
+        let known = styles(&self.source)?.into_iter().find(|s| s.key == key);
+        known.with_context(|| format!("this disc has no buildings of the style {key}"))
     }
 
-    fn make(&self, dir: &std::path::Path, building: &Building, text: &str) -> Result<Packed> {
+    /// The style of a building of either kind, by what its file says.
+    fn style_of(&self, text: &str) -> Result<Style> {
+        if Building::is_one(text) {
+            return self.style(&Building::parse(text)?.style);
+        }
+        self.style(&Form::parse(text)?.style)
+    }
+
+    fn make(&self, dir: &std::path::Path, building: &Named, text: &str) -> Result<Packed> {
+        let is_known = |key: &str| -> Result<()> {
+            if key != building.key {
+                bail!("{} is not the building the level has: {key}, not {}", building.file, building.key);
+            }
+            Ok(())
+        };
+        let style = self.style_of(text)?;
+        if Building::is_one(text) {
+            let own = Building::parse(text)?;
+            let key = rooms::key(&building.name, &own)?;
+            is_known(&key)?;
+            let pieces = Pieces::whole(&self.source, &style, &self.cache.join(FOLDER))?;
+            return Ok(rooms::standing(&self.source, &pieces, &own, [&key, &building.name], dir)?.packed);
+        }
         let form = Form::parse(text)?;
         let key = building_key(&building.name, &form)?;
-        if key != building.key {
-            bail!("{} is not the building the level has: {key}, not {}", building.file, building.key);
-        }
-        let ready = Ready::open(&self.cache, &self.source, &self.style(&form)?, false)?;
+        is_known(&key)?;
+        let ready = Ready::open(&self.cache, &self.source, &style, false)?;
         let held = ready.styled.hold_form(&form)?;
         let files = ready.textures(&self.source, dir, &ready.styled.materials_of(&held))?;
         Ok(ready.styled.standing(&held, &key, &building.name, &|m| files.get(&m).cloned()).packed)
@@ -76,15 +98,14 @@ fn told(e: anyhow::Error) -> String {
 
 impl Cutter for OffDisc {
     fn levels(&self, form: &str) -> Result<Vec<String>, String> {
-        let form = Form::parse(form).map_err(|e| e.to_string())?;
-        Ok(self.style(&form).map_err(told)?.levels)
+        Ok(self.style_of(form).map_err(told)?.levels)
     }
 
     fn structures(&self, data: &std::path::Path, recipes: &[Recipe]) -> Result<(), String> {
         pack::add(&self.source, data, recipes).map(|_| ()).map_err(told)
     }
 
-    fn building(&self, dir: &std::path::Path, building: &Building, form: &str) -> Result<Packed, String> {
+    fn building(&self, dir: &std::path::Path, building: &Named, form: &str) -> Result<Packed, String> {
         self.make(dir, building, form).map_err(|e| format!("{}: {}", building.name, told(e)))
     }
 }

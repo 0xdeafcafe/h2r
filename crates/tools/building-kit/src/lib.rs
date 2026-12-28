@@ -14,6 +14,7 @@
 //!   do not.
 //! - [`edge`]: which pieces close one open edge, for a structure cut out of
 //!   a level.
+//! - [`keep`]: a level's modules as bytes, for a caller's cache.
 //! - [`plan`]: `building.yaml`, the rooms, doorways and stairs a person
 //!   draws.
 //! - [`picture`]: geometry drawn plainly, for a sheet or a card.
@@ -36,6 +37,7 @@ pub mod edge;
 pub mod fit;
 pub mod geom;
 mod group;
+pub mod keep;
 pub mod modules;
 pub mod picture;
 pub mod pieces;
@@ -53,6 +55,7 @@ pub use cut::{Joined, Settings, Tees};
 pub use fit::{Ask, Fit, Fits, Grade, Refusal, Target, fit, fits};
 pub use geom::Transform;
 pub use group::{Grouping, Solid};
+pub use keep::Kept;
 pub use modules::{Across, Join, Kind, Module, ModuleId, Passage, Segment, Surface, Turn};
 pub use pieces::{Library, Light, Piece, PieceFace, PieceId, Skipped};
 pub use plan::Plan;
