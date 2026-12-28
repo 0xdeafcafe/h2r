@@ -603,6 +603,8 @@ Each guide gives its implementation status. Dated notes record tests and measure
 ## Tools (`tools/`)
 
 - [Level names in scripts](tools/script-names/editor-names.md) covers the shared completion, diagnosis and navigation index for ick.
+- [code-edit.md](tools/code-edit/code-edit.md) covers Studio’s shared source buffer, editor canvas, controls and language adapters.
+- [markerless-capture.md](tools/mocap/markerless-capture.md) covers local camera and video capture, take cleanup and saving the solved animation into a package.
 
 - [zword.md](apps/cli/zword.md) covers retail function discovery, annotations, decompilation and profiling with `h2 zword`.
 - [graph.md](apps/cli/graph.md): the retail XBE's call and global-data graph in SQLite with the Rust/lifted ownership overlay, and `h2 graph` queries (`callers`, `path`, `reach`, `touches`, `boundary`, `vital`, `dead`, `clusters`, `core`, `cut`) for choosing what to port (`crates/recompiler/analyze/src/access.rs`, `crates/apps/cli/src/graph`)

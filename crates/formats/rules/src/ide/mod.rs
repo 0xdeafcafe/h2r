@@ -170,6 +170,8 @@ pub struct CompletionItem {
     /// Studio's kind and navigation data for a name supplied by the level.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub map_name: Option<Name>,
+    #[serde(skip)]
+    pub secondary: Option<String>,
     /// The complete token to replace when the caret is within a level name.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub text_edit: Option<TextEdit>,
@@ -525,12 +527,21 @@ pub fn complete_with(src: &str, pos: Position, catalog: &TagCatalog) -> Vec<Comp
 
 /// Complete using the open level's label, asset and text names.
 pub fn complete_with_names(src: &str, pos: Position, names: &Index) -> Vec<CompletionItem> {
+    complete_in_level(src, pos, names, false)
+}
+
+/// Typed completions followed by other matching level names.
+pub fn level_completion_menu(src: &str, pos: Position, names: &Index) -> Vec<CompletionItem> {
+    complete_in_level(src, pos, names, true)
+}
+
+fn complete_in_level(src: &str, pos: Position, names: &Index, related: bool) -> Vec<CompletionItem> {
     with(src, |m| {
         let off = m.li.offset(pos);
         if m.all.iter().any(|t| t.k == scan::K::Comment && t.s < off && off <= t.e) {
             return Vec::new();
         }
-        map_names::completions(m, off, names)
+        map_names::completions(m, off, names, related)
             .unwrap_or_else(|| complete::complete(m, off, tags::stock()))
     })
 }

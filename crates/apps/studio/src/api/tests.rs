@@ -1090,6 +1090,9 @@ fn setup(api: &mut Api, app: &mut App, t: &Temp, name: &str) {
         }
         m::SCRIPT_LIST
         | m::SCRIPT_SOURCE
+        | m::SCRIPT_TEXT
+        | m::SCRIPT_REPLACE
+        | m::SCRIPT_AT
         | m::SCRIPT_FOLLOW
         | m::SCRIPT_USES
         | m::SCRIPT_BUILTINS
@@ -8172,6 +8175,100 @@ fn a_game_type_script_opens_in_vs_code_reloads_from_its_save_and_runs_a_scenario
         code_of(api.call(&mut app, m::RULES_RUN, json!({"scenario": 3}))),
         code::INVALID_PARAMS
     );
+}
+
+#[test]
+fn a_level_script_range_changes_the_draft_and_uses_its_language() {
+    let t = Temp::new("script-range");
+    let mut app = app(&t);
+    let mut api = Api::new();
+    let map = crate::app::scripts::tests::scripted_source(&t.0, true);
+    call(&mut api, &mut app, m::SOURCE_OPEN, json!({"path": map.display().to_string()}));
+    let v = call(&mut api, &mut app, m::SCRIPT_TEXT, json!({"name": "main"}));
+    assert_eq!(v["dirty"], false);
+    let original = v["text"].as_str().unwrap();
+
+    let unfinished = "(script startup void main\n  (hel";
+    let v = call(&mut api, &mut app, m::SCRIPT_REPLACE, json!({
+        "name": "main", "start": 0, "end": original.len(), "was": original, "source": unfinished,
+    }));
+    assert_eq!((v["changed"].as_bool(), v["dirty"].as_bool()), (Some(true), Some(true)));
+    let v = call(&mut api, &mut app, m::SCRIPT_AT, json!({"line": 2, "col": 7}));
+    assert!(v["completions"].as_array().unwrap().iter().any(|c| c["label"] == "helper"), "{v}");
+
+    let name = "no_such_call";
+    let start = unfinished.find("hel").unwrap();
+    call(&mut api, &mut app, m::SCRIPT_REPLACE, json!({
+        "start": start, "end": unfinished.len(), "was": "hel", "source": format!("{name}))\n"),
+    }));
+    let v = call(&mut api, &mut app, m::SCRIPT_AT, json!({"line": 2, "col": 6}));
+    let problems = v["problems"].as_array().unwrap();
+    assert!(problems.iter().any(|d| d["line"] == 2 && d["span"] == json!([start, start + name.len()])), "{v}");
+    let v = call(&mut api, &mut app, m::SCRIPT_TEXT, json!({}));
+    let edited = v["text"].as_str().unwrap();
+    assert!(edited.contains(name));
+    assert_eq!(call(&mut api, &mut app, m::SCRIPT_SOURCE, json!({}))["source"], original);
+    let v = call(&mut api, &mut app, m::SCRIPT_REPLACE, json!({
+        "start": start, "end": start + name.len(), "was": name, "source": name,
+    }));
+    assert_eq!(v["changed"], false);
+
+    let loaded = app.scripts_loaded().unwrap();
+    let item = loaded.entry(app.scripts.selected.unwrap()).unwrap();
+    let key = crate::app::scripts::nav::Key::of(&loaded.map, item);
+    let mut history = app.scripts.drafts.borrow()[&key].code_editor.buffer.clone();
+    assert_eq!(history.text(), edited);
+    assert!(history.undo());
+    assert_eq!(history.text(), unfinished);
+    assert!(history.undo());
+    assert_eq!(history.text(), original);
+    assert!(!history.undo());
+}
+
+#[test]
+fn a_rules_range_is_checked_and_undoable_in_the_live_document() {
+    let t = Temp::new("rules-range");
+    let mut app = app(&t);
+    let mut api = Api::new();
+    call(&mut api, &mut app, m::RULES_OPEN, json!({"starter": "slayer"}));
+    let v = call(&mut api, &mut app, m::RULES_GET, json!({"text": true}));
+    let original = v["text"].as_str().unwrap();
+    let incomplete = "rules \"🙂\" 1\ntype ";
+    call(&mut api, &mut app, m::RULES_SET, json!({
+        "start": 0, "end": original.len(), "source": incomplete,
+    }));
+    let v = call(&mut api, &mut app, m::RULES_AT, json!({"line": 2, "col": 6}));
+    assert!(v["completions"].as_array().unwrap().iter().any(|c| c["label"] == "slayer"), "{v}");
+    let inside_emoji = incomplete.find('🙂').unwrap() + 1;
+    assert_eq!(code_of(api.call(&mut app, m::RULES_SET, json!({
+        "start": inside_emoji, "end": inside_emoji, "source": "?",
+    }))), code::INVALID_PARAMS);
+    assert_eq!(code_of(api.call(&mut app, m::RULES_SET, json!({
+        "start": 0, "end": 5, "was": "stale", "source": "?",
+    }))), code::REFUSED);
+
+    let rest = "slayer\n\non kill(victim, killer) {\n  score(killer, missing_points)\n}\n";
+    let v = call(&mut api, &mut app, m::RULES_SET, json!({
+        "start": incomplete.len(), "end": incomplete.len(), "was": "", "source": rest,
+    }));
+    assert_eq!(v["dirty"], true);
+    let v = call(&mut api, &mut app, m::RULES_GET, json!({"text": true}));
+    let edited = v["text"].as_str().unwrap();
+    assert_eq!(edited, format!("{incomplete}{rest}"));
+    let start = edited.find("missing_points").unwrap();
+    let p = crate::app::rules_edit::position_at(edited, start);
+    let v = call(&mut api, &mut app, m::RULES_AT, json!({"line": p.line + 1, "col": p.character + 2}));
+    assert!(v["problems"].as_array().unwrap().iter().any(|d| {
+        d["severity"] == "error" && d["span"] == json!([start, start + "missing_points".len()])
+    }), "{v}");
+
+    let mut history = app.rules.code_editor.buffer.clone();
+    assert_eq!(history.text(), edited);
+    assert!(history.undo());
+    assert_eq!(history.text(), incomplete);
+    assert!(history.undo());
+    assert_eq!(history.text(), original);
+    assert!(!history.undo());
 }
 
 #[test]

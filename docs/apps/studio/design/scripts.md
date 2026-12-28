@@ -47,14 +47,27 @@ the data is and how it is read, compiled and linked is in
 
 It is typed in where it stands: there is no other mode to go into. What is typed
 stays here, script by script, until it is saved to the level, and while other
-scripts are shown.
+scripts are shown. Each definition keeps its own source undo history.
 
 | In the text | Does |
 |---|---|
 | A `(`, a name or **Ctrl+Space** | The list of what can stand there |
 | The pointer over a name | What it is, what is wrong with it, and where a press with **Cmd** held goes |
-| **Cmd** and a press | Shows the script or global, selects the object or volume in the level, or opens the tag |
+| **F12** or **Cmd** and a press | Shows the script or global, selects the named thing in the level, or opens the tag |
+| **Cmd+.** | Quick fixes at the cursor, including the nearest level name for a misspelling |
 | **Cmd+Return** | Check |
+| **Cmd+F**, **Cmd+H** | Find or replace within this definition |
+| **Cmd+Z**, **Shift+Cmd+Z** | Undo or redo a source edit while the text has the keyboard |
+| **Option+Shift+F** | Format the definition |
+| A gutter arrow | Fold or expand the body while keeping the original line numbers |
+
+The suggestion list starts with names that fit the parameter. Other matches
+from the level have their own heading. The icons along the bottom filter the
+list by kind, and Return inserts the selected name. Renaming a squad or
+trigger volume in the Level outliner can also update references in both
+script editors.
+
+World Undo takes the placement rename and its script edits together.
 
 When the level's own text of a script changes under changes made here, a band
 over the text asks: **Keep mine** or **Take the level's**.
@@ -96,6 +109,7 @@ accepted this version of the text.
 the pane is visible. The second sample has its own tick if it differs.
 **Hold values** (H) freezes the readings while the game continues.
 Stale readings are marked. Changing the level or pairing clears them.
+
 The selected definition and its references come first. Expand **Other
 scripts** and **Other globals** to see the rest, or search across all
 sampled names. Pick a column heading to sort scripts by name, state or
@@ -105,7 +119,9 @@ A thread's [signed wake tick](../../../formats/hs/hs_vm.md#threads)
 distinguishes Finished (−1), Dormant (−2), Suspended (other negative
 values), Ready (zero or due), and Sleeping (a future tick). A positive
 wake with no sample tick reads Scheduled. Hover for the slot and raw
-wake tick. A missing slot says nothing about completion. The readings cannot locate a statement in a draft or tell
+wake tick. A missing slot says nothing about completion.
+
+The readings cannot locate a statement in a draft or tell
 whether a particular condition passed. See `app/script_sample.rs`,
 `ui/screens/script/running.rs` and `ui/screens/script/calls.rs`.
 

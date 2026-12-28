@@ -5,10 +5,10 @@
 //! `app::rules_edit` the screen's controls do.
 
 use ::rules::form::{Declared, Holds};
-use ::rules::ide;
 use serde_json::{Value, json};
 use studio_proto::{code, method as m};
 
+use super::params::text_byte;
 use super::{MethodDef, P, Provider, Reply, err};
 use crate::App;
 use crate::app::rules_edit::cases::{Case, CaseRun, Origin, Outcome};
@@ -74,9 +74,9 @@ const METHODS: &[MethodDef] = &[
     ),
     def(
         m::RULES_AT,
-        "What the language says of a place in the open script (line and col from 1, as problems give them): the hover's text, the call's signature, completions, where the name is declared, its uses, and the quick fixes there",
+        "Hover, signature, completions, declaration, map name, uses, quick fixes and problems at a position in the open script (line and UTF-16 col count from one). Set jump to go to the declaration or map item",
         r#"{"line":"integer","col":"integer","jump?":"boolean"}"#,
-        r#"{"hover":"string (markdown)|null","signature":"string|null","completions":"[{label,detail,map_name}]","declared":"{line,col}|null","map_name":"object|null","uses":"integer","fixes":"[string]"}"#,
+        r#"{"hover":"string (markdown)|null","signature":"string|null","completions":"[{label,detail,map_name}]","declared":"{line,col}|null","map_name":"object|null","uses":"integer","fixes":"[string]","problems":"[{line,col,span:[start,end],severity,message,code}]"}"#,
         r#"{"line":4,"col":8}"#,
     ),
     def(
@@ -110,8 +110,8 @@ impl Provider for GameTypeScript {
         if method == m::RULES_AT {
             let p = P(params);
             return Some((|| {
-                let byte = place(&app.rules, &p)?;
-                let answer = at(&app.rules, byte);
+                let byte = text_byte(&app.rules.text, &p)?;
+                let answer = at(&mut app.rules, byte);
                 if p.opt_bool("jump")?.unwrap_or(false) {
                     app.rules.go_to_definition(byte).map_err(refused)?;
                     if let Some(target) = app.rules.name_jump.take() {
@@ -167,16 +167,19 @@ fn call(r: &mut RulesEditor, method: &str, p: &P) -> Reply {
             let (path, left) = r.keep_match(p.opt_str("name")?.unwrap_or(""), seed).map_err(refused)?;
             Ok(json!({ "path": path.display().to_string(), "left_out": left, "scenarios": scenarios(r) }))
         }
-        m::RULES_AT => Ok(at(r, place(r, p)?)),
+        m::RULES_AT => {
+            let byte = text_byte(&r.text, p)?;
+            Ok(at(r, byte))
+        }
         m::RULES_RENAME => {
-            let byte = place(r, p)?;
+            let byte = text_byte(&r.text, p)?;
             let edit = rules_edit::rename_edit(&r.text, byte, p.str("name")?).map_err(refused)?;
             let changed = edit.text != r.text;
             r.set_text(edit.text);
             Ok(json!({ "changed": changed, "dirty": r.dirty() }))
         }
         m::RULES_FIX => {
-            let byte = place(r, p)?;
+            let byte = text_byte(&r.text, p)?;
             let n = usize::try_from(p.opt_u64("fix")?.unwrap_or(0)).unwrap_or(usize::MAX);
             let fixes = r.fixes_at(byte);
             let Some(fix) = fixes.get(n) else {
@@ -194,16 +197,20 @@ fn call(r: &mut RulesEditor, method: &str, p: &P) -> Reply {
     }
 }
 
-/// The byte `line` and `col` name, both from 1.
-fn place(r: &RulesEditor, p: &P) -> Result<usize, agent_proto::RpcError> {
-    let from_one = |k: &str| {
-        let n = p.u64(k)?;
-        u32::try_from(n).ok().and_then(|n| n.checked_sub(1)).ok_or_else(|| err(code::INVALID_PARAMS, format!("{k}: expected 1 or more, not {n}")))
-    };
-    Ok(rules_edit::byte_at(&r.text, ide::Position { line: from_one("line")?, character: from_one("col")? }))
-}
-
-fn at(r: &RulesEditor, byte: usize) -> Value {
+fn at(r: &mut RulesEditor, byte: usize) -> Value {
+    r.refresh();
+    let problems: Vec<Value> = r.analysis.diagnostics.iter().filter_map(|d| {
+        let start = rules_edit::byte_at(&r.text, d.range.start);
+        let end = rules_edit::byte_at(&r.text, d.range.end).max(start);
+        (start..=end).contains(&byte).then(|| json!({
+            "line": d.range.start.line + 1,
+            "col": d.range.start.character + 1,
+            "span": [start, end],
+            "severity": rules_edit::severity_name(d.severity),
+            "message": d.message,
+            "code": d.code,
+        }))
+    }).collect();
     let completions: Vec<Value> = r
         .completions_of(byte)
         .into_iter()
@@ -222,6 +229,7 @@ fn at(r: &RulesEditor, byte: usize) -> Value {
         "map_name": r.level_name_at(byte),
         "uses": rules_edit::occurrences(&r.text, byte).len(),
         "fixes": r.fixes_at(byte).into_iter().map(|f| f.title).collect::<Vec<_>>(),
+        "problems": problems,
     })
 }
 

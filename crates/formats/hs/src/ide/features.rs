@@ -69,6 +69,7 @@ fn item(label: impl Into<String>, kind: u8, detail: Option<String>, documentatio
         detail,
         documentation: documentation.map(Markup::markdown),
         map_name: None,
+        secondary: None,
         text_edit: None,
     }
 }
@@ -99,6 +100,15 @@ fn builtin_doc(b: &BuiltinInfo) -> String {
 
 /// Completions at `pos`.
 pub fn complete(src: &str, pos: Position, ctx: &Context) -> Vec<CompletionItem> {
+    completions(src, pos, ctx, false)
+}
+
+/// Typed completions followed by other matches from the level.
+pub fn completion_menu(src: &str, pos: Position, ctx: &Context) -> Vec<CompletionItem> {
+    completions(src, pos, ctx, true)
+}
+
+fn completions(src: &str, pos: Position, ctx: &Context, related: bool) -> Vec<CompletionItem> {
     let m = Model::new(src, ctx);
     let off = m.lines.offset(pos);
     if m.tree.lexemes.iter().any(|lx| lx.kind == Tok::Comment && lx.start < off && off <= lx.end) {
@@ -115,6 +125,7 @@ pub fn complete(src: &str, pos: Position, ctx: &Context) -> Vec<CompletionItem> 
     }, |lx| lx.end);
     let at = m.lines.range(p.word_start, end);
     let mut out: Vec<CompletionItem> = Vec::new();
+    let mut expected = None;
     match p.chain.len() {
         // Top level: nothing but definitions.
         0 => {}
@@ -142,6 +153,7 @@ pub fn complete(src: &str, pos: Position, ctx: &Context) -> Vec<CompletionItem> 
                         let param = (i >= def.items.len().saturating_sub(1) && !d.type_name.is_empty())
                             .then_some(d.type_name.as_str());
                         values(&m, param, param.map(name_key), &prefix, at, &mut out);
+                        expected = param.map(|ty| (ty, name_key(ty).to_owned()));
                     }
                 }
                 _ => {}
@@ -164,6 +176,7 @@ pub fn complete(src: &str, pos: Position, ctx: &Context) -> Vec<CompletionItem> 
                 let param = builtin.and_then(|(_, b)| b.parameters.get(arg).map(String::as_str));
                 let key = builtin.and_then(|(_, b)| map_names::argument_key(&m, list, &b.parameters, arg));
                 values(&m, param, key.as_deref(), &prefix, at, &mut out);
+                expected = param.zip(key);
                 if parent_cond && p.index == 0 {
                     heads(&m, &prefix, &mut out);
                 }
@@ -184,6 +197,35 @@ pub fn complete(src: &str, pos: Position, ctx: &Context) -> Vec<CompletionItem> 
     let mut seen = std::collections::HashSet::new();
     out.retain(|c| seen.insert(c.label.to_lowercase()));
     out.truncate(MAX_COMPLETIONS);
+    if related
+        && let Some((ty, key)) = expected
+        && let Some(index) = &ctx.name_index
+        && prefix.chars().count() >= 2
+    {
+        let heading = match ty {
+            "ai" => "Also on this level, but not a who".into(),
+            _ => format!("Also on this level, outside the {} choices", ty.replace('_', " ")),
+        };
+        let listed = out.iter().map(|row| row.label.as_str()).collect::<Vec<_>>();
+        let names = index.related(&prefix, &[&key], &listed);
+        for name in names {
+            let mut row = item(&name.name, ck::ENUM_MEMBER, Some(name.detail.clone()), None, 4);
+            row.text_edit = Some(TextEdit { range: at, new_text: spell_name(&name.name).into_owned() });
+            row.map_name = Some(name.clone());
+            row.secondary = Some(heading.clone());
+            seen.insert(name.name.to_lowercase());
+            out.push(row);
+        }
+        for d in &m.defs {
+            if d.name.to_lowercase().contains(&prefix) && seen.insert(d.name.to_lowercase()) {
+                let kind = if d.item == DefItem::Script { ck::METHOD } else { ck::VARIABLE };
+                let mut row = item(&d.name, kind, Some(format!("{} {}", d.kind, d.type_name)), None, 4);
+                row.text_edit = Some(TextEdit { range: at, new_text: spell_name(&d.name).into_owned() });
+                row.secondary = Some(heading.clone());
+                out.push(row);
+            }
+        }
+    }
     out
 }
 

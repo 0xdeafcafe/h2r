@@ -48,6 +48,7 @@ fn item(
         insert_text_format: format,
         sort_text: String::new(),
         map_name: None,
+        secondary: None,
         text_edit: None,
     }
 }

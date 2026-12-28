@@ -1,6 +1,6 @@
 //! A level rename and its script edits share the placement's undo step.
 
-use std::{collections::BTreeMap, path::PathBuf, sync::Arc};
+use std::{collections::BTreeMap, ops::Range, path::PathBuf, sync::Arc};
 
 use hs::Scenario;
 use scenario_edit::{
@@ -12,7 +12,7 @@ use serde::Serialize;
 use crate::app::{
     Action, App,
     encounters::EncounterAction,
-    rules_edit::{Edit, apply_text_edits},
+    rules_edit::{CodeOffsets, Edit, apply_text_edits},
     scripts::nav::Key,
 };
 
@@ -31,12 +31,22 @@ impl References {
 
 struct Buffer {
     before: String,
-    after: Edit,
+    after: String,
+    edits: Vec<(Range<usize>, String)>,
 }
 
 impl Buffer {
+    fn new(text: &str, edits: Vec<rules::ide::TextEdit>) -> Self {
+        let offsets = CodeOffsets::new(text);
+        Self {
+            before: text.to_owned(),
+            after: apply_text_edits(text, 0, &edits).text,
+            edits: edits.into_iter().map(|edit| (offsets.range(edit.range), edit.new_text)).collect(),
+        }
+    }
+
     fn expected(&self, undo: bool) -> &str {
-        if undo { &self.after.text } else { &self.before }
+        if undo { &self.after } else { &self.before }
     }
 
     fn result(&self, undo: bool) -> &str {
@@ -157,7 +167,7 @@ impl App {
         };
         let references = step.references;
         if references.total() > 0 {
-            self.apply_rename_buffers(&step, false);
+            self.apply_rename_buffers(&step, serial, false);
             let world = self.session.world_rev();
             let active: std::collections::BTreeSet<_> = self
                 .session
@@ -257,7 +267,7 @@ impl App {
             if edits.is_empty() {
                 continue;
             }
-            let bytes: Vec<_> = edits
+            let edits: Vec<_> = edits
                 .into_iter()
                 .map(|edit| rules::ide::TextEdit {
                     range: rules::ide::Range {
@@ -273,15 +283,12 @@ impl App {
                     new_text: edit.new_text,
                 })
                 .collect();
-            step.references.drafts += bytes.len();
+            step.references.drafts += edits.len();
             step.drafts.push(Draft {
                 key: key.clone(),
                 base: draft.base.clone(),
                 renamed_base: None,
-                buffer: Buffer {
-                    before: draft.text.clone(),
-                    after: apply_text_edits(&draft.text, draft.caret.at, &bytes),
-                },
+                buffer: Buffer::new(&draft.text, edits),
             });
         }
         if self.rules.opened {
@@ -300,10 +307,7 @@ impl App {
                 step.game_type = Some(GameType {
                     path: self.rules.path.clone(),
                     title: self.rules.title.clone(),
-                    buffer: Buffer {
-                        before: self.rules.text.clone(),
-                        after: apply_text_edits(&self.rules.text, self.rules.cursor, &edits),
-                    },
+                    buffer: Buffer::new(&self.rules.text, edits),
                 });
             }
         }
@@ -326,7 +330,7 @@ impl App {
         Ok(step)
     }
 
-    fn apply_rename_buffers(&mut self, step: &Step, undo: bool) {
+    fn apply_rename_buffers(&mut self, step: &Step, serial: u64, undo: bool) {
         let mut drafts = self.scripts.drafts.borrow_mut();
         for change in &step.drafts {
             if let Some(draft) = drafts.get_mut(&change.key) {
@@ -337,21 +341,20 @@ impl App {
                         base.clone()
                     };
                 }
-                let text = change.buffer.result(undo);
-                let mut cursor = if undo {
-                    draft.caret.at.min(text.len())
-                } else {
-                    change.buffer.after.cursor
-                };
-                while !text.is_char_boundary(cursor) {
-                    cursor -= 1;
-                }
-                draft.apply(Edit::to(text.to_owned(), cursor));
+                draft.caret.at = rename_code(
+                    &mut draft.code_editor, &mut draft.text, draft.caret.at, &change.buffer, serial, undo,
+                );
+                draft.caret.edit = None;
+                draft.revision += 1;
             }
         }
         drop(drafts);
         if let Some(change) = &step.game_type {
-            self.rules.set_text(change.buffer.result(undo).to_owned());
+            self.rules.cursor = rename_code(
+                &mut self.rules.code_editor, &mut self.rules.text, self.rules.cursor, &change.buffer, serial, undo,
+            );
+            self.rules.edit = None;
+            self.rules.menu = None;
         }
     }
 
@@ -367,7 +370,7 @@ impl App {
             return None;
         }
         let step = Arc::clone(history.steps.get(&serial)?);
-        Some(self.take_script_rename(&step, undo))
+        Some(self.take_script_rename(&step, serial, undo))
     }
 
     /// Once the script history reaches a combined rename, World steps
@@ -387,7 +390,7 @@ impl App {
             .is_some_and(|(_, after)| same_tables(&current.tables, after))
     }
 
-    fn take_script_rename(&mut self, step: &Step, undo: bool) -> Result<(), String> {
+    fn take_script_rename(&mut self, step: &Step, serial: u64, undo: bool) -> Result<(), String> {
         if let Some(change) = &step.game_type
             && (self.rules.path != change.path
                 || self.rules.title != change.title
@@ -445,9 +448,37 @@ impl App {
                 format!("{why}. {}", self.session.status())
             });
         }
-        self.apply_rename_buffers(step, undo);
+        self.apply_rename_buffers(step, serial, undo);
         Ok(())
     }
+}
+
+fn rename_code(
+    editor: &mut crate::ui::kit::code::Editor,
+    text: &mut String,
+    cursor: usize,
+    change: &Buffer,
+    serial: u64,
+    undo: bool,
+) -> usize {
+    let result = change.result(undo);
+    if editor.buffer.sync(text) {
+        editor.buffer.jump(cursor);
+    }
+    if !editor.buffer.step_owned_edit(serial, undo) {
+        if undo {
+            // Text can also match after independent edits. Their history
+            // describes the renamed text and cannot be stepped across it.
+            editor.buffer.sync(result);
+        } else if text != result {
+            if !editor.buffer.edit_many(change.edits.clone()) {
+                editor.apply(Edit::to(result.to_owned(), cursor.min(result.len())));
+            }
+            editor.buffer.own_last_edit(serial);
+        }
+    }
+    result.clone_into(text);
+    editor.buffer.primary().head
 }
 
 fn same_tables(a: &Scenario, b: &Scenario) -> bool {

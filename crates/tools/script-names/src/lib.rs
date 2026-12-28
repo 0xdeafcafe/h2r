@@ -178,6 +178,43 @@ impl Index {
         out
     }
 
+    /// A few matching entries per display kind outside the expected groups.
+    /// Aliases of the same symbol appear once, regardless of how many
+    /// language types accept them.
+    pub fn related(&self, query: &str, expected: &[&str], listed: &[&str]) -> Vec<&Name> {
+        const PER_KIND: usize = 6;
+        const MAX_ROWS: usize = 60;
+        if query.chars().count() < 2 {
+            return Vec::new();
+        }
+        let query = query.replace('\\', "/").to_lowercase();
+        let finder = Finder::new(query.as_bytes());
+        let mut seen: std::collections::HashSet<_> = listed.iter().map(|n| n.to_lowercase()).collect();
+        let mut count = HashMap::new();
+        let mut out = Vec::new();
+        for (key, group) in self.0.iter() {
+            if expected.contains(&key.as_str()) || key.starts_with("rules:label:")
+                || matches!(key.as_str(), "rules:tag" | "object_list")
+            {
+                continue;
+            }
+            for (folded, name) in group.folded.iter().zip(&group.entries) {
+                if finder.find(folded.as_bytes()).is_none() {
+                    continue;
+                }
+                let of_kind = count.entry(name.kind.as_str()).or_insert(0);
+                if *of_kind < PER_KIND && seen.insert(folded.clone()) {
+                    out.push(name);
+                    *of_kind += 1;
+                    if out.len() == MAX_ROWS {
+                        return out;
+                    }
+                }
+            }
+        }
+        out
+    }
+
     /// The same kind's nearest real name. ASCII letters compare without case.
     pub fn nearest(&self, kind: &str, name: &str) -> Option<&Name> {
         let group = self.0.get(kind)?;
@@ -256,6 +293,19 @@ mod tests {
             index,
             serde_json::from_str::<Index>(&serde_json::to_string(&index).unwrap()).unwrap()
         );
+    }
+
+    #[test]
+    fn related_names_exclude_expected_kinds_and_duplicate_spellings() {
+        let mut builder = Builder::default();
+        add(&mut builder, "ai", "roof_patrol");
+        add(&mut builder, "trigger_volume", "roof_gate");
+        add(&mut builder, "script", "open_roof");
+        add(&mut builder, "rules:label:volume", "roof_gate");
+        let index = builder.finish();
+        let rows = index.related("ROOF", &["ai"], &["open_roof"]);
+        assert_eq!(rows.iter().map(|r| r.name.as_str()).collect::<Vec<_>>(), ["roof_gate"]);
+        assert!(index.related("r", &["ai"], &[]).is_empty());
     }
 
     #[test]

@@ -55,9 +55,11 @@
 //! - **Reviews**: `review.add`, `review.list`, `review.get`,
 //!   `review.resolve` and `review.wait` over the app's review list
 //!   (`app::review`), History's own ([`super::review`]).
-//! - **Scripts** (the open map's scripts, read): `script.list`,
+//! - **Scripts** (the open level's scripts): `script.list`,
 //!   `script.source`, `script.follow`, `script.uses`, `script.builtins` and
-//!   `script.doc` through `Action::Script` ([`super::scripts`]).
+//!   `script.doc` through `Action::Script`; `script.text`, `script.replace`
+//!   and `script.at` use the page's drafts and language service
+//!   ([`super::scripts`]).
 //! - **Recordings** (the open map's recorded animations, read):
 //!   `recording.list` and `recording.read` ([`super::recordings`]).
 //! - **Encounters** (a campaign level's squads and zones):

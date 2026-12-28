@@ -333,6 +333,7 @@ fn live_context() -> Context {
     for (key, name) in [
         ("trigger_volume", "hangar_gate"),
         ("trigger_volume", "east_gate"),
+        ("trigger_volume", "hall_door"),
         ("string_id", "0370"),
         ("string_id", "not_an_animation"),
         ("tag:jmad", "objects/guard"),
@@ -364,6 +365,19 @@ fn live_names_filter_by_type_and_rank_nearby_uses() {
     assert_eq!(found[0].detail.as_deref(), Some("hangar_gate in the level"));
     assert!(found[0].map_name.as_ref().unwrap().target.is_some());
     assert_eq!(found[0].text_edit.as_ref().unwrap().range.end, at);
+}
+
+#[test]
+fn the_completion_menu_keeps_other_level_kinds_below_who_matches() {
+    let ctx = live_context();
+    let src = "(script startup main (invented_ai hal))";
+    let caret = at(src, " hal", 0, 4);
+    let rows = completion_menu(src, caret, &ctx);
+    assert_eq!(
+        rows.iter().map(|row| (row.label.as_str(), row.secondary.as_deref())).collect::<Vec<_>>(),
+        [("hall", None), ("hall/left", None), ("hall_door", Some("Also on this level, but not a who"))],
+    );
+    assert_eq!(complete(src, caret, &ctx).len(), 2);
 }
 
 #[test]

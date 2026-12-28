@@ -11895,6 +11895,61 @@ cargo.rust_library(
     ],
 )
 
+alias(
+    name = "glam",
+    actual = ":glam-0.34",
+    visibility = ["PUBLIC"],
+)
+
+http_archive(
+    name = "glam-0.34.3.crate",
+    sha256 = "627003914c6057c9c8f0832ee4f870b5a4f599d0cfa83f4072675114860cd0ff",
+    strip_prefix = "glam-0.34.3",
+    urls = ["https://static.crates.io/crates/glam/0.34.3/download"],
+    visibility = [],
+)
+
+cargo.rust_library(
+    name = "glam-0.34",
+    srcs = [":glam-0.34.3.crate"],
+    crate = "glam",
+    crate_root = "glam-0.34.3.crate/src/lib.rs",
+    edition = "2024",
+    env = {
+        "CARGO_CRATE_NAME": "glam",
+        "CARGO_MANIFEST_DIR": "glam-0.34.3.crate",
+        "CARGO_PKG_AUTHORS": "",
+        "CARGO_PKG_DESCRIPTION": "A simple and fast 3D math library for games and graphics",
+        "CARGO_PKG_NAME": "glam",
+        "CARGO_PKG_REPOSITORY": "https://github.com/bitshifter/glam-rs",
+        "CARGO_PKG_VERSION": "0.34.3",
+        "CARGO_PKG_VERSION_MAJOR": "0",
+        "CARGO_PKG_VERSION_MINOR": "34",
+        "CARGO_PKG_VERSION_PATCH": "3",
+        "CARGO_PKG_VERSION_PRE": "",
+    },
+    features = [
+        "all-types",
+        "default",
+        "f64",
+        "float-types",
+        "i16",
+        "i32",
+        "i64",
+        "i8",
+        "integer-types",
+        "isize",
+        "size-types",
+        "std",
+        "u16",
+        "u32",
+        "u64",
+        "u8",
+        "usize",
+    ],
+    visibility = [],
+)
+
 http_archive(
     name = "glob-0.3.4.crate",
     sha256 = "e4eba85ea1d0a966a983acd07deee566e67395d2d96b6fb39e62b5a833f1eb0b",
@@ -19333,6 +19388,57 @@ cargo.rust_library(
     ],
 )
 
+alias(
+    name = "objc2-core-media",
+    actual = ":objc2-core-media-0.3",
+    visibility = ["PUBLIC"],
+)
+
+http_archive(
+    name = "objc2-core-media-0.3.2.crate",
+    sha256 = "05ec576860167a15dd9fce7fbee7512beb4e31f532159d3482d1f9c6caedf31d",
+    strip_prefix = "objc2-core-media-0.3.2",
+    urls = ["https://static.crates.io/crates/objc2-core-media/0.3.2/download"],
+    visibility = [],
+)
+
+cargo.rust_library(
+    name = "objc2-core-media-0.3",
+    srcs = [":objc2-core-media-0.3.2.crate"],
+    crate = "objc2_core_media",
+    crate_root = "objc2-core-media-0.3.2.crate/src/lib.rs",
+    edition = "2021",
+    env = {
+        "CARGO_CRATE_NAME": "objc2_core_media",
+        "CARGO_MANIFEST_DIR": "objc2-core-media-0.3.2.crate",
+        "CARGO_PKG_AUTHORS": "",
+        "CARGO_PKG_DESCRIPTION": "Bindings to the CoreMedia framework",
+        "CARGO_PKG_NAME": "objc2-core-media",
+        "CARGO_PKG_REPOSITORY": "https://github.com/madsmtm/objc2",
+        "CARGO_PKG_VERSION": "0.3.2",
+        "CARGO_PKG_VERSION_MAJOR": "0",
+        "CARGO_PKG_VERSION_MINOR": "3",
+        "CARGO_PKG_VERSION_PATCH": "2",
+        "CARGO_PKG_VERSION_PRE": "",
+    },
+    features = [
+        "CMSampleBuffer",
+        "CMTime",
+        "alloc",
+        "bitflags",
+        "objc2",
+        "objc2-core-video",
+        "std",
+    ],
+    visibility = [],
+    deps = [
+        ":bitflags-2",
+        ":objc2-0.6",
+        ":objc2-core-foundation-0.3",
+        ":objc2-core-video-0.3",
+    ],
+)
+
 http_archive(
     name = "objc2-core-services-0.3.2.crate",
     sha256 = "583300ad934cba24ff5292aee751ecc070f7ca6b39a574cc21b7b5e588e06a0b",
@@ -19369,6 +19475,58 @@ cargo.rust_library(
     visibility = [],
     deps = [
         ":libc-0.2",
+        ":objc2-core-foundation-0.3",
+    ],
+)
+
+alias(
+    name = "objc2-core-video",
+    actual = ":objc2-core-video-0.3",
+    visibility = ["PUBLIC"],
+)
+
+http_archive(
+    name = "objc2-core-video-0.3.2.crate",
+    sha256 = "d425caf1df73233f29fd8a5c3e5edbc30d2d4307870f802d18f00d83dc5141a6",
+    strip_prefix = "objc2-core-video-0.3.2",
+    urls = ["https://static.crates.io/crates/objc2-core-video/0.3.2/download"],
+    visibility = [],
+)
+
+cargo.rust_library(
+    name = "objc2-core-video-0.3",
+    srcs = [":objc2-core-video-0.3.2.crate"],
+    crate = "objc2_core_video",
+    crate_root = "objc2-core-video-0.3.2.crate/src/lib.rs",
+    edition = "2021",
+    env = {
+        "CARGO_CRATE_NAME": "objc2_core_video",
+        "CARGO_MANIFEST_DIR": "objc2-core-video-0.3.2.crate",
+        "CARGO_PKG_AUTHORS": "",
+        "CARGO_PKG_DESCRIPTION": "Bindings to the CoreVideo framework",
+        "CARGO_PKG_NAME": "objc2-core-video",
+        "CARGO_PKG_REPOSITORY": "https://github.com/madsmtm/objc2",
+        "CARGO_PKG_VERSION": "0.3.2",
+        "CARGO_PKG_VERSION_MAJOR": "0",
+        "CARGO_PKG_VERSION_MINOR": "3",
+        "CARGO_PKG_VERSION_PATCH": "2",
+        "CARGO_PKG_VERSION_PRE": "",
+    },
+    features = [
+        "CVBase",
+        "CVBuffer",
+        "CVImageBuffer",
+        "CVPixelBuffer",
+        "CVReturn",
+        "alloc",
+        "bitflags",
+        "objc2",
+        "std",
+    ],
+    visibility = [],
+    deps = [
+        ":bitflags-2",
+        ":objc2-0.6",
         ":objc2-core-foundation-0.3",
     ],
 )
@@ -23798,6 +23956,12 @@ cargo.rust_library(
     ],
     visibility = [],
     deps = [":num-traits-0.2"],
+)
+
+alias(
+    name = "rmp-serde",
+    actual = ":rmp-serde-1",
+    visibility = ["PUBLIC"],
 )
 
 http_archive(

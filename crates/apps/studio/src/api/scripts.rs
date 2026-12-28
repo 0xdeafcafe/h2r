@@ -20,11 +20,13 @@ use serde_json::{Value, json};
 use studio_proto::{code, method as m};
 
 use super::game_script::{commands, editor_params};
-use super::params::block_name;
+use super::params::{block_name, replace_text, text_byte};
 use super::scenario::refused;
 use super::{MethodDef, P, Provider, Reply, err};
 use crate::App;
 use crate::app::script_edit::{Refusal, Report};
+use crate::app::scripts::nav::code::{Language, Problem};
+use crate::app::scripts::nav::{Draft, Key as DraftKey};
 use crate::app::scripts::names::Names;
 use crate::app::scripts::{Entry, Link, LinkKind, Loaded, Target};
 use crate::app::{Action, ScriptAction};
@@ -52,13 +54,6 @@ const fn def(
 
 const METHODS: &[MethodDef] = &[
     def(
-        "script.at",
-        "Completions, hover, quick fixes and the level name at a UTF-16 position in a script definition. Jump opens the level definition; source supplies an optional draft",
-        r#"{"name?":"string","source?":"string","line":"integer","col":"integer","jump?":"boolean"}"#,
-        r#"{"hover":"string|null","signature":"string|null","map_name":"object|null","completions":"[{label,detail,text,cursor}]","fixes":"[{label,text,cursor}]"}"#,
-        r#"{"name":"main","line":2,"col":18}"#,
-    ),
-    def(
         m::SCRIPT_LIST,
         "The open map's scripts and globals, decompiled with the source's default.xbe: name, kind, type and the node slots each shows; `filter` keeps those whose name or source contains it (any case)",
         r#"{"filter?":"string"}"#,
@@ -71,6 +66,27 @@ const METHODS: &[MethodDef] = &[
         r#"{"name?":"string"}"#,
         r#"{"name":"string","item":"script|global","kind":"string","type":"string","source":"string","links":"[{span:[start,end],kind,name,target,why?}]"}"#,
         r#"{"name":"main"}"#,
+    ),
+    def(
+        m::SCRIPT_TEXT,
+        "Read the live text in the Scripts tab for a definition (default: the one shown), with its draft state and language problems",
+        r#"{"name?":"string"}"#,
+        r#"{"name":"string","item":"script|global","text":"string","dirty":"boolean","conflict":"boolean","problems":"[{line,col,span:[start,end],severity,message}]"}"#,
+        r#"{"name":"main"}"#,
+    ),
+    def(
+        m::SCRIPT_REPLACE,
+        "Replace a range in a Scripts tab draft in one undo step. start and end are zero-based UTF-8 byte offsets, end exclusive. was, if given, must be the current text in that range. The edit stays in the draft until compiled",
+        r#"{"name?":"string","start":"integer","end":"integer","source":"string","was?":"string"}"#,
+        r#"{"name":"string","item":"script|global","changed":"boolean","dirty":"boolean"}"#,
+        r#"{"name":"main","start":0,"end":0,"source":"; Main script\n"}"#,
+    ),
+    def(
+        m::SCRIPT_AT,
+        "Language information at a place in the live draft (default: the definition shown). line and UTF-16 col count from one. source can supply a draft. jump opens the level definition at that place",
+        r#"{"name?":"string","source?":"string","line":"integer","col":"integer","jump?":"boolean"}"#,
+        r#"{"hover":"string (markdown)|null","signature":"string|null","map_name":"object|null","completions":"[{label,detail,map_name,text,cursor}]","fixes":"[{label,text,cursor}]","problems":"[{line,col,span:[start,end],severity,message}]"}"#,
+        r#"{"name":"main","line":2,"col":3}"#,
     ),
     def(
         m::SCRIPT_FOLLOW,
@@ -152,9 +168,6 @@ impl Provider for Scripts {
 
 fn call(app: &mut App, method: &str, p: &P) -> Reply {
     app.sync_scripts();
-    if method == "script.at" {
-        return script_at(app, p);
-    }
     if method == m::SCRIPT_DOC {
         let path = p.opt_str("path")?.map(PathBuf::from);
         let log = app
@@ -222,6 +235,7 @@ fn call(app: &mut App, method: &str, p: &P) -> Reply {
                 "links": e.links.iter().map(|k| link_json(app, l, k)).collect::<Vec<_>>(),
             }))
         }
+        m::SCRIPT_TEXT | m::SCRIPT_REPLACE | m::SCRIPT_AT => code_text(app, method, p),
         m::SCRIPT_FOLLOW => {
             let item = pick(app, p.opt_str("name")?)?;
             let index = p.usize("link")?;
@@ -323,50 +337,90 @@ fn call(app: &mut App, method: &str, p: &P) -> Reply {
     }
 }
 
-fn script_at(app: &mut App, p: &P) -> Reply {
-    use crate::app::scripts::nav::{Key, code::Language};
-    use crate::app::rules_edit::byte_at;
-    let one_based = |k| {
-        u32::try_from(p.u64(k)?).ok().and_then(|v| v.checked_sub(1))
-            .ok_or_else(|| err(code::INVALID_PARAMS, format!("{k}: expected a positive position")))
-    };
-    app.sync_tags();
-    let item = pick(app, p.opt_str("name")?)?;
-    let loaded = loaded(app)?;
-    let entry = loaded.entry(item).ok_or_else(|| err(code::REFUSED, "No script is shown"))?;
-    let name = Key::of(&loaded.map, entry);
-    let draft = app.scripts.drafts.borrow();
-    let text = p.opt_str("source")?.or_else(|| draft.get(&name).map(|d| d.text.as_str())).unwrap_or(&entry.source.source);
-    let byte = byte_at(text, rules::ide::Position {
-        line: one_based("line")?,
-        character: one_based("col")?,
-    });
-    let language = Language::new(app.script_context(loaded));
-    let declarations = language.declarations(loaded, &name);
-    let source = language.source(&declarations, text);
-    let rows = |choices: Vec<crate::app::scripts::nav::code::Choice>| {
-        choices.into_iter().take(50).map(|choice| json!({
-            "label": choice.label,
-            "detail": choice.detail,
-            "map_name": choice.map_name,
-            "text": choice.edit.text,
-            "cursor": choice.edit.cursor,
-        })).collect::<Vec<_>>()
-    };
-    let named = source.level_name_at(byte);
-    let answer = json!({
-        "hover": source.hover(byte),
-        "signature": source.signature(byte),
-        "map_name": named,
-        "completions": rows(source.completions(byte)),
-        "fixes": rows(source.fixes(byte)),
-    });
-    drop(draft);
-    if p.opt_bool("jump")?.unwrap_or(false) {
-        let target = named.and_then(|name| name.target).ok_or_else(|| err(code::REFUSED, "No level definition at that position"))?;
-        app.open_script_target(target).map_err(|why| err(code::REFUSED, why))?;
+/// Reads the draft as it appears when the Scripts page next reconciles it
+/// with the level. Analysis uses the page's language service and context.
+fn code_text(app: &mut App, method: &str, p: &P) -> Reply {
+    if method != m::SCRIPT_REPLACE {
+        app.sync_tags();
     }
-    Ok(answer)
+    let item = pick(app, p.opt_str("name")?)?;
+    let l = loaded(app)?;
+    let e = l.entry(item).ok_or_else(|| err(code::REFUSED, "The definition is gone"))?;
+    let key = DraftKey::of(&l.map, e);
+    let base = e.source.source.as_str();
+    let drafts = app.scripts.drafts.borrow();
+    let draft = drafts.get(&key).filter(|draft| draft.changed() && !app.script_draft_saved(draft));
+    let text = draft.map_or(base, |draft| draft.text.as_str());
+
+    if method == m::SCRIPT_REPLACE {
+        let edit = replace_text(text, p, p.str("source")?)?;
+        let changed = edit.is_some();
+        let mut dirty = text != base;
+        drop(drafts);
+        if let Some(edit) = edit {
+            let mut drafts = app.scripts.drafts.borrow_mut();
+            let draft = drafts.entry(key).or_insert_with(|| Draft::new(base));
+            let saved = app.script_draft_saved(draft);
+            draft.follow(base, saved);
+            draft.apply(edit);
+            dirty = draft.unsaved(Some(base));
+        }
+        let result = json!({"name": e.source.name, "item": item_kind(item), "changed": changed, "dirty": dirty});
+        if changed {
+            app.scripts.selected = Some(item);
+        }
+        return Ok(result);
+    }
+
+    let text = if method == m::SCRIPT_AT { p.opt_str("source")?.unwrap_or(text) } else { text };
+    let at = (method == m::SCRIPT_AT).then(|| text_byte(text, p)).transpose()?;
+    let language = Language::new(app.script_context(l));
+    let ahead = language.declarations(l, &key);
+    let source = language.source(&ahead, text);
+    let analysis = source.analyse();
+    if let Some(at) = at {
+        let rows = |choices: Vec<crate::app::scripts::nav::code::Choice>| {
+            choices.into_iter().filter(|c| c.secondary.is_none()).take(50).map(|c| json!({
+                "label": c.label,
+                "detail": c.detail,
+                "map_name": c.map_name,
+                "text": c.edit.text,
+                "cursor": c.edit.cursor,
+            })).collect::<Vec<_>>()
+        };
+        let problems: Vec<Value> = analysis.problems.iter()
+            .filter(|d| (d.start..=d.end).contains(&at))
+            .map(problem_json)
+            .collect();
+        let named = source.level_name_at(at);
+        let result = json!({
+            "hover": source.hover(at),
+            "signature": source.signature(at),
+            "map_name": named,
+            "completions": rows(source.completions(at)),
+            "fixes": rows(source.fixes(at)),
+            "problems": problems,
+        });
+        drop(drafts);
+        if p.bool("jump")? {
+            let target = named.and_then(|name| name.target)
+                .ok_or_else(|| err(code::REFUSED, "No level definition at that position"))?;
+            app.open_script_target(target).map_err(|why| err(code::REFUSED, why))?;
+        }
+        return Ok(result);
+    }
+    Ok(json!({
+        "name": e.source.name,
+        "item": item_kind(item),
+        "text": text,
+        "dirty": text != base,
+        "conflict": draft.is_some_and(|d| text != base && d.base != base),
+        "problems": analysis.problems.iter().map(problem_json).collect::<Vec<_>>(),
+    }))
+}
+
+fn problem_json(p: &Problem) -> Value {
+    json!({"line": p.line, "col": p.column, "span": [p.start, p.end], "severity": p.severity, "message": p.message})
 }
 
 /// `script.compile`.

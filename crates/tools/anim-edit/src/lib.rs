@@ -20,6 +20,7 @@ pub mod ik;
 mod layers;
 mod matching;
 pub mod mirror;
+mod mocap_clip;
 pub mod mouth;
 mod retarget;
 mod rig;
@@ -38,6 +39,7 @@ pub use foot::{Contact, Slide, contacts, slides};
 pub use gltf::{GltfClip, gltf_clips, read_gltf};
 pub use layers::{How, Layer};
 pub use matching::{Match, Matched, Skeleton, Why, is_finger, match_bones, moving, neighbour};
+pub use mocap_clip::to_clip;
 pub use retarget::{DroppedChannel, NodeMapping, RetargetReport, retarget, retarget_report};
 pub use rig::{Limit, Limits, Past, past_limits};
 pub use source::{

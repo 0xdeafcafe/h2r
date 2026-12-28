@@ -325,7 +325,7 @@ fn label_declaration(names: &Index, text: &str) -> String {
 
 /// The matching level names and the whole token to replace. `None` leaves
 /// the slot to the ordinary language completion.
-pub(crate) fn completions(m: &Model, off: usize, names: &Index) -> Option<Vec<CompletionItem>> {
+pub(crate) fn completions(m: &Model, off: usize, names: &Index, related: bool) -> Option<Vec<CompletionItem>> {
     if names.is_empty() {
         return None;
     }
@@ -399,13 +399,20 @@ pub(crate) fn completions(m: &Model, off: usize, names: &Index) -> Option<Vec<Co
             insert_text_format: PLAIN_TEXT,
             sort_text: format!("{:04}", out.len()),
             map_name: Some(name.clone()),
+            secondary: None,
             text_edit: Some(TextEdit {
                 range: m.li.range(start, end),
                 new_text: insert,
             }),
         });
     }
-    if out.is_empty() && !slot.keys().iter().any(|key| names.has_kind(key)) {
+    let listed = out.iter().map(|row| row.label.as_str()).collect::<Vec<_>>();
+    let other = if related && !matches!(slot, Slot::LabelName(_)) {
+        names.related(&query, slot.keys(), &listed)
+    } else {
+        Vec::new()
+    };
+    if out.is_empty() && other.is_empty() && !slot.keys().iter().any(|key| names.has_kind(key)) {
         return None;
     }
     out.truncate(MAX_ROWS);
@@ -420,6 +427,22 @@ pub(crate) fn completions(m: &Model, off: usize, names: &Index) -> Option<Vec<Co
                     item
                 }),
         );
+    }
+    let heading = format!("Also on this level, outside the {} choices", slot.word());
+    for name in other.into_iter().filter(|name| name.name.len() <= MAX_TEXT_BYTES) {
+        let insert = if string.is_some() { escape(&name.name) } else { format!("\"{}\"", escape(&name.name)) };
+        out.push(CompletionItem {
+            label: name.name.clone(),
+            kind: kind::VALUE,
+            detail: name.detail.clone(),
+            documentation: Markup::markdown(name.detail.clone()),
+            insert_text: insert.clone(),
+            insert_text_format: PLAIN_TEXT,
+            sort_text: format!("2{:04}", out.len()),
+            map_name: Some(name.clone()),
+            secondary: Some(heading.clone()),
+            text_edit: Some(TextEdit { range: m.li.range(start, end), new_text: insert }),
+        });
     }
     Some(out)
 }

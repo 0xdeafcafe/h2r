@@ -52,9 +52,7 @@ mod appkit {
 #[derive(Clone, Copy)]
 pub(super) enum Entry {
     Def(&'static Def),
-    #[cfg_attr(not(all(feature = "rules-web", target_os = "macos")), allow(dead_code))]
     RulesFind,
-    #[cfg_attr(not(all(feature = "rules-web", target_os = "macos")), allow(dead_code))]
     RulesSelectAll,
     Pane { id: &'static str, words: &'static str },
     Play(PlayOption),
@@ -300,8 +298,7 @@ pub(super) struct State {
     pub why: Option<String>,
 }
 
-/// Why Find and Select All are off: they are the rules editor's.
-const RULES_ONLY: &str = "Click into the rules editor first: these are its keys";
+const SOURCE_ONLY: &str = "Click into a script to use this command";
 
 /// Entries whose keys stay with the window: what they do depends on the
 /// panel or text field that has the keyboard, which the window's own
@@ -397,6 +394,20 @@ fn title(entry: Entry) -> String {
     }
 }
 
+fn code_command(entry: Entry) -> Option<kit::code::Command> {
+    use kit::code::Command as Code;
+    Some(match entry.run() {
+        Some(Run::Command(MenuCommand::Undo)) => Code::Undo,
+        Some(Run::Command(MenuCommand::Redo)) => Code::Redo,
+        Some(Run::Clip(K::Cut)) => Code::Cut,
+        Some(Run::Clip(K::Copy)) => Code::Copy,
+        Some(Run::Clip(K::Paste)) => Code::Paste,
+        _ if matches!(entry, Entry::RulesFind) => Code::Find,
+        _ if matches!(entry, Entry::RulesSelectAll) => Code::SelectAll,
+        _ => return None,
+    })
+}
+
 /// An item's words this frame: Undo and Redo name the owner they act on
 /// while they can run (`MenuItem::title`), the rest are their label.
 fn shown_title(app: &App, entry: Entry) -> String {
@@ -425,7 +436,7 @@ fn state_of(app: &App, entry: Entry, window: impl Fn(WindowItem) -> (Option<&'st
             Run::Clip(_) | Run::System(_) => (None, false),
             _ => (catalogue::off(app, d), catalogue::current(app, d)),
         },
-        Entry::RulesFind | Entry::RulesSelectAll => (Some(RULES_ONLY.to_owned()), false),
+        Entry::RulesFind | Entry::RulesSelectAll => (Some(SOURCE_ONLY.to_owned()), false),
         Entry::Pane { id, .. } => {
             let pane = app.frame.panes.seen.iter().find(|pane| pane.id == id);
             let why = pane.is_none().then(|| "This pane belongs to another page".to_owned());
@@ -512,8 +523,7 @@ fn rows(menu: Place) -> Vec<Row> {
                 continue;
             }
             group_rows.push(item(Entry::Def(d)));
-            // The Rules spike's own Select All and Find.
-            if cfg!(all(feature = "rules-web", target_os = "macos")) && id == "paste" {
+            if id == "paste" {
                 group_rows.push(item(Entry::RulesSelectAll));
                 group_rows.push(item(Entry::RulesFind));
             }
@@ -676,6 +686,9 @@ impl Studio {
     /// Whether an entry can run now, whether it shows a check (a toggle
     /// that is on, or the page in front), its words now, and why it is off.
     fn native_state(&mut self, app: &App, entry: Entry) -> State {
+        if let Some(command) = code_command(entry) && let Some(edit) = kit::code::menu_edit(command, false) {
+            return State { enabled: edit.off.is_none(), checked: false, title: title(entry), why: edit.off.map(str::to_owned) };
+        }
         if let Entry::Play(option) = entry {
             return self.play_option_state(app, option);
         }
@@ -731,6 +744,19 @@ impl Studio {
     /// What a row says on hover: why it is off, else what it does, for
     /// the panel that has the keyboard (Edit follows the focus).
     fn entry_line(&self, ui: &Ui, app: &App, entry: Entry) -> Option<String> {
+        if let Some(command) = code_command(entry) && let Some(edit) = kit::code::menu_edit(command, false) {
+            use kit::code::Command as Code;
+            let does = match command {
+                Code::Undo => "Undo the last source edit",
+                Code::Redo => "Redo the last source edit",
+                Code::Cut => "Move the selected source to the clipboard",
+                Code::Copy => "Copy the selected source to the clipboard",
+                Code::Paste => "Insert text from the clipboard",
+                Code::SelectAll => "Select the whole script",
+                Code::Find => "Find text in the script",
+            };
+            return Some(edit.off.unwrap_or(does).to_owned());
+        }
         if let Entry::Play(option) = entry {
             return Some(option.does(app));
         }
@@ -887,6 +913,9 @@ impl Studio {
     }
 
     fn run_native(&mut self, ui: &Ui, app: &mut App, entry: Entry, actions: &mut Vec<Action>) {
+        if let Some(command) = code_command(entry) && kit::code::menu_edit(command, true).is_some() {
+            return;
+        }
         match entry {
             Entry::Def(d) => match d.run {
                 Run::Window(item) => self.run_window_item(item, app, actions),

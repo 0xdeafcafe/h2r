@@ -175,6 +175,18 @@ fn typed_level_calls_use_their_own_names_and_free_text_stays_permissive() {
 }
 
 #[test]
+fn the_completion_menu_keeps_the_expected_names_first() {
+    let src = format!("{HEADER}on init {{\n    let s = level_squad(\"hall\")\n}}\n");
+    let names = fixture();
+    let caret = at(&src, "\"hall");
+    let rows = ide::level_completion_menu(&src, caret, &names);
+    assert_eq!(rows.iter().map(|c| c.label.as_str()).collect::<Vec<_>>(), ["hall_squad", "hold_hall"]);
+    assert!(rows[0].secondary.is_none());
+    assert!(rows[1].secondary.is_some());
+    assert_eq!(ide::complete_with_names(&src, caret, &names).len(), 1);
+}
+
+#[test]
 fn a_partial_table_row_completes_the_declared_column_type() {
     let src = format!(
         "{HEADER}table weapons: (price: int, weapon: weapon) = [(1, \"dusk_rifle\"), (2, \"rif\n"

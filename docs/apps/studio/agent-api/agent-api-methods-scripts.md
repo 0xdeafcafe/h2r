@@ -8,9 +8,9 @@ Switch: `H2_STUDIO` (the socket path).
 | Namespace | Methods |
 |---|---|
 | `playlist` | `list`, `get`, `set`, `entry`, `entry_variant`, `live.open`, `live.changes`, `live.publish`, `live.restore`: [Playlists](#playlists) |
-| `script` | `list {filter?}`, `source {name?}`, `follow {name?, link}`, `uses {kind, name}`, `builtins {filter?, unnamed?}`, `doc {path}` ([rich-editors.md](../rich-editors.md#scripts)) |
+| `script` | `list {filter?}`, `source {name?}`, `text {name?}`, `replace {name?, start, end, source, was?}`, `at {name?, line, col}`, `follow {name?, link}`, `uses {kind, name}`, `builtins {filter?, unnamed?}`, `doc {path}` ([rich-editors.md](../rich-editors.md#scripts)) |
 | `recording` | `list`, `read {name, limit?, offset?}`: the open map's recorded animations and each stream, typed ([rich-editors.md](../rich-editors.md#recordings)) |
-| `rules` | `open {path? \| starter? \| source?, discard?}`, `get {text?}`, `set {source}`, `save {path?, reload?}`, `format`, `reload {mode?}`, `options`, `option.set {name, value}`, `setting.set {name, value}`, `scenarios`, `scenarios.run {name?}`, `scenarios.keep {name?, seed?}`, `at {line, col}`, `rename {line, col, name}`, `fix {line, col, fix?}`: the Game types screen's script ([game-types.md](../design/game-types.md)) |
+| `rules` | `open {path? \| starter? \| source?, discard?}`, `get {text?}`, `set {source, start?, end?, was?, line?}`, `save {path?, reload?}`, `format`, `reload {mode?}`, `options`, `option.set {name, value}`, `setting.set {name, value}`, `scenarios`, `scenarios.run {name?}`, `scenarios.keep {name?, seed?}`, `at {line, col}`, `rename {line, col, name}`, `fix {line, col, fix?}`: the Game types screen's script ([game-types.md](../design/game-types.md)) |
 
 ## Playlists
 
@@ -41,6 +41,44 @@ and the party sizes with it, without which the game starts no match of that
 size. Halo 2 has no voting: it draws an entry at random by weight, so
 `chance` is the entry's weight over the sum. `playlist.live.publish` and
 `playlist.live.restore` are the owner's: the assistant never has them.
+
+## Edit source in Studio
+
+| | Level script or global | Game type script |
+|---|---|---|
+| Read live text and problems | `script.text {name?}` | `rules.get {text: true}` |
+| Replace a range | `script.replace {name?, start, end, source, was?}` | `rules.set {start, end, source, was?}` |
+| Read problems and completions at a place | `script.at {name?, line, col, source?, jump?}` | `rules.at {line, col, jump?}` |
+
+For level scripts, omit `name` to use the definition shown in Scripts.
+`script.text` returns the draft's `text`, `name`, `item` (`script` or
+`global`), `dirty` when the text differs from the level, and `conflict`
+when the level's definition also changed since the draft started.
+`script.replace` selects the edited definition and returns `name`, `item`,
+`dirty` and `changed`. Use the Scripts page's Save to compile the draft
+into the open level.
+
+A range uses zero-based UTF-8 byte offsets, with an exclusive `end`.
+Use equal offsets to insert and empty `source` to delete. Each changed
+range is one step in the editor's undo history. Replacing a range with its
+current text adds no step.
+
+An optional `was` compares the exact text at the range before editing. A mismatch
+returns `REFUSED`, and an invalid or split byte boundary returns
+`INVALID_PARAMS`.
+
+The two `at` calls take one-based `line` and UTF-16 `col`. Both answer
+`hover` (Markdown), `signature`, `completions` (each with `label` and
+`detail`) and `problems` touching the caret. Each problem has `line`,
+`col`, `span` (the UTF-8 byte range), `severity` and `message`. Rules
+problems also have `code`.
+
+When the token names a level entry, `map_name` gives its name, kind, detail
+and target. Typed level completions carry the same field. `jump: true`
+opens that target. Rules can also jump to a local declaration.
+
+`script.at` accepts a `source` override for inspecting an edited definition
+before it is applied to the draft.
 
 ## Notes
 
@@ -177,9 +215,8 @@ size. Halo 2 has no voting: it draws an entry at random by weight, so
   text changed). `rules.scenarios.run {name?}` runs one or all and opens Scenarios. A recognised award miss selects its score call.
   `rules.scenarios.keep {name?, seed?}` plays a generated match and keeps
   it as a scenario that expects what it came to.
-- **A place in the script.** `rules.at {line, col}`, both from 1, answers
-  what the language server would: `hover` (markdown), `signature`,
-  `completions`, `declared`, `uses` and the `fixes`' titles.
+- **A place in the script.** `rules.at {line, col}` also answers
+  `declared`, `uses` and the `fixes`' titles.
   `rules.rename {line, col, name}` renames the name there everywhere;
   `rules.fix {line, col, fix?}` makes fix number `fix`, the first by
   default.

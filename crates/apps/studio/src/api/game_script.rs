@@ -17,6 +17,7 @@ use agent_proto::rules::{ReloadMode, Reloaded};
 use serde_json::{Value, json};
 use studio_proto::{code, method as m};
 
+use super::params::replace_text;
 use super::{MethodDef, P, Provider, Reply, err};
 use crate::App;
 use crate::app::rules_edit::{self, DiskPoll, Launch, ReloadState, RulesEditor, Watch};
@@ -61,8 +62,8 @@ const METHODS: &[MethodDef] = &[
     ),
     def(
         m::RULES_SET,
-        "Replace the open script's text (unsaved) and check it. With line (one-based) and was, replace just that line's exact trimmed text, keeping indentation and line ending. Refuses a stale line.",
-        r#"{"source":"string","line?":"integer","was?":"string"}"#,
+        "Replace the open script's text and check it. With start and end, replace one range as an undo step, using zero-based UTF-8 bytes with end exclusive. was can check the current text in that range. With line (one-based) and was, replace that line's exact trimmed text, keeping indentation and line ending",
+        r#"{"source":"string","start?":"integer","end?":"integer","line?":"integer","was?":"string"}"#,
         STATE,
         r#"{"source":"rules \"Mine\" 1\ntype slayer\nuses slayer\n"}"#,
     ),
@@ -204,7 +205,15 @@ fn call(app: &mut App, method: &str, p: &P) -> Reply {
         m::RULES_GET => Ok(state(r, p.bool("text")?)),
         m::RULES_SET => {
             let source = p.str("source")?;
-            if p.has("line") || p.has("was") {
+            if p.has("start") || p.has("end") {
+                if p.has("line") {
+                    return Err(err(code::INVALID_PARAMS, "Give either start and end or line"));
+                }
+                if let Some(edit) = replace_text(&r.text, p, source)? {
+                    r.form.seal();
+                    r.apply(edit);
+                }
+            } else if p.has("line") || p.has("was") {
                 let n = p.usize("line")?;
                 let expected = p.str("was")?;
                 if n == 0 || expected.is_empty() || source.contains(['\n', '\r']) {

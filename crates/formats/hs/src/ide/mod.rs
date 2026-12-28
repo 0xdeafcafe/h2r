@@ -28,7 +28,7 @@ mod tests;
 
 pub use context::{BuiltinInfo, CONTEXT_FILE, CONTEXT_VERSION, Context, NamedType};
 pub use features::{
-    actions, complete, definition, highlights, hover, name_at, prepare_rename, references, rename,
+    actions, complete, completion_menu, definition, highlights, hover, name_at, prepare_rename, references, rename,
     semantic_tokens, signature_help, symbols, folding_ranges,
 };
 pub use format::format;
@@ -125,6 +125,8 @@ pub struct CompletionItem {
     /// The live definition and metadata carried to an editor.
     #[serde(skip)]
     pub map_name: Option<script_names::Name>,
+    #[serde(skip)]
+    pub secondary: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub text_edit: Option<TextEdit>,
 }

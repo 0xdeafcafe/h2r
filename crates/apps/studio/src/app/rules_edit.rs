@@ -17,9 +17,8 @@
 //!
 //! Every change the editor makes to the text (a completion, a quick fix,
 //! a rename, the formatter, an open) is an [`Edit`]: the whole new text
-//! and where the cursor goes. The text widget owns its buffer while it
-//! has the keyboard, so the window hands the edit to the widget's
-//! callback rather than writing `text` under it.
+//! and where the cursor goes. The source buffer records it as one undo
+//! step and the window brings the selection into view when it draws.
 //!
 //! Its files go through `hostfs`, so the browser's Studio opens and saves a
 //! script by the same code. The outside editors are the native build's.
@@ -72,6 +71,106 @@ impl Edit {
     }
 }
 
+/// Record an editor action even when its source view is closed.
+pub(crate) fn record_code_edit(editor: &mut crate::ui::kit::code::Editor, text: &str, cursor: usize, edit: &Edit) {
+    if editor.buffer.sync(text) || editor.buffer.primary().head != cursor {
+        editor.buffer.jump(cursor);
+    }
+    editor.apply(edit.clone());
+}
+
+/// A language service's completed source as a replacement in the old source.
+pub(crate) fn code_completion(text: &str, range: std::ops::Range<usize>, choice: Choice) -> code_edit::Completion {
+    let range = choice.replacement.unwrap_or(range);
+    let end = choice.edit.text.len() - (text.len() - range.end);
+    code_edit::Completion {
+        label: choice.label,
+        detail: choice.detail,
+        kind: choice.map_name.map(|name| name.kind),
+        secondary: choice.secondary,
+        documentation: choice.doc,
+        edit: (range.clone(), choice.edit.text[range.start..end].to_owned()),
+        cursor: choice.edit.cursor,
+        selection: choice.edit.select.map(|(from, to)| from..to),
+    }
+}
+
+pub(crate) fn code_folds(
+    text: &str,
+    lines: impl Iterator<Item = (u32, u32)>,
+) -> Vec<std::ops::Range<usize>> {
+    let starts = line_starts(text);
+    lines.filter_map(|(first, last)| {
+        let start = *starts.get(first as usize)?;
+        let end = starts.get(last as usize + 1).map_or(text.len(), |at| at - 1);
+        (start < end).then_some(start..end)
+    }).collect()
+}
+
+fn line_starts(text: &str) -> Vec<usize> {
+    std::iter::once(0).chain(text.match_indices('\n').map(|(at, _)| at + 1)).collect()
+}
+
+/// Convert batches of UTF-16 language positions without walking all the
+/// earlier lines for each position.
+pub(crate) struct CodeOffsets<'a> {
+    text: &'a str,
+    starts: Vec<usize>,
+}
+
+impl<'a> CodeOffsets<'a> {
+    pub(crate) fn new(text: &'a str) -> Self {
+        Self { text, starts: line_starts(text) }
+    }
+
+    pub(crate) fn byte(&self, pos: Position) -> usize {
+        let line = pos.line as usize;
+        let Some(&start) = self.starts.get(line) else {
+            return self.text.len();
+        };
+        let end = self.starts.get(line + 1).map_or(self.text.len(), |at| at - 1);
+        start + utf16_byte(&self.text[start..end], pos.character)
+    }
+
+    pub(crate) fn range(&self, range: Range) -> std::ops::Range<usize> {
+        let from = self.byte(range.start);
+        from..self.byte(range.end).max(from)
+    }
+
+    pub(crate) fn position(&self, byte: usize) -> Position {
+        let line = self.starts.partition_point(|&start| start <= byte) - 1;
+        let character = self.text[self.starts[line]..byte].encode_utf16().count() as u32;
+        Position::new(line as u32, character)
+    }
+}
+
+pub(crate) fn code_tokens(text: &str, spans: &[Span]) -> Vec<code_edit::Token> {
+    use code_edit::TokenKind as K;
+
+    let starts = line_starts(text);
+    spans.iter().filter_map(|s| {
+        let at = starts.get(s.line)?;
+        let kind = match s.kind {
+            TokenKind::Keyword => K::Keyword,
+            TokenKind::Event => K::Event,
+            TokenKind::Function => K::Function,
+            TokenKind::Api => K::Api,
+            TokenKind::Variable => K::Variable,
+            TokenKind::Parameter => K::Parameter,
+            TokenKind::Enum => K::Enum,
+            TokenKind::EnumMember => K::EnumMember,
+            TokenKind::Type => K::Type,
+            TokenKind::Number => K::Number,
+            TokenKind::String => K::String,
+            TokenKind::Comment => K::Comment,
+            TokenKind::Operator => K::Operator,
+            TokenKind::Label => K::Label,
+            TokenKind::Capability => K::Capability,
+        };
+        Some(code_edit::Token { range: at + s.start..at + s.end, kind })
+    }).collect()
+}
+
 /// What the list at the caret offers.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum MenuKind {
@@ -86,6 +185,10 @@ pub struct Choice {
     pub label: String,
     pub detail: String,
     pub map_name: Option<script_names::Name>,
+    /// The heading for a match whose kind does not fit the active slot.
+    pub secondary: Option<String>,
+    /// The byte range replaced by the completion, including any suffix.
+    pub replacement: Option<std::ops::Range<usize>>,
     /// The item's documentation, markdown.
     pub doc: String,
     pub edit: Edit,
@@ -248,6 +351,8 @@ pub struct RulesEditor {
     pub want_cursor: Option<usize>,
     /// A change for the widget to take ([`Edit`]).
     pub edit: Option<Edit>,
+    /// Source selection and undo history shared by both script views.
+    pub(crate) code_editor: crate::ui::kit::code::Editor,
     /// The text the analysis is for.
     analysed: Option<String>,
     pub analysis: Analysis,
@@ -291,7 +396,8 @@ pub struct RulesEditor {
     /// that.
     pending: Option<(String, Instant)>,
     /// The shared snapshot of names from the open level.
-    level_names: Option<script_names::Index>,
+    pub(crate) level_names: Option<script_names::Index>,
+    pub(crate) level_names_revision: u64,
     pub(crate) name_jump: Option<script_names::Target>,
     /// The pane of the script's screen to bring in front when it is next
     /// drawn: "problems", "check".
@@ -322,6 +428,7 @@ impl Default for RulesEditor {
             cursor: 0,
             want_cursor: None,
             edit: None,
+            code_editor: Default::default(),
             analysed: None,
             analysis: Analysis::default(),
             reload_on_save: true,
@@ -342,6 +449,7 @@ impl Default for RulesEditor {
             sync_to_file: true,
             pending: None,
             level_names: None,
+            level_names_revision: 0,
             name_jump: None,
             ask_pane: None,
             reveal: false,
@@ -654,23 +762,24 @@ impl RulesEditor {
         if self.watch.as_ref().is_some_and(|w| self.path.as_ref() != Some(&w.path)) {
             self.watch = None;
         }
+        self.text.clone_from(&text);
+        self.cursor = 0;
+        self.code_editor = Default::default();
         self.apply(Edit::to(text, 0));
     }
 
-    /// Takes an edit: the text and cursor change now, and the widget
-    /// takes the same edit when it next draws (it owns its buffer while
-    /// it has the keyboard). Closes the list at the caret.
+    /// Takes an edit as one undo step and asks the widget to reveal it.
     pub fn apply(&mut self, edit: Edit) {
+        record_code_edit(&mut self.code_editor, &self.text, self.cursor, &edit);
         self.text = edit.text.clone();
-        self.cursor = edit.cursor.min(self.text.len());
+        self.cursor = self.code_editor.buffer.primary().head;
         self.edit = Some(edit);
         self.menu = None;
     }
 
-    /// Replaces the whole text (`rules.set`), keeping the cursor where it
-    /// can. The widget takes it only while it has the keyboard: otherwise
-    /// it reads `text` when it next draws, and the keyboard stays where it
-    /// is.
+    /// Replaces the whole text (`rules.set`) while keeping the cursor
+    /// where it can. An unfocused source view leaves the keyboard where
+    /// it is.
     pub fn set_text(&mut self, text: String) {
         let mut cursor = self.cursor.min(text.len());
         while !text.is_char_boundary(cursor) {
@@ -843,6 +952,7 @@ impl RulesEditor {
         };
         if !same {
             self.level_names = names;
+            self.level_names_revision = self.level_names_revision.wrapping_add(1);
             self.analysed = None;
             self.hover = None;
         }
@@ -873,13 +983,7 @@ impl RulesEditor {
 
     /// The signature of the call around a byte, as one line.
     pub fn signature_at(&self, byte: usize) -> Option<String> {
-        let help = ide::signature_help(&self.text, position_at(&self.text, byte))?;
-        let sig = help.signatures.get(help.active_signature as usize)?;
-        let param = sig.parameters.get(help.active_parameter as usize);
-        Some(match param {
-            Some(p) => format!("{}  ·  {}", sig.label, p.label),
-            None => sig.label.clone(),
-        })
+        code_signature(&self.text, byte)
     }
 
     /// Hover text at a byte offset.
@@ -954,18 +1058,8 @@ impl RulesEditor {
         let manual = menu.manual;
         let selected = menu.selected;
         let cursor = self.cursor.min(self.text.len());
-        let in_string = string_start(&self.text, cursor).is_some();
-        let from = completion_start(&self.text, cursor);
-        let word = &self.text[from..cursor];
-        let after_dot = self.text[..from].ends_with('.');
-        if !manual && word.is_empty() && !after_dot && !in_string {
-            self.menu = None;
-            return;
-        }
-        let items = self.completions_at(cursor);
-        let choices = completion_choices(&self.text, cursor, &items);
-        let only_itself = choices.len() == 1 && choices[0].label == word;
-        if choices.is_empty() || (!manual && only_itself) {
+        let choices = code_menu(&self.text, cursor, self.level_names.as_ref(), manual);
+        if choices.is_empty() {
             self.menu = None;
             return;
         }
@@ -1970,10 +2064,19 @@ fn expand_into(s: &str, indent: &str, out: &mut String, stops: &mut Vec<(u32, us
 /// item's text (a snippet expanded, its lines indented as the cursor's).
 pub fn completion_edit(text: &str, cursor: usize, item: &ide::CompletionItem) -> Edit {
     let cursor = cursor.min(text.len());
-    let (from, to) = item.text_edit.as_ref().map_or_else(
-        || (completion_start(text, cursor), cursor),
-        |edit| (byte_at(text, edit.range.start), byte_at(text, edit.range.end)),
-    );
+    let range = completion_range(text, cursor, item);
+    edit_completion(text, cursor, item, range)
+}
+
+fn completion_range(text: &str, cursor: usize, item: &ide::CompletionItem) -> std::ops::Range<usize> {
+    item.text_edit.as_ref().map_or_else(
+        || completion_start(text, cursor)..cursor,
+        |edit| byte_at(text, edit.range.start)..byte_at(text, edit.range.end),
+    )
+}
+
+fn edit_completion(text: &str, cursor: usize, item: &ide::CompletionItem, range: std::ops::Range<usize>) -> Edit {
+    let std::ops::Range { start: from, end: to } = range;
     let line_start = text[..cursor].rfind('\n').map_or(0, |i| i + 1);
     let indent: String = text[line_start..]
         .chars()
@@ -2022,27 +2125,66 @@ pub fn rank<'a>(items: &'a [ide::CompletionItem], word: &str) -> Vec<&'a ide::Co
             }
         })
         .collect();
-    scored.sort_by(|a, b| (a.0, &a.1.sort_text).cmp(&(b.0, &b.1.sort_text)));
+    scored.sort_by(|a, b| {
+        (a.1.secondary.is_some(), a.0, &a.1.sort_text)
+            .cmp(&(b.1.secondary.is_some(), b.0, &b.1.sort_text))
+    });
     scored.into_iter().map(|(_, it)| it).collect()
 }
 
 /// The completions at `cursor` as rows of the list: ranked by the word
-/// before the cursor ([`rank`]), at most [`COMPLETIONS`], each with its
-/// edit.
+/// before the cursor ([`rank`]), at most [`COMPLETIONS`] in each group.
 pub fn completion_choices(text: &str, cursor: usize, items: &[ide::CompletionItem]) -> Vec<Choice> {
     let cursor = cursor.min(text.len());
     let word = &text[completion_start(text, cursor)..cursor];
+    let mut remaining = [COMPLETIONS; 2];
     rank(items, word)
         .into_iter()
-        .take(COMPLETIONS)
-        .map(|it| Choice {
-            label: it.label.clone(),
-            detail: it.detail.clone(),
-            map_name: it.map_name.clone(),
-            doc: it.documentation.value.clone(),
-            edit: completion_edit(text, cursor, it),
+        .filter_map(|it| {
+            let budget = &mut remaining[usize::from(it.secondary.is_some())];
+            *budget = budget.checked_sub(1)?;
+            let range = completion_range(text, cursor, it);
+            Some(Choice {
+                label: it.label.clone(),
+                detail: it.detail.clone(),
+                map_name: it.map_name.clone(),
+                secondary: it.secondary.clone(),
+                replacement: Some(range.clone()),
+                doc: it.documentation.value.clone(),
+                edit: edit_completion(text, cursor, it, range),
+            })
         })
         .collect()
+}
+
+pub(crate) fn code_menu(text: &str, byte: usize, names: Option<&script_names::Index>, manual: bool) -> Vec<Choice> {
+    let byte = byte.min(text.len());
+    let from = completion_start(text, byte);
+    let word = &text[from..byte];
+    if !manual && word.is_empty() && !text[..from].ends_with('.') && string_start(text, byte).is_none() {
+        return Vec::new();
+    }
+    let pos = position_at(text, byte);
+    let items = match names {
+        Some(names) => ide::level_completion_menu(text, pos, names),
+        None => ide::complete(text, pos),
+    };
+    let choices = completion_choices(text, byte, &items);
+    if !manual && choices.len() == 1 && choices[0].label == word {
+        Vec::new()
+    } else {
+        choices
+    }
+}
+
+pub(crate) fn code_signature(text: &str, byte: usize) -> Option<String> {
+    let help = ide::signature_help(text, position_at(text, byte))?;
+    let sig = help.signatures.get(help.active_signature as usize)?;
+    let param = sig.parameters.get(help.active_parameter as usize);
+    Some(match param {
+        Some(p) => format!("{}  ·  {}", sig.label, p.label),
+        None => sig.label.clone(),
+    })
 }
 
 /// The quick fixes as rows of the list.
@@ -2053,6 +2195,8 @@ pub fn fix_choices(text: &str, cursor: usize, actions: &[ide::CodeAction]) -> Ve
             label: a.title.clone(),
             detail: a.diagnostic.message.clone(),
             map_name: None,
+            secondary: None,
+            replacement: None,
             doc: String::new(),
             edit: apply_text_edits(text, cursor, &a.edits),
         })
@@ -2265,14 +2409,18 @@ pub fn byte_at(text: &str, pos: Position) -> usize {
         }
     }
     let end = text[start..].find('\n').map_or(text.len(), |i| start + i);
+    start + utf16_byte(&text[start..end], pos.character)
+}
+
+fn utf16_byte(line: &str, column: u32) -> usize {
     let mut units = 0u32;
-    for (i, c) in text[start..end].char_indices() {
-        if units >= pos.character {
-            return start + i;
+    for (i, c) in line.char_indices() {
+        if units >= column {
+            return i;
         }
         units += c.len_utf16() as u32;
     }
-    end
+    line.len()
 }
 
 /// The LSP position of a byte offset.
@@ -2304,17 +2452,7 @@ pub fn spans(text: &str, tokens: &[Token]) -> Vec<Span> {
         let Some(line) = lines.get(t.line as usize) else {
             continue;
         };
-        let at = |units: u32| -> usize {
-            let mut n = 0u32;
-            for (i, c) in line.char_indices() {
-                if n >= units {
-                    return i;
-                }
-                n += c.len_utf16() as u32;
-            }
-            line.len()
-        };
-        let (start, end) = (at(t.start), at(t.start + t.len));
+        let (start, end) = (utf16_byte(line, t.start), utf16_byte(line, t.start + t.len));
         if start < end {
             out.push(Span {
                 line: t.line as usize,

@@ -132,4 +132,5 @@ pub(crate) fn end_frame(ui: &Ui) {
     focus::end(ui);
     keys::draw(ui);
     menu::end(ui);
+    code::end_frame(ui);
 }
