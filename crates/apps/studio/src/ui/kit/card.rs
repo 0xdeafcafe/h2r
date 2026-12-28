@@ -350,6 +350,13 @@ impl Card<'_> {
     /// A named pictured choice constrained to the caller's cell.
     #[allow(dead_code)] // The page supplies the picture dimensions and cell.
     pub(crate) fn pictured(&self, ui: &Ui, [w, h]: [f32; 2], format: PicturedChoice, shown: Option<Shown>) -> Touch {
+        self.pictured_with_trail(ui, [w, h], format, shown, "")
+    }
+
+    /// A pictured choice with a passive value at the end of the row.
+    pub(crate) fn pictured_with_trail(
+        &self, ui: &Ui, [w, h]: [f32; 2], format: PicturedChoice, shown: Option<Shown>, trail: &str,
+    ) -> Touch {
         let h = h.min(format.height());
         if w <= 0.0 || h <= 0.0 { return Touch::default(); }
         let _off = crate::ui::kit::touch::disabled::off(ui, self.off);
@@ -368,7 +375,7 @@ impl Card<'_> {
             thumb_edge(&dl, a, b, self.selected);
             left = b[0] + space::word();
         }
-        self.lines(ui, &on, left);
+        self.lines_in(ui, &on, left, trail);
         on.ring(ui, &dl, false);
         on
     }
@@ -419,10 +426,22 @@ impl Card<'_> {
 
     /// Its name and its note, one over the other, from `x`.
     fn lines(&self, ui: &Ui, on: &Touch, x: f32) {
+        self.lines_in(ui, on, x, "");
+    }
+
+    fn lines_in(&self, ui: &Ui, on: &Touch, x: f32, trail: &str) {
         let dl = theme::paint();
         let _clip = dl.clip(on.min, on.max);
-        let room = on.max[0] - x - space::WORD;
+        let end = on.max[0] - space::WORD;
+        let mut room = end - x;
         let h = on.max[1] - on.min[1];
+        if !trail.is_empty() {
+            let width = ui.calc_text_size(trail)[0].ceil();
+            if width + space::WORD <= room * 0.5 {
+                text(ui, &dl, end - width, on.min[1], h, width, t::TEXT, trail);
+                room -= width + space::WORD;
+            }
+        }
         let pitch = if self.note.is_empty() || h < NAME_LINE + CAPTION_LINE { NAME_LINE } else { NAME_LINE + CAPTION_LINE };
         let y = mid(on.min[1], h, pitch);
         text(ui, &dl, x, y, NAME_LINE, room, t::TEXT, self.tip.name);
