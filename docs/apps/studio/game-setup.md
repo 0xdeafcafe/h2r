@@ -80,15 +80,16 @@ change membership. Search matches words across names, effects and missions.
 Filter by membership or multiplayer eligibility. **Show all skulls** clears
 both the search and the filter when nothing matches.
 
-Search the saved rows at the left. Each shows its members in miniature.
-**Duplicate set** (Cmd+D) makes a named copy with the same dials in the
+Search the saved rows at the left. Each shows its member count and
+miniatures of members with artwork.
+**Duplicate set…** (Cmd+D) makes a named copy with the same dials in the
 current edit target. Save, Discard or Cancel resolves a changed set first.
 Undo restores the original file until the copy is saved.
 
-**Properties** has the set (its name and where it saves) and the skull
+**Properties** has the set (its name, difficulty and where it saves) and the skull
 picked: its box, what it does, its tier, whether a multiplayer game may
 name it (`live_proto::skulls::MULTIPLAYER`) and the level that stocks it.
-A matching mission in the disc catalogue opens from its picture. The
+A matching mission in the disc catalogue opens from its picture or name. The
 difficulty and tier come from `content::skull_about::ABOUT`.
 **Also in this set** opens another member without changing the set.
 Our skulls have the effect's dials too, each a number that is dragged or

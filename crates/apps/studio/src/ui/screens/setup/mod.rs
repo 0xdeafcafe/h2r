@@ -22,10 +22,10 @@ use crate::app::patch_store::package_label;
 use crate::app::shell::Page;
 use crate::app::{Action, App, Doc};
 use crate::ui::kit::button::{Button, Tone};
+use crate::ui::kit::card::{Card, Shown};
 use crate::ui::kit::feedback::Level;
 use crate::ui::kit::form::Property;
 use crate::ui::kit::icon::Icon;
-use crate::ui::kit::row::Row;
 use crate::ui::kit::tips::Tip;
 use crate::ui::shell::Cx;
 
@@ -177,10 +177,11 @@ impl Question<'_> {
 }
 
 /// A saved one in the list at the left: its name, a count, and where it is.
-fn saved_row(cx: &Cx<'_, '_>, id: &str, name: &str, count: &str, (package, path): (&str, &str), open: bool) -> bool {
+fn saved_row(cx: &Cx<'_, '_>, id: &str, name: &str, count: &str, (package, path): (&str, &str), open: bool, picture: Option<Shown>) -> bool {
     let does = if open { "It is open".to_owned() } else { format!("Opens it: {path} in {}", package_label(package)) };
-    let hit = Row::new(id, name).list().icon(Icon::Flag).note(count).does(&does).selected(open, cx.focused).show(cx.ui);
-    (hit.clicked || hit.opened) && !open
+    let icon = picture.map(|p| p.0);
+    let card = Card { id, tip: Tip::new(name, &does).note(count).picture(icon), note: count, picture: icon, icon: Icon::Flag, selected: open, off: None };
+    missions::choice(cx.ui, &card, picture, [72.0, 40.0]).clicked && !open
 }
 
 /// The list at the left with nothing in it.

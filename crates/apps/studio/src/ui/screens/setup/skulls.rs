@@ -16,14 +16,14 @@ use crate::app::game_setup::{Saved, SetupAction};
 use crate::app::shell::Page;
 use crate::app::{App, Doc};
 use crate::ui::kit::button::{Button, Tool, tick};
-use crate::ui::kit::card::Shot;
+use crate::ui::kit::card::{Card, Shot};
 use crate::ui::kit::field::{Change, Number, TextField};
 use crate::ui::kit::form::Property;
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::row::{Row, group};
 use crate::ui::kit::tips::Tip;
 use crate::ui::kit::tokens::space;
-use crate::ui::kit::touch::{end_at, scroll};
+use crate::ui::kit::touch::{end_at, scroll, still, tight};
 use crate::ui::screens::parts::{button, fact, opens, words_in};
 use crate::ui::shell::{Bars, Cell, Cx, Pane, Place, Screen, Status};
 
@@ -103,10 +103,11 @@ impl Skulls {
         let ui = cx.ui;
         let gold = all.iter().filter(|s| s.on && s.gold).count();
         let silver = all.iter().filter(|s| s.on && !s.gold).count();
-        let tiers = if gold + silver == 0 { String::new() } else { format!("{gold} gold, {silver} silver") };
-        if !opens(ui, "skulls-set", "Skull set", &tiers, &mut self.open[0]) {
+        if !opens(ui, "skulls-set", "Skull set", "", &mut self.open[0]) {
             return;
         }
+        let tiers = format!("{gold} gold, {silver} silver");
+        fact(ui, "skull-set-difficulty", "Difficulty", "The gold and silver skulls in this set", &tiers);
         let set = cx.app.game_setup.skulls.set.clone();
         let tip = Tip::new("Name", "What the game's Skulls page calls it");
         let mut name = set.name.clone();
@@ -133,38 +134,42 @@ impl Skulls {
         if !opens(ui, "skulls-one", skull.name, "", &mut self.open[1]) {
             return;
         }
-        let tip = Tip::new("In the set", "Turns the skull on in a game that plays the set");
+        let tip = Tip::new("In this set", "Turns the skull on in a game that plays the set");
         let mut on = skull.on;
         let mut hit = false;
         property("skull-on", tip).show(ui, |_, _| hit = tick(ui, "skull-on", &tip, &mut on, None));
         if hit {
             edit(cx, SkullsEdit::Switch { index: skull.index, on });
         }
-        words_in(ui, skull.effect);
-        let tier = if skull.gold { "Gold, harder" } else { "Silver, for fun" };
+        let tier = if skull.gold { "Gold · Harder" } else { "Silver · For fun" };
         fact(ui, "skull-tier", "Kind", "Gold skulls make the game harder, silver ones are for fun", tier);
-        let multiplayer = if skull.multiplayer { "Yes" } else { "No" };
+        words_in(ui, skull.effect);
+        let multiplayer = if skull.multiplayer { "Available" } else { "Unavailable" };
         fact(ui, "skull-multiplayer", "Multiplayer", "Whether a game type may turn it on", multiplayer);
         if skull.level.is_empty() { return; }
         group(ui, "Where to find it");
         let difficulty = if skull.legendary { "Legendary" } else { "Any difficulty" };
         let level = self.levels.as_ref().and_then(|(_, list)| list.iter().find(|l| l.game == "halo2" && l.name.eq_ignore_ascii_case(skull.level)));
-        let Some(level) = level else {
-            words_in(ui, &format!("{} · {difficulty}", skull.level));
-            return;
-        };
-        let photo = cx.app.campaign_level_picture(&level.game, &level.map).and_then(|p| {
+        let photo = level.and_then(|level| cx.app.campaign_level_picture(&level.game, &level.map)).and_then(|p| {
             let id = cx.studio.map_list.picture(cx.gpu, "skull-level", &p)?;
             Some((id, [p.width, p.height]))
         });
-        let off = level.state.why().or_else(|| cx.app.test_level_off().map(str::to_owned));
-        let link = Shot {
-            id: "skull-level", tip: Tip::new(skull.level, "Open this mission in the level editor"),
-            note: difficulty, picture: photo, icon: Icon::Level, off: off.as_deref(),
-        };
-        if link.show(ui, ui.content_region_avail()[0]).clicked {
+        let why = level.and_then(|level| level.state.why()).or_else(|| cx.app.test_level_off().map(str::to_owned));
+        let off = why.as_deref().or(level.is_none().then_some("The mission's level is unavailable"));
+        let tip = Tip::new(skull.level, "Open this mission in the level editor");
+        let mut open = false;
+        if photo.is_some() {
+            let shot = Shot { id: "skull-level-picture", tip, note: difficulty, picture: photo, icon: Icon::Level, off };
+            open = shot.alone(ui, [ui.content_region_avail()[0], 144.0]).clicked;
+        }
+        property("skull-mission", Tip::new("Mission", tip.does)).show(ui, |w, _| {
+            let link = Button::new("skull-level", skull.level, tip.does).tone(crate::ui::kit::button::Tone::Link).off(off);
+            open |= link.width(link.natural(ui).min(w)).show(ui);
+        });
+        if open && let Some(level) = level {
             cx.app.show_mission_level(&level.map, cx.actions);
         }
+        fact(ui, "skull-level-difficulty", "Difficulty", "The difficulty needed to find this skull", difficulty);
     }
 
     /// The numbers of the effect of a skull of ours.
@@ -262,15 +267,13 @@ impl Screen for Skulls {
         scroll(ui, "##skulls", room, || {
             let (retail, ours) = all.split_at(RETAIL.min(all.len()));
             let across = (room[0] / 118.0).floor().max(1.0) as usize;
-            let rows = RETAIL.div_ceil(across.min(5)) + ours.len().div_ceil(across.min(6));
-            let h = ((room[1] - 3.0 * size::BAND) / rows as f32).floor().clamp(102.0, 164.0);
             let mut found = false;
-            for (words, skulls, max) in [("Halo 2", retail, 5), ("Extra skulls", ours, 6)] {
+            for (words, skulls, max, height) in [("Halo 2", retail, 5, 164.0), ("Extra skulls", ours, 6, 160.0)] {
                 let shown: Vec<_> = skulls.iter().filter(visible).collect();
                 if shown.is_empty() { continue; }
                 found = true;
-                group(ui, words);
-                asked = grid(cx, &mut self.art, &shown, picked, across.min(max), h).or(asked.take());
+                crate::ui::kit::things::group(ui, words, "", ui.content_region_avail()[0]);
+                asked = grid(cx, &mut self.art, &shown, picked, across.min(max), height).or(asked.take());
             }
             if !found {
                 let (title, hint) = if filter == 1 && find.is_empty() {
@@ -323,15 +326,21 @@ impl Screen for Skulls {
                         if !l.set.name.to_lowercase().contains(&find) { continue; }
                         let on = source.as_ref().is_some_and(|s| s.package == l.package && s.path == l.path);
                         let count = many(l.set.on.len(), "skull");
-                        let at = ui.cursor_screen_pos();
                         let width = ui.content_region_avail()[0];
                         let pics: Vec<TextureId> = cards(&l.set).into_iter().filter(|s| s.on)
                             .filter_map(|s| self.art.get(cx, s.index)).collect();
-                        let strip = (pics.len() as f32 * 17.0).min(width * 0.4);
                         let help = format!("{count} in {}", l.package);
                         let id = format!("skull-set-{n}");
-                        let hit = Row::new(&id, &l.set.name).list().does(&help).selected(on, cx.focused).show_width(ui, (width - strip).max(1.0));
-                        miniatures(ui, [at[0] + width - strip, at[1] + 1.0], strip, &pics);
+                        let number = l.set.on.len().to_string();
+                        let hit = tight(ui, || {
+                            let hit = Row::new(&id, &l.set.name).list().note(&number).does(&help).selected(on, cx.focused).show(ui);
+                            if !pics.is_empty() {
+                                still(ui, &format!("##{id}-members"), [width, size::row()], || {
+                                    miniatures(ui, ui.cursor_screen_pos(), width, &pics);
+                                });
+                            }
+                            hit
+                        });
                         if !on && (hit.clicked || hit.opened) {
                             open = Some(SetupAction::OpenSkulls { package: l.package.clone(), path: l.path.clone() });
                         }
@@ -351,14 +360,22 @@ impl Screen for Skulls {
                     self.effect(cx, skull);
                 }
                 let mut others = all.iter().filter(|s| s.on && s.index != picked).peekable();
-                if others.peek().is_some() {
-                    group(ui, "Also in this set");
-                }
+                if others.peek().is_some() { crate::ui::kit::things::group(ui, "Also in this set", "", room[0]); }
                 for other in others {
                     let id = format!("skull-member-{}", other.key);
                     let art = self.art.get(cx, other.index);
-                    let hit = Row::new(&id, other.name).list().picture(art).does(other.effect).show(ui);
-                    if hit.clicked || hit.opened {
+                    let card = Card {
+                        id: &id, tip: Tip::new(other.name, "Select this skull").note(other.effect).picture(art),
+                        note: other.effect, picture: art, icon: Icon::Skull, selected: false, off: None,
+                    };
+                    let hit = if let Some(texture) = art {
+                        card.drawn(ui, ui.content_region_avail()[0], size::row(), |[x, y], _| {
+                            miniatures(ui, [x - size::row() * 0.5, y - size::row() * 0.5], size::row(), &[texture]);
+                        })
+                    } else {
+                        card.choice(ui, ui.content_region_avail()[0])
+                    };
+                    if hit.clicked {
                         edit(cx, SkullsEdit::Select(other.index));
                     }
                 }
@@ -384,7 +401,7 @@ impl Screen for Skulls {
                     edit(cx, SkullsEdit::New);
                 }
                 bar::next(ui);
-                let copy = Tool::new("skulls-copy", Icon::Duplicate, "Duplicate set", "Copies the set and its effects under a free name");
+                let copy = Tool::new("skulls-copy", Icon::Duplicate, "Duplicate set…", "Copies the set and its effects under a free name");
                 if copy.key(Bound::Panel("Duplicate the skull set")).show(ui) || keys && cmd && ui.is_key_pressed_with_repeat(Key::D, false) {
                     send(cx, SetupAction::DuplicateSkulls);
                 }
@@ -403,7 +420,7 @@ impl Screen for Skulls {
         let on = app.game_setup.skulls.set.on.len();
         let cells = vec![Cell { id: "place", words: format!("{on} of {} selected", content::skull_set::KEYS.len()),
             does: "Show the set and where it saves in Properties", acts: true }];
-        Status { hint: "Pick a skull to see its effect. Double-click or press Space to change the set.".into(), cells }
+        Status { hint: "Use the arrows to pick a skull. Space adds it to the set or takes it out.".into(), cells }
     }
 
     fn pressed(&mut self, id: &str, cx: &mut Cx<'_, '_>) {

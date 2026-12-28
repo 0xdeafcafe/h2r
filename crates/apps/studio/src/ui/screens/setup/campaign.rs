@@ -14,7 +14,7 @@ use crate::app::game_setup::skulls::cards;
 use crate::app::game_setup::{LevelsFrom, Saved, SetupAction};
 use crate::app::shell::Page;
 use crate::app::{App, Doc};
-use crate::ui::kit::{bar, field, row::Row, skull_art::Art, tokens::{size, space}};
+use crate::ui::kit::{bar, card, field, row::Row, skull_art::Art, tokens::{size, space}};
 use crate::app::game_setup::skulls::Listed;
 use crate::app::Action;
 use scenario_edit::BlockKind;
@@ -25,14 +25,14 @@ use crate::ui::kit::form::{Property, RowHit};
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::menu::MenuRow;
 use crate::ui::kit::tips::{Bound, Tip};
-use crate::ui::kit::touch::{Touch, scroll};
-use crate::ui::screens::parts::{button, opens, says};
+use crate::ui::kit::touch::{Touch, scroll, still};
+use crate::ui::screens::parts::{button, fact, opens, says};
 use crate::ui::shell::{Bars, Cell, Cx, Pane, Place, Screen, Status};
 
 const PICK_ONE: &str = "Pick a mission first";
 /// What a setting that is not set is.
 const PLAYERS: &str = "The player's choice";
-const LEVELS_OWN: &str = "The level's own";
+const LEVELS_OWN: &str = "Level default";
 /// The furthest starting location a mission can name here.
 const LAST_START: f32 = 15.0;
 
@@ -163,26 +163,21 @@ impl Campaigns {
         }
     }
 
-    /// The campaign: its name, its folder, and where Save writes it.
+    /// The campaign's folder, and where Save writes it.
     fn campaign(&mut self, cx: &mut Cx<'_, '_>) {
         let ui = cx.ui;
         let e = &cx.app.game_setup.campaign;
-        let (info, wrong, count) = (e.info.clone(), e.refusal(), e.missions.len());
-        if !opens(ui, "campaign-about", "Campaign", &many(count, "mission"), &mut self.open[0]) {
+        let (mut text, wrong) = (e.info.key.clone(), e.refusal());
+        if !opens(ui, "campaign-about", "Campaign folder", "", &mut self.open[0]) {
             return;
         }
-        let fields = [
-            ("name", "campaign-name", Tip::new("Name", "What the game's campaign list calls it"), "My campaign", &info.name),
-            ("key", "campaign-key", Tip::new("Folder", "Its folder in the package, under campaigns"), "my_campaign", &info.key),
-        ];
-        for (field, id, tip, hint, now) in fields {
-            let mut text = now.clone();
-            let mut typed = false;
-            property(id, tip).show(ui, |w, _| typed = TextField::new(id, tip, hint, w).show(ui, &mut text));
-            if typed {
-                self.writing = true;
-                edit(cx, CampaignEdit::Info(json!({ field: text })));
-            }
+        let id = "campaign-key";
+        let tip = Tip::new("Folder", "Its folder in the package, under campaigns");
+        let mut typed = false;
+        property(id, tip).show(ui, |w, _| typed = TextField::new(id, tip, "my_campaign", w).show(ui, &mut text));
+        if typed {
+            self.writing = true;
+            edit(cx, CampaignEdit::Info(json!({ "key": text })));
         }
         saves(cx, "campaign-save", Saved::Campaign, self.place.get(), wrong.as_deref());
     }
@@ -199,21 +194,6 @@ impl Campaigns {
         if let Some(why) = &why {
             says(ui, Level::Warning, &format!("{why}."));
         }
-        play_button(cx, n, &m.map, why.as_deref());
-        let from = match state {
-            LevelState::NeedsImport => Some(Source::Games),
-            LevelState::Missing => Some(Source::Disc),
-            // Importing ends on its own, and there is nothing to do for a
-            // source that can't be opened.
-            LevelState::Ready | LevelState::Importing | LevelState::Unsupported(_) => None,
-        };
-        if let Some(from) = from {
-            let (_, words, _, does, icon) = from.says();
-            if button(ui, Button::new("mission-source", words, does).icon(icon).off(from.off(cx.studio.dialogs))) {
-                from.go(cx);
-            }
-        }
-
         let tip = Tip::new("Difficulty", "What it is played on, whatever the player picked");
         let options = [PLAYERS, "Easy", "Normal", "Heroic", "Legendary"];
         let on = m.difficulty.as_deref().and_then(|d| DIFFICULTIES.iter().position(|x| *x == d)).map_or(0, |n| n + 1);
@@ -236,26 +216,41 @@ impl Campaigns {
             set(cx, n, "coop", if to == 0 { Value::Null } else { json!(to) });
         }
 
+        fact(ui, "mission-level", "Level", "The map the mission is played in", &m.name);
+        play_button(cx, n, &m.map, why.as_deref());
+        let from = match state {
+            LevelState::NeedsImport => Some(Source::Games),
+            LevelState::Missing => Some(Source::Disc),
+            LevelState::Ready | LevelState::Importing | LevelState::Unsupported(_) => None,
+        };
+        if let Some(from) = from {
+            let (_, words, _, does, icon) = from.says();
+            if button(ui, Button::new("mission-source", words, does).icon(icon).off(from.off(cx.studio.dialogs))) {
+                from.go(cx);
+            }
+        }
+
         let sets = self.sets.get().map(Vec::as_slice).unwrap_or_default();
+        crate::ui::kit::row::group(ui, "Skulls");
         if let Some(skulls) = skulls(cx, &mut self.art, sets, &mut self.skull_find, &m.skulls) {
             set(cx, n, "skulls", if skulls.is_empty() { Value::Null } else { json!(skulls) });
         }
     }
 
     /// Where the mission starts and ends.
-    fn ends(&mut self, cx: &mut Cx<'_, '_>, n: usize, m: &LevelInfo) {
+    fn ends(cx: &mut Cx<'_, '_>, n: usize, m: &LevelInfo, open: &mut bool, writing: &mut bool) {
         let ui = cx.ui;
-        if !opens(ui, "campaign-ends", "Start and end", "", &mut self.open[2]) {
+        if !opens(ui, "campaign-ends", "Start and end", "", open) {
             return;
         }
-        let tip = Tip::new("Starts at", "The starting location the first player begins at, by its number in the level").note("0 to 15");
+        let tip = Tip::new("Start location", "The starting location the first player begins at, by its number in the level").note("0 to 15");
         let mut start = m.start.unwrap_or(0) as f32;
         let mut moved = false;
         let reset = setting(ui, "mission-start", tip, m.start.is_some(), LEVELS_OWN, |w, _| {
             moved = Number::new("mission-start", tip, w).step(1.0, 0).ends([0.0, LAST_START]).show(ui, &mut start);
         });
         if reset || moved {
-            self.writing |= moved;
+            *writing |= moved;
             set(cx, n, "start", if reset { Value::Null } else { json!(start.round() as u32) });
         }
         let tip = Tip::new("Ends in", "The trigger volume that ends the mission when a player walks into it, by its name in the level");
@@ -265,7 +260,7 @@ impl Campaigns {
             typed = TextField::new("mission-end", tip, LEVELS_OWN, w).show(ui, &mut end);
         });
         if reset || typed {
-            self.writing |= typed;
+            *writing |= typed;
             set(cx, n, "end", if reset || end.is_empty() { Value::Null } else { json!(end) });
         }
         if let Some(index) = m.start {
@@ -275,7 +270,7 @@ impl Campaigns {
                 else if crate::app::game_setup::siege::position(&cx.app.session, kind, index).is_none() {
                     Some("The level has no location at this number")
                 } else { None };
-            if button(ui, Button::new("mission-locate", "Show start in level", "Selects the starting location and centres the level view on it").off(off)) {
+            if button(ui, Button::new("mission-locate", "Show start in level", "Selects the starting location and centres the level view on it").tone(Tone::Link).off(off)) {
                 cx.actions.extend([Action::Go(crate::app::shell::Dest::Key("world".into())), Action::Select(Some((kind, index as usize))), Action::FocusSelected]);
             }
         }
@@ -285,7 +280,7 @@ impl Campaigns {
         let source = cx.app.game_setup.campaign.source.clone();
         let mut open = None;
         let room = cx.room;
-        let height = (room[1] * 0.34).min(212.0);
+        let height = (room[1] * 0.45).min(312.0);
         field::search(cx.ui, "find-campaign", Tip::new("Find a campaign", "Searches saved campaign names"), "Find a campaign", &mut self.saved_find, room[0]);
         let find = self.saved_find.trim().to_lowercase();
         scroll(cx.ui, "##campaigns-saved", [room[0], (height - size::SEARCH - space::EDGE).max(1.0)], || {
@@ -299,7 +294,8 @@ impl Campaigns {
                 }
                 let on = source.as_ref().is_some_and(|(p, r)| p == package && r == path);
                 let count = many(m.levels.len(), "mission");
-                if saved_row(cx, &format!("campaign-{n}"), &m.campaign.name, &count, (package.as_str(), path.as_str()), on) {
+                let picture = m.levels.first().and_then(|mission| missions::picture(cx, missions::game_of(mission), &mission.map));
+                if saved_row(cx, &format!("campaign-{n}"), &m.campaign.name, &count, (package.as_str(), path.as_str()), on, picture) {
                     open = Some(SetupAction::OpenCampaign { package: package.clone(), path: path.clone() });
                 }
             }
@@ -314,22 +310,45 @@ impl Campaigns {
     }
 }
 
+/// Keep the selected mission's picture beside its settings when they both fit.
+fn mission_details(cx: &mut Cx<'_, '_>, n: usize, mission: &LevelInfo, open: &mut bool, writing: &mut bool) {
+    let ui = cx.ui;
+    let room = ui.content_region_avail()[0];
+    let [picture_w, picture_h] = [320.0, 208.0];
+    let picture = missions::picture(cx, missions::game_of(mission), &mission.map);
+    ui.group(|| {
+        if let Some((texture, pixels)) = picture {
+            let width = picture_w.min(room).max(1.0);
+            let height = picture_h * width / picture_w;
+            still(ui, "##mission-preview", [width, height], || {
+                card::picture::in_well(ui, height, pixels.map(|n| n as f32), texture);
+            });
+            if room - width >= 2.0 * size::LABEL_W + space::WORD {
+                ui.same_line_with_spacing(0.0, space::WORD);
+            }
+        }
+        ui.group(|| Campaigns::ends(cx, n, mission, open, writing));
+    });
+}
+
 /// What the button that opens a mission's level, or starts it once it is
 /// open, says and does.
 fn play_words(app: &App, map: &str) -> (&'static str, String) {
     if app.campaign_mission_open(map) {
         ("Start the mission", format!("Plays this mission on the chosen device. {MISSION_SETTINGS_SENT}"))
     } else if app.campaign_start_off().is_some() {
-        ("Open its level", "Opens the level it is played in".to_owned())
+        ("Show in editor", "Opens the level it is played in".to_owned())
     } else {
-        ("Open its level", "Opens the level it is played in. Then this starts the mission".to_owned())
+        ("Show in editor", "Opens the level it is played in. Then this starts the mission".to_owned())
     }
 }
 
 fn play_button(cx: &mut Cx<'_, '_>, n: usize, map: &str, why: Option<&str>) {
     let (words, does) = play_words(cx.app, map);
     let why = why.or(if cx.app.campaign_mission_open(map) { cx.app.campaign_start_off() } else { None });
-    if button(cx.ui, Button::new("mission-play", words, &does).icon(Icon::Play).tone(Tone::Primary).off(why)) {
+    let act = Button::new("mission-play", words, &does).off(why);
+    let act = if cx.app.campaign_mission_open(map) { act.icon(Icon::Play).tone(Tone::Primary) } else { act.tone(Tone::Link) };
+    if button(cx.ui, act) {
         send(cx, SetupAction::PlayMission(n));
     }
 }
@@ -397,43 +416,29 @@ impl Screen for Campaigns {
             if self.add { cx.show_pane("saved"); }
             return;
         }
-        let picked = e.selected.and_then(|n| Some((n, e.missions.get(n)?.clone())));
-        let [width, height] = cx.room;
-        let list = if picked.is_some() {
-            (2.0 * space::EDGE + e.missions.len() as f32 * (size::ROW + 2.0)).min(height * 0.48)
-        } else { height };
-        let Self { missions, levels, .. } = self;
+        let Self { missions, levels, open, writing, .. } = self;
         let levels = levels.as_ref().map(|(_, l)| l.as_slice()).unwrap_or_default();
-        scroll(cx.ui, "##campaign-missions", [width, list], || missions.draw(cx, levels));
-        if let Some((n, m)) = picked {
-            let game = missions::game_of(&m);
-            let remaining = (height - list - space::EDGE).max(1.0);
-            scroll(cx.ui, "##campaign-picked", [width, remaining], || {
-                if remaining > 174.0 && let Some(pic) = cx.app.campaign_level_picture(game, &m.map)
-                    && let Some(tex) = cx.studio.map_list.picture(cx.gpu, &format!("mission:{game}:{}", m.map), &pic)
-                {
-                    crate::ui::kit::card::picture::in_well(cx.ui, remaining - 138.0, [pic.width as f32, pic.height as f32], tex);
-                }
-                self.ends(cx, n, &m);
+        scroll(cx.ui, "##campaign-missions", cx.room, || {
+            missions.draw(cx, levels, |cx, n, mission| {
+                mission_details(cx, n, mission, &mut open[2], writing);
             });
-        }
+        });
     }
 
     fn panes(&self, _app: &App) -> Vec<Pane> {
-        vec![Pane::new("saved", "Campaigns", Icon::List, Place::Left), Pane::new("about", "Properties", Icon::Settings, Place::Right)]
+        vec![Pane::new("saved", "Campaigns", Icon::List, Place::Left), Pane::new("about", "Mission", Icon::Settings, Place::Right)]
     }
 
     fn pane(&mut self, id: &str, cx: &mut Cx<'_, '_>) {
         match id {
             "saved" => self.saved_list(cx),
             "about" => scroll(cx.ui, "##campaign-properties", cx.room, || {
-                self.campaign(cx);
                 let e = &cx.app.game_setup.campaign;
                 let picked = e.selected.and_then(|n| Some((n, e.missions.get(n)?.clone())));
                 if let Some((n, m)) = picked {
                     self.mission(cx, n, &m);
-
                 }
+                self.campaign(cx);
             }),
             _ => {}
         }
@@ -469,10 +474,21 @@ impl Screen for Campaigns {
         bar::next(ui);
         let back =
             removed.as_ref().map_or_else(|| "Puts the mission taken out last back".to_owned(), |(name, at)| format!("Puts {name} back as mission {at}, as it was"));
-        let undo = Tool::new("campaign-undo-remove", Icon::Undo, "Put it back", &back);
+        let undo = Tool::new("campaign-undo-remove", Icon::Undo, "Put back", &back);
         if undo.off(removed.is_none().then_some("No mission was taken out")).show(ui) {
             edit(cx, CampaignEdit::UndoRemove);
         }
+        bar::gap(ui);
+        bar::word(ui, "Campaign");
+        let tip = Tip::new("Campaign", "What the game's campaign list calls it");
+        let mut name = cx.app.game_setup.campaign.info.name.clone();
+        let width = ui.content_region_avail()[0].clamp(1.0, 156.0);
+        if bar::centred(ui, size::field(), || TextField::new("campaign-name", tip, "My campaign", width).show(ui, &mut name)) {
+            self.writing = true;
+            edit(cx, CampaignEdit::Info(json!({ "name": name })));
+        }
+        bar::next(ui);
+        bar::word(ui, &many(count, "mission"));
     }
 
     fn status(&self, app: &App) -> Status {
@@ -480,9 +496,12 @@ impl Screen for Campaigns {
         let hint = match (e.missions.is_empty(), e.selected) {
             (true, _) => "Add a mission, or press N",
             (_, None) => "Pick a mission to change what it is played on, or press N to add one",
-            (_, Some(_)) => "Drag a mission to another place in the order. Delete takes it out",
+            (_, Some(_)) => "Drag a mission to change its place. Option + Up or Down to move",
         };
         let mut cells = vec![Cell { id: "missions", words: many(e.missions.len(), "mission"), does: "The missions of the campaign", acts: false }];
+        if let Some(n) = e.selected {
+            cells.push(Cell { id: "mission", words: format!("Mission {} selected", n + 1), does: "The selected mission's position", acts: false });
+        }
         if let Some(place) = self.place.get() {
             cells.push(Cell { id: "place", words: place.words(), does: "Where Save writes the campaign", acts: true });
         }
