@@ -1,5 +1,6 @@
 //! Socket actions operate on the same draft and undo stacks as the screen.
 use super::{MethodDef, P, Provider, Reply, def, err, hud};
+use crate::app::menus::{MenusAction, OWN, Size};
 use crate::{
     App,
     app::pieces::{id_of, key_of},
@@ -11,7 +12,7 @@ use std::path::Path;
 use studio_proto::code;
 
 pub struct Design;
-const RESULT: &str = r#"{"view":"string","game":"string","panel":"string","panels":"[string]","piece":"string|null","pieces":"[object]","weapon":"string|null","fit":"object","state":"object","undo":"boolean","redo":"boolean"}"#;
+const RESULT: &str = r#"{"size":"string","width":"integer","position":"string","view":"string","game":"string","panel":"string","panels":"[string]","piece":"string|null","pieces":"[object]","weapon":"string|null","fit":"object","state":"object","undo":"boolean","redo":"boolean"}"#;
 impl Provider for Design {
     fn methods(&self) -> Vec<MethodDef> {
         vec![
@@ -39,7 +40,7 @@ impl Provider for Design {
             def(
                 "hud.design",
                 "Open Design, Weapons or Compare. Pick a piece, hold a weapon or render a local PNG.",
-                r#"{"game?":"halo1|halo2|halo3","view?":"design|weapons|compare","weapon?":"string","piece?":"string","panel?":"string","state?":"object","out?":"string"}"#,
+                r#"{"game?":"halo1|halo2|halo3","view?":"design|weapons|compare","weapon?":"string","piece?":"string","panel?":"string","state?":"object","size?":"string","width?":"integer","position?":"edges|centred","out?":"string"}"#,
                 RESULT,
                 r#"{"game":"halo1","view":"design"}"#,
             ),
@@ -157,6 +158,42 @@ fn fit(base: weapons::Fit, patch: Option<&Value>) -> Result<weapons::Fit, RpcErr
     }
     Ok(f)
 }
+fn window(p: &P) -> Result<(Option<MenusAction>, Option<bool>), RpcError> {
+    let size = p
+        .opt_str("size")?
+        .map(|s| {
+            Size::from_key(s).ok_or_else(|| {
+                err(
+                    code::INVALID_PARAMS,
+                    "Choose 480p, 720p, 1080p, 21:9, phone, browser, headset or own",
+                )
+            })
+        })
+        .transpose()?;
+    let change = match p.opt_u64("width")? {
+        Some(w)
+            if (OWN[0] as u64..=OWN[1] as u64).contains(&w)
+                && size.is_none_or(|s| s == Size::Own) =>
+        {
+            Some(MenusAction::Own(w as u32))
+        }
+        Some(_) => {
+            return Err(err(
+                code::INVALID_PARAMS,
+                "Use a width of 640 to 1600 with size own",
+            ));
+        }
+        None => size.map(MenusAction::Size),
+    };
+    let centred = match p.opt_str("position")? {
+        Some("centred") => Some(true),
+        Some("edges") => Some(false),
+        Some(_) => return Err(err(code::INVALID_PARAMS, "Choose edges or centred")),
+        None => None,
+    };
+    Ok((change, centred))
+}
+
 fn call(app: &mut App, method: &str, p: &P) -> Reply {
     if matches!(method, "sandbox.mixer" | "sandbox.try") {
         let id = p
@@ -209,8 +246,15 @@ fn call(app: &mut App, method: &str, p: &P) -> Reply {
                 ));
             }
         };
+        let (size, centred) = window(p)?;
         desk::open(app, view, i, p.opt_str("weapon")?).map_err(refused)?;
         hud::state(app, p)?;
+        if let Some(change) = size {
+            app.run_menus(change);
+        }
+        if let Some(value) = centred {
+            app.shapes.centred = value;
+        }
         if let Some(name) = p.opt_str("panel")? {
             desk::panel(app, name).map_err(refused)?;
         }
@@ -294,6 +338,7 @@ fn call(app: &mut App, method: &str, p: &P) -> Reply {
         .map(|e| &e.name)
         .collect::<Vec<_>>();
     Ok(json!({
+        "size":app.menus.size.key(),"width":app.menus.window().size[0],"position":if app.shapes.centred {"centred"} else {"edges"},
         "view":match d.mode {Mode::Compare=>"compare",Mode::Weapons=>"weapons",_=>"design"},
         "game":GAMES[i],"panel":h.name,"panels":panels,"piece":d.pick.map(id_of),
         "pieces":h.widgets.iter().map(|w|json!({"id":id_of(w.key),"name":w.name,"offset":w.offset(app.hud.state.mode),"dirty":w.is_dirty()})).collect::<Vec<_>>(),
@@ -305,6 +350,28 @@ fn call(app: &mut App, method: &str, p: &P) -> Reply {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn preview_width_and_placement_use_the_menus_settings() {
+        let mut app = App::new();
+        for (request, width, centred) in [
+            (json!({"size":"21:9","position":"edges"}), 1120, false),
+            (json!({"width":1200,"position":"centred"}), 1200, true),
+        ] {
+            let (action, pin) = window(&P(&request)).unwrap();
+            app.run_menus(action.unwrap());
+            assert_eq!(app.menus.window().size, [width, 480]);
+            assert_eq!(pin, Some(centred));
+        }
+        for request in [
+            json!({"width":0}),
+            json!({"width":640,"size":"21:9"}),
+            json!({"size":"wide"}),
+            json!({"position":"centre"}),
+        ] {
+            assert!(window(&P(&request)).is_err());
+        }
+    }
+
     #[test]
     fn fitting_patch_preserves_the_other_controls_and_rejects_bad_values() {
         let base = weapons::Fit {

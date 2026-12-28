@@ -5,7 +5,7 @@ use std::sync::Arc;
 use dear_imgui_rs::{Key, Ui};
 use hud_edit::layout::{SPECIAL_SHIELD, bitmap, text};
 use hud_edit::place::{Frame, Rect, widget_point};
-use hud_edit::render::Canvas;
+use super::canvas::{Shape, put_background};
 use hud_edit::{Hud, HudSession, HudState, Mode, Widget, WidgetKey, WidgetKind};
 use map::{FourCC, TagId, TagQuery};
 
@@ -41,6 +41,7 @@ struct Pick {
 }
 
 struct Preview {
+    shape: Shape,
     fit:super::weapons::Fit,
     source: scenario_edit::MapSource,
     huds: Vec<Hud>,
@@ -60,11 +61,12 @@ fn preview_huds(session: &HudSession) -> impl Iterator<Item = &Hud> {
 
 impl Preview {
     fn read(app:&App,game:usize,session: &mut HudSession, state: &HudState, background: Option<&Arc<Picture>>, old: &mut Option<Self>) {
+        let shape = Shape::of(app,state.mode);
         let fit=super::weapons::fit_for(app,game);
         // Include the edits to both the unit and the carried weapon. Selection
         // does not change the texture and is drawn as a separate kit overlay.
         if old.as_ref().is_some_and(|p| {
-            p.fit == fit && p.state == *state
+            p.shape == shape && p.fit == fit && p.state == *state
                 && p.say == session.say()
                 && p.source == session.source
                 && p.huds.iter().eq(preview_huds(session))
@@ -76,7 +78,7 @@ impl Preview {
         }) {
             return;
         }
-        let Some(picture) = session.draw(state) else {
+        let Some(picture) = shape.draw(session,state,false) else {
             *old = None;
             return;
         };
@@ -87,7 +89,7 @@ impl Preview {
         let mut canvas = picture.canvas;
         if let Some((slot,_))=&fitted {slot.clear(&mut canvas);}
         if let Some(background) = background {
-            place_background(&mut canvas, background, state.mode);
+            put_background(&mut canvas, background);
         }
         if let Some((slot,pixels))=&fitted {slot.paint(&mut canvas,pixels);}
         let pieces = picture
@@ -97,6 +99,7 @@ impl Preview {
             .filter_map(|p| Some((p.key, p.rect?, p.drawn)))
             .collect();
         *old = Some(Self {
+            shape,
             fit,
             source: session.source.clone(),
             huds: preview_huds(session).cloned().collect(),
@@ -439,15 +442,6 @@ fn fit_health(health: &Widget, src: &Hud, dst: &Hud) -> Result<(u16, [(i16, i16)
     Ok((to.anchor(), offsets))
 }
 
-fn dimensions(mode: Mode) -> [u32; 2] {
-    let [w, h] = [hud_edit::render::W, hud_edit::render::H];
-    match mode {
-        Mode::Full => [w, h],
-        Mode::Half => [w, h / 2],
-        Mode::Quarter => [w / 2, h / 2],
-    }
-}
-
 fn shared_background(app: &App) -> Option<Arc<Picture>> {
     [1, 0, 2].into_iter().find_map(|i| {
         let session = app.sandbox_design.sessions[i].as_ref()?;
@@ -460,33 +454,13 @@ fn shared_background(app: &App) -> Option<Arc<Picture>> {
     })
 }
 
-fn place_background(canvas: &mut Canvas, background: &Picture, mode: Mode) {
-    let [bw, bh] = [background.width, background.height];
-    if bw == 0 || bh == 0 || background.rgba.len() != bw as usize * bh as usize * 4 {
-        return;
-    }
-    let [w, h] = dimensions(mode);
-    let (a, b) = crate::ui::kit::card::cover_uv([bw, bh], [w as f32, h as f32], [0.5; 2]);
-    for y in 0..h {
-        for x in 0..w {
-            let dest = ((y * canvas.width + x) * 4) as usize;
-            if canvas.rgba[dest..dest + 4] == Canvas::behind(x, y) {
-                let sx = ((a[0] + (b[0] - a[0]) * x as f32 / w as f32) * bw as f32) as u32;
-                let sy = ((a[1] + (b[1] - a[1]) * y as f32 / h as f32) * bh as f32) as u32;
-                let at = ((sy.min(bh - 1) * bw + sx.min(bw - 1)) * 4) as usize;
-                canvas.rgba[dest..dest + 3].copy_from_slice(&background.rgba[at..at + 3]);
-            }
-        }
-    }
-}
-
 pub(crate) fn document(cx: &mut Cx<'_, '_>) {
     let ui = cx.ui;
     let [x, y] = ui.cursor_screen_pos();
     let gap = space::icon();
     let width = ((cx.room[0] - 2.0 * gap) / 3.0).floor().max(1.0);
     let state = &cx.app.hud.state;
-    let frame = dimensions(state.mode).map(|p| p as f32);
+    let frame = Shape::of(cx.app,state.mode).size();
     let aspect = frame[0] / frame[1];
     let height = (cx.room[1] - size::row()).min(width / aspect).max(1.0);
     let background = shared_background(cx.app);
@@ -544,13 +518,7 @@ pub(crate) fn document(cx: &mut Cx<'_, '_>) {
             ui,
             [image_w, height],
             marked.as_ref().map_or(&[], |lines| &lines[..]),
-            [
-                [0.0; 2],
-                [
-                    frame[0] / hud_edit::render::W as f32,
-                    frame[1] / hud_edit::render::H as f32,
-                ],
-            ],
+            [[0.0; 2], [1.0; 2]],
         );
         let touch = stage.touch;
         let under = preview.and_then(|p| {

@@ -42,7 +42,41 @@ struct Document {
     last_frame: Option<usize>,
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) struct Shape {
+    cell: hud_edit::shapes::Cell,
+    pinned: bool,
+}
+
+impl Shape {
+    pub(super) fn of(app: &App, mode: Mode) -> Self {
+        Self::new(app.menus.window(), mode, app.shapes.centred)
+    }
+
+    fn new(window: hud_edit::shapes::Window, mode: Mode, centred: bool) -> Self {
+        let (cells, _) = hud_edit::shapes::cells(&[window], &[mode]);
+        Self {
+            cell: cells[0],
+            pinned: !centred,
+        }
+    }
+
+    pub(super) fn size(self) -> [f32; 2] {
+        self.cell.size.map(|v| v as f32)
+    }
+
+    pub(super) fn draw(
+        self,
+        session: &mut HudSession,
+        state: &HudState,
+        before: bool,
+    ) -> Option<HudPicture> {
+        session.draw_window(state, self.cell.of, self.pinned, before)
+    }
+}
+
 struct Drawing {
+    shape: Shape,
     source: MapSource,
     huds: Vec<Hud>,
     state: HudState,
@@ -101,9 +135,17 @@ impl Document {
         self.view = View::default();
     }
 
-    fn read(&mut self, session: &mut HudSession, state: &HudState, before: bool, weapons: bool) {
+    fn read(
+        &mut self,
+        session: &mut HudSession,
+        state: &HudState,
+        shape: Shape,
+        before: bool,
+        weapons: bool,
+    ) {
         if let Some(old) = &self.drawing {
-            let same_layout = old.source == session.source
+            let same_layout = old.shape == shape
+                && old.source == session.source
                 && old.huds.first().map(|h| h.id) == session.current
                 && old.state.mode == state.mode
                 && old.before == before
@@ -122,7 +164,7 @@ impl Document {
             }
         }
         self.presented = None;
-        self.drawing = Drawing::read(session, state, before, weapons);
+        self.drawing = Drawing::read(session, state, shape, before, weapons);
     }
 
     fn texture(
@@ -145,7 +187,7 @@ impl Document {
                 slot.clear(&mut canvas);
             }
             if let Some(bg) = &background {
-                put_background(&mut canvas, bg, shot.state.mode);
+                put_background(&mut canvas, bg);
             }
             if let Some((slot, rgba)) = shot.slot.as_ref().zip(icon.as_deref()) {
                 slot.paint(&mut canvas, rgba);
@@ -153,7 +195,11 @@ impl Document {
             self.presented = Some(Presented {
                 background,
                 icon,
-                picture: Arc::new(crop(canvas, shot.state.mode)),
+                picture: Arc::new(Picture {
+                    width: canvas.width,
+                    height: canvas.height,
+                    rgba: canvas.rgba,
+                }),
             });
         }
         cx.studio
@@ -166,14 +212,11 @@ impl Drawing {
     fn read(
         session: &mut HudSession,
         state: &HudState,
+        shape: Shape,
         before: bool,
         weapons: bool,
     ) -> Option<Self> {
-        let shot = if before {
-            session.draw_before(state)?
-        } else {
-            session.draw(state)?
-        };
+        let shot = shape.draw(session, state, before)?;
         let parts = shot
             .placed
             .iter()
@@ -193,6 +236,7 @@ impl Drawing {
             .then(|| WeaponSlot::read(session, &shot, state.mode))
             .flatten();
         Some(Self {
+            shape,
             source: session.source.clone(),
             huds: huds(session).cloned().collect(),
             state: state.clone(),
@@ -225,39 +269,12 @@ fn same_picture(a: &Option<Arc<Picture>>, b: &Option<Arc<Picture>>) -> bool {
     }
 }
 
-fn picture_size(mode: Mode) -> [f32; 2] {
-    match mode {
-        Mode::Full => SCREEN,
-        Mode::Half => [SCREEN[0], SCREEN[1] / 2.0],
-        Mode::Quarter => SCREEN.map(|v| v / 2.0),
-    }
-}
-
-fn crop(canvas: Canvas, mode: Mode) -> Picture {
-    let [width, height] = picture_size(mode).map(|v| v as u32);
-    let rgba = if canvas.width == width && canvas.height == height {
-        canvas.rgba
-    } else {
-        canvas
-            .rgba
-            .chunks_exact(canvas.width as usize * 4)
-            .take(height as usize)
-            .flat_map(|row| row[..width as usize * 4].iter().copied())
-            .collect()
-    };
-    Picture {
-        width,
-        height,
-        rgba,
-    }
-}
-
-fn put_background(canvas: &mut Canvas, background: &Picture, mode: Mode) {
+pub(super) fn put_background(canvas: &mut Canvas, background: &Picture) {
     let [bw, bh] = [background.width, background.height];
     if bw == 0 || bh == 0 || background.rgba.len() != bw as usize * bh as usize * 4 {
         return;
     }
-    let [width, height] = picture_size(mode);
+    let [width, height] = [canvas.width as f32, canvas.height as f32];
     let scale = (width / bw as f32).max(height / bh as f32);
     let origin = [
         (bw as f32 - width / scale) * 0.5,
@@ -520,13 +537,13 @@ fn draw_flat(
     let safe = Frame {
         name: "Safe area",
         below: None,
-        at: edges(shot.shot.frame.rect()),
+        at: edges(shot.shape.cell.frame(shot.shape.pinned)),
     };
     Flat {
         id: "sandbox-hud-design",
         picture: texture,
         words: "The HUD picture could not be drawn",
-        size: picture_size(shot.state.mode),
+        size: shot.shape.size(),
         parts: &parts,
         picked: pick.and_then(|key| shot.parts.iter().position(|p| p.key == key)),
         frames: &[safe],
@@ -594,12 +611,11 @@ fn passive(
     ui: &Ui,
     [w, h]: [f32; 2],
     texture: Option<TextureId>,
-    mode: Mode,
+    [pw, ph]: [f32; 2],
     why: &str,
 ) -> ([f32; 2], f32) {
     let corner = ui.cursor_screen_pos();
     let end = [corner[0] + w, corner[1] + h];
-    let [pw, ph] = picture_size(mode);
     let scale = ((w - 2.0 * space::EDGE).max(1.0) / pw).min((h - 2.0 * space::EDGE).max(1.0) / ph);
     let at = [
         (corner[0] + (w - pw * scale) * 0.5).round(),
@@ -629,7 +645,9 @@ pub(super) fn render(
     path: &std::path::Path,
 ) -> Result<(), String> {
     let state = &app.hud.state;
-    let mut shot = session.draw(state).ok_or("No HUD to draw")?;
+    let mut shot = Shape::of(app, state.mode)
+        .draw(session, state, false)
+        .ok_or("No HUD to draw")?;
     if app.sandbox_design.weapons.selected.is_some()
         && let Some(slot) = WeaponSlot::read(session, &shot, state.mode)
     {
@@ -654,10 +672,11 @@ pub(crate) fn document(cx: &mut Cx<'_, '_>, weapons: bool) {
         if weapons {
             cx.app.sandbox_design.weapons.panel = None;
         }
-        passive(ui, room, None, Mode::Full, NO_HUD);
+        passive(ui, room, None, SCREEN, NO_HUD);
         return;
     }
     let state = cx.app.hud.state.clone();
+    let shape = Shape::of(cx.app, state.mode);
     let before = !weapons
         && cx.focused
         && !ui.io().want_text_input()
@@ -684,12 +703,13 @@ pub(crate) fn document(cx: &mut Cx<'_, '_>, weapons: bool) {
             doc.read(
                 session,
                 &state,
+                shape,
                 before,
                 weapons || cx.app.sandbox_design.weapons.selected.is_some(),
             );
         }
         if weapons {
-            weapon_picture(cx, doc, &id, background, room, state.mode);
+            weapon_picture(cx, doc, &id, background, room, shape);
         } else {
             if cx.focused {
                 keys::here(|| {
@@ -740,9 +760,9 @@ fn weapon_picture(
     id: &str,
     background: Option<Arc<Picture>>,
     room: [f32; 2],
-    mode: Mode,
+    shape: Shape,
 ) {
-    let [w, h] = picture_size(mode);
+    let [w, h] = shape.size();
     let slot = doc
         .drawing
         .as_ref()
@@ -763,7 +783,7 @@ fn weapon_picture(
     let texture = doc.texture(cx, id, background, icon);
     let ui = cx.ui;
     let corner = ui.cursor_screen_pos();
-    let (origin, scale) = passive(ui, room, texture, mode, NO_HUD);
+    let (origin, scale) = passive(ui, room, texture, shape.size(), NO_HUD);
     if let (Some(_), Some([x, y, right, bottom])) = (texture, at) {
         super::weapons::overlay(
             cx,
@@ -795,6 +815,7 @@ fn weapon_picture(
 /// The mixer's read-only HUD picture. Drawing uses the session's local art cache.
 pub(crate) fn preview(cx: &mut Cx<'_, '_>, session: &mut HudSession, room: [f32; 2]) {
     let state = cx.app.hud.state.clone();
+    let shape = Shape::of(cx.app, state.mode);
     let game = GAMES
         .get(cx.app.sandbox_design.game)
         .copied()
@@ -802,9 +823,15 @@ pub(crate) fn preview(cx: &mut Cx<'_, '_>, session: &mut HudSession, room: [f32;
     let background = background(cx.app, session, game);
     MIXER.with(|doc| {
         let mut doc = doc.borrow_mut();
-        doc.read(session, &state, false, false);
+        doc.read(session, &state, shape, false, false);
         let texture = doc.texture(cx, "sandbox-hud-mixer", background, None);
-        passive(cx.ui, room.map(|v| v.max(1.0)), texture, state.mode, NO_HUD);
+        passive(
+            cx.ui,
+            room.map(|v| v.max(1.0)),
+            texture,
+            shape.size(),
+            NO_HUD,
+        );
     });
 }
 
@@ -843,7 +870,13 @@ mod tests {
                     .position([0.0; 2], Condition::Always)
                     .size([720.0, 565.0], Condition::Always)
                     .build(|| {
-                        doc.read(&mut session, &state, false, false);
+                        doc.read(
+                            &mut session,
+                            &state,
+                            Shape::new(hud_edit::shapes::WINDOWS[0], state.mode, false),
+                            false,
+                            false,
+                        );
                         let hits = draw_flat(ui, room, &mut doc, None, pick);
                         answer(&mut session, &mut doc, &mut pick, hits).unwrap();
                     });
@@ -918,7 +951,13 @@ mod tests {
     fn cancelled_drag_leaves_no_edit() {
         let mut session = session();
         let mut doc = Document::default();
-        doc.read(&mut session, &HudState::default(), false, false);
+        doc.read(
+            &mut session,
+            &HudState::default(),
+            Shape::new(hud_edit::shapes::WINDOWS[0], Mode::Full, false),
+            false,
+            false,
+        );
         let was = doc.drawing.as_ref().unwrap().parts[0].at;
         let mut pick = None;
         answer(
@@ -1002,15 +1041,26 @@ mod tests {
 
     #[test]
     fn available_level_art_replaces_the_matte_and_the_preview_crops_to_its_viewport() {
-        let mut canvas = Canvas::backdrop();
+        let shape = Shape::new(hud_edit::shapes::WINDOWS[0], Mode::Quarter, false);
+        let mut canvas = shape
+            .draw(
+                &mut session(),
+                &HudState {
+                    mode: Mode::Quarter,
+                    ..Default::default()
+                },
+                false,
+            )
+            .unwrap()
+            .canvas;
         canvas.blend(1, 0, [99, 123, 194, 255]);
         let level = Picture {
             width: 1,
             height: 1,
             rgba: vec![11, 12, 13, 255],
         };
-        put_background(&mut canvas, &level, Mode::Quarter);
-        let crop = crop(canvas, Mode::Quarter);
+        put_background(&mut canvas, &level);
+        let crop = canvas;
         assert_eq!([crop.width, crop.height], [320, 240]);
         assert_eq!(&crop.rgba[..8], &[11, 12, 13, 255, 99, 123, 194, 255]);
         assert_eq!(&crop.rgba[crop.rgba.len() - 4..], &[11, 12, 13, 255]);

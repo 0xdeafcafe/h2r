@@ -435,6 +435,28 @@ impl HudSession {
         Some(self.draw_of(st, None, Some(backdrop))?.canvas)
     }
 
+    /// Draw a single player's view, returning placements in the same pixels
+    /// as the canvas. Editing still uses offsets relative to the authored anchors.
+    pub fn draw_window(
+        &mut self,
+        st: &HudState,
+        window: crate::shapes::Window,
+        pinned: bool,
+        before: bool,
+    ) -> Option<Picture> {
+        if window.size[1] != render::H || !(1..=crate::shapes::MOST).contains(&window.size[0]) {
+            return None;
+        }
+        let (_, [width, height]) = crate::shapes::cells(&[window], &[st.mode]);
+        let canvas = render::Canvas::matte(width, height);
+        let backdrop = Some(render::Backdrop { canvas, window, pinned });
+        if before {
+            self.draw_original(st, backdrop)
+        } else {
+            self.draw_of(st, None, backdrop)
+        }
+    }
+
     /// Draws of the current HUD the widgets `keep` keeps, and nothing with
     /// it: a layer of it.
     pub fn draw_only(&mut self, st: &HudState, keep: &dyn Fn(WidgetKey) -> bool) -> Option<Picture> {
@@ -468,6 +490,10 @@ impl HudSession {
 
     /// Draws [`HudSession::before`].
     pub fn draw_before(&mut self, st: &HudState) -> Option<Picture> {
+        self.draw_original(st, None)
+    }
+
+    fn draw_original(&mut self, st: &HudState, backdrop: Option<render::Backdrop>) -> Option<Picture> {
         let before = self.before()?;
         if self.tables.is_none() {
             self.tables = Localization::read(&mut self.map).ok();
@@ -477,7 +503,7 @@ impl HudSession {
         let none = BTreeMap::new();
         let said = said(&self.map, &huds, self.tables.as_ref(), &Typed::new(), &none, self.say);
         let added = Added { strings: &none, st, said, weapons: self.weapons(&huds) };
-        Some(render::draw_answered(&mut self.map, &mut self.art, self.fonts.as_ref(), &huds, st, &added))
+        Some(render::draw_on(&mut self.map, &mut self.art, self.fonts.as_ref(), &huds, st, &added, backdrop))
     }
 
     fn weapons(&self, huds: &[&Hud]) -> Vec<bool> {

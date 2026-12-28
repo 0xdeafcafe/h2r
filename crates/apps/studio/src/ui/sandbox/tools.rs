@@ -1,12 +1,17 @@
 //! One row. Weapon selection belongs to the left dock.
 use super::{Mode, open};
+use crate::app::{
+    Action,
+    menus::{MenusAction, OWN, Size},
+};
 use crate::ui::kit::{
     bar,
     button::{self, Button, Tool},
+    field::{Combo, Number},
     icon::Icon,
-    menu::MenuRow,
+    menu::{self, MenuRow},
     tabs,
-    tips::{self, Bound},
+    tips::{self, Bound, Tip},
 };
 use crate::ui::shell::Cx;
 use tags::{localization::Language, say::Say};
@@ -57,7 +62,7 @@ pub(super) fn bar(cx: &mut Cx<'_, '_>) {
     let view = Button::new(
         "hud-view",
         "View",
-        "Chooses players, language and the HUD to edit",
+        "Choose the window size, HUD position, players, language and panel",
     )
     .key(KEY);
     bar::pane_bar(
@@ -137,23 +142,67 @@ pub(super) fn bar(cx: &mut Cx<'_, '_>) {
 
 fn view_menu(cx: &mut Cx<'_, '_>) {
     let ui = cx.ui;
-    use hud_edit::Mode::{Full, Half, Quarter};
-    for (mode, label) in [
-        (Full, "One player"),
-        (Half, "Two players"),
-        (Quarter, "Four players"),
-    ] {
+    let current = cx.app.menus.size;
+    menu::group(ui, "Size");
+    Combo::new(
+        "sandbox-size",
+        Tip::new("Size", "Preview this window shape").key(KEY),
+        current.words().0,
+        192.0,
+    )
+    .list(ui, || {
+        for size in Size::ALL {
+            let (label, help) = size.words();
+            if MenuRow::new(size.key(), label)
+                .radio(size == current)
+                .does(help)
+                .show(ui)
+            {
+                cx.actions.push(Action::Menus(MenusAction::Size(size)));
+            }
+        }
+    });
+    if current == Size::Own {
+        let mut width = cx.app.menus.own as f32;
+        if Number::new(
+            "sandbox-own",
+            Tip::new("Width", "Width at 480 lines").key(KEY),
+            192.0,
+        )
+        .step(1.0, 0)
+        .ends(OWN.map(|n| n as f32))
+        .unit("px")
+        .show(ui, &mut width)
+        {
+            cx.actions
+                .push(Action::Menus(MenusAction::Own(width.round() as u32)));
+        }
+    }
+    if cx.app.menus.window().size[0] > 640 {
+        menu::group(ui, "HUD position");
+        if let Some(n) = tabs::switch(
+            ui,
+            "hud-sandbox-position",
+            &[
+                ("Edges", "Keep pieces at the sides of the window"),
+                ("Centred", "Keep pieces inside the central 4:3 frame"),
+            ],
+            usize::from(cx.app.shapes.centred),
+        ) {
+            cx.app.shapes.centred = n == 1;
+        }
+    }
+    menu::group(ui, "Players");
+    for (count, label) in [(1, "One player"), (2, "Two players"), (4, "Four players")] {
         if MenuRow::new(label, label)
-            .radio(cx.app.hud.state.mode == mode)
+            .radio(cx.app.hud.state.mode == crate::app::menus::mode_for(count))
             .does("Sets the split-screen size")
             .show(ui)
         {
-            let mut state = cx.app.hud.state.clone();
-            state.mode = mode;
-            cx.actions
-                .push(crate::app::Action::HudState(Box::new(state)));
+            cx.actions.push(Action::Menus(MenusAction::Players(count)));
         }
     }
+    menu::group(ui, "Words");
     let d = &mut cx.app.sandbox_design;
     let mut say = d.say;
     for (choice, label) in Language::ALL
@@ -191,6 +240,7 @@ fn view_menu(cx: &mut Cx<'_, '_>) {
         }
     }
     if let Some(session) = d.sessions[d.game].as_mut() {
+        menu::group(ui, "Panel");
         let ids: Vec<_> = session
             .current
             .into_iter()
