@@ -56,6 +56,7 @@ use crate::ui::kit::marks::Over;
 use crate::ui::kit::{keys, run, tabs, tips, words};
 use crate::ui::kit::tips::{Bound, Tip};
 use crate::ui::kit::tokens::{self as t, size, space};
+use crate::ui::kit::touch::disabled;
 use crate::ui::kit::unwrap::{Unwrapped, Ways};
 use crate::ui::shell::Cx;
 
@@ -1441,11 +1442,13 @@ impl Lay {
             wear = bar::centred(ui, size::field(), || tabs::switch(ui, "model-lay-wearing-bar", &wearing, on));
             bar::gap(ui);
         }
-        if self.ways.look != Look::Own
-            && has_room(label_width("Each") + size::VALUE_ROW_INLINE + bar::gap_width() + size::TOOL)
-        {
+        if has_room(label_width("Each") + size::VALUE_ROW_INLINE + bar::gap_width() + size::TOOL) {
             bar::word(ui, "Each");
-            Self::checker_field(ui, &mut cx.app.model_view.wearing, size::VALUE_ROW_INLINE, true);
+            {
+                let off = (self.ways.look == Look::Own).then_some("The pictures have no squares. Press Squares or Stretch");
+                let _off = disabled::off(ui, off);
+                Self::checker_field(ui, &mut cx.app.model_view.wearing, size::VALUE_ROW_INLINE, true);
+            }
             bar::gap(ui);
         }
         let sheets = &made.sheets;

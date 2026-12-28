@@ -497,13 +497,12 @@ impl Screen for Running {
                 }
                 bar::gap(ui);
                 let hold = cx.app.pairing.engine_live.hold;
-                if !passes {
-                    let icon = if hold { Icon::Play } else { Icon::Pause };
-                    if Tool::new("running-hold", icon, "Hold", HOLD).key(Bound::Own("H")).switch(hold).show(ui) {
-                        asked = Some(Does::Hold);
-                    }
-                    bar::next(ui);
+                let icon = if hold { Icon::Play } else { Icon::Pause };
+                let off = passes.then_some("Only the objects are read again each second. Press Objects to hold them");
+                if Tool::new("running-hold", icon, "Hold", HOLD).key(Bound::Own("H")).switch(hold).off(off).show(ui) {
+                    asked = Some(Does::Hold);
                 }
+                bar::next(ui);
                 let hit = if passes { self.pass_tools(cx) } else { self.object_tools(cx) };
                 asked = hit.or(asked.take());
                 if !passes && let Some(count) = objects::shown(&cx.app.pairing.engine_live) {

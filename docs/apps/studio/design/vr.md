@@ -33,10 +33,11 @@ open document stays as it is.
 | Speed | **Measurements** with headset status, **Comfort**, **Late pictures** |
 
 **Menu and HUD**, **Motion**, **Picture** and **Stream** stand behind them as
-tabs. The toolbar's arrow opens controls that do not fit. In Weapons,
+tabs. The view switch comes first on the toolbar, then starting or stopping the game
+and streaming, in the same place in every view. The view's own tools follow.
+The toolbar's arrow opens controls that do not fit. In Weapons,
 **Give to player**, **Fit in headset** and the framing tool stay at the right.
-In Weapons and Speed, **More** holds the game controls. In Speed it also
-holds measurement editing and comparison with saved settings.
+In Speed, **More** holds measurement editing and comparison with saved settings.
 
 ## Look
 

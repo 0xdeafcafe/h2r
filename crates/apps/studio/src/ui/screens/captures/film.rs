@@ -398,12 +398,11 @@ impl Film {
 
     fn left(&mut self, cx: &mut Cx<'_, '_>, f: &FilmRow) {
         let ui = cx.ui;
-        if cx.app.films.plays(&f.path) {
-            if Tool::new("captures-stop", Icon::Stop, "Stop the film", "Closes the game that plays it").key(Bound::Panel("Stop the film")).show(ui) {
-                cx.app.film_op(FilmOp::Close);
-            }
-            bar::gap(ui);
+        let stopped = (!cx.app.films.plays(&f.path)).then_some(NOT_PLAYING);
+        if Tool::new("captures-stop", Icon::Stop, "Stop the film", "Closes the game that plays it").key(Bound::Panel("Stop the film")).off(stopped).show(ui) {
+            cx.app.film_op(FilmOp::Close);
         }
+        bar::gap(ui);
         let live = Now::of(cx.app, f).live;
         let mode = camera_of(cx.app);
         let on = CAMERAS.iter().position(|c| c.0 == mode).unwrap_or(1);

@@ -371,6 +371,9 @@ carries it, and a right click keeps it as a favourite. In the level the piece
 is seen where it will be before it is put down
 ([the ghost](../editor-scenario.md#the-ghost)).
 
+The snap and its step come first in the options bar, then these ways, then the
+way's own options.
+
 | Options bar | Then |
 |---|---|
 | **One** | Click to place a piece. Drag left or right to turn it before release. Shift click keeps its height |

@@ -188,19 +188,13 @@ impl Lines {
     pub(in crate::ui::screens) fn draw(&mut self, cx: &mut Cx<'_, '_>, front: Option<TagId>, s: Option<&Showing>) {
         let (ui, room) = (cx.ui, cx.room);
         tools(ui, || self.tools(cx, front, s));
-        let lines = match cx.app.lips_lines() {
-            Ok(lines) => lines,
-            Err(why) => {
-                feedback::empty(ui, "lines-unread", Icon::Warning, "The level's lines could not be read", &why, None, room);
-                return;
-            }
-        };
-        let speaker = front.and_then(|id| lines.iter().find(|line| line.id == id)).map(|line| line.who.as_str());
+        let lines = cx.app.lips_lines();
+        let speaker = front.and_then(|id| lines.as_ref().ok()?.iter().find(|line| line.id == id)).map(|line| line.who.as_str());
         crate::ui::kit::layout::pane_search(ui, room[0], |area| {
-            let width = (area.width() - size::TOOL - bar::next_width()).max(1.0);
+            let width = (area.width() - size::field() - bar::PANE_INSET).max(1.0);
             search(ui, "lines-find", Tip::new("Search the lines", "Shows only the lines with this in their name, in who says them or in what is said"), "Search lines or words", &mut self.typed, width);
-            bar::next(ui);
-            let open = Tool::new("lines-filter", Icon::Filter, "Filter", "Choose whose lines to show").more().switch(self.speaker.is_some()).show(ui);
+            ui.same_line_with_spacing(0.0, bar::PANE_INSET);
+            let open = Tool::new("lines-filter", Icon::Filter, "Filter", "Choose whose lines to show").side(size::field()).more().switch(self.speaker.is_some()).show(ui);
             crate::ui::kit::button::fly_out(ui, "lines-filter", open, || {
                 if MenuRow::new("lines-filter-everyone", "Every speaker").radio(self.speaker.is_none()).does("Show lines from every speaker").show(ui) {
                     self.speaker = None;
@@ -214,6 +208,13 @@ impl Lines {
             });
         });
         let h = (room[1] - size::PANE_TOOLS - size::PANE_SEARCH - space::ICON).max(size::ROW);
+        let lines = match lines {
+            Ok(lines) => lines,
+            Err(why) => {
+                feedback::empty(ui, "lines-unread", Icon::Warning, "The level's lines could not be read", &why, None, [room[0], h]);
+                return;
+            }
+        };
         let moved = self.was != front;
         if moved && let Some(n) = front.and_then(|id| lines.iter().position(|line| line.id == id)) {
             let by = cx.app.lips.by_speaker;

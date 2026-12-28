@@ -254,13 +254,15 @@ impl Clips {
     /// `s` is none while the graph plays nothing.
     pub(super) fn draw(&mut self, cx: &mut Cx<'_, '_>, s: Option<&Showing>) {
         let (ui, room) = (cx.ui, cx.room);
-        let Some(info) = cx.app.clip_info() else { return };
+        let info = cx.app.clip_info();
         tools(ui, || self.tools(cx, s));
         let key = Bound::Shell(Command::SearchLeft);
-        let hint = format!("Search {} ({})", plural(info.animations.len(), "clip", "clips"), key.chord());
+        let count = info.as_ref().map_or(0, |info| info.animations.len());
+        let hint = format!("Search {} ({})", plural(count, "clip", "clips"), key.chord());
         crate::ui::kit::layout::pane_search(ui, room[0], |area| {
             search(ui, "clips-find", Tip::new("Search the clips", "Shows only the clips with these words").key(key), &hint, &mut self.typed, area.width())
         });
+        let Some(info) = info else { return };
         let h = (room[1] - size::PANE_TOOLS - size::PANE_SEARCH - space::ICON).max(size::ROW);
         let seats = self.seats(cx.app);
         let lines = self.lines(cx.app, s, &info.animations, &seats);
@@ -284,30 +286,31 @@ impl Clips {
 
     fn tools(&mut self, cx: &mut Cx<'_, '_>, s: Option<&Showing>) {
         let ui = cx.ui;
-        if self.from {
-            if Tool::new("clips-not-now", Icon::Close, "Not now", "Goes back to showing the clips you press").show(ui) {
-                self.from = false;
-            }
-            bar::next(ui);
-            bar::word(ui, "Press the one to start from");
-            return;
-        }
-        if Tool::new("clips-new", Icon::New, "New clip", "A clip of 60 frames with nothing in it").show(ui) {
+        let picking = self.from.then_some("Press the clip to start from, or Not now");
+        if Tool::new("clips-new", Icon::New, "New clip", "A clip of 60 frames with nothing in it").off(picking).show(ui) {
             act(cx.app, &new());
         }
         bar::next(ui);
-        let none = s.is_none().then_some("There is no clip to copy");
+        let none = picking.or(s.is_none().then_some("There is no clip to copy"));
         if Tool::new("clips-copy", Icon::Duplicate, "Copy it", "A new clip with the keys of the one shown").off(none).show(ui) {
             act(cx.app, &Act::Duplicate { clip: None, name: None });
         }
         bar::next(ui);
-        let off = (!cx.studio.dialogs).then_some(NO_DIALOG);
+        let off = picking.or((!cx.studio.dialogs).then_some(NO_DIALOG));
         if Tool::new("clips-bring", Icon::Download, "Bring one in", "A clip out of a GLB or glTF file, on his bones").off(off).show(ui) {
             bring(cx.app);
         }
         bar::gap(ui);
         if let Some(order) = tabs::switch(ui, "clip-order", &ORDER, usize::from(self.by_name)) {
             self.by_name = order == 1;
+        }
+        if self.from {
+            bar::gap(ui);
+            if Tool::new("clips-not-now", Icon::Close, "Not now", "Goes back to showing the clips you press").show(ui) {
+                self.from = false;
+            }
+            bar::next(ui);
+            bar::word(ui, "Press the one to start from");
         }
     }
 

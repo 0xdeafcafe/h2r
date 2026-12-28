@@ -48,6 +48,7 @@ midnight at both ends. Drag the clock or use Left and Right when focused to set
 the whole starting hour. The starting hour uses Evolve light in the preview.
 **Map setup** keeps the level's
 own settings separate ([game-setup.md](../game-setup.md#game-type-page)).
+With a level open, it is off for a game type that needs nothing of the map.
 
 ## The bar
 

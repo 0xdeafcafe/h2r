@@ -348,12 +348,12 @@ pub(super) fn add_list(cx: &mut Cx<'_, '_>, area: Area, levels: &[Pickable], typ
             }
         }
     });
+    let mut picked = None;
+    let (changed, mut enter) = dock.search(|bar| find(ui, typed, bar.width(), focus)).unwrap_or_default();
     if cx.app.game_setup.campaign.missions.len() >= MAX_LEVELS {
         dock.fill(|room| feedback::empty(ui, "campaign-full", Icon::Flag, FULL, "", None, room.size()));
         return;
     }
-    let mut picked = None;
-    let (changed, mut enter) = dock.search(|bar| find(ui, typed, bar.width(), focus)).unwrap_or_default();
     dock.rest().scroll(ui, "##campaign-levels", |_| {
         if changed {
             ui.set_scroll_y(0.0);

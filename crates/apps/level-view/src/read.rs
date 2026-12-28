@@ -850,7 +850,7 @@ mod tests {
             first.iter().copied().partition(|s| beside.contains(s));
         assert_eq!(beside_it, beside, "{first:?}");
         assert_eq!(pictures[..3], ["sketch", "sketch", "objects"], "{first:?}");
-        for layer in ["sky", "lit", "decals", "plants"] {
+        for layer in ["sky", "lit", "decals", "plants", "water"] {
             assert_eq!(
                 first.iter().filter(|s| **s == layer).count(),
                 1,
@@ -862,18 +862,18 @@ mod tests {
 
         let again = steps(&ctx, &shared, &kept, &open);
         let drawn = [
-            "sketch", "objects", "sky", "lit", "decals", "plants", "world",
+            "sketch", "objects", "sky", "lit", "decals", "plants", "water", "world",
         ];
         assert_eq!(again, [&beside[..], &drawn].concat());
 
         let copy = OpenParams { keep: true, ..open };
         let mut edited = steps(&ctx, &shared, &kept, &copy);
-        assert_eq!(edited.len(), 9, "{edited:?}");
+        assert_eq!(edited.len(), 10, "{edited:?}");
         // All of it is there before the world is.
-        assert_eq!((edited[0], edited[8]), ("facts", "world"), "{edited:?}");
-        edited[1..8].sort_unstable();
+        assert_eq!((edited[0], edited[9]), ("facts", "world"), "{edited:?}");
+        edited[1..9].sort_unstable();
         assert_eq!(
-            edited[1..8],
+            edited[1..9],
             [
                 "camera",
                 "collision",
@@ -881,7 +881,8 @@ mod tests {
                 "lit",
                 "objects",
                 "plants",
-                "sky"
+                "sky",
+                "water"
             ]
         );
         std::fs::remove_file(&map).unwrap();

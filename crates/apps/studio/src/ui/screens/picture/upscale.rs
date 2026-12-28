@@ -67,20 +67,20 @@ impl Page {
         if let Some(n) = tabs::switch(ui, "upscale-mode", &HOW, usize::from(compare)) {
             self.view.single = (n == 0).then_some(0);
         }
-        if let Some(index) = self.view.single {
-            bar::next(ui);
-            let labels = ["Original", "2×", "4×"];
-            let tip = Tip::new("Size", "Show the disc picture or one size from the pack");
-            Combo::new("upscale-size", tip, labels[index], size::UPSCALE_SIZE).bar().list(ui, || {
-                for (i, label) in labels.into_iter().enumerate() {
-                    if MenuRow::new(&format!("upscale-size-{i}"), label)
-                        .does("Show this size alone").radio(i == index).show(ui)
-                    {
-                        self.view.single = Some(i);
-                    }
+        bar::next(ui);
+        let labels = ["Original", "2×", "4×"];
+        let tip = Tip::new("Size", "Show the disc picture or one size from the pack");
+        let every = self.view.single.is_none().then_some("Compare shows every size. Press One size first");
+        let shown = self.view.single.map_or("All", |index| labels[index]);
+        Combo::new("upscale-size", tip, shown, size::UPSCALE_SIZE).bar().off(every).list(ui, || {
+            for (i, label) in labels.into_iter().enumerate() {
+                if MenuRow::new(&format!("upscale-size-{i}"), label)
+                    .does("Show this size alone").radio(self.view.single == Some(i)).show(ui)
+                {
+                    self.view.single = Some(i);
                 }
-            });
-        }
+            }
+        });
         bar::gap(ui);
         let zoom = format!("{:.0}%", self.view.scale * 100.0);
         let tip = Tip::new("Zoom", "Current magnification of the original picture");

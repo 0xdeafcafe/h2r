@@ -17,7 +17,7 @@ use crate::ui::kit::row::{self, Column};
 use crate::ui::kit::tips::{Bound, Tip};
 use crate::ui::kit::tokens::size;
 use crate::ui::kit::layout::{Area, Dock};
-use crate::ui::kit::touch::Touch;
+use crate::ui::kit::touch::{Touch, disabled};
 use crate::ui::kit::{bar, feedback, find, tabs};
 use crate::ui::screens::game_type;
 use crate::ui::shell::Cx;
@@ -61,9 +61,12 @@ impl List {
 
     fn tools(&mut self, cx: &mut Cx<'_, '_>, now: &EventsNow, w: f32) {
         let ui = cx.ui;
-        let search = cx.app.events.view == EventsView::List && now.reading == Reading::Ready;
-        let width = if search { SEARCH_W } else { 0.0 };
-        bar::pane_bar(ui, "events-tools", w, width, |end, _| match end {
+        let no_search = if cx.app.events.view == EventsView::Script {
+            Some("Press List to search the events")
+        } else {
+            (now.reading != Reading::Ready).then_some("There are no events to search yet")
+        };
+        bar::pane_bar(ui, "events-tools", w, SEARCH_W, |end, _| match end {
             bar::End::Left => {
                 let why = now.reading.why();
                 let picked = cx.app.events.selected;
@@ -101,7 +104,7 @@ impl List {
                 }
             }
             bar::End::Right => {
-                if !search { return; }
+                let _off = disabled::off(ui, no_search);
                 let tip = Tip::new("Search events", "Finds an event by its name, what sets it off or what it does");
                 field::search(ui, "events-find", tip, "Search events", &mut cx.app.events.search, SEARCH_W);
             }

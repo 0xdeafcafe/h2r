@@ -350,8 +350,8 @@ fn edited<'a>(source: &'a [u8], project: &Project<'_>, check: &mut Check) -> Res
         let ([w, h], bytes) = (all[0].size, all[0].bytes);
         let why = format!(
             "it takes {} MB and no picture on the original's disc more than {}: make it smaller if it does not show",
-            megabytes(bytes.into()),
-            megabytes(pictures::MOST.into())
+            list::megabytes(bytes.into()),
+            list::megabytes(pictures::MOST.into())
         );
         check.row(Fate::Kept, format!("{} ({w} by {h})", last(tag)), why, Place::Tag(format!("bitm:{tag}")));
     }

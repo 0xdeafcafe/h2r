@@ -83,6 +83,8 @@ mod script;
 mod settings;
 pub(in crate::ui) mod setup;
 mod shortcuts;
+#[cfg(all(test, feature = "native"))]
+mod steady;
 pub(in crate::ui) mod skybox;
 pub(in crate::ui) mod sound;
 mod strings;

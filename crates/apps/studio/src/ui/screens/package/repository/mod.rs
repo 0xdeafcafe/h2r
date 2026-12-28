@@ -123,17 +123,18 @@ impl Repository {
             return;
         }
         let mut dock = Dock::new(ui, Area::here(ui, room));
-        dock.top(size::toolbar(), |area| {
-            bar::tools(ui, "repository-tools", area.width(), 0.0, |end, _| {
-                if end == bar::End::Left {
-                    self.tools(cx);
+        let saved = (cx.app.unsaved_count() == 0).then_some("Nothing is unsaved");
+        let save = Button::new("repository-save", "Save all", "Saves open edits to the package that gets your saves").off(saved);
+        dock.top(size::PANE_TOOLS, |area| {
+            bar::pane_bar(ui, "repository-tools", area.width(), save.natural(ui), |end, _| match end {
+                bar::End::Left => self.tools(cx),
+                bar::End::Right => {
+                    if bar::centred(ui, size::button(), || save.show(ui)) {
+                        cx.actions.push(Action::SaveAll);
+                    }
                 }
             });
         });
-        let count = cx.app.unsaved_count();
-        if count > 0 && Button::new("repository-save", "Save all", "Saves open edits to the package that gets your saves").show(ui) {
-            cx.actions.push(Action::SaveAll);
-        }
         let views = [
             ("Files", "Files that have changed"),
             ("Branches and commits", "Other lines of work and earlier versions"),

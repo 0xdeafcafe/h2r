@@ -253,14 +253,9 @@ impl Material {
                 }
             }
             bar::End::Right => {
-                if let Some(n) = bar::centred(ui, size::field(), || tabs::switch(ui, "material-view", &VIEWS, usize::from(form))) {
-                    self.graph_as_form = n == 1;
-                    if above {
-                        cx.show_pane("graph");
-                    }
-                }
-                bar::gap(ui);
                 if above {
+                    self.preview.light_tool(ui, preview::LIGHT_W, true);
+                    bar::next(ui);
                     self.preview.play_tool(ui);
                     bar::next(ui);
                 }
@@ -272,9 +267,13 @@ impl Material {
                         cx.show_pane("graph");
                     }
                 }
-                if above {
-                    bar::next(ui);
-                    self.preview.light_tool(ui, preview::LIGHT_W, true);
+                // Last, as over a material of the disc.
+                bar::gap(ui);
+                if let Some(n) = bar::centred(ui, size::field(), || tabs::switch(ui, "material-view", &VIEWS, usize::from(form))) {
+                    self.graph_as_form = n == 1;
+                    if above {
+                        cx.show_pane("graph");
+                    }
                 }
             }
         });

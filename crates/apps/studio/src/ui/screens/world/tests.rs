@@ -1282,8 +1282,7 @@ fn along_a_path_takes_the_path_tool_with_the_piece_and_one_comes_back() {
         press(h, app, "tools-world>##place-along");
         assert_eq!(app.world_tool(), WorldTool::Path);
         assert_eq!(app.path_tool.doc.pieces[0].block, BlockKind::Weapons);
-        press(h, app, "tools-world>##path-ways");
-        press(h, app, "###place-one");
+        press(h, app, "tools-world>##place-one");
         assert_eq!(app.world_tool(), WorldTool::Place);
         assert!(h.studio.viewport.tool_armed());
     });

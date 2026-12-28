@@ -56,6 +56,7 @@ const LENSES: [(&str, &str); 3] = [
     ("Script", "Edit the rules of this game type"),
     ("Map setup", "What a map has for it. Saved with the map"),
 ];
+const LENS_IDS: [&str; 3] = ["game-type-lens-0", "game-type-lens-1", "game-type-lens-2"];
 const EXPORT: &str = "##rules-export-list";
 #[cfg(feature = "native")]
 const OPEN_IN: &str = "##rules-open-in-list";
@@ -356,7 +357,7 @@ impl Screen for GameType {
         let ui = cx.ui;
         let on = lens(cx.app);
         let placement = on == Lens::MapSetup || cx.app.game_type_info().map_mode.is_some() || !cx.app.session.is_open();
-        let lenses = &LENSES[..if placement { 3 } else { 2 }];
+        let no_setup = (!placement).then_some("This game type needs nothing of the map");
         let script = scripting(cx.app);
         let run = Button::new("rules-scenarios", "Run scenarios", "Simulates each scenario and checks the result")
             .icon(Icon::Play).key(Bound::Panel("Run the script's scenarios"));
@@ -370,7 +371,7 @@ impl Screen for GameType {
         bar::tools(ui, "rules-more", cx.room[0], run_w, |end, _| match end {
             bar::End::Left => {
                 let at = VIEWS.iter().position(|l| *l == on).unwrap_or(0);
-                if let Some(n) = tabs::switch(ui, "game-type-lens", lenses, at) {
+                if let Some(n) = tabs::named_choices(ui, "game-type-lens", &LENS_IDS, &LENSES, &[None, None, no_setup], at, None) {
                     cx.actions.push(Action::GameSetup(SetupAction::Lens(VIEWS[n])));
                 }
                 if script {
@@ -379,18 +380,18 @@ impl Screen for GameType {
                 } else if on == Lens::Presets {
                     bar::gap(ui);
                     self.arena.flags(ui);
+                    bar::gap(ui);
+                    self.arena.views(ui);
+                    bar::gap(ui);
+                    self.presets.tools(cx);
                     if !placement {
-                        bar::next(ui);
+                        bar::gap(ui);
                         let off = cx.app.match_forge_off();
                         let forge = Button::new("match-forge", "Edit in Forge…", "Edit the open level's spawns and objectives").off(off);
                         if bar::centred(ui, size::button(), || forge.show(ui)) {
                             map::open_forge(cx);
                         }
                     }
-                    bar::gap(ui);
-                    self.arena.views(ui);
-                    bar::gap(ui);
-                    self.presets.tools(cx);
                 } else if on == Lens::MapSetup {
                     bar::next(ui);
                     map::tools(cx);
