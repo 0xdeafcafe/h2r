@@ -43,7 +43,7 @@ The grid is 4 points. Adjacent toolbar tools have 2 points between them, the fie
 | Row of a list, tree or table | 20, indent 16 a level |
 | Form row | 26, with a 20 high field. The whole row lights up under the pointer, and a field has no line until it is pointed at |
 | Field, combo, button | 20 |
-| Dialog button | 24 high, 80 wide or more |
+| Dialog button | 26 high, 88 wide or more |
 | Tool button | 24 square, 16 icon |
 | Tool strip | 32 wide |
 | Tile of a pane's grid of tools | 52 high, four across, 20 icon over its name |
@@ -141,7 +141,7 @@ the same names, their built values and any file problems.
 The editor lists every supported token. Each token keeps its built
 const for fixed layouts and for release and browser builds. The compiled
 measurements include screen-owned geometry, such as the World physics
-strip, Voice tiles, picture grids and reserved space under tag dialogs.
+strip, Voice tiles, picture grids and the rows of tag dialogs.
 Those screens own whole layouts around the measurements. The kit's
 fixed card text, timeline and picture overlays, and positioned
 comparison specimens keep their authored geometry. Font and icon sizes,
@@ -456,7 +456,7 @@ and shows while Option is held. An empty state's button takes one through
 | Status cell | Goes to what it names, when it lights under the pointer. One for running work holds a bar | | |
 | Text of several lines (`field::area`) | Edit or select text. A read-only box still allows copying | Selects text | Return begins a line. Tab leaves the field, or types a tab when the editor accepts literal tabs |
 | Script text (`code::editor`) | Edits the source under the syntax overlay | Selects source | The editor handles completion and checking. Escape closes completion or leaves the editor |
-| Dialog frame (`dialog`) | The title's close button dismisses it when the caller provides one. The body scrolls within the workspace | | Escape dismisses a picker when its own menu is closed. A form supplies its own submit and cancel keys |
+| [Dialog](#dialog-commands) (`dialog::Dialog`) | Close cancels. Double-clicking a row takes it | Only the body scrolls | Return runs the main action. Escape cancels. Tab stays inside |
 | Mixed-content table (`row::Table`) | Rows can select across columns, and cells can hold other kit parts | The table can expose its column dividers for resizing | Reach the row or cell controls with Tab |
 | Number | Selects the value, ready to type sums such as `12*3` | Sideways scrubs. Shift is a tenth, ⌥ ten times | Up and Down step |
 | Vector | As a number | On one axis, or on the label for all | Tab goes x, y, z |
@@ -1080,8 +1080,8 @@ The picture is made off the window's thread, so typing never waits for one
 | An effect, a sound, a level | The effect as it plays, the sound's player, the level's own picture |
 | Anything else, and until a picture comes | Its icon |
 
-`find::window` is its window and `find::title` the bar over a page it
-turns to.
+The command pane uses the [preview dialog](#dialog-commands). A method
+with arguments opens a form in the same dialog. Escape returns to the results.
 
 ## What a conversation is made of
 
@@ -1120,13 +1120,47 @@ come and go (wheels, a windscreen) have a tick each. The preview's tabs depend o
 
 ## Dialog commands
 
-`menu::dialog_foot_buttons` lays out the supplied kit buttons and maps
-Enter or Escape to the actions the caller gives it. The buttons carry
-their full labels, tips and disabled reasons. Idle lists and job notices
-share the kit's feedback surfaces, while a screen supplies the message
-and decides when to show it.
+Use `kit::dialog::Dialog` in `src/ui/kit/dialog.rs` for every modal.
+Keep the full ImGui label, including its stable ID. A caller supplies the
+open flag, content and action. The flag also drives `shell.dialog` where
+the screen exposes it. Returning true closes the dialog. A failed write
+returns false and keeps the inputs for correction.
+
+```rust
+Dialog::new("Rename###rename").lead("Rename *Cairn*.").show(ui, &mut open, |d| {
+    d.body(|| d.input("Name", "new-name", tip, "Name", &mut name, error.as_deref()));
+    let off = name.trim().is_empty().then_some("Enter a name first");
+    match d.action("rename", "Rename", false, off) {
+        Some(true) => save(&name),
+        answer => answer.is_some(),
+    }
+});
+```
+
+| Part | Layout and behaviour |
+|---|---|
+| Frame | Centred, 480 pt wide or 760 with `.preview()`. The work area leaves 16 pt clear on each side. The square edge is 1 pt with a soft shadow. |
+| Head | 32 pt high, 13 pt semibold title, Close at the right. The title, lead, body and footer note share a 16 pt inset. Stars in the lead mark a name in semibold. |
+| Body | `body` scrolls between the fixed bands. Use `search`, `list` and `pick` together. The frame adds 4 pt to the rows, each 28 pt up to 252 pt of content. `new_row` edits a name in the first row. `well` holds custom rows. |
+| Form | `form` right-aligns the labels in 112 pt, with 12 pt before the values. `input` puts a refusal under the field. `ask` adds a warning icon. `preview` places the selection and its detail side by side. |
+| Work | `progress` gives the step and timing. `background` lets the user dismiss a job while it runs. Only **Stop** interrupts it. |
+| Foot | A rule above a 48 pt band. `note` at the left, then a group at the right with the main action first, other actions and **Cancel** last. `action`, `actions` and `buttons` use the same layout. A destructive button has a red outline. An unavailable button explains why in its tip. |
+
+The first input or search takes focus. Arrows move the selection while
+the search keeps the caret. Return runs the enabled main action unless a
+child popup owns the key. Escape or Close cancels. Tab stays in the modal
+and focus returns to its opener on dismissal. A nested page can take
+Escape to go back one step.
+
+The Kit page has live short and long pickers, a form, a rejected name,
+a destructive question, progress and a preview. Sizes and colours come
+from `kit/tokens.rs` and the live values sheet.
 
 ## Checks
+
+`every_studio_modal_uses_the_dialog_part` scans all Studio Rust sources,
+including the kit, for a second modal entry point. Menus anchored to a
+control use the popup parts.
 
 `headless/system_sheet.rs` contains two checks. `studio_component_sheet_2x`
 renders the kit at 2× and writes `studio-frame-shots/system-2x.png` under

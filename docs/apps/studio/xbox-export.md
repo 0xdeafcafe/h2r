@@ -176,7 +176,9 @@ the window: "about 1064 MB of memory" ─► Make the file
 | Make | `h2_web::xbox::make`: the level of the disc, or a map made here, with its saved geometry laid over it, the packages built in, then `workspace::xbox::make_step` |
 | Give out | the file stays with the page until **Save to downloads**, and goes when the window closes |
 
-- **Cancel** ends the worker, and its memory goes back to the browser.
+- **Carry on behind**, Close and Escape hide progress while the worker runs.
+  Open the export again to see progress or save the completed file.
+  **Stop** ends the worker and releases its memory.
 - The file is made of the visitor's own disc and is sent nowhere. One with
   something built from the disc in it says so in the window and in its words.
 - There is no check in Problems: it would lay the level out again at every

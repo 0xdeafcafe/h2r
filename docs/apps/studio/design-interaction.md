@@ -160,7 +160,7 @@ A modal only asks, and blocks until answered:
 | The OS file picker | Open, Import, Export |
 
 A new tool gets a `LinkPage` and its `tool:<key>` address, never a
-window; a new modal goes through `dialog::dialog` or `auto_dialog`.
+window. Every modal uses the [dialog builder](component-kit.md#dialog-commands).
 
 ### Views are anchored
 
@@ -171,7 +171,7 @@ a place it is re-placed at every frame:
 |---|---|---|
 | Pane, and a tool's page | a region of the frame's docking layout; a tool is a page of the strip ([A tool is a tab](#a-tool-is-a-tab-a-modal-only-asks)) | `frame::pinned`, `frame::pane` (`PANE` flags) |
 | Overlay (toolbar, chip, tool panel, peek card, completion list) | a named corner or edge of its host rect, a fixed offset in | `kit::anchored::anchored_window(ui, name, host, Anchor::TopRight, offset, flags)` |
-| Modal (it asks) | the main window's centre | `kit::dialog::dialog` or `kit::dialog::auto_dialog` |
+| Modal (it asks) | the main window's centre | `kit::dialog::Dialog` |
 | Toast | the bottom-right corner, one stack | `kit::anchored::toast_window` |
 
 Tooltips and popups follow [Popups open beside their button](#popups-open-beside-their-button).
