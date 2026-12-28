@@ -5,9 +5,10 @@
 //! asked for, so a key that is dragged shows at once. The viewport draws
 //! them over the level (`viewport::ghost`).
 //!
-//! Their models are read in the background ([`App::piece_model`]). Their
-//! animations, their mouth shapes and the mouths of their lines are read
-//! once and kept.
+//! Their models ([`App::piece_model`]) and their animations
+//! ([`App::chain_read`]) are read in the background, and somebody whose next
+//! animation is read stands as he was drawn last. Their mouth shapes and the
+//! mouths of their lines are read once and kept.
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -31,7 +32,7 @@ use super::line::camera_of;
 use super::set_piece::SetPiece;
 use super::told::Light;
 use crate::app::App;
-use crate::app::anim::ShapeFrom;
+use crate::app::anim::{AnimError, ShapeFrom};
 use crate::app::anim::player::{Chain, remap, rest};
 use crate::app::art_reads::is_reading;
 use crate::app::audition::sound_named;
@@ -90,6 +91,14 @@ struct Rig {
 
 type Curve = Result<Option<Arc<[u8]>>, String>;
 
+/// How somebody was drawn last.
+struct Drawn {
+    object: Option<String>,
+    piece: Arc<Piece>,
+    nodes: Vec<Matrix>,
+    sphere: ([f32; 3], f32),
+}
+
 /// What was read of the level for the picture.
 #[derive(Default)]
 pub(crate) struct Troupe {
@@ -99,6 +108,10 @@ pub(crate) struct Troupe {
     objects: HashMap<(Option<String>, String), String>,
     /// Tags by `group:path`.
     tags: HashMap<String, TagId>,
+    /// The script of the cinematic `drawn` is of.
+    shown: String,
+    /// Each of the cast as he was drawn last, by his name.
+    drawn: HashMap<String, Drawn>,
     /// Graphs with those they inherit from, and how many drafts they had.
     chains: HashMap<TagId, (usize, Result<Chain, String>)>,
     /// By `group:path`.
@@ -141,10 +154,35 @@ impl Troupe {
     }
 
     /// Forgets what other pages change: the mouth shapes and the mouths of
-    /// sounds.
+    /// sounds. How they were drawn is of the picture that was left.
     pub(crate) fn rest(&mut self) {
+        self.drawn.clear();
         self.rigs.clear();
         self.curves.clear();
+    }
+
+    /// Has every animation read again.
+    #[cfg(all(test, feature = "native"))]
+    pub(crate) fn forget_animations(&mut self) {
+        self.chains.clear();
+    }
+
+    /// Has `him` as he was drawn last while what he does now is `reading`,
+    /// and keeps how he is drawn for the next time.
+    fn stand(&mut self, him: &mut Acted, reading: bool) {
+        if let Some(piece) = &him.piece {
+            let drawn = Drawn { object: him.object.clone(), piece: Arc::clone(piece), nodes: him.nodes.clone(), sphere: him.sphere };
+            self.drawn.insert(him.actor.clone(), drawn);
+            return;
+        }
+        if !reading {
+            self.drawn.remove(&him.actor);
+            return;
+        }
+        let Some(last) = self.drawn.get(&him.actor).filter(|last| last.object == him.object) else { return };
+        him.piece = Some(Arc::clone(&last.piece));
+        him.nodes.clone_from(&last.nodes);
+        him.sphere = last.sphere;
     }
 
     /// What the picture last had not got of `actor`, and why.
@@ -161,11 +199,19 @@ impl Troupe {
         Ok(id)
     }
 
-    fn chain(&mut self, app: &App, graph: TagId) -> Result<&mut Chain, String> {
+    /// Graph `graph` with those it inherits from, or that they are on their
+    /// way.
+    fn chain(&mut self, app: &mut App, graph: TagId) -> Result<&mut Chain, String> {
         let drafts = app.anim_docs(graph).len();
         let stale = |(had, chain): &(usize, Result<Chain, String>)| *had != drafts || chain.as_ref().is_ok_and(|c| c.stale(app));
         if self.chains.get(&graph).is_none_or(stale) {
-            self.chains.insert(graph, (drafts, Chain::read(app, graph).map_err(|e| e.to_string())));
+            let read = app.chain_read(graph);
+            if let Err(why) = &read
+                && is_reading(why)
+            {
+                return Err(why.clone());
+            }
+            self.chains.insert(graph, (drafts, read));
         }
         match &mut self.chains.get_mut(&graph).expect("just read").1 {
             Ok(chain) => Ok(chain),
@@ -175,7 +221,7 @@ impl Troupe {
 
     /// The camera animation `animation` of `graph` has at each frame, in
     /// the frame of what it is played from.
-    fn camera(&mut self, app: &App, files: &mut ResourceFiles, graph: &str, animation: &str) -> Result<Vec<Key>, String> {
+    fn camera(&mut self, app: &mut App, files: &mut ResourceFiles, graph: &str, animation: &str) -> Result<Vec<Key>, String> {
         let id = self.tag(app, &format!("jmad:{graph}"))?;
         let chain = self.chain(app, id)?;
         let bones = chain.bones().to_vec();
@@ -194,7 +240,7 @@ impl Troupe {
     /// The mouth of `object`, whose model has the bones `names`.
     fn rig(&mut self, app: &mut App, files: &mut ResourceFiles, object: &str, names: &[Option<String>]) -> Result<&Rig, String> {
         let id = self.tag(app, object)?;
-        let graph = app.face_graph(id).map_err(|e| e.to_string())?;
+        let graph = app.face_graph_read(id).map_err(|e| e.to_string())?;
         let steps = |doc: u64| app.anim_doc(doc).ok().and_then(|d| d.step_serial());
         let drafts: Vec<_> = app.anim_docs(graph).into_iter().map(|doc| (doc, steps(doc))).collect();
         let fresh = |rig: &Result<Rig, String>| rig.as_ref().map_or(true, |r| r.drafts == drafts);
@@ -218,7 +264,8 @@ impl Troupe {
         names: &[Option<String>],
         drafts: Vec<(u64, Option<u64>)>,
     ) -> Result<Rig, String> {
-        let shapes = app.anim_mouth_shapes(graph).map_err(|e| e.to_string())?;
+        let chain = self.chain(app, graph)?;
+        let shapes = chain.mouth_shapes(app, files).map_err(|e| e.to_string())?;
         let from: Vec<Option<String>> = shapes.nodes.iter().map(|n| n.name.clone()).collect();
         let mut face = Face::default();
         // A jaw that is turned is a guess: the game has nothing that does it.
@@ -227,7 +274,6 @@ impl Troupe {
                 face.set(row.shape, remap(change.clone(), &from, names));
             }
         }
-        let chain = self.chain(app, graph)?;
         let talk = match chain.talk() {
             Some(clip) => Some(chain.sample_round(app, files, clip, 0.0, false, names).map_err(|e| e.to_string())?),
             None => None,
@@ -307,7 +353,11 @@ impl Troupe {
         let Some(object) = &him.object else { return Ok(None) };
         let id = self.tag(app, object)?;
         // Scenery and the like have no animations: they are as they rest.
-        let Ok(graph) = app.face_graph(id) else { return Ok(None) };
+        let graph = match app.face_graph_read(id) {
+            Ok(graph) => graph,
+            Err(AnimError::Failed(why)) if is_reading(&why) => return Err(why),
+            Err(_) => return Ok(None),
+        };
         let chain = self.chain(app, graph)?;
         let Some(clip) = chain.idle() else { return Ok(None) };
         chain.sample_round(app, files, clip, f64::from(tick), true, names).map(Some).map_err(|e| e.to_string())
@@ -393,6 +443,17 @@ impl App {
         };
         let mut troupe = std::mem::take(&mut self.cinematics.troupe);
         troupe.follow(self);
+        // Nothing is sampled before every graph is in: this is asked again
+        // in each frame until then.
+        let graphs: std::collections::BTreeSet<_> = wanted.iter().map(|(graph, _)| graph).collect();
+        for graph in graphs {
+            let read = troupe.tag(self, &format!("jmad:{graph}")).and_then(|id| troupe.chain(self, id).map(drop));
+            sampled.reading |= read.is_err_and(|why| is_reading(&why));
+        }
+        if sampled.reading {
+            self.cinematics.troupe = troupe;
+            return sampled;
+        }
         for (graph, animation) in wanted {
             match troupe.camera(self, &mut files, &graph, &animation) {
                 Ok(keys) => drop(sampled.keys.insert((graph, animation), keys)),
@@ -412,7 +473,8 @@ impl App {
         let tool = &self.cinematics;
         let disc = tool.disc.disc();
         let own = tool.shown_authored().and_then(|i| tool.authored.docs.get(i)).or(disc.map(|d| &d.doc));
-        let Some((player, line)) = own.and_then(|doc| Some((Player::new(doc).ok()?, doc.to_timeline()))) else {
+        let whole = own.and_then(|doc| Some((Player::new(doc).ok()?, doc.to_timeline(), doc.script.clone())));
+        let Some((player, line, script)) = whole else {
             people.notes.extend(tool.disc.why().map(str::to_owned));
             return people;
         };
@@ -435,18 +497,25 @@ impl App {
         self.sync_tags();
         let mut troupe = std::mem::take(&mut self.cinematics.troupe);
         troupe.follow(self);
+        if troupe.shown != script {
+            troupe.drawn.clear();
+            troupe.shown = script;
+        }
         for (((actor, acting), mouth), there) in line.cast.iter().zip(&frame.actors).zip(mouths).zip(there) {
             if !there {
                 continue;
             }
             let mut him = Acted { actor: actor.name.clone(), position: acting.position, mouth, ..Acted::default() };
+            let mut reading = false;
             match troupe.act(self, actor, acting, tick, &mut him) {
-                Ok(reading) => people.reading |= reading,
+                Ok(still) => reading = still,
                 Err(why) => him.notes.push(why),
             }
             let said = him.notes.len();
             him.notes.retain(|why| !is_reading(why));
-            people.reading |= him.notes.len() < said;
+            reading |= him.notes.len() < said;
+            troupe.stand(&mut him, reading);
+            people.reading |= reading;
             people.cast.push(him);
         }
         troupe.notes = people.cast.iter().map(|him| (him.actor.clone(), him.notes.clone())).collect();

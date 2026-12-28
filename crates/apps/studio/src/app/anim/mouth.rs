@@ -14,7 +14,7 @@ use map::TagId;
 use tags::anim_sample::{NodeTransform, Pose};
 
 use super::super::face::{self, Drive};
-use super::super::{AnimError, AnimSummary, App, Raw};
+use super::super::{AnimError, AnimSummary, App, Loaded, Raw};
 use super::rig::{branch, node_label};
 use super::{AnimationDocument, doc_index, document_frame, unknown_doc};
 use crate::app::anim::MAX_FRAMES;
@@ -71,15 +71,46 @@ fn moves(n: &NodeTransform) -> bool {
     n.has_rotation || n.has_translation || n.has_scale
 }
 
+/// Where a shape is in a graph.
+enum Found {
+    /// A draft of the graph.
+    Draft(u64),
+    /// Its clip of this index, at this place in the graph.
+    Clip(usize, String),
+    /// Nowhere, and why.
+    None(String),
+}
+
 impl App {
     /// The mouth shapes the character of graph `id` has.
     pub fn anim_mouth_shapes(&mut self, id: TagId) -> Result<MouthShapes, AnimError> {
         self.ensure_anim(id)?;
-        let nodes = self.anim.loaded.as_ref().expect("loaded").skeleton();
+        let loaded = self.anim.loaded.as_ref().expect("loaded");
+        let mut wanted = Vec::new();
+        for shape in Shape::ALL {
+            match self.mouth_found(loaded, shape) {
+                Found::Clip(index, _) if self.anim_opened(id, index).is_none() => wanted.push(index),
+                Found::None(_) if shape == Shape::Open => wanted.extend(self.face_clips(None, true)),
+                _ => {}
+            }
+        }
+        self.clips_here(wanted)?;
+        let mut files = self
+            .shown_raw_files()
+            .map_err(|e| AnimError::Failed(format!("the map's resource files: {e}")))?;
+        let mut loaded = self.anim.loaded.take().expect("loaded");
+        let shapes = self.mouth_shapes_of(&mut loaded, &mut files);
+        self.anim.loaded = Some(loaded);
+        shapes
+    }
+
+    /// The mouth shapes of the graph `loaded` is, its clips read of `files`.
+    pub(in crate::app::anim) fn mouth_shapes_of(&self, loaded: &mut Loaded, files: &mut assets::ResourceFiles) -> Result<MouthShapes, AnimError> {
+        let nodes = loaded.skeleton();
         let mut face = Face::default();
         let mut rows = Vec::new();
         for shape in Shape::ALL {
-            let (from, what, change) = self.mouth_shape(id, shape)?;
+            let (from, what, change) = self.mouth_shape(loaded, files, shape)?;
             let bones = change.iter().flat_map(|c| &c.nodes).enumerate();
             let bones = bones.filter(|(_, n)| moves(n));
             let bones = bones.map(|(i, _)| node_label(&nodes, i)).collect();
@@ -94,7 +125,6 @@ impl App {
                 jaw: 0.0,
             });
         }
-        let loaded = self.anim.loaded.as_ref().expect("loaded");
         let jaw = face.jaw(face::jaw_node(&loaded.node_names));
         for row in &mut rows {
             row.jaw = jaw.get(row.shape);
@@ -102,40 +132,46 @@ impl App {
         Ok(MouthShapes { face, nodes, rows })
     }
 
+    fn mouth_found(&self, loaded: &Loaded, shape: Shape) -> Found {
+        let action = shape_action(shape);
+        if let Some(doc) = self.mouth_draft(loaded.key.tag, &action) {
+            return Found::Draft(doc);
+        }
+        let Some(entry) = face::find(&loaded.tree, face::LOOKUP, &action, true) else {
+            return Found::None(format!("no {action} overlay"));
+        };
+        let clips = loaded.graph.animations.len();
+        let index = usize::try_from(entry.animation).ok();
+        match index.filter(|i| entry.graph_index == -1 && *i < clips) {
+            Some(index) => Found::Clip(index, entry.path()),
+            None => Found::None(format!("{} is not a clip of this graph", entry.path())),
+        }
+    }
+
     fn mouth_shape(
-        &mut self,
-        id: TagId,
+        &self,
+        loaded: &mut Loaded,
+        files: &mut assets::ResourceFiles,
         shape: Shape,
     ) -> Result<(ShapeFrom, String, Option<Pose>), AnimError> {
-        self.ensure_anim(id)?;
-        let action = shape_action(shape);
-        if let Some(doc) = self.mouth_draft(id, &action) {
-            let pose = self.anim_doc(doc)?.sample(0.0);
-            return Ok((ShapeFrom::Draft(doc), action, Some(pose)));
-        }
-        let loaded = self.anim.loaded.as_ref().expect("loaded");
-        let mut why = format!("no {action} overlay");
-        if let Some(entry) = face::find(&loaded.tree, face::LOOKUP, &action, true) {
-            let path = entry.path();
-            let clips = loaded.graph.animations.len();
-            let index = usize::try_from(entry.animation).ok();
-            match index.filter(|i| entry.graph_index == -1 && *i < clips) {
-                Some(index) => {
-                    let pose = self.anim_supporting_pose(id, index, 0.0)?;
-                    return Ok((ShapeFrom::Clip(index), path, Some(pose)));
-                }
-                None => why = format!("{path} is not a clip of this graph"),
+        let why = match self.mouth_found(loaded, shape) {
+            Found::Draft(doc) => {
+                let pose = self.anim_doc(doc)?.sample(0.0);
+                return Ok((ShapeFrom::Draft(doc), shape_action(shape), Some(pose)));
             }
-        }
+            Found::Clip(index, path) => {
+                let pose = match self.anim_opened(loaded.key.tag, index) {
+                    Some(doc) => self.anim_doc(doc)?.sample(0.0),
+                    None => loaded.sample_played(index, 0.0, &mut Raw(&mut *files))?,
+                };
+                return Ok((ShapeFrom::Clip(index), path, Some(pose)));
+            }
+            Found::None(why) => why,
+        };
         if shape != Shape::Open {
             return Ok((ShapeFrom::None, why, None));
         }
-        self.clips_here(self.face_clips(None, true))?;
-        let mut files = self
-            .shown_raw_files()
-            .map_err(|e| AnimError::Failed(format!("the map's resource files: {e}")))?;
-        let loaded = self.anim.loaded.as_mut().expect("loaded");
-        let (pose, what, drive) = loaded.mouth(&mut Raw(&mut files))?;
+        let (pose, what, drive) = loaded.mouth(&mut Raw(&mut *files))?;
         let from = match drive {
             Drive::Talk | Drive::Overlay => ShapeFrom::Talk,
             Drive::Jaw(_) => ShapeFrom::Jaw,

@@ -80,6 +80,34 @@ fn a_saved_pose_goes_and_the_rest_stay() {
     assert!(app.pose_preset_delete("wave").unwrap_err().contains("wave"));
 }
 
+/// The shelf and the grips ask in every frame. None of them reads the
+/// animations, and an agent's call has them in its answer.
+#[test]
+fn his_clips_are_read_off_the_windows_thread() {
+    use crate::perf::watched::watch;
+    let (_t, mut app) = posed("aside");
+    app.loads.background = true;
+    let ask = |app: &mut App| {
+        let mut said = None;
+        let frame = watch(|| said = Some(app.pose_clips()));
+        assert_eq!(frame.reads, [""; 0]);
+        said.unwrap()
+    };
+    assert!(ask(&mut app).is_err_and(|why| is_reading(&why)), "they were read in the frame that asked");
+    let why = app.pose_clip_start("combat:idle").err();
+    assert!(why.as_deref().is_some_and(is_reading), "a clip that is on its way is not said to be missing: {why:?}");
+    assert!(app.inline(|app| app.pose_clip_start("combat:idle")).is_ok());
+
+    app.pose.chain = None;
+    for _ in 0..5_000 {
+        match ask(&mut app) {
+            Err(why) if is_reading(&why) => std::thread::sleep(std::time::Duration::from_millis(1)),
+            clips => return assert!(clips.unwrap().iter().any(|c| c.name == "combat:idle")),
+        }
+    }
+    panic!("they were never read");
+}
+
 #[test]
 fn he_stands_as_a_clip_starts() {
     let (_t, mut app) = posed("clip");

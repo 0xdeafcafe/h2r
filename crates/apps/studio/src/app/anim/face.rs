@@ -37,6 +37,7 @@ pub use super::tree::{TreeEntry, find, tree};
 use super::{AnimError, Loaded, PoseAnswer, Raw, id_text};
 use crate::app::App;
 use crate::app::audition::SoundError;
+use crate::app::edited_map::AnyMap;
 use crate::app::lips::FaceTrack;
 use crate::app::pose_brow::{Brow, brows};
 use crate::app::pose_lid::lids;
@@ -190,6 +191,18 @@ impl FaceRig {
 /// A graph's identity for the face cache, by the object posed.
 type ObjectKey = super::GraphKey;
 
+/// The animation graph the model of `object` names, as `map` has it.
+pub(super) fn graph_of(mut map: AnyMap, object: TagId) -> Result<TagId, AnimError> {
+    crate::perf::reads_files("which animations a model has");
+    let ctx = Context::read(&mut map).map_err(|e| AnimError::Failed(format!("the map's tags: {e}")))?;
+    let (_, model) = scenario_edit::object_collision::resolve(&ctx, object)
+        .map_err(|e| AnimError::Refused(format!("{}: {e}", id_text(object))))?;
+    model
+        .and_then(|m| m.animation.map(|a| a.id))
+        .filter(|id| *id != TagId::NULL)
+        .ok_or_else(|| AnimError::Refused(format!("{}: its model names no animation graph", id_text(object))))
+}
+
 impl App {
     /// The animation graph `object`'s model names, read once per object.
     pub fn face_graph(&mut self, object: TagId) -> Result<TagId, AnimError> {
@@ -197,24 +210,8 @@ impl App {
         if let Some(found) = self.anim.face_graphs.get(&key) {
             return found.clone();
         }
-        let found = (|| {
-            let mut map = self
-                .open_shown_map()
-                .map_err(|e| AnimError::Failed(format!("the map: {e}")))?;
-            let ctx = Context::read(&mut map)
-                .map_err(|e| AnimError::Failed(format!("the map's tags: {e}")))?;
-            let (_, model) = scenario_edit::object_collision::resolve(&ctx, object)
-                .map_err(|e| AnimError::Refused(format!("{}: {e}", id_text(object))))?;
-            model
-                .and_then(|m| m.animation.map(|a| a.id))
-                .filter(|id| *id != TagId::NULL)
-                .ok_or_else(|| {
-                    AnimError::Refused(format!(
-                        "{}: its model names no animation graph",
-                        id_text(object)
-                    ))
-                })
-        })();
+        let map = self.open_shown_map().map_err(|e| AnimError::Failed(format!("the map: {e}")));
+        let found = map.and_then(|map| graph_of(map, object));
         // A failure to read is asked again next time; an answer is kept.
         if !matches!(found, Err(AnimError::Failed(_))) {
             self.anim.face_graphs.insert(key, found.clone());

@@ -619,7 +619,8 @@ impl App {
         // Its helpers' calls stay in the helpers, which it goes on calling:
         // what they do to the lens and the black bars is a shot's here.
         let (before, calls) = self.cinematic_whole(&piece);
-        let cameras = self.cinematic_cameras(&piece);
+        // Its copy needs them all, so they are read here and now.
+        let cameras = self.inline(|app| app.cinematic_cameras(&piece));
         if cameras.reading {
             return Err(Refusal::Refused("The camera of its shots is still read from the disc. Try again in a moment".into()));
         }

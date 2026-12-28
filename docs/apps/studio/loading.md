@@ -1,7 +1,7 @@
 # Loading levels off the UI thread
 
 Status: Partly built. Levels (a source's map, a Map Pack map, a package, a new map, an imported level, a Halo 1 map) and their tag documents, another map's tags, bitmaps and meshes read on a worker, and the open map's saves write on one; a source's directory and executable, the preview of a hovered tag and check runs still read on the UI thread.
-Code: `crates/apps/studio/src/app/loading.rs` (`App::start_open`, `App::poll_loads`, `TagsPlan`), `crates/apps/studio/src/app/side_reads.rs` (`App::read_waits`, `App::poll_reads`), `crates/apps/studio/src/app/saves.rs` (`App::poll_saves`), `crates/apps/studio/src/app/kept_read.rs` (`Kept`), `crates/apps/studio/src/app/file_pictures.rs` (`FilePictures`), `crates/apps/studio/src/app/model_view/reading.rs`, `crates/apps/studio/src/app/package_set.rs` (`App::packages_written`), `crates/tools/scenario-edit/src/save_job.rs` (`SaveJob`), `crates/tools/tag-document/src/tag_doc.rs` (`TagDoc::into_read`, `TagDoc::adopt`), `crates/apps/studio/src/ui/play/loading.rs` (the World's waiting line), `crates/apps/studio/src/app/tag_browse.rs` (`SharedCacheFiles`), `crates/tools/scenario-edit/src/session/read.rs` (`read_map`, `read_map_offering`, `Session::install`), `crates/apps/studio/src/play/warm_copy.rs` (`Pending::offered`, the play copy). Tests: `crates/apps/studio/src/app/loading_tests.rs`, `crates/apps/studio/src/headless/never_blocks.rs`, `crates/apps/studio/src/app/side_reads_tests.rs`, `crates/apps/studio/src/app/saves_tests.rs`, `crates/apps/studio/src/api/tests/load_hold_tests.rs`, `crates/apps/studio/src/play/warm_copy.rs` (its tests).
+Code: `crates/apps/studio/src/app/loading.rs` (`App::start_open`, `App::poll_loads`, `TagsPlan`), `crates/apps/studio/src/app/side_reads.rs` (`App::read_waits`, `App::poll_reads`), `crates/apps/studio/src/app/saves.rs` (`App::poll_saves`), `crates/apps/studio/src/app/kept_read.rs` (`Kept`), `crates/apps/studio/src/app/file_pictures.rs` (`FilePictures`), `crates/apps/studio/src/app/model_view/reading.rs`, `crates/apps/studio/src/app/anim/aside.rs`, `crates/apps/studio/src/app/package_set.rs` (`App::packages_written`), `crates/tools/scenario-edit/src/save_job.rs` (`SaveJob`), `crates/tools/tag-document/src/tag_doc.rs` (`TagDoc::into_read`, `TagDoc::adopt`), `crates/apps/studio/src/ui/play/loading.rs` (the World's waiting line), `crates/apps/studio/src/app/tag_browse.rs` (`SharedCacheFiles`), `crates/tools/scenario-edit/src/session/read.rs` (`read_map`, `read_map_offering`, `Session::install`), `crates/apps/studio/src/play/warm_copy.rs` (`Pending::offered`, the play copy). Tests: `crates/apps/studio/src/app/loading_tests.rs`, `crates/apps/studio/src/headless/never_blocks.rs`, `crates/apps/studio/src/app/side_reads_tests.rs`, `crates/apps/studio/src/api/tests/cinematic_people_tests.rs`, `crates/apps/studio/src/app/pose_hand_tests.rs`, `crates/apps/studio/src/app/saves_tests.rs`, `crates/apps/studio/src/api/tests/load_hold_tests.rs`, `crates/apps/studio/src/play/warm_copy.rs` (its tests).
 Switch: none (`Loads::background`, set by the window).
 
 Studio opens the level as soon as its shape, placements and starting view
@@ -405,6 +405,7 @@ made from is another.
 | The pieces of a level's sky, and the pictures Studio draws of it (`app/sky_screen.rs`, `app/sky_outside.rs`) | `Kept` slots of the Sky page, by the sky, its hour, the camera and the size | one of those is another. Another level starts with nothing |
 | What an entry of History changed, its files, its small picture, and a commit's files (`app/past/read.rs`, `small.rs`) | `Kept` slots, by the entry and the packages' count | a package is written. A file that is the same by its hash is not read again |
 | A model's tags, geometry and pictures, its animations, its parts, and what it carries (`app/model_view/reading.rs`) | `Kept` slots, by its tag, the level, the paint and the edits | one of those is another, or a thing with another model is shown |
+| The animations of the people and the cameras of a scene (`app/cinematics/troupe.rs`), and of the character on the Rig screen (`app/pose_hand.rs`), both by `app/anim/aside.rs` | the scene's troupe, by the graph, and the Rig screen's one chain | the graph, one it inherits from or its open clips are others, or another map is open |
 | Pictures from their files: an asset's, a set's paintings, a look's previews, a card's captures, the picture that waits for a verdict (`app/file_pictures.rs`) | `FilePictures`, by the file, three read at once | a card's file has another time or size. The others are never written over |
 | The skulls' marks (`ui/kit/skull_art.rs`) | the process | never |
 
@@ -422,9 +423,15 @@ made from is another.
   frame). An edit of its shape is drawn in the frame it is made, and an edit
   of its looks or damage reads the model there and then where it is not read.
   An edit of its animations reads them there and then, so the clip goes on.
+- Somebody in a scene stands as he was drawn last while his next animation is
+  read (`Troupe::stand`). On the first look he comes with it. A shot that
+  plays an animation has its camera once all of the scene's are in.
+- The Rig screen's clips and grips say that they are read. After an edit they
+  are read there and then, so the shelf keeps its poses.
 - An agent's call, a run without a window and the browser read there and
   then (`App::aside`). A call that needs what a thread is reading waits for
-  it.
+  it, or reads it for itself (`App::chain_read`). Neither is put by in
+  `api/later.rs`, which is for what takes minutes.
 - **Check** runs between frames (`app/problems/round.rs`): a few
   milliseconds of checks a frame, our screens a state at a time, the HUD kit
   and the packages on threads. Problems says what is being looked at over
@@ -440,7 +447,10 @@ made from is another.
 ## Rules and limits
 
 - Also on the UI thread: the keys of a clip as it is first played
-  (`Chain::sample`), a scene's animation graphs (`cinematics/troupe.rs`),
+  (`Chain::sample`), the mouth of a line in a scene (`App::sound_mouth`), the
+  list of a graph's animations in a scene's properties
+  (`App::cinematic_animations`), the graph of the Clip screen
+  (`App::ensure_anim`),
   the GPU's things for a picture of another size, a picture that waits for a
   verdict beside the one of now on the page of History, a package's own
   picture as it is opened (`App::own_pixels`), what the `h2` tool says it can
