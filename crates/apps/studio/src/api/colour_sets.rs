@@ -231,6 +231,8 @@ fn found(app: &mut App, p: &P) -> Reply {
 fn pictures(app: &mut App, _: &P) -> Reply {
     super::level_sky::level(app)?;
     app.pictures_again();
+    // What the reader has sent is taken in here too: with no window, no frame does it.
+    app.pictures_follow();
     let stage = app.colours.pictures.stage().clone();
     let (word, why) = match &stage {
         Stage::Unread | Stage::Reading => ("reading", None),
