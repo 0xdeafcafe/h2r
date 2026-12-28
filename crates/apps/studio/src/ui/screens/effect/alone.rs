@@ -116,12 +116,12 @@ fn curve_says(field: &str) -> (&'static str, &'static str) {
 }
 
 /// One of a particle's own curves.
-struct Own {
-    field: &'static str,
+pub(super) struct Own {
+    pub field: &'static str,
     shape: Shape,
     line: Line,
     /// What it was, for one that was changed.
-    was: Option<Function>,
+    pub was: Option<Function>,
 }
 
 /// The tag in front, read.
@@ -129,7 +129,7 @@ pub(super) struct Alone {
     pub tag: TagId,
     pub read: Result<Read, String>,
     pub name: String,
-    own: Vec<Own>,
+    pub own: Vec<Own>,
 }
 
 impl Alone {

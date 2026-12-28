@@ -63,6 +63,10 @@ opens a fresh Studio on the same data folder. For Fonts, `font.read` opens
 the saved file in the second Studio because the native file chooser has no
 headless window.
 
+The walks that go with one drawing each sit in `headless/walks/assets/`, a file
+to an area. `effects.rs` has the effect page, an effect with nothing in it, the
+colour picker and Change many.
+
 ## Interfaces
 
 ### Write a walk
