@@ -90,8 +90,8 @@ pub const GATED: &[Gated] = &[
     },
     Gated {
         name: "What agents leave for you to review, and looks made from a concept",
-        why: "they are the work of programs on the computer, which a page cannot start",
-        instead: "none",
+        why: "the review list and its pictures stay on the computer, and a package file does not carry them. The agents that would read an answer run there too",
+        instead: "open History in ick on the computer the agents work on",
     },
     Gated {
         name: "The scene behind a menu, and the sheet of every screen",
