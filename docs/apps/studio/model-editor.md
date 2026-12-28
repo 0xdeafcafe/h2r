@@ -3,7 +3,7 @@
 Status: Partly built. One render model section at a time; the game has not loaded a saved patch yet.
 Code: `crates/apps/studio/src/app/model_edit.rs` (`App::find_model`, `App::model_section`, `App::save_mesh_edits`), `crates/apps/studio/src/app/model_view/shape.rs` (`App::sync_shape`), `crates/apps/studio/src/app/package_doc/map_patch.rs` (`put_map_patch`), `crates/apps/studio/src/api/geometry/model_edit.rs` (`mesh.open`, `mesh.op`, `mesh.stats`, `mesh.save`, `mesh.select`), `crates/tools/mesh-edit/src/modal.rs` (`Modal`), `crates/tools/mesh-edit/src/inspect.rs` (`Mesh::stats`, `Mesh::ids_in_box`).
 Tests: `crates/apps/studio/src/api/tests/model_edit_tests.rs`, the unit tests in `crates/tools/mesh-edit/src/{modal,inspect}.rs` and `app/model_view/shape.rs`.
-Switch: none. The save obeys **Allow unverified geometry writes** in desktop Edit or browser Tools > Settings > General.
+Switch: none. The save obeys **Allow unverified geometry writes** in desktop Tools or browser Tools > Settings > General.
 
 A render model (`mode`) of the open map is edited face by face on the Model screen's [Shape bench](design/model.md#shape), or over the agent API. Both work on the Modeling tool's session ([modeling.md](../../tools/mesh-edit/modeling.md)): the section opens in edit mode, every edit is a `MeshOp` applied as one undo step of the map document, and the bytes saved are the ones the map's own save writes for that section. Save puts those bytes in the edit target as a `map-patch` item. An edit the format cannot hold yet is refused at save with the reason; nothing is written.
 
