@@ -633,6 +633,7 @@ pub(crate) const CATALOGUE: &[Def] = &[
     def("back-to-shared", M::Tag, "Edits apply to", Some(Icon::Undo), "Back to shared", "Give it the shared tag again and drop its copy", R::Act(back_to_shared)).when(already_shared),
     def("text", M::Tag, "Screens", Some(Icon::Text), "Strings", "Search and edit the maps' strings and labels", R::Page("strings")),
     def("fonts", M::Tag, "Screens", Some(Icon::Text), "Fonts", "Edit the game's fonts, glyph by glyph", R::Page("fonts")),
+    def("controls", M::Tag, "Screens", Some(Icon::Controller), "Cursors and buttons", "Edit menu cursors, headset pointers and controller prompts", R::Page("controls")),
     def("engine-ui", M::Tag, "Screens", Some(Icon::Picture), "Menus and HUD", "Every menu and HUD: where it leads and what it is made of", R::Page("ui")),
     def("engine-hud", M::Tag, "Screens", Some(Icon::Picture), "HUD", "The in-game HUD: meters, reticles and text", R::Page("hud")),
     // Game: running it, and what it is played as.
@@ -992,7 +993,7 @@ mod tests {
         let level: Vec<&str> = groups(Menu::Level).into_iter().map(|(name, _)| name).collect();
         assert_eq!(level, ["Level", "Arrange", "Add", "Land", "Match"]);
         assert_eq!(ids(Menu::Level)[24..], ["skybox", "fog-tool", "light-tool", "geometry-tool", "building-tool", "squad-tool", "creature-tool", "event-tool"]);
-        assert_eq!(ids(Menu::Tag), ["tags", "all", "extract", "only-here", "back-to-shared", "text", "fonts", "engine-ui", "engine-hud"]);
+        assert_eq!(ids(Menu::Tag), ["tags", "all", "extract", "only-here", "back-to-shared", "text", "fonts", "controls", "engine-ui", "engine-hud"]);
         assert_eq!(ids(Menu::Animate), ["pose", "new-cinematic", "cinematic-drafts", "films"]);
         assert_eq!(ids(Menu::Tools), ["check", "device-builds", "account", "history", "training", "settings", "kit"]);
         let group = |menu: Menu, name: &str| groups(menu).into_iter().find(|g| g.0 == name).map(|g| g.1);
@@ -1087,7 +1088,7 @@ mod tests {
         // The pages of every map need no scenario: only Forge and
         // Lightmaps are the open level's. The renamed ids name the same
         // commands (`RENAMED`: Game variants, Clips).
-        for id in ["tags", "text", "fonts", "films", "skulls", "campaigns", "game-content"] {
+        for id in ["tags", "text", "fonts", "controls", "films", "skulls", "campaigns", "game-content"] {
             assert_eq!(off(&app, get(id)), None, "{id}");
         }
         for (old, new) in RENAMED {

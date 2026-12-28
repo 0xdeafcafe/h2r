@@ -166,6 +166,7 @@ fn destination(kind: &str, rest: &str) -> &'static str {
         ("devices", _) => icon::MONITOR_SMARTPHONE,
         ("imports", _) => icon::DRIVE,
         ("games", _) => icon::DISC,
+        ("tool", "controls") => icon::POINTER,
         ("tool", "make") => icon::SPARKLES,
         ("tool", "history") => icon::BOOKMARK,
         ("tool", "git") => icon::DIFF,

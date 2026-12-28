@@ -19,6 +19,7 @@ mod effect;
 #[cfg(feature = "native")]
 mod extract;
 pub(in crate::ui) mod fonts;
+pub(in crate::ui) mod controls;
 /// What it draws is drawn by the game's own code, as the menus are.
 #[cfg(any(feature = "native", feature = "web-screens"))]
 mod hud;
@@ -101,6 +102,7 @@ pub(super) fn all() -> Vec<Box<dyn Screen>> {
         Box::new(picture::NewPicture::default()),
         Box::new(menus::Menus::default()),
         Box::new(fonts::Fonts::default()),
+        Box::new(controls::Controls::default()),
         Box::new(skybox::Skybox::default()),
         Box::new(sound::Sound::default()),
         Box::new(package::Package::default()),
@@ -151,6 +153,7 @@ pub(super) fn all() -> Vec<Box<dyn Screen>> {
         #[cfg(feature = "web-screens")]
         Box::new(menus::Menus::default()),
         Box::new(fonts::Fonts::default()),
+        Box::new(controls::Controls::default()),
         Box::new(strings::Strings::default()),
         Box::new(tag::Tag::default()),
         Box::new(game_content::GameContent::default()),

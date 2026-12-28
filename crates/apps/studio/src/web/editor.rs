@@ -626,6 +626,10 @@ impl Editor {
         true
     }
 
+    pub fn show_controls(&mut self) {
+        self.app.open_tool_page(LinkPage::Controls);
+    }
+
     /// The Fonts page, in front.
     pub fn show_fonts(&mut self) {
         self.app.open_tool_page(LinkPage::Fonts);

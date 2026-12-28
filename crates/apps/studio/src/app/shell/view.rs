@@ -57,7 +57,7 @@ impl LinkPage {
             | LinkPage::Training
             | LinkPage::Settings
             | LinkPage::Kit => Body::Page(self),
-            LinkPage::Strings | LinkPage::Fonts => Body::Page(self),
+            LinkPage::Strings | LinkPage::Fonts | LinkPage::Controls => Body::Page(self),
         }
     }
 }

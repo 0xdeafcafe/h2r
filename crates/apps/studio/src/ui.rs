@@ -906,6 +906,9 @@ impl Studio {
         if screens::picture::has_keys(app) {
             return Context::Picture;
         }
+        if app.front_page() == Page::Link(LinkPage::Controls) {
+            return Context::Controls;
+        }
         if screens::fonts::has_keys(app) {
             return Context::Fonts;
         }
@@ -1356,7 +1359,7 @@ impl Studio {
             && app.surface() == Surface::Scene
             && !matches!(
                 context,
-                Context::Cinematic | Context::Skybox | Context::Sound | Context::Voice | Context::Clip | Context::Lips | Context::Picture | Context::Fonts | Context::Fog
+                Context::Cinematic | Context::Skybox | Context::Sound | Context::Voice | Context::Clip | Context::Lips | Context::Picture | Context::Fonts | Context::Controls | Context::Fog
             )
             && self.viewport.hovered()
         {

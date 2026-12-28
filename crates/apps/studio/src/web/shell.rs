@@ -1294,6 +1294,9 @@ impl WebStudio {
         if MenuRow::new("Fonts", "Fonts").show(ui) {
             self.editor.show_fonts();
         }
+        if MenuRow::new("Cursors and buttons", "Cursors and buttons").icon(Icon::Controller).show(ui) {
+            self.editor.show_controls();
+        }
         if MenuRow::new("Skybox", "Skybox").show(ui) {
             self.editor.show_skybox();
         }

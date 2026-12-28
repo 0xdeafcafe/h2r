@@ -241,6 +241,7 @@ pub mod shared_refs;
 pub mod effect_edit;
 pub mod fx;
 pub mod font_edit;
+pub mod controls;
 /// Films and screenshots: the browser, the film player and the screenshot
 /// viewer's document (docs/apps/studio/films.md).
 pub mod dates;
@@ -1403,6 +1404,7 @@ pub struct App {
     pub cinematic_drafts: cinematic_drafts::Drafts,
     /// The Font editor: Halo 2's packed fonts (docs/apps/studio/fonts.md).
     pub font_edit: font_edit::FontEdit,
+    pub controls: controls::Desk,
     /// Films & Screenshots (docs/apps/studio/films.md).
     pub films: films::Films,
     /// What the package page shows and has picked.
@@ -1833,6 +1835,7 @@ impl App {
             scripts: ScriptsTool::default(),
             cinematic_drafts: cinematic_drafts::Drafts::default(),
             font_edit: font_edit::FontEdit::default(),
+            controls: controls::Desk::default(),
             films: films::Films::default(),
             changes_page: changes_view::ChangesPage::default(),
             map_text: map_text::MapText::default(),

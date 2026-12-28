@@ -1151,7 +1151,7 @@ fn a_link_page_is_its_own_page_not_a_body_over_world() {
 }
 
 /// The pages the menus open, with what each is.
-fn menu_pages() -> [(&'static str, Page); 13] {
+fn menu_pages() -> [(&'static str, Page); 14] {
     [
         ("engine-session", Page::Link(LinkPage::Session)),
         ("engine-rendering", Page::Link(LinkPage::Rendering)),
@@ -1162,6 +1162,7 @@ fn menu_pages() -> [(&'static str, Page); 13] {
         ("engine-hud", Page::Doc(Doc::Hud)),
         ("text", Page::Link(LinkPage::Strings)),
         ("fonts", Page::Link(LinkPage::Fonts)),
+        ("controls", Page::Link(LinkPage::Controls)),
         ("films", Page::Link(LinkPage::Films)),
         ("devices", Page::Link(LinkPage::Devices)),
         ("pose", Page::Link(LinkPage::Pose)),

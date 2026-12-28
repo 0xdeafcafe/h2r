@@ -137,6 +137,7 @@ pub mod kinds;
 pub mod day_rows;
 mod fog_shore;
 pub mod font_edit;
+pub mod controls;
 pub mod level_fog;
 pub mod looks;
 pub mod mist_places;
@@ -759,6 +760,7 @@ pub struct App {
     pub hopper_preset: Option<usize>,
     playlists: playlists::Held,
     pub font_edit: font_edit::FontEdit,
+    pub controls: controls::Desk,
     pub string_drafts: string_drafts::StringDrafts,
     #[cfg(feature = "web-screens")]
     pub ui_screens: ui_screens::UiScreens,
@@ -945,6 +947,7 @@ impl App {
             hopper_preset: None,
             playlists: Default::default(),
             font_edit: Default::default(),
+            controls: controls::Desk::default(),
             string_drafts: Default::default(),
             pairing: Default::default(),
             frame: Default::default(),

@@ -321,6 +321,7 @@ impl Studio {
             _ if screens::cinematic::has_keys(app) => Context::Cinematic,
             _ if screens::playlists::has_keys(app) => Context::Playlists,
             _ if screens::fonts::has_keys(app) => Context::Fonts,
+            Page::Link(LinkPage::Controls) => Context::Controls,
             Page::Tag | Page::Doc(Doc::Tag(_)) if self.tags.data_active => Context::TagData,
             // History answers its own keys.
             Page::Link(LinkPage::History) => Context::History,

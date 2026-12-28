@@ -76,6 +76,8 @@ pub enum Context {
     Picture,
     /// The Fonts page: a font's sheet, a character of it and a line in it.
     Fonts,
+    /// The cursor, headset pointer and button pictures of a package.
+    Controls,
     /// The UI Screens canvas.
     UiScreens,
     /// The game type script's text.
@@ -92,7 +94,7 @@ pub enum Context {
 
 impl Context {
     /// The cheat sheet's order.
-    pub const ALL: [Context; 33] = [
+    pub const ALL: [Context; 34] = [
         Context::Global,
         Context::Home,
         Context::Guide,
@@ -121,6 +123,7 @@ impl Context {
         Context::Lips,
         Context::Picture,
         Context::Fonts,
+        Context::Controls,
         Context::UiScreens,
         Context::Script,
         Context::Console,
@@ -156,6 +159,7 @@ impl Context {
             | Context::Lips
             | Context::Picture
             | Context::Fonts
+            | Context::Controls
             | Context::UiScreens
             | Context::Script
             | Context::Console
@@ -215,6 +219,7 @@ impl Context {
             Context::Lips => "lips",
             Context::Picture => "picture",
             Context::Fonts => "fonts",
+            Context::Controls => "controls",
             Context::UiScreens => "ui-screens",
             Context::Script => "script",
             Context::Console => "console",
@@ -254,6 +259,7 @@ impl Context {
             Context::Lips => "Lips",
             Context::Picture => "Picture",
             Context::Fonts => "Fonts",
+            Context::Controls => "Cursors and buttons",
             Context::UiScreens => "UI Screens",
             Context::Script => "Script editor",
             Context::Console => "Terminal",
@@ -1046,6 +1052,24 @@ pub const TABLE: &[Shortcut] = &[
     panel(key("Enter"), X::Picture, "Put down what was put on"),
     panel(key("Delete"), X::Picture, "Clear what is selected of the layer"),
     panel(key("Escape"), X::Picture, "Take off what was put on, or select nothing"),
+    // The cursor canvas, headset and button grid share one page.
+    panel(key("1"), X::Controls, "Edit the cursor"),
+    panel(key("2"), X::Controls, "Try it in the headset"),
+    panel(key("3"), X::Controls, "Edit the button pictures"),
+    panel(key("N"), X::Controls, "Copy the picked set and name it"),
+    panel(key("F2"), X::Controls, "Rename your set"),
+    panel(key("Delete"), X::Controls, "Delete your set"),
+    panel(key("Tab"), X::Controls, "Move to the next control"),
+    panel(key("Left"), X::Controls, "Move the hot spot or selection left, or adjust the menu"),
+    panel(key("Right"), X::Controls, "Move the hot spot or selection right, or adjust the menu"),
+    panel(key("Up"), X::Controls, "Move the hot spot up, or pick the set, button or menu row above"),
+    panel(key("Down"), X::Controls, "Move the hot spot down, or pick the set, button or menu row below"),
+    panel(key("Enter"), X::Controls, "Replace the picture, keep a name or choose a menu item"),
+    over(panel(key("Space"), X::Controls, "Hold the cursor down on the menu")),
+    panel(key("B"), X::Controls, "Show both eyes or one"),
+    panel(key("C"), X::Controls, "Compare all button sets or see one"),
+    panel(key("P"), X::Controls, "Listen for the button that presses the picked control"),
+    panel(key("Escape"), X::Controls, "Stop listening or cancel a name"),
     // The Fonts page (`ui::screens::fonts`): the sheet, a character and the
     // game's screen each answer the ones that are theirs.
     panel(key("1"), X::Fonts, "The sheet of characters"),
