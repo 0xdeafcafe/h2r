@@ -142,3 +142,62 @@ The report's `settle_ms` is the capture's wait for the UI. The step's
 `took_ms` includes opening and capturing the state. The command exits 1 if it records
 a failed step, a layout finding or a contact-sheet error. The run directory
 also contains each worker's Studio log.
+
+## Studio match
+
+`studio-match` uses the photo tour's manifest, sizes, page states and
+three isolated Studio workers. It draws the HTML in an installed Chrome
+or Chromium at the same viewport and 2× scale. The bundled browser
+helper uses Node.js on PATH and opens the drawings with their local CSS,
+fonts and images.
+
+```sh
+cargo xtask studio-match --studio target/debug/h2studio --disc disc/halo2.iso --drawings /path/to/drawings
+```
+
+`--only PATTERN` selects tour steps, `--theme dark|light|both` selects
+appearances and defaults to both, and `--out DIR` sets the parent for a
+fresh `match-*` directory. The default parent is `studio-match` under
+`RUSH_KEEP`, then under the host cache. Outputs stay outside Git.
+Use the Studio containing the paint capture API and its matching
+`level-view` beside it for the World steps.
+
+The command looks for each step's drawing stem, step ID and page key in
+that order, in the area's subdirectory and the drawings directory.
+A `-dark.html` or `-light.html` file supplies that theme. Plain `.html`
+supplies dark. When only dark exists for a step, the light capture
+compares geometry and typography and the page report names the missing
+light palette. A step with no reference records a coverage failure.
+The viewport clips drawings laid out at a fixed CSS width or height.
+
+| Measurement | Source and match |
+| --- | --- |
+| Captions | Chrome supplies computed font family, size, weight, ink and background plus text bounds. Studio supplies the kit's painted text runs. Fixed words pair by visible caption. Repeated captions pair by position and role. |
+| Lists and forms | Comparable rows pair by label first and then by layout role and proximity. Measurements include row pitch, arrow, icon and name insets, the reserved gap at the right edge, label column width, field height and gaps around groups. Variable text pairs by role for typography and ink. |
+| Boxes | Bands, fields and other named boxes pair by role and position. Unlabelled paint needs a close geometric match. The comparison measures position, width, height, fill, gradient ends where available, and line colour. |
+
+Open `index.html` for repeated differences grouped by theme, role,
+metric and measured delta. Each page links to the two pictures and a
+table with the worst measurements first. Selecting a measurement
+highlights both bounds. `results.json` contains the same measurements
+and their acceptance status. The `drawings` and `measurements` folders
+hold the browser and Studio records.
+
+Each CSS pixel counts as one Studio point. Geometry and font sizes fail
+above 1 point, and a colour fails when any RGBA channel differs by more
+than 4 on the 0 to 255 scale. Font family and weight changes also fail
+when both are known. The contrast ratio is a diagnostic where text and
+background are available. Text runs and rectangles reflect each
+renderer's measuring conventions. Unpaired items and unavailable
+measurements appear in the report. An unavailable capture, a missing
+reference or an unmatched required caption or structure exits 1 along
+with out-of-tolerance measurements. The paint probe sees kit controls
+and common drawing primitives. Image content, arbitrary vector paths,
+stock ImGui drawing outside those hooks and a separate window covering
+a region have limited coverage.
+
+Accepted differences live in
+`crates/tools/xtask/src/studio_tour/matching/accepted.json`. An entry
+names the exact `step`, `theme`, `role`, `metric` (the `key` in
+`results.json`), `what`, `drawn` and `built` values and a non-empty
+`reason`. The table keeps the measurement and shows the reason.
