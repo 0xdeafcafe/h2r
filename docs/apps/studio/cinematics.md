@@ -1,7 +1,7 @@
 # Cinematics in Studio
 
 Status: Partly built. Slices 1 to 3b (list, play, stop, scrub, camera point edits, the set piece, the timeline panel with cut styles and moved calls), possess and record, the main menu's flythrough, and package cinematics (new from a template, camera points, flags, titles and JMA shots, saved as package source), and the seek, pause and step in the game, which have no recorded successful run (slice 5); the map's own title and flag edits (slice 4) are not built.
-Code: `crates/apps/studio/src/app/cinematics.rs` (`App::sync_cinematics`, `App::run_cinematic`, `App::cinematic_retime`, `App::cinematic_add_shot`, `Facts`), `crates/apps/studio/src/app/cinematics/bsp.rs` (`inherited`, `own_switch`, `anchor`, `App::cinematic_scene_bsp`, `App::cinematic_view_bsp`), `crates/apps/studio/src/app/cinematics/seek.rs` (`Session::run_from`, `start_failed`, `App::cinematic_say`), `crates/apps/studio/src/app/cinematics/set_piece.rs` (`read`, `retime`, `add_shot`), `crates/apps/studio/src/app/cinematics/set_piece/edit.rs` (`CutStyle`, `insert_at`, `move_call`), `crates/apps/studio/src/app/cinematics/timeline.rs` (`tracks`, `View`), `crates/apps/studio/src/app/cinematics/timeline_edit.rs`, `crates/apps/studio/src/app/cinematics/lanes.rs` (`setups`), `crates/apps/studio/src/app/cinematics/troupe.rs` (`App::cinematic_people`), `crates/apps/studio/src/app/cinematics/voices.rs`, `crates/apps/studio/src/app/cinematics/markers.rs`, `crates/apps/studio/src/api/cinematic_marks.rs`, `crates/apps/studio/src/app/cinematics/{sheet,acts,line}.rs`, `crates/apps/studio/src/ui/screens/cinematic/`, `crates/apps/studio/src/app/cinematics/words.rs` (`call_words`, `game_problem`), `crates/apps/studio/src/app/cinematics/take.rs`, `crates/apps/studio/src/app/cinematics/history.rs`, `crates/apps/studio/src/app/cinematics/authored.rs` (`Authored`, `Edit`, `Template`, `App::cinematic_new`, `App::cinematic_author`, `App::cinematic_save`, `App::cinematic_shot_import`), `crates/tools/workspace/src/cinematic.rs` (`Cinematic`, `Cinematic::compiled`), `crates/formats/jma/src/camera_track.rs` (`camera_frames`), `crates/apps/studio/src/app/cinematic_drafts.rs`, `crates/apps/studio/src/app/camera_keys.rs`, `crates/apps/studio/src/ui/cinematic_drafts.rs`, `crates/apps/studio/src/viewport/cinematics.rs` (`shown`, `AuthoredKey`), `crates/apps/studio/src/app/cinematics/curves.rs`, `crates/formats/hs/src/cinematic.rs` (`timeline`, `timeline_in`, `Lookup`), `crates/formats/hs/src/recording_capture.rs` (`encode`), `crates/formats/hs/src/recording_curves.rs` (`Curves`), `crates/extensions/agent/src/cinematic.rs` (`install`), `crates/extensions/agent/src/sim/possess.rs` (`install`). Tests: `crates/apps/studio/src/app/cinematics_tests.rs`, `crates/apps/studio/src/headless/cine_shots.rs` (the page on the disc's maps: the timeline at both ends, the inspector, a `camera_set` shot's editable rows, a map with no scenes; `cine-*.png` in `<temp>/studio-frame-shots/`), `crates/apps/studio/src/headless/glyph_shots.rs` (a late event's row under the legend for open-ended items, a possessed actor; `glyph-late-event.png`, `glyph-live.png`), `crates/apps/studio/src/api/tests/{cinematic_authoring_tests,cinematic_people_tests}.rs`, `crates/apps/studio/src/app/cinematics/voices_tests.rs`, `crates/tools/workspace/src/cinematic.rs` (its tests), `crates/apps/studio/src/app/cinematics/{set_piece_tests,timeline_tests,take_tests,seek_tests,bsp_tests}.rs`, `crates/apps/studio/src/app/cinematics/set_piece/edit_tests.rs`, `crates/formats/hs/src/recording_capture_tests.rs`, `crates/formats/hs/src/recording_curves_tests.rs`, `crates/apps/studio/src/app/cinematics/curves_tests.rs`, `crates/extensions/agent/src/sim/possess_tests.rs`.
+Code: `crates/apps/studio/src/app/cinematics.rs` (`App::sync_cinematics`, `App::run_cinematic`, `App::cinematic_retime`, `App::cinematic_add_shot`, `Facts`), `crates/apps/studio/src/app/cinematics/bsp.rs` (`inherited`, `own_switch`, `anchor`, `App::cinematic_scene_bsp`, `App::cinematic_view_bsp`), `crates/apps/studio/src/app/cinematics/seek.rs` (`Session::run_from`, `start_failed`, `App::cinematic_say`), `crates/apps/studio/src/app/cinematics/set_piece.rs` (`read`, `retime`, `add_shot`), `crates/apps/studio/src/app/cinematics/set_piece/edit.rs` (`CutStyle`, `insert_at`, `move_call`), `crates/apps/studio/src/app/cinematics/timeline.rs` (`tracks`, `View`), `crates/apps/studio/src/app/cinematics/timeline_edit.rs`, `crates/apps/studio/src/app/cinematics/lanes.rs` (`setups`), `crates/apps/studio/src/app/cinematics/troupe.rs` (`App::cinematic_people`), `crates/apps/studio/src/app/cinematics/told.rs` (`whole`, `before`, `there`, `light`), `crates/apps/studio/src/app/cinematics/disc.rs` (`App::cinematic_tell`), `crates/apps/studio/src/app/cinematics/named.rs` (`objects`, `titles`), `crates/apps/studio/src/app/cinematics/voices.rs`, `crates/apps/studio/src/app/cinematics/markers.rs`, `crates/apps/studio/src/api/cinematic_marks.rs`, `crates/apps/studio/src/app/cinematics/{sheet,acts,line}.rs`, `crates/apps/studio/src/ui/screens/cinematic/`, `crates/apps/studio/src/app/cinematics/words.rs` (`call_words`, `game_problem`), `crates/apps/studio/src/app/cinematics/take.rs`, `crates/apps/studio/src/app/cinematics/history.rs`, `crates/apps/studio/src/app/cinematics/authored.rs` (`Authored`, `Edit`, `Template`, `App::cinematic_new`, `App::cinematic_author`, `App::cinematic_save`, `App::cinematic_shot_import`), `crates/tools/workspace/src/cinematic.rs` (`Cinematic`, `Cinematic::compiled`), `crates/formats/jma/src/camera_track.rs` (`camera_frames`), `crates/apps/studio/src/app/cinematic_drafts.rs`, `crates/apps/studio/src/app/camera_keys.rs`, `crates/apps/studio/src/ui/cinematic_drafts.rs`, `crates/apps/studio/src/viewport/cinematics.rs` (`shown`, `AuthoredKey`), `crates/apps/studio/src/app/cinematics/curves.rs`, `crates/formats/hs/src/cinematic.rs` (`timeline`, `timeline_in`, `Lookup`), `crates/formats/hs/src/recording_capture.rs` (`encode`), `crates/formats/hs/src/recording_curves.rs` (`Curves`), `crates/extensions/agent/src/cinematic.rs` (`install`), `crates/extensions/agent/src/sim/possess.rs` (`install`). Tests: `crates/apps/studio/src/app/cinematics_tests.rs`, `crates/apps/studio/src/headless/cine_shots.rs` (the page on the disc's maps: the timeline at both ends, the inspector, a `camera_set` shot's editable rows, a map with no scenes; `cine-*.png` in `<temp>/studio-frame-shots/`), `crates/apps/studio/src/headless/glyph_shots.rs` (a late event's row under the legend for open-ended items, a possessed actor; `glyph-late-event.png`, `glyph-live.png`), `crates/apps/studio/src/api/tests/{cinematic_authoring_tests,cinematic_people_tests}.rs`, `crates/apps/studio/src/app/cinematics/voices_tests.rs`, `crates/tools/workspace/src/cinematic.rs` (its tests), `crates/apps/studio/src/app/cinematics/{set_piece_tests,told_tests,line_tests,timeline_tests,take_tests,seek_tests,bsp_tests}.rs`, `crates/apps/studio/src/app/cinematics/set_piece/edit_tests.rs`, `crates/formats/hs/src/recording_capture_tests.rs`, `crates/formats/hs/src/recording_curves_tests.rs`, `crates/apps/studio/src/app/cinematics/curves_tests.rs`, `crates/extensions/agent/src/sim/possess_tests.rs`.
 Switch: none.
 
 | Piece | Where it lives | Studio reads | Studio writes |
@@ -101,6 +101,41 @@ So `c01_outro_scene_06` (01b) reads with `open` 0: its camera event lasts
 `01_outro_06`'s frames, the two sleeps end on that frame, and the scene is
 those frames and the 69-tick fade after them. An animation the map lacks,
 or a global some script sets, leaves the sleep open as before.
+
+#### The picture of one
+
+`App::cinematic_tell` (`app/cinematics/disc.rs`) makes a document of the
+script that nobody changes, and the picture shows it with the player that
+shows a package cinematic. The rows stay the script's own.
+
+A scene leaves much to other scripts: one makes its objects, others wait and
+then light it or speak. `told::whole` puts the calls of every script it calls
+or wakes at the tick it does so. The lens, the bars and the objects that are
+there can come from the scenes before it: `told::before` reads those from the
+script that calls it, when exactly one does.
+
+| In the picture | From |
+|---|---|
+| The camera of an animated shot | the graph's camera bone at each frame, in the frame of the cutscene flag the call names. The bone's own forward is where it looks |
+| The lens | `camera_set_field_of_view`, its travel included |
+| Somebody, or something, that acts | the objects the level names (`named::objects`, people too), posed by the animation of the last call. A `_relative` one is played in the frame of the object it names |
+| Who is there | `object_create`, `_anew` and `_containing`, `object_destroy` and `object_hide`. One that no script has made by then is there, unless this cutscene makes it later |
+| An animation that has ended | its last frame, until its actor does something else |
+| A title | the level's words and times by its name (`named::titles`), in English |
+| Fades | a `fade_out` and the `fade_in` after it, as one cover |
+| Black bars | `cinematic_start`, `cinematic_stop` and `cinematic_show_letterbox`, at the tick |
+| The light on people | `cinematic_lighting_set_primary_light`, `_secondary_light` and `_ambient_light` ([below](#people-in-the-picture)) |
+
+What it could not read shows over the picture and in `cine.people`.
+
+A level opens on its first cutscene that has a shot, else the first with a
+title (`opens_on`).
+
+**Make it mine** (`cine.mine`) copies the script into the package with the
+same cameras, lenses, titles, bars and people. A fade with both of its
+halves becomes a clip. What a document has no clip for stays a call: the
+helper scripts, scenery animations and a lens beside a shot that has no
+camera here. It asks to try again while a camera is still read from the disc.
 
 ### Play and stop
 
@@ -271,8 +306,8 @@ camera path and the playhead's camera
 
 A package cinematic's animation shot is drawn the same way: it compiles to
 sampled points and a `camera_set` each (`app::cinematics::authored::camera_points`).
-A Halo 2 `camera_set_animation(_relative)` shot has no path and no frustum:
-Studio does not sample the camera clip of its jmad.
+A Halo 2 `camera_set_animation(_relative)` shot has the frustum at the
+playhead and no path ([The picture of one](#the-picture-of-one)).
 
 Who draws them:
 
@@ -287,10 +322,14 @@ Studio opens the viewport on the first authored point with its default lens
 
 ### Scrub and look through
 
-The playhead is Studio's. `app::cinematics::pose_at` gives the camera at a
-tick: the last `camera_set`'s point, or the straight line to it from the one
-before while its ticks run. `app::cinematics::lens_at` gives the lens the
-same way: the last `camera_set_field_of_view`'s angle, or the straight line
+The playhead is Studio's. `CinematicsTool::camera_at_tick` gives the camera
+at a tick from the document the picture shows
+([The picture of one](#the-picture-of-one)): the last `camera_set`'s point,
+or on the way to it from the one before while its ticks run, slow at both
+ends, or the frame of a camera animation. Where the picture has none,
+`app::cinematics::pose_at` has the `camera_set`s with a straight line
+between. `told::lens_at` gives the lens: the last
+`camera_set_field_of_view`'s angle, or the straight line
 to it while its ticks run. Scrubbing moves the frustum and its lens on the
 stage, with or without a game. With `cinematic.scrub {look_through: true}`, Studio's own game
 draws from that camera through the Game panel's free view
@@ -598,8 +637,8 @@ and what is wrong with them, with no UI. `acts.rs` turns a gesture into the
 
 ### People in the picture
 
-`App::cinematic_people` (`app/cinematics/troupe.rs`) puts the cast of a
-package cinematic in Studio's own picture at the tick shown, and
+`App::cinematic_people` (`app/cinematics/troupe.rs`) puts the cast of the
+shown cinematic in Studio's own picture at the tick shown, and
 `viewport::ghost` draws them. It reads the document each frame, so a key that
 is dragged shows at once. A click on a posed actor selects its track. The
 outline follows the posed model and uses the thicker selection line for the
@@ -609,6 +648,7 @@ actor of the selected track or clip.
 |---|---|
 | The model | the actor's tag, or the object he is in the level, read in the background |
 | The pose | the Body track's animations, blended by their fades. With none, or one that only comes in, the `idle` of his own animations is under it |
+| The light | Studio's own, or what the disc's script has on at the tick (`ghost::lit`): the primary light with its direction, white and as bright as its colour is, and from all round the ambient light with a quarter of the secondary |
 | The mouth | `Player::mouths`: the Face clip, or else the mouth the line's sound has, as [the build](#a-mouth-on-the-timeline) has it. A Face clip lays its five shapes. A sound lays `talk` alone, as the game does |
 
 A line's sound moves the mouth as it is drawn in
@@ -619,9 +659,10 @@ A line's sound moves the mouth as it is drawn in
 |---|---|
 | People are drawn over the level | a wall between them and the camera doesn't hide them |
 | Somebody the level itself places is also drawn where it places him | the level's own picture has him |
-| Each animation starts at the actor's own place | it doesn't go on from where the last one's first bone got to, as [the build](#an-actor-on-its-way) does, nor does the movement in the animation carry him |
+| Each animation starts at the actor's own place, or at the object it is played from | it doesn't go on from where the last one's first bone got to, as [the build](#an-actor-on-its-way) does, nor does the movement in the animation carry him |
 | Recordings, weapons and expressions don't show | the game has them |
-| Nobody is posed in a level's own cutscene | **Make it mine** first |
+| In a level's own, what is tied to somebody (`objects_attach`), an object's size and camera shakes don't show, and everybody has the light | the document has nothing for them |
+| The scenery of a level's own has no pose in the copy **Make it mine** makes | its animation stays a call |
 | While Studio's own game shows the cutscene | the game draws its own people |
 
 ### Playing here
