@@ -167,6 +167,7 @@ pub(super) fn input(ui: &Ui, stage: &mut dyn Stage, pointer: &Pointer, press: Pr
     if drawing || (way == Way::Stream && press.double) {
         return bend(stage, press, ground);
     }
+    stage.desk_mut().water.pools.gesture += 1;
     if grip(stage, pointer, press, pixel, size) {
         return true;
     }
@@ -209,6 +210,7 @@ fn bend(stage: &mut dyn Stage, press: Press, ground: Option<Vec3>) -> bool {
 /// A press on a corner, a bend, an edge or the arrow of the picked body.
 fn grip(stage: &mut dyn Stage, pointer: &Pointer, press: Press, pixel: [f32; 2], size: [f32; 2]) -> bool {
     let screen = Screen { camera: &pointer.camera, aspect: pointer.aspect, origin: [0.0; 2], size };
+    let gesture = stage.desk().water.pools.gesture;
     let Some(pools) = stage.pools() else { return false };
     let Some(body) = pools.picked().cloned() else { return false };
     let drag = 'found: {
@@ -234,7 +236,7 @@ fn grip(stage: &mut dyn Stage, pointer: &Pointer, press: Press, pixel: [f32; 2],
                 && let Some(p) = plane(pointer, &body.shape, pools.on_ground([places[n][0], places[n][1]]).or(Some(places[n])))
             {
                 let shape = pools::with_more(&body.shape, n, [snap(p[0]), snap(p[1])]);
-                pools.put(Body { shape, ..body });
+                pools.put_drag(Body { shape, ..body }, gesture);
                 break 'found Some(Drag::Corner(n + 1));
             }
         }
@@ -250,6 +252,7 @@ fn grip(stage: &mut dyn Stage, pointer: &Pointer, press: Press, pixel: [f32; 2],
 
 /// `drag` with the pointer where it is now, done to the body it is of.
 fn follow(stage: &mut dyn Stage, pointer: &Pointer, drag: Drag, ground: Option<Vec3>, pixel: [f32; 2]) -> Drag {
+    let gesture = stage.desk().water.pools.gesture;
     if let Drag::Press { from, to, pixel: began, moved } = drag {
         let to = ground.map(|p| [snap(p[0]), snap(p[1]), p[2]]).or(to);
         return Drag::Press { from, to, pixel: began, moved: moved || apart(pixel, began) > SLOP };
@@ -278,7 +281,7 @@ fn follow(stage: &mut dyn Stage, pointer: &Pointer, drag: Drag, ground: Option<V
         Drag::Press { .. } => return drag,
     };
     if let Some(shape) = shape.filter(|s| *s != body.shape) {
-        pools.put(Body { shape, ..body });
+        pools.put_drag(Body { shape, ..body }, gesture);
     }
     drag
 }

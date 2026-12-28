@@ -393,6 +393,7 @@ fn lay_and_raise_a_water_plane() -> Result<()> {
             );
             clear_pointer(w)
         });
+        let laid = pool(&w.app)?.clone();
         w.step("raise-with-the-arrow", |w| {
             let before = pool(&w.app)?.shape.z().context("sheet has no height")?;
             raise_arrow(w, "water height")?;
@@ -419,10 +420,14 @@ fn lay_and_raise_a_water_plane() -> Result<()> {
         w.step("sheet-picture", |w| w.compare(&before, w.view()?, patch(w, BRUSH, 8., 2.)?, true));
         w.step("undo-height", |w| {
             w.shortcut(Key::Z, false)?;
-            ensure!(pool(&w.app)? == &drawn, "Undo did not put the sheet back");
+            ensure!(pool(&w.app)? == &drawn, "Undo did not take back the wheel adjustment");
+            w.shortcut(Key::Z, false)?;
+            ensure!(pool(&w.app)? == &laid, "Undo did not take back the arrow drag in one step");
             Ok(())
         });
         w.step("redo-height", |w| {
+            w.shortcut(Key::Z, true)?;
+            ensure!(pool(&w.app)? == &drawn, "Redo did not restore the arrow drag");
             w.shortcut(Key::Z, true)?;
             ensure!(pool(&w.app)? == &raised, "Redo did not raise the sheet again");
             Ok(())

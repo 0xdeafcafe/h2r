@@ -84,6 +84,8 @@ pub struct Tool {
     /// The picked corner or bend of it, for Delete.
     pub corner: Option<usize>,
     pub drag: Option<Drag>,
+    /// Number of the latest pointer gesture.
+    pub gesture: u64,
     /// The bends of the stream being drawn.
     pub stream: Vec<Vec3>,
     /// The look the next water takes; none is the usual one of its way.
@@ -452,6 +454,11 @@ impl Pools for App {
 
     fn put(&mut self, body: Body) {
         let done = self.pool_put(body);
+        self.pools_say(done);
+    }
+
+    fn put_drag(&mut self, body: Body, gesture: u64) {
+        let done = self.level_water_drag(&Op::Put { body, at: None }, gesture);
         self.pools_say(done);
     }
 

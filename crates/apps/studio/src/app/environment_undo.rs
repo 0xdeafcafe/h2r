@@ -114,7 +114,11 @@ impl Step {
     /// It is of one numbered drag, which is one step however long the pointer
     /// rests on its way.
     fn is_held(&self) -> bool {
-        matches!(self, Step::LevelSky(before) if before.is_drag())
+        match self {
+            Step::LevelSky(before) => before.is_drag(),
+            Step::LevelWater(before) => before.is_drag(),
+            _ => false,
+        }
     }
 
     /// What it does, for the name of an undo step.

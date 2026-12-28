@@ -172,20 +172,29 @@ pub struct Before {
     /// Which control the step is of: two in a row are one step. None for a
     /// step that stands alone.
     control: Option<String>,
+    gesture: Option<u64>,
 }
 
 impl Before {
-    fn now(app: &App, control: Option<String>) -> Before {
-        Before { waters: app.pairing.environment.own.water.doc.clone().map(Box::new), control }
+    fn now(app: &App, control: Option<String>, gesture: Option<u64>) -> Before {
+        Before { waters: app.pairing.environment.own.water.doc.clone().map(Box::new), control, gesture }
     }
 
     pub(crate) fn joins(&self, other: &Before) -> bool {
-        self.control.is_some() && self.control == other.control
+        match (self.gesture, other.gesture) {
+            (Some(a), Some(b)) => a == b,
+            (None, None) => self.control.is_some() && self.control == other.control,
+            _ => false,
+        }
+    }
+
+    pub(crate) fn is_drag(&self) -> bool {
+        self.gesture.is_some()
     }
 
     /// Puts it back, and answers the step the other way.
     pub(crate) fn put_back(self, app: &mut App) -> Before {
-        let inverse = Before::now(app, None);
+        let inverse = Before::now(app, None, None);
         put(app, self.waters.map(|w| *w));
         inverse
     }
@@ -212,7 +221,7 @@ pub(in crate::app) fn unlisted(app: &mut App, ops: &[Op]) -> Result<Option<Befor
     if next == was {
         return Ok(None);
     }
-    let before = Before::now(app, None);
+    let before = Before::now(app, None, None);
     put(app, Some(next));
     Ok(Some(before))
 }
@@ -246,6 +255,14 @@ impl App {
 
     /// Does all of `ops` or none, as one step of Undo.
     pub fn level_water_edit_all(&mut self, ops: &[Op]) -> Result<(), String> {
+        self.edit_level_water(ops, None)
+    }
+
+    pub(in crate::app) fn level_water_drag(&mut self, op: &Op, gesture: u64) -> Result<(), String> {
+        self.edit_level_water(std::slice::from_ref(op), Some(gesture))
+    }
+
+    fn edit_level_water(&mut self, ops: &[Op], gesture: Option<u64>) -> Result<(), String> {
         level_docs::follow(self)?;
         let was = self.pairing.environment.own.water.open()?.cloned().unwrap_or_default();
         let mut next = was.clone();
@@ -256,7 +273,7 @@ impl App {
             return Ok(());
         }
         let control = if let [op] = ops { control(&was, op) } else { None };
-        let step = Step::LevelWater(Before::now(self, control));
+        let step = Step::LevelWater(Before::now(self, control, gesture));
         environment_undo::note(self, step);
         put(self, Some(next));
         Ok(())
