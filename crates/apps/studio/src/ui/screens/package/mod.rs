@@ -281,10 +281,11 @@ impl Screen for Package {
     }
 
     fn panes(&self, app: &App) -> Vec<Pane> {
-        if app.package_document.read.is_none() {
-            return Vec::new();
-        }
         let mut panes = self.changes.own_panes(app);
+        // The list of packages stands at the left with none open too.
+        if app.package_document.read.is_none() {
+            return panes;
+        }
         let editable = app.package_document.read.as_ref().is_some_and(|r| r["editable"] == true);
         let sharing = editable && app.changes_page.view == View::Sharing;
         let picked = selected(app);
@@ -333,7 +334,12 @@ impl Screen for Package {
     }
 
     fn pane(&mut self, id: &str, cx: &mut Cx<'_, '_>) {
-        let Some(read) = read(cx.app) else { return };
+        let Some(read) = read(cx.app) else {
+            if id == crate::app::panes::PACKAGES {
+                self.changes.own_pane(id, cx);
+            }
+            return;
+        };
         self.keys(cx, &read);
         if self.changes.own_pane(id, cx) {
             return;

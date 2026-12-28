@@ -495,6 +495,14 @@ impl Headless {
         self.ctx.io_mut().add_key_event(key, down);
     }
 
+    /// Hold what a text box takes its shortcuts with, or let it go: Command
+    /// on a Mac, whose boxes do not take Ctrl+A, and Ctrl elsewhere.
+    #[cfg(test)]
+    pub(crate) fn hold_command(&mut self, down: bool) {
+        let key = if cfg!(target_os = "macos") { dear_imgui_rs::Key::ModSuper } else { dear_imgui_rs::Key::ModCtrl };
+        self.hold(key, down);
+    }
+
     /// Pick the menu item `id` as the system's menu does, with its key or
     /// with a click, for the next frame.
     #[cfg(test)]
@@ -1309,9 +1317,11 @@ mod tests {
         app.dispatch(Action::OpenSource(path));
         app.pairing.live_world = false;
         h.frames(&mut app, 4).unwrap();
-        assert!(h.scene.find("##document-tabs>###page-home").is_err());
+        // Home is first until it is closed, and World just after it.
+        let home = h.scene.find("##document-tabs>###page-home").unwrap().0;
         let world = h.scene.find("##document-tabs>###document-Map").unwrap().0;
-        assert_eq!(world[0], h.scene.find("win:##document-tabs").unwrap().0[0]);
+        assert_eq!(home[0], h.scene.find("win:##document-tabs").unwrap().0[0]);
+        assert!(home[2] <= world[0], "{home:?} {world:?}");
         assert!(h.scene.find("##document-tabs>###document-scripts").is_err(), "the level's scripts are a tab once opened");
         let row = ["##world-more", "###world-view", "###world-show", "##world-light", "###world-lighting"]
             .map(|id| h.scene.find(&format!("tools-world>{id}")).unwrap().0);

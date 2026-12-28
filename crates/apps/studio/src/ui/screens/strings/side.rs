@@ -89,7 +89,7 @@ impl Field {
 /// Whether the window's font has the letters of `words`: it has none for
 /// Japanese, Korean or Chinese, and would show a "?" for each.
 pub(super) fn letters_show(words: &str) -> bool {
-    !words.chars().any(|c| matches!(c, '\u{1100}'..='\u{11ff}' | '\u{2e80}'..='\u{9fff}' | '\u{ac00}'..='\u{d7af}' | '\u{f900}'..='\u{faff}' | '\u{ff00}'..='\u{ffef}'))
+    !words.chars().any(|c| matches!(u32::from(c), 0x1100..=0x11ff | 0x2e80..=0x9fff | 0xac00..=0xd7af | 0xf900..=0xfaff | 0xff00..=0xffef))
 }
 
 /// The corresponding glyph in the font, or its key plate without a disc.

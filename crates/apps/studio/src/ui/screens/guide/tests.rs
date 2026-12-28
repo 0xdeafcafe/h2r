@@ -157,7 +157,7 @@ fn the_outline_picks_a_card_and_shows_what_it_opens() {
     let t = Temp::new("guide-outline");
     let mut app = begun(&t);
     h.capture(&mut app, 4).unwrap();
-    h.step(&mut app, &click("###guide-side-1")).unwrap();
+    h.step(&mut app, &click("On this page###guide-right-")).unwrap();
     h.capture(&mut app, 3).unwrap();
     h.step(&mut app, &click("###guide-outline-hud")).unwrap();
     h.capture(&mut app, 3).unwrap();

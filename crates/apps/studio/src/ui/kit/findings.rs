@@ -9,7 +9,7 @@ use super::icon::{self, Icon};
 use super::row::{Column, RowGrid, cell, row_fill, table_head, table_rule};
 use super::tips::{Bound, Tip};
 use super::tokens::{self as t, size, space};
-use super::touch::{Touch, end_at, fill, label, line, mid, text, tight, touch};
+use super::touch::{Touch, cut_to, end_at, fill, label, line, mid, text, tight, touch};
 use crate::theme;
 
 /// What a level's findings are called.
@@ -37,6 +37,8 @@ pub(crate) fn levels(ui: &Ui, id: &str, all: &[(Level, usize, bool)]) -> Option<
         let name = many(*level);
         let does = if *listed { "Listed. Press to leave them out" } else { "Left out. Press to list them" };
         let on = touch(ui, &label(name, &format!("{id}-{n}")), [count_width(ui, *count), size::FIELD], &Tip::new(name, does));
+        // Its name is in the tooltip. What it shows is how many.
+        cut_to(name, &count.to_string());
         let dl = theme::paint();
         fill(&dl, on.min, on.max, if *listed { t::PANE } else { on.ease(t::FIELD, t::FIELD_HOVER, t::BUTTON_PRESS) });
         line(&dl, on.min, on.max, if *listed { t::LINK } else { t::FIELD_LINE });

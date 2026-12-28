@@ -452,6 +452,8 @@ thread_local! {
 
 /// The tint under the pointer on a [`fold`] (a fold has no fill at rest).
 pub const FOLD_HOVER: [f32; 4] = HOVER;
+/// macOS's own close, minimise and zoom buttons, for a picture of the window.
+pub const TITLE_LIGHTS: [[f32; 4]; 3] = [rgb(255, 95, 87), rgb(255, 189, 46), rgb(40, 200, 64)];
 
 /// RGBA from 0..255 components.
 pub(crate) const fn rgb(r: u8, g: u8, b: u8) -> [f32; 4] {

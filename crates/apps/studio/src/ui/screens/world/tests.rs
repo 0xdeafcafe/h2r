@@ -526,9 +526,9 @@ fn a_blank_level_name_can_be_corrected_in_properties() {
         frames(h, app, 3);
         let before = app.picture_facts().unwrap().name;
         press(h, app, "pane-world-properties>##level-name-field");
-        h.hold(Key::ModCtrl, true);
+        h.hold_command(true);
         h.step(app, &Step::Key(Key::A, 1)).unwrap();
-        h.hold(Key::ModCtrl, false);
+        h.hold_command(false);
         h.step(app, &Step::Key(Key::Backspace, 1)).unwrap();
         h.step(app, &Step::Key(Key::Enter, 1)).unwrap();
         frames(h, app, 3);
@@ -600,7 +600,7 @@ fn water_and_a_path_have_a_pane_and_no_window_over_the_picture() {
         for part in ["###water-height", "###water-go", "###water-name", "###water-size"] {
             assert!(h.scene.find(&format!("pane-world-water>{part}")).is_ok(), "{part}");
         }
-        press(h, app, "tools-world>##water-delete");
+        press_tool(h, app, "##water-delete");
         assert!(app.water.doc().surfaces.is_empty());
         press(h, app, "strip-world>##path");
         assert!(h.scene.find("win:pane-world-path").is_ok());
@@ -639,7 +639,7 @@ fn a_sheet_of_water_has_its_numbers_and_takes_a_look_from_its_picture() {
         assert!(!app.water_goes_with_mood());
         press(h, app, "pane-world-water>###water-look-new");
         assert_eq!(app.pool().map(|b| b.look.as_str()), Some("sea 2"), "its own, to change alone");
-        press(h, app, "tools-world>##water-delete");
+        press_tool(h, app, "##water-delete");
         assert!(app.pool().is_none(), "{:?}, and it says {:?}", app.pool().map(|b| &b.id), app.unseen_error());
         app.dispatch(Action::Undo);
         assert!(app.level_water().is_some_and(|w| w.bodies.len() == 1));
@@ -741,7 +741,7 @@ fn a_level_gets_air_and_mist_from_the_fog_pane_and_undo_takes_each_back() {
         press(h, app, "pane-world-fog>###fog-start-marsh");
         assert_eq!(app.level_air().whose, Whose::Document);
         let mist = app.level_mist().cloned().expect("a preset has both");
-        for part in ["##fog-curve", "##fog-colours", "###fog-near-full", "###fog-height", "###fog-deep", "##fog-ground-options"] {
+        for part in ["##fog-curve", "##fog-colours", "##fog-near-full", "###fog-height", "###fog-deep", "##fog-ground-options"] {
             assert!(h.scene.find(&format!("pane-world-fog>{part}")).is_ok(), "{part}");
         }
         press(h, app, "pane-world-fog>##fog-air-options");
@@ -1466,7 +1466,7 @@ fn going_between_the_librarys_sides_moves_nothing_over_its_list() {
             let now = [at("###library-side-0"), at("###library-side-1"), at("###library-side-2"), at("##library-filter"), at(search)];
             assert_eq!(*first.get_or_insert(now), now, "side {side}");
             let pane = app.frame.panes.rect("library").expect("the Library is open");
-            assert_eq!(now[0][0] - pane[0], pane[2] - now[3][2], "as much room at the right as at the left");
+            assert_eq!(now[0][0] - pane[0], pane[0] + pane[2] - now[3][2], "as much room at the right as at the left");
             assert_eq!(now[0][0], now[4][0], "the sides start where the search under them does");
         }
     });

@@ -92,11 +92,11 @@ fn live_readings_sit_below_recordings_and_fold_away() {
         }];
         frames(h, app, 3);
         let live = h.scene.find("###recording-live").unwrap().0;
-        let process = h.scene.find("###beside-process-Studio").unwrap().0;
+        let process = h.scene.find("###beside-process-ick").unwrap().0;
         assert!(live[1] < process[1]);
         assert!(h.scene.find("###profiler-fact-beside-fps").is_ok());
         press(h, app, "pane-profiler-recordings>###profiler-beside");
-        assert!(h.scene.find("###beside-process-Studio").is_err());
+        assert!(h.scene.find("###beside-process-ick").is_err());
         assert!(h.scene.find("###recording-live").is_ok());
     });
 }

@@ -486,6 +486,9 @@ fn a_folder_looked_in_lists_what_it_holds_and_adds_what_is_ticked() {
             press(h, app, &format!("###games-found-{answer}"), Button::Left);
             assert!(app.games_found().is_none() && !has(h, "###games-found-0"));
         }
+        // The page's games are given and nobody looks for more: from here on
+        // the folders are looked at, those just added among them.
+        app.set_content_folder(app.content_folder().unwrap());
         assert!(app.content_wait(std::time::Duration::from_secs(10)));
         let listed: Vec<PathBuf> = app.games_rows().iter().map(|r| r.path.clone()).collect();
         assert!(listed.contains(&shelf.join("one")) && !listed.contains(&shelf.join("two")), "{listed:?}");

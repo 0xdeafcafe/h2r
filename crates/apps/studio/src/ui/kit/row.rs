@@ -941,11 +941,17 @@ pub(crate) fn binding_head(ui: &Ui, id: &str, columns: &[Column<'_>], sorted: Op
     table_head_with(ui, Some(id), columns, sorted, Some(width))
 }
 
+/// How wide a table's head and rows are at `x`. In a list they end where its
+/// other rows' values do. On its own a table has the whole width.
+fn table_width(ui: &Ui, rows: Option<Rows>, grid: RowGrid, x: f32) -> f32 {
+    if rows.is_some() { grid.action + space::icon() - x } else { ui.content_region_avail()[0] }
+}
+
 fn table_head_with(ui: &Ui, id: Option<&str>, columns: &[Column<'_>], sorted: Option<(usize, bool)>, binding_width: Option<f32>) -> Option<usize> {
     let [x, y] = ui.cursor_screen_pos();
     let rows = Rows::here(ui);
     let grid = rows.unwrap_or_default().table_grid(ui);
-    let w = binding_width.unwrap_or(grid.action + space::icon() - x);
+    let w = binding_width.unwrap_or_else(|| table_width(ui, rows, grid, x));
     let dl = theme::paint();
     let mut hit = None;
     fill(&dl, [x, y], [x + w, y + size::BAND], t::WINDOW);
@@ -1342,11 +1348,7 @@ impl TableRow {
         let rows = Rows::here(ui).unwrap_or_default();
         let [x, y] = ui.cursor_screen_pos();
         let grid = rows.table_grid(ui);
-        let w = if self == Self::Binding && Rows::here(ui).is_none() {
-            ui.content_region_avail()[0]
-        } else {
-            grid.action + space::icon() - x
-        };
+        let w = table_width(ui, Rows::here(ui), grid, x);
         super::audit::row(ui, id, grid, y, height);
         let disabled = crate::ui::kit::touch::disabled::off_now().is_some() || crate::ui::kit::field::state::read_only_now();
         let mut on = row_target(ui, &label(tip.name, id), (w - beside).max(1.0), height, &tip.key(Bound::Focused("Return")).row(), disabled);

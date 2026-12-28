@@ -355,7 +355,7 @@ impl Screen for GameContent {
             }
         }
         let find_width = size::LEFT.1[0];
-        bar::ends(ui, cx.room[0], if show { 0.0 } else { find_width }, |end| match end {
+        bar::tools(ui, "content-tools-more", cx.room[0], if show { 0.0 } else { find_width }, |end, _| match end {
             bar::End::Left => {
                 collections(cx, show);
                 bar::gap(ui);

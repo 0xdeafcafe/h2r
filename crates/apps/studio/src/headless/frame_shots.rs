@@ -162,7 +162,7 @@ fn the_frame_screens_render_with_one_shape() {
                     .find(|w| w.name.contains(id)).unwrap_or_else(|| panic!("missing {id}")).rect;
                 assert!(region("pane-skybox-layers")[2] <= pane[0], "what is in it is at the left");
                 assert!(pane[2] <= region("pane-skybox-picked")[0], "what is picked is at the right");
-                assert!(pane[3] <= region("pane-skybox-day")[1], "the day is under the picture");
+                assert!(pane[3] <= region("pane-skybox-pieces")[1], "the pieces, with the day under them, are under the picture");
             }
             // Its list stands beside it once the level's scripts read
             // (`ui/screens/script/tests.rs`); this level has no executable.
@@ -627,7 +627,18 @@ fn the_levels_picker_is_grouped_and_keys_maps_by_game() {
         "h2-beavercreek", "h2-example", "h2-zanzibar", // Opened · Multiplayer
         "h2-mainmenu", "h2-shared", "h2-single_player_shared", // Opened · Shared / UI
     ];
-    assert_eq!(row_ids(&h), want);
+    // Its pictured rows are taller than the list has room for: what is not
+    // seen at the top is a turn of the wheel away.
+    let mut rows = row_ids(&h);
+    h.step(&mut app, &Step::Move(format!("###here-{}", rows[0]))).unwrap();
+    h.step(&mut app, &Step::Wheel(-20.0)).unwrap();
+    for id in row_ids(&h) {
+        if !rows.contains(&id) {
+            rows.push(id);
+        }
+    }
+    assert_eq!(rows, want);
+    h.step(&mut app, &Step::Wheel(20.0)).unwrap();
     // Every row has room, the picker fits the window, none is clipped.
     // ImGui names a popup's window by hash: it is the window the rows sit in.
     let rows_window = h.scene.items.iter().find(|i| i.label.contains("###here-h")).expect("a row").window.clone();
