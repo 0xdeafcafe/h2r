@@ -46,6 +46,12 @@ fn material_graph_edits_a_copy_and_keeps_the_source() -> Result<()> {
         let mut id = 0;
         w.step("open-copy", |w| {
             tag_id = tag(w, *b"shad", MATERIAL)?;
+            pane(w, "left", "Level")?;
+            rect(w, "win:###pane-material-level")?;
+            pane(w, "left", "Library")?;
+            rect(w, "win:###pane-material-library")?;
+            w.click("##status-row>###link-pill")?;
+            w.key(Key::Escape)?;
             for caption in ["Changes", "Used by", "History"] {
                 pane(w, "below", caption)?;
             }
