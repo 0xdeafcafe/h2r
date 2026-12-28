@@ -3,6 +3,10 @@
 //! the look wears there; one that is the same as in the look compared with
 //! is dim. What is done is done to every cell picked, as one step of Undo.
 
+use crate::app::interact::{LookCell as Held, ModelClip, ModelTable, PasteTo};
+use crate::app::shortcuts::Command;
+use crate::ui::interact;
+
 use std::cell::Cell as Slot;
 use std::rc::Rc;
 
@@ -48,19 +52,11 @@ enum Line {
     Point(String),
 }
 
-/// What was copied from a cell.
-#[derive(Clone, Debug, PartialEq)]
-enum Held {
-    Nothing,
-    Version(Option<String>),
-    Thing(Option<String>),
-    Share(f32),
-}
-
 /// What the right-click menu asked.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Ask {
     Copy,
+    Cut,
     Paste,
     Everywhere,
     Always,
@@ -78,7 +74,6 @@ pub(super) struct Table {
     /// How wide each look's column was dragged, by its name.
     wide: std::collections::BTreeMap<String, f32>,
     differs: bool,
-    held: Vec<Vec<Held>>,
     things: Option<(u64, Rc<Vec<String>>)>,
     going: Option<Going>,
 }
@@ -192,6 +187,13 @@ impl Table {
         let lines = self.lines(f);
         self.follow(f, desk, &lines);
         let mut asked = self.tools(cx, f, desk);
+        let edit = interact::model_command(ui, cx.focused, ModelTable::Looks);
+        asked = asked.or(match edit {
+            Some(Command::Copy) => Some(Ask::Copy),
+            Some(Command::Cut) => Some(Ask::Cut),
+            Some(Command::Paste) => Some(Ask::Paste),
+            _ => None,
+        });
         let h = room[1] - size::PANE_TOOLS;
         if lines.is_empty() {
             let (words, hint) = if self.differs { ("Every look is the same", "Turn off Only what differs to see its parts") } else { ("It has no parts", "The render model has no regions") };
@@ -234,7 +236,14 @@ impl Table {
         match hit {
             Some(GridHit::Moved) => self.moved(cx, f, desk, &lines),
             Some(GridHit::Head(col)) if col >= HELD => desk.edit(cx.app, f, SetupEdit::Select(Some(col - HELD))),
-            Some(GridHit::Renamed(col, name)) if col >= HELD => desk.edit(cx.app, f, SetupEdit::Rename { index: col - HELD, name }),
+            Some(GridHit::Renamed(col, name)) if col >= HELD => {
+                let index = col - HELD;
+                if let Some(look) = f.setup.variants.get(index)
+                    && let Err(why) = desk.rename_look(cx.app, f, index, &name)
+                {
+                    self.cells.reject_name(col, &look.name, &name, why);
+                }
+            }
             Some(GridHit::Width(col, wide)) => {
                 if let Some(v) = col.checked_sub(HELD).and_then(|n| f.setup.variants.get(n)) {
                     self.wide.insert(v.name.clone(), wide);
@@ -414,7 +423,10 @@ impl Table {
                 ask = Some(Ask::Copy);
             }
             bar::next(ui);
-            let empty = f.off().or(self.held.is_empty().then_some("Copy some cells first"));
+            let to = PasteTo::Model(ModelTable::Looks);
+            let system = interact::system_text(ui);
+            let why = cx.app.editor_paste_refusal(&to, system.as_deref());
+            let empty = f.off().or(why.as_deref());
             if Tool::new("looks-paste", Icon::Paste, "Paste", "Puts what was copied on the picked cells").key(Bound::Own("Cmd+V")).off(empty).show(ui) {
                 ask = Some(Ask::Paste);
             }
@@ -442,13 +454,16 @@ impl Table {
     fn answer(&mut self, cx: &mut Cx<'_, '_>, f: &Facts, desk: &mut Desk, lines: &[Line], ask: Ask) {
         let looks = &f.setup.variants;
         match ask {
-            Ask::Copy => {
-                let cols = self.cells.cols();
-                self.held = self.cells.rows().map(|row| cols.clone().map(|col| holds(f, lines, Spot { row, col })).collect()).collect();
+            Ask::Copy | Ask::Cut => {
+                let read = |spot| holds(f, lines, spot);
+                cx.actions.push(interact::copy_model(&self.cells, read, ModelClip::Looks, ask == Ask::Cut));
             }
             Ask::Paste => {
-                let picked: Vec<Spot> = self.cells.picked().collect();
-                put(cx, f, desk, lines, laid(&self.held, &picked));
+                if let Some(ModelClip::Looks(held)) = interact::paste_model(cx.ui, cx.app, ModelTable::Looks, f.off()) {
+                    let spots: Vec<_> = self.cells.picked().collect();
+                    let cells = laid(&held, &spots).into_iter().filter_map(|(spot, data)| data.map(|data| (spot, data))).collect();
+                    put(cx, f, desk, lines, cells);
+                }
             }
             Ask::Everywhere => {
                 // Every picked cell gives its row's version to every look.

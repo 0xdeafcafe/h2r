@@ -84,6 +84,7 @@ pub mod live;
 pub mod live_account;
 pub mod image_gen;
 pub mod asset_maker;
+pub(crate) mod picture_actions;
 pub mod dialogs;
 pub mod new_asset;
 mod own_picture;
@@ -103,6 +104,7 @@ pub mod interact;
 mod editing;
 mod library;
 pub mod loading;
+mod source_open;
 mod navigation;
 mod desk;
 mod stage;
@@ -781,6 +783,8 @@ pub enum Action {
     Bitmap(textures::BitmapAction),
     /// Have a picture made on its own page (`app::image_gen`).
     Image(image_gen::ImageAction),
+    /// Open the Make page with the picked picture or material.
+    OpenPictureMaker { subject: picture_actions::Subject, update: bool },
     /// A Review panel command: open an item, give its verdict, regenerate
     /// its candidate (`app::review`).
     Review(review::ReviewAction),
@@ -1349,6 +1353,7 @@ pub struct App {
     pub(crate) other_games: other_games::OtherGames,
     pub(crate) building: building::BuildingTool,
     pub(crate) structure_shelf: structure_shelf::StructureShelf,
+    pub(crate) upscale: crate::upscale::Upscale,
     /// The ready-made structures of the open map, moved by hand.
     pub(crate) standing: standing::Standing,
     /// The open level's picture as the game lists it.
@@ -1417,6 +1422,7 @@ pub struct App {
     pub(crate) effect_made: Option<(map::TagId, Vec<::effect_edit::ItemId>)>,
     /// The shader graphs that are open (`app/shader_edit.rs`).
     pub(crate) shader_graphs: shader_edit::ShaderGraphs,
+    picture_maker_row: picture_actions::RowPick,
     /// The sounds open on the Sound screen.
     pub(crate) mixes: mixes::Mixes,
     /// The Lips screen's line and what is in hand on it.
@@ -1427,6 +1433,7 @@ pub struct App {
     pub(crate) object_lights: object_lights::ObjectLights,
     /// What moves by itself in the pictures of an object goes by this.
     pub(crate) object_clock: object_clock::Clock,
+    pub preview_light: object_light::PreviewLight,
     /// What every object picture shares (`app::object_picture`).
     pub(crate) object_pictures: object_picture::Pictures,
     /// What the pictures a page asks for are drawn with, once one was
@@ -1653,6 +1660,7 @@ pub struct App {
     pub workspace: workspace::Workspace,
     /// The Index over the tags tree (`app::graph`).
     pub graph: graph::GraphState,
+    pub(crate) things: graph::things::Cache,
     /// The frame: the chain of hops (`app::frame`).
     pub frame: Box<frame::Frame>,
     /// Here's share per kind of bench (`app::bench_share`).
@@ -1800,6 +1808,7 @@ impl App {
             other_games: Default::default(),
             building: Default::default(),
             structure_shelf: Default::default(),
+            upscale: crate::upscale::Upscale::at(content::store::default_data_root()),
             standing: Default::default(),
             map_picture: Default::default(),
             thing_pictures: Default::default(),
@@ -1833,11 +1842,13 @@ impl App {
             effect_clip: None,
             effect_made: None,
             shader_graphs: shader_edit::ShaderGraphs::default(),
+            picture_maker_row: Default::default(),
             mixes: mixes::Mixes::default(),
             lips: lips::Bench::default(),
             art_reads: art_reads::ArtReads::default(),
             object_lights: object_lights::ObjectLights::default(),
             object_clock: object_clock::Clock::default(),
+            preview_light: Default::default(),
             object_pictures: object_picture::Pictures::default(),
             page_gpu: None,
             cinematics: CinematicsTool::default(),
@@ -1914,6 +1925,7 @@ impl App {
             command_panel: None,
             workspace: Default::default(),
             graph: Default::default(),
+            things: Default::default(),
             frame: Default::default(),
             bench_share: Default::default(),
             patch_state: Default::default(),
@@ -1929,6 +1941,7 @@ impl App {
     /// Packages are saved to and listed from `<root>/maps`, and variants
     /// to and from the save storage under it.
     pub fn set_data_root(&mut self, root: PathBuf) {
+        self.upscale = crate::upscale::Upscale::at(root.clone());
         self.favourites = favourites::Favourites::at(root.clone());
         self.assistants = assistants::Assistants::at(&root);
         self.palettes = palettes::Palettes::at(&root);
@@ -2234,6 +2247,9 @@ impl App {
         let Some((action, owner)) = self.pending.take() else {
             return;
         };
+        if matches!(&answer, Answer::Cancel) {
+            self.discard_prepared_source(&action);
+        }
         let tool = match owner {
             Unsaved::Tool(tool) => tool,
             Unsaved::List(list) => return self.resolve_list(action, list, answer),
@@ -2351,6 +2367,12 @@ impl App {
     }
 
     fn run_action(&mut self, action: Action) {
+        if matches!(&action, Action::SelectMap(_) | Action::SelectHalo1Map(_) | Action::OpenMapPack(_) | Action::OpenPackageEntry(_))
+            && let Some(source) = self.loads.source.as_mut()
+        {
+            source.then = Some(source_open::After::Action(action));
+            return;
+        }
         if matches!(&action, Action::OpenSource(_) | Action::OpenContent { .. } | Action::SelectEvolvedMap { .. } | Action::SelectMap(_) | Action::SelectHalo1Map(_) | Action::OpenStoreLevel { .. } | Action::OpenMapPack(_)) { if let Some(scan) = self.campaign_evolved_scan.take() { scan.cancel(); } }
         if matches!(&action,
             Action::SelectMap(_) | Action::SelectHalo1Map(_) | Action::SelectEvolvedMap { .. } | Action::OpenMapPack(_) | Action::OpenContent { .. }
@@ -2726,6 +2748,7 @@ impl App {
             Action::Bsp(a) => self.run_bsp(a),
             Action::Bitmap(a) => self.run_bitmap(a),
             Action::Image(a) => self.run_image(a),
+            Action::OpenPictureMaker { subject, update } => self.open_picture_maker(subject, update),
             Action::Review(a) => self.run_review(a),
             Action::Concept(a) => self.run_concept(a),
             Action::Look(a) => self.run_look(a),
@@ -2821,6 +2844,7 @@ impl App {
                 // typed on, made an edit there before another shows; the
                 // last refusal was about that screen too.
                 if self.ui_screens.pick.as_ref() != Some(&pick) {
+                    self.clear_picture_maker_row();
                     self.ui_settle_text();
                     self.ui_screens.edit.last_error = None;
                 }
@@ -2852,7 +2876,12 @@ impl App {
                     self.info(line);
                 }
             }
-            Action::UiEdit(a) => self.run_ui_edit(a),
+            Action::UiEdit(a) => {
+                if matches!(&a, ui_screens::edit::EditAction::Select(_)) {
+                    self.clear_picture_maker_row();
+                }
+                self.run_ui_edit(a);
+            }
             Action::UiExport(dir) => match self.ui_screens.export(&dir) {
                 Ok(files) => self.info(format!("wrote {} files to {}", files.len(), dir.display())),
                 Err(e) => self.error(format!("{e:#}")),
@@ -3256,124 +3285,6 @@ impl App {
     /// own reads them from, until another is given or it is `None`.
     pub(crate) fn set_halo2_fallback(&mut self, disc: Option<PathBuf>) {
         self.halo2_fallback = disc;
-    }
-
-    fn open_source(&mut self, path: &Path) {
-        let opened = self.open_source_checked(path);
-        if let Err(e) = &opened {
-            self.error(e.clone());
-        }
-        self.source_outcome = Some(opened);
-    }
-
-    /// How the last [`Action::OpenSource`] went, taken: `None` when none ran
-    /// since (the unsaved-changes prompt holds it).
-    pub(crate) fn take_source_outcome(&mut self) -> Option<Result<(), String>> {
-        self.source_outcome.take()
-    }
-
-    /// [`Action::OpenSource`], answering why the source did not open.
-    fn open_source_checked(&mut self, path: &Path) -> Result<(), String> {
-        let _scope = mem_watch::scope("studio.map");
-        if self.campaign_evolved_scan_request.is_some() || campaign_evolved_scan::detects(path) {
-            let definitions = self.campaign_evolved_scan_request.take().flatten().or_else(|| self.campaign_evolved_definitions());
-            self.games_folder(if path.is_file() { path.parent().unwrap_or(path) } else { path });
-            self.campaign_evolved_scan = Some(campaign_evolved_scan::Scan::start(path.to_owned(), definitions));
-            self.imports_show(true, Some(::campaign_evolved_import::game()));
-            self.imports.picked = None;
-            self.imports.log = None;
-            self.info(format!("scanning Campaign Evolved source {}", path.display()));
-            return Ok(());
-        }
-        // The Map Pack is told by its contents. It joins the open source
-        // rather than replacing it: its maps need the Halo 2 disc's caches.
-        if self.try_open_mappack(path) {
-            return Ok(());
-        }
-        if self.try_open_halo1(path) {
-            return Ok(());
-        }
-        if path.is_dir() {
-            let facts = level_sources::Facts::gather(path);
-            let no_maps = facts.dirs.iter().all(|dir| dir.maps.is_empty());
-            let evolved = level_catalog::registry().find(&facts).into_iter().filter(|source| source.game == campaign_evolved_view::GAME);
-            let levels: usize = evolved.map(|source| source.levels.len()).sum();
-            if no_maps && levels > 0 {
-                self.games_folder(path);
-                if !self.content_wait(std::time::Duration::from_secs(60)) {
-                    return Err(format!("{}: Campaign Evolved source scan did not finish", path.display()));
-                }
-                self.info(format!("opened Campaign Evolved source {} ({levels} levels)", path.display()));
-                return Ok(());
-            }
-        }
-        match MapSource::open(path) {
-            Ok(source) => {
-                // A loose derived map replaces the visible source, but still
-                // needs the last opened retail disc's shared art and fonts.
-                // Remember the declared cache source before that transition.
-                match &source {
-                    MapSource::Disc(disc) => self.halo2_fallback = Some(disc.path().to_owned()),
-                    MapSource::Folder(maps) if ["shared.map", "single_player_shared.map", "mainmenu.map"]
-                        .iter().any(|name| maps.join(name).is_file()) => {
-                        self.halo2_fallback = Some(maps.clone());
-                    }
-                    _ => {}
-                }
-                self.maps = source.map_names();
-                self.h2_map_groups = source.map_groups();
-                self.info(format!(
-                    "opened {} ({} maps)",
-                    path.display(),
-                    self.maps.len()
-                ));
-                // Supply the retail data before opening a map compiles its passes.
-                let exe = match source.executable() {
-                    Ok(found) => Ok(found),
-                    // A source with no `default.xbe` of its own (a Halo 1
-                    // level card's built map) reads the Halo 2 disc's.
-                    Err(own) => match &self.halo2_fallback {
-                        Some(disc) => halo2_disc::executable(disc),
-                        None => Err(format!("{own:#}")),
-                    },
-                };
-                self.session.scene_palette = self.install_retail_tables(exe);
-                // What is built here keeps bumps as the game does.
-                ::workspace::bumps::lend(self.bump_table());
-                // A level still loading from the source before is dropped.
-                self.loads.supersede("another source was opened");
-                self.source = Some(source);
-                self.forget_skies();
-                self.forget_sky_shelf();
-                self.disc = Default::default();
-                self.disc_index.get_mut().invalidate();
-                // Another source: its maps are not the browsed ones, whose
-                // unsaved edits the unsaved-edits list asked about.
-                self.tag_browse = None;
-                self.browse_kept.clear();
-                self.read_halo2_cards(path.to_owned());
-                self.session.close();
-                self.loaded = None;
-                self.forget_library_state();
-                self.saved_path = None;
-                // A loose map has nothing to pick between.
-                if let (Some(MapSource::Loose(_)), [only]) = (&self.source, self.maps.as_slice()) {
-                    let only = only.clone();
-                    self.select_map(&only);
-                }
-                // The other tools read the new source when shown.
-                match self.tool {
-                            ToolKind::Playlists => self.refresh_playlist_sources(),
-                    ToolKind::UiScreens => self.sync_ui_disc(),
-                    ToolKind::Scenario | ToolKind::Hud | ToolKind::Package => {}
-                    ToolKind::Tags => self.sync_tags(),
-                    ToolKind::Scripts => self.sync_scripts(),
-                    ToolKind::Textures => self.sync_textures(),
-                }
-                Ok(())
-            }
-            Err(e) => Err(format!("{}: {e:#}", path.display())),
-        }
     }
 
     /// Open a map of the source (or the Map Pack) by name: read on a

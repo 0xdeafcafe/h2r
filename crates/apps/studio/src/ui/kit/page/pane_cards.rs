@@ -13,7 +13,7 @@ use crate::ui::kit::touch::scroll;
 
 pub(super) fn draw(ui: &Ui, open: &mut bool, exposure: &mut f32) {
     super::heading(ui, "Section card");
-    scroll(ui, "##kit-section-card", [size::FORM_W, size::FORM_ROW * 4.0], || {
+    scroll(ui, "##kit-section-card", [size::FORM_W, size::form_row() * 4.0], || {
         let acts = [Act::button("Reset", "kit-card-reset", ButtonKind::Ghost)
             .tip("Restores the example's exposure")
             .off((*exposure == 0.0).then_some("The exposure is at its default"))];

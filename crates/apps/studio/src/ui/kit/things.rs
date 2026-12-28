@@ -302,7 +302,8 @@ impl Banner<'_> {
             let _small = theme::push_caption(ui);
             lines(ui, self.note, room)
         };
-        let [least, act_h] = size::DIALOG_BUTTON;
+        let least = size::DIALOG_BUTTON[0];
+        let act_h = size::dialog_button_height();
         let mut acts = Vec::new();
         let (mut at, mut rows) = ([0.0, 0.0], 0);
         for act in self.acts {
@@ -428,6 +429,12 @@ impl Grid {
         let across = self.across.max(1);
         let x = CARD_GAP + (n % across) as f32 * (self.width + CARD_GAP);
         ([x, CARD_GAP + (n / across) as f32 * (self.tall() + CARD_GAP)], self.tall())
+    }
+
+    /// Bounds of card `n` relative to the grid's top left.
+    pub(crate) fn bounds(&self, n: usize) -> [[f32; 2]; 2] {
+        let ([x, y], h) = self.place(n);
+        [[x, y], [x + self.width, y + h]]
     }
 }
 

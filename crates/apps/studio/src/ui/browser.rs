@@ -51,6 +51,7 @@ pub mod outliner {
     pub use rows::{Click, click, folds};
 }
 pub(crate) mod screens;
+pub(crate) mod picture_actions;
 /// The menu over a camera point or a mark of a cinematic in the picture.
 pub(crate) use screens::cinematic::world_menu as cinematic_menu;
 pub(crate) mod shell;
@@ -257,6 +258,37 @@ impl Studio {
     /// The window's keys and the level's, from the one table (`app::shortcuts`), as the
     /// native window's `Studio::shortcuts` runs them. Undo and Redo are the
     /// page's (`web/shell.rs`), which has the tags' too.
+    /// Edit's clipboard rows use the same focused destination as the keys.
+    pub(crate) fn edit_clipboard(&self, ui: &Ui, app: &mut App, command: Command) {
+        if interact::text_active(ui) || interact::model_edit(command, true) {
+            return;
+        }
+        let context = interact::context();
+        let action = interact::editor_clip(ui, app, command)
+            .or_else(|| match context {
+                Context::Browser if command == Command::Copy => self.library.copy_tag(),
+                Context::TagData => interact::tag_clip(ui, app, command),
+                _ if app.front_page() == Page::World => {
+                    let system = || interact::system_text(ui);
+                    let fog = (context != Context::Outliner).then(|| app.fog_key(command, system)).flatten();
+                    let sky = (context != Context::Outliner).then(|| app.sky_key(command, system)).flatten();
+                    fog.map(Action::Fog).or_else(|| sky.map(Action::Sky)).or_else(|| {
+                        let clip = match command {
+                            Command::Copy if !app.session.selection().is_empty() => ClipAction::Copy(Source::Selection),
+                            Command::Cut if !app.session.selection().is_empty() => ClipAction::Cut(Source::Selection),
+                            Command::Paste => ClipAction::Paste { to: PasteTo::Cursor(None), system: system() },
+                            _ => return None,
+                        };
+                        Some(Action::Clipboard(clip))
+                    })
+                }
+                _ => None,
+            });
+        if let Some(action) = action {
+            app.dispatch(action);
+        }
+    }
+
     fn keys(&mut self, ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
         // A tool's key held for long only lent the tool.
         if let Some(key) = app.world_tool_pressed().and_then(WorldTool::chord).and_then(|c| interact::key_of(c.key))
@@ -298,6 +330,9 @@ impl Studio {
         interact::set_context(context);
         interact::note_clip(app.clip());
         interact::offer_keys(ui, context, answers);
+        let editor = (!typing).then(|| interact::editor_key(ui, app)).flatten();
+        let handled = editor.as_ref().and_then(|_| interact::clipboard_key(ui));
+        actions.extend(editor);
         for chord in interact::pressed(ui) {
             let go = shortcuts::resolve(Context::Global, chord).and_then(shell::Go::of);
             if let Some(go) = go {
@@ -333,6 +368,9 @@ impl Studio {
                 continue;
             }
             let Some(command) = shortcuts::resolve(context, chord) else { continue };
+            if handled == Some(command) {
+                continue;
+            }
             // A part's shape has the plain keys while the pointer is over its
             // picture or something of it is dragged, as in the native window.
             if app.shape_has_keys() && !matches!(command, Command::CheatSheet | Command::Home | Command::Row("guide") | Command::Find) {

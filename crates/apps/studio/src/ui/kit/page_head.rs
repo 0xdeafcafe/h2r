@@ -13,11 +13,8 @@ use crate::theme::{self, type_glyph::Glyph};
 use crate::ui::tags::grid;
 
 /// The gap between the parts of the band.
-const GAP: f32 = space::EDGE;
 /// The gap between the title and the subtitle.
-const SUB_GAP: f32 = GAP;
 /// The gap between the glyph and the title.
-const GLYPH_GAP: f32 = space::ICON;
 /// The gap under the rule before the body.
 const BODY_GAP: f32 = grid::GAP;
 
@@ -67,7 +64,7 @@ pub(crate) fn acts_width(ui: &Ui, acts: &[Act<'_>]) -> f32 {
     if acts.is_empty() {
         return 0.0;
     }
-    acts.iter().map(|a| a.width(ui)).sum::<f32>() + GAP * (acts.len() - 1) as f32
+    acts.iter().map(|a| a.width(ui)).sum::<f32>() + space::edge() * (acts.len() - 1) as f32
 }
 
 /// The page's title band. `end` leaves the cursor below its rule.
@@ -102,7 +99,7 @@ fn page_head_with_body_padding<'ui>(
     let centre = top + h * 0.5;
     ui.dummy([avail, h + top - ui.cursor_screen_pos()[1]]);
     let dl = theme::paint();
-    let room = (avail - if right_w > 0.0 { right_w + GAP } else { 0.0 }).max(1.0);
+    let room = (avail - if right_w > 0.0 { right_w + space::edge() } else { 0.0 }).max(1.0);
     let mut drawn = Drawn { title: title.to_owned(), top, centre, parts: Vec::new(), baselines: Vec::new() };
     // The title face: the glyph and the title, their line box centred.
     let (baseline, mut x) = {
@@ -113,8 +110,8 @@ fn page_head_with_body_padding<'ui>(
         let glyph_w = ui.calc_text_size(glyph.0)[0];
         dl.add_text([left, y], glyph.1, glyph.0);
         drawn.parts.push(("glyph".into(), y + line * 0.5));
-        let x = left + glyph_w + GLYPH_GAP;
-        let shown = super::overlay::fit_text(ui, title, (room - glyph_w - GLYPH_GAP).max(1.0));
+        let x = left + glyph_w + space::icon();
+        let shown = super::overlay::fit_text(ui, title, (room - glyph_w - space::icon()).max(1.0));
         dl.add_text([x, y], t::TEXT, &shown);
         audit::record(Kind::Readout, title);
         drawn.parts.push(("title".into(), y + line * 0.5));
@@ -122,7 +119,7 @@ fn page_head_with_body_padding<'ui>(
         (y + ascent, x + ui.calc_text_size(&shown)[0])
     };
     if !subtitle.is_empty() {
-        x += SUB_GAP;
+        x += space::edge();
         let ascent = ui.current_baked_font().ascent();
         let y = (baseline - ascent).round();
         let shown = super::overlay::fit_text(ui, subtitle, (left + room - x).max(1.0));

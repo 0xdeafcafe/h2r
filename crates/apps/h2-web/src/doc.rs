@@ -74,7 +74,7 @@ pub struct WebDoc {
     /// Virtual address of `meta[0]`.
     base: u32,
     /// The source's ordinary metadata.
-    meta: Arc<Vec<u8>>,
+    pub(crate) meta: Arc<Vec<u8>>,
     /// Edited bytes by address, only where they differ from `meta`.
     overlay: BTreeMap<u32, u8>,
     /// The scenario's payload range, which is not written.

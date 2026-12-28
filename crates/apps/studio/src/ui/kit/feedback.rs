@@ -102,9 +102,9 @@ pub(crate) fn message(ui: &Ui, level: Level, words: &str, width: f32) {
     let words = &*shown;
     let [x, y] = ui.cursor_screen_pos();
     icon::draw(ui, level.icon(), [x, y + 1.0]);
-    let at = x + size::ICON + space::ICON;
-    text(ui, &theme::paint(), at, y, size::ROW, x + width - at, t::TEXT, words);
-    ui.dummy([width, size::ROW]);
+    let at = x + size::ICON + space::icon();
+    text(ui, &theme::paint(), at, y, size::row(), x + width - at, t::TEXT, words);
+    ui.dummy([width, size::row()]);
 }
 
 /// A message as long as it needs to be: its icon, and its words wrapped to
@@ -112,25 +112,25 @@ pub(crate) fn message(ui: &Ui, level: Level, words: &str, width: f32) {
 pub(crate) fn explain(ui: &Ui, level: Level, words: &str, width: f32) {
     let [x, y] = ui.cursor_screen_pos();
     icon::draw(ui, level.icon(), [x, y]);
-    let lead = size::ICON + space::ICON;
+    let lead = size::ICON + space::icon();
     ui.set_cursor_screen_pos([x + lead, y]);
     super::words::paragraph(ui, words, t::TEXT, (width - lead).max(1.0));
 }
 
 /// How wide a [`state`] that says `words` is.
 pub(crate) fn state_width(ui: &Ui, words: &str) -> f32 {
-    ui.calc_text_size(words)[0].ceil() + 2.0 * space::WORD
+    ui.calc_text_size(words)[0].ceil() + 2.0 * space::word()
 }
 
 /// How the thing before it stands, in a word or two in a thin box, as tall
 /// as a field: `Sent`, `Waiting`. `level` colours the words, `None` leaves
 /// them dim. It takes no press and no key; its tooltip says why it is so.
 pub(crate) fn state(ui: &Ui, id: &str, level: Option<Level>, tip: &Tip<'_>) {
-    let on = aside(ui, || touch(ui, &label(tip.name, id), [state_width(ui, tip.name), size::FIELD], tip));
+    let on = aside(ui, || touch(ui, &label(tip.name, id), [state_width(ui, tip.name), size::field()], tip));
     let dl = theme::paint();
     line(&dl, on.min, on.max, t::BUTTON_LINE);
-    let x = on.min[0] + space::WORD;
-    text(ui, &dl, x, on.min[1], size::FIELD, on.max[0] - x, level.map_or(t::DIM, Level::colour), tip.name);
+    let x = on.min[0] + space::word();
+    text(ui, &dl, x, on.min[1], size::field(), on.max[0] - x, level.map_or(t::DIM, Level::colour), tip.name);
 }
 
 /// The place a status line takes over a picture.
@@ -145,10 +145,10 @@ pub(crate) enum PictureNotice {
 /// A status line on a picture without taking any of its layout space.
 pub(crate) fn picture_notice(ui: &Ui, [x, y, w, h]: [f32; 4], words: &str, notice: PictureNotice) {
     let pad = match notice {
-        PictureNotice::Waiting => [2.0 * space::EDGE, 0.0],
-        PictureNotice::Busy => space::DIALOG_INSET,
+        PictureNotice::Waiting => [2.0 * space::edge(), 0.0],
+        PictureNotice::Busy => space::dialog_inset(),
     };
-    let inset = if matches!(notice, PictureNotice::Busy) { 2.0 * space::EDGE } else { 0.0 };
+    let inset = if matches!(notice, PictureNotice::Busy) { 2.0 * space::edge() } else { 0.0 };
     let words = theme::fit(ui, words, (w - 2.0 * pad[0] - inset).max(1.0));
     let measured = ui.calc_text_size(&words);
     let text_h = if matches!(notice, PictureNotice::Waiting) { ui.text_line_height() } else { measured[1] };
@@ -156,12 +156,12 @@ pub(crate) fn picture_notice(ui: &Ui, [x, y, w, h]: [f32; 4], words: &str, notic
     let left = (x + (w - size[0]).max(0.0) * 0.5).round();
     let top = match notice {
         PictureNotice::Waiting => (y + (h - text_h).max(0.0) * 0.45).round(),
-        PictureNotice::Busy => (y + space::EDGE).round(),
+        PictureNotice::Busy => (y + space::edge()).round(),
     };
     let dl = theme::paint();
     if matches!(notice, PictureNotice::Busy) {
         let end = [left + size[0], top + size[1]];
-        fill(&dl, [left, top], end, theme::faded(theme::BG, 0.88));
+        fill(&dl, [left, top], end, theme::faded(theme::look_colour(theme::BG), 0.88));
         line(&dl, [left, top], end, t::LINE);
     }
     let at = if matches!(notice, PictureNotice::Waiting) {
@@ -180,17 +180,17 @@ pub(crate) fn picture_toasts<'a>(
     notices: impl IntoIterator<Item = (&'a str, Level)>,
 ) {
     const MAX_WIDTH: f32 = 390.0;
-    let [px, py] = space::DIALOG_INSET;
-    let width_of_text = (width - 2.0 * (space::EDGE + px)).min(MAX_WIDTH);
-    if width_of_text < 4.0 * space::EDGE {
+    let [px, py] = space::dialog_inset();
+    let width_of_text = (width - 2.0 * (space::edge() + px)).min(MAX_WIDTH);
+    if width_of_text < 4.0 * space::edge() {
         return;
     }
     let dl = theme::paint();
     let _clip = dl.clip([x, y], [x + width, y + height]);
-    let right = x + width - space::EDGE;
-    let mut top = y + space::EDGE;
+    let right = x + width - space::edge();
+    let mut top = y + space::edge();
     for (words, level) in notices {
-        if top >= y + height - space::EDGE {
+        if top >= y + height - space::edge() {
             break;
         }
         let words = words.split_whitespace().collect::<Vec<_>>().join(" ");
@@ -201,7 +201,7 @@ pub(crate) fn picture_toasts<'a>(
         toast_face(&dl, [left, top], [right, bottom], level);
         let _text_clip = dl.clip([left + px, top], [right - px, bottom]);
         dl.add_text([left + px, top + py], theme::ink(t::TEXT), &words);
-        top = bottom + space::ICON;
+        top = bottom + space::icon();
     }
 }
 
@@ -223,36 +223,36 @@ pub(crate) enum ToastHit {
 /// A message that comes and goes over the page, with the one thing there
 /// is to do about it ("" for none).
 pub(crate) fn toast(ui: &Ui, id: &str, level: Level, words: &str, act: &str, does: &str) -> Option<ToastHit> {
-    const H: f32 = 30.0;
+    let height = size::field().max(size::button()).max(size::ICON) + 10.0;
     let shown = plain::shown(words);
     let words = &*shown;
     let [x, y] = ui.cursor_screen_pos();
     let act_id = format!("{id}-act");
     let button = Button::new(&act_id, act, does).tone(Tone::Link);
-    let act_w = if act.is_empty() { 0.0 } else { button.natural(ui) + space::WORD };
+    let act_w = if act.is_empty() { 0.0 } else { button.natural(ui) + space::word() };
     let words_w = ui.calc_text_size(words)[0];
-    let w = TOAST_RULE + space::WORD + size::ICON + space::ICON + words_w + space::WORD + act_w + size::FIELD + space::ICON;
-    let b = [x + w, y + H];
+    let w = TOAST_RULE + space::word() + size::ICON + space::icon() + words_w + space::word() + act_w + size::field() + space::icon();
+    let b = [x + w, y + height];
     let dl = theme::paint();
     toast_face(&dl, [x, y], b, level);
-    let mut at = x + TOAST_RULE + space::WORD;
-    icon::draw(ui, level.icon(), [at, mid(y, H, size::ICON)]);
-    at += size::ICON + space::ICON;
-    text(ui, &dl, at, y, H, words_w + 1.0, t::TEXT, words);
-    at += words_w + space::WORD;
+    let mut at = x + TOAST_RULE + space::word();
+    icon::draw(ui, level.icon(), [at, mid(y, height, size::ICON)]);
+    at += size::ICON + space::icon();
+    text(ui, &dl, at, y, height, words_w + 1.0, t::TEXT, words);
+    at += words_w + space::word();
     let mut hit = None;
     if !act.is_empty() {
-        ui.set_cursor_screen_pos([at, mid(y, H, size::BUTTON)]);
+        ui.set_cursor_screen_pos([at, mid(y, height, size::button())]);
         if button.show(ui) {
             hit = Some(ToastHit::Act);
         }
         at += act_w;
     }
-    ui.set_cursor_screen_pos([at, mid(y, H, size::FIELD)]);
-    if Tool::new(&format!("{id}-close"), Icon::Close, "Dismiss", "Puts the message away").key(Bound::None).side(size::FIELD).show(ui) {
+    ui.set_cursor_screen_pos([at, mid(y, height, size::field())]);
+    if Tool::new(&format!("{id}-close"), Icon::Close, "Dismiss", "Puts the message away").key(Bound::None).side(size::field()).show(ui) {
         hit = Some(ToastHit::Close);
     }
-    end_at(ui, [x, b[1] + space::ICON]);
+    end_at(ui, [x, b[1] + space::icon()]);
     hit
 }
 
@@ -285,15 +285,15 @@ pub(crate) fn empty_overlay(ui: &Ui, glyph: &str, title: &str, hint: &str) {
     let centre = |words| mid(x, w, ui.calc_text_size(words)[0]);
     let dl = theme::paint();
     let mut at = (y + h * 0.5 - line * 2.0).round();
-    dl.add_text([centre(glyph), at], t::DIM, glyph);
+    dl.add_text([centre(glyph), at], theme::look_colour(t::DIM), glyph);
     at += line + 6.0;
     {
         let _bold = theme::push_bold(ui);
-        dl.add_text([centre(title), at], t::TEXT, title);
+        dl.add_text([centre(title), at], theme::look_colour(t::TEXT), title);
     }
     at += line + 2.0;
-    let hint = theme::fit(ui, hint, (w - 2.0 * space::DIALOG_INSET[0]).max(0.0));
-    dl.add_text([centre(hint.as_str()), at], t::DIM, &hint);
+    let hint = theme::fit(ui, hint, (w - 2.0 * space::dialog_inset()[0]).max(0.0));
+    dl.add_text([centre(hint.as_str()), at], theme::look_colour(t::DIM), &hint);
 }
 
 /// An empty preview over a picture or its marks, on an opaque card.
@@ -329,23 +329,23 @@ fn empty_contents(
 ) -> bool {
     let (words, hint) = (plain::shown(words), plain::shown(hint));
     let [x, y] = ui.cursor_screen_pos();
-    let pad = if card { space::DIALOG_MARGIN } else { space::EDGE };
+    let pad = if card { space::dialog_margin() } else { space::edge() };
     let width = (w - 2.0 * pad).clamp(1.0, size::EMPTY_WIDTH);
     let mid_x = |line_width: f32| (x + (w - line_width) * 0.5).round();
     let room = (h - 2.0 * pad).max(0.0);
     let button_w = button.as_ref().map_or(0.0, |(button, _)| button.natural(ui));
-    let button_h = button.as_ref().map_or(0.0, |_| size::BUTTON);
-    let text_room = (room - button_h - space::WORD).max(0.0);
+    let button_h = button.as_ref().map_or(0.0, |_| size::button());
+    let text_room = (room - button_h - space::word()).max(0.0);
     let caption_h = ui.text_line_height();
-    let max_lines = ((text_room - size::ROW - space::ICON) / caption_h).floor() as usize;
+    let max_lines = ((text_room - size::row() - space::icon()) / caption_h).floor() as usize;
     let (lines, cut) = empty_lines(ui, &hint, width, max_lines.min(3));
     let title = theme::fit(ui, &words, width);
     let cut = cut || title != words.as_ref();
-    let title_h = if text_room >= size::ROW { size::ROW } else { 0.0 };
-    let rows_h = if lines.is_empty() { 0.0 } else { space::ICON + lines.len() as f32 * caption_h };
-    let gap = if button.is_some() && title_h > 0.0 { space::WORD } else { 0.0 };
+    let title_h = if text_room >= size::row() { size::row() } else { 0.0 };
+    let rows_h = if lines.is_empty() { 0.0 } else { space::icon() + lines.len() as f32 * caption_h };
+    let gap = if button.is_some() && title_h > 0.0 { space::word() } else { 0.0 };
     let without_icon = title_h + rows_h + gap + button_h;
-    let icon_h = if draw_icon.is_some() && room >= without_icon + size::CHIP + space::WORD { size::CHIP + space::WORD } else { 0.0 };
+    let icon_h = if draw_icon.is_some() && room >= without_icon + size::CHIP + space::word() { size::CHIP + space::word() } else { 0.0 };
     let total = without_icon + icon_h;
     let mut at = y + ((h - total) * 0.5).max(0.0).round();
     let dl = theme::paint();
@@ -373,7 +373,7 @@ fn empty_contents(
     if title_h > 0.0 {
         draw_words(&title, at, title_h, t::TEXT);
         for (i, row) in lines.iter().enumerate() {
-            draw_words(row, at + title_h + space::ICON + i as f32 * caption_h, caption_h, t::DIM);
+            draw_words(row, at + title_h + space::icon() + i as f32 * caption_h, caption_h, t::DIM);
         }
         at += title_h + rows_h + gap;
     }

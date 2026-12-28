@@ -27,7 +27,8 @@ use crate::app::interact::{Payload, Target};
 use crate::app::shortcuts::{Context, Typing};
 use crate::theme;
 
-pub(crate) use clip::{copy_cursor_row, copy_row, note_clip, tag_clip, take_row_copy};
+pub(crate) use clip::{clipboard_key, copy_cursor_row, copy_row, copy_model, editor_key, model_command, note_clip, paste_model, sound_clip, tag_clip, take_row_copy};
+pub(crate) use clip::{editor_clip, model_edit};
 #[cfg(feature = "native")]
 pub(crate) use keys::press;
 pub(crate) use keys::{key_of, pressed};
@@ -129,6 +130,10 @@ struct State {
     pane_escape: Option<usize>,
     tab: Option<(usize, u32, usize)>,
     row_copy: Option<String>,
+    editor_clip_key: bool,
+    model_table: Option<crate::app::interact::ModelTable>,
+    model_focused: Option<crate::app::interact::ModelTable>,
+    model_edit: Option<(crate::app::interact::ModelTable, crate::app::shortcuts::Command)>,
     page: Option<(crate::app::shell::Page, u64)>,
     /// The rows picked in a field panel ([`RowPick`]).
     rows: RowPick,
@@ -185,6 +190,11 @@ pub(crate) fn begin_frame(popup: bool) {
         s.popup_held_keys = s.popup || popup;
         s.popup = popup;
         s.row_copy = None;
+        s.editor_clip_key = false;
+        let table = s.model_table.take();
+        if table.is_some() || !popup {
+            s.model_focused = table;
+        }
         if popup {
             s.tab = None;
         }
@@ -253,16 +263,19 @@ pub(crate) fn text_active(ui: &Ui) -> bool {
     })
 }
 
-/// Whether Escape may close the page: it stops at the innermost owner
-/// first, a pane with the keyboard among them, even if a popup closed during
-/// NewFrame or a field let go of its active ID on this press.
-pub(crate) fn page_escape(ui: &Ui) -> bool {
+/// Whether Escape reaches the page's current edit or selection. A pane
+/// giving focus back leaves the same press available here.
+pub(crate) fn edit_escape(ui: &Ui) -> bool {
     ui.is_key_pressed_with_repeat(Key::Escape, false)
         && !with(|s| s.popup_held_keys)
-        && with(|s| s.pane_escape) != Some(ui.frame_count())
         && !text_active(ui) && !ui.is_any_item_active()
         && !crate::ui::kit::keys::steering()
         && !ui.is_popup_open_with_flags("", PopupQueryFlags::ANY_POPUP)
+}
+
+/// Closing a document requires the document to have the keyboard.
+pub(crate) fn page_escape(ui: &Ui) -> bool {
+    edit_escape(ui) && with(|s| s.pane_escape) != Some(ui.frame_count())
 }
 
 /// A pane gave the keyboard back on this press.
@@ -307,6 +320,9 @@ pub(crate) fn enter_page(page: crate::app::shell::Page, level: u64) {
                 s.tab = None;
             }
             s.review = None;
+            s.model_table = None;
+            s.model_focused = None;
+            s.model_edit = None;
             s.documented = false;
             s.field = None;
             s.rows = RowPick::default();
@@ -714,17 +730,20 @@ pub fn files_hover(on: bool) {
     with(|s| s.files = on);
 }
 
+#[cfg(feature = "rules-web")]
+pub(crate) fn files_over_window() -> bool {
+    with(|s| s.files)
+}
+
 /// The whole-window outline while files from the Finder are over it.
-pub(crate) fn files_overlay(ui: &Ui, assistant: bool) {
+pub(crate) fn files_overlay(ui: &Ui, assistant: bool, references: bool) {
     if !with(|s| s.files) {
         return;
     }
-    #[cfg(all(target_os = "macos", feature = "rules-web"))]
-    super::rules_slot::obstruct("file drop");
-    let words = if assistant {
-        "Drop to send it along with your message"
-    } else {
-        "Drop to import: .wav, .png, a model .yaml, or a map, disc image or folder to open"
+    let words = match (assistant, references) {
+        (true, _) => "Drop to send it along with your message",
+        (_, true) => "Drop a picture to add it as a reference",
+        _ => "Drop to import: .wav, .png, a model .yaml, or a map, disc image or folder to open",
     };
     crate::ui::kit::drag::files_feedback(ui, words);
 }
@@ -824,6 +843,32 @@ mod tests {
         assert!(dragged().is_some(), "the frame it is let go in");
         begin_frame(false);
         assert_eq!(dragged(), None);
+    }
+
+    #[cfg(feature = "native")]
+    #[test]
+    fn returning_from_a_pane_leaves_escape_for_the_edit_but_not_page_close() {
+        use crate::headless::{Headless, ONE_CONTEXT};
+
+        let _one = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
+        let Ok(mut h) = Headless::new([640.0, 360.0], 1.0) else { return };
+        with(|s| *s = State::default());
+        h.draw(|ui| crate::ui::kit::begin_frame(ui)).unwrap();
+        h.hold(Key::Escape, true);
+        h.draw(|ui| {
+            crate::ui::kit::begin_frame(ui);
+            assert!(page_escape(ui));
+            pane_escape(ui);
+            assert!(edit_escape(ui));
+            assert!(!page_escape(ui));
+        }).unwrap();
+        h.hold(Key::Escape, false);
+        h.draw(|ui| crate::ui::kit::begin_frame(ui)).unwrap();
+        h.hold(Key::Escape, true);
+        h.draw(|ui| {
+            crate::ui::kit::begin_frame(ui);
+            assert!(page_escape(ui));
+        }).unwrap();
     }
 
     #[test]

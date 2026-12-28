@@ -2,7 +2,7 @@
 
 Status: Built (the capability table; pictures and WAV sounds; a windowed run is not verified). Code: `crates/apps/studio/src/asset_maker/`, `src/app/asset_maker.rs`, `src/api/asset_maker.rs`, `src/ui/screens/maker/`. Tests: in-source, `src/ui/screens/maker/tests.rs` and `src/api/tests/asset_maker_tests.rs`. Switch: `H2_MAKE_GO`.
 
-New in-game assets in the style of existing ones, by two routes. A picture from words alone, with no existing asset to match, is [New picture](new-asset.md). Both run for Halo 1, Halo 2 and Halo 3 assets of the open map.
+Make creates in-game pictures and material maps from references, or runs a script that makes a picture or sound. A picture from words alone, with no existing asset to match, is [New picture](new-asset.md). Both run for Halo 1, Halo 2 and Halo 3 assets of the open map.
 
 ```mermaid
 flowchart LR
@@ -30,6 +30,7 @@ makers are built.
 | File > New | Does |
 |---|---|
 | New picture... | [New picture](new-asset.md): blank, from a file, or made from words |
+| New picture from references... | Opens [Make](#the-make-page) with no picture picked |
 | New picture like another... | [The Make page](#the-make-page), on **Like another** |
 | New picture or sound from code... | the Make page, on **From code** |
 | New material, New sound | the [Material](design/material.md) and [Sound](design/sound.md) pages, on a new one |
@@ -40,11 +41,11 @@ makers are built.
 
 | Kind | Classic | AI maker |
 |---|---|---|
-| Bitmap | Import a PNG (`import.bitmap`), or Make with code (`make.code.*`) | Make one like this (`make.like`), or [New picture](new-asset.md) (`asset.new`) |
+| Bitmap | Import a PNG (`import.bitmap`), or Make with code (`make.code.*`) | Make with references (`make.picture.*`), Make one like this (`make.like`) or [New picture](new-asset.md) (`asset.new`) |
 | Sound | Import a WAV (`import.sound`), or Make with code (a WAV script) | None: `ai.generate`'s `sfx` kind has no provider. A dialogue line is New line's (`voice.newline.*`) |
 | Model | Import a model source (`import.model`: a `model.yaml` and its PNG atlas) | None: `ai.generate`'s `model` kind has no provider |
 | Shader | New tag (`shad`), then the shader editor (`shader.set`) | None |
-| Material | Block-out materials by role (`blockout.set`) | Material look from the key concept (`concept.generate`, then `look.*`: [concepts.md](concepts.md#material-look)) |
+| Material | Block-out materials by role (`blockout.set`) | Make matching maps (`make.picture.*`) or [material look](concepts.md#material-look) from a key concept |
 | Effect | New tag (`effe`), then its fields | None |
 
 Each cell's prerequisites are checked when it is asked:
@@ -81,10 +82,9 @@ candidates, and `make.code.keep` takes only a finished run's output with
 the exact values shown.
 
 **Image source.** Codex is the default (`imagegen::source_with`).
-`H2_IMAGEGEN` picks another (`fake`, `openai`, `claude`); with it unset,
-an OpenAI key in the Keychain picks OpenAI. Each AI cell names the source
-in use. No AI maker takes a retail picture: a briefed job carries words
-and measured numbers only (below).
+`H2_IMAGEGEN` picks another source (`fake`, `openai`, `claude`). Make
+shows the source, the request count and the estimated cost if available.
+The browser explains when a source requires the desktop app.
 
 ## Traits
 
@@ -103,7 +103,9 @@ measured features. Keep records the source and result in the package.
 | Show | `make.like.result` builds `sheet.png`: original, then each candidate, at `scale` times game size over a checkerboard. Its `sheet_state` is `pending` until every candidate has finished, then `ready`, or `failed` with `sheet_error`. A failed sheet is not built again until **Compare again** (`App::make_like_retry_sheet`). |
 | Keep | `make.like.keep` (owner's), refused until `make.like.result` has built the sheet: `import.bitmap` of the candidate, plus `<name>.provenance.json` naming the traits, the source and cards (`brief <sha> (index <rev>): cards ...` or `no card: <why>`), the prompt and the generator. |
 
-The original's pixels never reach a generator: the job has no reference, the brief is words and numbers, and the original's PNG and the sheet live under `<data>/reference/make/<set>/`, where a briefed job refuses any file (`ai.disc_upload`). The sheet is for the owner's eyes.
+`make.like` is the words-and-measurements route. Its comparison sheet
+stays in Studio. To send a selected picture as well, choose it in the
+Make page and press **Make** in the window.
 
 Keep writes what `import.bitmap` writes: a picture kept the usual way ([picture.md](design/picture.md#how-it-is-kept)), compressed with its mips where its size allows, bumps as the game keeps them. The original's format and mips are in the provenance; `pixels.keep` gives the new one others.
 
@@ -143,6 +145,40 @@ The list of runs holds up to 16 runs. Each running script keeps its directory
 until it finishes. With all slots running, a new request returns `busy`.
 
 ## The Make page
+
+**New picture from references...** opens Make without a pick. On a
+picture or material, **Make a new one based on this...** sets the
+source and **Update this one...** also sets the destination. The same
+commands appear in the Library and command pane.
+
+Add references from files, paste, the Library or **Use open picture**.
+Choose **Style**, **Shape** or **Colours** on each. **Send the picture**
+is the default, including for a disc picture. **Words and measurements
+only** uses its measured traits and the art brief. The row identifies
+disc or unknown sources. Agents never send protected pictures by
+themselves. A person who picks one in Studio can send it by pressing
+**Make**. An agent can prepare the draft with `make.picture.*` and
+generate with words and measurements. An API request that would send
+a protected picture is refused with `ai.disc_upload`.
+
+For a menu icon, pick three bitmap images from the Library and set the
+one that gives the new icon its dimensions and transparency to **Shape**.
+Describe the new icon and preview it at its fitted size. For a material,
+Make generates aligned maps for the known slots and shows them together
+on a ball in Studio. Repeating slots use matching edges.
+
+**Keep** writes the fitted pictures and the material that uses them
+together. A local package adds the tags. **This map only** limits the
+entries to the open map. New map resources appear on its next build and
+load. **Update this one...** uses the existing names and shows how many
+things use the target. For a shared target, confirm the use count before
+keeping. A single History entry takes the change back. Pictures keep the
+original format, usage and mip count where the slot supplies them.
+
+The receipt beside a kept picture records the references, generator,
+and when and to which account disc pictures were sent. The picture's
+details and the package's sharing check say when the package contains
+art made from a Halo picture. The note does not stop sharing.
 
 A screen of its own (`page:make`, `ui::screens::maker`) for the two makers that need one. **Like another** and **From code** are the switch at the left of its bar; what each is set to is in **Properties** at the right.
 

@@ -16,7 +16,6 @@ use crate::ui::kit::words::paragraph;
 /// How tall the fields may be before they scroll.
 const FIELDS_H: f32 = 360.0;
 /// A field: its name over its box, and the space under it.
-const FIELD_H: f32 = size::ROW + size::FIELD + space::EDGE;
 
 /// What is typed so far, and whether the first field wants the keyboard.
 pub(super) struct Form {
@@ -44,14 +43,14 @@ pub(super) fn foot(ui: &Ui, buttons: [Button<'_>; 2]) -> Option<usize> {
     let buttons = buttons.map(|b| b.dialog(ui));
     let wide = buttons.map(|b| b.natural(ui).max(size::DIALOG_BUTTON[0]));
     let [x, y] = ui.cursor_screen_pos();
-    let room = ui.content_region_avail()[0] - space::EDGE;
-    ui.set_cursor_screen_pos([x + (room - wide[0] - wide[1] - space::EDGE).max(0.0), y]);
+    let room = ui.content_region_avail()[0] - space::edge();
+    ui.set_cursor_screen_pos([x + (room - wide[0] - wide[1] - space::edge()).max(0.0), y]);
     let mut hit = buttons[0].show(ui).then_some(0);
-    ui.same_line_with_spacing(0.0, space::EDGE);
+    ui.same_line_with_spacing(0.0, space::edge());
     if buttons[1].show(ui) {
         hit = Some(1);
     }
-    end_at(ui, [x, y + size::DIALOG_BUTTON[1] + space::EDGE]);
+    end_at(ui, [x, y + size::dialog_button_height() + space::edge()]);
     hit
 }
 
@@ -59,24 +58,25 @@ pub(super) fn draw(ui: &Ui, row: &Value, form: &mut Form, wrong: &str) -> Option
     find::title(ui, Icon::Terminal, text(row, "label"));
     let [x, y] = ui.cursor_screen_pos();
     let wide = ui.content_region_avail()[0];
-    let room = wide - 2.0 * space::EDGE;
-    ui.set_cursor_screen_pos([x + space::EDGE, y + space::EDGE]);
+    let room = wide - 2.0 * space::edge();
+    ui.set_cursor_screen_pos([x + space::edge(), y + space::edge()]);
     paragraph(ui, text(row, "detail"), t::DIM, room);
-    let top = ui.item_rect_max()[1] + space::EDGE;
+    let top = ui.item_rect_max()[1] + space::edge();
     let of = fields(row);
-    let tall = (of.len() as f32 * FIELD_H).min(FIELDS_H);
-    ui.set_cursor_screen_pos([x + space::EDGE, top]);
+    let field_h = size::row() + size::field() + space::edge();
+    let tall = (of.len() as f32 * field_h).min(FIELDS_H);
+    ui.set_cursor_screen_pos([x + space::edge(), top]);
     scroll(ui, "##command-pane-fields", [room, tall], || {
         let [fx, fy] = ui.cursor_screen_pos();
         let room = ui.content_region_avail()[0];
         for (n, (spec, typed)) in of.iter().zip(&mut form.typed).enumerate() {
-            let at = fy + n as f32 * FIELD_H;
+            let at = fy + n as f32 * field_h;
             let name = text(spec, "name");
             let needed = spec["required"] == true;
             let words = if needed { name.to_owned() } else { format!("{name}, if you want") };
             ui.set_cursor_screen_pos([fx, at]);
             paragraph(ui, &words, t::LABEL, room);
-            ui.set_cursor_screen_pos([fx, at + size::ROW]);
+            ui.set_cursor_screen_pos([fx, at + size::row()]);
             if form.wants && n == 0 {
                 ui.set_keyboard_focus_here();
             }
@@ -92,13 +92,13 @@ pub(super) fn draw(ui: &Ui, row: &Value, form: &mut Form, wrong: &str) -> Option
                 form.wants = false;
             }
         }
-        end_at(ui, [fx, fy + of.len() as f32 * FIELD_H]);
+        end_at(ui, [fx, fy + of.len() as f32 * field_h]);
     });
     end_at(ui, [x, top + tall]);
     if !wrong.is_empty() {
-        ui.set_cursor_screen_pos([x + space::EDGE, top + tall]);
+        ui.set_cursor_screen_pos([x + space::edge(), top + tall]);
         paragraph(ui, wrong, t::ERROR, room);
-        let under = ui.item_rect_max()[1] + space::EDGE;
+        let under = ui.item_rect_max()[1] + space::edge();
         end_at(ui, [x, under]);
     }
     let run = Button::new("command-pane-run", "Run", "Runs it with what is typed").tone(Tone::Primary).key(Bound::Own("Return"));

@@ -16,7 +16,7 @@ use crate::app::panel_state::Panel;
 use crate::app::{Action, App};
 use crate::theme::{self, icon};
 use crate::ui::kit::drawer;
-use crate::ui::kit::{pane::Splitter, tips, tokens::size};
+use crate::ui::kit::{pane::Splitter, tips, tokens::{size, space}};
 use crate::viewport::Gpu;
 
 /// The tree's share of the room it shares with Properties, until the grip
@@ -27,15 +27,17 @@ const PROPS_PREFERRED: f32 = 280.0;
 const TREE_ROWS: f32 = 5.0;
 /// The parent supplies both outer insets. The tree rows touch, while
 /// the six Properties rows have five gaps below the head and its rule.
-const PROPS_MIN: f32 = theme::PANE_HEAD_H + 1.0 + theme::GAP
-    + 6.0 * theme::ROW_H_COMPACT + 5.0 * theme::TIGHT;
-const TREE_MIN: f32 = 3.0 * theme::ROW_H_COMPACT;
+#[inline(always)]
+fn props_min() -> f32 {
+    let space = theme::space();
+    theme::PANE_HEAD_H + 1.0 + space.section_gap + 6.0 * space.row_h + 5.0 * space.item_spacing[1]
+}
+
 const GRIP: f32 = size::PANE_GAP;
-const FILTER: f32 = theme::CONTROL_H_COMPACT + theme::GAP;
 
 /// Keep the usual five rows until they would crowd out the six field rows.
 fn split_height(avail: f32, share: f32) -> f32 {
-    let tree = (avail - PROPS_MIN).clamp(TREE_MIN, TREE_ROWS * theme::ROW_H_COMPACT);
+    let tree = (avail - props_min()).clamp(3.0 * theme::row_h(), TREE_ROWS * theme::row_h());
     let most = (avail - PROPS_PREFERRED).max(tree);
     (avail * share).clamp(tree, most).round()
 }
@@ -44,6 +46,7 @@ impl super::Studio {
     /// The Outliner keeps the same scene selection and field transactions as the viewport.
     pub(super) fn scenario_panel(&mut self, ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, actions: &mut Vec<Action>) {
         let _compact = theme::density(ui, theme::Density::Compact);
+        let gap = theme::space().section_gap;
         let selected = app.halo1_view().is_some() && app.session.selected().is_some();
         let mut folded = false;
         if app.halo1_view().is_none() {
@@ -51,19 +54,19 @@ impl super::Studio {
                 super::compare_banner(ui, c);
             }
             if app.session.scenario().is_some() {
-                let full = THUMB_H_MAX + theme::GAP + FILTER + GRIP
-                    + TREE_ROWS * theme::row_h() + PROPS_MIN;
+                let full = THUMB_H_MAX + gap + theme::control_h() + gap + GRIP
+                    + TREE_ROWS * theme::row_h() + props_min();
                 folded = selected && ui.content_region_avail()[1] < full;
                 if !folded {
                     self.level_card(ui, app, gpu);
-                    theme::gap_after_item(ui, theme::GAP);
+                    theme::gap_after_item(ui, gap);
                 }
             }
             if !super::states::panel(ui, app, Panel::Scene) {
                 return;
             }
             super::placement_filter(ui, app);
-            theme::gap_after_item(ui, theme::GAP);
+            theme::gap_after_item(ui, gap);
         }
         let avail = ui.content_region_avail()[1];
         let tree_h = if selected {
@@ -179,7 +182,7 @@ impl super::Studio {
         let card = app.level_card().map(|c| (c.name.clone(), c.description.clone(), c.picture.clone()));
         let (name, description, picture) = card.unwrap_or_else(|| (map.clone(), String::new(), None));
         let summary = app.level_outline().summary();
-        let gap = theme::EDGE;
+        let gap = space::edge();
         let avail = ui.content_region_avail()[0].max(1.0);
         let thumb = thumb_size(avail, picture.as_ref().map(|p| [p.width, p.height]), gap);
         let tex = match (thumb, &picture) {
@@ -210,7 +213,7 @@ impl super::Studio {
                 let last = lines.len().saturating_sub(1);
                 for (i, line) in lines.iter().enumerate() {
                     let line = if more && i == last { theme::fit(ui, &format!("{line}{}", theme::ELLIPSIS), room) } else { line.clone() };
-                    ui.text_colored(theme::DIM, &line);
+                    ui.text_colored(theme::look_colour(theme::DIM), &line);
                 }
             }
         });
@@ -243,7 +246,7 @@ impl super::Studio {
         if folded {
             self.level_card(ui, app, gpu);
         }
-        let indent = theme::GROUP_GAP;
+        let indent = theme::space().indent_spacing;
         ui.indent_by(indent);
         let card = app.level_card().map(|c| (c.description.clone(), c.picture.clone()));
         let (description, picture) = card.unwrap_or_default();
@@ -257,7 +260,7 @@ impl super::Studio {
         let room = avail;
         let wrapped = crate::ui::kit::form::layout::wrap_value(&description, room, |s| ui.calc_text_size(s)[0]);
         if wrapped.len() > CARD_LINES {
-            let _ink = ui.push_style_color(dear_imgui_rs::StyleColor::Text, theme::DIM);
+            let _ink = ui.push_style_color(dear_imgui_rs::StyleColor::Text, theme::look_colour(theme::DIM));
             ui.text_wrapped(&description);
         }
         let rev = app.session.world_rev();
@@ -301,7 +304,7 @@ impl super::Studio {
         // Which BSP the game draws, read back from it, and the switch.
         super::areas::level_details_row(ui, app);
         ui.unindent_by(indent);
-        theme::gap_after_item(ui, theme::GAP);
+        theme::gap_after_item(ui, theme::space().section_gap);
     }
 }
 
@@ -371,7 +374,8 @@ mod tests {
 
     #[test]
     fn properties_keep_a_readable_height_and_the_tree_its_rows() {
-        assert_eq!((TREE_MIN, PROPS_MIN), (60.0, 205.0));
+        let tree_min = 3.0 * theme::row_h();
+        assert_eq!((tree_min, props_min()), (60.0, 205.0));
         // The default share, with room for both.
         assert_eq!(split_height(1000.0, 0.38), 380.0);
         // Dragged down: Properties keep their least.
@@ -381,9 +385,9 @@ mod tests {
         // A short panel: the share, short of Properties' least.
         assert_eq!(split_height(500.0, 0.38), 190.0);
         // Even a dragged grip leaves the head and six rows above the drawer.
-        for room in [TREE_MIN + PROPS_MIN, 300.0, 320.0] {
+        for room in [tree_min + props_min(), 300.0, 320.0] {
             let tree = split_height(room, 0.9);
-            assert!(tree >= TREE_MIN && room - tree >= PROPS_MIN);
+            assert!(tree >= tree_min && room - tree >= props_min());
         }
     }
 }

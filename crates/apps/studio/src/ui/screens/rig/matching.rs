@@ -21,7 +21,7 @@ use crate::ui::file_dialog::FileDialog;
 use crate::ui::kit::button::{Button, Tone, Tool, check};
 use crate::ui::kit::drag::{self, Cargo, Carried};
 use crate::ui::kit::field::{Change, Combo, TextField};
-use crate::ui::kit::form::Property;
+use crate::ui::kit::form::{Property, Settings};
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::menu::{self, MenuRow};
 use crate::ui::kit::pane::Splitter;
@@ -39,8 +39,6 @@ const TABLE_LEAST: f32 = 320.0;
 const PICTURE_LEAST: f32 = 240.0;
 const FROM_W: f32 = 180.0;
 const TO_W: f32 = 196.0;
-const FILE_W: f32 = 108.0;
-const CLIP_W: f32 = 92.0;
 
 /// His bones, as the tree lets them be carried.
 const HIS: &str = "rig-his-bones";
@@ -143,28 +141,28 @@ pub(super) struct Table {
 }
 
 impl Table {
-    /// The clip's tools, after the switch that brings the bench in front.
-    pub(super) fn tools(&mut self, cx: &mut Cx<'_, '_>) {
+    /// Picks which clip the matching preview plays.
+    pub(super) fn settings(&mut self, cx: &mut Cx<'_, '_>, rows: &Settings) {
         let ui = cx.ui;
         let app = &mut *cx.app;
         let open = app.pose.matching.open().cloned();
-        bar::gap(ui);
-        bar::word(ui, "From");
         let shown = open.as_ref().map_or_else(|| "No file".to_owned(), |o| o.file());
         let files = app.pose.matching.files.clone();
         let (mut asks, mut go) = (false, None);
-        Combo::new("rig-match-file", Tip::new("From", "The file the clip is in"), &shown, FILE_W).icon(Icon::Film).bar().list(ui, || {
-            for (n, path) in files.iter().enumerate() {
-                let on = open.as_ref().is_some_and(|o| o.path == *path);
-                let folder = path.parent().map(|p| p.display().to_string()).unwrap_or_default();
-                if MenuRow::new(&format!("rig-match-file-{n}"), &name_of(path)).does(&folder).radio(on).show(ui) {
-                    go = Some(path.clone());
+        rows.show(ui, "From", |width| {
+            Combo::new("rig-match-file", Tip::new("From", "The file the clip is in"), &shown, width).icon(Icon::Film).list(ui, || {
+                for (n, path) in files.iter().enumerate() {
+                    let on = open.as_ref().is_some_and(|o| o.path == *path);
+                    let folder = path.parent().map(|p| p.display().to_string()).unwrap_or_default();
+                    if MenuRow::new(&format!("rig-match-file-{n}"), &name_of(path)).does(&folder).radio(on).show(ui) {
+                        go = Some(path.clone());
+                    }
                 }
-            }
-            if !files.is_empty() {
-                menu::rule(ui);
-            }
-            asks = MenuRow::new("rig-match-open", OPEN.0).does(OPEN.1).icon(Icon::FolderOpen).show(ui);
+                if !files.is_empty() {
+                    menu::rule(ui);
+                }
+                asks = MenuRow::new("rig-match-open", OPEN.0).does(OPEN.1).icon(Icon::FolderOpen).show(ui);
+            });
         });
         if let Some(path) = go {
             let done = app.match_open(&path);
@@ -173,18 +171,24 @@ impl Table {
         if asks {
             ask(app);
         }
-        bar::gap(ui);
-        bar::word(ui, "Clip");
         let off = open.is_none().then_some("Open a file first");
         let clips: Vec<&str> = open.iter().flat_map(|o| o.clips.iter().map(String::as_str)).collect();
         let on = open.as_ref().map_or(0, |o| o.clip);
         let tip = Tip::new("Clip", "Which of the file's clips he plays");
-        if let Some(n) = Combo::new("rig-match-clip", tip, clips.get(on).copied().unwrap_or(""), CLIP_W).off(off).bar().choose(ui, &clips, on) {
+        if let Some(n) = rows.show(ui, "Clip", |width| {
+            Combo::new("rig-match-clip", tip, clips.get(on).copied().unwrap_or(""), width).off(off).choose(ui, &clips, on)
+        }) {
             let done = app.match_clip(n);
             tell(app, done);
         }
+    }
+
+    /// The clip's transport, after the switch that brings the bench in front.
+    pub(super) fn tools(&mut self, cx: &mut Cx<'_, '_>) {
+        let ui = cx.ui;
         bar::gap(ui);
-        let m = &mut app.pose.matching;
+        let m = &mut cx.app.pose.matching;
+        let off = m.open().is_none().then_some("Open a file first");
         let frames = m.frames().max(1);
         let play = &mut m.play;
         if Tool::new("rig-match-start", Icon::ToStart, "To the start", "Holds the clip at its first frame").off(off).show(ui) {

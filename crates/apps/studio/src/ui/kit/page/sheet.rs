@@ -61,6 +61,7 @@ pub(crate) fn draw(ui: &Ui, fonts: &Fonts, top: i32) {
             section(ui, X, 0.0, W, "Timelines and graphs");
             super::sheet_boards::draw(ui, [X, 45.0]);
             motion(ui, 205.0);
+            flag_boxes(ui, 488.0);
             section(ui, X, 633.0, W, "Icons");
             icons(ui, 678.0);
         }
@@ -173,7 +174,7 @@ fn sizes(ui: &Ui) {
             [
                 ("Title row", "30", size::TITLE, "With the search box at its right"),
                 ("Menu row, menu item", "22", size::MENU_ROW, ""),
-                ("Toolbar, pane tools, tool options", "26", size::TOOLBAR, "A 24 tool with 2 above and below"),
+                ("Toolbar, pane tools, tool options", "26", size::toolbar(), "A 24 tool with 2 above and below"),
                 ("Document tab", "20 + 2", size::TAB, "The line is part of the 24"),
                 ("Pane title", "21", size::PANE_TITLE, ""),
                 ("Pane tabs", "21", size::FOOT_TAB, ""),
@@ -182,25 +183,25 @@ fn sizes(ui: &Ui) {
                 ("Tool strip, across", "30", size::STRIP, "A 24 tool with 4 each side"),
                 ("Gap between panes", "6", size::PANE_GAP, "Takes the pointer 8 wide"),
                 ("Section bar", "20", size::BAND, "Semibold, so forms have landmarks"),
-                ("Dialog button", "20", size::DIALOG_BUTTON[1], "80 wide or more"),
+                ("Dialog button", "20", size::dialog_button_height(), "80 wide or more"),
             ],
         ),
         (
             X + 700.0,
             "Parts and space",
             [
-                ("Tree, list, table, flag row", "18", size::ROW, "One row height everywhere"),
-                ("Form row", "23 and 20", size::FORM_ROW, "A 20 box and 6 between, the same in properties and tags"),
-                ("Field, button, combo", "18, 20, 22", size::FIELD, "One height everywhere"),
+                ("Tree, list, table, flag row", "18", size::row(), "One row height everywhere"),
+                ("Form row", "23 and 20", size::form_row(), "A 20 box and 6 between, the same in properties and tags"),
+                ("Field, button, combo", "18, 20, 22", size::field(), "One height everywhere"),
                 ("Tool button", "22", size::TOOL, "16 icon, 4 each side"),
                 ("Tag form value", "400", size::FORM_W, "Every field, whatever its depth"),
-                ("Tag form label", "180", size::FORM_LABEL_W, "Less the depth rails, so values never move"),
+                ("Tag form label", "180", size::form_label_w(), "Less the depth rails, so values never move"),
                 ("Property label", "92", size::LABEL_W, "Right aligned, 8 to the value"),
                 ("Tree indent", "15", size::INDENT, ""),
                 ("Tick box", "13", size::CHECK, ""),
-                ("Room beside a word", "9 and 7", space::WORD, "Buttons, tabs, menus"),
+                ("Room beside a word", "9 and 7", space::word(), "Buttons, tabs, menus"),
                 ("Room in a field", "5", space::FIELD, ""),
-                ("Room at an edge", "6", space::EDGE, "Notes, cards, dialogs 16"),
+                ("Room at an edge", "6", space::edge(), "Notes, cards, dialogs 16"),
             ],
         ),
     ] {
@@ -385,6 +386,32 @@ fn motion(ui: &Ui, top: f32) {
     facts(ui, [right + 16.0, y + 16.0], "16:20", "Sun 28° up, west");
     carried(ui, [right + 220.0, y + 16.0], true);
     words(ui, right, y + 132.0, 660.0, "No rounded corners, no shadows inside the window, no glow, no colour behind a word unless it is selected.");
+}
+
+fn flag_boxes(ui: &Ui, y: f32) {
+    use super::super::flags::{Flag, Flags, State};
+
+    let x = X + 700.0;
+    section(ui, x, y, 660.0, "Flags");
+    let names = [
+        "Burst fire", "Automatic fire", "Casing ejects", "Can zoom", "Can dual wield",
+        "Tracks targets", "Shows ammo", "Holds charge", "Fires underwater", "Locks on",
+        "Lowers in sprint", "Keeps reserve", "Drops casings", "Starts loaded", "Can overheat",
+        "Slows movement", "Fast reload", "Empty reload", "Quiet reload", "Lights when ready",
+        "Hides when empty", "Allows melee", "Draws a reticle", "Shows heat", "Chamber reload",
+        "Plays idle sound", "", "",
+    ];
+    let list: Vec<_> = names.iter().enumerate()
+        .map(|(bit, name)| Flag { bit: bit as u32, name, does: "Toggles this bit" })
+        .collect();
+    for (left, id, query) in [(x, "sheet-flags-closed", ""), (x + 338.0, "sheet-flags-open", "reload")] {
+        let mut state = State::default();
+        state.page_search(query);
+        let mut value = (1 << 1) | (1 << 24);
+        ui.set_cursor_screen_pos([left, y + 38.0]);
+        Flags { id, list: &list, width: 322.0, was: Some(value | 1 << 20), off: None }
+            .show(ui, &mut value, &mut state, None);
+    }
 }
 
 fn icons(ui: &Ui, top: f32) {

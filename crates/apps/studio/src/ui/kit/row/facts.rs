@@ -22,7 +22,7 @@ fn draw(ui: &Ui, id: Option<&str>, label: &str, value: &str) -> bool {
     let w = ui.content_region_avail()[0].max(1.0);
     let [min, max] = size::FACT_LABEL;
     let col = (w * 0.34).clamp(min, max).min(w * 0.5);
-    let lines = theme::wrap_lines(ui, value, (w - col).max(size::FIELD));
+    let lines = theme::wrap_lines(ui, value, (w - col).max(size::field()));
     let line = ui.text_line_height();
     let h = (lines.len().max(1) as f32 * line + 2.0 * space::FACT_ROW).max(crate::ui::kit::tokens::size::BADGE);
     let on = id.map(|id| {
@@ -43,7 +43,7 @@ fn draw(ui: &Ui, id: Option<&str>, label: &str, value: &str) -> bool {
         on.ring(ui, &dl, false);
     }
     let top = y + space::FACT_ROW;
-    dl.add_text([x, top], theme::ink(t::DIM), theme::fit(ui, label, col - space::WORD));
+    dl.add_text([x, top], theme::ink(t::DIM), theme::fit(ui, label, col - space::word()));
     for (i, words) in lines.iter().enumerate() {
         dl.add_text([x + col, top + i as f32 * line], theme::ink(t::TEXT), words);
     }
@@ -59,7 +59,7 @@ pub(crate) fn eye_button(ui: &Ui, key: &str, width: f32, on: bool, row_hovered: 
     let hit = super::super::touch::touch(ui, &format!("##eye-{key}"), [width, h], &tip);
     let hovered = hit.hovered;
     if !on || row_hovered || hovered {
-        let ink = if hovered { theme::TEXT } else if on { theme::DIM } else { theme::FAINT };
+        let ink = theme::ink(if hovered { theme::TEXT } else if on { theme::DIM } else { theme::FAINT });
         let dl = theme::paint();
         let gw = ui.calc_text_size(theme::icon::EYE)[0];
         let ty = (y + (h - ui.text_line_height()) * 0.5).round();
@@ -77,7 +77,7 @@ pub(crate) fn eye_button(ui: &Ui, key: &str, width: f32, on: bool, row_hovered: 
 /// shows its tooltip, or a cut value whole.
 pub(crate) fn grid(ui: &Ui, cells: &[(&str, String, Option<String>)]) {
     const FACT_W: f32 = 240.0;
-    let gap = crate::ui::kit::tokens::space::EDGE;
+    let gap = space::edge();
     let row_gap = 6.0;
     let avail = ui.content_region_avail()[0].max(FACT_W);
     let columns = ((avail / FACT_W).floor() as usize).clamp(1, cells.len().max(1));

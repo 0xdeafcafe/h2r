@@ -40,7 +40,7 @@ pub(crate) fn drop_menu<'ui>(
         ui.open_popup(&list);
     }
     popup_anchor::place_next_popup_against(ui, &list, Rect { min: on.min, max: on.max });
-    super::begin_popup_inset(ui, &list, theme::POPUP_PADDING)
+    super::begin_popup_inset(ui, &list, theme::space().window_padding)
 }
 
 /// The width of a menu button, including the spacing that follows it.
@@ -258,7 +258,7 @@ pub fn rich_width<K>(ui: &Ui, rows: &[MenuRow<K>]) -> f32 {
             .max(caption_width(ui, item.line()));
     }
     let natural = text + MENU_ICON_COL + 2.0 * MENU_PAD_X;
-    let cap = MENU_MAX_W - 2.0 * theme::POPUP_PADDING[0];
+    let cap = MENU_MAX_W - 2.0 * theme::space().window_padding[0];
     natural.max(MENU_MIN_ROW_W).min(cap).ceil()
 }
 

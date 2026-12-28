@@ -111,6 +111,7 @@ pub struct Rename {
     pub at: usize,
     pub old: String,
     pub name: String,
+    pub problem: Option<String>,
     /// The field takes the keyboard when it next draws.
     pub focus: bool,
 }
@@ -1013,6 +1014,7 @@ impl RulesEditor {
         self.renaming = Some(Rename {
             at: s,
             name: old.clone(),
+            problem: None,
             old,
             focus: true,
         });
@@ -1026,6 +1028,9 @@ impl RulesEditor {
         let Some(r) = &self.renaming else {
             return Ok(());
         };
+        if r.name.trim().is_empty() {
+            return Err("Enter a name".into());
+        }
         if r.name.trim() == r.old {
             self.renaming = None;
             return Ok(());

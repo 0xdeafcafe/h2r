@@ -1177,3 +1177,23 @@ fn one_that_is_to_be_made_opens_on_make_with_its_words() {
     assert!(h.scene.find("picture-make>make-four").is_ok());
     assert!(app.pixels.make_from.is_none(), "Make has taken the words");
 }
+
+#[test]
+fn comparing_without_a_pack_leaves_the_picture_and_its_layers_alone() {
+    let _one = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
+    let dir = Temp::new("compare-without-pack");
+    let (mut app, mut h) = opened(&dir);
+    let layers = names(&app);
+    let original = in_map(&app, [0, 0]);
+    click(&mut h, &mut app, "tools-picture>###picture-view-4");
+    assert_eq!(app.upscale_showing(), Some((false, 0.5)));
+    assert!(h.scene.find(SHEET).is_err());
+    app.upscale_view(Some(true), 0.25);
+    frames(&mut h, &mut app, 2);
+    assert_eq!(app.upscale_showing(), Some((true, 0.25)));
+    click(&mut h, &mut app, "tools-picture>###picture-view-0");
+    assert_eq!(app.upscale_showing(), None);
+    assert!(h.scene.find(SHEET).is_ok());
+    assert_eq!(names(&app), layers);
+    assert_eq!(in_map(&app, [0, 0]), original);
+}

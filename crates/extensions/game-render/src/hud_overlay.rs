@@ -205,24 +205,25 @@ fn decode_named(a: &mut MenuArt, part: &Overlay, assets: &mut OverlayAssets) -> 
         if assets.images.contains_key(&(tag, image)) {
             continue;
         }
-        let picked = pick(&a.name, tag, image, || a.art.image(&mut a.map, TagId(tag), usize::from(image)))
+        let picked = pick(a, tag, image)
             .map_err(|e| format!("bitmap {tag:#010x} image {image} did not decode: {e:?}"))?;
         assets.images.insert((tag, image), picked);
     }
     Ok(())
 }
 
-/// The image the overlay draws for bitmap `tag`'s `image` of map `map`: a
-/// registered 4x substitute (`hires`; the draw coordinates are normalised
-/// over the guest header's size, so it is sampled over the same rectangle)
-/// in place of the decode, else `decode`'s.
-fn pick<'a, E>(
-    map: &str,
-    tag: u32,
-    image: u16,
-    decode: impl FnOnce() -> Result<(u32, u32, &'a [u8]), E>,
-) -> Result<OverlayImage, E> {
-    pick_from(&crate::hires::lookup(map, tag, image), decode)
+/// The menu cards have first choice. Other images use the local pack only
+/// when the pixels match the current map. All UVs keep their guest basis.
+fn pick(a: &mut MenuArt, tag: u32, image: u16) -> Result<OverlayImage, String> {
+    let card = crate::hires::lookup(&a.name, tag, image);
+    let original = pick_from(&card, || a.art.image(&mut a.map, TagId(tag), usize::from(image)))?;
+    #[cfg(not(target_arch = "wasm32"))]
+    if card.is_none()
+        && let Some(large) = crate::upscale::overlay(&a.map, TagId(tag), image, original.width, original.height, &original.rgba)
+    {
+        return Ok(large);
+    }
+    Ok(original)
 }
 
 fn pick_from<'a, E>(
@@ -243,7 +244,7 @@ fn decode_images(a: &mut MenuArt, part: &Overlay, assets: &mut OverlayAssets) ->
         if assets.images.contains_key(&(tag, image)) {
             continue;
         }
-        let Ok(picked) = pick(&a.name, tag, image, || a.art.image(&mut a.map, TagId(tag), usize::from(image))) else {
+        let Ok(picked) = pick(a, tag, image) else {
             return false;
         };
         assets.images.insert((tag, image), picked);

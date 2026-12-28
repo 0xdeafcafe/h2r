@@ -50,7 +50,7 @@ pub(crate) struct CurveHit {
     /// The drag is over.
     pub done: bool,
     /// Its menu is asked for.
-    pub menu: bool,
+    pub menu: Option<crate::ui::kit::popup_anchor::Rect>,
 }
 
 impl CurveField<'_> {
@@ -62,12 +62,14 @@ impl CurveField<'_> {
         tight(ui, || {
             let on = touch(ui, &label(self.tip.name, self.id), [line_w, CURVE], &self.tip);
             hit.opened = on.clicked;
-            hit.menu = on.asks_menu(ui);
+            let menu = on.asks_menu(ui);
             ui.set_cursor_screen_pos([x + line_w, y]);
             let _off = theme::off(ui, self.off);
             let tip = Tip::new("All of it", "Drag to scale the whole curve. Shift is finer").key(Bound::Focused("Up, Down"));
             let number = touch(ui, &format!("##{}-all", self.id), [(self.width - line_w).max(1.0), CURVE], &tip);
-            hit.menu |= number.asks_menu(ui);
+            if menu || number.asks_menu(ui) {
+                hit.menu = Some(crate::ui::kit::popup_anchor::Rect { min: [x, y], max: end });
+            }
             if self.scales && self.off.is_none() && theme::posed().is_none() {
                 if number.hovered || number.held {
                     ui.set_mouse_cursor(Some(MouseCursor::ResizeEW));

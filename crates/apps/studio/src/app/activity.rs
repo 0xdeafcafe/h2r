@@ -51,6 +51,12 @@ impl Amount {
 /// The key of the game on its way to a device, before the device's id.
 pub(crate) const ON_DEVICE: &str = "on-device:";
 
+pub(crate) const CANCEL_SOURCE: &str = "Stops opening the source. What is open stays";
+pub(crate) const CANCEL_DISC: &str = "Stops after the current map. Finished maps are kept";
+pub(crate) const CANCEL_EXTRACT: &str = "Stops extracting. Finished tags are kept";
+pub(crate) const CANCEL_LIST: &str = "Stops listing games and keeps the last list";
+pub(crate) const CANCEL_CONVERT: &str = "Stops after the current level or file";
+
 /// One running task.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Task {
@@ -64,11 +70,17 @@ pub struct Task {
     pub amount: Amount,
     /// The Jobs entry it is, when it is one (its log is there).
     pub job: Option<u64>,
+    pub cancel: Option<&'static str>,
 }
 
 impl Task {
     fn new(key: impl Into<String>, name: impl Into<String>, step: impl Into<String>, amount: Amount) -> Self {
-        Self { key: key.into(), name: name.into(), step: one_line(&step.into()), amount, job: None }
+        Self { key: key.into(), name: name.into(), step: one_line(&step.into()), amount, job: None, cancel: None }
+    }
+
+    fn with_cancel(mut self, can_cancel: bool, tip: &'static str) -> Self {
+        self.cancel = can_cancel.then_some(tip);
+        self
     }
 
     /// `name · step`, with the amount after: the footer's line.
@@ -95,6 +107,7 @@ impl Task {
             "total": of,
             "text": self.amount.text(),
             "job": self.job,
+            "can_cancel": self.cancel.is_some(),
         })
     }
 }
@@ -113,13 +126,21 @@ impl App {
     /// then the rest in a fixed order. Reads, never starts or polls.
     pub fn activity(&self) -> Vec<Task> {
         let mut out = Vec::new();
+        if let Some(p) = self.opening_source() {
+            out.push(Task::new(
+                "source-open",
+                format!("Opening {}", p.label),
+                p.stage,
+                Amount::Steps { done: p.step as u64, of: p.of as u64 },
+            ).with_cancel(true, CANCEL_SOURCE));
+        }
         if let Some(p) = self.loading().filter(|p| p.show_notice()) {
             out.push(Task::new(
                 "open",
                 format!("Opening {}", p.label),
                 p.stage,
                 Amount::Steps { done: p.step as u64, of: p.of as u64 },
-            ));
+            ).with_cancel(true, "Stops opening the level. What is open stays"));
         }
         if let Some(what) = self.saves.running() {
             out.push(Task::new("save", what, "", Amount::Unknown));
@@ -133,7 +154,11 @@ impl App {
             } else {
                 Amount::Count { done: done as u64, of: total as u64, unit: "maps" }
             };
-            out.push(Task::new("disc", "Reading the disc", last.unwrap_or_default(), amount));
+            out.push(Task::new("disc", "Reading the disc", last.unwrap_or_default(), amount)
+                .with_cancel(self.workspace.extraction_cancel_off().is_none(), CANCEL_DISC));
+        }
+        if self.content_scanning() {
+            out.push(Task::new("games-scan", "Looking for games", "", Amount::Unknown).with_cancel(true, CANCEL_LIST));
         }
         let index = self.index_status();
         if index["state"] == "building" {
@@ -187,7 +212,7 @@ impl App {
         }
         if let Some((done, of, at)) = self.extract_progress() {
             let amount = Amount::Count { done: done as u64, of: of as u64, unit: "tags" };
-            out.push(Task::new("extract", "Extracting", at, amount));
+            out.push(Task::new("extract", "Extracting", at, amount).with_cancel(true, CANCEL_EXTRACT));
         }
         let rebuild = &self.rebuild;
         if rebuild.busy() {
@@ -256,7 +281,8 @@ impl App {
                     }
                 } else if let Some(p) = install.as_ref().filter(|p| p.job == id) {
                     task.name = format!("{label}: {}", p.source);
-                    task.step = one_line(&p.line);
+                    task.step = if p.cancelled { "Stopping after the current level or file".to_owned() } else { one_line(&p.line) };
+                    task.cancel = (!p.cancelled).then_some(CANCEL_CONVERT);
                     if p.total > 0 {
                         task.amount = Amount::Share(p.done as f32 / p.total as f32);
                     }
@@ -270,6 +296,8 @@ impl App {
     pub(crate) fn show_work(&mut self, lead: &Task) {
         if self.imports_task(lead) {
             self.imports_show(true, None);
+        } else if lead.key == "games-scan" {
+            self.open_link_page(super::shell::LinkPage::Games);
         } else if lead.key == "extract" {
             self.extract_show();
         } else if let Some(device) = lead.key.strip_prefix(ON_DEVICE) {

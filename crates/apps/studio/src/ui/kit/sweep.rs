@@ -74,7 +74,7 @@ pub(crate) struct SweepHit {
     /// Go this many steps on through them.
     pub turned: f32,
     /// The menu of the place that is picked is asked for.
-    pub menu: bool,
+    pub menu: Option<crate::ui::kit::popup_anchor::Rect>,
     /// It has the keyboard: the ring is on it, or it was pressed last.
     keys: bool,
 }
@@ -196,14 +196,19 @@ impl Sweep<'_> {
     fn pointer(&self, ui: &Ui, hit: &mut SweepHit, view: View, under: Option<usize>, on: Option<usize>, grip: &mut Grip) {
         let part = hit.touch;
         let mouse = ui.io().mouse_pos();
-        hit.menu = part.asks_menu(ui) && on.is_some();
         if ui.is_mouse_clicked(MouseButton::Left) && !popup_open(ui) {
             grip.keys = part.hovered;
         }
-        if part.hovered && ui.is_mouse_clicked(MouseButton::Right) {
-            hit.menu = under.is_some();
+        let menu = if part.right_click(ui) {
             hit.picked = under.map(Some);
-        }
+            under
+        } else {
+            on.filter(|_| part.menu_key(ui))
+        };
+        hit.menu = menu.map(|i| {
+            let at = view.screen(self.places[i].at);
+            crate::ui::kit::popup_anchor::Rect { min: at.map(|v| v - NEAR), max: at.map(|v| v + NEAR) }
+        });
         if part.pressed {
             hit.picked = Some(under);
             grip.held = under.map(|i| Held::new(view, self.places, i, mouse));

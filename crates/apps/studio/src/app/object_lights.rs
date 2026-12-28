@@ -1,23 +1,5 @@
-//! What an object in an editor's picture is lit by
-//! (docs/apps/studio/level-lights.md, "The light of an object's picture"):
-//! the floor of a spot on the open level, sampled as the game samples the
-//! floor under an object, or [`DAYLIGHT`] with no level open. The spots are
-//! the level's own (`app::pose_spots`): where players start, its camera
-//! points, the ones that were saved, and where the World view looks.
-//!
-//! ```text
-//!  the level's lightmaps and base maps ─┐
-//!  its spots ───────────────────────────┴─► floor texels, a spot each
-//!  DAYLIGHT ───────────────────────────────► floor texels
-//!                                             └─► the map's own rules
-//!                                                 (`host::LightRules`)
-//! ```
-//!
-//! The first picture that asks reads the level on a worker. Until it is in,
-//! the pictures are in daylight. On the grid and the plain backdrop they stay
-//! there. With the level behind them they are where its first player starts,
-//! or in the best light of its starts and camera points when that start is in
-//! the shade ([`own`]).
+//! Preview light choices and the floor samples of the open level
+//! (docs/apps/studio/level-lights.md, "The light of an object's picture").
 
 use std::sync::Arc;
 
@@ -27,14 +9,12 @@ use serde_json::{Value, json};
 use tags::object::Context;
 
 use super::App;
-use super::art_reads::{LightKey, SCENERY};
+use super::art_reads::SCENERY;
+use super::object_light::{DAYLIGHT, LightKey, STUDIO};
 use super::pose_background::Backdrop;
 use super::pose_level::stage_way;
 use super::pose_spots::{Spot, SpotKind, level_spots};
 use crate::viewport::level::Loading;
-
-/// The name of the light of no level.
-pub(crate) const DAYLIGHT: &str = "Daylight";
 
 /// A sandy floor in the open on a clear late morning, the sun high to the
 /// left of where an object faces. The numbers are ours, chosen by eye in the
@@ -56,10 +36,10 @@ const WAIT: std::time::Duration = std::time::Duration::from_secs(30);
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct Light {
     pub name: String,
-    /// What spot of the level it is of; none for [`DAYLIGHT`].
+    /// What spot of the level it is of; none for the built-in choices.
     pub kind: Option<SpotKind>,
     /// The floor there. Its way is from an object that faces +x.
-    pub floor: FloorTexels,
+    floor: Option<FloorTexels>,
     /// How bright the level's own rules make an object there; none where
     /// they were not read, which [`own`] never picks.
     pub bright: Option<f32>,
@@ -86,8 +66,19 @@ fn own(all: &[Light]) -> Option<&Light> {
 }
 
 impl Light {
+    fn studio() -> Self {
+        Self { name: STUDIO.to_owned(), kind: None, floor: None, bright: None }
+    }
+
     fn daylight() -> Self {
-        Self { name: DAYLIGHT.to_owned(), kind: None, floor: MORNING, bright: None }
+        Self { name: DAYLIGHT.to_owned(), kind: None, floor: Some(MORNING), bright: None }
+    }
+
+    pub(crate) fn key(&self, brightness: f32, flat: bool) -> LightKey {
+        if flat {
+            return LightKey::Flat;
+        }
+        self.floor.map_or_else(|| LightKey::studio(brightness), |floor| LightKey::floor(floor, brightness))
     }
 
     /// The light of `spot` among `loads`, by `rules` where they are read;
@@ -97,21 +88,24 @@ impl Light {
         let floor = NativeLoad::level_floor(loads, [x, y, z + OVER])?;
         let floor = FloorTexels { page: floor.page, base: floor.base, way: stage_way(floor.way, spot.facing) };
         let bright = rules.map(|rules| bright(rules, &floor));
-        Some(Self { name: spot.name.clone(), kind: Some(spot.kind), floor, bright })
+        Some(Self { name: spot.name.clone(), kind: Some(spot.kind), floor: Some(floor), bright })
     }
 
     pub(crate) fn json(&self) -> Value {
-        let FloorTexels { page, base, way } = self.floor;
-        let kind = self.kind.map_or("daylight", SpotKind::name);
-        json!({"name": self.name, "kind": kind, "page": page, "base": base, "way": way, "bright": self.bright})
+        let kind = self.kind.map_or(if self.floor.is_some() { "daylight" } else { "studio" }, SpotKind::name);
+        json!({
+            "name": self.name, "kind": kind,
+            "page": self.floor.map(|floor| floor.page),
+            "base": self.floor.map(|floor| floor.base),
+            "way": self.floor.map(|floor| floor.way),
+            "bright": self.bright
+        })
     }
 }
 
-/// The lights the open level has, and the one picked.
+/// The lights the open level has.
 #[derive(Default)]
 pub(crate) struct ObjectLights {
-    /// By its name; none is the level's own ([`own`]).
-    picked: Option<String>,
     /// The level read, by [`scenario_edit::Session::world_rev`].
     level: Option<(u64, Loading<Vec<Light>>)>,
     /// Where the World view looked, in which level, and the light there.
@@ -212,48 +206,53 @@ impl App {
         }
     }
 
-    /// Every light an object can stand in, [`DAYLIGHT`] first.
+    /// Every light an object can stand in, with the built-in choices first.
     pub(crate) fn object_light_choices(&self) -> Vec<Light> {
-        let mut lights = vec![Light::daylight()];
+        let mut lights = vec![Light::studio(), Light::daylight()];
         lights.extend(self.object_lights.world.as_ref().and_then(|(.., light)| light.clone()));
         lights.extend(self.object_lights.level().unwrap_or_default());
         lights
     }
 
-    /// The light the pictures are in: the one picked while the level has it.
-    /// With none picked, the level's own ([`own`]) where the level is behind
-    /// them, and else [`DAYLIGHT`]: on the grid nothing says why a thing
-    /// would be dark.
     pub(crate) fn object_light(&self) -> Light {
-        let all = self.object_light_choices();
-        let picked = self.object_lights.picked.as_deref();
-        let named = all.iter().find(|l| picked == Some(l.name.as_str()));
-        let level = || (self.model_view.backdrop == Backdrop::Level).then(|| own(&all)).flatten();
-        named.or_else(level).cloned().unwrap_or_else(Light::daylight)
+        self.object_light_for(self.model_view.backdrop, self.preview_light.picked.as_deref())
     }
 
-    /// The floor of [`Self::object_light`], bit for bit: a picture's key.
+    /// The named choice when available, else the backdrop's own light.
+    pub(crate) fn object_light_for(&self, backdrop: Backdrop, picked: Option<&str>) -> Light {
+        choose(backdrop, picked, &self.object_light_choices())
+    }
+
     pub(crate) fn light_key(&self) -> LightKey {
-        let FloorTexels { page, base, way } = self.object_light().floor;
-        let all = [page, base, way].concat();
-        std::array::from_fn(|n| all[n].to_bits())
+        self.preview_light_key(self.model_view.backdrop, !self.lit())
     }
 
-    /// Puts the pictures in the light called `name`, any case; none is the
-    /// level's own first.
+    pub(crate) fn preview_light_key(&self, backdrop: Backdrop, flat: bool) -> LightKey {
+        if flat {
+            return LightKey::Flat;
+        }
+        self.object_light_for(backdrop, self.preview_light.picked.as_deref()).key(self.preview_light.brightness, false)
+    }
+
+    pub(crate) fn preview_light_needs_level(&self, backdrop: Backdrop, picked: Option<&str>) -> bool {
+        picked.map_or(backdrop == Backdrop::Level, |name| {
+            !name.eq_ignore_ascii_case(STUDIO) && !name.eq_ignore_ascii_case(DAYLIGHT)
+        })
+    }
+
+    /// Looks up a light by name without changing the window's choice.
+    pub(crate) fn named_object_light(&self, name: &str) -> Result<Light, String> {
+        let all = self.object_light_choices();
+        all.iter().find(|l| l.name.eq_ignore_ascii_case(name)).cloned().ok_or_else(|| {
+            let names: Vec<_> = all.iter().map(|l| l.name.as_str()).collect();
+            let why = self.object_lights_wait().map(|why| format!(" ({why})")).unwrap_or_default();
+            format!("no light is called {name:?}: one of {}{why}", names.join(", "))
+        })
+    }
+
+    /// None restores the default of each backdrop.
     pub(crate) fn pick_object_light(&mut self, name: Option<&str>) -> Result<(), String> {
-        self.object_lights.picked = match name {
-            None => None,
-            Some(name) => {
-                let all = self.object_light_choices();
-                let found = all.iter().find(|l| l.name.eq_ignore_ascii_case(name)).ok_or_else(|| {
-                    let names: Vec<&str> = all.iter().map(|l| l.name.as_str()).collect();
-                    let why = self.object_lights.level().err().map(|why| format!(" ({why})")).unwrap_or_default();
-                    format!("no light is called {name:?}: one of {}{why}", names.join(", "))
-                })?;
-                Some(found.name.clone())
-            }
-        };
+        self.preview_light.picked = name.map(|name| self.named_object_light(name).map(|light| light.name)).transpose()?;
         Ok(())
     }
 
@@ -263,7 +262,7 @@ impl App {
         let now = self.object_light().name;
         let on = all.iter().position(|l| l.name == now).unwrap_or(0);
         let to = (on + if back { all.len() - 1 } else { 1 }) % all.len();
-        self.object_lights.picked = Some(all[to].name.clone());
+        self.preview_light.picked = Some(all[to].name.clone());
     }
 
     /// Why the level gives no light yet, for a tip.
@@ -272,12 +271,20 @@ impl App {
     }
 }
 
+fn choose(backdrop: Backdrop, picked: Option<&str>, all: &[Light]) -> Light {
+    let named = picked.and_then(|name| all.iter().find(|l| l.name.eq_ignore_ascii_case(name)));
+    named.cloned().unwrap_or_else(|| match backdrop {
+        Backdrop::Level => own(all).cloned().unwrap_or_else(Light::daylight),
+        Backdrop::Grid | Backdrop::Plain => Light::studio(),
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
     fn at(name: &str, kind: SpotKind, bright: f32) -> Light {
-        Light { name: name.to_owned(), kind: Some(kind), floor: MORNING, bright: Some(bright) }
+        Light { name: name.to_owned(), kind: Some(kind), floor: Some(MORNING), bright: Some(bright) }
     }
 
     /// The first start is the level's light until it is in the shade: then
@@ -313,17 +320,41 @@ mod tests {
     /// With no level open an object is in daylight, from above, and never so
     /// bright that its colours are lost.
     #[test]
-    fn with_no_level_it_is_daylight() {
+    fn the_unpicked_light_depends_on_the_backdrop() {
         let mut app = App::new();
         app.follow_object_lights();
-        let light = app.object_light();
-        assert_eq!((light.name.as_str(), light.kind), (DAYLIGHT, None));
-        assert_eq!(app.object_light_choices().len(), 1);
+        assert_eq!(app.object_light().name, STUDIO);
+        assert_eq!(app.object_light_choices().len(), 2);
+        let all = [Light::studio(), Light::daylight(), at("Start 1", SpotKind::Start, 0.6)];
+        assert_eq!(choose(Backdrop::Level, None, &all).name, "Start 1");
+        assert_eq!(choose(Backdrop::Level, None, &all[..2]).name, DAYLIGHT);
+        assert_eq!(choose(Backdrop::Grid, None, &all).name, STUDIO);
+        assert_eq!(choose(Backdrop::Plain, None, &all).name, STUDIO);
+        assert_eq!(choose(Backdrop::Level, Some("studio"), &all).name, STUDIO);
+        assert_eq!(choose(Backdrop::Plain, Some("start 1"), &all).name, "Start 1");
         assert_eq!(app.object_lights_wait(), Some("no level is open"));
-        let lit = LightRules::default().over(&light.floor, 1);
+        let lit = LightRules::default().over(&MORNING, 1);
         assert!(lit.light.primary_direction[2] < -0.5, "{lit:?}");
         let whole = |c: usize| lit.light.ambient[c] + lit.light.primary[c] + lit.light.secondary[c];
         assert!((0..3).all(|c| (0.4..1.0).contains(&whole(c))), "{lit:?}");
+    }
+
+    #[test]
+    fn brightness_changes_a_floor_light_and_only_keys_lit_pictures() {
+        let camera = scenario_edit::geometry::Camera::default();
+        let rules = LightRules::default();
+        let resolve = |key: LightKey| key.resolve(&camera, |floor| rules.over(floor, SCENERY));
+        let daylight = Light::daylight();
+        let standard = resolve(daylight.key(100.0, false));
+        let doubled = resolve(daylight.key(200.0, false));
+        assert_eq!(doubled.light.ambient, standard.light.ambient.map(|v| v * 2.0));
+        assert_eq!(doubled.light.primary, standard.light.primary.map(|v| v * 2.0));
+        assert_eq!(doubled.light.secondary, standard.light.secondary.map(|v| v * 2.0));
+        assert_eq!(doubled.light.primary_direction, standard.light.primary_direction);
+        assert_eq!(doubled.cast, standard.cast);
+        assert_ne!(daylight.key(100.0, false), daylight.key(200.0, false));
+        assert_ne!(Light::studio().key(100.0, false), daylight.key(100.0, false));
+        assert_eq!(Light::studio().key(100.0, true), daylight.key(200.0, true));
     }
 
     /// A light the level does not have is refused by the names there are, and
@@ -332,12 +363,12 @@ mod tests {
     fn a_light_is_picked_by_its_name() {
         let mut app = App::new();
         app.pick_object_light(Some("daylight")).unwrap();
-        assert_eq!(app.object_lights.picked.as_deref(), Some(DAYLIGHT));
+        assert_eq!(app.preview_light.picked.as_deref(), Some(DAYLIGHT));
         let why = app.pick_object_light(Some("Start 9")).unwrap_err();
         assert!(why.contains(DAYLIGHT) && why.contains("no level is open"), "{why}");
-        assert_eq!(app.object_lights.picked.as_deref(), Some(DAYLIGHT));
+        assert_eq!(app.preview_light.picked.as_deref(), Some(DAYLIGHT));
         app.pick_object_light(None).unwrap();
-        assert_eq!(app.object_lights.picked, None);
+        assert_eq!(app.preview_light.picked, None);
     }
 
     /// The key goes round the list both ways, from the light the pictures
@@ -348,8 +379,8 @@ mod tests {
         let world = Light { bright: None, ..at("From the World view", SpotKind::World, 0.0) };
         let spot = Spot { name: world.name.clone(), kind: SpotKind::World, position: [0.0; 3], facing: 0.0 };
         app.object_lights.world = Some((0, spot, Some(world)));
-        assert_eq!(app.object_light().name, DAYLIGHT);
-        for want in ["From the World view", DAYLIGHT] {
+        assert_eq!(app.object_light().name, STUDIO);
+        for want in [DAYLIGHT, "From the World view", STUDIO] {
             app.step_object_light(false);
             assert_eq!(app.object_light().name, want);
         }

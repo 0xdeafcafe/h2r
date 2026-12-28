@@ -82,7 +82,7 @@ fn draft_rev(_: &App, _: &TagKey) -> Option<u64> {
     None
 }
 
-fn preview_key(app: &App, key: &TagKey) -> PreviewKey {
+fn preview_key(app: &App, key: &TagKey, lit: bool) -> PreviewKey {
     (
         read_from(app),
         app.shown_map_name().map(str::to_owned),
@@ -90,7 +90,7 @@ fn preview_key(app: &App, key: &TagKey) -> PreviewKey {
         app.shown_tags().rev(),
         draft_rev(app, key),
         // A bitmap has no light to turn off.
-        app.lit() || key.group.0 == *b"bitm",
+        lit || key.group.0 == *b"bitm",
     )
 }
 
@@ -114,6 +114,8 @@ pub(in crate::ui) struct Visual {
     /// The well's pixel size the picture is not yet rendered at, and how
     /// long it has held (the picture is redrawn once it settles).
     resize: Option<([u32; 2], f32)>,
+    /// Whether this picture has the fixed light of a thumbnail.
+    thumbnail: bool,
     /// The pixel size of the well being drawn.
     wanted: Option<[u32; 2]>,
     /// The model by the game's renderer, and its picture when it has one:
@@ -145,7 +147,9 @@ impl Visual {
         pictures: &mut MapListUi,
         slot: &str,
         height: f32,
+        thumbnail: bool,
     ) {
+        self.thumbnail = thumbnail;
         // The picture follows the draft but for a list grown since the last
         // save: a Stale band says so over it.
         let doc = app.shown_tags();
@@ -182,17 +186,17 @@ impl Visual {
     /// it (a render takes a moment), so a caller can show [`Self::loading`]
     /// for a frame first.
     pub(in crate::ui) fn is_cold(&self, app: &App, key: &TagKey) -> bool {
-        let cache_key = preview_key(app, key);
+        let cache_key = preview_key(app, key, true);
         self.current.as_ref().is_none_or(|(old, _)| old != &cache_key)
     }
 
     /// Read the picture for `key` (rendered at `size` pixels) unless it is
     /// the one held. A render takes a moment: the frame it runs in stalls.
-    fn prepare(&mut self, app: &mut App, key: &TagKey, gpu: &mut Gpu<'_>, pictures: &mut MapListUi, slot: &str, size: [u32; 2]) {
+    fn prepare(&mut self, app: &mut App, key: &TagKey, gpu: &mut Gpu<'_>, pictures: &mut MapListUi, slot: &str, size: [u32; 2], lit: bool) {
         if let Some(id) = self.retired.take() {
             let _ = gpu.renderer.unregister_external_texture(id);
         }
-        let cache_key = preview_key(app, key);
+        let cache_key = preview_key(app, key, lit);
         if self.current.as_ref().is_none_or(|(old, _)| old != &cache_key) {
             if let Some((_, Ok(Media::Model { id, .. }))) = self.current.take() {
                 let _ = gpu.renderer.unregister_external_texture(id);
@@ -200,21 +204,26 @@ impl Visual {
             pictures.forget(gpu, slot);
             self.resize = None;
             let bitmap = key.group.0 == *b"bitm";
-            self.current = read(app, key, bitmap, gpu, size).map(|media| (cache_key, media));
+            self.current = read(app, key, bitmap, gpu, size, lit).map(|media| (cache_key, media));
         }
     }
 
-    /// The model of `key` as the game draws it, in the light picked, at the
+    /// The model of `key` as the game draws it, at the
     /// size of the plain one.
-    fn light(&mut self, app: &mut App, key: &TagKey, gpu: &mut Gpu<'_>) {
+    fn light(&mut self, app: &mut App, key: &TagKey, gpu: &mut Gpu<'_>, thumbnail: bool) {
         self.lit = None;
         let Some((_, Ok(Media::Model { size, .. }))) = self.current else { return };
         // The renderer reads the shown map alone.
         let Some(id) = tag_api::find_tag(app.shown_tags(), &key_text(key)) else { return };
         self.whole.follow(app, &[id], gpu.ctx);
         let Some(bounds) = self.whole.bounds() else { return };
-        let shot = Shot { camera: seen(bounds, size), size, seconds: None, flat: !app.lit(), background: preview::WELL_BACKGROUND, floor: Floor::Under, backdrop: Some(app.model_view.backdrop) };
-        self.lit = self.whole.draw(app, gpu, shot, &[Stood::alone(id)]);
+        let shot = Shot { camera: seen(bounds, size), size, seconds: thumbnail.then_some(0.0), flat: !app.lit(), background: preview::WELL_BACKGROUND, floor: Floor::Under, backdrop: Some(app.model_view.backdrop) };
+        let stood = [Stood::alone(id)];
+        self.lit = if thumbnail {
+            self.whole.draw_thumbnail(app, gpu, shot, &stood)
+        } else {
+            self.whole.draw(app, gpu, shot, &stood)
+        };
     }
 
     /// The held picture fitted and centred in `a`..`b` at `alpha` (a
@@ -258,7 +267,9 @@ impl Visual {
         {
             return;
         }
-        self.prepare(app, key, gpu, pictures, slot, self.wanted.unwrap_or(HOVER_SIZE));
+        let thumbnail = self.thumbnail || self.well.is_none();
+        let lit = thumbnail || app.lit();
+        self.prepare(app, key, gpu, pictures, slot, self.wanted.unwrap_or(HOVER_SIZE), lit);
         // The well changed size: once it holds still, the picture is drawn
         // again at the new pixel size.
         if let (Some(wanted), Some((_, Ok(Media::Model { size, .. })))) = (self.wanted, self.current.as_ref()) {
@@ -273,7 +284,7 @@ impl Visual {
                 if held >= RESIZE_DEBOUNCE {
                     if let Some((cache_key, Ok(Media::Model { id, .. }))) = self.current.take() {
                         self.retired = Some(id);
-                        self.current = read(app, key, bitmap, gpu, wanted).map(|media| (cache_key, media));
+                        self.current = read(app, key, bitmap, gpu, wanted, lit).map(|media| (cache_key, media));
                     }
                     self.resize = None;
                 } else {
@@ -281,7 +292,7 @@ impl Visual {
                 }
             }
         }
-        self.light(app, key, gpu);
+        self.light(app, key, gpu, thumbnail);
         // What the picture draws and what it does not, under it in a well.
         let covers = coverage(key.group, draft_rev(app, key).is_some());
         match self.current.as_ref().map(|(_, value)| value) {
@@ -368,7 +379,7 @@ enum Source {
 
 /// The preview of `key`, or why there is none. None while it is on its way
 /// from the disc.
-fn read(app: &mut App, key: &TagKey, bitmap: bool, gpu: &mut Gpu<'_>, size: [u32; 2]) -> Option<Result<Media, String>> {
+fn read(app: &mut App, key: &TagKey, bitmap: bool, gpu: &mut Gpu<'_>, size: [u32; 2], lit: bool) -> Option<Result<Media, String>> {
     if let Some(picture) = draft(app, key) {
         return Some(Ok(Media::Image(Arc::new(shrink(&picture, 480)))));
     }
@@ -385,11 +396,11 @@ fn read(app: &mut App, key: &TagKey, bitmap: bool, gpu: &mut Gpu<'_>, size: [u32
         Err(why) if is_reading(&why) => None,
         Err(why) => Some(Err(why)),
         Ok(Source::Image(picture)) => Some(Ok(Media::Image(Arc::new(shrink(&picture, 480))))),
-        Ok(Source::Model(piece)) => Some(model(app, &piece, gpu, size)),
+        Ok(Source::Model(piece)) => Some(model(&piece, gpu, size, lit)),
     }
 }
 
-fn model(app: &App, piece: &Piece, gpu: &mut Gpu<'_>, size: [u32; 2]) -> Result<Media, String> {
+fn model(piece: &Piece, gpu: &mut Gpu<'_>, size: [u32; 2], lit: bool) -> Result<Media, String> {
     let bounds = piece.bounds().ok_or("This model has no visible bounds")?;
     let camera = seen(bounds, size);
     let texture = preview::render(
@@ -399,7 +410,7 @@ fn model(app: &App, piece: &Piece, gpu: &mut Gpu<'_>, size: [u32; 2]) -> Result<
         &camera,
         size,
         preview::WELL_BACKGROUND,
-        app.lit(),
+        lit,
     );
     let view = texture.create_view(&Default::default());
     let id = gpu
@@ -600,7 +611,7 @@ impl Card {
                 return;
             }
             PeekKind::Texture => {
-                let cache_key = preview_key(app, key);
+                let cache_key = preview_key(app, key, true);
                 if self.texture.as_ref().is_none_or(|(old, _)| *old != cache_key) {
                     self.texture = Some((cache_key, texture_of(app, key)));
                 }
@@ -636,7 +647,7 @@ impl Card {
         // first, then the picture fades in over it in the same rectangle.
         if ready && self.visual.is_cold(app, &picture) {
             if self.loading.as_ref() == Some(&picture) {
-                self.visual.prepare(app, &picture, gpu, pictures, "tag-peek-card", HOVER_SIZE);
+                self.visual.prepare(app, &picture, gpu, pictures, "tag-peek-card", HOVER_SIZE, true);
             } else {
                 self.loading = Some(picture.clone());
                 crate::perf::keep_drawing("tag preview loading");
@@ -644,7 +655,7 @@ impl Card {
         }
         let shown = !self.visual.is_cold(app, &picture);
         if shown {
-            self.visual.light(app, &picture, gpu);
+            self.visual.light(app, &picture, gpu, true);
         }
         let visual = &self.visual;
         theme::preview_slot(ui, "##peek-picture", CARD_SLOT, theme::type_glyph::tag(picture.group), shown, |a, b, alpha| {

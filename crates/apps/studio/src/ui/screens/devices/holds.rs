@@ -2,7 +2,7 @@
 //! what this computer has, and the room that is left. What is ticked is sent,
 //! removed or brought back.
 
-use std::collections::HashSet;
+use std::collections::BTreeSet;
 
 use dear_imgui_rs::Ui;
 
@@ -13,6 +13,7 @@ use crate::ui::kit::button::{Button, Tool, Tone};
 use crate::ui::kit::feedback::{self, Level};
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::row::{self, Row};
+use crate::ui::kit::selection::{self, Bounds, Drag, Follow};
 use crate::ui::kit::start;
 use crate::ui::kit::things::Banner;
 use crate::ui::kit::tokens::{size, space};
@@ -22,7 +23,8 @@ use crate::ui::shell::Cx;
 #[derive(Default)]
 pub(super) struct State {
     /// The ids of the ticked items.
-    ticked: HashSet<String>,
+    ticked: BTreeSet<String>,
+    sweep: Option<Drag<BTreeSet<String>>>,
     /// Remove was pressed, and is asked about first.
     asks: bool,
     /// The next frame scrolls here.
@@ -40,7 +42,7 @@ struct Choices {
     lost: Vec<String>,
 }
 
-fn choices(items: &[Item], ticked: &HashSet<String>) -> Choices {
+fn choices(items: &[Item], ticked: &BTreeSet<String>) -> Choices {
     let mut out = Choices::default();
     for item in items.iter().filter(|i| ticked.contains(&i.id) && !i.moves && i.off.is_none()) {
         let only_there = item.sort == Sort::Save && matches!(item.beside, Beside::There | Beside::Ahead);
@@ -105,8 +107,50 @@ impl Devices {
         if self.holds.asks {
             self.sure(cx, device, &store);
         }
+        let origin = ui.cursor_screen_pos();
+        let view = selection::window(ui);
+        let sweep = self.holds.sweep.take().map(|mut sweep| {
+            let follow = sweep.follow(ui);
+            (sweep, follow)
+        });
+        let swept = matches!(&sweep, Some((_, Follow::Box { .. } | Follow::Cancelled)));
+        let paint = match &sweep {
+            Some((sweep, Follow::Box { point, done })) => {
+                if !done {
+                    selection::scroll(ui, *point, view);
+                }
+                let start = [origin[0] + sweep.from[0], origin[1] + sweep.from[1]];
+                Some(selection::bounds(start, selection::clamp(*point, view)))
+            }
+            _ => None,
+        };
+        let mut found = Vec::new();
         for sort in Sort::ALL {
-            self.items(ui, &store, sort);
+            self.items(ui, &store, sort, swept, paint.zip(Some(&mut found)));
+        }
+        if selection::pressed(ui, [origin, [origin[0] + width, ui.cursor_screen_pos()[1]]]) {
+            let point = ui.io().mouse_pos();
+            self.holds.sweep = Some(Drag::new(ui, [point[0] - origin[0], point[1] - origin[1]], self.holds.ticked.clone()));
+        }
+        if let Some((sweep, follow)) = sweep {
+            match follow {
+                Follow::Click => {}
+                Follow::Waiting => self.holds.sweep = Some(sweep),
+                Follow::Cancelled => {
+                    self.holds.ticked = sweep.before;
+                    crate::perf::keep_drawing("device selection");
+                }
+                Follow::Box { done, .. } => {
+                    self.holds.ticked = sweep.mode.apply(&sweep.before, found);
+                    crate::perf::keep_drawing("device selection");
+                    if !done {
+                        self.holds.sweep = Some(sweep);
+                        if let Some(rect) = paint {
+                            selection::paint(view, rect);
+                        }
+                    }
+                }
+            }
         }
         if store.items.is_empty() && !store.reads {
             said(ui, None, "Nothing yet. What you play on it is sent by itself.");
@@ -189,7 +233,7 @@ impl Devices {
         }
     }
 
-    fn items(&mut self, ui: &Ui, store: &Store, sort: Sort) {
+    fn items(&mut self, ui: &Ui, store: &Store, sort: Sort, swept: bool, mut marked: Option<(Bounds, &mut Vec<String>)>) {
         let of: Vec<&Item> = store.items.iter().filter(|i| i.sort == sort).collect();
         if of.is_empty() {
             return;
@@ -201,10 +245,17 @@ impl Devices {
             let stands = if item.moves { "On its way" } else { told::beside(item.beside) };
             let note = format!("{stands}, {}", told::size(item.bytes));
             let id = format!("device-item-{}", item.id);
-            let when = item.at.map(|at| format!("From {}", told::ago(at))).unwrap_or_default();
+            let when = item.at.map_or_else(|| "Drag a box to tick items".to_owned(), |at| format!("From {}. Drag a box to tick items", told::ago(at)));
             let row = Row::new(&id, &item.name).list().tick(on).icon(icon(sort)).note(&note).does(&when).dim(item.beside == Beside::Here);
             let off = item.off.as_deref().or(item.moves.then_some("It is on its way"));
-            if row.off(off).show(ui).clicked && !self.holds.ticked.remove(&item.id) {
+            let hit = row.off(off).show(ui);
+            if off.is_none()
+                && let Some((rect, found)) = marked.as_mut()
+                && selection::overlaps(*rect, [hit.at.min, hit.at.max])
+            {
+                found.push(item.id.clone());
+            }
+            if hit.clicked && !swept && !self.holds.ticked.remove(&item.id) {
                 self.holds.ticked.insert(item.id.clone());
             }
         }
@@ -219,13 +270,13 @@ mod tests {
     #[test]
     fn what_is_ticked_is_only_sent_removed_or_brought_where_that_means_something() {
         let items = stand_in::store().items;
-        let all: HashSet<String> = items.iter().map(|i| i.id.clone()).collect();
+        let all: BTreeSet<String> = items.iter().map(|i| i.id.clone()).collect();
         let can = choices(&items, &all);
         assert_eq!(can.send, ["m1", "m3"], "the older one and the one that is not there");
         assert!(!can.remove.contains(&"m3".to_owned()), "it is not on it");
         assert_eq!(can.bring, ["s1", "s2"]);
         assert_eq!(can.lost, ["Campaign, Outskirts", "Profile Sam"], "asked about before they go");
-        assert_eq!(choices(&items, &HashSet::new()), Choices::default());
+        assert_eq!(choices(&items, &BTreeSet::new()), Choices::default());
     }
 
     #[test]

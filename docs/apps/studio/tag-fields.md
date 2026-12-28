@@ -312,12 +312,17 @@ with `tag.choices`. Each edit is one undo step.
   A field with no named options has its number typed in a dialog, which
   **Enter a number...** in the row menu opens for any choice.
 
-- **Switches (flags).** One bordered list of rows, two to a line where the
-  names fit (`fields/flags.rs`). A press anywhere on a row flips its switch.
-  Arrow keys move between switches and Space flips the one the cursor is on.
-  The bits the definition names come first; the rest stay folded at the end
-  with their count. A word with no names shows every bit as `Bit N`. The row
-  menu turns every named switch on or off.
+- **Switches (flags).** One bordered list of rows, two to a line where
+  their names fit (`ui/kit/flags.rs`). A press flips the switch and a
+  drag applies the same value to the rows it passes. Arrows walk the
+  shown rows and Space flips a switch or presses the fold.
+  With more than ten named flags the compact view shows eight, with
+  every named flag that is on or changed included even if there are
+  more than eight. The box keeps the definition's order. A flag turned
+  off stays put until the box changes folds or the tag is left.
+  **Show all** opens search and the unnamed bits (`Bit N`) at the end.
+  The row menu turns every bit on or off, and copies or pastes the
+  whole value.
 
 - **Tag reference.** One line: the class's icon, the whole path, then open,
   pick and clear. Press the path to choose a tag, or drop one of an allowed
@@ -444,7 +449,9 @@ them is on.
 
 While it holds words (or **Changed fields only** is on) what was found stands
 at the form's left (`ui/screens/tag/find.rs`); under 560 pt in the form's
-place. The form keeps its rows and scrolls to a hit.
+place. The form keeps its rows and scrolls to a hit. Following a result
+that matches a flag name opens that field's list with the words in its
+search well.
 
 ```text
  9 fields with spread                 x   FORM (unchanged, scrolls to the hit)
@@ -457,7 +464,7 @@ place. The form keeps its rows and scrolls to a hit.
 
 | Part | Does |
 |---|---|
-| Names and values | The schema (`fields::find::Schema`): every field of every layout once, with the lists it lives in and how many entries hold it. Complete and instant on any tag; built once per tag revision and scope. Then the values, as **Values** |
+| Names and values | The schema (`fields::find::Schema`): every field of every layout once, with its flag names, the lists it lives in and how many entries hold it. Complete and instant on any tag; built once per tag revision and scope. Then the values, as **Values** |
 | Values | The value walk (`fields::find::ValueWalk`): each entry's value text (a number, an angle in degrees, a choice, the switches on, the referenced tag's name). Words that start with `=` ask for values only (`=auto`, `=0.5`) |
 | References | The values of references |
 | Changed | The tag's change records (`fields::find::changed` over `App::tag_records`), not a walk: complete on a structure BSP |

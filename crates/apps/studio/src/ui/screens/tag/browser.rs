@@ -86,15 +86,27 @@ pub(super) fn whole(ui: &Ui, app: &mut App, l: &Link, t: Option<&TagEntry>, unsa
 pub(super) mod try_it {
     use map::TagId;
 
-    use super::{Cx, Icon, feedback};
+    use super::{Cx, feedback, Level};
+    use crate::ui::kit::button::Button;
     use crate::play::try_it::Kind;
 
-    pub(in super::super) fn draw(cx: &mut Cx<'_, '_>, kind: Kind, _: TagId, room: [f32; 2]) {
-        let why = match kind {
-            Kind::Drive => "It is driven in the running game, and none runs beside the page",
-            Kind::Fire => "It is fired in the running game, and none runs beside the page",
-            Kind::Damage => "It is hurt in the running game, and none runs beside the page. The Model screen's Damage wears it down here",
+    #[derive(Default)]
+    pub(in super::super) struct TrialUi;
+
+    pub(in super::super) fn draw(
+        cx: &mut Cx<'_, '_>, kind: Kind, _: TagId, room: [f32; 2],
+        _: &mut TrialUi, still: impl FnOnce(&mut Cx<'_, '_>, [f32; 2]),
+    ) {
+        let why = "The browser cannot run the game. Open this tag in desktop Studio to try it.";
+        let label = match kind {
+            Kind::Drive => "Drive",
+            Kind::Fire => "Fire",
+            Kind::Damage => "Live damage",
         };
-        feedback::empty(cx.ui, "tag-preview-none", Icon::Play, "Not in the browser", why, None, room);
+        let y = cx.ui.cursor_screen_pos()[1];
+        Button::new("tag-try-launch", label, why).off(Some(why)).show(cx.ui);
+        feedback::message(cx.ui, Level::Info, why, room[0]);
+        let height = (room[1] - (cx.ui.cursor_screen_pos()[1] - y)).max(1.0);
+        still(cx, [room[0], height]);
     }
 }

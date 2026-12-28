@@ -312,6 +312,10 @@ fn converted_halo3(app: &mut App, t: &Temp) {
 
 /// What a method's example needs before it runs.
 fn setup(api: &mut Api, app: &mut App, t: &Temp, name: &str) {
+    if name.starts_with("upscale.") {
+        // Never fall back to a configured disc in a catalogue example.
+        app.set_halo2_fallback(Some(t.path("example.map")));
+    }
     if name == m::SHELL_MENU {
         api.window = true;
         app.window_menus.enabled.push(crate::app::commands::menu_bar::WindowItem::SnapGrid);
@@ -531,7 +535,7 @@ fn setup(api: &mut Api, app: &mut App, t: &Temp, name: &str) {
                 json!({"tag": "itmc:objects\\test\\example_kit", "path": "respawn_time", "value": 12, "maps": ["alpha"], "package": "kit-test"}),
             );
         }
-        m::NODE_RESOLVE | m::NODE_LINKS | m::NODE_REACH | m::NODE_PEEK | m::NODE_COLUMN | m::LIBRARY_LIST | m::TAGS_SIDE | m::BENCH_LIVE | m::BENCH_TIMELINE | m::WORLD_MOVE | m::CHAIN_GET | m::CHAIN_OPEN | m::CHAIN_BACK | m::CHAIN_FORWARD | m::CHAIN_CLOSE | m::CHAIN_LAYOUT => {
+        m::NODE_RESOLVE | m::NODE_LINKS | m::NODE_REACH | m::NODE_PEEK | m::NODE_COLUMN | m::LIBRARY_LIST | m::LIBRARY_THING | m::TAGS_SIDE | m::BENCH_LIVE | m::BENCH_TIMELINE | m::WORLD_MOVE | m::CHAIN_GET | m::CHAIN_OPEN | m::CHAIN_BACK | m::CHAIN_FORWARD | m::CHAIN_CLOSE | m::CHAIN_LAYOUT => {
             // The invented tree of two maps, its Index built.
             assets_tests::tree(&app.tags_root());
             app.start_index();
@@ -2666,6 +2670,10 @@ fn run_examples(tag: &str, methods: &[MethodDef]) -> Vec<&'static str> {
                 assert_eq!(e.data.unwrap()["lane"], lane);
             }
             (Some(_), Ok(v)) => panic!("{} is planned but answered {v}", d.name),
+            // Each example starts with no estimate, active job or built picture.
+            (None, Err(e))
+                if matches!(d.name, "upscale.start" | "upscale.stop" | "upscale.compare")
+                    && e.code == code::REFUSED => {}
             // No renderer on this machine: the snapshot says so.
             (None, Err(e))
                 if matches!(d.name, m::VIEW_SNAPSHOT | m::MODEL_RENDER | m::MARKERS_RENDER | m::BLOCKOUT_RENDER | m::SHELL_CAPTURE | m::REFERENCE_CAPTURE | m::CLOUDS_RENDER) && e.code == code::NO_GPU => {}
@@ -3667,8 +3675,7 @@ fn view_lighting_sets_the_mode_and_stats_report_it() {
     );
 }
 
-/// The pictures of an object are in a light by its name, and in the level's
-/// own with none.
+/// The pictures share a named light and a brightness, each with a default.
 #[test]
 fn view_object_light_lists_the_lights_and_picks_one() {
     let t = Temp::new("view-object-light");
@@ -3676,17 +3683,28 @@ fn view_object_light_lists_the_lights_and_picks_one() {
     let mut api = Api::new();
     let read = call(&mut api, &mut app, m::VIEW_OBJECT_LIGHT, Value::Null);
     let first = &read["lights"][0];
-    assert_eq!((&first["name"], &first["kind"]), (&json!("Daylight"), &json!("daylight")));
-    assert_eq!(first["way"].as_array().map(Vec::len), Some(3));
-    let set = call(&mut api, &mut app, m::VIEW_OBJECT_LIGHT, json!({"name": "daylight"}));
+    assert_eq!((&first["name"], &first["kind"]), (&json!("Studio"), &json!("studio")));
+    assert!(first["way"].is_null());
+    assert_eq!(read["lights"][1]["way"].as_array().map(Vec::len), Some(3));
+    assert_eq!(read["brightness"], 100.0);
+    let set = call(&mut api, &mut app, m::VIEW_OBJECT_LIGHT, json!({"name": "daylight", "brightness": 175}));
     assert_eq!(set["light"], "Daylight");
-    for invalid in [json!({"name": "The moon"}), json!({"name": 3})] {
+    assert_eq!(set["brightness"], 175.0);
+    for invalid in [
+        json!({"name": "The moon", "brightness": 150}),
+        json!({"name": 3}),
+        json!({"name": "Studio", "brightness": 24}),
+        json!({"brightness": 401}),
+        json!({"brightness": "200"}),
+    ] {
         let reply = api.call(&mut app, m::VIEW_OBJECT_LIGHT, invalid);
         assert_eq!(code_of(reply), code::INVALID_PARAMS);
     }
     assert_eq!(app.object_light().name, "Daylight");
-    let back = call(&mut api, &mut app, m::VIEW_OBJECT_LIGHT, json!({"name": null}));
+    assert_eq!(app.preview_light.brightness, 175.0);
+    let back = call(&mut api, &mut app, m::VIEW_OBJECT_LIGHT, json!({"name": null, "brightness": null}));
     assert_eq!(back["light"], read["light"]);
+    assert_eq!(back["brightness"], 100.0);
 }
 
 #[test]

@@ -13,6 +13,11 @@ use crate::app::{Action, App};
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::menu::{self, MenuRow};
 use crate::ui::kit::touch::Touch;
+use crate::ui::picture_actions;
+#[cfg(feature = "native")]
+use crate::app::picture_actions::Subject;
+#[cfg(feature = "native")]
+use crate::asset_maker::references::Target;
 use crate::ui::bring;
 #[cfg(feature = "native")]
 use crate::ui::frame;
@@ -29,6 +34,7 @@ pub(super) enum Do {
     Export(TagId),
     Favourite(TagId),
     Path,
+    MakePicture(bool),
 }
 
 /// Why the open level's own document cannot do it.
@@ -63,6 +69,14 @@ pub(super) fn show(ui: &Ui, app: &App, at: &Touch, address: &str, id: Option<Tag
     menu::rule(ui);
     if MenuRow::new("library-row-copy", "Make a copy\u{2026}").does("Copies the tag to a path of its own").icon(Icon::Duplicate).off(not_here).show(ui) {
         asked = Some(Do::Copy);
+    }
+    if let Ok(Address::Tag { key, .. }) = Address::parse(address)
+        && matches!(&key.group.0, b"bitm" | b"shad")
+    {
+        if let Some(update) = picture_actions::choices(ui, None) {
+            asked = Some(Do::MakePicture(update));
+        }
+        menu::rule(ui);
     }
     let words = app.loaded_map().map_or_else(|| "Bring into the level\u{2026}".to_owned(), |m| format!("Bring into {m}\u{2026}"));
     let why = match (app.loaded_map(), id) {
@@ -120,6 +134,17 @@ pub(super) fn run(_ui: &Ui, app: &mut App, st: &mut LibraryUi, address: &str, as
         #[cfg(not(feature = "native"))]
         Do::Export(_) | Do::Favourite(_) => {}
         Do::Path => actions.extend(super::copy_path(address)),
+        #[cfg(feature = "native")]
+        Do::MakePicture(update) => {
+            let target = match &key.group.0 {
+                b"bitm" => app.bitmap_maker_target(&key.path, 0),
+                b"shad" => Target::Material { material: ::workspace::edits::key_text(&key) },
+                _ => return false,
+            };
+            actions.push(Action::OpenPictureMaker { subject: Subject::Target(target), update });
+        }
+        #[cfg(not(feature = "native"))]
+        Do::MakePicture(_) => {}
     }
     false
 }

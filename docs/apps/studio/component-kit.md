@@ -54,6 +54,7 @@ The grid is 4 points. Adjacent toolbar tools have 2 points between them, the fie
 | Key plate, tooltip | 14 high text on 11; 8 inside |
 | Tag form | label 208 less 8 for each rail, value 440 |
 | Property pane | label 100, value to the edge, 8 for its mark |
+| Preview settings | 26 high, label measured across the group, field to the shared right edge |
 | Left pane, right pane | 240 (200 to 480), 304 (240 to 560) |
 | Gap between panes | 4 |
 | Inside a field, a word, a pane, a dialog | 4, 8, 8, 16 |
@@ -97,6 +98,61 @@ The frame, active tab, section, button and status ramps use the stops below.
 Floating cards and picture overlays use translucent fills and an inset light
 edge. Popups cast a soft shadow. Controls, caption badges and status plates
 have square corners. A status dot retains its circular mark.
+
+## Live values
+
+The native debug build adds **Tools > Component kit > Look > Live values**.
+The colour and number fields write `<data>/studio/look-values.txt`, where
+`<data>` is Studio's data root (`--data` or the default). The page shows
+the path. **Copy as code** puts the changed Rust consts and their source
+locations on the clipboard. **Reset all** removes the file. The built
+values apply when the file is absent.
+
+The file takes one case-sensitive `name = value` per line in UTF-8, up to
+64 KiB. Colours are RGBA arrays in display sRGB with channels from 0 to 1. Sizes and gaps
+are numbers in points. Blank lines and `#` comments are ignored. The last
+valid assignment of a name takes effect.
+
+```text
+theme.ACCENT = [0.2, 0.6, 0.9, 1]
+size.FORM_ROW = 30
+size.FIELD = 22
+space.ICON = 6
+```
+
+A worker checks the modification time every 200 ms and wakes the window
+after a change, with a target of 250 ms from save to display. The worker
+reads and writes the file off the frame thread. A bad line appears by
+number on the page and in the log while the good lines still apply.
+The [agent API](agent-api/agent-api-methods-editor.md#live-values) lists
+the same names, their built values and any file problems.
+
+| Live value | Where it applies |
+|---|---|
+| The `theme.*` and `kit.*` colour rows | Dear ImGui style and the kit's shared paint helpers. Equal built RGBA swatches share one override. For example, `theme.RULE` also colours `WELL_HOVER` and `RAISED`. |
+| `size.BUTTON`, `space.WORD` | Default button and checkbox heights in the button kit, and the inset beside a plain button's word. |
+| `size.FORM_ROW`, `size.FIELD`, `size.FORM_LABEL_W` | Tag forms and the kit's form rows, fields and name column. The row stays at least as tall as the field. Its field inset (`FORM_FIELD`) is half the room left over. Nested rows take their indent out of the name column. |
+| `size.ROW` | The row height of kit lists, trees and tables, including scrolling, hit targets and keyboard movement. |
+| `size.TOOLBAR` | The main toolbar, document toolbars and the frame's toolbar spacing. Tool buttons keep their own size. |
+| `space.EDGE`, `space.ICON`, `space.TAB` | The shared kit's edge padding, icon gaps and tab insets. The edge gap also separates names and fields in the tag form. |
+| `theme.TIGHT`, `theme.GAP`, `theme.EDGE`, `theme.GROUP_GAP` | Dear ImGui padding, spacing and indent, and controls using the active density. |
+| `theme.SCROLLBAR_W` | Dear ImGui scrollbar width. |
+
+The editor lists every supported token. Each token keeps its built
+const for fixed layouts and for release and browser builds. The compiled
+measurements include screen-owned geometry, such as the World physics
+strip, Voice tiles, picture grids and reserved space under tag dialogs.
+Those screens own whole layouts around the measurements. The kit's
+fixed card text, timeline and picture overlays, and positioned
+comparison specimens keep their authored geometry. Font and icon sizes,
+pane-tool heights, independent gradient stops, colours already mixed
+before the shared paint call, and drawing paths that bypass it also
+keep their built values. Release and browser builds compile out the
+file worker, lookups, editor and methods.
+
+The registry and file worker live in `ui/kit/look_values.rs`. Kit tokens
+live in `ui/kit/tokens.rs`, and the Dear ImGui style and density live in
+`theme.rs`.
 
 ## Drawing and implementation
 
@@ -170,6 +226,11 @@ box belongs to the drawing. A larger target does not stretch the art.
 | `.sr` `.sr.fo` | Search | 24, full width, 8 left, 4 right and gap, line, dim, link edge and text on focus | 24 with 9 and 5 including border. 14 magnifier changes to clear. Count and clear reserve their width | `field.rs:581`, `bar.rs:255` |
 
 ### Forms, rows and tables
+
+Preview settings use `form::Settings`. The group measures its longest
+name and sets the same field edges for every row. It follows the pane's
+inset, and a group with tools keeps a slot beside the fields. A preview
+bar can open the same rows from its **Preview settings** button.
 
 | Component | Property | Drawing | Real | File and line |
 |---|---|---|---|---|
@@ -246,13 +307,20 @@ Disabled commands keep their explanation and cannot take the highlight.
 | Double click | Opens the thing: a tag in a tab, a name for renaming, a group for editing inside it |
 | Right click | Selects what is under the pointer if it was not selected, then opens its menu |
 | Shift click, ⌘ click | Extends the selection, adds or removes one |
-| Drag on empty space | Draws a selection box in lists, tables, timelines and the World |
+| Drag a selection box | Selects intersecting items. Shift adds, Cmd/Ctrl toggles, and the view scrolls at its edge |
 | Drag past 3 points | Starts a drag. Less than that is still a click |
 | Middle drag, wheel | Pans, zooms on the pointer. The wheel never changes a value |
 | Escape during a drag | Puts everything back |
 
 The pointer's shape says what a press would do: arrow, hand, text, move,
 resize, scrub, brush or not allowed.
+
+Extract tags, Changes to commit in Versions, and convertible level cards
+in Games support a selection box and actions on the picked items. Start
+a box in the spacing around level cards so the cards can still be carried
+to the tab strip. Open and recent-document pickers, branch and commit
+pickers, reference and tag fields, and audition lists pick one item at a
+time.
 
 ## Drag and drop
 
@@ -287,17 +355,24 @@ and, for several things, a count.
 - One pane has the keyboard. Its title is blue, and one part inside it has a
   2 point ring.
 - **Tab** and **⇧Tab** move between parts. Arrows move inside one: rows, tabs,
-  a grid, the choices of a combo. When the part with the ring goes, Tab begins
-  at the window's first part and ⇧Tab at its last.
+  a grid, the choices of a combo. When a focused row goes, the ring moves
+  to the next surviving row, or to the previous row at the end of the list.
 - **⌃Tab** moves between open documents. **⌥1** to **⌥4** go to the panes at
   the left, the right, below that and the foot, **⌥0** to the document and
   **⌥F6** to the next of them.
 - **Space** switches or selects. **Return** opens or commits. **Escape** backs
-  out one step: the drag, the edit, the popup, the selection. In a pane it
-  also gives the keyboard back to the document. It closes a page only once the
-  document has the keyboard.
-- Typing in a list jumps to the name. **F2** renames.
-- **The menu key**, or **⇧F10**, opens the right-click menu.
+  out of the active drag, edit, popup or selection. Hiding the ring and
+  returning the keyboard from a side pane to the document happen on the
+  same press as the page action. Closing a whole page requires the
+  document to have the keyboard (`interact::pane_escape` and
+  `interact::page_escape`).
+- Typing in a list jumps to the name. **F2** edits a focused, editable
+  name through `kit::rename`. **Return** keeps the draft and **Escape**
+  restores the saved name. A blank or unavailable name shows its reason
+  beside the field and retains the typed words for correction.
+- **The menu key**, or **⇧F10**, opens the same context menu as a right
+  click, beside the item. On close the keyboard returns to its opener
+  through `kit::focus`.
 - `ui/interact/navigation.rs` steps through the rows a filter leaves, in
   their displayed order. Store the pick by its key. Up and Down move one
   row, Page Up and Page Down move by the visible height, Home and End go to
@@ -310,6 +385,10 @@ and, for several things, a count.
   field, including lines outside the view (`field::triple_click`).
 - In the World, a keyboard cursor moves over surfaces with the arrows, and
   Space presses the tool at it, so brushes and placing need no mouse.
+
+Lists and grids use `kit::selection` for the box gesture, including
+package and capture cards. It applies the modifiers held at the start to
+the selection at the start, and restores that selection on Escape.
 
 ### Hold ⌥ for shortcuts
 
@@ -368,7 +447,7 @@ and shows while Option is held. An empty state's button takes one through
 | Button | Runs on release, if still over it | Off it cancels | Space, Return |
 | Button in red (`Tone::Danger`) | The same. Only for what Undo does not bring back | | |
 | Tool button with more | Runs. Held 300 ms opens its others | Down into them picks one | Down opens |
-| Checkbox and flag row | Anywhere on the row switches it | Down a flag list switches each row passed to the same value | Space; arrows move |
+| Checkbox and flag row | Anywhere on the row switches it | Down a flag list switches each row passed to the same value | Space toggles. Arrows move through the shown flags to the fold |
 | Combo | Opens with the current choice under the pointer | Straight into the list picks on release | Arrows change, typing jumps |
 | Web link (`button::web_link`) | Opens the page in the browser; its tooltip is the address | | Return |
 | Menu bar | Opens a menu; the pointer over another title then opens that one | Down into the menu picks on release | F10 opens the first, ⌥ and an underlined letter that one; Left and Right step |
@@ -388,7 +467,7 @@ and shows while Option is held. An empty state's button takes one through
 | Tag reference | The path opens the picker; the open icon opens the tag | Out of it carries the tag; onto it sets it. One that cannot be changed is its icon, its path and the open icon, with no box | Return opens the picker, ⌘Return opens the tag, Delete clears |
 | Number field | Types a value | Left and right changes it, Shift finer, Option coarser; the fill shows where it sits in its range | Arrows step, Return keeps, Escape puts back. For several things that do not agree it says **differ**, and any number typed is a change |
 | List of entries | A row selects; Shift and Command add rows | The dots reorder, with a line where they land; onto another list copies | ⌘C, ⌘V, ⌘D, Insert, Delete, ⌥ with arrows moves |
-| Property row | On the name selects the row | The changed mark onto another row copies the value. A row nothing changes, one with a `Shown` in it or `Property::fixed`, has no mark | Return edits |
+| Property row | On the name selects the row | The changed mark onto another row copies the value. A row nothing changes, one with a `Shown` in it or `Property::fixed`, has no mark | Return edits. F2 edits an editable name |
 | Value that is only shown (`field::Shown`, `bar::said` on a bar) | Nothing: it is dim words with no box, and its tooltip says why nothing changes it | | |
 | How near a count is to its most (`field::Limit`) | Nothing: a bar behind the number and the most at its right, gold at nine in ten, red when full | | |
 | What a thing has of a list (`button::has`) | Nothing: a tick and a name, dim with no tick, and no box round it | | |
@@ -825,8 +904,20 @@ Where both do not fit side by side, the right one stands under the left.
   Vehicle, Seats, warthog_d), stays while the form scrolls, and each step is
   a click back. A right click on a step, or the menu key or ⇧F10 on it, lists
   the ones beside it, where the screen gives it a list (`form::crumb_row`).
-- Flags are a bordered list, as Guerilla draws them, with the whole row to
-  click. Unnamed bits stay folded at the end.
+- Flags use a bordered list (`ui/kit/flags.rs`), with the whole row to
+  click and two to a line where their names fit. Up to ten named flags
+  are shown together. A longer list starts compact, with up to eight named flags
+  in definition order. Every named flag that is on or changed is included,
+  even when that takes more than eight. Turning one off keeps it in place
+  until the list is opened or closed, or the tag is left.
+- **Show all** opens the list and the count beside it includes every bit
+  that is on. **Show fewer** restores the compact view. Unnamed bits sit
+  at the end of the open list. Both states share the same top edge.
+- The open list has a search well. It marks matching words in the flags
+  and accepts bit numbers such as `bit 7`. A letter starts a search from
+  the focused list if Studio leaves the key free. Return flips the only
+  match or moves to the first of several. Escape clears the search, then
+  closes the list. The flag rows and fold stay on the same arrow path.
 - A reference is one line: its kind's icon, its path, open, pick and clear.
   Pointing at it shows the picture, name, facts and what uses it.
 - A position with a direction (a camera, a marker, a bone, a joint) has **Steer in 3D**. It

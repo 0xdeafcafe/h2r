@@ -120,6 +120,8 @@ struct NumberBox<'a> {
     rest: String,
     speed: f32,
     whole: bool,
+    /// A double click restores this value.
+    usual: Option<f64>,
     /// Keep a rejected draft so the caller can explain it.
     keep_invalid: bool,
     /// The number typed text reads as, for a step from it.
@@ -146,6 +148,7 @@ fn number_box(ui: &Ui, id: &str, width: f32, letter: Option<&str>, n: NumberBox<
     let h = control_h();
     let [x, y] = ui.cursor_screen_pos();
     let mut changed = false;
+    let mut press_hot = false;
     let cid = CString::new(label.as_str()).unwrap_or_default();
     // SAFETY: hashes the label on the current window's ID stack, as the
     // input below does.
@@ -161,6 +164,7 @@ fn number_box(ui: &Ui, id: &str, width: f32, letter: Option<&str>, n: NumberBox<
         ui.invisible_button(format!("{label}-press"), [w, h]);
         let press = ui.item_id().raw();
         let (hot, held) = (ui.is_item_hovered(), ui.is_item_active());
+        press_hot = hot;
         let mut state = NUMBER_SCRUB.with(Cell::get).filter(|s| s.0 == press);
         if ui.is_item_activated() {
             state = Some((press, n.value, 0.0, Scrub::Press));
@@ -225,7 +229,7 @@ fn number_box(ui: &Ui, id: &str, width: f32, letter: Option<&str>, n: NumberBox<
         _ => 0.0,
     };
     let pad_y = if sheet.is_some() { (h - ui.text_line_height()) * 0.5 } else { ui.clone_style().frame_padding()[1] };
-    let pad_x = if sheet.is_some() { space::FIELD + 1.0 } else { space::EDGE };
+    let pad_x = if sheet.is_some() { space::FIELD + 1.0 } else { space::edge() };
     push_padding(dear_imgui_rs::sys::ImGuiStyleVar_FramePadding, [pad_x + inset, pad_y]);
     let editing = typing || NUMBER_EDIT.with(|e| e.borrow().as_ref().is_some_and(|(at, _)| *at == item));
     let hidden_text = (sheet.is_some() && !editing).then(|| ui.push_style_color(StyleColor::Text, faded(TEXT, 0.0)));
@@ -259,6 +263,20 @@ fn number_box(ui: &Ui, id: &str, width: f32, letter: Option<&str>, n: NumberBox<
         paint().add_text([x0 + pad_x, text_top(ui, y0, h)], ink(FAINT), l);
     }
     let active = ui.is_item_active();
+    if let Some(usual) = n.usual
+        && !read_only_now()
+        && (press_hot || ui.is_item_hovered())
+        && ui.is_mouse_double_clicked(dear_imgui_rs::MouseButton::Left)
+    {
+        NUMBER_SCRUB.set(None);
+        NUMBER_EDIT.with_borrow_mut(|text| *text = None);
+        NUMBER_REFOCUS.set(None);
+        NUMBER_INVALID.with_borrow_mut(|drafts| drafts.remove(&item));
+        // SAFETY: this field owns the current press or its edit input.
+        unsafe { dear_imgui_rs::sys::igClearActiveID() };
+        NUMBER_SETTLED.set(true);
+        return (n.set)(usual) || changed;
+    }
     let escaped = ui.is_key_pressed(Key::Escape);
     let deactivated = ui.is_item_deactivated();
     let tab = active && ui.is_key_pressed(Key::Tab);
@@ -444,15 +462,15 @@ pub fn number_f32_shown(
     decimals: usize,
     shown: Option<&str>,
 ) -> bool {
-    number_f32_box(ui, id, v, width, speed, decimals, None, shown, None)
+    number_f32_box(ui, id, v, width, speed, decimals, None, shown, None, None)
 }
 
 /// A float field that accepts its displayed unit and reports a rejected draft.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn number_f32_with_unit(
-    ui: &Ui, id: &str, v: &mut f32, width: f32, speed: f32, decimals: usize, shown: Option<&str>, unit: &str,
+    ui: &Ui, id: &str, v: &mut f32, width: f32, speed: f32, decimals: usize, shown: Option<&str>, unit: &str, usual: Option<f32>,
 ) -> (bool, bool) {
-    let changed = number_f32_box(ui, id, v, width, speed, decimals, None, shown, Some(unit));
+    let changed = number_f32_box(ui, id, v, width, speed, decimals, None, shown, Some(unit), usual);
     let item = ui.get_id(hidden(id).as_ref()).raw();
     let invalid = NUMBER_INVALID.with_borrow(|drafts| drafts.contains_key(&item));
     (changed, invalid)
@@ -462,7 +480,7 @@ pub(crate) fn number_f32_with_unit(
 /// left (a vector's `X`, a range's `min`).
 #[allow(clippy::too_many_arguments)]
 pub fn number_f32_lettered(ui: &Ui, id: &str, v: &mut f32, width: f32, speed: f32, decimals: usize, letter: Option<&str>) -> bool {
-    number_f32_box(ui, id, v, width, speed, decimals, letter, None, None)
+    number_f32_box(ui, id, v, width, speed, decimals, letter, None, None, None)
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -476,6 +494,7 @@ fn number_f32_box(
     letter: Option<&str>,
     shown: Option<&str>,
     unit: Option<&str>,
+    usual: Option<f32>,
 ) -> bool {
     let parse = |text: &str| match unit {
         Some(unit) => parse_number_with_unit(text, unit),
@@ -502,6 +521,7 @@ fn number_f32_box(
             }, str::to_owned),
             speed,
             whole: false,
+            usual: usual.map(f64::from),
             keep_invalid: unit.is_some(),
             parse: &parse,
             typed: &|s| parse(s).is_some_and(put),
@@ -532,6 +552,7 @@ pub fn number_i64(ui: &Ui, id: &str, v: &mut i64, width: f32, speed: f32, lo: i6
             rest: v.to_string(),
             speed,
             whole: true,
+            usual: None,
             keep_invalid: false,
             parse: &parse_number,
             typed: &|s| parse_number(s).is_some_and(put),
@@ -574,6 +595,7 @@ pub fn number_whole(ui: &Ui, id: &str, v: &mut f64, width: f32, speed: f32, lo: 
             rest: format!("{:.0}", *v),
             speed,
             whole: true,
+            usual: None,
             keep_invalid: false,
             parse: &parse_number,
             typed: &typed,
@@ -615,6 +637,7 @@ pub fn number_hex(ui: &Ui, id: &str, v: &mut u64, width: f32, bytes: usize) -> b
             rest: format!("0x{:0w$X}", *v, w = 2 * bytes),
             speed: 1.0,
             whole: true,
+            usual: None,
             keep_invalid: false,
             parse: &parse_number,
             typed: &typed,
@@ -694,7 +717,7 @@ fn value_well_left(ui: &Ui, x0: f32, x1: f32, number_w: f32, bar: Option<&ValueB
 /// The end of a value control's track before a well for a number
 /// `widest` points wide with the control inset on both sides. The track keeps at least half the width.
 fn value_track_end(x0: f32, x1: f32, widest: f32) -> f32 {
-    (x1 - widest - 2.0 * space::EDGE).max(x0 + (x1 - x0) * 0.5).round()
+    (x1 - widest - 2.0 * space::edge()).max(x0 + (x1 - x0) * 0.5).round()
 }
 
 /// A value set by dragging (design-standards.md, "Visual tools", rule 1):
@@ -779,12 +802,12 @@ pub fn value_bar_shown(ui: &Ui, id: &str, v: &mut f32, width: f32, bar: ValueBar
         dl.add_line([right, y0 + 3.0], [right, y1 - 3.0], ink(if active { ACCENT } else { DIM })).thickness(2.0).build();
     }
     let top = text_top(ui, y0, y1 - y0);
-    let label_room = track_x1 - x0 - 2.0 * space::EDGE;
+    let label_room = track_x1 - x0 - 2.0 * space::edge();
     if !bar.label.is_empty() && label_room > 12.0 {
         let text = fit(ui, bar.label, label_room);
-        dl.add_text([x0 + space::EDGE, top], ink(if active || hovered { TEXT } else { DIM }), text);
+        dl.add_text([x0 + space::edge(), top], ink(if active || hovered { TEXT } else { DIM }), text);
     }
-    dl.add_text([x1 - space::EDGE - number_w, top], ink(TEXT), number);
+    dl.add_text([x1 - space::edge() - number_w, top], ink(TEXT), number);
     drop(dl);
     if hovered {
         ui.set_mouse_cursor(Some(MouseCursor::ResizeEW));

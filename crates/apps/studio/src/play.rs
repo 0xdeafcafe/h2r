@@ -1636,7 +1636,7 @@ impl Play {
         if app.pairing.start_failure.is_some() || app.pairing.exited.is_some() {
             self.retrying = None;
         }
-        if self.builds_package() {
+        if self.builds_package() || self.trying.in_range() {
             return;
         }
         if !app.pairing.wants_game(app.session.world_rev()) || self.child.is_some() || self.link_open() || self.is_paired() || app.pairing.play_state != PlayState::Idle {
@@ -2330,7 +2330,7 @@ impl Play {
         self.drive_package(app);
         self.poll_vr_scene(app);
         // The original's file is played as it was written.
-        let ours = self.original.is_none();
+        let ours = self.original.is_none() && !self.trying.in_range();
         if ours {
             self.send_rules_reload(app);
         }
@@ -2378,7 +2378,9 @@ impl Play {
         self.bench_tick(app, now);
         self.editor_tick(app, now);
         self.vr_desk_pump(app, now);
-        self.remember_place(app);
+        if !self.trying.in_range() {
+            self.remember_place(app);
+        }
         self.maybe_spawn(app);
         self.continue_playtest(app);
         if self.waiting == Waiting::Idle && std::mem::take(&mut self.pause_on_return) {
@@ -2450,6 +2452,17 @@ impl Play {
         // A stop asked for beside the start it calls off is taken in either order.
         let start_due = reqs.contains(&Request::StartAtRest);
         for r in reqs {
+            // The range starts a private package, including when there is
+            // no game. Never warm up the document for this request.
+            if let Request::Try(op) = &r
+                && (self.trying.in_range() || app.pairing.trial_options.place == try_it::Place::Range)
+            {
+                if matches!(op, try_it::Op::Try { .. }) {
+                    app.pairing.play_due = None;
+                }
+                self.try_request(app, op.clone());
+                continue;
+            }
             let mut link = self.link_view(app);
             link.start_due |= start_due;
             let Some(r) = self.play_as_xbox(app, r, &link) else { continue };
@@ -2471,6 +2484,7 @@ impl Play {
             }
             let Some(r) = self.play_after_reload(app, r) else { continue };
             if let Some(why) = r.refusal(&link) {
+                app.pairing.trying.refused(&r, why);
                 // Stop gives the World back to the map even with no game of
                 // Studio's to stop (docs/apps/studio/game-view.md, "In the viewport").
                 if matches!(r, Request::Stop) {

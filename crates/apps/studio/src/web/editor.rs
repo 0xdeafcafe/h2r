@@ -59,6 +59,10 @@ impl Editor {
         self.app.model_view.backdrop
     }
 
+    pub(crate) fn preview_light(&mut self) -> &mut crate::app::object_light::PreviewLight {
+        &mut self.app.preview_light
+    }
+
     pub(crate) fn set_backdrop(&mut self, backdrop: crate::app::pose_background::Backdrop) {
         self.app.model_view.backdrop = backdrop;
         self.app.pose.background = backdrop.background();
@@ -784,6 +788,10 @@ impl Editor {
             self.app.dispatch(Action::Mix(MixAction::Save(id)));
         }
         front.is_some()
+    }
+
+    pub(super) fn edit_clipboard(&mut self, ui: &Ui, command: crate::app::shortcuts::Command) {
+        self.studio.edit_clipboard(ui, &mut self.app, command);
     }
 
     pub fn can_undo(&self) -> bool {

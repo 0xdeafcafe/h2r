@@ -116,6 +116,22 @@ impl Backdrop {
 /// The stage's own dark, the Colour kind's first chip and its default.
 pub const STAGE: [f32; 3] = [theme::STAGE[0], theme::STAGE[1], theme::STAGE[2]];
 
+/// The Preview shader and Try it map use the same grid. Strengths are
+/// shares of the accent added to the dark background in gamma space.
+pub(crate) mod grid {
+    pub struct Lines {
+        pub step: f32,
+        pub width: f32,
+        pub strength: f32,
+    }
+
+    pub const FINE: Lines = Lines { step: 1.0, width: 0.82, strength: 0.19 };
+    pub const MAJOR: Lines = Lines { step: 10.0, width: 1.05, strength: 0.28 };
+    pub const FLOOR: f32 = 0.023;
+    pub const GLOW: f32 = 0.065;
+    pub const FALLOFF: f32 = 11.0;
+}
+
 /// The Colour kind's chips: a name, its label and its colour (gamma
 /// space), each plainly unlike the others (a black would read as the
 /// stage's dark; the swatch picks one).

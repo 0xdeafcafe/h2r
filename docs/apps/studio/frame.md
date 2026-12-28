@@ -945,7 +945,7 @@ page: showing it never changes the page in front.
 | Width | 240 pt; a drag on the gap beside it sets it, a double-click gives the usual one back. The session keeps it with the page's layout (`app/panes.rs`) |
 | Sides | **Pieces** lists what the World places, **Tags** the tags, and **Art** the [art bible's](visual-bible.md) cards and articles where there are some |
 | Tags of | The menu beside the sides: **All levels**, **Changed** (the tags edited here or changed by a package of your own), **Favourites** and, with a level open, **This level**. A tag a package that ships with the game changes has that package's name on its row and does not count as changed |
-| Filter | The menu beside the search: how the tags are arranged (**By folder** or **By class**; matches **As a list** or **In folders**), the classes, the origins, the levels, **Go to the open tag** (opens its folders and scrolls to it) and **Read the tags again**. The tool is lit while a class, an origin or a level narrows the list |
+| Filter | Choose **By folder**, **By class** or [**By thing**](design/tags.md#by-thing). Search also offers **As a list** and **In folders**. A class, origin or level filter lights the tool. **Go to the open tag** reveals its row. **Read the tags again** refreshes the list |
 | New tag | Makes one beside the tag picked. Held, right-clicked, or Down on it, it lists every row of **File > New** |
 | Narrowed | A line over the list says how many tags match, with **Show all**. Nothing narrowing it, there is no line |
 | Drag | A tag's row goes onto a reference field, a list's header, the World, a Cinematic or a package |
@@ -953,7 +953,13 @@ page: showing it never changes the page in front.
 | No tag tree | The list says so, with **Set up tag library** |
 | Tag with no tab | A tag opened from the Library with no level and no tab shows as the `tag` page, in the strip only while in front |
 
-Every row is one line (`kit::row::Row`, 18 points): its class's icon
+**By thing** puts matching things before individual tags. Open **Weapons**
+and **Sniper rifle** to preview the weapon and see its tag first, followed
+by its parts. A thing counts the tags inside it. A kind counts its things.
+**Shared with others** says how many things use each tag. **Everything
+else** lists unreached tags by class. The same filters and keys apply.
+
+Every tag row takes one line (`kit::row::Row`, 18 points) with its class's icon
 (`ui/tags/class.rs`), the tag's file name with its class as the extension
 (`warthog.vehicle`), and its class code faint at the right. A folder has the
 number of tags under it there. A changed tag has a `*` after its name, and a
@@ -1012,7 +1018,7 @@ takes no focus or clicks.
 | When | The card shows |
 |---|---|
 | At once | Name, type, game, literal path, then where it is in one line (`tag_preview::place_line`): how many maps hold it and whether the shown map, the one the scope chip names, is one (`In 32 maps, not 00a_introduction`); for a picture or a sound, its slot at its final size with a skeleton in it ([Preview slots](design-standards.md#preview-slots)) |
-| After 0.27 s (`PEEK_DELAY`) | The draft bitmap or a framed model ([in the light picked](level-lights.md#the-light-of-an-objects-picture)), fitted in a 320 by 240 slot, or the waveform in a 56 pt band (its length and `Space plays`), fading in over the skeleton a frame after the delay; a tinted decal or a particle render for `effe` and `prt3`. A shader or legacy particle can show a labelled source bitmap |
+| After 0.27 s (`PEEK_DELAY`) | The draft bitmap or a framed model ([in Studio light at 100%](level-lights.md#the-light-of-an-objects-picture)), fitted in a 320 by 240 slot, or the waveform in a 56 pt band (its length and `Space plays`), fading in over the skeleton a frame after the delay. A tinted decal or a particle render for `effe` and `prt3`. A shader or legacy particle can show a labelled source bitmap |
 | Space on a sound | Plays or stops it (and does not peek). Leaving the row stops it. Space typed into a search box does not audition |
 | Mouse button down, or Esc | No card |
 

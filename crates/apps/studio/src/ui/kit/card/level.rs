@@ -21,7 +21,7 @@ pub(crate) struct MapCardLook<'a> {
 fn height(ui: &Ui) -> f32 {
     let body = ui.text_line_height();
     let _font = theme::push_caption(ui);
-    size::LEVEL_PICTURE + 2.0 * space::WORD + body + space::FIELD + ui.text_line_height()
+    size::LEVEL_PICTURE + 2.0 * space::word() + body + space::FIELD + ui.text_line_height()
 }
 
 /// A level card with the exact label the picker uses to identify it.
@@ -59,7 +59,7 @@ pub(crate) fn map_card(ui: &Ui, label: &str, card: &MapCardLook<'_>) -> bool {
     }
     let left = x + space::LEVEL_CARD_INSET;
     let room = w - 2.0 * space::LEVEL_CARD_INSET;
-    let top = y + size::LEVEL_PICTURE + space::WORD;
+    let top = y + size::LEVEL_PICTURE + space::word();
     dl.add_text([left, top], theme::ink(t::TEXT), theme::fit(ui, card.title, room));
     theme::caption_text(
         ui,

@@ -313,6 +313,7 @@ pub mod method {
     // and the Timeline (api/bench.rs; docs/apps/studio/frame.md).
     pub const NODE_COLUMN: &str = "node.column";
     pub const LIBRARY_LIST: &str = "library.list";
+    pub const LIBRARY_THING: &str = "library.thing";
     // What fills the Tags home beside the tree (api/tags_side.rs).
     pub const TAGS_SIDE: &str = "tags.side";
     pub const BENCH_LIVE: &str = "bench.live";
@@ -1375,8 +1376,16 @@ pub mod method {
     pub const IMAGE_DISCARD: &str = "image.discard";
     pub const IMAGE_STOP: &str = "image.stop";
     pub const IMAGE_REFIT: &str = "image.refit";
-    // Asset makers: "make one like this" and "make with code" (docs/apps/studio/asset-makers.md; api/asset_maker.rs).
+    // Asset makers (docs/apps/studio/asset-makers.md; api/asset_maker.rs).
     pub const MAKE_KINDS: &str = "make.kinds";
+    pub const MAKE_PICTURE_OPEN: &str = "make.picture.open";
+    pub const MAKE_PICTURE_DRAFT: &str = "make.picture.draft";
+    pub const MAKE_PICTURE_REFERENCE_ADD: &str = "make.picture.reference.add";
+    pub const MAKE_PICTURE_REFERENCE_SET: &str = "make.picture.reference.set";
+    pub const MAKE_PICTURE_QUOTE: &str = "make.picture.quote";
+    pub const MAKE_PICTURE_START: &str = "make.picture.start";
+    pub const MAKE_PICTURE_RESULT: &str = "make.picture.result";
+    pub const MAKE_PICTURE_KEEP: &str = "make.picture.keep";
     pub const MAKE_LIKE: &str = "make.like";
     pub const MAKE_LIKE_RESULT: &str = "make.like.result";
     pub const MAKE_LIKE_KEEP: &str = "make.like.keep";

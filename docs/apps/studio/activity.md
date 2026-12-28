@@ -20,8 +20,10 @@ status bar, after the hint:
 
 | Producer | Task (`key`, name) | Amount |
 |---|---|---|
+| A desktop source opening (`App::opening_source`) | `source-open`, `Opening <source>`, step the stage | the preparation steps |
 | A level opening, after 750 ms (`Loads::progress`) | `open`, `Opening <level>`, step the stage | the stages read: the bar fills, no number (design-standards.md, "Editor words") |
 | The disc read (`Workspace::extraction`) | `disc`, `Reading the disc`, step the last map | `n of m maps`; none before the plan counts them |
+| A scan for installed games (`App::content_scanning`) | `games-scan`, `Looking for games` | none |
 | The tag library's build (`App::index_status`) | `index`, `Building the tag library` | `n of m maps read` |
 | The palettes' catalogue (`App::palettes_read`, [level-palettes.md](level-palettes.md)) | `palettes`, `Reading the disc for the palettes`, step the last map | `n of m`; none before the maps are counted |
 | A map being shared (`App::sharing`, [shared-recipes.md](shared-recipes.md)) | `share`, `Sharing <map>`, step what is being built | none |
@@ -50,7 +52,10 @@ sweeping the track (`feedback::progress_at`).
    install or a Campaign Evolved import (`App::imports_task`), or the
    [Extract page](extract.md) when the lead is an Extract run. The tooltip
    lists every task.
-2. **Cancel** for a level opening.
+2. **Cancel** for a cancellable lead task. A source or level opening,
+   listing games, extracting a disc and converting content each supply
+   a tooltip for their Cancel button. `App::cancel_work` routes it to
+   the task it describes.
 3. An error nobody has seen (`App::unseen_error`). It stays until a press
    opens the Console, the cross beside it puts it away, or the Console is in
    front (`App::error_seen`). The same error logged again shows again.
@@ -63,22 +68,26 @@ the bar's hint at the left and never takes the work's or the error's place.
 The head counts every task running. Tasks with no Jobs entry are rows
 under **Running in ick** above the jobs (`jobs::task_row`), each with
 its amount at the right and its bar along its foot. Picking one shows its
-name, step, a pane-wide bar and, for an opening, **Cancel**
+name, step, a pane-wide bar and **Cancel** when the task can stop
 (`jobs::task_view`). A running job's row fills its foot bar to its share
 and names its step on hover; one with no share sweeps.
 
 ## Interfaces
 
 `job.list` answers `activity`: `[{key, name, step, share, done, total,
-text, job}]`. `share` is 0 to 1, or null for work with no fraction;
+text, job, can_cancel}]`. `share` is 0 to 1, or null for work with no fraction;
 `done` and `total` are set for counted or stepped work; `text` is what
 the status bar shows (`42%`, `3 of 41 maps`); `job` is the Jobs id or null.
 
 ## Rules and limits
 
 - `App::activity` only reads: it starts and polls nothing.
-- An opening and a capture show only past 750 ms, so a quick one never
-  flashes.
+- A cancelled source opening leaves the open source and level available.
+- A cancelled game listing leaves the displayed list available. A disc
+  extraction or conversion keeps complete maps and files. A full reset
+  of an existing tag store completes as one operation once it begins.
+- A level opening and a capture show only past 750 ms, so a quick one
+  never flashes.
 
 ## Evidence
 

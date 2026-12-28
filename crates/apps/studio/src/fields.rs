@@ -430,10 +430,16 @@ pub struct PanelState {
     /// What each list has picked, searched and scrolled to, by the address
     /// of its `(count, address)`.
     picked: HashMap<(TagId, u32), list::Picked>,
+    table_sweep: Option<((TagId, u32), table::Sweep)>,
     /// The elements whose unnamed fields are open, by the first one's
     /// address, and the data fields open as hex.
     unnamed_open: HashSet<(TagId, u32)>,
     data_open: HashSet<(TagId, u32)>,
+    /// The tag in front and its transient flag boxes. Expansion choices
+    /// belong to the field name and follow it between tags.
+    flag_tag: Option<TagId>,
+    flag_boxes: HashMap<u32, crate::ui::kit::flags::State>,
+    open_flags: HashSet<String>,
     /// The values the open level has of its own ([`level`]).
     level: level::Values,
     /// The elements whose empty lists are shown (**Show empty (n)**), by
@@ -511,9 +517,11 @@ impl PanelState {
     pub fn take_view(&mut self) -> PanelView {
         self.clear_field_focus();
         self.text.clear();
+        self.flag_boxes.clear();
         self.math.clear();
         self.problem = None;
         self.cursor.editing = false;
+        self.table_sweep = None;
         self.help_line.clear();
         PanelView {
             cursor: std::mem::take(&mut self.cursor),
@@ -817,6 +825,10 @@ pub(crate) fn panel_with_marks(
     st.drawn_y.clear();
     st.expandable = None;
     st.keep_selection(doc);
+    if st.flag_tag != Some(tag) {
+        st.flag_tag = Some(tag);
+        st.flag_boxes.clear();
+    }
     let Some((at, layout)) = doc.resolve(tag, path) else {
         ui.text_disabled("Nothing to show: the element is not in the map's metadata.");
         return;

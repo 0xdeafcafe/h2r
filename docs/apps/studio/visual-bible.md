@@ -304,14 +304,12 @@ Materials and bitmaps come first, through `image.generate` and
 | Detail or bump map | `material` | scale relative to the base map, direction of grain | our own base map |
 | Model (later) | `model` | proportions as shares, joint rules, the bindings for its regions | our own block-out render |
 
-A prompt is the brief's `text` followed by the request, and nothing
-else from the card. `ai/policy.rs` allows disc pixels to reach a cloud
-provider; a job that names a `brief` is stricter and refuses any input
-whose `origin` is `disc`, with `ai.disc_upload`, even on a local
-provider; a file under `<data>/reference` is refused whatever origin it
-is given, and so is an `image.generate` reference of the open map's
-bitmaps. The job's provenance (`provenance.json`, `<asset>.prov.json`)
-holds the brief's digest and index revision.
+A brief contributes its text and measurements to the prompt. Agents
+never send disc pictures by themselves. Studio lets a person pick
+pictures and send them by pressing Make. Each reference can use words
+and measurements only. The API refuses protected uploads with
+`ai.disc_upload`. The job's provenance records the brief's digest and
+index revision.
 
 ## Review and approval
 

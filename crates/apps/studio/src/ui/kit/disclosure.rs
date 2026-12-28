@@ -140,14 +140,14 @@ pub(crate) fn tree_node_with_glyph<'ui>(
     let sel = flags.contains(TreeNodeFlags::SELECTED);
     if !flags.intersects(TreeNodeFlags::LEAF | TreeNodeFlags::BULLET) {
         let dir = if node.is_some() { Chevron::Down } else { Chevron::Right };
-        chevron_on(&dl, [x + space::EDGE, cy], dir, 6.0, on_select(sel, DIM));
+        chevron_on(&dl, [x + space::edge(), cy], dir, 6.0, on_select(sel, DIM));
     }
     let right = TREE_CLIP.with(Cell::get).unwrap_or(right).min(right);
     let top = text_top(ui, y0, y1 - y0);
     let mut left = x + size::ARROW;
     if let Some((shape, colour)) = glyph {
         dl.add_text([left, top], ink(on_select(sel, colour)), shape);
-        left += ui.calc_text_size(shape)[0] + space::ICON;
+        left += ui.calc_text_size(shape)[0] + space::icon();
     }
     let text = fit(ui, label, (right - left - space::FIELD).max(0.0));
     // The probe measures what the row shows, not the whole name.
@@ -194,13 +194,13 @@ pub fn tree_row(ui: &Ui, id: &str, row: TreeRow<'_>) -> bool {
     }
     let sel = row.selected;
     let ty = text_top(ui, y, row_h());
-    let mut right = x + w - space::EDGE;
+    let mut right = x + w - space::edge();
     if let Some(t) = row.trailing {
         let tw = ui.calc_text_size(t)[0];
         dl.add_text([right - tw, ty], ink(on_select(sel, FAINT)), t);
-        right -= tw + space::EDGE;
+        right -= tw + space::edge();
     }
-    let gutter = x + space::EDGE + row.depth as f32 * size::INDENT;
+    let gutter = x + space::edge() + row.depth as f32 * size::INDENT;
     match (row.open, row.icon) {
         (Some(open), _) => {
             let dir = if open { Chevron::Down } else { Chevron::Right };
@@ -238,9 +238,9 @@ pub fn tree_row(ui: &Ui, id: &str, row: TreeRow<'_>) -> bool {
 pub fn list_caption(ui: &Ui, text: &str) {
     let [x, y] = ui.cursor_screen_pos();
     let w = ui.content_region_avail()[0].max(1.0);
-    ui.dummy([w, size::ROW]);
+    ui.dummy([w, size::row()]);
     let dl = paint();
-    theme::caption_text(ui, &dl, [x + space::EDGE, y + (size::ROW - CAPTION_SIZE) * 0.5], ink(DIM), text);
+    theme::caption_text(ui, &dl, [x + space::edge(), y + (size::row() - CAPTION_SIZE) * 0.5], ink(DIM), text);
 }
 
 /// A collapsible section: a stroked chevron in a 16 pt gutter and bold
@@ -290,7 +290,7 @@ fn fold_with(ui: &Ui, label: &str, count: Option<usize>, default_open: bool) -> 
             let (left, edge) = (ui.item_rect_min()[0], ui.item_rect_max()[0]);
             dl.add_rect([left, y0], [edge, y1], ink(fill)).rounding(CONTROL_R).filled(true).build();
         }
-        chevron_on(&dl, [x + space::EDGE, (y0 + y1) * 0.5], if open { Chevron::Down } else { Chevron::Right }, 6.0, DIM);
+        chevron_on(&dl, [x + space::edge(), (y0 + y1) * 0.5], if open { Chevron::Down } else { Chevron::Right }, 6.0, DIM);
         dl.add_text([x + size::ARROW, ty], ink(TEXT), &text);
         finish(ui, &dl, ui.item_rect_min(), ui.item_rect_max(), theme::keyboard_focus(ui), false);
     }

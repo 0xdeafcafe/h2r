@@ -189,6 +189,28 @@ fn a_level_that_is_picked_can_be_converted_by_itself() {
 }
 
 #[test]
+fn a_box_offers_to_convert_the_picked_levels_together() {
+    let mut sources = three();
+    sources[2] = source(Kind::Halo3Xbox, "/discs/halo3.iso", &["010_jungle", "020_base"]);
+    page("games-box", sources, |h, app, ids| {
+        // Let the conversion wait without reading a source or writing a level.
+        app.install_for_test(&ids[1], None);
+        press(h, app, &format!("###games-row-{}", ids[2]), Button::Left);
+        let (first, _) = h.scene.find("###games-level-0").unwrap();
+        let (_, second) = h.scene.find("###games-level-1").unwrap();
+        h.mouse([first[0] - 3.0, first[1] - 3.0], true);
+        frames(h, app, 1);
+        h.mouse(second, true);
+        frames(h, app, 1);
+        h.mouse(second, false);
+        frames(h, app, 3);
+        assert!(has(h, "Convert 2 picked###games-convert-picked"));
+        press(h, app, "###games-convert-picked", Button::Left);
+        assert_eq!(app.games_json()["waiting"], serde_json::json!([ids[2]]));
+    });
+}
+
+#[test]
 fn a_level_is_started_from_another_once_it_has_a_name() {
     page("games-start-page", three(), |h, app, _| {
         key(h, app, K::RightArrow);
@@ -357,6 +379,22 @@ fn a_folder_dropped_on_the_page_is_one_more_game() {
         app.take_file(folder.clone());
         frames(h, app, 2);
         assert_eq!(app.games_adding(), Some(folder.as_path()));
+    });
+}
+
+#[test]
+fn cancelling_a_disc_listing_keeps_the_games_already_listed() {
+    page("games-drop-cancel", three(), |h, app, ids| {
+        let folder = crate::app::games::tests::custom_edition(&app.data_root().join("dropped"), &["timberland"]);
+        app.take_file(folder);
+        frames(h, app, 2);
+        assert!(app.content_scanning());
+        assert!(has(h, "###games-add-cancel"));
+        press(h, app, "###games-add-cancel", Button::Left);
+        assert!(!app.content_scanning());
+        assert!(app.games_adding().is_none());
+        assert!(has(h, "###games-read-again"));
+        assert!(has(h, &format!("###games-row-{}", ids[0])));
     });
 }
 

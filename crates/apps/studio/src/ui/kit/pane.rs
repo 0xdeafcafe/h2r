@@ -108,8 +108,8 @@ impl Title<'_> {
         let tip = Tip::new(self.words, does).key(self.key);
         let on = tight(ui, || touch(ui, &label(self.words, self.id), [(width - tools).max(1.0), size::PANE_TITLE], &tip));
         let ink = if self.focused { t::ON_SELECTED } else { t::LABEL };
-        let text_x = x + space::EDGE;
-        let end = text_x + text(ui, &dl, text_x, y, size::PANE_TITLE, width - tools - space::EDGE, ink, self.words);
+        let text_x = x + space::edge();
+        let end = text_x + text(ui, &dl, text_x, y, size::PANE_TITLE, width - tools - space::edge(), ink, self.words);
         let dots = if self.focused { t::GRIP_FOCUSED } else { t::GRIP };
         let top = y + (size::PANE_TITLE - GRIP_HEIGHT) * 0.5;
         grip(&dl, [end + GRIP_GAP, top], [b[0] - tools - GRIP_GAP, top + GRIP_HEIGHT], dots);
@@ -171,9 +171,9 @@ pub(crate) fn ground(ui: &Ui, size: [f32; 2], document: bool) {
 /// `body` with the pane's inset round it, in the `width` it is given.
 pub(crate) fn inset(ui: &Ui, width: f32, body: impl FnOnce(f32)) {
     let [x, y] = ui.cursor_screen_pos();
-    ui.set_cursor_screen_pos([x + space::EDGE, y + space::EDGE]);
-    ui.group(|| body((width - 2.0 * space::EDGE).max(1.0)));
-    end_at(ui, [x, ui.item_rect_max()[1] + space::EDGE]);
+    ui.set_cursor_screen_pos([x + space::edge(), y + space::edge()]);
+    ui.group(|| body((width - 2.0 * space::edge()).max(1.0)));
+    end_at(ui, [x, ui.item_rect_max()[1] + space::edge()]);
 }
 
 /// How near a usual size a splitter catches, and what an arrow moves it.

@@ -111,6 +111,7 @@ pub struct Cut {
 pub enum Incoming {
     /// Something is being read: its name.
     Reading(String),
+    ReadCancelled,
     /// A disc image or game folder is open ([`super::start::Disc`]).
     Disc { name: String, maps: Vec<DiscMap>, executable: u64, fonts: Vec<(String, u64)> },
     /// A map's document, as the byte ranges the disc worker's load read
@@ -203,6 +204,8 @@ pub enum Request {
     /// made here at [`made::path_of`], whose package is `own`, with its saved
     /// geometry laid over it.
     OpenMap { path: String, lay: Option<Lay>, own: Option<Own> },
+    /// Stop the disc or level read in progress.
+    StopRead,
     /// Read the scenario document of the map opened last.
     OpenScenario,
     /// Read parts of the open map's files (`h2_web::on_demand`).
@@ -426,6 +429,10 @@ impl WebStudio {
         self.editor.backdrop()
     }
 
+    pub(crate) fn preview_light(&mut self) -> &mut crate::app::object_light::PreviewLight {
+        self.editor.preview_light()
+    }
+
     pub(crate) fn set_backdrop(&mut self, backdrop: crate::app::pose_background::Backdrop) {
         self.editor.set_backdrop(backdrop);
     }
@@ -452,7 +459,20 @@ impl WebStudio {
             self.input();
         }
         match event {
-            Incoming::Reading(name) => self.editor.start_mut().reading = Some(name),
+            Incoming::Reading(name) => {
+                let start = self.editor.start_mut();
+                start.reading = Some(name);
+                start.can_cancel_read = true;
+            }
+            Incoming::ReadCancelled => {
+                self.read();
+                self.map_requested = None;
+                self.awaits = None;
+                self.input();
+                self.restart.pending = None;
+                self.restart.opening = false;
+                self.say(Tone::Info, "Reading cancelled");
+            }
             Incoming::Disc { name, maps, executable, fonts } => self.open_disc(Disc { name, maps, executable, fonts }),
             Incoming::Opened { file, ranges, laid } => self.open_ranges(file, ranges, laid),
             Incoming::Unlaid { file, why } => {
@@ -487,6 +507,7 @@ impl WebStudio {
             Incoming::MakingXbox { doing, done, of } => self.editor.xbox_making(doing, done, of),
             Incoming::MadeXbox(got) => self.editor.xbox_made(got),
             Incoming::StructureExported { name, notes } => {
+                self.read();
                 for note in notes {
                     self.say(Tone::Info, &note);
                 }
@@ -548,7 +569,9 @@ impl WebStudio {
 
     /// Nothing is being read any more.
     fn read(&mut self) {
-        self.editor.start_mut().reading = None;
+        let start = self.editor.start_mut();
+        start.reading = None;
+        start.can_cancel_read = false;
     }
 
     pub fn input(&mut self) {
@@ -677,9 +700,13 @@ impl WebStudio {
     /// the map that is open, and ask for its level.
     pub fn open_ranges(&mut self, file: String, sent: Vec<u8>, laid: bool) {
         self.read();
-        let loaded = Ranges::decode(&sent).and_then(|r| match too_big(&file, r.held()) {
-            Some(why) => Err(why),
-            None => SentMap::new(r),
+        let loaded = Ranges::decode(&sent).and_then(|mut r| {
+            if let Some(why) = too_big(&file, r.held() + r.links.len() as u64) {
+                return Err(why);
+            }
+            let links = (!r.links.is_empty()).then(|| h2_web::tag_lists::MapTags::decode(&r.links)).transpose()?;
+            r.links = Vec::new();
+            Ok((SentMap::new(r)?, links))
         });
         // The decoded ranges are the copy that is kept.
         drop(sent);
@@ -687,14 +714,15 @@ impl WebStudio {
         let made = self.awaits.take().filter(|name| made::path_of(name).ends_with(&format!("/{file}")));
         let start = self.editor.start_mut();
         let was = (start.file.replace(file.clone()), std::mem::replace(&mut start.made, made));
-        let loaded = loaded.and_then(|map| {
+        let loaded = loaded.and_then(|(map, links)| {
             let bytes = self.disc_bytes(vec![(file.clone(), map)]);
             let files = self.files.with_disc(&bytes).map_err(|e| e.to_string())?;
             let level = self.editor.open_tags(&files, &scenario::maps_path(&file), self.restart.opening)?;
-            Ok((files, bytes, level))
+            Ok((files, bytes, level, links))
         });
         match loaded {
-            Ok((files, bytes, level)) => {
+            Ok((files, bytes, level, links)) => {
+                self.editor.start_mut().links = links;
                 files.install();
                 self.files = files;
                 self.map = self.map_requested.take();
@@ -926,7 +954,7 @@ impl WebStudio {
         if let Some(file) = self.editor.start_mut().file.take() {
             self.editor.close();
             let start = self.editor.start_mut();
-            (start.bytes, start.made) = (None, None);
+            (start.bytes, start.made, start.links) = (None, None, None);
             self.files = self.files.without_map();
             self.files.install();
             self.say(Tone::Info, format!("Closed {file}"));
@@ -1005,6 +1033,7 @@ impl WebStudio {
                 Ask::Patch { text, changes } => self.requests.push(Request::Patch { text, changes }),
                 Ask::Sum => self.requests.push(Request::Sum),
                 Ask::Cut(level) => self.requests.push(Request::Cut(level)),
+                Ask::StopRead => self.requests.push(Request::StopRead),
                 Ask::StopCut => self.requests.push(Request::StopCut),
                 Ask::Lists { read } => self.requests.push(Request::Lists { read }),
                 Ask::StopLists => self.requests.push(Request::StopLists),
@@ -1102,6 +1131,12 @@ impl WebStudio {
         if MenuRow::new("New picture", "New picture").icon(Icon::Picture).show(ui) {
             self.editor.new_picture();
         }
+        #[cfg(all(feature = "web", any(feature = "native", not(test))))]
+        {
+            use crate::ui::picture_actions::{BROWSER_OFF, NEW, NEW_DOES};
+            MenuRow::new("web-new-picture-references", NEW)
+                .icon(Icon::Star).does(NEW_DOES).off(Some(BROWSER_OFF)).show(ui);
+        }
         if MenuRow::new("New sound", "New sound").icon(Icon::Sound).show(ui) {
             self.editor.new_sound();
         }
@@ -1181,7 +1216,8 @@ impl WebStudio {
         if menu_item(ui, "Save patched copy", None, false, no_map) {
             self.save();
         }
-        let structure_off = no_map.or_else(|| self.editor.structure_export_off());
+        let structure_off = no_map.or_else(|| self.editor.structure_export_off())
+            .or_else(|| self.editor.start().reading.as_ref().map(|_| "A read is in progress"));
         if menu_item(ui, "Export structure as GLB...", None, false, structure_off)
             && let Some(file) = self.file().map(str::to_owned)
         {
@@ -1211,6 +1247,20 @@ impl WebStudio {
         let no_redo = (!self.editor.can_redo()).then_some("Nothing to redo");
         if MenuRow::new(&format!("{} Redo", icon::REDO), "Redo").icon(Icon::Redo).key(Bound::Own("Ctrl+Shift+Z")).off(no_redo).show(ui) {
             self.editor.redo();
+        }
+        #[cfg(not(any(feature = "native", test)))]
+        {
+            use crate::app::shortcuts::Command;
+            menu::rule(ui);
+            for (command, label, tip) in [
+                (Command::Cut, "Cut", "Cut from the focused panel"),
+                (Command::Copy, "Copy", "Copy from the focused panel"),
+                (Command::Paste, "Paste", "Paste into the focused panel"),
+            ] {
+                if MenuRow::new(label, label).key(Bound::Shell(command)).does(tip).show(ui) {
+                    self.editor.edit_clipboard(ui, command);
+                }
+            }
         }
         menu::rule(ui);
         let allowed = self.editor.unverified_geometry();
@@ -1292,7 +1342,7 @@ impl WebStudio {
         if MenuRow::new("What is not in the browser", "What is not in the browser").icon(Icon::Info).show(ui) {
             self.editor.show_missing();
         }
-        ui.text_disabled("Your disc stays on your machine; nothing is uploaded.");
+        menu::group(ui, "Your disc stays on your machine; nothing is uploaded.");
     }
 }
 

@@ -464,11 +464,13 @@ Read only by ignored tests, examples and benches. Most need the disc (`H2_DISC`)
 | `SHADERS_NO_GPU` | Makes the shader GPU tests pass without an adapter (`crates/formats/shaders/tests/common/mod.rs`). Not an `H2_` variable. |
 | `H2_SHADER_CORPUS` | The extracted shader directory for the corpus tests (`crates/formats/shaders/tests/corpus.rs`). |
 | `H2_TITLE_CHECK`, `H2_PREVIEW_CHECK`, `H2_GEOMETRY_CHECK`, `H2_GEOMETRY_BEFORE`, `H2_LOOKS_MAPS`, `H2_CATALOG_CHECK` | Output directories and map list for the Live art disc checks (`crates/apps/cli/src/live_*.rs`). |
+| `H2_ADDONS_DISC` | A map pack's disc image, whose maps the sky comparison draws too (`scripts/sky-compare/main.go`). |
 | `H2_ARCHIVE_DUMP`, `H2_V8_DUMP` | A recorded archive or v8 packed-record file for the Live protocol tests and `web/bench`. |
 | `H2_UPDATE_GOLDEN` | `1` rewrites the committed golden files of the Live protocol tests. |
 | `H2_S3_TEST_ENDPOINT`, `H2_S3_TEST_ACCESS_KEY`, `H2_S3_TEST_SECRET_KEY`, `H2_S3_TEST_BUCKET`, `H2_S3_TEST_REGION` | An S3-compatible bucket for `crates/live/live-server/tests/s3_server.rs`; the test skips without the first four. Region defaults to `auto`. |
 | `H2_LEAK`, `H2_TEST_FLAT_FAULT_CHILD` | Sentinels that the lab and flat-RAM tests set to check that the environment does or does not reach a child. |
 | `H2_TEST_CRASH_DIR` | Set by the crash report test (Windows) for the child process that crashes: the folder its report goes in (`crates/extensions/agent-proto/src/crash.rs`). |
+| `H2_TEST_LAB_RELAY` | Set by the tests of Studio's link to a lab game for the child process that stands in for the relay: the socket it connects to, or `refuse` or `silent` (`crates/apps/studio/src/play/link/lab.rs`). |
 | `H2_TEST_RUNNING_COPY` | Set by the test of Studio's running copy (Windows) for the child process that stays while its program is replaced (`crates/apps/studio/src/play/running_copy.rs`). |
 | `H2_TEST_SHARED_SURFACE` | Set by the shared surface test for the child process that opens its texture (`crates/platform/gfx/src/surface_tests.rs`). |
 | `H2_TEST_UPDATE_CHILD` | Set by the test of `h2 update` (Windows) for the child process that runs while its program is replaced (`crates/apps/cli/src/update_cmd.rs`). |

@@ -1,6 +1,6 @@
 //! Panes and floating parts on the design-system sheet.
 
-use dear_imgui_rs::{StyleVar, Ui};
+use dear_imgui_rs::Ui;
 
 use super::super::{
     bar::{self, End},
@@ -53,7 +53,11 @@ pub(super) fn panes(ui: &Ui, fonts: &Fonts, at: [f32; 2]) {
             ("Tabs.", "Panes that share the place. They drag out."),
         ],
     );
-    tooltips(ui, [prose_x + prose_width + GAP, at[1]]);
+    let examples_x = prose_x + prose_width + GAP;
+    tooltips(ui, [examples_x, at[1]]);
+    ui.set_cursor_screen_pos([examples_x, at[1] + 240.0]);
+    ui.text("Preview settings");
+    super::preview_settings(ui, &mut 0, &mut 100.0);
     end_at(ui, [at[0], at[1] + frame_height]);
 }
 
@@ -96,8 +100,7 @@ fn properties(ui: &Ui, [x, y]: [f32; 2]) {
     ui.set_cursor_screen_pos([x, body_y]);
     pane::ground(ui, [PANE_WIDTH, tabs_y - body_y], false);
     ui.set_cursor_screen_pos([x + 1.0, body_y + 1.0]);
-    let _padding = ui.push_style_var(StyleVar::WindowPadding([0.0; 2]));
-    still(ui, "sheet-properties-body", [PANE_WIDTH - 2.0, tabs_y - body_y - 2.0], || {
+    flush(ui, "sheet-properties-body", [PANE_WIDTH - 2.0, tabs_y - body_y - 2.0], || {
         property_fields(ui);
     });
 
@@ -125,8 +128,8 @@ fn property_fields(ui: &Ui) {
             let b = [a[0] + 28.0, a[1] + 12.0];
             fill(&dl, a, b, [1.0, 90.0 / 255.0, 77.0 / 255.0, 1.0]);
             line(&dl, a, b, t::SHADE);
-            text(ui, &dl, b[0] + 4.0, y, size::FIELD, w - 37.0, t::TEXT, "Red");
-            ui.dummy([w, size::FIELD]);
+            text(ui, &dl, b[0] + 4.0, y, size::field(), w - 37.0, t::TEXT, "Red");
+            ui.dummy([w, size::field()]);
         });
     });
     let strength = property("sheet-strength", "Strength", "Sets how brightly the light shines", Change::Everywhere);
@@ -184,7 +187,7 @@ fn tooltips(ui: &Ui, [x, y]: [f32; 2]) {
         };
         if !matches!(tip.key, Bound::None) {
             let key_y = top + INSET - (theme::control_h() - LINE) * 0.5;
-            ui.set_cursor_screen_pos([x + INSET + title_width + space::WORD, key_y]);
+            ui.set_cursor_screen_pos([x + INSET + title_width + space::word(), key_y]);
             crate::ui::kit::feedback::badge::key_hint(ui, &tip.key.chord(), "");
         }
         text(ui, &dl, x + INSET, top + 29.0, LINE, WIDTH - 2.0 * INSET, ink, tip.does);
@@ -195,7 +198,7 @@ fn tooltips(ui: &Ui, [x, y]: [f32; 2]) {
     let model = Tip::new("warthog", "Model, 6,212 triangles");
     ui.set_cursor_screen_pos([x + INSET, top + INSET]);
     Shot { id: "sheet-warthog", tip: model, note: "", icon: Icon::Vehicle, picture: None, off: None }.alone(ui, [104.0, 66.0]);
-    let facts_x = x + INSET + 104.0 + space::WORD;
+    let facts_x = x + INSET + 104.0 + space::word();
     let facts_width = WIDTH - (facts_x - x) - INSET;
     {
         let _bold = theme::push_bold(ui);
@@ -239,13 +242,21 @@ fn prose(ui: &Ui, [x, mut y]: [f32; 2], width: f32, paragraphs: &[(&str, &str)])
                 y += LINE;
             }
         }
-        y += space::EDGE;
+        y += space::edge();
     }
 }
 
 fn gap(ui: &Ui, height: f32) {
     let [x, y] = ui.cursor_screen_pos();
     end_at(ui, [x, y + height]);
+}
+
+fn flush(ui: &Ui, id: &str, size: [f32; 2], body: impl FnOnce()) {
+    let padding = theme::Around::default().pair(dear_imgui_rs::sys::ImGuiStyleVar_WindowPadding, [0.0; 2]);
+    still(ui, id, size, || {
+        drop(padding);
+        body();
+    });
 }
 
 fn surface(at: [f32; 2], size: [f32; 2], ground: [f32; 4], edge: [f32; 4]) {
@@ -259,17 +270,21 @@ const MENU_WIDTH: f32 = 264.0;
 const PICKER_WIDTH: f32 = 296.0;
 const DIALOG_WIDTH: f32 = 360.0;
 const MENU_HEIGHT: f32 = 2.0 * 3.0 + 6.0 * size::MENU_ROW + 2.0 * 7.0;
-const PICKER_HEIGHT: f32 = 2.0 + size::SEARCH + 2.0 * 4.0 + 10.0 * size::ROW;
+#[inline(always)]
+fn picker_height() -> f32 {
+    2.0 + size::SEARCH + 2.0 * 4.0 + 10.0 * size::row()
+}
 const DIALOG_INSET: f32 = 16.0;
 const DIALOG_LIST_GAP: f32 = 12.0;
-const DIALOG_HEIGHT: f32 = 2.0 + size::TITLE + 2.0 * DIALOG_INSET + LINE + 2.0 * (DIALOG_LIST_GAP + size::ROW) + size::DIALOG_BUTTON[1];
+#[inline(always)]
+fn dialog_height() -> f32 {
+    2.0 + size::TITLE + 2.0 * DIALOG_INSET + LINE + 2.0 * (DIALOG_LIST_GAP + size::row()) + size::dialog_button_height()
+}
 
 pub(super) fn popups(ui: &Ui, fonts: &Fonts, at: [f32; 2]) {
     let _regular = ui.push_font(fonts.regular);
     let _still = passed_by(ui);
     let _pose = theme::pose(Some(Pose::Rest));
-    let _padding = ui.push_style_var(StyleVar::WindowPadding([0.0; 2]));
-
     sample_menu(ui, at);
     let picker_x = at[0] + MENU_WIDTH + GAP;
     sample_picker(ui, [picker_x, at[1]]);
@@ -290,13 +305,13 @@ pub(super) fn popups(ui: &Ui, fonts: &Fonts, at: [f32; 2]) {
             ),
         ],
     );
-    end_at(ui, [at[0], at[1] + PICKER_HEIGHT]);
+    end_at(ui, [at[0], at[1] + picker_height()]);
 }
 
 fn sample_menu(ui: &Ui, [x, y]: [f32; 2]) {
     popup_surface([x, y], [MENU_WIDTH, MENU_HEIGHT], t::LINE);
     ui.set_cursor_screen_pos([x + 1.0, y + 3.0]);
-    still(ui, "sheet-menu", [MENU_WIDTH - 2.0, MENU_HEIGHT - 6.0], || {
+    flush(ui, "sheet-menu", [MENU_WIDTH - 2.0, MENU_HEIGHT - 6.0], || {
         MenuRow::new("sheet-open", "Open warthog.vehicle").icon(Icon::Open).note("Return").show(ui);
         {
             let _hover = theme::pose(Some(Pose::Hovered));
@@ -312,7 +327,7 @@ fn sample_menu(ui: &Ui, [x, y]: [f32; 2]) {
 }
 
 fn sample_picker(ui: &Ui, [x, y]: [f32; 2]) {
-    popup_surface([x, y], [PICKER_WIDTH, PICKER_HEIGHT], t::LINE);
+    popup_surface([x, y], [PICKER_WIDTH, picker_height()], t::LINE);
     let width = PICKER_WIDTH - 2.0;
     let hint = "Search 41 kinds";
     ui.set_cursor_screen_pos([x + 1.0, y + 1.0]);
@@ -320,10 +335,10 @@ fn sample_picker(ui: &Ui, [x, y]: [f32; 2]) {
         let _focused = theme::pose(Some(Pose::Focused));
         field::search(ui, "sheet-kinds-search", Tip::new(hint, "Narrows the kinds below"), "", &mut String::new(), width);
     }
-    text(ui, &theme::paint(), x + 1.0 + space::EDGE, y + 1.0, size::SEARCH, width - size::SEARCH, t::TEXT, hint);
+    text(ui, &theme::paint(), x + 1.0 + space::edge(), y + 1.0, size::SEARCH, width - size::SEARCH, t::TEXT, hint);
     let top = 1.0 + size::SEARCH + 4.0;
     ui.set_cursor_screen_pos([x + 1.0, y + top]);
-    still(ui, "sheet-picker-groups", [width, 10.0 * size::ROW], || {
+    flush(ui, "sheet-picker-groups", [width, 10.0 * size::row()], || {
         for (group, entries) in [
             ("Used last", &[(Icon::Vehicle, "Vehicle"), (Icon::Weapon, "Weapon")][..]),
             ("Things in the level", &[(Icon::Scenery, "Scenery"), (Icon::Crate, "Crate"), (Icon::Players, "Character")][..]),
@@ -339,7 +354,7 @@ fn sample_picker(ui: &Ui, [x, y]: [f32; 2]) {
 
 fn sample_dialog(ui: &Ui, [x, y]: [f32; 2]) {
     let edge = theme::rgb(0x55, 0x55, 0x5a);
-    popup_surface([x, y], [DIALOG_WIDTH, DIALOG_HEIGHT], edge);
+    popup_surface([x, y], [DIALOG_WIDTH, dialog_height()], edge);
 
     let left = x + 1.0 + DIALOG_INSET;
     let right = x + DIALOG_WIDTH - 1.0 - DIALOG_INSET;
@@ -347,29 +362,29 @@ fn sample_dialog(ui: &Ui, [x, y]: [f32; 2]) {
     let dl = theme::paint();
     wash(&dl, [x + 1.0, title_y], [x + DIALOG_WIDTH - 1.0, title_y + size::TITLE], t::WINDOW);
     text(ui, &dl, left, title_y, size::TITLE, right - left, t::LABEL, "Close lake_temple");
-    ui.set_cursor_screen_pos([x + DIALOG_WIDTH - 23.0, title_y + (size::TITLE - size::FIELD) * 0.5]);
-    Tool::new("sheet-close", Icon::Close, "Close", "Dismisses the dialog").side(size::FIELD).show(ui);
+    ui.set_cursor_screen_pos([x + DIALOG_WIDTH - 23.0, title_y + (size::TITLE - size::field()) * 0.5]);
+    Tool::new("sheet-close", Icon::Close, "Close", "Dismisses the dialog").side(size::field()).show(ui);
 
     let body_y = title_y + size::TITLE + DIALOG_INSET;
     text(ui, &dl, left, body_y, LINE, right - left, t::TEXT, "3 changes are not in a package.");
     let rows_y = body_y + LINE + DIALOG_LIST_GAP;
     ui.set_cursor_screen_pos([left, rows_y]);
-    still(ui, "sheet-unsaved-rows", [right - left, 2.0 * size::ROW], || {
+    flush(ui, "sheet-unsaved-rows", [right - left, 2.0 * size::row()], || {
         Row::new("sheet-unsaved-level", "lake_temple").icon(Icon::Level).note("2").show(ui);
         Row::new("sheet-unsaved-tag", "warthog.vehicle").icon(Icon::Vehicle).note("1").show(ui);
     });
 
-    let buttons_y = rows_y + 2.0 * size::ROW + DIALOG_LIST_GAP;
+    let buttons_y = rows_y + 2.0 * size::row() + DIALOG_LIST_GAP;
     let save = Button::new("sheet-save", "Save", "Saves the changes").tone(Tone::Primary).key(Bound::Own("Return")).dialog(ui);
     let discard = Button::new("sheet-discard", "Don’t save", "Closes and discards the changes").dialog(ui);
     let cancel = Button::new("sheet-cancel", "Cancel", "Keeps the level open").key(Bound::Own("Esc")).dialog(ui);
     let widths = [save, discard, cancel].map(|button| button.natural(ui));
-    let mut button_x = right - widths.iter().sum::<f32>() - 2.0 * space::EDGE;
+    let mut button_x = right - widths.iter().sum::<f32>() - 2.0 * space::edge();
     tight(ui, || {
         for (button, width) in [save, discard, cancel].into_iter().zip(widths) {
             ui.set_cursor_screen_pos([button_x, buttons_y]);
             button.show(ui);
-            button_x += width + space::EDGE;
+            button_x += width + space::edge();
         }
     });
 }

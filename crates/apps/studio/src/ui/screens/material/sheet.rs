@@ -390,9 +390,9 @@ impl Sheet {
                     }
                 }
             }
-            Hit::Menu { on, at } => {
+            Hit::Menu { on, at, anchor } => {
                 self.menu = Some((on, at));
-                menu::open_here(ui, MENU);
+                menu::open_at(ui, MENU, anchor);
             }
             Hit::Delete => self.delete(id, cx.actions),
             Hit::Duplicate => self.duplicate(cx.app, id, cx.actions),
@@ -505,7 +505,7 @@ impl Sheet {
 
     fn menus(&mut self, cx: &mut Cx<'_, '_>, id: u64, clip: &mut Option<Clip>) {
         let ui = cx.ui;
-        if let Some(_menu) = menu::here(ui, MENU)
+        if let Some(_menu) = menu::popup(ui, MENU)
             && let Some((on, at)) = self.menu
         {
             match on {
@@ -565,7 +565,7 @@ impl Sheet {
         if MenuRow::new("node-copy", "Copy").icon(Icon::Copy).key(Bound::Own("Cmd+C")).off(surface).show(ui) {
             *clip = self.copy(cx.app, id).or(clip.take());
         }
-        if MenuRow::new("node-name", "Rename").icon(Icon::Label).show(ui) {
+        if MenuRow::new("node-name", "Rename").icon(Icon::Label).does("Changes the name shown on the node").key(Bound::Own("F2")).show(ui) {
             self.view.name(node.0, n.title());
         }
         menu::rule(ui);

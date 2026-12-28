@@ -197,12 +197,11 @@ impl Steering {
 
 /// The dialog's inside. Whether it is done with.
 fn body(cx: &mut Cx<'_, '_>, shots: &mut Shots, open: &mut Open) -> bool {
-    /// What stands under the picture: the foot.
-    const UNDER: f32 = space::WORD + size::DIALOG_BUTTON[1];
+    let under = space::word() + size::dialog_button_height();
     let ui = cx.ui;
     let at = ui.cursor_screen_pos();
     let [w, tall] = ui.content_region_avail();
-    let room = [w, (tall - UNDER).max(size::ROW)];
+    let room = [w, (tall - under).max(size::row())];
     let posed = shots.posed(cx.app, open.place.of);
     let (has, pad) = controller(ui);
     let took = match &posed {
@@ -213,7 +212,7 @@ fn body(cx: &mut Cx<'_, '_>, shots: &mut Shots, open: &mut Open) -> bool {
         }
         Err(why) => feedback::empty(ui, "tag-steer-none", Icon::Warning, "There is no picture of it", why, None, room),
     };
-    end_at(ui, [at[0], at[1] + room[1] + space::WORD]);
+    end_at(ui, [at[0], at[1] + room[1] + space::word()]);
 
     let off = open.place.off.as_deref().or(posed.is_err().then_some("There is no picture to place it in"));
     let [x, y, z] = open.was.at;
@@ -222,7 +221,7 @@ fn body(cx: &mut Cx<'_, '_>, shots: &mut Shots, open: &mut Open) -> bool {
         .off((open.held == open.was).then_some("It has not been moved"))
         .dialog(ui);
     let from = ui.cursor_screen_pos();
-    let buttons = back.natural(ui) + 2.0 * size::DIALOG_BUTTON[0] + 3.0 * space::EDGE;
+    let buttons = back.natural(ui) + 2.0 * size::DIALOG_BUTTON[0] + 3.0 * space::edge();
     hint(ui, has, open, (w - buttons).max(0.0));
     ui.set_cursor_screen_pos(from);
     let foot = menu::dialog_foot_after(ui, "tag-steer", "Keep", false, off, Some(&back));
@@ -264,7 +263,7 @@ fn hint(ui: &Ui, has: Has, open: &Open, room: f32) {
         (Has::Nobody, false) => "Drag a ring to turn it, or drag the middle to move it",
     };
     let [x, y] = ui.cursor_screen_pos();
-    text(ui, &theme::paint(), x, y, size::DIALOG_BUTTON[1], room, t::DIM, words);
+    text(ui, &theme::paint(), x, y, size::dialog_button_height(), room, t::DIM, words);
 }
 
 /// The box round the model and where the place is.

@@ -26,6 +26,7 @@ pub(crate) enum TabHit {
     Fill,
     /// A right click, or the menu key: its menu is asked for.
     Menu,
+    Rename,
 }
 
 /// An open document's tab.
@@ -68,7 +69,7 @@ impl DocTab<'_> {
     }
 
     fn name_at(&self) -> f32 {
-        space::TAB + if self.icon.is_some() { CHROME_ICON + TAB_GAP } else { 0.0 }
+        space::tab() + if self.icon.is_some() { CHROME_ICON + TAB_GAP } else { 0.0 }
     }
 
     fn after_name(&self, tools: f32) -> f32 {
@@ -79,7 +80,7 @@ impl DocTab<'_> {
         } else if tools > 0.0 {
             TAB_ACTIVE_RIGHT + tools
         } else {
-            space::TAB
+            space::tab()
         }
     }
 
@@ -107,6 +108,7 @@ impl DocTab<'_> {
         let tip = Tip::new(self.words, self.tip).key(super::tips::Bound::Own("Ctrl+Tab"));
         tab_focus(ui, TAB, index);
         let on = tight(ui, || touch(ui, &label(self.words, self.id), [hit_width, size::TAB], &tip));
+        super::focus::row(ui);
         let at = x + self.name_at();
         let (name, room) = (self.shown(), (width - self.after_name(tools) - self.name_at()).max(0.0));
         cut_to(&name, &theme::fit(ui, &name, room));
@@ -120,8 +122,8 @@ impl DocTab<'_> {
             fill(&dl, a, b, t::ACCENT_HOVER);
         }
         let lit = accent || (hot && !self.on);
-        if let Some(icon) = self.icon.filter(|_| width >= space::TAB + CHROME_ICON) {
-            icon::draw_at(ui, icon, [x + space::TAB, mid(y, size::TAB, CHROME_ICON)], CHROME_ICON, 1.0);
+        if let Some(icon) = self.icon.filter(|_| width >= space::tab() + CHROME_ICON) {
+            icon::draw_at(ui, icon, [x + space::tab(), mid(y, size::TAB, CHROME_ICON)], CHROME_ICON, 1.0);
         }
         if room > 0.0 {
             let _clip = dl.clip([at, y], [at + room, b[1]]);
@@ -137,6 +139,8 @@ impl DocTab<'_> {
         }
         if on.asks_menu(ui) {
             hit = Some(TabHit::Menu);
+        } else if super::rename::requested(ui, &on) {
+            hit = Some(TabHit::Rename);
         }
         // A thing held over it opens it, so the drop can go inside.
         if !self.on && !drag::carries(TAB) && drag::sprung(ui, &on) {
@@ -184,7 +188,7 @@ pub(crate) fn word_tabs(ui: &Ui, id: &str, words: &[&str], on: usize) -> Option<
     let mut hit = None;
     for (n, word) in words.iter().enumerate() {
         if n > 0 {
-            ui.same_line_with_spacing(0.0, 2.0 * space::WORD);
+            ui.same_line_with_spacing(0.0, 2.0 * space::word());
         }
         let shown = word.to_uppercase();
         let w = ui.calc_text_size(&shown)[0].ceil();
@@ -273,9 +277,9 @@ fn switch_with<'a>(
             super::audit::record(super::audit::Kind::Tab, &item);
         }
         let dl = theme::paint();
-        let top = mid(at.min[1], size::TOOL, size::FIELD);
+        let top = mid(at.min[1], size::TOOL, size::field());
         let a = [at.min[0], top];
-        let b = [at.max[0], top + size::FIELD];
+        let b = [at.max[0], top + size::field()];
         let selected = n == on;
         let face = if selected { t::PANE } else if disabled { t::FIELD } else { at.ease(t::FIELD, t::FIELD_HOVER, t::ACCENT_PRESS) };
         fill(&dl, a, b, face);
@@ -292,7 +296,7 @@ fn switch_with<'a>(
             }
         }
         let ink = if disabled { t::DISABLED } else if selected { t::ON_SELECTED } else { t::LABEL };
-        text(ui, &dl, a[0] + space::WORD, top, size::FIELD, w - 2.0 * space::WORD, ink, word);
+        text(ui, &dl, a[0] + space::word(), top, size::field(), w - 2.0 * space::word(), ink, word);
         finish(ui, &dl, a, b, at.focused, false);
         if !disabled {
             let step = tab_step(ui, id, at.focused, n, count, |to| choice(to).2.is_none());
@@ -303,7 +307,7 @@ fn switch_with<'a>(
 }
 
 fn segment_width(ui: &Ui, word: &str) -> f32 {
-    (ui.calc_text_size(word)[0] + 2.0 * space::WORD).ceil() + 1.0
+    (ui.calc_text_size(word)[0] + 2.0 * space::word()).ceil() + 1.0
 }
 
 pub(crate) fn switch_width(ui: &Ui, words: &[(&str, &str)]) -> f32 {
@@ -356,7 +360,7 @@ pub(crate) fn foot_tabs(ui: &Ui, id: &str, words: &[&str], on: usize, width: f32
     for (n, word) in words.iter().enumerate() {
         let room = (x + width - left).max(0.0);
         let shown = n == on;
-        let inset = space::TAB + if shown { 1.0 } else { 0.0 };
+        let inset = space::tab() + if shown { 1.0 } else { 0.0 };
         let w = (ui.calc_text_size(word)[0] + 2.0 * inset).ceil().min(room);
         if w < 2.0 * inset {
             break;
@@ -394,13 +398,13 @@ pub(crate) fn edge_tabs(ui: &Ui, id: &str, words: &[(&str, &str)], on: Option<us
             ui.same_line_with_spacing(0.0, 12.0);
         }
         let w = ui.calc_text_size(word)[0].ceil();
-        let h = size::BUTTON + BAR;
+        let h = size::button() + BAR;
         tab_focus(ui, id, n);
         let at = tight(ui, || touch(ui, &label(word, &format!("{id}-{key}")), [w, h], &Tip::new(word, "Slides the pane out, and puts it away again")));
         let dl = theme::paint();
         let up = on == Some(n);
         let ink = if up { t::LINK } else { at.ease(t::LABEL, t::ACCENT_HOVER, t::LINK) };
-        text(ui, &dl, at.min[0], at.min[1], size::BUTTON, w + 1.0, ink, word);
+        text(ui, &dl, at.min[0], at.min[1], size::button(), w + 1.0, ink, word);
         let bar = if up { t::ACCENT } else { at.ease(t::LINE, t::ACCENT_HOVER, t::ACCENT) };
         fill(&dl, [at.min[0], at.max[1] - BAR], at.max, bar);
         at.ring(ui, &dl, false);

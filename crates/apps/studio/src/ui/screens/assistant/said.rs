@@ -334,10 +334,8 @@ impl Page<'_, '_> {
                 let on = talk::yours(ui, &key, if said.is_empty() { "A picture" } else { &said }, width);
                 self.pictures(&key, &message.pictures, width);
                 let after = ui.cursor_screen_pos();
-                if on.clicked || on.asks_menu(ui) {
-                    menu::open_here(ui, &key);
-                }
-                if let Some(_menu) = menu::here(ui, &key) {
+                let anchor = crate::ui::kit::popup_anchor::Rect { min: on.min, max: on.max };
+                if let Some(_menu) = menu::context_at(ui, &key, anchor, on.clicked || on.asks_menu(ui)) {
                     let off = self.app.assistant.working(self.app.assistant.shown.as_deref().unwrap_or_default()).then_some("It is still working: stop it first");
                     let does = "Goes back to before this message, to change it and send it again. What was changed since stays";
                     if MenuRow::new("assistant-edit", "Edit and send again").does(does).off(off).show(ui) {

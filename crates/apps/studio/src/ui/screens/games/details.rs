@@ -72,7 +72,7 @@ fn stopped(why: &str) -> String {
 
 const MAKE: &str = "It is done once, and you can keep working meanwhile. Halo 2's own files are made first, if they were not yet.";
 const COPY: &str = "Picks the folder or the disc of Halo for Windows, finds the file there, checks that it is the right one and copies it in beside the level. The levels that need it are tried again after that";
-const RUNNING: &str = "It can't stop part way, but you can keep working. If you close ick, what is done is kept, and converting it again goes on from there.";
+const RUNNING: &str = "Cancel stops after the current level or file. Finished levels are kept.";
 
 impl Games {
     /// What the row says over its details; nothing when all is well.
@@ -100,12 +100,17 @@ impl Games {
                 if let Some(left) = app.games_time_left() {
                     about = format!("{left}. {about}").trim_end().to_owned();
                 }
-                let mut told = Told::new(Meant::Info, "Converting", about);
+                let stopping = app.content_progress().is_some_and(|p| p.source == row.id && p.cancelled);
+                let title = if stopping { "Stopping conversion" } else { "Converting" };
+                let mut told = Told::new(Meant::Info, title, about)
+                    .act(Button::new("games-convert-cancel", "Cancel", crate::app::activity::CANCEL_CONVERT)
+                        .off(stopping.then_some("The conversion is stopping")), Ask::CancelConversion(id()));
                 told.amount = share.map_or_else(String::new, |s| format!("{s}%"));
                 (told.bar, told.note) = (Some(share.map(|s| f32::from(s) / 100.0)), RUNNING.to_owned());
                 told
             }
-            State::Next(after) => Told::new(Meant::Info, format!("Next, when {after} is done"), "One game is converted at a time. You can keep working."),
+            State::Next(after) => Told::new(Meant::Info, format!("Next, when {after} is done"), "One game is converted at a time. You can keep working.")
+                .act(Button::new("games-queue-cancel", "Cancel", "Takes this game out of the conversion queue"), Ask::CancelConversion(id())),
             State::New if count == 0 => return None,
             State::New => {
                 let about = format!("{} become ones ick opens and the game plays. {MAKE}", plural(count, "level", "levels"));

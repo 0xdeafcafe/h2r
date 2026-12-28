@@ -219,7 +219,7 @@ impl History {
         let looking = cx.app.past.page.then.is_some();
         // While the past is looked at the banner has what can be done.
         let verbs = if looking || cx.app.past.page.choosing { Vec::new() } else { verbs(entry) };
-        let [_, tall] = size::DIALOG_BUTTON;
+        let tall = size::dialog_button_height();
         let widths: Vec<f32> = verbs.iter().map(|v| v.control().dialog(ui).natural(ui).max(size::DIALOG_BUTTON[0])).collect();
         let all: f32 = widths.iter().sum::<f32>() + space::WORD * widths.len().saturating_sub(1) as f32;
         let mut at = x + wide - all;

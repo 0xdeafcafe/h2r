@@ -11,8 +11,8 @@ use crate::ui::kit::touch::scroll;
 pub(super) fn draw(ui: &Ui, entry: &mut String, whole: &mut i64) {
     super::heading(ui, "Aligned fields and wrapping values");
     for (id, w, h) in [
-        ("##kit-aligned-wide", size::FORM_W, size::FORM_ROW * 5.0),
-        ("##kit-aligned-narrow", size::FORM_INLINE_MIN + space::EDGE * 2.0, size::FORM_ROW * 9.0),
+        ("##kit-aligned-wide", size::FORM_W, size::form_row() * 5.0),
+        ("##kit-aligned-narrow", size::FORM_INLINE_MIN + space::edge() * 2.0, size::form_row() * 9.0),
     ] {
         scroll(ui, id, [w, h], || {
             let column = layout::section_column(ui, &[("Name", ""), ("Seats", "count"), ("Model", "")]);

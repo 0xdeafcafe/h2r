@@ -176,9 +176,19 @@ pub(crate) const GLASS: [f32; 4] = [40.0 / 255.0, 40.0 / 255.0, 44.0 / 255.0, 19
 pub(crate) const GLASS_TOP: [f32; 4] = [60.0 / 255.0, 60.0 / 255.0, 66.0 / 255.0, 200.0 / 255.0];
 pub(crate) const GLASS_EDGE: [f32; 4] = crate::theme::white(38.0 / 255.0);
 
-/// Sizes, in points.
+// Draw-time accessors compile down to the built const outside native debug.
+macro_rules! draw_number {
+    ($module:literal, $name:ident, $built:ident) => {
+        #[inline(always)]
+        pub(crate) fn $name() -> f32 {
+            crate::theme::look_number(concat!($module, ".", stringify!($built)), $built)
+        }
+    };
+}
+
 pub(crate) mod rich_menu;
 
+/// Sizes, in points.
 pub(crate) mod size {
     pub(crate) const FACT_LABEL: [f32; 2] = [84.0, 124.0];
     pub(crate) const LEVEL_CARD: f32 = 168.0;
@@ -263,6 +273,38 @@ pub(crate) mod size {
     pub(crate) const RULER: f32 = 20.0;
     pub(crate) const TRACK: f32 = 20.0;
     pub(crate) const WAVE_TRACK: f32 = 40.0;
+
+    draw_number!("size", button, BUTTON);
+    draw_number!("size", field, FIELD);
+    draw_number!("size", form_label_w, FORM_LABEL_W);
+    draw_number!("size", row, ROW);
+    draw_number!("size", toolbar, TOOLBAR);
+
+    /// The taller target for a dialog action follows the base button height.
+    #[inline(always)]
+    pub(crate) fn dialog_button_height() -> f32 {
+        button() + (DIALOG_BUTTON[1] - BUTTON)
+    }
+
+    /// The form has at least enough height for its field.
+    #[inline(always)]
+    pub(crate) fn form_row() -> f32 {
+        #[cfg(all(feature = "native", debug_assertions))]
+        let height = crate::theme::look_number("size.FORM_ROW", FORM_ROW).max(field());
+        #[cfg(not(all(feature = "native", debug_assertions)))]
+        let height = FORM_ROW;
+        height
+    }
+
+    /// The same room above and below a field in a form row.
+    #[inline(always)]
+    pub(crate) fn form_field() -> f32 {
+        #[cfg(all(feature = "native", debug_assertions))]
+        let inset = (form_row() - field()) * 0.5;
+        #[cfg(not(all(feature = "native", debug_assertions)))]
+        let inset = FORM_FIELD;
+        inset
+    }
 }
 
 /// The space between things, in points.
@@ -284,8 +326,47 @@ pub(crate) mod space {
     pub(crate) const TAB: f32 = 8.0;
     /// Inside a pane and a card.
     pub(crate) const EDGE: f32 = 8.0;
-    /// A dialog keeps its shadow within the viewport, and its body's
-    /// content inside this inset.
-    pub(crate) const DIALOG_MARGIN: f32 = crate::theme::GROUP_GAP;
-    pub(crate) const DIALOG_INSET: [f32; 2] = crate::theme::WINDOW_PADDING;
+
+    /// Room for the shadows along the viewport edge.
+    #[inline(always)]
+    pub(crate) fn dialog_margin() -> f32 {
+        crate::theme::look_number("theme.GROUP_GAP", crate::theme::GROUP_GAP)
+    }
+
+    /// The inset of a dialog body.
+    #[inline(always)]
+    pub(crate) fn dialog_inset() -> [f32; 2] {
+        crate::theme::space().window_padding
+    }
+
+    draw_number!("space", word, WORD);
+    draw_number!("space", edge, EDGE);
+    draw_number!("space", icon, ICON);
+    draw_number!("space", tab, TAB);
+}
+
+#[cfg(all(test, not(all(feature = "native", debug_assertions))))]
+mod built_tests {
+    use super::{size, space};
+
+    // These are usable in const expressions in builds without live values.
+    const BUTTON_AND_INSET: f32 = size::BUTTON + space::WORD;
+    const ROWS: [u8; size::ROW as usize] = [0; size::ROW as usize];
+    const ACCENT: [f32; 4] = super::ACCENT;
+    const DENSITY: crate::theme::Space = crate::theme::Density::Comfortable.space();
+
+    #[test]
+    fn draw_values_match_the_compiled_tokens() {
+        assert_eq!(size::button() + space::word(), BUTTON_AND_INSET);
+        assert_eq!(size::field(), size::FIELD);
+        assert_eq!(size::form_row(), size::FORM_ROW);
+        assert_eq!(size::form_field(), size::FORM_FIELD);
+        assert_eq!(size::form_label_w(), size::FORM_LABEL_W);
+        assert_eq!(size::toolbar(), size::TOOLBAR);
+        assert_eq!(size::row(), size::ROW);
+        assert_eq!([space::edge(), space::icon(), space::tab()], [space::EDGE, space::ICON, space::TAB]);
+        assert_eq!(ROWS.len(), size::ROW as usize);
+        assert_eq!(crate::theme::look_colour(ACCENT), ACCENT);
+        assert_eq!(crate::theme::space(), DENSITY);
+    }
 }

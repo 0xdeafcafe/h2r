@@ -894,9 +894,10 @@ pub const TABLE: &[Shortcut] = &[
     panel(key("/"), X::History, "Find in History"),
     panel(key("O"), X::History, "Open what the entry changed"),
     // The Make page (`ui::screens::maker`).
-    panel(key("1"), X::Maker, "Pictures like another"),
+    panel(key("1"), X::Maker, "Pictures"),
     panel(key("2"), X::Maker, "A picture or a sound from code"),
     over(panel(cmd("Enter"), X::Maker, "Make them, or run the script")),
+    panel(cmd("V"), X::Maker, "Paste a reference picture"),
     panel(key("Left"), X::Maker, "The picture before"),
     panel(key("Right"), X::Maker, "The picture after"),
     panel(key("K"), X::Maker, "Keep what was made"),
@@ -1222,6 +1223,17 @@ pub fn resolve(leaf: Context, chord: Chord) -> Option<Command> {
         Nearest::Row(Shortcut { run: Run::Shell(command), .. }) => Some(*command),
         Nearest::Row(_) | Nearest::Mesh => None,
     }
+}
+
+/// A flag list may start a search on an unbound letter.
+pub(crate) fn tag_letter_bound(letter: char, shift: bool) -> bool {
+    TABLE.iter().any(|row| {
+        Context::TagData.within(row.context)
+            && !row.chord.cmd && !row.chord.ctrl && !row.chord.alt
+            && row.chord.shift == shift
+            && row.chord.key.len() == 1
+            && row.chord.key.starts_with(letter.to_ascii_uppercase())
+    })
 }
 
 /// What answers a chord.

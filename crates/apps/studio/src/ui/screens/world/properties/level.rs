@@ -6,7 +6,6 @@ use std::collections::BTreeSet;
 
 use dear_imgui_rs::Ui;
 
-#[cfg(feature = "native")]
 use super::super::level_picture;
 use super::super::{land, parts};
 use super::{Cx, fact, shown};
@@ -23,6 +22,7 @@ use crate::ui::kit::field::{Change, Limit, TagField, TagHit};
 use crate::ui::kit::field::{Combo, TextField};
 use crate::ui::kit::form::Property;
 use crate::ui::kit::icon::Icon;
+use crate::ui::kit::rename::Draft;
 use crate::ui::kit::tips::Tip;
 use crate::ui::kit::tokens::{size, space};
 use crate::ui::kit::touch::end_at;
@@ -45,11 +45,16 @@ struct Read {
 pub(super) struct LevelSide {
     shut: BTreeSet<&'static str>,
     read: Option<Read>,
+    name: Option<Draft<u64>>,
 }
 
 impl Default for LevelSide {
     fn default() -> Self {
-        Self { shut: BTreeSet::from(["level-more", "level-file"]), read: None }
+        Self {
+            shut: BTreeSet::from(["level-more", "level-file"]),
+            read: None,
+            name: None,
+        }
     }
 }
 
@@ -68,7 +73,7 @@ impl LevelSide {
             self.read = Some(Read { kind: cx.app.level_kind(facts.as_ref()), of, facts });
         }
         self.told(cx);
-        let Self { shut, read } = self;
+        let Self { shut, read, .. } = self;
         let facts = read.as_ref().and_then(|r| r.facts.as_ref());
         if let Some(facts) = facts.filter(|f| f.multiplayer() || !f.game_types.is_empty())
             && band(ui, shut, "level-plays", "Plays as", "")
@@ -95,26 +100,25 @@ impl LevelSide {
     /// Its name and what it is, then what players are told of it.
     #[cfg(feature = "native")]
     fn told(&mut self, cx: &mut Cx<'_, '_>) {
-        let Self { shut, read } = self;
+        let Self { shut, read, name } = self;
         let kind = read.as_ref().map(|r| r.kind.as_str()).unwrap_or_default();
         let mut open = true;
         match cx.app.picture_facts_held() {
             Ok(facts) => {
-                let goes = level_picture::goes_words(&facts);
-                level_picture::typing(cx, &facts, false, |ui, typed| {
-                    let tip = Tip::new("Name", "What the game's lists call the level, in 31 characters or fewer").note(goes);
-                    let mut changed = line(ui, "level-name", tip, facts.was[0].as_deref(), &mut typed[0]);
+                level_picture::typing(cx, &facts, false, |ui, app, typed| {
+                    let naming = level_picture::name_field(ui, app, &facts, "level-name", "level-name-field", true, name, &mut typed[0]);
                     kind_row(ui, kind);
                     open = band(ui, shut, "level-shown", "Shown to players", "");
-                    if open {
+                    let described = open && {
                         let whole = typed[1].clone();
                         let tip = Tip::new("Says", "What stands under its picture in the game's lists, in 127 characters or fewer").note(&whole);
-                        changed |= line(ui, "level-says", tip, facts.was[1].as_deref(), &mut typed[1]);
-                    }
-                    changed
+                        line(ui, "level-says", tip, facts.was[1].as_deref(), &mut typed[1])
+                    };
+                    (described, naming)
                 });
             }
             Err(why) => {
+                *name = None;
                 let ui = cx.ui;
                 let name = land::level(cx.app);
                 shown(ui, "level-name", Tip::new("Name", "What the level is called").note(&why), &name);
@@ -133,9 +137,17 @@ impl LevelSide {
 
     #[cfg(not(feature = "native"))]
     fn told(&mut self, cx: &mut Cx<'_, '_>) {
-        let why = "The page changes no name yet: ick on a computer does";
-        let name = land::level(cx.app);
-        shown(cx.ui, "level-name", Tip::new("Name", "What the level is called").note(why), &name);
+        match cx.app.picture_facts_held() {
+            Ok(facts) => level_picture::typing(cx, &facts, false, |ui, app, typed| {
+                let naming = level_picture::name_field(ui, app, &facts, "level-name", "level-name-field", true, &mut self.name, &mut typed[0]);
+                (false, naming)
+            }),
+            Err(why) => {
+                self.name = None;
+                let name = land::level(cx.app);
+                shown(cx.ui, "level-name", Tip::new("Name", "What the level is called").note(&why), &name);
+            }
+        }
         kind_row(cx.ui, self.read.as_ref().map(|r| r.kind.as_str()).unwrap_or_default());
     }
 }

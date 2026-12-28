@@ -44,6 +44,25 @@ const refreshStorage = () => storage.refresh().then(showStorage);
 let kept: DiscChoice | null = null;
 let discTurn = 0;
 let opening = false;
+let readAbort: AbortController | null = null;
+
+async function read(name: string, run: (signal: AbortSignal) => Promise<void>) {
+  readAbort?.abort();
+  const abort = new AbortController();
+  readAbort = abort;
+  push({ kind: "reading", name });
+  try {
+    await run(abort.signal);
+  } catch (e) {
+    if (!abort.signal.aborted) throw e;
+    if (readAbort === abort) push({ kind: "readCancelled" });
+  } finally {
+    if (readAbort === abort) readAbort = null;
+  }
+}
+
+const release = (held: { handle: number } | null) =>
+  held ? ask({ op: "doc.unlay", handle: held.handle }) : Promise.resolve();
 
 const SESSION_FILE = "/data/studio/browser-session.json";
 const LAST_CRASH = SESSION_FILE + ".crash";
@@ -107,33 +126,40 @@ async function openFiles(files: File[], name: string, folder?: GameFolder, fromC
   if (files.length === 0 || opening) return;
   opening = true;
   try {
-    await readDiscFiles(files, name, folder, fromCopy);
+    await read(name, (signal) => readDiscFiles(files, name, folder, fromCopy, signal));
   } finally {
     opening = false;
   }
 }
 
-async function readDiscFiles(files: File[], name: string, prepared: GameFolder | undefined, fromCopy: boolean) {
+async function readDiscFiles(files: File[], name: string, prepared: GameFolder | undefined, fromCopy: boolean, signal: AbortSignal) {
+  const folder = prepared ?? (hasFolderPaths(files) ? gameFolder(files) : null);
+  if (folder?.image) files = [folder.image];
+  else if (folder) files = folder.files;
+  const note = folder ? [missingFromFolder(folder.missing), folder.note].filter(Boolean).join(" ") : "";
+  const next = await open(files, (p) => {
+    if (!signal.aborted && p.step === "maps" && p.current) push({ kind: "reading", name: `${name}: ${p.current} (${p.done + 1} of ${p.total})` });
+  }, signal);
+  if (signal.aborted) {
+    await next.release?.();
+    signal.throwIfAborted();
+  }
   discTurn++;
-  push({ kind: "reading", name });
   stopCut();
   stopLists();
   stopBuild();
   forgetLevels();
   stopXbox();
-  const folder = prepared ?? (hasFolderPaths(files) ? gameFolder(files) : null);
-  if (folder?.image) files = [folder.image];
-  else if (folder) files = folder.files;
-  const note = folder ? [missingFromFolder(folder.missing), folder.note].filter(Boolean).join(" ") : "";
-  opened = await open(files, (p) => {
-    if (p.step === "maps" && p.current) push({ kind: "reading", name: `${name}: ${p.current} (${p.done + 1} of ${p.total})` });
-  });
+  const before = opened;
+  opened = next;
+  void before?.release?.().catch(fail);
+  void release(laid).catch(fail);
+  void release(made).catch(fail);
   const source = pick(files);
   storage.offer(source.kind === "iso" && !folder?.missing.length ? source.image : null, fromCopy);
   showStorage();
   maps = opened.report.maps;
   current = null;
-  // The worker let go of every file with the disc before.
   laid = null;
   made = null;
   queue.push(...hostEvents(name, opened.report));
@@ -156,18 +182,14 @@ async function holdMade(p: Package, path: string): Promise<{ map: MapReport; han
 /** Open a map, with a patch laid over it when Studio keeps one. A patch that
  * does not go on is said, and the disc's own map opens. `bytes` has the patch
  * and then the files of a map built here. */
-async function openMap({ path, sha256, patch: patchLen, made: own }: MapAsk, bytes: Uint8Array = new Uint8Array()) {
+async function openMap({ path, sha256, patch: patchLen, made: own }: MapAsk, bytes: Uint8Array, signal: AbortSignal) {
   const disc = opened;
   if (!disc) throw new Error("Open your disc first: a map's sounds and pictures are on it.");
   const file = fileName(path);
-  push({ kind: "reading", name: file });
   const built = own ? await holdMade(packageOf(own, bytes.subarray(patchLen)), path) : null;
   const m = built?.map ?? maps.find((x) => x.path === path);
   if (!m) throw new Error(`${path} is not a map of the open disc.`);
   const bare = built ? { handle: built.handle } : disc.where(m);
-  const letGo = async (held: { handle: number } | null) => {
-    if (held) await ask({ op: "doc.unlay", handle: held.handle });
-  };
   let next: typeof laid = null;
   if (sha256 && patchLen > 0) {
     try {
@@ -180,17 +202,19 @@ async function openMap({ path, sha256, patch: patchLen, made: own }: MapAsk, byt
   // The map before is read until this one is there.
   let r: DocOpened;
   try {
+    signal.throwIfAborted();
     r = await ask<DocOpened>({ op: "doc.open", ...(next ? { handle: next.handle } : bare) });
+    signal.throwIfAborted();
   } catch (e) {
-    await letGo(next);
-    await letGo(built);
+    await release(next);
+    await release(built);
     throw e;
   }
   const before = [laid, made];
   laid = next;
   made = built;
   current = m;
-  for (const held of before) await letGo(held);
+  for (const held of before) void release(held).catch(fail);
   push({ kind: "opened", file, ranges: new Uint8Array(r.ranges), laid: laid !== null });
 }
 
@@ -200,10 +224,12 @@ async function openScenario() {
   const m = current;
   if (!disc || !m) throw new Error("No map is open.");
   const file = fileName(m.path);
-  push({ kind: "reading", name: `the level ${file}` });
-  const files = levelFiles(maps, m).map(({ name, map }) => ({ name, ...whereIs(disc, map) }));
-  const r = await ask<ScenarioOpened>({ op: "scenario.open", files });
-  push({ kind: "scenario", file, files: new Uint8Array(r.files) });
+  await read(`the level ${file}`, async (signal) => {
+    const files = levelFiles(maps, m).map(({ name, map }) => ({ name, ...whereIs(disc, map) }));
+    const r = await ask<ScenarioOpened>({ op: "scenario.open", files });
+    signal.throwIfAborted();
+    push({ kind: "scenario", file, files: new Uint8Array(r.files) });
+  });
 }
 
 /** Read the parts of the disc's files that Studio asks for. Every ask is
@@ -230,7 +256,7 @@ async function save(name: string, patches: Uint8Array) {
 }
 
 /** Export the saved structure, also when the package was saved after the map opened. */
-async function exportStructure({ file, sha256, fromDisc }: StructureAsk, patch: Uint8Array = new Uint8Array()) {
+async function exportStructure({ file, sha256, fromDisc }: StructureAsk, patch: Uint8Array, signal: AbortSignal) {
   const disc = opened;
   const map = current;
   if (!disc || !map || fileName(map.path) !== file) throw new Error("Open the level to export its structure.");
@@ -242,7 +268,9 @@ async function exportStructure({ file, sha256, fromDisc }: StructureAsk, patch: 
       temporary = laid.handle;
       files[0] = { name: file, handle: temporary };
     }
+    signal.throwIfAborted();
     const result = await ask<StructureExported>({ op: "structure.export", files, fromDisc });
+    signal.throwIfAborted();
     const name = `${file.replace(/\.map$/i, "")}.glb`;
     download(result.blob, name);
     push({ kind: "structureExported", name, notes: result.notes });
@@ -457,9 +485,14 @@ async function request(kind: string, text: string, bytes?: Uint8Array) {
     case "removeDiscCopy":
       await storage.remove(showStorage);
       break;
-    case "openMap":
-      await openMap(JSON.parse(text) as MapAsk, bytes).catch(openFailed);
+    case "stopRead":
+      readAbort?.abort();
       break;
+    case "openMap": {
+      const map = JSON.parse(text) as MapAsk;
+      await read(fileName(map.path), (signal) => openMap(map, bytes ?? new Uint8Array(), signal)).catch(openFailed);
+      break;
+    }
     case "openScenario":
       await openScenario().catch(openFailed);
       break;
@@ -579,7 +612,7 @@ async function request(kind: string, text: string, bytes?: Uint8Array) {
       await save(text, bytes ?? new Uint8Array());
       break;
     case "exportStructure":
-      await exportStructure(JSON.parse(text) as StructureAsk, bytes);
+      await read("structure for export", (signal) => exportStructure(JSON.parse(text) as StructureAsk, bytes ?? new Uint8Array(), signal));
       break;
     case "patch":
       await patch(text, bytes ?? new Uint8Array());

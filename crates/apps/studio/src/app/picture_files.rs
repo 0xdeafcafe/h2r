@@ -41,6 +41,38 @@ pub fn open(path: &Path) -> Result<(String, Clip), String> {
 }
 
 impl App {
+    /// A drop on the Make page is a reference. It never starts generation.
+    #[cfg(feature = "native")]
+    pub(crate) fn make_picture_drop(&mut self, path: &Path) -> bool {
+        use crate::app::shell::{LinkPage, Page};
+        use crate::asset_maker::{View, references::Role};
+
+        if self.front_page() != Page::Link(LinkPage::Make)
+            || self.maker.ui.view != View::Like
+            || self.maker.ui.picture.is_none()
+            || !is_picture(path)
+        {
+            return false;
+        }
+        self.maker.ui.said = self.make_picture_add_file(path, Role::Style).err().map(Err);
+        true
+    }
+
+    /// Paste the bytes supplied by the system, so a marked PNG stays marked.
+    /// The editor's pixel clipboard has no checked origin.
+    #[cfg(feature = "native")]
+    pub(crate) fn make_picture_paste(&mut self) -> Result<(), String> {
+        use crate::asset_maker::references::Role;
+
+        host_shell::can(host_shell::Offer::CopyPicture)
+            .map_err(|_| "This system does not offer a picture clipboard".to_owned())?;
+        if clipboard::count() == self.pixels.pasteboard {
+            return Err("Use the open picture or choose it from the Library".to_owned());
+        }
+        let png = clipboard::take().ok_or("Copy a picture first")?;
+        self.make_picture_add_bytes("Clipboard picture", &png, Role::Style)
+    }
+
     /// A file dropped on the window goes to the picture in front, when it is
     /// one and there is one. Answers whether it did.
     pub fn picture_drop(&mut self, path: &Path) -> bool {

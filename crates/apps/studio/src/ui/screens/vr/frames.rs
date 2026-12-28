@@ -19,6 +19,7 @@ use crate::ui::kit::button::Button;
 use crate::ui::kit::chart::{self, Bar, Chart, Rule};
 use crate::ui::kit::feedback::Level;
 use crate::ui::kit::field::{Combo, TextField};
+use crate::ui::kit::rename::Draft;
 use crate::ui::kit::form::Property;
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::menu::{self, MenuRow};
@@ -52,7 +53,7 @@ pub(super) struct Frames {
     span: Span,
     /// The measurement being renamed and its new name; whether the field has
     /// had the keyboard yet.
-    rename: Option<(String, String, bool)>,
+    rename: Option<Draft<String>>,
     open: Open,
 }
 
@@ -365,30 +366,22 @@ impl Frames {
             }
         }
         if rename {
-            self.rename = Some((e.id.clone(), e.head.name.clone(), false));
+            self.rename = Some(Draft::new(e.id.clone(), &e.head.name));
         }
     }
 
     /// The field its new name is typed in, in its row's place.
     fn named(&mut self, cx: &mut Cx<'_, '_>, e: &Entry) -> bool {
         let ui = cx.ui;
-        let Some((_, name, begun)) = self.rename.as_mut().filter(|(id, ..)| *id == e.id) else { return false };
+        let Some(draft) = self.rename.as_mut().filter(|draft| draft.of == e.id) else { return false };
         let [x, y] = ui.cursor_screen_pos();
         let w = ui.content_region_avail()[0];
         ui.set_cursor_screen_pos([x + space::EDGE, y]);
-        if !*begun {
-            ui.set_keyboard_focus_here();
-        }
-        TextField::new("vr-run-name", Tip::new("Name", "Return keeps it").key(Bound::Own("Return")), "Name", w - 2.0 * space::EDGE).show(ui, name);
-        let left = *begun && !ui.is_item_active();
-        *begun |= ui.is_item_active();
+        let field = TextField::new("vr-run-name", Tip::new("Name", "Return keeps it").key(Bound::Own("Return")), "Name", w - 2.0 * space::EDGE);
+        let finished = draft.show_checked(ui, field, |name| cx.app.vr_desk.frames.runs.rename(&e.id, name));
         touch::end_at(ui, [x, y + size::ROW]);
-        if left {
-            let name = std::mem::take(name);
+        if finished.is_some() {
             self.rename = None;
-            if let Err(why) = cx.app.vr_desk.frames.runs.rename(&e.id, &name) {
-                cx.app.info(why);
-            }
         }
         true
     }

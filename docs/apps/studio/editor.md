@@ -93,7 +93,7 @@ layout restores the default). The file's `[Studio][Tags]` section, after
 Dear ImGui's own, keeps the field panel's **Show unnamed fields** and
 **Show as** choices (`fields::Settings`, written on quit by `main.rs`).
 
-Restart Studio from the bar when its [update item](update.md#the-bar) appears.
+Restart Studio from the bar when its [update item](update.md#restart-when-built) appears.
 
 ### Where files go
 

@@ -23,7 +23,7 @@ pub(super) fn draw(ui: &Ui, picked: &mut Option<&'static str>) {
         ui.text(marker);
     }
 
-    let extent = [2.0 * size::LABEL_W, size::DIALOG_TITLE + 6.0 * size::ROW];
+    let extent = [2.0 * size::LABEL_W, size::DIALOG_TITLE + 6.0 * size::row()];
     dialog::dialog(ui, ID, &mut shown, extent, extent, || {
         if Button::new("kit-close-dialog", "Close", "Leaves the marker as it is")
             .key(Bound::Own("Escape")).dialog(ui).show(ui)

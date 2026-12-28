@@ -8,7 +8,6 @@ use crate::ui::kit::tips::Tip;
 use crate::ui::kit::tokens::{self as t, size, space};
 use crate::ui::kit::touch::{fill, touch};
 
-const GAP: f32 = 2.0 * space::WORD;
 const DOT: f32 = 6.0;
 
 pub(crate) struct Tab<'a> {
@@ -26,23 +25,26 @@ pub(crate) fn row(ui: &Ui, [inset, y]: [f32; 2], height: f32, tabs: &[Tab<'_>], 
     let dl = theme::paint();
     fill(&dl, [left, y], [left + ui.window_size()[0], y + height], theme::HEADER);
     let text_y = (y + (height - ui.text_line_height()) * 0.5).round();
+    let gap = 2.0 * space::word();
+    let icon_gap = space::icon();
     let mut x = left + inset;
     let mut picked = None;
     for (n, tab) in tabs.iter().enumerate() {
         let on = tab.id == selected;
         let words = ui.calc_text_size(tab.words)[0];
         let count = tab.mark.and_then(|(_, n)| n).map(|n| n.to_string());
-        let count_w = count.as_ref().map_or(0.0, |count| ui.calc_text_size(count)[0] + space::ICON);
-        let mark_w = tab.mark.map_or(0.0, |_| space::ICON + DOT + count_w);
+        let count_w = count.as_ref().map_or(0.0, |count| ui.calc_text_size(count)[0] + icon_gap);
+        let mark_w = tab.mark.map_or(0.0, |_| icon_gap + DOT + count_w);
         let width = words + mark_w;
-        ui.set_cursor_screen_pos([x - GAP * 0.5, y]);
-        let hit = touch(ui, &format!("##tag-tab-{}", tab.id), [width + GAP, height], &tab.tip);
-        dl.add_text([x, text_y], if on || hit.hovered || hit.held { t::TEXT } else { t::DIM }, tab.words);
+        ui.set_cursor_screen_pos([x - gap * 0.5, y]);
+        let hit = touch(ui, &format!("##tag-tab-{}", tab.id), [width + gap, height], &tab.tip);
+        let words_ink = if on || hit.hovered || hit.held { t::TEXT } else { t::DIM };
+        dl.add_text([x, text_y], theme::ink(words_ink), tab.words);
         if let Some((ink, _)) = tab.mark {
-            let left = x + words + space::ICON;
-            dot(&dl, [left + DOT * 0.5, y + height * 0.5], DOT * 0.5, ink, true);
+            let left = x + words + icon_gap;
+            dot(&dl, [left + DOT * 0.5, y + height * 0.5], DOT * 0.5, theme::ink(ink), true);
             if let Some(count) = count {
-                dl.add_text([left + DOT + space::ICON, text_y], t::DIM, &count);
+                dl.add_text([left + DOT + icon_gap, text_y], theme::ink(t::DIM), &count);
             }
         }
         if on {
@@ -52,7 +54,7 @@ pub(crate) fn row(ui: &Ui, [inset, y]: [f32; 2], height: f32, tabs: &[Tab<'_>], 
         if hit.clicked && !on {
             picked = Some(n);
         }
-        x += width + GAP;
+        x += width + gap;
     }
     picked
 }

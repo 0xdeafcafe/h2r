@@ -80,21 +80,21 @@ fn sky(ui: &Ui, s: &mut Colours, wide: f32) {
 }
 
 pub(super) fn draw(ui: &Ui, s: &mut Colours) {
-    const W: f32 = super::COLUMN - space::EDGE;
+    let width = super::COLUMN - space::edge();
     super::heading(ui, "Colour");
     states(ui, "##kit-colours", |row| {
         row("As it shows", &mut |state| {
             let mut other = [0.0, 0.48, 0.8];
             let value = if state == State::Live { &mut s.armour } else { &mut other };
             let tip = Tip::new("Armour colour", "The first colour of the armour");
-            ColourField::new("armour", tip, W, Kept::Screen).change(state.change()).off(state.off()).show(ui, value);
+            ColourField::new("armour", tip, width, Kept::Screen).change(state.change()).off(state.off()).show(ui, value);
         });
     });
     // The width a pane at the window's side gives them.
     scroll(ui, "##kit-colour-pane", [420.0, 560.0], || {
         let row = |id: &str, tip: Tip<'_>, field: &mut dyn FnMut(f32)| {
             Property { id, tip, ..Property::default() }.show(ui, |w, _| field(w));
-            ui.dummy([1.0, space::ICON]);
+            ui.dummy([1.0, space::icon()]);
         };
         let tip = Tip::new("Lamp", "A light, six times as strong as white");
         row("kit-lamp", tip, &mut |w| {
@@ -117,7 +117,7 @@ pub(super) fn draw(ui: &Ui, s: &mut Colours) {
             Gradient { fixed: true, change: Change::Everywhere, ..Gradient::new("kit-glow-bar", tip, w) }.show(ui, &mut s.glow);
         });
     });
-    ui.same_line_with_spacing(0.0, space::EDGE);
+    ui.same_line_with_spacing(0.0, space::edge());
     ui.group(|| {
         super::heading(ui, "Colours by their height");
         sky(ui, s, 300.0);

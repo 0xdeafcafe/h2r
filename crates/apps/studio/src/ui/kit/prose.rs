@@ -302,7 +302,7 @@ pub(crate) fn step_cards(ui: &Ui, cards: &[StepCard<'_>], done: &[bool], width: 
     let room = w - 2.0 * CARD_PAD;
     let said = cards.iter().map(|c| put(ui, None, [0.0; 2], room, t::LABEL, c.said)).fold(0.0, f32::max);
     let head = STEP_PICTURE + space::WORD + start::MARK + space::ICON;
-    let act = size::DIALOG_BUTTON[1];
+    let act = size::dialog_button_height();
     let tall = head + said + space::WORD + act + CARD_PAD;
     let mut hit = None;
     for (n, card) in cards.iter().enumerate() {

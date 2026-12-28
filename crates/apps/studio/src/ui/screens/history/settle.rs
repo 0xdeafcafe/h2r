@@ -18,7 +18,6 @@ use crate::ui::kit::touch::{end_at, fill, mid, scroll, text};
 use crate::ui::shell::Cx;
 
 const HEAD: f32 = 32.0;
-const FOOT: f32 = 40.0;
 const GAP: f32 = 12.0;
 
 impl History {
@@ -46,8 +45,9 @@ impl History {
             self.asks.push(Ask::Choose { key: key(), clash: None, takes_back: true });
         }
 
+        let foot_height = size::dialog_button_height() + 2.0 * space::word();
         ui.set_cursor_screen_pos([x, y + HEAD]);
-        scroll(ui, "history-clashes", [room[0], (room[1] - HEAD - FOOT).max(1.0)], || {
+        scroll(ui, "history-clashes", [room[0], (room[1] - HEAD - foot_height).max(1.0)], || {
             let [x, mut at] = ui.cursor_screen_pos();
             let wide = ui.content_region_avail()[0];
             for (n, clash) in detail.clashes.iter().enumerate() {
@@ -72,12 +72,12 @@ impl History {
             end_at(ui, [x, at]);
         });
 
-        let foot = y + room[1] - FOOT;
+        let foot = y + room[1] - foot_height;
         fill(&theme::paint(), [x, foot], [x + room[0], foot + 1.0], t::LINE);
         let wait = format!("Choose for {} more", plural(left, "place", "places"));
         let [go, does] = if waits { ["Keep it", "Takes it in as you chose"] } else { ["Undo it", "Puts back what you chose, as a new entry"] };
         let go = Button::new("history-settle", go, does).tone(Tone::Primary);
-        ui.set_cursor_screen_pos([x, mid(foot, FOOT, size::DIALOG_BUTTON[1])]);
+        ui.set_cursor_screen_pos([x, mid(foot, foot_height, size::dialog_button_height())]);
         if go.off((left > 0).then_some(wait.as_str())).dialog(ui).show(ui) {
             self.asks.push(Ask::Settle(key()));
         }
@@ -88,7 +88,7 @@ impl History {
         if left > 0 {
             ui.same_line_with_spacing(0.0, 2.0 * space::EDGE);
             let [x, _] = ui.cursor_screen_pos();
-            text(ui, &theme::paint(), x, foot, FOOT, 240.0, t::DIM, &wait);
+            text(ui, &theme::paint(), x, foot, foot_height, 240.0, t::DIM, &wait);
         }
         end_at(ui, [x, y + room[1]]);
     }

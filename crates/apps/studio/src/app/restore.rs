@@ -235,6 +235,7 @@ impl App {
             "tags_home": {
                 "maps": self.frame.tags_home.maps,
                 "shared": self.frame.tags_home.shared,
+                "by_thing": self.frame.tags_home.by_thing,
                 "by_type": self.frame.tags_home.by_type,
                 "search_tree": self.frame.tags_home.search_tree,
             },
@@ -612,21 +613,26 @@ impl App {
     }
 
     fn open_saved_workspace(&mut self, snap: &Value) {
-        if let Some(path) = snap["source"].as_str().map(PathBuf::from)
-            && self.source().map(|s| s.path()) != Some(path.as_path())
-        {
+        let sources = [
+            ("source", self.source().map(|s| s.path())),
+            ("mappack", self.mappack().map(|s| s.path())),
+            ("halo1_source", self.halo1_source().map(|s| s.path())),
+        ];
+        let paths: std::collections::VecDeque<PathBuf> = sources.into_iter().filter_map(|(key, open)| {
+            let path = PathBuf::from(snap[key].as_str()?);
+            (open != Some(path.as_path())).then_some(path)
+        }).collect();
+        if self.loads.reads_aside() {
+            self.restore_source_paths(paths, snap.clone());
+            return;
+        }
+        for path in paths {
             self.dispatch(Action::OpenSource(path));
         }
-        if let Some(path) = snap["mappack"].as_str().map(PathBuf::from)
-            && self.mappack().map(|s| s.path()) != Some(path.as_path())
-        {
-            self.dispatch(Action::OpenSource(path));
-        }
-        if let Some(path) = snap["halo1_source"].as_str().map(PathBuf::from)
-            && self.halo1_source().map(|s| s.path()) != Some(path.as_path())
-        {
-            self.dispatch(Action::OpenSource(path));
-        }
+        self.open_restored_level(snap);
+    }
+
+    pub(super) fn open_restored_level(&mut self, snap: &Value) {
         if let Some(key) = snap["package"].as_str() {
             self.dispatch(Action::OpenPackageEntry(key.to_owned()));
         } else if let Some(map) = snap["halo1_map"].as_str() {
@@ -674,6 +680,7 @@ impl App {
         self.frame.tags_home = super::frame::TagsHome {
             maps: home["maps"].as_array().into_iter().flatten().filter_map(|m| m.as_str().map(str::to_owned)).collect(),
             shared: home["shared"].as_bool().unwrap_or_default(),
+            by_thing: home["by_thing"] == true,
             by_type: home["by_type"].as_bool().unwrap_or_default(),
             search_tree: home["search_tree"].as_bool().unwrap_or_default(),
         };

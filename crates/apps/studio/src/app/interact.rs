@@ -24,6 +24,11 @@ use tags::registry::{Field, Kind, Layout};
 use tags::repo::TagKey;
 
 mod clipboard_text;
+mod editor_clip;
+pub use editor_clip::{DamageCell, LookCell, ModelClip, ModelTable, SoundClip};
+
+use sound_edit::project::{On, Ripple};
+use tags::anim_keys::Kind as PoseKind;
 pub(crate) use clipboard_text::{row_text, table_text};
 mod placement_clip;
 
@@ -117,6 +122,10 @@ pub enum Clip {
     /// A tag's asset id, `tag:<group>:<path>`.
     TagPath(String),
     Text(String),
+    Pose { turn: [f32; 4], moved: [f32; 3] },
+    Sound(SoundClip),
+    Model(ModelClip),
+    PackageHud(Vec<String>),
 }
 
 fn hex(b: &[u8]) -> String {
@@ -140,6 +149,10 @@ impl Clip {
             Clip::Fields(_) => "fields",
             Clip::TagPath(_) => "tag",
             Clip::Text(_) => "text",
+            Clip::Pose { .. } => "bone-pose",
+            Clip::Sound(_) => "sound-clips",
+            Clip::Model(_) => "model-cells",
+            Clip::PackageHud(_) => "package-hud-pieces",
         }
     }
 
@@ -155,6 +168,10 @@ impl Clip {
             Clip::Field { name, value } => format!("{name}: {value}"),
             Clip::Fields(f) => f.summary(),
             Clip::TagPath(asset) => asset.clone(),
+            Clip::Pose { .. } => "a bone pose".into(),
+            Clip::Sound(_) => "sound clips".into(),
+            Clip::Model(data) => data.table().words().into(),
+            Clip::PackageHud(pieces) => format!("{} HUD pieces", pieces.len()),
             Clip::Text(text) => {
                 let line = text.lines().next().unwrap_or("");
                 if line.chars().count() > 60 || text.lines().count() > 1 {
@@ -190,6 +207,10 @@ impl Clip {
             Clip::Fields(f) => f.to_json(),
             Clip::TagPath(asset) => json!({ "asset": asset }),
             Clip::Text(text) => json!({ "text": text }),
+            Clip::Pose { turn, moved } => json!({ "turn": turn, "moved": moved }),
+            Clip::Sound(_) => json!({ "local": true }),
+            Clip::Model(data) => json!({ "cells": data }),
+            Clip::PackageHud(pieces) => json!({ "pieces": pieces }),
         };
         if let Clip::Element(ElementClip { from: Some(from), .. }) | Clip::Block(BlockClip { from: Some(from), .. }) = self {
             v["from"] = from.to_json();
@@ -251,6 +272,10 @@ impl Clip {
             Some("fields") => Ok(Clip::Fields(FieldsClip::from_json(v)?)),
             Some("tag") => Ok(Clip::TagPath(text("asset")?)),
             Some("text") => Ok(Clip::Text(text("text")?)),
+            Some("bone-pose") => Ok(Clip::Pose { turn: editor_clip::decode(v, "turn")?, moved: editor_clip::decode(v, "moved")? }),
+            Some("model-cells") => editor_clip::decode(v, "cells").map(Clip::Model),
+            Some("package-hud-pieces") => editor_clip::decode(v, "pieces").map(Clip::PackageHud),
+            Some("sound-clips") => Err("Sound clips carry audio in the Studio session that copied them".into()),
             other => Err(format!("no clip kind {other:?}")),
         }
     }
@@ -264,7 +289,9 @@ impl Clip {
             Clip::TagPath(asset) => asset.clone(),
             Clip::Field { value: Value::String(s), .. } => s.clone(),
             Clip::Field { value, .. } => value.to_string(),
-            Clip::Objects(_) | Clip::Element(_) | Clip::Block(_) | Clip::Fields(_) => {
+            Clip::Sound(_) => self.summary(),
+            Clip::Objects(_) | Clip::Element(_) | Clip::Block(_) | Clip::Fields(_)
+            | Clip::Pose { .. } | Clip::Model(_) | Clip::PackageHud(_) => {
                 self.to_json().to_string()
             }
         }
@@ -349,11 +376,19 @@ pub enum Source {
     /// A tag, by its asset id.
     Tag(String),
     Text(String),
+    Pose(Option<usize>),
+    Sound { id: u64, on: Option<On> },
+    Model(ModelClip),
+    PackageHud { name: String, pieces: Vec<String> },
 }
 
 /// Where a paste lands.
 #[derive(Clone, Debug, PartialEq)]
 pub enum PasteTo {
+    Pose(Option<usize>),
+    Sound { id: u64, at: Option<u64>, track: Option<u64>, ripple: Ripple },
+    Model(ModelTable),
+    PackageHud { name: String, at: Option<usize> },
     /// The level, at a point: the cursor's (the viewport's pointer, else
     /// the camera's focus) when none is given.
     Cursor(Option<[f32; 3]>),
@@ -388,6 +423,7 @@ pub enum ClipAction {
     /// is not changed.
     Spread { from: TagId, element: String, names: Vec<String>, to: Vec<TagId> },
     Clear,
+    Refuse(String),
 }
 
 /// What is dragged.
@@ -496,6 +532,7 @@ pub struct Interact {
     placement_origin: Option<placement_clip::Origin>,
     /// What the last list command run for the clipboard did.
     done: Option<structure::Outcome>,
+    model_paste: Option<ModelClip>,
 }
 
 impl Interact {
@@ -825,7 +862,7 @@ impl App {
     /// Home's answer while it asks for one, and one more game while Games
     /// is in front. A film opens in the
     /// player and a screenshot in the viewer (docs/apps/studio/films.md); a
-    /// picture goes on the one in front as a layer
+    /// picture becomes a reference on Make or a layer of the picture in front
     /// (docs/apps/studio/design/picture.md); a sound goes on a track of the
     /// one in front, a clip into the graph in front, a camera animation into
     /// the cinematic in front. Any
@@ -846,6 +883,9 @@ impl App {
         // With Games in front it is one more for the list.
         if self.front_page() == super::shell::Page::Link(super::shell::LinkPage::Games) && (is_source(&path) || path.extension().is_some_and(|e| e.eq_ignore_ascii_case("utoc"))) {
             return self.games_add(&path);
+        }
+        if self.make_picture_drop(&path) {
+            return;
         }
         if let Some(action) = super::films::opens(&path) {
             self.dispatch(action);
@@ -1076,6 +1116,17 @@ impl App {
                 Ok(Clip::TagPath(asset.clone()))
             }
             Source::Text(text) => Ok(Clip::Text(text.clone())),
+            Source::Pose(node) => {
+                let (turn, moved) = self.pose_off_rest(node.ok_or("Pick a bone first")?).map_err(|why| why.to_string())?;
+                Ok(Clip::Pose { turn, moved })
+            }
+            Source::Sound { id, on } => self.copy_sound(*id, on.clone()).map(|copy| Clip::Sound(SoundClip(Arc::new(copy)))),
+            Source::Model(data) => Ok(Clip::Model(data.clone())),
+            Source::PackageHud { name, pieces } => {
+                let copied = self.copy_package_hud(name, pieces)?;
+                if copied.is_empty() { return Err("Pick a HUD piece first".into()); }
+                Ok(Clip::PackageHud(copied))
+            }
         }
     }
 
@@ -1137,7 +1188,27 @@ impl App {
                 self.interact.set(clip);
                 Ok(said)
             }
-            Source::Field { .. } | Source::Fields { .. } | Source::Tag(_) | Source::Text(_) => {
+            Source::Pose(node) => {
+                let clip = self.clip_of(source)?;
+                let node = node.ok_or("Pick a bone first")?;
+                self.pose_rest(&[node], &[PoseKind::Rotation, PoseKind::Translation]).map_err(|why| why.to_string())?;
+                self.interact.set(clip);
+                Ok("Cut the bone pose".into())
+            }
+            Source::Sound { id, on } => {
+                let clip = self.clip_of(source)?;
+                self.cut_sound(*id, on.clone())?;
+                self.interact.set(clip);
+                Ok("Cut sound clips".into())
+            }
+            Source::PackageHud { name, pieces } => {
+                let clip = self.clip_of(source)?;
+                self.cut_package_hud(name, pieces)?;
+                self.interact.set(clip);
+                Ok("Cut HUD pieces".into())
+            }
+            Source::Model(_) => Err("Model cells have fixed positions. Copy or clear their values".into()),
+            _ => {
                 Err("only placements and list elements are cut: copy this instead".into())
             }
         }
@@ -1439,15 +1510,29 @@ impl App {
     /// Paste the clip at `to`. `system` is the system clipboard's text as
     /// the window read it.
     pub fn clip_paste(&mut self, to: &PasteTo, system: Option<&str>) -> Result<String, String> {
-        if let Some(system) = system {
-            self.interact.sync_system(system);
-        }
-        let clip = self
-            .interact
-            .clip()
-            .cloned()
-            .ok_or("the clipboard is empty")?;
+        self.interact.model_paste = None;
+        let clip = self.checked_clip(to, system)?;
         match (to, &clip) {
+            (PasteTo::Pose(node), Clip::Pose { turn, moved }) => {
+                let node = node.ok_or("Pick a bone first")?;
+                let (turn, at) = self.pose_on_rest(node, *turn, *moved).map_err(|why| why.to_string())?;
+                let step = self.pose_drag().map_err(|why| why.to_string())?;
+                self.pose_put(node, PoseKind::Rotation, turn, step).map_err(|why| why.to_string())?;
+                self.pose_put(node, PoseKind::Translation, at, step).map_err(|why| why.to_string())?;
+                Ok("Pasted the bone pose".into())
+            }
+            (PasteTo::Sound { id, at, track, ripple }, Clip::Sound(held)) => {
+                self.paste_sound(*id, *at, *track, *ripple, &held.0)?;
+                Ok("Pasted sound clips".into())
+            }
+            (PasteTo::PackageHud { name, at }, Clip::PackageHud(pieces)) => {
+                self.paste_package_hud(name, *at, pieces)?;
+                Ok("Pasted HUD pieces".into())
+            }
+            (PasteTo::Model(_), Clip::Model(data)) => {
+                self.interact.model_paste = Some(data.clone());
+                Ok(String::new())
+            }
             (PasteTo::Cursor(at), Clip::Objects(objects)) => self.paste_objects(objects, *at),
             (PasteTo::Cursor(at), Clip::TagPath(asset)) => {
                 let at = at
@@ -1497,10 +1582,11 @@ impl App {
             (PasteTo::Field { .. } | PasteTo::Element { .. }, Clip::Objects(_)) => {
                 Err("the clipboard holds placements: they paste into the level".into())
             }
-            (PasteTo::Element { .. }, other) => Err(format!(
+            (PasteTo::Element { .. } | PasteTo::Field { .. }, other) => Err(format!(
                 "the clipboard holds {}: a list takes elements",
                 describe(other)
             )),
+            _ => unreachable!("checked editor clipboard"),
         }
     }
 
@@ -1542,7 +1628,7 @@ impl App {
                     done.words()
                 ))
             }
-            Source::Field { .. } | Source::Fields { .. } | Source::Tag(_) | Source::Text(_) => {
+            _ => {
                 Err("only placements and list elements are duplicated".into())
             }
         }
@@ -1558,6 +1644,7 @@ impl App {
             ClipAction::Duplicate(source) => self.clip_duplicate(&source),
             ClipAction::Delete(source) => self.clip_delete(&source),
             ClipAction::Spread { from, element, names, to } => self.spread_fields(from, &element, &names, &to),
+            ClipAction::Refuse(why) => Err(why),
             ClipAction::Clear => {
                 self.interact.clear();
                 Ok("cleared the clipboard".to_owned())
@@ -2194,6 +2281,7 @@ fn describe(clip: &Clip) -> String {
         Clip::Fields(f) => format!("{} copied", f.summary()),
         Clip::TagPath(_) => "a tag's path".into(),
         Clip::Text(_) => "text".into(),
+        other => other.summary(),
     }
 }
 
@@ -2238,6 +2326,10 @@ mod tests {
             }),
             Clip::TagPath("tag:weap:objects\\weapons\\rifle".into()),
             Clip::Text("two\nlines".into()),
+            Clip::Pose { turn: [0.0, 0.0, 0.0, 1.0], moved: [1.0, 2.0, 3.0] },
+            Clip::Model(ModelClip::Looks(vec![vec![None, Some(LookCell::Share(0.25))]])),
+            Clip::Model(ModelClip::Damage(vec![vec![Some(DamageCell::Step(Box::default()))]])),
+            Clip::PackageHud(vec!["piece text".into()]),
         ]
     }
 
@@ -2261,7 +2353,9 @@ mod tests {
         for clip in clips() {
             let text = clip.to_text();
             match &clip {
-                Clip::Objects(_) | Clip::Element(_) | Clip::Block(_) | Clip::Fields(_) | Clip::TagPath(_) | Clip::Text(_) => {
+                Clip::Sound(_) => unreachable!("audio remains in this session"),
+                Clip::Objects(_) | Clip::Element(_) | Clip::Block(_) | Clip::Fields(_) | Clip::TagPath(_) | Clip::Text(_)
+                | Clip::Pose { .. } | Clip::Model(_) | Clip::PackageHud(_) => {
                     assert_eq!(Clip::from_text(&text), clip, "{text}");
                 }
                 // A field's value is plain text outside Studio; read back,
@@ -2390,5 +2484,29 @@ mod tests {
         assert!(App::placements_layer(&spawn, LayerId::SpawnPoints).is_ok());
         assert!(App::placements_layer(&spawn, LayerId::Placement(BlockKind::StartingLocations)).is_ok());
         assert!(App::placements_layer(&spawn, LayerId::Structure).is_err());
+    }
+}
+
+#[cfg(feature = "native")]
+impl App {
+    /// Route every Cancel button to the operation its progress describes.
+    pub(crate) fn cancel_work(&mut self, task: &super::activity::Task) {
+        if task.cancel.is_none() {
+            return;
+        }
+        match task.key.as_str() {
+            "open" => self.cancel_load(),
+            "source-open" => self.cancel_source_open(),
+            "disc" => self.cancel_workspace_extract(),
+            "games-scan" => self.cancel_content_scan(),
+            "extract" => self.cancel_extract(),
+            _ => {
+                if let Some(job) = task.job
+                    && let Err(why) = self.jobs.stop(job)
+                {
+                    self.error(why);
+                }
+            }
+        }
     }
 }

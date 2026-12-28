@@ -5,6 +5,7 @@ use dear_imgui_rs::{StyleVar, Ui};
 use crate::theme;
 use crate::ui::kit::button;
 use crate::ui::kit::card::{CAPTION_LINE, NAME_LINE, thumb_edge};
+use crate::ui::kit::feedback::badge;
 use crate::ui::kit::row::row_fill;
 use crate::ui::kit::tips::{Bound, Tip};
 use crate::ui::kit::tokens::{self as t, size, space};
@@ -56,11 +57,13 @@ pub(crate) const THUMB_PICTURE: f32 = super::LAYER_PICTURE;
 pub(crate) fn thumb_row(ui: &Ui, id: &str, r: ThumbRow<'_>) -> ThumbHit {
     let [x, y] = ui.cursor_screen_pos();
     let width = ui.content_region_avail()[0].max(1.0);
+    let edge = space::edge();
+    let chip_pad = space::icon();
     let b = [x + width, y + THUMB_ROW_H];
     let trailing = r
         .trailing
-        .filter(|_| width > size::TOOL + 2.0 * space::EDGE);
-    let trail_x = b[0] - space::EDGE - size::TOOL;
+        .filter(|_| width > size::TOOL + 2.0 * edge);
+    let trail_x = b[0] - edge - size::TOOL;
     let hit_w = trailing.map_or(width, |_| trail_x - x);
     let tip = Tip::new(
         if r.title.is_empty() { "Picture" } else { r.title },
@@ -84,14 +87,14 @@ pub(crate) fn thumb_row(ui: &Ui, id: &str, r: ThumbRow<'_>) -> ThumbHit {
     fill(&dl, on.min, b, face);
     fill(&dl, [x, b[1] - 1.0], b, t::ROW_LINE);
 
-    let right = trailing.map_or(b[0], |_| trail_x) - space::EDGE;
-    let mut left = x + space::EDGE;
+    let right = trailing.map_or(b[0], |_| trail_x) - edge;
+    let mut left = x + edge;
     if let Some(thumb) = r.thumb.filter(|_| left + THUMB_PICTURE <= right) {
         let top = mid(y, THUMB_ROW_H, THUMB_PICTURE);
         let (a, end) = ([left, top], [left + THUMB_PICTURE, top + THUMB_PICTURE]);
         fill(&dl, a, end, t::WELL);
         match thumb {
-                        RowThumb::Image(tex) => crate::ui::kit::card::picture::part(
+            RowThumb::Image(tex) => crate::ui::kit::card::picture::part(
                 ui, tex, [a, end], [[0.0; 2], [1.0; 2]], theme::ink(theme::IMAGE),
             ),
             RowThumb::Glyph(glyph, colour) => {
@@ -105,7 +108,7 @@ pub(crate) fn thumb_row(ui: &Ui, id: &str, r: ThumbRow<'_>) -> ThumbHit {
             }
         }
         thumb_edge(&dl, a, end, false);
-        left += THUMB_PICTURE + space::EDGE;
+        left += THUMB_PICTURE + edge;
     }
 
     let room = (right - left).max(0.0);
@@ -121,24 +124,24 @@ pub(crate) fn thumb_row(ui: &Ui, id: &str, r: ThumbRow<'_>) -> ThumbHit {
         let _caption = theme::push_caption(ui);
         let cy = top + NAME_LINE;
         let meta_w = text(ui, &dl, left, cy, CAPTION_LINE, room, t::DIM, r.meta);
-        let mut cx = left + meta_w + space::EDGE;
+        let mut cx = left + meta_w + edge;
         for chip in r.chips {
-            let cw = ui.calc_text_size(chip)[0] + 2.0 * space::ICON;
+            let cw = ui.calc_text_size(chip)[0] + 2.0 * chip_pad;
             if cx + cw > right {
                 break;
             }
-            fill(&dl, [cx, cy], [cx + cw, cy + CAPTION_LINE], t::WELL);
+            badge::face(&dl, [cx, cy], [cx + cw, cy + CAPTION_LINE], Some(theme::ink(t::WELL)), None);
             text(
                 ui,
                 &dl,
-                cx + space::ICON,
+                cx + chip_pad,
                 cy,
                 CAPTION_LINE,
                 cw,
                 t::LABEL,
                 chip,
             );
-            cx += cw + space::ICON;
+            cx += cw + chip_pad;
         }
     }
 

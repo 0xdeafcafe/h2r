@@ -424,6 +424,7 @@ pub struct SchemaField {
     pub named: bool,
     /// The definition's description, which a query matches too.
     pub doc: Option<String>,
+    flag_names: Vec<String>,
 }
 
 /// A name search's hit: the field's place in [`Schema::fields`] and what
@@ -472,7 +473,8 @@ impl Schema {
     }
 
     /// The fields `query`'s words name (its label, name, path or
-    /// description), best first and in schema order within a class.
+    /// description, or a flag's name), best first and in schema order
+    /// within a class.
     /// `unnamed` keeps the fields no definition names. An empty query
     /// names none.
     pub fn find(&self, query: &str, unnamed: bool) -> Vec<NameHit> {
@@ -480,6 +482,7 @@ impl Schema {
         if q.words.is_empty() || q.values {
             return Vec::new();
         }
+        let flags_query = q.words.join(" ");
         let mut out: Vec<NameHit> = self
             .fields
             .iter()
@@ -490,7 +493,9 @@ impl Schema {
                 if let Some(d) = &f.doc {
                     c.push((On::Text, d.clone()));
                 }
-                match_words(&q.words, &f.label, &c).map(|(on, _)| NameHit { at, on })
+                let on = match_words(&q.words, &f.label, &c).map(|(on, _)| on);
+                let flags = f.flag_names.iter().any(|name| crate::ui::kit::flags::name_matches(name, &flags_query));
+                on.or(flags.then_some(On::Text)).map(|on| NameHit { at, on })
             })
             .collect();
         out.sort_by_key(|h| h.on);
@@ -525,6 +530,14 @@ impl SchemaWalk<'_> {
                 elements: held,
                 named: f.named,
                 doc: f.doc.clone(),
+                flag_names: match &f.kind {
+                    Kind::Flags { bytes, bits } => bits.iter().enumerate()
+                        .take(usize::from(*bytes) * 8)
+                        .filter(|(_, name)| row::is_name(name))
+                        .map(|(bit, _)| row::bit_text(bits, bit as u32))
+                        .collect(),
+                    _ => Vec::new(),
+                },
             });
             let Kind::Block(child) = &f.kind else { continue };
             if depth >= MAX_DEPTH {

@@ -14,6 +14,8 @@ use discovery::Snapshot;
 use prepare::Opts;
 pub use workspace::Told;
 
+pub const CANCELLED: &str = "Conversion cancelled";
+
 pub mod away;
 pub mod discovery;
 pub mod disk_room;
@@ -216,10 +218,13 @@ impl Work for Import {
     }
 
     fn import(&mut self, part: Part, say: &mut dyn FnMut(String)) -> Result<Vec<String>, String> {
+        if self.told.cancelled() {
+            return Err(CANCELLED.to_owned());
+        }
         if part == Part::Halo2 {
-            return cmd_dev::store_prepare::prepare(&self.disc, &self.data, false, &mut |s| {
-                say(s.to_owned())
-            })
+            return cmd_dev::store_prepare::prepare_until(
+                &self.disc, &self.data, false, &mut |s| say(s.to_owned()), &|| self.told.cancelled(),
+            )
             .map(|_| Vec::new())
             .map_err(|e| format!("store: {e:#}"));
         }
@@ -327,17 +332,29 @@ impl Installer for Ark {
         picks: &[Kind],
         progress: &mut dyn FnMut(Event),
     ) -> Result<Vec<String>, String> {
+        if self.told.cancelled() {
+            return Err(CANCELLED.to_owned());
+        }
         self.snapshot.recheck(picks)?;
+        if self.told.cancelled() {
+            return Err(CANCELLED.to_owned());
+        }
         self.work.force = self.force;
         self.work.only = self.only.iter().map(|l| l.to_ascii_lowercase()).collect();
         self.work.told = self.told.clone();
         let mut report = run_picks(picks, &mut self.work, progress);
-        report.lines.extend(self.work.finish(progress));
+        if !self.told.cancelled() {
+            report.lines.extend(self.work.finish(progress));
+        }
         self.work.only.clear();
         for state in self.states.values_mut() {
             state.take();
         }
-        report.result()
+        if self.told.cancelled() {
+            Err(CANCELLED.to_owned())
+        } else {
+            report.result()
+        }
     }
 
     fn finish_pending(&self, progress: &mut dyn FnMut(Event)) -> Vec<String> {

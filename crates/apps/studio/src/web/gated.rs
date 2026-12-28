@@ -169,8 +169,8 @@ pub const GATED: &[Gated] = &[
         instead: "a picture, a sound and a screen are downloaded from their own pages",
     },
     Gated {
-        name: "A picture or a sound made by a script",
-        why: "a script runs as a program of its own",
+        name: "Make pictures, materials and sounds",
+        why: "the image sources and script runner need the desktop app",
         instead: "the Picture and the Sound pages take a file",
     },
     Gated {
@@ -239,7 +239,7 @@ pub fn of_page(page: LinkPage) -> Option<&'static Gated> {
         LinkPage::Devices => "The game on a phone, a television, a headset or an Xbox",
         LinkPage::Extract => "Tags written out as files",
         LinkPage::Films => "Films and pictures of a game",
-        LinkPage::Make => "A picture or a sound made by a script",
+        LinkPage::Make => "Make pictures, materials and sounds",
         LinkPage::Git => "A package shared or played, and projects",
         LinkPage::GenerateLightmaps => "New baked light in a level",
         LinkPage::Training => "Matches and missions run with no picture, and bots that are trained",

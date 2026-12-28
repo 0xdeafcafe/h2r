@@ -400,7 +400,7 @@ that bakes several maps one after another. It opens from the Light tool's
 
 | Control | Does |
 |---|---|
-| Current map, Maps..., All custom maps | Choose a single BSP, all BSPs in this map or several eligible maps. Search narrows the list that Select all acts on. |
+| Current map, Maps..., All custom maps | Choose a single BSP, all BSPs in this map or several eligible maps. Search narrows the list that Select all or a selection box acts on. |
 | Draft, Standard, Final | the tier, as for **Bake** |
 | Skip maps already up to date | on (default): `--resume`, so a BSP whose bundle of this state has this tier or a higher one is kept. Off: no `--resume`; a BSP of the same tier bakes again, and a bundle of a higher tier is still kept (the verb has no force switch) |
 | Low, Balanced, High | the memory profile (`--memory`) |

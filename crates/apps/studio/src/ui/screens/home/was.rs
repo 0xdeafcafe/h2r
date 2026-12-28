@@ -786,7 +786,7 @@ fn draw_lead(cx: &mut Cx<'_, '_>, pen: &mut Pen, lead: &Lead, read: &Levels) -> 
         let along = format!("Opens with it: {}", lead.along);
         let taken: f32 = lead.acts.iter().map(|a| Button::new(a.id, a.words, "").natural(ui).max(size::DIALOG_BUTTON[0]) + space::WORD).sum();
         if taken + ui.calc_text_size(&along)[0] <= row.w {
-            let mut beside = Pen { x: row.x + taken, y: mid(row.y, size::DIALOG_BUTTON[1], ui.text_line_height()), w: row.w - taken };
+            let mut beside = Pen { x: row.x + taken, y: mid(row.y, size::dialog_button_height(), ui.text_line_height()), w: row.w - taken };
             beside.tell(ui, t::DIM, &along);
         } else {
             words.gap(space::WORD);

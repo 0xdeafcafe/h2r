@@ -20,7 +20,7 @@ use starter_map::{Kind, Template};
 use super::states;
 use crate::app::{Action, App, new_map};
 use crate::theme::{self, icon};
-use crate::ui::kit::tips;
+use crate::ui::kit::{tips, tokens::space};
 
 pub(super) const POPUP: &str = "New scenario###new-map";
 
@@ -37,10 +37,6 @@ const KINDS: [(Kind, &str, &str); 2] = [
     (Kind::Multiplayer, "Multiplayer", "16 spawns, every game type, a weapon and a vehicle"),
     (Kind::Campaign, "Campaign", "The player's start, one squad and its firing positions"),
 ];
-
-/// The clear margin a dialog keeps from the work area's edges
-/// (`crate::ui::kit::dialog::auto_dialog`).
-const DIALOG_MARGIN: f32 = theme::GROUP_GAP;
 
 /// The starter tiles in a row for `n` starters and `room` points: all on
 /// one row when they fit, else rows of equal length, so four make 2 × 2
@@ -153,8 +149,8 @@ pub(super) fn modal(ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
     // short window, so the reason and Cancel and Build map stay in view.
     let line = ui.text_line_height_with_spacing();
     let spacing = ui.clone_style().item_spacing()[1];
-    let footer = 3.0 * line + theme::control_h() + 3.0 * spacing + theme::WINDOW_PADDING[1];
-    let tallest = ui.main_viewport().work_size()[1] - 2.0 * DIALOG_MARGIN;
+    let footer = 3.0 * line + theme::control_h() + 3.0 * spacing + space::dialog_inset()[1];
+    let tallest = ui.main_viewport().work_size()[1] - 2.0 * space::dialog_margin();
     let body_max = (tallest - ui.cursor_pos()[1] - footer).max(crate::ui::kit::tokens::rich_menu::MENU_TILE_H);
     let rows = count.div_ceil(columns);
     let body_h = rows as f32 * crate::ui::kit::tokens::rich_menu::MENU_TILE_H + rows.saturating_sub(1) as f32 * crate::ui::kit::tokens::rich_menu::MENU_TILE_GAP + 3.0 * line;

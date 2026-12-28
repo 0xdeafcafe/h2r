@@ -11,7 +11,7 @@ use dear_imgui_rs::{Condition, Key, MouseButton, MouseCursor, StyleVar, TextureI
 use super::bar;
 use super::colour::{Clip, Colour};
 use super::icon::{self, Icon};
-use super::tokens::{self as t, size};
+use super::tokens::{self as t, size, space};
 use super::touch::{Touch, fill, line, mid};
 use crate::theme;
 
@@ -179,11 +179,12 @@ pub(crate) fn target_feedback(ui: &Ui, answer: &Result<String, String>) {
 pub(crate) fn files_feedback(ui: &Ui, words: &str) {
     let size = ui.io().display_size();
     let w = ui.calc_text_size(words)[0];
-    let at = [(size[0] - w) * 0.5, size[1] - 48.0];
+    let at = [(size[0] - w) * 0.5, size[1] - (size::toolbar() + 20.0)];
+    let pad = space::edge() + 2.0;
     let dl = ui.get_foreground_draw_list();
-    dl.add_rect([3.0; 2], size.map(|p| p - 3.0), t::ACCENT).thickness(3.0).build();
-    dl.add_rect([at[0] - 10.0, at[1] - 6.0], [at[0] + w + 10.0, at[1] + 24.0], t::WINDOW).filled(true).build();
-    dl.add_text(at, t::TEXT, words);
+    dl.add_rect([3.0; 2], size.map(|p| p - 3.0), theme::look_colour(t::ACCENT)).thickness(3.0).build();
+    dl.add_rect([at[0] - pad, at[1] - 6.0], [at[0] + w + pad, at[1] + size::row() + 4.0], theme::look_colour(t::WINDOW)).filled(true).build();
+    dl.add_text(at, theme::look_colour(t::TEXT), words);
 }
 
 /// Rows from `a` to `b`, each `row` tall: a line shows between two of them

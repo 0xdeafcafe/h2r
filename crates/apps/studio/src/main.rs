@@ -419,9 +419,11 @@ fn run() -> Result<()> {
         app.pairing.set_game_start(start);
     }
     app.pairing.game_warms = studio::play::pair::game_warms_from_ini(&ini);
+    app.pairing.trial_options = studio::play::try_it::TryOptions::from_ini(&ini);
     app.frame.read_ini(&ini);
     app.model_view.backdrop = studio::app::pose_background::Backdrop::from_ini(&ini);
     app.pose.background = app.model_view.backdrop.background();
+    app.preview_light.restore_ini(&ini);
     app.refresh_packages();
     let disc = editor_core::default_disc(args.source.clone()).filter(|_| !args.no_disc);
     // The Map Pack: --mappack, else $H2_MAPPACK_ISO, else mappack.iso beside
@@ -722,6 +724,15 @@ fn run() -> Result<()> {
     Studio::name_process();
     let event_loop = EventLoop::new()?;
     event_loop.set_control_flow(ControlFlow::Poll);
+    #[cfg(all(feature = "native", debug_assertions))]
+    {
+        let proxy = event_loop.create_proxy();
+        if let Err(why) = studio::theme::start_live_look(&data_root, move || {
+            let _ = proxy.send_event(());
+        }) {
+            eprintln!("h2studio: live values worker: {why}");
+        }
+    }
     // An agent request wakes an idle window (studio::perf::Redraw).
     let proxy = event_loop.create_proxy();
     studio::api::server::set_waker(move || {
@@ -1199,6 +1210,8 @@ impl Win {
             .map_err(imgui_err)?;
         #[cfg(all(target_os = "macos", feature = "rules-web"))]
         studio::ui::rules_slot::begin();
+        #[cfg(all(feature = "native", debug_assertions))]
+        studio::theme::apply_live_look(main_ctx(&mut self.ctx)?.style_mut());
         let ui = main_ctx(&mut self.ctx)?.frame();
         let mut gpu = Gpu {
             device: &self.device,
@@ -1375,6 +1388,8 @@ impl Win {
         ini.push_str(&studio::play::pair::game_start_ini(app.pairing.game_start(), app.pairing.game_warms));
         ini.push_str(&app.frame.ini());
         ini.push_str(&app.model_view.backdrop.ini());
+        ini.push_str(&app.pairing.trial_options.ini());
+        ini.push_str(&app.preview_light.ini_fields());
         if let Err(e) = std::fs::write(ini_path(), ini) {
             eprintln!("h2studio: the layout was not saved: {e}");
         }
@@ -1968,6 +1983,10 @@ impl ApplicationHandler for Runner {
             }
         };
         let now = std::time::Instant::now();
+        #[cfg(all(feature = "native", debug_assertions))]
+        if studio::theme::poll_live_look() {
+            self.redraw.wake(now, "live look");
+        }
         if served > 0 {
             self.redraw.wake(now, "agent");
         }

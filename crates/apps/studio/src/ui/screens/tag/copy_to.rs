@@ -19,8 +19,6 @@ use crate::ui::kit::touch::{end_at, scroll, tight};
 use crate::ui::tags::TagsUi;
 
 const DIALOG: &str = "Copy to other tags###tag-copy-to";
-/// The rows under the list: how many are picked, and the foot.
-const UNDER: f32 = size::FORM_ROW + 2.0 * space::WORD + size::DIALOG_BUTTON[1];
 
 fn fits(name: &str, typed: &str) -> bool {
     let name = name.to_lowercase();
@@ -43,7 +41,8 @@ pub(super) fn draw(ui: &Ui, app: &App, st: &mut TagsUi, actions: &mut Vec<Action
         end_at(ui, [x, y + space::ICON]);
         let other = |t: &&crate::app::tag_doc::TagEntry| t.group == group && t.id != ask.tag && t.access == Access::Edit;
         let list: Vec<_> = doc.tags().iter().filter(other).filter(|t| fits(&t.name, &ask.find)).collect();
-        let room = [w, (ui.content_region_avail()[1] - UNDER).max(size::ROW)];
+        let under = size::form_row() + 2.0 * space::word() + size::dialog_button_height();
+        let room = [w, (ui.content_region_avail()[1] - under).max(size::row())];
         if list.is_empty() {
             feedback::empty(ui, "tag-copy-to-none", Icon::Search, "No other tag of this class can take it", "", None, room);
         } else {

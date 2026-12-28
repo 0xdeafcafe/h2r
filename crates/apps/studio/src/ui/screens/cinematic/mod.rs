@@ -233,6 +233,9 @@ impl Cinematic {
             }
             return;
         }
+        if theirs && crate::ui::kit::rename::pressed(ui) {
+            self.side.rename(cx);
+        }
         let head = cx.app.cinematics.playhead;
         if pressed(ui, Key::Escape) {
             if cx.app.cinematics.possessed.is_some() {

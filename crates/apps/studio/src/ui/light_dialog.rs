@@ -5,12 +5,17 @@
 //! memory profile. Once started it shows each map's bar and the whole
 //! queue's; closing it leaves the queue running. Opened from the
 //! Level menu.
+use std::collections::BTreeSet;
+
 use dear_imgui_rs::{StyleColor, Ui};
 
 use crate::app::App;
 use crate::app::light_queue::{Dialog, Item, ItemState, Scope, Section};
 use crate::theme;
+use crate::ui::kit::selection::{self, Drag, Follow};
 use crate::ui::kit::tips;
+
+pub(super) type MapSweep = Option<Drag<BTreeSet<String>>>;
 
 /// The dialog's inner width, points.
 const WIDTH: f32 = 540.0;
@@ -33,16 +38,17 @@ const MEMORY_DOES: [&str; 3] = [
 /// docs/apps/studio/frame.md, "Tool pages"), open while
 /// `light_bake.dialog.open` is: the setup form, or the queue once it runs.
 /// Closing it leaves the queue running.
-pub(super) fn page(ui: &Ui, app: &mut App) {
+pub(super) fn page(ui: &Ui, app: &mut App, sweep: &mut MapSweep) {
     let show_queue = !app.light_bake.queue.items.is_empty() && !app.light_bake.dialog.setup;
-    let close = if show_queue { queue_view(ui, app) } else { form(ui, app) };
+    let close = if show_queue { queue_view(ui, app) } else { form(ui, app, sweep) };
     if close {
+        *sweep = None;
         app.light_bake.dialog.open = false;
     }
 }
 
 /// The setup form; whether it was closed.
-fn form(ui: &Ui, app: &mut App) -> bool {
+fn form(ui: &Ui, app: &mut App, sweep: &mut MapSweep) -> bool {
     app.light_queue_count_current();
     let current = app.light_bake_map(None);
     let scope = app.light_bake.dialog.scope;
@@ -56,9 +62,12 @@ fn form(ui: &Ui, app: &mut App) -> bool {
     if let Some(i) = crate::ui::kit::tabs::segmented_tips(ui, &SCOPE_LABELS, &["Bakes the level that is open", "Bakes the maps you pick below", "Bakes every map made here"], "lq-scope", d.scope as usize) {
         d.scope = [Scope::Current, Scope::Maps, Scope::All][i];
     }
+    if d.scope != Scope::Maps {
+        *sweep = None;
+    }
     match d.scope {
         Scope::Current => current_map(ui, d, current.as_deref()),
-        Scope::Maps => map_list(ui, d, &sections),
+        Scope::Maps => map_list(ui, d, &sections, sweep),
         Scope::All => {
             crate::ui::kit::words::readout(
                 ui,
@@ -140,11 +149,12 @@ fn current_map(ui: &Ui, d: &mut Dialog, current: Option<&str>) {
 
 /// The searchable multi-select of maps, grouped as the level picker
 /// groups them, each group with a select all.
-fn map_list(ui: &Ui, d: &mut Dialog, sections: &[Section]) {
+fn map_list(ui: &Ui, d: &mut Dialog, sections: &[Section], sweep: &mut MapSweep) {
     crate::ui::kit::field::Search::new("lq-search", "Search maps", 260.0).show(ui, &mut d.query, &mut false).0;
     ui.same_line();
     crate::ui::kit::words::readout(ui, &format!("{} ticked", d.picked.len()), None);
     if sections.is_empty() {
+        *sweep = None;
         crate::ui::kit::words::readout(ui, "No map matches", Some(theme::FAINT));
         return;
     }
@@ -153,11 +163,29 @@ fn map_list(ui: &Ui, d: &mut Dialog, sections: &[Section]) {
     let rows: usize = sections.iter().map(|s| s.maps.len() + 1).sum();
     let width = crate::ui::kit::dialog::dialog_width(ui, WIDTH);
     theme::bounded_list(ui, "##lq-maps", width, row, rows, 12, || {
+        let origin = ui.cursor_screen_pos();
+        let view = selection::window(ui);
+        let drag = sweep.take().map(|mut drag| {
+            let state = drag.follow(ui);
+            (drag, state)
+        });
+        let swept = matches!(&drag, Some((_, Follow::Box { .. } | Follow::Cancelled)));
+        let marked = match &drag {
+            Some((drag, Follow::Box { point, done })) => {
+                if !done {
+                    selection::scroll(ui, *point, view);
+                }
+                let from = [origin[0] + drag.from[0], origin[1] + drag.from[1]];
+                Some(selection::bounds(from, selection::clamp(*point, view)))
+            }
+            _ => None,
+        };
+        let mut hits = Vec::new();
         for (n, section) in sections.iter().enumerate() {
             let all_on = section.maps.iter().all(|(stem, _)| d.picked.contains(stem));
             crate::ui::kit::words::readout(ui, &section.label.to_uppercase(), Some(theme::FAINT));
             ui.same_line_with_pos(width - 110.0);
-            if tips::told(ui, crate::ui::kit::button::ghost(ui, if all_on { "Clear" } else { "Select all" }, &format!("lq-section-{n}")), "Picks every map of this group, or none of them") {
+            if tips::told(ui, crate::ui::kit::button::ghost(ui, if all_on { "Clear" } else { "Select all" }, &format!("lq-section-{n}")), "Picks every map of this group, or none of them") && !swept {
                 for (stem, _) in &section.maps {
                     if all_on {
                         d.picked.remove(stem);
@@ -169,11 +197,36 @@ fn map_list(ui: &Ui, d: &mut Dialog, sections: &[Section]) {
             for (stem, title) in &section.maps {
                 let label = if title.eq_ignore_ascii_case(stem) { title.clone() } else { format!("{title} \u{b7} {stem}") };
                 let mut on = d.picked.contains(stem);
-                if tips::told(ui, crate::ui::kit::button::flip_setting(ui, &label, &format!("lq-map-{n}-{stem}"), &mut on), "Bakes this map with the others that are on") {
+                let clicked = tips::told(ui, crate::ui::kit::button::flip_setting(ui, &label, &format!("lq-map-{n}-{stem}"), &mut on), "Ticks this map. Drag a box to tick several maps");
+                let bounds = [[view[0][0], ui.item_rect_min()[1]], [view[1][0], ui.item_rect_max()[1]]];
+                if drag.is_none() && sweep.is_none() && selection::pressed(ui, bounds) {
+                    let [x, y] = ui.io().mouse_pos();
+                    *sweep = Some(Drag::new(ui, [x - origin[0], y - origin[1]], d.picked.clone()));
+                }
+                if marked.is_some_and(|rect| selection::overlaps(rect, bounds)) {
+                    hits.push(stem.clone());
+                }
+                if clicked && !swept {
                     if on {
                         d.picked.insert(stem.clone());
                     } else {
                         d.picked.remove(stem);
+                    }
+                }
+            }
+        }
+        if let Some((drag, state)) = drag {
+            match state {
+                Follow::Waiting => *sweep = Some(drag),
+                Follow::Click => {}
+                Follow::Cancelled => d.picked = drag.before,
+                Follow::Box { done, .. } => {
+                    d.picked = drag.mode.apply(&drag.before, hits);
+                    if !done {
+                        *sweep = Some(drag);
+                        if let Some(rect) = marked {
+                            selection::paint(view, rect);
+                        }
                     }
                 }
             }

@@ -107,7 +107,10 @@ picked in the graph. What is wrong is said at the top, and as a count in the
 status bar: no place to come from, an end no rule makes for, an area that is
 gone. With no flock picked the pane has what the next one is.
 
-The Flocks pane lists every flock of the level, with a search.
+The Flocks pane lists every flock of the level, with a search. F2 edits the
+focused row's name. Return keeps the name in the list or in the Flock pane,
+and Escape puts it back. A blank or taken name shows why beside the draft
+(`creatures/list.rs`, `creatures/form.rs`).
 
 ### What they are
 

@@ -385,3 +385,14 @@ mod tests {
         );
     }
 }
+
+/// Only explicit names. Animation keys, pickup prompts and variant names
+/// describe something else, even when they are the first string in a tag.
+pub(crate) fn authored_name(doc: &TagDoc, id: TagId) -> Option<String> {
+    let tag = doc.tag(id)?;
+    let layout = doc.layout(id)?;
+    layout.fields.iter()
+        .filter(|f| matches!(f.name.as_str(), "name" | "display_name"))
+        .filter(|f| matches!(f.kind, Kind::StringId | Kind::Text { .. }))
+        .find_map(|f| field_name(doc, id, tag.address, f))
+}

@@ -1,5 +1,5 @@
 //! A weapon's scope as a sight, read and written for Studio
-//! (docs/apps/studio/design/vr.md, "Hold"). The file is
+//! (docs/apps/studio/design/vr.md, "Weapons"). The file is
 //! `content/vr/sights/<weapon>.sight.yaml`; the renderer is built with it, so
 //! an edit is in the game from the next build.
 use vr_grip::sight::VrSightDoc;

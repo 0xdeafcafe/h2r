@@ -57,7 +57,8 @@ impl Pen {
     /// pressed.
     pub(in crate::ui::screens) fn buttons(&mut self, ui: &Ui, all: &[Button<'_>]) -> Option<usize> {
         let mut at = [self.x, self.y];
-        let [least, tall] = size::DIALOG_BUTTON;
+        let least = size::DIALOG_BUTTON[0];
+        let tall = size::dialog_button_height();
         let mut hit = None;
         for (n, button) in all.iter().enumerate() {
             let w = button.natural(ui).max(least);

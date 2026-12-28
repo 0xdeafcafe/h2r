@@ -23,7 +23,7 @@ axum-server = { version = "=0.7.3", default-features = false, features = ["arc-s
 backtrace = { version = "=0.3.77", default-features = false, features = ["default", "std"] }
 base64 = { version = "=0.22.1", default-features = false, features = ["alloc", "default", "std"] }
 brotli = { version = "=9.1.3", default-features = false, features = ["alloc-stdlib", "default", "std"] }
-burn = { version = "=0.20.1", default-features = false, features = ["autodiff", "burn-autodiff", "burn-ndarray", "ndarray", "std"] }
+burn = { version = "=0.20.1", default-features = false, features = ["autodiff", "burn-autodiff", "burn-ndarray", "burn-wgpu", "metal", "ndarray", "std", "wgpu"] }
 bytemuck = { version = "=1.25.2", default-features = false, features = ["aarch64_simd", "avx512_simd", "bytemuck_derive", "derive", "extern_crate_alloc", "min_const_generics", "wasm_simd"] }
 bytes = { version = "=1.12.1", default-features = false, features = ["default", "extra-platforms", "std"] }
 cc = { version = "=1.11.2", default-features = false, features = ["parallel"] }
@@ -125,6 +125,7 @@ wasmparser = { version = "=0.228.0", default-features = false, features = ["comp
 webp = { version = "=0.3.1", default-features = false }
 wgpu = { version = "=30.0.2", default-features = false, features = ["default", "dx12", "fragile-send-sync-non-atomic-wasm", "gles", "metal", "parking_lot", "serde", "std", "vulkan", "web", "webgpu", "wgsl"] }
 winit = { version = "=0.30.13", default-features = false, features = ["ahash", "bytemuck", "default", "memmap2", "percent-encoding", "rwh_06", "sctk", "sctk-adwaita", "wayland", "wayland-backend", "wayland-client", "wayland-csd-adwaita", "wayland-dlopen", "wayland-protocols", "wayland-protocols-plasma", "x11", "x11-dl", "x11rb"] }
+zip = { version = "=7.4.0", default-features = false }
 zlib-rs = { version = "=0.6.8", default-features = false, features = ["c-allocator", "default", "rust-allocator", "std"] }
 zstd = { version = "=0.11.2+zstd.1.5.2", default-features = false, features = ["arrays", "default", "legacy", "zdict_builder"] }
 zune-core = { version = "=0.5.3", default-features = false, features = ["std"] }

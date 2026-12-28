@@ -210,7 +210,7 @@ pub(crate) fn direction_ball(ui: &Ui, id: &str, yaw: &mut f32, pitch: &mut f32, 
     let (hovered, active) = (on.hovered, on.held);
     let [x, y] = on.min;
     let c = [x + size * 0.5, y + size * 0.5];
-    let r = (size * 0.5 - space::ICON - 1.0).max(1.0);
+    let r = (size * 0.5 - space::icon() - 1.0).max(1.0);
     let mut changed = false;
     if active && ui.is_mouse_down(MouseButton::Left) && theme::posed().is_none() && theme::off_now().is_none() {
         let m = ui.io().mouse_pos();
@@ -278,13 +278,13 @@ fn nearer_upper(at: f32, lo: f32, hi: f32) -> bool {
 /// range. Drag a handle; the numbers show on hover or drag. Whether
 /// either end changed.
 pub(crate) fn range_bar(ui: &Ui, id: &str, lo: &mut f32, hi: &mut f32, bounds: [f32; 2], width: f32) -> bool {
-    let h = size::FIELD;
+    let h = size::field();
     let shown = format!("{lo:.2} to {hi:.2}");
     let tip = Tip::new("Range", "Drag either end. Up and Down pick an end, Left and Right move it").note(&shown);
     let on = touch(ui, &format!("##{id}"), [width, h], &tip);
     let (hovered, active) = (on.hovered, on.held);
     let [x, y] = on.min;
-    let pad = space::ICON + 1.0;
+    let pad = space::icon() + 1.0;
     let (x0, x1) = (x + pad, x + width - pad);
     let span = (bounds[1] - bounds[0]).max(f32::EPSILON);
     let to_x = |v: f32| x0 + (x1 - x0) * bar_fraction(v, bounds[0], bounds[1]);

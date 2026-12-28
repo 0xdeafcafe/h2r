@@ -31,6 +31,7 @@ use crate::fields;
 use crate::fields::shader::CodeUi;
 use crate::theme;
 use crate::ui::interact;
+use crate::ui::picture_actions;
 use crate::ui::kit::button::{Button, Tool};
 use crate::ui::kit::feedback::{self, Level};
 use crate::ui::kit::field::Combo;
@@ -211,6 +212,10 @@ impl Material {
             cx.actions.push(sheet::edit(id, vec![sheet.graph.tidy(&nodes)]));
         }
 
+        bar::gap(ui);
+        let target = picture_actions::material(format!("graph:{id}"));
+        picture_actions::tool(ui, "material-graph-maker", size::TOOL, &target, cx.actions);
+
         const VIEWS: [(&str, &str); 2] = [("Graph", "The material as nodes joined by lines"), ("Form", "Every node's values, one under another")];
         let mut right = x + width - tabs::switch_width(ui, &VIEWS);
         ui.set_cursor_screen_pos([right, y]);
@@ -247,7 +252,13 @@ impl Material {
         if button.show(ui) {
             cx.actions.push(Action::Material(MaterialAction::MakeGraph(id)));
         }
-        let left = x + button.natural(ui) + space::WORD;
+        let mut left = x + button.natural(ui) + space::WORD;
+        if let Some(entry) = cx.app.shown_tags().tag(id) {
+            let target = picture_actions::material(format!("shad:{}", entry.name));
+            ui.set_cursor_screen_pos([left, y]);
+            picture_actions::tool(ui, "material-tag-maker", size::TOOL, &target, cx.actions);
+            left += size::TOOL + space::WORD;
+        }
 
         const VIEWS: [(&str, &str); 4] = [
             ("Form", "Its pictures, colours and numbers"),

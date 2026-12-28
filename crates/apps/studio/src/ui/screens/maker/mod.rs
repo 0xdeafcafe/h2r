@@ -1,14 +1,12 @@
-//! Make (docs/apps/studio/asset-makers.md, "The Make page"): the two makers
-//! that need a page of their own. **Like another** has three pictures made
-//! in the style of one of the game's ([`like`]); **From code** runs a script
-//! that draws a picture or writes a sound, with a control for each of its
-//! values ([`code`]). Both keep into a package ([`keep`]). Everything else
-//! there is to make starts from File > New. The work is `App::make_*`, the
-//! same calls `make.*` runs; Keep is the owner's press here.
+//! Make (docs/apps/studio/asset-makers.md, "The Make page"). Pictures uses
+//! references to make a picture or material, with a preview before Keep.
+//! From code runs a script with a control for each value. The page and
+//! `make.*` share the same app jobs.
 
 mod code;
 mod keep;
 mod like;
+mod references;
 
 use std::path::Path;
 
@@ -28,7 +26,7 @@ use crate::ui::shell::{Bars, Cell, Cx, Pane, Place, Screen, Status};
 
 const ABOUT: &str = "about";
 const VIEWS: [(&str, &str); 2] = [
-    ("Like another", "Pictures in the style of one of the game's (1)"),
+    ("Pictures", "Make a picture or material from references (1)"),
     ("From code", "A picture or a sound that a script makes (2)"),
 ];
 
@@ -37,6 +35,14 @@ const GO_KEY: &str = "Make them, or run the script";
 const KEEP_KEY: &str = "Keep what was made";
 const OPEN_KEY: &str = "Open what was made";
 const AGAIN_KEY: &str = "Compare again, or have the assistant write it";
+
+fn with_references(app: &App) -> bool {
+    app.maker.ui.view == View::Like && app.maker.ui.picture.is_some()
+}
+
+pub(in crate::ui) fn takes_references(app: &App) -> bool {
+    has_keys(app) && with_references(app)
+}
 
 /// Whether the keyboard is the page's.
 pub(in crate::ui) fn has_keys(app: &App) -> bool {
@@ -63,12 +69,14 @@ fn open(file: &Path) {
 #[derive(Default)]
 pub(in crate::ui) struct Maker {
     like: like::Like,
+    references: references::References,
     code: code::Code,
 }
 
 impl Maker {
     fn go(&mut self, cx: &mut Cx<'_, '_>) {
         match cx.app.maker.ui.view {
+            View::Like if with_references(cx.app) => self.references.go(cx.app),
             View::Like => self.like.go(cx.app),
             View::Code => code::run(cx.app),
         }
@@ -76,6 +84,7 @@ impl Maker {
 
     fn keep(&mut self, cx: &mut Cx<'_, '_>) {
         match cx.app.maker.ui.view {
+            View::Like if with_references(cx.app) => self.references.keep(cx.app),
             View::Like => self.like.keep(cx.app),
             View::Code => self.code.keep(cx.app),
         }
@@ -83,6 +92,7 @@ impl Maker {
 
     fn open(&self, app: &App) {
         let file = match app.maker.ui.view {
+            View::Like if with_references(app) => self.references.preview(app),
             View::Like => like::sheet(app),
             View::Code => code::output(app),
         };
@@ -102,6 +112,8 @@ impl Maker {
         if io.key_super() || io.key_ctrl() {
             if pressed(Key::Enter) {
                 self.go(cx);
+            } else if pressed(Key::V) && with_references(cx.app) {
+                self.references.paste(cx.app);
             }
             return;
         }
@@ -113,7 +125,7 @@ impl Maker {
             cx.app.make_show(View::Like);
         } else if pressed(Key::Key2) {
             cx.app.make_show(View::Code);
-        } else if by != 0 {
+        } else if by != 0 && !with_references(cx.app) {
             self.like.step(cx.app, by);
         } else if pressed(Key::K) {
             self.keep(cx);
@@ -121,6 +133,7 @@ impl Maker {
             self.open(cx.app);
         } else if pressed(Key::R) {
             match cx.app.maker.ui.view {
+                View::Like if with_references(cx.app) => {}
                 View::Like => self.like.compare_again(cx.app),
                 View::Code => code::have_written(cx.app),
             }
@@ -157,6 +170,7 @@ impl Screen for Maker {
         self.keys(cx);
         let room = says(cx, cx.room);
         match cx.app.maker.ui.view {
+            View::Like if with_references(cx.app) => self.references.draw(cx, room),
             View::Like => self.like.draw(cx, room),
             View::Code => self.code.draw(cx, room),
         }
@@ -169,6 +183,7 @@ impl Screen for Maker {
     fn pane(&mut self, _id: &str, cx: &mut Cx<'_, '_>) {
         self.keys(cx);
         match cx.app.maker.ui.view {
+            View::Like if with_references(cx.app) => self.references.rows(cx),
             View::Like => self.like.rows(cx),
             View::Code => self.code.rows(cx),
         }
@@ -184,6 +199,9 @@ impl Screen for Maker {
         if let Some(n) = tabs::switch(ui, "maker-view", &VIEWS, view as usize) {
             cx.app.make_show([View::Like, View::Code][n]);
         }
+        if view == View::Like && with_references(cx.app) {
+            return;
+        }
         bar::gap(ui);
         match view {
             View::Like => self.like.tools(cx),
@@ -193,6 +211,7 @@ impl Screen for Maker {
 
     fn status(&self, app: &App) -> Status {
         let (hint, words) = match app.maker.ui.view {
+            View::Like if with_references(app) => ("Cmd+Enter makes the picture. K keeps it after preview.", self.references.status(app)),
             View::Like => ("Left and Right pick one, K keeps it. The game's own picture is measured, never sent", like::state(app)),
             View::Code => ("Cmd+Enter runs the script, K keeps what it made", code::state(app)),
         };

@@ -500,6 +500,8 @@ pub enum Action {
     FacePoint(Option<[f32; 3]>),
     AddVolume { frame: Option<Frame>, kill: bool },
     SetVolumeFrame { index: usize, frame: Frame, merge: Option<u64> },
+    NameObject { block: BlockKind, index: usize, name: Option<String> },
+    NameVolume { index: usize, name: Option<String> },
     RemoveVolume(VolumeKind, usize),
     LinkBsp(BspSwitch),
     /// Let a full list of the level grow.
@@ -819,6 +821,7 @@ pub struct App {
     pub(crate) effect_made: Option<(map::TagId, Vec<::effect_edit::ItemId>)>,
     /// The picture that is painted.
     pub(crate) pixels: pixels::Pixels,
+    pub(crate) upscale: crate::upscale::Upscale,
     pub(crate) picture_material: picture_material::PictureMaterial,
     /// The clips that are open, and what the Clip page shows of them.
     pub(crate) anim: anim::Anim,
@@ -834,6 +837,7 @@ pub struct App {
     pub(crate) art_reads: art_reads::ArtReads,
     /// What moves by itself in the pictures of an object goes by this.
     pub(crate) object_clock: object_clock::Clock,
+    pub preview_light: object_light::PreviewLight,
     /// The reads of the disc that a screen makes in its own frame.
     disc_waits: disc_reads::Waits,
     /// What the Preview pane and the Model screen show of a model.
@@ -865,6 +869,7 @@ pub struct App {
     pub(crate) pictures: documents::Pictures,
     /// The tags of every map of the disc.
     pub(crate) every_map: every_map::EveryMap,
+    pub(crate) things: graph::things::Cache,
     /// The maps the visitor built, and the one that is being built.
     pub(crate) made_maps: made_maps::MadeMaps,
     pub dialogs: made_maps::Dialogs,
@@ -961,6 +966,7 @@ impl App {
             shader_graphs: Default::default(),
             pictures: Default::default(),
             every_map: Default::default(),
+            things: Default::default(),
             made_maps: Default::default(),
             package_levels: Default::default(),
             xbox: Default::default(),
@@ -982,6 +988,7 @@ impl App {
             effect_clip: None,
             effect_made: None,
             pixels: Default::default(),
+            upscale: Default::default(),
             picture_material: Default::default(),
             anim: Default::default(),
             pose: pose::PoseStudio::for_previews(),
@@ -991,6 +998,7 @@ impl App {
             new_asset: Default::default(),
             art_reads: Default::default(),
             object_clock: Default::default(),
+            preview_light: Default::default(),
             disc_waits: Default::default(),
             model_view: Default::default(),
             preview_level: Default::default(),
@@ -1436,6 +1444,14 @@ impl App {
             Action::SetVolumeFrame { index, frame, merge } => {
                 let r = self.session.edit_volume_frame(index, &frame, merge);
                 self.ok_or_log(r);
+            }
+            Action::NameObject { block, index, name } => {
+                let result = self.session.name_object(block, index, name.as_deref());
+                self.ok_or_log(result);
+            }
+            Action::NameVolume { index, name } => {
+                let result = self.session.name_volume(index, name.as_deref());
+                self.ok_or_log(result);
             }
             Action::RemoveVolume(kind, i) => self.remove_volume(kind, i),
             Action::LinkBsp(link) => {

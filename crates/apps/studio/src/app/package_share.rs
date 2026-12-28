@@ -279,6 +279,12 @@ pub fn check(data: &Path, store: &Path, id: &str, who: Option<(&str, Xuid)>, uns
     if loaded.package.manifest.items.is_empty() {
         c.stop("There is nothing in it yet.", None);
     }
+    if loaded.files.iter().any(|(path, bytes)| {
+        path.ends_with(".provenance.json")
+            && super::asset_maker::picture_references::provenance_has_halo(bytes)
+    }) {
+        c.note("Contains art made from a Halo picture.", None);
+    }
     let from_disc = {
         let files = loaded.files.iter().map(|(name, bytes)| (name.as_str(), bytes.as_slice()));
         disc_mark::check_package(&loaded.package.manifest, files, Way::Publish).err()

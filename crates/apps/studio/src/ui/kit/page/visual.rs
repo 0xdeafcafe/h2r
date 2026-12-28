@@ -45,7 +45,7 @@ impl Default for Visual {
 }
 
 pub(super) fn draw(ui: &Ui, sample: &mut Visual) {
-    const WIDTH: f32 = COLUMN - space::EDGE;
+    let width = COLUMN - space::edge();
     states(ui, "##visual-adjustments", |row| {
         row("Dial", &mut |state| {
             let _off = theme::off(ui, state.off());
@@ -58,19 +58,19 @@ pub(super) fn draw(ui: &Ui, sample: &mut Visual) {
             let _off = theme::off(ui, state.off());
             let (mut yaw, mut pitch) = (40.0, if state == State::Changed { -25.0 } else { 45.0 });
             let (yaw, pitch) = if state == State::Live { (&mut sample.yaw, &mut sample.pitch) } else { (&mut yaw, &mut pitch) };
-            adjust::direction_ball(ui, "direction", yaw, pitch, size::DIAL + space::EDGE, -90.0);
+            adjust::direction_ball(ui, "direction", yaw, pitch, size::DIAL + space::edge(), -90.0);
         });
         row("Range", &mut |state| {
             let _off = theme::off(ui, state.off());
             let (mut lo, mut hi) = (0.2, if state == State::Changed { 0.5 } else { 0.8 });
             let (lo, hi) = if state == State::Live { (&mut sample.low, &mut sample.high) } else { (&mut lo, &mut hi) };
-            adjust::range_bar(ui, "range", lo, hi, [0.0, 1.0], WIDTH);
+            adjust::range_bar(ui, "range", lo, hi, [0.0, 1.0], width);
         });
         row("Value bar", &mut |state| {
             let _off = theme::off(ui, state.off());
             let mut amount = if state == State::Changed { 6 } else { 4 };
             let amount = if state == State::Live { &mut sample.amount } else { &mut amount };
-            adjust::count_bar(ui, "count", "Count", amount, 1, 8, WIDTH);
+            adjust::count_bar(ui, "count", "Count", amount, 1, 8, width);
         });
         row("Icon choices", &mut |state| {
             let _off = theme::off(ui, state.off());
@@ -111,7 +111,7 @@ pub(super) fn draw(ui: &Ui, sample: &mut Visual) {
                 ("Empty preview", "Open", "Opens the preview")
             };
             let action = EmptyAction { id: "open-preview", label, does, off: state.off() };
-            if empty_card(ui, [WIDTH, 116.0], theme::icon::MAP, title, "", Some(action)) && state == State::Live {
+            if empty_card(ui, [width, 116.0], theme::icon::MAP, title, "", Some(action)) && state == State::Live {
                 sample.preview = !sample.preview;
             }
         });

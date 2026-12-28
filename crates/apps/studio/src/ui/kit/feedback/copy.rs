@@ -23,7 +23,7 @@ pub(crate) fn copy_line(ui: &Ui, id: &str, text: &str, colour: [f32; 4]) {
     let tip = Tip::new("Message", "Copies the full message").note(text);
     let on = touch::touch(ui, &format!("##message-{id}"), [width, height], &tip);
     let dl = theme::paint();
-    dl.add_text(origin, colour, &shown);
+    dl.add_text(origin, theme::look_colour(colour), &shown);
     on.ring(ui, &dl, false);
     if on.pressed || (on.clicked && on.focused && !ui.is_mouse_released(MouseButton::Left)) {
         crate::ui::console::copy_text(ui, text);

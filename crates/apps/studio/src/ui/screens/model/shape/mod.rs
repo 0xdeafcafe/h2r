@@ -42,7 +42,6 @@ use crate::ui::shell::{Cell, Cx};
 pub(super) use self::hand::{ARM, Eye};
 
 const ABOUT_W: f32 = 104.0;
-const SEEN_W: f32 = 96.0;
 const BRUSH_W: f32 = 64.0;
 
 /// What a press on the picture does.
@@ -425,13 +424,10 @@ impl Shape {
         if Tool::new("shape-both", Icon::Mirror, "Both sides", does).switch(self.both).off(off).show(ui) {
             self.both = !self.both;
         }
-        bar::gap(ui);
-        bar::word(ui, "Seen from");
-        self.seen_from(cx, SEEN_W, true);
     }
 
     /// Which copy, by distance, is in hand.
-    fn seen_from(&mut self, cx: &mut Cx<'_, '_>, w: f32, in_bar: bool) {
+    pub(super) fn seen_from(&mut self, cx: &mut Cx<'_, '_>, id: &str, width: f32) {
         let now = self.now();
         let of = now.as_ref().map_or(0, |n| n.sections.len());
         let names: Vec<String> = (0..of).map(|n| seen_words(n, of)).collect();
@@ -441,10 +437,8 @@ impl Shape {
             1 => Some("It is drawn the same from everywhere"),
             _ => None,
         };
-        let tip = Tip::new("Seen from", "The level draws a plainer copy from further away. This is the one you change");
-        let id = if in_bar { "shape-seen" } else { "shape-seen-row" };
-        let combo = Combo::new(id, tip, names.get(self.copy).copied().unwrap_or("Near"), w).off(off);
-        let combo = if in_bar { combo.bar() } else { combo };
+        let tip = Tip::new("Seen from", "Which copy you change, near or far");
+        let combo = Combo::new(id, tip, names.get(self.copy).copied().unwrap_or("Near"), width).off(off);
         if let Some(n) = combo.choose(cx.ui, &names, self.copy) {
             self.copy = n;
         }

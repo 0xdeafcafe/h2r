@@ -5305,6 +5305,7 @@ dependencies = [
  "tag-defs-data",
  "tags",
  "tags-material",
+ "texture-pack",
  "timeline",
  "variants",
  "vfs",
@@ -13509,6 +13510,7 @@ dependencies = [
  "tempfile",
  "term-core",
  "term-keys",
+ "texture-upscale",
  "timeline",
  "ureq",
  "variants",
@@ -13946,6 +13948,41 @@ name = "textdistance"
 version = "1.1.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "532cbb774382eea9ffe11f3af24901c969bee04f3b573d70bdaa18fd3a53799d"
+
+[[package]]
+name = "texture-pack"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "content",
+ "gfx",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "tempfile",
+ "zstd-any",
+]
+
+[[package]]
+name = "texture-upscale"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "assets",
+ "burn",
+ "editor-core",
+ "gfx",
+ "map",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "tags",
+ "tempfile",
+ "texture-pack",
+ "ureq",
+ "xbe",
+ "zip",
+]
 
 [[package]]
 name = "theater-state"

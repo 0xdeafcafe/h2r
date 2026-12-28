@@ -28,7 +28,9 @@ pub(crate) mod feedback;
 pub(crate) mod field;
 pub(crate) mod find;
 pub(crate) mod findings;
+pub(crate) mod flags;
 pub(crate) mod flat;
+pub(crate) mod focus;
 pub(crate) mod form;
 pub(crate) mod graph;
 pub(crate) mod grid;
@@ -37,6 +39,8 @@ pub(crate) mod hex;
 pub(crate) mod icon;
 mod icon_art;
 pub(crate) mod inset;
+#[cfg(all(feature = "native", debug_assertions))]
+pub(crate) mod look_values;
 pub(crate) mod keys;
 pub(crate) mod lines;
 pub(crate) mod list;
@@ -64,8 +68,10 @@ mod never;
 mod raw;
 #[cfg(test)]
 mod told;
+pub(crate) mod rename;
 pub(crate) mod row;
 pub(crate) mod run;
+pub(crate) mod selection;
 pub(crate) mod splash;
 pub(crate) mod split;
 pub(crate) mod stage;
@@ -95,6 +101,7 @@ use dear_imgui_rs::Ui;
 /// Before the window's first part draws.
 pub(crate) fn begin_frame(ui: &Ui) {
     drag::begin(ui);
+    selection::begin(ui);
     tips::begin();
     keys::begin(ui);
     colour::begin(ui);
@@ -105,6 +112,7 @@ pub(crate) fn end_frame(ui: &Ui) {
     colour::end(ui);
     drag::draw(ui);
     tips::draw(ui);
+    focus::end(ui);
     keys::draw(ui);
     menu::end(ui);
 }

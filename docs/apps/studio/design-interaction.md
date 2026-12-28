@@ -88,7 +88,7 @@ segments, the snap and nudge steps) sit under a group label of the same
 menu, aligned with the rows' titles.
 
 A menu row explains its command, or why it is off, in its tooltip. An
-explanation is at most 44 characters (the catalogue's test holds it). The
+explanation is at most 60 characters (the catalogue's test holds it). The
 rows come from the command catalogue (`app/commands/catalogue.rs`,
 [frame.md](frame.md#menus)).
 
@@ -115,16 +115,16 @@ Studio places it against the button instead
 | Across | left edges level; right edges level when the button's centre is in the viewport's right half or a left-aligned popup would cross its right edge |
 | Edges | kept 4 pt inside the viewport's work area |
 | Width | never narrower than the button; a caller's own size bounds still hold |
-| Closing | **Escape** closes it, in the frame the key is pressed (`kit::popup_anchor::AnchoredPopup`, returned by every popup's Begin: `begin_popup_below` and `begin_placed`, which the menu, dropdown, context menu and pane-dot helpers go through; a choice field uses the same popup frame through `field::Combo`). A body with an Escape of its own sees the key first, and a text field in it (a filter) keeps the key. |
+| Closing | **Escape** closes the top popup. A field being edited or a body with its own Escape action sees the key first. The kit's popup frame (`kit::popup_anchor::AnchoredPopup`) closes the popup in the same frame when the body leaves Escape available. A popup or modal returns keyboard focus to the control that opened it (`kit::focus`). |
 
-`controls::menu`, `drop_menu`, `field_menu` and the pane menus
+The kit's menus, choice fields and pane menus
 do this for every menu they draw. A site with its own popup opens it with
-`controls::open_popup_below` (which keeps the last item as the anchor)
-and begins it with `controls::begin_popup_below`, or places the popup and
-begins it with `controls::begin_placed` (never Dear ImGui's own
+`kit::popup_anchor::open_popup_below` (which keeps the last item as the anchor)
+and begins it with `kit::popup_anchor::begin_popup_below`, or places the popup and
+begins it with `kit::popup_anchor::begin_placed` (never Dear ImGui's own
 `begin_popup`, which Escape would not close). A button drawn
 on a draw list with its own hit test opens with
-`controls::open_popup_from` and its rectangle. A helper that draws
+`kit::popup_anchor::open_popup_from` and its rectangle. A helper that draws
 layout items after its button wraps them in
 `popup_anchor::keep_last_item`, so the button stays the anchor.
 
@@ -133,9 +133,9 @@ and the level picker opens under the toolbar's **Open**
 (`chain_row::popup_at`). A page can open the game's menu with a state's
 button (`Fix::PairGame`).
 
-A right-click menu opens beside the item it belongs to, by the same
-rule (`controls::context_menu`): a tab's under the tab, a row's under the
-row. These stay at the mouse: a right click on empty space, the viewport's
+The menu key and Shift+F10 open the same context menu as a right click.
+It opens beside its tab, row, card or node using the item's rectangle
+(`ui/kit/menu.rs`, `context` and `context_at`). These stay at the mouse: a right click on empty space, the viewport's
 key menus (Add, the pie, Tool), and lists a menu's row opens (More's
 tool lists, View's grid steps, a package's Rename…), which open where
 that row was. Modals are centred ([Views are anchored](#views-are-anchored)); a tool is a page ([A tool is a tab](#a-tool-is-a-tab-a-modal-only-asks)).
@@ -170,9 +170,9 @@ a place it is re-placed at every frame:
 | Kind | Held to | How |
 |---|---|---|
 | Pane, and a tool's page | a region of the frame's docking layout; a tool is a page of the strip ([A tool is a tab](#a-tool-is-a-tab-a-modal-only-asks)) | `frame::pinned`, `frame::pane` (`PANE` flags) |
-| Overlay (toolbar, chip, tool panel, peek card, completion list) | a named corner or edge of its host rect, a fixed offset in | `controls::anchored_window(ui, name, host, Anchor::TopRight, offset, flags)` |
-| Modal (it asks) | the main window's centre | `dialog::dialog`, `auto_dialog`, `theme::dialog_surface` |
-| Toast | the bottom-right corner, one stack | `controls::toast_window` |
+| Overlay (toolbar, chip, tool panel, peek card, completion list) | a named corner or edge of its host rect, a fixed offset in | `kit::anchored::anchored_window(ui, name, host, Anchor::TopRight, offset, flags)` |
+| Modal (it asks) | the main window's centre | `kit::dialog::dialog` or `kit::dialog::auto_dialog` |
+| Toast | the bottom-right corner, one stack | `kit::anchored::toast_window` |
 
 Tooltips and popups follow [Popups open beside their button](#popups-open-beside-their-button).
 

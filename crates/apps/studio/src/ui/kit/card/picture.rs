@@ -12,9 +12,9 @@ pub(crate) fn frame(ui: &Ui, bounds: [[f32; 2]; 2], backing: [f32; 4], edge: Opt
 
 /// A frame on a list already borrowed, for example within a picture clip.
 pub(crate) fn frame_on(draw: &DrawListMut<'_>, [a, b]: [[f32; 2]; 2], backing: [f32; 4], edge: Option<[f32; 4]>) {
-    draw.add_rect(a, b, backing).filled(true).build();
+    draw.add_rect(a, b, theme::look_colour(backing)).filled(true).build();
     if let Some(edge) = edge {
-        draw.add_rect(a.map(|v| v + 0.5), b.map(|v| v - 0.5), edge).build();
+        draw.add_rect(a.map(|v| v + 0.5), b.map(|v| v - 0.5), theme::look_colour(edge)).build();
     }
 }
 
@@ -86,12 +86,12 @@ fn end_well(ui: &Ui, [x, y]: [f32; 2], [w, h]: [f32; 2]) {
 pub(crate) fn unavailable_at(ui: &Ui, [a, b]: [[f32; 2]; 2], alpha: f32, title: &str, hint: &str) {
     use crate::ui::kit::tokens::space;
     let draw = ui.get_window_draw_list();
-    frame_on(&draw, [a, b], theme::faded(theme::WELL, alpha), None);
+    frame_on(&draw, [a, b], theme::faded(theme::look_colour(theme::WELL), alpha), None);
     const HINT_GAP: f32 = 2.0;
     let line = ui.text_line_height();
     let mid = ((a[1] + b[1]) * 0.5 - line).round();
-    let left = a[0] + space::WORD;
-    let room = b[0] - a[0] - 2.0 * space::WORD;
-    draw.add_text([left, mid], theme::faded(theme::DIM, alpha), title);
-    draw.add_text([left, mid + line + HINT_GAP], theme::faded(theme::FAINT, alpha), theme::fit(ui, hint, room));
+    let left = a[0] + space::word();
+    let room = b[0] - a[0] - 2.0 * space::word();
+    draw.add_text([left, mid], theme::faded(theme::look_colour(theme::DIM), alpha), title);
+    draw.add_text([left, mid + line + HINT_GAP], theme::faded(theme::look_colour(theme::FAINT), alpha), theme::fit(ui, hint, room));
 }

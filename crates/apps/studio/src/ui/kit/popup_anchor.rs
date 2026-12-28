@@ -7,7 +7,7 @@
 //! under it with a gap, left edges level, or right edges level when the
 //! button sits in the right half or near the right edge; above it when
 //! there is no room below; kept inside the viewport's work area; never
-//! narrower than the button. Context menus keep the mouse. A site that
+//! narrower than the button. The menu of an item uses the same anchor. A site that
 //! places its popup itself begins it with [`begin_placed`]. Escape closes
 //! every popup ([`AnchoredPopup`]).
 use std::cell::RefCell;
@@ -136,6 +136,12 @@ pub fn open_popup_from(ui: &Ui, id: &str, rect: Rect) {
     keep(ui, id, 0, rect);
 }
 
+/// A popup using the pointer has no saved item anchor.
+pub(crate) fn forget(ui: &Ui, id: &str) {
+    let popup = popup_id(ui, id);
+    ANCHORS.with(|a| a.borrow_mut().retain(|x| x.popup != popup));
+}
+
 /// Keep the last item as the anchor of popup `id`, opened some other way
 /// while its button is the last item.
 pub fn remember(ui: &Ui, id: &str) {
@@ -184,11 +190,11 @@ pub fn begin_popup_below<'ui>(ui: &'ui Ui, id: &str) -> Option<AnchoredPopup<'ui
 /// popup when dropped, and **Escape** closes it, as [`begin_popup_below`]
 /// does: every popup of Studio begins with one of the two.
 pub fn begin_placed<'ui>(ui: &'ui Ui, id: &str) -> Option<AnchoredPopup<'ui>> {
-    // Read before the Begin: a body with an Escape of its own reads it there too.
-    let escape = ui.is_key_pressed(Key::Escape) && !ui.io().want_text_input();
-    // The popup's id as its opener's window hashes it: inside the popup the
-    // same name hashes to another id.
+    crate::ui::kit::focus::before_popup(ui, id);
+    // Each press belongs to the popup that was on top when it began. Its
+    // body gets the key first, then the wrapper closes it if it is still up.
     let popup = popup_id(ui, id);
+    let escape = ui.is_key_pressed_with_repeat(Key::Escape, false) && !ui.io().want_text_input() && top_popup() == Some(popup);
     Some(AnchoredPopup { ui, popup, escape, _token: ui.begin_popup(id)? })
 }
 
@@ -207,21 +213,18 @@ pub struct AnchoredPopup<'ui> {
 
 impl Drop for AnchoredPopup<'_> {
     fn drop(&mut self) {
-        if !self.escape {
-            return;
+        if self.escape && top_popup() == Some(self.popup) {
+            self.ui.close_current_popup();
         }
-        // Only while this popup is still the one open: closed already by
-        // the body, or with a popup of its own above it, it is left alone.
-        // SAFETY: reads the context's open-popup stack on the UI thread,
-        // between the popup's Begin and End.
-        unsafe {
-            let g = sys::igGetCurrentContext();
-            let n = (*g).OpenPopupStack.Size;
-            let top = if n > 0 { (*(*g).OpenPopupStack.Data.add(n as usize - 1)).PopupId } else { 0 };
-            if top == self.popup {
-                self.ui.close_current_popup();
-            }
-        }
+    }
+}
+
+fn top_popup() -> Option<sys::ImGuiID> {
+    // SAFETY: reads the context's open-popup stack on the UI thread.
+    unsafe {
+        let open = &(*sys::igGetCurrentContext()).OpenPopupStack;
+        let n = open.Size as usize;
+        n.checked_sub(1).map(|i| (*open.Data.add(i)).PopupId)
     }
 }
 
@@ -341,14 +344,23 @@ thread_local! {
 /// are [`crate::ui::kit::menu::rich::MenuEntry`]s. `id` names the menu, one per item.
 pub fn context_menu<'ui>(ui: &'ui Ui, id: &str) -> Option<AnchoredPopup<'ui>> {
     let list = format!("##{id}-context");
-    if ui.is_item_clicked_with_button(dear_imgui_rs::MouseButton::Right) {
+    // SAFETY: reads the last item on the UI thread, immediately after drawing it.
+    let item = unsafe { (*sys::igGetCurrentContext()).LastItemData };
+    let on = crate::ui::kit::touch::Touch {
+        id: item.ID,
+        focused: crate::theme::keyboard_focus(ui),
+        ..crate::ui::kit::touch::Touch::default()
+    };
+    if ui.is_item_clicked_with_button(dear_imgui_rs::MouseButton::Right) || on.menu_key(ui) {
         open_popup_below(ui, &list);
     }
     place_next_popup(ui, &list);
-    let style = crate::theme::popup_style(ui);
-    let popup = begin_placed(ui, &list);
-    drop(style);
-    popup
+    let _style = crate::theme::Around::default()
+        .colour(dear_imgui_rs::StyleColor::PopupBg, crate::theme::POPUP)
+        .colour(dear_imgui_rs::StyleColor::Border, crate::theme::RULE)
+        .pair(sys::ImGuiStyleVar_WindowPadding, crate::theme::space().window_padding)
+        .one(sys::ImGuiStyleVar_PopupRounding, crate::theme::CONTAINER_R);
+    begin_placed(ui, &list)
 }
 
 /// Put the next popup at `at` (screen), its x kept inside the window as
@@ -487,6 +499,41 @@ mod tests {
         assert!(size[0] >= b.w(), "{size:?}");
         assert!((pos[0] + size[0] - b.max[0]).abs() < 1.0, "right edges level: {pos:?} {size:?} {b:?}");
         assert!((pos[1] + size[1] - (b.min[1] - POPUP_GAP)).abs() < 1.0, "above: {pos:?} {size:?} {b:?}");
+    }
+
+    #[cfg(feature = "native")]
+    #[test]
+    fn escape_closes_one_level_of_nested_popups() {
+        let _turn = crate::headless::ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
+        let Ok(mut h) = crate::headless::Headless::new([640.0, 360.0], 1.0) else { return };
+        let frame = |h: &mut crate::headless::Headless, open: bool| {
+            let mut up = [false; 2];
+            h.draw(|ui| {
+                ui.window("Nested popup harness").build(|| {
+                    if open {
+                        ui.open_popup("outer");
+                    }
+                    if let Some(_outer) = begin_placed(ui, "outer") {
+                        up[0] = true;
+                        ui.text("Parent menu");
+                        if open {
+                            ui.open_popup("inner");
+                        }
+                        if let Some(_inner) = begin_placed(ui, "inner") {
+                            up[1] = true;
+                            ui.text("Child menu");
+                        }
+                    }
+                });
+            }).unwrap();
+            up
+        };
+        frame(&mut h, true);
+        assert_eq!(frame(&mut h, false), [true, true]);
+        h.hold(Key::Escape, true);
+        frame(&mut h, false);
+        h.hold(Key::Escape, false);
+        assert_eq!(frame(&mut h, false), [true, false]);
     }
 
     #[test]

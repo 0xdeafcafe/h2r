@@ -23,8 +23,6 @@ use ::workspace::patches::{Outcome, Patch, Resolution};
 const DIALOG: &str = "Levels it is for###tag-levels";
 /// The key of the levels ticked one by one.
 const TICKED: &str = "choose";
-/// What stands under the list: the links, and the foot.
-const UNDER: f32 = size::FORM_ROW + 2.0 * space::WORD + size::DIALOG_BUTTON[1];
 
 /// A level that has the tag: its map, its name, and why it would keep its
 /// own value.
@@ -195,7 +193,8 @@ pub(super) fn draw(ui: &Ui, app: &mut App, ask: &mut Option<Levels>) {
         }
         let tip = Tip::new("Find a level", "Lists only the levels with these words in their name");
         search(ui, "tag-levels-find", tip, "Find a level", &mut st.find, w);
-        let room = [w, (ui.content_region_avail()[1] - UNDER).max(size::ROW)];
+        let under = size::form_row() + 2.0 * space::word() + size::dialog_button_height();
+        let room = [w, (ui.content_region_avail()[1] - under).max(size::row())];
         st.list(ui, room);
         let clear = Button::new("tag-levels-clear", "Tick none", "Takes every tick away").tone(Tone::Link);
         if clear.off(st.ticked.is_empty().then_some("None are ticked")).show(ui) {

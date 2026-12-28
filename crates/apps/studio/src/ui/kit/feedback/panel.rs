@@ -121,7 +121,7 @@ fn empty_block(
 ) -> Option<usize> {
     let width = ui.content_region_avail()[0];
     let [x, y] = ui.cursor_screen_pos();
-    let wrap = (width - 2.0 * space::DIALOG_INSET[0]).clamp(40.0, EMPTY_WRAP);
+    let wrap = (width - 2.0 * space::dialog_inset()[0]).clamp(40.0, EMPTY_WRAP);
     let line = ui.text_line_height();
     let title_lines = {
         let _bold = theme::push_bold(ui);
@@ -139,7 +139,7 @@ fn empty_block(
     let glyph_h = if icon.is_empty() {
         0.0
     } else {
-        size::TOOL + space::WORD
+        size::TOOL + space::word()
     };
     let title_h = title_lines.len() as f32 * line;
     let hint_h = if hint_lines.is_empty() {
@@ -147,14 +147,14 @@ fn empty_block(
     } else {
         space::FIELD + hint_lines.len() as f32 * line
     };
-    let action_gap = space::DIALOG_INSET[0];
+    let action_gap = space::dialog_inset()[0];
     let below_h = if buttons.is_empty() && contents.is_none() {
         0.0
     } else {
         action_gap + theme::control_h()
     };
     let total = glyph_h + title_h + hint_h + below_h;
-    let mut at = y + centre_height.map_or(space::EDGE, |h| ((h - total) * 0.5).max(0.0).round());
+    let mut at = y + centre_height.map_or(space::edge(), |h| ((h - total) * 0.5).max(0.0).round());
     let centre = x + width * 0.5;
     let dl = theme::paint();
     let paint = |words: &str, at: f32, ink| {
@@ -268,7 +268,7 @@ pub(crate) fn loading_line(
         let words = format!("{:.0}%", fraction.clamp(0.0, 1.0) * 100.0);
         let width = ui.calc_text_size(&words)[0];
         let filled = BAR_WIDTH * fraction.clamp(0.0, 1.0);
-        let left = (filled + space::ICON).min(BAR_WIDTH - width - space::ICON);
+        let left = (filled + space::icon()).min(BAR_WIDTH - width - space::icon());
         text(
             ui,
             &theme::paint(),
@@ -303,7 +303,7 @@ fn spinner(ui: &Ui) {
             x + side * 0.5 + angle.cos() * radius,
             y + side * 0.5 + angle.sin() * radius,
         ];
-        dl.add_circle(at, side * 0.08, theme::ink(theme::faded(t::ACCENT, alpha)))
+        dl.add_circle(at, side * 0.08, theme::value_ink(theme::faded(theme::look_colour(t::ACCENT), alpha)))
             .filled(true)
             .build();
     }
@@ -395,16 +395,16 @@ pub(crate) fn card_column(width: f32) -> [f32; 2] {
 
 pub(crate) fn card_pad(compact: bool) -> [f32; 2] {
     if compact {
-        [space::EDGE; 2]
+        [space::edge(); 2]
     } else {
-        space::DIALOG_INSET
+        space::dialog_inset()
     }
 }
 
 pub(crate) fn card_top(height: f32, card_height: f32, compact: bool) -> f32 {
     if compact {
-        space::EDGE
+        space::edge()
     } else {
-        ((height - card_height) * 0.45).round().max(space::EDGE)
+        ((height - card_height) * 0.45).round().max(space::edge())
     }
 }

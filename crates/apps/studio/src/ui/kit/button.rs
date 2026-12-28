@@ -1,10 +1,10 @@
 //! What is pressed: a button, a tool (an icon alone), a split button, a
-//! checkbox, a radio, a switch and a list of flags.
+//! checkbox, a radio and a switch.
 
 pub(crate) mod inline;
 
 use std::borrow::Cow;
-use std::cell::{Cell, RefCell};
+use std::cell::Cell;
 
 use dear_imgui_rs::{Key, MouseButton, Ui};
 
@@ -12,7 +12,7 @@ use super::audit::{self, Kind};
 use super::icon::{self, Icon};
 use super::tips::{Bound, Tip};
 use super::tokens::{self as t, size, space};
-use super::touch::{Touch, end_at, fill, finish, in_hand, label, line, mid, text, tight, touch};
+use super::touch::{Touch, fill, finish, in_hand, label, line, mid, text, touch};
 use crate::theme::{self, Paint};
 
 const BORDER: f32 = 1.0;
@@ -101,13 +101,13 @@ impl<'a> Button<'a> {
 
     /// As tall as the field it stands beside.
     pub(crate) fn beside_field(mut self) -> Self {
-        self.height = Some(size::FIELD);
+        self.height = Some(size::field());
         self
     }
 
     /// The one thing a page is there to do: a taller target with more room around its label.
     pub(crate) fn big(mut self) -> Self {
-        (self.big, self.height) = (true, Some(size::DIALOG_BUTTON[1]));
+        (self.big, self.height) = (true, Some(size::dialog_button_height()));
         self
     }
 
@@ -142,16 +142,16 @@ impl<'a> Button<'a> {
         match self.tone {
             Tone::Link => 0.0,
             _ if self.big => BORDER + LARGE_PAD,
-            _ => BORDER + space::WORD,
+            _ => BORDER + space::word(),
         }
     }
 
     fn content(&self, words: f32) -> f32 {
-        words + self.icon.map_or(0.0, |_| BUTTON_ICON + space::ICON)
+        words + self.icon.map_or(0.0, |_| BUTTON_ICON + space::icon())
     }
 
     fn glyph_width(&self, ui: &Ui) -> f32 {
-        self.glyph.map_or(0.0, |(glyph, _)| ui.calc_text_size(glyph)[0] + space::ICON)
+        self.glyph.map_or(0.0, |(glyph, _)| ui.calc_text_size(glyph)[0] + space::icon())
     }
 
     fn width_for(&self, content: f32) -> f32 {
@@ -179,7 +179,7 @@ impl<'a> Button<'a> {
         let glyph_width = self.glyph_width(ui);
         let content = self.content(words) + glyph_width;
         let w = self.width.unwrap_or_else(|| self.width_for(content));
-        let h = self.height.unwrap_or(size::BUTTON);
+        let h = self.height.unwrap_or_else(size::button);
         let item_label: Cow<'_, str> = self.item_label.map_or_else(|| Cow::Owned(label(self.words, self.id)), Cow::Borrowed);
         let name = if self.words.is_empty() { item_label.trim_start_matches('#') } else { self.words };
         let name = if name.is_empty() { "Button" } else { name };
@@ -208,7 +208,7 @@ impl<'a> Button<'a> {
         let mut x = on.min[0] + ((w - content) * 0.5).round().max(pad);
         if let Some(icon) = self.icon {
             icon::draw_at(ui, icon, [x, mid(on.min[1], h, BUTTON_ICON)], BUTTON_ICON, if off { TOOL_OFF_ALPHA } else { 1.0 });
-            x += BUTTON_ICON + space::ICON;
+            x += BUTTON_ICON + space::icon();
         }
         if let Some((glyph, colour)) = self.glyph {
             dl.add_text([x, theme::text_top(ui, on.min[1], h)], theme::ink(if off { t::DISABLED } else { colour }), glyph);
@@ -484,7 +484,7 @@ impl<'a> Tool<'a> {
     }
 
     fn opens(&self, ui: &Ui, on: &Touch) -> bool {
-        if ui.is_item_clicked_with_button(MouseButton::Right) || on.key(ui, Key::DownArrow) {
+        if on.asks_menu(ui) || on.key(ui, Key::DownArrow) {
             return true;
         }
         let now = ui.time();
@@ -591,7 +591,7 @@ pub(crate) fn split(ui: &Ui, id: &str, icon: Icon, tip: &Tip<'_>, lit: bool, off
     let words = tip.name;
     let h = size::TOOL;
     let pad = space::FIELD;
-    let w = size::ICON + space::ICON + ui.calc_text_size(words)[0] + pad + space::ICON;
+    let w = size::ICON + space::icon() + ui.calc_text_size(words)[0] + pad + space::icon();
     let (main, more) = {
         let _off = theme::off(ui, off);
         let main = touch(ui, &label(words, id), [w.ceil(), h], tip);
@@ -609,7 +609,7 @@ pub(crate) fn split(ui: &Ui, id: &str, icon: Icon, tip: &Tip<'_>, lit: bool, off
     if main.id != 0 {
         fill(&dl, main.min, main.max, face(&main));
         icon::draw_tool(ui, &dl, icon, [main.min[0] + pad, mid(main.min[1], h, size::ICON)], disabled);
-        let x = main.min[0] + pad + size::ICON + space::ICON;
+        let x = main.min[0] + pad + size::ICON + space::icon();
         text(ui, &dl, x, main.min[1], h, main.max[0] - x, if disabled { t::DISABLED } else { t::TEXT }, words);
     }
     if more.id != 0 {
@@ -675,22 +675,23 @@ fn boxed(ui: &Ui, id: &str, tip: &Tip<'_>, on: bool, changed: bool, off: Option<
     let (box_w, w) = if mark == Mark::Switch {
         (2.0 * size::CHECK, switch_width(ui, tip.name))
     } else {
-        (size::CHECK, (size::CHECK + space::TAB + ui.calc_text_size(tip.name)[0]).ceil())
+        (size::CHECK, (size::CHECK + space::tab() + ui.calc_text_size(tip.name)[0]).ceil())
     };
     let _off = theme::off(ui, off);
     let label = label(tip.name, id);
     let tip = if tip.name.is_empty() { Tip { name: id, ..*tip } } else { *tip };
-    let at = touch(ui, &label, [w, size::BUTTON], &tip);
+    let height = size::button();
+    let at = touch(ui, &label, [w, height], &tip);
     if at.id == 0 {
         return false;
     }
     let dl = theme::paint();
-    let a = [at.min[0], mid(at.min[1], size::BUTTON, size::CHECK)];
+    let a = [at.min[0], mid(at.min[1], height, size::CHECK)];
     let disabled = theme::off_now().is_some();
     let edge = if disabled { t::DISABLED } else { at.ease(t::DIM, t::TEXT, t::ACCENT) };
     box_face(&dl, a, mark, on, changed, edge);
     let words = label.split("##").next().unwrap_or(&label);
-    text(ui, &dl, a[0] + box_w + space::TAB, at.min[1], size::BUTTON, f32::MAX, if disabled { t::DISABLED } else { t::TEXT }, words);
+    text(ui, &dl, a[0] + box_w + space::tab(), at.min[1], height, f32::MAX, if disabled { t::DISABLED } else { t::TEXT }, words);
     at.ring(ui, &dl, false);
     at.clicked
 }
@@ -706,9 +707,10 @@ pub(crate) fn check(ui: &Ui, id: &str, tip: &Tip<'_>, on: &mut bool, changed: bo
 /// Whether it was flipped.
 pub(crate) fn tick(ui: &Ui, id: &str, tip: &Tip<'_>, on: &mut bool, off: Option<&str>) -> bool {
     let _off = theme::off(ui, off);
-    let at = touch(ui, &label(tip.name, id), [size::CHECK, size::BUTTON], tip);
+    let height = size::button();
+    let at = touch(ui, &label(tip.name, id), [size::CHECK, height], tip);
     let dl = theme::paint();
-    box_face(&dl, [at.min[0], mid(at.min[1], size::BUTTON, size::CHECK)], Mark::Tick, *on, false, at.ease(t::DIM, t::TEXT, t::ACCENT));
+    box_face(&dl, [at.min[0], mid(at.min[1], height, size::CHECK)], Mark::Tick, *on, false, at.ease(t::DIM, t::TEXT, t::ACCENT));
     at.ring(ui, &dl, false);
     *on ^= at.clicked;
     at.clicked
@@ -717,15 +719,15 @@ pub(crate) fn tick(ui: &Ui, id: &str, tip: &Tip<'_>, on: &mut bool, off: Option<
 /// What a thing has, in a list of what it could have: its name with a tick,
 /// or dim with none. There is no box round the tick, for no press flips it.
 pub(crate) fn has(ui: &Ui, id: &str, tip: &Tip<'_>, on: bool, w: f32) {
-    let at = touch(ui, &label(tip.name, id), [w, size::ROW], tip);
+    let at = touch(ui, &label(tip.name, id), [w, size::row()], tip);
     let dl = theme::paint();
-    let y = mid(at.min[1], size::ROW, size::CHECK);
+    let y = mid(at.min[1], size::row(), size::CHECK);
     if on {
         let p = |x: f32, down: f32| [at.min[0] + 1.0 + x, y + 1.0 + down];
         dl.add_polyline(vec![p(2.0, 5.5), p(4.5, 8.0), p(9.0, 3.0)], theme::ink(t::LINK)).thickness(1.8).build();
     }
-    let x = at.min[0] + size::CHECK + space::ICON;
-    text(ui, &dl, x, at.min[1], size::ROW, at.max[0] - x, if on { t::TEXT } else { t::DISABLED }, tip.name);
+    let x = at.min[0] + size::CHECK + space::icon();
+    text(ui, &dl, x, at.min[1], size::row(), at.max[0] - x, if on { t::TEXT } else { t::DISABLED }, tip.name);
     at.ring(ui, &dl, false);
 }
 
@@ -743,7 +745,7 @@ pub(crate) fn toggle(ui: &Ui, id: &str, tip: &Tip<'_>, on: &mut bool, changed: b
 
 /// The width of a switch and its label, including the trailing space.
 pub(crate) fn switch_width(ui: &Ui, words: &str) -> f32 {
-    let label = if words.is_empty() { 0.0 } else { space::TAB + ui.calc_text_size(words)[0] + space::WORD };
+    let label = if words.is_empty() { 0.0 } else { space::tab() + ui.calc_text_size(words)[0] + space::word() };
     (2.0 * size::CHECK + label).ceil()
 }
 
@@ -759,125 +761,6 @@ pub(crate) fn flip_setting(ui: &Ui, words: &str, id: &str, on: &mut bool) -> boo
     let clicked = switch(ui, words, id, *on);
     *on ^= clicked;
     clicked
-}
-
-/// One flag of a [`flags`] list: its bit, its name ("" for a bit with
-/// none) and what it does.
-#[derive(Clone, Copy, Debug)]
-pub(crate) struct Flag<'a> {
-    pub bit: u32,
-    pub name: &'a str,
-    pub does: &'a str,
-}
-
-thread_local! {
-    /// A press going down a flag list: the list, and what each row it
-    /// passes is set to.
-    static PAINT: RefCell<Option<(String, bool)>> = const { RefCell::new(None) };
-    /// The lists whose unnamed bits are open.
-    static UNNAMED: RefCell<Vec<String>> = const { RefCell::new(Vec::new()) };
-}
-
-/// How many flags a line of a list `width` wide holds: two when the longest
-/// name of `list` fits half of it.
-pub(crate) fn flags_across(ui: &Ui, list: &[Flag<'_>], width: f32) -> usize {
-    let widest = list.iter().map(|f| ui.calc_text_size(f.name)[0]).fold(0.0, f32::max);
-    1 + usize::from(widest + 6.0 + size::CHECK + 2.0 * space::TAB <= (width - 2.0) * 0.5)
-}
-
-/// Whether the bits with no name show in the list `id`, and open them.
-pub(crate) fn unnamed_open(id: &str) -> bool {
-    UNNAMED.with(|u| u.borrow().iter().any(|l| l == id))
-}
-
-pub(crate) fn open_unnamed(id: &str) {
-    if !unnamed_open(id) {
-        UNNAMED.with(|u| u.borrow_mut().push(id.to_owned()));
-    }
-}
-
-/// Flags as a bordered list `width` wide, two to a line when their names
-/// fit. The whole row takes
-/// the press, and a press dragged down the list sets each row it passes to
-/// the same. Bits with no name stay folded at its end. Whether `value`
-/// changed; `was` is what the game shipped. `here` is the bit a page's own
-/// row cursor is on.
-#[allow(clippy::too_many_arguments)]
-pub(crate) fn flags(ui: &Ui, id: &str, value: &mut u32, was: Option<u32>, list: &[Flag<'_>], width: f32, here: Option<u32>, off: Option<&str>) -> bool {
-    let [x, y] = ui.cursor_screen_pos();
-    let open = unnamed_open(id);
-    let named = list.iter().filter(|f| !f.name.is_empty());
-    let unnamed: Vec<&Flag<'_>> = list.iter().filter(|f| f.name.is_empty()).collect();
-    let fold = usize::from(!unnamed.is_empty());
-    let shown: Vec<&Flag<'_>> = named.chain(unnamed.iter().copied().filter(|_| open)).collect();
-    let across = flags_across(ui, list, width);
-    let cell = ((width - 2.0) / across as f32).floor();
-    let height = (shown.len().div_ceil(across) + fold) as f32 * size::FLAG + 2.0;
-    let b = [x + width, y + height];
-    let dl = theme::paint();
-    fill(&dl, [x, y], b, t::LIST);
-    line(&dl, [x, y], b, t::FIELD_LINE);
-    let before = *value;
-    let _off = theme::off(ui, off);
-    let mut top = y + 1.0;
-    for (n, flag) in shown.iter().enumerate() {
-        let left = x + 1.0 + (n % across) as f32 * cell;
-        let mask = 1u32.checked_shl(flag.bit).unwrap_or(0);
-        let on = *value & mask != 0;
-        let bit = format!("Bit {}", flag.bit);
-        let name = if flag.name.is_empty() { &bit } else { flag.name };
-        let tip = Tip::new(name, flag.does).note(if flag.name.is_empty() { "It has no name" } else { &bit }).key(Bound::Focused("Space"));
-        ui.set_cursor_screen_pos([left, top]);
-        let at = tight(ui, || touch(ui, &label(name, &format!("{id}-{}", flag.bit)), [cell, size::FLAG], &tip));
-        fill(&dl, at.min, at.max, at.ease(theme::FLAT_BUTTON, t::LINE, t::BUTTON_PRESS));
-        let changed = was.is_some_and(|w| (w ^ *value) & mask != 0);
-        box_face(&dl, [left + 5.0, mid(top, size::FLAG, size::CHECK)], Mark::Tick, on, changed, at.ease(t::DIM, t::TEXT, t::ACCENT));
-        text(ui, &dl, left + 5.0 + size::CHECK + space::TAB, top, size::FLAG, cell - 30.0, t::TEXT, name);
-        finish(ui, &dl, at.min, at.max, at.focused || here == Some(flag.bit), false);
-        if painted(ui, id, &at, on, off.is_some()) {
-            *value ^= mask;
-        }
-        if n % across + 1 == across || n + 1 == shown.len() {
-            top += size::FLAG;
-        }
-    }
-    if fold > 0 {
-        ui.set_cursor_screen_pos([x + 1.0, top]);
-        let words = format!("{} with no name", unnamed.len());
-        let tip = Tip::new(&words, "Shows or hides the bits nobody has named");
-        let at = tight(ui, || touch(ui, &label(&words, &format!("{id}-unnamed")), [width - 2.0, size::FLAG], &tip));
-        fill(&dl, at.min, at.max, at.ease(theme::FLAT_BUTTON, t::LINE, t::BUTTON_PRESS));
-        icon::draw(ui, if open { Icon::Opened } else { Icon::Closed }, [x + 4.0, mid(top, size::FLAG, size::ICON)]);
-        text(ui, &dl, x + 6.0 + size::CHECK + space::TAB, top, size::FLAG, width - 32.0, t::DIM, &words);
-        at.ring(ui, &dl, false);
-        if at.clicked {
-            if open {
-                UNNAMED.with(|u| u.borrow_mut().retain(|l| l != id));
-            } else {
-                open_unnamed(id);
-            }
-        }
-    }
-    end_at(ui, [x, b[1]]);
-    *value != before
-}
-
-/// Whether a flag's row flips this frame: pressed, or passed by a press
-/// that is going down the list.
-fn painted(ui: &Ui, id: &str, at: &Touch, on: bool, off: bool) -> bool {
-    if off || theme::posed().is_some() {
-        return false;
-    }
-    if !ui.is_mouse_down(MouseButton::Left) {
-        PAINT.with(|p| *p.borrow_mut() = None);
-        return at.clicked && at.focused;
-    }
-    if at.pressed {
-        PAINT.with(|p| *p.borrow_mut() = Some((id.to_owned(), !on)));
-        return true;
-    }
-    let to = PAINT.with(|p| p.borrow().as_ref().filter(|(l, _)| l == id).map(|(_, to)| *to));
-    to.is_some_and(|to| to != on && ui.is_mouse_hovering_rect(at.min, at.max))
 }
 
 #[cfg(test)]

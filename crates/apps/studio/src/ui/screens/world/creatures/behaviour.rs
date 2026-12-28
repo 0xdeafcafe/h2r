@@ -312,7 +312,7 @@ impl Sheet {
         for hit in hits {
             self.answer(ui, flock, index, hit, &mut acts, &mut asks);
         }
-        if let Some(_menu) = menu::here(ui, MENU)
+        if let Some(_menu) = menu::popup(ui, MENU)
             && let Some((on, at)) = self.menu
         {
             self.rows(ui, flock, index, on, at, &mut acts);
@@ -322,9 +322,9 @@ impl Sheet {
 
     fn answer(&mut self, ui: &Ui, flock: &Flock, index: usize, hit: Hit, acts: &mut Vec<CreatureAction>, asks: &mut Vec<Ask>) {
         match hit {
-            Hit::Menu { on, at } => {
+            Hit::Menu { on, at, anchor } => {
                 self.menu = Some((on, at));
-                menu::open_here(ui, MENU);
+                menu::open_at(ui, MENU, anchor);
             }
             Hit::Add(at) => {
                 self.menu = Some((On::Sheet, at));

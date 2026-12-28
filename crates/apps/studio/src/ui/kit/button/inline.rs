@@ -12,8 +12,8 @@ use crate::ui::kit::touch::{finish, mid, touch};
 /// A document link with a type glyph and caption.
 pub fn chip(ui: &Ui, (shape, colour): (&str, [f32; 4]), text: &str, id: &str) -> bool {
     let h = crate::ui::kit::tokens::size::BADGE;
-    let glyph_width = ui.calc_text_size(shape)[0] + space::ICON;
-    let width = theme::caption_width(ui, text) + 2.0 * space::WORD + glyph_width;
+    let glyph_width = ui.calc_text_size(shape)[0] + space::icon();
+    let width = theme::caption_width(ui, text) + 2.0 * space::word() + glyph_width;
     let label = format!("   {text}###{id}");
     let name = if text.is_empty() { "Document" } else { text };
     let on = touch(ui, &label, [width, h], &Tip::new(name, "Opens this document"));
@@ -24,8 +24,8 @@ pub fn chip(ui: &Ui, (shape, colour): (&str, [f32; 4]), text: &str, id: &str) ->
     let dl = theme::paint();
     let press = Press { selected: false, hovered: on.hovered, held: on.held };
     crate::theme::paint_face(&dl, on.min, on.max, Face::Well, press);
-    dl.add_text([x + space::WORD, theme::text_top(ui, y, h)], theme::ink(colour), shape);
-    theme::caption_text(ui, &dl, [x + space::WORD + glyph_width, y + (h - theme::CAPTION_SIZE) * 0.5], theme::ink(t::TEXT), text);
+    dl.add_text([x + space::word(), theme::text_top(ui, y, h)], theme::ink(colour), shape);
+    theme::caption_text(ui, &dl, [x + space::word() + glyph_width, y + (h - theme::CAPTION_SIZE) * 0.5], theme::ink(t::TEXT), text);
     if on.focused {
         theme::focus_ring_ink(ui, t::ACCENT);
     }
@@ -39,7 +39,7 @@ pub fn checkbox(ui: &Ui, label: &str, value: &mut bool) -> bool {
     let words = label.split("##").next().unwrap_or(label);
     let name = if words.is_empty() { "Setting" } else { words };
     let h = theme::control_h();
-    let lead = size::CHECK + space::TAB;
+    let lead = size::CHECK + space::tab();
     let width = if words.is_empty() { h } else { lead + ui.calc_text_size(words)[0] };
     let on = touch(ui, label, [width, h], &Tip::new(name, "Turns this setting on or off"));
     if on.id == 0 {

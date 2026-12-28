@@ -43,6 +43,7 @@ impl Canvas {
     pub(crate) fn ground(self, dl: &Paint, colour: [f32; 4]) {
         let [x, y] = self.origin;
         let [w, h] = self.size;
+        let colour = theme::look_colour(colour);
         dl.add_rect([x, y], [x + w, y + h], colour).filled(true).build();
     }
 }
@@ -57,6 +58,7 @@ pub(crate) enum Stroke {
 impl Stroke {
     /// Paint samples already projected into the current window.
     pub(crate) fn draw(self, dl: &Paint, points: &[[f32; 2]], colour: [f32; 4], thickness: f32) {
+        let colour = theme::look_colour(colour);
         for run in points.split(|[x, y]| !x.is_finite() || !y.is_finite()).filter(|run| run.len() > 1) {
             match self {
                 Self::Joined => dl.add_polyline(run.to_vec(), colour).thickness(thickness).build(),
@@ -213,13 +215,13 @@ impl Plot<'_> {
         let (left, right, top, foot) = (scale.a[0], scale.b[0], scale.a[1], scale.b[1]);
         for v in scale.lines() {
             let at = scale.at(scale.x[0], v)[1].round();
-            fill(&dl, [left, at], [right, at + 1.0], theme::faded(t::LINE, 0.6));
-            text(ui, &dl, a[0] + space::EDGE, at - WORDS * 0.5, WORDS, VALUES - space::EDGE, t::DIM, &(self.value)(v));
+            fill(&dl, [left, at], [right, at + 1.0], theme::faded(theme::look_colour(t::LINE), 0.6));
+            text(ui, &dl, a[0] + space::edge(), at - WORDS * 0.5, WORDS, VALUES - space::edge(), t::DIM, &(self.value)(v));
         }
         if let Some(level) = self.level {
             let at = scale.at(scale.x[0], level.at)[1].round();
-            fill(&dl, [left, at], [right, at + 1.0], theme::faded(t::TEXT, 0.45));
-            text(ui, &dl, left + space::EDGE, at - WORDS, WORDS, 200.0, t::LABEL, level.name);
+            fill(&dl, [left, at], [right, at + 1.0], theme::faded(theme::look_colour(t::TEXT), 0.45));
+            text(ui, &dl, left + space::edge(), at - WORDS, WORDS, 200.0, t::LABEL, level.name);
         }
         let ats: Vec<[f32; 2]> = self.points.iter().map(|p| scale.at(p.x, p.y)).collect();
         for pair in self.points.windows(2) {
@@ -227,17 +229,17 @@ impl Plot<'_> {
             let (Some(one), Some(two)) = (p.within, q.within) else { continue };
             let up = [scale.at(p.x, p.y + one), scale.at(q.x, q.y + two)];
             let down = [scale.at(p.x, p.y - one), scale.at(q.x, q.y - two)];
-            dl.add_poly(&[up[0], up[1], down[1], down[0]], theme::faded(t::ACCENT, 0.18));
+            dl.add_poly(&[up[0], up[1], down[1], down[0]], theme::faded(theme::look_colour(t::ACCENT), 0.18));
         }
         // A band has no width at a point that stands alone.
         if let ([p], [at]) = (self.points, ats.as_slice())
             && let Some(within) = p.within
         {
             let (up, down) = (scale.at(p.x, p.y + within)[1], scale.at(p.x, p.y - within)[1]);
-            fill(&dl, [at[0] - 1.0, up], [at[0] + 1.0, down], theme::faded(t::ACCENT, 0.5));
+            fill(&dl, [at[0] - 1.0, up], [at[0] + 1.0, down], theme::faded(theme::look_colour(t::ACCENT), 0.5));
         }
         for o in self.others {
-            dl.add_circle(scale.at(o[0], o[1]), SMALL, theme::faded(t::DIM, 0.8)).filled(true).build();
+            dl.add_circle(scale.at(o[0], o[1]), SMALL, theme::faded(theme::look_colour(t::DIM), 0.8)).filled(true).build();
         }
         Stroke::Segments.draw(&dl, &ats, t::ACCENT, THICK);
         let roomy = ats.len() < 2 || (right - left) / (ats.len() - 1) as f32 >= APART;
@@ -246,14 +248,14 @@ impl Plot<'_> {
             let last = i + 1 == ats.len();
             if roomy || point.marked || last {
                 // A ring of the ground keeps it apart from the line.
-                dl.add_circle(*at, DOT + 1.0, t::WELL).filled(true).build();
-                dl.add_circle(*at, DOT, if point.marked { t::GOLD } else { t::ACCENT }).filled(true).build();
+                dl.add_circle(*at, DOT + 1.0, theme::look_colour(t::WELL)).filled(true).build();
+                dl.add_circle(*at, DOT, theme::look_colour(if point.marked { t::GOLD } else { t::ACCENT })).filled(true).build();
             }
         }
-        for (i, ink) in [(under, theme::faded(t::TEXT, 0.35)), (picked, t::ON_SELECTED)] {
+        for (i, ink) in [(under, theme::faded(theme::look_colour(t::TEXT), 0.35)), (picked, t::ON_SELECTED)] {
             let Some(at) = i.and_then(|i| ats.get(i)) else { continue };
             fill(&dl, [at[0].round(), top], [at[0].round() + 1.0, foot], ink);
-            dl.add_circle(*at, DOT + 2.0, ink).thickness(1.5).build();
+            dl.add_circle(*at, DOT + 2.0, theme::look_colour(ink)).thickness(1.5).build();
         }
         let y = foot + (b[1] - foot - WORDS) * 0.5;
         text(ui, &dl, left, y, WORDS, (right - left) * 0.5, t::DIM, self.feet[0]);

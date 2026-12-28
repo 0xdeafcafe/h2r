@@ -123,7 +123,7 @@ impl New {
             if !typed.is_empty() && pick.as_ref().is_none_or(|p| !shown.iter().any(|(l, _)| l == p)) && !(pick.is_none() && blank) {
                 *pick = shown.first().map(|(l, _)| l.clone());
             }
-            let room = (ui.content_region_avail()[1] - size::DIALOG_BUTTON[1] - space::WORD - space::ICON).max(size::ROW);
+            let room = (ui.content_region_avail()[1] - size::dialog_button_height() - space::word() - space::icon()).max(size::row());
             let [x, y] = ui.cursor_screen_pos();
             scroll(ui, "##rules-new-list", [LIST_W, room], || {
                 let mut offer = |id: &str, name: &str, of: Option<&str>| {
@@ -267,9 +267,12 @@ pub(super) fn rename_band(cx: &mut Cx<'_, '_>) -> f32 {
         ui.set_keyboard_focus_here();
     }
     let tip = Tip::new("The new name", "Changes the name and every use of it").key(Bound::Own("Return"));
-    TextField::new("rules-rename", tip, "", RENAME_W).show(ui, &mut ren.name);
-    let entered = ui.is_item_deactivated() && ui.is_key_pressed(Key::Enter);
-    let left = ui.is_key_pressed(Key::Escape) && (ui.is_item_deactivated() || !typing);
+    if TextField::new("rules-rename", tip, "", RENAME_W).show(ui, &mut ren.name) {
+        ren.problem = None;
+    }
+    let finished = crate::ui::kit::rename::finish(ui, false);
+    let entered = finished == Some(true);
+    let left = finished == Some(false) || (!typing && crate::ui::interact::edit_escape(ui));
     let buttons = [
         ("rules-rename-go", "Rename", "Changes the name and every use of it", Tone::Primary),
         ("rules-rename-cancel", "Cancel", "Leaves the name as it is", Tone::Plain),
@@ -279,6 +282,10 @@ pub(super) fn rename_band(cx: &mut Cx<'_, '_>) -> f32 {
         ui.same_line_with_spacing(0.0, space::WORD);
         hit[n] |= Button::new(id, words, does).tone(tone).beside_field().show(ui);
     }
+    if let Some(why) = &ren.problem {
+        let from = ui.item_rect_max()[0] + space::WORD;
+        crate::ui::kit::rename::reason(ui, [from, y], x + cx.room[0] - from, why);
+    }
     end_at(ui, [x, y + size::PANE_TOOLS]);
     if hit[1] {
         cx.app.rules.renaming = None;
@@ -286,7 +293,11 @@ pub(super) fn rename_band(cx: &mut Cx<'_, '_>) -> f32 {
     } else if hit[0]
         && let Err(why) = cx.app.rules.finish_rename()
     {
-        cx.app.error(format!("Not renamed: {why}"));
+        if let Some(ren) = &mut cx.app.rules.renaming {
+            ren.problem = Some(why);
+            ren.focus = true;
+            crate::perf::keep_drawing("rules rename refusal");
+        }
     }
     size::PANE_TOOLS
 }

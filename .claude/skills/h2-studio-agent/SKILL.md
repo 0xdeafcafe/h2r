@@ -130,9 +130,9 @@ into a Git checkout.
 
 - Original art only, steered by Bungie-era Halo 1, 2 and 3 references
   (the visual bible's cards and `reference.sources`).
-- Never feed a retail picture, a disc capture or a path under
-  `<data>/reference` to an image generator. A brief carries card text and
-  numbers only ([art bible skill](../h2-art-bible/SKILL.md)).
+- Agents never send disc pictures by themselves. A person who picks one
+  in Studio can send it by pressing Make. A brief carries card text and
+  measurements ([art bible skill](../h2-art-bible/SKILL.md)).
 - Codex (`source: "codex"`, the owner's ChatGPT sign-in) is the default
   image source. A paid OpenAI request is the owner's explicit choice.
 - Change what Studio keeps through its methods, not by editing package

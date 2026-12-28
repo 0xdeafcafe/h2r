@@ -11,7 +11,7 @@ Tests: `ui::screens::model`, `app::model_view`, `app::model_damage`, `api::anim:
 Switch: none.
 
 ```text
- [Looks|Damage|Shape|Wrap|Bumps] | Look [patrol] [+ New from this] | Turret [None]   Show | light [Start 1]
+ [Looks|Damage|Shape|Wrap|Bumps] | [+ New from this]       Show | Preview settings | light
 +--------------------------------------------------------------+  +----------------+
 | the thing itself, the picked part outlined                   |  | the part       |
 | lf_wheel  base  31.3 of 250 health                           |  |  its versions, |
@@ -44,7 +44,7 @@ wear, or none, and what to fit.
 | To | Do |
 |---|---|
 | Make one | **New from this**, or the plus at the end of the headings. It copies what the picture shows, takes a column and waits for its name |
-| Name it | Type, Return. F2 or a double click later |
+| Name it | Press F2 on a heading or in the look’s Properties pane. Return keeps the name. Escape restores it. A blank or taken name leaves the draft open and shows the reason beside it |
 | Change a part | Click a cell and pick, or pick the part and click a version's picture |
 | Leave a part off | **None** |
 | Copy some of it | Select cells, ⌘C, ⌘V in another look |
@@ -56,8 +56,8 @@ wear, or none, and what to fit.
 |---|---|
 | Click a heading | The picture wears that look |
 | Hover a version | The picture tries it on, and goes back when the pointer leaves |
-| **Lit from** | The light it stands in: a spot of the level, or Daylight ([level-lights.md](../level-lights.md#the-light-of-an-objects-picture)) |
-| Run, the time beside it | What moves by itself in its materials, there when something does ([level-lights.md](../level-lights.md#what-moves-in-it)) |
+| **Preview settings** | Backdrop, Lit from, Brightness, Look and what the look carries. Time appears when something in its materials moves |
+| Run | Starts or stops what moves by itself in the materials ([The object's light and time](../level-lights.md#the-light-of-an-objects-picture)) |
 | Click a part in the picture | Picks its row. What is fitted is picked the same way |
 | Right click a cell | Copy, paste, same in every look, only this version |
 | Drag a version onto the picture | Puts it on |
@@ -92,7 +92,7 @@ the part is down to so much.
 
 | To | Do |
 |---|---|
-| See it | Click a part in the picture to hit it with **Hit with**. ⇧ click mends it. **Left** sets the whole thing at once |
+| See it | Click a part in the picture to hit it. **Hit with** and **Left** in **Preview settings** set the hit and the object's health. ⇧ click mends a part |
 | Change a part's health | Type in its row. The others keep theirs |
 | Change when | Drag the number in a cell |
 | Change what shows | Click the cell and pick |
@@ -143,8 +143,7 @@ picked or under the pointer in one of the three views is lit in all of them.
 
 ```
 +------------------------------------------------------------------------------+
-| [Point|Edge|Face|Piece]  Material  Wearing [Its pictures|Squares|Stretch] .. |
-|                                     outline, every face, open, light (right) |
+| [Point|Edge|Face|Piece]  outline, every face, open, Preview settings, light  |
 +---------------------------+--------------------------------+-----------------+
 | the model, as it is worn  | the picture, solid, with the   | This piece      |
 |                           | faces that show it             | Worn in N places|
@@ -164,7 +163,7 @@ picked or under the pointer in one of the three views is lit in all of them.
 | See how evenly it lies | Drag the line between **Stretch** and **Squares** |
 | Go through the pieces | `Tab`, or **Pieces**, a card for each |
 | Go through what is wrong | `N`, or a row of **Check**, which lights and picks its faces |
-| See another of its pictures | **Sheet**, or `V`. **Compare**, or `Shift+V`, has two with a line to drag |
+| See another of its pictures | **Sheet** in **Preview settings**, or `V`. **Compare** there, or `Shift+V`, has two with a line to drag |
 | See a dark one | **Brighter**, on screen alone |
 | Change the picture | **Open the picture**, `Cmd+Down` |
 
@@ -326,7 +325,8 @@ level that is open to edit. The rest of the model stands round it.
 | Where | Has |
 |---|---|
 | The strip | Select, move, turn, size. Points, edges, faces. Pull out, bevel, bridge, cut. Raise, flatten, smooth. Measure, take a material |
-| The bar | **Turn about** the middle, its foot or the model. **In steps**. **Both sides**. **Seen from**. A brush's size and strength |
+| The bar | **Turn about** the middle, its foot or the model. **In steps**. **Both sides**. A brush's size and strength |
+| Preview settings | **Seen from** picks which copy is in hand |
 | Properties | Place, the operation and its numbers, Material, This part, Smooth, Check |
 
 - A click on another part takes that one in hand.

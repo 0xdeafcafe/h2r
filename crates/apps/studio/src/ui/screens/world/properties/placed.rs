@@ -27,7 +27,8 @@ use crate::play::pair::Request;
 use crate::theme;
 #[cfg(feature = "native")]
 use crate::ui::issue_marks;
-use crate::ui::kit::button::{self, Button, Flag, Tool};
+use crate::ui::kit::button::{self, Button, Tool};
+use crate::ui::kit::flags::{self, Flag};
 use crate::ui::kit::field::{Change, Combo, DIFFER, Number, Shown};
 use crate::ui::kit::form::{self, Property};
 use crate::ui::kit::icon::Icon;
@@ -440,7 +441,7 @@ impl Sheet<'_> {
             (_, Value::Int(x)) if bits(f) => {
                 let mut now = x as u32;
                 let was = (self.all.len() == 1).then(|| self.scenario.shipped(self.kind, self.index, f.name)).flatten().and_then(Value::as_int);
-                if button::flags(ui, look.id, &mut now, was.map(|x| x as u32), named_bits(f), look.w, None, None) {
+                if flags::flags(ui, look.id, &mut now, was.map(|x| x as u32), named_bits(f), look.w, None, None) {
                     let turned = now ^ x as u32;
                     let edits = (0..32).filter(|bit| turned & 1 << bit != 0).map(|bit| (f.name, FieldEdit::Bit(bit, now & 1 << bit != 0), f.name));
                     self.asked.edits.extend(edits);
@@ -543,7 +544,7 @@ impl Sheet<'_> {
         Property { id: "placed-games", tip, note, ..Property::default() }.show(ui, |w, _| {
             let before = first.engines().into_iter().fold(0u32, |bits, e| bits | 1 << e);
             let mut now = before;
-            if button::flags(ui, "placed-games", &mut now, None, &list, w, None, None) {
+            if flags::flags(ui, "placed-games", &mut now, None, &list, w, None, None) {
                 // One of the pair takes the other with it.
                 const PAIR: u32 = 1 << 1 | 1 << 9;
                 if (now ^ before) & PAIR != 0 {

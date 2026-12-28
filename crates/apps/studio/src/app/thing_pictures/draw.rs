@@ -1,5 +1,5 @@
-//! Drawing one: a model's triangles from the front and a little above, lit
-//! from over the left shoulder, on nothing. All on the CPU: a worker draws
+//! Drawing a thumbnail in Studio light, from the front and a little above.
+//! All on the CPU: a worker draws
 //! them while the level is played with.
 
 use scenario_edit::geometry::{cross, dot, normalize, sub};
@@ -9,6 +9,7 @@ use scenario_edit::scene::Image;
 use crate::app::map_pack::Picture;
 use crate::app::model_view::project;
 use crate::app::model_view::raster::Canvas;
+use crate::app::object_light::{diffuse_at, studio_light};
 use crate::app::pose::Angle;
 
 /// A picture's size: a pane's card at a scale of 2.
@@ -25,8 +26,6 @@ const FILL: f32 = 0.92;
 const CUT: u8 = 128;
 /// What has no picture of its own.
 const PLAIN: [f32; 3] = [0.55, 0.55, 0.55];
-/// How bright what the light does not reach is.
-const SHADE: f32 = 0.5;
 
 /// A picture to lay on triangles, at every smaller size.
 pub(super) struct Skin {
@@ -107,8 +106,7 @@ pub(super) fn thing(tris: &[Tri], skins: &[Option<Skin>], out: [u32; 2]) -> Resu
     let [w, h] = size.map(|s| s as f32);
     let (yaw, pitch) = Angle::ThreeQuarter.yaw_pitch();
     let camera = preview::framing_fill((low, high), yaw, pitch, size, FILL);
-    let [forward, right, up] = camera.basis();
-    let sun = normalize(std::array::from_fn(|k| 0.75 * up[k] - 0.45 * right[k] - 0.5 * forward[k]));
+    let light = studio_light(&camera);
     let mut canvas = Canvas::over(size, vec![0; (size[0] * size[1] * 4) as usize]);
     for tri in tris {
         let seen = tri.at.map(|p| project(&camera, w / h, p).map(|([u, v], d)| [u * w, v * h, d]));
@@ -118,9 +116,8 @@ pub(super) fn thing(tris: &[Tri], skins: &[Option<Skin>], out: [u32; 2]) -> Resu
         if dot(n, sub(tri.at[0], camera.eye())) > 0.0 {
             n = n.map(|v| -v);
         }
-        let light = SHADE + (1.0 - SHADE) * dot(n, sun).max(0.0);
-        let light = if light.is_finite() { light } else { SHADE };
-        let paint = |c: [f32; 3]| c.map(|c| (c * light * 255.0).round().clamp(0.0, 255.0) as u8);
+        let light = diffuse_at(&light, n);
+        let paint = |colour: [f32; 3]| std::array::from_fn(|c| (colour[c] * light[c] * 255.0).round().clamp(0.0, 255.0) as u8);
         let Some(skin) = skins.get(tri.skin).and_then(Option::as_ref) else {
             canvas.triangle([a, b, c], paint(PLAIN));
             continue;

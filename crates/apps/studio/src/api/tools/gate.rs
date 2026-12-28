@@ -137,6 +137,15 @@ pub(crate) fn owners(app: &App, method: &str, params: &Value) -> Option<(Why, St
         return Some((*why, (*owner).to_owned()));
     }
     let on = |key: &str| params.get(key).and_then(Value::as_bool) == Some(true);
+    if method == m::MAKE_PICTURE_START && app.imagegen.source_name() == "openai" {
+        let protected = !on("words_only") && app.maker.ui.picture.as_ref().is_some_and(|draft| {
+            draft.references.iter().any(|r| r.words_only && r.send_pixels)
+        });
+        if !protected {
+            return Some((Why::Paid, "press Make in Studio".to_owned()));
+        }
+        // The Make handler gives protected pixels its own ai.disc_upload refusal.
+    }
     if method == m::COPY_SETTING && params.get("works_in").is_some() {
         return Some((Why::Verdict, "turn it in Tools > Settings".to_owned()));
     }

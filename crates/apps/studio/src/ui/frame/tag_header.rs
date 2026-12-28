@@ -295,7 +295,7 @@ impl Layout {
 pub(super) fn height(link: &frame::Link, width: f32) -> f32 {
     match &link.address {
         Address::Tag { .. } => HEAD_H + if width < HEAD_TWO_ROWS_UNDER { HEAD_ROW2_H } else { 0.0 },
-        _ => HEAD_ROW,
+        _ => head_row(),
     }
 }
 

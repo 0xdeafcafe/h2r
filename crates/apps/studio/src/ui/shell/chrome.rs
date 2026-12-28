@@ -25,7 +25,10 @@ const LIGHTS: f32 = 80.0;
 const MARK: f32 = 20.0;
 /// The rows and the open documents' tabs together: what floats over the
 /// page starts this far down.
-pub(in crate::ui) const HEIGHT: f32 = size::TITLE + size::MENU_BAR + size::TOOLBAR + size::PANE_GAP + super::doc_tabs::HEIGHT;
+#[inline(always)]
+pub(in crate::ui) fn height() -> f32 {
+    size::TITLE + size::MENU_BAR + size::toolbar() + size::PANE_GAP + super::doc_tabs::HEIGHT
+}
 const FIND: f32 = 300.0;
 
 /// What the rows keep between frames.
@@ -63,7 +66,7 @@ impl Studio {
         let all = Rect { pos: vp.work_pos(), size: vp.work_size() };
         let (title, rest) = all.cut_top(size::TITLE);
         let (menus, rest) = rest.cut_top(size::MENU_BAR);
-        let (tools, rest) = rest.cut_top(size::TOOLBAR);
+        let (tools, rest) = rest.cut_top(size::toolbar());
         self.title_row(ui, app, title);
         let ask = self.want_menu.take();
         row(ui, "##menu-row", menus, || {
@@ -91,7 +94,7 @@ impl Studio {
                 left += MARK + space::WORD;
             }
             let find = FIND.min((w * 0.4).floor());
-            let at = x + w - find - space::ICON;
+            let at = x + w - find - space::icon();
             touch::text(ui, &theme::paint(), left, y, h, at - left - space::WORD, t::DIM, &title(app.front_tab_name().as_deref()));
             ui.set_cursor_screen_pos([at, touch::mid(y, h, size::SEARCH)]);
             let tip = Tip::new("Search or run anything", "Goes to a tag, a level or a setting, and runs any command").key(Bound::Shell(K::CommandBar));

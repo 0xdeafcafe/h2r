@@ -123,7 +123,7 @@ impl Table {
             }
             GridHit::Slid(value) => self.shares[self.cells.at().row] = value,
             GridHit::Head(col) => self.worn = col.saturating_sub(2),
-            GridHit::Renamed(col, name) => self.looks[col - 2].0 = name,
+            GridHit::Renamed(col, name) => self.looks[col - 2].0 = name.trim().to_owned(),
             GridHit::Width(_, wide) => self.wide = wide,
             GridHit::Add => {
                 let of = self.looks[self.worn].1.clone();
@@ -188,7 +188,7 @@ pub(super) fn draw(ui: &Ui, table: &mut Table) {
         menu: Some(&menu),
         add: Some(("New look", "Makes a look like the one worn", full)),
     }
-    .show(ui, &mut cells, [640.0, t::size::BAND + 6.0 * t::size::ROW]);
+    .show(ui, &mut cells, [640.0, t::size::BAND + 6.0 * t::size::row()]);
     table.cells = cells;
     if let Some(hit) = hit {
         table.act(hit);
@@ -200,11 +200,11 @@ pub(super) fn draw(ui: &Ui, table: &mut Table) {
         layout.column("Its health", None);
         layout.head(&[1]);
         for (i, part) in PARTS.iter().take(2).enumerate() {
-            layout.row(t::size::ROW);
+            layout.row(t::size::row());
             layout.next_cell();
             let tip = Tip::new(part, "Picks the part across the whole row");
             let label = format!("{part}###kit-table-part-{i}");
-            if layout.pick(&label, &tip, table.picked_row == i, t::size::ROW) {
+            if layout.pick(&label, &tip, table.picked_row == i, t::size::row()) {
                 table.picked_row = i;
             }
             layout.next_cell();

@@ -34,7 +34,7 @@ pub(super) enum Ask {
     /// Its file, outside Studio.
     Reveal(PathBuf),
     /// The name of the clip picked.
-    Name,
+    Name(Key),
 }
 
 /// The menu of one of them. More may be picked than the one it is on.
@@ -66,8 +66,8 @@ pub(super) fn menu(cx: &mut Cx<'_, '_>, key: &Key, thing: &Thing) -> Option<Ask>
         }
     }
     menu::rule(ui);
-    if matches!(thing, Thing::Clip(..)) && MenuRow::new("captures-rename", "Rename").icon(Icon::Label).does("Goes to its name in Properties").show(ui) {
-        ask = Some(Ask::Name);
+    if matches!(thing, Thing::Clip(..)) && MenuRow::new("captures-rename", "Rename").icon(Icon::Label).does("Goes to its name in Properties").key(Bound::Own("F2")).show(ui) {
+        ask = Some(Ask::Name(key.clone()));
     }
     if let Some(path) = thing.path()
         && MenuRow::new("captures-reveal", "Show its file").icon(Icon::FolderOpen).does("Shows the file outside Studio").show(ui)
@@ -134,7 +134,11 @@ impl Captures {
                 }
             }
             Ask::Reveal(path) => cx.actions.push(Action::RevealPath(path.display().to_string())),
-            Ask::Name => cx.show_pane(super::PROPERTIES),
+            Ask::Name(key) => {
+                cx.app.films.pick(Some(key.clone()));
+                self.side.rename(key);
+                cx.show_pane(super::PROPERTIES);
+            }
             Ask::Remove(keys) if keys.iter().any(|k| k.file().is_some()) => self.going = Some(Going { keys, ask: true }),
             Ask::Remove(keys) => self.remove(cx, &keys),
         }

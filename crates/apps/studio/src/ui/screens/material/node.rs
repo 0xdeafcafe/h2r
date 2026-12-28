@@ -13,6 +13,7 @@ use crate::ui::kit::button::{Button, Tone, check};
 use crate::ui::kit::field::{self, Change, Combo, Number, TagField, TagHit, TextField, Vector, note};
 use crate::ui::kit::form::{self, Property};
 use crate::ui::kit::icon::Icon;
+use crate::ui::kit::rename::{self, Draft};
 use crate::ui::kit::row::Row;
 use crate::ui::kit::tips::Tip;
 use crate::ui::kit::tokens::space;
@@ -29,11 +30,12 @@ pub(super) struct Side {
     open: [bool; BANDS],
     /// The nodes folded in the form.
     folded: BTreeSet<NodeId>,
+    name: Option<Draft<(u64, Option<NodeId>, String)>>,
 }
 
 impl Default for Side {
     fn default() -> Self {
-        Self { pick: Pick::default(), open: [true; BANDS], folded: BTreeSet::new() }
+        Self { pick: Pick::default(), open: [true; BANDS], folded: BTreeSet::new(), name: None }
     }
 }
 
@@ -73,18 +75,49 @@ impl Side {
         });
     }
 
+    fn name(&mut self, cx: &mut Cx<'_, '_>, graph: u64, node: Option<NodeId>, before: &str, hint: &str) {
+        let ui = cx.ui;
+        let key = (graph, node, before.to_owned());
+        if self.name.as_ref().is_none_or(|draft| draft.of != key) {
+            self.name = Some(Draft::new(key, before).unfocused());
+        }
+        let tip = Tip::new("Name", "Return keeps it. Escape puts it back");
+        let (id, field_id) = if node.is_some() {
+            ("node-name", "node-name-field")
+        } else {
+            ("material-name", "material-name-field")
+        };
+        let change = if node.is_some() && !before.is_empty() { Change::Everywhere } else { Change::None };
+        let value = if before.is_empty() { hint } else { before };
+        let hit = Property { id, tip, value, was: hint, change, ..Property::default() }.show(ui, |w, label| {
+            let draft = self.name.as_mut().expect("material name draft");
+            let field = TextField::new(field_id, tip, hint, w);
+            let done = draft.show_checked(ui, field, |name| {
+                let name = name.to_owned();
+                let op = match node {
+                    Some(node) => Op::Name { node, name },
+                    None => Op::Rename { name },
+                };
+                cx.app.shader_graphs.edit(graph, &[op], None).map(drop)
+            });
+            if rename::focused(ui) || rename::requested(ui, label) {
+                draft.focus();
+            }
+            if done.is_some() {
+                self.name = None;
+            }
+        });
+        if let Some(node) = node && hit.reset {
+            cx.actions.push(edit(graph, vec![Op::Name { node, name: String::new() }]));
+            self.name = None;
+        }
+    }
+
     fn whole(&mut self, cx: &mut Cx<'_, '_>, id: u64, sheet: &mut Sheet, left: &[String]) {
         let ui = cx.ui;
         let graph = sheet.graph.clone();
         if opens(ui, "material-whole", "Material", "", &mut self.open[0]) {
-            let mut name = graph.name.clone();
-            let tip = Tip::new("Name", "What the material is called where it is picked");
-            Property { id: "material-name", tip, value: &graph.name, ..Property::default() }.show(ui, |w, _| {
-                if TextField::new("material-name-field", tip, "Name", w).show(ui, &mut name) && !name.trim().is_empty() {
-                    let action = sheet.typed(id, vec![Op::Rename { name }]);
-                    cx.actions.push(action);
-                }
-            });
+            self.name(cx, id, None, &graph.name, "Name");
             let on = words::COVERS.iter().position(|(c, _)| *c == graph.look.cover).unwrap_or(0);
             let tip = Tip::new("Covers", "Whether what is behind it shows, by its Opacity");
             let change = if graph.look.cover == Look::default().cover { Change::None } else { Change::Everywhere };
@@ -119,14 +152,7 @@ impl Side {
         let graph = sheet.graph.clone();
         let Some(n) = graph.node(at) else { return };
         if opens(ui, "node-about", n.kind.label(), "", &mut self.open[0]) {
-            let mut name = n.name.clone();
-            let tip = Tip::new("Name", "What this node is called. With none it has its kind's");
-            Property { id: "node-name", tip, value: n.title(), ..Property::default() }.show(ui, |w, _| {
-                if TextField::new("node-name-field", tip, n.kind.label(), w).show(ui, &mut name) {
-                    let action = sheet.typed(id, vec![Op::Name { node: at, name }]);
-                    cx.actions.push(action);
-                }
-            });
+            self.name(cx, id, Some(at), &n.name, n.kind.label());
             words_in(ui, n.kind.about());
             self.settings(cx, id, sheet, n, false);
         }

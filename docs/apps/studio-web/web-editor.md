@@ -73,8 +73,8 @@ A paste without readable plain text leaves the selection alone.
 `crates/apps/studio/src/web/run/events.rs` captures the three shortcuts
 before winit can cancel them. Only the trusted clipboard event runs the
 command. It finishes pending input and runs the control in an input frame
-while the browser still grants access to `clipboardData`. `web/editor.rs`
-collects Studio’s outgoing text in that frame. `web/clipboard.rs` isolates
+while the browser still grants access to `clipboardData`. `crates/apps/studio/src/web/editor.rs`
+collects Studio’s outgoing text in that frame. `crates/apps/studio/src/web/clipboard.rs` isolates
 the result so a declined copy or cut cannot publish an earlier selection.
 Buttons that only set the local clipboard stay within the page.
 
@@ -139,7 +139,7 @@ sequenceDiagram
   way. The copy starts only when requested. The disc and its name stay
   in this browser.
 - **The maps.** `disc.ts`'s `open` lists the disc's maps in the worker; the host hands Studio `{kind: "disc", name, maps}` (`model.ts`, `hostEvents`), and Studio lists them on Home. Studio asks for the map of a disc with one at once.
-- **A map.** The worker loads the map's `WebDoc` over a `Recorder` (`h2_web::ranges::record`), which keeps every byte range the load read: the header, the tag index, the strings and the ordinary metadata, never the map's raw data or BSP regions. `h2w_doc_open` writes them as one buffer (`Ranges::encode`: `"H2RR"`, version 1, the map's base and length in its container, the container's length, then each run), which the worker transfers to the page. `page.rs` checks its size against `MAX_HELD_BYTES` (32 MiB) before copying it into the shared memory, and the shell makes it the file `/maps/<name>.map` (`ranges::SentMap` in `crates/apps/studio/src/web/files.rs`), which `TagDoc::load` opens by its path; a read outside the ranges is an error that names the offset, not a stall. One map is there at a time; closing it removes its file. Nothing of the map is kept in the worker.
+- **A map.** The worker loads the map's `WebDoc` over a `Recorder` (`h2_web::ranges::record`). It records the header, tag index, strings and ordinary metadata. It reads outgoing references from that metadata and the BSPs. The BSP payloads stay on the worker. `h2w_doc_open` transfers one buffer (`Ranges::encode`, `"H2RR"`, version 2) with the map's base and length, the container's length, the runs and a length-prefixed list of references in map order. `page.rs` checks its size against `MAX_HELD_BYTES` (32 MiB) before copying it into shared memory. The shell keeps the links for the Library and makes the runs into `/maps/<name>.map` (`ranges::SentMap` in `crates/apps/studio/src/web/files.rs`). `TagDoc::load` opens it by path. A read outside the ranges reports the offset. Closing the map removes its file.
 - **A level.** Studio asks the worker for the map's scenario document as soon as its tags are open (`h2w_scenario_open`), and File > Open the level asks again when it could not be read. The worker opens the document over the map and the disc's `mainmenu.map`, `shared.map` and `single_player_shared.map`, and sends the blocks it read of each (`h2_web::scenario`, `"H2RS"`). Studio opens the same document from them ([studio-crates.md](studio-crates.md#opening-a-map-in-a-document)). It comes to the front unless another page was opened meanwhile.
 - **Unsaved edits.** Picking another map while the open one has edits warns and says which are lost, a changed shape's among them; picking it again opens it. The tags' edits are offered when the first map opens again ([Saving](#saving)). One thing is read at a time.
 
@@ -223,7 +223,8 @@ The Building tool makes buildings of the structures of the disc's levels ([the t
 - With the Index there, **Used by** lists the levels that hold a tag, and a double click on one opens the tag in that level. `map:name` in the search keeps one level's tags.
 - **Bring into** the open level, in the menu of a tag that level lacks, says which level it comes from and how many tags come with it, then writes a `take` into the package ([tag-workspace.md](../../tools/workspace/tag-workspace.md#new-from-this-and-bring-into)). [Building the package](#a-package-built) reads the tag off the disc. The open level is one of the disc's.
 - A package's changes are written for the levels that have their tags once the Index is there. Without it, a change for every level is written for the open one.
-- The Index does not have what a tag's raw data is, so two maps' copies of a tag count as one when they name the same tags.
+- The Index groups copies that name the same tags in the same order and have the same first-person and player representation slots. It holds no raw payloads.
+- [**By thing**](../studio/design/tags.md#by-thing) uses the worker's open-map list for **This level** and the Index for **All levels**. The page patches changed references in slices and shows the complete arrangement together.
 - The Index stays in the module's memory. A list over a 64th of it is refused (`list_too_big`).
 - Not measured: how long a disc takes to read, and what its Index takes.
 
@@ -437,7 +438,7 @@ Each file of a tool is in its package's folder, here Unsorted's:
 ## Reloading the workspace
 
 Studio checkpoints the workspace in the browser's IndexedDB file store
-(`web/restart.rs`) and keeps the latest sample for a reload in the same tab.
+(`crates/apps/studio/src/web/restart.rs`) and keeps the latest sample for a reload in the same tab.
 It reuses the saved level, ordered pages, front page, pane and preview state
 when the document still matches the source. Placement keys are resolved
 against the opened level. The console records a missing document or an
@@ -497,7 +498,7 @@ A visitor's packages are folders under `/data/packages`, read and written by the
 | Tabs | Home, Games, the guide, the level, its Skybox, its scripts, its cinematics, Keyboard shortcuts, Settings, and a tab for each open tag, material of your own, sound and picture, the game type script and the package, with the native tabs' menu |
 | Home | what to open, and the open disc's maps: double click, Return or **Open** opens one |
 | Games | the disc or folder that is open, its maps, and what is only in ick for the computer |
-| Library | the open map's tags by folder or by words, [every level's](#every-maps-tags-at-once), and the changed ones, beside every page but Home, Games, the guide and Keyboard shortcuts |
+| Library | the open map's tags by folder, class or thing, [every level's](#every-maps-tags-at-once), and the changed ones, beside every page but Home, Games, the guide and Keyboard shortcuts |
 | A tag | the native tag screen ([tag-editing.md](../studio/tag-editing.md)). **New from this** in its menu, and **Make a copy** in the Library's, make a tag of a path of its own in the package saves go to. A map opens on its scenario's tag until the level is read |
 | A material | the native Material screen ([material.md](../studio/design/material.md)): one of the disc as a form, as nodes and as code, and one of your own as nodes or a form with its preview |
 | A model | the native Model screen ([model.md](../studio/design/model.md)): Looks, Damage, Shape, Bumps, Wrap, Clips and Bring clips, a look with a health of its own, and a model brought in from a `.glb`, `.gltf` or `.obj` by its button or a drop. What Shape and Wrap change is drawn at once, and again from the package when the level opens. A model opens on it; a vehicle, a weapon and a character have it beside their form |
@@ -511,6 +512,11 @@ A visitor's packages are folders under `/data/packages`, read and written by the
 | Status bar | the page's hint, what is being read, the newest error nobody has seen |
 
 Undo is Ctrl or Cmd Z, redo Shift+Z or Y, except while a text field has focus. They step the map's one timeline, its placements and its tags together, as in `h2studio`; the ground has its own while Ground or Paint is in hand, water has its own while Water is, the sky and the time of day have theirs while Sky is, and a material of your own, the script or a sound in front has one too. The panes start in the same places every visit.
+
+Object previews share **Backdrop**, **Lit from** and **Brightness**.
+Grid and Plain default to Studio. Level defaults to the level's sun and sky.
+The browser remembers all three settings.
+[Preview lighting](../studio/level-lights.md#the-light-of-an-objects-picture)
 
 ## One command set
 

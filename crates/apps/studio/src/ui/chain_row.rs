@@ -13,7 +13,11 @@ use crate::viewport::Gpu;
 use crate::theme;
 
 /// The picker's width, points: four cards and a scrollbar.
-const PICKER_WIDTH: f32 = 4.0 * crate::ui::kit::tokens::size::LEVEL_CARD + 3.0 * crate::ui::kit::tokens::space::LEVEL_CARD_GAP + 2.0 * theme::POPUP_PADDING[0] + 16.0;
+fn picker_width() -> f32 {
+    use crate::ui::kit::tokens::{size, space};
+    4.0 * size::LEVEL_CARD + 3.0 * space::LEVEL_CARD_GAP
+        + 2.0 * theme::space().window_padding[0] + theme::look_number("theme.SCROLLBAR_W", theme::SCROLLBAR_W) + 4.0
+}
 
 /// The list the toolbar's Open tool opens (`shell::toolbar`).
 pub(super) const MAPS_POPUP: &str = "##bar-maps-list";
@@ -27,6 +31,7 @@ pub struct LevelPicker {
     source: String,
     /// Why the typed or chosen source did not open, said under the path.
     source_error: Option<String>,
+    opening_source: bool,
     query: String,
     tab: Option<String>,
 }
@@ -52,15 +57,39 @@ pub(super) fn maps_popup(
             ui.close_current_popup();
             return None;
         }
+        if state.opening_source {
+            if app.pending().is_some() {
+                state.opening_source = false;
+                ui.close_current_popup();
+                return None;
+            }
+            if let Some(opened) = app.take_source_outcome() {
+                state.opening_source = false;
+                if settle_source(state, opened) {
+                    ui.close_current_popup();
+                    return None;
+                }
+            } else if let Some(progress) = app.opening_source() {
+                crate::ui::kit::words::readout(ui, &format!("Opening {} · {}", progress.label, progress.stage), None);
+                let cancel = crate::ui::kit::button::ghost(ui, "Cancel", "here-source-cancel");
+                if tips::told(ui, cancel, crate::app::activity::CANCEL_SOURCE) {
+                    app.cancel_source_open();
+                }
+                return None;
+            } else {
+                state.opening_source = false;
+            }
+        }
         let pick = picker_body(ui, app, state, pictures, gpu, Use::Open);
-        // A source opens here, so one that does not keeps the picker and
-        // its path (`settle_source`). One held by the unsaved-changes
-        // prompt closes the picker for the prompt and keeps the path.
+        // Keep the path on failure and leave room for an unsaved-changes prompt.
         if let Some(Pick::Source(path)) = pick {
             app.dispatch(crate::app::Action::OpenSource(path));
             let close = match app.take_source_outcome() {
                 Some(opened) => settle_source(state, opened),
-                None => true,
+                None => {
+                    state.opening_source = app.opening_source().is_some() && app.pending().is_none();
+                    !state.opening_source
+                }
             };
             if close {
                 ui.close_current_popup();
@@ -117,7 +146,8 @@ fn popup_at(ui: &Ui, id: &str, at: [f32; 2], body: impl FnOnce() -> Option<Pick>
         return None;
     }
     let h = ui.main_viewport().work_size()[1] * 0.8;
-    crate::ui::kit::popup_anchor::next_popup_size([PICKER_WIDTH, 0.0], [PICKER_WIDTH, h.max(240.0)]);
+    let width = picker_width();
+    crate::ui::kit::popup_anchor::next_popup_size([width, 0.0], [width, h.max(240.0)]);
     crate::ui::kit::popup_anchor::next_popup_at(at, ui);
     let style = theme::popup_style(ui);
     let popup = crate::ui::kit::popup_anchor::begin_placed(ui, id);
@@ -486,7 +516,7 @@ pub(super) fn peek_card(ui: &Ui, app: &mut App) {
         };
         (crate::ui::kit::anchored::Host::point(at), anchor, [16.0, 16.0])
     } else {
-        (main, crate::ui::kit::anchored::Anchor::TopLeft, [10.0, super::shell::chrome::HEIGHT + 6.0])
+        (main, crate::ui::kit::anchored::Anchor::TopLeft, [10.0, super::shell::chrome::height() + 6.0])
     };
     crate::ui::kit::anchored::anchored_window(ui, "##studio-peek", host, anchor, offset, flags)
         .build(|| {

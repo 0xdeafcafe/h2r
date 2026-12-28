@@ -4,7 +4,7 @@
 use ::content::creatures_doc::Flock;
 use dear_imgui_rs::Key;
 
-use super::form::thing_menu;
+use super::form::{rename_flock, thing_menu};
 use super::species::called;
 use super::{count, title};
 use crate::app::creatures::Pick;
@@ -12,6 +12,8 @@ use crate::app::{Action, CreatureAction as Do};
 use crate::ui::kit::button::Tool;
 use crate::ui::kit::field;
 use crate::ui::kit::icon::Icon;
+use crate::ui::kit::rename::Draft;
+use crate::ui::kit::menu::MenuRow;
 use crate::ui::kit::row::Row;
 use crate::ui::kit::tips::{Bound, Tip};
 use crate::ui::kit::tokens::{size, space};
@@ -27,7 +29,7 @@ fn note(flock: &Flock) -> String {
     format!("{}, {does}, up to {}", called(&flock.creature), flock.count[1])
 }
 
-pub(super) fn show(cx: &mut Cx<'_, '_>, typed: &mut String) {
+pub(super) fn show(cx: &mut Cx<'_, '_>, typed: &mut String, naming: &mut Option<Draft<(usize, String)>>) {
     let ui = cx.ui;
     let [w, h] = cx.room;
     let picked = cx.app.desk().creature_selected();
@@ -72,6 +74,12 @@ pub(super) fn show(cx: &mut Cx<'_, '_>, typed: &mut String) {
         scroll(ui, "##flocks", room, || {
             for f in found {
                 let (flock, mine) = (&flocks[f], Pick::Flock(f));
+                if let Some(draft) = naming.as_mut().filter(|draft| draft.of.0 == f && draft.of.1 == flock.name) {
+                    if draft.row_checked(ui, "flocks-row-name", size::ROW, |name| rename_flock(cx.app, f, name)).is_some() {
+                        *naming = None;
+                    }
+                    continue;
+                }
                 let (id, words, note) = (format!("flocks-{f}"), title(flock, f), note(flock));
                 let faults = cx.app.flock_faults(f);
                 let does = match faults.split_first() {
@@ -90,8 +98,14 @@ pub(super) fn show(cx: &mut Cx<'_, '_>, typed: &mut String) {
                 } else if hit.clicked {
                     acts.push(Do::Select(Some(mine)));
                 }
+                let mut rename = hit.rename;
                 if let Some(_menu) = menu::context(ui, &id, &hit.at) {
+                    rename |= MenuRow::new("flocks-row-rename", "Rename").does("Changes the name scripts call the flock").key(Bound::Own("F2")).show(ui);
                     thing_menu(cx, mine);
+                }
+                if rename {
+                    *naming = Some(Draft::new((f, flock.name.clone()), &flock.name));
+                    crate::perf::keep_drawing("flock rename");
                 }
             }
         });

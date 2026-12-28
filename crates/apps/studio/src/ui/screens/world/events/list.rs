@@ -2,14 +2,16 @@
 //! are written in. Both are one text (docs/apps/studio/events.md).
 
 use dear_imgui_rs::{Key, Ui};
+use ::rules::events::Event;
 
 use super::{ask, no_list, try_tools};
 use crate::app::events::{EventAction, EventsNow, EventsView, Reading, make, words};
-use crate::app::{Action, Doc};
+use crate::app::{Action, App, Doc};
 use crate::ui::kit::button::Tool;
 use crate::ui::kit::field::{self, TextField};
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::menu::{self, MenuRow};
+use crate::ui::kit::rename::{self, Draft};
 use crate::ui::kit::row::{self, Column};
 use crate::ui::kit::tips::{Bound, Tip};
 use crate::ui::kit::tokens::{size, space};
@@ -22,6 +24,15 @@ const VIEWS: [(&str, &str); 2] = [("List", "Every event as a row"), ("Script", "
 
 const SEARCH_W: f32 = 180.0;
 
+/// The same edit as Properties, including renaming references in the script.
+pub(super) fn rename_event(app: &mut App, index: usize, event: &Event, name: &str) -> Result<(), String> {
+    let mut to = event.clone();
+    to.name = name.to_owned();
+    app.event_apply(EventAction::Set { event: index, to: Box::new(to) })
+        .map(drop)
+        .map_err(|why| why.message().to_owned())
+}
+
 #[derive(Default)]
 pub(super) struct List {
     /// The column sorted by, and whether from the top down. With none the
@@ -29,6 +40,7 @@ pub(super) struct List {
     sorted: Option<(usize, bool)>,
     /// What is typed in the last line.
     typed: String,
+    naming: Option<Draft<(usize, String)>>,
 }
 
 impl List {
@@ -119,6 +131,13 @@ impl List {
         let mut acts = Vec::new();
         scroll(ui, "##event-rows", room, || {
             for i in found {
+                let event = &now.list.events[i];
+                if let Some(draft) = self.naming.as_mut().filter(|draft| draft.of.0 == i && draft.of.1 == event.name) {
+                    if draft.row_checked(ui, "event-rename-field", size::ROW, |name| rename_event(cx.app, i, event, name)).is_some() {
+                        self.naming = None;
+                    }
+                    continue;
+                }
                 let cells = cells(now, i);
                 let cells: [&str; 6] = std::array::from_fn(|n| cells[n].as_str());
                 let icon = if now.problems(i).next().is_some() { Icon::Warning } else { Icon::Event };
@@ -128,8 +147,14 @@ impl List {
                     acts.push(EventAction::Select(Some(i)));
                 }
                 acts.extend(keys(ui, &on, i, now.list.events.len(), ordered));
+                let mut rename = rename::requested(ui, &on);
                 if let Some(_menu) = menu::context(ui, &id, &on) {
+                    rename |= MenuRow::new("event-rename", "Rename").does("Changes the event name").key(Bound::Own("F2")).show(ui);
                     acts.extend(menu_rows(ui, i, now.list.events.len(), ordered, try_off.as_deref()));
+                }
+                if rename {
+                    self.naming = Some(Draft::new((i, event.name.clone()), &event.name));
+                    crate::perf::keep_drawing("event rename");
                 }
             }
             let tip = Tip::new("New event", "Type its name and press Return");

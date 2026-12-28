@@ -96,6 +96,7 @@ multiplayer is listed as the others are.
 | The word at the end of a row | The one thing it needs next: Open, Convert, Update, Fix, Check again, Find, Add | |
 | A level | Its state, its map file, why it failed and what was left out | Twice: opens it. Right click: open, start a level from it, convert it by itself, what was left out, leave it out, delete it |
 | A level, dragged | Onto the tabs over the page: opens it. Onto the World's tab: brings the World in front after 0.6 s, where letting go opens it too. The card says why one can't be opened | |
+| A box dragged from between level cards | Picks levels that can be converted or updated together | Shift adds. The primary shortcut modifier toggles. The box scrolls at the pane edge |
 | A red line of the log | Picks its level | |
 | **Take it off the list...** | Asks, then takes the game off | Its disc, the levels converted from it and the packages stay. A line at the end of the list puts back what was taken off |
 
@@ -103,7 +104,7 @@ multiplayer is listed as the others are.
 |---|---|
 | ↑ ↓ | Through the games. → goes into the levels, where the arrows go through them; ← or Esc goes back |
 | ⏎ | What the game needs next, or opens the level |
-| U | Converts or updates, when that is what the game needs. On a level that does not open, or that an older ick made, only that level |
+| U | Converts or updates the game, one level or the picked levels in the Levels pane |
 | S | Starts a level from the one that is picked |
 | R | Tries again what failed, and nothing else |
 | N | The next one that needs you |
@@ -113,7 +114,8 @@ multiplayer is listed as the others are.
 | ⌫ | Takes the game off the list. On a level that is converted, deletes that level |
 | ⌘O | Adds a game |
 
-With a level picked, U, S, ⏎ and ⌫ are for that level in Details too.
+Details shows one level. S, ⏎ and ⌫ act on that level. U converts the picked
+levels together when there is a box selection.
 
 ## The states of a game
 
@@ -124,7 +126,7 @@ With a level picked, U, S, ⏎ and ⌫ are for that level in Details too.
 | Green | Converted, the disc is not here | Its levels | Open |
 | Ring | Not converted | How many levels, that it is done once | Convert |
 | Amber | Some converted | How many of them | Convert |
-| Blue | Converting | The share, the level in progress, and how long is left | Open, for what is there |
+| Blue | Converting | The share, the level in progress, and how long is left | Cancel, or Open for a level that is ready |
 | Ring | Next | Which game is before it | Open, for what was there before |
 | Amber | From an older ick | How many open | Update |
 | Red | Some failed | Which, why, and what to do | Fix |
@@ -140,14 +142,16 @@ disc that was moved; the game is Ready then.
 
 ## Converting
 
-One conversion runs at a time and it can't stop part way, so another waits its
-turn (`Games::queue`). Every game stands on Halo 2's own files: when they were
-not made yet, they are made first.
+One conversion runs at a time (`Games::queue`). **Cancel** stops it at the
+next level or file boundary and keeps the units that are already complete.
+Each game uses the Halo 2 files prepared by the workspace. The status bar,
+Output and the Games page offer cancellation while there is work to stop.
 
 | Asked for | Converts |
 |---|---|
 | **Convert**, **Convert the rest**, **Update** | The levels that are not there and those an older ick made. Two discs or folders of the same game are each done by themselves |
 | **Convert it**, **Update it** on a level | That level |
+| **Convert picked** in Levels | The visible picked levels eligible to convert, update or try again |
 | **Try again** | The levels that failed. After a stop, whatever is left |
 | **Convert it again** on a level, **Do all again** | That level, or all of them, from the start |
 

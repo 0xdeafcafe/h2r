@@ -179,7 +179,7 @@ fn pick(on: Option<usize>) {
 
 /// The menu `id` of the point that is picked, here and in the World.
 pub(crate) fn point_menu(ui: &Ui, app: &mut App, asset: &str, id: &str) {
-    let Some(_menu) = menu::here(ui, id) else { return };
+    let Some(_menu) = menu::popup(ui, id) else { return };
     let (points, on) = track::with(|e| (e.track.points.clone(), e.selected));
     let Some(i) = on.filter(|i| *i < points.len()) else { return };
     menu::group(ui, &format!("Point {i} of {}", points.len()));
@@ -297,8 +297,8 @@ impl CameraTrack {
         if hit.key(ui, Key::Delete) {
             run(cx.app, &now.asset, Does::Remove);
         }
-        if hit.menu {
-            menu::open_here(ui, MENU);
+        if let Some(anchor) = hit.menu {
+            menu::open_at(ui, MENU, Some(anchor));
         }
         point_menu(ui, cx.app, &now.asset, MENU);
     }

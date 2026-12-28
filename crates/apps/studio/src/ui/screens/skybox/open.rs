@@ -47,7 +47,6 @@ const CARD: [f32; 2] = [180.0, 260.0];
 const FIND_W: f32 = 200.0;
 const NAME_W: f32 = 220.0;
 /// How high the foot with the buttons is.
-const FOOT: f32 = size::DIALOG_BUTTON[1] + 2.0 * space::WORD;
 
 const ALL: usize = 0;
 const MULTIPLAYER: usize = 1;
@@ -226,7 +225,7 @@ impl Open {
         let places = cx.app.sky_places();
         self.head(ui, [x, top], places.len());
         let top = top + size::TOOL + 2.0 * space::ICON;
-        let foot = (y + h - FOOT).max(top + 1.0);
+        let foot = (y + h - size::dialog_button_height() - 2.0 * space::word()).max(top + 1.0);
         let high = foot - top;
         let list = (w - self.side - size::PANE_GAP).max(1.0);
         ui.set_cursor_screen_pos([x, top]);
@@ -526,14 +525,14 @@ impl Open {
     /// At the left of the foot: the name it is kept under, what went wrong, or
     /// how much of it comes.
     fn said(&mut self, ui: &Ui, [x, y]: [f32; 2], room: f32, [left, of]: [usize; 2], mine: bool) {
-        ui.set_cursor_screen_pos([x, mid(y, size::DIALOG_BUTTON[1], size::FIELD)]);
+        ui.set_cursor_screen_pos([x, mid(y, size::dialog_button_height(), size::field())]);
         let mut from = x;
         if let Some(name) = &mut self.name {
             let tip = Tip::new("Its name", "What it is called among your skies");
             TextField::new("skybox-open-name", tip, "A name for it", NAME_W.min(room)).show(ui, name);
             from += NAME_W.min(room) + space::WORD;
         }
-        ui.set_cursor_screen_pos([from, mid(y, size::DIALOG_BUTTON[1], size::ROW)]);
+        ui.set_cursor_screen_pos([from, mid(y, size::dialog_button_height(), size::row())]);
         let room = (x + room - from).max(1.0);
         if let Some(why) = &self.trouble {
             feedback::message(ui, Level::Warning, why, room);

@@ -11,13 +11,13 @@ use crate::theme;
 /// Width available to a content-sized form before its first layout.
 /// Keep enough room for inputs and let them scroll on narrower screens.
 pub(crate) fn dialog_width(ui: &Ui, preferred: f32) -> f32 {
-    let outer = space::DIALOG_MARGIN + space::DIALOG_INSET[0];
+    let outer = space::dialog_margin() + space::dialog_inset()[0];
     (ui.main_viewport().work_size()[0] - 2.0 * outer).max(size::DIALOG_BODY_MIN).min(preferred)
 }
 
 fn dialog_bounds(work: [f32; 2], mut min: [f32; 2], mut max: [f32; 2]) -> ([f32; 2], [f32; 2]) {
     for axis in 0..2 {
-        let room = (work[axis] - 2.0 * space::DIALOG_MARGIN).max(1.0);
+        let room = (work[axis] - 2.0 * space::dialog_margin()).max(1.0);
         max[axis] = max[axis].min(room);
         min[axis] = min[axis].min(max[axis]);
     }
@@ -124,9 +124,10 @@ fn begin<'ui>(
     place_dialog(ui, min, max);
     let regular = ui.current_font();
     let title = theme::push_title_at(ui, size::DIALOG_TITLE_FONT);
-    let padding = space::DIALOG_INSET;
+    let padding = space::dialog_inset();
     let title_pad = [padding[0], (size::DIALOG_TITLE - size::DIALOG_TITLE_FONT) * 0.5];
     let closable = open.is_some();
+    super::focus::before_popup(ui, id);
     let modal = {
         let _look = theme::Around::default()
             .colour(StyleColor::TitleBg, t::PANE)
@@ -149,7 +150,7 @@ fn begin<'ui>(
         _body: ui.push_font(regular),
         _density: theme::density(ui, theme::Density::Comfortable),
         _tips: ui.push_style_var(StyleVar::WindowRounding(theme::TOOLTIP_R)),
-        _controls: ui.push_style_color(StyleColor::Border, t::FIELD_LINE),
+        _controls: ui.push_style_color(StyleColor::Border, theme::look_colour(t::FIELD_LINE)),
         _modal: modal,
         _title: title,
     })
