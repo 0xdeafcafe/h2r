@@ -272,6 +272,9 @@ impl Side {
         if (matches!(layer.kind, Kind::Piece(_)) || !said.is_empty()) && self.band(ui, IN_GAME, "") {
             if said.is_empty() {
                 land::say(ui, Level::Done, "Drawn as you see it");
+                if matches!(layer.kind, Kind::Piece(_)) {
+                    land::say(ui, Level::Info, "Its light is painted in, so it does not change with the hour.");
+                }
             }
             for why in said {
                 land::say(ui, Level::Info, &why);
@@ -286,7 +289,13 @@ impl Side {
         let face = cx.app.sky_small_picture(&layer.id).and_then(|(key, face)| cx.studio.map_list.picture(cx.gpu, &key, &face));
         let note = match &layer.kind {
             Kind::Piece(piece) => match &piece.from {
-                Cut::Game(cut) => format!("From {}", cx.app.name_of_map(&cut.map)),
+                Cut::Game(cut) => {
+                    let from = format!("From {}", cx.app.name_of_map(&cut.map));
+                    match cx.app.sky_shelf.piece(cut) {
+                        Some(source) => format!("{}, {from}", crate::app::sky_shelf::piece_name(&source.entry)),
+                        None => from,
+                    }
+                }
                 Cut::Own { .. } => "A mesh of yours".to_owned(),
             },
             Kind::Moon(orb) | Kind::Planet(orb) if orb.art.is_some() => "With a picture of yours".to_owned(),

@@ -54,7 +54,10 @@ and its hour are the same ones: a layer added there is in the list here.
 | Foot: expanded day, pieces and compact day | 356, 300 |
 | The other picture, in the corner | 252 by 168. Left out where the picture is less than 2.2 times as wide or 1.6 times as high |
 
-Picked pieces have a square preview beside their source and actions. **Paint**
+Picked pieces have a square preview beside their source and actions.
+The source note includes the library name when available and the picture
+dimensions. For a piece drawn over the sky without additive blending,
+**clear edge** means a border pixel is fully transparent. **Paint**
 opens the picture and definition fields. The preview's menu holds keying,
 visibility and order. Pick the Sun row, its track in The day or the sun in the picture to see
 its time, position and colour on the right. F looks at it, the arrows turn

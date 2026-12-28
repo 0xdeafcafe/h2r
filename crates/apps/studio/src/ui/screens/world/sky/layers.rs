@@ -177,6 +177,7 @@ fn says(kind: &Kind, hour: f32, sky: Option<&sky_edit::Sky>) -> String {
             }
         }
         Kind::Far(far) => format!("{:.0}\u{b0} high", at(&far.high)),
+        Kind::Piece(piece) if piece.at.iter().chain(&piece.turn).any(|v| v.is_keyed()) => "moving".to_owned(),
         Kind::Piece(piece) => {
             let away = piece.at.iter().map(|n| at(n).powi(2)).sum::<f32>().sqrt();
             format!("{away:.0} away")

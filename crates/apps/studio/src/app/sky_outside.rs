@@ -19,6 +19,16 @@ use super::sky_scene::Shown;
 use super::sky_screen::{Outsides, same_face};
 use super::sky_shelf::{picture_of, tile_of};
 
+/// A transparent texel on the border, independent of fading the whole layer.
+fn clear_edge(picture: &skybox::Picture) -> bool {
+    let (w, h) = (picture.width as usize, picture.height as usize);
+    if w == 0 || h == 0 || w.checked_mul(h).and_then(|n| n.checked_mul(4)) != Some(picture.rgba.len()) {
+        return false;
+    }
+    let clear = |x: usize, y: usize| picture.rgba[(y * w + x) * 4 + 3] == 0;
+    (0..w).any(|x| clear(x, 0) || clear(x, h - 1)) || (1..h - 1).any(|y| clear(0, y) || clear(w - 1, y))
+}
+
 /// Degrees from the left of a picture from outside to its right.
 const ACROSS: f32 = 50.0;
 /// The ball round a sky with nothing but paint in it, in units.
@@ -203,7 +213,11 @@ impl App {
             Kind::Piece(_) => {
                 let Ok(shown) = self.sky_seen() else { return String::new() };
                 let Some(n) = shown.scene.pieces.iter().position(|p| p.id == layer.id) else { return String::new() };
-                super::sky_shelf::picture_sizes(&super::sky_shelf::dimensions(&shown, n))
+                let mut sizes = super::sky_shelf::picture_sizes(&super::sky_shelf::dimensions(&shown, n));
+                if shown.paints.get(n).is_some_and(|p| !p.adds && p.pictures.iter().any(|coat| clear_edge(&coat.picture))) {
+                    sizes.push_str(", clear edge");
+                }
+                sizes
             }
             Kind::Moon(orb) | Kind::Planet(orb) => {
                 let pictures = &self.pairing.environment.own.loaded().art;
@@ -257,6 +271,15 @@ mod tests {
     use sky_edit::apart;
 
     use super::*;
+
+    #[test]
+    fn an_open_middle_is_not_a_clear_edge() {
+        let mut picture = skybox::Picture { width: 3, height: 3, rgba: vec![255; 36] };
+        picture.rgba[19] = 0;
+        assert!(!clear_edge(&picture));
+        picture.rgba[15] = 0;
+        assert!(clear_edge(&picture));
+    }
 
     #[test]
     fn the_far_side_of_the_ball_is_what_a_look_from_outside_meets() {

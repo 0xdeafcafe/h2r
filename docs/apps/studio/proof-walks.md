@@ -65,7 +65,8 @@ and after Undo and Redo, then opens the saved script from Game types and
 checks the text and parsed events.
 
 `open_sky_pieces` cancels once, opens Coagulation's sky and leaves out
-one piece and its light. It checks the resulting layers and their order
+one piece and its light. It sets the haze of a single imported piece
+and checks the resulting layers and their order
 through Undo, Redo and a fresh launch.
 
 `key_the_sun_in_skybox` switches from Clouds to Sun, presses the evening

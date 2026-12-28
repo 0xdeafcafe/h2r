@@ -735,15 +735,32 @@ fn open_sky_pieces() -> Result<()> {
         let together = sky(&w.app)?.clone();
         ensure!(together != before, "the pieces did not reach the sky");
         sky_history(&mut w, &before, &together);
+        let piece = together.layers.iter().skip(before.layers.len()).rev()
+            .find(|layer| matches!(layer.kind, sky_edit::Kind::Piece(_))).context("no imported mesh")?;
+        let id = &piece.id;
+        w.step("haze-an-imported-piece", |w| {
+            action(w, "##skybox-left", &format!("###sky-layer-{id}"))?;
+            ensure!(w.app.sky_picked().lead().and_then(|item| item.layer()) == Some(id.as_str()));
+            let field = format!("sky-{id}-haze");
+            type_number(w, "##skybox-picked", &format!("##{field}"), "0.35")?;
+            let mut expected = together.clone();
+            let value = sky_edit::Worth::Number { value: 0.35, range: [0., 1.], unit: "" };
+            let op = expected.turn_dial(&format!("{id}.haze"), w.app.sky_hour(), value)?;
+            expected.apply(&op)?;
+            ensure!(sky(&w.app)? == &expected && expected != together, "haze changed another part or did not take");
+            Ok(())
+        });
+        let hazed = sky(&w.app)?.clone();
+        sky_history(&mut w, &together, &hazed);
         w.step("save-and-build", |w| {
-            wait_sky(w, &together)?;
+            wait_sky(w, &hazed)?;
             build_sky(w)
         });
         drop(w);
         let mut w = run.open()?;
         reopen_ground(&mut w);
         w.step("pieces-reopened", |w| {
-            ensure!(sky(&w.app)? == &together, "saved sky pieces did not reopen");
+            ensure!(sky(&w.app)? == &hazed, "saved sky pieces did not reopen");
             skybox(w)?;
             w.until("pieces read back", |w| w.app.level_sky_reading().is_empty())
         });
