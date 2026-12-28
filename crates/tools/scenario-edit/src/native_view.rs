@@ -301,7 +301,7 @@ pub fn editor_view_inputs(
 }
 
 /// A map's raw resources for the loader.
-struct Files<'a>(&'a mut ResourceFiles);
+pub struct Files<'a>(pub &'a mut ResourceFiles);
 
 impl tags::geometry::RawSource for Files<'_> {
     fn read_raw(&mut self, pointer: map::RawPointer, size: u32) -> tags::Result<Vec<u8>> {

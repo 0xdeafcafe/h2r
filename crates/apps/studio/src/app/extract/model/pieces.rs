@@ -6,13 +6,12 @@ use std::sync::Arc;
 
 use cmd_live::live_models as live;
 use map::TagId;
-use ::structure_import::{Material, Mesh, Picture, Triangle};
+use ::structure_import::{Material, Picture};
 
-use super::{Read, materials, sections_of, sets};
+use super::{Read, materials, sets};
 use crate::app::App;
 use crate::app::extract::Options;
 use crate::app::model_build::Parts;
-
 
 /// The parts of the model of `tag`, as its usual look has them.
 pub(crate) fn parts(app: &App, tag: TagId) -> Result<Parts, String> {
@@ -23,24 +22,11 @@ pub(crate) fn parts(app: &App, tag: TagId) -> Result<Parts, String> {
     let usual = r.target.default_variant.and_then(|n| r.variants.get(n)).map(|v| v.name.clone());
     let (all, _) = sets(&r, &o);
     let look = all.iter().find(|s| Some(&s.name) == usual.as_ref()).or(all.first()).ok_or("It has no parts")?;
-    let rest = live::rest_world(&r.bones);
-    let skip = vec![false; r.geo.materials.len()];
-    let mut meshes = Vec::new();
-    for pick in &look.picks {
-        let source = live::Source { bones: r.bones.clone(), pieces: live::pieces(&r.geo, &sections_of(&r, &[*pick], None), &skip), ..live::Source::default() };
-        let mut mesh = Mesh { name: r.region_name(pick.0), positions: Vec::new(), normals: Vec::new(), uvs: Vec::new(), triangles: Vec::new() };
-        for p in live::pose_mesh(&source, &rest) {
-            let base = mesh.positions.len() as u32;
-            let material = Some(p.material as u32).filter(|m| (*m as usize) < looks.len());
-            mesh.triangles.extend(p.indices.chunks_exact(3).map(|t| Triangle { vertices: [t[0], t[1], t[2]].map(|i| base + i), material }));
-            mesh.positions.extend(p.positions);
-            mesh.normals.extend(p.normals);
-            mesh.uvs.extend(p.uvs);
-        }
-        if !mesh.triangles.is_empty() {
-            meshes.push(Arc::new(mesh));
-        }
-    }
+    let mesh = |&(region, permutation): &(usize, usize)| {
+        let section = r.geo.regions.get(region)?.permutations.get(permutation)?.best_section()?;
+        Parts::mesh(&r.geo, r.region_name(region), section).map(Arc::new)
+    };
+    let meshes: Vec<_> = look.picks.iter().filter_map(mesh).collect();
     if meshes.is_empty() {
         return Err("It has nothing to draw".into());
     }

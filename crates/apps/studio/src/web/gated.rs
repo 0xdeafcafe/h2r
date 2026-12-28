@@ -49,11 +49,6 @@ pub const GATED: &[Gated] = &[
         instead: "the Picture page paints, brings a file in and saves into the package, and shows the paint plainly on what wears it",
     },
     Gated {
-        name: "Parts of the game's own models in a model you put together",
-        why: "Extract reads them, and it is not made for the page yet",
-        instead: "Build it here puts boxes and outlines you draw together, and a thing can start from a whole model in the game",
-    },
-    Gated {
         name: "New baked light in a level",
         why: "Lightmaps needs the desktop baker to show room progress. The baker waits for the graphics card between steps, which a browser page cannot do",
         instead: "a map made here has the light of its sun and its sky when it is built, and Light moves and adds the level's own lights",

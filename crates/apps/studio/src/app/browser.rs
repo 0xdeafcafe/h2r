@@ -454,6 +454,8 @@ pub(crate) mod level_sound;
 pub mod links;
 #[path = "browser/materials.rs"]
 mod materials;
+#[path = "browser/model_parts.rs"]
+mod model_parts;
 #[path = "browser/object_picture.rs"]
 pub(crate) mod object_picture;
 #[path = "object_pictures/browser.rs"]
