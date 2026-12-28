@@ -480,3 +480,39 @@ fn a_hand_set_mood_is_kept_out_of_the_looks_patch_as_a_conflict() {
     let receipt: Value = serde_json::from_slice(&std::fs::read(src.join("look.receipt.json")).unwrap()).unwrap();
     assert!(receipt["conflicts"].as_array().unwrap().iter().any(|c| c["address"] == "mood.sun"), "{receipt}");
 }
+
+#[test]
+fn the_review_outline_can_be_checked_and_withdrawn_without_accepting() {
+    use crate::headless::{Headless, ONE_CONTEXT};
+    use crate::script::{Button, Step};
+
+    let _one = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
+    let t = Temp::new("look-review-outline");
+    let (mut app, mut api, _) = open(&t, &yard(), &painted);
+    let g = propose(&mut api, &mut app, json!([]));
+    let id = g["id"].as_str().unwrap();
+    let slot = g["confirm"][0].as_str().unwrap();
+    let before = std::fs::read(sources(&t).join("blockout.yaml")).unwrap();
+    let item = call(&mut api, &mut app, m::REVIEW_ADD, json!({
+        "kind":"look_proposal", "title":"Yard", "note":"Check the wall",
+        "target":{"look_proposal":id}
+    }));
+    call(&mut api, &mut app, m::REVIEW_GET, json!({"id":item["id"],"open":true}));
+    call(&mut api, &mut app, m::LAYOUT_SET, json!({"drawer":"review","drawer_height":660}));
+    let mut h = Headless::new([1440.0, 1100.0], 1.0).unwrap();
+    h.frames(&mut app, 4).unwrap();
+    let control = format!("###look-confirm-{slot}");
+    for on in [true, false] {
+        h.step(&mut app, &Step::Click(control.clone(), Button::Left)).unwrap();
+        h.frames(&mut app, 3).unwrap();
+        assert_eq!(app.look.proposal(id).unwrap().confirmed.contains(slot), on);
+        assert!(h.scene.find(&control).is_ok());
+        assert_eq!(std::fs::read(sources(&t).join("blockout.yaml")).unwrap(), before);
+        assert!(!sources(&t).join("look.yaml").exists());
+    }
+    let fold = format!("###look-{id}-Outlines");
+    h.step(&mut app, &Step::Click(fold, Button::Left)).unwrap();
+    h.frames(&mut app, 2).unwrap();
+    assert!(h.scene.find(&control).is_err());
+    assert!(h.scene.find(&format!("###look-{id}-Patch")).is_ok());
+}
