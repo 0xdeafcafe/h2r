@@ -727,6 +727,13 @@ mod tests {
         let mut h = Headless::new([1280.0, 1300.0], 1.0).unwrap();
         app.open_page("settings").unwrap();
         frames(&mut h, app);
+        let provider = h.scene.find("##settings-provider").unwrap().0;
+        let first = h.scene.find("##settings-skill-h2-studio-agent-name").unwrap().0;
+        let second = h.scene.find("##settings-skill-h2-blockout-name").unwrap().0;
+        let scope = h.scene.find("##settings-skill-h2-studio-agent-scope").unwrap().0;
+        assert_eq!(first[0] - provider[0], space::edge());
+        assert_eq!(second[1] - first[1], ENTRY_HEIGHT);
+        assert_eq!(scope[2] - scope[0], ENTRY_SCOPE);
         shot(&mut h, app, "0-assistant");
         click(&mut h, app, "settings-skill-h2-rules-more");
         click(&mut h, app, "settings-skill-h2-rules-on");
