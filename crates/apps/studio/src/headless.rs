@@ -1386,7 +1386,7 @@ mod tests {
 
         let mut found = Vec::new();
         check(&Path::new(env!("CARGO_MANIFEST_DIR")).join("src"), &mut found);
-        assert!(found.is_empty(), "characters neither Inter nor the icon font has:\n{}", found.join("\n"));
+        assert!(found.is_empty(), "characters missing from the UI fonts:\n{}", found.join("\n"));
     }
 
     /// No file under `src/` but `theme.rs` and the kit's `tokens.rs` writes
