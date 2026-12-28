@@ -8,7 +8,7 @@ use crate::ui::kit::icon::Icon;
 use crate::ui::kit::layout::{Area, Dock};
 use crate::ui::kit::row::Row;
 use crate::ui::kit::tips::Tip;
-use crate::ui::kit::tokens::size;
+use crate::ui::kit::tokens::{size, space};
 use crate::ui::kit::{feedback, field};
 use crate::ui::shell::Cx;
 
@@ -82,7 +82,7 @@ impl Sections {
 
     pub(super) fn hint(&self) -> &'static str {
         match self.selected {
-            Pictures | Larger | Cost => "Changing the size changes the estimate. A running job keeps its own settings.",
+            Pictures | Larger | Cost => "Changing the size updates the estimate. A running job keeps its own settings.",
             Skills | Tools => "More options are at the end of each row.",
             Notices => "These switches apply to every window.",
             _ => "Select a section or search for a setting.",
@@ -121,6 +121,7 @@ impl Sections {
         }
         let mut focused = None;
         area.scroll(ui, "##settings-list", |column| {
+            column.space(space::GROUP);
             for part in ALL {
                 let children = || ALL.into_iter().filter(|p| p.parent() == Some(part) && available(*p));
                 if !found(part) && !children().any(found) {
