@@ -3244,6 +3244,7 @@ impl App {
             Some(MapSource::Disc(_)) => self.source.as_ref().map(|s| s.path().to_path_buf()),
             _ => None,
         };
+        screen_kit::aside(self.aside());
         self.ui_screens.set_disc(disc.as_deref());
         self.sync_ui_level();
     }
