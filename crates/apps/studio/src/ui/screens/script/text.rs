@@ -253,10 +253,15 @@ impl Text {
             d.revision += 1;
         }
         let mut goes = None;
+        let mut missing_definition = false;
         if let Some(byte) = result.definition {
             goes = nav::goes(l, e, &d.text, byte);
-            if goes.is_none() && let Some(at) = language.definition(&d.text, byte) {
-                d.select(at, at);
+            if goes.is_none() {
+                if let Some(at) = language.definition(&d.text, byte) {
+                    d.select(at, at);
+                } else {
+                    missing_definition = true;
+                }
             }
         }
         let notice = if result.rename {
@@ -271,6 +276,8 @@ impl Text {
                 Ok(_) => None,
                 Err(why) => Some(format!("Source could not be formatted. {why}")),
             }
+        } else if missing_definition {
+            Some("There is no definition here to go to".into())
         } else {
             None
         };

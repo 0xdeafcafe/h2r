@@ -26,7 +26,7 @@ Layout; Game Game types, Start the game, Inspect). Each item is an `Entry`:
 |---|---|---|
 | `Def(&Def)` | a catalogue row | by its `Run`: a `WindowItem` through `run_window_item` (enabled and checked by `item_off`, `item_checked`); a `MenuCommand`'s `Action`; Cut, Copy, Paste through `clip_command` for the panel that had the keys; a page by its key; AppKit's own actions (Hide, Minimize, Zoom ...) down the responder chain |
 | `Panel(Panel)` | a row of View → Panels: one of the side panel's (`Panel::closable`) | `App::toggle_panel`, checked while the panel is open |
-| `RulesFind`, `RulesSelectAll` | Edit's Find and Select All while the Rules editor has the keys | its Monaco model |
+| `RulesFind`, `RulesSelectAll` | Edit's Find and Select All | the source editor with the keyboard, including Monaco when the Rules web view is active |
 
 The Codex rows are for agents and are in no menu. An off item's
 tooltip in the window's menus says why; on macOS the reason is in the
@@ -151,6 +151,10 @@ and Redo name the step they take ("Undo Set position"), and whose it is
 when its editor is behind the page in front ("Undo Set position in
 ascension"), while they can run.
 
+With the source caret active, Undo and Redo use the draft's text history.
+Their titles are **Undo** and **Redo**, and the menu disables a command
+when that history has no step for it.
+
 `appkit::sync` sets only what changed since the last frame, so AppKit
 sees a `setTitle:` only when the step changes. The frame then runs the picks
 handed to it. The window's row shows the same titles.
@@ -191,8 +195,9 @@ what it says.
 
 The table says which rows work in the page's own text, and the keys Option
 shows follow it (`shortcuts::here`). The page says its text is typed in with
-`interact::document_text`. Copy, cut, paste, Select all and Undo stay the
-text's. The Rules editor's own Cmd+S is the item, which records its model.
+`interact::document_text`. The source canvas handles Edit's clipboard
+commands, Find, Select All and source Undo and Redo. The Rules editor's
+own Cmd+S is the item, which records its model.
 
 With the macOS Rules spike enabled, the child first responder gets the
 system Cut, Copy, Paste and Select All actions. Undo, Redo and Find become

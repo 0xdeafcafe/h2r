@@ -183,6 +183,14 @@ fn the_menus_keys_are_the_scripts_while_it_is_typed_in() {
     frames(&mut h, &mut app, 2);
     assert!(app.rules.dirty());
 
+    let typed = app.rules.text.clone();
+    h.pick_menu_item(&app, "undo", false);
+    frames(&mut h, &mut app, 2);
+    assert!(!app.rules.dirty(), "Edit > Undo takes the script edit");
+    h.pick_menu_item(&app, "redo", false);
+    frames(&mut h, &mut app, 2);
+    assert_eq!(app.rules.text, typed, "Edit > Redo restores the script edit");
+
     h.pick_menu_item(&app, "save", true);
     frames(&mut h, &mut app, 3);
     assert!(!app.rules.dirty(), "the script is saved");

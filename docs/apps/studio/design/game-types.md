@@ -29,16 +29,20 @@ Switch: none.
 
 A game type is one `.rules` file. It opens here from **Game > Game types**, from
 a package and from **Open**. **Match** and **Script** share the open file and Save. The API and saved
-workspaces call them `presets` and `rules`. Match puts the preset list and
+workspaces call them `presets` and `rules`.
+
+Match puts the preset list and
 test levels on the left, options on the right, and the level and starting
 light between them. Preset rows show the game type's icon, the name and
 the description. With no preset, Options shows the game type's own values
 and offers **New preset**. The test level list starts with **Find a level** and
 its rows show a 64 × 36 point picture when available.
+
 **Flags** toggles the match markers. **View** frames the level or an objective.
 Capture the Flag opens close behind a team's flag stand, looking across the
 level to the other team's flag. The base chip jumps to the other stand and the
 camera chip switches between perspective and overhead.
+
 The desktop clock shows the same area at midnight, dawn, noon and dusk, with
 midnight at both ends. Drag the clock or use Left and Right when focused to set
 the whole starting hour. The starting hour uses Evolve light in the preview.
@@ -67,8 +71,10 @@ Save, Undo and Play are the window's own.
 
 The source uses 12-point monospace text on an 18-point line pitch, with 48 points for line numbers and 24 for diagnostics. **Outline** searches declarations on the left. Left folds a span into
 one row and Right expands it. The gutter arrows use the same folds.
+
 Visible lines keep their original numbers and remain editable. A jump to
 a hidden line reveals it.
+
 **Options** writes script defaults, independently of the preset picked
 in Match. **Map labels** in Options shows the current level's menu picture
 when available and counts matching flags for recognised labels. These
@@ -122,8 +128,9 @@ They are seen in a match whose Lighting is Evolve.
 A change rewrites that one value of the text, so the script, its comments and
 its layout stay. A drag is one step of Undo. A changed row has the mark of a
 change and what the saved file has, which a press puts back. The mark drags to
-another option, which takes the value when it can. A press on a name goes to its
-line. **History** lists the steps made through these controls and offers
+another option, which takes the value when it can.
+
+A press on an option name goes to its line. **History** lists the steps made through these controls and offers
 Undo and Redo for them. The text editor handles its own typing history.
 
 ## Check
@@ -167,8 +174,8 @@ simulation, not a recording of play.
 
 When a single wrong score is resolved by a unique points option, the
 editor marks the award's line and underlines the incorrect number. The
-strip under the editor shows the call and its exact replacement.
-**Use option** in the diagnostic band (Option+Return) checks the source, scenario, type and
+diagnostic band beneath the line shows the exact replacement.
+**Use option** (Option+Return) checks the source, scenario, type and
 binding again and reruns the scenario. It changes one award in one undo
 step only if the corrected replay passes. Changes to the source clear
 the suggestion.

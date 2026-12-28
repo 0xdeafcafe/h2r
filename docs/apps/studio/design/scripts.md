@@ -100,6 +100,7 @@ accepted this version of the text.
 the pane is visible. The second sample has its own tick if it differs.
 **Hold values** (H) freezes the readings while the game continues.
 Stale readings are marked. Changing the level or pairing clears them.
+
 The selected definition and its references come first. Expand **Other
 scripts** and **Other globals** to see the rest, or search across all
 sampled names. Pick a column heading to sort scripts by name, state or
@@ -109,7 +110,9 @@ A thread's [signed wake tick](../../../formats/hs/hs_vm.md#threads)
 distinguishes Finished (−1), Dormant (−2), Suspended (other negative
 values), Ready (zero or due), and Sleeping (a future tick). A positive
 wake with no sample tick reads Scheduled. Hover for the slot and raw
-wake tick. A missing slot says nothing about completion. The readings cannot locate a statement in a draft or tell
+wake tick. A missing slot says nothing about completion.
+
+The readings cannot locate a statement in a draft or tell
 whether a particular condition passed. See `app/script_sample.rs`,
 `ui/screens/script/running.rs` and `ui/screens/script/calls.rs`.
 

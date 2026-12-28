@@ -150,6 +150,7 @@ level-light = { path = "../../engine/level-light", default-features = false, opt
 # The browser's package set (src/app/assets.rs): `GameSet`, edit files.
 workspace = { path = "../../tools/workspace", optional = true }
 editor-core = { path = "../../tools/editor-core" }
+code-edit = { path = "../../tools/code-edit" }
 # The person's devices: what is known of them, in the browser too, and what
 # sends the game to them (docs/apps/device-play/device-play.md).
 device-play = { path = "../device-play" }

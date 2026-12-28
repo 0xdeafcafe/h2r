@@ -258,7 +258,7 @@ pub(crate) fn focused() -> Option<Panel> {
 
 /// Read-only text can own a selection without requesting a keyboard.
 pub(crate) fn text_active(ui: &Ui) -> bool {
-    ui.io().want_text_input() || ui.with_bound_context(|| {
+    crate::ui::kit::code::text_owner() || ui.io().want_text_input() || ui.with_bound_context(|| {
         // SAFETY: this frame has the UI thread's context bound.
         let ctx = unsafe { &*sys::igGetCurrentContext() };
         ctx.ActiveId != 0 && ctx.ActiveId == ctx.InputTextState.ID
