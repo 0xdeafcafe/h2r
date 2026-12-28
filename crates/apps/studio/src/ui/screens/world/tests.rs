@@ -1268,10 +1268,10 @@ fn lit(name: &str, test: impl FnOnce(&mut Headless, &mut App)) {
 #[test]
 fn the_light_pane_is_of_the_next_light_until_one_is_picked() {
     lit("world-light", |h, app| {
-        for part in ["tools-world>##light-point", "tools-world>##light-spot", "pane-world-light>###light-like"] {
+        for part in ["tools-world>Point###light-kind-0", "tools-world>Spot###light-kind-1", "pane-world-light>###light-like"] {
             assert!(h.scene.find(part).is_ok(), "{part}");
         }
-        press(h, app, "tools-world>##light-spot");
+        press(h, app, "tools-world>Spot###light-kind-1");
         assert!(app.lighting_tool.next.spot);
 
         // The level is in no package, so what a press puts down is one it has.
@@ -1283,11 +1283,11 @@ fn the_light_pane_is_of_the_next_light_until_one_is_picked() {
         let bake = crate::app::lighting::Bake::Baked;
         app.light_edit("placed:0", &crate::app::lighting::Edit { bake: Some(bake), ..Default::default() }, false);
         frames(h, app, 3);
-        for part in ["###light-tag", "###light-pattern", "###light-lights", "###light-flicker", "###light-flare-tag", "###lights-placed:0"] {
+        for part in ["###light-tag", "###light-pattern", "###light-lights", "###light-flicker", "###light-flare-tag", "###light-baked", "###light-used"] {
             assert!(h.scene.find(&format!("{LIGHT}>{part}")).is_ok(), "{part}");
         }
         assert!(h.scene.find(&format!("{LIGHT}>###light-like")).is_err(), "the next light waits until none is picked");
-        press(h, app, "tools-world>##light-point");
+        press(h, app, "tools-world>Point###light-kind-0");
         assert!(app.light_picked().is_none() && h.scene.find(&format!("{LIGHT}>###light-like")).is_ok());
     });
 }
@@ -1297,10 +1297,14 @@ fn a_light_is_picked_from_the_list_copied_and_taken_away() {
     lit("world-light-list", |h, app| {
         crate::app::lighting::add(app, LAMP, [0.0, 0.0, 2.0]).unwrap();
         frames(h, app, 3);
+        assert!(h.scene.find(&format!("{LIGHT}>###lights-placed:0")).is_err());
+        press(h, app, &format!("{LIGHT}>###light-more"));
+        press(h, app, &format!("{LIGHT}>###light-all"));
         press(h, app, &format!("{LIGHT}>###lights-placed:0"));
         assert_eq!(app.session.selected(), Some((BlockKind::LightFixtures, 0)), "it is selected in the level too");
         press(h, app, "tools-world>##light-copy");
         assert_eq!(app.lighting_tool.selected.as_deref(), Some("placed:1"));
+        press(h, app, &format!("{LIGHT}>###light-used"));
         assert!(h.scene.find(&format!("{LIGHT}>###light-user-placed:0")).is_ok(), "both are said to use the tag");
         press(h, app, "tools-world>##light-delete");
         assert_eq!((app.lighting_tool.rows.iter().filter(|r| r.placement.is_some()).count(), app.lighting_tool.selected.as_deref()), (1, None));

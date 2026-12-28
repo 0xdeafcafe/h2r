@@ -85,7 +85,6 @@ impl Baked {
                 picture(cx, &map, bsp);
             }
             recipe(cx, &map);
-            several(cx);
         }
     }
 
@@ -131,7 +130,7 @@ fn picture(cx: &mut Cx<'_, '_>, map: &str, bsp: u16) {
 }
 
 /// The page that bakes more levels than this one, which any level leads to.
-fn several(cx: &mut Cx<'_, '_>) {
+pub(super) fn several(cx: &mut Cx<'_, '_>) {
     let ui = cx.ui;
     let does = "Opens the page that bakes one level after another, and shows how far they are";
     let mut open = false;

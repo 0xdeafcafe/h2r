@@ -218,6 +218,8 @@ impl Light {
             if self.browse_open {
                 all::list(cx, self.glow_only);
             }
+            #[cfg(feature = "native")]
+            baked::several(cx);
             self.drawn(cx, want);
         }
     }
