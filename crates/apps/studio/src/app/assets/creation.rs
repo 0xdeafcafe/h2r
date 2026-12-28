@@ -680,6 +680,8 @@ fn import_model(data: &Path, file: &Path, package: &str, tag: &str) -> Result<Va
     let before = read(&manifest_path)?;
     let lock_path = dir.join(LOCK_FILE);
     let old_lock = lock_path.exists().then(|| read(&lock_path)).transpose()?;
+    let now = String::from_utf8_lossy(&before);
+    let now = manifest.to_toml_over(&now).map_err(|e| Failed(e.to_string()))?;
     let mut written = Vec::new();
     let mut manifest_touched = false;
     let mut lock_touched = false;
@@ -695,7 +697,7 @@ fn import_model(data: &Path, file: &Path, package: &str, tag: &str) -> Result<Va
             file.write_all(bytes)?;
         }
         manifest_touched = true;
-        fs::write(&manifest_path, manifest.to_toml())?;
+        fs::write(&manifest_path, &now)?;
         let updated = Loaded::from_dir(&dir).map_err(std::io::Error::other)?;
         lock_touched = true;
         fs::write(&lock_path, updated.package.lock.to_toml())

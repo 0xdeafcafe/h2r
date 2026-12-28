@@ -206,11 +206,12 @@ fn commit(
         manifest.items.push(item);
         manifest.validate().map_err(|e| refuse(e.to_string()))?;
     }
+    let manifest_now = manifest.to_toml_over(&manifest_text).map_err(|e| refuse(e.to_string()))?;
     std::fs::create_dir_all(&dir)
         .map_err(|e| err(code::FAILED, format!("{}: {e}", dir.display())))?;
     std::fs::write(&file, text).map_err(|e| err(code::FAILED, format!("{}: {e}", file.display())))?;
     if item_added {
-        std::fs::write(&manifest_path, manifest.to_toml())
+        std::fs::write(&manifest_path, manifest_now)
             .map_err(|e| err(code::FAILED, format!("{}: {e}", manifest_path.display())))?;
     }
     Ok(item_added)

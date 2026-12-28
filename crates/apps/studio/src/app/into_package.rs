@@ -154,6 +154,7 @@ pub(super) fn write_tag_item(
     }
     manifest.items.push(item);
     manifest.validate().map_err(|e| Failed(e.to_string()))?;
+    let now = manifest.to_toml_over(text).map_err(|e| Failed(e.to_string()))?;
     if let Some(parent) = file.parent() {
         hostfs::create_dir_all(parent).map_err(|e| Failed(format!("{}: {e}", parent.display())))?;
     }
@@ -162,7 +163,7 @@ pub(super) fn write_tag_item(
     let mut write = || -> std::io::Result<()> {
         hostfs::write(&file, yaml)?;
         manifest_touched = true;
-        hostfs::write(&manifest_path, manifest.to_toml())?;
+        hostfs::write(&manifest_path, &now)?;
         let loaded = Loaded::from_dir(dir).map_err(std::io::Error::other)?;
         lock_touched = true;
         hostfs::write(&lock_path, loaded.package.lock.to_toml())

@@ -267,6 +267,9 @@ fn persist(
     // manifest only after the referenced source exists.
     let lock_path = dir.join(LOCK_FILE);
     let old_lock = read_optional(&lock_path)?;
+    let manifest_path = dir.join(MANIFEST_FILE);
+    let manifest_was = hostfs::read_to_string(&manifest_path).map_err(|e| Failed(file_error(&manifest_path, e)))?;
+    let manifest_now = package.manifest.to_toml_over(&manifest_was).map_err(|e| Failed(e.to_string()))?;
     write_atomic(&file, yaml).map_err(|e| Failed(file_error(&file, e)))?;
     if let Err(e) = write_atomic(&lock_path, package.lock.to_toml().as_bytes()) {
         return Err(restore(
@@ -274,9 +277,8 @@ fn persist(
             &[(&file, old_source.as_deref())],
         ));
     }
-    let manifest_path = dir.join(MANIFEST_FILE);
     if found.is_none()
-        && let Err(e) = write_atomic(&manifest_path, package.manifest.to_toml().as_bytes())
+        && let Err(e) = write_atomic(&manifest_path, manifest_now.as_bytes())
     {
         return Err(restore(
             file_error(&manifest_path, e),

@@ -134,7 +134,9 @@ impl Opened {
         }
         self.manifest.validate().map_err(|e| Refused(e.to_string()))?;
         let path = self.dir.join(MANIFEST_FILE);
-        hostfs::write(&path, self.manifest.to_toml())
+        let was = hostfs::read_to_string(&path).map_err(|e| Failed(format!("{}: {e}", path.display())))?;
+        let now = self.manifest.to_toml_over(&was).map_err(|e| Failed(e.to_string()))?;
+        hostfs::write(&path, now)
             .map_err(|e| Failed(format!("{}: {e}", path.display())))?;
         // The lock follows the files, as `package.check` expects.
         let loaded = Loaded::from_dir(&self.dir).map_err(|e| Failed(e.to_string()))?;

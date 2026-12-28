@@ -662,6 +662,9 @@ the unit of authoring, building, enabling, sharing and credit.
   (`pogo_ride.rs`, Forge) and `.rules` scripts in the rules VM. A
   package says which features it needs. A community package may use
   the data builders only; the `kit` builders are for ours.
+- A person may write `package.toml` by hand. What ick saves in it changes
+  only the entries it is about: other lines, their order and every comment
+  stay (`Manifest::to_toml_over`, `crates/formats/content/src/package/over.rs`).
 
 ```toml
 # content/pogo/package.toml
