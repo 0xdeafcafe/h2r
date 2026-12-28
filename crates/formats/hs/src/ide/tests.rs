@@ -44,6 +44,7 @@ fn ctx() -> Context {
         }],
         object_types: vec!["object_name".into(), "unit_name".into()],
         names,
+        name_index: None,
     }
 }
 
@@ -319,4 +320,83 @@ fn a_name_two_builtins_share_is_told_apart_by_its_arguments() {
     assert_eq!(d[0].code, "call.arity");
     let help = |n| signature_help(src, at(src, "invented_go", n, 12), &c).unwrap().signature.parameters.len();
     assert_eq!((help(0), help(1)), (2, 3));
+}
+
+fn live_context() -> Context {
+    let mut ctx = ctx();
+    ctx.builtins.extend([
+        b(6, "invented_anim", "void", &["animation_graph", "string_id"], false),
+        b(7, "invented_ai", "void", &["ai"], false),
+        b(8, "invented_string", "void", &["string_id"], false),
+    ]);
+    let mut names = script_names::Builder::default();
+    for (key, name) in [
+        ("trigger_volume", "hangar_gate"),
+        ("trigger_volume", "east_gate"),
+        ("string_id", "0370"),
+        ("string_id", "not_an_animation"),
+        ("tag:jmad", "objects/guard"),
+        ("animation:objects/guard", "combat stand"),
+        ("animation:objects/other", "combat run"),
+        ("ai", "hall"),
+        ("ai", "hall/left"),
+    ] {
+        names.declare(key);
+        names.add(key, script_names::Name {
+            name: name.into(),
+            kind: key.into(),
+            detail: format!("{name} in the level"),
+            target: Some(script_names::Target::Level { block: key.into(), indices: vec![0] }),
+            value: Some(0),
+        });
+    }
+    ctx.name_index = Some(names.finish());
+    ctx
+}
+
+#[test]
+fn live_names_filter_by_type_and_rank_nearby_uses() {
+    let ctx = live_context();
+    let src = "(script startup main (invented_inside crate hangar_gate) (invented_inside crate gate))";
+    let at = at(src, "crate gate", 0, 10);
+    let found = complete(src, at, &ctx);
+    assert_eq!(found.iter().map(|c| c.label.as_str()).collect::<Vec<_>>(), ["hangar_gate", "east_gate"]);
+    assert_eq!(found[0].detail.as_deref(), Some("hangar_gate in the level"));
+    assert!(found[0].map_name.as_ref().unwrap().target.is_some());
+    assert_eq!(found[0].text_edit.as_ref().unwrap().range.end, at);
+}
+
+#[test]
+fn the_graph_argument_scopes_quoted_animation_names() {
+    let ctx = live_context();
+    let src = "(script startup main (invented_anim objects/guard \"bat st\"))";
+    let caret = at(src, "\"bat st\"", 0, 7);
+    let found = complete(src, caret, &ctx);
+    assert_eq!(found.len(), 1);
+    assert_eq!(found[0].label, "combat stand");
+    let edit = found[0].text_edit.as_ref().unwrap();
+    assert_eq!(edit.new_text, "\"combat stand\"");
+    assert_eq!(&src[offset(src, edit.range.start)..offset(src, edit.range.end)], "\"bat st\"");
+}
+
+#[test]
+fn typed_names_get_a_fault_fix_and_destination() {
+    let ctx = live_context();
+    let src = "(script startup main\n (invented_inside crate east_gat)\n (invented_string 0370))";
+    let place = at(src, "east_gat", 0, 2);
+    let report = diagnostics(src, &ctx);
+    assert_eq!(report.len(), 1, "{report:?}");
+    assert_eq!((report[0].code.as_str(), report[0].severity), ("name.unknown", severity::ERROR));
+    let fixes = actions(src, Range { start: place, end: place }, &ctx);
+    assert_eq!(fixes[0].edits[0].new_text, "east_gate");
+    let id = at(src, "0370", 0, 1);
+    assert_eq!(map_name_at(src, id, &ctx).unwrap().name, "0370");
+}
+
+#[test]
+fn squad_rename_changes_the_reference_and_qualified_start() {
+    let ctx = live_context();
+    let src = "(script startup main (invented_ai hall) (invented_ai hall/left) (invented_print \"hall\"))";
+    let edits = rename_level_name(src, &ctx, "ai", "hall", "court");
+    assert_eq!(edits.iter().map(|e| e.new_text.as_str()).collect::<Vec<_>>(), ["court", "court/left"]);
 }

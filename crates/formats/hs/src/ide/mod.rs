@@ -20,6 +20,7 @@ use serde::{Deserialize, Serialize};
 mod context;
 mod features;
 mod format;
+mod map_names;
 mod model;
 pub(crate) mod syntax;
 #[cfg(test)]
@@ -31,6 +32,7 @@ pub use features::{
     semantic_tokens, signature_help, symbols, folding_ranges,
 };
 pub use format::format;
+pub use map_names::{animation_key, literal_value, map_name_at, name_key, rename_level_name, spell_name};
 pub use model::DefItem;
 
 /// The file extension of a working copy.
@@ -120,6 +122,11 @@ pub struct CompletionItem {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub documentation: Option<Markup>,
     pub sort_text: String,
+    /// The live definition and metadata carried to an editor.
+    #[serde(skip)]
+    pub map_name: Option<script_names::Name>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub text_edit: Option<TextEdit>,
 }
 
 /// LSP's `Hover`.

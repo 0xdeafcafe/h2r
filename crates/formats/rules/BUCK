@@ -46,6 +46,7 @@ workspace_library(
         "//crates/formats/content-hash:content-hash",
         "//crates/formats/content:content",
         "//crates/formats/game-markers:game-markers",
+        "//crates/tools/script-names:script-names",
     ],
 )
 
@@ -66,6 +67,7 @@ workspace_test(
         "//crates/formats/content-hash:content-hash",
         "//crates/formats/content:content",
         "//crates/formats/game-markers:game-markers",
+        "//crates/tools/script-names:script-names",
     ],
 )
 
@@ -86,6 +88,7 @@ workspace_test(
         "//crates/formats/content-hash:content-hash",
         "//crates/formats/content:content",
         "//crates/formats/game-markers:game-markers",
+        "//crates/tools/script-names:script-names",
         ":rules",
     ],
 )
@@ -107,6 +110,7 @@ workspace_test(
         "//crates/formats/content-hash:content-hash",
         "//crates/formats/content:content",
         "//crates/formats/game-markers:game-markers",
+        "//crates/tools/script-names:script-names",
         ":rules",
     ],
 )
@@ -128,6 +132,7 @@ workspace_test(
         "//crates/formats/content-hash:content-hash",
         "//crates/formats/content:content",
         "//crates/formats/game-markers:game-markers",
+        "//crates/tools/script-names:script-names",
         ":rules",
     ],
 )
@@ -149,6 +154,7 @@ workspace_test(
         "//crates/formats/content-hash:content-hash",
         "//crates/formats/content:content",
         "//crates/formats/game-markers:game-markers",
+        "//crates/tools/script-names:script-names",
         ":rules",
     ],
 )
@@ -170,6 +176,7 @@ workspace_test(
         "//crates/formats/content-hash:content-hash",
         "//crates/formats/content:content",
         "//crates/formats/game-markers:game-markers",
+        "//crates/tools/script-names:script-names",
         ":rules",
     ],
 )
@@ -191,6 +198,7 @@ workspace_test(
         "//crates/formats/content-hash:content-hash",
         "//crates/formats/content:content",
         "//crates/formats/game-markers:game-markers",
+        "//crates/tools/script-names:script-names",
         ":rules",
     ],
 )
@@ -212,6 +220,7 @@ workspace_test(
         "//crates/formats/content-hash:content-hash",
         "//crates/formats/content:content",
         "//crates/formats/game-markers:game-markers",
+        "//crates/tools/script-names:script-names",
         ":rules",
     ],
 )
@@ -233,6 +242,7 @@ workspace_test(
         "//crates/formats/content-hash:content-hash",
         "//crates/formats/content:content",
         "//crates/formats/game-markers:game-markers",
+        "//crates/tools/script-names:script-names",
         ":rules",
     ],
 )
@@ -254,6 +264,7 @@ workspace_test(
         "//crates/formats/content-hash:content-hash",
         "//crates/formats/content:content",
         "//crates/formats/game-markers:game-markers",
+        "//crates/tools/script-names:script-names",
         ":rules",
     ],
 )
@@ -275,6 +286,7 @@ workspace_test(
         "//crates/formats/content-hash:content-hash",
         "//crates/formats/content:content",
         "//crates/formats/game-markers:game-markers",
+        "//crates/tools/script-names:script-names",
         ":rules",
     ],
 )
@@ -296,6 +308,7 @@ workspace_test(
         "//crates/formats/content-hash:content-hash",
         "//crates/formats/content:content",
         "//crates/formats/game-markers:game-markers",
+        "//crates/tools/script-names:script-names",
         ":rules",
     ],
 )
@@ -317,6 +330,7 @@ workspace_test(
         "//crates/formats/content-hash:content-hash",
         "//crates/formats/content:content",
         "//crates/formats/game-markers:game-markers",
+        "//crates/tools/script-names:script-names",
         ":rules",
     ],
 )
@@ -338,6 +352,7 @@ workspace_test(
         "//crates/formats/content-hash:content-hash",
         "//crates/formats/content:content",
         "//crates/formats/game-markers:game-markers",
+        "//crates/tools/script-names:script-names",
         ":rules",
     ],
 )
@@ -359,6 +374,7 @@ workspace_test(
         "//crates/formats/content-hash:content-hash",
         "//crates/formats/content:content",
         "//crates/formats/game-markers:game-markers",
+        "//crates/tools/script-names:script-names",
         ":rules",
     ],
 )
@@ -380,6 +396,7 @@ workspace_test(
         "//crates/formats/content-hash:content-hash",
         "//crates/formats/content:content",
         "//crates/formats/game-markers:game-markers",
+        "//crates/tools/script-names:script-names",
         ":rules",
     ],
 )

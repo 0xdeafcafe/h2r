@@ -68,6 +68,7 @@ libm = { version = "=0.2.16", default-features = false, features = ["arch", "def
 lsp-server = { version = "=0.7.9", default-features = false }
 lsp-types = { version = "=0.97.0", default-features = false, features = ["default"] }
 lztans = { version = "=0.1.1", default-features = false }
+memchr = { version = "=2.8.3", default-features = false, features = ["alloc", "default", "std"] }
 memmap2 = { version = "=0.9.12", default-features = false, features = ["stable_deref_trait"] }
 meshopt = { version = "=0.7.0", default-features = false }
 mime_guess = { version = "=2.0.5", default-features = false, features = ["default", "rev-mappings"] }

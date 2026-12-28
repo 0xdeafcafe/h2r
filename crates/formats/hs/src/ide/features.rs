@@ -3,6 +3,7 @@
 //! fixes.
 
 use super::context::{BuiltinInfo, Context};
+use super::map_names::{self, name_key, spell_name};
 use super::model::{DefItem, Model, Occ, Role, is_number};
 use super::syntax::{List, Node, Tok};
 use super::{
@@ -29,7 +30,8 @@ struct Place<'t> {
 
 fn in_string_or_comment(m: &Model, off: usize) -> bool {
     m.tree.lexemes.iter().any(|lx| {
-        matches!(lx.kind, Tok::Str | Tok::Comment) && lx.start < off && (off < lx.end || (off == lx.end && lx.kind == Tok::Comment))
+        matches!(lx.kind, Tok::Str | Tok::Comment) && lx.start < off
+            && (off < lx.end || (off == lx.end && lx.kind == Tok::Comment))
     })
 }
 
@@ -66,6 +68,8 @@ fn item(label: impl Into<String>, kind: u8, detail: Option<String>, documentatio
         kind,
         detail,
         documentation: documentation.map(Markup::markdown),
+        map_name: None,
+        text_edit: None,
     }
 }
 
@@ -97,11 +101,19 @@ fn builtin_doc(b: &BuiltinInfo) -> String {
 pub fn complete(src: &str, pos: Position, ctx: &Context) -> Vec<CompletionItem> {
     let m = Model::new(src, ctx);
     let off = m.lines.offset(pos);
-    if in_string_or_comment(&m, off) {
+    if m.tree.lexemes.iter().any(|lx| lx.kind == Tok::Comment && lx.start < off && off <= lx.end) {
         return Vec::new();
     }
-    let p = place(&m, off);
-    let prefix = m.src[p.word_start..off].to_lowercase();
+    let string = m.tree.lexemes.iter().find(|lx| {
+        lx.kind == Tok::Str && lx.start < off
+            && (off < lx.end || (off == lx.end && !src[lx.start + 1..lx.end].ends_with('"')))
+    });
+    let p = place(&m, string.map_or(off, |lx| lx.start));
+    let prefix = m.src[string.map_or(p.word_start, |lx| lx.start + 1)..off].to_lowercase();
+    let end = string.map_or_else(|| {
+        off + src.as_bytes()[off..].iter().take_while(|&&b| word_char(b)).count()
+    }, |lx| lx.end);
+    let at = m.lines.range(p.word_start, end);
     let mut out: Vec<CompletionItem> = Vec::new();
     match p.chain.len() {
         // Top level: nothing but definitions.
@@ -126,9 +138,10 @@ pub fn complete(src: &str, pos: Position, ctx: &Context) -> Vec<CompletionItem> 
                     types(ctx, &mut out)
                 }
                 (i, Some(_)) => {
-                    let body_from = m.def_at(def.open).map_or(usize::MAX, |d| m.defs[d].body_from);
-                    if i >= body_from {
-                        values(&m, None, &mut out);
+                    if let Some(d) = m.def_at(def.open).map(|d| &m.defs[d]) && i >= d.body_from {
+                        let param = (i >= def.items.len().saturating_sub(1) && !d.type_name.is_empty())
+                            .then_some(d.type_name.as_str());
+                        values(&m, param, param.map(name_key), &prefix, at, &mut out);
                     }
                 }
                 _ => {}
@@ -141,14 +154,16 @@ pub fn complete(src: &str, pos: Position, ctx: &Context) -> Vec<CompletionItem> 
             if p.index == 0 && !parent_cond {
                 heads(&m, &prefix, &mut out);
             } else {
-                let param = list
+                let arg = p.index.wrapping_sub(1);
+                let builtin = list
                     .items
                     .first()
                     .and_then(|h| h.atom(src))
-                    .and_then(|h| m.builtin(h))
-                    .filter(|(_, b)| !b.own_arguments)
-                    .and_then(|(_, b)| b.parameters.get(p.index.wrapping_sub(1)).cloned());
-                values(&m, param.as_deref(), &mut out);
+                    .and_then(|h| m.called(h, arg.saturating_add(1).max(list.items.len().saturating_sub(1))))
+                    .filter(|(_, b)| !b.own_arguments);
+                let param = builtin.and_then(|(_, b)| b.parameters.get(arg).map(String::as_str));
+                let key = builtin.and_then(|(_, b)| map_names::argument_key(&m, list, &b.parameters, arg));
+                values(&m, param, key.as_deref(), &prefix, at, &mut out);
                 if parent_cond && p.index == 0 {
                     heads(&m, &prefix, &mut out);
                 }
@@ -157,11 +172,17 @@ pub fn complete(src: &str, pos: Position, ctx: &Context) -> Vec<CompletionItem> 
     }
     let mut out: Vec<CompletionItem> = out
         .into_iter()
-        .filter(|c| prefix.is_empty() || c.label.to_lowercase().contains(&prefix))
+        .filter(|c| c.map_name.is_some()
+            || (string.is_none() && (prefix.is_empty() || c.label.to_lowercase().contains(&prefix))))
         .collect();
     // Names that start with what is typed first, then those that hold it.
-    out.sort_by_key(|c| (!c.label.to_lowercase().starts_with(&prefix), c.sort_text.clone()));
-    out.dedup_by(|a, b| a.label == b.label);
+    out.sort_by_cached_key(|c| (
+        c.map_name.is_none(),
+        c.map_name.is_none() && !c.label.to_lowercase().starts_with(&prefix),
+        c.sort_text.clone(),
+    ));
+    let mut seen = std::collections::HashSet::new();
+    out.retain(|c| seen.insert(c.label.to_lowercase()));
     out.truncate(MAX_COMPLETIONS);
     out
 }
@@ -189,9 +210,41 @@ fn heads(m: &Model, prefix: &str, out: &mut Vec<CompletionItem>) {
 /// What can stand as a value of type `param` (any, when `None`): the
 /// scenario's names of that type, the globals of that type, scripts for
 /// a script parameter, and the constants.
-fn values(m: &Model, param: Option<&str>, out: &mut Vec<CompletionItem>) {
+fn values(m: &Model, param: Option<&str>, key: Option<&str>, query: &str, at: Range, out: &mut Vec<CompletionItem>) {
     let fits = |t: &str| param.is_none_or(|p| p == t);
+    let mut has_group = false;
+    if let (Some(key), Some(index)) = (key, &m.ctx.name_index) {
+        has_group = index.has_kind(key) || index.groups().any(|(group, _)| group == key);
+        let line = at.start.line;
+        let start = m.lines.offset(at.start);
+        let mut nearby: Vec<_> = m.occs.iter()
+            .filter(|o| o.name_key.as_deref() == Some(key) && o.start != start)
+            .filter_map(|o| {
+                let distance = m.lines.position(o.start).line.abs_diff(line);
+                (distance <= 12).then_some((o.start.abs_diff(start), m.occ_name(o)))
+            })
+            .collect();
+        nearby.sort_by_key(|(distance, _)| *distance);
+        let nearby: Vec<_> = nearby.into_iter().map(|(_, name)| name).collect();
+        let query = if key.starts_with("tag:") || key == "rules:tag" {
+            std::borrow::Cow::Owned(query.replace('\\', "/"))
+        } else {
+            std::borrow::Cow::Borrowed(query)
+        };
+        for (rank, name) in index.search(key, &query, &nearby, MAX_COMPLETIONS).into_iter().enumerate() {
+            let mut row = item(&name.name, ck::ENUM_MEMBER, Some(name.detail.clone()), None, 0);
+            row.sort_text = format!("0{rank:04}");
+            let new_text = match (key, name.value) {
+                ("objective", Some(value)) => value.to_string(),
+                _ => spell_name(&name.name).into_owned(),
+            };
+            row.text_edit = Some(TextEdit { range: at, new_text });
+            row.map_name = Some(name.clone());
+            out.push(row);
+        }
+    }
     if let Some(p) = param
+        && !has_group
         && let Some(names) = m.ctx.names_for(p)
     {
         for n in names {
@@ -240,6 +293,12 @@ pub fn hover(src: &str, pos: Position, ctx: &Context) -> Option<Hover> {
         }
         Role::ExtGlobal(i) => format!("`{text}`: a game global, `{}`.", ctx.external_globals[*i].type_name),
         Role::Name(t) => {
+            if let Some(name) = o.name_key.as_deref().and_then(|key| map_names::find(ctx, key, m.occ_name(o))) {
+                return Some(Hover {
+                    contents: Markup::markdown(format!("`{}` · {}", name.name, name.detail)),
+                    range: m.lines.range(o.start, o.end),
+                });
+            }
             let what = if ctx.is_object_type(t) {
                 "an object name".to_owned()
             } else if t == "trigger_volume" {
@@ -489,6 +548,7 @@ static EMPTY: Context = Context {
     external_globals: Vec::new(),
     object_types: Vec::new(),
     names: std::collections::BTreeMap::new(),
+    name_index: None,
 };
 
 /// Every token's colour, one line at a time, in order.
@@ -496,6 +556,9 @@ pub fn semantic_tokens(src: &str, ctx: &Context) -> Vec<Token> {
     let m = Model::new(src, ctx);
     let mut spans: Vec<(usize, usize, TokenKind)> = Vec::new();
     for o in &m.occs {
+        if src.as_bytes()[o.start] == b'"' {
+            continue;
+        }
         let kind = match &o.role {
             Role::Keyword | Role::Kind => TokenKind::Keyword,
             Role::Type => TokenKind::Type,
@@ -550,11 +613,20 @@ pub fn actions(src: &str, range: Range, ctx: &Context) -> Vec<CodeAction> {
     let m = Model::new(src, ctx);
     let mut out = Vec::new();
     for d in &m.diagnostics {
-        if d.code != "call.unknown" || d.range.end < range.start || range.end < d.range.start {
+        if d.range.end < range.start || range.end < d.range.start {
             continue;
         }
         let (s, e) = (m.lines.offset(d.range.start), m.lines.offset(d.range.end));
-        let Some(near) = m.nearest(&src[s..e]) else {
+        let near = match d.code.as_str() {
+            "call.unknown" => m.nearest(&src[s..e]),
+            "name.unknown" => m.occ_at(s).and_then(|o| {
+                let key = o.name_key.as_deref()?;
+                let alternative = ctx.name_index.as_ref()?.nearest(key, m.occ_name(o))?;
+                Some(alternative.name.clone())
+            }),
+            _ => None,
+        };
+        let Some(near) = near else {
             continue;
         };
         out.push(CodeAction {
@@ -563,7 +635,7 @@ pub fn actions(src: &str, range: Range, ctx: &Context) -> Vec<CodeAction> {
             diagnostic: d.clone(),
             edits: vec![TextEdit {
                 range: d.range,
-                new_text: near,
+                new_text: spell_name(&near).into_owned(),
             }],
         });
     }
