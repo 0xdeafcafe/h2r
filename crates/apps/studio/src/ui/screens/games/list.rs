@@ -3,9 +3,11 @@
 use dear_imgui_rs::{Key as K, MouseButton, Ui};
 
 use super::{Ask, Games, Keep, again, details::failed_level};
+use crate::app::App;
 use crate::app::films::size_line;
 use crate::app::games::{Next, Row, Said, Show, State, What};
 use crate::app::games_keep::Keeping;
+use crate::app::imports::stamp;
 use crate::ui::file_dialog::NO_WINDOW;
 use crate::ui::kit::bar;
 use crate::ui::kit::button::{Button, Tone};
@@ -123,15 +125,17 @@ impl Games {
         let shown: Vec<&Row> = self.shown.iter().map(|n| &rows[*n]).collect();
         let sizes: Vec<String> = shown.iter().map(|r| if r.bytes > 0 { size_line(r.bytes) } else { String::new() }).collect();
         let words: Vec<(String, String, String)> = shown.iter().map(|r| (format!("games-row-{}", r.id), r.holds(), r.says())).collect();
+        let when: Vec<String> = shown.iter().map(|r| converted_when(cx.app, r)).collect();
         let no_window = (!cx.studio.dialogs).then_some(NO_WINDOW);
         let things: Vec<Thing<'_>> = shown
             .iter()
             .zip(&words)
             .zip(&sizes)
-            .map(|((row, (id, has, state)), size)| Thing {
+            .zip(&when)
+            .map(|(((row, (id, has, state)), size), when)| Thing {
                 id,
                 icon: if row.disc { Icon::Disc } else { Icon::Folder },
-                tip: Tip::new(&row.name, "Shows its levels. Double-click opens the one you had open last"),
+                tip: Tip::new(&row.name, "Shows its levels. Double-click opens the one you had open last").note(when),
                 place: &row.place,
                 has,
                 dot: dot(&row.state),
@@ -308,6 +312,17 @@ fn icon(next: Next) -> Icon {
         Next::Fix => Icon::Warning,
         Next::Find => Icon::Search,
         Next::Add => Icon::Add,
+    }
+}
+
+/// When something of `row`'s game was converted last, and by which
+/// converter; nothing for one that is not converted.
+fn converted_when(app: &App, row: &Row) -> String {
+    let Some(game) = row.store.filter(|_| row.open() > 0) else { return String::new() };
+    match app.imports_header(game) {
+        (Some(by), Some(ms)) => format!("Converted {}, by converter {by}", stamp(ms)),
+        (None, Some(ms)) => format!("Converted {}", stamp(ms)),
+        _ => String::new(),
     }
 }
 

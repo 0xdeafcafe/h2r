@@ -234,7 +234,7 @@ impl Thing<'_> {
         super::audit::row(ui, self.id, grid, y, height);
         let action = self.act.map(|(words, does)| (words, does, ui.calc_text_size(words)[0].ceil().min(columns.act)));
         let body = action.filter(|a| a.2 > 0.0).map_or(width, |a| grid.end - a.2 - x);
-        let note = [self.place, self.has, self.state, self.size].into_iter().filter(|w| !w.is_empty()).collect::<Vec<_>>().join(". ");
+        let note = [self.place, self.has, self.state, self.size, self.tip.note].into_iter().filter(|w| !w.is_empty()).collect::<Vec<_>>().join(". ");
         let tip = self.tip.note(&note).key(Bound::Focused("Return"));
         let on = tight(ui, || touch(ui, &label(self.tip.name, self.id), [body, height], &tip));
         crate::ui::interact::copy_cursor_row(ui, &[self.tip.name, self.place, self.has, self.state, self.size], focused.then_some(selected));
