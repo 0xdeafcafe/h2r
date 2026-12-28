@@ -59,8 +59,8 @@ pub(super) fn methods() -> Vec<MethodDef> {
         ),
         def(
             m::BUILDING_CHANGE,
-            "Changes one thing of the building in hand: `floors`, `floor_height`, `sides` (apart or mirrored, of pieces put from then on), `broken` (0 to 1, the share of broken pieces filling takes), `seed`, `add_room` on a floor, `remove_room`, or of `room` its `name`, `size`, `ground` (the material its floors are built in, null for their own), `ways_in` (the doorways filling gives it) or `light` (openings, roof_gap or sky). A size made smaller takes out filled pieces that are past it. One undo step",
-            r#"{"floors?":"number","floor_height?":"number","sides?":"string","broken?":"number","seed?":"number","add_room?":"number (a floor, from 0)","remove_room?":"number","room?":"number","name?":"string","size?":"[x,y,z]","ground?":"string|null","ways_in?":"number","light?":"string"}"#,
+            "Changes one thing of the building in hand: `floors`, `floor_height`, `sides` (apart or mirrored, of pieces put from then on), `broken` (0 to 1, the share of broken pieces filling takes), `seed`, `add_room` on a floor, `remove_room`, or of `room` its `name`, `size`, `ground` (the material its floors are built in, one of `hand.floor_materials`, or empty for their own), `ways_in` (the doorways filling gives it) or `light` (openings, roof_gap or sky). A size made smaller takes out filled pieces that are past it. One undo step",
+            r#"{"floors?":"number","floor_height?":"number","sides?":"string","broken?":"number","seed?":"number","add_room?":"number (a floor, from 0)","remove_room?":"number","room?":"number","name?":"string","size?":"[x,y,z]","ground?":"string","ways_in?":"number","light?":"string"}"#,
             STATE,
             r#"{"add_room":0}"#,
         ),
@@ -218,9 +218,9 @@ fn change(app: &mut App, p: &P) -> Reply {
         let room = number(p, "room")?.ok_or_else(|| invalid("room is required for name, size, ground, ways_in and light"))?;
         all.extend(p.opt_str("name")?.map(|name| Change::RenameRoom(room, name.into())));
         all.extend(p.opt_vec3("size")?.map(|size| Change::Size(room, size)));
-        if p.has("ground") {
-            all.push(Change::Ground(room, p.opt_str("ground")?.map(str::to_owned)));
-        }
+        // Null is as good as not given, so an empty word takes it back.
+        let ground = p.opt_str("ground")?;
+        all.extend(ground.map(|name| Change::Ground(room, (!name.is_empty()).then(|| name.to_owned()))));
         all.extend(number(p, "ways_in")?.map(|count| Change::WaysIn(room, count)));
         all.extend(word::<Light>(p, "light")?.map(|light| Change::Light(room, light)));
     }
@@ -303,6 +303,7 @@ pub(super) fn told(app: &App, hand: &InRooms) -> Reply {
         "edges": hand.open.iter().map(edge).collect::<Vec<_>>(),
         "pieces": b.pieces.iter().map(pieces).collect::<Vec<_>>(),
         "checks": checks(hand)["checks"],
+        "floor_materials": hand.floor_materials(),
         "picked": picked,
         "in_hand": in_hand(app, hand),
         "more": more,

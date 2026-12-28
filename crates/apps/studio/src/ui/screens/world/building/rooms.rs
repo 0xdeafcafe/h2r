@@ -376,14 +376,14 @@ impl Rooms {
             change(cx.app, Change::Size(room.id, size.map(|x| x.clamp(SIDE[0], SIDE[1]))));
         }
 
-        let floors = floor_materials(hand);
+        let floors = hand.floor_materials();
         let short = |name: &str| name.rsplit('\\').next().unwrap_or(name).to_owned();
         let names: Vec<String> = std::iter::once("As the pieces are".to_owned()).chain(floors.iter().map(|m| short(m))).collect();
         let names: Vec<&str> = names.iter().map(String::as_str).collect();
         let on = room.ground.as_ref().and_then(|g| floors.iter().position(|f| f == g)).map_or(0, |n| n + 1);
         let tip = Tip::new("Floor", "What the room's floors are made of");
         if let Some(n) = land::choice(ui, "building-room-floor", tip, &names, on) {
-            let ground = n.checked_sub(1).map(|n| floors[n].clone());
+            let ground = n.checked_sub(1).map(|n| floors[n].to_owned());
             change(cx.app, Change::Ground(room.id, ground));
         }
         let tip = Tip::new("Way in", "How many doorways the room gets when its edges are filled");
@@ -481,16 +481,6 @@ fn openings(hand: &InRooms) -> Vec<(u32, String)> {
     let library = &hand.pieces.library;
     let own = hand.stood.stands.iter().filter(|s| library.modules[s.module].door.is_some());
     own.map(|s| (s.id, format!("{}, {}", hand.building.called(s.room), hand.pieces.names.of(library.modules[s.module].kind).to_lowercase()))).collect()
-}
-
-/// What the style's floors are made of, the most used first.
-fn floor_materials(hand: &InRooms) -> Vec<String> {
-    const MOST: usize = 24;
-    let library = &hand.pieces.library;
-    let floors: std::collections::BTreeSet<&str> =
-        library.modules.iter().filter(|m| m.role == Role::Floor).map(|m| m.materials[0].name.as_str()).collect();
-    let used = library.materials.iter().map(|(m, _)| m.name.as_str()).filter(|name| floors.contains(name));
-    used.take(MOST).map(str::to_owned).collect()
 }
 
 fn cards(cx: &mut Cx<'_, '_>, width: f32, list: &[(usize, String, &'static str)]) {

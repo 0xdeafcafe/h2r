@@ -9,7 +9,7 @@
 //! there is something to build with as soon as the first is there. What fits
 //! an edge is looked for in what a frame has over ([`App::poll_rooms`]).
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::mpsc::Receiver;
@@ -101,6 +101,16 @@ impl InRooms {
 
     pub(crate) fn edge(&self, key: EdgeKey) -> Option<&OpenEdge> {
         self.open.iter().find(|e| e.key == key)
+    }
+
+    /// What the style's floors are made of, the most used first: what a
+    /// room's floors can be built in.
+    pub(crate) fn floor_materials(&self) -> Vec<&str> {
+        const MOST: usize = 24;
+        let library = &self.pieces.library;
+        let floors: BTreeSet<&str> =
+            library.modules.iter().filter(|m| m.role == Role::Floor).map(|m| m.materials[0].name.as_str()).collect();
+        library.materials.iter().map(|(m, _)| m.name.as_str()).filter(|name| floors.contains(name)).take(MOST).collect()
     }
 
     fn has(&self, picked: Picked) -> bool {
@@ -504,6 +514,11 @@ impl App {
     pub(crate) fn rooms_change(&mut self, change: Change) -> Result<(), StructureError> {
         self.building.free()?;
         let hand = self.rooms_hand()?;
+        if let Change::Ground(_, Some(name)) = &change
+            && !hand.floor_materials().contains(&name.as_str())
+        {
+            return Err(Invalid(format!("ground: the style has no floors of {name:?}")));
+        }
         let mut b = hand.building.clone();
         let mut picked = self.building.rooms.picked;
         let done = match change {
