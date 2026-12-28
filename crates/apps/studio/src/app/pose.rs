@@ -214,7 +214,6 @@ pub struct PoseStudio {
     /// The drafts Save as animation made (`app::pose_clip`).
     pub(super) clips: super::pose_clip::PoseClips,
     /// The clips acted out (`app::mocap`).
-    #[cfg(feature = "native")]
     pub(super) mocap: super::pose_clip::PoseClips,
     /// Read from the data root on first use.
     presets: Option<Result<Vec<Preset>, String>>,

@@ -106,3 +106,10 @@ binaries. A binary that links them is distributed under their licence.
 | What | Whose | Terms |
 |---|---|---|
 | The `xma` crate (`crates/formats/xma`), the XMA2 decoder: its code tables (`src/tables.rs`) are WMA Pro format constants taken as data from FFmpeg's `libavcodec/wmaprodata.h` | the FFmpeg developers (tables); this project (the rest of the crate) | The whole crate is LGPL-2.1-or-later; `crates/formats/xma/COPYING.LGPL`. The rest of the repository stays WTFPL |
+
+## What finds a person for motion capture in the browser
+
+| What | Whose | Terms |
+|---|---|---|
+| `web/public/halo2/body/pose_landmarker_full.task`, the BlazePose GHUM 3D model, as Google serves it | Google | Apache License 2.0, as [its model card](https://storage.googleapis.com/mediapipe-assets/Model%20Card%20BlazePose%20GHUM%203D.pdf) says; `web/public/halo2/body/LICENSE.txt` |
+| `@mediapipe/tasks-vision`, whose code the build puts beside the model with its notices (`NOTICE.txt`) | The MediaPipe Authors | Apache License 2.0 |

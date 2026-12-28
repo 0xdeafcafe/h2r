@@ -13,8 +13,9 @@
 //! shares with Dear ImGui's provider on the main thread (the dear-imgui-rs
 //! WASM guide, "Runtime model").
 
-use js_sys::{Array, Function, Reflect, Uint8Array};
+use js_sys::{Array, Float32Array, Function, Reflect, Uint8Array};
 
+use body_camera::page::Ask as BodyAsk;
 use crate::app::object_light::PreviewLight;
 use crate::app::pose_background::Backdrop;
 use crate::theme::{self, Theme};
@@ -23,7 +24,7 @@ use wasm_bindgen::prelude::*;
 
 use super::made::{Built, Own};
 use super::shell::{Cut, DiscMap, Incoming, Request, cut_too_big, file_too_big, level_too_big, list_too_big, memory, too_big};
-use super::start::{FilmAsk, FilmHeard};
+use super::start::{BodyHeard, FilmAsk, FilmHeard};
 
 /// The page's status line over the canvas (`web/couch/halo2/edit/index.html`).
 const THEME_KEY: &str = "h2r.studio.theme";
@@ -267,6 +268,21 @@ fn incoming(e: &JsValue) -> Option<Incoming> {
             "done" => FilmHeard::Done { name: string(e, "name"), bytes: field(e, "bytes").as_f64().unwrap_or(0.0) as u64 },
             _ => FilmHeard::Failed(string(e, "why")),
         }),
+        "body" => {
+            let turn = count(e, "turn") as u32;
+            Incoming::Body(match string(e, "state").as_str() {
+                "cameras" => BodyHeard::Cameras(string(e, "list")),
+                "picked" => BodyHeard::Picked(string(e, "name")),
+                "seen" => BodyHeard::Seen {
+                    turn,
+                    time: field(e, "time").as_f64().unwrap_or(0.0),
+                    picture: body_camera::Picture { width: count(e, "width") as u32, height: count(e, "height") as u32, rgba: field(e, "pixels").dyn_into::<Uint8Array>().ok()?.to_vec() },
+                    person: field(e, "points").dyn_into::<Float32Array>().ok().map(|points| points.to_vec()),
+                },
+                "ended" => BodyHeard::Ended(turn),
+                _ => BodyHeard::Failed { turn, why: string(e, "why") },
+            })
+        }
         "structureExported" => {
             let notes = field(e, "notes").dyn_into::<Array>()
                 .map(|notes| notes.iter().filter_map(|line| line.as_string()).collect())
@@ -357,6 +373,14 @@ pub fn ask(request: Request) -> Option<Incoming> {
         Request::StopXbox => host_request("stopXbox", "", None),
         Request::SaveXbox(name) => host_request("saveXbox", &name, None),
         Request::ForgetMade(name) => host_request("forgetMade", &name, None),
+        Request::Body(ask) => match ask {
+            BodyAsk::Cameras => host_request("bodyCameras", "", None),
+            BodyAsk::Pick => host_request("bodyPick", "", None),
+            BodyAsk::Start { turn, from: body_camera::From::Camera(id) } => host_request("bodyStart", &serde_json::json!({ "turn": turn, "camera": id }).to_string(), None),
+            BodyAsk::Start { turn, from: body_camera::From::File(name) } => host_request("bodyStart", &serde_json::json!({ "turn": turn, "video": name }).to_string(), None),
+            BodyAsk::Took => host_request("bodyTook", "", None),
+            BodyAsk::Stop => host_request("bodyStop", "", None),
+        },
         Request::Film(ask) => match ask {
             FilmAsk::Start { ask, sound } => host_request("filmStart", &ask, sound.map(|s| Uint8Array::from(&s[..]))),
             FilmAsk::Frame { n, pixels } => host_request("filmFrame", &n.to_string(), Some(Uint8Array::from(&pixels[..]))),

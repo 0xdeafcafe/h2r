@@ -212,6 +212,7 @@ impl Studio {
         let scroll_key = serde_json::to_string(&(app.loaded_map(), app.page_key(page))).unwrap_or_default();
         restart_scroll::begin(scroll_key, std::mem::take(&mut self.restart_scroll));
         screens::film::tick(ui, app, gpu);
+        app.mocap_tick(ui.io().delta_time());
         app.film_reads_level(self, gpu);
         self.page_frame(ui, app, gpu, page, r, &mut actions);
         string_ids::draw(ui, app, &mut self.string_ids, &mut actions);
@@ -365,6 +366,7 @@ impl Studio {
             _ if screens::picture::has_keys(app) => Context::Picture,
             _ if screens::clip::has_keys(app) => Context::Clip,
             _ if screens::lips::has_keys(app) => Context::Lips,
+            _ if screens::mocap::has_keys(app) => Context::Mocap,
             _ if screens::cinematic::has_keys(app) => Context::Cinematic,
             _ if screens::playlists::has_keys(app) => Context::Playlists,
             Page::Scripts => Context::LevelScripts,

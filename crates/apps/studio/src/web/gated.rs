@@ -24,11 +24,6 @@ pub const GATED: &[Gated] = &[
         instead: "open Level checks in ick",
     },
     Gated {
-        name: "Motion capture",
-        why: "the browser build has no body tracking: the Mac finds the person in the picture",
-        instead: "open Animate > New motion capture in the desktop editor, and use its clips here",
-    },
-    Gated {
         name: "The level's art as the game draws it",
         why: "the live light is the game's world, which the page does not read",
         instead: "the level's materials in their baked light as far as 128 MiB go, and its base maps for the rest, with its sky, fog, decals and plants, the models of its placements as far as 96 MiB go, and marks for the rest",
@@ -260,13 +255,12 @@ pub fn of_page(page: LinkPage) -> Option<&'static Gated> {
         LinkPage::Devices => "Devices",
         LinkPage::Extract => "Tags written out as files",
         LinkPage::Films => "Films and pictures of a game",
-        LinkPage::Mocap => "Motion capture",
         LinkPage::Make => "Picture AI and Make from code",
         LinkPage::GenerateLightmaps => "New baked light in a level",
         LinkPage::Training => "Bots and training",
         LinkPage::LevelChecks => "Level checks",
         LinkPage::GettingReady => "Getting ready",
-        LinkPage::Home | LinkPage::ShortFilm | LinkPage::Guide | LinkPage::Games | LinkPage::History | LinkPage::Shortcuts | LinkPage::NewPicture | LinkPage::Pose | LinkPage::Fonts | LinkPage::Controls | LinkPage::Strings | LinkPage::Settings | LinkPage::Kit => return None,
+        LinkPage::Home | LinkPage::Mocap | LinkPage::ShortFilm | LinkPage::Guide | LinkPage::Games | LinkPage::History | LinkPage::Shortcuts | LinkPage::NewPicture | LinkPage::Pose | LinkPage::Fonts | LinkPage::Controls | LinkPage::Strings | LinkPage::Settings | LinkPage::Kit => return None,
     })
 }
 

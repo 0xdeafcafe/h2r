@@ -188,6 +188,7 @@ pub mod mesh_tool;
 pub mod mixes;
 pub mod model_damage;
 pub mod model_view;
+pub mod mocap;
 pub mod modeling;
 pub mod navigation;
 /// What New picture asks. What makes one is h2studio's.
@@ -800,6 +801,8 @@ pub struct App {
     pub font_edit: font_edit::FontEdit,
     /// The short film that is open, or the picks for a new one.
     pub(crate) film: film::Bench,
+    /// The movement that is acted out, with its takes.
+    pub(crate) mocap: mocap::Bench,
     pub controls: controls::Desk,
     pub string_drafts: string_drafts::StringDrafts,
     #[cfg(feature = "web-screens")]
@@ -991,6 +994,7 @@ impl App {
             playlists: Default::default(),
             font_edit: Default::default(),
             film: Default::default(),
+            mocap: Default::default(),
             controls: controls::Desk::default(),
             string_drafts: Default::default(),
             pairing: Default::default(),
@@ -1134,6 +1138,9 @@ impl App {
         }
         if self.film_in_front() {
             return self.film.can();
+        }
+        if self.mocap_in_front() {
+            return self.mocap.edits.can();
         }
         if self.fonts_in_front() {
             return self.font_edit.open.as_ref().map_or((false, false), |o| (o.can_undo(), o.can_redo()));
@@ -1417,6 +1424,7 @@ impl App {
             Action::Undo | Action::Redo if self.playlists_in_front() => self.step_doc(Doc::Playlists, action == Action::Undo),
             Action::Undo | Action::Redo if self.strings_in_front() => self.step_strings(action == Action::Undo),
             Action::Undo | Action::Redo if self.film_in_front() => self.film_history(action == Action::Undo),
+            Action::Undo | Action::Redo if self.mocap_in_front() => self.mocap_history(action == Action::Undo),
             Action::Undo | Action::Redo if self.fonts_in_front() => self.font_step(action == Action::Redo),
             Action::Undo | Action::Redo if self.front_page() == shell::Page::Link(shell::LinkPage::Controls) => {
                 if let Err(why) = self.controls_undo(action == Action::Redo) {

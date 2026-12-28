@@ -573,6 +573,29 @@ impl Editor {
         self.app.film_video_heard(what);
     }
 
+    /// New motion capture, in front. A recording that runs goes on.
+    pub fn new_mocap(&mut self) {
+        self.app.mocap_new();
+    }
+
+    pub fn mocap_in_front(&self) -> bool {
+        self.app.mocap_in_front()
+    }
+
+    /// Why there is no clip to put in the game.
+    pub fn mocap_save_off(&self) -> Option<&'static str> {
+        self.app.mocap_put_off()
+    }
+
+    /// Put the clip of motion capture in the package. Whether it is in front.
+    pub fn save_mocap(&mut self) -> bool {
+        let front = self.mocap_in_front();
+        if front && self.mocap_save_off().is_none() {
+            self.app.mocap_save();
+        }
+        front
+    }
+
     /// The playlists, in front.
     pub fn show_playlists(&mut self) {
         self.app.dispatch(Action::OpenDoc(Doc::Playlists));

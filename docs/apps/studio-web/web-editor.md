@@ -360,6 +360,38 @@ Studio draws each picture and mixes the sound. A worker of the page (`filmWorker
 - The finished video is a blob of the tab. **Play** opens it in a tab of its own and **Download it** saves it. It goes nowhere else, and closing the tab lets go of it.
 - The browser draws nothing in a hidden tab, so the video waits until the tab is in front again.
 
+## A person in front of the camera
+
+**Animate > New motion capture** is the native page ([mocap.md](../studio/mocap.md#in-the-browser)), and so is **Act it out** on the Rig screen. The browser has the camera and the video, and a model that runs in the tab finds the person.
+
+```
+ press ─> body_camera::page::Ask ─> host.ts ─> bodyCamera.ts  camera or video
+                                                   │ one picture at a time
+                                                   v
+                                    bodyWorker.ts  33 points, a copy 640 wide
+                                                   │
+ Session::next <─ body_camera::page::seen <────────┘
+   └> mocap::landmarks::frame ─> the page, the take, the clip
+```
+
+- **The camera** is opened by a press, and by nothing else. The browser asks the person first. It is let go when another page comes in front, when the recording page is left and when the tab is hidden. A recording counts in once there is a picture.
+- **The pictures** never leave the tab. They are beside a take until the tab closes, and none is written: **Keep the pictures** is off, and says why. What is kept is where the joints were.
+- **A video** is an MP4, MOV or M4V file that is picked, or let go over the window. It is read at 30 pictures a second, as fast as the model takes them. Studio has its name alone.
+- **The height** is not measured. The model's metres are those of somebody of the usual height, so **Height** at the right says how tall the person is.
+- **Weapons** are read from the level's bytes in the frame that asks (`app/mocap/hold.rs`), and a take is worked out on the page's one thread.
+- **Try** is off: the page does not start the level from here.
+
+What finds the person is Google's MediaPipe Pose Landmarker (the full model), served by this site from `/halo2/body/`: 9.4 MB of model, 14.1 MB of code. They are fetched when a camera or a video is first opened. It runs on the graphics card through WebGL, or on the processor where a worker has none.
+
+| | Licence | Where it says so |
+|---|---|---|
+| The model, `pose_landmarker_full.task` | Apache 2.0: "LICENSED UNDER Apache License, Version 2.0" | [its model card](https://storage.googleapis.com/mediapipe-assets/Model%20Card%20BlazePose%20GHUM%203D.pdf) |
+| The library, `@mediapipe/tasks-vision` 1.5.0 | Apache 2.0 | `license` in its `package.json` |
+
+The card says what it is not for: "Any form of surveillance or identity recognition", more than one person, and somebody further than 4 metres away.
+
+**The library reports its use to Google, and here it cannot.** Its README says the MediaPipe Tasks APIs "send metrics about the performance and utilization of the APIs in your app to Google". `onlyHere.ts` runs in the worker before the library is read. It refuses every request that is not a read from this site, and every other kind of connection.
+
 ## Bones
 
 **Animate > Pose a character** is the native screen ([rig.md](../studio/design/rig.md#in-the-browser)): a character of the open level posed, his bones changed, and a clip of another skeleton matched to him. A pose is kept in the page's files, and a clip made of it goes into the package saves go to.
@@ -461,6 +493,7 @@ Each file of a tool is in its package's folder, here Unsorted's:
 | Geometry, once it is saved | `packages/scratch/maps/<map>/geometry.bps` and `geometry.base.toml` |
 | A tag, once it is saved | `packages/scratch/patches.yaml` |
 | A short film, once it is saved | `studio/short-films/<name>.film` |
+| The takes of motion capture: where the joints were, and what was decided. No picture | `studio/mocap/<name>/` |
 | A tag, until it is saved | `drafts/<map>.yaml` |
 | The time of day | `environment/<map>.json`, written as a drag of the bar or the sun ends |
 

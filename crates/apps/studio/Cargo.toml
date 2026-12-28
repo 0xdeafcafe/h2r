@@ -65,8 +65,9 @@ web = [
     "dep:input",
     # The kit's node graph lays out with the first, and marks are lettered with the second.
     "dep:shader-edit", "dep:ab_glyph",
-    # The face a lip sync was made from is kept with it.
-    "dep:mocap",
+    # The face a lip sync was made from is kept with it. Motion capture: the
+    # page has the camera, and what finds a person (body_camera::page).
+    "dep:mocap", "dep:mocap-desk", "dep:body-camera",
     # Short films: the browser encodes their videos, so no writer of files comes.
     "dep:film-desk", "dep:film-stage", "dep:film-view", "dep:short-film", "dep:video-file",
     # The game's fonts, and the characters made for one.

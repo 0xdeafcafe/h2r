@@ -24,7 +24,7 @@ use super::gated;
 use super::kept::Kept;
 use super::made::{self, Built, Own};
 use super::restart::{self, MapRecord, Session as RestoreSession};
-use super::start::{Ask, Disc, FilmAsk, FilmHeard, Lay};
+use super::start::{Ask, BodyHeard, Disc, FilmAsk, FilmHeard, Lay};
 use crate::theme::{self, Theme, icon};
 use crate::ui::kit::{self, icon::Icon, menu::{self, MenuRow}, tips::Bound};
 
@@ -170,6 +170,8 @@ pub enum Incoming {
     StructureExported { name: String, notes: Vec<String> },
     /// What the encoder says of a short film's video.
     Film(FilmHeard),
+    /// What the page says of the camera, for `body_camera::page`.
+    Body(BodyHeard),
     /// A file of the visitor's own that was picked: a material, a script, a
     /// sound, a package or a picture.
     File { name: String, bytes: Vec<u8> },
@@ -282,6 +284,8 @@ pub enum Request {
     ForgetMade(String),
     /// What the video of a short film has for the page's encoder.
     Film(FilmAsk),
+    /// What motion capture has for the camera.
+    Body(body_camera::page::Ask),
     /// Download `bytes` as the file `name`.
     Download { name: String, bytes: Vec<u8> },
     /// Keep a file of the tools' own for the next visit, or drop it when it
@@ -513,6 +517,7 @@ impl WebStudio {
             Incoming::MakingXbox { doing, done, of } => self.editor.xbox_making(doing, done, of),
             Incoming::MadeXbox(got) => self.editor.xbox_made(got),
             Incoming::Film(what) => self.editor.film_heard(what),
+            Incoming::Body(what) => what.tell(),
             Incoming::StructureExported { name, notes } => {
                 self.read();
                 for note in notes {
@@ -1020,6 +1025,7 @@ impl WebStudio {
             }
         }
         kit::end_frame(ui);
+        self.requests.extend(body_camera::page::asks().into_iter().map(Request::Body));
         // A drag writes its file when it is let go of.
         if !ui.is_mouse_down(MouseButton::Left) {
             let changed = self.kept.changed(&self.files);
@@ -1111,6 +1117,7 @@ impl WebStudio {
             ("Save cursors and buttons", (!editor.controls_dirty()).then_some("No cursor or button sets have changed"))
         }
         else if editor.film_in_front() { ("Save the short film", editor.film_save_off()) }
+        else if editor.mocap_in_front() { ("Put it in the game", editor.mocap_save_off()) }
         else if editor.font_in_front() { ("Download the font", None) }
         else if editor.pose_in_front() { ("Keep the pose…", None) }
         else if editor.strings_in_front() {
@@ -1131,7 +1138,7 @@ impl WebStudio {
         let handled = self.editor.save_material() || self.editor.save_script() || self.editor.save_sound()
             || self.editor.save_picture() || self.editor.save_screen() || self.editor.save_setup()
             || self.editor.save_playlists() || self.editor.save_controls() || self.editor.save_font()
-            || self.editor.save_film()
+            || self.editor.save_film() || self.editor.save_mocap()
             || self.editor.save_pose() || self.editor.save_strings();
         if !handled {
             self.save_map();
@@ -1411,6 +1418,9 @@ impl WebStudio {
     }
 
     fn animate_menu(&mut self, ui: &Ui) {
+        if menu_item(ui, "New motion capture", None, false, None) {
+            self.editor.new_mocap();
+        }
         if menu_item(ui, "New short film", None, false, None) {
             self.editor.new_film();
         }

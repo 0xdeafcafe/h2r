@@ -362,6 +362,20 @@ impl Editor {
 
     pub fn film_heard(&mut self, _what: super::start::FilmHeard) {}
 
+    pub fn new_mocap(&mut self) {}
+
+    pub fn mocap_in_front(&self) -> bool {
+        false
+    }
+
+    pub fn mocap_save_off(&self) -> Option<&'static str> {
+        None
+    }
+
+    pub fn save_mocap(&mut self) -> bool {
+        false
+    }
+
     pub fn show_playlists(&mut self) {}
 
     pub fn playlists_in_front(&self) -> bool {

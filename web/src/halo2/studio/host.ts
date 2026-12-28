@@ -22,12 +22,13 @@ import type { MapReport } from "../report";
 import { buildings, stopCut } from "./buildings";
 import { endFilm, filmFile, filmFrame, startFilm, stopFilm } from "./filmVideo";
 import type { FilmAsk } from "./filmCodec";
+import { cameras, keepVideo, startBody, stopBody, tookBody, type BodyAsk, type BodyHeard } from "./bodyCamera";
 import { keep, kept as keptFiles } from "./kept";
 import { asFile, build, forget, isNew, joined, parted, stopBuild, whole, type Package } from "./madeMaps";
 import { buildPackage, builtLevel, forgetLevels, stopPackage } from "./packageLevels";
 import { stopLists, tagLists } from "./tagLists";
 import { makeXbox, stopXbox, why as xboxWhy, xboxFile } from "./xbox";
-import { askedFiles, discFiles, droppedOwn, EXECUTABLE, fileName, fontName, hostEvents, levelFiles, routeDrop, type BuildAsk, type BytesAsk, type HostEvent, type MadeAsk, type MapAsk, type PackAsk, type StructureAsk, type XboxAsk } from "./model";
+import { askedFiles, discFiles, droppedOwn, droppedVideo, EXECUTABLE, fileName, fontName, hostEvents, levelFiles, routeDrop, type BuildAsk, type BytesAsk, type HostEvent, type MadeAsk, type MapAsk, type PackAsk, type StructureAsk, type XboxAsk } from "./model";
 
 let queue: HostEvent[] = [];
 let opened: Opened | null = null;
@@ -419,6 +420,15 @@ function playFilm(file: Blob) {
   if (!window.open(url, "_blank")) throw new Error("The browser did not open a tab for the video. Allow pop-ups for this site, or download it.");
 }
 
+/** What the camera says, to Studio. */
+const heard = (what: BodyHeard) => push({ kind: "body", ...what });
+
+/** The video a person picked or dropped stays here; Studio has its name. */
+function takeVideo(file: File) {
+  keepVideo(file);
+  heard({ state: "picked", name: file.name });
+}
+
 /** A plain file input, where the browser has no File System Access API. */
 function input(accept: string, folder: boolean): Promise<File[]> {
   return new Promise((ok) => {
@@ -584,6 +594,23 @@ async function request(kind: string, text: string, bytes?: Uint8Array) {
     case "filmDownload":
       download(filmFile(text), text);
       break;
+    case "bodyCameras":
+      heard(await cameras());
+      break;
+    case "bodyPick": {
+      const [file] = await input(".mp4,.mov,.m4v", false);
+      if (file) takeVideo(file);
+      break;
+    }
+    case "bodyStart":
+      await startBody(JSON.parse(text) as BodyAsk, heard);
+      break;
+    case "bodyTook":
+      tookBody();
+      break;
+    case "bodyStop":
+      stopBody();
+      break;
     case "forgetMade":
       await forget(text);
       break;
@@ -678,6 +705,8 @@ function listenForDrops(target: EventTarget) {
         if (turn === discTurn) await openChoice(folder);
         return;
       }
+      const video = droppedVideo(files);
+      if (video) return takeVideo(video);
       const own = droppedOwn(files);
       if (own.length > 0) {
         await dropOwn(own);

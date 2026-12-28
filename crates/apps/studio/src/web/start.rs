@@ -132,6 +132,43 @@ pub enum FilmHeard {
     Failed(String),
 }
 
+/// What the page says of the camera or the video of motion capture
+/// (`web/src/halo2/studio/bodyCamera.ts`).
+#[derive(Clone, Debug, PartialEq)]
+pub enum BodyHeard {
+    /// The cameras there are, as JSON: a list of `{id, name}`.
+    Cameras(String),
+    /// A video was picked or dropped, by its name.
+    Picked(String),
+    /// A picture for the session `turn`, and the person in it as
+    /// `mocap::landmarks` has them.
+    Seen { turn: u32, time: f64, picture: body_camera::Picture, person: Option<Vec<f32>> },
+    Ended(u32),
+    Failed { turn: u32, why: String },
+}
+
+impl BodyHeard {
+    /// Tell it to what asked.
+    pub fn tell(self) {
+        use body_camera::page;
+        match self {
+            Self::Cameras(list) => {
+                #[derive(serde::Deserialize)]
+                struct Camera {
+                    id: String,
+                    name: String,
+                }
+                let list: Vec<Camera> = serde_json::from_str(&list).unwrap_or_default();
+                page::cameras_are(list.into_iter().map(|c| body_camera::CameraInfo { id: c.id, name: c.name }).collect());
+            }
+            Self::Picked(name) => page::picked(name),
+            Self::Seen { turn, time, picture, person } => page::seen(turn, time, picture, person.as_deref()),
+            Self::Ended(turn) => page::ended(turn),
+            Self::Failed { turn, why } => page::failed(turn, why),
+        }
+    }
+}
+
 /// A map's saved geometry, which is laid over the disc's map as it opens:
 /// the patch, and the SHA-256 of the map it was made for.
 #[derive(Clone, Debug, PartialEq, Eq)]
