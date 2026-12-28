@@ -104,36 +104,8 @@ impl Pad {
     }
 }
 
-/// Where in an area a part stays.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum Stick {
-    TopLeft,
-    Top,
-    TopRight,
-    Left,
-    Centre,
-    Right,
-    BottomLeft,
-    Bottom,
-    BottomRight,
-}
-
-impl Stick {
-    /// Shares of the free room before the part.
-    const fn shares(self) -> [f32; 2] {
-        match self {
-            Self::TopLeft => [0.0, 0.0],
-            Self::Top => [0.5, 0.0],
-            Self::TopRight => [1.0, 0.0],
-            Self::Left => [0.0, 0.5],
-            Self::Centre => [0.5, 0.5],
-            Self::Right => [1.0, 0.5],
-            Self::BottomLeft => [0.0, 1.0],
-            Self::Bottom => [0.5, 1.0],
-            Self::BottomRight => [1.0, 1.0],
-        }
-    }
-}
+/// Windows and parts use the same nine anchors.
+pub(crate) use super::anchored::Anchor as Stick;
 
 /// A rectangle of the window to draw in.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -182,7 +154,7 @@ impl Area {
     /// A part of `size` that stays at `stick`, never larger than this.
     pub(crate) fn stick(self, stick: Stick, size: [f32; 2]) -> Self {
         let size = [size[0].min(self.size[0]), size[1].min(self.size[1])];
-        let shares = stick.shares();
+        let shares = stick.frac();
         let at = [0, 1].map(|n| (self.at[n] + (self.size[n] - size[n]) * shares[n]).round());
         Self::new(at, size)
     }
@@ -444,7 +416,7 @@ pub(crate) fn flow(ui: &Ui, width: f32, gap: [f32; 2], sizes: &[[f32; 2]], mut b
 }
 
 /// How many tiles fit beside each other in `width`, none under `least`.
-fn beside(width: f32, least: f32, gap: f32, count: usize) -> usize {
+pub(crate) fn tile_columns(width: f32, least: f32, gap: f32, count: usize) -> usize {
     (((width + gap) / (least + gap).max(1.0)).floor() as usize).clamp(1, count.max(1))
 }
 
@@ -454,7 +426,7 @@ pub(crate) fn tiles(ui: &Ui, width: f32, [least, tall]: [f32; 2], gap: f32, coun
     if count == 0 {
         return;
     }
-    let across = beside(width, least, gap, count);
+    let across = tile_columns(width, least, gap, count);
     let lines = count.div_ceil(across);
     let whole = Area::here(ui, [width, lines as f32 * (tall + gap) - gap]);
     whole.draw(ui, |whole| {
@@ -547,10 +519,10 @@ mod tests {
 
     #[test]
     fn as_many_tiles_as_fit_go_beside_each_other() {
-        assert_eq!(beside(400.0, 100.0, 10.0, 9), 3);
-        assert_eq!(beside(430.0, 100.0, 10.0, 9), 4);
-        assert_eq!(beside(430.0, 100.0, 10.0, 2), 2);
-        assert_eq!(beside(20.0, 100.0, 10.0, 9), 1);
+        assert_eq!(tile_columns(400.0, 100.0, 10.0, 9), 3);
+        assert_eq!(tile_columns(430.0, 100.0, 10.0, 9), 4);
+        assert_eq!(tile_columns(430.0, 100.0, 10.0, 2), 2);
+        assert_eq!(tile_columns(20.0, 100.0, 10.0, 9), 1);
     }
 
     /// What a page draws past the edge of its container is named, with the
