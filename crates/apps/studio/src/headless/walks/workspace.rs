@@ -32,7 +32,16 @@ fn menu(w: &mut Walk<'_>, head: usize, path: &[&str]) -> Result<()> {
     Ok(())
 }
 
+/// Type into the box that has the keyboard. A person sees the caret first:
+/// none within half a second is a fault of the page, said as one.
 fn text(w: &mut Walk<'_>, words: &str) -> Result<()> {
+    for _ in 0..30 {
+        if w.h.ctx.io().want_text_input() {
+            break;
+        }
+        w.input(Step::Wait(1))?;
+    }
+    ensure!(w.h.ctx.io().want_text_input(), "no box has the keyboard for {words:?}");
     w.input(Step::Type(words.to_owned()))?;
     w.input(Step::Wait(3))
 }

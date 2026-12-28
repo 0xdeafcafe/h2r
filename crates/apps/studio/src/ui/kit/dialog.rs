@@ -643,10 +643,11 @@ impl Body<'_> {
             }
             let input = format!("##{id}");
             let changed = focus::activate_text(ui.get_id(&input).raw(), || field.show(ui, value));
-            *focus = !ui.is_item_active();
-            if *focus {
-                ui.set_keyboard_focus_here_with_offset(-1);
-            }
+            // A list in a dialog that is still finding its size is left out
+            // for a frame, and Dear ImGui then lets go of a field that is
+            // not drawn: ask until it has kept the keyboard from one frame
+            // to the next.
+            *focus = !ui.is_item_active() || ui.is_item_activated();
             changed
         } else {
             field.show(ui, value)
