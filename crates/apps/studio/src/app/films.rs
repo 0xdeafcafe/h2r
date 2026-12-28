@@ -1448,6 +1448,16 @@ pub fn opens(path: &Path) -> Option<crate::app::Action> {
 }
 
 impl crate::app::App {
+    /// The same name is shown in the nearby list and on the document tab.
+    pub(crate) fn capture_film_title(&self, film: &FilmRow) -> String {
+        let map_name = self.name_of_map(&film.map);
+        let map = film.map_title((map_name != film.map).then_some(map_name.as_str()));
+        match film.game_type.as_deref() {
+            Some(game) => format!("{game} on {map}"),
+            None => map,
+        }
+    }
+
     /// The browser's address in front, after a scan.
     pub fn open_films(&mut self) {
         self.frame.peek = None;

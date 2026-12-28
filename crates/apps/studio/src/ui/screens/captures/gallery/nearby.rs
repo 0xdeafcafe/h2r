@@ -261,7 +261,7 @@ fn caption(app: &crate::app::App, thing: &Thing) -> (String, String, String) {
                 let (.., hour, minute) = films::local_time(film.started_ms);
                 format!("{date}, {hour:02}:{minute:02}")
             };
-            (film_title(app, film), when, thing.tag())
+            (app.capture_film_title(film), when, thing.tag())
         }
         Thing::Shot(shot) => {
             let name = shot.path.file_stem().and_then(|s| s.to_str())
@@ -276,15 +276,10 @@ fn caption(app: &crate::app::App, thing: &Thing) -> (String, String, String) {
             (name, note, trail)
         }
         Thing::Clip(clip, film) => {
-            let note = film.as_ref().map_or_else(String::new, |film| film_title(app, film));
+            let note = film.as_ref().map_or_else(String::new, |film| app.capture_film_title(film));
             (clip.title(), note, thing.tag())
         }
     }
-}
-
-fn film_title(app: &crate::app::App, film: &films::FilmRow) -> String {
-    let map = film.map_title(Some(&super::level(app, &film.map)));
-    if let Some(game) = film.game_type.as_deref() { format!("{game} on {map}") } else { map }
 }
 
 /// The same ID when a row moves, its group folds, or its title changes.

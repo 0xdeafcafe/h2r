@@ -17,20 +17,20 @@ pub(super) fn library(root: &Path) -> Result<(Films, std::path::PathBuf), serde_
     films.scanned = true;
     films.roots = vec![root.clone()];
     films.films = [
-        ("Ascension", "ascension", 240),
-        ("Coagulation", "coagulation", 183),
-        ("Lockout", "lockout", 110),
+        ("ascension_1604.h2film", "ascension", 240),
+        ("Coagulation (stand-in).h2film", "coagulation", 183),
+        ("Lockout (stand-in).h2film", "lockout", 110),
     ]
     .into_iter()
     .enumerate()
     .map(|(i, (name, map, seconds))| FilmRow {
-        path: root.join("films").join(format!("{name} (stand-in).h2film")),
+        path: root.join("films").join(name),
         root: root.clone(),
         id: format!("{map}-stand-in"),
         map: map.into(),
         game_type: Some("Slayer".into()),
         variant: "Team Slayer".into(),
-        started_ms: now.saturating_sub(i as u64 * 3_600_000),
+        started_ms: local_today_at(now, 16 - i as i64, 4),
         length_ticks: seconds * 30,
         tps: 30,
         players: [
@@ -53,9 +53,9 @@ pub(super) fn library(root: &Path) -> Result<(Films, std::path::PathBuf), serde_
     .collect();
     let active = films.films[0].clone();
     films.clips = [
-        ("Opening run", 0, 38),
+        ("Opening run", 6, 44),
         ("On the bridge", 102, 148),
-        ("Last stand", 192, 224),
+        ("Last stand", 196, 228),
         ("Opening", 0, 26),
     ]
     .into_iter()
@@ -107,15 +107,29 @@ pub(super) fn library(root: &Path) -> Result<(Films, std::path::PathBuf), serde_
     }
     let mut player = Player::idle(active.clone(), None);
     player.phase = Phase::Playing;
+    let kills = [139, 142, 146, 153, 158, 166, 171, 174, 181, 185, 193, 201, 218, 228]
+        .map(|seconds| seconds * u64::from(active.tps));
     player.take_state(serde_json::from_value(json!({
         "id": active.id, "tick": 135 * 30, "length_ticks": active.length_ticks,
-        "paused": true, "speed": 1.0, "seeking": false, "camera": "follow", "camera_player": "Kestrel",
+        "paused": true, "speed": 1.0, "seeking": false, "camera": "first-person", "camera_player": "Kestrel",
+        "kills": kills,
     }))?, Instant::now());
     let mut clip = ClipPlay::of(&films.clips[1]);
     clip.sought = true;
     player.clip = Some(clip);
     films.player = player;
     Ok((films, active.path))
+}
+
+/// Keep the recording time on today's local calendar, including daylight
+/// saving changes between the time the tour runs and the fixture time.
+fn local_today_at(now_ms: u64, hour: i64, minute: i64) -> u64 {
+    let now = now_ms / 1000;
+    let offset = host_shell::clock::ahead(now);
+    let midnight = (now as i64 + offset).div_euclid(86_400) * 86_400;
+    let wall_time = midnight + (hour * 60 + minute) * 60;
+    let target_offset = host_shell::clock::ahead((wall_time - offset).max(0) as u64);
+    (wall_time - target_offset).max(0) as u64 * 1000
 }
 
 /// A synthetic scene, `w` by `h`: a sky, a far ridge and a lit ground, so a
