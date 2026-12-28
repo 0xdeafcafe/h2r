@@ -118,13 +118,19 @@ impl Open {
         self.trying = None;
         let foot = size::BUTTON + 2.0 * space::edge();
         scroll(ui, "##colour-many-changes", [room[0], (room[1] - foot).max(1.0)], || {
-            self.wheel(ui);
+            if !self.textures { self.wheel(ui); }
             self.bands(ui);
+            if self.textures && self.band(ui, 6, "colour-many-wheel-fold", "Colour wheel") {
+                self.wheel(ui);
+            }
         });
         let [x, y] = ui.cursor_screen_pos();
         let moved = self.moved();
         let off = (moved == 0).then_some("Nothing is changed");
-        let words = format!("Keep {moved} {}", if moved == 1 { "change" } else { "changes" });
+        let noun = match (self.textures, moved) {
+            (true, 1) => "copy", (true, _) => "copies", (false, 1) => "change", _ => "changes",
+        };
+        let words = format!("Keep {moved} {noun}");
         let back = Button::new("colour-many-back", "Put back", "Every one as it was").key(Bound::Own("Esc")).off(off);
         let keep = Button::new("colour-many-keep", &words, "Keeps the changes, as one step of Undo").tone(Tone::Primary).key(Bound::Own("Return")).off(off);
         let right = x + room[0] - space::edge();
@@ -263,13 +269,15 @@ impl Open {
             number(ui, "colour-many-hue", Tip::new("Hue", "Turns every one by the same, round the wheel"), 0.0, &mut s.hue, [-180.0, 180.0], 0, "\u{b0}", None);
             share(ui, "colour-many-rich", Tip::new("Rich", "Nearer to grey, or to the plain colour"), &mut s.saturation, -100.0, None);
             share(ui, "colour-many-light", Tip::new("Light", "Up to four times darker or lighter"), &mut s.brightness, -100.0, None);
-            let off = (!colours).then_some("A picture is made warmer with Towards");
-            share(ui, "colour-many-warm", Tip::new("Warmth", "Cooler as a clear sky, or warmer as a candle. Pictures take a colour from Towards"), &mut s.warmth, -100.0, off);
-            let off = (!strong).then_some("Tick a light: a painted colour stops at white");
-            number(ui, "colour-many-strong", Tip::new("Strength", "How many times as strong the lights are"), 1.0, &mut s.strength, [0.0, 4.0], 2, "\u{d7}", off);
+            if !self.textures {
+                let off = (!colours).then_some("A picture is made warmer with Towards");
+                share(ui, "colour-many-warm", Tip::new("Warmth", "Cooler as a clear sky, or warmer as a candle. Pictures take a colour from Towards"), &mut s.warmth, -100.0, off);
+                let off = (!strong).then_some("Tick a light: a painted colour stops at white");
+                number(ui, "colour-many-strong", Tip::new("Strength", "How many times as strong the lights are"), 1.0, &mut s.strength, [0.0, 4.0], 2, "\u{d7}", off);
+            }
             apart();
         }
-        if self.band(ui, 0, "colour-many-together", "Pull together") {
+        if self.band(ui, 0, "colour-many-together", if self.textures { "Tint" } else { "Pull together" }) {
             let toward = &mut self.shift.toward;
             let tip = Tip::new("Towards", "The colour they are pulled to. A picture keeps its lights and darks");
             let change = if toward.how_far > 0.0 { Change::Everywhere } else { Change::None };
@@ -294,7 +302,7 @@ impl Open {
             flag(ui, "colour-many-teams", tip, "red and blue stay", teams);
             apart();
         }
-        if let Some(words) = self.copies.clone()
+        if let Some(words) = self.copies.clone().or_else(|| self.textures.then(|| "Keep applies the recipes to this level only. Other levels keep their pictures.".to_owned()))
             && self.band(ui, 5, "colour-many-copies", "Copies")
         {
             let [x, y] = ui.cursor_screen_pos();

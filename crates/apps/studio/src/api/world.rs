@@ -47,9 +47,9 @@ const MOVE: MethodDef = def(
 
 const TOOL: MethodDef = def(
     m::WORLD_TOOL,
-    "Taking Camera also lists the level cameras. camera picks a level camera index, through looks through it, frame_picture opens the level picture frame. With menu, open Perspective or Show on the next World bar. The World's tool in hand (docs/apps/studio/screens.md, \"The World's tools\"): with `tool` it is taken, as its button on the strip or its key does, with its options bar and its pane; the one in hand is put away first. `tool` is an id of the answer's `tools`; `turn`, `size`, `piece` and `spline` name rotate, scale, place and path. `piece` is what Place puts down at a press, `tag:<class>:<path>` as the Library names a tag, or `kind:<block>` for a new entry of a block; it takes Place when no `tool` is given. `structure` is what a press on the ground or a wall does: true picks that part of the structure, false (as a level opens) picks nothing. Without params it reads. A tool the picture draws is there from the next frame. REFUSED with the tool's own reason when it cannot be taken here (`tools` lists each with why it is `off`); INVALID_PARAMS for a tool there is none of",
-    r#"{"tool?":"string","piece?":"string","structure?":"boolean","inspect?":"structure.pack key to inspect in Place without adding it","menu?":"perspective|show","camera?":"integer","through?":"boolean","frame_picture?":"boolean"}"#,
-    r#"{"tool":"string","piece":"string|null","structure":"boolean","tools":"[{id,key,off:string|null}]","cameras?":"[{index,name,opens}]","camera?":"integer|null","through?":"boolean","warning?":"string|null"}"#,
+    "textures opens the level picture sheet with before, now or both. Taking Camera also lists the level cameras. camera picks a level camera index, through looks through it, frame_picture opens the level picture frame. With menu, open Perspective or Show on the next World bar. The World's tool in hand (docs/apps/studio/screens.md, \"The World's tools\"): with `tool` it is taken, as its button on the strip or its key does, with its options bar and its pane; the one in hand is put away first. `tool` is an id of the answer's `tools`; `turn`, `size`, `piece` and `spline` name rotate, scale, place and path. `piece` is what Place puts down at a press, `tag:<class>:<path>` as the Library names a tag, or `kind:<block>` for a new entry of a block; it takes Place when no `tool` is given. `structure` is what a press on the ground or a wall does: true picks that part of the structure, false (as a level opens) picks nothing. Without params it reads. A tool the picture draws is there from the next frame. REFUSED with the tool's own reason when it cannot be taken here (`tools` lists each with why it is `off`); INVALID_PARAMS for a tool there is none of",
+    r#"{"tool?":"string","piece?":"string","structure?":"boolean","inspect?":"structure.pack key to inspect in Place without adding it","menu?":"perspective|show","camera?":"integer","through?":"boolean","frame_picture?":"boolean","textures?":"before|now|both"}"#,
+    r#"{"tool":"string","piece":"string|null","structure":"boolean","tools":"[{id,key,off:string|null}]","cameras?":"[{index,name,opens}]","camera?":"integer|null","through?":"boolean","warning?":"string|null","textures?":"before|now|both"}"#,
     r#"{"tool":"move"}"#,
 );
 
@@ -528,7 +528,22 @@ fn tool(app: &mut App, p: &P) -> Reply {
     let camera = p.opt_usize("camera")?;
     let through = p.has("through").then(|| p.bool("through")).transpose()?;
     let frame = p.has("frame_picture") && p.bool("frame_picture")?;
-    if camera.is_some() || through.is_some() || frame {
+    use crate::ui::kit::colour::many::{self, Shows};
+    if let Some(view) = p.opt_str("textures")? {
+        if asked.is_some() || piece.is_some() || inspect.is_some() || structure.is_some()
+            || camera.is_some() || through.is_some() || frame || menu.is_some()
+        {
+            return Err(err(code::INVALID_PARAMS, "Open Textures on its own"));
+        }
+        let shown = match view {
+            "before" => Shows::Before, "now" => Shows::Now, "both" => Shows::Both,
+            _ => return Err(err(code::INVALID_PARAMS, "Choose before, now or both")),
+        };
+        if !app.level_colours_open() || !many::textures_open() {
+            app.level_textures().map_err(refused)?;
+        }
+        many::show(shown);
+    } else if camera.is_some() || through.is_some() || frame {
         if asked.is_some_and(|t| t != WorldTool::Camera) || piece.is_some() || inspect.is_some() || frame && through == Some(false) {
             return Err(err(code::INVALID_PARAMS, "Choose Camera alone. Framing looks through the selected camera."));
         }
@@ -558,6 +573,9 @@ fn tool(app: &mut App, p: &P) -> Reply {
     }
     let tools: Vec<Value> = tools.into_iter().map(|t| json!({"id": t.id(), "key": t.key(), "off": app.world_tool_off(t)})).collect();
     let mut result = json!({"tool": app.world_tool().id(), "piece": app.world.piece, "structure": app.world.structure, "tools": tools});
+    if app.level_colours_open() && many::textures_open() {
+        result["textures"] = json!(match many::shows() { Shows::Before => "before", Shows::Now => "now", Shows::Both => "both" });
+    }
     if app.world_tool() == WorldTool::Camera {
         let known = app.follow_level_cameras();
         result["cameras"] = Value::Array(known.own.iter().map(|c| json!({"index": c.index, "name": c.name, "opens": c.opens})).collect());

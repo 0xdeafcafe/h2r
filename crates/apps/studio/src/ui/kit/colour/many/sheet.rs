@@ -53,7 +53,7 @@ impl Open {
         let (colour, near) = self.close_to;
         let named = |i: &Item| typed.is_empty() || fits(&i.name, typed).or(fits(&i.group, typed)).or(fits(&i.note, typed)).is_some();
         let near = |i: &Item| near >= 100.0 || apart(i.colour.shown, colour) <= near;
-        self.items.iter().enumerate().filter(|(_, i)| named(i) && near(i)).map(|(n, _)| n).collect()
+        self.items.iter().enumerate().filter(|(_, i)| (!self.textures || i.picture) && named(i) && near(i)).map(|(n, _)| n).collect()
     }
 
     pub(super) fn sheet(&mut self, ui: &Ui, [w, h]: [f32; 2], faces: &mut Faces<'_>) {
@@ -64,7 +64,7 @@ impl Open {
         } else {
             self.finder(ui, w);
         }
-        let used = if floats { 0.0 } else { size::PANE_TOOLS };
+        let used = if floats { size::field() } else { size::PANE_TOOLS };
         let _tight = ui.push_style_var(dear_imgui_rs::StyleVar::ItemSpacing([0.0; 2]));
         scroll(ui, "##colour-many-rows", [w, (h - used).max(1.0)], || self.groups(ui, faces));
     }
@@ -73,7 +73,16 @@ impl Open {
     fn finder(&mut self, ui: &Ui, w: f32) {
         bar::pane_tools(ui, w, SEARCH_W, |end| match end {
             bar::End::Left => {
-                if self.scopes.len() > 1 {
+                if self.textures {
+                    for (id, name, on) in [("all", "Tick all", true), ("none", "None", false)] {
+                        if Button::new(&format!("colour-many-{id}"), name, if on { "Tick every matching picture" } else { "Untick every matching picture" })
+                            .tone(Tone::Link).show(ui) {
+                            self.tick_all(on);
+                        }
+                        bar::next(ui);
+                    }
+                    bar::gap(ui);
+                } else if self.scopes.len() > 1 {
                     self.scopes(ui);
                     bar::gap(ui);
                 }
@@ -85,8 +94,9 @@ impl Open {
                 Number::new("colour-many-near", tip, 72.0).ends([0.0, 100.0]).step(0.5, 0).unit("%").show(ui, &mut self.close_to.1);
             }
             bar::End::Right => {
-                let tip = Tip::new("Search colours", "Shows the ones whose name, part or tag has these words");
-                search(ui, "colour-many-find", tip, "Search colours", &mut self.typed, SEARCH_W);
+                let hint = if self.textures { "Search textures" } else { "Search colours" };
+                let tip = Tip::new(hint, "Shows the ones whose name, part or tag has these words");
+                search(ui, "colour-many-find", tip, hint, &mut self.typed, SEARCH_W);
             }
         });
     }
@@ -107,7 +117,7 @@ impl Open {
     fn groups(&mut self, ui: &Ui, faces: &mut Faces<'_>) {
         let found = self.found();
         if found.is_empty() && self.waits.is_none() {
-            said(ui, if self.items.is_empty() { "Nothing here has a colour" } else { "No colour here is like that" });
+            said(ui, if self.textures { "No matching textures" } else if self.items.is_empty() { "Nothing here has a colour" } else { "No colour here is like that" });
         }
         let mut names: Vec<String> = Vec::new();
         for n in &found {

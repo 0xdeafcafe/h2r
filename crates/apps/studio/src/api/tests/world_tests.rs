@@ -392,6 +392,22 @@ fn the_camera_tool_lists_and_looks_through_only_the_levels_own_points() {
 }
 
 #[test]
+fn textures_open_on_the_level_and_preserve_the_sheet_when_switching_views() {
+    let t = Temp::new("world-textures");
+    let mut app = super::app(&t);
+    let mut api = Api::new();
+    for bad in [json!({"textures":"side"}), json!({"tool":"camera","textures":"now"})] {
+        assert_eq!(code_of(api.call(&mut app, m::WORLD_TOOL, bad)), code::INVALID_PARAMS);
+    }
+    for view in ["both", "before", "now"] {
+        let result = call(&mut api, &mut app, m::WORLD_TOOL, json!({"textures":view}));
+        assert_eq!(result["textures"], view);
+        assert!(app.level_colours_open());
+    }
+    crate::ui::kit::colour::many::close();
+}
+
+#[test]
 fn world_tool_takes_a_tool_as_the_strip_does_and_reads_what_is_in_hand() {
     let mut app = App::new();
     let mut api = Api::new();
