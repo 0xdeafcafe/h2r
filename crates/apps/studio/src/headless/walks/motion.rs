@@ -178,7 +178,8 @@ fn animation_filters_also_plays_without_editing_the_graph() -> Result<()> {
             ensure!(w.app.anim.bench.clip == selected, "filtering selected another clip");
             ensure!(w.app.clip_graph_read().as_deref() == Some(before.as_ref()), "filtering edited the graph");
             Ok(())
-        })
+        });
+        Ok(())
     })
 }
 
@@ -279,7 +280,8 @@ fn animation_draws_a_transition_and_reopens_the_graph() -> Result<()> {
             let tag = open_tag(w, *b"jmad", &pair.tag)?;
             ensure!(transition(&w.app, tag, pair)? == Some(ClipRef::own(0)), "the transition did not reopen");
             Ok(())
-        })
+        });
+        Ok(())
     })
 }
 
@@ -801,7 +803,8 @@ fn lip_sync_smooths_the_mouth_between_keys_and_reopens() -> Result<()> {
             let after = mouth(w)?;
             ensure!(Some(after.curve.clone()) == smooth && after.sheet.between == Between::Smooth, "the smooth curve did not reopen");
             Ok(())
-        })
+        });
+        Ok(())
     })
 }
 

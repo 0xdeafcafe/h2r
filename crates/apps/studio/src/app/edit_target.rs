@@ -828,6 +828,7 @@ impl App {
         notes.receipt = Some(out.clone());
         if of == TagsOf::Open {
             self.sync_edit_lines();
+            #[cfg(feature = "native")]
             self.unpackaged_saved();
         }
         Ok(out)

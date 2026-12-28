@@ -688,9 +688,9 @@ mod tests {
 
     #[test]
     fn what_is_picked_on_the_page_is_picked_on_the_tracks() {
-        assert_eq!(items(&(Some(2), None, BTreeSet::new())), BTreeSet::from([Item::Clip(Bar::Word(2).id())]));
-        assert_eq!(items(&(Some(2), Some(1), BTreeSet::new())), BTreeSet::from([Item::Clip(Bar::Piece(2, 1).id())]));
-        assert_eq!(items(&(None, None, BTreeSet::from([4, 9]))), BTreeSet::from([Item::Key(4), Item::Key(9)]));
-        assert!(items(&(None, None, BTreeSet::new())).is_empty());
+        assert_eq!(items(&(Some(2), None, BTreeSet::new(), BTreeSet::new())), BTreeSet::from([Item::Clip(Bar::Word(2).id())]));
+        assert_eq!(items(&(Some(2), Some(1), BTreeSet::new(), BTreeSet::new())), BTreeSet::from([Item::Clip(Bar::Piece(2, 1).id())]));
+        assert_eq!(items(&(None, None, BTreeSet::from([4, 9]), BTreeSet::new())), BTreeSet::from([Item::Key(4), Item::Key(9)]));
+        assert!(items(&(None, None, BTreeSet::new(), BTreeSet::new())).is_empty());
     }
 }

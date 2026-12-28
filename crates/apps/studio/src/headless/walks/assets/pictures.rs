@@ -99,7 +99,7 @@ fn the_levels_textures_are_moved_together_and_kept() -> Result<()> {
 
 /// Each layer's own eye, the lowest first.
 fn eyes(w: &Walk<'_>) -> Result<Vec<bool>> {
-    Ok(w.app.pixels.doc.as_ref().context("no picture")?.nodes().iter().map(|n| n.visible).collect())
+    Ok(w.app.pixels.doc.as_ref().context("no picture")?.layers().iter().map(|n| n.visible).collect())
 }
 
 #[test]
@@ -120,7 +120,7 @@ fn a_pictures_layers_are_added_hidden_and_taken_out() -> Result<()> {
                 // Undo and Redo leave the pick where it was: the top layer is
                 // the one each tool is for.
                 let doc = w.app.pixels.doc.as_ref().context("no picture")?;
-                let top = doc.nodes().last().context("no layer")?.id;
+                let top = doc.layers().last().context("no layer")?.id;
                 w.click(&format!("###layer-{}", top.0))?;
                 let was = eyes(w)?;
                 w.click(tool)?;

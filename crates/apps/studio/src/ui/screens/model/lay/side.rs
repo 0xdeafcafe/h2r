@@ -555,7 +555,7 @@ impl Lay {
             });
         }
         if let Some(bitmap) = open {
-            cx.actions.push(super::Action::OpenDoc(super::Doc::Tag(bitmap)));
+            cx.actions.push(super::Action::OpenDoc(crate::app::Doc::Tag(bitmap)));
         }
         if let Some(Ok((also, _))) = self.others(cx.app)
             && let Some(many) = also.many()
