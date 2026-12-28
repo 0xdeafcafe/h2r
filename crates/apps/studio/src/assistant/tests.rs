@@ -372,6 +372,20 @@ fn rush_runs_the_same_program_on_its_account() {
 }
 
 #[test]
+fn picking_a_default_changes_only_new_conversations() {
+    let mut b = Bench::new();
+    let empty = b.app.assistant_new();
+    let [claude, codex, ..] = Choice::ALL;
+    b.app.pick_default_assistant(codex).unwrap();
+    assert_eq!(b.app.assistant.get(&empty).unwrap().choice, codex);
+    b.app.assistant_send(&empty, Message::text("one")).unwrap();
+    b.app.pick_default_assistant(claude).unwrap();
+    assert_eq!(b.app.assistant.get(&empty).unwrap().choice, codex);
+    let next = b.app.assistant_new();
+    assert_eq!(b.app.assistant.get(&next).unwrap().choice, claude);
+}
+
+#[test]
 fn a_key_is_used_and_kept_nowhere_but_the_keychain() {
     let mut b = Bench::new();
     b.app.assistant_key(Harness::Claude, " sk-invented \n").unwrap();

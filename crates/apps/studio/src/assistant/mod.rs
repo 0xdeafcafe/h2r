@@ -345,6 +345,18 @@ impl App {
         }
     }
 
+    /// Settings and Connections use the same choice. A blank conversation
+    /// follows it, while a conversation already under way keeps its program.
+    pub(crate) fn pick_default_assistant(&mut self, choice: Choice) -> Result<(), String> {
+        self.assistant_open();
+        if let Some(id) = self.assistant.shown.clone().filter(|id| self.assistant.get(id).is_some_and(Conversation::said_nothing)) {
+            let model = self.assistant.settings().models.get(choice.id()).cloned();
+            return self.assistant_choose(&id, choice, model);
+        }
+        self.assistant_settings(|s| s.choice = choice);
+        Ok(())
+    }
+
     /// Keeps `key` for `of` where the system keeps passwords, or takes it out when it is
     /// empty, and uses it from now on.
     pub fn assistant_key(&mut self, of: Harness, key: &str) -> Result<(), String> {
@@ -368,14 +380,16 @@ impl App {
     pub fn assistant_new(&mut self) -> String {
         self.assistant_open();
         let about = self.assistant_about();
+        let settings = self.assistant.settings();
         // One nothing was said in yet does.
         if let Some(c) = self.assistant.list.iter_mut().find(|c| c.said_nothing()) {
             c.about = about;
+            c.choice = settings.choice;
+            c.model = settings.models.get(settings.choice.id()).cloned();
             let id = c.id.clone();
             self.assistant.shown = Some(id.clone());
             return id;
         }
-        let settings = self.assistant.settings();
         let now = dates::now();
         let c = Conversation {
             id: new_session_id(),
