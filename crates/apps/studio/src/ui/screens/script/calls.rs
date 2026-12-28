@@ -7,7 +7,7 @@ use super::list::icon;
 use crate::app::scripts::{Entry, Link, LinkKind, Loaded, Target, nav};
 use crate::app::{Action, ScriptAction};
 use crate::ui::kit::call_map::{Branch, Hit, View};
-use crate::ui::kit::{feedback, icon::Icon};
+use crate::ui::kit::{feedback, icon::Icon, layout::Area};
 use crate::ui::shell::Cx;
 
 #[derive(Default)]
@@ -130,7 +130,7 @@ impl Calls {
         }
         let mut drafts = app.scripts.drafts.borrow_mut();
         let rows: Vec<_> = self.edges.iter().map(|edge| edge.branch(&drafts)).collect();
-        let hit = self.view.show(cx.ui, cx.room, &e.source.name, self.incoming, &rows, reset);
+        let hit = Area::here(cx.ui, cx.room).draw(cx.ui, |area| self.view.show(cx.ui, area.size(), &e.source.name, self.incoming, &rows, reset)).flatten();
         let target = match hit {
             Some(Hit::Definition(i)) => Some(self.edges[i].peer),
             Some(Hit::Occurrence(i)) => self.edges[i].occurrence(l, &mut drafts),
