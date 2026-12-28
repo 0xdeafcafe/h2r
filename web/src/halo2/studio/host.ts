@@ -26,6 +26,7 @@ import { asFile, build, forget, isNew, joined, parted, stopBuild, whole, type Pa
 import { buildPackage, builtLevel, forgetLevels, stopPackage } from "./packageLevels";
 import { StudioPlay } from "./play";
 import { stopLists, tagLists } from "./tagLists";
+import { tryRange } from "./tryRange";
 import { makeXbox, stopXbox, why as xboxWhy, xboxFile } from "./xbox";
 import { askedFiles, discFiles, droppedOwn, EXECUTABLE, fileName, fontName, hostEvents, levelFiles, routeDrop, type BuildAsk, type BytesAsk, type HostEvent, type MadeAsk, type MapAsk, type PackAsk, type PlayAsk, type StructureAsk, type XboxAsk } from "./model";
 
@@ -263,8 +264,9 @@ async function readBytes(q: BytesAsk) {
 }
 
 /** Play the open level as it is here: the disc's own as the disc has it, and
- * one with changes, or one made here, as the whole map the worker writes. */
-async function startPlay({ setup, changed, size }: PlayAsk, patches: Uint8Array) {
+ * one with changes, or one made here, as the whole map the worker writes. A tag
+ * that is tried has the grid room made over that level and played instead. */
+async function startPlay({ setup, changed, size, range }: PlayAsk, patches: Uint8Array) {
   const disc = opened;
   const map = current;
   if (!play) return;
@@ -281,7 +283,8 @@ async function startPlay({ setup, changed, size }: PlayAsk, patches: Uint8Array)
   const at = whereIs(disc, map);
   const bytes = patches.slice().buffer;
   const whole = async () => (await ask<DocSaved>({ op: "doc.save", ...at, patches: bytes })).blob;
-  await play.start(image, setup, own ? whole : null, size);
+  const room = range && (async () => tryRange(range, fileName(map.path).toLowerCase(), own ? await whole() : null, everyMap(disc)));
+  await play.start(image, setup, room ?? (own ? whole : null), size);
 }
 
 async function save(name: string, patches: Uint8Array) {

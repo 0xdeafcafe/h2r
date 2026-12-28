@@ -218,3 +218,99 @@ fn a_level_that_runs_by_itself_does_not_end() {
     let Some(Ask::Start(start)) = game.take_asks().pop() else { panic!() };
     assert_eq!(start.setup(), json!({"stem": "03a_oldmombasa"}), "a mission has no score to win");
 }
+
+fn warthog() -> Trying {
+    let tag = Tag { group: "vehi".into(), name: r"objects\vehicles\warthog\warthog".into() };
+    Trying {
+        kind: TryKind::Drive,
+        makes: Some((tag.clone(), "vehicle")),
+        tag,
+        weapon: None,
+        seats: vec!["warthog_d".into(), "warthog_g".into()],
+        seat: Some("warthog_d".into()),
+        colours: try_range::Colours { floor: [0.5; 3], wall: [0.0; 3] },
+    }
+}
+
+/// The room with the warthog on its way to the Spartan.
+fn trial() -> Game {
+    let mut game = Game::default();
+    game.try_it(level(), warthog(), 0.0);
+    game.take_asks();
+    game.heard_started(true, 1.0);
+    assert!(game.take_asks().is_empty(), "the keys come with the vehicle");
+    game
+}
+
+fn next(game: &mut Game, now: f64) -> (u32, &'static str, Value) {
+    game.tick(now);
+    only_call(game)
+}
+
+#[test]
+fn a_vehicle_is_made_and_got_into() {
+    let mut game = Game::default();
+    game.try_it(level(), warthog(), 0.0);
+    let Some(Ask::Start(start)) = game.take_asks().pop() else { panic!() };
+    assert_eq!(start.setup(), json!({"stem": "ick_range", "timeLimit": 0, "score": 0}));
+    assert_eq!(start.range.unwrap()["driven"], true);
+
+    let mut game = trial();
+    let (stand, method, _) = next(&mut game, 1.0);
+    assert_eq!(method, "sim.state.set");
+    game.heard_answer(stand, Err("no such player".into()), 1.1);
+    game.tick(1.2);
+    assert!(game.take_asks().is_empty(), "he is asked for again a little later");
+    let (stand, ..) = next(&mut game, 2.0);
+    game.heard_answer(stand, Ok(Value::Null), 2.1);
+    let (made, method, params) = next(&mut game, 2.2);
+    assert_eq!((method, params["tag"].as_str()), ("sim.spawn", Some(r"objects\vehicles\warthog\warthog")));
+    game.heard_answer(made, Ok(json!({"object": "e1230045"})), 2.3);
+    assert!(!game.trial().unwrap().live());
+    let (sat, method, params) = next(&mut game, 2.4);
+    assert_eq!((method, params), ("sim.unit.enter", json!({"unit": "player.0", "vehicle": "vehicle.e1230045", "seat": "warthog_d"})));
+    game.heard_answer(sat, Ok(Value::Null), 2.5);
+    assert!(game.trial().unwrap().live());
+    assert_eq!(game.take_asks(), [Ask::Focus(true)]);
+}
+
+#[test]
+fn a_trial_that_fails_says_why_and_ends() {
+    let mut game = trial();
+    let (stand, ..) = next(&mut game, 1.0);
+    game.heard_answer(stand, Ok(Value::Null), 1.1);
+    let (made, ..) = next(&mut game, 1.2);
+    game.heard_answer(made, Err("not in the map".into()), 1.3);
+    assert_eq!(game.take_asks(), [Ask::Stop]);
+    let warthog = warthog();
+    assert_eq!(game.trial_ended(TryKind::Drive, &warthog.tag), Some("not in the map"));
+    assert_eq!(game.trial_ended(TryKind::Damage, &warthog.tag), None);
+}
+
+#[test]
+fn a_trial_whose_pane_was_left_ends() {
+    let mut game = trial();
+    game.trial_seen();
+    for _ in 0..40 {
+        game.tick(1.0);
+    }
+    assert!(game.trial().is_none() && *game.phase() == Phase::Off);
+    assert_eq!(game.take_asks(), [Ask::Stop], "nothing else is still to be asked");
+}
+
+#[test]
+fn a_vehicle_on_its_back_is_turned_over_where_it_is() {
+    let mut game = trial();
+    for reply in [Value::Null, json!({"object": "e1230045"}), Value::Null] {
+        let (id, ..) = next(&mut game, 1.0);
+        game.heard_answer(id, Ok(reply), 1.0);
+    }
+    game.take_asks();
+    game.trial_does(TrialOp::Upright);
+    let (found, method, _) = next(&mut game, 2.0);
+    assert_eq!(method, "world.object");
+    game.heard_answer(found, Ok(json!({"object": {"pos": [4.0, 5.0, 1.0], "yaw": 90.0}})), 2.1);
+    let (_, method, params) = next(&mut game, 2.2);
+    assert_eq!((method, &params["pos"]), ("world.object.set", &json!([4.0, 5.0, 1.5])));
+    assert_eq!(params["up"], json!([0.0, 0.0, 1.0]));
+}

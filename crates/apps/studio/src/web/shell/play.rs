@@ -7,6 +7,7 @@ use dear_imgui_rs::Ui;
 use super::{GameSays, Request, WebStudio};
 use crate::app::shortcuts;
 use crate::play::game::{Ask, GameType, Level, Phase, Picture, Said, Start, View, Way, hour_of, place_of};
+use crate::play::try_it;
 use crate::ui::interact;
 use crate::ui::kit::button::{self, Split, Stands, Tool};
 use crate::ui::kit::field::Combo;
@@ -20,6 +21,9 @@ const PLAY: &str = "Play";
 const STOP: &str = "Stop the game";
 const PAUSE: &str = "Pause or resume the game";
 const PAUSE_HERE: &str = "Resume the game with your character at the camera";
+
+/// Why the level's own rows rest while a tag is tried.
+const TRIED: &str = "A tag is tried in the range. End it, and play the level";
 
 const NO_BOTS: &str = "Bots join through a System Link game, which a page has no sockets for. The desktop app has them";
 
@@ -120,6 +124,9 @@ impl WebStudio {
     }
 
     fn walk_here(&mut self, ui: &Ui) {
+        if self.editor.game().trial().is_some() {
+            return self.say(super::Tone::Info, TRIED);
+        }
         let place = place_of(self.editor.app());
         self.show_level();
         let game = self.editor.game();
@@ -128,6 +135,10 @@ impl WebStudio {
     }
 
     fn take_controls(&mut self, ui: &Ui) {
+        // The room is in the pane of the tag that is tried, not in the World.
+        if self.editor.game().trial().is_some() {
+            return self.editor.game().focus(true);
+        }
         // Nobody is in a level that runs by itself: he is put in it.
         if self.editor.game().nobody() {
             return self.walk_here(ui);
@@ -232,13 +243,14 @@ impl WebStudio {
         let game = self.editor.game();
         let (running, stop) = (game.running_off(), game.stop_off());
         let (free, paused) = (game.running() && game.view() == View::Free, game.paused());
+        let level = running.or(game.trial().is_some().then_some(TRIED));
         let here = MenuRow::new("web-put-here", "Put my Spartan here").does("Puts your Spartan where the camera is, in the game that runs");
-        if here.icon(Icon::Walk).key(Bound::Panel(PAUSE_HERE)).off(running).show(ui) {
+        if here.icon(Icon::Walk).key(Bound::Panel(PAUSE_HERE)).off(level).show(ui) {
             self.walk_here(ui);
             self.editor.game().pause(false);
         }
         let camera = MenuRow::new("web-free", "Free camera").does("The game goes on, seen from ick's own camera");
-        if camera.icon(Icon::Camera).check(free).off(running).show(ui) {
+        if camera.icon(Icon::Camera).check(free).off(level).show(ui) {
             if free {
                 self.take_controls(ui);
             } else {
@@ -336,6 +348,7 @@ impl WebStudio {
     pub(super) fn play_asks(&mut self, ui: &Ui) {
         self.take_heard(ui);
         let now = ui.time();
+        self.start_trial(now);
         let app = self.editor.app();
         app.pairing.game_in_view = false;
         let hour = hour_of(app);
@@ -343,6 +356,7 @@ impl WebStudio {
         game.hour(hour);
         game.tick(now);
         let (asks, said) = (game.take_asks(), game.take_said());
+        try_it::follow(app);
         for said in said {
             match said {
                 Said::Info(text) => self.say(super::Tone::Info, text),
@@ -363,6 +377,18 @@ impl WebStudio {
         }
     }
 
+    /// A tag the Preview pane asked to try: the room is made over the open level.
+    fn start_trial(&mut self, now: f64) {
+        let level = self.level();
+        let pairing = &mut self.editor.app().pairing;
+        let Some(trying) = pairing.trial_due.take() else { return };
+        if let Some(level) = level {
+            return pairing.game.try_it(level, trying, now);
+        }
+        pairing.trying = try_it::View::default();
+        self.say(super::Tone::Info, "Open a level first: the range is made out of what it has");
+    }
+
     /// Start the open map with the edits it has, saved or not.
     fn ask_start(&mut self, start: Start) {
         // What is painted goes in beside bytes that may be on their way.
@@ -371,7 +397,7 @@ impl WebStudio {
         }
         match self.editor.play_copy(&start.level.stem) {
             Ok(changes) => {
-                let ask = serde_json::json!({ "setup": start.setup(), "changed": changes.is_some(), "size": start.size });
+                let ask = serde_json::json!({ "setup": start.setup(), "changed": changes.is_some(), "size": start.size, "range": start.range });
                 self.requests.push(Request::Play { ask: ask.to_string(), patches: changes.unwrap_or_default() });
             }
             Err(why) => {

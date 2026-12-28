@@ -36,7 +36,7 @@ buildings = ["scenario", "dep:level-read", "dep:editor-core"]
 # A map of the visitor's own, built over their disc for Studio
 # (src/made_maps.rs, docs/apps/studio-web/web-editor.md, "A map made here"),
 # and a package built on a level (src/package_build.rs, "A package built").
-maps = ["buildings", "dep:starter-map", "dep:structure-import", "dep:content", "dep:workspace"]
+maps = ["buildings", "dep:try-range", "dep:starter-map", "dep:structure-import", "dep:content", "dep:workspace"]
 
 [dependencies]
 xiso = { path = "../../formats/xiso" }
@@ -68,6 +68,8 @@ level-read = { path = "../../tools/level-read", optional = true }
 editor-core = { path = "../../tools/editor-core", optional = true }
 # File > New map's build.
 starter-map = { path = "../../tools/starter-map", optional = true }
+# The room a tag open in Studio is tried in.
+try-range = { path = "../../tools/try-range", features = ["build"], optional = true }
 # File > Export structure as GLB.
 structure-import = { path = "../../tools/structure-import", optional = true }
 # A package's build, and what it changes of a level's file.

@@ -46,6 +46,7 @@ interface Exports {
   // in a module the browser kept from before it was there.
   h2w_map_build?(filesPtr: number, filesLen: number, askPtr: number, askLen: number): number;
   h2w_map_whole?(filesPtr: number, filesLen: number, namePtr: number, nameLen: number): number;
+  h2w_try_range?(filesPtr: number, filesLen: number, askPtr: number, askLen: number): number;
   h2w_package_level?(filesPtr: number, filesLen: number, askPtr: number, askLen: number): number;
   h2w_xbox_make?(filesPtr: number, filesLen: number, askPtr: number, askLen: number): number;
   // What tags a map holds (crates/apps/h2-web/src/tag_lists.rs); missing in a
@@ -357,8 +358,10 @@ self.onmessage = async (ev: MessageEvent<Request>) => {
         reply({ ok: { ...info, bytes } satisfies MapBuilt }, [bytes]);
         break;
       }
-      case "map.whole": {
-        withDisc(m, m.h2w_map_whole, q.files, q.name, OLD_MODULE);
+      case "map.whole":
+      case "try.range": {
+        if (q.op === "try.range") withDisc(m, m.h2w_try_range, q.files, q.ask, OLD_MODULE);
+        else withDisc(m, m.h2w_map_whole, q.files, q.name, OLD_MODULE);
         try {
           reply({ ok: new Blob([new Uint8Array(m.memory.buffer, m.h2w_saved_ptr(), m.h2w_saved_len())]) });
         } finally {

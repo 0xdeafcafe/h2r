@@ -2,11 +2,13 @@
 
 use serde_json::{Value, json};
 
+/// The person at the page.
+pub(crate) const PLAYER: &str = "player.0";
 /// How long after a refusal the same is asked again, in seconds.
 pub(crate) const RETRY: f64 = 0.5;
 /// How long a Spartan may take to be there after the first picture, in
 /// seconds.
-const PATIENCE: f64 = 30.0;
+pub(crate) const PATIENCE: f64 = 30.0;
 
 /// Where a Spartan is put: his eyes, and the way he looks in degrees, as
 /// `sim.state.set` takes them.
@@ -19,7 +21,7 @@ pub struct Place {
 
 impl Place {
     pub(crate) fn params(self) -> Value {
-        json!({"player": "player.0", "pos": self.pos, "yaw": self.yaw, "pitch": self.pitch.clamp(-89.0, 89.0)})
+        json!({"player": PLAYER, "pos": self.pos, "yaw": self.yaw, "pitch": self.pitch.clamp(-89.0, 89.0)})
     }
 }
 
@@ -98,6 +100,8 @@ pub(crate) enum Kind {
     Look(Eye),
     Hour(Option<f32>),
     Walk(Walk),
+    /// A step of what is tried ([`crate::Trial`]).
+    Trial,
     /// Anything else, by what a refusal calls it.
     Other(&'static str),
 }

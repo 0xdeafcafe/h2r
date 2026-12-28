@@ -202,3 +202,39 @@ pub unsafe extern "C" fn h2w_xbox_make(files_ptr: *const u8, files_len: u32, ask
         Ok(ForXbox { check, file, of_disc })
     }))
 }
+
+/// The room a tag is tried in, over the first of `files` (the level that is
+/// open) and beside the shared maps, into the binary result
+/// (docs/tools/try-range/try-range.md). `ask` is JSON, [`TryAsk`]. Answers its
+/// size.
+///
+/// # Safety
+/// Each pointer and length is from `h2w_alloc`, or the length is 0.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn h2w_try_range(files_ptr: *const u8, files_len: u32, ask_ptr: *const u8, ask_len: u32) -> u32 {
+    // SAFETY: the caller's contract.
+    let (files, ask) = unsafe { (path_arg(files_ptr, files_len), path_arg(ask_ptr, ask_len)) };
+    let _ = super::registry();
+    answer(over(&files, || {
+        let ask: TryAsk = serde_json::from_str(&ask).map_err(|e| e.to_string())?;
+        let all: Vec<LevelFile> = serde_json::from_str(&files).map_err(|e| e.to_string())?;
+        let level = all.first().ok_or("Open a level to try the tag in")?;
+        let source = scenario_edit::MapSource::file(Path::new(MAPS).join(&level.name));
+        let group = <[u8; 4]>::try_from(ask.group.as_bytes()).map_err(|_| format!("{} is no kind of tag", ask.group))?;
+        let subject = tags::repo::TagKey::new(map::FourCC(group), ask.name);
+        let wish = try_range::room::Wish { subject, driven: ask.driven, colours: ask.colours };
+        let room = try_range::room::plain(&source, wish).map_err(|e| format!("Making the range: {e:#}"))?;
+        let len = room.len();
+        save(room);
+        Ok(len)
+    }))
+}
+
+/// What the room is made for: the tag by its four letters and its name.
+#[derive(serde::Deserialize)]
+struct TryAsk {
+    group: String,
+    name: String,
+    driven: bool,
+    colours: try_range::Colours,
+}

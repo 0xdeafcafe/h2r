@@ -48,7 +48,7 @@ native = [
     "dep:level-palettes", "dep:ground-edit", "dep:sky-edit", "dep:sky-weather", "dep:skybox", "dep:asset-flow", "dep:water-edit", "dep:perf-recording", "dep:level-read",
     "dep:building-chunks", "dep:building-kit", "dep:building-rooms", "dep:structure-pack", "dep:image", "dep:sky-light", "dep:sky-clouds", "dep:hot-render", "level-light/gpu",
     "dep:frame-types", "dep:level-frame", "dep:level-objects", "dep:level-view", "level-view/process", "dep:game-render", "dep:frame-scene", "dep:film",
-    "dep:video-file",
+    "dep:video-file", "try-range/build",
 ]
 # The disposable Rules child is only constructed by a macOS window.
 rules-web = ["native", "dep:wry", "dep:serde"]
@@ -183,6 +183,8 @@ paced-work = { path = "../../tools/paced-work" }
 play-changes = { path = "../../tools/play-changes" }
 # The game that plays in the page (src/play/browser_game.rs).
 page-play = { path = "../../tools/page-play" }
+# The room a tag is tried in, and the places on it.
+try-range = { path = "../../tools/try-range" }
 game-errors = { path = "../../tools/game-errors" }
 pathfind = { path = "../../formats/pathfind", optional = true }
 starter-map = { path = "../../tools/starter-map", optional = true }

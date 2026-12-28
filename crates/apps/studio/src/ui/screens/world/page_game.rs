@@ -9,8 +9,13 @@ use super::{Cell, Cx};
 use crate::app::App;
 use crate::play::game::{CAPTURED, View, eye_of};
 
+/// The game that runs is the level's, and not the room a tag is tried in.
+fn of_the_level(app: &App) -> bool {
+    app.pairing.game.shows() && app.pairing.game.trial().is_none()
+}
+
 pub(super) fn by_the_spartan(app: &App) -> bool {
-    app.pairing.game.shows() && app.pairing.game.view() == View::Spartan
+    of_the_level(app) && app.pairing.game.view() == View::Spartan
 }
 
 /// The room's size in pixels, which the game draws: nothing is stretched.
@@ -22,6 +27,9 @@ fn pixels(cx: &Cx<'_, '_>) -> [f32; 2] {
 /// The game as the Spartan sees it, in all the room there is. False when the
 /// level is to be drawn.
 pub(super) fn draw(cx: &mut Cx<'_, '_>) -> bool {
+    if cx.app.pairing.game.trial().is_some() {
+        return false;
+    }
     let [w, h] = pixels(cx);
     let pairing = &mut cx.app.pairing;
     pairing.game_in_view = true;
@@ -40,7 +48,7 @@ pub(super) fn draw(cx: &mut Cx<'_, '_>) -> bool {
 
 /// The game's picture from the editor's own camera, which it follows.
 pub(super) fn picture(cx: &mut Cx<'_, '_>) -> Option<TextureId> {
-    if !cx.app.pairing.game.shows() {
+    if !of_the_level(cx.app) {
         return None;
     }
     let [w, h] = pixels(cx);
@@ -60,10 +68,10 @@ pub(super) fn hint(app: &App) -> &'static str {
 
 /// What the status bar says of the game.
 pub(super) fn cells(app: &App) -> Vec<Cell> {
-    let game = &app.pairing.game;
-    if !game.shows() {
+    if !of_the_level(app) {
         return Vec::new();
     }
+    let game = &app.pairing.game;
     let words = if game.paused() { "Paused" } else { "Playing" };
     let mut cells = vec![Cell { id: "world-game", words: words.to_owned(), does: "The game plays in this page, on this computer", acts: false }];
     if let Some(picture) = app.pairing.game_picture {

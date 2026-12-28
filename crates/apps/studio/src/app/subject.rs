@@ -8,13 +8,13 @@
 //! (a model, a model's collision); [`App::subject`] is the tag in front.
 //! `play::subject` carries the places out over the game link and queues
 //! the follow-ups after a delivery.
-use agent_proto::Kind;
 use map::TagId;
 use serde_json::{Value, json};
 
 use super::kinds::{self, Subject};
 use super::shell::Doc;
-use super::{App, TagDoc, ToolKind};
+use super::{App, ToolKind};
+pub use super::spawn_tag::spawn_tag;
 
 /// The content stage's map package (docs/apps/studio/content-stage.md).
 pub const STAGE_MAP: &str = "stage";
@@ -202,56 +202,6 @@ pub fn place(rule: Subject, scene: &Scene) -> Place {
     place
 }
 
-/// The groups `sim.spawn` makes objects of that the game lists, with the
-/// kind they are listed as.
-fn object_kind(group: &str) -> Option<Kind> {
-    Some(match group {
-        "weap" => Kind::Weapon,
-        "eqip" => Kind::Equipment,
-        "scen" => Kind::Scenery,
-        "vehi" => Kind::Vehicle,
-        "mach" => Kind::Machine,
-        "ctrl" => Kind::Control,
-        "bloc" => Kind::Crate,
-        "crea" => Kind::Creature,
-        _ => return None,
-    })
-}
-
-/// The groups whose objects stand for a model: an object tag that uses
-/// it is spawned, the first of these groups by tag.
-const BY_MODEL: [&str; 4] = ["scen", "weap", "vehi", "eqip"];
-
-/// The object tag the game makes for `subject`, and the kind its object
-/// is listed as: the tag itself when it is an object tag the game lists,
-/// else, for a model or a model's collision and physics, an object tag
-/// that uses it. The reason is a sentence when none does.
-pub fn spawn_tag(doc: &TagDoc, subject: TagId) -> Result<(TagId, Kind), String> {
-    let group = |id: TagId| doc.tag(id).map(|t| kinds::group_id(t.group)).unwrap_or_default();
-    let own = group(subject);
-    if let Some(kind) = object_kind(&own) {
-        return Ok((subject, kind));
-    }
-    if !["hlmt", "mode", "coll", "phmo"].contains(&own.as_str()) {
-        return Err(format!("{own}: the game makes no object of this tag"));
-    }
-    let uses = super::tag_api::uses(doc, None, subject);
-    let mut found: Vec<(usize, TagId, Kind)> = uses
-        .tags
-        .iter()
-        .filter_map(|u| {
-            let g = group(u.tag);
-            let rank = BY_MODEL.iter().position(|b| *b == g)?;
-            Some((rank, u.tag, object_kind(&g)?))
-        })
-        .collect();
-    found.sort_by_key(|(rank, tag, _)| (*rank, tag.0));
-    found
-        .first()
-        .map(|&(_, tag, kind)| (tag, kind))
-        .ok_or_else(|| format!("{own}: no scenery, weapon, vehicle or equipment tag uses it"))
-}
-
 impl App {
     /// The subject: the tag in front, else the one selected in the Tags
     /// tool (where the front document is a tool's, not a tag's).
@@ -279,6 +229,8 @@ impl App {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use super::super::spawn_tag::object_kind;
+    use agent_proto::Kind;
 
     fn level() -> Scene {
         Scene::Level { focus: [1.0, 2.0, 3.0] }

@@ -61,6 +61,11 @@ export type Request = Base &
     | { op: "map.build"; files: DiscFile[]; ask: string }
     /** The map of the package `name` whole, a Blob, out of the package's `files`. */
     | { op: "map.whole"; files: DiscFile[]; name: string }
+    /** The grid room a tag is tried in, a Blob, over the first of `files`: the
+     * level that is open, then the maps of the disc by their names in small
+     * letters. `ask` is what it is made for (crates/apps/h2-web/src/map_exports.rs,
+     * `TryAsk`). For a worker of its own (side.ts). */
+    | { op: "try.range"; files: DiscFile[]; ask: string }
     /** Build a package on one level (`LevelBuilt`), or null when it has nothing
      * for it. `files` are the packages' files by their path under `/data/`, and
      * the maps of the disc by their names in small letters, the level first;

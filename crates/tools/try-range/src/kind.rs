@@ -1,4 +1,4 @@
-//! What is done with a tag that is tried in the running game.
+//! What is done with a tag that is tried in the game.
 
 /// What is done with the tag.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

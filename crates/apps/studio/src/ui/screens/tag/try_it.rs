@@ -14,7 +14,7 @@ use crate::app::{App, tag_tree};
 use crate::play::need::{self, Need};
 use crate::play::pane_size;
 use crate::play::picture::State;
-use crate::play::try_it::{self, Kind, Op, Part, Place};
+use crate::play::try_it::{self, Kind, Op, Place};
 use crate::theme;
 use crate::ui::{game_view, interact};
 use crate::ui::kit::bar;
@@ -30,6 +30,8 @@ use crate::ui::kit::tips::{Bound, Tip};
 use crate::ui::kit::tokens::{self as t, size, space};
 use crate::ui::kit::touch::{mid, text};
 use crate::ui::shell::Cx;
+
+use super::trial_tools::{drive_buttons, launch_words, seat_box, stop_trial, tools, trial_wait, weapon_to_fire};
 
 mod readings;
 use readings::{Trace, kmh};
@@ -110,7 +112,7 @@ fn trial(
         let gun = if state.live(cx.app, kind, id) {
             state.gun
         } else {
-            dock.top(size::PANE_TOOLS, |row| weapon_to_fire(ui, cx.app, state, row.width())).flatten()
+            dock.top(size::PANE_TOOLS, |row| weapon_to_fire(ui, cx.app, &mut state.gun, row.width())).flatten()
         };
         let Some(gun) = gun else {
             trial_wait(cx, dock, "Choose a weapon to start the firing trial on foot.", still);
@@ -285,37 +287,6 @@ fn trial(
     }
 }
 
-fn weapon_to_fire(ui: &Ui, app: &App, state: &mut TrialUi, width: f32) -> Option<TagId> {
-    let weapons: Vec<_> = app.tags.tags().iter().filter(|t| &t.group.0 == b"weap").map(|t| (t.id, tag_tree::leaf(&t.name))).collect();
-    let names: Vec<_> = weapons.iter().map(|(_, name)| *name).collect();
-    let selected = state.gun.and_then(|id| weapons.iter().position(|(tag, _)| *tag == id));
-    let tip = Tip::new("Weapon to fire", "Choose a weapon from this level. You leave the vehicle before firing");
-    let off = app.pairing.trying.on.is_some().then_some("Leave the current trial first");
-    if let Some(n) = Combo::new("trial-gun", tip, selected.map_or("Choose a weapon", |i| names[i]), width)
-        .icon(Icon::Weapon).off(off.or(names.is_empty().then_some("This level has no weapons"))).choose(ui, &names, selected.unwrap_or(names.len())) {
-        state.gun = Some(weapons[n].0);
-    }
-    state.gun.filter(|tag| weapons.iter().any(|(t, _)| tag == t))
-}
-
-fn trial_wait(cx: &mut Cx<'_, '_>, mut dock: Dock<'_>, words: &str, still: impl FnOnce(&mut Cx<'_, '_>, [f32; 2])) {
-    dock.top(size::PANE_TOOLS, |row| {
-        feedback::message(cx.ui, Level::Info, words, row.width());
-        crate::ui::kit::tips::on_last(cx.ui, words);
-    });
-    dock.fill(|body| still(cx, body.size()));
-}
-
-fn stop_trial(ui: &Ui, kind: Kind, area: Area, live: bool, leaving: bool) -> Option<Op> {
-    let (words, does) = if live { (stop_words(kind), "Ends the trial") } else { ("Cancel", "Cancels this trial") };
-    let stop = Button::new("tag-try-stop", words, does).key(Bound::Own("Esc")).off(leaving.then_some("The trial is being put away"));
-    area.stick(Stick::Right, [stop.natural(ui), size::button()]).draw(ui, |cell| stop.width(cell.width()).show(ui)).unwrap_or(false).then_some(Op::Stop)
-}
-
-fn stop_words(kind: Kind) -> &'static str {
-    if kind == Kind::Fire { "End trial" } else { "Get out" }
-}
-
 fn escape(cx: &Cx<'_, '_>, docked: bool) -> bool {
     let ui = cx.ui;
     if !(cx.focused || (docked && cx.app.pairing.input.captured()))
@@ -342,11 +313,7 @@ fn launch(
     error: &mut Option<String>,
     tone: Tone,
 ) -> (Option<Op>, Option<String>) {
-    let (label, does) = match kind {
-        Kind::Drive => ("Drive it", "Drive this vehicle in the game"),
-        Kind::Fire => ("Try firing…", "Fire this weapon or try its shot in the game"),
-        Kind::Damage => ("Try it", "Shoot at this object in the game"),
-    };
+    let (label, does) = launch_words(kind);
     let button = Button::new("tag-try-launch", label, does).tone(tone);
     let button = if kind == Kind::Fire { button.icon(Icon::Weapon) } else { button };
     let launch_width = button.natural(ui);
@@ -605,9 +572,8 @@ fn range_effects(ui: &Ui, on: &mut bool) -> bool {
 /// The active driving trial keeps its range commands to the left and its exit to the right.
 fn drive_tools(ui: &Ui, app: &mut App, width: f32) -> Option<Op> {
     let view = &app.pairing.trying;
-    let off = view.busy.map(|_| "Wait until it is ready");
     let range = view.place == Place::Range;
-    let effects = &mut app.pairing.trial_options.effects;
+    let mut effects = app.pairing.trial_options.effects;
     let stop = Button::new("tag-try-stop", "Get out", "Ends the trial").icon(Icon::Stop).key(Bound::Own("Esc"));
     let mut op = None;
     bar::pane_bar(ui, "tag-try-drive-more", width, stop.natural(ui), |end, _| {
@@ -629,68 +595,21 @@ fn drive_tools(ui: &Ui, app: &mut App, width: f32) -> Option<Op> {
             }
             if let Some(_popup) = menu::popup(ui, OPTIONS) {
                 if range {
-                    range_effects(ui, effects);
+                    range_effects(ui, &mut effects);
                     feedback::message(ui, Level::Info, "For the next run", ui.content_region_avail()[0]);
                 }
-                if view.seats.len() > 1 {
-                    let names: Vec<_> = view.seats.iter().map(String::as_str).collect();
-                    let on = view.seat.as_deref().and_then(|s| names.iter().position(|n| *n == s)).unwrap_or(0);
-                    let tip = Tip::new("Seat", "Where you sit in it");
-                    let room = ui.content_region_avail()[0].max(size::TOOL);
-                    if let Some(n) = Combo::new("tag-try-seat", tip, names[on], room).off(off).choose(ui, &names, on) {
-                        op = Some(Op::Seat(names[n].to_owned()));
-                    }
+                let room = ui.content_region_avail()[0].max(size::TOOL);
+                if let Some(seat) = seat_box(ui, app, room) {
+                    op = Some(seat);
                 }
             }
         }
         bar::gap(ui);
-        if Tool::new("tag-try-again", Icon::Refresh, "Start over", "A new one, at the start").off(off).show(ui) {
-            op = Some(Op::Again);
-        }
-        let flat = off.or((!view.stage).then_some("There was no room for the stage here"));
-        for (id, icon, name, does, command, off) in [
-            ("tag-try-upright", Icon::Rotate, "Upright", "Turns it back on its wheels", Op::Upright, off),
-            ("tag-try-ramp", Icon::Ramp, "Ramp", "Puts it before the ramp, 30 degrees and open at its end", Op::Go(Part::Ramp), flat),
-            ("tag-try-slope", Icon::Raise, "Slope", "Puts it on the slope, 15 degrees", Op::Go(Part::Slope), flat),
-            ("tag-try-drop", Icon::Drop, "Drop", "Puts it over a drop", Op::Go(Part::Drop), off),
-        ] {
-            bar::next(ui);
-            let button = Button::new(id, name, does).icon(icon).off(off);
-            if bar::centred(ui, size::button(), || button.show(ui)) {
-                op = Some(command);
-            }
+        if let Some(asked) = drive_buttons(ui, app) {
+            op = Some(asked);
         }
     });
-    op
-}
-
-fn tools(ui: &Ui, app: &App, kind: Kind, width: f32) -> Option<Op> {
-    let view = &app.pairing.trying;
-    let off = view.busy.map(|_| "Wait until it is ready");
-    let stop = Button::new("tag-try-stop", stop_words(kind), "Ends the trial").icon(Icon::Stop).key(Bound::Own("Esc"));
-    let mut op = None;
-    bar::pane_bar(ui, "tag-try-tools-more", width, stop.natural(ui), |end, room| match end {
-        bar::End::Left => {
-            let weapons: Vec<_> = app.tags.tags().iter().filter(|t| &t.group.0 == b"weap").map(|t| (t.id, tag_tree::leaf(&t.name))).collect();
-            let names: Vec<_> = weapons.iter().map(|(_, name)| *name).collect();
-            let on = view.holds.and_then(|id| weapons.iter().position(|(w, _)| *w == id));
-            let tip = Tip::new("Weapon", "What is in your hands");
-            let shown = on.map_or("Your own", |n| names[n]);
-            if Tool::new("tag-try-again", Icon::Refresh, "Start over", "A new one, at the start").off(off).show(ui) {
-                op = Some(Op::Again);
-            }
-            bar::gap(ui);
-            let width = (room - size::TOOL - bar::GAP).min(size::FORM_INLINE_MIN).max(size::TOOL);
-            if let Some(n) = Combo::new("tag-try-weapon", tip, shown, width).icon(Icon::Weapon).bar().off(off).choose(ui, &names, on.unwrap_or(names.len())) {
-                op = Some(Op::Hold(weapons[n].0));
-            }
-        }
-        bar::End::Right => {
-            if bar::centred(ui, size::button(), || stop.show(ui)) {
-                op = Some(Op::Stop);
-            }
-        }
-    });
+    app.pairing.trial_options.effects = effects;
     op
 }
 

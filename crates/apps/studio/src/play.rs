@@ -181,7 +181,7 @@ pub const SPAWN_AFTER_TICKS: u64 = 30;
 /// Time for the local player and move acknowledgement after the game connects or reloads.
 const SPAWN_WAIT: Duration = Duration::from_secs(30);
 /// Lifted this far above the ground a spawn or teleport lands on.
-pub const LIFT: f32 = 0.25;
+pub use ::try_range::LIFT;
 
 /// Where a launched game puts the player.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]

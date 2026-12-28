@@ -7,6 +7,16 @@ import type { DiscReport } from "../report";
 import type { PlaySetup } from "../studioPlay";
 import type { PackageAsk } from "./packageLevels";
 
+/** What the grid room is made for (crates/apps/h2-web/src/map_exports.rs, `TryAsk`). */
+export interface RangeAsk {
+  group: string;
+  name: string;
+  /** Room is left for a vehicle between the targets. */
+  driven: boolean;
+  /** The theme's own, each colour 0 to 1. */
+  colours: { floor: number[]; wall: number[] };
+}
+
 /** Studio's Play (crates/apps/studio/src/play/browser_game.rs): how the open
  * level starts, whether it has changes no disc has, and the World view's size
  * in pixels. */
@@ -14,6 +24,8 @@ export interface PlayAsk {
   setup: PlaySetup;
   changed: boolean;
   size: [number, number];
+  /** The grid room is played in place of the level, for this tag to be tried in. */
+  range?: RangeAsk;
 }
 
 /** One event for Studio (crates/apps/studio/src/web/page.rs, `incoming`). */
