@@ -25,7 +25,7 @@ pub mod blend;
 mod host;
 pub mod picture;
 
-pub use host::{Block, GroundStage, HostGround, Sheet};
+pub use host::{Block, GroundStage, HostGround, ROCK_CORNER, Rock, Sheet};
 pub use sim_collision::patches::{CELLS, Grid};
 pub use surface_materials::ground::{PREFIX, TILE, draws_built};
 use surface_materials::lay::MARK;

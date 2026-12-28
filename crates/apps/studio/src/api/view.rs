@@ -404,6 +404,11 @@ pub fn snapshot(gpu: &Gpu, app: &mut App, p: &P) -> Reply {
             reply["scale_bar"] = json!({"length": len, "pixels": len / per_px});
         }
     }
+    // The World lays the ground being shaped over the map; this draws the
+    // map alone.
+    if app.terrain.sheet().is_some() && !app.terrain.as_built() {
+        reply["ground"] = json!("as the level was last built: shell.capture has the changes since");
+    }
     Ok(reply)
 }
 

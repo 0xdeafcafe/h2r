@@ -379,7 +379,9 @@ impl Pipes {
                 depth_stencil: Some(wgpu::DepthStencilState {
                     format: on.depth_format,
                     depth_write_enabled: Some(depth),
-                    depth_compare: Some(wgpu::CompareFunction::LessEqual),
+                    // The water's colour is held against the scene's depth in
+                    // its shader, which reads it.
+                    depth_compare: Some(if water && !depth { wgpu::CompareFunction::Always } else { wgpu::CompareFunction::LessEqual }),
                     stencil: wgpu::StencilState::default(),
                     bias: wgpu::DepthBiasState::default(),
                 }),

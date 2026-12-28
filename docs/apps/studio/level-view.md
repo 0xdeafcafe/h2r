@@ -285,6 +285,7 @@ and the pictures the game makes for its live patches
 | | How |
 |---|---|
 | What is sent | every block to a process that has none of the sheet, then those a stroke changed, 16 a call; `cells` names every block there is, so one that is gone goes |
+| Caves | the rock of each cave the map was not built with (`Ground::rock_beside`), in a file, beside blocks that are open at its mouths. A cave of the map is in its own parts |
 | What is made again | a block that changed, and a neighbour whose edge or paint it reaches |
 | Pictures | read once each, on a thread of its own; a material is white until its picture comes, and `level.status` is not settled before |
 | Light | the way to the sun, as the look has it |
@@ -662,7 +663,7 @@ level. The status can arrive before the picture it describes.
 | `level.dress` | what the map wears over it, for the open its `serial` names: `sky`, a file of RGBA pixels twice as wide as high, and `water`, a file with a JSON list of bodies. With none of them the level is drawn as the map has it |
 | `level.air` | the air and the mist drawn in place of the level's own fog, for the open its `serial` names: `air`, a `sky_edit::Veils`. Without it the level has its own, and with an empty one the air is clear. `mist`, a `level_mist::Shown`, is the level's mists and the hour they are drawn at, as volumes. Retail's lighting draws none of them |
 | `level.water` | the styles of the level's own water, for the open its `serial` names: `styles`, `original`, `halo1`, `halo2`, `halo3` or `freshwater` by the water's ID. A water with none is drawn as it was made |
-| `level.ground` | blocks of the height sheet under the level, for the open its `serial` names: at most 16 `blocks`, painted with `materials`, and `cells`, every block the sheet has. Answers how many `blocks` it holds |
+| `level.ground` | blocks of the height sheet under the level, for the open its `serial` names: at most 16 `blocks`, painted with `materials`, and `cells`, every block the sheet has. `rock` names a file of 32 bytes a corner (`wire::ROCK_BYTES`), three to a triangle, and its `material`: the caves the map was not built with. A call without it has none. Answers how many `blocks` it holds |
 | `level.plants` | plants laid on the level, for the open its `serial` names: `sets`, each a decorator set's `tag`, a `file` of 36 bytes a plant (`wire::PLANT_BYTES`), `held` for the stroke in hand and `built` for those the level may have been built with, which it does not draw of its own. A set not named stays as it was; one with no file has none. Answers how many `plants` are laid, without the `built` |
 | `level.place` | the placements to draw, all of them, for the open its `serial` names |
 | `level.spare` | lets go of the decoded levels it keeps for a quick open: nothing of the picture |

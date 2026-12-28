@@ -333,8 +333,12 @@ fn land_ways(ui: &Ui, w: &mut Ways, [kind, seeds, rise]: [&str; 3]) {
     if land::number(ui, seeds, tip, 1.0, &mut seed, |n| n.step(0.05, 0)) {
         w.seed = seed.round().clamp(0.0, 1_000_000.0) as u32;
     }
-    let tip = Tip::new("Height", "How high the land rises from its lowest place");
-    land::optional(ui, rise, tip, "As the style has it", 14.0, &mut w.rise, |n| n.ends([0.5, 64.0]).step(0.05, 1).unit("units"));
+    let tip = Tip::new("Height", "How high the land rises from its lowest place. The style has its own");
+    let own = w.style.size().0;
+    let mut high = w.rise.unwrap_or(own);
+    if land::number(ui, rise, tip, own, &mut high, |n| n.ends([0.5, 64.0]).step(0.05, 1).unit("units")) {
+        w.rise = (high != own).then_some(high);
+    }
 }
 
 /// Does the last step again from the next seed.
@@ -409,7 +413,15 @@ fn sheet_checks(tally: &Tally) -> Vec<(Level, String)> {
             None => rows.push((Level::Info, "Checking who gets where…".into())),
             Some(roam) => {
                 rows.extend(falls(roam, tally.holes));
-                rows.extend(roam.slopes.iter().map(|(name, places)| land::climbs(name, *places)));
+                // Who is held up is said one by one; the rest in one row.
+                let held = || roam.slopes.iter().filter(|(_, places)| *places != Some(0));
+                rows.extend(held().map(|(name, places)| land::climbs(name, *places)));
+                match held().count() {
+                    _ if roam.slopes.is_empty() => {}
+                    0 => rows.push((Level::Done, "Everyone gets everywhere".into())),
+                    n if n < roam.slopes.len() => rows.push((Level::Done, "The others get everywhere".into())),
+                    _ => {}
+                }
             }
         }
     } else {
@@ -755,11 +767,13 @@ mod tests {
         assert!(pending[1].1.starts_with("25 of "));
         tally.whole = true;
         assert_eq!(sheet_checks(&tally)[0].0, Level::Info, "where people get to is still worked out");
-        let slopes = vec![("warthog".into(), Some(2))];
+        let slopes = vec![("player".into(), Some(0)), ("warthog".into(), Some(2)), ("scorpion".into(), Some(0))];
         tally.roam = Some(Roam { starts: 1, off: Some(None), slopes });
         let complete = sheet_checks(&tally);
         assert_eq!(complete[0], (Level::Done, "Nobody can fall off the map".into()));
         assert_eq!(complete[1], (Level::Warning, "A Warthog can't climb 2 slopes".into()));
+        assert_eq!(complete[2], (Level::Done, "The others get everywhere".into()));
+        assert_eq!(complete.len(), 4, "with the blocks used");
         tally.holes = 12;
         assert_eq!(sheet_checks(&tally)[0], (Level::Warning, "12 ground cells have no floor".into()));
         assert!(!sheet_checks(&tally).iter().any(|(_, words)| words.contains("Nobody")), "a hole is a way to fall");

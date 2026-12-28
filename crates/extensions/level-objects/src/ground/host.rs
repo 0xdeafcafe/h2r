@@ -10,7 +10,7 @@ use frame_types::RenderCamera;
 use gfx::external::{ExternalAttachments, ExternalDraws};
 use native_render::bodies::{Body, BodyModel, InstanceGroup, SectionVisibility, Set};
 use native_render::gpu::Image;
-use native_render::model::Model;
+use native_render::model::{Model, ModelInput, ModelPartInput, ModelSectionInput, NodeMatrix};
 use native_render::model_gpu::Lighting;
 use native_render::program::ViewInputs;
 use native_render::stage::StageWork;
@@ -68,6 +68,59 @@ impl Entry {
     }
 }
 
+/// Rock beside the sheet: what a cave under it is lined with, which no height
+/// of the sheet can be.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Rock {
+    /// The one material it is all made of.
+    pub material: String,
+    /// Three to a triangle: where it is, its normal, and how far along and
+    /// across the rock it lies, in world units.
+    pub corners: Vec<[f32; ROCK_CORNER]>,
+}
+
+/// The numbers of one corner of a [`Rock`].
+pub const ROCK_CORNER: usize = 8;
+/// The corners one section can number.
+const ROCK_SECTION: usize = 65_535;
+
+/// One section of the rock.
+struct Lining {
+    model: Arc<BodyModel>,
+    bounds: Aabb,
+    visible: SectionVisibility,
+}
+
+impl Lining {
+    fn of(corners: &[[f32; ROCK_CORNER]], layer: u16, image: Option<Image>, repeat: f32) -> Self {
+        let mut bounds = Aabb::EMPTY;
+        let mut section = ModelSectionInput::default();
+        for &[x, y, z, i, j, k, u, v] in corners {
+            for (axis, at) in [x, y, z].into_iter().enumerate() {
+                bounds.min[axis] = bounds.min[axis].min(at);
+                bounds.max[axis] = bounds.max[axis].max(at);
+            }
+            section.positions.push([x, y, z]);
+            section.normals.push([i, j, k]);
+            section.uvs.push([u / repeat, -v / repeat]);
+        }
+        section.node_indices = vec![[0; 4]; corners.len()];
+        section.node_weights = vec![[1.0, 0.0, 0.0, 0.0]; corners.len()];
+        let triangles = (0..corners.len() as u32 / 3).map(|n| [0, 1, 2].map(|c| (n * 3 + c) as u16)).collect();
+        section.parts.push(ModelPartInput { material: layer, transparent: false, triangles });
+        let mut model = Model::build(&ModelInput { inverse_binds: vec![NodeMatrix::IDENTITY], sections: vec![section] });
+        model.bounds = Some(bounds);
+        let parts = instances::part_boxes(&model);
+        let bases = image.map(|image| (layer, image)).into_iter().collect();
+        let model = Arc::new(BodyModel { model, bases, parts, terrain_layers: vec![layer], details: Vec::new() });
+        let visible: SectionVisibility = Arc::new(move |frustum, offset| {
+            let moved = |at: [f32; 3]| std::array::from_fn(|k| at[k] + offset[k]);
+            frustum.may_see(&Aabb { min: moved(bounds.min), max: moved(bounds.max) })
+        });
+        Self { model, bounds, visible }
+    }
+}
+
 /// The change counts of every group made here: a device tells two groups
 /// apart by them alone.
 static CHANGES: AtomicU64 = AtomicU64::new(1);
@@ -76,6 +129,10 @@ static CHANGES: AtomicU64 = AtomicU64::new(1);
 #[derive(Default)]
 pub struct HostGround {
     entries: BTreeMap<[i32; 2], Entry>,
+    rock: Option<Arc<Rock>>,
+    linings: Vec<Lining>,
+    /// The rock, or what it is made of, is another than `linings` have.
+    rock_stale: bool,
     materials: Vec<String>,
     repeat: f32,
     rev: u64,
@@ -83,11 +140,19 @@ pub struct HostGround {
 }
 
 impl HostGround {
+    /// The rock beside the sheet from the next [`HostGround::refresh`] on.
+    pub fn line(&mut self, rock: Option<Arc<Rock>>) {
+        self.rock_stale |= self.rock != rock;
+        self.rock = rock;
+    }
+
     /// Makes the sections `sheet` needs again. `image_of` gives a material's
     /// picture at the set's repeat ([`super::picture::sized`]), or none yet;
     /// `to_light` is the way toward the sun. True when the picture changed.
     pub fn refresh(&mut self, sheet: &Sheet, image_of: &dyn Fn(&str) -> Option<Image>, to_light: [f32; 3]) -> bool {
-        let named: Vec<&[String]> = sheet.values().map(|b| b.materials.as_slice()).collect();
+        let rock = self.rock.clone().filter(|r| !sheet.is_empty() && !r.corners.is_empty());
+        let mut named: Vec<&[String]> = sheet.values().map(|b| b.materials.as_slice()).collect();
+        named.extend(rock.iter().map(|r| std::slice::from_ref(&r.material)));
         self.materials = palette(std::mem::take(&mut self.materials), &named);
         let repeat = units_per_repeat(sheet.values().flat_map(|b| &b.materials));
         let mut changed = false;
@@ -95,6 +160,7 @@ impl HostGround {
         if repeat != std::mem::replace(&mut self.repeat, repeat) {
             changed |= !self.entries.is_empty();
             self.entries.clear();
+            self.rock_stale = true;
         }
         let images: Vec<Option<Image>> =
             self.materials.iter().map(|m| if m.is_empty() { None } else { image_of(m) }).collect();
@@ -140,6 +206,7 @@ impl HostGround {
             self.entries.insert(at, Entry { block: Arc::clone(block), paint, border: edge, model, bounds, visible });
         }
         changed |= !old.is_empty();
+        changed |= self.line_again(rock.as_deref(), &images);
         if changed {
             self.rev = CHANGES.fetch_add(1, Ordering::Relaxed);
         }
@@ -147,6 +214,37 @@ impl HostGround {
             self.group = self.grouped(to_light);
         }
         self.light(to_light) || changed
+    }
+
+    /// Makes the rock's sections again when it, its slot or its picture is
+    /// another. True when it did.
+    fn line_again(&mut self, rock: Option<&Rock>, images: &[Option<Image>]) -> bool {
+        let slot = rock.and_then(|r| self.materials.iter().position(|m| *m == r.material));
+        let image = slot.and_then(|slot| images[slot].as_ref());
+        let is = self.linings.first().map(|l| (usize::from(l.model.terrain_layers[0]), l.model.bases.first().map(|(_, b)| b)));
+        let same = match (is, slot) {
+            (None, None) => true,
+            (Some((had, bound)), Some(slot)) => {
+                had == slot
+                    && match (bound, image) {
+                        (Some(a), Some(b)) => std::ptr::eq(&**a, &**b),
+                        (None, None) => true,
+                        _ => false,
+                    }
+            }
+            _ => false,
+        };
+        if same && !std::mem::take(&mut self.rock_stale) {
+            return false;
+        }
+        self.rock_stale = false;
+        self.linings = match (rock, slot) {
+            (Some(rock), Some(slot)) => {
+                rock.corners.chunks(ROCK_SECTION).map(|some| Lining::of(some, slot as u16, image.cloned(), self.repeat)).collect()
+            }
+            _ => Vec::new(),
+        };
+        true
     }
 
     /// Turns the light: `to_light` is the way toward the sun. True when it
@@ -170,22 +268,24 @@ impl HostGround {
             return None;
         }
         let mut set = Set::default();
-        for (model, entry) in self.entries.values().enumerate() {
-            set.models.push(Arc::clone(&entry.model));
+        let blocks = self.entries.values().map(|e| (&e.model, e.bounds, &e.visible));
+        let all: Vec<_> = blocks.chain(self.linings.iter().map(|l| (&l.model, l.bounds, &l.visible))).collect();
+        for (model, (made, bounds, _)) in all.iter().enumerate() {
+            set.models.push(Arc::clone(made));
             set.bodies.push(Body {
                 model,
                 position: [0.0; 3],
                 yaw: 0.0,
                 pitch: 0.0,
                 highlight: [0; 4],
-                sphere: sphere(entry.bounds),
+                sphere: sphere(*bounds),
             });
         }
         Some(Arc::new(InstanceGroup {
             rev: self.rev,
             materials: self.materials.clone(),
             glazing: None,
-            sections: self.entries.values().map(|e| Arc::clone(&e.visible)).collect(),
+            sections: all.iter().map(|(_, _, visible)| Arc::clone(visible)).collect(),
             set,
             lighting: Lighting { direction: to_light, ..Lighting::DEFAULT },
             terrain_frequency: Some(1.0 / self.repeat),
@@ -302,6 +402,31 @@ mod tests {
         ground.refresh(&sheet(&[block([0, 0], |_, _| 0, &["ground/coagulation_grass"])]), &|_| None, UP);
         assert_eq!(uv(&ground), CELL / TILE);
         assert_eq!(ground.stage_group().unwrap().terrain_frequency, Some(1.0 / TILE));
+    }
+
+    #[test]
+    fn a_caves_rock_is_drawn_beside_the_blocks_until_it_is_gone() {
+        let all = sheet(&[block([0, 0], |_, _| 0, &["ground/coagulation_grass", "rock"])]);
+        let mut ground = HostGround::default();
+        ground.refresh(&all, &|_| None, UP);
+        let bare = ground.stage_group().unwrap();
+        let corner = |x: f32, y: f32| [x, y, -2.0, 0.0, 0.0, 1.0, TILE * x, TILE * y];
+        let rock = Arc::new(Rock { material: "rock".into(), corners: vec![corner(0.0, 0.0), corner(1.0, 0.0), corner(0.0, 1.0)] });
+        ground.line(Some(Arc::clone(&rock)));
+        assert!(ground.refresh(&all, &|_| None, UP));
+        let lined = ground.stage_group().unwrap();
+        assert_eq!((lined.set.models.len(), lined.sections.len()), (2, 2));
+        assert!(Arc::ptr_eq(&bare.set.models[0], &lined.set.models[0]), "no block is made again for it");
+        assert_eq!(lined.set.models[1].terrain_layers, [1]);
+        assert_eq!(lined.set.models[1].model.vertices[2].uv[1], -1.0);
+        ground.line(Some(rock));
+        assert!(!ground.refresh(&all, &|_| None, UP), "the same rock");
+        let image = Image::solid([1, 2, 3, 255]);
+        assert!(ground.refresh(&all, &|m| (m == "rock").then(|| image.clone()), UP));
+        assert_eq!(ground.stage_group().unwrap().set.models[1].bases.len(), 1);
+        ground.line(None);
+        assert!(ground.refresh(&all, &|_| None, UP));
+        assert_eq!(ground.stage_group().unwrap().set.models.len(), 1);
     }
 
     impl HostGround {

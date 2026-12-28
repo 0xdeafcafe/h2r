@@ -419,7 +419,14 @@ fn serve(calls: &mut impl Calls, control: &Control, files: &Path, asks: bool) ->
         if let Some((world, laid)) = wanted.ground
             && let Some((_, serial)) = on.filter(|(w, _)| *w == world)
         {
-            for params in laid.calls(serial) {
+            // A cave whose rock cannot be written is an opening with nothing
+            // in it, and `level_view.refused` says why.
+            let rock = laid.rock(files).unwrap_or_else(|why| {
+                control.said().refused = Some(why);
+                None
+            });
+            for mut params in laid.calls(serial) {
+                params.rock.clone_from(&rock);
                 control.note(calls.ground(params)?);
             }
         }
