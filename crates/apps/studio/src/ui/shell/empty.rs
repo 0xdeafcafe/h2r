@@ -9,7 +9,7 @@ use crate::app::shell::LinkPage;
 #[cfg(feature = "native")]
 use crate::app::shortcuts::Command;
 #[cfg(feature = "native")]
-use crate::ui::kit::{feedback::badge, row::Row, tips::Bound};
+use crate::ui::kit::{keys::cap, row::Row, tips::Bound};
 use crate::app::{Action, App};
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::layout::{Area, Dock};
@@ -91,8 +91,8 @@ pub(super) fn draw(_: &mut Cx<'_, '_>) {}
 #[cfg(feature = "native")]
 fn key_cap(ui: &dear_imgui_rs::Ui, row: Area, chord: &str) {
     if !chord.is_empty() {
-        let width = badge::width(ui, chord);
-        row.stick(Stick::Right, [width, size::BADGE]).draw(ui, |_| badge::badge(ui, t::LABEL, chord));
+        let (a, b) = row.stick(Stick::Right, [cap::width(ui, chord), cap::HEIGHT]).corners();
+        cap::draw(ui, &crate::theme::paint(), [a, b], chord);
     }
 }
 

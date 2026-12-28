@@ -808,6 +808,35 @@ pub(crate) fn search(ui: &Ui, id: &str, tip: Tip<'_>, hint: &str, value: &mut St
     Search { id, tip, hint, width, count: "" }.show(ui, value, &mut false).0
 }
 
+/// Command search opens its editor in a pane. Use the same well and icon
+/// as inline search, with a shortcut in place of the result count.
+pub(super) fn search_button(ui: &Ui, id: &str, hint: &str, tip: &Tip<'_>, width: f32, open: bool) -> Touch {
+    use super::keys::cap;
+    const HEIGHT: f32 = 22.0;
+    let [x, y] = ui.cursor_screen_pos();
+    ui.set_cursor_screen_pos([x, mid(y, size::SEARCH, HEIGHT)]);
+    let on = touch(ui, &label(hint, id), [width, HEIGHT], tip);
+    let dl = theme::paint();
+    let well = Well::at(ui, on.min, on.max);
+    let focused = open || on.focused;
+    fill(&dl, on.min, on.max, well.face());
+    let glass = on.max[0] - VALUE_PAD - TRAIL_ICON;
+    icon::draw_on(ui, &dl, Icon::Search, [glass, mid(on.min[1], HEIGHT, TRAIL_ICON)], TRAIL_ICON, 1.0);
+    let chord = tip.key.chord();
+    let left = on.min[0] + search_pad();
+    let mut end = glass - space::icon();
+    let w = cap::width(ui, &chord);
+    if w > 0.0 && end - left >= w + space::icon() + 64.0 {
+        let top = mid(on.min[1], HEIGHT, cap::HEIGHT);
+        cap::draw(ui, &dl, [[end - w, top], [end, top + cap::HEIGHT]], &chord);
+        end -= w + space::icon();
+    }
+    let ink = if well.disabled { t::DISABLED } else if focused { t::TEXT } else { t::DIM };
+    text(ui, &dl, left, on.min[1], HEIGHT, end - left, ink, hint);
+    well.finish(ui, &dl, on.min, on.max, FieldBorder::Search, focused);
+    on
+}
+
 /// The same search well with room to show a match count.
 pub(crate) struct Search<'a> {
     pub id: &'a str,

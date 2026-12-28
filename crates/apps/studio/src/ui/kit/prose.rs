@@ -20,8 +20,7 @@ use crate::theme::{self, Paint};
 
 /// A line of a paragraph, and a key's cap in it.
 const LINE: f32 = 16.0;
-const CAP: f32 = 16.0;
-const CAP_PAD: f32 = 5.0;
+use super::keys::cap::HEIGHT as CAP;
 const HEADING_SIZE: f32 = 16.0;
 const HEADING_LINE: f32 = 20.0;
 
@@ -88,8 +87,7 @@ fn piece_width(ui: &Ui, piece: &Piece) -> f32 {
 }
 
 fn cap_width(ui: &Ui, chord: &str) -> f32 {
-    let _small = crate::ui::kit::words::push_caption(ui);
-    (ui.calc_text_size(chord)[0] + 2.0 * CAP_PAD).ceil().max(CAP + 2.0)
+    super::keys::cap::width(ui, chord)
 }
 
 /// Where each of `all` goes in lines `width` wide, `between` apart: how far
@@ -120,11 +118,7 @@ fn places(all: &[(f32, bool)], width: f32, between: f32) -> Vec<(f32, usize)> {
 fn cap(ui: &Ui, dl: &Paint, x: f32, y: f32, tall: f32, chord: &str) -> f32 {
     let w = cap_width(ui, chord);
     let top = mid(y, tall, CAP);
-    fill(dl, [x, top], [x + w, top + CAP], t::WELL);
-    line(dl, [x, top], [x + w, top + CAP], t::BUTTON_LINE);
-    let _small = crate::ui::kit::words::push_caption(ui);
-    let words_w = ui.calc_text_size(chord)[0];
-    text(ui, dl, x + ((w - words_w) * 0.5).floor(), top, CAP, words_w + 1.0, t::TEXT, chord);
+    super::keys::cap::draw(ui, dl, [[x, top], [x + w, top + CAP]], chord);
     w
 }
 

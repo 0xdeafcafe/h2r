@@ -12,7 +12,7 @@ pub(crate) const COMPACT_HEIGHT: f32 = 14.0;
 const BORDER: f32 = 1.0;
 const INSET: f32 = 4.0 + BORDER;
 const COMMAND: &str = "⌘";
-const COMMAND_K_WIDTH: f32 = 27.5;
+const COMMAND_MIN: f32 = 27.5;
 
 /// Width of an outlined cap in points, including its padding and border.
 pub(crate) fn width(ui: &Ui, chord: &str) -> f32 {
@@ -26,7 +26,7 @@ pub(crate) fn width(ui: &Ui, chord: &str) -> f32 {
 fn outlined_width(chord: &str, advance: impl FnOnce() -> f32) -> f32 {
     match chord {
         "" => 0.0,
-        "⌘K" => COMMAND_K_WIDTH,
+        _ if chord.contains(COMMAND) => (advance() + 2.0 * INSET).max(COMMAND_MIN),
         _ => advance() + 2.0 * INSET,
     }
 }
@@ -90,6 +90,8 @@ mod tests {
     #[test]
     fn caps_keep_the_fractional_command_width_and_measure_other_chords() {
         assert_eq!(outlined_width("⌘K", || 15.0), 27.5);
+        assert_eq!(outlined_width("⌘S", || 13.0), 27.5);
+        assert_eq!(outlined_width("⌘Space", || 36.0), 46.0);
         assert_eq!(outlined_width("Ctrl+K", || 29.0), 39.0);
         assert_eq!(outlined_width("⌥⌘K", || 21.0), 31.0);
         assert_eq!(outlined_width("", || 0.0), 0.0);
