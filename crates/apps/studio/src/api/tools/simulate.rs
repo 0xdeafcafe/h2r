@@ -62,10 +62,14 @@ fn not_here(what: &str) -> RpcError {
 fn played(desk: &mut Desk, run: &str, options: &Value) -> Result<Answer, RpcError> {
     let at = desk.ask(m::PLAYTEST_STATUS, json!({"run": run}))?;
     if at["state"] == "running" {
+        if let Some(step) = at["preparing"].as_str() {
+            let answer = Answer::new("The matches have not begun yet.", json!({"what": "bots", "run": run, "preparing": step}));
+            return Ok(answer.next("Ask again in a while."));
+        }
         let answer = Answer::new("Still playing.", json!({"what": "bots", "run": run, "done": at["done"], "of": at["total"]}));
         return Ok(answer.next("Ask again in a while."));
     }
-    let mut data = json!({"what": "bots", "run": run, "state": at["state"], "failed": at["failed"]});
+    let mut data = json!({"what": "bots", "run": run, "state": at["state"], "why": at["why"], "failed": at["failed"]});
     let matches = has(desk, MATCHES);
     if let Some(one) = options.get("match") {
         if !matches {

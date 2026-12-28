@@ -6,6 +6,7 @@ use crate::error::MeshError;
 use crate::ids::{EdgeId, FaceId, VertId};
 use crate::math;
 use crate::mesh::{Mesh, Poly, face_flags};
+use crate::ops::across::cut_shares;
 
 impl Mesh {
     /// Splits `e` at the factors `ts` (ascending, 0 at `from`, 1 at the
@@ -133,17 +134,16 @@ impl Mesh {
     /// ends that are not quads gain the new verts in their side. Selects
     /// the new loops. Counts, for k ring edges and m quads: V +cuts·k,
     /// E +cuts·(k+m), F +cuts·m.
+    ///
+    /// With no four-sided face beside the edge there is no ring, and the cut
+    /// is a plane across the edge (`ops/across.rs`).
     pub(crate) fn loop_cut(&mut self, edge: EdgeId, cuts: u32, factor: f32) -> Result<(), MeshError> {
         let ring = self.ring(edge).ok_or(MeshError::Dead)?;
-        if ring.quads.is_empty() {
-            return Err(MeshError::NotQuadRing);
+        if !self.has_cut_ring(edge) {
+            return self.plane_loop_cut(edge, cuts, factor);
         }
-        let cuts = cuts.max(1) as usize;
-        let ts: Vec<f32> = if cuts == 1 {
-            vec![factor.clamp(0.0, 1.0)]
-        } else {
-            (1..=cuts).map(|k| k as f32 / (cuts + 1) as f32).collect()
-        };
+        let ts = cut_shares(cuts, factor);
+        let cuts = ts.len();
         let mut mids = Vec::with_capacity(ring.edges.len());
         for &(e, from) in &ring.edges {
             mids.push(self.split_edge(e, from, &ts)?);

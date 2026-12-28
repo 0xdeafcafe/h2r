@@ -154,6 +154,10 @@ carries (`HudState::warns`). "No ammo", "No grenades" and "Battery
 depleted" wait for the trigger or a throw in the game. A still has neither,
 so they show while there is nothing left. A readout without a target is
 hidden.
+In the State pane **Says** sets the counts so that one of Reload, Low ammo,
+No ammo and No grenades is said, and the others are not
+(`HudState::set_said`). A widget the state hides is Hidden in the list and
+in Compare (`HudSession::shows`).
 
 The scoreboard uses input 66 to move the two score rows in opposite
 directions. Set it to 0 or 1 to check each order. The preview uses the

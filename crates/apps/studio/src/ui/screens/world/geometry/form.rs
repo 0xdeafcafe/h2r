@@ -1195,6 +1195,7 @@ fn piece(cx: &mut Cx<'_, '_>, now: &Now, some: bool, join: &mut Caps) {
     let tip = Tip::new("Turned by", "How far the piece turns about the pivot").key(Bound::Focused("Return"));
     land::number(ui, "geometry-piece-turn", tip, 0.0, &mut cx.app.surgery.rotate, |n| n.ends([-180.0, 180.0]).step(0.5, 0).unit("\u{b0}"));
     let has_foot = picked.and_then(|(d, _)| cx.app.modeling.session.snipped().get(d)).map_or(now.has_foot, |piece| !piece.caps.is_empty());
+    let off = off.filter(|_| picked.is_none());
     let id = "geometry-pivot";
     let tip = Tip::new("Pivot", "The point the piece turns around").key(Bound::Focused("Return"));
     let names = CutPivot::ALL.map(CutPivot::name);
@@ -1202,13 +1203,12 @@ fn piece(cx: &mut Cx<'_, '_>, now: &Now, some: bool, join: &mut Caps) {
     let on = usize::from(*pivot == CutPivot::Piece || !has_foot);
     land::property(ui, id, tip, None, |width| {
         if let Some(n) = Combo::new(id, tip, names[on], width)
-            .off((!has_foot).then_some("This piece has no foot")).choose(ui, &names, on)
+            .off((!has_foot).then(|| off.unwrap_or("This piece was joined to nothing, so it has no foot and turns around its middle"))).choose(ui, &names, on)
         {
             *pivot = CutPivot::ALL[n];
         }
     });
     let matrix = move_matrix(cx.app.surgery.translate, cx.app.surgery.rotate);
-    let off = off.filter(|_| picked.is_none());
     let copy_does = if picked.is_some() {
         "Puts a linked copy there. It shares the picked piece until saved"
     } else {

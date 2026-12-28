@@ -279,7 +279,7 @@ fn playtest_run_is_refused_with_nothing_ready_to_play() {
     let mut app = app(&t);
     let mut api = Api::new();
     assert_eq!(
-        code_of(api.call(&mut app, m::PLAYTEST_RUN, json!({"preset": "probe"}))),
+        code_of(api.call(&mut app, m::PLAYTEST_RUN, json!({"wait": true, "preset": "probe"}))),
         code::REFUSED
     );
     let s = call(&mut api, &mut app, m::PLAYTEST_STATUS, json!({}));
@@ -322,7 +322,7 @@ fn playtest_run_status_result_and_cancel_over_a_fake_sim() {
         &mut p,
         &mut app,
         m::PLAYTEST_RUN,
-        json!({"game_types": ["ctf"]}),
+        json!({"wait": true, "game_types": ["ctf"]}),
     )
     .unwrap_err();
     assert_eq!(e.code, code::FAILED, "Capture the Flag is not ready: {e}");
@@ -332,11 +332,11 @@ fn playtest_run_status_result_and_cancel_over_a_fake_sim() {
         &mut p,
         &mut app,
         m::PLAYTEST_RUN,
-        json!({"preset": "probe", "seeds": 2}),
+        json!({"wait": true, "preset": "probe", "seeds": 2}),
     );
     assert_eq!(
         r,
-        json!({"run": "r1", "build": "b1", "matches": 2, "parallel": 2, "cached": false})
+        json!({"run": "r1", "build": "b1", "state": "running", "preparing": null, "why": null, "matches": 2, "parallel": 2, "cached": false})
     );
     let s = ok(&mut p, &mut app, m::PLAYTEST_STATUS, json!({}));
     assert_eq!(
@@ -410,18 +410,18 @@ fn playtest_run_status_result_and_cancel_over_a_fake_sim() {
 
     // A run that had a failure plays again; one that did not reads the
     // cache.
-    let again = ok(&mut p, &mut app, m::PLAYTEST_RUN, json!({"seeds": 1}));
+    let again = ok(&mut p, &mut app, m::PLAYTEST_RUN, json!({"wait": true, "seeds": 1}));
     assert_eq!(again["cached"], false);
     fake.end_all();
     ok(&mut p, &mut app, m::PLAYTEST_STATUS, json!({}));
-    let hit = ok(&mut p, &mut app, m::PLAYTEST_RUN, json!({"seeds": 1}));
+    let hit = ok(&mut p, &mut app, m::PLAYTEST_RUN, json!({"wait": true, "seeds": 1}));
     assert_eq!(
         (hit["run"].clone(), hit["cached"].clone()),
         (again["run"].clone(), json!(true))
     );
 
     // A cancel stops a running one.
-    let third = ok(&mut p, &mut app, m::PLAYTEST_RUN, json!({"seeds": 3}));
+    let third = ok(&mut p, &mut app, m::PLAYTEST_RUN, json!({"wait": true, "seeds": 3}));
     assert_eq!(
         ok(&mut p, &mut app, m::PLAYTEST_CANCEL, json!({})),
         json!({"cancelled": true})
@@ -439,6 +439,73 @@ fn playtest_run_status_result_and_cancel_over_a_fake_sim() {
     );
 }
 
+/// Asks how the newest run is until `done` says so, as the page does each
+/// frame. The checks are on a thread of their own.
+fn look_until(p: &mut crate::api::playtest::Playtest, app: &mut App, done: impl Fn(&Value) -> bool) -> Value {
+    let end = std::time::Instant::now() + std::time::Duration::from_secs(20);
+    loop {
+        let s = ok(p, app, m::PLAYTEST_STATUS, json!({}));
+        if done(&s) {
+            return s;
+        }
+        assert!(std::time::Instant::now() < end, "{s}");
+        std::thread::yield_now();
+    }
+}
+
+/// `playtest.run` answers before the level is checked, and the matches
+/// begin behind it. The same run again has the first one's result, and one
+/// stopped before its matches begin never plays.
+#[test]
+fn playtest_run_answers_at_once_and_its_matches_begin_behind_it() {
+    let t = Temp::new("playtest-at-once");
+    let mut app = app(&t);
+    let mut api = Api::new();
+    ready_map(&t, &mut api, &mut app);
+    let (mut p, fake) = provider(&t);
+
+    let r = ok(&mut p, &mut app, m::PLAYTEST_RUN, json!({"seeds": 2}));
+    assert_eq!((r["run"].clone(), r["state"].clone()), (json!("r1"), json!("running")), "{r}");
+    assert!(r["preparing"].is_string(), "{r}");
+    assert!(fake.w().batches.is_empty(), "nothing is played before the level is checked");
+    let s = look_until(&mut p, &mut app, |s| s["preparing"].is_null());
+    assert_eq!((s["state"].clone(), s["total"].clone()), (json!("running"), json!(2)), "{s}");
+    fake.end_all();
+    assert_eq!(ok(&mut p, &mut app, m::PLAYTEST_STATUS, json!({}))["state"], "done");
+
+    ok(&mut p, &mut app, m::PLAYTEST_RUN, json!({"seeds": 2}));
+    let s = look_until(&mut p, &mut app, |s| s["preparing"].is_null());
+    assert_eq!(
+        (s["run"].clone(), s["answered_by"].clone(), s["state"].clone(), s["done"].clone()),
+        (json!("r2"), json!("r1"), json!("done"), json!(2)),
+        "{s}"
+    );
+    assert_eq!(fake.w().batches.len(), 1, "the same matches are not played twice");
+
+    ok(&mut p, &mut app, m::PLAYTEST_RUN, json!({"seeds": 3}));
+    assert_eq!(ok(&mut p, &mut app, m::PLAYTEST_CANCEL, json!({})), json!({"cancelled": true}));
+    let s = ok(&mut p, &mut app, m::PLAYTEST_STATUS, json!({}));
+    assert_eq!((s["state"].clone(), s["preparing"].clone()), (json!("cancelled"), Value::Null), "{s}");
+    assert_eq!(fake.w().batches.len(), 1);
+}
+
+/// A run whose matches cannot begin fails and says why.
+#[test]
+fn a_run_with_nothing_ready_fails_with_what_is_lacking() {
+    let t = Temp::new("playtest-at-once-lacks");
+    let mut app = app(&t);
+    let mut api = Api::new();
+    let bytes = fixture::fixture_with_pathfinding();
+    invented_mesh(&t.path("data"), &bytes);
+    open_map(&mut api, &mut app, &t, "playtest.map", bytes);
+    let (mut p, fake) = provider(&t);
+    ok(&mut p, &mut app, m::PLAYTEST_RUN, json!({}));
+    let s = look_until(&mut p, &mut app, |s| s["state"] != "running");
+    assert_eq!(s["state"], "failed");
+    assert!(s["why"].as_str().is_some_and(|w| w.contains("Slayer lacks")), "{s}");
+    assert!(fake.w().batches.is_empty());
+}
+
 /// With no game type ready the call says what each lacks.
 #[test]
 fn playtest_run_names_what_a_map_lacks() {
@@ -449,7 +516,7 @@ fn playtest_run_names_what_a_map_lacks() {
     invented_mesh(&t.path("data"), &bytes);
     open_map(&mut api, &mut app, &t, "playtest.map", bytes);
     let (mut p, fake) = provider(&t);
-    let e = ask(&mut p, &mut app, m::PLAYTEST_RUN, json!({})).unwrap_err();
+    let e = ask(&mut p, &mut app, m::PLAYTEST_RUN, json!({"wait": true})).unwrap_err();
     assert_eq!(e.code, code::REFUSED);
     assert!(
         e.message.contains("no game type is ready") && e.message.contains("Slayer lacks"),
@@ -493,7 +560,7 @@ fn playtest_layers_count_the_result_and_draw_in_the_snapshot() {
         assert_eq!(row["refused"], Value::Null);
     }
 
-    ok(&mut p, &mut app, m::PLAYTEST_RUN, json!({"preset": "probe", "seeds": 2}));
+    ok(&mut p, &mut app, m::PLAYTEST_RUN, json!({"wait": true, "preset": "probe", "seeds": 2}));
     fake.end_all();
     ok(&mut p, &mut app, m::PLAYTEST_STATUS, json!({}));
     let r = rows(&mut api, &mut app);
@@ -532,7 +599,7 @@ fn playtest_layers_count_the_result_and_draw_in_the_snapshot() {
     let marks = shown.chunks_exact(4).zip(hidden.chunks_exact(4)).filter(|(a, b)| a.iter().zip(*b).any(|(x, y)| x.abs_diff(*y) > 6)).count();
     assert!(marks > 0, "the kill and death layers must draw marks");
     // A new result with nothing in it clears them.
-    ok(&mut p, &mut app, m::PLAYTEST_RUN, json!({"preset": "probe", "seeds": 3}));
+    ok(&mut p, &mut app, m::PLAYTEST_RUN, json!({"wait": true, "preset": "probe", "seeds": 3}));
     call(&mut api, &mut app, m::VIEW_SNAPSHOT, params);
     // The renderer's dither moves a texel by a level or two between frames;
     // a mark moves it by far more.
@@ -567,7 +634,7 @@ fn playtest_compare_and_difference_layers_over_a_fake_sim() {
     assert_eq!(c["compared"], false);
 
     fake.w().jitter = true;
-    ok(&mut p, &mut app, m::PLAYTEST_RUN, json!({"seeds": 8}));
+    ok(&mut p, &mut app, m::PLAYTEST_RUN, json!({"wait": true, "seeds": 8}));
     let first = ok(&mut p, &mut app, m::PLAYTEST_STATUS, json!({}));
     assert_eq!(first["compare_to"], Value::Null);
     fake.end_all();
@@ -597,7 +664,7 @@ fn playtest_compare_and_difference_layers_over_a_fake_sim() {
         &mut p,
         &mut app,
         m::PLAYTEST_RUN,
-        json!({"seeds": 8, "compare_to": "baseline"}),
+        json!({"wait": true, "seeds": 8, "compare_to": "baseline"}),
     );
     assert_eq!(r["run"], "r2");
     fake.end_all();
@@ -712,7 +779,7 @@ fn a_match_that_ended_is_read_and_watched_with_no_game() {
     assert_eq!(ok(&mut p, &mut app, m::PLAYTEST_MATCHES, json!({}))["state"], "none");
     assert_eq!(ask(&mut p, &mut app, m::PLAYTEST_WATCH, json!({"match": "slayer-s1"})).unwrap_err().code, code::REFUSED);
 
-    ok(&mut p, &mut app, m::PLAYTEST_RUN, json!({"seeds": 2}));
+    ok(&mut p, &mut app, m::PLAYTEST_RUN, json!({"wait": true, "seeds": 2}));
     let jobs = fake.jobs();
     fake.end(&jobs[0]);
     fake.w().ended.last_mut().unwrap().trace = Ok(crate::app::training::watch::tests::trace(&map));
@@ -741,7 +808,7 @@ fn a_rules_script_is_played_in_place_of_a_game_type() {
     let mut api = Api::new();
     ready_map(&t, &mut api, &mut app);
     let (mut p, fake) = provider(&t);
-    let play = |app: &mut App, p: &mut crate::api::playtest::Playtest, script: &str| ask(p, app, m::PLAYTEST_RUN, json!({"script": script, "seeds": 1}));
+    let play = |app: &mut App, p: &mut crate::api::playtest::Playtest, script: &str| ask(p, app, m::PLAYTEST_RUN, json!({"wait": true, "script": script, "seeds": 1}));
     for bad in ["no such script", "/no/such/file.rules"] {
         assert_eq!(play(&mut app, &mut p, bad).unwrap_err().code, code::INVALID_PARAMS, "{bad}");
     }
@@ -789,7 +856,7 @@ fn a_match_that_is_played_is_named_and_watched() {
     fake.w().map = map.clone();
     let bad = json!({"seeds": 2, "films": "some"});
     assert_eq!(ask(&mut p, &mut app, m::PLAYTEST_RUN, bad).unwrap_err().code, code::INVALID_PARAMS);
-    ok(&mut p, &mut app, m::PLAYTEST_RUN, json!({"seeds": 2, "films": "all"}));
+    ok(&mut p, &mut app, m::PLAYTEST_RUN, json!({"wait": true, "seeds": 2, "films": "all"}));
     assert_eq!(ok(&mut p, &mut app, m::PLAYTEST_MATCHES, json!({}))["now"], json!([]), "none has begun its film");
 
     let job = fake.jobs()[1].clone();

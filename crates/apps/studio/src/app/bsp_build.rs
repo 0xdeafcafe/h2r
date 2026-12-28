@@ -33,7 +33,9 @@ pub enum BuildOp {
     Pull,
     Inset,
     Bevel,
-    /// A loop of new edges round the ring through one edge.
+    /// New edges from one edge on through each face it comes to: round the
+    /// ring where the faces are four-sided, a plane across the edge where
+    /// they are triangles.
     Cut,
     /// Every selected edge cut into equal parts.
     Divide,
@@ -421,7 +423,7 @@ impl Desk<'_> {
             BuildOp::Bevel => Ok(every(MeshOp::Bevel { width: tools.bevel })),
             BuildOp::Cut => {
                 let (t, edge) = through.ok_or("Cut: no edge")?;
-                Ok(vec![(t, vec![MeshOp::LoopCut { edge, cuts: tools.cuts.max(1), factor: tools.cut_at }])])
+                whole.cut(t, edge, tools.cuts.max(1), tools.cut_at)
             }
             BuildOp::Divide => Ok(every(MeshOp::Subdivide { cuts: tools.divide.max(1) })),
             BuildOp::Slice => whole.slice(Cut { point, normal, keep: tools.keep, fill: tools.fill }),

@@ -18,7 +18,7 @@ use crate::mesh::{Mesh, Poly, face_flags};
 use crate::triangulate::triangulate;
 
 /// How near the plane a corner is on it, world units.
-const ON: f32 = 1e-4;
+pub(crate) const ON: f32 = 1e-4;
 
 /// What `MeshOp::Slice` leaves.
 #[derive(Copy, Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -54,7 +54,7 @@ impl Plane {
     }
 
     /// 1 in front, -1 behind, 0 on it.
-    fn side(&self, p: Vec3) -> i8 {
+    pub(crate) fn side(&self, p: Vec3) -> i8 {
         let h = self.height(p);
         if h > ON {
             1
@@ -83,6 +83,14 @@ impl Plane {
             ..*c
         }
     }
+}
+
+/// What [`Mesh::cut_faces`] did.
+pub(crate) struct PlaneCut {
+    /// The corners it put on the plane.
+    pub(crate) on: BTreeSet<VertId>,
+    /// Each face cut, with the part of it that is a new face.
+    pub(crate) splits: Vec<(FaceId, FaceId)>,
 }
 
 impl Mesh {
@@ -130,41 +138,43 @@ impl Mesh {
 
     /// The times a face's outline goes from one side of the plane to the
     /// other: two for one clean cut, more for a face that turns back.
-    fn crossings(&self, f: FaceId, plane: Plane) -> usize {
+    pub(crate) fn crossings(&self, f: FaceId, plane: Plane) -> usize {
         let sides: Vec<i8> =
             self.face_positions(f).into_iter().map(|p| plane.side(p)).filter(|&s| s != 0).collect();
         (0..sides.len()).filter(|&i| sides[i] != sides[(i + 1) % sides.len()]).count()
     }
 
-    /// `Slice`: see [`SliceKeep`]. A half that goes takes the edges and
-    /// corners no other face uses; with `fill` the cut it leaves is capped,
-    /// one face a closed loop. A face flat in the plane goes with the half
-    /// it is the skin of (the one behind the way it faces).
-    pub(crate) fn slice(&mut self, point: Vec3, normal: Vec3, keep: SliceKeep, fill: bool) -> Result<(), MeshError> {
-        let plane = Plane::new(point, normal)?;
-        let mut faces: BTreeSet<FaceId> = self.selected_faces().into_iter().collect();
-        if faces.is_empty() {
-            return Err(MeshError::NothingSelected);
+    /// `f` as triangles: it is the first of them, and the rest are returned.
+    pub(crate) fn as_triangles(&mut self, f: FaceId) -> Result<Vec<FaceId>, MeshError> {
+        let poly = self.face_poly(f);
+        let mut more = Vec::new();
+        for (k, tri) in triangulate(&self.face_positions(f)).into_iter().enumerate() {
+            let part = Poly {
+                verts: tri.map(|i| poly.verts[i]).to_vec(),
+                corners: tri.map(|i| poly.corners[i]).to_vec(),
+                src: None,
+                ..poly.clone()
+            };
+            if k == 0 {
+                self.rebuild_face(f, &part)?;
+            } else {
+                more.push(self.add_face(&part)?);
+            }
         }
+        Ok(more)
+    }
+
+    /// Splits every one of `faces` that `plane` crosses, in two, and adds
+    /// the parts to them. Faces beside them that are not in `faces` gain
+    /// the corners put on the edges they share.
+    pub(crate) fn cut_faces(&mut self, faces: &mut BTreeSet<FaceId>, plane: Plane) -> Result<PlaneCut, MeshError> {
+        let mut splits = Vec::new();
         // A face the plane crosses more than twice is cut as triangles.
         for f in faces.clone() {
             if self.crossings(f, plane) <= 2 {
                 continue;
             }
-            let poly = self.face_poly(f);
-            for (k, tri) in triangulate(&self.face_positions(f)).into_iter().enumerate() {
-                let part = Poly {
-                    verts: tri.map(|i| poly.verts[i]).to_vec(),
-                    corners: tri.map(|i| poly.corners[i]).to_vec(),
-                    src: None,
-                    ..poly.clone()
-                };
-                if k == 0 {
-                    self.rebuild_face(f, &part)?;
-                } else {
-                    faces.insert(self.add_face(&part)?);
-                }
-            }
+            faces.extend(self.as_triangles(f)?);
         }
         let crossed: Vec<FaceId> = faces.iter().copied().filter(|&f| self.crossings(f, plane) == 2).collect();
         let edges: BTreeSet<EdgeId> = crossed.iter().flat_map(|&f| self.face_edges(f)).collect();
@@ -194,8 +204,24 @@ impl Mesh {
             let [a, b] = ends[..] else {
                 return Err(MeshError::BadInput("the plane does not cut a face cleanly in two".into()));
             };
-            faces.insert(self.split_face(f, a, b)?);
+            let far = self.split_face(f, a, b)?;
+            splits.push((f, far));
+            faces.insert(far);
         }
+        Ok(PlaneCut { on, splits })
+    }
+
+    /// `Slice`: see [`SliceKeep`]. A half that goes takes the edges and
+    /// corners no other face uses; with `fill` the cut it leaves is capped,
+    /// one face a closed loop. A face flat in the plane goes with the half
+    /// it is the skin of (the one behind the way it faces).
+    pub(crate) fn slice(&mut self, point: Vec3, normal: Vec3, keep: SliceKeep, fill: bool) -> Result<(), MeshError> {
+        let plane = Plane::new(point, normal)?;
+        let mut faces: BTreeSet<FaceId> = self.selected_faces().into_iter().collect();
+        if faces.is_empty() {
+            return Err(MeshError::NothingSelected);
+        }
+        let on = self.cut_faces(&mut faces, plane)?.on;
         let front: BTreeSet<FaceId> = faces
             .iter()
             .copied()

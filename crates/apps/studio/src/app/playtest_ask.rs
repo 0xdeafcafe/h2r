@@ -13,6 +13,8 @@ use super::playtest::{DEFAULT_BOTS, Films, SCRIPT, SUPERBOUNCE};
 
 /// How often a run in hand is asked how it stands.
 const LOOK: Duration = Duration::from_millis(600);
+/// And while its matches have not begun: each look takes it a step on.
+const STEP: Duration = Duration::from_millis(100);
 
 pub struct Ask {
     /// What is played; none is every game type the level is ready for, and
@@ -25,12 +27,14 @@ pub struct Ask {
     pub films: Films,
     request: Option<(&'static str, Value)>,
     watching: Option<String>,
+    /// The matches of the watched run have not begun.
+    preparing: bool,
     looked: Option<Instant>,
 }
 
 impl Default for Ask {
     fn default() -> Self {
-        Self { game_type: None, seeds: 8, minutes: 2, bots: DEFAULT_BOTS, films: Films::default(), request: None, watching: None, looked: None }
+        Self { game_type: None, seeds: 8, minutes: 2, bots: DEFAULT_BOTS, films: Films::default(), request: None, watching: None, preparing: false, looked: None }
     }
 }
 
@@ -79,10 +83,11 @@ impl Ask {
     fn next(&mut self, on_show: &str, now: Instant) -> Option<(&'static str, Value)> {
         let request = self.request.take().or_else(|| {
             let id = self.watching.as_ref()?;
-            if self.looked.is_some_and(|at| now.duration_since(at) < LOOK) {
+            let gap = if self.preparing { STEP } else { LOOK };
+            if self.looked.is_some_and(|at| now.duration_since(at) < gap) {
                 return None;
             }
-            if on_show != id {
+            if on_show != id && !self.preparing {
                 self.watching = None;
                 return None;
             }
@@ -92,7 +97,17 @@ impl Ask {
         Some(request)
     }
 
+    /// Looks at `run` until it ends, whoever asked for it: its matches begin
+    /// only as it is looked at.
+    pub fn follow(&mut self, run: &str) {
+        self.watching = Some(run.to_owned());
+        self.preparing = true;
+    }
+
     fn answered(&mut self, method: &str, answer: &Value) {
+        if matches!(method, m::PLAYTEST_RUN | m::PLAYTEST_STATUS) {
+            self.preparing = answer["preparing"].is_string();
+        }
         if method == m::PLAYTEST_RUN {
             self.watching = answer["run"].as_str().map(str::to_owned);
         } else if !matches!(method, m::PLAYTEST_RESULT | m::PLAYTEST_WATCH) && answer["state"] != "running" {

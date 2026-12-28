@@ -21,7 +21,7 @@ fn corners(app: &App, wall: Wall) -> Result<Vec<[i64; 3]>> {
     Ok(all)
 }
 
-fn number(w: &mut Walk<'_>, id: &str, words: &str) -> Result<()> {
+pub(super) fn number(w: &mut Walk<'_>, id: &str, words: &str) -> Result<()> {
     let field = format!("##{id}-press");
     w.reveal(PANE, &field)?;
     w.click(&format!("{PANE}>{field}"))?;
@@ -54,7 +54,7 @@ fn pick_edge(w: &mut Walk<'_>, wall: Wall) -> Result<()> {
 }
 
 /// Starts one that is tried in the World, sets its numbers and keeps it.
-fn kept(w: &mut Walk<'_>, op: BuildOp, set: impl FnOnce(&mut Walk<'_>) -> Result<()>) -> Result<()> {
+pub(super) fn kept(w: &mut Walk<'_>, op: BuildOp, set: impl FnOnce(&mut Walk<'_>) -> Result<()>) -> Result<()> {
     bar_tool(w, &format!("###{}", op.id()))?;
     ensure!(w.app.desk().whole_trying().is_some_and(|t| t.op == op), "the bar did not start {}: {:?}", op.name(), w.app.unseen_error());
     set(w)?;

@@ -4,6 +4,7 @@
 //! no game; the strip's speed and step size are the game's `game_speed` and
 //! the global bar's Step. Every control is provided by `ui::kit`.
 use dear_imgui_rs::Ui;
+use geometry_edit::mesh_edit::seams::Finding;
 
 use super::frame;
 use crate::app::App;
@@ -480,6 +481,19 @@ fn face_properties(
     }
 }
 
+/// The findings of one kind together, in the order of the first of each: a
+/// face with nineteen of one kind has one row for them, opened by a click.
+fn alike(findings: &[Finding]) -> Vec<Vec<usize>> {
+    let mut groups: Vec<Vec<usize>> = Vec::new();
+    for (i, finding) in findings.iter().enumerate() {
+        match groups.iter_mut().find(|g| findings[g[0]].kind == finding.kind) {
+            Some(group) => group.push(i),
+            None => groups.push(vec![i]),
+        }
+    }
+    groups
+}
+
 fn face_findings(ui: &Ui, e: &Explained, edge: &mut usize) {
     if !band(ui, "inspect-findings", "Finding", &e.findings.len().to_string(), true) {
         return;
@@ -498,23 +512,48 @@ fn face_findings(ui: &Ui, e: &Explained, edge: &mut usize) {
         (s.get_int(owner, -1) == active && last < edges.len()).then_some(last)
     }).or_else(|| edges.iter().position(|&n| n == Some(*edge)))
         .or_else(|| edges.iter().position(Option::is_none));
-    for (i, (finding, &side)) in e.findings.iter().zip(&edges).enumerate() {
-        let detail = crate::plain::told(&finding.why);
-        let note = side.map(|n| format!("Edge {}", table::edge_ends(e, n))).unwrap_or_default();
-        if Row::new(&format!("inspect-finding-{i}"), table::finding_name(finding.kind))
-            .icon(table::finding_icon(finding.kind)).note(&note).does(&detail)
-            .selected(selected == Some(i), false).list().show(ui).clicked
-        {
-            if let Some(side) = side {
-                *edge = side;
+    let mut picked = None;
+    for group in alike(&e.findings) {
+        let (finding, several) = (&e.findings[group[0]], group.len() > 1);
+        let name = table::finding_name(finding.kind);
+        if several {
+            let fold = ui.get_id(&format!("inspect-findings-{name}"));
+            let open = ui.with_current_state_storage(|s| s.get_bool(fold, false));
+            let hit = Row::new(&format!("inspect-findings-{name}"), name)
+                .icon(table::finding_icon(finding.kind)).tree(0, Some(open)).note(&group.len().to_string())
+                .does("Several that say the same. Opens the list of them")
+                .selected(!open && selected.is_some_and(|i| group.contains(&i)), false).show(ui);
+            if let Some(to) = hit.fold.or_else(|| hit.clicked.then_some(!open)) {
+                ui.with_current_state_storage(|mut s| s.set_bool(fold, to));
             }
-            selected = Some(i);
-            let active = face_edge(*edge);
-            ui.with_current_state_storage(|mut s| {
-                s.set_int(key, i as i32);
-                s.set_int(owner, active);
-            });
+            if !open {
+                continue;
+            }
         }
+        for i in group {
+            let finding = &e.findings[i];
+            let detail = crate::plain::told(&finding.why);
+            let edge_note = edges[i].map(|n| format!("Edge {}", table::edge_ends(e, n)));
+            // Inside a fold the name is said already: the rows say how they differ.
+            let note = edge_note.unwrap_or_else(|| if several { format!("{:.4}", finding.size) } else { String::new() });
+            let id = format!("inspect-finding-{i}");
+            let row = Row::new(&id, name).icon(table::finding_icon(finding.kind)).note(&note).does(&detail).selected(selected == Some(i), false);
+            let row = if several { row.tree(1, None) } else { row.list() };
+            if row.show(ui).clicked {
+                picked = Some(i);
+            }
+        }
+    }
+    if let Some(i) = picked {
+        if let Some(side) = edges[i] {
+            *edge = side;
+        }
+        selected = Some(i);
+        let active = face_edge(*edge);
+        ui.with_current_state_storage(|mut s| {
+            s.set_int(key, i as i32);
+            s.set_int(owner, active);
+        });
     }
     if let Some(i) = selected {
         let finding = &e.findings[i];
@@ -778,4 +817,25 @@ pub(super) fn keys(ui: &Ui, app: &mut App) {
 /// to the game once a frame. Shift hops to the pixel.
 pub(super) fn click(app: &mut App, uv: [f32; 2], shift: bool) {
     app.pairing.inspect.asks.push(Ask::Pick { at: [uv[0].clamp(0.0, 1.0), uv[1].clamp(0.0, 1.0)], shift });
+}
+
+#[cfg(test)]
+mod tests {
+    use geometry_edit::mesh_edit::seams::Kind;
+
+    use super::*;
+
+    fn finding(kind: Kind, triangle: u32) -> Finding {
+        Finding { kind, triangle, at: [0.0; 3], size: 0.0, edge: None, why: format!("{triangle}") }
+    }
+
+    #[test]
+    fn findings_of_one_kind_are_one_row_in_the_order_they_came() {
+        let mut all: Vec<Finding> = (0..19).map(|n| finding(Kind::LightmapBleed, n)).collect();
+        all.insert(1, finding(Kind::LightmapSeam, 40));
+        let groups = alike(&all);
+        assert_eq!(groups.iter().map(Vec::len).collect::<Vec<_>>(), [19, 1]);
+        assert_eq!((groups[0][0], groups[1][0]), (0, 1));
+        assert!(alike(&[]).is_empty());
+    }
 }

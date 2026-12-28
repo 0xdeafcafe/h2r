@@ -175,7 +175,7 @@ between this map and every map that has the tag
 
 ### The status bar
 
-The bar is blue when ready, orange while the game has the pointer and keys,
+The bar is blue when ready, orange while a level is played, whoever has the keys,
 and purple in the empty document area or while Home needs the first disc.
 
 | Cell | Says |

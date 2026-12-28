@@ -225,7 +225,9 @@ impl Studio {
                 _ => "Ready".to_owned(),
             }
         };
-        let mode = match (playing || paused, nothing || no_disc) {
+        // Orange for as long as the round goes on, whoever has the keys.
+        let round = playing || paused || app.pairing.play_state == crate::play::warm::PlayState::Playing;
+        let mode = match (round, nothing || no_disc) {
             (true, _) => Mode::Playing,
             (_, true) => Mode::Nothing,
             _ => Mode::Ready,

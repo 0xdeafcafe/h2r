@@ -64,13 +64,22 @@ inspect the form without starting Play.
 
 ### What a run is
 
-`playtest.run` does, in order (`app::playtest::Runner`):
+`playtest.run` refuses at once what can be told at once (a bad number, a
+script that does not build, unsaved edits, no `h2`), enters the run and
+answers with its name. The rest goes on behind the answer
+(`api::playtest::Playtest::prepare`), a step each time the run is looked
+at: the page and an open window look at it every tenth of a second, an
+agent through `playtest.status`. Its `preparing` says what is being done,
+and its `why` what kept the matches from beginning. With `wait` the call
+answers once the matches have begun. In order (`app::playtest::Runner`):
 
 1. **Build.** The open project is built
    ([tag-workspace.md](../../tools/workspace/tag-workspace.md), "Projects"). Its build key
    names the map.
-2. **Static checks** (below). A map that cannot be played says why and
-   nothing is started.
+2. **Static checks** (below), once the bots' mesh is loaded, on a thread
+   of their own (`App::check_apart`): each pair of opposing starts is held
+   against every triangle of the level. A map that cannot be played says
+   why and nothing is started.
 3. **Nav.** The bots' mesh for this build is made if none is current
    (`h2 bots nav`'s builder, the one `nav.bots` runs in memory), keyed
    by the build key.
@@ -733,8 +742,8 @@ and the stuck-spot measure to be tested against.
 | Method | Access | Params | Result |
 |---|---|---|---|
 | `playtest.static` (**Code**) | read | `{wait?}` | `{ok, nav, problems: [{kind, text, target, at, plain}], ready: [{game_type, engine, ok, verdict, missing, needs: [{text, blocks, fix}]}]}`; `verdict` is `ready`, `needs_work` or `cant_run`; a `fix` is `{add: netgame_flag, type, team}` or `{add: starting_location, team}`; a placement `target` goes to `nav.go`, a polygon's to `nav.pick`. It checks the open map; a project param comes with the workspace's projects |
-| `playtest.run` (**Code**) | act | `{preset?, game_types?, script?, seeds?, minutes?, bots?, films?, compare_to?}` | `{run, build, matches, parallel, cached}` at once |
-| `playtest.status` (**Code**) | read | `{run?}` | `{run, state, preset, script, build, done, total, speedup, stale, coarse, failed: [{game_type, seed, swapped, why, died}]}`; `died` is [Where a run died](#where-a-run-died) |
+| `playtest.run` (**Code**) | act | `{preset?, game_types?, script?, seeds?, minutes?, bots?, films?, compare_to?, wait?}` | `{run, build, state, preparing, why, matches, parallel, cached}` at once; `matches` and `parallel` are null until the matches are chosen, which `wait` waits for |
+| `playtest.status` (**Code**) | read | `{run?}` | `{run, state, preparing, why, answered_by, preset, script, build, done, total, speedup, stale, coarse, failed: [{game_type, seed, swapped, why, died}]}`; `died` is [Where a run died](#where-a-run-died) |
 | `playtest.result` (**Code**) | read | `{run?, game_type?, measure?}` | the run's build, match file and seeds, and the measures each `ok` or refused; or one in full with its bins |
 | `playtest.compare` (**Code**) | read | `{a?, b?, game_type?}`: `a` is the run's `compare_to`, else `baseline`; `b` the newest run | `{compared, a, b, game_type, measures: [{name, a, b, spread, n_a, n_b, changed}], changed, traces, layers: {layer: {marks, top, refused?}}, static: {gained, lost}}`; `{compared: false, why}` with nothing to compare |
 | `playtest.matches` (**Code**) | read | `{run?, match?}`; a match is `slayer-s3`, or `slayer-s3-swapped` | `{run, state, script, matches: [{match, game_type, seed, swapped, seconds, ticks, deaths, walked, end, winner, teams, speed, digest}], now, match}`: `now` has those still played that can be watched, `match` is the one named, with its `players` and `events` |

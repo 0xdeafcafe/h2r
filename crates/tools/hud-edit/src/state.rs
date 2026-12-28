@@ -125,7 +125,87 @@ pub fn preview_input_name(n: u8) -> Option<&'static str> {
     }
 }
 
+/// What Halo's HUD says in words over the middle of the screen. The game
+/// says one at a time, each in a state of its own ([`HudState::warns`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Said {
+    Reload,
+    LowAmmo,
+    NoAmmo,
+    NoGrenades,
+}
+
+impl Said {
+    pub const ALL: [Self; 4] = [Self::Reload, Self::LowAmmo, Self::NoAmmo, Self::NoGrenades];
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Reload => "Reload",
+            Self::LowAmmo => "Low ammo",
+            Self::NoAmmo => "No ammo",
+            Self::NoGrenades => "No grenades",
+        }
+    }
+
+    /// The one a warning of type `kind` says; none for a type no state here
+    /// gives, or that has no words of these.
+    pub fn of(kind: u8) -> Option<Self> {
+        Some(match kind {
+            3 => Self::Reload,
+            5 | 10 => Self::LowAmmo,
+            8 => Self::NoAmmo,
+            9 => Self::NoGrenades,
+            _ => return None,
+        })
+    }
+}
+
 impl HudState {
+    /// Which of [`Said`] this state is, when it is one alone.
+    pub fn said(&self) -> Option<Said> {
+        let ammo = match (self.rounds_loaded, self.rounds_reserve) {
+            (0, 0) => Some(Said::NoAmmo),
+            (0, _) => Some(Said::Reload),
+            (_, 0) => Some(Said::LowAmmo),
+            _ => None,
+        };
+        match (ammo, self.no_grenades()) {
+            (None, true) => Some(Said::NoGrenades),
+            (said, false) => said,
+            (Some(_), true) => None,
+        }
+    }
+
+    /// Puts the player in the state where the HUD says `said` and none of
+    /// the others, or has nothing to say. What was empty for another of them
+    /// is filled again; what was not stays as it is.
+    pub fn set_said(&mut self, said: Option<Said>) {
+        let magazine = self.magazine.max(1);
+        if self.rounds_reserve == 0 || self.rounds_loaded == 0 {
+            self.rounds_loaded = magazine;
+        }
+        if self.rounds_reserve == 0 {
+            self.rounds_reserve = magazine.saturating_mul(3);
+        }
+        if self.no_grenades() {
+            (self.frags, self.plasmas) = (2, 2);
+        }
+        match said {
+            None => {}
+            Some(Said::Reload) => self.rounds_loaded = 0,
+            Some(Said::LowAmmo) => (self.rounds_loaded, self.rounds_reserve) = (1, 0),
+            Some(Said::NoAmmo) => (self.rounds_loaded, self.rounds_reserve) = (0, 0),
+            Some(Said::NoGrenades) => {
+                (self.frags, self.plasmas) = (0, 0);
+                self.set_spikes(0);
+                self.set_firebombs(0);
+            }
+        }
+        for set_by_hand in [20, 21, 0x30, 0x33, 0x36] {
+            self.inputs.remove(&set_by_hand);
+        }
+    }
+
     /// Third grenade count (input `0x28`).
     pub fn spikes(&self) -> f32 {
         self.input(SPIKE_COUNT).0
@@ -619,6 +699,32 @@ mod tests {
         assert!(!s.warns(3, low) && s.warns(10, low));
         s.rounds_loaded = 0;
         assert!(s.warns(8, low) && !s.warns(10, low));
+    }
+
+    /// Reload, No ammo and No grenades lie over one another on the screen:
+    /// each has a state of its own, where the others are not said.
+    #[test]
+    fn each_thing_the_hud_says_has_a_state_where_it_alone_is_said() {
+        let low = [0, 8, 0, 10];
+        let mut s = HudState { rounds_loaded: 24, rounds_reserve: 90, ..HudState::playing() };
+        assert_eq!(s.said(), None);
+        let said = |s: &HudState| [3u8, 10, 8, 9].into_iter().filter(|&k| s.warns(k, low)).filter_map(Said::of).collect::<Vec<_>>();
+        assert!(said(&s).is_empty());
+        for one in Said::ALL.into_iter().chain(Said::ALL.into_iter().rev()) {
+            s.set_said(Some(one));
+            assert_eq!(said(&s), [one]);
+            assert_eq!(s.said(), Some(one));
+        }
+        s.set_said(None);
+        assert!(said(&s).is_empty() && s.said().is_none());
+        // What is not empty is left as it was set.
+        let mut s = HudState { rounds_loaded: 24, frags: 1, ..HudState::playing() };
+        s.set_said(Some(Said::NoGrenades));
+        assert_eq!(s.rounds_loaded, 24);
+        // A battery weapon has no magazine.
+        let mut s = HudState { magazine: 0, rounds_loaded: 0, rounds_reserve: 0, ..HudState::playing() };
+        s.set_said(Some(Said::Reload));
+        assert_eq!(said(&s), [Said::Reload]);
     }
 
     #[test]

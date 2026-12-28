@@ -8,11 +8,11 @@
 //! [`Whole::stitch`], which puts them on the other, or the surface would
 //! open there.
 
-use std::collections::{BTreeSet, HashMap, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, HashMap, VecDeque};
 
 use mesh_edit::connected::Connected;
 use mesh_edit::math;
-use mesh_edit::{Affine, EdgeId, FaceId, Mesh, MeshOp, SelectHow, SliceKeep};
+use mesh_edit::{Affine, EdgeId, FaceId, Mesh, MeshOp, PlaneStart, SelectHow, SliceKeep};
 
 use super::{Key, Steps, Vec3, WELD, Whole, key};
 use crate::target::{Target, TargetKind};
@@ -46,6 +46,16 @@ pub struct Cut {
     pub keep: SliceKeep,
     /// Cap the cut of the half that stays.
     pub fill: bool,
+}
+
+/// Whether `p` is on the edge, its ends among it.
+fn on_edge(p: Vec3, [a, b]: [Vec3; 2]) -> bool {
+    if (0..3).any(|k| p[k] < a[k].min(b[k]) - WELD || p[k] > a[k].max(b[k]) + WELD) {
+        return false;
+    }
+    let along = math::sub(b, a);
+    let t = (math::dot(math::sub(p, a), along) / math::dot(along, along).max(f32::MIN_POSITIVE)).clamp(0.0, 1.0);
+    math::length(math::sub(p, math::add(a, math::scale(along, t)))) < WELD
 }
 
 impl Whole<'_> {
@@ -249,6 +259,83 @@ impl Whole<'_> {
             }
         }
         steps
+    }
+
+    /// A cut through `edge` of `of`: round its ring of four-sided faces
+    /// where there is one (`MeshOp::LoopCut`, in that area alone), else a
+    /// plane across the edge through each face it meets, going on over a
+    /// seam into the area next door. What is left selected is the cut.
+    pub fn cut(&self, of: Target, edge: EdgeId, cuts: u32, factor: f32) -> Result<Steps, String> {
+        let start = self.meshes.iter().position(|(t, _)| *t == of).ok_or("Cut: that area is not open")?;
+        let m = self.meshes[start].1;
+        if !m.is_edge(edge) {
+            return Err("Cut: that edge is not there any more".into());
+        }
+        let mut ops: BTreeMap<usize, Vec<MeshOp>> = BTreeMap::new();
+        if m.has_cut_ring(edge) {
+            ops.insert(start, vec![MeshOp::LoopCut { edge, cuts, factor }]);
+        } else {
+            let (points, normal) = m.cut_planes(edge, cuts, factor).map_err(|e| e.to_string())?;
+            let mut planes: BTreeMap<usize, Vec<PlaneStart>> = BTreeMap::new();
+            for point in points {
+                for (mi, from) in self.cut_from(start, point, normal)? {
+                    planes.entry(mi).or_default().push(PlaneStart { point, from });
+                }
+            }
+            ops.extend(planes.into_iter().map(|(mi, cuts)| (mi, vec![MeshOp::CutAcross { normal, cuts }])));
+        }
+        for (mi, (_, m)) in self.meshes.iter().enumerate() {
+            if !m.selection().is_empty() {
+                ops.entry(mi).or_insert_with(|| vec![MeshOp::SelectNone]);
+            }
+        }
+        Ok(ops.into_iter().map(|(mi, ops)| (self.meshes[mi].0, ops)).collect())
+    }
+
+    /// Where the plane through `point` starts in each area it comes to,
+    /// from `point` in the area `start`. It goes over a seam where one other
+    /// area alone has the open edge it stopped at.
+    fn cut_from(&self, start: usize, point: Vec3, normal: Vec3) -> Result<BTreeMap<usize, Vec<Vec3>>, String> {
+        let level = |mi: usize| self.meshes[mi].0.kind == TargetKind::Cluster;
+        let mut from: BTreeMap<usize, Vec<Vec3>> = BTreeMap::from([(start, vec![point])]);
+        let mut wave = from.clone();
+        // The open edges of every other area, found once.
+        let mut borders: Option<Vec<Vec<[Vec3; 2]>>> = None;
+        while !wave.is_empty() {
+            let mut next: BTreeMap<usize, Vec<Vec3>> = BTreeMap::new();
+            for (mi, at) in &wave {
+                let path = self.meshes[*mi].1.cut_path(point, normal, at).map_err(|e| e.to_string())?;
+                if !level(*mi) {
+                    continue;
+                }
+                let borders = borders.get_or_insert_with(|| self.borders());
+                for p in path.ends {
+                    let mut beside = (0..borders.len()).filter(|mj| mj != mi && borders[*mj].iter().any(|e| on_edge(p, *e)));
+                    let (Some(mj), None) = (beside.next(), beside.next()) else { continue };
+                    let known = from.entry(mj).or_default();
+                    if !known.iter().any(|q| key(*q) == key(p)) {
+                        known.push(p);
+                        next.entry(mj).or_default().push(p);
+                    }
+                }
+            }
+            wave = next;
+        }
+        from.retain(|_, at| !at.is_empty());
+        Ok(from)
+    }
+
+    /// The open edges of each area of the level; none for what is not one.
+    fn borders(&self) -> Vec<Vec<[Vec3; 2]>> {
+        self.meshes
+            .iter()
+            .map(|(t, m)| {
+                if t.kind != TargetKind::Cluster {
+                    return Vec::new();
+                }
+                m.edge_ids().filter(|&e| m.edge_face_count(e) == 1).map(|e| m.edge_verts(e).map(|v| m.position(v))).collect()
+            })
+            .collect()
     }
 
     /// The selected faces cut by a plane ([`Cut`]).

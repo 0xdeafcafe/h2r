@@ -368,7 +368,7 @@ pub(crate) enum Mode {
     /// Ready to edit: blue.
     #[default]
     Ready,
-    /// The game has the controls: orange.
+    /// A level is played, whoever has the keys: orange.
     Playing,
     /// Nothing is open: purple.
     Nothing,

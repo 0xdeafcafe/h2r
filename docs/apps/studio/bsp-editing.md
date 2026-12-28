@@ -533,10 +533,10 @@ shader's base map (`base_name`) and its face count.
 | Pull out (E) | faces as one region, or each alone; open edges | distance (below 0 pushes in), taper, the way it goes |
 | Inset (I) | faces as one region, or each alone | thickness, depth |
 | Bevel (Ctrl+B) | edges | width |
-| Cut (Ctrl+R) | the ring through the edge under the pointer, in its area | loops, where one sits along the edge |
+| Cut (Ctrl+R) | from the edge under the pointer on through each face it comes to: round the ring where the faces are four-sided, else a plane across the edge, as on the triangles of a disc level. The plane goes on over a seam into the area next door | loops, where one sits along the edge |
 | Divide | edges | cuts |
 | Slice | faces | the plane, which half stays, capped or open |
-| Bridge, Fill (F) | two openings of one area; the edges round one or more openings. Edges beside them that are selected too are passed over | |
+| Bridge, Fill (F) | two openings of one area, joined by four-sided faces, or by triangles where one has more corners than the other; the edges round one or more openings. Edges beside them that are selected too are passed over | |
 | Mirror | the selection, or a copy of it | the plane |
 | Copy half | the half in front of the plane, in place of the other | the plane |
 | Weld | corners nearer than a distance | distance |

@@ -13,7 +13,7 @@ use crate::error::MeshError;
 use crate::ids::{EdgeId, FaceId, VertId};
 use crate::math::{self, Vec3};
 use crate::mesh::{Mesh, Poly};
-use crate::ops::{Affine, Stroke};
+use crate::ops::{Affine, PlaneStart, Stroke};
 use crate::select::{SelectHow, SelectMode};
 
 /// Which elements `MeshOp::Delete` removes.
@@ -156,13 +156,23 @@ pub enum MeshOp {
     /// cluster's lowest id.
     Weld { distance: f32 },
     /// A new loop across the ring through `edge`: `cuts` loops, at
-    /// `factor` along the ring edges when `cuts` is 1, else evenly.
+    /// `factor` along the ring edges when `cuts` is 1, else evenly. Where
+    /// the faces beside the edge are not four-sided, a plane across the edge
+    /// there instead, through each face it meets (`CutAcross`).
     LoopCut {
         edge: EdgeId,
         #[serde(default = "one")]
         cuts: u32,
         #[serde(default = "half")]
         factor: f32,
+    },
+    /// The faces each of `cuts` meets, walked from the edges its points
+    /// are on, split in two by the plane across `normal` through the first
+    /// of them (`ops/across.rs`). It ignores the selection and selects the
+    /// cut.
+    CutAcross {
+        normal: [f32; 3],
+        cuts: Vec<PlaneStart>,
     },
     /// The selected edges, each cut into `cuts + 1` equal parts.
     Subdivide {
@@ -201,7 +211,8 @@ pub enum MeshOp {
         #[serde(default)]
         verts: Option<Vec<VertId>>,
     },
-    /// A band of quads joining the boundary loops through two edges.
+    /// A band joining the boundary loops through two edges: quads, or
+    /// triangles where the loops have not as many corners each.
     Bridge { a: EdgeId, b: EdgeId },
     /// Reverses the selected faces.
     Flip,
@@ -362,7 +373,7 @@ impl MeshOp {
             MeshOp::Delete { .. } => "delete part of the mesh",
             MeshOp::Dissolve => "dissolve",
             MeshOp::Merge { .. } | MeshOp::Weld { .. } => "merge vertices",
-            MeshOp::LoopCut { .. } => "loop cut",
+            MeshOp::LoopCut { .. } | MeshOp::CutAcross { .. } => "cut",
             MeshOp::Subdivide { .. } => "subdivide",
             MeshOp::Slice { .. } => "slice",
             MeshOp::SplitEdge { .. } => "split an edge",
@@ -493,6 +504,7 @@ impl Mesh {
             MeshOp::Merge { at } => self.merge(*at)?,
             MeshOp::Weld { distance } => self.weld(*distance)?,
             MeshOp::LoopCut { edge, cuts, factor } => self.loop_cut(*edge, *cuts, *factor)?,
+            MeshOp::CutAcross { normal, cuts } => self.cut_across(*normal, cuts)?,
             MeshOp::Subdivide { cuts } => self.subdivide(*cuts)?,
             MeshOp::Fill { verts } => self.fill(verts.as_deref())?,
             MeshOp::Bridge { a, b } => self.bridge(*a, *b)?,

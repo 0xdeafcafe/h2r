@@ -8,7 +8,7 @@ use h1_convert::health_hud::SEGMENTS;
 use hud_edit::layout::{self, Field, Kind};
 use hud_edit::place::Frame;
 use hud_edit::shapes::{Anchor, held_by};
-use hud_edit::state::{self, Grenade, Source};
+use hud_edit::state::{self, Grenade, Said, Source};
 use hud_edit::{Hud, HudSession, HudState, Mode, Value, Widget, WidgetKey, WidgetKind};
 use map::{FourCC, TagId};
 
@@ -227,10 +227,6 @@ fn group(hud: &Hud, widget: &Widget) -> usize {
     }
 }
 
-fn passes_gate(widget: &Widget, st: &HudState) -> bool {
-    !st.gate || state::shown(widget.state(), st.masks())
-}
-
 fn piece_rows(
     ui: &Ui,
     session: &HudSession,
@@ -257,7 +253,7 @@ fn piece_rows(
             WidgetKind::Bitmap => Icon::Picture,
             WidgetKind::Text => Icon::Text,
         };
-        let hidden = !passes_gate(widget, st);
+        let hidden = !session.shows(hud.id, widget, st);
         let note = if hidden { "Hidden" } else { "" };
         let hit = Row::new(&piece_id(widget.key), name)
             .icon(icon)
@@ -614,7 +610,8 @@ fn behaviour(ui: &Ui, session: &mut HudSession, widget: &Widget, st: &HudState, 
             shown(ui, "piece-empty", "When empty", "No segments lit", "An empty meter has no lit segments");
             shown(ui, "piece-recovery", "Recovery", "Health packs", "Halo restores this health with health packs");
         }
-        let display = match (st.gate, passes_gate(widget, st)) {
+        let shows = session.current.is_some_and(|hud| session.shows(hud, widget, st));
+        let display = match (st.gate, shows) {
             (false, _) => "Show all pieces",
             (true, true) => "Shown",
             (true, false) => "Hidden",
@@ -845,6 +842,9 @@ fn preview_state(cx: &mut Cx<'_, '_>, game: usize) {
         if !weapons && !comparing {
             weapon();
         }
+        if game == 0 && !weapons {
+            said(ui, &mut next);
+        }
         if !weapons {
             ammunition(ui, &mut next);
             grenades(ui, game, &mut next, !comparing);
@@ -937,6 +937,24 @@ fn ammunition(ui: &Ui, st: &mut HudState) {
     if let Some(next) = preview_count(ui, "spare", "Spare", "Rounds carried in reserve", st.rounds_reserve, u16::MAX) {
         st.rounds_reserve = next;
     }
+}
+
+/// Which of the words over the middle of Halo's screen the preview has the
+/// player see: the game says one at a time, so each is a state of its own.
+fn said(ui: &Ui, st: &mut HudState) {
+    const NOTHING: &str = "Nothing";
+    let labels: Vec<_> = std::iter::once(NOTHING).chain(Said::ALL.map(Said::name)).collect();
+    let now = st.said();
+    let picked = now.map_or(0, |said| 1 + Said::ALL.iter().position(|s| *s == said).unwrap_or(0));
+    // Nothing loaded and nothing to throw: the game has two things to say.
+    let both = now.is_none() && st.frags == 0 && st.plasmas == 0 && (st.rounds_loaded == 0 || st.rounds_reserve == 0);
+    let tip = Tip::new("Says", "Puts the player where the HUD says this and nothing else: out of rounds, out of grenades, or with enough of both");
+    Property { id: "hud-says", tip, fixed: true, ..Property::default() }.show(ui, |w, _| {
+        let (words, picked) = if both { ("Several", labels.len()) } else { (labels[picked], picked) };
+        if let Some(n) = Combo::new("hud-says", tip, words, w).choose(ui, &labels, picked) {
+            st.set_said(n.checked_sub(1).map(|n| Said::ALL[n]));
+        }
+    });
 }
 
 fn grenade_types(game: usize, st: &HudState) -> &'static [(&'static str, Grenade)] {
@@ -1218,10 +1236,9 @@ fn the_preview_gate_and_the_behaviour_counts_use_the_widget_masks() {
         name: "Frag count".into(),
     };
     let mut st = HudState { gate: true, ..HudState::default() };
-    assert!(passes_gate(&widget, &st));
+    let shown = |st: &HudState| state::shown(widget.state(), st.masks());
+    assert!(shown(&st));
     assert_eq!(conditions(&widget, &SHOW), 1);
     st.grenade = Grenade::Plasma;
-    assert!(!passes_gate(&widget, &st));
-    st.gate = false;
-    assert!(passes_gate(&widget, &st));
+    assert!(!shown(&st));
 }
