@@ -27,15 +27,16 @@ use crate::ui::kit::menu::{self, MenuRow};
 use crate::ui::kit::rename::Draft;
 use crate::ui::kit::row::Row;
 use crate::ui::kit::tips::{Bound, Tip};
-use crate::ui::kit::tokens::{self as t, size, space};
-use crate::ui::kit::touch::{end_at, line};
+use crate::ui::kit::tokens::{self as t, size};
+use crate::ui::kit::layout::{Area, Pad, Stick};
+use crate::ui::kit::touch::line;
 use crate::ui::screens::world::swatch;
 use crate::ui::shell::Cx;
 use crate::theme;
 
-const SIZE_W: f32 = 96.0;
+const SIZE_W: f32 = size::DIAL_ENTRY;
 /// The longer side of the picture of what the brush did.
-const PAINTED: f32 = 96.0;
+const PAINTED: f32 = size::SCREEN_THUMB[0];
 /// What the mist over the whole level is called.
 pub(super) const OVER_ALL: &str = "Over the level";
 /// A level has one, and it is one of [`MAX_PLACES`].
@@ -225,14 +226,12 @@ pub(super) fn list(cx: &mut Cx<'_, '_>, off: Option<&str>, naming: &mut Option<D
     let ui = cx.ui;
     let picked = cx.app.placed_mist().map(|p| p.id.clone());
     let mut done = Ok(());
-    let [x, top] = ui.cursor_screen_pos();
-    let w = ui.content_region_avail()[0];
-    let mut placed = top;
-    for One { id, name, note, hidden, colour } in all(cx.app) {
-        if id.is_none() {
-            // It is not one of those that go up and down.
-            placed = top + size::ROW;
-        }
+    let rows = all(cx.app);
+    // Only the placed mists take part in a reorder.
+    let top = if rows.first().is_some_and(|r| r.id.is_none()) { size::ROW } else { 0.0 };
+    let list = Area::here(ui, [ui.content_region_avail()[0], rows.len() as f32 * size::ROW]);
+    let (a, b) = list.pad(Pad { top, ..Pad::default() }).corners();
+    for One { id, name, note, hidden, colour } in rows {
         if let Some(draft) = naming.as_mut().filter(|draft| id.as_ref() == Some(&draft.of)) {
             if draft.row_checked(ui, "fog-place-rename", size::ROW, |name| {
                 cx.app.fog.placing.pick(id.clone());
@@ -303,8 +302,7 @@ pub(super) fn list(cx: &mut Cx<'_, '_>, off: Option<&str>, naming: &mut Option<D
             });
         }
     }
-    let foot = ui.cursor_screen_pos()[1];
-    let dropped = drag::land_between(ui, [x, placed], [x + w, foot], size::ROW, |c| match &c.what {
+    let dropped = drag::land_between(ui, a, b, size::ROW, |c| match &c.what {
         Cargo::Entry { of, .. } if of == LIST => Some(Ok("Put it here in the list".into())),
         _ => None,
     });
@@ -418,18 +416,19 @@ impl Picked {
             return None;
         }
         let picture = self.paint.show(cx, &was.id, plan, |plan| swatch::paint(|u, v| [plan.at([u, 1.0 - v]) * 0.5; 3]));
-        let [x, y] = ui.cursor_screen_pos();
         let [wide, deep] = was.shape.frame().size.map(|s| s.max(0.01));
-        let most = PAINTED / wide.max(deep);
-        let room = [wide, deep].map(|s| (s * most).max(8.0).round());
-        let a = [x + size::LABEL_W + space::TAB, y + space::ICON];
-        let b = [a[0] + room[0], a[1] + room[1]];
-        if let Some(picture) = picture {
-            // All of it, in the shape of its box.
-            card::cover(ui, (picture, room.map(|s| s as u32)), a, b, [0.5; 2]);
-        }
-        line(&theme::paint(), a, b, t::LINE);
-        end_at(ui, [x, b[1] + space::ICON]);
+        land::acts(ui, |width| {
+            let most = PAINTED.min(width) / wide.max(deep);
+            let room = [wide, deep].map(|s| (s * most).max(size::MARKER).round());
+            Area::here(ui, [width, room[1]]).stick(Stick::TopLeft, room).draw(ui, |frame| {
+                let (a, b) = frame.corners();
+                if let Some(picture) = picture {
+                    // All of it, in the shape of its box.
+                    card::cover(ui, (picture, frame.size().map(|s| s as u32)), a, b, [0.5; 2]);
+                }
+                line(&theme::paint(), a, b, t::LINE);
+            });
+        });
         land::say(ui, Level::Info, "Lighter is thicker, where you painted");
         // With no shape under it the paint is all there is.
         let all = matches!(was.shape, Shape::Painted { .. });

@@ -24,13 +24,14 @@ use crate::ui::kit::menu::{self, MenuRow};
 use crate::ui::kit::timeline::{Clock, Hit, Item, Key, Span, Timeline, Track};
 use crate::ui::kit::tips::Bound;
 use crate::ui::kit::tokens::{self as t, size, space};
-use crate::ui::kit::touch::{aside, end_at};
+use crate::ui::kit::layout::{self, Area, Dock, Len, Pad, Stick};
+use crate::ui::kit::touch::{aside, text};
 use crate::ui::shell::Cx;
 
 /// How tall the pane starts.
-pub(in crate::ui::screens) const TALL: f32 = 168.0;
+pub(in crate::ui::screens) const TALL: f32 = size::PANE_TOOLS * 6.0;
 /// How tall a row with a line is.
-const HIGH: f32 = 28.0;
+const HIGH: f32 = size::PANE_TOOLS;
 /// A minute: what is dragged keeps to it. A comma and a full stop go further.
 const STEP: f32 = 1.0 / 60.0;
 const QUARTER: f32 = 0.25;
@@ -117,7 +118,7 @@ impl Day {
     }
 
     pub(in crate::ui::screens) fn draw(&mut self, cx: &mut Cx<'_, '_>, whose: Whose) -> Result<(), String> {
-        let (ui, mut room) = (cx.ui, cx.room);
+        let (ui, room) = (cx.ui, cx.room);
         self.seen = (ui.frame_count(), ui.is_window_focused_with_flags(FocusedFlags::CHILD_WINDOWS));
         self.view.sky = whose == Whose::Sky;
         if self.seen.1 {
@@ -135,32 +136,33 @@ impl Day {
         }
         self.follow(cx.app, &rows, whose);
         let hour = cx.app.fog_hour();
-        if whose == Whose::Sky && cx.app.level_sky().is_some() && room[1] >= 152.0 && room[0] >= 360.0 {
-            self.ground(cx, room[0], hour)?;
-            room[1] -= 92.0;
+        let mut pane = Dock::new(ui, Area::here(ui, room));
+        // A sample strip, its caption, then at least a ruler and two tracks.
+        let samples = size::LEVEL_PICTURE + space::EDGE;
+        if whose == Whose::Sky && cx.app.level_sky().is_some() && room[1] >= samples + size::RULER + 2.0 * size::TRACK && room[0] >= size::EMPTY_WIDTH {
+            pane.top(samples, |strip| self.ground(cx, strip, hour)).transpose()?;
         }
         if !self.span.scrubbing() {
             self.span.head = hour;
         }
-        let corner = ui.cursor_screen_pos();
-        let mut done = Ok(());
-        for hit in self.timeline(cx, &rows, room) {
-            let did = self.hit(cx, &rows, whose, hour, hit);
+        pane.fill(|clock| {
+            let mut done = Ok(());
+            for hit in self.timeline(cx, &rows, clock.size()) {
+                let did = self.hit(cx, &rows, whose, hour, hit);
+                done = done.and(did);
+            }
+            let did = self.list(cx, &rows, whose);
             done = done.and(did);
-        }
-        let did = self.list(cx, &rows, whose);
-        done = done.and(did);
-        // At the left of the clock, over the names.
-        ui.set_cursor_screen_pos(corner);
-        let did = aside(ui, || self.tools(cx, &rows, whose, hour));
-        end_at(ui, [corner[0], corner[1] + room[1]]);
-        done.and(did)
+            // At the left of the clock, over the names.
+            let tools = clock.stick(Stick::TopLeft, [clock.width(), size::RULER]);
+            let did = tools.draw(ui, |_| aside(ui, || self.tools(cx, &rows, whose, hour)));
+            done.and(did.unwrap_or(Ok(())))
+        }).unwrap_or(Ok(()))
     }
 
-    fn ground(&mut self, cx: &mut Cx<'_, '_>, width: f32, hour: f32) -> Result<(), String> {
-        use crate::ui::kit::{day, tips::Tip, words};
+    fn ground(&mut self, cx: &mut Cx<'_, '_>, strip: Area, hour: f32) -> Result<(), String> {
+        use crate::ui::kit::{button::Button, day, tips::Tip};
         let ui = cx.ui;
-        let [x, y] = ui.cursor_screen_pos();
         let sky = cx.app.level_sky().expect("checked above");
         let hours = std::array::from_fn(|i| self.pins[i].unwrap_or(i as f32 * 6.0));
         let sample = |at| cx.app.level_sky_now(Some(at)).map(|now| now.light().on([0.0, 0.0, 1.0]));
@@ -172,47 +174,63 @@ impl Day {
         let lights = self.samples.as_ref().unwrap().2;
         let build = env::clock(sky.day.hour(0.0));
         let selected = sample(hour).map_or_else(|| "Light unavailable".into(), |[r,g,b]| format!("RGB {r:.2}  {g:.2}  {b:.2}"));
-        let wide = width >= 820.0;
-        let plot = if wide { (width * 0.28).min(360.0) } else { 0.0 };
-        let tools = if wide { 232.0 } else { 0.0 };
-        let cell = (width - plot - tools) / 4.0;
         let mut to = None;
         let mut sun = None;
         let mut wind = None;
+        let width = strip.width();
+        let wide = width >= size::DIALOG_WIDE + size::VALUE_ROW_INLINE;
+        let mut sheet = Dock::new(ui, strip);
+        sheet.gap(space::ICON);
         if wide {
-            let heights: Vec<_> = (0..=48).map(|i| sky_edit::angles(sky.day.sun(i as f32 * 0.5))[1]).collect();
-            to = day::DayLine {
-                id: "sun-hours", tip: Tip::new("Sun path", "Drag to an hour, or use Left and Right for a quarter hour"),
-                width: plot - 4.0, heights: &heights, hour, marks: &hours, off: None,
-            }.show(ui);
-            let off = cx.app.pairing.environment.playing().then_some("Hold the day before changing the sun or wind");
-            ui.set_cursor_screen_pos([x + plot, y]);
-            sun = day::direction(ui, false, 112.0, sky_edit::angles(sky.day.sun(hour)), off);
-            ui.set_cursor_screen_pos([x + plot + 116.0, y]);
-            let air = &sky.wind;
-            wind = day::direction(ui, true, 112.0, [sky_edit::day::at(&air.towards, hour), sky_edit::day::at(&air.speed, hour)], off);
+            let plot = Len::Part { share: 0.28, least: size::LIST_SIDE_MIN, most: size::EMPTY_WIDTH };
+            sheet.left(plot, |plot| {
+                let heights: Vec<_> = (0..=48).map(|i| sky_edit::angles(sky.day.sun(i as f32 * 0.5))[1]).collect();
+                to = day::DayLine {
+                    id: "sun-hours", tip: Tip::new("Sun path", "Drag to an hour, or use Left and Right for a quarter hour"),
+                    width: plot.width(), heights: &heights, hour, marks: &hours, off: None,
+                }.show(ui);
+            });
         }
-        for (i, at) in hours.into_iter().enumerate() {
-            ui.set_cursor_screen_pos([x + plot + tools + i as f32 * cell, y]);
-            let label = env::clock(at);
-            let tip = Tip::new(&label, "Show this hour. Right-click or Shift+F10 to pin the current hour or reset this sample");
-            let on = day::ground(ui, &format!("ground-{i}"), cell - 4.0, tip, lights[i], (at-hour).abs() < NEAR);
-            if on.clicked { to = Some(at); }
-            if let Some(_menu) = menu::context(ui, &format!("ground-options-{i}"), &on) {
-                if MenuRow::new("pin", &format!("Pin {}", env::clock(hour))).does("Replace this comparison hour for this session").show(ui) {
-                    self.pins[i] = Some(hour);
-                }
-                if MenuRow::new("reset", "Reset hour").does("Restore this sample to its original hour").show(ui) { self.pins[i] = None; }
+        // The labels of the day line and the caption below the samples share a row.
+        sheet.gap(size::FORM_FIELD);
+        sheet.top(size::LEVEL_PICTURE - size::ROW, |bar| {
+            let mut tools = Dock::new(ui, bar.pad(Pad { right: space::ICON, ..Pad::default() }));
+            tools.gap(space::ICON);
+            if wide {
+                let off = cx.app.pairing.environment.playing().then_some("Hold the day before changing the sun or wind");
+                tools.left(Len::Is(size::DIALOG_LABEL), |dial| {
+                    sun = day::direction(ui, false, dial.width(), sky_edit::angles(sky.day.sun(hour)), off);
+                });
+                tools.left(Len::Is(size::DIALOG_LABEL), |dial| {
+                    let air = &sky.wind;
+                    wind = day::direction(ui, true, dial.width(), [sky_edit::day::at(&air.towards, hour), sky_edit::day::at(&air.speed, hour)], off);
+                });
             }
+            tools.fill(|samples| layout::across(ui, samples.size(), &[Len::REST; 4], space::ICON, |i, cell| {
+                let at = hours[i];
+                let label = env::clock(at);
+                let tip = Tip::new(&label, "Show this hour. Right-click or Shift+F10 to pin the current hour or reset this sample");
+                let on = day::ground(ui, &format!("ground-{i}"), cell.width(), tip, lights[i], (at-hour).abs() < NEAR);
+                if on.clicked { to = Some(at); }
+                if let Some(_menu) = menu::context(ui, &format!("ground-options-{i}"), &on) {
+                    if MenuRow::new("pin", &format!("Pin {}", env::clock(hour))).does("Replace this comparison hour for this session").show(ui) {
+                        self.pins[i] = Some(hour);
+                    }
+                    if MenuRow::new("reset", "Reset hour").does("Restore this sample to its original hour").show(ui) { self.pins[i] = None; }
+                }
+            }));
+        });
+        if width >= size::DIALOG_WIDE + size::DIALOG_PREVIEW {
+            sheet.right(Len::Is(size::FORM_INLINE_MIN), |_| {
+                Button::new("hour-views", "Level pictures", "Compare the ground from one camera")
+                    .off(Some("The game cannot draw another hour without changing the level clock")).show(ui);
+            });
         }
-        ui.set_cursor_screen_pos([x + plot, y + 66.0]);
-        words::muted(ui, format!("Ground · {} · {selected}   |   Static build · {build}", env::clock(hour)));
-        if width >= 1040.0 {
-            ui.set_cursor_screen_pos([x + width - 122.0, y + 66.0]);
-            crate::ui::kit::button::Button::new("hour-views", "Level pictures", "Compare the ground from one camera")
-                .off(Some("The game cannot draw another hour without changing the level clock")).show(ui);
-        }
-        end_at(ui, [x, y + 92.0]);
+        sheet.fill(|caption| {
+            let [x, y] = caption.corners().0;
+            let words = format!("Ground · {} · {selected}   |   Static build · {build}", env::clock(hour));
+            text(ui, &crate::theme::paint(), x, y, size::ROW, caption.width(), t::DIM, &words);
+        });
         if let Some([angle, speed]) = wind {
             let dial = |name, value, range| sky.turn_dial(name, hour, sky_edit::Worth::Number { value, range, unit: "" })
                 .map_err(|_| "Cannot change the wind at this hour".to_owned());

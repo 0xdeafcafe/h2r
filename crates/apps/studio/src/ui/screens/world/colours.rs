@@ -21,8 +21,6 @@ use crate::app::map_pack::Picture;
 #[cfg(feature = "native")]
 use crate::play::pane_size;
 #[cfg(feature = "native")]
-use crate::theme;
-#[cfg(feature = "native")]
 use crate::ui::kit::bar;
 #[cfg(feature = "native")]
 use crate::ui::kit::button::Tool;
@@ -41,9 +39,9 @@ use crate::ui::kit::tabs::{switch, switch_width};
 #[cfg(feature = "native")]
 use crate::ui::kit::tips::Tip;
 #[cfg(feature = "native")]
-use crate::ui::kit::tokens::{self as t, size, space};
+use crate::ui::kit::tokens::{size, space};
 #[cfg(feature = "native")]
-use crate::ui::kit::touch::text;
+use crate::ui::kit::layout::{Area, Pad, Stick};
 use crate::ui::shell::{Cell, Cx, Pane, Place};
 
 const SHEET: &str = "colours-sheet";
@@ -200,26 +198,28 @@ impl Together {
         Face { card, now: whole, elsewhere }
     }
 
-    /// The level as it was over the World's picture, whose room is `size`
-    /// from `at`, and the line between the two. Whether it has the picture's
-    /// foot.
+    /// The level as it was over the World's picture and the line between
+    /// the two. Whether it has the picture's foot.
     #[cfg(feature = "native")]
-    pub(super) fn over(&mut self, cx: &mut Cx<'_, '_>, [x, y]: [f32; 2], room: [f32; 2]) -> bool {
+    pub(super) fn over(&mut self, cx: &mut Cx<'_, '_>, area: Area) -> bool {
         if !cx.app.level_colours_open() || cx.app.colours_no_picture().is_some() {
             return false;
         }
         let ui = cx.ui;
+        let room = area.size();
         let scale = ui.io().display_framebuffer_scale();
         // The picture leaves a line under it for what the game says.
         let drawn = cx.app.frame.world.drawn.map_or(room, |d| [0, 1].map(|i| (d.pane[i] as f32 / scale[i].max(0.1)).min(room[i])));
-        let [w, h] = drawn;
+        let view = area.stick(Stick::TopLeft, drawn);
+        let at = view.corners().0;
         let shows = many::shows();
         let over = cx.app.colours_over();
-        let foot = [x + space::WORD, y + h - space::WORD];
-        let wide = w - 2.0 * space::WORD;
+        let inset = view.pad(Pad::all(space::WORD));
+        let foot = inset.stick(Stick::BottomLeft, [0.0; 2]).corners().0;
+        let wide = inset.width();
         // A still of now hides the level while it is as it was.
         if let Some(now) = &over.now {
-            lay(cx, "now-still", now, [x, y], drawn, 1.0);
+            lay(cx, "now-still", now, at, view.size(), 1.0);
         }
         if shows == Shows::Now {
             return false;
@@ -231,12 +231,12 @@ impl Together {
             return true;
         };
         let to = if shows == Shows::Before { 1.0 } else { self.line };
-        lay(cx, "before-still", before, [x, y], drawn, to);
-        chip(ui, "Before", x + space::WORD, y + space::WORD, false);
+        lay(cx, "before-still", before, at, view.size(), to);
+        chip(ui, "Before", inset, Stick::TopLeft);
         if shows == Shows::Both {
-            chip(ui, "Now", x + w - space::WORD, y + space::WORD, true);
+            chip(ui, "Now", inset, Stick::TopRight);
             let tip = Tip::new("Before and now", "Drag it over the picture. The arrows move it too");
-            split(ui, "world-colours-line", &tip, [x, y], drawn, &mut self.line);
+            split(ui, "world-colours-line", &tip, at, view.size(), &mut self.line);
             bar::facts(ui, foot, wide, "Before and now", "Drag the line");
         }
         shows == Shows::Both
@@ -277,15 +277,13 @@ fn lay(cx: &mut Cx<'_, '_>, name: &str, picture: &Arc<Picture>, at: [f32; 2], [w
     icon::part(cx.ui, texture, at, [at[0] + right, at[1] + h], [u0, v0], [u, v1]);
 }
 
-/// A word on glass, its left end at `x`, or its right (`ends`).
+/// A word on glass in the named corner of the comparison.
 #[cfg(feature = "native")]
-fn chip(ui: &Ui, words: &str, x: f32, y: f32, ends: bool) {
-    let room = ui.calc_text_size(words)[0].ceil() + 1.0;
-    let w = room + 2.0 * space::WORD;
-    let x = if ends { x - w } else { x };
-    ui.set_cursor_screen_pos([x, y]);
-    bar::glass(ui, [w, size::TOOL]);
-    text(ui, &theme::paint(), x + space::WORD, y, size::TOOL, room, t::TEXT, words);
+fn chip(ui: &Ui, words: &str, room: Area, corner: Stick) {
+    let width = ui.calc_text_size(words)[0].ceil() + 2.0 * space::WORD;
+    let chip = room.stick(corner, [width, size::TOOL]);
+    let foot = chip.stick(Stick::BottomLeft, [0.0; 2]).corners().0;
+    bar::facts(ui, foot, chip.width(), words, "");
 }
 
 #[cfg(all(test, feature = "native"))]

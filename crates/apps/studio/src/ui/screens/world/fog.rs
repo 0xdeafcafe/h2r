@@ -31,7 +31,7 @@ use crate::ui::kit::icon::Icon;
 use crate::ui::kit::row::Row;
 use crate::ui::kit::tips::{Bound, Tip};
 use crate::ui::kit::tokens::{size, space};
-use crate::ui::kit::touch::{end_at, scroll};
+use crate::ui::kit::layout::{self, Area, Len, Pad};
 use crate::ui::shell::{Cx, Pane, Place, Status};
 pub(super) use places::under_the_level;
 use starts::Starts;
@@ -44,7 +44,7 @@ const VIEWS: [(FogView, &str, Icon, &str, &str, &str); 2] = [
     (FogView::Game, "fog-as-in-game", Icon::Controller, "As in game", "Leaves out what the game cannot do", "The mist as the game has it, or all of it"),
     (FogView::Off, "fog-off", Icon::Sun, "Without fog", "Clear air and no mist, in the picture alone. The level keeps its fog", "The level without fog, or with it"),
 ];
-const SIGHT_W: f32 = 104.0;
+const SIGHT_W: f32 = size::DIAL_ENTRY + space::EDGE;
 /// What a line of the mist's numbers starts at when nothing gives one.
 const SHEETS: (f32, f32, f32) = (0.4, 16.0, 0.4);
 
@@ -277,40 +277,38 @@ impl Fog {
         if !self.held {
             self.far = round_past(all.iter().map(|(_, s)| s.full).fold(0.0, f32::max));
         }
-        let [x, y] = ui.cursor_screen_pos();
-        let width = ui.content_region_avail()[0] - 2.0 * space::EDGE;
-        ui.set_cursor_screen_pos([x + space::EDGE, y + space::ICON]);
         let tip = Tip::new("How thick it is", "How much is hidden, by how far off it is. Drag where a fog starts, and where it is full")
             .note("The dashed line is how far you see, and all of the fog goes with it. The distance under the pointer is a ring in the picture");
         let first = air.near.or(air.beyond).map_or([0.0; 3], |r| r.colour);
         let given: Vec<Slope> = all.iter().map(|(_, s)| *s).collect();
         let (hides, colour) = (|far: f32| air.hides(far), |far: f32| air.colour(far).unwrap_or(first).map(display));
-        let line = HazeLine {
-            id: "fog-curve",
-            tip,
-            width,
-            far: self.far,
-            slopes: &given,
-            hides: &hides,
-            colour: &colour,
-            mark: cx.app.level_sight().map(|s| s.far),
-            off,
-        };
-        let hazed = line.show(ui);
-        self.ringed = hazed.over;
-        let foot = ui.cursor_screen_pos()[1];
         let mut painted = None;
-        if let Some(was) = stops::of(air) {
-            ui.set_cursor_screen_pos([x + space::EDGE, foot + space::ICON]);
-            let tip = Tip::new("Its colours", "The colour of the fog that is full at each stop. A level has one fog, or two");
-            let along = Along::units("Distance", [0.0, f64::from(self.far)]);
-            let mut now = was.clone();
-            if (Gradient { along, kept: Kept::Light, off, ..Gradient::new("fog-colours", tip, width) }).show(ui, &mut now).changed {
-                painted = stops::back(air, &was, &now);
+        let hazed = layout::column(ui, |column| column.inset(Pad::sides(space::EDGE, space::ICON), |graph| {
+            graph.gap(space::ICON);
+            let hazed = graph.put(|width| HazeLine {
+                id: "fog-curve",
+                tip,
+                width,
+                far: self.far,
+                slopes: &given,
+                hides: &hides,
+                colour: &colour,
+                mark: cx.app.level_sight().map(|s| s.far),
+                off,
+            }.show(ui));
+            if let Some(was) = stops::of(air) {
+                graph.put(|width| {
+                    let tip = Tip::new("Its colours", "The colour of the fog that is full at each stop. A level has one fog, or two");
+                    let along = Along::units("Distance", [0.0, f64::from(self.far)]);
+                    let mut now = was.clone();
+                    if (Gradient { along, kept: Kept::Light, off, ..Gradient::new("fog-colours", tip, width) }).show(ui, &mut now).changed {
+                        painted = stops::back(air, &was, &now);
+                    }
+                });
             }
-        }
-        let foot = ui.cursor_screen_pos()[1];
-        end_at(ui, [x, foot + space::ICON]);
+            hazed
+        }));
+        self.ringed = hazed.over;
         if let Some((n, to)) = hazed.slope {
             self.set_air(cx, with_slope(air, all[n].0, to));
         } else if let Some(far) = hazed.mark {
@@ -532,12 +530,14 @@ fn body(ui: &Ui, bands: &mut Bands, was: &Body, body: &mut Body) -> bool {
         let tip = Tip::new("Takes the light", "How much of the light that falls on it it gives back. 1 is as mist does");
         let usual = (body.takes != was.takes).then(|| was.takes.to_string());
         let reset = land::property(ui, "fog-takes-light", tip, usual.as_deref(), |w| {
-            crate::ui::kit::bar::action_group_spaced(ui, space::icon(), |row| {
-                let w = w - size::field() - space::icon();
-                row.item(w, |ui| Number::new("fog-takes-light", tip, w).ends([0.0, 8.0]).step(0.01, 2).show(ui, &mut body.takes));
-                let does = "Hold it down: the picture has this mist without the light in it, until you let go";
-                row.item(size::field(), |ui| Tool::new("fog-light-off", Icon::Light, "Without its light", does).key(Bound::None).side(size::field()).show(ui));
-                dark = ui.is_item_active();
+            layout::across(ui, [w, size::field()], &[Len::REST, Len::Is(size::field())], space::icon(), |n, cell| {
+                if n == 0 {
+                    Number::new("fog-takes-light", tip, cell.width()).ends([0.0, 8.0]).step(0.01, 2).show(ui, &mut body.takes);
+                } else {
+                    let does = "Hold it down: the picture has this mist without the light in it, until you let go";
+                    Tool::new("fog-light-off", Icon::Light, "Without its light", does).key(Bound::None).side(cell.width()).show(ui);
+                    dark = ui.is_item_active();
+                }
             });
         });
         if reset {
@@ -624,7 +624,7 @@ impl Hand for Fog {
             return;
         }
         let (ui, room) = (cx.ui, cx.room);
-        scroll(ui, "##fog-pane", room, || self.draw(cx));
+        Area::here(ui, room).scroll(ui, "##fog-pane", |column| column.put(|_| self.draw(cx)));
     }
 
     fn facts(&self, app: &App) -> Option<(String, String)> {
