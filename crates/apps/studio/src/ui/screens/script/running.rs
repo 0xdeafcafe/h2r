@@ -41,7 +41,7 @@ impl Running {
         let Some(picture) = picture else { return; };
         let ui = cx.ui;
         let width = ui.content_region_avail()[0];
-        Area::here(ui, [width, size::LEVEL_CARD]).draw(ui, |area| {
+        Area::here(ui, [width, size::SCRIPT_PICTURE]).draw(ui, |area| {
             let (top, bottom) = area.corners();
             card::cover(ui, picture, top, bottom, [0.5; 2]);
             let glass = area.pad(Pad::all(space::EDGE));

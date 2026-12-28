@@ -224,7 +224,7 @@ impl List {
                 if end == bar::End::Left {
                     bar::word(ui, "Group by");
                     let tip = Tip::new("Group by", "Choose how the script list is grouped");
-                    let width = w.min(size::FACT_LABEL[1]);
+                    let width = w.min(size::SCRIPT_GROUP_BY);
                     bar::centred(ui, size::field(), || {
                         Combo::new("scripts-group", tip, GROUPING[current].0, width).list(ui, || {
                             for (i, (words, help)) in GROUPING.into_iter().enumerate() {
