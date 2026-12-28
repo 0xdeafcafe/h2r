@@ -33,6 +33,15 @@ impl Depth {
         out
     }
 
+    /// The same picture with `faces` in it too.
+    pub fn with(&self, faces: impl IntoIterator<Item = [Place; 3]>) -> Self {
+        let mut out = self.clone();
+        for face in faces {
+            out.lay(face);
+        }
+        out
+    }
+
     fn lay(&mut self, face: [Place; 3]) {
         if face.iter().any(|(p, far)| !(p[0].is_finite() && p[1].is_finite() && *far > 0.0)) {
             return;
@@ -103,6 +112,15 @@ mod tests {
         assert!(depth.sees(([0.1, 0.5], 3.0)), "beside it");
         assert!(depth.sees(([0.25, 0.5], 2.0)), "along its side");
         assert!(depth.sees(([1.4, 0.5], 3.0)) && !depth.sees(([0.1, 0.1], -1.0)));
+    }
+
+    #[test]
+    fn what_stands_round_a_part_hides_it_too() {
+        let round = Depth::new(1.6, square(2.0));
+        let behind = ([0.5, 0.5], 3.0);
+        assert!(!round.with(square(3.0)).sees(behind));
+        assert!(!round.sees(behind) && round.with(square(1.0)).sees(([0.5, 0.5], 1.0)));
+        assert!(!round.with(square(1.0)).sees(([0.5, 0.5], 2.0)));
     }
 
     #[test]

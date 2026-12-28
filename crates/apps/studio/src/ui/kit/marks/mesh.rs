@@ -32,6 +32,8 @@ pub(crate) type Corners = [[f32; 2]; 3];
 /// The mesh that is worked on.
 #[derive(Clone, Copy, Debug, Default)]
 pub(crate) struct Mesh<'a> {
+    /// What stands round it, fainter.
+    pub around: &'a [Edge],
     pub edges: &'a [Edge],
     /// Its corners, while they are what is picked.
     pub points: &'a [[f32; 2]],
@@ -101,6 +103,9 @@ impl Over {
     pub(crate) fn mesh(&self, ui: &Ui, mesh: &Mesh<'_>) {
         let dl = theme::paint();
         let _clip = dl.clip(self.min, self.max);
+        for [a, b] in mesh.around {
+            dl.add_line(self.at(*a), self.at(*b), theme::ink(t::MESH_AROUND)).thickness(hair(ui)).build();
+        }
         for [a, b] in mesh.edges {
             dl.add_line(self.at(*a), self.at(*b), theme::ink(t::MESH_EDGE)).thickness(hair(ui)).build();
         }

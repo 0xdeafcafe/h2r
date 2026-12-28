@@ -6,7 +6,7 @@
 use std::collections::BTreeMap;
 
 use geometry_edit::mesh_edit::math::{self, Vec3};
-use geometry_edit::mesh_edit::{Affine, EdgeId, MergeAt, Mesh, MeshOp, SelectMode};
+use geometry_edit::mesh_edit::{Affine, EdgeId, MergeAt, Mesh, MeshOp, SelectMode, SliceKeep};
 
 use crate::app::mesh_tool::{self, AdjustUnit};
 
@@ -31,9 +31,19 @@ pub(super) enum Slot {
     Round,
     Island,
     Margin,
+    SliceAcross,
+    SliceThrough,
+    SliceBy,
+    SliceKeeps,
+    SliceCloses,
+    MirrorAcross,
+    MirrorThrough,
+    MirrorBy,
+    MirrorKeeps,
+    Half,
 }
 
-const SLOTS: usize = Slot::Margin as usize + 1;
+const SLOTS: usize = Slot::Half as usize + 1;
 
 /// How a number is drawn and what it may be.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -97,6 +107,11 @@ impl Numbers {
             (Slot::Round, 30.0),
             (Slot::Island, 66.0),
             (Slot::Margin, 0.01),
+            (Slot::SliceAcross, 1.0),
+            (Slot::SliceCloses, 1.0),
+            (Slot::MirrorAcross, 1.0),
+            (Slot::MirrorThrough, 1.0),
+            (Slot::MirrorKeeps, 1.0),
         ] {
             n.set(slot, v);
         }
@@ -123,7 +138,10 @@ pub(super) enum Op {
     Inset,
     Bevel,
     Cut,
+    Slice,
     Divide,
+    Mirror,
+    CopyHalf,
     Join,
     Weld,
     Merge,
@@ -135,14 +153,20 @@ pub(super) enum Op {
 }
 
 const LENGTH: Look = Look::Length { back: false };
+/// The axis a plane stands across, as the model stands.
+const ACROSS: Look = Look::One(&["X, front to back", "Y, side to side", "Z, up and down"]);
+const THROUGH: Look = Look::One(&["What is picked", "The model's middle"]);
 
 impl Op {
-    pub(super) const ALL: [Self; 13] = [
+    pub(super) const ALL: [Self; 16] = [
         Self::Pull,
         Self::Inset,
         Self::Bevel,
         Self::Cut,
+        Self::Slice,
         Self::Divide,
+        Self::Mirror,
+        Self::CopyHalf,
         Self::Join,
         Self::Weld,
         Self::Merge,
@@ -159,6 +183,9 @@ impl Op {
             Self::Inset => "Inset",
             Self::Bevel => "Bevel",
             Self::Cut => "Cut",
+            Self::Slice => "Slice",
+            Self::Mirror => "Mirror",
+            Self::CopyHalf => "Copy half",
             Self::Divide => "Divide",
             Self::Join => "Bridge",
             Self::Weld => "Weld",
@@ -177,6 +204,9 @@ impl Op {
             Self::Inset => "Makes smaller faces inside the ones picked, with a ring round them",
             Self::Bevel => "Turns each edge into a narrow face",
             Self::Cut => "Cuts all the way round through the edge under the pointer, or the one picked",
+            Self::Slice => "Cuts straight through the faces picked, whatever their sides are",
+            Self::Mirror => "Turns the faces picked over, or adds their mirror image",
+            Self::CopyHalf => "Copies one half of the faces picked over the other, turned over",
             Self::Divide => "Puts points along the edges",
             Self::Join => "Joins two open edges with faces, or fills the hole the edges go round",
             Self::Weld => "Makes one point of points that are nearly in the same place",
@@ -196,6 +226,9 @@ impl Op {
             Self::Inset => "I",
             Self::Bevel => "Cmd+B",
             Self::Cut => "Cmd+R",
+            Self::Slice => "K",
+            Self::Mirror => "Shift+M",
+            Self::CopyHalf => "Shift+K",
             Self::Join => "J",
             Self::Merge => "M",
             Self::Quads => "Alt+J",
@@ -229,6 +262,34 @@ impl Op {
                 const F: [Field; 2] = [
                     field(Slot::Cuts, "cuts", "Cuts", "How many, side by side", Look::Count([1.0, 32.0])),
                     field(Slot::CutAt, "cut-at", "At", "Where one cut goes, along the edges it crosses", Look::Percent([0.0, 100.0])),
+                ];
+                &F
+            }
+            Self::Slice => {
+                const F: [Field; 5] = [
+                    field(Slot::SliceAcross, "slice-across", "Across", "The axis the cut stands across", ACROSS),
+                    field(Slot::SliceThrough, "slice-through", "Through", "Where the cut stands before it is moved", THROUGH),
+                    field(Slot::SliceBy, "slice-by", "Moved by", "How far along its axis the cut is from there", Look::Length { back: true }),
+                    field(Slot::SliceKeeps, "slice-keeps", "Keeps", "What is left. The far half is the one with the larger numbers on the axis", Look::One(&["Both halves", "The far half", "The near half"])),
+                    field(Slot::SliceCloses, "slice-closes", "Close it", "Puts a face over the cut when a half goes", Look::Yes),
+                ];
+                &F
+            }
+            Self::Mirror => {
+                const F: [Field; 4] = [
+                    field(Slot::MirrorAcross, "mirror-across", "Across", "The axis the mirror stands across", ACROSS),
+                    field(Slot::MirrorThrough, "mirror-through", "Through", "Where the mirror stands before it is moved", THROUGH),
+                    field(Slot::MirrorBy, "mirror-by", "Moved by", "How far along its axis the mirror is from there", Look::Length { back: true }),
+                    field(Slot::MirrorKeeps, "mirror-keeps", "Keep both", "Leaves what is picked where it is and adds its mirror image", Look::Yes),
+                ];
+                &F
+            }
+            Self::CopyHalf => {
+                const F: [Field; 4] = [
+                    field(Slot::MirrorAcross, "half-across", "Across", "The axis the two halves lie along", ACROSS),
+                    field(Slot::MirrorThrough, "half-through", "Through", "Where the halves meet before that is moved", THROUGH),
+                    field(Slot::MirrorBy, "half-by", "Moved by", "How far along its axis the halves meet from there", Look::Length { back: true }),
+                    field(Slot::Half, "half", "Copies", "The half that stays. The far one has the larger numbers on the axis", Look::One(&["The far half", "The near half"])),
                 ];
                 &F
             }
@@ -297,10 +358,14 @@ impl Op {
             Self::Bevel | Self::Divide if edges == 0 => Some("Pick the edges first"),
             Self::Bevel => mesh.can_bevel().is_err().then_some("Pick edges between two faces, and apart from each other"),
             Self::Divide => None,
-            Self::Cut => (near.is_none() && edges == 0).then_some("Point at the edge to cut across, or pick it"),
+            Self::Cut => match near.or_else(|| sel.edges().filter(|e| mesh.is_edge(*e)).min()) {
+                None => Some("Point at the edge to cut across, or pick it"),
+                // The game's own shapes are all triangles.
+                Some(edge) => (mesh.edge_ring(edge).len() < 2).then_some("A cut goes round faces with four sides. Pick the faces and Join triangles first, or Slice them"),
+            },
             Self::Join => (edges < 2).then_some("Pick two open edges to join, or the edges round a hole"),
             Self::Weld | Self::Merge => (points < 2).then_some("Pick two or more points first"),
-            Self::Inset | Self::Fewer | Self::Even | Self::Quads | Self::Smooth | Self::Unwrap => (faces == 0).then_some("Pick the faces first"),
+            Self::Inset | Self::Slice | Self::Mirror | Self::CopyHalf | Self::Fewer | Self::Even | Self::Quads | Self::Smooth | Self::Unwrap => (faces == 0).then_some("Pick the faces first"),
         }
     }
 
@@ -314,6 +379,23 @@ impl Op {
                 Some(edge) => MeshOp::LoopCut { edge, cuts: n.count(Slot::Cuts), factor: n.get(Slot::CutAt).clamp(0.0, 1.0) },
                 None => return Vec::new(),
             },
+            Self::Slice => {
+                let (point, normal) = plane(n, seed, [Slot::SliceAcross, Slot::SliceThrough, Slot::SliceBy], false);
+                let keep = match n.get(Slot::SliceKeeps).round() as i32 {
+                    1 => SliceKeep::Front,
+                    2 => SliceKeep::Back,
+                    _ => SliceKeep::Both,
+                };
+                MeshOp::Slice { point, normal, keep, fill: n.get(Slot::SliceCloses) > 0.5 }
+            }
+            Self::Mirror => {
+                let (point, normal) = plane(n, seed, MIRROR, false);
+                MeshOp::Mirror { point, normal, copy: n.get(Slot::MirrorKeeps) > 0.5 }
+            }
+            Self::CopyHalf => {
+                let (point, normal) = plane(n, seed, MIRROR, n.get(Slot::Half) > 0.5);
+                return vec![MeshOp::Slice { point, normal, keep: SliceKeep::Front, fill: false }, MeshOp::Mirror { point, normal, copy: true }];
+            }
             Self::Divide => MeshOp::Subdivide { cuts: n.count(Slot::Parts) },
             Self::Join => match seed.pair {
                 Some((a, b)) => MeshOp::Bridge { a, b },
@@ -361,6 +443,19 @@ impl Seed {
             pair: mesh_tool::bridge_pair(mesh),
         }
     }
+}
+
+const MIRROR: [Slot; 3] = [Slot::MirrorAcross, Slot::MirrorThrough, Slot::MirrorBy];
+
+/// The plane an operation goes by, as a point on it and the way it faces:
+/// to the far half, or to the near one when `back`.
+fn plane(n: &Numbers, seed: &Seed, [across, through, by]: [Slot; 3], back: bool) -> (Vec3, Vec3) {
+    let k = (n.get(across).round().max(0.0) as usize).min(2);
+    let mut point = if n.get(through) > 0.5 { [0.0; 3] } else { seed.centre };
+    point[k] += n.get(by);
+    let mut normal = [0.0; 3];
+    normal[k] = if back { -1.0 } else { 1.0 };
+    (point, normal)
 }
 
 /// Out in steps, each a ring of faces, the end narrower than the start.
@@ -505,7 +600,7 @@ mod tests {
         let mut n = Numbers::for_size(1.0);
         // Far enough for the corners of the face to meet.
         n.set(Slot::Weld, 2.0);
-        for op in [Op::Pull, Op::Inset, Op::Bevel, Op::Cut, Op::Divide, Op::Weld, Op::Merge, Op::Smooth, Op::Unwrap] {
+        for op in [Op::Pull, Op::Inset, Op::Bevel, Op::Cut, Op::Slice, Op::Divide, Op::Mirror, Op::Weld, Op::Merge, Op::Smooth, Op::Unwrap] {
             let mut m = m.clone();
             if op == Op::Bevel {
                 assert!(op.off(&m, None).is_some(), "the sides of a face meet");
@@ -516,6 +611,73 @@ mod tests {
             let steps = op.build(&n, &Seed::of(&m, None));
             run(&mut m, &steps);
         }
+    }
+
+    /// A cube with its middle on nought and all of it picked.
+    fn middle_cube() -> Mesh {
+        let mut m = fixtures::cube(2.0);
+        let (lo, hi) = extent(&m).unwrap();
+        let mid = [0, 1, 2].map(|i| -(lo[i] + hi[i]) * 0.5);
+        run(&mut m, &[MeshOp::Mode { mode: SelectMode::Face }, MeshOp::SelectAll, MeshOp::Transform { matrix: Affine::translate(mid).rows, pivot: Some([0.0; 3]) }]);
+        m
+    }
+
+    #[test]
+    fn a_slice_goes_where_it_is_moved_and_keeps_the_half_asked_for() {
+        let mut m = middle_cube();
+        let mut n = Numbers::for_size(1.0);
+        n.set(Slot::SliceAcross, 2.0);
+        n.set(Slot::SliceBy, 0.5);
+        n.set(Slot::SliceKeeps, 2.0);
+        let ops = Op::Slice.build(&n, &Seed::of(&m, None));
+        assert!(mesh_tool::redoable(&ops));
+        run(&mut m, &ops);
+        let (lo, hi) = extent(&m).unwrap();
+        assert!((hi[2] - 0.5).abs() < 1e-4 && (lo[2] + 1.0).abs() < 1e-4, "{lo:?} {hi:?}");
+        assert!(m.edge_ids().all(|e| m.edge_face_count(e) == 2), "the cut is closed");
+    }
+
+    #[test]
+    fn a_mirror_turns_over_what_is_picked_or_adds_to_it() {
+        let away = |m: &mut Mesh| run(m, &[MeshOp::Transform { matrix: Affine::translate([0.0, 3.0, 0.0]).rows, pivot: Some([0.0; 3]) }]);
+        for (both, faces, least) in [(1.0, 12, -4.0), (0.0, 6, -4.0)] {
+            let mut m = middle_cube();
+            away(&mut m);
+            let mut n = Numbers::for_size(1.0);
+            n.set(Slot::MirrorKeeps, both);
+            let ops = Op::Mirror.build(&n, &Seed::of(&m, None));
+            run(&mut m, &ops);
+            let (lo, hi) = extent(&m).unwrap();
+            assert_eq!(m.face_count(), faces);
+            assert!((lo[1] - least).abs() < 1e-4 && (hi[1] - if both > 0.5 { 4.0 } else { -2.0 }).abs() < 1e-4, "{lo:?} {hi:?}");
+        }
+    }
+
+    #[test]
+    fn a_half_is_copied_over_the_other() {
+        let mut m = middle_cube();
+        // One corner of the far half stands out.
+        let far = m.vert_ids().find(|v| m.position(*v).iter().all(|p| *p > 0.0)).unwrap();
+        run(&mut m, &[MeshOp::MoveVerts { moves: vec![(far.0, [1.0, 2.0, 1.0])] }]);
+        let mut near = m.clone();
+        run(&mut m, &Op::CopyHalf.build(&Numbers::for_size(1.0), &Seed::of(&near, None)));
+        let (lo, hi) = extent(&m).unwrap();
+        assert!((lo[1] + 2.0).abs() < 1e-4 && (hi[1] - 2.0).abs() < 1e-4, "{lo:?} {hi:?}");
+        let mut n = Numbers::for_size(1.0);
+        n.set(Slot::Half, 1.0);
+        let ops = Op::CopyHalf.build(&n, &Seed::of(&near, None));
+        run(&mut near, &ops);
+        let (lo, hi) = extent(&near).unwrap();
+        assert!((lo[1] + 1.0).abs() < 1e-4 && (hi[1] - 1.0).abs() < 1e-4, "{lo:?} {hi:?}");
+    }
+
+    #[test]
+    fn a_cut_round_triangles_says_what_to_do_first() {
+        let mut m = middle_cube();
+        run(&mut m, &[MeshOp::Triangulate]);
+        let why = Op::Cut.off(&m, None).unwrap();
+        assert!(why.contains(Op::Quads.words()) && why.contains(Op::Slice.words()), "{why}");
+        assert_eq!(Op::Cut.off(&middle_cube(), None), None);
     }
 
     #[test]

@@ -123,6 +123,8 @@ pub fn redoable(ops: &[MeshOp]) -> bool {
                 | MeshOp::Bevel { .. }
                 | MeshOp::LoopCut { .. }
                 | MeshOp::Subdivide { .. }
+                | MeshOp::Slice { .. }
+                | MeshOp::Mirror { .. }
                 | MeshOp::Merge { .. }
                 | MeshOp::Weld { .. }
                 | MeshOp::Delete { .. }
