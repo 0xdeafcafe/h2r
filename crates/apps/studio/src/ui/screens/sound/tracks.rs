@@ -415,8 +415,8 @@ impl View {
                 self.highs.insert(track, high);
             }
             Hit::Open(_) => cx.show_pane(PROPERTIES),
-            Hit::Menu { on, at } => {
-                menu::open_here(cx.ui, MENU);
+            Hit::Menu { on, at, anchor } => {
+                menu::open_at(cx.ui, MENU, anchor);
                 return Some((on, at));
             }
             Hit::Play => super::play(cx, id),

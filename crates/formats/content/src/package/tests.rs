@@ -672,6 +672,17 @@ fn a_material_look_item_reads_and_has_client_scope() {
     assert_eq!(Kind::MaterialLook.scope(), ItemScope::Client);
 }
 
+/// A `links` item reads by its name and has client scope: each player's own
+/// menus read it.
+#[test]
+fn a_links_item_reads_and_has_client_scope() {
+    let text = "[package]\nformat = 1\nid = \"menus\"\nname = \"Menus\"\n\n\
+        [[item]]\nkind = \"links\"\nsource = \"links.yaml\"\nmaps = \"all\"\n";
+    let m = Manifest::from_toml(text).unwrap();
+    assert_eq!(m.items[0].kind, Kind::Links);
+    assert_eq!(Kind::Links.scope(), ItemScope::Client);
+}
+
 /// A `material` item reads by its name and has client scope.
 #[test]
 fn a_material_item_reads_and_has_client_scope() {

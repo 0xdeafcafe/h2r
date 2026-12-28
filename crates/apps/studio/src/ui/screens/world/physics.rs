@@ -167,12 +167,11 @@ impl Physics {
         readings(cx);
         state_of(ui, &cx.app.physics_lab);
         let (mut stop, mut clear) = (false, false);
-        land::acts(ui, |w| {
+        land::action_row(ui, |w, buttons| {
             let half = land::half(w);
-            stop = Button::new("physics-stop", "Stop following", "Lets go of it and of its readings").width(half).show(ui);
-            ui.same_line_with_spacing(0.0, space::WORD);
+            stop = buttons.show(Button::new("physics-stop", "Stop following", "Lets go of it and of its readings").width(half));
             let off = (cx.app.physics_lab.samples().is_empty() && cx.app.physics_lab.events().is_empty()).then_some("Nothing was read yet");
-            clear = Button::new("physics-clear", "Start again", "Forgets the readings so far, and follows it on").width(half).off(off).show(ui);
+            clear = buttons.show(Button::new("physics-clear", "Start again", "Forgets the readings so far, and follows it on").width(half).off(off));
         });
         if stop {
             cx.app.physics_lab.select(None);
@@ -218,11 +217,10 @@ fn clock(ui: &Ui, app: &mut App) {
         Route::Rest | Route::Session => None,
     });
     let (mut run, mut step) = (false, false);
-    land::acts(ui, |w| {
+    land::action_row(ui, |w, buttons| {
         let half = land::half(w);
-        run = Button::new("physics-run", words, does).width(half).off(off).show(ui);
-        ui.same_line_with_spacing(0.0, space::WORD);
-        step = Button::new("physics-step", "One tick", "Runs the game for a thirtieth of a second").width(half).off(step_off).show(ui);
+        run = buttons.show(Button::new("physics-run", words, does).width(half).off(off));
+        step = buttons.show(Button::new("physics-step", "One tick", "Runs the game for a thirtieth of a second").width(half).off(step_off));
     });
     if run {
         app.pairing.requests.push(request);
@@ -310,12 +308,11 @@ fn readings(cx: &mut Cx<'_, '_>) {
     let elsewhere = (lab.map() != cx.app.session.map_name()).then_some("The game runs another level than the one open");
     let elsewhere = elsewhere.or(at.is_none().then_some("It is not read yet"));
     let (mut latest, mut look) = (false, false);
-    land::acts(ui, |w| {
+    land::action_row(ui, |w, buttons| {
         let half = land::half(w);
         let off = following.then_some("It shows the newest already");
-        latest = Button::new("physics-latest", "The newest", "Shows each reading as it comes in").width(half).off(off).show(ui);
-        ui.same_line_with_spacing(0.0, space::WORD);
-        look = Button::new("physics-look", "Look at it", "Goes to where it was in the level").width(half).off(elsewhere).show(ui);
+        latest = buttons.show(Button::new("physics-latest", "The newest", "Shows each reading as it comes in").width(half).off(off));
+        look = buttons.show(Button::new("physics-look", "Look at it", "Goes to where it was in the level").width(half).off(elsewhere));
     });
     if latest {
         cx.app.physics_lab.latest();

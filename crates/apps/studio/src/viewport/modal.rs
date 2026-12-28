@@ -305,7 +305,7 @@ impl ViewportView {
         self.disarm();
         if kind == Kind::Steer {
             // The pane it was asked from lets go of the arrows and Enter.
-            theme::leave_panel();
+            crate::ui::kit::pane::window::release_focus();
         }
         // Its own maths are the World's, so where it is and who looks at it
         // are not asked.

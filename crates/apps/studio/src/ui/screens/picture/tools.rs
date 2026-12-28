@@ -25,7 +25,7 @@ use crate::ui::kit::menu::{self, MenuRow};
 use crate::ui::kit::tabs;
 use crate::ui::kit::tips::{Bound, Tip};
 use crate::ui::kit::tokens::{self as t, size, space};
-use crate::ui::kit::touch::{fill, line, over, touch};
+use crate::ui::kit::touch::{fill_value as fill, line, over, touch};
 use crate::ui::screens::model::free;
 use crate::ui::screens::parts::Run;
 use crate::ui::shell::Cx;
@@ -112,10 +112,31 @@ fn small(ui: &Ui, app: &mut App, press: Option<Option<&str>>) {
     bar::gap(ui);
 }
 
+fn strength(ui: &Ui, hand: &mut Hand) {
+    share(ui, "picture-flow", "Flow", "How much one pass puts down. 1 to 0 set it", &mut hand.flow);
+    if hand.has_edge() {
+        bar::next(ui);
+        share(ui, "picture-soft", "Soft edge", "How much of the brush fades out. Shift and [ or ] step it", &mut hand.soft);
+    }
+}
+
+/// Before there is a picture, show only the brush settings that fit.
+pub(super) fn new_options(ui: &Ui, hand: &mut Hand, why: &str, room: f32) {
+    let _off = crate::ui::kit::touch::disabled::off(ui, Some(why));
+    let width = |label: &str| ui.calc_text_size(label)[0].ceil() + 2.0 * space::ICON + NUMBER_W + bar::NEXT;
+    if width("Size") <= room {
+        pixels(ui, "picture-size", "Size", "How wide the brush is, in pixels", SIZES, &mut hand.size);
+        if width("Size") + width("Flow") + width("Soft edge") <= room {
+            bar::next(ui);
+            strength(ui, hand);
+        }
+    }
+}
+
 /// The options of the tool in hand, in `room` points. `press` is there when a
 /// stroke can sink into the bumps too, with why it can't here.
 pub(super) fn options(ui: &Ui, app: &mut App, hand: &mut Hand, press: Option<Option<&str>>, off: Option<&str>, room: f32) {
-    let _off = theme::off(ui, off);
+    let _off = crate::ui::kit::touch::disabled::off(ui, off);
     match hand.hold {
         hold if hold.strokes() => {
             let press = press.filter(|_| matches!(hold, Hold::Brush | Hold::Line));
@@ -125,11 +146,7 @@ pub(super) fn options(ui: &Ui, app: &mut App, hand: &mut Hand, press: Option<Opt
             if !in_words {
                 small(ui, app, press);
             }
-            share(ui, "picture-flow", "Flow", "How much one pass puts down. 1 to 0 set it", &mut hand.flow);
-            if hand.has_edge() {
-                bar::next(ui);
-                share(ui, "picture-soft", "Soft edge", "How much of the brush fades out. Shift and [ or ] step it", &mut hand.soft);
-            }
+            strength(ui, hand);
             if in_words {
                 bar::gap(ui);
                 let tip = Tip::new(PIECE[0], PIECE[1]);
@@ -363,7 +380,7 @@ pub(super) fn strip(ui: &Ui, app: &mut App, hand: &mut Hand, off: Option<&str>) 
 /// The colour that paints over the one behind it. The front one opens the
 /// Colour pane, the one behind takes its place.
 fn swatches(ui: &Ui, hand: &mut Hand, off: Option<&str>) -> bool {
-    let _off = theme::off(ui, off);
+    let _off = crate::ui::kit::touch::disabled::off(ui, off);
     let [x, y] = ui.cursor_screen_pos();
     let hex = |c: [u8; 3]| format!("#{:02X}{:02X}{:02X}", c[0], c[1], c[2]);
     let draw = |at: [f32; 2], c: [u8; 3], id: &str, tip: &Tip<'_>| {

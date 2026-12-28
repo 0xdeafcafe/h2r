@@ -36,9 +36,6 @@ const LONGEST_WAIT: f32 = 600.0;
 /// When a detail is heard, in words.
 const WHENS: [(When, &str); 3] = [(When::Always, "Always"), (When::Usual, "Not in the alternate"), (When::Alternate, "Only in the alternate")];
 
-/// What a save does where there is no package to save into.
-const DOWNLOADED: &str = "Save downloads its start, its loop and its end as WAVs. h2studio puts them in the game";
-
 /// Plays the join, or stops it.
 pub(in crate::ui::screens::sound) fn join(cx: &mut Cx<'_, '_>, id: u64) {
     let on = cx.app.mix_joining(id);
@@ -162,8 +159,7 @@ impl Side {
         let takes = cx.app.mix_takes(id);
         let on = takes.places.iter().position(|p| p.0 == into);
         if takes.places.is_empty() {
-            let words = if cfg!(feature = "native") { "Save makes a new looping sound of it, with a sound for its start, its loop and its end" } else { DOWNLOADED };
-            land::say(ui, Level::Info, words);
+            land::say(ui, Level::Info, "Save makes a new looping sound of it, with a sound for its start, its loop and its end");
         } else {
             let mut words: Vec<&str> = takes.places.iter().map(|p| p.1.as_str()).collect();
             // It is asked for what it has not.
@@ -194,11 +190,8 @@ impl Side {
             ]) {
                 said(ui, key, Tip::new(words, does), shown);
             }
-            if cfg!(not(feature = "native")) {
-                land::say(ui, Level::Info, DOWNLOADED);
-            }
         }
-        if into.detail.is_some() && cfg!(feature = "native") {
+        if into.detail.is_some() {
             detail(cx, id, now, &takes, held);
         }
         if takes.part {

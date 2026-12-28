@@ -2,10 +2,12 @@
 
 use std::path::PathBuf;
 
+use hud_edit::shapes::WINDOWS;
 use hud_edit::{Value, WidgetKey, WidgetKind};
 
 use super::*;
 use crate::app::Action;
+use crate::app::menus::{MenusAction, Size};
 
 struct Temp(PathBuf);
 impl Drop for Temp {
@@ -47,10 +49,11 @@ fn margins(sheet: &Sheet, cell: usize, id: &str) -> [f32; 2] {
 #[test]
 fn a_piece_keeps_its_distance_from_its_corner_in_every_window() {
     let (_t, mut app, front) = open("corner");
+    app.shapes.on = true;
     for corner in [1, 0] {
         app.dispatch(Action::HudSet(FIRST, "anchor".into(), Value::Int(corner), false));
         let sheet = app.flat_shapes(&front).unwrap();
-        assert_eq!(sheet.cells.len(), 9);
+        assert_eq!(sheet.cells.len(), 3 * app.menus.windows().len());
         let side = usize::from(corner == 0);
         for mode in Mode::ALL {
             let of = |window| margins(&sheet, sheet.cell(window, mode).unwrap(), "bitmap:0");
@@ -67,6 +70,8 @@ fn a_piece_keeps_its_distance_from_its_corner_in_every_window() {
 #[test]
 fn a_sheet_is_drawn_again_only_for_another_picture() {
     let (_t, mut app, front) = open("again");
+    assert!(app.flat_shapes(&front).is_none(), "at 4:3 the picture is the window");
+    app.shapes.on = true;
     let first = app.flat_shapes(&front).unwrap();
     assert!(Arc::ptr_eq(&first, &app.flat_shapes(&front).unwrap()));
     app.shapes.centred = true;
@@ -82,6 +87,7 @@ fn a_sheet_is_drawn_again_only_for_another_picture() {
 #[test]
 fn a_box_on_the_sheet_is_the_same_one_at_640_by_480() {
     let (_t, mut app, front) = open("back");
+    app.shapes.on = true;
     let sheet = app.flat_shapes(&front).unwrap();
     let wide = &sheet.cells[sheet.cell(2, Mode::Full).unwrap()];
     for spot in &wide.spots {
@@ -101,12 +107,26 @@ fn a_menu_is_in_the_middle_of_every_window() {
     let states = crate::app::UiScreens::tree().into_iter().find(|(n, _)| *n == "kit.example").unwrap().1;
     app.dispatch(Action::UiPick(crate::app::Pick::Native { screen: "kit.example".into(), state: states[0].clone() }));
     assert!(app.ui_screens.background().is_some(), "ours has its background");
+    app.shapes.on = true;
     let sheet = app.flat_shapes(&front).unwrap();
-    assert_eq!(sheet.cells.len(), WINDOWS.len());
+    assert_eq!(sheet.cells.len(), app.menus.windows().len());
     let of = |n: usize| margins(&sheet, n, "title");
     assert_eq!(of(1), of(0), "the safe area goes with it");
     let left = |n: usize| sheet.cells[n].spots[0].at()[0] - sheet.cells[n].spots[0].piece.at[0];
     assert_eq!(left(1) - left(0), (640.0 + shape::GAP as f32) + 107.0);
+}
+
+#[test]
+fn a_window_of_any_size_is_drawn_alone() {
+    let (_t, mut app, front) = open("alone");
+    for (size, wide) in [(Size::Hd, 853), (Size::Wide, 1120), (Size::Own, 700)] {
+        app.run_menus(if size == Size::Own { MenusAction::Own(700) } else { MenusAction::Size(size) });
+        let sheet = app.flat_shapes(&front).unwrap();
+        assert_eq!(sheet.cells.len(), 1);
+        assert_eq!(sheet.size(), [wide as f32, 480.0]);
+    }
+    app.run_menus(MenusAction::Size(Size::Tv));
+    assert!(app.flat_shapes(&front).is_none());
 }
 
 #[test]

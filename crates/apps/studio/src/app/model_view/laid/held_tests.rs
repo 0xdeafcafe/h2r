@@ -1,9 +1,11 @@
 //! Taking hold of faces on the picture, over the two invented squares of
 //! `laid_tests`.
 
+use map::TagId;
+
 use super::tests::piece;
-use super::held::{Map, shelves};
-use super::{Laid, Tile};
+use super::held::{GAP, Map, shelves};
+use super::{Laid, Made, Sheet, Tile, others};
 
 fn near(a: [f32; 2], b: [f32; 2]) -> bool {
     (0..2).all(|i| (a[i] - b[i]).abs() < 1e-3)
@@ -105,6 +107,43 @@ fn packed_pieces_are_inside_and_those_that_share_still_do() {
     assert!(held.corners.iter().flatten().all(|p| map.at(*p).iter().all(|v| (0.0..=64.0).contains(v))));
     let round = Laid::new(&piece, 0, Tile { times: [2.0; 2], from: [0.0; 2] }, [64, 64]);
     assert!(round.packed().is_err());
+}
+
+#[test]
+fn pieces_are_laid_beside_what_other_materials_show() {
+    let mut piece = piece();
+    let mut lay = |ours: f32| {
+        // The other material has the left half of the picture, and this one
+        // some of that.
+        for (n, v) in piece.model.model.vertices.iter_mut().enumerate() {
+            let [x, y] = [n % 4 == 1 || n % 4 == 2, n % 4 < 2].map(|on| if on { 1.0 } else { 0.0 });
+            v.uv = if n < 4 { [x * ours, y * ours] } else { [x * 0.5, y] };
+        }
+        let made = |bitmap| {
+            let sheet = |bitmap| Sheet { name: "Base map".to_owned(), bitmap: TagId(bitmap), image: 0, tile: None };
+            [(0, 5), (1, bitmap)].map(|(material, bitmap)| Made { material, shader: String::new(), sheets: vec![sheet(bitmap)] })
+        };
+        assert!(others(&piece, &made(6), 0).is_empty(), "it wears another picture");
+        Laid::new(&piece, 0, Tile::default(), [256, 256]).with_others(others(&piece, &made(5), 0))
+    };
+    let packed = |laid: &Laid| {
+        let all = laid.packed().unwrap();
+        let [(held, map)] = &all[..] else { panic!("one piece") };
+        (map.0[0][0], held.ends.map(|p| map.at(p)))
+    };
+    let laid = lay(0.4);
+    assert!((laid.survey().free - 0.5).abs() < 0.01, "{}", laid.survey().free);
+    let (scale, [lo, hi]) = packed(&laid);
+    assert_eq!(scale, 1.0);
+    assert!(lo[0] >= 128.0 + GAP && lo[1] >= GAP && hi[0] <= 256.0 - GAP, "{lo:?} {hi:?}");
+    assert!(laid.own_place(&laid.hold(&[0, 1]).unwrap()).unwrap().at([0.0; 2])[0] >= 128.0 + GAP);
+    let (_, [lo, _]) = packed(&laid.clone().with_others(Default::default()));
+    assert_eq!(lo, [GAP; 2], "with the picture to itself");
+    let (scale, [lo, hi]) = packed(&lay(0.8));
+    assert!((0.5..0.6).contains(&scale), "{scale}");
+    assert!(lo[0] >= 128.0 + GAP && hi[0] <= 256.0 - GAP, "{lo:?} {hi:?}");
+    let all = lay(0.4).with_others((0..256 * 256).collect());
+    assert!(all.packed().is_err_and(|why| why.contains("other faces of the model")));
 }
 
 #[test]

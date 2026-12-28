@@ -17,7 +17,6 @@ use crate::ui::kit::feedback::Level;
 use crate::ui::kit::field::{Combo, Number};
 use crate::ui::kit::row;
 use crate::ui::kit::tips::Tip;
-use crate::ui::kit::tokens::space;
 use crate::ui::screens::world::{land, swatch};
 use crate::ui::shell::Cx;
 
@@ -123,7 +122,14 @@ impl Own {
         }
         if world_tag::fits(world.kind, "ring_shadow") {
             let mut on = world.ring_shadow;
-            if land::tick(ui, "sky-world-shadow", "Ring's shadow", "Hides the sun", "The far side of the ring passes before the sun, as in a short night", &mut on) {
+            if land::tick(
+                ui,
+                "sky-world-shadow",
+                "Ring's shadow",
+                "Hides the sun",
+                "The far side of the ring passes before the sun, as in a short night",
+                &mut on,
+            ) {
                 asked = Some((SkyWorld { ring_shadow: on, ..*world }, true));
             }
         }
@@ -132,7 +138,7 @@ impl Own {
 }
 
 /// Where the sun is and how strong it is.
-pub(in crate::ui::screens) fn sun(cx: &mut Cx<'_, '_>) -> Result<(), String> {
+pub(super) fn sun_rows(cx: &mut Cx<'_, '_>, with_strength: bool) -> Result<(), String> {
     let ui = cx.ui;
     if let Some(why) = super::held(cx.app) {
         land::say(ui, Level::Info, why);
@@ -141,7 +147,7 @@ pub(in crate::ui::screens) fn sun(cx: &mut Cx<'_, '_>) -> Result<(), String> {
     let [towards, mut up] = env::sun_angles(cx.app, Instant::now());
     let mut towards = towards.rem_euclid(360.0);
     let draft = &cx.app.pairing.environment.draft;
-    let (was, mut strength) = (draft.sun.is_some().then_some("where the day has it"), draft.strength);
+    let was = draft.sun.is_some().then_some("where the day has it");
     let (mut moved, mut back) = (false, false);
     let rows: [(&str, &str, &str, &mut f32, [f32; 2]); 2] = [
         ("sky-sun-towards", "Towards", "Which way it is: 0 is north, 90 west, 180 south", &mut towards, [0.0, 360.0]),
@@ -151,18 +157,27 @@ pub(in crate::ui::screens) fn sun(cx: &mut Cx<'_, '_>) -> Result<(), String> {
         let tip = Tip::new(name, does);
         back |= land::property(ui, id, tip, was, |w| moved |= Number::new(id, tip, w).step(0.0, 1).ends(ends).unit(DEGREES).show(ui, value));
     }
-    let tip = Tip::new("Strength", "How strong its light is by day: 1 is as the sky has it");
-    let brighter = number(ui, "sky-sun-strength", tip, 1.0, &mut strength, [0.0, SCALE_MAX], 0.01, "\u{d7}");
+    let brightness = with_strength.then(|| strength(cx)).transpose();
     let mut shipped = false;
     let off = env::sun_is_the_skys(cx.app).then_some("It is there");
-    land::acts(ui, |w| shipped = Button::new("sky-sun-shipped", "Where it was made", "The sun the level was lit by, at no hour of the day").width(w).off(off).show(ui));
+    land::acts(ui, |w| {
+        shipped = Button::new("sky-sun-shipped", "Where it was made", "The sun the level was lit by, at no hour of the day").width(w).off(off).show(ui)
+    });
     if shipped {
         env::sun_to_the_skys(cx.app)
     } else if back {
         env::reset_sun(cx.app).map(drop)
     } else if moved {
         env::set_sun(cx.app, towards, up).map(drop)
-    } else if brighter {
+    } else {
+        brightness.map(drop)
+    }
+}
+
+pub(super) fn strength(cx: &mut Cx<'_, '_>) -> Result<(), String> {
+    let mut strength = cx.app.pairing.environment.draft.strength;
+    let tip = Tip::new("Sun strength", "How strong its light is by day: 1 is as the sky has it");
+    if super::held(cx.app).is_none() && number(cx.ui, "sky-sun-strength", tip, 1.0, &mut strength, [0.0, SCALE_MAX], 0.01, "×") {
         env::set_strength(cx.app, strength).map(drop)
     } else {
         Ok(())
@@ -196,12 +211,11 @@ pub(in crate::ui::screens) fn bodies(cx: &mut Cx<'_, '_>) -> Result<(), String> 
     }
     let has = sky_presets::current(cx.app).is_some();
     let (mut back, mut again) = (false, false);
-    land::acts(ui, |w| {
+    land::action_row(ui, |w, buttons| {
         let half = land::half(w);
         let off = (!has).then_some("They are not those of a kept sky");
-        back = Button::new("sky-bodies-back", "Put them back", "As the sky they are from has them").width(half).off(off).show(ui);
-        ui.same_line_with_spacing(0.0, space::WORD);
-        again = Button::new("sky-bodies-again", "Read them again", "Finds them in the level's own sky").width(half).show(ui);
+        back = buttons.show(Button::new("sky-bodies-back", "Put them back", "As the sky they are from has them").width(half).off(off));
+        again = buttons.show(Button::new("sky-bodies-again", "Read them again", "Finds them in the level's own sky").width(half));
     });
     if let Some(name) = picked {
         sky3d::choose_preset(cx.app, &name).map(|said| cx.app.info(said))

@@ -1,43 +1,44 @@
-# Ascension (docs/engine/native-render/post/clouds.md, "Levels"): the map
-# stands on a spire above the cloud sea: deep sunlit cumulus tops and
-# broken sheets below the play space (their tops at 40), frayed at their
-# edges, with dark gaps between them, hazing out towards the horizon.
-# The `clds` tag (docs/engine/native-render/post/clouds.md, "The cloud
-# tag"): every field by its definition name, a field left out at its
-# default.
+# Ascension and Warlock: a whole grey sky, in the place of the painted
+# `ascension_cloudcover`.
+# The painted cloud itself (`clouds::PaintCube`) gives the layer its place,
+# cover and colour (docs/engine/native-render/post/clouds.md, "In the
+# painting's place"); these fields are the body under it, and lengths are
+# world units. `scripts/sky-compare` scores it against the painted sky.
+block:
+  - {path: painted_clouds, op: add}
 fields:
-  coverage: 0.42
-  deck: 0.3
-  altitude: -760.0
-  thickness: 1040.0
-  density: 0.0392
-  wind: [3.0, 1.0]
-  detail: 1.0
-  cloud_type: 0.7
-  style: 0.8
-  curl: 1.5
-  shape_size: 3000.0
-  detail_size: 450.0
-  weather_size: 24000.0
-  sun_tint: [1.0, 0.92, 0.82]
-  sun_strength: 0.9
-  ambient: [0.26, 0.3, 0.4]
-  ambient_bottom: 0.7
-  sun_azimuth_deg: 210.0
-  sun_elevation_deg: 30.0
-  max_distance: 20000.0
-  horizon_fade_deg: 4.0
-  shafts: 1.0
-  edge: 1.0
+  # The sheet it stands in: its base, its depth and its body, in world units.
+  coverage: 1.0
+  deck: 1.0
+  altitude: 700.0
+  thickness: 700.0
+  density: 0.08
+  cloud_type: 0.45
+
+  # The relief on it: the size of its lumps and what frays them.
+  shape_size: 650.0
+  detail_size: 160.0
+  detail: 0.7
+  softness: 0.6
+  edge: 0.4
   edge_size: 0.35
-  streak: 2.1
-  thin: 0.5
-  powder: 0.3
-  multi: 0.7
-  bounce: 0.35
-  silver: 0.5
-  sky_strength: 3.0
-  cirrus: 0.3
-  cirrus_altitude: 3000.0
-  cirrus_size: 12000.0
-  cirrus_stretch: 6.0
+  streak: 1.5
+  stretch: 1.3
+  curl: 0.4
+  style: 0.15
+  thin: 0.4
+  # The painted tile's drift, at the sheet's height.
+  wind: [6.1, 5.2]
+
+  # The sun, for the shade within a cloud, where the painting has its glow.
+  sun_azimuth_deg: 44
+  sun_elevation_deg: 30.0
+  ambient_bottom: 0.6
+  powder: 0.0
+  bounce: 0.75
+  silver: 0.4
+  sky_strength: 2.0
+
+  max_distance: 40000.0
+  horizon_fade_deg: 1.0
+  "painted_clouds[0].shader": 'shad:scenarios\skies\multi\ascension\shaders\ascension_cloudcover'

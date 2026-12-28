@@ -1,4 +1,4 @@
-//! What one local package holds (docs/apps/studio/design/changes.md): its
+//! What one local package holds (docs/apps/studio/design/package.md): its
 //! patches by tag and its items, each a row, and what rows can do: move to
 //! another package or a new one, be taken out, and be turned on or off. A row is a patch (`p-0001`) or an item no patch lowers to, by
 //! its source.
@@ -409,7 +409,9 @@ impl App {
                     }
                     let value = serde_json::to_value(item).map_err(|e| e.to_string())?;
                     let note = Note { name: Some(format!("Moved {} from {from_name}", item_label(item))), moved_from: Some(from.to_owned()), ..Note::default() };
-                    package_doc::item_add_as(&data, &to, &value, None, note).map(|_| ()).map_err(|e| e.to_string())
+                    package_doc::item_add_as(&data, &to, &value, None, note, manifest.package.built_from_disc)
+                        .map(|_| ())
+                        .map_err(|e| e.to_string())
                 });
                 match added {
                     Ok(()) => taken.push((index, item_label(item))),
@@ -550,6 +552,21 @@ mod tests {
         assert_eq!(again.rows, 0);
         assert!(again.left[0].1.contains("no patch p-0009"), "{again:?}");
         assert!(app.move_rows("br", "br", &[RowKey::Patch("p-0001".into())]).is_err(), "not to itself");
+    }
+
+    #[test]
+    fn a_moved_patch_keeps_its_packages_disc_mark() {
+        let t = Temp::new("changes-move-disc");
+        let mut app = app(&t);
+        app.patches_write(SCRATCH, &[guarded("p-0001", names(&["lockout"]))]).unwrap();
+        let data = app.data_root();
+        package_doc::set(&data, SCRATCH, "built_from_disc", &json!(true)).unwrap();
+        assert_eq!(app.move_rows(SCRATCH, "br", &[RowKey::Patch("p-0001".into())]).unwrap().rows, 1);
+        for value in [json!(false), Value::Null] {
+            assert!(package_doc::set(&data, "br", "built_from_disc", &value).is_err());
+        }
+        assert!(package_doc::manifest_of(&data, "br").unwrap().package.built_from_disc);
+        assert!(package_doc::archive::pack(&data, None, "br").unwrap_err().to_string().contains("built from your own disc"));
     }
 
     #[test]

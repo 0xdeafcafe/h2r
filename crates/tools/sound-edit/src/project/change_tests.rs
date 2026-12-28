@@ -193,6 +193,28 @@ fn a_target_is_saved_with_the_document_and_checked() {
 }
 
 #[test]
+fn where_it_went_until_that_was_taken_out_is_no_part_of_the_file() {
+    let (mut p, ..) = one();
+    let target = Target::new(r"sound\weapons\boing");
+    p.taken = Some((3, target.clone()));
+    let read = Project::from_yaml(&p.to_yaml()).unwrap();
+    assert_eq!((read.taken.as_ref(), read.target.as_ref()), (None, None));
+    assert!(!p.to_yaml().contains("boing"));
+    assert_eq!(p.as_heard(), read.as_heard());
+
+    let mut history = crate::History::new(read);
+    history.edit("Goes into", |p| {
+        p.target = Some(target.clone());
+        Ok(())
+    })
+    .unwrap();
+    assert_eq!(history.ahead(true).unwrap().target, None);
+    assert!(history.ahead(false).is_none());
+    history.undo();
+    assert_eq!(history.ahead(false).unwrap().target, Some(target));
+}
+
+#[test]
 fn a_drag_is_worked_out_from_where_it_began_and_can_be_let_go_of() {
     let mut history = crate::History::new(Project::new(8_000));
     let track = history.edit("Track", |p| Ok(p.add_track("a"))).unwrap();

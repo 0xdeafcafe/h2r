@@ -17,6 +17,7 @@ use crate::app::scripts::nav::code;
 use crate::app::{Action, App, ScriptAction};
 #[cfg(feature = "native")]
 use crate::ui::file_dialog::FileDialog;
+use crate::ui::kit::bar;
 use crate::ui::kit::button::Button;
 use crate::ui::kit::feedback::{self, Level};
 use crate::ui::kit::field::search;
@@ -189,23 +190,24 @@ fn listing(ui: &Ui, app: &App, l: &Loaded, dialogs: bool) -> Option<ScriptAction
     let [x, y] = ui.cursor_screen_pos();
     ui.set_cursor_screen_pos([x + space::EDGE, y + space::ICON]);
     let off = (!dialogs).then_some("This window has no file dialogs");
-    if Button::new("builtins-doc", "Choose a listing", "Names more of the functions from a script listing").off(off).show(ui) {
-        #[cfg(feature = "native")]
-        if let Some(path) = FileDialog::new().set_title("Script listing (hs_doc.txt)").add_filter("Text", &["txt"]).pick_file() {
-            act = Some(ScriptAction::SetDoc(Some(path)));
+    bar::action_group_spaced(ui, space::word(), |row| {
+        if row.show(Button::new("builtins-doc", "Choose a listing", "Names more of the functions from a script listing").off(off)) {
+            #[cfg(feature = "native")]
+            if let Some(path) = FileDialog::new().set_title("Script listing (hs_doc.txt)").add_filter("Text", &["txt"]).pick_file() {
+                act = Some(ScriptAction::SetDoc(Some(path)));
+            }
+            #[cfg(not(feature = "native"))]
+            {
+                act = Some(ScriptAction::PickDoc);
+            }
         }
-        #[cfg(not(feature = "native"))]
-        {
-            act = Some(ScriptAction::PickDoc);
+        if app.scripts.doc_path.is_some() {
+            if row.show(Button::new("builtins-doc-clear", "Clear", "Goes back to the names known without it")) {
+                act = Some(ScriptAction::SetDoc(None));
+            }
         }
-    }
-    if app.scripts.doc_path.is_some() {
-        ui.same_line_with_spacing(0.0, space::WORD);
-        if Button::new("builtins-doc-clear", "Clear", "Goes back to the names known without it").show(ui) {
-            act = Some(ScriptAction::SetDoc(None));
-        }
-    }
-    end_at(ui, [x, y + space::ICON + size::BUTTON + space::EDGE]);
+    });
+    end_at(ui, [x, ui.item_rect_max()[1] + space::edge()]);
     act
 }
 

@@ -1,9 +1,5 @@
-//! The structure BSP's bench (docs/apps/studio/benches.md, G1): the level's
-//! World lens of an `sbsp` is a summary of what the structure holds, on the
-//! data-view kit (docs/apps/studio/design-standards.md, "Data views"): a
-//! page header with **Edit geometry** and **Frame scenario**, the facts in
-//! one label column, and a state that says why the geometry cannot be
-//! edited here and where to go instead. The raw form is the Tag data tab.
+//! Structure facts and the route into World Geometry. The document bar
+//! already identifies the structure and offers Form and Bytes.
 
 use dear_imgui_rs::Ui;
 use geometry_edit::areas;
@@ -11,11 +7,12 @@ use tags::repo::TagKey;
 
 use crate::app::bsp_edit::BspAction;
 use crate::app::bsp_whole::WholeAction;
-use crate::app::level_tab::LevelTab;
+use crate::app::world_tool::WorldTool;
 use crate::app::{Action, App};
-use crate::theme::{self, ButtonKind};
-use crate::ui::controls::{self, HeadAction, PageHead, ViewState};
-use crate::ui::kit::tips::Bound;
+use crate::theme;
+use crate::ui::kit::bar;
+use crate::ui::kit::button::{Button, Tone};
+use crate::ui::kit::feedback::{self, Level};
 
 /// Why a library tag names no one structure of the open scenario.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -43,14 +40,14 @@ fn lookup<'a>(groups: &'a [areas::BspGroup], key: &TagKey) -> Result<&'a areas::
 fn missing_words(missing: Missing) -> (&'static str, String) {
     match missing {
         Missing::None => (
-            "Not a BSP of the open scenario",
-            "Its geometry is read only through the map that holds it. Open that map, or pick one of \
-             this scenario's BSPs in Geometry."
+            "This structure is outside the open level",
+            "Open the map that holds this structure, or pick one of \
+             this level's structures in Geometry."
                 .to_owned(),
         ),
         Missing::Many(n) => (
-            "More than one BSP has this path",
-            format!("{n} of the open scenario's BSPs share it, so ick will not guess which to edit. Pick one in Geometry."),
+            "More than one structure has this path",
+            format!("{n} of the open level's structures share it, so ick will not guess which to edit. Pick one in Geometry."),
         ),
     }
 }
@@ -79,14 +76,14 @@ pub(super) fn rows(app: &mut App, key: &TagKey) -> Vec<(&'static str, &'static s
             hi[k] = hi[k].max(g.max[k]);
         }
     }
-    let plural = |n: usize, one: &str, many: &str| format!("{} {}", theme::thousands(n), if n == 1 { one } else { many });
+    let plural = |n: usize, one: &str, many: &str| format!("{} {}", crate::ui::kit::words::thousands(n), if n == 1 { one } else { many });
     vec![
         ("Clusters", "", plural(clusters, "cluster", "clusters")),
         ("Instanced geometry", "", plural(instances, "definition", "definitions")),
         ("Faces", "", plural(faces, "face", "faces")),
         (
             "Bounds",
-            "wu",
+            "world units",
             if lo[0] <= hi[0] {
                 format!("{:.0} x {:.0} x {:.0}", hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2])
             } else {
@@ -96,72 +93,55 @@ pub(super) fn rows(app: &mut App, key: &TagKey) -> Vec<(&'static str, &'static s
     ]
 }
 
-/// The bench: the header and its commands, the state when the geometry
-/// cannot be edited, then the facts.
+/// Never ask Geometry to edit a guessed match. Read-only structures can
+/// still be inspected and the level can still be framed.
 pub(super) fn draw(ui: &Ui, app: &mut App, key: &TagKey, actions: &mut Vec<Action>) {
     let groups = app.bsp_groups();
     let found = lookup(&groups, key);
-    let read_only = found.ok().filter(|g| !g.clusters.iter().any(|c| c.local)).map(|g| read_only_words(g.clusters.len()));
-    let off = match (&found, &read_only) {
-        (Err(_), _) => Some("Not a BSP of the open scenario"),
-        (Ok(_), Some(_)) => Some("Its clusters are not stored in this map"),
-        _ => None,
-    };
-    let title = key.path.rsplit(['\\', '/']).next().unwrap_or(&key.path);
-    let head = [
-        HeadAction { text: "Edit geometry", id: "bsp-open-geometry", kind: ButtonKind::Primary, off },
-        HeadAction { text: "Frame scenario", id: "bsp-frame", kind: ButtonKind::Secondary, off: None },
-    ];
-    // Home frames the level only while the World is in front.
-    let does = [
-        ("Opens this BSP in the World's Geometry tab, to change its surface", Bound::None),
-        ("Goes to the World and fits the whole level in the view", Bound::None),
-    ];
-    let clicked = controls::page_header_told(ui, &PageHead {
-        glyph: theme::type_glyph::tag(key.group),
-        title,
-        kind: "structure BSP",
-        path: &key.path,
-        write: None,
-        actions: &head,
-    }, &does);
-    match clicked {
-        Some(0) => {
-            if let Ok(group) = found
-                && app.choose_level_tab(LevelTab::Geometry)
-                && app.bsp.whole.as_ref().is_none_or(|whole| whole.tag != group.tag)
-            {
-                actions.push(Action::Bsp(BspAction::Whole(WholeAction::Open { tag: Some(group.tag), instances: false })));
-            }
-        }
-        Some(1) => {
-            super::frame::show_map(app);
-            actions.push(Action::FrameAll);
-        }
-        _ => {}
-    }
-    let pick = match (found, &read_only) {
+    let read_only = found.ok().filter(|g| !g.clusters.iter().any(|c| c.local));
+    let off = app.world_tool_off(WorldTool::Geometry);
+    let (label, does) = match (found, read_only) {
         (Err(missing), _) => {
             let (title, detail) = missing_words(missing);
-            controls::view_state(ui, ViewState::NoSource, title, &detail, Some(("Show this scenario's BSPs", "bsp-show-geometry")))
+            feedback::explain(ui, Level::Warning, &format!("{title}. {detail}"), ui.content_region_avail()[0]);
+            ("Show level structures", "Opens Geometry to choose a structure from the open level")
         }
-        (Ok(_), Some(why)) => {
-            controls::view_state(ui, ViewState::ReadOnly, "Geometry is read-only here", why, Some(("Show in Geometry", "bsp-show-geometry")))
+        (_, Some(group)) => {
+            feedback::explain(ui, Level::Info, &read_only_words(group.clusters.len()), ui.content_region_avail()[0]);
+            ("Show in Geometry", "Shows this structure in the World for inspection")
         }
-        _ => false,
+        _ => ("Edit geometry", "Opens this structure in the World with Geometry selected"),
     };
-    if pick {
-        app.choose_level_tab(LevelTab::Geometry);
-    }
+    bar::action_group(ui, |row| {
+        if row.show(Button::new("bsp-open-geometry", label, does).tone(Tone::Primary).off(off.as_deref())) {
+            match app.open_world().and_then(|()| app.take_world_tool(WorldTool::Geometry)) {
+                Err(why) => app.error(why),
+                Ok(()) => {
+                    if let Ok(group) = found
+                        && app.bsp.whole.as_ref().is_none_or(|whole| whole.tag != group.tag)
+                    {
+                        actions.push(Action::Bsp(BspAction::Whole(WholeAction::Open { tag: Some(group.tag), instances: false })));
+                    }
+                }
+            }
+        }
+        let no_level = (!app.session.is_open()).then_some("Open a level first");
+        if row.show(Button::new("bsp-frame", "Frame level", "Fits the whole level in the World").off(no_level)) {
+            match app.open_world() {
+                Ok(()) => actions.push(Action::FrameAll),
+                Err(why) => app.error(why),
+            }
+        }
+    });
     if found.is_err() {
         return;
     }
     let rows = rows(app, key);
     let labels: Vec<(&str, &str)> = rows.iter().map(|(l, u, _)| (*l, *u)).collect();
-    let column = controls::section_column(ui, &labels);
+    let column = crate::ui::kit::form::layout::section_column(ui, &labels);
     for (label, unit, value) in &rows {
         let unread = value.starts_with("None:");
-        controls::fact_row(ui, label, if unread { "" } else { unit }, value, column, unread.then_some(theme::DIM));
+        crate::ui::kit::form::layout::fact_row(ui, label, if unread { "" } else { unit }, value, column, unread.then_some(theme::DIM));
     }
 }
 
@@ -188,10 +168,10 @@ mod tests {
     #[test]
     fn a_structure_that_cannot_be_edited_says_why_and_where_to_go() {
         let (title, detail) = missing_words(Missing::None);
-        assert_eq!(title, "Not a BSP of the open scenario");
+        assert_eq!(title, "This structure is outside the open level");
         assert!(detail.contains("Geometry"));
         let (title, detail) = missing_words(Missing::Many(2));
-        assert_eq!(title, "More than one BSP has this path");
+        assert_eq!(title, "More than one structure has this path");
         assert!(detail.starts_with("2 of"));
         assert!(read_only_words(1).starts_with("Its one cluster is stored in shared.map"));
         assert!(read_only_words(12).starts_with("All 12 of its clusters are"));
@@ -203,6 +183,6 @@ mod tests {
         let key = TagKey::new(map::FourCC(*b"sbsp"), "levels\\a\\a");
         let rows = rows(&mut app, &key);
         assert_eq!(rows[0], ("Clusters", "", "0 clusters".to_owned()));
-        assert_eq!(rows.last().unwrap(), &("Bounds", "wu", "None: no cluster geometry was read".to_owned()));
+        assert_eq!(rows.last().unwrap(), &("Bounds", "world units", "None: no cluster geometry was read".to_owned()));
     }
 }

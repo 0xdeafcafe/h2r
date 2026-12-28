@@ -232,13 +232,16 @@ fn reference_capture_writes_pictures_and_a_receipt_outside_the_checkout() {
     assert_eq!(r["renderer"], crate::api::view::RENDERER);
     let c = &r["captures"][0];
     assert!(c["refusal"].is_null(), "{c}");
-    let png = c["png"].as_str().unwrap();
-    assert!(Path::new(png).is_file());
-    assert!(png.contains("/reference/"), "{png}");
+    let png = Path::new(c["png"].as_str().unwrap());
+    let capture_dir = t.path("data/reference").join(r["disc"].as_str().unwrap()).join("steel-gate");
+    assert!(png.is_file());
+    assert_eq!(png, capture_dir.join("captures/elevation.png"));
     assert_eq!(c["sha256"].as_str().unwrap().len(), 64);
     // The receipt names the disc, the renderer and the picture's digest, and
     // the card now has its capture.
-    let receipt: Value = serde_json::from_str(&std::fs::read_to_string(r["receipt"].as_str().unwrap()).unwrap()).unwrap();
+    let receipt_path = Path::new(r["receipt"].as_str().unwrap());
+    assert_eq!(receipt_path, capture_dir.join("receipt.json"));
+    let receipt: Value = serde_json::from_str(&std::fs::read_to_string(receipt_path).unwrap()).unwrap();
     assert_eq!(receipt["disc"], r["disc"]);
     assert_eq!(receipt["captures"][0]["sha256"], c["sha256"]);
     assert_eq!(receipt["captures"][0]["params"]["axis"], "top");
@@ -445,8 +448,9 @@ fn a_frozen_brief_is_byte_equal_on_a_second_cut_and_refuses_disc_input() {
     assert!(text.starts_with("Steel gate (assembly, shared, proposed): heavy plate and a narrow opening"), "{text}");
     assert!(text.contains("- The opening is 40 % of the wall, 1.6 wu wide"));
     assert!(!text.contains(".png") && !text.contains("/reference/") && !text.contains(&t.path("data").display().to_string()));
-    let frozen = std::fs::read(first["frozen"].as_str().unwrap()).unwrap();
-    assert!(first["frozen"].as_str().unwrap().ends_with("cards/briefs/steel-gate-plan.brief.json"));
+    let frozen_path = Path::new(first["frozen"].as_str().unwrap());
+    assert_eq!(frozen_path, t.path("cards/briefs/steel-gate-plan.brief.json"));
+    let frozen = std::fs::read(frozen_path).unwrap();
     // The second cut: the same bytes as the frozen one.
     let second = call(&mut api, &mut app, m::REFERENCE_BRIEF, json!({"for": "plan", "cards": ["steel-gate"], "allow_proposed": true, "dir": dir}));
     assert_eq!(second["sha256"], first["sha256"]);
@@ -496,10 +500,10 @@ fn a_frozen_brief_is_byte_equal_on_a_second_cut_and_refuses_disc_input() {
     assert!(disc_upload(api.call(&mut app, "ai.estimate", ai(&ours, "disc"))));
     // A retail capture is refused whatever origin it is given.
     assert!(disc_upload(api.call(&mut app, "ai.generate", ai(&capture, "user"))));
-    // Without the brief the same local job may take the disc picture.
+    // Leaving the brief out changes nothing: only a person sends a disc picture.
     let mut plain = ai(&ours, "disc");
     plain.as_object_mut().unwrap().remove("brief");
-    call(&mut api, &mut app, "ai.estimate", plain);
+    assert!(disc_upload(api.call(&mut app, "ai.estimate", plain)));
     // Our own picture goes with the brief, and the job's provenance records it.
     let started = call(&mut api, &mut app, "ai.generate", ai(&ours, "user"));
     let id = started["id"].as_u64().unwrap();

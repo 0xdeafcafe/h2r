@@ -40,6 +40,8 @@ use crate::ui::kit::tokens::{size, space};
 use crate::ui::shell::{Bars, Cell, Cx, Pane, Place, Screen, Status};
 
 pub(in crate::ui) use stage::away;
+pub(in crate::ui) use stage::borrowed_world_camera;
+pub(in crate::ui::screens) use stage::{at_rest, went};
 pub(crate) use stage::world_menu;
 
 const TREE: &str = "cinematic";
@@ -231,6 +233,9 @@ impl Cinematic {
             }
             return;
         }
+        if theirs && crate::ui::kit::rename::pressed(ui) {
+            self.side.rename(cx);
+        }
         let head = cx.app.cinematics.playhead;
         if pressed(ui, Key::Escape) {
             if cx.app.cinematics.possessed.is_some() {
@@ -381,7 +386,7 @@ impl Screen for Cinematic {
             self.start.draw(cx);
         }
         Self::problem(cx, [x + space::WORD, y + space::WORD]);
-        crate::theme::settle_cursor(ui);
+        crate::ui::kit::touch::settle_cursor(ui);
     }
 
     fn panes(&self, app: &App) -> Vec<Pane> {
@@ -404,10 +409,7 @@ impl Screen for Cinematic {
         match id {
             TREE => self.tree.draw(cx),
             TIMELINE => self.tracks.draw(cx),
-            DRAFT => {
-                let room = cx.room;
-                super::parts::old(cx.ui, "##cine-draft", room, || crate::ui::cinematic_drafts::draw(cx.ui, cx.app, cx.actions));
-            }
+            DRAFT => crate::ui::cinematic_drafts::pane(cx),
             _ => self.side.draw(cx),
         }
     }

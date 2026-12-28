@@ -14,6 +14,13 @@ typedef struct H2Host H2Host;
 // to keep them in Caches (tvOS). Never NULL: check h2host_status.
 H2Host *h2host_start(void *layer, uint32_t width, uint32_t height, const char *bundle,
                      const char *caches, const char *documents);
+// The person's own computer (crates/apps/h2host/src/link.rs). begin is the
+// app's first call; held says what to show while the game waits for its files
+// (valid until the next call), or NULL when h2host_start may be called; woke
+// follows each return to the screen. A build for others has none of it.
+void h2host_link_begin(const char *bundle, const char *caches, const char *documents);
+const char *h2host_link_held(void);
+void h2host_link_woke(void);
 // After a failed start, copy h2host_message first. True frees the handle
 // (no shell was created) and permits a retry. False leaves the handle live.
 bool h2host_discard_failed_start(H2Host *host);

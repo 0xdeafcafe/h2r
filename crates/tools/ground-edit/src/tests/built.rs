@@ -2,7 +2,7 @@
 //! what it sees of the sky and the sun.
 
 use super::{hills, level, painted};
-use crate::blend::settle;
+use crate::blend::{Tones, settle};
 use crate::{Area, Brush, Budget, Fill, Ground, Look, Op, Recipe, Step, Stroke};
 
 fn fill(at: [f32; 2], radius: f32, material: usize) -> Op {
@@ -12,7 +12,7 @@ fn fill(at: [f32; 2], radius: f32, material: usize) -> Op {
 #[test]
 fn a_file_makes_the_ground_its_steps_made() {
     let raise = Op::Stroke(Stroke::new(Brush::Raise { by: 4.0 }, vec![[40.0, 40.0]], 12.0));
-    let recipe = Recipe { at: [0, 0], blocks: [2, 3], z: 1.5, steps: vec![Step::new("Raise", vec![raise.clone()])] };
+    let recipe = Recipe { at: [0, 0], blocks: [2, 3], z: 1.5, steps: vec![Step::new("Raise", vec![raise.clone()])], pools: Vec::new() };
     let recipe = recipe.dressed(Look::GrassAndRock).unwrap();
     let mut by_hand = Ground::flat([0, 0], [2, 3], 1.5).unwrap();
     by_hand.apply(&raise).unwrap();
@@ -77,7 +77,8 @@ fn a_pair_s_picture_says_where_each_shows() {
     let mut g = level(2);
     painted(&mut g, &["grass", "dirt", "rock"], vec![]);
     g.apply(&fill([32.0, 32.0], 12.0, 2)).unwrap();
-    let over = g.over([0, 2]);
+    let grey = Some(Tones([[0.5; 3]; 2]));
+    let over = g.overs(&[[0, 2]], &[grey; 3]).remove(0);
     assert_eq!((over.width, over.height), (512, 512));
     let texel = |x: f32, y: f32| {
         let at = ((y * 8.0) as usize * 512 + (x * 8.0) as usize) * 4;
@@ -88,19 +89,57 @@ fn a_pair_s_picture_says_where_each_shows() {
     assert_eq!((texel(32.0, 20.0 - 1.5)[3], texel(32.0, 20.0 + 1.5)[3]), (0, 255));
     let colour = over.rgba.chunks_exact(4).map(|p| p[1]);
     let (low, high) = (colour.clone().min().unwrap(), colour.max().unwrap());
-    assert!(low >= 115 && high <= 141 && high - low > 6, "{low} to {high}");
+    assert!(low >= 112 && high <= 144 && high - low > 6, "{low} to {high}");
     // Alone, there is nothing to choose.
-    assert!(g.over([0, 0]).rgba.chunks_exact(4).all(|p| p[3] == 0));
+    assert!(g.overs(&[[0, 0]], &[grey; 3])[0].rgba.chunks_exact(4).all(|p| p[3] == 0));
     assert_eq!(g.repeats(16.0), [4, 4]);
+}
+
+/// A triangle is drawn with two materials, and the one beside it may have
+/// another two: no edge between them shows when each has the colour of all
+/// that lies there.
+#[test]
+fn every_pair_s_picture_has_the_colour_of_all_that_lies_there() {
+    let mut g = level(1);
+    painted(&mut g, &["grass", "dirt", "rock"], vec![]);
+    let half = |at, material| {
+        Op::Fill(Fill { area: Area::Circle { at, radius: 8.0 }, soft: 8.0, material: Some(material), strength: 0.8 })
+    };
+    g.apply(&half([14.0, 16.0], 1)).unwrap();
+    g.apply(&half([20.0, 16.0], 2)).unwrap();
+    g.apply(&fill([26.0, 26.0], 4.0, 2)).unwrap();
+    let [grass, dirt, rock] = [[0.2, 0.6, 0.2], [0.6, 0.3, 0.2], [0.5; 3]].map(|c| Some(Tones([c; 2])));
+    let overs = g.overs(&[[0, 1], [0, 2], [1, 2]], &[grass, dirt, rock]);
+    let colour = |over: usize| overs[over].rgba.chunks_exact(4).map(|p| [p[0], p[1], p[2]]).collect::<Vec<_>>();
+    assert!(colour(0) == colour(1) && colour(0) == colour(2));
+    let texel = |over: usize, x: f32, y: f32| {
+        let at = ((y * 8.0) as usize * 256 + (x * 8.0) as usize) * 4;
+        <[u8; 4]>::try_from(&overs[over].rgba[at..at + 4]).unwrap()
+    };
+    // The middle of the rock looks like rock, also where a triangle has none.
+    let [r, g, b, half] = texel(0, 26.0, 26.0);
+    assert!([r, g, b].iter().all(|v| (105..=150).contains(v)), "{r} {g} {b} is no rock");
+    assert_eq!(half, 128, "and its grain is half of either's");
+    assert_eq!((texel(1, 26.0, 26.0)[3], texel(1, 2.0, 2.0)[3]), (255, 0));
+}
+
+#[test]
+fn a_material_no_picture_was_read_for_has_no_part_in_the_colour() {
+    let mut g = level(1);
+    painted(&mut g, &["grass", "dirt"], vec![]);
+    g.apply(&fill([16.0, 16.0], 6.0, 1)).unwrap();
+    let over = g.overs(&[[0, 0]], &[Some(Tones([[0.0, 0.5, 0.0]; 2])), None]).remove(0);
+    assert!(over.rgba.chunks_exact(4).all(|p| p[0] == 0 && p[1] > 100 && p[2] == 0));
 }
 
 #[test]
 fn ground_is_darker_where_water_was() {
     let mut g = level(1);
     painted(&mut g, &["grass"], vec![]);
-    let dry = g.over([0, 0]).rgba[1];
+    let first = |g: &Ground| f32::from(g.overs(&[[0, 0]], &[Some(Tones([[0.5; 3]; 2]))])[0].rgba[1]);
+    let dry = first(&g);
     g.apply(&Op::Water { level: Some(1.0) }).unwrap();
-    assert!(f32::from(g.over([0, 0]).rgba[1]) < f32::from(dry) * 0.8);
+    assert!(first(&g) < dry * 0.8);
 }
 
 #[test]

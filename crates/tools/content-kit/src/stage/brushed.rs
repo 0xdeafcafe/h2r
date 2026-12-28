@@ -43,7 +43,7 @@ pub enum Material {
 /// Ground as Halo 2 draws its own (`tex_bump_detail_blend_detail`): `over`
 /// lies once over the whole ground, at the faces' coordinates; the two
 /// pictures repeat. A place looks like the picture its alpha picks, times
-/// twice `over`'s colour.
+/// twice `over`'s colour, and where the alpha is between it is between.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Blend {
     /// The leaf of `over`'s bitmap and of the shader's tag path.
@@ -54,9 +54,20 @@ pub struct Blend {
     pub pictures: [Arc<Picture>; 2],
     /// How often each repeats along both coordinates from 0 to 1.
     pub times: [[u32; 2]; 2],
+    /// Its bumps; without them it is lit as smooth as its faces are.
+    pub relief: Option<Relief>,
     /// The global material it is made of, by name: footsteps, impacts and
     /// what a wheel throws up. The stage's stone when the base has no such.
     pub made_of: String,
+}
+
+/// A bump map that repeats: directions, red along the coordinates, green down
+/// them and blue out of the face, 0 to 255 for -1 to 1. Blends that share one
+/// share its bitmap, by its name.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Relief {
+    pub picture: Arc<Picture>,
+    pub times: [u32; 2],
 }
 
 /// Faces lit as one: their light is one picture laid over them from above, so
@@ -305,7 +316,7 @@ impl Brushed {
                 _ => continue,
             };
             out.extend(Self::blend_keys(b, keys));
-            for p in &b.pictures {
+            for p in b.pictures.iter().chain(b.relief.as_ref().map(|r| &r.picture)) {
                 let key = Self::bitmap_key(&p.name, keys);
                 if !out.contains(&key) {
                     out.push(key);
@@ -377,7 +388,7 @@ impl Brushed {
                 Material::Picture(p) => check_picture(&p.name, &p.image, &mut names)?,
                 Material::Blend(b) => {
                     check_picture(&b.name, &b.over, &mut names)?;
-                    for p in &b.pictures {
+                    for p in b.pictures.iter().chain(b.relief.as_ref().map(|r| &r.picture)) {
                         // One picture may be in many blends.
                         if shared.iter().any(|q| Arc::ptr_eq(p, q) || q == &p) {
                             continue;

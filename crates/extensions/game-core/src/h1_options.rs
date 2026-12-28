@@ -24,6 +24,7 @@ use crate::skulls_menu::{self, RowLegend};
 use crate::ui::{Chosen, LABEL_SLOT, VALUE_SLOT};
 use crate::ui_kit::spec::{Describe, ListPlace, ScreenSpec};
 use crate::ui_kit::ids::{self, Family};
+use crate::ui_kit::links::Link;
 use crate::ui_kit::screen::KitScreen;
 use crate::ui_kit::settings::Bindings;
 
@@ -149,6 +150,8 @@ pub fn choices(row: &OptionRow) -> &'static [Choice] {
 }
 
 pub const CAMPAIGN_SCREEN: &str = "skulls.sandbox";
+/// The campaign page's Review Mission.
+pub const REVIEW_LINK: Link = Link::new(CAMPAIGN_SCREEN, "review");
 const TITLE: &str = "SANDBOX";
 const TITLE_ID: u32 = IDS.base;
 const MAX_CHOICES: u32 = 5;
@@ -256,7 +259,7 @@ impl Rows for CampaignPage {
 
     fn press(&self, row: i16) -> Chosen {
         if row == 0 {
-            return Chosen::Push(crate::skulls_screen::start::SCREEN);
+            return Chosen::Push(REVIEW_LINK.to());
         }
         Self::setting(row)
             .and_then(|(_, option)| crate::ui_kit::picker::offer_list(pick(&self.0, option)))
@@ -276,7 +279,7 @@ impl Describe for CampaignPage {
         s.inputs = vec![Input::Up, Input::Down, Input::A, Input::B];
         s.ids = vec![TITLE_ID, skulls_menu::REVIEW_FOOTER_ID];
         let mut review = crate::ui_kit::spec::RowSpec::action(skulls_menu::REVIEW)
-            .press(crate::ui_kit::spec::Press::Open(crate::skulls_screen::start::SCREEN.into()))
+            .press(crate::ui_kit::spec::Press::Open(REVIEW_LINK.to().into()))
             .describe(skulls_menu::REVIEW_DESCRIPTION)
             .ids(&[skulls_menu::REVIEW_ID, skulls_menu::REVIEW_DESCRIPTION_ID]);
         review.prompts = Some(s.prompts.clone());

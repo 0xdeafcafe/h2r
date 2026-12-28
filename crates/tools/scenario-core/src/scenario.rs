@@ -1785,6 +1785,12 @@ impl Scenario {
         (kind == VolumeKind::BspSwitch).then(|| "BSP switches are read only".to_owned())
     }
 
+    /// Whether the map's scripts name trigger volume `index` by its place, or
+    /// may: it stays there.
+    pub fn volume_named(&self, index: usize) -> bool {
+        self.script_holds_volume(index) || (self.scripted && index < self.volume_block(VolumeKind::Trigger).capacity())
+    }
+
     /// Why entry `index` of a volume block may not be removed, if it may
     /// not: a trigger volume a kill trigger or BSP switch names (each is
     /// named), one a script compiled here names by index or whose removal

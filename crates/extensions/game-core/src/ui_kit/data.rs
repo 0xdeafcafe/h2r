@@ -22,10 +22,14 @@ use crate::ui_kit::input::{Glyph, Prompt};
 
 pub mod baked;
 pub mod docs;
-mod emit;
+pub(crate) mod emit;
 pub mod export;
+mod lines;
+pub mod game_links;
+pub mod links;
 mod present;
 
+pub(crate) use lines::{line_of as line_in, written_twice as key_twice};
 pub use emit::to_yaml;
 pub use present::{lone_slot, present};
 
@@ -36,6 +40,8 @@ pub struct DataError {
     pub file: String,
     /// Where in it (`widgets.title.component`), empty for the whole file.
     pub at: String,
+    /// Its line, when the doc was read from a file.
+    pub line: Option<usize>,
     pub what: String,
 }
 
@@ -44,18 +50,29 @@ impl DataError {
         DataError {
             file: file.into(),
             at: at.into(),
+            line: None,
             what: what.into(),
         }
+    }
+
+    /// The error with the line of `text` that `at` names, or the nearest
+    /// line above it that is written.
+    fn on_line_of(mut self, text: &str) -> Self {
+        self.line = self.line.or_else(|| lines::line_of(text, &self.at));
+        self
     }
 }
 
 impl fmt::Display for DataError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        if self.at.is_empty() {
-            write!(f, "assets/ui/{}: {}", self.file, self.what)
-        } else {
-            write!(f, "assets/ui/{} {}: {}", self.file, self.at, self.what)
+        write!(f, "assets/ui/{}", self.file)?;
+        if let Some(line) = self.line {
+            write!(f, ":{line}")?;
         }
+        if !self.at.is_empty() {
+            write!(f, " {}", self.at)?;
+        }
+        write!(f, ": {}", self.what)
     }
 }
 
@@ -234,12 +251,23 @@ impl DesignDoc {
 
 /// `content/ui/screens/<name>.yaml`: one screen's presentation. Keys are in
 /// the order [`to_yaml`] writes them.
-#[derive(Clone, Debug, PartialEq, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ScreenDoc {
     /// Its name in `crate::ui_kit::screens::NAMES`; the file's stem.
     pub screen: String,
-    /// `list`, `dialog`, `code_entry` or `picker`.
+    /// The view it is ([`crate::ui_kit::views`]), which gives its kind, its
+    /// layout and the place of everything on it.
+    pub view: Option<String>,
+    /// The view's options.
+    #[serde(default)]
+    pub options: crate::ui_kit::views::Options,
+    /// The view laid out: what it gave the doc when the doc was read.
+    #[serde(skip)]
+    pub placed: Option<crate::ui_kit::views::Placed>,
+    /// `list`, `dialog`, `code_entry` or `picker`; the view's, when the doc
+    /// names one.
+    #[serde(default)]
     pub kind: String,
     /// The list's place or the dialog's base, by name ([`LAYOUTS`]).
     pub layout: Option<String>,
@@ -266,6 +294,14 @@ pub struct ScreenDoc {
     /// Fixed rows, by row id (`row.0`).
     #[serde(default)]
     pub rows: IndexMap<String, RowDoc>,
+    /// What the list says in place of its rows, by state: `loading`,
+    /// `empty` or `failed` ([`crate::ui_kit::views::BLANKS`]).
+    #[serde(default)]
+    pub blank: IndexMap<String, BlankDoc>,
+    /// Kit parts and icons, by an id of the screen's own, where the view
+    /// leaves room ([`crate::ui_kit::parts`]).
+    #[serde(default)]
+    pub parts: IndexMap<String, crate::ui_kit::parts::PartUse>,
     /// A Forge page's rows bound to a property of the thing it shows, by
     /// id (`prop.0`), in order (docs/extensions/forge/forge-map-variants-ui.md, "The
     /// Properties page"). Apart from `rows`, which are fixed by position.
@@ -278,13 +314,29 @@ pub struct ScreenDoc {
     /// `list` on `layout: moved` with `backing: none`, its rows the
     /// block's actions.
     pub floating: Option<FloatingDoc>,
+    /// Where the buttons go that Rust presses ([`links`]). A row, a card
+    /// or an action that the file has names its own screen.
+    #[serde(default)]
+    pub links: links::Links,
+}
+
+/// What a list says while it has no rows to show.
+#[derive(Clone, Debug, Default, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct BlankDoc {
+    /// The one line in the rows' place.
+    pub text: String,
+    /// What it means, or what to do about it, in the description.
+    pub help: Option<String>,
 }
 
 /// A screen's row of cards ([`crate::ui_kit::card`]).
 #[derive(Clone, Debug, Default, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct CardsDoc {
-    /// `row` or `carousel` ([`CARD_LAYOUTS`]).
+    /// `row`, `grid` or `carousel` ([`CARD_LAYOUTS`]); the view's, on one
+    /// that gives it (`crate::ui_kit::views`).
+    #[serde(default)]
     pub layout: String,
     /// The feature source that gives the cards in the game
     /// ([`crate::ui_kit::card::bound`]); the doc's own are the sample.
@@ -314,7 +366,7 @@ pub struct CardDoc {
 }
 
 /// The layouts a card row may have.
-pub const CARD_LAYOUTS: [&str; 2] = ["row", "carousel"];
+pub const CARD_LAYOUTS: [&str; 3] = ["row", "grid", "carousel"];
 
 /// A screen's floating menu ([`crate::ui_kit::floating`]).
 #[derive(Clone, Debug, Default, PartialEq, Deserialize)]
@@ -410,8 +462,8 @@ pub struct SettingsDoc {
     /// `menu` (Quick Options' tag, the main menu's) or `game` (the large
     /// dialog, in the game maps too).
     pub host: String,
-    /// The header's icon of `mp_games2` by name
-    /// ([`crate::ui_kit::dialog::icon::NAMES`]), or `image-N` for an
+    /// The header's icon by its name in `icons.yaml`, one of `mp_games2`'s
+    /// ([`crate::ui_kit::dialog::icon::check`]), or `image-N` for an
     /// image added to it in Studio; the menu host only.
     pub icon: Option<String>,
     /// The header's white line: what the window changes. The menu host
@@ -476,6 +528,8 @@ pub struct StateDoc {
     /// A floating menu on a world anchor: where the point is projected in
     /// this state, UI units.
     pub point: Option<[i16; 2]>,
+    /// The tab that is on, from 0.
+    pub tab: Option<usize>,
 }
 
 /// One widget: its component and what the screen gives it.
@@ -569,12 +623,12 @@ pub const KINDS: [&str; 4] = ["list", "dialog", "code_entry", "picker"];
 /// Each kind's layouts.
 pub const LAYOUTS: [(&str, &[&str]); 4] = [
     ("list", &["controls", "level_select", "moved"]),
-    ("dialog", &["settings", "large"]),
+    ("dialog", &["settings", "large", "small"]),
     ("code_entry", &["large"]),
     ("picker", &["picker", "large"]),
 ];
 pub const BACKINGS: [&str; 4] = ["shell", "over", "screen", "none"];
-pub const ROW_KINDS: [&str; 8] = ["", "action", "open", "value", "pick", "info", "text", "disabled"];
+pub const ROW_KINDS: [&str; 9] = ["", "action", "open", "value", "pick", "info", "text", "disabled", "heading"];
 
 /// The openers a doc may name.
 pub fn opener_named(name: &str) -> Option<crate::ui_kit::view::Opener> {
@@ -608,16 +662,27 @@ impl ScreenDoc {
     /// Parses and validates `screens/<file>.yaml` against `design`.
     pub fn parse(file: &str, text: &str, design: &DesignDoc) -> Result<ScreenDoc, DataError> {
         let path = format!("screens/{file}.yaml");
-        let d: ScreenDoc =
-            serde_yaml_ng::from_str(text).map_err(|e| DataError::new(&path, "", e.to_string()))?;
+        if let Some((at, line, first)) = lines::written_twice(text) {
+            return Err(DataError {
+                line: Some(line),
+                ..DataError::new(&path, &at, format!("it is written twice: keep line {first}'s or this one's"))
+            });
+        }
+        let mut d: ScreenDoc = serde_yaml_ng::from_str(text).map_err(|e| DataError {
+            line: e.location().map(|l| l.line()),
+            ..DataError::new(&path, "", e.to_string())
+        })?;
         if d.screen != file {
             return Err(DataError::new(
                 &path,
                 "screen",
                 format!("{:?} is not the file's name", d.screen),
-            ));
+            )
+            .on_line_of(text));
         }
-        d.validate(design)?;
+        d.expand(design)
+            .and_then(|()| d.validate(design))
+            .map_err(|e| e.on_line_of(text))?;
         Ok(d)
     }
 
@@ -636,6 +701,9 @@ impl ScreenDoc {
             {
                 return err(field.into(), format!("{v:?}: lower case, digits, '.', '-', '_'"));
             }
+        }
+        if let Err((at, what)) = self.validate_view() {
+            return err(at, what);
         }
         if !KINDS.contains(&self.kind.as_str()) {
             return err("kind".into(), format!("{:?} is not one of {KINDS:?}", self.kind));
@@ -771,7 +839,10 @@ impl ScreenDoc {
                 return err(format!("states.{name}.point"), "only a floating menu on a world anchor has a point".into());
             }
         }
-        Ok(())
+        match links::wrong(&self.screen, &self.links) {
+            Some((at, what)) => err(at, what),
+            None => Ok(()),
+        }
     }
 
     /// The `cards:` and `floating:` blocks' own rules
@@ -812,6 +883,11 @@ impl ScreenDoc {
             }
             if c.items.len() < 2 {
                 return err("cards.items".into(), "a card row has two cards or more".into());
+            }
+            if let Some(most) = crate::ui_kit::card::Layout::named(&c.layout).and_then(|l| l.most())
+                && c.items.len() > most
+            {
+                return err("cards.items".into(), format!("a grid shows {most} cards and does not slide: write fewer, or show them as a row"));
             }
             if let Some(id) = ordered(c.items.keys().collect(), "card.") {
                 return err(format!("cards.items.{id}"), "card ids are card.0, card.1, ... in order".into());
@@ -902,15 +978,23 @@ impl ScreenDoc {
             return err("settings.host".into(), format!("{:?} is not one of {SETTINGS_HOSTS:?}", st.host));
         }
         let menu = st.host == "menu";
+        if let Some(w) = self.widget("caption") {
+            let (Some(c), Some(text), Some([x, y]), Some([width, height])) = (&w.component, &w.text, w.at, w.size) else {
+                return err("widgets.caption".into(), "A caption needs a text style, words, position and size".into());
+            };
+            if !menu || !c.starts_with("text.") || w.art.is_some() || !slots_of(text).is_ok_and(|slots| slots.is_empty()) {
+                return err("widgets.caption".into(), "A menu caption contains plain text in a text style".into());
+            }
+            design.text_style(c)?;
+            if width == 0 || height == 0 || width > 640 || height > 480 || x.checked_add(width as i16).is_none() || y.checked_sub(height as i16).is_none() {
+                return err("widgets.caption.size".into(), "Give the caption a positive size up to 640 by 480".into());
+            }
+        }
         match (&st.icon, menu) {
-            (Some(i), true) if crate::ui_kit::dialog::icon::named(i).is_none() => {
-                return err(
-                    "settings.icon".into(),
-                    format!(
-                        "no icon {i:?}: one of {:?}, one of ours (ui_art::MP_GAMES2, such as firefight), or image-N for an image added to mp_games2",
-                        crate::ui_kit::dialog::icon::NAMES
-                    ),
-                );
+            (Some(i), true) => {
+                if let Err(what) = crate::ui_kit::dialog::icon::check(i) {
+                    return err("settings.icon".into(), what);
+                }
             }
             (None, true) => {
                 return err("settings.icon".into(), "the menu host's header has an icon".into());
@@ -1275,6 +1359,15 @@ pub fn baked(name: &str) -> Option<Arc<ScreenDoc>> {
 /// Drops every reloaded doc: the baked ones show again.
 pub fn forget_reloads() {
     RELOADED.write().unwrap_or_else(|e| e.into_inner()).clear();
+}
+
+/// Every screen doc's name, those reloaded and those standing in on this
+/// thread too, sorted.
+pub fn known() -> std::collections::BTreeSet<String> {
+    let mut all: std::collections::BTreeSet<String> = names().into_iter().map(str::to_owned).collect();
+    all.extend(RELOADED.read().unwrap_or_else(|e| e.into_inner()).keys().cloned());
+    SCOPED.with(|s| all.extend(s.borrow().iter().flat_map(|m| m.keys().cloned())));
+    all
 }
 
 /// Every baked screen doc's name.

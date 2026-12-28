@@ -15,6 +15,7 @@
 //! another BSP changing makes this BSP's bundle stale too.
 use std::collections::BTreeMap;
 use std::io::{Read, Seek};
+use std::path::{Path, PathBuf};
 
 use map::{FourCC, Map, TagId};
 
@@ -251,13 +252,26 @@ const HEADER_NAME: std::ops::Range<usize> = 0x198..0x1b8;
 /// the store holds no header for `map`, or two files claim the name with
 /// different checksums, it is `served`, the checksum of the image in hand.
 /// The BSP's structure checksum is read as it is and a mix must not change
-/// it (unverified). `h2 lighting lightmaps`, the game's loader, the launch
-/// rebuild and Studio all take it here.
-pub fn native_map_checksum(data_root: &std::path::Path, map: &str, served: u32) -> u32 {
+/// it (unverified). `h2 lighting lightmaps`, Studio's background bake and a
+/// map's sharing take it here. Whatever draws a map takes
+/// [`native_map_checksum`].
+pub fn own_map_checksum(data_root: &Path, map: &str, served: u32) -> u32 {
+    stored_map_checksum(data_root, map).unwrap_or(served)
+}
+
+/// [`own_map_checksum`], with a Play copy taken for the level it was made
+/// from ([`stand_for`]): its edits are not saved, so no bake names its
+/// checksum. The game's loader and Studio's level view take it here.
+pub fn native_map_checksum(data_root: &Path, map: &str, served: u32) -> u32 {
+    stored_map_checksum(data_root, map).or_else(|| stands_for(data_root, map, served)).unwrap_or(served)
+}
+
+/// The checksum of the native map `map` as the store has it, if it does.
+fn stored_map_checksum(data_root: &Path, map: &str) -> Option<u32> {
     let dir = data_root.join("tags").join("maps");
     let word = |h: &[u8]| h.get(HEADER_CHECKSUM..HEADER_CHECKSUM + 4).map(|w| u32::from_le_bytes([w[0], w[1], w[2], w[3]]));
     if let Some(sum) = hostfs::read(dir.join(format!("{}.header", map.to_ascii_lowercase()))).ok().and_then(|h| word(&h)) {
-        return sum;
+        return Some(sum);
     }
     let mut found: Option<u32> = None;
     for entry in hostfs::read_dir(&dir).into_iter().flatten().flatten() {
@@ -276,15 +290,127 @@ pub fn native_map_checksum(data_root: &std::path::Path, map: &str, served: u32) 
             (None, Some(sum)) => found = Some(sum),
             (Some(a), Some(b)) if a == b => {}
             // Two different maps claim the name: no guess.
-            (Some(_), Some(_)) => return served,
+            (Some(_), Some(_)) => return None,
         }
     }
-    found.unwrap_or(served)
+    found
+}
+
+/// The directory under the data root that says which level each Play copy
+/// was made from, beside the bundles the note is for.
+const PLAY_COPIES: &str = "lightmaps/play-copies";
+
+/// A Play copy that is lit as the level it was made from.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PlayCopy {
+    /// The checksum in the copy's header.
+    pub served: u32,
+    /// The checksum the level's bundles name.
+    pub of: u32,
+    /// The name both headers hold.
+    pub map: String,
+    /// The copy's file.
+    pub file: PathBuf,
+}
+
+impl PlayCopy {
+    /// The note `path` holds; none for a file that is no note, or whose
+    /// copy is gone.
+    fn read(path: &Path) -> Option<Self> {
+        let served = u32::from_str_radix(path.file_name()?.to_str()?, 16).ok()?;
+        let text = hostfs::read_to_string(path).ok()?;
+        let mut lines = text.splitn(3, '\n');
+        let (map, of, file) = (lines.next()?, lines.next()?, lines.next()?);
+        let of = u32::from_str_radix(of, 16).ok()?;
+        let file = PathBuf::from(file);
+        hostfs::metadata(&file).is_ok_and(|m| m.is_file()).then(|| Self { served, of, map: map.to_owned(), file })
+    }
+}
+
+fn play_copy_note(data_root: &Path, served: u32) -> PathBuf {
+    data_root.join(PLAY_COPIES).join(format!("{served:08x}"))
+}
+
+/// Notes that the map file `copy.file` is a Play copy of the level whose
+/// bundles name `copy.of`, so [`native_map_checksum`] answers that for it.
+/// The note holds while the file is there. One file has one note: an
+/// earlier copy it held is forgotten, as are the copies that are gone.
+pub fn stand_for(data_root: &Path, copy: &PlayCopy) -> std::io::Result<()> {
+    let dir = data_root.join(PLAY_COPIES);
+    let note = play_copy_note(data_root, copy.served);
+    let file = copy.file.to_str().ok_or_else(|| std::io::Error::other("the copy's path is not text"))?;
+    for entry in hostfs::read_dir(&dir).into_iter().flatten().flatten() {
+        let path = entry.path();
+        if path != note && PlayCopy::read(&path).is_none_or(|held| held.file == copy.file) {
+            let _ = hostfs::remove_file(&path);
+        }
+    }
+    hostfs::create_dir_all(&dir)?;
+    hostfs::write(&note, format!("{}\n{:08x}\n{file}", copy.map, copy.of))
+}
+
+/// Forgets that a map of checksum `served` is a Play copy: it has a bake
+/// of its own, or there is none to take.
+pub fn stand_alone(data_root: &Path, served: u32) {
+    let _ = hostfs::remove_file(play_copy_note(data_root, served));
+}
+
+/// The Play copies of the level `map` whose files are there.
+pub fn play_copies(data_root: &Path, map: &str) -> Vec<PlayCopy> {
+    let notes = hostfs::read_dir(data_root.join(PLAY_COPIES)).into_iter().flatten().flatten();
+    notes.filter_map(|n| PlayCopy::read(&n.path())).filter(|c| c.map.eq_ignore_ascii_case(map)).collect()
+}
+
+fn stands_for(data_root: &Path, map: &str, served: u32) -> Option<u32> {
+    let copy = PlayCopy::read(&play_copy_note(data_root, served))?;
+    copy.map.eq_ignore_ascii_case(map).then_some(copy.of)
 }
 
 #[cfg(test)]
 mod native_checksum_tests {
-    use super::native_map_checksum;
+    use super::*;
+
+    #[test]
+    fn a_play_copy_is_lit_as_the_level_it_was_made_from_while_it_is_there() {
+        let root = std::env::temp_dir().join(format!("h2-play-copy-note-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(&root).unwrap();
+        let file = |name: &str| {
+            let file = root.join(name);
+            std::fs::write(&file, b"a map").unwrap();
+            file
+        };
+        let copy = PlayCopy { served: 0x11, of: 0xaa, map: "mistbox".into(), file: file("play.map") };
+        assert_eq!(native_map_checksum(&root, "mistbox", 0x11), 0x11, "nothing is noted");
+        stand_for(&root, &copy).unwrap();
+        assert_eq!(native_map_checksum(&root, "MistBox", 0x11), 0xaa);
+        // A saved map, another map of that checksum, and all that names a
+        // bake go by their own.
+        assert_eq!(native_map_checksum(&root, "mistbox", 0x12), 0x12);
+        assert_eq!(native_map_checksum(&root, "other", 0x11), 0x11);
+        assert_eq!(own_map_checksum(&root, "mistbox", 0x11), 0x11);
+        assert_eq!(play_copies(&root, "mistbox"), std::slice::from_ref(&copy));
+        assert!(play_copies(&root, "other").is_empty());
+
+        // The next copy is written over the first; a second one is beside it.
+        let next = PlayCopy { served: 0x13, ..copy.clone() };
+        let beside = PlayCopy { served: 0x14, file: file("view.map"), ..copy };
+        stand_for(&root, &next).unwrap();
+        stand_for(&root, &beside).unwrap();
+        assert_eq!([0x11, 0x13, 0x14].map(|c| native_map_checksum(&root, "mistbox", c)), [0x11, 0xaa, 0xaa]);
+        stand_alone(&root, 0x14);
+        assert_eq!(native_map_checksum(&root, "mistbox", 0x14), 0x14);
+        std::fs::remove_file(root.join("play.map")).unwrap();
+        assert_eq!(native_map_checksum(&root, "mistbox", 0x13), 0x13, "the copy is gone");
+        assert!(play_copies(&root, "mistbox").is_empty());
+
+        // The store's header of a native map goes before a note.
+        stand_for(&root, &beside).unwrap();
+        std::fs::create_dir_all(root.join("tags/maps")).unwrap();
+        std::fs::write(root.join("tags/maps/mistbox.header"), header("mistbox", 0xbb)).unwrap();
+        assert_eq!(native_map_checksum(&root, "mistbox", 0x14), 0xbb);
+        let _ = std::fs::remove_dir_all(&root);
+    }
 
     #[test]
     fn the_native_header_names_the_map_whatever_image_is_served() {

@@ -29,7 +29,9 @@ const RULE: u32 = 10;
 
 const MENU: &str = "##creature-graph-menu";
 /// Between two columns of nodes, and between two nodes of one.
-const GAP: [f32; 2] = [56.0, 24.0];
+const GAP: [f32; 2] = [2.0 * t::size::PANE_TOOLS, t::size::BAND];
+const COMPACT_GAP: [f32; 2] = [t::size::STRIP, 3.0 * t::size::PANE_GAP];
+const FIT_EDGE: f32 = t::size::STRIP;
 /// The least a drag leaves of a strength.
 const LEAST: f32 = 0.01;
 
@@ -56,15 +58,21 @@ fn rows(node: u32) -> Vec<Option<N>> {
 }
 
 /// The number at `end` of the graph.
-fn number_at(end: End) -> Option<N> {
+fn number_at(end: End, compact: bool, turns: &[Rule]) -> Option<N> {
     if end.gives {
         return None;
+    }
+    if end.node == TURN {
+        return (end.row == turns.len()).then_some(N::TurnsOver);
+    }
+    if compact && end.node == ITSELF && end.row == 1 {
+        return Some(N::Throttle);
     }
     *rows(end.node).get(end.row)?
 }
 
 /// The numbers of node `node`, for the pane that types them.
-pub(super) fn numbers_of(node: u32) -> Vec<N> {
+fn numbers_of(node: u32) -> Vec<N> {
     rows(node).into_iter().flatten().collect()
 }
 
@@ -98,7 +106,7 @@ fn short(n: N) -> &'static str {
 }
 
 /// What the graph's screen names node `node`.
-pub(super) fn title(node: u32) -> Option<&'static str> {
+fn title(node: u32) -> Option<&'static str> {
     match node {
         OTHERS => Some("Neighbours"),
         TURN => Some("Turn"),
@@ -141,6 +149,10 @@ pub(super) struct Itself<'a> {
 #[derive(Default)]
 pub(super) struct Sheet {
     pub view: View,
+    compact: bool,
+    pub(super) speed_open: bool,
+    /// A graph pick reveals the fields even when their inspector band was folded.
+    pub(super) reveal_controls: bool,
     /// Where nodes were dragged to. The rest lie where [`laid`] has them.
     places: BTreeMap<u32, [f32; 2]>,
     /// The rules whose line was taken off, with the strength they had.
@@ -158,13 +170,15 @@ impl Sheet {
         if self.of.replace((world, index)) != Some((world, index)) {
             self.aside.clear();
             self.wanted = None;
+            self.speed_open = false;
+            self.reveal_controls = false;
             self.view.pick([]);
             self.view.fit(false);
         }
     }
 
     /// The node that is picked alone.
-    pub(super) fn picked(&self) -> Option<u32> {
+    fn picked(&self) -> Option<u32> {
         let mut all = self.view.picked.iter();
         let one = all.next().copied().filter(|_| all.next().is_none());
         self.wanted.map(node_of).or(one)
@@ -172,6 +186,41 @@ impl Sheet {
 
     pub(super) fn pick(&mut self, rule: Rule) {
         self.wanted = Some(rule);
+    }
+
+    pub(super) fn inspected(&self, flock: &Flock) -> Option<(&'static str, Vec<N>)> {
+        let node = self.picked()?;
+        if node == SPEED || node == ITSELF {
+            return None;
+        }
+        if let Some(rule) = rule_of(node)
+            && !flock.has(rule) && !self.aside.contains_key(&rule)
+        {
+            return None;
+        }
+        Some((title(node)?, numbers_of(node)))
+    }
+
+    fn reveal_picked(&mut self) {
+        let Some(node) = self.picked() else { return };
+        self.reveal_controls = true;
+        if node == SPEED || (self.compact && node == ITSELF) {
+            self.speed_open = true;
+        }
+    }
+
+    fn fit_layout(&mut self, [width, height]: [f32; 2]) {
+        let wide = 4.0 * canvas::WIDTH + 3.0 * GAP[0] + 2.0 * FIT_EDGE;
+        let stack = canvas::node([0.0; 2], rows(TURN).len(), false).size[1]
+            + GAP[1] + canvas::node([0.0; 2], rows(SPEED).len(), false).size[1];
+        let compact = width < wide || height < stack + 2.0 * FIT_EDGE;
+        if self.compact != compact {
+            self.compact = compact;
+            if compact && self.view.picked.remove(&SPEED) {
+                self.view.picked.insert(ITSELF);
+            }
+            self.view.fit(false);
+        }
     }
 
     /// The rules that have a node.
@@ -182,20 +231,25 @@ impl Sheet {
     /// Where every node lies: in columns, but for those dragged elsewhere.
     fn laid(&self, rules: &[Rule]) -> BTreeMap<u32, [f32; 2]> {
         let tall = |node: u32, picture: bool| canvas::node([0.0; 2], rows(node).len(), picture).size[1];
-        let across = canvas::WIDTH + GAP[0];
+        let gap = if self.compact { COMPACT_GAP } else { GAP };
+        let across = canvas::WIDTH + gap[0];
         let mut out = BTreeMap::new();
         let mut y = 0.0;
         for rule in rules {
             out.insert(node_of(*rule), [across, y]);
-            y += tall(node_of(*rule), false) + GAP[1];
+            y += tall(node_of(*rule), false) + gap[1];
         }
-        let middle = (y - GAP[1]).max(0.0) * 0.5;
+        let middle = (y - gap[1]).max(0.0) * 0.5;
         out.insert(OTHERS, [0.0, 0.0]);
-        let both = tall(TURN, false) + GAP[1] + tall(SPEED, false);
+        let turn_h = canvas::node([0.0; 2], turn_rules(rules, self.compact).len() + 1, false).size[1];
+        let both = turn_h + if self.compact { 0.0 } else { gap[1] + tall(SPEED, false) };
         let top = (middle - both * 0.5).max(0.0);
         out.insert(TURN, [across * 2.0, top]);
-        out.insert(SPEED, [across * 2.0, top + tall(TURN, false) + GAP[1]]);
-        out.insert(ITSELF, [across * 3.0, (middle - tall(ITSELF, true) * 0.5).max(0.0)]);
+        if !self.compact {
+            out.insert(SPEED, [across * 2.0, top + turn_h + gap[1]]);
+        }
+        let end_y = if self.compact { top } else { (middle - tall(ITSELF, true) * 0.5).max(0.0) };
+        out.insert(ITSELF, [across * 3.0, end_y]);
         out.into_iter().map(|(node, at)| (node, self.places.get(&node).copied().unwrap_or(at))).collect()
     }
 
@@ -219,6 +273,7 @@ impl Sheet {
             name: "Neighbours",
             does: "The others of the flock that one sees",
             picture: None,
+            screen: false,
             takes: vec![value(N::Sees, t::LINK), value(N::Angle, t::LINK)],
             gives: gives("Seen", "Goes to each rule that is about the others", t::LINK, looks),
             wrong: blind.then_some("They see nobody at 0"),
@@ -239,13 +294,14 @@ impl Sheet {
                 name: rule.name(),
                 does: rule.does(),
                 picture: None,
+                screen: false,
                 takes,
                 gives: gives("Pull", "Join it to its place on Turn, and they do it", hue, on),
                 wrong: (*rule == Rule::Sink && on && flock.sinks.is_empty()).then_some("The flock has no end: put one down"),
                 off: !on,
             });
         }
-        let mut pulls: Vec<Dot<'a>> = Rule::ALL
+        let mut pulls: Vec<Dot<'a>> = turn_rules(&rules, self.compact)
             .iter()
             .map(|r| Dot { name: r.name(), does: r.does(), colour: ink(*r), joined: flock.has(*r), now: Now::Nothing })
             .collect();
@@ -257,37 +313,47 @@ impl Sheet {
             name: "Turn",
             does: "Every pull together is the way one turns",
             picture: None,
+            screen: false,
             takes: pulls,
-            gives: gives("Way", "The way it goes", t::GOLD, true),
+            gives: gives("Direction", "The way it goes", t::OK, true),
             wrong: None,
             off: false,
         });
         let still = flock.numbers[N::Throttle] <= 0.0 && flock.numbers[N::MaxThrottle] <= 0.0;
-        out.push(Node {
-            id: SPEED,
-            at: at(SPEED),
-            icon: Icon::Profile,
-            name: "Speed",
-            does: "How fast one goes, as a part of the creature's own speed",
-            picture: None,
-            takes: vec![value(N::Throttle, t::OK), value(N::MaxThrottle, t::OK)],
-            gives: gives("Pace", "How fast it goes", t::OK, true),
-            wrong: still.then_some("They stay where they are at 0"),
-            off: false,
-        });
+        if !self.compact {
+            out.push(Node {
+                id: SPEED,
+                at: at(SPEED),
+                icon: Icon::Profile,
+                name: "Speed",
+                does: "How fast one goes, as a part of the creature's own speed",
+                picture: None,
+                screen: false,
+                takes: vec![value(N::Throttle, t::OK), value(N::MaxThrottle, t::OK)],
+                gives: gives("Pace", "How fast it goes", t::OK, true),
+                wrong: still.then_some("They stay where they are at 0"),
+                off: false,
+            });
+        }
+        let speed = if self.compact {
+            Dot { name: "Speed", ..value(N::Throttle, t::OK) }
+        } else {
+            Dot { name: "Speed", does: "How fast it goes", colour: t::OK, joined: true, now: Now::Nothing }
+        };
         out.push(Node {
             id: ITSELF,
             at: at(ITSELF),
             icon: Icon::Creature,
             name: itself.name,
-            does: "Each of the flock",
-            picture: Some(itself.picture),
+            does: if self.compact { "Pick it to show both speed controls" } else { "Each of the flock" },
+            picture: (!self.compact).then_some(itself.picture),
+            screen: false,
             takes: vec![
-                Dot { name: "Turn", does: "The way it goes", colour: t::GOLD, joined: true, now: Now::Nothing },
-                Dot { name: "Speed", does: "How fast it goes", colour: t::OK, joined: true, now: Now::Nothing },
+                Dot { name: "Direction", does: "The way it goes", colour: t::OK, joined: true, now: Now::Nothing },
+                speed,
             ],
             gives: Vec::new(),
-            wrong: None,
+            wrong: (self.compact && still).then_some("They stay where they are at 0"),
             off: false,
         });
         out
@@ -296,38 +362,48 @@ impl Sheet {
     /// Draws the flock as a graph, `size` large. What was asked of the
     /// flock, and why a line cannot go where it was let go.
     pub(super) fn show(&mut self, ui: &Ui, flock: &Flock, index: usize, itself: Itself<'_>, size: [f32; 2], off: Option<&str>) -> (Vec<CreatureAction>, Vec<Ask>) {
+        self.fit_layout(size);
         self.aside.retain(|r, _| !flock.has(*r));
         if let Some(rule) = self.wanted.take_if(|r| flock.has(*r)) {
             self.view.pick([node_of(rule)]);
         }
         let nodes = self.nodes(flock, itself);
-        let wires = wires(&self.there(flock), flock);
+        let rules = self.there(flock);
+        let wires = wires(&rules, flock, self.compact);
+        let turns = turn_rules(&rules, self.compact);
+        let joins = |from, to| joins(from, to, turns);
         let hits = Canvas { id: "creature", nodes: &nodes, wires: &wires, groups: &[], joins: &joins, off }.show(ui, size, &mut self.view);
         let (mut acts, mut asks) = (Vec::new(), Vec::new());
         for hit in hits {
             self.answer(ui, flock, index, hit, &mut acts, &mut asks);
         }
-        if let Some(_menu) = menu::here(ui, MENU)
+        if let Some(_menu) = menu::popup(ui, MENU)
             && let Some((on, at)) = self.menu
         {
-            self.rows(ui, flock, index, on, at, &mut acts);
+            self.rows(ui, flock, index, on, at, &mut acts, &mut asks);
         }
         (acts, asks)
     }
 
     fn answer(&mut self, ui: &Ui, flock: &Flock, index: usize, hit: Hit, acts: &mut Vec<CreatureAction>, asks: &mut Vec<Ask>) {
         match hit {
-            Hit::Menu { on, at } => {
+            Hit::Menu { on, at, anchor } => {
                 self.menu = Some((on, at));
-                menu::open_here(ui, MENU);
+                menu::open_at(ui, MENU, anchor);
             }
             Hit::Add(at) => {
                 self.menu = Some((On::Sheet, at));
                 menu::open_here(ui, MENU);
             }
             Hit::Value(end) => {
+                self.wanted = None;
                 self.view.pick([end.node]);
+                self.reveal_picked();
                 asks.push(Ask::Type);
+            }
+            Hit::Picked => {
+                self.wanted = None;
+                self.reveal_picked();
             }
             Hit::Picture(_) => asks.push(Ask::Look),
             hit => acts.extend(self.edit(flock, index, hit)),
@@ -337,20 +413,22 @@ impl Sheet {
     /// The edits `hit` is of flock `index`.
     fn edit(&mut self, flock: &Flock, index: usize, hit: Hit) -> Vec<CreatureAction> {
         let change = |change: Change, drag: bool| CreatureAction::Change { flock: index, change, drag };
+        let rules = self.there(flock);
+        let turns = turn_rules(&rules, self.compact);
         match hit {
             Hit::Moved { places, .. } => {
                 self.places.extend(places);
                 Vec::new()
             }
             Hit::Number { end, value, done } => {
-                let Some(n) = number_at(end) else { return Vec::new() };
+                let Some(n) = number_at(end, self.compact, turns) else { return Vec::new() };
                 let set = change(Change::Number(n, kept(n, value.clamp(floor(n), n.is().ends[1]))), true);
                 [set].into_iter().chain(done.then_some(CreatureAction::EndGesture)).collect()
             }
             Hit::Join { from, .. } => rule_of(from.node).map_or_else(Vec::new, |r| self.join(flock, index, r)),
             // A new line from Turn's own dot, or one to nothing: the rule
             // that belongs there.
-            Hit::Loose { end, at } if end.node == TURN && !end.gives => match Rule::ALL.get(end.row) {
+            Hit::Loose { end, at } if end.node == TURN && !end.gives => match turns.get(end.row) {
                 Some(rule) if !flock.has(*rule) => {
                     self.places.entry(node_of(*rule)).or_insert(at);
                     self.join(flock, index, *rule)
@@ -358,19 +436,27 @@ impl Sheet {
                 _ => Vec::new(),
             },
             Hit::Cut(end) => {
-                let rule = if end.node == TURN { Rule::ALL.get(end.row).copied() } else { rule_of(end.node) };
+                let rule = if end.node == TURN { turns.get(end.row).copied() } else { rule_of(end.node) };
                 rule.map_or_else(Vec::new, |r| self.cut(flock, index, r).into_iter().collect())
             }
-            Hit::Delete => {
-                let rules: Vec<Rule> = self.view.picked.iter().filter_map(|n| rule_of(*n)).collect();
-                self.view.pick([]);
-                let out: Vec<CreatureAction> = rules.iter().filter(|r| flock.has(**r)).map(|r| change(Change::Rule(*r, false), true)).collect();
-                self.aside.retain(|r, _| !rules.contains(r));
-                let end = (!out.is_empty()).then_some(CreatureAction::EndGesture);
-                out.into_iter().chain(end).collect()
-            }
+            Hit::Delete => self.delete(flock, index),
             _ => Vec::new(),
         }
+    }
+
+    pub(super) fn has_picked_rule(&self) -> bool {
+        self.view.picked.iter().any(|&node| rule_of(node).is_some())
+    }
+
+    pub(super) fn delete(&mut self, flock: &Flock, index: usize) -> Vec<CreatureAction> {
+        let rules: Vec<Rule> = self.view.picked.iter().filter_map(|&node| rule_of(node)).collect();
+        self.view.pick([]);
+        self.aside.retain(|rule, _| !rules.contains(rule));
+        let out: Vec<_> = rules.into_iter().filter(|&rule| flock.has(rule))
+            .map(|rule| CreatureAction::Change { flock: index, change: Change::Rule(rule, false), drag: true })
+            .collect();
+        let end = (!out.is_empty()).then_some(CreatureAction::EndGesture);
+        out.into_iter().chain(end).collect()
     }
 
     /// `rule` works, as strong as it was when its line was taken off.
@@ -393,10 +479,18 @@ impl Sheet {
         })
     }
 
-    fn rows(&mut self, ui: &Ui, flock: &Flock, index: usize, on: On, at: [f32; 2], acts: &mut Vec<CreatureAction>) {
+    fn rows(&mut self, ui: &Ui, flock: &Flock, index: usize, on: On, at: [f32; 2], acts: &mut Vec<CreatureAction>, asks: &mut Vec<Ask>) {
+        if on == On::Node(ITSELF) {
+            if MenuRow::new("behaviour-open-model", "Open model").does("Opens the creature's own tag")
+                .icon(Icon::Creature).off(flock.creature.is_empty().then_some("Pick a creature first")).show(ui)
+            {
+                asks.push(Ask::Look);
+            }
+            menu::rule(ui);
+        }
         let rule = match on {
             On::Node(node) => rule_of(node),
-            On::Wire(end) if end.node == TURN => Rule::ALL.get(end.row).copied(),
+            On::Wire(end) if end.node == TURN => turn_rules(&self.there(flock), self.compact).get(end.row).copied(),
             On::Wire(end) => rule_of(end.node),
             On::Sheet => None,
         };
@@ -471,19 +565,25 @@ fn missing(ui: &Ui, flock: &Flock) -> Option<Rule> {
     picked
 }
 
+/// A short dock shows ports for active rules and rules available to rejoin.
+fn turn_rules(rules: &[Rule], compact: bool) -> &[Rule] {
+    if compact { rules } else { &Rule::ALL }
+}
+
 /// The lines there are: from the neighbours to the rules about them, from
 /// each rule the flock has to Turn, and on to the creature.
-fn wires(rules: &[Rule], flock: &Flock) -> Vec<Wire<'static>> {
-    let wire = |from: u32, to: u32, row: usize| Wire { from: End { node: from, row: 0, gives: true }, to: End { node: to, row, gives: false }, bends: &[] };
+fn wires(rules: &[Rule], flock: &Flock, compact: bool) -> Vec<Wire<'static>> {
+    let wire = |from: u32, to: u32, row: usize| Wire { from: End { node: from, row: 0, gives: true }, to: End { node: to, row, gives: false }, bends: &[], broken: false };
     let sees = rules.iter().filter(|r| r.of_others()).map(|r| wire(OTHERS, node_of(*r), 0));
-    let pulls = Rule::ALL.iter().enumerate().filter(|(_, r)| flock.has(**r)).map(|(row, r)| wire(node_of(*r), TURN, row));
-    sees.chain(pulls).chain([wire(TURN, ITSELF, 0), wire(SPEED, ITSELF, 1)]).collect()
+    let pulls = turn_rules(rules, compact).iter().enumerate().filter(|(_, r)| flock.has(**r)).map(|(row, r)| wire(node_of(*r), TURN, row));
+    sees.chain(pulls).chain([wire(TURN, ITSELF, 0)])
+        .chain((!compact).then(|| wire(SPEED, ITSELF, 1))).collect()
 }
 
 /// Every pull has one place on Turn, and the other lines are always there.
-fn joins(from: End, to: End) -> Result<(), String> {
+fn joins(from: End, to: End, turns: &[Rule]) -> Result<(), String> {
     match (rule_of(from.node), to.node) {
-        (Some(rule), TURN) if Rule::ALL.get(to.row) == Some(&rule) => Ok(()),
+        (Some(rule), TURN) if turns.get(to.row) == Some(&rule) => Ok(()),
         (Some(rule), _) => Err(format!("Join it to {} on Turn", rule.name())),
         _ => Err("Only a rule's line can be put elsewhere".into()),
     }
@@ -510,7 +610,7 @@ mod tests {
         let (flock, sheet) = (birds(), Sheet::default());
         let there = sheet.there(&flock);
         assert_eq!(there, Rule::ALL.into_iter().filter(|r| flock.has(*r)).collect::<Vec<_>>());
-        let wires = wires(&there, &flock);
+        let wires = wires(&there, &flock, false);
         for rule in Rule::ALL {
             let row = Rule::ALL.iter().position(|r| *r == rule).unwrap();
             let joined = wires.iter().any(|w| w.from.node == node_of(rule) && w.to == End { node: TURN, row, gives: false });
@@ -531,10 +631,10 @@ mod tests {
             for (row, dot) in n.takes.iter().enumerate() {
                 let end = End { node: n.id, row, gives: false };
                 let Now::Number { value, .. } = dot.now else {
-                    assert_eq!(number_at(end), None, "{} {}", n.name, dot.name);
+                    assert_eq!(number_at(end, false, &Rule::ALL), None, "{} {}", n.name, dot.name);
                     continue;
                 };
-                let of = number_at(end).unwrap();
+                let of = number_at(end, false, &Rule::ALL).unwrap();
                 assert!((kept(of, value) - flock.numbers[of]).abs() < 1e-4, "{}", dot.name);
                 assert_eq!(short(of), dot.name);
             }
@@ -565,9 +665,9 @@ mod tests {
         flock.rule(Rule::Apart, false);
         assert!(node(&sheet, &flock, node_of(Rule::Apart)).is_some_and(|n| n.off), "it stays beside the rest");
         let from = End { node: node_of(Rule::Apart), row: 0, gives: true };
-        assert_eq!(joins(from, to), Ok(()));
-        assert!(joins(from, End { row: row + 1, ..to }).is_err());
-        assert!(joins(End { node: OTHERS, row: 0, gives: true }, to).is_err());
+        assert_eq!(joins(from, to, &Rule::ALL), Ok(()));
+        assert!(joins(from, End { row: row + 1, ..to }, &Rule::ALL).is_err());
+        assert!(joins(End { node: OTHERS, row: 0, gives: true }, to, &Rule::ALL).is_err());
         let acts = sheet.edit(&flock, 0, Hit::Join { from, to, was: None });
         assert_eq!(acts, [CreatureAction::Change { flock: 0, change: Change::Number(N::Apart, 1.75), drag: false }]);
     }
@@ -610,6 +710,56 @@ mod tests {
                 assert!(!a.meets(b), "{} and {}", nodes[i].name, nodes[j].name);
             }
         }
+    }
+
+    #[test]
+    fn a_short_dock_folds_speed_into_the_creature_and_remaps_rule_ports() {
+        let flock = birds();
+        let mut sheet = Sheet::default();
+        sheet.fit_layout([1100.0, 480.0]);
+        assert!(node(&sheet, &flock, SPEED).is_some());
+        let wide = wires(&sheet.there(&flock), &flock, false);
+        sheet.view.pick([SPEED]);
+        sheet.fit_layout([1100.0, 240.0]);
+        assert_eq!(sheet.picked(), Some(ITSELF));
+        assert!(node(&sheet, &flock, SPEED).is_none());
+        let rules = sheet.there(&flock);
+        let compact = wires(&rules, &flock, true);
+        assert_eq!(wide.len(), compact.len() + 1);
+        assert!(compact.iter().all(|w| w.from.node != SPEED));
+        let turn = node(&sheet, &flock, TURN).unwrap();
+        assert_eq!(turn.takes.len(), rules.len() + 1);
+        for wire in compact.iter().filter(|w| w.to.node == TURN) {
+            assert_eq!(joins(wire.from, wire.to, &rules), Ok(()));
+            assert_eq!(turn.takes[wire.to.row].name, rule_of(wire.from.node).unwrap().name());
+            let acts = sheet.edit(&flock, 3, Hit::Cut(wire.to));
+            assert_eq!(acts, [CreatureAction::Change { flock: 3, change: Change::Rule(rules[wire.to.row], false), drag: false }]);
+        }
+        let creature = node(&sheet, &flock, ITSELF).unwrap();
+        assert!(matches!(creature.takes[1].now, Now::Number { value, .. } if value == flock.numbers[N::Throttle]));
+        let end = End { node: ITSELF, row: 1, gives: false };
+        assert_eq!(
+            sheet.edit(&flock, 3, Hit::Number { end, value: 0.5, done: true }),
+            [CreatureAction::Change { flock: 3, change: Change::Number(N::Throttle, 0.5), drag: true }, CreatureAction::EndGesture],
+        );
+        sheet.reveal_picked();
+        assert!(sheet.speed_open && sheet.reveal_controls);
+        sheet.fit_layout([1100.0, 480.0]);
+        assert!(node(&sheet, &flock, SPEED).is_some());
+    }
+
+    #[test]
+    fn the_inspector_follows_one_rule_and_clears_an_absent_or_multiple_pick() {
+        let mut flock = birds();
+        let mut sheet = Sheet::default();
+        sheet.view.pick([node_of(Rule::Middle)]);
+        assert_eq!(sheet.inspected(&flock), Some((Rule::Middle.name(), Rule::Middle.numbers().to_vec())));
+        flock.rule(Rule::Middle, false);
+        assert_eq!(sheet.inspected(&flock), None);
+        sheet.view.pick([TURN, node_of(Rule::Apart)]);
+        assert_eq!(sheet.inspected(&flock), None);
+        sheet.view.pick([TURN]);
+        assert_eq!(sheet.inspected(&flock), Some(("Turn", vec![N::TurnsOver])));
     }
 
     #[test]

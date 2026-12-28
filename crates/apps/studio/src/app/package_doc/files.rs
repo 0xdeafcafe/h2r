@@ -4,6 +4,7 @@
 //! packages by the same code (docs/apps/studio-web/web-editor.md, "What is
 //! kept").
 
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use ::workspace::journal::{self, Note, Row};
@@ -141,11 +142,7 @@ pub(super) fn ordered(known: &Known, file: &SetFile) -> Res<Set> {
 }
 
 pub(super) fn safe_path(path: &str) -> bool {
-    !path.is_empty()
-        && !path.contains("..")
-        && !path.starts_with(['/', '\\'])
-        && !path.contains(':')
-        && !path.contains('\0')
+    ::workspace::h2pkg::safe_path(path) && !path.contains("..")
 }
 
 pub(super) fn check_item_paths(item: &Item) -> Res<()> {
@@ -213,14 +210,103 @@ impl Moved {
     }
 }
 
+/// Files of a package by their paths, each before and after; `None` is no
+/// file.
+pub(super) type Sides<'a> = BTreeMap<&'a str, [Option<Vec<u8>>; 2]>;
+
+/// Puts `files` of the package in `dir` as they are after, and `manifest`, as
+/// one change. All are as they were when it is refused.
+pub(super) fn put_files(data: &Path, dir: &Path, files: &Sides<'_>, manifest: &Manifest) -> Res<()> {
+    let put = |after: bool| -> std::io::Result<()> {
+        for (rel, states) in files {
+            let path = dir.join(rel);
+            match &states[usize::from(after)] {
+                Some(bytes) => {
+                    if let Some(folder) = path.parent() {
+                        fs::create_dir_all(folder)?;
+                    }
+                    content::store::write_atomic(&path, bytes)?;
+                }
+                None => match fs::remove_file(&path) {
+                    Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(e),
+                    _ => {}
+                },
+            }
+        }
+        Ok(())
+    };
+    let done = put(true).map_err(|e| Failed(format!("{}: {e}", dir.display()))).and_then(|()| commit(data, dir, manifest));
+    if let Err(why) = done {
+        return Err(match put(false) {
+            Ok(()) => why,
+            Err(e) => Failed(format!("{why}. Could not put the files back: {e}")),
+        });
+    }
+    for rel in files.iter().filter(|(_, states)| states[1].is_none()).map(|(rel, _)| rel) {
+        // A folder goes with the last file in it.
+        if let Some(folder) = dir.join(rel).parent() {
+            let _ = fs::remove_dir(folder);
+        }
+    }
+    Ok(())
+}
+
+/// Keep generated files and the items that read them as one journal change.
+pub(in crate::app) fn put_asset_set(
+    data: &Path,
+    id: &str,
+    before: &Manifest,
+    after: &Manifest,
+    writes: &BTreeMap<String, Option<Vec<u8>>>,
+    name: String,
+) -> Res<Option<String>> {
+    let k = known(data);
+    let (loaded, dir) = k.local(id)?;
+    if loaded.package.manifest != *before {
+        return Err(Refused(format!("{id} changed while the pictures were prepared")));
+    }
+    let mut files = Sides::new();
+    for (rel, bytes) in writes {
+        if !safe_path(rel) {
+            return Err(Refused(format!("{rel:?} is not a path inside the package")));
+        }
+        let path = dir.join(rel);
+        let had = match fs::read(&path) {
+            Ok(bytes) => Some(bytes),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
+            Err(e) => return Err(Failed(format!("{}: {e}", path.display()))),
+        };
+        files.insert(rel, [had, bytes.clone()]);
+    }
+    let mut rows = journal::diff_manifest(before, after).map_err(Failed)?;
+    for (rel, [had, bytes]) in &files {
+        rows.extend(journal::file_row(&dir, rel, None, had.as_deref(), bytes.as_deref()).map_err(Failed)?);
+    }
+    if rows.is_empty() {
+        return Ok(None);
+    }
+    put_files(data, &dir, &files, after)?;
+    let note = Note { name: Some(name), ..Note::default() };
+    match package_journal::record(id, &dir, note, rows) {
+        Ok(change) => Ok(change.map(|c| c.id)),
+        Err(why) => {
+            for states in files.values_mut() {
+                states.swap(0, 1);
+            }
+            put_files(data, &dir, &files, before)
+                .map_err(|e| Failed(format!("{why}. Could not put the files back: {e}")))?;
+            Err(Failed(why))
+        }
+    }
+}
+
 /// Moves files of local package `id`, and the items they are of, as one
 /// change. All are as they were when it is refused.
 pub(in crate::app) fn move_files(data: &Path, id: &str, moves: &[Moved]) -> Res<()> {
     let k = known(data);
     let (loaded, dir) = k.local(id)?;
     let was = &loaded.package.manifest;
-    // Each file before and after.
-    let mut files = std::collections::BTreeMap::<&str, [Option<Vec<u8>>; 2]>::new();
+    let mut files = Sides::new();
     for m in moves {
         if let Some(bad) = [Some(&m.from), m.to.as_ref()].into_iter().flatten().find(|p| !safe_path(p)) {
             return Err(Refused(format!("{bad:?} is not a path inside the package")));
@@ -254,37 +340,7 @@ pub(in crate::app) fn move_files(data: &Path, id: &str, moves: &[Moved]) -> Res<
             None => !files.contains_key(source.as_str()),
         }
     });
-    let put = |after: bool| -> std::io::Result<()> {
-        for (rel, states) in &files {
-            let path = dir.join(rel);
-            match &states[usize::from(after)] {
-                Some(bytes) => {
-                    if let Some(folder) = path.parent() {
-                        fs::create_dir_all(folder)?;
-                    }
-                    content::store::write_atomic(&path, bytes)?;
-                }
-                None => match fs::remove_file(&path) {
-                    Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(e),
-                    _ => {}
-                },
-            }
-        }
-        Ok(())
-    };
-    let done = put(true).map_err(|e| Failed(format!("{}: {e}", dir.display()))).and_then(|()| commit(data, &dir, &manifest));
-    if let Err(why) = done {
-        return Err(match put(false) {
-            Ok(()) => why,
-            Err(e) => Failed(format!("{why}. Could not put the files back: {e}")),
-        });
-    }
-    for rel in files.iter().filter(|(_, states)| states[1].is_none()).map(|(rel, _)| rel) {
-        // A folder goes with the last file in it.
-        if let Some(folder) = dir.join(rel).parent() {
-            let _ = fs::remove_dir(folder);
-        }
-    }
+    put_files(data, &dir, &files, &manifest)?;
     let changed = files.iter().filter(|(_, [before, after])| before != after);
     let files = changed.map(|(rel, [before, after])| (*rel, before.as_deref(), after.as_deref())).collect();
     Wrote { files, ..Wrote::manifest(was, &manifest) }.record(id, &dir, Vec::new())
@@ -598,6 +654,17 @@ pub(in crate::app) fn tag_sources(data: &Path, id: &str, kind: Kind) -> Res<(Pat
 /// the sound editor's extra permutations (docs/apps/studio/rich-editors.md,
 /// "Replace a permutation"). Whether the manifest changed.
 pub fn ensure_items(data: &Path, id: &str, items: &[(Kind, String, Option<String>)]) -> Res<bool> {
+    let rows = add_items(data, id, items)?;
+    let added = !rows.is_empty();
+    if added {
+        package_journal::record(id, &local_dir(data, id)?, Note::default(), rows).map_err(Failed)?;
+    }
+    Ok(added)
+}
+
+/// [`ensure_items`] as a part of a larger change: the rows it is in the
+/// package's journal, which the caller records.
+pub(in crate::app) fn add_items(data: &Path, id: &str, items: &[(Kind, String, Option<String>)]) -> Res<Vec<Row>> {
     let k = known(data);
     let (loaded, dir) = k.local(id)?;
     let mut manifest = loaded.package.manifest.clone();
@@ -619,9 +686,9 @@ pub fn ensure_items(data: &Path, id: &str, items: &[(Kind, String, Option<String
         });
         added = true;
     }
-    if added {
-        commit(data, &dir, &manifest)?;
-        Wrote::manifest(&loaded.package.manifest, &manifest).record(id, &dir, Vec::new())?;
+    if !added {
+        return Ok(Vec::new());
     }
-    Ok(added)
+    commit(data, &dir, &manifest)?;
+    journal::diff_manifest(&loaded.package.manifest, &manifest).map_err(Failed)
 }

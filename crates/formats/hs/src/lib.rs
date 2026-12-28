@@ -36,6 +36,7 @@ mod source;
 pub mod table_writes;
 pub mod vm;
 mod wire;
+mod without_host;
 
 pub use cast::{Unrunnable, castable};
 pub mod marked;
@@ -55,6 +56,7 @@ pub use scenario::*;
 pub use script_doc::*;
 pub use source::*;
 pub use wire::*;
+pub use without_host::{HostCall, WithoutHost};
 
 #[derive(Debug, thiserror::Error)]
 pub enum Error {

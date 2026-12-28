@@ -1,7 +1,7 @@
 # Studio tools and shared controls
 
 Status: Built. Studio uses one set of controls for pages and tools.
-Code: `crates/apps/studio/src/ui/controls.rs`, `crates/apps/studio/src/theme.rs`.
+Code: `crates/apps/studio/src/ui/kit/`, `crates/apps/studio/src/theme.rs`.
 Switch: none.
 
 | Guide | Covers |
@@ -11,40 +11,40 @@ Switch: none.
 
 ## Shared components
 
-Choose a density for the panel with `theme::density`. The panel owns the
+Choose a density for the panel with `kit::tokens::density::density`. The panel owns the
 inset, controls own their hit areas and groups own the gaps between
 items. All dimensions are in logical points.
 
-Use `controls::action_group` to wrap a row of commands. A standalone
+Use `bar::action_group` to wrap a row of commands. A standalone
 command uses `ButtonKind::draw`, or `draw_sized` for a fixed column.
 Both share the focus ring and disabled appearance. Every text field
 being typed in carries the same 2 pt accent ring inside its frame, drawn
-once a frame for whichever field has the keys (`theme::active_field_ring`),
+once a frame for whichever field has the keys (`kit::focus::active_field_ring`),
 so focus stays visible between caret blinks and moves no text.
 
 The primary action
-has a filled face. Destructive commands use an explicit verb in red.
-Use `controls::action_off` for a disabled command with a reason.
+has a filled face. A command that Undo does not take back uses an explicit verb
+in red (`Tone::Danger`); a Delete that it does is a plain button.
+Use `button::action_off` for a disabled command with a reason.
 
 | Component | Use | Examples |
 |---|---|---|
-| `theme::inset_pane` | A column of controls with one inset on all sides | Motion skeleton, pose and tracks, History, command preview |
-| `theme::panel_pane` and `panel_body` | A scrolling control column or body below pinned tools. Both keep the pane inset and room for four lines of content | Jobs, Review, Playlists |
-| `theme::fixed_pane` | A flush canvas or a scrolling region inside a padded column | Motion viewport, skeleton rows |
-| `controls::dialog` | A picker or confirmation with a pinned title and a scrolling body | sky presets, restore changes |
-| `controls::auto_dialog` | A form that sizes to its contents and manages its own edits and close logic. It stays centred for its first four frames while its size settles, then holds still so a drag keeps. A content-sized form uses it, not a fixed `dialog` size. A form that can outgrow a short window scrolls its body and keeps its footer and blocking reason in view | Edit target, new map, field pickers, lightmaps |
-| `controls::field_column` and `field_row` | Measure labels and units together. Stack the value underneath if it would be narrower than 120 pt. A data view uses `section_column` ([Data views](design-standards.md#data-views)) | Exposure, Play setup |
-| `controls::action_group` | Wrap before an item crosses the edge. Use the button methods for commands and `item` for a measured chip, menu or switch. Pass its width without the gap | Key tools, Forge, Game setup, command preview |
-| `controls::list_row` and `ListRow` | Give a choice one full-width hit area, its label `row_inset` (the control inset, 8) in from the fill on every state and on the row's centre line. Use `keep_open` for a picker with a separate Apply step | History, Play setup, Physics, Forge |
-| `controls::option_row` | Size a menu or combo option from its text. Keep the full ID and the list row pitch at either density | Rules, Play, models, voices and VR |
-| `controls::list_heading_space` | Reserve one row in a scrolling list for a heading with custom paint | Cmd+K sections |
-| `controls::card`, `card_filling` and `card_filling_above` | Hold one group of controls that belong together on a panel ([Cards](design-standards.md#cards)) | Pose |
-| `controls::dock::column`, `rail` and `corner` | Dock a column on the sidebar surface with its inner hairline, fold it to a 40 pt rail (the one rail, `theme::RAIL_W`), pin a bar in a corner of a stage ([Docked columns and stage corners](design-standards.md#docked-columns-and-stage-corners)) | Pose |
-| `controls::scrub_bar` and `transport` | Scrub through frames or a sound in a 28 pt well; Play, Loop, the readout and the speed before it ([Scrub bar](#scrub-bar)) | Animation, Pose |
-| `controls::thumb_row` | A two-line row with a 36 pt picture, a meta line, chips and a trailing command ([Thumb row](#thumb-row)) | the components page |
-| `theme::group_header` and `controls::section_tabs` | Separate a group of controls or switch inspector pages | Pose channels |
+| `kit::pane::window::inset` | A column of controls with one inset on all sides | Motion skeleton, pose and tracks, History, command preview |
+| `kit::pane::window::beside` and `panel_body` | A scrolling control column or body below pinned tools. Both keep the pane inset and room for four lines of content | Jobs, Review, Playlists |
+| `kit::pane::window::fixed` | A flush canvas or a scrolling region inside a padded column | Motion viewport, skeleton rows |
+| `kit::dialog::Dialog` | A [modal](component-kit.md#dialog-commands) with a fixed head and foot, scrolling body and shared keys | pickers, questions, forms, progress and previews |
+| `form::layout::field_column` and `field_row` | Measure labels and units together. Stack the value underneath if it would be narrower than 120 pt. A data view uses `section_column` ([Data views](design-standards.md#data-views)) | Exposure |
+| `form::dialog_row` | Right-align labels and fill the remaining width with a 22 pt field | New, Play setup, Lightmaps |
+| `bar::action_group` | Wrap before an item crosses the edge. Use the button methods for commands and `item` for a measured chip, menu or switch. Pass its width without the gap | Key tools, Forge, Game setup, command preview |
+| `row::list_row` and `ListRow` | Give a choice one full-width hit area, its label `row_inset` (the control inset, 8) in from the fill on every state and on the row's centre line. Use `keep_open` for a picker with a separate Apply step | History, Physics, Forge |
+| `row::option_row` | Size a menu or combo option from its text. Keep the full ID and the list row pitch at either density | Rules, Play, models, voices and VR |
+| `row::list_heading_space` | Reserve one row in a scrolling list for a heading with custom paint | Cmd+K sections |
+| `pane::section_card::card` and `card_filling` | Hold one group of controls that belong together on a panel ([Cards](design-standards.md#cards)) | Pose |
+| `timeline::scrub::scrub_bar` and `transport` | Scrub through frames or a sound in a 28 pt well; Play, Loop, the readout and the speed before it ([Scrub bar](#scrub-bar)) | Animation, Pose |
+| `tile::thumb_row` | A two-line row with a 36 pt picture, a meta line, chips and a trailing command ([Thumb row](#thumb-row)) | the components page |
+| `kit::words::group_header` and `tabs::switch` | Separate a group of controls or switch inspector pages | Pose channels |
 
-`theme::Space` supplies the sizes. Read them through `theme::space()` at
+`kit::tokens::density::Space` supplies the sizes. Read them through `kit::tokens::density::space()` at
 draw time. For a list with thumbnails, give the row, height limit and
 clipper the same pitch. Leave the thumbnail column in place while images
 load.
@@ -62,39 +62,27 @@ Give each control area one inset. A pane supplies it even when the host
 strip has zero padding. Draw the first heading or button directly at the
 content origin. Use a flush pane for a nested list that shares those edges.
 
-Picker dialogs open centred in the work area with 16 pt clear on each
-side. Centre the 15 pt semibold title and close button in a 56 pt head.
-The title and body start 12 pt in. The body uses comfortable controls,
-8 pt of vertical padding and the same square bevel as a pane.
+Use the [dialog parts](component-kit.md#dialog-commands) for centre
+placement, a lead line, the search and results, fields and actions.
+The builder fits the width to the work area. A clipped list uses the
+same pitch as its rows. Fields show their errors directly underneath.
 
-The body scrolls under the header on small screens. Escape and the close
-button dismiss the dialog without applying a choice.
+An unsaved changes prompt puts **Save**, **Discard** and **Cancel** in
+that order. The save label can name the action, such as **Save and close**.
+Return saves. Escape and the close button cancel. The discard action has
+a red outline.
 
-Use `controls::dialog_width` to fit inputs and lists before a form's first
-layout. Give the field picker and its list clipper the same row pitch.
-When a picker opens inside a form, Escape dismisses just the picker.
+A new map can build in the background. Closing the lightmap queue also
+leaves its jobs running.
 
-Unsaved changes and the edit target require an explicit answer. Both
-keep Cancel and Escape and omit the title bar close button.
-
-Every unsaved-changes prompt (a tool's own, the pending-edits list, Skulls and
-Campaigns' New and Open) puts its buttons in one order: Cancel, Discard,
-then the save. Enter alone runs the save, outside a text field, and the
-save button carries the focus ring so the key's target shows
-(`controls::enter_pressed`, `theme::enter_ring`). Over one row the list's
-save names the action ("Save and close").
-
-While a new map builds, the dialog disables Cancel and stays open until the job ends.
-Closing the lightmap queue leaves its jobs running.
-
-`ui/controls/actions.rs`, `form.rs`, `list.rs`, `pane.rs` and `page.rs` test
+The kit's bar, form, row and pane checks cover
 wrapping, label widths, pane edges, row pitch and the data-view layouts. Use `shell.capture` at 1024 × 700 and
 at a wider size to check the whole editor, including its layout findings.
 
 ### Inspect the native kit
 
 The headless [Studio API](agent-api/agent-api.md) renders the real widgets
-with sample values in `ui/controls/catalogue.rs`. Capture both densities
+with sample values in `ui/kit/page/catalogue.rs`. Capture both densities
 when changing shared controls. The catalogue exercises selection, list
 rows, switches, form columns, wrapping commands, disabled actions,
 status colours and the data-view kit at 260, 440 and 900 pt, with what it
@@ -112,21 +100,21 @@ and what happens after a command.
 
 ## Scrub bar
 
-`controls::scrub_bar` (`ui/controls/scrub.rs`) is a `WELL` 28 pt tall:
+`timeline::scrub::scrub_bar` (`ui/kit/timeline/scrub.rs`) is a `WELL` 28 pt tall:
 frame ticks (every fifth taller, thinned under 4 pt apart) or a waveform
 (brighter where played) inside, a range in `SELECT_HOVER`, marks as 1 pt
 `ACCENT` lines, and the playhead a 1 pt `TEXT` line with a 9 pt grab.
-`controls::transport` puts Play, the Loop switch, the readout and the
+`timeline::scrub::transport` puts Play, the Loop switch, the readout and the
 speed menu before it on one line, and says which was used
 (`TransportHit`).
 
 ## Thumb row
 
-`controls::thumb_row` (`ui/controls/list.rs`) is a 44 pt list row: an
+`tile::thumb_row` (`ui/kit/tile/thumbnail.rs`) is a 44 pt list row: an
 optional 36 pt picture (a texture, or a glyph on the well), the title,
 a dim meta line with chips after it, and an optional trailing icon
 button. The meta line ends in … when space runs out. The Outliner,
-sidebar, list and thumb rows use `theme::fit_key` for names. It keeps
+sidebar, list and thumb rows use `kit::words::fit_key` for names. It keeps
 the last component, as in `plasma_sc…_lower`, or cuts through the
 middle when that component alone is too wide.
 
@@ -142,13 +130,13 @@ middle when that component alone is too wide.
 | Scenario tools | Keep one rail of icons at the outer edge of the tool panel: Outliner, Geometry, Playtest, Scripts, Cinematics. A tool is the scenario's own; a tag type never gets a tool (its tags open in the one editor). Use a quiet 32 point glyph that takes its type colour on hover or selection with the tool's name as its tooltip, and name the tool shown in the panel's head. Mark the tool shown with a 2 pt accent bar at the icon's left edge. The viewport is the editor: the panel is narrow, drags wider and folds to the rail |
 | Pages | **Home** stays pinned first, followed by **World**, **Scripts** and **Cinematics** while a level is open, with the link pages open (VR, Session, Rendering, Objects, Devices, Captures, Packages, Strings, Fonts). Collapse inactive words to icons before cutting the active document name. Each destination has its own silhouette, the same in the strip, the menu that opens it, the page's header and its empty states (`theme::type_glyph::address`, `fonts_page`, `strings_page`, `tags_home`, `app::commands::catalogue`, `controls::view_state_marked`): a clapperboard for Cinematics, a play triangle for Playtest. An icon alone keeps its word as its tooltip and its control's hidden name |
 | Navigation | Selected lenses, drawer tabs and inspector section tabs (`controls::section_tabs`) use the same 2 pt accent underline and Medium label as documents, the underline whole above the hairline. The Scenario home has one rail of tools; no tab row stands in its panel. A menu ends in a stroked ▾, a picker in … |
-| Chat | One conversation, the Console's **Chat** tab: a Rush session on the user's own account ([studio-chat.md](studio-chat.md)). No second chat panel, model picker or key field; a missing sign-in is one card whose buttons run Rush's sign-in |
+| Assistant | One pane beside any page, on the owner's own Claude or Codex ([assistant.md](assistant.md)). No second panel; a missing sign-in is one card that opens the program's own sign-in |
 | Settings | A checkbox shows a tick. A switch moves its thumb; its label sits 5 pt after the track and the switch keeps 8 pt clear after the label, so a label never reads as the next control's (`controls::switch`). In a toolbar a setting is a toggle button with its word inside, lit while on (`controls::toggle_button`), not a switch between two words. Disabled controls retain their place and expose the reason when available |
 | Viewport | Title on the left. Camera, View and More are rich menus ([Menus](design-interaction.md#menus)): Camera groups framing, fly speed and mode; View the shading, presets, settings and every layer; More the tools that did not fit, by group. Add placement is a tile menu |
 
 ## Picture framing
 
-A fixed-size picture (the HUD preview, 640 by 480) is framed the same way in every editor (`ui::controls::framing`):
+A fixed-size picture (the HUD preview, 640 by 480) is framed the same way in every editor (`ui::kit::stage`):
 
 | Part | Rule |
 |---|---|
@@ -192,8 +180,8 @@ Placement glyphs use their marker family’s colour from `crates/formats/game-ma
 ## Visual tools
 
 Every tool and editor page is built from the controls below
-(`ui/controls/visual.rs`, re-exported from `ui::controls`; the painting in
-`theme.rs` and `theme/tool_glyph.rs`).
+in `ui/kit/adjust.rs`, `ui/kit/number.rs`, `ui/kit/colour/`,
+`ui/kit/tools.rs` and `ui/kit/tile.rs`.
 
 ### Rule 1: no number boxes
 
@@ -218,13 +206,13 @@ See [The form](editor-tags.md#the-form) for element controls.
 
 ### The controls
 
-| Value or choice | Control | `ui::controls` |
+| Value or choice | Control | Kit part |
 |---|---|---|
 | A command | Icon in a grouped toolbar; its name and key are its tooltip: `Extrude (E)` | `icon_toolbar`, `icon_tool`, `ToolItem` |
 | A mode (vertex, edge, face) | Icons in one well, the current one raised | `icon_modes`, `icon_segmented` |
 | A page's sections | Icon tabs; each shows its name when the row has room for all of them, else the current one only (the others carry theirs as a tooltip), with the accent underline | `icon_tabs` |
 | A boolean | Icon toggle, or a switch where it needs its words | `icon_toggle`, `switch` |
-| A small enum | Text segments, or tiles where the choice has a look. Segments that do not fit their width become one labelled menu (**Speed: 24 min ▾**) | `theme::segmented`, `controls::choice`, `thumbnail_grid` |
+| A small enum | Text segments, or tiles where the choice has a look. Segments that do not fit their width become one labelled menu (**Speed: 24 min ▾**) | `tabs::switch`, `tabs::choice`, `tile::thumbnail_grid` |
 | A length, strength or ratio | A bar: the fill is the value, the short label sits inside, the number in the text colour in its own well at the right, which the fill never runs under. A native slider carries no text on its thumb either: `theme::slider_f32` puts its value in the same well | `value_bar`, `count_bar` |
 | An angle | A dial: a compass for a heading, a knob over 270 degrees otherwise | `dial` |
 | A direction | A ball seen from above: zenith in the middle, horizon on the rim | `direction_ball` |
@@ -232,9 +220,9 @@ See [The form](editor-tags.md#the-form) for element controls.
 | A colour | A swatch that opens its picker | `swatch` |
 | A choice that changes the look | Tiles that show it | `thumbnail_grid` |
 | The last operation's options | A head naming it over its values, shown only while there is one | `last_op_head` |
-| One of many like things (a BSP's clusters) | A grid of cells: its short name over a 4 pt bar of its size against the biggest, a caption over the grid naming what the bars measure, the cells spread evenly over their rows so none is stranded alone. Click goes there, hover shows it in the World | `size_cell`, `size_share` |
+| A BSP’s clusters | One row per cluster with its face count. Hover outlines it in the World. Click frames it and double-click edits it. | `ui/areas/cells.rs`, `Row` |
 | A kind or state | A filled badge: glyph and one word, for a selection or an exceptional state | `mark_badge` |
-| A type or source in a header | An outlined caption chip, as the write chip is outlined. On a line of controls it centres on their text line | `theme::badge` |
+| A type or source in a header | An outlined caption chip, as the write chip is outlined. On a line of controls it centres on their text line | `feedback::badge::badge` |
 
 ```
  icon_modes   icon_toolbar (groups, hairline between)      mark_badge

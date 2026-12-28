@@ -14,6 +14,7 @@
 use std::fs::File;
 use std::io::BufReader;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime};
 
@@ -53,6 +54,7 @@ pub struct Workspace {
     job: Option<Job>,
     /// What the last extraction did, or why it wrote nothing.
     last: Option<Result<Value, String>>,
+    cancelled: bool,
     /// The sizes as last walked; recomputed after an extraction or a
     /// prune (`App::workspace_status`).
     sizes: Option<Sizes>,
@@ -125,7 +127,35 @@ impl Workspace {
     pub fn extraction(&self) -> Option<(usize, usize, Option<String>)> {
         let job = self.job.as_ref().filter(|j| !j.done())?;
         let s = job.shared.lock().unwrap_or_else(|e| e.into_inner());
-        Some((s.done, s.total, s.last.clone()))
+        let step = if job.cancelled.load(Ordering::Relaxed) {
+            Some("Stopping after the current map".to_owned())
+        } else if s.replacing {
+            Some(tag_repo_build::compile::REPLACING_STORE.to_owned())
+        } else {
+            s.last.clone()
+        };
+        Some((s.done, s.total, step))
+    }
+
+    pub(crate) fn extraction_cancelled(&self) -> bool {
+        self.cancelled || self.job.as_ref().is_some_and(|job| job.cancelled.load(Ordering::Relaxed))
+    }
+
+    pub(crate) fn extraction_cancel_off(&self) -> Option<&'static str> {
+        let job = self.job.as_ref()?;
+        let shared = job.shared.lock().unwrap_or_else(|e| e.into_inner());
+        if job.cancelled.load(Ordering::Relaxed) {
+            Some("Disc reading is stopping")
+        } else if shared.replacing {
+            Some("The existing store is being replaced as a whole")
+        } else {
+            None
+        }
+    }
+
+    /// Whether the last extraction wrote what it planned.
+    pub(super) fn extracted_well(&self) -> Option<bool> {
+        self.last.as_ref().map(Result::is_ok)
     }
 
     /// An extraction has begun this session (running or finished).
@@ -143,6 +173,7 @@ struct Shared {
     done: usize,
     last: Option<String>,
     outcome: Option<Result<Value, String>>,
+    replacing: bool,
 }
 
 /// An extraction running on its own thread.
@@ -152,6 +183,7 @@ struct Job {
     pub mappack: Option<PathBuf>,
     pub root: PathBuf,
     shared: Arc<Mutex<Shared>>,
+    cancelled: Arc<AtomicBool>,
 }
 
 impl Job {
@@ -396,6 +428,7 @@ fn extract_thread(
     wanted: Option<Vec<String>>,
     verify: bool,
     shared: Arc<Mutex<Shared>>,
+    cancelled: Arc<AtomicBool>,
 ) {
     let run = || -> Result<Value, String> {
         let mut all = sources(&disc)?;
@@ -454,7 +487,13 @@ fn extract_thread(
             totals.4 += r.refused.len();
             totals.5 += r.raw_new.1;
         };
-        let prepared = tag_repo_build::compile::prepare(
+        let mut say = |line: &str| {
+            if line == tag_repo_build::compile::REPLACING_STORE {
+                shared.lock().unwrap_or_else(|e| e.into_inner()).replacing = true;
+                crate::api::server::wake();
+            }
+        };
+        let prepared = tag_repo_build::compile::prepare_until(
             &root,
             Schema::builtin(),
             Some(&discs),
@@ -464,9 +503,10 @@ fn extract_thread(
                 wanted: wanted.clone(),
                 plan_only: false,
             },
-            &mut |_| {},
+            &mut say,
             &mut on_plan,
             &mut on_map,
+            &|| cancelled.load(Ordering::Relaxed),
         )
         .map_err(|e| format!("extracting into {}: {e}", root.display()))?;
         let done = prepared.updated.unwrap_or_default();
@@ -491,6 +531,7 @@ fn extract_thread(
     };
     let r = run();
     shared.lock().unwrap_or_else(|e| e.into_inner()).outcome = Some(r);
+    crate::api::server::wake();
 }
 
 impl App {
@@ -605,12 +646,14 @@ impl App {
             mappack: pack_path.clone(),
             root: root.clone(),
             shared: Arc::default(),
+            cancelled: Arc::default(),
         };
         let shared = Arc::clone(&job.shared);
+        let cancelled = Arc::clone(&job.cancelled);
         let wanted = maps.clone();
         let spawned = std::thread::Builder::new()
             .name("tag extract".into())
-            .spawn(move || extract_thread(disc, pack, root, wanted, verify, shared));
+            .spawn(move || extract_thread(disc, pack, root, wanted, verify, shared, cancelled));
         if let Err(e) = spawned {
             return Err(ExtractRefusal::Params(format!(
                 "starting the extraction: {e}"
@@ -626,6 +669,7 @@ impl App {
         if !installed && pack_path.is_some() {
             self.workspace.mappack = pack_path.clone();
         }
+        self.workspace.cancelled = false;
         self.workspace.job = Some(job);
         self.workspace.sizes = None;
         Ok(Extracting {
@@ -695,6 +739,16 @@ impl App {
         }
     }
 
+    /// Finish the map being written and leave the rest unread.
+    pub(crate) fn cancel_workspace_extract(&mut self) {
+        if let Some(job) = self.workspace.job.as_ref() {
+            let shared = job.shared.lock().unwrap_or_else(|e| e.into_inner());
+            if !shared.replacing && shared.outcome.is_none() {
+                job.cancelled.store(true, Ordering::Relaxed);
+            }
+        }
+    }
+
     /// Pick up a finished extraction (each frame, and between a served
     /// editor's requests): log what it did, or why it wrote nothing.
     pub fn poll_workspace(&mut self) {
@@ -707,6 +761,7 @@ impl App {
         let outcome = shared.outcome.clone().expect("done");
         let plan = shared.plan.clone();
         drop(shared);
+        self.workspace.cancelled = outcome.as_ref().err().is_some_and(|e| e.contains(tag_repo_build::compile::CANCELLED));
         match &outcome {
             Ok(v) => self.log_debug(format!(
                 "tags: {} maps in {:.1}s ({} tags new, {} same, {} variants; {:.1} MB raw)",
@@ -717,6 +772,7 @@ impl App {
                 v["variants"],
                 v["raw_bytes"].as_f64().unwrap_or(0.0) / 1048576.0,
             )),
+            Err(_) if self.workspace.cancelled => self.info("Disc reading cancelled. Finished maps are kept"),
             Err(e) => self.error(format!("tags: {}: {e}", job.disc.display())),
         }
         // What the run leaves stale: nothing when it wrote everything it

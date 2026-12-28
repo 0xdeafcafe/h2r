@@ -27,7 +27,7 @@ is `$H2_RENDER_OVERRIDES`, else `render-overrides` in the cache directory.
 | `render.programs` | read | `{vertex?, limit?}` | the translated programs, by id |
 | `render.dump` | act | `{program?, to?}` | writes translated WGSL, the start of an override |
 | `render.param` | act | none, `{name}`, `{name, value}` | lists, reads, sets (`value: null` resets) a parameter: an override's, `sun.*` ([the live sun](agent-api-render-passes.md)), and `clouds.<field>`, one per field of the map's cloud layer (`clouds.coverage`, `clouds.wind.x`, `clouds.sun_tint.r`; NaN, the default, is the map's item's), set over the loaded layer live ([clouds.md](../../engine/native-render/post/clouds.md), "Tuning live"; `render.clouds` dumps the layer in force as YAML) |
-| `render.toggle` | act | none, `{name, on}` | lists, sets (`on: null` resets) a toggle: `overrides`, one `pass.*` per native pass ([Pass toggles](#pass-toggles)), `structure.*` for structure layers and parts ([Structure toggles](#structure-toggles)), `light.*` for light layers and single lights ([Light toggles](#light-toggles)), and `clouds.hide_painted` ([Cloud toggles](#cloud-toggles)) |
+| `render.toggle` | act | none, `{name, on}` | lists, sets (`on: null` resets) a toggle: `overrides`, one `pass.*` per native pass ([Pass toggles](#pass-toggles)), `structure.*` for structure layers and parts ([Structure toggles](#structure-toggles)), and `light.*` for light layers and single lights ([Light toggles](#light-toggles)) |
 
 All three edit writes check the session at the game boundary. Co-op, clients,
 matchmade or other-hosted Live games, film playback and unknown sessions
@@ -197,23 +197,6 @@ are `crates/engine/native-render/src/light_toggles.rs`, read in
 ```sh
 h2 agent render toggle light.layer13 off
 h2 agent render toggle light.skip3 off
-```
-
-### Cloud toggles
-
-| Toggle | On (the default) | Off |
-|---|---|---|
-| `clouds.crossfade` | while the volumetric clouds draw, the sky's painted cloud layers the map's item lists are left out, or with its `keep_painted` fade out over its blend band (`blend_low_deg` to `blend_high_deg` of elevation) as the volume fades in, in the view, the clouds' sky cube and the live probe | both draw whole at every elevation, for an A/B; the painted shape has no painting to take its shape from, so the procedural weather draws ([clouds.md](../../engine/native-render/post/clouds.md#the-painted-shape)) |
-
-The switch is `sky_clouds::set_crossfade`, read where the
-sky records its draws (`level_objects::sky::faded_parts`); the
-toggle is declared in `crates/extensions/game-core/src/hot_glue.rs`
-([clouds.md](../../engine/native-render/post/clouds.md#the-painted-clouds)).
-`render.clouds`'s `painted` says whether a layer is hidden or crossfades now, and over which band.
-
-```sh
-h2 agent render toggle clouds.crossfade off
-h2 agent render toggle clouds.crossfade reset
 ```
 
 ### Raw edits

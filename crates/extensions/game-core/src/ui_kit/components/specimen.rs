@@ -1,8 +1,8 @@
 //! The page a specimen or a layout steps through: the focus moves with up
-//! and down, left and right step a value (or move a code's cursor), up and
-//! down change a code's digit, A presses a row that has a press, B and
-//! Back close. A press says what it did; nothing outside the page
-//! changes.
+//! and down. Left and right turn a tab, step a value or move a code's
+//! cursor. Up and down change a code's digit, A presses a row that has a
+//! press, and B and Back close. A press says what it did. Nothing outside
+//! the page changes.
 
 use crate::ui_kit::input::Input;
 use crate::ui_kit::page::{Driven, Live, Page, focus_line};
@@ -15,6 +15,8 @@ pub enum Effect {
     Focus(usize),
     /// A value stepped: `label = value`.
     Stepped(String),
+    /// A tab selected, from zero.
+    Tab(usize),
     /// A row (or a button) pressed.
     Pressed(String),
     /// A code's cursor moved.
@@ -40,6 +42,27 @@ impl Specimen {
 
 fn rows(s: &ScreenSpec) -> &[RowSpec] {
     s.dialog.as_ref().map_or(&s.rows, |d| &d.rows)
+}
+
+/// Moves the selected style from one tab's label to the next.
+fn step_tab(s: &mut ScreenSpec, right: bool) -> Option<Effect> {
+    let mut tabs: Vec<_> = s
+        .texts
+        .iter_mut()
+        .filter(|t| t.id.strip_prefix("tab.").is_some_and(|id| id.parse::<usize>().is_ok()))
+        .collect();
+    let n = tabs.len();
+    if n < 2 {
+        return None;
+    }
+    let design = crate::ui_kit::data::active_design();
+    let on = design.text_style("text.tab.on").ok()?;
+    let off = design.text_style("text.tab").ok()?;
+    let current = tabs.iter().position(|t| (t.font, t.colour) == on)?;
+    let next = if right { (current + 1) % n } else { (current + n - 1) % n };
+    (tabs[current].font, tabs[current].colour) = off;
+    (tabs[next].font, tabs[next].colour) = on;
+    Some(Effect::Tab(next))
 }
 
 /// Steps the focused value row of `s` (its rows and its dialog's).
@@ -103,7 +126,10 @@ impl Page for Specimen {
                 s.focus += 1;
                 Effect::Focus(s.focus)
             }
-            Input::Left | Input::Right => step_value(s, input == Input::Right),
+            Input::Left | Input::Right => {
+                let right = input == Input::Right;
+                step_tab(s, right).unwrap_or_else(|| step_value(s, right))
+            }
             Input::A => match rows(s).get(s.focus) {
                 Some(r) if r.press != Press::Nothing => Effect::Pressed(r.label.clone()),
                 Some(_) => Effect::None,
@@ -129,5 +155,30 @@ impl Page for Specimen {
 
     fn summary(&self, s: &ScreenSpec) -> String {
         format!("{} | {}", s.title, focus_line(s))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::ui_kit::{data, views};
+
+    #[test]
+    fn turning_a_tab_moves_the_selected_style() {
+        let doc = data::require("layout.list.tabs").unwrap();
+        let mut page = Specimen::new(views::states_of(&doc).unwrap()).live();
+        let on = data::active_design().text_style("text.tab.on").unwrap();
+        let selected = |s: ScreenSpec| {
+            s.texts
+                .into_iter()
+                .filter(|t| t.id.starts_with("tab.") && (t.font, t.colour) == on)
+                .map(|t| t.id)
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(selected(page.spec()), ["tab.0"]);
+        assert_eq!(page.audit_press(Input::Left), Some(true));
+        assert_eq!(selected(page.spec()), ["tab.2"]);
+        assert_eq!(page.audit_press(Input::Right), Some(true));
+        assert_eq!(selected(page.spec()), ["tab.0"]);
     }
 }

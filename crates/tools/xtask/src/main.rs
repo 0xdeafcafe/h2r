@@ -2,10 +2,13 @@
 //! (docs/dev/build-speed.md, "The gate"; docs/dev/crate-structure.md,
 //! "Gates"). See README.md beside this crate.
 
+mod backtest;
+mod ci;
 mod builds;
 mod census_slots;
 mod crate_graph;
 mod crate_table;
+mod device;
 mod docs_check;
 mod docs_move;
 mod features_match;
@@ -17,6 +20,7 @@ mod probe;
 mod proc;
 mod prune;
 mod report;
+mod studio_tour;
 mod superseded;
 mod sweep;
 mod workspace;
@@ -40,6 +44,9 @@ Commands:
   check      the desktop and host cargo checks, the crate rules, the crate
              table, and the docs check on changed docs
   affected   print the packages a branch can have changed, one per line
+  ci-plan    select unproven packages for a CI test build
+  ci-record  merge the build’s complete JUnit reports into its ledger
+  backtest   replay CI selection over recent commits and historical failures
   prune      sweep a target directory after a build: superseded workspace
              units, test executables no unit owns, orphan .dSYM bundles and
              idle incremental dirs (`cargo xtask prune [--dry-run]
@@ -59,12 +66,15 @@ Commands:
              manifests; `--check`, `--strict` and `--stdout` leave it alone
   docs-check [--strict] [PATH...]
              check the docs against the repository (docs/meta/docs-style.md)
+  studio-tour  photograph the built Studio in both themes (studio-tour --help)
   docs-move  move docs pages by scripts/docs-pathmap.tsv and repoint every
              citation: `--only PREFIX | --pages FILE | --all [--apply]`
   features-match [--target TRIPLE]
              fail when a crate in h2's build (`-p cli`) resolves other features
              beside h2studio (`-p cli -p studio`), so the two never compile
              it twice (docs/dev/build-speed.md, One feature set)
+  device     a person's own devices: list, set up, build for, play on
+             (`cargo xtask device` says more; docs/apps/device-play/device-play.md)
   gen        run a generator for checked-in data (`cargo xtask gen` lists them)
   census-slots  the instructions in the retail image that hard-code the object
              pool or physics component counts beside their globals, as TSV
@@ -208,6 +218,20 @@ fn parse_args(args: &[String]) -> Result<Opts> {
 
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
+    if matches!(args.first().map(String::as_str), Some("ci-plan" | "ci-record" | "ci-summary" | "ci-docs" | "backtest")) {
+        let result = match args[0].as_str() {
+            "ci-plan" => load_workspace().and_then(|ws| ci::plan(&ws, &args[1..])),
+            "ci-docs" => ci::doc_failures(&args[1..]),
+            "ci-summary" => ci::failure_summary(&args[1..]),
+            "backtest" => load_workspace().and_then(|ws| backtest::run(&ws, &args[1..])),
+            _ => ci::record(&args[1..]),
+        };
+        if let Err(e) = result {
+            eprintln!("xtask: {e:#}");
+            std::process::exit(2);
+        }
+        return;
+    }
     if args.first().map(String::as_str) == Some("probe") {
         let code = match probe::run(&args[1..]) {
             Ok(true) => 0,
@@ -245,7 +269,7 @@ fn main() {
 }
 
 /// The repository commands (`crate-graph`, `crate-table`, `docs-check`,
-/// `docs-move`, `census-slots`, `features-match`) take their own flags and read the tree or the
+/// `docs-move`, `census-slots`, `features-match`, `device`) take their own flags and read the tree or the
 /// image directly, so they run before the test runner's option parsing and
 /// its `cargo metadata`. The exit
 /// code, or `None` when `args` name another command.
@@ -258,6 +282,8 @@ fn repo_command(args: &[String]) -> Option<i32> {
         "docs-move" => docs_move::run,
         "census-slots" => census_slots::run,
         "features-match" => features_match::run,
+        "device" => device::run,
+        "studio-tour" => studio_tour::run,
         _ => return None,
     };
     let code = match docs_check::repo_root().and_then(|root| handler(&root, rest)) {

@@ -10,25 +10,23 @@ use super::told;
 #[cfg(feature = "native")]
 use crate::app::Action;
 use crate::app::environment as env;
-#[cfg(feature = "native")]
 use crate::app::environment::level_sky::Built;
+#[cfg(not(feature = "native"))]
+use crate::app::package_levels::NO_SKY;
 use crate::app::sky_screen::{From, Hand};
 use crate::ui::interact;
 use crate::ui::kit::button::{Button, Tone, Tool};
 use crate::ui::kit::field::Combo;
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::tips::{Bound, Tip};
-use crate::ui::kit::{bar, tabs};
+use crate::ui::kit::bar;
 use crate::ui::screens::world::sky::held;
 use crate::ui::screens::world::view;
 use crate::ui::shell::Cx;
 
-const STAND_W: f32 = 120.0;
-const BUILD_W: f32 = 64.0;
-const FROM: [(&str, &str); 2] = [
-    ("From the level", "As it is seen by who stands in the level (Tab)"),
-    ("From outside", "From far off, with each piece where it stands and the level at the middle (Tab)"),
-];
+/// The page's button says Download too.
+const BUILD_W: f32 = if cfg!(feature = "native") { 64.0 } else { 88.0 };
+const FROM: [&str; 2] = ["From the level", "From outside"];
 
 /// The width of the right end.
 const RIGHT: f32 = view::SHOW_W + bar::GAP + view::LIGHT_W + bar::GAP + BUILD_W;
@@ -43,7 +41,7 @@ const HANDS: [(Hand, Icon, &str, &str, &str); 4] = [
 
 pub(super) fn draw(cx: &mut Cx<'_, '_>) {
     let (ui, w) = (cx.ui, cx.room[0]);
-    bar::ends(ui, w, RIGHT, |end| match end {
+    bar::tools(ui, "skybox-more", w, RIGHT, |end, _| match end {
         bar::End::Left => left(cx),
         bar::End::Right => {
             view::show(cx);
@@ -69,19 +67,7 @@ fn left(cx: &mut Cx<'_, '_>) {
         }
     }
     bar::gap(ui);
-    let on = usize::from(cx.app.sky_screen.from == From::Outside);
-    if let Some(n) = tabs::switch(ui, "skybox-from", &FROM, on) {
-        cx.app.sky_screen.from = [From::Level, From::Outside][n];
-    }
-    bar::gap(ui);
-    bar::word(ui, "Standing at");
-    let names: Vec<String> = cx.app.sky_spots().iter().map(|s| s.0.clone()).collect();
-    let words: Vec<&str> = std::iter::once("The middle").chain(names.iter().map(String::as_str)).collect();
-    let on = cx.app.sky_screen.stand.as_ref().and_then(|at| names.iter().position(|n| n == at)).map_or(0, |n| n + 1);
-    let tip = Tip::new("Standing at", "The start or the place in the level the sky is seen from. A sky is the same from all of it, and what stands before it is not");
-    if let Some(n) = Combo::new("skybox-stand", tip, words[on], STAND_W).bar().choose(ui, &words, on) {
-        cx.app.sky_screen.stand = n.checked_sub(1).map(|n| names[n].clone());
-    }
+    camera(cx);
     bar::gap(ui);
     let runs = cx.app.pairing.environment.playing();
     let does = "The day goes on from this hour, here and in the game. Again, it stops where it is";
@@ -90,16 +76,81 @@ fn left(cx: &mut Cx<'_, '_>) {
         let done = env::set_playing(cx.app, !runs).map(drop);
         told(cx.app, done);
     }
-    bar::next(ui);
-    bar::word(ui, "Run the day");
 }
 
-/// The page builds no map.
+fn camera(cx: &mut Cx<'_, '_>) {
+    let ui = cx.ui;
+    let on = usize::from(cx.app.sky_screen.from == From::Outside);
+    let tips = ["See the sky as it is seen from the level. Tab changes view", "Orbit the level and see how the sky surrounds it. Tab changes view"];
+    if let Some(n) = bar::centred(ui, crate::ui::kit::tokens::size::field(), || {
+        crate::ui::kit::tabs::segmented_tips(ui, &FROM, &tips, "skybox-from", on)
+    }) {
+        cx.app.sky_screen.from = [From::Level, From::Outside][n];
+    }
+    bar::next(ui);
+    let names: Vec<String> = cx.app.sky_spots().iter().map(|s| s.0.clone()).collect();
+    let words: Vec<&str> = std::iter::once("The middle").chain(names.iter().map(String::as_str)).collect();
+    let on = cx.app.sky_screen.stand.as_ref().and_then(|at| names.iter().position(|n| n == at)).map_or(0, |n| n + 1);
+    let tip = Tip::new("Standing at", "Where in the level the sky is seen from");
+    let width = crate::ui::kit::tokens::size::COMBO_MIN;
+    if let Some(n) = Combo::new("skybox-stand", tip, words[on], width).bar().icon(Icon::Players).choose(ui, &words, on) {
+        cx.app.sky_screen.stand = n.checked_sub(1).map(|n| names[n].clone());
+    }
+}
+
+/// Puts the sky in the open level: builds a map made here again under it, and
+/// a level of the disc by the package the sky is in, to download. Ends the
+/// build while one runs.
 #[cfg(not(feature = "native"))]
 fn build(cx: &mut Cx<'_, '_>) {
-    let kept = cx.app.patch_package(None);
-    let why = format!("Not in the browser: a map is built where the whole disc is read. The sky is kept in {}, for h2studio to build", cx.app.package_name(&kept));
-    Button::new("skybox-build", "Build", "Puts the sky in the level").tone(Tone::Primary).width(BUILD_W).beside_field().off(Some(&why)).show(cx.ui);
+    let ui = cx.ui;
+    if cx.app.new_map_running().is_some() {
+        crate::perf::keep_drawing("skybox-build");
+        if Button::new("skybox-build", "Stop", "Ends the build. The map stays as it was").width(BUILD_W).beside_field().show(ui) {
+            cx.app.stop_new_map();
+        }
+        return;
+    }
+    if cx.app.package_levels.running.is_some() {
+        crate::perf::keep_drawing("skybox-build");
+        if Button::new("skybox-build", "Stop", "Ends the build of the package").width(BUILD_W).beside_field().show(ui) {
+            cx.app.stop_package_build();
+        }
+        return;
+    }
+    if cx.app.opened_package().is_none() {
+        return build_level(cx);
+    }
+    let off = match cx.app.level_sky_built() {
+        Built::Never => Some("This map has no sky of its own to change".to_owned()),
+        Built::Yes => Some("The map has this sky already".to_owned()),
+        _ => None,
+    };
+    let does = "Puts the sky and its clouds in the map: builds it again out of your disc, as it is saved";
+    if Button::new("skybox-build", "Build", does).tone(Tone::Primary).width(BUILD_W).beside_field().off(off.as_deref()).show(ui) {
+        let done = cx.app.level_sky_build().map_err(|e| e.to_string());
+        told(cx.app, done);
+    }
+}
+
+/// A level of the disc: Build, then Download until its sky, or anything of the
+/// packages, changes.
+#[cfg(not(feature = "native"))]
+fn build_level(cx: &mut Cx<'_, '_>) {
+    let ui = cx.ui;
+    if let Some(map) = cx.app.level_with_sky().map(str::to_owned) {
+        let does = format!("Gives you {map}.map with this sky in it, built from your disc");
+        if Button::new("skybox-build", "Download", &does).tone(Tone::Primary).width(BUILD_W).beside_field().show(ui) {
+            cx.app.download_level(&map);
+        }
+        return;
+    }
+    let off = (!cx.app.level_sky_builds()).then_some(NO_SKY).or(cx.app.package_build_off());
+    let does = "Puts the sky and its clouds in the level: builds it out of your disc with the package they are in, for you to download";
+    if Button::new("skybox-build", "Build", does).tone(Tone::Primary).width(BUILD_W).beside_field().off(off).show(ui) {
+        let done = cx.app.build_level_sky().map_err(|e| e.to_string());
+        told(cx.app, done);
+    }
 }
 
 /// Puts the sky in the map of the package.

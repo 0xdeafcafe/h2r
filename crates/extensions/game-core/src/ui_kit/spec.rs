@@ -79,9 +79,31 @@ pub struct RowSpec {
     /// row's: its top is the same in every state.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub art: Option<crate::ui_kit::view::PaneArt>,
+    /// A section's name ([`RowSpec::heading`]): the focus passes over it.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub heading: bool,
+}
+
+/// The row up or down from row `at` puts the focus on, headings passed over;
+/// `at` itself with no row that way, and none when the next row is no
+/// heading, which the list steps to itself.
+pub fn step_over(rows: &[RowSpec], at: usize, down: bool) -> Option<usize> {
+    let next = |i: usize| if down { i.checked_add(1).filter(|n| *n < rows.len()) } else { i.checked_sub(1) };
+    let heading = |i: usize| rows.get(i).is_some_and(|r| r.heading);
+    let mut to = next(at).filter(|n| heading(*n))?;
+    while heading(to) {
+        let Some(n) = next(to) else { return Some(at) };
+        to = n;
+    }
+    Some(to)
 }
 
 impl RowSpec {
+    /// The name of the section under it, in capitals: no value, no press,
+    /// never the focus.
+    pub fn heading(label: &str) -> Self {
+        RowSpec { heading: true, ..RowSpec::info(&label.to_uppercase(), "") }
+    }
     pub fn action(label: &str) -> Self {
         RowSpec {
             label: label.into(),
@@ -91,6 +113,7 @@ impl RowSpec {
             description: None,
             ids: Vec::new(),
             art: None,
+            heading: false,
         }
     }
     pub fn value(label: &str, values: &[&str], current: usize) -> Self {
@@ -105,6 +128,7 @@ impl RowSpec {
             description: None,
             ids: Vec::new(),
             art: None,
+            heading: false,
         }
     }
     pub fn info(label: &str, value: &str) -> Self {
@@ -118,6 +142,7 @@ impl RowSpec {
             description: None,
             ids: Vec::new(),
             art: None,
+            heading: false,
         }
     }
     pub fn text(label: &str, value: &str, max_chars: u16) -> Self {
@@ -132,6 +157,7 @@ impl RowSpec {
             description: None,
             ids: Vec::new(),
             art: None,
+            heading: false,
         }
     }
     pub fn press(mut self, press: Press) -> Self {
@@ -282,6 +308,10 @@ pub struct ScreenSpec {
     #[serde(skip_serializing_if = "crate::ui_kit::animation::TransitionStyle::is_default")]
     pub animation: crate::ui_kit::animation::TransitionStyle,
     pub list: ListPlace,
+    /// Where a second column of the list's rows goes: they run on there
+    /// from the foot of the first.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub second: Option<[i16; 2]>,
     pub style: ValueStyle,
     pub rows: Vec<RowSpec>,
     pub focus: usize,
@@ -333,6 +363,7 @@ impl ScreenSpec {
             title: title.into(),
             animation: crate::ui_kit::animation::TransitionStyle::default(),
             list: ListPlace::Controls,
+            second: None,
             style: ValueStyle::Column,
             rows: Vec::new(),
             focus: 0,
@@ -351,6 +382,11 @@ impl ScreenSpec {
             dialog: None,
             underlay: None,
         }
+    }
+
+    /// How many columns its rows are in.
+    pub fn columns(&self) -> usize {
+        1 + usize::from(self.second.is_some())
     }
 
     fn focused_prompts(&self) -> &[Prompt] {
@@ -539,7 +575,7 @@ pub fn wrap(text: &str, width: i32, measure: &dyn Fn(&str) -> i32) -> Vec<String
 /// Every finding for `spec` in `room`.
 pub fn check(spec: &ScreenSpec, room: &Room<'_>) -> Vec<Finding> {
     let mut out = Vec::new();
-    if spec.rows.len() > room.visible && !spec.scrolls {
+    if spec.rows.len() > room.visible * spec.columns() && !spec.scrolls {
         out.push(Finding::Rows {
             rows: spec.rows.len(),
             visible: room.visible,

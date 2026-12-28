@@ -10,7 +10,8 @@
 //! guest's lookups.
 //! The glyph cache is keyed by code unit, so changing set needs no flush: the
 //! next string drawn looks up the other units.
-use std::sync::Arc;
+mod package;
+use std::sync::{Arc, OnceLock};
 use std::sync::atomic::{AtomicU64, Ordering};
 
 /// One bit per (set, button) alias glyph that every font holds, then one
@@ -203,6 +204,9 @@ pub struct Icons {
     menu_keys: KeyLabels,
     menu: MenuFlag,
     available: Arc<Available>,
+    // Packages are installed before the fonts are opened. Resolve these
+    // aliases on first patch, not while the host is being assembled.
+    package: OnceLock<package::Package>,
 }
 
 impl Icons {
@@ -234,6 +238,7 @@ impl Icons {
             menu_keys: bindings.map(|_| menu_key_labels()).unwrap_or_default(),
             menu: Arc::new(input::pointer::menu_up),
             available: Arc::new(Available::all()),
+            package: OnceLock::new(),
         }
     }
 
@@ -256,6 +261,7 @@ impl Icons {
             menu_keys: KeyLabels::new(),
             menu: Arc::new(|| false),
             available: Arc::new(Available::all()),
+            package: OnceLock::new(),
         }
     }
 
@@ -265,8 +271,8 @@ impl Icons {
         self.choice != IconChoice::Set(IconSet::Xbox)
     }
 
-    /// The set showing now: a fixed choice, or for `auto` the last-used
-    /// device's set.
+    /// The built-in set for the last-used device. In auto mode a matched
+    /// package takes priority over this choice in both text paths.
     pub fn current(&self) -> IconSet {
         match (
             self.choice,
@@ -286,6 +292,33 @@ impl Icons {
     /// a menu owns the pad, a button the menu layer presses with a key of
     /// its own shows that key's cap (Back: ESC).
     pub fn shown(&self, unit: u16) -> u16 {
+        let button = stick_press(unit).unwrap_or(unit);
+        if !(BUTTON_UNITS[0].0..=BUTTON_UNITS[BUTTON_UNITS.len() - 1].0).contains(&button) {
+            return unit;
+        }
+        self.shown_for(unit, self.active_package())
+    }
+
+    fn active_package(&self) -> Option<usize> {
+        if self.choice == IconChoice::Auto && !self.package.get()?.is_empty() {
+            input::control_sets::active()
+        } else {
+            None
+        }
+    }
+
+    fn shown_for(&self, unit: u16, active: Option<usize>) -> u16 {
+        if self.choice == IconChoice::Auto
+            && let Some(index) = active
+            && let Some(package) = self.package.get()
+        {
+            let button = stick_press(unit).unwrap_or(unit);
+            if let Some(slot) = button.checked_sub(font::icons::FIRST_BUTTON_UNIT)
+                && let Some(alias) = package.shown(index, usize::from(slot), &self.available)
+            {
+                return if alias == button { unit } else { alias };
+            }
+        }
         let set = self.current();
         if set == IconSet::Keyboard
             && !self.menu_keys.is_empty()
@@ -313,7 +346,7 @@ impl Icons {
     /// when A is a mouse button, which draws as the mouse. `None` on
     /// another set or with A unbound.
     pub fn keyboard_select_word(&self) -> Option<String> {
-        if self.current() != IconSet::Keyboard {
+        if self.active_package().is_some() || self.current() != IconSet::Keyboard {
             return None;
         }
         match self.keys.get(&Button::A)? {
@@ -326,10 +359,16 @@ impl Icons {
     /// The font with the icon sets added, or `None` if it is not a font or
     /// has nothing to add.
     pub fn patch_font(&self, original: &[u8]) -> Option<Vec<u8>> {
+        let package = (self.choice == IconChoice::Auto).then(|| {
+            self.package.get_or_init(|| package::Package::new(crate::pointer_cursor::buttons(), &self.keys))
+        });
         let patched = (|| {
             let font = font::Font::parse(original).ok()?;
             let mut new = replacements(&font, &self.keys);
             new.extend(menu_replacements(&font, &self.menu_keys));
+            if let Some(package) = package {
+                package.append(&font, &mut new);
+            }
             if new.is_empty() {
                 return None;
             }
@@ -346,6 +385,9 @@ impl Icons {
         // mod's unrelated glyph. Existing original code points remain intact.
         self.available
             .keep(patched.as_ref().map_or(0, |(_, mask)| *mask));
+        if patched.is_none() && let Some(package) = package {
+            package.disable();
+        }
         patched.map(|(out, _)| out)
     }
 }
@@ -767,6 +809,89 @@ mod tests {
         let size = (data.len() - end) as u32;
         put(&mut data, font::HEADER_OFFSET + 0x18, size);
         data
+    }
+
+    fn package_set(colour: [u8; 4]) -> content::controls::ButtonSet {
+        let mut png = Vec::new();
+        crate::png_out::encode_png(&mut png, &colour, 1, 1).unwrap();
+        let mut set = content::controls::ButtonSet {
+            name: "Violet".into(),
+            device: "Test Pad".into(),
+            mapping: std::array::from_fn(|i| i as u8),
+            pictures: Default::default(),
+            copied: Default::default(),
+        };
+        set.pictures[0] = Some(png.clone());
+        set.pictures[16] = Some(png);
+        set.copied[1] = Some("playstation".into());
+        set
+    }
+
+    fn package_icons(choice: &str) -> Icons {
+        let icons = Icons::with_parts(options(choice, true), Some(&Bindings::default()), None);
+        let red = package_set([255, 0, 0, 255]);
+        let blue = package_set([0, 0, 255, 255]);
+        let sets = Arc::new(vec![red.clone(), red, blue]);
+        assert!(icons.package.set(package::Package::new(sets, &icons.keys)).is_ok());
+        icons
+    }
+
+    #[test]
+    fn package_prompts_follow_the_active_set_and_keep_unassigned_xbox_tiles() {
+        let icons = package_icons("auto");
+        let original = synthetic_font(&[0xe100, 0xe101, 0xe102, 0xe110]);
+        let bytes = icons.patch_font(&original).unwrap();
+        let f = font::Font::parse(&bytes).unwrap();
+        let red = icons.shown_for(0xe100, Some(0));
+        assert_eq!(red, 0xe300);
+        assert_eq!(red, icons.shown_for(0xe100, Some(1)), "same tile reused");
+        let blue = icons.shown_for(0xe100, Some(2));
+        assert_eq!(f.glyph(red).unwrap().pixels, vec![0xff00; 18 * 18]);
+        assert_eq!(f.glyph(blue).unwrap().pixels, vec![0xf00f; 18 * 18]);
+        assert_eq!(f.glyph(0xe100).unwrap().pixels, vec![0xffff; 16 * 18]);
+        assert_eq!(icons.shown_for(0xe101, Some(0)), 0xe221, "copied B");
+        assert_eq!(icons.shown_for(0xe102, Some(0)), 0xe102, "missing X");
+        assert_eq!(icons.shown_for(0xe12d, Some(0)), 0xe301, "custom stick click");
+        assert_eq!(icons.shown_for(0xe130, Some(0)), 0xe130, "retail frame");
+        assert_eq!(icons.shown_for(0xe100, Some(99)), icons.shown_for(0xe100, None));
+        let fixed = package_icons("playstation");
+        let bytes = fixed.patch_font(&original).unwrap();
+        assert_eq!(font::Font::parse(&bytes).unwrap().glyph_index(red), 0);
+        assert_eq!(fixed.shown_for(0xe100, Some(0)), 0xe220);
+    }
+
+    #[test]
+    fn package_overflow_uses_xbox_and_preserves_the_filler_marker() {
+        let template = package_set([255, 0, 0, 255]);
+        let sets = (0..256u16).map(|id| {
+            let mut set = template.clone();
+            set.device = format!("Pad {id}");
+            set.pictures[16] = None;
+            set.pictures[0] = Some(id.to_le_bytes().to_vec());
+            set
+        }).collect();
+        // Allocation only needs distinct bytes, no decoding or disc data.
+        let package = package::Package::new(Arc::new(sets), &KeyLabels::new());
+        let allowed = Available::all();
+        assert_eq!(package.shown(254, 0, &allowed), Some(0xe3fe));
+        assert_eq!(package.shown(255, 0, &allowed), Some(0xe100));
+    }
+
+    #[test]
+    fn package_aliases_respect_collisions_and_cross_font_availability() {
+        let icons = package_icons("auto");
+        let ordinary = synthetic_font(&[0xe100, 0xe101, 0xe110]);
+        icons.patch_font(&ordinary).unwrap();
+        let occupied = synthetic_font(&[0xe100, 0xe300, 0xe110]);
+        let bytes = icons.patch_font(&occupied).unwrap();
+        let f = font::Font::parse(&bytes).unwrap();
+        assert_eq!(f.glyph(0xe300).unwrap().pixels, vec![0xffff; 16 * 18]);
+        icons.patch_font(&ordinary).unwrap();
+        assert_eq!(icons.shown_for(0xe100, Some(0)), 0xe100, "occupied");
+        assert_eq!(icons.shown_for(0xe101, Some(0)), 0xe101, "no B");
+        assert_eq!(icons.shown_for(0xe110, Some(0)), 0xe301, "other alias");
+        assert!(icons.patch_font(b"bad font").is_none());
+        assert_eq!(icons.shown_for(0xe110, Some(0)), 0xe110);
     }
 
     #[test]

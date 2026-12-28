@@ -266,7 +266,7 @@ fn flight(ui: &Ui, sim: &mut Sim, room: [f32; 2], focused: bool) {
             if let Some(n) = Combo::new("sim-replay-speed", tip, RATES[on].1, SPEED_W).bar().choose(ui, &RATES.map(|(_, w)| w), on) {
                 sim.replay_speed = RATES[n].0;
             }
-            ui.same_line_with_spacing(0.0, space::ICON);
+            bar::next(ui);
             bar::said(ui, &clock);
         }
     });

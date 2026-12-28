@@ -1739,8 +1739,8 @@ pub struct PlannedDraw {
     /// `0x00013800`): drawn with the program's stipple variant
     /// ([`crate::object_program::stipple_wgsl`]); `None` without.
     pub stipple: Option<[u32; 32]>,
-    /// A sky's painted cloud layer crossfading with the volumetric clouds
-    /// (docs/engine/native-render/post/clouds.md, "The painted clouds"):
+    /// A sky part that goes out between two elevations, which no sky asks for
+    /// (docs/engine/native-render/post/clouds.md, "One kind at a time"):
     /// the sines of the band's low and high elevations, drawn with the
     /// program's sky fade variant
     /// ([`crate::object_program::sky_fade_module`]), the view's rays put in

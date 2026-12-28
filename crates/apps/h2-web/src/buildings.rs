@@ -24,8 +24,14 @@ unsafe extern "C" {
     fn heard(ptr: *const u8, len: u32, done: u32, of: u32);
 }
 
-/// The folder the disc's maps are in while a level is cut.
-const MAPS: &str = "/maps";
+/// Tells the page what the job is at.
+pub(super) fn says(doing: &str, done: usize, of: usize) {
+    // SAFETY: `doing` is `doing.len()` bytes that the page only reads.
+    unsafe { heard(doing.as_ptr(), doing.len() as u32, done as u32, of as u32) }
+}
+
+/// The folder the disc's maps are in while a level is cut or a map built.
+pub(super) const MAPS: &str = "/maps";
 
 /// The bytes of a read of the page, and how many reads are held. A level is
 /// read by small steps, and each ask of the page takes a while of its own.
@@ -33,9 +39,15 @@ const BLOCK: u64 = 256 << 10;
 const HELD: usize = 64;
 
 /// A file read by whole blocks, the last ones held.
-struct Blocks {
+pub(super) struct Blocks {
     file: Box<dyn ReadOnly>,
     held: Mutex<VecDeque<(u64, Vec<u8>)>>,
+}
+
+impl Blocks {
+    pub(super) fn of(file: impl ReadOnly + 'static) -> Arc<Blocks> {
+        Arc::new(Blocks { file: Box::new(file), held: Mutex::default() })
+    }
 }
 
 impl ReadOnly for Blocks {
@@ -76,8 +88,7 @@ fn with_disc<T>(files: &str, job: impl FnOnce(&MapSource) -> Result<T, String>) 
     let files: Vec<LevelFile> = serde_json::from_str(files).map_err(|e| e.to_string())?;
     let mut disc = Overlay::new(Arc::new(MemFs::new()));
     for f in files {
-        let file = Blocks { file: Box::new(page_region(&f)?), held: Mutex::default() };
-        disc.add(&Path::new(MAPS).join(&f.name), Arc::new(file)).map_err(|e| e.to_string())?;
+        disc.add(&Path::new(MAPS).join(&f.name), Blocks::of(page_region(&f)?)).map_err(|e| e.to_string())?;
     }
     hostfs::scoped(Arc::new(disc), || job(&MapSource::Folder(MAPS.into())))
 }
@@ -107,10 +118,7 @@ pub unsafe extern "C" fn h2w_buildings_cut(files_ptr: *const u8, files_len: u32,
     let (files, level) = unsafe { (path_arg(files_ptr, files_len), path_arg(level_ptr, level_len)) };
     let _ = super::registry();
     answer(with_disc(&files, |disc| {
-        let stock = chunks::cut(disc, &level, &|doing, done, of| {
-            // SAFETY: `doing` is `doing.len()` bytes that the page only reads.
-            unsafe { heard(doing.as_ptr(), doing.len() as u32, done as u32, of as u32) }
-        });
+        let stock = chunks::cut(disc, &level, &|doing, done, of| says(doing, done, of));
         let stock = stock.map_err(|e| format!("{e:#}"))?;
         let bytes = stock.to_bytes().ok_or("the buildings do not write")?;
         let says = serde_json::json!({ "bytes": bytes.len(), "buildings": stock.sources.len() });

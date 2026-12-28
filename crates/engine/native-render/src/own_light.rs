@@ -7,7 +7,8 @@
 use std::sync::{Mutex, MutexGuard};
 
 use sky_clouds::SkyClouds;
-use sky_light::own_light::{NAMES, OwnLight};
+use sky_light::own_light::NAMES;
+pub use sky_light::own_light::OwnLight;
 
 struct State {
     saved: Option<OwnLight>,

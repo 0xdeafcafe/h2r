@@ -1,6 +1,6 @@
 # Reviewing one reconstructed room
 
-Status: Partly built. The native capture accepts both baked states. Selecting a suitable fixture and judging the images require the owner's disc.
+Status: Partly built. The game launches under either baked state. Selecting a suitable fixture and judging the images require the owner's disc.
 Code: `crates/apps/cmd-live/src/lighting/split.rs`, `crates/engine/native-render/src/frame_owner.rs`.
 Switch: the [Lighting setting](../../../runtime/switches.md).
 
@@ -37,22 +37,21 @@ room lit solely by dynamic lights, or a failed fit rules the site out.
 
 ## Capture the room
 
-1. Launch the GPU game with the installed data root. Both reconstructed states
-   are available for private draws in this run. A dedicated agent socket
-   identifies it when another game is open. Use an existing image of this
-   build with the same optimisation level used to produce it. The render
-   thread queues the world stage so the scene recorder can retain the draw
-   and bind a different atlas during each private replay.
+1. A reconstructed state is chosen at launch, so the review is three runs of
+   the GPU game with the installed data root: `MODE` is `retail`, then
+   `relight-on`, then `relight-off`. A dedicated agent socket identifies each
+   run when another game is open. Use an existing image of this build with
+   the same optimisation level used to produce it.
 
    ```sh
    export H2_AGENT="${TMPDIR:?}/relight-review.sock"
-   H2_LIGHTING=relight-on H2_RESOLUTION=1280x960 H2_RENDER_THREAD=1 \
+   H2_LIGHTING="${MODE:?retail, relight-on or relight-off}" H2_RESOLUTION=1280x960 H2_RENDER_THREAD=1 \
      H2_FEATURES=impl.render.native=on,frame-scene.sink H2_TIER=fast \
      h2 play "$H2_DISC" --level foundation --fps 30
    ```
 
-2. From a second shell on the same machine, select that socket. Wait for
-   gameplay and check that `session.status.at.bsp` is zero. Set `POSE` to the
+2. From a second shell on the same machine, kept open for all three runs,
+   select that socket. Wait for gameplay and check that `session.status.at.bsp` is zero. Set `POSE` to the
    doorway camera as JSON with `eye` (three world coordinates), `yaw` and
    `pitch` (radians), and `fov` (horizontal degrees). To scout from a lamp
    at `[x,y,z]`, start a few world units back along negative x, face
@@ -76,28 +75,28 @@ room lit solely by dynamic lights, or a failed fit rules the site out.
    h2 agent wait '{"ticks":3}' 10000
    ```
 
-3. Capture retail first to pin the sealed scene. Use the returned tick for
-   both reconstructed states. This procedure uses `jq` and writes the three
-   PNGs and comparisons to a fresh directory inside the private bake directory.
-   All three replies must report the same tick, present and scene hash.
-   A missing replacement or an unreplayable frame gives an RPC error.
+3. Capture the run's picture into one directory for the review, inside the
+   private bake directory, with the same `POSE` in every run. Set `MODE` in
+   this shell to the run's value.
+
+   ```sh
+   review_root="${H2_DATA:-$HOME/Library/Application Support/h2recomp/data}"
+   review_dir="${review_dir:-$(mktemp -d "$review_root/relighting/review.XXXXXX")}"
+   h2 agent render.capture '{}' > "$review_dir/$MODE.json"
+   cp "$(jq -er .path "$review_dir/$MODE.json")" "$review_dir/$MODE.png"
+   h2 agent render.stats | jq -r .display_frame.lighting   # the run's MODE
+   ```
+
+   Restore the ordinary camera (`h2 agent render.view '{"reset":true}'`), close
+   the game and launch the next state.
+
+4. Compare the three pictures. They come from three runs, so anything that
+   moves in the room differs too: judge the still surfaces.
 
    ```sh
    (
      set -eu
-     review_root="${H2_DATA:-$HOME/Library/Application Support/h2recomp/data}"
-     review_dir=$(mktemp -d "$review_root/relighting/review.XXXXXX")
      cd "$review_dir"
-     h2 agent render.capture '{"lighting":"retail"}' > retail.json
-     tick=$(jq -er '.tick' retail.json)
-     for mode in relight-on relight-off; do
-       h2 agent render.capture "$(jq -nc --arg m "$mode" --argjson t "$tick" '{lighting:$m,tick:$t}')" > "$mode.json"
-     done
-     jq -se 'all(.[]; .scene_hash != null) and (map([.tick,.present,.scene_hash]) | unique | length == 1)' \
-       retail.json relight-on.json relight-off.json
-     for mode in retail relight-on relight-off; do
-       cp "$(jq -er .path "$mode.json")" "$mode.png"
-     done
      for pair in 'retail relight-on' 'relight-on relight-off'; do
        a=${pair% *}
        b=${pair#* }
@@ -107,12 +106,6 @@ room lit solely by dynamic lights, or a failed fit rules the site out.
      printf 'Review %s\n' "$review_dir"
      jq -e '.max_channel > 0' relight-on-relight-off.json
    )
-   ```
-
-   Restore the ordinary camera when finished.
-
-   ```sh
-   h2 agent render.view '{"reset":true}'
    ```
 
 ## Art decision

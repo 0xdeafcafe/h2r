@@ -14,16 +14,17 @@ use std::collections::BTreeSet;
 use dear_imgui_rs::{Key, ListClipper, MouseButton, Ui};
 use map::{FourCC, TagId};
 
-use super::controls;
 use super::kit::button::Button;
+use super::kit::dialog::{Body, Dialog, Foot};
 use super::kit::feedback::{self, Level};
-use super::kit::field::{Combo, TextField, search};
+use super::kit::field::{Combo, TextField};
 use super::kit::icon::Icon;
 use super::kit::menu;
 use super::kit::row::{self, Column, Row};
+use super::kit::selection::{self, Bounds, Drag, Follow};
 use super::kit::tips::Tip;
 use super::kit::tokens::{self as t, size, space};
-use super::kit::touch::{end_at, fill, scroll, still, text};
+use super::kit::touch::{end_at, fill, still, text};
 use super::kit::words::paragraph;
 use super::library::grouped;
 use super::tags::{class, go_to};
@@ -37,8 +38,6 @@ use crate::theme;
 const COUNTING: &str = "Counting what uses each string";
 const LIST: &str = "String IDs###string-ids";
 const CHANGE: &str = "###string-ids-rename";
-/// How wide the picked name's side is.
-const SIDE: f32 = 320.0;
 
 /// Which names the list has, in the order of its combo.
 const WHICH: [&str; 4] = ["All", "The game's", "Yours", "Not used"];
@@ -59,7 +58,7 @@ pub(super) struct StringIds {
 }
 
 struct List {
-    field: Field,
+    field: Option<Field>,
     find: String,
     which: usize,
     /// The column it is sorted by, and whether from the top down; the best
@@ -70,6 +69,7 @@ struct List {
     picked: BTreeSet<String>,
     /// The row a shift click picks from.
     from: Option<usize>,
+    sweep: Option<Drag<(String, Option<usize>, BTreeSet<String>)>>,
     /// Scroll to the name shown.
     show: bool,
     names: Vec<Name>,
@@ -98,16 +98,17 @@ struct Change {
     to: String,
     /// What that does, and what it was worked out from.
     plan: Option<((u64, u64, String), Result<Plan, String>)>,
+    problem: Option<String>,
 }
 
 impl Change {
     fn new(from: Vec<String>, to: String) -> Self {
-        Self { from, to, plan: None }
+        Self { from, to, plan: None, problem: None }
     }
 }
 
 impl List {
-    fn new(name: String, field: Field) -> Self {
+    fn new(name: String, field: Option<Field>) -> Self {
         Self {
             field,
             find: String::new(),
@@ -116,6 +117,7 @@ impl List {
             picked: BTreeSet::from([name.clone()]),
             on: name,
             from: None,
+            sweep: None,
             show: true,
             names: Vec::new(),
             read: None,
@@ -145,6 +147,7 @@ impl List {
         };
         sort(&mut self.names, self.sorted);
         self.from = None;
+        self.sweep = None;
         let typed = self.read.replace(now).is_some_and(|was| was.find != self.find);
         // Return uses what is typed for, not what was picked before.
         if typed {
@@ -181,6 +184,43 @@ impl List {
     fn turn_to(&mut self, name: String) {
         self.picked = BTreeSet::from([name.clone()]);
         (self.on, self.show) = (name, true);
+    }
+
+    fn sweep(&mut self, ui: &Ui, view: Bounds, [x, y]: [f32; 2], boxed: bool) -> (bool, Option<Bounds>) {
+        if !boxed && selection::pressed(ui, view) {
+            let p = ui.io().mouse_pos();
+            let before = (self.on.clone(), self.from, self.picked.clone());
+            self.sweep = Some(Drag::new(ui, [p[0] - x, p[1] - y], before));
+        }
+        let Some(mut sweep) = self.sweep.take() else { return (false, None) };
+        match sweep.follow(ui) {
+            Follow::Click => (false, None),
+            Follow::Waiting => {
+                self.sweep = Some(sweep);
+                (false, None)
+            }
+            Follow::Cancelled => {
+                (self.on, self.from, self.picked) = sweep.before;
+                (true, None)
+            }
+            Follow::Box { point, done } => {
+                if !done {
+                    selection::scroll(ui, point, view);
+                }
+                let end = selection::clamp(point, view);
+                let to = end[1] - y;
+                let hits = selection::rows(sweep.from[1], to, size::ROW, self.names.len());
+                self.picked = sweep.mode.apply(&sweep.before.2, self.names[hits].iter().map(|n| n.text.clone()));
+                self.from = selection::rows(to, to, size::ROW, self.names.len()).next();
+                self.on = self.from.map(|i| &self.names[i].text).filter(|n| self.picked.contains(*n))
+                    .or_else(|| self.picked.first()).cloned().unwrap_or_default();
+                let paint = selection::bounds([x + sweep.from[0], y + sweep.from[1]], end);
+                if !done {
+                    self.sweep = Some(sweep);
+                }
+                (true, (!done).then_some(paint))
+            }
+        }
     }
 }
 
@@ -245,7 +285,9 @@ pub(super) fn draw(ui: &Ui, app: &mut App, st: &mut StringIds, actions: &mut Vec
         }
     }
     match app.string_ids_asked.take() {
-        Some(Ask::Show { name, field }) => *st = StringIds { list: Some(List::new(name, field)), change: None },
+        Some(Ask::Show { name, field }) => *st = StringIds { list: Some(List::new(name, Some(field))), change: None },
+        #[cfg(not(feature = "native"))]
+        Some(Ask::Browse) => *st = StringIds { list: Some(List::new(String::new(), None)), change: None },
         Some(Ask::Rename(name)) => *st = StringIds { list: None, change: Some(Change::new(vec![name.clone()], name)) },
         None => {}
     }
@@ -267,7 +309,7 @@ pub(super) fn draw(ui: &Ui, app: &mut App, st: &mut StringIds, actions: &mut Vec
     }
     let Some(mut list) = st.list.take() else { return };
     let mut want = true;
-    controls::dialog(ui, LIST, &mut want, [760.0, 440.0], [860.0, 600.0], || body(ui, app, &uses, &mut list, &mut st.change, actions));
+    Dialog::new(LIST).preview().lead("Find a string and see which fields use it.").show(ui, &mut want, |d| body(d, ui, app, &uses, &mut list, &mut st.change, actions));
     // The rename asked for stands in its place until it is done.
     if want || st.change.is_some() {
         st.list = Some(list);
@@ -275,81 +317,82 @@ pub(super) fn draw(ui: &Ui, app: &mut App, st: &mut StringIds, actions: &mut Vec
 }
 
 /// The dialog's body. Whether it is done.
-fn body(ui: &Ui, app: &mut App, uses: &Kept, list: &mut List, change: &mut Option<Change>, actions: &mut Vec<Action>) -> bool {
-    let [x, y] = ui.cursor_screen_pos();
-    let [w, h] = ui.content_region_avail();
+fn body(d: &Body<'_>, ui: &Ui, app: &mut App, uses: &Kept, list: &mut List, change: &mut Option<Change>, actions: &mut Vec<Action>) -> bool {
     list.refresh(app.shown_tags(), uses);
-
-    // What is listed, and what can be done to it.
-    let appearing = ui.is_window_appearing();
-    if appearing {
-        ui.set_keyboard_focus_here();
-    }
-    let tip = Tip::new("Find a string", "Lists only the strings with these words in them");
-    search(ui, "string-ids-find", tip, "Find a string", &mut list.find, 288.0);
-    let at = y + (size::SEARCH - size::FIELD) * 0.5;
-    ui.set_cursor_screen_pos([x + 288.0 + space::WORD, at]);
-    let tip = Tip::new("Which strings", "Lists only the game's, those made here or those nothing uses");
-    if let Some(n) = Combo::new("string-ids-which", tip, WHICH[list.which], 112.0).choose(ui, &WHICH, list.which) {
-        list.which = n;
-    }
-    let many = list.picked.len();
-    let none = list.on.is_empty().then_some("Pick a string first");
-    let new = Button::new("string-ids-new", "New\u{2026}", "Makes a string that nothing uses yet").icon(Icon::New);
-    let rename = Button::new("string-ids-rename-it", "Rename\u{2026}", "Gives it another name in every field that uses it").off(none.or((many > 1).then_some("Pick one string to rename")));
-    let merge = Button::new("string-ids-merge", "Merge\u{2026}", "Makes every field that uses one of the picked strings use the same one")
-        .off((many < 2).then_some("Pick two strings or more: \u{2318} or \u{21e7} click them"));
-    let across = [&new, &rename, &merge].map(|b| b.natural(ui));
-    ui.set_cursor_screen_pos([x + w - across.iter().sum::<f32>() - 2.0 * space::WORD, at]);
-    if new.show(ui) {
-        list.new = list.find.trim().to_owned();
-        menu::open_below(ui, "##string-ids-new-name", false);
-    }
-    // Return and the arrows are the box's while it is open.
-    let boxed = ui.is_popup_open("##string-ids-new-name");
-    new_name(ui, app, list);
-    ui.same_line_with_spacing(0.0, space::WORD);
-    if rename.show(ui) {
-        *change = Some(Change::new(vec![list.on.clone()], list.on.clone()));
-    }
-    ui.same_line_with_spacing(0.0, space::WORD);
-    if merge.show(ui) {
-        *change = to_join(list);
-    }
-
-    // The list, and the one picked beside it.
-    let top = y + size::SEARCH + space::ICON;
-    let tall = (y + h - size::DIALOG_BUTTON[1] - space::WORD - top).max(4.0 * size::ROW);
-    let left = (w - SIDE - space::WORD).max(200.0);
-    ui.set_cursor_screen_pos([x, top]);
-    // Return uses the string shown, typed for or not.
-    let mut use_it = !appearing && !boxed && ui.io().want_text_input() && returned(ui);
-    head(ui, list, left);
-    ui.set_cursor_screen_pos([x, top + size::BAND]);
-    scroll(ui, "##string-ids-list", [left, tall - size::BAND], || use_it |= rows(ui, uses, list, boxed));
-    ui.set_cursor_screen_pos([x + left + space::WORD, top]);
     let mut gone = None;
-    scroll(ui, "##string-ids-side", [SIDE, tall], || gone = side(ui, app.shown_tags(), uses, list));
+    let (boxed, use_it) = d.body(|| {
+        d.search("string-ids-find", "Find a string", &mut list.find);
+        let tip = Tip::new("Which strings", "Lists only the game's, those made here or those nothing uses");
+        d.form("Show", |width| {
+            if let Some(n) = Combo::new("string-ids-which", tip, WHICH[list.which], width).choose(ui, &WHICH, list.which) {
+                list.which = n;
+            }
+        });
+        let many = list.picked.len();
+        let none = list.on.is_empty().then_some("Pick a string first");
+        let new = Button::new("string-ids-new", "New\u{2026}", "Makes a string that nothing uses yet").icon(Icon::New);
+        let rename = Button::new("string-ids-rename-it", "Rename\u{2026}", "Gives it another name in every field that uses it").off(none.or((many > 1).then_some("Pick one string to rename")));
+        let pick_more = host_shell::words::say("Drag a box or pick two strings with Cmd or Shift");
+        let merge = Button::new("string-ids-merge", "Merge\u{2026}", "Makes every field that uses one of the picked strings use the same one")
+            .off((many < 2).then_some(pick_more.as_ref()));
+        let gap = space::word();
+        let boxed = crate::ui::kit::bar::action_group_spaced(ui, gap, |row| {
+            if row.show(new) {
+                list.new = list.find.trim().to_owned();
+                menu::open_below(ui, "##string-ids-new-name", false);
+            }
+            // Return and the arrows are the box's while it is open.
+            let boxed = ui.is_popup_open("##string-ids-new-name");
+            crate::ui::kit::popup_anchor::keep_last_item(|| new_name(ui, app, list));
+            if row.show(rename) {
+                *change = Some(Change::new(vec![list.on.clone()], list.on.clone()));
+            }
+            if row.show(merge) {
+                *change = to_join(list);
+            }
+            boxed
+        });
+
+        let mut use_it = false;
+        // A short search result still needs room for its usage summary and rows.
+        let rows_h = size::dialog_cap();
+        let height = size::BAND + rows_h + size::dialog_border() * 4.0;
+        let both = std::cell::RefCell::new(&mut *list);
+        d.preview_named("##string-ids-side", height, |left| {
+            let mut list = both.borrow_mut();
+            let [x, y] = ui.cursor_screen_pos();
+            head(ui, &mut list, left);
+            ui.set_cursor_screen_pos([x, y + size::BAND]);
+            d.well("##string-ids-list", rows_h, || use_it = rows(ui, uses, &mut list, boxed, change));
+        }, |_| {
+            gone = side(ui, app.shown_tags(), uses, &mut both.borrow_mut());
+        });
+        (boxed, use_it)
+    });
     if let Some((tag, path)) = gone {
         go_to(app, tag, &path, actions);
         return true;
     }
 
     // Use it, or leave.
-    let foot = [x, y + h - size::DIALOG_BUTTON[1]];
+    let many = list.picked.len();
+    let none = list.on.is_empty().then_some("Pick a string first");
     let doc = app.shown_tags();
     let yours = doc.new_strings().len();
     let count = format!("{} strings from the game, {} of yours", grouped(names::count(doc).saturating_sub(yours)), grouped(yours));
-    text(ui, &theme::paint(), foot[0], foot[1], size::DIALOG_BUTTON[1], w * 0.5, t::DIM, &count);
-    ui.set_cursor_screen_pos(foot);
-    let off = none.or((many > 1).then_some("Pick one string to use")).or(list.field.off.as_deref());
+    d.note(count);
+    let Some(field) = &list.field else {
+        let close = Button::new("string-ids-close", "Close", "Closes the list");
+        return d.buttons(&[(Foot::Leaves, close)]).is_some() || change.is_some();
+    };
+    let off = none.or((many > 1).then_some("Pick one string to use")).or(field.off.as_deref());
     let off = off.or(doc.string_id(&list.on).is_none().then_some("The level has no such string"));
     let off = off.or(boxed.then_some("Make the new string first, or leave its box"));
     let does = if none.is_some() { "Use it".to_owned() } else { format!("Use {}", list.on) };
-    let answer = menu::dialog_foot(ui, "string-ids", &does, false, off);
+    let answer = d.action("string-ids", &does, false, off);
     let done = answer.or((use_it && off.is_none()).then_some(true)).filter(|_| change.is_none());
     if done == Some(true) {
-        let Field { tag, address, label, .. } = list.field.clone();
+        let Field { tag, address, label, .. } = field.clone();
         actions.push(Action::Tag(TagAction::SetString { tag, address, text: list.on.clone(), label }));
         actions.push(Action::Tag(TagAction::Seal));
     }
@@ -372,8 +415,9 @@ fn head(ui: &Ui, list: &mut List, width: f32) {
 
 /// The list's rows, `boxed` while the keys are another box's. Whether a
 /// name was double clicked.
-fn rows(ui: &Ui, uses: &Kept, list: &mut List, boxed: bool) -> bool {
+fn rows(ui: &Ui, uses: &Kept, list: &mut List, boxed: bool, change: &mut Option<Change>) -> bool {
     if list.names.is_empty() {
+        list.sweep = None;
         let room = ui.content_region_avail();
         if list.which == 3 && uses.index.is_none() {
             feedback::empty(ui, "string-ids-counting", Icon::Search, COUNTING, "Those that nothing uses are listed once it is done", None, room);
@@ -382,9 +426,11 @@ fn rows(ui: &Ui, uses: &Kept, list: &mut List, boxed: bool) -> bool {
         feedback::empty(ui, "string-ids-none", Icon::Search, "No string has those words", "New makes one", None, room);
         return false;
     }
+    let view = selection::window(ui);
+    let (swept, paint) = list.sweep(ui, view, ui.cursor_screen_pos(), boxed);
     let at = list.names.iter().position(|n| n.text == list.on);
     let step = i32::from(ui.is_key_pressed(Key::DownArrow)) - i32::from(ui.is_key_pressed(Key::UpArrow));
-    if step != 0 && !boxed {
+    if step != 0 && !boxed && !swept {
         let to = at.map_or(0, |i| i.saturating_add_signed(step as isize).min(list.names.len() - 1));
         list.pick(to, false, false);
         list.show = true;
@@ -401,10 +447,13 @@ fn rows(ui: &Ui, uses: &Kept, list: &mut List, boxed: bool) -> bool {
         let used = uses.index.as_ref().map(|_| grouped(n.uses)).unwrap_or_default();
         let cells = [n.text.as_str(), from_words(n.from), &used];
         let touch = row::table_row_with(ui, &format!("string-ids-{:08x}", n.value), Some(Icon::Label), &COLUMNS, &cells, list.picked.contains(&n.text), true, None);
-        if touch.clicked {
+        if !swept && !boxed && super::kit::rename::requested(ui, &touch) {
+            *change = Some(Change::new(vec![n.text.clone()], n.text.clone()));
+        }
+        if touch.clicked && !swept {
             hit = Some(i);
         }
-        twice |= touch.hovered && ui.is_mouse_double_clicked(MouseButton::Left);
+        twice |= !swept && touch.hovered && ui.is_mouse_double_clicked(MouseButton::Left);
         if show && on == Some(i) {
             ui.set_scroll_here_y(0.5);
         }
@@ -412,6 +461,9 @@ fn rows(ui: &Ui, uses: &Kept, list: &mut List, boxed: bool) -> bool {
     if let Some(i) = hit {
         let io = ui.io();
         list.pick(i, io.key_super() || io.key_ctrl(), io.key_shift());
+    }
+    if let Some(bounds) = paint {
+        selection::paint(view, bounds);
     }
     twice
 }
@@ -452,7 +504,7 @@ fn side(ui: &Ui, doc: &TagDoc, uses: &Kept, list: &mut List) -> Option<(TagId, S
     }
     let mut gone = None;
     row::group(ui, &format!("Used by {}", plural(uses.len(), "field", "fields")));
-    for i in ListClipper::new(uses.len()).items_height(size::ROW).begin(ui).iter() {
+    for i in ListClipper::new(uses.len()).items_height(size::row()).begin(ui).iter() {
         let u = &uses[i];
         let Some(tag) = doc.tag(u.tag) else { continue };
         let does = format!("{}. Opens it there", tag.name);
@@ -488,10 +540,9 @@ fn new_name(ui: &Ui, app: &mut App, list: &mut List) {
     }
 }
 
-/// What giving the names `from` the name `to` does. One the level has takes
-/// the fields of them all.
+/// Work out a rename to a new name, or a merge of several names.
 fn plan(doc: &TagDoc, from: &[String], to: &str) -> Result<Plan, String> {
-    let merge = doc.string_id(to).is_some();
+    let merge = from.len() > 1 && doc.string_id(to).is_some();
     let from: Vec<String> = if from.len() > 1 { from.iter().filter(|name| *name != to).cloned().collect() } else { from.to_vec() };
     names::plan(doc, &from, to, merge, &Only::default())
 }
@@ -515,8 +566,8 @@ fn changes(plan: &Plan) -> String {
 }
 
 /// The fields `plan` changes, each its tag and its place, in `room`.
-fn changed(ui: &Ui, doc: &TagDoc, plan: &Plan, room: [f32; 2]) {
-    scroll(ui, "##string-ids-changed", room, || {
+fn changed(d: &Body<'_>, ui: &Ui, doc: &TagDoc, plan: &Plan) {
+    d.well("##string-ids-changed", plan.change.len() as f32 * size::row(), || {
         for i in ListClipper::new(plan.change.len()).items_height(size::ROW).begin(ui).iter() {
             let u = &plan.change[i];
             let Some(t) = doc.tag(u.tag) else { continue };
@@ -528,71 +579,78 @@ fn changed(ui: &Ui, doc: &TagDoc, plan: &Plan, room: [f32; 2]) {
 /// **Rename it everywhere**. Whether it is still open; `named` is the name
 /// they have once it was done.
 fn rename(ui: &Ui, app: &mut App, uses: &Kept, ask: &mut Change, named: &mut Option<String>) -> bool {
-    /// What stands under the list: the foot.
-    const UNDER: f32 = space::WORD + size::DIALOG_BUTTON[1];
     let mut want = true;
     let many = ask.from.len() > 1;
     let title = format!("{}{CHANGE}", if many { "Merge strings" } else { "Rename a string everywhere" });
-    controls::dialog(ui, &title, &mut want, [440.0, 380.0], [600.0, 560.0], || {
-        let [w, _] = ui.content_region_avail();
-        if ui.is_window_appearing() {
-            ui.set_keyboard_focus_here();
-        }
-        let was = ask.from.join(", ");
-        let does_it = if many { "What every field that uses one of them says instead" } else { "What every field that says the old name says instead" };
-        TextField::new("string-ids-to", Tip::new("New name", does_it).note(&was), "New name", w).show(ui, &mut ask.to);
-        let returned = super::kit::field::returned(ui);
-        let [x, y] = ui.cursor_screen_pos();
-        end_at(ui, [x, y + space::ICON]);
-
-        let typed = ask.to.trim();
-        let doc = app.shown_tags();
-        let now = (doc.rev(), uses.turn(), typed.to_owned());
-        if uses.counting {
-            // It would leave out what the last edit added.
-            ask.plan = None;
-        } else if ask.plan.as_ref().is_none_or(|(of, _)| *of != now) {
-            ask.plan = Some((now, plan(doc, &ask.from, typed)));
-        }
-        let made = ask.plan.as_ref().map(|(_, made)| made);
-        let same = !many && typed == ask.from[0];
-        let mut off = None;
-        match made {
-            None => {
-                off = Some("What uses the string is still being counted");
-                let room = [w, (ui.content_region_avail()[1] - UNDER).max(size::ROW)];
-                feedback::empty(ui, "string-ids-rename-counting", Icon::Search, COUNTING, "The fields that change are listed here", None, room);
+    let was = ask.from.join(", ");
+    let lead = format!("Change every field that uses *{was}*.");
+    Dialog::new(&title).lead(&lead).show(ui, &mut want, |d| {
+        let off = d.body(|| {
+            let w = d.width();
+            let does_it = if many { "What every field that uses one of them says instead" } else { "What every field that says the old name says instead" };
+            let tip = Tip::new("New name", does_it).note(&was);
+            if d.input("New name", "string-ids-to", tip, "New name", &mut ask.to, None) {
+                ask.problem = None;
             }
-            Some(Ok(plan)) => {
-                feedback::message(ui, Level::Info, &changes(plan), w);
-                for warning in &plan.warnings {
-                    feedback::message(ui, Level::Warning, &warning.text, w);
+            let typed = ask.to.trim();
+            let doc = app.shown_tags();
+            let now = (doc.rev(), uses.turn(), typed.to_owned());
+            if uses.counting {
+                // It would leave out what the last edit added.
+                ask.plan = None;
+            } else if ask.plan.as_ref().is_none_or(|(of, _)| *of != now) {
+                ask.plan = Some((now, plan(doc, &ask.from, typed)));
+            }
+            let made = ask.plan.as_ref().map(|(_, made)| made);
+            let same = !many && typed == ask.from[0];
+            let problem = if typed.is_empty() {
+                Some("Enter a name")
+            } else if same {
+                None
+            } else {
+                ask.problem.as_deref().or_else(|| made.and_then(|m| m.as_ref().err()).map(String::as_str))
+            };
+            if let Some(why) = problem {
+                d.error(why);
+            }
+            let mut off = None;
+            match made {
+                None => {
+                    off = Some("What uses the string is still being counted");
+                    let room = [w, size::dialog_row() * 2.0];
+                    feedback::empty(ui, "string-ids-rename-counting", Icon::Search, COUNTING, "The fields that change are listed here", None, room);
                 }
-                if plan.change.is_empty() {
-                    off = Some("No field that uses the name can be changed");
+                Some(Ok(plan)) => {
+                    feedback::message(ui, Level::Info, &changes(plan), w);
+                    for warning in &plan.warnings {
+                        feedback::message(ui, Level::Warning, &warning.text, w);
+                    }
+                    if plan.change.is_empty() {
+                        off = Some("No field that uses the name can be changed");
+                    }
+                    changed(d, ui, doc, plan);
                 }
-                let room = [w, (ui.content_region_avail()[1] - UNDER).max(size::ROW)];
-                changed(ui, doc, plan, room);
+                Some(Err(_)) if !same && !typed.is_empty() => off = problem,
+                _ => {
+                    off = Some("Type another name first");
+                    let room = [w, size::dialog_row() * 2.0];
+                    feedback::empty(ui, "string-ids-rename-none", Icon::Text, "Type the new name", "The fields that change are listed here", None, room);
+                }
             }
-            Some(Err(why)) if !same && !typed.is_empty() => {
-                feedback::message(ui, Level::Error, why, w);
-                off = Some("The level cannot take that name");
-            }
-            _ => {
-                off = Some("Type another name first");
-                let room = [w, (ui.content_region_avail()[1] - UNDER).max(size::ROW)];
-                feedback::empty(ui, "string-ids-rename-none", Icon::Text, "Type the new name", "The fields that change are listed here", None, room);
-            }
-        }
-        let plan = made.and_then(|made| made.as_ref().ok());
-        let foot = menu::dialog_foot_typed(ui, "string-ids-rename", does(plan), off, returned);
+            problem.or(off).map(str::to_owned)
+        });
+        let plan = ask.plan.as_ref().and_then(|(_, made)| made.as_ref().ok());
+        let foot = d.action("string-ids-rename", does(plan), false, off.as_deref());
         if let Some(plan) = plan.filter(|_| foot == Some(true)) {
             match app.string_apply(plan) {
                 Ok(done) => {
                     app.info(format!("{was} is {} in {}", plan.to, plural(done.fields, "field", "fields")));
                     *named = Some(plan.to.clone());
                 }
-                Err(why) => app.error(why),
+                Err(why) => {
+                    ask.problem = Some(why);
+                    return false;
+                }
             }
         }
         foot.is_some()
@@ -612,7 +670,7 @@ mod tests {
     fn list(names: &[(&str, usize)]) -> List {
         let field = Field { tag: TagId(1), address: 0, label: "label".into(), off: None };
         let name = |(i, (text, uses)): (usize, &(&str, usize))| Name { text: (*text).into(), value: i as u32, from: Origin::Game, uses: *uses };
-        List { names: names.iter().enumerate().map(name).collect(), ..List::new(String::new(), field) }
+        List { names: names.iter().enumerate().map(name).collect(), ..List::new(String::new(), Some(field)) }
     }
 
     #[test]

@@ -4,8 +4,14 @@
 // FileReaderSync, which only a worker has: the module reads a 7 GB image a
 // few kilobytes at a time and nothing is copied whole or uploaded.
 
+import { pieces, type Run } from "./pieces";
 import { TWO_VERSIONS } from "./protocol";
-import type { BuildingsCut, DiscFile, DocLaid, DocOpened, DocPatched, DocSaved, DocSummed, FilesRead, Heard, MovieFrame, Request, Reply, ScenarioOpened } from "./protocol";
+import type { BuildingsCut, DiscFile, DocLaid, DocOpened, DocPatched, DocSaved, DocSummed, FilesRead, Heard, LevelBuilt, LevelRow, MapBuilt, MovieFrame, Request, Reply, ScenarioOpened, StructureExported, TagsListed, XboxMade } from "./protocol";
+
+/** Said when the browser kept the module from before the site changed. */
+const OLD_MODULE = "this page is part old and part new. Reload the page, then try again.";
+
+const NO_BUILDINGS = "this build of the site cuts no buildings";
 
 interface Exports {
   memory: WebAssembly.Memory;
@@ -24,6 +30,7 @@ interface Exports {
   h2w_map_tags(handle: number, ptr: number, len: number): number;
   // Studio's disc reader (docs/apps/studio-web/web-editor.md, "How files get in").
   h2w_doc_open(handle: number, ptr: number, len: number): number;
+  h2w_structure_export?(ptr: number, len: number, fromDisc: number): number;
   h2w_scenario_open(ptr: number, len: number): number;
   h2w_files_read(ptr: number, len: number): number;
   h2w_doc_save(handle: number, pathPtr: number, pathLen: number, patchPtr: number, patchLen: number): number;
@@ -35,6 +42,16 @@ interface Exports {
   // module built without the `buildings` feature.
   h2w_buildings_key?(filesPtr: number, filesLen: number, levelPtr: number, levelLen: number): number;
   h2w_buildings_cut?(filesPtr: number, filesLen: number, levelPtr: number, levelLen: number): number;
+  // A map of the visitor's own (crates/apps/h2-web/src/map_exports.rs); missing
+  // in a module the browser kept from before it was there.
+  h2w_map_build?(filesPtr: number, filesLen: number, askPtr: number, askLen: number): number;
+  h2w_map_whole?(filesPtr: number, filesLen: number, namePtr: number, nameLen: number): number;
+  h2w_package_level?(filesPtr: number, filesLen: number, askPtr: number, askLen: number): number;
+  h2w_xbox_make?(filesPtr: number, filesLen: number, askPtr: number, askLen: number): number;
+  // What tags a map holds (crates/apps/h2-web/src/tag_lists.rs); missing in a
+  // module the browser kept from before it was there.
+  h2w_tag_list_key?(handle: number, pathPtr: number, pathLen: number): number;
+  h2w_tag_list?(handle: number, pathPtr: number, pathLen: number): number;
   h2w_saved_ptr(): number;
   h2w_saved_len(): number;
   h2w_saved_free(): void;
@@ -56,14 +73,14 @@ function movieOf(m: Exports) {
   return { open, next, pixelsPtr, pixelsLen, audioPtr, audioLen, close };
 }
 
-/** Run `job`, an export that reads a level's buildings, with `list` held as
- * the disc while it does. */
-function withDisc(m: Exports, job: Exports["h2w_buildings_cut"], list: DiscFile[], level: string): unknown {
-  if (!job) throw new Error("this build of the site cuts no buildings");
+/** Run `job`, an export that takes files and a text, with `list` held while it
+ * does. `none` is said when this build has no such export. */
+function withDisc(m: Exports, job: Exports["h2w_buildings_cut"], list: DiscFile[], text: string, none: string): unknown {
+  if (!job) throw new Error(none);
   const held = list.map(({ name, file, inside }) => ({ name, inside, handle: hold(file) }));
   const enc = new TextEncoder();
   try {
-    return callWith(m, ([fp, fl, lp, ll]) => job(fp!, fl!, lp!, ll!), enc.encode(JSON.stringify(held)), enc.encode(level));
+    return callWith(m, ([fp, fl, lp, ll]) => job(fp!, fl!, lp!, ll!), enc.encode(JSON.stringify(held)), enc.encode(text));
   } finally {
     for (const { handle } of held) files.delete(handle);
   }
@@ -148,6 +165,17 @@ function takeSaved(m: Exports): Uint8Array<ArrayBuffer> {
 }
 
 let next = 1;
+/** Keep the handle only when the caller can use it. */
+function inspectHeld<T>(file: File, inspect: (handle: number) => T): { handle: number; report: T } {
+  const handle = hold(file);
+  try {
+    return { handle, report: inspect(handle) };
+  } catch (e) {
+    files.delete(handle);
+    throw e;
+  }
+}
+
 function hold(f: File): number {
   const h = next++;
   files.set(h, f);
@@ -171,11 +199,9 @@ self.onmessage = async (ev: MessageEvent<Request>) => {
         reply({ ok: { handle: h, report: call(m, () => m.h2w_inspect_iso(h)) } });
         break;
       }
-      case "isoList": {
-        const h = hold(q.file);
-        reply({ ok: { handle: h, report: call(m, () => m.h2w_iso_list(h)) } });
+      case "isoList":
+        reply({ ok: inspectHeld(q.file, (h) => call(m, () => m.h2w_iso_list(h))) });
         break;
-      }
       case "isoIdentify": {
         // Held only for the call: a folder is sorted before its disc is opened.
         const h = hold(q.file);
@@ -189,16 +215,12 @@ self.onmessage = async (ev: MessageEvent<Request>) => {
       case "isoMap":
         reply({ ok: call(m, (p, n) => m.h2w_iso_map(q.handle, p, n), q.path) });
         break;
-      case "xbe": {
-        const h = hold(q.file);
-        reply({ ok: { handle: h, report: call(m, (p, n) => m.h2w_inspect_xbe(h, p, n), q.path) } });
+      case "xbe":
+        reply({ ok: inspectHeld(q.file, (h) => call(m, (p, n) => m.h2w_inspect_xbe(h, p, n), q.path)) });
         break;
-      }
-      case "map": {
-        const h = hold(q.file);
-        reply({ ok: { handle: h, report: call(m, (p, n) => m.h2w_inspect_map(h, p, n), q.path) } });
+      case "map":
+        reply({ ok: inspectHeld(q.file, (h) => call(m, (p, n) => m.h2w_inspect_map(h, p, n), q.path)) });
         break;
-      }
       case "hold":
         reply({ ok: hold(q.file) });
         break;
@@ -233,6 +255,18 @@ self.onmessage = async (ev: MessageEvent<Request>) => {
         const info = call(m, (p, n) => m.h2w_scenario_open(p, n), JSON.stringify(q.files)) as Omit<ScenarioOpened, "files">;
         const files = takeSaved(m).buffer as ArrayBuffer;
         reply({ ok: { ...info, files } satisfies ScenarioOpened }, [files]);
+        break;
+      }
+      case "structure.export": {
+        const write = m.h2w_structure_export;
+        if (!write) throw new Error(OLD_MODULE);
+        const info = call(m, (p, n) => write(p, n, Number(q.fromDisc)), JSON.stringify(q.files)) as Omit<StructureExported, "blob">;
+        try {
+          const bytes = new Uint8Array(m.memory.buffer, m.h2w_saved_ptr(), m.h2w_saved_len());
+          reply({ ok: { ...info, blob: new Blob([bytes], { type: "model/gltf-binary" }) } satisfies StructureExported });
+        } finally {
+          m.h2w_saved_free();
+        }
         break;
       }
       case "files.read": {
@@ -289,13 +323,66 @@ self.onmessage = async (ev: MessageEvent<Request>) => {
         reply({ ok: callWith(m, ([pp, pl]) => read(q.handle, pp!, pl!), path) as DocSummed });
         break;
       }
+      case "tags.key": {
+        const read = m.h2w_tag_list_key;
+        if (!read) throw new Error(OLD_MODULE);
+        reply({ ok: call(m, (p, n) => read(q.handle, p, n), q.inside ?? "") });
+        break;
+      }
+      case "tags.list": {
+        const read = m.h2w_tag_list;
+        if (!read) throw new Error(OLD_MODULE);
+        const h = hold(q.file.file);
+        try {
+          const tags = call(m, (p, n) => read(h, p, n), q.file.inside ?? "") as number;
+          const list = takeSaved(m).buffer as ArrayBuffer;
+          reply({ ok: { tags, list } satisfies TagsListed }, [list]);
+        } finally {
+          files.delete(h);
+        }
+        break;
+      }
       case "buildings.key":
-        reply({ ok: withDisc(m, m.h2w_buildings_key, q.files, q.level) });
+        reply({ ok: withDisc(m, m.h2w_buildings_key, q.files, q.level, NO_BUILDINGS) });
         break;
       case "buildings.cut": {
-        const info = withDisc(m, m.h2w_buildings_cut, q.files, q.level) as Omit<BuildingsCut, "stock">;
+        const info = withDisc(m, m.h2w_buildings_cut, q.files, q.level, NO_BUILDINGS) as Omit<BuildingsCut, "stock">;
         const stock = takeSaved(m).buffer as ArrayBuffer;
         reply({ ok: { ...info, stock } satisfies BuildingsCut }, [stock]);
+        break;
+      }
+      case "map.build": {
+        const info = withDisc(m, m.h2w_map_build, q.files, q.ask, OLD_MODULE) as Omit<MapBuilt, "bytes">;
+        const bytes = takeSaved(m).buffer as ArrayBuffer;
+        reply({ ok: { ...info, bytes } satisfies MapBuilt }, [bytes]);
+        break;
+      }
+      case "map.whole": {
+        withDisc(m, m.h2w_map_whole, q.files, q.name, OLD_MODULE);
+        try {
+          reply({ ok: new Blob([new Uint8Array(m.memory.buffer, m.h2w_saved_ptr(), m.h2w_saved_len())]) });
+        } finally {
+          m.h2w_saved_free();
+        }
+        break;
+      }
+      case "package.level": {
+        const got = withDisc(m, m.h2w_package_level, q.files, q.ask, OLD_MODULE) as { row: LevelRow; parts: Run[] } | null;
+        if (!got) { reply({ ok: null }); break; }
+        const own = takeSaved(m);
+        const disc = q.files.find((f) => !f.name.startsWith("/data/"))?.file;
+        const file = disc && got.parts.length > 0 ? new Blob(pieces(got.parts, disc, own)) : null;
+        reply({ ok: { row: got.row, file } satisfies LevelBuilt });
+        break;
+      }
+      case "xbox.make": {
+        const got = withDisc(m, m.h2w_xbox_make, q.files, q.ask, OLD_MODULE) as { check: unknown; file: boolean; of_disc: boolean };
+        try {
+          const file = got.file ? new Blob([new Uint8Array(m.memory.buffer, m.h2w_saved_ptr(), m.h2w_saved_len())]) : null;
+          reply({ ok: { ...got, file } satisfies XboxMade });
+        } finally {
+          m.h2w_saved_free();
+        }
         break;
       }
       case "movie.open": {

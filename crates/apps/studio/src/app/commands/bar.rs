@@ -214,14 +214,14 @@ fn add_rendered_bsps(app: &App, add: &mut impl FnMut(BarEntry, i32)) {
         return;
     };
     for b in list.iter() {
-        let detail = if rendered.shown() == Some(b.index) {
-            "Rendered BSP: the game renders it"
+        let detail = if rendered.current == Some(b.index) {
+            "Hold the current part of the level"
         } else {
-            "Rendered BSP: the game loads it, then the camera frames it"
+            "Go here and hold until Follow me is on again"
         };
         let action = Action::Area(crate::app::bsp_areas::AreaAction::Render(b.index));
         add(
-            BarEntry::new(format!("render-bsp:{}", b.index), "command", format!("Switch BSP\u{2026} {}", b.name), detail, BarTarget::Action(action)),
+            BarEntry::new(format!("render-bsp:{}", b.index), "command", format!("Switch BSP\u{2026} {}", b.plain()), detail, BarTarget::Action(action)),
             0,
         );
     }
@@ -238,7 +238,7 @@ fn add_panels(app: &App, add: &mut impl FnMut(BarEntry, i32)) {
         // An editor opens on its main panel. Keep the View editor names
         // searchable without showing a second destination for the same panel.
         let detail = match panel.id {
-            "outliner" => "Open editor: Scenario",
+            "outliner" => "Open editor: Level",
             "playlists-list" => "Open editor: Playlists",
             _ => "Focus panel",
         };
@@ -275,7 +275,7 @@ fn add_help(all: bool, add: &mut impl FnMut(BarEntry, i32)) {
             continue;
         }
         let page = BarTarget::Action(Action::OpenPage("shortcuts".into()));
-        let mut entry = BarEntry::new(id, "help", row.label, row.context.title(), page);
+        let mut entry = BarEntry::new(id, "help", host_shell::words::say(&row.label), row.context.title(), page);
         entry.shortcut = chord;
         add(entry, 0);
     }
@@ -816,7 +816,7 @@ mod phrase_tests {
                     "method:make.code.keep".into(),
                     "method",
                     "make.code.keep",
-                    "The owner's Keep (refused to the Chat): a finished run's output imported as a tag",
+                    "The owner's Keep (refused to the assistant): a finished run's output imported as a tag",
                     BarTarget::Disabled,
                 ),
             ]

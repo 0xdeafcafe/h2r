@@ -102,6 +102,8 @@ picking one up. Finished features are in [features.md](features.md).
 
 | Feature | Works | Missing | Size | Needs |
 |---|---|---|---|---|
+| [Sandbox and HUD Design](apps/studio/design/hud-ui.md#sandbox-huds) | Six sources per mode, local HUD edits, fitted pictures, wide previews, hit and recharge examples and comparison | Verify the nine disc routes, live switching, edited package composition, browser imports, animated copies and live frame holds | L | [Game boundary](apps/studio/engine-needs.md), Studio and converters |
+| [History](apps/studio/design/history.md) | everything that was done in one list, values, levels, models, menus, textures, sounds and texts before and after, undo of any part, looking back, save points, commits | pictures of what is not saved; the open level itself as it was; the same entries in tag forms, on placed objects and in the assistant's cards; its own API methods; a look at that page with a real package and a disc | L | window, owner |
 | [Geometry editing](apps/studio/bsp-editing.md) | selection, the gizmo, shaping, painting, retexturing | re-clustering, the T-junction repair, a shader the BSP lacks; no game has loaded a saved patch | M | game |
 | [Instance snipping](apps/studio/bsp-surgery.md) | cutting, moving and copying, selecting with a lasso | saving a snipped instance (slice 6), with its collision, physics and lightmap tables | L | game |
 | [Mesh modelling](tools/mesh-edit/modeling-targets.md) | render geometry, render models, collision, physics shapes | lightmap rebakes; portals are shown, not edited | L | |
@@ -122,7 +124,7 @@ picking one up. Finished features are in [features.md](features.md).
 | [Play modes](apps/studio/game-view.md) | the paired Game panel, input, `game.start`, F5, starts with bots and in Forge from the Launch dialog and `game.start` | a normal round, not a Forge session, in a map variant (`h2 play` refuses `--map-variant` without `--forge`), the picture of a game over `tcp://` | M | window |
 | [Sketch and concepts](apps/studio/concepts.md) | reading a sketch, drawing its marks, the concept board, the look and lighting | depth and normal passes, a scoped agent session, a picked sky, props | L | owner |
 | [Inspect](apps/studio/inspect.md) | the Inspect tool, the Face lens, Shading | the Why, Layers, Values, Mind, Targets and Sim lenses, the ring (I2 to I7, I9) | L | game |
-| [Click to edit](apps/studio/click-to-edit.md) | C1 to C5 | a unique copy of a tag chain (C6): new tags in the document, a save that rebuilds the map | L | game |
+| [Click to edit](apps/studio/click-to-edit.md) | C1 to C6 | a map with tags of its own loaded by the game, on disc and made maps; the Halo 1 slices (H1 to H5) | L | game |
 | [Gameplay objects](apps/studio/view-gameplay-objects.md) | markers, grouping | start and item previews, links, motion and flight previews (GO4 to GO11) | L | |
 | [Path tool](tools/path-array/studio-path-tool.md) | drawing a curve, repeating pieces along it on a level, `path.*` | Forge variants, which have no field for a recipe | M | |
 | [Rules editor](apps/studio/rules-editor.md) | the single-script editor | four owner checks on the web view spike, then the multi-document editor and scoped agent edits | L | owner |
@@ -134,7 +136,8 @@ picking one up. Finished features are in [features.md](features.md).
 | [Sky library](apps/studio/sky-library.md) | local presets in Studio | the game reading a local preset | M | game |
 | [Menus in the browser's Studio](apps/studio-web/web-editor.md#ui-screens) | our menus and the game's as pictures, by `ui_kit` in `game-core` | `ui_kit` in a crate of its own, so the page builds without the rest of `game-core`: it stays where it is until the engine's rewrite is done, since both change the same files | M | |
 | [Agent sweeps](apps/studio/agent-api/agent-api-sweep.md) | `held-weapons` at `draft` | the game tier, the other kinds | M | game |
-| [Tests of Studio's browser build](apps/studio-web/web-editor.md) | `cargo check -p studio --no-default-features --features web` in CI; tests of the page's own files (`app/browser/sky_parts_tests.rs`, `script_names_tests.rs`) are written | nothing compiles or runs them (`cargo test -p studio --no-default-features --features web`). Test files of code both builds share use what only the native build has: `Action::OpenSource`, `app::map_cards_tests`. In `crates/apps/studio/src/app`: `bsp_edit_tests.rs`, `bsp_surgery_tests.rs`, `cinematics_tests.rs`, `cinematics/curves_tests.rs`, `cinematics/take_tests.rs`, `environment/level_clouds_tests.rs`, `environment/level_docs_tests.rs`, `events/tests.rs`, `level_file_tests.rs`, `level_fog_tests.rs`, `looks_tests.rs`, `map_undo_tests.rs`, `recordings_tests.rs`, `script_edit_tests.rs`, `scripts_tests.rs`, `crates/apps/studio/src/app/scripts/nav_tests.rs`, `crates/apps/studio/src/app/scripts/nav_code_tests.rs`. In `src/ui/screens`: the `tests.rs` of `cinematic`, `script`, `skybox`, `world`, `world/events`, `world/geometry` and `world/squads`. The list is from reading: a build may find more. Each gets `#[cfg(all(test, feature = "native"))]`, as `sky_shelf.rs` has, or a way to open a level that both builds have; then a CI step runs the rest | M | |
+| [Tests of Studio's browser build](apps/studio-web/web-editor.md) | `cargo check -p studio --no-default-features --features web,web-screens` in CI, and `studio-web` for wasm32; tests of the page's own files (`app/browser/sky_parts_tests.rs`, `script_names_tests.rs`) are written | nothing compiles them: `crates/apps/studio/src/lib.rs` leaves the page's `app`, `ui` and `viewport` out of a test of that build, since the kit's and the viewport's tests draw through the native build's `headless`. Take them in, give each test module of shared code that uses `headless`, `app::map_cards_tests` or a call of the native `App` the gate `#[cfg(all(test, feature = "native"))]`, as `app/pose.rs` has, then add a CI step for `cargo test -p studio --no-default-features --features web` | M | |
+| [Parts of Studio the page could have](apps/studio-web/web-editor.md#limits) | the page has the other screens | Forge is native code with a row in `crates/apps/studio/src/web/gated.rs` to delete when it is ported | L | browser |
 
 #### Skybox: what a game cannot show yet
 
@@ -154,15 +157,45 @@ Studio says them beside the layer (`skybox::game::not_done`,
 | A sky for each part of a level that has several | One document, for the first | `crates/apps/studio/src/app/environment/level_docs.rs:410` | A document for each sky tag |
 | A dark gradient with no bands | A compressed picture of 2,048 by 1,024 | `crates/tools/skybox/src/build.rs:531` | A look at one in a game, and an uncompressed picture if it bands |
 
+#### The VR page: what the renderer and the game do not give yet
+
+The [VR page](apps/studio/design/vr.md) has no row for any of these, and lists
+each there. The functions each one needs are in
+[What the engine must give](apps/studio/design/vr.md#what-the-engine-must-give).
+
+| Wanted | In a game today | Where | It needs |
+|---|---|---|---|
+| Edges that darken while the player moves, against sickness | Nothing darkens them | `native_render::immersive` | A pass over both eyes, with how dark and from what angle out |
+| A weapon's whole hold changed while the game runs | Only where the right hand touches the gun. The left hand, the stock, the muzzle, the turn and the settling come with the next level | `native_render::hand_pose::set_grip` | The call to take the whole hold and not one point |
+| A scope changed while the game runs, and a first scope for a weapon that has none | The scopes the game was built with | `native_render::sight::spec_for` | A scope that can be set and put back |
+| Parts of the HUD that follow the head slowly | All of it goes with the head | the renderer's HUD draw | Which parts go with the head and which come after it |
+| A gun held by a left-handed player | The left hand has the pointer in a menu and nothing more | the game's hands, `crates/platform/input-hands` | The two hands changed over, for the gun, the sticks and the buttons |
+| Buttons of their own for one vehicle or one weapon | One set each for on foot, in a vehicle and with two weapons | `controls` of `content/vr/tuning.vr.yaml` | The game saying which vehicle and which weapon it is |
+| Why a picture was late, when the renderer left it out | How many were left out, not which or why | `native_render::eye_flight::take_skipped` | Each one left out, with when and why |
+| Which of the renderer's passes made a picture late | One time for all of the GPU's work | the renderer's eye frame | A time for each pass, and the number of the game's frame it was drawn in |
+
 ### Platforms
 
 | Platform | Works | Missing | Size | Needs |
 |---|---|---|---|---|
 | [Apple TV](apps/h2host/tvos.md) | boots to the menu | levels and their speed measured on the device | L | hardware |
 | [Xbox Series X, Developer Mode](apps/uwp-host/xbox.md) | presents frames while booting | pads and levels verified | L | hardware |
-| [Windows](apps/app/windows.md) | the x64 desktop host | playing from a disc to the menu on real hardware | L | hardware |
+| [Windows](apps/app/windows.md) | the x64 desktop host, Studio and its renderer | playing from a disc to the menu on real hardware; [Studio](#studio-on-windows) in a window | L | hardware |
+| [Play on a device](apps/device-play/device-play.md) | what is stale is built and sent, and the game is followed, on a stand-in device | tried on a Quest, an Apple TV and an iPhone, then `just`'s device recipes on a Mac as calls to it | L | hardware |
 | [Quest](apps/h2host/quest.md) | the app installs and launches on a Quest 3, marked experimental | boot, gameplay and speed confirmed on the headset | L | hardware |
 | [Browser](apps/h2-web/web-play.md) | reads a disc, browses tags, the 3D room, loads levels in the lifted game | a match played in the browser | M | browser |
+
+#### Studio on Windows
+
+Studio is built and checked on Windows, and nobody has used its window
+there ([windows.md](apps/app/windows.md#studio)). These parts have no
+Windows path:
+
+| Part | What happens | Where | Needs |
+|---|---|---|---|
+| Devices | a Quest is set up, built for and played on by `cargo xtask device` and the Devices page, which nobody has run on Windows ([device-play.md](apps/device-play/device-play.md)). The self-contained Quest kit, the VR viewer and the Xbox go through `just` to shell scripts (`scripts/device.sh`, `ship/platform/quest`, `ship/platform/xbox`). Apple's need Xcode | `crates/apps/device-play/src/quest.rs`, `crates/apps/device-play/src/xbox.rs` | a headset beside a Windows computer, and the Xbox's recipe in Rust: `xbox.yml` builds its program on Windows, and packing, signing and sending it are what is left |
+| Rebuilding while a game from a terminal runs | the build fails: it runs the build's own file | `crates/apps/studio/src/play/running_copy.rs` | the terminal's game closed |
+| A console window | a double click shows one for a moment, until Studio has started again without it | `crates/apps/studio/src/console_window.rs` | a second program that is no console program |
 
 ### Engine, renderer and recompiler
 
@@ -182,6 +215,8 @@ tables; this page does not copy them.
 | Fast start | opt-in, without direct calls or native floating point | [cranelift-tier.md](recompiler/clif/cranelift-tier.md) |
 | WebAssembly | passes fixtures, no run of the retail image | [wasm-tier.md](recompiler/wasmgen/wasm-tier.md) |
 | Clearing some of the colour channels (`native_render::masked_clear`) | wrong on software Vulkan (Mesa's, on the build machines): `a_clear_of_some_colour_channels_writes_only_those` in `crates/engine/native-render/tests/world_layers_gpu/frame_graph.rs` fails there at "red and green". The ocean's alpha clear (`0x0003c515`) is drawn by it. The cause is not known | [native-renderer.md](engine/native-render/native-renderer.md) |
+| Studio and the game under a high Dynamic sun | the two pictures differ by 7 of 255 at most, in 372 (a Mac) to 502 (software Vulkan) of 307,200 pixels round the shadow of the roof, where 307 are let through: `dynamic_follows_the_sun_with_the_cascades_shadow` in `crates/engine/level-frame/tests/studio_game_parity.rs`. The cause is not known | [level-world.md](engine/native-render/world/level-world.md) |
+| Two picture checks on software Vulkan | `a_weather_plate_samples_one_mip_over_the_whole_sheet` (`crates/engine/native-render/tests/ribbons_gpu.rs`) and `encoded_stages_get_ordered_nonzero_times_from_their_passes` (`tests/world_layers_gpu/stage_timing.rs`) fail on the build machines. The causes are not known | [native-renderer.md](engine/native-render/native-renderer.md) |
 | A hosted frame's options (`level_frame::LevelFrame::draw`) | takes them from its `Look` alone, which can ask for neither smoothed edges nor another texture filter, and every hosted frame has epoch 1. Studio's object pictures go round it (`drawn` in `crates/apps/studio/src/app/object_picture/shared.rs`: `Look::put_in_force`, `debug_mode`, `Renderer::draw_hosted`). Wanted: `RenderOptions` and an epoch as arguments of `LevelFrame::draw` | [level-lights.md](apps/studio/level-lights.md#the-light-of-an-objects-picture) |
 
 #### Engine refactor: what is ready and waits on `crates/apps/boot`
@@ -214,6 +249,7 @@ offers what the game reads and nothing more. For more, the engine needs:
 
 | Feature | Still to do | Size | Needs |
 |---|---|---|---|
+| [Cursors and buttons](apps/studio/design/controls.md) | check both window sizes, package art after relaunch, pad switching and remapping in play, and both eye views with the updated Quest viewer | M | window, browser, game, hardware |
 | [Halo 3 equipment](games/h3/equipment.md), [sound](games/h3/sound.md), [decals](games/h3/decals.md) | use, hear and see them in a game | S | game |
 | [Halo 3 vehicles](games/h3/vehicles.md) | drive them in a game | M | game |
 | [Halo 1 Race](games/h1/multiplayer/race.md) | race on a converted level, on foot and in a vehicle | S | game |
@@ -222,10 +258,10 @@ offers what the game reads and nothing more. For more, the engine needs:
 | [Bytes lens](apps/studio/bytes-lens.md), [fonts](apps/studio/fonts.md), [camera tracks](apps/studio/camera-tracks.md), [the clouds' pane](apps/studio/clouds-editor.md) | open them in a Studio window | S | window, owner |
 | [Background light bake](apps/studio/light-bake-background.md) | bake a real level | S | window |
 | [Voice cloning](apps/studio/voice-cloning.md) | run the whisper.cpp sidecar and tag rules against a disc | M | |
-| [Studio in the browser](apps/studio-web/web-editor.md), [web networking](apps/web-runtime/web-network.md) | run them in a browser. In Studio, look at the Effect screen's particles on the page's device first, and that a package made on the Changes page is there after a reload, with a picture picked on its own page, a tag saved into it for one level alone, a level's geometry, and what was placed on it | M | browser |
+| [Studio in the browser](apps/studio-web/web-editor.md), [web networking](apps/web-runtime/web-network.md) | run them in a browser. In Studio, look at the Effect screen's particles on the page's device first, and that a package made in the Packages pane is there after a reload, with a picture picked on its own page, a tag saved into it for one level alone, a level's geometry, and what was placed on it. Then the file that is made for the original Xbox, a font downloaded, a camera track drawn in the World, the game types in one list, and a character posed (`ui/browser/pose_picture.rs`) and saved as a clip | M | browser |
 | [Web content](apps/web-runtime/web-content.md) | keep saves and settings across visits in a browser | S | browser |
 | [VR menu panel](extensions/game/vr-menu-panel.md) | check it on a headset | S | hardware |
-| [Studio's VR page](apps/studio/design/vr.md) | measure the stream with the stand-in on a real level, then with a headset, and look at every pane | S | game, hardware |
+| [Studio's VR page](apps/studio/design/vr.md) | measure the stream with the stand-in on a real level, then with a headset, and look at every pane; what it waits on is in [the table above](#the-vr-page-what-the-renderer-and-the-game-do-not-give-yet) | S | game, hardware |
 | [VR Grunt carry](extensions/game/vr-grunt-carry.md) | check the carry and its writes in a live game | M | game, hardware |
 | [Player appearance](extensions/game/player-appearance.md) | change a living player in a run | S | game |
 | [Generated nav for Forge](tools/forge-nav/forge-nav.md) | check a retail map in a running match | S | game |
@@ -233,6 +269,26 @@ offers what the game reads and nothing more. For more, the engine needs:
 | [Day and night](engine/native-render/lighting/day-night.md) | the sweep of hours on the listed maps; one day on Coagulation has been captured | S | game, owner |
 | [Adaptive exposure](engine/native-render/lighting/adaptive-exposure.md) | settle the target and bands against day, night and interior pictures | S | game, owner |
 | [Soft sun shadows](engine/native-render/lighting/sun-soft-shadows.md) | run the tests and look at them on screen | S | game |
+
+### A level on an original Xbox
+
+A level can be [written for Halo 2 on the original Xbox](apps/studio/xbox-export.md)
+and played in this build of the original's code. No console has played one.
+Only a console can show:
+
+| What | Why nothing here can | Size |
+|---|---|---|
+| That the game loads the file at all, in place of a map of the disc and from an installed package | [the original's own loading code](apps/studio/xbox-export.md#tried-on-the-originals-loader) is run here on memory and a disc that are ours | S |
+| That it has room: the console has 64 MB for everything, and tag memory, textures and geometry are streamed through caches of the original's size | this build's pools and caches are larger | S |
+| How fast it runs, and what a level with everything in view does | this build draws with another renderer on another processor | S |
+| That each picture shows: a smaller copy, one of half its bytes, one at the largest size on the disc | the console's own graphics chip reads the texture | S |
+| That a new level's shaders look as they do here | the preview draws the original's shader templates with code of ours | M |
+| That sounds play, and stream without a gap from a disc | the console's own sound chip decodes them | S |
+| That a null slot in the middle of the tag index does no harm | retail's maps have some, but not where a removed tag was | S |
+| What a title update does with a map that is not on its list | none has been run with one | S |
+
+Each needs hardware. Start with a stock level exported unchanged, then one
+with a single edit, then a new map: a refusal then says which step it is.
 
 ## Designed only
 

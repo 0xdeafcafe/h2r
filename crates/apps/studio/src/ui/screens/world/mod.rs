@@ -7,10 +7,9 @@
 
 pub(in crate::ui) mod arrange;
 mod aside;
-#[cfg(feature = "native")]
 mod blockout;
 mod building;
-#[cfg(feature = "native")]
+mod camera;
 mod colours;
 mod creatures;
 pub(super) mod day;
@@ -28,9 +27,10 @@ pub(super) mod land;
 mod lay;
 mod light;
 pub(super) mod level;
-#[cfg(feature = "native")]
 mod level_picture;
+mod marks;
 mod materials;
+mod measure;
 mod metres;
 pub(super) mod mode;
 mod paint;
@@ -52,13 +52,18 @@ pub(super) mod sky;
 mod squads;
 #[cfg(feature = "native")]
 mod structures;
+#[cfg(feature = "native")]
+pub(super) use squads::TEAMS;
 pub(super) mod swatch;
 pub(super) mod view;
+pub(in crate::ui) use view::{request_camera, request_show};
 mod water;
 
 use crate::app::env_tab;
 use crate::app::interact::{Payload, Target};
 use crate::app::level_tab::LevelTab;
+#[cfg(feature = "native")]
+use crate::app::shell::LinkPage;
 use crate::app::shell::Page;
 use crate::app::shortcuts::Command;
 use crate::app::world_tool::WorldTool;
@@ -81,7 +86,7 @@ use crate::viewport::GizmoOp;
 use crate::viewport::action::queued;
 #[cfg(not(feature = "native"))]
 use crate::viewport::edit_picture::Land;
-use hand::Hand;
+pub(in crate::ui) use hand::Hand;
 use properties::Properties;
 
 pub(super) use level::Level;
@@ -96,17 +101,33 @@ pub(super) fn tools() -> Vec<WorldTool> {
 }
 
 /// Whether the World is this screen's: an open level of Halo 2, or none,
-/// with the level or a thing of it in front. A map of another game and the
-/// tools with a bench of their own have the old page.
+/// with the level or a thing of it in front. A raw reference level uses
+/// its own read-only screen in the same World layout.
 #[cfg(feature = "native")]
 pub(in crate::ui) fn shows(app: &App) -> bool {
     app.front_page() == Page::World && app.loaded_halo1().is_none() && app.campaign_evolved_view().is_none() && Studio::world_has(app)
+}
+
+#[cfg(feature = "native")]
+pub(in crate::ui) fn variant_looks(cx: &mut Cx<'_, '_>) {
+    view::show(cx);
+    bar::gap(cx.ui);
+    view::light(cx);
 }
 
 /// The browser opens Halo 2's levels alone.
 #[cfg(not(feature = "native"))]
 pub(in crate::ui) fn shows(app: &App) -> bool {
     app.front_page() == Page::World
+}
+
+/// A map variant uses the World's viewport and a separate dock layout.
+/// Only a host that can open a variant supplies this document.
+pub(in crate::ui) struct Variant {
+    pub document: fn(&mut Cx<'_, '_>),
+    pub tools: fn(&mut Cx<'_, '_>),
+    pub pane: fn(&str, &mut Cx<'_, '_>),
+    pub status: fn(&App) -> Status,
 }
 
 pub(super) struct World {
@@ -123,14 +144,16 @@ pub(super) struct World {
     asides: aside::Asides,
     beside: Vec<aside::Aside>,
     /// The frame of the level's picture as the last frame left it.
-    #[cfg(feature = "native")]
     framing: Option<crate::viewport::framing::Framing>,
     /// The piece carried over the picture last frame: its model stands under
     /// the pointer.
     carried: Option<String>,
+    /// The play session supplies its drawer only during a round.
+    game: Option<fn(&mut Cx<'_, '_>)>,
+    #[cfg(feature = "native")]
+    take_controls: bool,
     properties: Properties,
     go: goto::Go,
-    #[cfg(feature = "native")]
     colours: colours::Together,
     /// What the browser's picture lacks of the level.
     #[cfg(not(feature = "native"))]
@@ -151,12 +174,13 @@ impl Default for World {
             bring: None,
             asides: Default::default(),
             beside: Vec::new(),
-            #[cfg(feature = "native")]
             framing: None,
             carried: None,
+            game: None,
+            #[cfg(feature = "native")]
+            take_controls: false,
             properties: Properties::default(),
             go: Default::default(),
-            #[cfg(feature = "native")]
             colours: Default::default(),
             #[cfg(not(feature = "native"))]
             gaps: 0,
@@ -169,13 +193,27 @@ impl Default for World {
 /// Why the tools rest while the game has the keyboard and the mouse.
 #[cfg(feature = "native")]
 fn playing(app: &App) -> Option<&'static str> {
-    app.pairing.input.captured().then_some("Release the game's keyboard and mouse first")
+    app.pairing.input.captured().then_some(crate::ui::game_view::CAPTURED_REASON)
 }
 
 /// No game runs beside the browser's.
 #[cfg(not(feature = "native"))]
 fn playing(_app: &App) -> Option<&'static str> {
     None
+}
+
+fn strip_tool(ui: &dear_imgui_rs::Ui, app: &mut App, hand: &dyn Hand, now: WorldTool) -> Option<ToolHit> {
+    let tool = hand.tool();
+    let off = playing(app).map(str::to_owned).or_else(|| app.world_tool_off(tool));
+    let part = Tool::new(tool.id(), hand.icon(), hand.name(), hand.does())
+        .key(Bound::Shell(Command::Take(tool)))
+        .on(tool == now)
+        .off(off.as_deref());
+    let hit = if hand.has_others() { part.more().answer(ui) } else { part.answer(ui) };
+    if hit.is_some() && let Err(why) = app.take_world_tool(tool) {
+        app.info(why);
+    }
+    hit
 }
 
 /// Whether the whole level is open in the Geometry tool.
@@ -204,6 +242,14 @@ fn load(cargo: &Cargo) -> Option<Load> {
 }
 
 impl World {
+    fn player_view(&self, _app: &App) -> bool {
+        #[cfg(feature = "native")]
+        if self.game.is_some() {
+            return _app.pairing.view.mode() == crate::play::camera::Mode::Player;
+        }
+        false
+    }
+
     fn at(&self, tool: WorldTool) -> usize {
         // A tool with no hand yet has Select's.
         self.hands.iter().position(|h| h.tool() == tool).unwrap_or(0)
@@ -219,7 +265,9 @@ impl World {
     fn settle(&mut self, cx: &mut Cx<'_, '_>) {
         let view = &cx.studio.viewport;
         if cx.app.world_tool() == self.held && view.modal.is_none() {
-            let placing = view.placing.is_some() || view.placing_label.is_some() || view.placing_tag.is_some();
+            let own = self.hands[self.at(self.held)].arms();
+            let tag = view.placing_tag.as_deref().filter(|tag| Some(*tag) != own);
+            let placing = view.placing.is_some() || view.placing_label.is_some() || tag.is_some();
             let asked = if view.drawing_volume {
                 Some(WorldTool::Volume)
             } else if placing {
@@ -263,6 +311,14 @@ impl World {
         place::coming(cx, self.carried.take());
         let now = self.at(tool);
         self.hands[now].frame(cx);
+        cx.app.update_bsp();
+        cx.studio.viewport.tools.measure.show();
+    }
+
+    /// The picture is drawn: the tool in hand has the view as it was left.
+    fn drawn(&mut self, cx: &mut Cx<'_, '_>) {
+        let now = self.at(self.held);
+        self.hands[now].drawn(cx);
     }
 
     /// What the picture was armed with by whoever took this tool, which the
@@ -320,7 +376,7 @@ impl World {
 
     /// Something of the window is carried over the picture.
     fn landing(&mut self, cx: &mut Cx<'_, '_>, a: [f32; 2], b: [f32; 2]) {
-        if !drag::carrying() {
+        if playing(cx.app).is_some() || !drag::carrying() {
             return;
         }
         if let Some(open) = level_drag::land(cx.ui, a, b) {
@@ -392,7 +448,11 @@ impl Screen for World {
     }
 
     fn shows(&self, app: &App, page: Page) -> bool {
-        page == Page::World && shows(app)
+        page == Page::World && shows(app) || page == app.front_page() && Self::variant(app).is_some()
+    }
+
+    fn kept_as(&self, app: &App) -> &'static str {
+        if Self::variant(app).is_some() { "forge" } else { self.id() }
     }
 
     /// Its picture as it was last drawn: the World's camera, its keys and
@@ -428,10 +488,13 @@ impl Screen for World {
     }
 
     fn document(&mut self, cx: &mut Cx<'_, '_>) {
+        if let Some(variant) = Self::variant(cx.app) {
+            (variant.document)(cx);
+            return;
+        }
         let ui = cx.ui;
         let [x, y] = ui.cursor_screen_pos();
         let [w, h] = cx.room;
-        #[cfg(feature = "native")]
         self.colours.follow(cx);
         if let Some(id) = self.bring.take() {
             cx.show_pane(id);
@@ -454,21 +517,40 @@ impl Screen for World {
         if std::mem::take(&mut cx.studio.more_asked.find) {
             interact::find(interact::Panel::Outliner);
         }
-        // The areas of the level are its own properties, with nothing picked.
+        // The structure picker belongs to the Geometry hand.
         #[cfg(feature = "native")]
         if std::mem::take(&mut cx.studio.more_asked.bsps) {
-            cx.actions.push(Action::Select(None));
-            cx.show_pane(PROPERTIES);
+            if let Err(why) = cx.app.take_world_tool(WorldTool::Geometry) {
+                cx.app.info(why);
+            } else {
+                cx.show_pane("geometry-structure");
+            }
         }
         #[cfg(feature = "native")]
         {
             cx.studio.play.prepare_world(cx.app);
+            let running = view::in_play(cx.app) || cx.app.pairing.play_state == crate::play::warm::PlayState::Playing;
+            if running && self.game.is_none() {
+                self.bring = Some("game");
+            }
+            self.game = running.then_some(crate::ui::play::game_pane);
+            if std::mem::take(&mut self.take_controls) && view::in_play(cx.app) {
+                // dear-imgui-rs calls the no-argument SetWindowFocus overload
+                // here. It focuses this document on either side of a split.
+                ui.set_window_focus(None);
+                if ui.is_window_focused() {
+                    cx.app.pairing.input.request_capture();
+                }
+            }
             self.follow_tab(cx);
         }
+        #[cfg(feature = "native")]
         self.follow_asides(cx);
         self.settle(cx);
+        #[cfg(not(feature = "native"))]
+        self.follow_asides(cx);
         // Tab takes the Geometry tool here, and puts it away.
-        if cx.focused && WorldTool::Geometry.key().is_some() {
+        if playing(cx.app).is_none() && cx.focused && WorldTool::Geometry.key().is_some() {
             keys::hold_tab();
         }
         #[cfg(feature = "native")]
@@ -476,8 +558,23 @@ impl Screen for World {
             cx.app.frame.dock_seen.push((dock::Panel::World, dock::Area::new(x, y, w, h)));
             let shown = cx.studio.take_world_picture(cx.app);
             level_picture::lend(cx, self.framing.take());
+            // Cinematics draws every shot as a square and a direction line.
+            // World has its own camera handles. Leave the director's choice intact.
+            let hidden = cx.app.cinematics.hide_points;
+            if cx.app.cinematics.shown_authored().is_none() {
+                cx.app.cinematics.hide_points = true;
+            }
             cx.studio.draw_world_picture(ui, cx.app, cx.gpu, shown, cx.actions);
+            cx.app.cinematics.hide_points = hidden;
             level_picture::take_back(cx, &mut self.framing);
+            if self.framing.is_some()
+                && let Some(drawn) = cx.app.frame.world.drawn
+                && let Some((texture, frame)) = cx.studio.play.last_picture(cx.app)
+                && frame == drawn.frame
+            {
+                cx.studio.viewport.crop_source = Some((texture, frame, drawn.shown));
+            }
+            self.drawn(cx);
             // The status bar says what the tool in hand does. The picture's own
             // line stands while the game has the keys or a move is typed.
             if playing(cx.app).is_none() && cx.studio.viewport.modal.is_none() {
@@ -485,15 +582,19 @@ impl Screen for World {
             }
         }
         #[cfg(not(feature = "native"))]
-        if !self.picture(cx) {
-            return;
+        {
+            let shown = self.picture(cx);
+            self.drawn(cx);
+            if !shown {
+                return;
+            }
         }
         #[cfg(feature = "native")]
         let foot = self.colours.over(cx, [x, y], [w, h]);
         #[cfg(not(feature = "native"))]
         let foot = false;
         self.landing(cx, [x, y], [x + w, y + h]);
-        if !foot && let Some((name, facts)) = self.hand(cx.app).facts(cx.app) {
+        if !foot && !self.player_view(cx.app) && let Some((name, facts)) = self.hand(cx.app).facts(cx.app) {
             bar::facts(ui, [x + space::WORD, y + h - space::WORD], w - 2.0 * space::WORD, &name, &facts);
         }
         #[cfg(feature = "native")]
@@ -507,14 +608,23 @@ impl Screen for World {
             structures::settle(cx);
         }
         self.go.show(cx);
-        theme::settle_cursor(ui);
+        crate::ui::kit::touch::settle_cursor(ui);
     }
 
     fn panes(&self, app: &App) -> Vec<Pane> {
+        if Self::variant(app).is_some() {
+            return vec![
+                Pane::new("forge-palette", "Palette", Icon::Crate, Place::Left).size(size::LEFT.0),
+                Pane::new("forge-variant", "Forge variant", Icon::Settings, Place::Right).size(size::RIGHT.0),
+            ];
+        }
         let mut panes = self.hand(app).panes(app);
         panes.push(Pane::new(PROPERTIES, "Properties", Icon::Settings, Place::Right).size(size::RIGHT.0));
+        if self.game.is_some() {
+            panes.push(Pane::new("game", "Game", Icon::Play, Place::Right).size(size::RIGHT.0));
+            panes.push(Pane::new("play-changes", "Changes during play", Icon::Undo, Place::Foot));
+        }
         panes.extend(aside::here(app).into_iter().map(aside::Aside::pane));
-        #[cfg(feature = "native")]
         panes.extend(colours::panes(app));
         panes
     }
@@ -529,10 +639,19 @@ impl Screen for World {
     }
 
     fn pane(&mut self, id: &str, cx: &mut Cx<'_, '_>) {
+        if let Some(variant) = Self::variant(cx.app) {
+            return (variant.pane)(id, cx);
+        }
         match id {
             PROPERTIES => self.properties.draw(cx),
-            _ if self.asides.draw(id, cx) => {}
+            "game" => {
+                if let Some(draw) = self.game {
+                    draw(cx);
+                }
+            }
             #[cfg(feature = "native")]
+            "play-changes" => crate::ui::play::game_changes_pane(cx),
+            _ if self.asides.draw(id, cx) => {}
             _ if self.colours.draw(id, cx) => {}
             _ => {
                 let n = self.at(cx.app.world_tool());
@@ -541,32 +660,56 @@ impl Screen for World {
         }
     }
 
-    fn bars(&self, _app: &App) -> Bars {
-        Bars { tools: true, strip: true }
+    fn bars(&self, app: &App) -> Bars {
+        Bars { tools: true, strip: Self::variant(app).is_none() }
     }
 
     fn tools(&mut self, cx: &mut Cx<'_, '_>) {
+        if let Some(variant) = Self::variant(cx.app) {
+            return (variant.tools)(cx);
+        }
         let (ui, w) = (cx.ui, cx.room[0]);
         let n = self.at(cx.app.world_tool());
-        let _rests = theme::off(ui, playing(cx.app));
+        let round = self.game.is_some() && (self.player_view(cx.app) || cx.app.world_tool() == WorldTool::Select);
+        let width = if round { view::NAV_W } else { view::WIDTH };
+        let right_width = width + if cx.app.scenario_bsps().len() > 1 { crate::ui::areas::BSP_WIDTH + bar::NEXT } else { 0.0 };
+        let rests = playing(cx.app);
+        let _rests = crate::ui::kit::touch::disabled::off(ui, rests);
         #[cfg(feature = "native")]
-        let right = view::WIDTH + colours::width(ui, cx.app);
+        let colours = if round { 0.0 } else { colours::width(ui, cx.app) };
+        #[cfg(feature = "native")]
+        let separate_preview = !round && w >= right_width + view::PREVIEW_W + colours + size::TOOL + space::WORD + 2.0 * space::ICON;
+        #[cfg(feature = "native")]
+        let right = right_width + colours + if separate_preview { view::PREVIEW_W } else { 0.0 };
         #[cfg(not(feature = "native"))]
-        let right = view::WIDTH;
+        let right = right_width;
         bar::tools(ui, "world-more", w, right, |end, room| match end {
             bar::End::Left => {
                 let whole = std::mem::replace(&mut cx.room[0], room);
-                self.hands[n].options(cx);
+                #[cfg(feature = "native")]
+                if round {
+                    self.take_controls |= view::play_options(cx);
+                }
+                if !round {
+                    self.hands[n].options(cx);
+                }
                 cx.room[0] = whole;
             }
             bar::End::Right => {
                 #[cfg(feature = "native")]
-                colours::tools(ui, cx.app);
-                view::draw(cx);
+                if !round {
+                    colours::tools(ui, cx.app);
+                }
+                #[cfg(feature = "native")]
+                view::draw(cx, separate_preview, round);
+                #[cfg(not(feature = "native"))]
+                view::draw(cx, round);
             }
         });
         // The World's keys go on after a press here.
-        interact::viewport(ui);
+        if rests.is_none() {
+            interact::viewport(ui);
+        }
     }
 
     fn strip(&mut self, cx: &mut Cx<'_, '_>) {
@@ -580,30 +723,36 @@ impl Screen for World {
                 bar::strip_gap(ui);
             }
             group = Some(tool.group());
-            let off = rests.map(str::to_owned).or_else(|| cx.app.world_tool_off(tool));
-            let part = Tool::new(tool.id(), hand.icon(), hand.name(), hand.does()).key(Bound::Shell(Command::Take(tool))).on(tool == now).off(off.as_deref());
-            let hit = if hand.has_others() { part.more().answer(ui) } else { part.answer(ui) };
-            if hit.is_some()
-                && let Err(why) = cx.app.take_world_tool(tool)
-            {
-                cx.app.info(why);
-            }
+            let hit = strip_tool(ui, cx.app, hand.as_ref(), now);
             if hand.has_others() {
-                button::fly_out(ui, tool.id(), hit == Some(ToolHit::More), || hand.others(cx));
+                button::fly_out(ui, tool.id(), hit == Some(ToolHit::More), || {
+                    if rests.is_some() {
+                        ui.close_current_popup();
+                    } else {
+                        hand.others(cx);
+                    }
+                });
             }
         }
-        interact::viewport(ui);
+        if rests.is_none() {
+            interact::viewport(ui);
+        }
     }
 
     fn status(&self, app: &App) -> Status {
+        if let Some(variant) = Self::variant(app) {
+            return (variant.status)(app);
+        }
+        if self.player_view(app) {
+            let hint = playing(app).unwrap_or("Click the picture to play, or choose Free cam to edit the level");
+            return Status { hint: hint.to_owned(), cells: Vec::new() };
+        }
         let hand = self.hand(app).status(app);
         let hint = if app.session.is_open() { hand.hint } else { "Open a level to work on it.".to_owned() };
-        #[cfg(feature = "native")]
         let hint = level_picture::hint(app).unwrap_or(hint);
         #[cfg(not(feature = "native"))]
         let hint = self.moving.clone().unwrap_or(hint);
         let mut cells = hand.cells;
-        #[cfg(feature = "native")]
         let hint = colours::status(app).map_or(hint, |(says, cell)| {
             cells.push(cell);
             says
@@ -618,7 +767,7 @@ impl Screen for World {
         cells.extend(goto::cell(app));
         #[cfg(feature = "native")]
         if let Some(fps) = app.picture_fps() {
-            cells.push(Cell { id: "world-fps", words: format!("{fps:.0} fps"), does: "How many pictures of the level come in a second", acts: false });
+            cells.push(Cell { id: "world-fps", words: format!("{fps:.0} fps"), does: "How many pictures of the level come in a second. Opens the Profiler, which says what they wait for", acts: true });
         }
         #[cfg(not(feature = "native"))]
         if self.gaps > 0 {
@@ -634,6 +783,11 @@ impl Screen for World {
         }
         if id == "world-uses" {
             cx.app.stop_outlines();
+            return;
+        }
+        #[cfg(feature = "native")]
+        if id == "world-fps" {
+            cx.app.open_tool_page(LinkPage::Profiler);
             return;
         }
         #[cfg(feature = "native")]
@@ -662,9 +816,11 @@ pub(in crate::ui) fn page_picture(cx: &mut Cx<'_, '_>, room: [f32; 2]) -> Result
     let day = crate::app::environment::picture_light(cx.app, now);
     // What is shown for a moment, or hidden, is in no document.
     crate::app::clouds::sync(cx.app);
-    let clouds = sky_clouds::loaded().map(|layer| crate::app::clouds_render::over_level(cx.app, &layer, now, camera.eye()[2]));
+    let clouds = sky_clouds::loaded().filter(|_| !crate::app::environment::level_clouds::in_the_painting(cx.app));
+    let clouds = clouds.map(|layer| crate::app::clouds_render::over_level(cx.app, &layer, now, camera.eye()[2]));
     let given = crate::app::environment::picture_clouds_light(cx.app, now).map(|(_, light)| light);
     let land = Land {
+        framed: cx.studio.viewport.framing.is_some(),
         art: cx.app.read_level_art(cx.gpu.ctx),
         objects: cx.app.read_level_objects(cx.gpu.ctx),
         scenery: cx.app.read_level_scenery(cx.gpu.ctx),
@@ -677,18 +833,30 @@ pub(in crate::ui) fn page_picture(cx: &mut Cx<'_, '_>, room: [f32; 2]) -> Result
         day,
     };
     let drawn = cx.studio.picture.draw(cx.gpu, &cx.app.desk(), level, &land, &camera, size);
-    ui.image(drawn.ok_or("The browser would not make its picture")?, room);
+    let texture = drawn.ok_or("The browser would not make its picture")?;
+    if land.framed {
+        cx.studio.viewport.crop_source = Some((texture, size, size));
+    }
+    ui.image(texture, room);
     Ok(())
 }
 
 #[cfg(not(feature = "native"))]
 impl World {
+    fn variant(_app: &App) -> Option<Variant> {
+        None
+    }
+
     /// The level drawn by the page, and the viewport over it. False when
     /// there is none.
     fn picture(&mut self, cx: &mut Cx<'_, '_>) -> bool {
         // A framing keeps the lens.
         cx.app.apply_camera_lens();
-        if !page_level(cx) {
+        level_picture::lend(cx, self.framing.take());
+        let drawn = page_level(cx);
+        level_picture::take_back(cx, &mut self.framing);
+        cx.app.capture_level_picture(cx.gpu, &cx.studio.picture, drawn);
+        if !drawn {
             return false;
         }
         self.gaps = cx.studio.picture.gaps.len();
@@ -719,6 +887,10 @@ pub(in crate::ui) fn page_level(cx: &mut Cx<'_, '_>) -> bool {
 
 #[cfg(feature = "native")]
 impl World {
+    fn variant(app: &App) -> Option<Variant> {
+        crate::ui::forge_variant::page(app)
+    }
+
     /// The question a change of the level's shape asks: its baked light is
     /// out of date.
     fn bake_ask(&self, cx: &mut Cx<'_, '_>, at: [f32; 2]) {
@@ -738,3 +910,76 @@ impl World {
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(all(test, feature = "native"))]
+#[test]
+fn capture_blocks_the_rail_and_free_camera_until_released() {
+    use std::time::Instant;
+
+    use dear_imgui_rs::Condition;
+    use serde_json::Value;
+
+    use crate::headless::{Headless, ONE_CONTEXT};
+    use crate::play::camera::{Mode, Pose};
+    use crate::play::stage::Link;
+    use crate::play::testing::{Temp, editor};
+    use crate::ui::game_view;
+
+    struct Game;
+    impl Link for Game {
+        fn call(&mut self, method: &str, _: Value) -> Result<Value, String> {
+            assert!(matches!(method, "input.pad" | "render.view"), "{method}");
+            Ok(Value::Null)
+        }
+    }
+
+    let _one = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
+    let mut h = Headless::new([400.0, 240.0], 1.0).unwrap();
+    let dir = Temp::new("world-captured-rail");
+    let mut app = editor(&dir);
+    app.take_world_tool(WorldTool::Move).unwrap();
+    let hand = hand::all().into_iter().find(|hand| hand.tool() == WorldTool::Rotate).unwrap();
+    let draw = |h: &mut Headless, app: &mut App| {
+        h.draw(|ui| {
+            ui.window("strip-world")
+                .position([0.0, 0.0], Condition::Always)
+                .size([320.0, 160.0], Condition::Always)
+                .build(|| {
+                    let now = app.world_tool();
+                    strip_tool(ui, app, hand.as_ref(), now);
+                });
+        }).unwrap();
+    };
+    let mut game = Game;
+    let now = Instant::now();
+    assert!(game_view::choose_play_camera(&mut app, Mode::Player));
+    let pair = &mut app.pairing;
+    pair.input.request_capture();
+    pair.input.drive(Some(&mut game), &mut pair.view, now).unwrap();
+    assert!(app.pairing.input.captured());
+    assert!(!game_view::choose_play_camera(&mut app, Mode::Editor));
+    assert_eq!(app.pairing.view.mode(), Mode::Player);
+
+    draw(&mut h, &mut app);
+    let (_, at) = h.scene.find("strip-world>##rotate").unwrap();
+    let click = |h: &mut Headless, app: &mut App| {
+        for down in [false, true, false] {
+            h.mouse(at, down);
+            draw(h, app);
+        }
+    };
+    click(&mut h, &mut app);
+    assert_eq!(app.world_tool(), WorldTool::Move);
+
+    let pair = &mut app.pairing;
+    pair.input.request_release();
+    pair.input.drive(Some(&mut game), &mut pair.view, now).unwrap();
+    assert!(!app.pairing.input.captured());
+    assert!(game_view::choose_play_camera(&mut app, Mode::Editor));
+    assert!(!game_view::editable(false, app.pairing.view.drawn().is_some()));
+    let pose = Pose::of(app.session.camera(), 16.0 / 9.0).unwrap();
+    app.pairing.view.step(&mut game, Some(pose)).unwrap();
+    assert!(game_view::editable(false, app.pairing.view.drawn().is_some()));
+    click(&mut h, &mut app);
+    assert_eq!(app.world_tool(), WorldTool::Rotate);
+}

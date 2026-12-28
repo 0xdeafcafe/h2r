@@ -67,8 +67,11 @@ fn rest(app: &mut App, control: &mut Controller) {
 
 /// The view of the level itself, whatever the picture looks through.
 pub(super) fn level_view(app: &App) -> Camera {
-    let kept = FREE.with_borrow(|free| free.as_ref().map(|f| f.camera));
-    kept.unwrap_or(*app.session.camera())
+    borrowed_world_camera(app).unwrap_or(*app.session.camera())
+}
+
+pub(in crate::ui) fn borrowed_world_camera(app: &App) -> Option<Camera> {
+    FREE.with_borrow(|free| free.as_ref().filter(|f| f.map.as_deref() == app.session.map_name()).map(|f| f.camera))
 }
 
 /// Look at `at` from near by, in the view of the level.
@@ -123,9 +126,17 @@ fn camera_of(eye: Eye, aspect: f32) -> Option<Camera> {
 }
 
 /// Whether the view went from `a` to `b` by more than rounding.
-fn went(a: &Camera, b: &Camera) -> bool {
+pub(in crate::ui::screens) fn went(a: &Camera, b: &Camera) -> bool {
     let far = |p: Vec3, q: Vec3| p.iter().zip(q).any(|(p, q)| (p - q).abs() > LEAST);
     far(a.eye(), b.eye()) || far(a.forward(), b.forward())
+}
+
+/// Whether nothing moves the view any more: no button is held, and it does
+/// not glide.
+pub(in crate::ui::screens) fn at_rest(cx: &Cx<'_, '_>) -> bool {
+    let view = &cx.studio.viewport;
+    let down = [MouseButton::Left, MouseButton::Right, MouseButton::Middle].into_iter().any(|b| cx.ui.is_mouse_down(b));
+    !down && !view.steering() && !view.camera.moving()
 }
 
 /// The two guides inside the picture at `rect` (`[x, y, w, h]`), as
@@ -322,9 +333,7 @@ impl Stage {
             crate::perf::keep_drawing("cinematic camera");
             return;
         }
-        let view = &cx.studio.viewport;
-        let down = [MouseButton::Left, MouseButton::Right, MouseButton::Middle].into_iter().any(|b| cx.ui.is_mouse_down(b));
-        if self.held.is_some() && !down && !view.steering() && !view.camera.moving() {
+        if self.held.is_some() && at_rest(cx) {
             self.held = None;
             let end = if own(cx.app).is_some() { CinematicAction::AuthorEnd } else { CinematicAction::EndGesture };
             cx.actions.push(act(end));
@@ -349,7 +358,7 @@ fn over(ui: &Ui, app: &App, [x, y, w, h]: [f32; 4], tick: u32) {
         if let Some(frame) = &frame {
             for f in &frame.fades {
                 let [r, g, blue] = f.colour.map(|c| c as f32);
-                touch::fill(&dl, a, b, [r, g, blue, f.amount as f32]);
+                touch::fill_value(&dl, a, b, [r, g, blue, f.amount as f32]);
             }
         }
         if bars(app) {

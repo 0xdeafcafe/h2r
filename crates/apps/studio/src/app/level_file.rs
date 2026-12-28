@@ -244,7 +244,7 @@ impl App {
                     ops: read.ops,
                     merge: None,
                 };
-                self.session.apply(command).err().map(|e| e.to_string())
+                self.session.apply_saved_rows(command).err().map(|e| e.to_string())
             }
         };
         if let Some(why) = refused {
@@ -322,6 +322,20 @@ impl App {
         }
     }
 
+    /// Reserve the full paths of the copies the enabled packages make. The
+    /// saved level resolves its palette against these paths before the tag
+    /// document opens and uses the same IDs.
+    #[cfg(feature = "native")]
+    fn expect_saved_copies(&mut self, map: &str) {
+        for (_, patch) in self.patches_on(map) {
+            if patch.new.as_ref().is_some_and(|new| new.like.is_some())
+                && let Ok(key) = patch.key()
+            {
+                let _ = self.session.expect_tag(key.group, &key.path);
+            }
+        }
+    }
+
     /// Show the level the enabled packages have for the open map.
     fn open_level_item(&mut self) {
         let Some(map) = self.session.map_name().map(str::to_owned) else {
@@ -334,7 +348,11 @@ impl App {
             return;
         };
         let shown = package_label(&pkg);
-        let read = text.clone().and_then(|t| LevelDoc::parse(&t)).and_then(|d| self.show_level_doc(&d));
+        let read = text.clone().and_then(|t| LevelDoc::parse(&t)).and_then(|doc| {
+            #[cfg(feature = "native")]
+            self.expect_saved_copies(&map);
+            self.show_level_doc(&doc)
+        });
         match &read {
             Ok(()) => self.info(format!("{map}: the level saved in {shown}")),
             Err(why) => self.notice(format!(

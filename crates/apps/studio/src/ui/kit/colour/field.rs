@@ -15,10 +15,10 @@ use super::swatches;
 use super::value::{Colour, Kept, parse};
 use crate::theme;
 use crate::ui::kit::drag::{self, Cargo, Carried};
-use crate::ui::kit::field::{Change, Input, Number, input};
+use crate::ui::kit::field::{Change, Number, TextField};
 use crate::ui::kit::tips::Tip;
 use crate::ui::kit::tokens::{self as t, size, space};
-use crate::ui::kit::touch::{fill, line, touch};
+use crate::ui::kit::touch::{fill_value, line, touch};
 
 /// The swatch, and the numbers after the hex.
 const SWATCH: f32 = 32.0;
@@ -92,7 +92,7 @@ impl<'a> ColourField<'a> {
 
     /// Three numbers are a colour, four one with how much there is of it.
     pub(crate) fn show<V: Value>(&self, ui: &Ui, value: &mut V) -> Hit {
-        let _off = theme::off(ui, self.off);
+        let _off = crate::ui::kit::touch::disabled::off(ui, self.off);
         let was = raw(value);
         let now = self.kept.read(was);
         let mut next = now;
@@ -108,14 +108,14 @@ impl<'a> ColourField<'a> {
         let words = c.words();
         let note = format!("{words}, {}. {}", c.name(), self.kept.says());
         let tip = if self.tip.note.is_empty() { self.tip.note(&note) } else { self.tip };
-        let on = touch(ui, &format!("##{}-swatch", self.id), [SWATCH, size::FIELD], &tip);
+        let on = touch(ui, &format!("##{}-swatch", self.id), [SWATCH, size::field()], &tip);
         let dl = theme::paint();
         let middle = (on.min[0] + on.max[0]) * 0.5;
-        fill(&dl, on.min, on.max, c.ink());
+        fill_value(&dl, on.min, on.max, c.ink());
         if sheer && c.alpha < 1.0 {
             let [r, g, b, _] = c.ink();
             squares(&dl, [middle, on.min[1]], on.max);
-            fill(&dl, [middle, on.min[1]], on.max, [r, g, b, c.alpha]);
+            fill_value(&dl, [middle, on.min[1]], on.max, [r, g, b, c.alpha]);
         }
         let edge = if picker::is_on(on.id) { t::ACCENT_HOVER } else { self.change.colour().unwrap_or(on.ease(t::FIELD_LINE, t::TEXT, t::ACCENT)) };
         line(&dl, on.min, on.max, edge);
@@ -138,8 +138,8 @@ impl<'a> ColourField<'a> {
             changed = true;
         }
         let numbers = usize::from(self.most > 1.0) + usize::from(sheer);
-        let beside = numbers as f32 * (NUMBER + space::ICON);
-        let hex_w = self.width - SWATCH - space::ICON - beside;
+        let beside = numbers as f32 * (NUMBER + space::icon());
+        let hex_w = self.width - SWATCH - space::icon() - beside;
         if hex_w >= HEX {
             changed |= self.hex(ui, hex_w, c);
         }
@@ -159,13 +159,13 @@ impl<'a> ColourField<'a> {
     }
 
     fn hex(&self, ui: &Ui, width: f32, c: &mut Colour) -> bool {
-        ui.same_line_with_spacing(0.0, space::ICON);
+        ui.same_line_with_spacing(0.0, space::icon());
         let id = format!("{}-hex", self.id);
         let name = format!("{} in numbers", self.tip.name);
         let tip = Tip::new(&name, "Type #RRGGBB, or three numbers to 255 or to 1");
-        let look = Input { id: &id, tip, hint: "#RRGGBB", width, height: size::FIELD, trail: 0.0, secret: false, change: self.change };
+        let look = TextField::new(&id, tip, "#RRGGBB", width).change(self.change);
         let mut words = c.hex();
-        let typed = input(ui, &look, &mut words).then(|| parse(&words)).flatten().filter(|to| Colour::plain(*to).bytes() != c.bytes());
+        let typed = look.show(ui, &mut words).then(|| parse(&words)).flatten().filter(|to| Colour::plain(*to).bytes() != c.bytes());
         if let Some(to) = typed {
             c.shown = to;
         }
@@ -173,8 +173,15 @@ impl<'a> ColourField<'a> {
     }
 
     fn number(&self, ui: &Ui, part: &str, tip: Tip<'_>, ends: [f32; 2], unit: &str, value: &mut f32) -> bool {
-        ui.same_line_with_spacing(0.0, space::ICON);
+        ui.same_line_with_spacing(0.0, space::icon());
         let id = format!("{}-{part}", self.id);
         Number::new(&id, tip, NUMBER).ends(ends).step(0.01, 2).unit(unit).change(self.change).show(ui, value)
     }
+}
+
+/// A colour the screen shows, as the kit's swatch: a press opens the kit's
+/// picker, and another colour can be let go on it. Whether it changed.
+pub(crate) fn swatch(ui: &Ui, id: &str, colour: &mut [f32; 3], tip: &str) -> bool {
+    let (name, does) = tip.split_once(": ").unwrap_or((tip, ""));
+    ColourField::new(id, Tip::new(name, does), 0.0, Kept::Screen).show(ui, colour).changed
 }

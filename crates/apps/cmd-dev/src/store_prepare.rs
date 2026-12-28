@@ -152,6 +152,28 @@ pub fn prepare(
     verify: bool,
     say: &mut dyn FnMut(&str),
 ) -> Result<Prepared> {
+    prepare_inner(disc, data, verify, say, None)
+}
+
+/// Stop at file or map boundaries. Files already copied stay whole.
+pub fn prepare_until(
+    disc: &Path,
+    data: &Path,
+    verify: bool,
+    say: &mut dyn FnMut(&str),
+    cancelled: &dyn Fn() -> bool,
+) -> Result<Prepared> {
+    prepare_inner(disc, data, verify, say, Some(cancelled))
+}
+
+fn prepare_inner(
+    disc: &Path,
+    data: &Path,
+    verify: bool,
+    say: &mut dyn FnMut(&str),
+    cancel: Option<&dyn Fn() -> bool>,
+) -> Result<Prepared> {
+    let cancelled = cancel.unwrap_or(&|| false);
     let maps = if disc.is_file() {
         Some(disc_maps(disc)?)
     } else {
@@ -162,15 +184,20 @@ pub fn prepare(
     let done = std::cell::Cell::new(0usize);
     let lines = std::cell::RefCell::new(Vec::<String>::new());
     let mut say_now = |s: &str| lines.borrow_mut().push(s.to_owned());
-    let p = compile::prepare(
+    let mut extract = |p: &Path, schema: &Schema, opts: &Options, on_plan: &mut dyn FnMut(&Plan, Input), on_map: &mut dyn FnMut(&MapWork, &tags::repo::store::PutReport)| {
+        if let Some(cancelled) = cancel {
+            compile::prepare_until(p, schema, maps.as_deref(), opts, &mut say_now, on_plan, on_map, cancelled)
+        } else {
+            compile::prepare(p, schema, maps.as_deref(), opts, &mut say_now, on_plan, on_map)
+        }
+    };
+    let p = extract(
         &root,
         Schema::builtin(),
-        maps.as_deref(),
         &Options {
             verify,
             ..Options::default()
         },
-        &mut say_now,
         &mut |plan: &Plan, input| {
             total.set(plan.maps.len());
             if !plan.is_empty() {
@@ -197,6 +224,9 @@ pub fn prepare(
         say(l);
     }
     let p = p?;
+    if cancelled() {
+        anyhow::bail!("{}", compile::CANCELLED);
+    }
     // The images of the store as it was no longer match it.
     let images = workspace::level_sandbox::sweep_data(data);
     if !images.is_empty() {
@@ -210,7 +240,7 @@ pub fn prepare(
             .extension()
             .is_some_and(|e| e.eq_ignore_ascii_case("map"))
     {
-        let n = copy_disc_files(disc, &disc_files_dir(data))?;
+        let n = copy_disc_files_until(disc, &disc_files_dir(data), cancelled)?;
         if n > 0 {
             say(&format!(
                 "store: copied {n} files of the disc that are not maps to {}",
@@ -318,6 +348,10 @@ fn image_stamp(iso: &Path) -> Result<String> {
 /// last file, so a stopped copy continues (a file already there at its
 /// size is kept). Returns the number of files written.
 pub fn copy_disc_files(iso: &Path, dest: &Path) -> Result<usize> {
+    copy_disc_files_until(iso, dest, &|| false)
+}
+
+fn copy_disc_files_until(iso: &Path, dest: &Path, cancelled: &dyn Fn() -> bool) -> Result<usize> {
     let stamp = image_stamp(iso)?;
     let marker = dest.join(COPIED);
     if fs::read_to_string(&marker)
@@ -332,6 +366,9 @@ pub fn copy_disc_files(iso: &Path, dest: &Path) -> Result<usize> {
     let mut written = 0;
     let mut listing = String::new();
     for e in image.entries()? {
+        if cancelled() {
+            anyhow::bail!("{}", compile::CANCELLED);
+        }
         if e.is_dir || e.path.to_ascii_lowercase().ends_with(".map") {
             continue;
         }
@@ -357,7 +394,7 @@ pub fn copy_disc_files(iso: &Path, dest: &Path) -> Result<usize> {
         written += 1;
     }
     fs::create_dir_all(dest)?;
-    fs::write(&marker, format!("{stamp}\n{listing}"))?;
+    tags::repo::store::write_atomic(&marker, format!("{stamp}\n{listing}").as_bytes())?;
     Ok(written)
 }
 

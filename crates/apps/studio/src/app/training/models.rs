@@ -42,12 +42,17 @@ pub struct Model {
 }
 
 impl Model {
+    pub fn check_name(name: &str) -> Result<(), String> {
+        if name.trim().is_empty() || name.trim().chars().count() > 40 {
+            return Err("Use a name of 1 to 40 characters".into());
+        }
+        Ok(())
+    }
+
     /// The clanker `step` left.
     pub fn of(open: &Open, step: &Step, name: &str, made: u64) -> Result<Model, String> {
         let name = name.trim();
-        if name.is_empty() || name.chars().count() > 40 {
-            return Err("give it a name of 1 to 40 characters".into());
-        }
+        Self::check_name(name)?;
         // The next step measured what this one left; until then its own start
         // is the nearest thing known.
         let measured = open.run.steps.iter().find(|s| s.n == step.n + 1).map_or(&step.start, |s| &s.start);
@@ -80,6 +85,17 @@ impl Model {
         // Last: a folder without it is no clanker.
         write(&folder.join(FILE), &serde_json::to_string_pretty(self).map_err(|e| e.to_string())?)?;
         Ok(round_id(&folder))
+    }
+
+    /// Unlist only the bot written by this edit. Keep its folder intact,
+    /// including any other files the owner has added.
+    pub(super) fn unkeep(&self, dir: &Path) -> Result<(), String> {
+        let path = dir.join(&self.id);
+        if Self::read(&path).as_ref() != Some(self) {
+            return Err("The kept bot changed on disk".into());
+        }
+        let target = fresh(dir, &format!(".undone-{}", self.id));
+        std::fs::rename(path, target).map_err(|_| "Could not move the saved bot out of the list".to_owned())
     }
 
     fn read(folder: &Path) -> Option<Model> {

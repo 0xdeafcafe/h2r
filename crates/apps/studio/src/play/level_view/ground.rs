@@ -37,13 +37,10 @@ impl Laid {
         }
         let ground = sheet.ground();
         let at = ground.at();
+        // It draws the rock of the caves in the map it read, and no other.
+        let blocks = ground.patches_with(ground.block_ids().filter(|id| !had || changed.contains(id)), &terrain.built_caves());
         Some(Self {
-            blocks: ground
-                .block_ids()
-                .filter(|id| !had || changed.contains(id))
-                .filter_map(|id| ground.patch(id))
-                .map(|patch| (patch.at, patch))
-                .collect(),
+            blocks: blocks.into_iter().map(|patch| (patch.at, patch)).collect(),
             cells: ground.block_ids().map(|[i, j]| [at[0] + i as i32, at[1] + j as i32]).collect(),
         })
     }
@@ -90,7 +87,7 @@ mod tests {
     use super::*;
 
     fn sheet(terrain: &mut TerrainTool, at: [i32; 2], blocks: [usize; 2]) {
-        terrain.lay_for_test(Recipe { at, blocks, z: 1.0, steps: Vec::new() });
+        terrain.lay_for_test(Recipe { at, blocks, z: 1.0, steps: Vec::new(), pools: Vec::new() });
     }
 
     #[test]
@@ -131,6 +128,28 @@ mod tests {
         terrain.lay_for_test(built);
         assert!(terrain.as_built());
         assert_eq!(Laid::of(&mut terrain, &mut there).unwrap().cells.len(), 2);
+    }
+
+    /// The map the process reads has no rock under a new cave's opening.
+    #[test]
+    fn a_new_caves_opening_is_closed_until_the_map_has_its_rock() {
+        use ground_edit::{Op, Step};
+        let field = Recipe { at: [0, 0], blocks: [1, 2], z: 0.0, steps: Vec::new(), pools: Vec::new() };
+        let ways = crate::app::terrain::caves::CaveWays::default();
+        let cave = ways.plan(1).cave("den", &field.make().unwrap(), &[[16.0, 8.0], [16.0, 40.0]]).unwrap();
+        let dug = Recipe { steps: vec![Step::new("Cave", vec![Op::Cave(cave)])], ..field };
+        let mut terrain = TerrainTool::default();
+        terrain.lay_for_test(dug);
+        let open = |terrain: &mut TerrainTool| {
+            let laid = Laid::of(terrain, &mut false).unwrap();
+            laid.blocks.values().any(|p| p.holes.iter().any(|row| *row != 0))
+        };
+        assert!(!open(&mut terrain));
+        terrain.build_for_test();
+        assert!(Laid::of(&mut terrain, &mut false).is_none(), "it is in the map as it is");
+        let caves = terrain.built_caves();
+        let ground = terrain.sheet().unwrap().ground();
+        assert!(ground.patches_with(ground.block_ids(), &caves).iter().any(|p| p.holes.iter().any(|row| *row != 0)));
     }
 
     #[test]

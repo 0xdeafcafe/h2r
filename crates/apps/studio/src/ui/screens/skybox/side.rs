@@ -154,7 +154,7 @@ impl Side {
         }
     }
 
-    /// The clouds with depth, as the World's Sky tool has them.
+    /// The clouds of the level's tag, as the World's Sky tool has them.
     fn clouds(&mut self, cx: &mut Cx<'_, '_>) {
         let ui = cx.ui;
         if ui.is_mouse_clicked(MouseButton::Left) {
@@ -229,13 +229,12 @@ impl Side {
         };
         let name = pools::words(&layer.id);
         let tip = Tip::new(&name, "Press to look at it").key(Bound::Panel("Look at what is picked"));
-        ui.set_cursor_screen_pos([x + space::ICON, y + space::ICON]);
         let id = format!("skybox-face-{}", layer.id);
-        if (Card { id: &id, tip, note: &note, picture: face, icon: layers::icon(&layer.kind), selected: false, off: None }).row(ui, w - 2.0 * space::ICON).clicked {
+        if (Card { id: &id, tip, note: &note, picture: face, icon: layers::icon(&layer.kind), selected: false, off: None }).row(ui, w).clicked {
             let done = cx.app.sky_look_at_picked();
             told(cx.app, done);
         }
-        ui.set_cursor_screen_pos([x, y + PICTURE_ROW + 2.0 * space::ICON]);
+        ui.set_cursor_screen_pos([x, y + PICTURE_ROW]);
         let piece = matches!(layer.kind, Kind::Piece(_));
         let swaps = library.swaps() == Some(&*layer.id);
         bar::pane_tools(ui, w, 2.0 * size::TOOL + bar::NEXT, |end| match end {
@@ -388,9 +387,10 @@ fn links(cx: &mut Cx<'_, '_>) {
     let (mut to_clouds, mut to_fog) = (false, false);
     land::acts(ui, |w| {
         let half = land::half(w);
-        to_clouds = Button::new("skybox-clouds", "Clouds", "Opens the tool for the clouds with depth").width(half).show(ui);
-        ui.same_line_with_spacing(0.0, space::WORD);
-        to_fog = Button::new("skybox-fog", "Fog", "Opens the level's fog in the World").width(half).show(ui);
+        bar::action_group_spaced(ui, space::word(), |row| {
+            to_clouds = row.show(Button::new("skybox-clouds", "Clouds", "Picks the level's clouds, for their numbers").width(half));
+            to_fog = row.show(Button::new("skybox-fog", "Fog", "Opens the level's fog in the World").width(half));
+        });
     });
     end_at(ui, [x, y + size::BUTTON + 2.0 * space::ICON]);
     if to_clouds {

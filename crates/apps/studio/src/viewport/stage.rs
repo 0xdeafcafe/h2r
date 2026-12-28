@@ -24,7 +24,7 @@ use super::live_records::Hit;
 use super::mirror::ModelBounds;
 use super::placed::Placed;
 use crate::app::Refused;
-use crate::app::environment::{CycleKind, EnvState, SkyPick};
+use crate::app::environment::{EnvState, SkyPick};
 use crate::app::level_fog::FogView;
 use crate::app::mist_places::{Hold, Placing};
 use crate::app::sky_pick::Lights;
@@ -119,6 +119,8 @@ pub(crate) trait Stage {
     /// Places the armed item at `hit`, and keeps it armed for `repeat`.
     fn forge_place(&mut self, _hit: Option<Vec3>, _repeat: bool) {}
     fn forge_disarm(&mut self) {}
+    fn forge_dragging(&self) -> bool { false }
+    fn forge_drop(&mut self, _ui: &Ui, _bounds: [[f32; 2]; 2], _hit: Option<Vec3>) -> bool { false }
 
     /// The asset of the camera track open in its editor.
     fn camera_track_opened(&self) -> Option<String> {
@@ -234,23 +236,9 @@ pub(crate) trait Sky {
     fn state(&self) -> &EnvState;
     /// Where the sun and the moon stand now; `None` with no sky sun.
     fn lights(&mut self) -> Option<Lights>;
-    /// The script that moves the sun, when it can be named.
-    fn scripted_by(&mut self) -> Option<String>;
-    /// The speeds a day can play at: a name and its minutes.
-    fn speeds(&mut self) -> [(&'static str, f32); 5];
     fn has_clouds(&self) -> bool;
-    /// The cloud cover, and whether it differs from the saved tag's.
-    fn cover(&mut self) -> Option<(f32, bool)>;
-
-    fn set_hour(&mut self, hour: f32) -> Result<(), String>;
-    fn set_kind(&mut self, kind: CycleKind) -> Result<(), String>;
-    fn set_playing(&mut self, on: bool) -> Result<(), String>;
-    fn set_speed(&mut self, minutes: f32) -> Result<(), String>;
     /// Stands the sun at `yaw` and `pitch`, in degrees.
     fn set_sun(&mut self, yaw: f32, pitch: f32) -> Result<(), String>;
-    fn reset_sun(&mut self) -> Result<(), String>;
-    /// `None` goes back to the saved tag's; `begin` starts an undo step.
-    fn set_cover(&mut self, cover: Option<f32>, begin: bool) -> Result<(), String>;
 
     /// What of the sky a click picked.
     fn pick(&mut self, pick: Option<SkyPick>);

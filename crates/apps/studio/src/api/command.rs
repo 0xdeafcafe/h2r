@@ -16,8 +16,8 @@ const HISTORY: usize = 40;
 pub(super) struct CommandBar {
     sources: Option<CommandSources>,
     recent: Vec<String>,
-    /// The call being answered is the Chat's (`scope::Actor::Chat`): the
-    /// method a row runs passes the Chat's scope as a call of its own would.
+    /// The call being answered is the assistant's (`scope::Actor::Chat`): the
+    /// method a row runs passes the assistant's scope as a call of its own would.
     pub(super) chat: bool,
 }
 
@@ -105,7 +105,7 @@ impl Api {
                 };
                 let mut out = json!({
                     "id": row.id, "label": row.label, "kind": row.kind, "detail": row.detail,
-                    "shortcut": row.shortcut, "enabled": !matches!(row.target, BarTarget::Disabled),
+                    "shortcut": host_shell::words::say(&row.shortcut), "enabled": !matches!(row.target, BarTarget::Disabled),
                     "fields": fields,
                 });
                 if let Some(f) = &row.field {
@@ -137,8 +137,8 @@ impl Api {
         if args.is_some_and(|o| !o.is_empty()) && !matches!(row.target, BarTarget::Registered(_)) {
             return Err(err(code::INVALID_PARAMS, "this command takes no arguments"));
         }
-        // The Chat's `command.run` is no way round its scope: the method the
-        // row runs is refused as the Chat's own call of it would be.
+        // The assistant's `command.run` is no way round its scope: the method the
+        // row runs is refused as the assistant's own call of it would be.
         if self.commands.chat {
             let inner = match &row.target {
                 BarTarget::Registered(def) => Some((def.name, p.get("params").cloned().unwrap_or(Value::Null))),
@@ -170,13 +170,14 @@ impl Api {
     }
 }
 
-/// What the command pane does with its text (docs/apps/studio/studio-chat.md,
-/// "One bar"): run its first row, or send the text to the agent.
+/// What the command pane does with its text (docs/apps/studio/assistant.md,
+/// "The command pane"): run its first row, or send the text to the
+/// assistant.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Route {
     /// `entries[i]`, as Enter on it runs it.
     Run(usize),
-    /// The agent's: the Chat's session.
+    /// The assistant's.
     Ask,
 }
 
@@ -224,7 +225,7 @@ pub(crate) fn names(row: &Value, text: &str) -> bool {
 impl Api {
     /// `shell.command {text}`: the command pane's Enter on `text`
     /// ([`route`]): a row that names it runs (`command.run`), anything
-    /// else goes to the agent (`App::send_to_agent`).
+    /// else goes to the assistant (`App::ask_assistant`).
     pub(super) fn shell_command(&mut self, app: &mut App, p: &P) -> Reply {
         let text = p.str("text")?.trim().to_owned();
         if text.is_empty() {
@@ -238,18 +239,18 @@ impl Api {
             let result = self.call(app, m::COMMAND_RUN, json!({"id": row["id"], "query": text}))?;
             return Ok(json!({"ran": row["id"], "label": row["label"], "kind": row["kind"], "result": result["result"]}));
         }
-        if app.chat_link == crate::app::chat_session::ChatLink::NeedsYou {
-            let mut e = err(code::REFUSED, "The agent waits on a question or an approval: answer it in Rush view first");
+        let shown = app.assistant.shown.clone();
+        if shown.as_deref().and_then(|id| app.assistant.talk(id)).is_some_and(|t| !t.asks.is_empty()) {
+            let mut e = err(code::REFUSED, "The assistant waits on a question of its own: answer it in its panel first");
             e.data = Some(json!({"why": "needs_you"}));
             return Err(e);
         }
-        let (session, new) = app.send_to_agent(&text);
+        let id = app.ask_assistant(text).map_err(|why| err(code::REFUSED, why))?;
         Ok(json!({"sent": {
-            "session": session,
-            "short": crate::app::chat_session::short_id(&session),
-            "new": new,
-            "queued": app.chat_queued(),
-            "panel": "agent",
+            "conversation": id,
+            "new": shown.as_ref() != Some(&id),
+            "queued": app.assistant.talk(&id).map_or(0, |t| t.queue.len()),
+            "panel": "assistant",
         }}))
     }
 }

@@ -78,7 +78,7 @@ fn ring_params(width: u32) -> OpenParams {
     OpenParams {
         width: Some(width),
         fps: Some(60),
-        transport: None,
+        ..Default::default()
     }
 }
 
@@ -234,6 +234,7 @@ fn the_streams_frames_decode() {
         width: Some(160),
         fps: Some(15),
         transport: Some(Transport::Stream),
+        asked: None,
     };
     let opened = p.open_stream(1, &params, tx).unwrap();
     assert_eq!(
@@ -278,6 +279,86 @@ fn the_streams_frames_decode() {
     drop(frames);
     assert_eq!(p.pump(t0 + step * 20), Pump::Published(1));
     assert_eq!(p.count(), 0);
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
+fn a_stream_that_is_asked_sends_one_frame_for_each_ask() {
+    let (p, dir) = pictures("asked", (320, 200), by_seq);
+    let (tx, frames) = Frames::channel(STREAM_QUEUE);
+    let params = OpenParams {
+        transport: Some(Transport::Stream),
+        asked: Some(true),
+        ..Default::default()
+    };
+    let opened = p.open_stream(7, &params, tx).unwrap();
+    p.start(opened.id);
+    let t0 = Instant::now();
+    let step = Duration::from_millis(67);
+    let read = |n| {
+        let bytes = frames.next_bytes(Duration::from_millis(10));
+        let frame = bytes.map(|b| read_stream_frame(&mut b.as_slice()).unwrap().event.frame);
+        assert_eq!(frame, n);
+    };
+    assert!(matches!(p.pump(t0), Pump::Wait(_)), "nobody asked");
+    assert_eq!(p.readbacks(), 0);
+    p.asks(3);
+    assert!(matches!(p.pump(t0), Pump::Wait(_)), "another connection's");
+    p.asks(7);
+    p.asks(7);
+    assert_eq!(p.pump(t0), Pump::Published(1));
+    read(Some(1));
+    assert!(matches!(p.pump(t0 + step * 5), Pump::Wait(_)), "two asks before it are one");
+    read(None);
+    // No faster than its rate, however soon it is asked.
+    p.asks(7);
+    assert_eq!(p.pump(t0 + step * 5), Pump::Published(1));
+    p.asks(7);
+    assert!(matches!(p.pump(t0 + step * 5), Pump::Wait(_)));
+    assert_eq!(p.pump(t0 + step * 6), Pump::Published(1));
+    read(Some(2));
+    read(Some(3));
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+/// A game that stands still: one frame, and what it was asked for.
+struct Stands(Mutex<Vec<u32>>);
+
+impl FrameFeed for Stands {
+    fn ready(&self) -> Result<(), String> {
+        Ok(())
+    }
+    fn grab(&self, after: Option<u64>) -> Result<Option<Grabbed>, String> {
+        self.grab_for(after, u32::MAX)
+    }
+    fn grab_for(&self, after: Option<u64>, width: u32) -> Result<Option<Grabbed>, String> {
+        self.0.lock().unwrap().push(width);
+        Ok((after != Some(9)).then(|| Grabbed {
+            seq: 9,
+            size: (64, 32),
+            rgba: vec![7; 64 * 32 * 4],
+            camera: None,
+            read_us: [0; 3],
+        }))
+    }
+}
+
+#[test]
+fn whoever_comes_to_a_still_game_sees_it_and_the_source_hears_how_wide() {
+    let (feed, dir) = (Arc::new(Stands(Mutex::default())), scratch("stands"));
+    let p = Arc::new(Pictures::new(feed.clone(), dir.clone(), false));
+    let first = p.open_ring(1, &ring_params(32), None).unwrap();
+    p.start(first.id);
+    let t0 = Instant::now();
+    assert_eq!(p.pump(t0), Pump::Published(1));
+    assert_eq!(p.pump(t0 + Duration::from_millis(20)), Pump::NoFrame);
+    let second = p.open_ring(2, &ring_params(48), None).unwrap();
+    p.start(second.id);
+    assert!(matches!(p.pump(Instant::now() + Duration::from_millis(40)), Pump::Published(_)));
+    let ring = Ring::open(second.path.as_ref().unwrap()).unwrap();
+    assert_eq!(ring.read_newest(&mut Vec::new()).unwrap().width, 48);
+    assert_eq!(*feed.0.lock().unwrap(), [32, 32, 48]);
+    drop(p);
     let _ = std::fs::remove_dir_all(dir);
 }
 

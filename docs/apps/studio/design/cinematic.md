@@ -31,6 +31,24 @@ What a row, a bar or a key is of shows in **Properties** at the right.
 | Black bars | As the game draws them, at the picture's size |
 | A shot's picture in the right pane | 84 high |
 
+## Script drafts
+
+**Animate > Cinematics > Cinematic drafts** opens the most recent script
+draft. **Add > A script draft** starts one. The **Script drafts** tree lists
+the saved scripts and the open one's cues. Each cue has its time, with
+`+` for a lower bound after a wait that depends on play. Its tooltip
+shows the script call.
+
+The **Script draft** inspector holds the title, picked cue, script and
+destination level. Title and script changes go straight to the draft's
+file. **Update cue** writes the picked call, **Put back** leaves the
+script as it is. Picking another cue, switching drafts and compiling
+write the cue first. **Compile into level** checks the script with the
+pending cue included. The level gets one undoable change.
+
+Code lives in `crates/apps/studio/src/ui/cinematic_drafts.rs` and
+`crates/apps/studio/src/app/cinematic_drafts.rs`.
+
 ## Seeing it
 
 | **See** | Shows |
@@ -112,6 +130,11 @@ The timeline's keys, and:
 
 They work with the picture, the timeline or either pane in hand
 (`app::shortcuts`, "Cinematic").
+
+F2 renames an editable cinematic, actor, clip or moment in the tree. On the
+timeline, F2 opens the picked clip or track name in Properties. Return keeps
+the draft and Escape restores the saved name. A refused name stays beside
+its reason (`ui::kit::rename`).
 
 ## In the browser
 

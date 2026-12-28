@@ -394,14 +394,17 @@ impl Play {
         if self.own_game() && self.sandbox_preview {
             return Some("The sandbox build uses a different tag index. Choose Map native in Setup to send live edits.".into());
         }
+        if self.own_game() && self.original.is_some() {
+            return Some("The game plays the file for the original Xbox. Play makes it again with your changes.".into());
+        }
         if self.own_game() && self.package_preview.is_some() {
-            return Some("previewing the built package. Start the open scenario to send live edits.".into());
+            return Some("previewing the built package. Start the open level to send live edits.".into());
         }
         if let Err(why) = self.require_method(hot::EDIT_MAP) {
             return Some(why);
         }
         let Some(open) = app.loaded_map() else {
-            return Some("no scenario is open".into());
+            return Some("no level is open".into());
         };
         match self.map_match(app) {
             MapMatch::Different => return Some(format!("the game runs {}, the editor has {open}", self.map().unwrap_or("?"))),
@@ -988,6 +991,22 @@ impl Play {
         })
     }
 
+    /// The drawer follows the same host and session rules as Apply.
+    pub(super) fn play_copy_refusal(&self, app: &App) -> Option<String> {
+        if let Some(why) = self.map_refusal(app).or_else(|| self.session_refusal(app)) {
+            return Some(why);
+        }
+        if self.edits.sent.is_some() || self.edits.raw.busy() || self.edits.collision.busy() {
+            return Some("Wait for the game to finish applying edits".into());
+        }
+        match playtest::Reload::route(self.has_method(agent_proto::sim::method::MAP_RELOAD), self.own_game()) {
+            playtest::Reload::Manual => Some("Save and load this level in the game".into()),
+            playtest::Reload::Method if self.edits.epoch.is_none() => Some("Wait for the game to identify the loaded level".into()),
+            playtest::Reload::Method if self.paused => self.controls().resume.map(str::to_owned),
+            _ => None,
+        }
+    }
+
     pub fn apply_edits(&mut self, app: &mut App, action: Apply) -> Result<(), String> {
         if let Apply::Confirm(scope) = action {
             if self.peer_confirmation() != Some(scope) {
@@ -1233,7 +1252,7 @@ impl Play {
         let id = NEXT_COPY.fetch_add(1, Ordering::Relaxed);
         let dir = launch::scratch().join(format!("reload-{id}"));
         self.packed.next = None;
-        let level = app.loaded_map().ok_or("open a scenario first")?.to_owned();
+        let level = app.loaded_map().ok_or("open a level first")?.to_owned();
         let file = match self.take_built_file(app, &level, &dir)? {
             Some(file) => file,
             None => {
@@ -1254,13 +1273,14 @@ impl Play {
         let saved = scenario_edit::MapSource::file(file.clone())
             .open()
             .map_err(|e| e.to_string())?;
+        app.light_play_copy(&app.data_root(), &file);
         self.objects.cancel_unsent();
         // The reload's load is not shown: the World keeps Studio's frame
         // until the reloaded level is up and, when Studio places the view,
         // the editor camera is back in it (`world_cut`).
         self.world_cut.reload(self.places_view(app));
         self.reload_why = Some((reload_what(&app.pairing.pending), Instant::now()));
-        let scenario = app.session.scenario().ok_or("open a scenario first")?;
+        let scenario = app.session.scenario().ok_or("open a level first")?;
         self.reload_copy = Some(ReloadCopy {
             id,
             world: app.session.world_rev(),

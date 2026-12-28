@@ -220,7 +220,7 @@ fn check_rows(out: &mut Vec<Finding>, s: &ScreenSpec, view: &View, rows: &[RowSp
             .description
             .as_deref()
             .is_some_and(|d| !d.trim().is_empty());
-        if per_row_help && !has_help && !row_help {
+        if per_row_help && !has_help && !row_help && !row.heading {
             missing(
                 out,
                 format!("{prefix}.description"),

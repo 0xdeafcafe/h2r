@@ -4,15 +4,18 @@
 //! fills in as each map is read. A pick shows the character's map in the
 //! Tags tool read only ([`App::browse_tags`]), never as the editor's level,
 //! and puts the character on the page.
+#[cfg(feature = "native")]
+mod every_map;
+#[cfg(not(feature = "native"))]
+#[path = "browser/pose_catalog.rs"]
+mod open_map;
+
+#[cfg(feature = "native")]
 use std::path::PathBuf;
-use std::sync::mpsc::{self, Receiver, TryRecvError};
+#[cfg(feature = "native")]
+use std::sync::mpsc::Receiver;
 
-use map::{Map, TagId};
-
-use super::App;
-use super::anim::AnimError;
-use super::pose::{Character, CharacterRow, characters_in, grouped};
-use super::side_reads::Then;
+use super::pose::{CharacterRow, grouped};
 
 /// One map's characters, or why its tags did not read.
 #[derive(Clone, Debug, PartialEq)]
@@ -25,18 +28,30 @@ pub struct MapCharacters {
 #[derive(Default)]
 pub struct Catalog {
     /// The source it reads.
+    #[cfg(feature = "native")]
     source: Option<PathBuf>,
+    /// The map a page has them of: its name, which level it is and how many
+    /// tags it has.
+    #[cfg(not(feature = "native"))]
+    of: Option<(String, u64, usize)>,
     /// How many maps the source has.
     pub total: usize,
     /// The maps read so far, in the source's order.
     pub maps: Vec<MapCharacters>,
+    #[cfg(feature = "native")]
     rx: Option<Receiver<MapCharacters>>,
 }
 
 impl Catalog {
     /// Whether maps are still being read.
+    #[cfg(feature = "native")]
     pub fn reading(&self) -> bool {
         self.rx.is_some()
+    }
+
+    #[cfg(not(feature = "native"))]
+    pub fn reading(&self) -> bool {
+        false
     }
 }
 
@@ -67,94 +82,12 @@ pub fn by_map<'a>(maps: &'a [MapCharacters], query: &str, first: Option<&str>) -
     out
 }
 
-impl App {
-    /// The catalogue of every map's characters: started on the first ask
-    /// for the open source (again when the source changes), and taken in
-    /// as the worker reads each map.
-    pub fn pose_catalog(&mut self) -> &Catalog {
-        let source = self.source().map(|s| s.path().to_path_buf());
-        let cat = &mut self.pose.catalog;
-        if cat.source != source {
-            *cat = Catalog { source: source.clone(), ..Catalog::default() };
-            if let Some(src) = self.source() {
-                let names = src.map_names();
-                let homes: Vec<(String, Result<(PathBuf, Option<(u64, u64)>), String>)> = names
-                    .iter()
-                    .map(|n| (n.clone(), src.location(n).map_err(|e| format!("{e:#}"))))
-                    .collect();
-                let (tx, rx) = mpsc::channel();
-                let spawned = std::thread::Builder::new().name("studio-pose-catalog".into()).spawn(move || {
-                    for (map, home) in homes {
-                        let rows = home.and_then(|(path, region)| read_map(&path, region));
-                        if tx.send(MapCharacters { map, rows }).is_err() {
-                            return;
-                        }
-                    }
-                });
-                let cat = &mut self.pose.catalog;
-                cat.total = names.len();
-                if spawned.is_ok() {
-                    cat.rx = Some(rx);
-                }
-            }
-        }
-        let cat = &mut self.pose.catalog;
-        if let Some(rx) = &cat.rx {
-            loop {
-                match rx.try_recv() {
-                    Ok(m) => cat.maps.push(m),
-                    Err(TryRecvError::Empty) => break,
-                    Err(TryRecvError::Disconnected) => {
-                        cat.rx = None;
-                        break;
-                    }
-                }
-            }
-        }
-        &self.pose.catalog
-    }
-
-    /// Put a picked character on the page ([`Self::pose_pick`]), once its
-    /// map's tags are read. The head and the Character card name it, so
-    /// the stat line keeps only a failure.
-    pub(crate) fn pose_show(&mut self, map: &str, object: TagId) {
-        let shown = self.shown_map_name().is_some_and(|n| n.eq_ignore_ascii_case(map));
-        if !shown && self.browse_waits(map, Some(Then::Pose { map: map.to_owned(), object })) {
-            return;
-        }
-        self.pose.said = self.pose_pick(map, object).err().map(|e| Err(e.to_string()));
-    }
-
-    /// Put character `object` of map `map` on the page: the map is shown
-    /// in the Tags tool read only first when it is not the one shown (the
-    /// level open stays the level), then [`App::pose_open`].
-    pub fn pose_pick(&mut self, map: &str, object: TagId) -> Result<&Character, AnimError> {
-        let shown = |app: &App| app.shown_map_name().is_some_and(|n| n.eq_ignore_ascii_case(map));
-        if !shown(self) {
-            self.inline(|app| app.browse_tags(Some(map)));
-            if !shown(self) {
-                return Err(AnimError::Refused(format!("{map} did not open in the Tags tool")));
-            }
-        }
-        self.pose_open(object)
-    }
-}
-
-/// The characters of the map at `path` (`region` of it on a disc).
-fn read_map(path: &std::path::Path, region: Option<(u64, u64)>) -> Result<Vec<CharacterRow>, String> {
-    let file = std::fs::File::open(path).map_err(|e| format!("{}: {e}", path.display()))?;
-    let reader = std::io::BufReader::new(file);
-    let mut map = match region {
-        Some((base, len)) => Map::from_region(reader, base, len),
-        None => Map::from_reader(reader),
-    }
-    .map_err(|e| e.to_string())?;
-    characters_in(&mut map)
-}
-
-#[cfg(test)]
+#[cfg(all(test, feature = "native"))]
 mod tests {
+    use map::TagId;
+
     use super::*;
+    use crate::app::App;
 
     fn row(object: u32, name: &str, group: &str) -> CharacterRow {
         CharacterRow { object: TagId(object), name: name.into(), group: group.into(), graph: TagId(1) }
@@ -196,7 +129,7 @@ mod tests {
         std::fs::write(dir.join("stickman.map"), crate::api::anim::tests::anim_map(true)).unwrap();
         let mut app = App::new();
         app.set_data_root(dir.join("data"));
-        app.tags = super::super::tag_doc::TagDoc::new(super::super::tag_tests::registry());
+        app.tags = crate::app::tag_doc::TagDoc::new(crate::app::tag_tests::registry());
         app.source = Some(editor_core::MapSource::open(&dir).unwrap());
         assert!(!app.session.is_open(), "no map is open");
         let until = Instant::now() + Duration::from_secs(20);

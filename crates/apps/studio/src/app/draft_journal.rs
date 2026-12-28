@@ -11,12 +11,13 @@
 //! Strings first: they are the drafts that live only in the app. Other
 //! editors keep their own files or ask at exit.
 
+use std::io;
 use std::path::{Path, PathBuf};
 
 use serde_json::{Value, json};
 
 use super::App;
-use super::string_drafts::{DraftKey, StringDrafts};
+use super::string_drafts::{DraftKey, KeptDrafts, StringDrafts};
 
 /// The journal a window run writes, under `<data>/studio/`.
 pub const JOURNAL: &str = "drafts.json";
@@ -32,6 +33,29 @@ pub struct Recovered {
     pub at: u64,
     /// The set-aside journal it is in.
     pub file: PathBuf,
+}
+
+#[derive(Default)]
+pub(super) enum Previous {
+    #[default]
+    Absent,
+    Empty,
+    Held(PathBuf),
+    Unreadable,
+}
+
+impl Previous {
+    fn matches(&self, drafts: &KeptDrafts) -> Option<bool> {
+        match self {
+            Self::Absent => None,
+            Self::Empty => Some(drafts.entries().next().is_none()),
+            Self::Held(path) => Some(read_rows(path).is_ok_and(|rows| {
+                rows.iter().all(Option::is_some)
+                    && drafts.entries().eq(rows.iter().flatten().map(|(key, text, at)| (key, text.as_str(), *at)))
+            })),
+            Self::Unreadable => Some(false),
+        }
+    }
 }
 
 /// The journal's JSON: every draft with its key and when it changed.
@@ -61,19 +85,20 @@ pub fn write(path: &Path, drafts: &StringDrafts) -> std::io::Result<()> {
 
 /// The drafts a journal holds; none when it does not read.
 pub fn read(path: &Path) -> Vec<(DraftKey, String, u64)> {
-    let Some(v) = std::fs::read(path).ok().and_then(|b| serde_json::from_slice::<Value>(&b).ok()) else {
-        return Vec::new();
-    };
-    v["strings"]
-        .as_array()
-        .into_iter()
-        .flatten()
-        .filter_map(|s| {
-            let field = |k: &str| s[k].as_str().map(str::to_owned);
-            let key = DraftKey { map: field("map")?, language: field("language")?, id: field("id")?, package: field("package")? };
-            Some((key, field("text")?, s["at"].as_u64().unwrap_or_default()))
-        })
-        .collect()
+    read_rows(path).unwrap_or_default().into_iter().flatten().collect()
+}
+
+type Row = (DraftKey, String, u64);
+
+fn read_rows(path: &Path) -> io::Result<Vec<Option<Row>>> {
+    let bytes = std::fs::read(path)?;
+    let journal: Value = serde_json::from_slice(&bytes).map_err(|why| io::Error::new(io::ErrorKind::InvalidData, why))?;
+    let rows = journal["strings"].as_array().ok_or_else(|| io::Error::new(io::ErrorKind::InvalidData, "the strings list is missing"))?;
+    Ok(rows.iter().map(|row| {
+        let field = |key: &str| row[key].as_str().map(str::to_owned);
+        let key = DraftKey { map: field("map")?, language: field("language")?, id: field("id")?, package: field("package")? };
+        Some((key, field("text")?, row["at"].as_u64().unwrap_or_default()))
+    }).collect())
 }
 
 /// Set the journal in `studio` aside: one with drafts moves to
@@ -83,12 +108,13 @@ pub fn set_aside(studio: &Path) -> std::io::Result<Option<PathBuf>> {
     if !journal.is_file() {
         return Ok(None);
     }
-    let held = read(&journal);
+    let held = read_rows(&journal)?;
     if held.is_empty() {
         std::fs::remove_file(&journal)?;
         return Ok(None);
     }
-    let newest = held.iter().map(|(_, _, at)| *at).max().unwrap_or_default();
+    let newest = held.iter().flatten().map(|(_, _, at)| *at).max()
+        .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidData, "the journal has no readable drafts"))?;
     let dir = studio.join(RECOVERED);
     std::fs::create_dir_all(&dir)?;
     let mut to = dir.join(format!("drafts-{newest}.json"));
@@ -137,11 +163,54 @@ impl App {
     /// now on.
     pub fn start_draft_journal(&mut self) {
         let studio = self.data_root().join("studio");
-        if let Err(why) = set_aside(&studio) {
-            self.error(format!("Unsaved text from the last run was not set aside: {why}"));
-        }
+        let journal = studio.join(JOURNAL);
+        let present = journal.is_file();
+        self.string_drafts.previous_journal = match set_aside(&studio) {
+            Ok(Some(path)) => Previous::Held(path),
+            Ok(None) if present => Previous::Empty,
+            Ok(None) => Previous::Absent,
+            Err(why) => {
+                self.error(format!("Unsaved text from the last run was not set aside: {why}"));
+                Previous::Unreadable
+            }
+        };
         self.string_drafts.recovered = list(&studio);
-        self.string_drafts.journal = Some(studio.join(JOURNAL));
+        self.string_drafts.journal = Some(journal);
+    }
+
+    /// Only a window with a durable checkpoint writer carries Strings
+    /// through a restart without asking for a save.
+    pub fn enable_restart_drafts(&mut self) {
+        self.string_drafts.carry_on_restart = true;
+    }
+
+    pub fn restart_string_drafts(&self) -> Option<Value> {
+        self.string_drafts.restart_record()
+    }
+
+    /// Bring back exact drafts and their undo history. After a crash the
+    /// immediate text journal can be newer than the workspace checkpoint.
+    /// When it differs, Home offers that journal's text for recovery.
+    pub fn restore_restart_string_drafts(&mut self, data: &Value, interrupted: bool) -> Result<usize, String> {
+        let kept = KeptDrafts::read(data)?;
+        let same_journal = self.string_drafts.previous_journal.matches(&kept);
+        if interrupted && same_journal == Some(false) {
+            return Err("Strings changed since the checkpoint. Recover unsaved text from Home if any drafts remain.".into());
+        }
+        let count = kept.install(&mut self.string_drafts)?;
+        if let Some(path) = &self.string_drafts.journal {
+            if let Err(why) = write(path, &self.string_drafts) {
+                self.error(format!("Restored Strings drafts could not be journaled: {why}"));
+            } else if same_journal == Some(true)
+                && let Previous::Held(path) = std::mem::take(&mut self.string_drafts.previous_journal)
+            {
+                match std::fs::remove_file(&path) {
+                    Ok(()) => self.string_drafts.recovered.retain(|entry| entry.file != path),
+                    Err(why) => self.error(format!("The restored Strings journal could not be cleared: {why}")),
+                }
+            }
+        }
+        Ok(count)
     }
 
     /// Put recovered draft `i` back among the drafts (keeping when it
@@ -179,6 +248,54 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         dir
+    }
+
+    #[test]
+    fn a_checkpointed_restart_restores_drafts_once_and_quit_still_asks() {
+        let data = tempfile::tempdir().unwrap();
+        let mut app = App::new();
+        let title = key("lockout", "0x08000001");
+        app.set_data_root(data.path().into());
+        app.start_draft_journal();
+        app.enable_restart_drafts();
+        app.string_drafts.set(title.clone(), "Draft".into());
+        app.dispatch(super::super::Action::RestartStudio);
+        assert!(app.should_quit() && app.pending().is_none());
+        let record = app.restart_string_drafts().unwrap();
+
+        let mut next = App::new();
+        next.set_data_root(data.path().into());
+        next.start_draft_journal();
+        assert_eq!(next.restore_restart_string_drafts(&record, false), Ok(1));
+        assert_eq!(next.string_drafts.get(&title), Some("Draft"));
+        assert!(next.string_drafts.recovered.is_empty());
+        assert_eq!(read(&data.path().join("studio").join(JOURNAL)).len(), 1);
+        next.enable_restart_drafts();
+        next.dispatch(super::super::Action::Quit);
+        assert!(!next.should_quit() && next.pending().is_some());
+        next.resolve(super::super::Answer::Discard);
+        assert!(next.should_quit() && next.string_drafts.is_empty());
+    }
+
+    #[test]
+    fn a_crash_checkpoint_defers_to_the_newer_text_journal() {
+        let data = tempfile::tempdir().unwrap();
+        let mut app = App::new();
+        let title = key("lockout", "0x08000001");
+        app.set_data_root(data.path().into());
+        app.start_draft_journal();
+        app.string_drafts.set(title.clone(), "Earlier".into());
+        let record = app.restart_string_drafts().unwrap();
+        app.string_drafts.set(title.clone(), "Latest".into());
+        drop(app);
+
+        let mut next = App::new();
+        next.set_data_root(data.path().into());
+        next.start_draft_journal();
+        assert!(next.restore_restart_string_drafts(&record, true).is_err());
+        assert_eq!(next.string_drafts.get(&title), None);
+        next.settle_all_recovered(true).unwrap();
+        assert_eq!(next.string_drafts.get(&title), Some("Latest"));
     }
 
     #[test]

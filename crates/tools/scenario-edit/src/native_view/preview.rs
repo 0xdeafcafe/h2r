@@ -87,6 +87,36 @@ impl Piece {
         self.model.model.bounds.map(|b| (b.min, b.max))
     }
 
+    /// Its points that stand out furthest at rest ([`reach`]).
+    pub fn reach(&self) -> Vec<[f32; 3]> {
+        reach(self.model.model.vertices.iter().map(|v| v.position))
+    }
+
+    /// Colour value of the original base maps, weighted by the world-space
+    /// area of their opaque triangles at rest. The quick preview's texture
+    /// lift and the camera play no part in this measurement.
+    pub fn base_value(&self) -> Option<f32> {
+        let native = &self.model;
+        let model = &native.model;
+        let (mut value, mut area) = (0.0, 0.0);
+        for draw in &model.draws {
+            let Some(&read) = native.base_value.get(&draw.material) else { continue };
+            let first = draw.first_index as usize;
+            let Some(indices) = model.indices.get(first..first + draw.index_count as usize) else { continue };
+            for triangle in indices.as_chunks::<3>().0 {
+                let [Some(a), Some(b), Some(c)] = triangle.map(|index| model.vertices.get(index as usize)) else { continue };
+                use crate::geometry::{cross, dot, sub};
+                let normal = cross(sub(b.position, a.position), sub(c.position, a.position));
+                let twice_area = dot(normal, normal).sqrt();
+                if twice_area.is_finite() {
+                    area += twice_area;
+                    value += twice_area * read;
+                }
+            }
+        }
+        (area > 0.0).then(|| value / area)
+    }
+
     pub fn triangles(&self) -> usize {
         self.model.model.indices.len() / 3
     }
@@ -380,7 +410,7 @@ fn edited_section(original: &Section, edit: &SectionEdit) -> Result<Section, Str
 pub struct Pickable {
     pub mode: TagId,
     geo: RenderModelGeometry,
-    decoded: HashMap<u16, Option<Image>>,
+    decoded: HashMap<u16, Option<(Image, f32)>>,
     /// The sections drawn in place of the map's ([`Self::set_edits`]).
     edited: Vec<(usize, Section)>,
 }
@@ -514,6 +544,19 @@ pub fn picked_model(
         geo.regions[i].permutations[k].lod_sections = lods;
     }
     built
+}
+
+/// Base texels are encoded for display. Give saturated colours some credit
+/// for their strongest channel. An opaque shader can use alpha for gloss.
+fn base_value(image: &Image) -> f32 {
+    let count = (image.rgba.len() / 4).max(1);
+    let stride = (count / 2048).max(1);
+    let (sum, samples) = image.rgba.as_chunks::<4>().0.iter().step_by(stride).fold((0.0, 0), |(sum, n), &[r, g, b, _]| {
+        let peak = f32::from(r.max(g).max(b));
+        let luma = 0.2126 * f32::from(r) + 0.7152 * f32::from(g) + 0.0722 * f32::from(b);
+        (sum + (0.55 * peak + 0.45 * luma) / 255.0, n + 1)
+    });
+    sum / samples.max(1) as f32
 }
 
 /// The least mean brightness (0..1) a preview's base map is lifted to. The
@@ -807,7 +850,7 @@ fn finish_cached<R: Read + Seek>(
     mode: TagId,
     mut model: Model,
     geo: &RenderModelGeometry,
-    decoded: &mut HashMap<u16, Option<Image>>,
+    decoded: &mut HashMap<u16, Option<(Image, f32)>>,
 ) -> Result<Piece, String> {
     if model.draws.is_empty() && model.transparents.is_empty() {
         return Err(NOTHING_TO_DRAW.into());
@@ -838,6 +881,7 @@ fn finish_cached<R: Read + Seek>(
         model.draws = std::mem::take(&mut model.transparents);
     }
     let mut base = HashMap::new();
+    let mut values = HashMap::new();
     let mut untextured = Vec::new();
     for m in model.materials() {
         let picture = match decoded.get(&m) {
@@ -851,15 +895,24 @@ fn finish_cached<R: Read + Seek>(
                     })?;
                     load::decode_image(map, files, surface.0, surface.1)
                 });
-                let picture = picture.map(lift_dark);
+                let picture = picture.map(|image| {
+                    let value = base_value(&image);
+                    (lift_dark(image), value)
+                });
                 decoded.insert(m, picture.clone());
                 picture
             }
         };
-        let image = picture.unwrap_or_else(|| {
-            untextured.push(m);
-            Image::solid(UNTEXTURED)
-        });
+        let image = match picture {
+            Some((image, value)) => {
+                values.insert(m, value);
+                image
+            }
+            None => {
+                untextured.push(m);
+                Image::solid(UNTEXTURED)
+            }
+        };
         base.insert(m, image);
     }
     Ok(Piece {
@@ -867,6 +920,7 @@ fn finish_cached<R: Read + Seek>(
             object: key,
             model,
             base,
+            base_value: values,
         },
         mode,
         untextured,
@@ -1108,6 +1162,79 @@ pub fn framing_fill(bounds: ([f32; 3], [f32; 3]), yaw: f32, pitch: f32, size: [u
     camera
 }
 
+/// Which ways [`reach`] looks for the points of a model that stand out.
+const WAYS: usize = 128;
+
+/// The points of a model that stand out furthest, each way: enough to know
+/// how much of a picture it takes from anywhere, without all its points.
+pub fn reach(points: impl IntoIterator<Item = [f32; 3]>) -> Vec<[f32; 3]> {
+    // Ways spread evenly over a ball, a turn of the golden angle apart.
+    let golden = std::f32::consts::PI * (3.0 - 5f32.sqrt());
+    let ways: Vec<[f32; 3]> = (0..WAYS)
+        .map(|n| {
+            let z = 1.0 - (2 * n + 1) as f32 / WAYS as f32;
+            let (sin, cos) = (golden * n as f32).sin_cos();
+            let round = (1.0 - z * z).sqrt();
+            [round * cos, round * sin, z]
+        })
+        .collect();
+    let mut furthest = vec![(f32::MIN, [0.0; 3]); WAYS];
+    for p in points {
+        if !p.iter().all(|v| v.is_finite()) {
+            continue;
+        }
+        for (way, best) in ways.iter().zip(&mut furthest) {
+            let far = way[0] * p[0] + way[1] * p[1] + way[2] * p[2];
+            if far > best.0 {
+                *best = (far, p);
+            }
+        }
+    }
+    let mut out: Vec<[f32; 3]> = furthest.into_iter().filter(|(far, _)| *far > f32::MIN).map(|(_, p)| p).collect();
+    out.sort_by(|a, b| a.iter().zip(b).map(|(a, b)| a.total_cmp(b)).find(|o| o.is_ne()).unwrap_or(std::cmp::Ordering::Equal));
+    out.dedup();
+    out
+}
+
+/// An orbit camera at `yaw` and `pitch` that puts what reaches to `points`
+/// in the middle of a picture of `size` and fills `fill` (0..1) of its
+/// width or its height, whichever is full first. [`framing_fill`] goes by
+/// the corners of a box, which a model seldom reaches.
+pub fn framing_reach(bounds: ([f32; 3], [f32; 3]), points: &[[f32; 3]], yaw: f32, pitch: f32, size: [u32; 2], fill: f32) -> Camera {
+    let mut camera = framing(bounds, yaw, pitch);
+    let aspect = size[0].max(1) as f32 / size[1].max(1) as f32;
+    let [_, right, up] = camera.basis();
+    for _ in 0..12 {
+        let mut lo = [f32::MAX; 2];
+        let mut hi = [f32::MIN; 2];
+        let mut behind = false;
+        for &p in points {
+            match camera.project(p, aspect) {
+                Some(uv) => {
+                    lo = [0, 1].map(|k| lo[k].min(uv[k]));
+                    hi = [0, 1].map(|k| hi[k].max(uv[k]));
+                }
+                None => behind = true,
+            }
+        }
+        if behind {
+            camera.distance *= 2.0;
+            continue;
+        }
+        let extent = (hi[0] - lo[0]).max(hi[1] - lo[1]);
+        if extent <= 1e-4 {
+            break;
+        }
+        // How much of the model's space the picture is high there.
+        let high = 2.0 * camera.distance * (camera.fov_y * 0.5).tan();
+        let across = ((lo[0] + hi[0]) * 0.5 - 0.5) * high * aspect;
+        let above = (0.5 - (lo[1] + hi[1]) * 0.5) * high;
+        camera.target = std::array::from_fn(|k| camera.target[k] + right[k] * across + up[k] * above);
+        camera.distance = (camera.distance * extent / fill).max(1e-3);
+    }
+    camera
+}
+
 /// The camera that shows the whole of `shape` (its box `bounds`) turned to
 /// `[yaw, pitch]` in a picture of `size`, filling `fill` of the nearer side.
 /// A ball is measured by its outline. Anything else is seen from as far as
@@ -1188,7 +1315,7 @@ pub fn render(
     let mut objects = NativeObjects::new(device, queue, &models);
     objects.gpu.debug_mode = Some(light_mode(lit));
     objects.place(&models, &markers, &[]);
-    draw(device, queue, objects, camera, size, background)
+    draw(device, queue, objects, camera, size, background).0
 }
 
 /// A posed model to draw: its piece, the node matrices in place of the
@@ -1212,6 +1339,19 @@ pub fn render_posed(
     background: [f64; 3],
     lit: bool,
 ) -> wgpu::Texture {
+    render_posed_targets(device, queue, posed, camera, size, background, lit).0
+}
+
+/// Colour and depth for callers that composite a stage behind the models.
+pub fn render_posed_targets(
+    device: &wgpu::Device,
+    queue: &wgpu::Queue,
+    posed: &[Posed<'_>],
+    camera: &Camera,
+    size: [u32; 2],
+    background: [f64; 3],
+    lit: bool,
+) -> (wgpu::Texture, wgpu::Texture) {
     let models = models_of(posed.iter().map(|p| p.piece));
     let mut objects = NativeObjects::new(device, queue, &models);
     objects.gpu.debug_mode = Some(light_mode(lit));
@@ -1242,7 +1382,7 @@ pub struct Portrait {
     objects: NativeObjects,
     actor: TagId,
     color: wgpu::Texture,
-    depth: wgpu::TextureView,
+    depth: wgpu::Texture,
 }
 
 impl Portrait {
@@ -1258,12 +1398,16 @@ impl Portrait {
             objects,
             actor: piece.model.object,
             color,
-            depth: depth.create_view(&Default::default()),
+            depth,
         }
     }
 
     pub fn texture(&self) -> &wgpu::Texture {
         &self.color
+    }
+
+    pub fn depth(&self) -> &wgpu::Texture {
+        &self.depth
     }
 
     /// Whether the next picture shows light: false is base colours alone.
@@ -1280,7 +1424,7 @@ impl Portrait {
         self.objects.place_posed([(&self.actor, nodes, sphere)]);
         self.objects.render(
             device, queue, &self.color.create_view(&Default::default()), crate::render::UI_FORMAT,
-            &self.depth, crate::render::DEPTH_FORMAT, [self.color.width(), self.color.height()],
+            &self.depth.create_view(&Default::default()), crate::render::DEPTH_FORMAT, [self.color.width(), self.color.height()],
             camera, Clear::all(background),
         );
     }
@@ -1411,7 +1555,7 @@ fn preview_targets(device: &wgpu::Device, size: [u32; 2]) -> (wgpu::Texture, wgp
         sample_count: 1,
         dimension: wgpu::TextureDimension::D2,
         format: depth_format,
-        usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
+        usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
         view_formats: &[],
     });
     (color, depth)
@@ -1425,7 +1569,7 @@ fn draw(
     camera: &Camera,
     size: [u32; 2],
     background: [f64; 3],
-) -> wgpu::Texture {
+) -> (wgpu::Texture, wgpu::Texture) {
     let (color, depth) = preview_targets(device, size);
     let extent = color.size();
     let color_format = crate::render::UI_FORMAT;
@@ -1443,7 +1587,7 @@ fn draw(
         camera,
         Clear::all(background),
     );
-    color
+    (color, depth)
 }
 
 /// How many pixels of `rgba` differ from `background` (8-bit sRGB): what
@@ -2116,7 +2260,7 @@ impl MaterialSurface {
             sample_count: 1,
             dimension: wgpu::TextureDimension::D2,
             format: depth_format,
-            usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
+            usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
             view_formats: &[],
         });
         Self {
@@ -2128,6 +2272,10 @@ impl MaterialSurface {
 
     pub fn color(&self) -> &wgpu::Texture {
         &self.color
+    }
+
+    pub fn depth(&self) -> &wgpu::Texture {
+        &self.depth
     }
 
     pub fn draw(
@@ -2382,6 +2530,36 @@ mod tests {
         let side = light.way([0.8, 0.0, 0.6]);
         assert!(side[2] > 0.6 && side[0] > 0.0, "{side:?} leans up to the brighter one");
         assert!((dot(side, side) - 1.0).abs() < 1e-5);
+    }
+
+    /// A long thing with a mast fills the picture it opens in, whichever
+    /// side is full first, and stands in the middle of it; its box alone
+    /// leaves it small and low.
+    #[test]
+    fn a_model_fills_its_picture_by_what_it_reaches() {
+        // A hull, and a thin mast over its back.
+        let mut points = Vec::new();
+        for n in 0..400 {
+            let (sin, cos) = (n as f32 * 0.7).sin_cos();
+            points.push([2.0 * cos, 0.8 * sin, 0.4 + 0.4 * (n as f32 * 1.3).sin()]);
+            points.push([-1.0, 0.0, 0.8 + n as f32 / 400.0]);
+        }
+        let bounds = ([-2.0, -0.8, 0.0], [2.0, 0.8, 1.8]);
+        let out = reach(points.iter().copied());
+        assert!(!out.is_empty() && out.len() <= WAYS);
+        for (yaw, size) in [(0.8, [900, 500]), (0.8, [160, 400]), (2.4, [300, 300])] {
+            let camera = framing_reach(bounds, &out, yaw, 0.35, size, 0.86);
+            let aspect = size[0] as f32 / size[1] as f32;
+            let uv: Vec<[f32; 2]> = points.iter().map(|&p| camera.project(p, aspect).unwrap()).collect();
+            let ends = [0, 1].map(|k| uv.iter().fold((1.0f32, 0.0f32), |(lo, hi), p| (lo.min(p[k]), hi.max(p[k]))));
+            let full = ends.map(|(lo, hi)| hi - lo);
+            assert!((full[0].max(full[1]) - 0.86).abs() < 0.03, "{yaw} {size:?}: {full:?}");
+            for (lo, hi) in ends {
+                assert!(((lo + hi) * 0.5 - 0.5).abs() < 0.02, "{yaw} {size:?} is off the middle: {lo} to {hi}");
+            }
+            assert!(camera.distance < framing_fill(bounds, yaw, 0.35, size, 0.86).distance);
+        }
+        assert!(reach([[f32::NAN, 0.0, 0.0]]).is_empty());
     }
 
     /// A ball fits in a narrow picture and in a wide one, and a long thing

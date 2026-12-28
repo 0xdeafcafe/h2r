@@ -1,14 +1,11 @@
 name: Windows toolchain
 description: >-
-  The Windows jobs' toolchain (windows.yml, xbox.yml): the Rust compiler
-  rust-toolchain.toml pins, the MSVC developer environment for x64, and
+  The Windows jobs' toolchain (windows.yml, xbox.yml): the
+  MSVC developer environment for x64, and
   LLVM 22 (clang, ld.lld, llvm-ar, llvm-nm, llvm-readobj) on PATH.
 runs:
   using: composite
   steps:
-    - name: Install Rust
-      shell: bash
-      run: scripts/ci/install-rust.sh --target x86_64-pc-windows-msvc
     - uses: ilammy/msvc-dev-cmd@0b201ec74fa43914dc39ae48a89fd1d8cb592756 # v1
       with:
         arch: x64

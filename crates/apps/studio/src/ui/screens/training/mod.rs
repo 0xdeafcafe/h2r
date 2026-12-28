@@ -30,30 +30,53 @@ use super::model::free;
 use crate::app::shell::{LinkPage, Page};
 use crate::app::training::{KEPT, State, Training as Kept, TrainingAction, View, act};
 use crate::app::{Action, App};
-use crate::ui::kit::button::Tool;
-use crate::ui::kit::field::{TextField, returned};
-use crate::ui::kit::form::Property;
+use crate::ui::kit::button::{Button, Tool};
+use crate::ui::kit::drag::{self, Carried, Cargo};
+use crate::ui::kit::touch::Touch;
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::menu::{self, MenuRow};
-use crate::ui::kit::tips::{Bound, Tip};
-use crate::ui::kit::tokens::{self as t, space};
-use crate::ui::kit::words::paragraph;
+use crate::ui::kit::tips::Bound;
+use crate::ui::kit::tokens::size;
 use crate::ui::kit::{bar, tabs};
 use crate::ui::shell::{Bars, Cell, Cx, Pane, Place, Screen, Status};
-use crate::ui::{controls, interact};
+use crate::ui::interact;
 
-const SAVE: &str = "Keep this clanker##training-save";
+const PLAYERS: &str = "training-players";
+
+fn drag_player(ui: &Ui, on: &Touch, id: &str, name: &str) {
+    drag::carry(ui, on, || Carried {
+        what: Cargo::Entry { of: PLAYERS.into(), key: id.into() },
+        name: name.into(),
+        icon: Icon::Bot,
+        picture: None,
+        count: 1,
+    });
+}
+
+fn drop_player(ui: &Ui) -> Option<String> {
+    let hit = drag::land(ui, ui.item_rect_min(), ui.item_rect_max(), |item| {
+        matches!(&item.what, Cargo::Entry { of, .. } if of == PLAYERS)
+            .then(|| Ok(format!("Choose {} for this side", item.name)))
+    })?;
+    match hit.what {
+        Cargo::Entry { key, .. } => Some(key),
+        _ => None,
+    }
+}
+
 const ROUNDS: &str = "##training-rounds";
 const SEATS: &str = "##training-seats";
 
 /// A key of the screen and what it does. Its tools name the same ones.
-const KEYS: [(Key, Does); 8] = [
+const KEYS: [(Key, Does); 10] = [
     (Key::P, Does::Go),
     (Key::X, Does::Stop),
     (Key::N, Does::New),
     (Key::W, Does::Watch),
     (Key::K, Does::Save),
     (Key::C, Does::Compare),
+    (Key::B, Does::Test),
+    (Key::Y, Does::Undo),
     (Key::G, Does::Seat),
     (Key::Escape, Does::Latest),
 ];
@@ -64,7 +87,7 @@ const SPOT_KEYS: [(Key, Does); 3] = [(Key::P, Does::Go), (Key::X, Does::Stop), (
 
 /// The views, in the order of [`View::ALL`].
 const VIEWS: [(&str, &str); 3] = [
-    ("Training", "A clanker learns, step by step"),
+    ("Training", "A bot learns, step by step"),
     ("Playtest", "The game's own bots play matches on the open level"),
     ("Superbounce", "Spartans try the level's superbounces one by one"),
 ];
@@ -79,6 +102,8 @@ enum Does {
     Watch,
     Save,
     Compare,
+    Test,
+    Undo,
     Seat,
     /// Look at the newest step again.
     Latest,
@@ -92,8 +117,8 @@ pub(in crate::ui) struct Training {
     values: values::Values,
     versus: versus::Pair,
     matches: matches::Matches,
-    /// The name being typed for the clanker of the step shown.
-    save: Option<String>,
+    /// Reveal Numbers once when a run gets its first result or a step is picked.
+    shown: Option<(String, Option<u32>)>,
     /// Open the list of seats when its tool is next drawn.
     seats: bool,
 }
@@ -115,7 +140,7 @@ fn next(app: &App) -> Next {
         return Next { icon: Icon::Pause, name: "Pause", does, action: TrainingAction::Pause, off: None };
     }
     if training.open.is_some() && !over {
-        let off = two_play(training).then(|| "Two clankers are playing each other: stop them first".to_owned());
+        let off = two_play(training).then(|| "Stop the test match first".to_owned());
         return Next { icon: Icon::Play, name: "Go on", does: "Plays on from where the run was left", action: TrainingAction::Resume, off };
     }
     Next { icon: Icon::Play, name: "Start", does: "Starts a run of what Setup asks for", action: TrainingAction::Start, off: app.training_off() }
@@ -245,14 +270,30 @@ impl Training {
                 }
             }
             Does::Save => {
-                let off = step_off(app);
-                if off.is_none() {
-                    self.save = app.training.open.as_ref().map(|o| o.run.name.chars().take(40).collect());
+                if let Some(step) = app.training.shown() {
+                    cx.actions.push(act(TrainingAction::Step(Some(step.n))));
+                    self.values.focus_name();
+                    cx.show_pane("values");
+                    None
+                } else {
+                    Some("Finish a step before keeping its bot".into())
                 }
-                off.map(str::to_owned)
             }
             Does::Compare => {
+                self.versus.sync(&app.training);
+                if let Some(step) = app.training.shown() {
+                    self.versus.choose_step(step.n);
+                }
                 cx.show_pane("compare");
+                None
+            }
+            Does::Test => {
+                cx.show_pane("compare");
+                self.versus.play(cx);
+                None
+            }
+            Does::Undo => {
+                cx.actions.push(act(TrainingAction::Undo));
                 None
             }
             Does::Seat => {
@@ -307,15 +348,22 @@ impl Training {
         bar::gap(ui);
         self.watch_tool(cx);
         bar::next(ui);
-        if Tool::new("training-save", Icon::Save, "Keep this clanker", "Saves the numbers of the step shown under a name").key(Bound::Own("K")).off(step_off(cx.app)).show(ui) {
+        if Tool::new("training-save", Icon::Save, "Keep this bot", "Name the bot after this step in Numbers").key(Bound::Own("K")).off(step_off(cx.app)).show(ui) {
             asked = Some(Does::Save);
         }
         bar::gap(ui);
-        if Tool::new("training-compare", Icon::Players, "Compare", "Plays two clankers against each other").key(Bound::Own("C")).show(ui) {
+        if Tool::new("training-compare", Icon::Players, "Test match", "Choose this step for a test match without starting it").key(Bound::Own("C")).show(ui) {
             asked = Some(Does::Compare);
         }
         bar::next(ui);
         self.seat_tool(cx);
+        bar::next(ui);
+        let undo = cx.app.training.undo_name();
+        if Tool::new("training-undo", Icon::Undo, "Undo", undo.unwrap_or("Undo a change to Setup or Keep"))
+            .key(Bound::Own("Y")).off(undo.is_none().then_some("Nothing to undo in Training")).show(ui)
+        {
+            asked = Some(Does::Undo);
+        }
         if let Some(does) = asked {
             self.run(cx, does);
         }
@@ -324,7 +372,9 @@ impl Training {
     fn watch_tool(&mut self, cx: &mut Cx<'_, '_>) {
         let ui = cx.ui;
         let off = step_off(cx.app);
-        if Tool::new("training-watch", Icon::Film, "Watch a round", "Shows a round of the step in the World").key(Bound::Own("W")).off(off).more().show(ui) {
+        let watch = Button::new("training-watch", "Watch a round…", "Choose a round from this step to watch in the World")
+            .icon(Icon::Film).key(Bound::Own("W")).off(off);
+        if bar::centred(ui, size::button(), || watch.show(ui)) {
             menu::open_below(ui, ROUNDS, false);
         }
         let Some(_list) = menu::popup(ui, ROUNDS) else { return };
@@ -341,8 +391,8 @@ impl Training {
     fn seat_tool(&mut self, cx: &mut Cx<'_, '_>) {
         let ui = cx.ui;
         let model = self.runs.picked(cx.app).map(|m| (m.id.clone(), m.name.clone()));
-        let off = model.is_none().then_some("Keep a clanker first");
-        let does = "Seats the clanker picked at the left in the game that is running";
+        let off = model.is_none().then_some("Keep a bot first");
+        let does = "Seats the selected bot in the running game";
         let pressed = Tool::new("training-seat", Icon::Bot, "Put in a game", does).key(Bound::Own("G")).off(off).more().show(ui);
         if pressed || (std::mem::take(&mut self.seats) && off.is_none()) {
             menu::open_below(ui, SEATS, false);
@@ -353,41 +403,9 @@ impl Training {
             seat_rows(ui, cx.app, &id, cx.actions);
         }
     }
-
-    fn save_dialog(&mut self, cx: &mut Cx<'_, '_>) {
-        let ui = cx.ui;
-        let Some(mut name) = self.save.take() else { return };
-        let (mut want, mut go) = (true, false);
-        controls::dialog(ui, SAVE, &mut want, [440.0, 170.0], [560.0, 280.0], || {
-            let w = ui.content_region_avail()[0];
-            paragraph(ui, "Its numbers are kept on this machine until you delete them. The run they came from is not.", t::LABEL, w);
-            ui.dummy([0.0, space::WORD]);
-            let tip = Tip::new("Name", "What it is called in the lists, and in a game");
-            if ui.is_window_appearing() {
-                ui.set_keyboard_focus_here();
-            }
-            let mut entered = false;
-            Property { id: "training-save-name", tip, ..Property::default() }.show(ui, |w, _| {
-                TextField::new("training-save-name-value", tip, "Rusty", w).show(ui, &mut name);
-                entered = returned(ui);
-            });
-            ui.dummy([0.0, space::WORD]);
-            let off = name.trim().is_empty().then_some("Give it a name first");
-            let foot = menu::dialog_foot_typed(ui, "training-save", "Keep", off, entered);
-            go = foot == Some(true);
-            foot.is_some()
-        });
-        if go {
-            cx.actions.push(act(TrainingAction::Save { step: cx.app.training.step, name }));
-            // The newest is the one just kept.
-            self.runs.pick(None);
-        } else if want {
-            self.save = Some(name);
-        }
-    }
 }
 
-const NO_ROUND: &str = "The step has no round to watch: a finished step keeps some";
+const NO_ROUND: &str = "No round was kept for this step";
 
 fn stop_off(app: &App) -> Option<&'static str> {
     let training = &app.training;
@@ -409,7 +427,7 @@ fn rounds(app: &App) -> Vec<(u32, String)> {
 fn round_words(app: &App, round: &str) -> (String, String) {
     let key = sim_bench::tune::pair_key(round);
     let map = app.training.open.as_ref().and_then(|o| o.run.setup.maps.iter().find(|m| key.contains(m.as_str())));
-    let map = map.map_or_else(|| round.to_owned(), |m| app.training_map_name(m));
+    let map = map.map_or_else(|| "Round".to_owned(), |m| app.training_map_name(m));
     let seed = key.rsplit("-s").next().unwrap_or_default();
     let side = if round.ends_with("-swapped") { ", from the other side" } else { "" };
     (map, format!("Seed {seed}{side}"))
@@ -428,9 +446,9 @@ impl Screen for Training {
         match app.training.view {
             View::Train => vec![
                 Pane::new("runs", "Runs", Icon::Graph, Place::Left),
-                Pane::new("setup", "Setup", Icon::Settings, Place::Right).size(340.0),
-                Pane::new("values", "Numbers", Icon::Curve, Place::Right).size(340.0),
-                Pane::new("compare", "Compare", Icon::Players, Place::Below).size(260.0),
+                Pane::new("values", "Numbers", Icon::Curve, Place::Right),
+                Pane::new("setup", "Setup", Icon::Settings, Place::Right),
+                Pane::new("compare", "Test match", Icon::Players, Place::Foot),
             ],
             View::Playtest => vec![Pane::new("matches", "Setup", Icon::Settings, Place::Right).size(340.0)],
             View::Superbounce => vec![
@@ -444,16 +462,13 @@ impl Screen for Training {
         match place {
             Place::Left => Some("runs"),
             Place::Right => Some("setup"),
-            Place::Below => Some("compare"),
-            Place::Foot => None,
+            Place::Foot => Some("compare"),
+            Place::Below => None,
         }
     }
 
     fn note(&self, app: &App, id: &str) -> Option<String> {
         match id {
-            "runs" => (!app.training.runs().is_empty()).then(|| app.training.runs().len().to_string()),
-            "setup" => (!app.training.form.problems().is_empty()).then(|| "not ready".to_owned()),
-            "values" => app.training.shown().map(|s| format!("step {}", s.n)),
             "compare" => two_play(&app.training).then(|| "playing".to_owned()),
             "spartans" => (!app.sim.spartans.is_empty()).then(|| app.sim.spartans.len().to_string()),
             _ => None,
@@ -466,7 +481,11 @@ impl Screen for Training {
         match id {
             "runs" => self.runs.draw(cx),
             "setup" => self.setup.draw(cx),
-            "values" => self.values.draw(cx),
+            "values" => {
+                if self.values.draw(cx) {
+                    self.runs.pick(None);
+                }
+            }
             "compare" => self.versus.draw(cx),
             "matches" => matches::setup(cx),
             "spots" => proving::setup(cx),
@@ -482,7 +501,7 @@ impl Screen for Training {
     fn tools(&mut self, cx: &mut Cx<'_, '_>) {
         let ui = cx.ui;
         let mut to = None;
-        bar::ends(ui, cx.room[0], tabs::switch_width(ui, &VIEWS), |end| match end {
+        bar::tools(ui, "training-more", cx.room[0], tabs::switch_width(ui, &VIEWS), |end, _| match end {
             bar::End::Left => match cx.app.training.view {
                 View::Train => self.verbs(cx),
                 View::Playtest => matches::tools(cx),
@@ -490,7 +509,6 @@ impl Screen for Training {
             },
             bar::End::Right => to = tabs::switch(ui, "training-view", &VIEWS, cx.app.training.view as usize),
         });
-        self.save_dialog(cx);
         if let Some(n) = to {
             cx.app.training.view = View::ALL[n];
         }
@@ -501,7 +519,28 @@ impl Screen for Training {
         cx.app.training.read();
         self.keys(cx);
         match cx.app.training.view {
-            View::Train => self.train.draw(cx),
+            View::Train => {
+                if cx.app.training.open.is_none() {
+                    self.setup.start(cx);
+                } else {
+                    self.train.draw(cx);
+                }
+                if let Some((n, does)) = self.train.action.take() {
+                    // A row menu can be opened on an unselected step.
+                    cx.app.training.step = Some(n);
+                    self.train_does(cx, does);
+                }
+                let t = &cx.app.training;
+                let shown = t.open.as_ref().filter(|o| !o.run.steps.is_empty()).map(|o| (o.id.clone(), t.step));
+                if shown != self.shown {
+                    self.shown = shown;
+                    if self.shown.is_some() {
+                        cx.show_pane("values");
+                    } else {
+                        cx.show_pane("setup");
+                    }
+                }
+            }
             View::Playtest => self.matches.draw(cx),
             View::Superbounce => proving::draw(cx),
         }
@@ -528,9 +567,10 @@ impl Screen for Training {
             cells.push(Cell { id: "pace", words: format!("{pace:.0} rounds an hour"), does: "How fast this session's rounds went", acts: false });
         }
         let hint = match (&training.state, training.shown()) {
-            (State::Idle, _) => "Pick maps and rewards in Setup, then Start. Nothing plays until then.",
+            (State::Idle, _) if two_play(training) => "B stops the test match.",
+            (State::Idle, _) => "P starts training. B plays a test match without training.",
             (_, None) => "The first step shows here once all of its rounds have ended.",
-            _ => "Left and Right go along the steps. W watches a round of one, K keeps its clanker.",
+            _ => "Pick a step. C sets up a test, W watches its best try and K names the bot to keep.",
         };
         Status { hint: hint.into(), cells }
     }

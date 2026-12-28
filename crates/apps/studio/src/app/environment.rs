@@ -2,7 +2,7 @@
 //! the hour, the cycle type and its speed, a sun dragged off the day's
 //! path, kept per map through one store ([`EnvironmentStore`], picked by
 //! [`store`]), previewed by Studio's own viewport ([`preview`]) and put on
-//! the renderer's own state live. The viewport's time-of-day bar and sun handle
+//! the renderer's own state live. The Sky pane, The day and the viewport's sun handle
 //! (`viewport::daylight`), the Sky tool (`ui::screens::world::sky`) and
 //! `env.get` / `env.set` / `env.sun` (`api::environment`) call the same
 //! functions here. The saved doc is `sky_light::environment::EnvDoc`,
@@ -575,6 +575,7 @@ pub(crate) fn level_inputs(app: &mut App, now: Instant) -> Inputs {
     // global state (`Look::put_in_force`), and the overrides, which the
     // renderer applies itself, must not be written into it.
     let clouds = sky_clouds::loaded();
+    let painted = sky_clouds::painted();
     let lighting = match app.pairing.engine.lighting_shown() {
         Lighting::Retail => native_render::Lighting::Retail,
         Lighting::Dynamic => native_render::Lighting::Dynamic,
@@ -595,13 +596,14 @@ pub(crate) fn level_inputs(app: &mut App, now: Instant) -> Inputs {
     };
     // A look that is pointed at has a light of its own, and the lighting that
     // giving it to the level chooses.
-    let looked = app.pairing.environment.own.look().map(|look| look.light);
-    let (sun, sun_scale, lighting) = looked.map_or((sun, sun_scale, lighting), |(at, strength)| {
+    let looked = app.pairing.environment.own.look().map(|look| (look.light, look.own_light));
+    let own_light = looked.map_or(app.pairing.environment.draft.own_light, |(_, own)| own);
+    let (sun, sun_scale, lighting) = looked.map_or((sun, sun_scale, lighting), |((at, strength), _)| {
         (sun_of(at), strength, native_render::Lighting::Dynamic)
     });
     let dressing = app.pairing.environment.own.dressing();
     let air = app.level_haze();
-    Inputs { sun, sun_scale, tag_sun, clouds, lighting, look: app.lighting, dressing, air }
+    Inputs { sun, sun_scale, tag_sun, clouds, own_light, painted, lighting, look: app.lighting, dressing, air }
 }
 
 /// The sun's direction for `at` on `world` with the tag's sun `tag`.
@@ -684,7 +686,7 @@ fn sun_tint(elevation: f32) -> [f32; 3] {
 }
 
 /// The open sky's light with the sun at `elevation` degrees: full by day,
-/// warm at twilight, the night's moonlit floor below.
+/// warm at twilight, and dim at night.
 fn sky_light(elevation: f32, night: &Night) -> [f32; 3] {
     let level = PREVIEW_NIGHT + (1.0 - PREVIEW_NIGHT) * day_cycle::smoothstep(-10.0, 8.0, elevation);
     let twilight = day_cycle::smoothstep(-8.0, 0.0, elevation) * (1.0 - day_cycle::smoothstep(4.0, 18.0, elevation));
@@ -1563,7 +1565,10 @@ mod tests {
         let doc = EnvDoc { kind: CycleKind::Cycle, hour: Some(17.5), period_minutes: 12.0, start_hour: 5.25, strength: 1.4, ..EnvDoc::default() };
         s.save("ascension", &doc).unwrap();
         assert_eq!(s.load("ascension").unwrap(), Some(doc.clone()));
-        assert!(s.place("ascension").ends_with("environment/ascension.json"));
+        assert_eq!(
+            PathBuf::from(s.place("ascension")),
+            root.join("environment/ascension.json")
+        );
         let clouded = EnvDoc { clouds: [("coverage".to_owned(), 0.4)].into(), ..doc.clone() };
         sky_light::environment::save(&root, "ascension", &clouded).unwrap();
         s.save("ascension", &EnvDoc { start_hour: 9.0, ..clouded }).unwrap();

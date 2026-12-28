@@ -151,15 +151,11 @@ fn reply(scene: &FrameScene, mut counters: BTreeMap<String, u64>) -> SceneReply 
 
 fn summary(scene: &FrameScene, counters: BTreeMap<String, u64>) -> SceneReply {
     let hash = format!("{:016x}", frame_scene::summary_hash(scene));
-    let private_frame = crate::render_agent::private_graph::last_stats().filter(|p| {
-        p.map_epoch == scene.id.map_epoch && p.frame == scene.id.frame && p.tick == scene.id.tick && p.scene_hash == hash
-    });
-    let display_frame = crate::render_agent::private_graph::display_stats().filter(|p| {
+    let display_frame = crate::render_agent::graph_recording::display_stats().filter(|p| {
         p.map_epoch == scene.id.map_epoch && p.frame == scene.id.frame && p.tick == scene.id.tick
     });
     SceneReply {
         display_frame,
-        private_frame,
         sealed: true,
         map_epoch: scene.id.map_epoch as u32,
         frame: scene.id.frame,

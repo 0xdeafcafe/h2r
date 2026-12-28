@@ -15,17 +15,12 @@ struct Slot {
 
 thread_local! {
     static SLOT: Cell<Option<Slot>> = const { Cell::new(None) };
-    static OBSTRUCTION: Cell<Option<&'static str>> = const { Cell::new(None) };
 }
 
 pub fn begin() {
     SLOT.set(None);
-    OBSTRUCTION.set(None);
 }
 
-pub(crate) fn obstruct(reason: &'static str) {
-    OBSTRUCTION.set(Some(reason));
-}
 
 fn logical_bounds(min: [f32; 2], max: [f32; 2], origin: [f32; 2]) -> [f64; 4] {
     let x = (min[0] - origin[0]).ceil();
@@ -63,8 +58,10 @@ pub fn placement(ctx: &Context) -> (Option<[f64; 4]>, Option<&'static str>) {
     };
     let blocked = if slot.clipped || slot.logical[2] < 1.0 || slot.logical[3] < 1.0 {
         Some("clipped")
+    } else if super::interact::files_over_window() {
+        Some("file drop")
     } else {
-        OBSTRUCTION.get().or_else(|| overlap(ctx, slot))
+        overlap(ctx, slot)
     };
     (Some(slot.logical), blocked)
 }

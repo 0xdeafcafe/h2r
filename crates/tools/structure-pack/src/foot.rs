@@ -77,20 +77,22 @@ impl Foot {
     /// The height of the middle of the line, by its length. `None` when no
     /// ground met it.
     pub fn height(&self) -> Option<f32> {
-        let mut parts: Vec<(f32, f32)> = self
-            .line
-            .iter()
-            .map(|[a, b]| (0.5 * (a[2] + b[2]), length(sub(*b, *a))))
-            .collect();
-        parts.sort_by(|a, b| a.0.total_cmp(&b.0));
-        let half = 0.5 * parts.iter().map(|p| p.1).sum::<f32>();
-        let mut before = 0.0;
-        let middle = parts.iter().find(|(_, long)| {
-            before += long;
-            before >= half
-        });
-        middle.map(|p| p.0)
+        height_of(self.line.iter().copied())
     }
+}
+
+fn height_of(line: impl Iterator<Item = [Vec3; 2]>) -> Option<f32> {
+    let mut parts: Vec<(f32, f32)> = line
+        .map(|[a, b]| (0.5 * (a[2] + b[2]), length(sub(b, a))))
+        .collect();
+    parts.sort_by(|a, b| a.0.total_cmp(&b.0));
+    let half = 0.5 * parts.iter().map(|p| p.1).sum::<f32>();
+    let mut before = 0.0;
+    let middle = parts.iter().find(|(_, long)| {
+        before += long;
+        before >= half
+    });
+    middle.map(|p| p.0)
 }
 
 /// The level's ground round a structure.
@@ -102,6 +104,14 @@ struct Ground {
 
 impl Ground {
     fn new(level: &Level, taken: &Taken, matters: &[Matter]) -> Ground {
+        if taken.faces.is_empty() {
+            // It has no box to look round.
+            return Ground {
+                faces: Vec::new(),
+                grid: Grid::over(&[[0.0; 3]; 2], 1.0, 0.0),
+                cells: BTreeMap::new(),
+            };
+        }
         let kept: BTreeSet<u32> = taken.faces.iter().map(|f| f.from).collect();
         let within = [
             taken.bounds[0].map(|x| x - 1.0),
@@ -211,47 +221,64 @@ pub fn through(a: [Vec3; 3], b: [Vec3; 3]) -> Option<[Vec3; 2]> {
 
 /// A stretch of the line, and how far the structure goes on below it.
 #[derive(Copy, Clone)]
-struct Part {
+pub(crate) struct Part {
     ends: [Vec3; 2],
     deep: f32,
 }
 
-/// Measures where `taken` met the ground. `edges` are its open edges.
-pub fn foot(
-    level: &Level,
-    recipe: &Recipe,
-    taken: &Taken,
-    edges: &[OpenEdge],
-    words: &Words,
-) -> Foot {
-    if taken.faces.is_empty() {
-        return Foot::default();
-    }
-    let matters: Vec<Matter> = level
-        .structure
-        .materials
-        .iter()
-        .map(|m| matter(m, words))
-        .collect();
-    let is = |face: u32| {
-        let material = usize::from(taken.faces[face as usize].face.material);
-        matters.get(material).copied().unwrap_or(Matter::Unseen)
-    };
-    let ground = Ground::new(level, taken, &matters);
+/// Where ground meets a structure, before the ways round it are looked for.
+#[derive(Clone, Default)]
+pub(crate) struct Met {
+    parts: Vec<Part>,
+    /// By open edge: whether ground meets or hides it.
+    grounded: Vec<bool>,
+}
 
-    let mut parts: Vec<Part> = Vec::new();
-    for f in &taken.faces {
-        let p = points(&f.face);
-        let low = p.iter().map(|p| p[2]).fold(f32::INFINITY, f32::min);
-        for i in ground.near(p) {
-            if let Some(ends) = through(p, ground.faces[i as usize]) {
-                let deep = (ends[0][2].min(ends[1][2]) - low).max(0.0);
-                parts.push(Part { ends, deep });
-            }
+impl Met {
+    /// [`Foot::height`] of it.
+    pub fn height(&self) -> Option<f32> {
+        height_of(self.parts.iter().map(|part| part.ends))
+    }
+
+    /// The line and the edges on it. The rims, what is loose and what is
+    /// bare are left empty.
+    pub fn line(self) -> Foot {
+        Foot {
+            line: self.parts.iter().map(|part| part.ends).collect(),
+            grounded: self.grounded,
+            ..Foot::default()
         }
     }
-    let mut grounded = Vec::with_capacity(edges.len());
-    for e in edges {
+}
+
+/// A structure in the ground round it. Each part is worked out when it is
+/// asked for: the ways round the foot go over every two stretches of the
+/// line, and few callers want them.
+pub(crate) struct Stood<'a> {
+    taken: &'a Taken,
+    matters: Vec<Matter>,
+    ground: Ground,
+}
+
+impl<'a> Stood<'a> {
+    pub fn new(level: &Level, taken: &'a Taken, words: &Words) -> Stood<'a> {
+        let materials = level.structure.materials.iter();
+        let matters: Vec<Matter> = materials.map(|m| matter(m, words)).collect();
+        Stood {
+            taken,
+            ground: Ground::new(level, taken, &matters),
+            matters,
+        }
+    }
+
+    /// Whether ground meets one of the open edges, and whether it meets or
+    /// hides it.
+    fn meets(&self, recipe: &Recipe, e: &OpenEdge) -> [bool; 2] {
+        let is = |face: u32| {
+            let material = usize::from(self.taken.faces[face as usize].face.material);
+            let is = self.matters.get(material).copied();
+            is.unwrap_or(Matter::Unseen)
+        };
         let flush = match e.across {
             Across::Left {
                 matter: Matter::Ground,
@@ -267,25 +294,78 @@ pub fn foot(
             && e.normal[2] > 0.7
             && e.ends.iter().all(|p| (p[2] - recipe.ground).abs() < LEVEL);
         let meets = e.door.is_none() && (flush || paved);
-        if meets {
-            parts.push(Part {
-                ends: e.ends,
-                deep: 0.0,
-            });
-        }
         let middle = scale(add(e.ends[0], e.ends[1]), 0.5);
         let hidden = || {
             [e.ends[0], middle, e.ends[1]]
                 .iter()
-                .all(|p| ground.hides(*p))
+                .all(|p| self.ground.hides(*p))
         };
-        grounded.push(meets || hidden());
+        [meets, meets || hidden()]
     }
-    let mut out = trace(&parts);
-    out.bare = bare(taken, &ground, &out.rims);
-    out.grounded = grounded;
-    out.line = parts.iter().map(|part| part.ends).collect();
-    out
+
+    /// Whether ground meets or hides one of the open edges.
+    pub fn grounds(&self, recipe: &Recipe, e: &OpenEdge) -> bool {
+        self.meets(recipe, e)[1]
+    }
+
+    /// Where the faces go into the ground, whatever the recipe says of it.
+    pub fn crossed(&self) -> Vec<Part> {
+        let mut out = Vec::new();
+        for f in &self.taken.faces {
+            let p = points(&f.face);
+            let low = p.iter().map(|p| p[2]).fold(f32::INFINITY, f32::min);
+            for i in self.ground.near(p) {
+                if let Some(ends) = through(p, self.ground.faces[i as usize]) {
+                    let deep = (ends[0][2].min(ends[1][2]) - low).max(0.0);
+                    out.push(Part { ends, deep });
+                }
+            }
+        }
+        out
+    }
+
+    /// The whole line: where the faces cross, and the edges ground meets.
+    pub fn met(&self, recipe: &Recipe, crossed: &[Part], edges: &[OpenEdge]) -> Met {
+        let mut out = Met {
+            parts: crossed.to_vec(),
+            grounded: Vec::with_capacity(edges.len()),
+        };
+        for e in edges {
+            let [meets, grounded] = self.meets(recipe, e);
+            if meets {
+                out.parts.push(Part {
+                    ends: e.ends,
+                    deep: 0.0,
+                });
+            }
+            out.grounded.push(grounded);
+        }
+        out
+    }
+
+    /// The line with the ways round it, for new ground to join.
+    pub fn foot(&self, met: Met) -> Foot {
+        if self.taken.faces.is_empty() {
+            return Foot::default();
+        }
+        let mut out = trace(&met.parts);
+        out.bare = bare(self.taken, &self.ground, &out.rims);
+        let line = met.line();
+        (out.line, out.grounded) = (line.line, line.grounded);
+        out
+    }
+}
+
+/// Measures where `taken` met the ground. `edges` are its open edges.
+pub fn foot(
+    level: &Level,
+    recipe: &Recipe,
+    taken: &Taken,
+    edges: &[OpenEdge],
+    words: &Words,
+) -> Foot {
+    let stood = Stood::new(level, taken, words);
+    stood.foot(stood.met(recipe, &stood.crossed(), edges))
 }
 
 /// The line as points and the links between them, every meeting a point.
@@ -735,6 +815,39 @@ mod tests {
         );
         let foot = stood(&s.level());
         assert!((foot.bare - 36.0).abs() < 7.0, "{}", foot.bare);
+    }
+
+    #[test]
+    fn the_line_alone_is_the_line_of_the_whole_foot() {
+        let mut s = on_ground();
+        s.cuboid([1.0, 2.0, -1.0], [7.0, 6.0, 3.0], STONE);
+        wall(&mut s, [-9.0, -9.0], [-4.0, -9.0]);
+        let (level, words) = (s.level(), Words::default());
+        let all = recipe(vec![Volume::Prism {
+            prism: vec![[-19.0, -19.0], [19.0, -19.0], [19.0, 19.0], [-19.0, 19.0]],
+            from: -9.0,
+            to: 9.0,
+        }]);
+        let taken = take(&level, &all, &words);
+        let edges = rim(&level, &taken, &words);
+        let whole = foot(&level, &all, &taken, &edges, &words);
+        let stood = Stood::new(&level, &taken, &words);
+        let line = stood.met(&all, &stood.crossed(), &edges).line();
+        assert!(!line.line.is_empty() && line.grounded.contains(&true));
+        assert_eq!((&line.line, &line.grounded), (&whole.line, &whole.grounded));
+        assert!(line.height().is_some());
+        assert_eq!(line.height(), whole.height());
+        let each: Vec<bool> = edges.iter().map(|e| stood.grounds(&all, e)).collect();
+        assert_eq!(each, whole.grounded);
+        // Only the whole has the ways round it.
+        assert_eq!((line.rims.len(), whole.rims.len()), (0, 1));
+
+        // Nothing taken stands nowhere.
+        let nothing = Taken {
+            bounds: EMPTY,
+            ..Taken::default()
+        };
+        assert_eq!(foot(&level, &all, &nothing, &[], &words), Foot::default());
     }
 
     #[test]

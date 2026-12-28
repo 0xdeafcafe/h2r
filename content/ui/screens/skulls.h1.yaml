@@ -1,6 +1,9 @@
 screen: skulls.h1
-kind: list
-layout: level_select
+view: list
+options:
+  place: left
+  description: side
+  picture: skull
 backing: shell
 scrolls: true
 states:
@@ -10,24 +13,10 @@ states:
     focus: 11
   focus-21:
     focus: 21
+  full:
+    focus: 12
 widgets:
   title:
-    component: title
     text: "SKULLS"
-  description:
-    component: description
-    at: [39, -30]
-    size: [221, 103]
   legend:
-    component: legend
     prompts: [[A, "SELECT"], [B, "BACK"]]
-  art.0:
-    component: art
-    at: [-259, 177]
-    size: [128, 256]
-    art: { screen: 11, pane: 0, index: 1, image: 0 }
-  art.1:
-    component: art
-    at: [36, 180]
-    size: [256, 256]
-    art: { screen: 12, pane: 3, index: 0, image: 3 }

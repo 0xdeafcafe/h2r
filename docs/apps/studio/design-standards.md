@@ -41,9 +41,9 @@ three.
 |---|---|
 | 4 (`TIGHT`) | Glyph to text, paired controls, lines and gaps between form rows |
 | 8 (`GAP`) | Sides of controls, rows and chips, bar buttons, regular gaps, clearance between sections and below heads |
-| 12 × 8 (`WINDOW_PADDING`) | One inset per pane, card, menu or dialog body |
+| 12 × 8 (`WINDOW_PADDING`) | One inset per pane, card or menu |
 | 12 (`EDGE`) | Outer bar edges and gallery gutters |
-| 16 (`GROUP_GAP`) | Group separation, indentation and dialog safe margins |
+| 16 (`GROUP_GAP`) | Group separation, indentation, dialog insets and safe margins |
 | 24 (`PAGE_MARGIN`) | Page margins, wide hero padding and gaps between page sections |
 
 Keep flush surfaces at zero and seams and bevels at 1 pt.
@@ -70,8 +70,8 @@ scrollbars stay pill-shaped at half their height (or width, for a vertical pill)
 Level details, sky and environment views measure a label column for
 each section. The tag form uses [one column across all sections](#the-sheet-row).
 The kit lives in
-`ui/controls/page.rs` (header, section, states), `ui/controls/form.rs`
-(rows) and `ui/controls/pane.rs` (value bars).
+`ui/kit/view_head.rs` (header, section, states), `ui/kit/form/layout.rs`
+(rows) and `ui/kit/pane/value_row.rs` (value bars).
 
 ```
 wide (900 pt)
@@ -103,13 +103,13 @@ narrow (260 pt)
 
 | Part | Call | How it holds at any width |
 |---|---|---|
-| Header | `controls::page_header`, `PageHead` | Type glyph and title in the title font, the write chip and commands at the right, the type chip and path under them, then a rule. Where the title would keep less than 160 pt, the chip and commands take a wrapping row under the path. A docked tool whose dock head names it passes no title: its header is the path line, then that row. The title is cut at its end and the path in its middle; both are whole on hover |
+| Header | `view_head::page_header`, `PageHead` | Type glyph and title in the title font, the write chip and commands at the right, the type chip and path under them, then a rule. Where the title would keep less than 160 pt, the chip and commands take a wrapping row under the path. A docked tool whose dock head names it passes no title: its header is the path line, then that row. The title is cut at its end and the path in its middle; both are whole on hover |
 | Page column | `controls::page_column` | A page whose data has a readable width (a table of names, the Package page at 760 pt) keeps its header, rows and data in one column that wide at most, from the left, so the commands end where the data ends. A table row is `theme::row_h` high, as its head is |
 | Write chip | `PageHead::write`, `WriteChip` | See below |
 | Section | `controls::page_section` | The transform editor's fold with a faint count. A long title is cut, count kept, whole on hover. The open state follows the section's id, not its title |
 | Label column | `controls::section_column` | The widest label and unit of the section, held to 45 % of the width. A longer label stacks its own value under it instead of pushing every value aside |
 | Editable field | `controls::field_row` | Value beside its label, or under it where the value would be narrower than 120 pt |
-| Read-only field | `controls::fact_row` | The value wraps in its column. A word, path or number wider than the column breaks after `,` `.` `/` `\` `_` or `-`, so nothing is cut |
+| Read-only field | `form::layout::fact_row` | The value wraps in its column. A word, path or number wider than the column breaks after `,` `.` `/` `\` `_` or `-`, so nothing is cut |
 | Value bar | `controls::value_row` | The name goes above the bar when it is wider than the column or leaves less than 60 pt of bar. Numbers group their thousands past 9999 (`125,000.0 lx`) |
 | Field note | `controls::field_note` | Under the value, from the value column: why a value is invalid in `theme::ERROR`, where it came from in dim |
 | Commands | `controls::action_row` | From the value column, wrapping back to it; from the left edge where the value column has no room |
@@ -118,7 +118,7 @@ narrow (260 pt)
 ### The Sheet row
 
 The tag form uses one grid across all sections and at every depth
-(`ui/controls/sheet.rs`, `Cx::label` and `Cx::tail` in `fields/rows.rs`).
+(`ui/kit/form/sheet.rs`, `Cx::label` and `Cx::tail` in `fields/rows.rs`).
 Its parts are the kit's ([component-kit.md](component-kit.md), "Tag forms").
 
 ```text
@@ -171,8 +171,8 @@ D│ the kind's editor                                                          
 | Band | Rule |
 |---|---|
 | Edge | The head's kind tile, first tab, and leftmost pane start at `grid::EDGE`. |
-| A, head | `ui/frame/tag_header.rs`. Left, on the title's centre line: the kind tile (32, corner 8), the title, the kind chip (`snd!`; `· Halo 1` for another game's tag), the package chip (`● Package: <name> · <scope> ▾`, its dot amber while unsaved, green once saved into the package; **Read only** with an eye glyph when nothing can change, the reason on hover) and **3 unsaved**, which opens Changes. Under them, the path cut in its middle (whole on hover) and Copy. Right: Back and Forward (a right-click lists the page's history), a divider, Ask, **Tag actions** and **Save** (64 wide, the primary button while there is something to save). Under 912 wide Ask and Tag actions are icons; under 732 the path drops its middle crumbs and the kind chip drops; under 572 the commands take a second row |
-| B, tabs | `ui/frame/tag_tabs.rs`. Underline tabs from the edge, 16 between them, the selected one's words in text colour over a 2 pt accent line: the kind tab, then **Tag data**, **Bytes**, **Live** and **Changes** (`frame::tag_tabs`). Changes carries an amber dot and the unsaved count; Live a green dot while a game takes edits (blue while one is on its way). Changes is the tag's form with the [Changes pane](tag-fields.md#changes) in front |
+| A, head | `ui/kit/form/header.rs`. Left, on the title's centre line: the square kind tile (32), the title, the kind chip (`snd!`; `· Halo 1` for another game's tag), the package chip (`● Package: <name> · <scope> ▾`, its dot amber while unsaved, green once saved into the package; **Read only** with an eye glyph when nothing can change, the reason on hover) and **3 unsaved**, which opens Changes. Under them, the path cut in its middle (whole on hover) and Copy. Right: Back and Forward (a right-click lists the page's history), a divider, Ask, **Tag actions** and **Save** (64 wide, the primary button while there is something to save). Under 912 wide Ask and Tag actions are icons; under 732 the path drops its middle crumbs and the kind chip drops; under 572 the commands take a second row |
+| B, tabs | `ui/kit/tabs/marked.rs`. Underline tabs from the edge, 16 between them, the selected one's words in text colour over a 2 pt accent line: the kind tab, then **Tag data**, **Bytes**, **Live** and **Changes** (`frame::tag_tabs`). Changes carries an amber dot and the unsaved count; Live a green dot while a game takes edits (blue while one is on its way). Changes is the tag's form with the [Changes pane](tag-fields.md#changes) in front |
 | D, body | The kind's editor, whole |
 | Rows | [Sheet rows](#the-sheet-row) are 20 apart in Tag data with fields 18 high |
 
@@ -206,6 +206,16 @@ and shortens the package name first to keep the scope visible
 ([tag-editing.md](tag-editing.md#save-and-live)).
 
 ### States
+
+Selection belongs to the document. Focus belongs to one control. Keep
+the pick when focus leaves and distinguish it from the keyboard ring.
+Use the whole target for hover and reserve space for trailing controls
+before they appear. Pointing at another pane cannot redirect an edit.
+
+Keep the user's words visible when validation fails. Explain what fits
+and leave the stored value alone. A name commits on Return or when the
+field loses focus. Escape cancels that field alone. See
+[Who has the keys](design-interaction.md#who-has-the-keys).
 
 A view that is not simply ready says which state it is in and offers the
 next valid step. No view is a blank pane or a button greyed without a
@@ -246,7 +256,7 @@ visible.
 
 ## Cards
 
-A card (`ui/controls/card.rs`) groups controls on the pane's own face.
+A card (`ui/kit/pane/section_card.rs`) groups controls on the pane's own face.
 A single rule separates its untinted title from the body.
 Keep this group flat. A card with its own face uses the container radius.
 
@@ -254,21 +264,14 @@ Keep this group flat. A card with its own face uses the container radius.
 |---|---|
 | Head | `CARD_HEAD_H` is 30 pt, or 26 pt in compact views. Put the count after the title and anchor ghost commands at the right |
 | Fold | With `CardHead::fold`, the title and chevron share a hit area up to the commands. Folding leaves the head visible |
-| Body | `CARD_PAD` gives 12 × 8 pt at every density. Use `card_filling` for a scrolling list or `card_filling_above` to reserve space for the next group |
-| Between | `card_gap()` leaves 8 pt between groups. The first starts at the top of the pane |
+| Body | `CARD_PAD` gives 12 × 8 pt at every density. Use `card_filling` for a scrolling list at the end of the card |
+| Between | Leave 8 pt between groups. The first starts at the top of the pane |
 
 ## Docked columns and stage corners
 
-Dock the columns beside the stage with `ui/controls/dock.rs`. Use the
-[panel colours](#colour) and a 1 pt hairline at each join. Each pane
-has a 1 pt bevel with light top and left edges and dark bottom
-and right edges.
-
-| Part | Rule |
-|---|---|
-| Column | `dock::column` uses a 12 × 8 pt inset. Align the 56 pt head with its neighbours. When the body scrolls, reserve a 28 pt gutter below it and show a down chevron while more remains below |
-| Rail | One rail everywhere (`theme::RAIL_W`, `RAIL_ICON`, `RAIL_STEP`, `RAIL_INSET`, `RAIL_BG`): 40 pt wide on the chrome surface, 32 pt tabs at a 36 pt pitch from 4 pt down, a 16 pt glyph dim at rest and in its colour on hover, a 2 pt accent bar at the left edge of the one shown, a hairline down the edge that faces the page. `dock::rail` folds a column to it (Pose), and `docking::dock_rail` holds the World's tools |
-| Corner bar | `dock::corner` places controls on the lighter front face 8 pt from the stage corner. Grow away from the corner and keep clicks inside its rectangle off the picture |
+The frame places the panes alongside the stage using `ui/shell/docks.rs`
+and the kit's pane parts. An overlay anchored to a stage corner uses
+`kit::anchored` and grows away from its anchor.
 
 ## Scrub bar
 
@@ -280,10 +283,9 @@ and right edges.
 
 ## Page head
 
-[Home](design/start.md) has a head of its own. The other full-width link
-pages that are not made from the component kit yet (the tool pages
-Kit and Generate lightmaps) share the standard `controls::page_head`
-(`ui/controls/page_head.rs`).
+[Home](design/start.md) has a head of its own. Generate lightmaps uses the
+standard `kit::page_head` (`ui/kit/page_head.rs`). The Component kit opens
+with the tabs for its specimens.
 
 The page, sidebar, inspector, outline and
 panes at the foot use the same 56 pt head and 12 pt left inset. Centre their first
@@ -303,24 +305,23 @@ row below the first.
 | Band | `band_h()` takes `grid::HEAD_H` from `ui/tags/grid.rs` at every density |
 | Glyph, title | the title face, their line box centred on the band's centre line |
 | Subtitle | dim, on the title's baseline; static words only (the character, the map, the device picked) |
-| Filter, search, commands | at control height, centred on the line, from the right edge (`Band::filter`, `Band::search`, `Band::acts`) |
+| Commands | use the right-hand room held by the band, centred on its line |
 | Rule | under the band, then an 8 pt gap before the body |
 
 The head holds only what stays put while the page is open: its title,
-subtitle and actions. A count, a share or a state that changes is the body's stat line (`controls::stat_line`) at the top of
+subtitle and actions. A count, a share or a state that changes is the body's stat line at the top of
 the body, so nothing in the head moves when a number does. A filter's
 segments carry their words, not their counts.
 
-`controls::page_head::tests::page_heads_centre_every_part_on_one_line`
+`kit::page_head::tests::page_heads_centre_every_part_on_one_line`
 checks every standard head. Each part is centred within 0.5 pt of the
 line, the two baselines agree within 0.5 pt and the line sits at the
 same height on each page.
 
 ## Drawer panels
 
-Pages that are not made from the [component kit](component-kit.md) yet
-(the level's outline is one) use `ui/controls/drawer.rs`
-under the title the [frame](frame.md#docking) gives every pane.
+The Level pane and Properties use `ui/kit/drawer.rs` beneath the pane's
+title in the [frame](frame.md#docking).
 Each pane has the [pane bevel](#colour) and the pane in front
 has a lighter face.
 
@@ -339,15 +340,12 @@ under neighbouring heads and leave 8 pt before the body. The
 
 | Part | Call | Rule |
 |---|---|---|
-| Mark | `drawer::mark` | The panel's glyph, count and the count's tone. The tab and the head both read it, so they never disagree |
-| Head | `drawer::head` | The mark's glyph in the accent, the title in Medium, its count in a pill. Then, in reading order, the summary, the filter, a search; the commands end at the right edge. A part that does not fit starts a line of its own. `Head::end` rules the head off across the pane |
-| Summary | `Head::summary` | Passive counts, dot separated, each in its tone (`3 errors · 1 warning`) |
-| Filter | `Head::filter` | One well of text segments, the current one raised, each with its row count. Segments that do not fit become a menu (**Source: UI 3 ▾**). Segment ids are `{id}-{i}` |
-| Commands | `Head::actions`, `Act` | Buttons, switches and passive notes at the right edge. One primary at most |
-| Section | `drawer::section`, `section_note` | A row-high head inside the body: the title in Medium dim, the faint count, a hairline. A note at the hairline's right end says what the rows reach together (`1 map · 2 skipped`), never the count again |
+| Count | `shell/window_panes.rs` | Each pane supplies its count to its title |
+| Head | `drawer::head` | A title and rule inside a pane |
+| Commands | `drawer::Act` | A measured button with its own tooltip and shortcut |
 | Row | `drawer::Row` | `row_h` high, with the row radius and control inset |
 | Row controls | `Row::trailing`, `RowHit::trailing`, `RowHit::end` | A row's own controls (a switch, **Revert**, **Review**) sit at its right in room the row leaves; the row's hover covers them |
-| Empty | `drawer::empty` | One state for the panel, centred in the body: glyph, bold title, a dim hint naming the next step and at most one button |
+| Empty | `feedback::empty_card` | One state for the panel, centred in the body: glyph, bold title, a dim hint naming the next step and at most one button |
 
 A drawer row has a glyph in its tone, a title and a faint detail at the right.
 Show the full title on hover and mark filter matches with `Row::marks`.
@@ -363,13 +361,13 @@ the title. A running job fills a 2 pt bar along the foot of the row or
 |---|---|---|
 | Two panes side by side | Both heads share a height, so their rules line up | Extract |
 | A list and its item | The list's rows on the left and the item beside them where the item is a glance, a hairline between (`drawer::beside`) so the list's scrollbar stands against it. A full page gives the list a column of its own (a third of the page, 300 to 480 pt) and the item the rest, the list's first row standing for the whole (the game's sources) while no item is picked | Extract |
-| Words, not ids | A row names its thing as a person would: a patch by its tag, the field's label path and the change, its id in the tooltip. The row's meta (where it applies, a map's code) sits in the faint slot at its right, by its controls | the Changes page |
+| Words, not ids | A row names its thing as a person would: a patch by its tag, the field's label path and the change, its id in the tooltip. The row's meta (where it applies, a map's code) sits in the faint slot at its right, by its controls | the package page |
 
-Code: `ui/controls/drawer.rs`, `ui/screens/changes/`.
+Code: `ui/kit/drawer.rs`, `ui/screens/changes/`.
 
 ## Foot panes
 
-Problems, Output, Changes, Review, Console and Chat
+Problems, Output, Changes, Review and Console
 ([what each holds](frame-content.md#the-panes-at-the-foot)) are made from
 the [component kit](component-kit.md). The dock draws the title and the tabs;
 a pane never repeats its name.
@@ -379,14 +377,14 @@ a pane never repeats its name.
 | Tools | `bar::pane_tools` | One row, `PANE_TOOLS` high. What narrows the list and what acts on the picked row at the left, what acts on all of it at the right |
 | List | `Row::list`, `findings::Finding` | One row a line, its icon first. What it is about is at its right end |
 | A list and its item | two `touch::scroll`s, a 1 pt line between | The list at the left, a third of the pane at most. The item beside it scrolls alone |
-| Log | `lines::list`, `lines::line` | Lines touch, so a picked run is one band. The time has a column of its own. One Copy: **Copy 3 lines** while lines are picked, else **Copy all**. A click on the one line picked, or Escape, lets the pick go |
+| Log | `lines::list`, `lines::line`, `lines::Pick::navigate` | Lines touch, so a picked run is one band. The time has a column of its own. Only the focused log handles Copy. It offers **Copy 3 lines** while lines are picked, else **Copy all**. Moving the pick reveals it once. Scrolling afterwards leaves the pick alone |
 | Empty | `states::pane`, `feedback::empty` | One state for the pane, in its middle: icon, words, what fills it and at most one button |
 | A blank terminal | `ui/console/terminal.rs` | While its program has printed nothing: what to do; an unfocused cursor stays a hollow box |
 
 A pane's tab and its word at the window's edge end in its count
-(`drawer::mark`). Code: `ui/shell/window_panes.rs`, `ui/problems.rs`,
-`ui/review.rs`, `ui/console.rs`, `ui/console/output.rs`,
-`ui/console/log.rs`, `ui/console/events.rs`, `ui/play/waiting.rs`.
+(`ui/shell/window_panes.rs`). The drawer bodies are in `ui/problems.rs`,
+`ui/console.rs`, `ui/console/output.rs`, `ui/console/log.rs` and
+`ui/console/events.rs`.
 
 ## Toolbar controls
 
@@ -479,42 +477,20 @@ face and keep the bevel neutral.
 
 ## Colour
 
-Use four solid steel-blue surfaces from `theme.rs`. Keep colour for
-selection, the active tab and states such as unsaved, warning, error
-and live. Keep pane edges and title bands neutral.
+Use the [kit palette](component-kit.md#colour) in both appearances.
+Chrome, page, pane and raised control use `CHROME`, `CANVAS`, `PANE`
+and `RAISED`. The kit keeps their dimensions and 1 pt seams fixed.
+A hovered list row darkens. A selected row has white words on blue.
+An inactive selection keeps ordinary text. Use a white focus ring on blue
+and the link colour elsewhere.
 
-| Surface | Token | sRGB | Regions |
-|---|---|---|---|
-| Chrome | `CHROME` | `#10141A` | The rows over the page, the foot and the rails (`RAIL_BG`) |
-| Page | `CANVAS` | `#1D232D` | Document body and page behind the panes |
-| Pane | `PANE` | `#28313E` | Sidebar, outline, inspector, drawer and floating panels |
-| Control | `RAISED` | `#303A49` | Buttons and raised controls |
-
-The front pane, popovers and dialogs use `FRONT_PANE`, halfway between
-the pane and control faces. Give each pane and dialog a 1 pt
-bevel with `LINE_STRONG` along the top and left and `CHROME` along the
-bottom and right. Use a 1 pt hairline between regions, including below
-each bar and above the foot. The bevel follows the [corners](#corners).
-
-The [frame controls](frame-content.md#surfaces-and-controls) use the
-same layout at each density. Tag data uses 24 pt lined wells
-on a 28 pt pitch.
-
-| Means | Token | sRGB | Soft fill (16 % on the canvas) |
-|---|---|---|---|
-| Yours: selection, focus, the primary verb, an edited value, a link | `ACCENT`; `ACCENT_BRIGHT` for accent text on an overlay, a raised control or a selection | `#9B8AFF`; `#AEA2FF` | `ACCENT_SOFT` `#2F314F` |
-| The primary verb's face, a value bar's fill | `PRIMARY`, hover, press; its label `PRIMARY_INK` | `#6250E0`, `#6F5CEB`, `#5443C4`; `#FFFFFF` | |
-| Selection, on every surface | `SELECT`, hover, press; `FILTER_MARK` behind matched text | `#2E2D55`, `#38366A`, `#272649`; `#4D477E` | |
-| Working: progress, a spinner, training, generating, the agent, a job in flight | `ACTIVITY` | `#2DD4E8` | `ACTIVITY_SOFT` `#203F4B` |
-| Done, connected, kept, saved | `OK` | `#3DD68C` | `OK_SOFT` `#22403C` |
-| Needs attention, unsaved, over a limit | `WARN` | `#F5B942` | `WARN_SOFT` `#403B30` |
-| Failed, refused, destroys work | `ERROR` | `#FF6B5E` | `ERROR_SOFT` `#412F35` |
-| A neutral notice, read-only, a refusal that protects the owner | `INFO` | `#5AA9FF` | `INFO_SOFT` `#27384F` |
-| A destructive dialog's Enter target | `DANGER_FILL`, hover, press | `#C93B30`, `#CF4136`, `#A82F26` | |
-
-Text on a soft fill is `TEXT`; only its glyph or dot takes the state
-colour. Every state colour and the accent are 4.5:1 or more as text on the
-chrome, sidebar, canvas and card (`theme.rs` `palette_contrast`).
+Reserve the accent for active controls and focus. Use `TEXT` on a soft
+fill and the state colour for its mark. Light words need 4.5:1 against
+their ground, and meaningful lines and icons need 3:1. Decorative seams
+and shadows do not carry state. The pairs and their minimums are in
+`theme/palette.rs`. The tables below name source swatches in Dark.
+[Dialogs](component-kit.md#dialog-commands) have a square edge and a soft shadow.
+Destructive actions use `DIALOG_DANGER` for the outline and `DIALOG_LOSS` for text.
 
 `game_markers::look::ui` holds the marker hues lifted for the UI: each
 lifted where it is under 4.5:1 on a card, with a soft fill for a kind chip
@@ -545,7 +521,7 @@ The Bytes view's eight roles have an ink each, 4.5:1 or more on the well;
 | reference | `BYTES_REFERENCE` | `#E6944D` |
 | block, data | `BYTES_POINTER` | `#D96679` |
 | data bytes | `BYTES_PAYLOAD` | `#7AB3BD` |
-| padding | `BYTES_PAD` | `#747C88` |
+| padding | `BYTES_PAD` | `#8C8C8C` |
 | unknown | `BYTES_UNKNOWN` | `#BFB859` |
 
 ## Motion

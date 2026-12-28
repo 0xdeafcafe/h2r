@@ -20,9 +20,11 @@ can be reused by a port. See
 | [dsound](dsound/) | Guest-facing DirectSound on top of `audio` |
 | [frame-types](frame-types/) | The carried part, render camera and view keys `d3d` and `frame-scene` share |
 | [gfx](gfx/) | Xbox-flavoured Direct3D 8 data model and renderer on wgpu |
+| [host-shell](host-shell/) | What the desktop or the browser offers an app: notifications, progress, files, the clipboard, the keyboard's words, the machine |
 | [hot-render](hot-render/) | WGSL overrides, tunables and toggles for live renderer iteration |
 | [input](input/) | Xbox gamepad model, 4-port device model and host backends |
 | [mem-watch](mem-watch/) | Host process footprint sampling, memory limits and reports |
+| [paired-link](paired-link/) | A connection between two paired machines of one person: a pinned TLS key and a keyed answer |
 | [sound-clips](sound-clips/) | The one sound decoder: snd! permutations to PCM, a keyed clip cache, chunk streaming |
 | [voice](voice/) | Microphone and headphone media objects over host capture and playback |
 | [wma](wma/) | Clean-room WMAv2 decoder |

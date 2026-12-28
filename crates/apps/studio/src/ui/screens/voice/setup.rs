@@ -8,6 +8,7 @@ use crate::app::App;
 use crate::app::voice_setup::{Act, Card, Mark};
 use crate::app::voices::{ANNOUNCER, Heard, Pane as Shows};
 use crate::theme;
+use crate::ui::kit::bar;
 use crate::ui::kit::button::{Button, Tone};
 use crate::ui::kit::feedback;
 use crate::ui::kit::icon::{self, Icon};
@@ -142,19 +143,18 @@ fn step(ui: &Ui, card: &Card, [x, y]: [f32; 2], w: f32, tall: f32, act: &mut Opt
     }
     if !card.buttons.is_empty() {
         ui.set_cursor_screen_pos([left, top]);
-        for (n, b) in card.buttons.iter().enumerate() {
-            if n > 0 {
-                ui.same_line_with_spacing(0.0, space::WORD);
+        bar::action_group_spaced(ui, space::word(), |row| {
+            for (n, b) in card.buttons.iter().enumerate() {
+                // The first one is the step, unless it was done before.
+                let tone = if n == 0 && card.mark != Mark::Done && b.off.is_none() { Tone::Primary } else { Tone::Plain };
+                let key = if b.act == Act::Write { Bound::Panel("Start another line") } else { Bound::None };
+                let id = format!("voice-step-{}", b.act.id());
+                if row.show(Button::new(&id, &b.words, &b.does).tone(tone).key(key).off(b.off.as_deref())) {
+                    *act = Some(b.act);
+                }
             }
-            // The first one is the step, unless it was done before.
-            let tone = if n == 0 && card.mark != Mark::Done && b.off.is_none() { Tone::Primary } else { Tone::Plain };
-            let key = if b.act == Act::Write { Bound::Panel("Start another line") } else { Bound::None };
-            let id = format!("voice-step-{}", b.act.id());
-            if Button::new(&id, &b.words, &b.does).tone(tone).key(key).off(b.off.as_deref()).show(ui) {
-                *act = Some(b.act);
-            }
-        }
-        top += size::BUTTON + space::ICON;
+        });
+        top = ui.item_rect_max()[1] + space::icon();
     }
     let end = top - space::ICON + PAD;
     end_at(ui, [x, end]);

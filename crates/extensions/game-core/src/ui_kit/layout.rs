@@ -351,7 +351,7 @@ pub fn intersect(a: Rect, b: Rect) -> Rect {
     }
 }
 
-fn inside(inner: Rect, outer: Rect) -> bool {
+pub(crate) fn inside(inner: Rect, outer: Rect) -> bool {
     inner.top <= outer.top
         && inner.bottom >= outer.bottom
         && inner.left >= outer.left
@@ -410,6 +410,7 @@ pub fn ink(w: &Widget, m: &dyn Metrics) -> Option<Rect> {
     let Kind::Text {
         text,
         font,
+        caption_scale,
         justify,
         ..
     } = &w.kind
@@ -417,10 +418,11 @@ pub fn ink(w: &Widget, m: &dyn Metrics) -> Option<Rect> {
         return None;
     };
     let r = w.rect();
-    let lh = m.line_height(*font);
+    let scale = caption_scale.unwrap_or(1.0);
+    let y = |n: usize| (n as f32 * m.line_height(*font) as f32 * scale).round() as i32;
     let mut out: Option<Rect> = None;
     for (n, line) in text.split('\n').enumerate() {
-        let width = m.width(*font, line);
+        let width = (m.width(*font, line) as f32 * scale).round() as i32;
         if width == 0 {
             continue;
         }
@@ -430,11 +432,11 @@ pub fn ink(w: &Widget, m: &dyn Metrics) -> Option<Rect> {
                 Justify::Right => r.width() - width,
                 Justify::Centre => (r.width() - width) / 2,
             };
-        let top = i32::from(r.top) - n as i32 * lh;
+        let top = i32::from(r.top) - y(n);
         let l = Rect {
             top: top as i16,
             left: left as i16,
-            bottom: (top - lh) as i16,
+            bottom: (i32::from(r.top) - y(n + 1)) as i16,
             right: (left + width) as i16,
         };
         out = Some(match out {
@@ -483,12 +485,12 @@ fn pixels(r: Rect) -> impl Iterator<Item = (u32, u32)> {
 }
 
 /// An art widget's visible pixels on the canvas, and how many fall off it.
-type Mask = (Vec<(u32, u32)>, usize);
+pub(crate) type Mask = (Vec<(u32, u32)>, usize);
 
 /// Where art `w` is opaque (alpha at least half, its own alpha applied),
 /// as canvas pixels, and how many opaque pixels fall off the canvas. `None`
 /// when the source has no image for it.
-fn opaque(w: &Widget, src: &dyn Source) -> Option<Mask> {
+pub(crate) fn opaque(w: &Widget, src: &dyn Source) -> Option<Mask> {
     let Kind::Art { art, size } = &w.kind else {
         return None;
     };
@@ -862,7 +864,7 @@ mod tests {
     #[test]
     fn a_description_over_the_rows_is_found() {
         let mut s = spec(3);
-        // The account menu's block: right half, from y 110 down, where rows
+        // A block on the right half, from y 110 down, where rows
         // 1 to 3 are.
         s.description = Some(crate::ui_kit::spec::DescriptionBlock {
             rect: [110, -40, -130, 300],
@@ -1039,6 +1041,7 @@ mod tests {
             kind: Kind::Text {
                 text: "Enter the code".into(),
                 font: 1,
+                caption_scale: None,
                 justify: Justify::Left,
                 colour: [255, 255, 255],
             },

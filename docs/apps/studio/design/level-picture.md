@@ -26,7 +26,7 @@ Switch: none.
 ## The way in
 
 **Level picture** (⌥⌘I) in the Level menu and the command pane, **Use it as the
-level's picture** in the World's View menu, **Set its picture** in Properties
+level's picture** in the World's View menu, a press on the picture in Properties
 with nothing selected, and **The open level's picture** in the menu of a
 package's picture. Each brings the World in front with the frame up and the
 Picture pane beside it.
@@ -37,6 +37,9 @@ It has the shape of the game's picture, 220 by 207, whatever the shape of the
 view. What is outside it is dark. While it is up the World shows the level
 alone: no names, handles, layers or selection, and none of the marks Studio
 has the running game draw. The light and the time of day stay as they are.
+Thirds divide the crop for composition. The guides are drawn over the
+view, outside the image used for the picture. Starting from a level
+camera keeps the camera controls at hand. Its lens affects only the view.
 
 | Gesture | Does |
 |---|---|
@@ -64,7 +67,8 @@ marks have left.
 | The disc's own, No picture | Drops the edit of a level of the disc, or the picture of a package |
 | 4:3, Wide | The shape of the window the screens below are drawn for |
 | The list, the lobby | The game's screens with the level on them. Rest on one to see it large |
-| Name, Description | Written when the field is left. Escape leaves them as they were. 31 and 127 characters are the most the lists hold, and longer words stay in the field with the reason under it |
+| Name | F2 edits the name field, Return keeps it, and Escape puts it back. A blank name or one longer than 31 characters stays in the field with the reason beside it |
+| Description | Written when the field is left. Escape puts it back. Words longer than the list's 127 characters stay in the field with the reason under it |
 | x | Puts the pane and the frame away |
 
 Every change is one step of the [map's Undo](../click-to-edit.md#undo-save-and-live-apply).
@@ -115,6 +119,10 @@ that level is open. A map shared to Live takes its package's picture with it
 | The game is being played | Stop playing first |
 | No disc image is open | The screens come from your Halo 2 disc. The picture can still be set |
 | The file is no picture | It is not a PNG or JPEG Studio can read. Nothing changes |
+
+## In the browser
+
+The World's View menu opens the Picture pane. **Frame the view** puts up the same frame and **Use this view** takes it from the browser's World renderer. It uses an asynchronous WebGPU readback. The pane shows the kept picture and draws the flat menu previews from the disc where the screen renderer is available. The [browser editor guide](../../studio-web/web-editor.md#the-levels-picture) describes the available views and package requirements.
 
 ## Calls
 

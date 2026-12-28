@@ -31,6 +31,8 @@ const SLOP: f32 = 4.0;
 /// The radius of a place's dot, and how far its way reaches, world units.
 const DOT: f32 = 0.16;
 const WAY: f32 = 1.2;
+/// The flight samples are smaller than the places that can be picked.
+const FLIGHT_DOT: f32 = 0.045;
 
 /// Flock `index`'s colour: the marker palette's hues in turn.
 pub(crate) fn colour(index: usize) -> [f32; 4] {
@@ -221,12 +223,17 @@ impl CreatureInput {
                 marks.ring(s.at, radius, ink, if one { SELECTED_WIDTH } else { 1.5 });
                 marks.cross(s.at, DOT * 1.5, colour(f), MARK_WIDTH);
             }
-            if mine {
+            if mine && !(desk.creatures.show_flight && desk.creatures.life.flies(f)) {
                 for from in &flock.sources {
                     for to in &flock.sinks {
                         marks.line(from.at, to.at, theme::DIM, 1.0);
                     }
                 }
+            }
+        }
+        if let Some(flock) = picked.filter(|_| desk.creatures.show_flight).map(Pick::flock) {
+            for at in desk.creatures.life.flight(flock) {
+                marks.dot(at, FLIGHT_DOT, theme::TEXT);
             }
         }
         for one in desk.creatures.life.shown().iter().filter(|one| !desk.creatures.drawn || one.tag.is_none()) {
@@ -244,17 +251,36 @@ pub(super) fn overlay(ui: &Ui, desk: &Desk<'_>, cam: &Camera, rect: [f32; 4]) {
     }
     let aspect = rect[2] / rect[3].max(1.0);
     let picked = desk.creature_selected().map(Pick::flock);
-    let list = ui.get_window_draw_list();
-    let _clip = list.push_clip_rect([rect[0], rect[1]], [rect[0] + rect[2], rect[1] + rect[3]], true);
+    use crate::ui::kit::{marks::Over, tokens::{self as t, size, space}};
+    let [x, y, w, h] = rect;
+    let picture = Over::new([x, y], [w, h]);
+    let cursor = ui.cursor_screen_pos();
+    let pixel = |p| {
+        let [u, v] = cam.project(p, aspect)?;
+        ((0.0..=1.0).contains(&u) && (0.0..=1.0).contains(&v)).then_some([x + u * w, y + v * h])
+    };
     for (f, flock) in desk.session.flocks().iter().enumerate() {
         let top = desk.flock_frame(f).and_then(|a| Some((a.center()?, a.size[2])));
         let at = top.map(|(c, tall)| [c[0], c[1], c[2] + tall * 0.5]).or_else(|| flock.sources.first().map(|s| s.at));
-        let Some([x, y]) = at.and_then(|p| cam.project(p, aspect)) else { continue };
-        let words = if flock.name.is_empty() { "flock" } else { &flock.name };
-        let wide = ui.calc_text_size(words)[0];
-        let ink = if picked == Some(f) { theme::TEXT } else { theme::FAINT };
-        list.add_text([rect[0] + x * rect[2] - wide * 0.5, rect[1] + y * rect[3] - 20.0], ink, words);
+        if let Some([px, py]) = at.and_then(pixel) {
+            let name = if flock.name.is_empty() { format!("Flock {}", f + 1) } else { flock.name.clone() };
+            let name = crate::ui::kit::overlay::fit_text(ui, &name, w * 0.4);
+            let ink = if picked == Some(f) { t::TEXT } else { t::DIM };
+            picture.chip(ui, [px - ui.calc_text_size(&name)[0] * 0.5, py - size::TOOL - space::WORD], &name, ink);
+        }
+        if picked != Some(f) {
+            continue;
+        }
+        let entries = flock.sources.iter().enumerate().map(|(i, s)| (s.at, Pick::Source(f, i), "Entry", i));
+        let exits = flock.sinks.iter().enumerate().map(|(i, s)| (s.at, Pick::Sink(f, i), "Exit", i));
+        for (at, pick, kind, i) in entries.chain(exits) {
+            if let Some([px, py]) = pixel(at) {
+                let ink = if desk.creature_selected() == Some(pick) { t::LINK } else { t::TEXT };
+                picture.chip(ui, [px + space::WORD, py + space::ICON], &format!("{kind} {}", i + 1), ink);
+            }
+        }
     }
+    ui.set_cursor_screen_pos(cursor);
 }
 
 impl ViewportView {
@@ -563,6 +589,74 @@ mod tests {
         assert!(view.tools.creature.under_way());
         step(&mut app, &mut view, [18.0, 4.0, was[2]], Press { cancel: true, ..Press::default() });
         assert!(near(at(&app), was));
+    }
+
+    #[test]
+    fn show_flight_follows_the_preview_through_pause_restart_and_edits() {
+        use std::time::{Duration, Instant};
+
+        use ::content::creatures_doc::{Manner, N};
+
+        let t = Temp::new("creature-flight");
+        let (mut app, view) = level(&t);
+        let mut flock = Flock {
+            name: "gulls".into(),
+            creature: "crea:test_gull".into(),
+            count: [1, 2],
+            sources: vec![Source { at: [0.0, 0.0, 4.0], ..Source::default() }],
+            ..Flock::default()
+        };
+        flock.go_about(Manner::from_id("birds").unwrap());
+        let index = app.session.add_flock(flock, None).unwrap();
+        app.creature_apply(CreatureAction::Select(Some(Pick::Flock(index)))).unwrap();
+        let start = Instant::now();
+        let go = |app: &mut App, ms| app.creatures_go(start + Duration::from_millis(ms));
+        let trail = |app: &App| app.creatures.life.flight(index).collect::<Vec<_>>();
+        let glyphs = |app: &App| {
+            let mut marks = Marks::default();
+            view.tools.creature.world(&app.desk(), &mut marks);
+            marks.batches().glyphs.len()
+        };
+
+        app.creatures.restart();
+        go(&mut app, 0);
+        let initial = app.creatures.life.shown().clone();
+        for ms in [100, 200, 300] {
+            go(&mut app, ms);
+        }
+        let path = trail(&app);
+        assert!(path.len() > 1);
+        let without = glyphs(&app);
+        app.creatures.show_flight = true;
+        assert!(glyphs(&app) > without);
+
+        app.creature_apply(CreatureAction::Moving(false)).unwrap();
+        let held = app.creatures.life.shown().clone();
+        go(&mut app, 10_000);
+        assert_eq!(app.creatures.life.shown(), &held);
+        assert_eq!(trail(&app), path);
+
+        app.creatures.restart();
+        assert!(trail(&app).is_empty());
+        go(&mut app, 20_000);
+        assert_eq!(app.creatures.life.shown(), &initial);
+        assert!(!app.creatures.moving);
+        assert_eq!(glyphs(&app), without);
+
+        app.creature_apply(CreatureAction::Moving(true)).unwrap();
+        go(&mut app, 30_000);
+        assert_eq!(app.creatures.life.shown(), &initial);
+        for ms in [30_100, 30_200, 30_300] {
+            go(&mut app, ms);
+        }
+        assert_eq!(trail(&app), path);
+        assert_eq!(app.creatures.life.shown(), &held);
+
+        let wander = app.session.flocks()[index].numbers[N::Wander];
+        app.creature_apply(CreatureAction::Change { flock: index, change: Change::Number(N::Wander, wander + 1.0), drag: false }).unwrap();
+        go(&mut app, 30_300);
+        assert!(trail(&app).is_empty());
+        assert_eq!(glyphs(&app), without);
     }
 
     #[test]

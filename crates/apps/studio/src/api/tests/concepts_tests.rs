@@ -180,7 +180,7 @@ fn only_the_owner_accepts_and_accept_is_one_undo_step_with_the_lfs_rule() {
     assert!(unknown.is_err());
     assert!(!sources.join("concepts").exists());
 
-    // The owner keeps s1 as the key and accepts in the Review panel.
+    // The owner keeps s1 as the key and accepts in History.
     app.dispatch(Action::Concept(ConceptAction::Key { set: set.clone(), cell: Some("eye/s1".into()) }));
     app.dispatch(Action::Review(ReviewAction::Resolve { id: item, verdict: State::Accepted, comment: None }));
     let r = call(&mut api, &mut app, m::CONCEPT_RESULT, json!({"set": set}));

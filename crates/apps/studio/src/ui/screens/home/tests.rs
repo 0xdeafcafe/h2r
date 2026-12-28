@@ -14,6 +14,8 @@ use crate::app::tags_side::Opened;
 use crate::app::{App, ToolKind};
 use crate::headless::{Headless, ONE_CONTEXT};
 use crate::script::{Button, Step};
+use crate::theme::{self, Theme};
+use super::parts::Grid;
 
 const WIDE: [f32; 2] = [1440.0, 900.0];
 
@@ -83,6 +85,13 @@ fn with_no_disc_the_page_asks_for_one_and_opens_what_it_is_given() {
         for id in ["win:screen-home", "##start-disc", "###get-started-open", "###start-devices", "###home-topic-sound", "###home-disc"] {
             h.scene.find(id).unwrap_or_else(|e| panic!("{id}: {e}"));
         }
+        let field = h.scene.find("##start-disc").unwrap().0;
+        let choose = h.scene.find("###start-disc-file").unwrap().0;
+        let panel = h.scene.find("win:home-page").unwrap().0;
+        assert_eq!([field[0] - panel[0], field[1] - panel[1], choose[2] - field[0]], [48.0, 100.0, 640.0]);
+        assert!(h.scene.find("###start-disc-folder").is_err(), "both pickers share Choose");
+        assert_eq!(drawn(&h, "home-news-").len(), 5, "four entries and All of it");
+        assert!(crate::probe::says("home-side", "Your disc"));
         assert!(h.scene.find("###get-started-continue").is_err(), "no session, nothing to carry on with");
         assert!(h.scene.find("###start-disc-use").is_err(), "nothing to use yet");
         assert!(rows(&h).is_empty() && h.scene.find("##home-find").is_err(), "the list has nothing to say yet");
@@ -224,6 +233,7 @@ fn what_is_taken_off_the_list_can_be_put_back() {
     h.step(&mut app, &click("###menu-home-menu-forget")).unwrap();
     h.capture(&mut app, 2).unwrap();
     assert!(rows(&h).is_empty());
+    assert!(drawn(&h, "start-lead")[0].starts_with("ascension"));
     assert_eq!(app.recent_levels().len(), 1);
     app.work_put_back();
     h.capture(&mut app, 2).unwrap();
@@ -234,6 +244,7 @@ fn what_is_taken_off_the_list_can_be_put_back() {
     h.step(&mut app, &Step::Key(Key::Delete, 1)).unwrap();
     h.capture(&mut app, 2).unwrap();
     assert!(rows(&h).is_empty());
+    assert!(drawn(&h, "start-lead")[0].starts_with("ascension"));
     assert_eq!(app.work_taken_off(), Some("Mymap"));
 }
 
@@ -304,9 +315,142 @@ fn in_a_narrow_window_what_needs_you_goes_under_the_list() {
         let mut app = scanned(&t);
         h.capture(&mut app, 4).unwrap();
         assert_eq!(h.scene.windows.iter().any(|w| w.name.contains("home-side")), beside, "{size:?}");
-        let (list, topic) = (h.scene.find("###get-started-more-levels").unwrap().0, h.scene.find("###home-topic-level").unwrap().0);
-        assert!(topic[1] >= list[3]);
+        let (topic, _) = h.scene.find("###home-topic-level").unwrap();
+        if beside {
+            let (starters, _) = h.scene.find("###get-started-more-levels").unwrap();
+            assert!(starters[3] < topic[1], "the starter levels stand above Getting started");
+        }
     }
+}
+
+#[test]
+fn home_card_grid_fits_1000_1440_and_2000_points() {
+    let count = crate::app::guide::TOPICS.len();
+    for (width, across) in [(1000.0, 2), (1440.0, 5), (2000.0, 5)] {
+        let (middle, _) = super::parts::columns(width - 10.0);
+        let grid = Grid::new(middle);
+        assert_eq!(grid.across, across, "{width} pt");
+        assert_eq!(count % across, 0, "every row is full");
+        assert_eq!(grid.bounds(0)[0], [8.0, 8.0]);
+        assert_eq!(grid.bounds(across - 1)[1][0], middle - 8.0);
+        for n in 0..count {
+            let [a, b] = grid.bounds(n);
+            assert_eq!(b[1] - a[1], 62.0);
+            assert!(((b[0] - a[0]) - ((middle - 12.0) / across as f32 - 4.0)).abs() < 1.0);
+            if n % across != 0 {
+                let [before, end] = grid.bounds(n - 1);
+                assert_eq!([a[1], b[1]], [before[1], end[1]]);
+                assert_eq!(end[0] + 4.0, a[0]);
+            }
+            if n >= across {
+                assert_eq!(grid.bounds(n - across)[1][1] + 4.0, a[1]);
+            }
+        }
+    }
+}
+
+#[test]
+fn home_layout_shows_getting_started_and_real_recent_work_at_three_widths() {
+    let _turn = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
+    for width in [1000.0, 1440.0, 2000.0] {
+        for appearance in [Theme::Light, Theme::Dark] {
+            let _appearance = theme::photograph(appearance);
+            let Ok(mut h) = Headless::new([width, 900.0], 1.0) else { return };
+            let t = Temp::new("home-widths");
+            let mut app = scanned(&t);
+            h.capture(&mut app, 4).unwrap();
+            assert!(rows(&h).is_empty() && h.scene.find("###start-lead").is_err());
+            assert!(h.scene.find("##home-find").is_err());
+            let opened = level(&app, "ascension");
+            app.remember_level(opened);
+            let (rgba, [pixels, _]) = h.capture(&mut app, 4).unwrap();
+            let rect = |id: &str| h.scene.find(id).unwrap().0;
+            let [x, y, ..] = rect("win:home-page");
+            let hero = rect("###start-lead");
+            assert!(rows(&h).is_empty(), "the lead has no duplicate");
+            assert!(crate::probe::says("home-page", "You had it open"));
+            assert!(!crate::probe::says("home-page", "No changes recorded"));
+            assert!(crate::probe::says("home-page", "Ground, bases"));
+            assert_eq!(hero, [x + 12.0, y + 40.0, x + 260.0, y + 180.0]);
+            let carry = rect("###get-started-pick-up");
+            assert_eq!([carry[0], carry[1], carry[3]], [x + 276.0, y + 160.0, hero[3]]);
+            assert_eq!(rect("###start-alone")[0], carry[2] + 8.0);
+            for id in ["###home-show-0", "###home-show-1", "###home-show-2", "###home-show-3", "##home-find"] {
+                let filter = rect(id);
+                assert!(filter[1] >= y && filter[3] <= y + 28.0, "{id} in the band");
+            }
+            // No sound render in this fixture. Outside the central icon
+            // the entire frame has the document colour in either theme.
+            let sound = rect("###home-topic-sound");
+            let pixel = |x: f32, y: f32| {
+                let start = 4 * (y as usize * pixels as usize + x as usize);
+                [rgba[start], rgba[start + 1], rgba[start + 2]]
+            };
+            let document = pixel(x + 4.0, y + 50.0);
+            assert_eq!(pixel(sound[0] + 12.0, sound[1] + 15.0), document);
+            assert_eq!(pixel(sound[0] + 54.0, sound[1] + 41.0), document);
+            let card = rect("###home-topic-level");
+            assert_eq!([card[0], card[1], card[3]], [x + 8.0, y + 229.0, y + 291.0]);
+            if width == WIDE[0] {
+                let [left, top, _, foot] = rect("win:home-ways");
+                assert_eq!(x - left, 240.0);
+                assert_eq!(rect("win:home-side")[0] - x, 887.0);
+                for (id, offset) in [("###home-new-level", 32.0), ("###get-started-open", 288.0), ("###home-guide", 448.0)] {
+                    assert_eq!(rect(id), [left, top + offset, left + 239.0, top + offset + 24.0]);
+                }
+                assert_eq!(rect("###home-games")[1], foot - 54.0);
+                assert_eq!(rect("###start-shown")[1], foot - 30.0);
+                assert_eq!(card[2] - card[0], 171.0);
+            }
+
+            let t = Temp::new("home-history");
+            let studio = t.0.join("data/studio");
+            std::fs::create_dir_all(&studio).unwrap();
+            std::fs::write(
+                studio.join("work.json"),
+                json!([
+                    {"key": "tag:vehi:rover", "kind": "tag", "group": "vehi", "title": "Rover", "at": 20},
+                    {"key": "package:practice", "kind": "package", "title": "Practice", "at": 10}
+                ]).to_string(),
+            ).unwrap();
+            let mut app = scanned(&t);
+            let opened = level(&app, "ascension");
+            app.remember_level(opened);
+            h.capture(&mut app, 4).unwrap();
+            assert_eq!(rows(&h), ["Rover", "Practice"]);
+            assert!(crate::probe::says("home-page", "Vehicle"));
+            assert!(crate::probe::says("home-page", "No changes recorded"));
+            let (recent, _) = h.scene.find("###home-was-tag:vehi:rover||").unwrap();
+            assert_eq!([recent[0], recent[1], recent[3]], [x, y + 193.0, y + 233.0]);
+            let (after, _) = h.scene.find("###home-topic-level").unwrap();
+            assert_eq!(after, [card[0], card[1] + 80.0, card[2], card[3] + 80.0]);
+        }
+    }
+}
+
+#[test]
+fn seven_rows_then_the_count_of_the_rest() {
+    let _turn = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
+    let Ok(mut h) = Headless::new(WIDE, 1.0) else { return };
+    let t = Temp::new("home-more");
+    let studio = t.0.join("data/studio");
+    std::fs::create_dir_all(&studio).unwrap();
+    let items: Vec<_> = (1..=9).map(|n| json!({"key": format!("package:p{n}"), "kind": "package", "title": format!("Package {n}"), "at": n})).collect();
+    std::fs::write(studio.join("work.json"), json!(items).to_string()).unwrap();
+    let mut app = scanned(&t);
+    let opened = level(&app, "ascension");
+    app.remember_level(opened);
+    h.capture(&mut app, 4).unwrap();
+    assert_eq!(rows(&h).len(), 7);
+    let page = h.scene.find("win:home-page").unwrap().0;
+    let card = h.scene.find("###home-topic-level").unwrap().0;
+    assert_eq!(card[1] - page[1], 537.0);
+    h.step(&mut app, &click("2 more###home-more")).unwrap();
+    h.capture(&mut app, 2).unwrap();
+    assert_eq!(rows(&h).len(), 9);
+    h.step(&mut app, &click("Fewer###home-more")).unwrap();
+    h.capture(&mut app, 2).unwrap();
+    assert_eq!(rows(&h).len(), 7);
 }
 
 #[test]

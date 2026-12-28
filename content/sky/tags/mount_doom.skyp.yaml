@@ -25,7 +25,6 @@ layers:
       bitmap: 'scenarios\skies\solo\sentinelhq\bitmaps\sky_shq_mtdoombeam'
     - shader: 'scenarios\skies\solo\sentinelhq\shaders\sky_shq_stormcloud4'
       bitmap: 'scenarios\skies\solo\sentinelhq\bitmaps\sky_shq_layer_mask4'
-  cloud: delta
 atmosphere:
   eye: ground
   rayleigh: 1.3

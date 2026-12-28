@@ -14,7 +14,7 @@ use crate::ui::kit::field::{self, Change, Slider};
 use crate::ui::kit::form::Property;
 use crate::ui::kit::tips::Tip;
 use crate::ui::kit::tokens::{self as t, size, space};
-use crate::ui::kit::touch::{end_at, fill, line, touch};
+use crate::ui::kit::touch::{end_at, fill_value as fill, line, touch};
 use crate::ui::screens::parts::{Run, opens, words_in};
 use crate::ui::shell::Cx;
 

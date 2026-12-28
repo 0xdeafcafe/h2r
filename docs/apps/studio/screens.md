@@ -1,7 +1,9 @@
 # Studio screens
 
-Status: Partly built. The trait, its panes and the screens in `all()` are in;
-pages without a screen still draw their old panels.
+Every page uses the shell's docks and document. The last registrations
+in `ui/screens/mod.rs` cover Structure, source items, Forge and documents
+without their own screen (`ui/frame/docking.rs`).
+
 Code: `crates/apps/studio/src/ui/shell/` (`Screen`, `Studio::screen`), screens in
 `crates/apps/studio/src/ui/screens/`.
 Switch: none.
@@ -52,7 +54,7 @@ inside: never a window, a pane's title, a tab, a splitter or a bar.
 | `page` | the page in front |
 | `app`, `actions` | the app, and the commands to run after the frame. A change to a document is an `Action`, so it is one undo step |
 | `gpu` | for pictures and 3D views |
-| `studio` | state the old panels keep on the window |
+| `studio` | state shared across the window |
 | `show_pane(id)` | brings one of the screen's panes in front |
 
 The window's title, menus, toolbar (Back, Save, Undo, Play), document tabs and
@@ -71,8 +73,8 @@ which keeps its own scroll and search from one document to the next.
 | `note` | what its tab says after its name |
 | `draw` | its content, under its title |
 
-They come before the screen's own panes of the same place, and stand beside a
-page with no screen too. The window's own panes (Problems, Output, Changes, Review, Console, Chat) come
+At the left they come after the Level pane or the screen's own, and stand beside
+a page with no screen too. The window's own panes (Problems, Output, Changes, Review, Console) come
 last at the foot of every page ([Docking](frame.md#docking)).
 
 A pane's `place` and size are where it starts. The user can move, size, close
@@ -109,7 +111,8 @@ of `WorldTool::ALL`, so a tool that is not written has no button.
 | `facts` | the chip at the picture's foot: a name, and what is said of it | no chip |
 | `status`, `pressed` | what the next press does, and cells | needed; nothing |
 | `has_others`, `others` | the fly-out behind the corner mark, as `MenuRow`s | none |
-| `taken`, `put_away`, `frame` | what the picture keeps: arm it, put it down, each frame before the picture | nothing |
+| `taken`, `put_away`, `frame`, `drawn` | what the picture keeps: arm it, put it down, each frame before the picture and after it | nothing |
+| `arms` | the tag it has armed the picture with itself, so that this does not take Place | none |
 
 1. Write `ui/screens/world/<tool>.rs` with a struct and `impl Hand`, and add it
    to `hand::all()`.
@@ -121,7 +124,7 @@ Work that is no tool's (block-out, Firefight, Siege, a playtest) is an
 front, whatever tool is in hand. When Physics or the block-out is put away
 from the front, another that is still there takes its place.
 
-What Place puts down is `app.world.piece`: `tag:<class>:<path>`, or
+What Place, Sound and Decal put down is `app.world.piece`: `tag:<class>:<path>`, or
 `kind:<block>` for a new entry of a block (`world_tool::block_piece`). The
 list of pieces is `world::pieces::draw`.
 
@@ -139,11 +142,11 @@ Properties (`world/properties.rs`) is about what is selected:
 
 | Selected | Shows |
 |---|---|
-| nothing | the level: how far it reaches, its parts, faces, scripts, cinematics and game types, and its file |
+| nothing | the level: its name, what players are shown of it, its game types and how near its limits it is, then its parts, what is in it and its file ([design/world.md](design/world.md#select)) |
 | a piece picked in the picture | what it is, its material as a tag field, and its buttons |
 | placements, one or several | their shared fields, where they stand, when they come back, their game types and what the running game says of them ([editor-scenario.md](editor-scenario.md#properties)) |
 | a trigger volume | its box, and what uses it |
-| a nav face, the sky, a live object, a tag; a mesh being edited | the old inspector |
+| a picked face or pixel | the hit in the Inspect pane beside the picture |
 
 ## Rules and limits
 

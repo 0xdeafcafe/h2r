@@ -20,10 +20,11 @@ use crate::app::log::Log;
 use crate::app::path_tool::PathTool;
 #[cfg(feature = "native")]
 use crate::app::{
-    NavHistory, NavLocation, blockout::Blockout, blockout_plan::Plans,
+    NavHistory, NavLocation, blockout_plan::Plans,
     map_text::MapText, physics_lab::PhysicsLab, place_tools::PlaceTools, playtest_shown::Shown,
     playtest_static::Readiness, standing::Standing, tag_doc::TagDoc, textures::Textures, training::Watching,
 };
+use crate::app::blockout::Blockout;
 use crate::app::bsp_areas::BspAreas;
 use crate::app::bsp_edit::BspEdit;
 use crate::app::bsp_surgery::Surgery;
@@ -53,6 +54,13 @@ pub(crate) struct Desk<'a> {
     /// The training round that is watched, of the open level.
     #[cfg(feature = "native")]
     pub(crate) round: Option<&'a Watching>,
+    /// The last look at the open level run with no picture.
+    #[cfg(feature = "native")]
+    pub(crate) apart: Option<&'a crate::play::apart::Look>,
+    /// What the renderer's picture lacks of the run in it, by id; `None`
+    /// when it shows none (`LevelView::run_undrawn`).
+    #[cfg(feature = "native")]
+    pub(crate) undrawn: Option<&'a [u32]>,
     #[cfg(feature = "native")]
     pub(crate) tags: &'a TagDoc,
     #[cfg(feature = "native")]
@@ -78,7 +86,6 @@ pub(crate) struct Desk<'a> {
     /// Scatter and the launcher.
     #[cfg(feature = "native")]
     pub(crate) place_tools: &'a PlaceTools,
-    #[cfg(feature = "native")]
     pub(crate) blockout: &'a Blockout,
     /// Block-out's plan layer and its drafts.
     #[cfg(feature = "native")]
@@ -184,14 +191,11 @@ pub(crate) trait ToolStore {
     /// The text of the recipe file `file`; `None` when there is none.
     fn read_paths(&self, file: &Path) -> std::io::Result<Option<String>>;
     /// Writes the block-out document `file`, whose folder is there.
-    #[cfg(feature = "native")]
     fn write_blockout(&self, file: &Path, text: &str) -> Result<(), String>;
     /// The bytes of a package file a block-out step writes; `None` when
     /// there is none.
-    #[cfg(feature = "native")]
     fn read_file(&self, file: &Path) -> Result<Option<Vec<u8>>, String>;
     /// Makes it hold `bytes`, or removes it for `None`.
-    #[cfg(feature = "native")]
     fn put_file(&self, file: &Path, bytes: Option<&[u8]>) -> Result<(), String>;
 }
 
@@ -211,6 +215,13 @@ pub(crate) struct DeskMut<'a> {
     /// The training round that is watched, of the open level.
     #[cfg(feature = "native")]
     pub(crate) round: Option<&'a Watching>,
+    /// The last look at the open level run with no picture.
+    #[cfg(feature = "native")]
+    pub(crate) apart: Option<&'a crate::play::apart::Look>,
+    /// What the renderer's picture lacks of the run in it, by id; `None`
+    /// when it shows none (`LevelView::run_undrawn`).
+    #[cfg(feature = "native")]
+    pub(crate) undrawn: Option<&'a [u32]>,
     #[cfg(feature = "native")]
     pub(crate) tags: &'a TagDoc,
     #[cfg(feature = "native")]
@@ -234,7 +245,6 @@ pub(crate) struct DeskMut<'a> {
     /// Scatter and the launcher.
     #[cfg(feature = "native")]
     pub(crate) place_tools: &'a mut PlaceTools,
-    #[cfg(feature = "native")]
     pub(crate) blockout: &'a mut Blockout,
     /// Block-out's plan layer and its drafts.
     #[cfg(feature = "native")]
@@ -277,6 +287,10 @@ impl DeskMut<'_> {
             #[cfg(feature = "native")]
             round: self.round,
             #[cfg(feature = "native")]
+            apart: self.apart,
+            #[cfg(feature = "native")]
+            undrawn: self.undrawn,
+            #[cfg(feature = "native")]
             tags: self.tags,
             #[cfg(feature = "native")]
             map_text: self.map_text,
@@ -294,7 +308,6 @@ impl DeskMut<'_> {
             building: self.building,
             #[cfg(feature = "native")]
             place_tools: self.place_tools,
-            #[cfg(feature = "native")]
             blockout: self.blockout,
             #[cfg(feature = "native")]
             plan: self.plan,

@@ -1,7 +1,7 @@
 # Level
 Make a level of your own, or change one from your disc. Your disc is never written to. Your changes are kept in a package, a folder of your own.
 
-opens: *New > Level*; *Level > Scenarios* and pick one; *File > New > New scenario...*
+opens: *New > Level*; *File > New > New...* and choose Level; *File > Open > Open a level...*
 keys: scene, viewport, outliner
 next: geometry = change walls and floors; sky = the time of day and the air; playing = try what you made
 
@@ -16,9 +16,10 @@ next: geometry = change walls and floors; sky = the time of day and the air; pla
 ## Things people do first
 1. *Look round*: Hold the right mouse button and fly with `W`, `A`, `S` and `D`. `F` or a double click goes to a thing.
 2. *Move something*: Press it and drag. Or press `G`, then `X`, `Y` or `Z`, type a number and press `Enter`.
-3. *Add something*: Press `Shift+A` over the picture and pick from the list.
+3. *Add something*: Drag a weapon from *Library > Objects* onto the ground. Or press `Shift+A` over the picture and pick from the list.
 4. *Copy it*: `Cmd+D` makes another. `End` drops it to the ground.
-5. *Take it back*: `Cmd+Z` undoes. `Delete` removes what is picked.
+5. *Change just this one*: Press *Only here* in *Properties*. It gets a copy of its own, and the others like it stay as they are.
+6. *Take it back*: `Cmd+Z` undoes. `Delete` removes what is picked.
 
 ## Getting about
 - *Up and down*: `E` and `Q`, while the right button is held
@@ -30,12 +31,12 @@ next: geometry = change walls and floors; sky = the time of day and the air; pla
 ## What Cmd+S keeps
 Your changes, in your package.
 
-- *A map file*: *File > Export > Export map...*
+- *A map file*: *File > Export > Export map for this game...*
 - *A level others can build*: *File > Export > Share map*. It holds none of the game, so they need their own disc.
 
 ## What the game can't do
 - A level holds only so many of each thing: 255 weapons and vehicles that come back, and an Xbox only 100.
-- A full list grows to make room for one more. Turn *Edit > Allow growing full blocks* off, and it stays as big as the disc made it.
+- A full list grows to make room for one more. Turn *Tools > Write rules > Allow growing full blocks* off, and it stays as big as the disc made it.
 
 ## What ick can't do yet
 - Make a new copy of one of the level's own models. A change to it changes every one.

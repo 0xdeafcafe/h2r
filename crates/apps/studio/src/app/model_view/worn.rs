@@ -55,6 +55,11 @@ pub(crate) struct Painting {
 }
 
 impl Painting {
+    #[cfg(feature = "native")]
+    pub(in crate::app) fn is_empty(&self) -> bool {
+        self.grown.is_empty() && self.paint.is_empty()
+    }
+
     /// Lays it on `files`, those the level's raw pointers select: new
     /// pictures after everything in the level's own. The answer is the
     /// bitmaps that gained some, whole, naming them there.

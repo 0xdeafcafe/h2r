@@ -1,6 +1,6 @@
 //! `voice.*` over the fake voice: no network, no Keychain, no real audio
 //! device (a headless output), nothing written outside the temp directory.
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use serde_json::{Value, json};
 use studio_proto::{code, method as m};
@@ -160,16 +160,12 @@ fn a_missing_key_is_refused_with_the_setup_step_and_no_secret() {
     let e = fails(api.call(&mut app, m::VOICE_SAY, json!({"text": "Superbounce", "play": false})));
     assert_eq!(e.code, code::REFUSED);
     assert!(e.message.contains("add your Fish Audio key"), "{}", e.message);
-    assert!(
-        e.message.contains("security add-generic-password -s fish-audio"),
-        "{}",
-        e.message
-    );
-    assert!(e.message.contains("<your-fish-audio-key>"));
+    let command = crate::voice::key::add_command();
+    assert!(command.as_deref().is_none_or(|c| e.message.contains(c)), "{}", e.message);
     let data = e.data.unwrap();
     assert_eq!(data["step"], "add_key");
     assert_eq!(data["service"], "fish-audio");
-    assert!(data["command"].as_str().unwrap().contains("<your-fish-audio-key>"));
+    assert_eq!(data["command"], json!(command));
     // Nothing was written.
     assert!(!t.0.join("data/announcer/lines").exists());
 
@@ -215,7 +211,7 @@ fn a_clip_id_names_the_file_and_says_how_to_add_it() {
         m::VOICE_SAY,
         json!({"text": "Quad bounce", "clip": "quad-bounce-2", "play": false}),
     );
-    assert!(r["file"].as_str().unwrap().ends_with("announcer/clips/quad-bounce-2.wav"));
+    assert_eq!(Path::new(r["file"].as_str().unwrap()), t.0.join("data/announcer/clips/quad-bounce-2.wav"));
     let ready = &r["ready"];
     assert_eq!(ready["repo_path"], "content/announcer/quad-bounce-2.wav");
     assert_eq!(ready["exists"], false);

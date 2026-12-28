@@ -4,7 +4,7 @@ Status: Built. The disc tests build, replace and export ([notes/2026-12-14-struc
 Code: `crates/tools/structure-import/src/` (`lib.rs`, `scene.rs`, `gltf.rs`, `obj.rs`, `picture.rs`, `names.rs`, `build.rs`, `glb.rs`, `level.rs`, `doc.rs`, `model.rs`, `gltf/pack.rs`, `gltf/skin.rs`), `crates/apps/studio/src/api/structure.rs` (`structure.*`), `crates/apps/studio/src/app/structure.rs` (what the API and the File menu share), `crates/apps/studio/src/ui/menu_commands.rs` (the File items), `crates/apps/studio/src/app/new_map.rs` (`start_new_map_mesh`, `start_restructure`), `crates/tools/starter-map/src/build.rs` (`Mesh`, `build_with`, `restructure`). Tests: `crates/tools/structure-import/src/*_tests.rs`, `crates/apps/studio/src/api/tests/structure_tests.rs`.
 Switch: none.
 
-A mesh file becomes the structure of a map, and a map's structure becomes a mesh file. A mesh is imported once: from then the level lives in Studio and is edited there. Importing a mesh over a map made by New map (Replace) overwrites the structure and every edit made to the level in Studio, and the window says so before it runs. The importer sits between a modelling tool and the same `Brushed` structure the block-out build produces, so the stage installs it as the level's structure BSP. The rule that must hold: the build is deterministic, so the same scene and options give the same structure and report.
+A mesh file becomes the structure of a map, and a map's structure becomes a mesh file. A mesh is imported once: from then the level lives in Studio and is edited there. Importing a mesh over a map made by New map (Replace) puts its structure in place of the old one. The level as it was is kept whole first, and **Undo it** on its entry in [History](design/history.md#maps) puts it back. The importer sits between a modelling tool and the same `Brushed` structure the block-out build produces, so the stage installs it as the level's structure BSP. The rule that must hold: the build is deterministic, so the same scene and options give the same structure and report.
 
 ## Pipeline
 
@@ -225,12 +225,12 @@ A bake is skipped, and the import stands lit flat, when `bake` is false, the bak
 
 | Method | Params | Answers |
 |---|---|---|
-| `structure.import` | `file` (a path on this machine), `title?`, `base_environment?` (default false), `map?`, `placements?` (`keep`\|`template`, with `map`), `kind?` (`multiplayer`\|`campaign`), `template?` (`courtyard`\|`empty`\|`range`, default `empty`), `scale?`, `up?`, `max_picture?`, `replace?`, `bake?` (default true) | `map`, `dir`, `map_id`, `scenario`, `opened`, `imported` (the build report), `bake` (`{job}` or `{skipped}`, "Lighting"), `seconds`, `timings` |
+| `structure.import` | `file` (a path on this machine), `title?`, `base_environment?` (default false), `map?`, `placements?` (`keep`\|`template`, with `map`), `kind?` (`multiplayer`\|`campaign`), `template?` (`courtyard`\|`empty`\|`range`, default `empty`), `scale?`, `up?`, `max_picture?`, `replace?`, `bake?` (default true) | `map`, `dir`, `map_id`, `scenario`, `opened`, `imported` (the build report), `bake` (`{job}` or `{skipped}`, "Lighting"), `replaced`, `seconds`, `timings` |
 | `structure.get` | `map?` (default the open package) | `map`, `path`, `document` (`structure.yaml`), `imported` (from `report.json`) |
 | `structure.pack`, `structure.placed`, `structure.place` | [Ready-made structures](structure-pack.md#in-a-level) | |
 | `structure.export` | `file` (ends in `.glb`, folder exists), `bsp?` (index into the scenario's BSPs, default 0), `collision?`, `portals?` (both default true) | `file`, `bsp` (the structure's tag path), `meshes`, `triangles`, `drawn_triangles`, `collision_triangles`, `portals`, `materials`, `pictures`, `bytes`, `notes`, `seconds`, `timings` |
 
-`structure.import` waits for the build, then starts the GPU bake unless `bake` is false ("Lighting"); it does not wait for the bake. Without `map` it builds a new map: `title` defaults to the file's stem, the placements (spawns, flags, crates) are the template's, and `replace` overwrites a package of that name.
+`structure.import` waits for the build, then starts the GPU bake unless `bake` is false ("Lighting"); it does not wait for the bake. Without `map` it builds a new map: `title` defaults to the file's stem, the placements (spawns, flags, crates) are the template's, and `replace` puts it in the place of the map of that name, which is kept (`replaced`, `map.bring_back`; [editor-scenario.md](editor-scenario.md#in-place-of-another-map)).
 
 On a new map, `base_environment: true` uses the first sky and scenery palette of the base while clearing its placements. A missing first sky fails the build. Supplying `base_environment` with `map` is `INVALID_PARAMS`.
 
@@ -243,6 +243,9 @@ The build reports how long each stage took, wall time in seconds, so its speed c
 | Stage | From | What it covers |
 |---|---|---|
 | `read` | Studio | The mesh file read to a scene (`structure_import::read`) |
+| `prepare` | `starter_map` | The template made ready: its sky drawn and its ground cut and its materials read. A build into a map made before has the check of its package here too |
+| `base` | the same | The base map, or the package's own with its edits, and the shared caches read and parsed |
+| `dress` | the same | The pictures laid once over the ground (`Ground::overs`) |
 | `gather` | `structure_import::build` | The scene to triangles and materials |
 | `faces` | the same | Triangles to drawn faces |
 | `collision` | the same | The collider's set-up (`Collider::new`) |
@@ -250,7 +253,7 @@ The build reports how long each stage took, wall time in seconds, so its speed c
 | `place` | the same | Faces into rooms (`place`, `rooms`, `join_rooms`), summed over the rounds, `count` the rounds; `by_name` once for rooms by name; 0 for a level of one room |
 | `finish` | the same | The collision finished, then the report and the structure checked |
 | `light` | `kit::install_with` | `light::bake` |
-| `bitmaps` | the same | Every bitmap converted, the lightmap page and the sky's picture included, `count` the conversions |
+| `bitmaps` | the same | Every bitmap converted, the lightmap page and the sky's picture included, `count` the bitmaps. One this process packed before is taken as it was (`content_kit::stage::bitmaps`) |
 | `render` | the same | The render parts of the faces |
 | `structure` | the same | `Structure::write` |
 | `closure` | `map::lay_out` | `tags::repo::closure` over the base |
@@ -264,7 +267,7 @@ The disc test `a_disc_level_goes_out_and_comes_back` prints the rows as `level t
 | `structure.import {map, placements}` | What happens |
 |---|---|
 | `keep` (default) | The package's structure is replaced and its scenario is kept as saved: every placement, palette, script and name (`starter_map::restructure`) |
-| `template` | The package is built again from its template (`template` param, else the one `report.json` names) as a new map, over the old package |
+| `template` | The package is built again from its template (`template` param, else the one `report.json` names) as a new map, in the place of the old one, which is kept ([editor-scenario.md](editor-scenario.md#in-place-of-another-map)) |
 
 A keep rebuild takes the package as saved, so an open package with unsaved edits is `REFUSED`. It needs a package made by `map.new` (with a `report.json`); a map edited from the disc is refused.
 
@@ -305,6 +308,10 @@ A map's own mesh with no collision mesh is solid where it is drawn. A scene with
 | Mark | A structure of the disc has the disc mark in a last chunk of type `hdMk`, which readers skip. The structure of a map New map made has none ([structure-pack.md](structure-pack.md#built-from-your-disc)) |
 | Refused | A BSP index past the scenario's BSPs (`INVALID_PARAMS`); a BSP with no geometry |
 
+## In the browser
+
+**New scenario from mesh** and **Export structure as GLB** are in the File menu. The browser builds a new multiplayer scenario from one selected mesh and downloads the saved structure of the first BSP. The [browser editor guide](../studio-web/web-editor.md#level-meshes) describes file and rendering limits.
+
 ## In the window
 
 Three File menu items and a mesh file dropped on the window run the importer without the agent API. Each item opens a file dialog and calls the `App` method the matching `structure.*` call calls (`app/structure.rs`); a disabled item shows its reason as a tooltip. The window does not wait for a build: it starts it and `poll_new_map` finishes it, opening the map and starting the GPU bake as `structure.import` does ("Lighting"). The result or the refusal goes to the status line.
@@ -324,7 +331,7 @@ A mesh (`.glb`, `.gltf` or `.obj`, any case) dropped on the window is checked by
 | A disc open, no New map package open | Starts a new map from the mesh, titled from the file's stem, as **New map from mesh...** does |
 | A New map package open | Asks (`ui/mesh_ask.rs`): **New map** or **Replace structure**. **Replace structure** is off with its reason when **Replace structure from mesh...** is (unsaved edits) |
 
-The question, for a drop, reads "<file> can start a new map, or replace the structure of <map>." and, for the File item, "Replace the structure of <map> with <file>?". Both go on with "Replacing the structure of <map> overwrites the level: every edit made to it in Studio is lost." and offer **Cancel** (Escape too) and **Replace structure**; a drop also offers **New map**. One mesh is taken at a time. The agent API asks nothing: `structure.import` replaces when `map` or `replace` says so.
+The question, for a drop, reads "<file> can start a new map, or replace the structure of <map>." and, for the File item, "Replace the structure of <map> with <file>?". Both go on with "Replacing the structure of <map> puts other walls and ground in. The level as it is now is kept: Undo it in History puts it back whole." and offer **Cancel** (Escape too) and **Replace structure**; a drop also offers **New map**. One mesh is taken at a time. The agent API asks nothing: `structure.import` replaces when `map` or `replace` says so.
 
 A scale, an up axis, a template, another kind or another BSP need the API.
 

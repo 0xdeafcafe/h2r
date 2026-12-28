@@ -1,0 +1,37 @@
+screen: layout.form
+view: form
+backing: shell
+states:
+  focus-0:
+    focus: 0
+  send:
+    focus: 3
+  full:
+    focus: 1
+widgets:
+  title:
+    text: "Title"
+  error:
+    text: "{error}"
+rows:
+  row.0:
+    kind: text
+    text: "Name"
+    value: "Blood Gulch night"
+    help: "What the game is called in the list."
+  row.1:
+    kind: value
+    text: "Players"
+    values: ["4", "8", "16"]
+    current: 1
+    help: "How many can join."
+  row.2:
+    kind: pick
+    text: "Who can join"
+    values: ["Anyone", "Friends"]
+    current: 0
+    help: "Who sees the game in their list."
+  row.3:
+    kind: action
+    text: "Create"
+    help: "Make the game with these choices."

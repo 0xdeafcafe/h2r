@@ -5,6 +5,7 @@
 //! structure, and what a press picks that is not placed at all (`seen`).
 
 mod area;
+mod level;
 mod placed;
 #[cfg(feature = "native")]
 mod seen;
@@ -25,21 +26,23 @@ use crate::app::bsp_areas::AreaMode;
 #[cfg(feature = "native")]
 use crate::app::environment::SkyPick;
 #[cfg(feature = "native")]
+use crate::app::own_tags::{OwnAction, shared_of};
+#[cfg(feature = "native")]
 use crate::app::world_pick::Picked;
 use crate::app::world_tool::WorldTool;
-use crate::app::{Action, App, MapFacts, Selection};
+use crate::app::{Action, App, Selection};
 #[cfg(feature = "native")]
 use crate::play::select::selected_object;
 use crate::theme;
 use crate::ui::interact;
-use crate::ui::kit::button::{self, Button, Tone};
+use crate::ui::kit::button::{Button, Tone};
 use crate::ui::kit::feedback::{self, Level};
-use crate::ui::kit::field::{Change, Combo, Shown, TagField, TagHit};
+use crate::ui::kit::field::{Change, Shown, TagField, TagHit};
 use crate::ui::kit::form;
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::row::Row;
 use crate::ui::kit::tips::Tip;
-use crate::ui::kit::tokens::{DIM, space};
+use crate::ui::kit::tokens::space;
 use crate::ui::kit::touch::scroll;
 use crate::ui::shell::Cx;
 
@@ -79,7 +82,9 @@ pub(super) fn about(app: &App) -> About {
         return About::Shape;
     }
     #[cfg(feature = "native")]
-    if let Some(pick) = app.pairing.environment.picked {
+    if app.structure_shelf.picked.is_some() {
+        return About::Structure;
+    } else if let Some(pick) = app.pairing.environment.picked {
         return About::Sky(pick);
     }
     let session = &app.session;
@@ -187,7 +192,13 @@ fn made_by(source: &str) -> &str {
 
 pub(super) fn shown(ui: &Ui, id: &str, tip: Tip<'_>, words: &str) {
     land::property(ui, id, tip, None, |w| {
-        Shown::new(id, tip, words, w).show(ui);
+        let visible = crate::ui::kit::words::fit(ui, words, w - space::FIELD);
+        if visible == words {
+            Shown::new(id, tip, words, w).show(ui);
+        } else {
+            let note = if tip.note.is_empty() { words.to_owned() } else { format!("{words}\n{}", tip.note) };
+            Shown::new(id, tip.note(&note), &visible, w).show(ui);
+        }
     });
 }
 
@@ -215,16 +226,17 @@ fn fact(cx: &Cx<'_, '_>, id: &str, tip: Tip<'_>, value: Result<String, &str>) {
         Ok(words) => shown(cx.ui, id, tip, &words),
         Err(why) => {
             land::property(cx.ui, id, tip, None, |w| {
-                Shown { ink: DIM, ..Shown::new(id, tip.note(why), "Not read", w) }.show(cx.ui);
+                Shown::new(id, tip.note(why), "Not read", w).show(cx.ui);
             });
         }
     }
 }
 
 pub(super) struct Properties {
-    open: [bool; 4],
-    /// The open map's header, for the level and the revision it was read at.
-    facts: Option<(String, u64, Option<MapFacts>)>,
+    /// The bands of a piece of the level.
+    #[cfg(feature = "native")]
+    open: [bool; 2],
+    level: level::LevelSide,
     placed: placed::Placed,
     volume: volume::Volume,
     #[cfg(feature = "native")]
@@ -236,8 +248,9 @@ pub(super) struct Properties {
 impl Default for Properties {
     fn default() -> Self {
         Self {
-            open: [true, true, true, false],
-            facts: None,
+            #[cfg(feature = "native")]
+            open: [true, true],
+            level: Default::default(),
             placed: Default::default(),
             volume: Default::default(),
             #[cfg(feature = "native")]
@@ -256,7 +269,7 @@ impl Properties {
             About::Nothing => {
                 feedback::empty(ui, "properties-none", Icon::Level, "No level is open", "Open one to work on it", None, room);
             }
-            About::Level => scroll(ui, "##world-properties-level", room, || self.level(cx)),
+            About::Level => scroll(ui, "##world-properties-level", room, || self.level.draw(cx)),
             // Its tool is in hand whenever it is open.
             #[cfg(not(feature = "native"))]
             About::Shape => {
@@ -276,7 +289,13 @@ impl Properties {
             About::Placed => scroll(ui, "##world-properties-placed", room, || self.placed.draw(cx)),
             About::Volume(index) => scroll(ui, "##world-properties-volume", room, || self.volume.draw(cx, index)),
             #[cfg(feature = "native")]
-            About::Structure => scroll(ui, "##world-properties-structure", room, || self.structure.draw(cx)),
+            About::Structure => scroll(ui, "##world-properties-structure", room, || {
+                if super::structures::inspecting(cx) {
+                    super::structures::inspect(cx);
+                } else {
+                    self.structure.draw(cx);
+                }
+            }),
             #[cfg(feature = "native")]
             seen => scroll(ui, "##world-properties-seen", room, || match seen {
                 About::Shape => self.seen.shape(cx),
@@ -370,6 +389,29 @@ impl Properties {
         let [x, y, z] = r.point;
         shown(cx.ui, "piece-at", Tip::new("Pressed at", "Where on it the press landed, in world units"), &format!("{x:.2}, {y:.2}, {z:.2}"));
         self.piece_acts(cx, picked);
+        if matches!(r.pick_kind(), Some(PickKind::Cluster | PickKind::Instance)) {
+            Self::piece_own(cx, picked);
+        }
+    }
+
+    /// **Only here**: a material of its own for this part of the level, or
+    /// the shared one again (docs/apps/studio/click-to-edit.md).
+    #[cfg(feature = "native")]
+    fn piece_own(cx: &mut Cx<'_, '_>, picked: &Picked) {
+        let Some(material) = picked.source.tag else { return };
+        let refusal = cx.app.own_refusal();
+        let own = shared_of(&cx.app.tags, material).is_some();
+        let (id, words, icon, does) = if own {
+            ("piece-share", "Back to shared", Icon::Undo, "Gives this part of the level the shared material again, and drops the copy and what was changed of it")
+        } else {
+            ("piece-own", "Only here", Icon::Pin, "Gives every face of this material in this part of the level a copy of it to change. The rest of the level keeps it")
+        };
+        let mut hit = false;
+        land::acts(cx.ui, |w| hit = Button::new(id, words, does).icon(icon).width(w).off(refusal.as_deref()).show(cx.ui));
+        if hit {
+            // What is picked in the picture is what is meant.
+            cx.actions.push(Action::Own(if own { OwnAction::Share(material) } else { OwnAction::Make { tag: material, here: None } }));
+        }
     }
 
     #[cfg(feature = "native")]
@@ -384,9 +426,9 @@ impl Properties {
             groups.iter().flat_map(|g| g.clusters.iter().chain(&g.instances)).any(|row| row.target == t && !row.local)
         });
         let two = area.is_some() || water.is_some();
-        land::acts(ui, |w| {
-            let half = if two { ((w - space::WORD) * 0.5).floor() } else { w };
-            if Button::new("piece-go", "Go to it", "Brings it to the middle of the picture").width(half).show(ui) {
+        land::action_row(ui, |w, buttons| {
+            let half = if two { ((w - space::word()) * 0.5).floor() } else { w };
+            if buttons.show(Button::new("piece-go", "Go to it", "Brings it to the middle of the picture").width(half)) {
                 match area {
                     Some(t) => {
                         cx.app.frame_area(t);
@@ -394,13 +436,10 @@ impl Properties {
                     None => parts::go_to(cx.app, r.point, 0.0),
                 }
             }
-            if two {
-                ui.same_line_with_spacing(0.0, space::WORD);
-            }
             if let Some(t) = area {
                 let off = shared.then_some("A shared map holds this part of the level, so it cannot be saved here");
                 let does = "Changes its corners and faces";
-                if Button::new("piece-geometry", "Edit its shape", does).tone(Tone::Primary).width(half).off(off).show(ui) {
+                if buttons.show(Button::new("piece-geometry", "Edit its shape", does).tone(Tone::Primary).width(half).off(off)) {
                     cx.actions.push(Action::Area(AreaAction::Edit(t)));
                 }
             } else if let Some(id) = &water
@@ -410,134 +449,6 @@ impl Properties {
                 cx.app.info(why);
             }
         });
-    }
-
-    /// The level itself.
-    fn level(&mut self, cx: &mut Cx<'_, '_>) {
-        let ui = cx.ui;
-        // A map file opened by itself is no map of the source.
-        let named = cx.app.loaded_map().or_else(|| cx.app.session.map_name().filter(|_| cx.app.session.source().is_some()));
-        let Some(map) = named.map(str::to_owned) else {
-            land::say(ui, Level::Info, "This level has no map file yet");
-            return;
-        };
-        let rev = cx.app.session.world_rev();
-        if self.facts.as_ref().is_none_or(|(m, r, _)| *m != map || *r != rev) {
-            self.facts = Some((map.clone(), rev, cx.app.map_facts()));
-        }
-        let name = land::level(cx.app);
-        form::band(ui, "level-itself", &name, if name == map { "" } else { &map }, &mut self.open[2]);
-        if self.open[2] {
-            self.level_facts(cx);
-        }
-        form::band(ui, "level-file", "File", "", &mut self.open[3]);
-        if self.open[3] {
-            self.file(cx);
-        }
-    }
-
-    fn level_facts(&self, cx: &mut Cx<'_, '_>) {
-        const NO_SHAPE: &str = "The level's shape has not been read yet";
-        const NO_SCRIPTS: &str = if cfg!(feature = "native") { "The level's scripts did not read" } else { "Not read. They need the game's own file, default.xbe, which a disc or a game folder has" };
-        const NO_SCENES: &str = if cfg!(feature = "native") { "The level's cinematics did not read" } else { "Not read. They are in the level's scripts, which need the game's own file, default.xbe" };
-        let counts = cx.app.level_counts();
-        #[cfg(feature = "native")]
-        if let Some(c) = cx.app.compare() {
-            let words = c.origin.sandbox.map_or_else(|| format!("Halo 1's {}", c.origin.map), |s| format!("Halo 1's {}, {} sandbox", c.origin.map, s.short()));
-            let why = c.view.as_ref().err().map(|why| format!("Its Halo 1 level cannot be laid over it: {why}"));
-            let tip = Tip::new("Made from", "The level it was converted from. Halo 1 overlay, in View, draws that one over it");
-            shown(cx.ui, "level-from", tip.note(why.as_deref().unwrap_or_default()), &words);
-        }
-        fact(cx, "level-size", Tip::new("Reaches", "How far it goes along X, Y and Z, in world units"), counts.size.map(|_| counts.size_words()).ok_or(NO_SHAPE));
-        fact(cx, "level-bsps", Tip::new("Parts", "The BSPs the level is cut into. The game holds one at a time"), Ok(counts.bsps.to_string()));
-        fact(cx, "level-faces", Tip::new("Faces", "The triangles of its ground, walls and built-in pieces"), Ok(theme::thousands(counts.faces)));
-        let scripts = counts.scripts.map(|_| counts.scripts_words()).ok_or(NO_SCRIPTS);
-        fact(cx, "level-scripts", Tip::new("Scripts", "What the level does by itself"), scripts);
-        let scenes = counts.cinematics.map(|_| counts.cinematics_words()).ok_or(NO_SCENES);
-        fact(cx, "level-cinematics", Tip::new("Cinematics", "The scenes its scripts play"), scenes);
-        let types = self.facts.as_ref().and_then(|(_, _, f)| f.as_ref()).map(|f| match f.game_types.as_slice() {
-            [] => "None".to_owned(),
-            types => types.join(", "),
-        });
-        let tip = Tip::new("Game types", "Those whose starts, flags, hills or balls are placed in it");
-        fact(cx, "level-game-types", tip, types.ok_or("The map file did not open"));
-        #[cfg(feature = "native")]
-        {
-            Self::drawn(cx);
-            let off = cx.app.picture_off();
-            land::acts(cx.ui, |w| {
-                let does = "The picture, the name and the description the game lists the level by";
-                if Button::new("level-picture", "Set its picture\u{2026}", does).width(w).off(off).show(cx.ui) {
-                    cx.actions.push(Action::LevelPicture);
-                }
-            });
-        }
-    }
-
-    /// Which part of a level of several the game draws.
-    #[cfg(feature = "native")]
-    fn drawn(cx: &mut Cx<'_, '_>) {
-        let ui = cx.ui;
-        let list = cx.app.scenario_bsps();
-        if list.len() < 2 {
-            return;
-        }
-        let r = &cx.app.areas.rendered;
-        let says = r.status_line();
-        let off = r.refusal().map(|why| format!("The game cannot change it: {why}"));
-        let on = r.shown().and_then(|i| list.iter().position(|b| b.index == i));
-        let words: Vec<&str> = list.iter().map(|b| b.name.as_str()).collect();
-        let is = match (r.switch.is_some(), on) {
-            (true, _) => "Loading",
-            (false, Some(n)) => words[n],
-            (false, None) => "Every part",
-        };
-        let mut follow = r.follow;
-        let mut picked = None;
-        let tip = Tip::new("The game draws", "Which part of the level the running game holds and draws").note(&says);
-        land::property(ui, "level-drawn", tip, None, |w| {
-            picked = Combo::new("level-drawn", tip, is, w).off(off.as_deref()).choose(ui, &words, on.unwrap_or(usize::MAX));
-        });
-        if let Some(n) = picked {
-            cx.actions.push(Action::Area(AreaAction::Render(list[n].index)));
-        }
-        let tip = Tip::new("Follow the camera", "While the game is held, it draws the part the camera goes into");
-        land::property(ui, "level-follow", tip, None, |_| {
-            if button::toggle(ui, "level-follow", &tip, &mut follow, false, None) {
-                cx.actions.push(Action::Area(AreaAction::Follow(follow)));
-            }
-        });
-    }
-
-    fn file(&self, cx: &mut Cx<'_, '_>) {
-        let ui = cx.ui;
-        let Some(facts) = self.facts.as_ref().and_then(|(_, _, f)| f.as_ref()) else {
-            land::say(ui, Level::Warning, "The map file did not open");
-            return;
-        };
-        let (size, sum, path) = (format!("{} MB", facts.megabytes()), facts.checksum_hex(), facts.scenario_path.clone());
-        shown(cx.ui, "level-file-size", Tip::new("Size", "How big the map file says it is"), &size);
-        shown(cx.ui, "level-file-sum", Tip::new("Checksum", "The number the map file carries to say it is whole"), &sum);
-        let tip = Tip::new("Scenario", "The tag that everything placed in the level is in").note(&path);
-        let mut open = false;
-        land::property(ui, "level-scenario", tip, None, |width| {
-            let field = TagField {
-                id: "level-scenario",
-                tip,
-                icon: Icon::Level,
-                path: &path,
-                class: "scnr",
-                missing: false,
-                takes: &[],
-                width,
-                change: Change::None,
-                off: Some("A level has one scenario, its own"),
-            };
-            open = field.show(ui) == Some(TagHit::Open);
-        });
-        if open {
-            parts::open_tag(cx, &path, Some(*b"scnr"));
-        }
     }
 }
 

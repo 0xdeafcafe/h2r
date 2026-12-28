@@ -2,7 +2,7 @@
 //! tags' paths split on `\` and `/` into folders like a file tree, each
 //! folder with the count of the tags under it. Only the rows of expanded
 //! folders are listed (`Tree::rows`), so 24 000 tags cost the rows on view.
-use std::collections::{BTreeMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 
 /// One tag the tree holds.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -185,18 +185,6 @@ impl Tree {
     pub fn position(&self, rows: &[Row], address: &str) -> Option<usize> {
         rows.iter().position(|r| matches!(&self.nodes[r.node], Node::Tag { address: a, .. } if a == address))
     }
-
-    /// Whether this tag shares its displayed name with a sibling beside it.
-    pub fn has_adjacent_namesake(&self, rows: &[Row], index: usize) -> bool {
-        let row = rows[index];
-        let Node::Tag { name, .. } = &self.nodes[row.node] else { return false };
-        let before = index.checked_sub(1).and_then(|i| rows.get(i));
-        let after = rows.get(index + 1);
-        before.into_iter().chain(after).any(|other| {
-            other.depth == row.depth
-                && matches!(&self.nodes[other.node], Node::Tag { name: other_name, .. } if name.eq_ignore_ascii_case(other_name))
-        })
-    }
 }
 
 /// Which folders of a tag tree are open, kept across frames, as the
@@ -306,24 +294,6 @@ mod tests {
     }
 
     #[test]
-    fn adjacent_namesakes_are_marked_in_their_own_folder_only() {
-        let tags = [
-            tag("weapons/sniper_rifle", "weap"),
-            tag("weapons/sniper_rifle", "hlmt"),
-            tag("weapons/sniper_rifle", "mode"),
-            tag("scenery/sniper_rifle", "scen"),
-            tag("weapons/smg", "weap"),
-        ];
-        let tree = Tree::build(&tags);
-        let rows = tree.rows(&tree.folders());
-        let namesakes: Vec<_> = (0..rows.len())
-            .filter(|&i| tree.has_adjacent_namesake(&rows, i))
-            .map(|i| label(&tree, rows[i]))
-            .collect();
-        assert_eq!(namesakes, [" sniper_rifle.hlmt", " sniper_rifle.mode", " sniper_rifle.weap"]);
-    }
-
-    #[test]
     fn a_folder_lists_its_own_tags_then_its_subfolders() {
         let mut tags = sample();
         tags.push(tag("scenarios\\multi\\readme", "unic"));
@@ -383,5 +353,31 @@ mod tests {
         assert_eq!(folders_of("a/b\\c"), ["a", "a\\b"]);
         assert_eq!(folders_of("a\\b\\c"), ["a", "a\\b"]);
         assert!(folders_of("c").is_empty());
+    }
+}
+
+#[derive(Default, serde::Deserialize, serde::Serialize)]
+#[serde(default)]
+pub(super) struct Restart {
+    open: BTreeSet<String>,
+    closed_in_filter: BTreeSet<String>,
+    filter: String,
+}
+
+impl Folds {
+    pub(super) fn restart(&self) -> Restart {
+        Restart {
+            open: self.open.iter().cloned().collect(),
+            closed_in_filter: self.closed_in_filter.iter().cloned().collect(),
+            filter: self.filter.clone(),
+        }
+    }
+
+    pub(super) fn from_restart(kept: Restart) -> Self {
+        Self {
+            open: kept.open.into_iter().collect(),
+            closed_in_filter: kept.closed_in_filter.into_iter().collect(),
+            filter: kept.filter,
+        }
     }
 }

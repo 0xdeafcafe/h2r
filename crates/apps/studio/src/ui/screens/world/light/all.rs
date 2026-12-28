@@ -53,21 +53,29 @@ pub(super) fn users(cx: &mut Cx<'_, '_>, of: &Row) {
         let id = format!("light-user-{}", r.id);
         light(cx, &id, r, 0);
     }
-    if users.len() > 1 {
-        land::say(cx.ui, Level::Info, "A change of its light is for all of them");
-    }
 }
 
-pub(super) fn list(cx: &mut Cx<'_, '_>) {
+pub(super) fn list(cx: &mut Cx<'_, '_>, glow_only: bool) {
     let ui = cx.ui;
     let mut near = cx.app.lighting_tool.in_view;
     if land::tick(ui, "light-in-view", "Show", "Only those in the picture", "Leaves out the lights the camera does not see", &mut near) {
         cx.app.lighting_tool.in_view = near;
     }
     let rows = cx.app.lighting_tool.rows.clone();
+    let here = cx.app.bsp_now().filter(|_| cx.app.bsp_only());
     let mut any = false;
     for kind in LightKind::ALL {
-        let of: Vec<&Row> = rows.iter().filter(|r| r.kind() == kind && (!near || r.in_view)).collect();
+        if glow_only && kind != LightKind::Emitter {
+            continue;
+        }
+        let of: Vec<&Row> = rows
+            .iter()
+            .filter(|r| {
+                r.kind() == kind
+                    && (!near || r.in_view)
+                    && (here.is_none() || in_bsp(kind, here, r.bsp.or_else(|| r.position.and_then(|position| cx.app.bsp_at(position)))))
+            })
+            .collect();
         if of.is_empty() {
             continue;
         }
@@ -90,7 +98,33 @@ pub(super) fn list(cx: &mut Cx<'_, '_>) {
         }
     }
     if !any {
-        let words = if near { "No light of the level is in the picture" } else { "No light here yet. Press on the picture to put one down" };
+        let words = if near {
+            "Turn off the picture filter to see more lights."
+        } else if glow_only && cx.app.pairing.published.is_none() {
+            "Play the level to read its glowing surfaces."
+        } else if here.is_some() {
+            "No lights match in this BSP. Turn off Only this BSP to browse the level."
+        } else {
+            "There are no lights in this list."
+        };
         land::say(ui, Level::Info, words);
+    }
+}
+
+fn in_bsp(kind: LightKind, here: Option<u16>, light: Option<u16>) -> bool {
+    here.is_none() || matches!(kind, LightKind::Tag | LightKind::Sun) || here == light
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn light_browser_filters_positioned_lights_by_bsp_and_keeps_shared_tags() {
+        assert!(in_bsp(LightKind::Placed, Some(2), Some(2)));
+        assert!(!in_bsp(LightKind::Placed, Some(2), Some(1)));
+        assert!(!in_bsp(LightKind::Emitter, Some(2), None));
+        assert!(in_bsp(LightKind::Tag, Some(2), None));
+        assert!(in_bsp(LightKind::Emitter, None, None));
     }
 }

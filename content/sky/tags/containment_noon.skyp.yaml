@@ -12,7 +12,5 @@ bodies:
   - kind: ring
     art:
       shader: 'scenarios\skies\multi\containment\shaders\ring_clear_afternoon'
-layers:
-  cloud: containment
 atmosphere:
   eye: ground

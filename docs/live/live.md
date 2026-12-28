@@ -8,7 +8,7 @@ maps, co-op sessions and a relay, and the client HLE (`crates/live/live-hle`)
 starts at [Client HLE: sign-in](live-hle/live-client-hle.md#client-hle-sign-in). It is on in the app
 builds and opt-in for `h2 play` (`--live`). Sections 1 to 3 and 6 are the
 original design and investigation; the HLE sections say what the game does
-now. Not built: the in-game Create/Recover account menu
+now. Not built: an in-game Create/Recover account menu
 ([In-game account setup](live-hle/live-client-hle-offline.md#in-game-account-setup)) and federation.
 
 Players sign in with a gamertag, see the message of the day, join

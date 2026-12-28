@@ -16,7 +16,7 @@ use crate::app::{App, tag_api};
 /// A picture: a bitmap, and which image of it.
 type Picture = (TagId, usize);
 
-const NOBODY: &str = "Nobody else wears its pictures";
+const NOBODY: &str = "No other material shows its pictures";
 const NO_SLOT: &str = "Its material does not say which pictures it shows, so it can't be given others";
 
 /// The slots of `shader` that show one of `of`, each with which.
@@ -27,6 +27,12 @@ fn slots(shader: &ShaderTag, of: &BTreeSet<Picture>, find: impl Fn(&str) -> Opti
         of.contains(&picture).then_some((slot, picture))
     };
     (0..shader.slots(SlotKind::Bitmap)).filter_map(shows).collect()
+}
+
+/// Whether another of the materials `all` of a model than the one with
+/// `shader` shows `picture`.
+fn beside(all: &[Made], shader: &str, (bitmap, image): Picture) -> bool {
+    all.iter().filter(|m| m.shader != shader).flat_map(|m| &m.sheets).any(|s| (s.bitmap, s.image) == (bitmap, image))
 }
 
 /// Why a material that `others` wear too is not given pictures of its own.
@@ -40,8 +46,9 @@ impl App {
     }
 
     /// Why material `made` of render model `mode` can't be given pictures of
-    /// its own, when it can't.
-    pub(crate) fn own_pictures_off(&self, graph: &Graph, mode: TagId, made: &Made) -> Option<String> {
+    /// its own, when it can't. The other model of the same weapon, `two`, can
+    /// have the material as well: it shows the copies, which are alike.
+    pub(crate) fn own_pictures_off(&self, graph: &Graph, mode: TagId, two: Option<TagId>, made: &Made) -> Option<String> {
         if self.browsing().is_some() || !self.session.is_open() {
             return Some(NO_LEVEL.to_owned());
         }
@@ -50,21 +57,28 @@ impl App {
             Err(why) => return Some(why),
         };
         let locked = self.shown_tags().refusal(shader).map(|why| format!("Its material can't be changed: {why}"));
-        locked.or_else(|| shared(&wearing(&[shader].into(), mode, graph)))
+        let shared = || shared(&wearing(&[shader].into(), mode, two, graph));
+        locked.or_else(shared).or_else(|| self.with_others(graph, mode, made, shader).is_empty().then(|| NOBODY.to_owned()))
+    }
+
+    /// The pictures that lie once on material `made` of render model `mode`,
+    /// which is `shader`, and that another material shows, there or anywhere.
+    fn with_others(&self, graph: &Graph, mode: TagId, made: &Made, shader: TagId) -> BTreeSet<Picture> {
+        let all = self.all_materials(mode);
+        let shown = |p: &Picture| beside(&all, &made.shader, *p) || self.wearers_of(graph, mode, &[*p].into(), Some(shader)).many().is_some();
+        once(made).into_iter().filter(shown).collect()
     }
 
     /// Gives material `made` of render model `mode` a copy of each of its
-    /// pictures that lies on it once and that others wear, as one step of
-    /// Undo: how many those are.
-    pub(crate) fn own_pictures(&mut self, graph: &Graph, mode: TagId, made: &Made) -> Result<usize, String> {
-        if let Some(why) = self.own_pictures_off(graph, mode, made) {
+    /// pictures that lies on it once and that other models or other materials
+    /// of this one show, as one step of Undo: how many those are. `two` is
+    /// as in [`Self::own_pictures_off`].
+    pub(crate) fn own_pictures(&mut self, graph: &Graph, mode: TagId, two: Option<TagId>, made: &Made) -> Result<usize, String> {
+        if let Some(why) = self.own_pictures_off(graph, mode, two, made) {
             return Err(why);
         }
         let shader = self.material_of(made)?;
-        let worn: BTreeSet<Picture> = once(made).into_iter().filter(|p| self.wearers_of(graph, mode, &[*p].into()).many().is_some()).collect();
-        if worn.is_empty() {
-            return Err(NOBODY.to_owned());
-        }
+        let worn = self.with_others(graph, mode, made, shader);
         let open = self.disc().read(("own pictures", u64::from(shader.0)), || self.shader_doc(shader))?;
         let slots = slots(&open.shader, &worn, |path| tag_api::find_tag(self.shown_tags(), &format!("bitm:{path}")));
         let of: Vec<Picture> = worn.into_iter().filter(|p| slots.iter().any(|(_, at)| at == p)).collect();
@@ -92,7 +106,17 @@ impl App {
 
 #[cfg(test)]
 mod tests {
+    use super::super::laid::Sheet;
     use super::*;
+
+    #[test]
+    fn a_picture_another_material_of_the_model_shows_is_not_its_own() {
+        let sheet = |bitmap, image| Sheet { name: "Base map".to_owned(), bitmap: TagId(bitmap), image, tile: None };
+        let made = |material, shader: &str, image| Made { material, shader: shader.to_owned(), sheets: vec![sheet(5, image)] };
+        let all = [made(0, "grip", 0), made(1, "body", 0), made(2, "grip", 0), made(3, "ends", 1)];
+        assert!(beside(&all, "grip", (TagId(5), 0)));
+        assert!(!beside(&all[2..], "grip", (TagId(5), 0)), "the same material twice, and another image");
+    }
 
     #[test]
     fn a_material_on_others_is_not_given_pictures_of_its_own() {

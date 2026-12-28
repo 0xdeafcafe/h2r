@@ -290,6 +290,12 @@ fn a_playlist_is_made_whole_by_calls() {
     let was = get(&mut api, &mut app);
     let n = was["entries"].as_array().unwrap().len();
 
+    let dirty = app.hoppers.is_dirty();
+    call(&mut api, &mut app, m::PLAYLIST_ENTRY, json!({"playlist": 1, "op": "show"}));
+    assert_eq!(app.hopper_selected, 1);
+    assert_eq!(app.hoppers.is_dirty(), dirty);
+    assert_eq!(was, get(&mut api, &mut app));
+
     // By name, by file and by id.
     call(&mut api, &mut app, m::PLAYLIST_ENTRY, json!({"playlist": 0, "op": "add", "map": "Midship"}));
     call(&mut api, &mut app, m::PLAYLIST_ENTRY, json!({"playlist": 0, "op": "map", "entry": 0, "map": "lockout"}));
@@ -338,4 +344,16 @@ fn live_playlists_are_published_by_what_was_seen() {
     assert_ne!(fake.playlists.lock().unwrap().bytes, before.bytes);
     call(&mut api, &mut app, m::PLAYLIST_LIVE_RESTORE, json!({}));
     assert_eq!(*fake.playlists.lock().unwrap(), before);
+}
+
+#[test]
+fn studio_tour_can_preview_local_playlists_without_a_live_account() {
+    let t = Temp::new("studio-tour-playlists");
+    let mut app = app(&t);
+    let mut api = Api::new();
+    app.live_account = crate::app::live_account::LiveAccount::isolated();
+    call(&mut api, &mut app, m::DOC_OPEN, json!({"playlists": "default"}));
+    assert!(app.hoppers.is_open());
+    assert_eq!(call(&mut api, &mut app, m::LIVE_STATUS, json!({}))["signed_in"], false);
+    assert_not_admin(api.call(&mut app, m::PLAYLIST_LIVE_OPEN, json!({})), m::PLAYLIST_LIVE_OPEN);
 }

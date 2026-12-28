@@ -1,19 +1,18 @@
-# Project history in Git
+# Keep a package in Git
 
 Status: G1 built (create or open, status, diff, stage, commit, restore, per-asset log) and G2 local branches (list, recent commits, fork, safe switch, stale-view refusal, Studio drafts shown apart). Merge, remotes and LFS hosting are not built.
-Code: `crates/tools/workspace/src/history.rs` (the `git` calls, the rules, the switch checks), `crates/apps/studio/src/api/history.rs` (`history.*`), `app/history.rs` (state, `App::history_drafts`), `ui/screens/versions/` (the Versions page: `past.rs` branches and commits, `files.rs` the files and the diff, `commit.rs` the next commit, `asks.rs` its two questions).
-Tests: `workspace/src/history_tests.rs`, `studio/src/api/tests/history_tests.rs`, `ui/screens/versions/tests.rs` and `past.rs` (the page).
+Code: `crates/tools/workspace/src/history.rs` (the `git` calls, the rules, the switch checks), `crates/apps/studio/src/api/history.rs` (`history.*`), `app/history.rs` (state, `App::history_drafts`), `ui/screens/package/repository/` (the package's controls: `past.rs` branches and commits, `files.rs` the files and the diff, `commit.rs` the next commit, `asks.rs` its two questions).
+Tests: `workspace/src/history_tests.rs`, `studio/src/api/tests/history_tests.rs`, `ui/screens/package/repository/past.rs` (switch controls), `ui/screens/package/tests.rs` (file selection).
 Switch: none.
 
 A project's authoring folder can be a Git repository. Studio runs the user's `git`, so the
-history is theirs and works with their terminal, hooks and credential helper. Studio works
-only in the repository opened or started on the Versions page: it never pushes, fetches,
-forces, or touches another repository.
+history is theirs and works with their terminal, hooks and credential helper. Studio reads and writes the repository you open or start in the package's
+About pane. Its controls operate on that folder and its local branches.
 
 | Piece | Rule |
 |---|---|
-| Authoring root | A folder of its own, laid out as a package (`package.toml`, then the package model's items and levels). Never the data root or the tag tree, which hold the disc's content (`Roots::refuse_checkout` in `crates/tools/workspace/src/project.rs` refuses builds there) |
-| Refusals | `history::refuse_data_root`: a root that is, holds or lies inside the data root or tag tree. `history::init`: a folder already a repository, or inside one (no silent nesting) |
+| Authoring root | The selected local package's own folder, or an authoring folder outside the game data. An eligible local package has a manifest and files that can leave the computer. |
+| Refusals | `history::refuse_data_root`: game-data roots and their contents, except the selected eligible package folder. `history::init`: a folder already a repository, or inside one (no silent nesting) |
 | Start | `git init`, then `.gitignore` and `.gitattributes` are written before any file is added. No commit is made; the first status lists everything for review. Rules the user already has are kept and only missing lines are added |
 | Ignored | `/maps/`, `/cache/`, `/out/`, `/workspace/generated/`, `*.map`, `*.h2package`, editor scratch (`history::IGNORE`): derived outputs are rebuilt from sources, never committed |
 | LFS | The attributes file sends PNG, JPG, TGA, DDS, WAV, OGG, FLAC, MP3, GLB and FBX through Git LFS (`history::ATTRIBUTES`). The user installs and configures LFS with the standard client; without it Git stores the bytes. Studio has no LFS host, remote or fetch |
@@ -61,44 +60,34 @@ branch behind. Forking at `HEAD` and switching always goes: that is how pending 
 a new branch. Studio switches only between local branches; a remote-looking or unknown name is
 refused.
 
-## The Versions page
+## Keep a package in Git
 
-**Tools > Versions**, **The project's versions** in a tag's History pane, or
-`shell.open {page: "history"}`. It is named apart from a package's own
-history, which is a view of [Changes](design/changes.md#history-of-a-package): that one
-holds each edit of a package, this one the commits of a folder.
-
-```
-+ tools: read | put in, all, take out all, put back | branch, switch | other +
-| Branches and     | what the last call said            | Next commit         |
-| commits          | v In the next commit            2  | Folder, Branch,     |
-|   main     here  |     levels/a.toml       changed    | After, Files        |
-|   try            | v Not in it                     1  | [ What changed    ] |
-| v Commits        |     new.yaml            new        | [ Commit ]          |
-|   Start  1a2b3c4d|------------------------------------+---------------------|
-|                  | What changed | The file's commits                         |
-+------------------+----------------------------------------------------------+
-```
+Open a local package, then **About > Keep in Git**. Its folder is filled in.
+**Start here** sets up that folder and **Open it** uses the history already
+there. **Another folder** chooses a different authoring folder. The same
+controls work on folders kept outside Studio. Versions of the package are
+also shown by author in [History](design/history.md#versions-saved-outside-studio).
 
 | Part | Shows | Controls |
 |---|---|---|
 | With nothing open | where to keep a project | the folder's path, **Choose...**, **Start here**, **Open it** |
-| The files | those in the next commit, and those not; one changed again after it was put in is in both. Edits ick has not saved are named over them | a press shows what changed; the mark at a row's end puts it in or takes it out; its menu also has **The file's commits** and **Put it back...** |
+| The files | changed files in two groups, in the next commit and in the working copy. A file edited after staging can appear in both. Edits ick has yet to save appear above them | click a row to see its diff. Drag a box to pick several changes, with Shift to add and Cmd/Ctrl to toggle. Stage or unstage a group of picks on the same side. The row menu opens **The file's commits** or **Put it back...** for that file |
 | Branches and commits | local branches (the folder's says `here`), the last 30 commits | a press picks where **New branch...** starts; **Switch to it**, or a double press, goes to the branch picked, off with the reason when unsafe |
 | Next commit | the folder, the branch, the commit it comes after, how many files | the message and **Commit** |
-| What changed | additions green, removals red, hunks in the accent; lines pick and copy | none |
+| What changed | additions green, removals red, hunks in the accent | arrow and page keys, Home and End move through the lines. Shift extends the selection. Copy takes the picked lines, or all the lines |
 | The file's commits | every commit that changed the file asked for | none |
 
 | Key | Does |
 |---|---|
-| Up, Down | the file above, below (a branch or commit, with the keyboard at the left) |
-| S | puts the file in the next commit, or takes it out |
+| Up, Down | the file above or below in Files, or the branch or commit in Branches and commits |
+| S | puts the picked files in the next commit, or takes them out |
 | A | puts every file in |
 | C | writes the message |
 | Cmd+Enter | commits |
 | Delete | puts the file back, after the question |
 | B | makes a branch |
-| R | reads the folder again (it is also read each time the page comes to the front) |
+| R | reads the folder again (it is also read when the dialog opens) |
+| Escape | cancels a field edit or an active drag, clears a box or line selection, or dismisses a question before it closes Keep in Git |
 
 **Put it back** asks first: it discards work ick cannot undo. Every control is
 a `history.*` call that carries the state shown, so one made from a view gone
@@ -128,5 +117,5 @@ message.
 | Item | Note |
 |---|---|
 | Merge, rebase, branch delete or rename | not started; Studio refuses a switch while one of the user's is under way |
-| Package saves and builds routed through the authoring root | the page works on any folder, but the package document still writes under `<data>/packages` |
+| Package saves in another authoring folder | Studio saves to the local package under `<data>/packages` |
 | Remotes, fetch, push, LFS object checks | not started |

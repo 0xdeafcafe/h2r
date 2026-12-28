@@ -105,8 +105,8 @@ fn flag(ui: &Ui, id: &str, tip: Tip<'_>, says: &str, on: &mut bool) {
     Property { id, tip, fixed: true, ..Property::default() }.show(ui, |w, _| {
         let [x, y] = ui.cursor_screen_pos();
         tick(ui, id, &tip, on, None);
-        let left = size::CHECK + space::TAB;
-        text(ui, &theme::paint(), x + left, y, size::FIELD, (w - left).max(0.0), t::DIM, says);
+        let left = size::CHECK + space::tab();
+        text(ui, &theme::paint(), x + left, y, size::field(), (w - left).max(0.0), t::DIM, says);
     });
 }
 
@@ -116,24 +116,30 @@ impl Open {
         let mut told = None;
         let _tight = ui.push_style_var(dear_imgui_rs::StyleVar::ItemSpacing([0.0; 2]));
         self.trying = None;
-        let foot = size::BUTTON + 2.0 * space::EDGE;
+        let foot = size::BUTTON + 2.0 * space::edge();
         scroll(ui, "##colour-many-changes", [room[0], (room[1] - foot).max(1.0)], || {
-            self.wheel(ui);
+            if !self.textures { self.wheel(ui); }
             self.bands(ui);
+            if self.textures && self.band(ui, 6, "colour-many-wheel-fold", "Colour wheel") {
+                self.wheel(ui);
+            }
         });
         let [x, y] = ui.cursor_screen_pos();
         let moved = self.moved();
         let off = (moved == 0).then_some("Nothing is changed");
-        let words = format!("Keep {moved} {}", if moved == 1 { "change" } else { "changes" });
+        let noun = match (self.textures, moved) {
+            (true, 1) => "copy", (true, _) => "copies", (false, 1) => "change", _ => "changes",
+        };
+        let words = format!("Keep {moved} {noun}");
         let back = Button::new("colour-many-back", "Put back", "Every one as it was").key(Bound::Own("Esc")).off(off);
         let keep = Button::new("colour-many-keep", &words, "Keeps the changes, as one step of Undo").tone(Tone::Primary).key(Bound::Own("Return")).off(off);
-        let right = x + room[0] - space::EDGE;
+        let right = x + room[0] - space::edge();
         let keep_x = right - keep.natural(ui);
-        ui.set_cursor_screen_pos([keep_x - space::EDGE - back.natural(ui), y + space::EDGE]);
+        ui.set_cursor_screen_pos([keep_x - space::edge() - back.natural(ui), y + space::edge()]);
         if back.show(ui) {
             self.put_back();
         }
-        ui.set_cursor_screen_pos([keep_x, y + space::EDGE]);
+        ui.set_cursor_screen_pos([keep_x, y + space::edge()]);
         if keep.show(ui) {
             told = Some(Told::Keep);
         }
@@ -163,7 +169,7 @@ impl Open {
         if on.hovered || on.held {
             ui.set_mouse_cursor(Some(MouseCursor::Hand));
         }
-        let live = theme::posed().is_none();
+        let live = crate::ui::kit::touch::posed().is_none();
         let pointer = ui.io().mouse_pos();
         let here = wheel::of([pointer[0] - centre[0], pointer[1] - centre[1]], r, 0.0);
         if live && on.pressed {
@@ -190,22 +196,22 @@ impl Open {
         wheel::face(&dl, centre, r, 1.0);
         if wear.shift.toward.how_far > 0.0 {
             let to = at(Colour::plain(wear.shift.toward.colour));
-            dl.add_arc(to, 9.0, 0.0, std::f32::consts::TAU, t::MARK_EDGE, 2.0);
+            dl.add_arc(to, 9.0, 0.0, std::f32::consts::TAU, crate::theme::ink(t::MARK_EDGE), 2.0);
         }
         for (_, from, now) in &dots {
             let to = at(*now);
-            dl.add_line(*from, to, t::MARK_EDGE).thickness(1.5).build();
-            dl.add_circle(*from, 2.5, t::MARK_EDGE).build();
+            dl.add_line(*from, to, crate::theme::ink(t::MARK_EDGE)).thickness(1.5).build();
+            dl.add_circle(*from, 2.5, crate::theme::ink(t::MARK_EDGE)).build();
         }
         for (n, _, now) in &dots {
             let to = at(*now);
             wheel::spot(&dl, to, now.shown);
             if self.picked == Some(*n) {
-                dl.add_arc(to, 8.0, 0.0, std::f32::consts::TAU, t::ACCENT, 2.0);
+                dl.add_arc(to, 8.0, 0.0, std::f32::consts::TAU, crate::theme::ink(t::ACCENT), 2.0);
             }
         }
         on.ring(ui, &dl, false);
-        end_at(ui, [x, y + 2.0 * RADIUS + 2.0 * ROUND - space::ICON]);
+        end_at(ui, [x, y + 2.0 * RADIUS + 2.0 * ROUND - space::icon()]);
     }
 
     fn steer(&mut self, ui: &Ui, hand: Hand, here: [f32; 2]) {
@@ -236,40 +242,34 @@ impl Open {
 
     fn band(&mut self, ui: &Ui, n: usize, id: &str, words: &str) -> bool {
         band(ui, id, words, "", &mut self.bands[n]);
-        let open = self.bands[n];
-        if open {
-            ui.dummy([1.0, space::ICON]);
-        }
-        open
+        self.bands[n]
     }
 
     fn bands(&mut self, ui: &Ui) {
         let ticked = |o: &Open, of: &dyn Fn(&super::Item) -> bool| o.items.iter().zip(&o.on).any(|(i, on)| *on && of(i));
         let colours = ticked(self, &|i| !i.picture);
         let strong = ticked(self, &|i| i.most > 1.0);
-        let apart = || ui.dummy([1.0, space::ICON]);
         if self.band(ui, 4, "colour-many-ready", "Ready-made") {
             for n in 0..READY.len() {
                 self.ready(ui, n);
             }
-            apart();
         }
         if self.band(ui, 2, "colour-many-ramp", "Dark to light") {
             self.gradients(ui);
-            apart();
         }
         if self.band(ui, 1, "colour-many-move", "Move them all") {
             let s = &mut self.shift;
             number(ui, "colour-many-hue", Tip::new("Hue", "Turns every one by the same, round the wheel"), 0.0, &mut s.hue, [-180.0, 180.0], 0, "\u{b0}", None);
             share(ui, "colour-many-rich", Tip::new("Rich", "Nearer to grey, or to the plain colour"), &mut s.saturation, -100.0, None);
             share(ui, "colour-many-light", Tip::new("Light", "Up to four times darker or lighter"), &mut s.brightness, -100.0, None);
-            let off = (!colours).then_some("A picture is made warmer with Towards");
-            share(ui, "colour-many-warm", Tip::new("Warmth", "Cooler as a clear sky, or warmer as a candle. Pictures take a colour from Towards"), &mut s.warmth, -100.0, off);
-            let off = (!strong).then_some("Tick a light: a painted colour stops at white");
-            number(ui, "colour-many-strong", Tip::new("Strength", "How many times as strong the lights are"), 1.0, &mut s.strength, [0.0, 4.0], 2, "\u{d7}", off);
-            apart();
+            if !self.textures {
+                let off = (!colours).then_some("A picture is made warmer with Towards");
+                share(ui, "colour-many-warm", Tip::new("Warmth", "Cooler as a clear sky, or warmer as a candle. Pictures take a colour from Towards"), &mut s.warmth, -100.0, off);
+                let off = (!strong).then_some("Tick a light: a painted colour stops at white");
+                number(ui, "colour-many-strong", Tip::new("Strength", "How many times as strong the lights are"), 1.0, &mut s.strength, [0.0, 4.0], 2, "\u{d7}", off);
+            }
         }
-        if self.band(ui, 0, "colour-many-together", "Pull together") {
+        if self.band(ui, 0, "colour-many-together", if self.textures { "Tint" } else { "Pull together" }) {
             let toward = &mut self.shift.toward;
             let tip = Tip::new("Towards", "The colour they are pulled to. A picture keeps its lights and darks");
             let change = if toward.how_far > 0.0 { Change::Everywhere } else { Change::None };
@@ -285,23 +285,20 @@ impl Open {
             share(ui, "colour-many-far", Tip::new("How far", "From not at all to all the way"), &mut toward.how_far, 0.0, None);
             let tip = Tip::new("Keep brightness", "Each stays as light as it was and only takes the colour");
             flag(ui, "colour-many-keeps", tip, "", &mut toward.keep_brightness);
-            apart();
         }
         if self.band(ui, 3, "colour-many-leave", "Leave alone") {
             let [greys, teams] = &mut self.leave;
             flag(ui, "colour-many-greys", Tip::new("Greys", "Leaves what has next to no colour as it is"), "", greys);
             let tip = Tip::new("Team colours", "Leaves what has red or blue in its name as it is: it tells the teams apart");
             flag(ui, "colour-many-teams", tip, "red and blue stay", teams);
-            apart();
         }
-        if let Some(words) = self.copies.clone()
+        if let Some(words) = self.copies.clone().or_else(|| self.textures.then(|| "Keep applies the recipes to this level only. Other levels keep their pictures.".to_owned()))
             && self.band(ui, 5, "colour-many-copies", "Copies")
         {
             let [x, y] = ui.cursor_screen_pos();
-            ui.set_cursor_screen_pos([x + space::EDGE, y]);
-            paragraph(ui, &words, t::LABEL, ui.content_region_avail()[0] - space::EDGE);
+            ui.set_cursor_screen_pos([x + space::edge(), y]);
+            paragraph(ui, &words, t::LABEL, ui.content_region_avail()[0] - space::edge());
             end_at(ui, [x, ui.cursor_screen_pos()[1]]);
-            apart();
         }
     }
 
@@ -314,8 +311,8 @@ impl Open {
         let on = tight(ui, || touch(ui, &format!("##colour-many-ready-{n}"), [w, size::BAND], &tip));
         let dl = theme::paint();
         fill(&dl, on.min, on.max, on.ease(theme::FLAT_BUTTON, t::POPUP_HOVER, t::BUTTON_PRESS));
-        text(ui, &dl, x + space::EDGE, y, size::BAND, NAME_W, t::LABEL, name);
-        let (a, b) = ([x + space::EDGE + NAME_W, y + 5.0], [x + w - space::EDGE, y + size::BAND - 5.0]);
+        text(ui, &dl, x + space::edge(), y, size::BAND, NAME_W, t::LABEL, name);
+        let (a, b) = ([x + space::edge() + NAME_W, y + 5.0], [x + w - space::edge(), y + size::BAND - 5.0]);
         let place = |at: f64| a[0] + (b[0] - a[0]) * (at / BRIGHTEST) as f32;
         for pair in stops.windows(2) {
             dl.add_rect_across([place(pair[0].0), a[1]], [place(pair[1].0), b[1]], wheel::whole(ink(pair[0].1)), wheel::whole(ink(pair[1].1)));
@@ -325,7 +322,7 @@ impl Open {
         end_at(ui, [x, y + size::BAND]);
         if on.clicked {
             self.wear_ready(n);
-        } else if on.hovered && theme::posed().is_none() && !ui.is_mouse_down(dear_imgui_rs::MouseButton::Left) {
+        } else if on.hovered && crate::ui::kit::touch::posed().is_none() && !ui.is_mouse_down(dear_imgui_rs::MouseButton::Left) {
             self.trying = Some(n);
         }
     }

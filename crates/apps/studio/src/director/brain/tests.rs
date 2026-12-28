@@ -11,7 +11,7 @@ use serde_json::{Value, json};
 use super::rush::{RushBrain, StartSpec};
 use super::text::{Mine, canonical, first_message, plan_text, push_text};
 use super::{Brain, BrainError, BrainEvent, Push, PushKind};
-use crate::app::chat_session::{Harness, short_id};
+use crate::app::rush_session::{Harness, short_id};
 use crate::app::rush_run::{Invocation, Runner};
 use crate::director::obs::{
     Budget, Look, Obs, Pace, Phase, PlayerObs, TeamObs, Threat, ZoneObs,
@@ -190,7 +190,7 @@ fn rush_brain_start_line_has_every_flag_for_codex() {
     .map(str::to_owned)
     .collect();
     assert_eq!(rest, want_rest);
-    // The scope word is never the Chat's, and the folder is empty.
+    // The scope word is never the assistant's, and the folder is empty.
     assert!(!line.args.iter().any(|a| a == "H2_STUDIO_CHAT=full"));
     assert_eq!(std::fs::read_dir(&cwd).unwrap().count(), 0);
     assert!(spec.dir.join("first.md").is_file());

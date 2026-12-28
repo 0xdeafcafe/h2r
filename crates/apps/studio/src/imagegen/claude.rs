@@ -76,6 +76,9 @@ impl ImageSource for ClaudeCli {
                     "sign in",
                     "login",
                     "unauthorized",
+                    "api key",
+                    "api_key",
+                    "oauth",
                 ]
                 .iter()
                 .any(|s| lower.contains(s))
@@ -85,9 +88,9 @@ impl ImageSource for ClaudeCli {
                     .iter()
                     .any(|s| lower.contains(s))
                 {
-                    GenError::Quota(format!("Claude usage limit. {message}"))
+                    GenError::Quota("Claude has reached its usage limit. Try again later.".into())
                 } else {
-                    GenError::Failed(format!("Claude failed. {message}"))
+                    GenError::Failed("Claude could not make the picture. Check the connection and try again.".into())
                 },
             );
         }

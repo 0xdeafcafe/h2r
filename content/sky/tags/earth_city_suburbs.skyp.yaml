@@ -19,7 +19,6 @@ layers:
   horizon:
     - shader: 'scenarios\skies\solo\earthcity\shaders\clouds_low2'
       flat: true
-  cloud: earth
 atmosphere:
   eye: ground
   rayleigh: 1.2

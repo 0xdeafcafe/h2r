@@ -8,8 +8,6 @@
 
 use scenario_edit::native_view::Lighting;
 
-use super::pose_background::Background;
-use super::stage_light::Rig;
 use super::{Action, App};
 
 impl App {
@@ -23,12 +21,6 @@ impl App {
     pub fn light_action(lit: bool) -> Action {
         Action::SetLighting(if lit { Lighting::Game } else { Lighting::Flat })
     }
-
-    /// `rig` and `background` as a posed character's picture takes them: not
-    /// lit, the flat rig, with the level's light under the spot left off.
-    pub fn stage_lit(&self, rig: Rig, background: Background) -> (Rig, Background) {
-        if self.lit() { (rig, background) } else { (Rig::flat(), Background { level_light: false, ..background }) }
-    }
 }
 
 #[cfg(test)]
@@ -36,6 +28,8 @@ mod tests {
     use scenario_edit::geometry::Camera;
 
     use super::*;
+    use crate::app::pose_background::Background;
+    use crate::app::stage_light::Rig;
 
     /// The light button goes between the two, and leaves a debug look of the
     /// World for the game's picture. A debug look is lit to every other view.

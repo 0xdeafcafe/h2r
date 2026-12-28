@@ -90,6 +90,10 @@ fn build(app: &mut App, p: &P) -> Reply {
     let id = id_or_target(app, p)?;
     let map = p.opt_str("map")?;
     let bases = bases(app, map)?;
+    if map.is_none() {
+        let name = app.package_name(&id);
+        app.past_before(&format!("{name} as it was built"));
+    }
     let out = p.opt_str("out")?.map(std::path::PathBuf::from);
     let rows =
         doc::build(&app.data_root(), &id, &bases, map.is_none(), out.as_deref()).map_err(refuse)?;
@@ -139,7 +143,7 @@ fn play(app: &mut App, p: &P) -> Reply {
         Destination::Own(PackageMap::new(map).map_err(|e| {
             let code = if e.kind() == std::io::ErrorKind::InvalidInput { code::INVALID_PARAMS } else { code::FAILED };
             err(code, format!("creating the preview map directory: {e}"))
-        })?)
+        })?.with_package_id(id))
     } else {
         Destination::Paired(super::preview::paired(app)?.0)
     };
@@ -374,6 +378,12 @@ fn handle(app: &mut App, method: &str, p: &P) -> Reply {
             let id = p.str("id")?;
             let done = app.share_now(id).map_err(|why| err(code::REFUSED, why))?;
             Ok(json!({"id": id, "package_id": done.package_id, "name": done.name, "created": done.created}))
+        }
+        m::PACKAGE_SHARE_WORDS => {
+            let id = p.str("id")?;
+            let done = app.share_words_now(id).map_err(|why| err(code::REFUSED, why))?;
+            let sent: Vec<_> = done.words.iter().map(|part| part.word()).collect();
+            Ok(json!({"id": id, "package_id": done.package_id, "name": done.name, "sent": sent}))
         }
         m::PACKAGE_SHARED => app.shared(p.str("id")?).map_err(|why| err(code::REFUSED, why)),
         _ => Err(err(code::METHOD_NOT_FOUND, format!("no method {method}"))),

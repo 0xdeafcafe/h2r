@@ -847,6 +847,7 @@ mod tests {
                 text: "123456".chars().map(String::from).collect(),
                 cursor: Some(2),
                 gap_after: Some(2),
+                top: CELL_TOP,
             }),
             status: Some("That code didn't work.".into()),
             opener: Opener::MAIN_MENU,

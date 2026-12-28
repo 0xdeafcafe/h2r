@@ -75,6 +75,7 @@ fn app(t: &Temp, store: Invented) -> App {
     app.set_data_root(t.0.join("data"));
     app.loads.background = true;
     app.dispatch(Action::OpenSource(t.0.clone()));
+    app.wait_loads();
     app.set_store_levels(Arc::new(store));
     let disc = level_sources::Found {
         game: "halo3",

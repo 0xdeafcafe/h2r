@@ -214,7 +214,25 @@ fn load(file: &Path) -> Result<Vec<Label>, String> {
     Ok(labels)
 }
 
+/// The file, in the data directory, of the map `key` says.
+fn file_of(key: &Value) -> PathBuf {
+    let hash = content_hash::Sha256::of(key.to_string().as_bytes());
+    Path::new("studio/map-text").join(format!("{hash}.json"))
+}
+
+/// The file, in the data directory, of the map `name` New map made, whose
+/// scenario is `scenario`.
+pub(super) fn file_of_made(name: &str, scenario: &str) -> PathBuf {
+    file_of(&json!(["package", name, name, scenario]))
+}
+
 impl App {
+    /// The labels are read again, as nothing is known of their file.
+    pub(super) fn forget_map_text(&mut self) {
+        self.map_text.sync(None);
+        self.map_text.world_rev = None;
+    }
+
     pub(crate) fn sync_map_text(&mut self) {
         let revision = Some(self.session.world_rev());
         if self.map_text.world_rev == revision {
@@ -232,12 +250,7 @@ impl App {
                     scenario
                 ]),
             };
-            let hash = content_hash::Sha256::of(key.to_string().as_bytes());
-            Some(
-                self.data_root()
-                    .join("studio/map-text")
-                    .join(format!("{hash}.json")),
-            )
+            Some(self.data_root().join(file_of(&key)))
         });
         self.map_text.sync(file);
         self.map_text.world_rev = revision;

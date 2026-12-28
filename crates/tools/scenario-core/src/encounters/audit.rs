@@ -70,9 +70,9 @@ pub fn zone_bsp(raw: &[u8]) -> Option<usize> {
 }
 
 /// Where a firing position stands on the pathfinding: its zone's BSP
-/// first, then any.
+/// only, or all BSPs when no structure is recorded.
 pub fn locate_position(nav: &LevelPathfinding, zone_raw: &[u8], at: [f32; 3]) -> Option<OnSector> {
-    zone_bsp(zone_raw).and_then(|b| nav.locate(at, Some(b))).or_else(|| nav.locate(at, None))
+    nav.locate(at, zone_bsp(zone_raw))
 }
 
 fn index_ok(v: i16, n: usize) -> bool {

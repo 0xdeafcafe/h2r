@@ -1,5 +1,6 @@
 //! Console jobs, shared with the window (docs/apps/studio/studio-console.md).
 
+use host_shell::words;
 use serde_json::{Value, json};
 use studio_proto::{code, method as m};
 
@@ -21,14 +22,14 @@ impl Provider for JobApi {
             ),
             def(
                 m::DEVICES_LIST,
-                "The devices and game content Device builds can pick from. Apple hardware is `xcrun devicectl list devices` (iPhone, iPad, Apple TV, Apple Vision) and simulators `xcrun simctl list devices`; Xbox is the console H2_XBOX names (the repo has no network discovery for dev kits). `id` is stable (UDID, else devicectl identifier, else address); `available` false comes with `why` (unpaired, unavailable, simulator: the recipes install on paired hardware only, or no recipe for the hardware). Content is the disc folder's sources, the Halo 1 and Halo 3 levels imported into the tag store and custom maps (`<data>/maps`) and content packages. `carried_as` is the recipe argument an item fills (iso, mappack, halo1, halo3, custom); imported levels are carried through their source disc image (`carry_iso`, device.build `carry`); a custom map goes by its package name (device.build `custom`), and `custom` lists what goes with it (its manifest, the files that names and the newest lightmap bundle of each BSP) and the bytes; a map that cannot go (stale, missing a file, no manifest) and a content package have `why`. The lookup runs on a worker: the first call, or `refresh`, starts it; `wait` holds the call up to 25 s for it",
+                "The person's devices as the Devices page has them, and what device.build can pick from. `yours` are the devices by their own names, each with whether it is here (`reach`), what is on it (`holds`) and what it does (`state`); `runs` and `live` are by device id: a run on its way with its steps, and a game that runs with its picture, frame times and memory. device.play, device.log and the others take the `id`. The rest is for device.build. Apple hardware is `xcrun devicectl list devices` (iPhone, iPad, Apple TV, Apple Vision) and simulators `xcrun simctl list devices`; Xbox is the console H2_XBOX names (the repo has no network discovery for dev kits). `id` is stable (UDID, else devicectl identifier, else address); `available` false comes with `why` (unpaired, unavailable, simulator: the recipes install on paired hardware only, or no recipe for the hardware). Content is the disc folder's sources, the Halo 1 and Halo 3 levels imported into the tag store and custom maps (`<data>/maps`) and content packages. `carried_as` is the recipe argument an item fills (iso, mappack, halo1, halo3, custom); imported levels are carried through their source disc image (`carry_iso`, device.build `carry`); a custom map goes by its package name (device.build `custom`), and `custom` lists what goes with it (its manifest, the files that names and the newest lightmap bundle of each BSP) and the bytes; a map that cannot go (stale, missing a file, no manifest) and a content package have `why`. The lookup runs on a worker: the first call, or `refresh`, starts it; `wait` holds the call up to 25 s for it",
                 r#"{"refresh?":"boolean","wait?":"boolean"}"#,
-                r#"{"scanning":"boolean","devices":"[{id,name,target,kind,os,state,simulator,available,why}] (target: ios|tvos|xbox|null)","content":"[{label,game,origin,path,carried_as,carry_iso,available,why,levels,custom}] (origin: disc|store|map|package; custom: {name,map,files:[{file,bytes}],lightmaps:[{file,bytes}],bytes}|null)","apple_listed":"boolean: devicectl answered","notes":"[string] lookups that failed"}"#,
+                r#"{"scanning":"boolean","devices":"[{id,name,target,kind,os,state,simulator,available,why}] (target: ios|tvos|xbox|null)","content":"[{label,game,origin,path,carried_as,carry_iso,available,why,levels,custom}] (origin: disc|store|map|package; custom: {name,map,files:[{file,bytes}],lightmaps:[{file,bytes}],bytes}|null)","apple_listed":"boolean: devicectl answered","notes":"[string] lookups that failed","yours":"[{id,name,kind:iphone|ipad|apple-tv|quest|xbox,model,code,os,reach:usb|network|asleep|locked|untrusted|away,holds:{game,commit?,at?,current?}|null,never,state:idle|on-its-way|failed|running|paused,target}]","looks":"boolean: they are being looked for","runs":"{id:{plays,steps:[{stage:check|build|install|content|start|connect,state:waits|now|done|failed,share,seconds,last_seconds,now}],left_seconds,stopping,trouble:{what,todo,said}|null}}","live":"{id:{plays,seconds,paused,edits,picture:none|waits|stills|live,picture_off,pictures_a_second,size,frame_ms,memory_mb,memory_most_mb,steps_off,debugger_off,log:{first,count}}}","not_found":"[{kind,what,todo}] kinds that can't be looked for"}"#,
                 r#"{}"#,
             ),
             def(
                 m::DEVICE_SIGNING,
-                "The Android debug key this Mac signs Quest APKs with, `~/.android/debug.keystore`. A headset keeps an app's data only for updates signed with the key that installed it, so a Mac that updates an app another Mac installed needs that Mac's key first. `status` says whether the key is a usable debug key and gives the SHA-256 of its certificate, the digest `apksigner verify --print-certs` prints for an APK. `export` (copy this Mac's key to a file outside Git) and `import` (make a keystore file this Mac's key) are checked and put to the owner as a `device_key` review item: nothing moves until the owner accepts it in the Review panel, `review.wait {id}` reads the verdict, and no key material is ever returned",
+                "The Android debug key this Mac signs Quest APKs with, `~/.android/debug.keystore`. A headset keeps an app's data only for updates signed with the key that installed it, so a machine that updates an app another machine installed needs that machine's key first. `status` says whether the key is a usable debug key and gives the SHA-256 of its certificate, the digest `apksigner verify --print-certs` prints for an APK. `export` (copy this Mac's key to a file in a private folder) and `import` (make a keystore file this Mac's key) are checked and put to the owner as a `device_key` review item: nothing moves until the owner accepts it in History, `review.wait {id}` reads the verdict, and no key material is ever returned",
                 r#"{"op":"status|export|import","path?":"for export or import: the keystore file's absolute path"}"#,
                 r#"{"op":"status|export|import","path":"the keystore file's path","state?":"for status: missing|present|unusable; for export or import: pending","fingerprint":"lowercase hex SHA-256 of the certificate|null","from":"YYYY-MM-DD|null","until":"YYYY-MM-DD|null","why?":"for status: what is wrong with an unusable file|null","review?":"for export or import: the review item's id","item?":"for export or import: the review item","next?":"for export or import: what to tell the owner","done?":"true when an import finds the file is this Mac's key already"}"#,
                 r#"{"op":"status"}"#,
@@ -131,11 +132,14 @@ fn devices(app: &mut App, p: &P<'_>) -> Reply {
         .as_ref()
         .map_or_else(|| json!({"devices": [], "content": [], "apple_listed": false, "notes": []}), |f| f.json());
     reply["scanning"] = json!(scan.scanning());
+    if let (Some(reply), Value::Object(yours)) = (reply.as_object_mut(), super::devices::board(app)) {
+        reply.extend(yours);
+    }
     Ok(reply)
 }
 
 /// The Android debug key on this Mac. An export or an import is checked
-/// and put to the owner: only the Review panel's Accept moves the key.
+/// and put to the owner: only History's Accept moves the key.
 fn android_signing(app: &mut App, p: &P<'_>) -> Reply {
     use crate::app::review::{Kind, Target};
     use crate::device_build::android_key::{self, Ask, KeyOp, State};
@@ -184,31 +188,35 @@ fn android_signing(app: &mut App, p: &P<'_>) -> Reply {
                 "done": true,
                 "path": path,
                 "fingerprint": certificate.fingerprint,
-                "message": "That is already this Mac's debug key.",
+                "message": words::fixed("That is already this Mac's debug key."),
             }));
         }
         Ask::Export(certificate) | Ask::Import(certificate) => certificate,
     };
     let note = match op {
         KeyOp::Export => format!(
-            "Accept copies this Mac's Android debug key ({}) to {}. Move that file to the \
-             other Mac and import it there.",
+            "Accept copies {}'s Android debug key ({}) to {}. Move that file to the other \
+             machine and import it there.",
+            words::this_computer(),
             certificate.groups(),
             path
         ),
         KeyOp::Import => {
             let here = match android_key::key().state {
-                State::Missing => "This Mac has no debug key yet.",
+                State::Missing => words::fixed("This Mac has no debug key yet."),
                 State::Unusable(_) => "The file that is there now is kept beside it as a backup.",
                 State::Present(_) => {
-                    "The key this Mac has is kept beside it as a backup; other Android debug \
-                     apps it signed need installing again."
+                    words::fixed(
+                        "The key this Mac has is kept beside it as a backup; other Android debug \
+                         apps it signed need installing again.",
+                    )
                 }
             };
             format!(
-                "Accept makes the keystore at {} this Mac's Android debug key ({}), so Quest \
+                "Accept makes the keystore at {} {}'s Android debug key ({}), so Quest \
                  APKs built here update an app it installed. {here}",
                 path,
+                words::this_computer(),
                 certificate.groups()
             )
         }
@@ -231,7 +239,7 @@ fn android_signing(app: &mut App, p: &P<'_>) -> Reply {
         "until": certificate.until,
         "item": app.review_json(app.reviews.get(id).expect("just added")),
         "next": format!(
-            "Nothing moves until the owner accepts review {id} in the Review panel. \
+            "Nothing moves until the owner accepts review {id} in History. \
              review.wait reads the verdict, then device.signing status shows the key."
         ),
     }))

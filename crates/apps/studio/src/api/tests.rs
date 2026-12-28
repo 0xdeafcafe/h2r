@@ -21,6 +21,7 @@ mod blockout_doc_tests;
 mod structure_tests;
 mod building_tests;
 mod blockout_edit_tests;
+mod past_tests;
 mod plan_tests;
 mod plan_draft_tests;
 mod concepts_tests;
@@ -31,6 +32,7 @@ mod stage_tests;
 mod playtest_tests;
 mod training_tests;
 mod image_gen_tests;
+mod controls_tests;
 #[cfg(unix)] // fakes Codex with a Unix-permission script (codex_link::tests)
 mod new_asset_tests;
 mod review_tests;
@@ -68,6 +70,7 @@ mod tag_range_tests;
 mod string_id_tests;
 mod tag_units_tests;
 mod level_values_tests;
+mod own_tags_tests;
 mod tag_outline_tests;
 mod mesh_tool_tests;
 mod model_edit_tests;
@@ -99,6 +102,7 @@ mod shell_tests;
 mod command_tests;
 mod ui_export_tests;
 mod ui_bench_tests;
+mod ui_flow_tests;
 mod hud_kit_tests;
 mod ui_setting_tests;
 mod shader_tests;
@@ -108,6 +112,8 @@ mod reference_articles_tests;
 mod siege_tests;
 mod game_setup_tests;
 mod new_map_tests;
+mod devices_tests;
+mod xbox_tests;
 mod history_tests;
 mod project_levels_tests;
 mod perf_tests;
@@ -126,6 +132,8 @@ mod terrain_tests;
 mod water_tests;
 mod update_tests;
 mod gate1_tests;
+mod tools_tests;
+mod copy_tests;
 
 struct Temp(PathBuf);
 impl Temp {
@@ -244,10 +252,17 @@ fn evolved_paks(t: &Temp) -> PathBuf {
 
 /// The example params of `d` with the test's paths and values in.
 fn example(d: &MethodDef, t: &Temp, app: &mut App) -> Value {
+    // The placeholders sit inside JSON strings, sometimes before a suffix.
+    // Insert the encoded contents, without the enclosing quotes.
+    fn fill(text: &str, name: &str, value: &str) -> String {
+        let quoted = serde_json::to_string(value).unwrap();
+        text.replace(name, &quoted[1..quoted.len() - 1])
+    }
+
     let mut text = d.example.to_owned();
     let out = t.path("out");
     std::fs::create_dir_all(&out).unwrap();
-    text = text.replace("$MAP", &t.path("example.map").display().to_string());
+    text = fill(&text, "$MAP", &t.path("example.map").to_string_lossy());
     if text.contains("$DISC") {
         let disc = t.path("disc");
         std::fs::create_dir_all(&disc).unwrap();
@@ -256,32 +271,37 @@ fn example(d: &MethodDef, t: &Temp, app: &mut App) -> Value {
             crate::app::workspace::tests::invented_map("example"),
         )
         .unwrap();
-        text = text.replace("$DISC", &disc.display().to_string());
+        text = fill(&text, "$DISC", &disc.to_string_lossy());
     }
-    text = text.replace("$OUT", &out.display().to_string());
+    text = fill(&text, "$OUT", &out.to_string_lossy());
     if text.contains("$CONTENT") {
         let folder = t.path("content");
         content_tests::folder(&folder);
-        text = text.replace("$CONTENT", &folder.display().to_string());
+        text = fill(&text, "$CONTENT", &folder.to_string_lossy());
     }
     if text.contains("$PAKS") {
-        text = text.replace("$PAKS", &evolved_paks(t).display().to_string());
+        text = fill(&text, "$PAKS", &evolved_paks(t).to_string_lossy());
     }
     if text.contains("$DEFINITIONS") {
         // An empty folder stands in for the schemas: the scan opens and
         // notes that it could not load them.
         let defs = std::env::var_os("CAMPAIGN_EVOLVED_DEFINITIONS").map(PathBuf::from).unwrap_or_else(|| t.path("definitions"));
         std::fs::create_dir_all(&defs).unwrap();
-        text = text.replace("$DEFINITIONS", &defs.display().to_string());
+        text = fill(&text, "$DEFINITIONS", &defs.to_string_lossy());
     }
     if text.contains("$SEEN") {
-        text = text.replace("$SEEN", &app.playlist_live.hash().expect("Live's playlists were read"));
+        text = fill(&text, "$SEEN", &app.playlist_live.hash().expect("Live's playlists were read"));
     }
     if text.contains("$SCREEN") {
         let first = crate::app::UiScreens::tree()[0].0;
-        text = text.replace("$SCREEN", first);
+        text = fill(&text, "$SCREEN", first);
     }
-    serde_json::from_str(&text).unwrap_or_else(|e| panic!("{}: example {text}: {e}", d.name))
+    let mut params: Value = serde_json::from_str(&text).unwrap_or_else(|e| panic!("{}: example {text}: {e}", d.name));
+    if d.name == super::assistant::ASK {
+        // A conversation id belongs to the session that started the turn.
+        params["conversation"] = json!(app.assistant.shown.as_deref().expect("a running example conversation"));
+    }
+    params
 }
 
 /// The discs the `games.*` examples name, with nothing at their paths: Halo 2
@@ -300,6 +320,10 @@ fn converted_halo3(app: &mut App, t: &Temp) {
 
 /// What a method's example needs before it runs.
 fn setup(api: &mut Api, app: &mut App, t: &Temp, name: &str) {
+    if name.starts_with("upscale.") {
+        // Never fall back to a configured disc in a catalogue example.
+        app.set_halo2_fallback(Some(t.path("example.map")));
+    }
     if name == m::SHELL_MENU {
         api.window = true;
         app.window_menus.enabled.push(crate::app::commands::menu_bar::WindowItem::SnapGrid);
@@ -308,6 +332,28 @@ fn setup(api: &mut Api, app: &mut App, t: &Temp, name: &str) {
         call(api, app, m, p);
     };
     match name {
+        m::CONTROLS_NEW | m::CONTROLS_SET | m::CONTROLS_UNDO | m::CONTROLS_DELETE
+        | m::CONTROLS_DISCARD | m::CONTROLS_SAVE => {
+            controls_tests::example(api, app, name);
+        }
+        // The examples use the same fake program as the assistant's own tests.
+        m::SHELL_COMMAND | "assistant.send" => {
+            crate::assistant::tests::Fakes::install(app);
+        }
+        super::assistant::ASK | "assistant.read" | "assistant.stop" | "assistant.answer" => {
+            crate::assistant::tests::Fakes::install(app);
+            let id = app.ask_assistant("Which map is this?").unwrap();
+            if name == "assistant.answer" {
+                app.assistant_ask(&id, "Bash", json!({"command": "ls"}), Some("ask-1")).unwrap();
+            }
+        }
+        // The invented map with its index laid out as retail's.
+        m::MAP_CHECK => {
+            let map = t.path("retail/example.map");
+            std::fs::create_dir_all(t.path("retail")).unwrap();
+            std::fs::write(&map, scenario_edit::fixture::fixture_retail()).unwrap();
+            app.dispatch(Action::OpenSource(map));
+        }
         // A built-in has scenarios of its own.
         m::RULES_SCENARIOS_RUN => app.rules.open_starter("Slayer").unwrap(),
         // A script's scenarios are kept beside its file.
@@ -349,6 +395,14 @@ fn setup(api: &mut Api, app: &mut App, t: &Temp, name: &str) {
             .device_build
             .scan
             .set_for_test(crate::device_discovery::Found::default()),
+        // Devices that are nobody's, one of them with a paused game.
+        n if n.starts_with("device.") && !matches!(n, m::DEVICE_BUILD | m::DEVICE_SIGNING) => {
+            devices_tests::setup(app);
+            if n == m::DEVICE_PICTURE {
+                app.ask_device(&crate::devices::Ask::Picture { device: "tv".into() }).unwrap();
+                app.poll_devices();
+            }
+        }
         m::JOB_START | m::JOB_LOG | m::JOB_STOP => {
             // The Rust test executable handles --help without an installed h2.
             app.jobs.set_program(std::env::current_exe().unwrap());
@@ -400,7 +454,9 @@ fn setup(api: &mut Api, app: &mut App, t: &Temp, name: &str) {
         n if n.starts_with("skybox.") && n != m::SKYBOX_LIBRARY => skybox_tests::setup(api, app, t),
         // A ground with two layers, and materials to look like something with
         // (api/tests/terrain_tests.rs).
-        m::TERRAIN_AT | m::TERRAIN_DO | m::TERRAIN_LOOK | m::TERRAIN_UNDO | m::TERRAIN_TOOL => terrain_tests::setup(api, app),
+        m::TERRAIN_AT | m::TERRAIN_DO | m::TERRAIN_CAVE | m::TERRAIN_RESIZE | m::TERRAIN_LOOK | m::TERRAIN_UNDO | m::TERRAIN_TOOL => terrain_tests::setup(api, app),
+        m::TERRAIN_ADJUST => terrain_tests::ramped(api, app),
+        m::TERRAIN_AGAIN => terrain_tests::bumpy(api, app),
         // Room for the pieces, and a path to change (api/tests/path_tests.rs).
         n if n.starts_with("path.") => path_tests::setup(api, app, n),
         // A folder with every map in it, as far as its names go.
@@ -491,7 +547,7 @@ fn setup(api: &mut Api, app: &mut App, t: &Temp, name: &str) {
                 json!({"tag": "itmc:objects\\test\\example_kit", "path": "respawn_time", "value": 12, "maps": ["alpha"], "package": "kit-test"}),
             );
         }
-        m::NODE_RESOLVE | m::NODE_LINKS | m::NODE_REACH | m::NODE_PEEK | m::NODE_COLUMN | m::LIBRARY_LIST | m::TAGS_SIDE | m::BENCH_LIVE | m::BENCH_TIMELINE | m::WORLD_MOVE | m::CHAIN_GET | m::CHAIN_OPEN | m::CHAIN_BACK | m::CHAIN_FORWARD | m::CHAIN_CLOSE | m::CHAIN_LAYOUT => {
+        m::NODE_RESOLVE | m::NODE_LINKS | m::NODE_REACH | m::NODE_PEEK | m::NODE_COLUMN | m::LIBRARY_LIST | m::LIBRARY_OBJECT | m::TAGS_SIDE | m::BENCH_LIVE | m::BENCH_TIMELINE | m::WORLD_MOVE | m::CHAIN_GET | m::CHAIN_OPEN | m::CHAIN_BACK | m::CHAIN_FORWARD | m::CHAIN_CLOSE | m::CHAIN_LAYOUT => {
             // The invented tree of two maps, its Index built.
             assets_tests::tree(&app.tags_root());
             app.start_index();
@@ -572,6 +628,14 @@ fn setup(api: &mut Api, app: &mut App, t: &Temp, name: &str) {
             share::package(&t.path("data"), "", share::EDIT_ITEM);
             std::fs::create_dir_all(t.path("out")).unwrap();
             std::fs::write(t.path("out/picture.png"), share::png()).unwrap();
+        }
+        // The package `mine`, shared, with a description it did not have.
+        m::PACKAGE_SHARE_WORDS => {
+            use crate::app::package_share::tests as share;
+            app.live_account = crate::app::live_account::tests::admin();
+            share::package(&t.path("data"), "", share::EDIT_ITEM);
+            app.share_now("mine").unwrap();
+            share::package(&t.path("data"), "description = \"Better\"", share::EDIT_ITEM);
         }
         m::PACKAGE_EXPORT => c(m::PACKAGE_NEW, json!({"id": "export-example", "name": "Export example"})),
         // An archive of a package this data root does not have.
@@ -685,6 +749,17 @@ fn setup(api: &mut Api, app: &mut App, t: &Temp, name: &str) {
                     m::TAG_BLOCK_REMOVE,
                     json!({"tag": "weap", "path": "parts", "index": 0}),
                 );
+            }
+        }
+        // An invented level with two rifles of one tag.
+        m::TAG_OWN_READ | m::TAG_OWN_LIST | m::TAG_OWN_MAKE | m::TAG_OWN_SHARE => {
+            let map = t.path("example.map");
+            std::fs::write(&map, crate::app::own_tags::tests::level()).unwrap();
+            app.dispatch(Action::OpenSource(map));
+            app.dispatch(Action::SetAllowGrowth(true));
+            if name == m::TAG_OWN_SHARE {
+                let rifle = r"weap:objects\test\rifle";
+                call(api, app, m::TAG_OWN_MAKE, json!({"tag": rifle, "here": [{"block": "weapons", "index": 0}]}));
             }
         }
         m::TAG_LEVEL_READ | m::TAG_LEVEL_CLEAR | m::TAG_LEVEL_MOVE => {
@@ -993,6 +1068,7 @@ fn setup(api: &mut Api, app: &mut App, t: &Temp, name: &str) {
             std::fs::write(&map, fixture::fixture_with_encounters()).unwrap();
             c(m::SOURCE_OPEN, json!({"path": map.display().to_string()}));
         }
+        n if n.starts_with("copy.") => copy_tests::setup(api, app, t, n),
         n if n.starts_with("mix.") => {
             // A package `mine`, and an invented tone open on a track of its
             // own with one step to undo.
@@ -1055,7 +1131,7 @@ fn setup(api: &mut Api, app: &mut App, t: &Temp, name: &str) {
             std::fs::write(&map, fixture::fixture_with_object_collision()).unwrap();
             c(m::SOURCE_OPEN, json!({"path": map}));
         }
-        m::AREA_LIST | m::AREA_SELECT | m::AREA_MODE | m::AREA_HOVER | m::AREA_RENDERED | m::AREA_RENDER => {
+        m::AREA_LIST | m::AREA_SELECT | m::AREA_MODE | m::AREA_HOVER | m::AREA_MAP | m::AREA_RENDERED | m::AREA_RENDER => {
             // The invented textured map: one cluster, the floor.
             let map = t.path("textured.map");
             std::fs::write(&map, fixture::fixture_with_textured_bsp()).unwrap();
@@ -1264,8 +1340,17 @@ fn setup(api: &mut Api, app: &mut App, t: &Temp, name: &str) {
         | m::UI_SETTING_LIST
         | m::UI_SCREEN_NEW
         | m::UI_FLOW
+        | m::FLOW_GRAPH
+        | m::FLOW_PATH
+        | m::FLOW_CHECK
+        | m::FLOW_LINK
+        | m::FLOW_OPEN
         | m::UI_RULE_CHECK
         | m::UI_RULE_FIX
+        | m::MENUS_TYPE
+        | m::MENUS_MEND
+        | m::MENUS_USE
+        | m::MENUS_PART
         | m::UI_ANIMATE => {
             // Our example screen, its files saved into a temporary checkout.
             ui_edit_checkout(app, t);
@@ -1281,6 +1366,7 @@ fn setup(api: &mut Api, app: &mut App, t: &Temp, name: &str) {
         // retail screen, so their examples meet our example screen and
         // are refused with the owner.
         m::UI_HIDE
+        | m::MENUS_TRACK
         | m::UI_DUPLICATE
         | m::UI_SET_STRING
         | m::UI_SET_SKIN
@@ -1294,7 +1380,7 @@ fn setup(api: &mut Api, app: &mut App, t: &Temp, name: &str) {
         | m::VR_BENCH_GIVE | m::VR_BENCH_MIRROR | m::VR_BENCH_SOURCE | m::VR_BENCH_REPLAY
         | m::VR_BENCH_HOLD | m::VR_BENCH_SAVE | m::VR_BENCH_AB | m::VR_BENCH_VERDICT
         | m::VR_EDITOR_STATUS | m::VR_EDITOR_GRAPHICS | m::VR_EDITOR_STREAM | m::VR_EDITOR_ORBIT
-        | m::VR_EDITOR_WEAPON | m::VR_EDITOR_KEYS | m::VR_EDITOR_RECORD | m::VR_EDITOR_PAUSE_MENU
+        | m::VR_EDITOR_WEAPON | m::VR_EDITOR_RECORD | m::VR_EDITOR_PAUSE_MENU
         | m::GAME_PREVIEW | m::GAME_AUDIO | m::GAME_RESULT | m::GAME_STATUS | m::BENCH_STAGE => {
             crate::play::Play::new().update(app);
         }
@@ -1497,6 +1583,22 @@ fn setup(api: &mut Api, app: &mut App, t: &Temp, name: &str) {
         }
         n if n.starts_with("profiler.") => super::profiler::test_setup(app, &t.0, n),
         n if super::vr_desk::reads(n) => super::vr_desk::test_setup(app, &t.0),
+        "sandbox.library.bind" => {
+            c(m::PACKAGE_NEW, json!({"id": "arena", "name": "Arena"}));
+            c("sandbox.library.save", json!({"package": "arena", "name": "Halo HUD", "id": "halo1"}));
+        }
+        n if n == "hud.weapons" || n.starts_with("hud.design") => {
+            crate::ui::sandbox::example_huds(app);
+            if n.starts_with("hud.design.") {
+                call(api, app, "hud.design", json!({"game": "halo1", "piece": "meter"}));
+                if n == "hud.design.copy" {
+                    // This example copies the art settings, which leave placement alone.
+                    call(api, app, "hud.design.set", json!({"field": "seq0", "value": "0"}));
+                } else if matches!(n, "hud.design.history" | "hud.design.save") {
+                    call(api, app, "hud.design.set", json!({"field": "x0", "value": "-8"}));
+                }
+            }
+        }
         n if n.starts_with("hud.") => {
             // The HUD fixture's map as the source (it has no scenario).
             let map = t.path("hudtest.map");
@@ -1610,7 +1712,7 @@ fn doc_save_rewrites_the_open_package() {
     let path = app.session.maps_dir().join("example-edit");
     let result = call(&mut api, &mut app, m::DOC_SAVE, json!({"doc":"map"}));
     assert_eq!(result["saved"], true);
-    assert_eq!(result["path"], path.display().to_string());
+    assert_eq!(Path::new(result["path"].as_str().unwrap()), path);
     assert!(!app.is_dirty());
     app.dispatch(Action::SelectMap("example".into()));
     app.dispatch(Action::OpenPackageEntry("example-edit".into()));
@@ -2596,6 +2698,10 @@ fn run_examples(tag: &str, methods: &[MethodDef]) -> Vec<&'static str> {
                 assert_eq!(e.data.unwrap()["lane"], lane);
             }
             (Some(_), Ok(v)) => panic!("{} is planned but answered {v}", d.name),
+            // Each example starts with no estimate, active job or built picture.
+            (None, Err(e))
+                if matches!(d.name, "upscale.start" | "upscale.stop" | "upscale.compare")
+                    && e.code == code::REFUSED => {}
             // No renderer on this machine: the snapshot says so.
             (None, Err(e))
                 if matches!(d.name, m::VIEW_SNAPSHOT | m::MODEL_RENDER | m::MARKERS_RENDER | m::BLOCKOUT_RENDER | m::SHELL_CAPTURE | m::REFERENCE_CAPTURE | m::CLOUDS_RENDER) && e.code == code::NO_GPU => {}
@@ -2698,6 +2804,8 @@ fn run_examples(tag: &str, methods: &[MethodDef]) -> Vec<&'static str> {
                         | m::WORLD_MOVE
                         // No sim runner is wired to Studio's own API.
                         | m::PLAYTEST_RUN
+                        // So no match has ended (api/tests/playtest_tests.rs watches one).
+                        | m::PLAYTEST_WATCH
                         // The pick, the speed and the view mode go to a game (api/tests/inspect_tests.rs).
                         | m::INSPECT_MODE
                         | m::INSPECT_PICK
@@ -2843,6 +2951,7 @@ fn run_examples(tag: &str, methods: &[MethodDef]) -> Vec<&'static str> {
                 if matches!(
                     d.name,
                     m::UI_HIDE
+                        | m::MENUS_TRACK
                         | m::UI_DUPLICATE
                         | m::UI_SET_STRING
                         | m::UI_SET_SKIN
@@ -2873,6 +2982,9 @@ fn run_examples(tag: &str, methods: &[MethodDef]) -> Vec<&'static str> {
                     && e.message.contains("two different BSPs") => {}
             (None, Err(e))
                 if d.name == m::MAP_FORK && e.code == code::REFUSED && e.message.contains("ascension") => {}
+            // No map took the place of another
+            // (`a_map_in_place_of_another_starts_afresh_and_the_other_comes_back`).
+            (None, Err(e)) if d.name == m::MAP_BRING_BACK && e.code == code::NO_DOCUMENT => {}
             // Only a map made by map.new has a recipe
             // (`map_share_names_why_it_cannot_start`).
             (None, Err(e))
@@ -2973,7 +3085,7 @@ fn run_examples(tag: &str, methods: &[MethodDef]) -> Vec<&'static str> {
             (None, Err(e)) if d.name == m::POSE_BROW && e.message.contains("brow") => {}
             // No game type is ready on this test's map (`playtest_tests`
             // readies one and plays it on a fake runner).
-            (None, Err(e)) if d.name == m::PLAYTEST_RUN && e.code == code::REFUSED => {}
+            (None, Err(e)) if matches!(d.name, m::PLAYTEST_RUN | m::PLAYTEST_WATCH) && e.code == code::REFUSED => {}
             // A clanker is seated in a paired game (`training_tests`).
             (None, Err(e)) if d.name == m::TRAIN_PLAY && e.code == code::REFUSED => {}
             // A grant binds on the agent listener only (`scope_tests`).
@@ -2987,6 +3099,9 @@ fn run_examples(tag: &str, methods: &[MethodDef]) -> Vec<&'static str> {
             // No disc has the level it is tried in, so there is no Practice
             // either (`app/practice_tests.rs` makes one).
             (None, Err(e)) if matches!(d.name, m::GUIDE_TRY | m::GUIDE_PRACTICE) && e.code == code::REFUSED => {}
+            // A picture off the disc goes nowhere until a person presses Make
+            // (`asset_maker_tests` press it).
+            (None, Err(e)) if matches!(d.name, m::IMAGE_EDIT | m::IMAGE_VARIATIONS) && e.code == code::REFUSED && e.message.contains("ai.disc_upload") => {}
             // The invented map has no effe to draw: the example's params
             // pass and its tag is not found (api/fx/tests.rs checks the
             // other refusals, app/fx/render_picture_tests.rs the picture).
@@ -3071,26 +3186,33 @@ fn pair_playtest_and_settings_share_the_window_controls() {
         "pause_while_editing": true, "spawn": "resume"
     }));
     assert_eq!(settings["sandbox"], "native");
+    assert_eq!(settings["sandbox_sources"][0], json!({
+        "id": "native", "label": "Map native",
+        "campaign_player": true, "multiplayer_player": true,
+        "axes": vfs::level_map::Mix::AXES,
+    }));
     assert_eq!(settings["loadout"]["primary"], Value::Null);
     assert!(settings["loadout_choices"]["primary"].as_array().is_some_and(|list| !list.is_empty()));
     let mut existing = settings.clone();
-    for field in ["sandbox", "loadout", "loadout_choices"] {
+    for field in ["sandbox", "sandbox_sources", "loadout", "loadout_choices"] {
         existing.as_object_mut().unwrap().remove(field);
     }
-    assert_eq!(existing, json!({"pause_while_editing":true, "spawn":"resume", "keep_game_loaded":true, "live_world":false, "game_start":"play", "game_audio":false}));
-    // The three starts are one setting, and `live_world` switches between
-    // two of them.
+    assert_eq!(existing, json!({"pause_while_editing":true, "spawn":"resume", "keep_game_loaded":true, "live_world":false, "game_start":"play", "warm_up":true, "game_audio":false}));
+    // The starts are one setting, and `live_world` switches between two of
+    // them.
     for (params, start, live) in [
         (json!({"game_start":"never"}), "never", false),
         (json!({"live_world":false}), "never", false),
         (json!({"live_world":true}), "background", true),
         (json!({"live_world":false}), "play", false),
+        (json!({"game_start":"auto"}), "auto", false),
+        (json!({"warm_up":false}), "auto", false),
     ] {
         let set = call(&mut api, &mut app, m::GAME_SETTINGS, params);
         assert_eq!((&set["game_start"], &set["live_world"]), (&json!(start), &json!(live)));
     }
     assert_eq!(code_of(api.call(&mut app, m::GAME_SETTINGS, json!({"game_start":"later"}))), code::INVALID_PARAMS);
-    assert!(app.pairing.pause_while_editing);
+    assert!(app.pairing.pause_while_editing && !app.pairing.game_warms);
     // Play's own game is kept after Stop unless this is turned off.
     let kept = call(&mut api, &mut app, m::GAME_SETTINGS, json!({"keep_game_loaded": false}));
     assert_eq!(kept["keep_game_loaded"], false);
@@ -3098,6 +3220,35 @@ fn pair_playtest_and_settings_share_the_window_controls() {
     let state = call(&mut api, &mut app, m::PLAY_STATE, json!({}));
     assert_eq!(state, json!({"state":"idle", "keep_game_loaded":false, "paused":false, "figure":null}));
     assert_eq!(app.pairing.spawn, Some(crate::play::Spawn::Resume));
+}
+
+/// `game.need` lists what needs which program and starts the game for one of
+/// them; `game.cost` gives a number only where one was taken.
+#[test]
+fn the_game_is_asked_for_by_what_needs_it() {
+    let t = Temp::new("game-need");
+    let mut app = app(&t);
+    let mut api = Api::new();
+    crate::play::Play::new().update(&mut app);
+    let all = call(&mut api, &mut app, m::GAME_NEED, Value::Null);
+    let runs = |id: &str| all["needs"].as_array().unwrap().iter().find(|n| n["id"] == id).unwrap()["runs"].clone();
+    assert_eq!((runs("level"), runs("drive"), runs("matches")), (json!("picture"), json!("both"), json!("simulation")));
+    assert_eq!(all["starting"], Value::Null);
+    for wrong in ["later", "level", "matches"] {
+        assert_eq!(code_of(api.call(&mut app, m::GAME_NEED, json!({"for": wrong}))), code::INVALID_PARAMS);
+    }
+    app.pairing.set_game_start(crate::play::pair::GameStart::Never);
+    app.pairing.requests.clear();
+    crate::play::Play::new().update(&mut app);
+    assert_eq!(code_of(api.call(&mut app, m::GAME_NEED, json!({"for": "drive"}))), code::REFUSED);
+    assert!(app.pairing.requests.is_empty());
+
+    let cost = call(&mut api, &mut app, m::GAME_COST, Value::Null);
+    for side in ["renderer", "game"] {
+        assert_eq!(cost[side], json!({"pid":null, "memory":null, "first_picture_ms":null, "whole_picture_ms":null}));
+    }
+    assert_eq!(cost["studio"]["pid"], json!(std::process::id()));
+    assert_eq!(cost["own"]["unused_s"], Value::Null);
 }
 
 /// `game.play`'s two ways in: **Walk here** needs the level's game at rest;
@@ -3560,8 +3711,7 @@ fn view_lighting_sets_the_mode_and_stats_report_it() {
     );
 }
 
-/// The pictures of an object are in a light by its name, and in the level's
-/// own with none.
+/// The pictures share a named light and a brightness, each with a default.
 #[test]
 fn view_object_light_lists_the_lights_and_picks_one() {
     let t = Temp::new("view-object-light");
@@ -3569,17 +3719,33 @@ fn view_object_light_lists_the_lights_and_picks_one() {
     let mut api = Api::new();
     let read = call(&mut api, &mut app, m::VIEW_OBJECT_LIGHT, Value::Null);
     let first = &read["lights"][0];
-    assert_eq!((&first["name"], &first["kind"]), (&json!("Daylight"), &json!("daylight")));
-    assert_eq!(first["way"].as_array().map(Vec::len), Some(3));
-    let set = call(&mut api, &mut app, m::VIEW_OBJECT_LIGHT, json!({"name": "daylight"}));
+    assert_eq!((&first["name"], &first["kind"]), (&json!("Studio"), &json!("studio")));
+    assert!(first["way"].is_null());
+    assert_eq!(read["lights"][1]["way"].as_array().map(Vec::len), Some(3));
+    assert_eq!(read["brightness"], "auto");
+    assert_eq!(read["brightness_used"], 100.0);
+    let set = call(&mut api, &mut app, m::VIEW_OBJECT_LIGHT, json!({"name": "daylight", "brightness": 175}));
     assert_eq!(set["light"], "Daylight");
-    for invalid in [json!({"name": "The moon"}), json!({"name": 3})] {
+    assert_eq!(set["brightness"], 175.0);
+    assert_eq!(set["brightness_used"], 175.0);
+    for invalid in [
+        json!({"name": "The moon", "brightness": 150}),
+        json!({"name": 3}),
+        json!({"name": "Studio", "brightness": 24}),
+        json!({"brightness": 401}),
+        json!({"brightness": "200"}),
+    ] {
         let reply = api.call(&mut app, m::VIEW_OBJECT_LIGHT, invalid);
         assert_eq!(code_of(reply), code::INVALID_PARAMS);
     }
     assert_eq!(app.object_light().name, "Daylight");
-    let back = call(&mut api, &mut app, m::VIEW_OBJECT_LIGHT, json!({"name": null}));
+    assert_eq!(app.preview_light.brightness, crate::app::object_light::Brightness::Manual(175.0));
+    let back = call(&mut api, &mut app, m::VIEW_OBJECT_LIGHT, json!({"name": null, "brightness": null}));
     assert_eq!(back["light"], read["light"]);
+    assert_eq!(back["brightness"], "auto");
+    app.preview_auto_brightness = 245.0;
+    let auto = call(&mut api, &mut app, m::VIEW_OBJECT_LIGHT, json!({"brightness": "auto"}));
+    assert_eq!(auto["brightness_used"], 245.0);
 }
 
 #[test]
@@ -3743,9 +3909,12 @@ fn volume_list_and_select_read_the_invented_volumes() {
         &mut api,
         &mut app,
         m::VOLUME_SELECT,
-        json!({"index": 1, "focus": true}),
+        json!({"index": 1, "focus": true, "face": 3}),
     );
     assert_eq!(selected, json!({"selected": 1}));
+    assert_eq!(app.world.picked_face, Some((app.session.world_rev(), 1, 3)));
+    assert_eq!(code_of(api.call(&mut app, m::VOLUME_SELECT, json!({"index": 0, "face": 6}))), code::INVALID_PARAMS);
+    assert_eq!(app.session.selected_volume(), Some(1));
     assert_eq!(app.session.selected(), None);
     let nav = call(&mut api, &mut app, m::NAV_STATUS, Value::Null);
     assert_eq!(
@@ -4840,9 +5009,10 @@ impl Provider for Colors {
 #[test]
 fn indexed_methods_match_the_provider_overlay_in_listing_order() {
     let api = Api::new();
-    let mut expected = METHODS.to_vec();
+    let said = |d: MethodDef| d.said(host_shell::words::fixed);
+    let mut expected: Vec<_> = METHODS.iter().cloned().map(said).collect();
     for provider in &api.providers {
-        for definition in provider.methods() {
+        for definition in provider.methods().into_iter().map(said) {
             if let Some(slot) = expected.iter_mut().find(|d| d.name == definition.name) {
                 *slot = definition;
             } else {
@@ -5176,7 +5346,7 @@ fn hud_read_check_move_set_render_and_save_through_the_hud_tool() {
     // Every shape in one picture, each cell with its place.
     let r = call(&mut api, &mut app, m::HUD_RENDER, json!({"out": png.display().to_string(), "shapes": true}));
     let cells = r["cells"].as_array().unwrap();
-    assert_eq!(cells.len(), 9, "{r}");
+    assert_eq!(cells.len(), 3 * app.menus.windows().len(), "{r}");
     let wide = cells.iter().find(|c| c["window"] == "16:9" && c["mode"] == "half").unwrap();
     assert_eq!(wide["size"], json!([853, 240]));
     assert!(r["width"].as_u64().unwrap() > 853);
@@ -6682,7 +6852,7 @@ fn ui_sheet_renders_a_folders_previews_into_one_png() {
         m::UI_SHEET,
         json!({"folder": format!("ours/{folder}"), "out": out.display().to_string(), "columns": 2}),
     );
-    assert_eq!(sheet["path"], out.display().to_string());
+    assert_eq!(Path::new(sheet["path"].as_str().unwrap()), out);
     let bytes = std::fs::read(&out).unwrap();
     assert_eq!(&bytes[1..4], b"PNG");
     let (w, h) = (sheet["width"].as_u64().unwrap(), sheet["height"].as_u64().unwrap());
@@ -6922,7 +7092,9 @@ fn ui_save_writes_the_yaml_into_the_ui_package() {
     let saved = call(&mut api, &mut app, m::UI_SAVE, json!({}));
     assert_eq!(saved["sink"], "ours");
     let file = crate::app::ui_screens::edit::ours::file_of(&checkout, UI_EDIT_SCREEN);
-    assert_eq!(saved["written"], json!([file.display().to_string()]));
+    let written: Vec<_> = saved["written"]
+        .as_array().unwrap().iter().map(|p| Path::new(p.as_str().unwrap())).collect();
+    assert_eq!(written, [file.as_path()]);
     assert!(std::fs::read_to_string(&file).unwrap().contains("Saved by the API"));
     assert_eq!(call(&mut api, &mut app, m::UI_EDITS, json!({}))["ours_dirty"], false);
 
@@ -6944,7 +7116,7 @@ fn ui_animate_writes_a_filmstrip_outside_git() {
         m::UI_ANIMATE,
         json!({"phase": "open", "frames": 3, "out": out.display().to_string()}),
     );
-    assert_eq!(film["path"], out.display().to_string());
+    assert_eq!(Path::new(film["path"].as_str().unwrap()), out);
     assert!(out.exists());
     let frames = film["frames"].as_array().unwrap();
     assert_eq!(frames.len(), 3);
@@ -8004,7 +8176,7 @@ fn the_workspace_reports_the_start_page_and_extracts_an_invented_disc() {
         json!({"disc": disc.display().to_string()}),
     );
     assert_eq!(started["maps"], json!(["example"]));
-    assert_eq!(started["root"], json!(app.tags_root().display().to_string()));
+    assert_eq!(Path::new(started["root"].as_str().unwrap()), app.tags_root());
     app.wait_workspace();
 
     let status = call(&mut api, &mut app, m::WORKSPACE_STATUS, json!({}));

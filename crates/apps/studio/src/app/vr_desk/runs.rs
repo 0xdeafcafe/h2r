@@ -149,6 +149,24 @@ impl Runs {
         Ok(run)
     }
 
+    /// Only undo a file edit if the file is still the one that was edited.
+    pub(super) fn unchanged(&self, entry: &Entry) -> bool {
+        self.entry(&entry.id) == Some(entry) && head(&entry.path).as_ref() == Some(&entry.head)
+    }
+
+    pub(super) fn restore(&mut self, entry: &Entry, run: &Rc<Run>) -> Result<(), String> {
+        if entry.path.parent() != self.dir.as_deref() || self.entry(&entry.id).is_some()
+            || entry.path.try_exists().map_err(|e| e.to_string())?
+        {
+            return Err("The measurement folder changed or that name is in use".into());
+        }
+        write(&entry.path, run)?;
+        let at = self.entries.partition_point(|e| e.head.ended > entry.head.ended);
+        self.entries.insert(at, entry.clone());
+        self.hold(&entry.id, Rc::clone(run));
+        Ok(())
+    }
+
     pub fn rename(&mut self, id: &str, name: &str) -> Result<(), String> {
         let name = name.trim();
         if name.is_empty() {

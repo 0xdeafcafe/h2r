@@ -43,6 +43,7 @@ fn with_ctx<T>(main: &mut Option<Context>, side: &mut SuspendedContext, f: impl 
 
 pub(crate) struct SideWindow {
     pub window: Arc<Window>,
+    appearance: (studio::theme::Theme, bool),
     surface: wgpu::Surface<'static>,
     config: wgpu::SurfaceConfiguration,
     platform: WinitPlatform,
@@ -55,7 +56,7 @@ impl SideWindow {
     /// Open one as `look` says. `begin` sets its context up: its theme and
     /// its fonts.
     pub fn open<T>(event_loop: &ActiveEventLoop, win: &mut Win, look: WindowAttributes, begin: impl FnOnce(&mut Context) -> T) -> Result<(Self, T)> {
-        let window = Arc::new(event_loop.create_window(look)?);
+        let window = Arc::new(event_loop.create_window(look.with_theme(crate::window_theme()))?);
         let surface = win.instance.create_surface(window.clone())?;
         let size = window.inner_size();
         let mut config = win.config.clone();
@@ -76,7 +77,7 @@ impl SideWindow {
             renderer.set_gamma_mode(if format.is_srgb() { GammaMode::Srgb } else { GammaMode::Linear });
             Ok((platform, renderer, begun))
         })?;
-        Ok((Self { window, surface, config, platform, renderer, ctx }, begun))
+        Ok((Self { window, surface, config, platform, renderer, ctx, appearance: (studio::theme::choice(), studio::theme::is_light()) }, begun))
     }
 
     /// The window's event, to its own context's input.
@@ -121,10 +122,16 @@ impl SideWindow {
                 bail!("its surface failed with a wgpu validation error")
             }
         };
-        let Self { window, platform, renderer, ctx, .. } = self;
+        let Self { window, platform, renderer, ctx, appearance, .. } = self;
         with_ctx(main, ctx, |ctx| {
             platform.prepare_frame(ctx, window).map_err(imgui_err)?;
-            let ui = ctx.frame();
+            let current = (studio::theme::choice(), studio::theme::is_light());
+            if *appearance != current {
+                window.set_theme(crate::window_theme());
+                studio::theme::apply(ctx.style_mut());
+                *appearance = current;
+            }
+            let ui = studio::theme::typography::frame(ctx, [frame.texture.width(), frame.texture.height()], frame.texture.format());
             {
                 let mut gpu = Gpu {
                     device,
@@ -157,7 +164,7 @@ impl SideWindow {
                     multiview_mask: None,
                 });
                 let consumer = renderer.renderer_consumer().map_err(imgui_err)?;
-                let pending = ctx.try_render(consumer).map_err(imgui_err)?;
+                let pending = studio::theme::typography::finish(ctx, consumer).map_err(imgui_err)?;
                 renderer
                     .render(pending, &mut pass, FramebufferExtent::from_texture(&frame.texture))
                     .map_err(imgui_err)?;

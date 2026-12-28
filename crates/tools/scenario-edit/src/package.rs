@@ -7,6 +7,7 @@
 //! map kept its length, BPS when a block grew. Saving an opened package
 //! again replaces that layer. The source map and the disc are only read.
 use crate::save::{self, MapSource};
+use crate::save_job::Finish;
 use crate::scenario::Scenario;
 use crate::{Error, Result};
 use content::manifest::{Layer, Manifest, ResultInfo};
@@ -86,6 +87,21 @@ pub fn edited_bytes(source: &MapSource, scenario: &Scenario) -> Result<Vec<u8>> 
     Ok(out.into_inner())
 }
 
+/// [`edited_bytes`] with `finish` run over them ([`crate::SaveJob::with_finish`]),
+/// and the checksum repaired as the resolver repairs it after the layers.
+pub(crate) fn finished_bytes(source: &MapSource, scenario: &Scenario, finish: Option<&Finish>) -> Result<Vec<u8>> {
+    let edited = edited_bytes(source, scenario)?;
+    let mut whole = match finish {
+        Some(finish) => finish(edited).map_err(Error::Package)?,
+        None => edited,
+    };
+    // The writer already left the right checksum, so a patch carries it and
+    // the resolver's repair writes the same bytes; repairing here keeps that
+    // true.
+    content::repair_checksum(&mut whole);
+    Ok(whole)
+}
+
 /// Save `scenario` (read from `source`) as package `form.dir` for map
 /// `map` under `maps`. `replace` names the package directory being edited:
 /// saving to it replaces its layer and manifest; any other existing
@@ -109,6 +125,7 @@ pub fn save_package(
         form,
         Replace::FromForm(replace),
         derived,
+        None,
     )
 }
 
@@ -119,6 +136,7 @@ pub(crate) fn rewrite_package(
     scenario: &Scenario,
     existing: &content::Package,
     derived: bool,
+    finish: Option<&Finish>,
 ) -> Result<SavedPackage> {
     let form = PackageForm {
         name: existing.manifest.package.name.clone(),
@@ -133,6 +151,7 @@ pub(crate) fn rewrite_package(
         &form,
         Replace::Keep(existing),
         derived,
+        finish,
     )
 }
 
@@ -149,6 +168,7 @@ fn write(
     form: &PackageForm,
     replace: Replace<'_>,
     derived: bool,
+    finish: Option<&Finish>,
 ) -> Result<SavedPackage> {
     let name = form.name.trim();
     if name.is_empty() {
@@ -174,11 +194,7 @@ fn write(
         (None, true) => return Err(bad("a new map's package needs its map file")),
         (_, false) => source.read_base()?,
     };
-    let mut edited = edited_bytes(source, scenario)?;
-    // The resolver repairs +0x2d0 after the layers. The writer already
-    // left the right checksum, so the patch carries it and the repair
-    // writes the same bytes; repairing here keeps that true.
-    content::repair_checksum(&mut edited);
+    let edited = finished_bytes(source, scenario, finish)?;
     let geometry = geometry_hash(&mut Map::from_reader(Cursor::new(&edited[..]))?).ok();
     let w = diff(&base, &edited, name);
     let sha = Sha256::of(&w.bytes);

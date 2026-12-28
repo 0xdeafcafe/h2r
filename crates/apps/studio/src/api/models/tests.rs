@@ -706,6 +706,51 @@ fn check_finds_the_missing_first_person_block() {
     }
 }
 
+/// Both pictures of the open map are of what is not saved in it: a move of
+/// its faces on their picture, as `model.wrap.set` makes it, and a tag. A map
+/// asked for by name is as it is on the disc.
+#[test]
+fn the_plain_picture_has_what_is_not_saved_in_the_open_map() {
+    use crate::app::modeling::ModelAction;
+    use geometry_edit::mesh_edit::MeshOp;
+    use geometry_edit::{Target, TargetKind};
+
+    let (_d, mut app, _) = court("unsaved", &crate::api::anim::tests::anim_map_solid());
+    let mut models = super::Models::default();
+    let mut look = |app: &mut App, p: Value| {
+        let p = super::P(&p);
+        models.ensure(app, &p).unwrap();
+        let open = models.open.as_mut().unwrap();
+        let drawn = open.read_drawn(app).unwrap();
+        let object = super::find_tag(open.drawn(), r"bipd:invented\stickman").unwrap();
+        let scene = open.scene(drawn, &p, object, "ground", [64, 48]).unwrap();
+        let (piece, _) = &scene.pieces[0];
+        let across: Vec<f32> = piece.model.model.vertices.iter().map(|v| v.uv[0]).collect();
+        (piece.mode, across, scene.notes)
+    };
+    let (mode, was, notes) = look(&mut app, json!({}));
+    assert!(!was.is_empty() && notes.is_empty(), "{notes:?}");
+
+    let target = Target::new(TargetKind::ModeSection, mode, 0);
+    let ops = vec![MeshOp::SelectAll, MeshOp::UvTransform { matrix: [[1.0, 0.0, 0.25], [0.0, 1.0, 0.0]] }];
+    app.inline(|app| {
+        app.dispatch(Action::Model(ModelAction::Open(target)));
+        app.dispatch(Action::Model(ModelAction::Apply { target, ops, merge: None }));
+    });
+    assert!(!app.modeling.session.ops(target).is_empty(), "it was moved");
+    let (_, moved, notes) = look(&mut app, json!({}));
+    assert_eq!((moved.len(), notes), (was.len(), Vec::new()));
+    let by: Vec<f32> = moved.iter().zip(&was).map(|(now, was)| now - was).collect();
+    assert!(by.iter().any(|by| (by - 0.25).abs() < 1e-3), "{by:?}");
+    assert!(by.iter().all(|by| by.abs() < 1e-3 || (by - 0.25).abs() < 1e-3), "{by:?}");
+
+    app.inline(|app| app.dispatch(Action::Model(ModelAction::Undo)));
+    assert_eq!(look(&mut app, json!({})).1, was, "taken back");
+    app.inline(|app| app.dispatch(Action::Model(ModelAction::Redo)));
+    assert_eq!(look(&mut app, json!({})).1, moved);
+    assert_eq!(look(&mut app, json!({ "map": "court" })).1, was, "as it is on the disc");
+}
+
 /// A view that cannot be drawn says why, before any GPU is asked for.
 #[test]
 fn a_first_person_render_without_a_first_person_block_is_refused_with_its_reason() {
@@ -750,6 +795,82 @@ fn the_kits_copied_first_person_view_is_checked_and_its_failure_named() {
     assert_eq!(c, code::REFUSED);
     assert_eq!(data["reason"], "first_person_model_fails");
     assert!(!out.exists());
+}
+
+#[test]
+fn model_render_rejects_an_unknown_backdrop_before_using_a_gpu() {
+    let (d, mut app, mut api) = court("bad-backdrop", &content_kit::fixture::kitted().bytes);
+    let out = d.path("bad.png");
+    let got = api.call(&mut app, m::MODEL_RENDER, json!({
+        "tag": "pogo_unsc", "map": "court", "backdrop": "space", "out": out.display().to_string()
+    })).unwrap_err();
+    assert_eq!(got.code, code::INVALID_PARAMS);
+    assert!(got.message.contains("backdrop"));
+    assert!(!out.exists());
+}
+
+#[test]
+#[ignore = "needs a Halo 2 disc and a GPU; set H2_DISC and optionally RUSH_KEEP"]
+fn disc_warthog_grid_captures_wide_tall_and_small_panes() {
+    let disc = std::env::var_os("H2_DISC").map_or_else(
+        || Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../disc/halo2.iso"),
+        PathBuf::from,
+    );
+    let temp = Dir::new("warthog-grid");
+    let folder = std::env::var_os("RUSH_KEEP").map_or_else(|| temp.path("shots"), |p| PathBuf::from(p).join("preview-grid"));
+    let mut app = App::new();
+    app.set_data_root(temp.path("data"));
+    app.dispatch(Action::OpenSource(disc));
+    let mut api = Api::new();
+    for (name, [w, h]) in [("wide", [1200, 480]), ("tall", [340, 720]), ("small", [184, 144])] {
+        let out = folder.join(format!("warthog-{name}.png"));
+        let r = call(&mut api, &mut app, m::MODEL_RENDER, json!({
+            "tag": r"vehi:objects\vehicles\warthog\warthog", "map": "coagulation",
+            "size": [w, h], "backdrop": "grid", "out": out.display().to_string()
+        }));
+        assert_eq!(r["backdrop"], "grid", "{r}");
+        assert_eq!(r["plain"], Value::Null, "{r}");
+        assert!(r["covered"].as_u64().unwrap_or(0) > 0, "{r}");
+        let png = image::open(&out).unwrap();
+        assert_eq!([png.width(), png.height()], [w, h]);
+    }
+}
+
+#[test]
+#[ignore = "needs a Halo 2 disc; set H2_DISC"]
+fn disc_auto_exposure_lifts_dark_weapons_and_keeps_readable_objects_near_100() {
+    use crate::app::object_light::read_auto_brightness;
+    use tags::object::Context;
+
+    let disc = std::env::var_os("H2_DISC").map_or_else(
+        || Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../disc/halo2.iso"),
+        PathBuf::from,
+    );
+    let temp = Dir::new("auto-exposure");
+    let mut app = App::new();
+    app.set_data_root(temp.path("data"));
+    app.dispatch(Action::OpenSource(disc));
+    let mut map = app.source().unwrap().open_map("coagulation").unwrap();
+    let mut files = app.source_map_raw_files("coagulation").unwrap();
+    let tags = Context::read(&mut map).unwrap();
+    let cases = [
+        (*b"weap", "sniper_rifle", 200.0..=300.0),
+        (*b"weap", "battle_rifle", 200.0..=300.0),
+        (*b"weap", "shotgun", 200.0..=300.0),
+        (*b"weap", "rocket_launcher", 200.0..=300.0),
+        (*b"vehi", "warthog", 100.0..=125.0),
+        (*b"vehi", "ghost", 100.0..=125.0),
+        (*b"bipd", "masterchief_mp", 100.0..=125.0),
+        (*b"bipd", "elite_mp", 100.0..=125.0),
+    ];
+    let measured: Vec<_> = cases.into_iter().map(|(group, stem, want)| {
+        let tag = tags.catalog.tags.values().find(|tag| {
+            tag.group.0 == group && tag.name.as_deref().is_some_and(|path| path.rsplit('\\').next() == Some(stem))
+        }).unwrap_or_else(|| panic!("coagulation is missing {stem}"));
+        let percent = read_auto_brightness(&mut map, &mut files, &tags, tag.id);
+        (stem, percent, want)
+    }).collect();
+    assert!(measured.iter().all(|(_, percent, want)| want.contains(percent)), "{measured:?}");
 }
 
 #[test]
@@ -1075,4 +1196,30 @@ fn disc_a_hammers_glow_moves_with_the_time_asked_for() {
         assert!(moved.iter().filter(|n| **n > 50).count() >= 2, "lit {lit}: the glow swings: {moved:?}");
         assert_eq!(other(8.0), 0, "lit {lit}: it is back after its swing");
     }
+}
+
+#[test]
+fn model_render_light_uses_its_own_backdrop_and_keeps_the_windows_settings() {
+    use super::{Backdrop, Brightness, P, render_light};
+
+    let mut app = App::new();
+    app.model_view.backdrop = Backdrop::Grid;
+    app.pick_object_light(Some("Studio")).unwrap();
+    app.preview_light.brightness = Brightness::Manual(175.0);
+    let (backdrop, (light, brightness)) = render_light(&mut app, &P(&json!({"backdrop": "level"})), "ground").unwrap();
+    assert_eq!((backdrop, light.name.as_str(), brightness), (Backdrop::Level, "Daylight", Brightness::Auto));
+
+    app.pick_object_light(Some("Daylight")).unwrap();
+    let (_, (light, _)) = render_light(&mut app, &P(&json!({})), "ground").unwrap();
+    assert_eq!(light.name, "Daylight");
+    let (_, (light, brightness)) = render_light(&mut app, &P(&json!({"backdrop": "plain", "light": "studio", "brightness": 250})), "ground").unwrap();
+    assert_eq!((light.name.as_str(), brightness), ("Studio", Brightness::Manual(250.0)));
+    let (_, (light, brightness)) = render_light(&mut app, &P(&json!({"backdrop": "grid", "brightness": null})), "ground").unwrap();
+    assert_eq!((light.name.as_str(), brightness), ("Studio", Brightness::Auto));
+    for params in [json!({"light": "moon"}), json!({"light": false}), json!({"brightness": 401})] {
+        let why = render_light(&mut app, &P(&params), "ground").unwrap_err();
+        assert_eq!(why.code, code::INVALID_PARAMS);
+    }
+    assert_eq!(app.object_light().name, "Daylight");
+    assert_eq!(app.preview_light.brightness, Brightness::Manual(175.0));
 }

@@ -127,6 +127,9 @@ fn a_clip_is_marked_and_saved_with_no_game() {
         assert_eq!((clip.from_tick, clip.to_tick), (20 * 30, 50 * 30));
         assert!(app.pairing.requests.is_empty(), "nothing was started");
         assert!(matches!(app.films.selected(), Some(Key::Clip { .. })), "it is picked");
+        there(h, &["##captures-clip-name-field", "##captures-clip-0", "##captures-in", "##captures-out", "##captures-take", "##captures-camera-0", "##captures-camera-2"]);
+        press(h, app, "##captures-fit", Button::Left);
+        assert!(matches!(app.films.selected(), Some(Key::Clip { .. })));
         // Undo takes it out of Theater's list again.
         app.films.step(true).unwrap();
         assert!(app.films.clips.is_empty());
@@ -140,7 +143,7 @@ fn a_screenshot_opens_large_and_goes_back() {
         frames(h, app, 4);
         there(h, &["win:screen-captures", "win:pane-captures-properties", "tools-captures>##captures-fit"]);
         assert_eq!(context(app), Some(Context::Captures));
-        press(h, app, "tools-captures>##captures-all", Button::Left);
+        press(h, app, "##captures-all", Button::Left);
         there(h, &["win:pane-captures-show"]);
     });
 }

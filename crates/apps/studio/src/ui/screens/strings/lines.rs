@@ -3,20 +3,26 @@
 //! of the game's.
 
 use std::cmp::Ordering;
+use std::collections::BTreeMap;
 
-use serde_json::{Value, json};
+use serde_json::Value;
+#[cfg(any(test, feature = "native"))]
+use serde_json::json;
+#[cfg(feature = "native")]
 use studio_proto::method;
 use tags::localization::Language;
 
+#[cfg(feature = "native")]
 use crate::api::Api;
 use crate::app::App;
 use crate::app::string_drafts::{DraftGroup, DraftKey};
 
 /// The most `strings.list` gives at once.
+#[cfg(feature = "native")]
 const CHUNK: usize = 5000;
 /// The most UTF-16 units a string holds: the game's own buffer, which a
 /// save is held to (docs/formats/tags/localization.md).
-pub(super) const MOST: usize = 255;
+pub(super) use crate::app::localized_strings::MAX_TEXT as MOST;
 
 /// One string of a table.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -29,6 +35,8 @@ pub(super) struct Line {
     pub name: String,
     /// What the game shows: the package's words when it has some.
     pub text: String,
+    /// Saved words for comparison. An absent key cannot be overridden.
+    pub languages: [Option<String>; 9],
     /// The game's own words, when the package has others.
     pub own: Option<String>,
     /// The other tables with this string, which change with it.
@@ -48,6 +56,7 @@ impl Line {
             find: format!("{name}\n{id}\n{text}").to_lowercase(),
             tag: word(&row["tag"]),
             table: table(row),
+            languages: Language::ALL.map(|lang| row["texts"][lang.code()].as_str().map(str::to_owned)),
             own: row["originals"][language].as_str().map(str::to_owned),
             shared: row["shared"].as_array().into_iter().flatten().map(table).collect(),
             id,
@@ -70,16 +79,18 @@ pub(super) struct Of {
     pub language: String,
     /// The string writes there have been ([`crate::app::string_drafts`]).
     pub revision: u64,
+    pub source: (u64, u64),
 }
 
 impl Of {
     /// What is open now, in `language`.
     pub(super) fn now(app: &App, language: Language) -> Self {
         Self {
-            map: app.loaded_map().or_else(|| app.session.map_name()).map(str::to_owned),
+            map: map_name(app).map(str::to_owned),
             package: app.patch_package(None),
             language: language.code().to_owned(),
             revision: app.string_drafts.revision(),
+            source: app.strings_source_revision(),
         }
     }
 
@@ -94,12 +105,23 @@ impl Of {
     }
 }
 
-#[cfg(test)]
+#[cfg(feature = "native")]
+fn map_name(app: &App) -> Option<&str> {
+    app.loaded_map().or_else(|| app.session.map_name())
+}
+
+#[cfg(not(feature = "native"))]
+fn map_name(app: &App) -> Option<&str> {
+    app.loaded_map()
+}
+
+#[cfg(all(test, feature = "native"))]
 thread_local! {
     /// The rows a test gives in the place of a level's.
     pub(super) static GIVEN: std::cell::RefCell<Option<Value>> = const { std::cell::RefCell::new(None) };
 }
 
+#[cfg(feature = "native")]
 fn call(app: &mut App, params: Value) -> Result<Value, String> {
     #[cfg(test)]
     if let Some(given) = GIVEN.with_borrow(Clone::clone) {
@@ -109,32 +131,59 @@ fn call(app: &mut App, params: Value) -> Result<Value, String> {
 }
 
 /// Every string of the open level in `of`'s language.
+#[cfg(feature = "native")]
 pub(super) fn read(app: &mut App, of: &Of) -> Result<Vec<Line>, String> {
     let mut lines = Vec::new();
+    let mut offset = 0;
     loop {
-        let v = call(app, json!({"language": of.language, "limit": CHUNK, "offset": lines.len()}))?;
+        let v = call(app, json!({"limit": CHUNK, "offset": offset}))?;
         if let Some(why) = v["unavailable"].as_str() {
             return Err(why.to_owned());
         }
         let rows = v["strings"].as_array().map(Vec::as_slice).unwrap_or_default();
-        lines.extend(rows.iter().map(|row| Line::read(row, &of.language)));
-        if rows.is_empty() || lines.len() >= v["total"].as_u64().unwrap_or(0) as usize {
+        offset += rows.len();
+        lines.extend(rows.iter().filter(|row| row["texts"][of.language.as_str()].is_string()).map(|row| Line::read(row, &of.language)));
+        if rows.is_empty() || offset >= v["total"].as_u64().unwrap_or(0) as usize {
             return Ok(lines);
         }
     }
 }
 
+#[cfg(not(feature = "native"))]
+pub(super) fn read(app: &mut App, of: &Of) -> Result<Vec<Line>, String> {
+    let result = app.strings_list()?;
+    if let Some(why) = result["unavailable"].as_str() {
+        return Err(why.to_owned());
+    }
+    Ok(result["strings"].as_array().into_iter().flatten()
+        .filter(|row| row["texts"][of.language.as_str()].is_string())
+        .map(|row| Line::read(row, &of.language)).collect())
+}
+
 /// The lines, by where they are, that hold `find`, of the table at `path`
 /// where there is one, in the order of column `by`: its number, and
-/// whether from the top down. `rank` puts a changed one before the rest.
-pub(super) fn shown(lines: &[Line], find: &str, path: Option<&str>, by: Option<(usize, bool)>, rank: impl Fn(&Line) -> u8) -> Vec<usize> {
+/// whether from the top down. A draft takes the place of the saved text.
+pub(super) fn shown(lines: &[Line], find: &str, path: Option<&str>, by: Option<(usize, bool)>, drafts: &BTreeMap<String, String>) -> Vec<usize> {
     let find = find.trim().to_lowercase();
-    let mut out: Vec<usize> = (0..lines.len()).filter(|n| lines[*n].find.contains(&find) && path.is_none_or(|p| lines[*n].table == p)).collect();
+    let matches = |l: &Line| {
+        if path.is_some_and(|p| l.table != p) {
+            return false;
+        }
+        if find.is_empty() {
+            return true;
+        }
+        match drafts.get(&l.id) {
+            Some(draft) => format!("{}\n{}\n{draft}", l.name, l.id).to_lowercase().contains(&find),
+            None => l.find.contains(&find),
+        }
+    };
+    let mut out: Vec<usize> = (0..lines.len()).filter(|n| matches(&lines[*n])).collect();
     let Some((column, down)) = by else { return out };
+    let rank = |l: &Line| if drafts.contains_key(&l.id) { 0 } else { 1 + u8::from(l.own.is_none()) };
     let order = |a: &Line, b: &Line| -> Ordering {
         match column {
             0 => a.name.cmp(&b.name),
-            1 => a.text.cmp(&b.text),
+            1 => drafts.get(&a.id).unwrap_or(&a.text).cmp(drafts.get(&b.id).unwrap_or(&b.text)),
             _ => rank(a).cmp(&rank(b)),
         }
     };
@@ -162,20 +211,6 @@ pub(super) fn too_long(units: usize) -> Option<String> {
     Some(format!("{} too long. The game holds {MOST}, and Save leaves this one alone", many(over, "character")))
 }
 
-pub(super) fn language_name(language: Language) -> &'static str {
-    match language {
-        Language::English => "English",
-        Language::Japanese => "Japanese",
-        Language::German => "German",
-        Language::French => "French",
-        Language::Spanish => "Spanish",
-        Language::Italian => "Italian",
-        Language::Korean => "Korean",
-        Language::Chinese => "Chinese",
-        Language::Portuguese => "Portuguese",
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -197,18 +232,18 @@ mod tests {
     #[test]
     fn a_search_looks_in_the_name_the_key_and_the_words() {
         let lines = [row("0x01", "greeting", "Hello", None), row("0x02", "farewell", "Goodbye", None)];
-        let find = |words: &str| shown(&lines, words, None, None, |_| 0);
+        let find = |words: &str| shown(&lines, words, None, None, &BTreeMap::new());
         assert_eq!(find(" GREET "), [0]);
         assert_eq!(find("goodb"), [1]);
         assert_eq!(find("0x0"), [0, 1]);
         assert!(find("nothing like it").is_empty());
-        assert_eq!(shown(&lines, "", Some("ui\\other"), None, |_| 0), [0; 0], "one table's alone");
+        assert_eq!(shown(&lines, "", Some("ui\\other"), None, &BTreeMap::new()), [0; 0], "one table's alone");
     }
 
     #[test]
     fn a_column_sorts_both_ways_and_the_changed_come_first() {
         let lines = [row("0x01", "b", "1", None), row("0x02", "a", "3", Some("x")), row("0x03", "c", "2", None)];
-        let by = |by| shown(&lines, "", None, Some(by), |l| u8::from(l.own.is_none()));
+        let by = |by| shown(&lines, "", None, Some(by), &BTreeMap::new());
         assert_eq!(by((0, true)), [1, 0, 2]);
         assert_eq!(by((0, false)), [2, 0, 1]);
         assert_eq!(by((1, true)), [0, 2, 1]);
@@ -218,6 +253,7 @@ mod tests {
     #[test]
     fn a_length_counts_what_the_game_holds() {
         assert_eq!(units("Hi"), 2);
+        assert_eq!(units(&crate::app::glyph_set::from_tokens("Hold ‹E102› to pick up the battle rifle")), 34);
         assert_eq!(units("\u{e100}!"), 2, "an icon is one");
         assert_eq!(units("\u{1F600}"), 2, "one past U+FFFF is two");
         assert_eq!(too_long(MOST), None);
@@ -227,7 +263,7 @@ mod tests {
 
     #[test]
     fn a_draft_is_of_the_map_the_package_and_the_language_that_are_listed() {
-        let of = Of { map: Some("lockout".into()), package: "mine".into(), language: "de".into(), revision: 3 };
+        let of = Of { map: Some("lockout".into()), package: "mine".into(), language: "de".into(), revision: 3, source: (0, 0) };
         let key = of.key("0x01");
         assert_eq!((key.map.as_str(), key.package.as_str(), key.language.as_str(), key.id.as_str()), ("lockout", "mine", "de", "0x01"));
         assert!(of.group().filter().matches(&key));

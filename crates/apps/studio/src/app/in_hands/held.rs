@@ -1,6 +1,6 @@
 //! A weapon as the game holds it in the first person: the gun and the hands
 //! round it, still, for the VR page's Hold view
-//! (docs/apps/studio/design/vr.md, "Hold").
+//! (docs/apps/studio/design/vr.md, "Weapons").
 
 use assets::ResourceFiles;
 use map::FourCC;
@@ -8,6 +8,7 @@ use scenario_edit::native_view::preview::{self, Matrix, Piece};
 use scenario_edit::native_view::{invert, rest_nodes};
 use tags::object::Context;
 
+use super::fp_pose::Frame;
 use super::{FIRST_PERSON_SIZE, WEAP_FIRST_PERSON, elements, fp_pose, player_count, player_hands, tag_data, tag_ref, weapon_entry};
 use crate::app::tag_browse::{AnyMap, ShownMap};
 
@@ -17,12 +18,24 @@ const IDLE: [&str; 3] = ["first_person:idle", "first_person:idle:var0", "first_p
 /// multiplayer's Chief, then the campaign's.
 const PLAYERS: [usize; 2] = [2, 0];
 const LEFT_HAND: &str = "l_hand";
+/// The movements that are played, each with the clips that may be it.
+const MOVES: [&[&str]; 3] = [&["reload_full", "reload"], &["melee"], &["throw_grenade", "throw"]];
+
+/// One of the original's movements: the gun's nodes and the hands' in each
+/// frame, thirty of them a second.
+#[derive(Default)]
+pub struct Moves {
+    pub clip: String,
+    pub frames: Vec<[Vec<Matrix>; 2]>,
+}
 
 /// A model and its nodes, where it stands.
 pub type Standing = (Piece, Vec<Matrix>);
 
 /// The gun and the hands on it.
 pub struct Held {
+    /// Its `weap` tag, by its id in the map it was read from.
+    pub tag: u32,
     pub gun: Standing,
     pub hands: Option<Standing>,
     /// The gun's root: what a grip's points are measured from.
@@ -31,6 +44,14 @@ pub struct Held {
     pub bounds: ([f32; 3], [f32; 3]),
     /// What it does without: hands the map has none of, or a rest clip.
     pub lacks: Option<String>,
+    /// The reload, the melee and the throw, or why there is none.
+    pub moves: [Result<Moves, String>; 3],
+}
+
+/// Every frame has the nodes of the two pieces.
+fn pairs((clip, frames): (String, Vec<Frame>)) -> Result<Moves, String> {
+    let frames = frames.into_iter().map(|f| <[Vec<Matrix>; 2]>::try_from(f).map_err(|_| "The hands could not be posed".to_owned())).collect::<Result<_, _>>()?;
+    Ok(Moves { clip, frames })
 }
 
 impl Held {
@@ -38,7 +59,8 @@ impl Held {
         let root = *gun.1.first().ok_or("its first-person model has no nodes")?;
         // The gun fills the picture; the arms run out of it.
         let bounds = preview::posed_bounds(&gun.0, &gun.1).ok_or("its first-person model has no shape")?;
-        Ok(Self { gun, hands, from_root: invert(&root), root, bounds, lacks })
+        let none = || Err("Its hands are not here to move".to_owned());
+        Ok(Self { tag: u32::MAX, gun, hands, from_root: invert(&root), root, bounds, lacks, moves: std::array::from_fn(|_| none()) })
     }
 
     /// `p` of the gun's own frame, where the models stand.
@@ -60,10 +82,25 @@ impl Held {
 
     /// The gun's front end, on its own axis.
     pub fn front(&self) -> [f32; 3] {
-        let model = &self.gun.0.model.model;
-        let ahead = model.vertices.iter().map(|v| self.on_gun(model.skin(v, &self.gun.1))).max_by(|a, b| a[0].total_cmp(&b[0]));
-        ahead.unwrap_or_default()
+        self.end(1.0)
     }
+
+    /// The gun's back end, where its stock is if it has one.
+    pub fn back(&self) -> [f32; 3] {
+        self.end(-1.0)
+    }
+
+    fn end(&self, way: f32) -> [f32; 3] {
+        let model = &self.gun.0.model.model;
+        let end = model.vertices.iter().map(|v| self.on_gun(model.skin(v, &self.gun.1))).max_by(|a, b| (a[0] * way).total_cmp(&(b[0] * way)));
+        end.unwrap_or_default()
+    }
+}
+
+/// The tag path of every weapon a player holds in the first person.
+pub(crate) fn weapons(ctx: &Context) -> Vec<String> {
+    let weapons = ctx.catalog.tags.values().filter(|t| t.group == FourCC(*b"weap"));
+    weapons.filter(|t| tag_data(ctx, t.id).is_some_and(|data| !players(ctx, data).is_empty())).filter_map(|t| t.name.clone()).collect()
 }
 
 /// `weapon` (a `weap` tag's path) of `map`. It opens the map, so it is for a
@@ -117,13 +154,21 @@ pub(super) fn read_as(map: &mut AnyMap, files: &mut ResourceFiles, ctx: &Context
         let nodes = rest_nodes(&piece.model.model, &Matrix::IDENTITY);
         (piece, nodes)
     };
-    match hands {
+    let held = match hands {
         Ok(hands) => {
             let pieces = [(gun, Matrix::IDENTITY), (hands, Matrix::IDENTITY)];
             let posed = still(&pieces, files);
             let [(gun, _), (hands, _)] = pieces;
             match posed.map(<[Vec<Matrix>; 2]>::try_from) {
-                Ok(Ok([g, h])) => Held::new((gun, g), Some((hands, h)), None),
+                Ok(Ok([g, h])) => {
+                    let pieces = [(gun, Matrix::IDENTITY), (hands, Matrix::IDENTITY)];
+                    let moves = MOVES.map(|names| {
+                        let graph = tag_ref(entry, 8).ok_or("The weapon has no first-person animations")?;
+                        fp_pose::play(ctx, files, graph, names, &pieces).and_then(pairs)
+                    });
+                    let [(gun, _), (hands, _)] = pieces;
+                    Ok(Held { moves, ..Held::new((gun, g), Some((hands, h)), None)? })
+                }
                 Ok(Err(_)) => Held::new(at_rest(gun), None, Some("The hands could not be posed".into())),
                 // Hands at rest hang beside the gun and say nothing.
                 Err(why) => Held::new(at_rest(gun), None, Some(why)),
@@ -139,5 +184,6 @@ pub(super) fn read_as(map: &mut AnyMap, files: &mut ResourceFiles, ctx: &Context
             };
             Held::new(gun, None, Some(why))
         }
-    }
+    };
+    held.map(|held| Held { tag: id.0, ..held })
 }

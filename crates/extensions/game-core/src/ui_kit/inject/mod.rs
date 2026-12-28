@@ -135,6 +135,7 @@ fn dialog_base(name: &str, kind: &str, layout: Option<&str>) -> Result<i16, Stri
     let base = match (kind, layout) {
         ("dialog", Some("settings")) => DialogBase::QuickOptions,
         ("dialog" | "code_entry", Some("large")) | ("picker", Some("large")) => DialogBase::Large,
+        ("dialog", Some("small")) => DialogBase::Small,
         ("picker", Some("picker")) => DialogBase::ValuePicker,
         _ => {
             return Err(format!(

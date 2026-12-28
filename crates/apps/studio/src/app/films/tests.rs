@@ -457,6 +457,7 @@ fn opening_a_clip_opens_its_film_with_the_range() {
     let made = app.films.add_clip(&path, 300, 600, None).unwrap();
     app.open_clip(&made).unwrap();
     assert_eq!(app.pairing.requests.len(), 1);
+    assert_eq!(app.films.selected(), Some(&Key::of_clip(&made)), "the inspector keeps the playing clip");
     let clip = app.films.player.clip.as_ref().expect("the player has the range");
     assert_eq!((clip.clip.from_tick, clip.clip.to_tick), (300, 600));
     assert_eq!(app.films.player.phase, Phase::Starting);
@@ -539,7 +540,9 @@ fn a_clip_is_trimmed_and_its_edits_are_undone() {
     assert_eq!(films.can_step(), (true, false));
     films.step(true).unwrap();
     assert_eq!(films.clips[0].clip, made.clip);
+    assert_eq!(films.selected(), Some(&Key::of_clip(&made)));
     films.step(false).unwrap();
+    assert_eq!(films.selected(), Some(&Key::of_clip(&trimmed)));
     assert_eq!(films.clips[0].clip, trimmed.clip);
     // Deleted, and put back.
     films.delete_clip(&root, &trimmed.clip).unwrap();

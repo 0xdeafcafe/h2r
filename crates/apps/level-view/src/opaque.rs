@@ -1,18 +1,20 @@
 //! The drawn colour with its alpha 1, in a texture of our own: the
 //! materials leave data in the target's alpha, and a reader blends what it
-//! is given.
+//! is given. The two eyes of a headset lie in it side by side.
 
 /// The format of the renderer's colour and of the picture.
 const FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
 
 const WGSL: &str = "
 @group(0) @binding(0) var drawn: texture_2d<f32>;
-@vertex fn vs(@builtin(vertex_index) i: u32) -> @builtin(position) vec4<f32> {
+struct Corner { @builtin(position) at: vec4<f32>, @location(0) part: vec2<f32> }
+@vertex fn vs(@builtin(vertex_index) i: u32) -> Corner {
     let p = vec2<f32>(f32((i << 1u) & 2u), f32(i & 2u));
-    return vec4<f32>(p * 2.0 - 1.0, 0.0, 1.0);
+    return Corner(vec4<f32>(p * 2.0 - 1.0, 0.0, 1.0), vec2<f32>(p.x, 1.0 - p.y));
 }
-@fragment fn fs(@builtin(position) at: vec4<f32>) -> @location(0) vec4<f32> {
-    return vec4<f32>(textureLoad(drawn, vec2<i32>(at.xy), 0).rgb, 1.0);
+@fragment fn fs(c: Corner) -> @location(0) vec4<f32> {
+    let texel = c.part * vec2<f32>(textureDimensions(drawn));
+    return vec4<f32>(textureLoad(drawn, vec2<i32>(texel), 0).rgb, 1.0);
 }
 ";
 
@@ -60,14 +62,15 @@ impl Opaque {
         }
     }
 
-    /// `drawn`, of `size`, made opaque.
+    /// `drawn`, side by side from the left, made opaque. Their size as one.
     pub fn take(
         &mut self,
         ctx: &gfx::GfxContext,
-        drawn: &wgpu::Texture,
-        size: (u32, u32),
-    ) -> wgpu::Texture {
+        drawn: &[&wgpu::Texture],
+    ) -> (wgpu::Texture, (u32, u32)) {
         let device = &ctx.device;
+        let across = drawn.iter().map(|d| d.width()).sum::<u32>().max(1);
+        let size = (across, drawn.iter().map(|d| d.height()).max().unwrap_or(1));
         let picture = match &self.picture {
             Some((picture, held)) if *held == size => picture.clone(),
             _ => {
@@ -89,15 +92,21 @@ impl Opaque {
                 picture
             }
         };
-        let source = drawn.create_view(&Default::default());
-        let bindings = device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("level picture"),
-            layout: &self.pipeline.get_bind_group_layout(0),
-            entries: &[wgpu::BindGroupEntry {
-                binding: 0,
-                resource: wgpu::BindingResource::TextureView(&source),
-            }],
-        });
+        let bindings: Vec<_> = drawn
+            .iter()
+            .map(|drawn| {
+                let source = drawn.create_view(&Default::default());
+                let group = device.create_bind_group(&wgpu::BindGroupDescriptor {
+                    label: Some("level picture"),
+                    layout: &self.pipeline.get_bind_group_layout(0),
+                    entries: &[wgpu::BindGroupEntry {
+                        binding: 0,
+                        resource: wgpu::BindingResource::TextureView(&source),
+                    }],
+                });
+                (group, drawn.width(), drawn.height())
+            })
+            .collect();
         let target = picture.create_view(&Default::default());
         let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
             label: Some("level picture"),
@@ -117,11 +126,16 @@ impl Opaque {
                 ..Default::default()
             });
             pass.set_pipeline(&self.pipeline);
-            pass.set_bind_group(0, &bindings, &[]);
-            pass.draw(0..3, 0..1);
+            let mut left = 0;
+            for (group, width, height) in &bindings {
+                pass.set_viewport(left as f32, 0.0, *width as f32, *height as f32, 0.0, 1.0);
+                pass.set_bind_group(0, group, &[]);
+                pass.draw(0..3, 0..1);
+                left += width;
+            }
         }
         ctx.queue.submit([encoder.finish()]);
-        picture
+        (picture, size)
     }
 }
 
@@ -168,7 +182,8 @@ mod tests {
             extent,
         );
         let mut opaque = Opaque::new(&ctx.device);
-        let picture = opaque.take(&ctx, &drawn, size);
+        let (picture, whole) = opaque.take(&ctx, &[&drawn]);
+        assert_eq!(whole, size);
         let read = gfx::readback::read_texture(&ctx, &picture, wgpu::TextureAspect::All, 4, size);
         let expected: Vec<u8> = pixels
             .chunks_exact(4)
@@ -176,6 +191,15 @@ mod tests {
             .collect();
         assert_eq!(read, expected);
         // The next picture of the size is drawn over it.
-        assert_eq!(opaque.take(&ctx, &drawn, size), picture);
+        assert_eq!(opaque.take(&ctx, &[&drawn]), (picture, size));
+
+        // Two eyes: the left half and the right half are each the whole.
+        let (both, across) = opaque.take(&ctx, &[&drawn, &drawn]);
+        assert_eq!(across, (128, 4));
+        let read = gfx::readback::read_texture(&ctx, &both, wgpu::TextureAspect::All, 4, across);
+        for (n, row) in read.chunks_exact(128 * 4).enumerate() {
+            let one = &expected[n * 64 * 4..(n + 1) * 64 * 4];
+            assert!(row[..64 * 4] == *one && row[64 * 4..] == *one, "row {n}");
+        }
     }
 }

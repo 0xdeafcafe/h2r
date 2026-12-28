@@ -324,6 +324,7 @@ mod tests {
         let text = Kind::Text {
             text: "CAMPAIGN".into(),
             font: 4,
+            caption_scale: None,
             justify: Justify::Left,
             colour: [255, 255, 255],
         };

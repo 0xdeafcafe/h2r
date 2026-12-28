@@ -47,6 +47,34 @@ pub struct Patch {
     pixels: Vec<Vec3>,
 }
 
+/// Clouds to lay over the top half of a [`Panorama`] with none in it: as many
+/// columns, from straight up to the horizon.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Overlay {
+    pub width: usize,
+    pub height: usize,
+    /// 4 bytes a pixel, sRGB, and how much of the sky it hides.
+    pub rgba: Vec<u8>,
+}
+
+/// The pixel of cloud that over the sky `under` is seen as `whole`. A cloud
+/// may light or darken what is behind it more than its cover alone can, and
+/// is then the denser for it.
+fn laid(whole: [u8; 3], under: [u8; 3], cover: f32) -> [u8; 4] {
+    let level = |v: u8| f32::from(v) / 255.0;
+    let least = |(w, s): (f32, f32)| if w > s { (w - s) / (1.0 - s) } else { (s - w) / s.max(1e-6) };
+    let pairs: [(f32, f32); 3] = std::array::from_fn(|i| (level(whole[i]), level(under[i])));
+    let on = pairs.map(least).into_iter().fold(cover, f32::max).clamp(0.0, 1.0);
+    let hides = (on * 255.0).ceil() as u8;
+    if hides == 0 {
+        // Sky on sky: what is between it and a cloud beside it is no darker.
+        return [whole[0], whole[1], whole[2], 0];
+    }
+    let on = level(hides);
+    let own = pairs.map(|(w, s)| (((w - s * (1.0 - on)) / on).clamp(0.0, 1.0) * 255.0 + 0.5) as u8);
+    [own[0], own[1], own[2], hides]
+}
+
 /// The sun of a picture.
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Found {
@@ -404,5 +432,31 @@ impl Now<'_> {
             }
         }
         Ok(out)
+    }
+
+    /// The same picture with its sun as a game draws it: the sky with no cloud
+    /// in it, and the clouds over that, where it has any. One on the other is
+    /// [`Now::panorama`], to a level of colour.
+    pub fn layered(&self, height: usize) -> Result<(Panorama, Option<Overlay>)> {
+        if !self.has_clouds() {
+            return Ok((self.panorama(height, true)?, None));
+        }
+        if !(MIN_HEIGHT..=MAX_HEIGHT).contains(&height) {
+            return Err(bad("panorama", format!("{height} rows; it takes {MIN_HEIGHT} to {MAX_HEIGHT}")));
+        }
+        let mut sky = Panorama { width: height * 2, height, pixels: Vec::with_capacity(height * height * 2) };
+        let mut clouds = Overlay { width: height * 2, height: height / 2, rgba: Vec::with_capacity(height * height * 4) };
+        for row in 0..height {
+            for column in 0..height * 2 {
+                let parts = self.parts(sky.way(column, row));
+                sky.pixels.push(parts.clear);
+                // Clouds are over a flat ground and end at its horizon.
+                if row < height / 2 {
+                    clouds.rgba.extend(laid(parts.whole.map(coded), parts.clear.map(coded), parts.clouds));
+                }
+            }
+        }
+        let any = clouds.rgba.chunks_exact(4).any(|p| p[3] > 0);
+        Ok((sky, any.then_some(clouds)))
     }
 }

@@ -726,6 +726,16 @@ pub fn save_preview(source: &MapSource, scenario: &Scenario, out: &Path) -> Resu
     PreviewSnapshot::new(scenario).write(source, out)
 }
 
+/// Refuse a save whose destination, one of `to`, is the source map.
+pub fn refuse_source(source: &MapSource, to: &[&Path]) -> Result<()> {
+    match source.path.fs_canonicalize() {
+        Ok(from) if to.iter().any(|p| p.fs_canonicalize().is_ok_and(|p| p == from)) => {
+            Err(Error::Save("refusing to overwrite the source map"))
+        }
+        _ => Ok(()),
+    }
+}
+
 /// The temporary file `tmp`, made by the caller as `file`: over a clone of
 /// `like` where the file system has one, else written whole.
 fn write_out(
@@ -769,13 +779,7 @@ fn write_file(
     name.push(".partial");
     let mut tmp = out.with_file_name(&name);
     // Neither the destination nor the temporary file may be the source.
-    if let Ok(from) = source.path.fs_canonicalize()
-        && [out, &tmp]
-            .iter()
-            .any(|p| p.fs_canonicalize().is_ok_and(|p| p == from))
-    {
-        return Err(Error::Save("refusing to overwrite the source map"));
-    }
+    refuse_source(source, &[out, &tmp])?;
     let new_tags = scenario.build_tags(source)?;
     let mut map = source.open()?;
     // A sibling may be a link or another writer's work. Only clean up

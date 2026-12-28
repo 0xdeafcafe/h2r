@@ -98,3 +98,30 @@ fn every_page_draws() {
 fn a_step_past_the_last_card_stays() {
     assert_eq!([step(9, true, 1), step(7, true, 5), step(2, false, 5), step(7, false, 5)], [9, 7, 2, 2]);
 }
+
+#[test]
+fn the_guide_bar_copies_the_article_fits_the_page_and_follows_history() {
+    use crate::app::interact::Clip;
+    let _turn = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
+    let Ok(mut h) = Headless::new(WIDE, 1.0) else { return };
+    let t = Temp::new("guide-bar");
+    let mut app = begun(&t);
+    app.open_guide("sound").unwrap();
+    h.capture(&mut app, 4).unwrap();
+    h.step(&mut app, &click("##guide-copy")).unwrap();
+    h.capture(&mut app, 2).unwrap();
+    assert!(matches!(app.clip(), Some(Clip::Text(words)) if words.starts_with("# Sound") && words.contains("What is where")));
+    h.step(&mut app, &click("##guide-fit")).unwrap();
+    h.capture(&mut app, 2).unwrap();
+    assert!(h.scene.find("###guide-page-sound").is_err());
+    h.step(&mut app, &click("##guide-back")).unwrap();
+    h.capture(&mut app, 2).unwrap();
+    assert_eq!(app.guide_page(), START);
+    h.scene.find("###guide-step-disc").unwrap();
+    h.step(&mut app, &click("##guide-forward")).unwrap();
+    h.capture(&mut app, 2).unwrap();
+    assert_eq!(app.guide_page(), "sound");
+    h.step(&mut app, &click("##guide-fit")).unwrap();
+    h.capture(&mut app, 2).unwrap();
+    h.scene.find("###guide-page-sound").unwrap();
+}

@@ -4,7 +4,9 @@ use std::env;
 use std::ffi::OsString;
 use std::os::unix::process::CommandExt;
 use std::path::Path;
-use std::process::{Command, ExitCode};
+use std::process::{Command, ExitCode, Output};
+use std::sync::mpsc;
+use std::time::Duration;
 
 #[derive(Default, Debug, PartialEq)]
 struct Load {
@@ -37,14 +39,21 @@ impl Load {
     }
 }
 
-fn budget() -> usize {
-    let cpus = std::thread::available_parallelism().map_or(2, usize::from);
-    let Some(output) = Command::new("ps")
-        .args(["-A", "-o", "comm="])
-        .output()
+/// macOS can leave `ps -A` in an uninterruptible wait for minutes. The
+/// thread that asked stays behind and ends when this process becomes the
+/// command.
+fn process_list() -> Option<Output> {
+    let (tx, rx) = mpsc::channel();
+    std::thread::spawn(move || tx.send(Command::new("ps").args(["-A", "-o", "comm="]).output()));
+    rx.recv_timeout(Duration::from_secs(2))
+        .ok()?
         .ok()
         .filter(|o| o.status.success())
-    else {
+}
+
+fn budget() -> usize {
+    let cpus = std::thread::available_parallelism().map_or(2, usize::from);
+    let Some(output) = process_list() else {
         eprintln!("agent-build: process list unavailable, using one job");
         return 1;
     };

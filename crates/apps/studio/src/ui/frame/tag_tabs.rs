@@ -1,22 +1,7 @@
-//! A tag's tab row on the Bench, band B of the tag document
-//! (docs/apps/studio/design-standards.md, "The tag document grid";
-//! docs/apps/studio/tag-editing.md, "Tabs"): underline tabs from the grid's
-//! edge, in a fixed order (the kind tab, Tag data, Bytes, Live, Changes,
-//! `frame::tag_tabs`), Changes marked while the tag has unsaved changes and
-//! Live while a game takes its edits. Only the kinds with a page of their
-//! own have it: the Tag screen has a bar (`screens::tag::bar`).
+//! The stable view ids, order and marks that tag.view and the numbered
+//! shortcuts use. The document bar and Changes pane present these views.
 use super::*;
 use crate::app::live::Target;
-use crate::ui::kit::tips;
-use crate::ui::tags::grid::TABS_H;
-use crate::ui::tags::keys;
-
-/// The gap between two tabs' words, and the selected tab's underline.
-const TAB_GAP: f32 = theme::GROUP_GAP;
-const UNDERLINE: f32 = 2.0;
-/// A mark's dot after a tab's words, and the gap before it.
-const MARK: f32 = 6.0;
-const MARK_GAP: f32 = theme::TIGHT;
 
 /// What a tab says after its words.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -64,78 +49,6 @@ pub(crate) fn live_mark(app: &App, id: Option<map::TagId>) -> Option<bool> {
     Some(waiting)
 }
 
-impl Studio {
-    /// The tab row at window-local `[x0, y0]` (`x0` the grid's edge);
-    /// `unsaved` is the head's count.
-    #[allow(clippy::too_many_arguments)]
-    pub(super) fn tag_view_row(
-        &mut self,
-        ui: &Ui,
-        app: &mut App,
-        l: &frame::Link,
-        id: Option<map::TagId>,
-        [x0, y0]: [f32; 2],
-        unsaved: usize,
-    ) {
-        let [wx, wy] = ui.window_pos();
-        let full = ui.window_size()[0];
-        let (sx, sy) = (wx + x0, wy + y0);
-        {
-            let dl = theme::paint();
-            dl.add_rect([wx, sy], [wx + full, sy + TABS_H], theme::HEADER).rounding(theme::PANE_R).filled(true).build();
-        }
-        let tab = frame::tab_of(&l.address, &l.lens);
-        let live = live_mark(app, id);
-        let mut go: Option<&'static str> = None;
-        let text_y = (sy + (TABS_H - ui.text_line_height()) * 0.5).round();
-        let mut x = sx;
-        for (i, (tab_id, label)) in frame::tag_tabs(&l.address).into_iter().enumerate() {
-            let on = tab_id == tab;
-            let words = ui.calc_text_size(label)[0];
-            let m = mark(tab_id, unsaved, live);
-            let count = match m {
-                Some(Mark::Unsaved(n)) => n.to_string(),
-                _ => String::new(),
-            };
-            let count_w = if count.is_empty() { 0.0 } else { ui.calc_text_size(&count)[0] + MARK_GAP };
-            let mark_w = if m.is_some() { MARK_GAP + MARK + count_w } else { 0.0 };
-            let w = words + mark_w;
-            // The hit area reaches half a gap either side of the words.
-            ui.set_cursor_screen_pos([x - TAB_GAP * 0.5, sy]);
-            let clicked = ui.invisible_button(format!("##tag-tab-{tab_id}"), [w + TAB_GAP, TABS_H]);
-            let hot = ui.is_item_hovered();
-            let key = ["tab_1", "tab_2", "tab_3", "tab_4", "tab_5"].get(i).map_or(tips::Bound::None, |id| keys::bound(id));
-            tips::says_key(ui, format!("{label}: {}", view_does(label)), key);
-            let dl = theme::paint();
-            dl.add_text([x, text_y], if on || hot { theme::TEXT } else { theme::DIM }, label);
-            if let Some(m) = m {
-                let c = [x + words + MARK_GAP + MARK * 0.5, sy + TABS_H * 0.5];
-                let ink = match m {
-                    Mark::Unsaved(_) => theme::WARN,
-                    Mark::Live { sending: true } => theme::ACTIVITY,
-                    Mark::Live { sending: false } => theme::OK,
-                };
-                dl.add_circle(c, MARK * 0.5, ink).filled(true).build();
-                if !count.is_empty() {
-                    dl.add_text([x + words + MARK_GAP + MARK + MARK_GAP, text_y], theme::DIM, &count);
-                }
-            }
-            if on {
-                dl.add_rect([x, sy + TABS_H - UNDERLINE], [x + w, sy + TABS_H], theme::ACCENT).filled(true).build();
-            }
-            if clicked && !on {
-                go = Some(tab_id);
-            }
-            x += w + TAB_GAP;
-        }
-        if let Some(tab) = go
-            && let Some(lens) = frame::lens_of(&l.address, tab, None)
-        {
-            super::tag_header::select_lens(app, lens);
-        }
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -144,9 +57,9 @@ mod tests {
         Address::tag(&tags::repo::TagKey::new(map::FourCC(*group), r"test\a"))
     }
 
-    /// One strip per kind: the kind tab first, then the four, in order.
+    /// The API order: the kind tab first, then the four, in order.
     #[test]
-    fn every_kind_has_its_strip() {
+    fn every_kind_keeps_its_numbered_views() {
         for (group, first) in [
             (b"snd!", "wave"),
             (b"lsnd", "music"),

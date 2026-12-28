@@ -5,7 +5,7 @@ fn brushes() -> Vec<Brush> {
     vec![
         Brush::Raise { by: 2.0 },
         Brush::Smooth { amount: 0.8 },
-        Brush::Flatten { to: None, amount: 0.7, side: Side::Both },
+        Brush::Flatten { to: None, amount: 0.7, side: Side::Both, lean: [0.0; 2] },
         Brush::CutOut { depth: 3.0 },
         Brush::Noise { by: 1.0, scale: 5.0, octaves: 3, seed: 9, ridged: true },
         Brush::Cliff { by: 4.0, wall: 1.5, rough: 0.6, seed: 2, facing: None },

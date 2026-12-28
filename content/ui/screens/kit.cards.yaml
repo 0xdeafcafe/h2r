@@ -1,6 +1,5 @@
 screen: kit.cards
-kind: list
-layout: moved
+view: cards
 backing: shell
 states:
   first:
@@ -14,13 +13,10 @@ states:
     focus: 5
 widgets:
   title:
-    component: title
     text: "CARDS"
   legend:
-    component: legend
     prompts: [[[Left, Right], "CHANGE"], [A, "SELECT"], [B, "BACK"]]
 cards:
-  layout: row
   items:
     card.0:
       name: "Lockout"
@@ -41,7 +37,7 @@ cards:
       name: "Zanzibar"
       stats: "8 to 16 players"
       level: zanzibar
-      help: "A row shows four cards; the next one peeks in at the edge."
+      help: "Two cards show at once; the rest slide in from the side."
     card.4:
       name: "Coagulation"
       stats: "8 to 16 players"

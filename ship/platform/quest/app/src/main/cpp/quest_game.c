@@ -17,6 +17,7 @@
 
 enum { WIDTH = 1920, HEIGHT = 1080 };
 static char files[PATH_MAX], libs[PATH_MAX];
+static bool linked;
 static struct {
     struct game *host;
     ANativeWindow *window;
@@ -26,6 +27,7 @@ static struct {
     struct quest_screen *controls;
     enum quest_stage stage;
     bool focused, ready, dirty;
+    char held[256];
     char error[256];
     JNIEnv *env;
 } game;
@@ -49,6 +51,10 @@ void game_paths(JNIEnv *env, ANativeActivity *a) {
         }
     }
     if ((*env)->ExceptionCheck(env)) (*env)->ExceptionClear(env);
+    // Here, and not with the first frame: a headset nobody wears draws none,
+    // and the computer sends the game's files to it all the same.
+    if (files[0] && a->internalDataPath)
+        linked = quest_link_begin(files, a->internalDataPath);
 }
 
 static void failed(const char *reason, bool retry) {
@@ -102,9 +108,10 @@ static void start(void) {
     AAssetManager *mgr = obj ? AAssetManager_fromJava(env, obj) : NULL;
     AAsset *a = mgr ? AAssetManager_open(mgr, "libh2game.so.stamp", AASSET_MODE_BUFFER) : NULL;
     const void *stamp = a ? AAsset_getBuffer(a) : NULL;
-    if (stamp) {
+    // A paired computer sends the module apart from the app, with its stamp.
+    if (stamp || linked) {
         game.host = quest_start(game.window, WIDTH, HEIGHT, files, libs,
-                                stamp, AAsset_getLength(a), game.error);
+                                stamp, stamp ? AAsset_getLength(a) : 0, game.error);
         if (!game.host) failed(game.error, true);
     } else {
         failed("Missing game stamp. Reinstall the game APK.", false);
@@ -145,6 +152,15 @@ const XrCompositionLayerBaseHeader *game_layer(
         game.dirty = true;
         break;
     case QUEST_RUN:
+        if (!game.host && linked) {
+            char words[sizeof game.held] = "";
+            bool held = quest_link_held(words);
+            if (strcmp(words, game.held)) {
+                strcpy(game.held, words);
+                game.dirty = true;
+            }
+            if (held) break;
+        }
         if (!game.host) start();
         if (game.host) {
             int status = quest_frame(game.host, &input, motors, game.error);
@@ -155,7 +171,7 @@ const XrCompositionLayerBaseHeader *game_layer(
         break;
     }
     if (!game.ready && game.dirty) {
-        game_card(&(struct ui_canvas){game.card.px, CARD_W, CARD_H}, game.error,
+        game_card(&(struct ui_canvas){game.card.px, CARD_W, CARD_H}, game.held, game.error,
                   game.stage == QUEST_RETRYABLE);
         ++game.card.gen;
         if (!surface_submit(&game.card)) return NULL;

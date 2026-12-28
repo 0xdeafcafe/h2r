@@ -76,13 +76,12 @@ fn import_copies_the_wav_in_and_the_item_checks_clean() {
     assert_eq!(v["item"], 0);
     assert_eq!(v["class"], 51);
     let doc = app.front_doc().unwrap();
-    assert_eq!(v["doc"], app.doc_id(doc));
-    let tab = app.tabs().iter().find(|tab| tab.doc == doc).unwrap();
-    assert_eq!(app.tab_json(tab)["editor"], "audition");
-    assert!(matches!(
-        app.source_asset(doc).map(|source| &source.view),
-        Some(crate::app::assets::SourceView::Sound { clip, .. }) if clip.frames() == 640
-    ));
+    let crate::app::Doc::Sound(id) = doc else { panic!("import did not open Sound") };
+    assert_eq!(v["doc"], "item:mine:0");
+    assert_eq!(app.mixes.get(id).unwrap().project().tracks.len(), 1);
+    let open = call(&mut api, &mut app, m::SHELL_OPEN, json!({"asset": v["doc"]}));
+    assert_eq!(open["tab"]["doc"], app.doc_id(doc));
+    assert_eq!(app.mixes.all().len(), 1);
     assert_eq!(v["from"], json!({"rate": 22_050, "channels": 1, "frames": 640}));
     // 640 frames at the clip's own rate: ten 36-byte blocks.
     assert_eq!((v["rate"].clone(), v["frames"].clone()), (json!(22_050), json!(640)));
@@ -102,7 +101,7 @@ fn import_copies_the_wav_in_and_the_item_checks_clean() {
 
     app.dispatch(crate::app::Action::CloseDoc(doc));
     let open = call(&mut api, &mut app, m::SHELL_OPEN, json!({"asset": v["doc"]}));
-    assert_eq!(open["tab"]["editor"], "audition");
+    assert_eq!(open["tab"]["kind"], "mix");
 }
 
 #[test]
@@ -300,8 +299,8 @@ fn a_dropped_source_file_becomes_the_item_of_its_kind() {
     assert_eq!((v["kind"].clone(), v["package"].clone()), (json!("sound"), json!("mine")));
     let sound = v["tag"].as_str().unwrap().to_owned();
     assert!(sound.starts_with("sounds\\"), "{sound}");
-    // A sound opens its source tab.
-    assert!(v["front"].as_str().is_some_and(|d| d.starts_with("item:mine:")), "{v}");
+    // The drop opens the same Sound document as opening the package item.
+    assert!(v["front"].as_str().is_some_and(|d| d.starts_with("mix:")), "{v}");
     // With no package the edit target takes it.
     call(&mut api, &mut app, m::PACKAGE_TARGET, json!({"id": "mine"}));
     let v = call(&mut api, &mut app, m::ASSET_DROP, json!({"file": file("pic.png")}));
@@ -336,4 +335,37 @@ fn a_drop_refuses_a_file_that_is_no_source_and_a_second_copy() {
     // The tag is taken: the second drop adds nothing.
     assert!(api.call(&mut app, m::ASSET_DROP, json!({"file": pic, "package": "mine"})).is_err());
     assert_eq!(manifest(&t).items.len(), 1);
+}
+
+#[test]
+fn files_that_are_brought_in_have_one_save_point_and_go_back_from_the_history() {
+    use crate::app::past::{Ask, Stands};
+    let (t, mut app, mut api) = setup("import-point");
+    let mut bring = |app: &mut App, name: &str| {
+        std::fs::write(t.path(name), png(3, 2)).unwrap();
+        call(&mut api, app, m::ASSET_DROP, json!({"file": t.path(name).display().to_string(), "package": "mine"}));
+    };
+    let points = |app: &mut App| -> Vec<(String, String)> {
+        app.past_follow();
+        let book = app.past.book.clone().unwrap();
+        book.entries().iter().filter(|e| matches!(e.stands, Stands::Point { .. })).map(|e| (e.words.clone(), e.key.clone())).collect()
+    };
+    bring(&mut app, "one.png");
+    assert_eq!(app.change_list("mine").unwrap().len(), 1, "it is a change of the package");
+    assert_eq!(points(&mut app)[0].0, "Before one.png was brought in");
+    bring(&mut app, "two.png");
+    bring(&mut app, "three.png");
+    let all = points(&mut app);
+    assert_eq!(all.len(), 1, "{all:?}");
+    assert_eq!(all[0].0, "Before one.png and 2 more were brought in");
+
+    // A drop that is refused leaves none.
+    let bad = t.path("bad.png");
+    std::fs::write(&bad, "no picture").unwrap();
+    assert!(api.call(&mut app, m::ASSET_DROP, json!({"file": bad.display().to_string(), "package": "mine"})).is_err());
+    assert_eq!(points(&mut app), all);
+
+    app.run_past(Ask::BringBack { key: all[0].1.clone(), thing: None });
+    assert!(manifest(&t).items.is_empty());
+    assert!(!t.path("data/packages/mine/bitmaps/one.png").exists());
 }

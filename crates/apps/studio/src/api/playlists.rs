@@ -248,6 +248,11 @@ pub fn call(app: &mut App, method: &str, p: &P) -> Reply {
             let playlist = playlist(app, p)?;
             let entry = || p.usize("entry");
             let edit = match p.str("op")? {
+                "show" => {
+                    app.dispatch(Action::OpenPage("playlists".into()));
+                    app.hopper_selected = playlist;
+                    return Ok(json!({ "entries": entries(app, playlist) }));
+                }
                 "add" => PlaylistEdit::Add { playlist, map: level(p)? },
                 "duplicate" => PlaylistEdit::Duplicate {
                     playlist,
@@ -284,7 +289,7 @@ pub fn call(app: &mut App, method: &str, p: &P) -> Reply {
                 other => {
                     return Err(err(
                         code::INVALID_PARAMS,
-                        format!("op: add, duplicate, remove, move, weight, map or map_variant, not {other:?}"),
+                        format!("op: show, add, duplicate, remove, move, weight, map or map_variant, not {other:?}"),
                     ));
                 }
             };

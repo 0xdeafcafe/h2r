@@ -1,7 +1,6 @@
 //! Light (docs/apps/studio/lighting-editor.md): the lights of the level. The
-//! picked one's look, when it shines and who else uses it are in the pane at
-//! the right, over the light that is baked, how it is drawn and the list of
-//! all there is. With none picked the pane is of the light a press puts down.
+//! picked one's look and the baked light are in the right pane. Without a
+//! pick, the pane sets up the next light.
 
 mod all;
 #[cfg(feature = "native")]
@@ -12,24 +11,27 @@ mod room;
 #[cfg(feature = "native")]
 mod shown;
 
-use dear_imgui_rs::{Key, Ui};
+#[cfg(feature = "native")]
+use dear_imgui_rs::Key;
 
 use super::hand::Hand;
-use super::{land, parts};
+use super::{land, mode, parts, properties};
 use crate::app::App;
 use crate::app::level_tab::LevelTab;
 use crate::app::light_hand::placement;
 use crate::app::lighting::{self, LightKind, Row, Switch};
+use crate::app::rendered_bsp::ScenarioBsp;
 use crate::app::shortcuts::Command;
 use crate::app::world_tool::WorldTool;
 #[cfg(feature = "native")]
 use crate::play::look::Group;
 use crate::ui::kit::bar;
-use crate::ui::kit::button::Tool;
+use crate::ui::kit::button::{self, Button, Tone, Tool};
 use crate::ui::kit::feedback::{self, Level};
 use crate::ui::kit::form;
 use crate::ui::kit::icon::Icon;
-use crate::ui::kit::tips::Bound;
+use crate::ui::kit::tabs;
+use crate::ui::kit::tips::{Bound, Tip};
 use crate::ui::kit::tokens::size;
 use crate::ui::kit::touch::scroll;
 use crate::ui::shell::{Cx, Pane, Place, Status};
@@ -41,16 +43,8 @@ const NO_GAME: &str = if cfg!(feature = "native") {
 };
 /// What Baked light says where no bake runs.
 #[cfg(not(feature = "native"))]
-const NO_BAKE: &str = "Not in the browser: a bake reads and writes files beside the map. The level keeps the light it came with";
-/// What the ways the light is drawn say where no game draws the level: the
-/// band's number, its id, its name, the pane that asks for it, and why.
-#[cfg(not(feature = "native"))]
-const NOT_DRAWN: [(usize, &str, &str, Option<&str>, &str); 4] = [
-    (7, "light-maps", "How the baked light is drawn", Some("bounce"), "Not in the browser: these are numbers of the game's picture. The page's own has the baked light as it was stored"),
-    (8, "light-compare", "Compare two looks", None, "Not in the browser: a look is a set of the game's picture's numbers"),
-    (9, "light-room", "The light of a room", None, "Not in the browser: a room's light is read from a running game"),
-    (10, "light-rest", "Everything else", Some("more"), "Not in the browser: these are numbers of the game's picture"),
-];
+const NO_BAKE: &str =
+    "Not in the browser: a new bake. The level keeps the light it came with, and a map made here has its sun's and its sky's from the last time it was built";
 
 /// `n` of `one`, in words: "1 place", "6 places".
 fn many(n: usize, one: &str) -> String {
@@ -75,10 +69,15 @@ fn told(app: &mut App, done: Result<(), String>) {
 }
 
 pub(super) struct Light {
-    /// The picked one or the next, its light, when it shines, its flare, who
-    /// uses it, what is baked, and all there is. Then the ways it is drawn:
-    /// the baked light, two looks to compare, one room, and the rest.
-    open: [bool; 11],
+    light_open: bool,
+    shines_open: bool,
+    flare_open: bool,
+    bake_open: bool,
+    used_open: bool,
+    more_open: bool,
+    browse_open: bool,
+    glow_only: bool,
+    draw_open: [bool; 4],
     looks: look::Looks,
     #[cfg(feature = "native")]
     baked: baked::Baked,
@@ -89,7 +88,15 @@ pub(super) struct Light {
 impl Default for Light {
     fn default() -> Self {
         Self {
-            open: std::array::from_fn(|n| n < 7),
+            light_open: true,
+            shines_open: true,
+            flare_open: true,
+            bake_open: true,
+            used_open: false,
+            more_open: false,
+            browse_open: false,
+            glow_only: false,
+            draw_open: [false; 4],
             looks: Default::default(),
             #[cfg(feature = "native")]
             baked: Default::default(),
@@ -102,76 +109,54 @@ impl Default for Light {
 impl Light {
     fn picked(&mut self, cx: &mut Cx<'_, '_>, row: &Row) {
         let ui = cx.ui;
-        let [picked, light, shines, flare, used, ..] = &mut self.open;
-        form::band(ui, "light-picked", &row.name, kind_words(row), picked);
-        if *picked {
-            self.looks.which(cx, row);
-        }
+        self.looks.which(cx, row);
         if let Some(why) = &row.read_only {
             land::say(ui, Level::Info, why);
             return;
         }
-        form::band(ui, "light-light", "Light", "", light);
-        if *light {
+        form::band(ui, "light-light", "Light", "", &mut self.light_open);
+        if self.light_open {
             self.looks.numbers(cx, row);
         }
         if row.kind() == LightKind::Sun {
             land::say(ui, Level::Info, "Where the sun stands and the time of day are Sky's");
             return;
         }
-        form::band(ui, "light-shines", "When it shines", "", shines);
-        if *shines {
+        form::band(ui, "light-shines", "When it shines", "", &mut self.shines_open);
+        if self.shines_open {
             look::shines(cx, row);
         }
-        form::band(ui, "light-flare", "Bloom and flare", "", flare);
-        if *flare {
+        form::band(ui, "light-flare", "Bloom and flare", "", &mut self.flare_open);
+        if self.flare_open {
             self.looks.flare(cx, row);
         }
-        if row.placed > 0 {
-            form::band(ui, "light-used", "Used by", &many(row.placed, "place"), used);
-            if *used {
-                all::users(cx, row);
+    }
+
+    /// Renderer controls are available on request, below the light itself.
+    fn drawn(&mut self, cx: &mut Cx<'_, '_>, want: Option<&'static str>) {
+        let ui = cx.ui;
+        let sections = [
+            ("light-maps", "How baked light is drawn", Some("bounce")),
+            ("light-compare", "Compare two looks", None),
+            ("light-room", "Room lighting", None),
+            ("light-rest", "Other renderer settings", Some("more")),
+        ];
+        for (n, (id, name, request)) in sections.into_iter().enumerate() {
+            if request.is_some() && want == request {
+                self.draw_open[n] = true;
+                ui.set_scroll_here_y(0.0);
             }
-        }
-    }
-
-    /// The band `n` of [`Light::open`]: one that was asked for opens and comes
-    /// into view. Whether it is open.
-    fn band(&mut self, ui: &Ui, n: usize, id: &str, words: &str, asked: bool) -> bool {
-        if asked {
-            self.open[n] = true;
-            ui.set_scroll_here_y(0.0);
-        }
-        form::band(ui, id, words, "", &mut self.open[n]);
-        self.open[n]
-    }
-
-    /// How the light is drawn: the renderer's own numbers, two looks beside
-    /// each other, and one room.
-    #[cfg(feature = "native")]
-    fn drawn(&mut self, cx: &mut Cx<'_, '_>, want: Option<&'static str>) {
-        let ui = cx.ui;
-        if self.band(ui, 7, "light-maps", "How the baked light is drawn", want == Some("bounce")) {
-            shown::numbers(cx, Group::Lightmaps);
-        }
-        if self.band(ui, 8, "light-compare", "Compare two looks", false) {
-            self.shown.compare(cx);
-        }
-        if self.band(ui, 9, "light-room", "The light of a room", false) {
-            room::draw(cx);
-        }
-        if self.band(ui, 10, "light-rest", "Everything else", want == Some("more")) {
-            shown::numbers(cx, Group::Other);
-        }
-    }
-
-    /// Where each way would be, why it is not here.
-    #[cfg(not(feature = "native"))]
-    fn drawn(&mut self, cx: &mut Cx<'_, '_>, want: Option<&'static str>) {
-        let ui = cx.ui;
-        for (n, id, words, asked, why) in NOT_DRAWN {
-            if self.band(ui, n, id, words, asked.is_some() && want == asked) {
-                land::say(ui, Level::Info, why);
+            form::band(ui, id, name, "", &mut self.draw_open[n]);
+            if self.draw_open[n] {
+                #[cfg(feature = "native")]
+                match n {
+                    0 => shown::numbers(cx, Group::Lightmaps),
+                    1 => self.shown.compare(cx),
+                    2 => room::draw(cx),
+                    _ => shown::numbers(cx, Group::Other),
+                }
+                #[cfg(not(feature = "native"))]
+                land::say(ui, Level::Info, "Open the level in Studio to edit these renderer settings.");
             }
         }
     }
@@ -179,90 +164,125 @@ impl Light {
     fn draw(&mut self, cx: &mut Cx<'_, '_>) {
         let ui = cx.ui;
         if !cx.app.session.is_open() {
-            feedback::empty(ui, "light-off", Icon::Light, "No level is open", "Open one to light it", None, cx.room);
+            let act = ("Open a level", "Choose a level to add lights to", mode::levels_key());
+            if feedback::empty_keyed(ui, "light-off", Icon::Light, "No level is open", "", Some(act), cx.room) {
+                mode::to_levels(cx);
+            }
             return;
         }
         if let Some(said) = cx.app.lighting_tool.said.clone() {
             land::say(ui, Level::Info, &said);
         }
-        match cx.app.light_picked().cloned() {
-            Some(row) => self.picked(cx, &row),
-            None => {
-                let kind = if cx.app.lighting_tool.next.spot { "Spot" } else { "Point" };
-                form::band(ui, "light-picked", "The next light", kind, &mut self.open[0]);
-                if self.open[0] {
-                    self.looks.next(cx);
-                }
+
+        let row = cx.app.light_picked().cloned();
+        if let Some(row) = &row {
+            self.picked(cx, row);
+        } else {
+            self.looks.next(cx);
+        }
+
+        let want = cx.app.env_tab.take(LevelTab::Lighting);
+        if want == Some("bake") {
+            self.bake_open = true;
+            ui.set_scroll_here_y(0.0);
+        }
+        form::band(ui, "light-baked", "Baked light", "", &mut self.bake_open);
+        if self.bake_open {
+            let area = show_bake_area(cx);
+            #[cfg(not(feature = "native"))]
+            {
+                let _ = area;
+                land::say(ui, Level::Info, NO_BAKE);
+            }
+            #[cfg(feature = "native")]
+            self.baked.draw(cx, area);
+        }
+        if let Some(row) = row.as_ref().filter(|row| row.placed > 0) {
+            form::band(ui, "light-used", "Used by", &many(row.placed, "place"), &mut self.used_open);
+            if self.used_open {
+                all::users(cx, row);
             }
         }
-        let want = cx.app.env_tab.take(LevelTab::Lighting);
-        if self.band(ui, 5, "light-baked", "Baked light", want == Some("bake")) {
-            #[cfg(not(feature = "native"))]
-            land::say(ui, Level::Info, NO_BAKE);
-            #[cfg(feature = "native")]
-            self.baked.draw(cx);
+
+        if matches!(want, Some("bounce" | "more")) {
+            self.more_open = true;
+        }
+        form::band(ui, "light-more", "More light settings", "", &mut self.more_open);
+        if self.more_open {
+            if let Some(row) = &row {
+                look::actions(cx, row);
+            }
+            switch(cx, Switch::Mute);
+            let title = if self.glow_only { "Glowing surfaces" } else { "Browse lights" };
+            form::band(ui, "light-all", title, "", &mut self.browse_open);
+            if self.browse_open {
+                all::list(cx, self.glow_only);
+            }
             #[cfg(feature = "native")]
             baked::several(cx);
-        }
-        self.drawn(cx, want);
-        let n = cx.app.lighting_tool.rows.len();
-        form::band(ui, "light-all", "In this level", &n.to_string(), &mut self.open[6]);
-        if self.open[6] {
-            all::list(cx);
+            self.drawn(cx, want);
         }
     }
+}
+
+fn show_bake_area(cx: &mut Cx<'_, '_>) -> Option<u16> {
+    let current = cx.app.bsp_now();
+    let structures = cx.app.scenario_bsps();
+    let bsp = bake_area(current, &structures)?;
+    let faces =
+        structures.iter().find(|row| row.index == bsp).and_then(|row| cx.app.bsp_groups().iter().find(|group| group.tag == row.tag).map(|group| group.faces()));
+    let area = cx.app.areas.rendered.name_of(bsp);
+    let value = match faces {
+        Some(faces) => format!("{area} · {}", geometry_edit::areas::faces_label(faces)),
+        None => area,
+    };
+    properties::shown(cx.ui, "light-bake-bsp", Tip::new("Area", "The BSP shown in the picture and its structure faces"), &value);
+    Some(bsp)
+}
+
+/// Use the BSP in the picture. A level with a single BSP needs no picker.
+fn bake_area(current: Option<u16>, structures: &[ScenarioBsp]) -> Option<u16> {
+    current
+        .filter(|bsp| structures.is_empty() || structures.iter().any(|row| row.index == *bsp))
+        .or_else(|| if let [bsp] = structures { Some(bsp.index) } else { None })
 }
 
 /// A point or a spot: what the next press puts down.
-fn kinds(cx: &mut Cx<'_, '_>) {
+fn kinds(cx: &mut Cx<'_, '_>) -> bool {
     let ui = cx.ui;
     let next = &mut cx.app.lighting_tool.next;
-    let own = next.like.is_none();
-    let mut asked = None;
-    for (spot, id, icon, name, does) in [
-        (false, "light-point", Icon::Light, "Point", "Shines every way. Press on a wall, the ground or a ceiling: it goes just off it"),
-        (true, "light-spot", Icon::Spot, "Spot", "Shines in a cone. Press on what it should light: it goes above that, and shines down"),
-    ] {
-        if spot {
-            bar::next(ui);
-        }
-        if Tool::new(id, icon, name, does).on(own && next.spot == spot).show(ui) {
-            asked = Some(spot);
-        }
-    }
-    if let Some(spot) = asked {
-        (next.spot, next.like) = (spot, None);
-        // The pane is of what comes next.
+    let on = if next.like.is_some() { usize::MAX } else { usize::from(next.spot) };
+    let tips = ["Shines in every direction", "Shines in a cone"];
+    if let Some(n) = tabs::segmented_tips(ui, &["Point", "Spot"], &tips, "light-kind", on) {
+        (next.spot, next.like) = (n == 1, None);
         cx.app.light_pick(None);
+        return true;
     }
+    false
 }
 
 /// The picked light alone, or without it, in the running game.
-fn switches(cx: &mut Cx<'_, '_>) {
-    let ui = cx.ui;
-    let row = cx.app.light_picked().cloned();
+fn switch(cx: &mut Cx<'_, '_>, what: Switch) {
+    let row = cx.app.light_picked();
     let tool = &cx.app.lighting_tool;
-    let (solo, muted) = (tool.solo.is_some(), !tool.muted.is_empty());
-    let off = match &row {
+    let off = match row {
         _ if cx.app.pairing.published.is_none() => Some(NO_GAME),
         None => Some("Pick a light first"),
-        Some(r) if r.position.is_none() => Some("It has no place in the level to find it by"),
+        Some(row) if row.position.is_none() => Some("This light has no position in the level"),
         Some(_) => None,
     };
-    let does = "Turns every other light of the game off, to see what this one does";
-    let (mut ask, mut back) = (None, false);
-    if Tool::new("light-only", Icon::Show, "Only this light", does).switch(solo).off(off.filter(|_| !solo)).show(ui) {
-        (ask, back) = (Some(Switch::Solo), solo);
-    }
-    bar::next(ui);
-    let does = "Turns this light off in the game, to see the level without it";
-    if Tool::new("light-without", Icon::Close, "Without this light", does).switch(muted).off(off.filter(|_| !muted)).show(ui) {
-        (ask, back) = (Some(Switch::Mute), muted);
-    }
-    if back {
-        cx.app.lighting_tool.all_on();
-    } else if let Some(ask) = ask {
-        cx.app.light_switch(ask);
+    let (mut on, id, name, does) = match what {
+        Switch::Solo => (tool.solo.is_some(), "light-only", "Only this light", "Turns every other light off in the game"),
+        Switch::Mute => (!tool.muted.is_empty(), "light-without", "Without this light", "Turns the picked light off in the game"),
+    };
+    let tip = Tip::new(name, does);
+    let off = off.filter(|_| !on);
+    if button::check(cx.ui, id, &tip, &mut on, false, off) {
+        if on {
+            cx.app.light_switch(what);
+        } else {
+            cx.app.lighting_tool.all_on();
+        }
     }
 }
 
@@ -287,7 +307,19 @@ impl Hand for Light {
         let ui = cx.ui;
         parts::snap(cx);
         bar::gap(ui);
-        kinds(cx);
+        if kinds(cx) {
+            self.glow_only = false;
+        }
+        bar::next(ui);
+        if Button::new("light-glow-browse", "Glow", "Browses the level’s glowing surfaces").icon(Icon::Effect).tone(Tone::Ghost).show(ui) {
+            self.glow_only = !self.glow_only;
+            if self.glow_only {
+                self.more_open = true;
+                self.browse_open = true;
+            }
+        }
+        bar::gap(ui);
+        switch(cx, Switch::Solo);
         bar::gap(ui);
         let on = cx.app.lighting_tool.selected.as_deref().and_then(placement);
         let off = on.is_none().then_some("Pick a light that was placed first");
@@ -302,8 +334,6 @@ impl Hand for Light {
         {
             cx.app.light_remove(i);
         }
-        bar::gap(ui);
-        switches(cx);
     }
 
     fn panes(&self, _app: &App) -> Vec<Pane> {
@@ -317,23 +347,21 @@ impl Hand for Light {
 
     fn facts(&self, app: &App) -> Option<(String, String)> {
         let row = app.light_picked()?;
-        let reach = row.radius.map_or_else(|| kind_words(row).to_owned(), |r| format!("Reaches {r:.1} units"));
-        Some((row.name.clone(), reach))
+        let area = row.bsp.map_or_else(|| kind_words(row).to_owned(), |bsp| app.areas.rendered.name_of(bsp));
+        Some((row.name.clone(), area))
     }
 
     fn status(&self, app: &App) -> Status {
-        let hint = match app.light_picked() {
-            Some(r) if r.placed > 1 => {
-                let does = "A change of its light changes all of them.";
-                format!("{} is used in {}. {does}", r.name, many(r.placed, "place"))
+        let hint = if !app.session.is_open() {
+            ""
+        } else {
+            match app.light_picked() {
+                Some(row) if row.placed > 1 => "Changing the tag changes every light that uses it.",
+                Some(row) if row.placement.is_some() => "Drag the light or its arrows to move it.",
+                _ => "",
             }
-            Some(r) if r.placement.is_some() => "Drag its dot or its arrows to move it. A press on nothing puts another down.".to_owned(),
-            _ => match app.light_next_off() {
-                Some(_) => "Press a light to pick it. To put one down, pick a light of the level to use first.".to_owned(),
-                None if app.lighting_tool.next.spot => "Press a light to pick it, or what a new spot should light.".to_owned(),
-                None => "Press a light to pick it, or where a new one should be.".to_owned(),
-            },
-        };
+        }
+        .to_owned();
         Status { hint, cells: Vec::new() }
     }
 
@@ -356,6 +384,17 @@ mod tests {
     use super::*;
 
     #[test]
+    fn light_bake_targets_the_shown_bsp_even_if_other_areas_have_bakes() {
+        let area = |index| ScenarioBsp { index, tag: map::TagId(u32::from(index)), name: String::new(), bounds: None };
+        let structures = [area(0), area(3)];
+        assert_eq!(bake_area(Some(3), &structures), Some(3));
+        assert_eq!(bake_area(Some(0), &structures), Some(0));
+        assert_eq!(bake_area(None, &structures), None);
+        assert_eq!(bake_area(Some(2), &structures), None);
+        assert_eq!(bake_area(None, &structures[1..]), Some(3));
+    }
+
+    #[test]
     fn a_light_is_called_by_what_it_is() {
         assert_eq!([many(1, "place"), many(6, "place")], ["1 place", "6 places"]);
         let placed = Row { kind: Some(LightKind::Placed), ..Row::default() };
@@ -364,9 +403,9 @@ mod tests {
     }
 
     #[test]
-    fn with_no_level_the_status_still_says_what_a_press_does() {
+    fn light_without_a_level_leaves_the_open_action_to_the_pane() {
         let light = Light::default();
         assert!(light.facts(&App::new()).is_none());
-        assert!(light.status(&App::new()).hint.starts_with("Press a light to pick it"));
+        assert!(light.status(&App::new()).hint.is_empty());
     }
 }

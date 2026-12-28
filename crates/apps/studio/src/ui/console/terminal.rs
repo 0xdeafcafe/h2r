@@ -1,6 +1,5 @@
-//! One PTY for the Studio window: the interactive shell, or a program such
-//! as the Chat's `rush open` or a Rush sign-in ([`Program`]). Its reader consumes output
-//! even when another scope is open. Only the visible terminal child
+//! One PTY for the Studio window: the interactive shell. Its reader consumes
+//! output even when another scope is open. Only the visible terminal child
 //! receives input.
 mod backend;
 mod input;
@@ -11,30 +10,13 @@ mod streams;
 
 use crate::app::App;
 use crate::theme;
-use crate::ui::kit::tips;
+use crate::ui::kit::{tips, touch};
 use dear_imgui_rs::{Ui, WindowFlags};
 use portable_pty::PtySize;
 use session::Session;
-use std::path::PathBuf;
-
-/// What the PTY runs.
-#[derive(Clone, Debug, Default, PartialEq)]
-pub(super) enum Program {
-    /// The user's login shell, with `h2` completion.
-    #[default]
-    Shell,
-    /// One program in `cwd`, its arguments and its added environment.
-    Command {
-        program: PathBuf,
-        args: Vec<String>,
-        env: Vec<(String, String)>,
-        cwd: PathBuf,
-    },
-}
 
 #[derive(Default)]
 pub(super) struct Terminal {
-    program: Program,
     session: Option<Session>,
     error: Option<String>,
     focused: bool,
@@ -44,41 +26,6 @@ pub(super) struct Terminal {
 }
 
 impl Terminal {
-    pub(super) fn new(program: Program) -> Self {
-        Self { program, ..Self::default() }
-    }
-
-    #[cfg(test)]
-    pub(super) fn program(&self) -> &Program {
-        &self.program
-    }
-
-    /// The words of its messages and the pane's ID.
-    fn words(&self) -> Words {
-        match self.program {
-            Program::Shell => Words {
-                pane: "Shell##studio-pty",
-                name: "shell",
-                title: "Shell",
-                stopped: "The shell stopped",
-                restart: "Restart shell",
-                exited: "Shell exited",
-                again: "New shell",
-                blank: "Click here and type a command; h2 commands complete with Tab.",
-            },
-            Program::Command { .. } => Words {
-                pane: "Chat##studio-rush-pty",
-                name: "chat",
-                title: "Chat",
-                stopped: "The chat view stopped",
-                restart: "Reopen chat",
-                exited: "Chat view closed",
-                again: "Reopen chat",
-                blank: "Rush is starting.",
-            },
-        }
-    }
-
     pub(super) fn focused(&self) -> bool {
         self.focused
     }
@@ -86,11 +33,6 @@ impl Terminal {
     /// Give it the keyboard when it is next drawn.
     pub(super) fn take_keys(&mut self) {
         self.takes = true;
-    }
-
-    /// Its program has exited (a sign-in that finished).
-    pub(super) fn exited(&self) -> bool {
-        self.session.as_ref().is_some_and(|s| s.exit.is_some())
     }
 
     pub(super) fn blur(&mut self) {
@@ -113,15 +55,14 @@ impl Terminal {
         let flags = WindowFlags::NO_NAV_INPUTS
             | WindowFlags::NO_SCROLLBAR
             | WindowFlags::NO_SCROLL_WITH_MOUSE;
-        let words = self.words();
         if std::mem::take(&mut self.takes) {
             // SAFETY: sets only the next window on the UI thread's context.
             unsafe { dear_imgui_rs::sys::igSetNextWindowFocus() };
         }
-        theme::panel_pane(ui, words.pane, 0.0, flags, || {
+        crate::ui::kit::pane::window::beside(ui, "Shell##studio-pty", 0.0, flags, || {
                 if let Some(error) = &self.error {
-                    let failure = crate::app::panel_state::Failure::new(words.stopped, error);
-                    if crate::ui::states::error_action(ui, &failure, words.restart, "Starts it again in this panel, with an empty screen") {
+                    let failure = crate::app::panel_state::Failure::new("The shell stopped", error);
+                    if crate::ui::states::error_action(ui, &failure, "Restart shell", "Starts it again in this panel, with an empty screen") {
                         self.session = None;
                         self.selection = Default::default();
                         self.error = None;
@@ -142,22 +83,26 @@ impl Terminal {
                 };
                 let session = match &mut self.session {
                     Some(session) => session,
-                    slot @ None => match Session::open(size, app, &self.program) {
+                    slot @ None => match Session::open(size, app) {
                         Ok(session) => slot.insert(session),
                         Err(e) => {
-                            self.error = Some(format!("Could not open {}: {e:#}", words.name));
+                            self.error = Some(format!("Could not open the shell: {e:#}"));
                             return;
                         }
                     },
                 };
                 if let Err(e) = session.update(size, app) {
-                    self.error = Some(format!("{}: {e:#}", words.title));
+                    self.error = Some(format!("Shell: {e:#}"));
                     return;
                 }
                 if let Some(status) = &session.exit {
-                    ui.text(format!("{} ({status}).", words.exited));
-                    ui.same_line();
-                    if tips::told(ui, crate::ui::controls::ghost(ui, words.again, "console-again"), "Starts it again in this panel, with an empty screen") {
+                    let message = format!("Shell exited ({status}).");
+                    let start = crate::ui::kit::bar::action_group(ui, |row| {
+                        row.item(ui.calc_text_size(&message)[0], |ui| crate::ui::kit::words::body(ui, &message));
+                        let clicked = row.ghost("New shell", "console-again");
+                        tips::told(ui, clicked, "Starts it again in this panel, with an empty screen")
+                    });
+                    if start {
                         self.session = None;
                         self.selection = Default::default();
                         return;
@@ -175,14 +120,16 @@ impl Terminal {
                 let view = backend.view();
                 let (rows, cols) = (view.rows, view.cols);
                 let origin = ui.cursor_screen_pos();
-                tips::told(ui, ui.invisible_button("##shell-grid", [f32::from(cols) * cell[0], f32::from(rows) * cell[1]]), "Terminal: click to type in it, drag to pick text to copy");
+                let size = [f32::from(cols) * cell[0], f32::from(rows) * cell[1]];
+                let tip = tips::Tip::new("Terminal", "Click to type in it, drag to pick text to copy");
+                touch::aside(ui, || touch::touch(ui, "##shell-grid", size, &tip));
                 self.selection
                     .update(ui, &mut **backend, origin, cell, rows, cols);
                 let view = backend.view();
                 paint::draw(ui, &view, origin, cell, self.focused);
                 if session.exit.is_none() && blank(&view) {
                     let _regular = ui.push_font(fonts.regular);
-                    blank_hint(ui, words.title, words.blank);
+                    crate::ui::kit::feedback::empty_overlay(ui, theme::icon::TERMINAL, "Shell", "Click here and type a command; h2 commands complete with Tab.");
                 }
                 let application_cursor = view.application_cursor;
                 let bracketed_paste = view.bracketed_paste;
@@ -195,7 +142,7 @@ impl Terminal {
                     if !bytes.is_empty() {
                         backend.scroll_to_bottom();
                         if let Err(e) = session.input.try_send(bytes) {
-                            self.error = Some(format!("{} input: {e}", words.title));
+                            self.error = Some(format!("Shell input: {e}"));
                         }
                     }
                 }
@@ -203,42 +150,9 @@ impl Terminal {
     }
 }
 
-struct Words {
-    pane: &'static str,
-    name: &'static str,
-    title: &'static str,
-    stopped: &'static str,
-    restart: &'static str,
-    exited: &'static str,
-    again: &'static str,
-    /// The hint while the screen is blank.
-    blank: &'static str,
-}
-
 /// Whether the screen holds no text yet: the program has printed nothing.
 fn blank(view: &backend::View<'_>) -> bool {
     (0..view.rows).all(|row| {
         (0..view.cols).all(|col| view.cell(row, col).is_none_or(|c| c.text.as_str().trim().is_empty()))
     })
-}
-
-/// The blank pane's state, painted over it so the grid keeps its clicks:
-/// the terminal glyph, the program's name in bold and the dim `hint`,
-/// centred in the pane.
-fn blank_hint(ui: &Ui, title: &str, hint: &str) {
-    let ([x, y], [w, h]) = (ui.window_pos(), ui.window_size());
-    let line = ui.text_line_height();
-    let centre = |width: f32| (x + (w - width) * 0.5).round();
-    let dl = theme::paint();
-    let mut at = (y + h * 0.5 - line * 2.0).round();
-    let glyph = theme::icon::TERMINAL;
-    dl.add_text([centre(ui.calc_text_size(glyph)[0]), at], theme::DIM, glyph);
-    at += line + 6.0;
-    {
-        let _bold = theme::push_bold(ui);
-        dl.add_text([centre(ui.calc_text_size(title)[0]), at], theme::TEXT, title);
-    }
-    at += line + 2.0;
-    let hint = theme::fit(ui, hint, (w - 24.0).max(0.0));
-    dl.add_text([centre(ui.calc_text_size(&hint)[0]), at], theme::DIM, &hint);
 }

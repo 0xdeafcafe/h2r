@@ -5,8 +5,8 @@
 //! policy gate ([`policy`]), jobs with progress and cancel ([`jobs::Hub`]),
 //! a cache ([`cache`]), a provenance record on each output
 //! ([`provenance`]) and a monthly budget ([`budget`]). It has no text
-//! model: every text call goes through the Chat, a Rush session on the
-//! user's own account (docs/apps/studio/studio-chat.md).
+//! model: every text goes through the assistant, on the user's own
+//! account (docs/apps/studio/assistant.md).
 //!
 //! The `ai.*` agent API over it is `api/ai.rs`.
 

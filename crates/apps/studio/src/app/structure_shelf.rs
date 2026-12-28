@@ -23,6 +23,9 @@ const STEP: f32 = 15.0;
 pub(crate) struct StructureShelf {
     /// When the list was written, its size, and what it said.
     read: Option<((SystemTime, u64), Result<Arc<Pack>, String>)>,
+    pub(crate) picked: Option<String>,
+    /// None means the marked file could not be read. Never retain its mesh here.
+    pub(crate) ends: BTreeMap<String, Option<Vec<structure_pack::Joint>>>,
     /// By key. None for one that did not open.
     pictures: BTreeMap<String, Option<Arc<Picture>>>,
 }
@@ -50,6 +53,12 @@ impl App {
             Some((_, pack)) => pack.clone().map(Some),
             None => Ok(None),
         }
+    }
+
+    /// One local file per frame, prioritising the selected or visible item.
+    pub(crate) fn read_ends(&mut self, pack: &Pack, key: &str) {
+        let ends = pack.read(key).ok().map(|packed| packed.joints);
+        self.structure_shelf.ends.insert(key.into(), ends);
     }
 
     /// Reads what someone standing before structure `key` of `pack` sees.

@@ -256,6 +256,12 @@ pub trait Rows: Send + Sync {
     fn sideways_focus(&self, _row: i16, _right: bool) -> Option<usize> {
         None
     }
+    /// The row up (`down` false) or down moves the focus to from row `row`,
+    /// for a class that passes some rows over ([`ListClass::steps`]): a
+    /// list's headings. `None`: the list moves it itself, by one row.
+    fn vertical_focus(&self, _row: i16, _down: bool) -> Option<usize> {
+        None
+    }
     /// Writes the texts that change at run time (`crate::coop_live`'s) into
     /// guest memory, before a row's texts are set and when the screen
     /// opens. Most screens' texts are written once at install.
@@ -291,6 +297,12 @@ pub trait Rows: Send + Sync {
     /// as a row's own texts are ([`Rows::text`]).
     fn title_text(&self) -> Option<String> {
         None
+    }
+    /// Whether a panel text changes while the screen is up, so
+    /// [`LiveText::redraw`] sets them again on a class with no description
+    /// (a dialog's status, a progress figure).
+    fn live_panel(&self) -> bool {
+        false
     }
     /// The string id of the class's panel text `i` ([`ListClass::panel`]):
     /// set when the screen opens and again whenever the description is;
@@ -1621,6 +1633,8 @@ pub struct Description {
     /// The class's panel ([`ListClass::panel`]): its art, its texts, the
     /// rows that name the texts' strings, and where their blocks go.
     pub panel: Panel,
+    /// The images its pictures show ([`ListClass::panel_images`]).
+    pub panel_images: Vec<i16>,
     pub panel_at: u32,
     pub rows: Option<Arc<dyn Rows>>,
 }
@@ -1703,7 +1717,7 @@ pub fn loader_of(screen: &str) -> Option<u32> {
     LOADERS
         .lock()
         .unwrap_or_else(|e| e.into_inner())
-        .get(screen)
+        .get(crate::ui_kit::links::class_of(screen))
         .map(|&(loader, _)| loader)
 }
 
@@ -1796,6 +1810,7 @@ pub struct ListClass {
     action: Option<Action>,
     buttons: Option<Buttons>,
     sideways: bool,
+    steps: bool,
     on_free: Option<OnFree>,
     pane_ready: Option<Action>,
     footer: Option<u32>,
@@ -1805,6 +1820,7 @@ pub struct ListClass {
     loader: Arc<AtomicU32>,
     dialog: Option<crate::ui_kit::dialog::DialogBase>,
     panel: Panel,
+    panel_images: Vec<i16>,
 }
 
 impl ListClass {
@@ -1831,6 +1847,7 @@ impl ListClass {
             action: None,
             buttons: None,
             sideways: false,
+            steps: false,
             on_free: None,
             pane_ready: None,
             footer: None,
@@ -1840,6 +1857,7 @@ impl ListClass {
             loader: Arc::new(AtomicU32::new(0)),
             dialog: None,
             panel: Panel::default(),
+            panel_images: Vec::new(),
         }
     }
     /// Opened in a game too (Video and Voice under pause Settings): there its
@@ -1927,6 +1945,12 @@ impl ListClass {
         self.panel = panel;
         self
     }
+    /// The image each picture of the panel shows, in its order, for those
+    /// that show another than their block's own ([`PictureSpec::image`]).
+    pub fn panel_images(mut self, images: Vec<i16>) -> Self {
+        self.panel_images = images;
+        self
+    }
     /// The class's panel.
     pub fn panel_of(&self) -> &Panel {
         &self.panel
@@ -1978,6 +2002,11 @@ impl ListClass {
 
     pub fn sideways(mut self) -> Self {
         self.sideways = true;
+        self
+    }
+    /// With up and down asked of [`Rows::vertical_focus`] first.
+    pub fn steps(mut self) -> Self {
+        self.steps = true;
         self
     }
     /// Told when a screen of the class is destroyed (after the Controls
@@ -2516,11 +2545,11 @@ pub async fn row_text(
             // `TEXT_SET` copies the string as it sets it (`0x253b1a` reads
             // it through `0x230134` into the widget), so a slot of ours
             // set here is written before it is named.
-            let description = focused.and_then(|r| rows.description(r));
+            let description = focused.and_then(|r| rows.description(r)).filter(|_| widget != 0);
             let footer = rows.focused_footer(focused);
             cx.write(|m| {
                 rows.write_texts(m)?;
-                if rows.hide_empty_pane_texts() {
+                if rows.hide_empty_pane_texts() && widget != 0 {
                     set_pane_text_visible(m, widget, description.is_some())?;
                 }
                 Ok::<_, MemFault>(())
@@ -2796,18 +2825,32 @@ async fn event_on(
     Ok(Ret::new(r.eax, 4))
 }
 
-/// List slot 10 of a class with a [`Buttons`] hook: up or down the hook
-/// takes is consumed (AL 1); every other event goes to `original`, the
-/// Controls list's handler, which moves the focus on up and down and
-/// hands the rest up to the screen. Thiscall, the list in ECX, the event,
-/// `ret 4`.
-pub async fn list_event(cx: Cx, original: u32, buttons: Buttons) -> Result<Ret, EntryError> {
+/// List slot 10 of a class with a [`Buttons`] hook or with rows it passes
+/// over (`steps`, [`Rows::vertical_focus`]): up or down the hook takes, or
+/// the rows place, is consumed (AL 1); every other event goes to
+/// `original`, the Controls list's handler, which moves the focus on up and
+/// down and hands the rest up to the screen. Thiscall, the list in ECX, the
+/// event, `ret 4`.
+pub async fn list_event(
+    cx: Cx,
+    original: u32,
+    buttons: Option<Buttons>,
+    steps: Option<Arc<dyn Rows>>,
+) -> Result<Ret, EntryError> {
     let list = cx.entry().ecx;
     let ev = cx.arg(0)?;
     let (kind, button) =
         cx.read(|m| -> Result<_, MemFault> { Ok((m.u32(ev)?, m.u32(ev + 8)?)) })?;
-    if takes_vertical(&buttons, kind, button) {
+    if buttons.is_some_and(|b| takes_vertical(&b, kind, button)) {
         return Ok(Ret::new(1, 4));
+    }
+    if let (Some(rows), UP_EVENT | DOWN_EVENT) = (steps, kind) {
+        let focused = cx.call(GuestCall::new(points::LIST_FOCUSED_ROW.base).eax(list)).await?.eax;
+        let row = (focused != u32::MAX).then(|| DatumHandle(focused).index() as i16);
+        if let Some(to) = row.and_then(|r| rows.vertical_focus(r, kind == DOWN_EVENT)) {
+            cx.call(GuestCall::new(LIST_SET_ROW).eax(list).args([to as u32])).await?;
+            return Ok(Ret::new(1, 4));
+        }
     }
     let r = cx.call(GuestCall::new(original).ecx(list).args([ev])).await?;
     Ok(Ret::new(r.eax, 4))
@@ -3089,7 +3132,7 @@ pub async fn setup_pane_footer(
                     animation: motion.pane,
                     ..spec
                 };
-                add_picture(&cx, screen, &spec, d.picture_at, Some(&d.shown), name).await?;
+                add_picture(&cx, screen, &spec, d.picture_at, None, Some(&d.shown), name).await?;
                 if let (Some((picture, template)), Some(rows)) =
                     (d.shown.picture_block(screen), &d.rows)
                     && let Some(initial) = cx.read(|m| rows.prepare_picture(m, template))
@@ -3112,7 +3155,7 @@ pub async fn setup_pane_footer(
                     animation: motion.pane,
                     ..spec
                 };
-                add_picture(&cx, screen, &spec, d.frame_at, None, name).await?;
+                add_picture(&cx, screen, &spec, d.frame_at, None, None, name).await?;
             }
             add_panel(&cx, screen, &d, name, motion, bias).await?;
         }
@@ -3144,7 +3187,7 @@ async fn add_panel(
             animation: motion.pane,
             ..*spec
         };
-        add_picture(cx, screen, &spec, at, None, name).await?;
+        add_picture(cx, screen, &spec, at, d.panel_images.get(i).copied(), None, name).await?;
     }
     if let Some(rows) = &d.rows {
         cx.write(|m| rows.write_texts(m))?;
@@ -3177,6 +3220,9 @@ async fn add_panel(
             );
         }
         widgets.push(widget);
+    }
+    if d.shown.widget(screen).is_none() && d.rows.as_ref().is_some_and(|r| r.live_panel()) {
+        d.shown.set_widget(screen, 0);
     }
     d.shown.set_panel(screen, widgets);
     if let Some(rows) = &d.rows {
@@ -3257,11 +3303,13 @@ static PICTURE_MISSING: AtomicBool = AtomicBool::new(false);
 /// The picture (or the frame): its block found through the screen list,
 /// copied to `at`, and made a bitmap widget of `screen` by the pane
 /// builder's bitmap step; a picture's widget is kept in `shown` to tint.
+/// `image` is the one it shows, when that is not the block's own.
 async fn add_picture(
     cx: &Cx,
     screen: u32,
     spec: &PictureSpec,
     at: u32,
+    image: Option<i16>,
     shown: Option<&Shown>,
     name: &str,
 ) -> Result<(), EntryError> {
@@ -3270,7 +3318,12 @@ async fn add_picture(
         .await?
         .eax;
     let block = match cx.read(|m| picture_block(m, handle, spec)) {
-        Ok(b) => b,
+        Ok(mut b) => {
+            if let Some(image) = image {
+                b[BITMAP_IMAGE..BITMAP_IMAGE + 2].copy_from_slice(&image.to_le_bytes());
+            }
+            b
+        }
         Err(why) => {
             once(&PICTURE_MISSING, &format!("{name}: no picture: {why}"));
             return Ok(());
@@ -3390,16 +3443,19 @@ impl hooks::Feature for ListClass {
         };
         // Up and down never bubble past the list: a class's hook is asked
         // about them in the list's slot 10 first.
-        let list_event_at = match self.buttons.clone() {
-            Some(buttons) => b.entry("list event", move |cx| -> EntryFuture {
-                let buttons = buttons.clone();
+        let steps = self.steps.then(|| Arc::clone(&rows));
+        let list_event_at = if self.buttons.is_some() || steps.is_some() {
+            let buttons = self.buttons.clone();
+            b.entry("list event", move |cx| -> EntryFuture {
+                let (buttons, steps) = (buttons.clone(), steps.clone());
                 Box::pin(async move {
                     let original =
                         cx.read(|m| ui::slot(m, CONTROLS_LIST_VTABLE.base, LIST_EVENT_SLOT))?;
-                    list_event(cx, original, buttons).await
+                    list_event(cx, original, buttons, steps).await
                 })
-            })?,
-            None => 0,
+            })?
+        } else {
+            0
         };
         let destructor_at = if event_at == 0 && shown.is_none() && self.on_free.is_none() {
             0
@@ -3433,6 +3489,7 @@ impl hooks::Feature for ListClass {
                 frame: self.frame,
                 frame_at: tables + FRAME_BLOCK,
                 panel: self.panel.clone(),
+                panel_images: self.panel_images.clone(),
                 panel_at: tables + PANEL_BLOCKS,
                 rows: Some(Arc::clone(&rows)),
             });
@@ -4998,6 +5055,7 @@ mod tests {
             frame: None,
             frame_at: 0,
             panel: Panel::default(),
+            panel_images: Vec::new(),
             panel_at: 0,
             rows: None,
         };
@@ -5565,6 +5623,7 @@ mod tests {
             frame: None,
             frame_at: TABLES + FRAME_BLOCK,
             panel: Panel::default(),
+            panel_images: Vec::new(),
             panel_at: 0,
             rows: Some(Arc::new(Described)),
         };
@@ -5633,6 +5692,7 @@ mod tests {
             frame: Some(frame),
             frame_at: TABLES + FRAME_BLOCK,
             panel: Panel::default(),
+            panel_images: Vec::new(),
             panel_at: 0,
             rows: None,
         };
@@ -5745,6 +5805,7 @@ mod tests {
                         bias: 0,
                     }],
                 },
+                panel_images: Vec::new(),
                 panel_at: TABLES + PANEL_BLOCKS,
                 rows: None,
             };
@@ -6188,6 +6249,7 @@ mod tests {
             frame: None,
             frame_at: 0,
             panel: Panel::default(),
+            panel_images: Vec::new(),
             panel_at: 0,
             rows: None,
         };

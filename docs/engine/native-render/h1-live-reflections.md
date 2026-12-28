@@ -165,7 +165,7 @@ What it cannot show: transparents and dynamic lights in any reflection; objects 
 | Water | `render.stats` `native_mirror_lake_{replays,draws,empty}` on a level with a sea | the mirror is drawn and not empty |
 | Probe readout | `render.stats`, `reflections.probes`: per view `{view, centre, faces_drawn, whole, age_frames, objects}` (`probe::stats`, the last display frame's), and `reflections.marked_draws {probe, mirror, cube}` (`reflections::marked_draws`, since the start, by what the rows bound for the draw held) | which draws read what |
 | Probe picture | `render.reflection_probe {view, out}`: the cube as an upright cross PNG (`probe::cross`), in the agent cache's `frames` unless `out` names a path | the cube holds the level, right way up |
-| Rows side by side | `render.capture {options: {reflections}}` and `render.compare` | Planar differs from Retail only inside marked pixels |
+| Rows side by side | `settings.set` on `graphics.reflections`, a `render.capture` under each, and `render.compare` | Planar differs from Retail only inside marked pixels |
 | Cost | `profile.gpu {passes: true}` | the cost table, measured, in a dated note |
 | Identity | GPU test: the probe filled with the material's own cube (z turned), radius 0 | the live path equals Retail within 1/255 |
 | Studio | `view.snapshot {camera, out}` of a level per row; `shader.preview` and `model.render` of each tag a slice touches | the renders a lane attaches; `shader.preview` stays Retail (no scene to probe) |

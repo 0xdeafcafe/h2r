@@ -10,7 +10,7 @@ use geometry_edit::{Target, TargetKind};
 use super::App;
 use crate::theme;
 use crate::theme::tool_glyph::ToolGlyph;
-use crate::ui::controls::Mark;
+use crate::ui::kit::tools::Mark;
 use crate::viewport::desk::Desk;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]

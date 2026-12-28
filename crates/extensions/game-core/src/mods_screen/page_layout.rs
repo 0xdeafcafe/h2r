@@ -9,11 +9,18 @@
 //! table of facts and the checklist of what it changes in the lobby's
 //! table column.
 //!
-//! Every rectangle, font, colour, animation and depth bias below is the
-//! lobby tag's own (pane 0, read off `mainmenu.map`), unless its comment
-//! says how it moved. The disc test holds them to the tag.
+//! The page is the `detail` view (`crate::ui_kit::views`,
+//! `content/ui/screens/mods.detail.yaml`), which places its list, its texts
+//! and its picture on the grid: [`list`], [`status`], [`picture`] and
+//! [`panel`] read them from there. The backings, the colours, the
+//! animations and the depth biases below are the lobby tag's own (pane 0,
+//! read off `mainmenu.map`), which the disc test holds them to, and so are
+//! [`LIST`], [`BODY`], [`STATUS`] and [`PICTURE`]: the Theater's pages sit
+//! on the lobby's places.
 
 use crate::list_class::{ListLayout, Panel, PanelText, PictureSpec, TextBlock};
+use crate::ui_kit::view::{Art, Justify, PaneArt};
+use crate::ui_kit::views::{self, Placed};
 
 /// The pregame lobby's screen id.
 pub const LOBBY_SCREEN_ID: u32 = 14;
@@ -91,34 +98,10 @@ pub const BODY: TextBlock = text([135, -258, 78, 45], PALE_BLUE);
 /// line is, in the Live menu's hint blue.
 pub const STATUS: TextBlock = text([75, -258, 56, 45], HINT_BLUE);
 
-/// The table column: the lobby's player rows, 22 apart from the top one
-/// `[177 118 157 276]`, its names white and left (bias 6) and its values
-/// pale blue and right (bias 5). Widened left into the gutter so each
-/// cell has its own box. Right edge 272, the title-safe area's
-/// (the lobby's runs to 276 and 279).
-pub const TABLE_LEFT: i16 = 76;
-pub const VALUE_LEFT: i16 = 163;
-pub const TABLE_RIGHT: i16 = 272;
-pub const TABLE_TOP: i16 = 177;
-pub const ROW_STEP: i16 = 22;
-pub const ROW_HEIGHT: i16 = 20;
-/// Rows of facts (Map, By, Size, ...), then the checklist's heading, then
+/// The view's lines of facts (Map, By, Size, ...), then the checklist's heading, then
 /// its rows of two.
 pub const FACT_ROWS: usize = 10;
 pub const CHECK_ROWS: usize = 4;
-/// The checklist's rows run wider than the table, from right of the map's
-/// picture (which ends at -38): two columns of conduit-12 `[x] Geometry`
-/// need about 90 each, and the table's 154 holds two of 75.
-pub const CHECK_LEFT: i16 = 40;
-/// Where the checklist's second column starts.
-pub const CHECK_SPLIT: i16 = 157;
-
-/// Row `k` of the table column's rectangle.
-pub const fn row_rect(k: usize) -> [i16; 4] {
-    let top = TABLE_TOP - ROW_STEP * k as i16;
-    [top, TABLE_LEFT, top - ROW_HEIGHT, TABLE_RIGHT]
-}
-
 /// The panel texts' slots: the body, a label and a value per fact row,
 /// the checklist's heading, two columns per checklist row.
 pub const BODY_TEXT: usize = 0;
@@ -134,50 +117,76 @@ pub const fn check_cell(row: usize, column: usize) -> usize {
 }
 pub const TEXTS: usize = CHECK_HEADING + 1 + 2 * CHECK_ROWS;
 
-/// Panel text `i`'s block.
-pub fn panel_text(i: usize) -> PanelText {
-    let left = |rect, colour, bias| PanelText {
-        block: text(rect, colour),
-        right: false,
-        bias,
-    };
-    if i == BODY_TEXT {
-        return left(BODY.rect, BODY.colour, TEXT_BIAS);
-    }
-    if i < CHECK_HEADING {
-        let k = (i - 1) / 2;
-        let [top, l, bottom, r] = row_rect(k);
-        return if i == fact_label(k) {
-            left([top, l, bottom, VALUE_LEFT - 5], WHITE, LABEL_BIAS)
-        } else {
-            PanelText {
-                block: text([top, VALUE_LEFT, bottom, r], PALE_BLUE),
-                right: true,
-                bias: TEXT_BIAS,
-            }
-        };
-    }
-    if i == CHECK_HEADING {
-        let [top, _, bottom, right] = row_rect(FACT_ROWS);
-        return left([top, CHECK_LEFT, bottom, right], WHITE, LABEL_BIAS);
-    }
-    let cell = i - CHECK_HEADING - 1;
-    let (row, column) = (cell / 2, cell % 2);
-    let [top, _, bottom, r] = row_rect(FACT_ROWS + 1 + row);
-    let rect = if column == 0 {
-        [top, CHECK_LEFT, bottom, CHECK_SPLIT - 5]
-    } else {
-        [top, CHECK_SPLIT, bottom, r]
-    };
-    left(rect, PALE_BLUE, TEXT_BIAS)
+/// The page's view, placed.
+pub fn view() -> Placed {
+    views::of(super::DETAIL)
+}
+/// Its one action's list.
+pub fn list() -> ListLayout {
+    view().list()
+}
+/// What the action does now: a line under the body.
+pub fn status() -> TextBlock {
+    block(&view(), "description")
+}
+/// The base map's picture, under the words.
+pub fn picture() -> PictureSpec {
+    let at = view().widgets.get("art.0").and_then(|w| w.at);
+    PictureSpec { at: at.expect("the detail view has a picture"), ..PICTURE }
+}
+/// The widths the page's words are cut to: the body's, the action's line
+/// and a fact's value.
+pub fn body_width() -> i32 {
+    view().width("page.body")
+}
+pub fn status_width() -> i32 {
+    view().width("description")
+}
+pub fn value_width() -> i32 {
+    view().width("page.fact.0.value")
 }
 
-/// The page's panel: the lobby's backings and every text block.
+fn block(v: &Placed, id: &str) -> TextBlock {
+    v.block(id, TEXT_ANIMATION).unwrap_or_else(|| panic!("the detail view has no {id}"))
+}
+
+/// The page's panel: the lobby's backings and every text block, a name in
+/// front of its value as the lobby's table has them.
 pub fn panel() -> Panel {
-    Panel {
-        art: ART.to_vec(),
-        texts: (0..TEXTS).map(panel_text).collect(),
-    }
+    let v = view();
+    let design = crate::ui_kit::data::active_design();
+    let right = |id: &str| {
+        let component = v.widgets.get(id).and_then(|w| w.component.as_deref());
+        component.and_then(|c| design.component(c).ok()).is_some_and(|c| c.justify() == Justify::Right)
+    };
+    let text = |i: usize| {
+        let id = text_id(i);
+        let name = i == CHECK_HEADING || (i > BODY_TEXT && i < CHECK_HEADING && i % 2 == 1);
+        PanelText {
+            block: block(&v, &id),
+            right: right(&id),
+            bias: if name { LABEL_BIAS } else { TEXT_BIAS },
+        }
+    };
+    Panel { art: ART.to_vec(), texts: (0..TEXTS).map(text).collect() }
+}
+
+/// The lobby's backings, as the preview draws them.
+pub fn backing() -> Vec<PaneArt> {
+    ART.iter()
+        .zip(ART_SIZES)
+        .map(|(p, size)| PaneArt {
+            art: Art::Screen {
+                screen_id: p.screen_id as i16,
+                pane: p.pane as u16,
+                index: p.bitmap as u16,
+                image: p.image,
+            },
+            at: p.at,
+            size,
+            depth: 0,
+        })
+        .collect()
 }
 
 /// The ids the view and the checks give panel text `i`.

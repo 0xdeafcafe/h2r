@@ -26,6 +26,8 @@ export type Request = Base &
     /** Read a level's scenario document: the map first, then its disc's shared
      * caches; answers the parts of each file the read touched (`ScenarioOpened`). */
     | { op: "scenario.open"; files: LevelFile[] }
+    /** The first BSP of the saved map and its shared caches as a GLB. */
+    | { op: "structure.export"; files: LevelFile[]; fromDisc: boolean }
     /** Parts of a level's files that a picture, a model or a sound is made of,
      * read when Studio shows one (`FilesRead`). */
     | { op: "files.read"; files: FileParts[] }
@@ -51,6 +53,32 @@ export type Request = Base &
      * minutes and says how far it is (`Heard`), so it has a worker of its
      * own (side.ts). */
     | { op: "buildings.cut"; files: DiscFile[]; level: string }
+    /** Build a map of the visitor's own (`MapBuilt`). `files` are every map of
+     * the disc by its name in small letters, and Studio's own files by their
+     * path under `/data/`; `ask` is what to build
+     * (crates/apps/h2-web/src/made_maps.rs, `Ask`). It says how far it is
+     * (`Heard`) and has a worker of its own (side.ts). */
+    | { op: "map.build"; files: DiscFile[]; ask: string }
+    /** The map of the package `name` whole, a Blob, out of the package's `files`. */
+    | { op: "map.whole"; files: DiscFile[]; name: string }
+    /** Build a package on one level (`LevelBuilt`), or null when it has nothing
+     * for it. `files` are the packages' files by their path under `/data/`, and
+     * the maps of the disc by their names in small letters, the level first;
+     * `ask` is what to build
+     * (crates/apps/h2-web/src/package_build.rs, `Ask`). For a worker of its own
+     * (side.ts). */
+    | { op: "package.level"; files: DiscFile[]; ask: string }
+    /** Make a level for Halo 2 on the original Xbox (`XboxMade`). `files` are
+     * as `map.build` takes them; `ask` is what to make
+     * (crates/apps/h2-web/src/xbox.rs, `Ask`). It says how far it is (`Heard`)
+     * and takes some four times the level in memory, so it has a worker of its
+     * own (side.ts). */
+    | { op: "xbox.make"; files: DiscFile[]; ask: string }
+    /** What the list of a map's tags is kept under, a string (crates/apps/h2-web/src/tag_lists.rs, `key`). */
+    | { op: "tags.key"; handle: number; inside?: string }
+    /** The tags of a map and which of them each names (`TagsListed`), for a
+     * worker of its own (side.ts). */
+    | { op: "tags.list"; file: DiscFile }
     /** Open a movie (intro.ts): the file at `inside` of the disc image
      * `handle`, or a loose `file` (a game folder's). Answers MovieInfo. */
     | { op: "movie.open"; handle: number; inside: string }
@@ -59,6 +87,8 @@ export type Request = Base &
     | { op: "movie.next" }
     | { op: "movie.close" }
   );
+
+export interface StructureExported { bsp: string; notes: string[]; blob: Blob }
 
 /** A movie's picture size, rate (`fps_num / fps_den`), frames and sound (0 channels: none). */
 export interface MovieInfo {
@@ -102,6 +132,31 @@ export interface DiscFile { name: string; file: File; inside?: string }
 /** What `buildings.cut` answers: the buildings (building-chunks,
  * `Stock::to_bytes`), transferred, their size and how many there are. */
 export interface BuildingsCut { bytes: number; buildings: number; stock: ArrayBuffer }
+
+/** What `map.build` answers: the map's name, what there is to say of it, which
+ * of Studio's files are new or changed, and which are gone. `bytes` has the
+ * files one after another, transferred. `layer` is the SHA-256 of the package's
+ * own map when it is among them. */
+export interface MapBuilt { name: string; notes: string[]; files: { path: string; len: number }[]; gone: string[]; layer: string | null; bytes: ArrayBuffer }
+
+/** What a package gives a level, as `package.build` says it
+ * (crates/tools/workspace/src/one_level.rs, `LevelRow`). Studio reads the rest. */
+export interface LevelRow { map: string; touched: boolean; problems: string[]; took_ms?: number }
+
+/** What `package.level` answers: what there is to say, and the built level,
+ * whose bytes are mostly the disc's file's own. A level that does not build has
+ * no file. */
+export interface LevelBuilt { row: LevelRow; file: Blob | null }
+
+/** What `xbox.make` answers: what the original has of the level
+ * (crates/tools/workspace/src/xbox.rs, `Check`, which Studio reads), the file,
+ * none when something stops it, and whether something built from the visitor's
+ * own disc is in it. */
+export interface XboxMade { check: unknown; file: Blob | null; of_disc: boolean }
+
+/** What `tags.list` answers: how many tags there are, and the list
+ * (crates/apps/h2-web/src/tag_lists.rs, `MapTags::encode`), transferred. */
+export interface TagsListed { tags: number; list: ArrayBuffer }
 
 /** What `scenario.open` answers: how much the level holds, the bytes sent,
  * and the files buffer (crates/apps/h2-web/src/scenario.rs, `encode`), transferred. */

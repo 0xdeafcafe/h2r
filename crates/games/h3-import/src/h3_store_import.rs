@@ -533,6 +533,21 @@ pub fn import_with_progress(
     say: &mut dyn FnMut(String),
     progress: &mut dyn FnMut(usize, usize, &str),
 ) -> Result<Summary> {
+    import_with_until(r, console, say, progress, &|| false)
+}
+
+/// Stop before a new map, then publish the already started maps and their
+/// deferred lightmap bundles and texture packs.
+pub fn import_with_until(
+    r: &Request,
+    console: Console,
+    say: &mut dyn FnMut(String),
+    progress: &mut dyn FnMut(usize, usize, &str),
+    cancelled: &dyn Fn() -> bool,
+) -> Result<Summary> {
+    if cancelled() {
+        return Ok(Summary::default());
+    }
     let started = Instant::now();
     let root = content::store::tags_root(r.data);
     let repo = (!r.dry_run).then(|| TagRepo::open(&root)
@@ -545,6 +560,9 @@ pub fn import_with_progress(
         }
         return Ok(Summary::default());
     };
+    if cancelled() {
+        return Ok(Summary::default());
+    }
     let mut store = Store::open_repo(Game::Halo3, repo).map_err(|e| anyhow!("{}: {e}", root.display()))?;
     let version = converter_version();
     // What each map was made under, read before the run records its own
@@ -588,7 +606,7 @@ pub fn import_with_progress(
                 sent = jobs.len();
             };
             let mut begun = 0;
-            let maps = each_map(r.maps, say, |stem, say| {
+            let maps = each_map_until(r.maps, say, cancelled, |stem, say| {
                 progress(begun, r.maps.len(), stem);
                 begun += 1;
                 let source = select_source(&list, stem)?;
@@ -1381,10 +1399,22 @@ fn lightmaps_only<R: std::io::Read + std::io::Seek>(
 pub fn each_map(
     maps: &[String],
     say: &mut dyn FnMut(String),
+    one: impl FnMut(&str, &mut dyn FnMut(String)) -> Result<MapReport>,
+) -> Vec<MapReport> {
+    each_map_until(maps, say, &|| false, one)
+}
+
+fn each_map_until(
+    maps: &[String],
+    say: &mut dyn FnMut(String),
+    cancelled: &dyn Fn() -> bool,
     mut one: impl FnMut(&str, &mut dyn FnMut(String)) -> Result<MapReport>,
 ) -> Vec<MapReport> {
     let mut out = Vec::with_capacity(maps.len());
     for stem in maps {
+        if cancelled() {
+            break;
+        }
         let done = catch_unwind(AssertUnwindSafe(|| one(stem, &mut *say)))
             .unwrap_or_else(|p| Err(anyhow!("the import panicked: {}", panic_text(&p))));
         let report = done.unwrap_or_else(|e| MapReport {

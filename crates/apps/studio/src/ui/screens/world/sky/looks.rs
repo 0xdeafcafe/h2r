@@ -1,4 +1,4 @@
-//! Looks to start from: a sky, clouds and mist that go together, each as a
+//! Looks to start from: a sky with its clouds, and mist, that go together, each as a
 //! picture of itself over a small valley.
 
 use sky_edit::looks::{LOOKS, Look};
@@ -15,16 +15,14 @@ use crate::ui::shell::Cx;
 const SIZE: [u32; 2] = [132, 78];
 
 /// The parts one sets, as short as a card has room for.
-fn parts(look: &Look, clouds: bool) -> String {
-    let parts = [Some("Sky"), clouds.then_some("clouds"), look.mist.map(|_| "mist")];
-    parts.into_iter().flatten().collect::<Vec<_>>().join(", ")
+fn parts(look: &Look) -> &'static str {
+    if look.mist.is_some() { "Sky, clouds, mist" } else { "Sky, clouds" }
 }
 
 /// Each of them by its name in its own list.
-fn sets(look: &Look, clouds: bool) -> String {
-    let clouds = if clouds { format!("the clouds with depth to {}", titled(look.clouds)) } else { "the painted clouds".to_owned() };
+fn sets(look: &Look) -> String {
     let mist = look.mist.map_or_else(|| "no mist over the ground".to_owned(), |name| format!("the air and mist to {}", titled(name)));
-    format!("Sets the sky to {}, {clouds}, and {mist}", titled(look.sky))
+    format!("Sets the sky and its clouds to {}, and {mist}", titled(look.sky))
 }
 
 pub(super) struct Looks(swatch::Made<()>);
@@ -39,7 +37,6 @@ impl Looks {
     /// The cards. The one under the pointer is in the level's picture until it
     /// leaves; a press gives it to the level.
     pub(super) fn draw(&mut self, cx: &mut Cx<'_, '_>) -> Result<(), String> {
-        let clouds = cx.app.look_has_clouds();
         let off = cx.app.look_off();
         let on = cx.app.look_now();
         // Each has a valley looked at under it: one a frame.
@@ -49,8 +46,8 @@ impl Looks {
             let made = self.0.has(look.name, &());
             let picture = if made || !drawn { self.0.show(cx, look.name, &(), |()| picture(look)) } else { None };
             drawn |= !made;
-            let does = format!("{}. {}", look.about, sets(look, clouds));
-            shown.push((titled(look.name), does, parts(look, clouds), format!("sky-look-{}", look.name.replace(' ', "-")), picture));
+            let does = format!("{}. {}", look.about, sets(look));
+            shown.push((titled(look.name), does, parts(look), format!("sky-look-{}", look.name.replace(' ', "-")), picture));
         }
         if drawn {
             crate::perf::keep_drawing("pictures of looks");
@@ -95,15 +92,19 @@ mod tests {
 
     #[test]
     fn a_card_says_the_parts_it_sets_and_has_a_picture_of_its_own() {
-        let graveyard = &LOOKS[0];
-        assert_eq!(parts(graveyard, true), "Sky, clouds, mist");
-        assert_eq!(parts(graveyard, false), "Sky, mist");
-        let all = sets(graveyard, true);
-        assert!(["Harvest moon", "Moonlit", "Graveyard"].iter().all(|name| all.contains(name)), "{all}");
-        assert!(sets(&LOOKS[1], true).contains("no mist"));
-        let pictures: Vec<Vec<u8>> = LOOKS.iter().map(|look| picture(look).rgba).collect();
-        for (n, a) in pictures.iter().enumerate() {
-            assert!(a.iter().any(|v| *v != 0) && !pictures[..n].contains(a), "{}", LOOKS[n].name);
+        let dusk = sky_edit::looks::named("golden dusk").unwrap();
+        let mut with_mist = *dusk;
+        with_mist.name = "dusk with mist";
+        with_mist.mist = Some("marsh");
+        assert_eq!((parts(&with_mist), parts(dusk)), ("Sky, clouds, mist", "Sky, clouds"));
+        let all = sets(&with_mist);
+        assert!(["Golden evening", "Marsh"].iter().all(|name| all.contains(name)), "{all}");
+        assert!(sets(dusk).contains("no mist"));
+        let mut pictures = Vec::new();
+        for look in LOOKS.iter().chain([&with_mist]) {
+            let rgba = picture(look).rgba;
+            assert!(rgba.iter().any(|v| *v != 0) && !pictures.contains(&rgba), "{}", look.name);
+            pictures.push(rgba);
         }
     }
 }

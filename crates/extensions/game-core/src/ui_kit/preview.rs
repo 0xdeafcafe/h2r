@@ -34,12 +34,15 @@ use tags::ui::{self as tui, MapSource, Rect, UiTag};
 
 pub mod backdrop;
 pub use ui_raster::{Canvas, Image, Typeface};
+pub mod inspect;
 pub mod level_preview;
+pub mod motion;
 mod retail_edit;
 pub mod retail_sample;
 pub mod scene;
 pub mod text_layout;
 mod wide;
+pub mod words;
 #[cfg(test)]
 mod retail_tests;
 pub use retail_edit::{
@@ -183,6 +186,11 @@ impl Fonts {
         }
     }
 
+    /// Every font file by its name, in the table's order.
+    pub fn files(&self) -> impl Iterator<Item = (&str, &[u8])> {
+        self.table.iter().filter_map(|name| Some((name.as_str(), self.files.get(name)?.as_slice())))
+    }
+
     /// The file for engine font `index`.
     pub fn file(&self, index: i16) -> Option<(&str, &[u8])> {
         let name = self.table.get(usize::try_from(index).ok()?)?;
@@ -240,6 +248,18 @@ impl Fonts {
             None => text_layout::lines_drawn(height, spec::fallback::LINE, spec::fallback::LINE),
         }
     }
+    /// With integer advances and ascent, x * scale < room is
+    /// x < ceil(room / scale). Keep the strict edge and baseline tests.
+    fn box_lines(&self, index: i16, text: &str, place: Rect, scale: f32) -> (Vec<text_layout::Line>, usize) {
+        let room = |n: i32| (n as f32 / scale).ceil() as i32;
+        (self.wrap(index, text, room(place.width())), self.lines_drawn(index, room(place.height())))
+    }
+
+    fn visible_lines(&self, index: i16, text: &str, place: Rect, scale: f32) -> String {
+        let (lines, shown) = self.box_lines(index, text, place, scale);
+        lines.into_iter().take(shown).map(|l| l.text).collect::<Vec<_>>().join("\n")
+    }
+
     /// Whether font `index` has its own picture for `c` (not record 0,
     /// nor the filler every unused icon code point draws).
     pub fn has(&self, index: i16, c: char) -> bool {
@@ -324,6 +344,26 @@ fn emblem(bg: &Image, fg: &Image, colours: [[u8; 3]; 4]) -> Option<Image> {
     })
 }
 
+/// `r` that many units further on.
+fn moved(r: Rect, [x, y]: [i16; 2]) -> Rect {
+    Rect {
+        top: r.top.saturating_add(y),
+        left: r.left.saturating_add(x),
+        bottom: r.bottom.saturating_add(y),
+        right: r.right.saturating_add(x),
+    }
+}
+
+/// `img` with only so much of it showing.
+fn faded(mut img: Image, alpha: u8) -> Image {
+    if alpha < 255 {
+        for p in img.rgba.chunks_exact_mut(4) {
+            p[3] = (u16::from(p[3]) * u16::from(alpha) / 255) as u8;
+        }
+    }
+    img
+}
+
 /// `img` in colour `tint`: each pixel's colour scaled by it, as the game
 /// draws a white bar in a player's colour.
 fn tinted(img: &Image, tint: [u8; 3]) -> Image {
@@ -359,6 +399,8 @@ pub struct Disc {
     /// Whether a read that runs came to bytes that are not here yet
     /// ([`Disc::with_lacks`]).
     lacks: Option<Box<dyn Fn() -> bool + Send>>,
+    /// Which words are drawn, and what is kept of its tables of them.
+    words: RefCell<words::Kept>,
 }
 
 /// Populate only this bitmap's appended slots. Evict a cached miss as
@@ -422,6 +464,29 @@ pub fn shared_screen_ids(iso: &Path) -> Result<Vec<i16>> {
 type Drawn = std::sync::Arc<(View, Canvas)>;
 
 impl Disc {
+    /// The text widget constructor (0x253765) overrides the stored font
+    /// for bit 3, clears the shadow and takes the scale from wigl +0x4c.
+    /// The draw (0x22d04c) scales advances and leaves the box alone.
+    fn block_face(&self, block: &tui::TextBlock) -> (i16, Option<f32>) {
+        if block.flags & (1 << 3) == 0 {
+            return (block.font, None);
+        }
+        let scale = self.shared.text_parameter;
+        (1, Some(if scale.is_finite() && scale > 0.0 { scale } else { 1.0 }))
+    }
+
+    fn draw_block_text(&self, c: &mut Canvas, block: &tui::TextBlock, text: &str, at: Rect, alpha: u8) {
+        let (font, caption) = self.block_face(block);
+        let colour = block.text_color.map(|x| (x.clamp(0.0, 1.0) * 255.0) as u8);
+        let just = tui::justification(block.flags);
+        if let Some(scale) = caption {
+            let lines = self.fonts.visible_lines(font, text, at, scale);
+            c.caption(&self.fonts, font, scale, &lines, at, just, colour, alpha);
+        } else {
+            c.text_boxed(&self.fonts, font, text, at, just, colour, alpha);
+        }
+    }
+
     pub fn open(iso: &Path) -> Result<Disc> {
         Self::open_map(iso, MENU_MAP)
     }
@@ -502,6 +567,7 @@ impl Disc {
             screens: RefCell::new(None),
             openers: RefCell::new(HashMap::new()),
             lacks: None,
+            words: RefCell::default(),
         })
     }
 
@@ -832,6 +898,14 @@ impl Disc {
         self.image(r, image)
     }
 
+    /// The picture of an icon of the catalogue (`crate::ui_kit::icons`);
+    /// none for a glyph, or for a bitmap this map does not hold.
+    pub fn icon(&self, a: &crate::ui_kit::icons::Art) -> Option<Image> {
+        let crate::ui_kit::icons::Art::Picture { tag, image } = a else { return None };
+        let r = tui::TagRef { group: tui::BITMAP, id: Some(self.bitmap_id(tag)?) };
+        self.image(r, *image)
+    }
+
     /// The bitmap tag and image `a` draws: the tag's path in
     /// `mainmenu.map` and the image's index. `None` for a solid colour
     /// or art the disc does not have.
@@ -1051,7 +1125,7 @@ impl Disc {
         // The texts as the opener's sample state has them, as
         // `retail_view_edited` reads them: units substituted, hidden
         // blocks left out.
-        let (table, name, named) = parts.strings();
+        let (table, name, named) = parts.strings(None);
         let state = retail_sample::State {
             sample: retail_sample::for_screen(o.tag).map_err(|e| anyhow!(e))?,
             pane: o.pane,
@@ -1088,7 +1162,7 @@ impl Disc {
                 },
             });
         }
-        let text = |id: String, r: Rect, font: i16, j: u8, text: String, colour| Widget {
+        let text = |id: String, r: Rect, (font, caption_scale), j: u8, text: String, colour| Widget {
             id,
             rect: [r.top, r.left, r.bottom, r.right],
             layer: Layer::Content,
@@ -1096,6 +1170,7 @@ impl Disc {
             kind: Kind::Text {
                 text,
                 font,
+                caption_scale,
                 justify: Justify::from_flag(j),
                 colour,
             },
@@ -1107,7 +1182,7 @@ impl Disc {
             w.push(text(
                 "opener.title".into(),
                 self.shared.header_layouts[layout].header,
-                self.shared.header_fonts[layout],
+                (self.shared.header_fonts[layout], None),
                 0,
                 h,
                 rgb([
@@ -1126,7 +1201,7 @@ impl Disc {
                 w.push(text(
                     format!("opener.text.{i}"),
                     t.rect,
-                    t.font,
+                    self.block_face(t),
                     tui::justification(t.flags),
                     s,
                     rgb(t.text_color),
@@ -1213,7 +1288,7 @@ impl Disc {
             }
         }
         drop(src);
-        let loc = tags::localization::Localization::read(&mut m)?;
+        let loc = self.tables(&mut m)?;
         let unic = match screen.strings.id {
             Some(u) => Some((loc.unic(&mut m, u)?, loc)),
             None => None,
@@ -1261,6 +1336,7 @@ impl Disc {
             names,
             ids,
             bitmaps,
+            say: self.say(),
         })
     }
 
@@ -1332,7 +1408,7 @@ impl Disc {
         let header = edits.apply(&mut pane, parts.screen.header.0);
         let screen = &parts.screen;
         let skins = &parts.skins;
-        let (table, name, named) = parts.strings();
+        let (table, name, named) = parts.strings(Some(edits));
         let state = retail_sample::State {
             sample: match on.level.and_then(|l| l.sample(r.tag)) {
                 Some(own) => Some(own),
@@ -1353,12 +1429,7 @@ impl Disc {
                 missing.join(", ")
             );
         }
-        let lookup = |widget: &str, id: u32| {
-            edits
-                .text(id)
-                .or_else(|| (r.text)(id))
-                .or_else(|| state.text(widget, id))
-        };
+        let lookup = |widget: &str, id: u32| parts.said(r, edits, &state, widget, id);
         // The header and footer are in the screen's own header layout.
         let layout = screen.header_layout();
         let (hl, header_font) = (
@@ -1408,20 +1479,25 @@ impl Disc {
             }
         };
         // The pane's bitmaps the state shows, lowest render depth first.
-        let mut blocks: Vec<(&tui::BitmapBlock, retail_sample::Shown<'_>)> = pane
+        let mut blocks: Vec<(usize, &tui::BitmapBlock, retail_sample::Shown<'_>)> = pane
             .bitmaps
             .iter()
             .enumerate()
             .filter(|(_, b)| on_screen_point(b.top_left))
             .filter_map(|(i, b)| {
                 let tag = b.bitmap.id.and_then(|id| parts.bitmaps.get(&id));
-                Some((b, state.bitmap(&format!("bitmap.{i}"), tag.map(String::as_str))?))
+                Some((i, b, state.bitmap(&format!("bitmap.{i}"), tag.map(String::as_str))?))
             })
             .collect();
-        blocks.sort_by_key(|(b, _)| b.render_depth_bias);
+        blocks.sort_by_key(|(_, b, _)| b.render_depth_bias);
         let mut models: Vec<&scene::ModelPicture> = on.models.iter().collect();
         models.sort_by_key(|m| m.bias);
-        for (b, shown) in blocks {
+        // Where a piece stands: at rest, or at a moment the edits give.
+        let stands = |ids: &[&str]| {
+            let within: Vec<&str> = std::iter::once(motion::WHOLE).chain(ids.iter().copied()).collect();
+            motion::within(&edits.poses, &within)
+        };
+        for (i, b, shown) in blocks {
             scene::ScenePictures::draw_before(&mut c, &mut models, Some(b.render_depth_bias));
             let own = on.level.filter(|_| shown.level == Some(level_preview::OWN));
             let img = match own {
@@ -1435,31 +1511,35 @@ impl Disc {
                 );
             }
             if let Some(img) = img {
-                wide::image(&mut c, &img, i32::from(b.top_left.x), i32::from(b.top_left.y));
+                let (alpha, [x, y]) = stands(&[&format!("bitmap.{i}")]);
+                wide::image(&mut c, &faded(img, alpha), i32::from(b.top_left.x) + i32::from(x), i32::from(b.top_left.y) + i32::from(y));
             }
         }
         scene::ScenePictures::draw_before(&mut c, &mut models, None);
         if screen.flags & tui::Screen::NO_HEADER == 0
             && let Some(h) = lookup("title", header)
         {
+            let (alpha, by) = stands(&["title"]);
             c.text_boxed(
                 &self.fonts,
                 header_font,
                 &h,
-                hl.header,
+                moved(hl.header, by),
                 0,
                 rgb(header_colour),
-                255,
+                alpha,
             );
         }
         if let Some(f) = r.footer.clone().or_else(|| state.footer()) {
-            c.text(
+            let (alpha, by) = stands(&[]);
+            c.text_alpha(
                 &self.fonts,
                 header_font,
                 &f,
-                hl.secondary,
+                moved(hl.secondary, by),
                 1,
                 rgb(header_colour),
+                alpha,
             );
         }
         for (i, b) in pane.buttons.iter().enumerate() {
@@ -1467,6 +1547,7 @@ impl Disc {
             if state.hidden(&id, b.string.0) {
                 continue;
             }
+            let (alpha, by) = stands(&[&id]);
             // The button draw (`0x253ea8`) adds the offset's x to the
             // rect's left and subtracts its y from the rect's top
             // (`0x253fb0`, `subss`): the lobby's (-12, -5) puts the art's
@@ -1474,9 +1555,9 @@ impl Disc {
             if let Some(img) = self.image(b.bitmap, 0) {
                 c.image(
                     &img,
-                    i32::from(b.rect.left) + i32::from(b.bitmap_offset.x),
-                    i32::from(b.rect.top) - i32::from(b.bitmap_offset.y),
-                    255,
+                    i32::from(b.rect.left) + i32::from(b.bitmap_offset.x) + i32::from(by[0]),
+                    i32::from(b.rect.top) - i32::from(b.bitmap_offset.y) + i32::from(by[1]),
+                    alpha,
                 );
             }
             if let Some(t) = lookup(&id, b.string.0) {
@@ -1484,10 +1565,10 @@ impl Disc {
                     &self.fonts,
                     b.font,
                     &t,
-                    b.rect,
+                    moved(b.rect, by),
                     tui::justification(b.flags),
                     rgb(b.text_color),
-                    255,
+                    alpha,
                 );
             }
         }
@@ -1495,39 +1576,8 @@ impl Disc {
         // first list ([`Retail::rows`]), else the sample's, on the list's
         // skin from its anchor, as a screen of ours lays its rows.
         for (i, l) in pane.lists.iter().enumerate() {
-            let given = r
-                .rows
-                .filter(|(rows, _)| i == 0 && !rows.is_empty())
-                .map(|(rows, focus)| {
-                    (rows.iter().map(|t| (*t).to_owned()).collect::<Vec<String>>(), focus)
-                });
-            // The rows our hooks add to the screen's list, laid out by the
-            // hooks' own code ([`hook_list`]).
-            let hooked = given
-                .is_none()
-                .then(|| hook_list(r.tag, i, edits))
-                .flatten();
-            let Some((rows, focus)) = given
-                .or_else(|| hooked.as_ref().map(|h| (h.rows.clone(), 0)))
-                .or_else(|| state.rows(i))
-            else {
-                continue;
-            };
-            let place = ListPlace::Moved {
-                skin: l.skin,
-                anchor: [l.anchor.x, l.anchor.y],
-                bitmaps_left_of: i16::MIN,
-                visible: hooked.as_ref().map_or(l.visible_items, |h| h.visible).max(1),
-            };
-            let mut s = ScreenSpec::new(r.tag, "");
-            s.list = place;
-            s.rows = rows.iter().map(|t| RowSpec::action(t)).collect();
-            s.focus = focus;
-            let mut g = self.geometry(place)?;
-            if let Some(h) = &hooked {
-                g.item_height = i32::from(h.pitch);
-            }
-            let v = view_of(&s, &g, &self.fonts, "");
+            let Some(mut v) = self.rows_view(r, edits, &state, i, l)? else { continue };
+            motion::pose_rows(&mut v, &format!("list.{i}"), &edits.poses);
             paint(
                 &mut c,
                 v.widgets.iter().filter(|w| w.id.starts_with("row.")),
@@ -1540,16 +1590,10 @@ impl Disc {
             if !on_screen_rect(&t.rect) {
                 continue;
             }
-            if let Some(text) = lookup(&format!("text.{i}"), t.string.0).filter(|s| !s.is_empty()) {
-                c.text_boxed(
-                    &self.fonts,
-                    t.font,
-                    &text,
-                    t.rect,
-                    tui::justification(t.flags),
-                    rgb(t.text_color),
-                    255,
-                );
+            let id = format!("text.{i}");
+            if let Some(text) = lookup(&id, t.string.0).filter(|s| !s.is_empty()) {
+                let (alpha, by) = stands(&[&id]);
+                self.draw_block_text(&mut c, t, &text, moved(t.rect, by), alpha);
             }
         }
         // The caller's cells are names alone, on the cell's lowest
@@ -1567,6 +1611,8 @@ impl Disc {
         } else {
             (named_cells.as_slice(), true)
         };
+        // The cells have no track of their own.
+        let (cell_alpha, cell_by) = stands(&[]);
         for table in &pane.tables {
             let Some(skin) = table.skin.id.and_then(|id| skins.get(&id)) else {
                 continue;
@@ -1575,7 +1621,7 @@ impl Disc {
                 let Some(o) = table.cell_origin(i as i32) else {
                     continue;
                 };
-                let (ox, oy) = (i32::from(o.x), i32::from(o.y));
+                let (ox, oy) = (i32::from(o.x) + i32::from(cell_by[0]), i32::from(o.y) + i32::from(cell_by[1]));
                 let mut bitmaps: Vec<(usize, &tui::BitmapBlock)> =
                     skin.bitmaps.iter().enumerate().collect();
                 bitmaps.sort_by_key(|(_, b)| b.render_depth_bias);
@@ -1596,7 +1642,7 @@ impl Disc {
                             &img,
                             ox + i32::from(b.top_left.x),
                             oy + i32::from(b.top_left.y) + img.height as i32,
-                            255,
+                            cell_alpha,
                         );
                     }
                 }
@@ -1613,7 +1659,7 @@ impl Disc {
                             &img,
                             ox + i32::from(b.rect.left),
                             oy + i32::from(b.rect.top) + h,
-                            255,
+                            cell_alpha,
                         );
                     }
                 }
@@ -1624,19 +1670,43 @@ impl Disc {
                         left: (i32::from(t.rect.left) + ox) as i16,
                         right: (i32::from(t.rect.right) + ox) as i16,
                     };
-                    c.text_boxed(
-                        &self.fonts,
-                        t.font,
-                        &cell.text,
-                        at,
-                        tui::justification(t.flags),
-                        rgb(t.text_color),
-                        255,
-                    );
+                    self.draw_block_text(&mut c, t, &cell.text, at, cell_alpha);
                 }
             }
         }
         Ok(c)
+    }
+
+    /// The rows of list `i` of the screen `r` draws, `l` of its tag, laid out
+    /// as a screen of ours lays its own: the caller's for the first list
+    /// ([`Retail::rows`]), those our hooks add ([`hook_list`]), else the
+    /// sample's. Nothing when it has none.
+    fn rows_view(&self, r: &Retail<'_>, edits: &RetailEdits, state: &retail_sample::State<'_>, i: usize, l: &tui::List) -> Result<Option<View>> {
+        let given = r
+            .rows
+            .filter(|(rows, _)| i == 0 && !rows.is_empty())
+            .map(|(rows, focus)| (rows.iter().map(|t| (*t).to_owned()).collect::<Vec<String>>(), focus));
+        let hooked = given.is_none().then(|| hook_list(r.tag, i, edits)).flatten();
+        let rows = given
+            .or_else(|| hooked.as_ref().map(|h| (h.rows.clone(), 0)))
+            .or_else(|| state.rows(i));
+        let Some((rows, focus)) = rows else { return Ok(None) };
+        let focus = edits.lit.filter(|(list, _)| *list == i).map_or(focus, |(_, row)| row.min(rows.len().saturating_sub(1)));
+        let place = ListPlace::Moved {
+            skin: l.skin,
+            anchor: [l.anchor.x, l.anchor.y],
+            bitmaps_left_of: i16::MIN,
+            visible: hooked.as_ref().map_or(l.visible_items, |h| h.visible).max(1),
+        };
+        let mut s = ScreenSpec::new(r.tag, "");
+        s.list = place;
+        s.rows = rows.iter().map(|t| RowSpec::action(t)).collect();
+        s.focus = focus;
+        let mut g = self.geometry(place)?;
+        if let Some(h) = &hooked {
+            g.item_height = i32::from(h.pitch);
+        }
+        Ok(Some(view_of(&s, &g, &self.fonts, "")))
     }
 
     /// Emblem `e` in the disc's small emblem art, coloured ([`emblem`]).
@@ -1699,7 +1769,7 @@ impl Disc {
             .with_context(|| format!("{} has no pane {}", r.tag, r.pane))?
             .clone();
         let header = edits.apply(&mut pane, parts.screen.header.0);
-        let (table, name, named) = parts.strings();
+        let (table, name, named) = parts.strings(Some(edits));
         let state = retail_sample::State {
             sample: sample_of(r)?,
             pane: r.pane,
@@ -1709,18 +1779,13 @@ impl Disc {
                 named: &named,
             },
         };
-        let lookup = |widget: &str, id: u32| {
-            edits
-                .text(id)
-                .or_else(|| (r.text)(id))
-                .or_else(|| state.text(widget, id))
-        };
+        let lookup = |widget: &str, id: u32| parts.said(r, edits, &state, widget, id);
         let screen = &parts.screen;
         let g = self.geometry(ListPlace::Controls)?;
         let rgb = |v: [f32; 3]| v.map(|x| (x.clamp(0.0, 1.0) * 255.0) as u8);
         let edges = |r: Rect| [r.top, r.left, r.bottom, r.right];
         let flag = |flags: u32| Justify::from_flag(tui::justification(flags));
-        let text = |id: String, rect: [i16; 4], font: i16, justify, s: String, colour| Widget {
+        let text = |id: String, rect: [i16; 4], (font, caption_scale), justify, s: String, colour| Widget {
             id,
             rect,
             layer: Layer::Content,
@@ -1728,6 +1793,7 @@ impl Disc {
             kind: Kind::Text {
                 text: s,
                 font,
+                caption_scale,
                 justify,
                 colour,
             },
@@ -1764,7 +1830,7 @@ impl Disc {
             w.push(text(
                 "title".into(),
                 edges(self.shared.header_layouts[layout].header),
-                self.shared.header_fonts[layout],
+                (self.shared.header_fonts[layout], None),
                 Justify::Left,
                 h,
                 rgb(g.header_colour),
@@ -1775,7 +1841,7 @@ impl Disc {
             w.push(text(
                 format!("button.{i}"),
                 edges(b.rect),
-                b.font,
+                (b.font, None),
                 flag(b.flags),
                 s,
                 rgb(b.text_color),
@@ -1789,7 +1855,7 @@ impl Disc {
             w.push(text(
                 format!("text.{i}"),
                 edges(t.rect),
-                t.font,
+                self.block_face(t),
                 flag(t.flags),
                 s,
                 rgb(t.text_color),
@@ -1824,6 +1890,13 @@ impl Disc {
                 i32::from(t.rows.max(1)) * i32::from(t.row_spacing).abs(),
             ];
             w.push(handle(format!("table.{i}"), t.anchor, size));
+        }
+        // The words of a list's rows, which the game's code puts there: to be
+        // picked and read, over the list they are of.
+        for (i, l) in pane.lists.iter().enumerate() {
+            let Some(rows) = self.rows_view(r, edits, &state, i, l)? else { continue };
+            let labels = rows.widgets.into_iter().filter(|w| w.id.starts_with("row.") && w.text().is_some_and(|t| !t.is_empty()));
+            w.extend(labels.enumerate().map(|(n, row)| Widget { id: words::row_id(i, n), layer: Layer::Content, ..row }));
         }
         Ok(View {
             screen: r.tag.to_owned(),
@@ -1946,44 +2019,63 @@ fn sample_of(r: &Retail<'_>) -> Result<Option<&'static retail_sample::RetailSamp
 /// skins ([`Disc::render_retail`], [`Disc::retail_view`]).
 struct RetailParts {
     screen: tui::Screen,
-    unic: Option<(tags::localization::Unic, tags::localization::Localization)>,
+    unic: Option<(tags::localization::Unic, std::sync::Arc<tags::localization::Localization>)>,
     skins: HashMap<TagId, tui::Skin>,
     /// The string table's names: id to name, and name to id.
     names: HashMap<u32, String>,
     ids: HashMap<String, u32>,
     /// The tag paths of the bitmaps the panes and the skins draw.
     bitmaps: HashMap<TagId, String>,
+    /// Which words it is drawn with.
+    say: tags::say::Say,
 }
 
 impl RetailParts {
+    /// The words of piece `widget`, whose string is `id`: the edits', the
+    /// caller's, else those of the state it is drawn in. As string IDs, its
+    /// name for all that the state shows.
+    fn said(&self, r: &Retail<'_>, edits: &RetailEdits, state: &retail_sample::State<'_>, widget: &str, id: u32) -> Option<String> {
+        if self.say == tags::say::Say::Ids {
+            return self.names.get(&id).filter(|_| !state.hidden(widget, id)).cloned();
+        }
+        edits.text(id).or_else(|| (r.text)(id)).or_else(|| state.text(widget, id))
+    }
+
     /// The screen's string table as a state reads it
     /// ([`retail_sample::Strings`]): a string id's text, its name, and
     /// the text of the string named so.
     #[allow(clippy::type_complexity)]
-    fn strings(
-        &self,
+    fn strings<'a>(
+        &'a self,
+        edits: Option<&'a RetailEdits>,
     ) -> (
-        impl Fn(u32) -> Option<String> + '_,
-        impl Fn(u32) -> Option<String> + '_,
-        impl Fn(&str) -> Option<String> + '_,
+        impl Fn(u32) -> Option<String> + 'a,
+        impl Fn(u32) -> Option<String> + 'a,
+        impl Fn(&str) -> Option<String> + 'a,
     ) {
         (
             move |id: u32| self.text(id),
             move |id: u32| self.names.get(&id).cloned(),
-            move |name: &str| self.ids.get(name).and_then(|id| self.text(*id)),
+            move |name: &str| {
+                let id = *self.ids.get(name)?;
+                if self.say != tags::say::Say::Ids && let Some(s) = edits.and_then(|e| e.text(id)) {
+                    return Some(s);
+                }
+                self.text(id)
+            },
         )
     }
 
-    /// String id `id`'s text in the screen's own table (English).
+    /// String id `id`'s text in the screen's own table, in the words it is
+    /// drawn with.
     fn text(&self, id: u32) -> Option<String> {
+        self.say.words(&|language| self.words(id, language), &|| self.names.get(&id).cloned())
+    }
+
+    /// The same in `language`, if the table has it.
+    fn words(&self, id: u32, language: tags::localization::Language) -> Option<String> {
         let (unic, loc) = self.unic.as_ref()?;
-        loc.text_in(
-            unic,
-            tags::localization::StringId(id),
-            tags::localization::Language::English,
-        )
-        .ok()
-        .flatten()
+        loc.text_in(unic, tags::localization::StringId(id), language).ok().flatten()
     }
 }
 
@@ -2159,6 +2251,10 @@ impl Metrics for Disc {
 /// What a [`View`] is drawn from: the disc ([`Disc`]) or nothing
 /// ([`SyntheticSource`]).
 pub trait Source: Metrics {
+    /// Disc fonts for the shadowless captions of retail screens.
+    fn caption_fonts(&self) -> Option<&Fonts> {
+        None
+    }
     /// The image art names; `None` draws a placeholder box.
     fn art(&self, a: &Art) -> Option<Image>;
     /// Whether the source can resolve an image, or None when it has no art.
@@ -2200,6 +2296,9 @@ fn justify_flag(j: Justify) -> u8 {
 }
 
 impl Source for Disc {
+    fn caption_fonts(&self) -> Option<&Fonts> {
+        Some(&self.fonts)
+    }
     fn art(&self, a: &Art) -> Option<Image> {
         Disc::art(self, a)
     }
@@ -2307,6 +2406,7 @@ impl Source for SyntheticSource {
                     kind: Kind::Text {
                         text: (*row).into(),
                         font: 1,
+                        caption_scale: None,
                         justify: Justify::Left,
                         colour: ROW_TEXT,
                     },
@@ -2339,6 +2439,7 @@ impl Source for SyntheticSource {
                         font,
                         justify,
                         colour,
+                        ..
                     } = &w.kind
                     {
                         self.text(c, *font, text, w.rect(), *justify, *colour, w.alpha);
@@ -2437,12 +2538,14 @@ impl FromXywh for Rect {
 /// Whether text widget `w`'s text overflows its rect in `m`: a line wider
 /// than it, or more lines than its height holds.
 pub fn overflows(w: &crate::ui_kit::view::Widget, m: &dyn Metrics) -> bool {
-    let Kind::Text { text, font, .. } = &w.kind else {
+    let Kind::Text { text, font, caption_scale, .. } = &w.kind else {
         return false;
     };
     let r = w.rect();
     let lines = text.split('\n').count() as i32;
-    !text.is_empty() && (m.width(*font, text) > r.width() || lines * m.line_height(*font) > r.height())
+    let scale = caption_scale.unwrap_or(1.0);
+    !text.is_empty() && (m.width(*font, text) as f32 * scale > r.width() as f32
+        || (lines * m.line_height(*font)) as f32 * scale > r.height() as f32)
 }
 
 /// `v` drawn at 640 by 480 from `src`: the backing, then its widgets by
@@ -2741,19 +2844,27 @@ fn paint<'a>(
             Kind::Text {
                 text,
                 font,
+                caption_scale,
                 justify,
                 colour,
             } => {
-                src.text(c, *font, text, r, *justify, *colour, w.alpha);
+                let draw = |c: &mut Canvas| {
+                    if let (Some(scale), Some(fonts)) = (caption_scale, src.caption_fonts()) {
+                        c.caption(fonts, *font, *scale, text, r, justify_flag(*justify), *colour, w.alpha);
+                    } else {
+                        src.text(c, *font, text, r, *justify, *colour, w.alpha);
+                    }
+                };
+                draw(c);
                 if marks && overflows(w, src) {
                     c.outline(r, [230, 40, 40, 255]);
                 }
                 trace.is_some().then(|| {
                     let s = scratch.get_or_insert_with(|| Canvas::new(W as u32, H as u32, [0; 4]));
-                    src.text(s, *font, text, r, *justify, *colour, w.alpha);
+                    draw(s);
                     // Every row the text can reach: its lines from the
                     // top, a line's slack either side.
-                    let lh = src.line_height(*font).max(1);
+                    let lh = (src.line_height(*font) as f32 * caption_scale.unwrap_or(1.0)).ceil().max(1.0) as i32;
                     let lines = text.split('\n').count() as i32;
                     let top = 240 - i32::from(r.top) - lh;
                     Footprint::of_scratch(&w.id, s, top, top + (lines + 2) * lh)
@@ -2952,9 +3063,14 @@ fn write_frame(
 /// [`crate::ui_kit::screens::states`] into `dir`, and `sheet.png`, all of
 /// them on one page. Returns the sheet's path.
 pub fn write_sheet(from: &From<'_>, dir: &Path) -> Result<std::path::PathBuf> {
+    write_sheet_of(from, dir, &crate::ui_kit::screens::NAMES)
+}
+
+/// [`write_sheet`] for the screens `names` alone.
+pub fn write_sheet_of(from: &From<'_>, dir: &Path, names: &[&str]) -> Result<std::path::PathBuf> {
     use crate::ui_kit::screens;
     let mut tiles = Vec::new();
-    for name in screens::NAMES {
+    for name in names {
         let states = screens::states(name).with_context(|| format!("no states for {name}"))?;
         tiles.extend(write_states(from, dir, name, &states)?);
     }
@@ -3125,6 +3241,7 @@ mod footprint_tests {
             Kind::Text {
                 text: "x".into(),
                 font: 1,
+                caption_scale: None,
                 justify: Justify::Left,
                 colour: [255; 3],
             },
@@ -3167,6 +3284,7 @@ mod footprint_tests {
                     Kind::Text {
                         text: "ab".into(),
                         font: 1,
+                        caption_scale: None,
                         justify: Justify::Left,
                         colour: [255; 3],
                     },

@@ -125,6 +125,14 @@ impl Stage for App {
         forge_palette::place_at_hit(self, hit, repeat);
     }
 
+    fn forge_dragging(&self) -> bool {
+        crate::ui::kit::drag::carries(forge_palette::DRAG_SOURCE)
+    }
+
+    fn forge_drop(&mut self, ui: &Ui, bounds: [[f32; 2]; 2], hit: Option<Vec3>) -> bool {
+        forge_palette::drop_at_hit(ui, self, bounds, hit)
+    }
+
     fn forge_disarm(&mut self) {
         self.forge_variants.armed = None;
     }
@@ -142,7 +150,7 @@ impl Stage for App {
     }
 
     fn camera_track_scrub(&mut self, pitch: f32) {
-        crate::api::camera_track::scrub_at(pitch);
+        super::assets::camera_track::look(pitch);
     }
 
     fn camera_track_menu(&mut self, ui: &Ui, asset: &str, id: &str) {

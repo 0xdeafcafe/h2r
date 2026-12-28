@@ -54,6 +54,12 @@ impl ViewportView {
         if self.tool_armed() {
             return false;
         }
+        // WholeInput already handled this gesture against the edited
+        // meshes. The area picker sees the original level and would draw
+        // a second hover label (or pick through the edited surface).
+        if surface == GizmoSurface::Viewport && stage.desk().bsp.whole.is_some() {
+            return true;
+        }
         if let Some(target) = mesh_tool::mesh_target(stage.desk().modeling) {
             self.mesh_input(&stage.desk(), target, surface, pointer, press, actions);
             return true;

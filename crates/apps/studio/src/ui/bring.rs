@@ -1,153 +1,161 @@
-//! "New from this" and "Bring into" (docs/tools/workspace/tag-workspace.md,
-//! "New from this and Bring into"): one dialog with the text the ask needs,
-//! **Count** (what the write adds and what blocks it), then **Write**,
-//! offered only when nothing blocks it. The Tag screen's whole-tag menu, the
-//! Library's right-click menu and the old head ask with [`open`]. The
-//! counting and the write are `app::patch_store::bring`.
+//! New from this and Bring into (docs/tools/workspace/tag-workspace.md).
+//! The menu and shell.dialog share the draft. Count changes only the
+//! preview. Write is offered only for the text and package that passed Count.
 use dear_imgui_rs::Ui;
 
+use super::kit::dialog::{Body, Dialog, close_popup_unshown};
 use super::kit::feedback::{self, Level};
-use super::kit::field::TextField;
-use super::kit::menu;
-use super::kit::tips::Tip;
-use super::kit::tokens::{self as t, size, space};
-use super::kit::touch::{end_at, text};
+use super::kit::field::Shown;
+use super::kit::tips::{self, Tip};
+use super::kit::{tokens as t, words};
 use crate::app::App;
 use crate::app::patch_store::bring::BringOpen;
-use crate::theme;
-use crate::ui::kit::tips;
 
-/// The dialog's ID; its title says which of the two was asked.
 const DIALOG: &str = "###bring-dialog";
-/// The lines of a count that show; the rest are named by their number.
-const LINES: usize = 8;
 
-/// The old head's two asks for the tag `tag` (`<group>:<path>`).
-pub(super) fn strip(ui: &Ui, app: &mut App, tag: &str) {
-    if super::controls::action(ui, "New from this", "bring-copy") {
-        open(app, tag, true);
-    }
-    tips::says(ui, "Copy this tag to a new path in the write target…");
-    ui.same_line();
-    if super::controls::action(ui, "Bring into", "bring-take") {
-        open(app, tag, false);
-    }
-    tips::says(ui, "Bring this tag into the open scenario from a map that has it…");
-}
-
-/// Ask for tag `tag` (`<group>:<path>`): a copy to a new path (`copy`), or
-/// bringing it into the open scenario. The dialog opens on the next
-/// [`dialog`].
 pub(super) fn open(app: &mut App, tag: &str, copy: bool) {
-    let path = tag.split_once(':').map_or(tag, |(_, p)| p);
-    let text = if copy { format!("{path}_copy") } else { String::new() };
-    app.patch_state.bring = Some(BringOpen::new(tag, copy, text));
-    WANT.with(|o| o.set(true));
+    app.patch_state.ask_bring(tag, copy, None);
 }
 
-thread_local! {
-    /// The dialog is up (`controls::dialog`'s `want`).
-    static WANT: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
-}
-
-/// The centred dialog [`open`] asked for, while it is open. Drawn once a
-/// frame, over whatever page asked.
-pub(super) fn dialog(ui: &Ui, app: &mut App) {
-    if !WANT.with(std::cell::Cell::get) {
-        return;
+#[cfg(feature = "native")]
+pub(super) fn from_levels(app: &mut App, tag: &str, levels: &[String]) {
+    app.patch_state.ask_bring(tag, false, levels.first().map(String::as_str));
+    if let Some(open) = &mut app.patch_state.bring {
+        open.donors = levels.to_vec();
     }
-    let ask = app.patch_state.bring.clone();
-    let mut want = ask.is_some();
-    let title = match &ask {
-        Some(b) if !b.copy => format!("Bring into {}{DIALOG}", app.loaded_map().unwrap_or("the open level")),
-        _ => format!("New from this{DIALOG}"),
+}
+
+/// Ask where a new camera track goes ([`App::ask_camera_track`]).
+#[cfg(not(feature = "native"))]
+pub(crate) fn camera_track(app: &mut App) {
+    app.ask_camera_track();
+}
+
+pub(super) fn draw(ui: &Ui, app: &mut App) {
+    let Some(b) = app.patch_state.bring.as_ref() else {
+        // The socket may have closed it between frames.
+        if ui.is_popup_open(DIALOG) {
+            close_popup_unshown(DIALOG);
+        }
+        return;
     };
-    super::controls::dialog(ui, &title, &mut want, [440.0, 0.0], [560.0, 400.0], || match ask {
-        Some(b) => body(ui, app, b),
-        None => true,
+    let title = match b {
+        #[cfg(not(feature = "native"))]
+        b if b.track => "New camera track".to_owned(),
+        b if b.copy => "New from this".to_owned(),
+        _ => format!("Bring into {}", app.loaded_map().unwrap_or("the open level")),
+    };
+    let mut want = true;
+    Dialog::new(DIALOG).title(&title).show(ui, &mut want, |d| {
+        // Counting a tag can yield a large tree. Move it, never copy it to paint a frame.
+        let Some(draft) = app.patch_state.bring.take() else { return true };
+        body(ui, d, app, draft)
     });
     if !want {
-        WANT.with(|o| o.set(false));
         app.patch_state.bring = None;
     }
 }
 
-/// The dialog's rows for `b`. Whether it is done: cancelled, or written.
-fn body(ui: &Ui, app: &mut App, mut b: BringOpen) -> bool {
-    let width = ui.content_region_avail()[0];
-    let gap = |ui: &Ui| {
-        let [x, y] = ui.cursor_screen_pos();
-        end_at(ui, [x, y + space::WORD]);
-    };
-    let (name, does, hint) = if b.copy {
-        ("New tag path", "Where the copy goes, in the package saves go to", "")
-    } else {
-        ("Take it from", "The level its data is copied from", "The first level that has it")
-    };
-    line(ui, name);
-    if ui.is_window_appearing() {
-        ui.set_keyboard_focus_here();
-    }
-    if TextField::new("bring-text", Tip::new(name, does), hint, width).show(ui, &mut b.text) {
-        b.preview = None;
-    }
-    gap(ui);
-    let ready = matches!(&b.preview, Some(Ok(p)) if p.ok());
-    match &b.preview {
-        Some(Ok(p)) => {
+fn body(ui: &Ui, d: &Body<'_>, app: &mut App, mut b: BringOpen) -> bool {
+    d.body(|| {
+        let path = b.tag.split_once(':').map_or(b.tag.as_str(), |(_, p)| p);
+        let name = path.rsplit(['/', '\\']).next().unwrap_or(path);
+        d.form("Tag", |w| {
+            Shown::new("bring-tag", Tip::new("Source tag", &b.tag), name, w).show(ui);
+        });
+        let (label, does, hint) = if b.copy {
+            ("New tag path", "Where the copy goes in the package", "")
+        } else {
+            ("Take it from", "The level to copy the tag from", "The first level that has it")
+        };
+        let changed = {
+            #[cfg(feature = "native")]
+            if !b.donors.is_empty() {
+                let levels: Vec<_> = b.donors.iter().map(|map| app.name_of_map(map)).collect();
+                let labels: Vec<_> = levels.iter().map(String::as_str).collect();
+                let on = b.donors.iter().position(|map| map == &b.text).unwrap_or(0);
+                let next = d.form(label, |w| {
+                    crate::ui::kit::field::Combo::new("bring-source-level", Tip::new(label, does), labels[on], w)
+                        .choose(ui, &labels, on)
+                });
+                if let Some(next) = next.filter(|&next| next != on) {
+                    b.text.clone_from(&b.donors[next]);
+                    true
+                } else {
+                    false
+                }
+            } else {
+                d.input(label, "bring-text", Tip::new(label, does), hint, &mut b.text, None)
+            }
+            #[cfg(not(feature = "native"))]
+            d.input(label, "bring-text", Tip::new(label, does), hint, &mut b.text, None)
+        };
+        if changed {
+            b.preview = None;
+        }
+        let target = b.package.get_or_insert_with(|| {
+            b.preview.as_ref().and_then(|p| p.as_ref().ok())
+                .map_or_else(|| app.patch_package(None), |p| p.destination().to_owned())
+        });
+        if b.destination.draw_for_edits(ui, app, d, target) {
+            b.preview = None;
+        }
+        let counted = b.preview.as_ref().and_then(|p| p.as_ref().ok());
+        if let Some(p) = counted {
             let problems = p.problems();
-            if problems.is_empty() {
-                feedback::message(ui, Level::Done, "Ready to write", width);
-                lines(ui, p.text().lines().map(str::trim));
+            let (level, state) = if problems.is_empty() {
+                (Level::Done, "Ready to write")
+            } else {
+                (Level::Error, "Fix these problems before writing")
+            };
+            d.form("Count", |w| {
+                feedback::explain(ui, level, state, w);
+                if ui.is_item_hovered() {
+                    tips::last(ui, &Tip::new("Full count", &p.text()));
+                }
+            });
+            for line in p.details() {
+                d.form("", |w| words::paragraph(ui, &line, t::LABEL, w));
             }
-            for why in problems.iter().take(LINES) {
-                feedback::message(ui, Level::Error, why, width);
+            for why in problems {
+                d.form("", |_| d.error(&why));
             }
+        } else if let Some(Err(why)) = &b.preview {
+            d.form("Count", |_| d.error(why));
+        } else {
+            d.form("Count", |w| {
+                let info = "Check what will be added before writing.";
+                Shown::new("bring-count", Tip::new("Count", info), info, w).show(ui);
+            });
         }
-        Some(Err(why)) => feedback::message(ui, Level::Error, why, width),
-        None => line(ui, "Count first: it says what the write adds and what stops it"),
-    }
-    gap(ui);
-    let tag = b.tag.clone();
-    let off = (b.copy && b.text.trim().is_empty()).then_some("Type a path first");
+    });
+    let ready = b.preview.as_ref().and_then(|p| p.as_ref().ok()).filter(|p| p.ok());
+    let saved_to = ready.map(|p| app.package_name(p.destination()));
+    let off = (b.copy && b.text.trim().is_empty()).then_some("Type a path first")
+        .or_else(|| b.destination.blocked(b.package.as_deref().unwrap_or_default()));
     app.patch_state.bring = Some(b);
-    match menu::dialog_foot(ui, "bring", if ready { "Write" } else { "Count" }, false, off) {
-        Some(false) => {
-            app.patch_state.bring = None;
-            true
-        }
-        Some(true) if ready => match app.bring_finish() {
-            Ok(()) => {
-                app.info(format!("Wrote {tag} to {}", app.patch_package(None)));
-                true
-            }
-            Err(why) => {
-                app.error(why);
-                false
-            }
-        },
+    let primary = if saved_to.is_some() { "Write" } else { "Count" };
+    match d.action("bring", primary, false, off) {
+        Some(false) => true,
         Some(true) => {
-            app.bring_count();
-            false
+            let Some(name) = saved_to else {
+                app.bring_count();
+                return false;
+            };
+            match app.bring_finish() {
+                Ok(()) => {
+                    app.info(format!("Wrote the tag to {name}"));
+                    true
+                }
+                Err(why) => {
+                    // A stale donor needs a fresh count. Retain the typed path.
+                    if let Some(draft) = &mut app.patch_state.bring {
+                        draft.preview = Some(Err(why));
+                    }
+                    false
+                }
+            }
         }
         None => false,
-    }
-}
-
-/// A dim line of its own.
-fn line(ui: &Ui, words: &str) {
-    let [x, y] = ui.cursor_screen_pos();
-    text(ui, &theme::paint(), x, y, size::ROW, ui.content_region_avail()[0], t::DIM, words);
-    end_at(ui, [x, y + size::ROW]);
-}
-
-/// The first lines of a count, dim, and how many more there are.
-fn lines<'a>(ui: &Ui, words: impl Iterator<Item = &'a str>) {
-    let all: Vec<&str> = words.filter(|line| !line.is_empty()).collect();
-    for words in all.iter().take(LINES) {
-        line(ui, words);
-    }
-    if all.len() > LINES {
-        line(ui, &format!("and {} more", all.len() - LINES));
     }
 }

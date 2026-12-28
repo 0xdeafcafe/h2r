@@ -1,32 +1,24 @@
-//! LAN authentication for h2 lab (docs/apps/cli/lab.md). The pairing code carries
-//! the TLS server's pin and a one-time secret. Each paired connection proves
-//! its key against a fresh challenge before speaking the lab protocol.
+//! The host's end of LAN authentication (docs/apps/cli/lab.md): the
+//! listener's limits, the stored pairing and who is let in. What both ends
+//! say, and the driver's end, are `h2_lab_client::lan`.
 
 mod credentials;
-mod tls;
 
 use std::collections::HashMap;
 use std::io::{self, Read, Write};
-use std::mem::size_of;
 use std::net::{IpAddr, SocketAddr, TcpStream};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use anyhow::{Context, Result, ensure};
-use ring::digest;
-use ring::hmac;
-use ring::rand::{SecureRandom, SystemRandom};
+use anyhow::{Context, Result};
+use h2_lab_client::lan::{ACCEPTED, AUTH, DENIED, Key, PAIR, pair_code, random, read_array, send, tls, verify};
 use subtle::ConstantTimeEq;
 
-use self::credentials::{Peer, Store};
+use self::credentials::Store;
 use super::service;
 
-const AUTH: u8 = 1;
-const PAIR: u8 = 2;
-const ACCEPTED: u8 = 1;
-const DENIED: u8 = 0;
 const MAX_CONNECTIONS: usize = 64;
 const MAX_HANDSHAKES: usize = 32;
 const MAX_HANDSHAKES_PER_IP: usize = 4;
@@ -34,9 +26,6 @@ const SERVER_IDLE_TIMEOUT: Duration = Duration::from_secs(120);
 const MAX_ATTEMPT_SOURCES: usize = 1024;
 const MAX_FAILURES: usize = 8;
 const FAILURE_WINDOW: Duration = Duration::from_secs(60);
-
-type Key = [u8; 32];
-type PairSecret = [u8; 16];
 
 #[derive(Clone, Debug)]
 pub struct Listen {
@@ -208,109 +197,6 @@ impl Write for Authenticated {
     }
 }
 
-pub fn connect(host: &str, addr: SocketAddr) -> Result<impl Read + Write + Send + use<>> {
-    let peers = credentials::trusted_peers(host)?;
-    let mut stream = authenticate(addr, &peers)?;
-    stream.sock.authenticated(None)?;
-    Ok(stream)
-}
-
-pub fn pair(host: &str, addr: SocketAddr, code: &str) -> Result<()> {
-    let (pin, secret) = parse_pair_code(code)?;
-    let peer = Peer {
-        pin,
-        key: random()?,
-    };
-    let pending = credentials::stage_peer(host, &peer)?;
-    pair_with(addr, &peer, &secret)?;
-    pending.publish()
-}
-
-fn authenticate(addr: SocketAddr, peers: &[Peer]) -> Result<tls::ClientStream> {
-    let pins = peers.iter().map(|peer| peer.pin).collect();
-    let (mut stream, verified_pin) = tls::connect(addr, pins)?;
-    let peer = peers
-        .iter()
-        .find(|peer| peer.pin == verified_pin)
-        .context("the lab host's TLS key does not match a pairing")?;
-    send(&mut stream, &[AUTH])?;
-    let challenge = read_array(&mut stream)?;
-    send(&mut stream, proof(&peer.key, &challenge).as_ref())?;
-    ensure!(
-        read_array::<1>(&mut stream)?[0] == ACCEPTED,
-        "lab authentication refused (pair again if the key was revoked)"
-    );
-    Ok(stream)
-}
-
-fn pair_with(addr: SocketAddr, peer: &Peer, secret: &PairSecret) -> Result<()> {
-    let (mut stream, _) = tls::connect(addr, vec![peer.pin])?;
-    let mut request = [0; 1 + size_of::<PairSecret>() + size_of::<Key>()];
-    request[0] = PAIR;
-    request[1..1 + secret.len()].copy_from_slice(secret);
-    request[1 + secret.len()..].copy_from_slice(&peer.key);
-    send(&mut stream, &request)?;
-    ensure!(
-        read_array::<1>(&mut stream)?[0] == ACCEPTED,
-        "lab pairing refused (the code may be invalid, expired, used, or rate-limited)"
-    );
-    Ok(())
-}
-
-fn proof(key: &Key, challenge: &Key) -> hmac::Tag {
-    let key = hmac::Key::new(hmac::HMAC_SHA256, key);
-    hmac::sign(&key, challenge)
-}
-
-fn verify(key: &Key, challenge: &Key, proof: &Key) -> bool {
-    let key = hmac::Key::new(hmac::HMAC_SHA256, key);
-    hmac::verify(&key, challenge, proof).is_ok()
-}
-
-fn pair_code(pin: Key, secret: PairSecret) -> String {
-    let mut code = [0; size_of::<Key>() + size_of::<PairSecret>()];
-    code[..pin.len()].copy_from_slice(&pin);
-    code[pin.len()..].copy_from_slice(&secret);
-    live_proto::pack::to_base64(&code)
-}
-
-fn parse_pair_code(code: &str) -> Result<(Key, PairSecret)> {
-    ensure!(code.trim().len() == 64, "invalid lab pairing code");
-    let bytes = live_proto::pack::from_base64(code.trim())
-        .map_err(|_| anyhow::anyhow!("invalid lab pairing code"))?;
-    let bytes: [u8; size_of::<Key>() + size_of::<PairSecret>()] = bytes
-        .try_into()
-        .map_err(|_| anyhow::anyhow!("invalid lab pairing code"))?;
-    let (pin, secret) = bytes.split_at(size_of::<Key>());
-    Ok((pin.try_into().unwrap(), secret.try_into().unwrap()))
-}
-
-fn fingerprint(bytes: &[u8]) -> Key {
-    digest::digest(&digest::SHA256, bytes)
-        .as_ref()
-        .try_into()
-        .unwrap()
-}
-
-fn random<const N: usize>() -> Result<[u8; N]> {
-    let mut bytes = [0; N];
-    SystemRandom::new()
-        .fill(&mut bytes)
-        .map_err(|_| anyhow::anyhow!("getting randomness for the lab handshake"))?;
-    Ok(bytes)
-}
-
-fn read_array<const N: usize>(stream: &mut impl Read) -> io::Result<[u8; N]> {
-    let mut bytes = [0; N];
-    stream.read_exact(&mut bytes)?;
-    Ok(bytes)
-}
-
-fn send(stream: &mut impl Write, bytes: &[u8]) -> io::Result<()> {
-    stream.write_all(bytes)?;
-    stream.flush()
-}
-
 #[derive(Default)]
 struct Handshakes {
     total: usize,
@@ -398,8 +284,12 @@ impl Attempts {
 mod tests {
     use std::fs;
     use std::net::{Ipv6Addr, TcpListener};
-    use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
+    use std::os::unix::fs::PermissionsExt;
     use std::thread::{self, JoinHandle};
+
+    use h2_lab_client::lan::peers::{Peer, peer_path, trusted_peers_in};
+    use h2_lab_client::lan::{authenticate, pair_with, parse_pair_code, proof};
+    use h2_lab_client::private;
 
     use super::*;
 
@@ -544,13 +434,7 @@ mod tests {
     }
 
     fn save_peer(dir: &Path, host: &str, peer: &Peer) {
-        let file = fs::OpenOptions::new()
-            .create_new(true)
-            .write(true)
-            .mode(0o600)
-            .open(credentials::peer_path(dir, host))
-            .unwrap();
-        serde_json::to_writer(file, peer).unwrap();
+        private::write_json(&peer_path(dir, host), peer).unwrap();
     }
 
     #[test]
@@ -569,7 +453,7 @@ mod tests {
             } else {
                 addr.ip().to_string()
             };
-            let trusted = credentials::trusted_peers_in(&peers.0, &host).unwrap();
+            let trusted = trusted_peers_in(&peers.0, &host).unwrap();
             assert_eq!(trusted.len(), 2);
             assert!(authenticate(addr, &trusted).is_ok());
             assert!(task.join().unwrap().unwrap().is_some());
@@ -577,14 +461,14 @@ mod tests {
 
         // A numeric address provides no trust when the host presents a new key.
         let (addr, task) = serve_once(&third);
-        let trusted = credentials::trusted_peers_in(&peers.0, &addr.to_string()).unwrap();
+        let trusted = trusted_peers_in(&peers.0, &addr.to_string()).unwrap();
         assert!(authenticate(addr, &trusted).is_err());
         assert!(task.join().unwrap().is_err());
 
         // The pin recorded for a name stays binding even for another paired host.
-        assert!(credentials::trusted_peers_in(&peers.0, "unknown").is_err());
+        assert!(trusted_peers_in(&peers.0, "unknown").is_err());
         let (addr, task) = serve_once(&second);
-        let trusted = credentials::trusted_peers_in(&peers.0, "FIRST").unwrap();
+        let trusted = trusted_peers_in(&peers.0, "FIRST").unwrap();
         assert_eq!(trusted.len(), 1);
         assert!(authenticate(addr, &trusted).is_err());
         assert!(task.join().unwrap().is_err());
@@ -592,7 +476,7 @@ mod tests {
         // An exact address entry also stays binding.
         let (addr, task) = serve_once(&second);
         save_peer(&peers.0, &addr.to_string(), &first_peer);
-        let trusted = credentials::trusted_peers_in(&peers.0, &addr.to_string()).unwrap();
+        let trusted = trusted_peers_in(&peers.0, &addr.to_string()).unwrap();
         assert_eq!(trusted.len(), 1);
         assert!(authenticate(addr, &trusted).is_err());
         assert!(task.join().unwrap().is_err());

@@ -17,11 +17,11 @@ use agent_proto::sim::method as sim;
 use agent_proto::{Phase, RpcError, possess as wire};
 use map::TagId;
 use scenario_edit::BlockKind;
-use scenario_edit::geometry::{dot, sub};
+use scenario_edit::geometry::{Vec3, dot, sub};
 use serde_json::{Value, json};
 
 use super::select::{self, BIPED, VEHICLE};
-use super::{Play, camera, link::Purpose, mode_switch::Stance, pair::Request};
+use super::{Play, camera, link::Purpose, mode_switch::Stance, need, pair::Request};
 use crate::App;
 use crate::app::tag_tree::leaf;
 use crate::app::world::Source;
@@ -285,6 +285,39 @@ pub(crate) fn placed(app: &App, entry: (BlockKind, usize)) -> Result<u32, String
         Some(unit) => Ok(unit),
         None => Err("It is not in the running level now".into()),
     }
+}
+
+/// How far beside a vehicle the player is put before getting in, and over
+/// its origin, world units.
+const BESIDE: f32 = 1.5;
+const OVER: f32 = 0.5;
+
+/// Where the player stands to get into the placement `entry`: at its left,
+/// where its driver gets in.
+pub(crate) fn beside(app: &App, (kind, index): (BlockKind, usize)) -> Option<Vec3> {
+    let marker = app.session.markers().iter().find(|m| m.block == kind && m.index == index)?;
+    let (at, left) = (marker.position, marker.axes[1]);
+    Some([at[0] + left[0] * BESIDE, at[1] + left[1] * BESIDE, at[2] + left[2] * BESIDE + OVER])
+}
+
+/// Why the placement `entry` cannot be got into from its menu. Where nobody
+/// plays, the game is started for it, or played from its rest
+/// (`play::upkeep`).
+pub(crate) fn get_in_off(app: &App, entry: (BlockKind, usize)) -> Option<String> {
+    let why = placed(app, entry).err()?;
+    let rests = app.pairing.held && app.pairing.published.as_ref().is_some_and(|p| p["stance"] == "edit");
+    let starts = rests || need::can_wait(app, need::Need::GetIn);
+    (!starts || beside(app, entry).is_none()).then_some(why)
+}
+
+/// **Get in** from a placement's menu.
+pub(crate) fn get_in(app: &mut App, entry: (BlockKind, usize)) -> Result<(), String> {
+    if let Some(why) = get_in_off(app, entry) {
+        return Err(why);
+    }
+    app.frame.world.asked = Source::Game;
+    app.pairing.requests.push(Request::GetIn(entry));
+    Ok(())
 }
 
 /// The one a command means: what is picked, else what the player looks at.

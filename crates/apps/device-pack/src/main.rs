@@ -2,7 +2,7 @@
 //! (ship/platform/{tvos,ios,xbox,quest}/build.sh).
 //!
 //!     cargo run --release -p device-pack -- <halo2.iso> <out-dir> \
-//!         [--platform tvos|ios|xbox|quest] [--maps demo|all|external] [--gen DIR] [--no-module]
+//!         [--platform tvos|ios|xbox|quest] [--maps demo|all|external] [--gen DIR] [--no-module] [--no-disc]
 //!
 //! * `<out>/disc/`: the selected disc files, copied
 //!   with their tree, keeping byte-identical copies;
@@ -25,6 +25,9 @@
 //! so going back to `demo` shrinks the bundle again. The map pack's
 //! hard-disk seed comes from `device-mappack`.
 //!
+//! `--no-disc` packs none of them, for an app whose disc the paired computer
+//! sends apart from it (docs/apps/device-play/device-play.md).
+//!
 //! The module build is the full-image emit and clang build (about 400 MB
 //! of C): run it under the emit gate on a shared machine. `--no-module`
 //! reuses a matching framework and boot cache on Apple.
@@ -45,6 +48,7 @@ fn main() -> Result<()> {
     let mut module = true;
     let mut platform = Platform::Tvos;
     let mut maps = None;
+    let mut no_disc = false;
     while let Some(a) = args.next() {
         match a.as_str() {
             "--gen" => {
@@ -61,6 +65,7 @@ fn main() -> Result<()> {
                 })?;
             }
             "--no-module" => module = false,
+            "--no-disc" => no_disc = true,
             "--maps" => {
                 let m = args.next().context("--maps needs demo, all or external")?;
                 maps = Some(
@@ -73,7 +78,7 @@ fn main() -> Result<()> {
     }
     let [iso, out] = pos.as_slice() else {
         bail!(
-            "usage: device-pack <halo2.iso> <out-dir> [--platform tvos|ios|xbox|quest] [--maps demo|all|external] [--gen DIR] [--no-module]"
+            "usage: device-pack <halo2.iso> <out-dir> [--platform tvos|ios|xbox|quest] [--maps demo|all|external] [--gen DIR] [--no-module] [--no-disc]"
         );
     };
     let maps = maps.unwrap_or_else(|| platform.default_maps());
@@ -84,7 +89,11 @@ fn main() -> Result<()> {
     if module || platform != Platform::Quest {
         prepare_module(iso, out, &gen_dir, platform, module)?;
     }
-    if maps == Maps::External {
+    if no_disc {
+        // An Xcode project copies the folder, whatever is in it.
+        device_pack::maps::prepare_external(out)?;
+        eprintln!("pack: no disc files, the paired computer sends them");
+    } else if maps == Maps::External {
         device_pack::maps::prepare_external(out)?;
         eprintln!("pack: external disc, copy the matching ISO to Games/halo2.iso");
     } else {

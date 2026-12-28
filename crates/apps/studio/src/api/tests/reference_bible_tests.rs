@@ -125,6 +125,35 @@ fn the_card_page_draws_with_no_findings() {
     };
     assert!(out.exists());
     let windows = got["windows"].as_array().unwrap();
-    assert!(windows.iter().any(|w| w["name"].as_str().is_some_and(|n| n.ends_with("###bench-reference"))), "{got}");
+    assert!(windows.iter().any(|w| w["name"].as_str().is_some_and(|n| n.ends_with("###screen-reading"))), "{got}");
     assert_eq!(got["findings"].as_array().unwrap().len(), 0, "{}", got["findings"]);
+}
+
+#[test]
+fn the_article_opens_its_card_and_back_returns_to_the_article() {
+    use crate::headless::{Headless, ONE_CONTEXT};
+    use crate::script::{Button, Step};
+
+    let _turn = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
+    let Ok(mut h) = Headless::new([1440.0, 900.0], 1.0) else { return };
+    let t = Temp::new("reference-reader");
+    let mut app = app(&t);
+    super::reference_articles_tests::setup(&t);
+    let cards = t.path("out/cards");
+    write_card(&cards, "steel-gate", "proposed");
+    app.reference.dir = Some(cards);
+    app.sync_bench();
+    app.article_open("steel-plate");
+    h.capture(&mut app, 4).unwrap();
+    let click = |name: &str| Step::Click(name.into(), Button::Left);
+    h.step(&mut app, &click("##article-card-steel-gate")).unwrap();
+    h.capture(&mut app, 2).unwrap();
+    assert_eq!(app.frame.chain.current().unwrap().address.to_string(), "reference:steel-gate");
+    h.step(&mut app, &click("###card-plan")).unwrap();
+    h.capture(&mut app, 2).unwrap();
+    assert!(app.reference.plan.contains("steel-gate"));
+    h.step(&mut app, &click("##reading-back")).unwrap();
+    h.capture(&mut app, 2).unwrap();
+    assert_eq!(app.frame.chain.current().unwrap().address.to_string(), "article:steel-plate");
+    h.scene.find("##article-card-steel-gate").unwrap();
 }

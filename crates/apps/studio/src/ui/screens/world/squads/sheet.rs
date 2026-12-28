@@ -5,12 +5,13 @@
 use dear_imgui_rs::Ui;
 use scenario_edit::encounters::{EncounterState, Field, Index, Target, Ty, Val, fields};
 
-use super::names::{COMBAT, Names, TEAMS};
+use super::names::{self, COMBAT, Names, TEAMS};
 use crate::app::EncounterAction;
 use crate::ui::kit::field::{self, Change, Combo, Number, TextField, Vector};
 use crate::ui::kit::form::Property;
 use crate::ui::kit::icon::Icon;
-use crate::ui::kit::tips::Tip;
+use crate::ui::kit::rename::{self, Draft};
+use crate::ui::kit::tips::{Bound, Tip};
 use crate::ui::kit::tokens as t;
 
 /// A line that is being typed: whose, which row, and what is typed.
@@ -21,6 +22,7 @@ pub(super) struct Sheet<'a> {
     pub state: &'a EncounterState,
     pub names: &'a Names,
     pub typed: &'a mut Typed,
+    pub naming: &'a mut Option<Draft<Target>>,
     /// What the rows ask for.
     pub acts: &'a mut Vec<EncounterAction>,
 }
@@ -88,7 +90,13 @@ impl Sheet<'_> {
         let choices = self.choices(target, field);
         let (shown, old) = (words(&choices, field, &value), was.as_ref().map(|w| words(&choices, field, w)).unwrap_or_default());
         let id = format!("{}-{}", target.kind(), field.name);
-        let tip = Tip::new(field.label, does(field));
+        let label = match (target, field.name) {
+            (Target::Start(..), "position") => "Stands at",
+            (Target::Start(..), "facing") => "Faces",
+            _ => field.label,
+        };
+        let tip = Tip::new(label, does(field));
+        let tip = if field.name == "name" && !field.read_only { tip.key(Bound::Own("F2")) } else { tip };
         let row = Property { id: &id, tip, change, was: &old, value: &shown, ..Property::default() };
         let mut edit = Edit::None;
         let ui = self.ui;
@@ -131,6 +139,7 @@ impl Sheet<'_> {
         }
         let number = |x: &mut f32, step: f32, decimals: usize| Number::new(id, tip, w).step(step, decimals).unit(unit(field)).change(change).show(ui, x);
         match value {
+            Val::Text(text) if field.name == "name" => self.name(target, id, tip, text, w, change),
             Val::Text(text) => self.text(target, id, tip, text, w, change),
             Val::Vec3(at) => {
                 let mut to = *at;
@@ -154,6 +163,28 @@ impl Sheet<'_> {
                 let mut to = *n as f32;
                 let (least, most) = if field.ty == Ty::I16 { (-32768.0, 32767.0) } else { (0.0, 65535.0) };
                 if number(&mut to, 0.05, 0) { Edit::Drag(Val::Int(to.round().clamp(least, most) as i64)) } else { Edit::None }
+            }
+        }
+    }
+
+    fn name(&mut self, target: Target, id: &str, tip: Tip<'_>, value: &str, w: f32, change: Change) -> Edit {
+        let ui = self.ui;
+        let existing = self.naming.take().filter(|draft| draft.of == target);
+        let was_editing = existing.is_some();
+        let mut draft = existing.unwrap_or_else(|| Draft::new(target, value).unfocused());
+        let field = TextField::new(id, tip, "", w).change(change);
+        match draft.show_checked(ui, field, |name| names::validate(self.state, target, name)) {
+            Some(Some(name)) => Edit::Set(Val::Text(name)),
+            Some(None) => Edit::None,
+            None => {
+                let f2 = rename::focused(ui);
+                if f2 {
+                    draft.focus();
+                }
+                if was_editing || ui.is_item_active() || f2 {
+                    *self.naming = Some(draft);
+                }
+                Edit::None
             }
         }
     }

@@ -21,7 +21,7 @@ use crate::ui::kit::menu::{self, MenuRow};
 use crate::ui::kit::tabs::{switch, switch_width};
 use crate::ui::kit::tips::Tip;
 use crate::ui::kit::tokens::{self as t, size, space};
-use crate::ui::kit::touch::{Touch, end_at, fill, line, mid, over, scroll, text, tight, touch};
+use crate::ui::kit::touch::{Touch, end_at, fill, fill_value, line, mid, over, scroll, text, tight, touch};
 
 /// A colour's cell: across at the least, and tall.
 const COLOUR: [f32; 2] = [196.0, 24.0];
@@ -53,7 +53,7 @@ impl Open {
         let (colour, near) = self.close_to;
         let named = |i: &Item| typed.is_empty() || fits(&i.name, typed).or(fits(&i.group, typed)).or(fits(&i.note, typed)).is_some();
         let near = |i: &Item| near >= 100.0 || apart(i.colour.shown, colour) <= near;
-        self.items.iter().enumerate().filter(|(_, i)| named(i) && near(i)).map(|(n, _)| n).collect()
+        self.items.iter().enumerate().filter(|(_, i)| (!self.textures || i.picture) && named(i) && near(i)).map(|(n, _)| n).collect()
     }
 
     pub(super) fn sheet(&mut self, ui: &Ui, [w, h]: [f32; 2], faces: &mut Faces<'_>) {
@@ -64,7 +64,7 @@ impl Open {
         } else {
             self.finder(ui, w);
         }
-        let used = if floats { 0.0 } else { size::PANE_TOOLS };
+        let used = if floats { size::field() } else { size::PANE_TOOLS };
         let _tight = ui.push_style_var(dear_imgui_rs::StyleVar::ItemSpacing([0.0; 2]));
         scroll(ui, "##colour-many-rows", [w, (h - used).max(1.0)], || self.groups(ui, faces));
     }
@@ -73,20 +73,30 @@ impl Open {
     fn finder(&mut self, ui: &Ui, w: f32) {
         bar::pane_tools(ui, w, SEARCH_W, |end| match end {
             bar::End::Left => {
-                if self.scopes.len() > 1 {
+                if self.textures {
+                    for (id, name, on) in [("all", "Tick all", true), ("none", "None", false)] {
+                        if Button::new(&format!("colour-many-{id}"), name, if on { "Tick every matching picture" } else { "Untick every matching picture" })
+                            .tone(Tone::Link).show(ui) {
+                            self.tick_all(on);
+                        }
+                        bar::next(ui);
+                    }
+                    bar::gap(ui);
+                } else if self.scopes.len() > 1 {
                     self.scopes(ui);
                     bar::gap(ui);
                 }
                 bar::word(ui, "Close to");
                 let tip = Tip::new("Close to", "Shows only the colours near this one. Its picker has the eyedropper");
-                ColourField::new("colour-many-close", tip, size::FIELD * 1.6, Kept::Screen).show(ui, &mut self.close_to.0);
+                ColourField::new("colour-many-close", tip, size::field() * 1.6, Kept::Screen).show(ui, &mut self.close_to.0);
                 bar::next(ui);
                 let tip = Tip::new("How near", "How far from it a colour can be. 100 shows them all");
                 Number::new("colour-many-near", tip, 72.0).ends([0.0, 100.0]).step(0.5, 0).unit("%").show(ui, &mut self.close_to.1);
             }
             bar::End::Right => {
-                let tip = Tip::new("Search colours", "Shows the ones whose name, part or tag has these words");
-                search(ui, "colour-many-find", tip, "Search colours", &mut self.typed, SEARCH_W);
+                let hint = if self.textures { "Search textures" } else { "Search colours" };
+                let tip = Tip::new(hint, "Shows the ones whose name, part or tag has these words");
+                search(ui, "colour-many-find", tip, hint, &mut self.typed, SEARCH_W);
             }
         });
     }
@@ -94,7 +104,7 @@ impl Open {
     fn scopes(&mut self, ui: &Ui) {
         let words: Vec<(&str, &str)> = self.scopes.iter().map(|s| (s.words, s.off.as_deref().unwrap_or(s.does))).collect();
         let off = self.changed().then_some("Keep the changes, or put them back, first");
-        let _off = theme::off(ui, off);
+        let _off = crate::ui::kit::touch::disabled::off(ui, off);
         let [x, y] = ui.cursor_screen_pos();
         let picked = switch(ui, "colour-many-scope", &words, self.scope);
         end_at(ui, [x + switch_width(ui, &words), y]);
@@ -107,7 +117,7 @@ impl Open {
     fn groups(&mut self, ui: &Ui, faces: &mut Faces<'_>) {
         let found = self.found();
         if found.is_empty() && self.waits.is_none() {
-            said(ui, if self.items.is_empty() { "Nothing here has a colour" } else { "No colour here is like that" });
+            said(ui, if self.textures { "No matching textures" } else if self.items.is_empty() { "Nothing here has a colour" } else { "No colour here is like that" });
         }
         let mut names: Vec<String> = Vec::new();
         for n in &found {
@@ -128,7 +138,7 @@ impl Open {
                 if Button::new(&format!("{id}-all"), "All", "Ticks every one of these").tone(Tone::Link).show(ui) {
                     all = Some(true);
                 }
-                ui.same_line_with_spacing(0.0, space::ICON);
+                ui.same_line_with_spacing(0.0, space::icon());
                 if Button::new(&format!("{id}-none"), "None", "Ticks none of these").tone(Tone::Link).show(ui) {
                     all = Some(false);
                 }
@@ -163,14 +173,14 @@ impl Open {
         let across = ((room / least).floor() as usize).max(1);
         let wide = (room / across as f32).floor();
         for (i, n) in here.iter().enumerate() {
-            let at = [x + (i % across) as f32 * wide, y + space::ICON + (i / across) as f32 * tall];
+            let at = [x + (i % across) as f32 * wide, y + space::icon() + (i / across) as f32 * tall];
             ui.set_cursor_screen_pos(at);
             // Off the screen it takes its room and no more.
             if ui.is_rect_visible_min_max(at, [at[0] + wide, at[1] + tall]) {
                 self.cell(ui, *n, at, [wide, tall]);
             }
         }
-        end_at(ui, [x, y + 2.0 * space::ICON + here.len().div_ceil(across) as f32 * tall]);
+        end_at(ui, [x, y + 2.0 * space::icon() + here.len().div_ceil(across) as f32 * tall]);
     }
 
     fn cell(&mut self, ui: &Ui, n: usize, [x, y]: [f32; 2], [w, h]: [f32; 2]) {
@@ -180,10 +190,10 @@ impl Open {
         if self.picked == Some(n) {
             fill(&dl, [x, y], [x + w, y + h], t::SELECTED);
         }
-        ui.set_cursor_screen_pos([x + space::EDGE, mid(y, h, size::BUTTON)]);
+        ui.set_cursor_screen_pos([x + space::edge(), mid(y, h, size::BUTTON)]);
         let tip = Tip::new(&item.name, "Whether it changes with the others");
         tight(ui, || tick(ui, &format!("colour-many-{n}"), &tip, &mut self.on[n], item.off.as_deref()));
-        let left = x + space::EDGE + size::CHECK + space::EDGE;
+        let left = x + space::edge() + size::CHECK + space::edge();
         let words = format!("{} to {}. {}", was.words(), now.words(), item.note);
         let ([a, b], high) = (PAIR, PAIR_H);
         let top = mid(y, h, high);
@@ -199,9 +209,9 @@ impl Open {
         swatches::carry(ui, &to, now);
         let mut alone = to.clicked;
 
-        let name_x = left + a + b + space::EDGE;
+        let name_x = left + a + b + space::edge();
         let own = self.own[n] != Own::With;
-        let mark_w = if own { size::FIELD } else { 0.0 };
+        let mark_w = if own { size::field() } else { 0.0 };
         let name_w = (x + w - name_x - mark_w).max(1.0);
         ui.set_cursor_screen_pos([name_x, y]);
         let tip = Tip::new(&item.name, item.off.as_deref().unwrap_or("Press twice to pick this colour alone")).note(&words);
@@ -219,7 +229,7 @@ impl Open {
         }
         alone |= on.hovered && ui.is_mouse_double_clicked(MouseButton::Left);
         if own {
-            self.own_mark(ui, n, [x + w - mark_w, mid(y, h, size::FIELD)]);
+            self.own_mark(ui, n, [x + w - mark_w, mid(y, h, size::field())]);
         }
         if item.off.is_none() {
             self.alone(ui, n, &item, &to, now, alone);
@@ -282,15 +292,15 @@ impl Open {
 /// A line of the sheet that is no colour.
 fn said(ui: &Ui, words: &str) {
     let [x, y] = ui.cursor_screen_pos();
-    let room = ui.content_region_avail()[0] - 2.0 * space::EDGE;
-    text(ui, &theme::paint(), x + space::EDGE, y + space::ICON, size::ROW, room, t::DIM, words);
-    end_at(ui, [x, y + size::ROW + 2.0 * space::ICON]);
+    let room = ui.content_region_avail()[0] - 2.0 * space::edge();
+    text(ui, &theme::paint(), x + space::edge(), y + space::icon(), size::row(), room, t::DIM, words);
+    end_at(ui, [x, y + size::row() + 2.0 * space::icon()]);
 }
 
 /// A colour in its half of the pair.
 fn chip(ui: &Ui, on: &Touch, c: Colour) {
     let dl = theme::paint();
-    fill(&dl, on.min, on.max, c.ink());
+    fill_value(&dl, on.min, on.max, c.ink());
     if over(ui, on.min, on.max) {
         line(&dl, on.min, on.max, t::TEXT);
     }

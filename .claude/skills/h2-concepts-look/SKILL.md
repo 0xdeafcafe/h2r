@@ -22,7 +22,7 @@ sections of the media API. The block-out must exist
 | Rule | Why |
 |---|---|
 | Steer with original art direction from Bungie-era Halo 1 to 3 only | the visual bible's cards and `reference.sources` |
-| Never send a retail picture, a disc capture or an arbitrary path to a generator | the clay pass is the only image input; a brief is text |
+| Agents never send disc pictures by themselves | A person who picks one in Studio can send it by pressing Make. Concept generation takes the clay pass alone and a text brief |
 | Source is `codex` unless the owner asked for `openai` by name | Codex uses the owner's ChatGPT allowance; no per-image money |
 | Never set `confirm: true`, raise a cap or call `concept.settle` | spend and settling are the owner's |
 | Pick no key, pick, Keep or Accept | they are the owner's, on the board |

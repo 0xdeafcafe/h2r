@@ -151,16 +151,13 @@ fn f32_at(bytes: &[u8], at: usize) -> Option<f32> {
     Some(f32::from_le_bytes(bytes.get(at..at + 4)?.try_into().ok()?))
 }
 
-fn root(src: &mut dyn TagSource, key: &TagKey) -> Result<Vec<u8>> {
-    let tag = src
-        .read(key)
-        .map_err(|e| Error::Base(format!("{key}: {e}")))?
-        .ok_or_else(|| Error::Base(format!("the base has no {key}")))?;
+fn root(src: &mut dyn TagSource, key: &TagKey) -> Result<Option<Vec<u8>>> {
+    let Some(tag) = src.read(key).map_err(|e| Error::Base(format!("{key}: {e}")))? else { return Ok(None) };
     match tag.body {
         Body::Tree(t) => t
             .nodes
             .first()
-            .map(|n| n.bytes.clone())
+            .map(|n| Some(n.bytes.clone()))
             .ok_or_else(|| Error::Base(format!("{key} has no root"))),
         Body::Alias { owner, .. } => Err(Error::Base(format!(
             "{key} is an alias of {owner}, not a tag of its own"
@@ -206,8 +203,18 @@ impl Gauges {
         biped: &str,
         vehicles: &[(&str, &str)],
     ) -> Result<Gauges> {
+        Self::read_by(&mut |key| root(src, key), biped, vehicles)
+    }
+
+    /// [`Self::read`] by `root`: the bytes a tag starts with, or `None` of one
+    /// that is not there.
+    pub fn read_by(
+        root: &mut dyn FnMut(&TagKey) -> Result<Option<Vec<u8>>>,
+        biped: &str,
+        vehicles: &[(&str, &str)],
+    ) -> Result<Gauges> {
         let key = TagKey::new(BIPD, biped);
-        let b = root(src, &key)?;
+        let b = root(&key)?.ok_or_else(|| Error::Base(format!("the base has no {key}")))?;
         let stand = field(&b, HEIGHT_STANDING, "standing height", &key, true)?;
         let crouch = field(&b, HEIGHT_CROUCHING, "crouching height", &key, true)?;
         let radius = field(&b, RADIUS, "radius", &key, true)?;
@@ -217,14 +224,7 @@ impl Gauges {
         let mut found = Vec::new();
         for (name, path) in vehicles {
             let key = TagKey::new(VEHI, *path);
-            if src
-                .read(&key)
-                .map_err(|e| Error::Base(format!("{key}: {e}")))?
-                .is_none()
-            {
-                continue;
-            }
-            let v = root(src, &key)?;
+            let Some(v) = root(&key)? else { continue };
             found.push(Vehicle {
                 name: (*name).to_owned(),
                 tag: (*path).to_owned(),
@@ -271,20 +271,23 @@ impl Gauges {
     }
 
     /// The player, then each vehicle, as the ground's brush judges them
-    /// (`ground_edit::Ground::climb`). A vehicle's width is its bounding
-    /// sphere's until it is measured, which is never too narrow. Its slope is
+    /// (`ground_edit::Ground::climb`). A vehicle's width and height are its
+    /// bounding sphere's until they are measured, which is never too small.
+    /// Its slope is
     /// the one it was seen to climb, or else the one its grip is gone at; one
     /// that hovers has none until it is measured, and the brush says so.
     pub fn climbers(&self) -> Vec<ground_edit::Climber> {
         let player = ground_edit::Climber {
             name: "player".into(),
             width: self.radius * 2.0,
+            tall: Some(self.stand),
             slope: Some(self.slope_degrees),
             step: self.measured.step,
         };
         let vehicles = self.vehicles.iter().map(|v| ground_edit::Climber {
             name: v.name.clone(),
             width: v.measure.width.unwrap_or(v.bound_radius * 2.0),
+            tall: Some(v.measure.height.unwrap_or(v.bound_radius * 2.0)),
             slope: self.measured.climb.get(&v.name).copied().or(v.grip_degrees),
             step: None,
         });

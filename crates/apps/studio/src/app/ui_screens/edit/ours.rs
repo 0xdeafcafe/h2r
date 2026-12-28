@@ -4,8 +4,9 @@
 //! widget id: a widget's `text`, `at` and `size`, or a row's `text`. On a
 //! settings dialog the header's lines set its `settings:` block and the
 //! help under the rows sets the shown row's `help`
-//! ([`apply_settings`]). Fields Rust owns are refused with the owner
-//! named.
+//! ([`apply_settings`]). A card's words and a floating menu's actions set
+//! their entry in the `cards:` or `floating:` block ([`Part`]). Fields Rust
+//! owns are refused with the owner named.
 //!
 //! The sink keeps the docs as edited, the docs as last read or saved, and
 //! an undo stack of whole-doc snapshots. Save writes `data::to_yaml` into
@@ -13,20 +14,38 @@
 //! file changed on disk shows: taken when its screen has no unsaved
 //! edits, else named, and what Revert puts back from then on.
 //!
+//! `content/ui/links.yaml`, where the buttons go that are on a screen with
+//! no file, is kept as a doc of its own by the name [`SHARED`]: it is
+//! edited, undone, saved and read again as a screen's is.
+//!
+//! Where the buttons of the game's own menus go while a package is on is
+//! kept the same way, by the name [`SENT`]. That file is the package's
+//! ([`Home`]) and not the checkout's: it is there only while a button goes
+//! somewhere else than the game sends it.
+//!
 //! Everything this module needs of `ui_kit::data` is in the few calls at
 //! the top ([`with_docs`], [`baked`], [`parse`], [`to_yaml`]).
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::time::{Duration, SystemTime};
 
 use hostfs::{self as fs, PathExt};
 use timeline::host_clock::Instant;
 
+use crate::app::package_doc;
+use crate::app::screen_kit::ui_kit::card;
+pub use crate::app::screen_kit::ui_kit::data::game_links::SENT;
+use crate::app::screen_kit::ui_kit::data::game_links::{self, FILE};
+pub use crate::app::screen_kit::ui_kit::data::links::SHARED;
 use crate::app::screen_kit::ui_kit::data::{self, ScreenDoc};
+use crate::app::screen_kit::ui_kit::parts::Parts;
 use crate::app::screen_kit::ui_kit::view::{Kind, Widget};
 
 use super::Change;
+
+pub mod parts;
 
 /// Screen docs by screen name ([`ui_kit::screens::NAMES`]).
 pub type Docs = BTreeMap<String, ScreenDoc>;
@@ -39,6 +58,12 @@ pub fn with_docs<R>(docs: &Docs, f: impl FnOnce() -> R) -> R {
 
 /// Screen `screen`'s doc as the build baked it.
 fn baked(screen: &str) -> Result<ScreenDoc, String> {
+    if screen == SHARED {
+        return parse(screen, &data::docs::installed().links);
+    }
+    if screen == SENT {
+        return parse(screen, "");
+    }
     data::baked(screen)
         .map(|d| (*d).clone())
         .ok_or_else(|| format!("{screen}: the screen has no doc"))
@@ -46,15 +71,73 @@ fn baked(screen: &str) -> Result<ScreenDoc, String> {
 
 /// Screen `screen`'s doc from its file's text.
 fn parse(screen: &str, text: &str) -> Result<ScreenDoc, String> {
+    if screen == SHARED {
+        return data::links::parse_shared(text).map(|all| data::links::doc_of(&all)).map_err(|e| e.to_string());
+    }
+    if screen == SENT {
+        return game_links::parse(text).map(|all| data::links::doc_named(SENT, &all)).map_err(|e| e.to_string());
+    }
     ScreenDoc::parse(screen, text, data::design()).map_err(|e| e.to_string())
 }
 
 fn to_yaml(doc: &ScreenDoc) -> String {
+    if doc.screen == SHARED {
+        return data::links::shared_to_yaml(&data::links::shared_of(doc));
+    }
+    if doc.screen == SENT {
+        return game_links::to_yaml(&data::links::shared_of(doc));
+    }
     data::to_yaml(doc)
 }
 
 /// Where the checkout keeps our screens' files.
 pub const SCREENS_DIR: &str = "content/ui/screens";
+
+/// The kit's parts, among the files with unsaved edits. No screen is named
+/// so.
+pub const PARTS: &str = "parts";
+
+/// The kit's parts.
+pub const PARTS_FILE: &str = "content/ui/parts.yaml";
+
+/// Where the buttons go that are on a screen with no file.
+pub const LINKS_FILE: &str = "content/ui/links.yaml";
+
+/// Screen `screen`'s file as the checkout names it, and the package's own
+/// for [`SENT`].
+pub fn path_of(screen: &str) -> String {
+    match screen {
+        SHARED => LINKS_FILE.to_owned(),
+        PARTS => PARTS_FILE.to_owned(),
+        SENT => format!("{FILE} of the package"),
+        _ => format!("{SCREENS_DIR}/{screen}.yaml"),
+    }
+}
+
+/// The package the buttons of the game's menus are sent elsewhere by.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Home {
+    /// The folder `packages/` is in.
+    pub data: PathBuf,
+    pub id: String,
+}
+
+impl Home {
+    /// Its file. A package not made yet has none.
+    fn file(&self) -> Option<PathBuf> {
+        package_doc::local_dir(&self.data, &self.id).ok().map(|dir| dir.join(FILE))
+    }
+
+    /// The text of its file, when an item of the package names it.
+    fn text(&self) -> Result<Option<String>, String> {
+        package_doc::item_file(&self.data, &self.id, content::package::Kind::Links, FILE).map_err(|e| e.to_string())
+    }
+
+    fn write(&self, text: &str) -> Result<(), String> {
+        use content::package::{Kind, MapScope, Maps};
+        package_doc::put_item_file(&self.data, &self.id, Kind::Links, FILE, Maps::Scope(MapScope::All), text).map(drop).map_err(|e| e.to_string())
+    }
+}
 
 /// The package's appended images, beside the screen sources.
 pub const ART_DIR: &str = "content/ui/art";
@@ -64,17 +147,19 @@ pub const UI_MANIFEST: &str = "content/ui/package.toml";
 
 /// Screen `screen`'s file in `checkout`.
 pub fn file_of(checkout: &Path, screen: &str) -> PathBuf {
-    checkout.join(SCREENS_DIR).join(format!("{screen}.yaml"))
+    checkout.join(path_of(screen))
 }
 
 /// The checkout the editor was started from: the first folder at or
-/// above the working directory, then above the executable, that has
-/// [`UI_MANIFEST`].
+/// above the working directory, then above the executable, then above the
+/// `h2` that started it, that has [`UI_MANIFEST`].
 #[cfg(feature = "native")]
 pub fn find_checkout() -> Option<PathBuf> {
     let starts = [
         std::env::current_dir().ok(),
         std::env::current_exe().ok(),
+        // ick.app's program is a copy, away from where it was built.
+        std::env::var_os("H2_BIN").map(PathBuf::from),
     ];
     starts.into_iter().flatten().find_map(|start| {
         start
@@ -100,7 +185,7 @@ fn in_manifest(checkout: &Path, screens: &[String]) -> Result<(), String> {
     let manifest = content::package::Manifest::from_toml(&manifest)
         .map_err(|e| format!("{}: {e}", manifest_path.display()))?;
     for screen in screens {
-        let source = format!("screens/{screen}.yaml");
+        let source = path_of(screen).trim_start_matches("content/ui/").to_owned();
         if !manifest.items.iter().any(|item| {
             item.kind == content::package::Kind::Screens && item.inputs.contains(&source)
         }) {
@@ -119,6 +204,9 @@ struct Step {
     screen: String,
     before: ScreenDoc,
     after: ScreenDoc,
+    /// The kit's parts before and after, of a step of [`PARTS`], which has
+    /// no doc.
+    parts: Option<[Arc<Parts>; 2]>,
     label: String,
     /// A step asked to merge joins the last one with the same key.
     merge: Option<String>,
@@ -139,8 +227,15 @@ pub struct Ours {
     sealed: bool,
     checkout: Option<PathBuf>,
     looked: bool,
+    /// Whose file [`SENT`] is, and its path: finding it reads every package,
+    /// so it is found as the file is read and written.
+    home: Option<Home>,
+    sent: Option<PathBuf>,
     /// Screens with unsaved edits whose file changed on disk since.
     changed: BTreeSet<String>,
+    parts: Option<parts::Kept>,
+    parts_rev: u64,
+    parts_why: Option<String>,
     polled: Option<Instant>,
 }
 
@@ -173,6 +268,10 @@ fn rust_owned(screen: &str, id: &str) -> String {
         "an entry cell, filled as the page is typed into"
     } else if id.starts_with("row.") {
         "part of a row, laid out by the list"
+    } else if id == "cards.count" {
+        "the count of the cards, kept by the row of cards"
+    } else if id.starts_with("card.") || id.starts_with("cards.") {
+        "part of a card, laid out by the row of cards"
     } else if id.starts_with("frame.") || id.starts_with("panel.") || id.starts_with("backing.")
     {
         "the layout's frame art, placed by the screen's layout"
@@ -191,11 +290,107 @@ fn label_row(id: &str) -> Option<&str> {
     n.parse::<usize>().ok().map(|_| row)
 }
 
+/// A text of the doc that is no widget's and no row's, by the id of its
+/// entry in its block.
+#[derive(Clone, Debug, PartialEq, Eq)]
+enum Part {
+    /// What a list says in place of its rows (`blank:`).
+    Blank(String),
+    /// A card's words (`cards.items`).
+    Name(String),
+    Stats(String),
+    Help(String),
+    /// An action of a floating menu (`floating.actions`).
+    Action(String),
+}
+
+impl Part {
+    /// Its text in `doc`. A card with no help has none.
+    fn of<'a>(&self, doc: &'a ScreenDoc) -> Option<&'a str> {
+        let card = |id: &str| doc.cards.as_ref()?.items.get(id);
+        Some(match self {
+            Part::Blank(id) => doc.blank.get(id)?.text.as_str(),
+            Part::Name(id) => card(id)?.name.as_str(),
+            Part::Stats(id) => card(id)?.stats.as_str(),
+            Part::Help(id) => card(id)?.help.as_deref()?,
+            Part::Action(id) => doc.floating.as_ref()?.actions.get(id)?.text.as_str(),
+        })
+    }
+
+    /// Where a text typed over it lands in `doc`.
+    fn slot<'a>(&self, doc: &'a mut ScreenDoc) -> Option<Slot<'a>> {
+        Some(match self {
+            Part::Blank(id) => Slot::Row(&mut doc.blank.get_mut(id)?.text),
+            Part::Name(id) => Slot::Row(&mut doc.cards.as_mut()?.items.get_mut(id)?.name),
+            Part::Stats(id) => Slot::Row(&mut doc.cards.as_mut()?.items.get_mut(id)?.stats),
+            Part::Help(id) => Slot::Widget(&mut doc.cards.as_mut()?.items.get_mut(id)?.help),
+            Part::Action(id) => Slot::Row(&mut doc.floating.as_mut()?.actions.get_mut(id)?.text),
+        })
+    }
+}
+
+/// Whether `shown` is `words` as a picture has them: on other lines, or cut
+/// with dots where they have no room.
+fn says(shown: &str, words: &str) -> bool {
+    let line = |t: &str| t.split_whitespace().collect::<Vec<_>>().join(" ");
+    let (shown, words) = (line(shown), line(words));
+    shown == words || shown.strip_suffix("...").is_some_and(|start| words.starts_with(start.trim_end()))
+}
+
+/// The part of `doc` that widget `w` shows, when it is one, or why its words
+/// are not the file's.
+fn part_of(doc: &ScreenDoc, w: &Widget) -> Result<Option<Part>, String> {
+    let Kind::Text { text: shown, .. } = &w.kind else { return Ok(None) };
+    let id = w.id.as_str();
+    let row = label_row(id);
+    if let Some(cards) = &doc.cards {
+        let ours = row.is_some() || id == "description" || id == "cards.help" || id.ends_with(".name") || id.ends_with(".stats");
+        // The file's cards are only a sample of those the code gives
+        // (`card::Row::of`), and no picture has them.
+        if ours && cards.bind.as_deref().and_then(card::bound).is_some_and(|given| given.len() >= 2) {
+            return Err(format!("refused: {id} is of a card the game's code gives, and not one of the file's"));
+        }
+        // A carousel's names are the rows of its list, and its help the
+        // list's description.
+        let n = row.and_then(|r| r.strip_prefix("row."));
+        let part = if let Some(n) = n {
+            Part::Name(format!("card.{n}"))
+        } else if let Some(card) = id.strip_suffix(".name").filter(|c| c.starts_with("card.")) {
+            Part::Name(card.to_owned())
+        } else if let Some(card) = id.strip_suffix(".stats").filter(|c| c.starts_with("card.")) {
+            Part::Stats(card.to_owned())
+        } else if matches!(id, "cards.help" | "description") {
+            let with: Vec<&String> = cards.items.iter().filter(|(_, c)| c.help.as_deref().is_some_and(|h| says(shown, h))).map(|(id, _)| id).collect();
+            match with[..] {
+                [card] => Part::Help(card.clone()),
+                [] => return Err(format!("refused: no card of the file has the help {shown:?}")),
+                _ => return Err(format!("refused: {} cards have this help: change it in the file", with.len())),
+            }
+        } else {
+            return Ok(None);
+        };
+        return Ok(Some(part));
+    }
+    if doc.floating.is_some() {
+        return Ok(row.and_then(|r| r.strip_prefix("row.")).map(|n| Part::Action(format!("action.{n}"))));
+    }
+    if row != Some("row.0") || doc.rows.get("row.0").is_some_and(|r| r.text == *shown) {
+        return Ok(None);
+    }
+    Ok(doc.blank.iter().find(|(_, b)| b.text == *shown).map(|(which, _)| Part::Blank(which.clone())))
+}
+
+/// All the words of `w` where its picture may have cut them: a card's and a
+/// floating menu's. They are what is typed over.
+pub fn whole(doc: &ScreenDoc, w: &Widget) -> Option<String> {
+    part_of(doc, w).ok()??.of(doc).map(str::to_owned)
+}
+
 /// The widgets of a settings dialog the `settings` component places
 /// (docs/extensions/game/ui-builder.md "The settings dialog"): the header's icon
 /// and lines and the help block. Their words are the doc's; their places
 /// are `design.yaml`'s.
-fn settings_part(id: &str) -> bool {
+pub(crate) fn settings_part(id: &str) -> bool {
     matches!(id, "header.name" | "header.about" | "description") || id.starts_with("art.")
 }
 
@@ -274,14 +469,28 @@ pub fn apply(screen: &str, doc: &mut ScreenDoc, w: &Widget, change: &Change) -> 
         return r;
     }
     let id = w.id.as_str();
+    if let Some(part) = doc.part_of(id).map(str::to_owned) {
+        *doc = parts::changed(doc, &part, w, change)?;
+        return Ok(());
+    }
     match change {
         Change::Text(text) => {
             if !matches!(w.kind, Kind::Text { .. }) {
                 return Err(format!("refused: {id} is art, not a text"));
             }
-            let slot = match label_row(id) {
-                Some(row) => doc.rows.get_mut(row).map(|r| Slot::Row(&mut r.text)),
-                None => match doc.widgets.get_mut(id) {
+            let part = part_of(doc, w)?;
+            if text.trim().is_empty() {
+                match &part {
+                    Some(Part::Blank(_)) => return Err(format!("refused: {id} says something in place of the rows")),
+                    Some(Part::Name(_)) => return Err("refused: a card has a name".into()),
+                    Some(Part::Action(_)) => return Err("refused: an action has a label".into()),
+                    Some(Part::Stats(_) | Part::Help(_)) | None => {}
+                }
+            }
+            let slot = match (label_row(id), &part) {
+                (_, Some(part)) => part.slot(doc),
+                (Some(row), None) => doc.rows.get_mut(row).map(|r| Slot::Row(&mut r.text)),
+                (None, None) => match doc.widgets.get_mut(id) {
                     Some(entry) if entry.prompts.is_some() => {
                         return Err(format!(
                             "refused: {id} is made from its prompts (`prompts:` in {SCREENS_DIR}/{screen}.yaml); \
@@ -363,6 +572,10 @@ impl Slot<'_> {
 /// dialog's header line is its `settings:` block; its help block is the
 /// rows' helps.
 fn revert_widget(doc: &mut ScreenDoc, base: &ScreenDoc, id: &str) -> Result<(), String> {
+    if doc.settings.is_some() && id == "caption" && !base.widgets.contains_key(id) {
+        doc.widgets.shift_remove(id);
+        return Ok(());
+    }
     if doc.settings.is_some() && settings_part(id) {
         match id {
             "header.name" | "header.about" => doc.settings = base.settings.clone(),
@@ -377,9 +590,41 @@ fn revert_widget(doc: &mut ScreenDoc, base: &ScreenDoc, id: &str) -> Result<(), 
         }
         return Ok(());
     }
+    if let (Some(cards), Some(was)) = (&mut doc.cards, &base.cards) {
+        if matches!(id, "cards.help" | "description") {
+            for (card, c) in &mut cards.items {
+                if let Some(b) = was.items.get(card) {
+                    c.help.clone_from(&b.help);
+                }
+            }
+            return Ok(());
+        }
+        let card = id.strip_suffix(".name").or_else(|| id.strip_suffix(".stats")).map(str::to_owned);
+        if let Some(card) = card.or_else(|| label_row(id).map(|row| row.replacen("row.", "card.", 1))) {
+            let (Some(c), Some(b)) = (cards.items.get_mut(&card), was.items.get(&card)) else {
+                return Err(format!("{id} has no card in the file to revert"));
+            };
+            if id.ends_with(".stats") {
+                c.stats.clone_from(&b.stats);
+            } else {
+                c.name.clone_from(&b.name);
+            }
+            return Ok(());
+        }
+    }
+    if let (Some(floating), Some(was), Some(row)) = (&mut doc.floating, &base.floating, label_row(id)) {
+        let action = row.replacen("row.", "action.", 1);
+        let (Some(a), Some(b)) = (floating.actions.get_mut(&action), was.actions.get(&action)) else {
+            return Err(format!("{id} has no action in the file to revert"));
+        };
+        a.text.clone_from(&b.text);
+        return Ok(());
+    }
     if let Some(row) = label_row(id) {
         match (doc.rows.get_mut(row), base.rows.get(row)) {
             (Some(d), Some(b)) => *d = b.clone(),
+            // What stands in for the rows, on a list with none of its own.
+            (None, None) if row == "row.0" && !base.blank.is_empty() => doc.blank = base.blank.clone(),
             _ => return Err(format!("{id} has no row entry to revert")),
         }
         return Ok(());
@@ -406,6 +651,49 @@ impl Ours {
         self.checkout.as_deref()
     }
 
+    /// The package [`SENT`] is kept in.
+    pub fn home(&self) -> Option<&Home> {
+        self.home.as_ref()
+    }
+
+    /// Takes [`SENT`] from package `home` from now on, with none of the steps
+    /// made on another's. Edits not saved are of the package they were made
+    /// for, which stays until they are. Whether it is another one now.
+    pub fn set_home(&mut self, home: Home) -> bool {
+        if self.home.as_ref() == Some(&home) || self.edited(SENT) {
+            return false;
+        }
+        self.home = Some(home);
+        self.sent = None;
+        self.docs.remove(SENT);
+        self.base.remove(SENT);
+        self.read.remove(SENT);
+        self.changed.remove(SENT);
+        self.undo.retain(|s| s.screen != SENT);
+        self.redo.retain(|s| s.screen != SENT);
+        true
+    }
+
+    /// The files a game shows in place of its own to open `screen` as it is
+    /// here: its own, and those of every screen with unsaved edits. A screen
+    /// the game was not built with has none there.
+    pub fn for_the_game(&mut self, screen: &str) -> BTreeMap<String, String> {
+        let mut names = self.dirty_screens();
+        names.push(screen.to_owned());
+        names.retain(|name| data::baked(name).is_some());
+        names.into_iter().filter_map(|name| self.look(&name).ok().map(|doc| (name, to_yaml(&doc)))).collect()
+    }
+
+    /// Whether `screen` has unsaved edits.
+    pub fn edited(&self, screen: &str) -> bool {
+        self.docs.get(screen).is_some_and(|doc| self.base.get(screen) != Some(doc))
+    }
+
+    /// Screen `screen`'s file: in the checkout, or the package's.
+    pub fn file(&self, screen: &str) -> Option<PathBuf> {
+        if screen == SENT { self.sent.clone() } else { self.checkout.as_deref().map(|c| file_of(c, screen)) }
+    }
+
     /// The HUD bench and headless API can open before the first UI screen.
     /// An explicit checkout (including an explicit None) takes precedence.
     pub(crate) fn package_checkout(&self) -> Option<PathBuf> {
@@ -420,6 +708,9 @@ impl Ours {
         if !self.looked {
             self.checkout = find_checkout();
             self.looked = true;
+            if let Some(checkout) = self.checkout.clone() {
+                self.read_parts(&checkout);
+            }
         }
         self.checkout.clone()
     }
@@ -442,6 +733,14 @@ impl Ours {
 
     /// Screen `screen`'s doc as the checkout has it, else as baked.
     fn read(&mut self, screen: &str) -> Result<ScreenDoc, String> {
+        if screen == SENT {
+            self.sent = self.home.as_ref().and_then(Home::file);
+            let at = self.sent.as_deref().and_then(Self::mtime);
+            self.read.insert(screen.to_owned(), at);
+            let Some(home) = self.home.as_ref().filter(|_| self.sent.is_some()) else { return baked(screen) };
+            let text = home.text()?.unwrap_or_default();
+            return parse(screen, &text).map_err(|e| format!("{}: {e}", home.id));
+        }
         if let Some(c) = self.checkout() {
             let path = file_of(&c, screen);
             if path.fs_is_file() {
@@ -479,6 +778,20 @@ impl Ours {
         self.docs.clone()
     }
 
+    /// Screen `screen`'s doc as shown, without keeping it: a look over every
+    /// screen leaves none to poll or to draw with.
+    pub fn look(&mut self, screen: &str) -> Result<ScreenDoc, String> {
+        match self.docs.get(screen) {
+            Some(doc) => Ok(doc.clone()),
+            None => self.read(screen),
+        }
+    }
+
+    /// Every screen read so far, as shown.
+    pub fn kept(&self) -> &Docs {
+        &self.docs
+    }
+
     /// The same screens with no edit, as their files have them.
     pub fn unedited(&self) -> &Docs {
         &self.base
@@ -496,6 +809,9 @@ impl Ours {
         let before = self.doc(screen)?.clone();
         let mut after = before.clone();
         apply(screen, &mut after, w, &change)?;
+        if w.id == "caption" && after.settings.is_some() {
+            parse(screen, &to_yaml(&after))?;
+        }
         let what = match &change {
             Change::Rect(r) => format!("{} to {r:?}", w.id),
             Change::Text(t) => format!("{} text to {t:?}", w.id),
@@ -525,8 +841,39 @@ impl Ours {
             screen: screen.to_owned(),
             before,
             after,
+            parts: None,
             label: label.clone(),
             merge: Some(key),
+        });
+        Ok(label)
+    }
+
+    /// Changes `screen`'s doc by `edit` as one undo step, when it is a screen
+    /// still: the file's own rules say. `what` is the step's label.
+    pub fn edit_doc(
+        &mut self,
+        screen: &str,
+        what: &str,
+        edit: impl FnOnce(&mut ScreenDoc) -> Result<(), String>,
+    ) -> Result<String, String> {
+        let before = self.doc(screen)?.clone();
+        let mut after = before.clone();
+        edit(&mut after)?;
+        parse(screen, &to_yaml(&after))?;
+        let label = format!("{screen}: {what}");
+        if after == before {
+            return Ok(label);
+        }
+        self.docs.insert(screen.to_owned(), after.clone());
+        self.redo.clear();
+        self.sealed = true;
+        self.undo.push(Step {
+            screen: screen.to_owned(),
+            before,
+            after,
+            parts: None,
+            label: label.clone(),
+            merge: None,
         });
         Ok(label)
     }
@@ -546,11 +893,14 @@ impl Ours {
         }
         let after = match id {
             None => base,
-            Some(id) => {
-                let mut d = before.clone();
-                revert_widget(&mut d, &base, id)?;
-                d
-            }
+            Some(id) => match before.part_of(id) {
+                Some(part) => parts::reverted(screen, &before, &base, part)?,
+                None => {
+                    let mut d = before.clone();
+                    revert_widget(&mut d, &base, id)?;
+                    d
+                }
+            },
         };
         let label = match id {
             Some(id) => format!("{screen}: reverted {id}"),
@@ -566,6 +916,7 @@ impl Ours {
             screen: screen.to_owned(),
             before,
             after,
+            parts: None,
             label: label.clone(),
             merge: None,
         });
@@ -588,7 +939,11 @@ impl Ours {
     /// Undoes the last step; its label.
     pub fn undo(&mut self) -> Option<String> {
         let s = self.undo.pop()?;
-        self.docs.insert(s.screen.clone(), s.before.clone());
+        if let Err(why) = self.replay(&s, true) {
+            self.parts_why = Some(why);
+            self.undo.push(s);
+            return None;
+        }
         let label = s.label.clone();
         self.redo.push(s);
         self.sealed = true;
@@ -597,7 +952,11 @@ impl Ours {
 
     pub fn redo(&mut self) -> Option<String> {
         let s = self.redo.pop()?;
-        self.docs.insert(s.screen.clone(), s.after.clone());
+        if let Err(why) = self.replay(&s, false) {
+            self.parts_why = Some(why);
+            self.redo.push(s);
+            return None;
+        }
         let label = s.label.clone();
         self.undo.push(s);
         self.sealed = true;
@@ -607,6 +966,7 @@ impl Ours {
     /// Drops every unsaved edit and the history.
     pub fn discard(&mut self) {
         self.docs = self.base.clone();
+        self.discard_parts();
         self.undo.clear();
         self.redo.clear();
         self.changed.clear();
@@ -616,7 +976,9 @@ impl Ours {
     /// Drops `screen`'s unsaved edits and its steps; the other screens'
     /// stay.
     pub fn discard_screen(&mut self, screen: &str) {
-        if let Some(base) = self.base.get(screen) {
+        if screen == PARTS {
+            self.discard_parts();
+        } else if let Some(base) = self.base.get(screen) {
             self.docs.insert(screen.to_owned(), base.clone());
         }
         self.undo.retain(|s| s.screen != screen);
@@ -625,13 +987,16 @@ impl Ours {
         self.sealed = true;
     }
 
-    /// Screens whose doc differs from the one last read or saved.
+    /// Screens whose doc differs from the one last read or saved, and
+    /// [`PARTS`] when the kit's parts do.
     pub fn dirty_screens(&self) -> Vec<String> {
-        self.docs
+        let screens = self
+            .docs
             .iter()
             .filter(|(s, d)| self.base.get(*s) != Some(*d))
-            .map(|(s, _)| s.clone())
-            .collect()
+            .map(|(s, _)| s.clone());
+        // Its parts first: a screen does not read without them.
+        self.parts_dirty().then(|| PARTS.to_owned()).into_iter().chain(screens).collect()
     }
 
     pub fn dirty(&self) -> bool {
@@ -654,15 +1019,22 @@ impl Ours {
         self.save_these(dirty)
     }
 
-    /// Writes `screen` alone, when it is edited.
+    /// Writes `screen` alone, when it is edited, with the kit's parts when it
+    /// has one of them: it does not read without.
     pub fn save_screen(&mut self, screen: &str) -> Result<Vec<PathBuf>, String> {
-        let dirty = self.dirty_screens().into_iter().filter(|s| s == screen).collect();
+        let parts = self.docs.get(screen).is_some_and(|d| d.parts.values().any(|u| u.part.is_some()));
+        let dirty = self.dirty_screens().into_iter().filter(|s| s == screen || (parts && s == PARTS)).collect();
         self.save_these(dirty)
     }
 
-    fn save_these(&mut self, dirty: Vec<String>) -> Result<Vec<PathBuf>, String> {
+    fn save_these(&mut self, mut dirty: Vec<String>) -> Result<Vec<PathBuf>, String> {
+        let mut written = Vec::new();
+        if let Some(n) = dirty.iter().position(|s| s == SENT) {
+            dirty.remove(n);
+            written.extend(self.save_sent()?);
+        }
         if dirty.is_empty() {
-            return Ok(Vec::new());
+            return Ok(written);
         }
         let Some(checkout) = self.checkout() else {
             return Err(format!(
@@ -674,10 +1046,17 @@ impl Ours {
         #[cfg(feature = "native")]
         in_manifest(&checkout, &dirty)?;
 
-        let mut written = Vec::new();
         for screen in dirty {
-            let doc = self.docs[&screen].clone();
             let path = file_of(&checkout, &screen);
+            if let Some(kept) = self.parts.as_mut().filter(|_| screen == PARTS) {
+                content::store::write_atomic(&path, kept.now.to_yaml(None).as_bytes())
+                    .map_err(|e| format!("{}: {e}", path.display()))?;
+                kept.base = Arc::clone(&kept.now);
+                self.read.insert(screen, Self::mtime(&path));
+                written.push(path);
+                continue;
+            }
+            let doc = self.docs[&screen].clone();
             content::store::write_atomic(&path, to_yaml(&doc).as_bytes())
                 .map_err(|e| format!("{}: {e}", path.display()))?;
             self.read.insert(screen.clone(), Self::mtime(&path));
@@ -686,6 +1065,20 @@ impl Ours {
             written.push(path);
         }
         Ok(written)
+    }
+
+    /// Writes [`SENT`] into its package, or takes the file out of it when no
+    /// button goes elsewhere any more.
+    fn save_sent(&mut self) -> Result<Option<PathBuf>, String> {
+        let home = self.home.clone().ok_or("refused: no package is there to keep where the game's buttons go; the edits stay in memory")?;
+        let doc = self.docs[SENT].clone();
+        home.write(&to_yaml(&doc))?;
+        let path = home.file();
+        self.sent.clone_from(&path);
+        self.read.insert(SENT.to_owned(), path.as_deref().and_then(Self::mtime));
+        self.base.insert(SENT.to_owned(), doc);
+        self.changed.remove(SENT);
+        Ok(path)
     }
 
     /// Reads every screen read so far again from the checkout: a screen
@@ -720,16 +1113,22 @@ impl Ours {
         }
         self.polled = Some(Instant::now());
         let checkout = self.checkout()?;
+        let of_parts = Self::mtime(&file_of(&checkout, PARTS));
+        // With parts of its own to save, the file's wait.
+        let again = !self.parts_dirty() && self.read.get(PARTS).is_some_and(|was| *was != of_parts);
+        if again {
+            self.read_parts(&checkout);
+        }
         let stale: Vec<String> = self
             .docs
             .keys()
             .filter(|s| {
-                let now = Self::mtime(&file_of(&checkout, s));
+                let now = self.file(s).and_then(|path| Self::mtime(&path));
                 self.read.get(*s).is_some_and(|was| *was != now)
             })
             .cloned()
             .collect();
-        let mut shown = false;
+        let mut shown = again;
         for screen in stale {
             let Ok(doc) = self.read(&screen) else {
                 continue;
@@ -752,15 +1151,14 @@ impl Ours {
     /// The edits as `ui.edits` reports them: each edited screen's file and
     /// its doc as YAML.
     pub fn edits_json(&self) -> serde_json::Value {
-        let checkout = self.checkout.as_deref();
         serde_json::Value::Array(
             self.dirty_screens()
                 .into_iter()
                 .map(|s| {
                     serde_json::json!({
                         "screen": s,
-                        "file": checkout.map(|c| file_of(c, &s).display().to_string()),
-                        "yaml": to_yaml(&self.docs[&s]),
+                        "file": self.file(&s).map(|path| path.display().to_string()),
+                        "yaml": self.docs.get(&s).map_or_else(|| self.parts().to_yaml(None), to_yaml),
                     })
                 })
                 .collect(),

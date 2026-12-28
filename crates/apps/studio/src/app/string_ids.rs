@@ -356,6 +356,9 @@ pub enum Ask {
     Show { name: String, field: Field },
     /// **Rename it everywhere**.
     Rename(String),
+    /// Browse and make names without a destination field.
+    #[cfg(not(feature = "native"))]
+    Browse,
 }
 
 /// Where a name comes from.

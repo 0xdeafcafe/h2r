@@ -1078,6 +1078,8 @@ pub struct Converter<'a> {
     unit_hud_widgets: HashMap<u32, usize>,
     /// Converted `wphi`s of vehicle weapons ([`Self::weapon_hud`] seated).
     seated_huds: HashMap<u32, TagId>,
+    /// The transparent bitmap shared by the dedicated handheld picture widgets.
+    weapon_picture_bitmap: Option<TagId>,
     /// Direct-image sequences for crosshair overlays with source flag 1 set.
     direct_hud_bitmaps: HashMap<u32, TagId>,
     /// HUD bitmaps with an element colour's alpha ([`Self::hud_bitmap`]).
@@ -1158,6 +1160,7 @@ impl<'a> Converter<'a> {
             health_huds: HashMap::new(),
             unit_hud_widgets: HashMap::new(),
             seated_huds: HashMap::new(),
+            weapon_picture_bitmap: None,
             flag_panels: HashMap::new(),
             direct_hud_bitmaps: HashMap::new(),
             hud_bitmaps: HashMap::new(),
@@ -4134,7 +4137,7 @@ impl Converter<'_> {
     }
 
     fn rebuild_weapon_hud(&mut self, tag: &h1_map::Tag, seated: bool) -> Result<TagId> {
-        use crate::h1hud::{self, WeaponEntryKind as Kind, weapon::Interface};
+        use crate::h1hud::{self, WeaponEntryKind as Kind, weapon};
         let seat = |state: [u8; 20]| if seated { h1hud::seated_state(state) } else { state };
         let entries = h1hud::weapon_entries(self.h1, tag.id)?;
         let shader = |name: &str| {
@@ -4147,7 +4150,7 @@ impl Converter<'_> {
             shader(h1hud::STATIC_SHADER)?,
             shader(h1hud::TEXT_SHADER)?,
         );
-        let mut hud = Interface::new();
+        let mut hud = weapon::Interface::new();
         for (index, e) in entries.iter().enumerate() {
             let source = self.h1.tag(e.wphi)?.name.clone();
             let failure =
@@ -4264,6 +4267,19 @@ impl Converter<'_> {
                 .map_err(|err| failure(format!("{err:?}")))?;
             widget.state = seat(widget.state);
             hud.bitmap(e, widget)?;
+        }
+        if !seated {
+            let picture = match self.weapon_picture_bitmap {
+                Some(id) => id,
+                None => {
+                    let bitmap = weapon::picture_bitmap()
+                        .map_err(|why| Error::Invalid(format!("weapon picture bitmap: {why}")))?;
+                    let id = self.tree.push(weapon::PICTURE_BITMAP_PATH, bitmap);
+                    self.weapon_picture_bitmap = Some(id);
+                    id
+                }
+            };
+            hud.picture(picture, plain)?;
         }
         let mut root = hud.build()?;
         self.weapon_scope(tag.id, &tag.name, &mut root)?;

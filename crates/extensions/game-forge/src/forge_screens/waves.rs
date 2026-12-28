@@ -33,7 +33,7 @@ use forge_doc::waves::{Problem, ProblemKind};
 use super::sheet::{
     self, Act, Ask, Choice, Kind, NumberField, PickSpec, Sheet, SheetRow, TypeSpec,
 };
-use super::{hub, lock, screen};
+use super::{hub, links, lock, screen};
 
 /// What the session publishes for the Waves screens each tick.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -424,21 +424,15 @@ pub fn waves_sheet(f: &Facts) -> Sheet {
             plain,
             Edit::EnemyLimit,
         ),
-        page_row(
-            "Rounds...",
-            "Each round's skull and waves, and a round to add.",
-            Page::Rounds,
-        )
-        .value(&def.rounds.len().to_string()),
+        SheetRow::new("Rounds...", links::act(links::ROUNDS))
+            .describe("Each round's skull and waves, and a round to add.")
+            .value(&def.rounds.len().to_string()),
     ]);
     if !f.problems.is_empty() {
         rows.push(
-            page_row(
-                "Problems",
-                "What the waves ask for that the AI ground lacks.",
-                Page::Problems,
-            )
-            .value(&f.problems.len().to_string()),
+            SheetRow::new("Problems", links::act(links::PROBLEMS))
+                .describe("What the waves ask for that the AI ground lacks.")
+                .value(&f.problems.len().to_string()),
         );
     }
     rows.push(if f.testing {
@@ -933,7 +927,7 @@ pub fn drop_sheet(f: &Facts, zone: u8) -> Option<Sheet> {
                 labels,
                 choices,
             ),
-            SheetRow::new("Coordinates...", Act::Open(Kind::Coordinates))
+            SheetRow::new("Coordinates...", links::act(links::COORDINATES))
                 .describe("Where the drop zone stands and which way it faces."),
         ],
         focus: 0,

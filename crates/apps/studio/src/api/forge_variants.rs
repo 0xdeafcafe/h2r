@@ -44,7 +44,7 @@ const READ: MethodDef = def(
 
 const SET: MethodDef = def(
     m::FORGE_VARIANT_SET,
-    "Set a field the open Forge map variant writes of one entry: the value of the write that gives the field its value is replaced, so the edit adds no op. The value keeps the field's type (a number for an int or a float, a list of numbers for a vector, a string, <group>:<path> or null for a tag) and the document must still validate (`forge_doc::validate`); a field the variant does not write is refused, since Forge sets it. One undo step of the document (doc.undo). `asset` opens that variant first. Answers the document as forge.variant.read does",
+    "For field games, give a nonempty sorted list of engine indices for a scenery object, crate or machine. This appends one property and selects the object. Otherwise set a field the open Forge map variant writes of one entry: the value of the write that gives the field its value is replaced, so the edit adds no op. The value keeps the field's type (a number for an int or a float, a list of numbers for a vector, a string, <group>:<path> or null for a tag) and the document must still validate (`forge_doc::validate`); a field the variant does not write is refused, since Forge sets it. One undo step of the document (doc.undo). `asset` opens that variant first. Answers the document as forge.variant.read does",
     r#"{"asset?":"string (item:<package>:<n> or forge:<map>:<file>)","target":"string (added:<op> or base:<block>:<index>)","field":"string","value":"any"}"#,
     r#"{"asset":"string","things":"[{target,block,added,removed,item,piece,notes,fields}]","dirty":"boolean","open":"boolean"}"#,
     r#"{"target":"added:1","field":"position","value":[4,5,6]}"#,
@@ -61,7 +61,7 @@ const SAVE: MethodDef = def(
 const PLACE: MethodDef = def(
     m::FORGE_VARIANT_PLACE,
     "Place a palette item in the open Forge map variant: an add op of `block` with tag `item` and position `at`. With `marker` instead of `block` and `item`, a player spawn or a goal (the palette's spawns and goals): an add op of the starting points or the netgame flags, the goal with its flag type. Netgame equipment writes the spawner collection and game types. The document must still validate. With the own game in Forge (game.start {forge: true}) the same op goes to it as forge.propose, and forge.things is read again (game.status, forge.variant.read's `live`). One undo step of the document; an undo is not sent to the game. Answers the document as forge.variant.read does",
-    r#"{"block?":"string (a scenario block, weapons)","item?":"string (<group>:<path>)","marker?":"string (spawn, flag-spawn, flag-return, bomb-spawn, bomb-return, oddball-spawn, territory, hill)","at":"[x, y, z]"}"#,
+    r#"{"block?":"string (a level block, weapons)","item?":"string (<group>:<path>)","marker?":"string (spawn, flag-spawn, flag-return, bomb-spawn, bomb-return, oddball-spawn, territory, hill)","at":"[x, y, z]"}"#,
     r#"{"asset":"string","things":"[{target,block,added,removed,item,piece,notes,fields}]","dirty":"boolean","open":"boolean","live":"{things,changed,error}"}"#,
     r#"{"block":"weapons","item":"weap:objects\\weapons\\rifle","at":[1,2,3]}"#,
 );
@@ -209,6 +209,18 @@ fn set(app: &mut App, p: &P) -> Reply {
         .0
         .get("value")
         .ok_or_else(|| err(code::INVALID_PARAMS, "value is required"))?;
+    if field == "games" {
+        use forge_doc::{Property, games::GameSet};
+        let set: GameSet = serde_json::from_value(raw.clone()).map_err(|e| err(code::INVALID_PARAMS, e.to_string()))?;
+        if set.is_empty() {
+            return Err(err(code::INVALID_PARAMS, "Keep at least one game type ticked"));
+        }
+        let property = Property::Games((set != GameSet::ALL).then_some(set));
+        edit(app, ForgeAction::SetProperty { target: target.clone(), property })?;
+        run(app, Action::Forge(ForgeAction::Select(Some(target))))?;
+        let asset = open_asset(app)?;
+        return app.forge_variant_read(&asset).map_err(|e| err(code::FAILED, e));
+    }
     // The value takes the type the field has now.
     let value = {
         let open = app.forge_variants.open.as_ref().expect("checked above");
@@ -259,7 +271,7 @@ fn place(app: &mut App, p: &P) -> Reply {
     }
     let block = p.str("block")?;
     let block = BlockKind::from_name(block)
-        .ok_or_else(|| err(code::INVALID_PARAMS, format!("{block:?} is not a scenario block")))?;
+        .ok_or_else(|| err(code::INVALID_PARAMS, format!("{block:?} is not a level block")))?;
     let item = match value_from_json(&FieldValue::Tag(None), &json!(p.str("item")?)) {
         Ok(FieldValue::Tag(Some(tag))) => tag,
         Ok(_) => return Err(err(code::INVALID_PARAMS, "item is a tag (<group>:<path>)")),

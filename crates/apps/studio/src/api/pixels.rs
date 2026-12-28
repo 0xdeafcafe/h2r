@@ -594,7 +594,8 @@ fn keep(app: &mut App, p: &P) -> Reply {
             Some("auto") => None,
             Some(name) => Some(format_named(name).ok_or_else(|| bad(format!("format {name:?} is not one a picture is written in")))?),
         };
-        Some(Stored { format, copies: copies.unwrap_or(now.copies) })
+        let mip_count = if copies.is_some() { None } else { now.mip_count };
+        Some(Stored { format, copies: copies.unwrap_or(now.copies), mip_count, ..now })
     };
     let kept = if usual || format.is_some() || copies.is_some() { app.own_picture_keep(&tag, to) } else { app.own_kept() };
     let kept = kept.map_err(refused)?;
@@ -732,6 +733,7 @@ fn view(app: &mut App, p: &P) -> Reply {
     }
     seen::show(app, p, way.map(|(way, _)| way))?;
     app.bitmap_preview.orbit = orbit;
+    if to.is_some() { app.upscale_view(None, 0.5); }
     let page = &mut app.pixels.page;
     page.view = to.unwrap_or(page.view);
     page.look = look.unwrap_or(page.look);
@@ -767,7 +769,7 @@ fn size_of(p: &P, usual: [u32; 2]) -> Result<[u32; 2], RpcError> {
 }
 
 /// Writes a picture at `file`, which is outside Git.
-fn write_png(file: &str, png: &[u8]) -> Result<(), RpcError> {
+pub(super) fn write_png(file: &str, png: &[u8]) -> Result<(), RpcError> {
     let path = Path::new(file);
     super::docs::outside_git(path)?;
     if let Some(parent) = path.parent().filter(|d| !d.as_os_str().is_empty()) {

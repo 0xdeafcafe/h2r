@@ -1020,11 +1020,13 @@ fn every_retail_weapon_hud_element_is_placed() {
                         }
                     }
                 }
-                assert_eq!(
-                    (bitmaps.len(), texts.len()),
-                    (0, 0),
-                    "{path} has extra widgets"
-                );
+                let pictures: Vec<_> = bitmaps.collect();
+                assert_eq!((pictures.len(), texts.len()), (2, 0), "{path}");
+                for picture in &pictures {
+                    assert_eq!(picture.get("name"), Some(&Val::text(h1hud::WEAPON_PICTURE_WIDGET)), "{path}");
+                    assert_eq!(picture.get("sequence_full"), Some(&Val::Int(0)), "{path}");
+                }
+                assert_eq!(pictures[0].get("bitmap"), pictures[1].get("bitmap"), "{path}");
                 interfaces += 1;
             }
         }

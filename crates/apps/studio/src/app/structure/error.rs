@@ -22,3 +22,5 @@ impl fmt::Display for StructureError {
         f.write_str(m)
     }
 }
+
+impl std::error::Error for StructureError {}

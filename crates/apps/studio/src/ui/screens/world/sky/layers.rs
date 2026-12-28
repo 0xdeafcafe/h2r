@@ -1,5 +1,5 @@
 //! What is in the sky before its backdrop: stars, moons, planets, a ring,
-//! clouds, far hills and pieces, and the clouds with depth over all of them.
+//! clouds, far hills and pieces, or the clouds a level has in a tag of its own.
 //! The nearest is at the top, as in a picture's layers
 //! (docs/apps/studio/design/skybox.md, "The list").
 
@@ -13,12 +13,13 @@ use crate::app::shortcuts::Command;
 use crate::app::sky_list::{self, Arrange, Item, Picked, Press, SkyAction};
 use crate::app::clouds;
 use crate::app::{App, pools};
-use crate::ui::kit::button::{Button, Tone};
+use crate::ui::kit::button::Button;
 use crate::ui::kit::drag::{self, Cargo, Carried};
 use crate::ui::kit::feedback::Level;
 use crate::ui::kit::field::{Combo, TextField};
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::menu::{self, MenuRow};
+use crate::ui::kit::rename::Draft;
 use crate::ui::kit::row::Row;
 use crate::ui::kit::tips::{Bound, Tip};
 use crate::ui::kit::tokens::{size, space};
@@ -69,7 +70,6 @@ pub(in crate::ui::screens) fn icon(kind: &Kind) -> Icon {
 
 /// Which list a carried row belongs to.
 const LIST: &str = "sky-list";
-const HAS_DEPTH: &str = "This level has its clouds with depth. Pick them in the list";
 
 /// The changes that were asked for, and what became of what is done already.
 pub(in crate::ui::screens) type Asked = (Vec<Op>, Result<(), String>);
@@ -85,7 +85,8 @@ enum Do {
 #[derive(Default)]
 pub(in crate::ui::screens) struct List {
     /// The name being typed, and whose it is.
-    typed: Option<(String, String)>,
+    typed: Option<Draft<String>>,
+    naming: Option<Draft<String>>,
 }
 
 impl List {
@@ -96,11 +97,11 @@ impl List {
         let ui = cx.ui;
         let sky = dials.sky;
         let mut asked = Vec::new();
-        let done = rows(cx, dials.hour, "", &mut asked);
+        let done = rows(cx, dials.hour, "", &mut asked, &mut self.naming);
         if sky.layers.is_empty() {
             land::say(ui, Level::Info, "Nothing painted is in the sky but its colours");
         }
-        let done = done.and(add(cx, sky, &mut asked));
+        add(cx, sky, &mut asked);
         let picked = cx.app.sky_picked().clone();
         let id = match picked.lead() {
             None => return (asked, done),
@@ -117,9 +118,9 @@ impl List {
     }
 
     /// Only the rows, those with `find` in their name.
-    pub(in crate::ui::screens) fn rows(cx: &mut Cx<'_, '_>, hour: f32, find: &str) -> Asked {
+    pub(in crate::ui::screens) fn rows(&mut self, cx: &mut Cx<'_, '_>, hour: f32, find: &str) -> Asked {
         let mut asked = Vec::new();
-        let done = rows(cx, hour, find, &mut asked);
+        let done = rows(cx, hour, find, &mut asked, &mut self.naming);
         (asked, done)
     }
 
@@ -130,20 +131,21 @@ impl List {
         if count > 1 {
             land::say(ui, Level::Info, &format!("{count} are picked. The numbers are those of {}", pools::words(id)));
         }
-        let mut text = self.typed.take().filter(|(of, _)| of == id).map_or_else(|| pools::words(id), |(_, text)| text);
+        if self.typed.as_ref().is_none_or(|draft| draft.of != id) {
+            self.typed = Some(Draft::new(id.to_owned(), &pools::words(id)).unfocused());
+        }
         let tip = Tip::new("Name", "What it is called here and in the sky's file");
-        let mut asked = None;
+        let mut finished = None;
         land::property(ui, "sky-layer-name", tip, None, |w| {
-            TextField::new("sky-layer-name", tip, "", w).show(ui, &mut text);
-            if ui.is_item_active() {
-                self.typed = Some((id.to_owned(), text.clone()));
-            } else if ui.is_item_deactivated_after_edit() {
-                asked = Some(text);
+            if let Some(draft) = &mut self.typed {
+                let field = TextField::new("sky-layer-name", tip, "", w);
+                finished = draft.show_checked(ui, field, |name| rename_layer(cx.app, &Item::Layer(id.to_owned()), name));
             }
         });
-        let Some(name) = asked else { return Ok(()) };
-        cx.app.sky_pick(vec![Item::Layer(id.to_owned())]);
-        cx.app.sky_arrange(&Arrange::Rename(name))
+        if finished.is_some() {
+            self.typed = None;
+        }
+        Ok(())
     }
 }
 
@@ -175,7 +177,17 @@ fn says(kind: &Kind, hour: f32) -> String {
     }
 }
 
-fn rows(cx: &mut Cx<'_, '_>, hour: f32, find: &str, asked: &mut Vec<Op>) -> Result<(), String> {
+fn rename_layer(app: &mut App, item: &Item, name: &str) -> Result<(), String> {
+    let before = app.sky_picked().all().to_vec();
+    app.sky_pick(vec![item.clone()]);
+    let result = app.sky_arrange(&Arrange::Rename(name.to_owned()));
+    if result.is_err() && app.sky_picked().all() != before.as_slice() {
+        app.sky_pick(before);
+    }
+    result
+}
+
+fn rows(cx: &mut Cx<'_, '_>, hour: f32, find: &str, asked: &mut Vec<Op>, naming: &mut Option<Draft<String>>) -> Result<(), String> {
     let ui = cx.ui;
     let find = find.trim().to_lowercase();
     let rows: Vec<sky_list::Row> = cx.app.sky_rows();
@@ -188,6 +200,12 @@ fn rows(cx: &mut Cx<'_, '_>, hour: f32, find: &str, asked: &mut Vec<Op>) -> Resu
         let on = picked.has(&row.item);
         let name = row.name();
         if !name.to_lowercase().contains(&find) {
+            continue;
+        }
+        if let Some(draft) = naming.as_mut().filter(|draft| row.item.layer() == Some(draft.of.as_str())) {
+            if draft.row_checked(ui, "sky-layer-rename", size::ROW, |name| rename_layer(cx.app, &row.item, name)).is_some() {
+                *naming = None;
+            }
             continue;
         }
         let face = row.item.layer().and_then(|id| cx.app.sky_small_picture(id)).and_then(|(key, face)| cx.studio.map_list.picture(cx.gpu, &key, &face));
@@ -212,7 +230,8 @@ fn rows(cx: &mut Cx<'_, '_>, hour: f32, find: &str, asked: &mut Vec<Op>) -> Resu
             (Item::Volume, false) => ("Hide", "Takes them out of the pictures here until ick closes. The level keeps them"),
             _ => ("Hide", "Takes it out of the sky and keeps it here. With Option all the others are hidden, and again all are shown"),
         };
-        let hit = line.trail_on_hover(Icon::Show, eye, does).show(ui);
+        let hit = line.eye(!row.hidden, eye, does).show(ui);
+        let mut rename = hit.rename;
         if hit.at.hovered {
             over = Some(row.item.clone());
         }
@@ -231,7 +250,7 @@ fn rows(cx: &mut Cx<'_, '_>, hour: f32, find: &str, asked: &mut Vec<Op>) -> Resu
         if let Some(id) = row.item.layer() {
             drag::carry(ui, &hit.at, || Carried {
                 what: Cargo::Entry { of: LIST.into(), key: id.to_owned() },
-                name,
+                name: name.clone(),
                 icon,
                 picture: None,
                 count: if on { picked.all().len() } else { 1 },
@@ -243,6 +262,14 @@ fn rows(cx: &mut Cx<'_, '_>, hour: f32, find: &str, asked: &mut Vec<Op>) -> Resu
         }
         if let Some(_menu) = menu::context(ui, &id, &hit.at) {
             act = act.or(row_menu(ui, &rows, &picked));
+            if row.item.layer().is_some() {
+                menu::rule(ui);
+                rename |= MenuRow::new("sky-rename", "Rename").does("Changes the layer name").key(Bound::Own("F2")).show(ui);
+            }
+        }
+        if rename && let Some(layer) = row.item.layer() {
+            *naming = Some(Draft::new(layer.to_owned(), &name));
+            crate::perf::keep_drawing("sky layer rename");
         }
     }
     let foot = ui.cursor_screen_pos()[1];
@@ -325,33 +352,35 @@ fn row_menu(ui: &Ui, rows: &[sky_list::Row], picked: &Picked) -> Option<Do> {
     act
 }
 
-/// The one list of all that can be put in: what is painted, and the clouds
-/// with depth.
-pub(in crate::ui::screens) fn add(cx: &mut Cx<'_, '_>, sky: &Sky, asked: &mut Vec<Op>) -> Result<(), String> {
+/// The one list of all that can be put in.
+pub(in crate::ui::screens) fn add(cx: &mut Cx<'_, '_>, sky: &Sky, asked: &mut Vec<Op>) {
     let ui = cx.ui;
     let mut picked = None;
     land::acts(ui, |w| {
         let tip = Tip::new("Add", "Puts something more in the sky");
-        let words: Vec<&str> = ADDS.iter().map(|(words, _)| *words).chain(["Clouds with depth"]).collect();
+        let words: Vec<&str> = ADDS.iter().map(|(words, _)| *words).collect();
         let full = (sky.layers.len() >= sky_edit::doc::MAX_LAYERS).then_some("A sky holds no more than this");
         picked = Combo::new("sky-add", tip, "Add to the sky", w).icon(Icon::Add).off(full).choose(ui, &words, usize::MAX);
     });
-    let Some(n) = picked else { return Ok(()) };
-    if let Some((_, word)) = ADDS.get(n) {
-        let kind = new(word);
-        let at = Some(place(&sky.layers, &kind));
-        let id = sky.new_id(word);
-        cx.app.sky_pick(vec![Item::Layer(id.clone())]);
-        asked.push(Op::PutLayer { layer: Layer::new(id, kind), at });
-        return Ok(());
+    if let Some(op) = picked.and_then(|n| add_layer(cx.app, sky, n)) {
+        asked.push(op);
     }
-    add_volume(cx.app)
 }
 
-fn add_volume(app: &mut App) -> Result<(), String> {
-    let done = if app.sky_has_volume() { Err(HAS_DEPTH.to_owned()) } else { clouds::add(app).map(|said| app.info(said)) };
-    app.sky_pick(vec![Item::Volume]);
-    done
+pub(in crate::ui::screens) fn add_rows(ui: &Ui, app: &mut App, sky: &Sky) -> Option<Op> {
+    let full = (sky.layers.len() >= sky_edit::doc::MAX_LAYERS).then_some("A sky holds no more than this");
+    ADDS.iter().enumerate().find_map(|(n, &(name, word))| {
+        if MenuRow::new(word, name).off(full).show(ui) { add_layer(app, sky, n) } else { None }
+    })
+}
+
+fn add_layer(app: &mut App, sky: &Sky, n: usize) -> Option<Op> {
+    let (_, word) = ADDS.get(n)?;
+    let kind = new(word);
+    let at = Some(place(&sky.layers, &kind));
+    let id = sky.new_id(word);
+    app.sky_pick(vec![Item::Layer(id.clone())]);
+    Some(Op::PutLayer { layer: Layer::new(id, kind), at })
 }
 
 /// Under the numbers: nearer, further and out.
@@ -365,19 +394,19 @@ pub(in crate::ui::screens) fn order(cx: &mut Cx<'_, '_>, sky: &Sky, picked: &Pic
     };
     let mut what = None;
     land::acts(ui, |w| {
-        let w = ((w - 2.0 * space::ICON) / 3.0).floor();
-        if Button::new("sky-nearer", "Nearer", "Puts it before the next one").width(w).off(end(true, "Nothing is nearer")).show(ui) {
-            what = Some(Arrange::Nearer);
-        }
-        ui.same_line_with_spacing(0.0, space::ICON);
-        if Button::new("sky-further", "Further", "Puts it behind the next one").width(w).off(end(false, "Nothing is further off")).show(ui) {
-            what = Some(Arrange::Further);
-        }
-        ui.same_line_with_spacing(0.0, space::ICON);
-        let off = volume.then_some(sky_list::VOLUME_ALONE);
-        if Button::new("sky-layer-remove", "Remove", "Takes it out of the sky").tone(Tone::Danger).width(w).off(off).show(ui) {
-            what = Some(Arrange::Remove);
-        }
+        crate::ui::kit::bar::action_group_spaced(ui, space::icon(), |buttons| {
+            let w = ((w - 2.0 * space::icon()) / 3.0).floor();
+            if buttons.show(Button::new("sky-nearer", "Nearer", "Puts it before the next one").width(w).off(end(true, "Nothing is nearer"))) {
+                what = Some(Arrange::Nearer);
+            }
+            if buttons.show(Button::new("sky-further", "Further", "Puts it behind the next one").width(w).off(end(false, "Nothing is further off"))) {
+                what = Some(Arrange::Further);
+            }
+            let off = volume.then_some(sky_list::VOLUME_ALONE);
+            if buttons.show(Button::new("sky-layer-remove", "Remove", "Takes it out of the sky").width(w).off(off)) {
+                what = Some(Arrange::Remove);
+            }
+        });
     });
     what.map_or(Ok(()), |what| cx.app.sky_arrange(&what))
 }

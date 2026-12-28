@@ -112,7 +112,22 @@ impl ImageSource for FakeSource {
                 )));
             }
         }
-        let png = bitmap_edit::encode_png(SIDE, SIDE, &Self::picture(&req.prompt))
+        let (side, rgba) = if req.prompt.contains(crate::asset_maker::references::ALTERNATIVE_SHEET) {
+            let row = SIDE as usize * 4;
+            let mut sheet = Vec::with_capacity(row * SIDE as usize * 4);
+            for pair in 0..2 {
+                let left = Self::picture(&format!("{pair} left {}", req.prompt));
+                let right = Self::picture(&format!("{pair} right {}", req.prompt));
+                for (a, b) in left.chunks_exact(row).zip(right.chunks_exact(row)) {
+                    sheet.extend_from_slice(a);
+                    sheet.extend_from_slice(b);
+                }
+            }
+            (2 * SIDE, sheet)
+        } else {
+            (SIDE, Self::picture(&req.prompt))
+        };
+        let png = bitmap_edit::encode_png(side, side, &rgba)
             .map_err(|e| GenError::Failed(e.to_string()))?;
         let path = req.work_dir.join("fake.png");
         std::fs::write(&path, png).map_err(|e| GenError::Failed(format!("{}: {e}", path.display())))?;

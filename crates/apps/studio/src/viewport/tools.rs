@@ -19,7 +19,6 @@ use scenario_edit::{BlockKind, geometry};
 
 use super::{GizmoSurface, StageAction, ViewportView, pick_click, snap_to_grid};
 use super::stage::Stage;
-#[cfg(feature = "native")]
 use crate::app::interact::{Payload, Target};
 
 /// Where a picture's cursor points: the camera the picture was drawn
@@ -210,7 +209,6 @@ impl ViewportView {
 
     /// One of the tag `asset` where the cursor meets the level: as a drop of
     /// it there, turned as a new entry is. It stays armed.
-    #[cfg(feature = "native")]
     fn place_tag(&self, stage: &mut dyn Stage, asset: String, pointer: &Pointer, actions: &mut Vec<StageAction>) {
         let Some(hit) = self.level_hit(stage, pointer) else {
             stage.desk_mut().error("Place it on the level: nothing is under the cursor");
@@ -308,8 +306,6 @@ impl ViewportView {
             }
             return;
         }
-        // Nothing arms this in a build without tags to place.
-        #[cfg(feature = "native")]
         if let Some(asset) = self.placing_tag.clone() {
             self.place_tag(stage, asset, pointer, actions);
             return;
@@ -370,7 +366,11 @@ impl ViewportView {
             && from_surface == surface
         {
             self.volume_from = None;
-            match drawn_volume(from, hit.unwrap_or(from)) {
+            let Some(to) = hit.filter(|_| pointer.uv.into_iter().all(|v| (0.0..1.0).contains(&v))) else {
+                stage.desk_mut().info("Release on the level to place the other corner");
+                return;
+            };
+            match drawn_volume(from, to) {
                 Some(frame) => {
                     actions.push(StageAction::AddVolume {
                         frame: Some(frame),

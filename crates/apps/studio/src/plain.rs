@@ -209,10 +209,10 @@ pub fn told(raw: &str) -> String {
 /// Then [`said`]'s, with the raw text kept for the Log.
 pub fn shown(words: &str) -> Cow<'_, str> {
     if !words.lines().any(marked) {
-        return Cow::Borrowed(words);
+        return host_shell::words::say(words);
     }
     keep(words);
-    Cow::Owned(said(words))
+    Cow::Owned(host_shell::words::say(&said(words)).into_owned())
 }
 
 /// Keeps `raw` for the Log, once however often it is drawn.

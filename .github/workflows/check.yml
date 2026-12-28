@@ -1,0 +1,129 @@
+name: Branch check
+run-name: "${{ inputs.name }} · ${{ inputs.packages }} ${{ inputs.filter }} · ${{ inputs.parts }} parts"
+
+on:
+  workflow_dispatch:
+    inputs: &selection
+      name:
+        description: Branch or lane name (also cancels an older check of this lane on master)
+        type: string
+        required: true
+      commit:
+        description: Full trusted commit SHA for an owner dispatch on master, otherwise the selected ref
+        type: string
+        default: ''
+      packages:
+        description: Comma-separated packages or - for extra checks only
+        type: string
+        required: true
+      filter:
+        description: Optional nextest filterset
+        type: string
+        default: ''
+      parts:
+        description: Number of test runners (1 to 32)
+        type: number
+        default: 1
+      errors:
+        description: Also check all compile errors in these comma-separated packages and Studio web
+        type: string
+        default: ''
+      docs:
+        description: Also run package doctests
+        type: boolean
+        default: false
+      wasm:
+        description: Also run the browser checks
+        type: boolean
+        default: false
+      all:
+        description: Recheck all named packages regardless of recorded passes
+        type: boolean
+        default: false
+  workflow_call:
+    inputs: *selection
+
+permissions:
+  contents: read
+
+concurrency:
+  group: branch-check-${{ github.ref }}-${{ inputs.commit != '' && inputs.name || '' }}
+  cancel-in-progress: true
+
+jobs:
+  selection:
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Validate the request before checking out any code
+        env:
+          SHA: ${{ inputs.commit }}
+          PACKAGES: ${{ inputs.packages }}
+          ERRORS: ${{ inputs.errors }}
+          EXTRA: ${{ inputs.wasm }}
+          OWNER: ${{ github.actor == github.repository_owner && github.triggering_actor == github.repository_owner }}
+        run: |
+          if [[ $GITHUB_EVENT_NAME == workflow_dispatch && $OWNER != true ]]; then
+            echo 'Only the repository owner can dispatch a branch check.' >&2
+            exit 1
+          fi
+          if [[ -n $SHA ]]; then
+            [[ $GITHUB_EVENT_NAME == workflow_dispatch && $GITHUB_REF == refs/heads/master && $SHA =~ ^[0-9a-f]{40}$ ]]
+          fi
+          [[ $PACKAGES != - || -n $ERRORS || $EXTRA == true ]]
+
+  repo:
+    needs: selection
+    uses: ./.github/workflows/preflight.yml
+    with:
+      focused: true
+      commit: ${{ inputs.commit }}
+
+  tests:
+    needs: repo
+    if: inputs.packages != '-'
+    uses: ./.github/workflows/tests.yml
+    with:
+      suite: branch
+      preflight: true
+      packages: ${{ inputs.packages }}
+      commit: ${{ inputs.commit }}
+      filter: ${{ inputs.filter }}
+      parts: ${{ inputs.parts }}
+      docs: ${{ inputs.docs }}
+      all: ${{ inputs.all }}
+
+  types:
+    needs: repo
+    if: inputs.errors != '' || inputs.wasm
+    name: Types (${{ matrix.check }})
+    strategy:
+      fail-fast: true
+      matrix:
+        check: ${{ fromJSON(inputs.errors && inputs.wasm && '["packages","wasm"]' || inputs.errors && '["packages"]' || '["wasm"]') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      CARGO_BUILD_JOBS: 4
+      CARGO_INCREMENTAL: '0'
+      CC: clang
+      CXX: clang++
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          ref: ${{ inputs.commit || github.sha }}
+      - uses: ./.github/actions/setup
+        with:
+          platform: ${{ matrix.check == 'packages' && 'linux' || '' }}
+          rust: ${{ matrix.check == 'wasm' && '--target wasm32-unknown-unknown' || '' }}
+          sccache: ${{ matrix.check == 'packages' }}
+      - uses: ./.github/actions/wasm
+        if: matrix.check == 'wasm'
+      - name: Check packages and tests
+        if: matrix.check == 'packages'
+        env:
+          ERRORS: ${{ inputs.errors }}
+        run: scripts/ci/test-packages.sh errors
+      - name: Check the slim browser build
+        if: matrix.check == 'packages'
+        run: cargo check --locked --keep-going -p studio --no-default-features --features web

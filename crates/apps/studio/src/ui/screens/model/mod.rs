@@ -11,6 +11,9 @@
 //! and `model.damage.*` work on too. Every edit is one step of Undo. A thing
 //! with no model yet has the ways to start one there ([`blank`]).
 
+#[cfg(feature = "native")]
+pub(super) mod source;
+
 mod blank;
 mod bring;
 #[cfg_attr(not(feature = "native"), path = "no_build.rs")]
@@ -34,7 +37,7 @@ use dear_imgui_rs::{Key, StyleVar, Ui};
 use map::TagId;
 
 use self::parts::{Draft, Picking, WEAPONS, candidates, find, short, tidy};
-use super::lit_by::{LIGHT_TOOLS_W, light_tools, time_tools, time_tools_w};
+use super::lit_by;
 use super::tag;
 use crate::app::frame;
 use crate::app::model_damage::edit::Edit;
@@ -48,6 +51,7 @@ use crate::app::{Action, App, Doc};
 use crate::ui::interact;
 use crate::ui::kit::button::{Button, Tool};
 use crate::ui::kit::field::{Combo, Number};
+use crate::ui::kit::form::Settings;
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::menu::{self, MenuRow};
 use crate::ui::kit::tips::{Bound, Tip};
@@ -59,10 +63,6 @@ use crate::ui::shell::{Bars, Cell, Cx, Pane, Place, Screen, Status};
 const ID: &str = crate::fields::model_view::ID;
 /// How tall the tables start.
 const TABLE_H: f32 = 304.0;
-const LOOK_W: f32 = 136.0;
-const FITS_W: f32 = 120.0;
-const WITH_W: f32 = 150.0;
-const LEFT_W: f32 = 64.0;
 /// What the places of the panes are kept as while the Wrap bench is on.
 const WRAP_PAGE: &str = "model-wrap";
 const SHOW_W: f32 = 72.0;
@@ -183,6 +183,14 @@ impl Desk {
             Ok(_) => self.refused = None,
             Err(why) => self.said(app, &why),
         }
+    }
+
+    /// Renames a look. The field that submitted the name shows any refusal.
+    fn rename_look(&mut self, app: &mut App, f: &Facts, index: usize, name: &str) -> Result<(), String> {
+        app.model_setup_edit(f.tag, SetupEdit::Rename { index, name: name.trim().to_owned() })?;
+        self.fresh = None;
+        self.refused = None;
+        Ok(())
     }
 
     /// Changes the damage: in every look when a step is `new`, else what the
@@ -415,7 +423,8 @@ impl Model {
             if io.key_shift() { clock.step(swing, false) } else { clock.run(!clock.runs()) }
         }
         if ui.is_key_pressed(Key::F) {
-            let (part, point) = (self.desk.part.clone(), self.desk.point.clone());
+            let part = io.key_shift().then(|| self.desk.part.clone()).flatten();
+            let point = io.key_shift().then(|| self.desk.point.clone()).flatten();
             self.view.frame(cx, f, part.as_deref(), point.as_deref());
         }
         if let Some(part) = self.desk.part.clone().filter(|_| !wrapping && ui.is_key_pressed(Key::H)) {
@@ -439,59 +448,70 @@ impl Model {
 
     fn look_tools(&mut self, cx: &mut Cx<'_, '_>, f: &Facts, bench: Bench) {
         let ui = cx.ui;
-        let names: Vec<&str> = f.setup.variants.iter().map(|v| if v.name.is_empty() { "(no name)" } else { v.name.as_str() }).collect();
-        let on = f.setup.variant.unwrap_or(names.len());
-        let none = names.is_empty().then_some("It has no look yet: make one from what it shows");
-        bar::word(ui, "Look");
-        let tip = Tip::new("Look", "What the picture wears").key(Bound::Own("[ ]"));
-        if let Some(n) = Combo::new("model-look", tip, names.get(on).copied().unwrap_or("None"), LOOK_W).bar().off(none).choose(ui, &names, on) {
-            self.desk.edit(cx.app, f, SetupEdit::Select(Some(n)));
-        }
         match bench {
-            Bench::Damage => return self.damage_tools(cx, f),
+            Bench::Damage => {
+                let (Some(plan), Some(_)) = (&f.plan, &f.hurt) else { return };
+                let off = (!plan.known).then_some("Give it health first");
+                let new = cx.app.model_view.state.blows.is_empty().then_some("It is as new");
+                if Tool::new("model-mend", Icon::Refresh, "Mend it", "Puts the thing in the picture back as new").off(off.or(new)).show(ui) {
+                    cx.app.model_mend(f.tag);
+                }
+                return;
+            }
             Bench::Bumps => return self.bumps.tools(cx, f, &mut self.desk),
             _ => {}
         }
-        bar::next(ui);
-        let new = Button::new("model-new-look", "New from this", "Makes a look of what the picture shows, and waits for its name")
+        let new = Button::new("model-new-look", "New from this", "Makes a look of what the picture shows")
             .icon(Icon::Add)
             .key(Bound::Own("Cmd+D"))
             .off(f.full());
         if bar::centred(ui, size::BUTTON, || new.show(ui)) {
             self.desk.keep(cx.app, f);
         }
-        let point = f.setup.fitting_points().first().map(|p| (*p).to_owned());
+    }
+
+    fn look_settings(&mut self, cx: &mut Cx<'_, '_>, f: &Facts, rows: &Settings, point: Option<&str>) {
+        let ui = cx.ui;
+        let names: Vec<&str> = f.setup.variants.iter().map(|v| if v.name.is_empty() { "(no name)" } else { v.name.as_str() }).collect();
+        let on = f.setup.variant.unwrap_or(names.len());
+        let none = names.is_empty().then_some("It has no look yet");
+        let tip = Tip::new("Look", "What the picture wears").key(Bound::Own("[ ]"));
+        if let Some(n) = rows.show(ui, "Look", |width| {
+            Combo::new("model-look", tip, names.get(on).copied().unwrap_or("None"), width).off(none).choose(ui, &names, on)
+        }) {
+            self.desk.edit(cx.app, f, SetupEdit::Select(Some(n)));
+        }
         if let (Some(point), Some(look)) = (point, f.look()) {
-            bar::gap(ui);
-            bar::word(ui, &point);
-            let now = look.fitted(&point).and_then(|o| o.object.as_deref());
-            let mut worn: Vec<&str> = f.setup.variants.iter().filter_map(|v| v.fitted(&point)?.object.as_deref()).collect();
+            let now = look.fitted(point).and_then(|o| o.object.as_deref());
+            let mut worn: Vec<&str> = f.setup.variants.iter().filter_map(|v| v.fitted(point)?.object.as_deref()).collect();
             worn.sort_unstable();
             worn.dedup();
             let mut names = vec!["None"];
             names.extend(worn.iter().map(|w| short(w)));
             let on = now.and_then(|n| worn.iter().position(|w| *w == n)).map_or(0, |n| n + 1);
-            let tip = Tip::new(&point, "What the look carries there: any that another look has. The table takes others");
-            if let Some(n) = Combo::new("model-fits", tip, names[on], FITS_W).bar().off(f.off()).choose(ui, &names, on) {
+            let tip = Tip::new(point, "What the look carries at this point");
+            if let Some(n) = rows.show(ui, "Fitted", |width| {
+                Combo::new("model-fits", tip, names[on], width).off(f.off()).choose(ui, &names, on)
+            }) {
                 let object = n.checked_sub(1).map(|n| worn[n].to_owned());
-                self.desk.edit(cx.app, f, SetupEdit::Fit { index: look.index, marker: point.clone(), object });
+                self.desk.edit(cx.app, f, SetupEdit::Fit { index: look.index, marker: point.to_owned(), object });
             }
         }
     }
 
-    fn damage_tools(&mut self, cx: &mut Cx<'_, '_>, f: &Facts) {
+    fn damage_settings(&mut self, cx: &mut Cx<'_, '_>, f: &Facts, rows: &Settings) {
         let ui = cx.ui;
         let (Some(plan), Some(hurt)) = (&f.plan, &f.hurt) else { return };
-        let off = (!plan.known).then_some("Nothing hurts it yet: give it health first");
-        bar::gap(ui);
-        bar::word(ui, "Hit with");
+        let off = (!plan.known).then_some("Give it health first");
         let weapons = self.weapons(cx.app);
         let mut names = vec!["A tenth of it"];
         names.extend(weapons.iter().map(|w| short(w)));
         let on = self.desk.with.as_ref().and_then(|(t, _)| weapons.iter().position(|w| w == t)).map_or(0, |n| n + 1);
-        let tip = Tip::new("Hit with", "What a click on a part does to it: a tenth of its health, or one hit of a weapon");
+        let tip = Tip::new("Hit with", "A tenth of its health, or one hit from a weapon");
         let shown = picture::with_words(&self.desk);
-        if let Some(n) = Combo::new("model-hit-with", tip, &shown, WITH_W).bar().icon(Icon::Weapon).off(off).choose(ui, &names, on) {
+        if let Some(n) = rows.show(ui, "Hit with", |width| {
+            Combo::new("model-hit-with", tip, &shown, width).icon(Icon::Weapon).off(off).choose(ui, &names, on)
+        }) {
             self.desk.with = None;
             if let Some(weapon) = n.checked_sub(1).map(|n| weapons[n].clone()) {
                 let doc = cx.app.shown_tags();
@@ -501,20 +521,57 @@ impl Model {
                 }
             }
         }
-        bar::gap(ui);
-        bar::word(ui, "Left");
         let mut left = hurt.whole * 100.0;
-        let tip = Tip::new("Left", "How much of its health is left. Drag it to see the whole thing wear down");
-        let number = Number::new("model-left", tip, LEFT_W).step(0.5, 0).unit("%").ends([0.0, 100.0]).off(off);
-        if bar::centred(ui, size::FIELD, || number.show(ui, &mut left))
+        let tip = Tip::new("Left", "How much of the object's health is left");
+        if rows.show(ui, "Left", |width| {
+            Number::new("model-left", tip, width).step(0.5, 0).unit("%").ends([0.0, 100.0]).off(off).show(ui, &mut left)
+        })
             && let Err(why) = cx.app.model_blow(f.tag, Blow::Left((left / 100.0).clamp(0.0, 1.0)), 1)
         {
             self.desk.said(cx.app, &why);
         }
-        bar::next(ui);
-        let new = cx.app.model_view.state.blows.is_empty().then_some("It is as new");
-        if Tool::new("model-mend", Icon::Refresh, "Mend it", "Puts the thing in the picture back as new").off(off.or(new)).show(ui) {
-            cx.app.model_mend(f.tag);
+    }
+
+    fn settings(&mut self, cx: &mut Cx<'_, '_>, f: &Facts, bench: Bench) {
+        let ui = cx.ui;
+        let swing = self.view.swing();
+        let looks = !f.setup.target.alone() && !matches!(bench, Bench::Shape | Bench::Wrap);
+        let can_fit = looks && !matches!(bench, Bench::Damage | Bench::Bumps) && f.look().is_some();
+        let point = can_fit.then(|| f.setup.fitting_points().first().copied()).flatten();
+        let damage = bench == Bench::Damage && f.plan.is_some() && f.hurt.is_some();
+        let mut labels = vec!["Backdrop", "Lit from", "Brightness"];
+        labels.extend(looks.then_some("Look"));
+        labels.extend(point.map(|_| "Fitted"));
+        labels.extend(swing.map(|_| "Time"));
+        if damage {
+            labels.extend(["Hit with", "Left"]);
+        }
+        if bench == Bench::Shape {
+            labels.push("Seen from");
+        }
+        if bench == Bench::Wrap {
+            labels.extend(["Material", "Wearing", "Sheet", "Compare"]);
+        }
+        let rows = Settings::new(ui, &labels);
+        rows.show(ui, "Backdrop", |width| lit_by::backdrop(cx, "model-backdrop", width));
+        // A shape that is worked on has the key for what hangs together.
+        let next = if bench == Bench::Shape { Bound::None } else { Bound::Own("L") };
+        rows.show(ui, "Lit from", |width| lit_by::lit_from(cx, "model-lit-from", width, next, false));
+        rows.show(ui, "Brightness", |width| lit_by::brightness(cx, "model-brightness", width));
+        if looks {
+            self.look_settings(cx, f, &rows, point);
+        }
+        if damage {
+            self.damage_settings(cx, f, &rows);
+        }
+        if bench == Bench::Shape {
+            rows.show(ui, "Seen from", |width| self.shape.seen_from(cx, "shape-seen", width));
+        }
+        if bench == Bench::Wrap {
+            self.lay.settings(cx, &rows);
+        }
+        if let Some(swing) = swing {
+            rows.show(ui, "Time", |width| lit_by::time_field(cx, "model-time", width, swing));
         }
     }
 
@@ -528,10 +585,15 @@ impl Model {
             Combo::new("model-show", tip, "Show", SHOW_W).bar().list(ui, || self.show_rows(cx, f));
             bar::gap(ui);
         }
-        // A shape that is worked on has the key for what hangs together.
-        let next = if bench == Bench::Shape { Bound::None } else { Bound::Own("L") };
-        time_tools(cx, ["model-runs", "model-time"], self.view.swing(), Bound::Own("T"));
-        light_tools(cx, ["model-light", "model-lit-from"], [Bound::Own("Z"), next]);
+        Settings::popup(ui, "model-settings", || self.settings(cx, f, bench));
+        bar::next(ui);
+        if self.view.swing().is_some() {
+            lit_by::run_tool(cx, "model-runs", Bound::Own("T"));
+            bar::next(ui);
+        }
+        if Tool::new("model-light", Icon::Light, "Light", "Shows the light or the model's plain colours").switch(cx.app.lit()).key(Bound::Own("Z")).show(ui) {
+            cx.actions.push(cx.app.other_light());
+        }
         bar::next(ui);
         if let Some(link) = tag::front(cx.app).map(|(link, _)| link.clone()) {
             tag::bar::whole(cx, &link, Some(f.tag));
@@ -670,8 +732,8 @@ impl Screen for Model {
                 // What was just started, or is a copy of yours, says what it lacks.
                 let whole = self.desk.part.is_none() && self.desk.point.is_none();
                 if let Some(hlmt) = f.setup.target.hlmt.filter(|_| whole) {
-                    let tip = Tip::new(tag::bar::REACH_WORDS, "Which levels the edits you save to the model change");
-                    parts::property(cx.ui, "model-reach", tip, "", None, |w| tag::bar::reach(cx.ui, cx.app, &mut cx.studio.tags, hlmt, w));
+                    let tip = Tip::new(tag::reach::WORDS, "What an edit of the model changes: one thing, all that uses it on this map, or every map");
+                    parts::property(cx.ui, "model-reach", tip, "", None, |w| tag::reach::draw(cx.ui, cx.app, &mut cx.studio.tags, hlmt, w, Bound::None, cx.actions));
                 }
                 if whole && bench == Bench::Looks && (self.desk.brought || cx.app.lacks_of_its_own(f.tag)) {
                     self.blank.needs(cx, &mut self.desk, f.tag);
@@ -702,7 +764,8 @@ impl Screen for Model {
         let room = cx.room[0];
         let bench = self.bench(cx.app);
         let shows = if bench == Bench::Wrap { lay::Lay::ENDS_W } else { SHOW_W + bar::GAP };
-        let right = shows + time_tools_w(self.view.swing()) + LIGHT_TOOLS_W + bar::NEXT + size::TOOL;
+        let tools = 3.0 + f32::from(u8::from(self.view.swing().is_some()));
+        let right = shows + tools * size::TOOL + (tools - 1.0) * bar::NEXT;
         bar::ends(ui, room, right, |end| match end {
             bar::End::Left => {
                 let alone = f.setup.target.alone();

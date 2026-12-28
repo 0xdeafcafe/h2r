@@ -2,6 +2,8 @@
 //! `world.patch.set` patch (docs/extensions/agent/agent-api-edit.md, "Live
 //! terrain patches").
 
+use crate::cave::Cave;
+use crate::join::{self, Join};
 use crate::paint::FULL;
 use crate::sheet::{BlockId, CELLS, Ground, SAMPLES, world};
 
@@ -61,6 +63,25 @@ impl Patch {
 impl Ground {
     /// Block `[i, j]` as a patch. `None` past the sheet.
     pub fn patch(&self, block: BlockId) -> Option<Patch> {
+        self.patch_where(block, &|c, r| self.bare(c, r))
+    }
+
+    /// Every block's patch for a game whose map was built with the caves
+    /// `there`: their rock is in it. The ground is closed over any other, or
+    /// there would be nothing under its openings.
+    pub fn patches_with(&self, blocks: impl IntoIterator<Item = BlockId>, there: &[Cave]) -> Vec<Patch> {
+        let new = |id: &str| self.caves().iter().any(|c| c.owns(id) && !there.contains(&c.cave));
+        let blocks = blocks.into_iter();
+        if !self.joins().iter().any(|j| new(&j.id)) {
+            return blocks.filter_map(|b| self.patch(b)).collect();
+        }
+        let joins: Vec<Join> = self.joins().iter().filter(|j| !new(&j.id)).cloned().collect();
+        let covered = join::covered(self, &joins);
+        let bare = |c: usize, r: usize| self.hole(c, r) || covered.get(self.cell_index(c, r));
+        blocks.filter_map(|b| self.patch_where(b, &bare)).collect()
+    }
+
+    fn patch_where(&self, block: BlockId, bare: &dyn Fn(usize, usize) -> bool) -> Option<Patch> {
         let [i, j] = block;
         if i >= self.blocks()[0] || j >= self.blocks()[1] {
             return None;
@@ -76,7 +97,7 @@ impl Ground {
         let mut holes = [0u64; CELLS];
         for (r, row) in holes.iter_mut().enumerate() {
             for c in 0..CELLS {
-                *row |= u64::from(self.bare(i * CELLS + c, j * CELLS + r)) << c;
+                *row |= u64::from(bare(i * CELLS + c, j * CELLS + r)) << c;
             }
         }
         let mut weights = Vec::with_capacity(CELLS * CELLS * 4);

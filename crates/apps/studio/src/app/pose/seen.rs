@@ -3,7 +3,7 @@
 
 use map::TagId;
 use scenario_edit::geometry::Camera;
-use scenario_edit::native_view::preview;
+use crate::app::model_view::framing;
 use tags::anim_sample::NodeDefault;
 
 use crate::app::anim::PoseModel;
@@ -12,7 +12,7 @@ use crate::app::anim::PoseModel;
 const DRAG_TURN: f32 = 0.01;
 
 /// How much of the picture's half-height a framed character fills.
-pub const FILL: f32 = 0.85;
+pub const FILL: f32 = framing::FILL;
 
 /// The character on the page.
 #[derive(Clone, Debug, PartialEq)]
@@ -91,6 +91,8 @@ pub struct View {
     /// What is framed: the posed bounds when the character opened or F
     /// was last pressed, so the camera does not drift as bones move.
     pub bounds: Option<([f32; 3], [f32; 3])>,
+    /// A hand-moved camera keeps its distance when its pane is resized.
+    pub(crate) distance: Option<f32>,
 }
 
 impl Default for View {
@@ -102,7 +104,7 @@ impl Default for View {
 impl View {
     pub fn angle(angle: Angle) -> Self {
         let (yaw, pitch) = angle.yaw_pitch();
-        Self { yaw, pitch, zoom: 1.0, pan: [0.0; 3], bounds: None }
+        Self { yaw, pitch, zoom: 1.0, pan: [0.0; 3], bounds: None, distance: None }
     }
 
     /// The angle named, keeping what is framed.
@@ -116,6 +118,7 @@ impl View {
         self.bounds = Some((centre.map(|c| c - radius), centre.map(|c| c + radius)));
         self.zoom = 1.0;
         self.pan = [0.0; 3];
+        self.distance = None;
     }
 
     /// The camera as it starts (`0`): the three-quarter view, framing what
@@ -128,13 +131,13 @@ impl View {
     /// Nearer or farther by `factor`, keeping the point `offset` points
     /// from the picture's centre (`height` points tall) under the pointer.
     pub fn zoom_toward(&mut self, camera: &Camera, factor: f32, offset: [f32; 2], height: f32) {
-        let before = self.zoom;
-        self.zoom_by(factor);
-        let f = self.zoom / before;
-        let units = 2.0 * camera.distance * (camera.fov_y * 0.5).tan() / height.max(1.0);
-        let [_, right, up] = camera.basis();
+        let bounds = self.bounds.unwrap_or(([-0.5; 3], [0.5; 3]));
+        let pointer = offset.map(|v| 0.5 + v / height.max(1.0));
+        let next = framing::navigate(*camera, bounds, 1.0, [0.0; 2], [0.0; 2], factor.recip(), pointer);
+        self.zoom = (self.zoom * next.distance / camera.distance).clamp(0.05, 20.0);
+        self.distance = Some(next.distance);
         for k in 0..3 {
-            self.pan[k] += (right[k] * offset[0] - up[k] * offset[1]) * units * (1.0 - f);
+            self.pan[k] += next.target[k] - camera.target[k];
         }
     }
 
@@ -143,16 +146,18 @@ impl View {
         self.bounds = bounds.or(self.bounds);
         self.zoom = 1.0;
         self.pan = [0.0; 3];
+        self.distance = None;
     }
 
     /// The camera for a `size` picture of `model`, framing the view's
     /// bounds (the model's own when it has none).
     pub fn camera(&self, model: &PoseModel, size: [u32; 2]) -> Camera {
         let bounds = self.bounds.or(model.bounds).unwrap_or(([-0.5; 3], [0.5; 3]));
-        let mut camera = preview::framing_fill(bounds, self.yaw, self.pitch, size, FILL);
-        camera.distance = (camera.distance * self.zoom).max(1e-3);
+        let mut camera = framing::fit(bounds, &[], [self.yaw, self.pitch], size, 0.0);
+        camera.exact = None;
+        camera.distance = self.distance.unwrap_or(camera.distance * self.zoom).max(1e-4);
         camera.target = std::array::from_fn(|k| camera.target[k] + self.pan[k]);
-        camera
+        framing::clipped(camera, bounds)
     }
 
     /// Orbit by a drag of `dx`, `dy` points: right turns the camera round
@@ -165,7 +170,9 @@ impl View {
     /// Nearer (`factor` below 1) or farther, within reason.
     pub fn zoom_by(&mut self, factor: f32) {
         if factor.is_finite() && factor > 0.0 {
-            self.zoom = (self.zoom * factor).clamp(0.05, 20.0);
+            let next = (self.zoom * factor).clamp(0.05, 20.0);
+            self.distance = self.distance.map(|distance| distance * next / self.zoom);
+            self.zoom = next;
         }
     }
 
@@ -173,6 +180,9 @@ impl View {
     /// `height` point picture seen by `camera`: the picture follows the
     /// pointer.
     pub fn pan_by(&mut self, camera: &Camera, dx: f32, dy: f32, height: f32) {
+        if dx != 0.0 || dy != 0.0 {
+            self.distance.get_or_insert(camera.distance);
+        }
         let units = 2.0 * camera.distance * (camera.fov_y * 0.5).tan() / height.max(1.0);
         let [_, right, up] = camera.basis();
         for k in 0..3 {
@@ -184,6 +194,9 @@ impl View {
     /// and turned by `turn`, in radians.
     pub(crate) fn fly(&mut self, camera: &Camera, slid: [f32; 2], turn: [f32; 2], height: f32) {
         self.pan_by(camera, slid[0], slid[1], height);
+        if turn != [0.0; 2] {
+            self.distance.get_or_insert(camera.distance);
+        }
         let [round, down] = turn.map(|v| v / DRAG_TURN);
         self.orbit(round, down);
     }
@@ -201,6 +214,7 @@ impl View {
             self.pan[k] += (goal.pan[k] - self.pan[k]) * t;
         }
         self.bounds = goal.bounds;
+        self.distance = goal.distance;
     }
 
     /// Whether `self` is within a hair of `goal`.

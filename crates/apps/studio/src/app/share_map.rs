@@ -14,6 +14,8 @@ use super::structure::StructureError::{self, Failed, Refused};
 #[derive(Default)]
 pub(crate) struct Sharing {
     running: Option<Running>,
+    /// Whether the last copy was made.
+    went: Option<bool>,
 }
 
 struct Running {
@@ -48,6 +50,11 @@ impl App {
     pub fn sharing(&self) -> Option<(&str, String)> {
         let r = self.sharing.running.as_ref()?;
         Some((&r.name, r.doing.lock().unwrap_or_else(|e| e.into_inner()).clone()))
+    }
+
+    /// Whether the last copy to share was made. None before the first.
+    pub(super) fn shared_well(&self) -> Option<bool> {
+        self.sharing.went
     }
 
     /// Why File > Share map can't run, if it can't.
@@ -144,6 +151,7 @@ impl App {
 
     fn end_sharing(&mut self, result: Result<Shared, StructureError>) -> Result<Shared, StructureError> {
         let name = self.sharing.running.take().map(|r| r.name).unwrap_or_default();
+        self.sharing.went = Some(result.is_ok());
         match &result {
             Ok(s) => {
                 self.refresh_packages();

@@ -106,8 +106,8 @@ like, `edit.*`, `theater.*`, `forge.*`, and the multi-call forms `-`, `run`,
 ### Studio over the lab
 
 `h2 lab studio` is one agent API session on a game on the host, held open
-for a tool on the driving Mac (`src/client/studio.rs`,
-`src/host/studio.rs`):
+for a tool on the driving machine (`crates/apps/h2-lab-client/src/client/studio.rs`,
+`crates/apps/h2-lab/src/host/studio.rs`):
 
 ```sh
 h2 lab studio --host laptop player              # reads only
@@ -125,8 +125,13 @@ lasts as long as the command.
 | stdout | One response per request (`agent_proto::Response`), in order, with the request's `id`. Nothing else: no ready line. |
 | stderr | Why it stopped, with a non-zero exit: no such game, not paired, pairing revoked, or the game's connection ended. |
 
-It exits 0 when stdin closes. Send `session.status` first to learn it
-connected. The host re-checks the pairing on every request and on the
+With `--connect PATH` it connects to the local socket listening at `PATH`
+before it looks for the host, and the requests and responses go over that
+instead of stdin and stdout. Studio uses it: a local socket has deadlines on
+every system, and Windows has no socket pair to give a child.
+
+It exits 0 when stdin, or the socket, closes. Send `session.status` first to
+learn it connected. The host re-checks the pairing on every request and on the
 heartbeat the client sends every 5 s of quiet; a game that has gone is
 noticed at the next request.
 
@@ -311,7 +316,7 @@ in two unrecorded offline runs and compare
 Mac. A player on another Mac on the same LAN joins it from the System
 Link menu, and an agent drives it with `h2 lab agent` as it drives a
 `--serve` run. Code: `crates/apps/h2-lab/src/host/dedicated.rs` and the
-`Dedicated` request in `crates/apps/h2-lab/src/proto.rs`.
+`Dedicated` request in `crates/apps/h2-lab-client/src/proto.rs`.
 
 ```sh
 h2 lab run --host laptop --name "Join test" --dedicated --map lockout --variant slayer \
@@ -345,7 +350,7 @@ job refuses to start when another process holds one of them. The default
 base, 3174, keeps the job off the ports a game the player opens on the lab
 Mac binds (an unconfigured `h2 play`'s 3074 to 3080), so the two never
 collide. `LAB_BASE_PORT` and `takes_player_ports` in
-`crates/apps/h2-lab/src/proto.rs` hold the rule. The job's
+`crates/apps/h2-lab-client/src/proto.rs` hold the rule. The job's
 `system_link` field in `h2 lab status`, `h2 lab runs` and `meta.json`
 gives the address and port, and its notes say how to join. The job notes
 whether the lobby opened. A failed open leaves the host at the menu. Open it
@@ -385,9 +390,9 @@ and doesn't collide with the job.
 `h2 lab sim` runs [`h2 sim`](../../live/sim-bench/sim.md) on the lab host and keeps its
 reports, so a headless bot match's speed is measured on the quiet second
 Mac rather than on the driving Mac. It does not start a game or a window.
-Code: `crates/apps/h2-lab/src/simbench.rs` (arguments, files, run order,
+Code: `crates/apps/h2-lab-client/src/simbench.rs` (arguments, files, run order,
 summary), `run_sim` and `sim_command` in `crates/apps/h2-lab/src/host.rs`,
-and the `Sim` request in `crates/apps/h2-lab/src/proto.rs`.
+and the `Sim` request in `crates/apps/h2-lab-client/src/proto.rs`.
 
 ```sh
 h2 lab sim --host laptop --branch perf-work --wait --repeat 3 \
@@ -529,11 +534,11 @@ with its builds and editors, is only a smoke check.
 
 `h2 lab buildtime` times Rust edit-loop builds of `cli` on the lab host, so
 build-speed numbers come from the quiet second Mac. It builds no game image
-and starts no game. Code: `crates/apps/h2-lab/src/buildtime.rs`
+and starts no game. Code: `crates/apps/h2-lab-client/src/buildtime.rs`
 (arguments, cases, the edit, result rows), `crates/apps/h2-lab/src/host/buildtime.rs`
 (the measurement loop), `timed_cargo_command` in
 `crates/apps/h2-lab/src/build_cache.rs`, and the `Buildtime` request in
-`crates/apps/h2-lab/src/proto.rs`.
+`crates/apps/h2-lab-client/src/proto.rs`.
 
 ```sh
 h2 lab buildtime --host laptop --name "split edit loop" --wait \
@@ -601,8 +606,8 @@ no disc. It builds no game image and starts no game. Code:
 `crates/apps/h2-lab/src/testrun.rs` (the runner's arguments, the disc
 variables, the summary parser), `test_packages` in
 `crates/apps/h2-lab/src/host.rs`, `parse_test_args` in
-`crates/apps/h2-lab/src/client.rs` and the `Test` request in
-`crates/apps/h2-lab/src/proto.rs`.
+`crates/apps/h2-lab-client/src/client.rs` and the `Test` request in
+`crates/apps/h2-lab-client/src/proto.rs`.
 
 ```sh
 h2 lab test --host lab-mac --name "map suite" --branch master -p map --wait
@@ -762,6 +767,6 @@ replay starts from a fresh boot of the level.
   times, which moves every later answer. Replays across commits are
   approximate by nature.
 - **Replay from a snapshot is not supported.** The recording's `snapshot`
-  field (`crates/apps/h2-lab/src/proto.rs`) is reserved for a machine
+  field (`crates/apps/h2-lab-client/src/proto.rs`) is reserved for a machine
   snapshot; a host refuses to replay a recording whose `snapshot` is set
   (`crates/apps/h2-lab/src/host.rs`).
