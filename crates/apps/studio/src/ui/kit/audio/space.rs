@@ -192,7 +192,8 @@ impl Variation<'_> {
         fill(&dl, [x, y], [right, bottom], theme::faded(t::LINK, 0.23));
         line(&dl, [x, y], [right, bottom], t::LINK);
         let zero = at([0.0; 2]);
-        for (words, coord) in [("Lower", [a[0], zero[1] - size::CAPTION_LINE]), ("Higher", [b[0] - 33.0, zero[1] - size::CAPTION_LINE]), ("Louder", [zero[0] + 4.0, a[1]]), ("Quieter", [zero[0] + 4.0, b[1] - size::CAPTION_LINE])] {
+        let higher = ui.calc_text_size("Higher")[0].ceil();
+        for (words, coord) in [("Lower", [a[0], zero[1] - size::CAPTION_LINE]), ("Higher", [b[0] - higher, zero[1] - size::CAPTION_LINE]), ("Louder", [zero[0] + 4.0, a[1]]), ("Quieter", [zero[0] + 4.0, b[1] - size::CAPTION_LINE])] {
             say(ui, &dl, coord, (b[0] - coord[0]).min(64.0), t::DIM, words);
         }
         for (n, &sample) in self.samples.iter().enumerate() {

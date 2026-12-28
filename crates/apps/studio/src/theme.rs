@@ -1440,18 +1440,19 @@ pub(crate) struct PaintCircle<'a> {
     centre: [f32; 2],
     radius: f32,
     colour: [f32; 4],
-    filled: bool,
-    thickness: f32,
+    filled: Option<bool>,
+    thickness: Option<f32>,
 }
 
 impl PaintCircle<'_> {
     pub(crate) fn filled(mut self, filled: bool) -> Self {
-        self.filled = filled;
+        self.filled = Some(filled);
         self
     }
-    /// An outline's width (with `filled(false)`).
+    /// An outline's width. A circle that has one is an outline, unless
+    /// `filled` says it is not.
     pub(crate) fn thickness(mut self, t: f32) -> Self {
-        self.thickness = t;
+        self.thickness = Some(t);
         self
     }
     pub(crate) fn build(self) {
@@ -1459,12 +1460,15 @@ impl PaintCircle<'_> {
         let col = u32_colour(self.colour);
         // SAFETY: draws on the frame's live draw list.
         unsafe {
-            if self.filled {
+            if self.is_filled() {
                 dear_imgui_rs::sys::ImDrawList_AddCircleFilled(self.on.0, centre, self.radius, col, 0);
             } else {
-                dear_imgui_rs::sys::ImDrawList_AddCircle(self.on.0, centre, self.radius, col, 0, self.thickness, 0);
+                dear_imgui_rs::sys::ImDrawList_AddCircle(self.on.0, centre, self.radius, col, 0, self.thickness.unwrap_or(1.0), 0);
             }
         }
+    }
+    fn is_filled(&self) -> bool {
+        self.filled.unwrap_or(self.thickness.is_none())
     }
 }
 
@@ -1536,7 +1540,7 @@ impl Paint {
         }
     }
     pub(crate) fn add_circle(&self, centre: [f32; 2], radius: f32, colour: [f32; 4]) -> PaintCircle<'_> {
-        PaintCircle { on: self, centre, radius, colour, filled: true, thickness: 1.0 }
+        PaintCircle { on: self, centre, radius, colour, filled: None, thickness: None }
     }
     /// Text in the current font at its current size.
     pub(crate) fn add_text(&self, at: [f32; 2], colour: [f32; 4], text: impl AsRef<str>) {
