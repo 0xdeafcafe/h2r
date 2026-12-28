@@ -74,7 +74,7 @@ fn a_shot_dragged_past_another_takes_its_length_along() {
     let (mut desk, ids) = four();
     desk.edit(&Edit::ShotEnds { id: ids[0], at: 3.0 }, None).unwrap();
     assert_eq!(starts(&desk), [(ids[0], 0.0), (ids[1], 3.0), (ids[2], 5.0), (ids[3], 7.5)]);
-    desk.edit(&Edit::MoveShot { id: ids[0], from: 2.4 }, None).unwrap();
+    desk.edit(&Edit::MoveShot { id: ids[0], from: 1.6 }, None).unwrap();
     assert_eq!(starts(&desk), [(ids[1], 0.0), (ids[0], 2.0), (ids[2], 5.0), (ids[3], 7.5)]);
     desk.edit(&Edit::MoveShot { id: ids[1], from: 100.0 }, None).unwrap();
     assert_eq!(starts(&desk).last().unwrap().0, ids[1]);

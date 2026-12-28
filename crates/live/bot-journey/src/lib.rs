@@ -562,6 +562,10 @@ impl Journey {
             let (goal, way, short) = match reach.to(ground, at) {
                 Some((goal, way)) => (goal, way, false),
                 None if !reach.known() => (at, apart(s.at, at), false),
+                // Wheels and wings go straight for it.
+                None if kind == Kind::Explore && s.riding.is_some() => {
+                    (at, apart(s.at, at), false)
+                }
                 None if draws => match reach.towards(ground, at) {
                     Some((goal, way)) if apart(goal, at) + DRAWN < apart(s.at, at) => {
                         (goal, way + 40.0, true)
