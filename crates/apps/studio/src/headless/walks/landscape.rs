@@ -632,6 +632,23 @@ fn set_sky_starting_hour() -> Result<()> {
         });
         let before = w.last.clone();
         let earlier = sky(&w.app)?.clone();
+        w.step("run-and-stop-the-day", |w| {
+            ensure!(!w.app.pairing.environment.playing(), "starter clock was already running");
+            w.click("tools-world>##sky-run")?;
+            ensure!(w.app.pairing.environment.playing(), "Run the day did not start the clock");
+            let running = sky(&w.app)?.clone();
+            let mut expected = earlier.clone();
+            expected.day.clock = running.day.clock;
+            ensure!(running == expected && running != earlier, "Run the day should change only the clock");
+            action(w, SKY, "###sky-clock")?;
+            w.click("###menu-sky-clock-0")?;
+            ensure!(!w.app.pairing.environment.playing(), "Stands still did not stop the clock");
+            w.shortcut(Key::Z, false)?;
+            ensure!(sky(&w.app)? == &running, "stopping the clock joined the previous press");
+            w.shortcut(Key::Z, false)?;
+            ensure!(sky(&w.app)? == &earlier, "Undo lost the initial hour");
+            Ok(())
+        });
         w.step("click-the-clock", |w| {
             w.reveal(SKY, "##sky-day-line")?;
             let ([l, t, r, b], _) = w.h.scene.find("##sky-day-line")?;
@@ -661,7 +678,7 @@ fn set_sky_starting_hour() -> Result<()> {
         let mut w = run.open()?;
         reopen_ground(&mut w);
         w.step("hour-reopened", |w| {
-            ensure!(sky(&w.app)? == &next, "the sky did not reopen at the saved hour");
+            ensure!(sky(&w.app)? == &next && w.app.level_sky_kept(), "the sky did not reopen at the saved hour");
             take(w, WorldTool::Sky)?;
             w.settled()?;
             w.look(EYE, [9., -3., 25.])?;

@@ -304,21 +304,17 @@ impl Sky {
             } else {
                 sky.as_ref().and_then(|sky| self.skies.named(sky))
             };
-            let skies = if sky.is_some() { "Skies" } else { "Sky" };
-            if self.band(ui, Part::Skies, "sky-skies", skies, note.as_deref().unwrap_or("")) {
+            if self.band(ui, Part::Skies, "sky-skies", "Sky", note.as_deref().unwrap_or("")) {
                 self.skies(cx, sky.as_ref());
-                if sky.is_none() {
-                    self.sky_tag(cx);
-                }
+                self.sky_tag(cx);
             }
-            let day = if sky.is_some() { "The day" } else { "Day" };
-            if self.band(ui, Part::Day, "sky-day", day, "") {
+            if self.band(ui, Part::Day, "sky-day", "Day", "") {
                 self.day(cx, dials.as_ref(), now, runs);
             }
             if let Some(dials) = &dials {
                 self.parts(cx, dials);
             }
-            if dials.is_none() && self.band(ui, Part::Clouds, "sky-clouds", "Clouds", "") {
+            if self.band(ui, Part::Clouds, "sky-clouds", "Clouds", "") {
                 self.clouds(cx, dials.as_ref());
             }
             self.fog(cx, dials.as_ref());
@@ -431,11 +427,6 @@ impl Sky {
             }
         } else {
             self.sky_actions(cx, dials.map(|d| d.sky));
-            if dials.is_some() {
-                self.sky_tag(cx);
-                let runs = cx.app.pairing.environment.playing();
-                self.clock(cx, true, runs);
-            }
             let mut timeline = false;
             let does = "Shows every track and key over the day";
             land::acts(ui, |w| timeline = Button::new("sky-keyframes", "Show day keyframes", does).width(w).show(ui));
@@ -462,8 +453,6 @@ impl Sky {
                     self.parts(cx, dials);
                     self.weather(cx, Some(dials));
                     self.wind(cx, dials);
-                } else if self.band(ui, Part::Clouds, "sky-clouds", "Clouds", "") {
-                    self.clouds(cx, Some(dials));
                 }
                 if self.band(ui, Part::Light, "sky-light", "Its light", "") {
                     self.light(cx, dials);
@@ -623,13 +612,17 @@ impl Sky {
             line.put(|width| DayLine { id: "sky-day-line", tip, width, heights: &heights, hour: now, marks: &keys, off }.show(ui))
         }));
         if let Some(to) = to {
+            if ui.is_mouse_clicked(dear_imgui_rs::MouseButton::Left)
+                || [dear_imgui_rs::Key::LeftArrow, dear_imgui_rs::Key::RightArrow]
+                    .into_iter().any(|key| ui.is_key_pressed_with_repeat(key, false))
+            {
+                cx.app.pairing.environment.history.begin_gesture();
+            }
             let done = env::set_hour(cx.app, to).map(drop);
             self.told(done);
         }
         let authored = env::own_sky(cx.app);
-        if !authored {
-            self.clock(cx, authored, runs);
-        }
+        self.clock(cx, authored, runs);
         let time = env::clock(hour(cx.app));
         let tip = Tip::new("Hour", "Drag the day above to change the hour");
         shown(ui, "sky-hour", tip, &time);
@@ -1048,7 +1041,15 @@ impl Hand for Sky {
 
     fn facts(&self, app: &App) -> Option<(String, String)> {
         let angles = self.sun_angles.filter(|_| app.session.is_open())?;
-        Some(("Sun".to_owned(), sun_words(angles)))
+        let time = env::clock(hour(app));
+        let scope = if app.level_sky_kept() {
+            "Kept for this level"
+        } else if app.level_sky().is_some() {
+            "Unsaved"
+        } else {
+            app.pairing.environment.status_word()
+        };
+        Some((time, format!("Sun {}   {scope}", sun_words(angles))))
     }
 
     fn status(&self, app: &App) -> Status {
