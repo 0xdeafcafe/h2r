@@ -6,7 +6,7 @@ Code: `crates/apps/studio/src/ui/screens/game_type/mod.rs` (`GameType`), `crates
 Switch: none.
 
 ```text
- [Match|Script|Map setup]  Source | Names Back | Format Rename | Open in | Reload in game   Run scenarios
+ [Match|Script|Map setup]  Source | Names Back | Format Rename | Open in | Run it in a match   Run scenarios
 +----------------------------------------------------------------+  +-------------------------------+
 |  1  rules "Slayer" 1       Check · Run in game                 |  | Options | Check               |
 |  2  type slayer                                                |  | v Script defaults           3 |
@@ -57,7 +57,7 @@ own settings separate ([game-setup.md](../game-setup.md#game-type-page)).
 | Rename | Asks for the new name over the text, then changes every use | |
 | Source > Export | The script as a file, or a game variant of it | The variant: the script does not build |
 | Open in | VS Code, Zed or your own editor, and whether changes here go to its file | |
-| Reload in game | Puts the script in the running game, or starts ick's own with it | It does not build, or no game can take it. The tooltip says which |
+| Run it in a match, Update the game | Starts ick's own game with it, or puts it in the one that runs | It does not build, or no game can take it. The tooltip says which |
 | Run scenarios | Plays them all and shows **Scenarios** | No matches to test |
 
 New and Open over a script with unsaved changes ask Save, Discard or Cancel.
@@ -176,12 +176,29 @@ failed.
 
 ## In the game
 
+The pane is at the right, beside the script.
+Code: `crates/apps/studio/src/ui/screens/game_type/game.rs`, `crates/apps/studio/src/app/rules_edit/live.rs`.
+
 | Part | Does |
 |---|---|
-| Reload into the game | Sends the script to the paired game. With none paired it starts ick's own, and sends it when that is ready |
-| How | **Auto** keeps the game going when the script's variables and options are the same, and restarts it when they are not. **In place** never restarts, **Restart** always does |
-| Reload on save | Each save sends it as well |
-| The first row | How the last reload went, and why the game restarted or refused |
+| Run it in a match | Starts ick's own game on the open level with the script in it and seven Normal bots, or the bots picked in Play. With a game paired it is **Update the game**, and sends the script |
+| On save, As I type | A save sends it, or what is typed goes in after a pause of 0.7 seconds, once it builds, and nothing is saved |
+| How | **Auto** keeps the match going when the script's variables and options are the same, and starts it again when they are not. **In place** never restarts, **Restart** always does |
+| The picture | ick's own game, as it plays. A press goes there to play |
+| The first row | **Updated in place** and what changed, **The match started again** and why, or why the game refused |
+| Options | The script's options. One that is moved changes the match at once and restarts nothing, and takes nothing else that was typed along |
+
+A script that does not build is never sent, and the match goes on with what it
+has. In place keeps the scores, the players and every variable. A restart plays
+the same level, players and settings again from the same options block.
+
+The line each handler left off at in the last ten seconds is lit in the text,
+with how long ago it was. The game says which (`rules.state`'s `ran`) once a
+second, so a line that ran in between is not lit. No line is lit while the
+match has another text than the one open.
+
+| Row | Says |
+|---|---|
 | What the game says | Which script runs and its version, whether it is the text open here, what stopped it, what its last tick cost, the calls it has yet to make |
 | The map lacks what the script needs | Each label or tag the start gate missed |
 | Calls the game refused | The newest first, with the tick |
@@ -196,7 +213,7 @@ The game is asked once a second while the pane is in view (`rules.state`).
 | No options | How to write one |
 | Nothing is wrong | "Nothing is wrong with the script" |
 | No scenarios | "No scenarios try this script yet", with **Keep a match**. A script with no file is asked to be saved first |
-| No game | "No game plays it yet", with **Reload into the game**, or why it cannot |
+| No game | "No game plays it yet", with **Run it in a match**, or why it cannot |
 | A game that does not answer | Its reason, under the last reload |
 | Not saved | A dot on the tab. The status bar says where Save writes, and that a script from elsewhere is saved as a copy |
 
@@ -206,8 +223,8 @@ The panes are on ⌥ and a number, as on every screen.
 
 | Key | Does |
 |---|---|
-| ⌘S | Saves, and reloads when that is on |
-| ⌘Return | Reloads into the game |
+| ⌘S | Saves, and updates the match when that is on |
+| ⌘Return | Updates the match, or starts one |
 | ⇧⌘O | Finds a name. Up, Down and Return pick one |
 | F8, ⇧F8 | The next problem, the one before |
 | F9 | Runs the scenarios |
@@ -235,7 +252,8 @@ Every action has a call on the same script
 | Options, Time of day | `rules.options`, `rules.option.set`, `rules.setting.set` |
 | Check, Script problems | `rules.get` |
 | Scenarios | `rules.scenarios`, `rules.scenarios.run`, `rules.scenarios.keep` |
-| Reload | `rules.reload` |
+| Update the game | `rules.reload` |
+| On save, As I type, the lines that ran | `rules.live` |
 | What the game says | `rules.get`'s `reload` and `game` |
 | Open in | `rules.external` |
 | The lenses | `game_type.lens` |

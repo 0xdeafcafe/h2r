@@ -1,5 +1,5 @@
 //! `hs.swap`: a changed level script put into the running level without
-//! loading it (docs/extensions/agent/agent-api-scripts.md;
+//! loading it (docs/extensions/agent/agent-api-input.md, "`hs.swap`";
 //! docs/formats/hs/script-swap.md).
 
 use std::collections::BTreeMap;

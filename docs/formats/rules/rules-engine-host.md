@@ -585,11 +585,13 @@ decides, purely (`reload::decide`):
    blob this host cannot run (`runtime::host_refusal`).
 2. **In place** when `rules::reload::compatible(old, new)` holds: the
    same carrier, teams, API version and capabilities; the same options
-   in the same order with the same kind, range and default; the same
+   in the same order with the same kind and range; the same
    enums and members; the same variables in each scope with the same
    names, types and order; the same palettes; and every label of the old
    one. New labels may join, when the map has them. Handlers,
-   initial values, option labels and descriptions may change. Otherwise
+   initial values, option defaults, labels and descriptions may change.
+   An option whose default changed runs with the new one from then on,
+   and every other keeps the match's value (`reload::option_bits`). Otherwise
    it gives each difference as a sentence ("the script has 1 player
    variables, not 0").
 3. **Restart** otherwise, unless the caller asked for in place only, or
@@ -607,8 +609,8 @@ written again, and a Live host puts the new hash on its session
 names the old blob, so the game's next start runs the old script.
 
 A restart saves the blob in the game-variant store, writes the new
-script prefix (and the option bits, kept when the options did not
-change) into a copy of the active options block, gives a listed store
+script prefix (and the option bits the script runs with, kept when the
+options read the same) into a copy of the active options block, gives a listed store
 variant the same block (`game_variants::inject::retarget`, so
 `apply_block` does not undo it at `GAME_ACTIVATE`), and queues the block
 through the agent's guest calls (`OPTIONS_QUEUE`), as `map.reload {}`
