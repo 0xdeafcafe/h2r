@@ -9,6 +9,7 @@ use crate::ui::kit::words;
 use dear_imgui_rs::{MouseButton, Ui, WindowFlags};
 
 use crate::app::App;
+use crate::app::graph::Address;
 use crate::app::frame;
 use crate::app::level_catalog::{Entry, OpenWith, What};
 use super::kit::{self, dialog::{Dialog,PreviewPane}, icon::Icon, menu::MenuRow, row::Row, tips::Tip};

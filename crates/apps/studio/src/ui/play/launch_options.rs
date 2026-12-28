@@ -79,7 +79,7 @@ fn rows(ui: &Ui, app: &mut App, play: &mut Play, kept: &mut Picker, doc: &str) {
     let mut picked = None;
     let opening = ui.is_window_appearing();
     let tip = Tip::new("Find a game type", "Shows only the game types with these words");
-    field::search(ui, "bar-setup-find", tip, "Find a game type", &mut kept.find, TYPES);
+    field::search(ui, "bar-setup-find", tip, "Find a game type", &mut kept.find, size::LEFT.0);
     let typed = !kept.find.trim().is_empty();
     let enter = typed && ui.is_item_active() && (ui.is_key_pressed(Key::Enter) || ui.is_key_pressed(Key::KeypadEnter));
     let types = crate::ui::play::launch_entries(&kept.find);

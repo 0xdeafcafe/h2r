@@ -160,7 +160,7 @@ impl Results {
                 let level = app.loaded_map().map(str::to_owned);
                 super::open_editor(app, &crate::app::graph::Address::tag(&hit.key).to_string(), level.as_deref());
             } else {
-                crate::ui::bring::from_levels(app, &::workspace::edits::key_text(&hit.key), &hit.maps);
+                crate::ui::bring::from_levels(app, &::workspace::edits::key_text(&hit.key), &hit.maps.iter().cloned().collect::<Vec<_>>());
             }
         }
     }
