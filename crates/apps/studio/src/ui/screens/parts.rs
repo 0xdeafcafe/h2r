@@ -87,21 +87,21 @@ pub(super) fn on_glass(ui: &Ui, id: &str, at: [f32; 2], level: Option<Level>, pa
     let lead = if level.is_some() { size::ICON + space::ICON } else { 0.0 };
     let widths: Vec<_> = parts.iter().map(|(words, _)| ui.calc_text_size(words)[0].ceil()).collect();
     let wide = widths.iter().sum::<f32>() + gap * parts.len().saturating_sub(1) as f32 + lead + 2.0 * space::EDGE;
-    // The picture supplies the screen point. Area can only start at the cursor.
-    ui.set_cursor_screen_pos(at);
-    still(ui, &format!("##{id}"), [wide, size::TOOL], || {
-        bar::glass(ui, [wide, size::TOOL]);
-        let face = Area::here(ui, [wide, size::TOOL]).pad(Pad::sides(space::EDGE, 0.0));
-        let mut row = Dock::new(ui, face);
-        if let Some(level) = level {
-            let mark = row.gap(space::ICON).cut(Edge::Left, Len::Is(size::ICON));
-            let mark = mark.stick(Stick::Left, [size::ICON; 2]);
-            icon::draw(ui, level.icon(), mark.corners().0);
-        }
-        let cells: Vec<_> = widths.into_iter().map(Len::Is).collect();
-        for (cell, &(words, ink)) in row.rest().columns(&cells, gap).into_iter().zip(parts) {
-            text_in(ui, cell, ink, words);
-        }
+    Area::new(at, [wide, size::TOOL]).draw(ui, |area| {
+        still(ui, &format!("##{id}"), area.size(), || {
+            bar::glass(ui, [wide, size::TOOL]);
+            let face = Area::here(ui, [wide, size::TOOL]).pad(Pad::sides(space::EDGE, 0.0));
+            let mut row = Dock::new(ui, face);
+            if let Some(level) = level {
+                let mark = row.gap(space::ICON).cut(Edge::Left, Len::Is(size::ICON));
+                let mark = mark.stick(Stick::Left, [size::ICON; 2]);
+                icon::draw(ui, level.icon(), mark.corners().0);
+            }
+            let cells: Vec<_> = widths.into_iter().map(Len::Is).collect();
+            for (cell, &(words, ink)) in row.rest().columns(&cells, gap).into_iter().zip(parts) {
+                text_in(ui, cell, ink, words);
+            }
+        });
     });
 }
 
@@ -112,9 +112,7 @@ pub(super) fn left_out(cx: &mut Cx<'_, '_>, id: &str, corner: [f32; 2], room: [f
     let ui = cx.ui;
     let wide = ui.calc_text_size(&words)[0].ceil() + 2.0 * space::WORD;
     let note = lacks.join(". ");
-    // The picture supplies the screen point. Area can only start at the cursor.
-    ui.set_cursor_screen_pos(corner);
-    let badge = Area::here(ui, room).pad(Pad::all(space::WORD)).stick(Stick::TopRight, [wide, size::TOOL]);
+    let badge = Area::new(corner, room).pad(Pad::all(space::WORD)).stick(Stick::TopRight, [wide, size::TOOL]);
     let pressed = badge
         .draw(ui, |badge| {
             let mut pressed = false;
@@ -159,13 +157,8 @@ pub(super) fn objects(ui: &Ui, app: &App, typed: &mut String, now: Option<TagId>
                 }
                 for t in found.iter().take(FOUND) {
                     let icon = crate::ui::tags::class::icon(t.group);
-                    let picked = list.put(|_| {
-                        MenuRow::new(&format!("on-{:x}", t.id.0), leaf(&t.name))
-                            .does(&t.name)
-                            .icon(icon)
-                            .check(now == Some(t.id))
-                            .show(ui)
-                    });
+                    let picked =
+                        list.put(|_| MenuRow::new(&format!("on-{:x}", t.id.0), leaf(&t.name)).does(&t.name).icon(icon).check(now == Some(t.id)).show(ui));
                     if picked {
                         to = Some(t.id);
                     }
@@ -193,9 +186,9 @@ pub(super) fn thumbnail(ui: &Ui, id: &str, tip: &Tip<'_>, picture: Option<Textur
             let on = touch(ui, &format!("##{id}"), well.size(), tip);
             well.paint(t::WELL);
             match picture {
-                Some(picture) => crate::ui::kit::card::picture::fitted(
-                    ui, picture, [wide as f32, tall as f32], [well.corners().0, well.size()], 2.0, theme::IMAGE,
-                ),
+                Some(picture) => {
+                    crate::ui::kit::card::picture::fitted(ui, picture, [wide as f32, tall as f32], [well.corners().0, well.size()], 2.0, theme::IMAGE)
+                }
                 None => {
                     let mark = well.stick(Stick::Centre, [size::ICON; 2]);
                     icon::draw_at(ui, Icon::Picture, mark.corners().0, mark.width(), 0.5);
@@ -256,11 +249,7 @@ pub(super) fn words_in(ui: &Ui, words: &str) {
 
 /// A button on a line of a pane, no wider than the pane.
 pub(super) fn button(ui: &Ui, button: Button<'_>) -> bool {
-    column(ui, |pane| {
-        pane.inset(Pad::sides(space::EDGE, space::ICON), |inset| {
-            inset.put(|width| button.width(button.natural(ui).min(width)).show(ui))
-        })
-    })
+    column(ui, |pane| pane.inset(Pad::sides(space::EDGE, space::ICON), |inset| inset.put(|width| button.width(button.natural(ui).min(width)).show(ui))))
 }
 
 /// A message in a pane, as long as it needs to be.
