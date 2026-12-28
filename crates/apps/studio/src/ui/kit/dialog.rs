@@ -20,6 +20,11 @@ pub(crate) enum Foot {
     Leaves,
 }
 
+pub(crate) enum PreviewPane {
+    Choices,
+    Detail,
+}
+
 thread_local! {
     // A nested picker saves the enclosing form's request.
     static CHOICES: std::cell::RefCell<std::collections::HashMap<u32, usize>> = Default::default();
@@ -509,6 +514,43 @@ impl Body<'_> {
         let inner = (right - 2.0 * p).max(1.0);
         super::touch::scroll(ui, id, [inner, (h - 2.0 * p).max(1.0)], || preview(inner));
         end_at(ui, [x, y + h + space::edge()]);
+    }
+
+    /// For an interactive preview whose divider the user can drag. The
+    /// same owner can update the selection and then draw its detail.
+    pub(crate) fn split_preview(
+        &self,
+        ids: [&str; 3],
+        side: &mut Option<f32>,
+        mut draw: impl FnMut(PreviewPane, [f32; 2]),
+    ) {
+        let ui = self.ui;
+        let [x, y] = ui.cursor_screen_pos();
+        let height = self.preview_height();
+        let w = (self.width() - size::PANE_GAP).max(2.0);
+        let usual = size::dialog_preview().min(w * 0.5);
+        let ends = [usual.min(w * 0.35), (w - usual).max(usual)];
+        let mut right = side.unwrap_or(usual).clamp(ends[0], ends[1]);
+        let left = w - right;
+        let pane = |id: &str, x: f32, width: f32, part, draw: &mut dyn FnMut(PreviewPane, [f32; 2])| {
+            let at = [x, y];
+            let end = [x + width, y + height];
+            let p = size::dialog_border() * 2.0;
+            let size = [(width - 2.0 * p).max(1.0), (height - 2.0 * p).max(1.0)];
+            let dl = theme::paint();
+            fill(&dl, at, end, t::DIALOG_WELL);
+            line(&dl, at, end, t::FIELD_LINE);
+            ui.set_cursor_screen_pos([x + p, y + p]);
+            super::touch::scroll(ui, id, size, || draw(part, size));
+        };
+        pane(ids[0], x, left, PreviewPane::Choices, &mut draw);
+        ui.set_cursor_screen_pos([x + left, y]);
+        let splitter = super::pane::Splitter { id: ids[1], upright: true, length: height, after: true, usual: &[usual], ends };
+        if splitter.show(ui, &mut right) {
+            *side = Some(right);
+        }
+        pane(ids[2], x + left + size::PANE_GAP, w - left, PreviewPane::Detail, &mut draw);
+        end_at(ui, [x, y + height + space::edge()]);
     }
 
     fn blocked(&self) -> bool {

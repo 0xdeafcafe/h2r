@@ -17,33 +17,28 @@ use crate::app::sky_place::{self, Bring, TakeTo};
 use crate::app::sky_screen::FAR;
 use crate::app::sky_shelf::{Looked, Place, picture_of};
 use crate::app::{App, pools};
-use crate::ui::kit::dialog::{Body, Dialog, Foot};
+use crate::ui::kit::dialog::{Body, Dialog, Foot, PreviewPane};
 use crate::ui::kit::button::{self, Button, Tone};
 use crate::ui::kit::card::Shot;
 use crate::ui::kit::drag::{self, Cargo, Carried};
 use crate::ui::kit::feedback::{self, Level};
 use crate::ui::kit::field;
 use crate::ui::kit::icon::Icon;
-use crate::ui::kit::pane::Splitter;
 use crate::ui::kit::row::Row;
 use crate::ui::kit::stage::Stage;
 use crate::ui::kit::tips::{Bound, Tip};
 use crate::ui::kit::tokens::{size, space};
-use crate::ui::kit::touch::{end_at, past_tab, scroll};
+use crate::ui::kit::touch::{end_at, past_tab};
 use crate::ui::kit::{bar, form, tabs};
 use crate::ui::screens::world::land;
 use crate::ui::screens::world::sky::layers;
 use crate::ui::shell::Cx;
 
 const POPUP: &str = "###skybox-open-window";
-/// How wide the side with what a sky is made of is, and how far it goes.
-const SIDE: f32 = 360.0;
-const SIDES: [f32; 2] = [280.0, 520.0];
 /// How high the picture from outside is.
 const HIGH: f32 = 208.0;
 /// The widest and the narrowest a level's card is.
 const CARD: [f32; 2] = [180.0, 260.0];
-/// How high the foot with the buttons is.
 
 const ALL: usize = 0;
 const MULTIPLAYER: usize = 1;
@@ -109,7 +104,7 @@ pub(super) struct Open {
     trouble: Option<String>,
     orbit: [f32; 2],
     far: f32,
-    side: f32,
+    side: Option<f32>,
     drawn: Option<Drawn>,
     folded: [bool; 2],
 }
@@ -132,7 +127,7 @@ impl Default for Open {
             trouble: None,
             orbit: [35.0, 14.0],
             far: 2.6,
-            side: SIDE,
+            side: None,
             drawn: None,
             folded: [false; 2],
         }
@@ -202,32 +197,31 @@ impl Open {
         let (looked, does) = d.body(|| {
             let places = cx.app.sky_places();
             self.head(ui, places.len());
-            let [x, top] = ui.cursor_screen_pos();
-            let w = d.width();
-            let high = d.preview_height();
-            let side = self.side.min(w * 0.5);
-            let list = (w - side - size::PANE_GAP).max(1.0);
+            let mut side = self.side;
             let mut does = None;
+            let mut looked = None;
             self.over = None;
-            scroll(ui, "##skybox-open-list", [list, high], || {
-                does = if self.tab == MINE { self.own(cx) } else { self.levels(cx, &places, [list, high]) };
-            });
-            ui.set_cursor_screen_pos([x + list, top]);
-            Splitter { id: "skybox-open-line", upright: true, length: high, after: true, usual: &[SIDE], ends: SIDES }.show(ui, &mut self.side);
-            ui.set_cursor_screen_pos([x + w - side, top]);
-            let looked = self.look(cx);
-            scroll(ui, "##skybox-open-side", [side, high], || match (&looked, self.tab) {
-                (_, MINE) => self.own_side(cx),
-                (Some(Ok(looked)), _) => self.made_of(cx, looked),
-                (Some(Err(why)), _) => {
-                    feedback::empty(ui, "skybox-open-none", Icon::Sky, "This sky does not open", why, None, [side, high]);
+            let ids = ["##skybox-open-list", "skybox-open-line", "##skybox-open-side"];
+            d.split_preview(ids, &mut side, |pane, room| match pane {
+                PreviewPane::Choices => {
+                    does = if self.tab == MINE { self.own(cx, d) } else { self.levels(cx, d, &places, room) };
                 }
-                (None, _) => {
-                    let (words, hint) = if self.picked.is_some() { ("It is being read", "") } else { ("No sky is picked", "Press a level to see what its sky is made of") };
-                    feedback::empty(ui, "skybox-open-none", Icon::Sky, words, hint, None, [side, high]);
+                PreviewPane::Detail => {
+                    looked = self.look(cx);
+                    match (&looked, self.tab) {
+                        (_, MINE) => self.own_side(cx),
+                        (Some(Ok(looked)), _) => self.made_of(cx, looked),
+                        (Some(Err(why)), _) => {
+                            feedback::empty(ui, "skybox-open-none", Icon::Sky, "This sky does not open", why, None, room);
+                        }
+                        (None, _) => {
+                            let (words, hint) = if self.picked.is_some() { ("It is being read", "") } else { ("No sky is picked", "Press a level to see what its sky is made of") };
+                            feedback::empty(ui, "skybox-open-none", Icon::Sky, words, hint, None, room);
+                        }
+                    }
                 }
             });
-            end_at(ui, [x, top + high + space::edge()]);
+            self.side = side;
             if let Some(name) = &mut self.name {
                 let tip = Tip::new("Its name", "What it is called among your skies");
                 if d.input("Name", "skybox-open-name", tip, "A name for it", name, self.trouble.as_deref()) {
@@ -274,7 +268,7 @@ impl Open {
     }
 
     /// The levels, each by its picture.
-    fn levels(&mut self, cx: &mut Cx<'_, '_>, places: &[Place], room: [f32; 2]) -> Option<Does> {
+    fn levels(&mut self, cx: &mut Cx<'_, '_>, d: &Body<'_>, places: &[Place], room: [f32; 2]) -> Option<Does> {
         let ui = cx.ui;
         let shown: Vec<&Place> = places.iter().filter(|p| fits(p, self.tab, &self.typed)).collect();
         if shown.is_empty() {
@@ -282,15 +276,14 @@ impl Open {
             feedback::empty(ui, "skybox-open-empty", Icon::Level, words, hint, None, room);
             return None;
         }
-        if self.picked.as_ref().is_none_or(|map| places.iter().all(|p| p.map != *map)) {
-            self.pick(&shown[0].map);
-        }
+        let current = shown.iter().position(|p| self.picked.as_ref() == Some(&p.map)).unwrap_or(0);
+        let stop = if self.name.is_none() { d.step(current, shown.len()) } else { current };
+        self.pick(&shown[stop].map);
         let [x, y] = ui.cursor_screen_pos();
         let (across, wide) = grid(room[0]);
         let high = Shot::pick_height(wide) + space::WORD;
         let view = ui.window_pos()[1];
         // One of the cards is a stop for Tab; the arrows go to the others.
-        let stop = shown.iter().position(|p| self.picked.as_ref() == Some(&p.map)).unwrap_or(0);
         let mut does = None;
         for (n, place) in shown.iter().enumerate() {
             let at = [x + space::WORD + (n % across) as f32 * (wide + space::WORD), y + space::ICON + (n / across) as f32 * high];
@@ -306,6 +299,9 @@ impl Open {
             let shot = Shot { id: &id, tip, note: &note, picture, icon: Icon::Level, off: None };
             let draw = || shot.pick(ui, wide, selected, "");
             let on = if n == stop { draw() } else { past_tab(ui, draw) };
+            if selected && stop != current {
+                ui.set_scroll_here_y(0.5);
+            }
             if on.clicked || on.focused && !selected && arrowed(ui) {
                 self.pick(&place.map);
             }
@@ -321,7 +317,7 @@ impl Open {
     }
 
     /// The maker's own skies by name.
-    fn own(&mut self, cx: &mut Cx<'_, '_>) -> Option<Does> {
+    fn own(&mut self, cx: &mut Cx<'_, '_>, d: &Body<'_>) -> Option<Does> {
         let ui = cx.ui;
         let typed = self.typed.trim().to_lowercase();
         let all = cx.app.sky_mine();
@@ -331,14 +327,17 @@ impl Open {
             feedback::empty(ui, "skybox-open-empty", Icon::Sky, words, hint, None, ui.content_region_avail());
             return None;
         }
-        if self.mine.as_ref().is_none_or(|name| all.iter().all(|(n, _)| n != name)) {
-            self.mine = Some(shown[0].0.clone());
-        }
+        let current = shown.iter().position(|p| self.mine.as_ref() == Some(&p.0)).unwrap_or(0);
+        let at = d.step(current, shown.len());
+        self.mine = Some(shown[at].0.clone());
         let mut does = None;
         for (name, sky) in shown {
             let id = format!("skybox-mine-{name}");
             let note = things(sky.layers.len());
             let hit = Row::new(&id, name).icon(Icon::Sky).list().selected(self.mine.as_ref() == Some(name), true).note(&note).does("A double click uses it for this level").show(ui);
+            if at != current && self.mine.as_ref() == Some(name) {
+                ui.set_scroll_here_y(0.5);
+            }
             if hit.clicked {
                 self.mine = Some(name.clone());
             }
