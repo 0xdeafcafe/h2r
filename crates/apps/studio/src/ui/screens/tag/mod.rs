@@ -229,7 +229,15 @@ impl Screen for Tag {
         match entry(app) {
             _ if app.frame.aside_folded => Vec::new(),
             Some(_) if view_of(app) == Some(View::Bytes) => side::beside_bytes(self.curve),
-            Some(t) => side::panes(t.group, self.curve),
+            Some(t) => {
+                let mut panes = side::panes(t.group, self.curve);
+                if self.panes.preview.expanded(t.id) && view_of(app) == Some(View::Form) {
+                    if let Some(pane) = panes.iter_mut().find(|p| p.id == "preview") {
+                        pane.words = "Properties";
+                    }
+                }
+                panes
+            },
             None => Vec::new(),
         }
     }
@@ -241,6 +249,7 @@ impl Screen for Tag {
     fn pane(&mut self, id: &str, cx: &mut Cx<'_, '_>) {
         match self.ready(cx) {
             Some(t) if id == "bytes" => bytes::meaning::draw(cx, &mut self.bytes, &t),
+            Some(t) if id == "preview" && self.panes.enlarged => form::draw(cx, &t),
             Some(t) => self.panes.draw(id, cx, &t),
             None => {}
         }
@@ -271,6 +280,7 @@ impl Screen for Tag {
             cx.show_pane("changes");
         }
         match view_of(cx.app).unwrap_or(View::Form) {
+            View::Form if self.panes.enlarged => preview::draw(cx, &mut self.panes.preview, &t),
             View::Form => {
                 form::draw(cx, &t);
                 // While the keys walk what the search found, that is the hint.

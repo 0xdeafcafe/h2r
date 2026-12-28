@@ -192,6 +192,18 @@ Damage also works offline. Click a part to show its next damage state,
 ([model.damage.hit](../model-tab.md#hitting-it)). Those hits belong to
 the still. The game supplies its own damage states during a trial.
 
+In Tag data, **Expand trial** swaps the picture and fields. Resizing keeps
+the trial. Drive, Damage and Fire share the vehicle tab. Switching stops
+the previous trial first. Fire asks for a weapon of this level and tries it
+on foot. The player's hands stay on the wheel while seated.
+
+Drive plots the last eight seconds of fresh vehicle speed, in km/h and
+world units per second. The chart follows the game's tick rate. Freeze
+holds the chart while sampling continues. Pick a point to inspect it,
+Resume to catch up or Clear to discard history. Changing subject or epoch
+clears it. The game supplies no per-wheel state, revs or steering yet.
+Return on the game picture captures input.
+
 ### Range
 
 `play/try_it/range.rs` takes a play snapshot with the open level's edits.

@@ -93,6 +93,10 @@ pub(super) mod try_it {
     #[derive(Default)]
     pub(in super::super) struct TrialUi;
 
+    impl TrialUi {
+        pub(in super::super) fn switch(&mut self, _: &mut crate::app::App, _: TagId, _: Option<Kind>, _: Option<Kind>) {}
+    }
+
     pub(in super::super) fn draw(
         cx: &mut Cx<'_, '_>, kind: Kind, _: TagId, room: [f32; 2],
         _: &mut TrialUi, still: impl FnOnce(&mut Cx<'_, '_>, [f32; 2]),

@@ -1352,6 +1352,12 @@ pub fn cheat_sheet() -> Vec<(Context, Vec<(String, String)>)> {
                 lines.push(("Shift+F10".into(), "Material preview: fit, show all parts or change model".into()));
                 lines.push(("Arrows".into(), "Inspect a Pulse sample and stop the previews at its time".into()));
             }
+            if context == Context::TagData {
+                lines.push(("Tab, Enter".into(), "Vehicle: expand the trial, switch Drive, Damage or Fire, choose a weapon or course and start".into()));
+                lines.push(("Enter".into(), "Take control of the focused trial picture".into()));
+                lines.push(("Arrows".into(), "Inspect a speed sample. Tab to Freeze, Resume or Clear".into()));
+                lines.push(("Escape".into(), "End the trial and release the controls".into()));
+            }
             (!lines.is_empty()).then_some((context, lines))
         })
         .collect()
