@@ -63,7 +63,7 @@ impl App {
             open.bitmap.forget_history();
             super::tag_text(&open.name)
         };
-        self.picture_is_kept(&name, at.image);
+        self.picture_now_kept(&name, at.image);
         sent
     }
 }

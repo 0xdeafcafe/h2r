@@ -63,7 +63,7 @@ pub(super) fn draw(ui: &Ui, app: &App, b: &mut Bytes, tag: &TagEntry, actions: &
                 b.tree_shut = !open;
             } else if hit.clicked {
                 let shut = b.tree_shut;
-                b.go(0);
+                b.pick_at(0);
                 b.tree_shut = shut;
             }
             return;

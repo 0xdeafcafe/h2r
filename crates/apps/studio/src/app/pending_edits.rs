@@ -1027,7 +1027,7 @@ impl App {
                 self.anim.review = Some(*doc);
                 return Ok(());
             }
-            Item::Tab(_) | Item::Vr | Item::Controls => {}
+            Item::Tab(_) | Item::Vr | Item::Controls | Item::HudDesign => {}
             // The UI Screens tab on the screen, its first state unless it
             // is shown already.
             Item::UiScreen { screen } if screen == SHARED || screen == SENT => {
