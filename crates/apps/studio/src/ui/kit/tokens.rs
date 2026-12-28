@@ -328,6 +328,12 @@ pub(crate) mod size {
     pub(crate) const FORGE_PREVIEW: [f32; 2] = [220.0, 128.0];
     pub(crate) const PLAYLIST_SLOT: f32 = 32.0;
     pub(crate) const ROTATION_PICTURE: [f32; 2] = [140.0, 64.0];
+    pub(crate) const PLAYLIST_COMPARE_PICTURE: [f32; 2] = [52.0, 28.0];
+    pub(crate) const PLAYLIST_COMPARE_ROW: f32 = 36.0;
+    pub(crate) const PLAYLIST_COMPARE_NAME: f32 = 104.0;
+    pub(crate) const PLAYLIST_COMPARE_WEIGHT: f32 = 40.0;
+    pub(crate) const PLAYLIST_COMPARE_CHANCE: f32 = 60.0;
+    pub(crate) const SKULL_MISSION_PICTURE: f32 = 144.0;
     pub(crate) const GAMES_SEARCH: f32 = 220.0;
     pub(crate) const GAMES_LEVELS: f32 = 238.0;
     pub(crate) const GAMES_COMPACT: f32 = 900.0;
