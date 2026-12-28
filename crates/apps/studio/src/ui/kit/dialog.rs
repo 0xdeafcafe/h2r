@@ -305,10 +305,18 @@ impl Body<'_> {
         field::Search::new(id, hint, self.width()).show(self.ui, value, &mut false).0
     }
 
+    /// Keep a list's selection between frames, including a selection
+    /// changed by an arrow while the search still owns the caret.
+    pub(crate) fn cursor(&self, count: usize, initial: usize) -> usize {
+        let start = CHOICES.with_borrow(|c| c.get(&self.id).copied().unwrap_or(initial));
+        let at = self.step(start, count);
+        self.select(at);
+        at
+    }
+
     /// A short-lived cursor for lists that have no persistent selection.
     pub(crate) fn selection(&self, count: usize) -> usize {
-        let at = CHOICES.with_borrow(|c| c.get(&self.id).copied().unwrap_or_default());
-        self.step(at, count)
+        self.cursor(count, 0)
     }
 
     pub(crate) fn select(&self, at: usize) {
@@ -361,6 +369,12 @@ impl Body<'_> {
             self.ui.set_scroll_here_y(0.5);
         }
         hit.clicked || hit.opened
+    }
+
+    pub(crate) fn accept_on_double_click(&self) {
+        if self.ui.is_mouse_double_clicked(dear_imgui_rs::MouseButton::Left) {
+            self.accept.set(true);
+        }
     }
 
     pub(crate) fn new_row(&self, icon: Icon, id: &str, hint: &str, value: &mut String, focus: bool) -> bool {

@@ -56,29 +56,31 @@ fn maps_dialog(ui: &Ui, app: &mut App, level: bool) {
     let maps = app.pose_sky_maps();
     let mut picked = None;
     let (title, key) = if level { (LEVELS, "pose-level") } else { (SKIES, "pose-sky") };
-    crate::ui::kit::dialog::dialog(ui, title, &mut want, [380.0, 320.0], [560.0, 640.0], || {
-        let width = ui.content_region_avail()[0];
-        crate::ui::kit::field::Search::new(&format!("{key}-search"), "Search maps", width).show(ui, &mut query, &mut false).0;
-        let groups = crate::app::pose_background::sky_groups(&maps, &query);
-        if groups.is_empty() {
-            crate::ui::states::empty(ui, if maps.is_empty() { "Open a disc or a folder of maps first" } else { "No map matches" });
-            return false;
-        }
-        let rows: usize = groups.iter().map(|g| g.1.len() + 1).sum();
-        theme::bounded_list(ui, &format!("##{key}-list"), width, 38.0, rows, 12, || {
-            let inner = ui.content_region_avail()[0];
-            for (group, names) in &groups {
-                crate::ui::kit::disclosure::list_caption(ui, group);
-                for (stem, title) in names {
-                    let item = crate::ui::kit::menu::rich::MenuItem::new((), format!("{key}-{stem}"), icon::MAP, *title, format!("{stem}.map"))
-                        .current(on.as_deref().is_some_and(|m| m.eq_ignore_ascii_case(stem)));
-                    if crate::ui::kit::menu::rich::rich_row(ui, &item, inner) {
-                        picked = Some((*stem).to_owned());
-                    }
-                }
+    let lead = if level { "Choose the level behind the character." } else { "Choose a map for the sky." };
+    crate::ui::kit::dialog::Dialog::new(title).lead(lead).show(ui, &mut want, |d| {
+        let choice = d.body(|| {
+            if d.search(&format!("{key}-search"), "Search maps", &mut query) { d.select(0); }
+            let groups = crate::app::pose_background::sky_groups(&maps, &query);
+            if groups.is_empty() {
+                crate::ui::states::empty(ui, if maps.is_empty() { "Open a disc or a folder of maps first" } else { "No map matches" });
+                return None;
             }
+            let rows: Vec<_> = groups.iter().flat_map(|(group, names)| names.iter().map(move |(stem, title)| (group, *stem, *title))).collect();
+            let current = rows.iter().position(|(_, stem, _)| on.as_deref().is_some_and(|m| m.eq_ignore_ascii_case(stem))).unwrap_or_default();
+            let mut at = d.cursor(rows.len(), current);
+            d.list(&format!("##{key}-list"), rows.len(), false, || {
+                for (i, (group, stem, title)) in rows.iter().enumerate() {
+                    let id = format!("{key}-{stem}");
+                    let row = crate::ui::kit::row::Row::new(&id, title).of(group).does("Uses this map");
+                    if d.pick(row, at == i) { at = i; }
+                }
+            });
+            d.select(at);
+            Some(rows[at].1.to_owned())
         });
-        false
+        let answer = d.action(key, "Choose", false, choice.is_none().then_some("Find a map first"));
+        if answer == Some(true) { picked = choice; }
+        answer.is_some()
     });
     let picker = if level { &mut app.pose.levels } else { &mut app.pose.skies };
     picker.open = want;
