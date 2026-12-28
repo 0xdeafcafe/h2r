@@ -214,3 +214,11 @@ fn switch_volume(ui: &Ui, app: &mut App) {
         app.info(why);
     }
 }
+
+/// The same standing view the picker uses, beside a row naming the part.
+pub(in crate::ui) fn bsp_tip(app: &crate::app::App, on: &crate::ui::kit::touch::Touch, index: u16, detail: &str) {
+    if let Some(texture) = app.bsp_thumbnail(index) {
+        let name = app.areas.rendered.name_of(index);
+        crate::ui::kit::tips::cutout(on, &name, detail, Some((texture, [192., 108.])));
+    }
+}

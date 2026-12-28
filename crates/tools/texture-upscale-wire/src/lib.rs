@@ -123,8 +123,8 @@ impl Shape {
             scale,
         } = self;
         if !matches!(scale, 2 | 4)
-            || !(1..=8192 / scale + PAD * 2).contains(&width)
-            || !(1..=8192 / scale + PAD * 2).contains(&height)
+            || !(1..=8192 / scale + BORDER * 2).contains(&width)
+            || !(1..=8192 / scale + BORDER * 2).contains(&height)
         {
             return Err(invalid("Wrong model input"));
         }

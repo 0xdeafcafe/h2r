@@ -24,7 +24,7 @@ use screens::world::arrange;
 /// The cells of a level's parts.
 mod areas {
     mod cells;
-    pub(super) use cells::{BSP_WIDTH, bsp_menu, picker};
+    pub(super) use cells::{BSP_WIDTH, bsp_menu, bsp_tip, picker};
 }
 pub mod kit;
 /// New from this.
