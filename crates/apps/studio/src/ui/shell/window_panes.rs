@@ -12,6 +12,9 @@ use crate::ui::{Studio, problems};
 
 pub(super) type WindowPane = Drawer;
 
+/// Total docked height, including the title and foot tabs.
+const DRAWER_HEIGHT: f32 = 280.0;
+
 impl Drawer {
     pub(super) fn pane(self) -> Pane {
         let icon = match self {
@@ -22,11 +25,7 @@ impl Drawer {
             Drawer::Console => Icon::Script,
             Drawer::Chat => Icon::Chat,
         };
-        let height = match self {
-            Drawer::Problems => 184.0,
-            _ => 280.0,
-        };
-        Pane::new(self.id(), self.label(), icon, Place::Foot).size(height)
+        Pane::new(self.id(), self.label(), icon, Place::Foot).size(DRAWER_HEIGHT)
     }
 }
 
