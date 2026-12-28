@@ -88,10 +88,17 @@ pub(crate) fn height(room: f32) -> f32 {
     if room >= full { full } else { grid_height(COMPACT_CAP_HEIGHT) }
 }
 
+/// Keep the tooltip intact even when the key only has room for a short label.
+pub(crate) struct Key<'a> {
+    pub light: Light,
+    pub caption: &'a str,
+    pub tip: &'a str,
+}
+
 pub(crate) fn show<'a>(
     ui: &Ui,
     room: [f32; 2],
-    mut state: impl FnMut(&'static str) -> (Light, &'a str),
+    mut state: impl FnMut(&'static str) -> Key<'a>,
 ) -> Option<&'static str> {
     let [x, y] = ui.cursor_screen_pos();
     let [width, height] = room;
@@ -105,7 +112,7 @@ pub(crate) fn show<'a>(
             let at = x + left.round();
             let w = right.round() - left.round();
             ui.set_cursor_screen_pos([at, top]);
-            let (light, does) = state(name);
+            let Key { light, caption: short, tip } = state(name);
             // Moved arrow caps keep their IDs.
             let (id_row, id_col) = match name {
                 "Up" => (4, 12),
@@ -114,7 +121,7 @@ pub(crate) fn show<'a>(
                 _ => (r, c),
             };
             let label = touch::label(legend(name), &format!("keycap-{id_row}-{id_col}"));
-            let on = touch::touch(ui, &label, [w, h], &Tip::new(name, does));
+            let on = touch::touch(ui, &label, [w, h], &Tip::new(name, tip));
             let (top_face, bottom_face, edge, ink, caption) = match light {
                 Light::Off => (t::FIELD, t::WINDOW, t::FIELD_LINE, t::DIM, t::DIM),
                 Light::On => (t::VALUE, t::SELECTED_CARD, t::PICKED, t::TEXT, t::LABEL),
@@ -129,7 +136,7 @@ pub(crate) fn show<'a>(
             const LEGEND_LINE: f32 = t::size::BODY_LINE;
             const CAPTION_LINE: f32 = t::size::CAPTION_LINE;
             let second = matches!(light, Light::On | Light::Picked | Light::Clash)
-                && h >= LEGEND_LINE + CAPTION_LINE && !does.is_empty();
+                && h >= LEGEND_LINE + CAPTION_LINE && !short.is_empty();
             let line = if second { LEGEND_LINE } else { h };
             let top = if second { touch::mid(top, h, LEGEND_LINE + CAPTION_LINE) } else { top };
             let draw = |text: &str, y, line, colour| {
@@ -140,8 +147,16 @@ pub(crate) fn show<'a>(
             draw(legend(name), top, line, ink);
             if second {
                 let _caption = crate::ui::kit::words::push_caption(ui);
-                let short = does.split([' ', ':', ',']).next().unwrap_or(does);
-                draw(short, top + line, CAPTION_LINE, caption);
+                // A narrow document may reduce the cap below the measured
+                // caption. Keep the whole word or leave it to the tooltip.
+                let avail = w - GAP;
+                let measured = ui.calc_text_size(short)[0];
+                let _smaller = (measured > avail).then(|| {
+                    ui.push_font_with_size(None, (theme::CAPTION_SIZE * avail / measured).floor().max(9.0))
+                });
+                if ui.calc_text_size(short)[0] <= avail {
+                    draw(short, top + line, CAPTION_LINE, caption);
+                }
             }
             on.ring(ui, &dl, light == Light::Picked);
             if on.clicked && name != "Caps" {
