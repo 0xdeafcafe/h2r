@@ -161,7 +161,7 @@ struct Held {
 }
 
 /// The notice's step for a command that stops the window while it runs
-/// (a source or a map read from disk, every check run), else nothing.
+/// (a source or a map read from disk), else nothing.
 /// The footer handles background reads without a preceding notice.
 fn slow_step(action: &Action, background: bool) -> Option<String> {
     match action {
@@ -176,7 +176,6 @@ fn slow_step(action: &Action, background: bool) -> Option<String> {
             Some(format!("Opening {name}"))
         }
         Action::SelectEvolvedMap { map, .. } => Some(format!("Opening {map}")),
-        Action::RefreshProblems(_) => Some("Checking every source".to_owned()),
         Action::PlaylistLive(PlaylistLiveAction::Open | PlaylistLiveAction::Compare) => {
             Some("Reading the playlists on Live".to_owned())
         }
@@ -509,6 +508,9 @@ impl Studio {
         if app.reads.busy() {
             return Some("reading");
         }
+        if app.checking().is_some() {
+            return Some("checking");
+        }
         if app.saves.busy() {
             return Some("saving");
         }
@@ -544,6 +546,7 @@ impl Studio {
         app.tick_ready_work();
         app.poll_game_says();
         app.poll_jobs();
+        app.poll_check();
         app.training_tick();
         app.light_queue_tick();
         app.films_tick();
@@ -628,6 +631,7 @@ impl Studio {
         app.tick_ready_work();
         app.poll_game_says();
         app.poll_jobs();
+        app.poll_check();
         app.training_tick();
         app.light_queue_tick();
         // Films & Screenshots: a finished scan, and a camera waiting for

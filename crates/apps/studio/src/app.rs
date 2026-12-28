@@ -1571,6 +1571,8 @@ pub struct App {
     world_show: world_show::WorldShow,
     /// The Problems list as last read (`app::problems`).
     pub problems: problems::Problems,
+    /// A check of every source under way (`problems::round`).
+    checking: Option<Box<problems::round::Round>>,
     /// What the running game says is wrong with the level (`app::game_says`).
     pub(crate) game_says: Box<game_says::GameSays>,
     pub jobs: jobs::Jobs,
@@ -1843,6 +1845,7 @@ impl App {
             saved_path: None,
             tool: ToolKind::Scenario,
             problems: Default::default(),
+            checking: None,
             jobs: Default::default(),
             content: Default::default(),
             light_bake: Default::default(),
@@ -2800,7 +2803,7 @@ impl App {
             Action::HistoryCommand { method, params } => crate::api::history_command(self, method, params),
             Action::ForkAsset { asset } => self.fork_asset(&asset),
             Action::RevertAsset { asset } => self.revert_asset(&asset),
-            Action::RefreshProblems(source) => self.refresh_problems(source.as_deref()),
+            Action::RefreshProblems(source) => self.check_problems(source.as_deref()),
             Action::OpenProblem(index) => self.open_problem(index),
             Action::RepairProblem(p) => self.repair_problem(&p),
             Action::FixLeftOutFlags => self.fix_left_out_flags(),

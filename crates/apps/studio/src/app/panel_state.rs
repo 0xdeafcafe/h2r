@@ -601,7 +601,9 @@ impl App {
                 }
             }
             P::Problems => {
-                if self.problems.unread() {
+                if let Some(words) = self.checking().filter(|_| self.problems.unread()) {
+                    State::Loading(Loading::step(words))
+                } else if self.problems.unread() {
                     State::empty_with("Not checked yet: Check every package and map for problems.", Fix::CheckProblems)
                 } else if self.problems.rows.is_empty() {
                     State::empty("No problems found")

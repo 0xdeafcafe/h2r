@@ -141,11 +141,11 @@ impl From<Why> for RpcError {
 
 /// Read the same layouts as the draft preview in one checkout scan.
 /// As in `find`, the first file declaring a name wins.
-pub(super) fn check_layouts(app: &App, target: Option<&str>) -> (std::collections::HashMap<&'static str, Hud>, Vec<(String, String)>) {
+pub(super) fn check_layouts(checkout: Option<&Path>, target: Option<&str>) -> (std::collections::HashMap<&'static str, Hud>, Vec<(String, String)>) {
     let mut layouts = std::collections::HashMap::new();
     let mut invalid = Vec::new();
-    if let Some(root) = app.ui_screens.edit.ours.package_checkout() {
-        for f in files(&root) {
+    if let Some(root) = checkout {
+        for f in files(root) {
             match data::parse(&f.text) {
                 Ok(hud) => {
                     layouts.entry(hud.name).or_insert(hud);
@@ -195,27 +195,24 @@ pub(crate) fn list(app: &App) -> Reply {
 }
 
 /// Whether the checkout has a kit HUD named `name`.
-pub fn in_checkout(app: &App, name: &str) -> bool {
-    app.ui_screens
-        .edit
-        .ours
-        .package_checkout()
-        .is_some_and(|c| files(&c).iter().any(|f| data::parse(&f.text).is_ok_and(|h| h.name == name)))
+pub fn in_checkout(checkout: Option<&Path>, name: &str) -> bool {
+    checkout
+        .is_some_and(|c| files(c).iter().any(|f| data::parse(&f.text).is_ok_and(|h| h.name == name)))
 }
 
 /// The departures of the kit HUDs of the checkout that give no `why:` for
 /// them, as `check.run`'s `hud.kit` reports them. The HUDs the build
 /// carries (`data::BUILTIN`) are checked against the disc's art by `h2 hud
 /// sheet`, not here.
-pub fn departures_without_why(app: &App, target: Option<&str>) -> Vec<(String, String)> {
-    let Some(checkout) = app.ui_screens.edit.ours.package_checkout() else {
+pub fn departures_without_why(checkout: Option<&Path>, target: Option<&str>) -> Vec<(String, String)> {
+    let Some(checkout) = checkout else {
         return Vec::new();
     };
     let Ok(mut src) = Source::synthetic() else {
         return Vec::new();
     };
     let mut out = Vec::new();
-    for f in files(&checkout) {
+    for f in files(checkout) {
         let Ok(hud) = data::parse(&f.text) else {
             continue;
         };

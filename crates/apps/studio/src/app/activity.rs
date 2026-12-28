@@ -152,6 +152,9 @@ impl App {
         if let Some(what) = self.reads.running() {
             out.push(Task::new("read", what, "", Amount::Unknown));
         }
+        if let Some(what) = self.checking() {
+            out.push(Task::new("check", what, "", Amount::Unknown));
+        }
         if let Some((done, total, last)) = self.workspace.extraction() {
             let amount = if total == 0 {
                 Amount::Unknown

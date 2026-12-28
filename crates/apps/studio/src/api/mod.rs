@@ -247,7 +247,7 @@ mod tag_steer;
 mod tag_units;
 mod tag_search;
 mod tags;
-mod ui_check;
+pub(crate) mod ui_check;
 mod ui_kit;
 mod ui_browse;
 mod ui_export;
@@ -2240,6 +2240,7 @@ impl Api {
         app.tick_getting_ready();
         app.poll_game_says();
         app.poll_jobs();
+        app.poll_check();
         app.training_tick();
         let now = std::time::Instant::now();
         let since = self.worked.replace(now).map_or(std::time::Duration::ZERO, |was| now - was);

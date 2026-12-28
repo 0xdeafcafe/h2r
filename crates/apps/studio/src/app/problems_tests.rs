@@ -289,3 +289,41 @@ fn the_list_holds_what_can_be_put_right_of_what_is_open() {
     assert_eq!(app.problems.listed(Some("ui"), level).count(), 1, "the source picked is listed anywhere");
     assert_eq!(app.problems.badge(level), (1, Severity::Warning));
 }
+
+/// Its own name for the screens' check, so the round runs it whole.
+const ROUND: &[ContentCheck] = &[
+    ContentCheck { area: "models", name: "model.invented", run: model_check },
+    ContentCheck { area: "ui", name: "ui.invented", run: ui_check },
+    ContentCheck { area: "hud", name: "hud.invented", run: hud_cannot },
+];
+
+/// Pressing Check keeps the window going: the rows stand while a round is
+/// under way, and at its end they are those a whole check finds.
+#[test]
+fn a_check_between_frames_finds_what_a_whole_one_does() {
+    use std::time::{Duration, Instant};
+
+    let t = Temp::new("problems-round");
+    let mut app = app(&t.0);
+    app.set_data_root(t.0.join("data"));
+    packages(&t.0.join("data"));
+    app.refresh_problems_over(Some("ui"), ROUND);
+    assert_eq!(app.problems.counts(None)["total"], 1);
+    app.start_check(None, ROUND);
+    assert_eq!(app.checking().as_deref(), Some("Checking the models"));
+    app.go_on_checking(ROUND, Duration::ZERO);
+    assert_eq!(app.problems.counts(None)["total"], 1, "the list waits for the round's end");
+    assert_eq!(app.checking().as_deref(), Some("Checking the menus' screens"));
+    let began = Instant::now();
+    while app.checking().is_some() {
+        assert!(began.elapsed() < Duration::from_secs(60), "{:?}", app.checking());
+        app.go_on_checking(ROUND, Duration::ZERO);
+        std::thread::yield_now();
+    }
+    let rows = |app: &App| app.problems.rows.iter().map(|p| (p.source, p.target.clone(), p.message.clone())).collect::<Vec<_>>();
+    let (found, skipped) = (rows(&app), app.problems.skipped.clone());
+    assert!(found.iter().any(|r| r.0 == "package"), "{found:?}");
+    app.refresh_problems_over(None, ROUND);
+    assert_eq!(found, rows(&app));
+    assert_eq!(skipped.len(), app.problems.skipped.len());
+}

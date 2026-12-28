@@ -218,9 +218,15 @@ pub(super) fn draw(cx: &mut Cx<'_, '_>, st: &mut ProblemsUi) {
     dock.fill(|area| {
         if unread {
             states::pane(ui, &cx.app.panel_state(Panel::Problems), "problems-none", Icon::Warning, area.size());
-        } else {
-            list(cx, st, area.size(), pick);
+            return;
         }
+        // The rows of the check before stand until this one is over.
+        let top = ui.cursor_screen_pos()[1];
+        if let Some(words) = cx.app.checking() {
+            feedback::message(ui, feedback::Level::Info, &words, area.width());
+        }
+        let used = ui.cursor_screen_pos()[1] - top;
+        list(cx, st, [area.width(), (area.size()[1] - used).max(1.0)], pick);
     });
 }
 
@@ -352,7 +358,7 @@ fn list(cx: &mut Cx<'_, '_>, st: &mut ProblemsUi, [w, h]: [f32; 2], pick: Option
                 st.levels = [true; 3];
                 st.find.clear();
             }
-        } else {
+        } else if cx.app.checking().is_none() {
             let ran = problems.ran.iter().any(|v| st.source.is_none_or(|s| v["source"] == s));
             let (icon, words, hint) = if ran { (Icon::Done, "Nothing is wrong", "Check again after a change") } else { (Icon::Info, "These checks have not run", "Check runs them") };
             if feedback::empty(ui, "problems-again", icon, words, hint, Some(("Check", "Runs the checks again")), [w, h]) {

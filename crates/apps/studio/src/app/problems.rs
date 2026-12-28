@@ -27,6 +27,7 @@
 //! [`Action::OpenProblem`]: super::Action::OpenProblem
 
 pub(crate) mod level;
+pub(crate) mod round;
 pub(crate) mod unpackaged;
 
 use serde_json::{Value, json};
@@ -515,37 +516,54 @@ impl App {
     }
 }
 
+/// Whether a read of `source` (every one when `None`) covers `of`.
+fn wants(source: Option<&str>, of: &str) -> bool {
+    source.is_none_or(|w| w == of)
+}
+
 /// Read the problems of `source` (every one when `None`) over `checks`: the
 /// registered content checks, and the packages under `<data>/packages/`.
-/// A check that cannot run is under `skipped`, not a row.
+/// A check that cannot run is under `skipped`, not a row. All of it here and
+/// now; the window goes on while it checks ([`round`]).
 pub fn gather(app: &mut App, source: Option<&str>, checks: &[ContentCheck]) -> Problems {
-    let wanted = |s: &str| source.is_none_or(|w| w == s);
     let mut out = Problems::default();
     app.sync_tags();
-    for c in checks {
-        let src = source_of(c.area);
-        if !wanted(src) {
-            continue;
-        }
-        match (c.run)(app, None) {
-            Ok(mut found) => {
-                found.retain(|f| !aside(f));
-                if c.area == "encounters" && app.is_disc_level() {
-                    let new = app.new_encounter_findings();
-                    found.retain(|f| new.contains(&f.message));
-                }
-                if c.area == "models" && app.is_disc_level() {
-                    found.retain(|f| !as_shipped(&app.tags, f));
-                }
-                out.ran.push(json!({"source": src, "check": c.name, "findings": found.len()}));
-                out.rows
-                    .extend(found.iter().map(|f| from_finding(app, src, f)));
-            }
-            Err(why) => out
-                .skipped
-                .push(json!({"source": src, "check": c.name, "why": why})),
-        }
+    for c in checks.iter().filter(|c| wants(source, source_of(c.area))) {
+        let found = (c.run)(app, None);
+        take_found(app, c, found, &mut out);
     }
+    rest(app, source, &mut out);
+    if wants(source, "package") || wants(source, "build") {
+        let read = Packages::read(&app.data_root(), &app.tags_root(), wants(source, "package"));
+        package_rows(app, source, &read, &mut out);
+    }
+    out
+}
+
+/// What check `c` found, as rows.
+fn take_found(app: &mut App, c: &ContentCheck, found: Result<Vec<Finding>, String>, out: &mut Problems) {
+    let src = source_of(c.area);
+    let mut found = match found {
+        Ok(found) => found,
+        Err(why) => return out.skipped.push(json!({"source": src, "check": c.name, "why": why})),
+    };
+    found.retain(|f| !aside(f));
+    if c.area == "encounters" && app.is_disc_level() {
+        let new = app.new_encounter_findings();
+        found.retain(|f| new.contains(&f.message));
+    }
+    if c.area == "models" && app.is_disc_level() {
+        found.retain(|f| !as_shipped(&app.tags, f));
+    }
+    out.ran.push(json!({"source": src, "check": c.name, "findings": found.len()}));
+    out.rows
+        .extend(found.iter().map(|f| from_finding(app, src, f)));
+}
+
+/// What the open level, its tags, the script, the running game and the
+/// original Xbox say: all but the registered checks and the packages.
+fn rest(app: &mut App, source: Option<&str>, out: &mut Problems) {
+    let wanted = |s: &str| wants(source, s);
     if wanted("check") && app.rules.opened {
         let rows = script_rows(app);
         out.ran.push(json!({"source": "check", "check": "script.analysis", "findings": rows.len()}));
@@ -609,63 +627,78 @@ pub fn gather(app: &mut App, source: Option<&str>, checks: &[ContentCheck]) -> P
             out.skipped.push(json!({"source": super::xbox::AREA, "check": "map.check", "why": "the check for the original Xbox is off"}));
         }
     }
-    if wanted("package") || wanted("build") {
-        let set = read_set(&app.data_root());
-        if wanted("package") {
+}
+
+/// What is wrong with the packages of the data folder by themselves, read
+/// from their files and the tag store: nothing of it is the window's.
+struct Packages {
+    found: Vec<::workspace::Finding>,
+    /// What the game's package set refuses to load.
+    refused: Vec<String>,
+}
+
+impl Packages {
+    /// `whole`: each package's files too, not only whether the set loads.
+    fn read(data: &std::path::Path, store: &std::path::Path, whole: bool) -> Self {
+        let set = read_set(data);
+        let mut found = Vec::new();
+        if whole {
             let local: Vec<::workspace::Loaded> = set
                 .on
                 .iter()
                 .filter(|e| matches!(e.origin, ::workspace::Origin::Local(_)))
                 .map(|e| e.loaded.clone())
                 .collect();
-            let mut found: Vec<::workspace::Finding> =
-                local.iter().flat_map(::workspace::check_package).collect();
+            found.extend(local.iter().flat_map(::workspace::check_package));
             found.extend(::workspace::check_set(&local));
             // A file that is a raw resource or a tag file of the user's own
             // store: the retail list on their machine.
-            let store = app.tags_root();
-            for l in &local {
-                found.extend(::workspace::store_findings(&store, l));
-            }
-            out.ran.push(json!({
-                "source": "package", "check": "package.check", "findings": found.len()
-            }));
-            out.rows.extend(found.iter().map(from_package));
-            let conflicts = app.problems.levels.clone();
-            out.ran.push(json!({
-                "source": "package", "check": "package.diff", "findings": conflicts.len()
-            }));
-            out.rows.extend(conflicts.iter().map(from_conflict));
+            found.extend(local.iter().flat_map(|l| ::workspace::store_findings(store, l)));
         }
-        if wanted("build") {
-            out.rows.extend(app.job_problem_rows());
-            out.rows.extend(app.rebuild.problem_rows());
-            out.rows.extend(app.blockout.live.problem_rows(app.blockout.map().unwrap_or_default()));
-            // The open map's imported mesh: materials drawn with the ruler.
-            let imported = app.structure_problem_rows();
-            out.ran.push(json!({
-                "source": "build", "check": "structure.import", "findings": imported.len()
-            }));
-            out.rows.extend(imported);
-            out.ran.push(json!({
-                "source": "build", "check": "packages.load", "findings": set.problems.len()
-            }));
-            out.rows.extend(set.problems.iter().map(|line| Problem {
-                source: "build",
-                area: "build".to_owned(),
-                code: "build.package".to_owned(),
-                severity: Severity::Error,
-                message: line.clone(),
-                target: String::new(),
-                path: None,
-                asset: None,
-                tool: None,
-                field: None,
-                at: None,
-            }));
-        }
+        Self { found, refused: set.problems }
     }
-    out
+}
+
+/// The rows of sources `package` and `build`.
+fn package_rows(app: &mut App, source: Option<&str>, read: &Packages, out: &mut Problems) {
+    if wants(source, "package") {
+        out.ran.push(json!({
+            "source": "package", "check": "package.check", "findings": read.found.len()
+        }));
+        out.rows.extend(read.found.iter().map(from_package));
+        let conflicts = app.problems.levels.clone();
+        out.ran.push(json!({
+            "source": "package", "check": "package.diff", "findings": conflicts.len()
+        }));
+        out.rows.extend(conflicts.iter().map(from_conflict));
+    }
+    if wants(source, "build") {
+        out.rows.extend(app.job_problem_rows());
+        out.rows.extend(app.rebuild.problem_rows());
+        out.rows.extend(app.blockout.live.problem_rows(app.blockout.map().unwrap_or_default()));
+        // The open map's imported mesh: materials drawn with the ruler.
+        let imported = app.structure_problem_rows();
+        out.ran.push(json!({
+            "source": "build", "check": "structure.import", "findings": imported.len()
+        }));
+        out.rows.extend(imported);
+        out.ran.push(json!({
+            "source": "build", "check": "packages.load", "findings": read.refused.len()
+        }));
+        out.rows.extend(read.refused.iter().map(|line| Problem {
+            source: "build",
+            area: "build".to_owned(),
+            code: "build.package".to_owned(),
+            severity: Severity::Error,
+            message: line.clone(),
+            target: String::new(),
+            path: None,
+            asset: None,
+            tool: None,
+            field: None,
+            at: None,
+        }));
+    }
 }
 
 impl App {
@@ -677,8 +710,19 @@ impl App {
         Here { ui: elsewhere, hud: elsewhere }
     }
 
-    /// [`Action::RefreshProblems`] and `problems.list`: read `source` again
-    /// (every source when `None`) over the registered checks.
+    /// [`Action::RefreshProblems`]: check `source` again (every source when
+    /// `None`), between frames where the window or the socket goes on
+    /// meanwhile ([`round`]).
+    pub(crate) fn check_problems(&mut self, source: Option<&str>) {
+        if self.loads.reads_aside() || self.reads.socket {
+            self.start_check(source, CHECKS);
+        } else {
+            self.refresh_problems(source);
+        }
+    }
+
+    /// `problems.list`: read `source` again (every source when `None`) over
+    /// the registered checks, here and now.
     pub fn refresh_problems(&mut self, source: Option<&str>) {
         self.refresh_problems_over(source, CHECKS);
     }
@@ -691,6 +735,10 @@ impl App {
             None => SOURCES.to_vec(),
         };
         self.problems.merge(fresh, &sources);
+        if source.is_none() {
+            // A round under way has nothing newer to say.
+            self.checking = None;
+        }
     }
 
     /// Each frame the pane shows, once a check asked: the walkable floor is

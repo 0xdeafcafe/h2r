@@ -95,7 +95,7 @@ fn a_departure_from_the_template_is_listed_and_wants_a_why() {
     assert_eq!(set["differs"][0]["template"], was);
 
     // check.run's hud.kit names it until the element says why.
-    let wanting = departures_without_why(&app, Some("kit-example"));
+    let wanting = departures_without_why(app.ui_screens.edit.ours.package_checkout().as_deref(), Some("kit-example"));
     assert_eq!(wanting.len(), 1, "{wanting:?}");
     assert!(wanting[0].1.contains("kit.example.meter") && wanting[0].1.contains("at.anchor"), "{wanting:?}");
     call(
@@ -104,7 +104,7 @@ fn a_departure_from_the_template_is_listed_and_wants_a_why() {
         m::HUD_KIT_SET,
         json!({"hud": "kit-example", "element": "kit.example.meter", "field": "why", "value": "the arm bar sits at the left"}),
     );
-    assert!(departures_without_why(&app, Some("kit-example")).is_empty());
+    assert!(departures_without_why(app.ui_screens.edit.ours.package_checkout().as_deref(), Some("kit-example")).is_empty());
     let read = call(&mut api, &mut app, m::HUD_KIT_READ, json!({"hud": "kit-example"}));
     assert_eq!(read["elements"][0]["why"], "the arm bar sits at the left");
     assert_eq!(read["elements"][0]["differs"][0]["field"], "at.anchor");

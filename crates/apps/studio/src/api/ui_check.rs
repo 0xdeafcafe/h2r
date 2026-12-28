@@ -129,70 +129,100 @@ pub struct Checked {
     pub states: Vec<Value>,
 }
 
+/// The states of our screens left to check, one at a time: all of them
+/// together take longer than a frame may.
+pub(crate) struct Screens {
+    left: std::collections::VecDeque<(&'static str, String)>,
+    of: usize,
+    out: Checked,
+}
+
+impl Screens {
+    /// Every screen of ours (or `screen`), every state (or `state`).
+    pub(crate) fn new(app: &mut App, screen: Option<&str>, state: Option<&str>) -> Result<Self, String> {
+        let tree = UiScreens::tree();
+        if let Some(s) = screen
+            && !tree.iter().any(|(n, _)| *n == s)
+        {
+            return Err(format!("no screen {s:?} (ui.screens lists them)"));
+        }
+        if state.is_some() && screen.is_none() {
+            return Err("state names a state of one screen: give screen too".into());
+        }
+        let mut left = std::collections::VecDeque::new();
+        for (name, states) in tree.into_iter().filter(|(n, _)| screen.is_none_or(|s| s == *n)) {
+            if let Some(st) = state
+                && !states.iter().any(|x| x == st)
+            {
+                return Err(format!(
+                    "{name} has no state {st:?} ({})",
+                    states.join(", ")
+                ));
+            }
+            left.extend(states.into_iter().filter(|x| state.is_none_or(|s| s == x.as_str())).map(|st| (name, st)));
+        }
+        app.sync_ui_disc();
+        Ok(Self { of: left.len(), left, out: Checked::default() })
+    }
+
+    /// How many states are checked, of how many.
+    pub(crate) fn at(&self) -> (usize, usize) {
+        (self.of - self.left.len(), self.of)
+    }
+
+    /// Checks the next state. False once none is left.
+    pub(crate) fn step(&mut self, app: &mut App) -> bool {
+        let Some((name, st)) = self.left.pop_front() else { return false };
+        let out = &mut self.out;
+        match app.ui_screens.check_state(name, &st) {
+            Ok(r) => {
+                let before = out.findings.len();
+                out.findings
+                    .extend(r.findings.iter().map(|f| finding_of(name, &st, f)));
+                out.findings
+                    .extend(r.notes.iter().map(|n| note_of(name, &st, n)));
+                out.states.push(json!({
+                    "screen": name,
+                    "state": st,
+                    "findings": out.findings.len() - before,
+                    "skipped": r.skipped,
+                }));
+            }
+            Err(e) => {
+                let text = format!("{name} in {st} did not draw: {e:#}");
+                out.findings.push((
+                    Finding {
+                        area: "ui",
+                        code: "ui.draw".into(),
+                        severity: Severity::Error,
+                        message: text.clone(),
+                        target: format!("{name}/{st}"),
+                        path: screen_path(name),
+                    },
+                    json!({"screen": name, "state": st, "check": "draw", "kind": "failed", "ids": []}),
+                ));
+                out.states
+                    .push(json!({"screen": name, "state": st, "findings": 1, "error": text}));
+            }
+        }
+        true
+    }
+
+    /// What was found, for `check.run`.
+    pub(crate) fn findings(self) -> Vec<Finding> {
+        self.out.findings.into_iter().map(|(f, _)| f).collect()
+    }
+}
+
 /// Every screen of ours (or `screen`), every state (or `state`), checked.
 pub fn run_screens(
     app: &mut App,
     screen: Option<&str>,
     state: Option<&str>,
 ) -> Result<Checked, String> {
-    let tree = UiScreens::tree();
-    if let Some(s) = screen
-        && !tree.iter().any(|(n, _)| *n == s)
-    {
-        return Err(format!("no screen {s:?} (ui.screens lists them)"));
-    }
-    if state.is_some() && screen.is_none() {
-        return Err("state names a state of one screen: give screen too".into());
-    }
-    app.sync_ui_disc();
-    let mut out = Checked::default();
-    for (name, states) in tree.iter().filter(|(n, _)| screen.is_none_or(|s| s == *n)) {
-        if let Some(st) = state
-            && !states.iter().any(|x| x == st)
-        {
-            return Err(format!(
-                "{name} has no state {st:?} ({})",
-                states.join(", ")
-            ));
-        }
-        for st in states
-            .iter()
-            .filter(|x| state.is_none_or(|s| s == x.as_str()))
-        {
-            match app.ui_screens.check_state(name, st) {
-                Ok(r) => {
-                    let before = out.findings.len();
-                    out.findings
-                        .extend(r.findings.iter().map(|f| finding_of(name, st, f)));
-                    out.findings
-                        .extend(r.notes.iter().map(|n| note_of(name, st, n)));
-                    out.states.push(json!({
-                        "screen": name,
-                        "state": st,
-                        "findings": out.findings.len() - before,
-                        "skipped": r.skipped,
-                    }));
-                }
-                Err(e) => {
-                    let text = format!("{name} in {st} did not draw: {e:#}");
-                    out.findings.push((
-                        Finding {
-                            area: "ui",
-                            code: "ui.draw".into(),
-                            severity: Severity::Error,
-                            message: text.clone(),
-                            target: format!("{name}/{st}"),
-                            path: screen_path(name),
-                        },
-                        json!({"screen": name, "state": st, "check": "draw", "kind": "failed", "ids": []}),
-                    ));
-                    out.states
-                        .push(json!({"screen": name, "state": st, "findings": 1, "error": text}));
-                }
-            }
-        }
-    }
-    Ok(out)
+    let mut screens = Screens::new(app, screen, state)?;
+    while screens.step(app) {}
+    Ok(screens.out)
 }
 
 fn ui_check(app: &mut App, p: &P) -> Reply {
@@ -272,6 +302,12 @@ pub fn hud_check(app: &mut App, target: Option<&str>) -> Result<Vec<Finding>, St
 /// them: each finding `hud.kit.<check>`, an error (the sheet fails on
 /// it); each check the source could not run a note.
 pub fn hud_kit_check(app: &mut App, target: Option<&str>) -> Result<Vec<Finding>, String> {
+    kit_findings(app.ui_screens.edit.ours.package_checkout().as_deref(), target)
+}
+
+/// [`hud_kit_check`] over the kit HUDs of `checkout`: it needs nothing of
+/// the window's, so a thread can run it.
+pub(crate) fn kit_findings(checkout: Option<&std::path::Path>, target: Option<&str>) -> Result<Vec<Finding>, String> {
     use hud_kit::Describe;
     let all = hud_kit::views::all();
     let ds: Vec<&dyn Describe> = all
@@ -279,7 +315,7 @@ pub fn hud_kit_check(app: &mut App, target: Option<&str>) -> Result<Vec<Finding>
         .map(|d| d.as_ref())
         .filter(|d| target.is_none_or(|t| d.hud().name == t))
         .collect();
-    let (layouts, invalid) = super::hud_kit::check_layouts(app, target);
+    let (layouts, invalid) = super::hud_kit::check_layouts(checkout, target);
     let mut errors: Vec<_> = invalid.into_iter().map(|(target, message)| Finding {
         area: "hud",
         code: "hud.kit.invalid".into(),
@@ -288,8 +324,8 @@ pub fn hud_kit_check(app: &mut App, target: Option<&str>) -> Result<Vec<Finding>
         target,
         path: None,
     }).collect();
-    if ds.is_empty() && (!errors.is_empty() || target.is_some_and(|t| super::hud_kit::in_checkout(app, t))) {
-        errors.extend(differs_findings(app, target));
+    if ds.is_empty() && (!errors.is_empty() || target.is_some_and(|t| super::hud_kit::in_checkout(checkout, t))) {
+        errors.extend(differs_findings(checkout, target));
         return Ok(errors);
     }
     if ds.is_empty() {
@@ -333,14 +369,14 @@ pub fn hud_kit_check(app: &mut App, target: Option<&str>) -> Result<Vec<Finding>
     }));
     // The checkout's own kit HUDs: an element that departs from the retail
     // widget it copies says why (hud.kit.read's `differs`).
-    out.extend(differs_findings(app, target));
+    out.extend(differs_findings(checkout, target));
     Ok(out)
 }
 
 /// `hud.kit.differs`: each departure of a checkout kit HUD's element from
 /// its template that gives no `why`.
-fn differs_findings(app: &App, target: Option<&str>) -> Vec<Finding> {
-    super::hud_kit::departures_without_why(app, target)
+fn differs_findings(checkout: Option<&std::path::Path>, target: Option<&str>) -> Vec<Finding> {
+    super::hud_kit::departures_without_why(checkout, target)
         .into_iter()
         .map(|(hud, message)| Finding {
             area: "hud",
