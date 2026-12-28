@@ -268,8 +268,8 @@ more it ends it.
 | Clean it up | Measures quiet parts for hum, hiss and isolated peaks. It can place editable effects for the measured problems and a loudness target |
 
 Recordings are PCM sources in the local project. The input and output clocks
-supply the monitor alignment estimate. The input choice and arming are
-controls in the Studio window.
+supply the monitor alignment estimate. A person arms the microphone in the Studio window. The input can then
+be chosen while the microphone is idle.
 
 Only a person can turn the microphone on, in the window
 (`app::mixes::ByHand`). `mix.record` starts and ends takes while it is on and
