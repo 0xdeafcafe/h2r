@@ -3,7 +3,7 @@
 
 use std::cell::RefCell;
 
-use dear_imgui_rs::{StyleVar, Ui};
+use dear_imgui_rs::Ui;
 use hud_edit::layout::{self, Field, Kind};
 use hud_edit::place::Frame;
 use hud_edit::shapes::{Anchor, held_by};
@@ -18,11 +18,10 @@ use crate::ui::kit::card::Card;
 use crate::ui::kit::field::{self, Change, Combo, Number, Shown, TextField};
 use crate::ui::kit::form::{self, Property};
 use crate::ui::kit::icon::Icon;
-use crate::ui::kit::pane::window;
+use crate::ui::kit::layout::{self, Area, Dock, Len, Pad, Stick};
 use crate::ui::kit::row::{Row, Rows};
 use crate::ui::kit::tips::{Bound, Tip};
 use crate::ui::kit::tokens::{size, space};
-use crate::ui::kit::touch::scroll;
 use crate::ui::kit::{keys, tabs, words, works::Works};
 use crate::ui::shell::Cx;
 
@@ -110,25 +109,26 @@ pub(crate) fn pane(id: &str, cx: &mut Cx<'_, '_>) {
         };
         let pick = cx.app.sandbox_design.pick;
         if id == "pieces" {
-            bar::pane_tools(ui, cx.room[0], 0.0, |end| {
+            let mut dock = Dock::new(ui, Area::here(ui, cx.room));
+            dock.top(size::PANE_TOOLS, |bar| bar::pane_tools(ui, bar.width(), 0.0, |end| {
                 if end == bar::End::Left
                     && let Some(mode) = tabs::switch(ui, "pieces-order", &BY, usize::from(view.layers))
                 {
                     view.layers = mode == 1;
                 }
-            });
-            field::search(
+            }));
+            dock.top(size::SEARCH, |bar| field::search(
                 ui,
                 "search-pieces",
                 Tip::new("Search the pieces", "Finds pieces by name or group"),
                 "Search the pieces",
                 &mut view.search,
-                ui.content_region_avail()[0],
-            );
+                bar.width(),
+            ));
             let mut selected = None;
-            window::body(ui, "##piece-rows", || Rows::default().within(ui, || {
+            dock.rest().scroll(ui, "##piece-rows", |column| column.put(|_| Rows::default().within(ui, || {
                 selected = piece_rows(ui, session, hud, &frame, pick, cx.focused, view);
-            }));
+            })));
             if let Some(key) = selected {
                 cx.app.sandbox_design.pick = Some(key);
             }
@@ -145,12 +145,11 @@ pub(crate) fn pane(id: &str, cx: &mut Cx<'_, '_>) {
             view.error = None;
         }
         let _widget = ui.push_id(&piece_id(widget.key));
-        scroll(ui, "##piece-detail", cx.room, || {
-            let _tight = ui.push_style_var(StyleVar::ItemSpacing([space::FIELD, 0.0]));
-            properties(ui, session, &widget, cx.app.hud.state.mode, view);
-            behaviour(ui, session, &widget, &frame, view);
+        Area::here(ui, cx.room).scroll(ui, "##piece-detail", |column| {
+            column.put(|_| properties(ui, session, &widget, cx.app.hud.state.mode, view));
+            column.put(|_| behaviour(ui, session, &widget, &frame, view));
             if let Some(error) = &view.error {
-                words::warning(ui, error);
+                column.put(|_| words::warning(ui, error));
             }
         });
     });
@@ -487,11 +486,8 @@ fn placement(ui: &Ui, session: &mut HudSession, widget: &Widget, original: &Widg
 }
 
 fn columns(ui: &Ui, width: f32, mut draw: impl FnMut(usize, &Ui, f32)) {
-    let width = ((width - space::FIELD) / 2.0).floor().max(1.0);
-    bar::action_group_spaced(ui, space::FIELD, |row| {
-        for n in 0..2 {
-            row.item(width, |ui| draw(n, ui, width));
-        }
+    layout::across(ui, [width, size::field()], &[Len::REST; 2], space::FIELD, |axis, cell| {
+        draw(axis, ui, cell.width());
     });
 }
 
@@ -689,24 +685,25 @@ fn set_vital(base: &HudState, input: u8, value: f32) -> HudState {
 }
 
 fn vital_presets(ui: &Ui, input: u8, base: &HudState) -> Option<HudState> {
-    bar::action_group(ui, |row| {
-        let mut next = None;
-        for (id, label, value) in [
-            ("full", "Full", 1.0),
-            ("three-quarters", "75%", 0.75),
-            ("half", "50%", 0.5),
-            ("quarter", "25%", 0.25),
-            ("empty", "Empty", 0.0),
-        ] {
-            if row.show(Button::new(id, label, "Sets this level in the preview")) {
-                next = Some(set_vital(base, input, value));
-            }
+    let presets = [
+        ("full", "Full", 1.0),
+        ("three-quarters", "75%", 0.75),
+        ("half", "50%", 0.5),
+        ("quarter", "25%", 0.25),
+        ("empty", "Empty", 0.0),
+    ];
+    let button = |n: usize| Button::new(presets[n].0, presets[n].1, "Sets this level in the preview");
+    let sizes: [_; 5] = std::array::from_fn(|n| [button(n).natural(ui), size::button()]);
+    let mut next = None;
+    layout::flow(ui, ui.content_region_avail()[0], [space::tab(), space::FIELD], &sizes, |n, area| {
+        if button(n).width(area.width()).show(ui) {
+            next = Some(set_vital(base, input, presets[n].2));
         }
-        next
-    })
+    });
+    next
 }
 
-pub(super) const SAMPLE_SIZE: [f32; 2] = [196.0, 72.0];
+pub(super) const SAMPLE_SIZE: [f32; 2] = [size::LEVEL_CARD, size::LEVEL_PICTURE];
 
 fn samples(cx: &mut Cx<'_, '_>) {
     let ui = cx.ui;
@@ -727,28 +724,30 @@ fn samples(cx: &mut Cx<'_, '_>) {
     let recharge = cx.app.sandbox_design.playback.name() == Some("recharge");
     let current = frame.input(input).0;
     let gap = space::edge();
-    let width = ((cx.room[0] - gap * (examples.len() + 1) as f32) / examples.len() as f32)
-        .floor().clamp(1.0, SAMPLE_SIZE[0]);
-    window::body(ui, "sandbox-samples", || {
-        bar::action_group_spaced(ui, gap, |row| {
-            for (i, ((label, value), picture)) in examples.into_iter().zip(pictures).enumerate() {
+    Area::here(ui, cx.room).pad(Pad::all(gap)).scroll(ui, "sandbox-samples", |column| {
+        column.put(|width| layout::tiles(
+            ui, width, [SAMPLE_SIZE[0], SAMPLE_SIZE[1] + size::row()], gap, examples.len(),
+            |i, tile| {
+                let (label, value) = examples[i];
                 let id = format!("sandbox-vital-sample-{i}");
                 let is_recharge = !health && i == examples.len() - 1;
                 let card = Card {
                     id: &id,
                     tip: Tip::new(label, "Shows this state of the meter in the preview"),
                     note: "",
-                    picture,
+                    picture: pictures[i],
                     icon: Icon::Picture,
                     selected: if is_recharge { recharge } else { !recharge && (current - value).abs() < 0.005 },
                     off: None,
                 };
-                let hit = row.item(width, |ui| ui.group(|| {
-                    let hit = card.plain(ui, [width, SAMPLE_SIZE[1]]);
-                    words::muted(ui, label);
-                    hit
-                }));
-                if hit.clicked {
+                let mut tile = Dock::new(ui, tile);
+                let hit = tile.top(SAMPLE_SIZE[1], |picture| card.plain(ui, picture.size()));
+                tile.fill(|caption| {
+                    let label = words::fit(ui, label, caption.width());
+                    let width = ui.calc_text_size(&label)[0].ceil();
+                    caption.stick(Stick::Top, [width, size::row()]).draw(ui, |_| words::muted(ui, label));
+                });
+                if hit.is_some_and(|hit| hit.clicked) {
                     if is_recharge {
                         if let Ok(playback) = cx.app.sandbox_design.playback.request(Some("recharge"), None) {
                             cx.app.sandbox_design.playback = playback;
@@ -758,15 +757,17 @@ fn samples(cx: &mut Cx<'_, '_>) {
                         cx.actions.push(Action::HudState(Box::new(set_vital(&base, input, value))));
                     }
                 }
-            }
-        });
-        let open = Tool::new("sandbox-sample-menu", Icon::More, "Preview options", "Set an exact level or play an example").show(ui);
-        button::fly_out(ui, "sandbox-vital-options", open, || {
-            if let Some(next) = vital_presets(ui, input, &base) {
-                cx.app.sandbox_design.playback = Default::default();
-                cx.actions.push(Action::HudState(Box::new(next)));
-            }
-            cx.app.sandbox_design.playback.controls(ui);
+            },
+        ));
+        column.put(|_| {
+            let open = Tool::new("sandbox-sample-menu", Icon::More, "Preview options", "Set an exact level or play an example").show(ui);
+            button::fly_out(ui, "sandbox-vital-options", open, || {
+                if let Some(next) = vital_presets(ui, input, &base) {
+                    cx.app.sandbox_design.playback = Default::default();
+                    cx.actions.push(Action::HudState(Box::new(next)));
+                }
+                cx.app.sandbox_design.playback.controls(ui);
+            });
         });
     });
 }
@@ -789,7 +790,7 @@ fn preview_state(cx: &mut Cx<'_, '_>, game: usize) {
             Some(leaf(&owner.name).replace('_', " "))
         });
     let mut use_game = false;
-    window::body(ui, "##state", || {
+    Area::here(ui, cx.room).scroll(ui, "##state", |column| column.put(|width| {
         if !weapons && !comparing {
             use_game = Button::new("sandbox-state-take", "From the game", "Copy the player's shield and health once")
                 .off(cx.app.hud_vitals().is_none().then_some("No player is available in the paired game"))
@@ -820,23 +821,26 @@ fn preview_state(cx: &mut Cx<'_, '_>, game: usize) {
             ammunition(ui, &mut next);
             grenades(ui, game, &mut next, !comparing);
         }
-        bar::action_group_spaced(ui, space::tab(), |row| {
-            let mut zoomed = next.zoomed;
-            let label = "Sight";
-            let check_width = |label| size::CHECK + space::tab() + ui.calc_text_size(label)[0];
-            row.item(check_width(label), |ui| {
-                if button::check(ui, "sight-enabled", &Tip::new(label, "Look through the weapon's sight"), &mut zoomed, false, None) {
+        let check_width = |label| (size::CHECK + space::tab() + ui.calc_text_size(label)[0]).ceil();
+        let sizes = [
+            [check_width("Sight"), size::button()],
+            [check_width("As the game"), size::button()],
+            [size::TOOL, size::TOOL],
+        ];
+        layout::flow(ui, width, [space::tab(), space::FIELD], &sizes, |control, _| match control {
+            0 => {
+                let mut zoomed = next.zoomed;
+                if button::check(ui, "sight-enabled", &Tip::new("Sight", "Look through the weapon's sight"), &mut zoomed, false, None) {
                     next.set_sight_stage(u8::from(zoomed));
                 }
-            });
-            let label = "As the game";
-            row.item(check_width(label), |ui| {
+            }
+            1 => {
                 button::check(
-                    ui, "gate", &Tip::new(label, "Uses the HUD's show and hide conditions in the preview"),
+                    ui, "gate", &Tip::new("As the game", "Uses the HUD's show and hide conditions in the preview"),
                     &mut next.gate, false, None,
                 );
-            });
-            row.item(size::TOOL, |ui| {
+            }
+            _ => {
                 let open = Tool::new("sandbox-state-menu", Icon::More, "State options", "Playback and additional preview inputs").show(ui);
                 button::fly_out(ui, "sandbox-state-options", open, || {
                     additional_state(ui, game, &mut next);
@@ -847,9 +851,9 @@ fn preview_state(cx: &mut Cx<'_, '_>, game: usize) {
                     }
                     cx.app.sandbox_design.playback.controls(ui);
                 });
-            });
+            }
         });
-    });
+    }));
     if use_game && let Some([shield, body]) = cx.app.hud_vitals() {
         next = set_vital(&set_vital(&next, 16, shield.clamp(0.0, 1.0)), 17, body.clamp(0.0, 1.0));
     }

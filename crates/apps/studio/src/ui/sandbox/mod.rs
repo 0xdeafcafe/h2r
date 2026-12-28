@@ -474,16 +474,16 @@ impl Screen for Sandbox {
         let mode = app.sandbox_design.mode;
         if mode == Mode::Mixer {
             return vec![
-                Pane::new("mixes", "Mixes", Icon::Layers, Place::Left).size(200.0),
-                Pane::new("mix-properties", "Properties", Icon::Settings, Place::Right).size(264.0),
+                Pane::new("mixes", "Mixes", Icon::Layers, Place::Left).size(size::LEFT.1[0]),
+                Pane::new("mix-properties", "Properties", Icon::Settings, Place::Right).size(size::DIALOG_PREVIEW),
             ];
         }
         let pieces = Pane::new("pieces", "Pieces", Icon::Layers, Place::Left);
         let state = Pane::new("state", "State", Icon::Controller, Place::Below);
         if mode == Mode::Compare {
             return vec![
-                pieces.size(296.0),
-                Pane::new("copy", compare::copy_title(app), Icon::Copy, Place::Right).size(272.0),
+                pieces.size(size::RIGHT.0),
+                Pane::new("copy", compare::copy_title(app), Icon::Copy, Place::Right).size(size::DIALOG_PREVIEW),
                 Pane::new("differences", "Differences", Icon::Measure, Place::Foot),
                 state,
             ];
@@ -494,13 +494,13 @@ impl Screen for Sandbox {
         ];
         if mode == Mode::Weapons {
             panes.push(Pane::new("picture", "Picture", Icon::Picture, Place::Right));
-            panes.push(state.size(496.0));
+            panes.push(state.size(size::DIALOG_WIDTH));
         } else {
             panes.push(Pane::new("properties", "Properties", Icon::Settings, Place::Right));
             panes.push(
                 Pane::new("behaviour", pieces::sample_title(app), Icon::Play, Place::Foot).size(size::SCREEN_STRIP[0]),
             );
-            panes.push(state.size(348.0));
+            panes.push(state);
         }
         panes
     }
@@ -522,9 +522,6 @@ impl Screen for Sandbox {
                     }
                 }
                 weapons::pane(id, cx);
-                if id == "picture" {
-                    art::picker(cx);
-                }
             }
             _ => {
                 if id == "pieces" && cx.app.sandbox_design.mode == Mode::Weapons {

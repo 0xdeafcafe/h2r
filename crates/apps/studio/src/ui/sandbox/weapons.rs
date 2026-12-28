@@ -188,7 +188,13 @@ pub(crate) fn undo(app: &mut App, undo: bool) -> bool {
 pub(crate) fn pane(id: &str, cx: &mut Cx<'_, '_>) {
     match id {
         "weapons" => weapons_pane(cx),
-        "picture" => picture_pane(cx),
+        "picture" => {
+            let ui = cx.ui;
+            Area::here(ui, cx.room).scroll(ui, "sandbox-weapon-fitting", |column| {
+                column.put(|_| picture_pane(cx));
+                column.put(|_| super::art::picker(cx));
+            });
+        }
         _ => {}
     }
 }
