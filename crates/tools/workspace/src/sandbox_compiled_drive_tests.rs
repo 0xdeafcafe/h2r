@@ -125,7 +125,7 @@ fn h1_donor(key: &TagKey, kind: DriveKind) -> [LooseTag; 2] {
 
 type Contact = ([f32; 3], f32, bool, bool);
 
-fn compile(drive: Drive) -> (TagKey, Mem, Vec<Contact>) {
+fn compile(drive: Drive) -> (TagKey, Mem, Vec<Contact>, map::build::TagSet) {
     let (mut set, shading, mut asset, model) = asset_compile::fixture::vehicle(drive);
     asset.physics.weight = Some(650.0);
     for mark in &mut asset.physics.marks {
@@ -165,7 +165,7 @@ fn compile(drive: Drive) -> (TagKey, Mem, Vec<Contact>) {
         key: k(b"bipd", path),
         body: Body::Tree(Tree::default()),
     }));
-    (k(b"vehi", &path), Mem(tags), contacts)
+    (k(b"vehi", &path), Mem(tags), contacts, set)
 }
 
 fn source(tags: &Mem, studio_roles: &str, donor_roles: &str) -> SandboxSource<Mem> {
@@ -197,7 +197,7 @@ fn studio_wheel_and_hover_compiles_get_halo_1_drive_records_when_listed_in_a_san
         (Drive::Wheels, DriveKind::Wheeled),
         (Drive::Hover, DriveKind::Hover),
     ] {
-        let (compiled, mut tags, contacts) = compile(drive);
+        let (compiled, mut tags, contacts, _) = compile(drive);
         let donor = k(b"vehi", r"b\donor");
         tags.0.extend(h1_donor(&donor, kind));
         let gameplay = format!(
@@ -205,10 +205,6 @@ fn studio_wheel_and_hover_compiles_get_halo_1_drive_records_when_listed_in_a_san
             kind.word(),
             donor.path,
         );
-        let before = source(&tags, "", &gameplay);
-        // Being available by tag path alone does not make the tag a
-        // vehicle.drive subject. A vehicle role supplies that membership.
-        assert_eq!(before.drive_outcome(&compiled), None, "{drive:?}");
         let studio = format!(
             "roles:\n  vehicle.studio_fixture: {{ group: vehi, path: '{}' }}\n",
             compiled.path,
@@ -227,11 +223,11 @@ fn studio_wheel_and_hover_compiles_get_halo_1_drive_records_when_listed_in_a_san
         }
 
         let mut source = source(&tags, &studio, &gameplay);
+        let made_vehicle = source.read(&compiled).unwrap().unwrap();
         assert_eq!(
             source.drive_outcome(&compiled),
-            Some(format!("made from {donor}"))
+            Some(format!("made from {donor} via donors.vehicle.type{}", kind.word()))
         );
-        let made_vehicle = source.read(&compiled).unwrap().unwrap();
         let own = h1_sim::drive_facets::vehicle_points(&made_vehicle, &mut |key| source.read(key))
             .unwrap()
             .expect("the made vehicle names its Halo 1 physics record");
@@ -263,5 +259,52 @@ fn studio_wheel_and_hover_compiles_get_halo_1_drive_records_when_listed_in_a_san
             );
             assert_eq!((p.radius, p.powered, p.lifts), (radius, powered, lifts));
         }
+    }
+}
+
+#[test]
+fn brought_vehicle_without_a_role_is_bound_after_the_compiler_installs_its_tags() {
+    for (drive, kind) in [(Drive::Wheels, DriveKind::Wheeled), (Drive::Hover, DriveKind::Hover)] {
+        let (compiled, tags, contacts, mut set) = compile(drive);
+        let donor = k(b"vehi", r"b\donor");
+        // Only the donor and the two player definitions are in the store.
+        // The compiled chassis is solely in the settled package image.
+        let mut store = Mem(tags.0.into_iter().filter(|t| t.key.group == FourCC(*b"bipd")).collect());
+        store.0.extend(h1_donor(&donor, kind));
+        let gameplay = format!(
+            "donors:\n  vehicle.type{}: vehicle.fixture_donor\nroles:\n  vehicle.fixture_donor: {{ group: vehi, path: '{}' }}\n",
+            kind.word(), donor.path,
+        );
+        let resolved = resolve(
+            vec![sandbox("aa", "", "halo2", ""), sandbox("bb", r"b\", "halo1", &gameplay)],
+            &store.keys().into_iter().collect::<BTreeSet<_>>(),
+        ).unwrap();
+        assert!(resolved.role_of(&compiled).is_none());
+        let id = set.find(compiled.group, &compiled.path).unwrap();
+        let (bytes, _) = set.build().unwrap();
+        let map = Map::from_reader(Cursor::new(bytes)).unwrap();
+        let mut shared = SharedFiles::default();
+        let image = MapSource::new(Schema::builtin(), map, &mut shared).unwrap();
+        let (added, notes) = crate::sandbox_source::finish_units(
+            &mut set, image, store, &resolved,
+            Drives { readers: vec![&Halo1Drive], makers: vec![&Halo1Maker] },
+            std::slice::from_ref(&compiled),
+        ).unwrap();
+        let key = k(&entry::GROUP, &compiled.path);
+        assert_eq!(added, [key.clone()]);
+        assert_eq!(notes, [format!("{compiled}: made from {donor} via donors.vehicle.type{}", kind.word())]);
+        let record = set.find(key.group, &key.path).unwrap();
+        let TagPayload::Built(block) = &set.tag(id).unwrap().payload else { panic!("no compiled body") };
+        assert_eq!(entry::marked(&block.bytes), Some(record.0));
+        let TagPayload::Built(movement) = &set.tag(record).unwrap().payload else { panic!("no drive") };
+        let points = movement.fixups.iter().find(|f| f.offset == entry::PARTS[0] as u32).unwrap();
+        let map::build::FixupKind::Data(data) = &points.kind else { panic!("no phys") };
+        let body = phys::Phys::read(&data.bytes).unwrap();
+        assert_eq!((body.mass, body.points.len()), (650.0, contacts.len()));
+        // Exercise the final fixups and verify the datum survives layout.
+        let (bytes, _) = set.build().unwrap();
+        let mut map = Map::from_reader(Cursor::new(bytes)).unwrap();
+        assert_eq!(entry::marked(&map.read_tag_bytes(id).unwrap()), Some(record.0));
+        assert_eq!(map.tag(record).unwrap().group, key.group);
     }
 }

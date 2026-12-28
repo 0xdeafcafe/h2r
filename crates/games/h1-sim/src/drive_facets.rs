@@ -270,6 +270,10 @@ impl DriveMaker for Halo1Maker {
             (vehicle.kind != vehicle::Type::Boat && data.phys.is_some_and(|p| p.mass > 0.0 && !p.points.is_empty())))
     }
 
+    fn binding(&self, unit: &LooseTag) -> Option<(u32, TagKey)> {
+        Some((MARK_AT as u32, entry_key(unit.tree()?)?))
+    }
+
     fn share(&self, unit: &mut LooseTag, donor: &LooseTag, read: &mut ReadTag<'_>) -> Result<(), String> {
         if unit.key.group != donor.key.group || !self.ready(donor, read)? {
             return Err(format!("{} has no usable {} movement record", donor.key, unit.key.group));

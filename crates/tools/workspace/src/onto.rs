@@ -127,11 +127,35 @@ pub(crate) fn build_sandbox_items(
     strict: &BTreeSet<String>,
     limit: Option<u64>,
     tree: &std::path::Path,
+    sandboxes: &crate::sandbox::Resolved,
 ) -> Result<BuiltMap<Overlay>, String> {
     let mut assets = crate::assets::OfMap::of_map(base).with_tree(Some(tree));
     let (mut set, mut report, snapshot) =
         settle(base, packages, target, Some(strict), Some(&mut assets), true)?;
     set.file_size_limit = limit;
+    // The base closure is already covered. Plan the final package units
+    // only after settle has removed refused items, including the model,
+    // physics and graph references the compiler just installed.
+    let units: Vec<_> = report.added.iter().chain(&report.changed)
+        .filter(|k| k.group.0 == *b"vehi" || k.group.0 == *b"bipd").cloned().collect();
+    let drives = tags::facets::drives();
+    if !units.is_empty() && drives.makers.iter().any(|m| m.prepare_for_override()
+        && sandboxes.sources().any(|s| s.movement.word() == m.model())) {
+        let (image, _) = lay_over(&set, base, snapshot.as_ref())?;
+        let mut source = base;
+        let reader = Reader::new(OverlayView { overlay: &image, base: &mut source });
+        let map = map::Map::from_reader(reader).map_err(|e| e.to_string())?;
+        let mut shared = tag_repo_build::SharedFiles::default();
+        let image = tag_repo_build::MapSource::new(tags::schema::Schema::builtin(), map, &mut shared)
+            .map_err(|e| e.to_string())?;
+        let donors = tags::repo::TagRepo::open(tree).map_err(|e| e.to_string())?;
+        let (added, notes) = crate::sandbox_source::finish_units(&mut set, image, donors, sandboxes, drives, &units)?;
+        report.added.extend(added);
+        for note in notes {
+            logging::info!(target: "vehicle", "{note}");
+            report.notes.push(note);
+        }
+    }
     let (mut bytes, layout) = lay_over(&set, base, snapshot.as_ref())?;
     put_tail(&set, &mut report, &mut bytes, base)?;
     let raw = placements(&set, &layout);

@@ -450,18 +450,18 @@ impl<S: TagSource> SandboxSource<S> {
                 .and_then(|role| source.role_row(role))
                 .and_then(|r| if let Row::Tag(p) = r { Some(p.key.clone()) } else { None });
             let tuning = maker.tuning(kind);
-            let choices = [(same_role, tuning), (row(kind), tuning)]
-                .into_iter().chain(maker.alternative(kind).map(|k| (row(k), k)))
+            let choices = [(same_role, tuning, None), (row(kind), tuning, Some(kind))]
+                .into_iter().chain(maker.alternative(kind).map(|k| (row(k), k, Some(k))))
                 .collect::<Vec<_>>();
             let mut selected = None;
-            for (key, expected) in choices {
+            for (key, expected, by_type) in choices {
                 let Some(key) = key else { continue };
                 if key != unit.key && self.donor_kind(&key, &axis)? == Some(expected) {
-                    selected = Some((key, expected));
+                    selected = Some((key, expected, by_type));
                     break;
                 }
             }
-            let (key, used) = selected.ok_or_else(|| self.fail(&unit.key,
+            let (key, used, by_type) = selected.ok_or_else(|| self.fail(&unit.key,
                 format!("{FACET}: {axis} needs donors.vehicle.type{} with a usable drive", kind.word())))?;
             let donor = self.inner.read(&key)?.ok_or_else(|| self.fail(&unit.key, format!("missing {key}")))?;
             if used != kind {
@@ -487,10 +487,12 @@ impl<S: TagSource> SandboxSource<S> {
                     "shared"
                 }
             };
-            self.drives.overrides.insert(unit.key.clone(), format!("{how} from {key}"));
+            let via = by_type.map(|k| format!(" via donors.vehicle.type{}", k.word())).unwrap_or_default();
+            self.drives.overrides.insert(unit.key.clone(), format!("{how} from {key}{via}"));
             self.applied.fills.push(Step {
                 facet: FACET.into(), object: unit.key.clone(), role, axis: "gameplay".into(),
-                sandbox: axis, rung: Rung::Donor, donor: Some(key), home: maker.model().into(),
+                sandbox: axis, rung: if by_type.is_some() { Rung::Donor } else { Rung::Role },
+                donor: Some(key), home: maker.model().into(),
             });
         }
         Ok(())

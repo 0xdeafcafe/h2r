@@ -145,6 +145,10 @@ pub trait DriveMaker: Send + Sync {
         Ok(false)
     }
 
+    /// The two-word link (mark offset and target tag) a package build
+    /// installs in an already compiled unit, preserving its other fixups.
+    fn binding(&self, _unit: &LooseTag) -> Option<(u32, TagKey)> { None }
+
     /// Share a donor's complete movement record when the object has no
     /// points to refit, or the match needs a player record on another body.
     fn share(&self, _unit: &mut LooseTag, _donor: &LooseTag, _read: &mut ReadTag<'_>) -> std::result::Result<(), String> {

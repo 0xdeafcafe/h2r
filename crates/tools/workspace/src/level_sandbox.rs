@@ -1120,6 +1120,7 @@ fn apply_map_items(
     level: &LevelRef,
     packages: &[Loaded],
     strict: &BTreeSet<String>,
+    sandboxes: &Resolved,
 ) -> Result<(crate::ServedMap, Option<resources::Patch>), String> {
     let scope = crate::scope_of(level.cache_type);
     let name = level
@@ -1150,6 +1151,7 @@ fn apply_map_items(
         strict,
         file_size_limit(level),
         store,
+        sandboxes.for_cache(level.cache_type),
     )?;
     crate::level::check_tag_memory(&patched, level.cache_type, build.layout.memory_size)?;
     record.refused = patched.report.refused;
@@ -1283,7 +1285,7 @@ fn assemble_with(
     check_layout(&level, &target, &resources.layout)?;
     let mut entry = entry_of(sandbox)?;
     let patch = if matches!(level.cache_type, CacheType::Campaign | CacheType::Multiplayer) {
-        let (items, patch) = apply_map_items(req.store, &resources, &level, req.packages, strict)
+        let (items, patch) = apply_map_items(req.store, &resources, &level, req.packages, strict, req.sandboxes)
             .map_err(|e| err(&level.stem, e))?;
         entry.map_items = Some(items);
         patch
