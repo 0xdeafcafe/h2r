@@ -190,6 +190,18 @@ impl AppearsIn<'_> {
                     ask = Some(Ask::Open(page));
                 }
             }
+            column.put(|w| {
+                let id = format!("{}-party", self.id);
+                let why = "Party games use the kind named by their rules";
+                Row::new(&id, "Party games").list().does(why).off(Some(why)).show_width(ui, w);
+            });
+            column.inset(Pad::sides(space::EDGE, space::ICON), |inner| {
+                inner.put(|_| {
+                    use crate::ui::kit::words;
+                    words::wrapped(ui, "Each row is a kind of game. Your game types appear under the kind their rules name.");
+                    words::wrapped(ui, "Press a name to open that game type.");
+                });
+            });
             if let Some((level, why)) = self.unsaved(draft.0) {
                 column.inset(Pad::sides(space::EDGE, space::ICON), |inner| inner.put(|w| feedback::explain(ui, level, why, w)));
             }
@@ -419,6 +431,9 @@ mod tests {
         assert!(page.has("Bomb Run###games-1-name-0"), "Assault's are with Capture the Flag's");
         assert!(page.has("Three###games-2-name-2") && page.has("2 more###games-2-name-3"));
         assert!(!page.has("Four###games-2-name-3") && !page.has("##games-3-name-0"));
+        assert!(crate::probe::says("Appears in", "Press a name to open that game type."));
+        page.press("###games-party");
+        assert!(page.asks.is_empty(), "Party games do not have a separate tick");
         page.press("Clint Eastwood###games-7-name-0");
         page.press("2 more###games-2-name-3");
         assert_eq!(page.asks, [Ask::Open("game-type:Clint Eastwood".into()), Ask::Open("game-content".into())]);
