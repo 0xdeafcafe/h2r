@@ -184,6 +184,7 @@ service in their respective runtime.
 a temporary data folder. Its tests use the landscape tools' controls, and `landscape/shape.rs`
 takes each tool of Ground in turn, new ground, weather and the water level.
 `landscape/lights.rs` puts down a point light and a spot, names one and changes its numbers.
+`landscape/rows.rs` changes each row of the Water pane and each limit of a paint layer.
 They check the ground recipe, placed things, water, sky, fog and lightmaps
 after reopening the level package. The ground, water, rocks and sky walks
 build the edited level through Studio before copying it into their game
