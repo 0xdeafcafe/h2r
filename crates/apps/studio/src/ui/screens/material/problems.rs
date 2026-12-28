@@ -12,6 +12,7 @@ fn fix_words(w: &Wrong) -> &str {
     match &w.fix {
         Some(Fix::Edit(words, _)) => words,
         Some(Fix::Picture) => "Pick a picture\u{2026}",
+        None if w.node.is_some() => "Show me",
         None => "",
     }
 }
@@ -27,9 +28,16 @@ pub(super) fn draw(cx: &mut Cx<'_, '_>, id: u64, sheet: &mut Sheet) {
     let mut asked = None;
     for (n, w) in sheet.wrong.iter().enumerate() {
         let place = w.node.and_then(|node| sheet.graph.node(node)).map_or("The whole material", |node| node.title());
+        let where_ = format!("{}, {place}", sheet.graph.name);
         let level = if w.error { Level::Error } else { Level::Warning };
         let id = format!("material-problem-{n}");
-        let row = Finding::new(&id, level, &w.why, place).fix(fix_words(w), "Puts it right, as one step to undo");
+        let selected = w.node.is_some_and(|node| sheet.view.picked.len() == 1 && sheet.view.picked.contains(&node.0));
+        let does = match &w.fix {
+            Some(Fix::Edit(..)) => "Puts it right, as one step to undo",
+            Some(Fix::Picture) => "Choose a picture for this node",
+            None => "Show this node on the graph",
+        };
+        let row = Finding::new(&id, level, &w.why, &where_).fix(fix_words(w), does).selected(selected, cx.focused);
         if let Some(hit) = row.show(ui).0 {
             asked = Some((w.clone(), hit == FindingHit::Fix));
         }
@@ -40,7 +48,12 @@ pub(super) fn draw(cx: &mut Cx<'_, '_>, id: u64, sheet: &mut Sheet) {
     }
     match wrong.fix {
         Some(Fix::Edit(_, ops)) if fixes => cx.actions.push(edit(id, ops)),
-        Some(Fix::Picture) => cx.show_pane("properties"),
+        Some(Fix::Picture) => {
+            if fixes {
+                sheet.pick_picture = wrong.node;
+            }
+            cx.show_pane("properties");
+        }
         _ => {}
     }
 }

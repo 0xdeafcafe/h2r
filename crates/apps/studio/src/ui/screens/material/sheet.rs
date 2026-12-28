@@ -12,16 +12,16 @@ use super::words::{self, Fix, Wrong};
 use crate::app::material::MaterialAction;
 use crate::app::{Action, App};
 use crate::ui::kit::button::{Button, Tone};
-use crate::ui::kit::feedback::Level;
+use crate::ui::kit::feedback::{self, Level};
 use crate::ui::kit::field::search;
 use crate::ui::kit::graph::{Canvas, Dot, End, Group, Hit, Node, Now, On, View, Wire};
-use crate::ui::kit::icon::{self, Icon};
+use crate::ui::kit::icon::Icon;
 use crate::ui::kit::menu::{self, MenuRow};
 use crate::ui::kit::tips::{Bound, Tip};
 use crate::ui::kit::tokens::{self as t, size, space};
-use crate::ui::kit::touch::{mid, scroll, still, text};
+use crate::ui::kit::touch::{scroll, still};
 use crate::ui::kit::{bar, drag};
-use crate::theme;
+use crate::ui::kit::words as say;
 use crate::ui::shell::Cx;
 
 const MENU: &str = "##material-menu";
@@ -34,7 +34,7 @@ const BESIDE: f32 = 24.0;
 /// A point of drag on a number.
 const STEP: f32 = 0.01;
 /// What stands beside a node that is wrong.
-const CALL_W: f32 = 240.0;
+const CALL_W: f32 = 232.0;
 
 /// The program that worked last, what it was given and since when it has
 /// not been the graph's.
@@ -45,9 +45,14 @@ pub(super) struct Built {
     pub values: Vec<[f32; 4]>,
     pub old: Option<f64>,
     pub change: Option<&'static str>,
+    worked: bool,
 }
 
 impl Built {
+    pub(super) fn last_good(&self) -> Option<f64> {
+        self.old.filter(|_| self.worked)
+    }
+
     /// Makes the program again when the graph is another one. One with an
     /// error in it leaves the last that worked. `now` is the window's time.
     pub(super) fn build(&mut self, graph: &Arc<Graph>, alone: Option<&sg::End>, sound: bool, now: f64) {
@@ -73,6 +78,7 @@ impl Built {
                 }
                 self.values = values;
                 self.old = (!sound).then_some(now);
+                self.worked |= sound;
             }
             _ => self.old = self.old.or(Some(now)),
         }
@@ -121,6 +127,10 @@ pub(super) struct Sheet {
     /// The bar asked for the list of nodes. It opens in the document's own
     /// window, where it is drawn.
     pub wants_add: bool,
+    pub pick_picture: Option<NodeId>,
+    inventory_find: String,
+    inventory_groups: [bool; words::GROUPS.len()],
+    pictures_open: bool,
     pub reveal_limit: Option<NodeId>,
     pub cost: Option<words::Cost>,
 }
@@ -143,6 +153,10 @@ impl Sheet {
             adding: None,
             typed: String::new(),
             wants_add: false,
+            pick_picture: None,
+            inventory_find: String::new(),
+            inventory_groups: [true; words::GROUPS.len()],
+            pictures_open: true,
             reveal_limit: None,
             cost: None,
         }
@@ -196,52 +210,59 @@ impl Sheet {
     }
 
     pub(super) fn inventory(&mut self, cx: &mut Cx<'_, '_>, preview: &mut super::Preview) {
-        use crate::ui::kit::{row::{self, Row}, words as say};
+        use crate::ui::kit::{card::Card, form, row::Row};
         let ui = cx.ui;
         let graph = self.graph.clone();
         let pictures = preview.small(cx.app, cx.gpu, &graph);
-        scroll(ui, "##graph-inventory", cx.room, || {
-            row::group(ui, "Cost");
-            if let Some(c) = &self.cost {
-                say::wrapped(ui, format!("Nodes {}/{} · Values {}/{}", graph.nodes.len(), sg::MAX_NODES, c.slots, sg::MAX_VALUES));
-                say::wrapped(ui, format!("Pictures {}/{} · Functions {}/{}", c.pictures, sg::MAX_TEXTURES, c.functions, sg::MAX_FUNCTIONS));
-            }
-            say::wrapped(ui, if graph.glows() { "2 passes · Surface and glow" } else { "1 pass · Surface" });
-            if self.built.old.is_some() {
-                say::warning(ui, if self.built.program.is_some() { "Showing last good version" } else { "No working version" });
-            } else if let Some(what) = self.built.change {
-                say::muted(ui, what);
-            }
-            Button::new("apply-graph", "Apply in game", "Replace the target material in the game")
-                .off(Some("The game cannot load a material graph yet")).show(ui);
-            row::group(ui, "Nodes");
-            for n in &graph.nodes {
-                let id = format!("graph-node-{}", n.id.0);
-                if Row::new(&id, n.title()).icon(words::icon(&n.kind)).selected(self.view.picked.contains(&n.id.0), cx.focused)
-                    .does("Frame this node, expand its outputs and show its values").show(ui).clicked {
-                    self.go(n.id);
-                    cx.show_pane("properties");
+        search(ui, "graph-inventory-find", Tip::new("Search nodes", "Shows the nodes with these words"), "Search nodes", &mut self.inventory_find, cx.room[0]);
+        let query = self.inventory_find.trim().to_lowercase();
+        let matches = |words: &str| words.to_lowercase().contains(&query);
+        scroll(ui, "##graph-inventory", ui.content_region_avail(), || {
+            for (i, title) in words::GROUPS.iter().enumerate() {
+                let nodes: Vec<_> = graph.nodes.iter().filter(|n| words::group(&n.kind) == i && (matches(n.title()) || matches(n.kind.label()))).collect();
+                if nodes.is_empty() {
+                    continue;
+                }
+                let key = format!("graph-inventory-group-{i}");
+                let open = &mut self.inventory_groups[i];
+                let count = nodes.len().to_string();
+                let hit = Row::new(&key, title).tree(0, Some(*open)).note(&count).does("Folds and opens these nodes").show(ui);
+                *open = hit.fold.unwrap_or(if hit.clicked { !*open } else { *open });
+                if !*open {
+                    continue;
+                }
+                for n in nodes {
+                    let id = format!("graph-node-{}", n.id.0);
+                    if Row::new(&id, n.title()).icon(words::icon(&n.kind)).tree(1, None)
+                        .selected(self.view.picked.contains(&n.id.0), cx.focused)
+                        .does("Frame this node, expand its outputs and show its values").show(ui).clicked {
+                        self.go(n.id);
+                        cx.show_pane("properties");
+                    }
                 }
             }
             let used = words::read(&graph);
             let mut shown = std::collections::BTreeSet::new();
-            for n in graph.nodes.iter().filter(|n| !n.off && used.contains(&n.id)) {
-                let Some(path) = n.kind.picture().filter(|p| !p.is_empty()) else { continue };
-                if !shown.insert(path) { continue; }
-                if shown.len() == 1 { row::group(ui, "Pictures in use"); }
-                let id = format!("graph-picture-{}", n.id.0);
-                let row = Row::new(&id, words::leaf(path)).list().icon(Icon::Picture)
-                    .thumbnail(pictures.get(&n.id).copied()).note(n.title())
-                    .does(path).selected(self.view.picked.contains(&n.id.0), cx.focused);
-                if row.show(ui).clicked { self.go(n.id); }
+            let pictures_in_use: Vec<_> = graph.nodes.iter().filter(|n| !n.off && used.contains(&n.id))
+                .filter_map(|n| Some((n, n.kind.picture().filter(|p| !p.is_empty())?)))
+                .filter(|(n, path)| (matches(n.title()) || matches(path)) && shown.insert(*path))
+                .collect();
+            if pictures_in_use.is_empty() {
+                return;
             }
-            if let [id] = self.picked().as_slice() && let Some(n) = graph.node(*id) && matches!(n.kind, Kind::Pulse { .. }) {
-                row::group(ui, "Pulse");
-                if self.built.old.is_some() || n.off {
-                    say::muted(ui, "The current pulse is not in the preview");
-                } else if let Some(time) = pulse(ui, &graph, n, preview.seconds) {
-                    preview.seconds = time;
-                    preview.playing = false;
+            form::band(ui, "graph-pictures-in-use", "Pictures in use", &pictures_in_use.len().to_string(), &mut self.pictures_open);
+            if self.pictures_open {
+                for (i, (n, path)) in pictures_in_use.into_iter().enumerate() {
+                    let id = format!("graph-picture-{}", n.id.0);
+                    let width = size::SCREEN_THUMB[0].min(ui.content_region_avail()[0]);
+                    if i != 0 {
+                        bar::same_line_with_room(ui, width + space::FIELD);
+                    }
+                    let tip = Tip::new(n.title(), path).note(words::leaf(path));
+                    let card = Card { id: &id, tip, note: "", icon: Icon::Picture, picture: pictures.get(&n.id).copied(), selected: self.view.picked.contains(&n.id.0), off: None };
+                    if card.small(ui, width, "").clicked {
+                        self.go(n.id);
+                    }
                 }
             }
         });
@@ -283,7 +304,7 @@ impl Sheet {
 
     /// The sheet over the whole of `size`. `clip` is what was copied last,
     /// from any material; `picture` answers a node's small picture.
-    pub(super) fn draw(&mut self, cx: &mut Cx<'_, '_>, id: u64, size: [f32; 2], clip: &mut Option<Clip>, picture: &dyn Fn(NodeId) -> Option<TextureId>) {
+    pub(super) fn draw(&mut self, cx: &mut Cx<'_, '_>, id: u64, size: [f32; 2], clip: &mut Option<Clip>, above: bool, picture: &dyn Fn(NodeId) -> Option<TextureId>) {
         let ui = cx.ui;
         let corner = ui.cursor_screen_pos();
         let hits = self.canvas(ui, size, picture);
@@ -305,9 +326,9 @@ impl Sheet {
         for hit in hits {
             self.answer(cx, id, hit, clip);
         }
-        self.facts(ui, corner, size);
+        self.facts(ui, corner, size, above);
         self.banner(ui, corner);
-        self.call(cx, id, corner);
+        self.call(cx, id, corner, size);
         ui.set_cursor_screen_pos(corner);
         // Asked for from the bar, a node goes in the middle of what is seen.
         if std::mem::take(&mut self.wants_add) {
@@ -339,7 +360,7 @@ impl Sheet {
                     })
                     .collect(),
                 gives: n.kind.outputs().iter().map(|o| format!("Gives {}", o.ty.label())).collect(),
-                wrong: self.wrong.iter().find(|w| w.node == Some(n.id) && (w.error || w.fix == Some(Fix::Picture))).map(|w| w.short.clone()),
+                wrong: self.wrong.iter().find(|w| w.node == Some(n.id) && (w.error || w.missing_picture.is_some() || w.fix == Some(Fix::Picture))).map(|w| w.short.clone()),
             })
             .collect();
         let nodes: Vec<Node<'_>> = graph
@@ -517,20 +538,41 @@ impl Sheet {
     }
 
     /// How much there is of what, on glass at the sheet's foot.
-    fn facts(&self, ui: &Ui, corner: [f32; 2], room: [f32; 2]) {
-        let n = self.graph.nodes.len();
-        let parts = [
-            (format!("{n} {}", if n == 1 { "node" } else { "nodes" }), t::TEXT),
-            (format!("{} of {} pictures", self.cost.as_ref().map_or(0, |c| c.pictures), sg::MAX_TEXTURES), t::DIM),
-            (format!("{:.0}%", self.view.zoom() * 100.0), t::DIM),
-        ];
-        let parts: Vec<(&str, [f32; 4])> = parts.iter().map(|(w, ink)| (w.as_str(), *ink)).collect();
-        super::on_glass(ui, "material-facts", [corner[0] + space::EDGE, corner[1] + room[1] - space::EDGE - size::TOOL], None, &parts);
+    /// Counts from the open graph, at the edge matching the preview layout.
+    fn facts(&self, ui: &Ui, corner: [f32; 2], room: [f32; 2], above: bool) {
+        let nodes = crate::app::frame::plural(self.graph.nodes.len(), "node", "nodes");
+        let (other, ink) = if above {
+            (crate::app::frame::plural(self.graph.wires.len(), "wire", "wires"), t::TEXT)
+        } else {
+            (format!("{} of {} pictures", self.cost.as_ref().map_or(0, |c| c.pictures), sg::MAX_TEXTURES), t::DIM)
+        };
+        let zoom = format!("{:.0}%", self.view.zoom() * 100.0);
+        let parts = [(nodes.as_str(), t::TEXT), (other.as_str(), ink), (zoom.as_str(), ink)];
+        let y = corner[1] + room[1] - space::EDGE - size::CHIP;
+        if above {
+            let words = parts.iter().map(|(words, _)| ui.calc_text_size(words)[0].ceil()).sum::<f32>();
+            let width = words + 2.0 * (space::EDGE + space::WORD * (parts.len() - 1) as f32);
+            super::on_glass(ui, "material-facts", [(corner[0] + room[0] - space::EDGE - width).max(corner[0]), y], None, &parts);
+        } else {
+            super::on_glass(ui, "material-facts", [corner[0] + space::EDGE, y], None, &parts);
+        }
+    }
+
+    pub(super) fn picture_problem_status(&self) -> Option<String> {
+        let wrong = self.wrong.iter().find(|w| w.error && w.missing_picture.is_some())?;
+        let path = wrong.missing_picture.as_deref()?;
+        let mut status = format!("{} is not in this level.", words::leaf(path));
+        if let Some(Fix::Edit(label, _)) = &wrong.fix
+            && let Some(suggestion) = label.strip_prefix("Use ")
+        {
+            status.push_str(&format!(" The nearest name is {suggestion}."));
+        }
+        Some(status)
     }
 
     /// That the preview is not of the graph as it is.
     fn banner(&self, ui: &Ui, corner: [f32; 2]) {
-        if self.errors() > 0 && self.built.program.is_some() {
+        if self.built.last_good().is_some() {
             let words = [("The preview shows the last one that worked", t::TEXT)];
             super::on_glass(ui, "material-old", corner.map(|v| v + space::EDGE), Some(Level::Error), &words);
         } else if self.alone.is_some() {
@@ -540,40 +582,67 @@ impl Sheet {
     }
 
     /// Beside the one node that is picked, what puts it right.
-    fn call(&mut self, cx: &mut Cx<'_, '_>, id: u64, corner: [f32; 2]) {
+    fn call(&mut self, cx: &mut Cx<'_, '_>, id: u64, corner: [f32; 2], room: [f32; 2]) {
         let ui = cx.ui;
-        let Some(node) = self.picked().first().copied().filter(|_| self.view.picked.len() == 1) else { return };
-        let Some(wrong) = self.wrong.iter().find(|w| w.node == Some(node) && w.error && w.fix.is_some()).cloned() else { return };
-        let Some(n) = self.graph.node(node) else { return };
-        let rows = n.kind.inputs().len().max(n.kind.outputs().len());
-        let foot = n.at[1] + canvas::node(n.at, rows, n.kind.picture().is_some()).size[1] + canvas::ROW;
-        let at = self.view.point([n.at[0], foot]);
-        ui.set_cursor_screen_pos([0, 1].map(|i| (corner[i] + at[i]).round() + space::ICON));
-        let path = n.kind.picture().unwrap_or_default().to_owned();
-        let high = 2.0 * size::ROW + size::BUTTON + 3.0 * space::EDGE;
-        let mut done = false;
-        still(ui, "##material-call", [CALL_W, high], || {
-            bar::glass(ui, [CALL_W, high]);
+        let picked = self.picked();
+        let &[picked] = picked.as_slice() else { return };
+        let Some(wrong) = self.wrong.iter().find(|w| w.node == Some(picked) && w.missing_picture.is_some()) else { return };
+        let Some(path) = wrong.missing_picture.as_deref() else { return };
+        let Some(n) = self.graph.node(picked) else { return };
+
+        let pad = space::EDGE;
+        let width = CALL_W.min(room[0] - 2.0 * pad);
+        if width <= 2.0 * pad {
+            return;
+        }
+        let inner = width - 2.0 * pad;
+        let path = path.replace('\\', " / ");
+        let lines = say::wrap_lines(ui, &path, inner);
+        let pick_button = Button::new("material-call-pick", "Pick…", "Shows every picture of the level")
+            .tone(if matches!(wrong.fix, Some(Fix::Picture)) { Tone::Primary } else { Tone::Plain });
+        let fix = if let Some(Fix::Edit(words, ops)) = &wrong.fix {
+            Some((Button::new("material-call-fix", words, "Puts the nearest one there is in its place").tone(Tone::Primary), ops))
+        } else {
+            None
+        };
+        let actions = if fix.as_ref().is_some_and(|(button, _)| button.natural(ui) + space::WORD + pick_button.natural(ui) > inner) { 2.0 } else { 1.0 };
+        let high = 2.0 * pad + size::ROW + (lines.len() as f32 * ui.text_line_height_with_spacing()) + actions * size::PROPERTY;
+        if high > room[1] || room[0] <= width {
+            return;
+        }
+        let left = self.view.point([n.at[0], n.at[1] + canvas::PICTURE + pad]);
+        let right = self.view.point([n.at[0] + canvas::WIDTH, n.at[1]])[0] + pad + space::ICON;
+        if right <= 0.0 || left[0] >= room[0] || left[1] < 0.0 || left[1] >= room[1] {
+            return;
+        }
+        let x = if right + width <= room[0] - pad { right } else { left[0] - pad - width };
+        ui.set_cursor_screen_pos([corner[0] + x.clamp(pad, room[0] - pad - width), corner[1] + left[1].clamp(0.0, room[1] - high)]);
+        let mut pick = false;
+        still(ui, "##material-call", [width, high], || {
+            bar::glass(ui, [width, high]);
             let [x, y] = ui.cursor_screen_pos();
-            let (x, y) = (x + space::EDGE, y + space::EDGE);
-            let room = CALL_W - 2.0 * space::EDGE;
-            let dl = theme::paint();
-            icon::draw(ui, Icon::Error, [x, mid(y, size::ROW, size::ICON)]);
-            let after = size::ICON + space::ICON;
-            text(ui, &dl, x + after, y, size::ROW, room - after, t::TEXT, &wrong.short);
-            text(ui, &dl, x, y + size::ROW, size::ROW, room, t::DIM, &path);
-            ui.set_cursor_screen_pos([x, y + 2.0 * size::ROW + space::EDGE]);
-            bar::action_group_spaced(ui, space::word(), |row| {
-                if let Some(Fix::Edit(words, _)) = &wrong.fix {
-                    done = row.show(Button::new("material-call-fix", words, "Puts the nearest one there is in its place").tone(Tone::Primary));
+            ui.set_cursor_screen_pos([x + pad, y + pad]);
+            {
+                let _bold = say::push_bold(ui);
+                feedback::message(ui, if wrong.error { Level::Error } else { Level::Warning }, &wrong.short, inner);
+            }
+            ui.indent_by(pad);
+            for line in &lines {
+                say::muted(ui, line);
+            }
+            bar::action_group(ui, |row| {
+                if let Some((button, ops)) = fix
+                    && row.show(button)
+                {
+                    cx.actions.push(edit(id, ops.clone()));
                 }
-                if row.show(Button::new("material-call-pick", "Pick\u{2026}", "Shows every picture of the level")) {
-                    cx.show_pane("properties");
-                }
+                pick = row.show(pick_button);
             });
+            ui.unindent_by(pad);
         });
-        if done && let Some(Fix::Edit(_, ops)) = wrong.fix {
-            cx.actions.push(edit(id, ops));
+        if pick {
+            self.pick_picture = Some(picked);
+            cx.show_pane("properties");
         }
     }
 
@@ -755,7 +824,7 @@ pub(super) fn edit(id: u64, ops: Vec<Op>) -> Action {
 
 /// The same wave and phase as graph.wgsl. A connected input may depend on
 /// the pixel, so do not substitute its stored default.
-fn pulse(ui: &Ui, graph: &Graph, node: &sg::Node, time: f32) -> Option<f32> {
+pub(super) fn pulse(ui: &Ui, graph: &Graph, node: &sg::Node, time: f32) -> Option<f32> {
     use crate::ui::kit::{plot::{Plot, Point}, words as say};
     let Kind::Pulse { wave } = &node.kind else { return None };
     let [Some(low), Some(high), Some(speed), Some(offset)] = ["low", "high", "speed", "offset"].map(|port| {
@@ -775,7 +844,6 @@ fn pulse(ui: &Ui, graph: &Graph, node: &sg::Node, time: f32) -> Option<f32> {
         };
         low + (high - low) * unit
     };
-    say::body(ui, format!("{time:.2} s · {:.3}", value(time)));
     let points: Vec<_> = (0..=96).map(|i| {
         let x = time + (i as f32 - 48.0) / 48.0;
         Point { x, y: value(x), within: None, marked: i == 48 }
@@ -785,7 +853,14 @@ fn pulse(ui: &Ui, graph: &Graph, node: &sg::Node, time: f32) -> Option<f32> {
         points: &points, others: &[], level: None, ends: None, value: &|v| format!("{v:.2}"),
         said: &|i| format!("{:.2} s · {:.3}", points[i].x, points[i].y), feet: ["−1 s", "+1 s"],
     };
-    chart.show(ui, [ui.content_region_avail()[0], 102.0], Some(48)).picked.map(|i| points[i].x)
+    let hit = chart.show(ui, [ui.content_region_avail()[0], 96.0], Some(48));
+    let elapsed = format!("{time:.2} s");
+    let mut readers = graph.wires.iter().filter(|w| w.from.node == node.id);
+    let reader = readers.next().filter(|_| readers.next().is_none());
+    let label = reader.and_then(|w| graph.node(w.to.node)?.kind.input(&w.to.port)).map_or("Value", |port| port.label);
+    let value = format!("{label} {:.2}", value(time));
+    crate::ui::kit::row::Row::new("pulse-reading", &elapsed).icon(Icon::Clock).note(&value).show(ui);
+    hit.picked.map(|i| points[i].x)
 }
 
 /// The document's end at a dot of the canvas.

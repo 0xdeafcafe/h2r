@@ -46,6 +46,7 @@ const FUNCTION: &str = "shield_vitality";
 pub(super) struct Form {
     pick: Pick,
     open: [bool; SECTIONS],
+    side_open: bool,
     run: u64,
     typing: bool,
     /// The slots whose seldom changed numbers were asked for.
@@ -58,7 +59,7 @@ impl Default for Form {
     fn default() -> Self {
         let mut open = [true; SECTIONS];
         open[UNKNOWN] = false;
-        Self { pick: Pick::default(), open, run: 0, typing: false, more: BTreeSet::new(), thumbs: BTreeMap::new() }
+        Self { pick: Pick::default(), open, side_open: true, run: 0, typing: false, more: BTreeSet::new(), thumbs: BTreeMap::new() }
     }
 }
 
@@ -321,16 +322,32 @@ impl Form {
         let Some(Ok(open)) = &disc.doc else { return };
         let shader = &open.shader;
         let from = Source { shader, names: &disc.names, read: disc.read.as_ref().and_then(|r| r.as_ref().ok()) };
-        match disc.picked() {
-            Some(NodeId::Slot(slot)) => self.slot(cx, from, *slot, of),
-            Some(NodeId::Curve(index)) => self.curve(cx, shader, disc.moved(*index), *index, of),
-            Some(NodeId::Shader) => {
+        let Some((picked, name, description)) = disc.picked() else {
+            super::node::words_in(ui, "Pick a node to see its values");
+            return;
+        };
+        for (id, name, value) in [("material-disc-name", "Name", name), ("material-disc-about", "What it does", description)] {
+            let tip = Tip::new(name, "A description of the selected node");
+            Property { id, tip, fixed: true, ..Property::default() }.show(ui, |w, _| {
+                Shown::new(id, tip, value, w).show(ui);
+            });
+        }
+        let has_values = matches!(picked, NodeId::Slot(_) | NodeId::Curve(_) | NodeId::Shader);
+        if has_values {
+            form::band(ui, "material-disc-values", "Values", "", &mut self.side_open);
+            if !self.side_open {
+                return;
+            }
+        }
+        match picked {
+            NodeId::Slot(slot) => self.slot(cx, from, *slot, of),
+            NodeId::Curve(index) => self.curve(cx, shader, disc.moved(*index), *index, of),
+            NodeId::Shader => {
                 for setting in shader.settings() {
                     self.setting(cx, &setting, of);
                 }
             }
-            Some(_) => super::node::words_in(ui, "It has nothing to set"),
-            None => super::node::words_in(ui, "Pick a node to see its values"),
+            _ => {}
         }
     }
 

@@ -3,6 +3,8 @@
 //! The look is read on a worker for each change of the tag; the last one
 //! stays until the next is in.
 
+use std::collections::BTreeMap;
+
 use dear_imgui_rs::TextureId;
 use dear_imgui_wgpu::ExternalTextureId;
 use map::TagId;
@@ -11,7 +13,7 @@ use scenario_edit::native_view::Lighting;
 use scenario_edit::native_view::preview::{MaterialPreview, MaterialSurface, Shape, material_draws};
 use crate::app::pose_background::Backdrop;
 use crate::app::pose_backdrop_gpu as stage_backdrop;
-use shader_edit::canvas::Rect;
+use shader_edit::canvas::{self, Rect};
 use shader_edit::instance::{self, Names, SlotKind};
 
 use crate::app::App;
@@ -38,7 +40,14 @@ impl Nodes {
     fn of(shader: &instance::ShaderTag) -> Got<Self> {
         let view = shader.view(0).map_err(|e| e.to_string())?;
         let moves = (0..shader.curves()).map(|n| moved(&view, n)).collect();
-        Ok(Self { places: view.places(), moves, view })
+        let sizes: Vec<_> = view.nodes.iter().map(|n| {
+            let rows = view.wires_to(&n.id).count().max(1);
+            canvas::node([0.0; 2], rows, bitmap_slot(&n.id).is_some()).size
+        }).collect();
+        let index = |id: &instance::NodeId| view.nodes.iter().position(|n| n.id == *id);
+        let wires: Vec<_> = view.wires.iter().filter_map(|w| Some((index(&w.from)?, index(&w.to)?))).collect();
+        let places = canvas::columns(&sizes, &wires).into_iter().zip(sizes).map(|(at, size)| Rect { at, size }).collect();
+        Ok(Self { places, moves, view })
     }
 }
 
@@ -310,13 +319,14 @@ impl Disc {
 
     /// The tag as nodes, to read: each line goes from what gives a value to
     /// what takes it.
-    pub(super) fn draw_nodes(&mut self, cx: &mut Cx<'_, '_>, size: [f32; 2]) -> Result<(), String> {
+    pub(super) fn draw_nodes(&mut self, cx: &mut Cx<'_, '_>, size: [f32; 2], thumbs: &BTreeMap<String, TextureId>) -> Result<(), String> {
         const OFF: &str = "A material from the disc is changed in its Form. Make it a graph to join nodes";
         let Nodes { view, places, .. } = match &self.nodes {
             Some(Ok(nodes)) => nodes,
             Some(Err(why)) => return Err(why.clone()),
             None => return Ok(()),
         };
+        let shader = self.doc.as_ref().and_then(|doc| doc.as_ref().ok()).map(|doc| &doc.shader);
         let index = |id: &instance::NodeId| view.nodes.iter().position(|n| n.id == *id);
         let nodes: Vec<Node<'_>> = view
             .nodes
@@ -327,7 +337,11 @@ impl Disc {
                 let takes = view.wires_to(&node.id).map(|w| Dot { name: &w.into, does: &w.into, colour: ink(&w.from), joined: true, ..Dot::default() });
                 let gives = Dot { name: &node.detail, does: &node.detail, colour: ink(&node.id), joined: view.wires.iter().any(|w| w.from == node.id), ..Dot::default() };
                 let (icon, does) = kind(&node.id);
-                Node { id: n as u32, at: place.at, icon, name: &node.title, does, picture: None, screen: false, takes: takes.collect(), gives: vec![gives], wrong: None, off: false }
+                let picture = bitmap_slot(&node.id).map(|slot| {
+                    let instance::SlotValue::Bitmap { path: Some(path), .. } = shader?.value(slot)? else { return None };
+                    thumbs.get(&path).copied()
+                });
+                Node { id: n as u32, at: place.at, icon, name: &node.title, does, picture, screen: false, takes: takes.collect(), gives: vec![gives], wrong: None, off: false }
             })
             .collect();
         let wires: Vec<Wire<'_>> = view
@@ -391,12 +405,12 @@ impl Disc {
         out
     }
 
-    /// The node picked among them, when it is one.
-    pub(super) fn picked(&self) -> Option<&instance::NodeId> {
+    /// The single selection's name, description and kind.
+    pub(super) fn picked(&self) -> Option<(&instance::NodeId, &str, &'static str)> {
         let Some(Ok(nodes)) = &self.nodes else { return None };
         let mut picked = self.view.picked.iter();
         let one = nodes.view.nodes.get(*picked.next()? as usize)?;
-        picked.next().is_none().then_some(&one.id)
+        picked.next().is_none().then_some((&one.id, one.title.as_str(), kind(&one.id).1))
     }
 }
 
@@ -423,6 +437,13 @@ pub(super) fn seen(shape: Shape, bounds: ([f32; 3], [f32; 3]), turn: [f32; 2], n
     }).fold(0.0, f32::max);
     camera.distance = (camera.distance / near.max(0.05)).max(minimum + camera.distance * 0.025);
     framing::clipped(camera, bounds)
+}
+
+fn bitmap_slot(id: &instance::NodeId) -> Option<instance::Slot> {
+    match id {
+        instance::NodeId::Slot(slot) if slot.kind == SlotKind::Bitmap => Some(*slot),
+        _ => None,
+    }
 }
 
 fn kind(id: &instance::NodeId) -> (Icon, &'static str) {
