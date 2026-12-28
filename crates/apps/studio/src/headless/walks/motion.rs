@@ -336,7 +336,8 @@ fn clip_playback_choice_undoes_and_reopens() -> Result<()> {
             w.click(&format!("###clip-new-{doc}"))?;
             ensure!(playback(w) == Some("overlay"), "the saved playback kind changed");
             Ok(())
-        })
+        });
+        Ok(())
     })
 }
 
@@ -418,7 +419,7 @@ fn clip_takes_a_dropped_jma_and_reopens_the_keys() -> Result<()> {
             ensure!(draft != before, "the drop left the blank clip in front");
             let clip = w.app.anim_doc(draft).map_err(anyhow::Error::msg)?;
             ensure!(clip.name() == NAME && clip.frames() == 3, "the 15 fps file did not become three 30 fps frames");
-            ensure!(position(w, 1.0) == Some([0.5, 0.0, 0.0, 0.0]), "the drop did not keep the resampled root translation");
+            ensure!(position(w, 1.0)? == Some([0.5, 0.0, 0.0, 0.0]), "the drop did not keep the resampled root translation");
             Ok(())
         });
         w.step("keep-import", |w| {
@@ -443,9 +444,10 @@ fn clip_takes_a_dropped_jma_and_reopens_the_keys() -> Result<()> {
                 .find(|&doc| w.app.anim_doc_info(doc).is_ok_and(|info| info.name == NAME))
                 .context("the imported clip did not reopen")?;
             w.click(&format!("###clip-new-{doc}"))?;
-            ensure!(position(w, 1.0) == Some([0.5, 0.0, 0.0, 0.0]), "the saved JMA key changed");
+            ensure!(position(w, 1.0)? == Some([0.5, 0.0, 0.0, 0.0]), "the saved JMA key changed");
             Ok(())
-        })
+        });
+        Ok(())
     })
 }
 
