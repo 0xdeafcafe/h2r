@@ -40,7 +40,7 @@ fn cursor_hot_spot() -> Result<()> {
         let mut mouse = start;
         let mut keys = start;
         w.step("mouse", |w| {
-            w.click("##controls-picture@60,60")?;
+            w.click(CURSOR)?;
             mouse = w.app.controls.cursor_set().hot;
             ensure!(
                 mouse[0] != start[0] && mouse[0] == mouse[1],

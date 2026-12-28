@@ -343,7 +343,8 @@ fn the_frame_screens_render_with_one_shape() {
     // its right.
     hop(&mut app, tag(b"weap", "objects\\test\\blaster"), "data", Scope::Level("example".into()));
     shot(&mut h, &mut app, &dir, "3-tag-data");
-    h.scene.find("Weapon###section-").expect("the kind's own section");
+    let weapon = format!("###section-{:x}-", crate::app::tag_tests::WEAP);
+    h.scene.find(&weapon).expect("the weapon's own section");
     assert_eq!(app.frame.chain.links.len(), 3);
     assert!(rect(&h, "viewport").is_none(), "the form has the document");
     let (library, page) = (rect(&h, "pane-tag-library").unwrap(), rect(&h, "screen-tag").unwrap());
@@ -376,10 +377,14 @@ fn the_frame_screens_render_with_one_shape() {
     assert_eq!(app.loaded_map(), Some("example"));
     let foot: Vec<_> = h.scene.items.iter()
         .filter(|i| i.window == "##edge-row" && i.label != "##edge-row")
-        .map(|i| crate::ui::kit::audit::visible(&i.label).to_owned())
+        .map(|i| i.label.as_str())
         .collect();
     assert!(
-        foot.len() == 3 && foot.iter().all(|label| ["Console", "Problems", "Output"].iter().any(|tab| label.starts_with(tab))),
+        foot.len() == Drawer::ALL.len()
+            && Drawer::ALL.iter().all(|tab| {
+                let id = format!("###edge-{}", tab.id());
+                foot.iter().any(|label| label.ends_with(&id))
+            }),
         "the window's own panes are put away along its edge: {foot:?}"
     );
     app.frame.chain.restore(kept);
@@ -1535,7 +1540,7 @@ fn vr_page_shots(width: f32) {
     h.studio.play.play.editor.keys.listening = None;
 
     // The keyboard in the document, then its views by their keys.
-    h.step(&mut app, &Step::Click("win:screen-vr@300,300".into(), Button::Left)).unwrap();
+    h.step(&mut app, &Step::Click("win:###screen-vr".into(), Button::Left)).unwrap();
     let press = |h: &mut Headless, app: &mut App, key: Key| {
         h.step(app, &Step::Key(key, 1)).unwrap();
         h.frames(app, 3).unwrap();

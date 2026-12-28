@@ -539,7 +539,8 @@ fn an_inherited_section_starts_folded_and_opens_on_a_press() {
     let drawn = |h: &Headless, path: &str| h.studio.tags.panel.drawn.iter().any(|d| d.path == path);
     assert!(drawn(&h, "magnification_levels"));
     assert!(!drawn(&h, "speed"));
-    h.step(&mut app, &Step::Click("Item###section-".into(), crate::script::Button::Left)).unwrap();
+    let item = format!("###section-{:x}-item", crate::app::tag_tests::WEAP);
+    h.step(&mut app, &Step::Click(item, crate::script::Button::Left)).unwrap();
     h.frames(&mut app, 2).unwrap();
     assert!(drawn(&h, "speed"));
     let _ = std::fs::remove_dir_all(&dir);

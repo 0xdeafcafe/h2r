@@ -176,20 +176,22 @@ fn an_off_flag_is_a_find_result_and_the_form_shows_only_its_match() {
     h.frames(&mut app, 3).unwrap();
     let results = rows(&h);
     assert_eq!(results.len(), 1, "{results:?}");
-    assert!(results[0].starts_with("Flags###"));
-    h.step(&mut app, &Step::Click(results[0].clone(), Button::Left)).unwrap();
+    let hit = "###tag-hit-*flags";
+    assert!(results[0].ends_with(hit));
+    h.step(&mut app, &Step::Click(hit.into(), Button::Left)).unwrap();
     h.frames(&mut app, 3).unwrap();
-    for label in ["Quiet###flags-", "Show fewer###flags-"] {
-        assert!(h.scene.find(label).is_ok(), "{label}");
+    let addr = crate::app::tag_tests::WEAP + 4;
+    let flag = |key| format!("###flags-{addr:x}-{key}");
+    for key in ["1", "fold"] {
+        assert!(h.scene.find(&flag(key)).is_ok(), "{key}");
     }
-    for label in ["Loud###flags-", "Bit 5###flags-"] {
-        assert!(h.scene.find(label).is_err(), "{label}");
+    for key in ["0", "5"] {
+        assert!(h.scene.find(&flag(key)).is_err(), "{key}");
     }
 
     // The box is narrowed throughout. Each row command operates on the
     // stored word, including the unnamed bits beyond the search result.
     let tag = crate::app::tag_tests::weap_id();
-    let addr = crate::app::tag_tests::WEAP + 4;
     for (command, bytes) in [
         ("flags-on", [0xff, 0xff]),
         ("copy-value", [0xff, 0xff]),
@@ -200,7 +202,7 @@ fn an_off_flag_is_a_find_result_and_the_form_shows_only_its_match() {
         h.step(&mut app, &Step::Click(format!("###menu-{command}"), Button::Left)).unwrap();
         h.frames(&mut app, 3).unwrap();
         assert_eq!(app.tags.read(tag, addr, 2).unwrap(), bytes, "{command}");
-        assert!(h.scene.find("Bit 5###flags-").is_err());
+        assert!(h.scene.find(&flag("5")).is_err());
     }
     let _ = std::fs::remove_dir_all(&dir);
 }

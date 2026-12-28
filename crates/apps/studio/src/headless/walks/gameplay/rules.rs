@@ -6,7 +6,7 @@ use super::{Walk, drawing};
 use crate::app::Doc;
 use crate::script::Button;
 
-const TEXT: &str = "##rules-text";
+const TEXT: &str = "screen-game-type>##rules-text";
 const NAME: &str = "Walk Slayer";
 const FIRST: &str =
     "rules \"Walk Slayer\" 1\ntype slayer\nuses slayer\n\nabout    \"First edit\"\n";
@@ -39,7 +39,7 @@ fn rules_script_edit() -> Result<()> {
             w.click("###menu-rules-new")?;
             w.click("###rules-new-blank")?;
             w.click("###rules-new")?;
-            w.click("##rules-text@100,12")?;
+            w.click(TEXT)?;
             w.gameplay_replace(FIRST)?;
             w.click("##rules-format")?;
             verify(w, FIRST_FORMATTED)?;
@@ -47,7 +47,7 @@ fn rules_script_edit() -> Result<()> {
         });
         let before = w.last.clone();
         w.step("replace-with-keys", |w| {
-            w.click("##rules-text@100,12")?;
+            w.click(TEXT)?;
             w.gameplay_replace(LAST)?;
             w.h.hold(Key::ModAlt, true);
             w.h.hold(Key::ModShift, true);

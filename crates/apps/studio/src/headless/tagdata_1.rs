@@ -204,10 +204,12 @@ fn disc_tag_data_lined() -> Result<()> {
             failures.push(format!("{}: {e:#}", path.display()));
             continue;
         }
-        if let (Some(form), Some(y)) = (app.tag_views.live.drawn.form, h.studio.tags.panel.drawn_y.get(3).copied()) {
-            h.mouse([form[2] - 24.0, y + 10.0], false);
-            h.screenshot(&mut app, 4, &out.join(format!("look-lined-{size}-hover.png")))?;
-        }
+        crate::api::Api::new()
+            .call(&mut app, "tag.view", serde_json::json!({"tag": id.0, "tab": "data", "field": "turn_on_time"}))
+            .map_err(|e| anyhow!("tag.view: {e:?}"))?;
+        h.frames(&mut app, 6)?;
+        h.step(&mut app, &Step::Hover("##tag-form>###turn_on_time-name".into()))?;
+        h.screenshot(&mut app, 4, &out.join(format!("look-lined-{size}-hover.png")))?;
         let rows = &h.studio.tags.panel.drawn_y;
         let pitch = crate::ui::kit::tokens::size::FORM_ROW;
         if !rows.windows(2).any(|p| (p[1] - p[0] - pitch).abs() < 0.5) {
@@ -310,7 +312,10 @@ fn disc_tag_field_kinds() -> Result<()> {
             "###name-name", "##v", "None###choice", "Needler###choice", "kit###ref", "##ref-open",
             "##colour-swatch", &visible, &stars, &fold,
         ], &[&lights]);
-        pose("choice", &[click("Needler###choice")], &["Undefined###menu-choice-0", "Shotgun###menu-choice-1", "Rocket launcher###menu-choice-5"], &[]);
+        pose("choice", &[
+            click("##tag-form>###weapon_type-name"),
+            Step::Key(dear_imgui_rs::Key::Enter, 1),
+        ], &["Undefined###menu-choice-0", "Shotgun###menu-choice-1", "Rocket launcher###menu-choice-5"], &[]);
         pose("flags", &[
             Step::Key(dear_imgui_rs::Key::Escape, 1),
             click(&fold),
