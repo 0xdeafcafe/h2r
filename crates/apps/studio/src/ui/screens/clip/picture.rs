@@ -27,7 +27,7 @@ use crate::ui::kit::run::{self, Carry, Takes, Went};
 use crate::ui::kit::stage::{self, Stage, StageHit};
 use crate::ui::kit::tips::{self, Tip};
 use crate::ui::kit::tokens as t;
-use crate::ui::kit::touch::end_at;
+use crate::ui::kit::layout::Area;
 use crate::ui::screens::parts;
 use crate::ui::shell::Cx;
 use crate::viewport::gizmo_look;
@@ -293,8 +293,13 @@ impl View {
     }
 
     fn draw_mode(&mut self, cx: &mut Cx<'_, '_>, s: &Showing, preview: bool) {
-        let (ui, room) = (cx.ui, cx.room);
-        let corner = ui.cursor_screen_pos();
+        let ui = cx.ui;
+        Area::here(ui, cx.room).draw(ui, |area| self.draw_stage(cx, s, preview, area));
+    }
+
+    fn draw_stage(&mut self, cx: &mut Cx<'_, '_>, s: &Showing, preview: bool, area: Area) {
+        let (ui, room) = (cx.ui, area.size());
+        let (corner, _) = area.corners();
         let Some(c) = wearer(cx.app, s) else {
             feedback::empty(ui, "clip-nobody", Icon::Players, "Nobody in this level plays these", "The tracks and the numbers are here. Open a level he is in to see him move", None, room);
             return;
@@ -367,7 +372,6 @@ impl View {
             Over::new(corner, room).facts(ui, &c.name, &frame);
             cx.studio.tags.keep_preview(RESTART, &OrbitRecord::from(app.anim.bench.view));
             parts::left_out(cx, "clip-graph-left-out", corner, room, &lacks);
-            end_at(ui, [corner[0], corner[1] + room[1]]);
             return;
         }
         let app = &mut *cx.app;
@@ -464,7 +468,6 @@ impl View {
         let camera = OrbitRecord::from(app.anim.bench.view);
         cx.studio.tags.keep_preview(RESTART, &camera);
         parts::left_out(cx, "clip-left-out", corner, room, &lacks);
-        end_at(ui, [corner[0], corner[1] + room[1]]);
     }
 
     /// The picture and what the mouse did on it. While the pointer is on a
