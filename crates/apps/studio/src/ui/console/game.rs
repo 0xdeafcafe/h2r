@@ -8,7 +8,8 @@ use dear_imgui_rs::{HistoryDirection, InputTextCallback as Callback, InputTextCa
 use serde_json::{Value, json};
 
 use crate::app::App;
-use crate::ui::kit::{bar, feedback, keys, lines::{self, Pick}, pane, words};
+use crate::theme;
+use crate::ui::kit::{bar, feedback, keys, lines::{self, Pick}, pane, touch, words};
 use crate::ui::kit::button::{Button, Tool};
 use crate::ui::kit::field::TextField;
 use crate::ui::kit::icon::Icon;
@@ -23,6 +24,7 @@ use crate::ui::kit::layout::{Area, Dock, Edge, Len, Pad, Stick};
 pub(super) struct Game {
     session: String,
     level: String,
+    local: bool,
     stand_in: bool,
     off: Option<&'static str>,
     pending: Option<Receiver<Result<Value, String>>>,
@@ -246,6 +248,7 @@ impl Game {
             *self = Self { session, focus: true, ..Self::default() };
         }
         self.level = level.to_owned();
+        self.local = matches!(&endpoint, Endpoint::Unix(_));
         self.off = paused.then_some("The game is paused. Resume it to send a command.");
         if let Some(rx) = &self.pending {
             let answer = match rx.try_recv() {
@@ -349,10 +352,15 @@ impl Game {
                 let retry = Button::new("retry-game-names", "Read commands again", why);
                 if head.put(|_| retry.show(ui)) { self.unavailable = None; }
             }
-            head.put(|width| pane::inset(ui, width, |_| {
-                let _mono = words::push_code(ui);
-                words::muted(ui, format!("Halo 2  ·  {}", self.level()));
-            }));
+            let connection = if self.local { "  ·  local game" } else { "" };
+            let heading = format!("Halo 2  ·  {}{connection}", self.level());
+            head.inset(Pad { bottom: lines::LINE, ..Pad::all(space::edge()) }, |head| {
+                head.band(lines::LINE, |area| {
+                    let _mono = words::push_code(ui);
+                    let ([x, y], _) = area.corners();
+                    touch::text(ui, &theme::paint(), x, y, area.height(), area.width(), t::DIM, &heading);
+                });
+            });
         });
         let body = page.rest();
         if !typing && self.pick.keys(ui, focused) { self.copy(ui); }
@@ -380,7 +388,14 @@ impl Game {
         let previous = self.text.clone();
         let hint = reason.is_none() && !self.prompt.matches.is_empty();
         let badge = if hint { feedback::badge::key_hint_width(ui, "Tab", "") } else { 0.0 };
-        let mut row = Dock::new(ui, area.pad(Pad::all(space::FIELD)));
+        let height = t::density::control_h();
+        let area = area.inset(Stick::Centre, [area.width(), height], Pad::all(space::FIELD));
+        let mut row = Dock::new(ui, area);
+        row.left(Len::Is(size::INDENT), |mark| {
+            let _mono = words::push_code(ui);
+            let ([x, y], _) = mark.corners();
+            touch::text(ui, &theme::paint(), x + space::FIELD, y, height, mark.width() - space::FIELD, t::LINK, ">");
+        });
         let hint_area = row.cut(Edge::Right, Len::Is(badge));
         let typing = row.fill(|field| self.prompt_field(ui, app, reason, field.width(), previous)).unwrap_or_default();
         hint_area.draw(ui, |_| feedback::badge::key_hint(ui, "Tab", ""));
@@ -430,30 +445,43 @@ impl Game {
             let p = &mut self.prompt;
             let start = p.selected.saturating_sub(2);
             let count = p.matches.len().saturating_sub(start).min(3);
-            let height = (size::ROW * count as f32 + 2.0 * size::ROW + space::FIELD).min(body.height());
+            let detail = lines::LINE + size::BODY_LINE + 2.0 * space::edge();
+            let body = body.pad(Pad { bottom: space::FIELD, ..Pad::default() });
+            let height = (size::TABLE_ROW * count as f32 + detail).min(body.height());
             let width = body.width().min(size::LEVEL_DETAILS[0]);
             let slot = body.stick(Stick::BottomLeft, [size::EMPTY_WIDTH + size::TOOL + width, height]);
-            let popup = slot.stick(Stick::BottomRight, [width, height]);
-            popup.paint(t::POPUP).scroll(ui, "##game-matches", |column| column.put(|_| {
-                for n in start..start+count {
-                    let f = &p.names[p.matches[n]];
-                    let hit = Row::new(&format!("game-match-{n}"), f["name"].as_str().unwrap_or_default()).list()
-                        .note(f["returns"].as_str().unwrap_or_default()).does("Completes this name").selected(n == p.selected,true).show(ui);
-                    if hit.clicked && let Some((new,_)) = p.complete(n, &self.text) {
-                        self.text = new.clone();
-                        p.replace = Some(new);
-                        self.focus = true;
+            let popup = slot.stick(Stick::BottomRight, [width, height]).paint(t::POPUP);
+            let (a, b) = popup.corners();
+            popup.scroll(ui, "##game-matches", |column| {
+                column.put(|_| {
+                    let _mono = words::push_code(ui);
+                    for n in start..start+count {
+                        let f = &p.names[p.matches[n]];
+                        let hit = Row::new(&format!("game-match-{n}"), f["name"].as_str().unwrap_or_default())
+                            .pitch(size::TABLE_ROW).note(f["returns"].as_str().unwrap_or_default())
+                            .does("Completes this name").selected(n == p.selected, true).show(ui);
+                        if hit.clicked && let Some((new,_)) = p.complete(n, &self.text) {
+                            self.text = new.clone();
+                            p.replace = Some(new);
+                            self.focus = true;
+                        }
                     }
-                }
+                });
                 let f = &p.names[signature];
                 let signature = f["call"].as_str().or_else(|| f["name"].as_str()).unwrap_or_default();
-                {
-                    let _code = words::push_code(ui);
-                    words::body(ui, signature);
-                }
-                if let Some(usage) = f["usage"].as_str() { words::muted(ui, usage); }
-                else if f["own_arguments"] == true { words::muted(ui, "This function reads its own arguments"); }
-            }));
+                column.inset(Pad::all(space::edge()), |detail| {
+                    detail.put(|width| {
+                        let _code = words::push_code(ui);
+                        words::paragraph(ui, signature, t::TEXT, width);
+                    });
+                    if let Some(usage) = f["usage"].as_str()
+                        .or_else(|| (f["own_arguments"] == true).then_some("This function reads its own arguments"))
+                    {
+                        detail.put(|width| words::paragraph(ui, usage, t::DIM, width));
+                    }
+                });
+            });
+            touch::line(&theme::paint(), a, b, t::LINE);
         }
     }
 }

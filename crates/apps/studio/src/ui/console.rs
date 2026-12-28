@@ -23,10 +23,14 @@ use crate::app::{Action, App, frame::Drawer};
 use crate::theme::{self, Fonts, icon};
 use crate::ui::kit::bar::{self, End};
 use crate::ui::kit::field::Combo;
+use crate::ui::kit::icon::Icon;
+use crate::ui::kit::layout::Area;
 use crate::ui::kit::menu::MenuRow;
 use crate::ui::kit::tips::Tip;
 use crate::ui::kit::tabs;
-use crate::ui::kit::tokens::size;
+use crate::ui::kit::tokens::{self as t, size};
+
+const GAME_PICKER: f32 = 160.0;
 
 fn ask_label() -> String {
     format!("{} Ask Agent", icon::SPARKLES)
@@ -175,6 +179,7 @@ impl ConsoleUi {
         if self.view == View::Game { self.game.sync(app); }
         if let Some(text) = draft { self.game.draft(text); }
         let right = if matches!(self.view, View::Game | View::Log) { events::TOOLS_W } else { 0.0 };
+        Area::here(ui, [w, size::PANE_TOOLS]).paint(t::WINDOW);
         bar::pane_tools(ui, w, right, |end| match end {
             End::Left => {
                 let words = VIEWS.map(|(_, words, does)| (words, does));
@@ -182,7 +187,7 @@ impl ConsoleUi {
                 if self.view == View::Game && w > 420.0 {
                     bar::gap(ui);
                     let tip = Tip::new("Game", "The running game that receives the commands");
-                    Combo::new("console-game", tip, self.game.level(), 160.0).bar().list(ui, || {
+                    Combo::new("console-game", tip, self.game.level(), GAME_PICKER).icon(Icon::Level).bar().list(ui, || {
                         if MenuRow::new("console-running-game", "Open Running game").does("Shows the game connection and its controls").show(ui) {
                             app.open_tool_page(crate::app::shell::LinkPage::Session);
                         }
