@@ -6,16 +6,15 @@ use dear_imgui_rs::Ui;
 use super::list::List;
 use super::{CHOOSE, Does, NO_DIALOGS, REVEAL};
 use crate::app::extract::{Cube, Kind, StringsFormat, Units, Up, VariantFiles};
-use crate::ui::kit::bar;
 use crate::ui::kit::button::{Button, check};
 use crate::ui::kit::feedback::Level;
 use crate::ui::kit::field::TextField;
 use crate::ui::kit::form::Property;
 use crate::ui::kit::icon::Icon;
+use crate::ui::kit::layout::{self, Area, Pad};
 use crate::ui::kit::tabs;
 use crate::ui::kit::tips::{Bound, Tip};
-use crate::ui::kit::tokens::space;
-use crate::ui::kit::touch::{end_at, scroll};
+use crate::ui::kit::tokens::{size, space};
 use crate::ui::screens::parts::{opens, says, words_in};
 use crate::ui::shell::Cx;
 
@@ -69,6 +68,33 @@ fn either<T: Copy + PartialEq>(ui: &Ui, id: &str, name: &str, does: &str, of: [(
     });
 }
 
+fn destination(ui: &Ui, output: &mut String, default: &str, dialogs: bool) -> Option<Does> {
+    layout::column(ui, |form| form.inset(Pad::all(space::EDGE), |form| {
+        form.gap(space::WORD);
+        form.put(|width| {
+            let path = if output.trim().is_empty() { default } else { output };
+            let full = path.to_owned();
+            let tip = Tip::new("Destination", "Clear the field to use the default folder").note(&full);
+            TextField::new("extract-out", tip, default, width).show(ui, output);
+        });
+        form.put(|width| {
+            let buttons = [
+                Button::new("extract-pick-folder", "Choose\u{2026}", CHOOSE).icon(Icon::Folder)
+                    .key(Bound::Own("O")).off((!dialogs).then_some(NO_DIALOGS)),
+                Button::new("extract-show-folder", host_shell::words::show_in_manager(), REVEAL).icon(Icon::FolderOpen),
+            ];
+            let sizes = buttons.map(|button| [button.natural(ui), size::button()]);
+            let mut asked = None;
+            layout::flow(ui, width, [space::WORD; 2], &sizes, |n, cell| {
+                if buttons[n].width(cell.width()).show(ui) {
+                    asked = Some([Does::Choose, Does::RevealDestination][n]);
+                }
+            });
+            asked
+        })
+    }))
+}
+
 impl Options {
     pub(super) fn draw(&mut self, cx: &mut Cx<'_, '_>, list: &List) -> Option<Does> {
         let ui = cx.ui;
@@ -78,34 +104,13 @@ impl Options {
         let dialogs = cx.studio.dialogs;
         let default = cx.app.extract_default_out().display().to_string();
         let extract = &mut cx.app.extract;
-        scroll(ui, "##extract-options", cx.room, || {
+        Area::here(ui, cx.room).scroll(ui, "##extract-options", |column| column.put(|_| {
             if let Some(why) = &extract.note {
                 says(ui, Level::Warning, why);
             }
             let next = if extract.job.is_some() || !extract.last.is_empty() { "Next run" } else { "" };
             if opens(ui, "extract-folder", "Destination", next, &mut self.folder) {
-                let [x, y] = ui.cursor_screen_pos();
-                let width = (ui.content_region_avail()[0] - 2.0 * space::EDGE).max(1.0);
-                let path = if extract.out.trim().is_empty() { default.clone() } else { extract.out.clone() };
-                let tip = Tip::new("Destination", "Clear the field to use the default folder");
-                ui.set_cursor_screen_pos([x + space::EDGE, y + space::EDGE]);
-                // Keep the full path in the tip while the text box clips it.
-                TextField::new("extract-out", tip.note(&path), &default, width).show(ui, &mut extract.out);
-                let choose = Button::new("extract-pick-folder", "Choose\u{2026}", CHOOSE)
-                    .icon(Icon::Folder)
-                    .key(Bound::Own("O"))
-                    .off((!dialogs).then_some(NO_DIALOGS));
-                let show = Button::new("extract-show-folder", host_shell::words::show_in_manager(), REVEAL).icon(Icon::FolderOpen);
-                ui.set_cursor_screen_pos([x + space::EDGE, ui.item_rect_max()[1] + space::EDGE]);
-                bar::action_group_spaced(ui, space::WORD, |group| {
-                    if group.show(choose) {
-                        asked = Some(Does::Choose);
-                    }
-                    if group.show(show) {
-                        asked = Some(Does::RevealDestination);
-                    }
-                });
-                end_at(ui, [x, ui.item_rect_max()[1] + space::EDGE]);
+                asked = destination(ui, &mut extract.out, &default, dialogs);
             }
             let o = &mut extract.options;
             if has(Kind::Sound) && opens(ui, "extract-sounds", "Sounds", "WAV", &mut self.sounds) {
@@ -183,7 +188,7 @@ impl Options {
                 }
             }
             let o = &mut extract.options;
-            if has(Kind::Bitmap) && opens(ui, "extract-bitmaps", "Bitmaps", "PNG", &mut self.bitmaps) {
+            if has(Kind::Bitmap) && opens(ui, "extract-bitmaps", "Pictures", "PNG", &mut self.bitmaps) {
                 let of = [
                     ("Six faces", "Writes a cube map as six pictures, one a side", Cube::Faces),
                     ("A cross", "Writes a cube map as one picture, its sides laid out 4 by 3", Cube::Cross),
@@ -202,7 +207,7 @@ impl Options {
             if has(Kind::Scenario) && opens(ui, "extract-scenarios", "Levels", "JSON", &mut self.scenarios) {
                 words_in(ui, "Extract saves all placements in one file.");
             }
-        });
+        }));
         asked
     }
 }

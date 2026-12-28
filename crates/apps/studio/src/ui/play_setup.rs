@@ -3,14 +3,16 @@
 //! as**. The popup stages its picks; only Apply hands them over, which
 //! restarts the editor game.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 
 use dear_imgui_rs::Ui;
 
 use crate::app::App;
 use crate::play::setup::{self, Sandbox, Setup, loadout};
-use crate::ui::kit::{self, bar, button::{Button, Tone}, dialog::Dialog, field::Combo, form::dialog_row, row::Row,
+use crate::ui::kit::{self, button::{Button, Tone}, dialog::Dialog, field::Combo, form::dialog_row, icon::Icon,
+    layout::{self, Area, Pad, Stick}, row::Row,
     tips::Tip, tokens::{size, space}, words};
+use super::open_parts;
 
 /// The loadout's fields: what `loadout::choices` calls each, and its label.
 const FIELDS: [(&str, &str); 3] = [
@@ -80,14 +82,14 @@ fn name<'a>(choices: &'a [(String, String)], id: Option<&'a str>) -> &'a str {
     }
 }
 
-/// The choices whose name holds every word of `query`.
+/// The choices whose name or id holds every word of `query`.
 fn matching<'a>(choices: &'a [(String, String)], query: &str) -> Vec<&'a (String, String)> {
     let words: Vec<String> = query.split_whitespace().map(str::to_lowercase).collect();
     choices
         .iter()
-        .filter(|(_, label)| {
+        .filter(|(id, label)| {
             let label = label.to_lowercase();
-            words.iter().all(|w| label.contains(w.as_str()))
+            words.iter().all(|w| label.contains(w.as_str()) || id.contains(w.as_str()))
         })
         .collect()
 }
@@ -123,9 +125,10 @@ pub(super) fn popup(ui: &Ui, app: &mut App) {
 }
 
 fn sized(ui: &Ui) {
-    let screen = ui.io().display_size();
-    let width = size::EMPTY_WIDTH.min(screen[0] - space::dialog_margin()).max(1.0);
-    kit::popup_anchor::next_popup_size([width, 0.0], [width, (screen[1] - space::dialog_margin()).max(1.0)]);
+    let margin = space::dialog_margin();
+    let room = Area::here(ui, ui.io().display_size()).pad(Pad { right: margin, bottom: margin, ..Pad::default() });
+    let size = room.stick(Stick::TopLeft, [size::EMPTY_WIDTH, room.height()]).size().map(|side| side.max(1.0));
+    kit::popup_anchor::next_popup_size([size[0], 0.0], size);
 }
 
 /// The popup is not open: its picks go.
@@ -245,27 +248,49 @@ fn form(ui: &Ui, app: &mut App, draft: &mut Draft, choices: &Choices) -> bool {
     } else if unchanged.is_none() {
         words::note(ui, "Apply ends this game. Live World starts it again.", None);
     }
+    loadout_buttons(ui, app, draft, unchanged, ui.content_region_avail()[0])
+}
+
+fn loadout_buttons(ui: &Ui, app: &mut App, draft: &mut Draft, unchanged: Option<&str>, width: f32) -> bool {
+    let buttons = [
+        Some(Button::new("play-setup-defaults", "Defaults", "Restores the game's own choices").tone(Tone::Ghost)),
+        None,
+        Some(Button::new("play-setup-apply", "Apply", "Keeps the setup and restarts the game").tone(Tone::Primary).off(unchanged)),
+        Some(Button::new("play-setup-cancel", "Cancel", "Closes without changing the setup")),
+    ];
+    let parts: Vec<_> = buttons.into_iter().enumerate().filter_map(|(index, button)| {
+        let wide = button.map(|button| button.natural(ui)).or_else(|| unchanged.map(|why| ui.calc_text_size(why)[0]))?;
+        Some((index, button, [wide, size::button()]))
+    }).collect();
+    let sizes: Vec<_> = parts.iter().map(|&(_, _, size)| size).collect();
     let mut keep = true;
-    bar::action_group(ui, |row| {
-        if row.show(Button::new("play-setup-defaults", "Defaults", "Restores the game's own choices").tone(Tone::Ghost)) {
-            draft.staged = Setup::default();
-            draft.error = None;
-        }
-        if let Some(why) = unchanged {
-            row.item(ui.calc_text_size(why)[0], |ui| words::readout(ui, why, None));
-        }
-        if row.show(Button::new("play-setup-apply", "Apply", "Keeps the setup and restarts the game").tone(Tone::Primary).off(unchanged)) {
-            if same_map(&draft.map, app.session.map_name()) {
-                match setup::set(app, draft.staged.clone()) {
-                    Ok(()) => keep = false,
-                    Err(why) => draft.error = Some(why),
-                }
-            } else {
-                keep = false;
+    layout::flow(ui, width, [space::edge(); 2], &sizes, |index, area| {
+        let (index, button, _) = parts[index];
+        let Some(button) = button else {
+            if let Some(why) = unchanged {
+                words::readout(ui, &words::fit(ui, why, area.width()), None);
             }
+            return;
+        };
+        if !button.width(area.width()).show(ui) {
+            return;
         }
-        if row.show(Button::new("play-setup-cancel", "Cancel", "Closes without changing the setup")) {
-            keep = false;
+        match index {
+            0 => {
+                draft.staged = Setup::default();
+                draft.error = None;
+            }
+            2 => {
+                if same_map(&draft.map, app.session.map_name()) {
+                    match setup::set(app, draft.staged.clone()) {
+                        Ok(()) => keep = false,
+                        Err(why) => draft.error = Some(why),
+                    }
+                } else {
+                    keep = false;
+                }
+            }
+            _ => keep = false,
         }
     });
     keep
@@ -275,11 +300,11 @@ fn form(ui: &Ui, app: &mut App, draft: &mut Draft, choices: &Choices) -> bool {
 /// Map Default. The cursor moves through choices only, skipping headings.
 fn pick(ui: &Ui, draft: &mut Draft, field: usize, choices: &[(String, String)]) {
     let mut open = true;
-    let title = format!("Choose a {} weapon", FIELDS[field].0);
-    Dialog::new(WEAPONS).title(&title).show(ui, &mut open, |list| {
+    Dialog::new(WEAPONS).preview().show(ui, &mut open, |list| {
         let mut picked = None;
-        list.body(|| {
-            if list.search("play-setup-search", "Find a weapon", &mut draft.query) {
+        list.body(|| layout::column(ui, |column| {
+            column.gap(space::edge());
+            if column.put(|_| list.search("play-setup-search", "Find a tag", &mut draft.query)) {
                 list.select(0);
             }
             let found = matching(choices, &draft.query);
@@ -287,19 +312,21 @@ fn pick(ui: &Ui, draft: &mut Draft, field: usize, choices: &[(String, String)]) 
             let count = found.len() + usize::from(default);
             let current = value(&draft.staged, field).as_deref();
             let start = found.iter().position(|c| Some(c.0.as_str()) == current).map_or(0, |i| i + usize::from(default));
-            let mut at = list.cursor(count, start);
+            let at = Cell::new(list.cursor(count, start));
             let is_weapon = |id: &str| !matches!(id, "none" | "random" | "map_default");
             let groups = usize::from(default || found.iter().any(|c| !is_weapon(&c.0))) +
                 usize::from(found.iter().any(|c| is_weapon(&c.0)));
+            list.note(crate::app::frame::plural(count, "choice", "choices"));
             if count == 0 {
-                words::muted(ui, "No weapons match");
+                column.put(|_| words::muted(ui, "No weapons match"));
                 return;
             }
-            list.list("##play-choices", count + groups, false, || {
+            let rows = count + groups;
+            column.put(|_| list.preview(list.list_height(rows).max(size::dialog_cap()), |_| list.list("##play-choices", rows, false, || {
                 if default {
                     kit::row::group(ui, "Game settings");
-                    if list.pick(Row::new("play-setup-default", MODE_DEFAULT).does("Keeps the game mode's own choice"), at == 0) {
-                        at = 0;
+                    if list.pick(Row::new("play-setup-default", MODE_DEFAULT).does("Keeps the game mode's own choice"), at.get() == 0) {
+                        at.set(0);
                     }
                 }
                 let mut last = default.then_some(false);
@@ -311,14 +338,32 @@ fn pick(ui: &Ui, draft: &mut Draft, field: usize, choices: &[(String, String)]) 
                     }
                     let i = n + usize::from(default);
                     let key = format!("play-setup-choice-{id}");
-                    let row = Row::new(&key, label).does("Selects this starting choice");
-                    if list.pick(row, at == i) { at = i; }
+                    let row = Row::new(&key, label).does("Selects this starting choice")
+                        .icon(if weapon { Icon::Weapon } else { Icon::Rules });
+                    if list.pick(row, at.get() == i) { at.set(i); }
                 }
-            });
-            list.select(at);
-            picked = Some(at.checked_sub(usize::from(default)).map(|n| found[n].0.clone()));
-        });
-        match list.action("play-setup-pick", "Choose", false, picked.is_none().then_some("Find a weapon first")) {
+            }), |width| {
+                let choice = at.get().checked_sub(usize::from(default)).map(|n| found[n]);
+                let label = choice.map_or(MODE_DEFAULT, |(_, label)| label);
+                let weapon = choice.filter(|(id, _)| is_weapon(id));
+                let shot = kit::card::Shot {
+                    id: "play-setup-preview",
+                    tip: Tip::new(label, "Shows this starting choice"),
+                    note: "",
+                    picture: None,
+                    icon: if weapon.is_some() { Icon::Weapon } else { Icon::Rules },
+                    off: None,
+                };
+                let path = weapon.and_then(|(id, _)| rules::weapons::LIST.iter().find(|w| w.name == id.as_str())).map(|stock| stock.path);
+                let kind = if path.is_some() { "Stock tag" } else { "" };
+                if open_parts::detail(ui, width, shot, kind, path).hovered {
+                    list.accept_on_double_click();
+                }
+            }));
+            list.select(at.get());
+            picked = Some(at.get().checked_sub(usize::from(default)).map(|n| found[n].0.clone()));
+        }));
+        match list.action("play-setup-pick", "Use it", false, picked.is_none().then_some("Find a weapon first")) {
             Some(true) => {
                 if let Some(id) = picked {
                     set_value(&mut draft.staged, field, id);
@@ -406,6 +451,7 @@ mod tests {
         let ids = |query| matching(&all, query).iter().map(|c| c.0.as_str()).collect::<Vec<_>>();
         assert_eq!(ids(""), ["br", "smg", "br-h1"]);
         assert_eq!(ids("RIFLE halo"), ["br-h1"]);
+        assert_eq!(ids("br-h1 halo"), ["br-h1"]);
         assert!(ids("sniper").is_empty());
     }
 

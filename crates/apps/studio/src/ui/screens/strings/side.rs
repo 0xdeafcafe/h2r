@@ -12,6 +12,8 @@ use crate::app::glyph_set;
 use crate::app::patch_store::package_label;
 use crate::app::string_drafts::DraftKey;
 use crate::theme;
+use crate::ui::kit::layout::{self, Area, Column, Len, Pad, Stick};
+use crate::ui::kit::words;
 use crate::ui::kit::button::Button;
 use crate::ui::kit::feedback::Level;
 use crate::ui::kit::field::area_at;
@@ -20,14 +22,14 @@ use crate::ui::kit::menu;
 use crate::ui::kit::row::{self, Row};
 use crate::ui::kit::tips::Tip;
 use crate::ui::kit::tokens::{self as t, size, space};
-use crate::ui::kit::touch::{end_at, fill, line, scroll, touch};
+use crate::ui::kit::touch::{fill, line, touch};
 use crate::ui::screens::glyphs;
-use crate::ui::screens::parts::{button, fact, open_tag, opens, says, words_in};
+use crate::ui::screens::parts::{fact, open_tag, opens, says, words_in};
 use crate::ui::shell::Cx;
 
 const ICONS: &str = "##string-icons-list";
 /// The box the words are typed in.
-const WORDS_H: f32 = 56.0;
+const WORDS_H: f32 = size::DIALOG_FOOT;
 /// Lines of them shown as the game draws them.
 const DRAWN: usize = 6;
 
@@ -106,50 +108,92 @@ pub(super) fn line_width(ui: &Ui, sheet: Option<glyphs::Sheet<'_>>, words: &str)
     }).sum::<f32>() + 1.0
 }
 
-fn quick(ui: &Ui, sheet: Option<glyphs::Sheet<'_>>, unit: u16) -> bool {
+fn quick(ui: &Ui, area: Area, sheet: Option<glyphs::Sheet<'_>>, unit: u16) -> bool {
     let name = glyph_set::name_of(unit).unwrap_or("Button");
     let tip = Tip::new(name, "Inserts this button at the cursor. It takes one character");
-    let on = touch(ui, &format!("##string-quick-{unit:04x}"), [size::TOOL, size::BUTTON], &tip);
+    let on = touch(ui, &format!("##string-quick-{unit:04x}"), area.size(), &tip);
     let dl = theme::paint();
     fill(&dl, on.min, on.max, on.ease(theme::FLAT_BUTTON, t::POPUP_HOVER, t::BUTTON_PRESS));
     let words = char::from_u32(u32::from(unit)).unwrap_or_default().to_string();
-    let x = on.min[0] + ((size::TOOL - line_width(ui, sheet, &words)) * 0.5).max(0.0).floor();
-    glyphs::words(ui, sheet, [x, on.min[1]], size::BUTTON, size::TOOL, t::TEXT, &words);
+    let ink = area.stick(Stick::Centre, [line_width(ui, sheet, &words), size::BUTTON]);
+    glyphs::words(ui, sheet, ink.corners().0, ink.height(), ink.width(), t::TEXT, &words);
     on.ring(ui, &dl, false);
     on.clicked
 }
 
-fn preview(ui: &Ui, sheet: Option<glyphs::Sheet<'_>>, words: &str, inner: f32, centred: bool) {
-    let [x, y] = ui.cursor_screen_pos();
-    let rows: Vec<&str> = words.split('\n').take(DRAWN).collect();
-    let tall = rows.len() as f32 * size::ROW + 2.0 * space::ICON;
-    let (a, b) = ([x + space::EDGE, y], [x + space::EDGE + inner, y + tall]);
-    if centred {
-        fill(&theme::paint(), a, b, t::WELL);
-        line(&theme::paint(), a, b, t::LINE);
-    }
-    for (n, row) in rows.iter().enumerate() {
-        let dx = if centred { ((inner - line_width(ui, sheet, row)) * 0.5).max(space::FIELD).floor() } else { 0.0 };
-        let at = [a[0] + dx, y + space::ICON + n as f32 * size::ROW];
-        glyphs::words(ui, sheet, at, size::ROW, inner - dx, t::TEXT, row);
-    }
-    end_at(ui, [x, b[1] + space::ICON]);
+fn preview(ui: &Ui, column: &mut Column<'_>, sheet: Option<glyphs::Sheet<'_>>, words: &str, centred: bool) {
+    let len = words.split('\n').take(DRAWN).count();
+    let height = len as f32 * size::ROW + 2.0 * space::GROUP;
+    column.band(height, |area| {
+        if centred {
+            let (a, b) = area.paint(t::WELL).corners();
+            line(&theme::paint(), a, b, t::LINE);
+        }
+        let rows = area.pad(Pad::sides(0.0, space::GROUP)).rows(&vec![Len::Is(size::ROW); len], 0.0);
+        for (row, words) in rows.into_iter().zip(words.split('\n')) {
+            let row = if centred { row.stick(Stick::Centre, [line_width(ui, sheet, words), row.height()]) } else { row };
+            glyphs::words(ui, sheet, row.corners().0, row.height(), row.width(), t::TEXT, words);
+        }
+    });
 }
 
 /// Two buttons side by side in a pane: which was pressed.
 pub(super) fn pair(ui: &Ui, buttons: [Button<'_>; 2]) -> Option<usize> {
-    let [x, y] = ui.cursor_screen_pos();
-    let mut at = x + space::EDGE;
-    let mut hit = None;
-    for (n, button) in buttons.into_iter().enumerate() {
-        ui.set_cursor_screen_pos([at, y + space::ICON]);
-        at += button.natural(ui) + space::ICON;
-        if button.show(ui) {
-            hit = Some(n);
+    layout::column(ui, |column| {
+        column.inset(Pad::sides(space::EDGE, space::GROUP), |inner| {
+            inner.put(|width| {
+                let mut hit = None;
+                let sizes = buttons.map(|button| [button.natural(ui), size::button()]);
+                layout::flow(ui, width, [space::ICON; 2], &sizes, |n, cell| {
+                    if buttons[n].width(cell.width()).show(ui) {
+                        hit = Some(n);
+                    }
+                });
+                hit
+            })
+        })
+    })
+}
+
+fn word_tools(ui: &Ui, width: f32, sheet: Option<glyphs::Sheet<'_>>, why: &str, drafted: bool) -> (Option<u16>, bool) {
+    let icons = Button::new("string-icons", "Icons…", "Puts one of the game's icons in, at the cursor");
+    let back = Button::new("string-revert", "Put back", "Drops this draft and shows the saved words")
+        .off((!drafted).then_some("There is no draft to put back"));
+    let height = size::button();
+    let face = icons.natural(ui);
+    let back_w = back.natural(ui);
+    let sizes = [[face, height], [size::ICON, height], [size::ICON, height], [size::ICON, height], [size::ICON, height], [back_w, height]];
+    let mut inserted = None;
+    let mut reset = false;
+    let mut draw = |n, cell: Area| match n {
+        0 => {
+            if icons.width(cell.width()).show(ui) {
+                menu::open_below(ui, ICONS, false);
+            }
+            if let Some(_list) = menu::popup(ui, ICONS) {
+                inserted = pick(ui, sheet, why);
+            }
         }
+        1..=4 => {
+            let unit = 0xe100 + n as u16 - 1;
+            if quick(ui, cell, sheet, unit) {
+                inserted = Some(unit);
+            }
+        }
+        _ => reset = back.width(cell.width()).show(ui),
+    };
+    let need = sizes.iter().map(|size| size[0]).sum::<f32>() + (sizes.len() - 1) as f32 * space::ICON;
+    if width >= need {
+        let cells = [Len::Is(face), Len::Is(size::ICON), Len::Is(size::ICON), Len::Is(size::ICON), Len::Is(size::ICON), Len::REST, Len::Is(back_w)];
+        layout::across(ui, [width, height], &cells, space::ICON, |n, cell| match n {
+            0..=4 => draw(n, cell),
+            6 => draw(5, cell),
+            _ => {}
+        });
+    } else {
+        layout::flow(ui, width, [space::ICON; 2], &sizes, draw);
     }
-    end_at(ui, [x, y + space::ICON + size::BUTTON + space::ICON]);
-    hit
+    (inserted, reset)
 }
 
 impl Strings {
@@ -165,66 +209,45 @@ impl Strings {
         let drafted = draft.is_some();
         let mut does = None;
         let mut language = None;
-        scroll(ui, "##string-side", room, || {
+        Area::here(ui, room).scroll(ui, "##string-side", |column| column.put(|_| {
             let sheet = self.icons.sheet(cx);
-            let inner = ui.content_region_avail()[0] - 2.0 * space::EDGE;
             fact(ui, "string-name", "Name", "The name the game finds it by", &picked.name);
-            let table = picked.table.rsplit(['\\', '/']).next().unwrap_or(&picked.table);
-            fact(ui, "string-table", "Table", &picked.table, table);
+            fact(ui, "string-table", "Table", &picked.table, &picked.table);
             let selected = self.of.language.parse::<Language>().unwrap_or(Language::English);
             fact(ui, "string-lang", "Language", "The language of the words below", super::language_name(selected));
 
             let long = units(&self.field.said);
-            let mut inserted = None;
             if opens(ui, "string-words", "Words", &format!("{long} of {MOST}"), &mut self.bands.words) {
-                let [x, y] = ui.cursor_screen_pos();
-                ui.set_cursor_screen_pos([x + space::EDGE, y + space::ICON]);
-                if std::mem::take(&mut self.field.next) {
-                    ui.set_keyboard_focus_here();
-                }
-                let tip = Tip::new("Words", "What the game shows. An icon stands here by its code");
-                let id = format!("string-words-{}", picked.id);
-                let changed = area_at(ui, &id, tip, &mut self.field.typed, [inner, WORDS_H], &mut self.field.caret);
-                let y = y + WORDS_H + 2.0 * space::ICON;
-                ui.set_cursor_screen_pos([x + space::EDGE, y]);
-                let icons = Button::new("string-icons", "Icons…", "Puts one of the game's icons in, at the cursor");
-                let mut at = x + space::EDGE + icons.natural(ui) + space::ICON;
-                if icons.show(ui) {
-                    menu::open_below(ui, ICONS, false);
-                }
-                if let Some(_list) = menu::popup(ui, ICONS) {
-                    inserted = pick(ui, sheet, self.icons.why());
-                }
-                for unit in 0xe100..=0xe103 {
-                    ui.set_cursor_screen_pos([at, y]);
-                    if quick(ui, sheet, unit) {
-                        inserted = Some(unit);
+                layout::column(ui, |column| column.inset(Pad::sides(space::EDGE, space::GROUP), |inner| {
+                    inner.gap(space::GROUP);
+                    let changed = inner.band(WORDS_H, |slot| {
+                        if std::mem::take(&mut self.field.next) {
+                            ui.set_keyboard_focus_here();
+                        }
+                        let tip = Tip::new("Words", "What the game shows. An icon stands here by its code");
+                        let id = format!("string-words-{}", picked.id);
+                        area_at(ui, &id, tip, &mut self.field.typed, slot.size(), &mut self.field.caret)
+                    }).unwrap_or_default();
+                    let (inserted, reset) = inner.put(|width| word_tools(ui, width, sheet, self.icons.why(), drafted));
+                    if reset {
+                        does = Some(Does::PutBack);
                     }
-                    at += size::TOOL;
-                }
-                let back = Button::new("string-revert", "Put back", "Drops this draft and shows the saved words");
-                let right = x + space::EDGE + inner - back.natural(ui);
-                let y = if right < at { y + size::BUTTON + space::ICON } else { y };
-                ui.set_cursor_screen_pos([right, y]);
-                if back.off((!drafted).then_some("There is no draft to put back")).show(ui) {
-                    does = Some(Does::PutBack);
-                }
-                end_at(ui, [x, y + size::BUTTON + space::ICON]);
-                if let Some(unit) = inserted {
-                    cx.app.string_drafts.seal();
-                    self.field.insert(unit);
-                }
-                if changed || inserted.is_some() {
-                    self.field.said = glyph_set::from_tokens(&self.field.typed);
-                    let said = Some(self.field.said.clone()).filter(|said| *said != picked.text);
-                    cx.app.string_drafts.typed(&key, said, &picked.text, &picked.name);
-                    super::draft_changed(cx.app);
-                }
-                if let Some(why) = too_long(units(&self.field.said)) {
-                    says(ui, Level::Error, &why);
-                }
-                row::group(ui, "In the game");
-                preview(ui, sheet, &self.field.said, inner, true);
+                    if let Some(unit) = inserted {
+                        cx.app.string_drafts.seal();
+                        self.field.insert(unit);
+                    }
+                    if changed || inserted.is_some() {
+                        self.field.said = glyph_set::from_tokens(&self.field.typed);
+                        let said = Some(self.field.said.clone()).filter(|said| *said != picked.text);
+                        cx.app.string_drafts.typed(&key, said, &picked.text, &picked.name);
+                        super::draft_changed(cx.app);
+                    }
+                    if let Some(why) = too_long(units(&self.field.said)) {
+                        inner.put(|_| says(ui, Level::Error, &why));
+                    }
+                    inner.put(|_| words::muted(ui, "In the game"));
+                    preview(ui, inner, sheet, &self.field.said, true);
+                }));
             }
             if let Some(why) = &self.wrong {
                 says(ui, Level::Error, why);
@@ -232,10 +255,14 @@ impl Strings {
 
             let own = picked.own.as_ref().unwrap_or(&picked.text);
             if self.field.said != *own && opens(ui, "string-game", "The game’s words", "", &mut self.bands.game) {
-                preview(ui, sheet, own, inner, false);
-                if button(ui, Button::new("string-own", "Use them", "Restores the game's words. Undo brings yours back")) {
-                    does = Some(if picked.own.is_some() { Does::GamesOwn } else { Does::PutBack });
-                }
+                layout::column(ui, |column| column.inset(Pad::sides(space::EDGE, space::GROUP), |inner| {
+                    preview(ui, inner, sheet, own, false);
+                    inner.put(|_| {
+                        if Button::new("string-own", "Use them", "Restores the game's words. Undo brings yours back").show(ui) {
+                            does = Some(if picked.own.is_some() { Does::GamesOwn } else { Does::PutBack });
+                        }
+                    });
+                }));
             }
 
             let count = picked.languages.iter().flatten().count();
@@ -267,7 +294,7 @@ impl Strings {
                     }
                 }
             }
-        });
+        }));
         if let Some(does) = does {
             self.run(cx, does);
         }
@@ -284,7 +311,7 @@ impl Strings {
         let (ui, room) = (cx.ui, cx.room);
         let groups = cx.app.string_drafts.groups();
         let (mut go, mut save) = (None, None);
-        scroll(ui, "##strings-unsaved", room, || {
+        Area::here(ui, room).scroll(ui, "##strings-unsaved", |column| column.put(|_| {
             if let Some(why) = &self.wrong {
                 says(ui, Level::Error, why);
             }
@@ -328,7 +355,7 @@ impl Strings {
                     None => {}
                 }
             }
-        });
+        }));
         if let Some(filter) = save {
             self.save(cx.app, &filter);
         }

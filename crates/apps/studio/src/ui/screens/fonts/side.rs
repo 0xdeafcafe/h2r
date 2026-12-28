@@ -2,7 +2,7 @@
 //! kerning and the font itself; Import makes characters from a TTF or OTF,
 //! and slants the ones there are.
 
-use dear_imgui_rs::{StyleVar, Ui};
+use dear_imgui_rs::Ui;
 use font::{KernPair, MAX_KERN_PAIRS};
 
 use super::{Ask, kernable, named};
@@ -11,11 +11,13 @@ use crate::app::font_edit::{self, FontEdit, OpenFont, label, parse_units};
 use crate::ui::file_dialog::FileDialog;
 use crate::ui::kit::button::{Button, Tone, Tool};
 use crate::ui::kit::field::{Change, Number, TextField};
-use crate::ui::kit::form::Property;
+use crate::ui::kit::form::{self, Property};
 use crate::ui::kit::icon::Icon;
+use crate::ui::kit::menu::{self, MenuRow};
+use crate::ui::kit::bar;
+use crate::ui::kit::layout::{self, Area, Len, Pad, Stick};
 use crate::ui::kit::tips::Tip;
 use crate::ui::kit::tokens::{size, space};
-use crate::ui::kit::touch::{end_at, scroll};
 use crate::ui::screens::parts::{Run, button, fact, opens, words_in};
 use crate::ui::shell::Cx;
 
@@ -137,19 +139,17 @@ fn pair(ui: &Ui, n: usize, p: KernPair, was: Option<i16>) -> Option<(Kern, bool)
     let row = Property { id: &id, tip, change, was: &was_words, value: &value, ..Property::default() };
     let mut asks = None;
     let hit = row.show(ui, |w, _| {
-        let field_width = (w - size::field() - space::FIELD).max(1.0);
-        crate::ui::kit::bar::action_group_spaced(ui, space::FIELD, |row| {
-            row.item(field_width, |ui| {
+        layout::across(ui, [w, size::field()], &[Len::REST, Len::Is(size::field())], space::FIELD, |column, cell| {
+            if column == 0 {
                 let mut to = f32::from(p.amount);
-                if Number::new(&id, tip, field_width).step(0.1, 0).unit("px").change(change).show(ui, &mut to) {
+                if Number::new(&id, tip, cell.width()).step(0.1, 0).unit("px").change(change).show(ui, &mut to) {
                     asks = Some((Kern::Amount(n, whole(to)), true));
                 }
-            });
-            row.item(size::field(), |ui| {
-                if Tool::new(&format!("kern-cut-{n}"), Icon::Remove, "Remove the pair", "The two then stand as far apart as any others").side(size::field()).show(ui) {
-                    asks = Some((Kern::Cut(n), false));
-                }
-            });
+            } else if Tool::new(&format!("kern-cut-{n}"), Icon::Remove, "Remove the pair", "The two then stand as far apart as any others")
+                .side(cell.width()).show(ui)
+            {
+                asks = Some((Kern::Cut(n), false));
+            }
         });
     });
     if hit.reset {
@@ -182,22 +182,43 @@ impl Side {
         let (ui, room) = (cx.ui, cx.room);
         let fe = &mut cx.app.font_edit;
         let mut ask = None;
-        scroll(ui, "##fonts-about", room, || {
-            let _tight = ui.push_style_var(StyleVar::ItemSpacing([0.0, 0.0]));
+        Area::here(ui, room).scroll(ui, "##fonts-about", |column| column.put(|_| {
             match fe.unit {
                 Some(unit) => {
-                    ask = head(ui, unit);
-                    if opens(ui, "fonts-place", "Where it sits", "", &mut self.place) {
+                    ask = head(ui, fe, unit);
+                    let details = "##font-place-details";
+                    form::band_with(ui, "fonts-place", "Where it sits", "", &mut self.place, size::TOOL, || {
+                        if Tool::new("font-place-more", Icon::More, "Position details", "Shows where the next character starts").show(ui) {
+                            menu::open_below(ui, details, false);
+                        }
+                        if let Some(_menu) = menu::popup(ui, details)
+                            && let Some(open) = &fe.open
+                            && let Some([advance, across, _]) = numbers(&open.font(), unit)
+                        {
+                            let next = i32::from(advance) + i32::from(across);
+                            fact(ui, "font-next", "Next one", "Where the next character starts, from the pen, before any kerning", &format!("{next} px"));
+                        }
+                    });
+                    if self.place {
                         self.placed(ui, fe, unit);
                     }
                     self.kerning(ui, fe, unit);
                 }
                 None => words_in(ui, "No character is picked"),
             }
-            if opens(ui, "fonts-font", "The font", "", &mut self.font) {
+            let details = "##font-facts";
+            form::band_with(ui, "fonts-font", "The font", "", &mut self.font, size::TOOL, || {
+                if Tool::new("font-facts-more", Icon::More, "Font details", "Shows the source, game slots and line metrics").show(ui) {
+                    menu::open_below(ui, details, false);
+                }
+                if let Some(_menu) = menu::popup(ui, details) {
+                    font_details(ui, fe);
+                }
+            });
+            if self.font {
                 about_font(ui, fe);
             }
-        });
+        }));
         ask
     }
 
@@ -237,10 +258,7 @@ impl Side {
         if let Some(why) = off {
             words_in(ui, why);
         }
-        let next = i32::from(now[0]) + i32::from(now[1]);
-        fact(ui, "font-next", "Next one", "Where the next character starts, from the pen, before any kerning", &format!("{next} px"));
-        fact(ui, "font-size", "Size", "What is drawn of it, in pixels", &format!("{} by {} px", record.width, record.height));
-        fact(ui, "font-record", "Record", "Its place in the font. Record 0 stands for every character the font lacks", &index.to_string());
+        fact(ui, "font-size", "Size", "What is drawn of it, in pixels", &format!("{} × {} px", record.width, record.height));
         if let Some((n, to, run)) = sets {
             let set = |of: usize| (n == of).then_some(to);
             let done = open.joined(run, |open| open.set_metrics(unit, set(0), set(1), set(2)));
@@ -257,7 +275,7 @@ impl Side {
         let (mine, others) = with(&pairs, unit);
         let mut asks = None;
         let mut to = None;
-        if opens(ui, "fonts-kerning", "Kerning", &format!("{} of {MAX_KERN_PAIRS}", pairs.len()), &mut self.pairs) {
+        if opens(ui, "fonts-kerning", "Kerning", &format!("{} of {MAX_KERN_PAIRS}", mine.len()), &mut self.pairs) {
             if mine.is_empty() {
                 words_in(ui, "No pair has this character in it");
             }
@@ -269,17 +287,20 @@ impl Side {
             let made = new_pair(&pairs, unit, self.next.trim());
             row.show(ui, |w, _| _ = TextField::new("kern-next", tip, "A letter", w).show(ui, &mut self.next));
             let why = made.as_ref().err().map(String::as_str);
-            if button(ui, Button::new("kern-add", "Add the pair", "Adds it one pixel closer, to drag from there").icon(Icon::Add).off(why))
-                && let Ok(new) = made
-            {
-                self.next.clear();
-                let mut all = pairs.clone();
-                all.push(new);
-                to = Some((all, None));
-            }
-            if pairs != source && button(ui, Button::new("kern-back", "Put all kerning back", "Every pair as the font was read")) {
-                to = Some((source.clone(), None));
-            }
+            layout::column(ui, |column| column.inset(Pad::sides(space::EDGE, space::GROUP), |inner| {
+                let add = Button::new("kern-add", "Add the pair", "Adds it one pixel closer, to drag from there")
+                    .icon(Icon::Add).off(why);
+                if inner.put(|width| trailing_button(ui, width, add)) && let Ok(new) = made {
+                    self.next.clear();
+                    let mut all = pairs.clone();
+                    all.push(new);
+                    to = Some((all, None));
+                }
+                let back = Button::new("kern-back", "Put all kerning back", "Every pair as the font was read").tone(Tone::Link);
+                if pairs != source && inner.put(|width| trailing_button(ui, width, back)) {
+                    to = Some((source.clone(), None));
+                }
+            }));
         }
         if others > 0 && opens(ui, "fonts-other-pairs", "Every other pair", &others.to_string(), &mut self.others) {
             for n in (0..pairs.len()).filter(|n| !mine.contains(n)) {
@@ -301,8 +322,7 @@ impl Side {
         #[cfg(not(feature = "native"))]
         let mut picks = false;
         let fe = &mut cx.app.font_edit;
-        scroll(ui, "##fonts-import", room, || {
-            let _tight = ui.push_style_var(StyleVar::ItemSpacing([0.0, 0.0]));
+        Area::here(ui, room).scroll(ui, "##fonts-import", |column| column.put(|_| {
             #[cfg(feature = "native")]
             self.face_row(ui);
             #[cfg(not(feature = "native"))]
@@ -310,7 +330,7 @@ impl Side {
                 picks = face_row(ui, fe);
             }
             self.import_form(ui, fe);
-        });
+        }));
         #[cfg(not(feature = "native"))]
         if picks {
             cx.app.pick_face();
@@ -322,18 +342,14 @@ impl Side {
     fn face_row(&mut self, ui: &Ui) {
         let tip = Tip::new("Font file", "The TTF or OTF on this Mac to make characters from");
         Property { id: "import-file", tip, fixed: true, ..Property::default() }.show(ui, |w, _| {
-            let field_width = (w - size::field() - space::FIELD).max(1.0);
-            crate::ui::kit::bar::action_group_spaced(ui, space::FIELD, |row| {
-                row.item(field_width, |ui| {
-                    TextField::new("import-file", tip, "A TTF or OTF", field_width).show(ui, &mut self.path);
-                });
-                row.item(size::field(), |ui| {
-                    if Tool::new("import-browse", Icon::Open, "Pick a font file\u{2026}", "Opens a file dialog").side(size::field()).show(ui)
-                        && let Some(file) = FileDialog::new().set_title("Pick a TTF or OTF").add_filter("Fonts", &["ttf", "otf"]).pick_file()
-                    {
-                        self.path = file.display().to_string();
-                    }
-                });
+            layout::across(ui, [w, size::field()], &[Len::REST, Len::Is(size::field())], space::FIELD, |n, cell| {
+                if n == 0 {
+                    TextField::new("import-file", tip, "A TTF or OTF", cell.width()).show(ui, &mut self.path);
+                } else if Tool::new("import-browse", Icon::Open, "Pick a font file\u{2026}", "Opens a file dialog").side(cell.width()).show(ui)
+                    && let Some(file) = FileDialog::new().set_title("Pick a TTF or OTF").add_filter("Fonts", &["ttf", "otf"]).pick_file()
+                {
+                    self.path = file.display().to_string();
+                }
             });
         });
     }
@@ -413,50 +429,82 @@ fn imported(open: &mut OpenFont, file: &[u8], size: f32, units: &[u16], slant: f
 }
 
 /// The character, and what can be done with it.
-fn head(ui: &Ui, unit: u16) -> Option<Ask> {
+fn head(ui: &Ui, fe: &FontEdit, unit: u16) -> Option<Ask> {
     let mut ask = None;
     fact(ui, "font-character", "Character", "The one that is picked, and its code", &named(unit));
-    let [x, y] = ui.cursor_screen_pos();
-    ui.set_cursor_screen_pos([x + space::EDGE, y + space::ICON]);
-    crate::ui::kit::bar::action_group_spaced(ui, space::word(), |row| {
-        if row.show(Button::new("font-paint", "Paint it", "Shows it large, to paint and to place").icon(Icon::Paint)) {
-            ask = Some(Ask::Paint);
+    if let Some(open) = &fe.open {
+        let index = open.font().glyph_index(unit);
+        fact(ui, "font-record", "Record", "Its place in the font. Record 0 stands for every character the font lacks", &index.to_string());
+    }
+    const MORE: &str = "##font-character-actions";
+    bar::pane_tools(ui, ui.content_region_avail()[0], size::TOOL, |end| match end {
+        bar::End::Left => {
+            if bar::centred(ui, size::BUTTON, || Button::new("font-add", "Add to your line", "Puts it at the end of the line under the page").icon(Icon::Add).show(ui)) {
+                ask = Some(Ask::Add);
+            }
         }
-        if row.show(Button::new("font-add", "Add to your line", "Puts it at the end of the line under the page").icon(Icon::Add)) {
-            ask = Some(Ask::Add);
+        bar::End::Right => {
+            if Tool::new("font-character-more", Icon::More, "Character actions", "Shows what can be done with this character").show(ui) {
+                menu::open_below(ui, MORE, false);
+            }
+            if let Some(_more) = menu::popup(ui, MORE)
+                && MenuRow::from_label("Paint it###font-paint").icon(Icon::Paint).does("Shows it large, to paint and to place").show(ui)
+            {
+                ask = Some(Ask::Paint);
+            }
         }
     });
-    end_at(ui, [x, (y + size::button() + 2.0 * space::icon()).max(ui.item_rect_max()[1] + space::icon())]);
     ask
 }
 
-/// The font's own numbers, and where Save writes it.
+fn trailing_button(ui: &Ui, width: f32, button: Button<'_>) -> bool {
+    let row = Area::here(ui, [width, size::PANE_TOOLS]);
+    row.stick(Stick::Right, [button.natural(ui), size::button()])
+        .draw(ui, |area| button.width(area.width()).show(ui))
+        .unwrap_or_default()
+}
+
+/// The font's name and size, outstanding changes and where Save writes it.
 fn about_font(ui: &Ui, fe: &mut FontEdit) {
     let Some(open) = &fe.open else { return };
-    let lines = {
-        let f = open.font();
-        let h = &f.header;
-        let px = |v: i16| format!("{v} px");
-        [("ascent", "Ascent", "From the line the letters stand on to the top of a line of text", px(h.ascent)),
-         ("descent", "Descent", "From the line the letters stand on to its foot", px(h.descent)),
-         ("leading", "Leading", "Between two lines of text", px(h.leading)),
-         ("records", "Records", "The characters it holds, used or not", h.glyph_count.to_string()),
-         ("drawn", "Characters", "The ones it draws", open.rows.len().to_string())]
-    };
-    for (id, name, does, value) in &lines {
-        fact(ui, &format!("font-fact-{id}"), name, does, value);
+    let f = open.font();
+    let h = &f.header;
+    let height = i32::from(h.ascent) + i32::from(h.descent) + i32::from(h.leading);
+    fact(ui, "font-name", "Name", "The file name of the open font", &open.name);
+    fact(ui, "font-line-height", "Line height", "The ascent, descent and leading combined", &format!("{height} px"));
+    fact(ui, "font-fact-drawn", "Characters", "The ones it draws", &open.rows.len().to_string());
+    if open.changes > 0 {
+        fact(ui, "font-changes", "Changed", "Changes since the last save, with kerning and line metrics counted together by kind",
+            &open.changes.to_string());
+    }
+    #[cfg(feature = "native")]
+    {
+        let tip = Tip::new("Saves to", "The file Save writes this font to").note(SAVES);
+        let row = Property { id: "font-save-to", tip, fixed: true, ..Property::default() };
+        row.show(ui, |w, _| _ = TextField::new("font-save-to", tip, "No file yet", w).show(ui, &mut fe.save_path));
+    }
+}
+
+/// Additional facts available from the menu on The font.
+fn font_details(ui: &Ui, fe: &FontEdit) {
+    let Some(open) = &fe.open else { return };
+    let f = open.font();
+    let h = &f.header;
+    let px = |v: i16| format!("{v} px");
+    let lines = [
+        ("ascent", "Ascent", "From the line the letters stand on to the top of a line of text", px(h.ascent)),
+        ("descent", "Descent", "From the line the letters stand on to its foot", px(h.descent)),
+        ("leading", "Leading", "Between two lines of text", px(h.leading)),
+        ("records", "Records", "The characters it holds, used or not", h.glyph_count.to_string()),
+    ];
+    for (id, name, does, value) in lines {
+        fact(ui, &format!("font-fact-{id}"), name, does, &value);
     }
     let from = open.origin.path().display().to_string();
     let listed = fe.list.as_ref().ok().filter(|_| fe.origin.as_ref() == Some(&open.origin)).and_then(|l| l.iter().find(|f| f.name.eq_ignore_ascii_case(&open.name)));
     let table = listed.map(|f| f.slots.iter().map(usize::to_string).collect::<Vec<_>>().join(", ")).filter(|s| !s.is_empty());
     fact(ui, "font-fact-table", "Known as", "Its lines in font_table.txt, from 0, which the game calls it by", table.as_deref().unwrap_or("No line of the table"));
     fact(ui, "font-fact-from", "Read from", &from, &super::file_name(&from));
-    #[cfg(feature = "native")]
-    {
-        let tip = Tip::new("Saves to", "The file Save writes this font to");
-        let row = Property { id: "font-save-to", tip, fixed: true, ..Property::default() };
-        row.show(ui, |w, _| _ = TextField::new("font-save-to", tip, "No file yet", w).show(ui, &mut fe.save_path));
-    }
     words_in(ui, SAVES);
 }
 

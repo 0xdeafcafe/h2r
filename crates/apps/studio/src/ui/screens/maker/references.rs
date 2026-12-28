@@ -51,12 +51,12 @@ fn remember(app: &mut App, result: Result<(), String>) {
     app.maker.ui.said = result.err().map(Err);
 }
 
-fn request_heading(ui: &Ui, title: &str) {
-    let _bold = words::push_bold(ui);
-    words::body(ui, title);
-}
-
 impl References {
+    pub(super) fn focus(&mut self, pictures: bool) {
+        self.focus_prompt = !pictures;
+        self.pick.focus(pictures);
+    }
+
     fn collect(&mut self, app: &mut App) {
         let run = app.maker.ui.picture.as_ref().and_then(|d| d.run);
         self.result = match run {
@@ -237,42 +237,36 @@ impl References {
     pub(super) fn rows(&mut self, cx: &mut Cx<'_, '_>) {
         let ui = cx.ui;
         self.collect(cx.app);
-        if cx.app.maker.ui.picture.is_none() {
-            return;
-        }
-        let pad = space::edge() + space::word();
-        let pane = Area::here(ui, cx.room).pad(Pad::sides(pad, 0.0));
-        pane.scroll(ui, "##picture-request", |column| {
-            column.space(pad);
-            column.gap(space::word());
-            self.prompt(cx.app, ui, column);
-            column.space(space::LEVEL_CARD_GAP);
-            self.pick.draw(cx, column);
-            column.space(pad);
-            let report = cx.app.make_picture_quote();
-            column.put(|width| self.scope(cx, width, &report));
-            if !self.running() {
-                self.action(cx, column, &report);
-            }
-            column.band(size::row(), |row| self.provider(cx, row));
-            column.space(pad);
+        Area::here(ui, cx.room).scroll(ui, "##picture-request", |column| {
+            column.inset(Pad::all(2.0 * space::edge()), |inset| {
+                inset.gap(space::word());
+                let title = "What do you want?";
+                inset.put(|_| words::section(ui, title));
+                let Some(d) = cx.app.maker.ui.picture.as_mut() else { return };
+                let tip = Tip::new(title, "Describe the picture or the change you want").key(Bound::Panel(GO_KEY));
+                let height = (cx.room[1] * 0.19).clamp(4.0 * size::row(), 7.0 * size::row());
+                if inset.put(|width| {
+                    if std::mem::take(&mut self.focus_prompt) {
+                        ui.set_keyboard_focus_here();
+                    }
+                    field::area_hint(ui, "maker-picture-notes", tip, &mut d.notes, [width, height], EXAMPLE)
+                }) {
+                    cx.app.maker.ui.said = None;
+                }
+                inset.space(space::edge());
+                inset.put(|width| self.pick.draw(cx, width));
+                inset.space(space::edge());
+                let report = cx.app.make_picture_quote();
+                self.scope(cx, inset, &report);
+                if !self.running() {
+                    inset.put(|width| self.action(cx, width, &report));
+                }
+                inset.put(|width| self.provider(cx, width));
+            });
         });
     }
 
-    fn prompt(&mut self, app: &mut App, ui: &Ui, column: &mut Column<'_>) {
-        let Some(d) = app.maker.ui.picture.as_mut() else { return };
-        let title = "What do you want?";
-        column.put(|_| request_heading(ui, title));
-        column.band(size::SCREEN_THUMB[1], |area| {
-            if std::mem::take(&mut self.focus_prompt) { ui.set_keyboard_focus_here() }
-            let tip = Tip::new(title, "Describe the picture or the change you want").key(Bound::Panel(GO_KEY));
-            if field::area_hint(ui, "maker-picture-notes", tip, &mut d.notes, area.size(), EXAMPLE) {
-                app.maker.ui.said = None;
-            }
-        });
-    }
-
-    fn scope(&mut self, cx: &mut Cx<'_, '_>, w: f32, report: &Result<Value, String>) {
+    fn scope(&mut self, cx: &mut Cx<'_, '_>, column: &mut Column<'_>, report: &Result<Value, String>) {
         let (ui, app) = (cx.ui, &mut *cx.app);
         let target = app.make_picture_model_target();
         let parts = target.as_ref().and_then(|(tag, size)| app.maker_part_count(tag, *size).ok()).unwrap_or(0);
@@ -290,30 +284,27 @@ impl References {
             else { "Makes a new picture".into() };
         let new = !d.update && d.control.is_none();
         if parts == 0 && !new && part.is_none() {
-            words::paragraph(ui, &label, t::LABEL, w);
+            column.put(|width| words::paragraph(ui, &label, t::LABEL, width));
             return;
         }
-        let caption = layout::solve(&[Len::REST, Len::Is(size::TOOL)], w, 2.0 * space::edge())[0].1;
-        let shown = words::fit_middle(ui, &label, caption.max(1.0));
-        layout::column_wide(ui, w, |column| {
-            column.gap(space::icon());
-            column.put(|width| {
-                let button = Button::new("maker-picture-scope", &shown, &label).tone(Tone::Ghost).icon(Icon::Down);
-                if button.width(button.natural(ui).min(width)).show(ui) {
-                    self.find_part.clear();
-                    menu::open_below(ui, "maker-parts", false);
-                }
-                self.parts_menu(ui, app, new, parts, part);
-            });
-            if self.destination && new {
-                column.put(|_| destination(ui, app, report.as_ref().is_ok_and(|r| r["map_available"] == true)));
-                if let Some(d) = app.maker.ui.picture.as_mut().filter(|d| d.target.is_none())
-                    && let Ok(v) = report && !self.running()
-                {
-                    column.put(|_| dimensions_row(ui, d, v));
-                }
+        column.put(|width| {
+            let caption = layout::solve(&[Len::REST, Len::Is(size::TOOL)], width, 2.0 * space::edge())[0].1;
+            let shown = words::fit_middle(ui, &label, caption.max(1.0));
+            let button = Button::new("maker-picture-scope", &shown, &label).tone(Tone::Ghost).icon(Icon::Down);
+            if button.width(button.natural(ui).min(width)).show(ui) {
+                self.find_part.clear();
+                menu::open_below(ui, "maker-parts", false);
             }
+            self.parts_menu(ui, app, new, parts, part);
         });
+        if self.destination && new {
+            column.put(|_| destination(ui, app, report.as_ref().is_ok_and(|r| r["map_available"] == true)));
+            if let Some(d) = app.maker.ui.picture.as_mut().filter(|d| d.target.is_none())
+                && let Ok(v) = report && !self.running()
+            {
+                column.put(|_| dimensions_row(ui, d, v));
+            }
+        }
     }
 
     fn parts_menu(&mut self, ui: &Ui, app: &mut App, new: bool, parts: usize, part: Option<usize>) {
@@ -350,7 +341,7 @@ impl References {
         }
     }
 
-    fn provider(&self, cx: &mut Cx<'_, '_>, row: Area) {
+    fn provider(&self, cx: &mut Cx<'_, '_>, width: f32) {
         let (ui, app) = (cx.ui, &mut *cx.app);
         let default = app.imagegen.source_name();
         let mut makers = vec![("codex", "Codex"), ("claude", "Claude")];
@@ -360,14 +351,12 @@ impl References {
         let source = app.make_picture_source();
         let at = makers.iter().position(|m| m.0 == source).unwrap_or(0);
         let names = makers.iter().map(|m| m.1).collect::<Vec<_>>();
+        let w = (ui.calc_text_size(names[at])[0] + size::TOOL + 2.0 * space::word()).min(width);
+        let slot = Area::here(ui, [width, size::row()]).stick(Stick::Top, [w, size::row()]);
         let tip = Tip::new("Made by", "Choose the program for the next Make. Claude takes words and measurements only.");
-        let room = row.stick(Stick::Centre, [size::COMBO_MIN, size::row()]);
-        let chosen = room.draw(ui, |area| {
+        if let Some(i) = slot.draw(ui, |area| {
             Combo::new("maker-picture-program", tip, names[at], area.width()).cell().choose(ui, &names, at)
-        }).flatten();
-        if let Some(i) = chosen
-            && i != at
-        {
+        }).flatten().filter(|i| *i != at) {
             if let Some(d) = app.maker.ui.picture.as_mut() {
                 d.provider = (makers[i].0 != default).then_some(makers[i].0);
                 if self.result["state"] == "failed" { d.run = None }
@@ -395,19 +384,22 @@ impl References {
         }
     }
 
-    fn action(&mut self, cx: &mut Cx<'_, '_>, column: &mut Column<'_>, report: &Result<Value, String>) {
+    fn action(&mut self, cx: &mut Cx<'_, '_>, w: f32, report: &Result<Value, String>) {
         let (ui, app) = (cx.ui, &mut *cx.app);
-        let explain = |column: &mut Column<'_>, reason: &str| {
-            column.put(|w| feedback::explain(ui, Level::Warning, reason, w));
+        let explain = |reason: &str| {
+            layout::column_wide(ui, w, |column| {
+                column.put(|width| feedback::explain(ui, Level::Warning, reason, width));
+                column.space(space::word());
+            });
         };
         let failed = self.result["state"] == "failed";
         let error = self.result["error"].as_str();
         let needs_login = failed && matches!(error, Some("unauthenticated" | "missing"));
         let issue = self.connection(app);
         if issue.is_some() || needs_login {
-            explain(column, issue.unwrap_or("The program could not connect. Check its sign-in."));
-            if column.put(|w| Button::new("maker-picture-connect", "Connections", "Set up the program in Assistant")
-                .big().width(w).show(ui))
+            explain(issue.unwrap_or("The program could not connect. Check its sign-in."));
+            if Button::new("maker-picture-connect", "Connections", "Set up the program in Assistant")
+                .big().width(w).show(ui)
             {
                 app.assistant_open();
                 app.frame.assistant.out = true;
@@ -420,9 +412,9 @@ impl References {
         let Some(d) = &app.maker.ui.picture else { return };
         if let Some(i) = d.references.iter().position(|r| r.words_only && r.send_pixels && !r.picked) {
             let name = leaf(&d.references[i].name);
-            explain(column, &format!("Pick {name} yourself before Make can send it."));
-            if column.put(|w| Button::new("maker-picture-pick-reference", "Use this picture", "Pick the named reference. Only Make sends it.")
-                .width(w).show(ui))
+            explain(&format!("Pick {name} yourself before Make can send it."));
+            if Button::new("maker-picture-pick-reference", "Use this picture", "Pick the named reference. Only Make sends it.")
+                .width(w).show(ui)
             {
                 app.maker.ui.picture.as_mut().unwrap().references[i].picked = true;
                 app.maker.ui.said = None;
@@ -430,8 +422,8 @@ impl References {
             return;
         }
         if app.make_picture_source() == "claude" && d.references.iter().any(|r| r.send_pixels) {
-            explain(column, "Claude can use words and measurements only.");
-            if column.put(|w| Button::new("maker-picture-words", "Use measurements", "Leave all the pictures on this computer").width(w).show(ui)) {
+            explain("Claude can use words and measurements only.");
+            if Button::new("maker-picture-words", "Use measurements", "Leave all the pictures on this computer").width(w).show(ui) {
                 for r in &mut app.maker.ui.picture.as_mut().unwrap().references { r.send_pixels = false }
                 app.maker.ui.said = None;
             }
@@ -449,16 +441,16 @@ impl References {
             } else {
                 "The picture could not be used. Check the selection and destination."
             };
-            explain(column, message);
-            if column.put(|w| Button::new("maker-picture-edit", "Edit request", "Return to the request without sending it").width(w).show(ui)) {
+            explain(message);
+            if Button::new("maker-picture-edit", "Edit request", "Return to the request without sending it").width(w).show(ui) {
                 self.focus_prompt = true;
                 app.maker.ui.said = None;
             }
             return;
         }
         if report.as_ref().is_err() || report.as_ref().is_ok_and(|v| !v["limitation"].is_null()) {
-            explain(column, "This target cannot be updated here.");
-            if column.put(|w| Button::new("maker-picture-new", "Make a new picture instead", "Change the destination without sending anything").width(w).show(ui)) {
+            explain("This target cannot be updated here.");
+            if Button::new("maker-picture-new", "Make a new picture instead", "Change the destination without sending anything").width(w).show(ui) {
                 let d = app.maker.ui.picture.as_mut().unwrap();
                 d.update = false;
                 d.tag.clear();
@@ -467,23 +459,26 @@ impl References {
             return;
         }
         if failed {
-            explain(column, match error {
+            explain(match error {
                 Some("quota") => "This program has reached its limit. Choose another program or try later.",
                 Some("no_image") => "No picture came back. Change the request or try again.",
                 _ => "The program could not finish this picture.",
             });
         }
         if let Some(cost) = report.as_ref().ok().and_then(|v| v["cost"].as_f64()).filter(|v| *v > 0.0) {
-            column.put(|w| words::paragraph(ui, &format!("Estimated cost US${cost:.2}"), t::LABEL, w));
+            layout::column_wide(ui, w, |column| {
+                column.put(|width| words::paragraph(ui, &format!("Estimated cost US${cost:.2}"), t::LABEL, width));
+                column.space(space::word());
+            });
         }
         let again = self.done();
         let label = if failed { "Try again" } else if again { "Make again" } else { "Make" };
         let id = if failed { "maker-picture-retry" } else { "maker-picture-go" };
         let off = app.imagegen.busy().then_some("Another picture is being made")
             .or_else(|| (d.notes.trim().is_empty() && d.references.is_empty()).then_some("Describe a picture or add a reference"));
-        if column.put(|w| Button::new(id, label, "Send this request and the pictures you picked to the program below")
+        if Button::new(id, label, "Send this request and the pictures you picked to the program below")
             .big().width(w).key(Bound::Panel(GO_KEY)).off(off)
-            .tone(if again { Tone::Plain } else { Tone::Primary }).show(ui))
+            .tone(if again { Tone::Plain } else { Tone::Primary }).show(ui)
         {
             self.go(app);
         }
