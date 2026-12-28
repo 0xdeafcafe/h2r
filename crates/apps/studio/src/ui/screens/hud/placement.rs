@@ -4,7 +4,7 @@
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
-use dear_imgui_rs::{StyleVar, TextureId};
+use dear_imgui_rs::{Key, TextureId};
 use hud_edit::Mode;
 use hud_edit::place::{Proof, RULES};
 use hud_edit::shapes::{self, Cell, WINDOWS};
@@ -16,11 +16,11 @@ use crate::app::menus::{MenusAction, Size};
 use crate::app::pieces::{Front, Piece, SIZE, Show};
 use crate::ui::kit::feedback::Level;
 use crate::ui::kit::form;
-use crate::ui::kit::layout::{self, Area, Pad, Stick};
+use crate::ui::kit::layout::Area;
+use crate::ui::kit::menu::{self, MenuRow};
 use crate::ui::kit::row::Row;
-use crate::ui::kit::tile::{Plate, Projection};
+use crate::ui::kit::tile::{Plate, Projection, projections};
 use crate::ui::kit::tips::{Bound, Tip};
-use crate::ui::kit::tokens::{size, space};
 use crate::ui::screens::parts::words_in;
 use crate::ui::shell::Cx;
 
@@ -118,70 +118,77 @@ impl Placement {
         });
         let choices = choices(cx.app.flat_mode(&f.front));
         let most = choices[2].cell.size.map(|v| v as f32);
-        let caption = size::row();
-        let picture_height = size::DIALOG_BUTTON[0] - space::FIELD;
-        let does = format!("Preview {} at this size and position. Its offsets stay the same", p.name);
+        let does = format!("Preview {} at this size and position. Its offsets stay the same. Right-click for placement rules", p.name);
         let note = if !p.drawn { "The piece is hidden in this state" } else if picture.is_none() { "Only the outline is available" } else { "" };
         let focus = self.focus.take();
-        layout::column(ui, |column| column.inset(Pad::sides(space::EDGE, space::GROUP), |strip| {
-            strip.put(|width| {
-                layout::tiles(ui, width, [size::SCREEN_THUMB[1], picture_height + caption], space::ICON, choices.len(), |n, cell| {
-                    let choice = &choices[n];
-                    let view = choice.project(p);
-                    let scale = (cell.width() / most[0]).min(picture_height / most[1]);
-                    let [wide, high] = view.pixels.map(|v| (v * scale).round().max(1.0));
-                    cell.stick(Stick::Top, [wide, high + caption]).draw(ui, |_| {
-                        let plate = Plate {
-                            id: &format!("hud-placement-{n}"),
-                            tip: Tip::new(choice.name, &does).note(note).key(Bound::Focused("Return")),
-                            picture,
-                            nothing: note,
-                            mark: None,
-                            selected: choice.selected(cx),
-                        };
-                        if cx.focused && focus == Some(n) {
-                            ui.set_keyboard_focus_here();
-                        }
-                        let hit = plate.projected(ui, &view, scale, ground);
-                        if hit.clicked || hit.return_pressed(ui) {
-                            choice.choose(cx);
-                        }
-                        if cx.focused && crate::ui::kit::focus::owns(ui, hit.id) && !crate::ui::interact::text_active(ui) {
-                            let to = [
-                                (dear_imgui_rs::Key::LeftArrow, n.checked_sub(1)),
-                                (dear_imgui_rs::Key::RightArrow, (n + 1 < choices.len()).then_some(n + 1)),
-                            ].into_iter().find_map(|(key, to)| ui.is_key_pressed(key).then_some(to).flatten());
-                            if let Some(to) = to {
-                                self.focus = Some(to);
-                                crate::perf::keep_drawing("focus the HUD placement preview");
-                            }
-                        }
-                    });
-                });
-            });
-        }));
+        projections(ui, cx.room[1], choices.len(), most, |n, cell, scale| {
+            let choice = &choices[n];
+            let plate = Plate {
+                id: &format!("hud-placement-{n}"),
+                tip: Tip::new(choice.name, &does).note(note).key(Bound::Focused("Return")),
+                picture,
+                nothing: note,
+                mark: None,
+                selected: choice.selected(cx),
+            };
+            if cx.focused && focus == Some(n) {
+                ui.set_keyboard_focus_here();
+            }
+            let hit = plate.projected(ui, cell, &choice.project(p), scale, ground);
+            if hit.clicked || hit.return_pressed(ui) {
+                choice.choose(cx);
+            }
+            if cx.focused && crate::ui::kit::focus::owns(ui, hit.id) && !crate::ui::interact::text_active(ui) {
+                let to = [
+                    (Key::LeftArrow, n.checked_sub(1)),
+                    (Key::RightArrow, (n + 1 < choices.len()).then_some(n + 1)),
+                ].into_iter().find_map(|(key, to)| ui.is_key_pressed(key).then_some(to).flatten());
+                if let Some(to) = to {
+                    self.focus = Some(to);
+                    crate::perf::keep_drawing("focus the HUD placement preview");
+                }
+            }
+            if let Some(_menu) = menu::context(ui, plate.id, &hit)
+                && MenuRow::new("hud-show-rules", "Placement rules")
+                    .does("Shows how the game places HUD pieces and the evidence for each rule")
+                    .mark(self.rules).show(ui)
+            {
+                self.rules = !self.rules;
+            }
+        });
     }
 
     pub(super) fn draw(&mut self, cx: &mut Cx<'_, '_>, facts: Option<&Facts>) {
         let ui = cx.ui;
-        Area::here(ui, cx.room).scroll(ui, "##hud-placement", |column| column.put(|_| {
-            let _tight = ui.push_style_var(StyleVar::ItemSpacing([0.0, 0.0]));
+        Area::here(ui, cx.room).scroll(ui, "##hud-placement", |column| {
+            let was_open = self.rules;
             if let Some(f) = facts.filter(|f| f.front.is_hud()) {
                 match f.piece() {
-                    Some(piece) if !piece.drawn && piece.stays.is_some() => words_in(ui, "This piece has no position in this split"),
-                    Some(piece) => self.compare(cx, f, piece),
-                    None => words_in(ui, "Pick a piece to compare its position at different widths"),
+                    Some(piece) if !piece.drawn && piece.stays.is_some() => column.put(|_| words_in(ui, "This piece has no position in this split")),
+                    Some(piece) => {
+                        column.put(|_| self.compare(cx, f, piece));
+                        if !self.rules {
+                            return;
+                        }
+                        if !was_open {
+                            column.scroll_to_next();
+                            ui.set_keyboard_focus_here();
+                        }
+                    }
+                    None => column.put(|_| words_in(ui, "Pick a piece to compare its position at different widths")),
                 }
             }
-            form::band(ui, "hud-placement-rules", "Placement rules", &RULES.len().to_string(), &mut self.rules);
-            if self.rules {
-                for (n, rule) in RULES.iter().enumerate() {
-                    let (words, level) = known(rule.proof);
-                    let does = format!("{}. {words}. {}", rule.what, rule.cite);
-                    Row::new(&format!("hud-rule-{n}"), rule.what).icon(level.icon()).list().note(words).does(&does).show(ui);
+            column.put(|_| {
+                form::band(ui, "hud-placement-rules", "Placement rules", &RULES.len().to_string(), &mut self.rules);
+                if self.rules {
+                    for (n, rule) in RULES.iter().enumerate() {
+                        let (words, level) = known(rule.proof);
+                        let does = format!("{}. {words}. {}", rule.what, rule.cite);
+                        Row::new(&format!("hud-rule-{n}"), rule.what).icon(level.icon()).list().note(words).does(&does).show(ui);
+                    }
                 }
-            }
-        }));
+            });
+        });
     }
 }
 
@@ -218,7 +225,6 @@ pub(super) fn with_panel(test: impl FnOnce(&mut crate::headless::Headless, &mut 
 mod tests {
     use super::*;
     use crate::script::{Button, Step};
-    use dear_imgui_rs::Key;
 
     #[test]
     fn placement_changes_the_view_but_keeps_the_piece_and_its_offsets() {
@@ -234,10 +240,13 @@ mod tests {
             assert_eq!(edges.piece, tv.piece);
             assert_eq!(centred.piece[0] - edges.piece[0], 240.0);
             assert_eq!(centred.piece[0] - centred.frame[0], tv.piece[0] - tv.frame[0]);
-            for n in 0..4 {
-                h.scene.find(&format!("###hud-placement-{n}")).unwrap();
-            }
             let strip = h.scene.find("win:##hud-placement").unwrap().0;
+            let tiles = [0, 1, 2, 3].map(|n| h.scene.find(&format!("###hud-placement-{n}")).unwrap().0);
+            for [left, top, right, bottom] in tiles {
+                assert_eq!([right - left, bottom - top], [196.0, 100.0]);
+                assert_eq!(top, tiles[0][1]);
+            }
+            assert!(tiles.windows(2).all(|pair| pair[1][0] - pair[0][2] == 8.0));
             let rows = h.scene.items.iter().filter(|item| item.label.contains("###hud-placement-"));
             let failures = crate::ui::kit::audit::check_contained(rows, strip, Some(1));
             assert!(failures.is_empty(), "{failures:?}");
@@ -255,6 +264,22 @@ mod tests {
             h.step(app, &Step::Click("###hud-placement-0".into(), Button::Left)).unwrap();
             assert!(app.flat_shapes(&front).is_none());
             assert!(h.scene.find("###hud-bitmap:0").is_ok());
+        });
+    }
+
+    #[test]
+    fn the_preview_menu_opens_the_evidence_without_changing_the_view() {
+        with_panel(|h, app| {
+            let before = (app.menus.size, app.shapes.centred, app.hud.selected);
+            assert!(h.scene.find("###hud-placement-rules").is_err());
+            h.step(app, &Step::Click("###hud-placement-3".into(), Button::Right)).unwrap();
+            h.step(app, &Step::Click("###menu-hud-show-rules".into(), Button::Left)).unwrap();
+            h.frames(app, 3).unwrap();
+            h.scene.find("###hud-rule-0").unwrap();
+            h.step(app, &Step::Click("###hud-placement-rules".into(), Button::Left)).unwrap();
+            h.frames(app, 3).unwrap();
+            assert!(h.scene.find("###hud-rule-0").is_err());
+            assert_eq!(before, (app.menus.size, app.shapes.centred, app.hud.selected));
         });
     }
 

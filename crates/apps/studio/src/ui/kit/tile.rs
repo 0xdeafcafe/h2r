@@ -7,6 +7,7 @@ use dear_imgui_rs::{TextureId, Ui};
 use super::audit::{Kind, record};
 use super::card::{CAPTION_LINE, CAPTION_PAD, NAME_LINE, THUMB, picture, thumb_edge};
 use super::icon::{self, Icon};
+use super::layout::{self, Area, Stick};
 use super::row::row_fill;
 use super::tips::{Bound, Tip};
 use super::tokens::{self as t, size, space};
@@ -194,6 +195,25 @@ pub(crate) struct Projection {
     pub piece: [f32; 4],
 }
 
+const VIEW_COLUMN: f32 = 196.0;
+const VIEW_SLOT: f32 = 80.0;
+const VIEW_HEIGHT: f32 = 76.0;
+
+/// A row of views at the same scale. Keep their centres a fixed distance
+/// apart in a wide drawer, shrink together and finally wrap in a narrow one.
+pub(crate) fn projections(ui: &Ui, height: f32, count: usize, largest: [f32; 2], mut show: impl FnMut(usize, Area, f32)) {
+    let gap = space::edge();
+    let width = ui.content_region_avail()[0].min(count as f32 * (VIEW_COLUMN + gap) - gap);
+    let row = VIEW_SLOT + space::icon() + NAME_LINE;
+    let least = size::SCREEN_THUMB[1];
+    let across = layout::tile_columns(width, least, gap, count);
+    let cell = ((width + gap) / across as f32 - gap).floor();
+    let scale = (VIEW_HEIGHT / largest[1]).min((cell - 2.0).max(1.0) / largest[0]);
+    let tall = count.div_ceil(across) as f32 * (row + gap) - gap;
+    let strip = Area::here(ui, [width, height.max(tall)]).stick(Stick::Centre, [width, tall]);
+    strip.draw(ui, |_| layout::tiles(ui, width, [least, row], gap, count, |n, area| show(n, area, scale)));
+}
+
 impl Plate<'_> {
     /// How tall one `width` wide is.
     pub(crate) fn height(width: f32) -> f32 {
@@ -262,26 +282,49 @@ impl Plate<'_> {
         }
     }
 
-    /// Scale every view in a comparison by the same amount. A piece can
-    /// still be placed by its outline while its pixels are unavailable.
-    pub(crate) fn projected(&self, ui: &Ui, view: &Projection, scale: f32, ground: Option<super::card::Shown>) -> Touch {
-        let size = view.pixels.map(|v| (v * scale).round().max(1.0));
-        self.show_with(ui, size, size::row(), |dl, min, max| {
+    /// One of the comparison views. Its outline selects the picture alone,
+    /// while the caption and picture share a single keyboard and mouse target.
+    pub(crate) fn projected(&self, ui: &Ui, cell: Area, view: &Projection, scale: f32, ground: Option<super::card::Shown>) -> Touch {
+        let on = touch(ui, &label(self.tip.name, self.id), cell.size(), &self.tip);
+        let dl = theme::paint();
+        let _clip = dl.clip(on.min, on.max);
+        let slot = cell.stick(Stick::Top, [cell.width(), VIEW_SLOT]);
+        // Even widths keep a centred image on whole pixels.
+        let width = (view.pixels[0] * scale * 0.5).ceil() * 2.0;
+        let height = (view.pixels[1] * scale).round().max(1.0);
+        let image = slot.stick(Stick::Centre, [width, height]);
+        let (min, max) = image.corners();
+        {
+            let _clip = dl.clip(min, max);
+            let size = image.size();
             let rect = |[l, t, r, b]: [f32; 4]| {
-                [[l, t], [r, b]].map(|p| [0, 1].map(|i| (min[i] + p[i] * scale).round()))
+                [[l, t], [r, b]].map(|p| [0, 1].map(|i| (min[i] + p[i] * size[i] / view.pixels[i]).round()))
             };
+            fill(&dl, min, max, THUMB);
             if let Some(ground) = ground {
                 super::card::cover(ui, ground, min, max, [0.5; 2]);
             }
             let [a, b] = rect(view.frame);
-            super::flat::dashed_frame(dl, a, b);
+            super::flat::dashed_frame(&dl, a, b);
             if let Some(texture) = self.picture {
                 let [a, b] = rect(view.layer);
                 dl.image(texture, a, b, [0.0; 2], view.uv, theme::IMAGE);
+            } else {
+                let [a, b] = rect(view.piece);
+                line(&dl, a.map(|v| v - 1.0), b.map(|v| v + 1.0), t::GOLD);
             }
-            let [a, b] = rect(view.piece);
-            line(dl, a.map(|v| v - 1.0), b.map(|v| v + 1.0), if self.picture.is_some() { t::LINK } else { t::GOLD });
-        })
+            if on.held {
+                fill(&dl, min, max, theme::SCRIM);
+            }
+        }
+        let edge = if self.selected { t::LINK } else if on.hovered { t::BUTTON_LINE } else { t::LINE };
+        line(&dl, min.map(|v| v - 1.0), max.map(|v| v + 1.0), edge);
+        let name = crate::ui::kit::words::fit(ui, self.tip.name, cell.width());
+        let x = mid(on.min[0], cell.width(), ui.calc_text_size(&name)[0]);
+        text(ui, &dl, x, on.max[1] - NAME_LINE, NAME_LINE, cell.width(), t::TEXT, &name);
+        cut_to(self.tip.name, &name);
+        on.ring(ui, &dl, false);
+        on
     }
 
     /// The same plate with an image supplied by a drawing, such as a
