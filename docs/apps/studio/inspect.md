@@ -158,6 +158,9 @@ probe notes appear above **Surface**. **Other hits** lists the other
 intersections nearest first, with their distance, test and source.
 Object hits use bounding spheres. Resuming a paused game clears the sample.
 Press **F6** to pause or resume the game.
+**Open material** follows the hit shader in the matching level.
+**Passes at this pixel** is unavailable because the game's pick reports
+intersections and light contributions. It has no per-pass colour samples.
 
 Face compares an edge and its neighbour in a local projection and in
 lightmap UV space. A lightmap seam is labelled on the selected edge and
