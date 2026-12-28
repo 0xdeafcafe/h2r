@@ -35,7 +35,7 @@ pub(super) const BIND: MethodDef = def(
     m::RIG_BIND,
     "Weight the open model section to its bones, as one undo step. Each vertex starts on the nearest bone behind the surface and every other bone's distance is measured along the surface, so a hand by a hip does not follow the leg. bones are the ones to use: the ones it follows now when absent, or every bone of the model when it follows only one. sharpness is how quickly a bone lets go, 1 (wide bends) to 16; influences the most bones a vertex follows. on is all, selected, unweighted or a list of vertex ids. Up to 40 bones a section. A section that had no room for the bones is written again; one that followed a single bone whole shows in a running game after a reload",
     r#"{"target?":"string","bones?":"[string|integer]","sharpness?":"number (default 4)","influences?":"integer 1 to 4 (default 4)","on?":"all|selected|unweighted|[integer] (default all)"}"#,
-    r#"{"target":"string","geometry":"string","class":"string","moved":"integer","weights":"{target,vertices,most,rigid,bones:[{bone,name,vertices,weight}]}"}"#,
+    r#"{"target":"string","geometry":"string","class":"string","moved":"integer (vertices that stand elsewhere than saved: none by a weight)","weighed":"integer (vertices whose weights are not the saved ones)","weights":"{target,vertices,most,rigid,bones:[{bone,name,vertices,weight}]}"}"#,
     r#"{"bones":["body","arm"]}"#,
 );
 
@@ -43,7 +43,7 @@ pub(super) const PAINT: MethodDef = def(
     m::RIG_PAINT,
     "One brush stroke of one bone's weight on the open model section, as one undo step (or merged with the strokes before it that give the same merge). brush is add or take (by strength at the centre), smooth (toward the neighbours' mean, by that fraction) or set (toward strength). centre is one dab, points a stroke's path, radius is in world units. What the bone gains the vertex's others give in their shares, and what it loses they take; rest names the bone that takes it where there is no other (default the bone's parent). A stroke stays on the surface joined to the point under it unless through is true",
     r#"{"target?":"string","bone":"string|integer","brush":"add|take|smooth|set","centre?":"[x,y,z]","points?":"[[x,y,z]]","radius":"number","strength?":"number 0 to 1 (default 0.5)","falloff?":"smooth|linear|sphere|constant","rest?":"string|integer","through?":"boolean","on?":"all|selected|unweighted|[integer]","merge?":"integer"}"#,
-    r#"{"target":"string","geometry":"string","class":"string","moved":"integer","weights":"{target,vertices,most,rigid,bones:[{bone,name,vertices,weight}]}"}"#,
+    r#"{"target":"string","geometry":"string","class":"string","moved":"integer (vertices that stand elsewhere than saved: none by a weight)","weighed":"integer (vertices whose weights are not the saved ones)","weights":"{target,vertices,most,rigid,bones:[{bone,name,vertices,weight}]}"}"#,
     r#"{"bone":"arm","brush":"add","centre":[0.1,0.1,0.1],"radius":0.2}"#,
 );
 
@@ -172,6 +172,8 @@ fn apply(app: &mut App, t: Target, edit: RigEdit, merge: Option<u64>) -> Reply {
         }
     })?;
     let mut v = summary(app, t);
+    let check = app.modeling.session.check(Some(t));
+    v["weighed"] = json!(check.first().map_or(0, |c| c.weighed));
     v["weights"] = weights_json(app, t)?;
     Ok(v)
 }

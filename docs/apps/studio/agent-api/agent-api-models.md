@@ -471,7 +471,9 @@ and with the tag's unsaved edits.
   influences?, on?}`, `rig.paint {bone, brush, centre | points, radius,
   strength?, falloff?, rest?, through?, on?, merge?}` and `rig.weights
   {on?, set?}` edit that section's weights, each one undo step of the
-  map; `rig.weights` without `set` lists them by vertex. `rig.markers
+  map; `rig.weights` without `set` lists them by vertex. `rig.bind` and
+  `rig.paint` answer `weighed`, how many vertices do not have the saved
+  weights; `moved` counts those that stand elsewhere, which no weight does. `rig.markers
   {tag, edits}` edits the model's markers as one undo step of the tag.
   `rig.bones {tag, edits}` adds, renames, moves, links and removes bones,
   or gives a part another to follow, in every tag that has the skeleton,

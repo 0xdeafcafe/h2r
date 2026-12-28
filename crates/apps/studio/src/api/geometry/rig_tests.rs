@@ -95,6 +95,7 @@ fn a_section_is_bound_and_painted_a_step_at_a_time() {
     assert_eq!(follows(&mut api, &mut app), pairs(&[("arm", 8)]));
     let bound = call(&mut api, &mut app, m::RIG_BIND, json!({"bones": ["body", "arm"], "influences": 1}));
     assert_eq!(bound["weights"]["most"], 1, "{bound}");
+    assert_eq!(bound["moved"], 0, "no vertex went anywhere");
     let now = follows(&mut api, &mut app);
     assert!(now.len() == 2 && now[0].1 >= 4 && now[0].1 + now[1].1 == 8, "{now:?}");
     undo(&mut api, &mut app);
@@ -105,6 +106,7 @@ fn a_section_is_bound_and_painted_a_step_at_a_time() {
     let dab = json!({"bone": "arm", "brush": "set", "centre": [0.1, 0.1, 0.1], "radius": 0.05, "strength": 0.5, "falloff": "constant"});
     let painted = call(&mut api, &mut app, m::RIG_PAINT, dab);
     assert_eq!(painted["weights"]["most"], 2);
+    assert_eq!((&painted["weighed"], &painted["moved"]), (&json!(1), &json!(0)), "{painted}");
     assert_eq!(painted["class"], "grown_raw", "one bone a vertex is what its stream had");
     assert_eq!(follows(&mut api, &mut app), pairs(&[("body", 4), ("arm", 5)]));
 
