@@ -167,6 +167,33 @@ fn inset_a_quad_leaves_a_ring() {
     assert_eq!(m.selection().faces().collect::<Vec<_>>(), vec![FaceId(0)]);
 }
 
+/// The picture on a flat face stays where it was: every corner of the ring
+/// and of the face reads it at its own place.
+#[test]
+fn inset_leaves_the_picture_where_it_lay() {
+    for (triangles, depth) in [(false, 0.0), (true, 0.0), (false, 0.5)] {
+        let mut m = if triangles { two_triangles() } else { fixtures::grid(1, 1, 1.0) };
+        let lies = |m: &Mesh| -> Vec<([f32; 3], [f32; 2], [f32; 2])> {
+            let mut out = Vec::new();
+            for f in m.face_ids() {
+                out.extend(m.face_positions(f).into_iter().zip(m.face_corners(f)).map(|(p, c)| (p, c.uv, c.lightmap)));
+            }
+            out
+        };
+        let before = lies(&m);
+        let at = |x: f32, y: f32| before.iter().find(|(p, ..)| close(p[0], x) && close(p[1], y)).unwrap();
+        let (o, x, y) = (*at(0.0, 0.0), *at(1.0, 0.0), *at(0.0, 1.0));
+        let plain = |o: [f32; 2], x: [f32; 2], y: [f32; 2], p: [f32; 3]| [0, 1].map(|k| o[k] + (x[k] - o[k]) * p[0] + (y[k] - o[k]) * p[1]);
+        all_faces(&mut m);
+        ok(&mut m, MeshOp::Inset { thickness: 0.2, depth, individual: false });
+        for (p, uv, lightmap) in lies(&m) {
+            for (got, want) in [(uv, plain(o.1, x.1, y.1, p)), (lightmap, plain(o.2, x.2, y.2, p))] {
+                assert!(close(got[0], want[0]) && close(got[1], want[1]), "at {p:?}: {got:?}, not {want:?}");
+            }
+        }
+    }
+}
+
 #[test]
 fn inset_with_depth_moves_the_face_along_its_normal() {
     let mut m = fixtures::grid(1, 1, 1.0);

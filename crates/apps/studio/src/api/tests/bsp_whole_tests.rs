@@ -381,6 +381,10 @@ fn paint_lands_on_the_base_map_under_the_ray_as_one_stroke() {
     assert!(px[0] > 200 && px[1] < 60 && px[2] < 60, "red under the ray at {at:?}: {px:?}");
     assert!(open.bitmap.can_undo(), "the stroke is one undo step of the bitmap");
 
+    // A dab and its end in one call: it is painted, and the stroke is over.
+    let r = call(&mut api, &mut app, m::BSP_WHOLE_PAINT, json!({"origin": [1, 1, 5], "dir": [0, 0, -1], "end": true}));
+    assert_eq!((&r["painted"]["name"], &r["stroke"]), (&json!("levels\\test\\bitmaps\\floor"), &json!(false)), "{r}");
+
     // A ray that meets nothing paints nothing.
     let r = call(&mut api, &mut app, m::BSP_WHOLE_PAINT, json!({"origin": [50, 50, 5], "dir": [0, 0, -1]}));
     assert_eq!(r["painted"], Value::Null);

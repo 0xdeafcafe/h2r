@@ -631,7 +631,7 @@ time on a full map is not measured.
 | `bsp.whole.drag` | as `shape` | one frame of a live drag |
 | `bsp.whole.drag_end` | `cancel?` | keep the drag or the try (level rebuilt) or take it back |
 | `bsp.whole.materials` | | the shaders, their base maps, faces each, the selection's |
-| `bsp.whole.paint` | `origin, dir` or `end`; `size?, color?, opacity?, hardness?` | paint the base map under the ray |
+| `bsp.whole.paint` | `origin, dir`, `end`, or both for one dab; `size?, color?, opacity?, hardness?` | paint the base map under the ray |
 
 Undo and save are `bsp.mesh.undo` and `bsp.mesh.save`; a painted bitmap
 is saved by `bitmap.save`. Lightmaps: an edited face is counted in

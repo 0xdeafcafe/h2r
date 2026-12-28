@@ -316,7 +316,7 @@ func (r *Run) quietly(steps []*Step, why *string) bool {
 		}
 		v, err := r.call(s.Kind, s.Method, onceMore(s.Method, params), s.Limit)
 		if err != nil {
-			if !wantsRefusal(s) {
+			if !wantsRefusal(s) && !stillThere(s.Method, err) {
 				bad(s, err.Error())
 			}
 			if errors.Is(err, errGone) || errors.Is(err, errSlow) {
@@ -333,6 +333,12 @@ func (r *Run) quietly(steps []*Step, why *string) bool {
 		}
 	}
 	return good
+}
+
+// stillThere is a package made before the reset: a reset closes levels, and
+// the package is there as it was wanted.
+func stillThere(method string, err error) bool {
+	return method == "package.new" && strings.HasSuffix(err.Error(), " exists")
 }
 
 // onceMore is a call's params when it is done again: the level the first one
@@ -829,6 +835,8 @@ func (r *Run) empty() error {
 		{"tour.stand_in", `{"clear":true}`},
 		{"forge.mode", `{"on":false}`},
 		{"doc.close", `{"doc":"map","discard":true}`},
+		// A picture painted on outlives its level, and ick asks about it before it opens another.
+		{"doc.close", `{"doc":"bitmaps","discard":true}`},
 		{"shell.front", `{"tab":"home"}`},
 	} {
 		if c[0] == "shell.front" && r.moved {

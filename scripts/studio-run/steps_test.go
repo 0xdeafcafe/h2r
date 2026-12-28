@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -166,6 +167,13 @@ func TestALevelMadeOnceMoreTakesTheFirstOnesPlace(t *testing.T) {
 	}
 	if got := onceMore("doc.open", `{"map":"lockout"}`); got != `{"map":"lockout"}` {
 		t.Fatal(got)
+	}
+}
+
+func TestAPackageMadeBeforeAResetIsStillThere(t *testing.T) {
+	said := errors.New(`package "run-ground" exists`)
+	if !stillThere("package.new", said) || stillThere("map.new", said) || stillThere("package.new", errors.New("no room")) {
+		t.Fatal("only a package that is there already is as good as made")
 	}
 }
 

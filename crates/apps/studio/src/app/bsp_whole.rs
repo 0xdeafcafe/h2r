@@ -430,7 +430,7 @@ impl App {
         if self.areas_wait(super::Action::Bsp(super::bsp_edit::BspAction::Whole(WholeAction::Open { tag, instances }))) {
             return Ok(());
         }
-        let groups = self.bsp_groups();
+        let groups = self.areas.groups_read(&self.session)?;
         let tag = tag
             .or(self.areas.selected.map(|t| t.tag))
             .or_else(|| groups.first().map(|g| g.tag))
