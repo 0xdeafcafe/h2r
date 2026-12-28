@@ -1,7 +1,7 @@
 # Level
 Make a level of your own, or change one from your disc. Your disc is never written to. Your changes are kept in a package, a folder of your own.
 
-opens: *New > Level*; *Level > Scenarios* and pick one; *File > New > New scenario...*
+opens: *New > Level*; *File > New > New...* and choose Level; *File > Open > Open a level...*
 keys: scene, viewport, outliner
 next: geometry = change walls and floors; sky = the time of day and the air; playing = try what you made
 
@@ -36,7 +36,7 @@ Your changes, in your package.
 
 ## What the game can't do
 - A level holds only so many of each thing: 255 weapons and vehicles that come back, and an Xbox only 100.
-- A full list grows to make room for one more. Turn *Edit > Allow growing full blocks* off, and it stays as big as the disc made it.
+- A full list grows to make room for one more. Turn *Tools > Write rules > Allow growing full blocks* off, and it stays as big as the disc made it.
 
 ## What ick can't do yet
 - Make a new copy of one of the level's own models. A change to it changes every one.

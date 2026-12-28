@@ -1043,13 +1043,17 @@ mod tests {
     fn each_menu_holds_its_subject() {
         let app = App::new();
         let ids = |menu: Menu| -> Vec<&str> { groups(menu).into_iter().flat_map(|(_, ids)| ids).collect() };
+        let group = |menu: Menu, name: &str| groups(menu).into_iter().find(|g| g.0 == name).map(|g| g.1);
         let level: Vec<&str> = groups(Menu::Level).into_iter().map(|(name, _)| name).collect();
         assert_eq!(level, ["Level", "Arrange", "Add", "Land", "Match"]);
-        assert_eq!(ids(Menu::Level)[23..], ["skybox", "fog-tool", "light-tool", "geometry-tool", "building-tool", "squad-tool", "creature-tool", "event-tool"]);
+        assert_eq!(group(Menu::Level, "Land").unwrap(), [
+            "ground-tool", "paint-tool", "place-water", "sky-tool", "skybox",
+            "fog-tool", "light-tool", "geometry-tool", "building-tool",
+        ]);
+        assert_eq!(group(Menu::Level, "Match").unwrap(), ["squad-tool", "creature-tool", "event-tool"]);
         assert_eq!(ids(Menu::Tag), ["tags", "all", "extract", "only-here", "back-to-shared", "text", "fonts", "controls", "engine-ui", "engine-hud"]);
         assert_eq!(ids(Menu::Animate), ["pose", "new-cinematic", "cinematic-drafts", "films"]);
         assert_eq!(ids(Menu::Tools), ["check", "device-builds", "account", "history", "training", "blockout-materials", "concept-look", "allow-growth", "allow-unverified-geometry", "settings", "kit"]);
-        let group = |menu: Menu, name: &str| groups(menu).into_iter().find(|g| g.0 == name).map(|g| g.1);
         assert_eq!(group(Menu::Game, "Running game").unwrap(), ["engine-session", "engine-rendering", "engine-objects"]);
         assert_eq!(group(Menu::Game, "Inspect").unwrap(), ["engine-physics", "profiler", "engine-vr"]);
         assert_eq!(group(Menu::File, "Open").unwrap(), ["maps", "open-source", "open-folder", "open-package"]);

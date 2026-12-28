@@ -20,7 +20,7 @@ next: level = place things on it; ground = the land; wrong = when a map will not
 5. *Shape the land*: Press `T` for *Ground*. It has a page of its own.
 
 ## What Cmd+S keeps
-Your changes to the shape, in your package. Turn on *Edit > Allow unverified geometry writes* first: until then the shape is not saved. It is off each time ick starts, because no game has yet checked every shape ick can make.
+Your changes to the shape, in your package. Turn on *Tools > Write rules > Allow unverified geometry writes* first: until then the shape is not saved. It is off each time ick starts, because no game has yet checked every shape ick can make.
 
 ## What the game can't do
 - A level has at most 32,767 faces that things can bump into.
