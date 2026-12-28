@@ -508,7 +508,8 @@ and with the tag's unsaved edits.
   map load.
 - `clip.view {clip?, doc?, frame?, bones?, keys?, hands?, ...}` answers
   what the Clip screen shows and has picked, with its tracks, and shows
-  and picks what it is given. `clip.do {do, ...}` does there what a press
+  and picks what it is given. `page` (`clip`, `graph`, `table`) brings the graph of
+  the ways between states or the table of them. `clip.do {do, ...}` does there what a press
   does, on what is picked, as one step of Undo: `key`, `put`, `reach`,
   `unkey`, `clear`, `thin`, `mirror`, `copy`, `paste`, `between`, `shift`,
   `length`, `fewer`, `edit`, `moment`, `move_moment`, `remove_moment`,
@@ -645,7 +646,8 @@ spacing (`gap`, 0 to 40 dots) used by **Lay flat** and `model.wrap.set`'s
   `app/model_view/wrap_paint.rs`, `app/model_view/wrap_far.rs`,
   `app/model_view/wrap_own.rs`, `app/model_view/wrap_held.rs`.
 - `model.view`: what the Model page is set up for. It brings `tag` to
-  the front on that page, an object from its form too. `bench` is its tab
+  the front on that page, an object from its form too. A thing with nothing to
+  draw yet answers `blank`, with the ways to start its model in front. `bench` is its tab
   (`looks`, `damage`, `shape`, `wrap`, `bumps`; `benches` lists the model's,
   and a render model by itself has `looks`, `shape` and `wrap`). `wrap` is
   what the model wears where the way its picture lies is looked at:

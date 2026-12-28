@@ -22,7 +22,7 @@ use crate::ui::kit::tokens::{self as t, size, space};
 use crate::ui::kit::touch::{fill_value, line, touch};
 
 /// The swatch, and the numbers after the hex.
-const SWATCH: f32 = 32.0;
+pub(crate) const SWATCH: f32 = 32.0;
 const NUMBER: f32 = 52.0;
 const NARROW_NUMBER: f32 = size::SIZE_CELL[0];
 /// The hex is left out sooner than cut.

@@ -149,6 +149,19 @@ fn a_clip_picked_is_a_place_back_returns_from() {
 }
 
 #[test]
+fn the_graph_and_the_table_come_in_front_when_asked() {
+    let t = Temp::new("page");
+    let (mut app, mut api) = open(&t);
+    assert_eq!(call(&mut api, &mut app, m::CLIP_VIEW, json!({ "tag": GRAPH }))["page"], "clip");
+    for page in ["graph", "table"] {
+        assert_eq!(call(&mut api, &mut app, m::CLIP_VIEW, json!({ "page": page }))["page"], page);
+    }
+    assert_eq!(call(&mut api, &mut app, m::CLIP_VIEW, json!({}))["page"], "table", "nothing said leaves it");
+    let e = api.call(&mut app, m::CLIP_VIEW, json!({ "page": "curves" })).unwrap_err();
+    assert!(e.message.starts_with("page"), "{e}");
+}
+
+#[test]
 fn a_clip_of_the_same_graph_is_taken_for_the_body_shown() {
     let t = Temp::new("from");
     let (mut app, mut api) = open(&t);

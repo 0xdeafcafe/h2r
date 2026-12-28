@@ -141,6 +141,16 @@ impl View {
         }
     }
 
+    /// Whether what lies in `bounds` is another thing to look at than what is
+    /// framed: it stands elsewhere, or is of another size.
+    pub fn strays(&self, bounds: Option<([f32; 3], [f32; 3])>) -> bool {
+        let (Some(was), Some(now)) = (self.bounds, bounds) else { return bounds.is_some() };
+        let long = |a: [f32; 3], b: [f32; 3]| (0..3).map(|k| (b[k] - a[k]).powi(2)).sum::<f32>().sqrt();
+        let middle = |(lo, hi): ([f32; 3], [f32; 3])| [0, 1, 2].map(|k| (lo[k] + hi[k]) * 0.5);
+        let (of_was, of_now) = (long(was.0, was.1), long(now.0, now.1));
+        long(middle(was), middle(now)) > of_was * 0.25 || of_now > of_was * 1.25 || of_was > of_now * 1.25
+    }
+
     /// Frame `bounds` again: no zoom, no pan.
     pub fn frame(&mut self, bounds: Option<([f32; 3], [f32; 3])>) {
         self.bounds = bounds.or(self.bounds);
@@ -226,5 +236,21 @@ impl View {
             && close(self.pitch, goal.pitch)
             && close(self.zoom, goal.zoom)
             && (0..3).all(|k| close(self.pan[k], goal.pan[k]))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_step_is_not_followed_and_a_new_place_is_framed() {
+        let mut view = View::angle(Angle::Front);
+        let stands = Some(([-0.2, -0.2, 0.0], [0.2, 0.2, 0.7]));
+        assert!(view.strays(stands) && !view.strays(None));
+        view.frame(stands);
+        assert!(!view.strays(Some(([-0.1, -0.2, 0.0], [0.3, 0.2, 0.7]))), "a step");
+        assert!(view.strays(Some(([1.0, -0.2, 0.5], [1.4, 0.2, 1.2]))), "he is up in a seat");
+        assert!(view.strays(Some(([-0.1, -0.1, 0.0], [0.1, 0.1, 0.3]))), "he crouches");
     }
 }

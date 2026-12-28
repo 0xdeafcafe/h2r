@@ -182,6 +182,8 @@ pub(crate) const OVERLAY_TEXT_SHADOW: [f32; 4] = crate::theme::black(0.9);
 /// Over a picture: the edges of a mesh, one pixel of the screen wide, a face
 /// of it that is picked, and the one under the pointer.
 pub(crate) const MESH_EDGE: [f32; 4] = [1.0, 1.0, 1.0, 0.3];
+/// The lines of what stands round the part in hand.
+pub(crate) const MESH_AROUND: [f32; 4] = [1.0, 1.0, 1.0, 0.14];
 pub(crate) const MESH_FACE: [f32; 4] = [ACCENT[0], ACCENT[1], ACCENT[2], 0.18];
 pub(crate) const MESH_UNDER: [f32; 4] = [KEYFRAME[0], KEYFRAME[1], KEYFRAME[2], 0.45];
 /// Over a picture: the shapes a thing moves by, and the skin shots hit.

@@ -332,9 +332,11 @@ impl View {
             feedback::empty(ui, "clip-no-model", Icon::Warning, "He has no model to pose", &pose.notes.join(". "), None, room);
             return;
         };
-        if cx.app.anim.bench.view.bounds.is_none() {
-            // Framed once, so the picture does not follow him about.
-            cx.app.anim.bench.view.frame(model.bounds);
+        let bench = &mut cx.app.anim.bench;
+        let put = std::mem::take(&mut bench.put);
+        if bench.view.bounds.is_none() || put && bench.view.strays(model.bounds) {
+            // Framed once a clip, so the picture does not follow him about.
+            bench.view.frame(model.bounds);
         }
         let scale = ui.io().display_framebuffer_scale();
         let texels = [0, 1].map(|i| (room[i] * scale[i]).round().max(1.0) as u32);

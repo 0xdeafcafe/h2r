@@ -27,7 +27,7 @@ use crate::app::model_view::pick::{self, PartShape};
 use crate::app::model_view::raster::Canvas;
 use crate::app::model_view::{self, Garment, Orbit, Posed, SetupEdit, Shading, ViewState};
 use crate::app::object_picture::ObjectPicture;
-use crate::fields::model_view::selection::{Projection, Surfaces, Under};
+use crate::fields::model_view::selection::{Around, Projection, Surfaces, Under};
 use crate::ui::kit::bar;
 use crate::ui::kit::card::SMALL_PICTURE;
 use crate::ui::kit::drag::{self, Cargo};
@@ -165,6 +165,10 @@ impl Drawn {
     /// What is at `at`, 0 to 1 from the top left.
     fn at(&mut self, cx: &mut Cx<'_, '_>, tag: TagId, at: [f32; 2]) -> Option<Under> {
         self.surfaces.at(cx.app, tag, &self.posed, &self.camera, self.aspect, at)
+    }
+
+    fn around(&mut self, cx: &mut Cx<'_, '_>, part: &str) -> &Around {
+        self.surfaces.around(cx.app, self.tag, &self.posed, &self.camera, self.aspect, part)
     }
 
     fn outline(&mut self, cx: &mut Cx<'_, '_>, what: &Under, style: Style, corner: [f32; 2], room: [f32; 2]) -> bool {
@@ -468,7 +472,7 @@ impl View {
             if let Some(what) = self.over.clone().filter(|w| matches!(w, Under::Part(_)) && Some(w) != picked.as_ref()) {
                 drawn.outline(cx, &what, Style::Hovered, corner, room);
             }
-            if let Some(what) = &picked {
+            if let Some(what) = picked.as_ref().filter(|_| !shape.picks()) {
                 drawn.outline(cx, what, Style::Selected, corner, room);
             }
             if cx.app.model_view.state.bones {
@@ -476,7 +480,8 @@ impl View {
                 over.bones(&model_view::bones(&drawn.posed, camera, aspect), &model_view::joints(&drawn.posed, camera, aspect));
             }
             let eye = Eye { camera: drawn.camera, aspect: drawn.aspect, corner, room, bounds: drawn.posed.bounds };
-            shape.draw(cx, desk, &eye, &hit.touch, &over, under);
+            let around = drawn.around(cx, &shape.part().unwrap_or_default());
+            shape.draw(cx, desk, &eye, &hit.touch, &over, around, under);
             if why.is_empty() {
                 if let Some((name, words)) = shape.facts() {
                     over.facts(ui, &name, &words);

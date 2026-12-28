@@ -8,7 +8,7 @@ use dear_imgui_rs::{Key, StyleVar, Ui};
 use map::TagId;
 
 use super::Shown;
-use crate::app::{App, anim::find::event_words};
+use crate::app::{App, anim::{bench::ClipPage, find::event_words}};
 use crate::ui::kit::{bar, button};
 use crate::ui::kit::feedback;
 use crate::ui::kit::field::Combo;
@@ -256,6 +256,7 @@ impl Routes {
                 Hit::Picture(id) => {
                     if let Some((_, clip)) = net.states.get(id as usize) {
                         if self.select(cx.app, graph, *clip) {
+                            cx.app.anim.bench.page = ClipPage::Clip;
                             self.show(0);
                         }
                     }
