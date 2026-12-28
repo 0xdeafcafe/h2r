@@ -13,7 +13,7 @@ use scenario_edit::native_view::Lighting;
 use super::bsp_areas::AreaMode;
 use super::bsp_edit::BspAction;
 use super::bsp_whole::WholeAction;
-use super::shortcuts::{self, Command, Run};
+use super::shortcuts::{self, Command};
 use super::terrain::Holding;
 use super::{Action, App};
 
@@ -127,7 +127,7 @@ impl WorldTool {
 
     /// The keys that take it, as the table has them.
     pub fn chord(self) -> Option<shortcuts::Chord> {
-        shortcuts::TABLE.iter().find(|s| s.run == Run::Shell(Command::Take(self))).map(|s| s.chord)
+        shortcuts::shell_row(Command::Take(self)).map(|s| s.chord)
     }
 
     /// The same as the menus write them: `G`, `Shift+R`.

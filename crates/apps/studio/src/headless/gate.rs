@@ -271,31 +271,12 @@ fn every_declared_fixture_is_the_state_the_panel_shows() {
     );
 }
 
-/// The Map home's rail (`##side-rail`, `ui::frame::docking`): every tool an
-/// icon, top down in order, inside the rail and clear of the one above.
-fn check_level_tabs(h: &Headless, at: &str) {
-    use crate::app::level_tab::LevelTab;
-    let Some(rail) = h.scene.windows.iter().find(|w| w.name == "##side-rail") else {
-        return;
-    };
-    let controls: Vec<_> = h.controls.iter().filter(|d| d.window == rail.name).collect();
-    // A map's rail has the tools its game has, in the order of
-    // `LevelTab::ALL`.
-    let places: Vec<Option<usize>> = controls
-        .iter()
-        .map(|d| LevelTab::ALL.iter().position(|t| d.label.ends_with(&format!("###level-tab-{}", t.label()))))
-        .collect();
-    let labels: Vec<_> = controls.iter().map(|d| d.label.as_str()).collect();
-    assert!(!controls.is_empty() && places.iter().all(Option::is_some), "{at}: rail tools {labels:?}");
-    assert!(places.windows(2).all(|p| p[0] < p[1]), "{at}: rail tools out of order {labels:?}");
-
-    // A rail too short for its icons scrolls: the first may start above it.
-    let mut bottom = f32::NEG_INFINITY;
-    for control in controls {
-        let (r, _) = h.scene.find(&format!("{}>{}", rail.name, control.label)).unwrap();
-        assert!(r[0] >= rail.rect[0] - 0.5 && r[2] <= rail.rect[2] + 0.5, "{at}: outside the rail {control:?}");
-        assert!(r[1] >= bottom - 0.5, "{at}: overlapping {control:?}");
-        bottom = r[3];
+/// Every workspace uses the shell's document and panes, even without a level.
+fn check_document(h: &Headless, at: &str) {
+    let windows = &h.scene.windows;
+    assert!(windows.iter().any(|w| w.name.starts_with("###screen-")), "{at}: no document");
+    for id in ["##side-rail", "##bench-head", "##bench"] {
+        assert!(!windows.iter().any(|w| w.name == id), "{at}: unexpected {id}");
     }
 }
 
@@ -397,7 +378,7 @@ fn draw_in_every_fixture(workspace: &str) {
                     h.frames(&mut app, 6).unwrap();
                     drawn += 1;
                     // The probe must have seen the frame: the frame's panes
-                    // (the bar, document strip, Here, Bench, edge row) with a
+                    // (the bar, document strip, document, edge row) with a
                     // content rectangle and widgets in them. A silent
                     // probe would pass every check.
                     let panes = h
@@ -416,8 +397,8 @@ fn draw_in_every_fixture(workspace: &str) {
                         .filter(|item| item.label.ends_with("##bar-maps"))
                         .map(|item| item.window.as_str())
                         .collect();
-                    assert_eq!(openers, ["##studio-bar"], "{at}: where Open a level is");
-                    check_level_tabs(&h, &at);
+                    assert_eq!(openers, ["##studio-bar"], "{at}: where Open is");
+                    check_document(&h, &at);
                     for f in layout_check::check(&h.scene.items, &h.scene.windows, size) {
                         found
                             .entry(key(&f))

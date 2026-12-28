@@ -198,15 +198,15 @@ fn a_real_sounds_wave_tab_at_1440_and_900() {
         }
         // The read runs on a worker: frames until the waveform is drawn.
         for _ in 0..600 {
-            if h.scene.find("##sound-wave").is_ok() {
+            if h.scene.find("###sound-wave-clip-1").is_ok() {
                 break;
             }
             h.frames(&mut app, 1).unwrap();
         }
         let w = size[0] as u32;
-        assert!(h.scene.find("Wave###tag-lens").is_ok(), "{w}: a sound opens on Wave");
-        h.scene.find("###tag-reach").expect("scope on the sound's document bar");
-        assert!(h.scene.find("##sound-wave").is_ok(), "{w}: {name}'s waveform is drawn");
+        assert!(h.scene.find("win:###screen-sound").is_ok(), "{w}: a sound opens on Wave");
+        h.scene.find("tools-sound>##tag-head-more").expect("tag actions on the Sound toolbar");
+        assert!(h.scene.find("###sound-wave-clip-1").is_ok(), "{w}: {name}'s waveform is drawn");
         // The permutations are a table's rows; only speech is offered a new
         // pane; each take's full-scale samples and clipped runs.
         let info = app.sound_info(id).unwrap();

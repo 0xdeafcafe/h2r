@@ -57,7 +57,8 @@ fn views(link: &Link) -> Vec<(&'static str, &'static str, &'static str)> {
     let kind = kind.filter(|_| matches!(&link.address, Address::Tag { key, .. } if crate::app::shell::kind_here(key.group)));
     if let Some(k) = kind {
         let at = usize::from(k.lens != "primary");
-        out.insert(at, (k.label, "Shows the tag in the editor for its kind", k.lens));
+        let label = if matches!(&link.address, Address::Tag { key, .. } if key.group.0 == *b"sbsp") { "Structure" } else { k.label };
+        out.insert(at, (label, "Shows the tag in the editor for its kind", k.lens));
         // No headset is beside the page.
         let sound = matches!(&link.address, Address::Tag { key, .. } if key.group.0 == *b"snd!");
         let more = if cfg!(feature = "native") || sound { k.views } else { &[] };
@@ -173,7 +174,7 @@ pub(in crate::ui::screens) fn whole(cx: &mut Cx<'_, '_>, link: &Link, id: Option
 /// The views of the tag, on the page of its kind: that page has no switch
 /// back to the form.
 fn shown_as(ui: &Ui, app: &mut App, link: &Link) {
-    if super::view_of(app).is_some() {
+    if super::view_of(app).is_some() || matches!(&link.address, Address::Tag { key, .. } if key.group.0 == *b"sbsp") {
         return;
     }
     menu::group(ui, "Shown as");

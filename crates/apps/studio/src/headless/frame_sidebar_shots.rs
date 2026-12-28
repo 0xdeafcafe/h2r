@@ -549,9 +549,8 @@ fn cmd_l_shows_and_focuses_the_library_and_returns_keys_to_the_page() {
     found.done();
 }
 
-/// The system menu takes Cmd+N before the window sees it: on Home the key is
-/// handed back and opens the New list, and New scenario still answers a
-/// click, and the key on every page with no row for it.
+/// The native shortcut opens New on both Home and World. A click on a
+/// specific item opens its dialog directly.
 #[test]
 fn the_menus_new_key_on_home_opens_the_new_list() {
     use dear_imgui_rs::Key;
@@ -582,6 +581,9 @@ fn the_menus_new_key_on_home_opens_the_new_list() {
     app.open_page("world").unwrap();
     h.frames(&mut app, 3).unwrap();
     h.pick_menu_item(&app, "new-map", true);
-    h.frames(&mut app, 1).unwrap();
-    assert!(app.dialogs.new_map.is_some(), "the World has no row for the key");
+    h.frames(&mut app, 3).unwrap();
+    h.scene.find(row).expect("World offers the same New choices as Home");
+    assert!(app.dialogs.new_map.is_none());
+    h.step(&mut app, &Step::Click(row.into(), Button::Left)).unwrap();
+    assert!(app.dialogs.new_map.is_some(), "choosing a level opens the dialog");
 }

@@ -49,6 +49,14 @@ fn next_tab(key: Key, at: usize, count: usize, enabled: impl Fn(usize) -> bool) 
 /// Explicit pane focus wins over a picture under the pointer. The Library
 /// can stand beside every page, including a document without a level.
 pub(crate) fn pane_context(page: Page, panel: Option<Panel>) -> Option<Context> {
+    if !matches!(panel, Some(Panel::Library | Panel::TagData)) {
+        match page {
+            Page::Link(crate::app::shell::LinkPage::Settings) => return Some(Context::Settings),
+            Page::Link(crate::app::shell::LinkPage::Shortcuts) => return Some(Context::Shortcuts),
+            Page::Doc(crate::app::Doc::Skulls) => return Some(Context::Skulls),
+            _ => {}
+        }
+    }
     match panel? {
         Panel::Library => Some(Context::Browser),
         Panel::TagData => Some(Context::TagData),
@@ -193,7 +201,14 @@ mod tests {
                     assert_eq!(resolve(context, chord), allowed.then_some(command), "{page:?} {panel:?} {key}");
                 }
             }
-            assert_eq!(pane_context(page, Some(Panel::Outliner)), (page == Page::World).then_some(Context::Outliner));
+            let expected = match page {
+                Page::World => Some(Context::Outliner),
+                Page::Link(crate::app::shell::LinkPage::Settings) => Some(Context::Settings),
+                Page::Link(crate::app::shell::LinkPage::Shortcuts) => Some(Context::Shortcuts),
+                Page::Doc(crate::app::Doc::Skulls) => Some(Context::Skulls),
+                _ => None,
+            };
+            assert_eq!(pane_context(page, Some(Panel::Outliner)), expected);
         }
     }
 

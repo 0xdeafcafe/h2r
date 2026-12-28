@@ -1,46 +1,32 @@
-//! The tools' pages (docs/apps/studio/frame.md, "Tool pages") that
-//! are no screen of the kit yet, each a page of the strip
-//! drawn over the whole width
-//! under it, never a window over the frame. Each page is the page layout:
-//! the head naming the tool (`crate::ui::kit::page_head`), then the tool's own
-//! controls and body, scrolling under it. Which tool is open, and its
-//! state, are the app's (`app::shell::tool_pages`).
-//!
-//! ```text
-//! ┌ strip ─ Home │ World │ The kit × ───────────────────────────────┐
-//! │ ◆ The kit  tool                                                  │
-//! │ ──────────────────────────────────────────────────────────────── │
-//! │ the tool's controls and body                                     │
-//! └──────────────────────────────────────────────────────────────────┘
-//! ```
-
-use dear_imgui_rs::{Ui, WindowFlags};
-
-use super::frame::{Rect, pinned};
-use super::{Studio, light_dialog};
-use crate::app::shell::LinkPage;
+//! Single-document tools. The strip names the kit. The batch page also
+//! explains what happens to the queue when its tab closes.
+use super::{kit, light_dialog};
 use crate::app::App;
+use crate::app::shell::{LinkPage, Page};
+use crate::ui::shell::{Cx, Screen};
 
-impl Studio {
-    /// Tool page `page` over `r`, the region a link page's own page takes.
-    pub(super) fn tool_page(
-        &mut self,
-        ui: &Ui,
-        app: &mut App,
-        page: LinkPage,
-        r: Rect,
-    ) {
+pub(super) struct Tools(pub(super) LinkPage);
+
+impl Screen for Tools {
+    fn id(&self) -> &'static str {
+        self.0.key()
+    }
+
+    fn shows(&self, _: &App, page: Page) -> bool {
+        page == Page::Link(self.0)
+    }
+
+    fn document(&mut self, cx: &mut Cx<'_, '_>) {
         let _t = crate::perf::span("ui.tool_page");
-        let title = format!("{}###page-body-{}", page.title(), page.key());
-        let window = pinned(ui.window(&title), r, WindowFlags::empty());
-        window.build(|| {
-            crate::ui::kit::page_head(ui, crate::theme::type_glyph::address(&page.address()), page.title(), "", 0.0).end();
-            // Tab goes from the page's head into the tool.
-            super::kit::touch::scroll(ui, &format!("##tool-page-{}", page.key()), [0.0, 0.0], || match page {
-                LinkPage::Kit => super::kit::page::draw(ui, &self.fonts),
-                LinkPage::GenerateLightmaps => light_dialog::page(ui, app, &mut self.light_map_sweep),
-                _ => {}
-            });
+        let ui = cx.ui;
+        kit::pane::window::inset(ui, self.id(), cx.room, || {
+            if self.0 == LinkPage::Kit {
+                kit::page::draw(ui, &cx.studio.fonts);
+            } else {
+                let glyph = crate::theme::type_glyph::address(&self.0.address());
+                kit::page_head(ui, glyph, self.0.title(), "The queue keeps running when you close this tab.", 0.0).end();
+                light_dialog::page(ui, cx.app, &mut cx.studio.light_map_sweep);
+            }
         });
     }
 }

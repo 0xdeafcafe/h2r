@@ -346,6 +346,17 @@ kept, `discarded` to `retired`. Only the owner's verdict moves a card to
 
 ### The Reference view
 
+The desktop reader (`ui/reference/reader.rs`) uses the main document and a
+right dock. The Library stays available on the left. The two sides scroll
+independently. Following a link, a listed article or a cited card adds a
+hop to the window history. Back and Forward move through those hops.
+
+A card keeps its actions, local pictures and rules in the document.
+**Card details** holds its measurements, sources and applications.
+An article keeps its body in the document and its related articles,
+backlinks, cited cards and sources in **Links and sources**. The browser
+has the Guide but no local reference directory.
+
 | Where | Shows | Code |
 |---|---|---|
 | Library, **Art bible** (its side **Art**, when cards or notes exist) | cards by faction, each with a state mark (approved, proposed, draft, stale, retired), then **Sources** (the cards' published evidence and `content/reference/sources.md`, titles shown as plain words without Markdown marks) and **Retro notes** (its bullets under a heading with "retro"). While it shows, the empty bench beside it asks for a card (**No card open**), not a tag | `ui/reference.rs` `library`, `lines`; `ui/frame.rs` `bench_body` |

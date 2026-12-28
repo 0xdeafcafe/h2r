@@ -7,6 +7,8 @@
 //! Dear ImGui's own keyboard navigation is off while nobody steers, so the
 //! arrows and Space stay the World's.
 
+pub(crate) mod keyboard;
+
 use std::cell::RefCell;
 
 use dear_imgui_rs::{Key, MouseButton, Ui, sys};
@@ -164,6 +166,7 @@ pub(crate) fn own(tab: bool, arrows: bool) {
 
 /// Take the keyboard's ring as the window begins, before its parts draw.
 pub(super) fn begin(ui: &Ui) {
+    crate::ui::interact::begin_keys(ui);
     // Control and Tab go to the next document (`app::shortcuts`), not
     // through Dear ImGui's list of its windows.
     // SAFETY: edits the current context on the UI thread.
