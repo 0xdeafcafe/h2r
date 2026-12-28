@@ -169,10 +169,23 @@ the missions, the level states, Add mission and the mission inspector.
 
 ### Game content
 
-**Game > Game types > Game types** (`SetupAction::Hub`) shows every game
-type there is (`Doc::GameContent`, titled Game content, drawn by
-`ui/screens/game_content/`). The page has no Save and no dirty mark of its
-own. Its rows are `App::game_content_rows`, kept until a save or **Read them
+**Game content** (`Doc::GameContent`, drawn by `ui/screens/game_content/`)
+switches between **Objects** and **Game types**. The catalogue has no Save
+or dirty mark. Without an open level it starts on Game types.
+
+**Objects** groups the displayed map's tags by kind. Search matches names,
+kinds and tag paths. Choose a picture row to turn the model, change its
+lighting, try a look or preview damage. Return opens its tag. **Edit model**
+opens the referenced model where available. These previews leave the tag alone.
+
+**Placements** lists positions in the open scenario, including collection
+spawn points where a particular object is one possible outcome. Pick one to
+see its coordinates, facing and camera view. Return or **Show in level**
+frames the actual scenario row. A separate map browsed in Tags has no
+open scenario. Its objects show no placements from the other map.
+See `app/game_setup/objects.rs` and `game_content.list` with `objects` true.
+
+**Game types** rows are `App::game_content_rows`, kept until a save or **Read them
 again**. A row is one `.rules` file:
 
 | Origin | From |
@@ -186,7 +199,7 @@ again**. A row is one `.rules` file:
 | Game types (left) | A tree: All, then Yours, Built in and Examples with their counts, and the game types under each. A press on a place shows its cards alone, a press on a game type picks it, a double click opens it |
 | The document | A card for each: the icon of its type, its name and what it is. The cards stand in folding groups, each package by name first, then Built in and Examples. One that does not build says why in place of what it is |
 | Properties (right) | The picked one: what it is, why it does not build, Open and Play, the type it is based on, where it is from, its presets (a press opens that one) and the entries of the open playlists that play it |
-| The bar | New, Open, Play, Map setup, Show the file, Read them again, and the search |
+| The bar | New game type, Edit rules, Test this type, Map setup, Show the file, Read them again and the search |
 | Status bar | How many there are, and how many do not build: a press picks the first |
 
 What a game type is comes from its script's `about` line, else from its type

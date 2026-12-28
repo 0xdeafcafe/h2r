@@ -82,7 +82,7 @@ impl Arena<'_> {
         };
         let stage = Stage {
             id: "match-arena",
-            tip: Tip::new("Match preview", hint),
+            tip: Tip::new("Level preview", hint),
             picture: Some(self.picture),
             icon: Icon::Level,
             words: self.caption,

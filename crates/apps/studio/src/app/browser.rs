@@ -109,6 +109,7 @@ pub mod game_setup {
     pub mod campaign;
     pub mod firefight;
     pub mod game_content;
+    pub mod objects;
     pub mod game_type;
     mod map_mode;
     mod one_open;

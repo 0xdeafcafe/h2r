@@ -584,3 +584,17 @@ fn closing_the_game_type_asks_about_its_file_once() {
     assert!(!app.tabs().iter().any(|t| t.doc == Doc::Rules));
     assert!(!app.rules.dirty());
 }
+
+#[test]
+fn game_content_objects_do_not_invent_tags_without_a_map() {
+    let t = Temp::new("game-objects");
+    let mut app = app(&t);
+    let mut api = Api::new();
+    let rows = call(&mut api, &mut app, m::GAME_CONTENT_LIST, json!({"objects":true}));
+    assert_eq!(rows["objects"], json!([]));
+    call(&mut api, &mut app, m::GAME_CONTENT_OPEN, json!({"objects":true}));
+    assert_eq!(app.game_setup.objects.show, Some(true));
+    let bad = api.call(&mut app, m::GAME_CONTENT_OPEN, json!({"object":"missing","angle":32}));
+    assert_eq!(code_of(bad), code::INVALID_PARAMS);
+    assert_eq!(app.game_setup.objects.id, None);
+}

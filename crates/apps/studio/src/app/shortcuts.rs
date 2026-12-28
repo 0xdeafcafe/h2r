@@ -69,6 +69,7 @@ pub enum Context {
     /// The Campaigns page: the missions of the open campaign.
     Campaigns,
     Skulls,
+    GameContent,
     /// The Voice screen: its lines and its steps.
     Voice,
     /// The Clip screen: a clip's bones and its timeline.
@@ -95,7 +96,7 @@ pub enum Context {
 
 impl Context {
     /// The cheat sheet's order.
-    pub const ALL: [Context; 35] = [
+    pub const ALL: [Context; 36] = [
         Context::Global,
         Context::Home,
         Context::Guide,
@@ -121,6 +122,7 @@ impl Context {
         Context::Playlists,
         Context::Campaigns,
         Context::Skulls,
+        Context::GameContent,
         Context::Voice,
         Context::Clip,
         Context::Lips,
@@ -159,6 +161,7 @@ impl Context {
             | Context::Playlists
             | Context::Campaigns
             | Context::Skulls
+            | Context::GameContent
             | Context::Voice
             | Context::Clip
             | Context::Lips
@@ -220,6 +223,7 @@ impl Context {
             Context::Playlists => "playlists",
             Context::Campaigns => "campaigns",
             Context::Skulls => "skulls",
+            Context::GameContent => "game-content",
             Context::Voice => "voice",
             Context::Clip => "clip",
             Context::Lips => "lips",
@@ -261,6 +265,7 @@ impl Context {
             Context::Playlists => "Playlists",
             Context::Campaigns => "Campaigns",
             Context::Skulls => "Skulls",
+            Context::GameContent => "Game content",
             Context::Voice => "Voice",
             Context::Clip => "Clip",
             Context::Lips => "Lips",
@@ -942,6 +947,16 @@ pub const TABLE: &[Shortcut] = &[
     panel(key("3"), X::Film, "See what a player sees"),
     panel(key("F"), X::Film, "Show the clip picked, or the whole film"),
     panel(key("Delete"), X::Film, "Delete the clip picked"),
+    panel(key("F"), X::GameContent, "Fit the preview"),
+    panel(key("Left"), X::GameContent, "Turn the preview left"),
+    panel(key("Right"), X::GameContent, "Turn the preview right"),
+    panel(key("Up"), X::GameContent, "Tilt the preview up or pick the previous object"),
+    panel(key("Down"), X::GameContent, "Tilt the preview down or pick the next object"),
+    panel(key("+"), X::GameContent, "Zoom in"),
+    panel(key("-"), X::GameContent, "Zoom out"),
+    panel(key("Enter"), X::GameContent, "Open the focused item or cycle placements in the preview"),
+    panel(key("L"), X::GameContent, "Toggle model lighting"),
+    panel(shift("L"), X::GameContent, "Cycle model lights"),
     // The Playlists screen (`ui::screens::playlists`).
     panel(key("Enter"), X::Playlists, "Open the selected change or use the focused command"),
     panel(key("Left"), X::Playlists, "Reduce the weight by one"),

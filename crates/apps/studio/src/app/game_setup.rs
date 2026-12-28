@@ -14,6 +14,7 @@
 pub mod campaign;
 mod campaign_levels;
 pub mod game_content;
+pub mod objects;
 pub mod game_type;
 pub mod firefight;
 mod map_mode;
@@ -44,6 +45,7 @@ pub struct GameSetup {
     pub hub: bool,
     /// Game content's search and filter.
     pub content_query: String,
+    pub(crate) objects: game_content::ObjectSelection,
     pub content_origin: Option<game_content::Origin>,
     /// The row Game content has selected (its id): its Open and Playtest
     /// stay shown.
@@ -183,6 +185,7 @@ impl super::App {
                 Ok(())
             }
             SetupAction::ContentOrigin(origin) => {
+                self.game_setup.objects.show = Some(false);
                 self.game_setup.content_origin = origin;
                 Ok(())
             }
@@ -255,6 +258,7 @@ impl super::App {
         }
         self.game_setup.hub = true;
         self.game_setup.hub_focus = Some(mode);
+        self.game_setup.objects.show = Some(false);
         self.game_setup.content_query.clear();
         self.game_setup.content_origin = None;
         if let Err(why) = self.open_page(game_content::KIND) {

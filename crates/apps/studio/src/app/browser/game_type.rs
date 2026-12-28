@@ -45,6 +45,7 @@ pub struct GameSetup {
     pub(super) sums: Sums,
     /// What the list of game types is found by, and which of it is picked.
     pub content_query: String,
+    pub(crate) objects: game_content::ObjectSelection,
     pub content_origin: Option<game_content::Origin>,
     pub content_selected: Option<String>,
     /// Its rows, and what the packages were when they were read
@@ -120,6 +121,7 @@ impl App {
             SetupAction::OpenMode(mode) => self.open_map_mode(mode),
             SetupAction::Playtest(mode) => self.playtest_map_mode(mode).map(|said| self.info(said)),
             SetupAction::ContentOrigin(origin) => {
+                self.game_setup.objects.show = Some(false);
                 self.game_setup.content_origin = origin;
                 Ok(())
             }
