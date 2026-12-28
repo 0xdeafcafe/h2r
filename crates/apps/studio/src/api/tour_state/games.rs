@@ -7,7 +7,7 @@ use serde::Deserialize;
 use crate::{
     App,
     app::{
-        games::{Far, Level, LevelState, Row, State, TourCatalogue},
+        games::{Far, Level, LevelState, Reason, Row, State, TourCatalogue},
         imports::{ImportLog, LogLine},
         imports_titles::Group,
     },
@@ -20,6 +20,12 @@ pub(super) enum Catalogue {
     Converting,
     Failed,
     States,
+    New,
+    Done,
+    Unread,
+    Gone,
+    NoRoom,
+    Older,
 }
 
 const HALO3: &str = "tour-stand-in-halo3";
@@ -53,7 +59,7 @@ fn catalogue(root: &Path) -> Vec<Row> {
         levels,
         state: State::Ready,
     };
-    vec![
+    let mut rows = vec![
         source(
             "tour-stand-in-halo2",
             "Halo 2",
@@ -109,20 +115,99 @@ fn catalogue(root: &Path) -> Vec<Row> {
             Kind::Halo3Xbox,
             Some(StoreGame::Halo3),
             [
-                ("guardian", "Guardian"),
-                ("riverworld", "Valhalla"),
-                ("chill", "Narrows"),
+                ("010_jungle", "Sierra 117"),
+                ("020_base", "Crow’s Nest"),
+                ("030_outskirts", "Tsavo Highway"),
+                ("040_voi", "The Storm"),
+                ("050_floodvoi", "Floodgate"),
+                ("070_waste", "The Ark"),
+                ("100_citadel", "The Covenant"),
+                ("110_hc", "Cortana"),
+                ("120_halo", "Halo"),
                 ("construct", "Construct"),
-                ("cyberdyne", "The Pit"),
-                ("isolation", "Isolation"),
                 ("salvation", "Epitaph"),
+                ("guardian", "Guardian"),
+                ("deadlock", "High Ground"),
+                ("isolation", "Isolation"),
+                ("zanzibar", "Last Resort"),
+                ("chill", "Narrows"),
+                ("shrine", "Sandtrap"),
                 ("snowbound", "Snowbound"),
+                ("cyberdyne", "The Pit"),
+                ("riverworld", "Valhalla"),
             ]
             .into_iter()
-            .map(|(stem, title)| level(stem, title, Group::Multiplayer, LevelState::Waits))
+            .enumerate()
+            .map(|(i, (stem, title))| {
+                let group = if i < 9 {
+                    Group::Campaign
+                } else {
+                    Group::Multiplayer
+                };
+                level(stem, title, group, LevelState::Opens)
+            })
             .collect(),
         ),
+    ];
+    let mut extras = [
+        (
+            "pack",
+            "Multiplayer Map Pack",
+            "mappack.iso",
+            0,
+            State::Ready,
+        ),
+        (
+            "downloaded",
+            "Downloaded levels",
+            "Xbox/TDATA",
+            0,
+            State::Ready,
+        ),
+        (
+            "halo2-pc",
+            "Halo 2 for Windows",
+            "Windows/maps",
+            0,
+            State::Ready,
+        ),
+        ("halo1-disc", "Halo", "halo1.iso", 1, State::Ready),
+        (
+            "halo1-ce",
+            "Halo Custom Edition",
+            "Windows/ce/maps",
+            1,
+            State::Ready,
+        ),
+        (
+            "halo3-dlc",
+            "Halo 3 downloaded maps",
+            "Xbox360/maps",
+            2,
+            State::Older,
+        ),
     ]
+    .map(|(id, name, place, i, state)| {
+        let original = &rows[i];
+        let mut row = source(
+            &format!("tour-stand-in-{id}"),
+            name,
+            place,
+            original.game.unwrap(),
+            original.kind.unwrap(),
+            original.store,
+            Vec::new(),
+        );
+        row.disc = place.ends_with(".iso");
+        row.state = state;
+        row
+    })
+    .into_iter();
+    rows.splice(1..1, extras.by_ref().take(3));
+    rows.insert(4, extras.next().unwrap());
+    rows.insert(6, extras.next().unwrap());
+    rows.extend(extras);
+    rows
 }
 
 pub(super) fn set(app: &mut App, pose: Catalogue) {
@@ -134,30 +219,37 @@ pub(super) fn set(app: &mut App, pose: Catalogue) {
         return;
     }
     let mut rows = catalogue(&app.data_root());
-    rows[2].state = State::New;
+    const H1: usize = 5;
+    const H3: usize = 7;
+    rows[H1].state = State::Failed;
+    rows[H1].levels[4].state = LevelState::Failed;
+    rows[H3].state = State::Older;
     let mut far = None;
     let mut log = None;
     let mut selected = None;
     let id = match pose {
         Catalogue::Converting => {
-            rows[2].state = State::Converting(Some(37));
-            for level in &mut rows[2].levels[..2] {
-                level.state = LevelState::Opens;
-            }
-            rows[2].levels[2].state = LevelState::Now;
-            rows[2].levels[2].left_out = 35;
+            rows[H3].state = State::Converting(Some(37));
+            rows[H3 + 1].state = State::Next("Halo 3".into());
+            rows[H3].levels[3].state = LevelState::Now;
+            rows[H3].levels[15].left_out = 6_655;
             selected = Some("chill");
             far = Some(Far {
                 source: HALO3.into(),
                 share: Some(37),
-                now: Some("chill".into()),
-                done: vec!["guardian".into(), "riverworld".into()],
+                now: Some("040_voi".into()),
+                done: rows[H3]
+                    .levels
+                    .iter()
+                    .filter(|level| level.state == LevelState::Opens)
+                    .map(|level| level.stem.clone())
+                    .collect(),
             });
             HALO3
         }
         Catalogue::Failed => {
-            rows[1].state = State::Failed;
-            let lost = &mut rows[1].levels[4];
+            rows[H1].state = State::Failed;
+            let lost = &mut rows[H1].levels[4];
             lost.state = LevelState::Failed;
             lost.lacks = vec!["bitmaps.map"];
             lost.why = Some((
@@ -191,9 +283,33 @@ pub(super) fn set(app: &mut App, pose: Catalogue) {
             ));
             HALO1
         }
-        Catalogue::States => {
-            rows[0].state = State::Gone;
-            rows[1].state = State::Stopped("No space left on device (tour stand-in)".into());
+        Catalogue::New => {
+            rows[H3].state = State::New;
+            for level in &mut rows[H3].levels {
+                level.state = LevelState::Waits;
+            }
+            HALO3
+        }
+        Catalogue::Done => {
+            rows[H3].state = State::Ready;
+            rows[H3].levels[15].left_out = 6_655;
+            selected = Some("chill");
+            HALO3
+        }
+        Catalogue::Older => HALO3,
+        Catalogue::Gone => {
+            rows[H1].state = State::Kept;
+            HALO1
+        }
+        Catalogue::NoRoom => {
+            rows[H3].state = State::Stopped("The disk filled up at The Ark (stand-in)".into());
+            HALO3
+        }
+        Catalogue::States | Catalogue::Unread => {
+            if matches!(pose, Catalogue::States) {
+                rows[0].state = State::Gone;
+                rows[H1].state = State::Stopped("No space left on device (tour stand-in)".into());
+            }
             rows.push(Row {
                 id: "tour-stand-in-unread".into(),
                 name: "holiday.iso (stand-in)".into(),
@@ -208,7 +324,11 @@ pub(super) fn set(app: &mut App, pose: Catalogue) {
                 store: None,
                 levels: Vec::new(),
             });
-            HALO1
+            if matches!(pose, Catalogue::Unread) {
+                "tour-stand-in-unread"
+            } else {
+                HALO1
+            }
         }
         Catalogue::None => return,
     };
@@ -222,6 +342,25 @@ pub(super) fn set(app: &mut App, pose: Catalogue) {
         rows: Arc::from(rows),
         far,
         log,
+        narrows: if matches!(pose, Catalogue::Converting | Catalogue::Done) {
+            [
+                ("Decals that fade with distance", 904),
+                ("Light from all round", 378),
+                ("Beams of light", 39),
+                ("Motion blur", 35),
+            ]
+            .into_iter()
+            .map(|(why, count)| Reason {
+                why: why.into(),
+                error: false,
+                of: (1..=count)
+                    .map(|n| ("Conversion".into(), format!("{why} {n} (stand-in)")))
+                    .collect(),
+            })
+            .collect()
+        } else {
+            Arc::from([])
+        },
     });
     app.games_pick(id);
     app.imports.picked = selected.map(str::to_owned);
@@ -233,6 +372,23 @@ mod tests {
     use super::*;
 
     #[test]
+    fn each_source_state_selects_its_own_row() {
+        let mut app = App::new();
+        for (pose, expected) in [
+            (Catalogue::New, "new"),
+            (Catalogue::Done, "ready"),
+            (Catalogue::Gone, "kept"),
+            (Catalogue::Unread, "unread"),
+            (Catalogue::NoRoom, "stopped"),
+            (Catalogue::Older, "older"),
+        ] {
+            set(&mut app, pose);
+            let rows = app.games_rows();
+            assert_eq!(app.games_picked(&rows).unwrap().state.id(), expected);
+        }
+    }
+
+    #[test]
     fn conversion_and_failure_share_the_games_rows_and_selection() {
         let mut app = App::new();
         set(&mut app, Catalogue::Converting);
@@ -240,6 +396,13 @@ mod tests {
         let rows = app.games_rows();
         assert_eq!(app.games_picked(&rows).unwrap().id, HALO3);
         assert_eq!(app.imports.picked.as_deref(), Some("chill"));
+        assert_eq!(rows.len(), 9);
+        assert_eq!(app.games_picked(&rows).unwrap().levels.len(), 20);
+        assert!(
+            app.games_left_out(StoreGame::Halo3, &["chill".into()])
+                .iter()
+                .any(|reason| reason.why == "Motion blur" && reason.of.len() == 35)
+        );
 
         set(&mut app, Catalogue::Failed);
         let rows = app.games_rows();

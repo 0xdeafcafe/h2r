@@ -535,6 +535,7 @@ type LeftOut = (Arc<[GameRead]>, StoreGame, Vec<String>, Arc<[Reason]>);
 pub(crate) struct TourCatalogue {
     pub rows: Arc<[Row]>,
     pub far: Option<Far>,
+    pub narrows: Arc<[Reason]>,
     pub log: Option<(StoreGame, Vec<super::imports::LogLine>)>,
 }
 
@@ -1410,6 +1411,13 @@ impl App {
     /// What the conversion left out of the levels `stems` of `game`, by
     /// reason.
     pub fn games_left_out(&mut self, game: StoreGame, stems: &[String]) -> Arc<[Reason]> {
+        if let Some(tour) = &self.games.tour {
+            return if game == StoreGame::Halo3 && stems.iter().any(|stem| stem == "chill") {
+                tour.narrows.clone()
+            } else {
+                Arc::from([])
+            };
+        }
         let read = self.imports_read(false);
         if let Some((of, g, s, out)) = &self.games.left_out
             && Arc::ptr_eq(of, &read)
