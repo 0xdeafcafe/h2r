@@ -521,11 +521,12 @@ takes no room, and the document takes it.
 
 | To | Do |
 |---|---|
-| Size a place | drag the gap beside it; a double click gives it its usual size back |
+| Size a pane | Drag the grip on the edge facing the page. The line brightens and the pointer shows the resize direction. Double click gives the pane its usual size. For the keyboard, choose **Resize pane** in its menu, then use the arrows or Return to restore the usual size |
 | Move a pane | drag it by its title: a guide shows the sides it can dock at, and the place lights before you let go. Its menu has the same places |
 | Fill the window with it | double click its title, or **Fill the window**; the same again puts it back, and so does going to another part of the page |
-| Put it away | the pin, or **Hide**: every pane of its place goes to the window's edge, as words over bars |
-| Look at one put away | press its word: it slides out over the page. Escape, or a press elsewhere, sends it back. The pin keeps it open |
+| Put it away | The upright pin, **Put it away**, sends the panes at that place to the window's edge, as words over bars |
+| Look at one put away | Press its word to slide it out over the page. Escape or a press on the page puts it away. Output stays in view while it shows running work, and Chat stays in view while its conversation is working |
+| Keep it open | Press the sideways pin, **Keep it open**. The drawer docks at its edge and the page makes room for it |
 | Close it | the cross. The **Window** menu brings it back where it was. Level, Library and Package have none |
 | Fold every pane away | F11, or a double click on the document's tab: all of them go to the window's edge, on every page, and the arrangement is kept. The same again brings them back, and so does asking for any one of them |
 
@@ -544,17 +545,21 @@ that part as it was.
 The arrow keys are a pane's rows' as soon as it has the keyboard; in the
 World's document they stay the camera's.
 
-Each screen keeps its own arrangement (`Panes`, in the session): sizes, the
-pane in front of each place, what moved, closed and was put away. Pages with
-no screen of their own share one. Which pane at the foot is open and how high
-the foot is belong to the window, on every page alike (`Frame::drawer`,
-`Widths::drawer`). A window nobody has arranged docks Problems when the first
-document opens (`Panes::fresh`), and **Reset layout** makes it so again.
-**Lock layout** takes away the gaps' drags and the moves, and refuses
-`layout.set`'s. Panes come and go with no motion.
+Each screen keeps its own arrangement in the session (`Panes`), including
+the size of each pane, which is in front, and what moved, closed or was put
+away. A drawer can grow from 80 points to the room inside the window bars.
+It keeps its size when closed, docked or reopened, within the room available
+at its edge. Pages without a screen of their own share an arrangement.
 
-`layout.get` and `layout.set` read and set all of it
-([agent-api-workspace.md](agent-api/agent-api-workspace.md#layout)).
+The window keeps the size of each foot pane and which one is docked
+(`Frame::drawer`) across pages. A window nobody has arranged docks Problems
+when the first document opens (`Panes::fresh`). **Reset layout** restores
+that arrangement. **Lock layout** disables resizing and moving panes.
+
+Docked panes and drawers use the same `ui/kit/pane.rs` splitter.
+
+`layout.get` reads the [pane layout](agent-api/agent-api-workspace.md#layout).
+`shell.panel {panel, pinned?, size?}` pins, puts away or sizes a named pane.
 
 ### The World's dock
 

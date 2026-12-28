@@ -546,6 +546,21 @@ Cmd/Ctrl+K or Cmd/Ctrl+P opens the command pane. Its prefixes and keys are in [c
 | `shell.menu` | Pass an `item`, its id or its label in any case. An id the menus had before resolves to its command (`game-modes` is `game-content`). A window item is queued for the next frame (`{queued}`; `REFUSED` without a window or while unavailable); a bar item runs at once (`{result}`), `REFUSED` with the editor's reason when it needs a level and has none (`Open a level first`). `maps` opens the level picker for `shell.capture` or in a window; `account` answers `live.status`. An unknown item is refused naming every valid id. |
 | `ai.ask` | Receives `{prompt}` and returns `NOT_YET`: the benches' model reads are planned ([benches.md](../benches.md)). Conversations are the [assistant](../assistant.md)'s. |
 
+`shell.panel {panel, pinned?, size?}` also operates the pane's pin and
+grip. With either option present, pass a pane ID from `layout.get` after
+drawing the page. The foot panes also accept their IDs before the first
+frame. `pinned: true` docks the pane in front and `pinned: false` puts its
+place away, on the next frame.
+
+`size` sets the pane's width at the side or
+height at the foot, in points, with an 80-point minimum. `size: null`
+restores its usual size. The pane fits into the room available when drawn. A
+locked layout refuses size changes.
+
+The reply is `{panel, place, size, pin_queued}`, where
+`pin_queued` is the requested boolean or null. Use `shell.capture` to draw
+the next frame in serve mode and `layout.get` to read the resulting geometry.
+
 For example, `command.list {"query":">shell.front"}` includes `method:shell.front`. Call `command.run {"query":">shell.front","id":"method:shell.front","params":{"tab":"home"}}` to show Home.
 
 `ui.palette {query, run?}` provides indexed access to maps, tags, packages, items, voices, placements and editor commands. It returns `{entries, totals}` with at most 20 `{kind,label,detail}` entries per kind and untruncated totals. Pass a zero-based `run` index to execute an entry and receive `ran`; an invalid index returns `INVALID_PARAMS` and unsaved edits return `UNSAVED`.
