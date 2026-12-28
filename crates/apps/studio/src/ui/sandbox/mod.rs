@@ -41,6 +41,8 @@ pub(crate) struct Desk {
     requests: [Option<load::Request>; 3],
     retained: Vec<(load::Request, load::Opened)>,
     picture_gaps: [Vec<workspace::sandbox_source::WeaponPictureGap>; 3],
+    /// Conversions can replace the tags a cached preview reads.
+    import_stamp: u64,
     saved_base: Option<workspace::hud_design::Designs>,
     mixer: mixer::Mixer,
     live: load::Live,
@@ -54,6 +56,12 @@ pub(crate) struct Desk {
     pub(crate) failure: Option<String>,
     free_drag: bool,
     before: bool,
+}
+
+impl Desk {
+    pub(crate) fn imported(&mut self) {
+        self.import_stamp += 1;
+    }
 }
 
 struct ModelIcon {

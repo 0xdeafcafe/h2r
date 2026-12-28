@@ -19,6 +19,7 @@ pub(super) struct Request {
     mix: String,
     held: Option<String>,
     editor: bool,
+    import_stamp: u64,
 }
 
 struct Built {
@@ -45,6 +46,7 @@ impl Request {
             mix,
             held,
             editor: true,
+            import_stamp: app.sandbox_design.import_stamp,
         })
     }
 
