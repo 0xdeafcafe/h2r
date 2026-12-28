@@ -298,6 +298,8 @@ pub fn line_notes(hints: &[ide::InlayHint], lenses: &[ide::CodeLens]) -> Vec<Lin
         let title = l.command.title.clone();
         match l.command.command {
             ide::lens_command::CHECK => at.links.push((title, LensAction::Check)),
+            // A page has no game to run it in.
+            ide::lens_command::RUN if cfg!(not(feature = "native")) => {}
             ide::lens_command::RUN => at.links.push((title, LensAction::Run)),
             _ => at.facts.push(title),
         }

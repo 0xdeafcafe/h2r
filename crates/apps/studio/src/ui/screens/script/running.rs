@@ -183,7 +183,8 @@ impl Running {
             let value = watched(live, what);
             let note = value.as_deref().unwrap_or("Not said yet");
             let does = if value.is_some() { "What the game last said" } else { "No script has asked the game for it since the level started" };
-            let line = Row::new(&format!("script-watch-{n}"), what).icon(Icon::Label).note(note).does(does);
+            let id = format!("script-watch-{n}");
+            let line = Row::new(&id, what).icon(Icon::Label).note(note).does(does);
             if line.trail(Icon::Close, "Stop watching", "Takes it off the list").show(ui).trail {
                 drop = Some(n);
             }

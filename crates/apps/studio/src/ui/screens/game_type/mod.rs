@@ -9,6 +9,10 @@ mod check;
 mod clock;
 mod levels;
 mod files;
+#[cfg(feature = "native")]
+mod game;
+#[cfg(not(feature = "native"))]
+#[path = "game_browser.rs"]
 mod game;
 mod map;
 mod options;
@@ -235,14 +239,7 @@ impl GameType {
         }
         #[cfg(not(feature = "native"))]
         bar::centred(ui, size::button(), || edits.off(Some("A browser cannot start another program")).show(ui));
-        bar::gap(ui);
-        let why = game::off(app);
-        let (words, does) = game::go(app);
-        let go = Button::new("rules-reload", words, does)
-            .icon(Icon::Play).key(Bound::Panel("Reload the script into the game")).off(why.as_deref());
-        if bar::centred(ui, size::button(), || go.show(ui)) {
-            game::reload(app);
-        }
+        game::verb(ui, app);
     }
 }
 
@@ -284,15 +281,18 @@ impl Screen for GameType {
         if !scripting(app) {
             return Vec::new();
         }
-        vec![
+        let mut all = vec![
             Pane::new("outline", "Outline", Icon::List, Place::Left),
             Pane::new("options", "Options", Icon::Settings, Place::Right),
             Pane::new("check", "Check", Icon::Done, Place::Right),
-            Pane::new("game", "In the game", Icon::Play, Place::Right),
+        ];
+        all.extend(game::pane());
+        all.extend([
             Pane::new("history", "History", Icon::Clock, Place::Right),
             Pane::new("scenarios", "Scenarios", Icon::Play, Place::Foot).size(size::SCENARIOS_PANE),
             Pane::new("problems", "Script problems", Icon::Warning, Place::Foot),
-        ]
+        ]);
+        all
     }
 
     fn starts_on(&self, place: Place) -> Option<&'static str> {

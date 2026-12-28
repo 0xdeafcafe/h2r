@@ -1,8 +1,12 @@
 //! Objects in the browser can draw the open level's models. Other levels
 //! have names in the index but no model bytes until opened.
 
+use std::sync::Arc;
+
 use tags::repo::TagKey;
+
 use super::App;
+use super::map_pack::Picture;
 
 #[path = "assemble.rs"]
 mod assemble;
@@ -17,6 +21,12 @@ pub(crate) struct ObjectPictures {
 }
 
 impl App {
+    /// The pictures of the palettes' things are read from every level of a
+    /// disc, which the page does not do.
+    pub(crate) fn object_picture(&mut self, _: &str) -> Option<Arc<Picture>> {
+        None
+    }
+
     pub(crate) fn begin_object_cutouts(&mut self) {
         self.start_cutouts();
     }
