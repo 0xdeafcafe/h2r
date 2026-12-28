@@ -175,7 +175,7 @@ impl Game {
     /// The step the start is at, for the button and the status bar.
     pub fn step(&self) -> Option<(&str, Option<f32>)> {
         match (&self.phase, &self.ready) {
-            (Phase::Starting { words, share }, _) | (Phase::Off, Ready::Making { words, share }) => Some((words, *share)),
+            (Phase::Starting { words, share }, _) | (Phase::Off, Ready::Making { words, share }) => Some((words.as_str(), *share)),
             _ => None,
         }
     }
