@@ -788,6 +788,10 @@ impl App {
             if let Some((_, panic)) = &phases.panic {
                 return panic.clone();
             }
+            // What it said last is how far it was, not what went wrong.
+            if state == "stopped" {
+                return "cancelled".to_owned();
+            }
             let system = lines
                 .iter()
                 .filter(|l| l["stream"] == "system")
@@ -798,7 +802,6 @@ impl App {
             match (stderr, system) {
                 (Some(e), _) if !e.trim().is_empty() => e.to_owned(),
                 (_, Some(e)) => e.to_owned(),
-                _ if state == "stopped" => "cancelled".to_owned(),
                 _ => "the bake failed (see Jobs)".to_owned(),
             }
         });
