@@ -1149,18 +1149,7 @@ impl LevelView {
             picture.poll(now);
         }
         self.look_from(app.session.camera(), now);
-        if app.scenario_bsps().len() > 1 && !app.run_takes_the_world() {
-            app.prepare_bsp_map();
-            let pictures = &mut app.areas.rendered.pictures;
-            if let Some(atlas) = &pictures.atlas {
-                for (i, overhead, rgba) in app.bsp_cache.step(self, &app.session, atlas) {
-                    pictures.receive(i, overhead, rgba);
-                    crate::perf::keep_drawing("BSP pictures");
-                }
-            }
-        } else {
-            app.bsp_cache = Default::default();
-        }
+
     }
 
     /// The process ended on its own: again after [`BACKOFF`], up to
@@ -1290,6 +1279,7 @@ impl Play {
         // had them.
         app.place_tools.plants_drawn = if by_game { BTreeSet::new() } else { view.plants_drawn(app.session.world_rev()) };
         app.pairing.level_view = view;
+        app.refresh_bsp_pictures();
         compare::drive(app, now);
         self.drive_handover(app, now);
         self.drive_upkeep(app, now);
@@ -1453,3 +1443,25 @@ fn set_background(_: u32, _: bool) -> bool {
 #[cfg(test)]
 #[path = "level_view/tests.rs"]
 pub(super) mod tests;
+
+impl App {
+    /// A headless client may read the finished pictures between shell
+    /// frames. The view and the API drain the same worker's replies.
+    pub(crate) fn refresh_bsp_pictures(&mut self) {
+        if self.scenario_bsps().len() < 2 {
+            self.bsp_cache = Default::default();
+            return;
+        }
+        if self.run_takes_the_world() || self.areas.rendered.live.on_level && !self.areas.rendered.live.held {
+            return;
+        }
+        self.prepare_bsp_map();
+        let pictures = &mut self.areas.rendered.pictures;
+        if let Some(atlas) = &pictures.atlas {
+            for (i, overhead, rgba) in self.bsp_cache.step(&self.pairing.level_view, &self.session, atlas) {
+                pictures.receive(i, overhead, rgba);
+                crate::perf::keep_drawing("BSP pictures");
+            }
+        }
+    }
+}

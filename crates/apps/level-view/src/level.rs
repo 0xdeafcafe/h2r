@@ -1234,3 +1234,104 @@ mod tests {
         assert_eq!(spare.step(at(102), false, 1, true), Goes::At(at(102) + KEPT_FOR), "and once is enough");
     }
 }
+
+#[cfg(test)]
+mod disc_bsp {
+    use super::*;
+    use crate::atlas::{Atlas, SIDE};
+    use scenario_edit::native_view::{NativeWorld, sketch::Readers};
+
+    // Independent of the renderer's depth and of the map's navigation masks.
+    // Include a half pixel along triangle edges for GPU subpixel rounding.
+    fn project(coverage: &mut [bool], camera: &frame_types::Mat4, triangle: [[f32; 3]; 3]) {
+        let p = triangle.map(|[x, y, z]| {
+            let [u, v, _, w] = frame_types::transform(camera, [x, y, z, 1.]);
+            [(1. + u / w) * SIDE as f32 * 0.5, (1. - v / w) * SIDE as f32 * 0.5]
+        });
+        let edges = [(p[0], p[1]), (p[1], p[2]), (p[2], p[0])].map(|(a,b)| {
+            let [dx,dy] = [b[0] - a[0], b[1] - a[1]];
+            (a, dx, dy, 0.5 * dx.hypot(dy))
+        });
+        let range = |k: usize| {
+            let coords = p.map(|a| a[k]);
+            let low = coords.into_iter().fold(f32::INFINITY, f32::min);
+            let high = coords.into_iter().fold(f32::NEG_INFINITY, f32::max);
+            (low - 0.5) as usize..((high + 1.5) as usize).min(SIDE)
+        };
+        for y in range(1) {
+            for x in range(0) {
+                let mut signs = [true, true];
+                for (a, dx, dy, epsilon) in edges {
+                    let d = dx * (y as f32 + 0.5 - a[1]) - dy * (x as f32 + 0.5 - a[0]);
+                    signs[0] &= d >= -epsilon;
+                    signs[1] &= d <= epsilon;
+                }
+                coverage[y * SIDE + x] |= signs[0] || signs[1];
+            }
+        }
+    }
+
+    #[test]
+    #[ignore = "reads the Halo 2 disc and draws the structures on a GPU"]
+    fn bsp_highlight_stays_inside_each_oldmombasa_structure() {
+        let path = std::env::var_os("H2_DISC").map(std::path::PathBuf::from)
+            .unwrap_or_else(|| std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../disc/halo2.iso"));
+        let mut session = scenario_edit::Session::new();
+        session.build_scenes = false;
+        session.open_disc(&path).unwrap();
+        let name = "03a_oldmombasa";
+        let source = session.disc_maps().iter().find(|(n, _)| n == name).unwrap().1.clone();
+        let (shapes, errors) = Readers::open(&source, 1, || {}).unwrap().shapes();
+        assert!(errors.is_empty(), "{errors:?}");
+        session.open(source).unwrap();
+        let atlas = Atlas::new(&session);
+        assert!(atlas.parts.len() > 1);
+        assert_eq!(atlas.parts.len(), shapes.len());
+        let ctx = gfx::GfxContext::headless().unwrap();
+        let worlds = Arc::new(Mutex::new(shapes.iter().map(|shape| {
+            NativeWorld::new(&ctx.device, &ctx.queue, &shape.plain_sketch(&HashMap::new()), Lighting::Flat)
+        }).collect::<Vec<_>>()));
+        let mut picture = LevelPicture::default();
+        for (i, part) in atlas.parts.iter().enumerate() {
+            let [x, y] = atlas.centre;
+            let (camera, size) = bsp_camera(&crate::wire::BspPicture {
+                name: name.into(), bsp: i, eye: part.eye, forward: part.forward,
+                overhead: Some([x, y, atlas.span, part.cut]),
+            });
+            let mut coverage = vec![false; SIDE * SIDE];
+            let matrix = camera.view_projection();
+            let tag = session.collision().unwrap().bsps[i];
+            let shape = shapes.iter().find(|s| s.bsp() == tag).unwrap();
+            let [surface, _] = shape.surface(&|_| false);
+            for (_, triangles) in surface {
+                for triangle in triangles { project(&mut coverage, &matrix, triangle.p); }
+            }
+            let mut pixels = |highlight| {
+                let level = level_picture::Level {
+                    worlds: &worlds, objects: None, collision: session.collision(),
+                    camera, fog: AtmosphereUniforms::NONE.view_fog, dressing: None,
+                    scene: Vec::new(), mist: None, air: None,
+                };
+                let look = LevelLook {
+                    view: Lighting::Flat, dynamic: false, sky: false, fog: false,
+                    bsps: Some(level_picture::BspLook {
+                        full: if highlight { vec![] } else { vec![i] },
+                        faded: vec![], highlight: highlight.then_some(i),
+                    }),
+                    ..Default::default()
+                };
+                let frame = picture.draw(&ctx, level, &look, size).frame;
+                gfx::readback::read_texture(&ctx, &frame.colour, wgpu::TextureAspect::All, 4, frame.size)
+            };
+            let plain = pixels(false);
+            let lit = pixels(true);
+            let mut count = 0;
+            for (p, (a, b)) in plain.chunks_exact(4).zip(lit.chunks_exact(4)).enumerate() {
+                if a[..3] == b[..3] { continue; }
+                assert!(coverage[p], "BSP {i} highlighted ({},{}) outside its mesh", p % SIDE, p / SIDE);
+                count += 1;
+            }
+            assert!(count > 0, "BSP {i} never lit up");
+        }
+    }
+}

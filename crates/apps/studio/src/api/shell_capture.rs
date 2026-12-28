@@ -182,16 +182,20 @@ pub(super) fn call(
         if let Some(density) = components {
             return h.components(density, frames, &out).map_err(|e| err(code::FAILED, format!("{e:#}")));
         }
+        // Restore focus before opening either popup. A capture creates a
+        // new ImGui context, even when the level itself is already warm.
+        let picker = app.areas.rendered.open_menu.take();
         if app.pairing.level_view.enabled {
             wait_for_level(&mut h, app).map_err(|e| err(code::FAILED, format!("{e:#}")))?;
         }
-        if menu.is_some() {
+        if menu.is_some() || picker == Some(true) {
             // Initial focus goes to the restored document. Opening a popup
             // before that focus transfer closes it on the very first frame.
             for _ in 0..3 {
                 h.frame(app, 1.0 / 60.0).map_err(|e| err(code::FAILED, format!("{e:#}")))?;
             }
             h.studio.want_menu = menu;
+            app.areas.rendered.open_menu = picker;
         }
         h.screenshot(app, frames, &out)
             .map_err(|e| err(code::FAILED, format!("{e:#}")))?;

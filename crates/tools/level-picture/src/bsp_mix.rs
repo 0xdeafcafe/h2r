@@ -38,9 +38,7 @@ fn visible(p: vec2i, present: u32) -> u32 {
     return group;
 }
 
-@fragment fn fs(c: Corner) -> @location(0) vec4f {
-    let p = vec2i(c.at.xy);
-    let group = visible(p, c.present);
+fn colour(p: vec2i, group: u32, present: u32) -> vec4f {
     if group == 2u {
         let grey = dot(textureLoad(faded, p, 0).rgb, vec3f(0.2126, 0.7152, 0.0722));
         return vec4f(vec3f(grey / 3.0), 1.0);
@@ -51,16 +49,29 @@ fn visible(p: vec2i, present: u32) -> u32 {
         let last = vec2i(textureDimensions(highlight)) - vec2i(1);
         let dx = vec2i(1, 0);
         let dy = vec2i(0, 1);
-        if visible(max(p - dx, vec2i(0)), c.present) != 4u ||
-           visible(max(p - dy, vec2i(0)), c.present) != 4u ||
-           visible(min(p + dx, last), c.present) != 4u ||
-           visible(min(p + dy, last), c.present) != 4u {
+        if visible(max(p - dx, vec2i(0)), present) != 4u ||
+           visible(max(p - dy, vec2i(0)), present) != 4u ||
+           visible(min(p + dx, last), present) != 4u ||
+           visible(min(p + dy, last), present) != 4u {
             return vec4f(accent, 1.0);
         }
         return vec4f(mix(textureLoad(highlight, p, 0).rgb, accent, 0.36), 1.0);
     }
     // Full colour also supplies the sky, including when only one group drew.
     return vec4f(textureLoad(full, p, 0).rgb, 1.0);
+}
+
+struct Pixel {
+    @location(0) rgb: vec4f,
+    @builtin(frag_depth) depth: f32,
+}
+@fragment fn fs(c: Corner) -> Pixel {
+    let p = vec2i(c.at.xy);
+    let group = visible(p, c.present);
+    var z = textureLoad(full_z, p, 0);
+    if group == 2u { z = textureLoad(faded_z, p, 0); }
+    if group == 4u { z = textureLoad(highlight_z, p, 0); }
+    return Pixel(colour(p, group, c.present), z);
 }
 ";
 
@@ -89,7 +100,13 @@ fn pipeline(device: &wgpu::Device) -> wgpu::RenderPipeline {
             targets: &[Some(COLOUR_FORMAT.into())],
         }),
         primitive: Default::default(),
-        depth_stencil: None,
+        depth_stencil: Some(wgpu::DepthStencilState {
+            format: native_render::frame_graph::targets::DEPTH_FORMAT,
+            depth_write_enabled: Some(true),
+            depth_compare: Some(wgpu::CompareFunction::Always),
+            stencil: Default::default(),
+            bias: Default::default(),
+        }),
         multisample: Default::default(),
         multiview_mask: None,
         cache: None,
@@ -101,9 +118,14 @@ fn pipeline(device: &wgpu::Device) -> wgpu::RenderPipeline {
 pub struct Mixer {
     pipeline: Option<wgpu::RenderPipeline>,
     picture: Option<wgpu::Texture>,
+    depth: Option<wgpu::Texture>,
 }
 
 impl Mixer {
+    pub fn depth(&self) -> wgpu::Texture {
+        self.depth.as_ref().expect("a mixed frame").clone()
+    }
+
     /// At least one group must be present. Each needs its own scene targets
     /// at the same size, with the same projection. The next mix at that size
     /// reuses the returned texture.
@@ -119,6 +141,17 @@ impl Mixer {
         let first = full.or(faded).or(highlight).expect("a BSP group to draw");
         let size = first.colour.size();
         if self.picture.as_ref().is_none_or(|t| t.size() != size) {
+            self.depth = Some(device.create_texture(&wgpu::TextureDescriptor {
+                label: Some("BSP depth under editor overlays"),
+                size,
+                mip_level_count: 1,
+                sample_count: 1,
+                dimension: wgpu::TextureDimension::D2,
+                format: native_render::frame_graph::targets::DEPTH_FORMAT,
+                usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC
+                    | wgpu::TextureUsages::TEXTURE_BINDING,
+                view_formats: &[],
+            }));
             self.picture = Some(device.create_texture(&wgpu::TextureDescriptor {
                 label: Some("BSP picture"),
                 size,
@@ -162,9 +195,21 @@ impl Mixer {
         });
         let mut encoder = device.create_command_encoder(&Default::default());
         let target = picture.create_view(&Default::default());
+        let depth = self.depth().create_view(&Default::default());
         {
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("BSP mix"),
+                depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
+                    view: &depth,
+                    depth_ops: Some(wgpu::Operations {
+                        load: wgpu::LoadOp::Clear(1.0),
+                        store: wgpu::StoreOp::Store,
+                    }),
+                    stencil_ops: Some(wgpu::Operations {
+                        load: wgpu::LoadOp::Clear(0),
+                        store: wgpu::StoreOp::Store,
+                    }),
+                }),
                 color_attachments: &[Some(wgpu::RenderPassColorAttachment {
                     view: &target,
                     depth_slice: None,

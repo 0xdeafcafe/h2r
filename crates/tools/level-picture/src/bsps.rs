@@ -20,7 +20,7 @@ impl LevelPicture {
         };
         let groups = [b.full.as_slice(), b.faded.as_slice(), b.highlight.as_slice()];
         let mut frames: [Option<Drawn>; 3] = Default::default();
-        let mut pass = 0;
+        let mut pass: usize = 0;
         for (frame, group) in frames.iter_mut().zip(groups) {
             if group.is_empty() {
                 continue;
@@ -44,6 +44,7 @@ impl LevelPicture {
         let mut drawn = frames.into_iter().flatten().next().unwrap();
         if let Some(colour) = colour {
             drawn.frame.colour = colour;
+            drawn.frame.depth = self.mixer.depth();
         }
         drawn
     }

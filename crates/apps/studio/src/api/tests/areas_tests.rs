@@ -261,3 +261,15 @@ fn the_rendered_bsp_reads_no_game_and_a_pick_frames_without_switching() {
     assert_eq!(e.code, code::REFUSED, "{e}");
     assert!(e.message.contains("floor"), "the refusal names the level's BSPs: {e}");
 }
+
+#[test]
+fn area_map_writes_the_picker_picture_for_a_single_structure() {
+    let t = Temp::new("area-map");
+    let (mut api, mut app) = plain(&t);
+    let status = call(&mut api, &mut app, m::AREA_RENDERED, json!({}));
+    assert_eq!(status["bsps"][0]["picture"], "shape");
+    let out = t.path("plan.png");
+    let reply = call(&mut api, &mut app, m::AREA_MAP, json!({"out":out}));
+    assert_eq!((reply["width"].as_u64(), reply["height"].as_u64()), (Some(360), Some(360)));
+    assert!(std::fs::read(out).unwrap().starts_with(b"\x89PNG"));
+}

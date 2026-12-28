@@ -1,7 +1,7 @@
 # Editing the level's geometry in the Geometry tool
 
 Status: Partly built (the whole BSP: the tool with its bar, pane and keys, the operations, selection, soft shaping, the viewport gizmo, retexturing, painting and a shader dropped on the surface are built; re-clustering and face-only paint are not, see the [plan](notes/2026-12-07-whole-bsp-editing.md)). The [proof walk](proof-walks.md) targets a base wall on Coagulation. A game run with a saved geometry patch remains unverified.
-Code: `crates/apps/studio/src/app/bsp_edit.rs` (`BspAction`, `App::bsp_status`, `App::save_bsp`, `geometry_map`), `crates/apps/studio/src/ui/screens/world/geometry/` (`Geometry`, `Form`), `crates/apps/studio/src/viewport/bsp_area.rs` (`area_input`, `bsp_tab`), `crates/apps/studio/src/app/geometry_kind.rs` (`GeometryKind`, `CollisionView`), `crates/apps/studio/src/api/bsp_mesh.rs` (`bsp.mesh.*`), `crates/apps/studio/src/app/package_doc/map_patch.rs` (`put_map_patch`, `mesh_patch_files`), `crates/tools/geometry-edit/src/bsp_step.rs` (`keep_collision`, `rebuild_collision`, `CollisionState`, `lightmap_stale`), `crates/tools/mesh-edit/src/coplanar.rs` (`coplanar_faces`), the whole BSP: `crates/apps/studio/src/app/bsp_whole.rs` (`WholeAction`), `crates/apps/studio/src/app/bsp_build.rs` (`BuildOp`, `BuildTools`), `crates/tools/geometry-edit/src/{whole_build,health}.rs`, `crates/apps/studio/src/app/bsp_surface.rs` (`surface_plan`, `surface_apply`), `crates/apps/studio/src/api/bsp_whole.rs` (`bsp.whole.*`), `crates/tools/geometry-edit/src/whole.rs` (`Whole`), `GeometrySession::{open_structure, apply_many}`. The rendered BSP: `crates/apps/studio/src/app/rendered_bsp.rs` (`RenderedBsp`, `App::update_bsp`), `crates/apps/studio/src/play/rendered_bsp.rs` (`Play::pump_rendered_bsp`), `crates/apps/studio/src/ui/areas/cells.rs` (`bsp_menu`, `picker`), `crates/apps/studio/src/ui/areas.rs` (`bsp_picker`, `rendered_note`, `level_details_row`), `crates/apps/studio/src/api/areas.rs` (`area.rendered`, `area.render`). Tests: `app::rendered_bsp::tests`, `ui::areas::tests`, `ui::screens::world::geometry::stage_tests`, `ui::uv::tests`, `geometry_edit::whole::tests`, `api::tests::bsp_whole_tests`, `geometry_edit::session::bsp_step::tests`, `mesh_edit::coplanar::tests`, `app::bsp_edit::tests`, `app::geometry_kind::tests`, `ui::screens::world::geometry::tests`, `app::bsp_build::tests`, `viewport::bsp_build::tests`, `geometry_edit::session::health::tests`, `api::tests::bsp_mesh_tests`, `api::tests::areas_tests`, `agent::sim::tests` (`a_queued_bsp_switch_answers_at_once_and_sim_bsps_reads_it_pending_until_the_switch`).
+Code: `crates/apps/studio/src/app/bsp_edit.rs` (`BspAction`, `App::bsp_status`, `App::save_bsp`, `geometry_map`), `crates/apps/studio/src/ui/screens/world/geometry/` (`Geometry`, `Form`), `crates/apps/studio/src/viewport/bsp_area.rs` (`area_input`, `bsp_tab`), `crates/apps/studio/src/app/geometry_kind.rs` (`GeometryKind`, `CollisionView`), `crates/apps/studio/src/api/bsp_mesh.rs` (`bsp.mesh.*`), `crates/apps/studio/src/app/package_doc/map_patch.rs` (`put_map_patch`, `mesh_patch_files`), `crates/tools/geometry-edit/src/bsp_step.rs` (`keep_collision`, `rebuild_collision`, `CollisionState`, `lightmap_stale`), `crates/tools/mesh-edit/src/coplanar.rs` (`coplanar_faces`), the whole BSP: `crates/apps/studio/src/app/bsp_whole.rs` (`WholeAction`), `crates/apps/studio/src/app/bsp_build.rs` (`BuildOp`, `BuildTools`), `crates/tools/geometry-edit/src/{whole_build,health}.rs`, `crates/apps/studio/src/app/bsp_surface.rs` (`surface_plan`, `surface_apply`), `crates/apps/studio/src/api/bsp_whole.rs` (`bsp.whole.*`), `crates/tools/geometry-edit/src/whole.rs` (`Whole`), `GeometrySession::{open_structure, apply_many}`. The rendered BSP: `crates/apps/studio/src/app/rendered_bsp.rs` (`RenderedBsp`, `App::update_bsp`), `crates/apps/studio/src/play/rendered_bsp.rs` (`Play::pump_rendered_bsp`), `crates/apps/studio/src/ui/areas/cells.rs` (`bsp_menu`, `picker`), `crates/apps/studio/src/ui/areas.rs` (`bsp_picker`, `rendered_note`, `level_details_row`), `crates/apps/studio/src/api/areas.rs` (`area.rendered`, `area.render`, `area.map`). Tests: `app::rendered_bsp::tests`, `ui::areas::tests`, `ui::screens::world::geometry::stage_tests`, `ui::uv::tests`, `geometry_edit::whole::tests`, `api::tests::bsp_whole_tests`, `geometry_edit::session::bsp_step::tests`, `mesh_edit::coplanar::tests`, `app::bsp_edit::tests`, `app::geometry_kind::tests`, `ui::screens::world::geometry::tests`, `app::bsp_build::tests`, `viewport::bsp_build::tests`, `geometry_edit::session::health::tests`, `api::tests::bsp_mesh_tests`, `api::tests::areas_tests`, `agent::sim::tests` (`a_queued_bsp_switch_answers_at_once_and_sim_bsps_reads_it_pending_until_the_switch`).
 Switch: none (Edit > Allow unverified geometry writes gates the save).
 
 World → Geometry opens the level as one mesh. Pick a point, edge, face
@@ -261,10 +261,32 @@ Offsets are within one scenario row. See `map::scenario_layout`,
 ## The rendered BSP
 
 On a level with several structures, **Shift+L** or the name in the
-World bar opens the list. The dot marks the current structure. Picking
-one frames it immediately. **Only this BSP** in Level filters placements,
+World bar opens the BSP picker. The World keeps the current structure
+in colour and fades the others to grey at a third of their brightness.
+**Only this BSP** in Level hides the others and filters placements,
 triggers in world space, squads and the structure tree. **Here** marks
-squads in this structure. The game reads a single structure at a time.
+squads in this structure. A single structure and play keep their usual
+picture.
+
+The plan at the left looks north (+Y) up. Its arrow follows the camera.
+Each row at the right shows a standing view and the structure's file
+name. Hover either side to preview a BSP on both sides and outline its
+visible surfaces in the World. Click to enter at the standing view and
+hold there. Repeat a click on overlapping floors to cycle the structures
+at that point. The arrows preview, Enter picks and Escape cancels the
+preview. Hover a squad or a structure warning in Problems for the same
+picture of the squad's BSP or the proposed destination.
+
+`level_view::atlas::Atlas` fits the pathfinding floors, using upward
+collision faces for a structure with no floor sectors. Each structure
+keeps its own polygon mask, including at overlaps. A long lens looks
+down with the near plane just above the area-weighted 80th percentile
+of its floor heights. A player start, squad start or the largest floor
+gives the standing eye. Horizontal rays find an open view along the
+ground. Until a picture arrives, the row shows the floor shape. The
+browser uses these shapes throughout. Native Studio stores the two
+views per BSP in `studio/bsp-pictures/v1/<map SHA-256>/` under the cache
+directory. Packages carry none of these pictures.
 
 **Follow me** is on by default. It gives priority
 to the playing game, the shot at the playhead, the latest selection and
@@ -277,13 +299,16 @@ current structure. Outside all leaves it tries every structure's floor.
 The camera keeps a 0.1 unit margin at seams. Bounds are for framing.
 
 `Play::pump_rendered_bsp` sends `sim.bsp.switch {bsp, queue: true}`
-only to a held game. Studio keeps the level drawing through the switch,
-until status names the target and a new game frame arrives. After a
+only to a held game. While editing a multi-structure level, Studio
+keeps the renderer's picture even when the game confirms the switch. After a
 refusal or 60 seconds without confirmation, **Try again** retries the
 current target. Only one request goes out at a time.
 
 `area.rendered` separates Studio's `current` from the game's `rendered`.
 `area.render` accepts a name or index in `bsp`, or `follow: true`.
+`area.rendered` includes each row's `picture` and overhead `map` state
+(`shape` or `ready`). `area.map {"out":"…/plan.png"}` writes the same
+360 × 360 plan, including the camera and preview, outside Git.
 **Draw BSP switch volume** in Level structure still takes the Volume
 tool. Draw the trigger, then set **Change structure here** in Properties.
 
