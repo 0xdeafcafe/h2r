@@ -67,7 +67,7 @@ maker runs. The sandbox also needs a Halo 1 drive donor of its type.
 |---|---|
 | Code | Vehicle contact data and limits are described in [Object update bodies and units](../../engine/sim-objects/object-update-bodies-units.md#the-vehicle-body-a-definition-needs). |
 | Test | Invented wheel, track, hover and flight inputs cover read-back, failure rollback, seat duplication and contact checks. |
-| V | `reads_retail_drive_sources_when_the_disc_is_present` reads donor records and rider animation modes from the local disc when available. |
+| Code | `reads_retail_drive_sources_when_the_disc_is_present` exercises donor records and rider animation modes when the local disc is available. |
 
 ## Not verified
 
