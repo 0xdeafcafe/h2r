@@ -347,3 +347,27 @@ fn home_reads_the_held_session_and_continues_it_only_when_it_checks_out() {
     assert_eq!(r["tool"], tool_name(ToolKind::Hud));
     assert!(call(&mut api, &mut kept, m::GET_STARTED_READ, json!({}))["continue"].is_null());
 }
+
+#[test]
+fn a_string_written_by_a_call_is_a_step_undo_takes_back() {
+    let t = Temp::new("string-undo");
+    let map = t.path("example.map");
+    std::fs::write(&map, fixture::fixture_with_string(0x0800_0001, "Hello")).unwrap();
+    let mut app = App::new();
+    app.set_data_root(t.path("data"));
+    app.dispatch(Action::OpenSource(map));
+    let mut api = Api::new();
+    let write = |api: &mut Api, app: &mut App, text: &str| call(api, app, m::STRINGS_SET, json!({"id": KEY, "language": "en", "text": text}));
+    let drafts = |api: &mut Api, app: &mut App| call(api, app, m::STRINGS_DRAFT_LIST, json!({}));
+    assert_eq!(write(&mut api, &mut app, "Hunter")["changed"], true);
+    assert_eq!(write(&mut api, &mut app, "Seeker")["changed"], true);
+
+    // Each write is a step, with the level in front too.
+    let undone = call(&mut api, &mut app, m::DOC_UNDO, json!({"doc": "strings"}));
+    assert_eq!((&undone["done"], &undone["can_redo"]), (&json!(true), &json!(true)), "{undone}");
+    assert_eq!(drafts(&mut api, &mut app)["drafts"][0]["text"], "Hunter");
+    call(&mut api, &mut app, m::DOC_UNDO, json!({"doc": "strings"}));
+    assert_eq!(drafts(&mut api, &mut app)["drafts"][0]["text"], "Hello");
+    call(&mut api, &mut app, m::STRINGS_DRAFT_SAVE, json!({"all": true}));
+    assert_eq!(drafts(&mut api, &mut app)["drafts"], json!([]), "the former words are saved");
+}

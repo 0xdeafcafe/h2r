@@ -71,6 +71,19 @@ fn step_model(app: &mut App, undo: bool) -> Reply {
     Ok(json!({ "done": if undo { before.0 } else { before.1 }, "can_undo": u, "can_redo": r, "log": log }))
 }
 
+/// The history of the strings, whatever is in front.
+const STRINGS: &str = "strings";
+
+/// Undo or redo of the strings: a step puts drafts back, which
+/// `strings.draft.save` writes.
+fn step_strings(app: &mut App, undo: bool) -> Value {
+    let did = app.string_drafts.step(undo);
+    app.strings_draft_changed();
+    let (u, r) = app.string_drafts.can_step();
+    let log: Vec<String> = did.iter().map(|name| format!("{}: {name}", if undo { "Undid" } else { "Redid" })).collect();
+    json!({ "done": did.is_some(), "can_undo": u, "can_redo": r, "log": log })
+}
+
 /// A picture's step that only the model's page takes says which call does.
 fn or_on_the_model(mut e: RpcError, undo: bool) -> RpcError {
     if e.message.contains(on_the_model(undo)) {
@@ -260,6 +273,9 @@ pub fn call(app: &mut App, method: &str, p: &P) -> Reply {
             let undo = method == m::DOC_UNDO;
             if p.opt_str("doc")? == Some(MODEL) {
                 return step_model(app, undo);
+            }
+            if p.opt_str("doc")? == Some(STRINGS) {
+                return Ok(step_strings(app, undo));
             }
             if let Some(doc) = tag_tab(app, p)? {
                 let before = app.doc_can(doc);

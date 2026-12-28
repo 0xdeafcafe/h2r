@@ -255,6 +255,14 @@ impl StringDrafts {
         self.wrote();
     }
 
+    /// `key`'s text was written to its package with no draft of it first,
+    /// one step. Undo brings back what the game showed before, `was`, as a
+    /// draft.
+    pub(crate) fn written_over(&mut self, key: &DraftKey, was: String) {
+        self.saved(key);
+        self.push(format!("Edit {}", key.id), vec![Change { key: key.clone(), was: Some(was), shown: None }]);
+    }
+
     /// The package's own text for `key`, which was `words`, was taken out.
     /// Undo brings it back as a draft.
     pub(crate) fn taken_out(&mut self, key: &DraftKey, words: String) {
@@ -453,6 +461,18 @@ mod tests {
         let before = d.steps(true).count();
         d.saved(&fr);
         assert_eq!(d.steps(true).count(), before - 1, "there is nothing to go back to");
+    }
+
+    #[test]
+    fn a_text_written_at_once_is_a_step_of_its_own() {
+        let mut d = StringDrafts::default();
+        let en = key("a", "en", "scratch");
+        d.written_over(&en, "Hello".into());
+        assert!(d.is_empty() && d.can_step().0);
+        assert_eq!(d.step(true).as_deref(), Some("Edit 0x08000001"));
+        assert_eq!(d.get(&en), Some("Hello"));
+        d.step(false);
+        assert!(d.is_empty(), "the package has it");
     }
 
     #[test]

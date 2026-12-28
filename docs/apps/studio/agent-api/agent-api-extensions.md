@@ -76,6 +76,9 @@ the window and the API stay one path.
   changes. A key the map lacks in that language is `REFUSED`, and a
   strings file that does not read is `REFUSED` and left as it is. It
   answers `{package, file, map, id, language, text, changed}`.
+  A write is a step of the strings' history: `doc.undo {"doc": "strings"}`,
+  or Undo with the Strings page in front, brings what was there before back
+  as a draft, which `strings.draft.save` writes.
   `strings.reset {id, language, package?, map?}` takes the line out (the last
   one takes the file and the item) and answers `{..., removed}`; a string
   with no override is `removed: false`.

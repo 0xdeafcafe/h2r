@@ -415,6 +415,18 @@ fn draft_row(key: &DraftKey, text: &str) -> Value {
     })
 }
 
+/// What the game shows for string `id` of the open map with `package`: the
+/// package's line, or the map's own text.
+fn now_says(app: &App, map: &str, package: &str, id: StringId, language: Language) -> Result<Option<String>, RpcError> {
+    let lines = read_strict(&app.data_root(), package, map)?;
+    if let Some(line) = lines.into_iter().find(|o| o.id == id && o.language == language) {
+        return Ok(Some(line.text));
+    }
+    let read = Localization::read(&mut open_map(app)?);
+    let loc = read.map_err(|e| err(code::REFUSED, format!("the map's localization is not readable: {e}")))?;
+    Ok(loc.first_text(id, language))
+}
+
 /// Write one override to `package` and note the reload it waits on; whether
 /// the file changed. The string's draft for that package is spent.
 fn write_one(
@@ -482,7 +494,12 @@ fn set(app: &mut App, p: &P) -> Reply {
             "drafts": app.string_drafts.len(),
         }));
     }
+    let was = now_says(app, &map, &package, id, language)?;
     let changed = write_one(app, &map, &package, id, language, text)?;
+    if changed && let Some(was) = was {
+        app.string_drafts.written_over(&draft_key(&map, &package, id, language), was);
+        app.strings_draft_changed();
+    }
     Ok(json!({
         "package": package,
         "file": overrides::file_for(&map),
