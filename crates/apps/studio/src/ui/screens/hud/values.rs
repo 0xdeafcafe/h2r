@@ -68,6 +68,16 @@ const KNOWN: [(u32, &str, &str); 3] = [
     (0x40, "Not through a sight", "While nothing is looked at through a sight"),
 ];
 
+const SHOW: [&str; 4] = ["show_a", "show_b", "show_c", "show_d"];
+const HIDE: [&str; 4] = ["hide_a", "hide_b", "hide_c", "hide_d"];
+
+fn condition_count(widget: &Widget, keys: [&str; 4]) -> usize {
+    keys.into_iter().filter_map(|field| match widget.get(field) {
+        Some(Value::Int(bits)) => Some((bits as u16).count_ones() as usize),
+        _ => None,
+    }).sum()
+}
+
 const MIRRORS: [Flag<'static>; 2] = [
     Flag { bit: 0, name: "Left to right", does: "Draws the picture the other way round" },
     Flag { bit: 1, name: "Top to bottom", does: "Draws the picture upside down" },
@@ -196,8 +206,13 @@ pub(super) fn offset_head(ui: &Ui) {
 impl Values {
     /// A band, and whether it is open. All but `folded` start open.
     pub(super) fn band(&mut self, ui: &Ui, words: &'static str, folded: bool) -> bool {
+        self.counted_band(ui, words, folded, 0)
+    }
+
+    fn counted_band(&mut self, ui: &Ui, words: &'static str, folded: bool, count: usize) -> bool {
         let open = self.open.entry(words).or_insert(!folded);
-        opens(ui, &format!("hud-band-{words}"), words, "", open)
+        let note = if count == 0 { String::new() } else { count.to_string() };
+        opens(ui, &format!("hud-band-{words}"), words, &note, open)
     }
 
     pub(super) fn draw(&mut self, cx: &mut Cx<'_, '_>, f: &Facts, desk: &mut Desk, words: &mut super::Said<'_>) {
@@ -252,9 +267,6 @@ impl Values {
             fact(ui, "hud-size", "Size", piece.keeps.unwrap_or("The size of the piece in pixels"), &format!("{:.0} × {:.0} px", r - l, b - t));
             over::inline(cx, f, desk, false);
         }
-        if self.band(ui, "Margins", true) {
-            self.margins(cx, f, desk, piece);
-        }
         match key.kind {
             WidgetKind::Bitmap => {
                 if self.band(ui, "Looks", false) {
@@ -267,16 +279,20 @@ impl Values {
                 }
             }
         }
-        if self.band(ui, "Reads", true) {
+        let reads = w.inputs().into_iter().filter(|input| *input != 0).count();
+        if self.counted_band(ui, "Reads", true, reads) {
             self.reads(cx, &of, key, &w);
         }
-        if self.band(ui, "Shows when", true) {
+        if self.counted_band(ui, "Shows when", true, condition_count(&w, SHOW)) {
             self.shows(cx, desk, &of, key, &w, "show");
         }
-        if self.band(ui, "Hides when", true) {
+        if self.counted_band(ui, "Hides when", true, condition_count(&w, HIDE)) {
             self.shows(cx, desk, &of, key, &w, "hide");
         }
         if self.band(ui, "More", true) {
+            if self.band(ui, "Margins", true) {
+                self.margins(cx, f, desk, piece);
+            }
             self.more(cx, desk, &of, key, &w);
         }
     }
@@ -285,6 +301,14 @@ impl Values {
     /// no row for.
     fn more(&mut self, cx: &mut Cx<'_, '_>, desk: &mut Desk, of: &Of<'_>, key: WidgetKey, w: &Widget) {
         let ui = cx.ui;
+        if key.kind == WidgetKind::Bitmap {
+            let active = cx.app.hud.state.mode;
+            for mode in Mode::ALL.into_iter().filter(|mode| *mode != active) {
+                self.sequence(cx, desk, of, key, w, mode);
+            }
+            let tip = Tip::new("Mirrored", "Draws the picture turned over");
+            self.bits(cx, desk, of, key, ("flags", "flags"), w.flags(), tip, &MIRRORS);
+        }
         if let Some(Value::Int(now)) = w.get("special") {
             let path = of.path("special");
             let stands = cx.studio.tags.panel.stands(doc(cx.app, of), of.tag, &path);
@@ -402,28 +426,30 @@ impl Values {
     fn looks(&mut self, cx: &mut Cx<'_, '_>, desk: &mut Desk, of: &Of<'_>, key: WidgetKey, w: &Widget) {
         self.tag(cx, of, "bitmap", "Picture", "The bitmap it draws", *b"bitm");
         self.tag(cx, of, "shader", "Material", "What the picture is drawn with", *b"shad");
+        let mode = cx.app.hud.state.mode;
+        self.sequence(cx, desk, of, key, w, mode);
+    }
+
+    fn sequence(&mut self, cx: &mut Cx<'_, '_>, desk: &mut Desk, of: &Of<'_>, key: WidgetKey, w: &Widget, mode: Mode) {
         let ui = cx.ui;
-        const KEYS: [&str; 3] = ["seq0", "seq1", "seq2"];
-        for ((mode, (field, words)), key_name) in Mode::ALL.into_iter().zip(SHAPES).zip(KEYS) {
-            let path = of.path(&format!("sequence_{field}"));
-            let stands = cx.studio.tags.panel.stands(doc(cx.app, of), of.tag, &path);
-            let mut v = f32::from(w.sequence(mode));
-            let value = format!("{v:.0}");
-            let name = format!("Image, {}", words.to_lowercase());
-            let tip = Tip::new(&name, "Which of the bitmap's images it draws in this shape of the screen").note(&path);
-            let mut moved = false;
-            let row = Property { id: &path, tip, change: stands.change, was: &stands.was, value: &value, selected: cx.app.hud.state.mode == mode, off: of.off, ..Property::default() };
-            let hit = row.show(ui, |w, _| {
-                moved = Number::new(&path, tip, w).step(0.05, 0).change(stands.change).off(of.off).show(ui, &mut v);
-            });
-            if moved {
-                let to = v.round().clamp(-1.0, 127.0) as i64;
-                cx.actions.push(Action::HudPut(key, vec![(key_name, Value::Int(to))], "image".into(), desk.run.typed()));
-            }
-            back(cx, of, &path, &hit);
+        let (field, words) = SHAPES[mode as usize];
+        let key_name = ["seq0", "seq1", "seq2"][mode as usize];
+        let path = of.path(&format!("sequence_{field}"));
+        let stands = cx.studio.tags.panel.stands(doc(cx.app, of), of.tag, &path);
+        let mut v = f32::from(w.sequence(mode));
+        let value = format!("{v:.0}");
+        let name = format!("Image, {}", words.to_lowercase());
+        let tip = Tip::new(&name, "Which of the bitmap's images it draws in this shape of the screen").note(&path);
+        let mut moved = false;
+        let row = Property { id: &path, tip, change: stands.change, was: &stands.was, value: &value, selected: cx.app.hud.state.mode == mode, off: of.off, ..Property::default() };
+        let hit = row.show(ui, |w, _| {
+            moved = Number::new(&path, tip, w).step(0.05, 0).change(stands.change).off(of.off).show(ui, &mut v);
+        });
+        if moved {
+            let to = v.round().clamp(-1.0, 127.0) as i64;
+            cx.actions.push(Action::HudPut(key, vec![(key_name, Value::Int(to))], "image".into(), desk.run.typed()));
         }
-        let tip = Tip::new("Mirrored", "Draws the picture turned over");
-        self.bits(cx, desk, of, key, ("flags", "flags"), w.flags(), tip, &MIRRORS);
+        back(cx, of, &path, &hit);
     }
 
     fn text(&mut self, cx: &mut Cx<'_, '_>, desk: &mut Desk, of: &Of<'_>, key: WidgetKey, w: &Widget) {
@@ -474,8 +500,6 @@ impl Values {
     }
 
     fn shows(&mut self, cx: &mut Cx<'_, '_>, desk: &mut Desk, of: &Of<'_>, key: WidgetKey, w: &Widget, which: &str) {
-        const SHOW: [&str; 4] = ["show_a", "show_b", "show_c", "show_d"];
-        const HIDE: [&str; 4] = ["hide_a", "hide_b", "hide_c", "hide_d"];
         const NAMES: [&str; 4] = ["Any of", "Or any of", "Or any of these", "Or any of those"];
         let keys = if which == "show" { SHOW } else { HIDE };
         for (n, field) in keys.into_iter().enumerate() {
@@ -618,8 +642,8 @@ impl Values {
         }
         if self.band(ui, "Place", false) {
             self.box_of(cx, f, desk, piece, 0);
-            over::inline(cx, f, desk, false);
             self.margins(cx, f, desk, piece);
+            over::inline(cx, f, desk, false);
         }
         let Front::Menu(_) = &f.front else {
             if piece.text.is_some() && self.band(ui, "Text", false) {
@@ -769,7 +793,6 @@ impl Values {
             }
             None => super::super::parts::words_in(ui, "The screen's code draws it"),
         }
-        ui.dummy([1.0, size::ROW * 0.5]);
     }
 }
 

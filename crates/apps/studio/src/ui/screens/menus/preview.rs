@@ -59,14 +59,17 @@ fn icon_of(icon: Icon, wrong: bool) -> Icon {
 pub(super) fn draw(cx: &mut Cx<'_, '_>, front: Option<&Front>) -> f32 {
     let (ui, room) = (cx.ui, cx.room);
     let top = ui.cursor_screen_pos()[1];
-    let play = cx.app.menus.walk.on || front.is_some_and(Front::is_menu);
-    let right = size::TOOL * if play { 3.0 } else { 2.0 };
+    let playing = cx.app.menus.walk.on;
+    let play = (playing || front.is_some_and(Front::is_menu)).then(|| super::walk::button(front, playing));
+    let right = play.map_or(0.0, |button| button.natural(ui) + bar::GAP) + 2.0 * size::TOOL + bar::NEXT;
     bar::pane_bar(ui, "menus-preview", room[0], right, |end, available| match end {
         bar::End::Left => settings(cx, front, available),
         bar::End::Right => {
-            if play {
-                super::walk::button(cx, front);
-                bar::next(ui);
+            if let Some(play) = play {
+                if bar::centred(ui, size::field(), || play.show(ui)) {
+                    cx.actions.push(Action::Menus(MenusAction::Play(!playing)));
+                }
+                bar::gap(ui);
             }
             let safe = cx.app.menus.safe;
             let does = "Marks how much of a menu every television shows, and where a HUD is held";
@@ -111,11 +114,11 @@ impl Field {
 
     fn width(self, ui: &Ui) -> f32 {
         match self {
-            Self::Size => 144.0,
+            Self::Size => 124.0,
             Self::Width => 76.0,
             Self::Players => 104.0,
             Self::Position => tabs::switch_width(ui, &POSITIONS),
-            Self::Language => 120.0,
+            Self::Language => 116.0,
             Self::Words => tabs::switch_width(ui, &WORDS),
         }
     }

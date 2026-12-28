@@ -154,11 +154,10 @@ changes to another file. Its pieces are moved and changed; adding and taking awa
 needs a level. A HUD of the level is not drawn while such a map has unsaved
 changes.
 
-**Placement** compares the selected piece at 4:3, 16:9 Edges, 21:9 Edges and
+**Placement** opens at the foot of HUD Design and compares the selected piece at 4:3, 16:9 Edges, 21:9 Edges and
 21:9 Centred over the level backdrop. Choose a picture to try its size and position. The three stored
 offsets belong to player splits. No comparison changes them. A hidden piece
-has an outline. Below the comparisons are the placement rules, each
-with how it is known: read in the game's code, seen in the game, or only assumed
+has an outline. The **Placement rules** band below the comparisons gives the evidence for each rule: read in the game's code, seen in the game, or only assumed
 (`hud_edit::place::RULES`).
 
 ## The picture
@@ -544,7 +543,7 @@ the preview to that sprite's rectangle and replaces those pixels in the atlas.
 | View | Of a screen of ours, with no piece picked: the view it is on and its options ([Kit](#kit)) |
 | Part, Icon | Of a piece the kit put on the screen: what it is, its name in the file, and the way to it in the Kit ([Parts](#parts)). Of a package's HUD: also which pieces have moved in it, and buttons to put them back and to pick all of it |
 | Place | A HUD's: the corner it is held to, and Across and Down in pixels for each of the three shapes. A menu's: Left, Top, Width and Height in pixels. Both: the size and the [margins](#measure) |
-| Looks | The picture and the material as one line each, with the picture itself in the tooltip; which image, for each shape; mirrored |
+| Looks | The picture and material, with the picture itself in the tooltip, and the image for the shape shown. **More** holds the images for the other shapes and mirroring |
 | Text | The string as one line; how it lines up; the font for each shape; what it writes instead of the string |
 | Reads | The values the game hands it, by name, with the number each has in the state shown |
 | Shows when, Hides when | The conditions that show it and those that hide it. The ones nobody knows the meaning of are folded, by number |

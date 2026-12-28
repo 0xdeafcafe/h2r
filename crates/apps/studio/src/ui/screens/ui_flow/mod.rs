@@ -19,7 +19,7 @@ use crate::app::ui_screens::edit::EditAction;
 use crate::app::{Action, App};
 use crate::theme;
 use crate::ui::kit::bar;
-use crate::ui::kit::button::Tool;
+use crate::ui::kit::button::{Button, Tool};
 use crate::ui::kit::feedback::Level;
 use crate::ui::kit::field;
 use crate::ui::kit::graph::{Canvas, End, Group, Hit, Node, On, View};
@@ -42,7 +42,7 @@ const MENU: &str = "##menu-flow-menu";
 const SEND: &str = "##menu-flow-send";
 const FOUND: &str = "##menu-flow-found";
 const OUT: &str = "##menu-flow-out";
-const FIND_W: f32 = 200.0;
+const FIND_W: f32 = 180.0;
 /// The list of screens a button can be sent to, and the one of findings.
 const LIST_W: f32 = 280.0;
 const LIST_ROWS: usize = 14;
@@ -318,13 +318,13 @@ impl FlowView {
         self.follow(cx.app);
         self.lay();
         let corner = ui.cursor_screen_pos();
-        let unread = format!("{} open ends", self.graph.share().unread);
+        let unread = format!("Unknown ({})", self.graph.share().unread);
         let parts = [
             ("Game code", sheet::ink(How::Code)),
             ("Tag", sheet::ink(How::Tag)),
             ("Our code", sheet::ink(How::Rust)),
             ("Screen file", sheet::ink(How::File)),
-            ("Dashed if assumed", sheet::ink(How::Guess)),
+            ("Assumed", sheet::ink(How::Guess)),
             (unread.as_str(), t::ERROR),
         ];
         let room = crate::ui::kit::graph::legend(ui, cx.room, &parts);
@@ -553,51 +553,62 @@ impl FlowView {
     }
 
     /// The view's own part of the bar.
-    pub(crate) fn tools(&mut self, cx: &mut Cx<'_, '_>) {
+    pub(crate) fn tools(&mut self, cx: &mut Cx<'_, '_>, lead: impl Fn(&mut Cx<'_, '_>)) {
         let ui = cx.ui;
         self.follow(cx.app);
-        bar::centred(ui, size::SEARCH, || {
-            let tip = Tip::new("Find a screen", "Lights the screens with these words. Return goes to the next one, in any area").key(Bound::Own("Return"));
-            if field::search(ui, "menu-flow-find", tip, "Find a screen", &mut self.find, FIND_W) {
-                self.finding = !self.find.trim().is_empty();
+        let count = self.found.len();
+        let words = format!("Checks  {count}");
+        let does = format!("{count} things to look at: screens nothing opens, those with no way back, and presses nobody has read");
+        let checks = Button::new("menu-flow-checks", &words, &does)
+            .icon(if count == 0 { Icon::Done } else { Icon::Warning }).beside_field();
+        let export = Button::new("menu-flow-export", "Export", "Writes the map to a file").icon(Icon::Upload).beside_field();
+        let right = checks.natural(ui) + bar::NEXT + export.natural(ui);
+        bar::tools(ui, "menu-flow-more", cx.room[0], right, |end, _| match end {
+            bar::End::Left => {
+                lead(cx);
+                bar::centred(ui, size::SEARCH, || {
+                    let tip = Tip::new("Find a screen", "Lights the screens with these words. Return goes to the next one, in any area").key(Bound::Own("Return"));
+                    if field::search(ui, "menu-flow-find", tip, "Find a screen", &mut self.find, FIND_W) {
+                        self.finding = !self.find.trim().is_empty();
+                    }
+                });
+                self.finding &= !ui.is_mouse_clicked(MouseButton::Left);
+                if self.finding && enter(ui) {
+                    self.find_next(cx);
+                }
+                bar::gap(ui);
+                if Tool::new("menu-flow-fit", Icon::Fit, "Fit", "Brings what is picked into sight, or the whole map").key(Bound::Focused("F")).show(ui) {
+                    self.view.fit(true);
+                }
+                bar::next(ui);
+                let all = AREAS.len() - 1 <= self.open.len();
+                let (name, does) = if all { ("Fold", "Keeps the main menu and the selected area open") } else { ("Unfold", "Opens every area and shows every button") };
+                if Tool::new("menu-flow-fold", if all { Icon::Folder } else { Icon::FolderOpen }, name, does).show(ui) {
+                    self.open = if all { FIRST.map(area).into() } else { (0..AREAS.len()).collect() };
+                    self.expanded.clear();
+                    if let Some(n) = self.source() {
+                        self.open.insert(self.graph.screens[n].area);
+                    }
+                    self.moved.clear();
+                    self.old = true;
+                    self.view.fit(false);
+                }
+                bar::next(ui);
+                if Tool::new("menu-flow-tidy", Icon::Sort, "Tidy", "Puts what was dragged back in its column").off(self.moved.is_empty().then_some("Nothing was dragged")).show(ui) {
+                    self.moved.clear();
+                    self.old = true;
+                }
+            }
+            bar::End::Right => {
+                if bar::centred(ui, size::field(), || checks.show(ui)) {
+                    menu::open_below(ui, FOUND, false);
+                }
+                bar::next(ui);
+                if bar::centred(ui, size::field(), || export.show(ui)) {
+                    menu::open_below(ui, OUT, false);
+                }
             }
         });
-        self.finding &= !ui.is_mouse_clicked(MouseButton::Left);
-        if self.finding && enter(ui) {
-            self.find_next(cx);
-        }
-        bar::gap(ui);
-        if Tool::new("menu-flow-fit", Icon::Fit, "Fit", "Brings what is picked into sight, or the whole map").key(Bound::Focused("F")).show(ui) {
-            self.view.fit(true);
-        }
-        bar::next(ui);
-        let all = AREAS.len() - 1 <= self.open.len();
-        let (name, does) = if all { ("Fold", "Keeps the main menu and the selected area open") } else { ("Unfold", "Opens every area and shows every button") };
-        if Tool::new("menu-flow-fold", if all { Icon::Folder } else { Icon::FolderOpen }, name, does).show(ui) {
-            self.open = if all { FIRST.map(area).into() } else { (0..AREAS.len()).collect() };
-            self.expanded.clear();
-            if let Some(n) = self.source() {
-                self.open.insert(self.graph.screens[n].area);
-            }
-            self.moved.clear();
-            self.old = true;
-            self.view.fit(false);
-        }
-        bar::next(ui);
-        if Tool::new("menu-flow-tidy", Icon::Sort, "Tidy", "Puts what was dragged back in its column").off(self.moved.is_empty().then_some("Nothing was dragged")).show(ui) {
-            self.moved.clear();
-            self.old = true;
-        }
-        bar::gap(ui);
-        let count = self.found.len();
-        let does = format!("{count} things to look at: screens nothing opens, those with no way back, and presses nobody has read");
-        if Tool::new("menu-flow-checks", if count == 0 { Icon::Done } else { Icon::Warning }, "Checks", &does).show(ui) {
-            menu::open_below(ui, FOUND, false);
-        }
-        bar::next(ui);
-        if Tool::new("menu-flow-export", Icon::Upload, "Export", "Writes the map to a file").show(ui) {
-            menu::open_below(ui, OUT, false);
-        }
         if let Some(_list) = menu::popup(ui, FOUND) {
             self.findings(cx);
         }

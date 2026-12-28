@@ -9,7 +9,7 @@ of ours as a node, with a line from each button to the screen it opens. The
 workspace's frame, its tree and its Properties are the same for all its views.
 
 ```text
-[ Find a screen ] | Fit Unfold Tidy | Checks Export
+Flow Screens Design | [ Find a screen ] Fit Unfold Tidy                 Checks Export
 +-- Start -------+   +-- Main menu --------------+
 | [Start screen] |-->| +----------+              |   +------------+
 | [Choose a    ] |   | |Main menu |  Campaign o--|-->| Campaign   |
@@ -30,6 +30,8 @@ has read is an open end, drawn as a hollow red dot and counted.
 | Our Rust | Gold | `ours.flow`, with the file and a line of it |
 | Screen's file | Blue | The `links:` and `open:` of the screen's own file, `content/ui/links.yaml` for a button of ours on a screen with none, and the package's `links.yaml` for one of the game's, as they are edited |
 | Assumed | Grey, broken | `game.flow`, with why it is assumed |
+
+Properties shows the source screen, the press and row, where it goes, how the link is known, and its address or file when one is recorded.
 
 How the game's own were read is in
 [ui-screen-links.md](../../../retail/ui-screen-links.md). They were read from

@@ -73,7 +73,7 @@ impl Tree {
         let (ui, room) = (cx.ui, cx.room);
         bar::pane_tools(ui, room[0], 0.0, |end| {
             if end == bar::End::Left {
-                let wide = (room[0] - 2.0 * space::ICON).max(size::SEARCH);
+                let wide = (room[0] - space::FIELD).max(size::SEARCH);
                 bar::centred(ui, size::SEARCH, || {
                     let tip = Tip::new(FIND, "Shows only those with these words in their name");
                     field::search(ui, "menus-find", tip, FIND, &mut self.huds.typed, wide);

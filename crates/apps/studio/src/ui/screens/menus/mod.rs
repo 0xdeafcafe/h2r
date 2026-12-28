@@ -51,7 +51,8 @@ const KIT: &str = "kit";
 const MOVING: &str = "timeline";
 /// The panes of the table of every string.
 const STRING: [&str; 2] = ["string", "unsaved"];
-const STRINGS_H: f32 = 220.0;
+const ANIMATION_H: f32 = 204.0;
+const VIEWS_H: f32 = 196.0;
 const NO_DISC: &str = "The game's own screens are read from its disc";
 
 const VIEWS: [(&str, &str); 3] = [
@@ -89,6 +90,7 @@ pub(super) struct Menus {
     table_frame: Option<usize>,
     /// Design was up in the last frame.
     designs: bool,
+    design_hud: bool,
     strings: Strings,
 }
 
@@ -260,6 +262,7 @@ impl Menus {
             cx.app.menus_seen_forget();
         }
         self.designs = designs;
+        self.design_hud = designs && cx.app.flat_front().is_some_and(|front| front.is_hud());
         let screens = &mut cx.app.ui_screens;
         let (edited, retail, made) = (screens.edit.dirty_screens(), screens.retail().len(), screens.made.len());
         let of = (cx.app.shown_tags().rev(), edited, retail, made);
@@ -399,19 +402,35 @@ impl Screen for Menus {
 
     fn panes(&self, app: &App) -> Vec<Pane> {
         let designs = app.menus_view() == View::Design;
+        let layout = designs.then(|| app.frame.panes.layout("menus-design"));
+        let kit = layout.as_ref().and_then(|layout| layout.front.get(&Place::Left)).is_some_and(|id| id == KIT);
+        let views = layout.as_ref().and_then(|layout| layout.front.get(&Place::Foot)).is_some_and(|id| id == "views");
         let mut panes = vec![Pane::new(TREE, "Screens", Icon::Layers, Place::Left)];
         if designs {
-            panes.extend(self.hud.panes(app));
+            panes.extend(self.hud.panes(app).into_iter().map(|mut pane| {
+                if kit && pane.id == "state" {
+                    pane.place = Place::Right;
+                    pane.size = size::RIGHT.0;
+                }
+                pane
+            }));
         } else {
             panes.push(Pane::new(PROPERTIES, "Properties", Icon::Settings, Place::Right));
         }
         panes.push(Pane::new(KIT, "Kit", Icon::Package, Place::Left));
         if designs && app.menus_picked().as_ref().is_some_and(Front::is_menu) {
-            panes.push(Pane::new("views", "Views", Icon::Layers, Place::Foot).size(174.0));
+            panes.push(Pane::new("views", "Views", Icon::Layers, Place::Foot).size(VIEWS_H));
         }
         if app.menus_view() != View::Flow {
-            panes.push(Pane::new(MOVING, "Animation", Icon::Clip, Place::Foot).size(STRINGS_H));
-            panes.push(Pane::new(STRINGS, "Strings", Icon::Text, Place::Foot).size(STRINGS_H));
+            panes.push(Pane::new(MOVING, "Animation", Icon::Clip, Place::Foot).size(ANIMATION_H));
+            panes.push(Pane::new(STRINGS, "Strings", Icon::Text, Place::Foot).size(ANIMATION_H));
+        }
+        if views {
+            for pane in &mut panes {
+                if pane.place == Place::Foot {
+                    *pane = pane.size(VIEWS_H);
+                }
+            }
         }
         if (self.shows_table() || app.menus.strings == Some(true)) && app.menus_view() != View::Flow {
             for pane in &mut panes {
@@ -430,6 +449,7 @@ impl Screen for Menus {
             Place::Left => Some(TREE),
             Place::Right => Some(PROPERTIES),
             Place::Below => self.designs.then_some("state"),
+            Place::Foot if self.design_hud => Some("placement"),
             Place::Foot if self.designs => Some("checks"),
             Place::Foot => Some(MOVING),
         }
@@ -484,10 +504,7 @@ impl Screen for Menus {
                 let front = self.front(cx);
                 shelf::tools(cx, front.as_ref());
             }
-            View::Flow => {
-                views(cx);
-                self.flow.tools(cx);
-            }
+            View::Flow => self.flow.tools(cx, views),
         }
     }
 

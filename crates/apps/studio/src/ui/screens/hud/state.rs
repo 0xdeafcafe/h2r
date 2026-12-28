@@ -16,7 +16,7 @@ use crate::app::pieces::Front;
 use crate::app::screen_kit::ui_kit::input::Input;
 use crate::app::App;
 use crate::app::{Action, Pick};
-use crate::ui::kit::bar;
+use crate::ui::kit::{bar, pane};
 use crate::ui::kit::button::{self, Button};
 use crate::ui::kit::flags::{Flag, flags};
 use crate::ui::kit::field::{Change, Combo, Number};
@@ -205,10 +205,12 @@ impl State {
             check(row, "state-sight", "Sight", "Look through the weapon's sight", &mut to.zoomed, None);
             check(row, "state-gate", "As the game", "Show only the pieces visible in this state", &mut to.gate, None);
         });
-        if self.band(ui, "Drawn with it") {
+        let with = cx.app.hud.session.as_ref().map_or(0, |session| session.with.len());
+        let count = if with > 0 { with.to_string() } else { String::new() };
+        if self.band(ui, "Drawn with it", &count) {
             beside(cx);
         }
-        if to.gate && self.band(ui, "Conditions") {
+        if to.gate && self.band(ui, "Conditions", "") {
             for (n, word) in to.words.iter_mut().enumerate() {
                 let (id, name) = (format!("state-word-{n}"), format!("Set {}", ["A", "B", "C", "D"][n]));
                 let tip = Tip::new(&name, "What else is so in the game, which decides the pieces that show");
@@ -220,7 +222,7 @@ impl State {
                 });
             }
         }
-        if self.band(ui, "What the pieces read") {
+        if self.band(ui, "What the pieces read", "") {
             values(cx, &mut to);
         }
         if to != now {
@@ -230,8 +232,8 @@ impl State {
         }
     }
 
-    fn band(&mut self, ui: &Ui, words: &'static str) -> bool {
-        opens(ui, &format!("state-band-{words}"), words, "", self.open.entry(words).or_default())
+    fn band(&mut self, ui: &Ui, words: &'static str, count: &str) -> bool {
+        opens(ui, &format!("state-band-{words}"), words, count, self.open.entry(words).or_default())
     }
 
     /// Between the state and the paired game's.
@@ -349,19 +351,19 @@ fn menu(cx: &mut Cx<'_, '_>) {
     if !ours {
         return words_in(ui, "The game's own code fills this menu, so a pad does nothing here");
     }
-    let [x, mut y] = ui.cursor_screen_pos();
-    y += space::ICON;
-    let wide = ((cx.room[0] - 2.0 * space::EDGE - space::FIELD) * 0.5).max(1.0);
-    for row in PAD {
-        for (n, (input, words, does)) in row.into_iter().enumerate() {
-            ui.set_cursor_screen_pos([x + space::EDGE + n as f32 * (wide + space::FIELD), y]);
-            if Button::new(&format!("pad-{words}"), words, does).width(wide).show(ui) {
-                cx.actions.push(Action::UiPress(input));
-            }
+    pane::inset(ui, cx.room[0], |room| {
+        let _spacing = ui.push_style_var(StyleVar::ItemSpacing([0.0, space::FIELD]));
+        let wide = ((room - space::FIELD) * 0.5).max(1.0);
+        for pair in PAD {
+            bar::action_group_spaced(ui, space::FIELD, |row| {
+                for (input, words, does) in pair {
+                    if row.show(Button::new(&format!("pad-{words}"), words, does).width(wide)) {
+                        cx.actions.push(Action::UiPress(input));
+                    }
+                }
+            });
         }
-        y += size::BUTTON + space::FIELD;
-    }
-    end_at(ui, [x, y]);
+    });
     if let Some(last) = cx.app.ui_screens.last.clone() {
         words_in(ui, &last);
     }

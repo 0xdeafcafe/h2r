@@ -15,6 +15,7 @@ use crate::app::map_pack::Picture;
 use crate::app::menus::{MenusAction, Size};
 use crate::app::pieces::{Front, Piece, SIZE, Show};
 use crate::ui::kit::feedback::Level;
+use crate::ui::kit::form;
 use crate::ui::kit::row::Row;
 use crate::ui::kit::tile::{Plate, Projection};
 use crate::ui::kit::tips::{Bound, Tip};
@@ -29,6 +30,7 @@ use crate::ui::shell::Cx;
 pub(super) struct Placement {
     layer: Option<(Front, u64, String, Arc<Picture>)>,
     focus: Option<usize>,
+    rules: bool,
 }
 
 struct Choice {
@@ -121,7 +123,7 @@ impl Placement {
         let cols = if available >= 4.0 * 128.0 { 4 } else if available >= 256.0 { 2 } else { 1 };
         let width = available / cols as f32;
         let [wide, high] = choices[2].cell.size.map(|v| v as f32);
-        let height = (cx.room[1] - size::row() - 2.0 * space::icon()).clamp(48.0, 80.0);
+        let height = (cx.room[1] - size::row() - 2.0 * space::icon()).clamp(1.0, 76.0);
         let scale = ((width - gap).max(1.0) / wide).min(height / high);
         let pitch = (scale * high).round() + size::row() + space::icon();
         let does = format!("Preview {} at this size and position. Its offsets stay the same", p.name);
@@ -171,10 +173,13 @@ impl Placement {
                     None => words_in(ui, "Pick a piece to compare its position at different widths"),
                 }
             }
-            for (n, rule) in RULES.iter().enumerate() {
-                let (words, level) = known(rule.proof);
-                let does = format!("{}. {words}. {}", rule.what, rule.cite);
-                Row::new(&format!("hud-rule-{n}"), rule.what).icon(level.icon()).list().note(words).does(&does).show(ui);
+            form::band(ui, "hud-placement-rules", "Placement rules", &RULES.len().to_string(), &mut self.rules);
+            if self.rules {
+                for (n, rule) in RULES.iter().enumerate() {
+                    let (words, level) = known(rule.proof);
+                    let does = format!("{}. {words}. {}", rule.what, rule.cite);
+                    Row::new(&format!("hud-rule-{n}"), rule.what).icon(level.icon()).list().note(words).does(&does).show(ui);
+                }
             }
         });
     }
