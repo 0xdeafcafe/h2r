@@ -293,7 +293,7 @@ impl Side {
         {
             for (n, line) in saved.lines.iter().enumerate() {
                 let Some(own) = line.package.as_deref() else {
-                    super::words_in(ui, &line.words);
+                    crate::ui::screens::parts::words_in(ui, &line.words);
                     continue;
                 };
                 let value = line

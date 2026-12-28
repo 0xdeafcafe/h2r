@@ -71,7 +71,7 @@ impl Inspect {
         json!({
             "on": self.on,
             "frame": self.sample.as_ref().and_then(|v| v["frame"].as_u64()),
-            "lens": ["Face", "Why", "Layers", "Values"].get(self.lens),
+            "lens": (["Face", "Why", "Layers", "Values"].get(self.lens)),
             "speed": SPEEDS[self.speed.min(SPEEDS.len() - 1)].1,
             "step": self.step_ticks(),
             "landed": self.landed.as_ref().map(ToString::to_string),

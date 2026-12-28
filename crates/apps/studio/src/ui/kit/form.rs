@@ -476,7 +476,8 @@ pub(crate) fn form(ui: &Ui, id: &str, body: impl FnOnce()) {
 
 /// A tag's form in the window being drawn, which scrolls it: `body` draws
 /// its sections and rows. Once a section's own header has scrolled off, it
-/// stays at the form's top, and a press on it goes back up to it.
+/// stays at the form's top, and a press on it goes back up to it. The
+/// rows stop short of the scrollbar.
 pub(crate) fn framed(ui: &Ui, id: &str, body: impl FnOnce()) {
     FORMS.with(|f| {
         let mut f = f.borrow_mut();
@@ -486,10 +487,15 @@ pub(crate) fn framed(ui: &Ui, id: &str, body: impl FnOnce()) {
     if let Some((_, to)) = FORMS.with(|f| f.borrow_mut().go.take_if(|(of, _)| of == id)) {
         ui.set_scroll_y(to);
     }
-    body();
+    let right = {
+        let _clear = super::pane::window::RightRoom::new(ui, space::edge());
+        let right = ui.cursor_screen_pos()[0] + ui.content_region_avail()[0];
+        body();
+        right
+    };
     let end = ui.cursor_screen_pos();
     let [x, top] = ui.window_pos();
-    let w = ui.window_size()[0];
+    let w = (right - x).max(1.0);
     let sections = FORMS.with(|f| std::mem::take(&mut f.borrow_mut().sections));
     let chain = inside(&sections, top + size::BLOCK);
     if let Some(last) = chain.last().filter(|s| s.top < top) {

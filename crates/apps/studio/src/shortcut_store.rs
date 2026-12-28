@@ -19,7 +19,7 @@ mod local {
     }
 }
 
-#[cfg(all(feature = "web", not(feature = "native"), not(test)))]
+#[cfg(all(feature = "web", target_arch = "wasm32", not(feature = "native"), not(test)))]
 mod local {
     use js_sys::{Function, Reflect};
     use wasm_bindgen::{JsCast, JsValue};
@@ -41,8 +41,9 @@ mod local {
     }
 }
 
-// Headless tests must neither read nor replace a person's real preferences.
-#[cfg(test)]
+// Headless tests must neither read nor replace a person's real preferences,
+// and a build with neither a disk nor a browser has nowhere to keep them.
+#[cfg(any(test, not(any(feature = "native", all(feature = "web", target_arch = "wasm32")))))]
 mod local {
     thread_local! { static SAVED: std::cell::RefCell<Option<String>> = const { std::cell::RefCell::new(None) }; }
     pub(crate) fn load() -> Result<Option<String>, ()> {

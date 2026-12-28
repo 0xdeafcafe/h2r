@@ -283,12 +283,12 @@ pub(crate) fn without_test_items(mut source: String) -> String {
 
 #[test]
 fn the_widget_scan_distinguishes_a_value_drag_from_a_selection_sweep() {
-    let source = r#"
+    let source = r###"
         dear_imgui_rs::Drag::<f32, _>::new(format!("##axis-{i}")).build(ui, value);
         selection::Drag::new(ui, [start[0], start[1]], picked);
         ui.tab_item("Map");
         self.document_item(doc);
-    "#;
+    "###;
     assert_eq!(raw_widgets(&code(source)).collect::<Vec<_>>(), [(2, "new"), (4, "tab_item")]);
 }
 

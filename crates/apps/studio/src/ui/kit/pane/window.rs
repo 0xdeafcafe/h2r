@@ -147,6 +147,40 @@ fn child(
         .build(ui, draw);
 }
 
+/// Room kept free at the right of what is drawn, so fields stop short of
+/// the scrollbar. Drop it in the window it was made in.
+#[must_use]
+pub(crate) struct RightRoom {
+    window: *mut sys::ImGuiWindow,
+    room: f32,
+}
+
+impl RightRoom {
+    pub(crate) fn new(_ui: &Ui, room: f32) -> Self {
+        // SAFETY: a `Ui` is only given out inside a frame, where there is a
+        // current window, and that window lives until the frame ends.
+        let window = unsafe { sys::igGetCurrentWindow() };
+        let it = Self { window, room };
+        it.move_edge(-room);
+        it
+    }
+
+    fn move_edge(&self, by: f32) {
+        // SAFETY: as in `new`; both rectangles are made afresh by the next
+        // Begin of this window.
+        unsafe {
+            (*self.window).ContentRegionRect.Max.x += by;
+            (*self.window).WorkRect.Max.x += by;
+        }
+    }
+}
+
+impl Drop for RightRoom {
+    fn drop(&mut self) {
+        self.move_edge(self.room);
+    }
+}
+
 #[must_use]
 pub(crate) struct Face<'ui> {
     _tips: StyleStackToken<'ui>,
