@@ -524,6 +524,22 @@ pub(crate) struct Canvas<'a> {
     pub off: Option<&'a str>,
 }
 
+/// How near the sheet is, over its bottom right corner. Left out where the
+/// `key` has the room.
+fn nearness(ui: &Ui, area: Area, zoom: f32, key: Option<Area>) {
+    let words = format!("{:.0}%", zoom * 100.0);
+    let pad = t::space::EDGE;
+    let w = ui.calc_text_size(&words)[0].ceil();
+    let badge = area.inset(Stick::BottomRight, [w + 2.0 * pad, t::size::BAND], Pad::all(LEGEND_INSET));
+    let (a, b) = badge.corners();
+    if a[0] < area.corners().0[0] + LEGEND_INSET || key.is_some_and(|key| key.corners().1[0] + LEGEND_INSET > a[0]) {
+        return;
+    }
+    let dl = theme::paint();
+    glass(&dl, a, b);
+    text(ui, &dl, a[0] + pad, a[1], t::size::BAND, w, t::DIM, &words);
+}
+
 impl Canvas<'_> {
     /// The canvas, `size` in points.
     pub(crate) fn show(&self, ui: &Ui, size: [f32; 2], view: &mut View) -> Vec<Hit> {
@@ -547,7 +563,9 @@ impl Canvas<'_> {
             still(ui, &format!("##{}-sheet", self.id), size, || {
                 self.sheet(ui, size, view, &mut hits);
                 // Paint on the same child draw list, after its opaque sheet.
-                let _ = legend(ui, Area::new(ui.window_pos(), size), key);
+                let area = Area::new(ui.window_pos(), size);
+                let key = legend(ui, area, key);
+                nearness(ui, area, view.zoom(), key);
             });
         });
         hits
