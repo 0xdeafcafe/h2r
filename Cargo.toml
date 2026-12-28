@@ -207,6 +207,10 @@ codegen-units = 16
 [profile.dev]
 debug = false
 
+# The command pane searches the whole library between frames.
+[profile.dev.package.command-search]
+opt-level = 3
+
 # The fixture tests decode ~5M rows; keep them quick in debug builds.
 [profile.dev.package.sse-oracle]
 opt-level = 3

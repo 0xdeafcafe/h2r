@@ -2390,6 +2390,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "command-search"
+version = "0.1.0"
+
+[[package]]
 name = "compact_str"
 version = "0.9.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -13402,6 +13406,7 @@ dependencies = [
  "campaign-evolved-view",
  "cmd-import",
  "cmd-live",
+ "command-search",
  "content",
  "content-hash",
  "content-kit",
