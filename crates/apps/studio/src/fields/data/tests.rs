@@ -158,3 +158,62 @@ fn compiled_script_steps_count_live_nodes() {
     bytes[2 * hs::Node::SIZE] = 1;
     assert_eq!(script_steps(&bytes), 2);
 }
+
+#[test]
+fn external_resource_summaries_use_their_descriptors() {
+    use scenario_edit::fixture;
+    use std::io::Cursor;
+    use tags::registry::Registry;
+
+    let mut sound = [0; tags::sound::Chunk::SIZE];
+    fixture::put(&mut sound, 0, 0x4000_1000);
+    fixture::put(&mut sound, 4, 0x8000_0000 | 42_000);
+    let mut animation = [0; tags::anim::RESOURCE_SIZE];
+    fixture::put(&mut animation, 4, 8_000);
+    fixture::put(&mut animation, 8, 0x2000);
+    let mut vertex = [0; tags::geometry::BlockResource::SIZE];
+    vertex[0] = 2;
+    fixture::put(&mut vertex, 8, 64_000);
+    let mut picture = [0; 0x74];
+    fixture::put(&mut picture, 0, FourCC(*b"bitm").as_u32());
+    picture[4..6].copy_from_slice(&16_u16.to_le_bytes());
+    picture[6..8].copy_from_slice(&8_u16.to_le_bytes());
+    fixture::put(&mut picture, 0x1c, 0x2000);
+    fixture::put(&mut picture, 0x34, 128);
+
+    for (group, list, record, expected) in [
+        (*b"ugh!", "chunks", sound.as_slice(), "Sound, 42 KB"),
+        (
+            *b"jmad",
+            "data_resources",
+            animation.as_slice(),
+            "Animation data, 8 KB",
+        ),
+        (
+            *b"mode",
+            "resources",
+            vertex.as_slice(),
+            "Vertex data, 64 KB",
+        ),
+        (
+            *b"bitm",
+            "images",
+            picture.as_slice(),
+            "Picture pixels, 16 × 8, 128 bytes",
+        ),
+    ] {
+        let mut bytes = fixture::fixture_at_end();
+        let mut classes = fixture::CLASSES;
+        classes[2] = group;
+        fixture::tag_index(&mut bytes, &classes, &fixture::PAYLOADS);
+        let record_offset = 0x1800;
+        let file = fixture::META_FILE + record_offset;
+        bytes[file..file + record.len()].copy_from_slice(record);
+        let mut map = map::Map::from_reader(Cursor::new(bytes)).unwrap();
+        let mut doc = TagDoc::new(Registry::builtin());
+        doc.load(&mut map).unwrap();
+        let at = fixture::META + record_offset as u32;
+        let found = resource_fact(&doc, fixture::id(2), list, at, record.len() as u32);
+        assert_eq!(found.as_deref(), Some(expected));
+    }
+}

@@ -2,7 +2,7 @@
 use std::borrow::Cow;
 use std::sync::Arc;
 
-use map::TagId;
+use map::{FourCC, RawPointer, TagId};
 use serde_json::{Value, json};
 use tags::effects::function::Function;
 use tags::registry::{Field, FieldView, Layout};
@@ -352,6 +352,62 @@ fn script_steps(bytes: &[u8]) -> usize {
         .count()
 }
 
+/// Some caches store the payload outside the tag. Summarize the resource
+/// descriptor itself without loading the external bytes.
+pub(super) fn resource_fact(
+    doc: &TagDoc,
+    tag: TagId,
+    list: &str,
+    at: u32,
+    width: u32,
+) -> Option<String> {
+    let group = doc.tag(tag)?.group.0;
+    let read = || {
+        doc.read_view(tag, at, width)
+            .filter(|record| !is_filler(record))
+    };
+    match (&group, list) {
+        (b"ugh!", "chunks") => {
+            let chunk = tags::sound::Chunk::decode(&read()?).ok()?;
+            Some(format!("Sound, {}", byte_size(chunk.size as usize)))
+        }
+        (b"jmad", "data_resources") => {
+            let anim = tags::anim::DataResource::decode(&read()?).ok()?;
+            anim.pointer?;
+            Some(format!("Animation data, {}", byte_size(anim.size as usize)))
+        }
+        (b"mode" | b"sbsp" | b"ltmp" | b"PRTM", "resources") => {
+            use tags::geometry::{BlockResource, ResourceKind};
+            let vertex = BlockResource::decode(&read()?).ok()?;
+            vertex.offset?;
+            (vertex.kind == ResourceKind::VertexBuffer)
+                .then(|| format!("Vertex data, {}", byte_size(vertex.size as usize)))
+        }
+        (b"bitm", "images") => {
+            use tags::{records::BitmapImage, wire::Wire};
+            let image = BitmapImage::decode(&read()?).ok()?;
+            if image.signature != FourCC(*b"bitm").as_u32() {
+                return None;
+            }
+            let size = image
+                .lod_pointers
+                .iter()
+                .copied()
+                .zip(image.lod_sizes)
+                .find_map(|(ptr, size)| {
+                    (size != 0 && RawPointer::decode(ptr).is_some()).then_some(size)
+                })?;
+            Some(format!(
+                "Picture pixels, {} × {}, {}",
+                image.width,
+                image.height,
+                byte_size(size as usize)
+            ))
+        }
+        _ => None,
+    }
+}
+
 pub(super) fn byte_size(n: usize) -> String {
     let (divisor, label) = match n {
         n if n >= 1_000_000_000 => (1_000_000_000, "GB"),
@@ -508,7 +564,8 @@ fn strings_list(ui: &dear_imgui_rs::Ui, place: RowAt, strings: &[String], query:
             value.put(|width| {
                 let width = width.min(place.place.w);
                 let mut caret = false;
-                Search::new("data-find", "Find a string", width).show(ui, query, &mut caret);
+                let (changed, _) =
+                    Search::new("data-find", "Find a string", width).show(ui, query, &mut caret);
                 let found = matching(strings, query);
                 if found.is_empty() {
                     words::muted(ui, "No matching strings");
@@ -521,7 +578,7 @@ fn strings_list(ui: &dear_imgui_rs::Ui, place: RowAt, strings: &[String], query:
                     [width, height],
                     found.len(),
                     false,
-                    None,
+                    changed.then_some(0),
                     |i| {
                         let (index, text) = found[i];
                         let text = one_line(text);

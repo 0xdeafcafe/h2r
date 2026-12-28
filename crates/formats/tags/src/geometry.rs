@@ -178,7 +178,11 @@ pub struct BlockResource {
 impl BlockResource {
     /// Fixed record size.
     pub const SIZE: usize = 0x10;
-    fn decode(b: &[u8]) -> Result<Self> {
+    /// Decode one descriptor from a geometry block's resource list.
+    pub fn decode(b: &[u8]) -> Result<Self> {
+        if b.len() != Self::SIZE {
+            return Err(Error::RecordSize { actual: b.len(), expected: Self::SIZE });
+        }
         let kind = match b[0] {
             0 => ResourceKind::Block,
             1 => ResourceKind::Data,

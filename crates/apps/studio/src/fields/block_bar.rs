@@ -165,6 +165,13 @@ impl Cx<'_, '_> {
             let i = i as u32;
             let at = list.address + i * child.size;
             let name = row::element_title(doc, tag, at, child).unwrap_or_default();
+            if let Some(summary) = super::data::resource_fact(doc, tag, &r.field.name, at, child.size) {
+                return if name.is_empty() {
+                    Entry { name: summary, facts: String::new() }
+                } else {
+                    Entry { name, facts: summary }
+                };
+            }
             if let Some((role, boarding)) = seat_role(i) {
                 let facts = if boarding {
                     let target = seat.and_then(|(_, _, field)| field)
@@ -246,7 +253,21 @@ impl Cx<'_, '_> {
         let form = self.form;
         let keyed = self.st.block_keys || (form && !head);
         let nested = self.depth > 0 || r.path.contains('[');
-        let script_editor = r.script_list.is_some() && !self.st.browsing;
+        let editor = if self.st.browsing {
+            None
+        } else if r.script_list.is_some() {
+            Some((Icon::Script, "Open Scripts", Action::OpenPage("scripts".into())))
+        } else {
+            doc.tag(tag).and_then(|tag| {
+                let (icon, title) = match (&tag.group.0, r.field.name.as_str()) {
+                    (b"jmad", "data_resources") => (Icon::Film, "Open Animation"),
+                    (b"bitm", "images") => (Icon::Picture, "Open Picture"),
+                    _ => return None,
+                };
+                let asset = format!("tag:{}:{}", super::group_text(tag.group), tag.name);
+                Some((icon, title, Action::OpenAsset { asset, map: None }))
+            })
+        };
         let carry = |i: usize| {
             let mut chunk = pick::picked_elements(tag, &r.path);
             if !chunk.contains(&(i as u32)) {
@@ -256,8 +277,12 @@ impl Cx<'_, '_> {
         };
         let hit = {
             let cell = RefCell::new(&mut *self);
-            let open_scripts = || cell.borrow_mut().actions.push(Action::OpenPage("scripts".into()));
-            let editor_id = format!("{id}-scripts");
+            let open_editor = || {
+                if let Some((_, _, action)) = &editor {
+                    cell.borrow_mut().actions.push(action.clone());
+                }
+            };
+            let editor_id = format!("{id}-editor");
             let on_head = |on: &Touch| cell.borrow_mut().list_head(&bar, &id, on, head && menu_key);
             let more = |i: usize, from: usize| cell.borrow_mut().list_menu(&bar, i as u32, from as u32);
             let row_command = || {
@@ -285,9 +310,9 @@ impl Cx<'_, '_> {
                 open_picker: head && matches!(key, Some("edit" | "list_open")),
                 search,
                 row_command: form.then_some(&row_command),
-                editor: script_editor.then_some((
-                    Tool::new(&editor_id, Icon::Script, "Open Scripts", "Opens the level's Scripts page"),
-                    &open_scripts as &dyn Fn(),
+                editor: editor.as_ref().map(|(icon, title, _)| (
+                    Tool::new(&editor_id, *icon, title, "Opens the editor for this data"),
+                    &open_editor as &dyn Fn(),
                 )),
                 open_menu: head && menu_key,
                 nested,
