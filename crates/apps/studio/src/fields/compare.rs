@@ -22,7 +22,6 @@ use crate::ui::kit::button::{self, Button};
 use crate::ui::kit::layout;
 use crate::ui::kit::row::Table;
 use crate::ui::kit::tips::Tip;
-use crate::ui::kit::touch;
 
 /// One element of a comparison: its tag and address.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -106,8 +105,12 @@ pub fn table(ui: &Ui, id: &str, lines: &[Line], heads: (&str, &str), only_differ
         table.row(0.0);
         table.next_cell();
         if l.differs {
-            let [x, y] = ui.cursor_screen_pos();
-            touch::fill(&theme::paint(), [x - 4.0, y], [x - 2.0, y + ui.text_line_height()], theme::ACCENT);
+            // The table's leading cell padding is the gutter before its label.
+            let gutter = crate::ui::kit::tokens::density::space().cell_padding[0];
+            layout::Area::here(ui, [0.0, ui.text_line_height()])
+                .pad(layout::Pad { left: -gutter, ..Default::default() })
+                .stick(layout::Stick::Left, [size::TAB_LINE, ui.text_line_height()])
+                .paint(theme::ACCENT);
         }
         words::body(ui, &l.label);
         table.next_cell();
