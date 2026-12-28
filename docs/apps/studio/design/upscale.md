@@ -42,8 +42,10 @@ Drag either divider or tab to it and use Left and Right. Move the
 pointer or use the arrow keys on the picture to inspect one spot in
 all three sizes under the loupe. Plus and minus zoom, zero fits.
 **One size** shows one choice across the whole view. Flat uses the
-selected channel. Model uses the same subject, camera and lighting at
-each size. Choose the subject in Preview.
+selected channel, with RGB and Alpha in the toolbar and the individual
+channels in its menu. The zoom field shows the current magnification.
+Model uses the same subject, camera and lighting at each size. Choose the
+subject in Preview. The Picture view menu returns to Paint, Wrap, Make or Form.
 
 Studio reads the original level bitmap and checks each replacement
 against the original pixel hash, even when the display switch is off.
@@ -51,8 +53,8 @@ A 4× pack supplies the 2× sample from its first smaller level when it
 has one. Missing sizes show **Waiting**. The comparison uploads only
 tiles visible in a strip or in the loupe. It leaves the paint layers alone.
 
-The Queue lists the frames from the disc check, including the picture
-being made and any left out. Search by picture or level. Click a frame
+The Queue shows the pack's completed and total pictures and lists the
+frames from the disc check. Search by picture or level. Click a frame
 from the open level or press Return to compare it. Open the corresponding
 level first for pictures on another map. The context menu offers Open,
 Leave out or Include again, and a fresh check for skipped or interrupted

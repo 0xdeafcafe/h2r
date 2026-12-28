@@ -5,7 +5,6 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use super::see::{See, square};
-use super::tools::SEE_W;
 use crate::app::map_pack::Picture;
 use crate::ui::kit::button::{self, Tool};
 use crate::ui::kit::compare::sizes::Sizes;
@@ -13,6 +12,8 @@ use crate::ui::kit::field::Combo;
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::menu::MenuRow;
 use crate::ui::kit::tips::{Bound, Tip};
+use crate::ui::kit::tokens::{size, space};
+use crate::ui::kit::touch::label;
 use crate::ui::kit::{bar, feedback, tabs};
 use crate::ui::screens::parts::texels;
 use crate::ui::shell::Cx;
@@ -25,6 +26,12 @@ const HOW: [(&str, &str); 2] = [
     ("One size", "Look at just one size"),
     ("Compare", "Drag either divider to reveal more of a size"),
 ];
+const CHANNELS: [(&str, &str); 2] = [
+    ("RGB", "Show the colour channels"),
+    ("Alpha", "Show the fourth channel in greyscale"),
+];
+const LEAVE_OUT: &str = "Leave out";
+const ZOOM_W: f32 = 80.0;
 const KEY: &str = "picture-upscale-";
 const BUSY: &str = "Stop the job before changing the list";
 
@@ -74,19 +81,20 @@ impl Page {
             });
         }
         bar::gap(ui);
-        if Tool::new("upscale-minus", Icon::Remove, "Zoom out", "See more of the picture")
-            .key(Bound::Focused("−")).show(ui)
-        {
-            self.view.sight.step(false);
-        }
-        bar::next(ui);
-        bar::word(ui, &format!("{:.0}%", self.view.scale * 100.0));
-        bar::next(ui);
-        if Tool::new("upscale-plus", Icon::Add, "Zoom in", "See the detail more closely")
-            .key(Bound::Focused("+")).show(ui)
-        {
-            self.view.sight.step(true);
-        }
+        let zoom = format!("{:.0}%", self.view.scale * 100.0);
+        let tip = Tip::new("Zoom", "Current magnification of the original picture");
+        Combo::new("upscale-zoom", tip, &zoom, ZOOM_W).bar().list(ui, || {
+            if MenuRow::from_label(&label("Zoom out", "upscale-minus")).icon(Icon::Remove)
+                .does("See more of the picture").key(Bound::Focused("−")).show(ui)
+            {
+                self.view.sight.step(false);
+            }
+            if MenuRow::from_label(&label("Zoom in", "upscale-plus")).icon(Icon::Add)
+                .does("See the detail more closely").key(Bound::Focused("+")).show(ui)
+            {
+                self.view.sight.step(true);
+            }
+        });
         bar::next(ui);
         if Tool::new("upscale-fit", Icon::Fit, "Fit", "Show the whole picture")
             .key(Bound::Focused("0")).show(ui)
@@ -99,11 +107,41 @@ impl Page {
         {
             self.view.loupe ^= true;
         }
+    }
+
+    pub(super) fn choices_width(cx: &Cx<'_, '_>, model: bool) -> f32 {
+        if !cx.app.upscale.desktop() { return 0.0; }
+        let ui = cx.ui;
+        let check = (size::CHECK + space::tab() + ui.calc_text_size(LEAVE_OUT)[0]).ceil();
+        let channels = if model { 0.0 } else { bar::GAP + tabs::switch_width(ui, &CHANNELS) + bar::NEXT + size::TOOL };
+        check + channels
+    }
+
+    pub(super) fn choices(&mut self, cx: &mut Cx<'_, '_>, model: bool) {
+        if !cx.app.upscale.desktop() { return; }
+        let ui = cx.ui;
+        if let Some(path) = cx.app.pixels.tag.as_deref().and_then(|s| s.strip_prefix("bitm:")) {
+            let mut out = cx.app.upscale.excluded(path);
+            let tip = Tip::new(LEAVE_OUT, "Keep all frames at their original size in every level");
+            let off = cx.app.upscale.running().then_some(BUSY);
+            if bar::centred(ui, size::button(), || button::check(ui, "upscale-skip", &tip, &mut out, false, off))
+                && cx.app.upscale.exclude(path, out).is_err()
+            {
+                cx.app.error("Could not save this choice. Check the data folder");
+            }
+        }
         if !model {
             bar::gap(ui);
+            let channels = [See::Colour, See::Fourth];
+            let selected = channels.iter().position(|&s| s == self.see).unwrap_or(channels.len());
+            if let Some(n) = tabs::switch(ui, "upscale-channel", &CHANNELS, selected) {
+                self.see = channels[n];
+            }
+            bar::next(ui);
             let alpha = cx.app.pixels.alpha();
-            let tip = Tip::new("See", "Show the same channel at every size");
-            Combo::new("upscale-see", tip, self.see.words(alpha), SEE_W).bar().list(ui, || {
+            let tip = format!("Show the same channel at every size. Current: {}", self.see.words(alpha));
+            let open = Tool::new("upscale-see", Icon::Down, "Other channels", &tip).show(ui);
+            button::fly_out(ui, "upscale-see", open, || {
                 for one in See::ALL.into_iter().filter(|s| *s != See::Over) {
                     if MenuRow::new(&format!("upscale-{one:?}"), one.words(alpha))
                         .does(one.does(alpha)).radio(one == self.see).show(ui)
@@ -112,18 +150,6 @@ impl Page {
                     }
                 }
             });
-        }
-        bar::gap(ui);
-        let Some(path) = cx.app.pixels.tag.as_deref().and_then(|s| s.strip_prefix("bitm:")) else {
-            return;
-        };
-        let mut out = cx.app.upscale.excluded(path);
-        let tip = Tip::new("Leave out", "Keep all frames at their original size in every level");
-        let off = cx.app.upscale.running().then_some(BUSY);
-        if button::check(ui, "upscale-skip", &tip, &mut out, false, off)
-            && cx.app.upscale.exclude(path, out).is_err()
-        {
-            cx.app.error("Could not save this choice. Check the data folder");
         }
     }
 

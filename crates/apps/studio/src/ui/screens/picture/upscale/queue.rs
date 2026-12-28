@@ -8,7 +8,7 @@ use crate::ui::kit::icon::Icon;
 use crate::ui::kit::menu::{self, MenuRow};
 use crate::ui::kit::tile::{RowThumb, THUMB_ROW_H, ThumbRow, thumb_row_with};
 use crate::ui::kit::tips::{Bound, Tip};
-use crate::ui::kit::{bar, feedback, field, form, touch, words};
+use crate::ui::kit::{bar, feedback, field, form, pane, touch, words};
 use crate::ui::screens::parts::leaf;
 use crate::ui::shell::Cx;
 use crate::upscale::{Item, Summary};
@@ -41,24 +41,15 @@ impl Page {
         touch::scroll(ui, "##upscale-queue", cx.room, || {
             let state = &mut self.queue;
             let info = cx.app.upscale.summary(&state.filter);
-            let name = if info.phase == "idle" { "This disc".into() } else { format!("{}× pack", info.scale) };
-            let phase = match info.phase {
-                "checking" => "Checking",
-                "estimated" => "Checked",
-                "building" => "Building",
-                "done" => "Finished",
-                "stopped" => "Stopped",
-                "failed" => "Could not finish",
-                _ => "",
-            };
-            form::band(ui, "upscale-pack", &name, phase, &mut state.pack);
+            let scale = format!("{}× pack", info.scale);
+            let note = if info.phase == "idle" { "" } else { &scale };
+            form::band(ui, "upscale-pack", "Halo 2", note, &mut state.pack);
             if info.busy { crate::perf::keep_drawing("larger-pictures"); }
             if state.pack {
-                pack(cx, &info);
+                pane::inset(ui, ui.content_region_avail()[0], |width| pack(cx, &info, width));
             }
             if info.count == 0 && state.filter.is_empty() { return; }
-            let count = words::thousands(info.count);
-            form::band(ui, "upscale-pictures", "Pictures", &count, &mut state.rows);
+            form::band(ui, "upscale-pictures", "Pictures", "This disc", &mut state.rows);
             if !state.rows { return; }
             let tip = Tip::new("Filter the queue", "Find a picture by name, path or level");
             let room = ui.content_region_avail();
@@ -92,9 +83,8 @@ impl Page {
     }
 }
 
-fn pack(cx: &mut Cx<'_, '_>, info: &Summary) {
+fn pack(cx: &mut Cx<'_, '_>, info: &Summary, width: f32) {
     let ui = cx.ui;
-    let width = ui.content_region_avail()[0];
     if info.total > 0 {
         let all = words::thousands(info.total as usize);
         let done = words::thousands(info.complete as usize);
@@ -102,8 +92,13 @@ fn pack(cx: &mut Cx<'_, '_>, info: &Summary) {
         if info.phase == "estimated" {
             words::body(ui, format!("{all} pictures · allow {bytes}"));
         } else {
-            words::body(ui, format!("{done} of {all} pictures"));
             let fraction = (info.complete as f32 / info.total as f32).min(1.0);
+            let percent = format!("{:.0}%", fraction * 100.0);
+            let right = ui.calc_text_size(&percent)[0].ceil();
+            bar::ends(ui, width, right, |end| match end {
+                bar::End::Left => words::section(ui, format!("{done} of {all} pictures")),
+                bar::End::Right => words::body(ui, &percent),
+            });
             feedback::progress(ui, width, Some(fraction));
             if info.phase == "done" {
                 words::muted(ui, format!("{bytes} on disk"));
@@ -181,14 +176,13 @@ fn entry(cx: &mut Cx<'_, '_>, n: usize, item: Item, busy: bool) {
     let help = off.unwrap_or("Open this frame to compare its sizes");
     let detail = format!("{} · {} · frame {}", item.map, item.tag, item.image + 1);
     let tip = Tip::new(&title, help).note(&detail).key(Bound::Focused("Return"));
-    let meta = format!("{} · {}", item.status, item.map.trim_end_matches(".map").replace('_', " "));
     let image = item.picture.as_ref().and_then(|pic| {
         // Recycle a bounded set of slots while scrolling a disc with many maps.
         let key = format!("{KEY}queue-{}", n % 256);
         cx.studio.map_list.picture(cx.gpu, &key, pic)
     });
     let row = ThumbRow {
-        thumb: image.map(RowThumb::Image), title: &title, meta: &meta,
+        thumb: image.map(RowThumb::Image), title: &title, meta: item.status,
         chips: &[], trailing: None, selected,
     };
     let (hit, on) = thumb_row_with(ui, &format!("upscale-row-{n}"), row, &tip);
