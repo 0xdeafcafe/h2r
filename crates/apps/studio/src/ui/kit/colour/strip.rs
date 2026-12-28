@@ -17,10 +17,11 @@ use crate::ui::kit::button::Tool;
 use crate::ui::kit::drag::{self, Cargo, Carried};
 use crate::ui::kit::field::{Combo, Number};
 use crate::ui::kit::icon::Icon;
+use crate::ui::kit::layout::{Area, Len, Stick, across, column_wide, flow};
 use crate::ui::kit::menu::{self, MenuRow};
 use crate::ui::kit::tips::{Bound, Tip};
 use crate::ui::kit::tokens::{self as t, size, space};
-use crate::ui::kit::touch::{Touch, end_at, fill, line, text, tight, touch};
+use crate::ui::kit::touch::{Touch, fill, line, text, touch};
 
 /// The bar, and the stops under it.
 const BAR: f32 = 28.0;
@@ -191,22 +192,31 @@ impl Strip {
 
     /// The bar, the stops and the row of tools, `width` across.
     pub(super) fn show(&mut self, ui: &Ui, width: f32) {
-        let [x, y] = ui.cursor_screen_pos();
-        let tip = Tip::new("Stops", "Press the bar for a new one. Drag one along, off the bar to take it out, with Option to copy it").key(Bound::Own("Left, Right, Tab, A, Backspace, M"));
-        let on = tight(ui, || touch(ui, "##colour-stops", [width, BAR + UNDER], &tip));
-        face::pressed(&on);
-        if HAND.get() == FIRST {
-            HAND.set(on.id);
-        }
-        // The end stops stand on the bar's ends, and reach past them.
         let lay = self.lay.clone();
-        let run = Run { along: lay.along(), left: x + HALF, wide: width - 2.0 * HALF };
-        if crate::ui::kit::touch::disabled::off_now().is_none() && crate::ui::kit::touch::posed().is_none() {
-            self.steer(ui, &on, &run);
-        }
-        self.draw(ui, &on, &run);
-        end_at(ui, [x, y + BAR + UNDER]);
-        self.tools(ui, width, &run.along);
+        let along = lay.along();
+        column_wide(ui, width, |body| {
+            body.band(BAR + UNDER, |area| {
+                let tip = if self.fixed {
+                    Tip::new("Stops", "Pick a stop to edit its colour").key(Bound::Own("Tab"))
+                } else {
+                    Tip::new("Stops", "Press the bar for a new one. Drag one along, off the bar to take it out, with Option to copy it")
+                        .key(Bound::Own("Left, Right, Tab, A, Backspace, M"))
+                };
+                let on = touch(ui, "##colour-stops", area.size(), &tip);
+                face::pressed(&on);
+                if HAND.get() == FIRST {
+                    HAND.set(on.id);
+                }
+                // The end stops stand on the bar's ends, and reach past them.
+                let ([x, _], _) = area.corners();
+                let run = Run { along, left: x + HALF, wide: (area.width() - 2.0 * HALF).max(1.0) };
+                if crate::ui::kit::touch::disabled::off_now().is_none() && crate::ui::kit::touch::posed().is_none() {
+                    self.steer(ui, &on, &run);
+                }
+                self.draw(ui, &on, &run);
+            });
+            body.put(|width| self.tools(ui, width, &along));
+        });
     }
 
     fn leaving(&self, ui: &Ui, on: &Touch) -> bool {
@@ -438,68 +448,81 @@ impl Strip {
     /// Add, take out, turn round, catch on steps; where the stop is, and how
     /// it goes on to the next.
     fn tools(&mut self, ui: &Ui, width: f32, along: &Along<'_>) {
-        let [x, y] = ui.cursor_screen_pos();
         if self.fixed {
-            let says = "Its stops stay where they are. Each has its own colour";
-            text(ui, &theme::paint(), x, y, size::TOOL, width, t::DIM, says);
-            end_at(ui, [x, y + size::TOOL]);
+            crate::ui::kit::words::muted(ui, "Its stops stay where they are. Each has its own colour");
             return;
         }
-        let dl = theme::paint();
-        let mut left = x;
-        let mut tool = |tool: Tool<'_>| {
-            ui.set_cursor_screen_pos([left, y]);
-            left += size::TOOL;
-            tool.show(ui)
-        };
-        if tool(Tool::new("colour-stop-add", Icon::Add, "Add a stop", "Puts one half way to the next, in the colour there").key(Bound::Own("A"))) {
+        let tools = 4.0 * size::TOOL;
+        let fields = if width - tools - space::FIELD < size::LIST_SIDE_MIN { width } else { width - tools - space::FIELD };
+        flow(ui, width, [space::FIELD; 2], &[[tools, size::TOOL], [fields, size::TOOL]], |n, cell| {
+            if n == 0 {
+                across(ui, cell.size(), &[Len::REST; 4], 0.0, |n, _| self.tool(ui, along, n));
+            } else {
+                self.fields(ui, along, cell);
+            }
+        });
+    }
+
+    fn tool(&mut self, ui: &Ui, along: &Along<'_>, n: usize) {
+        if n == 0 && Tool::new("colour-stop-add", Icon::Add, "Add a stop", "Puts one half way to the next, in the colour there").key(Bound::Own("A")).show(ui) {
             self.add_after(along);
         }
-        if tool(Tool::new("colour-stop-take", Icon::Delete, "Take the stop out", "The last two stay").key(Bound::Own("Backspace")).off(stops::few(&self.stops))) && stops::taken(&mut self.stops, self.on) {
+        if n == 1 && Tool::new("colour-stop-take", Icon::Delete, "Take the stop out", "The last two stay").key(Bound::Own("Backspace")).off(stops::few(&self.stops)).show(ui)
+            && stops::taken(&mut self.stops, self.on)
+        {
             self.on = self.on.saturating_sub(1);
         }
-        if tool(Tool::new("colour-stop-turn", Icon::Mirror, "Turn it round", "Its colours the other way round").key(Bound::Own("M"))) {
+        if n == 2 && Tool::new("colour-stop-turn", Icon::Mirror, "Turn it round", "Its colours the other way round").key(Bound::Own("M")).show(ui) {
             self.turn(along);
         }
-        if tool(Tool::new("colour-stop-snap", Icon::Snap, "Catch on steps", "Stops go to round places").switch(SNAPS.get())) {
+        if n == 3 && Tool::new("colour-stop-snap", Icon::Snap, "Catch on steps", "Stops go to round places").switch(SNAPS.get()).show(ui) {
             SNAPS.set(!SNAPS.get());
         }
+    }
+
+    fn fields(&mut self, ui: &Ui, along: &Along<'_>, area: Area) {
         let Some(at) = stops::place(&self.stops, self.on) else {
-            left += space::edge();
-            text(ui, &dl, left, y, size::TOOL, x + width - left, t::DIM, "One colour all along");
-            end_at(ui, [x, y + size::TOOL]);
+            crate::ui::kit::words::muted(ui, "One colour all along");
             return;
         };
-        left += space::edge();
-        const NUMBER: f32 = 60.0;
-        let top = y + (size::TOOL - size::field()) * 0.5;
-        left += text(ui, &dl, left, y, size::TOOL, 48.0, t::DIM, "At") + space::icon();
-        ui.set_cursor_screen_pos([left, top]);
-        let said = along.say(at);
-        let mut to = at as f32;
-        let tip = Tip::new(along.name, "Where the stop is. Press the stop twice to type it").note(&said);
-        if std::mem::take(&mut self.types) {
-            ui.set_keyboard_focus_here();
-        }
-        let ends = [along.ends[0].min(along.ends[1]) as f32, along.ends[0].max(along.ends[1]) as f32];
-        if Number::new("colour-stop-at", tip, NUMBER).ends(ends).step(along.step as f32 * 0.25, along.decimals).show(ui, &mut to)
-            && let Some(n) = stops::moved(&mut self.stops, along, self.on, f64::from(to))
-        {
-            self.on = n;
-        }
-        left += NUMBER + space::edge();
-        left += text(ui, &dl, left, y, size::TOOL, 72.0, t::DIM, "Between") + space::icon();
+        let labels = ["At", "Between"].map(|word| ui.calc_text_size(word)[0].ceil());
+        let parts = [Len::Is(labels[0]), Len::Is(56.0), Len::Is(labels[1]), Len::REST];
+        across(ui, area.size(), &parts, space::FIELD, |n, cell| {
+            let field = cell.stick(Stick::Centre, [cell.width(), size::field()]);
+            field.draw(ui, |field| match n {
+                0 | 2 => {
+                    let ([x, y], _) = field.corners();
+                    text(ui, &theme::paint(), x, y, field.height(), field.width(), t::DIM, ["At", "Between"][n / 2]);
+                }
+                1 => {
+                    let said = along.say(at);
+                    let mut to = at as f32;
+                    let tip = Tip::new(along.name, "Where the stop is. Press the stop twice to type it").note(&said);
+                    if std::mem::take(&mut self.types) {
+                        ui.set_keyboard_focus_here();
+                    }
+                    let ends = [along.ends[0].min(along.ends[1]) as f32, along.ends[0].max(along.ends[1]) as f32];
+                    if Number::new("colour-stop-at", tip, field.width()).ends(ends).step(along.step as f32 * 0.25, along.decimals).show(ui, &mut to)
+                        && let Some(n) = stops::moved(&mut self.stops, along, self.on, f64::from(to))
+                    {
+                        self.on = n;
+                    }
+                }
+                _ => self.ease(ui, field.width()),
+            });
+        });
+    }
+
+    fn ease(&mut self, ui: &Ui, width: f32) {
         let ease = self.stops.curve().and_then(|c| c.keys().get(self.on)).map_or(Ease::Linear, |k| k.ease);
         let last = self.on + 1 >= stops::count(&self.stops);
         let name = if ease == Ease::Free { "Pulled" } else { ease.name() };
         let tip = Tip::new("Between", "How the colour goes on to the next stop. The small diamond is where it is half way");
         let on = EASES.iter().position(|e| *e == ease).unwrap_or(EASES.len());
-        ui.set_cursor_screen_pos([left, top]);
-        let combo = Combo::new("colour-stop-ease", tip, name, (x + width - left).max(size::field())).off(last.then_some("It is the last one"));
+        let combo = Combo::new("colour-stop-ease", tip, name, width).off(last.then_some("It is the last one"));
         if let Some(n) = combo.choose(ui, &EASES.map(Ease::name), on) {
             stops::set_ease(&mut self.stops, self.on, EASES[n]);
         }
-        end_at(ui, [x, y + size::TOOL]);
     }
 }
 
