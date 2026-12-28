@@ -144,7 +144,18 @@ fn follow_halo1_way(app: &mut App, stem: &str, way: &crate::app::world::Halo1Way
     }
 }
 
+struct GameSections {
+    playing: bool,
+    bots: bool,
+    next: bool,
+    during: bool,
+    stop: bool,
+    player: bool,
+    advanced: bool,
+}
+
 pub struct PlayUi {
+    sections: GameSections,
     pub play: Play,
     step_ticks: i32,
     next_start: launch_options::Picker,
@@ -172,6 +183,9 @@ pub struct PlayUi {
 impl Default for PlayUi {
     fn default() -> Self {
         Self {
+            sections: GameSections {
+                playing: true, bots: true, next: true, during: true, stop: true, player: false, advanced: false,
+            },
             play: Play::discovering(),
             step_ticks: 1,
             next_start: Default::default(),
@@ -294,12 +308,10 @@ pub(super) fn game_pane(cx: &mut crate::ui::shell::Cx<'_, '_>) {
     use crate::ui::kit::{button, tips::Tip};
     let ui = cx.ui;
     Area::here(ui, cx.room).scroll(ui, "##round-game", |pane| {
-        pane.gap(space::icon());
-        pane.put(|_| {
-            let captured = cx.app.pairing.input.captured();
-            words::body(ui, if captured { "Game has the keys" } else { "Studio has the keys" });
-        });
-        if let Some(game) = crate::pads::shared(cx.app) {
+        let play = &mut cx.studio.play;
+        let view = play.play.displayed_link(cx.app);
+        pane.put(|_| play.game_details(ui, cx.app, &view));
+        if play.sections.advanced && let Some(game) = crate::pads::shared(cx.app) {
             for (id, name, on) in [
                 ("view-pad-camera", "Controller flies the camera", !game),
                 ("view-pad-game", "Controller plays the game", game),
@@ -311,9 +323,6 @@ pub(super) fn game_pane(cx: &mut crate::ui::shell::Cx<'_, '_>) {
                 });
             }
         }
-        let play = &mut cx.studio.play;
-        let view = play.play.displayed_link(cx.app);
-        pane.put(|_| play.game_details(ui, cx.app, &view));
     });
 }
 
@@ -757,17 +766,18 @@ impl PlayUi {
 
     /// The round is separate from the choices for the next start.
     fn game_details(&mut self, ui: &Ui, app: &mut App, view: &LinkView) {
-        use crate::ui::kit::disclosure::fold;
+        use crate::ui::kit::form::band;
         column(ui, |pane| {
-            pane.gap(space::icon());
             pane.put(|_| {
-                if fold(ui, "Playing", true) {
+                band(ui, "Playing", "Playing", self.play.map().unwrap_or_default(), &mut self.sections.playing);
+                if self.sections.playing {
                     self.playing_details(ui, app, view);
                 }
             });
-            pane.put(|_| roster::show(ui, &mut self.play));
+            pane.put(|_| roster::show(ui, &mut self.play, &mut self.sections.bots));
             pane.put(|width| {
-                if fold(ui, "Next start", false) {
+                band(ui, "Next start", "Next start", "", &mut self.sections.next);
+                if self.sections.next {
                     let mode = app.session.map_name().map(|doc| app.pairing.modes.launch_mode(doc).label()).unwrap_or_default();
                     let shown = launch_options::setup_words(&mode, self.play.bots.map_or(0, |bots| bots.count));
                     let mission = self.campaign(app);
@@ -775,7 +785,8 @@ impl PlayUi {
                 }
             });
             pane.put(|width| {
-                if fold(ui, "While playing", false) {
+                band(ui, "While playing", "While playing", "", &mut self.sections.during);
+                if self.sections.during {
                     self.edit_switch(ui, view);
                     if view.own.as_ref().is_some_and(|own| own.editor) {
                         overlay_menu(ui, app, width);
@@ -784,18 +795,22 @@ impl PlayUi {
             });
             if view.own.is_some() {
                 pane.put(|_| {
-                    if fold(ui, "When you stop", true) {
+                    band(ui, "When you stop", "When you stop", "", &mut self.sections.stop);
+                    if self.sections.stop {
                         self.stop_details(ui, app, view);
                     }
                 });
             }
             pane.put(|_| {
-                if fold(ui, "Player", false) {
+                band(ui, "Player", "Player", "", &mut self.sections.player);
+                if self.sections.player {
                     self.player(ui, app, view);
                 }
             });
             pane.put(|_| {
-                if fold(ui, "Advanced", false) {
+                band(ui, "Advanced", "Advanced", "", &mut self.sections.advanced);
+                if self.sections.advanced {
+                    self.session(ui, app, view);
                     self.advanced(ui, app);
                 }
             });
@@ -803,7 +818,41 @@ impl PlayUi {
     }
 
     fn playing_details(&mut self, ui: &Ui, app: &mut App, view: &LinkView) {
-        self.session(ui, app, view);
+        use crate::ui::kit::{field::Shown, form::Property, icon::Icon, tips::Tip, tokens};
+        let fact = |id: &str, name: &str, help: &str, text: &str| {
+            let tip = Tip::new(name, help);
+            Property { id, tip, fixed: true, ..Default::default() }.show(ui, |width, _| {
+                Shown { ink: tokens::TEXT, ..Shown::new(id, tip, text, width) }.show(ui);
+            });
+        };
+        if let Some(mode) = self.play.status.as_ref().and_then(|s| s.at.mode.as_deref()) {
+            let kind = match mode {
+                "campaign" => "Campaign",
+                "multiplayer" => "Multiplayer",
+                "main_menu" => "Main menu",
+                _ => mode,
+            };
+            fact("play-game-type", "Game type", "The mode reported by the running game", kind);
+        }
+        if let Some(sample) = app.pairing.shown.as_ref().filter(|s| !s.stale && view.paired) {
+            fact("play-players", "Players", "Players in the running game, including bots", &sample.players.len().to_string());
+        }
+        let keys = if app.pairing.input.captured() { "With the game" } else { "With ick" };
+        fact("play-controls", "Controls", "Click the picture to play. Escape returns the keys to Studio", keys);
+        if let Some(report) = &app.preview.report {
+            crate::ui::kit::words::section(ui, "Preview");
+            let state = report["state"].as_str().unwrap_or("running");
+            let what = report["what"].as_str().unwrap_or("Preview");
+            words::body(ui, format!("{what} · {state}"));
+            if let Some(why) = report["why"].as_str() {
+                words::wrapped(ui, crate::plain::shown(why));
+            }
+            if let Some(warnings) = report["warnings"].as_array() {
+                for warning in warnings.iter().filter_map(serde_json::Value::as_str) {
+                    words::wrapped(ui, warning);
+                }
+            }
+        }
         crate::ui::kit::bar::action_group_spaced(ui, space::icon(), |row| {
             let ask = self.pause_ask(app, view, false);
             let pause = if view.paused { "Resume" } else { "Pause" };
@@ -811,10 +860,10 @@ impl PlayUi {
                 || if view.paused { view.controls.resume } else { view.controls.pause },
                 |request| request.refusal(view),
             );
-            if row.show(Button::new("play-pane-pause", pause, "Toggles the simulation").off(off).key(Bound::Panel(PAUSE))) {
+            if row.show(Button::new("play-pane-pause", pause, "Toggles the simulation").icon(if view.paused { Icon::Play } else { Icon::Pause }).off(off).key(Bound::Panel(PAUSE))) {
                 self.pause_or_resume(app, false);
             }
-            if row.show(Button::new("play-pane-stop", "Stop", "Returns to editing the level").off((!view.can_stop).then_some("This game cannot be stopped here")).key(Bound::Panel(STOP))) {
+            if row.show(Button::new("play-pane-stop", "Stop", "Returns to editing the level").icon(Icon::Stop).off((!view.can_stop).then_some("This game cannot be stopped here")).key(Bound::Panel(STOP))) {
                 app.pairing.input.request_release();
                 self.play.request(Request::Stop);
             }
@@ -822,9 +871,8 @@ impl PlayUi {
     }
 
     fn stop_details(&self, ui: &Ui, app: &mut App, view: &LinkView) {
-        use crate::ui::kit::{button, tips::Tip};
-        let tip = Tip::new("Keep level open", "Keeps a ready game loaded for the next Play when the game supports it");
-        button::check(ui, "game-keep", &tip, &mut app.pairing.keep_game_loaded, false, None);
+        let tip = tips::Tip::new("Keep level open", "Keeps a ready game loaded for the next Play when the game supports it");
+        crate::ui::kit::form::Property { id: "game-keep", tip, ..Default::default() }.tick(ui, &mut app.pairing.keep_game_loaded);
         let close = view.stop_ends || !app.pairing.keep_game_loaded || !view.paired
             || app.pairing.play_state == play::warm::PlayState::Booting;
         let line = if close {
@@ -843,20 +891,6 @@ impl PlayUi {
     }
 
     fn session(&mut self, ui: &Ui, app: &mut App, view: &LinkView) {
-        if let Some(report) = &app.preview.report {
-            crate::ui::kit::words::section(ui, "Preview");
-            let state = report["state"].as_str().unwrap_or("running");
-            let what = report["what"].as_str().unwrap_or("Preview");
-            words::body(ui, format!("{what} · {state}"));
-            if let Some(why) = report["why"].as_str() {
-                words::wrapped(ui, crate::plain::shown(why));
-            }
-            if let Some(warnings) = report["warnings"].as_array() {
-                for warning in warnings.iter().filter_map(serde_json::Value::as_str) {
-                    words::wrapped(ui, warning);
-                }
-            }
-        }
         if tips::told(ui, crate::ui::kit::button::ghost(ui, "Director", "session-director-panel"), "Opens the controls that send in enemies and change the fight by hand") {
             self.director_requested = true;
         }

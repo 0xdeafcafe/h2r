@@ -7,23 +7,21 @@ use dear_imgui_rs::Ui;
 use crate::play::Play;
 use crate::play::roster::{Action, Roster};
 use crate::ui::kit::{
-    bar,
-    button::Button,
+    button::Tool,
+    form,
     feedback::Level,
     icon::Icon,
     live,
     menu::{self, MenuRow},
     row::Row,
     tips::Bound,
-    words,
+    tokens::size,
 };
 
-const ADD: &str = "play-roster-add";
-const REFRESH: &str = "play-roster-refresh";
 const REMOVE: &str = "Ask the host to remove this bot. Only bots added to the running game can be removed.";
 
-pub(super) fn show(ui: &Ui, play: &mut Play) {
-    let action = controls(ui, &play.roster, play.roster_read_off(), |action| {
+pub(super) fn show(ui: &Ui, play: &mut Play, open: &mut bool) {
+    let action = controls(ui, open, &play.roster, play.roster_read_off(), |action| {
         play.roster_off(action)
     });
     let now = Instant::now();
@@ -36,12 +34,35 @@ pub(super) fn show(ui: &Ui, play: &mut Play) {
 
 fn controls(
     ui: &Ui,
+    open: &mut bool,
     roster: &Roster,
     read_off: Option<&str>,
     off: impl Fn(Action) -> Option<&'static str>,
 ) -> Option<Action> {
-    words::section(ui, "Bots in this round");
     let mut action = None;
+    let add_help = "Ask the host to add one bot at Normal difficulty.";
+    let read_help = "Read the current list of bots from the host.";
+    let add_detail = roster.change_error.as_ref()
+        .filter(|(failed, _)| *failed == Action::Add)
+        .map(|(_, why)| format!("{add_help}\n{why}"));
+    let read_detail = roster.read_error.as_ref().map(|why| format!("{read_help}\n{why}"));
+    let count = roster.bots.as_ref().map(|list| format!("{} in this round", list.len())).unwrap_or_default();
+    form::band_with(ui, "play-roster", "Bots", &count, open, 2.0 * size::TOOL, || {
+        if Tool::new("#play-roster-add", Icon::Add, "Add bot", add_detail.as_deref().unwrap_or(add_help))
+            .key(Bound::Focused("Return")).off(off(Action::Add)).show(ui)
+        {
+            action = Some(Action::Add);
+        }
+        ui.same_line_with_spacing(0.0, 0.0);
+        if Tool::new("#play-roster-refresh", Icon::Refresh, "Refresh", read_detail.as_deref().unwrap_or(read_help))
+            .key(Bound::Focused("Return")).off(off(Action::Refresh)).show(ui)
+        {
+            action = Some(Action::Refresh);
+        }
+    });
+    if !*open {
+        return action;
+    }
     let bots = roster.bots.as_deref().unwrap_or_default();
     let mut notes = Vec::new();
     if roster.read_error.is_some() && read_off.is_none() {
@@ -54,7 +75,9 @@ fn controls(
     } else if roster.pending() == Some(Action::Add) {
         notes.push((Level::Info, "Asking the host to add a bot…".into()));
     }
-    live::note(ui, "play-roster-status", &notes);
+    if !notes.is_empty() {
+        live::note(ui, "play-roster-status", &notes);
+    }
 
     let empty = read_off.unwrap_or(if roster.read_error.is_some() {
         "Roster unavailable"
@@ -113,24 +136,6 @@ fn controls(
         }
     });
 
-    let add_help = "Ask the host to add one bot at Normal difficulty.";
-    let read_help = "Read the current list of bots from the host.";
-    let add_detail = roster.change_error.as_ref()
-        .filter(|(failed, _)| *failed == Action::Add)
-        .map(|(_, why)| format!("{add_help}\n{why}"));
-    let read_detail = roster.read_error.as_ref().map(|why| format!("{read_help}\n{why}"));
-    bar::action_group(ui, |bar| {
-        if bar.show(Button::new(ADD, "Add bot", add_detail.as_deref().unwrap_or(add_help))
-            .key(Bound::Focused("Return")).off(off(Action::Add)))
-        {
-            action = Some(Action::Add);
-        }
-        if bar.show(Button::new(REFRESH, "Refresh", read_detail.as_deref().unwrap_or(read_help))
-            .key(Bound::Focused("Return")).off(off(Action::Refresh)))
-        {
-            action = Some(Action::Refresh);
-        }
-    });
     action
 }
 
@@ -149,7 +154,7 @@ mod tests {
             .position([0.0, 0.0], Condition::Always)
             .size([360.0, 320.0], Condition::Always)
             .build(|| {
-                action = controls(ui, roster, None, |_| None);
+                action = controls(ui, &mut true, roster, None, |_| None);
             });
         let items = crate::probe::items();
         let _ = ctx.render_legacy();
@@ -181,13 +186,13 @@ mod tests {
             let action = click(ctx, roster, label);
             roster.request(action, now).unwrap()
         };
-        let (ticket, method, params) = request(&mut ctx, &mut roster, "Refresh###play-roster-refresh");
+        let (ticket, method, params) = request(&mut ctx, &mut roster, "###play-roster-refresh");
         assert_eq!((method, params), ("bots.stats", serde_json::Value::Null));
         let first = json!({"handle": 7, "name": "Rivet Shim", "skill": "heroic", "player": "player.1"});
         let second = json!({"handle": 8, "name": "Spare Bolt", "skill": "normal", "player": null});
         assert!(!roster.answer(ticket, Ok(json!({"bots": [first.clone()]}))));
 
-        let (ticket, method, params) = request(&mut ctx, &mut roster, "Add bot###play-roster-add");
+        let (ticket, method, params) = request(&mut ctx, &mut roster, "###play-roster-add");
         assert_eq!((method, params), ("bots.add", json!({"count": 1})));
         assert!(roster.answer(ticket, Ok(json!({"changed": [second.clone()], "seated": [second.clone()]}))));
         let (ticket, method, _) = roster.request(Action::Refresh, now).unwrap();

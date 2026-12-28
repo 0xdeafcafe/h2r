@@ -121,7 +121,10 @@ pub(super) fn play_options(cx: &mut Cx<'_, '_>) -> bool {
     let cameras = Mode::PLAY;
     let at = cameras.iter().position(|m| *m == cx.app.pairing.view.mode()).unwrap_or(cameras.len());
     let choices = cameras.map(|m| (m.label(), m.does()));
-    if let Some(n) = tabs::named(ui, "world-play-camera", &["world-play-player", "world-play-editor"], &choices, at) {
+    let selected = bar::centred(ui, size::field(), || {
+        tabs::named(ui, "world-play-camera", &["world-play-player", "world-play-editor"], &choices, at)
+    });
+    if let Some(n) = selected {
         crate::ui::game_view::choose_play_camera(cx.app, cameras[n]);
     }
     bar::gap(ui);

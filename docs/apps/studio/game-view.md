@@ -972,7 +972,8 @@ World opens **Game** beside the picture when a round starts
 (`ui/screens/world/mod.rs`, `ui/play.rs`). Click the Spartan picture to
 play. Escape gives back a borrowed unit first, then releases the keys.
 The picture toolbar switches between **Spartan** and **Free cam** and takes
-or releases the controls. The player and controller rows belong to Game.
+or releases the controls. **Playing** shows the map, game mode, live player count and who has the keys.
+**Advanced** holds the controller choices, Director, Grip and session diagnostics.
 The Game pane closes when the round ends. Pending edits shows the game
 journal, its save destination and the choices for conflicts. The browser has
 no running host.
@@ -1011,7 +1012,7 @@ The unsaved count opens Changes. The two view switches affect Studio.
 Reload level checks the host's reload or relaunch route, session permissions
 and any operations in progress. Reloading ends the current round.
 
-**Bots in this round** reads `bots.stats` from the host. Add requests
+**Bots** shows the number in this round from the host’s `bots.stats`. The heading offers Add and Refresh. Add requests
 one new bot and Remove names one seat. The pane reads the host again
 after a change. A refused request leaves the next start alone.
 See `play/roster.rs` and `ui/play/roster.rs`.
