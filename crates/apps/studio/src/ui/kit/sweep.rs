@@ -311,7 +311,7 @@ fn behind(ui: &Ui, view: View, a: [f32; 2], b: [f32; 2]) {
             let v = n as f32 * step;
             let at = view.screen([v, v])[axis].round();
             let ink = theme::faded(t::LINE, if n == 0 { 1.0 } else { 0.5 });
-            let words = format!("{v:.places$}");
+            let words = crate::ui::kit::number::fixed(v, places);
             if axis == 0 {
                 fill(&dl, [at, a[1]], [at + 1.0, b[1]], ink);
                 text(ui, &dl, at + space::ICON, b[1] - WORDS - 2.0, WORDS, APART, t::DIM, &words);

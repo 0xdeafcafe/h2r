@@ -124,11 +124,15 @@ impl Well {
     }
 }
 
-/// A range's fill reaches the border and has no tick at its end.
-fn range_fill(dl: &Paint, a: [f32; 2], b: [f32; 2], along: f32) {
+/// A range's fill, over the share of it `span` names, reaches the border and
+/// has no tick at its end.
+fn range_fill(dl: &Paint, a: [f32; 2], b: [f32; 2], span: [f32; 2]) {
     let left = a[0] + BORDER;
     let width = (b[0] - a[0] - 2.0 * BORDER).max(0.0);
-    fill(dl, [left, a[1] + BORDER], [left + width * along.clamp(0.0, 1.0), b[1] - BORDER], t::VALUE);
+    let [from, to] = span.map(|share| left + width * share.clamp(0.0, 1.0));
+    if to > from {
+        fill(dl, [from, a[1] + BORDER], [to, b[1] - BORDER], t::VALUE);
+    }
 }
 
 /// A 14 point icon and its four point gap to the adjacent item.
@@ -256,7 +260,7 @@ impl Boxed<'_> {
         let well = Well::at(ui, [x, y], max);
         fill(&dl, [x, y], max, well.face());
         if let Some(along) = self.along.filter(|_| !well.disabled) {
-            range_fill(&dl, [x, y], max, along);
+            range_fill(&dl, [x, y], max, [0.0, along]);
         }
         let mut lead = 0.0;
         if let Some(icon) = self.icon {
@@ -446,7 +450,7 @@ impl<'a> Combo<'a> {
             fill(&dl, on.min, on.max, well.face());
         }
         if let Some(along) = self.along {
-            range_fill(&dl, on.min, on.max, along);
+            range_fill(&dl, on.min, on.max, [0.0, along]);
         }
         let mut x = on.min[0] + VALUE_PAD;
         let alpha = if well.disabled { 0.35 } else { 1.0 };
@@ -1157,14 +1161,14 @@ impl<'a> Number<'a> {
         let well = Well::at(ui, [x, y], max);
         fill(&dl, [x, y], max, well.face());
         if let Some([lo, hi]) = scale.filter(|_| !well.disabled && !self.differs) {
-            range_fill(&dl, [x, y], max, crate::ui::kit::number::bar_fraction(*value, lo, hi));
+            range_fill(&dl, [x, y], max, crate::ui::kit::number::bar_span(*value, lo, hi));
         }
         // A hair off the first one's own, so that typing that very number is
         // a change too: it is one for the others.
         let mut now = if self.differs { value.next_up() } else { *value };
         let says = self.differs.then_some(DIFFER);
         let pad = VALUE_PAD + if self.axis.is_some() && !well.disabled { 1.0 } else { 0.0 };
-        let words = if self.differs { DIFFER.to_owned() } else { format!("{:.*}", self.decimals, *value) };
+        let words = if self.differs { DIFFER.to_owned() } else { crate::ui::kit::number::fixed(*value, self.decimals) };
         let width = ui.calc_text_size(&words)[0].ceil();
         let unit_w = ui.calc_text_size(self.unit)[0].ceil();
         let right = max[0] - VALUE_PAD;
@@ -1348,7 +1352,7 @@ impl Slider<'_> {
         let on = touch(ui, &format!("##{}", self.id), [self.width, size::field()], &self.tip);
         let well = Well { hover: on.hovered, disabled: crate::ui::kit::touch::disabled::off_now().is_some() };
         let was = *value;
-        let words = |v: f32| format!("{v:.*}{}", self.decimals, self.unit);
+        let words = |v: f32| format!("{}{}", crate::ui::kit::number::fixed(v, self.decimals), self.unit);
         let number_w = ui.calc_text_size(words(lo))[0].max(ui.calc_text_size(words(hi))[0]).ceil() + VALUE_PAD;
         let left = on.min[0] + VALUE_PAD;
         let right = (on.max[0] - number_w - 7.0).max(left);

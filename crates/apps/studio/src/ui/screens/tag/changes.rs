@@ -146,7 +146,7 @@ struct Made {
 
 /// A number as short as it reads whole: `1.0`, `0.21`.
 fn number(f: f64) -> String {
-    format!("{:?}", f as f32)
+    format!("{:?}", f as f32 + 0.0)
 }
 
 /// A value as a row says it. A tag is its name alone.
@@ -680,6 +680,7 @@ mod tests {
     fn a_value_reads_as_the_form_says_it() {
         assert_eq!(words(&json!(1.0)), "1.0");
         assert_eq!(words(&json!(f64::from(0.21f32))), "0.21");
+        assert_eq!(words(&json!(-0.0)), "0.0");
         assert_eq!(words(&json!(4)), "4");
         assert_eq!(words(&json!("vehi:objects\\vehicles\\warthog\\warthog")), "warthog");
         assert_eq!(words(&json!(["loud", "quiet"])), "loud, quiet");

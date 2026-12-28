@@ -93,7 +93,7 @@ pub fn value_words(v: &Value) -> String {
         Value::String(s) => s.clone(),
         Value::Bool(b) => b.to_string(),
         Value::Number(n) => match n.as_f64() {
-            Some(f) if n.is_f64() => format!("{:.4}", f),
+            Some(f) if n.is_f64() => crate::ui::kit::number::fixed(f as f32, 4),
             _ => n.to_string(),
         },
         Value::Array(items) => items.iter().map(value_words).collect::<Vec<_>>().join(", "),
