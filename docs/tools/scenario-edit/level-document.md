@@ -134,14 +134,15 @@ order = "+0"
 | `squads` | `starts` |
 | `zones` | `positions`, `areas` |
 | `orders` | `primary`, `secondary`: the areas its squads go to |
+| `triggers` | `conditions`: what the AI trigger asks |
 
 | Rule | |
 |---|---|
-| Places | the map's own groups, squads, zones, areas and orders keep theirs, for scripts and orders name them by it (`KEEP_SOURCE`). A field that names one is its number |
+| Places | the map's own groups, squads, zones, areas, orders and triggers keep theirs, for scripts and orders name them by it (`KEEP_SOURCE`). A field that names one is its number |
 | Starts, positions and an order's areas | matched at each save as a volume is, for they have no identity in the editor |
 | `characters` | the tags after the map's `listed` own. `character`, `initial_weapon`, `initial_secondary_weapon` and `vehicle` name a palette entry by its tag |
 | What it does not say | an area's flight hints, and an order's triggers and endings: the map's row keeps its own, and an added one has none |
-| `hash` | the fields and the names of all four lists |
+| `hash` | the fields and the names of the first four lists, and of `triggers` when the document changes one |
 
 ### The scripts
 

@@ -617,6 +617,7 @@ Each guide gives its implementation status. Dated notes record tests and measure
 ## Tools (`tools/`)
 
 - [Level names in scripts](tools/script-names/editor-names.md) covers the shared completion, diagnosis and navigation index for ick.
+- [rules-steps.md](tools/rules-steps/rules-steps.md): a handler of a game type script read as steps, and the edits that change them, for Studio's Events view.
 - [script-steps.md](tools/script-steps/script-steps.md): a level script read as steps, its waits, its uses and the lines the game is on, for Studio's Scripts page.
 - [game-errors.md](tools/game-errors/game-errors.md): what a running game's log and its stopped scripts say is wrong, in plain words and joined with a count.
 - [code-edit.md](tools/code-edit/code-edit.md) covers Studio’s shared source buffer, editor canvas, controls and language adapters.

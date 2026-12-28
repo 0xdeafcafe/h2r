@@ -2,29 +2,22 @@
 
 Status: Built. In a browser it has all three lenses, without the game
 ([In a browser](#in-a-browser)).
-Code: `crates/apps/studio/src/ui/screens/game_type/mod.rs` (`GameType`), `crates/apps/studio/src/ui/kit/code.rs` (the drawn text), `crates/apps/studio/src/app/rules_edit.rs` (`RulesEditor`), `crates/apps/studio/src/app/rules_edit/form.rs`, `crates/apps/studio/src/app/rules_edit/cases.rs`, `crates/apps/studio/src/app/rules_edit/said.rs`, `crates/apps/studio/src/api/game_type_script.rs` (its calls).
+Code: `crates/apps/studio/src/ui/screens/game_type/mod.rs` (`GameType`), `crates/apps/studio/src/ui/kit/code.rs` (the drawn text), `crates/apps/studio/src/app/rules_edit.rs` (`RulesEditor`), `crates/apps/studio/src/app/rules_edit/form.rs`, `crates/apps/studio/src/app/rules_edit/cases.rs`, `crates/apps/studio/src/app/rules_edit/said.rs`, `crates/apps/studio/src/api/game_type_script.rs` and `crates/apps/studio/src/api/game_type_steps.rs` (its calls).
 Switch: none.
 
 ```text
- [Match|Script|Map setup]  Source | Names Back | Format Rename | Open in | Run it in a match   Run scenarios
-+----------------------------------------------------------------+  +-------------------------------+
-|  1  rules "Slayer" 1       Check · Run in game                 |  | Options | Check               |
-|  2  type slayer                                                |  | v Script defaults           3 |
-|  4  option kill_points: int 1..5 = 1 "Kill points"             |  | |Kill points        [ 2 ] 1   |
-|  8  on kill(victim, killer) {      worst case 12 ops           |  |  Suicide point loss [x]       |
-|  9      score(killer, kill_p                                   |  |  Death point loss   [ ]       |
-|                +------------------------------+                |  | v Time of day                 |
-|                | kill_points     option, int  |                |  |  Hour        [ As the Map v]  |
-|                | Points for each kill         |                |  |  Sun moves   [ ]              |
-|                +------------------------------+                |  |  A day lasts   As the Map     |
-+----------------------------------------------------------------+  +-------------------------------+
-| Script problems | Scenarios  1 failed | In the game             |
-| [run all] [Keep a match…] 1 of 2 failed                         |
-|  v x ctf capture        failed, 1 missed | 1  tick 30: 2 calls  |
-|       player 0 scored 3, not 1   line 24 | 2    score(0, 3)     |
-|    v ctf flag return    passed, 90 ticks | 3  result: ...       |
-+----------------------------------------------------------------+
- score(player, amount)  ·  amount    Ln 9, Col 24   1 error   Reloaded in place at tick 512   Saves to rules/slayer.rules in Unsorted
+ [Match|Script|Map setup] [Text|Events] on kill Edited  |> |> |> |>      Restart match  Find Split ...
++-------------+-------------------------------------+--------------------+
+| Outline     |  7  on kill(victim, killer) {       | Help Running Level |
+|  Events     |  8      if killer != none {         |  Properties ...    |
+|   on kill   |  9          score(killer, kill_p    |                    |
+|  Options    |                +-----------------+  | score(player, n)   |
+|  Functions  |                | kill_points int |  | Gives points to a  |
+|             |                +-----------------+  | player             |
+|             +-------------------------------------+                    |
+|             | Updated in place     Update  Auto v | v Named on       3 |
++-------------+-------------------------------------+--------------------+
+ Step 3 of 4   1 gap to fill   Ln 9, Col 24   Last restart 14:02, a new option   Saves to rules/slayer.rules
 ```
 
 A game type is one `.rules` file. It opens here from **Game > Game types**, from
@@ -54,16 +47,21 @@ With a level open, it is off for a game type that needs nothing of the map.
 
 | Tool | Does | Off when |
 |---|---|---|
-| Source > New game type | A dialog: the blank script, the built-in game types and the examples, with the text of the picked one beside them | |
-| Source > Open script | Opens a `.rules` file | |
-| Find a name | A list with a search, of every name the script declares | |
-| Back | Returns to where the last jump left | Nothing was jumped from |
-| Format | Lays the script out the standard way. One that does not parse stays as it is, and it says why | |
-| Rename | Asks for the new name over the text, then changes every use | |
-| Source > Export | The script as a file, or a game variant of it | The variant: the script does not build |
-| Open in | VS Code, Zed or your own editor, and whether changes here go to its file | |
-| Run it in a match, Update the game | Starts ick's own game with it, or puts it in the one that runs | It does not build, or no game can take it. The tooltip says which |
-| Run scenarios | Plays them all and shows **Scenarios** | No matches to test |
+| Text, Events | The script alone, or the handler the cursor is in as [steps](#events) over it | |
+| The handler's name | A list with a search, of every name the script declares. **Edited** stands beside it while the file is behind | |
+| Carry on, Step over, into, out | Shown while a match has the script | Always: a handler runs whole in one tick, so nothing is held. The tooltip says so |
+| Restart match | Starts the match again on the same level with the same options and players | No match has the script |
+| Find | Finds and replaces in the script | |
+| Split | Shows another place of the script beside this one. Both are the same text | |
+| … > New game type | A dialog: the blank script, the built-in game types and the examples, with the text of the picked one beside them | |
+| … > Open script, Export | Opens a `.rules` file. Writes the script as a file, or a game variant of it | The variant: the script does not build |
+| … > Builds, or its problems | Shows **Check** | |
+| … > Run scenarios | Plays them all and shows **Scenarios** | No matches to test |
+| … > Format | Lays the script out the standard way. One that does not parse stays as it is, and it says why | |
+| … > Rename | Asks for the new name over the text, then changes every use | |
+| … > Back | Returns to where the last jump left | Nothing was jumped from |
+| … > Auto, In place, Restart | How a changed script goes in ([below](#in-the-game)) | |
+| … > An editor | VS Code, Zed or your own editor, and whether changes here go to its file | In a browser |
 
 New and Open over a script with unsaved changes ask Save, Discard or Cancel.
 Save, Undo and Play are the window's own.
@@ -105,6 +103,40 @@ filter by kind, and Return inserts the selected name.
 Two bands come over the text when there is something to answer. One asks for a
 new name. The other shows when the file changed on disk and the script has
 unsaved changes: **Keep mine** or **Take the file's**.
+
+## Events
+
+**Events** shows the handler or the function the cursor is in as steps, with
+the same text under them. A step is a reading of its lines by
+[rules-steps](../../../tools/rules-steps/rules-steps.md), and a change to it is
+an edit of that text and one step of its undo. The cards, the lists and the keys
+are the kit's ([Steps](../component-kit.md#steps)), as on a level's scripts.
+Code: `crates/apps/studio/src/ui/screens/game_type/events.rs`.
+
+| Part | Does |
+|---|---|
+| When, If, Else, For each, Set, Do | What starts it, what it asks, what it goes over, what it changes and what it does |
+| A name in a step | Picks another, from what the language offers at that place in the text |
+| A number, a time, words | Typed. A time is seconds, or ticks with a `t` |
+| A sum or a call inside a step | Goes to it in the text |
+| **Do**, **Ask** | Adds a step under the one in hand, with its gaps marked |
+| Something dragged from **Level** | Fills the place it is dropped on. A label the script declares goes in by the script's name for it |
+| A line at a card's foot | What the step last did, while the match has this text |
+
+The status bar counts the steps and the gaps to fill. A script with a gap does
+not build, so it is not sent to a match. A function that is one expression says
+it has no steps.
+
+## Help and Properties
+
+Both follow the cursor.
+Code: `crates/apps/studio/src/ui/screens/game_type/side.rs`.
+
+| Pane | Has |
+|---|---|
+| Help | The thing of the level with its picture and **Show in level**, the call the cursor is in, what the name is and does, where it is declared, and every line that names it |
+| Level | What the open level has to name. With no level open, the names of the one the running match is on, read from its files |
+| Properties | The declaration the cursor is in: what it is, its lines and the most it costs. Under it the whole script: name, version, what a tick costs, size and file |
 
 ## Options
 
@@ -195,10 +227,11 @@ Code: `crates/apps/studio/src/ui/screens/game_type/game.rs`, `crates/apps/studio
 
 | Part | Does |
 |---|---|
+| The strip under the text | How the script stands with the match, the button that puts it in, and when it goes in by itself. It says why the button is off |
 | Run it in a match | Starts ick's own game on the open level with the script in it and seven Normal bots, or the bots picked in Play. With a game paired it is **Update the game**, and sends the script |
 | On save, As I type | A save sends it, or what is typed goes in after a pause of 0.7 seconds, once it builds, and nothing is saved |
-| How | **Auto** keeps the match going when the script's variables and options are the same, and starts it again when they are not. **In place** never restarts, **Restart** always does |
-| Match, Map labels | The match with its score and options, or the labelled things of the level as the match sees them |
+| How, in the bar's … menu | **Auto** keeps the match going when the script's variables and options are the same, and starts it again when they are not. **In place** never restarts, **Restart** always does |
+| Match, Map labels, over the picture | The match with its score and options, or the labelled things of the level as the match sees them |
 | Restart match, on the page's bar | Starts the match again on the same level with the same options and players, with the script as it is here |
 | The picture | ick's own game, as it plays. A press goes there to play |
 | The score | A row a team with who plays in it, or a row a player in a game without teams |
@@ -210,8 +243,13 @@ A script that does not build is never sent, and the match goes on with what it
 has. In place keeps the scores, the players and every variable. A restart plays
 the same level, players and settings again from the same options block.
 
-The status bar says **Match running** while the match has this script. A press
-there shows the pane.
+The status bar says **Match running** while the match has this script, and
+**Last restart 14:02** with why once it was started again. A press there shows
+the pane.
+
+The picture is the game's own frame, so it shows what the player there sees. The
+agent API of a live match has no call that points its view at an object
+(`theater.camera` is a saved film's), so there is no **Follows the flag** here.
 
 ### What each line did
 
@@ -282,6 +320,7 @@ Every action has a call on the same script
 | New, Open, Save, Format | `rules.open`, `rules.save`, `rules.format` |
 | The text | `rules.get {text: true}`, `rules.set` |
 | The list, the hover, the fixes | `rules.at`, `rules.fix` |
+| Events | `rules.steps`, `rules.step` |
 | Rename | `rules.rename` |
 | Options, Time of day | `rules.options`, `rules.option.set`, `rules.setting.set` |
 | Check, Script problems | `rules.get` |
