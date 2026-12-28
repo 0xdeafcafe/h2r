@@ -104,8 +104,13 @@ impl Coin<'_> {
             check.ring(ui, &dl, false);
         }
         end_at(ui, [x, y + h]);
+        // A pointer pick gives the coin the keys with the ring hidden.
+        let space = ui.is_key_chord_pressed(Key::Space.into())
+            && super::touch::posed().is_none()
+            && !crate::ui::interact::text_active(ui)
+            && super::focus::owns(ui, hit.id);
         let flip = check.is_some_and(|on| on.clicked)
-            || hit.key(ui, Key::Space) && ui.is_key_pressed_with_repeat(Key::Space, false)
+            || space
             || hit.hovered && ui.is_mouse_double_clicked(MouseButton::Left) && !check.is_some_and(|on| on.hovered);
         (hit, flip)
     }
