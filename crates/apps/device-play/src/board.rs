@@ -613,6 +613,9 @@ impl Board {
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Sends {
+    /// The folder the discs are looked for in, blank for the one that has
+    /// the Halo 2 disc.
+    pub discs: String,
     /// The disc images, blank for the usual ones and none.
     pub iso: String,
     pub mappack: String,
