@@ -199,6 +199,18 @@ fn game_ticks_select_an_object_and_undo_as_one_property() {
     assert_eq!(games(&call(&mut api, &mut app, m::FORGE_VARIANT_READ, json!({}))), games(&before));
 }
 
+/// The palette puts a vehicle among the vehicles, and so does the call.
+#[test]
+fn an_item_placed_with_no_block_goes_where_the_palette_puts_it() {
+    let (_t, mut app, mut api) = setup("forge-own-block");
+    open_castle(&mut api, &mut app);
+    let doc = call(&mut api, &mut app, m::FORGE_VARIANT_PLACE, json!({"item":"vehi:objects\\invented\\cart","at":[1,2,3]}));
+    let cart = doc["things"].as_array().unwrap().iter().find(|t| t["target"] == doc["selected"]).unwrap();
+    assert_eq!((&cart["block"], &cart["item"]), (&json!(BlockKind::Vehicles.name()), &json!("tag:vehi:objects\\invented\\cart")));
+    let refused = api.call(&mut app, m::FORGE_VARIANT_PLACE, json!({"item":"shad:objects\\invented\\paint","at":[1,2,3]})).unwrap_err();
+    assert!(refused.message.contains("forge.palette"), "{refused:?}");
+}
+
 #[test]
 fn a_field_edit_is_one_undo_step_and_save_writes_the_package_item() {
     let (_t, mut app, mut api) = setup("forge-set");

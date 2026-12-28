@@ -650,7 +650,10 @@ impl App {
             Answer::Cancel | Answer::SaveAs(_) => {}
             Answer::Discard => {
                 if self.pending_edits_for(&action, scope) == list.edits {
-                    for edit in &list.edits {
+                    // What is drafted for the open level goes before the
+                    // level does: the drafts are found by it.
+                    let (tools, drafts): (Vec<_>, Vec<_>) = list.edits.iter().partition(|edit| edit.is_tool());
+                    for edit in drafts.into_iter().chain(tools) {
                         self.discard_pending(edit);
                     }
                     // A draft its editor keeps goes with the exit itself.
@@ -1135,7 +1138,7 @@ impl App {
 
     /// The rows of `action`'s list that the tool question does not cover,
     /// for the agent API's refusal; `discard` drops them instead.
-    pub(super) fn pending_beyond_tools(&mut self, action: &Action, discard: bool) -> Vec<String> {
+    pub(crate) fn pending_beyond_tools(&mut self, action: &Action, discard: bool) -> Vec<String> {
         let Some(scope) = scope_of(self, action) else {
             return Vec::new();
         };

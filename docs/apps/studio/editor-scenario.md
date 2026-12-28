@@ -486,7 +486,10 @@ The dialog shows the chosen starter's description and what its map holds (spawns
 #### The bases and weapons of the source level
 
 **Bring the bases and weapons too** (`map.new {bring}`) puts what the source
-level has into the new one (`starter_map::bring`, `App::bring_refusal`).
+level has into the new one (`starter_map::bring`, `App::bases_refusal`).
+While ick is still [cutting the structures](home.md#in-the-background) from the
+disc, the reason says how many levels are done, and they go before the rest of
+that work.
 
 | What | How it comes |
 |---|---|

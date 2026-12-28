@@ -61,8 +61,8 @@ const SAVE: MethodDef = def(
 
 const PLACE: MethodDef = def(
     m::FORGE_VARIANT_PLACE,
-    "Place a palette item in the open Forge map variant: an add op of `block` with tag `item` and position `at`. With `marker` instead of `block` and `item`, a player spawn or a goal (the palette's spawns and goals): an add op of the starting points or the netgame flags, the goal with its flag type. Netgame equipment writes the spawner collection and game types. The document must still validate. With the own game in Forge (game.start {forge: true}) the same op goes to it as forge.propose, and forge.things is read again (game.status, forge.variant.read's `live`). One undo step of the document; an undo is not sent to the game. Answers the document as forge.variant.read does",
-    r#"{"block?":"string (a level block, weapons)","item?":"string (<group>:<path>)","marker?":"string (spawn, flag-spawn, flag-return, bomb-spawn, bomb-return, oddball-spawn, territory, hill)","at":"[x, y, z]"}"#,
+    "Place a palette item in the open Forge map variant: an add op with tag `item` and position `at`, in the block the palette puts such a tag in, or in `block`. With `marker` instead of `block` and `item`, a player spawn or a goal (the palette's spawns and goals): an add op of the starting points or the netgame flags, the goal with its flag type. Netgame equipment writes the spawner collection and game types. The document must still validate. With the own game in Forge (game.start {forge: true}) the same op goes to it as forge.propose, and forge.things is read again (game.status, forge.variant.read's `live`). One undo step of the document; an undo is not sent to the game. Answers the document as forge.variant.read does",
+    r#"{"block?":"string (a level block, weapons; the item's own without it)","item?":"string (<group>:<path>)","marker?":"string (spawn, flag-spawn, flag-return, bomb-spawn, bomb-return, oddball-spawn, territory, hill)","at":"[x, y, z]"}"#,
     r#"{"asset":"string","things":"[{target,block,added,removed,item,piece,notes,fields}]","dirty":"boolean","open":"boolean","live":"{things,changed,error}"}"#,
     r#"{"block":"weapons","item":"weap:objects\\weapons\\rifle","at":[1,2,3]}"#,
 );
@@ -278,13 +278,17 @@ fn place(app: &mut App, p: &P) -> Reply {
         let at = p.vec3("at")?;
         return edit(app, ForgeAction::PlaceMarker { marker: marker.to_owned(), at });
     }
-    let block = p.str("block")?;
-    let block = BlockKind::from_name(block)
-        .ok_or_else(|| err(code::INVALID_PARAMS, format!("{block:?} is not a level block")))?;
     let item = match value_from_json(&FieldValue::Tag(None), &json!(p.str("item")?)) {
         Ok(FieldValue::Tag(Some(tag))) => tag,
         Ok(_) => return Err(err(code::INVALID_PARAMS, "item is a tag (<group>:<path>)")),
         Err(e) => return Err(err(code::INVALID_PARAMS, e)),
+    };
+    let block = match p.opt_str("block")? {
+        Some(name) => BlockKind::from_name(name)
+            .ok_or_else(|| err(code::INVALID_PARAMS, format!("{name:?} is not a level block")))?,
+        None => crate::app::forge_palette::tag_block(&item.group).ok_or_else(|| {
+            err(code::INVALID_PARAMS, format!("a Forge map holds no {} tags: forge.palette lists what it holds", item.group))
+        })?,
     };
     let at = p.vec3("at")?;
     edit(app, ForgeAction::Place { block, item, at })

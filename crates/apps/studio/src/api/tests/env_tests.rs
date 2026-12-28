@@ -948,6 +948,29 @@ fn night_and_exposure_save_together_and_a_bad_pair_does_not_change_the_draft() {
     assert_eq!(reset["dirty"], true);
 }
 
+/// Closing a level with its changes dropped drops the sky's too. Kept, they
+/// held up the next level with a question whose Discard could not find them.
+#[test]
+fn a_level_closed_with_discard_leaves_no_draft_of_its_sky() {
+    use crate::app::clouds;
+    use crate::app::pending_edits::PendingEdit;
+    let _turn = crate::app::clouds::CLOUD_STATE.lock().unwrap_or_else(|e| e.into_inner());
+    let t = Temp::new("env-closed-drafts");
+    let (mut app, mut api) = ready(&t);
+    target(&mut api, &mut app);
+    sky_package(&t, &mut app);
+    clouds::add(&mut app).unwrap();
+    clouds::set_cover(&mut app, Some(0.8), true).unwrap();
+    assert!(app.pairing.environment.cloud_draft().is_some());
+    call(&mut api, &mut app, m::DOC_CLOSE, json!({"doc": "map", "discard": true}));
+    assert!(!app.pairing.environment.any_unsaved(), "{:?}", app.pairing.environment.draft.clouds);
+
+    // One left of a level that is closed already is dropped, with no error.
+    app.pairing.environment.draft.clouds.insert("cover".into(), 0.8);
+    app.discard_pending(&PendingEdit::Clouds { map: "example".into(), package: "sky".into() });
+    assert!(app.pairing.environment.draft.clouds.is_empty());
+}
+
 /// A cloud or world edit kept over its source (the open map holds no
 /// `clds` or `wrld` tag) is a row of the unsaved-edits list of its own,
 /// beside the time of day's: Close scenario and Quit wait on it, the time
