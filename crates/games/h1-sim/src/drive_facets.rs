@@ -4,7 +4,7 @@
 //! | Registered | Does |
 //! |---|---|
 //! | [`Halo1Drive`] ([`vehicle_points`]) | reads a converted vehicle's own drive from its `h1mv` entry (docs/games/h1/physics.md, "Data kept from Halo 1"): the type word, the `phys` mass and each mass point, in Halo 1's order. The build refits a donor's Halo 2 drive onto them; the entry is never changed |
-//! | [`Halo1Maker`] ([`make_entry`]) | makes an `h1mv` entry for a Halo 2-form vehicle under Halo 1's gameplay: its own ground points and mass, a Halo 1 donor's tuning (`h1_contract::physics::entry::from_halo2_points`), and marks the vehicle as naming it |
+//! | [`Halo1Maker`] ([`make_entry`]) | makes an `h1mv` entry for a Halo 2-form vehicle under Halo 1's physics: its own ground points and mass, a Halo 1 donor's tuning (`h1_contract::physics::entry::from_halo2_points`), and marks the vehicle as naming it |
 //!
 //! Both are keyed by the movement word `halo1`. [`register`] puts them in
 //! `tags::facets`; `crate::register` calls it beside the movement step, so

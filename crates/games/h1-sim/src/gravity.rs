@@ -1,6 +1,7 @@
-//! Halo 1's gravity for the `halo1\` objects Halo 2's update moves
-//! (docs/games/h1/physics.md, "Gravity"): projectiles, items, dropped
-//! weapons, and a biped while its Halo 1 step is not running.
+//! Halo 1's gravity for everything Halo 2's update moves while the match's
+//! physics is Halo 1's (docs/games/h1/physics.md, "Gravity"): projectiles,
+//! items, dropped weapons, loose bodies, and a biped while its Halo 1 step
+//! is not running, whatever game each came from.
 //!
 //! The vehicle and biped steps apply Halo 1's constant themselves
 //! ([`GRAVITY`]). Every other Halo 1 routine that pulls an object down reads
@@ -9,11 +10,11 @@
 //! tick (`0xc5347`, **S**: the routine's owner is not named). Halo 2's update
 //! takes the world's gravity, world units a second squared, from the
 //! physics constants (`[[0x51e9c4]]`, set from `[0x004455d8]` at `0x1eb584`).
-//! So a Halo 1 object falls at Halo 1's gravity under Halo 2's update when
+//! So an object falls at Halo 1's gravity under Halo 2's update when
 //! that gravity is scaled by [`factor`]: Halo 1's a second squared over
 //! Halo 2's standard. The scale is registered with `sim-objects`' gravity
-//! seam ([`register`]) under the `halo1` model word: the shared router gives
-//! it a definition whose data is Halo 1's under Halo 1's movement model. The game
+//! seam ([`register`]) under the `halo1` model word: the seam answers it
+//! for every object while the match's physics is Halo 1's. The game
 //! variant's gravity scale of the world's carries through.
 
 use std::sync::Arc;
@@ -95,14 +96,12 @@ mod tests {
     }
 
     #[test]
-    fn the_scale_serves_halo_1_data_under_halo_1_movement() {
+    fn the_scale_serves_every_object_under_halo_1s_physics() {
         let mut s = GravityScales::default();
         s.register(Arc::new(Halo1Gravity));
         s.insert(MovementModel::Halo2, sim_objects::bridge::Entry::Native);
-        let (h1, h2, h3) = (MovementModel::Halo1, MovementModel::Halo2, MovementModel::Halo3);
-        assert_eq!(s.factor(h1, h1, 1), factor());
-        assert_eq!(s.factor(h2, h1, 1), 1.0);
-        assert_eq!(s.factor(h1, h2, 1), 1.0);
-        assert_eq!(s.factor(h1, h3, 1), 1.0);
+        assert_eq!(s.factor(MovementModel::Halo1), factor());
+        assert_eq!(s.factor(MovementModel::Halo2), 1.0);
+        assert_eq!(s.factor(MovementModel::Halo3), 1.0);
     }
 }
