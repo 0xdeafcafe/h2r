@@ -181,7 +181,7 @@ pub(super) fn pane(cx: &mut Cx<'_, '_>, picked: Option<&str>, show_comparison: b
         column.put(|_| rail(ui, app, picked, source.as_deref()));
         if !show_comparison && !face_foot_shown {
             column.put(|width| {
-                if band(ui, "inspect-time", "Time", "", false) {
+                if band(ui, "inspect-time", "Time", "", true) {
                     strip(ui, app, width);
                     if let Some(note) = &app.pairing.inspect.note {
                         words::note(ui, &crate::plain::told(note), Some(theme::WARN));
