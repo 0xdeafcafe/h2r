@@ -769,3 +769,50 @@ fn a_face_can_wear_a_material_the_save_adds_to_the_list() {
     assert!(saved.raw.is_empty() && saved.appended.iter().all(|a| a.reload), "a running game has it after a reload");
     assert_eq!(s.worn_materials(), [(bsp, &[[1; 0x20]][..])]);
 }
+
+/// A plainer copy whose bones are fewer than its near level's takes the ones
+/// it lacks, and its save writes them.
+#[test]
+fn a_plainer_copy_takes_the_bones_it_lacks() {
+    use mesh_edit::{Corner, Skin};
+
+    let (high, _, mut read) = model_in(map::ResourceFile::Local, None);
+    let low = Target::new(TargetKind::ModeSection, high.tag, 1);
+    let Source::Model { model, .. } = read.opened.remove(0).source else { panic!("a model's part") };
+    let model = Arc::into_inner(model).expect("the session let go of it");
+    let bone = rig::Bone { name: None, parent: None, rest: [[0.0; 4]; 4] };
+    let model = Arc::new(ModelSource {
+        lods: vec![(model.box_at.unwrap(), [1, -1, -1, -1, -1, 0])],
+        node_maps: vec![vec![4, 9], vec![4]],
+        skeleton: Ok(vec![bone; 10]),
+        ..model
+    });
+    // A quad whose far half follows the second bone.
+    let quad = |skins: [u8; 4]| {
+        let source = mesh_edit::Source {
+            positions: vec![[-1.0, -1.0, 0.0], [1.0, -1.0, 0.0], [-1.0, 1.0, 0.0], [1.0, 1.0, 0.0]],
+            corners: vec![Corner::default(); 4],
+            skins: skins.map(|n| Some(Skin::rigid(n))).to_vec(),
+            triangles: vec![[0, 1, 2], [1, 3, 2]],
+            groups: vec![0; 2],
+            materials: vec![0; 2],
+        };
+        Arc::new(Mesh::from_triangles(source).unwrap().0)
+    };
+    let mut s = GeometrySession::new();
+    for (target, section, skins) in [(high, 0, [0, 0, 1, 1]), (low, 1, [0; 4])] {
+        let source = Source::Model { local: true, model: model.clone(), section };
+        s.open_read(TargetRead(Opened { target, name: "a quad".into(), source, original: quad(skins), no_append: None }));
+    }
+
+    let made = s.auto_lower_lods(high, &[1.0]).unwrap();
+    assert_eq!((made[0].target, made[0].faces), (low, 2));
+    assert_eq!(s.edited_bones(low), Some(&[4u8, 9][..]), "its own keeps its place");
+    assert_eq!(s.edited_bones(high), None);
+    let written = s.reskin(low, &s.mesh(low).unwrap().export()).unwrap().expect("it follows a bone more");
+    assert_eq!(written.map, [4, 9]);
+    let far = written.skins.iter().filter(|s| s.nodes[0] == 1).count();
+    assert_eq!((written.skins.len(), far), (4, 2));
+    assert!(s.undo());
+    assert_eq!(s.edited_bones(low), None, "one step of undo takes the bones too");
+}
