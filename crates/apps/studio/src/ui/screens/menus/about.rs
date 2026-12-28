@@ -5,48 +5,51 @@
 use map::FourCC;
 
 use super::{name, open, open_off};
-use crate::ui::screens::ui_flow;
 use crate::app::menus::MenusAction;
-use crate::app::menus::places::{Place, name_of};
+use crate::app::menus::places::{name_of, plain};
 use crate::app::pieces::Front;
+use crate::app::screen_kit::ui_kit::{icons, screens};
+use crate::app::ui_screens::{UiScreens, presented};
 use crate::app::ui_screens::edit::EditAction;
-use crate::app::ui_screens::edit::ours::SCREENS_DIR;
+use crate::app::ui_screens::edit::ours::{SCREENS_DIR, with_docs};
 use crate::app::ui_screens::menu::Extras;
 use crate::app::ui_screens::scene::{Step, clock};
 use crate::app::{Action, Pick};
 #[cfg(feature = "native")]
 use crate::ui::file_dialog::FileDialog;
-use crate::ui::kit::bar;
 use crate::ui::kit::button::{Button, Tone};
 use crate::ui::kit::feedback::{self, Level};
 use crate::ui::kit::field::Number;
 use crate::ui::kit::findings::Finding;
 use crate::ui::kit::form::Property;
-use crate::ui::kit::icon::{self as icons, Icon};
+use crate::ui::kit::icon::Icon;
 use crate::ui::kit::menu;
-use crate::ui::picture_actions;
 use crate::ui::kit::row::Row;
 use crate::ui::kit::tips::{Bound, Tip};
 use crate::ui::kit::tokens::{size, space};
 use crate::ui::kit::touch::{end_at, scroll};
-use crate::ui::kit::words::Words;
-use crate::ui::screens::parts::{fact, leaf, open_tag, opens, words_in};
+use crate::ui::picture_actions;
+use crate::ui::screens::parts::{fact, leaf, open_tag, opens, says, words_in};
+use crate::ui::screens::ui_flow;
 use crate::ui::shell::Cx;
 
 #[cfg(feature = "native")]
 const NO_DIALOG: &str = "There is no file dialog here: ui.render takes the path";
 
-/// The bands under the picture, and whether each is open.
+/// The sections in Properties, and whether each is open.
 struct Bands {
     facts: bool,
     states: bool,
     checks: bool,
     scene: bool,
     draws: bool,
+    export: bool,
 }
 
 pub(super) struct About {
     bands: Bands,
+    /// The names of the preview states for this drawing at rest.
+    labels: Option<(u64, Vec<String>)>,
     /// The package a HUD is of, by the HUD's name.
     package: Option<(String, String)>,
     /// The images of the drawing at rest of this number, each once.
@@ -55,8 +58,8 @@ pub(super) struct About {
 
 impl Default for About {
     fn default() -> Self {
-        let bands = Bands { facts: true, states: true, checks: true, scene: true, draws: false };
-        Self { bands, draws: None, package: None }
+        let bands = Bands { facts: true, states: true, checks: true, scene: false, draws: true, export: false };
+        Self { bands, labels: None, draws: None, package: None }
     }
 }
 
@@ -79,35 +82,41 @@ impl About {
         };
         let room = cx.room;
         scroll(ui, "##ui-screen-about", room, || {
-            head(cx, &pick);
             self.facts(cx, &pick);
+            let off = open_off(cx.app, &pick);
+            if design(cx, off) {
+                open(cx, &pick);
+            }
             self.states(cx, &pick);
             match &pick {
                 Pick::Native { .. } => self.checks(cx, &pick),
                 Pick::Retail { .. } => self.scene(cx, step),
             }
+            self.draws(cx);
+            if opens(ui, "ui-export", "Export", "", &mut self.bands.export) {
+                let [x, y] = ui.cursor_screen_pos();
+                let width = (ui.content_region_avail()[0] - 2.0 * space::EDGE).max(1.0);
+                ui.set_cursor_screen_pos([x + space::EDGE, y + space::ICON]);
+                export(cx, width);
+                end_at(ui, [x, y + size::BUTTON + 2.0 * space::ICON]);
+            }
             if let Some(front) = front {
                 ui_flow::goes_to(cx, front);
             }
-            self.draws(cx);
         });
     }
 
     /// A HUD: whose it is, where it is read from, and the way into it.
     fn hud(&mut self, cx: &mut Cx<'_, '_>, front: &Front) {
-        let ui = cx.ui;
-        let [x, y] = ui.cursor_screen_pos();
-        icons::draw(ui, Icon::Picture, [x + space::EDGE, y + space::EDGE]);
-        ui.set_cursor_screen_pos([x + space::EDGE + size::ICON + space::ICON, y + space::EDGE]);
-        Words::Strong.show(ui, &cx.studio.fonts(), &name_of(front));
-        let at = y + space::EDGE + size::ROW + space::ICON;
-        ui.set_cursor_screen_pos([x + space::EDGE, at]);
-        let wide = ui.content_region_avail()[0] - space::EDGE;
-        let does = "Shows its pieces, to move and change them";
-        if Button::new("ui-about-open", "Open", does).key(Bound::Own("Return")).tone(Tone::Primary).width(wide).show(ui) {
+        self.hud_facts(cx, front);
+        let off = cx.app.menus_needs_level(front).then_some("Open a level to edit this HUD");
+        if design(cx, off) {
             cx.actions.push(Action::Menus(MenusAction::Design(front.clone())));
         }
-        end_at(ui, [x, at + size::BUTTON + space::EDGE]);
+    }
+
+    fn hud_facts(&mut self, cx: &mut Cx<'_, '_>, front: &Front) {
+        let ui = cx.ui;
         if !opens(ui, "ui-facts", "HUD", "", &mut self.bands.facts) {
             return;
         }
@@ -138,7 +147,6 @@ impl About {
             }
             _ => {}
         }
-        fact(ui, "ui-place", "Met", "Where a player comes to it", Place::of(front).words().0);
     }
 
     fn facts(&mut self, cx: &mut Cx<'_, '_>, pick: &Pick) {
@@ -152,11 +160,16 @@ impl About {
                     fact(ui, "ui-title", "Title", "The words at its top", &spec.title);
                     fact(ui, "ui-rows", "Rows", "How many rows its list has in this state", &spec.rows.len().to_string());
                 }
-                let edit = &cx.app.ui_screens.edit;
+                let edit = &mut cx.app.ui_screens.edit;
                 // A page has no checkout to name.
                 let checkout = edit.ours.checkout_path().filter(|_| cfg!(feature = "native"));
                 let dir = checkout.map_or_else(|| SCREENS_DIR.to_owned(), |c| c.join(SCREENS_DIR).display().to_string());
                 fact(ui, "ui-file", "File", &dir, &format!("{screen}.yaml"));
+                if let Ok(doc) = edit.ours.doc(screen)
+                    && let Some(view) = doc.view.as_ref().or(doc.layout.as_ref())
+                {
+                    fact(ui, "ui-view", "View", "The layout this screen uses", &plain(view));
+                }
                 if edit.ours.changed_on_disk().contains(screen) {
                     words_in(ui, "Its file was changed outside ick. Save writes over it, and Undo takes your changes back.");
                 }
@@ -165,14 +178,14 @@ impl About {
                 let map = cx.app.ui_screens.map_of(tag);
                 fact(ui, "ui-tag", "Screen", tag, &name(pick));
                 fact(ui, "ui-map", "Level", "The level it is read from, and changed in", &map);
-                fact(ui, "ui-place", "Met", "Where a player comes to it", Place::of(&Front::Menu(tag.clone())).words().0);
                 if map == crate::app::ui_screens::ingame::SHARED_MAP {
                     words_in(ui, "Every level has its own copy. Open one to change the one it shows.");
                 }
             }
         }
-        let pieces = cx.app.ui_screens.edit_view().map_or(0, |v| v.widgets.len());
-        fact(ui, "ui-pieces", "Pieces", "The texts, pictures and lists it is made of", &pieces.to_string());
+        if let Some(view) = cx.app.ui_screens.edit_view() {
+            fact(ui, "ui-pieces", "Pieces", "The texts, pictures and lists it is made of", &view.widgets.len().to_string());
+        }
     }
 
     /// The states of a screen of ours, the samples of one of the game's.
@@ -189,14 +202,26 @@ impl About {
         if !opens(ui, "ui-states-of", words, &all.len().to_string(), &mut self.bands.states) {
             return;
         }
+        let labels = if let Pick::Native { screen, .. } = pick
+            && let Some(rev) = cx.app.ui_screens.shot().map(|shot| shot.rev)
+        {
+            if self.labels.as_ref().is_none_or(|(of, _)| *of != rev) {
+                self.labels = Some((rev, state_labels(&cx.app.ui_screens, screen, &all)));
+            }
+            self.labels.as_ref().map(|(_, names)| names)
+        } else {
+            None
+        };
+        let off = open_off(cx.app, pick);
         for (n, state) in all.iter().enumerate() {
-            let words = state.as_deref().unwrap_or("As the disc has it");
-            let hit = Row::new(&format!("ui-state-{n}"), words).list().does(does).selected(n == on, cx.focused).show(ui);
+            let words = labels.and_then(|names| names.get(n)).cloned()
+                .unwrap_or_else(|| state.as_deref().map(plain).unwrap_or_else(|| "As on the disc".into()));
+            let hit = Row::new(&format!("ui-state-{n}"), &words).list().icon(Icon::Controller).does(does).selected(n == on, cx.focused).show(ui);
             let to = match pick {
                 Pick::Native { screen, .. } => Pick::Native { screen: screen.clone(), state: state.clone().unwrap_or_default() },
                 Pick::Retail { tag, .. } => Pick::Retail { tag: tag.clone(), sample: state.clone() },
             };
-            if hit.opened {
+            if hit.opened && off.is_none() {
                 open(cx, &to);
             } else if hit.clicked && n != on {
                 cx.actions.push(Action::UiPick(to));
@@ -212,7 +237,7 @@ impl About {
             return;
         }
         if found.is_empty() {
-            words_in(ui, "Every check passes");
+            says(ui, Level::Done, "No faults in this state");
         }
         let off = open_off(cx.app, pick);
         for (n, f) in found.iter().enumerate() {
@@ -315,13 +340,25 @@ impl About {
         if all.is_empty() || !opens(ui, "ui-draws", "Pictures it draws", &all.len().to_string(), &mut self.bands.draws) {
             return;
         }
+        let mut wanted = Vec::new();
         for (path, image) in all {
+            let art = icons::all().iter().find(|icon| {
+                matches!(&icon.art, icons::Art::Picture { tag, image: n } if tag == path && n == image)
+            });
             let Ok(image) = usize::try_from(*image) else { continue };
             let id = format!("ui-draws-{path}-{image}");
             let list = format!("##{id}-make");
             let does = format!("{path}, image {image}");
             let note = image.to_string();
-            let hit = Row::new(&id, leaf(path)).list().icon(Icon::Picture).note(&note).does(&does)
+            let name = art.map(|icon| icon.words.clone()).unwrap_or_else(|| plain(leaf(path)));
+            let picture = art.filter(|_| ui.is_rect_visible([ui.content_region_avail()[0], size::row()])).and_then(|icon| {
+                let Some(read) = cx.app.menus_icon(icon) else {
+                    wanted.push(icon);
+                    return None;
+                };
+                cx.studio.map_list.picture(cx.gpu, &format!("{}icon-{}", super::kit::KEY, icon.name), &read?)
+            });
+            let hit = Row::new(&id, &name).list().icon(Icon::Picture).picture(picture).note(&note).does(&does)
                 .trail_on_hover(Icon::Star, "Make", "Make a new one or update this one").show(ui);
             if hit.trail {
                 menu::open_below(ui, &list, false);
@@ -340,29 +377,44 @@ impl About {
                 open_tag(cx.app, FourCC(*b"bitm"), path, cx.actions);
             }
         }
+        if !wanted.is_empty() {
+            cx.app.menus_draw_icons(&wanted);
+            crate::perf::keep_drawing("menu pictures");
+        }
     }
 }
 
-/// Its name and what can be done with it.
-fn head(cx: &mut Cx<'_, '_>, pick: &Pick) {
+/// A sample can have its own list, even on the same screen. Resolve
+/// focus against that sample's rows and preserve named variants.
+fn state_labels(ui: &UiScreens, screen: &str, states: &[Option<String>]) -> Vec<String> {
+    with_docs(ui.edit.ours.kept(), || {
+        let specs = screens::states(screen).unwrap_or_default();
+        states.iter().map(|state| {
+            let key = state.as_deref().unwrap_or_default();
+            if let Some((_, spec)) = specs.iter().find(|(name, _)| name == key && key.starts_with("focus-")) {
+                let spec = presented(screen, spec.clone());
+                if let Some(row) = spec.rows.get(spec.focus).filter(|row| !row.label.trim().is_empty()) {
+                    return row.label.clone();
+                }
+                return format!("Row {}", spec.focus + 1);
+            }
+            plain(key)
+        }).collect()
+    })
+}
+
+/// The way into Design stays visible when the facts are folded.
+fn design(cx: &Cx<'_, '_>, off: Option<&str>) -> bool {
     let ui = cx.ui;
     let [x, y] = ui.cursor_screen_pos();
-    let w = ui.content_region_avail()[0] - 2.0 * space::EDGE;
-    let mut at = y + space::EDGE;
-    icons::draw(ui, Icon::Picture, [x + space::EDGE, at]);
-    ui.set_cursor_screen_pos([x + space::EDGE + size::ICON + space::ICON, at]);
-    Words::Strong.show(ui, &cx.studio.fonts(), &name(pick));
-    at += size::ROW + space::ICON;
-    ui.set_cursor_screen_pos([x + space::EDGE, at]);
-    let half = ((w - space::word()) * 0.5).floor();
-    let off = open_off(cx.app, pick);
-    bar::action_group_spaced(ui, space::word(), |row| {
-        if row.show(Button::new("ui-about-open", "Open", "Shows its pieces, to move and change them").key(Bound::Own("Return")).tone(Tone::Primary).width(half).off(off)) {
-            open(cx, pick);
-        }
-        row.item(half, |_| export(cx, half));
-    });
-    end_at(ui, [x, at + size::BUTTON + space::EDGE]);
+    let w = (ui.content_region_avail()[0] - 2.0 * space::EDGE).max(1.0);
+    let button = Button::new("ui-about-open", "Open in Design", "Move and change the pieces of this screen")
+        .icon(Icon::Open).key(Bound::Own("Return")).tone(Tone::Primary).off(off);
+    let width = button.natural(ui).min(w);
+    ui.set_cursor_screen_pos([x + space::EDGE + w - width, y + space::ICON]);
+    let pressed = button.width(width).show(ui);
+    end_at(ui, [x, y + size::BUTTON + 2.0 * space::ICON]);
+    pressed
 }
 
 #[cfg(feature = "native")]
@@ -381,5 +433,35 @@ fn export(cx: &mut Cx<'_, '_>, wide: f32) {
     let does = "Downloads its picture and its pieces as JSON, and its file once it is changed";
     if Button::new("ui-about-export", "Export", does).width(wide).show(cx.ui) {
         cx.actions.push(Action::UiExport);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use super::super::tests::{frames, page, press};
+    use crate::script::Button as Mouse;
+
+    #[test]
+    fn the_focused_row_names_its_own_sample_and_opens_in_design() {
+        page(|h, app| {
+            let front = Front::Ours("variant-quick".into());
+            app.dispatch(Action::Menus(MenusAction::Pick(front.clone())));
+            frames(h, app, 4);
+            let state = "pane-menus-properties>Bounce points###ui-state-1";
+            assert!(h.scene.find("pane-menus-properties>Respawn Time###ui-state-0").is_ok());
+            assert!(h.scene.find("pane-menus-properties>###ui-about-export").is_err());
+            press(h, app, "pane-menus-properties>Siege###ui-state-5", Mouse::Left);
+            assert_eq!(app.ui_screens.states().1, 5);
+            assert!(h.scene.find(state).is_ok(), "the Siege rows must not rename other samples");
+            press(h, app, state, Mouse::Left);
+            assert_eq!(app.ui_screens.spec().unwrap().focus, 3);
+            assert_eq!(app.ui_screens.states().1, 1);
+            press(h, app, "pane-menus-properties>###ui-facts", Mouse::Left);
+            assert!(h.scene.find("pane-menus-properties>###ui-pieces").is_err());
+            press(h, app, "pane-menus-properties>###ui-about-open", Mouse::Left);
+            assert_eq!(app.menus_open(), Some(front));
+            assert_eq!(app.ui_screens.states().1, 1);
+        });
     }
 }

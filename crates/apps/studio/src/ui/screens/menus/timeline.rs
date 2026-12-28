@@ -6,6 +6,7 @@ use dear_imgui_rs::Ui;
 
 use crate::app::menus::moments::{Line, Moment, Motion, SPEEDS};
 use crate::app::pieces::Front;
+use crate::app::screen_kit::ui_kit::animation::TICKS_PER_SECOND;
 use crate::app::screen_kit::ui_kit::preview::MENU_MAP;
 use crate::app::ui_screens::edit::EditAction;
 use crate::app::ui_screens::edit::tracks::Part;
@@ -170,7 +171,23 @@ impl Moving {
                     play.pick(all[n]);
                 }
                 bar::gap(ui);
-                bar::said(ui, &if play.shows { format!("{:.0} of {:.0} ms", play.at * 1000.0, length * 1000.0) } else { format!("{:.0} ms", length * 1000.0) });
+                let time = if matches!(front, Front::Ours(_)) && matches!(moment, Moment::Open | Moment::Close) && motion.is_some() {
+                    let rate = TICKS_PER_SECOND as f32;
+                    let ticks = (length * rate).round();
+                    if play.shows {
+                        let at = (play.at * rate + 0.001).floor().min(ticks);
+                        format!("Tick {at} of {ticks}")
+                    } else {
+                        format!("{ticks} ticks")
+                    }
+                } else if play.shows {
+                    format!("{:.0} of {:.0} ms", play.at * 1000.0, length * 1000.0)
+                } else {
+                    format!("{:.0} ms", length * 1000.0)
+                };
+                let tip = Tip::new("Time", "The playhead and the length of this animation");
+                let _skip = crate::ui::kit::touch::passed_by(ui);
+                bar::stated(ui, "menus-time", &tip, &time);
             }
             bar::End::Right => {
                 if Tool::new("ui-round", Icon::Loop, "Again and again", "Starts it over each time it ends").switch(play.round).show(ui) {
@@ -205,7 +222,14 @@ impl Moving {
                 bar::said(ui, &shown);
             };
             if let Some(why) = &motion.fixed {
-                return words(why);
+                let reason = match front {
+                    Front::Ours(_) if matches!(self.of.as_ref(), Some((_, Moment::Open | Moment::Close))) => "The kit sets the timing",
+                    Front::Ours(_) => "The list sets the timing",
+                    Front::Menu(_) => "Preview only",
+                    _ => "The game sets the timing",
+                };
+                let tip = Tip::new("Fixed timing", why);
+                return bar::locked(ui, "menus-fixed", &tip, reason);
             }
             let of = match picked {
                 Some(Item::Key(id)) => Some(((id / KEYS) as usize, Some((id % KEYS) as usize))),

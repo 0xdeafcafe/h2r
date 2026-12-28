@@ -189,9 +189,12 @@ fn another_moment_is_picked_and_rest_is_one_press_away() {
         app.menus.play.pick(Moment::Close);
         app.menus.play.hold(0.1);
         frames(h, app, 2);
+        assert!(h.scene.items.iter().any(|i| i.label.starts_with("Tick 3 of ") && i.label.ends_with("###menus-time")));
+        assert!(h.scene.find("The kit sets the timing###menus-fixed").is_ok());
         assert!(h.studio.busy() != Some("menus-moment"), "it is held");
         press(h, app, "pane-menus-timeline>##ui-rest", Button::Left);
         assert!(!app.menus.play.shows);
+        assert!(h.scene.items.iter().any(|i| i.label.ends_with(" ticks###menus-time")));
         let motion = app.menus_motion(&Front::Ours("kit.choices".into())).unwrap();
         assert!(motion.fixed.is_some() && motion.length > 0.0, "the kit's code has its times");
         assert!(motion.lines.iter().any(|l| l.id == "pane"), "{:?}", motion.lines);

@@ -146,13 +146,15 @@ pub(crate) struct View {
     pub snaps: bool,
     /// The picture's right edge can be dragged ([`Hit::Widen`]).
     pub edge: bool,
+    /// Fit a preview at one point per pixel, shrinking only when needed.
+    pub actual_limit: bool,
     /// The part that was under the pointer in the last frame.
     over: Option<usize>,
 }
 
 impl Default for View {
     fn default() -> Self {
-        Self { at: [0.0; 2], zoom: 1.0, fitted: true, hand: Hand::None, pinch: 0.0, snaps: true, edge: false, over: None }
+        Self { at: [0.0; 2], zoom: 1.0, fitted: true, hand: Hand::None, pinch: 0.0, snaps: true, edge: false, actual_limit: false, over: None }
     }
 }
 
@@ -193,11 +195,13 @@ impl View {
             self.at = size.map(|v| v * 0.5);
             let foot = if captions { size::ROW } else { 0.0 };
             let usable = [room[0], room[1] - foot];
-            let fits = [0, 1].map(|i| (usable[i] - 2.0 * EDGE).max(1.0) / size[i].max(1.0));
+            let margin = if self.actual_limit { 0.0 } else { 2.0 * EDGE };
+            let fits = [0, 1].map(|i| (usable[i] - margin).max(1.0) / size[i].max(1.0));
             // A sheet can fit below the first wheel step. At one eighth
             // its 160-pixel row gap still has room for a line of type.
             let least = if captions { 0.125 } else { ZOOMS[0] };
-            self.zoom = fits[0].min(fits[1]).clamp(least, ZOOMS[ZOOMS.len() - 1]);
+            let most = if self.actual_limit { 1.0 } else { ZOOMS[ZOOMS.len() - 1] };
+            self.zoom = fits[0].min(fits[1]).clamp(least, most);
             self.at[1] += foot * 0.5 / self.zoom;
         }
     }
@@ -373,7 +377,7 @@ impl Flat<'_> {
         let at = view.place(from_corner, room);
 
         // The first laid has the press: the grips, then the top part down.
-        let edge = view.edge.then(|| self.touch_edge(ui, &place)).flatten();
+        let edge = view.edge.then(|| self.touch_edge(ui, &place, view.actual_limit)).flatten();
         let grips = self.touch_grips(ui, &place);
         let wrongs = self.touch_wrongs(ui, &place);
         let parts = self.touch_parts(ui, &place);
@@ -408,7 +412,7 @@ impl Flat<'_> {
             let held = matches!(view.hand, Hand::Edge { .. });
             let mid = (on.min[1] + on.max[1]) * 0.5;
             let tall = (EDGE_TALL * 0.5).min((on.max[1] - on.min[1]) * 0.5);
-            let x = b[0] + EDGE_GAP;
+            let x = if view.actual_limit { on.min[0] } else { b[0] } + EDGE_GAP;
             fill(&dl, [x, (mid - tall).round()], [x + EDGE_GRIP, (mid + tall).round()], if held { t::ACCENT } else { on.ease(t::DISABLED, t::LINK, t::ACCENT) });
             on.ring(ui, &dl, false);
         }
@@ -421,6 +425,7 @@ impl Flat<'_> {
         let hovered = parts.iter().find(|(_, on)| on.hovered).map(|(i, _)| *i);
         view.over = hovered;
         self.paint_parts(&dl, &place, hovered, &grips);
+        self.paint_held(ui, &dl, &place);
         self.paint_wrongs(ui, &dl, &place, &wrongs);
         if let Some(measure) = &self.measure {
             self.paint_distances(ui, &dl, &place, measure);
@@ -455,11 +460,14 @@ impl Flat<'_> {
     }
 
     /// The strip beside the right edge that takes hold of it.
-    fn touch_edge(&self, ui: &Ui, place: &Place) -> Option<Touch> {
+    fn touch_edge(&self, ui: &Ui, place: &Place, inset: bool) -> Option<Touch> {
         let (a, b) = place.rect(&[0.0, 0.0, self.size[0], self.size[1]]);
         let end = [0, 1].map(|i| place.corner[i] + place.room[i]);
         let (top, foot) = (a[1].max(place.corner[1]), b[1].min(end[1]));
-        let (from, to) = (b[0].max(place.corner[0]), (b[0] + EDGE_HIT).min(end[0]));
+        // A full-bleed preview still needs its width handle. Slide the
+        // target inside the picture only while its right edge is in view.
+        let to = (b[0] + EDGE_HIT).min(end[0]);
+        let from = if inset && b[0] <= end[0] { to - EDGE_HIT } else { b[0] }.max(place.corner[0]);
         if to <= from || foot <= top {
             return None;
         }
@@ -714,18 +722,7 @@ impl Flat<'_> {
 
     fn paint_frame(&self, ui: &Ui, dl: &Paint, place: &Place, frame: &Frame<'_>) {
         let (a, b) = place.rect(&frame.at);
-        let ink = theme::ink(t::LABEL);
-        for (i, along) in [(0, [a, [b[0], a[1]]]), (0, [[a[0], b[1]], b]), (1, [a, [a[0], b[1]]]), (1, [[b[0], a[1]], b])] {
-            let [from, to] = along;
-            let mut p = from[i];
-            while p < to[i] {
-                let end = (p + DASH).min(to[i]);
-                let (mut x, mut y) = (from, from);
-                (x[i], y[i]) = (p, end);
-                dl.add_line(x, y, ink).build();
-                p += 2.0 * DASH;
-            }
-        }
+        dashed_frame(dl, a, b);
         let [left, top, right, bottom] = self.caption(place, frame);
         let wide = (right - left).min(ui.calc_text_size(frame.name)[0]);
         let x = if frame.below.is_some() { ((left + right - wide) * 0.5).floor() } else { left };
@@ -762,6 +759,22 @@ impl Flat<'_> {
             let (p, q) = (c.map(|v| (v - half).round()), c.map(|v| (v + half).round()));
             fill(dl, p, q, on.ease(t::TEXT, t::LINK, t::ACCENT));
             line(dl, p, q, t::ACCENT);
+        }
+    }
+}
+
+/// The outline of a safe area, shared by flat pictures and their thumbnails.
+pub(super) fn dashed_frame(dl: &Paint, a: [f32; 2], b: [f32; 2]) {
+    let ink = theme::ink(t::LABEL);
+    for (i, along) in [(0, [a, [b[0], a[1]]]), (0, [[a[0], b[1]], b]), (1, [a, [a[0], b[1]]]), (1, [[b[0], a[1]], b])] {
+        let [from, to] = along;
+        let mut p = from[i];
+        while p < to[i] {
+            let end = (p + DASH).min(to[i]);
+            let (mut x, mut y) = (from, from);
+            (x[i], y[i]) = (p, end);
+            dl.add_line(x, y, ink).build();
+            p += 2.0 * DASH;
         }
     }
 }
@@ -847,6 +860,20 @@ mod tests {
         v.fit();
         v.settle([640.0, 480.0], [672.0, 900.0], false);
         assert_eq!(v.zoom(), 1.0);
+    }
+
+    #[test]
+    fn an_actual_size_preview_uses_the_whole_canvas_and_still_zooms() {
+        let mut v = View { actual_limit: true, ..View::default() };
+        let picture = [640.0, 480.0];
+        for (room, zoom) in [(ROOM, 1.0), (picture, 1.0), ([320.0, 480.0], 0.5), ([640.0, 360.0], 0.75)] {
+            v.settle(picture, room, false);
+            assert_eq!(v.zoom(), zoom);
+        }
+        v.settle(picture, ROOM, false);
+        v.zoom_at(1, [450.0, 350.0], ROOM);
+        v.settle(picture, ROOM, false);
+        assert_eq!(v.zoom(), 1.25);
     }
 
     #[test]

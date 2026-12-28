@@ -282,7 +282,7 @@ rest**.
 | Of | Moments | Timing |
 |---|---|---|
 | One of the game's menus | Open, Close, Picked, Pressed, Come back, Waiting | The tag's: drag the end of a bar for its length, and pick a key for what shows and where the piece is. Every piece that plays the track moves so |
-| A screen of ours | The same | The kit's code has it. The keys are grey and say so |
+| A screen of ours | The same | Open and Close count ticks at 30 a second. A lock explains who sets the timing. Only editable game tracks have handles |
 | A HUD | Shield down, Low shield, Pick up, Reload, Damage | The game's code has it. They are examples of the values the pieces read |
 | A package's HUD | Those its package names | In [State](#state) |
 

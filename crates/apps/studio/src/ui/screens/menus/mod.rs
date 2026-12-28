@@ -484,13 +484,8 @@ impl Screen for Menus {
         match cx.app.menus_view() {
             View::Design => self.hud.tools_after(cx, views),
             View::Screens => {
-                let room = cx.room[0];
-                bar::tools(cx.ui, "menus-more", room, 0.0, |end, _| {
-                    if end == bar::End::Left {
-                        views(cx);
-                        verbs(cx);
-                    }
-                });
+                let front = self.front(cx);
+                shelf::tools(cx, front.as_ref());
             }
             View::Flow => {
                 views(cx);

@@ -27,14 +27,16 @@ glyphs, advances and line fitting while the text box keeps its original size.
 
 The view of [Menus and HUD](hud-ui.md) that shows a screen as a player sees it. The
 large picture follows the [preview bar](hud-ui.md#the-preview-bar) and moves with
-the [timeline](hud-ui.md#moments). Under it stand the others of its place. What the
+the [timeline](hud-ui.md#moments). Fit keeps a 640 × 480 menu at its own size
+when there is room. The bar names the place and screen. The other screens in
+that place stand beside it or below it in a narrow window. What the
 pictures are drawn with is in [editor.md](../editor.md#ui-screens).
 
 | Part | Does |
 |---|---|
 | The large picture | A double press or **Return** opens it in Design, in the state it is picked in. Its right edge drags to another width |
 | A small one | A press shows it large, a double press opens it. Its menu has **Open** and **Copy its name** |
-| Page Up, Page Down | The one before, the next |
+| Previous and Next, Page Up and Page Down | Step through the group without opening Design |
 | **Find a screen or a HUD** | Keeps those with these words in their name, in every place |
 | A mark on a row | It has changes that are not saved |
 

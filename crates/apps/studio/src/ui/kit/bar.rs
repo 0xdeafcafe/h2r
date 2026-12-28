@@ -465,6 +465,18 @@ pub(crate) fn stated(ui: &Ui, id: &str, tip: &Tip<'_>, words: &str) {
     ui.same_line_with_spacing(0.0, 0.0);
 }
 
+/// A read-only fact with its explanation on hover. It takes no focus
+/// from the controls either side.
+pub(crate) fn locked(ui: &Ui, id: &str, tip: &Tip<'_>, words: &str) {
+    let _skip = super::touch::passed_by(ui);
+    let w = ui.calc_text_size(words)[0].ceil();
+    let indent = size::TOOL + space::icon();
+    let on = touch(ui, &label(words, id), [w + indent, size::TOOL], tip);
+    let dl = theme::paint();
+    icon::draw_tool(ui, &dl, Icon::Lock, [on.min[0], mid(on.min[1], size::TOOL, 16.0)], false);
+    text(ui, &dl, on.min[0] + indent, on.min[1], size::TOOL, w + 1.0, t::DIM, words);
+}
+
 /// An end of a bar ([`ends`]).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum End {
