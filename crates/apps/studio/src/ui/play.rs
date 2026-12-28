@@ -274,7 +274,7 @@ pub(super) fn game_pane(cx: &mut crate::ui::shell::Cx<'_, '_>) {
         for mode in Mode::PLAY {
             let id = format!("view-play-{}", mode.name());
             if button::radio(ui, &id, &Tip::new(mode.label(), mode.does()), mode == now, false, off) {
-                cx.app.pairing.view.choose(mode, None);
+                super::game_view::choose_play_camera(cx.app, mode);
             }
         }
         if let Some(game) = crate::pads::shared(cx.app) {
@@ -307,6 +307,9 @@ impl PlayUi {
     /// or a dialog is open: the dialog owns the keyboard, as it does for
     /// the shell's level rows.
     pub fn shortcuts(&mut self, ui: &Ui, app: &App) {
+        if app.pairing.input.captured() {
+            return;
+        }
         let io = ui.io();
         let held = Held {
             typing: io.want_text_input(),
