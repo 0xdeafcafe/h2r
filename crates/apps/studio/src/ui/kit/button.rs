@@ -168,6 +168,10 @@ impl<'a> Button<'a> {
         self.width_for(self.content(ui.calc_text_size(self.words)[0]) + self.glyph_width(ui))
     }
 
+    pub(super) fn measured_width(&self, ui: &Ui) -> f32 {
+        self.width.unwrap_or_else(|| self.natural(ui))
+    }
+
     fn font<'ui>(&self, ui: &'ui Ui) -> Option<dear_imgui_rs::FontStackToken<'ui>> {
         if self.kind == Some(ButtonKind::Primary) { theme::push_medium(ui) } else { None }
     }

@@ -80,15 +80,27 @@ pub(crate) fn centred<T>(ui: &Ui, height: f32, draw: impl FnOnce() -> T) -> T {
 /// A horizontal action row that wraps its controls at the pane edge.
 pub(crate) struct ActionGroup<'ui> {
     ui: &'ui Ui,
+    start: f32,
     edge: f32,
+    gap: Option<f32>,
     end: Option<f32>,
 }
 
 /// Lay out the items in `body`, wrapping those that would cross the pane's
 /// edge. The next widget starts on its own line.
 pub(crate) fn action_group<R>(ui: &Ui, body: impl FnOnce(&mut ActionGroup<'_>) -> R) -> R {
-    let edge = ui.cursor_screen_pos()[0] + ui.content_region_avail()[0];
-    body(&mut ActionGroup { ui, edge, end: None })
+    action_group_with(ui, None, body)
+}
+
+/// A compact action group with an explicit gap between its items.
+pub(crate) fn action_group_spaced<R>(ui: &Ui, gap: f32, body: impl FnOnce(&mut ActionGroup<'_>) -> R) -> R {
+    action_group_with(ui, Some(gap), body)
+}
+
+fn action_group_with<R>(ui: &Ui, gap: Option<f32>, body: impl FnOnce(&mut ActionGroup<'_>) -> R) -> R {
+    let start = ui.cursor_screen_pos()[0];
+    let edge = start + ui.content_region_avail()[0];
+    body(&mut ActionGroup { ui, start, edge, gap, end: None })
 }
 
 /// The width a command, including an exact-label command, takes in a group.
@@ -103,18 +115,25 @@ impl<'ui> ActionGroup<'ui> {
 
     /// Place an item of a known width. The closure must draw an item.
     pub(crate) fn item<R>(&mut self, width: f32, draw: impl FnOnce(&Ui) -> R) -> R {
-        let gap = self.ui.clone_style().item_spacing()[0];
-        if self.end.is_some_and(|end| fits(end, gap, width, self.edge)) {
-            self.ui.same_line();
+        let gap = self.gap.unwrap_or_else(|| self.ui.clone_style().item_spacing()[0]);
+        if let Some(end) = self.end {
+            if fits(end, gap, width, self.edge) {
+                self.ui.same_line_with_spacing(0.0, gap);
+            } else {
+                self.ui.set_cursor_screen_pos([self.start, self.ui.cursor_screen_pos()[1]]);
+            }
         }
         let out = draw(self.ui);
         self.end = Some(self.ui.item_rect_max()[0]);
         out
     }
 
+    pub(crate) fn show(&mut self, button: Button<'_>) -> bool {
+        self.item(button.measured_width(self.ui), |ui| button.show(ui))
+    }
+
     pub(crate) fn button(&mut self, label: &str, kind: crate::ui::kit::button::ButtonKind) -> bool {
-        let button = Button::from_label(label, kind);
-        self.item(button.natural(self.ui), |ui| button.show(ui))
+        self.show(Button::from_label(label, kind))
     }
 
     pub(crate) fn action_off(&mut self, words: &str, id: &str, off: Option<&str>) -> bool {
