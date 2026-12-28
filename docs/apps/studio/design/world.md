@@ -199,7 +199,10 @@ in **Every field**. **On the ground** shares the placement tool’s gravity
 setting. Turning it on drops the selection. **Counting from** controls
 what starts the timer. The game stream does not identify a multiplayer
 spawn by its collection, so its inspector cannot infer the live vehicle
-from a matching model.
+from a matching model. For a linked object, **In the game** shows health
+and distance moved. The stream identifies an empty vehicle, but does
+not say which seat an occupant is in. **Every field** includes the other
+live readings.
 
 **Copy** puts the properties on the clipboard as text. **Paste** offers
 the copied values one at a time for placements of the same kind in this

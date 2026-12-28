@@ -1023,20 +1023,24 @@ impl Placed {
         let slots = more.iter().any(|f| f.name == SLOTS[0]);
         let raw_slots = multiplayer && slots && !sheet.games(&mut self.open[7]);
         #[cfg(feature = "native")]
-        self.in_the_game(ui, sheet.app);
+        self.in_the_game(ui, sheet.app, named);
         let rest: Vec<_> = if named { fields } else { more.into_iter().filter(|f| raw_slots || !SLOTS.contains(&f.name)).collect() };
         if !rest.is_empty() {
             form::band(ui, "placed-more", "Every field", &rest.len().to_string(), &mut self.open[3]);
             if self.open[3] {
                 sheet.raw = named;
                 rest.into_iter().for_each(|f| sheet.row(f));
+                #[cfg(feature = "native")]
+                if named && let Some(object) = live_object::selected(sheet.app) {
+                    live_details(ui, &object, false);
+                }
             }
         }
     }
 
     /// What it is doing in the running game.
     #[cfg(feature = "native")]
-    fn in_the_game(&mut self, ui: &Ui, app: &App) {
+    fn in_the_game(&mut self, ui: &Ui, app: &App, named: bool) {
         let Some(object) = live_object::selected(app) else {
             if matches!(app.session.selection().as_slice(), [(BlockKind::NetgameEquipment, _)])
                 && crate::play::select::matching(app) && super::super::view::in_play(app)
@@ -1052,7 +1056,21 @@ impl Placed {
         if !self.open[5] {
             return;
         }
-        live_rows(ui, &object);
+        if named {
+            use crate::play::select::{BIPED, VEHICLE};
+            shown(ui, "placed-live-Health", Tip::new("Health", "How much health it has left"), &format!("{:.0}%", object.body * 100.0));
+            if let Some(sample) = &app.pairing.shown
+                && sample.objects.iter().any(|o| o.id == object.id && o.kind == VEHICLE)
+            {
+                // A passenger is attached just like a driver. Never promote one by guesswork.
+                let occupied = sample.objects.iter().any(|o| o.kind == BIPED && o.parent == Some(object.id));
+                let driver = if occupied { "Seat unknown" } else { "Nobody" };
+                shown(ui, "placed-live-driver", Tip::new("Driver", "The game reports occupants without their seats"), driver);
+            }
+            stale_warning(ui, &object);
+        } else {
+            live_rows(ui, &object);
+        }
         if let Some(at) = object.position
             && let Some(entry) = app.session.selected()
             && let Some(marker) = app.session.markers().iter().find(|m| (m.block, m.index) == entry)
@@ -1066,7 +1084,16 @@ impl Placed {
 /// What the running game says of a thing, a row each.
 #[cfg(feature = "native")]
 pub(super) fn live_rows(ui: &Ui, object: &live_object::LiveObject) {
+    live_details(ui, object, true);
+    stale_warning(ui, object);
+}
+
+#[cfg(feature = "native")]
+fn live_details(ui: &Ui, object: &live_object::LiveObject, include_health: bool) {
     for (name, unit, value) in object.rows() {
+        if !include_health && name == "Health" {
+            continue;
+        }
         let unit = match unit {
             "wu" => " units",
             "wu/s" => " units a second",
@@ -1078,6 +1105,10 @@ pub(super) fn live_rows(ui: &Ui, object: &live_object::LiveObject) {
             Shown::new(&id, tip, &format!("{value}{unit}"), w).show(ui);
         });
     }
+}
+
+#[cfg(feature = "native")]
+fn stale_warning(ui: &Ui, object: &live_object::LiveObject) {
     if object.stale {
         parts::lines(ui, Icon::Warning, t::WARN, "The game has stopped sending. This is the last that came");
     }
