@@ -83,6 +83,7 @@ mod fx;
 mod fonts;
 mod films;
 pub(crate) mod doing;
+mod later;
 mod docs;
 mod content;
 mod extract;
@@ -811,9 +812,9 @@ pub const METHODS: &[MethodDef] = &[
     ),
     def(
         m::WORKSPACE_STATUS,
-        "The tag workspace: the tree (root, maps, lossy counts), the plan's stale parts, an extraction in progress, the last one's outcome, the sizes of everything it holds, and whether the start page shows",
+        "The tag workspace: the tree (root, maps, lossy counts), the plan's stale parts, an extraction in progress, the last one's outcome, the sizes of everything it holds, and whether the start page shows. `sizes` is null while `measuring` is true: a thread walks the files, so ask again",
         "{}",
-        r#"{"root":"path","has_tree":"boolean","tree":"{maps,mappack_maps,h2x_maps,tags,lossy,refused,variants,extractor,format}|null","disc":"path|null","mappack":"path|null","stale":"{reset,maps:[{map,set,why,groups}]}|null","extracting":"{disc,mappack,root,maps_total,maps_done,last}|null","last":"object|{error}|null","sizes":"{tree,layers,projects,outputs,total}","index":"{state:none|building|ready|failed,maps_done?,maps_total?,maps?,tags?,files?,problems?,error?}","start_page":"boolean"}"#,
+        r#"{"root":"path","has_tree":"boolean","tree":"{maps,mappack_maps,h2x_maps,tags,lossy,refused,variants,extractor,format}|null","disc":"path|null","mappack":"path|null","stale":"{reset,maps:[{map,set,why,groups}]}|null","extracting":"{disc,mappack,root,maps_total,maps_done,last}|null","last":"object|{error}|null","sizes":"{tree,layers,projects,outputs,total}|null","measuring":"boolean","index":"{state:none|building|ready|failed,maps_done?,maps_total?,maps?,tags?,files?,problems?,error?}","start_page":"boolean"}"#,
         "null",
     ),
     def(
@@ -825,7 +826,7 @@ pub const METHODS: &[MethodDef] = &[
     ),
     def(
         m::WORKSPACE_PRUNE,
-        "Remove what the workspace no longer needs: raw resources no tag file or manifest names, authored layers (<data>/workspace/generated/) no project's stack asks for, and build caches unused for a week; when the projects' layers cannot be worked out every layer is kept and generated_why says why; `dry_run` reports without removing",
+        "Remove what the workspace no longer needs: raw resources no tag file or manifest names, authored layers (<data>/workspace/generated/) no project's stack asks for, and build caches unused for a week; when the projects' layers cannot be worked out every layer is kept and generated_why says why; `dry_run` reports without removing. It is read on a thread, and answered when it is done",
         r#"{"dry_run?":"boolean"}"#,
         r#"{"dry_run":"boolean","raw_removed":"integer","raw":"[hash]","generated_removed":"[string]","generated_kept":"[string]","generated_why":"string|null","caches_removed":"[{name,unused_days}]","outputs_removed":"[string]","bytes":"integer"}"#,
         r#"{"dry_run": true}"#,
@@ -916,7 +917,7 @@ pub const METHODS: &[MethodDef] = &[
     ),
     def(
         m::CHAIN_OPEN,
-        "Open `address` on a fresh chain (one link) and show its bench; with `follow` it is one hop instead: a link added after the bench in front (an address already on the chain up to the cursor only updates its `tab` and `selection`). `tab` is `primary` or, on a tag, data, bytes, live, changes. The scope of the link's edits is `scope` (`level`: the open level only, `repository`: every map), else the bench in front's, else the open level's when the hop starts at Here. REFUSED for an address not in the tree (an address of a kind the Index does not hold yet is taken as is); needs the Index (NOT_YET while it builds)",
+        "Open `address` on a fresh chain (one link) and show its bench; with `follow` it is one hop instead: a link added after the bench in front (an address already on the chain up to the cursor only updates its `tab` and `selection`). `tab` is `primary` or, on a tag, data, bytes, live, changes. The scope of the link's edits is `scope` (`level`: the open level only, `repository`: every map), else the bench in front's, else the open level's when the hop starts at Here. REFUSED for an address not in the tree (an address of a kind the Index does not hold yet is taken as is). A tag of the open level opens at once; any other needs the Index (NOT_YET while it builds, or held until it is ready for a client that asked for progress)",
         r#"{"address":"string","follow?":"boolean","tab?":"string","selection?":"string","scope?":"level|repository"}"#,
         r#"{"hopped":"boolean","cursor":"integer","link":"{index,address,chip,tab,selection,scope}"}"#,
         r#"{"address":"tag:weap:objects\\weapons\\rifle"}"#,
@@ -1780,6 +1781,9 @@ pub struct Api {
     /// the call that started the open: it runs again then, and answers
     /// what it would have answered had the open been inline.
     held: std::collections::VecDeque<(server::Incoming, bool)>,
+    /// The socket's calls that wait for the Index or a clean-up, answered
+    /// between frames ([`Self::settle_later`]).
+    later: Vec<later::Later>,
 }
 
 impl Default for Api {
@@ -2225,7 +2229,10 @@ impl Api {
                 self.pump(app, rx);
                 self.give_back(play);
             }
-            Err(RecvTimeoutError::Timeout) => self.settle_waits(app),
+            Err(RecvTimeoutError::Timeout) => {
+                self.settle_later(app);
+                self.settle_waits(app);
+            }
             Err(RecvTimeoutError::Disconnected) => return false,
         }
         app.pairing.level_view.unwatched = true;
@@ -2338,8 +2345,34 @@ impl Api {
             }
             n += 1;
         }
+        n += self.settle_later(app);
         self.settle_waits(app);
         n
+    }
+
+    /// Runs again the calls whose wait is over, and answers them; how many.
+    fn settle_later(&mut self, app: &mut App) -> usize {
+        if self.later.is_empty() || app.loads.busy() {
+            return 0;
+        }
+        app.poll_workspace();
+        let mut n = 0;
+        for call in std::mem::take(&mut self.later) {
+            match call.settle(app) {
+                Err(waits) => self.later.push(waits),
+                Ok(Some(inc)) => {
+                    self.take(app, inc);
+                    n += 1;
+                }
+                Ok(None) => {}
+            }
+        }
+        n
+    }
+
+    /// How many calls wait for the Index or a clean-up.
+    pub fn put_by(&self) -> usize {
+        self.later.len()
     }
 
     /// How many calls wait on a level loading or a map's tags being read.
@@ -2379,6 +2412,7 @@ impl Api {
         // (review.wait and game.wait_frame are not on its list, so are
         // never parked for it).
         let generation = (app.loads.generation(), app.reads.asked());
+        app.reads.behind = None;
         if let scope::Actor::Agent(b) = &inc.actor {
             let b = b.clone();
             let id = inc.request.id.clone();
@@ -2389,6 +2423,10 @@ impl Api {
             });
             let Some(inc) = self.hold_for_load(app, generation, inc) else {
                 return;
+            };
+            let inc = match later::Later::take(app, inc, r.is_err()) {
+                Ok(later) => return self.later.push(later),
+                Err(inc) => inc,
             };
             let Some(inc) = self.park_capture(inc, r.as_ref().ok()) else {
                 return;
@@ -2448,6 +2486,10 @@ impl Api {
             }
             let Some(inc) = self.hold_for_load(app, generation, inc) else {
                 return;
+            };
+            let inc = match later::Later::take(app, inc, r.as_ref().is_some_and(|r| r.error.is_some())) {
+                Ok(later) => return self.later.push(later),
+                Err(inc) => inc,
             };
             let said = r.as_ref().and_then(|x| x.result.as_ref());
             // What a tool did is on the assistant's card.

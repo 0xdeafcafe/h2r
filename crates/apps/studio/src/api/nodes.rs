@@ -14,19 +14,9 @@ use crate::app::graph::{Address, DEFAULT_LIMIT, Index};
 
 /// The Index, or the NOT_YET that says how far its build is.
 pub(super) fn index_of(app: &mut App) -> Result<Arc<Index>, RpcError> {
-    app.index().map_err(|n| {
-        let mut e = err(
-            code::NOT_YET,
-            match n.0["state"].as_str() {
-                Some("building") => format!(
-                    "the Index is building: {} of {} maps read (workspace.status has it under `index`)",
-                    n.0["maps_done"], n.0["maps_total"]
-                ),
-                Some("failed") => format!("the Index failed: {}", n.0["error"]),
-                _ => "there is no tags tree to index; workspace.extract makes one".to_owned(),
-            },
-        );
-        e.data = Some(json!({"index": n.0}));
+    app.index_or_why().map_err(|why| {
+        let mut e = err(code::NOT_YET, why);
+        e.data = Some(json!({"index": app.index_status()}));
         e
     })
 }

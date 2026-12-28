@@ -28,6 +28,8 @@ use tags::schema::Schema;
 use crate::App;
 use super::ready_work::Turns;
 
+mod upkeep;
+
 /// A build cache is unused after this long
 /// (docs/tools/workspace/tag-workspace.md, "Size and cleanup").
 const UNUSED_AFTER: Duration = Duration::from_secs(7 * 24 * 60 * 60);
@@ -60,6 +62,8 @@ pub struct Workspace {
     /// The sizes as last walked; recomputed after an extraction or a
     /// prune (`App::workspace_status`).
     sizes: Option<Sizes>,
+    /// The sizes and a clean-up being read on threads.
+    upkeep: upkeep::Upkeep,
 }
 
 
@@ -669,6 +673,9 @@ impl App {
         if self.workspace.job.is_some() {
             return Err(ExtractRefusal::Busy);
         }
+        if self.workspace_pruning() {
+            return Err(ExtractRefusal::Params("a clean-up of the workspace is under way; read the disc when it is done".to_owned()));
+        }
         let root_given = root.is_some();
         let root = root.unwrap_or_else(|| self.tags_root());
         if let Some(repo) = crate::app::ui_screens::git_checkout(&root).or_else(|| {
@@ -756,7 +763,7 @@ impl App {
         }
         self.workspace.cancelled = false;
         self.workspace.job = Some(job);
-        self.workspace.sizes = None;
+        self.forget_sizes();
         Ok(Extracting {
             disc: self.workspace.disc.clone().unwrap(),
             mappack: pack_path,
@@ -838,6 +845,7 @@ impl App {
     /// editor's requests): log what it did, or why it wrote nothing.
     pub fn poll_workspace(&mut self) {
         self.poll_index();
+        self.poll_upkeep();
         if !self.workspace.job.as_ref().is_some_and(|j| j.done()) {
             return;
         }
@@ -869,7 +877,7 @@ impl App {
         // The tree changed: the Index is read again.
         let extracted = outcome.is_ok();
         self.workspace.last = Some(outcome);
-        self.workspace.sizes = None;
+        self.forget_sizes();
         self.invalidate_index();
         if extracted {
             self.start_index();
@@ -888,7 +896,8 @@ impl App {
     /// `workspace.status` (docs/apps/studio/agent-api/agent-api.md): the tree, the
     /// plan's stale parts, an extraction in progress, the last one's
     /// outcome, and the sizes of everything the workspace holds. Sizes
-    /// are walked once and kept until the next extraction or prune.
+    /// are walked once and kept until the next extraction or prune; over the
+    /// socket they are null while a thread walks them, and `measuring` is true.
     pub fn workspace_status(&mut self) -> Value {
         let root = self.tags_root();
         let has_tree = root.join("repo.txt").exists();
@@ -950,14 +959,7 @@ impl App {
             None => (None, self.workspace.stale.as_ref().map(plan_of)),
         };
         let index = self.index_status();
-        let (ws, maps_dir) = (
-            self.data_root().join("workspace"),
-            self.data_root().join("maps"),
-        );
-        let sizes = self
-            .workspace
-            .sizes
-            .get_or_insert_with(|| Sizes::walk(&root, &ws, &maps_dir));
+        let sizes = self.workspace_sizes();
         json!({
             "root": root.display().to_string(),
             "has_tree": has_tree,
@@ -970,7 +972,8 @@ impl App {
                 Ok(v) => v.clone(),
                 Err(e) => json!({"error": e}),
             }),
-            "sizes": sizes.json(),
+            "measuring": sizes.is_null(),
+            "sizes": sizes,
             "index": index,
             "start_page": self.workspace_start_page(),
         })
@@ -985,87 +988,6 @@ impl App {
             data: self.data_root(),
             checkout: Some(here.canonicalize().unwrap_or(here)),
         }
-    }
-
-    /// `workspace.prune` (docs/tools/workspace/tag-workspace.md, "Size and
-    /// cleanup"): raw resources nothing names (no tag, manifest or extent table), generated layers no
-    /// project asks for, and build caches unused for a week. The tree
-    /// itself is never pruned in part. With `dry_run`, what would go.
-    /// Project outputs are the map packages under `<data>/maps/`, not
-    /// pruned here.
-    pub fn workspace_prune(&mut self, dry_run: bool) -> Result<Value, String> {
-        let root = self.tags_root();
-        let workspace = self.data_root().join("workspace");
-        let mut bytes = 0u64;
-        let mut removed: Vec<String> = Vec::new();
-        // Raw resources nothing names: a tag file, a manifest's low-detail
-        // region, or an extent table (the store's maps and the level
-        // images under `<data>/store/images/`).
-        if root.join("repo.txt").exists() {
-            let images = ::workspace::level::images_dir(&self.data_root());
-            let pruned = tags::repo::prune::prune_raws(&root, &[images], Duration::ZERO, dry_run)
-                .map_err(|e| e.to_string())?;
-            bytes += pruned.bytes;
-            removed = pruned.removed;
-        }
-        // Generated layers no project asks for: each project's stack is
-        // opened without writing, and its authored layer's fingerprint is
-        // kept. When a stack does not open, every layer is kept and
-        // `generated_why` says why: nothing is removed on a guess.
-        let (wanted, generated_why) =
-            match ::workspace::project::wanted_layers(&self.project_roots()) {
-                Ok(w) => (Some(w), None),
-                Err(why) => (None, Some(why)),
-            };
-        let mut generated_removed = Vec::new();
-        let mut generated_kept = Vec::new();
-        for (name, size) in subdirs(&workspace.join(::workspace::authored::GENERATED_DIR)) {
-            if wanted.as_ref().is_none_or(|w| w.contains(&name)) {
-                generated_kept.push(name);
-                continue;
-            }
-            bytes += size;
-            if !dry_run {
-                let _ = std::fs::remove_dir_all(
-                    workspace
-                        .join(::workspace::authored::GENERATED_DIR)
-                        .join(&name),
-                );
-            }
-            generated_removed.push(name);
-        }
-        // Build caches unused for a week.
-        let mut caches = Vec::new();
-        for (name, size) in subdirs(&workspace.join("build")) {
-            let dir = workspace.join("build").join(&name);
-            let Some(used) = newest(&dir) else { continue };
-            let unused = SystemTime::now().duration_since(used).unwrap_or_default();
-            if unused < UNUSED_AFTER {
-                continue;
-            }
-            bytes += size;
-            caches.push(json!({
-                "name": name,
-                "unused_days": unused.as_secs() / 86_400,
-            }));
-            if !dry_run {
-                let _ = std::fs::remove_dir_all(&dir);
-            }
-        }
-        self.workspace.sizes = None;
-        Ok(json!({
-            "dry_run": dry_run,
-            "raw_removed": removed.len(),
-            "raw": removed,
-            "generated_removed": generated_removed,
-            "generated_kept": generated_kept,
-            "generated_why": generated_why,
-            "caches_removed": caches,
-            // Project outputs are map packages under <data>/maps/, which
-            // the map items name: none are pruned here.
-            "outputs_removed": [],
-            "bytes": bytes,
-        }))
     }
 }
 

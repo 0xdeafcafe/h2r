@@ -205,6 +205,15 @@ impl App {
             .ok_or_else(|| "maps: no level is open, so name the maps to bring the tag into".to_owned())
     }
 
+    /// The maps of the tree, or why they cannot be asked yet.
+    fn world_or_why(&mut self) -> Result<Arc<World>, String> {
+        if let Some(world) = self.tree_world() {
+            return Ok(world);
+        }
+        self.index_or_why()?;
+        Err("the tags tree cannot be read; workspace.extract makes it again".to_owned())
+    }
+
     /// The map that holds `tag` as its main content, preferring `prefer`:
     /// what a take comes from when none is named. A converted game's tag no
     /// Halo 2 map holds comes from the converted level that holds it
@@ -212,9 +221,7 @@ impl App {
     /// level by its stem. A level whose copy did not convert cleanly is the
     /// error, with the converter's reason.
     pub fn bring_donor(&mut self, tag: &TagKey, prefer: Option<&str>) -> Result<String, String> {
-        let world = self
-            .tree_world()
-            .ok_or_else(|| "the Index is not ready (no tree, or it is still building)".to_owned())?;
+        let world = self.world_or_why()?;
         let holds = |m: &str| {
             world
                 .maps
@@ -288,9 +295,7 @@ impl App {
     /// `patch` resolved over the maps and each applying map's closure
     /// counted. Nothing is written.
     pub fn bring_preview(&mut self, pkg: &str, patch: Patch) -> Result<Preview, String> {
-        let world = self
-            .tree_world()
-            .ok_or_else(|| "the Index is not ready (no tree, or it is still building)".to_owned())?;
+        let world = self.world_or_why()?;
         let world = self.world_with_open(world, &patch.maps);
         let mut guard = self.guard_for(true);
         let resolution = patches::resolve_after(&patch, &world, &patches::Made::default(), &mut *guard)?;

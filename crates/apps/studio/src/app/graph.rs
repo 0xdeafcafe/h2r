@@ -1438,6 +1438,22 @@ impl App {
         }
     }
 
+    /// The Index, or why there is none in words. A call of the agent API's
+    /// socket that fails on one being built may wait for it (`api::later`).
+    pub(crate) fn index_or_why(&mut self) -> Result<Arc<Index>, String> {
+        self.index().map_err(|NotReady(n)| match n["state"].as_str() {
+            Some("building") => {
+                self.reads.behind = Some(super::side_reads::Behind::Index);
+                format!(
+                    "the Index is building: {} of {} maps read (workspace.status has it under `index`)",
+                    n["maps_done"], n["maps_total"]
+                )
+            }
+            Some("failed") => format!("the Index failed: {}", n["error"]),
+            _ => "there is no tags tree to index; workspace.extract makes one".to_owned(),
+        })
+    }
+
     /// The Index as it stands, without starting or polling its build: what
     /// a read-only check (a drop's, a list row's mark) may ask.
     pub fn index_now(&self) -> Option<Arc<Index>> {

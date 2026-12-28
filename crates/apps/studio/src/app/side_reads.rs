@@ -98,6 +98,16 @@ struct Pending {
     rx: mpsc::Receiver<Result<Got, String>>,
 }
 
+/// What a call waits for that ick reads behind the window. The others go on
+/// meanwhile (`api::later`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Behind {
+    /// The tags of every level.
+    Index,
+    /// A clean-up of the workspace.
+    Prune,
+}
+
 /// How a call of the agent API reads.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 enum Calling {
@@ -121,6 +131,8 @@ pub struct SideReads {
     calling: Calling,
     /// The call running came over the socket: it can be held.
     pub(crate) socket: bool,
+    /// What the call running over the socket found still being read.
+    pub(crate) behind: Option<Behind>,
 }
 
 /// How many reads are kept for whoever asked without a [`Then`].

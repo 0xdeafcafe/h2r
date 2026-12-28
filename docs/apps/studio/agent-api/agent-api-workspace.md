@@ -23,7 +23,9 @@ an extraction in progress and what the last one did, the sizes of
 everything the workspace holds (the tree, each layer under
 `<data>/workspace/`, each project's build cache, each package under
 `<data>/maps/`), and `start_page`, whether the first start's window is
-showing.
+showing. The sizes come from walking every file, 200,000 of a whole
+disc's, so a thread does it (`app/workspace/upkeep.rs`): `sizes` is null
+and `measuring` true until it is done.
 
 `workspace.extract {disc}` runs the plan: `disc` is an image, a
 `.map` file or a folder of maps (the recorded disc, `H2_DISC` or
@@ -48,7 +50,9 @@ background.
 file or manifest names, generated layers no project asks for and build
 caches unused for a week - with `dry_run`, what would go; the outputs of
 deleted projects are the projects' and are not pruned. The tree itself
-is never pruned in part: it is deleted whole and extracted again.
+is never pruned in part: it is deleted whole and extracted again. A thread
+does it, the call is answered when it is done, other calls go on
+meanwhile, and `workspace.extract` is refused until then.
 `workspace.import` (planned) stores a map as an import layer (W9).
 
 The window's first start - no tree, no source open other than a disc
@@ -561,7 +565,12 @@ h2 studio layout.get '{}'
 ## The test, read-only
 
 These calls read the nodes above ([frame.md](../frame.md), "The test").
-The Index-backed calls answer `NOT_YET` while it builds. Node lookups
+The Index-backed calls answer `NOT_YET` while it builds, with how far it is.
+A client that asked for progress ([agent-api.md](agent-api.md), "A call that
+takes long") is held instead, told `reading the tags of every level, 12 of
+30`, and answered when it is ready; the calls after it go on
+(`api/later.rs`). `chain.open` on a tag of the open level needs no Index.
+Node lookups
 report an absent node as `exists: false`.
 
 Use `library.object` to read one [object](../design/tags.md#objects)

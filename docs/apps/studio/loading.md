@@ -403,6 +403,13 @@ made from is another.
 - An agent's call, a run without a window and the browser read there and
   then (`App::aside`). A call that needs what a thread is reading waits for
   it.
+- **Check** runs between frames (`app/problems/round.rs`): a few
+  milliseconds of checks a frame, our screens a state at a time, the HUD kit
+  and the packages on threads. Problems says what is being looked at over
+  the rows of the last round, which stand until the new ones are all in.
+  `problems.list` and `check.run` read there and then.
+- The files of the tag store are listed once and kept until it is written
+  (`workspace::store_files`), whatever number of packages ask.
 - A reader that takes longer than a frame says so with
   `perf::reads_files`. `headless::never_blocks` opens every page and pane
   over 40 packages and fails when the window's thread runs one while it

@@ -394,3 +394,61 @@ fn the_layout_sets_the_tags_home_map_filter_and_view_by() {
     assert_eq!(app.frame.tags_home.maps, ["alpha", "beta"]);
     assert!(app.frame.tags_home.shared && !app.frame.tags_home.by_type);
 }
+
+/// While the Index is built a tag of the open level opens. One that needs
+/// the Index is refused to a client that asks again itself, and held until
+/// the Index is in for one that asked for progress; the calls after it are
+/// answered meanwhile.
+#[test]
+fn an_open_waits_for_the_index_and_the_open_levels_tags_do_not() {
+    let t = Temp::new("chain-index-waits");
+    let mut app = app(&t);
+    app.set_data_root(t.path("data"));
+    tree(&app.tags_root());
+    app.hold_index_building();
+    let mut api = Api::new();
+    app.sync_tags();
+    let own = app.tags.tags().first().expect("the level has tags").clone();
+    let own = format!("tag:{}:{}", own.group, own.name);
+    let v = call(&mut api, &mut app, m::CHAIN_OPEN, json!({"address": own}));
+    assert_eq!(v["link"]["address"], json!(own));
+
+    let sock = t.path("c.sock");
+    let (_l, rx) = server::listen(&sock).unwrap();
+    let client = |progress: bool, method: &'static str, params: Value| {
+        let sock = sock.clone();
+        std::thread::spawn(move || {
+            let mut c = studio_proto::cli::connect(&sock).unwrap();
+            if progress {
+                c.on_progress(|_| {});
+            }
+            c.call(method, params).map_err(|e| e.to_string())
+        })
+    };
+    let end = std::time::Instant::now() + std::time::Duration::from_secs(30);
+    let mut until = |api: &mut Api, app: &mut App, done: &dyn Fn(&Api) -> bool, what: &str| {
+        while !done(api) {
+            api.pump(app, &rx);
+            assert!(std::time::Instant::now() < end, "{what}");
+            std::thread::sleep(std::time::Duration::from_millis(2));
+        }
+    };
+    let plain = client(false, m::CHAIN_OPEN, json!({"address": RIFLE}));
+    until(&mut api, &mut app, &|_| plain.is_finished(), "a plain client is answered at once");
+    let refused = plain.join().unwrap().unwrap_err();
+    assert!(refused.contains("the Index is building"), "{refused}");
+
+    let held = client(true, m::CHAIN_OPEN, json!({"address": RIFLE}));
+    until(&mut api, &mut app, &|api| api.put_by() == 1, "the open is held");
+    let other = client(false, m::CHAIN_GET, json!({}));
+    until(&mut api, &mut app, &|_| other.is_finished(), "another call goes on");
+    assert_eq!(other.join().unwrap().unwrap()["bench"]["address"], json!(own));
+    assert!(!held.is_finished());
+
+    app.invalidate_index();
+    app.start_index();
+    app.wait_index();
+    until(&mut api, &mut app, &|_| held.is_finished(), "the open is answered");
+    assert_eq!(held.join().unwrap().unwrap()["link"]["address"], json!(RIFLE));
+    assert_eq!(api.put_by(), 0);
+}

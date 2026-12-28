@@ -490,3 +490,39 @@ fn a_map_pack_map_named_like_a_disc_map_is_refused() {
     }
     assert!(!app.workspace_status()["has_tree"].as_bool().unwrap());
 }
+
+/// Over the socket the files are walked on a thread: the status answers
+/// without the sizes until they are in, and a clean-up is waited for.
+#[test]
+fn a_socket_call_never_walks_the_tree_on_the_windows_thread() {
+    use crate::app::side_reads::Behind;
+
+    let t = Temp::new("upkeep");
+    let mut app = fresh_app(&t);
+    let disc = invented_disc(&t);
+    extract(&mut app, &disc);
+    app.wait_workspace();
+    app.reads.socket = true;
+    let first = app.workspace_status();
+    assert_eq!((first["measuring"].clone(), first["sizes"].clone()), (json!(true), Value::Null));
+    assert_eq!(first["tree"]["tags"], json!(4), "the rest is there at once");
+    assert_eq!(app.workspace_upkeep(), Some("Measuring the workspace"));
+    let end = Instant::now() + Duration::from_secs(30);
+    while app.workspace_upkeep().is_some() {
+        assert!(Instant::now() < end);
+        app.poll_workspace();
+    }
+    let then = app.workspace_status();
+    assert_eq!(then["measuring"], json!(false));
+    assert!(then["sizes"]["tree"].as_u64().unwrap() > 0);
+
+    assert!(app.workspace_prune(true).is_err());
+    assert_eq!(app.reads.behind.take(), Some(Behind::Prune));
+    assert!(app.workspace_pruning());
+    assert!(matches!(app.workspace_extract(Some(disc), None, false, None), Err(ExtractRefusal::Params(_))));
+    while app.workspace_pruning() {
+        assert!(Instant::now() < end);
+        app.poll_workspace();
+    }
+    assert_eq!(app.workspace_prune(true).unwrap()["dry_run"], json!(true));
+}

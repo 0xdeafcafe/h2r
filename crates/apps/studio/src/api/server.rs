@@ -67,6 +67,8 @@ pub fn wake() {
 pub struct Incoming {
     pub request: Request,
     reply: mpsc::Sender<Option<Response>>,
+    /// Gone when the connection is.
+    client: std::sync::Weak<()>,
     /// Who sent it: the owner (the ordinary socket) or a bound agent
     /// session (the agent listener).
     pub actor: Actor,
@@ -76,6 +78,12 @@ impl Incoming {
     /// Sends the answer back to the connection (`None`: a notification).
     pub fn answer(&self, r: Option<Response>) {
         let _ = self.reply.send(r);
+    }
+
+    /// Whether whoever asked has hung up. A client that asked for progress
+    /// is found to have when it is next told some.
+    pub(super) fn abandoned(&self) -> bool {
+        self.client.strong_count() == 0
     }
 }
 
@@ -356,12 +364,14 @@ fn serve(conn: UnixStream, tx: mpsc::Sender<Incoming>, door: Door) {
                     })
                 } else {
                     let (rtx, rrx) = mpsc::channel();
+                    let here = Arc::new(());
                     let _pending = PENDING_REQUESTS.track(1);
                     let told = request.id.clone().filter(|_| request.progress);
                     if tx
                         .send(Incoming {
                             request,
                             reply: rtx,
+                            client: Arc::downgrade(&here),
                             actor,
                         })
                         .is_err()
