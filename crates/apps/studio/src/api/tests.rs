@@ -1583,6 +1583,22 @@ fn setup(api: &mut Api, app: &mut App, t: &Temp, name: &str) {
         }
         n if n.starts_with("profiler.") => super::profiler::test_setup(app, &t.0, n),
         n if super::vr_desk::reads(n) => super::vr_desk::test_setup(app, &t.0),
+        "sandbox.library.bind" => {
+            c(m::PACKAGE_NEW, json!({"id": "arena", "name": "Arena"}));
+            c("sandbox.library.save", json!({"package": "arena", "name": "Halo HUD", "id": "halo1"}));
+        }
+        n if n == "hud.weapons" || n.starts_with("hud.design") => {
+            crate::ui::sandbox::example_huds(app);
+            if n.starts_with("hud.design.") {
+                call(api, app, "hud.design", json!({"game": "halo1", "piece": "meter"}));
+                if n == "hud.design.copy" {
+                    // This example copies the art settings, which leave placement alone.
+                    call(api, app, "hud.design.set", json!({"field": "seq0", "value": "0"}));
+                } else if matches!(n, "hud.design.history" | "hud.design.save") {
+                    call(api, app, "hud.design.set", json!({"field": "x0", "value": "-8"}));
+                }
+            }
+        }
         n if n.starts_with("hud.") => {
             // The HUD fixture's map as the source (it has no scenario).
             let map = t.path("hudtest.map");
@@ -3170,10 +3186,15 @@ fn pair_playtest_and_settings_share_the_window_controls() {
         "pause_while_editing": true, "spawn": "resume"
     }));
     assert_eq!(settings["sandbox"], "native");
+    assert_eq!(settings["sandbox_sources"][0], json!({
+        "id": "native", "label": "Map native",
+        "campaign_player": true, "multiplayer_player": true,
+        "axes": vfs::level_map::Mix::AXES,
+    }));
     assert_eq!(settings["loadout"]["primary"], Value::Null);
     assert!(settings["loadout_choices"]["primary"].as_array().is_some_and(|list| !list.is_empty()));
     let mut existing = settings.clone();
-    for field in ["sandbox", "loadout", "loadout_choices"] {
+    for field in ["sandbox", "sandbox_sources", "loadout", "loadout_choices"] {
         existing.as_object_mut().unwrap().remove(field);
     }
     assert_eq!(existing, json!({"pause_while_editing":true, "spawn":"resume", "keep_game_loaded":true, "live_world":false, "game_start":"play", "warm_up":true, "game_audio":false}));
