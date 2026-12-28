@@ -21,8 +21,6 @@ use crate::app::map_pack::Picture;
 #[cfg(feature = "native")]
 use crate::play::pane_size;
 #[cfg(feature = "native")]
-use crate::theme;
-#[cfg(feature = "native")]
 use crate::ui::kit::bar;
 #[cfg(feature = "native")]
 use crate::ui::kit::button::Tool;
@@ -40,10 +38,9 @@ use crate::ui::kit::split::split;
 use crate::ui::kit::tabs::{switch, switch_width};
 #[cfg(feature = "native")]
 use crate::ui::kit::tips::Tip;
+use crate::ui::kit::tokens::size;
 #[cfg(feature = "native")]
-use crate::ui::kit::tokens::{self as t, size, space};
-#[cfg(feature = "native")]
-use crate::ui::kit::touch::text;
+use crate::ui::kit::tokens::space;
 use crate::ui::shell::{Cell, Cx, Pane, Place};
 
 const SHEET: &str = "colours-sheet";
@@ -89,8 +86,8 @@ pub(super) fn panes(app: &App) -> Vec<Pane> {
     }
     let (sheet, changes) = if many::textures_open() { ("Textures", "Recolour") } else { ("Colours", "Change many") };
     vec![
-        Pane::new(SHEET, sheet, Icon::Colour, Place::Foot).size(252.0),
-        Pane::new(CHANGES, changes, Icon::Colour, Place::Right).size(304.0),
+        Pane::new(SHEET, sheet, Icon::Colour, Place::Foot).size(size::DIALOG_CAP),
+        Pane::new(CHANGES, changes, Icon::Colour, Place::Right).size(size::RIGHT.0),
     ]
 }
 
@@ -283,9 +280,7 @@ fn chip(ui: &Ui, words: &str, x: f32, y: f32, ends: bool) {
     let room = ui.calc_text_size(words)[0].ceil() + 1.0;
     let w = room + 2.0 * space::WORD;
     let x = if ends { x - w } else { x };
-    ui.set_cursor_screen_pos([x, y]);
-    bar::glass(ui, [w, size::TOOL]);
-    text(ui, &theme::paint(), x + space::WORD, y, size::TOOL, room, t::TEXT, words);
+    bar::facts(ui, [x, y + size::TOOL], w, words, "");
 }
 
 #[cfg(all(test, feature = "native"))]

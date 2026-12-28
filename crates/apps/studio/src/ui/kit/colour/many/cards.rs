@@ -126,7 +126,8 @@ impl Open {
         let tip = Tip::new(&item.name, "Whether it changes with the others");
         tight(ui, || tick(ui, &format!("colour-many-{n}"), &tip, &mut self.on[n], item.off.as_deref()));
         if self.own[n] != Own::With {
-            self.own_mark(ui, n, [end[0] - size::field(), end[1] - size::field()]);
+            ui.set_cursor_screen_pos([end[0] - size::field(), end[1] - size::field()]);
+            self.own_mark(ui, n);
         }
         let mut words_w = w - 2.0 * space::icon();
         let second = y + h + WORDS;
@@ -166,9 +167,8 @@ impl Open {
         self.menu(ui, n, &item, now, &[&on]);
     }
 
-    /// The gold mark of one that does not go with the others, at `at`.
-    pub(super) fn own_mark(&mut self, ui: &Ui, n: usize, at: [f32; 2]) {
-        ui.set_cursor_screen_pos(at);
+    /// The gold mark of one that does not go with the others, at the cursor.
+    pub(super) fn own_mark(&mut self, ui: &Ui, n: usize) {
         let tip = Tip::new("On its own", "It does not go with the others. Press to have it go with them again");
         let mark = tight(ui, || touch(ui, &format!("##colour-many-own-{n}"), [size::field(); 2], &tip));
         let at = [mid(mark.min[0], size::field(), size::MARKER), mid(mark.min[1], size::field(), size::MARKER)];
