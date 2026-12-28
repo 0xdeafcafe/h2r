@@ -2,9 +2,9 @@
 //! rings decide both the scale of the whole picture and which parts a pixel
 //! can select. Keep the masks separate even where floors coincide.
 
-use scenario_edit::collision_view::CollisionSurface;
+use scenario_edit::collision_view::{CollisionSurface, SurfaceClass};
 use scenario_edit::encounters::{audit::zone_bsp, start_position};
-use scenario_edit::geometry::{Bounds, Ray, Vec3, add, dot, scale, sub};
+use scenario_edit::geometry::{Bounds, Ray, Tri, Vec3, add, dot, scale, sub};
 use scenario_edit::nav_view::{ON_SECTOR, inside_xy, ring_normal};
 use scenario_edit::{BlockKind, Session};
 
@@ -16,6 +16,10 @@ const EYE_HEIGHT: f32 = 0.6;
 pub struct Part {
     /// One byte per pixel, 255 on a floor. Row zero is north (+Y).
     pub mask: Vec<u8>,
+    /// World Z of the street or room at each covered pixel, NaN elsewhere.
+    pub floor: Vec<f32>,
+    /// Coverage of visible walls crossing the cut at walking height.
+    pub walls: Vec<u8>,
     pub eye: Vec3,
     pub forward: Vec3,
     /// World Z above which to clip this structure in the plan view.
@@ -38,6 +42,20 @@ impl Default for Atlas {
 
 type Ring<'a> = &'a [Vec3];
 
+#[derive(Clone, Copy)]
+struct Wall<'a> {
+    ring: Ring<'a>,
+    plane: [f32; 4],
+}
+
+impl<'a> Wall<'a> {
+    fn drawn(s: &'a CollisionSurface) -> Option<Self> {
+        (s.class == SurfaceClass::Drawn && s.ring.len() >= 3
+            && s.plane[2].abs() < std::f32::consts::FRAC_1_SQRT_2)
+            .then_some(Self { ring: &s.ring, plane: s.plane })
+    }
+}
+
 impl Atlas {
     pub fn new(session: &Session) -> Self {
         let n = session.scenario().and_then(|s| s.structure_bsps().ok()).map_or(0, |ids| ids.len());
@@ -50,15 +68,33 @@ impl Atlas {
                 }
             }
         }
+        for part in &mut floors { playable(part); }
         let collision = session.collision();
         if let Some(level) = collision {
             let needs_ground: Vec<_> = floors.iter().map(Vec::is_empty).collect();
             for s in &level.surfaces {
-                if s.bsp >= n || s.ring.len() < 3 { continue; }
-                walls[s.bsp].push(s);
+                // The collision BSP includes invisible closing faces of the
+                // sky and the level boundary. Neither is part of the picture.
+                if s.bsp >= n || s.class != SurfaceClass::Drawn || s.ring.len() < 3 { continue; }
+                if let Some(wall) = Wall::drawn(s) { walls[s.bsp].push(wall); }
                 if needs_ground[s.bsp] && s.plane[2] >= std::f32::consts::FRAC_1_SQRT_2 && valid(&s.ring) {
                     floors[s.bsp].push(&s.ring);
                 }
+            }
+            for (part, needs) in floors.iter_mut().zip(needs_ground) {
+                if needs { playable(part); }
+            }
+        }
+
+        // Some cinematic structures have only invisible collision. The
+        // opaque triangles still carry their shape. The session's world
+        // is flattened, so test the cluster on the open side of each
+        // triangle before assigning it to a structure.
+        for i in 0..n {
+            if floors[i].is_empty() || walls[i].is_empty() {
+                opaque_faces(session.world().0, &mut floors[i], &mut walls[i], |p| {
+                    n == 1 || collision.is_some_and(|c| c.cluster_in(i, p).is_some())
+                });
             }
         }
 
@@ -132,8 +168,9 @@ impl Atlas {
         Some(hits.windows(2).find(|pair| Some(pair[0]) == current).map_or(first, |pair| pair[1]))
     }
 
-    fn draw(&self, floors: &[Ring<'_>], surfaces: &[&CollisionSurface], start: Option<Vec3>) -> Part {
+    fn draw(&self, floors: &[Ring<'_>], surfaces: &[Wall<'_>], start: Option<Vec3>) -> Part {
         let mut mask = vec![0; SIDE * SIDE];
+        let mut floor = vec![f32::NAN; SIDE * SIDE];
         let mut heights = Vec::with_capacity(floors.len());
         let mut largest = 0.;
         let mut feet = [0.; 3];
@@ -147,29 +184,41 @@ impl Atlas {
                 largest = weight;
                 feet = interior(ring, centre);
             }
-            self.fill(&mut mask, ring);
         }
         // Keep the principal floors while cutting away roofs. Weight by
         // walkable area so a finely tessellated stairway cannot set the cut.
         heights.sort_unstable_by(|a, b| a.0.total_cmp(&b.0));
         let mut remaining = area * 0.8;
         let mut cut = feet[2];
-        for (z, weight) in heights {
+        for &(z, weight) in &heights {
             remaining -= weight;
             if remaining <= 0. { cut = z; break; }
+        }
+        // At overlaps prefer the deck nearest a valid start, or the
+        // median floor by face count. A roof need not be the largest face.
+        let deck = start.map(|p| p[2]).unwrap_or_else(|| {
+            heights.get(heights.len().saturating_sub(1) / 2).map_or(0., |&(z, _)| z)
+        });
+        for &ring in floors {
+            self.fill(&mut mask, &mut floor, ring, deck);
         }
         // A whole island narrower than a pixel still owns the pixel
         // containing its standing point, even when it misses the centre.
         if largest > 0. && !mask.contains(&255) && let Some(i) = pixel(self.project(feet)) {
             mask[i] = 255;
+            floor[i] = feet[2];
         }
+        let walls = self.slice(&floor, surfaces);
         let eye = add(start.unwrap_or(feet), [0., 0., EYE_HEIGHT]);
         let forward = self.long_view(eye, surfaces, &mask);
-        Part { mask, eye, forward, cut: cut + EYE_HEIGHT * 1.5 }
+        Part { mask, floor, walls, eye, forward, cut: cut + EYE_HEIGHT * 1.5 }
     }
 
     // Test pixel centres against the original ring, including any concavity.
-    fn fill(&self, mask: &mut [u8], ring: Ring<'_>) {
+    fn fill(&self, mask: &mut [u8], floor: &mut [f32], ring: Ring<'_>, deck: f32) {
+        let n = ring_normal(ring);
+        if n[2].abs() < 1e-5 { return; }
+        let p = ring[0];
         let mut bounds = Bounds::EMPTY;
         for &p in ring { bounds.add(p); }
         let [left, bottom] = self.project(bounds.min);
@@ -180,18 +229,64 @@ impl Atlas {
             let wy = self.centre[1] - world(y);
             for x in left as usize..(right.ceil() as usize).min(SIDE) {
                 let index = y * SIDE + x;
-                if mask[index] == 0 && inside_xy(ring, self.centre[0] + world(x), wy) {
+                let wx = self.centre[0] + world(x);
+                if !inside_xy(ring, wx, wy) { continue; }
+                let z = p[2] - ((wx - p[0]) * n[0] + (wy - p[1]) * n[1]) / n[2];
+                if mask[index] == 0 || (z - deck).abs() < (floor[index] - deck).abs() {
                     mask[index] = 255;
+                    floor[index] = z;
                 }
             }
         }
     }
 
-    fn long_view(&self, eye: Vec3, surfaces: &[&CollisionSurface], mask: &[u8]) -> Vec3 {
+    /// Cut each steep face at the height of the adjacent floor. In the
+    /// face's own (along, Z) coordinates the horizontal cut is a line,
+    /// even if the wall leans. Test its polygon before colouring a pixel
+    /// so windows and gaps between disconnected walls remain open.
+    fn slice(&self, floor: &[f32], surfaces: &[Wall<'_>]) -> Vec<u8> {
+        let mut walls = vec![0u8; SIDE * SIDE];
+        let step = self.span / SIDE as f32;
+        let mut face = Vec::new();
+        for s in surfaces {
+            let [nx, ny, nz, d] = s.plane;
+            let horizontal = nx.hypot(ny);
+            if horizontal < 1e-5 { continue; }
+            let along = |x, y| (ny * x - nx * y) / horizontal;
+            let mut bounds = Bounds::EMPTY;
+            face.clear();
+            for &[x, y, z] in s.ring {
+                bounds.add([x, y, z]);
+                face.push([along(x, y), z, 0.]);
+            }
+            let [w, h, _] = sub(bounds.max, bounds.min);
+            if w.max(h) > (self.span * 0.7).max(12.) { continue; }
+            let [left, bottom] = self.project(bounds.min);
+            let [right, top] = self.project(bounds.max);
+            let pixels = |a: f32, b: f32| (a - 1.5) as usize..((b + 1.5).ceil() as usize).min(SIDE);
+            for y in pixels(top, bottom) {
+                let wy = self.centre[1] - (y as f32 + 0.5 - SIDE as f32 * 0.5) * step;
+                for x in pixels(left, right) {
+                    let i = y * SIDE + x;
+                    let z = floor[i] + EYE_HEIGHT;
+                    if !z.is_finite() || z < bounds.min[2] || z > bounds.max[2] { continue; }
+                    let wx = self.centre[0] + (x as f32 + 0.5 - SIDE as f32 * 0.5) * step;
+                    let pixels = (nx * wx + ny * wy + nz * z - d).abs() / (horizontal * step);
+                    if pixels < 1.35 && inside_xy(&face, along(wx, wy), z) {
+                        walls[i] = walls[i].max(((1.35 - pixels) * 255.) as u8);
+                    }
+                }
+            }
+        }
+        walls
+    }
+
+    fn long_view(&self, eye: Vec3, surfaces: &[Wall<'_>], mask: &[u8]) -> Vec3 {
         // Only triangles crossing eye height can obscure a horizontal ray.
         let walls: Vec<_> = surfaces.iter()
             .filter(|s| s.ring.iter().any(|p| p[2] <= eye[2]) && s.ring.iter().any(|p| p[2] >= eye[2]))
-            .flat_map(|s| s.triangles()).collect();
+            .flat_map(|s| s.ring[1..].windows(2).map(move |p| [s.ring[0], p[0], p[1]]))
+            .collect();
         let [x, y] = self.project(eye);
         let mut best = 0.;
         let mut forward = [1., 0., 0.];
@@ -213,6 +308,64 @@ impl Atlas {
             }
         }
         forward
+    }
+}
+
+fn opaque_faces<'a>(
+    world: &'a [Tri], floors: &mut Vec<Ring<'a>>, walls: &mut Vec<Wall<'a>>,
+    belongs: impl Fn(Vec3) -> bool,
+) {
+    let need_floor = floors.is_empty();
+    let need_walls = walls.is_empty();
+    for t in world {
+        let [nx, ny, nz] = t.n;
+        let steep = nz.abs() < std::f32::consts::FRAC_1_SQRT_2;
+        if (steep && !need_walls) || (!steep && !need_floor) { continue; }
+        let [a, b, c] = t.p;
+        let centre = scale(add(a, add(b, c)), 1. / 3.);
+        // Winding varies between sections. Test above horizontal faces
+        // and either side of walls, just clear of the boundary plane.
+        if steep {
+            let offset = scale(t.n, 0.05);
+            if belongs(add(centre, offset)) || belongs(sub(centre, offset)) {
+                walls.push(Wall { ring: &t.p, plane: [nx, ny, nz, dot(t.n, a)] });
+            }
+        } else if belongs(add(centre, [0., 0., 0.05])) && valid(&t.p) {
+            floors.push(&t.p);
+        }
+    }
+    if need_floor { playable(floors); }
+}
+
+/// Trim *before* fitting or choosing a standing point. A sector facing up
+/// can still be the far side of the sealed level. A few such rings can
+/// dwarf every street combined, especially on the cinematic structures.
+fn playable(rings: &mut Vec<Ring<'_>>) {
+    if rings.is_empty() { return; }
+    let mut bounds = Bounds::EMPTY;
+    for &p in rings.iter().flat_map(|r| r.iter()) { bounds.add(p); }
+    let [w, h, _] = sub(bounds.max, bounds.min);
+    // Keep an ordinary small room even when its floor is a single face.
+    // 48 world units is roughly 146 metres across.
+    let limit = (w.max(h) * 0.7).clamp(12., 48.);
+    rings.retain(|ring| {
+        let mut face = Bounds::EMPTY;
+        for &p in *ring { face.add(p); }
+        let [dx, dy, _] = sub(face.max, face.min);
+        dx.max(dy) <= limit && area_xy(ring) <= (w * h * 0.25).clamp(64., 256.)
+    });
+
+    // A shell may be tessellated. Take the spread of *face centres* with
+    // the outer 2% trimmed, then restore a margin for outlying streets.
+    // A few distant triangles no longer set the scale of a whole level.
+    if rings.len() >= 50 {
+        let centre = |r: Ring<'_>| scale(r.iter().copied().fold([0.; 3], add), 1. / r.len() as f32);
+        let points: Vec<_> = rings.iter().map(|r| centre(r)).collect();
+        let mut core = scenario_edit::session::trimmed_bounds(&points, 0.02);
+        let pad = sub(core.max, core.min).map(|d| (d * 0.1).max(4.));
+        core.min = sub(core.min, pad);
+        core.max = add(core.max, pad);
+        rings.retain(|r| core.contains(centre(r)));
     }
 }
 
@@ -245,7 +398,6 @@ fn interior(ring: Ring<'_>, centre: Vec3) -> Vec3 {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use scenario_edit::collision_view::SurfaceClass;
 
     fn atlas(parts: &[Vec<Ring<'_>>]) -> Atlas {
         let mut a = Atlas::fit(parts);
@@ -293,6 +445,67 @@ mod tests {
     }
 
     #[test]
+    fn closing_faces_cannot_set_the_scale_or_standing_point() {
+        let slab = [[-400., -400., 25.], [400., -400., 25.], [400., 400., 25.], [-400., 400., 25.]];
+        let room = [[0., 0., 0.], [4., 0., 0.], [4., 4., 0.], [0., 4., 0.]];
+        let distant = room.map(|p| add(p, [0., 200., 20.]));
+        let mut rings: Vec<Ring<'_>> = vec![&room; 60];
+        rings.extend([slab.as_slice(), distant.as_slice()]);
+        playable(&mut rings);
+        let a = atlas(&[rings]);
+        assert!(a.span < 5.);
+        assert_eq!(a.parts[0].eye, [2., 2., EYE_HEIGHT]);
+        assert!(a.parts[0].floor[0].is_nan());
+    }
+
+    #[test]
+    fn wall_cut_follows_a_ramp_and_ignores_roofs_and_seals() {
+        let ramp = [[0., 0., 0.], [6., 0., 3.], [6., 6., 3.], [0., 6., 0.]];
+        let roof = ramp.map(|p| add(p, [0., 0., 5.]));
+        let wall = CollisionSurface {
+            bsp: 0, surface: 0, instance: None, plane: [0., 1., 0., 3.],
+            flags: 0, breakable: 255, material: 0, class: SurfaceClass::Drawn, covered: 1.,
+            ring: vec![[0., 3., 0.], [6., 3., 0.], [6., 3., 2.], [0., 3., 2.]],
+        };
+        let seal = CollisionSurface {
+            plane: [0., 1., 0., 4.], class: SurfaceClass::CollisionOnly,
+            ring: vec![[0., 4., 0.], [6., 4., 0.], [6., 4., 2.], [0., 4., 2.]],
+            ..wall.clone()
+        };
+        let top = CollisionSurface { plane: [0., 0., 1., 5.], ring: roof.to_vec(), ..wall.clone() };
+        let a = Atlas::fit(&[vec![&ramp]]);
+        let walls: Vec<_> = [&wall, &seal, &top].into_iter().filter_map(Wall::drawn).collect();
+        let part = a.draw(&[&ramp, &roof], &walls, Some([0.; 3]));
+        let at = |x, y| pixel(a.project([x, y, 0.])).unwrap();
+        assert!((part.floor[at(1., 3.)] - 0.5).abs() < 0.02);
+        assert!(part.walls[at(1., 3.)] > 128, "the wall crosses the walking plane");
+        assert_eq!(part.walls[at(4., 3.)], 0, "the ramp has climbed above the wall");
+        assert_eq!(part.walls[at(1., 4.)], 0, "invisible closing face");
+        assert!(part.walls.iter().filter(|&&w| w > 0).count() < SIDE * 2);
+    }
+
+    #[test]
+    fn opaque_faces_fill_only_missing_geometry_in_the_right_structure() {
+        let floor = Tri { p: [[0., 0., 0.], [6., 0., 0.], [0., 6., 0.]], n: [0., 0., 1.] };
+        let other = Tri { p: floor.p.map(|p| add(p, [12., 0., 0.])), ..floor };
+        let wall = Tri { p: [[1., 0., 0.], [1., 4., 0.], [1., 0., 2.]], n: [1., 0., 0.] };
+        let world = [floor, other, wall];
+        let mut floors = Vec::new();
+        let mut walls = Vec::new();
+        opaque_faces(&world, &mut floors, &mut walls, |p| p[0] < 10.);
+        assert_eq!(floors, vec![floor.p.as_slice()]);
+        assert_eq!(walls.len(), 1);
+        let a = Atlas::fit(&[floors.clone()]);
+        let part = a.draw(&floors, &walls, None);
+        let i = pixel(a.project([1., 1., 0.])).unwrap();
+        assert_eq!(part.floor[i], 0.);
+        assert!(part.walls[i] > 128);
+        opaque_faces(&world, &mut floors, &mut walls, |_| true);
+        assert_eq!(floors.len(), 1);
+        assert_eq!(walls.len(), 1);
+    }
+
+    #[test]
     fn standing_view_looks_down_the_open_end_of_the_corridor() {
         let floor = [[-8., -1., 0.], [8., -1., 0.], [8., 1., 0.], [-8., 1., 0.]];
         let wall = CollisionSurface {
@@ -301,7 +514,7 @@ mod tests {
             ring: vec![[1., -1., 0.], [1., 1., 0.], [1., 1., 2.], [1., -1., 2.]],
         };
         let a = Atlas::fit(&[vec![&floor]]);
-        let part = a.draw(&[&floor], &[&wall], Some([0.; 3]));
+        let part = a.draw(&[&floor], &[Wall::drawn(&wall).unwrap()], Some([0.; 3]));
         assert_eq!(part.eye, [0., 0., EYE_HEIGHT]);
         assert!(part.forward[0] < -0.95);
     }
