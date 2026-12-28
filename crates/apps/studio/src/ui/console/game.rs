@@ -301,7 +301,7 @@ impl Game {
         for (command, answer) in [
             ("(list_count (players))", "1"),
             ("(object_get_health (list_get (players) 0))", "1.00"),
-            ("(object_get_shield (list_get (players) 0))", "0.68"),
+            ("(object_get_shield (list_get (players) 0))", "0.74"),
         ] {
             self.prompt.history.push(command.into());
             self.lines.push(Line { command: command.into(), words: format!("> {command}"), reply: None, ink: t::TEXT });
