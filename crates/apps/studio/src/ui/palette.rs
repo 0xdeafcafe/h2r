@@ -131,6 +131,8 @@ pub(super) struct PaletteUi {
     card: Card,
     /// The tag to show in the Library.
     reveal: Option<Address>,
+    /// A field was picked, and whether Return picked it.
+    field: Option<bool>,
 }
 
 impl PaletteUi {
@@ -155,6 +157,11 @@ impl PaletteUi {
     /// The tag asked to be shown in the Library, once.
     pub fn take_reveal(&mut self) -> Option<Address> {
         self.reveal.take()
+    }
+
+    /// A field picked since last asked, and whether Return picked it.
+    pub fn take_field(&mut self) -> Option<bool> {
+        self.field.take()
     }
 
     fn close(&mut self) {
@@ -399,7 +406,11 @@ impl PaletteUi {
             (Go::Open, _) => match fields(row).len() {
                 0 => {
                     let tag = wells::here(app, row).map(|(_, id)| id);
+                    let field = text(row, "kind") == "field";
                     self.run(app, api, n, json!({}));
+                    if field && self.pane.wrong.is_empty() {
+                        self.field = Some(plain_return(ui));
+                    }
                     // Picking a tag opens it. A level's own tag is the level.
                     if self.pane.wrong.is_empty()
                         && let Some(id) = tag

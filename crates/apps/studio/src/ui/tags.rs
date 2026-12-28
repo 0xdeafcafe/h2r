@@ -115,6 +115,16 @@ pub struct SheetDrawn {
 }
 
 impl TagsUi {
+    /// A field was picked in the command pane: the form goes to it, though
+    /// it was the last one asked for. From the keyboard its row has the
+    /// outline, so Return edits it and Space turns a flag.
+    pub(in crate::ui) fn arrive(&mut self, by_keys: bool) {
+        self.focus = None;
+        if by_keys {
+            self.panel.cursor_from_keys();
+        }
+    }
+
     /// A scope picked in the document bar. The link in front takes `scope`, and the
     /// tag keeps it for the package while the map is open.
     pub(in crate::ui) fn set_scope(&mut self, app: &mut App, key: &TagKey, scope: Scope) {
