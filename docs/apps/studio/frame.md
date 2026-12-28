@@ -83,7 +83,7 @@ Each kind of item has one place, and none is listed in two (a test in
 | Save, Save all | the document in front, or every one with unsaved work |
 | Undo, Redo | as the Edit menu, naming the edit |
 | Play | plays the open level, and is lit and says **Playing** while the game has the pointer and keys. Its arrow lists the ways to play, where Play goes, who you are in the running level, and **Rebuild the game**. The box after it says what you play as. With a package that changes the level its tooltip says `Play with <package>` and the list has **Without the package** ([With the package](editor-play.md#with-the-package)) |
-| Where Play goes | **Play on** in Play's menu: this computer, or a [device](design/devices.md#from-anywhere). Play's tooltip then says **Play on Living Room**, and Pause, Resume and Stop are that device's |
+| Where Play goes | **Play on** in Play's menu: this computer, or a [device](design/devices.md#from-anywhere). The menu opens even when Play is unavailable. Play's tooltip then says **Play on Living Room**, and Pause, Resume and Stop are that device's |
 | Building, Turn on game audio | at the right, before Saves to: the package on its way in and how long it has taken; and, once a sound was saved from the level, the way out of a silent game |
 | Pause, Stop, Restart | the running game |
 | Rebuild the game | in Play's menu: builds `h2` from your source and starts the game again on it (⌘B); lit while it builds, when a press stops the build. **Before and after** stands under it once a build has run ([engine-loop.md](engine-loop.md)). It is there while the last game's `h2` came from a cargo target directory |

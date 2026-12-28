@@ -36,10 +36,10 @@ use names::Names;
 pub(in crate::ui::screens) use names::TEAMS;
 
 /// What a press on the level puts there, as the bar has them.
-const PUTS: [(Placing, &str, &str); 3] = [
-    (Placing::Squad, "squad-put-squad", "New squad"),
-    (Placing::Start, "squad-put-member", "Member"),
-    (Placing::Position, "squad-put-point", "Firing point"),
+const PUTS: [(Placing, &str, &str, &str); 3] = [
+    (Placing::Squad, "squad-put-squad", "New squad", "Places a squad with its first member"),
+    (Placing::Start, "squad-put-member", "Member", "Places a member of the picked squad"),
+    (Placing::Position, "squad-put-point", "Firing point", "Places a firing point in the picked area"),
 ];
 
 #[derive(Default)]
@@ -105,7 +105,7 @@ impl Hand for Squads {
         let ui = cx.ui;
         let full = cx.app.squad_growth_off();
         let now = cx.app.encounters.placing;
-        for (n, (put, id, name)) in PUTS.into_iter().enumerate() {
+        for (n, (put, id, name, does)) in PUTS.into_iter().enumerate() {
             if n > 0 {
                 bar::next(ui);
             }
@@ -113,7 +113,7 @@ impl Hand for Squads {
             let on = now == Some(put);
             // Pressed again, a press only picks.
             let _off = crate::ui::kit::touch::disabled::off(ui, off);
-            if named_tool(ui, name, id, on) {
+            if crate::ui::kit::tips::told(ui, named_tool(ui, name, id, on), does) {
                 cx.actions.push(Action::Encounter(EncounterAction::Arm((!on).then_some(put))));
             }
         }

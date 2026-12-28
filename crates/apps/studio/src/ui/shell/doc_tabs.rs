@@ -249,7 +249,7 @@ pub(super) fn draw(ui: &Ui, shell: &mut Shell, app: &mut App, r: Rect, focused: 
         {
             asked = Some((i, Did::Move(gap(n))));
         }
-        ui.set_cursor_screen_pos([x + w - size::TAB + 1.0, y]);
+        ui.set_cursor_screen_pos([x + w - size::TAB, y]);
         let open = Tool::new("document-overflow", Icon::Down, "Open documents", "Lists every tab").side(size::TAB).show(ui);
         button::fly_out(ui, "document-list", open, || {
             for (i, e) in entries.iter().enumerate() {

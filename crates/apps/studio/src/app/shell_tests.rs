@@ -669,6 +669,11 @@ fn every_undo_button_runs_undo_doc() {
             if OWN.iter().any(|own| line.contains(own)) {
                 continue;
             }
+            if line.contains("\"training-undo\"") {
+                assert!(rest.contains("asked = Some(Does::Undo)") && source.contains("act(TrainingAction::Undo)"),
+                    "Training's Undo must step its setup history");
+                continue;
+            }
             // What the `if` that draws it does, to the line that closes it.
             let end = rest
                 .match_indices('\n')

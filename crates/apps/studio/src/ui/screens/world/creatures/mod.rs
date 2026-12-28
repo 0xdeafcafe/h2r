@@ -125,7 +125,7 @@ impl Hand for Creatures {
             let on = now == Some(put);
             // Pressed again, a press only picks.
             let _off = crate::ui::kit::touch::disabled::off(ui, off);
-            if button::named_tool(ui, name, id, on) {
+            if crate::ui::kit::tips::told(ui, button::named_tool(ui, name, id, on), "Choose what a click in the level places") {
                 cx.actions.push(Action::Creature(CreatureAction::Arm((!on).then_some(put))));
             }
         }

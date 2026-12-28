@@ -342,7 +342,7 @@ impl Studio {
             }
             if worded {
                 bar::said(ui, LABEL);
-                ui.same_line_with_spacing(0.0, SAVES_GAP);
+                bar::next_with(ui, SAVES_GAP);
             }
             package_bar::saves_to(ui, app, package, actions);
         }

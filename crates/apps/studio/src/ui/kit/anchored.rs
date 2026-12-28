@@ -339,9 +339,7 @@ mod tests {
 /// The windows that may move or are placed by something other than this
 /// module, by file prefix under `src/`, and why.
 #[cfg(test)]
-const MOVABLE: [(&str, &str); 4] = [
-    // The headless test harness draws its own test windows.
-    ("headless/", "test windows"),
+const MOVABLE: [(&str, &str); 3] = [
     // What a drag carries follows the pointer.
     ("ui/kit/drag.rs", "the card under the pointer in a drag"),
     // The colour picker kept open, which its title moves, and the
