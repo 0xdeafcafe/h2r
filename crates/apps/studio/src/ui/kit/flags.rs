@@ -35,7 +35,7 @@ impl Flag<'_> {
 }
 
 /// Named bits stay in definition order. Unnamed bits come after them.
-fn visible<'a>(list: &[Flag<'a>], open: bool, keep: u64, query: &str, from_page: bool) -> Vec<Flag<'a>> {
+fn visible<'a>(list: &[Flag<'a>], open: bool, keep: u64, query: &str, from_page: bool, compact: Option<usize>) -> Vec<Flag<'a>> {
     let named = list.iter().copied().filter(|f| !f.name.is_empty());
     if from_page {
         return named.filter(|f| name_matches(f.name, query)).collect();
@@ -43,11 +43,11 @@ fn visible<'a>(list: &[Flag<'a>], open: bool, keep: u64, query: &str, from_page:
     if open {
         return named.chain(list.iter().copied().filter(|f| f.name.is_empty())).filter(|f| matches(*f, query)).collect();
     }
-    if named.clone().count() <= WHOLE {
+    if named.clone().count() <= compact.unwrap_or(WHOLE) {
         return named.collect();
     }
     let required = named.clone().filter(|f| f.mask() & keep != 0).count();
-    let mut extra = COMPACT.saturating_sub(required);
+    let mut extra = compact.unwrap_or(COMPACT).saturating_sub(required);
     named
         .filter(|f| {
             if f.mask() & keep != 0 {
@@ -121,6 +121,8 @@ fn moved(here: Target, shown: &[Flag<'_>], across: usize, fold: bool, key: Key) 
 
 #[derive(Default)]
 pub(crate) struct State {
+    /// A page can give the closed list a smaller target. Active and changed flags still win.
+    pub compact: Option<usize>,
     open: bool,
     /// An open box supplied by the page search. It does not change the
     /// expansion the user last picked.
@@ -186,7 +188,7 @@ impl State {
             // A bit switched off in the compact view keeps its place.
             self.keep |= value | (was.unwrap_or(value) ^ value);
         }
-        visible(list, open, self.keep, &self.query, self.page_open && self.query == self.page_query)
+        visible(list, open, self.keep, &self.query, self.page_open && self.query == self.page_query, self.compact)
     }
 }
 
@@ -288,7 +290,8 @@ impl Flags<'_> {
         let shown = state.shown(self.list, *value, self.was);
         let named = self.list.iter().filter(|f| !f.name.is_empty()).count();
         let unnamed = self.list.len() - named;
-        let fold = open || named > WHOLE || unnamed > 0;
+        let compact = named > state.compact.unwrap_or(WHOLE);
+        let fold = open || compact || unnamed > 0;
         let across = across(ui, if open { self.list } else { &shown }, width);
         let cell = ((width - 2.0) / across as f32).floor();
         let first = shown.first().map(|f| Target::Bit(f.bit));
@@ -393,7 +396,7 @@ impl Flags<'_> {
             ui.set_cursor_screen_pos([x + 1.0, top]);
             let words = if open {
                 "Show fewer".to_owned()
-            } else if named > WHOLE || named == 0 {
+            } else if compact || named == 0 {
                 format!("Show all {}", if named == 0 { unnamed } else { named })
             } else {
                 format!("Show unnamed ({unnamed})")
@@ -547,6 +550,18 @@ mod tests {
     }
 
     #[test]
+    fn shorter_grids_keep_active_and_changed_bits_and_expand_in_place() {
+        let flags = long_list();
+        let mut state = State { compact: Some(4), ..State::default() };
+        assert_eq!(bits(&state.shown(&flags[..9], 1 << 8, Some(1 << 7))), [0, 1, 7, 8]);
+        assert_eq!(bits(&state.shown(&flags[..9], 0b11111, None)), [0, 1, 2, 3, 4, 7, 8]);
+        state.set_open(true);
+        assert_eq!(state.shown(&flags[..9], 0, None).len(), 9);
+        state.set_open(false);
+        assert_eq!(bits(&state.shown(&flags, 0, None)), [0, 1, 2, 3]);
+    }
+
+    #[test]
     fn compact_lists_make_room_for_on_and_changed_flags_in_definition_order() {
         let flags = long_list();
         let mut state = State::default();
@@ -575,7 +590,7 @@ mod tests {
     #[test]
     fn searches_match_names_and_exact_bits_and_mark_the_words() {
         let flags = long_list();
-        let shown = |query| bits(&visible(&flags, true, 0, query, false));
+        let shown = |query| bits(&visible(&flags, true, 0, query, false, None));
         assert_eq!(shown("load Fast"), [23]);
         assert_eq!(shown("bit 7"), [7]);
         assert_eq!(shown("27 bit"), [27]);
@@ -583,13 +598,13 @@ mod tests {
         assert!(shown("nothing like this").is_empty());
         assert_eq!(super::super::find::matched("Fast reload", "load Fast"), [0..4, 7..11]);
         let interleaved = [flags[27], flags[2], flags[26], flags[1]];
-        assert_eq!(bits(&visible(&interleaved, true, 0, "", false)), [2, 1, 27, 26]);
+        assert_eq!(bits(&visible(&interleaved, true, 0, "", false, None)), [2, 1, 27, 26]);
     }
 
     #[test]
     fn arrows_follow_the_shown_grid_and_its_fold() {
         let flags = long_list();
-        let shown = visible(&flags, false, 1 << 25, "", false);
+        let shown = visible(&flags, false, 1 << 25, "", false, None);
         assert_eq!(moved(Target::Bit(5), &shown, 2, true, Key::DownArrow), Target::Bit(25));
         assert_eq!(moved(Target::Bit(25), &shown, 2, true, Key::DownArrow), Target::Fold);
         assert_eq!(moved(Target::Fold, &shown, 2, true, Key::UpArrow), Target::Bit(25));
