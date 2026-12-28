@@ -17,7 +17,7 @@ use crate::app::events::make::Put;
 use crate::app::events::{EventAction, EventsNow, EventsView, Reading, words};
 use crate::app::world_tool::WorldTool;
 use crate::app::{Action, App};
-use crate::ui::kit::button::{Button, Tool};
+use crate::ui::kit::button::Tool;
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::{bar, feedback};
 use crate::ui::screens::game_type;
@@ -82,7 +82,7 @@ impl Hand for Events {
             if n > 0 {
                 bar::next(ui);
             }
-            if Tool::new(id, icon, name, does).on(cx.app.events.put == put).off(off.as_deref()).show(ui) {
+            if Tool::new(id, icon, name, does).switch(cx.app.events.put == put).off(off.as_deref()).show(ui) {
                 cx.actions.push(Action::Event(EventAction::Aim(put)));
             }
         }
@@ -199,7 +199,8 @@ fn try_tools(cx: &mut Cx<'_, '_>) {
     let picked = cx.app.events.selected;
     let off = if picked.is_none() { Some("Pick an event first".into()) } else { cx.app.event_try_off() };
     let does = "Restarts the match with this event alone, one second into the round";
-    if Button::new("event-try", "Try this event", does).icon(Icon::Play).off(off.as_deref()).show(cx.ui)
+    // Keep the labelled button's ###event-try target on the square tool.
+    if Tool::new("#event-try", Icon::Play, "Try this event", does).off(off.as_deref()).show(cx.ui)
         && let Some(i) = picked
     {
         cx.actions.push(Action::Event(EventAction::Try(i)));
@@ -209,6 +210,8 @@ fn try_tools(cx: &mut Cx<'_, '_>) {
     if Tool::new("event-back", Icon::Refresh, "Put the script back", "Restarts the match with every event").off(off).show(cx.ui) {
         cx.actions.push(Action::Event(EventAction::PutBack));
     }
+    bar::next(cx.ui);
+    bar::said(cx.ui, "Try this event");
 }
 
 /// What stands where the events would, while the open script gives none.

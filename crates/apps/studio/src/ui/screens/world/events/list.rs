@@ -143,7 +143,7 @@ impl List {
             for i in found {
                 let event = &now.list.events[i];
                 if let Some(draft) = self.naming.as_mut().filter(|draft| draft.of.0 == i && draft.of.1 == event.name) {
-                    if draft.row_checked(ui, "event-rename-field", size::ROW, |name| rename_event(cx.app, i, event, name)).is_some() {
+                    if draft.row_checked(ui, "event-rename-field", row::TableRow::Dense.height(), |name| rename_event(cx.app, i, event, name)).is_some() {
                         self.naming = None;
                     }
                     continue;
@@ -152,7 +152,7 @@ impl List {
                 let cells: [&str; 6] = std::array::from_fn(|n| cells[n].as_str());
                 let icon = if now.problems(i).next().is_some() { Icon::Warning } else { Icon::Event };
                 let id = format!("event-{i}");
-                let on = row::table_row_with(ui, &id, Some(icon), &columns, &cells, picked == Some(i), focused, None);
+                let on = row::TableRow::Dense.show_with(ui, &id, Some(icon), &columns, &cells, picked == Some(i), focused, None);
                 if on.clicked {
                     acts.push(EventAction::Select(Some(i)));
                 }
