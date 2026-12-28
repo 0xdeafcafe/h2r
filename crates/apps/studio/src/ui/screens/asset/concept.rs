@@ -11,8 +11,6 @@ use map::FourCC;
 use super::things::Things;
 use super::{Way, act, edit, nothing, sheet, ways};
 use crate::app::asset_docs::{AssetAction, JobSort, LIKES, TRIES, group_of, tag_of};
-use crate::app::shell::{Dest, LinkPage};
-use crate::app::Action;
 use crate::ui::file_dialog::FileDialog;
 use crate::ui::kit::button::{Button, Tone};
 use crate::ui::kit::feedback;
@@ -73,7 +71,7 @@ impl Concept {
                     act(cx, AssetAction::OwnPicture { id, path });
                 }
             }
-            Some(1) => cx.actions.push(Action::Go(Dest::Key(LinkPage::NewPicture.key().into()))),
+            Some(1) => act(cx, AssetAction::DrawConcept(id)),
             Some(_) => edit(cx, id, "Make it with AI", None, |a| a.concept.way = Made::Ai),
             None => {}
         }

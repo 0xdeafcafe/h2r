@@ -95,6 +95,13 @@ const METHODS: &[MethodDef] = &[
         r#"{"picture":0}"#,
     ),
     def(
+        "asset.concept.draw",
+        "Open a blank Picture canvas for the concept, or return to its existing drawing. Save in Picture, then import the returned file as the concept",
+        r#"{"id?":"integer"}"#,
+        r#"{"tag":"string","path":"string"}"#,
+        "{}",
+    ),
+    def(
         "asset.picture.own",
         "Bring in a picture as the picked concept, four-view model sheet or a material's colours. Set from_game for a picture generated using pictures of the game so it keeps that provenance",
         r#"{"id?":"integer","path":"string (a PNG or JPEG)","as?":"concept|sheet|material","material?":"string","from_game?":"boolean"}"#,
@@ -308,6 +315,10 @@ fn run(app: &mut App, method: &str, p: &P) -> Reply {
             app.asset_change(id, "Pick a concept", |a| a.concept.picked = Some(n)).map_err(no)?;
             app.asset_docs.get_mut(id).map_err(no)?.looks_at = n;
             Ok(json!({"picked": n}))
+        }
+        "asset.concept.draw" => {
+            let (tag, path) = app.asset_draw_concept(id).map_err(no)?;
+            Ok(json!({"tag":tag, "path":path}))
         }
         "asset.picture.own" => {
             let path = Path::new(p.str("path")?);

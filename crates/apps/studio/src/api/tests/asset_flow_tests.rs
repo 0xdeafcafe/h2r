@@ -9,7 +9,7 @@ pub(super) fn is(method: &str) -> bool {
     const NEW: &[&str] = &[
         "asset.list", "asset.open", "asset.state", "asset.set", "asset.step", "asset.mend", "asset.save", "asset.like", "asset.pictures",
         "asset.pick", "asset.picture.own", "asset.sheet", "asset.scale", "asset.model.file", "asset.model.shape", "asset.marks.guess", "asset.try",
-        "asset.view", "asset.marks.copy", "asset.damage.file", "asset.damage.preview", "asset.attachment.file",
+        "asset.concept.draw", "asset.view", "asset.marks.copy", "asset.damage.file", "asset.damage.preview", "asset.attachment.file",
     ];
     NEW.contains(&method)
 }

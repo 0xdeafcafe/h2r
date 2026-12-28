@@ -6,7 +6,7 @@
 //! picture made from one says so in the file beside it, and is held to the
 //! same rule.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use asset_flow::doc::UNITS_PER_METRE;
@@ -311,6 +311,25 @@ impl App {
             bytes
         };
         Ok((bytes, from_game || protected || derived))
+    }
+
+    /// The editable drawing in Picture and the PNG it saves.
+    pub(crate) fn asset_draw_concept(&mut self, id: u64) -> Result<(String, PathBuf), String> {
+        let open = self.asset_docs.get(id)?;
+        let package = open.package.clone();
+        let path = format!(r"concepts\{}\drawing", open.asset().name);
+        let (loaded, dir) = super::super::package_doc::loaded_local(&self.data_root(), &package)
+            .map_err(|why| why.to_string())?;
+        let item = loaded.package.manifest.items.iter().position(|item| {
+            item.kind == content::package::Kind::Bitmap
+                && ::workspace::added_tag(item).is_some_and(|tag| tag.path.eq_ignore_ascii_case(&path))
+        });
+        let doc = match item {
+            Some(item) => self.own_picture_go(&package, item as u64)?,
+            None => self.own_picture_new(&package, &path, (1024, 512), &vec![255; 1024 * 512 * 4])?,
+        };
+        let own = self.own_picture(doc).ok_or("Picture did not open the concept drawing")?;
+        Ok((own.tag, dir.join(own.source)))
     }
 
     /// A picture of the person's own, picked as the concept. Its place.

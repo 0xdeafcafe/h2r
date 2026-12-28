@@ -50,6 +50,8 @@ pub enum AssetAction {
     Sheet(u64),
     /// Stops the pictures that are being made.
     StopPictures(u64),
+    /// Opens a blank Picture document of the asset's own.
+    DrawConcept(u64),
     /// A picture of the person's own, as the concept.
     OwnPicture { id: u64, path: PathBuf },
     /// A picture to go by, from a file.
@@ -499,7 +501,7 @@ impl App {
         use AssetAction as A;
         let on = match &action {
             A::Make { .. } | A::Open { .. } => None,
-            A::Save(id) | A::Sheet(id) | A::StopPictures(id) | A::ModelBuilt(id) | A::ModelAi(id) | A::ModelAiStop(id) | A::ModelTurn(id) | A::ModelApart(id) | A::Guess(id) | A::TryIt(id) => Some(*id),
+            A::Save(id) | A::Sheet(id) | A::StopPictures(id) | A::DrawConcept(id) | A::ModelBuilt(id) | A::ModelAi(id) | A::ModelAiStop(id) | A::ModelTurn(id) | A::ModelApart(id) | A::Guess(id) | A::TryIt(id) => Some(*id),
             A::Step { id, .. } | A::Edit { id, .. } | A::Pictures { id, .. } | A::OwnPicture { id, .. } | A::LikeFile { id, .. } | A::Like { id, .. } | A::OwnSheet { id, .. } | A::Colour { id, .. } | A::Scale { id, .. } | A::MendAll { id, .. } | A::ModelFile { id, .. } | A::Mend { id, .. } => Some(*id),
             A::MarksCopy { id, .. } | A::DamageFile { id, .. } | A::AttachmentFile { id, .. } => Some(*id),
         };
@@ -512,6 +514,7 @@ impl App {
             A::Pictures { id, count, like } => self.asset_pictures(id, count, like, true).map(drop),
             A::Sheet(id) => self.asset_sheet(id, true).map(drop),
             A::StopPictures(id) => self.asset_stop_pictures(id),
+            A::DrawConcept(id) => self.asset_draw_concept(id).map(drop),
             A::OwnPicture { id, path } => self.asset_own_picture(id, &path).map(drop),
             A::LikeFile { id, path } => self.asset_like_file(id, &path),
             A::Like { id, like } => self.asset_like(id, like),

@@ -262,6 +262,7 @@ Without `id` each works on the asset in front. [New asset](../new-asset-flow.md)
 | `asset.like {id?, thing?, path?}` | Adds a picture to go by: a thing of the game, or a file of yours |
 | `asset.pictures {id?, count?, like?}` | Owner's, for its cost. Concept pictures, four without `count`, or more `like` one |
 | `asset.pick {id?, picture}` | Picks a concept picture |
+| `asset.concept.draw {id?}` | Opens the asset's blank canvas in Picture and returns the PNG path it saves |
 | `asset.picture.own {id?, path, as?, material?, from_game?}` | Import a concept, sheet or material colours. Set `from_game` for a concept or sheet generated from game references |
 | `asset.sheet {id?}` | Owner's, for its cost. The model sheet from the picked concept |
 | `asset.scale {id?, from, to, metres}` | The sheet's scale from one known length |

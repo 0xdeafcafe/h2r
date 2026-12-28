@@ -52,7 +52,7 @@ effects and sounds (`Asset::borrowed`), and each page names what lends them.
 
 | Step | Ways |
 |---|---|
-| Concept | words, up to six pictures to go by, four tries at once, More like this, or a picture of your own. Then the model sheet: left, front, top and back, with its real size set by dragging a line of known length |
+| Concept | Words, up to six pictures to go by, four tries at once, More like this or a picture of your own. Draw it here opens the asset's canvas in Picture. Save it there and use it as the concept. Set the scale of the four-view model sheet from a line of known length |
 | Model | Import a mesh file, Build here from pieces, or build a recipe from the concept and scaled sheet. Show triangles, switch projection, and place the sheet beside the model or in its corner |
 | Materials | what each is made of, a shader of the game, or a picture of your own |
 | Physics and seats | Copy another vehicle's marks or guess them from the parts. Switch to See through to inspect the marks inside the body. Drag a mark to move it |
