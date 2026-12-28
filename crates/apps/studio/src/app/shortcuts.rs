@@ -840,7 +840,6 @@ pub const TABLE: &[Shortcut] = &[
     panel(key("Escape"), X::Games, "Back to the games, or show every one"),
     // The Package screen (`ui::screens::package`).
     over(panel(cmd("Enter"), X::Package, "Send the package to a game")),
-    over(panel(key("Delete"), X::Package, "Take the item out")),
     panel(key("4"), X::Package, "What the package is made of"),
     panel(key("Up"), X::Package, "The change above"),
     panel(key("Down"), X::Package, "The change below"),
@@ -852,7 +851,7 @@ pub const TABLE: &[Shortcut] = &[
     panel(key("Enter"), X::Package, "Open the change where it is edited"),
     panel(key("M"), X::Package, "Move the changes picked to another package"),
     panel(key("O"), X::Package, "Turn the changes picked on or off"),
-    panel(key("Delete"), X::Package, "Take the changes picked out"),
+    over(panel(key("Delete"), X::Package, "Take the changes or the item picked out")),
     panel(key("Escape"), X::Package, "Pick no change"),
     panel(key("1"), X::Package, "What the package changes"),
     panel(key("2"), X::Package, "The package's history"),
