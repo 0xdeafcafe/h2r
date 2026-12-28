@@ -1,6 +1,6 @@
 //! A read-only view of line segments inside a horizontal slice.
 use dear_imgui_rs::Ui;
-use super::{tokens as t, tips::{self, Tip}};
+use super::{tokens as t, tips::Tip, touch};
 use crate::theme;
 
 fn clipped([a, b]: [[f32; 3]; 2], [lo, hi]: [f32; 2]) -> Option<[[f32; 3]; 2]> {
@@ -13,14 +13,14 @@ fn clipped([a, b]: [[f32; 3]; 2], [lo, hi]: [f32; 2]) -> Option<[[f32; 3]; 2]> {
 }
 
 pub(crate) fn show(ui: &Ui, id: &str, size: [f32; 2], lines: &[[[f32; 3]; 2]], heights: [f32; 2], angled: bool) {
-    {
-        let _passive = ui.begin_disabled_with_cond(true);
-        ui.invisible_button(id, size);
-    }
     let how = if angled { "Oblique view below the ceiling" } else { "Plan of the selected floor" };
-    tips::last(ui, &Tip::new(how, "Shows only edges within this storey"));
-    if !ui.is_item_visible() { return }
-    let (min, max) = (ui.item_rect_min(), ui.item_rect_max());
+    let tip = Tip::new(how, "Shows only edges within this storey");
+    let at = touch::aside(ui, || {
+        let _off = touch::disabled::off(ui, Some("This view is read-only"));
+        touch::touch(ui, id, size, &tip)
+    });
+    if at.id == 0 || !ui.is_item_visible() { return }
+    let (min, max) = (at.min, at.max);
     let dl = theme::paint();
     let _clip = dl.clip(min, max);
     dl.add_rect(min, max, theme::ink(t::DOCUMENT)).filled(true).build();

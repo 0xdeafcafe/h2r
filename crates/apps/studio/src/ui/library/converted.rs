@@ -9,7 +9,7 @@ use crate::app::{
 };
 
 use crate::ui::kit::{
-    feedback::{self, Level}, field::{self, Combo}, menu::MenuRow, row::Row,
+    button::{Button, Tone}, feedback::{self, Level}, field::{self, Combo}, menu::MenuRow, row::Row,
     tips::{self, Tip}, tokens::size, touch::scroll,
 };
 use dear_imgui_rs::{Key, Ui};
@@ -71,7 +71,7 @@ impl Results {
         };
         let _id = ui.push_id("converted");
         action_group(ui, |row| {
-            let refresh = row.ghost("Refresh", "refresh");
+            let refresh = row.show(Button::new("refresh", "Refresh", "Searches again for converted tags").tone(Tone::Ghost));
             if refresh || self.search.as_ref() != Some(&key) {
                 *self = Self {
                     found: Some(app.cross_search(query, 120)),

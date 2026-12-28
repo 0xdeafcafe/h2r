@@ -3,7 +3,7 @@
 use dear_imgui_rs::Ui;
 use geometry_edit::mesh_edit::seams::Tolerances;
 
-use super::{tips, tokens as t, words};
+use super::{tips, tokens as t, touch, words};
 use crate::theme;
 
 type Triangle = [[f64; 2]; 3];
@@ -86,16 +86,15 @@ pub(crate) fn show(
 }
 
 fn panel(ui: &Ui, id: &str, size: [f32; 2], tip: tips::Tip<'_>, faces: [Option<Triangle>; 2], edges: [Option<usize>; 2]) {
-    {
-        let _passive = ui.begin_disabled_with_cond(true);
-        ui.invisible_button(id, size);
-    }
-    tips::last(ui, &tip);
-    if !ui.is_item_visible() {
+    let at = touch::aside(ui, || {
+        let _off = touch::disabled::off(ui, Some("This view is read-only"));
+        touch::touch(ui, id, size, &tip)
+    });
+    if at.id == 0 || !ui.is_item_visible() {
         return;
     }
 
-    let (min, max) = (ui.item_rect_min(), ui.item_rect_max());
+    let (min, max) = (at.min, at.max);
     let dl = theme::paint();
     let _clip = dl.clip(min, max);
     dl.add_rect(min, max, theme::ink(t::DOCUMENT)).filled(true).build();

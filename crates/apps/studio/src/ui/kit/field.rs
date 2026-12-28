@@ -300,7 +300,7 @@ pub(crate) struct Combo<'a> {
 pub fn combo<'ui>(ui: &'ui Ui, id: &str, preview: &str, width: f32) -> Option<crate::ui::kit::popup_anchor::AnchoredPopup<'ui>> {
     let label = theme::hidden(id);
     let name = id.trim_start_matches('#').split("##").next().filter(|name| !name.is_empty()).unwrap_or("Choice");
-    Combo::from_label(&label, Tip::new(name, "Opens the available choices"), preview, width.max(size::COMBO_MIN)).begin_list(ui)
+    Combo::from_label(&label, Tip::new(name, "Opens the available choices"), preview, width.max(size::COMBO_MIN)).begin_list(ui, false)
 }
 
 /// A list longer than this has a search at its top.
@@ -418,13 +418,25 @@ impl<'a> Combo<'a> {
     /// Its list drawn by the caller, as [`MenuRow`]s: groups, rules and
     /// menus of their own.
     pub(crate) fn list(&self, ui: &Ui, rows: impl FnOnce()) {
-        if let Some(_list) = self.begin_list(ui) {
+        if let Some(_list) = self.begin_list(ui, false) {
             rows();
         }
     }
 
-    fn begin_list<'ui>(&self, ui: &'ui Ui) -> Option<crate::ui::kit::popup_anchor::AnchoredPopup<'ui>> {
+    /// A menu audited at its opener, before the popup draws any rows.
+    pub(super) fn list_as_menu(&self, ui: &Ui, rows: impl FnOnce()) {
+        if let Some(_list) = self.begin_list(ui, true) {
+            rows();
+        }
+    }
+
+    fn begin_list<'ui>(&self, ui: &'ui Ui, audit_menu: bool) -> Option<crate::ui::kit::popup_anchor::AnchoredPopup<'ui>> {
         let at = self.face(ui);
+        if audit_menu && at.id != 0 {
+            let default_label = label(self.shown, self.id);
+            super::audit::record_shown(super::audit::Kind::Menu, self.label.unwrap_or(&default_label),
+                &format!("{} {}", self.shown, super::audit::CHEVRON));
+        }
         let list = format!("##{}-list", self.id);
         let asked = at.pressed || self.open || (at.clicked && at.focused) || at.key(ui, Key::DownArrow);
         if self.off.is_none() && asked && !ui.is_popup_open(&list) {
