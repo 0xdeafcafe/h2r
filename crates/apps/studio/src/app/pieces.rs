@@ -298,12 +298,17 @@ pub struct Taken {
 pub struct Board {
     pub show: Show,
     backdrop: backdrop::Backdrop,
+    pub(super) level_backdrop: super::hud_level::LevelBackdrop,
+    chequer: bool,
+    ground: backdrop::Ground,
     /// What was asked, and what came of it.
     taken: Option<(String, Result<Taken, String>)>,
     /// The pictures taken since the start, which name them to the GPU.
     pub count: u64,
     read: Option<((Front, u64), Arc<Vec<Piece>>)>,
 }
+
+pub(crate) use backdrop::BackdropPicture;
 
 impl Board {
     /// What the game gave, once it has.

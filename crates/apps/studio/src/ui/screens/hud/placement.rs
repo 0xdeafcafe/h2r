@@ -109,6 +109,10 @@ impl Placement {
     fn compare(&mut self, cx: &mut Cx<'_, '_>, f: &Facts, p: &Piece) {
         let ui = cx.ui;
         let picture = self.picture(cx, &f.front, p);
+        let ground = cx.app.hud_design_ground(cx.gpu).0.and_then(|still| {
+            cx.studio.map_list.picture(cx.gpu, "hud-placement-ground", &still)
+                .map(|texture| (texture, [still.width, still.height]))
+        });
         let choices = choices(cx.app.flat_mode(&f.front));
         let [x, y] = ui.cursor_screen_pos();
         let available = ui.content_region_avail()[0].max(1.0);
@@ -133,7 +137,7 @@ impl Placement {
                 mark: None,
                 selected: choice.selected(cx),
             };
-            if plate.projected(ui, &view, scale).clicked {
+            if plate.projected(ui, &view, scale, ground).clicked {
                 choice.choose(cx);
             }
         }
@@ -212,6 +216,10 @@ mod tests {
             for n in 0..4 {
                 h.scene.find(&format!("###hud-placement-{n}")).unwrap();
             }
+            let strip = h.scene.find("win:##hud-placement").unwrap().0;
+            let rows = h.scene.items.iter().filter(|item| item.label.contains("###hud-placement-"));
+            let failures = crate::ui::kit::audit::check_contained(rows, strip, Some(1));
+            assert!(failures.is_empty(), "{failures:?}");
             h.step(app, &Step::Click("###hud-placement-2".into(), Button::Left)).unwrap();
             assert_eq!((app.menus.size, app.shapes.centred), (Size::Wide, false));
             h.step(app, &Step::Key(Key::RightArrow, 1)).unwrap();

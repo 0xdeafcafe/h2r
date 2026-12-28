@@ -52,6 +52,30 @@ pub(crate) struct PoseLevel {
 }
 
 impl PoseLevel {
+    /// Render a clean still for HUD Design. A disc level starts at a
+    /// player spawn, at eye height and looking along the spawn's facing.
+    pub(super) fn hud_frame(
+        &self, renderer: &mut native_render::Renderer, open: Option<scenario_edit::geometry::Camera>,
+        size: (u32, u32), tick: u32,
+    ) -> Result<Option<native_render::HostedFrame>, String> {
+        let camera = if let Some(open) = open {
+            let [forward, _, up] = open.basis();
+            level_frame::camera(open.eye(), forward, up, open.fov_y)
+        } else {
+            let spot = self.spots.first().ok_or("the disc level has no camera or player start")?;
+            let (sin, cos) = spot.facing.to_radians().sin_cos();
+            let [x, y, z] = spot.position;
+            level_frame::camera([x, y, z + 0.62], [cos, sin, 0.0], [0.0, 0.0, 1.0], 60f32.to_radians())
+        };
+        let camera = level_frame::fit_aspect(frame_types::RenderCamera { far: LEVEL_FAR, ..camera }, size.0 as f32 / size.1 as f32);
+        let scene = self.sky.iter().cloned().map(|sky| sky as level_frame::SharedScene).collect();
+        let hosted = level_frame::LevelFrame {
+            camera, opaque: vec![self.layers.0.clone()],
+            after_lights: vec![self.layers.1.clone()], scene, look: level_frame::Look::noon(),
+        }.draw(renderer, size, tick);
+        Ok((!self.sky.as_ref().is_some_and(|sky| scenario_edit::render::lock(sky).warming())).then_some(hosted))
+    }
+
     /// The open level from the preview camera, placed at its first floor spot.
     pub(crate) fn preview_frame(
         &mut self, renderer: &mut native_render::Renderer, view: frame_types::RenderCamera,

@@ -62,6 +62,26 @@ pub fn check_empty_kinds(items: &[crate::probe::Item], show_empty: bool) -> Vec<
         .collect()
 }
 
+/// Items in a layout box may run past it only along its scrolling axis.
+#[cfg(all(test, feature = "native"))]
+pub(crate) fn check_contained<'a>(
+    items: impl IntoIterator<Item = &'a crate::probe::Item>,
+    bounds: [f32; 4],
+    scroll_axis: Option<usize>,
+) -> Vec<String> {
+    let mut findings = Vec::new();
+    for item in items {
+        let outside = (0..2).any(|axis| {
+            Some(axis) != scroll_axis
+                && (item.rect[axis] < bounds[axis] - 1.0 || item.rect[axis + 2] > bounds[axis + 2] + 1.0)
+        });
+        if outside {
+            findings.push(format!("{:?} at {:?} is outside {:?}", item.label, item.rect, bounds));
+        }
+    }
+    findings
+}
+
 /// Start recording this frame's controls (the headless frames,
 /// beside `probe::begin`); the real window never records.
 pub fn begin() {
@@ -212,6 +232,17 @@ mod tests {
 
     fn item(label: &str, window: &str) -> crate::probe::Item {
         crate::probe::Item { label: label.into(), window: window.into(), ..Default::default() }
+    }
+
+    #[test]
+    fn a_scrolling_strip_keeps_its_rows_across_the_box() {
+        let mut row = item("Preview", "Strip");
+        let bounds = rect(120.0, 0.0, 100.0, 200.0);
+        row.rect = rect(125.0, 180.0, 90.0, 40.0);
+        assert!(check_contained([&row], bounds, Some(1)).is_empty());
+        assert_eq!(check_contained([&row], bounds, None).len(), 1);
+        row.rect = rect(0.0, 20.0, 90.0, 40.0);
+        assert_eq!(check_contained([&row], bounds, Some(1)).len(), 1);
     }
 
     #[cfg(feature = "native")]

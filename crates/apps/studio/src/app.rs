@@ -75,6 +75,7 @@ pub use restore::RestartWriter;
 pub mod hud;
 pub mod hud_doc;
 pub mod hud_kit;
+mod hud_level;
 pub mod pieces;
 pub mod package_hud;
 pub mod menus;

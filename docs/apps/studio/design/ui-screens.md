@@ -12,14 +12,14 @@ glyphs, advances and line fitting while the text box keeps its original size.
 ```text
  [Flow|Screens|Design] | New | Open | Main menu
 +-------------------+  +------------------------------------------+  +----------------------+
-| [Find a screen  ] |  | [16:9 720p v] [1 player v] | [German v]..|  | [ Open ]             |
-| v Main menu    38 |  | +--------------------------------------+ |  | v Screen             |
-|   | Main menu     |  | |                                      | |  |   Tag     main_menu  |
-|   | Settings      |  | |      the one picked, large, at       | |  |   Met     Main menu  |
-|   | Clankers    * |  | |      that size and in those words    | |  |   Pieces  14         |
-| > Lobby        24 |  | |                                      | |  | v States           3 |
-| > Campaign     17 |  | +--------------------------------------+ |  | v Checks           2 |
-| > Forge        12 |  | [pic] [pic] [pic] [pic] [pic] [pic]  >   |  | v 3D scene           |
+| [Find a screen  ] |  | [16:9 720p v] [1 player v] [German v]    |  | [ Open ]             |
+| v Main menu    38 |  |                          | Main menu 38  |  | v Screen             |
+|   | Main menu     |  |                          | [pic]  Main    |  |   Tag     main_menu  |
+|   | Settings      |  |      the one picked,     | [pic]  Start   |  |   Met     Main menu  |
+|   | Credits       |  |      at that size and    | [pic]  Settings|  |   Pieces  14         |
+| > Lobby        24 |  |      in those words      | [pic]  Credits |  | v States           3 |
+| > Campaign     17 |  |                          |                |  | v Checks           2 |
+| > Forge        12 |  |                          | Show all 38    |  | v 3D scene           |
 | > HUD             |  +------------------------------------------+  | v Pictures it draws  |
 +-------------------+  | Animation | Strings                      |  +----------------------+
                        +------------------------------------------+
@@ -29,19 +29,22 @@ The view of [Menus and HUD](hud-ui.md) that shows a screen as a player sees it. 
 large picture follows the [preview bar](hud-ui.md#the-preview-bar) and moves with
 the [timeline](hud-ui.md#moments). Fit keeps a 640 × 480 menu at its own size
 when there is room. The bar names the place and screen. The other screens in
-that place stand beside it or below it in a narrow window. What the
+that place stand in a thumbnail strip to its right, or in a row below it
+in a narrow window. The strip names the group and gives its count. What the
 pictures are drawn with is in [editor.md](../editor.md#ui-screens).
 
 | Part | Does |
 |---|---|
 | The large picture | A double press or **Return** opens it in Design, in the state it is picked in. Its right edge drags to another width |
-| A small one | A press shows it large, a double press opens it. Its menu has **Open** and **Copy its name** |
+| A thumbnail | A press shows it large, a double press opens it. Its menu has **Open** and **Copy its name** |
 | Previous and Next, Page Up and Page Down | Step through the group without opening Design |
+| **Show all** | Expands the thumbnail strip to scroll through the whole group. **Show fewer** returns to the screens around the one picked |
 | **Find a screen or a HUD** | Keeps those with these words in their name, in every place |
 | A mark on a row | It has changes that are not saved |
 
-The small ones are drawn a few at a time, those in view first. With HUD picked and
-none of its own to show, every HUD stands as a picture to open.
+The thumbnails are drawn a few at a time, those in view first. **Drawing preview…**
+holds a thumbnail's place while it is being drawn. With HUD picked and none of
+its own to show, every HUD stands as a picture to open.
 
 ## Properties
 

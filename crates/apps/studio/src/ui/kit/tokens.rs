@@ -254,6 +254,9 @@ pub(crate) mod size {
     pub(crate) const FOOT_TAB: f32 = 24.0;
     /// Between two panes.
     pub(crate) const PANE_GAP: f32 = 4.0;
+    /// Bounds of a thumbnail strip and its cards.
+    pub(crate) const SCREEN_STRIP: [f32; 2] = [164.0, 224.0];
+    pub(crate) const SCREEN_THUMB: [f32; 2] = [96.0, 124.0];
     /// How wide a pane starts at the left and at the right, and what a drag
     /// keeps each between.
     pub(crate) const LEFT: (f32, [f32; 2]) = (240.0, [200.0, 480.0]);

@@ -426,13 +426,36 @@ impl HudSession {
         window: crate::shapes::Window,
         pinned: bool,
     ) -> Option<render::Canvas> {
+        self.draw_against(st, canvas, window, pinned, false)
+    }
+
+    /// Blend the unedited HUD onto the same backdrop as the current HUD.
+    pub fn draw_before_on(
+        &mut self,
+        st: &HudState,
+        canvas: render::Canvas,
+        window: crate::shapes::Window,
+        pinned: bool,
+    ) -> Option<render::Canvas> {
+        self.draw_against(st, canvas, window, pinned, true)
+    }
+
+    fn draw_against(
+        &mut self,
+        st: &HudState,
+        canvas: render::Canvas,
+        window: crate::shapes::Window,
+        pinned: bool,
+        before: bool,
+    ) -> Option<render::Canvas> {
         let (_, size) = crate::shapes::cells(&[window], &[st.mode]);
         let [w, h] = size.map(|n| n as usize);
         if size != [canvas.width, canvas.height] || w.checked_mul(h)?.checked_mul(4)? != canvas.rgba.len() {
             return None;
         }
-        let backdrop = render::Backdrop { canvas, window, pinned };
-        Some(self.draw_of(st, None, Some(backdrop))?.canvas)
+        let backdrop = Some(render::Backdrop { canvas, window, pinned });
+        let picture = if before { self.draw_original(st, backdrop) } else { self.draw_of(st, None, backdrop) };
+        Some(picture?.canvas)
     }
 
     /// Draw a single player's view, returning placements in the same pixels
