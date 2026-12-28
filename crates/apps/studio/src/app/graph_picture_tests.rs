@@ -208,6 +208,6 @@ fn a_mark_is_cut_out_of_its_sheet() {
     let sheet = Image::from_rgba(8, 2, rgba, Vec::new());
     let mark = cut_out(&sheet, [0.5, 0.75, 0.0, 1.0]);
     assert_eq!((mark.width, mark.height), (2, 2));
-    assert_eq!(mark.rgba, [2, 0, 0, 255].repeat(4));
+    assert_eq!(mark.rgba, [2u8, 0, 0, 255].repeat(4));
     assert_eq!(cut_out(&sheet, [0.5, 0.5, 0.0, 1.0]), sheet, "no part of it is all of it");
 }
