@@ -5390,6 +5390,7 @@ dependencies = [
  "hud-kit-core",
  "input",
  "kernel",
+ "level-air",
  "level-light",
  "level-mist",
  "level-objects",
@@ -7907,6 +7908,15 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "09edd9e8b54e49e587e4f6295a7d29c3ea94d469cb40ab8ca70b288248a81db2"
 
 [[package]]
+name = "level-air"
+version = "0.1.0"
+dependencies = [
+ "content",
+ "native-render",
+ "weather-plates",
+]
+
+[[package]]
 name = "level-frame"
 version = "0.1.0"
 dependencies = [
@@ -8102,6 +8112,7 @@ dependencies = [
  "frame-scene",
  "frame-types",
  "gfx",
+ "level-air",
  "level-frame",
  "level-mist",
  "level-objects",
@@ -12140,6 +12151,7 @@ dependencies = [
  "sim-objects",
  "sim-state",
  "sim-tags",
+ "weather-plates",
  "xbe",
  "xiso",
 ]

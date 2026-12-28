@@ -153,7 +153,7 @@ fn late(item: &EffectItem) -> bool {
 /// or a weather plate the guest places for `camera`'s clip range while
 /// `pass.weather` is on ([`shown`]).
 fn draws(item: &EffectItem, camera: &RenderCamera) -> bool {
-    shown(item, crate::passes::drawn(crate::passes::Pass::Weather))
+    shown(item, crate::falling::plates_drawn())
         && match item {
             EffectItem::WeatherPlate(p) => weather_scene::placed(p, camera.near, camera.far).is_some(),
             _ => matches!(item, EffectItem::Ribbon(_) | EffectItem::Quad(_) | EffectItem::Billboard(_)),
@@ -402,7 +402,7 @@ impl RibbonStage {
         let mut items = Vec::new();
         let mut pack = Pack::default();
         let mut used: Vec<Arc<SpriteBitmap>> = Vec::new();
-        let weather = crate::passes::drawn(crate::passes::Pass::Weather);
+        let weather = crate::falling::plates_drawn();
         for item in self.scene.views[self.index].effects.items().iter().filter(|i| late(i) == self.late && shown(i, weather)) {
             if let EffectItem::WeatherPlate(p) = item {
                 let Some(placed) = weather_scene::placed(p, self.camera.near, self.camera.far) else { continue };

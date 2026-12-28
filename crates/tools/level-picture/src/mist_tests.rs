@@ -56,6 +56,7 @@ fn a_picture_has_the_mists_under_evolve_and_none_under_retail_or_with_the_fog_of
             dressing: None,
             air: None,
             mist,
+            falling: None,
             scene: Vec::new(),
         };
         let frame = picture.draw(&ctx, level, look, size).frame;

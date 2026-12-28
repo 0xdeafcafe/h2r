@@ -13,6 +13,8 @@ frame-step = ["dep:engine", "dep:hud-kit-core", "dep:logging", "dep:xbe"]
 [dependencies]
 frame-scene = { path = "../frame-scene" }
 frame-types = { path = "../../platform/frame-types" }
+# How a weather tag's sheets move (src/weather.rs).
+weather-plates = { path = "../../platform/weather-plates" }
 bytemuck = { version = "1", features = ["derive"] }
 engine = { path = "../engine", optional = true }
 logging = { workspace = true, optional = true }

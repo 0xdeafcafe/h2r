@@ -1,0 +1,17 @@
+[package]
+name = "level-air"
+description = "The weather of a level as the renderer draws it, from its sky document or its own weather tag, for the game, Studio's picture and the level-view process (docs/engine/native-render/post/weather.md)"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+publish = false
+
+# No game crate: the browser editor draws with it.
+[dependencies]
+content.workspace = true
+native-render = { path = "../../engine/native-render" }
+# A level's own weather tag.
+weather-plates = { path = "../../platform/weather-plates" }
+
+[lints]
+workspace = true

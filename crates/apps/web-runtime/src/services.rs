@@ -1185,6 +1185,7 @@ mod enabled {
             };
             let output = output();
             game::graphics_options::install(settings);
+            game::render_glue::install_soft_flashes(settings);
             *lock(&ROWS) = Some(Box::new(game::render_glue::graphics_rows(settings)));
             let options: game::render_glue::LiveOptions = Box::new(options);
             game::render_glue::install_game(

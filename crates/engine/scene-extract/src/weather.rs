@@ -7,15 +7,20 @@
 //! in the scenario table at `[0x004e0348] + 0xa0`), and for each palette
 //! entry in use (`[0x004e0348] + 0x88`, `0x88` bytes each, tag `+0x24`) the
 //! `weat` tag's block of `0x3a8`-byte elements (`+8` count, `+0xc` array).
-//! Each element is one plate; its scroll and tint are the player state at
-//! `element + 0xb8 * player` (`player` is `[0x00485600]`).
+//! Each element is one plate. Its scroll, its size and how much of it is seen
+//! are what the guest's update `0x00037260` keeps at `element + 0xb8 * player`
+//! (`player` is `[0x00485600]`). That update is not in the image, so they are
+//! worked out here, before each player's eye ([`weather_plates`]).
 //!
 //! What is not here: whether the guest draws a plate at all depends on its
 //! placement test `0x0003a5c0`, which is native-render's
 //! (`native_render::weather_scene::placed`).
 
+use std::sync::{Mutex, PoisonError};
+
 use frame_scene::effect::{EffectItem, WeatherPlate};
 use frame_scene::{BuildError, SceneBuilder};
+use weather_plates::{Eye, Moving, Sheet, Tag};
 
 use crate::GuestRead;
 
@@ -38,38 +43,78 @@ pub const DEPTH_LIMIT: u32 = 0x0048_5658;
 const PALETTE_STRIDE: u32 = 0x88;
 const CLUSTER_STRIDE: u32 = 0xb0;
 const ELEMENT_STRIDE: u32 = 0x3a8;
-const PLAYER_STRIDE: u32 = 0xb8;
 /// The guest's cap on weather systems in use.
 const MAX_SYSTEMS: u32 = 8;
 const MAX_ELEMENTS: u32 = 64;
+/// The render clock, a double in seconds.
+const CLOCK: u32 = 0x0048_58a0;
+
+/// A weather tag in motion before one player's eye.
+struct Seen {
+    data: u32,
+    player: u8,
+    tag: Tag,
+    moving: Moving,
+    at: f64,
+    sheets: Vec<Sheet>,
+}
+
+static SEEN: Mutex<Vec<Seen>> = Mutex::new(Vec::new());
+
+/// The sheets of the weather tag at `data` now, in the order of its elements.
+/// A second view of one player at one moment has those of the first.
+fn sheets(mem: &dyn GuestRead, data: u32, (count, elements): (u32, u32), player: u8, eye: &Eye) -> Option<Vec<Sheet>> {
+    let mut root = vec![0; weather_plates::ROOT];
+    let mut plates = vec![0; count as usize * weather_plates::ELEMENT];
+    mem.read_bytes(data, &mut root)?;
+    mem.read_bytes(elements, &mut plates)?;
+    let tag = Tag::read(&root, &plates)?;
+    let now = f64::from_bits(u64::from(mem.read_u32(CLOCK)?) | u64::from(mem.read_u32(CLOCK + 4)?) << 32);
+    let mut seen = SEEN.lock().unwrap_or_else(PoisonError::into_inner);
+    // Another map has another tag there, and a clock that went back is a new
+    // start.
+    seen.retain(|s| (s.data, s.player) != (data, player) || (s.tag == tag && s.at <= now));
+    let n = seen.iter().position(|s| (s.data, s.player) == (data, player)).unwrap_or_else(|| {
+        // As many as every player's systems.
+        if seen.len() >= 4 * MAX_SYSTEMS as usize {
+            seen.remove(0);
+        }
+        let moving = Moving::new(&tag);
+        seen.push(Seen { data, player, tag, moving, at: now, sheets: Vec::new() });
+        seen.len() - 1
+    });
+    let s = &mut seen[n];
+    if s.sheets.is_empty() || s.at < now {
+        s.sheets = s.moving.step(&s.tag, eye, (now - s.at) as f32).collect();
+        s.at = now;
+    }
+    Some(s.sheets.clone())
+}
+
+fn eye(camera: &frame_scene::RenderCamera) -> Eye {
+    Eye { at: camera.position, forward: camera.forward, up: camera.up, fov: camera.fov }
+}
 
 fn clamp01(x: f32) -> f32 {
     x.clamp(0.0, 1.0)
 }
 
 /// The plate of the element at `at` for `player` in `window`
-/// ([`view`]), as `0x00037a60` reads it; `None` when a word does not read.
-pub fn plate(mem: &dyn GuestRead, at: u32, index: u16, player: u8, window: [i16; 4]) -> Option<WeatherPlate> {
+/// ([`view`]), as `0x00037a60` reads it, with its `sheet` now; `None` when a
+/// word does not read.
+pub fn plate(mem: &dyn GuestRead, at: u32, index: u16, player: u8, window: [i16; 4], sheet: &Sheet) -> Option<WeatherPlate> {
     let f = |off: u32| mem.read_f32(at.checked_add(off)?);
-    let state = at.checked_add(PLAYER_STRIDE * u32::from(player))?;
-    let s = |off: u32| mem.read_f32(state.checked_add(off)?);
     let layer_scale = [f(0x48)?, f(0x4c)?, f(0x50)?];
-    let mut scroll = [[0.0; 2]; 3];
-    for (i, row) in scroll.iter_mut().enumerate() {
-        let i = i as u32;
-        *row = [s(0x11c + 8 * i)? * layer_scale[i as usize], s(0x120 + 8 * i)? * layer_scale[i as usize]];
-    }
-    let gain = s(0x148)? * s(0x14c)?;
     Some(WeatherPlate {
         element: index,
         player,
         window,
         bitmaps: [mem.read_u32(at + 4)?, mem.read_u32(at + 0xc)?, mem.read_u32(at + 0x14)?],
         layer_scale,
-        scroll,
+        scroll: sheet.scroll,
         extent: [f(0x80)?, f(0x84)?],
-        size: [s(0x134)?, s(0x138)?, s(0x13c)?],
-        tint: [clamp01(s(0xec)? * gain), clamp01(s(0xf0)? * gain), clamp01(s(0xf4)? * gain)],
+        size: sheet.size,
+        tint: sheet.seen.map(clamp01),
         fill: [clamp01(f(0x98)?), clamp01(f(0x9c)?), clamp01(f(0xa0)?)],
         scale: mem.read_f32(DEPTH_SCALE)?,
         limit: mem.read_f32(DEPTH_LIMIT)?,
@@ -103,6 +148,7 @@ pub fn extract_clusters(mem: &dyn GuestRead, visible: &[u16], player: u8, window
     let (Some(palette_count), Some(palette), Some(clusters)) = (
         mem.read_u32(scenario + 0x84), mem.read_u32(scenario + 0x88), mem.read_u32(scenario + 0xa0),
     ) else { return Ok(None) };
+    let Some(eye) = builder.view().map(|v| eye(&v.camera)) else { return Ok(None) };
     let mut used = [false; MAX_SYSTEMS as usize];
     for &cluster in visible {
         let cluster = u32::from(cluster);
@@ -127,8 +173,13 @@ pub fn extract_clusters(mem: &dyn GuestRead, visible: &[u16], player: u8, window
             unread += 1;
             continue;
         };
-        for e in 0..n.min(MAX_ELEMENTS) {
-            match plate(mem, elements + e * ELEMENT_STRIDE, e as u16, player, window) {
+        let n = n.min(MAX_ELEMENTS);
+        let Some(sheets) = sheets(mem, data, (n, elements), player, &eye) else {
+            unread += n;
+            continue;
+        };
+        for (e, sheet) in (0..n).zip(&sheets) {
+            match plate(mem, elements + e * ELEMENT_STRIDE, e as u16, player, window, sheet) {
                 Some(p) => {
                     builder.push_effect(EffectItem::WeatherPlate(p))?;
                     put += 1;
@@ -192,25 +243,31 @@ mod tests {
             for (i, v) in [0.25f32, 0.5, 2.0].into_iter().enumerate() {
                 m.f(at + 0x98 + 4 * i as u32, v);
             }
-            for p in 0..4 {
-                let s = at + PLAYER_STRIDE * p;
-                for i in 0..3 {
-                    m.f(s + 0x11c + 8 * i, (p * 10 + i) as f32);
-                    m.f(s + 0x120 + 8 * i, (p * 10 + i) as f32 + 0.5);
-                    m.f(s + 0x134 + 4 * i, 3.0);
-                }
-                m.f(s + 0xec, 2.0);
-                m.f(s + 0xf0, 0.5);
-                m.f(s + 0xf4, -1.0);
-                m.f(s + 0x148, 0.5);
-                m.f(s + 0x14c, 1.0);
+            for (i, v) in [0.5f32, 0.25, 0.0].into_iter().enumerate() {
+                m.f(at + 0x88 + 4 * i as u32, v);
+                // They fall at two units a second.
+                m.f(at + 0x2c + 12 * i as u32, -2.0);
             }
         }
     }
 
     fn plates(player: u32) -> Vec<WeatherPlate> {
+        plates_at(player, 0, 0.0)
+    }
+
+    /// `weat` keeps each test's tag at a place of its own: what moves is held
+    /// from one frame to the next.
+    fn plates_at(player: u32, weat: u32, clock: f64) -> Vec<WeatherPlate> {
         let mut m = Mem::default();
+        for (from, len) in [(WEAT + weat, 0xb0), (ELEMENTS, 2 * ELEMENT_STRIDE)] {
+            (0..len).step_by(4).for_each(|at| m.w(from + at, 0));
+        }
         world(&mut m, player);
+        m.w(TAGS_AT + 3 * 16 + 8, WEAT + weat);
+        m.w(WEAT + weat + 8, 2);
+        m.w(WEAT + weat + 0xc, ELEMENTS);
+        m.w(CLOCK, clock.to_bits() as u32);
+        m.w(CLOCK + 4, (clock.to_bits() >> 32) as u32);
         let mut b = SceneBuilder::default();
         b.begin(SceneId::default());
         b.open_view(
@@ -236,15 +293,27 @@ mod tests {
     fn a_plate_scrolls_per_player() {
         let (p0, p2) = (plates(0), plates(2));
         assert_eq!(p0.iter().map(|p| p.element).collect::<Vec<_>>(), [0, 1]);
-        // Offsets are the player state's, times the layer's scale.
-        assert_eq!(p0[0].scroll, [[0.0, 1.0], [2.0, 3.0], [4.0, 5.0]]);
-        assert_eq!(p2[0].scroll, [[40.0, 41.0], [42.0, 43.0], [44.0, 45.0]]);
         assert_eq!(p2[1].player, 2);
-        // The sheet's colour: state x gain, clamped to [0, 1].
-        assert_eq!(p0[0].tint, [1.0, 0.25, 0.0]);
+        // The first moment: nothing has moved, and the layers are as they stand.
+        assert_eq!(p0[0].scroll, [[0.0; 2]; 3]);
+        assert_eq!(p0[0].size, [2.0; 3]);
+        assert_eq!(p0[0].tint, [0.5, 0.25, 0.0], "how much of each is seen");
         assert_eq!(p0[0].fill, [0.25, 0.5, 1.0], "the element's fill, clamped");
         assert_eq!((p0[0].window, p0[0].extent), ([10, 20, 650, 500], [1.5, 2.5]));
         assert_eq!((p0[0].scale, p0[0].limit), (2.0, 0.25));
         assert_eq!(p0[1].bitmaps, [0xe600_0001, 0xe600_0010, 0xe600_0020]);
+    }
+
+    /// A twentieth of a second at two units a second and two pictures a unit,
+    /// once however often the moment is looked at.
+    #[test]
+    fn a_plate_falls_with_the_render_clock() {
+        plates_at(0, 0x1000, 1.0);
+        for _ in 0..2 {
+            let now = plates_at(0, 0x1000, 1.05);
+            let [x, y] = now[0].scroll[0];
+            assert!(x.abs() < 1e-4 && (y - 0.8).abs() < 1e-4, "{x} {y}");
+        }
+        assert_eq!(plates_at(0, 0x1000, 0.5)[0].scroll[0], [0.0; 2], "a clock that went back starts again");
     }
 }

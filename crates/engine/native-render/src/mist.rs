@@ -134,13 +134,13 @@ pub struct Lamp {
 
 impl Lamp {
     /// How much it matters to a mist seen from `eye`.
-    fn weight(&self, eye: [f32; 3]) -> f32 {
+    pub(crate) fn weight(&self, eye: [f32; 3]) -> f32 {
         let off: f32 = (0..3).map(|i| (self.at[i] - eye[i]).powi(2)).sum::<f32>().sqrt();
         let light = 0.2126 * self.colour[0] + 0.7152 * self.colour[1] + 0.0722 * self.colour[2];
         light * self.reach / (1.0 + (off - self.reach).max(0.0))
     }
 
-    fn usable(&self) -> bool {
+    pub(crate) fn usable(&self) -> bool {
         self.reach > 0.0 && self.at.iter().chain(&self.colour).chain([&self.reach]).all(|v| v.is_finite())
     }
 }
@@ -217,7 +217,7 @@ pub fn shine(frame: SceneId, view: u8, lamps: impl IntoIterator<Item = Lamp>) {
 }
 
 /// What [`shine`] was given for view `view` of `frame`.
-fn shone(frame: SceneId, view: u8) -> Arc<[Lamp]> {
+pub(crate) fn shone(frame: SceneId, view: u8) -> Arc<[Lamp]> {
     let all = LAMPS_SHONE.lock().unwrap_or_else(|e| e.into_inner());
     all.iter().find(|s| (s.frame, s.view) == (frame, view)).map(|s| s.lamps.clone()).unwrap_or_default()
 }
@@ -255,6 +255,12 @@ impl Light {
         }
         let tint = crate::atmosphere::noted_tint();
         Self::of(crate::sun_live::noted_light().as_ref(), tint.as_ref(), crate::sun_live::scale())
+    }
+
+    /// The same with the light of a strike of lightning in the sky.
+    pub(crate) fn struck(self, flash: [f32; 3]) -> Self {
+        let more = |v: [f32; 3], by: f32| std::array::from_fn(|c| v[c] + by * flash[c]);
+        Self { sky: more(self.sky, 1.0), ground: more(self.ground, GROUND), ..self }
     }
 
     fn of(light: Option<&crate::day_cycle::Light>, tint: Option<&crate::atmosphere::SkyTint>, scale: f32) -> Self {
@@ -647,6 +653,13 @@ impl Mists {
     pub(crate) fn bytes(&self) -> u64 {
         // The two sun shares, the light and the gathered cells.
         self.views.iter().map(|v| 4 * 8 * u64::from(v.size.0) * u64::from(v.size.1) * u64::from(v.size.2)).sum()
+    }
+
+    /// What the cells of game view `view` hold: the light of the mist up to
+    /// each and what is left of what is behind it. This frame's only where
+    /// [`Self::apply`] drew the view.
+    pub(crate) fn gathered(&self, view: u8) -> Option<&wgpu::TextureView> {
+        self.views.iter().find(|v| v.view == view).map(|v| &v.gathered)
     }
 
     /// Sends the level's plans when they changed.

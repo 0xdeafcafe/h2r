@@ -16,7 +16,7 @@ use crate::SkyClouds;
 pub const GROUP: [u8; 4] = *b"clds";
 
 /// The root's size in bytes.
-pub const SIZE: usize = 0x124;
+pub const SIZE: usize = 0x128;
 
 /// The offset of `offset` (x, y), after the painted block.
 pub const OFFSET: usize = 0x11c;
@@ -109,6 +109,7 @@ pub const LAYOUT: &[(&str, usize)] = &[
     ("lit_tone.b", 0xe0),
     ("offset.x", 0x11c),
     ("offset.y", 0x120),
+    ("ground_shadow", 0x124),
 ];
 
 /// The layer a `clds` root holds (`root`: at least [`SIZE`] bytes,
@@ -327,6 +328,7 @@ mod tests {
         assert_eq!(read_root(&write_root(&SkyClouds::default())), Ok(SkyClouds::default()));
         // A root built before `offset` is refused.
         assert!(read_root(&root[..OFFSET]).is_err_and(|e| e.contains("build the map again")));
+        assert!(read_root(&root[..SIZE - 4]).is_err(), "one built before `ground_shadow`");
     }
 
     /// The definition file (`tag-defs-data/defs/clds.txt`), which the tools
@@ -388,7 +390,7 @@ mod tests {
 
     #[test]
     fn a_short_or_bad_root_is_refused() {
-        assert!(read_root(&[0; 8]).unwrap_err().contains("0x124"));
+        assert!(read_root(&[0; 8]).unwrap_err().contains("0x128"));
         let mut root = write_root(&SkyClouds::default());
         root[0..4].copy_from_slice(&2.0f32.to_le_bytes());
         assert!(read_root(&root).unwrap_err().contains("coverage"));

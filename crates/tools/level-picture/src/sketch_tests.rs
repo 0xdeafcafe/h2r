@@ -53,6 +53,7 @@ fn the_hour_lights_a_sketch_and_a_section_can_be_left_out() {
             dressing: None,
             air: None,
             mist: None,
+            falling: None,
             scene: Vec::new(),
         };
         let drawn = picture.draw(&ctx, level, &LevelLook { view: View::Flat, ..LevelLook::default() }, SIZE);

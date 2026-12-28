@@ -12,6 +12,7 @@ use sim_bridge::sim_sound::mixer_feed::{Chunks, Clips, MixerHost};
 use sound_clips::{ClipError, ClipKey, ClipSource, GestaltLibrary, Got, OwnedRaw};
 
 pub mod incursion;
+pub mod weather;
 mod worker;
 
 enum MapName {
@@ -105,6 +106,7 @@ pub fn connect(
     realtime: bool,
 ) -> std::io::Result<Connection> {
     incursion::connect(&mixer, tables.as_ref());
+    weather::connect(&mixer, tables.as_ref());
     let mut host = MixerHost::new(mixer, MapClips::new(tables));
     if let Some((config, setting)) = pad.filter(|(c, _)| c.enabled) {
         host.set_pad(Some(config.exclusive));

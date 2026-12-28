@@ -205,6 +205,7 @@ impl Place {
             dressing: None,
             air: None,
             mist: None,
+            falling: None,
             scene: own.into_iter().flatten().collect(),
         };
         Some(self.picture.draw(ctx, level, &look, size).frame)

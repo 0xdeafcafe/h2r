@@ -245,6 +245,7 @@ Each guide gives its implementation status. Dated notes record tests and measure
 - [glamour.md](engine/native-render/post/glamour.md): the Glamour row: a post layer of bloom, sun glare, a highlight shoulder and a mild grade, per eye, on by default
 - [clouds.md](engine/native-render/post/clouds.md): a sky's own clouds with depth: a raymarched layer in the place of the painted ones, one kind at a time, per map from its `clds` tag (with the `wrld` world tag), the same in both eyes, with its cost and its score against the painted skies
 - [mist.md](engine/native-render/post/mist.md): fog as a volume lit by the sun, the lamps and the sky, under Evolve (no level puts one yet)
+- [weather.md](engine/native-render/post/weather.md): rain, snow, ash and lightning in the air under Evolve, from the sky document or a level's own weather tag
 - [air-view.md](engine/native-render/post/air-view.md): a bench that runs the clouds' and the mist's WGSL from disk, with pictures and GPU times, and how to read them
 
 ## Audio and movies (`audio/`)

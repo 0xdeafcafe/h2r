@@ -42,11 +42,12 @@ pub struct Shade {
 
 impl Shade {
     /// The shadow of `look` round `eye` under `sun`. A layer's own fallback
-    /// sun casts none: the level is not lit by it.
+    /// sun casts none: the level is not lit by it, and a layer has as
+    /// much of it as it says ([`SkyClouds::ground_shadow`]).
     pub fn of(look: &SkyClouds, eye: [f32; 3], sun: Sun) -> Self {
         let Sun::Fixed(to_sun) = sun else { return Self::default() };
         let to_sun = normalised(to_sun);
-        let share = ((to_sun[2] - LOW[0]) / (LOW[1] - LOW[0])).clamp(0.0, 1.0);
+        let share = ((to_sun[2] - LOW[0]) / (LOW[1] - LOW[0])).clamp(0.0, 1.0) * look.ground_shadow;
         if share <= 0.0 {
             return Self::default();
         }
@@ -241,6 +242,9 @@ mod tests {
         assert_eq!((overhead.way[0], overhead.at[3]), (0.0, 1.0));
         assert!(!of(Sun::Fixed([1.0, 0.0, -0.1])).falls());
         assert!(!of(Sun::Fallback([0.0, 0.0, 1.0])).falls(), "no light of the level's");
+        let with = |ground_shadow| Shade::of(&SkyClouds { ground_shadow, ..look() }, [0.0; 3], Sun::Fixed([0.0, 0.0, 1.0]));
+        assert_eq!(with(0.4).at[3], 0.4);
+        assert!(!with(0.0).falls(), "a layer that says so has none");
     }
 
     #[test]

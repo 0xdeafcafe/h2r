@@ -302,6 +302,8 @@ pub struct Targets {
     clouds: Option<crate::clouds::Clouds>,
     /// The mist's pipelines, plans and views, made at its first use.
     mist: Option<crate::mist::Mists>,
+    /// The weather's, the same.
+    falling: Option<crate::falling::Falling>,
     /// Reflections: Full's colour and depth copies at the scene's size,
     /// made at its first use.
     reflection: Option<((u32, u32), gfx::external::ReflectionCopies)>,
@@ -399,7 +401,7 @@ fn one_texel_copies(device: &wgpu::Device, label: &str) -> gfx::external::Reflec
 
 impl Targets {
     pub fn new(scale: RenderScale) -> Self {
-        Self { scale, shadow_floor: 1, colour: None, previous_colour: None, scene: Default::default(), depth: None, game: Default::default(), unbound_depth: Default::default(), smaa: None, glamour: None, clouds: None, mist: None, reflection: None, glass_view: None, lake: None, lake_used: 0, lake_history: Default::default(), far: None, far_used: 0, probes: Default::default(), probes_shared: false, early_view: None, stereo: None, stereo_peeks: Vec::new(), tick: 0, reflection_used: 0, stereo_used: 0, last_used: 0, copies: Default::default() }
+        Self { scale, shadow_floor: 1, colour: None, previous_colour: None, scene: Default::default(), depth: None, game: Default::default(), unbound_depth: Default::default(), smaa: None, glamour: None, clouds: None, mist: None, falling: None, reflection: None, glass_view: None, lake: None, lake_used: 0, lake_history: Default::default(), far: None, far_used: 0, probes: Default::default(), probes_shared: false, early_view: None, stereo: None, stereo_peeks: Vec::new(), tick: 0, reflection_used: 0, stereo_used: 0, last_used: 0, copies: Default::default() }
     }
 
     /// The two display buffers at 0x00509354 alternate on a game present.
@@ -438,6 +440,7 @@ impl Targets {
                 glamour: self.glamour.take(),
                 clouds: self.clouds.take(),
                 mist: self.mist.take(),
+                falling: self.falling.take(),
                 glass_view: self.glass_view.take(),
                 copies: std::mem::take(&mut self.copies),
                 tick: self.tick,
@@ -824,6 +827,11 @@ impl Targets {
         )
     }
 
+    /// The weather, and the mist it is seen through.
+    pub(crate) fn falling(&mut self, device: &wgpu::Device, queue: &wgpu::Queue) -> (&mut crate::falling::Falling, Option<&crate::mist::Mists>) {
+        (self.falling.get_or_insert_with(|| crate::falling::Falling::new(device, queue)), self.mist.as_ref())
+    }
+
     /// The Edge anti-aliasing stage, made at its first use.
     pub(crate) fn smaa(&mut self, device: &wgpu::Device, queue: &wgpu::Queue) -> &mut crate::smaa::Smaa {
         self.smaa.get_or_insert_with(|| crate::smaa::Smaa::new(device, queue))
@@ -883,7 +891,7 @@ impl Targets {
 
     /// Adds this set's live textures to `out`, by kind: `scene` (colour,
     /// previous colour, depth), `game`, `unbound_depth`, `reflection`
-    /// (and the glass view), `stereo`, `clouds` and `mist`.
+    /// (and the glass view), `stereo`, `clouds`, `mist` and `weather`.
     pub(crate) fn add_stats(&self, out: &mut std::collections::BTreeMap<&'static str, crate::target_stats::Kind>) {
         use crate::target_stats::{Kind, texture_bytes};
         let mut add = |kind: &'static str, bytes: u64| {
@@ -911,6 +919,9 @@ impl Targets {
         }
         if let Some(mist) = &self.mist {
             add("mist", mist.bytes());
+        }
+        if let Some(falling) = &self.falling {
+            add("weather", falling.bytes());
         }
         // A set shared from another eye's is counted there.
         if !self.probes_shared {

@@ -161,6 +161,7 @@ fn a_level_s_clouds_are_lit_by_the_sky_it_wears_now() {
                 dressing: dressing.clone(),
                 air: None,
                 mist: None,
+                falling: None,
                 scene: Vec::new(),
             };
             let frame = picture.draw(&ctx, level, &look, size).frame;
