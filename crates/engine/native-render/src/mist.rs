@@ -242,6 +242,12 @@ pub struct Light {
     /// The sky's from above and the ground's from below.
     pub sky: [f32; 3],
     pub ground: [f32; 3],
+    /// What a strike of lightning adds to the two's mean.
+    pub flash: [f32; 3],
+    /// How much of it, the flash apart, is shown by the curve the level's own
+    /// sky is drawn by: 1 by day under such a sky, 0 at night and under the
+    /// hour's light (`air_shown.wgsl`, [`crate::own_light::by_day`]).
+    pub day: f32,
 }
 
 impl Light {
@@ -251,7 +257,14 @@ impl Light {
     pub fn noted() -> Self {
         if let Some(own) = crate::own_light::now() {
             let to_light = crate::sun_live::noted_light().map_or([0.0, 0.0, 1.0], |l| l.to_light);
-            return Self { to_light, light: crate::own_light::in_mist(&own), sky: own.above, ground: own.below };
+            return Self {
+                to_light,
+                light: crate::own_light::in_mist(&own),
+                sky: own.above,
+                ground: own.below,
+                flash: [0.0; 3],
+                day: crate::own_light::by_day(&own),
+            };
         }
         let tint = crate::atmosphere::noted_tint();
         Self::of(crate::sun_live::noted_light().as_ref(), tint.as_ref(), crate::sun_live::scale())
@@ -259,8 +272,8 @@ impl Light {
 
     /// The same with the light of a strike of lightning in the sky.
     pub(crate) fn struck(self, flash: [f32; 3]) -> Self {
-        let more = |v: [f32; 3], by: f32| std::array::from_fn(|c| v[c] + by * flash[c]);
-        Self { sky: more(self.sky, 1.0), ground: more(self.ground, GROUND), ..self }
+        // All round as the sky is, and the ground gives its share of it back.
+        Self { flash: flash.map(|v| 0.5 * (1.0 + GROUND) * v), ..self }
     }
 
     fn of(light: Option<&crate::day_cycle::Light>, tint: Option<&crate::atmosphere::SkyTint>, scale: f32) -> Self {
@@ -270,7 +283,7 @@ impl Light {
             let through = l.moon.unwrap_or_else(|| tint.map_or([1.0; 3], |t| t.light));
             (l.to_light, through.map(|v| v * l.weight * scale))
         });
-        Self { to_light, light: colour, sky, ground: sky.map(|v| v * GROUND) }
+        Self { to_light, light: colour, sky, ground: sky.map(|v| v * GROUND), flash: [0.0; 3], day: 0.0 }
     }
 }
 
@@ -308,6 +321,7 @@ struct Params {
     light: [f32; 4],
     sky: [f32; 4],
     ground: [f32; 4],
+    flash: [f32; 4],
     prev: Mat4,
     shade: Shade,
     mists: [MistRow; MISTS],
@@ -394,6 +408,7 @@ impl Params {
             light: v4(light.light, count as f32),
             sky: v4(light.sky, near.len() as f32),
             ground: v4(light.ground, if seen.cascades { 1.0 } else { 0.0 }),
+            flash: v4(light.flash, light.day),
             prev: seen.prev.unwrap_or_default(),
             shade: seen.shade,
             mists,
@@ -414,11 +429,11 @@ pub fn cells_of(size: (u32, u32), fast: bool) -> (u32, u32, u32) {
 pub const LABELS: [&str; PASSES as usize] = ["Mist sun", "Mist light", "Mist gather", COMPOSITE];
 pub const COMPOSITE: &str = "Mist composite";
 
-/// The module: the shared noise, the sun's lookup and the clouds' shadow, then
-/// `text` for `mist.wgsl`, the build's with none.
+/// The module: the shared noise, the sun's lookup, the clouds' shadow and the
+/// air's curve, then `text` for `mist.wgsl`, the build's with none.
 fn module_of(text: Option<&str>) -> String {
     let own = text.unwrap_or(include_str!("mist.wgsl"));
-    [include_str!("clouds_noise.wgsl"), shaders::psh::SUN_WGSL, include_str!("clouds_over.wgsl"), own].join("\n")
+    [include_str!("clouds_noise.wgsl"), shaders::psh::SUN_WGSL, include_str!("clouds_over.wgsl"), crate::air_shown::WGSL, own].join("\n")
 }
 
 /// The module the build carries.
@@ -1038,7 +1053,7 @@ mod tests {
     /// The block is the shader's, and its counts the shader's constants.
     #[test]
     fn the_block_is_the_shaders() {
-        assert_eq!(size_of::<Params>(), 16 * (9 + 4 + 2 + 7 * MISTS + 3 * LAMPS));
+        assert_eq!(size_of::<Params>(), 16 * (10 + 4 + 2 + 7 * MISTS + 3 * LAMPS));
         let text = include_str!("mist.wgsl");
         assert!(text.contains(&format!("const MISTS: u32 = {MISTS}u;")) && text.contains(&format!("const LAMPS: u32 = {LAMPS}u;")));
         let module = wgpu::naga::front::wgsl::parse_str(&source()).unwrap();

@@ -57,6 +57,12 @@ fn through(ctx: &gfx::GfxContext, level: &Level, distance: f32) -> f32 {
 /// The same over a wall of any colour, `light` coming from the sun, the sky
 /// and the ground each.
 fn over(ctx: &gfx::GfxContext, level: &Level, distance: f32, wall: wgpu::Color, light: [f32; 3]) -> f32 {
+    let light = Light { to_light: [0.0, 0.0, 1.0], light, sky: light, ground: light, ..Light::default() };
+    under(ctx, level, distance, wall, &light)
+}
+
+/// The same under any light.
+fn under(ctx: &gfx::GfxContext, level: &Level, distance: f32, wall: wgpu::Color, light: &Light) -> f32 {
     let size = wgpu::Extent3d { width: W, height: H, depth_or_array_layers: 1 };
     let texture = |format, usage| {
         ctx.device.create_texture(&wgpu::TextureDescriptor {
@@ -97,8 +103,7 @@ fn over(ctx: &gfx::GfxContext, level: &Level, distance: f32, wall: wgpu::Color, 
     let arena = gfx::ring::UploadPool::default().begin();
     let mut uploads = gfx::ring::EncoderUploads { device: &ctx.device, queue: &ctx.queue, encoder: &mut enc, arena: &arena };
     let rect = [0.0, 0.0, W as f32, H as f32];
-    let light = Light { to_light: [0.0, 0.0, 1.0], light, sky: light, ground: light };
-    let passes = Mists::new(&ctx.device).apply(&mut uploads, &colour_view, (W, H), &depth, 0, rect, &camera(), level, &light, &clouds, 0.0);
+    let passes = Mists::new(&ctx.device).apply(&mut uploads, &colour_view, (W, H), &depth, 0, rect, &camera(), level, light, &clouds, 0.0);
     assert_eq!(passes, native_render::mist::PASSES);
     let row = (W * 4).div_ceil(256) * 256;
     let buffer = ctx.device.create_buffer(&wgpu::BufferDescriptor {
@@ -152,6 +157,25 @@ fn a_lit_mist_has_a_ceiling_and_falls_with_the_distance_from_its_lamp() {
     let most = 1.0 - f32::exp(-0.9 * 0.5 * 1.5);
     let strong = lit(vec![lamp(1.0, 1000.0); 8]);
     assert!(strong > away[0] && strong <= most + 0.01, "{strong} under {most}");
+}
+
+/// Mist one cannot see through at noon under a sky of the level's own, the sun
+/// 62 degrees up behind the eye: it has all of the sun, and shows it by the
+/// curve that sky is drawn by. With none of that it is as dark as it was.
+#[test]
+fn mist_under_a_high_sun_of_the_levels_own_is_pale() {
+    let Ok(ctx) = gfx::GfxContext::headless() else {
+        eprintln!("no wgpu adapter; skipping");
+        return;
+    };
+    let level = Level::new([Volume { colour: [0.3606; 3], shafts: true, towards: 0.5, ..dark(0.1) }], []);
+    let noon = Light { to_light: [-0.473, 0.0, 0.881], light: [0.988; 3], sky: [0.154; 3], ground: [0.173; 3], ..Light::default() };
+    let shown = |light: Light| under(&ctx, &level, 100.0, wgpu::Color::BLACK, &light);
+    let (day, plain) = (shown(Light { day: 1.0, ..noon }), shown(noon));
+    let shade = shown(Light { day: 1.0, light: [0.0; 3], ..noon });
+    assert!((day - 0.455).abs() < 0.02, "{day}, for 0.177 of white light");
+    assert!((shade - 0.276).abs() < 0.02, "{shade}, for the sky's 0.059 of it");
+    assert!((plain - 0.147).abs() < 0.02, "{plain}");
 }
 
 #[test]

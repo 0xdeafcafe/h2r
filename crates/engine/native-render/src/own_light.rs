@@ -55,6 +55,21 @@ pub(crate) fn in_mist(own: &OwnLight) -> [f32; 3] {
     paler(own.lamp, WHITER_IN_MIST)
 }
 
+/// How bright the light from above is where a sky is a night's, and where it is
+/// a day's, as a luma. An overcast noon has about 0.18, a sun on the horizon
+/// 0.1, half an hour later 0.01, and a night with a moon 0.01 to 0.02.
+const NIGHT_TO_DAY: [f32; 2] = [0.03, 0.1];
+
+/// How much what hangs in the air under `own` is shown by the curve that sky
+/// is drawn by (`air_shown.wgsl`): all of it by day, none at night, whose mists
+/// have the brightness they were made with.
+pub(crate) fn by_day(own: &OwnLight) -> f32 {
+    let [r, g, b] = own.above;
+    let [night, day] = NIGHT_TO_DAY;
+    let t = ((0.2126 * r + 0.7152 * g + 0.0722 * b - night) / (day - night)).clamp(0.0, 1.0);
+    t * t * (3.0 - 2.0 * t)
+}
+
 /// A cloud layer under `own`, whatever light the layer was given for the sky
 /// it was made for: its sun or moon in place of the layer's, and its light
 /// from above where there is no sky cube.

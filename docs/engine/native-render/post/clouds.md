@@ -148,6 +148,9 @@ stands still, its clouds and its mist have that sky's light instead.
 | `above` | the sky's light from above | in place of `ambient`, which is used where there is no sky cube |
 | `below` | the light from below | not used; the mist takes it |
 
+The mist and what falls show this light by the curve the sky is drawn by, in the
+day ([weather.md](weather.md#how-bright-it-is)).
+
 | When | The light |
 |---|---|
 | the level's sky document stands still and lights the level | that sky's (`sky_light::own_light::OwnLight`) |

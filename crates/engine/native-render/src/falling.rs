@@ -514,7 +514,7 @@ impl Params {
             ray_y: v4(ry, 2.0 * ry.iter().map(|v| v * v).sum::<f32>().sqrt() / seen.rect[3].max(1.0)),
             rect: seen.rect,
             right: v4(right, (seen.seconds % 4096.0) as f32),
-            up: v4(up, 0.0),
+            up: v4(up, seen.light.day),
             sun: v4(seen.light.to_light, SKY_DEPTH),
             light: v4(seen.light.light, near.len().min(LAMPS) as f32),
             sky: v4(seen.light.sky, 0.0),
@@ -552,7 +552,7 @@ fn first(kind: usize, which: usize) -> u32 {
 }
 
 fn module_of(text: Option<&str>) -> String {
-    [include_str!("clouds_noise.wgsl"), text.unwrap_or(include_str!("falling.wgsl"))].join("\n")
+    [include_str!("clouds_noise.wgsl"), crate::air_shown::WGSL, text.unwrap_or(include_str!("falling.wgsl"))].join("\n")
 }
 
 /// The module the build carries.
