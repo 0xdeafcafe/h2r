@@ -145,10 +145,12 @@ fn a_new_light_is_in_the_level_and_its_tag_in_the_package() {
 }
 
 /// A level that is a map package of its own holds its new light's tag: Save
-/// builds it in, with the look it has by then.
+/// builds it in, with the look it has by then. The map is laid out as retail's,
+/// since only such a map is rebuilt.
 #[test]
 fn a_new_light_of_a_level_with_its_own_map_is_saved_in_that_map() {
-    let (_t, mut app) = open("new-light-own");
+    let t = Temp::with("new-light-own", &fixture::fixture_retail_with_spare(*b"ligh"));
+    let mut app = t.open();
     let form = app.session.form_defaults();
     app.save_map_package(&form);
     let dir = app.session.package_dir().unwrap().to_owned();
