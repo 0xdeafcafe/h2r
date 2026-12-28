@@ -12137,6 +12137,7 @@ dependencies = [
  "sim-objects",
  "sim-state",
  "sim-tags",
+ "weather-plates",
  "xbe",
  "xiso",
 ]
