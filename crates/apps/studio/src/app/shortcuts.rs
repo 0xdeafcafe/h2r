@@ -274,12 +274,8 @@ impl Context {
             Context::Lips => "Lips",
             Context::Picture => "Picture",
             Context::Fonts => "Fonts",
-<<<<<<< HEAD
-            Context::UiScreens => "Menus and HUD",
-=======
             Context::Controls => "Cursors and buttons",
-            Context::UiScreens => "UI Screens",
->>>>>>> all-on-the-kit
+            Context::UiScreens => "Menus and HUD",
             Context::Script => "Script editor",
             Context::Console => "Terminal",
             Context::Assistant => "Assistant",
@@ -1144,7 +1140,6 @@ pub const TABLE: &[Shortcut] = &[
     panel(key("="), X::Fonts, "Nearer"),
     panel(key("-"), X::Fonts, "Farther"),
     // The HUD and menu screen, on a menu (`ui::screens::hud`).
-<<<<<<< HEAD
     panel(key("Enter"), X::UiScreens, "Open a screen, try a view, use a Kit item, choose a placement or edit words"),
     panel(key("Left"), X::UiScreens, "Follow a link back, choose the previous placement or move left"),
     panel(key("Right"), X::UiScreens, "Follow a link, choose the next placement or move right"),
@@ -1173,12 +1168,6 @@ pub const TABLE: &[Shortcut] = &[
     panel(key("H"), X::UiScreens, "Take a clean game picture for the HUD or return to the plain background"),
     panel(key("Tab"), X::UiScreens, "Next piece or field. In Strings choose a language, a use or a button to insert"),
     panel(shift("F10"), X::UiScreens, "Open the focused row's menu"),
-=======
-    panel(key("Left"), X::UiScreens, "Move the widget left"),
-    panel(key("Right"), X::UiScreens, "Move the widget right"),
-    panel(key("Up"), X::UiScreens, "Move the widget up"),
-    panel(key("Down"), X::UiScreens, "Move the widget down"),
-    panel(key("Escape"), X::UiScreens, "Select no widget"),
     typed(over(panel(cmd("Enter"), X::LevelScripts, "Check the selected script"))),
     typed(panel(ctrl("Space"), X::LevelScripts, "Complete a name")),
     panel(key("Left"), X::LevelScripts, "Fold a group or move left in Calls"),
@@ -1189,7 +1178,6 @@ pub const TABLE: &[Shortcut] = &[
     panel(key("PageDown"), X::LevelScripts, "Next page of results"),
     panel(key("Enter"), X::LevelScripts, "Open a definition or follow the selected call"),
     panel(key("H"), X::LevelScripts, "Hold or resume the sampled values"),
->>>>>>> all-on-the-kit
     // The game type script (`ui::screens::game_type`).
     typed(over(panel(cmd("S"), X::Script, "Save the script"))),
     typed(panel(ctrl("Space"), X::Script, "Completions")),
