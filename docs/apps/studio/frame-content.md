@@ -156,7 +156,9 @@ listed with no level in front, or when **UI** or **HUD** is picked
 (`App::problems_here`). The count on the pane's tab is of errors and
 warnings. What leaves nothing to put right is no row: a menu's words over
 the screen beneath it (`ui.check` has them) and tag memory with room left
-(`model.check`).
+(`model.check`). Nor is what a level of the disc has as it shipped: its squads,
+firing positions and player starts are listed once an edit makes them wrong
+(`App::new_encounter_findings`), and `encounters.check` still says all of it.
 
 ### Tag browser
 

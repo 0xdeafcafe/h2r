@@ -421,6 +421,10 @@ pub fn gather(app: &mut App, source: Option<&str>, checks: &[ContentCheck]) -> P
         match (c.run)(app, None) {
             Ok(mut found) => {
                 found.retain(|f| !aside(f));
+                if c.area == "encounters" && app.is_disc_level() {
+                    let new = app.new_encounter_findings();
+                    found.retain(|f| new.contains(&f.message));
+                }
                 out.ran.push(json!({"source": src, "check": c.name, "findings": found.len()}));
                 out.rows
                     .extend(found.iter().map(|f| from_finding(app, src, f)));
