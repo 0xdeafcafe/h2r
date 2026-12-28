@@ -1668,7 +1668,11 @@ impl GeometrySession {
     }
 
     fn classify_now(&self, o: &Opened) -> Classified {
-        let mesh = self.mesh(o.target).expect("open");
+        self.classify_as(o, self.mesh(o.target).expect("open"))
+    }
+
+    /// [`Self::classify`] with `mesh` as the target's.
+    fn classify_as(&self, o: &Opened, mesh: &Mesh) -> Classified {
         let export = mesh.export();
         if let Source::Coll { .. } = &o.source {
             // Compiled again whole, so any change to a polygon is a write.
@@ -2036,7 +2040,8 @@ impl GeometrySession {
     /// its permutations' lower levels at itself. Refused whole, naming the
     /// target, when an edit cannot be written.
     pub fn changes(&self) -> Result<Patches, Error> {
-        self.collect(false)
+        self.no_pieces()?;
+        self.collect(false, &[])
     }
 
     /// [`Self::changes`] as a running game takes them: without the
@@ -2046,7 +2051,16 @@ impl GeometrySession {
     /// it. A sculpted structure's portals stay: they name planes of the
     /// rebuilt BSP.
     pub fn changes_live(&self) -> Result<Patches, Error> {
-        self.collect(true)
+        self.no_pieces()?;
+        self.collect(true, &[])
+    }
+
+    /// Refused while a placed piece is no part of its room.
+    fn no_pieces(&self) -> Result<(), Error> {
+        match self.state.snipped.iter().find(|s| !s.placements.is_empty()) {
+            Some(s) => Err(Error::Refused { target: s.from.id(), reason: surgery::SNIPPED_SAVE_REFUSAL.into() }),
+            None => Ok(()),
+        }
     }
 
     /// The collision a running game swaps for the edits
@@ -2093,21 +2107,24 @@ impl GeometrySession {
         })
     }
 
-    fn collect(&self, live: bool) -> Result<Patches, Error> {
+    /// The patches of every edit, with `rooms` in place of those clusters'
+    /// meshes.
+    fn collect(&self, live: bool, rooms: &[(Target, Mesh)]) -> Result<Patches, Error> {
         let mut out = Patches::default();
         let refuse = |t: Target, reason: String| Error::Refused {
             target: t.id(),
             reason,
         };
-        if let Some(s) = self.state.snipped.iter().find(|s| !s.placements.is_empty()) {
-            return Err(refuse(s.from, surgery::SNIPPED_SAVE_REFUSAL.into()));
-        }
         let mut models: Vec<Arc<ModelSource>> = Vec::new();
         for o in &self.opened {
-            if self.state.get(o.target).is_none() || self.is_apart(o.target) {
+            let room = rooms.iter().find(|(t, _)| *t == o.target).map(|(_, mesh)| mesh);
+            if (room.is_none() && self.state.get(o.target).is_none()) || self.is_apart(o.target) {
                 continue;
             }
-            let (class, refused, export) = self.classify(o);
+            let (class, refused, export) = match room {
+                Some(mesh) => self.classify_as(o, mesh),
+                None => self.classify(o),
+            };
             if let Some(r) = refused {
                 return Err(refuse(o.target, r));
             }

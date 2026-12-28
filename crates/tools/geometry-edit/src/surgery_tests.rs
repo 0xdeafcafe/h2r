@@ -310,3 +310,44 @@ fn a_move_whose_hole_runs_to_the_border_is_refused_with_nothing_changed() {
     assert_eq!((s.ops(cluster()).len(), faces(&s)), (ops, count));
     assert!(s.level_change(structure()).is_none());
 }
+
+/// The World drew nothing where a piece was cut free, and none of the edits
+/// before it: what is not saved was not shown.
+#[test]
+fn a_placed_piece_is_in_the_picture_where_it_stands() {
+    let (mut s, tree) = with_tree();
+    assert_eq!(s.changes_seen().unwrap(), s.changes().unwrap(), "with none it is what a save writes");
+    assert_eq!(s.placed_stamp(), 0);
+    select(&mut s, tree);
+    s.snip(cluster(), SnipKind::Instance, Affine::IDENTITY.rows).unwrap();
+    s.place(0, 0, move_matrix([2.0, 0.0, 0.5], 90.0), true).unwrap();
+    let was = s.placed_stamp();
+    let drawn = |s: &GeometrySession| {
+        let p = s.changes_seen().unwrap();
+        p.appended.into_iter().map(|a| (a.bytes, a.writes)).collect::<Vec<_>>()
+    };
+    let (now, count) = (drawn(&s), faces(&s));
+    assert!(!now.is_empty() && s.changes().is_err() && s.changes_live().is_err());
+    assert_eq!((faces(&s), s.placed_pieces()), (count, 2), "the draft is as it was");
+
+    // It moves, and the picture is another one.
+    s.place(0, 1, translate([0.0, 0.0, 1.0]), false).unwrap();
+    assert_ne!(s.placed_stamp(), was);
+    assert_ne!(drawn(&s), now);
+    // Taken back it is what a save would write.
+    assert!(s.undo());
+    assert_eq!((s.placed_stamp(), drawn(&s)), (was, now.clone()));
+    s.settle_pieces().unwrap();
+    let saved: Vec<_> = s.changes().unwrap().appended.into_iter().map(|a| (a.bytes, a.writes)).collect();
+    assert_eq!(saved, now);
+}
+
+#[test]
+fn two_pieces_in_one_place_are_drawn_though_they_cannot_be_saved() {
+    let (mut s, tree) = with_tree();
+    select(&mut s, tree);
+    s.snip(cluster(), SnipKind::Instance, Affine::IDENTITY.rows).unwrap();
+    s.place(0, 0, Affine::IDENTITY.rows, true).unwrap();
+    assert!(s.settle_refusal().is_some());
+    assert!(!s.changes_seen().unwrap().appended.is_empty());
+}
