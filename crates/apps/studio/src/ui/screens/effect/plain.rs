@@ -56,7 +56,10 @@ pub(super) fn field(ui: &Ui, f: &Plainly<'_>, value: &Plain, w: f32) -> Option<P
         Plain::Numbers(v) => {
             let mut now: Vec<f32> = v.iter().map(|v| shown(*v)).collect();
             let field = Vector { id: f.id, tip: f.tip, width: w, speed, decimals: places, unit, steers: false, change: f.change, off: f.off };
-            field.show(ui, &mut now).changed.then(|| Plain::Numbers(now.into_iter().map(kept).collect()))
+            // Two are the least and the most of one thing, but for a flare's
+            // stretch, which is across and up.
+            let hit = if now.len() == 2 && !f.id.contains("corona_scale") { field.ends(ui, &mut now) } else { field.show(ui, &mut now) };
+            hit.changed.then(|| Plain::Numbers(now.into_iter().map(kept).collect()))
         }
         Plain::Whole(on) if !f.choices.is_empty() => {
             let at = usize::try_from(*on).unwrap_or(usize::MAX);
