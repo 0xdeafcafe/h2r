@@ -1217,7 +1217,7 @@
       ["shell.open",{"page":"world"}],
       ["world.tool",{"tool":"select"}],
       ["tour.stand_in",{"game":"running"}],
-      ["shell.dialog",{"id":"new-map","fields":{"name":"Quarry","kind":"multiplayer","starter":"ground"}}]
+      ["shell.dialog",{"id":"new-map","fields":{"name":"Quarry","kind":"multiplayer","starter":"ground","bring":true}}]
     ],
     "after": [
       ["shell.dialog",{"id":"new-map","open":false}]
@@ -1242,7 +1242,7 @@
       ["shell.open",{"page":"world"}],
       ["world.tool",{"tool":"select"}],
       ["tour.stand_in",{"game":"running"}],
-      ["shell.dialog",{"id":"new-map","fields":{"name":"Quarry","kind":"multiplayer","starter":"ground"}}]
+      ["shell.dialog",{"id":"new-map","fields":{"name":"Quarry","kind":"multiplayer","starter":"ground","bring":true}}]
     ],
     "after": [
       ["shell.dialog",{"id":"new-map","open":false}]
@@ -4186,7 +4186,7 @@
     "dialog": "new-map",
     "drawing": "dialogs",
     "calls": [
-      ["shell.dialog",{"id":"new-map","fields":{"name":"Canyon night","kind":"multiplayer","starter":"ground"}}]
+      ["shell.dialog",{"id":"new-map","fields":{"name":"Canyon night","kind":"multiplayer","starter":"ground","bring":true}}]
     ],
     "reference": {"theme":"dark","gaps":[],"crop":[40,580,480,258],"studio_window":"###new-map"},
     "width": 1440,

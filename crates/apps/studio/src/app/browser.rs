@@ -565,7 +565,8 @@ pub enum Action {
     GameSetup(game_setup::SetupAction),
     /// Build a new map from a starter (`starter_map::TEMPLATES`).
     /// `replace` is never on here: a page has room for one map of each name.
-    NewMap { title: String, kind: starter_map::Kind, template: &'static str, modes: Option<Vec<starter_map::Mode>>, replace: bool, saves_to: Option<String> },
+    /// Nor is `bring`: a page has no pack of structures.
+    NewMap { title: String, kind: starter_map::Kind, template: &'static str, modes: Option<Vec<starter_map::Mode>>, replace: bool, bring: bool, saves_to: Option<String> },
     SaveRules,
     /// Open other playlists.
     OpenPlaylists(PlaylistsFrom),

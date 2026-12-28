@@ -450,6 +450,7 @@ Tag and leaves voice recording to the desktop.
 | Start from | Search `map.templates` by name, description or source level, grouped by source. The card shows the source picture when available and two facts about the starter's contents. |
 | Made for | Pick at least one supported multiplayer game type. The starter supplies its own goals and equipment. |
 | Saves to | Chooses the working package for edits after the level builds. **New package…** makes a local package. |
+| Bring the bases and weapons too | Off by default. [The bases and weapons of the source level](#the-bases-and-weapons-of-the-source-level) come along, and the dialog's line says what stays behind. Unavailable, with the reason in its tooltip, for a campaign, for a starter with a floor of its own, and when the player's structures have none from the source level. |
 | Make | Checks the name, replacement, source level and game types. If unavailable, the reason appears beside the button. |
 
 Studio builds Halo 2 maps as a derived package that opens ready to play
@@ -462,7 +463,7 @@ sketch, it opens as built and the line says to play it.
 
 The agent API's `map.new` runs the same build
 ([agent-api.md](agent-api/agent-api.md), "New maps"), and
-`shell.dialog {id: "new-map", fields: {name, kind, starter, replace}}` opens the
+`shell.dialog {id: "new-map", fields: {name, kind, starter, replace, bring}}` opens the
 dialog with its fields set ([Dialogs](agent-api/agent-api.md#dialogs)). The build is the
 `starter_map` crate. The window runs it on a thread
 (`app/new_map.rs`) and opens the map when it is done. In the browser it runs
@@ -481,6 +482,24 @@ paired game after the write, and any game sees it with its watcher
 ([map-select.md](../../extensions/game/map-select.md#custom-maps)).
 
 The dialog shows the chosen starter's description and what its map holds (spawns, the modes it starts, flags and equipment), so the map's playable state is known before Build; `map.templates` lists the same.
+
+#### The bases and weapons of the source level
+
+**Bring the bases and weapons too** (`map.new {bring}`) puts what the source
+level has into the new one (`starter_map::bring`, `App::bring_refusal`).
+
+| What | How it comes |
+|---|---|
+| Bases and other structures | The structures of the player's pack that are cut from that level ([structure-pack.md](structure-pack.md)), where they stood. The pack has one cut of a base the level has two of: the other is found by the same goals and equipment lying the same way round it |
+| Starts, goals, weapons, vehicles | From the level's scenario, with their teams, turns, respawn times and game types |
+| Teleporters, doors, lights | With the structure they are in |
+| Ground | New: level, under everything that comes, as wide as that needs, and met with the foot of each structure. It has the starter's look |
+| Heights | What was in a structure keeps its height there. What stood on the source's hills stands on the new ground |
+
+The source's hills, scenery and sky stay behind. A game type the source has no
+goals for is dropped. Output and the package's `report.json` list what was
+brought and what was left out. The structures are built in after the level is
+written, so the level is built twice.
 
 #### In place of another map
 

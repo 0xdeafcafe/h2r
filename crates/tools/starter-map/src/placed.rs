@@ -417,7 +417,7 @@ pub(crate) fn marked(bytes: &[u8]) -> Result<Vec<u8>> {
 }
 
 /// Where a kind of thing is in a scenario.
-fn block_of(kind: ThingKind) -> BlockKind {
+pub(crate) fn block_of(kind: ThingKind) -> BlockKind {
     match kind {
         ThingKind::Scenery => BlockKind::Scenery,
         ThingKind::Machine => BlockKind::Machines,

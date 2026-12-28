@@ -237,7 +237,7 @@ fn build(app: &mut App, p: &P) -> Reply {
         .map_err(|e| invalid(format!("template: {e}")))?
         .with_structure(doc);
     let mesh = starter_map::load_mesh(&dir, &name).map_err(|e| err(code::FAILED, e.to_string()))?;
-    app.start_new_map_mesh(&title, kind, true, template, mesh, true)
+    app.start_new_map_from(&title, kind, true, template, crate::app::new_map::StartFrom::Again(mesh))
         .map_err(|e| err(code::REFUSED, e))?;
     app.wait_new_map();
     if let Some(e) = app.new_map_error() {

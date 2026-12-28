@@ -112,12 +112,12 @@ fn source(ui: &Ui, app: &App, form: &mut NewMapForm, starters: &[(&'static str, 
     });
 }
 
-fn level(ui: &Ui, d: &Body<'_>, app: &App, form: &mut NewMapForm, pictures: &mut MapListUi,
+fn level(ui: &Ui, d: &Body<'_>, app: &mut App, form: &mut NewMapForm, pictures: &mut MapListUi,
          gpu: &mut Gpu<'_>) -> (Option<String>, bool) {
     layout::column(ui, |column| level_fields(ui, d, app, form, pictures, gpu, column))
 }
 
-fn level_fields(ui: &Ui, d: &Body<'_>, app: &App, form: &mut NewMapForm, pictures: &mut MapListUi,
+fn level_fields(ui: &Ui, d: &Body<'_>, app: &mut App, form: &mut NewMapForm, pictures: &mut MapListUi,
                 gpu: &mut Gpu<'_>, column: &mut layout::Column<'_>) -> (Option<String>, bool) {
     if std::mem::take(&mut form.suggest_title) && form.title.is_empty() {
         let data = app.data_root();
@@ -203,6 +203,7 @@ fn level_fields(ui: &Ui, d: &Body<'_>, app: &App, form: &mut NewMapForm, picture
         d.destination_slot();
         form.destination.draw_for_edits(ui, app, d, &mut form.saves_to);
     });
+    column.put(|_| d.form("", |_| bring(ui, d, app, form)));
     reason = reason.or_else(|| form.destination.blocked(&form.saves_to).map(str::to_owned));
     if let Some(there) = there.as_ref().filter(|_| REPLACES && (reviewed || form.replace)) {
         column.put(|_| d.form("", |_| {
@@ -215,6 +216,25 @@ fn level_fields(ui: &Ui, d: &Body<'_>, app: &App, form: &mut NewMapForm, picture
         column.put(|_| d.form("", |_| super::states::failed(ui, "The level was not built", e)));
     }
     (reason, replaces)
+}
+
+/// Whether the source level's bases and weapons come along. While they do, the
+/// dialog's line says what does not.
+fn bring(ui: &Ui, d: &Body<'_>, app: &mut App, form: &mut NewMapForm) {
+    let of = STARTERS.with(|cell| {
+        let (_, chosen) = cell.get()?.iter().find(|(name, _)| *name == form.template)?;
+        Some((app.bring_refusal(chosen, form.kind), app.name_of_map(chosen.common(form.kind).base)))
+    });
+    let Some((off, level)) = of else { return };
+    let does = format!("Puts {level}'s bases, starts, goals, weapons and vehicles in the new level, each in its own place");
+    let tip = Tip::new("Bring the bases and weapons too", &does);
+    let mut on = form.bring && off.is_none();
+    if kit::button::check(ui, "new-map-bring", &tip, &mut on, false, off.as_deref()) {
+        form.bring = on;
+    }
+    if on {
+        d.note(starter_map::bring::told(&level));
+    }
 }
 
 /// Give the first step beside the disabled button.
@@ -384,6 +404,7 @@ pub(super) fn modal(ui: &Ui, app: &mut App, actions: &mut Vec<Action>, pictures:
                     kind: form.kind,
                     template: form.template,
                     replace: replaces,
+                    bring: form.bring && Template::named(form.template).is_ok_and(|t| app.bring_refusal(&t, form.kind).is_none()),
                     modes: if form.kind == Kind::Multiplayer { form.modes.clone() } else { None },
                 });
                 form.built = true;

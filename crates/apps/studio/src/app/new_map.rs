@@ -8,6 +8,7 @@ use std::sync::mpsc;
 use std::time::Instant;
 
 use editor_core::MapSource;
+use starter_map::bring::bring;
 use starter_map::placed::Placements;
 use starter_map::{Kind, Request, Template};
 
@@ -69,7 +70,35 @@ pub struct Running {
     replaces: Option<(String, mpsc::Receiver<Answer>)>,
     /// It builds these structures into the map.
     pub(super) structures: Option<Stands>,
+    /// What a build that brings the source's bases says of them, once done.
+    said: Option<mpsc::Receiver<Vec<String>>>,
     rx: mpsc::Receiver<Result<Written, String>>,
+}
+
+/// What a new map is built from besides its starter.
+pub enum StartFrom {
+    Starter,
+    /// The bases, weapons, vehicles, starts and goals of the level the
+    /// starter takes its tags from (`starter_map::bring`).
+    Source,
+    /// A mesh as the level's structure (`structure.import`).
+    Mesh(starter_map::Mesh),
+    /// The package's own map again, with its mesh and the structures of the
+    /// pack that stand in it.
+    Again(Option<starter_map::Mesh>),
+}
+
+impl StartFrom {
+    fn brings(&self) -> bool {
+        matches!(self, StartFrom::Source)
+    }
+}
+
+/// Stands `structures` in the map just `written`, before anyone opens it.
+fn stand(written: Written, data: &Path, structures: &Placements, disc: &Disc) -> Result<Written, String> {
+    let stood = starter_map::place_structures(data, &written.name, structures, disc)
+        .map_err(|e| format!("{} is made, with the starts, goals and weapons but without the bases: {e}", written.name))?;
+    Ok(Written { replaced: written.replaced, before: None, ..stood })
 }
 
 /// Where a build waits for whether it may write its map, or why it may not.
@@ -154,20 +183,18 @@ impl App {
         replace: bool,
         template: Template,
     ) -> Result<(), String> {
-        self.start_new_map_mesh(title, kind, replace, template, None, false)
+        self.start_new_map_from(title, kind, replace, template, StartFrom::Starter)
     }
 
-    /// [`Self::start_new_map_with`] over an imported mesh as the level's
-    /// structure (`structure.import`), or none. `again` builds a package's own
-    /// map again, with the structures of the pack that stand in it.
-    pub fn start_new_map_mesh(
+    /// Start building a map called `title` from `template` and what `from`
+    /// says besides.
+    pub fn start_new_map_from(
         &mut self,
         title: &str,
         kind: Kind,
         replace: bool,
         template: Template,
-        mesh: Option<starter_map::Mesh>,
-        again: bool,
+        from: StartFrom,
     ) -> Result<(), String> {
         if self.new_map.is_some() {
             return Err("a new map is already building".into());
@@ -178,10 +205,16 @@ impl App {
             self.new_map_error = Some(why.clone());
             return Err(why);
         }
+        if from.brings()
+            && let Some(why) = self.bring_refusal(&template, kind)
+        {
+            return Err(why);
+        }
         let source = self.source.as_ref().expect("new_map_refusal checks the source");
         req.shared = Some(source.path().to_path_buf());
         let disc = reader(source);
         let data = self.data_root();
+        let again = matches!(from, StartFrom::Again(_));
         let replaces = replace && !again;
         if replaces && let Some(why) = self.replace_refusal(&req.name) {
             return Err(why);
@@ -193,12 +226,30 @@ impl App {
         let sources = content::store::maps_dir(&data).join(&req.name).join("sources").join(&req.name);
         let (tx, rx) = mpsc::channel();
         let (ask, asks) = mpsc::channel();
+        let (says, said) = mpsc::channel();
         std::thread::spawn(move || {
-            let dressed = if again { template.of_package(&sources, kind) } else { Ok(template) };
+            let brings = from.brings();
+            let (dressed, mesh) = match from {
+                StartFrom::Starter | StartFrom::Source => (Ok(template), None),
+                StartFrom::Mesh(mesh) => (Ok(template), Some(mesh)),
+                StartFrom::Again(mesh) => (template.of_package(&sources, kind), mesh),
+            };
+            let mut brought = None;
+            let dressed = dressed.map_err(|e| e.to_string()).and_then(|template| {
+                if !brings {
+                    return Ok(template);
+                }
+                let level = disc(template.common(kind).base)?;
+                let b = bring(&template, kind, &data, &level).map_err(|e| e.to_string())?;
+                brought = Some((b.structures, b.notes));
+                Ok(b.template)
+            });
             let r = dressed
-                .and_then(|template| starter_map::build_with(&template, &req, &*disc, mesh.as_ref()))
-                .map_err(|e| e.to_string())
-                .and_then(|built| {
+                .and_then(|template| starter_map::build_with(&template, &req, &*disc, mesh.as_ref()).map_err(|e| e.to_string()))
+                .and_then(|mut built| {
+                    if let Some((_, notes)) = &brought {
+                        built.report.notes.extend(notes.iter().cloned());
+                    }
                     if replaces {
                         may_write(&ask)?;
                     }
@@ -207,7 +258,15 @@ impl App {
                         false => starter_map::write(&built, &data, replace),
                     };
                     written.map_err(|e| e.to_string())
+                })
+                .and_then(|written| match brought {
+                    Some((structures, notes)) => stand(written, &data, &structures, &*disc).map(|w| (w, notes)),
+                    None => Ok((written, Vec::new())),
                 });
+            let r = r.map(|(written, notes)| {
+                let _ = says.send(notes);
+                written
+            });
             let _ = tx.send(r);
             wake();
         });
@@ -223,6 +282,7 @@ impl App {
             anew: !again,
             replaces: replaces.then_some((name, asks)),
             structures: None,
+            said: Some(said),
             rx,
         });
         Ok(())
@@ -334,6 +394,7 @@ impl App {
             anew: false,
             replaces: None,
             structures: None,
+            said: None,
             rx,
         });
         Ok(())
@@ -480,6 +541,9 @@ impl App {
                 if r.anew {
                     self.forget_map(&w.name);
                 }
+                for note in r.said.iter().filter_map(|said| said.try_recv().ok()).flatten() {
+                    self.info(format!("{}: {note}", w.name));
+                }
                 let key = w
                     .dir
                     .file_name()
@@ -538,6 +602,7 @@ mod tests {
             anew: true,
             replaces: Some(("yard".into(), asks)),
             structures: None,
+            said: None,
             rx,
         });
         std::thread::spawn(move || {
@@ -578,6 +643,7 @@ impl Running {
 impl App {
     pub(crate) const TAG_FORM: bool = true;
     pub(crate) const REPLACE_LEVEL: bool = true;
+    pub(crate) const BRINGS_BASES: bool = true;
 
     pub(crate) fn starter_picture(&self, base: &str) -> Option<std::sync::Arc<super::map_pack::Picture>> {
         self.halo2_card(base)?.picture.clone()

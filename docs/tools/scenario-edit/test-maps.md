@@ -20,7 +20,7 @@ user's data and cache directories.
    blocks to `clear`, `[[set]]` patches to the base's own entries,
    `[[place]]` entries, the `variant` and its `fidelity`. `Recipe::validate`
    checks everything that needs no map: names, blocks, fields, grid
-   sizes, the type filters, at most 256 placements.
+   sizes, the type filters, at most 1,024 placements.
 2. **Create.** `maps.test.create` checks the recipe, answers at once with
    `state: building`, and builds on a thread of its own
    (`test_maps::build`): the base map from the user's disc

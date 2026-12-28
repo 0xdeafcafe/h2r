@@ -5,6 +5,8 @@ use std::path::Path;
 
 use starter_map::{Kind, Template, replaced};
 
+use crate::app::App;
+
 /// The New dialog's fields.
 #[derive(Clone, Debug)]
 pub struct NewMapForm {
@@ -24,6 +26,8 @@ pub struct NewMapForm {
     pub template: &'static str,
     /// The new map takes the place of the one of its name.
     pub replace: bool,
+    /// The source level's bases, weapons and goals come along.
+    pub bring: bool,
     /// The map name looked up last, and what is said of the map that has it.
     pub there: (String, Option<There>),
     /// Build was pressed: the dialog closes when the new map opens.
@@ -81,8 +85,24 @@ impl Default for NewMapForm {
             kind: Kind::Multiplayer,
             template: starter_map::FIRST,
             replace: false,
+            bring: false,
             there: Default::default(),
             built: false,
+        }
+    }
+}
+
+impl App {
+    /// Why a new level from `template` cannot have its source's bases and
+    /// weapons, if it cannot.
+    pub(crate) fn bring_refusal(&mut self, template: &Template, kind: Kind) -> Option<String> {
+        if !App::BRINGS_BASES {
+            return Some("Only ick on a computer can bring them".into());
+        }
+        let level = self.name_of_map(template.common(kind).base);
+        match self.structure_shelf() {
+            Ok(pack) => starter_map::bring::off(template, kind, &level, pack.as_deref().map(|p| &p.index)),
+            Err(why) => Some(why),
         }
     }
 }

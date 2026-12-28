@@ -717,7 +717,7 @@ fn at(block: &str, at: [f32; 3], facing: f32) -> Place {
 
 /// The names of a netgame equipment entry's four game-type slots
 /// (`scenario_layout`'s `NetgameEquipment` fields).
-const ITEM_SLOTS: [&str; 4] = ["game type 1", "game type 2", "game type 3", "game type 4"];
+pub(crate) const ITEM_SLOTS: [&str; 4] = ["game type 1", "game type 2", "game type 3", "game type 4"];
 
 /// The recipe that places the template's pieces and spawns for `kind`,
 /// from the world origin, every point as the template gives it, over the
@@ -742,6 +742,9 @@ pub fn recipe(template: &Template, req: &Request) -> Result<Recipe> {
                 x.team = f.team;
                 x.fields
                     .insert("type".into(), serde_json::json!(f.flag_type()));
+                if let Some(rules) = f.rules {
+                    x.fields.insert("flags".into(), serde_json::json!(rules));
+                }
                 place.push(x);
             }
             for it in &mp.items {
@@ -751,8 +754,9 @@ pub fn recipe(template: &Template, req: &Request) -> Result<Recipe> {
                 // The four game-type slots hold 12 (every engine): an entry
                 // is a copy of the base's first, whose slots name another
                 // engine (`map::scenario_layout::game_types::slot_matches`).
-                for slot in ITEM_SLOTS {
-                    x.fields.insert(slot.into(), serde_json::json!(game_types::ALL));
+                let games = it.games.unwrap_or([i64::from(game_types::ALL); 4]);
+                for (slot, game) in ITEM_SLOTS.into_iter().zip(games) {
+                    x.fields.insert(slot.into(), serde_json::json!(game));
                 }
                 if let Some(secs) = it.respawn {
                     x.fields.insert("respawn time".into(), serde_json::json!(secs));
