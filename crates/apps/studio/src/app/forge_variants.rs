@@ -1,3 +1,4 @@
+                let placed = matches!(edit, ForgeAction::Place { .. } | ForgeAction::PlaceMarker { .. });
 //! Forge map variants as documents (docs/extensions/forge/forge-map-variants.md, "The
 //! map variant file"; docs/apps/studio/studio-flow.md, "Forge variants and
 //! items").
@@ -1412,6 +1413,11 @@ impl App {
                     Ok(op) => {
                         open.undo.push(before);
                         open.redo.clear();
+                        // What was just placed is in hand.
+                        if placed {
+                            open.selection.clear();
+                            open.selected = Some(target_text(Endpoint::Added(op.id)));
+                        }
                         // The own game in Forge takes the same op
                         // (docs/apps/studio/game-view.md, "Forge in the own game").
                         if driving {

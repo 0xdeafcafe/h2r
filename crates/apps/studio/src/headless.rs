@@ -1699,6 +1699,7 @@ mod tests {
             "##old-playtest",
             "##blockout-pane",
             "##mode-pane",
+            "##pane-globals",
             "##pane-preview",
             "##pane-curve",
             "##pane-changes",

@@ -13,6 +13,8 @@ pub(super) fn example(name: &str, app: &mut App, t: &Temp) {
     let dirs = Dirs { runs: t.path("training"), models: t.path("models") };
     *app.training = Training::with(dirs, Box::new(Fake::new().0));
     app.training.form = form();
+    // The level of the form is one of the disc's.
+    app.maps.extend(app.training.form.maps.clone());
     if name == m::TRAIN_START {
         return;
     }
