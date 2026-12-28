@@ -711,10 +711,36 @@ fn set_fog_and_low_mist() -> Result<()> {
         let fog = sky(&w.app)?.clone();
         w.step("mist-picture", |w| w.compare_global(&baseline, w.view()?, true));
         sky_history(&mut w, &marsh, &fog);
+        w.step("raise-the-mist-by-its-arrow", |w| {
+            let before = w.app.mist_now().context("no mist height")?.height;
+            let block = format!("{}mist height", crate::ui::kit::overlay::BLOCK);
+            let [l, t, r, b] = w.h.overlay.iter().find(|mark| mark.text == block).context("mist height arrow is not drawn")?.rect;
+            let [x, y] = [(l + r) * 0.5, (t + b) * 0.5];
+            // Take the shaft below the tip and drag it towards the top.
+            w.input(Step::Move(point([x, y + 22.])))?;
+            let moved = w.input(Step::Down).and_then(|_| w.input(Step::Move(point([x, y - 10.]))));
+            let release = w.input(Step::Up);
+            moved.and(release)?;
+            let after = w.app.mist_now().context("no mist after dragging")?.height;
+            ensure!(after > before + 0.05, "dragging the arrow did not raise mist: {before} to {after}");
+            ensure!(sky(&w.app)? == &fog, "moving the mist changed the air");
+            clear_pointer(w)
+        });
+        let raised = w.app.level_mist().context("no mist after height edit")?.clone();
+        w.step("undo-height", |w| {
+            w.shortcut(Key::Z, false)?;
+            ensure!(w.app.level_mist() == Some(&mist), "one Undo did not restore the old mist");
+            Ok(())
+        });
+        w.step("redo-height", |w| {
+            w.shortcut(Key::Z, true)?;
+            ensure!(w.app.level_mist() == Some(&raised), "Redo did not restore the raised mist");
+            Ok(())
+        });
         w.step("save-and-build", |w| {
             wait_sky(w, &fog)?;
             let at = sources(&w.app);
-            w.until("saved mist", |_| starter_map::fog::read(&at).ok().flatten().is_some())?;
+            w.until("saved mist", |_| starter_map::fog::read(&at).ok().flatten().and_then(|doc| doc.mist).as_ref() == Some(&raised))?;
             build_sky(w)
         });
         drop(w);
@@ -722,7 +748,7 @@ fn set_fog_and_low_mist() -> Result<()> {
         let mut w = run.open()?;
         reopen_ground(&mut w);
         w.step("mist-reopened", |w| {
-            ensure!(sky(&w.app)? == &fog && w.app.level_mist() == Some(&mist), "air and mist did not reopen as saved");
+            ensure!(sky(&w.app)? == &fog && w.app.level_mist() == Some(&raised), "air and mist did not reopen as saved");
             take(w, WorldTool::Fog)?;
             w.settled()?;
             w.look([-15., -8., 4.], [22., 4., 1.5])?;

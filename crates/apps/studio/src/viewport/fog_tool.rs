@@ -16,7 +16,7 @@ use ::content::fog_doc::Drift;
 use dear_imgui_rs::{MouseButton, Ui};
 use scenario_edit::geometry::{Camera, Vec3};
 
-use super::pool_tool::{Screen, apart};
+use super::pool_tool::{Screen, apart, off_line};
 use super::stage::Stage;
 use super::{Pointer, Press};
 use crate::app::rays::{axis_param, ground_hit};
@@ -172,8 +172,9 @@ pub(super) fn input(
     let pixel: [f32; 2] = std::array::from_fn(|i| pointer.uv[i] * size[i]);
     let camera = &pointer.camera;
     let screen = Screen { camera, aspect: pointer.aspect, origin: [0.0; 2], size };
-    let near = |p: Vec3, up: f32| screen.at(p).is_some_and(|[x, y]| apart(pixel, [x, y - up]) <= REACH);
-    if let Some(at) = fogs.mist_height().map(|z| stem(camera, z)).filter(|at| near(*at, ARROW))
+    let near = |p: Vec3| screen.at(p).is_some_and(|at| apart(pixel, at) <= REACH);
+    let on_arrow = |at| screen.at(at).is_some_and(|[x, y]| off_line(pixel, [x, y], [x, y - ARROW]).0 <= REACH);
+    if let Some(at) = fogs.mist_height().map(|z| stem(camera, z)).filter(|at| on_arrow(*at))
         && let Some(grab) = axis_param(&pointer.ray, at, [0.0, 0.0, 1.0])
     {
         fogs.hold(Some(Drag::Height { at, grab }));
@@ -181,13 +182,13 @@ pub(super) fn input(
     }
     let z = ring_z(camera);
     if let Some((at, drift)) = fogs.drift().map(|(at, drift)| (at.unwrap_or_else(|| beside(camera, z)), drift))
-        && near(tip(at, drift), 0.0)
+        && near(tip(at, drift))
     {
         fogs.hold(Some(Drag::Drift { at }));
         return true;
     }
     let wide = fogs.sight().and_then(|far| ring(camera.eye(), z, far));
-    if wide.is_some_and(|wide| near(ahead(camera, z, wide), 0.0)) {
+    if wide.is_some_and(|wide| near(ahead(camera, z, wide))) {
         fogs.hold(Some(Drag::Sight { z }));
         return true;
     }

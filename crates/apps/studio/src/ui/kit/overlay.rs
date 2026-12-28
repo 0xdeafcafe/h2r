@@ -60,7 +60,7 @@ pub fn record_overlay_block(what: &str, at: [f32; 2], size: [f32; 2]) {
 }
 
 /// Marks an [`OverlayText`] that is a drawn thing, not text.
-pub(super) const BLOCK: &str = "\u{1}";
+pub(crate) const BLOCK: &str = "\u{1}";
 
 /// Record a line of World overlay text for the gate ([`check_overlay`]).
 pub fn record_overlay(text: &str, at: [f32; 2], size: [f32; 2]) {
