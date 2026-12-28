@@ -381,6 +381,14 @@ impl Session {
         }
     }
 
+    /// The same checks over the encounters as the level's source has them,
+    /// before any edit.
+    pub fn audit_source_encounters(&self) -> Vec<crate::encounters::Finding> {
+        let Some(mut was) = self.encounters().cloned() else { return Vec::new() };
+        was.now = was.source.clone();
+        crate::encounters::audit(&was, self.pathfinding())
+    }
+
     /// Where a firing position at `at` in zone `zone` stands on the
     /// pathfinding: the zone's fixed BSP, or the structure at the point
     /// for a zone that follows its positions.

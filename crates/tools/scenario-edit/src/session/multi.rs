@@ -342,13 +342,27 @@ impl Session {
         at: Vec3,
         fields: &[(&'static str, Value)],
     ) -> Result<usize> {
+        self.add_entry_bringing(kind, at, Vec::new(), fields)
+    }
+
+    /// [`Self::add_entry_with`], after the operations `brings`: the palette
+    /// entry the new one names ([`crate::PaletteSlot::op`]), in the same
+    /// undo step.
+    pub fn add_entry_bringing(
+        &mut self,
+        kind: BlockKind,
+        at: Vec3,
+        brings: Vec<Op>,
+        fields: &[(&'static str, Value)],
+    ) -> Result<usize> {
         if let Some(why) = self.add_refusal(kind) {
             return Err(Error::Refused(why));
         }
         let s = self.scenario().ok_or(Error::Save("no map is open"))?;
         let entry = s.new_entry(kind, None, Some(at))?;
         let index = s.block(kind).len();
-        let mut ops = vec![Op::Add { block: kind, entry }];
+        let mut ops = brings;
+        ops.push(Op::Add { block: kind, entry });
         ops.extend(fields.iter().map(|&(field, value)| set_op(kind, index, field, value)));
         self.apply(Command {
             label: format!("place {kind:?}"),

@@ -252,6 +252,8 @@ fn a_creature_of_no_map_is_refused() {
         assert!(matches!(no, Err(Refusal::Params(_))), "{id}: {no:?}");
     }
     let no = app.creature_apply(CreatureAction::Hold { creature: Some(r"crea:a\b".into()), manner: None });
-    assert!(matches!(no, Err(Refusal::Refused(_))), "{no:?}");
+    let Err(Refusal::Refused(why)) = no else { panic!("{no:?}") };
+    // With no tag library it may be in another level: the way there is said.
+    assert!(why.contains("set up the tag library"), "{why}");
     assert_eq!(plain(r"objects\red_deer"), "Red deer");
 }
