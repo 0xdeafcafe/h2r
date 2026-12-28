@@ -63,6 +63,12 @@ impl App {
         (Instant::now().duration_since(*at) <= STAYS).then(|| asked.clone())
     }
 
+    /// The sky the picture is to have now, for a test of what asks for it.
+    #[cfg(test)]
+    pub(crate) fn sky_asked(&self) -> Option<Arc<Sky>> {
+        self.look_asked().map(|asked| asked.sky)
+    }
+
     /// Why no look can be given to the open level.
     pub fn look_off(&self) -> Option<String> {
         self.fog_refusal()

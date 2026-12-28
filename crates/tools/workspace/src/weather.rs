@@ -1,9 +1,13 @@
-//! The rain or snow of a sky document in a map (docs/apps/studio/weather.md):
-//! Halo 2's own weather, which every renderer of the game's draws, the
-//! original Xbox's too.
+//! The weather of a sky document in a map (docs/apps/studio/weather.md), twice:
+//! the document itself in a tag of our own (`level_weather::carried`), and
+//! Halo 2's own weather, which Retail and an original Xbox draw. An export for
+//! the original Xbox says from the first what stays behind, and leaves it out
+//! (`crate::xbox`).
 //!
 //! ```text
-//!  sky document ─► level_weather::falling ─► the disc's `weat`, scaled
+//!  sky document ─► level_weather::carried ─► our `wthr`, whole
+//!        │
+//!        └───────► level_weather::falling ─► the disc's `weat`, scaled
 //!                                                  ▲
 //!  each BSP:  weather palette ── one entry more ───┘
 //!             clusters under the open sky ── name it
@@ -11,15 +15,18 @@
 //! ```
 //!
 //! A level that has weather of its own keeps where it falls and where it is
-//! dry; the document's dry places are added. A document with neither rain nor
-//! snow leaves the level as it is.
+//! dry; the document's dry places are added. A document with no weather leaves
+//! the level as it is.
+
+use std::io::{Read, Seek};
 
 use level_weather::fall::{PARTICLES, PLATES};
 use level_weather::outside::{Cluster, Face};
-use level_weather::{Falling, MOST, Place, now as falling};
+use level_weather::{Carried, Falling, Legacy, MOST, Place, carried, goes, now as falling};
 use map::build::{Block, FixupKind, TagSet};
-use map::{FourCC, TagId};
+use map::{FourCC, Map, TagId};
 use sky_edit::Sky;
+use sky_edit::air::Volume;
 use tag_repo_build::build::add_closure;
 use tags::collision::Bsp;
 use tags::geometry::TagView;
@@ -75,10 +82,68 @@ struct Laid {
     found: usize,
 }
 
-/// Lays the weather of `sky` in the map.
+/// Lays the weather of `sky` in the map: the document for our own look, and
+/// Halo 2's own for the others.
 pub(crate) fn lay(cx: &mut Cx<'_>, sky: &Sky) -> Result<(), String> {
+    let legacy = lay_legacy(cx, sky)?;
+    let key = TagKey::new(FourCC(carried::GROUP), carried::PATH);
+    let had = cx.find(&key);
+    if had.is_none() && !goes(sky) {
+        return Ok(());
+    }
+    let mut root = Block::zeroed(carried::ROOT);
+    root.data(0, Block::new(Carried::of(sky, legacy).write()?));
+    match had {
+        // The sky the level was built with had weather of its own.
+        Some(id) => {
+            cx.touch(id)?;
+            cx.write_block(id, &key, root)
+        }
+        None => cx.add_tag(&key, root).map(drop),
+    }
+}
+
+/// How many dry places a build gives `map` when something falls in it, with
+/// `also` the document's own: those under its roofs, or the ones it came with
+/// where it has weather of its own. No structure has more than the game takes.
+pub fn dry_places<R: Read + Seek>(map: &mut Map<R>, also: &[Volume]) -> Result<usize, String> {
+    let said = |e: tags::Error| e.to_string();
+    let of = |map: &Map<R>, group: FourCC| -> Vec<TagId> { map.tags().iter().filter(|t| t.group == group).map(|t| t.id).collect() };
+    // Its last row of weather is the document's, from an earlier build.
+    let ours = usize::from(!of(map, FourCC(carried::GROUP)).is_empty());
+    let mut all = 0;
+    for id in of(map, FourCC(*b"sbsp")) {
+        let at = map.tag(id).map_err(|e| e.to_string())?.location.ok_or("a structure of the level is not in its file")?.address;
+        let bytes = tags::decorators::read_bsp(map, id).map_err(said)?;
+        let view = TagView::new(&bytes, at);
+        let root = view.at(0, CLUSTERS + 8).map_err(said)?;
+        // Counts alone: a build may have put the lists elsewhere.
+        let count = |field: usize| u32::from_le_bytes(root[field..field + 4].try_into().expect("four bytes")) as usize;
+        let clusters = view.block(root, CLUSTERS, CLUSTER).map_err(said)?;
+        let named = |c: &[u8]| usize::try_from(i16::from_le_bytes([c[WEATHER], c[WEATHER + 1]])).is_ok_and(|n| n < count(PALETTE));
+        let rains = count(PALETTE) > ours && clusters.iter().any(|c| named(c));
+        if rains && ours > 0 {
+            all += count(POLYHEDRA);
+            continue;
+        }
+        let faces = if rains { Vec::new() } else { faces(&view).map_err(said)? };
+        let rooms: Vec<Cluster> = clusters.iter().map(|c| room(c)).collect();
+        let level = level_weather::outside::Level::new(&faces, &rooms);
+        if rains {
+            all += (count(POLYHEDRA) + level.dry(also).places.len()).min(MOST);
+        } else if level.outside().contains(&true) {
+            all += level.dry(also).places.len();
+        }
+    }
+    Ok(all)
+}
+
+/// Lays it as Halo 2's own weather, and answers what the map has of it.
+fn lay_legacy(cx: &mut Cx<'_>, sky: &Sky) -> Result<Legacy, String> {
     let (falling, note) = falling(sky);
-    let Some(falling) = falling else { return Ok(()) };
+    let Some(falling) = falling else { return Ok(Legacy::default()) };
+    let lighter = level_weather::fall::amounts(sky, sky.day.hour(0.0)).into_iter().skip(1);
+    let left_out = lighter.map(|(kind, _)| kind.word().to_owned()).collect();
     if let Some(note) = note {
         let note = format!("package {:?}: {note}", cx.package);
         cx.note_skipped(note);
@@ -87,11 +152,7 @@ pub(crate) fn lay(cx: &mut Cx<'_>, sky: &Sky) -> Result<(), String> {
     let tag = match bring(cx, &falling) {
         Ok(tag) => tag,
         // The sky is worth having without its rain.
-        Err(why) => {
-            let why = format!("package {:?}: no {word} falls: {why}", cx.package);
-            cx.note_skipped(why);
-            return Ok(());
-        }
+        Err(why) => return Ok(none_falls(cx, word, left_out, why)),
     };
     let scenario = cx.read_owned_block(cx.set.scenario)?;
     let mut all = Laid::default();
@@ -100,9 +161,7 @@ pub(crate) fn lay(cx: &mut Cx<'_>, sky: &Sky) -> Result<(), String> {
         all = Laid { wet: all.wet + one.wet, places: all.places + one.places, found: all.found + one.found };
     }
     if all.wet == 0 {
-        let why = format!("package {:?}: no {word} falls: no part of the level is under an open sky", cx.package);
-        cx.note_skipped(why);
-        return Ok(());
+        return Ok(none_falls(cx, word, left_out, "no part of the level is under an open sky".into()));
     }
     cx.note(format!("the {word} is {}, over {} parts of the level and out of {} dry places", falling.tag.path, all.wet, all.places));
     if all.found > all.places {
@@ -111,7 +170,14 @@ pub(crate) fn lay(cx: &mut Cx<'_>, sky: &Sky) -> Result<(), String> {
             all.found, all.places
         ));
     }
-    Ok(())
+    Ok(Legacy { falls: Some(word.to_owned()), why: None, left_out, dry: [all.found, all.places] })
+}
+
+/// Nothing of Halo 2's own falls, and why.
+fn none_falls(cx: &mut Cx<'_>, word: &str, left_out: Vec<String>, why: String) -> Legacy {
+    let said = format!("package {:?}: no {word} falls in Retail or on an original Xbox: {why}", cx.package);
+    cx.note_skipped(said);
+    Legacy { falls: Some(word.to_owned()), why: Some(why), left_out, dry: [0; 2] }
 }
 
 /// The disc's tag in the map with the document's numbers.
@@ -321,10 +387,10 @@ impl Assets for Held<'_> {
 }
 
 /// `base`, the file of the map `map` made here, with the weather of `sky` in
-/// it; `None` when nothing falls. `disc` holds the tag [`weather_source`]
-/// names.
+/// it; `None` when it has none. `disc` holds the tag [`weather_source`]
+/// names, if it names one.
 pub fn lay_weather(base: &[u8], map: &str, sky: &Sky, disc: &skybox::carried::Carried) -> Result<Option<BuiltMap>, String> {
-    if falling(sky).0.is_none() {
+    if !goes(sky) {
         return Ok(None);
     }
     let text = serde_json::to_string(sky).map_err(|e| e.to_string())?;

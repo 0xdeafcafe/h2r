@@ -80,7 +80,7 @@ pub(super) struct Drawn {
     /// The light level ground gets, linear.
     pub on_level: [f32; 3],
     pub mirror: Mirror,
-    /// The document, when rain or snow falls of it.
+    /// The document, when it has any weather.
     pub falls: Option<Sky>,
     pub notes: Vec<String>,
     /// The pieces that are not in it yet: their levels are being read.
@@ -354,6 +354,11 @@ impl Before {
             hour: env.hour,
             control,
         }
+    }
+
+    /// The sky there was. None where the level had the one it was built with.
+    pub(crate) fn sky(&self) -> Option<&Sky> {
+        self.sky.as_deref()
     }
 
     pub(crate) fn joins(&self, other: &Before) -> bool {

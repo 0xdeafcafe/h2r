@@ -1,5 +1,3 @@
-use sky_edit::Weather;
-
 use super::*;
 
 const WHITE: [f32; 3] = [1.0; 3];
@@ -48,6 +46,19 @@ fn of_rain_and_snow_the_heavier_falls_and_it_is_said() {
     assert_eq!(f.unwrap().tag.kind, Kind::Snow);
     assert!(note.unwrap().contains("the rain is left out"));
     assert_eq!(falling(&raining(0.3), 12.0, WHITE).1, None);
+    sky.weather.ash.amount = 0.9.into();
+    let (f, note) = falling(&sky, 12.0, WHITE);
+    assert_eq!(f.unwrap().tag.kind, Kind::Ash);
+    assert!(note.unwrap().contains("the ash falls and the snow and the rain are left out"));
+}
+
+#[test]
+fn ash_is_the_specks_of_the_gas_mine_in_its_own_colour() {
+    let mut sky = Sky::default();
+    sky.weather.ash.amount = 0.7.into();
+    let f = falling(&sky, 12.0, [0.6, 0.45, 0.3]).0.unwrap();
+    assert!(f.tag.path.ends_with("alphagas"), "{}", f.tag.path);
+    assert_eq!((f.opacity, f.speed, f.size, f.tint), (1.0, 1.0, 1.0, [0.6, 0.45, 0.3]));
 }
 
 #[test]

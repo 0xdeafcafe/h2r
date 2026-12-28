@@ -36,7 +36,7 @@ retail map with nothing of ours exports as the same file (**Test**
 
 | Added | Where | Xbox export |
 |---|---|---|
-| Tags of groups retail lacks (`clds`, `wrld`, a converter's store entries) | the tag index | removed, with the group's record; an alias of a removed tag goes with it |
+| Tags of groups retail lacks (`clds`, `wrld`, `wthr`, a converter's store entries) | the tag index | removed, with the group's record; an alias of a removed tag goes with it |
 | References to those tags | tag references, datums, mark-and-datum pairs | nulled (below) |
 | Engine extension areas ([tag-definitions.md](../tags/tag-definitions.md), "Engine extensions") | past the retail root of a group with `retail=` | removed (below) |
 | Index tables moved into the metadata ([map-builder.md](map-builder.md), "Adding tags to a pinned map") | the end of the ordinary metadata | dropped; the builder writes the index in the index region when it fits there again |
@@ -177,7 +177,7 @@ flowchart LR
 | in `ExportOptions::shared` | a shared slot at its datum; not read or converted | `shared` |
 | of `spas`, `vrtx`, `stem` or `mcsr` | the first donor's tag of that key, read with `VistaMccSource` (already Vista/MCC layout); the keys it names are taken from the donors too, else read from the source | `from_donor` |
 | a `shad` whose template no donor holds and `shared` does not name | refitted onto the nearest template a donor holds, or the one taking the most roles of its maps, then converted as any other (see "Shaders without a Vista template") | `refitted`, `converted`; `approximated` when not exact |
-| of a group neither retail nor Vista/MCC has (`clds`, `wrld`, a converter's entries), or an alias of one | left out; a reference to it is nulled as the Xbox export nulls it (group and datum `-1`; a mark and datum zero; a bare datum `-1`) | `removed` |
+| of a group neither retail nor Vista/MCC has (`clds`, `wrld`, `wthr`, a converter's entries), or an alias of one | left out; a reference to it is nulled as the Xbox export nulls it (group and datum `-1`; a mark and datum zero; a bare datum `-1`) | `removed` |
 | any other | read from the source, its root cut back to the group's `retail=` size, `convert::to_vista_mcc`, then `raws::to_vista_mcc`; the keys the converted tag names are followed (a Vista `wgit`'s cursor among them) | `converted` |
 
 Raw resources reach `to_vista_mcc_set` through a `TagSource` that serves the

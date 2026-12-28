@@ -80,6 +80,22 @@ fn rain_is_what_the_drawing_shows() {
     assert_eq!(at(&sky.weather.lightning.often), 0.0);
 }
 
+/// Warm, dim and brown, and nothing else falls with it.
+#[test]
+fn ash_is_a_dim_warm_light_in_a_brown_haze() {
+    let mut was = Sky::default();
+    was.weather.rain.amount = 0.5.into();
+    let sky = made(&was, Weather::Ash, USUAL);
+    let at = |number| sky_edit::day::at(number, HOUR);
+    assert!(at(&sky.weather.ash.amount) > 0.5 && at(&sky.weather.rain.amount) == 0.0);
+    assert!(at(&sky.sun.strength) < 0.35 && at(&sky.fog[0].starts) < 20.0);
+    let light = sky.at(HOUR, 0.0, None).expect("a sky").light();
+    let [red, green, blue] = light.horizon;
+    assert!(red > 1.2 * green && green > 1.2 * blue, "{:?}", light.horizon);
+    let stopped = change(&sky, &pick("stop the ash"), HOUR, &[]).expect("none").sky;
+    assert_eq!(at(&stopped.weather.ash.amount), 0.0);
+}
+
 #[test]
 fn a_locked_row_stays_as_it_is() {
     let was = presets::named("golden evening").expect("a preset");
@@ -215,6 +231,11 @@ fn a_weather_by_many_names() {
         ("rain and lightning", Weather::Storm),
         ("add lightning", Weather::Storm),
         ("snow", Weather::Snow),
+        ("ash", Weather::Ash),
+        ("ashfall", Weather::Ash),
+        ("embers", Weather::Ash),
+        ("a volcano", Weather::Ash),
+        ("ash is falling", Weather::Ash),
         ("it's snowing", Weather::Snow),
         ("make it snow", Weather::Snow),
         ("mist", Weather::Mist),
@@ -246,6 +267,8 @@ fn how_much_of_it() {
         ("flurries", Weather::Snow, 0.2),
         ("a blizzard", Weather::Snow, 1.0),
         ("snow storm", Weather::Snow, 1.0),
+        ("ash storm", Weather::Ash, 1.0),
+        ("light ash", Weather::Ash, 0.3),
         ("thick fog", Weather::Mist, 1.0),
         ("a thin mist", Weather::Mist, 0.3),
         ("a storm with heavy rain", Weather::Storm, 1.0),

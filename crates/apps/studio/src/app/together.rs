@@ -47,6 +47,15 @@ impl Groups {
         }
     }
 
+    /// Step `serial` goes with step `first`, which may be itself.
+    pub(super) fn add(&mut self, first: u64, serial: u64, label: &str) {
+        match self.0.iter_mut().rev().find(|group| group.steps.contains(&first)) {
+            Some(group) if group.steps.contains(&serial) => {}
+            Some(group) => group.steps.push(serial),
+            None => self.keep(Group { steps: vec![first], label: label.to_owned() }),
+        }
+    }
+
     pub(super) fn keep(&mut self, group: Group) {
         if self.0.len() == KEPT {
             self.0.remove(0);
@@ -148,6 +157,15 @@ mod tests {
         groups.fold(&mut redo, false);
         assert_eq!(redo[1].0, 2);
         assert_eq!(redo[1].1, "warm the light");
+    }
+
+    #[test]
+    fn steps_made_one_after_another_join_the_first() {
+        let mut groups = Groups::default();
+        for step in [4, 4, 7, 9] {
+            groups.add(4, step, "match the mouths");
+        }
+        assert_eq!(groups.0, [group(&[4, 7, 9], "match the mouths")]);
     }
 
     #[test]

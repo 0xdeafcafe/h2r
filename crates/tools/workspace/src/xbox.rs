@@ -27,8 +27,11 @@ use tags::sound::{Compression, read_header};
 
 mod kinds;
 mod pictures;
+mod weather;
 
 pub use kinds::{of_group, of_kind};
+#[cfg(test)]
+pub(crate) use weather::carried as carried_weather;
 pub use pictures::{Large, MOST as LARGEST_PICTURE, Smaller};
 
 const TARGET: CacheTarget = CacheTarget::Xbox;
@@ -366,6 +369,7 @@ fn edited<'a>(source: &'a [u8], project: &Project<'_>, check: &mut Check) -> Res
         check.row(Fate::Kept, format!("{} ({w} by {h})", last(tag)), why, Place::Tag(format!("bitm:{tag}")));
     }
     sounds_and_shaders(&mut map, check)?;
+    weather::told(&mut map, check);
     if fields.is_empty() && pictures.raw.is_empty() {
         return Ok(Cow::Borrowed(source));
     }
@@ -473,7 +477,10 @@ fn sounds_and_shaders(map: &mut Map<Cursor<&[u8]>>, check: &mut Check) -> Result
 
 /// What the export took out of the map.
 fn of_report(report: &cache_export::Report, check: &mut Check) {
-    for r in &report.removed {
+    // What the level's weather has beyond the original's is a row each already
+    // (`weather::told`).
+    let told = FourCC(level_weather::carried::GROUP);
+    for r in report.removed.iter().filter(|r| r.tag.group != told) {
         let (fate, why) = kinds::of_group(r.tag.group);
         let place = Place::Tag(format!("{}:{}", r.tag.group, r.tag.name));
         check.row(fate, format!("{} ({})", last(&r.tag.name), r.tag.group), why, place);

@@ -51,6 +51,7 @@ struct Kind {
     gusts: f32,
     rain: Span,
     snow: Span,
+    ash: Span,
     lightning: Span,
 }
 
@@ -61,6 +62,9 @@ const WET: [Rgb; 3] = [[0.16, 0.18, 0.21], [0.22, 0.24, 0.27], [0.3, 0.32, 0.35]
 const DARK: [Rgb; 3] = [[0.1, 0.12, 0.15], [0.14, 0.16, 0.19], [0.2, 0.22, 0.24]];
 const WHITE: [Rgb; 3] = [[0.34, 0.4, 0.48], [0.44, 0.5, 0.57], [0.6, 0.65, 0.7]];
 const MILKY: [Rgb; 3] = [[0.3, 0.36, 0.44], [0.42, 0.47, 0.53], [0.56, 0.59, 0.62]];
+/// What a fire far off puts in the air. Fog has the sky's colour, so its haze
+/// is brown too.
+const BROWN: [Rgb; 3] = [[0.13, 0.095, 0.07], [0.2, 0.145, 0.1], [0.33, 0.235, 0.15]];
 /// The horizon under a low sun.
 const LOW_SUN: Rgb = [0.95, 0.5, 0.24];
 
@@ -82,6 +86,7 @@ const CLEAR: Kind = Kind {
     gusts: 0.2,
     rain: NONE,
     snow: NONE,
+    ash: NONE,
     lightning: NONE,
 };
 
@@ -162,6 +167,21 @@ fn kind(weather: Weather) -> Kind {
             snow: Span(0.12, 1.0),
             ..CLEAR
         },
+        Weather::Ash => Kind {
+            cover: Span(0.8, 1.0),
+            height: 180.0,
+            size: 280.0,
+            ragged: 0.5,
+            sun: Span(0.5, 0.2),
+            glow: 0.15,
+            colours: BROWN,
+            warm: 0.5,
+            air: Air { starts: Span(35.0, 6.0), full: Span(600.0, 200.0), thickest: Span(0.7, 0.92) },
+            wind: Span(0.4, 2.0),
+            gusts: 0.2,
+            ash: Span(0.12, 1.0),
+            ..CLEAR
+        },
         Weather::Mist => Kind {
             cover: Span(0.3, 0.6),
             height: 220.0,
@@ -194,6 +214,7 @@ pub(crate) struct Made {
     pub gusts: f32,
     pub rain: f32,
     pub snow: f32,
+    pub ash: f32,
     pub lightning: f32,
 }
 
@@ -213,6 +234,7 @@ pub(crate) fn made(weather: Weather, amount: f32) -> Made {
         gusts: kind.gusts,
         rain: kind.rain.at(amount),
         snow: kind.snow.at(amount),
+        ash: kind.ash.at(amount),
         lightning: kind.lightning.at(amount),
     }
 }
@@ -231,12 +253,13 @@ pub(crate) fn mist_of(full: f32, thickest: f32) -> Option<f32> {
     (full <= MIST.full.0 + 1.0 && thickest >= MIST.thickest.0 - 0.01).then(|| MIST.full.of(full))
 }
 
-/// How much rain, snow or cloud of `weather` a value of it is.
+/// How much rain, snow, ash or cloud of `weather` a value of it is.
 pub(crate) fn amount_of(weather: Weather, value: f32) -> f32 {
     let kind = kind(weather);
     match weather {
         Weather::Rain | Weather::Storm => kind.rain.of(value),
         Weather::Snow => kind.snow.of(value),
+        Weather::Ash => kind.ash.of(value),
         _ => kind.cover.of(value),
     }
 }

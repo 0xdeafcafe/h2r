@@ -32,13 +32,15 @@ workspace_library(
     name = "level-weather",
     crate = "level_weather",
     crate_root = "crates/tools/level-weather/src/lib.rs",
-    description = "A level's weather in Halo 2's own terms: which of the disc's rain or snow a sky document becomes and how its numbers are scaled, and the dry places under a level's roofs as weather polyhedra",
+    description = "A level's weather in Halo 2's own terms: which of the disc's rain, snow or blown specks a sky document becomes and how its numbers are scaled, and the dry places under a level's roofs as weather polyhedra",
     features = [],
     manifest = "crates/tools/level-weather",
     package = "level-weather",
     tree = ":lib-tree",
     version = "0.1.0",
     deps = [
+        "//build/third-party/rust:serde",
+        "//build/third-party/rust:serde_json",
         "//crates/tools/sky-edit:sky-edit",
     ],
 )
@@ -47,13 +49,15 @@ workspace_test(
     name = "unit-tests",
     crate = "level_weather",
     crate_root = "crates/tools/level-weather/src/lib.rs",
-    description = "A level's weather in Halo 2's own terms: which of the disc's rain or snow a sky document becomes and how its numbers are scaled, and the dry places under a level's roofs as weather polyhedra",
+    description = "A level's weather in Halo 2's own terms: which of the disc's rain, snow or blown specks a sky document becomes and how its numbers are scaled, and the dry places under a level's roofs as weather polyhedra",
     features = [],
     manifest = "crates/tools/level-weather",
     package = "level-weather",
     tree = ":test-tree",
     version = "0.1.0",
     deps = [
+        "//build/third-party/rust:serde",
+        "//build/third-party/rust:serde_json",
         "//crates/tools/sky-edit:sky-edit",
     ],
 )

@@ -12,13 +12,17 @@ pub struct Now {
     pub amount: f32,
 }
 
-/// The least of rain or snow that counts.
+/// The least of rain, snow or ash that counts.
 const ANY: f32 = 0.01;
 
 /// What falls says it first, then mist, then the clouds.
 pub fn now(sky: &Sky, hour: f32) -> Now {
-    let (rain, snow) = (day::at(&sky.weather.rain.amount, hour), day::at(&sky.weather.snow.amount, hour));
+    let falls = [&sky.weather.rain, &sky.weather.snow, &sky.weather.ash];
+    let [rain, snow, ash] = falls.map(|fall| day::at(&fall.amount, hour));
     let of = |weather, value| Now { weather, amount: kinds::amount_of(weather, value) };
+    if ash > ANY && ash > rain.max(snow) {
+        return of(Weather::Ash, ash);
+    }
     if snow > ANY && snow >= rain {
         return of(Weather::Snow, snow);
     }

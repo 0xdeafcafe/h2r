@@ -87,7 +87,7 @@ pub struct Dressed {
     /// The source of the map's clouds with depth, once the painted ones they
     /// stand in for are made (`Sky::depth_source`).
     pub clouds: Option<String>,
-    /// The document, of a sky with rain or snow in it.
+    /// The document, of a sky with any weather in it.
     pub falls: Option<Arc<Sky>>,
     /// The disc's weather it is made from ([`Dressed::cut`]).
     pub weather: Option<Arc<Carried>>,
@@ -304,8 +304,9 @@ fn drawn(sky: &Sky, loaded: &Loaded, eye: [f32; 3], rows: usize) -> Result<Dress
     if let Some(clouds) = sky.depth(hour) {
         text.extend_from_slice(format!(" {clouds:?}").as_bytes());
     }
-    if let (Some(falls), _) = workspace::falling(sky) {
-        text.extend_from_slice(format!(" {falls:?} {:?}", sky.weather.dry).as_bytes());
+    if workspace::weather_goes(sky) {
+        let falls = workspace::falling(sky).0;
+        text.extend_from_slice(format!(" {falls:?} {:?} {:?}", sky.weather, sky.wind).as_bytes());
     }
     let key = tags::repo::hex(&tags::repo::sha256(&text));
     let dome = Dome { picture: Arc::new(picture), sky: None, haze, fog, beyond };
@@ -322,14 +323,17 @@ pub(crate) fn lay_clouds(bytes: Vec<u8>, template: &crate::Template, map: &str) 
     built.map(|b| b.bytes).map_err(|why| Error::Sky(format!("its clouds with depth: {why}")))
 }
 
-/// `bytes`, the map `map` as it is built, with the rain or snow of the
+/// `bytes`, the map `map` as it is built, with the weather of the
 /// template's sky in it, and what the report says of it. The map's structure
 /// is laid out anew by each build, so it is laid each time.
 pub(crate) fn lay_weather(bytes: Vec<u8>, template: &crate::Template, map: &str) -> Result<(Vec<u8>, Vec<String>)> {
     let worn = template.worn.as_ref();
-    let Some((sky, disc)) = worn.and_then(|w| w.falls.as_ref().zip(w.weather.as_ref())) else {
+    let Some((worn, sky)) = worn.and_then(|w| Some((w, w.falls.as_ref()?))) else {
         return Ok((bytes, Vec::new()));
     };
+    // Lightning alone needs none of the disc's tags.
+    let none = Carried::default();
+    let disc = worn.weather.as_deref().unwrap_or(&none);
     timing::starts(progress::CLOUDS);
     let built = workspace::lay_weather(&bytes, map, sky, disc).map_err(|why| Error::Sky(format!("its weather: {why}")))?;
     let Some(built) = built else { return Ok((bytes, Vec::new())) };
@@ -466,7 +470,7 @@ impl Dressed {
     pub(crate) fn with_parts(mut self, sky: &Sky, files: Arc<Files>) -> Dressed {
         let more = sky.pieces().next().is_some() || sky.has_clouds(self.worn.hour);
         self.parts = more.then(|| Arc::new((sky.clone(), files)));
-        self.falls = workspace::weather_source(sky).map(|_| Arc::new(sky.clone()));
+        self.falls = workspace::weather_goes(sky).then(|| Arc::new(sky.clone()));
         self
     }
 
@@ -480,7 +484,7 @@ impl Dressed {
         if let Some(sky) = &self.falls {
             match weather(sky, disc) {
                 Ok(tags) => self.weather = tags.map(Arc::new),
-                Err(why) => self.notes.push(format!("nothing falls from it: {why}")),
+                Err(why) => self.notes.push(format!("nothing falls from it in Retail: {why}")),
             }
         }
         let Some(of) = self.parts.take() else { return Ok(()) };

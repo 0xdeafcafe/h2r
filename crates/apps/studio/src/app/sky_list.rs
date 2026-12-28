@@ -253,6 +253,8 @@ pub struct State {
     pub tab: SkyTab,
     /// Asked for from elsewhere: the pane brings the list into view.
     pub show: bool,
+    /// Where the sky is looked at from.
+    pub(super) from: super::sky_from::Kept,
 }
 
 impl State {

@@ -206,6 +206,8 @@ fn rain_and_where_it_is_dry_are_part_of_what_is_worn() {
     sky.weather.dry.push(sky_edit::Volume { shape, floor: 0.0, ceiling: 3.0 });
     let hut = small(&sky).worn.key;
     assert!(clear != wet && wet != hut);
+    sky.weather.lightning.often = 3.0.into();
+    assert_ne!(small(&sky).worn.key, hut, "lightning is in the map too");
 }
 
 /// With nothing brought from a disc a map stays as it is.

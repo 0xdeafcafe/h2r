@@ -306,8 +306,8 @@ pub struct Auto {
 }
 
 /// One tick of the mono mix.
-struct Measure {
-    rms: f64,
+pub(crate) struct Measure {
+    pub(crate) rms: f64,
     /// Sign changes per sample pair.
     zcr: f64,
     /// Energy of the first difference over four times the energy: 0 for
@@ -315,7 +315,7 @@ struct Measure {
     high: f64,
 }
 
-fn measure(wave: &Wave, ticks: usize) -> Vec<Measure> {
+pub(crate) fn measure(wave: &Wave, ticks: usize) -> Vec<Measure> {
     let ch = usize::from(wave.channels.max(1));
     let frames = wave.frames();
     let rate = u64::from(wave.rate);

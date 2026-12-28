@@ -141,7 +141,7 @@ fn all(sky: &mut Sky) -> Vec<(String, Slot<'_>)> {
         }
     }
     let weather = &mut sky.weather;
-    for (id, fall) in [("rain", &mut weather.rain), ("snow", &mut weather.snow)] {
+    for (id, fall) in [("rain", &mut weather.rain), ("snow", &mut weather.snow), ("ash", &mut weather.ash)] {
         out.extend(number(id, "amount", &mut fall.amount, share, ""));
         out.extend(number(id, "speed", &mut fall.speed, [0.01, 1_000.0], "units a second"));
     }

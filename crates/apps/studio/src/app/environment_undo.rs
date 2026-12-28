@@ -367,6 +367,16 @@ pub(super) fn take_clouds(app: &mut App) -> Option<Option<clouds::Layer>> {
 }
 
 impl App {
+    /// The level's own sky as it was before the newest change of it that Undo
+    /// can take back.
+    pub(super) fn sky_step(&self) -> Option<&env::level_sky::Before> {
+        self.pairing.environment.history.steps(true).find_map(|step| match step {
+            Step::LevelSky(before) => Some(before),
+            Step::LevelColours(many) => many.sky.as_ref(),
+            _ => None,
+        })
+    }
+
     /// Whether Undo and Redo are the Sky tool's: it is the level's
     /// tab in front, a pane of the level's own sky or water is
     /// (`App::level_docs_in_front`), or many of their colours are being changed

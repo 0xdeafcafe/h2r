@@ -61,6 +61,8 @@ const TOGETHER: &[(&[&str], Means)] = &[
     (&["thunder", "storms"], of(Weather::Storm)),
     (&["rain", "storm"], of(Weather::Storm)),
     (&["snow", "storm"], So(Weather::Snow, 1.0)),
+    (&["ash", "storm"], So(Weather::Ash, 1.0)),
+    (&["ash", "cloud"], of(Weather::Ash)),
     (&["golden", "hour"], Hour(When::Evening)),
     (&["blue", "hour"], Hour(When::Dusk)),
     (&["first", "light"], Hour(When::Dawn)),
@@ -119,6 +121,9 @@ fn word(word: &str) -> Option<Means> {
         "snow" | "snows" | "snowing" | "snowy" | "snowfall" | "snowed" | "wintry" => of(Weather::Snow),
         "flurry" | "flurries" => So(Weather::Snow, 0.2),
         "blizzard" | "snowstorm" | "whiteout" => So(Weather::Snow, 1.0),
+        "ash" | "ashes" | "ashy" | "ashfall" | "smoky" | "volcano" | "volcanic" => of(Weather::Ash),
+        "ember" | "embers" | "cinders" => So(Weather::Ash, 0.3),
+        "eruption" | "erupting" => So(Weather::Ash, 1.0),
         "mist" | "misty" | "mists" | "fog" | "foggy" | "fogs" => of(Weather::Mist),
         "haze" | "hazy" => So(Weather::Mist, 0.0),
         "murky" => So(Weather::Mist, 0.8),
@@ -317,7 +322,7 @@ impl Heard {
 
     fn no_weather(&mut self, weather: Weather) {
         match weather {
-            Weather::Rain | Weather::Snow => self.none_of(Row::Falls),
+            Weather::Rain | Weather::Snow | Weather::Ash => self.none_of(Row::Falls),
             Weather::Mist => self.none_of(Row::Fog),
             Weather::Storm => {
                 self.none_of(Row::Falls);
@@ -355,8 +360,9 @@ impl Heard {
         self.settle();
         let had = |weather: Weather| self.weathers.iter().find(|(w, _)| *w == weather).copied();
         // The weather that says the most leads, and what goes with it goes in.
-        const LEADS: [Weather; 7] = [
+        const LEADS: [Weather; 8] = [
             Weather::Storm,
+            Weather::Ash,
             Weather::Snow,
             Weather::Rain,
             Weather::Overcast,
@@ -382,7 +388,7 @@ impl Heard {
         if self.lightning {
             match weather {
                 Some(Weather::Storm) => {}
-                Some(Weather::Snow) => lightning = Some(4.0),
+                Some(Weather::Snow | Weather::Ash) => lightning = Some(4.0),
                 Some(Weather::Rain) | None => weather = Some(Weather::Storm),
                 Some(_) => lightning = Some(4.0),
             }

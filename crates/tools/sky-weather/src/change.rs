@@ -90,6 +90,7 @@ impl To {
             Row::Falls => {
                 self.sky.weather.rain.amount = number(made.rain);
                 self.sky.weather.snow.amount = number(made.snow);
+                self.sky.weather.ash.amount = number(made.ash);
             }
             Row::Lightning => self.sky.weather.lightning.often = number(made.lightning),
             Row::Sound => self.sky.weather.sound = sound(weather).map(str::to_owned),
@@ -195,6 +196,7 @@ impl To {
             Row::Falls => {
                 self.sky.weather.rain.amount = number(0.0);
                 self.sky.weather.snow.amount = number(0.0);
+                self.sky.weather.ash.amount = number(0.0);
             }
             Row::Lightning => self.sky.weather.lightning.often = number(0.0),
             Row::Sound => self.sky.weather.sound = None,
@@ -313,7 +315,7 @@ fn between(sky: &Sky, next: &Sky) -> (Vec<Op>, Vec<Row>) {
     if is != was {
         ops.push(Op::Weather { weather: is.clone() });
     }
-    if (&is.rain, &is.snow) != (&was.rain, &was.snow) {
+    if (&is.rain, &is.snow, &is.ash) != (&was.rain, &was.snow, &was.ash) {
         rows.push(Row::Falls);
     }
     if is.lightning != was.lightning {

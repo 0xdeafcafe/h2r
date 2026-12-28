@@ -26,8 +26,8 @@ const VIEW: MethodDef = def(
 
 const DO: MethodDef = def(
     m::LIPS_DO,
-    "Do what a press on the Lips screen does, to the line lips.view shows, or to the tag, range and permutation given. One step of Undo. `do` is from_words (the shapes the words need); from_sound {file? (WAV or FLAC)|line? (a row of the Voices batch that was said)} (as far open as it is loud); fit (put the words where they are said again); revert (the curve the sound came with, or the one saved for it; the words stay); words {text}; word {word,from?,to?}; shape {word,piece,shape?,much?,from?,to?}; open {open,at?} (a key; default at the playhead); keys {keys} (all of them); between {shape:linear|smooth} (how the mouth keys join); face_key {track:brows|blinks,at?,value}; face_keys {track:brows|blinks,keys} (all keys on one portrait track); paste_keys {mouth?,brows?,blinks?} (merge keys at their absolute ticks); unkey (the keys lips.view picked); finish {gain? (0 to 4),softer? (0 to 0.95)}; speaker {who?} (a biped, or none for the one the sound names). From and to are ticks, 30 a second",
-    r#"{"do":"string","tag?":"string","range?":"integer","permutation?":"integer","text?":"string","word?":"integer","piece?":"integer","shape?":"closed|open|round|teeth|wide or linear|smooth for between","much?":"number (0 to 1)","from?":"number","to?":"number","track?":"brows|blinks","value?":"number (0 to 1)","at?":"integer (a tick)","open?":"number (0 to 1)","keys?":"[{tick,value}]","mouth?":"[{tick,value}]","brows?":"[{tick,value}]","blinks?":"[{tick,value}]","gain?":"number","softer?":"number","file?":"string","line?":"integer","who?":"string"}"#,
+    "Do what a press on the Lips screen does, to the line lips.view shows, or to the tag, range and permutation given. One step of Undo. `do` is from_words (the shapes the words need); from_sound {file? (WAV or FLAC)|line? (a row of the Voices batch that was said)} (as far open as it is loud); fit (put the words where they are said again); revert (the curve the sound came with, or the one saved for it; the words stay); match_sound {lines?} (move the mouth to its sound by as far as it runs behind it or ahead of it, worked out from the two; refused when they already match. With lines, every mouth of each of them, each by its own distance, as one step of Undo); words {text}; word {word,from?,to?}; shape {word,piece,shape?,much?,from?,to?}; open {open,at?} (a key; default at the playhead); keys {keys} (all of them); between {shape:linear|smooth} (how the mouth keys join); face_key {track:brows|blinks,at?,value}; face_keys {track:brows|blinks,keys} (all keys on one portrait track); paste_keys {mouth?,brows?,blinks?} (merge keys at their absolute ticks); unkey (the keys lips.view picked); finish {gain? (0 to 4),softer? (0 to 0.95)}; speaker {who?} (a biped, or none for the one the sound names). From and to are ticks, 30 a second",
+    r#"{"do":"string","tag?":"string","range?":"integer","permutation?":"integer","text?":"string","word?":"integer","piece?":"integer","shape?":"closed|open|round|teeth|wide or linear|smooth for between","much?":"number (0 to 1)","from?":"number","to?":"number","track?":"brows|blinks","value?":"number (0 to 1)","at?":"integer (a tick)","open?":"number (0 to 1)","keys?":"[{tick,value}]","mouth?":"[{tick,value}]","brows?":"[{tick,value}]","blinks?":"[{tick,value}]","gain?":"number","softer?":"number","file?":"string","line?":"integer","lines?":"[string] (snd! tags, for match_sound)","who?":"string"}"#,
     r#"{"did":"string","by":"sound|missing|loudness|words|hand|face","gain":"number","softer":"number","words":"integer","unheard":"integer (words nothing was found for)","keys":"integer","edited":"boolean"}"#,
     r#"{"tag":"snd!:objects\\test\\blaster","do":"from_sound"}"#,
 );
@@ -231,13 +231,47 @@ fn answer(app: &mut App) -> Reply {
     }))
 }
 
+/// Move the mouths of `lines` to their sounds, as the button does with many
+/// lines picked.
+fn matched(app: &mut App, lines: Vec<String>) -> Reply {
+    let mut ids = BTreeSet::new();
+    for line in &lines {
+        let id = super::tag_fields::resolve(app, &P(&json!({"tag": line})))?;
+        if !app.shown_tags().tag(id).is_some_and(|t| t.group.0 == *b"snd!") {
+            return Err(invalid(format!("lines: {line} is not a snd! of the level")));
+        }
+        ids.insert(id);
+    }
+    if ids.is_empty() {
+        return Err(invalid("lines: name one or more"));
+    }
+    app.lips.said = None;
+    app.lips_match(&ids);
+    // A page reads the disc between two frames: the rest go as it draws.
+    for _ in 0..=ids.len() {
+        app.lips_match_step();
+    }
+    match app.lips.said.clone() {
+        Some(Ok(did)) => Ok(json!({"did": did, "lines": ids.len()})),
+        Some(Err(why)) => Err(err(code::REFUSED, why)),
+        None => Ok(json!({"did": "The lines are still being read. lips.view's said has what came of them", "lines": ids.len()})),
+    }
+}
+
 fn act(app: &mut App, p: &P) -> Reply {
     // Which line it is is not a part of what is done to it.
     let mut own = p.0.as_object().cloned().unwrap_or_default();
     for name in ["tag", "range", "permutation"] {
         own.remove(name);
     }
+    let lines = own.remove("lines");
     let act: Act = read("", &Value::Object(own))?;
+    if let Some(lines) = lines {
+        if act != (Act::MatchSound {}) {
+            return Err(invalid("lines: match_sound alone takes many"));
+        }
+        return matched(app, read("lines", &lines)?);
+    }
     follow(app, p)?;
     let did = app.lips_act(&act).map_err(|e| err(code::REFUSED, e))?;
     let s = front(app)?;

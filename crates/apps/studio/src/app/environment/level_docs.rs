@@ -187,6 +187,11 @@ impl<T: Send + 'static> Bake<T> {
         true
     }
 
+    /// One is being made.
+    pub(super) fn busy(&self) -> bool {
+        self.out.is_some()
+    }
+
     pub(super) fn wants(&self, of: Of) -> bool {
         self.out.is_none() && self.of != Some(of)
     }
@@ -243,6 +248,8 @@ pub struct Own {
     pub(super) made: Option<level_sky::Made>,
     pub(super) sky_drawn: Bake<level_sky::Drawn>,
     pub(super) water_drawn: Bake<level_water::Drawn>,
+    /// How many dry places a map is given ([`super::level_roofs`]).
+    pub(super) roofs: Bake<usize>,
     /// The ready-made look that is pointed at.
     pub(super) tried: Option<level_look::Tried>,
     ground: Option<(Lay, Arc<Ground>)>,

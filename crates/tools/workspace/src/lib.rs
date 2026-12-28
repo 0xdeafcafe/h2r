@@ -296,8 +296,8 @@ pub use delta::{image, unimage};
 pub use edit::{BlockLine, Op, SetLine, TagEdit, edits_text, hex_bytes, hex_text, parse_edits};
 pub use firefight_sets::sets as wave_sets;
 pub use fog_item::{lay_clouds, lay_fog};
-pub use weather::{lay_weather, weather_source};
-pub use level_weather::now as falling;
+pub use weather::{dry_places, lay_weather, weather_source};
+pub use level_weather::{goes as weather_goes, now as falling};
 pub use plants_item::lay_plants;
 pub use game::{
     CACHE_DIR, Entry, GameSet, Listed, LoosePackage, Off, Origin, PACKAGES_DIR, baked, loose,

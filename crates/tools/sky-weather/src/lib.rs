@@ -26,6 +26,7 @@ pub enum Weather {
     Rain,
     Storm,
     Snow,
+    Ash,
     Mist,
 }
 
@@ -33,7 +34,7 @@ pub enum Weather {
 pub const USUAL: f32 = 0.7;
 
 impl Weather {
-    pub const ALL: [Weather; 8] = [
+    pub const ALL: [Weather; 9] = [
         Weather::Clear,
         Weather::Fair,
         Weather::Cloudy,
@@ -41,6 +42,7 @@ impl Weather {
         Weather::Rain,
         Weather::Storm,
         Weather::Snow,
+        Weather::Ash,
         Weather::Mist,
     ];
 
@@ -53,6 +55,7 @@ impl Weather {
             Weather::Rain => "Rain",
             Weather::Storm => "Storm",
             Weather::Snow => "Snow",
+            Weather::Ash => "Ash",
             Weather::Mist => "Mist",
         }
     }
@@ -67,6 +70,7 @@ impl Weather {
             Weather::Rain => "Dark cloud, rain, haze and a wind",
             Weather::Storm => "Black cloud, heavy rain, lightning and a gale",
             Weather::Snow => "White cloud, falling snow and a pale haze",
+            Weather::Ash => "Slow flakes of ash in a brown haze, and a dim, warm light",
             Weather::Mist => "Thick mist on the ground, and a weak sun",
         }
     }
@@ -87,7 +91,7 @@ pub enum Row {
     Light,
     Fog,
     Wind,
-    /// Rain and snow.
+    /// Rain, snow and ash.
     Falls,
     Lightning,
     Sound,
@@ -115,7 +119,7 @@ impl Row {
             Row::Light => "Sky light",
             Row::Fog => "Fog",
             Row::Wind => "Wind",
-            Row::Falls => "Rain and snow",
+            Row::Falls => "Rain, snow and ash",
             Row::Lightning => "Lightning",
             Row::Sound => "Sound",
         }

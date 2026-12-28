@@ -9,6 +9,7 @@ mod fft;
 pub mod flac;
 pub mod fx;
 pub mod generate;
+pub mod lag;
 pub mod lipsync;
 pub mod loops;
 pub mod mix;

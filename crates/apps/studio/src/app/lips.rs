@@ -23,6 +23,7 @@ use std::sync::Arc;
 use content::package::Kind;
 use map::TagId;
 use serde::{Deserialize, Serialize};
+use sound_edit::lag;
 use sound_edit::lipsync::{self, AutoOptions, Key};
 use sound_edit::words::{self, Amounts, Shape, Word};
 use tags::localization::{Language, Localization};
@@ -34,6 +35,7 @@ use super::lipsync::{AutoSource, TOLERANCE};
 use super::lipsync_face::{Actor, ActorSource, FaceView, leaf};
 
 mod face;
+pub(crate) mod matching;
 pub(crate) use face::FaceTrack;
 use super::shell::Page;
 use super::{App, frame};
@@ -144,6 +146,20 @@ impl Sheet {
         } else {
             self.keys.clone()
         }
+    }
+
+    /// Move the curve `by` ticks earlier (later under 0). The words, the
+    /// brows and the blinks were put where the sound is: they stay.
+    fn earlier(&mut self, by: i32) -> Result<(), String> {
+        let ticks = self.base.len();
+        if self.keys.is_empty() {
+            self.base = lag::earlier(&self.base, by);
+        } else {
+            self.keys = lag::keys_earlier(&self.keys, by, ticks);
+            self.base = lipsync::draw_keys(&self.keys, ticks, self.between)?;
+        }
+        self.by = By::Hand;
+        Ok(())
     }
 
     /// Draw the curve again when it is the words'.
@@ -318,6 +334,13 @@ pub struct Bench {
     actors: Option<(GraphKey, usize, Arc<[Actor]>)>,
     speaker: Option<(GraphKey, Option<(TagId, ActorSource)>)>,
     face_rig: Option<(GraphKey, Arc<super::anim::face::FaceRig>)>,
+    /// How far the mouth in front is behind its sound, and which that was
+    /// worked out for.
+    behind: Option<(TagId, Take, Arc<[u8]>, Result<i32, String>)>,
+    /// The lines picked in the list, beside the one in front.
+    pub picked: BTreeSet<TagId>,
+    /// The picked lines whose mouths are being moved.
+    matching: Option<matching::Matching>,
 }
 
 impl Default for Bench {
@@ -355,6 +378,9 @@ impl Default for Bench {
             actors: None,
             speaker: None,
             face_rig: None,
+            behind: None,
+            picked: BTreeSet::new(),
+            matching: None,
         }
     }
 }
@@ -411,6 +437,8 @@ pub enum Act {
     Fit {},
     /// The curve the sound came with, or the one that was saved for it.
     Revert {},
+    /// Move the curve to where the sound is, by as far as it is behind it.
+    MatchSound {},
     /// What is said. The words are fitted again.
     Words { text: String },
     /// Move a word, or one end of it. Ticks.
@@ -550,6 +578,11 @@ impl App {
         let of = Some(self.sound_key(id));
         if self.lips.of != of {
             let bench = &mut self.lips;
+            // Another level has other lines.
+            if bench.of.as_ref().map(|o| &o.0) != of.as_ref().map(|o| &o.0) {
+                bench.picked.clear();
+                bench.matching = None;
+            }
             (bench.of, bench.take) = (of, (0, 0));
             (bench.view, bench.showing) = (FaceView::default(), None);
             bench.rest();
@@ -956,6 +989,15 @@ impl App {
                 };
                 sheet.draw(own, by);
                 said.to_owned()
+            }
+            Act::MatchSound {} => {
+                let by = self.lips_behind(s)?;
+                if by == 0 {
+                    return Err(matching::MATCHES.to_owned());
+                }
+                sheet.earlier(by)?;
+                self.lips.keys.clear();
+                format!("Moved the mouth {}", matching::moved(by))
             }
             Act::Word { word, from, to } => {
                 let was = sheet.words.get(*word).ok_or_else(|| no_word(*word, sheet))?;

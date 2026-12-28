@@ -1652,6 +1652,22 @@ fn a_decal_is_picked_at_the_right_and_goes_down_where_the_picture_is_pressed() {
 }
 
 #[test]
+fn the_sky_before_is_in_the_picture_while_the_button_is_down() {
+    world_of([1440.0, 2800.0], "world-sky-before", |h, app| {
+        press(h, app, "strip-world>##sky");
+        press(h, app, "pane-world-sky>###sky-weather-rain");
+        press(h, app, "pane-world-sky>###sky-weather-storm");
+        let storm = app.level_sky().cloned();
+        h.step(app, &Step::Move("tools-world>##sky-before".into())).unwrap();
+        h.step(app, &Step::Down).unwrap();
+        let asked = app.sky_asked().expect("the sky before is shown");
+        assert_eq!(sky_weather::now(&asked, app.sky_hour()).weather, sky_weather::Weather::Rain);
+        h.step(app, &Step::Up).unwrap();
+        assert_eq!(app.level_sky().cloned(), storm, "the level keeps its own");
+    });
+}
+
+#[test]
 fn a_weather_card_sets_all_of_the_sky_in_one_step_and_a_locked_row_stays() {
     world_of([1440.0, 2800.0], "world-weather", |h, app| {
         press(h, app, "strip-world>##sky");
@@ -1670,7 +1686,15 @@ fn a_weather_card_sets_all_of_the_sky_in_one_step_and_a_locked_row_stays() {
         let storm = app.level_sky().unwrap();
         assert_eq!(storm.wind, rain.wind, "a locked row stays");
         assert_ne!(storm.weather, rain.weather);
+        for part in ["###sky-lightning-strength", "###sky-lightning-near", "###sky-lightning-far", "###sky-thunder"] {
+            assert!(h.scene.find(&format!("{SKY}>{part}")).is_ok(), "{part}");
+        }
         press(h, app, "pane-world-sky>###sky-undo");
         assert_eq!(app.level_sky(), Some(&rain), "one pick is one step");
+        press(h, app, "pane-world-sky>###sky-weather-ash");
+        assert_eq!(app.weather_now().unwrap().weather, sky_weather::Weather::Ash);
+        for part in ["###sky-ash-amount", "###sky-ash-speed"] {
+            assert!(h.scene.find(&format!("{SKY}>{part}")).is_ok(), "{part}");
+        }
     });
 }

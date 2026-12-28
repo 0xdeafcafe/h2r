@@ -218,7 +218,7 @@ pub const KINDS: &[KindRow] = &[
     },
     KindRow {
         label: "Sky, fog, clouds and world",
-        groups: &[b"sky ", b"fog ", b"clds", b"wrld"],
+        groups: &[b"sky ", b"fog ", b"clds", b"wrld", b"wthr"],
         editor: Editor::TagDataPanel,
         preview: Preview::Viewport,
         subject: Subject::Level,
@@ -372,6 +372,7 @@ const GROUP_WORDS: &[([u8; 4], &str)] = &[
     (*b"wgtz", "UI globals"),
     (*b"wigl", "Shared UI globals"),
     (*b"wrld", "World"),
+    (*b"wthr", "Weather"),
 ];
 
 /// A group's code in lower case, keeping a trailing space (`BIPD` and
@@ -494,6 +495,7 @@ pub fn extension_known(group: FourCC) -> Option<&'static str> {
         b"wigl" => "user_interface_list_skin_definition",
         b"wgeo" => "wide_geometry",
         b"wrld" => "world",
+        b"wthr" => "weather",
         b"<fx>" => "effect_collection",
         _ => return None,
     })

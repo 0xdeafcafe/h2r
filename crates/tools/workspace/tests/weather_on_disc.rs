@@ -1,4 +1,4 @@
-//! Rain and snow laid in levels of the disc as a package's build lays them
+//! Rain, snow and ash laid in levels of the disc as a package's build lays them
 //! (docs/apps/studio/weather.md), read back from the built file. Writes no map.
 //!
 //! ```sh
@@ -15,6 +15,7 @@ use std::time::Instant;
 use anyhow::{Context, ensure};
 use content::package::{Lock, Manifest, Package};
 use content_hash::Sha256;
+use level_weather::Kind;
 use map::{FourCC, Map, TagId};
 use tags::decorators::read_bsp;
 use tags::geometry::TagView;
@@ -38,17 +39,21 @@ struct Has {
 fn weather_on_disc() {
     let tree = PathBuf::from(std::env::var("H2_TAGS").expect("H2_TAGS is the tag tree"));
     for name in LEVELS {
-        for snow in [false, true] {
-            lays(&tree, name, snow).unwrap_or_else(|why| panic!("{name}: {why:#}"));
+        for kind in [Kind::Rain, Kind::Snow, Kind::Ash] {
+            lays(&tree, name, kind).unwrap_or_else(|why| panic!("{name}: {why:#}"));
         }
     }
 }
 
-fn lays(tree: &Path, name: &str, snow: bool) -> anyhow::Result<()> {
+fn lays(tree: &Path, name: &str, kind: Kind) -> anyhow::Result<()> {
     let mut file = Vec::new();
     tags::repo::StoreFile::open(tree, name)?.read_to_end(&mut file)?;
     let mut sky = sky_edit::Sky::default();
-    let fall = if snow { &mut sky.weather.snow } else { &mut sky.weather.rain };
+    let fall = match kind {
+        Kind::Rain => &mut sky.weather.rain,
+        Kind::Snow => &mut sky.weather.snow,
+        Kind::Ash => &mut sky.weather.ash,
+    };
     fall.amount = 0.6.into();
     let source = format!("{name}.weather.json");
     let text = serde_json::to_vec(&sky)?;
@@ -59,6 +64,7 @@ fn lays(tree: &Path, name: &str, snow: bool) -> anyhow::Result<()> {
     let loaded = Loaded { package, files: [(source, text)].into() };
     let target = Target { name, scope: workspace::scope_of_bytes(&file).context("no map")? };
     let before = show("before", &file)?;
+    let counted = workspace::dry_places(&mut Map::from_reader(Cursor::new(&file[..]))?, &sky.weather.dry).map_err(anyhow::Error::msg)?;
     let began = Instant::now();
     let built = workspace::build_map_settled(&file[..], &[loaded], &target, &["rain".to_owned()].into(), Some(&mut workspace::assets::Takes(tree.to_owned())));
     let built = built.map_err(anyhow::Error::msg)?;
@@ -70,6 +76,8 @@ fn lays(tree: &Path, name: &str, snow: bool) -> anyhow::Result<()> {
     ensure!(built.report.skipped.is_empty(), "{:?}", built.report.skipped);
     ensure!(before.len() == after.len(), "it has as many structures as before");
     ensure!(after.iter().any(|has| has.wet > 0), "it falls somewhere");
+    let dry: usize = after.iter().filter(|has| has.wet > 0).map(|has| has.dry).sum();
+    ensure!(counted == dry, "Studio says {counted} dry places and the build has {dry}");
     for (was, now) in before.iter().zip(&after) {
         ensure!(now.clusters == was.clusters, "it has the clusters it had");
         ensure!(now.dry <= 32, "the game reads 32 at the most, and it has {}", now.dry);

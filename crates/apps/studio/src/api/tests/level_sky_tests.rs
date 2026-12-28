@@ -180,10 +180,12 @@ fn a_weather_is_one_call_and_one_step() {
     let kept = starter_map::sky::read(&sources(&t)).unwrap().expect("it is in the package");
     assert_eq!(Some(&kept), app.level_sky());
 
+    assert_eq!(call(&mut api, &mut app, m::LEVEL_SKY_STATE, json!({}))["before"], json!(null), "it had none of its own");
     let storm = call(&mut api, &mut app, m::LEVEL_SKY_WEATHER, json!({"weather": "storm", "amount": 1.0, "locked": ["wind"]}));
     assert_eq!((&storm["weather"], &storm["locked"]), (&json!("storm"), &json!(["wind"])));
     let rows = storm["rows"].as_array().unwrap();
     assert!(rows.contains(&json!("lightning")) && !rows.contains(&json!("wind")), "{rows:?}");
+    assert_eq!(call(&mut api, &mut app, m::LEVEL_SKY_STATE, json!({}))["before"], json!("Rain, 18:50"));
     call(&mut api, &mut app, m::LEVEL_SKY_UNDO, json!({}));
     assert_eq!(app.weather_said().as_deref(), Some("Rain, 18:50"));
 

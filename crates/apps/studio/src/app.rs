@@ -193,6 +193,7 @@ pub mod sky_pick;
 pub mod world_pick;
 pub mod sky_presets;
 pub mod sky_library;
+pub mod sky_from;
 pub mod sky_list;
 pub mod sky_place;
 /// The page's, which its own build has no tests for.

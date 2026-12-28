@@ -22,6 +22,7 @@ pub mod clusters;
 pub(crate) mod level_clouds;
 pub(crate) mod level_docs;
 pub(crate) mod level_look;
+pub mod level_roofs;
 pub(crate) mod level_sky;
 pub(crate) mod level_water;
 #[cfg(feature = "native")]

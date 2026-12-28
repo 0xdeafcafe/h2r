@@ -23,6 +23,10 @@ pub struct Desk {
     run: Option<u64>,
 }
 
+/// Why there is no sky from before to show.
+const NOT_CHANGED: &str = "Nothing of the sky was changed";
+const BUILT_WITH: &str = "Before its last change the level had the sky it was built with. Undo shows that";
+
 /// What a pick did, in words.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Done {
@@ -86,6 +90,22 @@ impl App {
         let pick = Pick { weather: Some(weather), ..Pick::default() };
         if let Ok(change) = self.weather_of(&pick, &self.weather_locked().to_vec()) {
             self.sky_show(change.sky);
+        }
+    }
+
+    /// The weather and the hour of the sky before its last change, or why that
+    /// cannot be shown.
+    pub fn sky_before(&self) -> Result<String, &'static str> {
+        let sky = self.sky_step().ok_or(NOT_CHANGED)?.sky().ok_or(BUILT_WITH)?;
+        let hour = sky.day.hour(0.0);
+        Ok(format!("{}, {}", sky_weather::now(sky, hour).weather.name(), clock(hour)))
+    }
+
+    /// Shows the level under the sky it had before the last change of it. Asked
+    /// for each frame, as a weather is.
+    pub fn sky_before_show(&mut self) {
+        if let Some(sky) = self.sky_step().and_then(|step| step.sky()).cloned() {
+            self.sky_show(sky);
         }
     }
 

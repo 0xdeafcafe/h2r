@@ -75,6 +75,12 @@ the file as it is.
 | Structure, collision, placements, models, animations, strings, cutscenes | the World, Blender, the packages | as they are | kept |
 | The sky, its fog, the planar fog | the sky screen | as they are | kept |
 | Clouds with depth | the sky screen | the painted ones they stand in for, standing still ([the sky of a map made here](water-and-sky.md)) | left out |
+| Rain, snow | the Weather tab | Halo 2's own flat sheets, dry under the same roofs ([weather.md](weather.md)) | turned into |
+| Ash | the Weather tab | the disc's own sheets of blown specks, in the ash's colour | turned into |
+| The lighter of two falls at once | the Weather tab | nothing: a level has one kind of weather there | left out |
+| Lightning, thunder, the weather's sound, a row each | the Weather tab | nothing | left out |
+| Gusts | the Weather tab | how hard they blow; when they blow is the original's own | turned into |
+| More than 32 dry places in a part of a level | the roofs, and the document's own | joined until there are 32 | turned into |
 | The light of the sky (Evolve) | the sky screen | the lightmaps baked into the level | turned into |
 | Lightmaps of our own bake | the package | the ones in the level, coarser | turned into |
 | A picture larger than any on the disc | its `bitm` tag | half the bytes with the same colours, else a smaller copy of it | turned into |
