@@ -384,8 +384,14 @@ pub(crate) fn swap(mass: &Mass, other: &Mass, block: &Block, moved: &Transform) 
 /// Where a ray first meets a building, how far along, and the way out of the
 /// face there.
 pub fn hit(mass: &Mass, from: Vec3, way: Vec3) -> Option<(Vec3, Vec3)> {
-    let mut best: Option<(f32, Vec3)> = None;
-    for s in &mass.skins {
+    hit_of(mass, from, way, |_| true).map(|(_, there, normal)| (there, normal))
+}
+
+/// As [`hit`] of the faces `keep` wants, by their place in the mass, and
+/// which of them it is.
+pub fn hit_of(mass: &Mass, from: Vec3, way: Vec3, keep: impl Fn(usize) -> bool) -> Option<(usize, Vec3, Vec3)> {
+    let mut best: Option<(f32, usize)> = None;
+    for (i, s) in mass.skins.iter().enumerate().filter(|(i, _)| keep(*i)) {
         let [a, b, c] = s.points();
         let (ab, ac) = (sub(b, a), sub(c, a));
         let p = cross(way, ac);
@@ -402,12 +408,13 @@ pub fn hit(mass: &Mass, from: Vec3, way: Vec3) -> Option<(Vec3, Vec3)> {
             continue;
         }
         if best.is_none_or(|(had, _)| far < had) {
-            best = Some((far, s.normal()));
+            best = Some((far, i));
         }
     }
-    best.map(|(far, normal)| {
+    best.map(|(far, i)| {
+        let normal = mass.skins[i].normal();
         let normal = scale(normal, 1.0 / length(normal).max(1e-9));
-        (add(from, scale(way, far)), normal)
+        (i, add(from, scale(way, far)), normal)
     })
 }
 

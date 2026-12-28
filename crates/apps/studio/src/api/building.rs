@@ -1,7 +1,7 @@
 //! `building.*` (docs/apps/studio/building-tool.md, "In Studio"): buildings
 //! made of whole structures of the disc, offered, changed in hand and stood
-//! in the open map. The Building tool of the World makes the same calls
-//! (`app::building`).
+//! in the open map, and those made of single pieces (`rooms`). The Building
+//! tool of the World makes the same calls (`app::building`).
 //!
 //! A call that starts work waits a moment for it. While it goes on the answer
 //! has `working`, and `building.get` gives what came of it.
@@ -17,8 +17,10 @@ use studio_proto::{code, method as m};
 use super::structure::{built, import_bake, opt_bool, rpc};
 use super::{MethodDef, P, Provider, Reply, def, err};
 use crate::App;
-use crate::app::building::{Ask, COUNT, InHand, Like, Move, Offered};
+use crate::app::building::{Ask, COUNT, Filed, InHand, Like, Move, Offered};
 use crate::app::map_pack::Picture;
+
+mod rooms;
 
 /// How long a call waits for a step, and for one that may read the disc.
 const WAIT: Duration = Duration::from_secs(5);
@@ -26,16 +28,16 @@ const GLANCE: Duration = Duration::from_millis(250);
 /// How long a picture's file is kept.
 const PICTURE_KEPT: Duration = Duration::from_secs(24 * 60 * 60);
 
-const STATE: &str = r#"{"style":"string|null","working":"{doing,done,of}|null","problem":"string|null","offer":"{style,seed,tried,cards:[{id,from,size,triangles,doors,windows,did:[string],picture}]}","hand":"{name,style,from,size,triangles,doors,windows,did:[string],handles:[{id,pulls,at,out,notch,adds,drops}],parts:[{id,kind,at,out,size,height,heights}],checks:[{name,ok,says}],stands:number|null,pictures:[string]}|null","fits":"{handle,list:[{with,does,size,triangles,picture}]}|null","files":"[string]","can_undo":"boolean","can_redo":"boolean"}"#;
+const STATE: &str = r#"{"style":"string|null","working":"{doing,done,of}|null","problem":"string|null","offer":"{style,seed,tried,cards:[{id,from,size,triangles,doors,windows,did:[string],picture}]}","reading":"[levels read,of]|null","hand":"{made: whole,name,style,from,size,triangles,doors,windows,did:[string],handles:[{id,pulls,at,out,notch,adds,drops}],parts:[{id,kind,at,out,size,height,heights}],checks:[{name,ok,says}],stands:number|null,pictures:[string]}, or of single pieces {made: pieces,name,style,from,levels:[read,of],reading,triangles,stands,floors:[string],floor_height,sides,broken,seed,rooms:[{id,name,floor,middle,size,ground,ways_in,light,pieces}],edges:[{edge,name,room,side,length,at}],pieces:[{id,room,from,fits,filled}],checks:[{name,ok,warning,says}],picked,in_hand:{piece,way,name,fits}|null,more:[{more,seed,pieces,open_edges,picture}]}|null","fits":"{handle,list:[{with,does,size,triangles,picture}]}|null","files":"[string]","can_undo":"boolean","can_redo":"boolean"}"#;
 
-const GOT: &str = r#"{"style":"string|null","working":"{doing,done,of}|null","problem":"string|null","offer":"as building.offer","hand":"as building.offer","fits":"as building.offer","files":"[string]","can_undo":"boolean","can_redo":"boolean","file?":"{name,path,document}"}"#;
+const GOT: &str = r#"{"style":"string|null","working":"{doing,done,of}|null","problem":"string|null","reading":"[levels read,of]|null","offer":"as building.offer","hand":"as building.offer","fits":"as building.offer","files":"[string]","can_undo":"boolean","can_redo":"boolean","file?":"{name,path,document}"}"#;
 
 /// The `building.*` methods.
 pub struct Building;
 
 impl Provider for Building {
     fn methods(&self) -> Vec<MethodDef> {
-        vec![
+        let mut all = vec![
             def(
                 m::BUILDING_STYLES,
                 "The styles a building can be made in: one for each level of the disc at hand whose structures are known, and those of a few levels built by the same hands first. A building is made of one style's structures only. NO_DOCUMENT with no Halo 2 disc at hand",
@@ -113,7 +115,9 @@ impl Provider for Building {
                 GOT,
                 "{}",
             ),
-        ]
+        ];
+        all.extend(rooms::methods());
+        all
     }
 
     fn call(&mut self, app: &mut App, method: &str, params: &Value) -> Option<Reply> {
@@ -126,13 +130,14 @@ impl Provider for Building {
             m::BUILDING_PARTS => Some(in_hand(app).map(|hand| json!({"parts": parts(hand)}))),
             m::BUILDING_STEP => Some(step(app, &p)),
             m::BUILDING_FITS => Some(fits(app, &p)),
+            m::BUILDING_CHECKS if app.building.rooms().is_some() => app.building.rooms().map(|hand| Ok(rooms::checks(hand))),
             m::BUILDING_CHECKS => {
                 Some(in_hand(app).map(|hand| json!({"ok": hand.checks.iter().all(|c| c.ok), "checks": hand.checks})))
             }
             m::BUILDING_PLACE => Some(place(app, &p)),
             m::BUILDING_SAVE => Some(save(app, &p)),
             m::BUILDING_GET => Some(get(app, &p)),
-            _ => None,
+            _ => rooms::call(app, method, &p),
         }
     }
 }
@@ -142,6 +147,9 @@ fn invalid(why: impl Into<String>) -> RpcError {
 }
 
 fn in_hand(app: &App) -> Result<&InHand, RpcError> {
+    if app.building.rooms().is_some() {
+        return Err(err(code::REFUSED, "the building in hand is made of single pieces: building.pick and building.pieces work on it"));
+    }
     let hand = app.building.hand().map(|h| &**h);
     hand.ok_or_else(|| err(code::REFUSED, "no building is in hand: open a card or a file with building.open"))
 }
@@ -154,9 +162,12 @@ fn styles(app: &mut App) -> Reply {
 
 /// Waits for what was started, and gives the tool as it stands then.
 fn settled(app: &mut App, long: Duration) -> Reply {
-    if app.wait_building(long)
-        && let Some(why) = app.building.problem()
-    {
+    let is_done = app.wait_building(long);
+    let is_done = app.wait_rooms(long) && is_done;
+    // One in hand can be worked on though a level's pieces were not read.
+    let rooms = app.building.rooms.problem().filter(|_| app.building.held().is_none());
+    let problem = app.building.problem().or(rooms);
+    if is_done && let Some(why) = problem {
         return Err(err(code::REFUSED, why));
     }
     state(app)
@@ -288,10 +299,15 @@ fn save(app: &mut App, p: &P) -> Reply {
 
 fn get(app: &mut App, p: &P) -> Reply {
     app.wait_building(Duration::ZERO);
+    app.wait_rooms(Duration::ZERO);
     let mut out = state(app)?;
     if let Some(name) = p.opt_str("file")? {
-        let (path, form) = app.building_read(name).map_err(rpc)?;
-        let document = serde_json::to_value(&form).map_err(|e| err(code::FAILED, e.to_string()))?;
+        let (path, filed) = app.building_read(name).map_err(rpc)?;
+        let document = match &filed {
+            Filed::Whole(form) => serde_json::to_value(form),
+            Filed::Pieces(building) => serde_json::to_value(building),
+        };
+        let document = document.map_err(|e| err(code::FAILED, e.to_string()))?;
         out["file"] = json!({"name": name, "path": path.display().to_string(), "document": document});
     }
     Ok(out)
@@ -345,13 +361,15 @@ fn card(c: &Offered) -> Result<Value, RpcError> {
 fn state(app: &App) -> Reply {
     let tool = &app.building;
     let cards = tool.offer().cards.iter().map(card).collect::<Result<Vec<_>, _>>()?;
-    let hand = match tool.hand() {
-        None => Value::Null,
-        Some(hand) => {
+    let hand = match (tool.rooms(), tool.hand()) {
+        (Some(hand), _) => rooms::told(app, hand)?,
+        (None, None) => Value::Null,
+        (None, Some(hand)) => {
             let pictures = hand.pictures.iter().map(|p| picture(p.as_deref())).collect::<Result<Vec<_>, _>>()?;
             with(
                 told(&hand.held.judged),
                 json!({
+                    "made": "whole",
                     "name": tool.name(),
                     "style": hand.ready.style.key,
                     "from": hand.ready.styled.sources[hand.held.base].key,
@@ -376,12 +394,13 @@ fn state(app: &App) -> Reply {
             json!({"handle": f.handle, "list": list})
         }
     };
-    let working = tool.progress().map(|at| json!({"doing": at.doing, "done": at.done, "of": at.of}));
+    let working = tool.progress().or_else(|| tool.rooms.progress()).map(|at| json!({"doing": at.doing, "done": at.done, "of": at.of}));
     let offer = tool.offer();
     Ok(json!({
         "style": tool.style(),
         "working": working,
-        "problem": tool.problem(),
+        "problem": tool.problem().or(tool.rooms.problem()),
+        "reading": tool.rooms.is_reading().then(|| tool.rooms.levels()),
         "offer": {"style": offer.style, "seed": offer.seed, "tried": offer.tried, "cards": cards},
         "hand": hand,
         "fits": fits,

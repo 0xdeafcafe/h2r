@@ -9,6 +9,7 @@
 mod cuts;
 mod form;
 mod offer;
+pub(crate) mod rooms;
 
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -46,6 +47,9 @@ const LOOK: f64 = 1.0;
 pub(super) struct Building {
     offer: offer::Offer,
     form: form::Form,
+    rooms: rooms::Rooms,
+    /// The edge or room whose pieces are shown, to bring their pane up.
+    picked: Option<crate::app::building::rooms::Picked>,
     fitting: Option<String>,
     has_hand: bool,
     /// The styles of the disc, and the sources they were read from.
@@ -70,6 +74,23 @@ impl Building {
     }
 }
 
+impl Building {
+    /// The building of single pieces and the piece in hand, textured, where
+    /// they would stand.
+    fn drawn_in_the_level(&self, cx: &mut Cx<'_, '_>) {
+        let tool = &cx.app.building;
+        let Some(at) = tool.ghost().filter(|_| tool.rooms().is_some() && cx.app.session.is_open()) else { return };
+        // The level has it already, whole: only cut open is it drawn again.
+        let is_there = tool.is_as_it_stands() && cx.app.world.building_view == crate::app::world_tool::BuildingView::Outside;
+        let [whole, piece] = cx.app.rooms_drawn();
+        let axes = [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]].map(|way| at.vector(way));
+        let stand = crate::viewport::ghost::Stand { at: at.at, axes, scale: 1.0 };
+        for piece in whole.filter(|_| !is_there).into_iter().chain(piece) {
+            cx.studio.viewport.tools.ghost.standing.push((piece, vec![stand]));
+        }
+    }
+}
+
 /// Says why a call came to nothing, or gives what it answered.
 fn told<T>(app: &mut App, done: Result<T, StructureError>) -> Option<T> {
     done.map_err(|why| app.info(why.to_string())).ok()
@@ -83,6 +104,7 @@ fn run(app: &mut App, asked: &Asked) {
         Asked::Height(part, high) => app.building_step(part, Move::Height(*high)),
         Asked::Close(part) => app.building_step(part, Move::Close),
         Asked::Adds(puts, at) => app.building_adds(*at, *puts),
+        Asked::Pick(picked) => app.rooms_pick(Some(*picked)),
     };
     told(app, done);
 }
@@ -97,8 +119,25 @@ fn facts(j: &Judged) -> String {
     format!("{}, {} triangles", size(j.size), crate::ui::kit::words::thousands(j.faces))
 }
 
+/// The pieces of one in hand, or a word for one of a kind.
+fn counted(count: usize, one: &str, many: &str) -> String {
+    let word = if count == 1 { one } else { many };
+    format!("{} {word}", crate::ui::kit::words::thousands(count))
+}
+
 fn hint(app: &App) -> &'static str {
     let tool = &app.building;
+    if tool.rooms().is_some() {
+        return if tool.placing_now() {
+            "The level is being built with the building in it."
+        } else if tool.is_carried() {
+            "Press on the ground to put it down. The wheel turns the building."
+        } else if tool.rooms.way().is_some() {
+            "Tab shows the next piece, the wheel turns it and Return keeps it."
+        } else {
+            "Click a gold edge to see what fits it. The wheel turns the piece."
+        };
+    }
     if tool.hand().is_none() {
         return "";
     }
@@ -139,8 +178,12 @@ impl Hand for Building {
 
     fn options(&mut self, cx: &mut Cx<'_, '_>) {
         let ui = cx.ui;
-        let Some(hand) = cx.app.building.hand() else { return };
-        self.form.options(ui, hand, &mut cx.app.world);
+        if let Some(hand) = cx.app.building.rooms().cloned() {
+            self.rooms.options(cx, &hand);
+        } else {
+            let Some(hand) = cx.app.building.hand() else { return };
+            self.form.options(ui, hand, &mut cx.app.world);
+        }
         let tool = &mut cx.app.building;
         let off = tool.is_busy().then_some("Wait for the work that runs");
         let does = "The building goes with the pointer until you press on the ground";
@@ -172,17 +215,28 @@ impl Hand for Building {
             Pane::new(PANE, "Building", Icon::Building, Place::Right).size(sizes::RIGHT.0),
             Pane::new(OFFER, "Buildings", Icon::Building, Place::Foot),
         ];
-        if app.building.fitting().is_some() {
+        if app.building.fitting().is_some() || app.building.rooms().is_some() {
             panes.push(Pane::new(FITS, "Pieces that fit", Icon::Building, Place::Foot).size(sizes::BUILDING_FOOT));
         }
-        if app.building.hand().is_some() {
+        if app.building.held().is_some() {
             panes.push(Pane::new(OUTLINE, "Building outline", Icon::Building, Place::Left));
         }
         panes
     }
 
     fn pane(&mut self, id: &str, cx: &mut Cx<'_, '_>) {
-        if id == OUTLINE {
+        let in_rooms = cx.app.building.rooms().cloned().filter(|_| id != OFFER);
+        if let Some(hand) = in_rooms {
+            if id == OUTLINE {
+                self.rooms.tree(cx, &hand);
+            } else if id == FITS {
+                self.rooms.drawer(cx, &hand);
+            } else {
+                let styles = self.styles(cx.app);
+                let (form, files) = (&mut self.form, &self.files);
+                self.rooms.pane(cx, &hand, &styles, |cx| form.name(cx, files));
+            }
+        } else if id == OUTLINE {
             self.form.outline(cx);
         } else if id == FITS {
             self.form.fits(cx);
@@ -195,8 +249,14 @@ impl Hand for Building {
     }
 
     fn facts(&self, app: &App) -> Option<(String, String)> {
+        let name = app.building.name().to_owned();
+        if let Some(hand) = app.building.rooms() {
+            let [low, high] = hand.body.bounds();
+            let own = if hand.building.pieces.is_empty() { [0.0; 3] } else { [0, 1, 2].map(|k| high[k] - low[k]) };
+            return Some((name, size(own)));
+        }
         let hand = app.building.hand()?;
-        Some((app.building.name().to_owned(), size(hand.held.judged.size)))
+        Some((name, size(hand.held.judged.size)))
     }
 
     fn status(&self, app: &App) -> Status {
@@ -204,6 +264,20 @@ impl Hand for Building {
         if let Some(at) = app.building.progress() {
             let words = if at.of > 0 { format!("{}, {} of {}", at.doing, at.done, at.of) } else { at.doing };
             cells.push(Cell { id: "building-work", words, does: "Press to stop it", acts: true });
+        }
+        if let Some(at) = app.building.rooms.progress() {
+            cells.push(Cell { id: "building-filling", words: format!("{}, {} of {}", at.doing, at.done, at.of), does: "Press to stop it", acts: true });
+        }
+        let [ready, all] = app.building.rooms.levels();
+        if app.building.rooms.is_reading() {
+            let words = format!("{ready} of {all} levels read");
+            cells.push(Cell { id: "building-levels", words, does: "The levels of the style whose pieces are there. The others come as they are read", acts: false });
+        }
+        if let Some(hand) = app.building.rooms() {
+            let count = crate::ui::kit::words::thousands;
+            cells.push(Cell { id: "building-pieces", words: counted(hand.building.pieces.len(), "piece", "pieces"), does: "Pieces the building has", acts: false });
+            let words = format!("{} of {} faces", count(hand.stood.faces()), count(building_rooms::FACES));
+            cells.push(Cell { id: "building-faces", words, does: "Building triangles against the level limit", acts: false });
         }
         let wrong = app.building.hand().map_or(0, |hand| hand.checks.iter().filter(|c| !c.ok).count());
         if wrong > 0 {
@@ -228,6 +302,9 @@ impl Hand for Building {
             "building-work" => {
                 cx.app.building_stop();
             }
+            "building-filling" => {
+                cx.app.rooms_stop();
+            }
             "building-edges" => {
                 self.form.show_edges();
                 cx.show_pane(OUTLINE);
@@ -243,12 +320,12 @@ impl Hand for Building {
     fn taken(&mut self, cx: &mut Cx<'_, '_>) {
         cx.studio.viewport.disarm();
         cx.show_pane(PANE);
-        self.has_hand = cx.app.building.hand().is_some();
+        self.has_hand = cx.app.building.held().is_some();
         if self.has_hand {
             cx.show_pane(OUTLINE);
             cx.app.frame.panes.edit("world").shut.insert(OFFER.into());
         }
-        if cx.app.building.fitting().is_some() {
+        if cx.app.building.fitting().is_some() || cx.app.building.rooms().is_some() {
             cx.show_pane(FITS);
         } else if !self.has_hand {
             cx.show_pane(OFFER);
@@ -261,7 +338,7 @@ impl Hand for Building {
     }
 
     fn frame(&mut self, cx: &mut Cx<'_, '_>) {
-        let has_hand = cx.app.building.hand().is_some();
+        let has_hand = cx.app.building.held().is_some();
         if self.has_hand != has_hand {
             self.has_hand = has_hand;
             if has_hand {
@@ -279,8 +356,18 @@ impl Hand for Building {
                 cx.show_pane(FITS);
             }
         }
+        let picked = cx.app.building.rooms.picked().filter(|_| cx.app.building.rooms().is_some());
+        if self.picked != picked {
+            self.picked = picked;
+            if picked.is_some() {
+                cx.show_pane(FITS);
+            }
+        }
+        rooms::keys(cx);
+        self.drawn_in_the_level(cx);
         let input = &mut cx.studio.viewport.tools.building;
         input.on = cx.app.session.is_open();
+        (input.view, input.floor) = (cx.app.world.building_view, cx.app.world.building_floor);
         if let Some(asked) = input.asked.take() {
             run(cx.app, &asked);
         }

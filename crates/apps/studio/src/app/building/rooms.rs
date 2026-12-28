@@ -104,6 +104,15 @@ impl InRooms {
         self.open.iter().find(|e| e.key == key)
     }
 
+    fn has(&self, picked: Picked) -> bool {
+        match picked {
+            Picked::Room(id) => self.building.room(id).is_ok(),
+            Picked::Piece(id) => self.building.piece(id).is_ok(),
+            Picked::Edge(key) => self.edge(key).is_some(),
+            Picked::Outside => true,
+        }
+    }
+
     /// Whether a piece is shown: all of them from outside, the chosen floor's
     /// without its roof from inside, and all up to that floor cut away.
     pub(crate) fn shows(&self, piece: u32, view: BuildingView, floor: usize) -> bool {
@@ -232,6 +241,19 @@ impl Rooms {
     pub(crate) fn way(&self) -> Option<&Way> {
         let piece = self.piece.as_ref()?;
         self.offers.iter().find(|o| o.kind == piece.kind)?.ways.get(piece.way)
+    }
+
+    /// Turns the piece in hand to the next way it goes there.
+    pub(crate) fn turn(&mut self, by: i32) {
+        let Some(piece) = &mut self.piece else { return };
+        if let Ok(offer) = offer::of_kind(&self.offers, piece.kind) {
+            piece.way = offer::turned(offer, piece.way, by);
+        }
+    }
+
+    /// The lines of the piece in hand, as the building stands.
+    pub(crate) fn piece_lines(&self) -> &[[Vec3; 2]] {
+        self.drawn.lines()
     }
 
     /// How many of the style's levels are read, and how many it has.
@@ -416,13 +438,7 @@ impl App {
     /// are looked for.
     pub(crate) fn rooms_pick(&mut self, picked: Option<Picked>) -> Result<(), StructureError> {
         let hand = self.rooms_hand()?;
-        let is_there = match picked {
-            Some(Picked::Room(id)) => hand.building.room(id).is_ok(),
-            Some(Picked::Piece(id)) => hand.building.piece(id).is_ok(),
-            Some(Picked::Edge(key)) => hand.edge(key).is_some(),
-            Some(Picked::Outside) | None => true,
-        };
-        if !is_there {
+        if picked.is_some_and(|p| !hand.has(p)) {
             return Err(Invalid("the building has no such room, piece or open edge".into()));
         }
         self.rooms_look(picked);
@@ -450,14 +466,6 @@ impl App {
         rooms.piece = next.map(|o| InTheHand { kind: o.kind, way: 0 });
     }
 
-    /// Turns the piece in hand to the next way it goes there.
-    pub(crate) fn rooms_turn(&mut self, by: i32) {
-        let rooms = &mut self.building.rooms;
-        let Some(piece) = &mut rooms.piece else { return };
-        if let Ok(offer) = offer::of_kind(&rooms.offers, piece.kind) {
-            piece.way = offer::turned(offer, piece.way, by);
-        }
-    }
 
     /// Why the piece in hand cannot be kept.
     pub(crate) fn rooms_keep_off(&self) -> Option<&'static str> {
@@ -544,15 +552,20 @@ impl App {
             return Ok(());
         }
         self.rooms_changed(b, &hand)?;
-        let hand = self.rooms_hand()?;
-        let is_gone = match picked {
-            Some(Picked::Room(id)) => hand.building.room(id).is_err(),
-            Some(Picked::Piece(id)) => hand.building.piece(id).is_err(),
-            Some(Picked::Edge(key)) => hand.edge(key).is_none(),
-            Some(Picked::Outside) | None => false,
-        };
-        self.rooms_look(picked.filter(|_| !is_gone));
+        self.rooms_look_again(picked);
         Ok(())
+    }
+
+    /// Picks `picked` in what is in hand by now, or nothing once it is gone.
+    fn rooms_look_again(&mut self, picked: Option<Picked>) {
+        let Some(hand) = self.building.rooms() else { return };
+        let picked = picked.filter(|p| hand.has(*p));
+        self.rooms_look(picked);
+    }
+
+    /// After a step back or forth.
+    pub(super) fn rooms_stepped(&mut self) {
+        self.rooms_look_again(self.building.rooms.picked);
     }
 
     /// `building` takes the place of the one in hand.

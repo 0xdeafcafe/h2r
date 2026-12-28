@@ -29,8 +29,9 @@ pub mod offer;
 pub mod put;
 pub mod stood;
 
-#[cfg(test)]
-mod fixtures;
+/// An invented room's pieces, for this crate's tests and Studio's.
+#[doc(hidden)]
+pub mod fixtures;
 
 pub use body::Body;
 pub use check::{Check, State};

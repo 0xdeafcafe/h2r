@@ -95,10 +95,16 @@ impl Form {
                     if feedback::empty(ui, "building-none", Icon::Building, "No building selected", "", act, [cx.room[0], size::SCREEN_THUMB[1]]) {
                         cx.show_pane(OFFER);
                     }
+                    super::rooms::begin(cx, None);
                     self.files(cx, files);
                 }
             }
         });
+    }
+
+    /// The building's name, for the other kind of building's pane.
+    pub(super) fn name(&mut self, cx: &mut Cx<'_, '_>, files: &[String]) {
+        name(cx, &mut self.name, files);
     }
 
     pub(super) fn show_edges(&mut self) {
@@ -413,7 +419,7 @@ impl Form {
         let mut pressed = None;
         for name in files {
             let id = format!("building-file-{name}");
-            let on = cx.app.building.hand().is_some() && cx.app.building.name() == name;
+            let on = cx.app.building.held().is_some() && cx.app.building.name() == name;
             let row = Row::new(&id, name).icon(Icon::Building).selected(on, cx.focused).does("Takes the building in hand, to change it or stand it again");
             if row.off(off).show(ui).clicked {
                 pressed = Some(name);
@@ -427,7 +433,7 @@ impl Form {
     }
 }
 
-fn readout(ui: &Ui, id: &str, name: &str, does: &str, value: &str) {
+pub(super) fn readout(ui: &Ui, id: &str, name: &str, does: &str, value: &str) {
     let tip = Tip::new(name, does).note(value);
     form::Property { id, tip, fixed: true, ..Default::default() }.show(ui, |w, _| {
         Shown::new(id, tip, value, w).show(ui);

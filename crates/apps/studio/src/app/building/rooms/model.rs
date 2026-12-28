@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use building_chunks::card::Card;
-use building_chunks::{Mass, Skin};
+use building_chunks::{Mass, Skin, outline};
 use building_kit::Corner;
 use building_kit::geom::Transform;
 use building_rooms::Way;
@@ -27,11 +27,16 @@ use crate::app::world_tool::BuildingView;
 pub(super) struct Drawn {
     whole: Option<(Arc<InRooms>, BuildingView, usize, Option<Arc<Piece>>)>,
     piece: Option<(Arc<InRooms>, Way, Option<Arc<Piece>>)>,
+    lines: Vec<[Vec3; 2]>,
     /// More of the materials have a picture.
     pub(super) is_stale: bool,
 }
 
 impl Drawn {
+    pub(super) fn lines(&self) -> &[[Vec3; 2]] {
+        if self.piece.is_some() { &self.lines } else { &[] }
+    }
+
     pub(super) fn get(
         &mut self,
         hand: &Arc<InRooms>,
@@ -52,6 +57,7 @@ impl Drawn {
         let is_same = |had: &(Arc<InRooms>, Way, _)| Arc::ptr_eq(&had.0, hand) && Some(&had.1) == way;
         if !self.piece.as_ref().is_some_and(is_same) {
             self.piece = way.map(|way| (hand.clone(), way.clone(), one(hand, way, images)));
+            self.lines = way.and_then(|way| lines(hand, way)).unwrap_or_default();
         }
         [self.whole.as_ref().and_then(|w| w.3.clone()), self.piece.as_ref().and_then(|p| p.2.clone())]
     }
@@ -76,6 +82,15 @@ fn one(hand: &InRooms, way: &Way, images: &BTreeMap<String, Image>) -> Option<Ar
     let own = faces(module, &way.at);
     let names: Vec<&str> = module.materials.iter().map(|m| m.name.as_str()).collect();
     model(hand, own, &names, images)
+}
+
+/// Its edges, for the line round it.
+fn lines(hand: &InRooms, way: &Way) -> Option<Vec<[Vec3; 2]>> {
+    const MOST: usize = 240;
+    let module = hand.pieces.library.module(&way.module)?;
+    let skins = faces(module, &way.at).into_iter().map(|(material, corners)| Skin { corners, material, object: None });
+    let mass = Mass { skins: skins.collect(), ..Mass::default() };
+    Some(outline(&mass, MOST).into_iter().map(|ends| ends.map(|p| hand.frame.point(p))).collect())
 }
 
 /// A piece's faces where it stands, glowing strips unlit.

@@ -74,7 +74,7 @@ pub use judge::{Band, Class, Door, Judged, doors, judge};
 pub use mass::{Axis, Mass, Palette, Side, Skin};
 pub use outline::outline;
 pub use parts::{Kind, Part, Storey, Wall, storeys};
-pub use patch::{Block, hit};
+pub use patch::{Block, hit, hit_of};
 pub use section::{Section, sections};
 pub use shape::Shape;
 pub use source::Source;

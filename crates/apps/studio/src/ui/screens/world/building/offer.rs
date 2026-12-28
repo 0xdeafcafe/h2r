@@ -139,6 +139,8 @@ impl Offer {
                 self.make(cx, styles);
             }
         });
+        let style = self.style(cx, styles).map(|(_, style)| style.key.clone());
+        super::rooms::begin(cx, style.as_deref());
         let offer = cx.app.building.offer();
         let count = offer.cards.len();
         if count > 0 && count < offer.asked {
@@ -151,7 +153,8 @@ impl Offer {
 
     fn cards(&mut self, cx: &mut Cx<'_, '_>, w: f32) {
         let ui = cx.ui;
-        let busy = cx.app.building.is_busy();
+        // One of the first is taken while the rest are tried.
+        let busy = cx.app.building.is_busy() && !cx.app.building.is_offering();
         let count = cx.app.building.offer().cards.len();
         if count == 0 {
             return;

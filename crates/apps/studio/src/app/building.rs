@@ -613,6 +613,16 @@ impl BuildingTool {
         self.work.is_some() || self.placing.is_some() || self.rooms.progress().is_some()
     }
 
+    /// Whether the job that runs makes an offer: a card of it can be taken.
+    pub(crate) fn is_offering(&self) -> bool {
+        self.work.as_ref().is_some_and(|w| w.progress().doing == MAKING)
+    }
+
+    /// The level is being built with one, or without it.
+    pub(crate) fn placing_now(&self) -> bool {
+        self.placing.is_some()
+    }
+
     /// Whether the level has the one in hand just as it is.
     pub(crate) fn is_as_it_stands(&self) -> bool {
         self.names.stands.is_some()
@@ -955,7 +965,7 @@ impl App {
     pub(crate) fn building_open_card(&mut self, id: u32) -> Result<(), StructureError> {
         let (card, ready) = self.building.card(id)?;
         // The rest of an offer is not waited for once one is chosen.
-        let is_offering = self.building.work.as_ref().is_some_and(|w| w.progress().doing == MAKING);
+        let is_offering = self.building.is_offering();
         let (base, steps, turn, ready) = (card.made.base, card.made.steps.clone(), card.turn, ready.clone());
         if is_offering {
             self.building_stop();
@@ -1107,6 +1117,7 @@ impl App {
                 }
                 let list = if undo { &mut self.building.undone } else { &mut self.building.past };
                 list.push(Past::Hand { from, to, names });
+                self.rooms_stepped();
                 Ok(())
             }
             Past::Stood(stood) => self.building_stand_again(stood, undo),
