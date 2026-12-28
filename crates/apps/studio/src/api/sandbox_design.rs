@@ -3,7 +3,7 @@ use super::{MethodDef, P, Provider, Reply, def, err, hud};
 use crate::app::menus::{MenusAction, OWN, Size};
 use crate::{
     App,
-    app::pieces::{id_of, key_of},
+    app::pieces::{Show, id_of, key_of},
     ui::sandbox::{self as desk, GAMES, Mode, weapons},
 };
 use agent_proto::RpcError;
@@ -13,7 +13,7 @@ use std::path::Path;
 use studio_proto::code;
 
 pub struct Design;
-const RESULT: &str = r#"{"playback":"object","size":"string","width":"integer","position":"string","view":"string","picture_view":"now|before","follow":"boolean","hold":"boolean","game":"string","panel":"string","panels":"[string]","piece":"string|null","pieces":"[object]","weapon":"string|null","fit":"object","state":"object","undo":"boolean","redo":"boolean"}"#;
+const RESULT: &str = r#"{"playback":"object","size":"string","width":"integer","position":"string","view":"string","picture_view":"now|before|game|difference","picture_state":"local|waiting|ready|failed","follow":"boolean","hold":"boolean","game":"string","panel":"string","panels":"[string]","piece":"string|null","pieces":"[object]","weapon":"string|null","fit":"object","state":"object","undo":"boolean","redo":"boolean"}"#;
 
 pub(super) const TOUR_HUD_COMPARE: MethodDef = def(
     "tour.hud_compare",
@@ -87,7 +87,7 @@ impl Provider for Design {
             def(
                 "hud.design",
                 "Open Design, Weapons or Compare. Set a view, play or seek a HUD example and render a local PNG.",
-                r#"{"game?":"halo1|halo2|halo3","view?":"design|weapons|compare","picture_view?":"now|before","follow?":"boolean","hold?":"boolean","weapon?":"string","piece?":"string","panel?":"string","state?":"object","size?":"string","width?":"integer","position?":"edges|centred","playback?":"hit|recharge|pause|resume|stop","at?":"number","out?":"string"}"#,
+                r#"{"game?":"halo1|halo2|halo3","view?":"design|weapons|compare","picture_view?":"now|before|game|difference","follow?":"boolean","hold?":"boolean","weapon?":"string","piece?":"string","panel?":"string","state?":"object","size?":"string","width?":"integer","position?":"edges|centred","playback?":"hit|recharge|pause|resume|stop","at?":"number","out?":"string"}"#,
                 RESULT,
                 r#"{"game":"halo1","view":"design"}"#,
             ),
@@ -301,12 +301,23 @@ fn call(app: &mut App, method: &str, p: &P) -> Reply {
             }
         };
         let (size, centred) = window(p)?;
-        let before = match p.opt_str("picture_view")? {
-            Some("before") => true,
-            Some("now") => false,
-            Some(_) => return Err(err(code::INVALID_PARAMS, "Choose now or before")),
-            None => app.sandbox_design.before,
+        let picture_request = p.opt_str("picture_view")?;
+        let picture = match picture_request {
+            Some("before") => Show::Before,
+            Some("now") => Show::Now,
+            Some("game") => Show::Game,
+            Some("difference") => Show::Difference,
+            Some(_) => return Err(err(code::INVALID_PARAMS, "Choose now, before, game or difference")),
+            None => app.sandbox_design.picture_view,
         };
+        if picture.of_game() && picture_request.is_some() {
+            if view == Mode::Compare {
+                return Err(refused("Game and Difference are available in Design and Weapons".into()));
+            }
+            if let Some(why) = desk::game_picture::off(app) {
+                return Err(refused(why.into()));
+            }
+        }
         let follow = if p.has("follow") {
             let follow = p.bool("follow")?;
             if follow && view != Mode::Design {
@@ -347,7 +358,10 @@ fn call(app: &mut App, method: &str, p: &P) -> Reply {
             pick(app, piece)?;
         }
         app.sandbox_design.playback = clip;
-        app.sandbox_design.before = before;
+        if picture_request.is_some() {
+            let retake = app.sandbox_design.picture_view == picture;
+            desk::game_picture::pick(app, picture, retake);
+        }
         app.sandbox_design.follow_player = follow;
         app.sandbox_design.hold_in_game = hold;
         if let Some(file) = p.opt_str("out")? {
@@ -430,7 +444,8 @@ fn call(app: &mut App, method: &str, p: &P) -> Reply {
         "playback":{"clip":d.playback.name(),"playing":d.playback.playing,"at":d.playback.at,"duration":d.playback.duration()},
         "size":app.menus.size.key(),"width":app.menus.window().size[0],"position":if app.shapes.centred {"centred"} else {"edges"},
         "view":match d.mode {Mode::Compare=>"compare",Mode::Weapons=>"weapons",_=>"design"},
-        "picture_view":if d.before {"before"} else {"now"},
+        "picture_view":match d.picture_view {Show::Now=>"now",Show::Before=>"before",Show::Game=>"game",Show::Difference=>"difference"},
+        "picture_state":desk::game_picture::state(app),
         "follow":d.follow_player,
         "hold":d.hold_in_game,
         "game":GAMES[i],"panel":h.name,"panels":panels,"piece":d.pick.map(id_of),

@@ -3,6 +3,7 @@ use super::{Mode, open};
 use crate::app::{
     Action,
     menus::{MenusAction, OWN, Size, View},
+    pieces::Show,
 };
 use crate::ui::kit::{
     bar,
@@ -23,9 +24,11 @@ const HELP: [&str; 3] = [
     "Design the Halo 3 HUD",
 ];
 const KEY: Bound = Bound::Focused("Return");
-const PICTURE: [(&str, &str); 2] = [
+const PICTURE: [(&str, &str); 4] = [
     ("Now", "Shows the current HUD with your edits"),
     ("Before", "Shows the HUD as saved. Hold B for a moment"),
+    ("Game", "Takes a picture of the paired game's HUD"),
+    ("Difference", "Compares Now with the paired game's HUD picture"),
 ];
 
 fn switch(cx: &mut Cx<'_, '_>, mode: Mode, game: usize) {
@@ -72,7 +75,8 @@ pub(super) fn bar(cx: &mut Cx<'_, '_>) {
         "Choose the window size, HUD position, players, language and panel",
     )
     .key(KEY);
-    let views = tabs::switch_width(ui, &PICTURE);
+    let choices = if mode == Mode::Compare { &PICTURE[..2] } else { &PICTURE[..] };
+    let views = tabs::switch_width(ui, choices);
     let right = view.natural(ui) + bar::NEXT + views;
     bar::pane_bar(
         ui,
@@ -130,9 +134,11 @@ pub(super) fn bar(cx: &mut Cx<'_, '_>) {
                 problem(cx);
             }
             bar::End::Right => {
-                let before = usize::from(cx.app.sandbox_design.before);
-                if let Some(to) = tabs::switch(ui, "sandbox-picture-view", &PICTURE, before) {
-                    cx.app.sandbox_design.before = to == 1;
+                let current = cx.app.sandbox_design.picture_view;
+                let selected = Show::ALL.iter().position(|&view| view == current).unwrap_or_default();
+                let off = super::game_picture::off(cx.app);
+                if let Some(to) = tabs::named_choices(ui, "sandbox-picture-view", &[], choices, &[None, None, off, off], selected, None) {
+                    super::game_picture::pick(cx.app, Show::ALL[to], to == selected);
                 }
                 bar::next(ui);
                 let pressed = view.show(ui);

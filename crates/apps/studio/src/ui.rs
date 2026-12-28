@@ -627,6 +627,7 @@ impl Studio {
         } else if app.board.show.of_game() {
             app.board.show = crate::app::pieces::Show::Now;
         }
+        sandbox::game_picture::service(app, api);
         // The About photo, uploaded once a widget shows it (`ui::about`).
         about::upload(gpu, &mut self.map_list);
         // The kit's icons, once.

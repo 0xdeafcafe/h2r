@@ -247,7 +247,7 @@ fn hud(name: &'static str, game: usize) -> Result<()> {
             w.app.pairing.shown = None;
             tested
         });
-        w.step("hold-in-game", |w| hold_in_game(w, game));
+        w.step("paired-game-hud", |w| paired_game_hud(w, game));
         drop(w);
 
         let mut w = run.open()?;
@@ -275,9 +275,11 @@ fn hud(name: &'static str, game: usize) -> Result<()> {
     })
 }
 
-fn hold_in_game(w: &mut Walk<'_>, index: usize) -> Result<()> {
+fn paired_game_hud(w: &mut Walk<'_>, index: usize) -> Result<()> {
     use agent_proto::{Endpoint, method::HUD_INPUTS_SET, sim::SessionKind};
-    use std::{sync::{Arc, Mutex}, time::Duration};
+    use std::{sync::{Arc, Mutex, atomic::{AtomicUsize, Ordering}}, time::Duration};
+    use crate::app::pieces::Show;
+    use crate::ui::sandbox::{game_picture, render};
 
     let game = crate::play::testing::fake::Game::start(&format!("hud-hold-{index}"), LEVEL, SessionKind::Local);
     let inputs = Arc::new(Mutex::new(Vec::new()));
@@ -285,6 +287,18 @@ fn hold_in_game(w: &mut Walk<'_>, index: usize) -> Result<()> {
     game.agent.add_method(HUD_INPUTS_SET, agent::Access::Act, move |p| {
         recorded.lock().unwrap().push(p.clone());
         Ok(json!({"held": p["inputs"]}))
+    });
+    let draft = w.run.dir.join("held-hud-draft.png");
+    render(&mut w.app, index, &draft).map_err(string_error)?;
+    let (width, height, _) = bitmap_edit::decode_png(&fs::read(draft)?)?;
+    let frame = w.run.dir.join("test-game-hud.png");
+    let grey = [90, 90, 90, 255].repeat(width as usize * height as usize);
+    fs::write(&frame, bitmap_edit::encode_png(width, height, &grey)?)?;
+    let frames = Arc::new(AtomicUsize::new(0));
+    let count = frames.clone();
+    game.agent.add_method("render.capture", agent::Access::Read, move |_| {
+        count.fetch_add(1, Ordering::Relaxed);
+        Ok(json!({"path": frame, "tick": 1}))
     });
     let limit = Duration::from_secs(8);
     w.h.studio.play.play.pair(&mut w.app, Endpoint::Unix(game.path.clone()));
@@ -302,6 +316,25 @@ fn hold_in_game(w: &mut Walk<'_>, index: usize) -> Result<()> {
         ensure!(inputs.lock().unwrap()[1]["inputs"].as_object().is_some_and(|v| {
             v.values().all(serde_json::Value::is_null)
         }), "Release did not clear the held inputs");
+
+        w.until_for(limit, "the running paired level", |w| game_picture::off(&w.app).is_none())?;
+        w.click("###sandbox-picture-view-2")?;
+        w.until_for(limit, "the Game picture", |w| game_picture::state(&w.app) != "waiting")?;
+        ensure!(w.app.sandbox_design.picture_view == Show::Game, "Game did not switch the view");
+        let copy = w.run.dir.join("shown-game-hud.png");
+        render(&mut w.app, index, &copy).map_err(string_error)?;
+        ensure!(bitmap_edit::decode_png(&fs::read(copy)?)?.2 == grey, "Game showed a different picture");
+
+        w.click("###sandbox-picture-view-3")?;
+        w.until_for(limit, "the Difference picture", |w| game_picture::state(&w.app) != "waiting")?;
+        ensure!(w.app.sandbox_design.picture_view == Show::Difference, "Difference did not switch the view");
+        let difference = w.run.dir.join("shown-hud-difference.png");
+        render(&mut w.app, index, &difference).map_err(string_error)?;
+        let diff = bitmap_edit::decode_png(&fs::read(difference)?)?.2;
+        ensure!(diff.chunks_exact(4).any(|pixel| pixel[0] > pixel[1]), "Difference marked no changed pixel");
+        ensure!(frames.load(Ordering::Relaxed) == 1, "Game and Difference did not share the capture");
+        w.click("###sandbox-picture-view-0")?;
+        ensure!(w.app.sandbox_design.picture_view == Show::Now, "Now did not restore the local picture");
         Ok(())
     })();
     w.h.studio.play.play.unpair(&mut w.app);

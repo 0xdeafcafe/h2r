@@ -701,7 +701,7 @@ pub(super) fn render(
     path: &std::path::Path,
 ) -> Result<(), String> {
     let state = &super::playback::state(app);
-    let before = app.sandbox_design.before;
+    let before = app.sandbox_design.picture_view == pieces::Show::Before;
     let mut shot = Shape::of(app, state.mode)
         .draw(session, state, before)
         .ok_or("No HUD to draw")?;
@@ -718,7 +718,7 @@ pub(super) fn render(
 
 pub(super) fn before(cx: &Cx<'_, '_>) -> bool {
     let ui = cx.ui;
-    cx.app.sandbox_design.before
+    cx.app.sandbox_design.picture_view == pieces::Show::Before
         || (cx.focused
             && !ui.io().want_text_input()
             && ui.is_key_down(Key::B)
@@ -771,6 +771,15 @@ pub(crate) fn document(cx: &mut Cx<'_, '_>, weapons: bool) {
                 weapons || cx.app.sandbox_design.weapons.selected.is_some(),
             );
         }
+        if !before && cx.app.sandbox_design.picture_view.of_game() {
+            doc.cancel_drag();
+            if cx.app.sandbox_design.picture_view == pieces::Show::Difference {
+                let icon = picture_icon(cx.app, doc);
+                doc.texture(cx, &id, background, icon);
+            }
+            game_picture(cx, area, doc);
+            return;
+        }
         if weapons {
             weapon_picture(cx, doc, &id, background, area, shape);
         } else {
@@ -792,15 +801,7 @@ pub(crate) fn document(cx: &mut Cx<'_, '_>, weapons: bool) {
                     }]
                 });
             }
-            let icon = doc
-                .drawing
-                .as_ref()
-                .filter(|shot| !shot.before)
-                .and_then(|d| d.slot.as_ref())
-                .and_then(|slot| {
-                    let [w, h] = slot.size();
-                    super::icon(cx.app, w, h).ok()
-                });
+            let icon = picture_icon(cx.app, doc);
             let texture = doc.texture(cx, &id, background, icon);
             let mut pick = cx.app.sandbox_design.pick;
             doc.view.snaps = !cx.app.sandbox_design.free_drag;
@@ -1140,5 +1141,44 @@ mod tests {
         assert_eq!([crop.width, crop.height], [320, 240]);
         assert_eq!(&crop.rgba[..8], &[11, 12, 13, 255, 99, 123, 194, 255]);
         assert_eq!(&crop.rgba[crop.rgba.len() - 4..], &[11, 12, 13, 255]);
+    }
+}
+
+fn picture_icon(app: &App, doc: &Document) -> Option<Vec<u8>> {
+    let [w, h] = doc.drawing.as_ref().filter(|shot| !shot.before)?.slot.as_ref()?.size();
+    super::icon(app, w, h).ok()
+}
+
+fn game_picture(cx: &mut Cx<'_, '_>, area: Area, doc: &Document) {
+    let going = "The game is taking its picture";
+    let view = cx.app.sandbox_design.picture_view;
+    let capture = &mut cx.app.sandbox_design.game_picture;
+    let picture = match capture.capture.as_ref() {
+        Some(Ok(game)) if view == pieces::Show::Difference => {
+            if let Some(draft) = doc.presented.as_ref().map(|presented| &presented.picture) {
+                if capture.difference.as_ref().is_none_or(|old| {
+                    !Arc::ptr_eq(&old.draft, draft) || !Arc::ptr_eq(&old.game, game)
+                }) {
+                    capture.difference = Some(super::game_picture::Difference::new(draft, game));
+                }
+                capture.difference.as_ref().map(|result| &result.picture)
+            } else {
+                None
+            }
+        }
+        other => other,
+    };
+    match picture {
+        Some(Ok(picture)) => {
+            let texture = cx.studio.map_list.picture(cx.gpu, "sandbox-game-hud", picture);
+            passive(cx.ui, area, texture, [picture.width as f32, picture.height as f32],
+                "The game's picture could not be shown", space::edge());
+        }
+        Some(Err(why)) => {
+            passive(cx.ui, area, None, SCREEN, why, space::edge());
+        }
+        None => {
+            passive(cx.ui, area, None, SCREEN, going, space::edge());
+        }
     }
 }

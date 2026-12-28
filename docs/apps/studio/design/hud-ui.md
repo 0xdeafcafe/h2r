@@ -111,6 +111,7 @@ open level's source has no squads to recast.
 | Hold in game | Show the State preview values in the paired game's HUD. Release or leave Design to restore the game's values. The player's state stays unchanged. |
 | View | Choose the window size, one, two or four players, language, word treatment and panel. On a wide screen, Edges follows the window sides and Centred keeps the HUD in a central 4:3 frame. |
 | Now, Before | Show the draft or the HUD and weapon art from the opened level. Hold B over the preview to see Before temporarily. |
+| Game, Difference | Design and Weapons use one capture of the paired game on the open level. Difference compares against Now when the pictures have the same size. Press Game again to take a fresh picture. |
 | Weapons | Pick a weapon in the left tab. In Now, drag inside the inset to move the picture or pull a corner to size it. |
 | Picture | The pane heading names the held weapon. Turn the model, adjust lines, size and position, or choose authored art where available or a local transparent PNG. Same in all three HUDs links the fitting. Reset restores the import fitting. |
 | Compare | Hold the same weapon and state in three views. Pick a matching piece and drag it onto another view or use Copy. Look takes artwork, mirroring and sequences or fonts. Whole piece also takes placement, behaviour and references. |
