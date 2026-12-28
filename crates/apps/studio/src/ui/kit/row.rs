@@ -1027,3 +1027,41 @@ mod list_tests {
         .unwrap();
     }
 }
+
+/// A list entry with room for a landscape picture and a second line. One
+/// focus target covers the whole row, including its note and picture.
+impl Row<'_> {
+    pub(crate) fn detail(&self, ui: &Ui, subtitle: &str, picture: Option<super::card::Shown>) -> RowHit {
+        let w = ui.content_region_avail()[0].max(1.0);
+        let h = if subtitle.is_empty() { 36.0 } else { 44.0 };
+        let tip = Tip::new(self.words, self.does).note(subtitle);
+        let on = tight(ui, || touch(ui, &label(self.words, self.id), [w, h], &tip));
+        let [x, y] = on.min;
+        let dl = theme::paint();
+        let lit = row_lit(&on, self.selected, self.focused);
+        fill(&dl, on.min, on.max, row_fill(&on, self.selected, self.focused));
+        let mut left = x + space::WORD;
+        if let Some(shown) = picture {
+            let width = ((h - space::WORD) * 16.0 / 9.0).floor();
+            super::card::cover(ui, shown, [left, y + space::FIELD], [left + width, on.max[1] - space::FIELD], [0.5; 2]);
+            left += width + space::WORD;
+        } else if let Some(glyph) = self.icon {
+            icon::draw(ui, glyph, [left, mid(y, h, size::ICON)]);
+            left += size::ICON + space::ICON;
+        }
+        let [main, dim] = inks(lit, self.dim, self.change);
+        let room = (on.max[0] - space::WORD - left).max(0.0);
+        let note = ui.calc_text_size(self.note)[0].ceil().min(room * 0.45);
+        let end = on.max[0] - space::WORD - note;
+        let line_h = if subtitle.is_empty() { h } else { h / 2.0 };
+        text(ui, &dl, left, y, line_h, (end - left - space::ICON).max(0.0), main, self.words);
+        text(ui, &dl, end, y, line_h, note, dim, self.note);
+        if !subtitle.is_empty() {
+            text(ui, &dl, left, y + line_h, line_h, room, dim, subtitle);
+        }
+        fill(&dl, [x, y + h - 1.0], on.max, CELL_LINE);
+        on.ring(ui, &dl, lit);
+        let opened = on.key(ui, Key::Enter) || (on.hovered && ui.is_mouse_double_clicked(MouseButton::Left));
+        RowHit { at: on, clicked: on.clicked, opened, ..RowHit::default() }
+    }
+}

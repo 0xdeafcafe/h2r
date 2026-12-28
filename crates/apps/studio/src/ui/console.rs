@@ -100,6 +100,10 @@ pub(super) struct ConsoleUi {
     /// beside the list in place of a job's output.
     task: Option<String>,
     log: log::Stream,
+    output_filter: usize,
+    output_width: f32,
+    raw_log: bool,
+    enlarged: bool,
     form: form::Form,
     director: director::Panel,
 }
@@ -125,6 +129,8 @@ impl ConsoleUi {
     }
 
     pub(super) fn select_job(&mut self, id: u64, line: Option<u64>) {
+        self.raw_log = line.is_some();
+        self.enlarged = false;
         self.selected = Some(id);
         self.reveal = line;
         self.task = None;

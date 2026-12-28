@@ -1107,6 +1107,7 @@ pub const TABLE: &[Shortcut] = &[
     typed(panel(key("F9"), X::Script, "Run the script's scenarios")),
     typed(panel(key("Escape"), X::Script, "Close the menu")),
     // The terminal (`ui::console::terminal`).
+    panel(key("Space"), X::Feedback, "Enlarge the selected bake picture"),
     panel(key("Up"), X::Feedback, "The previous finding or job"),
     panel(key("Down"), X::Feedback, "The next finding or job"),
     panel(key("Enter"), X::Feedback, "Show the source or open the step in its log"),

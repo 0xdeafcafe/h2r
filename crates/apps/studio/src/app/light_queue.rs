@@ -370,6 +370,8 @@ pub struct Section {
 /// The dialog's own state.
 #[derive(Clone, Debug)]
 pub struct Dialog {
+    /// Area requested by the selected Output step, independent of the next bake.
+    pub inspect: Option<(String, Option<u16>)>,
     pub open: bool,
     /// Show the setup form even though a queue was run (New bake).
     pub setup: bool,
@@ -393,6 +395,7 @@ pub struct Dialog {
 impl Default for Dialog {
     fn default() -> Self {
         Self {
+            inspect: None,
             open: false,
             setup: false,
             scope: Scope::Current,

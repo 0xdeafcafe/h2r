@@ -20,7 +20,11 @@ pub(super) struct JobLine {
 
 impl JobLine {
     pub fn json(&self) -> Value {
-        json!({"seq":self.seq,"at":self.at,"stream":self.stream,"text":self.text})
+        let mut row = json!({"seq":self.seq,"at":self.at,"stream":self.stream,"text":self.text});
+        if let Some(step) = bake_step(&self.text) {
+            row["step"] = step;
+        }
+        row
     }
 
     fn diagnostic(&self) -> Option<Severity> {
@@ -269,4 +273,33 @@ mod tests {
         assert_eq!(ring.json(2)["lines"][0]["seq"], 3);
         assert_eq!(ring.json(3)["lines"], json!([]));
     }
+}
+
+/// Only report steps the tool actually announced. Sequence and time live
+/// on the enclosing line, including in the saved log.
+fn bake_step(text: &str) -> Option<Value> {
+    use level_light::rebake_job::{Line, parse_line};
+    let (name, bsp, preview) = match parse_line(text) {
+        Line::Booting => ("Read level files", None, false),
+        Line::Starting { bsp } => ("Bake lighting", Some(bsp), false),
+        Line::Transport { bsp } => ("Trace reflected light", Some(bsp), false),
+        Line::Preview { bsp } => ("Write preview", Some(bsp), true),
+        Line::Ended { bsp, status } => (if status == "kept" { "Keep existing light" } else { "Write lightmaps" }, Some(bsp), true),
+        Line::NoLightmap { bsp } => ("No lightmap in this area", Some(bsp), false),
+        Line::Progress { percent, left_s } => return Some(json!({"percent":percent,"left_s":left_s})),
+        Line::Failed { bsp: Some(bsp), .. } => ("Bake failed", Some(bsp), false),
+        _ => return None,
+    };
+    Some(json!({"name":name, "area":bsp, "preview":preview}))
+}
+
+#[test]
+fn lighting_events_keep_the_source_sequence_and_preview_area() {
+    let line = JobLine { seq: 9, at: 101, stream: "stdout", text: "lightmaps: mine BSP 1 standard: baked in 2 s, 12 bytes".into() };
+    let v = line.json();
+    assert_eq!(v["seq"], 9);
+    assert_eq!(v["step"]["area"], 1);
+    assert_eq!(v["step"]["preview"], true);
+    assert_eq!(bake_step("lightmaps: progress 26%, about 8 s left").unwrap()["left_s"], 8);
+    assert!(bake_step("unrelated log line").is_none());
 }

@@ -144,7 +144,7 @@ pub(crate) fn list(ui: &Ui, id: &str, size: [f32; 2], count: usize, grown: bool,
 
 /// Line `n` of a log. `lit` is the one a page asked for. Its paths show as
 /// file names, and its tooltip has the whole of it when it does not fit.
-pub(crate) fn line(ui: &Ui, id: &str, n: usize, pick: &mut Pick, time: &str, words: &str, ink: [f32; 4], lit: bool) {
+pub(crate) fn line(ui: &Ui, id: &str, n: usize, pick: &mut Pick, time: &str, words: &str, ink: [f32; 4], lit: bool) -> Touch {
     let w = ui.content_region_avail()[0].max(TIME);
     let on = past_tab(ui, || touch(ui, &format!("##{id}-{n}"), [w, LINE], &Tip::new(if words.is_empty() { "An empty line" } else { words }, "")));
     pick.touch(ui, &on, n);
@@ -166,6 +166,7 @@ pub(crate) fn line(ui: &Ui, id: &str, n: usize, pick: &mut Pick, time: &str, wor
         tips::withdraw();
     }
     on.ring(ui, &dl, false);
+    on
 }
 
 /// Each absolute path in `text` as its file name: a line reads
