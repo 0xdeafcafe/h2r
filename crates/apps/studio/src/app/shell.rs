@@ -1511,6 +1511,12 @@ impl App {
                 "the map variant has unsaved edits: save it, or undo them, before closing",
             );
         }
+        if doc == Doc::Forge && self.forge_mode_on() {
+            if let Err(why) = self.forge_mode_set(false) {
+                self.error(why);
+            }
+            return;
+        }
         if self.vr_grip(doc).is_some_and(|grip| grip.dirty()) {
             return self.error("The VR pose has unsaved edits. Save it or undo the changes before closing.");
         }

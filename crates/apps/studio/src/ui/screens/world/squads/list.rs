@@ -160,7 +160,7 @@ impl List {
             };
             let off = s.full.or(zone.is_none().then_some("Pick a zone or one of its areas first"));
             let add = Tool::new("squads-add-area", Icon::Add, "Add an area", "Adds an area to the picked zone").off(off);
-            if let Some(z) = zone.filter(|_| add.show(ui)) {
+            if add.show(ui) && let Some(z) = zone {
                 s.acts.push(new_area(e, z));
             }
         } else {
@@ -175,12 +175,12 @@ impl List {
         let none = picked.is_none().then_some("Pick something first");
         let off = none.or_else(|| picked.and_then(|t| removal_off(s.state, t)));
         let delete = Tool::new("squads-delete", Icon::Delete, "Delete", "Takes what is picked out").key(Bound::Own("Delete")).off(off);
-        if let Some(target) = picked.filter(|_| delete.show(ui)) {
+        if delete.show(ui) && let Some(target) = picked {
             s.acts.push(Do::Remove(target));
         }
         bar::next(ui);
         let go = Tool::new("squads-go", Icon::Fit, "Go to it", "Brings the camera to what is picked").key(Bound::Own("F")).off(none);
-        if let Some(target) = picked.filter(|_| go.show(ui)) {
+        if go.show(ui) && let Some(target) = picked {
             s.acts.push(Do::Frame(target));
         }
         bar::next(ui);

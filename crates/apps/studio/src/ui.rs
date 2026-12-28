@@ -949,6 +949,9 @@ impl Studio {
         if screens::fonts::has_keys(app) {
             return Context::Fonts;
         }
+        if app.front_page() == Page::Doc(crate::app::Doc::Forge) && app.forge_mode_on() && self.viewport.hovered() {
+            return Context::Viewport;
+        }
         if map && (crate::viewport::mesh_tool::mesh_target(&app.modeling).is_some() || app.bsp.whole.is_some()) {
             return Context::MeshEdit;
         }
@@ -1035,7 +1038,8 @@ impl Studio {
                         system: interact::system_text(ui),
                     }),
                     C::Duplicate => Some(Action::Duplicate),
-                    C::Delete if app.session.selected().is_some() || app.session.selected_stood().is_some() => Some(Action::Delete),
+                    C::Delete if app.session.selected().is_some() || app.session.selected_stood().is_some()
+                        || app.session.selected_volume().is_some() => Some(Action::Delete),
                     _ => None,
                 }
             }
@@ -1120,6 +1124,9 @@ impl Studio {
         let io = ui.io();
         let typing = interact::text_active(ui);
         let map = app.surface().is_map();
+        let forge_world = app.front_page() == crate::app::shell::Page::Doc(crate::app::Doc::Forge)
+            && app.forge_mode_on()
+            && self.viewport.hovered();
         // Mouse buttons 4 and 5 follow the same history as the toolbar.
         // Leave them alone under
         // a menu or a dialog, as Cmd+[ and Cmd+] below.
@@ -1321,7 +1328,7 @@ impl Studio {
                 // Tool and camera keys, when the camera is not flying
                 // with them.
                 C::Take(_) | C::Along(_) | C::LocalAxes | C::Frame | C::FrameAll if self.viewport.looking() => {}
-                C::Take(_) if app.front_page() != crate::app::shell::Page::World => {}
+                C::Take(tool) if app.front_page() != crate::app::shell::Page::World && !(forge_world && tool.arranges()) => {}
                 C::Take(tool) if app.loaded_halo1().is_some() && tool != WorldTool::Select => {
                     use crate::app::commands::catalogue;
                     if let Some(d) = catalogue::keyed(command) {
@@ -1348,6 +1355,7 @@ impl Studio {
                 C::LocalAxes => self.viewport.local = !self.viewport.local,
                 C::Frame => actions.push(Action::FocusSelected),
                 C::FrameAll => actions.push(Action::FrameAll),
+                C::AddMenu if forge_world => app.info(crate::app::forge_mode::USE_PANEL),
                 C::AddMenu => {
                     if map && app.session.is_open() {
                         self.viewport.ask_menu(app, Ask::Add, io.mouse_pos());
@@ -1355,6 +1363,7 @@ impl Studio {
                 }
                 // Shift+D: the copies are made at once (their own undo
                 // step) and grabbed; a cancel takes them away.
+                C::DuplicateGrab if forge_world => app.info(crate::app::forge_mode::USE_PANEL),
                 C::DuplicateGrab => {
                     if map && app.session.is_open() {
                         if app.session.selection().is_empty() && app.session.selected_stood().is_none() {
@@ -1380,7 +1389,7 @@ impl Studio {
                     app.info("This Halo 1 level is read-only");
                 }
                 C::Tool(id) => {
-                    if map {
+                    if map || (forge_world && id == "forge") {
                         let keyed = toolbar::keyed(app, &mut self.viewport, actions, &mut self.more_asked, id);
                         if let toolbar::Keyed::List = keyed {
                             self.viewport.ask_menu(app, Ask::Tool(id), io.mouse_pos());

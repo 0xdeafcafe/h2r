@@ -382,12 +382,14 @@ impl Session {
     }
 
     /// Where a firing position at `at` in zone `zone` stands on the
-    /// pathfinding: the structure at the point, then the zone's.
+    /// pathfinding: the zone's fixed BSP, or the structure at the point
+    /// for a zone that follows its positions.
     pub fn locate_firing_position(&self, zone: usize, at: Vec3) -> Option<nav_view::OnSector> {
         let nav = self.pathfinding()?;
         let raw = &self.encounters()?.now.zones.get(zone)?.raw;
-        let owner = self.collision()?.locate(at, self.current_bsp).map(|p| p.bsp)
-            .or_else(|| crate::encounters::audit::zone_bsp(raw));
+        let owner = crate::encounters::audit::zone_bsp(raw).or_else(|| {
+            self.collision()?.locate(at, self.current_bsp).map(|p| p.bsp)
+        });
         nav.locate(at, owner)
     }
 

@@ -10,6 +10,7 @@ use crate::package::{self, PackageForm, SavedPackage};
 use crate::save::MapSource;
 use crate::save_job::{SaveJob, SaveTo, Saved};
 use crate::scenario::{Changes, GeometryChanges, Scenario, Value};
+use crate::scenario::object_ids::ObjectIds;
 use crate::scene::Scene;
 use crate::volumes::{VolumeKind, Volumes};
 use crate::{Error, Result};
@@ -1841,7 +1842,10 @@ impl Session {
             return Err(Error::Refused(why));
         }
         let s = self.scenario().ok_or(Error::Save("no map is open"))?;
-        let entry = s.new_entry(kind, like, Some(self.camera.target))?;
+        let mut entry = s.new_entry(kind, like, Some(self.camera.target))?;
+        if like.is_some() {
+            Self::identify_copy(kind, &mut entry, &mut s.object_ids())?;
+        }
         let index = s.block(kind).len();
         let mut command = Command::add(kind, entry);
         if let Some(i) = like {
@@ -1850,6 +1854,18 @@ impl Session {
         self.apply(command)?;
         self.select(Some((kind, index)));
         Ok(index)
+    }
+
+    fn identify_copy(kind: BlockKind, entry: &mut [u8], ids: &mut ObjectIds) -> Result<()> {
+        let block = crate::layout::block(kind);
+        if block.object_type.is_some() {
+            ids.give(entry)?;
+        }
+        if let Some(field) = block.field("name index") {
+            let at = field.offset as usize;
+            entry[at..at + 2].copy_from_slice(&(-1i16).to_le_bytes());
+        }
+        Ok(())
     }
 
     /// [`Session::add_entry`] for an object placement as a copy of element

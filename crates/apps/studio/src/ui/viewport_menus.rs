@@ -203,11 +203,17 @@ fn context_popup(ui: &Ui, app: &mut App, viewport: &mut ViewportView, actions: &
     }
     let empty = app.session.selection().is_empty();
     let row = |label, icon, tip, command| {
+        let forge_off = app.forge_mode_on().then(|| match command {
+            Command::AddMenu | Command::Duplicate => Some(crate::app::forge_mode::USE_PANEL),
+            Command::Delete | Command::SnapToGround => Some(crate::app::forge_mode::PLACEMENTS),
+            Command::Take(WorldTool::Scale) => Some("A map variant has no scale"),
+            _ => None,
+        }).flatten();
         menu::MenuRow::from_label(label)
             .icon(icon)
             .does(tip)
             .key(Bound::Shell(command))
-            .off((empty && command != Command::AddMenu).then_some("Select an object first"))
+            .off(forge_off.or((empty && command != Command::AddMenu).then_some("Select an object first")))
             .show(ui)
     };
     for (tool, label, icon, tip) in [

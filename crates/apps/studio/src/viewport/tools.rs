@@ -366,7 +366,11 @@ impl ViewportView {
             && from_surface == surface
         {
             self.volume_from = None;
-            match drawn_volume(from, hit.unwrap_or(from)) {
+            let Some(to) = hit.filter(|_| pointer.uv.into_iter().all(|v| (0.0..1.0).contains(&v))) else {
+                stage.desk_mut().info("Release on the level to place the other corner");
+                return;
+            };
+            match drawn_volume(from, to) {
                 Some(frame) => {
                     actions.push(StageAction::AddVolume {
                         frame: Some(frame),

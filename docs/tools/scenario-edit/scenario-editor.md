@@ -577,8 +577,9 @@ Read in the XBE (**E**) unless marked:
   not placement indices (`0x0011c380`, `0x0029fd80`, `0x0020a130`).
 - The placement's object ID (`+0x28`) is matched by value
   (`0x000bf760`), not by index. New scenery rows each take the lowest free
-  ID (`scenario/object_ids.rs`), several in one command included; a
-  duplicate of one placement keeps its source's.
+  ID (`scenario/object_ids.rs`), several in one command included. A
+  placement copied with Duplicate or placed at the cursor also gets
+  its own ID and starts without a scenario object name.
 - Runtime objects keep their placement index (`+0x1a`) and the
   placement's object ID (type `+0xaa`, source `+0xab`); the re-create pass
   `0x000d5640` rebuilds its mask from them each time it runs (see "Object
