@@ -17,14 +17,16 @@ to agree. A wait has a 60 second limit.
 
 On Coagulation, Tab takes Geometry. The walk checks the bar, all twelve tiles,
 the facts chip and the status bar. `geometry/wall.rs` finds a broad vertical
-face by a flag stand that can be seen from two angles. The walk clicks its
-projected centre, presses E, moves the pointer, types 0.35 and keeps the pull.
+face by a flag stand that can be seen from two angles. The walk checks that
+the Face switch took, traces the actual mouse pixel and clicks it. It tries
+Pull out on the rail, puts it back, presses E, moves the pointer, types 0.35
+and keeps the pull.
 It checks both views, Undo, Redo, collision and a different material. Bridge
 on one face must explain why it refuses. Save must stay blocked until the
 person chooses **Edit > Allow unverified geometry writes**.
 
 Dropping the first `Walk` closes the app. A second one opens the same disc
-and data folder. A ray checks the new surface and material even if the face
+and data folder. The 3 key selects Face. A ray checks the new surface and material even if the face
 numbers change. Both camera angles have picture checks.
 
 ## Interfaces

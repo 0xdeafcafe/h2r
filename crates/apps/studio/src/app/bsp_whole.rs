@@ -471,21 +471,25 @@ impl App {
     /// [`WholeAction::Pick`].
     fn whole_pick(&mut self, ray: Ray, extend: bool, mode: Option<SelectMode>) -> Result<(), String> {
         let meshes = self.desk().whole_meshes();
-        let hit = meshes
-            .iter()
-            .filter_map(|(t, m)| Some((m.raycast(ray.origin, ray.dir)?.0, *t, m)))
-            .min_by(|a, b| a.0.total_cmp(&b.0));
-        let mode = mode.unwrap_or_else(|| meshes.first().map_or(SelectMode::Face, |(_, m)| m.selection().mode()));
+        let refs: Vec<_> = meshes.iter().map(|(t, m)| (*t, &**m)).collect();
+        // A part edited on its own can have a different mode from room
+        // zero. Use the same mode as the switch, facts and box selection.
+        let mode = mode.unwrap_or_else(|| whole_mode(&refs));
+        let hit = Whole::new(&refs).hit(ray.origin, ray.dir);
         let mut steps = Steps::new();
         for (t, m) in &meshes {
             let mut ops = Vec::new();
             if m.selection().mode() != mode {
                 ops.push(MeshOp::Mode { mode });
             }
-            let here = hit.as_ref().filter(|h| h.1 == *t);
+            let here = hit.filter(|h| h.target == *t);
             match here {
-                Some((_, _, m)) => {
-                    if let Some(id) = super::mesh_tool::pick(m, mode, &ray) {
+                Some(h) => {
+                    let id = match mode {
+                        SelectMode::Face => Some(h.face.0),
+                        _ => super::mesh_tool::pick(m, mode, &ray),
+                    };
+                    if let Some(id) = id {
                         ops.push(MeshOp::Select { ids: vec![id], how: if extend { SelectHow::Toggle } else { SelectHow::Set } });
                     }
                 }
