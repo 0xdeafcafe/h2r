@@ -339,13 +339,75 @@ with `tag.choices`. Each edit is one undo step.
   **No tag** to clear the field. An empty result, **Cancel** and
   **Open in tab** leave the reference alone.
 
-- **Data.** The field shows the length and, where space permits, the first
-  four bytes. **View** opens Bytes. Expand the row for the hex editor.
-  Press a recognised function's plot to edit it in the docked Curve pane.
+- **Data.** The value well describes the payload. See [Data fields](#data-fields).
 - **Name (string ID).** One field that finds the map's strings as you type
   and says how many fields use the one it has
   ([string-ids.md](string-ids.md)). Text the map lacks is new until **New
   string** writes it.
+
+## Data fields
+
+`fields/data.rs` reads each `data` reference through the tag document, including
+draft edits. Form and `tag.data` share the summary. The Bytes tab and
+`tag.bytes` with `#data` show the stored payload.
+
+| What the field holds | What the form shows |
+|---|---|
+| Zero length, or every byte is zero or `CD` | Dim **Empty**. Hover for the exact number of bytes set aside. Press the well or Return to open Bytes. |
+| Readable NUL-terminated strings | The count and up to three examples, such as **214 strings: door_open, squad_a, …**. Press the well or Return to open or close the searchable, read-only list. Left closes it and Right opens it. The Bytes button opens the stored payload. |
+| A decoded mapping function | Its curve type, sparkline and output range where numeric. Press the well to open Curve. |
+| Known binary data | The type and its measured size, or a count or dimensions supplied by the format. |
+| Other binary data | The size in bytes, KB, MB or GB and up to six dim hex bytes. Press the well for Bytes or use the fold control to view or edit hex inline under the field's usual permissions. |
+
+**Open Scripts** on scenario string and recording rows opens the level's
+Scripts page. The compiled node list counts live HaloScript nodes as
+steps. **Script source** counts the scenario's source references. Both
+list headers also open Scripts. **Open Strings** on HUD text opens the
+level's string tables.
+
+Lists of external resources use their descriptors for the summary.
+Sound chunks show their encoded byte size, animation resources show their
+byte size, bitmap images show their dimensions and first stored mip chain's
+size, and vertex buffers show their byte size. The Picture and Animation
+list headers link to their editors. A sound tag's Wave tab opens Sound.
+
+### Data declarations in the tag definitions
+
+The empty rule applies to every declaration below. Curve rows use the
+mapping-function decoder. An unreadable curve or text payload uses the
+binary summary. A size by itself includes the dim hex preview.
+
+| Definition | Declarations | Summary for populated data |
+|---|---|---|
+| [MGS2.txt](../../../crates/formats/tag-defs-data/defs/MGS2.txt#L10) | `offset_function`, `radius_function`, `brightness_function`, `color_function`, `facing_function`, `along_axis_scale_function`, `away_from_axis_scale_function` | Curve |
+| [_fx_.txt](../../../crates/formats/tag-defs-data/defs/_fx_.txt#L7) | `low_frequency_sound_function` | Curve |
+| [coll.txt](../../../crates/formats/tag-defs-data/defs/coll.txt#L70) | `mopp_code` | Collision code and size |
+| [effe.txt](../../../crates/formats/tag-defs-data/defs/effe.txt#L10) | `function`, `colour_function`, `alpha_function`, `width_function`, `length_function`, `yaw_function`, `pitch_function` | Curve |
+| [gldf.txt](../../../crates/formats/tag-defs-data/defs/gldf.txt#L9) | `primary_light_function`, `secondary_light_function`, `ambient_light_function`, `lightmap_shadows_function` | Curve |
+| [hmt_.txt](../../../crates/formats/tag-defs-data/defs/hmt_.txt#L16) | `text` | UTF-16LE string count and examples |
+| [hmt_.txt](../../../crates/formats/tag-defs-data/defs/hmt_.txt#L58) | `pixels` | Picture pixels and ARGB4444 dimensions, or size if they differ from the stored length |
+| [jpt_.txt](../../../crates/formats/tag-defs-data/defs/jpt_.txt#L52) | `low_frequency_vibration_function`, `high_frequency_vibration_function`, `effect_scale_function` | Curve |
+| [lens.txt](../../../crates/formats/tag-defs-data/defs/lens.txt#L39) | `function` at lines 39, 41 and 43 | Curve |
+| [ligh.txt](../../../crates/formats/tag-defs-data/defs/ligh.txt#L50) | `function` at lines 50 and 52, `horizontal_function`, `vertical_function` | Curve |
+| [ltmp.txt](../../../crates/formats/tag-defs-data/defs/ltmp.txt#L97) | `visibility_mopp_code` at lines 97 and 187 | Visibility code and size |
+| [nhdt.txt](../../../crates/formats/tag-defs-data/defs/nhdt.txt#L48) | `horizontal_scale_function`, `vertical_scale_function`, `rotation_function`, `horizontal_offset_function`, `vertical_offset_function` in the bitmap and text effects (lines 48–64 and 107–123) | Curve |
+| [obje.txt](../../../crates/formats/tag-defs-data/defs/obje.txt#L34) | `default_function` | Curve |
+| [phmo.txt](../../../crates/formats/tag-defs-data/defs/phmo.txt#L241) | `mopp_codes` | Collision code and size |
+| [pmov.txt](../../../crates/formats/tag-defs-data/defs/pmov.txt#L15) | `function` | Curve |
+| [prt3.txt](../../../crates/formats/tag-defs-data/defs/prt3.txt#L84) | `function` | Curve |
+| [recorded_animation.txt](../../../crates/formats/tag-defs-data/defs/recorded_animation.txt#L10) | `stream` | Recorded animation and ticks from the recording reader, or size if the version or stream cannot be read |
+| [sbsp.txt](../../../crates/formats/tag-defs-data/defs/sbsp.txt#L56) | `cluster_data`, `cluster_distances`, `machine_door_mapping` | Size |
+| [sbsp.txt](../../../crates/formats/tag-defs-data/defs/sbsp.txt#L168) | `visibility_mopp_code` at lines 168 and 446 | Visibility code and size |
+| [sbsp.txt](../../../crates/formats/tag-defs-data/defs/sbsp.txt#L206) | `instance_mopp`, `mopp_code`, `collision_mopp_code`, `breakable_surface_mopp_codes` | Collision code and size |
+| [scnr.txt](../../../crates/formats/tag-defs-data/defs/scnr.txt#L464) | `script_strings` | UTF-8 string count and examples |
+| [scnr.txt](../../../crates/formats/tag-defs-data/defs/scnr.txt#L909) | `interpolators[].function` | Curve |
+| [sfx_.txt](../../../crates/formats/tag-defs-data/defs/sfx_.txt#L48) | `function` at lines 48 and 57 | Curve |
+| [sfx_.txt](../../../crates/formats/tag-defs-data/defs/sfx_.txt#L52) | `template_override_descriptors` | Sound effect overrides and size |
+| [shad.txt](../../../crates/formats/tag-defs-data/defs/shad.txt#L53) | `function` | Curve |
+| [tdtl.txt](../../../crates/formats/tag-defs-data/defs/tdtl.txt#L21) | `horizontal_range_function`, `vertical_range_function`, `roughness_function`, `thickness`, `color`, `brightness_time`, `brightness_facing`, `along_axis_scale`, `brightness_collision_scale` | Curve |
+| [tdtl.txt](../../../crates/formats/tag-defs-data/defs/tdtl.txt#L47) | `displacement` | Size |
+| [ugh_.txt](../../../crates/formats/tag-defs-data/defs/ugh_.txt#L72) | `runtime_permutation_flags` | Sound permutation flags and size |
+| [vrtx.txt](../../../crates/formats/tag-defs-data/defs/vrtx.txt#L10) | `compiled_shader` | Vertex shader and size |
 
 ## Number runs
 
