@@ -32,7 +32,7 @@ says how its changes stand when the game doesn't get them all.
 Pick a card and **Before and after** has it large, as Halo 2 has it and as the
 package makes it: a line to drag across, side by side, or blink. A sound is two
 waves to play. A script is its lines. It is the same picture that
-[History](history.md) shows of an entry. Its values stand beside it, each with
+[History](history.md) shows of an entry. Its values stand underneath, each with
 **Restore value**, which makes that one value the game's own again. That is a new
 entry of History, so it can be undone too. A value whose change also adds or
 takes away an element of a list goes only with its whole change, and says so.
@@ -187,11 +187,12 @@ Title edits the package name and leaves its ID alone. Drop a PNG or JPEG up to
 512 KB on the picture or open its menu. Changing the listing sends nothing.
 Everyone on Live can see and install it. **Share on Live** sends in one press.
 
-The right pane groups stops above notes and lists the levels from the same
-check as Levels. A stop disables sending. The table below the listing shows
-each file's own findings, keyed by source and manifest index even when
-filtered or sorted. Right-click a file to open it or take it out. Switch to
-pictures to see the same selection of kinds as cards.
+The Sharing pane groups stops above notes and lists the levels from the same
+check as Levels. A stop disables sending. The shelf below the listing opens as
+pictures when the package is ready and as a table when sharing is blocked.
+Switch between them to see the same selection of kinds. The table shows each
+file's own findings, keyed by source and manifest index even when filtered or
+sorted. Right-click a file to open it or take it out.
 
 | It says | Button |
 |---|---|

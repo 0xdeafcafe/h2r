@@ -23,6 +23,8 @@ mod send;
 #[cfg(feature = "native")]
 mod share;
 
+use std::collections::BTreeSet;
+
 pub(in crate::ui::screens) use beside::Beside;
 use dear_imgui_rs::{FocusedFlags, Key};
 use serde_json::{Value, json};
@@ -50,7 +52,7 @@ use browser::{send, share};
 
 const EXPORT: &str = "##package-export-list";
 const MORE: &str = "##package-more-list";
-const FIND_W: f32 = 200.0;
+const FIND_W: f32 = 180.0;
 /// How many of its problems the page lists.
 const PROBLEMS: usize = 6;
 /// Why the browser has no folder of it to give.
@@ -83,6 +85,7 @@ pub(in crate::ui) struct Package {
     send: send::Send,
     /// What the last frame found of sharing it.
     check: Option<share::Check>,
+    sharing_shut: BTreeSet<&'static str>,
 }
 
 impl Package {
@@ -100,11 +103,6 @@ impl Package {
         let local = read["editable"] == true;
         let unsorted = id == SCRATCH;
         let built_in = (!local).then_some("It comes with the game");
-        let saved = (cx.app.unsaved_count() == 0).then_some("Everything is saved");
-        if Tool::new("package-save", Icon::Save, "Save", "Saves every open edit into the package you are working on").off(saved).show(ui) {
-            cx.actions.push(Action::SaveAll);
-        }
-        bar::next(ui);
         let target = read["target"] == true;
         let work = Tool::new("package-target", Icon::Pin, "Work on it", "What you save from here on goes in this package");
         if work.on(target).off(built_in).show(ui) && !target {
@@ -132,10 +130,16 @@ impl Package {
         }
         self.export(cx, read);
         bar::gap(ui);
-        if Tool::new("package-more", Icon::More, "More", "Checks it and builds it").more().show(ui) {
+        if Tool::new("package-more", Icon::More, "More", "Saves, checks and builds it").more().show(ui) {
             menu::open_below(ui, MORE, false);
         }
         if let Some(_list) = menu::popup(ui, MORE) {
+            let saved = (cx.app.unsaved_count() == 0).then_some("Everything is saved");
+            if MenuRow::new("package-save", "Save").icon(Icon::Save)
+                .does("Saves every open edit into the package you are working on").off(saved).show(ui)
+            {
+                cx.actions.push(Action::SaveAll);
+            }
             if MenuRow::new("package-check", "Check it").icon(Icon::Done).does("Looks for anything in it that would not build").show(ui) {
                 command(cx, m::PACKAGE_CHECK, json!({"id": id}));
             }
@@ -273,7 +277,7 @@ impl Screen for Package {
         let mut panes = self.changes.own_panes(app);
         let editable = app.package_document.read.as_ref().is_some_and(|r| r["editable"] == true);
         if editable && app.changes_page.view == View::Sharing {
-            panes.push(Pane::new("share-items", "Changes", Icon::List, Place::Foot).size(208.0));
+            panes.push(Pane::new("share-items", "Changes", Icon::List, Place::Foot).size(super::changes::SHELF_H));
             panes.push(Pane::new("sharing", "Sharing", Icon::Upload, Place::Right));
             return panes;
         }
@@ -319,7 +323,7 @@ impl Screen for Package {
             }
             "sharing" => {
                 if let Some(check) = &self.check {
-                    share::draw(cx, check);
+                    share::draw(cx, check, &mut self.sharing_shut);
                 }
             }
             _ => {}

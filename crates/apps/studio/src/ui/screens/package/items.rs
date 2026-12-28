@@ -200,8 +200,13 @@ impl Cards {
             return;
         }
         let mut groups = grouped(items, &self.find);
-        if cx.app.changes_page.view == super::View::Sharing && let Some(group) = self.listing.group {
-            groups.retain(|(kind, _)| *kind == group);
+        let sharing = cx.app.changes_page.view == super::View::Sharing;
+        if sharing {
+            let rows = groups.into_iter()
+                .filter(|(kind, _)| self.listing.group.is_none_or(|group| *kind == group))
+                .flat_map(|(_, rows)| rows)
+                .collect();
+            groups = vec![("", rows)];
         }
         if groups.is_empty() {
             self.sweep = None;
@@ -227,8 +232,10 @@ impl Cards {
         };
         let mut hits = Vec::new();
         for (group, rows) in groups {
-            let mut open = !self.shut.contains(group);
-            form::band(ui, &format!("package-{group}"), group, &rows.len().to_string(), &mut open);
+            let mut open = sharing || !self.shut.contains(group);
+            if !sharing {
+                form::band(ui, &format!("package-{group}"), group, &rows.len().to_string(), &mut open);
+            }
             if open {
                 self.shut.remove(group);
                 let [x, y] = ui.cursor_screen_pos();

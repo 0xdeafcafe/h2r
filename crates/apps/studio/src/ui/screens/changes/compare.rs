@@ -8,7 +8,9 @@ use crate::app::shell::{Doc, Page};
 use crate::ui::kit::bar;
 use crate::ui::kit::feedback;
 use crate::ui::kit::icon::Icon;
-use crate::ui::kit::tokens::{size, space};
+use crate::ui::kit::tokens::size;
+use crate::ui::kit::touch::end_at;
+use crate::ui::kit::words;
 use crate::ui::map_list::MapListUi;
 use crate::ui::screens::history::icon;
 use crate::ui::screens::history::seen::{Names, Seen, has_picture};
@@ -17,11 +19,6 @@ use crate::ui::shell::Cx;
 mod model;
 
 const NAMES: Names<'static> = Names { sides: ["Halo 2", "The package"], missing: ["Halo 2 has none of its own", "The package takes it out"] };
-/// From this width on the values stand beside the picture, and how much of
-/// it they take there.
-const WIDE: f32 = 760.0;
-const VALUES: f32 = 0.38;
-
 #[derive(Default)]
 pub(super) struct Compare {
     /// The thing the rest is of.
@@ -71,7 +68,7 @@ impl Compare {
         }
         let is_texture = thing.kind == Kind::Texture && cx.page == Page::Doc(Doc::Package);
         let texture = if is_texture { cx.app.holds_texture(&thing) } else { None };
-        let mut names = NAMES;
+        let mut names = Names { sides: [NAMES.sides[0], &pack.name], ..NAMES };
         if let Some((_, texture)) = &texture {
             if texture.flat != Sides::None {
                 thing.sides = texture.flat.clone();
@@ -89,17 +86,28 @@ impl Compare {
             Some("Reading the texture comparison…")
         };
         let [x, y] = ui.cursor_screen_pos();
-        let [w, h] = [(cx.room[0] - 2.0 * space::edge()).max(1.0), cx.room[1]];
-        ui.set_cursor_screen_pos([x + space::edge(), y]);
+        let [w, h] = cx.room;
+        bar::ground(ui, w, size::toolbar());
         let page = &mut cx.app.past.page;
         let switch = if is_texture { model::View::width(ui) } else { 0.0 };
-        bar::tools(ui, "changes-ways", w, switch, |end, _| match end {
-            bar::End::Left if is_texture && self.view.model(off) => self.model.tools(ui, page),
-            bar::End::Left => self.seen.ways(ui, page, &thing),
+        bar::tools(ui, "changes-ways", w, switch, |end, available| match end {
+            bar::End::Left => {
+                if has_picture(&thing) || is_texture {
+                    let _bold = words::push_bold(ui);
+                    bar::said(ui, &words::fit(ui, &thing.name, available * 0.35));
+                    drop(_bold);
+                    bar::gap(ui);
+                }
+                if is_texture && self.view.model(off) {
+                    self.model.tools(ui, page);
+                } else {
+                    self.seen.ways(ui, page, &thing);
+                }
+            }
             bar::End::Right if is_texture => self.view.switch(ui, off),
             bar::End::Right => {}
         });
-        let mut at = [x + space::edge(), y + size::toolbar()];
+        end_at(ui, [x, y + size::toolbar()]);
         let mut off = off;
         let mut drawn = None;
         if self.view.model(off)
@@ -116,13 +124,11 @@ impl Compare {
         }
         self.model_active = drawn.is_some();
         self.model_available = is_texture && off.is_none();
-        let note = if is_texture { off.or(drawn.as_ref().map(|(name, _)| *name)) } else { None };
-        if let Some(note) = note {
-            ui.set_cursor_screen_pos(at);
+        if is_texture && let Some(note) = off {
             feedback::message(ui, feedback::Level::Info, note, w);
-            at[1] += size::row();
         }
-        let room = [w, (y + h - at[1] - space::edge()).max(1.0)];
+        let at = ui.cursor_screen_pos();
+        let room = [w, (y + h - at[1]).max(1.0)];
         if drawn.is_none() && !has_picture(&thing) {
             if is_texture && thing.values.is_empty() {
                 ui.set_cursor_screen_pos(at);
@@ -131,10 +137,8 @@ impl Compare {
             }
             return self.values(cx, &thing, at, room);
         }
-        let aside = w >= WIDE && !thing.values.is_empty();
-        let under = if aside { 0.0 } else { self.seen.values_height(&thing, w, room[1]) };
-        let picture = if aside { [(w * (1.0 - VALUES)).floor(), room[1]] } else { [w, (room[1] - under).max(60.0)] };
-        ui.set_cursor_screen_pos(at);
+        let under = self.seen.values_height(&thing, w, room[1]);
+        let picture = [w, (room[1] - under).max(1.0)];
         if let Some((name, images)) = drawn {
             self.model.draw(ui, cx.app.past.page.way, name, names.sides, images, picture);
         } else if thing.sides == Sides::None && thing.drawing == Drawing::Coming {
@@ -144,10 +148,7 @@ impl Compare {
         {
             cx.app.error(why);
         }
-        if aside {
-            let left = picture[0] + 2.0 * space::edge();
-            self.values(cx, &thing, [at[0] + left, y], [w - left, h - space::edge()]);
-        } else if under > 0.0 {
+        if under > 0.0 {
             self.values(cx, &thing, [at[0], at[1] + picture[1]], [w, under]);
         }
     }

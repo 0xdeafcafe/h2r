@@ -4,6 +4,7 @@
 mod levels;
 
 use std::cell::RefCell;
+use std::collections::BTreeSet;
 
 use serde_json::Value;
 
@@ -14,11 +15,11 @@ use crate::app::package_share::{CREDIT_STAYS, Fix, Form, OnLive, Part, UPDATE, n
 use crate::app::{Action, App};
 use crate::ui::kit::button::{Button, Tone};
 use crate::ui::kit::feedback::{self, Level};
-use crate::ui::kit::form::layout::{fact_row, section_column};
 use crate::ui::kit::icon::Icon;
-use crate::ui::kit::start;
+use crate::ui::kit::pane;
 use crate::ui::kit::touch::scroll;
 use crate::ui::kit::words;
+use crate::ui::screens::parts::facts::{band, fact};
 use crate::ui::shell::Cx;
 
 thread_local! {
@@ -129,7 +130,7 @@ fn stands(app: &App, id: &str) -> Option<(Level, String, Option<f32>)> {
     })
 }
 
-pub(super) fn draw(cx: &mut Cx<'_, '_>, check: &Check) {
+pub(super) fn draw(cx: &mut Cx<'_, '_>, check: &Check, shut: &mut BTreeSet<&'static str>) {
     let ui = cx.ui;
     cx.app.live_account.look_at_packages(check.live_id());
     let on = cx.app.on_live(check);
@@ -142,66 +143,83 @@ pub(super) fn draw(cx: &mut Cx<'_, '_>, check: &Check) {
     scroll(ui, "##package-sharing", cx.room, || {
         let w = ui.content_region_avail()[0];
         let stops = count(check);
-        if stops == 0 {
-            start::section_note(ui, "Ready to share", "", w);
-            if let Some(who) = &check.who {
-                feedback::message(ui, Level::Done, &format!("Signed in to Live as {who}"), w);
-            }
-            feedback::message(ui, Level::Done, "Package checked", w);
-            if !check.said.iter().any(|said| said.fix == Some(Fix::Save)) {
-                feedback::message(ui, Level::Done, "All changes saved", w);
-            }
+        if stops == 0 && band(ui, shut, "package-sharing-ready", "Ready to share", "") {
+            pane::inset(ui, w, |width| {
+                if let Some(who) = &check.who {
+                    feedback::message(ui, Level::Done, "Signed in to Live", width);
+                    crate::ui::kit::tips::last(ui, &crate::ui::kit::tips::Tip::new("Signed in to Live", who));
+                }
+                feedback::message(ui, Level::Done, "Package checked", width);
+                if !check.said.iter().any(|said| said.fix == Some(Fix::Save)) {
+                    feedback::message(ui, Level::Done, "All changes saved", width);
+                }
+            });
         }
-        for (blocked, heading, level) in [(true, "Before you can share", Level::Error), (false, "Notes", Level::Info)] {
+        for (blocked, id, heading, level) in [
+            (true, "package-sharing-stops", "Before you can share", Level::Error),
+            (false, "package-sharing-notes", "Notes", Level::Info),
+        ] {
             let findings = check.said.iter().enumerate().filter(|(_, said)| said.stops == blocked);
             let count = findings.clone().count();
-            if count == 0 {
+            if count == 0 || !band(ui, shut, id, heading, &words::thousands(count)) {
                 continue;
             }
-            start::section_note(ui, heading, &words::thousands(count), w);
             for (n, said) in findings {
-                feedback::explain(ui, level, &said.words, w);
-                if let Some(fix) = said.fix {
-                    let (label, does) = mends(fix);
-                    let cannot_show = matches!(fix, Fix::Item(index) if cx.app.package_document.read.as_ref()
-                        .and_then(|read| repair_asset(check, read, index)).is_none());
-                    let id = format!("package-mend-{n}");
-                    let mut button = Button::new(&id, label, does);
-                    if matches!(fix, Fix::Item(_)) {
-                        button = button.icon(Icon::Open);
+                pane::inset(ui, w, |width| {
+                    let original = said.words.contains("one of the game's own files");
+                    if original || said.fix == Some(Fix::SignIn) {
+                        let title = if original { "Original game file" } else { "Signed out of Live" };
+                        let _bold = words::push_bold(ui);
+                        feedback::message(ui, level, title, width);
                     }
-                    if button.off(cannot_show.then_some("The original item is no longer in this package")).show(ui) {
-                        mend = Some(fix);
+                    if original {
+                        words::paragraph(ui, &said.words, crate::ui::kit::tokens::TEXT, width);
+                    } else if said.fix != Some(Fix::SignIn) {
+                        feedback::explain(ui, level, &said.words, width);
                     }
+                    if let Some(fix) = said.fix {
+                        let (label, does) = mends(fix);
+                        let signin = format!("{does}. {}", said.words);
+                        let does = if fix == Fix::SignIn { signin.as_str() } else { does };
+                        let cannot_show = matches!(fix, Fix::Item(index) if cx.app.package_document.read.as_ref()
+                            .and_then(|read| repair_asset(check, read, index)).is_none());
+                        let id = format!("package-mend-{n}");
+                        let mut button = Button::new(&id, label, does);
+                        if matches!(fix, Fix::Item(_)) {
+                            button = button.icon(Icon::Open);
+                        }
+                        if button.off(cannot_show.then_some("The original item is no longer in this package")).show(ui) {
+                            mend = Some(fix);
+                        }
+                    }
+                });
+            }
+        }
+
+        if band(ui, shut, "package-sharing-live", "On Live", "") {
+            let version = match (&on, &cx.app.live_account.packages) {
+                (Some(OnLive::Nothing), _) => "Not shared yet".to_owned(),
+                (Some(on), _) => on.words(),
+                (_, Some(Err(_))) => "Could not read the Live listing".to_owned(),
+                _ if check.who.is_none() => "Sign in to check".to_owned(),
+                _ => "Checking Live…".to_owned(),
+            };
+            fact(ui, "package-sharing-audience", "Visible to", "Who can see it after sharing", "Everyone on Live");
+            fact(ui, "package-sharing-version", "Version", "The release on Live", &version);
+        }
+        if band(ui, shut, "package-sharing-send", "What goes to Live", "") {
+            fact(ui, "package-sharing-name", "Package", "The title players see", &check.name);
+            if going.is_empty() {
+                fact(ui, "package-sharing-files", "Files", "How many files go to Live", &words::thousands(check.files));
+                fact(ui, "package-sharing-size", "Size", "How much there is to send", &weight(check.bytes));
+                if check.form == Form::Recipe {
+                    feedback::explain(ui, Level::Info, "Players build the recipe from their own disc.", w);
                 }
+            } else {
+                feedback::explain(ui, Level::Info, &format!("Only its new {}", named(&going)), w);
             }
         }
-
-        start::section_note(ui, "On Live", "", w);
-        let version = match (&on, &cx.app.live_account.packages) {
-            (Some(OnLive::Nothing), _) => "Not shared yet".to_owned(),
-            (Some(on), _) => on.words(),
-            (_, Some(Err(_))) => "Could not read the Live listing".to_owned(),
-            _ if check.who.is_none() => "Sign in to check".to_owned(),
-            _ => "Checking Live…".to_owned(),
-        };
-        let column = section_column(ui, &[("Visible to", ""), ("Version", "")]);
-        fact_row(ui, "Visible to", "", "Everyone on Live", column, None);
-        fact_row(ui, "Version", "", &version, column, None);
-
-        start::section_note(ui, "What goes to Live", "", w);
-        let column = section_column(ui, &[("Package", ""), ("Files", ""), ("Size", "")]);
-        fact_row(ui, "Package", "", &check.name, column, None);
-        if going.is_empty() {
-            fact_row(ui, "Files", "", &words::thousands(check.files), column, None);
-            fact_row(ui, "Size", "", &weight(check.bytes), column, None);
-            if check.form == Form::Recipe {
-                feedback::explain(ui, Level::Info, "Players build the recipe from their own disc.", w);
-            }
-        } else {
-            feedback::explain(ui, Level::Info, &format!("Only its new {}", named(&going)), w);
-        }
-        levels::draw(cx, w);
+        levels::draw(cx, w, shut);
 
         let refusal = check.refusal();
         let off = refusal.as_deref().or_else(|| {
@@ -213,17 +231,32 @@ pub(super) fn draw(cx: &mut Cx<'_, '_>, check: &Check) {
                 None
             }
         });
-        if let Some(words) = off {
-            let level = if stops > 0 { Level::Error } else { Level::Info };
-            let words = if stops > 0 { "Fix the stops above to share on Live." } else { words };
-            feedback::explain(ui, level, words, w);
-        }
         let (id, label, does) = if going.is_empty() {
             ("package-share", "Share on Live", "Shares this package where everyone on Live can see and install it")
         } else {
             ("package-update", UPDATE, "Sends the new title, description or picture to Live")
         };
-        if Button::new(id, label, does).icon(Icon::Upload).tone(Tone::Primary).off(off).show(ui) {
+        let share = {
+            let mut pressed = false;
+            pane::inset(ui, w, |width| {
+                if let Some(words) = off {
+                    let level = if stops > 0 { Level::Error } else { Level::Info };
+                    let words = match stops {
+                        0 => words,
+                        1 => "Nothing will be sent until this is fixed.",
+                        2 => "Nothing will be sent until both are fixed.",
+                        _ => "Nothing will be sent until these are fixed.",
+                    };
+                    feedback::explain(ui, level, words, width);
+                } else if matches!(on, Some(OnLive::Nothing)) {
+                    feedback::message(ui, Level::Info, "Sharing adds a new release on Live.", width);
+                }
+                pressed = Button::new(id, label, does).icon(Icon::Upload).big()
+                    .tone(Tone::Primary).off(off).show(ui);
+            });
+            pressed
+        };
+        if share {
             if going.is_empty() {
                 cx.app.share_start(&check.id);
             } else {

@@ -94,7 +94,7 @@ impl Packages {
             let _tight = ui.push_style_var(StyleVar::ItemSpacing([0.0, 0.0]));
             let needle = self.find.trim().to_lowercase();
             let fits = |p: &&Pack| p.name.to_lowercase().contains(&needle) || p.id.contains(&needle);
-            for (id, words, local) in [("changes-yours", "Yours, in the order they load", true), ("changes-games", "With the game", false)] {
+            for (id, words, local) in [("changes-yours", "Yours, in load order", true), ("changes-games", "With the game", false)] {
                 let some: Vec<&Pack> = packs.iter().filter(|p| p.local == local).filter(fits).collect();
                 if (some.is_empty() && !local) || !band(ui, &mut self.shut, id, words, &some.len().to_string()) {
                     continue;
@@ -118,7 +118,7 @@ impl Packages {
         let id = format!("changes-pack-{}", pack.id);
         let of = if pack.working { "Saves go here" } else { "" };
         let note = match (pack.on, pack.local) {
-            (false, _) => "off".to_owned(),
+            (false, _) => "Off".to_owned(),
             (true, true) => pack.changes.to_string(),
             (true, false) => String::new(),
         };

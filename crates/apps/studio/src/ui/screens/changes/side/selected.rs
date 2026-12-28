@@ -211,7 +211,7 @@ impl Side {
                 ),
             );
             if source.sizes > 1 {
-                words::caption_label(ui, &format!("{} saved sizes", source.sizes));
+                words::caption_label(ui, &format!("{} sizes", source.sizes));
             }
         } else {
             words::wrapped(ui, "The saved picture could not be read.");
@@ -405,7 +405,7 @@ fn level_rows(cx: &mut Cx<'_, '_>, package_on: bool, coverage: &Coverage) {
     table.column("Level", Some(TableColumnWidth::stretch(1.0)));
     table.column("Status", Some(TableColumnWidth::fixed(size::ICON)));
     for (map, result) in &coverage.levels {
-        table.row(50.0);
+        table.row(52.0);
         table.cell(0);
         let art = cx.app.campaign_level_picture("halo2", map);
         let tex = art.as_ref().and_then(|art| {

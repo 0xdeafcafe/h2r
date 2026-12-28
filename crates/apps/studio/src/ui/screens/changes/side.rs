@@ -61,17 +61,17 @@ impl Side {
             return None;
         }
         let mut ask = None;
-        if does(ui, "changes-go", Icon::Open, "Open where it is edited", "Goes to the field, or to the file, on a level that has it", None) {
+        if does(ui, "changes-go", Icon::Open, "Open in the editor", "Goes to the field, or to the file, on a level that has it", "Return", None) {
             ask = Some(Ask::Open(lead.clone()));
         }
-        if does(ui, "changes-move-row", Icon::Package, "Move to\u{2026}", MOVE, None) {
+        if does(ui, "changes-move-row", Icon::Package, "Move to\u{2026}", MOVE, "M", None) {
             ask = Some(Ask::Move(picked.keys.clone()));
         }
         let (words, _) = picked.switch();
-        if does(ui, "changes-turn-row", Icon::Show, words, TURN, picked.switch_off()) {
+        if does(ui, "changes-turn-row", Icon::Show, words, TURN, "O", picked.switch_off()) {
             ask = Some(Ask::Turn(picked.switched.clone(), !picked.on));
         }
-        if does(ui, "changes-out-row", Icon::Delete, "Take out", if picked.keys.len() > 1 { OUT } else { TAKE_OUT }, None) {
+        if does(ui, "changes-out-row", Icon::Delete, "Take out", if picked.keys.len() > 1 { OUT } else { TAKE_OUT }, "Delete", None) {
             ask = Some(Ask::TakeOut(picked.keys.clone()));
         }
         ask
@@ -80,8 +80,8 @@ impl Side {
 }
 
 /// Something to do, as a row of the pane.
-fn does(ui: &Ui, id: &str, icon: Icon, words: &str, does: &str, off: Option<&str>) -> bool {
-    Row::new(id, words).icon(icon).does(does).off(off).show(ui).clicked
+fn does(ui: &Ui, id: &str, icon: Icon, words: &str, does: &str, key: &str, off: Option<&str>) -> bool {
+    Row::new(id, words).icon(icon).does(does).note(key).off(off).show(ui).clicked
 }
 
 /// Words that stand out, in the pane's edges.

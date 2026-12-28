@@ -17,12 +17,12 @@ use crate::ui::file_dialog::FileDialog;
 use crate::ui::kit::button::Button;
 use crate::ui::kit::feedback::{self, Level};
 use crate::ui::kit::field::{self, Boxed, TextField};
-use crate::ui::kit::form::{Property, band};
+use crate::ui::kit::form::{self, Property, band};
 use crate::ui::kit::menu::{self, MenuRow};
 use crate::ui::kit::rename::{self, Draft};
 use crate::ui::kit::tips::Tip;
 use crate::ui::kit::tokens::{size, space};
-use crate::ui::kit::touch::{end_at, scroll};
+use crate::ui::kit::touch::{Touch, end_at, scroll};
 use crate::ui::screens::parts::{thumbnail, words_in};
 use crate::ui::shell::Cx;
 
@@ -44,6 +44,7 @@ const NAME: Line = Line { path: "name", name: "Name", does: "What players see it
 
 const WORDS: [Line; 1] =
     [Line { path: "description", name: "Description", does: "What it does, for whoever is choosing what to install", hint: "", rows: 5 }];
+const LISTING_DESCRIPTION: f32 = 52.0;
 
 const CREDIT: [Line; 5] = [
     Line { path: "credit.authors", name: "Made by", does: "Everyone who made it, with a comma between them", hint: "Names", rows: 1 },
@@ -172,25 +173,27 @@ impl About {
         let focus_title = super::share::take_listing_focus(cx.app);
         self.listing_preview |= focus_title;
         self.listing_picture = None;
-        scroll(ui, "##package-listing", cx.room, || {
+        form::page(ui, "package-listing", || {
             band(ui, "package-listing-preview", "What players will see", "", &mut self.listing_preview);
             if !self.listing_preview {
                 return;
             }
-            self.listing_picture = listing::picture(cx, pictures, read);
+            let fields_height = 3.0 * size::form_row() + LISTING_DESCRIPTION + 2.0 * size::form_field();
+            let sections_height = 2.0 * size::BAND + 2.0 * space::GROUP;
+            let height = (cx.room[1] - fields_height - sections_height).max(size::LEVEL_PICTURE);
+            self.listing_picture = listing::picture(cx, pictures, read, height);
             let fields = &mut self.listing_fields;
             let name_off = off.or((id == SCRATCH).then_some("Unsorted keeps its name"));
-            fields.name(cx, read, id, "Title", name_off, focus_title);
-            fields.line(ui, read, id, &Line { rows: 3, ..WORDS[0] }, off, true);
+            fields.name(cx, read, id, true, name_off, focus_title);
+            fields.line(ui, read, id, &WORDS[0], off, true);
             for line in &CREDIT[..2] {
                 fields.line(ui, read, id, line, off, true);
             }
-            band(ui, "package-listing-credit", "More about this release", "", &mut self.listing_credit);
-            if self.listing_credit {
+            form::section(ui, "package-listing-credit", "More about this release", "", &mut self.listing_credit, || {
                 for line in &CREDIT[2..] {
                     fields.line(ui, read, id, line, off, true);
                 }
-            }
+            });
         });
         self.listing_fields.settle(cx, read);
     }
@@ -221,7 +224,7 @@ impl About {
             band(ui, "package-words", "Words", "", &mut self.words);
             if self.words {
                 let kept = built_in.or((id == SCRATCH).then_some("Unsorted keeps its name"));
-                self.fields.name(cx, read, id, NAME.name, kept, false);
+                self.fields.name(cx, read, id, false, kept, false);
                 for line in &WORDS {
                     self.fields.line(ui, read, id, line, built_in, false);
                 }
@@ -252,13 +255,13 @@ impl About {
 }
 
 impl Fields {
-    fn name(&mut self, cx: &mut Cx<'_, '_>, read: &Value, id: &str, label: &str, off: Option<&str>, focus: bool) {
+    fn name(&mut self, cx: &mut Cx<'_, '_>, read: &Value, id: &str, listing: bool, off: Option<&str>, focus: bool) {
         let ui = cx.ui;
         let old = shown(read, NAME.path);
         let key = (id.to_owned(), old.clone());
-        let tip = Tip::new(label, NAME.does).note("Return keeps it. Escape puts it back");
+        let tip = Tip::new(if listing { "Title" } else { NAME.name }, NAME.does).note("Return keeps it. Escape puts it back");
         let property = Property { id: "package-name", tip, fixed: true, ..Property::default() };
-        property.show(ui, |w, _| {
+        let draw = |w, _: &Touch| {
             if off.is_some() {
                 let mut name = old;
                 TextField::new("package-name", tip, NAME.hint, w).off(off).show(ui, &mut name);
@@ -278,7 +281,12 @@ impl Fields {
             } else if rename::focused(ui) {
                 draft.focus();
             }
-        });
+        };
+        if listing {
+            property.form(ui, draw);
+        } else {
+            property.show(ui, draw);
+        }
     }
 
     /// Leaving one field commits it even when the next is already active.
@@ -305,20 +313,31 @@ impl Fields {
         let tip = if keep_on_return { tip.note("Return keeps it. Escape puts it back") } else { tip };
         let key = format!("package-{}", line.path.replace('.', "-"));
         let (mut changed, mut active, mut cancel) = (false, false, false);
-        Property { id: &key, tip, fixed: true, ..Property::default() }.show(ui, |w, _| {
+        let property = Property { id: &key, tip, fixed: true, ..Property::default() };
+        let draw = |w, _: &Touch| {
             changed = if line.rows > 1 && off.is_none() {
                 let flags = if keep_on_return {
                     InputTextMultilineFlags::CTRL_ENTER_FOR_NEW_LINE | InputTextMultilineFlags::WORD_WRAP
                 } else {
                     InputTextMultilineFlags::empty()
                 };
-                field::area_flags(ui, &key, tip, &mut words, [w, line.rows as f32 * size::row()], flags)
+                let height = if keep_on_return && line.path == WORDS[0].path {
+                    LISTING_DESCRIPTION
+                } else {
+                    line.rows as f32 * size::row()
+                };
+                field::area_flags(ui, &key, tip, &mut words, [w, height], flags)
             } else {
                 TextField::new(&key, tip, line.hint, w).off(off).show(ui, &mut words)
             };
             active = ui.is_item_active() && !field::returned(ui);
             cancel = crate::ui::interact::cancelled_edit(ui);
-        });
+        };
+        if keep_on_return {
+            property.form(ui, draw);
+        } else {
+            property.show(ui, draw);
+        }
         if let Some(i) = draft {
             self.typed.swap_remove(i);
         }

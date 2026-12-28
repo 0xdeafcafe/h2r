@@ -17,7 +17,7 @@ use dear_imgui_rs::Key;
 #[derive(Default)]
 pub(super) struct Listing {
     pub(super) group: Option<&'static str>,
-    pictures: bool,
+    pictures: Option<bool>,
     sorted: Option<(usize, bool)>,
 }
 
@@ -82,6 +82,7 @@ impl Cards {
             return;
         }
         let list = &mut self.listing;
+        let pictures = list.pictures.unwrap_or_else(|| share::count(check) == 0 && share::export_off(check).is_none());
         let current = groups.iter().position(|(g, _)| Some(*g) == list.group).map_or(0, |n| n + 1);
         if current == 0 {
             list.group = None;
@@ -98,22 +99,22 @@ impl Cards {
                 }
             }
             bar::End::Right => {
-                let (icon, label) = if list.pictures { (Icon::List, "As a list") } else { (Icon::Picture, "As pictures") };
+                let (icon, label) = if pictures { (Icon::List, "As a list") } else { (Icon::Picture, "As pictures") };
                 if Tool::new("share-mode", icon, label, "Switch between pictures and file checks").show(ui) {
-                    list.pictures = !list.pictures;
+                    list.pictures = Some(!pictures);
                 }
             }
         });
         let h = (h - size::PANE_TOOLS).max(1.0);
-        if list.pictures {
+        if list.pictures.unwrap_or(pictures) {
             scroll(ui, "##sharing-pictures", [w, h], || self.draw(cx, read));
             return;
         }
         let columns = [
-            row::Column { title: "File", width: 0.0, right: false },
-            row::Column { title: "Kind", width: (w * 0.23).min(168.0), right: false },
-            row::Column { title: "Levels", width: (w * 0.21).min(156.0), right: false },
-            row::Column { title: "Sharing", width: (w * 0.25).min(156.0), right: false },
+            row::Column { title: "Item", width: (w * 0.34).min(256.0), right: false },
+            row::Column { title: "Kind", width: (w * 0.18).min(128.0), right: false },
+            row::Column { title: "Levels", width: (w * 0.18).min(128.0), right: false },
+            row::Column { title: "Sharing", width: 0.0, right: false },
         ];
         if let Some(by) = row::table_head(ui, "share-head", &columns, list.sorted) {
             row::sort_by(&mut list.sorted, by);
@@ -128,6 +129,8 @@ impl Cards {
             if !ascending {
                 rows.reverse();
             }
+        } else {
+            rows.sort_by_key(|row| !matches!(row.cells[3].as_str(), "Original game file" | "Blocked"));
         }
         scroll(ui, "##sharing-files", [w, (h - size::BAND).max(1.0)], || {
             for file in rows {

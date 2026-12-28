@@ -55,6 +55,7 @@ impl Changes {
 
     pub(super) fn subject(&self, cx: &mut Cx<'_, '_>, width: f32) -> Option<Ask> {
         let ui = cx.ui;
+        bar::ground(ui, width, size::toolbar());
         let picked = Picked::of(cx);
         let move_to = Button::new("changes-move-to", "Move to…", "Choose another package for the selected changes")
             .icon(Icon::Package).key(Bound::Panel(MOVE)).off(picked.off());
@@ -68,7 +69,7 @@ impl Changes {
             bar::End::Left => {
                 if let Some(n) = cx.app.changes_front() {
                     let thing = &cx.app.past.holds.things()[n].thing;
-                    bar::said(ui, &thing.name);
+                    bar::said(ui, &crate::ui::kit::words::fit(ui, &thing.name, width - right - 2.0 * space::edge()));
                 }
             }
             bar::End::Right => {

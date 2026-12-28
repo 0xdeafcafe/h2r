@@ -39,7 +39,7 @@ const PAST: &str = "The package's history";
 /// The paired pane. On a package the document holds the comparison
 /// and this pane holds the changes.
 const COMPARE: &str = "compare";
-const SHELF_H: f32 = 202.0;
+pub(in crate::ui::screens) const SHELF_H: f32 = 192.0;
 const LIST: &str = "Switch between pictures and a list";
 const LEVELS: (&str, &str) = ("Levels", "The levels it reaches, what each gets and what it skips");
 /// The views of a package's own page. Its history is History's.
@@ -307,7 +307,9 @@ impl Changes {
     }
 
     pub(in crate::ui::screens) fn past_button(&self, cx: &mut Cx<'_, '_>) {
-        if Tool::new("changes-past", Icon::Clock, "Its history", "Everything that was done to it, in History").key(Bound::Panel(PAST)).show(cx.ui) {
+        if crate::ui::kit::button::Button::new("changes-past", "Its history", "Everything that was done to it, in History")
+            .icon(Icon::Clock).key(Bound::Panel(PAST)).show(cx.ui)
+        {
             cx.app.changes_past(&self.shown);
         }
     }
