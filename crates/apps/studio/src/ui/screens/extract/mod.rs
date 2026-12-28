@@ -196,7 +196,7 @@ impl Screen for Extract {
     fn panes(&self, _app: &App) -> Vec<Pane> {
         vec![
             // Leave room for a tick and a type icon beside each name.
-            Pane::new(TAGS, "Tags", Icon::Crate, Place::Left).size(size::LEFT.0 + 2.0 * size::row()),
+            Pane::new(TAGS, "Tags", Icon::Crate, Place::Left).size(size::DIALOG_PREVIEW),
             Pane::new(OPTIONS, "Properties", Icon::Settings, Place::Right),
         ]
     }

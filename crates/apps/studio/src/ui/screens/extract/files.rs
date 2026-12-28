@@ -19,9 +19,10 @@ use crate::ui::kit::button::{Button, Tone};
 use crate::ui::kit::feedback::{self, Level};
 use crate::ui::kit::form;
 use crate::ui::kit::icon::Icon;
+use crate::ui::kit::layout::{Area, Dock, Pad, Stick};
 use crate::ui::kit::row::{Row, Rows};
 use crate::ui::kit::tokens::{self as t, size, space};
-use crate::ui::kit::touch::{end_at, text};
+use crate::ui::kit::touch::text;
 use crate::ui::screens::changes::parts::Sight;
 use crate::ui::shell::Cx;
 
@@ -128,16 +129,15 @@ fn failure(why: &str) -> &'static str {
 }
 
 /// The line over the list: what it comes to, or how far a run is.
-fn head(ui: &Ui, words: &str, share: Option<f32>, room: [f32; 2]) -> [f32; 2] {
-    let [x, y] = ui.cursor_screen_pos();
-    let wide = room[0] - 2.0 * space::EDGE;
-    text(ui, &crate::theme::paint(), x + space::EDGE, y, size::BAND, wide, t::DIM, words);
+fn head(ui: &Ui, area: Area, words: &str, share: Option<f32>) {
+    let label = area.pad(Pad::sides(space::EDGE, 0.0));
+    let ([x, y], _) = label.corners();
+    text(ui, &crate::theme::paint(), x, y, label.height(), label.width(), t::DIM, words);
     if share.is_some() {
-        ui.set_cursor_screen_pos([x, y + size::BAND - 3.0]);
-        feedback::progress(ui, room[0], share);
+        area.stick(Stick::Bottom, [area.width(), space::ICON]).draw(ui, |progress| {
+            feedback::progress(ui, progress.width(), share);
+        });
     }
-    end_at(ui, [x, y + size::BAND]);
-    [room[0], (room[1] - size::BAND).max(1.0)]
 }
 
 impl Files {
@@ -200,9 +200,10 @@ impl Files {
         } else {
             "Reading the selected tags".to_owned()
         };
-        let room = head(ui, &words, None, cx.room);
+        let mut document = Dock::new(ui, Area::here(ui, cx.room));
+        document.top(size::BAND, |area| head(ui, area, &words, None));
         let trail = (Icon::Remove, "Clear pick", "Removes the tag from this selection");
-        let hit = draw(ui, room, cx.focused, &out, &lines, trail, false, &mut self.open);
+        let hit = document.fill(|area| draw(ui, area.size(), cx.focused, &out, &lines, trail, false, &mut self.open)).flatten();
         if let Some(Hit::Trail(n)) = hit {
             let gone = items[n].tag;
             cx.app.extract.picked.retain(|t| *t != gone);
@@ -233,29 +234,34 @@ impl Files {
         }
         let out = cx.app.extract_result_root()?;
         let lines: Vec<Line<'_>> = rows.iter().map(line_of).collect();
-        let mut room = if let Some((done, of, at)) = cx.app.extract_progress() {
-            head(ui, &format!("Writing {at}"), Some(done as f32 / of.max(1) as f32), cx.room)
-        } else if self.result_in_tools {
-            cx.room
-        } else {
-            head(ui, &result(rows).1, None, cx.room)
-        };
-        let full = out.to_string_lossy();
-        let show = host_shell::words::show_in_manager();
-        let root = Row::new("extract-written-root", &full).list().icon(Icon::Folder)
-            .does(&full).note("Show folder").trail(Icon::FolderOpen, show, "Opens the folder this run wrote into").show(ui);
-        room[1] = (room[1] - size::row()).max(1.0);
-        if root.clicked || root.trail {
+        let mut document = Dock::new(ui, Area::here(ui, cx.room));
+        if let Some((done, of, at)) = cx.app.extract_progress() {
+            let fraction = done as f32 / of.max(1) as f32;
+            document.top(size::BAND, |area| head(ui, area, &format!("Writing {at}"), Some(fraction)));
+        } else if !self.result_in_tools {
+            document.top(size::BAND, |area| head(ui, area, &result(rows).1, None));
+        }
+        let reveal_folder = document.top(size::row(), |area| destination(ui, area, out)).unwrap_or_default();
+        if reveal_folder {
             return Some(Does::Reveal);
         }
         let trail = (Icon::FolderOpen, host_shell::words::show_in_manager(), "Shows the first file it wrote");
-        let path = match draw(ui, room, cx.focused, out, &lines, trail, true, &mut self.closed)? {
+        let hit = document.fill(|area| draw(ui, area.size(), cx.focused, out, &lines, trail, true, &mut self.closed)).flatten()?;
+        let path = match hit {
             Hit::Trail(n) => rows[n].files.first()?.clone(),
             Hit::File(path) => path,
         };
         super::reveal(cx.app, path);
         None
     }
+}
+
+fn destination(ui: &Ui, area: Area, out: &Path) -> bool {
+    let full = out.to_string_lossy();
+    let show = host_shell::words::show_in_manager();
+    let root = Row::new("extract-written-root", &full).list().icon(Icon::Folder)
+        .does(&full).note("Show folder").trail(Icon::FolderOpen, show, "Opens the folder this run wrote into").show_width(ui, area.width());
+    root.clicked || root.trail
 }
 
 fn line_of(row: &Written) -> Line<'_> {
