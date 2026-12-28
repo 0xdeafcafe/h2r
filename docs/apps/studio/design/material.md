@@ -154,7 +154,7 @@ checked, pushed to the paired game (`shader.push`) and taken away again
 |---|---|
 | New | The seven starts as pictures: metal, glass, shield, hologram, water, skin, glow strip, and Empty |
 | Building it | The preview keeps the last one, with a thin bar under its title |
-| Something is missing | The repair card shows the missing path, offers the nearest picture when there is one, and opens the picture picker for this level. If a working preview exists, Studio keeps it and shows its age |
+| Something is missing | The repair card shows the missing path, offers the nearest picture when there is one, and opens the picture picker for this level. Studio keeps the last working preview and shows its age. If a series of edits arrived before the first frame, the preview uses the latest valid graph from the undo history |
 | Two kinds that can't join | The line turns red under the pointer and the status bar says why |
 | At a limit | Problems identifies the excess node. Both previews retain the last valid graph |
 | A disc material with a part nobody knows | **Not known**, folded, lists it by its number, and what did not read, and why |
