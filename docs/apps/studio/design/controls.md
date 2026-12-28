@@ -51,7 +51,8 @@ the pictures and beam colour and draws the pointer locally.
 
 ## Buttons
 
-Press 3. Pick one of the 18 Xbox controls. Arrows move through the grid.
+Press 3. Pick one of the 18 Xbox controls. Arrows move through the grid
+and scroll to the newly selected control.
 C switches to **Compare all**. Hover for the code point and picture size.
 Drop on a tile in the selected column, press Return to replace it, or
 copy that control from another set. **Restore Xbox** clears the tile.

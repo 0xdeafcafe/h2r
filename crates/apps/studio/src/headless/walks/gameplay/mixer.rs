@@ -1,8 +1,8 @@
-use anyhow::{Result, ensure};
+use anyhow::{Context, Result, ensure};
 use dear_imgui_rs::Key;
 use serde_json::json;
 
-use super::{Walk, local_row, string_error};
+use super::{Walk, hud::tag_view, string_error};
 use crate::{sandbox_library, ui::sandbox::mixer};
 
 const LEVEL: &str = "lockout";
@@ -24,41 +24,64 @@ fn open(w: &mut Walk<'_>) -> Result<()> {
 fn source(w: &Walk<'_>, hud: &str) -> Result<()> {
     let id = mixer::id(&w.app);
     let mix = vfs::level_map::Mix::parse(&id).map_err(|why| anyhow::anyhow!("{why}"))?;
+    let mut expected = vfs::level_map::Mix::uniform("native");
+    expected.hud = hud.into();
     ensure!(
-        mix.hud == hud,
+        mix == expected,
         "The HUD source was {}, expected {hud} ({id})",
         mix.hud
     );
     Ok(())
 }
 
+fn picture(w: &mut Walk<'_>) -> Result<()> {
+    let building = || crate::probe::says("screen-sandbox", "Building the level picture");
+    w.until("sandbox picture", |_| !building())?;
+    ensure!(
+        !crate::probe::says("screen-sandbox", "This mix cannot be drawn")
+            && !crate::probe::says("screen-sandbox", "This HUD is unavailable"),
+        "The chosen mix has no HUD picture"
+    );
+    w.gameplay_park()
+}
+
 #[test]
-#[ignore = "needs the Halo 2 disc and level-view"]
+#[ignore = "needs the Halo 2 disc, level-view and extracted sandboxes in H2_TAGS"]
 fn sandbox_hud_axis() -> Result<()> {
     super::super::walk("sandbox-hud-axis", |run| {
         let mut w = run.open()?;
+        tag_view(&w.app.tags_root())?;
         w.level(LEVEL);
         w.step("open-mixer", |w| {
             open(w)?;
             source(w, "native")?;
-            w.gameplay_park()
+            picture(w)
         });
         let before = w.last.clone();
         w.step("mouse", |w| {
             w.click(HALO)?;
             source(w, "halo1")?;
-            w.gameplay_park()
+            picture(w)
         });
         w.step("picture", |w| {
-            let (field, edit) = local_row(w.gameplay_rect(HALO)?);
-            w.compare(&before, field, edit, true)
+            let screen =
+                w.h.scene
+                    .windows
+                    .iter()
+                    .find(|win| win.name.ends_with("screen-sandbox"))
+                    .context("No mixer document")?;
+            let [l, t, r, _] = screen.inner;
+            let [_, first_row, _, _] = w.gameplay_rect("###mix-row-gameplay-native")?;
+            let [_, _, _, bottom] = w.gameplay_rect("###mix-row-weapons-native")?;
+            w.compare(&before, [l, t, r, bottom], [l, t, r, first_row], true)
         });
         w.step("keyboard", |w| {
             // A clicked source takes keyboard focus. Move through the
             // remaining source cells to Halo 3 and activate it with Return.
             w.input(super::Step::Key(Key::Tab, 2))?;
             w.key(Key::Enter)?;
-            source(w, "halo3")
+            source(w, "halo3")?;
+            picture(w)
         });
         let edited = mixer::id(&w.app);
         w.step("undo-redo", |w| {
@@ -89,7 +112,7 @@ fn sandbox_hud_axis() -> Result<()> {
             w.click(&format!("###mix-saved-{NAME}"))?;
             ensure!(mixer::id(&w.app) == edited, "Saved mix did not reopen");
             w.gameplay_rect(HALO_3)?;
-            Ok(())
+            picture(w)
         });
         w.step("game", |w| w.gameplay_package("Sandbox mixer", "sandbox-mixes.json",
             &format!("Play Lockout with {NAME} ({edited}). Inspect the Halo 3 HUD and verify that the weapons and game rules are the level's own."),

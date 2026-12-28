@@ -103,6 +103,8 @@ ours, and so can seven of the game's own. Let go over nothing, or press **Send i
 list of the screens it can go to opens. The edit is a step of Undo and is saved
 in the screen's file, in `content/ui/links.yaml` or in a package
 (`EditAction::SetOpen`).
+Return in the search field chooses the first matching destination. When a
+row has keyboard focus, Return chooses that row.
 Undo and Save are of the link while it was the last edit, whichever screen is
 shown (`App::ui_sink`).
 

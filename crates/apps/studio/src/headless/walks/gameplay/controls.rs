@@ -7,6 +7,7 @@ use crate::script::Button;
 
 const CURSOR: &str = "##controls-picture";
 const FILE: &str = "ui/controls.json";
+const PLAYSTATION: usize = 2;
 
 fn controls(w: &mut Walk<'_>) -> Result<()> {
     w.gameplay_command("Cursors and buttons")?;
@@ -76,6 +77,12 @@ fn cursor_hot_spot() -> Result<()> {
             Ok(())
         });
         w.step("save", |w| {
+            w.click("###controls-user")?;
+            w.click("###menu-controls-user-1")?;
+            ensure!(
+                w.app.controls.cursor_set().spartan,
+                "The pointer was not assigned to Spartan"
+            );
             w.shortcut(Key::S, false)?;
             ensure!(
                 !w.app.controls.dirty(),
@@ -94,13 +101,14 @@ fn cursor_hot_spot() -> Result<()> {
             ))?;
             ensure!(
                 w.app.controls.cursor_set().name == "Proof pointer"
-                    && w.app.controls.cursor_set().hot == keys,
+                    && w.app.controls.cursor_set().hot == keys
+                    && w.app.controls.cursor_set().spartan,
                 "The saved hot spot did not reopen"
             );
             w.gameplay_park()
         });
         w.step("game", |w| w.gameplay_package("Cursors", FILE,
-            "Assign Proof pointer to a character. In the runtime menu, check that its visible point and click target coincide, at rest and pressed.",
+            "Use the Spartan cursor in the runtime menu. Check that the pointer's visible point and click target coincide at rest and pressed.",
             json!([["packages.list", {}], ["game.menu", {}], ["render.capture", {}]])));
         Ok(())
     })
@@ -161,6 +169,16 @@ fn controller_button_set() -> Result<()> {
             );
             Ok(())
         });
+        w.step("copy-prompt", |w| {
+            w.click(&format!("##controls-tile-{own}-2"))?;
+            w.click("###controls-copy")?;
+            w.click(&format!("###menu-controls-source-{PLAYSTATION}"))?;
+            ensure!(
+                w.app.controls.button_set().copied[2].as_deref() == Some("playstation"),
+                "The selected control did not take the PlayStation picture"
+            );
+            Ok(())
+        });
         w.step("save", |w| {
             w.shortcut(Key::S, false)?;
             ensure!(
@@ -179,6 +197,7 @@ fn controller_button_set() -> Result<()> {
             let set = w.app.controls.button_set();
             ensure!(
                 set.name == "Custom controller"
+                    && set.copied[2].as_deref() == Some("playstation")
                     && set
                         .mapping
                         .iter()
@@ -199,7 +218,7 @@ fn controller_button_set() -> Result<()> {
             Ok(())
         });
         w.step("game", |w| w.gameplay_package("Buttons", FILE,
-            "Bind Custom controller to its physical device. Check the prompts and confirm that the original bindings still fire.",
+            "Bind Custom controller to its physical device. Check that the third prompt uses its PlayStation picture and the original physical button still works.",
             json!([["packages.list", {}], ["render.capture", {}]])));
         Ok(())
     })

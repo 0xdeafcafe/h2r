@@ -152,7 +152,9 @@ impl FlowView {
         if let Some(why) = &why {
             says(ui, Level::Info, why);
         }
-        if button(ui, Button::new("flow-send-side", "Send it elsewhere\u{2026}", "Chooses the screen this button opens").icon(Icon::Link).off(why.as_deref())) {
+        if button(ui, Button::new("flow-send-side", "Send it elsewhere\u{2026}", "Chooses the screen this button opens")
+            .icon(Icon::Link).key(Bound::Focused("Return")).off(why.as_deref()))
+        {
             self.asked = Some(n);
         }
         if let Some(was) = link.was

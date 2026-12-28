@@ -8,8 +8,12 @@ use crate::script::Button;
 
 const TEXT: &str = "##rules-text";
 const NAME: &str = "Walk Slayer";
-const FIRST: &str = "rules \"Walk Slayer\" 1\ntype slayer\nuses slayer\n\nabout \"First edit\"\n";
-const LAST: &str = "rules \"Walk Slayer\" 1\ntype slayer\nuses slayer\n\nabout \"Second edit\"\n";
+const FIRST: &str =
+    "rules \"Walk Slayer\" 1\ntype slayer\nuses slayer\n\nabout    \"First edit\"\n";
+const LAST: &str =
+    "rules \"Walk Slayer\" 1\ntype slayer\nuses slayer\n\nabout    \"Second edit\"\n";
+const FIRST_FORMATTED: &str = "about \"First edit\"";
+const LAST_FORMATTED: &str = "about \"Second edit\"";
 
 fn verify(w: &mut Walk<'_>, description: &str) -> Result<()> {
     ensure!(
@@ -37,13 +41,21 @@ fn rules_script_edit() -> Result<()> {
             w.click("###rules-new")?;
             w.click("##rules-text@100,12")?;
             w.gameplay_replace(FIRST)?;
-            verify(w, "First edit")?;
+            w.click("##rules-format")?;
+            verify(w, FIRST_FORMATTED)?;
             w.gameplay_park()
         });
         let before = w.last.clone();
         w.step("replace-with-keys", |w| {
+            w.click("##rules-text@100,12")?;
             w.gameplay_replace(LAST)?;
-            verify(w, "Second edit")?;
+            w.h.hold(Key::ModAlt, true);
+            w.h.hold(Key::ModShift, true);
+            let format = w.key(Key::F);
+            w.h.hold(Key::ModShift, false);
+            w.h.hold(Key::ModAlt, false);
+            format?;
+            verify(w, LAST_FORMATTED)?;
             w.gameplay_park()
         });
         w.step("picture", |w| {
@@ -54,11 +66,11 @@ fn rules_script_edit() -> Result<()> {
         });
         w.step("undo", |w| {
             w.shortcut(Key::Z, false)?;
-            verify(w, "First edit")
+            verify(w, "about    \"Second edit\"")
         });
         w.step("redo-save", |w| {
             w.shortcut(Key::Z, true)?;
-            verify(w, "Second edit")?;
+            verify(w, LAST_FORMATTED)?;
             w.shortcut(Key::S, false)?;
             ensure!(!w.app.rules.dirty(), "Rules stayed dirty after Save");
             Ok(())
@@ -78,7 +90,7 @@ fn rules_script_edit() -> Result<()> {
                 .context("Saved rules missing from Game types")?;
             w.gameplay_press(&format!("###content-row-{}", row.id), Button::Double)?;
             drawing(w, TEXT)?;
-            verify(w, "Second edit")
+            verify(w, LAST_FORMATTED)
         });
         w.step("game", |w| {
             let path = w.app.rules.path.as_ref().context("No saved script")?;

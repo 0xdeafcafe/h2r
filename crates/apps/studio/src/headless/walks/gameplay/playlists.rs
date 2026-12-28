@@ -4,8 +4,8 @@ use hopper_edit::model::EditHopper;
 use serde_json::json;
 
 use super::{Walk, local_row};
+use crate::app::Doc;
 use crate::app::live_account::tests::serving;
-use crate::app::{Action, Doc};
 
 const FILE: &str = "playlists/multiplayer_hopper.dat";
 
@@ -52,6 +52,7 @@ fn playlist_rotation() -> Result<()> {
                 .map_err(|err| anyhow::anyhow!("{err}"))
         };
         let mut added = None;
+        let mut map = None;
         w.step("add-by-mouse", |w| {
             w.click("##playlist-add")?;
             w.gameplay_text("Lockout")?;
@@ -66,6 +67,7 @@ fn playlist_rotation() -> Result<()> {
                 "Lockout was not added to Rumble Pit"
             );
             added = p.records.last().map(|r| r.key);
+            map = Some(id);
             w.gameplay_park()
         });
         w.step("picture", |w| {
@@ -73,10 +75,8 @@ fn playlist_rotation() -> Result<()> {
             w.compare(&before, field, edit, true)
         });
         w.step("take-out-by-keyboard", |w| {
-            // The add picker selects its new entry. Give the document
-            // focus in the empty toolbar-free edge of its list.
-            let (rect, _) = w.h.scene.find("win:screen-playlists")?;
-            w.click(&format!("{},{}", rect[2] - 8., rect[1] + 8.))?;
+            let key = added.context("No added playlist entry")?;
+            w.click(&format!("screen-playlists>###playlist-entry-{key}"))?;
             w.key(Key::Delete)?;
             ensure!(
                 playlist(w)?.records.len() == starting()?,
@@ -122,13 +122,22 @@ fn playlist_rotation() -> Result<()> {
         let (live, _) = serving();
         w.app.live_account = live;
         w.step("reopen", |w| {
-            playlists(w)?;
-            // Headless cannot open the native file chooser. Supply its
-            // result at the same OpenHopper entry point used by that chooser.
-            w.app.dispatch(Action::OpenHopper(saved));
-            w.input(super::Step::Wait(3))?;
+            w.shortcut(Key::P, false)?;
+            w.gameplay_text(">doc.open")?;
+            w.key(Key::Enter)?;
+            w.click("##arg-playlists")?;
+            w.gameplay_text(saved.to_str().context("Non-UTF-8 playlist path")?)?;
+            w.click("###command-pane-run")?;
             ensure!(
-                playlist(w)?.records.len() == starting()? + 1,
+                w.app.front_doc() == Some(Doc::Playlists),
+                "The saved file did not open Playlists"
+            );
+            ensure!(
+                playlist(w)?.records.len() == starting()? + 1
+                    && playlist(w)?
+                        .records
+                        .last()
+                        .is_some_and(|entry| Some(entry.id) == map),
                 "Saved rotation did not reopen"
             );
             Ok(())
