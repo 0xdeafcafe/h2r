@@ -203,7 +203,7 @@ impl Files {
         let mut document = Dock::new(ui, Area::here(ui, cx.room));
         document.top(size::BAND, |area| head(ui, area, &words, None));
         let trail = (Icon::Remove, "Clear pick", "Removes the tag from this selection");
-        let hit = document.fill(|area| draw(ui, area.size(), cx.focused, &out, &lines, trail, false, &mut self.open)).flatten();
+        let hit = document.fill(|area| draw(ui, area.size(), cx.focused, &out, &lines, trail, false, None, &mut self.open)).flatten();
         if let Some(Hit::Trail(n)) = hit {
             let gone = items[n].tag;
             cx.app.extract.picked.retain(|t| *t != gone);
@@ -246,10 +246,13 @@ impl Files {
             return Some(Does::Reveal);
         }
         let trail = (Icon::FolderOpen, host_shell::words::show_in_manager(), "Shows the first file it wrote");
-        let hit = document.fill(|area| draw(ui, area.size(), cx.focused, out, &lines, trail, true, &mut self.closed)).flatten()?;
+        let hit = document.fill(|area| draw(ui, area.size(), cx.focused, out, &lines, trail, true, cx.app.extract.selected_output.as_deref(), &mut self.closed)).flatten()?;
         let path = match hit {
             Hit::Trail(n) => rows[n].files.first()?.clone(),
-            Hit::File(path) => path,
+            Hit::File(path) => {
+                cx.app.extract.selected_output = Some(path.clone());
+                path
+            },
         };
         super::reveal(cx.app, path);
         None
@@ -295,6 +298,7 @@ fn draw(
     lines: &[Line<'_>],
     trail: (Icon, &str, &str),
     made: bool,
+    selected: Option<&Path>,
     toggled: &mut HashSet<String>,
 ) -> Option<Hit> {
     let mut asked = None;
@@ -364,7 +368,7 @@ fn draw(
                     Some("png" | "dds") => Icon::Picture,
                     _ => icon(l.kind),
                 };
-                let mut row = Row::new(&id, leaf).tree(1, None).icon(image).note(&role).selected(false, focused).does(&full);
+                let mut row = Row::new(&id, leaf).tree(1, None).icon(image).note(&role).selected(selected == Some(file.as_path()), focused).does(&full);
                 if made {
                     row = row.trail(Icon::FolderOpen, host_shell::words::show_in_manager(), "Reveals this file");
                 }

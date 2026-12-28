@@ -106,6 +106,7 @@ struct Request {
     jobs: Option<bool>,
     training: Option<bool>,
     extract: Option<bool>,
+    extract_file: Option<String>,
     captures: Option<bool>,
     catalogue: Option<games::Catalogue>,
     vr: Option<vr::Vr>,
@@ -130,6 +131,7 @@ impl Request {
                 || request.jobs.is_some()
                 || request.training.is_some()
                 || request.extract.is_some()
+                || request.extract_file.is_some()
                 || request.captures.is_some()
                 || request.vr.is_some()
                 || request.catalogue.is_some()
@@ -139,6 +141,9 @@ impl Request {
                 code::INVALID_PARAMS,
                 "clear takes no other fixture choices",
             ));
+        }
+        if request.extract_file.is_some() && request.extract != Some(true) {
+            return Err(err(code::INVALID_PARAMS, "extract_file needs extract: true"));
         }
         Ok(request)
     }
@@ -295,10 +300,13 @@ impl StandIns {
         }
         if let Some(on) = request.extract {
             if on && self.extract.is_none() {
-                let fixture = jobs::extract(app);
+                let mut fixture = jobs::extract(app);
+                jobs::pick_output(&mut fixture, request.extract_file.as_deref())?;
                 self.extract = Some(std::mem::replace(&mut app.extract, fixture));
             } else if !on && let Some(previous) = self.extract.take() {
                 app.extract = previous;
+            } else if on {
+                jobs::pick_output(&mut app.extract, request.extract_file.as_deref())?;
             }
         }
         if let Some(picture) = request.picture {
@@ -397,7 +405,7 @@ impl Provider for StandIns {
         vec![def(
             METHOD,
             "Select stand-in data for isolated headless captures. Choices supply the pages’ ordinary device, game, recording, job, catalogue, picture and conversation state. Dirty makes one unsaved edit in the isolated level. Clear removes the stand-ins.",
-            r#"{"game?":"none|running|playing|drive","memory?":"process|data-arrays|on-the-gpu","devices?":"none|list|setup|debug|installing","buttons?":"boolean","history?":"none|entries","dirty?":"world","assistant?":"none|settings|conversation","upscale?":"none|building","profiler?":"boolean","jobs?":"boolean","training?":"boolean","extract?":"boolean","captures?":"boolean","vr?":"none|hold|comfort","catalogue?":"none|converting|failed|states","picture?":"none|file|paint|empty|upscale|draft|running|results","clear?":"boolean"}"#,
+            r#"{"game?":"none|running|playing|drive","memory?":"process|data-arrays|on-the-gpu","devices?":"none|list|setup|debug|installing","buttons?":"boolean","history?":"none|entries","dirty?":"world","assistant?":"none|settings|conversation","upscale?":"none|building","profiler?":"boolean","jobs?":"boolean","training?":"boolean","extract?":"boolean","extract_file?":"written file name","captures?":"boolean","vr?":"none|hold|comfort","catalogue?":"none|converting|failed|states","picture?":"none|file|paint|empty|upscale|draft|running|results","clear?":"boolean"}"#,
             r#"{"stand_in":"boolean","game":"none|running|playing|drive"}"#,
             r#"{"game":"running"}"#,
         ), rig::METHOD]

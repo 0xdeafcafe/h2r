@@ -480,6 +480,32 @@ pub(super) fn extract(app: &App) -> Extract {
     extract
 }
 
+pub(super) fn pick_output(
+    extract: &mut Extract,
+    name: Option<&str>,
+) -> Result<(), agent_proto::RpcError> {
+    let Some(name) = name else { return Ok(()) };
+    let mut matches = extract.last.iter().flat_map(|row| &row.files)
+        .filter(|file| file.file_name().and_then(|leaf| leaf.to_str()) == Some(name));
+    let path = matches.next().filter(|_| matches.next().is_none());
+    let Some(path) = path else {
+        return Err(super::err(super::code::INVALID_PARAMS, "Choose one written file by its unique name"));
+    };
+    extract.selected_output = Some(path.clone());
+    Ok(())
+}
+
+#[cfg(test)]
+#[test]
+fn the_written_view_picks_an_existing_file_only() {
+    let mut written = extract(&App::new());
+    pick_output(&mut written, Some("warthog.glb")).unwrap();
+    let picked = written.selected_output.clone().unwrap();
+    assert!(picked.ends_with("warthog.glb"));
+    assert!(pick_output(&mut written, Some("missing.glb")).is_err());
+    assert_eq!(written.selected_output, Some(picked));
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
