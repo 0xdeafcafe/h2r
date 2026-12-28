@@ -388,7 +388,7 @@ made from is another.
 | Shown | Kept by | Read again when |
 |---|---|---|
 | The package set (`app/package_set.rs`) | the stamp of `<data>/packages`: names, sizes and times | a file there is another. `App::packages_written` counts the sets given |
-| One package's files (`app/package_doc/kept.rs`) | the stamp of its folder, for the whole process | a file of it is another |
+| One package's files (`app/package_doc/kept.rs`) | the stamp of its folder, for the whole process | a file of it is another, or was written less than a tenth of a second before the last read: a clock's step may give two writes one time |
 | The Package pane, the packages' counts, a package's findings, its check before sharing, its changes, levels and history | a `Kept` slot (`app/kept_read.rs`), by the package and `App::packages_written` | that count is another |
 | The game's menus and their fonts (`app/screen_kit.rs`) | the disc and the map | the disc is another |
 | The map the listed HUDs are of (`app/menus/huds.rs`) | its name | another map has them |

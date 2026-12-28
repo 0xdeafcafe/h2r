@@ -339,6 +339,14 @@ impl Mesh {
             if poly.verts.iter().all(|v| copies[v] == *v) {
                 continue;
             }
+            // One that lands on a face already there, as a half does on the
+            // other half of a part that is the same both ways, is that face.
+            if let Some(there) = self.find_face(&verts) {
+                if !result.contains(&there) {
+                    result.push(there);
+                }
+                continue;
+            }
             let corners = poly.corners.iter().rev().map(|c| plane.corner(c).fresh()).collect();
             let flags = poly.flags | face_flags::LIGHTMAP_STALE;
             result.push(self.add_face(&Poly { verts, corners, flags, src: None, ..poly })?);

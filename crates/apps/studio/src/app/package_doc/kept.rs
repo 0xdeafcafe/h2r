@@ -5,6 +5,7 @@
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, OnceLock};
+use std::time::{Duration, SystemTime};
 
 use ::workspace::{LoadError, Loaded};
 
@@ -21,8 +22,19 @@ pub(super) fn baked() -> &'static [Arc<Loaded>] {
 }
 
 /// What a folder's files were: every path, size and time.
-type Stamp = Vec<(PathBuf, u64, std::time::SystemTime)>;
-type Folders = BTreeMap<PathBuf, (Stamp, Arc<Loaded>)>;
+type Stamp = Vec<(PathBuf, u64, SystemTime)>;
+
+/// How long two writes may be apart and have the same time: Windows' clock
+/// for files goes in steps of a sixty-fourth of a second.
+const STEP: Duration = Duration::from_millis(100);
+
+struct Kept {
+    stamp: Stamp,
+    /// Every file's time was well past when it was read, so a write since
+    /// then has another.
+    settled: bool,
+    loaded: Arc<Loaded>,
+}
 
 /// None where a file has no time to go by (the browser's): it is read.
 #[cfg(feature = "native")]
@@ -53,24 +65,43 @@ fn stamp(_: &Path) -> Option<Stamp> {
 
 /// The package in folder `dir`, read when a file of it is another.
 pub(super) fn folder(dir: &Path) -> Result<Arc<Loaded>, LoadError> {
-    static KEPT: Mutex<Folders> = Mutex::new(BTreeMap::new());
+    folder_at(dir, cfg!(feature = "native").then(SystemTime::now))
+}
+
+/// [`folder`], asked for at `asked`: the browser has no clock to say.
+fn folder_at(dir: &Path, asked: Option<SystemTime>) -> Result<Arc<Loaded>, LoadError> {
+    static KEPT: Mutex<BTreeMap<PathBuf, Kept>> = Mutex::new(BTreeMap::new());
     let kept = || KEPT.lock().unwrap_or_else(|e| e.into_inner());
     // Before the read: a write in between is seen the next time.
-    let Some(now) = stamp(dir) else { return Loaded::from_dir(dir).map(Arc::new) };
-    if let Some((was, loaded)) = kept().get(dir)
-        && *was == now
+    let (Some(asked), Some(stamp)) = (asked, stamp(dir)) else { return Loaded::from_dir(dir).map(Arc::new) };
+    if let Some(was) = kept().get(dir)
+        && was.settled
+        && was.stamp == stamp
     {
-        return Ok(Arc::clone(loaded));
+        return Ok(Arc::clone(&was.loaded));
     }
+    // A time ahead of the clock was not given by it.
+    let settled = stamp.iter().all(|(_, _, at)| match asked.duration_since(*at) {
+        Ok(past) => past > STEP,
+        Err(ahead) => ahead.duration() > STEP,
+    });
     // Unlocked while it reads: another reader of another package goes on.
-    let loaded = Loaded::from_dir(dir).map(Arc::new);
+    let loaded = Loaded::from_dir(dir);
     let mut kept = kept();
     kept.retain(|dir, _| dir.exists());
-    match &loaded {
-        Ok(loaded) => kept.insert(dir.to_path_buf(), (now, Arc::clone(loaded))),
-        Err(_) => kept.remove(dir),
+    let loaded = match loaded {
+        Ok(loaded) => loaded,
+        Err(why) => {
+            kept.remove(dir);
+            return Err(why);
+        }
     };
-    loaded
+    let loaded = match kept.get(dir) {
+        Some(was) if *was.loaded == loaded => Arc::clone(&was.loaded),
+        _ => Arc::new(loaded),
+    };
+    kept.insert(dir.to_path_buf(), Kept { stamp, settled, loaded: Arc::clone(&loaded) });
+    Ok(loaded)
 }
 
 #[cfg(all(test, feature = "native"))]
@@ -92,5 +123,27 @@ mod tests {
         // One that no longer reads is not given as it was.
         std::fs::write(&manifest, "no manifest").unwrap();
         assert!(folder(&dir).is_err());
+    }
+
+    /// Two writes may have one time, and what they wrote one size.
+    #[test]
+    fn a_write_in_the_same_step_of_the_clock_is_seen() {
+        let data = tempfile::tempdir().unwrap();
+        package_doc::new(data.path(), "mine", "Mine").unwrap();
+        let dir = package_doc::local_dir(data.path(), "mine").unwrap();
+        let manifest = dir.join(content::package::MANIFEST_FILE);
+        let at = SystemTime::now();
+        let write = |text: &str| {
+            std::fs::write(&manifest, text).unwrap();
+            std::fs::File::options().write(true).open(&manifest).unwrap().set_modified(at).unwrap();
+        };
+        let text = std::fs::read_to_string(&manifest).unwrap();
+        write(&text);
+        assert_eq!(folder_at(&dir, Some(at)).unwrap().package.manifest.package.name, "Mine");
+        write(&text.replace("Mine", "Ours"));
+        let ours = folder_at(&dir, Some(at)).unwrap();
+        assert_eq!(ours.package.manifest.package.name, "Ours");
+        // The same package is the same answer, however often it is read.
+        assert!(Arc::ptr_eq(&ours, &folder_at(&dir, Some(at + 10 * STEP)).unwrap()));
     }
 }

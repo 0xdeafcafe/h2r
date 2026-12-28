@@ -5,7 +5,7 @@ mod common;
 
 use common::*;
 use mesh_edit::seal::seal;
-use mesh_edit::{EdgeId, Mesh, MeshError, MeshOp, Poly, SelectMode, SliceKeep, fixtures};
+use mesh_edit::{EdgeId, Mesh, MeshError, MeshOp, Poly, SelectHow, SelectMode, SliceKeep, fixtures};
 
 const O: [f32; 3] = [0.0; 3];
 const UP: [f32; 3] = [0.0, 0.0, 1.0];
@@ -78,6 +78,25 @@ fn a_half_copied_over_makes_a_whole() {
         let n = m.face_normal(f);
         assert!(m.face_corners(f).iter().all(|c| close3(c.normal, n)));
     }
+}
+
+#[test]
+fn a_copy_that_lands_on_a_face_already_there_is_that_face() {
+    // The top is the same on both sides of the plane: it is its own copy.
+    let across = MeshOp::Mirror { point: O, normal: [0.0, 1.0, 0.0], copy: true };
+    let mut m = cube();
+    let top = m.face_ids().find(|f| m.face_normal(*f)[2] > 0.9).unwrap();
+    ok(&mut m, MeshOp::Select { ids: vec![top.0], how: SelectHow::Set });
+    ok(&mut m, across.clone());
+    assert_eq!(m.counts(), (8, 12, 6));
+    assert_eq!(m.selection().faces().collect::<Vec<_>>(), [top]);
+    // One side lands on the other, which is then picked with it.
+    let side = m.face_ids().find(|f| m.face_normal(*f)[1] > 0.9).unwrap();
+    ok(&mut m, MeshOp::Select { ids: vec![side.0], how: SelectHow::Set });
+    ok(&mut m, across);
+    assert_eq!(m.counts(), (8, 12, 6));
+    assert_eq!(m.selection().faces().count(), 2);
+    assert!(seal(&[&m]).is_sealed() && faces_out(&m, O));
 }
 
 #[test]

@@ -44,38 +44,43 @@ fn press(h: &mut Headless, app: &mut App, part: &str) {
 /// all three.
 pub(super) fn hold(h: &mut Headless, app: &mut App, bar: &Sides<'_>) {
     for window in WINDOWS {
-        h.resize(window);
-        frames(h, app, 4);
-        let order = (0..bar.count).chain((0..bar.count).rev());
-        let mut first: Vec<(String, [f32; 4])> = Vec::new();
-        for side in order {
-            let whole = format!("{}>###{}-{side}", bar.window, bar.switch);
-            if h.scene.find(&whole).is_ok() {
-                press(h, app, &whole);
-            } else {
-                press(h, app, &format!("{}>###{}", bar.window, bar.switch));
-                press(h, app, &format!("###{}-{side}", bar.switch));
-            }
-            // The list a narrow bar has in place of its sides has the
-            // switch's own id. Beside the sides that id is only a part of
-            // theirs, and would find the first of them again.
-            let side_id = |n: usize| format!("###{}-{n}", bar.switch);
-            let switch: Vec<String> = if h.scene.find(&format!("{}>{}", bar.window, side_id(0))).is_ok() {
-                (0..bar.count).map(side_id).collect()
-            } else {
-                vec![format!("###{}", bar.switch)]
-            };
-            let ids = switch.into_iter().chain(bar.shared.iter().map(|id| (*id).to_owned()));
-            let now: Vec<_> = ids.filter_map(|id| Some((id.clone(), h.scene.find(&format!("{}>{id}", bar.window)).ok()?.0))).collect();
-            for id in bar.shared {
-                assert!(now.iter().any(|(n, _)| n == id), "{} side {side} at {window:?}: {id} is gone", bar.window);
-            }
-            even(h, bar, &now);
-            if first.is_empty() {
-                first = now;
-            } else {
-                assert_eq!(first, now, "{} side {side} at {window:?}", bar.window);
-            }
+        hold_at(h, app, bar, window);
+    }
+}
+
+/// [`hold`], at one width.
+fn hold_at(h: &mut Headless, app: &mut App, bar: &Sides<'_>, window: [f32; 2]) {
+    h.resize(window);
+    frames(h, app, 4);
+    let order = (0..bar.count).chain((0..bar.count).rev());
+    let mut first: Vec<(String, [f32; 4])> = Vec::new();
+    for side in order {
+        let whole = format!("{}>###{}-{side}", bar.window, bar.switch);
+        if h.scene.find(&whole).is_ok() {
+            press(h, app, &whole);
+        } else {
+            press(h, app, &format!("{}>###{}", bar.window, bar.switch));
+            press(h, app, &format!("###{}-{side}", bar.switch));
+        }
+        // The list a narrow bar has in place of its sides has the
+        // switch's own id. Beside the sides that id is only a part of
+        // theirs, and would find the first of them again.
+        let side_id = |n: usize| format!("###{}-{n}", bar.switch);
+        let switch: Vec<String> = if h.scene.find(&format!("{}>{}", bar.window, side_id(0))).is_ok() {
+            (0..bar.count).map(side_id).collect()
+        } else {
+            vec![format!("###{}", bar.switch)]
+        };
+        let ids = switch.into_iter().chain(bar.shared.iter().map(|id| (*id).to_owned()));
+        let now: Vec<_> = ids.filter_map(|id| Some((id.clone(), h.scene.find(&format!("{}>{id}", bar.window)).ok()?.0))).collect();
+        for id in bar.shared {
+            assert!(now.iter().any(|(n, _)| n == id), "{} side {side} at {window:?}: {id} is gone", bar.window);
+        }
+        even(h, bar, &now);
+        if first.is_empty() {
+            first = now;
+        } else {
+            assert_eq!(first, now, "{} side {side} at {window:?}", bar.window);
         }
     }
 }
@@ -104,38 +109,79 @@ fn even(h: &Headless, bar: &Sides<'_>, parts: &[(String, [f32; 4])]) {
 
 /// The panes and pages an invented level and an empty data folder open.
 /// Those that need a game's answers or a script hold themselves to it in
-/// their own tests, with [`hold`].
-#[test]
-fn going_between_the_sides_of_a_pane_moves_nothing_they_share() {
-    let _one = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
-    let dir = Temp::new("steady-bars");
-    let mut h = Headless::new(WINDOWS[1], 1.0).unwrap();
-    let mut app = App::new();
-    app.set_data_root(dir.0.join("data"));
-    app.dispatch(Action::OpenSource(dir.map("example")));
-    app.dispatch(Action::Select(None));
-    frames(&mut h, &mut app, 4);
-    let of_the_world = [
-        (WorldTool::Place, Sides {
-            window: "pane-world-library", switch: "library-side", count: 3,
-            shared: &["##library-filter"], last: Some("##library-filter"),
-        }),
-        (WorldTool::Squad, Sides {
-            window: "pane-world-squads", switch: "squads-view", count: 6,
-            shared: &["##squads-delete", "##squads-go", "##squads-find"], last: None,
-        }),
-        (WorldTool::Event, Sides {
-            window: "pane-world-events", switch: "events-view", count: 2,
-            shared: &["##events-add", "##events-copy", "##events-delete", "##events-try", "##events-page", "##events-find"],
-            last: None,
-        }),
-    ];
-    for (tool, bar) in &of_the_world {
-        app.take_world_tool(*tool).unwrap();
+/// their own tests, with [`hold`]. One test for each at each width: a machine
+/// that draws without a graphics card takes minutes over one of them.
+mod going_between_the_sides_of_a_pane_moves_nothing_they_share {
+    use super::*;
+
+    const LIBRARY: Sides<'static> = Sides {
+        window: "pane-world-library", switch: "library-side", count: 3,
+        shared: &["##library-filter"], last: Some("##library-filter"),
+    };
+    const SQUADS: Sides<'static> = Sides {
+        window: "pane-world-squads", switch: "squads-view", count: 6,
+        shared: &["##squads-delete", "##squads-go", "##squads-find"], last: None,
+    };
+    const EVENTS: Sides<'static> = Sides {
+        window: "pane-world-events", switch: "events-view", count: 2,
+        shared: &["##events-add", "##events-copy", "##events-delete", "##events-try", "##events-page", "##events-find"],
+        last: None,
+    };
+    const GAME_CONTENT: Sides<'static> =
+        Sides { window: "tools-game-content", switch: "content-collection", count: 2, shared: &[], last: None };
+
+    fn held(bar: &Sides<'_>, window: [f32; 2], open: impl FnOnce(&mut App)) {
+        let _one = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
+        let dir = Temp::new(&format!("steady-{}-{}", bar.switch, window[0]));
+        let mut h = Headless::new(window, 1.0).unwrap();
+        let mut app = App::new();
+        app.set_data_root(dir.0.join("data"));
+        app.dispatch(Action::OpenSource(dir.map("example")));
+        app.dispatch(Action::Select(None));
         frames(&mut h, &mut app, 4);
-        hold(&mut h, &mut app, bar);
+        open(&mut app);
+        frames(&mut h, &mut app, 4);
+        hold_at(&mut h, &mut app, bar, window);
     }
-    app.open_page("game-content").unwrap();
-    frames(&mut h, &mut app, 4);
-    hold(&mut h, &mut app, &Sides { window: "tools-game-content", switch: "content-collection", count: 2, shared: &[], last: None });
+
+    fn world(tool: WorldTool, bar: &Sides<'_>, window: [f32; 2]) {
+        held(bar, window, |app| app.take_world_tool(tool).unwrap());
+    }
+
+    #[test]
+    fn library_in_a_small_window() {
+        world(WorldTool::Place, &LIBRARY, WINDOWS[0]);
+    }
+
+    #[test]
+    fn library_in_a_wide_window() {
+        world(WorldTool::Place, &LIBRARY, WINDOWS[1]);
+    }
+
+    #[test]
+    fn squads_in_a_small_window() {
+        world(WorldTool::Squad, &SQUADS, WINDOWS[0]);
+    }
+
+    #[test]
+    fn squads_in_a_wide_window() {
+        world(WorldTool::Squad, &SQUADS, WINDOWS[1]);
+    }
+
+    #[test]
+    fn events_in_a_small_window() {
+        world(WorldTool::Event, &EVENTS, WINDOWS[0]);
+    }
+
+    #[test]
+    fn events_in_a_wide_window() {
+        world(WorldTool::Event, &EVENTS, WINDOWS[1]);
+    }
+
+    #[test]
+    fn game_content_in_both_windows() {
+        for window in WINDOWS {
+            held(&GAME_CONTENT, window, |app| app.open_page("game-content").unwrap());
+        }
+    }
 }
