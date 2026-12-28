@@ -29,6 +29,7 @@ pub mod form;
 pub mod live;
 pub mod outline;
 pub mod said;
+pub mod watch;
 
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
@@ -418,6 +419,8 @@ pub struct RulesEditor {
     pub cases: cases::Cases,
     /// What the paired game says of the script it plays.
     pub said: said::Said,
+    /// What the running match does with each line.
+    pub watch: watch::Watch,
     /// The text the game has, and what goes in as it is typed.
     pub live: live::Live,
     /// Where the cursor was before each jump.
@@ -463,6 +466,7 @@ impl Default for RulesEditor {
             replacing: None,
             form: form::Form::default(),
             said: said::Said::default(),
+            watch: watch::Watch::default(),
             live: live::Live::default(),
             cases: cases::Cases::default(),
         }

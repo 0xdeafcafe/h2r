@@ -1,13 +1,16 @@
 //! The Game pane (docs/apps/studio/design/game-types.md, "In the game"):
-//! how the script goes into the running game, how the last reload went,
-//! and what the game says of the script it plays (`rules.state`).
+//! how the script goes into the running match, the match with its score and
+//! options, what the script did last, how the last reload went, and what the
+//! game says of the script it plays (`rules.state`, `rules.watch`).
 
-use agent_proto::rules::{ReloadMode, State};
+use agent_proto::rules::{Labelled, ReloadMode, State};
 use dear_imgui_rs::Ui;
 
 use super::super::parts::words_in;
 use super::super::tag::try_it;
 use super::options;
+use crate::app::props::{team_name, team_swatch};
+use crate::app::rules_edit::watch::Side;
 use crate::app::rules_edit::{ReloadState, RulesEditor};
 use crate::app::{App, Doc};
 use crate::ui::kit::bar;
@@ -44,6 +47,11 @@ const WHEN_DOES: [&str; 2] = [
 /// The parts of the pane the picture and the options take at most.
 const PICTURE_SHARE: f32 = 0.45;
 const OPTIONS_SHARE: f32 = 0.5;
+/// The most rows of the score over the options. More scroll below.
+const SIDES: usize = 4;
+/// What is under the bar of the pane.
+const SHOWS: [&str; 2] = ["Match", "Map labels"];
+const SHOWS_DOES: [&str; 2] = ["The match with its score and options", "The labelled things of the level, as the match sees them"];
 
 /// What the button that puts it in the game is called and does.
 pub(super) fn go(app: &App) -> (&'static str, &'static str) {
@@ -77,11 +85,28 @@ pub(super) fn verb(ui: &Ui, app: &mut App) {
     if bar::centred(ui, size::button(), || button.show(ui)) {
         reload(app);
     }
+    bar::next(ui);
+    let why = restart_off(app);
+    let again = Button::new("rules-restart", "Restart match", "Starts the match again on the same level with the same options and players, with the script as it is here")
+        .icon(Icon::Refresh).off(why.as_deref());
+    if bar::centred(ui, size::button(), || again.show(ui))
+        && let Err(why) = app.rules.queue_text(None, ReloadMode::Restart)
+    {
+        app.error(format!("The match was not started again: {why}"));
+    }
+}
+
+/// Why the match can not be started again.
+fn restart_off(app: &App) -> Option<String> {
+    if !app.game_paired() {
+        return Some("No match is running".to_owned());
+    }
+    off(app)
 }
 
 /// The page's pane of the running game.
 pub(super) fn pane() -> Option<Pane> {
-    Some(Pane::new("game", "In the game", Icon::Play, Place::Right))
+    Some(Pane::new("game", "Running", Icon::Play, Place::Right))
 }
 
 /// Why it cannot be reloaded, when it cannot.
@@ -206,13 +231,34 @@ pub(super) fn draw(cx: &mut Cx<'_, '_>, side: &mut options::Side) {
     dock.top(size::PANE_TOOLS, |area| tools(cx, area));
     let last = went(&cx.app.rules);
     let paired = cx.app.game_paired();
+    if paired {
+        cx.app.rules.said.want();
+        cx.app.rules.watch.want();
+        dock.top(size::PANE_TOOLS, |area| bar::pane_bar(ui, "rules-game-shows", area.width(), 0.0, |end, _| {
+            if end != bar::End::Left {
+                return;
+            }
+            let on = usize::from(side.labels);
+            if let Some(n) = bar::centred(ui, size::FIELD, || tabs::segmented_tips(ui, &SHOWS, &SHOWS_DOES, "rules-game-show", on)) {
+                side.labels = n == 1;
+            }
+        }));
+        if side.labels {
+            return labels(ui, dock.rest(), &cx.app.rules);
+        }
+    }
     if paired && cx.app.pairing.link.as_ref().is_some_and(|l| l.own.is_some()) {
         let room = dock.rest();
         let tall = (room.width() * 9.0 / 16.0).min(room.height() * PICTURE_SHARE);
         dock.top(tall, |area| picture(cx, area));
     }
+    let sides = if paired { cx.app.rules.watch.sides() } else { Vec::new() };
+    if !sides.is_empty() {
+        let shown = sides.len().min(SIDES);
+        dock.top(shown as f32 * size::ROW, |area| area.scroll(ui, "##rules-score", |col| col.put(|_| score(ui, &sides))));
+    }
     if paired && cx.app.rules.live.runs() {
-        let low = dock.gap(size::PANE_GAP).cut(Edge::Bottom, Len::Part { share: OPTIONS_SHARE, least: 0.0, most: f32::MAX });
+        let low = dock.gap(size::PANE_GAP).cut(Edge::Top, Len::Part { share: OPTIONS_SHARE, least: 0.0, most: f32::MAX });
         low.draw(ui, |area| {
             let room = std::mem::replace(&mut cx.room, area.size());
             options::draw(cx, side);
@@ -220,9 +266,7 @@ pub(super) fn draw(cx: &mut Cx<'_, '_>, side: &mut options::Side) {
         });
     }
     let area = dock.rest();
-    if paired {
-        cx.app.rules.said.want();
-    } else if last.is_none() {
+    if !paired && last.is_none() {
         let why = off(cx.app);
         let hint = why.as_deref().unwrap_or("Run it in a match beside the script and watch it as you write. A game paired in the game link takes it too");
         let act = why.is_none().then_some((go(cx.app).0, go(cx.app).1, Bound::Panel("Reload the script into the game")));
@@ -231,9 +275,24 @@ pub(super) fn draw(cx: &mut Cx<'_, '_>, side: &mut options::Side) {
         }
         return;
     }
+    let did = if paired { cx.app.rules.did_last() } else { Vec::new() };
     let r = &cx.app.rules;
     let here = r.analysis.check.as_ref().and_then(|c| c.hash.as_deref());
+    let mut go = None;
     area.scroll(ui, "##rules-game", |col| col.put(|_| {
+        if !did.is_empty() {
+            row::group(ui, "What ran last");
+            for (n, d) in did.iter().enumerate() {
+                let words = format!("{}, {}", d.words, d.when());
+                let line = format!("Line {}", d.line + 1);
+                let hit = Row::new(&format!("rules-did-{n}"), &d.handler).list().icon(Icon::Event).of(&words).note(&line)
+                    .does("Goes to the line that did it").show(ui);
+                if hit.clicked {
+                    go = Some(d.line);
+                }
+            }
+            row::group(ui, "The script");
+        }
         if let Some((level, words, why)) = &last {
             Row::new("rules-last-reload", words).list().icon(level.icon()).does("How the last reload went").show(ui);
             if !why.is_empty() {
@@ -269,6 +328,50 @@ pub(super) fn draw(cx: &mut Cx<'_, '_>, side: &mut options::Side) {
             }
         }
     }));
+    if let Some(line) = go {
+        let r = &mut cx.app.rules;
+        let at = r.text.split_inclusive('\n').take(line).map(str::len).sum();
+        r.jump(at);
+    }
+}
+
+/// The teams with their colours, or the players, the most points first.
+fn score(ui: &Ui, sides: &[Side]) {
+    for (n, s) in sides.iter().enumerate() {
+        let (id, points) = (format!("rules-side-{n}"), s.score.to_string());
+        let row = Row::new(&id, &s.name).list().of(&s.who).note(&points).does("Its score in the match");
+        match s.team {
+            Some(team) => row.swatch(team_swatch(i64::from(team))).show(ui),
+            None => row.icon(Icon::Players).show(ui),
+        };
+    }
+}
+
+/// A labelled thing in words: `flag 2, Blue`.
+fn labelled_words(l: &Labelled) -> String {
+    let mut words = l.class.clone();
+    if let Some(n) = l.number {
+        words.push_str(&format!(" {n}"));
+    }
+    if let Some(team) = l.team {
+        words.push_str(&format!(", {}", team_name(i64::from(team))));
+    }
+    words
+}
+
+/// The labelled things of the level, as the match sees them.
+fn labels(ui: &Ui, area: Area, r: &RulesEditor) {
+    let Some(said) = r.said.state().filter(|s| !s.labelled.is_empty()) else {
+        let words = r.said.state().map_or("The match has not said yet", |_| "The script reads no labels, or the level has none");
+        area.draw(ui, |area| feedback::empty(ui, "rules-labels-none", Icon::Flag, "No map labels", words, None, area.size()));
+        return;
+    };
+    area.scroll(ui, "##rules-labels", |col| col.put(|_| {
+        for (n, l) in said.labelled.iter().enumerate() {
+            let does = if l.declared { "The script reads this label" } else { "The script does not declare this label" };
+            Row::new(&format!("rules-label-{n}"), &l.label).list().icon(Icon::Flag).note(&labelled_words(l)).dim(!l.declared).does(does).show(ui);
+        }
+    }));
 }
 
 #[cfg(test)]
@@ -291,6 +394,19 @@ mod tests {
         let used = State { budget: Some(Budget { tick: 9, ops: 5, limit: 4, worst_tick: 4 }), pending: 2, ..runs() };
         let used = facts(&used, None);
         assert_eq!((used[1].icon, used[1].note.as_str(), used[2].note.as_str()), (Icon::Error, "5 of 4 ops", "2"));
+    }
+
+    #[test]
+    fn a_labelled_thing_is_said_with_its_number_and_team() {
+        let mut l = Labelled { label: "goal".into(), class: "flag".into(), number: Some(2), team: Some(1), id: 1, declared: true };
+        assert_eq!(labelled_words(&l), "flag 2, Blue");
+        (l.number, l.team) = (None, None);
+        assert_eq!(labelled_words(&l), "flag");
+    }
+
+    #[test]
+    fn the_match_is_started_again_only_while_one_runs() {
+        assert_eq!(restart_off(&App::new()).as_deref(), Some("No match is running"));
     }
 
     #[test]

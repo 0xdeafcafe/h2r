@@ -626,6 +626,26 @@ that keeps the kills and runs the new handler),
 decision by mode, the options block a restart writes) and
 `runtime/tests.rs` (an in-place swap over the fake game).
 
+### Watching a script
+
+`rules.watch` says what each line of the running script last did
+(`crates/formats/rules/src/trace.rs`, `runtime/watch.rs`). The caller
+compiles the source it shows with `rules::lang::traced`, which gives the
+line of each op and a mark for each `let` and `for each`, and asks with
+those marks as places in the ops.
+
+| Kept | What it is |
+|---|---|
+| The tick each op last ran at | Answered as stretches of ops, for the last ten seconds |
+| A mark's value | The register of a `let`, or the turns of a loop |
+| The last act of an op | The API entry and its arguments, which `trace::says` puts in words ("Blue got 3") |
+
+The answer names the blob by its hash, so a caller with another text shows
+nothing. It also has the teams, the players and their scores. The trace
+starts with the first ask and is dropped ten seconds after the last. It is no
+part of the script's state: a match runs the same with nobody watching. The
+tests are `trace_tests.rs` and `runtime/tests/watch.rs`.
+
 ## Live game variants in the game
 
 A game variant is a self-contained bundle: a `.h2variant` version 2 file

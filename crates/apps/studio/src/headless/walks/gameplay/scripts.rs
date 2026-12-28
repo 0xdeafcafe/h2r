@@ -41,6 +41,16 @@ fn show(w: &mut Walk<'_>, name: &str) -> Result<()> {
     Ok(())
 }
 
+/// Puts the cursor at the byte `at` of the script `name`, which is shown.
+fn cursor(w: &mut Walk<'_>, name: &str, at: usize) -> Result<()> {
+    let key = {
+        let l = w.app.scripts_loaded().map_err(super::string_error)?;
+        nav::Key::of(&l.map, l.entry(l.find(name).context("gone")?).context("gone")?)
+    };
+    w.app.scripts.drafts.borrow_mut().get_mut(&key).context("no text is shown")?.select(at, at);
+    w.input(Step::Wait(3))
+}
+
 #[test]
 #[ignore = "needs the Halo 2 disc and a graphics adapter"]
 fn script_write_find_and_run() -> Result<()> {
@@ -128,14 +138,7 @@ fn squad_renamed_from_a_script() -> Result<()> {
             of = squad(&w.app)?;
             let (script, name, at, _) = &of;
             show(w, script)?;
-            let key = {
-                let l = w.app.scripts_loaded().map_err(super::string_error)?;
-                nav::Key::of(&l.map, l.entry(l.find(script).context("gone")?).context("gone")?)
-            };
-            let mut drafts = w.app.scripts.drafts.borrow_mut();
-            drafts.get_mut(&key).context("no text is shown")?.select(at + 1, at + 1);
-            drop(drafts);
-            w.input(Step::Wait(3))?;
+            cursor(w, script, at + 1)?;
             w.words("pane-scripts-help", name);
             Ok(())
         });
@@ -185,4 +188,144 @@ fn squad(app: &App) -> Result<(String, String, usize, String)> {
         }
     }
     anyhow::bail!("no script of the level places a squad")
+}
+
+/// What Tab put after `(ai_place `, in the script `name`.
+fn placed(app: &App, name: &str) -> Result<String> {
+    let all = text(app, name)?;
+    let at = all.find("(ai_place ").context("nothing is placed")? + "(ai_place ".len();
+    Ok(all[at..].split(|c: char| c.is_whitespace() || c == ')').next().unwrap_or_default().to_owned())
+}
+
+/// The texts of every script as they are written now.
+fn texts(app: &App) -> Result<Vec<String>> {
+    let l = app.scripts_loaded().map_err(super::string_error)?;
+    l.entries.iter().map(|e| text(app, &e.source.name)).collect()
+}
+
+/// A global that a script names, and where its own name stands in its text.
+fn global(app: &App) -> Result<(String, usize)> {
+    let l = app.scripts_loaded().map_err(super::string_error)?;
+    for e in l.entries.iter().filter(|e| matches!(e.source.item, hs::Item::Global(_))) {
+        let name = &e.source.name;
+        let how = script_steps::Find { case: false, whole: true };
+        let scripts = l.entries.iter().filter(|e| matches!(e.source.item, hs::Item::Script(_)));
+        if script_steps::find(scripts.map(|e| e.source.source.as_str()), name, how).is_empty() {
+            continue;
+        }
+        if let Some(at) = e.source.source.find(name.as_str()) {
+            return Ok((name.clone(), at));
+        }
+    }
+    anyhow::bail!("no script of the level names a global")
+}
+
+#[test]
+#[ignore = "needs the Halo 2 disc and a graphics adapter"]
+fn script_fix_complete_replace_and_rename() -> Result<()> {
+    super::super::walk("script-edit-tools", |run| {
+        let mut w = run.open()?;
+        w.level(MAP);
+        w.step("mistake", |w| {
+            open(w)?;
+            w.app.session.set_allow_growth(true);
+            w.click("tools-scripts>##script-actions")?;
+            w.click("##script-new")?;
+            w.click("##script-new-name")?;
+            w.gameplay_text(NAME)?;
+            w.click("###script-new-ok")?;
+            w.click(&field(NAME))?;
+            w.gameplay_replace(&format!("(script startup {NAME}\n  (slep"))?;
+            w.gameplay_text(" 30))")?;
+            w.input(Step::Wait(3))?;
+            w.words("tools-scripts", "1 mistake");
+            Ok(())
+        });
+        w.step("fix", |w| {
+            // The cursor goes onto the wrong word, and Return takes the first fix.
+            let at = text(&w.app, NAME)?.find("slep").context("no mistake is typed")? + 2;
+            cursor(w, NAME, at)?;
+            w.shortcut(Key::Period, false)?;
+            w.key(Key::Enter)?;
+            w.input(Step::Wait(3))?;
+            ensure!(text(&w.app, NAME)?.contains("(sleep 30)"), "the fix did not go in: {}", text(&w.app, NAME)?);
+            w.words("tools-scripts", "No mistakes");
+            Ok(())
+        });
+        w.step("complete", |w| {
+            let all: Vec<String> = squads(&w.app).collect();
+            let name = all.iter().find(|n| n.len() > 4 && n.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_'))
+                .context("the level has no squad")?;
+            let start = &name[..name.len() - 2];
+            w.gameplay_replace(&format!("(script startup {NAME}\n  (ai_place {start}"))?;
+            w.input(Step::Wait(2))?;
+            w.key(Key::Tab)?;
+            let put = placed(&w.app, NAME)?;
+            let index = w.app.level_name_index();
+            let known = index.groups().filter(|(key, _)| *key == "ai").flat_map(|(_, all)| all).any(|n| n.name == put);
+            ensure!(put.starts_with(start) && known, "Tab put {put:?} after {start:?}, which the level does not have");
+            w.gameplay_text("))")?;
+            w.input(Step::Wait(3))?;
+            w.words("tools-scripts", "No mistakes");
+            Ok(())
+        });
+        let before = texts(&w.app)?;
+        w.step("replace-all", |w| {
+            w.click("tools-scripts>##script-find-open")?;
+            w.click("screen-scripts>##script-find")?;
+            w.gameplay_replace("ai_place")?;
+            w.click("screen-scripts>##script-find-whole")?;
+            w.click("screen-scripts>##script-find-into")?;
+            w.gameplay_replace("ai_walk_place")?;
+            w.click("screen-scripts>##script-replace-all")?;
+            w.input(Step::Wait(3))?;
+            let now = texts(&w.app)?;
+            let changed = before.iter().zip(&now).filter(|(a, b)| a != b).count();
+            ensure!(changed > 1, "Replace all changed {changed} scripts: {:?}", w.app.status());
+            for (was, is) in before.iter().zip(&now) {
+                let how = script_steps::Find { case: false, whole: true };
+                ensure!(script_steps::find([is.as_str()], "ai_place", how).is_empty(), "a use was left in {is}");
+                let count = script_steps::find([was.as_str()], "ai_place", how).len();
+                ensure!(is.matches("ai_walk_place").count() == count, "{count} uses were not {count} changes");
+            }
+            Ok(())
+        });
+        w.step("replace-undone", |w| {
+            w.click("screen-scripts>##script-find-close")?;
+            w.gameplay_park()?;
+            w.app.dispatch(Action::Undo);
+            w.input(Step::Wait(3))?;
+            ensure!(texts(&w.app)? == before, "one Undo did not give every script its text back: {:?}", w.app.status());
+            Ok(())
+        });
+        let (name, at) = global(&w.app)?;
+        let new = format!("{name}_walk");
+        w.step("global", |w| {
+            show(w, &name)?;
+            cursor(w, &name, at + 1)?;
+            w.key(Key::F2)?;
+            w.input(Step::Wait(2))?;
+            w.gameplay_replace(&new)?;
+            w.key(Key::Enter)?;
+            w.input(Step::Wait(3))?;
+            let how = script_steps::Find { case: false, whole: true };
+            let now = texts(&w.app)?;
+            let count = |all: &[String], name: &str| script_steps::find(all.iter().map(String::as_str), name, how).len();
+            ensure!(count(&now, &name) == 0, "{name} is still named: {:?}", w.app.status());
+            ensure!(count(&now, &new) == count(&before, &name), "not every use of {name} took the new name");
+            let l = w.app.scripts_loaded().map_err(super::string_error)?;
+            ensure!(l.find(&new).is_some() && l.find(&name).is_none(), "the level's own global kept its name");
+            Ok(())
+        });
+        w.step("global-undone", |w| {
+            w.gameplay_park()?;
+            w.app.dispatch(Action::Undo);
+            w.input(Step::Wait(3))?;
+            let l = w.app.scripts_loaded().map_err(super::string_error)?;
+            ensure!(l.find(&name).is_some() && l.find(&new).is_none(), "one Undo did not give the global its name back");
+            ensure!(texts(&w.app)? == before, "one Undo did not give the scripts their texts back");
+            Ok(())
+        });
+        Ok(())
+    })
 }

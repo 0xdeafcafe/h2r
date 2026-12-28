@@ -164,7 +164,7 @@ connection to hold `session.claim`.
 | `forge.capacity`, `forge.probe` | read, act | [Forge probes](agent-api-modes.md#forge-probes) |
 | `firefight.state`, `firefight.kit` | read | [Firefight](agent-api-modes.md#firefight) |
 | `firefight.command` | act | [Firefight](agent-api-modes.md#firefight) |
-| `rules.state`, `rules.zones`, `rules.reload` | read, act | [Rules scripts](agent-api-modes.md#rules-scripts) |
+| `rules.state`, `rules.zones`, `rules.watch`, `rules.reload` | read, act | [Rules scripts](agent-api-modes.md#rules-scripts) |
 | `variants.quick`, `variants.quick.set` | read, act | [Game variants](agent-api-modes.md#game-variants) |
 | `match.status`, `match.report`, `match.stop`, `sim.guest_census` | read, read, act, read | [Sim matches](agent-api-modes.md#sim-matches) |
 | `debug.views`, `debug.view` | read, act | [World debug views](agent-api-edit.md#world-debug-views) |

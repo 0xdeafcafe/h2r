@@ -260,6 +260,7 @@ pub mod encounters_live;
 pub mod recording_check;
 pub mod recordings;
 pub mod script_edit;
+pub(crate) mod script_many;
 pub mod script_debug;
 pub(crate) mod script_live;
 pub(crate) mod script_sample;

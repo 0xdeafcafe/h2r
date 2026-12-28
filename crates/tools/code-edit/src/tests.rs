@@ -15,10 +15,12 @@ fn owner_steps_a_shared_edit_without_losing_local_history() {
     assert!(buffer.undo());
     assert_eq!(buffer.text(), "court left");
     assert!(!buffer.can_undo());
+    assert!(buffer.owner_steps(true) && !buffer.owner_steps(false));
     assert!(!buffer.step_owned_edit(41, true));
 
     assert!(buffer.step_owned_edit(42, true));
     assert_eq!(buffer.text(), "hall left");
+    assert!(!buffer.owner_steps(true) && buffer.owner_steps(false));
     assert!(!buffer.redo());
     assert!(buffer.undo());
     assert_eq!(buffer.text(), "hall");

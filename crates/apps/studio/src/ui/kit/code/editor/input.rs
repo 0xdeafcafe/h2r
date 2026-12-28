@@ -396,8 +396,8 @@ impl Editor {
         let no_selection = (!selected).then_some("Select some source text first");
         let line = self.buffer.line_of(self.buffer.primary().head);
         for (command, label, key, why) in [
-            (Command::Undo, "Undo", "Cmd+Z", (!self.buffer.can_undo()).then_some("No source edits to undo")),
-            (Command::Redo, "Redo", "Shift+Cmd+Z", (!self.buffer.can_redo()).then_some("No source edits to redo")),
+            (Command::Undo, "Undo", "Cmd+Z", (!self.buffer.can_undo() && !self.buffer.owner_steps(true)).then_some("No source edits to undo")),
+            (Command::Redo, "Redo", "Shift+Cmd+Z", (!self.buffer.can_redo() && !self.buffer.owner_steps(false)).then_some("No source edits to redo")),
             (Command::Cut, "Cut", "Cmd+X", no_selection),
             (Command::Copy, "Copy", "Cmd+C", no_selection),
             (Command::Paste, "Paste", "Cmd+V", None),
@@ -454,8 +454,16 @@ impl Editor {
 
     pub(super) fn command(&mut self, ui: &Ui, command: Command, replace: bool) -> bool {
         match command {
-            Command::Undo => { self.buffer.undo(); }
-            Command::Redo => { self.buffer.redo(); }
+            Command::Undo | Command::Redo => {
+                let undo = command == Command::Undo;
+                if self.buffer.owner_steps(undo) {
+                    self.beyond = Some(undo);
+                } else if undo {
+                    self.buffer.undo();
+                } else {
+                    self.buffer.redo();
+                }
+            }
             Command::Find => {
                 if self.finder {
                     self.asked = Some(replace);
@@ -591,8 +599,8 @@ pub(super) fn register(ui: &Ui, id: u32, buffer: &Buffer) {
             context,
             frame: ui.frame_count(),
             id,
-            undo: buffer.can_undo(),
-            redo: buffer.can_redo(),
+            undo: buffer.can_undo() || buffer.owner_steps(true),
+            redo: buffer.can_redo() || buffer.owner_steps(false),
             selection: buffer.cursors().iter().any(|cursor| cursor.anchor != cursor.head),
         });
     });

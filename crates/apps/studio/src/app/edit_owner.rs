@@ -289,7 +289,7 @@ impl App {
                 // The compiles into the map's scripts.
                 ToolKind::Scripts => self.scripts.edit.as_ref().map_or((false, false), |d| {
                     let (undo, redo) = d.depth();
-                    (undo > 0, redo > 0)
+                    (undo > 0 || self.level_rename_is_next(), redo > 0)
                 }),
                 ToolKind::Textures => (self.textures.can_undo(), self.textures.can_redo()),
                 ToolKind::Package => (false, false),

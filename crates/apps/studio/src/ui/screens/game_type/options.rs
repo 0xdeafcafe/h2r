@@ -28,11 +28,13 @@ pub(super) struct Side {
     picked: Option<String>,
     light: bool,
     requirements: check::Requirements,
+    /// The pane of the running match shows the level's labels.
+    pub(super) labels: bool,
 }
 
 impl Default for Side {
     fn default() -> Self {
-        Self { options: true, details: true, picked: None, light: true, requirements: Default::default() }
+        Self { options: true, details: true, picked: None, light: true, requirements: Default::default(), labels: false }
     }
 }
 

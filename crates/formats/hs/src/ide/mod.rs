@@ -32,7 +32,7 @@ pub use features::{
     semantic_tokens, signature_help, symbols, folding_ranges,
 };
 pub use format::format;
-pub use map_names::{animation_key, literal_value, map_name_at, name_key, rename_level_name, spell_name};
+pub use map_names::{animation_key, literal_value, map_name_at, name_key, rename_definition, rename_level_name, spell_name};
 pub use model::DefItem;
 
 /// The file extension of a working copy.

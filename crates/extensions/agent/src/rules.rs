@@ -11,7 +11,7 @@
 
 use std::sync::Arc;
 
-use agent_proto::rules::{ReloadParams, ReloadResult, State, Zones, method};
+use agent_proto::rules::{ReloadParams, ReloadResult, State, WatchParams, Watched, Zones, method};
 use agent_proto::{RpcError, code};
 use guest_layout::GuestMemory;
 use serde_json::Value;
@@ -46,6 +46,12 @@ pub trait Source: Send + Sync {
     /// no script runs.
     fn zones(&self) -> Zones {
         Zones::default()
+    }
+
+    /// `rules.watch`: what each line of the script last did, read at
+    /// `params.marks` from here on.
+    fn watch(&self, _m: &dyn GuestMemory, _params: WatchParams) -> Result<Watched, RpcError> {
+        Err(RpcError::new(code::UNAVAILABLE, "this game's rules runtime cannot be watched"))
     }
 
     /// `rules.reload` over the game at this boundary. `restart`: why this
@@ -91,7 +97,7 @@ pub fn reload_params(params: Value) -> Result<ReloadParams, RpcError> {
     Ok(p)
 }
 
-/// Adds `rules.state`, `rules.zones` and `rules.reload` over `source`. `calls`: the
+/// Adds `rules.state`, `rules.zones`, `rules.watch` and `rules.reload` over `source`. `calls`: the
 /// agent's guest-call queue, which a restart needs.
 pub fn install(agent: &Agent, source: Arc<dyn Source>, calls: Option<calls::Shared>) {
     let state = Arc::clone(&source);
@@ -103,6 +109,16 @@ pub fn install(agent: &Agent, source: Arc<dyn Source>, calls: Option<calls::Shar
     agent.add_game_method(method::ZONES, Access::Read, move |params, _ctx| {
         no_params(method::ZONES, &params)?;
         Ok(serde_json::to_value(zones.zones()).expect("rules.zones serialises"))
+    });
+    let watch = Arc::clone(&source);
+    agent.add_game_method(method::WATCH, Access::Read, move |params, ctx| {
+        let p: WatchParams = if params.is_null() {
+            WatchParams::default()
+        } else {
+            serde_json::from_value(params).map_err(|e| RpcError::new(code::INVALID_PARAMS, format!("{}: {e}", method::WATCH)))?
+        };
+        let said = ctx.with_guest(|m| watch.watch(m, p))?;
+        Ok(serde_json::to_value(said).expect("rules.watch serialises"))
     });
     agent.add_game_method(method::RELOAD, Access::Act, move |params, ctx| {
         let p = reload_params(params)?;

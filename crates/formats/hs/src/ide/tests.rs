@@ -414,3 +414,18 @@ fn squad_rename_changes_the_reference_and_qualified_start() {
     let edits = rename_level_name(src, &ctx, "ai", "hall", "court");
     assert_eq!(edits.iter().map(|e| e.new_text.as_str()).collect::<Vec<_>>(), ["court", "court/left"]);
 }
+
+#[test]
+fn a_script_rename_changes_its_calls_and_not_a_text_or_a_global_by_that_name() {
+    let ctx = live_context();
+    let src = "(global short wave 0)\n(script static void wave (set wave 1))\n(script startup main (begin (wave) (wake wave) (invented_print \"wave\")))";
+    let at = |global| rename_definition(src, &ctx, global, "wave", "crest").iter()
+        .map(|e| offset(src, e.range.start)).collect::<Vec<_>>();
+    let place = |words: &str| src.find(words).unwrap();
+    let scripts = at(false);
+    assert!(scripts.contains(&(place("void wave") + 5)) && scripts.contains(&(place("(wave)") + 1)), "{scripts:?}");
+    assert!(!scripts.contains(&(place("\"wave\""))) && !scripts.contains(&(place("set wave") + 4)));
+    let globals = at(true);
+    assert!(globals.contains(&(place("short wave") + 6)) && globals.contains(&(place("set wave") + 4)), "{globals:?}");
+    assert!(globals.iter().all(|at| !scripts.contains(at)));
+}

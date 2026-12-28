@@ -257,6 +257,8 @@ pub(super) struct Said {
     pub stop: Option<usize>,
     /// The page's finder was asked for, with its replacement or without.
     pub find: Option<bool>,
+    /// Undo (or, `false`, Redo) of a change made to several texts at once.
+    pub beyond: Option<bool>,
     /// Rename what the cursor is on, and where the cursor is on the screen.
     pub rename: Option<[f32; 2]>,
 }
@@ -442,6 +444,7 @@ impl Text {
             focused: result.focused,
             stop: result.stop,
             find: result.find,
+            beyond: result.beyond,
             rename: result.rename.then_some(result.caret),
         }
     }

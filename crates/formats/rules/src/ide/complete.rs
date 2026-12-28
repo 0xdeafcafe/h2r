@@ -229,6 +229,14 @@ fn candidates(m: &Model, off: usize, cat: &TagCatalog) -> Vec<CompletionItem> {
         Some(want) => ranked(m, off, want),
         None => expression(m, off),
     };
+    let drawn = drawn(m, i);
+    if !drawn.is_empty() {
+        out.retain(|c| drawn.iter().all(|d| d.label != c.label));
+        for c in &mut out {
+            c.secondary = Some(ALSO_HERE.to_owned());
+        }
+        out.splice(0..0, drawn);
+    }
     if line_start || matches!(ptext, "{" | ";") {
         out.extend(statements());
     }
@@ -236,6 +244,34 @@ fn candidates(m: &Model, off: usize, cat: &TagCatalog) -> Vec<CompletionItem> {
         out.push(plain("else", kind::KEYWORD, "", info::keyword_doc("else").unwrap_or("")));
     }
     out
+}
+
+/// Over what a place can take besides the declarations it is for.
+const ALSO_HERE: &str = "Also in this game type";
+
+/// The `hud` or `waypoint` declarations a call's first argument names, each
+/// with what it is; none anywhere else.
+fn drawn(m: &Model, i: usize) -> Vec<CompletionItem> {
+    let Some((ni, 0)) = info::enclosing_call(m, i) else { return Vec::new() };
+    let Some(e) = caps::entry_named(m.text(&m.code[ni])) else { return Vec::new() };
+    let doc = |name: &str| {
+        let def = m.defs.iter().position(|d| d.kind == DefKind::Const && d.name == name);
+        def.map_or_else(String::new, |d| info::def_markdown(m, d))
+    };
+    let widget = |kind: &str| match kind {
+        "banner" => "HUD banner",
+        "meter" => "HUD meter",
+        _ => "HUD line",
+    };
+    match e.id {
+        caps::id::HUD_VALUE | caps::id::HUD_FILL | caps::id::HUD_STYLE | caps::id::HUD_TEXT | caps::id::HUD_SHOW | caps::id::HUD_VALUE_FOR => {
+            m.script.huds.iter().map(|h| plain(&h.name, kind::FIELD, widget(&h.kind), doc(&h.name))).collect()
+        }
+        caps::id::MARK | caps::id::UNMARK | caps::id::MARK_PLAYER | caps::id::MARK_TEAM => {
+            m.script.waypoints.iter().map(|w| plain(&w.name, kind::FIELD, "Waypoint", doc(&w.name))).collect()
+        }
+        _ => Vec::new(),
+    }
 }
 
 /// After `x.`: capability names, `variant` fields, enum variants, table

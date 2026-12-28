@@ -3273,6 +3273,9 @@ impl Play {
             (Purpose::RulesState, result) => app.rules.said.heard(result.map_err(|e| e.message).and_then(|v| {
                 serde_json::from_value(v).map_err(|e| format!("the game's answer did not read: {e}"))
             })),
+            (Purpose::RulesWatch, result) => app.rules.watch.heard(result.map_err(|e| e.message).and_then(|v| {
+                serde_json::from_value(v).map_err(|e| format!("the game's answer did not read: {e}"))
+            })),
             (Purpose::LightingReload, result) => self.lighting_reload_answer(app, result),
             (Purpose::WaterReload, result) => self.water_reload_answer(app, result),
             (Purpose::WaterState, result) => self.water_state_answer(app, result),
@@ -3453,6 +3456,11 @@ impl Play {
             app.rules.game_gone();
         } else if self.has_method(agent_proto::rules::method::STATE) && app.rules.said.take_due(now) {
             self.call(agent_proto::rules::method::STATE, Value::Null, Purpose::RulesState);
+        }
+        if self.is_paired() && self.has_method(agent_proto::rules::method::WATCH)
+            && let Some(params) = app.rules.watch.take_due(&app.rules.text, now)
+        {
+            self.call(agent_proto::rules::method::WATCH, serde_json::to_value(params).expect("plain values"), Purpose::RulesWatch);
         }
     }
 

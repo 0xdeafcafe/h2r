@@ -171,6 +171,7 @@ takes = ["short", "short"]
 |---|---|
 | `kind`, `name` | the definition: a `script` or a `global` |
 | `was` | the map's own source of it, hashed. Left out for a new one |
+| `from` | what the map calls it, when the level gave it another name. The build renames it in the map's tables, with every use, before it compiles |
 | `kept` | how many lines of the map's own scripts are in it. Left out when there are none |
 | `source` | HaloScript, as `Scenario::decompile_each` prints it |
 | `call` | how a function of the game is called, where the map's own scripts do not show it. A build has no executable, whose table says it ([haloscript.md](../../formats/hs/haloscript.md#compiling-source), "Without the executable") |

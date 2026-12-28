@@ -801,6 +801,13 @@ impl agent::rules::Source for AgentSource {
         self.shared.as_ref().map(|s| s.lock().zones()).unwrap_or_default()
     }
 
+    fn watch(&self, m: &dyn GuestMemory, params: wire::WatchParams) -> Result<wire::Watched, agent_proto::RpcError> {
+        let Some(s) = &self.shared else {
+            return Err(agent_proto::RpcError::new(agent_proto::code::UNAVAILABLE, OFF));
+        };
+        Ok(s.lock().watch(m, params))
+    }
+
     fn reload(
         &self,
         m: &mut dyn GuestMemory,

@@ -1610,6 +1610,8 @@ pub mod method {
     pub const SCRIPT_SOURCE: &str = "script.source";
     pub const SCRIPT_TEXT: &str = "script.text";
     pub const SCRIPT_REPLACE: &str = "script.replace";
+    pub const SCRIPT_REPLACE_ALL: &str = "script.replace_all";
+    pub const SCRIPT_RENAME: &str = "script.rename";
     pub const SCRIPT_AT: &str = "script.at";
     pub const SCRIPT_FOLLOW: &str = "script.follow";
     pub const SCRIPT_USES: &str = "script.uses";

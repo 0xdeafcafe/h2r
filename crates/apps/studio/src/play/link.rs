@@ -82,6 +82,8 @@ pub enum Purpose {
     ScriptStep,
     /// What the game says of its script, for the Game pane (`rules.state`).
     RulesState,
+    /// What each line of the script last did (`rules.watch`).
+    RulesWatch,
     /// The Light tool's `lighting.reload` after a bake (`play::light_reload`).
     LightingReload,
     /// The Water tool's `water.reload` after an edit (`play::water`).

@@ -122,3 +122,25 @@ fn scripts_edited_over_another_map_are_refused() {
     let why = on("(script static void opening (sleep 30)) (script static void extra (sleep 1))");
     assert!(why.contains("has a script extra already"), "{why}");
 }
+
+#[test]
+fn a_script_and_a_global_given_other_names_are_the_same_ones_when_made_again() {
+    let empty = with(&empty(), "(global short count 0)", &nothing);
+    let was = with(&empty, "(script static void opening (sleep 30))
+        (script static void kept (begin (opening) (print \"here\")))
+        (script static void after (set count 2))", &nothing);
+    let at = |s: &Scenario, name: &str| s.scripts().iter().position(|d| d.name().unwrap() == name).unwrap();
+    let (now, _) = was.with_definition_named(Item::Script(at(&was, "opening")), "first").unwrap();
+    // The name the first let go is the second's now.
+    let (now, _) = now.with_definition_named(Item::Script(at(&was, "after")), "opening").unwrap();
+    let (now, _) = now.with_definition_named(Item::Global(0), "waves").unwrap();
+    let catalog = functions(&now);
+    let (doc, made) = said(&was, &now, &catalog, &nothing).unwrap();
+    let doc = doc.unwrap();
+    let sources = |s: &Scenario| definitions(s, &catalog).unwrap().into_iter().map(|d| d.source).collect::<Vec<_>>();
+    assert_eq!(sources(&made), sources(&now), "{doc:?}");
+    assert_eq!(sources(&compile(&was, &doc, &nothing).unwrap()), sources(&now));
+    assert_eq!((made.scripts().len(), made.globals().len()), (3, 1), "no old one is left beside it");
+    let waves = doc.defines.iter().find(|d| d.name == "waves").unwrap();
+    assert_eq!((waves.from.as_deref(), waves.was.is_some()), (Some("count"), true));
+}

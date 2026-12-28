@@ -1260,7 +1260,15 @@ pub(crate) fn symbols(m: &Model) -> Vec<Symbol> {
             ),
             Item::Const { name, .. } => (
                 name.clone(),
-                d.map_or_else(|| "const".to_string(), |d| format!("const: {}", m.type_name(m.defs[d].ty))),
+                // A `hud` and a `waypoint` line declare a number of their
+                // name.
+                if let Some(h) = script.huds.iter().find(|h| h.name == *name) {
+                    format!("hud: {} at {}", h.kind, h.slot)
+                } else if script.waypoints.iter().any(|w| w.name == *name) {
+                    "waypoint".to_string()
+                } else {
+                    d.map_or_else(|| "const".to_string(), |d| format!("const: {}", m.type_name(m.defs[d].ty)))
+                },
                 symbol_kind::CONSTANT,
                 Vec::new(),
             ),

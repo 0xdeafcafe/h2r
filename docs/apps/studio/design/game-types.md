@@ -92,6 +92,7 @@ whether a host can grant each one.
 | After the `rules` line | **Check** shows that pane, **Run in game** reloads |
 | **F12** or **Cmd** and a click on a name | Goes to the declaration or opens the named thing in the level |
 | **Cmd+.** | Offers quick fixes, including a replacement for a misspelled level name |
+| The list at the left | The script's handlers, functions, options, map labels, variables, and its HUD and waypoints, each with its line |
 | Every use of the name at the cursor | Marked, while the text has the keyboard |
 | **Cmd+F**, **Cmd+H** | Find or replace within the script |
 | **Cmd+Z**, **Shift+Cmd+Z** | Undo or redo a source edit while the text has the keyboard |
@@ -189,7 +190,7 @@ failed.
 
 ## In the game
 
-The pane is at the right, beside the script.
+The pane **Running** is at the right, beside the script.
 Code: `crates/apps/studio/src/ui/screens/game_type/game.rs`, `crates/apps/studio/src/app/rules_edit/live.rs`.
 
 | Part | Does |
@@ -197,7 +198,11 @@ Code: `crates/apps/studio/src/ui/screens/game_type/game.rs`, `crates/apps/studio
 | Run it in a match | Starts ick's own game on the open level with the script in it and seven Normal bots, or the bots picked in Play. With a game paired it is **Update the game**, and sends the script |
 | On save, As I type | A save sends it, or what is typed goes in after a pause of 0.7 seconds, once it builds, and nothing is saved |
 | How | **Auto** keeps the match going when the script's variables and options are the same, and starts it again when they are not. **In place** never restarts, **Restart** always does |
+| Match, Map labels | The match with its score and options, or the labelled things of the level as the match sees them |
+| Restart match, on the page's bar | Starts the match again on the same level with the same options and players, with the script as it is here |
 | The picture | ick's own game, as it plays. A press goes there to play |
+| The score | A row a team with who plays in it, or a row a player in a game without teams |
+| What ran last | The last thing each handler did in the match and how long ago. A press goes to the line that did it |
 | The first row | **Updated in place** and what changed, **The match started again** and why, or why the game refused |
 | Options | The script's options. One that is moved changes the match at once and restarts nothing, and takes nothing else that was typed along |
 
@@ -205,10 +210,26 @@ A script that does not build is never sent, and the match goes on with what it
 has. In place keeps the scores, the players and every variable. A restart plays
 the same level, players and settings again from the same options block.
 
-The line each handler left off at in the last ten seconds is lit in the text,
-with how long ago it was. The game says which (`rules.state`'s `ran`) once a
-second, so a line that ran in between is not lit. No line is lit while the
-match has another text than the one open.
+The status bar says **Match running** while the match has this script. A press
+there shows the pane.
+
+### What each line did
+
+Code: `crates/apps/studio/src/app/rules_edit/watch.rs`.
+
+While the match has the very text that is open, the text says what the match
+does with it. The game is asked twice a second (`rules.watch`) and keeps what
+happened in between.
+
+| Where | Says |
+|---|---|
+| A bar beside a line | It ran in the last ten seconds. A line that did something in the game is also washed green, with a play mark |
+| The end of a `let` line | The value it last had, in the script's words: `Blue`, `true`, `3` |
+| The end of a `for each` line | How many it went through |
+| Beside a line that did something | "Ran 3 s ago. Blue got 3." |
+
+A match on an older build of the game has no `rules.watch`. The line each
+handler left off at is then lit, from `rules.state`'s `ran`.
 
 | Row | Says |
 |---|---|

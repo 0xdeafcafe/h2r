@@ -17,9 +17,10 @@ use std::collections::BTreeMap;
 use super::ast::*;
 use super::check::{Checked, SECONDS_SUFFIX};
 use super::types::{Handle, Type};
-use super::{CompileError, Pos};
+use super::{CompileError, Pos, Traced};
 use crate::caps::{self, Kind, TICKS_PER_SECOND, VARIANT_FIELDS};
 use crate::ir::*;
+use crate::trace::Mark;
 use crate::ty::{NONE, Ty, fixed};
 
 type R<T> = Result<T, CompileError>;
@@ -91,6 +92,8 @@ struct Fun {
     /// The source line of each op, and of the statement being lowered.
     lines: Vec<u32>,
     line: u32,
+    /// Where the source's values stand. The handler is filled in at the end.
+    marks: Vec<Mark>,
     free: BTreeMap<Ty, Vec<Reg>>,
     live: Vec<Reg>,
     scopes: Vec<Vec<(String, Local)>>,
@@ -157,6 +160,13 @@ impl Fun {
         self.code.push(op);
         self.lines.push(self.line);
         self.code.len() - 1
+    }
+
+    /// The value `reg` holds after the ops since `from`, when there are any.
+    fn mark(&mut self, from: usize, reg: Reg) {
+        if self.code.len() > from {
+            self.marks.push(Mark { handler: 0, line: self.line, from: from as u16, at: self.code.len() as u16, reg, counts: None });
+        }
     }
 
     fn konst(&mut self, ty: Ty, value: i32, pos: Pos) -> R<Reg> {
@@ -248,11 +258,12 @@ struct Cx<'s> {
 
 /// Lowers a checked script with no errors.
 pub fn lower<'s>(c: &'s Checked<'s>) -> R<Ir> {
-    lower_with_lines(c).map(|(ir, _)| ir)
+    lower_traced(c).map(|(ir, _)| ir)
 }
 
-/// [`lower`], with the source line of each op of each handler.
-pub fn lower_with_lines<'s>(c: &'s Checked<'s>) -> R<(Ir, Vec<Vec<u32>>)> {
+/// [`lower`], with the source line of each op of each handler and the
+/// places of the source's values.
+pub fn lower_traced<'s>(c: &'s Checked<'s>) -> R<(Ir, Traced)> {
     let mut cx = Cx {
         c,
         fns: BTreeMap::new(),
@@ -275,7 +286,7 @@ pub fn lower_with_lines<'s>(c: &'s Checked<'s>) -> R<(Ir, Vec<Vec<u32>>)> {
 }
 
 impl<'s> Cx<'s> {
-    fn script(&mut self, script: &'s Script) -> R<(Ir, Vec<Vec<u32>>)> {
+    fn script(&mut self, script: &'s Script) -> R<(Ir, Traced)> {
         let pos = script.pos;
         let version = u16::try_from(script.version).or_else(|_| internal(pos, "version"))?;
         let Some(game_type) = self.c.game_type else {
@@ -335,10 +346,13 @@ impl<'s> Cx<'s> {
             }
             enum_defs.push(EnumDef { name, variants: vs });
         }
-        let (handlers, lines) = std::mem::take(&mut self.groups)
-            .into_iter()
-            .map(|g| (Handler { event: g.event, timer: g.timer, regs: g.f.regs, code: g.f.code }, g.f.lines))
-            .unzip();
+        let mut traced = Traced::default();
+        let mut handlers = Vec::with_capacity(self.groups.len());
+        for (n, g) in std::mem::take(&mut self.groups).into_iter().enumerate() {
+            handlers.push(Handler { event: g.event, timer: g.timer, regs: g.f.regs, code: g.f.code });
+            traced.lines.push(g.f.lines);
+            traced.marks.extend(g.f.marks.into_iter().map(|m| Mark { handler: n as u16, ..m }));
+        }
         let mut widgets = Vec::with_capacity(script.huds.len());
         for h in &script.huds {
             let Some(kind) = crate::ir::WidgetKind::ALL.into_iter().find(|k| k.word() == h.kind) else {
@@ -391,7 +405,7 @@ impl<'s> Cx<'s> {
         if bytes > MAX_IR_BYTES {
             return err(pos, format!("the compiled script is {bytes} bytes, over the 256 KiB cap"));
         }
-        Ok((ir, lines))
+        Ok((ir, traced))
     }
 
     // ---- tables of names ----
@@ -748,9 +762,11 @@ impl<'s> Cx<'s> {
                     f.keep_all(mark, &v);
                     f.bind(name, Local::Vec(v));
                 } else {
+                    let from = f.code.len();
                     let (r, t) = self.expr(f, value)?;
                     f.keep(mark, r);
                     f.bind(name, Local::Reg(r, t));
+                    f.mark(from, r);
                 }
                 return Ok(());
             }
@@ -923,6 +939,16 @@ impl<'s> Cx<'s> {
         })
     }
 
+    /// What a loop goes over, one of them.
+    fn one_of(&self, base: SetBase) -> String {
+        match base {
+            SetBase::Players => "player".to_owned(),
+            SetBase::Teams => "team".to_owned(),
+            SetBase::Objectives => "objective".to_owned(),
+            SetBase::Labelled(l) => self.c.labels.get(usize::from(l)).map_or_else(String::new, |l| l.def.text.clone()),
+        }
+    }
+
     fn set_source(&mut self, f: &mut Fun, set: &'s SetExpr) -> R<Set> {
         Ok(match &set.base {
             SetBaseExpr::Pick(inner, n) => {
@@ -968,8 +994,14 @@ impl<'s> Cx<'s> {
         }
         match body {
             Body::Stmts(stmts) => {
+                let starts = f.code.len();
                 for s in stmts {
                     self.stmt(f, s)?;
+                }
+                // A body with nothing to run has no place to count its turns.
+                if f.code.len() > starts {
+                    let counts = Some(self.one_of(source.base));
+                    f.marks.push(Mark { handler: 0, line: f.line, from: at as u16, at: starts as u16, reg: dst, counts });
                 }
             }
             Body::Count { acc, one } => {

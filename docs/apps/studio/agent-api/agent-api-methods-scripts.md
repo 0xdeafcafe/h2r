@@ -139,8 +139,17 @@ before it is applied to the draft.
   full blocks** is off. With no executable it is `REFUSED` with the
   tool's sentence, and with no map `NO_DOCUMENT`. Names the map's scripts
   do not already use do not resolve (`name.unresolved`).
-  `script.undo {redo?}` takes back (or redoes) the last applied compile:
-  `{changed, free_nodes, depth}`.
+  `script.undo {redo?}` takes back (or redoes) the last step of the
+  scripts, an applied compile, a rename or a Replace all:
+  `{changed, free_nodes, depth}`. It is `REFUSED`, naming the script, when a
+  text the step wrote in changed after it.
+  `script.replace_all {find, with, case?, whole?}` puts `with` in every
+  place `find` stands in the scripts as they are being written, one step
+  over all of them, and answers `{places, scripts}`. `script.rename {name?,
+  to, apply?}` gives a script or a global another name in the level's
+  tables and in the drafts, one step, and answers `{name, item, applied,
+  uses, scripts}`; without `apply` nothing changes. A squad or an order
+  that names the script in the level is not changed.
   `script.eval {expression, type?}` sends an expression to the paired
   game's `hs.eval` ([runtime/agent-api.md](../../../extensions/agent/agent-api-input.md#hseval))
   and returns `{ok: true, type, type_index, value, bits}`. Problems in the
@@ -197,6 +206,9 @@ before it is applied to the draft.
   `why`, `runs` (the match has this script or an earlier text of it),
   `waits` (why what is typed is not in yet) and `lit`: the lines the match's
   handlers left off at in the last ten seconds, while it has this very text.
+  `lines` is what the match did with each line of that text: `line`, `ran`,
+  the `value` of a `let` or a loop, and what the line `did` in the game.
+  `sides` is the score: a row a team, or a row a player without teams.
   While it runs, `rules.option.set` changes the option in the match at once.
   `rules.get`'s `game` is what the game says of the script it plays:
   `state`, its own `rules.state` as it last answered, and `why` when it

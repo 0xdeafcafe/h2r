@@ -149,11 +149,33 @@ impl Language for Rules<'_> {
     fn line_comment(&self) -> &str { "//" }
 }
 
+/// What the match says of the lines: a bar beside each that ran, its value
+/// at its end, and in words what it did in the game. A game that can not be
+/// watched only says where each handler left off.
+fn marks(r: &mut RulesEditor) -> Vec<LineMark> {
+    let lines = r.watched_lines();
+    if lines.is_empty() {
+        return r.lit().into_iter().map(|lit| LineMark { line: lit.line, went: Went::Ran, words: lit.words(), ..Default::default() }).collect();
+    }
+    lines.into_iter().map(|l| LineMark {
+        line: l.line,
+        went: match (&l.did, l.ran) {
+            (Some(_), _) => Went::Ran,
+            (None, true) => Went::Past,
+            (None, false) => Went::Quiet,
+        },
+        words: l.did.map(|d| format!("Ran {}. {}", d.when(), d.words)).unwrap_or_default(),
+        value: l.value,
+        ..Default::default()
+    }).collect()
+}
+
 fn editor(ui: &Ui, r: &mut RulesEditor, fonts: &Fonts, score: Option<&ScoreFix>, fold: Option<usize>) -> (Vec<String>, Said) {
     r.refresh();
     let lines: Vec<LineMark> = if r.live.runs() {
         r.said.want();
-        r.lit().into_iter().map(|lit| LineMark { line: lit.line, went: Went::Ran, words: lit.words(), ..Default::default() }).collect()
+        r.watch.want();
+        marks(r)
     } else {
         Vec::new()
     };

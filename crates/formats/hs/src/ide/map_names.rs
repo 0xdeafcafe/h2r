@@ -1,6 +1,6 @@
 //! Translate HaloScript parameter types into the live name index's keys.
 
-use super::model::{Model, spelled};
+use super::model::{DefItem, Model, Role, spelled};
 use super::syntax::List;
 use super::{Context, Position, Range, TextEdit};
 use script_names::Name;
@@ -164,6 +164,29 @@ pub fn rename_level_name(
                 range,
                 new_text: spell_name(&spelling).into_owned(),
             })
+        })
+        .collect()
+}
+
+/// The places that name a script (or, `global`, a global) called `old`: its
+/// own definition, its calls and what holds it. A line of text and a thing
+/// of the level by the same name are none.
+pub fn rename_definition(src: &str, ctx: &Context, global: bool, old: &str, new: &str) -> Vec<TextEdit> {
+    let model = Model::new(src, ctx);
+    let of = |d: usize, is: DefItem| model.defs[d].item == is && model.defs[d].name == old;
+    model
+        .occs
+        .iter()
+        .filter(|occ| match &occ.role {
+            Role::DefName(d) => of(*d, if global { DefItem::Global } else { DefItem::Script }),
+            Role::GlobalRef(d) => global && of(*d, DefItem::Global),
+            Role::CallScript(d) | Role::ScriptRef(d) => !global && of(*d, DefItem::Script),
+            Role::Name(ty) => !global && matches!(ty.as_str(), "script" | "ai_command_script") && model.occ_name(occ) == old,
+            _ => false,
+        })
+        .map(|occ| TextEdit {
+            range: Range { start: model.lines.position(occ.start), end: model.lines.position(occ.end) },
+            new_text: new.to_owned(),
         })
         .collect()
 }

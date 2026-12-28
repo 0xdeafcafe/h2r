@@ -144,8 +144,10 @@ impl App {
     }
 
     fn compiles(&self, undo: bool, most: usize) -> Vec<String> {
-        let (back, on) = self.scripts.edit.as_ref().map_or((0, 0), |d| d.depth());
-        vec!["compile the scripts".to_owned(); if undo { back } else { on }.min(most)]
+        if undo && self.level_rename_holds_script_undo() {
+            return vec!["rename in the level and its scripts".to_owned(); most.min(1)];
+        }
+        self.scripts.edit.as_ref().map_or_else(Vec::new, |d| d.titles(!undo).take(most).map(str::to_owned).collect())
     }
 
     fn mesh_steps(&self, undo: bool, most: usize) -> Vec<String> {

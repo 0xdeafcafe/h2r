@@ -412,12 +412,11 @@ impl Scripts {
             let under = self.text().under().cloned().unwrap_or_default();
             match self.rename.begin(cx.app, &under, at) {
                 Ok(()) => {}
-                Err(rename::Not::Replaced(name)) => {
-                    cx.app.info(format!("A script or global takes its new name with Replace all: {name} is in the finder"));
-                    self.finder.whole(&name);
-                }
-                Err(rename::Not::Never(why)) => cx.app.info(why.to_owned()),
+                Err(why) => cx.app.info(why.to_owned()),
             }
+        }
+        if let Some(undo) = said.beyond {
+            cx.actions.push(if undo { Action::Undo } else { Action::Redo });
         }
         if let Some(line) = said.stop {
             extras::stop(cx.app, line);
@@ -572,7 +571,11 @@ impl Screen for Scripts {
             let ask = dock.top(size::PANE_TOOLS, |area| self.finder.draw(ui, cx.app, Some(&key), area.width())).flatten();
             match ask {
                 Some(find::Ask::Go(place)) => self.go(cx.app, cx.actions, place.item, place.at.range),
-                Some(find::Ask::Replace(edits)) => find::put(cx.app, edits),
+                Some(find::Ask::Replace(edits, title)) => match cx.app.scripts_replace(edits, title) {
+                    Ok(reach) if reach.places > 1 => cx.app.info(format!("Changed {}", reach.words().replace("use", "place"))),
+                    Ok(_) => {}
+                    Err(why) => cx.app.error(format!("Nothing was replaced: {why}")),
+                },
                 None => {}
             }
         }

@@ -90,9 +90,9 @@ const METHODS: &[MethodDef] = &[
     ),
     def(
         m::RULES_LIVE,
-        "How the script goes into the running match by itself, and what the match has: `on_save` (each save puts it in), `as_typed` (what is typed goes in after a pause, once it builds, without a save) and `mode` (rules.reload's). `runs`: the match has this script, or an earlier text of it. `waits`: why what is typed is not in yet. `lit`: the lines the match's handlers left off at in the last ten seconds, while it has this very text. While it runs, rules.option.set changes the option in the match at once. With no params it only answers",
+        "How the script goes into the running match by itself, and what the match has: `on_save` (each save puts it in), `as_typed` (what is typed goes in after a pause, once it builds, without a save) and `mode` (rules.reload's). `runs`: the match has this script, or an earlier text of it. `waits`: why what is typed is not in yet. `lit`: the lines the match's handlers left off at in the last ten seconds, while it has this very text. `lines`: each line that ran in that time (`ran`), its `value` as the page shows it at its end (a `let`, or the turns of a `for each`) and what it `did` in the game; the match keeps them from the first call on, so call again after a second. `sides`: the score. While it runs, rules.option.set changes the option in the match at once. With no params it only answers",
         r#"{"on_save?":"boolean","as_typed?":"boolean","mode?":"auto|in_place|restart"}"#,
-        r#"{"on_save":"boolean","as_typed":"boolean","mode":"string","runs":"boolean","did":"string|null","why":"string|null","waits":"string|null","reload":"{state,...} (rules.get's)","lit":"[{line,seconds}]"}"#,
+        r#"{"on_save":"boolean","as_typed":"boolean","mode":"string","runs":"boolean","did":"string|null","why":"string|null","waits":"string|null","reload":"{state,...} (rules.get's)","lit":"[{line,seconds}]","lines":"[{line,ran,value,did?:{words,seconds,handler}}]","sides":"[{name,team?,who,score}]"}"#,
         r#"{"as_typed":true}"#,
     ),
     def(
@@ -184,7 +184,16 @@ fn live(r: &mut RulesEditor, p: &P) -> Reply {
     r.live.as_typed = as_typed.unwrap_or(r.live.as_typed);
     r.refresh();
     r.said.want();
+    r.watch.want();
     let (did, why) = r.went_words().unzip();
+    let lines: Vec<Value> = r.watched_lines().into_iter().map(|l| json!({
+        "line": l.line + 1,
+        "ran": l.ran,
+        "value": l.value,
+        "did": l.did.map(|d| json!({ "words": d.words, "seconds": d.ago, "handler": d.handler })),
+    })).collect();
+    let sides: Vec<Value> = r.watch.sides().into_iter()
+        .map(|s| json!({ "name": s.name, "team": s.team, "who": s.who, "score": s.score })).collect();
     let lit: Vec<Value> = r.lit().into_iter().map(|l| json!({ "line": l.line + 1, "seconds": l.ago })).collect();
     Ok(json!({
         "on_save": r.reload_on_save,
@@ -196,6 +205,8 @@ fn live(r: &mut RulesEditor, p: &P) -> Reply {
         "waits": r.waits(),
         "reload": reload(&r.reload),
         "lit": lit,
+        "lines": lines,
+        "sides": sides,
     }))
 }
 
