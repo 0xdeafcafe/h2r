@@ -438,8 +438,7 @@ fn sky(app: &App) -> Result<&sky_edit::Sky> {
 
 fn skybox(w: &mut Walk<'_>) -> Result<()> {
     if w.h.scene.find("win:screen-skybox").is_err() {
-        take(w, WorldTool::Sky)?;
-        action(w, SKY, "###sky-skybox")?;
+        super::workspace::command(w, ">Skybox")?;
     }
     ensure!(w.h.scene.find("win:screen-skybox").is_ok(), "Skybox did not open");
     Ok(())
