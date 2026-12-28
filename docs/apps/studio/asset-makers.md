@@ -180,7 +180,11 @@ and when and to which account disc pictures were sent. The picture's
 details and the package's sharing check say when the package contains
 art made from a Halo picture. The note does not stop sharing.
 
-A screen of its own (`page:make`, `ui::screens::maker`) for the two makers that need one. **Like another** and **From code** are the switch at the left of its bar; what each is set to is in **Properties** at the right.
+The Make page (`page:make`, `ui::screens::maker`) names the picture route
+in its toolbar. **From references** works with the chosen references.
+**Like another** uses measurements from a picture in the game.
+Switch to **From code** and back to return to the same picture route.
+**Properties** holds the settings at the right.
 
 | Part | Like another | From code |
 |---|---|---|
@@ -194,7 +198,7 @@ Keep refuses a set made like another image (`App::make_like_keep_for`), and a sc
 
 | Key | Does |
 |---|---|
-| 1, 2 | Like another, From code |
+| 1, 2 | The current picture route, From code |
 | Cmd+Enter | Makes the three, or runs the script |
 | Left, Right | Picks one of the three |
 | K | Keeps it |

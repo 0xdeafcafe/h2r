@@ -73,6 +73,7 @@ impl Prompt {
     }
 
     fn complete(&self, n: usize, text: &str) -> Option<(String, usize)> {
+        text.get(self.start..self.end)?;
         let f = &self.names[*self.matches.get(n)?];
         let mut name = f["name"].as_str()?.to_owned();
         if self.end == text.len() && f["call"].is_string() {
@@ -120,6 +121,7 @@ fn rewrite(mut data: TextCallbackData<'_>, text: &str, at: usize) {
 impl InputTextCallbackHandler for Edit<'_> {
     fn on_edit(&mut self, _: TextCallbackData<'_>) {
         self.0.dismissed = false;
+        self.0.matches.clear();
         self.0.recall = None;
         self.0.selected = 0;
     }

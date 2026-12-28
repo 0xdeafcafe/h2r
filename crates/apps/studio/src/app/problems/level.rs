@@ -13,6 +13,7 @@ pub(crate) enum Target {
     Start(usize),
     Pair(usize, usize),
     Gap(usize),
+    Lighting,
 }
 
 impl Target {
@@ -27,6 +28,7 @@ impl Target {
             "start" => Some(Self::Start(i)),
             "pair" => Some(Self::Pair(i, parts.next()?.parse().ok()?)),
             "gap" => Some(Self::Gap(i)),
+            "light" => Some(Self::Lighting),
             _ => None,
         }
     }
@@ -117,6 +119,9 @@ impl App {
                     format!("Player start {i} intersects the level"), Severity::Error);
             }
         }
+        if self.lightmaps_stale().is_some() && self.light_bake_custom_map().is_some() {
+            add("light.0".into(), "The level lighting needs another bake".into(), Severity::Note);
+        }
         let mut names = std::collections::HashMap::new();
         for i in 0..scenario.block(SCENERY).len() {
             if let Some(name) = scenario.script_name(SCENERY, i).filter(|s| !s.is_empty())
@@ -151,11 +156,18 @@ impl App {
                     } else {
                         self.notice("No clear floor nearby. Drag the selected start onto open ground".to_owned());
                     }
-                    self.problems.replace_rows(AREA, self.placement_problems());
+                    let rows = self.placement_problems();
+                    self.problems.replace_rows(AREA, rows);
                 }
             }
             Some(Target::Pair(a,b)) => self.run(Action::SelectMany(vec![(SCENERY,a),(SCENERY,b)])),
             Some(Target::Gap(i)) => return self.readiness_go(i),
+            Some(Target::Lighting) => {
+                self.light_bake.dialog.scope = crate::app::light_queue::Scope::Current;
+                self.light_bake.dialog.all_bsps = true;
+                self.light_bake.dialog.setup = true;
+                return self.open_tool_page(crate::app::shell::LinkPage::GenerateLightmaps);
+            }
             None => return,
         }
         self.run(Action::FocusSelected);

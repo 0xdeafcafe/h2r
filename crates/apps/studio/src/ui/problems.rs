@@ -113,6 +113,7 @@ fn fix(p: &Problem) -> (String, &'static str) {
     match Target::of(p) {
         Some(Target::Start(_)) => return goes("Move it out", "Looks for nearby clear floor, moves the start in one undo step and checks it again"),
         Some(Target::Pair(..)) => return goes("Show both", "Selects both pieces of scenery in the level"),
+        Some(Target::Lighting) => return goes("Bake level", "Opens Lightmaps for the current level"),
         Some(Target::Gap(_)) => return goes("Show the gap", "Frames the disconnected part of the walkable floor"),
         None => {}
     }

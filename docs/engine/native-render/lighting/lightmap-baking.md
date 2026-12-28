@@ -136,6 +136,26 @@ densities and a baked one takes the budget alone. Nothing here says which pages
 an edit reaches: that is the area to page table
 ([light-bake-background.md](../../../apps/studio/light-bake-background.md)).
 
+### Page progress
+
+With `--page-progress`, `h2 lighting lightmaps` writes one line to stdout for
+each finished atlas page. Studio reads this alongside the timed progress lines.
+
+```text
+lightmaps: page BSP TIER INDEX DONE TOTAL [WIDTH HEIGHT HEX]
+```
+
+`BSP` and `INDEX` start at zero. `DONE` counts finished pages from one and
+`TOTAL` counts pages being baked, excluding any carried over. Both counts
+start afresh for each BSP and each pass of a progressive bake. A kept BSP
+emits no pages.
+
+The last line of each group includes a preview up to 16 by 16 texels,
+sampled from the page's ambient mip before stitching between pages. `HEX`
+holds one eight-digit RGB9E5 word per texel in row order, without separators.
+These lines report pages as they finish. Publication of the bundle still
+depends on the final stitching and write succeeding.
+
 ### Progressive bakes
 
 `Preview` is the first look at an edit: 8 path samples, filtered, 4 sun

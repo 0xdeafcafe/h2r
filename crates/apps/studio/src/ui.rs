@@ -197,7 +197,7 @@ pub struct Studio {
     previous_scope: Option<Scope>,
     popup_was_open: bool,
     restart_scroll: restart_scroll::Scrolls,
-    light_map_sweep: light_dialog::MapSweep,
+    light_view: light_dialog::View,
     /// What the narrow strip's More list asked to open (drawn next frame).
     more_asked: toolbar::Asked,
     /// The Library's list of pieces (`screens::world::pieces`).
@@ -417,7 +417,7 @@ impl Studio {
             previous_scope: None,
             popup_was_open: false,
             restart_scroll: Default::default(),
-            light_map_sweep: None,
+            light_view: Default::default(),
             more_asked: toolbar::Asked::default(),
             pieces: Default::default(),
             native_menu: false,

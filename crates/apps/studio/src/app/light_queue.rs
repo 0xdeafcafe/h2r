@@ -134,11 +134,8 @@ impl Obs {
 /// A running item's percent: the paced bake's own, else the BSPs ended of
 /// those expected, never 100 before the job ends.
 pub fn item_percent(progress: u8, finished: usize, total: usize) -> u8 {
-    if progress > 0 {
-        return progress.min(99);
-    }
     let of = total.max(finished + 1);
-    ((finished * 100) / of).min(99) as u8
+    ((finished * 100 + usize::from(progress.min(99))) / of).min(99) as u8
 }
 
 /// "12 maps, 31 BSPs, about 3 min".
@@ -470,14 +467,14 @@ impl App {
         let catalog = self.level_catalog(query);
         let mut seen = BTreeSet::new();
         let mut out = Vec::new();
-        for tab in catalog.tabs.iter().filter(|t| t.key != super::level_catalog::CONTENT) {
+        for tab in &catalog.tabs {
             for group in &tab.groups {
                 let maps: Vec<(String, String)> = group
                     .entries
                     .iter()
                     .filter(|e| matches!(e.what, What::Open(_)) && !e.stem.is_empty())
                     .filter(|e| custom.contains(&level_packs::lightmap_recipe::bare_map(&e.stem).to_ascii_lowercase()))
-                    .filter(|e| seen.insert((tab.key.clone(), e.stem.to_ascii_lowercase())))
+                    .filter(|e| seen.insert(e.stem.to_ascii_lowercase()))
                     .map(|e| (e.stem.clone(), e.title.clone()))
                     .collect();
                 if !maps.is_empty() {
@@ -485,6 +482,9 @@ impl App {
                 }
             }
         }
+        let maps: Vec<_> = custom.difference(&seen).filter(|m| m.contains(query))
+            .map(|m| (m.clone(), m.clone())).collect();
+        if !maps.is_empty() { out.push(Section { label: "Custom levels".into(), maps }); }
         out
     }
 

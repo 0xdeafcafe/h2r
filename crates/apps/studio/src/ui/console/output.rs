@@ -263,7 +263,7 @@ impl ConsoleUi {
                         let map = job["id"].as_u64().and_then(|id| app.light_bake.run(id)).map(|r| r.ask.map.as_str());
                         let subtitle = failed.map(|_| "Could not finish").or(map).unwrap_or(step);
                         let hit = Row::new(&id, label(job)).icon(icon).note(&line).does(failed.unwrap_or(step))
-                            .selected(lit, focused).detail(ui, &crate::ui::kit::lines::short_paths(subtitle), None);
+                            .list().of(&crate::ui::kit::lines::short_paths(subtitle)).selected(lit, focused).show(ui);
                         if let Some(_menu) = menu::context(ui, &id, &hit.at)
                         {
                             if MenuRow::new("open-job", "Open log").does("Shows the job's full output").show(ui) {
@@ -371,7 +371,7 @@ impl ConsoleUi {
     fn steps(&mut self, ui: &Ui, app: &mut App, job: &Value, [w,h]: [f32;2], gpu: &mut Gpu<'_>, pictures: &mut MapListUi) {
         let id = job["id"].as_u64().unwrap_or_default();
         let map = app.light_bake.run(id).map(|r| r.ask.map.clone());
-        let shown = map.as_deref().and_then(|map| preview(app, map, &self.log.lines, gpu, pictures));
+        let shown = map.as_deref().and_then(|map| preview(app, id, map, &self.log.lines, gpu, pictures));
         let [x,y] = ui.cursor_screen_pos();
         let mut width = w;
         if let Some((picture, title, area)) = shown.filter(|_| w >= 460.0) {
@@ -427,8 +427,14 @@ impl ConsoleUi {
     }
 }
 
-fn preview(app: &mut App, map: &str, lines: &[Value], gpu: &mut Gpu<'_>, pictures: &mut MapListUi) -> Option<(Shown, String, Option<u16>)> {
+fn preview(app: &mut App, id: u64, map: &str, lines: &[Value], gpu: &mut Gpu<'_>, pictures: &mut MapListUi) -> Option<(Shown, String, Option<u16>)> {
     let area = lines.iter().rev().find_map(|l| l["step"]["area"].as_u64()).and_then(|v| v.try_into().ok());
+    if let Some(page) = app.jobs.bake_pages(id).rev().find(|p| p.picture.is_some())
+        && let Some(pic) = &page.picture
+        && let Some(tex) = pictures.picture(gpu, "output-light", pic) {
+        return Some(((tex,[pic.width, pic.height]),
+            format!("{map}, area {}, sheet {} of {}", page.area+1, page.done, page.total), Some(page.area)));
+    }
     let latest = lines.iter().rev().find(|l| l["step"]["preview"] == true);
     if let Some(bsp) = latest.and_then(|l| l["step"]["area"].as_u64())
         && let Some(b) = app.lightmaps_on_disk(map).into_iter().find(|b| u64::from(b.bsp) == bsp)

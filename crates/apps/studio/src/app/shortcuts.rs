@@ -268,7 +268,7 @@ impl Context {
             Context::Fonts => "Fonts",
             Context::UiScreens => "UI Screens",
             Context::Script => "Script editor",
-            Context::Feedback => "Problems and Output",
+            Context::Feedback => "Problems, Output and Lightmaps",
             Context::Console => "Console",
             Context::Assistant => "Assistant",
             Context::Game => "Game panel",
@@ -900,7 +900,7 @@ pub const TABLE: &[Shortcut] = &[
     panel(key("/"), X::History, "Find in History"),
     panel(key("O"), X::History, "Open what the entry changed"),
     // The Make page (`ui::screens::maker`).
-    panel(key("1"), X::Maker, "Pictures"),
+    panel(key("1"), X::Maker, "Like another or From references"),
     panel(key("2"), X::Maker, "A picture or a sound from code"),
     over(panel(cmd("Enter"), X::Maker, "Make them, or run the script")),
     panel(cmd("V"), X::Maker, "Paste a reference picture"),
@@ -1107,6 +1107,9 @@ pub const TABLE: &[Shortcut] = &[
     typed(panel(key("F9"), X::Script, "Run the script's scenarios")),
     typed(panel(key("Escape"), X::Script, "Close the menu")),
     // The terminal (`ui::console::terminal`).
+    panel(key("Left"), X::Feedback, "Previous room in Lightmaps"),
+    panel(key("Right"), X::Feedback, "Next room in Lightmaps"),
+    panel(key("Escape"), X::Feedback, "Close Lightmaps and leave the bake running"),
     panel(key("Space"), X::Feedback, "Enlarge the selected bake picture"),
     panel(key("Up"), X::Feedback, "The previous finding or job"),
     panel(key("Down"), X::Feedback, "The next finding or job"),

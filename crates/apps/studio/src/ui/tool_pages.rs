@@ -29,16 +29,19 @@ impl Studio {
         app: &mut App,
         page: LinkPage,
         r: Rect,
+        gpu: &mut crate::viewport::Gpu<'_>,
     ) {
         let _t = crate::perf::span("ui.tool_page");
         let title = format!("{}###page-body-{}", page.title(), page.key());
         let window = pinned(ui.window(&title), r, WindowFlags::empty());
         window.build(|| {
+            if page == LinkPage::GenerateLightmaps {
+                return light_dialog::page(ui, app, self, gpu);
+            }
             crate::ui::kit::page_head(ui, crate::theme::type_glyph::address(&page.address("")), page.title(), "", 0.0).end();
             // Tab goes from the page's head into the tool.
             super::kit::touch::scroll(ui, &format!("##tool-page-{}", page.key()), [0.0, 0.0], || match page {
                 LinkPage::Kit => super::kit::page::draw(ui, &self.fonts),
-                LinkPage::GenerateLightmaps => light_dialog::page(ui, app, &mut self.light_map_sweep),
                 _ => {}
             });
         });
