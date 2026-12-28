@@ -104,7 +104,7 @@ impl List {
                 package::back(&mut cx, name, p, f.off());
             };
             let list = BlockList { rev, paste_off: paste_off.as_deref(), off: f.off(), keyed: true, menu: Some(&more), ..BlockList::new("hud-list", "Pieces", entries.len(), &entry) };
-            hit = list.show(ui, &mut self.picked, &mut self.open, || ());
+            hit = list.show_rows(ui, &mut self.picked, &mut self.open, || ());
         });
         if let Some(hit) = hit {
             self.answer(cx, f, hit);
