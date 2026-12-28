@@ -1,5 +1,5 @@
 //! A command index. The editor keeps actions elsewhere, in insertion order.
-//! Posting lists for byte pairs let even a miss skip most of the library.
+//! Posting lists for letters and byte pairs let even a miss skip most of the library.
 
 use std::{cmp::Reverse, ops::Range};
 
@@ -135,6 +135,7 @@ fn pair(a: u8, b: u8) -> usize {
 pub struct Index {
     names: Vec<Name>,
     pairs: Vec<Vec<u32>>,
+    letters: Vec<Vec<u32>>,
 }
 
 impl Index {
@@ -143,8 +144,17 @@ impl Index {
         let name = Name::new(label, aliases, bias);
         if self.pairs.is_empty() {
             self.pairs.resize_with(4096, Vec::new);
+            self.letters.resize_with(128, Vec::new);
         }
         for text in [&name.lower, &name.initials, &name.alias] {
+            // Single ASCII letters have no pair. Do not scan the whole
+            // library on the first keystroke.
+            for byte in text.bytes().filter(u8::is_ascii) {
+                let list = &mut self.letters[byte as usize];
+                if list.last() != Some(&row) {
+                    list.push(row);
+                }
+            }
             for bytes in text.as_bytes().windows(2) {
                 let list = &mut self.pairs[pair(bytes[0], bytes[1])];
                 if list.last() != Some(&row) {
@@ -191,7 +201,10 @@ impl Index {
             let rank = Rank(quality, Reverse(recent), Reverse(current), name.lower.len(), class);
             hits.push(Hit { rank, row });
         };
-        let smallest = terms.iter().flat_map(|term| term.as_bytes().windows(2)).map(pair_list).min_by_key(|v| v.len());
+        let letters = terms.iter().filter(|term| term.len() == 1)
+            .map(|term| &self.letters[term.as_bytes()[0] as usize]);
+        let smallest = terms.iter().flat_map(|term| term.as_bytes().windows(2))
+            .map(pair_list).chain(letters).min_by_key(|v| v.len());
         if let Some(rows) = smallest {
             for &row in rows {
                 visit(row as usize, false, &mut hits);
