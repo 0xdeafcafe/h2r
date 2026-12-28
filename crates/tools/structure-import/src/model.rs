@@ -182,6 +182,25 @@ pub fn taken_as(bytes: &[u8], take: &Take) -> Result<Vec<u8>> {
     keep_bytes(bytes, "glb", None, take)
 }
 
+/// Keep the vehicle's model and its other authored inputs together for a
+/// level's bring patch. Files are stored as bytes in the GLB binary buffer.
+pub fn taken_as_with_inputs(bytes: &[u8], take: &Take, inputs: &BTreeMap<String, Vec<u8>>) -> Result<Vec<u8>> {
+    if inputs.is_empty() {
+        return taken_as(bytes, take);
+    }
+    let notes = Note::of(bytes)?.notes;
+    let packed = gltf::pack_with_inputs(bytes, None, &Note { take: take.clone(), notes }.json()?, inputs)?;
+    if !disc_mark::holds(bytes) || disc_mark::holds(&packed) {
+        return Ok(packed);
+    }
+    disc_mark::seal_glb(&packed).ok_or_else(|| Error::Write("it can't be marked as built from your disc".to_owned()))
+}
+
+/// Recover the inputs of a vehicle model written by Studio.
+pub fn vehicle_inputs(bytes: &[u8]) -> Result<BTreeMap<String, Vec<u8>>> {
+    gltf::inputs(bytes)
+}
+
 /// A model, and what became of the file on the way to it.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Plan {

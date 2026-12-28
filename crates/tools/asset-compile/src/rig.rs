@@ -286,6 +286,37 @@ pub(crate) fn markers(mode: &Block, strings: &[String]) -> Result<Vec<ReadMarker
     Ok(out)
 }
 
+/// Total mass and its weighted centre, transformed out of the donor's bones.
+pub(crate) fn balance(
+    mode: &Block,
+    strings: &[String],
+    samples: &[(u16, f32, [f32; 3])],
+) -> Result<(Option<f32>, Option<[f32; 3]>), Refusal> {
+    let weight: f32 = samples.iter().map(|(_, m, _)| m).sum();
+    if weight == 0.0 {
+        return Ok((None, None));
+    }
+    let mut bones = read_bones(mode, strings)?;
+    let poses = fit(&mut bones, &BTreeMap::new())?;
+    let mut total = [0.0; 3];
+    for &(node, mass, at) in samples {
+        let pose = if node == u16::MAX {
+            Pose::ID
+        } else {
+            *poses.get(node as usize).ok_or_else(|| broken_model("balance", "The body's bone is missing"))?
+        };
+        let world = pose.point(at);
+        for i in 0..3 {
+            total[i] += world[i] * mass;
+        }
+    }
+    let centre = total.map(|coordinate| coordinate / weight);
+    if !weight.is_finite() || !centre.iter().all(|coordinate| coordinate.is_finite()) {
+        return Err(broken_model("balance", "The body has a non-finite mass or centre of mass"));
+    }
+    Ok((Some(weight), Some(centre)))
+}
+
 fn root(bones: &[Bone]) -> Result<usize, Refusal> {
     let mut roots = bones.iter().enumerate().filter(|(_, b)| b.parent.is_none());
     match (roots.next(), roots.next()) {

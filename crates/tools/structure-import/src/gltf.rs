@@ -22,6 +22,7 @@ mod pack;
 mod skin;
 
 pub use pack::{pack, settings};
+pub(crate) use pack::{inputs, pack_with_inputs};
 pub use skin::{Follows, Joint, Skin, read_skinned};
 
 /// A 4 by 4 matrix, `m[row][column]`.

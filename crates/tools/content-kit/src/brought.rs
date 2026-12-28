@@ -36,6 +36,8 @@ use crate::blockout::collision::bsp_element;
 use crate::kit::{Shading, groups};
 use crate::texture::{self, Rgba};
 
+mod damage;
+
 /// The parts a model takes: an object keeps which version of each it shows
 /// in sixteen bytes.
 pub const MAX_PARTS: usize = 16;
@@ -517,7 +519,7 @@ fn list(root: &mut Block, at: u32, elements: Vec<Block>, stride: usize) {
 }
 
 /// The `coll`: a region a part of the file, one version, a BSP a bone.
-fn coll(model: &Brought, shapes: &Shapes) -> Block {
+fn coll(model: &Brought, shapes: &Shapes, variants: &[damage::Hits]) -> Block {
     let named = |name: &str, size: usize| {
         let mut b = Block::zeroed(size);
         b.string_id(0, name);
@@ -525,11 +527,16 @@ fn coll(model: &Brought, shapes: &Shapes) -> Block {
     };
     let mut root = Block::zeroed(COLL_ROOT_SIZE);
     list(&mut root, 0x14, model.paints.iter().map(|p| named(&p.name, 4)).collect(), 4);
-    let regions = model.parts.iter().zip(&shapes.shots).map(|(part, hits)| {
-        let mut version = named(BASE, 0x14);
-        list(&mut version, 4, hits.iter().map(|(bone, bsp)| bsp_element(bsp, *bone as u32)).collect(), BSP_SIZE);
+    let regions = model.parts.iter().zip(&shapes.shots).enumerate().map(|(i, (part, hits))| {
+        let version = |name: &str, hits: &[(usize, Bsp)]| {
+            let mut version = named(name, 0x14);
+            list(&mut version, 4, hits.iter().map(|(bone, bsp)| bsp_element(bsp, *bone as u32)).collect(), BSP_SIZE);
+            version
+        };
+        let mut versions = vec![version(BASE, hits)];
+        versions.extend(variants.iter().map(|variant| version(&variant.name, &variant.parts[i])));
         let mut region = named(&part.name, 12);
-        region.block(4, 1, version);
+        list(&mut region, 4, versions, 0x14);
         region
     });
     list(&mut root, 0x1c, regions.collect(), 12);
@@ -585,7 +592,32 @@ pub fn install_rigged(
     markers: &[RigMarker],
     excluded_hull_parts: &[&str],
 ) -> Result<(Added, Vec<String>)> {
+    install_rigged_variants(set, shading, path, model, animation, markers, excluded_hull_parts, &[], &BTreeMap::new())
+}
+
+/// As [`install_rigged`], with render and shot permutations of the same rig.
+/// A part absent in an alternate has no visible or shootable faces there.
+/// The physics hull continues to come from the original mesh.
+pub fn install_rigged_variants(
+    set: &mut TagSet,
+    shading: &Shading,
+    path: &str,
+    model: &Brought,
+    animation: Option<TagId>,
+    markers: &[RigMarker],
+    excluded_hull_parts: &[&str],
+    variants: &[(String, Brought)],
+    borrowed_shaders: &BTreeMap<String, TagId>,
+) -> Result<(Added, Vec<String>)> {
     let mut shapes = shapes_with_hull(model, excluded_hull_parts)?;
+    let mut with_paints;
+    let (model, hits) = if variants.is_empty() {
+        (model, Vec::new())
+    } else {
+        with_paints = model.clone();
+        let hits = damage::merge(&mut with_paints, &mut shapes, variants)?;
+        (&with_paints as &Brought, hits)
+    };
     let mut groups_by_name = BTreeMap::<&str, Vec<src::MarkerInstance>>::new();
     for marker in markers {
         ensure!(marker.node < model.bones.len(), "{}: its marker's bone is missing", marker.name);
@@ -611,6 +643,10 @@ pub fn install_rigged(
     let mut tags = Vec::new();
     let mut shaders = Vec::new();
     for paint in &model.paints {
+        if let Some(&shader) = borrowed_shaders.get(&paint.name) {
+            shaders.push(shader);
+            continue;
+        }
         let at = format!("{path}\\{}", paint.name);
         let bitmap = texture::bitmap(&paint.picture)
             .with_context(|| paint.name.clone())?
@@ -626,7 +662,7 @@ pub fn install_rigged(
         .map_err(|e| anyhow!("mode: {e}"))?
         .install(set, path)
         .map_err(|e| anyhow!("mode: {e}"))?;
-    let collision = set.add_tag(FourCC(*b"coll"), path, TagPayload::Built(coll(model, &shapes)))?;
+    let collision = set.add_tag(FourCC(*b"coll"), path, TagPayload::Built(coll(model, &shapes, &hits)))?;
     let words = BodyWords { flags: 0, motion: 2, word_1e: size_class(physics::bounding_radius(&shapes.bumps)) };
     let body = Body { node: -1, pieces: shapes.bumps, mass: shapes.mass };
     let physics = rebuild::physics_model(&[body], &[], words, &[]).map_err(|e| anyhow!("phmo: {e}"))?;

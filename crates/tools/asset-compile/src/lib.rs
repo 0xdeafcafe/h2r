@@ -1,6 +1,8 @@
 //! Fit a Halo 2 vehicle definition to a Studio asset and its built model.
 //! See docs/tools/asset-compile/vehicle.md.
 mod damage;
+mod attached;
+mod copy_marks;
 mod donor;
 mod drive;
 mod rig;
@@ -11,9 +13,11 @@ mod words;
 pub mod fixture;
 
 pub use donor::Donor;
+pub use attached::authored_refusal;
+pub use copy_marks::copy as copy_vehicle_marks;
 use std::collections::{BTreeMap, BTreeSet};
 
-use asset_flow::{Asset, Kind, What};
+use asset_flow::{Asset, Hurt, Kind, What};
 use content_kit::brought::{self, Added, Brought};
 use content_kit::kit::Shading;
 use map::build::{Block, FixupKind, TagPayload, TagSet};
@@ -125,8 +129,21 @@ pub fn install(
     asset: &Asset,
     donor: &Donor,
 ) -> Result<(Added, Report), Refusal> {
+    install_with_damage(set, shading, path, model, asset, donor, &BTreeMap::new())
+}
+
+/// Build the same vehicle with whole alternate meshes at its damage states.
+pub fn install_with_damage(
+    set: &mut TagSet,
+    shading: &Shading,
+    path: &str,
+    model: &Brought,
+    asset: &Asset,
+    donor: &Donor,
+    alternate: &BTreeMap<Hurt, Brought>,
+) -> Result<(Added, Report), Refusal> {
     let checkpoint = (set.groups.len(), set.slots.len(), set.raw.len());
-    let result = install_vehicle(set, shading, path, model, asset, donor);
+    let result = install_vehicle(set, shading, path, model, asset, donor, alternate);
     if result.is_err() {
         set.groups.truncate(checkpoint.0);
         set.slots.truncate(checkpoint.1);
@@ -142,6 +159,7 @@ fn install_vehicle(
     model: &Brought,
     asset: &Asset,
     donor: &Donor,
+    alternate: &BTreeMap<Hurt, Brought>,
 ) -> Result<(Added, Report), Refusal> {
     validate(asset)?;
     let group = FourCC(*b"vehi");
@@ -252,7 +270,17 @@ fn install_vehicle(
         .wheels()
         .filter_map(|(mark, _)| mark.on.as_deref())
         .collect();
-    let (mut added, notes) = brought::install_rigged(
+    let variants = damage::variants(asset, &model, alternate)?;
+    let mut shaders = BTreeMap::new();
+    for (name, material) in &asset.materials {
+        let Some(address) = material.shader.as_deref() else { continue };
+        let path = address.strip_prefix("tag:").unwrap_or(address);
+        let shader = path.strip_prefix("shad:").and_then(|path| donor::find(set, FourCC(*b"shad"), &path.replace('/', "\\")))
+            .ok_or_else(|| Refusal::new(format!("materials.{name}"), format!("{address} is not a shader of the level"), "Choose a shader installed in the level"))?;
+        shaders.insert(name.clone(), shader);
+        report.borrow(format!("{name} shader"), address);
+    }
+    let (mut added, notes) = brought::install_rigged_variants(
         set,
         shading,
         path,
@@ -260,6 +288,8 @@ fn install_vehicle(
         Some(donor.animation),
         &rig_markers,
         &wheel_parts,
+        &variants,
+        &shaders,
     )
     .map_err(|e| {
         Refusal::new(
@@ -664,17 +694,9 @@ fn apply_authored_bindings(
             if !marker.is_empty() && !asset.physics.marks.iter().any(|mark| mark.name == marker) {
                 return Err(refuse("the attachment mark is absent"));
             }
-            match (is_effect, binding.when.as_str(), &group) {
-                (true, "creation", b"effe") if marker.is_empty() => set_ref(vehi, 0x4c, Some(id)),
-                (true, "plasma_vent", b"effe") if marker.is_empty() => {
-                    set_ref(vehi, 0x2a4, Some(id))
-                }
-                (false, "suspension", b"snd!") if marker.is_empty() => {
-                    set_ref(vehi, 0x284, Some(id))
-                }
-                (false, "hit", b"snd!") if marker.is_empty() => set_ref(vehi, 0x28c, Some(id)),
-                (true, "exhaust" | "headlamps", b"effe" | b"ligh")
-                | (false, "engine_idle", b"lsnd") => {
+            match attached::slot(is_effect, &binding.when, group, marker).map_err(refuse)? {
+                attached::Slot::Reference(offset) => set_ref(vehi, offset, Some(id)),
+                attached::Slot::Attachment => {
                     // Reuse the donor's object function connections when replacing a slot.
                     let old = attachments.iter_mut().find(|row| {
                         sid(row, 8, &donor.strings) == marker
@@ -692,11 +714,6 @@ fn apply_authored_bindings(
                         set_sid(&mut row, 8, marker);
                         attachments.push(row);
                     }
-                }
-                _ => {
-                    return Err(refuse(
-                        "the event and tag group do not fit a compiled vehicle slot",
-                    ));
                 }
             }
             report.borrow(field, tag);

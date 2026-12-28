@@ -18,6 +18,36 @@ fn read(tags: &TagSet, asset: &Asset) -> Donor {
 }
 
 #[test]
+fn copying_a_donor_fits_contacts_to_authored_axles_and_keeps_real_seat_markers() {
+    let (tags, _, mut asset, _) = fixture(Drive::Wheels);
+    for (n, wheel) in asset.model.parts.iter_mut().filter(|p| p.role == asset_flow::Role::Wheel).enumerate() {
+        wheel.name = format!("new_axle_{n}");
+        wheel.pivot[1] *= 1.5;
+    }
+    let shapes: Vec<_> = asset.model.parts.iter().map(|p| asset_flow::Shaped {
+        name: p.name.clone(),
+        low: [p.pivot[0] - 0.25, p.pivot[1] - 0.10, 0.0],
+        high: [p.pivot[0] + 0.25, p.pivot[1] + 0.10, 0.5],
+    }).collect();
+    let copied = copy_vehicle_marks(&tags, |id| built(&tags, id).cloned().map_err(|why| why.to_string()), r"fixtures\donor", &asset, &shapes).unwrap();
+    assert_eq!(copied.copied_from.as_deref(), Some(r"vehi:fixtures\donor"));
+    assert_eq!(copied.drive, Drive::Wheels);
+    assert_eq!(copied.wheels().count(), 4);
+    for (mark, wheel) in copied.wheels() {
+        let part = asset.part(mark.on.as_deref().unwrap()).unwrap();
+        assert_eq!(mark.at, part.pivot);
+        assert!(wheel.driven);
+        assert!((wheel.width - 0.2).abs() < 1e-6);
+        assert_eq!(wheel.radius, 0.25);
+        assert_eq!(wheel.spring, 0.12);
+    }
+    let (mark, driver) = copied.seats().find(|(_, seat)| seat.role == Sits::Driver).unwrap();
+    assert_eq!(mark.at, [0.0, 0.0, 0.65]);
+    assert_eq!(driver.moves_like.as_deref(), Some("fixture_d"));
+    assert_eq!(driver.enter, None);
+}
+
+#[test]
 fn wheeled_tags_reopen_with_the_authored_seats_and_ground_contact() {
     let (mut tags, shading, mut asset, model) = fixture(Drive::Wheels);
     asset.physics.weight = Some(60.0);
