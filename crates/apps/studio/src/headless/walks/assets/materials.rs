@@ -26,7 +26,7 @@ fn property(w: &mut Walk<'_>, target: &str) -> Result<()> {
     w.reveal(&pane, target)
 }
 
-fn exactly(w: &mut Walk<'_>, id: u64, before: Graph, op: Op) -> Result<()> {
+pub(super) fn exactly(w: &mut Walk<'_>, id: u64, before: Graph, op: Op) -> Result<()> {
     let mut expected = Document::open(before.clone()).map_err(|why| anyhow!("{why}"))?;
     expected.apply(&op).map_err(|why| anyhow!("{why}"))?;
     ensure!(&graph(w, id)? == expected.graph(), "expected only {op:?}");
@@ -105,6 +105,23 @@ fn material_graph_edits_a_copy_and_keeps_the_source() -> Result<()> {
             edit_box(w, "##node-name-field", "Panel")?;
             exactly(w, id, before, Op::Name { node: paint, name: "Panel".into() })?;
             w.shortcut(Key::Z, false)
+        });
+        w.step("preview-one-part", |w| {
+            let before = graph(w, id)?;
+            w.until("an object using the frag grenade material", |w| w.h.scene.find("###material-parts").is_ok())?;
+            property(w, "###material-parts")?;
+            w.click("###material-parts")?;
+            let part = w.h.scene.items.iter().find(|i| i.label.contains("###material-use-"))
+                .context("no material in the preview")?.label.clone();
+            property(w, &part)?;
+            w.click(&part)?;
+            w.input(Step::Wait(3))?;
+            w.words("##status-row", " only");
+            w.click(&part)?;
+            w.input(Step::Wait(3))?;
+            ensure!(!crate::probe::says("##status-row", "On the ") && graph(w, id)? == before,
+                "showing all parts left one selected or changed the graph");
+            w.click("###material-parts")
         });
         w.step("move-card", |w| {
             let before = graph(w, id)?;

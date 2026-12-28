@@ -901,10 +901,29 @@ fn shader_surface_edits_while_a_pulse_is_selected() -> Result<()> {
             w.click("###material-start-0")?;
             let pulse = w.app.shader_graphs.get(id).map_err(anyhow::Error::msg)?.doc.graph().nodes.iter()
                 .find(|node| matches!(node.kind, Kind::Pulse { .. })).context("the glow strip has no pulse")?.id;
-            w.click(&format!("###material-node-{}", pulse.0))?;
+            let title = part(rect(w, &format!("###material-node-{}", pulse.0))?, 0.5, 0.08);
+            w.click(&point(title))?;
             reveal(w, "###material-covers-field")
         });
         let before = w.app.shader_graphs.get(id).map_err(anyhow::Error::msg)?.doc.graph().clone();
+        w.step("pulse-rate", |w| {
+            let pulse = before.nodes.iter().find(|n| matches!(n.kind, Kind::Pulse { .. })).context("no pulse")?.id;
+            let rate = format!("##node-{}-speed-n", pulse.0);
+            reveal(w, &rate)?;
+            number_type(w, &rate, "1.25")?;
+            let edit = shader_edit::graph::Op::Value {
+                node: pulse,
+                input: "speed".into(),
+                value: shader_edit::graph::Value::Number(1.25),
+            };
+            materials::exactly(w, id, before.clone(), edit)?;
+            w.shortcut(Key::Z, false)?;
+            reveal(w, "###material-surface")?;
+            w.click("###material-surface")?;
+            ensure!(w.h.scene.find("###material-covers-field").is_err(), "Surface stayed open");
+            w.click("###material-surface")?;
+            reveal(w, "###material-covers-field")
+        });
         w.step("surface-cover", |w| {
             w.click("###material-covers-field")?;
             w.click("###menu-material-covers-field-1")?;
