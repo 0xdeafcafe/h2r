@@ -65,6 +65,7 @@ One thing a line, `#` starts a remark. Files run in the order of their names.
 | `optional` | the feature runs only with `--all` |
 | `c METHOD PARAMS`, `g METHOD PARAMS` | a call to ick, to the game |
 | `limit SECONDS` | for the next call (15 without it). A call refused because something is still being read or made ("ask again in a little") is asked again until then |
+| `until SECONDS` | the same for a call that starts nothing and is to be asked until its wants hold, as `make.code.result` |
 | `set NAME PATH`, `set NAME = VALUE` | keep a value, used as `$NAME` |
 | `want PATH OP VALUE` | `==` `!=` `>=` `<=` `>` `<` `~` (near) `has` `hasnt`; the path alone means there and not empty |
 | `want refused WORDS` | the call must be refused, in these words |
@@ -82,10 +83,12 @@ and `.` (the whole answer). `$O`, `$DATA`, `$DISC`, `$H2_DISC`, `$AREA` and
 the place of the first one. When one of them does not work then, each failure
 after it says so: it may be of a level that is not there.
 
-`$O/frames.csv` is a made-up table of 60 frames, one of them a hitch. A data
+`$O` starts with four made-up files: `frames.csv`, a table of 60 frames, one
+of them a hitch; `dolly.jma`, a camera's movement of 46 frames; `gen.go`, a
+program that draws a badge for Make's From code; and `any.png`. A data
 folder the runner makes has two made-up recordings of the game, `1` and `2`,
 the second with slower physics. They are in `scripts/studio-run/made-up` and
-compiled in (`madeup.go`).
+compiled in, except `any.png`, which the runner draws (`madeup.go`).
 
 ## Interfaces
 

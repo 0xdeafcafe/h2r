@@ -204,6 +204,16 @@ impl App {
                 });
             }
         }
+        if !overlay && anim_edit::feet_not_followed(doc) {
+            list.push(Found {
+                level: Level::Note,
+                words: "nothing says when its feet slide".to_owned(),
+                more: "Its feet are not under a calf and a thigh, so they can't be followed. Look at them as it plays.".to_owned(),
+                frame: None,
+                node: None,
+                fix: None,
+            });
+        }
         if !overlay {
             list.extend(seam(doc, &check));
         }

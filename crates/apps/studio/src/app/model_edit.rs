@@ -83,7 +83,7 @@ impl App {
                 .iter()
                 .find(|(t, _)| t.0 == id)
                 .map(|(t, _)| *t)
-                .ok_or_else(|| format!("{query} is not a render model (mode) of this scenario"));
+                .ok_or_else(|| format!("{query} is not a render model (mode) of this level"));
         }
         let want = path_key(query.strip_prefix("mode:").unwrap_or(query));
         if let Some((id, _)) = models.iter().find(|(_, n)| path_key(n) == want) {
@@ -92,7 +92,7 @@ impl App {
         let near: Vec<&(TagId, String)> = models.iter().filter(|(_, n)| path_key(n).contains(&want)).collect();
         match near.as_slice() {
             [(id, _)] => Ok(*id),
-            [] => Err(format!("no render model (mode) of this scenario is named like {query:?}")),
+            [] => Err(format!("no render model (mode) of this level is named like {query:?}")),
             many => {
                 let names: Vec<&str> = many.iter().take(6).map(|(_, n)| n.as_str()).collect();
                 Err(format!(

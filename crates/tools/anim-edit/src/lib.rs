@@ -36,7 +36,7 @@ pub use angles::{
 pub use carry::{Carried, Fit, carry};
 pub use check::{Check, FootContact, NodeCheck};
 pub use clip::{Body, Bone, ClipEdit, Outcome, Planted};
-pub use foot::{Contact, Slide, contacts, slides};
+pub use foot::{Contact, Slide, contacts, feet_not_followed, slides};
 pub use gltf::{GltfClip, gltf_clips, read_gltf};
 pub use layers::{How, Layer};
 pub use matching::{Match, Matched, Skeleton, Why, is_finger, match_bones, moving, neighbour};

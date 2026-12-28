@@ -144,7 +144,9 @@ degrees, or 0.0002 units, of what it should be.
 
 Two reads find what an edit puts right: `slides` (a foot that moves while
 it is on the ground, at the frame it is furthest) and `past_limits` (a joint
-turned further than it may). The Clip screen's Check and `anim.check` say
+turned further than it may). `slides` finds nothing for a body whose feet are
+not under a calf and a thigh, as an Elite's, and `feet_not_followed` says so.
+The Clip screen's Check and `anim.check` say
 them in words. `AnimDoc::rename` changes a new clip's name, with no step of
 Undo.
 

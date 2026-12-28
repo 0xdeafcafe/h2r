@@ -53,6 +53,21 @@ left "a person at the window"
 	}
 }
 
+func TestUntilIsForTheNextStepAlone(t *testing.T) {
+	f, bad := file(t, "area A\nfeature 1 x\nuntil 60\nc make.code.result\nwant .state == done\nc doc.list\n")
+	if len(bad) > 0 {
+		t.Fatal(bad)
+	}
+	s := f.Features[0].Steps
+	if !s[0].Until || s[0].Limit != time.Minute || s[1].Until || s[1].Limit != usualLimit {
+		t.Fatalf("%+v %+v", s[0], s[1])
+	}
+	r := &Run{vars: map[string]any{}}
+	if r.holds(s[0], map[string]any{"state": "running"}) || !r.holds(s[0], map[string]any{"state": "done"}) {
+		t.Fatal("asked again until the want holds")
+	}
+}
+
 func TestTheMadeUpFilesAreWhereAStepLooks(t *testing.T) {
 	out, data := t.TempDir(), t.TempDir()
 	if err := giveFiles("out", out); err != nil {
@@ -61,7 +76,7 @@ func TestTheMadeUpFilesAreWhereAStepLooks(t *testing.T) {
 	if err := giveFiles("data", data); err != nil {
 		t.Fatal(err)
 	}
-	for _, p := range []string{out + "/frames.csv", data + "/studio/profiler/1.h2perf", data + "/studio/profiler/2.h2perf"} {
+	for _, p := range []string{out + "/frames.csv", out + "/dolly.jma", out + "/gen.go", out + "/any.png", data + "/studio/profiler/1.h2perf", data + "/studio/profiler/2.h2perf"} {
 		if !isFile(p) {
 			t.Fatal(p)
 		}
