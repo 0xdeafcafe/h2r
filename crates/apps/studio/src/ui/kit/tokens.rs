@@ -282,6 +282,7 @@ pub(crate) mod size {
     pub(crate) const PACKAGE_THUMB: [f32; 2] = [76.0, 76.0];
     pub(crate) const SURFACE_PICTURE: [f32; 2] = [64.0, 48.0];
     pub(crate) const SKY_PICTURE: [f32; 2] = [88.0, 44.0];
+    pub(crate) const SKY_HOUR_PICTURE: [f32; 2] = [64.0, 36.0];
     pub(crate) const SKYBOX_LEFT: f32 = 260.0;
     pub(crate) const SKYBOX_INSET: [f32; 2] = [248.0, 180.0];
     pub(crate) const SKYBOX_RAMP: f32 = 172.0;
@@ -296,6 +297,7 @@ pub(crate) mod size {
     pub(crate) const SKY_PICKER_TOOLBAR: f32 = 40.0;
     pub(crate) const SKY_PICKER_PICTURE: f32 = 142.0;
     pub(crate) const SKY_PICKER_OUTSIDE: f32 = 208.0;
+    pub(crate) const SKY_PICKER_PIECE: [f32; 2] = [28.0, 18.0];
     pub(crate) const FOG_DAY: f32 = 116.0;
     pub(crate) const FOG_PRESET: [f32; 2] = [88.0, 56.0];
     pub(crate) const FOG_SWATCH: [f32; 2] = [28.0, 14.0];
