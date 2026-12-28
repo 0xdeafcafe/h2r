@@ -11,7 +11,19 @@ mod file;
 mod vision;
 
 pub(crate) fn cameras() -> Vec<CameraInfo> {
-    autoreleasepool(|_| super::camera::cameras())
+    if supported() {
+        autoreleasepool(|_| super::camera::cameras())
+    } else {
+        Vec::new()
+    }
+}
+
+pub(crate) fn supported() -> bool {
+    autoreleasepool(|_| vision::supported())
+}
+
+pub(crate) fn microphone() -> Option<String> {
+    autoreleasepool(|_| camera::microphone())
 }
 
 pub(crate) fn start(source: From) -> Result<Session> {

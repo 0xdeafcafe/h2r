@@ -17,6 +17,17 @@ use super::super::vision::video_settings;
 use super::super::{class, describe, string_symbol};
 use super::{audio, vision::Tracker};
 
+pub(super) fn microphone() -> Option<String> {
+    let media = string_symbol(c"AVMediaTypeAudio")?;
+    // SAFETY: this is a device discovery query and does not open the input.
+    unsafe {
+        let device: Option<Retained<AnyObject>> =
+            msg_send![class(c"AVCaptureDevice"), defaultDeviceWithMediaType: media];
+        let name: Retained<NSString> = msg_send![&*device?, localizedName];
+        Some(name.to_string())
+    }
+}
+
 fn authorise(media: &NSString, device: &str, usage: &NSString, queue: &Arc<Queue>) -> Result<bool> {
     // SAFETY: media is one of AVFoundation's video or audio types.
     let status: isize =

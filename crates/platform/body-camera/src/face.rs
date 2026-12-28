@@ -23,6 +23,21 @@ pub fn cameras() -> Vec<CameraInfo> {
     Vec::new()
 }
 
+pub fn supported() -> bool {
+    #[cfg(target_os = "macos")]
+    return crate::mac::face::supported();
+    #[cfg(not(target_os = "macos"))]
+    false
+}
+
+/// Name of the default audio device, without opening it.
+pub fn microphone() -> Option<String> {
+    #[cfg(target_os = "macos")]
+    return crate::mac::face::microphone();
+    #[cfg(not(target_os = "macos"))]
+    None
+}
+
 pub struct Session {
     #[cfg(target_os = "macos")]
     pub(crate) queue: std::sync::Arc<Queue>,

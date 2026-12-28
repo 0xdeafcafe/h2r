@@ -20,21 +20,43 @@ pub struct Tracker {
     past: Option<[f32; 4]>,
 }
 
+pub(super) fn supported() -> bool {
+    let Some(landmark) = AnyClass::get(c"VNDetectFaceLandmarksRequest") else {
+        return false;
+    };
+    let Some(rectangles) = AnyClass::get(c"VNDetectFaceRectanglesRequest") else {
+        return false;
+    };
+    // SAFETY: these are Vision's class capability queries. Revision 3 of
+    // face rectangles is the first that supplies pitch.
+    unsafe {
+        let revisions: Retained<AnyObject> = msg_send![rectangles, supportedRevisions];
+        let pitch: Bool = msg_send![&*revisions, containsIndex: 3usize];
+        let has_constellations: Bool =
+            msg_send![landmark, respondsToSelector: sel!(revision:supportsConstellation:)];
+        has_constellations.as_bool() && pitch.as_bool() && {
+            let supported: Bool =
+                msg_send![landmark, revision: 3usize, supportsConstellation: 2usize];
+            supported.as_bool()
+        }
+    }
+}
+
 impl Tracker {
     pub fn new(orientation: Orientation) -> Result<Self> {
-        let landmark_class = AnyClass::get(c"VNDetectFaceLandmarksRequest")
-            .ok_or("Apple Vision face landmarks are unavailable.")?;
+        if !supported() {
+            return Err(
+                "Face capture needs Apple Vision with 76-point face landmarks and head pitch."
+                    .into(),
+            );
+        }
         // SAFETY: these values name the documented 76-point Vision request.
         unsafe {
-            let supported: Bool =
-                msg_send![landmark_class, revision: 3usize, supportsConstellation: 2usize];
-            if !supported.as_bool() {
-                return Err("Apple Vision cannot provide the 76-point face landmarks.".into());
-            }
             let rectangles: Retained<AnyObject> =
                 msg_send![class(c"VNDetectFaceRectanglesRequest"), new];
             let () = msg_send![&*rectangles, setRevision: 3usize];
-            let request: Retained<AnyObject> = msg_send![landmark_class, new];
+            let request: Retained<AnyObject> =
+                msg_send![class(c"VNDetectFaceLandmarksRequest"), new];
             let () = msg_send![&*request, setRevision: 3usize];
             let () = msg_send![&*request, setConstellation: 2usize];
             Ok(Self {
