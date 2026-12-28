@@ -10,6 +10,7 @@ path = "src/main.rs"
 required-features = ["host"]
 
 [dependencies]
+tempfile = "3"
 # The one help format (docs/apps/cli/help.md).
 cli-help = { path = "../cli-help" }
 mem-watch.workspace = true
@@ -170,7 +171,6 @@ bytemuck = { version = "1", default-features = false, features = ["aarch64_simd"
 tag-defs-data.workspace = true
 tags.workspace = true
 time = "0.3"
-tempfile = "3"
 # live_geometry tests: PNG decoding for the disc check's contact sheet.
 png = { workspace = true }
 # `strip_keeps_squads_and_sectors`: a kit map to strip.

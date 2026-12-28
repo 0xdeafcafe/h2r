@@ -756,9 +756,9 @@ fn log_tail(path: &Path, offset: u64) -> std::io::Result<Vec<String>> {
     let mut bytes = Vec::new();
     file.take(end - start).read_to_end(&mut bytes)?;
     let text = String::from_utf8_lossy(&bytes);
-    let lines: Vec<_> = text
-        .lines()
-        .skip(usize::from(start > offset))
+    let whole: Vec<&str> = text.lines().skip(usize::from(start > offset)).collect();
+    let lines: Vec<_> = whole
+        .iter()
         .rev()
         .take(24)
         .map(|line| line.chars().take(640).collect::<String>())
