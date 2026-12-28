@@ -137,7 +137,7 @@ fn a_curve_is_decoded_and_its_filler_is_empty() {
 
 #[test]
 fn picture_dimensions_are_taken_from_the_record() {
-    let pixels = [0x90; 32];
+    let pixels = [0x90; 64];
     let sibling = |name: &str, _: u32| match name {
         "width" => Some(8_u16.to_le_bytes().to_vec()),
         "height" => Some(4_u16.to_le_bytes().to_vec()),
@@ -149,4 +149,12 @@ fn picture_dimensions_are_taken_from_the_record() {
     assert!(
         matches!(describe(Format::Picture, &pixels[..5], sibling), Contents::Known(s) if s == "Picture pixels, 5 bytes")
     );
+}
+
+#[test]
+fn compiled_script_steps_count_live_nodes() {
+    let mut bytes = [0; hs::Node::SIZE * 3];
+    bytes[0] = 1;
+    bytes[2 * hs::Node::SIZE] = 1;
+    assert_eq!(script_steps(&bytes), 2);
 }

@@ -17,7 +17,7 @@ use crate::app::tag_structure::{self as structure, Op};
 use crate::app::ToolKind;
 use crate::app::{Action, BlockOp, NavAction, TagAction};
 use crate::ui::interact as pick;
-use crate::ui::kit::button::Button;
+use crate::ui::kit::button::{Button, Tool};
 use crate::ui::kit::drag::{self, Cargo, Carried};
 use crate::ui::kit::field::{Change, TextField};
 use crate::ui::kit::icon::Icon;
@@ -190,7 +190,10 @@ impl Cx<'_, '_> {
             Entry { facts: facts(&name, cells), name }
         };
         let change = self.change(r);
-        let mut note = crate::ui::kit::words::thousands(n as usize);
+        let mut note = r.script_list.as_ref().map_or_else(
+            || crate::ui::kit::words::thousands(n as usize),
+            |script| script.count.clone(),
+        );
         if change != Change::None {
             let disc = !r.edited || self.st.settings.compare == super::Compare::Disc;
             let was = row::baseline(doc, tag, at, r.field, disc).filter(|w| *w != format!("{n} elements"));
@@ -243,6 +246,7 @@ impl Cx<'_, '_> {
         let form = self.form;
         let keyed = self.st.block_keys || (form && !head);
         let nested = self.depth > 0 || r.path.contains('[');
+        let script_editor = r.script_list.is_some() && !self.st.browsing;
         let carry = |i: usize| {
             let mut chunk = pick::picked_elements(tag, &r.path);
             if !chunk.contains(&(i as u32)) {
@@ -252,6 +256,8 @@ impl Cx<'_, '_> {
         };
         let hit = {
             let cell = RefCell::new(&mut *self);
+            let open_scripts = || cell.borrow_mut().actions.push(Action::OpenPage("scripts".into()));
+            let editor_id = format!("{id}-scripts");
             let on_head = |on: &Touch| cell.borrow_mut().list_head(&bar, &id, on, head && menu_key);
             let more = |i: usize, from: usize| cell.borrow_mut().list_menu(&bar, i as u32, from as u32);
             let row_command = || {
@@ -279,6 +285,10 @@ impl Cx<'_, '_> {
                 open_picker: head && matches!(key, Some("edit" | "list_open")),
                 search,
                 row_command: form.then_some(&row_command),
+                editor: script_editor.then_some((
+                    Tool::new(&editor_id, Icon::Script, "Open Scripts", "Opens the level's Scripts page"),
+                    &open_scripts as &dyn Fn(),
+                )),
                 open_menu: head && menu_key,
                 nested,
                 table,
@@ -295,7 +305,7 @@ impl Cx<'_, '_> {
                 head: Some(&on_head),
                 carry: form.then_some(&carry),
                 menu: Some(&more),
-                ..BlockList::new(&id, &r.label, n as usize, &entry)
+                ..BlockList::new(&id, r.script_list.as_ref().map_or(r.label.as_str(), |script| script.title), n as usize, &entry)
             };
             parts.title(ui, &mut picked, &mut open, title, || cell.borrow_mut().list_body(&bar, top, key, table))
         };

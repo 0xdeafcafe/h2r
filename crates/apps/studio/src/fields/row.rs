@@ -186,6 +186,7 @@ pub struct Row<'a> {
     pub summary: Option<String>,
     pub list: Option<List>,
     pub(super) data: Option<super::data::Data>,
+    pub(super) script_list: Option<super::data::ScriptList>,
     /// Saved differs from Disc: an enabled package changes the field
     /// ([`saved_differs`]).
     pub saved_edited: bool,
@@ -301,6 +302,7 @@ fn row<'a>(
         Some(s) => Some(s.chip(effect)),
         None => chip(cx.link, effect, edited, read_only.is_some()),
     };
+    let mut script_list = None;
     let (list, summary) = match &f.kind {
         Kind::Block(child) => match doc.block(tag, a, child) {
             Some((count, address)) => {
@@ -310,7 +312,12 @@ fn row<'a>(
                     address,
                     capacity,
                 };
-                (Some(list), Some(items(count, capacity)))
+                script_list = super::data::ScriptList::read(doc, tag, f, child, list);
+                let summary = script_list.as_ref().map_or_else(
+                    || items(count, capacity),
+                    |script| format!("{}, {}", script.title, script.count),
+                );
+                (Some(list), Some(summary))
             }
             None => (None, None),
         },
@@ -351,6 +358,7 @@ fn row<'a>(
         summary,
         list,
         data,
+        script_list,
         saved_edited: saved_differs(doc, tag, at, f),
     }
 }
