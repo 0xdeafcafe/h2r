@@ -53,7 +53,7 @@ impl Writer {
             "-framerate", &self.settings.fps.to_string(),
             "-i", "pipe:0", "-map", "0:v:0", "-an",
             "-vf", &format!(
-                "pad={even_width}:{even_height},scale=out_color_matrix=bt709:out_range=tv,format=yuv420p"
+                "pad={even_width}:{even_height},scale=out_color_matrix=bt709:out_range=tv,format=yuv420p,setparams=range=limited:color_primaries=bt709:color_trc=bt709:colorspace=bt709"
             ),
             "-color_range", "tv", "-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709",
             "-b:v", &self.settings.bitrate().to_string(),
@@ -176,7 +176,7 @@ impl Process {
             Ok(child) => child,
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
                 bail!(
-                    "ffmpeg is missing. Install ffmpeg with H.264 and AAC support and put it on PATH."
+                    "ffmpeg is missing. Install ffmpeg with AAC and the selected video encoder (libx264 or libx265) and put it on PATH."
                 );
             }
             Err(error) => return Err(error).context("Starting ffmpeg."),
@@ -252,5 +252,8 @@ fn check_status(status: ExitStatus, path: &Path) -> Result<()> {
         let _ = file.take(8192).read_to_end(&mut tail);
     }
     let details = String::from_utf8_lossy(&tail);
-    bail!("ffmpeg could not make the MP4. {}", details.trim());
+    bail!(
+        "ffmpeg could not make the MP4 ({status}). {}",
+        details.trim()
+    );
 }

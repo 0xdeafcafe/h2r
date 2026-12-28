@@ -76,6 +76,10 @@ pub fn mix(sample_count: usize, clips: &[AudioClip], stop: &Stop) -> Result<Vec<
         })
         .collect::<Result<_>>()?;
 
+    if clips.is_empty() {
+        return vec_with(sample_count, [0.0; 2]);
+    }
+
     let mut sums = vec_with(sample_count, [0.0_f64; 2])?;
     let mut duck = vec_with(sample_count, 1.0_f32)?;
     for item in &clips {
