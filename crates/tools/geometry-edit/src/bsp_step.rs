@@ -13,6 +13,7 @@
 //! them: the note that the level needs a rebake.
 
 use mesh_edit::{FaceId, Mesh, MeshOp, dirty, face_flags};
+use mesh_edit::{math, triangulate};
 
 use super::GeometrySession;
 use crate::target::{Target, TargetKind};
@@ -93,6 +94,49 @@ impl CollisionState {
 }
 
 impl GeometrySession {
+    /// The one collision material under the selected render faces, if each
+    /// sampled triangle is on collision and they all meet the same slot.
+    pub fn selected_collision_material(&self, tag: TagId) -> Option<u16> {
+        if self.pending_level.is_some() || self.collision_boxes().contains_key(&tag) {
+            return None;
+        }
+        let bsp = if let Some(change) = self.level_change(tag) {
+            &change.rebuilt.level.bsp
+        } else {
+            &self.structure_level(tag)?.level.level.bsp
+        };
+        let mut slot = None;
+        for target in self.open_targets().into_iter().filter(|target| target.tag == tag) {
+            let Some(mesh) = self.mesh(target) else { continue };
+            for face in mesh.selection().faces().filter(|&f| mesh.is_face(f)) {
+                if target.kind != TargetKind::Cluster {
+                    return None;
+                }
+                let points = mesh.face_positions(face);
+                let triangles = triangulate(&points);
+                if triangles.is_empty() {
+                    return None;
+                }
+                for triangle in triangles {
+                    let [a, b, c] = triangle.map(|i| points[i]);
+                    let at = math::centroid(&[a, b, c]);
+                    let normal = math::normalize(math::cross(math::sub(b, a), math::sub(c, a)));
+                    let reach = collision_build::rebuild::ON;
+                    let a = math::add(at, math::scale(normal, reach));
+                    let b = math::sub(at, math::scale(normal, reach));
+                    let hit = collision_build::query::vector(bsp, a, b).hit
+                        .or_else(|| collision_build::query::vector(bsp, b, a).hit)?;
+                    let material = bsp.surfaces.get(hit.surface)?.material;
+                    if material == u16::MAX || slot.is_some_and(|k| k != material) {
+                        return None;
+                    }
+                    slot = Some(material);
+                }
+            }
+        }
+        slot
+    }
+
     /// Keep structure `structure`'s level collision in step with every
     /// surface edit of its clusters (`on`), or only with sculpt strokes.
     pub fn keep_collision(&mut self, structure: TagId, on: bool) {

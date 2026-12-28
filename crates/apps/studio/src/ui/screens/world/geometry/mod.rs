@@ -91,6 +91,8 @@ struct Now {
     materials: Vec<(u16, usize)>,
     /// The material every selected face has, when they share one.
     material: Option<u16>,
+    /// The one collision material the selected render faces meet.
+    collision_material: Option<u16>,
     /// Selecting all corners or edges of a face also selects that face.
     has_faces: bool,
     /// Why the level cannot be saved.
@@ -147,6 +149,7 @@ impl Now {
             _ => false,
         };
         self.material = app.whole_selected_material();
+        self.collision_material = app.modeling.session.selected_collision_material(scope.0);
         self.materials = app.whole_material_faces().into_iter().collect();
         self.materials.sort_by_key(|(index, faces)| (std::cmp::Reverse(*faces), *index));
         self.save_off = app.bsp_save_refusal();

@@ -452,8 +452,9 @@ leaves the selected faces with no material. Browse and Clear each take
 one Undo step. With the field focused, use Return to browse, Cmd+Return
 to open and Delete to clear.
 
-**Sounds like** picks the physical material for a uniquely matched
-collision material slot. Every face using that slot shares the edit.
+**Sounds like** picks the physical material when the selected faces
+meet collision that uses one material slot. Every face using that
+slot shares the edit.
 **Ambience** in **Room** picks or clears the background sound index of
 the selected room. Both write the level's tag fields and take one step
 on the Geometry undo timeline. Walking uses the collision slope and

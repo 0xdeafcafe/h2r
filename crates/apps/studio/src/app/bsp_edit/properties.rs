@@ -64,17 +64,7 @@ pub(crate) fn ambience(doc: &TagDoc, bsp: TagId, room: u32) -> Option<Palette> {
     Palette::read(doc, bsp, &format!("clusters[{room}].background_sound_index"), AMBIENCE, entries)
 }
 
-pub(crate) fn sounds_like(doc: &TagDoc, bsp: TagId, shader: TagId) -> Option<Palette> {
-    let (bytes, stride) = rows(doc, bsp, "collision_materials")?;
-    // A render shader need not have a collision material. If several slots
-    // use it, the selected render faces cannot name one of them.
-    let mut matching = bytes.chunks_exact(stride).enumerate().filter(|(_, row)| {
-        row.get(0x10..0x14) == Some(shader.0.to_le_bytes().as_slice())
-    });
-    let (slot, _) = matching.next()?;
-    if matching.next().is_some() {
-        return None;
-    }
+pub(crate) fn sounds_like(doc: &TagDoc, bsp: TagId, slot: u16) -> Option<Palette> {
     let globals = doc.tags().iter().find(|t| t.group.0 == *b"matg")?.id;
     let (bytes, stride) = rows(doc, globals, "materials")?;
     let entries: Vec<_> = bytes.chunks_exact(stride).enumerate().filter_map(|(index, row)| {

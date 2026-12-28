@@ -174,10 +174,8 @@ fn palette_choice(w: &mut Walk<'_>, id: &str, opener: &str, from: impl Fn(&App) 
     w.click(opener)?;
     if palette.entries.len() > 12 {
         w.input(Step::Type(next.name.clone()))?;
-        w.key(Key::Enter)?;
-    } else {
-        w.click(&format!("###menu-{id}-{n}"))?;
     }
+    w.click(&format!("###menu-{id}-{n}"))?;
     let current = |w: &Walk<'_>| from(&w.app).map(|p| p.current);
     ensure!(current(w) == Some(next_index), "{id} did not write the chosen index");
     w.shortcut(Key::Z, false)?;
@@ -198,10 +196,8 @@ fn room_properties(w: &mut Walk<'_>, wall: Wall) -> Result<()> {
         palette_choice(w, "geometry-ambience", "##geometry-ambience-pick", ambience)?;
     }
     let sound = |app: &App| {
-        let bsp = app.bsp.whole.as_ref()?;
-        let slot = app.whole_selected_material()?;
-        let shader = bsp.materials.iter().find(|m| m.index == slot)?.shader?;
-        properties::sounds_like(&app.tags, wall.room.tag, shader)
+        let slot = app.modeling.session.selected_collision_material(wall.room.tag)?;
+        properties::sounds_like(&app.tags, wall.room.tag, slot)
     };
     if sound(&w.app).is_some() {
         palette_choice(w, "geometry-sounds-like", "###geometry-sounds-like", sound)?;

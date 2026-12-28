@@ -750,8 +750,8 @@ impl Form {
             let op = texture(larger.unwrap_or(1.0), turned.unwrap_or(0.0), slide.unwrap_or([0.0; 2]));
             cx.actions.push(whole(WholeAction::Op { ops: vec![op], merge: None }));
         }
-        if let (Some(s), Some(shader)) = (&now.status, shader)
-            && let Some(palette) = properties::sounds_like(&cx.app.tags, s.tag, shader)
+        if let (Some(s), Some(slot)) = (&now.status, now.collision_material)
+            && let Some(palette) = properties::sounds_like(&cx.app.tags, s.tag, slot)
         {
             sounds_like(cx, &palette, s.trying.is_some());
         }
