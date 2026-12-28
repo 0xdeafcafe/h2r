@@ -53,15 +53,33 @@ macOS gives notifications to an app alone, by the bundle its program is in.
 
 ## Settings
 
-**Tools > Settings** (Cmd+,), a [tool page](frame.md#tool-pages) with the key
-`settings`. It has a switch per kind, all on to begin with, and says whether
-notifications can be seen here. Where the browser or the system has not been
-asked, **Allow notifications** asks: nothing else does in a browser.
+**Tools > Settings** (Cmd+,) opens the [tool page](frame.md#tool-pages)
+`settings`. Search **Sections** on the left or use the arrow keys to reach
+a setting in the scrolling form. The selection follows the scroll. **Keyboard
+shortcuts** opens the keyboard editor. **Appearance** reports the system's
+motion preference.
+
+**Notifications** has a switch per kind, all on to begin with, and says
+whether notifications can be seen here. Where the browser or system has not
+been asked, **Allow notifications** asks. Nothing else does in a browser.
 
 The kinds that are off are kept in `studio/notices.json` under the data root
 (`app/kept.rs`), for every window. A kind that is new is on.
 
-Under them is the assistant: its connections, **Work in a copy**
-([a copy of its own](agent-api/studio-tools.md#a-copy-of-its-own)), and its
-skills and servers of tools ([Assistant](assistant.md#skills)). A browser has
-none of these.
+On the desktop, **General** includes **Restart when built**. **Assistant**
+chooses who answers new conversations, opens Connections and shares
+**Work in a copy** with the [Assistant pane](agent-api/studio-tools.md#a-copy-of-its-own).
+Right-click a [skill or server](assistant.md#skills) to see its scope.
+For servers and imported skills this menu also copies the source or removes
+the entry. A server key is entered separately and kept in the system keychain.
+
+**Pictures** shares the [local pack](design/upscale.md) with the Library.
+Choose the size, colour detail and kinds of picture. **Check space and time**
+counts the disc pictures, estimates additional disk space and shows the
+largest level's graphics and unpacked memory costs. Check again after changing
+the choices. A running build keeps its original settings. One checked pack
+can wait behind it, with free space checked again when it starts.
+**Stop** cancels the queued build as well. **Show queue** opens Upscale on
+the sample picture. The draggable sample uses a local Sharpen crop from
+the disc. Packs stay on this computer. The browser explains which settings
+need the desktop app.
