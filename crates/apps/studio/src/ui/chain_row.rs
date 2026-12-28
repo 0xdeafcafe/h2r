@@ -815,6 +815,24 @@ mod tests {
     }
 
     #[test]
+    fn open_starts_on_the_game_in_use_and_else_on_halo_2() {
+        use crate::app::level_catalog::Group;
+        let entry = |id: &str, current| Entry {
+            id: id.into(), title: id.into(), stem: id.into(), line: String::new(), mode: level_sources::Mode::Multiplayer,
+            what: What::Open(OpenWith::Select(id.into())), current, card: None, picture: None, package_dir: None,
+            tip: None, edition: String::new(), rank: 0, also: Vec::new(),
+        };
+        let tab = |key: &str, entries| Tab { key: key.into(), label: key.into(), groups: vec![Group { label: String::new(), entries }] };
+        let tabs = |open| [tab("halo1", vec![entry("a10", false)]), tab("halo2", vec![entry("lockout", false)]), tab("halo3", vec![entry("guardian", open)])];
+        let on = |open, last| starts_on(&tabs(open).iter().collect::<Vec<_>>(), last);
+        assert_eq!(on(false, None), 1, "Halo 2 with none");
+        assert_eq!(on(false, Some("a10")), 0, "the last");
+        assert_eq!(on(false, Some("gone")), 1);
+        assert_eq!(on(true, Some("a10")), 2, "the open level's");
+        assert_eq!(starts_on(&[], None), 0);
+    }
+
+    #[test]
     fn a_source_path_is_checked_before_it_opens() {
         let t = crate::app::map_cards_tests::Temp::new("source-problem");
         let missing = t.0.join("missing.map");

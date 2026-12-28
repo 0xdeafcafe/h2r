@@ -550,7 +550,7 @@ instead, reading downwards.
 | Whose panes | Which | Move |
 |---|---|---|
 | The screen's | what its [`panes`](screens.md#the-trait) lists | to any place |
-| The window's side | Level while a level is open, Library, Package ([screens.md](screens.md#panes-several-screens-have)) | to any place. They are on every page, and are put away but never closed. The left put away on one page is away on all |
+| The window's side | Level while a level is open, Library, Package ([screens.md](screens.md#panes-several-screens-have)), in that order. On a package's own page Package lists them all | to any place. They are on every page, and are put away but never closed. The left put away on one page is away on all |
 | The window's own | Problems, Output, Changes, Review, Console and Chat ([The panes at the foot](frame-content.md#the-panes-at-the-foot)) | they stay at the foot of every page, and one closed is closed on all |
 
 Panes of one place share it as tabs at its foot. A tab has a badge with the count of what waits in it. The panes there is no room for are listed by the … at the end. A place with no open pane
@@ -692,7 +692,7 @@ Down change the preview. Return or a double click opens the selection.
 
 | List | What opens |
 |---|---|
-| Levels | A game selector filters the catalogue. Levels retain their edition and kind. Each file stem has one row per game, preferring installed sources, then the disc folder, then manually opened sources. A missing import offers **Import** or **Import and open**. Locked entries give the reason. |
+| Levels | A game selector filters the catalogue. It starts on the game of the open level, else of the one opened last, else Halo 2. A source to import whole follows the levels. Levels retain their edition and kind. Each file stem has one row per game, preferring installed sources, then the disc folder, then manually opened sources. A missing import offers **Import** or **Import and open**. Locked entries give the reason. |
 | Tags | Tags of the displayed level, by name, path or group. The tag opens through its asset editor. |
 | Packages | Local packages, packages for the open level and packaged levels. **Open package** selects this list. |
 | Recent | The last levels whose source is still available, newest first. Choose **Recent levels** from the Open arrow to start here. |
