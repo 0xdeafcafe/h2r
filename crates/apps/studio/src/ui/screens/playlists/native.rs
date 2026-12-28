@@ -19,7 +19,7 @@ use crate::ui::shell::Cx;
 /// Why Live's own cannot be opened.
 pub(super) const LIVE_OFF: Option<&str> = None;
 /// The button that writes a file of them, and what it does.
-pub(super) const EXPORT: (&str, &str) = ("Export", "Writes them to a file of their own");
+pub(super) const EXPORT: (&str, &str) = ("Export…", "Writes them to a file of their own");
 /// Where the game types come from.
 pub(super) const GAMES: &str = "A playlist plays the game types made from a script: the built-in ones, those saved in the game and those of a file.";
 /// What reads them again looks for.

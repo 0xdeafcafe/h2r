@@ -10,10 +10,10 @@ The left pane groups the 16 slots by the ranked or unranked type in the
 file. Unused slots come last. Each slot keeps its original number and
 shows its entry count. The middle shows the selected
 rotation. Pick a level to see its larger disc picture and edit the entry
-on the right. Changes below the rotation compares the draft with Live.
+on the right. **Live comparison** below the rotation compares the draft with Live.
 
-The Source menu switches between the four sources. Add level, Duplicate,
-Take out and Export apply to the draft. The window's Save writes the package.
+The Source menu switches between the four sources. **Add level…**, **Duplicate**,
+**Take out** and **Export…** apply to the draft. The window's Save writes the package.
 
 Playlists are a Live admin's. **Playlists** is in the Live menu for an admin
 alone, and every other way in is refused for anyone else
@@ -82,7 +82,7 @@ whole.
 
 ## Live
 
-The Live pane aligns Live and draft values across the whole file.
+**Live comparison** aligns Live and draft values across the whole file.
 Choose a changed playlist to see its rotation. Compare reads the served
 set without publishing anything.
 
@@ -103,7 +103,7 @@ The page is the same one, open to anyone, with no Live
 
 | Part | The browser's |
 |---|---|
-| On Live now, and the Changes pane | Say "Not in the browser" |
+| On Live now, and Live comparison | Say "Not in the browser" |
 | Export | **Download**: the file, and beside it one of the Forge maps it plays |
 | A file | Its Forge maps are opened after it, from their own file |
 | Level | Its picture is read from the disc that is open |

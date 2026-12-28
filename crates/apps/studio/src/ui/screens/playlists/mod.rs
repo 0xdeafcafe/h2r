@@ -29,7 +29,7 @@ use crate::app::playlist_edit::playlist_title;
 use crate::app::shell::{Doc, Page};
 use crate::app::{Action, App, PlaylistEdit, PlaylistPlace};
 use crate::ui::kit::bar;
-use crate::ui::kit::button::Tool;
+use crate::ui::kit::button::{Button, Tool};
 use crate::ui::kit::card::{self, Card};
 use crate::ui::kit::feedback;
 use crate::ui::kit::icon::Icon;
@@ -283,7 +283,8 @@ impl Playlists {
                     let entry = if entries == 1 { "entry" } else { "entries" };
                     format!("{does}. {entries} {entry}")
                 };
-                let row = Row::new(&id, &name).list().icon(icon).note(if h.clear { "Taken off" } else { "" }).does(&does);
+                let row = Row::new(&id, &name).list().pitch(size::PLAYLIST_SLOT).icon(icon)
+                    .note(if h.clear { "Taken off" } else { "" }).does(&does);
                 let hit = row.selected(at(cx.app) == n, cx.focused).show(ui);
                 if hit.clicked || hit.opened {
                     self.rotation.clear();
@@ -397,6 +398,12 @@ impl Screen for Playlists {
         }
     }
 
+    fn pane_title(&self, app: &App, id: &str) -> Option<String> {
+        (id == "live").then_some(())?;
+        let playlist = app.hoppers.hoppers()?.get(at(app))?;
+        Some(format!("Live comparison · {}", name(playlist)))
+    }
+
     fn pane(&mut self, id: &str, cx: &mut Cx<'_, '_>) {
         let Some(h) = shown(cx.app) else { return };
         match id {
@@ -425,6 +432,14 @@ impl Screen for Playlists {
         let ui = cx.ui;
         bar::tools(ui, "playlist-tools-more", cx.room[0], (cx.room[0] * 0.32).min(260.0), |end, w| match end {
             bar::End::Right => {
+                let label = "Rotation";
+                let label_width = ui.calc_text_size(label)[0].ceil() + 2.0 * space::icon();
+                let w = if w >= label_width + size::FORM_INLINE_MIN {
+                    bar::word(ui, label);
+                    w - label_width
+                } else {
+                    w
+                };
                 search(ui, "playlist-filter", Tip::new("Find in rotation", "Filter by level or game type. Chances still use the full playlist"),
                     "Find a level or game type", &mut self.rotation, w);
             }
@@ -448,26 +463,33 @@ impl Playlists {
         let ui = cx.ui;
         let unused = model::is_unused(h).then_some("There is no playlist here yet");
         let full = (h.records.len() >= MAX_RECORDS).then_some(FULL);
-        let add = Tool::new("playlist-add", Icon::Add, "Add level", "Use the last entry's game type for a new level").key(Bound::Panel("Add a map"));
-        let clicked = add.more().off(unused.or(full)).show(ui);
-        if clicked || (std::mem::take(&mut self.add) && unused.or(full).is_none()) {
-            menu::open_below(ui, ADD, false);
-        }
+        let add = Button::new("playlist-add", "Add level…", "Use the last entry's game type for a new level").item_label("##playlist-add")
+            .key(Bound::Panel("Add a map")).off(unused.or(full));
+        bar::centred(ui, size::button(), || {
+            if add.show(ui) || (std::mem::take(&mut self.add) && unused.or(full).is_none()) {
+                menu::open_below(ui, ADD, false);
+            }
+        });
         self.add_list(cx, h);
         let none = self.entries.on(h).is_none().then_some("Pick a map of the playlist first");
         bar::next(ui);
-        if Tool::new("playlist-copy", Icon::Duplicate, "Duplicate", "The same again after it, to give another game type").off(unused.or(none).or(full)).show(ui) {
+        let copy = Button::new("playlist-copy", "Duplicate", "The same again after it, to give another game type").item_label("##playlist-copy")
+            .off(unused.or(none).or(full));
+        if bar::centred(ui, size::button(), || copy.show(ui)) {
             self.entries.copy(cx, h);
         }
         bar::next(ui);
         let last = (h.records.len() <= 1).then_some(LAST);
-        if Tool::new("playlist-out", Icon::Remove, "Take out", "Takes the picked map out of the playlist").off(unused.or(none).or(last)).show(ui) {
+        let out = Button::new("playlist-out", "Take out", "Takes the picked map out of the playlist").item_label("##playlist-out")
+            .off(unused.or(none).or(last));
+        if bar::centred(ui, size::button(), || out.show(ui)) {
             self.entries.take_out(cx, h);
         }
-        bar::next(ui);
+        bar::gap(ui);
         let no_dialogs = (!cx.studio.dialogs).then_some("File pickers open in the window only");
         let (export, does) = own::EXPORT;
-        if Tool::new("playlist-export", Icon::Download, export, does).off(no_dialogs).show(ui) {
+        let export = Button::new("playlist-export", export, does).item_label("##playlist-export").off(no_dialogs);
+        if bar::centred(ui, size::button(), || export.show(ui)) {
             own::export(cx);
         }
         bar::gap(ui);

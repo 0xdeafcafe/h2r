@@ -13,7 +13,7 @@ use super::{FULL, LAST, Writing, edit, own};
 use crate::app::playlist_edit::game_name;
 use crate::app::{App, PlaylistEdit, playlist_variants};
 use crate::ui::kit::button::{Button, Tone};
-use crate::ui::kit::card::{self, CARD, Card, Shown};
+use crate::ui::kit::card::{self, CARD, Card, PicturedChoice, Shown};
 use crate::ui::kit::drag::{self, Cargo, Carried};
 use crate::ui::kit::weight::{Bar, Scale};
 use crate::ui::kit::feedback::{self, Level};
@@ -22,7 +22,7 @@ use crate::ui::kit::icon::Icon;
 use crate::ui::kit::layout::{self, Area, Len, Pad, Stick};
 use crate::ui::kit::menu::{self, MenuRow};
 use crate::ui::kit::tips::{Bound, Tip};
-use crate::ui::kit::tokens::{size, space};
+use crate::ui::kit::tokens::{self as t, size, space};
 use crate::ui::kit::words;
 use crate::ui::screens::parts::words_in;
 use crate::ui::shell::Cx;
@@ -192,7 +192,7 @@ impl Entries {
         let largest = h.records.iter().map(EditRecord::weight).max().unwrap_or(1);
         self.scale.begin(ui, largest, MAX_WEIGHT);
         let source = format!("playlist-rotation-{}", h.index);
-        let step = card::SMALL[1];
+        let step = PicturedChoice::Rotation.height();
         let dropped = layout::column(ui, |column| {
             column.inset(Pad::sides(space::EDGE, 0.0), |column| {
                 let parts = columns(column.width());
@@ -229,12 +229,11 @@ impl Entries {
         let r = &h.records[n];
         let picked = self.picked == Some(r.key);
         let percent = chance(drawn);
+        if picked {
+            area.paint(t::SELECTED_CARD);
+        }
         layout::across(ui, area.size(), parts, space::WORD, |column, cell| match column {
-            0 => {
-                cell.stick(Stick::Centre, [cell.width(), card::CHOICE]).draw(ui, |card| {
-                    self.level(cx, h, n, card.width(), &percent, source);
-                });
-            }
+            0 => self.level(cx, h, n, cell.size(), &percent, source),
             1 => {
                 cell.stick(Stick::Centre, [cell.width(), size::row()]).draw(ui, |bar| {
                     let weight = Bar {
@@ -268,7 +267,7 @@ impl Entries {
         });
     }
 
-    fn level(&mut self, cx: &mut Cx<'_, '_>, h: &EditHopper, n: usize, width: f32, percent: &str, source: &str) {
+    fn level(&mut self, cx: &mut Cx<'_, '_>, h: &EditHopper, n: usize, room: [f32; 2], percent: &str, source: &str) {
         let ui = cx.ui;
         let r = &h.records[n];
         let id = format!("playlist-entry-{}", r.key);
@@ -283,15 +282,7 @@ impl Entries {
         let does = format!("{percent} chance in the full playlist. Pick to edit or drag to reorder.");
         let tip = Tip::new(&name, &does).note(&note).picture(picture.map(|p| p.0));
         let card = Card { id: &id, tip, note: &game, picture: picture.map(|p| p.0), icon: Icon::Level, selected: picked, off: None };
-        let art_w = size::SCREEN_THUMB[1].min(width * 0.55);
-        let on = match picture.filter(|_| art_w >= size::row()) {
-            Some(picture) => card.drawn(ui, width, art_w, |[x, y], _| {
-                let half_w = art_w * 0.5;
-                let half_h = card::SMALL_PICTURE[1] * (art_w / size::SCREEN_THUMB[1]) * 0.5;
-                card::cover(ui, picture, [x - half_w, y - half_h], [x + half_w, y + half_h], [0.5; 2]);
-            }),
-            None => card.choice(ui, width),
-        };
+        let on = card.pictured(ui, room, PicturedChoice::Rotation, picture);
         drag::carry(ui, &on, || Carried {
             what: Cargo::Entry { of: source.into(), key: r.key.to_string() },
             name: name.to_string(), icon: Icon::Level, picture: picture.map(|p| p.0), count: 1,
