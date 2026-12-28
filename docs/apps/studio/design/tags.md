@@ -62,7 +62,8 @@ the value up to 300. Beside a short list the entry has its own 112-point
 label column. A deeper level takes its rail from the label's side. A number and its unit, a pair of limits or a vector share the column.
 
 The vehicle form leads with type, flags, forward and reverse speed, turn
-rate and Seats. Each seat starts with its label, entry marker, entry radius,
+rate and Seats. Seat rows include their role and the third person camera
+and weapon flags when they are set. Each seat starts with its label, entry marker, entry radius,
 turn limits and flags. The rest of the definition follows. **Its own fields
 first** changes the order of the sections and keeps those controls together.
 A scalar at zero shows the start of its bar even

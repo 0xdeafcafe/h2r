@@ -51,16 +51,17 @@ fn command(w: &mut Walk<'_>, query: &str) -> Result<()> {
 }
 
 fn tag(w: &mut Walk<'_>, group: [u8; 4], path: &str) -> Result<TagId> {
+    let level = w.app.session.map_name().context("no level")?.to_owned();
     let id = w
         .app
         .tags
         .tags()
         .iter()
         .find(|t| t.group == FourCC(group) && t.name == path)
-        .with_context(|| format!("no {path} on {LEVEL}"))?
+        .with_context(|| format!("no {path} on {level}"))?
         .id;
     let group = std::str::from_utf8(&group)?.trim_end();
-    command(w, &format!("# in:{LEVEL} group:{group} {path}"))?;
+    command(w, &format!("# in:{level} group:{group} {path}"))?;
     ensure!(w.app.shown_tags().selected == Some(id), "search opened another tag");
     // Command search first inspects the tag in Disc. Give the editor its
     // own document so Save and the undo menu belong to the tag.
@@ -454,6 +455,75 @@ fn tag_flags_toggle_and_reopen() -> Result<()> {
         });
         w.step("game", |w| {
             game(w, SNIPER, &format!("Only flag bit {bit} of {path} is inverted."))
+        });
+        Ok(())
+    })
+}
+
+#[test]
+#[ignore = "needs disc/halo2.iso (or $H2_DISC)"]
+fn vehicle_seat_row_reports_camera_and_weapon_flags() -> Result<()> {
+    fn open_driver(w: &mut Walk<'_>) -> Result<TagId> {
+        let id = tag(w, *b"vehi", WARTHOG)?;
+        form(w)?;
+        inspect(w, "seats")?;
+        let seats = tag_structure::list(&w.app.tags, id, "seats").map_err(anyhow::Error::msg)?;
+        ensure!(seats.count >= 2, "the Warthog has no driver and passenger list");
+        let list = format!("list-{:x}-{:x}", id.0, seats.pair);
+        if !w.app.tag_fields.form.is_open(id, "seats") {
+            w.click(&format!("###{list}"))?;
+        }
+        let row = format!("###{list}-0");
+        w.reveal("##tag-form", &row)?;
+        w.click(&row)?;
+        ensure!(w.app.tag_fields.form.element(id, "seats") == 0, "the driver was not selected");
+        Ok(id)
+    }
+
+    const FLAGS: &str = "seats[0].flags";
+    const PASSENGER: &str = "seats[1].flags";
+    walk("assets-seat-facts", |run| {
+        let mut w = run.open_with_world(false)?;
+        w.level("coagulation");
+        let mut id = TagId::NULL;
+        w.step("driver-seat", |w| {
+            id = open_driver(w)?;
+            w.words("##tag-form", "third person");
+            w.words("##tag-form", "allows weapons");
+            Ok(())
+        });
+        let was = Values::read(&w, id, FLAGS, PASSENGER)?;
+        let (at, _, field) = tag_api::resolve(&w.app.tags, id, FLAGS).map_err(anyhow::Error::msg)?;
+        let tags::registry::Kind::Flags { bits, .. } = &field.kind else { return Err(anyhow!("the seat has no flags")) };
+        let bit = bits.iter().position(|name| name == "third_person_camera").context("no third person camera flag")?;
+        let widget = format!("###flags-{:x}-{bit}", at + field.offset);
+        let fold = format!("###flags-{:x}-fold", at + field.offset);
+        let mut wanted = was.clone();
+        ensure!(wanted.edit[bit / 8] & (1 << (bit % 8)) != 0, "the driver starts without its third person camera");
+        wanted.edit[bit / 8] ^= 1 << (bit % 8);
+        w.step("toggle-camera", |w| {
+            inspect(w, FLAGS)?;
+            if w.h.scene.find(&widget).is_err() {
+                w.reveal("##tag-form", &fold)?;
+                w.click(&fold)?;
+            }
+            w.reveal("##tag-form", &widget)?;
+            w.click(&widget)?;
+            wanted.check(w, id, FLAGS, PASSENGER)
+        });
+        w.step("undo-redo-save", |w| {
+            w.shortcut(Key::Z, false)?;
+            was.check(w, id, FLAGS, PASSENGER)?;
+            w.shortcut(Key::Z, true)?;
+            wanted.check(w, id, FLAGS, PASSENGER)?;
+            w.shortcut(Key::S, false)
+        });
+        drop(w);
+        let mut w = run.open_with_world(false)?;
+        w.level("coagulation");
+        w.step("reopened", |w| {
+            let id = open_driver(w)?;
+            wanted.check(w, id, FLAGS, PASSENGER)
         });
         Ok(())
     })
