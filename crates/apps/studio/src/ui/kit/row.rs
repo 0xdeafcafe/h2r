@@ -538,7 +538,7 @@ impl<'ui> Table<'ui> {
 
     /// A heading made of the columns' names.
     pub(crate) fn head(&self, right: &[usize]) {
-        crate::ui::kit::row::table_head(self.ui, right);
+        names_head(self.ui, right);
     }
 
     /// Start a heading whose cells hold their own controls.
@@ -870,7 +870,7 @@ pub fn table_flags() -> TableOptions {
 /// chrome surface, one row tall, level with the first row's text. The
 /// columns in `right` (the numbers) align at the right edge, as their
 /// cells do ([`cell_right`]). The columns are set up by the caller.
-pub fn table_head(ui: &Ui, right: &[usize]) {
+fn names_head(ui: &Ui, right: &[usize]) {
     ui.table_next_row_with_flags(dear_imgui_rs::TableRowFlags::HEADERS, size::BAND);
     for column in 0..ui.table_get_column_count() {
         ui.table_set_column_index(column);

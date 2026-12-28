@@ -134,7 +134,7 @@ pub(super) fn draw(ui: &Ui, app: &mut App, st: &mut LookUi, id: &str, actions: &
         ui.separator();
         words::body(ui, slot);
         match p.outlines.get(slot) {
-            Some(path) => st.show(ui, gpu, &format!("look/{id}/outline/{slot}"), path, HEIGHT),
+            Some(path) => action_group(ui, |row| st.show(row, gpu, &format!("look/{id}/outline/{slot}"), path, HEIGHT)),
             None => words::muted(ui, "A manual swatch: its polygon was drawn on the painting."),
         }
         let mut on = p.confirmed.contains(slot);

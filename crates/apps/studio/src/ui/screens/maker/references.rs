@@ -256,7 +256,7 @@ impl References {
                         reference.role = ROLES[n];
                         edited = true;
                     }
-                    let send_w = 220.0;
+                    let send_w: f32 = 220.0;
                     let width = send_w.min(room);
                     let send = usize::from(!reference.send_pixels);
                     let tip = Tip::new("Share with source", "Choose what the source receives when you press Make").note(SEND[send]);
