@@ -613,6 +613,9 @@ pub struct Posed {
 /// What was read for the tag, kept between frames.
 struct Source {
     key: GraphKey,
+    /// The level it was read of ([`Session::world_rev`](scenario_edit::Session::world_rev)):
+    /// one opened again can have the shape a package keeps of it.
+    level: u64,
     /// The model the weapon names for the player's hands, and whether that
     /// was asked for.
     hands: (Option<TagId>, bool),
@@ -906,7 +909,8 @@ impl App {
         let key = self.anim_graph_key(tag);
         let shows = self.model_view.state.tag == Some(tag) && self.model_view.state.in_hands();
         let hands = (self.model_in_hands(&key, tag), shows);
-        if self.model_view.source.as_ref().is_some_and(|s| s.key == key && s.hands == hands) {
+        let level = self.session.world_rev();
+        if self.model_view.source.as_ref().is_some_and(|s| s.level == level && s.key == key && s.hands == hands) {
             return Ok(());
         }
         (self.model_view.source, self.model_view.setup) = (None, None);
@@ -921,6 +925,7 @@ impl App {
         })?;
         self.model_view.source = Some(Source {
             key,
+            level,
             hands,
             target,
             regions: pickable.regions(),
