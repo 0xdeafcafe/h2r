@@ -1837,10 +1837,26 @@ waits for the return to World.
 | Tab, Shift+Tab, Enter, Esc | A field being typed in | The next field, the one before, keep, put back |
 | Cmd+/ | Everywhere | The shortcut sheet |
 
-The sheet (Cmd+/, **Help > Keyboard shortcuts**) is a page of the strip
-(`shortcuts`, [frame.md](frame.md#tool-pages)) drawn from the table, a
-section per context; its table scrolls under the fixed note. The menus take their key text from the table
-(`shortcuts::text`), and `shortcut.list` returns the rows.
+**Help > Keyboard shortcuts** (Cmd+/) opens `shortcuts` on the strip.
+The keyboard shows commands for the tool that had focus. Pick a place to
+see its commands followed by the keys it inherits. Hold a modifier or
+click it on the keyboard. Click a lit key to find its row. Search matches
+the command, key or place. Copy list copies the filtered rows.
+
+Click a command or press Return on its row, then type a key or click one
+on the keyboard. A free key takes effect straight away. Escape cancels.
+A clash keeps both bindings intact until **Take it from Play** (or the
+named command) clears the previous binding and assigns the key in one
+step. A control that reads its own keys says so and keeps them. Play
+and the other F5 and F6 controls can give up a key and reclaim it with
+Reset. Right-click a row to change or reset it. Reset all, Undo and
+Redo also cover takeovers. The Default column appears for changed keys.
+
+The editor stores differences in `ick-shortcuts.json` in the person's
+configuration directory, or `h2r.studio.shortcuts` in browser storage.
+A key belongs to a place and original key, independent of row order.
+Saving must succeed before the new keys take effect. The shell, tool
+hints, Guide and `shortcut.list` use the active bindings.
 
 ### Interaction over the API
 
@@ -1855,6 +1871,7 @@ section per context; its table scrolls under the fixed note. The menus take thei
 | `drop.check {payload, target}` | `{ok, does, why}`: what the drop would do, or the refusal. A shader on `{surface}` answers "<old> → <new>, N faces", "… N faces of this flat area" with `narrow`, or "… the N selected faces" when the hit face is selected |
 | `drop.apply {payload, target, discard?}` | the drop; `REFUSED` with `drop.check`'s reason. A shader on `{surface}` is one undo step of the whole BSP, opened for the default structure first when none is open |
 | `shortcut.list {context?}` | the table's rows, the contexts and `clashes` (empty) |
+| `shortcut.show {context, default, try?}` | Open the row identified by its original key. With `try`, preview a conflict without changing any binding. Returns `command` and `clashes`. For example, `{"context":"scene","default":"G","try":"F5"}` shows Move and Play with standard keys. |
 
 A payload is `{tag}`, `{files}`, `{element: {tag, path}}` or
 `{placements: [{block, index}]}`. A target is `{field: {tag, path}}`,

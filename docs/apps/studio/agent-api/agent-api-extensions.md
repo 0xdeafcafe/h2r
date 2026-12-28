@@ -491,7 +491,7 @@ the window and the API stay one path.
   both live as the `collision` row; the save writes the boxes;
   docs/tools/mesh-edit/modeling.md, "Interfaces".
 - **Interaction.** `api/interact.rs`: `clipboard.*`, `drop.check`,
-  `drop.apply` and `shortcut.list`, with the payload and target forms, in
+  `drop.apply`, `shortcut.list` and `shortcut.show`, with the payload and target forms, in
   [studio-redesign.md](../studio-redesign.md#interaction-over-the-api).
 - **BSP areas.** `api/areas.rs`: `area.list` gives each BSP with its
   clusters and instanced geometry (friendly name, face count, selected,
