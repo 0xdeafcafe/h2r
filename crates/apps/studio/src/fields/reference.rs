@@ -392,10 +392,10 @@ mod tests {
         assert_eq!(card_note(None, None), "");
     }
 
-    /// The field shows the tag's whole path, and nothing for no tag. Open and menu commands respect read-only and
+    /// The well shows the last name and keeps the full path. Commands respect read-only and
     /// missing targets. Clear keeps the kind and takes one undo step.
     #[test]
-    fn a_reference_shows_its_path_and_menu_clear_is_one_step() {
+    fn a_reference_keeps_its_path_and_menu_clear_is_one_step() {
         let dir = std::env::temp_dir().join(format!("h2studio-reference-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let (mut app, ..) = tag_tests::app(&dir);
@@ -403,6 +403,7 @@ mod tests {
         let kit = scenario_edit::fixture::id(3);
 
         assert_eq!(shown_path(&app.tags, kit.0, None), "objects\\test\\kit");
+        assert_eq!(caption(&shown_path(&app.tags, kit.0, None)), "kit");
         let set = row_json(&app.tags, weap, "parts[0].item").unwrap();
         assert_eq!(set["target"]["name"], "objects\\test\\kit");
         assert_eq!(set["missing"], false);
