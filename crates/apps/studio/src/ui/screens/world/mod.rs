@@ -23,6 +23,8 @@ mod ground;
 mod hand;
 mod keyed;
 mod items;
+#[cfg(feature = "native")]
+mod joining;
 pub(super) mod land;
 #[cfg(feature = "native")]
 mod lay;
@@ -169,6 +171,9 @@ pub(super) struct World {
     /// The piece carried over the picture last frame: its model stands under
     /// the pointer.
     carried: Option<String>,
+    /// The structure carried over it now, and the point under the pointer.
+    #[cfg(feature = "native")]
+    structure: Option<(String, scenario_edit::geometry::Vec3)>,
     /// The play session supplies its drawer only during a round.
     game: Option<fn(&mut Cx<'_, '_>)>,
     #[cfg(feature = "native")]
@@ -199,6 +204,8 @@ impl Default for World {
             beside: Vec::new(),
             framing: None,
             carried: None,
+            #[cfg(feature = "native")]
+            structure: None,
             game: None,
             #[cfg(feature = "native")]
             take_controls: false,
@@ -425,6 +432,8 @@ impl World {
         }
         let at = cx.studio.viewport.under.as_ref().and_then(|ray| app.session.surface_hit_visible(ray, &app.layers));
         let over = &mut self.carried;
+        #[cfg(feature = "native")]
+        let structure = &mut self.structure;
         let dropped = drag::land(cx.ui, a, b, |carried| {
             let load = load(&carried.what)?;
             let Some(at) = at else { return Some(Err("Drop it on the ground or a wall".to_owned())) };
@@ -441,10 +450,16 @@ impl World {
                     None => Ok("Puts a copy here".to_owned()),
                 },
                 #[cfg(feature = "native")]
-                Load::Structure(_) => match app.structures_off() {
+                Load::Structure(key) => match app.structures_off() {
                     Some(why) => Err(why.to_owned()),
-                    None if app.structures_unsaved() => Ok("Stands it here. The map is built with it once it is saved".to_owned()),
-                    None => Ok("Stands it here and builds the map again".to_owned()),
+                    None => {
+                        *structure = Some((key, at));
+                        Ok(if app.structures_unsaved() {
+                            "Stands it here. The map is built with it once it is saved"
+                        } else {
+                            "Stands it here and builds the map again"
+                        }.to_owned())
+                    }
                 },
             })
         });
@@ -454,6 +469,7 @@ impl World {
             Some(Load::Copy(kind, i)) => Some(Action::PlaceAt(kind, Some(i), at)),
             #[cfg(feature = "native")]
             Some(Load::Structure(key)) => {
+                self.structure = None;
                 if let Err(why) = cx.app.stand_structure(&key, at) {
                     cx.app.info(why);
                 }
@@ -639,6 +655,8 @@ impl Screen for World {
         let foot = false;
         let (min, max) = area.corners();
         self.landing(cx, min, max);
+        #[cfg(feature = "native")]
+        joining::follow(cx, area, self.structure.take());
         let facts = if foot || self.player_view(cx.app) { None } else { self.hand(cx.app).facts(cx.app) };
         if let Some((name, facts)) = &facts {
             Self::caption(ui, area, name, facts);
@@ -825,6 +843,9 @@ impl Screen for World {
         let hand = self.hand(app).status(app);
         let hint = if app.session.is_open() { hand.hint } else { "Open a level to work on it.".to_owned() };
         let hint = level_picture::hint(app).unwrap_or(hint);
+        // A picture that went away under a drag has nothing to say of it.
+        #[cfg(feature = "native")]
+        let hint = drag::carrying().then(|| joining::hint(app)).flatten().unwrap_or(hint);
         #[cfg(feature = "native")]
         let hint = said::hint(app).unwrap_or(hint);
         #[cfg(not(feature = "native"))]
