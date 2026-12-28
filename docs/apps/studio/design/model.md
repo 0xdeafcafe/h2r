@@ -158,6 +158,9 @@ above **Pieces**. **Pick** can split the model between Stretch and Squares.
 A weapon has a separate comparison below its model, with the sheet beside both
 ([component-kit.md](../component-kit.md#what-a-picture-lies-on)). What is
 picked or under the pointer in any view is lit in all of them.
+In a weapon’s Wrap, hover **Preview in Studio** for the reason the running
+game cannot show the edit. Save the changes and reopen the level to play
+with them.
 
 ```
 +------------------------------------------------------------------------------+

@@ -134,7 +134,8 @@ Start displays the phase as a percentage of one cycle. A wired input may
 vary by pixel and has no single reading.
 The part list selects which parts wear the graph in Studio. In the game
 and Changed by stay off because applying a graph in the game needs the
-[game binding](../engine-needs.md).
+[game binding](../engine-needs.md). Hover **Preview in Studio** in the status
+bar for the reason. **Last change** reads **Not sent**.
 
 The pane lines up its setting names and fields in two columns.
 
