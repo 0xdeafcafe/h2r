@@ -113,6 +113,11 @@ The timeline's keys, and:
 They work with the picture, the timeline or either pane in hand
 (`app::shortcuts`, "Cinematic").
 
+F2 renames an editable cinematic, actor, clip or moment in the tree. On the
+timeline, F2 opens the picked clip or track name in Properties. Return keeps
+the draft and Escape restores the saved name. A refused name stays beside
+its reason (`ui::kit::rename`).
+
 ## In the browser
 
 The same page, over the visitor's disc: Tools > Cinematics, or **Find**. The

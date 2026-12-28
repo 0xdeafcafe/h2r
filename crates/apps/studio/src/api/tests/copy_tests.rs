@@ -147,7 +147,8 @@ fn a_copy_has_what_is_unsaved_and_its_edits_come_back_as_one_step() {
     assert_eq!((&read["state"], &read["title"]), (&json!("pending"), &json!("a quicker blaster")));
     assert!(read["rows"].as_array().unwrap().iter().all(|row| row["stands"] == "fits"), "{read}");
 
-    assert!(two.accept(&offered).unwrap().starts_with("3 edits are made"));
+    let receipt = two.accept(&offered).unwrap();
+    assert_eq!(receipt, format!("review {}: accepted; 3 edits are made, not saved yet", offered["review"]));
     assert_eq!((two.value("speed"), two.value("mode")), (json!(5.0), json!("off")));
     assert_eq!(flag_position(&two.app), [7.0, 8.0, 9.0]);
     assert_eq!(two.value("parts[0].value"), 7);
@@ -236,7 +237,22 @@ fn texts_come_back_as_drafts() {
     const ID: &str = "string:0x08000001";
     let t = Temp::new("copy-texts");
     let map = t.path("texts.map");
-    std::fs::write(&map, fixture::fixture_with_string(0x0800_0001, "Hello")).unwrap();
+    let mut bytes = fixture::fixture_with_string(0x0800_0001, "Hello");
+    // Strings lists rows through a unic tag. Point its English span at
+    // the one row in the fixture's locale table.
+    let (unic, size) = (0x1600, ::tags::localization::Unic::SIZE);
+    let mut classes = fixture::CLASSES.to_vec();
+    classes.extend([*b"matg", *b"unic"]);
+    let mut payloads = fixture::PAYLOADS.to_vec();
+    payloads.extend([(0x1300, 0x284), (unic, size)]);
+    let mut names = fixture::NAMES.to_vec();
+    names.extend_from_slice(b"globals\\locale\0ui\\test\\words\0");
+    fixture::tag_names(&mut bytes, &names);
+    fixture::tag_index(&mut bytes, &classes, &payloads);
+    fixture::put(&mut bytes, fixture::INDEX + 16, fixture::id(4).0);
+    let english_count = fixture::META_FILE + unic + 0x12;
+    bytes[english_count..][..2].copy_from_slice(&1i16.to_le_bytes());
+    std::fs::write(&map, bytes).unwrap();
     let mut app = App::new();
     app.set_data_root(t.path("data"));
     app.dispatch(Action::OpenSource(map));
@@ -246,7 +262,8 @@ fn texts_come_back_as_drafts() {
     assert_eq!(offered["not_as_made"], json!([]), "{offered}");
     two.accept(&offered).unwrap();
     let read = good(&mut two.api, &mut two.app, "read", json!({"id": ID}));
-    assert!(read["data"].to_string().contains("Hello there"), "{read}");
+    assert_eq!(read["data"]["texts"]["en"], "Hello there", "{read}");
+    assert_eq!(read["data"]["unsaved"], json!(["en"]), "{read}");
 }
 
 #[test]

@@ -3,7 +3,7 @@
 //! ([`entries`]), and at the right its words and sizes ([`about`]) and how
 //! it stands against what Live serves ([`live`]).
 //!
-//! Text, weights and sizes are written as they are typed or dragged, a run
+//! Descriptions, weights and sizes are written as they are typed or dragged, a run
 //! of them one undo step ([`Writing`]). Everything else is a
 //! [`PlaylistEdit`], as the agent API's are.
 
@@ -225,6 +225,7 @@ impl Playlists {
                 if hit.clicked || hit.opened {
                     cx.app.hopper_selected = n;
                 }
+                let mut rename = hit.rename && !h.clear && !unused;
                 if let Some(_menu) = menu::context(ui, &id, &hit.at) {
                     if h.clear {
                         if MenuRow::new("playlist-back", "Bring it back").icon(Icon::Undo).does("The playlist as it was, its maps too").show(ui) {
@@ -232,11 +233,17 @@ impl Playlists {
                         }
                     } else {
                         let off = unused.then_some("There is no playlist here");
+                        rename |= MenuRow::new("playlist-rename", "Rename").icon(Icon::Label).does("Changes its title in the Playlist pane").key(Bound::Own("F2")).off(off).show(ui);
                         let row = MenuRow::new("playlist-off", "Take it off").icon(Icon::Remove).does("Takes the playlist off when the file is saved");
                         if row.danger().off(off).show(ui) {
                             edit(cx, PlaylistEdit::Clear { playlist: n });
                         }
                     }
+                }
+                if rename {
+                    cx.app.hopper_selected = n;
+                    self.about.rename(h);
+                    cx.show_pane("about");
                 }
             }
         });

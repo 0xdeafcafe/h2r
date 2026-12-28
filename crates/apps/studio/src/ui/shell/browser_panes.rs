@@ -102,7 +102,8 @@ fn log(cx: &mut Cx<'_, '_>) {
         interact::set_system_text(ui, &text.join("\n"));
     }
     let pick = &mut state.pick;
-    lines::list(ui, "##browser-log", cx.room, shown.len(), grown, None, |n| {
+    let reveal = pick.navigate(ui, cx.focused, shown.len());
+    lines::list(ui, "##browser-log", cx.room, shown.len(), grown, reveal, |n| {
         let line = shown[n];
         let ink = if matches!(line.status, Status::Error(_)) { t::ERROR } else { t::TEXT };
         lines::line(ui, "browser-log", n, pick, &clock(line.at), &words(line), ink, false);
@@ -112,18 +113,18 @@ fn log(cx: &mut Cx<'_, '_>) {
 /// Every part the browser build leaves out, why, and what stands in for it.
 fn missing(cx: &mut Cx<'_, '_>) {
     let ui = cx.ui;
-    let width = (cx.room[0] - 3.0 * space::EDGE).max(1.0);
+    let width = (cx.room[0] - 3.0 * space::edge()).max(1.0);
     for part in GATED {
         row::group(ui, part.name);
         let line = |words: &str, ink| {
             let [x, y] = ui.cursor_screen_pos();
-            ui.set_cursor_screen_pos([x + space::EDGE, y]);
+            ui.set_cursor_screen_pos([x + space::edge(), y]);
             paragraph(ui, words, ink, width);
         };
         line(&format!("Not in the browser: {}.", part.why), t::TEXT);
         if part.instead != "none" {
             line(&format!("Instead: {}.", part.instead), t::DIM);
         }
-        ui.dummy([1.0, space::ICON]);
+        ui.dummy([1.0, space::icon()]);
     }
 }

@@ -22,6 +22,7 @@ use super::files::Files;
 use super::gated;
 use super::kept::Kept;
 use super::made::{self, Built, Own};
+use super::restart::{self, MapRecord, Session as RestoreSession};
 use super::start::{Ask, Disc, Lay};
 use crate::theme::{self, icon};
 
@@ -109,6 +110,7 @@ pub struct Cut {
 pub enum Incoming {
     /// Something is being read: its name.
     Reading(String),
+    ReadCancelled,
     /// A disc image or game folder is open ([`super::start::Disc`]).
     Disc { name: String, maps: Vec<DiscMap>, executable: u64, fonts: Vec<(String, u64)> },
     /// A map's document, as the byte ranges the disc worker's load read
@@ -162,16 +164,24 @@ pub enum Incoming {
     /// something of the disc is in the file, or why there is none. One that
     /// was stopped sends nothing.
     MadeXbox(Result<(Check, bool), String>),
+    StructureExported { name: String, notes: Vec<String> },
     /// A file of the visitor's own that was picked: a material, a script, a
     /// sound, a package or a picture.
     File { name: String, bytes: Vec<u8> },
+    LevelMesh { name: String, bytes: Vec<u8> },
     /// A sound or a package that was dropped on the window.
     Dropped { name: String, bytes: Vec<u8> },
     /// The disc or folder the site remembers (`web/src/halo2/remember.ts`),
     /// which File > Continue opens, or none.
     Remembered(Option<String>),
+    DiscStorage(super::start::DiscStorage),
+    DiscNote(String),
     /// A file of the tools' own that the page kept from the last visit.
     Kept { path: String, bytes: Vec<u8> },
+    /// The host has checked for a disc it can reopen.
+    StartupFinished,
+    /// A map or its scenario could not be read.
+    OpenFailed(String),
     /// Something could not be read or written.
     Failed(String),
 }
@@ -187,10 +197,14 @@ pub enum Request {
     PickMap,
     /// Open the disc or folder the site remembers.
     ContinueLast,
+    DiscStorage(&'static str),
+    DiscIso(String),
     /// Open the map at this [`DiscMap::path`] of the open disc, or the one
     /// made here at [`made::path_of`], whose package is `own`, with its saved
     /// geometry laid over it.
     OpenMap { path: String, lay: Option<Lay>, own: Option<Own> },
+    /// Stop the disc or level read in progress.
+    StopRead,
     /// Read the scenario document of the map opened last.
     OpenScenario,
     /// Read parts of the open map's files (`h2_web::on_demand`).
@@ -218,6 +232,10 @@ pub enum Request {
     PickClip,
     /// Show the picker for a model's file (`.glb`, `.gltf`, `.obj`).
     PickMesh,
+    /// Pick the mesh from which a new level is built.
+    PickLevelMesh,
+    /// Download the first BSP with the saved geometry, if there is any.
+    ExportStructure { file: String, lay: Option<Lay>, from_disc: bool },
     /// Show the picker for a file of text that ends so (`.hsc`, `.txt`).
     PickText(&'static str),
     /// Show the picker for the archive of a package (`.h2pkg`).
@@ -236,7 +254,7 @@ pub enum Request {
     StopLists,
     /// Build a map out of the open disc (docs/apps/studio-web/web-editor.md,
     /// "A map made here"), or the package `own` again.
-    Build { ask: String, own: Option<Own> },
+    Build { ask: String, own: Option<Own>, mesh: Option<(String, Vec<u8>)> },
     /// End the build that runs, which then sends nothing.
     StopBuild,
     /// Build a package on levels of the open disc
@@ -262,6 +280,12 @@ pub enum Request {
     /// Keep a file of the tools' own for the next visit, or drop it when it
     /// is gone (`crate::web::kept`).
     Keep { path: String, bytes: Option<Vec<u8>> },
+    /// Most recent state for a clean reload of the tab.
+    Workspace(Vec<u8>),
+    /// A frame of the reopened workspace made it to the canvas.
+    WorkspaceRestored,
+    /// Whether reloading would lose edits the workspace cannot keep exactly.
+    BeforeLeaving(bool),
     /// Go to another page of the site.
     Navigate(String),
 }
@@ -370,6 +394,25 @@ pub struct WebStudio {
     files: Files,
     kept: Kept,
     requests: Vec<Request>,
+    map: Option<MapRecord>,
+    map_requested: Option<MapRecord>,
+    restart: Restart,
+}
+
+#[derive(Default)]
+struct Restart {
+    pending: Option<RestoreSession>,
+    opening: bool,
+    touched: bool,
+    host_ready: bool,
+    // Preserve a record with an unavailable map until the person works on.
+    blocked: bool,
+    newest: Option<RestoreSession>,
+    checkpoint: Option<Vec<u8>>,
+    sampled_at: Option<timeline::host_clock::Instant>,
+    saved_at: Option<timeline::host_clock::Instant>,
+    needs_save: bool,
+    write_failed: bool,
 }
 
 impl Default for WebStudio {
@@ -378,11 +421,30 @@ impl Default for WebStudio {
     }
 }
 
+// The host tests use no_editor, which has no preview or backdrop.
+#[cfg(not(any(feature = "native", test)))]
+impl WebStudio {
+    pub(crate) fn backdrop(&self) -> crate::app::pose_background::Backdrop {
+        self.editor.backdrop()
+    }
+
+    pub(crate) fn preview_light(&mut self) -> &mut crate::app::object_light::PreviewLight {
+        self.editor.preview_light()
+    }
+
+    pub(crate) fn set_backdrop(&mut self, backdrop: crate::app::pose_background::Backdrop) {
+        self.editor.set_backdrop(backdrop);
+    }
+}
+
 impl WebStudio {
     pub fn new() -> Self {
         let files = Files::new();
         files.install();
-        Self { editor: Editor::new(), switch_to: None, awaits: None, files, kept: Kept::default(), requests: Vec::new() }
+        Self {
+            editor: Editor::new(), switch_to: None, awaits: None, files, kept: Kept::default(),
+            requests: Vec::new(), map: None, map_requested: None, restart: Restart::default(),
+        }
     }
 
     /// What the page should do, in order; taken once.
@@ -392,8 +454,24 @@ impl WebStudio {
 
     /// Something from the page.
     pub fn incoming(&mut self, event: Incoming) {
+        if matches!(&event, Incoming::File { .. } | Incoming::Dropped { .. } | Incoming::LevelMesh { .. }) {
+            self.input();
+        }
         match event {
-            Incoming::Reading(name) => self.editor.start_mut().reading = Some(name),
+            Incoming::Reading(name) => {
+                let start = self.editor.start_mut();
+                start.reading = Some(name);
+                start.can_cancel_read = true;
+            }
+            Incoming::ReadCancelled => {
+                self.read();
+                self.map_requested = None;
+                self.awaits = None;
+                self.input();
+                self.restart.pending = None;
+                self.restart.opening = false;
+                self.say(Tone::Info, "Reading cancelled");
+            }
             Incoming::Disc { name, maps, executable, fonts } => self.open_disc(Disc { name, maps, executable, fonts }),
             Incoming::Opened { file, ranges, laid } => self.open_ranges(file, ranges, laid),
             Incoming::Unlaid { file, why } => {
@@ -427,6 +505,14 @@ impl WebStudio {
             Incoming::Packed(got) => self.editor.package_built(got),
             Incoming::MakingXbox { doing, done, of } => self.editor.xbox_making(doing, done, of),
             Incoming::MadeXbox(got) => self.editor.xbox_made(got),
+            Incoming::StructureExported { name, notes } => {
+                self.read();
+                for note in notes {
+                    self.say(Tone::Info, &note);
+                }
+                self.say(Tone::Info, format!("Exported {name}. Your browser downloads it"));
+            }
+            Incoming::LevelMesh { name, bytes } => self.editor.new_map_from_mesh(name, bytes),
             Incoming::File { name, bytes } if name.to_ascii_lowercase().ends_with(".h2shader") => self.editor.open_material(&name, &bytes),
             Incoming::File { name, bytes } if name.to_ascii_lowercase().ends_with(".rules") => self.editor.open_script(&name, &bytes),
             Incoming::File { name, bytes } | Incoming::Dropped { name, bytes } if self.editor.takes_match(&name) => self.editor.match_came(&name, &bytes),
@@ -443,10 +529,36 @@ impl WebStudio {
             Incoming::Dropped { name, bytes } if Editor::takes_picture(&name) => self.editor.picture_dropped(&name, &bytes),
             Incoming::Dropped { name, bytes } => self.editor.sound_dropped(&name, &bytes),
             Incoming::Remembered(name) => self.editor.start_mut().remembered = name,
+            Incoming::DiscStorage(storage) => self.editor.start_mut().disc_storage = storage,
+            Incoming::DiscNote(why) => self.say(Tone::Info, why),
+            Incoming::Kept { path, bytes } if path == restart::FILE => self.read_workspace(&bytes),
             Incoming::Kept { path, bytes } => match self.kept.put_back(&self.files, &path, &bytes) {
                 Ok(()) => self.editor.files_came_back(),
                 Err(why) => self.say(Tone::Bad, format!("{path} did not come back from the last visit: {why}")),
             },
+            Incoming::StartupFinished => {
+                self.restart.host_ready = true;
+                if !self.restart.opening {
+                    if let Some(map) = self.restart.pending.as_ref().and_then(|state| state.map.as_ref()) {
+                        let why = format!("Workspace: {} needs the last disc or game folder", map.path);
+                        self.refuse_workspace_map(why);
+                    } else {
+                        self.finish_workspace();
+                    }
+                }
+            }
+            Incoming::OpenFailed(why) => {
+                self.read();
+                self.map_requested = None;
+                if self.restart.opening && self.map.is_none() {
+                    self.refuse_workspace_map(format!("Workspace: {why}"));
+                } else if self.restart.opening {
+                    self.say(Tone::Bad, format!("Workspace: {why}"));
+                    self.finish_workspace();
+                } else {
+                    self.say(Tone::Bad, why);
+                }
+            }
             Incoming::Failed(why) => {
                 self.read();
                 self.say(Tone::Bad, why);
@@ -456,7 +568,89 @@ impl WebStudio {
 
     /// Nothing is being read any more.
     fn read(&mut self) {
-        self.editor.start_mut().reading = None;
+        let start = self.editor.start_mut();
+        start.reading = None;
+        start.can_cancel_read = false;
+    }
+
+    pub fn input(&mut self) {
+        self.restart.touched = true;
+        self.restart.blocked = false;
+        self.restart.sampled_at = None;
+        self.editor.cancel_restore_focus();
+    }
+
+    pub fn opening_workspace(&self) -> bool {
+        self.restart.opening && !self.restart.touched
+    }
+
+    fn read_workspace(&mut self, bytes: &[u8]) {
+        match RestoreSession::decode(bytes) {
+            Ok(state) => {
+                if !self.restart.touched {
+                    self.editor.prepare_workspace(&state.workspace);
+                }
+                self.restart.pending = Some(state);
+            }
+            Err(why) => self.say(Tone::Bad, format!("Workspace could not come back: {why}")),
+        }
+    }
+
+    fn refuse_workspace_map(&mut self, why: String) {
+        self.say(Tone::Bad, why);
+        self.restart.blocked = !self.restart.touched;
+        if let Some(state) = self.restart.pending.as_mut() {
+            state.workspace.drop_map_pages();
+        }
+        self.finish_workspace();
+    }
+
+    fn finish_workspace(&mut self) {
+        self.restart.opening = false;
+        if let Some(state) = self.restart.pending.take() {
+            self.editor.restore_workspace(&state.workspace, !self.restart.touched);
+            self.requests.push(Request::WorkspaceRestored);
+        }
+    }
+
+    /// IndexedDB checkpoints share the tools' own file batch. The host
+    /// keeps the newest sample for a clean reload of this tab.
+    fn checkpoint_workspace(&mut self, now: timeline::host_clock::Instant) {
+        use std::time::Duration;
+
+        let dirty = self.editor.restart_needs_save();
+        if dirty != self.restart.needs_save {
+            self.restart.needs_save = dirty;
+            self.requests.push(Request::BeforeLeaving(dirty));
+        }
+        if !self.restart.host_ready || self.restart.pending.is_some() || self.restart.blocked {
+            return;
+        }
+        if self.restart.sampled_at.is_none_or(|at| now.duration_since(at) >= Duration::from_millis(200)) {
+            self.restart.sampled_at = Some(now);
+            let state = RestoreSession { map: self.map.clone(), workspace: self.editor.workspace() };
+            if self.restart.newest.as_ref() != Some(&state) {
+                match state.encode() {
+                    Ok(bytes) => {
+                        self.requests.push(Request::Workspace(bytes.clone()));
+                        self.restart.checkpoint = Some(bytes);
+                        self.restart.write_failed = false;
+                    }
+                    Err(why) if !self.restart.write_failed => {
+                        self.restart.write_failed = true;
+                        self.say(Tone::Bad, format!("Workspace was not kept: {why}"));
+                    }
+                    Err(_) => {}
+                }
+                self.restart.newest = Some(state);
+            }
+        }
+        if self.restart.saved_at.is_none_or(|at| now.duration_since(at) >= Duration::from_secs(2))
+            && let Some(bytes) = self.restart.checkpoint.take()
+        {
+            self.restart.saved_at = Some(now);
+            self.requests.push(Request::Keep { path: restart::FILE.into(), bytes: Some(bytes) });
+        }
     }
 
     /// A disc image or game folder is open: list its maps on Home. The map
@@ -473,6 +667,28 @@ impl WebStudio {
             Some([map]) => Some(map.path.clone()),
             _ => None,
         };
+        if let Some(map) = self.restart.pending.as_ref().and_then(|state| state.map.clone()) {
+            if !self.restart.touched && map.matches(start.disc.as_ref().expect("the disc just opened")) {
+                self.restart.opening = self.ask_map_with(&map.path, map.saved_geometry);
+                if self.restart.opening {
+                    return;
+                }
+                self.restart.blocked = true;
+                // The refusal from ask_map_with already names this map.
+                if let Some(state) = self.restart.pending.as_mut() {
+                    state.workspace.drop_map_pages();
+                }
+                self.finish_workspace();
+            } else if !self.restart.touched {
+                self.refuse_workspace_map(format!("Workspace: {} is unavailable on the opened disc", map.path));
+            } else {
+                self.restart.pending = None;
+            }
+            return;
+        }
+        if self.restart.pending.is_some() {
+            return;
+        }
         self.editor.show_home();
         if let Some(path) = only {
             self.ask_map(&path);
@@ -483,9 +699,13 @@ impl WebStudio {
     /// the map that is open, and ask for its level.
     pub fn open_ranges(&mut self, file: String, sent: Vec<u8>, laid: bool) {
         self.read();
-        let loaded = Ranges::decode(&sent).and_then(|r| match too_big(&file, r.held()) {
-            Some(why) => Err(why),
-            None => SentMap::new(r),
+        let loaded = Ranges::decode(&sent).and_then(|mut r| {
+            if let Some(why) = too_big(&file, r.held() + r.links.len() as u64) {
+                return Err(why);
+            }
+            let links = (!r.links.is_empty()).then(|| h2_web::tag_lists::MapTags::decode(&r.links)).transpose()?;
+            r.links = Vec::new();
+            Ok((SentMap::new(r)?, links))
         });
         // The decoded ranges are the copy that is kept.
         drop(sent);
@@ -493,16 +713,18 @@ impl WebStudio {
         let made = self.awaits.take().filter(|name| made::path_of(name).ends_with(&format!("/{file}")));
         let start = self.editor.start_mut();
         let was = (start.file.replace(file.clone()), std::mem::replace(&mut start.made, made));
-        let loaded = loaded.and_then(|map| {
+        let loaded = loaded.and_then(|(map, links)| {
             let bytes = self.disc_bytes(vec![(file.clone(), map)]);
             let files = self.files.with_disc(&bytes).map_err(|e| e.to_string())?;
-            let level = self.editor.open_tags(&files, &scenario::maps_path(&file))?;
-            Ok((files, bytes, level))
+            let level = self.editor.open_tags(&files, &scenario::maps_path(&file), self.restart.opening)?;
+            Ok((files, bytes, level, links))
         });
         match loaded {
-            Ok((files, bytes, level)) => {
+            Ok((files, bytes, level, links)) => {
+                self.editor.start_mut().links = links;
                 files.install();
                 self.files = files;
+                self.map = self.map_requested.take();
                 self.editor.start_mut().bytes = Some(bytes);
                 let with = if laid { ", with the geometry you saved" } else { "" };
                 self.say(Tone::Info, format!("Opened {file}: {} tags{with}", self.editor.tags()));
@@ -510,12 +732,14 @@ impl WebStudio {
                 start.laid = laid;
                 if level {
                     self.ask_scenario();
+                } else {
+                    self.finish_workspace();
                 }
             }
             Err(e) => {
                 let start = self.editor.start_mut();
                 (start.file, start.made) = was;
-                self.say(Tone::Bad, format!("{file}: {e}"));
+                self.incoming(Incoming::OpenFailed(format!("{file}: {e}")));
             }
         }
     }
@@ -565,7 +789,7 @@ impl WebStudio {
             return;
         }
         if let Some(why) = level_too_big(&file, sent.len() as u64, memory()) {
-            self.say(Tone::Bad, why);
+            self.incoming(Incoming::OpenFailed(why));
             return;
         }
         let decoded = scenario::decode(&sent);
@@ -586,9 +810,10 @@ impl WebStudio {
                 self.files = files;
                 self.editor.start_mut().bytes = Some(bytes);
                 self.say(Tone::Info, format!("Read the level {file}: {}", level.status()));
-                self.editor.open_level(level);
+                self.editor.open_level(level, self.restart.opening);
+                self.finish_workspace();
             }
-            Err(e) => self.say(Tone::Bad, format!("{file}: its level: {e}")),
+            Err(e) => self.incoming(Incoming::OpenFailed(format!("{file}: its level: {e}"))),
         }
     }
 
@@ -635,11 +860,12 @@ impl WebStudio {
         }
     }
 
-    fn ask_map_with(&mut self, path: &str, saved: bool) {
+    fn ask_map_with(&mut self, path: &str, saved: bool) -> bool {
         let name = made::name_of(path);
         let called = name.unwrap_or(path);
         if let Some(reading) = self.editor.start().reading.clone() {
-            return self.say(Tone::Info, format!("{reading} is being read: open {called} after it"));
+            self.say(Tone::Info, format!("{reading} is being read: open {called} after it"));
+            return false;
         }
         if let Some(file) = self.file()
             && let Some(why) = left_behind(file, called, self.editor.unsaved())
@@ -647,21 +873,35 @@ impl WebStudio {
         {
             self.say(Tone::Bad, why);
             self.switch_to = Some(path.to_owned());
-            return;
+            return false;
         }
         let own = match name.map(|name| self.files.in_written(|| made::own(name, false))).transpose() {
             Ok(own) => own,
-            Err(why) => return self.say(Tone::Bad, why),
+            Err(why) => {
+                self.say(Tone::Bad, why);
+                return false;
+            }
         };
         if own.is_some() && self.editor.start().disc.is_none() {
-            return self.say(Tone::Bad, "Open your Halo 2 disc first: a map you made takes its sounds and shared pictures from it");
+            self.say(Tone::Bad, "Open your Halo 2 disc first: a map you made takes its sounds and shared pictures from it");
+            return false;
         }
+        self.map_requested = self.editor.start().disc.as_ref().and_then(|disc| {
+            if let Some(name) = name {
+                return Some(MapRecord {
+                    disc: disc.name.clone(), name: name.into(), path: path.into(), scenario: String::new(),
+                    bytes: 0, saved_geometry: saved, own: true,
+                });
+            }
+            disc.maps.iter().find(|map| map.path == path).map(|map| MapRecord::from_disc(disc, map, saved))
+        });
         self.awaits = name.map(str::to_owned);
         self.switch_to = None;
         // The level before goes first: two do not fit beside each other.
         self.editor.close_level();
         let lay = if saved { self.editor.saved_geometry(path.rsplit(['/', '\\']).next().unwrap_or(path)) } else { None };
         self.requests.push(Request::OpenMap { path: path.to_owned(), lay, own });
+        true
     }
 
     /// The open map's file name.
@@ -702,16 +942,18 @@ impl WebStudio {
         }
     }
 
-    fn say(&mut self, tone: Tone, text: impl AsRef<str>) {
+    pub(super) fn say(&mut self, tone: Tone, text: impl AsRef<str>) {
         self.editor.say(tone, text.as_ref());
     }
 
     fn close(&mut self) {
         self.switch_to = None;
+        self.map = None;
+        self.map_requested = None;
         if let Some(file) = self.editor.start_mut().file.take() {
             self.editor.close();
             let start = self.editor.start_mut();
-            (start.bytes, start.made) = (None, None);
+            (start.bytes, start.made, start.links) = (None, None, None);
             self.files = self.files.without_map();
             self.files.install();
             self.say(Tone::Info, format!("Closed {file}"));
@@ -773,6 +1015,8 @@ impl WebStudio {
                 Ask::Folder => self.requests.push(Request::PickFolder),
                 Ask::Files => self.requests.push(Request::PickMap),
                 Ask::Last => self.requests.push(Request::ContinueLast),
+                Ask::DiscStorage(kind) => self.requests.push(Request::DiscStorage(kind)),
+                Ask::DiscIso(path) => self.requests.push(Request::DiscIso(path)),
                 Ask::Map(path) => self.ask_map(&path),
                 Ask::Bare => self.ask_bare(),
                 Ask::Picture => self.requests.push(Request::PickPicture),
@@ -786,10 +1030,11 @@ impl WebStudio {
                 Ask::Patch { text, changes } => self.requests.push(Request::Patch { text, changes }),
                 Ask::Sum => self.requests.push(Request::Sum),
                 Ask::Cut(level) => self.requests.push(Request::Cut(level)),
+                Ask::StopRead => self.requests.push(Request::StopRead),
                 Ask::StopCut => self.requests.push(Request::StopCut),
                 Ask::Lists { read } => self.requests.push(Request::Lists { read }),
                 Ask::StopLists => self.requests.push(Request::StopLists),
-                Ask::Build { ask, own } => self.requests.push(Request::Build { ask, own }),
+                Ask::Build { ask, own, mesh } => self.requests.push(Request::Build { ask, own, mesh }),
                 Ask::StopBuild => self.requests.push(Request::StopBuild),
                 Ask::Pack { ask, files } => self.requests.push(Request::Pack { ask, files }),
                 Ask::StopPack => self.requests.push(Request::StopPack),
@@ -801,6 +1046,7 @@ impl WebStudio {
                 Ask::Download { name, bytes } => self.requests.push(Request::Download { name, bytes }),
             }
         }
+        self.checkpoint_workspace(timeline::host_clock::Instant::now());
     }
 
     /// Ask the page for the parts of the disc the pages found missing.
@@ -817,6 +1063,9 @@ impl WebStudio {
             return;
         }
         let shift = io.key_shift();
+        #[cfg(not(any(feature = "native", test)))]
+        let typing = crate::ui::interact::text_active(ui);
+        #[cfg(any(feature = "native", test))]
         let typing = io.want_text_input();
         // With Shift it finds a name of the script in front.
         if ui.is_key_pressed(Key::O) && !(shift && self.editor.script_in_front()) {
@@ -855,6 +1104,9 @@ impl WebStudio {
             if theme::MenuEntry::new("New scenario...").icon(icon::MAP_PLUS).show(ui) {
                 self.editor.new_map();
             }
+            if theme::menu_item(ui, "New scenario from mesh...", None, false, self.editor.new_map_from_mesh_off()) {
+                self.requests.push(Request::PickLevelMesh);
+            }
             if theme::MenuEntry::new("New material").icon(icon::PALETTE).show(ui) {
                 self.editor.new_material();
             }
@@ -866,6 +1118,13 @@ impl WebStudio {
             }
             if theme::MenuEntry::new("New picture").icon(icon::IMAGE).show(ui) {
                 self.editor.new_picture();
+            }
+            #[cfg(all(feature = "web", any(feature = "native", not(test))))]
+            {
+                use crate::ui::kit::{icon::Icon, menu::MenuRow};
+                use crate::ui::picture_actions::{BROWSER_OFF, NEW, NEW_DOES};
+                MenuRow::new("web-new-picture-references", NEW)
+                    .icon(Icon::Star).does(NEW_DOES).off(Some(BROWSER_OFF)).show(ui);
             }
             if theme::MenuEntry::new("New sound").icon(icon::SOUND).show(ui) {
                 self.editor.new_sound();
@@ -946,6 +1205,14 @@ impl WebStudio {
             if theme::menu_item(ui, "Save patched copy", None, false, no_map) {
                 self.save();
             }
+            let structure_off = no_map.or_else(|| self.editor.structure_export_off())
+                .or_else(|| self.editor.start().reading.as_ref().map(|_| "A read is in progress"));
+            if theme::menu_item(ui, "Export structure as GLB...", None, false, structure_off)
+                && let Some(file) = self.file().map(str::to_owned)
+            {
+                let (lay, from_disc) = self.editor.structure_export(&file);
+                self.requests.push(Request::ExportStructure { file, lay, from_disc });
+            }
             if theme::menu_item(ui, "Export map for the original Xbox (2004)...", None, false, self.editor.xbox_off()) {
                 self.editor.export_xbox();
             }
@@ -968,6 +1235,21 @@ impl WebStudio {
             let no_redo = (!self.editor.can_redo()).then_some("Nothing to redo");
             if theme::menu_item(ui, format!("{} Redo", icon::REDO), Some("Ctrl+Shift+Z"), false, no_redo) {
                 self.editor.redo();
+            }
+            #[cfg(not(any(feature = "native", test)))]
+            {
+                use crate::app::shortcuts::{self, Command};
+                ui.separator();
+                for (command, label, tip) in [
+                    (Command::Cut, "Cut", "Cut from the focused panel"),
+                    (Command::Copy, "Copy", "Copy from the focused panel"),
+                    (Command::Paste, "Paste", "Paste into the focused panel"),
+                ] {
+                    let key = shortcuts::text(command);
+                    if crate::ui::kit::tips::told(ui, theme::menu_item(ui, label, Some(&key), false, None), tip) {
+                        self.editor.edit_clipboard(ui, command);
+                    }
+                }
             }
             ui.separator();
             let allowed = self.editor.unverified_geometry();
@@ -1010,6 +1292,13 @@ impl WebStudio {
                 self.editor.show_changes();
             }
             let no_level = self.scenario().is_none().then_some("Open the level first");
+            if theme::menu_item(ui, "Change level colours together...", None, false, no_level) {
+                self.editor.change_colours(true);
+            }
+            let no_tag = (!self.editor.has_colour_tag()).then_some("Open a tag first");
+            if theme::menu_item(ui, "Change tag colours together...", None, false, no_tag) {
+                self.editor.change_colours(false);
+            }
             if theme::menu_item(ui, "Block-out", None, self.editor.blocking_out(), no_level) {
                 self.editor.switch_blockout();
             }

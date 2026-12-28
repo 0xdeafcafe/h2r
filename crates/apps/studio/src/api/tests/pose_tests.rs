@@ -484,7 +484,7 @@ fn pose_background_sets_each_kind_and_keeps_the_others_settings() {
     let (_t, mut app, mut api) = open("pose-background");
     call(&mut api, &mut app, m::POSE_OPEN, json!({"character": BIPED}));
     let first = call(&mut api, &mut app, m::POSE_BACKGROUND, json!({}));
-    assert_eq!(first["kind"], "studio", "the stage starts on the studio sweep: {first}");
+    assert_eq!(first["kind"], "grid", "the stage starts on the shared preview grid: {first}");
     assert_eq!(first["floor_shown"], true, "{first}");
     assert_eq!(first["chip"], "stage", "the Colour starts on the stage's own: {first}");
 
@@ -540,7 +540,7 @@ fn pose_skies_list_the_source_s_maps_and_the_sky_is_the_character_s_until_one_is
     assert_eq!(e.code, code::INVALID_PARAMS, "{e}");
     call(&mut api, &mut app, m::POSE_BACKGROUND, json!({"turn": -90.0}));
     let reset = call(&mut api, &mut app, m::POSE_BACKGROUND, json!({"reset": true}));
-    assert_eq!((reset["kind"].as_str(), reset["sky_picked"].as_bool()), (Some("studio"), Some(false)), "{reset}");
+    assert_eq!((reset["kind"].as_str(), reset["sky_picked"].as_bool()), (Some("grid"), Some(false)), "{reset}");
     assert_eq!(reset["sky_turn"], Value::Null, "reset leaves the turn to the sky: {reset}");
 }
 
@@ -561,5 +561,5 @@ fn pose_level_takes_a_map_a_spot_a_facing_and_its_light() {
     let own = call(&mut api, &mut app, m::POSE_BACKGROUND, json!({"facing": null}));
     assert_eq!(own["level_facing"], Value::Null, "{own}");
     let reset = call(&mut api, &mut app, m::POSE_BACKGROUND, json!({"reset": true}));
-    assert_eq!((reset["kind"].as_str(), reset["level_picked"].as_bool(), reset["level_light"].as_bool()), (Some("studio"), Some(false), Some(true)), "{reset}");
+    assert_eq!((reset["kind"].as_str(), reset["level_picked"].as_bool(), reset["level_light"].as_bool()), (Some("grid"), Some(false), Some(true)), "{reset}");
 }

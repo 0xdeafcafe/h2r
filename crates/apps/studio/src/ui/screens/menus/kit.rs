@@ -32,7 +32,8 @@ use crate::ui::kit::tips::Tip;
 use crate::ui::kit::tokens::{self as t, size, space};
 use crate::ui::kit::touch::{end_at, fill, line, scroll, text};
 use crate::ui::kit::words::Words;
-use crate::ui::kit::{bar, row, tabs};
+use crate::ui::kit::{bar, menu, row, tabs};
+use crate::ui::picture_actions;
 use crate::ui::screens::glyphs::Icons;
 use crate::ui::screens::model::parts::Draft;
 use crate::ui::screens::parts::{button, fact, opens, words_in};
@@ -522,6 +523,25 @@ impl Kit {
             if hit.clicked {
                 self.icon = Some(icon.name.clone());
             }
+            let list = menu::context(ui, &id, &hit);
+            if list.is_some() || hit.clicked || hit.focused {
+                let target = icon_target(cx.app, icon);
+                if list.is_some() {
+                    let off = target.is_none().then_some("This icon is a font character");
+                    if let Some(update) = picture_actions::choices(ui, off)
+                        && let Some(target) = target.clone()
+                    {
+                        picture_actions::start(cx.actions, target, update);
+                    }
+                }
+                if let Some(target) = target {
+                    picture_actions::remember(cx.app, target, hit.clicked || hit.focused);
+                } else if hit.clicked || hit.focused {
+                    #[cfg(feature = "native")]
+                    cx.app.clear_picture_maker_row();
+                }
+            }
+            drop(list);
             if picked && std::mem::take(&mut self.reveal) && !in_view {
                 ui.set_scroll_here_y(0.5);
             }
@@ -548,6 +568,13 @@ impl Kit {
             wanted.push(icon);
         }
         stands(cx, shown);
+        let target = icon_target(cx.app, icon);
+        if let Some(target) = target {
+            super::super::model::parts::tools(ui, || {
+                let picked = picture_actions::tool(ui, "menus-kit-icon-maker", size::TOOL, &target, cx.actions);
+                picture_actions::remember(cx.app, target, picked);
+            });
+        }
         if shown.is_none() && !coming {
             words_in(ui, &format!("Its picture is not in the map that is open. It is for: {}", icon.place.words().to_lowercase()));
         }
@@ -610,7 +637,7 @@ fn stands(cx: &mut Cx<'_, '_>, shown: Option<(TextureId, [u32; 2])>) {
     for (n, (words, under)) in faces.into_iter().enumerate() {
         let at = [x + space::EDGE + n as f32 * (wide + space::ICON), y + space::ICON];
         let end = [at[0] + wide, at[1] + STAND];
-        fill(&theme::paint(), at, end, [0.0, 0.0, 0.0, 1.0]);
+        fill(&theme::paint(), at, end, t::BLACK);
         if let Some(under) = under {
             mark::part(ui, under, at, end, [0.0; 2], [1.0; 2]);
         }
@@ -623,6 +650,11 @@ fn stands(cx: &mut Cx<'_, '_>, shown: Option<(TextureId, [u32; 2])>) {
         text(ui, &theme::paint(), at[0], end[1], size::ROW, wide, t::DIM, words);
     }
     end_at(ui, [x, y + space::ICON + STAND + size::ROW + space::ICON]);
+}
+
+fn icon_target(app: &App, icon: &Entry) -> Option<picture_actions::Target> {
+    let Art::Picture { tag, image } = &icon.art else { return None };
+    Some(picture_actions::bitmap_for(app, tag, usize::try_from(*image).ok()?))
 }
 
 fn use_it(cx: &mut Cx<'_, '_>, front: Option<&Front>, piece: Option<&str>, icon: &Entry) {

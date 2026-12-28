@@ -17,7 +17,7 @@ const WALL: &str = r"shaders\test\wall";
 const FLOOR: &str = r"shaders\test\floor";
 const WEAPONS: BlockKind = BlockKind::Weapons;
 /// `weap`'s model.
-const MODEL: &str = "item.object.model";
+const MODEL: &str = "item.obje.model";
 
 fn cc(group: &[u8; 4]) -> FourCC {
     FourCC(*group)
@@ -111,9 +111,14 @@ fn row(index: usize) -> Use {
     Use::Placed { block: WEAPONS, index }
 }
 
-/// The tag each weapon of the level is.
+/// The full tag path of each weapon placed on the level.
 fn weapons(level: &Scenario) -> Vec<String> {
-    (0..level.block(WEAPONS).len()).map(|i| level.tag_name(level.object_tag(WEAPONS, i).unwrap().id).unwrap().to_owned()).collect()
+    (0..level.block(WEAPONS).len())
+        .map(|i| {
+            let id = level.object_tag(WEAPONS, i).unwrap().id;
+            level.tags[&id].name.clone().unwrap()
+        })
+        .collect()
 }
 
 fn placed(app: &App) -> Vec<String> {
@@ -330,12 +335,19 @@ fn a_package_keeps_the_copies_and_drops_them_when_they_are_given_back() {
         list.iter().filter(|p| p.new.is_some()).map(|p| p.tag.clone()).collect::<Vec<_>>()
     };
     assert_eq!(makes(&app).len(), 2);
+    let saved = std::fs::read_to_string(t.level("mine")).unwrap();
+    let level = ::content::level_doc::LevelDoc::parse(&saved).unwrap();
+    let rifle = format!("weap:{}", own(RIFLE));
+    assert!(level.blocks.iter().any(|block| block.palette.contains(&rifle)));
 
     let mut app = again(&t);
     assert_eq!(placed(&app)[0], own(RIFLE));
     assert_eq!(distance(&app, &hlmt(&own(GUN))), json!(12.0));
     assert!(!app.is_dirty());
     let model = tag(&app, &hlmt(&own(GUN)));
+    let copy = tag(&app, &rifle);
+    assert_eq!(app.session.scenario().unwrap().object_tag(WEAPONS, 0).unwrap().id, copy);
+    assert_eq!(named(&app.tags, copy, MODEL), Some(model));
     app.share_again(model).unwrap();
     app.dispatch(Action::Save);
     assert!(makes(&app).is_empty(), "{:?}", makes(&app));

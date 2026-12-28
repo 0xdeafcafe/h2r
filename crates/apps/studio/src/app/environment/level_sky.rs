@@ -593,13 +593,10 @@ impl App {
     }
 
     /// Gives the level `sky` as its own, in place of the one it has. One step
-    /// of Undo. The clouds with depth of a map made here stay, as any other
-    /// level's do, unless `sky` has some.
-    pub fn level_sky_wear(&mut self, mut sky: Sky) -> Result<(), String> {
+    /// of Undo.
+    pub fn level_sky_wear(&mut self, sky: Sky) -> Result<(), String> {
         level_docs::follow(self)?;
-        if let Some(had) = self.pairing.environment.own.sky.open()?.filter(|_| sky.depth.is_empty()) {
-            sky.depth.clone_from(&had.depth);
-        }
+        self.pairing.environment.own.sky.open()?;
         note(self, None);
         put(self, Some(sky));
         Ok(())

@@ -346,7 +346,7 @@ fn the_drawer_height_round_trips_with_the_widths() {
 
 /// The side panel's fold and Home's tick are the user's: they
 /// round-trip through the layout's file in a section of their own, and a
-/// file without them leaves both showing.
+/// file without them keeps the side panel open and resumes the workspace.
 #[test]
 fn the_frames_settings_round_trip_through_the_ini() {
     let read = |text: &str| {
@@ -358,6 +358,6 @@ fn the_frames_settings_round_trip_through_the_ini() {
         let f = Frame { aside_folded, start_hidden, ..Frame::default() };
         assert_eq!(read(&format!("[Window][Tags]\nPos=0,0\n\n{}[Studio][Tags]\n", f.ini())), (aside_folded, start_hidden));
     }
-    assert_eq!(read(""), (false, false));
-    assert_eq!(read("[Studio][Tags]\nAsideFolded=1\nStartHidden=1\n"), (false, false), "only its own section counts");
+    assert_eq!(read(""), (false, true));
+    assert_eq!(read("[Studio][Tags]\nAsideFolded=1\nStartHidden=0\n"), (false, true), "only its own section counts");
 }

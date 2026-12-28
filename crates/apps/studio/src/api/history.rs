@@ -1,7 +1,7 @@
 //! `history.*`: the project history in Git (docs/apps/studio/project-history.md,
 //! "Agent API"). The authoring root is a folder of its own, never the data
 //! root; the work is `workspace::history` over the `git` command, and the
-//! Versions page (`ui::screens::versions`) sends the same calls through
+//! package’s Keep in Git controls (`ui::screens::package::repository`) sends the same calls through
 //! `Action::HistoryCommand`. Every call works in the repository opened or
 //! started here; none pushes, forces or touches another repository.
 //! Edits take the `state` the caller read (`expect`) and are refused once

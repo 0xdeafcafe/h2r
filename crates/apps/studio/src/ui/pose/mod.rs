@@ -54,6 +54,7 @@ const LEVELS: &str = "Levels###pose-levels";
 /// upload per frame) and its texture, registered with the UI renderer.
 struct Stage {
     portrait: preview::Portrait,
+    grid: Option<wgpu::Texture>,
     id: ExternalTextureId,
     piece: Arc<preview::Piece>,
     size: [u32; 2],
@@ -179,7 +180,7 @@ impl PoseUi {
     pub(super) fn who(&mut self, app: &mut App, gpu: &mut Gpu<'_>, pictures: &mut MapListUi) -> Who {
         self.row_pictures.trim(gpu, pictures);
         app.pose_goes_on();
-        if app.pose.character.is_none() && !self.chose {
+        if app.pose.character.is_none() && !self.chose && !app.pose_comes() {
             self.chose = first_pick(app);
         }
         let Some(c) = app.pose.character.clone() else {

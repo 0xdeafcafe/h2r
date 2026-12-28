@@ -60,6 +60,7 @@ pub mod bright;
 pub(crate) mod bumps;
 pub mod depth;
 pub mod fitted;
+pub(crate) mod framing;
 pub(crate) mod laid;
 pub mod looks;
 pub mod own_health;
@@ -200,6 +201,8 @@ pub struct Orbit {
     pub on: Option<([f32; 3], [f32; 3])>,
     /// How far what is looked at has been slid from the middle of it.
     pub moved: [f32; 3],
+    /// The view after direct stage input, kept across automatic refits.
+    pub(crate) held: Option<Camera>,
 }
 
 impl Default for Orbit {
@@ -211,7 +214,7 @@ impl Default for Orbit {
 impl From<Preset> for Orbit {
     fn from(p: Preset) -> Self {
         let (yaw, pitch) = p.angles();
-        Self { yaw, pitch, zoom: 1.0, on: None, moved: [0.0; 3] }
+        Self { yaw, pitch, zoom: 1.0, on: None, moved: [0.0; 3], held: None }
     }
 }
 
@@ -237,7 +240,7 @@ impl Orbit {
     /// Go to `on`, a part's box, or to all of the model, the way it is
     /// looked at now.
     pub(crate) fn go_to(&mut self, on: Option<([f32; 3], [f32; 3])>) {
-        (self.on, self.zoom, self.moved) = (on, 1.0, [0.0; 3]);
+        (self.on, self.zoom, self.moved, self.held) = (on, 1.0, [0.0; 3], None);
     }
 
     /// The camera for a picture of `size` framing the box `bounds`.
@@ -249,22 +252,9 @@ impl Orbit {
     /// and reaching to `reach` fills, or the part gone to. Both are of the
     /// model at rest, so a playing animation does not move the camera.
     fn camera_of(&self, bounds: ([f32; 3], [f32; 3]), reach: &[[f32; 3]], size: [u32; 2]) -> Camera {
-        let pitch = self.pitch.clamp(-1.5, 1.5);
-        let mut camera = match self.on {
-            None if !reach.is_empty() => preview::framing_reach(bounds, reach, self.yaw, pitch, size, FILL),
-            on => preview::framing_fill(on.unwrap_or(bounds), self.yaw, pitch, size, FILL_BOX),
-        };
-        camera.distance *= self.zoom.clamp(0.05, 20.0);
-        camera.target = std::array::from_fn(|i| camera.target[i] + self.moved[i]);
-        camera
+        fit_orbit(bounds, reach, self, *b"mode", size, 0.0)
     }
 }
-
-/// How much of a picture a model fills as it opens, of the side that is
-/// full first.
-const FILL: f32 = 0.86;
-/// The same for a box: a part's, or a thing's whose shape is not known.
-const FILL_BOX: f32 = 0.8;
 
 /// What the tab shows of one tag: shared by the window and the API.
 #[derive(Clone, Debug)]
@@ -581,6 +571,8 @@ pub struct Posed {
     /// The points of the same that stand out furthest: how much of the
     /// picture it fills.
     pub reach: Vec<[f32; 3]>,
+    /// Visible skinned vertices shared by the framing and the floor.
+    pub(crate) visible: std::sync::OnceLock<Vec<[f32; 3]>>,
     pub sphere: ([f32; 3], f32),
     pub markers: Vec<(String, Matrix)>,
     /// The animation sampled, and the frame.
@@ -649,6 +641,8 @@ fn inside(ranges: &[(u64, u64)], (at, len): (u64, u64)) -> bool {
 /// The tab's state and caches (`App::model_view`).
 #[derive(Default)]
 pub struct ModelView {
+    /// The user's choice for offline asset pictures.
+    pub backdrop: super::pose_background::Backdrop,
     pub state: ViewState,
     source: Option<Source>,
     /// [`App::edits_now`] of the tags, by the map and its document's count.
@@ -1381,6 +1375,7 @@ impl App {
             things: carried.things,
             bounds: carried.bounds,
             reach: carried.reach,
+            visible: Default::default(),
             markers,
             entry,
             frame,
@@ -1915,15 +1910,58 @@ pub fn marker_points(posed: &Posed, camera: &Camera, aspect: f32) -> Vec<(String
 /// window's, so the two read alike).
 pub const BACKGROUND: [f64; 3] = super::anim::BACKGROUND;
 
-/// The camera of a `size` picture of `posed` from `orbit`: the model at
-/// rest fills it, so a playing animation does not move it.
+impl Posed {
+    pub(crate) fn visible_points(&self) -> &[[f32; 3]] {
+        self.visible.get_or_init(|| {
+            let mut points = Vec::new();
+            framing::visible(&self.piece, &self.nodes, &mut points);
+            for thing in &self.things {
+                framing::visible(&thing.piece, &thing.nodes, &mut points);
+            }
+            points
+        })
+    }
+
+    pub(crate) fn visible_bounds(&self) -> framing::Bounds {
+        framing::bounds(self.visible_points()).unwrap_or(self.bounds)
+    }
+}
+
 pub fn camera_for(posed: &Posed, orbit: &Orbit, size: [u32; 2]) -> Camera {
-    orbit.camera_of(posed.bounds, &posed.reach, size)
+    stage_camera(posed, orbit, *b"mode", size, 0.0).0
+}
+
+/// The pane camera and the bounds of the geometry the camera sees.
+pub(crate) fn stage_camera(posed: &Posed, orbit: &Orbit, group: [u8; 4], size: [u32; 2], bottom: f32) -> (Camera, framing::Bounds) {
+    let visible = posed.visible_bounds();
+    (fit_orbit(visible, posed.visible_points(), orbit, group, size, bottom), visible)
+}
+
+fn fit_orbit(visible: framing::Bounds, points: &[[f32; 3]], orbit: &Orbit, group: [u8; 4], size: [u32; 2], bottom: f32) -> Camera {
+    let bounds = orbit.on.unwrap_or(visible);
+    if let Some(camera) = orbit.held {
+        return framing::clipped(camera, visible);
+    }
+    let angle = if (orbit.yaw, orbit.pitch) == Preset::ThreeQuarter.angles() {
+        framing::angles(group, bounds)
+    } else {
+        [orbit.yaw, orbit.pitch]
+    };
+    let points = if orbit.on.is_some() { &[] } else { points };
+    let mut camera = framing::fit(bounds, points, angle, size, bottom);
+    camera.exact = None;
+    camera.distance *= orbit.zoom.clamp(0.05, 20.0);
+    camera.target = std::array::from_fn(|i| camera.target[i] + orbit.moved[i]);
+    framing::clipped(camera, visible)
 }
 
 /// Textured: the posed model by the native object renderer, with light or
 /// not `lit`.
 pub fn textured(device: &wgpu::Device, queue: &wgpu::Queue, posed: &Posed, camera: &Camera, size: [u32; 2], lit: bool) -> wgpu::Texture {
+    textured_on(device, queue, posed, camera, size, lit, super::pose_background::Backdrop::Plain)
+}
+
+pub(crate) fn textured_on(device: &wgpu::Device, queue: &wgpu::Queue, posed: &Posed, camera: &Camera, size: [u32; 2], lit: bool, backdrop: super::pose_background::Backdrop) -> wgpu::Texture {
     let body = preview::Posed {
         piece: &posed.piece,
         nodes: &posed.nodes,
@@ -1931,15 +1969,13 @@ pub fn textured(device: &wgpu::Device, queue: &wgpu::Queue, posed: &Posed, camer
     };
     let things = posed.things.iter().map(|t| preview::Posed { piece: &t.piece, nodes: &t.nodes, sphere: t.sphere });
     let all: Vec<_> = std::iter::once(body).chain(things).collect();
-    preview::render_posed(
-        device,
-        queue,
-        &all,
-        camera,
-        size,
-        BACKGROUND,
-        lit,
-    )
+    let (colour, depth) = preview::render_posed_targets(device, queue, &all, camera, size, BACKGROUND, lit);
+    if backdrop == super::pose_background::Backdrop::Grid {
+        let bounds = Some(posed.visible_bounds());
+        super::pose_backdrop_gpu::over_grid(device, queue, &colour, &depth, camera, bounds, BACKGROUND)
+    } else {
+        colour
+    }
 }
 
 /// The picture of `posed` as `state` shows it, as RGBA (`anim.sample`,
@@ -2130,6 +2166,25 @@ mod tests {
             orbit.go_to(None);
             assert_eq!(orbit, Orbit::default(), "all of it again");
         }
+    }
+
+    #[test]
+    fn resizing_and_switching_variants_refits_until_the_view_is_moved() {
+        let vehicle = ([-3.0, -1.0, 0.0], [3.0, 1.0, 2.0]);
+        let turret = (vehicle.0, [3.0, 1.0, 3.5]);
+        let mut orbit = Orbit::default();
+        let view = |b, o: &Orbit, size| fit_orbit(b, &[], o, *b"vehi", size, 0.0);
+        let wide = view(vehicle, &orbit, [1200, 500]);
+        let tall = view(vehicle, &orbit, [260, 850]);
+        assert!(tall.distance > wide.distance);
+        assert_ne!(view(turret, &orbit, [1200, 500]).target, wide.target);
+        let dragged = framing::navigate(wide, vehicle, 2.4, [0.2, 0.0], [0.0; 2], 1.0, [0.5; 2]);
+        orbit.held = Some(dragged);
+        let held = view(turret, &orbit, [260, 850]);
+        assert_eq!(held.eye(), dragged.eye());
+        assert!((0..3).all(|i| (held.forward()[i] - dragged.forward()[i]).abs() < 1e-6));
+        orbit.go_to(None);
+        assert_ne!(view(turret, &orbit, [260, 850]).eye(), held.eye());
     }
 
     /// The next model is seen from the same side, and all of it: how near

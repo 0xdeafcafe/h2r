@@ -92,6 +92,25 @@ fn string_drafts_hold_quit_and_restart_until_answered() {
 }
 
 #[test]
+fn restart_discard_applies_only_to_rows_that_cannot_be_checkpointed() {
+    let t = Temp::new("strings-checkpoint");
+    let mut app = app_with(&t);
+    app.enable_restart_drafts();
+    let key = draft("alpha", "en");
+    app.string_drafts.set(key.clone(), "Draft".into());
+    app.rules.set_text("Unsaved script".into());
+
+    app.dispatch(Action::RestartStudio);
+    let held = rows(&app);
+    assert_eq!(held.len(), 1);
+    assert!(matches!(held[0], PendingEdit::Draft(Draft { item: Item::Rules { .. }, .. })));
+    app.resolve(Answer::Discard);
+    assert!(app.should_quit());
+    assert!(!app.rules.dirty());
+    assert_eq!(app.string_drafts.get(&key), Some("Draft"));
+}
+
+#[test]
 fn a_map_change_asks_about_the_open_maps_strings_only() {
     let t = Temp::new("strings-map");
     let mut app = two_maps(&t);

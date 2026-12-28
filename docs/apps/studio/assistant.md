@@ -28,14 +28,14 @@ conversations, one conversation, and the connections.
 | The end | Stays in view as more comes. A turn of the wheel leaves it, and **Newest** goes back. |
 | A tool | One plain line (`says::line`). It folds open to what it was given and what came back. |
 | A picture | In the text, and large when it is pressed. It is kept beside the conversation. |
-| A change | A card: each value before and after, **Accept**, **Undo**. One that waits in Review has **Pick in Review** instead of Undo. Accepted or undone, the card is one line. |
+| A change | A card: each value before and after, **Accept**, **Take back**. One that waits in Review has **Pick in Review** instead. Accepted or undone, the card is one line. |
 | A step only the owner takes | A card with why, the method and all of its parameters, and a button that runs it as the owner's own call. |
 | A question, or a permission | A card with the choices and a field, or **Allow**, **Always here** and **No**. |
 | The owner's message | Pressed, it has **Edit and send again** and **Copy**. |
 | The box | `Return` sends, `Shift+Return` begins a line. What is sent while it works waits above the box, and goes back into it when pressed. |
 | **Stop** | `Cmd+.`. Pressed twice, it ends the program. |
 
-Undo takes the step back while it is still the newest of its document
+**Take back** reverses the step while it is still the newest of its document
 (`App::can_take_back`); otherwise it is off and says why. Only what is in view
 is laid out, so a long conversation costs no more than a short one
 (`screens/assistant/said.rs`).
@@ -326,7 +326,7 @@ h2studio mcp ── tools.call ──► studio-chat.sock (Listener::chat)
 | Part | Rule |
 |---|---|
 | Socket | `studio-chat.sock` beside the ordinary socket (`studio.sock` gives `studio-chat.sock`), mode 0600, on the ordinary socket's queue. The window opens it with the ordinary one (`main.rs`); `--no-listen` and `--serve` open neither. |
-| Owner's verdicts | `scope::OWNER_ONLY`: `plan.accept`, `look.accept`, `concept.settle`, `review.resolve`, `image.accept`, `image.apply`, `make.like.keep`, `make.code.keep`, `asset.new.keep`, `codex.sign_in`, `codex.sign_out`, `package.enable`, `package.export`, `director.start`, `director.act`, `director.incursion.act`, `director.terrain`, `director.site`, `director.template`, `director.rate`, and `assistant.send`, `assistant.stop` and `assistant.answer`. `scope::chat_call_refusal` reserves `start` and `stop` for the owner on both `director.incursion` and `director.expedition`. Only the owner may call [Incursion](director.md#incursion-api) actions `compose` and `geometry`. The assistant may read `status` and run the offline `check`. Refused before the handler with `REFUSED`, `data: {scope: "chat", why: "owner_only", method}`. Key, picks, Keep and spend confirmations are History's and the handlers' own refusals ([studio-agent.md](studio-agent.md), [Studio agent skill](../../../.claude/skills/h2-studio-agent/SKILL.md)). |
+| Owner's verdicts | `scope::OWNER_ONLY`: `plan.accept`, `look.accept`, `concept.settle`, `review.resolve`, `image.accept`, `image.apply`, `make.picture.keep`, `make.like.keep`, `make.code.keep`, `asset.new.keep`, `codex.sign_in`, `codex.sign_out`, `package.enable`, `package.export`, `director.start`, `director.act`, `director.incursion.act`, `director.terrain`, `director.site`, `director.template`, `director.rate`, and `assistant.send`, `assistant.stop` and `assistant.answer`. `scope::chat_call_refusal` reserves `start` and `stop` for the owner on both `director.incursion` and `director.expedition`. Only the owner may call [Incursion](director.md#incursion-api) actions `compose` and `geometry`. The assistant may read `status` and run the offline `check`. Refused before the handler with `REFUSED`, `data: {scope: "chat", why: "owner_only", method}`. Key, picks, Keep and spend confirmations are History's and the handlers' own refusals ([studio-agent.md](studio-agent.md), [Studio agent skill](../../../.claude/skills/h2-studio-agent/SKILL.md)). |
 | Agent request | While one is open, its gate and attribution ([Agent requests](#agent-requests)). |
 | The owner's bar | `shell.command` is refused (`scope::chat_call_refusal`, `REFUSED`, `data: {scope: "chat", why: "owner_bar", method}`): the assistant calls `command.run` or the method itself. The method a `command.run` row runs passes the same check as the assistant's own call of it (`CommandBar::chat`, set by `Api::take`), so `command.run` of an owner's verdict answers `owner_only` too. |
 | The owner's gates | Publishing, what may cost money, saving over a file, deleting and taking the window away are refused in `Api::call_now` with `data: {scope: "owner", why, button, owner, method, params}` ([The owner's gates](agent-api/studio-tools.md#the-owners-gates)). The panel shows the step as a card with its button. |
@@ -351,7 +351,7 @@ against a process that finds the ordinary socket: that is the owner's API.
 ## Limits
 
 - The browser build has no assistant: a page cannot start the programs that
-  answer, and a key has no safe place in one (`web/gated.rs`).
+  answer, and a key has no safe place in one (`crates/apps/studio/src/web/gated.rs`).
 - API keys need the macOS Keychain or Windows Credential Manager.
 - Skills and servers are not in the browser build either.
 - A link to a repository takes `git`. One that asks for a sign-in is not

@@ -11,7 +11,7 @@ use std::cell::RefCell;
 
 use dear_imgui_rs::{Key, MouseButton, Ui, sys};
 
-use super::tokens as t;
+use super::{bar, tokens as t};
 use super::works::{self, Works};
 use crate::theme;
 
@@ -178,7 +178,9 @@ pub(super) fn begin(ui: &Ui) {
     let [own_tab, own_arrows] = KEYS.with(|k| std::mem::take(&mut k.borrow_mut().own));
     let tab_held = KEYS.with(|k| std::mem::take(&mut k.borrow_mut().tab_held)) && !popup || own_tab;
     if steering() {
-        if clicked || (ui.is_key_pressed(Key::Escape) && !popup && !io.want_text_input()) {
+        let leave = !popup && ui.is_key_pressed_with_repeat(Key::Escape, false)
+            && !ui.is_any_item_active() && !crate::ui::interact::text_active(ui);
+        if clicked || leave {
             steer(false);
         }
     } else if !clicked && !mods && !io.want_text_input() && start_key(ui, popup && !own_arrows, tab_held) {
@@ -304,16 +306,21 @@ pub(super) fn draw(ui: &Ui) {
     if labels.is_empty() {
         return;
     }
+    const HEIGHT: f32 = 14.0;
+    const PAD: f32 = 4.0;
     let _bold = theme::push_bold(ui);
+    let _size = ui.push_font_with_size(None, 11.0);
     let dl = ui.get_foreground_draw_list();
     let mut placed: Vec<([f32; 2], [f32; 2])> = Vec::new();
     let covered = |n: usize| card.as_ref().is_some_and(|c| c.covered[n]);
     for l in labels.iter().enumerate().filter(|(n, _)| !covered(*n)).map(|(_, l)| l) {
-        let [w, h] = ui.calc_text_size(&l.chord);
-        let (a, b) = place(l.min, l.max, [w + 8.0, h + 2.0], screen, &placed);
-        dl.add_rect([a[0] + 1.0, a[1] + 1.0], [b[0] + 1.0, b[1] + 2.0], t::LABEL_SHADE).filled(true).build();
+        let w = ui.calc_text_size(&l.chord)[0].ceil();
+        let (a, b) = place(l.min, l.max, [w + 2.0 * PAD, HEIGHT], screen, &placed);
+        bar::drop_shadow(a, b, 1.0, 3.0, 0.6, |a, b, ink| {
+            dl.add_rect(a, b, ink).filled(true).build();
+        });
         dl.add_rect(a, b, t::TEXT).filled(true).build();
-        dl.add_text([a[0] + 4.0, a[1] + 1.0], t::DOCUMENT, &l.chord);
+        dl.add_text([a[0] + PAD, theme::text_top(ui, a[1], HEIGHT)], t::ON_LIGHT, &l.chord);
         placed.push((a, b));
     }
 }

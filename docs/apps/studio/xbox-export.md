@@ -33,7 +33,7 @@ the level as it is open, unsaved edits too
 | File > Export > **Export map for the original Xbox (2004)...** | makes the file, lists what it leaves out and what it does another way, a line each, then asks where it goes |
 | The menu beside Play | the same two |
 | The box beside Play | the World's switch, over your [devices](design/devices.md#from-anywhere) |
-| The World's bar > **Preview as** | **This game** or **Original Xbox** ([Play it as the original has it](#play-it-as-the-original-has-it)) |
+| The World's bar > **Preview as** (under **View** in a narrow bar) | **This game** or **Original Xbox** ([Play it as the original has it](#play-it-as-the-original-has-it)) |
 | Problems > **Original Xbox** | keeps the check on: it runs again when the level has been left alone for 2 seconds |
 
 The window writes nothing until **Choose where to save...**. With something
@@ -57,7 +57,7 @@ the file as it is.
 |---|---|---|---|
 | Structure, collision, placements, models, animations, strings, cutscenes | the World, Blender, the packages | as they are | kept |
 | The sky, its fog, the planar fog | the sky screen | as they are | kept |
-| Clouds with depth | the sky screen | painted into the sky, standing still | turned into |
+| Clouds with depth | the sky screen | the painted ones they stand in for, standing still ([the sky of a map made here](water-and-sky.md)) | left out |
 | The light of the sky (Evolve) | the sky screen | the lightmaps baked into the level | turned into |
 | Lightmaps of our own bake | the package | the ones in the level, coarser | turned into |
 | A picture larger than any on the disc | its `bitm` tag | half the bytes with the same colours, else a smaller copy of it | turned into |
@@ -83,9 +83,6 @@ does not compile until it says what the original gets of it. The groups are
 `xbox::of_group`. The bounds are `map::CacheTarget::Xbox`'s, and what the
 export takes out of a map is on
 [cache-targets.md](../../formats/map/cache-targets.md).
-
-A sky changed after the level was built with it is not the one in the map, so
-its clouds cannot be painted there: the check says to build the level again.
 
 ## Play it as the original has it
 

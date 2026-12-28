@@ -182,13 +182,15 @@ impl App {
         serde_json::from_slice(&data).map_err(|e| format!("{}: {e}", file.display()))
     }
 
-    pub(crate) fn keep_change_set(&self, set: &ChangeSet) -> Result<(), String> {
+    pub(crate) fn keep_change_set(&mut self, set: &ChangeSet) -> Result<(), String> {
         let file = self.change_set_file(&set.id)?;
         let write = || -> std::io::Result<()> {
             std::fs::create_dir_all(file.parent().expect("a file in the data folder"))?;
             content::store::write_atomic(&file, &serde_json::to_vec_pretty(set)?)
         };
-        write().map_err(|e| format!("{}: {e}", file.display()))
+        write().map_err(|e| format!("{}: {e}", file.display()))?;
+        self.compared = Compared::default();
+        Ok(())
     }
 
     /// Whether the owner takes edit `row` of set `id` over their own.
@@ -197,9 +199,7 @@ impl App {
         let there = set.entries.len();
         let entry = set.entries.get_mut(row).ok_or_else(|| format!("row {row}: the set has {there}, from 0"))?;
         entry.take = take;
-        self.keep_change_set(&set)?;
-        self.compared = Compared::default();
-        Ok(())
+        self.keep_change_set(&set)
     }
 
     /// Whether the owner leaves the edits `rows` of set `id` out.
@@ -208,9 +208,7 @@ impl App {
         for row in rows {
             set.entries.get_mut(*row).ok_or_else(|| format!("row {row}: the set has fewer"))?.out = out;
         }
-        self.keep_change_set(&set)?;
-        self.compared = Compared::default();
-        Ok(())
+        self.keep_change_set(&set)
     }
 
     /// What the edits a comparison was made over were, without comparing.

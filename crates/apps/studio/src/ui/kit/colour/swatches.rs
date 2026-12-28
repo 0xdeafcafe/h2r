@@ -9,7 +9,7 @@
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
-use dear_imgui_rs::{Key, StyleVar, Ui};
+use dear_imgui_rs::{StyleVar, Ui};
 
 use super::gradient::{paint, squares};
 use super::stops::{Along, Clip};
@@ -21,9 +21,10 @@ use crate::ui::kit::drag::{self, Cargo, Carried};
 use crate::ui::kit::field::TextField;
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::menu::{self, MenuRow};
+use crate::ui::kit::rename::{self, Draft};
 use crate::ui::kit::tips::{Bound, Tip};
 use crate::ui::kit::tokens::{self as t, size, space};
-use crate::ui::kit::touch::{Touch, end_at, fill, line, mid, over, scroll, text, tight, touch};
+use crate::ui::kit::touch::{Touch, end_at, fill_value, line, mid, over, scroll, text, tight, touch};
 
 /// A swatch, the gap between two, a set's row and the names before them.
 const CHIP: f32 = 20.0;
@@ -127,7 +128,7 @@ thread_local! {
     /// gathering.
     static WANTED: Cell<bool> = const { Cell::new(false) };
     /// What is being named, its name so far, and that the box is new.
-    static NAMING: RefCell<Option<(String, String, bool)>> = const { RefCell::new(None) };
+    static NAMING: RefCell<Option<Draft<String>>> = const { RefCell::new(None) };
     /// Something the game's sets wait for (`Reading the disc`).
     static BUSY: RefCell<Option<String>> = const { RefCell::new(None) };
     /// The sets that show every colour, by their keys.
@@ -216,7 +217,7 @@ pub(super) fn rows(ui: &Ui, wide: f32, tall: f32, now: Colour) -> Option<Colour>
     let mut picked = None;
     room(ui, "##colour-sets", wide, tall, || {
         // The room the bar of a list that scrolls takes.
-        let wide = if tall.is_finite() && HIGH.get() > tall { wide - space::EDGE } else { wide };
+        let wide = if tall.is_finite() && HIGH.get() > tall { wide - space::edge() } else { wide };
         let has = |source| order.iter().any(|n| sets[*n].source == source);
         let (own, game) = (has(Source::Own), has(Source::Game));
         let mut first = true;
@@ -250,7 +251,7 @@ fn yours(ui: &Ui, wide: f32, now: Colour) {
     let [x, y] = ui.cursor_screen_pos();
     let dl = theme::paint();
     text(ui, &dl, x, y, ROW, NAME_W, t::LABEL, "Yours");
-    text(ui, &dl, x + NAME_W + space::EDGE, y, ROW, wide - NAME_W - space::EDGE - size::TOOL, t::DIM, "The star keeps a colour here");
+    text(ui, &dl, x + NAME_W + space::edge(), y, ROW, wide - NAME_W - space::edge() - size::TOOL, t::DIM, "The star keeps a colour here");
     ui.set_cursor_screen_pos([x + wide - size::TOOL, y]);
     more(ui, now);
     let takes = |c: &Carried| matches!(c.what, Cargo::Colour(_)).then(|| Ok("Keep it in Yours".to_owned()));
@@ -264,9 +265,9 @@ fn yours(ui: &Ui, wide: f32, now: Colour) {
 fn unread(ui: &Ui, wide: f32) {
     let [x, y] = ui.cursor_screen_pos();
     text(ui, &theme::paint(), x, y, ROW, NAME_W, t::LABEL, "The game's");
-    let left = x + NAME_W + space::EDGE;
+    let left = x + NAME_W + space::edge();
     if let Some(busy) = BUSY.with(|b| b.borrow().clone()) {
-        text(ui, &theme::paint(), left, y, ROW, wide - NAME_W - space::EDGE, t::DIM, &busy);
+        text(ui, &theme::paint(), left, y, ROW, wide - NAME_W - space::edge(), t::DIM, &busy);
     } else {
         ui.set_cursor_screen_pos([left, mid(y, ROW, size::BUTTON)]);
         let does = "Reads the colours of the Covenant, the Forerunners, the humans and each level's sky from your disc";
@@ -308,8 +309,8 @@ fn row(ui: &Ui, set: &Set, wide: f32, now: Colour, adds: bool) -> Option<Colour>
     let [x, y] = ui.cursor_screen_pos();
     let own = set.source == Source::Own;
     head(ui, set, now);
-    let left = x + NAME_W + space::EDGE;
-    let room = wide - NAME_W - space::EDGE - if adds { size::TOOL } else { 0.0 };
+    let left = x + NAME_W + space::edge();
+    let room = wide - NAME_W - space::edge() - if adds { size::TOOL } else { 0.0 };
     let all = set.swatches.len();
     let too_many = all > fit(room);
     let open = too_many && OPENED.with(|o| o.borrow().contains(&set.key));
@@ -350,35 +351,44 @@ fn row(ui: &Ui, set: &Set, wide: f32, now: Colour, adds: bool) -> Option<Colour>
 
 /// The box `key` is named in, while it is: what it is called now goes to
 /// `done` when that is another name.
-fn naming(ui: &Ui, key: &str, name: &str, width: f32, done: impl FnOnce(String)) -> bool {
-    let Some((mut words, new)) = NAMING.with(|n| n.borrow().as_ref().filter(|(k, ..)| k == key).map(|(_, w, new)| (w.clone(), *new))) else { return false };
-    if new {
-        ui.set_keyboard_focus_here();
-    }
+fn naming(ui: &Ui, key: &str, width: f32, done: impl FnOnce(String)) -> bool {
+    let Some(mut draft) = NAMING.with_borrow_mut(|n| n.take_if(|draft| draft.of == key)) else { return false };
     let [x, y] = ui.cursor_screen_pos();
-    ui.set_cursor_screen_pos([x, mid(y, ROW, size::FIELD)]);
-    TextField::new(&format!("colour-name-{key}"), Tip::new("Name", "What it is called. Return keeps it"), "Name", width).show(ui, &mut words);
-    let (left, escape) = (ui.is_item_deactivated(), ui.is_key_pressed(Key::Escape));
-    if left {
-        NAMING.with(|n| *n.borrow_mut() = None);
-        let words = words.trim();
-        if !escape && !words.is_empty() && words != name {
-            done(words.to_owned());
+    ui.set_cursor_screen_pos([x, mid(y, ROW, size::field())]);
+    let tip = Tip::new("Name", "Return keeps it. Escape puts it back");
+    let id = format!("colour-name-{key}");
+    let field = TextField::new(&id, tip, "Name", width);
+    match draft.show(ui, field) {
+        Some(Some(name)) => {
+            NAMING.with_borrow_mut(|n| *n = Some(draft));
+            done(name);
         }
-    } else {
-        NAMING.with(|n| *n.borrow_mut() = Some((key.to_owned(), words, false)));
+        Some(None) => {}
+        None => NAMING.with_borrow_mut(|n| *n = Some(draft)),
     }
     true
 }
 
+/// Return the app's answer to the field that sent the rename.
+pub(crate) fn rename_answer(key: &str, answer: Result<(), String>) {
+    NAMING.with_borrow_mut(|n| {
+        if let Some(mut draft) = n.take_if(|draft| draft.of == key)
+            && let Err(why) = answer
+        {
+            draft.refuse(why);
+            *n = Some(draft);
+        }
+    });
+}
+
 fn rename(key: &str, name: &str) {
-    NAMING.with(|n| *n.borrow_mut() = Some((key.to_owned(), name.to_owned(), true)));
+    NAMING.with(|n| *n.borrow_mut() = Some(Draft::new(key.to_owned(), name)));
 }
 
 /// A set's name, and what is done with all of it.
 fn head(ui: &Ui, set: &Set, now: Colour) {
     let [x, y] = ui.cursor_screen_pos();
-    if naming(ui, &set.key, &set.name, NAME_W, |name| ask(Ask::Rename { set: set.key.clone(), name })) {
+    if naming(ui, &set.key, NAME_W, |name| ask(Ask::Rename { set: set.key.clone(), name })) {
         return;
     }
     let count = match set.swatches.len() {
@@ -389,6 +399,9 @@ fn head(ui: &Ui, set: &Set, now: Colour) {
     let on = tight(ui, || touch(ui, &format!("##colour-set-{}", set.key), [NAME_W, ROW], &tip));
     text(ui, &theme::paint(), x, y, ROW, NAME_W, on.ease(t::LABEL, t::TEXT, t::TEXT), &set.name);
     on.ring(ui, &theme::paint(), false);
+    if set.source == Source::Own && rename::requested(ui, &on) {
+        rename(&set.key, &set.name);
+    }
     let list = format!("##colour-set-list-{}", set.key);
     if on.clicked || on.asks_menu(ui) {
         menu::open_below(ui, &list, false);
@@ -404,7 +417,7 @@ fn head(ui: &Ui, set: &Set, now: Colour) {
         if MenuRow::new("add", "Add this colour").icon(Icon::Add).show(ui) {
             ask(Ask::Put { set: set.key.clone(), colour: now });
         }
-        if MenuRow::new("rename", "Rename").show(ui) {
+        if MenuRow::new("rename", "Rename").does("Changes the name shown here").key(Bound::Own("F2")).show(ui) {
             rename(&set.key, &set.name);
         }
         menu::rule(ui);
@@ -423,7 +436,7 @@ fn chip(ui: &Ui, set: &Set, n: usize, s: &Swatch, now: Colour) -> bool {
     let tip = Tip::new(&name, &does).beside();
     let on = tight(ui, || touch(ui, &format!("##colour-chip-{}-{n}", set.key), [CHIP; 2], &tip));
     let dl = theme::paint();
-    fill(&dl, on.min, on.max, s.colour.ink());
+    fill_value(&dl, on.min, on.max, s.colour.ink());
     if s.colour.strength > 1.0 {
         // A light over white has a white corner.
         dl.add_poly(&[[on.max[0] - 6.0, on.min[1]], [on.max[0], on.min[1]], [on.max[0], on.min[1] + 6.0]], theme::ink([1.0; 4]));
@@ -461,12 +474,12 @@ pub(super) fn gradients(ui: &Ui, wide: f32, tall: f32, this: &Clip, refuses: imp
     let [x, y] = ui.cursor_screen_pos();
     let keep = Button::new("colour-gradient-keep", "Keep this one", "Puts it with these, saved with the package").tone(Tone::Link);
     let w = keep.natural(ui);
-    text(ui, &theme::paint(), x, y, size::ROW, wide - w - space::EDGE, t::DIM, "Gradients kept");
-    ui.set_cursor_screen_pos([x + wide - w, mid(y, size::ROW, size::BUTTON)]);
+    text(ui, &theme::paint(), x, y, size::row(), wide - w - space::edge(), t::DIM, "Gradients kept");
+    ui.set_cursor_screen_pos([x + wide - w, mid(y, size::row(), size::BUTTON)]);
     if keep.show(ui) {
         ask(Ask::KeepGradient(this.clone()));
     }
-    end_at(ui, [x, y + size::ROW + space::ICON]);
+    end_at(ui, [x, y + size::row() + space::icon()]);
     let mut picked = None;
     room(ui, "##colour-gradients", wide, tall, || {
         if all.is_empty() {
@@ -486,8 +499,8 @@ pub(super) fn gradients(ui: &Ui, wide: f32, tall: f32, this: &Clip, refuses: imp
 /// One of them. Whether it was picked.
 fn gradient(ui: &Ui, g: &KeptGradient, wide: f32, off: Option<&'static str>) -> bool {
     let [x, y] = ui.cursor_screen_pos();
-    let (left, long) = (x + BAR_NAME + space::EDGE, wide - BAR_NAME - space::EDGE);
-    if naming(ui, &g.key, &g.name, wide, |name| ask(Ask::RenameGradient { key: g.key.clone(), name })) {
+    let (left, long) = (x + BAR_NAME + space::edge(), wide - BAR_NAME - space::edge());
+    if naming(ui, &g.key, wide, |name| ask(Ask::RenameGradient { key: g.key.clone(), name })) {
         end_at(ui, [x, y + ROW]);
         return false;
     }
@@ -505,6 +518,9 @@ fn gradient(ui: &Ui, g: &KeptGradient, wide: f32, off: Option<&'static str>) -> 
         line(&dl, a, b, on.ease(t::FIELD_LINE, t::TEXT, t::ACCENT));
         on.ring(ui, &dl, false);
         drag::carry(ui, &on, || Carried { what: Cargo::Gradient(g.clip.clone()), name: g.name.clone(), icon: Icon::Colour, picture: None, count: 1 });
+        if off.is_none() && rename::requested(ui, &on) {
+            rename(&g.key, &g.name);
+        }
         let list = format!("##colour-gradient-menu-{}", g.key);
         if on.asks_menu(ui) {
             menu::open_here(ui, &list);
@@ -513,7 +529,7 @@ fn gradient(ui: &Ui, g: &KeptGradient, wide: f32, off: Option<&'static str>) -> 
             if MenuRow::new("copy", "Copy the gradient").icon(Icon::Copy).show(ui) {
                 super::strip::copy(g.clip.clone());
             }
-            if MenuRow::new("rename", "Rename").show(ui) {
+            if MenuRow::new("rename", "Rename").does("Changes the name shown here").key(Bound::Own("F2")).show(ui) {
                 rename(&g.key, &g.name);
             }
             menu::rule(ui);
@@ -535,7 +551,7 @@ mod tests {
     fn as_many_swatches_as_fit_are_in_a_row() {
         assert_eq!((fit(20.0), fit(42.0), fit(41.0)), (1, 2, 1));
         assert_eq!(fit(0.0), 1, "there is always one, so a row ends");
-        assert_eq!((fit(320.0 - NAME_W - space::EDGE), fit(288.0 - NAME_W - space::EDGE)), (11, 9));
+        assert_eq!((fit(320.0 - NAME_W - space::edge()), fit(288.0 - NAME_W - space::edge())), (11, 9));
     }
 
     #[test]

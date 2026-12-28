@@ -305,7 +305,7 @@ fn begin(ui: &Ui, list: &str, on: &Touch, mut o: Open) {
 /// Puts the window beside the field at `field`, unless its title was dragged.
 fn stand(ui: &Ui, field: [[f32; 2]; 2]) {
     if !AT.get().1 {
-        let size = [W + 2.0 * space::EDGE, HIGH.get()];
+        let size = [W + 2.0 * space::edge(), HIGH.get()];
         AT.set((pane::beside(root().1, field, size, ui.io().display_size()), false));
     }
 }
@@ -448,11 +448,14 @@ fn window(ui: &Ui, list: &str, id: u32, field: [[f32; 2]; 2]) -> Option<(Open, O
     }
     let (mut at, put) = AT.get();
     let put = pane::moved(ui, "colour", &mut at) || put;
-    let at = pane::inside(at, [W + 2.0 * space::EDGE, HIGH.get()], ui.io().display_size());
+    let at = pane::inside(at, [W + 2.0 * space::edge(), HIGH.get()], ui.io().display_size());
     AT.set((at, put));
     popup_anchor::next_at(at);
     let style = theme::popup_style(ui);
-    let bare = (ui.push_style_var(StyleVar::WindowPadding([0.0; 2])), ui.push_style_var(StyleVar::WindowBorderSize(0.0)), ui.push_style_var(StyleVar::PopupBorderSize(0.0)));
+    let bare = theme::Around::default()
+        .pair(sys::ImGuiStyleVar_WindowPadding, [0.0; 2])
+        .one(sys::ImGuiStyleVar_WindowBorderSize, 0.0)
+        .one(sys::ImGuiStyleVar_PopupBorderSize, 0.0);
     let popup = popup_anchor::begin_placed(ui, list);
     drop(bare);
     drop(style);

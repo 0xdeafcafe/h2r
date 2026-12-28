@@ -19,7 +19,8 @@ use crate::ui::kit::field::{self, Combo, Number, TextField, area};
 use crate::ui::kit::form::Property;
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::menu::MenuRow;
-use crate::ui::kit::tips::Tip;
+use crate::ui::kit::rename::{self, Draft};
+use crate::ui::kit::tips::{Bound, Tip};
 use crate::ui::kit::tokens::{size, space};
 use crate::ui::kit::touch::{end_at, scroll};
 use crate::ui::screens::parts::{opens, words_in};
@@ -42,6 +43,7 @@ pub(super) struct About {
     find: String,
     picked: bool,
     words: bool,
+    title: Option<Draft<(usize, String)>>,
     players: bool,
     old: bool,
     games: bool,
@@ -49,7 +51,7 @@ pub(super) struct About {
 
 impl Default for About {
     fn default() -> Self {
-        Self { ask: None, find: String::new(), picked: true, words: true, players: true, old: true, games: false }
+        Self { ask: None, find: String::new(), picked: true, words: true, title: None, players: true, old: true, games: false }
     }
 }
 
@@ -78,11 +80,17 @@ fn count(ui: &Ui, id: &str, tip: Tip<'_>, now: u32, ends: [u32; 2]) -> Option<u3
 }
 
 impl About {
+    pub(super) fn rename(&mut self, h: &EditHopper) {
+        self.words = true;
+        self.title = Some(Draft::new((h.index, h.title.clone()), &h.title));
+    }
+
     /// `on` is the row of the entry picked on the page.
     pub(super) fn draw(&mut self, cx: &mut Cx<'_, '_>, h: &EditHopper, on: Option<usize>, writing: &mut Writing) {
         let ui = cx.ui;
         scroll(ui, "##playlist-about", cx.room, || {
             if model::is_unused(h) {
+                self.title = None;
                 return words_in(ui, "There is no playlist here yet. Pick what to make of it on the page.");
             }
             if let Some(n) = on {
@@ -175,23 +183,41 @@ impl About {
     fn words(&mut self, cx: &mut Cx<'_, '_>, h: &EditHopper, writing: &mut Writing) {
         let ui = cx.ui;
         if !opens(ui, "playlist-words", "Words", "", &mut self.words) {
+            self.title = None;
             return;
         }
-        let tip = Tip::new("Title", "What players pick it by");
-        let mut title = h.title.clone();
-        let mut changed = false;
-        property("playlist-title", tip).show(ui, |w, _| {
-            changed = TextField::new("playlist-title", tip, "Team Slayer", (w - BYTES_W).max(60.0)).show(ui, &mut title);
+        let tip = Tip::new("Title", "What players pick it by. Return keeps it and Escape puts it back").key(Bound::Own("F2"));
+        let of = (h.index, h.title.clone());
+        let existing = self.title.take().filter(|draft| draft.of == of);
+        let editing = existing.is_some();
+        let mut draft = existing.unwrap_or_else(|| Draft::new(of, &h.title).unfocused());
+        let title = |text| PlaylistEdit::Title { playlist: h.index, text };
+        property("playlist-title", tip).show(ui, |w, label| {
+            let field = TextField::new("playlist-title", tip, "Team Slayer", (w - BYTES_W).max(60.0));
+            let answer = draft.show_checked(ui, field, |name| title(name.to_owned()).text_refusal().map_or(Ok(()), Err));
+            let f2 = rename::focused(ui) || rename::requested(ui, label);
+            let active = ui.is_item_active();
             bar::next(ui);
-            field::note(ui, &format!("{}/{MAX_TITLE}", title.len()));
+            field::note(ui, &format!("{}/{MAX_TITLE}", draft.text().len()));
+            match answer {
+                Some(Some(name)) => edit(cx, title(name)),
+                Some(None) => {}
+                None if editing || f2 || active => {
+                    if f2 && !active {
+                        draft.focus();
+                    }
+                    self.title = Some(draft);
+                }
+                None => {}
+            }
         });
-        // Text past the file's room stays as it was typed, and Save waits
-        // for it: nothing is cut without a word.
-        if h.title.len() > MAX_TITLE && button(ui, Button::new("playlist-title-cut", "Shorten it", "Cuts the title to what the file has room for")) {
-            (title, changed) = (model::clip(&title, MAX_TITLE), true);
-        }
-        if changed {
-            writing.write(cx.app, "title", |h| h.title = title);
+        let typed = self.title.as_ref().map_or(h.title.as_str(), Draft::text);
+        let clipped = (typed.len() > MAX_TITLE).then(|| model::clip(typed, MAX_TITLE)).filter(|text| !text.trim().is_empty());
+        if let Some(clipped) = clipped
+            && button(ui, Button::new("playlist-title-cut", "Shorten it", "Cuts the title to what the file has room for"))
+        {
+            self.title = None;
+            edit(cx, title(clipped));
         }
 
         let tip = Tip::new("Description", "What players read under it in the lobby");

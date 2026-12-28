@@ -24,6 +24,7 @@ use crate::ui::kit::feedback::Level;
 use crate::ui::kit::field::{Number, TextField};
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::menu::{self, MenuRow};
+use crate::ui::kit::rename::Draft;
 use crate::ui::kit::row::Row;
 use crate::ui::kit::tips::{Bound, Tip};
 use crate::ui::kit::tokens::{self as t, size, space};
@@ -160,6 +161,7 @@ enum Do {
     Only,
     OverAll,
     Key,
+    Rename,
 }
 
 /// A mist as a row has it.
@@ -219,7 +221,7 @@ pub(in crate::ui::screens::world) fn under_the_level(ui: &Ui, app: &App, on: boo
 
 /// Every mist of the level. `off` is why those that stand somewhere are not
 /// drawn.
-pub(super) fn list(cx: &mut Cx<'_, '_>, off: Option<&str>) -> Result<(), String> {
+pub(super) fn list(cx: &mut Cx<'_, '_>, off: Option<&str>, naming: &mut Option<Draft<String>>) -> Result<(), String> {
     let ui = cx.ui;
     let picked = cx.app.placed_mist().map(|p| p.id.clone());
     let mut done = Ok(());
@@ -230,6 +232,15 @@ pub(super) fn list(cx: &mut Cx<'_, '_>, off: Option<&str>) -> Result<(), String>
         if id.is_none() {
             // It is not one of those that go up and down.
             placed = top + size::ROW;
+        }
+        if let Some(draft) = naming.as_mut().filter(|draft| id.as_ref() == Some(&draft.of)) {
+            if draft.row_checked(ui, "fog-place-rename", size::ROW, |name| {
+                cx.app.fog.placing.pick(id.clone());
+                cx.app.mist_rename(name)
+            }).is_some() {
+                *naming = None;
+            }
+            continue;
         }
         let part = id.as_ref().map_or_else(|| "fog-whole".to_owned(), |id| format!("fog-place-{id}"));
         let why = off.filter(|_| id.is_some());
@@ -267,6 +278,10 @@ pub(super) fn list(cx: &mut Cx<'_, '_>, off: Option<&str>) -> Result<(), String>
         } else if row.clicked || (row.at.asks_menu(ui) && picked != id) {
             cx.app.fog.placing.pick(id.clone());
         }
+        if row.rename && why.is_none() && let Some(id) = id.as_ref() {
+            *naming = Some(Draft::new(id.clone(), &name));
+            crate::perf::keep_drawing("mist rename");
+        }
         if let Some(_menu) = menu::context(ui, &part, &row.at)
             && let Some(what) = row_menu(ui, cx.app, id.is_some(), hidden, off)
         {
@@ -278,6 +293,13 @@ pub(super) fn list(cx: &mut Cx<'_, '_>, off: Option<&str>) -> Result<(), String>
                 Do::Only => cx.app.mist_only(id.as_deref()),
                 Do::OverAll => cx.app.mist_over_all(),
                 Do::Key => cx.app.mist_key_here(),
+                Do::Rename => {
+                    if let Some(id) = id {
+                        *naming = Some(Draft::new(id, &name));
+                        crate::perf::keep_drawing("mist rename");
+                    }
+                    Ok(())
+                }
             });
         }
     }
@@ -306,6 +328,7 @@ fn row_menu(ui: &Ui, app: &App, placed: bool, hidden: bool, off: Option<&str>) -
     line(MenuRow::new("fog-row-key", "Key it here").does("Keeps all it is now at this hour").icon(Icon::Key).key(Bound::Panel("Key the mist at this hour")).off(off), Do::Key);
     let whole = (!placed).then_some("It lies over the whole level");
     menu::rule(ui);
+    line(MenuRow::new("fog-row-rename", "Rename").does("Changes the mist name").key(Bound::Own("F2")).off(whole.or(off)), Do::Rename);
     let key = Bound::Shell;
     line(MenuRow::new("fog-row-copy", "Copy").does("To paste in this level or in another").icon(Icon::Copy).key(key(Command::Copy)).off(whole), Do::Act(FogAction::Copy));
     let text = crate::ui::interact::system_text(ui).filter(|text| Clip::read(text).is_some());
@@ -322,7 +345,7 @@ fn row_menu(ui: &Ui, app: &App, placed: bool, hidden: bool, off: Option<&str>) -
 
 /// The picked one's name as it is typed, and the picture of its paint.
 pub(super) struct Picked {
-    typed: Option<(String, String)>,
+    typed: Option<Draft<String>>,
     paint: swatch::Made<Plan>,
 }
 
@@ -349,10 +372,9 @@ impl Picked {
         let ground = was.ground.is_some();
         let (mut on, mut remove) = (ground, false);
         if open {
-            let named = self.name(cx, &was.id);
-            if named != Ok(false) {
+            if self.name(cx, &was.id) {
                 // Its numbers are under its other name from the next frame.
-                return named.map(drop);
+                return Ok(());
             }
             shape(ui, was, &mut now);
             land::tick(ui, "fog-ground", "Lies", "On the ground", "It goes up and down with the ground, and its floor and ceiling are over it", &mut on);
@@ -433,23 +455,23 @@ impl Picked {
     }
 
     /// What it is called, which Return keeps. Whether it has another name.
-    fn name(&mut self, cx: &mut Cx<'_, '_>, id: &str) -> Result<bool, String> {
+    fn name(&mut self, cx: &mut Cx<'_, '_>, id: &str) -> bool {
         let ui = cx.ui;
-        let mut text = self.typed.take().filter(|(of, _)| of == id).map_or_else(|| words(id), |(_, text)| text);
+        if self.typed.as_ref().is_none_or(|draft| draft.of != id) {
+            self.typed = Some(Draft::new(id.to_owned(), &words(id)).unfocused());
+        }
         let tip = Tip::new("Name", "What it is called here and in the fog's file");
-        let mut asked = None;
+        let mut finished = None;
         land::property(ui, "fog-name", tip, None, |w| {
-            TextField::new("fog-name", tip, "", w).show(ui, &mut text);
-            if ui.is_item_active() {
-                self.typed = Some((id.to_owned(), text.clone()));
-            } else if ui.is_item_deactivated_after_edit() {
-                asked = Some(text);
+            if let Some(draft) = &mut self.typed {
+                let field = TextField::new("fog-name", tip, "", w);
+                finished = draft.show_checked(ui, field, |name| cx.app.mist_rename(name));
             }
         });
-        match asked {
-            Some(name) => cx.app.mist_rename(&name).map(|()| true),
-            None => Ok(false),
+        if finished.is_some() {
+            self.typed = None;
         }
+        matches!(finished, Some(Some(_)))
     }
 }
 

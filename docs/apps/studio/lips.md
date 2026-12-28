@@ -8,8 +8,11 @@ A `snd!` that is speech opens with **Wave** and **Lips** at its top. Lips
 shows the face of who says the line over its words, the shape for each part
 of them and the curve the game plays.
 
+**Preview settings** holds **Speaker**, **Take** when there are several, and
+**Seen from**. **Show** picks what is drawn over the face.
+
 ```text
- Wave|Lips  Speaker  Take  | from the sound, or from, from the words | undo     Seen from Show | light
+ Wave|Lips  | from the sound, or from, from the words | undo      Preview settings | Show | light
 +-------------+--------------------------------------------------+--------------------+
 | Lines       |                                                  | Properties         |
 | by scene    |              the speaker's face                  |  Mouth at 0.42 s   |

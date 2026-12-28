@@ -163,6 +163,11 @@ impl Client {
         let mut went = 0;
         for n in needs {
             if !told(went, all) {
+                // The device closes after saving the blocks it has read.
+                // Wait for that close before the caller can try again.
+                if self.writes.finish_sending().is_ok() {
+                    let _ = io::copy(&mut self.reads, &mut io::sink());
+                }
                 self.ends.end();
                 bail!(Stopped);
             }

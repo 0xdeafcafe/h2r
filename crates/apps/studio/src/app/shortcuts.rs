@@ -642,6 +642,13 @@ pub const TABLE: &[Shortcut] = &[
     // The Scene list.
     shell(key("Up"), X::Outliner, C::RowUp, "The placement above"),
     shell(key("Down"), X::Outliner, C::RowDown, "The placement below"),
+    over(panel(key("Home"), X::Outliner, "First visible placement")),
+    over(panel(key("End"), X::Outliner, "Last visible placement")),
+    panel(key("PageUp"), X::Outliner, "A page of placements up"),
+    panel(key("PageDown"), X::Outliner, "A page of placements down"),
+    panel(shift("Up"), X::Outliner, "Extend to the placement above"),
+    panel(shift("Down"), X::Outliner, "Extend to the placement below"),
+    panel(cmd("A"), X::Outliner, "Select all visible placements"),
     shell(key("Enter"), X::Outliner, C::Frame, "Frame the selection"),
     // Edit mode: the keymap's own rows follow in `all`.
     over(panel(key("Tab"), X::MeshEdit, "Leave edit mode")),
@@ -879,9 +886,10 @@ pub const TABLE: &[Shortcut] = &[
     panel(key("/"), X::History, "Find in History"),
     panel(key("O"), X::History, "Open what the entry changed"),
     // The Make page (`ui::screens::maker`).
-    panel(key("1"), X::Maker, "Pictures like another"),
+    panel(key("1"), X::Maker, "Pictures"),
     panel(key("2"), X::Maker, "A picture or a sound from code"),
     over(panel(cmd("Enter"), X::Maker, "Make them, or run the script")),
+    panel(cmd("V"), X::Maker, "Paste a reference picture"),
     panel(key("Left"), X::Maker, "The picture before"),
     panel(key("Right"), X::Maker, "The picture after"),
     panel(key("K"), X::Maker, "Keep what was made"),
@@ -1209,11 +1217,28 @@ pub fn resolve(leaf: Context, chord: Chord) -> Option<Command> {
     }
 }
 
+/// A flag list may start a search on an unbound letter.
+pub(crate) fn tag_letter_bound(letter: char, shift: bool) -> bool {
+    TABLE.iter().any(|row| {
+        Context::TagData.within(row.context)
+            && !row.chord.cmd && !row.chord.ctrl && !row.chord.alt
+            && row.chord.shift == shift
+            && row.chord.key.len() == 1
+            && row.chord.key.starts_with(letter.to_ascii_uppercase())
+    })
+}
+
 /// What answers a chord.
 enum Nearest {
     Row(&'static Shortcut),
     /// Edit mode's keymap.
     Mesh,
+}
+
+/// A row can supply text only where neither a panel nor the shell owns
+/// Copy. A panel command also returns None from resolve().
+pub(crate) fn row_can_copy(leaf: Context) -> bool {
+    nearest(leaf, cmd("C")).is_none()
 }
 
 fn nearest(leaf: Context, chord: Chord) -> Option<Nearest> {

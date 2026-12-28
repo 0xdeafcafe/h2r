@@ -156,7 +156,7 @@ What each waits for:
 | Cinematic: played in the game, a look through a shot there, a take | a running game |
 | Lips: a new line, and the mouth drawn from one | a voice, which is a program on the computer |
 | Model: one put together of pieces | the native `app::extract`, which reads the pieces out of the game's models |
-| Preview: Drive, Fire and Damage | the running game |
+| Preview: Drive, Fire and live Damage | The browser has no running game. The controls are disabled with an explanation beside the still (`ui/screens/tag/browser.rs`) |
 
 ### Geometry in a page
 
@@ -344,7 +344,7 @@ Plain data the game and the viewport share needs no trait and sits with the view
 | the light of the hour | yes, on the level and the ground (`app::environment::picture_light`): that of the level's own sky, else the time of day over the map's sun. No shadows |
 | the ground's sheet | yes, in the colours of its layers (`viewport/ground_picture.rs`), over the level's shape; the blocks a stroke changed are uploaded again. In a map made here the sheet stands in for the ground that is built (`Viewport::leave_native_out`), and is not drawn while it is as built |
 | the level's own sky, fog and mist | yes, by `level_picture::dress` and `level_picture::air`: the dome at 64 rows while a control is dragged and 512 at rest (a build's has more). A view with no perspective has none of them |
-| the clouds with depth | yes, by the game's own pass (`level_picture::clouds`), with their shade on the level. Their light is that of the level's own sky, else the hour's (`clouds_render::over_level`). While there is wind on them the picture is drawn every frame |
+| the clouds with depth | by the game's own pass (`level_picture::clouds`), with their shade on the level, where the sky paints none; else the painted ones, whole. Their light is that of the level's own sky, else the hour's (`clouds_render::over_level`). While there is wind on them the picture is drawn every frame |
 | water | yes, by `level_picture::dress`, in the colour of its look, with its ripples and what it mirrors of the level's own sky. Placed water is a flat pool in one colour (`viewport/water_picture.rs`) |
 | placements | their models ([below](#the-levels-objects)); a mark where there is none |
 | the sky model, the screen fog, the level's decals and plants | yes, by `level-view`'s layers ([below](#the-levels-sky-decals-and-plants)) |

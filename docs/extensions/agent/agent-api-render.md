@@ -1250,8 +1250,8 @@ cube's numbers and the sun the clouds are lit by. It takes no params.
 
 ```json
 {"map": "bloodgulch", "generation": 4,
- "in_force": {"format": 1, "coverage": 0.05, "altitude": 276.2, "...": "..."},
- "yaml": "format: 1\ncoverage: 0.05\n...",
+ "in_force": {"format": 1, "coverage": 1.0, "altitude": 726.2, "...": "..."},
+ "yaml": "format: 1\ncoverage: 1.0\n...",
  "overrides": {"coverage": 0.3},
  "source": "level",
  "path": "/data/tags/halo1/levels/bloodgulch/clouds.yaml",
@@ -1259,7 +1259,7 @@ cube's numbers and the sun the clouds are lit by. It takes no params.
  "level": {"data_root": "/data", "built_for": "halo1",
            "file": "/data/tags/halo1/levels/bloodgulch/clouds.yaml",
            "file_exists": true, "world_file": "/data/tags/halo1/levels/bloodgulch/world.yaml", "world_file_exists": true, "missing": null},
- "tag": null, "painted_listed": [], "live_edits": 0,
+ "tag": null, "painted_listed": [], "kind": "depth", "live_edits": 0,
  "world": {"source": "level", "tag": null, "in_force": {"kind": "ring", "...": "..."}},
  "sky": {"cube": {"held": true, "peak": 0.41, "mean": 0.22,
                   "ambient": [0.04, 0.04, 0.09], "bounce": [0.05, 0.05, 0.08],
@@ -1272,15 +1272,13 @@ cube's numbers and the sun the clouds are lit by. It takes no params.
 
 | Field | Is |
 |---|---|
-| `in_force` | `sky_clouds::get`, what the frame graph draws when Graphics > Clouds is On: the loaded layer with the session's overrides over it; `null`: no clouds |
+| `in_force` | `sky_clouds::get`, what the frame graph draws when Graphics > Clouds is On: the loaded layer with the session's overrides over it; `null`: no layer, and the sky keeps the clouds it paints |
 | `yaml` | `in_force` as a `SkyClouds` YAML document (the tag's `painted_clouds` are not in it) |
 | `tag` | the `clds` tag in force, its datum as hex; `null` with none |
-| `painted_listed` | the datums (hex) of the `shad` tags the `clds` tag's `painted_clouds` lists, the painted layers it crossfades with ([clouds.md](../../engine/native-render/post/clouds.md#the-painted-clouds)) |
+| `painted_listed` | the datums (hex) of the `shad` tags the `clds` tag's `painted_clouds` lists, the painted clouds it stands in for; empty: every one the sky has ([clouds.md](../../engine/native-render/post/clouds.md#one-kind-at-a-time)) |
 | `world` | the world in force: `source` (`tag`, `level`: a converted store level's `world.yaml`, or `none`: the default planet), `tag` (the `wrld` tag's datum, hex, else `null`) and `in_force` (`sky_light::world::SkyWorld`, `null` with none) |
 | `live_edits` | the live edits of either tag put in force since the map's load |
-| `painted.hidden` | whether the sky left its listed painted layers out in the last frame it drew, for the volume (`sky_clouds::gave_way`) |
-| `painted.crossfading` | whether it kept them low in the sky instead (the tag's `keep_painted`, `sky_clouds::fading`), when `painted.drawn_volumetric` (the last frame drew the clouds) and `painted.crossfade` (the `clouds.crossfade` toggle, [agent-api-edit.md](agent-api-edit.md#cloud-toggles)) |
-| `painted.band_deg` | the blend band in degrees of elevation, `[low, high]`: the painted layer alone below, the volume alone above |
+| `kind` | which clouds the last frame drew: `depth` (this layer) or `painted` (the sky's own). A sky has one kind at a time ([clouds.md](../../engine/native-render/post/clouds.md#one-kind-at-a-time)) |
 | `sky_light` | the map's sky light and atmosphere item ([dynamic-live-gi.md](../../engine/native-render/lighting/dynamic-live-gi.md), "The `sky-light` item"): `map`, `generation`, `in_force` (`native_render::atmosphere::in_force`: the loaded item with the session's dials over it, never `null`: the defaults when no item takes the map), `yaml`, `overrides` (the `sky.*`, `atmo.*` and `fog.aerial` params set this session, by `render.param` name), `source` (`package` or `none`), `path`, `problems` and `package`. Studio's Save to map reads it |
 | `material_look` | the map's material looks ([material-look.md](../../engine/native-render/material-look.md)): `installed`, `map`, `files`, `taken` (each shader a look took, with `specular`, `gloss`, `reflection`, `glow`) and `problems` |
 | `overrides` | the `clouds.*` fields `render.param` set over the loaded layer, by field name ([clouds.md](../../engine/native-render/post/clouds.md), "Tuning live") |

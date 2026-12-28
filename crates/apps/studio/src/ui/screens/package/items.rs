@@ -1,7 +1,7 @@
 //! What is in a package, as pictures by kind: one card an item. A press
 //! opens it where it is edited; the right button has the rest.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::Path;
 use std::sync::Arc;
 
@@ -19,6 +19,7 @@ use crate::ui::kit::feedback;
 use crate::ui::kit::form;
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::menu::{self, MenuRow};
+use crate::ui::kit::selection::{self, Drag, Follow, Mode};
 use crate::ui::kit::tips::Tip;
 use crate::ui::kit::tokens::{size, space};
 use crate::ui::kit::touch::end_at;
@@ -171,75 +172,134 @@ impl Pictures {
 pub(super) struct Cards {
     pub(super) find: String,
     pub(super) pictures: Pictures,
-    shut: std::collections::BTreeSet<&'static str>,
+    shut: BTreeSet<&'static str>,
+    picked: BTreeSet<usize>,
+    sweep: Option<Drag<BTreeSet<usize>>>,
+    document: (String, u64),
 }
 
 impl Cards {
     pub(super) fn draw(&mut self, cx: &mut Cx<'_, '_>, read: &Value) {
         let ui = cx.ui;
+        let document = (read["id"].as_str().unwrap_or_default().to_owned(), cx.app.package_document.revision);
+        if self.document != document {
+            self.document = document;
+            self.picked.clear();
+            self.sweep = None;
+        }
         let items = read["items"].as_array().map_or(&[][..], Vec::as_slice);
         let w = ui.content_region_avail()[0];
         let area = [w, 8.0 * size::ROW];
         if items.is_empty() {
+            self.sweep = None;
             let hint = "What you save while Studio works on this package goes in it";
             feedback::empty(ui, "package-nothing", Icon::Package, "There is nothing in it yet", hint, None, area);
             return;
         }
         let groups = grouped(items, &self.find);
         if groups.is_empty() {
+            self.sweep = None;
             feedback::empty(ui, "package-none", Icon::Search, "Nothing in it by that name", "Try its kind, or the tag it changes", None, area);
             return;
         }
+        let origin = ui.cursor_screen_pos();
+        let view = selection::window(ui);
+        let mut sweep = self.sweep.take().map(|mut drag| {
+            let state = drag.follow(ui);
+            (drag, state)
+        });
+        let swept = matches!(&sweep, Some((_, Follow::Box { .. } | Follow::Cancelled)));
+        let marked = match &sweep {
+            Some((drag, Follow::Box { point, done })) => {
+                if !done {
+                    selection::scroll(ui, *point, view);
+                }
+                let from = [origin[0] + drag.from[0], origin[1] + drag.from[1]];
+                Some(selection::bounds(from, selection::clamp(*point, view)))
+            }
+            _ => None,
+        };
+        let mut hits = Vec::new();
         for (group, rows) in groups {
             let mut open = !self.shut.contains(group);
             form::band(ui, &format!("package-{group}"), group, &rows.len().to_string(), &mut open);
             if open {
                 self.shut.remove(group);
-                self.grid(cx, read, &rows);
+                let [x, y] = ui.cursor_screen_pos();
+                let across = (((ui.content_region_avail()[0] - GAP) / (CARD[0] + GAP)) as usize).max(1);
+                let foot = y + GAP + rows.len().div_ceil(across) as f32 * (CARD[1] + GAP);
+                if sweep.is_none() && selection::pressed(ui, [[x, y], [x + w, foot]]) {
+                    let [mx, my] = ui.io().mouse_pos();
+                    let drag = Drag::new(ui, [mx - origin[0], my - origin[1]], self.picked.clone());
+                    sweep = Some((drag, Follow::Waiting));
+                }
+                if let Some(rect) = marked {
+                    let touched = selection::tiles(rect, [x + GAP, y + GAP], CARD, GAP, across, rows.len());
+                    hits.extend(touched.map(|n| rows[n].0));
+                }
+                for (n, &(index, item)) in rows.iter().enumerate() {
+                    let a = [x + GAP + (n % across) as f32 * (CARD[0] + GAP), y + GAP + (n / across) as f32 * (CARD[1] + GAP)];
+                    ui.set_cursor_screen_pos(a);
+                    self.card(cx, read, index, item, swept);
+                }
+                end_at(ui, [x, foot]);
             } else {
                 self.shut.insert(group);
             }
         }
-    }
-
-    fn grid(&mut self, cx: &mut Cx<'_, '_>, read: &Value, rows: &[(usize, &Value)]) {
-        let ui = cx.ui;
-        let [x, y] = ui.cursor_screen_pos();
-        let across = (((ui.content_region_avail()[0] - GAP) / (CARD[0] + GAP)) as usize).max(1);
-        for (at, (index, item)) in rows.iter().enumerate() {
-            let cell = [(at % across) as f32, (at / across) as f32];
-            ui.set_cursor_screen_pos([x + GAP + cell[0] * (CARD[0] + GAP), y + GAP + cell[1] * (CARD[1] + GAP)]);
-            self.card(cx, read, *index, item);
+        if let Some((drag, state)) = sweep {
+            match state {
+                Follow::Waiting => self.sweep = Some(drag),
+                Follow::Click => {}
+                Follow::Cancelled => self.picked = drag.before,
+                Follow::Box { done, .. } => {
+                    self.picked = drag.mode.apply(&drag.before, hits);
+                    if !done {
+                        self.sweep = Some(drag);
+                        if let Some(rect) = marked {
+                            selection::paint(view, rect);
+                        }
+                    }
+                }
+            }
         }
-        end_at(ui, [x, y + GAP + rows.len().div_ceil(across) as f32 * (CARD[1] + GAP)]);
+        if cx.focused && crate::ui::interact::edit_escape(ui) {
+            self.picked.clear();
+        }
     }
 
-    fn card(&mut self, cx: &mut Cx<'_, '_>, read: &Value, index: usize, item: &Value) {
+    fn card(&mut self, cx: &mut Cx<'_, '_>, read: &Value, index: usize, item: &Value, swept: bool) {
         let ui = cx.ui;
         let kind = is(item["kind"].as_str().unwrap_or_default());
         let asset = item["asset"].as_str().unwrap_or_default();
         let (id, name) = (format!("package-item-{index}"), name(item));
         let wrong = item["edits_error"].as_str();
-        let does = match wrong.map(str::to_owned).or_else(|| changed(item)) {
+        let mut does = match wrong.map(str::to_owned).or_else(|| changed(item)) {
             Some(lines) => format!("{}, on {}.\n{lines}", kind.words, levels(&item["maps"])),
             None => format!("{}, on {}.", kind.words, levels(&item["maps"])),
         };
+        does.push_str("\nDrag a box to select several cards.");
         let note = if wrong.is_some() { "Can't be read" } else { kind.words };
         let path = item["tag"].as_str().or(item["source"].as_str()).unwrap_or_default();
-        let picked = cx.app.package_document.picked_item.as_deref() == Some(asset);
+        let revealed = cx.app.package_document.picked_item.as_deref() == Some(asset);
+        let picked = self.picked.contains(&index) || revealed;
         let picture = self.pictures.item(cx, read["dir"].as_str(), item);
         let icon = if wrong.is_some() { Icon::Warning } else { kind.icon };
         let card = Card { id: &id, tip: Tip::new(&name, &does).note(path), note, picture, icon, selected: picked, off: None };
         let on = card.show(ui);
-        if picked && std::mem::take(&mut cx.app.package_document.reveal_item) {
+        if revealed && std::mem::take(&mut cx.app.package_document.reveal_item) {
             ui.set_scroll_here_y(0.5);
         }
-        if on.clicked {
-            open(cx, item);
+        if on.clicked && !swept {
+            let mode = Mode::at_press(ui);
+            self.picked = mode.apply(&self.picked, [index]);
+            if mode == Mode::Replace {
+                open(cx, item);
+            }
         }
         let local = read["editable"] == true;
         if local && on.key(ui, Key::Delete) {
-            take_out(cx, read, index);
+            self.take_out(cx, read, index);
         }
         if let Some(_menu) = menu::context(ui, &id, &on) {
             if MenuRow::new("package-item-open", "Open").icon(Icon::Open).does("Opens it where it is edited").show(ui) {
@@ -251,6 +311,16 @@ impl Cards {
             if row.danger().off(off).show(ui) {
                 take_out(cx, read, index);
             }
+        }
+    }
+
+    fn take_out(&self, cx: &mut Cx<'_, '_>, read: &Value, index: usize) {
+        if self.picked.contains(&index) {
+            for &at in self.picked.iter().rev() {
+                take_out(cx, read, at);
+            }
+        } else {
+            take_out(cx, read, index);
         }
     }
 }
@@ -335,6 +405,48 @@ mod tests {
         assert_eq!(levels(&items[0]["maps"]), "every level");
         assert_eq!(levels(&items[1]["maps"]), "beta");
         assert_eq!(levels(&json!("multiplayer")), "multiplayer levels");
+    }
+
+    #[cfg(feature = "native")]
+    #[test]
+    fn drag_across_package_cards_selects_them_together() {
+        use crate::app::package_share::tests::{EDIT_ITEM, package};
+        use crate::headless::{Headless, ONE_CONTEXT};
+        use crate::play::testing::Temp;
+        use crate::script::{Button, Step};
+
+        let _one = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
+        let mut h = Headless::new([1440.0, 900.0], 1.0).unwrap();
+        let data = Temp::new("package-card-box");
+        let second = EDIT_ITEM.replace("kit.yaml", "second.yaml");
+        package(&data.0, "", &format!("{EDIT_ITEM}{second}"));
+        let edits = data.0.join("packages/mine/edits");
+        std::fs::copy(edits.join("kit.yaml"), edits.join("second.yaml")).unwrap();
+        let mut app = App::new();
+        app.set_data_root(data.0.clone());
+        app.dispatch(Action::OpenAsset { asset: "package:mine".into(), map: None });
+        app.changes_page.view = super::super::View::Files;
+        let frames = |h: &mut Headless, app: &mut App| {
+            for _ in 0..3 {
+                h.frame(app, 1.0 / 60.0).unwrap();
+            }
+        };
+        frames(&mut h, &mut app);
+        let card = |n| format!("screen-package>###package-item-{n}");
+        let (first, _) = h.scene.find(&card(0)).unwrap();
+        let (last, _) = h.scene.find(&card(1)).unwrap();
+        let from = [first[0] - 2.0, first[1] + 3.0];
+        let to = [last[2] - 2.0, last[3] - 3.0];
+        for (point, down) in [(from, false), (from, true), (to, true), (to, false)] {
+            h.mouse(point, down);
+            frames(&mut h, &mut app);
+        }
+        h.step(&mut app, &Step::Click(card(1), Button::Right)).unwrap();
+        frames(&mut h, &mut app);
+        h.step(&mut app, &Step::Click("###menu-package-item-out".into(), Button::Left)).unwrap();
+        frames(&mut h, &mut app);
+        assert!(h.scene.find(&card(0)).is_err(), "both selected cards leave the package");
+        assert!(edits.join("kit.yaml").is_file() && edits.join("second.yaml").is_file());
     }
 
     #[test]

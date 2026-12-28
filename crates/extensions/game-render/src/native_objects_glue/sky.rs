@@ -141,6 +141,8 @@ pub(super) fn draw(glue: &Glue, mem: &dyn GuestMemory, mode: TagId, inputs: fram
             let masks: Vec<u32> = pass.0.iter().map(|run| run.bodies_after).collect();
             let mut reflected = if live { native_render::frame_graph::sky_stage::reflected(words, &masks) } else { Vec::new() };
             for (n, mut pass) in pass.0.into_iter().enumerate() {
+                // No cloud with depth draws in it: it keeps the painted ones.
+                pass.given.clear();
                 let extra = std::mem::take(&mut pass.mirror_extra);
                 pass.extend(extra);
                 // Otherwise the reflection has no bodies: it wears their painted parts.

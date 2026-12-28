@@ -15,13 +15,19 @@
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::time::{Duration, Instant};
+use std::time::Duration;
+#[cfg(feature = "native")]
+use std::time::Instant;
+#[cfg(not(feature = "native"))]
+use timeline::host_clock::Instant;
 
 use ::workspace::{SetLine, hex_bytes, hex_text};
 use ::workspace::patches::{self, Patch};
 use ::workspace::stored_picture::Files;
-use boot::ui_kit::preview::level_preview::{Kind as Played, Level, Screen, Shape};
-use boot::ui_kit::preview::{Canvas, Image};
+#[cfg(any(feature = "native", feature = "web-screens"))]
+use super::screen_kit::ui_kit::preview::level_preview::{Kind as Played, Level, Screen, Shape};
+#[cfg(any(feature = "native", feature = "web-screens"))]
+use super::screen_kit::ui_kit::preview::{Canvas, Image};
 use content::map_list::{self, picture as size};
 use content::package::Maps;
 use live_proto::map_variants::MAX_PREVIEW;
@@ -29,21 +35,30 @@ use serde_yaml_ng::Value;
 use tags::ui_levels;
 
 use super::App;
-use super::map_cards::{self, Card, Kind as CardKind};
+#[cfg(feature = "native")]
+use super::map_cards::{Card, Kind as CardKind};
+use super::flat_picture::picture;
 use super::map_pack::Picture;
 use crate::viewport::framing::{Crop, SHAPE};
+
+#[cfg(not(feature = "native"))]
+mod browser;
 
 /// The file a package's picture goes in, by its form.
 const FILE: &str = "picture";
 const MENU: &str = "mainmenu";
 /// How long the previews wait between two while the view moves, and how
 /// often they are made again when it does not.
+#[cfg(feature = "native")]
 const LIVELY: Duration = Duration::from_millis(200);
+#[cfg(feature = "native")]
 const SETTLED: Duration = Duration::from_secs(2);
 /// How long after the frame went up the game's picture has none of the
 /// marks it had.
+#[cfg(feature = "native")]
 const CLEAR: Duration = Duration::from_millis(400);
 /// A still drawn for a call when no picture of the World is on show.
+#[cfg(feature = "native")]
 const STILL: [u32; 2] = [1920, 1080];
 const NO_LEVEL: &str = "Open a level first";
 
@@ -126,6 +141,7 @@ struct Step {
 }
 
 /// What the previews were last made of.
+#[cfg(feature = "native")]
 #[derive(Clone, Debug, PartialEq)]
 struct Made {
     shape: Shape,
@@ -138,6 +154,7 @@ struct Made {
 
 /// The game's screens with the level on them: Select Map, or Select Level,
 /// and the lobby.
+#[cfg(any(feature = "native", feature = "web-screens"))]
 type Previews = Vec<(Screen, Arc<Picture>)>;
 
 /// The state of the page.
@@ -149,6 +166,7 @@ pub(crate) struct MapPicture {
     up: Option<Instant>,
     pub crop: Crop,
     /// The shape the previews are drawn in.
+    #[cfg(any(feature = "native", feature = "web-screens"))]
     pub shape: Shape,
     /// The name and the description as they are typed, before they are kept.
     pub typed: Option<[String; 2]>,
@@ -161,12 +179,20 @@ pub(crate) struct MapPicture {
     steps: Vec<Step>,
     undone: Vec<Step>,
     /// The disc's card of a level this put another over.
+    #[cfg(feature = "native")]
     disc_card: Option<(String, Card)>,
     /// Bumped on every change of what is kept.
     rev: u64,
+    #[cfg(feature = "native")]
     border: Option<Vec<u8>>,
+    #[cfg(not(feature = "native"))]
+    browser: browser::Capture,
     facts: Option<(u64, Instant, Result<Facts, String>)>,
+    #[cfg(feature = "native")]
     made: Option<(Made, Instant)>,
+    #[cfg(all(not(feature = "native"), feature = "web-screens"))]
+    made: Option<(Shape, u64, Option<[String; 2]>)>,
+    #[cfg(any(feature = "native", feature = "web-screens"))]
     pub previews: Option<Result<Previews, String>>,
 }
 
@@ -265,20 +291,64 @@ fn part(crop: Crop, [x, y, w, h]: [f64; 4]) -> [f64; 4] {
     [x + x0 * w, y + y0 * h, (x1 - x0) * w, (y1 - y0) * h]
 }
 
+/// The smallest GPU copy that includes the crop and its sampling neighbours.
+#[cfg(any(test, not(feature = "native")))]
+struct CopyRegion {
+    x: u32,
+    y: u32,
+    width: u32,
+    height: u32,
+    stride: u32,
+    rect: [f64; 4],
+}
+
+#[cfg(any(test, not(feature = "native")))]
+impl CopyRegion {
+    fn new(crop: Crop, width: u32, height: u32) -> Self {
+        let [x, y, w, h] = part(crop, [0.0, 0.0, width.into(), height.into()]);
+        let bounds = |at: f64, len: f64, side: u32| {
+            let first = (at.floor() as u32).saturating_sub(1).min(side - 1);
+            let end = ((at + len).ceil() as u32).saturating_add(1).clamp(first + 1, side);
+            (first, end - first)
+        };
+        let (left, width) = bounds(x, w, width);
+        let (top, height) = bounds(y, h, height);
+        let align = wgpu::COPY_BYTES_PER_ROW_ALIGNMENT;
+        let stride = (width * 4).div_ceil(align) * align;
+        Self { x: left, y: top, width, height, stride, rect: [x - f64::from(left), y - f64::from(top), w, h] }
+    }
+
+    fn unpad_rows(&self, rows: &[u8]) -> Vec<u8> {
+        rows.chunks_exact(self.stride as usize).flat_map(|row| row[..self.width as usize * 4].iter().copied()).collect()
+    }
+}
+
+/// Reads the slot and the tags its patches must name.
+fn read_slot<R: std::io::Read + std::io::Seek>(menu: &mut map::Map<R>, stem: &str) -> Result<Slot, String> {
+    let at = ui_levels::read_slot(menu, stem).map_err(|e| format!("The main menu's level lists do not read: {e}"))?;
+    let at = at.ok_or_else(|| format!("The game's lists do not have {stem}. Save it in a package of its own and that has a picture"))?;
+    let bitmap = at.picture.and_then(|id| menu.tag(map::TagId(id)).ok()?.name.clone()).map(|n| format!("bitm:{n}"));
+    let globals = menu.globals().and_then(|t| t.name.clone()).ok_or("The main menu's globals have no name")?;
+    Ok(Slot { stem: stem.to_owned(), at, bitmap, globals: format!("matg:{globals}") })
+}
+
 impl App {
     /// Reads the open level again when it is another than the last.
     fn follow_picture(&mut self) {
         if self.picture_followed() {
             return;
         }
-        let of = self.loaded_map().map(|m| (m.to_owned(), self.session.package_dir().map(str::to_owned)));
+        let of = self.loaded_map().map(|m| (m.to_owned(), self.level_picture_package().map(str::to_owned)));
         let was = std::mem::take(&mut self.map_picture);
         self.map_picture = MapPicture {
             open: was.open && of.is_some(),
             of,
+            #[cfg(any(feature = "native", feature = "web-screens"))]
             shape: was.shape,
             crop: was.crop,
+            #[cfg(feature = "native")]
             border: was.border,
+            #[cfg(feature = "native")]
             disc_card: was.disc_card,
             rev: was.rev + 1,
             ..Default::default()
@@ -292,18 +362,20 @@ impl App {
         }
         let stem = self.loaded_map().ok_or(NO_LEVEL)?.to_owned();
         let slot = self.read_slot(&stem);
+        #[cfg(not(feature = "native"))]
+        if slot.as_ref().is_err_and(|why| super::art_reads::is_reading(why)) {
+            crate::perf::keep_drawing("the level's place in the game's lists");
+            return slot;
+        }
         self.map_picture.slot = Some(slot.clone());
         slot
     }
 
+    #[cfg(feature = "native")]
     fn read_slot(&self, stem: &str) -> Result<Slot, String> {
         let source = self.source.as_ref().ok_or(NO_LEVEL)?;
         let mut menu = source.open_map(MENU).map_err(|_| "The open files have no main menu, whose lists have the level's picture".to_owned())?;
-        let at = ui_levels::read_slot(&mut menu, stem).map_err(|e| format!("The main menu's level lists do not read: {e}"))?;
-        let at = at.ok_or_else(|| format!("The game's lists do not have {stem}. Save it in a package of its own and that has a picture"))?;
-        let bitmap = at.picture.and_then(|id| menu.tag(map::TagId(id)).ok()?.name.clone()).map(|n| format!("bitm:{n}"));
-        let globals = menu.globals().and_then(|t| t.name.clone()).ok_or("The main menu's globals have no name")?;
-        Ok(Slot { stem: stem.to_owned(), at, bitmap, globals: format!("matg:{globals}") })
+        read_slot(&mut menu, stem)
     }
 
     /// Where the open level's picture is kept, or why it has none.
@@ -312,13 +384,14 @@ impl App {
         if let Some(why) = self.picture_off() {
             return Err(why.to_owned());
         }
-        if let Some(dir) = self.session.package_dir() {
+        if let Some(dir) = self.level_picture_package() {
             return Ok(Home::Package(dir.to_owned()));
         }
         Ok(Home::Disc { slot: Box::new(self.picture_slot()?), into: self.patch_package(None) })
     }
 
     /// Why the open level has no picture to set, as a menu's row says it.
+    #[cfg(feature = "native")]
     pub(crate) fn picture_off(&self) -> Option<&'static str> {
         let Some(name) = self.loaded_map() else { return Some(NO_LEVEL) };
         let converted = self.store_loaded.as_deref() == Some(name) || self.loaded_halo1().is_some();
@@ -326,13 +399,25 @@ impl App {
             .then_some("Save the level first: its picture goes in its package")
     }
 
+    fn level_picture_package(&self) -> Option<&str> {
+        #[cfg(feature = "native")]
+        let package = self.session.package_dir();
+        #[cfg(not(feature = "native"))]
+        let package = self.opened_package();
+        package
+    }
+
     fn picture_dir(&self, dir: &str) -> PathBuf {
-        self.session.maps_dir().join(dir)
+        #[cfg(feature = "native")]
+        let maps = self.session.maps_dir();
+        #[cfg(not(feature = "native"))]
+        let maps = content::store::maps_dir(&self.data_root());
+        maps.join(dir)
     }
 
     fn picture_manifest(&self, dir: &str) -> Result<content::Manifest, String> {
         let path = self.picture_dir(dir).join(content::manifest::MANIFEST_FILE);
-        let text = std::fs::read_to_string(&path).map_err(|e| format!("{}: {e}", path.display()))?;
+        let text = hostfs::read_to_string(&path).map_err(|e| format!("{}: {e}", path.display()))?;
         content::Manifest::from_toml(&text).map_err(|e| e.to_string())
     }
 
@@ -353,8 +438,11 @@ impl App {
                 // A package that is not there yet has no edits.
                 let list = self.patches_read(into).unwrap_or_default();
                 let source = list.iter().find(|p| slot.has_picture(p)).and_then(|p| p.raw.as_ref()).map(|r| &r.source);
+                #[cfg(feature = "native")]
                 let dir = super::sound_replace::package_dir_in(&self.data_root(), into);
-                let picture = source.zip(dir.ok()).and_then(|(rel, dir)| std::fs::read(dir.join(rel)).ok()).map(Arc::new);
+                #[cfg(not(feature = "native"))]
+                let dir = super::into_package::package_dir_in(&self.data_root(), into);
+                let picture = source.zip(dir.ok()).and_then(|(rel, dir)| hostfs::read(dir.join(rel)).ok()).map(Arc::new);
                 let words = list.iter().find(|p| slot.has_words(p));
                 let [name, description] = slot.texts().map(|(path, _)| {
                     let line = words?.set.iter().find(|s| s.path == path)?;
@@ -421,9 +509,12 @@ impl App {
             && let Ok(rel) = content::manifest::relative(&old)
         {
             // Its bytes are in the step that undoes this.
-            let _ = std::fs::remove_file(at.join(rel));
+            let _ = hostfs::remove_file(at.join(rel));
         }
+        #[cfg(feature = "native")]
         self.refresh_packages();
+        #[cfg(not(feature = "native"))]
+        self.package_files_changed();
         Ok(())
     }
 
@@ -480,11 +571,13 @@ impl App {
                 Ok(())
             })?;
         }
+        #[cfg(feature = "native")]
         self.show_disc_card(slot, now);
         Ok(())
     }
 
     /// Studio's own card of a disc's level says what the edits make of it.
+    #[cfg(feature = "native")]
     fn show_disc_card(&mut self, slot: &Slot, kept: &Kept) {
         let held = self.map_picture.disc_card.take().filter(|(stem, _)| *stem == slot.stem).map(|(_, card)| card);
         let own = held.or_else(|| self.halo2_card(&slot.stem).cloned()).unwrap_or_else(|| Card {
@@ -495,7 +588,7 @@ impl App {
         });
         let picture = kept.picture.as_ref().and_then(|bytes| {
             let (w, h, rgba) = map_list::decode_image(bytes).ok()?;
-            map_cards::picture(w as u32, h as u32, rgba)
+            picture(w as u32, h as u32, rgba)
         });
         let shown = Card {
             name: kept.name.clone().unwrap_or_else(|| own.name.clone()),
@@ -531,7 +624,7 @@ impl App {
 
     /// Whether the steps are of the level that is open now.
     fn picture_followed(&self) -> bool {
-        let now = self.loaded_map().map(|m| (m, self.session.package_dir()));
+        let now = self.loaded_map().map(|m| (m, self.level_picture_package()));
         now == self.map_picture.of.as_ref().map(|(m, dir)| (m.as_str(), dir.as_deref()))
     }
 
@@ -566,6 +659,7 @@ impl App {
     }
 
     /// Brings the pane in front with the frame up, or puts both away.
+    #[cfg(feature = "native")]
     pub(crate) fn show_picture(&mut self, on: bool) -> Result<(), String> {
         self.follow_picture();
         if on {
@@ -593,13 +687,18 @@ impl App {
         if on && let Some(why) = self.picture_fixed(&home) {
             return Err(why);
         }
+        #[cfg(feature = "native")]
         if on && self.pairing.play_state == crate::play::warm::PlayState::Playing {
             return Err("Stop playing first: the picture is of the level at rest".to_owned());
         }
         let p = &mut self.map_picture;
         match (on, p.up) {
             (true, None) => p.up = Some(Instant::now()),
-            (false, _) => p.up = None,
+            (false, _) => {
+                p.up = None;
+                #[cfg(not(feature = "native"))]
+                p.browser.cancel();
+            }
             _ => {}
         }
         crate::perf::keep_drawing("a level's picture");
@@ -620,6 +719,7 @@ impl App {
     /// its width, height and RGBA, and the part of it on show. The game's
     /// picture or the renderer's own, whichever is there, else one drawn
     /// for this.
+    #[cfg(feature = "native")]
     fn with_still<T>(&mut self, take: impl FnOnce(usize, usize, &[u8], [f64; 4]) -> T) -> Result<T, String> {
         let now = Instant::now();
         let game = self.picture_of_game();
@@ -636,18 +736,21 @@ impl App {
     }
 
     /// Whether the World's picture is the game's.
+    #[cfg(feature = "native")]
     fn picture_of_game(&self) -> bool {
         self.world_shown().source == super::world::Source::Game && self.pairing.picture.as_ref().is_some_and(|p| p.frame().is_some())
     }
 
     /// Why the still is not to be taken this moment. The game's picture has
     /// its marks until the frame has been up a while.
+    #[cfg(feature = "native")]
     pub(crate) fn picture_wait(&self) -> Option<&'static str> {
         let Some(up) = self.map_picture.up else { return Some("Put the frame over the level first") };
         (self.picture_of_game() && up.elapsed() < CLEAR).then_some("The marks are still leaving the picture")
     }
 
     /// The border every slot of the disc's lists has.
+    #[cfg(feature = "native")]
     fn picture_border(&mut self) -> Option<Vec<u8>> {
         if self.map_picture.border.is_none() {
             self.sync_ui_disc();
@@ -681,6 +784,7 @@ impl App {
     }
 
     /// What the frame has in it becomes the level's picture.
+    #[cfg(feature = "native")]
     pub(crate) fn picture_from_view(&mut self) -> Result<(), String> {
         self.follow_picture();
         if let Some(why) = self.picture_wait() {
@@ -696,12 +800,14 @@ impl App {
 
     /// The middle of the PNG or JPEG at `path` becomes the level's picture.
     pub(crate) fn picture_from_file(&mut self, path: &Path) -> Result<(), String> {
-        let bytes = std::fs::read(path).map_err(|e| format!("{}: {e}", path.display()))?;
+        let bytes = hostfs::read(path).map_err(|e| format!("{}: {e}", path.display()))?;
         let (w, h, rgba) = map_list::decode_image(&bytes).map_err(|e| format!("{} is not a PNG or JPEG Studio can read: {e}", path.display()))?;
         self.put_level_picture("set the level's picture from a file", |_| {
             Ok(size::kept(w, h, &rgba, size::cover(w, h, map_list::PREVIEW_W, map_list::PREVIEW_H)))
         })?;
         self.map_picture.up = None;
+        #[cfg(not(feature = "native"))]
+        self.map_picture.browser.cancel();
         Ok(())
     }
 
@@ -757,6 +863,10 @@ impl App {
             return facts.clone();
         }
         let facts = self.picture_facts();
+        #[cfg(not(feature = "native"))]
+        if facts.as_ref().is_err_and(|why| super::art_reads::is_reading(why)) {
+            return facts;
+        }
         self.map_picture.facts = Some((rev, Instant::now(), facts.clone()));
         facts
     }
@@ -803,15 +913,21 @@ impl App {
         let home = self.map_picture_home().ok()?;
         if let Some(bytes) = self.picture_kept(&home).ok()?.picture {
             let (w, h, rgba) = map_list::decode_image(&bytes).ok()?;
-            return map_cards::picture(w as u32, h as u32, rgba);
+            return picture(w as u32, h as u32, rgba);
         }
         let Home::Disc { slot, .. } = home else { return None };
+        self.picture_original(&slot)
+    }
+
+    #[cfg(feature = "native")]
+    fn picture_original(&self, slot: &Slot) -> Option<Arc<Picture>> {
         let held = self.map_picture.disc_card.as_ref().filter(|(stem, _)| *stem == slot.stem).map(|(_, card)| card);
         held.or_else(|| self.halo2_card(&slot.stem))?.picture.clone()
     }
 
     /// The level as the game's screens show it: with the frame up, with
     /// what is in it.
+    #[cfg(feature = "native")]
     fn picture_level(&mut self, facts: &Facts) -> Result<Level, String> {
         let home = self.map_picture_home()?;
         let border = self.picture_border();
@@ -870,6 +986,7 @@ impl App {
     }
 
     /// The game's screens with the level on them, in `shape`.
+    #[cfg(feature = "native")]
     pub(crate) fn picture_screens(&mut self, shape: Shape) -> Result<Vec<(Screen, Canvas)>, String> {
         let facts = self.picture_facts()?;
         self.sync_ui_disc();
@@ -879,6 +996,7 @@ impl App {
 
     /// Makes the previews again when what they show changed: with the frame
     /// up, a few times a second while the view moves.
+    #[cfg(feature = "native")]
     pub(crate) fn sync_picture_previews(&mut self) {
         self.follow_picture();
         let now = Instant::now();
@@ -904,7 +1022,7 @@ impl App {
         let shape = made.shape;
         let screens = self.picture_screens(shape);
         let p = &mut self.map_picture;
-        p.previews = Some(screens.map(|s| s.into_iter().filter_map(|(at, c)| Some((at, map_cards::picture(c.width, c.height, c.rgba)?))).collect()));
+        p.previews = Some(screens.map(|s| s.into_iter().filter_map(|(at, c)| Some((at, picture(c.width, c.height, c.rgba)?))).collect()));
         p.made = Some((made, Instant::now()));
     }
 }

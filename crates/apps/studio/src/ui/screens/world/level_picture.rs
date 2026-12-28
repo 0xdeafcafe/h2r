@@ -3,17 +3,20 @@
 //! is taken in, how the game's screens show it, and the level's name and
 //! description. The state is `app::map_picture`'s.
 
-use boot::ui_kit::preview::level_preview::{Screen, Shape};
+#[cfg(any(feature = "native", feature = "web-screens"))]
+use crate::app::screen_kit::ui_kit::preview::level_preview::{Screen, Shape};
 use dear_imgui_rs::{Key, Ui};
 
 use super::land;
 use crate::app::map_picture::{Facts, shape_words, units, words_off};
 use crate::app::App;
+#[cfg(feature = "native")]
 use crate::ui::file_dialog::FileDialog;
 use crate::ui::kit::button::{Button, Tone};
 use crate::ui::kit::feedback::Level;
-use crate::ui::kit::field::{TextField, area};
+use crate::ui::kit::field::{Change, TextField, area};
 use crate::ui::kit::form::{Property, band};
+use crate::ui::kit::rename::{self, Draft};
 use crate::ui::kit::tabs;
 use crate::ui::kit::tips::{Bound, Tip};
 use crate::ui::kit::tokens::{size, space};
@@ -25,6 +28,7 @@ use crate::viewport::framing::Framing;
 
 pub(super) const ID: &str = "picture";
 
+#[cfg(any(feature = "native", feature = "web-screens"))]
 const SHAPES: [(&str, &str); 2] = [("4:3", "The screens as an old television has them"), ("Wide", "The screens in a window of 16 by 9")];
 const DESCRIPTION_ROWS: f32 = 4.0;
 
@@ -76,11 +80,12 @@ pub(super) struct LevelPicture {
     picture: bool,
     game: bool,
     words: bool,
+    name: Option<Draft<u64>>,
 }
 
 impl Default for LevelPicture {
     fn default() -> Self {
-        Self { picture: true, game: true, words: true }
+        Self { picture: true, game: true, words: true, name: None }
     }
 }
 
@@ -94,6 +99,12 @@ impl LevelPicture {
                 return;
             }
         };
+        #[cfg(not(feature = "native"))]
+        if let Some(file) = cx.app.picked_picture(&Self::picker(cx.app)) {
+            let done = cx.app.picture_from_file(&file);
+            say(cx, done);
+        }
+        #[cfg(any(feature = "native", feature = "web-screens"))]
         cx.app.sync_picture_previews();
         scroll(ui, "##level-picture", room, || {
             band(ui, "picture-set", "Picture", "", &mut self.picture);
@@ -102,11 +113,18 @@ impl LevelPicture {
             }
             band(ui, "picture-game", "In the game", "", &mut self.game);
             if self.game {
+                #[cfg(not(feature = "native"))]
+                Self::thumbnail(cx);
+                #[cfg(any(feature = "native", feature = "web-screens"))]
                 Self::shown(cx);
+                #[cfg(not(any(feature = "native", feature = "web-screens")))]
+                land::say(ui, Level::Info, "Game menu previews are unavailable in this browser build");
             }
             band(ui, "picture-words", "Name and description", "", &mut self.words);
             if self.words {
-                Self::words(cx, &facts);
+                self.words(cx, &facts);
+            } else if self.name.take().is_some() {
+                cx.app.map_picture.typed = None;
             }
         });
     }
@@ -130,11 +148,8 @@ impl LevelPicture {
             }
             ui.same_line_with_spacing(0.0, space::WORD);
             let off = fixed.or((!cx.studio.dialogs).then_some("File pickers open in the window only"));
-            if Button::new("picture-file", "From a file\u{2026}", "The middle of a PNG or JPEG becomes the level's picture").width(w).off(off).show(ui)
-                && let Some(file) = FileDialog::new().set_title("A picture for the level").add_filter("Pictures", &["png", "jpg", "jpeg"]).pick_file()
-            {
-                let done = cx.app.picture_from_file(&file);
-                say(cx, done);
+            if Button::new("picture-file", "From a file…", "The middle of a PNG or JPEG becomes the level's picture").width(w).off(off).show(ui) {
+                Self::from_file(cx);
             }
         });
         row(ui, |w| {
@@ -160,7 +175,33 @@ impl LevelPicture {
         land::say(ui, Level::Info, &kept_words(facts));
     }
 
+    #[cfg(feature = "native")]
+    fn from_file(cx: &mut Cx<'_, '_>) {
+        if let Some(file) = FileDialog::new().set_title("A picture for the level").add_filter("Pictures", &["png", "jpg", "jpeg"]).pick_file() {
+            let done = cx.app.picture_from_file(&file);
+            say(cx, done);
+        }
+    }
+
+    #[cfg(not(feature = "native"))]
+    fn picker(app: &App) -> String {
+        format!("level-picture:{}", app.level)
+    }
+
+    #[cfg(not(feature = "native"))]
+    fn from_file(cx: &mut Cx<'_, '_>) {
+        cx.app.ask_picture(&Self::picker(cx.app));
+    }
+
+    #[cfg(not(feature = "native"))]
+    fn thumbnail(cx: &mut Cx<'_, '_>) {
+        if let Some(picture) = cx.app.picture_thumbnail() {
+            Self::preview(cx, "picture-kept", "Level picture", "The picture kept for this level", &picture);
+        }
+    }
+
     /// The game's screens with the level on them.
+    #[cfg(any(feature = "native", feature = "web-screens"))]
     fn shown(cx: &mut Cx<'_, '_>) {
         let ui = cx.ui;
         let [x, y] = ui.cursor_screen_pos();
@@ -185,61 +226,120 @@ impl LevelPicture {
                 Screen::Select => ("picture-select", "The list", "Where the level is chosen, with it picked"),
                 Screen::Lobby => ("picture-lobby", "The lobby", "The lobby once the level is chosen"),
             };
-            let texture = cx.studio.map_list.picture(cx.gpu, id, &picture);
-            let [x, y] = ui.cursor_screen_pos();
-            let w = (ui.content_region_avail()[0] - 2.0 * space::EDGE).max(1.0);
-            let h = (w * picture.height as f32 / picture.width.max(1) as f32).round();
-            ui.set_cursor_screen_pos([x + space::EDGE, y]);
-            let tip = Tip::new(name, does).picture(texture);
-            thumbnail(ui, id, &tip, texture, [picture.width, picture.height], [w, h]);
-            end_at(ui, [x, y + h + space::WORD]);
+            Self::preview(cx, id, name, does, &picture);
         }
         land::say(ui, Level::Info, "The loading screen shows no level's picture");
     }
 
+    fn preview(cx: &mut Cx<'_, '_>, id: &str, name: &str, does: &str, picture: &std::sync::Arc<crate::app::map_pack::Picture>) {
+        let ui = cx.ui;
+        let texture = cx.studio.map_list.picture(cx.gpu, id, picture);
+        let [x, y] = ui.cursor_screen_pos();
+        let w = (ui.content_region_avail()[0] - 2.0 * space::EDGE).max(1.0);
+        let h = (w * picture.height as f32 / picture.width.max(1) as f32).round();
+        ui.set_cursor_screen_pos([x + space::EDGE, y]);
+        let tip = Tip::new(name, does).picture(texture);
+        thumbnail(ui, id, &tip, texture, [picture.width, picture.height], [w, h]);
+        end_at(ui, [x, y + h + space::WORD]);
+    }
+
     /// The name and the description.
-    fn words(cx: &mut Cx<'_, '_>, facts: &Facts) {
-        typing(cx, facts, true, |ui, typed| {
+    fn words(&mut self, cx: &mut Cx<'_, '_>, facts: &Facts) {
+        typing(cx, facts, true, |ui, app, typed| {
             let mut changed = false;
-            let tip = Tip::new("Name", "What the game's lists call the level, in 31 characters or fewer");
-            Property { id: "picture-name", tip, fixed: true, ..Property::default() }.show(ui, |w, _| {
-                changed |= TextField::new("picture-name", tip, "", w).show(ui, &mut typed[0]);
-            });
+            let naming = name_field(ui, app, facts, "picture-name", "picture-name", false, &mut self.name, &mut typed[0]);
             let tip = Tip::new("Description", "What stands under its picture, in 127 characters or fewer");
             Property { id: "picture-description", tip, fixed: true, ..Property::default() }.show(ui, |w, _| {
                 changed |= area(ui, "picture-description", tip, &mut typed[1], [w, DESCRIPTION_ROWS * size::ROW]);
             });
-            changed
+            (changed, naming)
         });
     }
 }
 
-/// The level's name and description while they are typed. `draw` has the
-/// fields and says whether one changed. They are kept once nobody is in a
-/// field, and Escape leaves them as they were. `counted` says how long they
-/// are; words that do not fit always say so.
-pub(super) fn typing(cx: &mut Cx<'_, '_>, facts: &Facts, counted: bool, draw: impl FnOnce(&Ui, &mut [String; 2]) -> bool) {
-    let ui = cx.ui;
-    let mut typed = cx.app.map_picture.typed.clone().unwrap_or_else(|| [facts.name.clone(), facts.description.clone()]);
-    if draw(ui, &mut typed) {
-        cx.app.map_picture.typed = Some(typed);
+/// Edit the same menu name in the Level Picture and Properties panes.
+#[allow(clippy::too_many_arguments)]
+pub(super) fn name_field(
+    ui: &Ui,
+    app: &mut App,
+    facts: &Facts,
+    row: &str,
+    id: &str,
+    reset: bool,
+    slot: &mut Option<Draft<u64>>,
+    preview: &mut String,
+) -> bool {
+    let of = app.session.world_rev();
+    let existing = slot.take().filter(|draft| draft.of == of);
+    let editing = existing.is_some();
+    let mut draft = existing.unwrap_or_else(|| Draft::new(of, &facts.name).unfocused());
+    let tip = Tip::new("Name", "What the game's lists call the level, in 31 characters or fewer")
+        .note(goes_words(facts)).key(Bound::Own("F2"));
+    let was = facts.was[0].as_deref().filter(|_| reset);
+    let change = if was.is_some() { Change::Everywhere } else { Change::None };
+    let field = Property { id: row, tip, change, was: was.unwrap_or_default(), fixed: was.is_none(), ..Property::default() };
+    let hit = field.show(ui, |w, label| {
+        let input = TextField::new(id, tip, "", w);
+        match draft.show_checked(ui, input, |name| app.picture_words(Some(name), None)) {
+            Some(Some(name)) => *preview = name,
+            Some(None) => preview.clone_from(&facts.name),
+            None => {
+                let f2 = rename::focused(ui) || rename::requested(ui, label);
+                if f2 && !ui.is_item_active() {
+                    draft.focus();
+                }
+                if editing || f2 || ui.is_item_active() {
+                    draft.text().clone_into(preview);
+                    *slot = Some(draft);
+                }
+            }
+        }
+    });
+    if let Some(was) = was.filter(|_| hit.reset) {
+        match app.picture_words(Some(was), None) {
+            Ok(()) => {
+                *slot = None;
+                was.clone_into(preview);
+            }
+            Err(why) => app.info(why),
+        }
     }
-    let Some([name, description]) = cx.app.map_picture.typed.clone() else { return };
+    slot.is_some()
+}
+
+/// Keeps the previews in step with the words underway. The name field
+/// commits on Return. The description is kept when its field is left.
+pub(super) fn typing(
+    cx: &mut Cx<'_, '_>,
+    facts: &Facts,
+    counted: bool,
+    draw: impl FnOnce(&Ui, &mut App, &mut [String; 2]) -> (bool, bool),
+) {
+    let ui = cx.ui;
+    let mut typed = [facts.name.clone(), cx.app.map_picture.typed.as_ref().map_or_else(|| facts.description.clone(), |typed| typed[1].clone())];
+    let (changed, naming) = draw(ui, cx.app, &mut typed);
     if ui.is_key_pressed_with_repeat(Key::Escape, false) {
         cx.app.map_picture.typed = None;
         return;
     }
-    let off = words_off(&name, &description);
+    let [name, description] = &typed;
+    let describing = changed || description != &facts.description;
+    if !naming && !describing {
+        cx.app.map_picture.typed = None;
+        return;
+    }
+    let off = words_off(&facts.name, description);
     match &off {
         Some(why) => land::say(ui, Level::Warning, why),
-        None if counted => land::say(ui, Level::Info, &format!("{} of 31 and {} of 127 characters", units(&name), units(&description))),
+        None if counted => land::say(ui, Level::Info, &format!("{} of 31 and {} of 127 characters", units(name), units(description))),
         None => {}
     }
-    // Words that do not fit stay in the field, to be made shorter.
-    if off.is_none() && !ui.is_any_item_active() {
-        let done = cx.app.picture_words(Some(&name), Some(&description));
+    if describing && !naming && off.is_none() && !ui.is_any_item_active() {
+        let done = cx.app.picture_words(None, Some(description));
         cx.app.map_picture.typed = None;
         say(cx, done);
+    } else {
+        cx.app.map_picture.typed = Some(typed);
     }
 }
 
@@ -264,7 +364,7 @@ fn kept_words(facts: &Facts) -> String {
 }
 
 /// Where a change of the name, the description or the picture goes.
-pub(super) fn goes_words(facts: &Facts) -> &'static str {
+fn goes_words(facts: &Facts) -> &'static str {
     if facts.at_once { "Changes go in the level's package at once" } else { "Changes go in the package you save to, for the main menu" }
 }
 

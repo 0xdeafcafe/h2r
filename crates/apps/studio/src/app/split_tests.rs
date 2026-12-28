@@ -196,14 +196,13 @@ fn what_draws_the_page_at_rest_reads_and_changes_its_link_alone() {
 }
 
 #[test]
-fn a_split_is_not_kept_over_a_restart() {
+fn a_split_comes_back_after_a_restart() {
     let mut app = App::new();
     app.open_page("skulls").unwrap();
     app.open_page("campaigns").unwrap();
-    let before = app.restore_snapshot();
     app.split_beside(Page::Doc(Doc::Skulls), Side::Right).unwrap();
-    assert_eq!(app.restore_snapshot(), before, "nothing of it is written");
     let mut next = App::new();
     next.apply_restore(&app.restore_snapshot());
-    assert!(next.split().is_none());
+    let split = next.split().expect("the page beside is back");
+    assert_eq!((split.page, split.side), (Page::Doc(Doc::Skulls), Side::Right));
 }

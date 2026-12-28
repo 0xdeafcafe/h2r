@@ -44,7 +44,7 @@ none of its own to show, every HUD stands as a picture to open.
 | States, Samples | The states of one of ours; what the lists of one of the game's are filled with. A press shows it like that |
 | Checks | What is wrong with it. A press opens it with the piece picked |
 | 3D scene | On a screen of the main menu: its level behind it, where the camera is on its flight, and which characters stand there ([main-menu.md](../main-menu.md#the-3d-scene)) |
-| Pictures it draws | The bitmaps it draws, each once. A press opens one. **Add one like it** adds an image of the same size and format to that bitmap, and goes to make it |
+| Pictures it draws | The bitmaps it draws, each once. A press opens one. Its row menu has **Make a new one based on this...** and **Update this one...**, which open the [Make page](../asset-makers.md#the-make-page) at the image the screen uses |
 | Export | Its picture, its pieces as JSON and a sheet of every screen, into a folder outside any Git checkout |
 
 ## The bar
@@ -66,7 +66,7 @@ not saved** lists them, and **Can't be saved** says why Save is off.
 | New screen tag | Copies the game's screen that is picked to a name of its own, in the package saves go to ([New from this](../../../tools/workspace/tag-workspace.md#new-from-this-and-bring-into)). Its map is the one that is open. [Building the package](../../studio-web/web-editor.md#a-package-built) puts it in that map |
 | 3D scene | Says why it is not drawn |
 | Export | Downloads the picture, the pieces as JSON, and the file of a screen of ours that is changed |
-| Add one like it | Not there |
+| Make | Its menu says that picture sources need the desktop app |
 | The game's screens | Need a map of the disc open. They say while they are read |
 
 ## With nothing to show

@@ -156,7 +156,8 @@ impl Stream {
         let started = job["started_at"].as_u64().unwrap_or_default();
         let rows = self.saved.as_deref().unwrap_or(&self.lines);
         let (highlight, pick) = (self.highlight, &mut self.pick);
-        lines::list(ui, "##job-lines", [w, (y + h - from).max(1.0)], rows.len(), self.grown && self.saved.is_none(), self.show.take(), |n| {
+        let reveal = pick.navigate(ui, focused, rows.len()).or(self.show.take());
+        lines::list(ui, "##job-lines", [w, (y + h - from).max(1.0)], rows.len(), self.grown && self.saved.is_none(), reveal, |n| {
             let line = &rows[n];
             let ink = match line["stream"].as_str() {
                 Some("stderr") => t::WARN,

@@ -201,7 +201,7 @@ Each map has a separate receipt, written once its lightmap bundles and texture p
 | `deadlock` | High Ground | `deadlock.toml` |
 | `guardian` | Guardian | `guardian.toml` |
 | `isolation` | Isolation | `isolation.toml` |
-| `riverworld` | Valhalla | `riverworld.toml` (with `[clouds]`) |
+| `riverworld` | Valhalla | `riverworld.toml` |
 | `salvation` | Epitaph | `salvation.toml` |
 | `shrine` | Sandtrap | `shrine.toml` |
 | `snowbound` | Snowbound | `snowbound.toml` |

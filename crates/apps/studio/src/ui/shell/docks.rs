@@ -357,6 +357,11 @@ impl Shell {
         let _pad = ui.push_style_var(StyleVar::WindowPadding([0.0, 0.0]));
         let _least = ui.push_style_var(StyleVar::WindowMinSize([1.0, 1.0]));
         let (r, foot) = all.cut_top(all.size[1] - size::STATUS - if away.is_empty() { 0.0 } else { EDGE });
+        let gap = size::PANE_GAP;
+        let r = Rect {
+            pos: [r.pos[0] + gap, r.pos[1] + gap],
+            size: [(r.size[0] - 2.0 * gap).max(1.0), (r.size[1] - gap).max(1.0)],
+        };
         let locked = cx.app.frame.panel.locked;
         let mut asks = Vec::new();
         self.halves.clear();
@@ -382,7 +387,8 @@ impl Shell {
             let (strip, document) = placed.document.cut_top(doc_tabs::HEIGHT);
             // Answered once the frame is drawn: a tab picked changes the page
             // the rest is drawing.
-            self.tab = doc_tabs::draw(ui, self, cx.app, strip, self.has == Part::Document, cx.actions);
+            let focused = self.has == Part::Document;
+            self.tab = doc_tabs::draw(ui, self, cx.app, strip, focused, cx.actions);
             match (n, self.halves.rests()) {
                 (Some(n), Some(m)) => self.both(cx, n, m, document),
                 _ => self.document(cx, n, document),
@@ -428,7 +434,7 @@ impl Shell {
             part(cx, "##edge-row", row, false, None, |cx| {
                 let [x, y] = row.pos;
                 touch::fill(&theme::paint(), row.pos, [x + row.size[0], y + row.size[1]], t::WINDOW);
-                cx.ui.set_cursor_screen_pos([x + space::EDGE, y]);
+                cx.ui.set_cursor_screen_pos([x + space::edge(), y]);
                 picked = tabs::edge_tabs(cx.ui, "edge", &words, on);
             });
         }
@@ -501,7 +507,7 @@ impl Shell {
             });
         }
         if bars.tools {
-            let (tools, rest) = document.cut_top(size::TOOLBAR);
+            let (tools, rest) = document.cut_top(size::toolbar());
             document = rest;
             part(cx, &format!("###tools-{id}{half}"), tools, has, None, |cx| {
                 bar::ground(cx.ui, cx.room[0], cx.room[1]);
@@ -554,9 +560,13 @@ impl Shell {
         part(cx, &name, r, has, over, |cx| {
             let ui = cx.ui;
             let [w, h] = cx.room;
-            pane::ground(ui, [w, h], false);
             title(cx, item, said.as_deref().unwrap_or(p.words), i, g.place, me, look, asks);
             cx.room = [w, (h - size::PANE_TITLE - foot).max(1.0)];
+            pane::ground(ui, cx.room, false);
+            if over.is_some() {
+                // It lies over the others: a line says where it ends.
+                touch::line(&theme::paint(), r.pos, [r.pos[0] + r.size[0], r.pos[1] + r.size[1]], t::LINE);
+            }
             touch::scroll(ui, &format!("##pane-{}", p.id), cx.room, || {
                 let mut body = || match (item.kind, n) {
                     (Kind::Window(p), _) => window_panes::draw_window_pane(cx, p),
@@ -774,8 +784,8 @@ fn sized(cx: &mut Cx<'_, '_>, id: &str, items: &[Item], docked: &[Group], r: Rec
         let gap_id = format!("splitter-{}", place.id());
         let mut to = now;
         part(cx, &format!("###{gap_id}"), *gap, false, None, |cx| {
+            touch::fill(&theme::paint(), gap.pos, [gap.pos[0] + gap.size[0], gap.pos[1] + gap.size[1]], t::WINDOW);
             if locked {
-                touch::fill(&theme::paint(), gap.pos, [gap.pos[0] + gap.size[0], gap.pos[1] + gap.size[1]], t::LINE);
                 return;
             }
             let splitter = Splitter {

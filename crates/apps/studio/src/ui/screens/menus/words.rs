@@ -229,8 +229,10 @@ impl Words {
                 let tip = Tip::new(&of.name, "Picks the text on the screen. A double press types over it");
                 let changed = of.words != of.saved;
                 let mut at = [0.0; 3];
+                let mut row_ink = t::TEXT;
                 let hit = row::drawn_row(ui, &id, &tip, &columns, selected, focused, |n, [x, y], w, ink| {
-                    let (x, w) = (x + space::FIELD, w - 2.0 * space::FIELD);
+                    let (x, w) = (x + space::EDGE, (w - 2.0 * space::EDGE).max(0.0));
+                    row_ink = ink;
                     match n {
                         0 => _ = text(ui, &theme::paint(), x, y, size::ROW, w + 1.0, ink, &theme::fit_key(ui, &of.name, w)),
                         1 => at = [x, y, w],
@@ -238,11 +240,7 @@ impl Words {
                     }
                 });
                 let [x, y, w] = at;
-                let ink = match (selected && focused, changed) {
-                    (true, _) => t::ON_SELECTED,
-                    (_, true) => t::GOLD,
-                    _ => t::TEXT,
-                };
+                let ink = if changed && row_ink == t::TEXT { t::GOLD } else { row_ink };
                 let after = ui.cursor_screen_pos();
                 line(cx, icons, [x, y], w, ink, words.lines().next().unwrap_or_default());
                 ui.set_cursor_screen_pos(after);

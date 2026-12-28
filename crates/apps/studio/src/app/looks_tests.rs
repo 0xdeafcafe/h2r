@@ -6,7 +6,7 @@ use scenario_edit::fixture;
 use super::super::environment::{SunAt, level_docs};
 use super::super::level_file::tests::Temp;
 use super::super::mist_places;
-use super::super::{Action, clouds_style};
+use super::super::Action;
 use super::*;
 
 fn dusk_with_mist() -> &'static Look {
@@ -62,9 +62,11 @@ fn a_look_sets_the_sky_the_clouds_and_the_mist_in_one_step_and_undo_takes_it_all
     let (sky, fog, had) = (app.level_sky().cloned(), app.session.fog().cloned(), layer(&mut app));
     let look = dusk_with_mist();
     app.give_look(look).unwrap();
-    let expected_sky = look.sky(true);
+    let expected_sky = look.sky();
     assert_eq!(app.level_sky(), Some(&expected_sky));
-    assert_eq!(clouds_style::matching(&layer(&mut app)), Some("torn"));
+    let depth = expected_sky.depth(expected_sky.day.hour(0.0));
+    assert!(depth.is_some_and(|depth| depth != had) && Some(layer(&mut app)) == depth, "the layer is that of the sky's clouds");
+    assert_eq!(clouds::drawn(&mut app), None, "and Studio paints them");
     let given = app.session.fog().cloned().unwrap();
     assert!(given.mist.is_some() && given.air.is_some(), "a level of the disc has its air with its mist");
     assert!(app.fog_is_of(look));
@@ -74,7 +76,7 @@ fn a_look_sets_the_sky_the_clouds_and_the_mist_in_one_step_and_undo_takes_it_all
     assert!(!app.environment_undo_redo(true), "it was the one step");
     assert!(app.environment_undo_redo(false));
     assert_eq!((app.session.fog(), app.level_sky()), (Some(&given), Some(&expected_sky)));
-    assert_eq!(clouds_style::matching(&layer(&mut app)), Some("torn"));
+    assert_eq!(Some(layer(&mut app)), depth);
 }
 
 #[test]
@@ -94,10 +96,9 @@ fn a_look_leaves_the_mist_that_was_placed_and_says_so() {
 #[test]
 fn a_level_with_no_clouds_of_depth_gets_the_painted_ones() {
     let (_t, mut app) = open("look-painted");
-    assert!(!app.look_has_clouds());
     app.look_give("clear noon").unwrap();
     let look = looks::named("clear noon").unwrap();
-    assert_eq!(app.level_sky(), Some(&look.sky(false)));
+    assert_eq!(app.level_sky(), Some(&look.sky()));
     assert_eq!(app.look_now(), Some(look));
     assert!(app.look_give("soup").unwrap_err().contains("storm"));
     app.set_level_mist(Some(app.usual_mist())).unwrap();
@@ -120,14 +121,14 @@ fn a_look_that_is_pointed_at_is_in_the_picture_alone() {
     let worn = app.pairing.environment.own.look().unwrap();
     assert!(matches!(worn.light.0, SunAt::Angles(_)), "and its sun lights it");
     assert!(worn.own_light.is_some() && worn.own_light != app.pairing.environment.draft.own_light, "its clouds and its mist too");
-    assert!(app.pairing.environment.cloud_look.is_some_and(|(l, _)| clouds_style::matching(&l) == Some("torn")));
+    assert_eq!(clouds::drawn(&mut app), None, "which has its clouds painted");
     assert_eq!((app.level_sky().cloned(), app.session.fog().cloned(), layer(&mut app)), (sky, fog, had));
     assert!(!app.pairing.environment.history.can_undo());
 
     app.looks.asked = None;
     level_docs::tick(&mut app, Instant::now());
     assert_eq!((app.pairing.environment.own.dressing(), app.level_haze()), (bare, air));
-    assert!(app.pairing.environment.cloud_look.is_none());
+    assert_eq!(clouds::drawn(&mut app), Some(had), "and the level's own are back");
 }
 
 #[test]

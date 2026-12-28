@@ -173,9 +173,9 @@ comes: through a tool, through the assistant's socket, or from a row of
 
 | `why` | What | Examples |
 |---|---|---|
-| `verdict` | saying yes to a piece of work (`scope::OWNER_ONLY`), or choosing how assistants work | `review.resolve`, `package.enable`, `copy.take`, `copy.setting` with `works_in` |
+| `verdict` | saying yes to a piece of work (`scope::OWNER_ONLY`), or choosing how assistants work | `review.resolve`, `make.picture.keep`, `package.enable`, `copy.take`, `copy.setting` with `works_in` |
 | `publishing` | giving something to other people, or changing an account | `map.share`, `forge.upload`, `live.sign_in` |
-| `paid` | what may cost money | `image.generate`, `voice.say`, `concept.generate` |
+| `paid` | what may cost money | `image.generate`, `voice.say`, `concept.generate`, `make.picture.start` on OpenAI |
 | `saving_over` | writing over a file that is there | `out` naming one, `replace: true`, `doc.save` of a map opened from a file |
 | `deleting` | what Undo does not bring back | `games.delete`, `discard: true`, `workspace.prune` |
 | `window` | taking the window away | `studio.restart`, `shell.menu` |

@@ -16,8 +16,9 @@ use crate::ui::kit::feedback::{self, Level};
 use crate::ui::kit::field::{Number, TextField};
 use crate::ui::kit::form;
 use crate::ui::kit::icon::Icon;
+use crate::ui::kit::rename::{self, Draft};
 use crate::ui::kit::row::Row;
-use crate::ui::kit::tips::Tip;
+use crate::ui::kit::tips::{Bound, Tip};
 use crate::ui::kit::tokens::{self as t, size, space};
 use crate::ui::kit::touch::{end_at, scroll};
 use crate::ui::screens::world::metres::METRES;
@@ -41,11 +42,12 @@ pub(super) struct Form {
     heights: Vec<land::Draft<f32>>,
     /// What the list of what fits is about: another scrolls into view.
     fits_for: Option<String>,
+    name: Option<Draft<(u64, String)>>,
 }
 
 impl Default for Form {
     fn default() -> Self {
-        Self { open: [true, true, true, false, true, true, true], above: false, heights: Vec::new(), fits_for: None }
+        Self { open: [true, true, true, false, true, true, true], above: false, heights: Vec::new(), fits_for: None, name: None }
     }
 }
 
@@ -63,8 +65,9 @@ impl Form {
         let ui = cx.ui;
         scroll(ui, "##building-pane", cx.room, || {
             match cx.app.building.hand().cloned() {
-                Some(hand) => self.hand(cx, &hand),
+                Some(hand) => self.hand(cx, &hand, files),
                 None => {
+                    self.name = None;
                     let room = [ui.content_region_avail()[0], 7.0 * size::ROW];
                     let act = Some(("Show buildings", "Brings the pane with the buildings to pick from in front"));
                     let hint = "Pick one under the picture";
@@ -77,7 +80,7 @@ impl Form {
         });
     }
 
-    fn hand(&mut self, cx: &mut Cx<'_, '_>, hand: &Arc<InHand>) {
+    fn hand(&mut self, cx: &mut Cx<'_, '_>, hand: &Arc<InHand>, files: &[String]) {
         let ui = cx.ui;
         self.look(cx, hand);
         let j = &hand.held.judged;
@@ -89,7 +92,7 @@ impl Form {
         if let Some(why) = cx.app.building.problem() {
             parts::lines(ui, Icon::Warning, t::TEXT, why);
         }
-        name(ui, cx.app);
+        name(cx, &mut self.name, files);
         acts(cx);
 
         self.fits(cx, hand);
@@ -251,6 +254,7 @@ impl Form {
             }
         }
         if let Some(name) = pressed.filter(|_| off.is_none()) {
+            self.name = None;
             let done = cx.app.building_open_file(name);
             told(cx.app, done);
         }
@@ -258,14 +262,36 @@ impl Form {
 }
 
 /// What its file is called.
-fn name(ui: &Ui, app: &mut App) {
-    let mut name = app.building.name().to_owned();
-    let tip = Tip::new("Name", "What the building's file in the map is called").note("Small letters, digits and dashes");
-    let mut changed = false;
-    land::property(ui, "building-name", tip, None, |w| changed = TextField::new("building-name-field", tip, "A name", w).show(ui, &mut name));
-    if changed {
-        app.building.rename(name);
-    }
+fn name(cx: &mut Cx<'_, '_>, draft: &mut Option<Draft<(u64, String)>>, files: &[String]) {
+    let ui = cx.ui;
+    let name = cx.app.building.name().to_owned();
+    let id = (cx.app.session.world_rev(), name.clone());
+    let existing = draft.take().filter(|draft| draft.of == id);
+    let editing = existing.is_some();
+    let mut pending = existing.unwrap_or_else(|| Draft::new(id, &name).unfocused());
+    let tip = Tip::new("Name", "What the building's file in the map is called")
+        .note("Small letters, digits and dashes").key(Bound::Own("F2"));
+    land::property(ui, "building-name", tip, None, |w| {
+        let field = TextField::new("building-name-field", tip, "A name", w);
+        match pending.show_checked(ui, field, |name| {
+            if !is_name(name) {
+                return Err("Use up to 48 small letters, digits and dashes, starting with a letter or digit".into());
+            }
+            rename::unique(name, files.iter().map(String::as_str))
+        }) {
+            Some(Some(name)) => cx.app.building.rename(name),
+            Some(None) => {}
+            None => {
+                let f2 = rename::focused(ui);
+                if f2 {
+                    pending.focus();
+                }
+                if editing || f2 || ui.is_item_active() {
+                    *draft = Some(pending);
+                }
+            }
+        }
+    });
 }
 
 /// What is done with the building as a whole.

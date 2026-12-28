@@ -575,6 +575,7 @@ pub(crate) fn level_inputs(app: &mut App, now: Instant) -> Inputs {
     // global state (`Look::put_in_force`), and the overrides, which the
     // renderer applies itself, must not be written into it.
     let clouds = sky_clouds::loaded();
+    let painted = sky_clouds::painted();
     let lighting = match app.pairing.engine.lighting_shown() {
         Lighting::Retail => native_render::Lighting::Retail,
         Lighting::Dynamic => native_render::Lighting::Dynamic,
@@ -602,7 +603,7 @@ pub(crate) fn level_inputs(app: &mut App, now: Instant) -> Inputs {
     });
     let dressing = app.pairing.environment.own.dressing();
     let air = app.level_haze();
-    Inputs { sun, sun_scale, tag_sun, clouds, own_light, lighting, look: app.lighting, dressing, air }
+    Inputs { sun, sun_scale, tag_sun, clouds, own_light, painted, lighting, look: app.lighting, dressing, air }
 }
 
 /// The sun's direction for `at` on `world` with the tag's sun `tag`.

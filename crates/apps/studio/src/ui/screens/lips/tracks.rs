@@ -159,7 +159,7 @@ impl Tracks {
         if !ui.is_mouse_down(MouseButton::Left) && std::mem::take(&mut self.pressed) {
             menu::open_here(ui, MOUTHS);
         }
-        if let Some(_menu) = menu::here(ui, MENU) {
+        if let Some(_menu) = menu::popup(ui, MENU) {
             self.rows(ui, app, s);
         }
         if let Some(_mouths) = menu::here(ui, MOUTHS) {
@@ -279,9 +279,9 @@ impl Tracks {
             Hit::Range(range) => app.lips.range = range.and_then(|r| part(r, s.length)),
             Hit::Picked => self.picked(ui, app),
             Hit::High { high, .. } => self.high = Some(high),
-            Hit::Menu { on, at } => {
+            Hit::Menu { on, at, anchor } => {
                 self.menu = (on, at);
-                menu::open_here(ui, MENU);
+                menu::open_at(ui, MENU, anchor);
             }
             Hit::Open(Item::Clip(id)) => match Bar::of(id) {
                 Bar::Word(n) => pick_word(app, s, n),

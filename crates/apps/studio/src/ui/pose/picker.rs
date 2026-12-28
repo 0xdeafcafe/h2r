@@ -17,8 +17,8 @@ const NONE: &str = if cfg!(feature = "native") {
 };
 
 /// A row's height and its picture's side.
-const ROW_H: f32 = 52.0;
-const PICTURE: f32 = 44.0;
+const ROW_H: f32 = controls::THUMB_ROW_H;
+const PICTURE: f32 = controls::THUMB_PICTURE;
 /// The pictures' keys among the other windows' ([`MapListUi::picture`]).
 const PREFIX: &str = "pose-thumb-";
 /// The most pictures left on the GPU between frames.
@@ -265,4 +265,3 @@ pub(super) fn sounds_dialog(ui: &Ui, app: &mut App) {
         app.pose_ask(Ask::Say(sound));
     }
 }
-

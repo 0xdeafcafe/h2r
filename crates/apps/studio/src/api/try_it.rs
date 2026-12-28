@@ -9,20 +9,19 @@ use super::tag_fields::resolve;
 use super::{MethodDef, P, Provider, Reply, def, err};
 use crate::App;
 use crate::app::tag_api;
-use crate::play::need::{self, Need};
-use crate::play::try_it::{self, Kind, Op, Part};
+use crate::play::try_it::{self, Kind, Op, Part, Place};
 
 /// The provider.
 #[derive(Default)]
 pub struct TryIt;
 
-const STATE: &str = r#"{"on":"boolean","as":"drive|fire|damage|null","tag":"string|null","ready":"boolean (what was asked is done)","busy":"string|null (what it waits for)","stage":"boolean (the ramp, slope and drop stand)","thing":"string|null (the object in the game)","seats":"[string]","seat":"string|null","holds":"string|null (the weapon handed over)","keys":"boolean (the keyboard drives it)","why":"string|null (why the last one ended, or what could not be done)","starting":"string|null (why the game is being started, for a try that waits for it)"}"#;
+const STATE: &str = r#"{"on":"boolean","as":"drive|fire|damage|null","tag":"string|null","place":"range|level","effects":"boolean (remembered range switch)","range_effects":"off|glow|full (active or next trial)","phase":"still|starting|running|stopping","ready":"boolean (setup is complete and the pane, if open, has its first frame)","busy":"string|null (what it waits for)","stage":"boolean (the ramp, slope and drop stand)","body":"number|null (remaining body fraction)","shield":"number|null (remaining shield fraction)","thing":"string|null (the object in the game)","seats":"[string]","seat":"string|null","holds":"string|null (the weapon handed over)","keys":"boolean (the keyboard drives it)","restart":"string|null (why a restart is needed)","why":"string|null (why the last one ended, or what could not be done)","starting":"string|null (what a starting try is waiting for)"}"#;
 
 const METHODS: &[MethodDef] = &[
     def(
         m::PREVIEW_TRY,
-        "Try a tag in ick's own game on the open level: drive a vehicle, fire a weapon (or the first weapon of the level that fires a projectile or shows an effect), or shoot at a vehicle, a biped, a crate or a model to see its damage. A stage stands in clear air over the level, with a ramp, a slope and a drop, or boards at 5, 10, 20 and 30 units for fire; with no room it happens on the ground where the World looks. Edits to the tag reach it as they are made. With no game running it is started for it. Answers at once: read preview.state until ready. The game is driven with input.pad on its own socket. preview.stop puts the level, the player and the camera back",
-        r#"{"tag":"string","as?":"drive|fire|damage (default: the first its kind has)","seat?":"string (drive: a seat's label, default the first)"}"#,
+        "Try a tag in ick's own game. Drive a vehicle, fire a weapon (or the first weapon of the level that fires a projectile or shows an effect), or shoot at a vehicle, a biped, a crate or a model to see its damage. Use the Range or the open level. Studio remembers the place and range effects when it accepts the request. The initial choice is Range with effects on. Answers at once. Read preview.state for readiness or failure. Use input.pad on the game's own socket to drive it",
+        r#"{"tag":"string","as?":"drive|fire|damage (default: the first its kind has)","seat?":"string (drive: a seat's label, default the first)","place?":"range|level (default: the remembered place)","effects?":"boolean (remember Ground and Chief effects for the Range, initially true)"}"#,
         STATE,
         r#"{"tag":"vehi:invented\\cart"}"#,
     ),
@@ -33,8 +32,8 @@ const METHODS: &[MethodDef] = &[
         STATE,
         r#"{"do":"ramp"}"#,
     ),
-    def(m::PREVIEW_STOP, "Stop trying a tag and put the level back as it was: what was made goes, the player stands where they stood, Edit or Play is as before and so is the World's camera. With nothing tried it does nothing", "{}", STATE, "null"),
-    def(m::PREVIEW_STATE, "The tag being tried in the game, if one is, and why the last one ended", "{}", STATE, "null"),
+    def(m::PREVIEW_STOP, "Cancel setup, close the range game or restore the player, camera and Edit or Play mode in the open level. With nothing starting or running it does nothing", "{}", STATE, "null"),
+    def(m::PREVIEW_STATE, "The place, phase, readiness and any reason a try ended or needs a restart", "{}", STATE, "null"),
 ];
 
 impl Provider for TryIt {
@@ -47,17 +46,7 @@ impl Provider for TryIt {
         Some(match method {
             m::PREVIEW_TRY => start(app, &p),
             m::PREVIEW_DO => act(app, &p),
-            m::PREVIEW_STOP => {
-                // One that waits for the game is called off.
-                if matches!(need::waiting(app), Some(Need::Drive | Need::Fire | Need::Damage)) {
-                    app.pairing.play_due = None;
-                    Ok(try_it::wire(app))
-                } else if app.pairing.trying.on.is_some() {
-                    ask(app, Op::Stop)
-                } else {
-                    Ok(try_it::wire(app))
-                }
-            }
+            m::PREVIEW_STOP => stop(app),
             m::PREVIEW_STATE => Ok(try_it::wire(app)),
             _ => return None,
         })
@@ -79,6 +68,10 @@ fn ask(app: &mut App, op: Op) -> Reply {
 
 fn start(app: &mut App, p: &P) -> Reply {
     need_window(app)?;
+    let place = p
+        .opt_str("place")?
+        .map(|id| Place::parse(id).ok_or_else(|| invalid("place: range or level")))
+        .transpose()?;
     let tag = resolve(app, p)?;
     let group = app.tags.tag(tag).ok_or_else(|| err(code::REFUSED, "the open level does not have it"))?.group;
     let can = Kind::of(group);
@@ -90,7 +83,28 @@ fn start(app: &mut App, p: &P) -> Reply {
     if seat.is_some() && kind != Kind::Drive {
         return Err(invalid("seat: only a vehicle that is driven has one"));
     }
-    ask(app, Op::Try { kind, tag, seat })
+
+    let previous = app.pairing.trial_options;
+    if p.has("effects") {
+        app.pairing.trial_options.effects = p.bool("effects")?;
+    }
+    if let Some(place) = place {
+        app.pairing.trial_options.place = place;
+    }
+    let answer = ask(app, Op::Try { kind, tag, seat });
+    if answer.is_err() {
+        app.pairing.trial_options = previous;
+    }
+    answer
+}
+
+fn stop(app: &mut App) -> Reply {
+    let state = try_it::wire(app);
+    if state["phase"] == "still" {
+        Ok(state)
+    } else {
+        ask(app, Op::Stop)
+    }
 }
 
 fn act(app: &mut App, p: &P) -> Reply {
@@ -109,4 +123,143 @@ fn act(app: &mut App, p: &P) -> Reply {
         },
     };
     ask(app, op)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::api::Api;
+    use crate::app::tag_tests;
+    use crate::play::{Play, pair::Request, testing::Temp};
+
+    fn editor(name: &str) -> (Temp, App) {
+        let temp = Temp::new(name);
+        let (mut app, ..) = tag_tests::app(&temp.0);
+        app.pairing.link = Some(Play::new().link_view(&app).into());
+        app.pairing.published = Some(json!({"stance": "edit"}));
+        (temp, app)
+    }
+
+    fn fire() -> Request {
+        Request::Try(Op::Try { kind: Kind::Fire, tag: tag_tests::weap_id(), seat: None })
+    }
+
+    #[test]
+    fn preview_try_remembers_an_accepted_place() {
+        let (_temp, mut app) = editor("preview-place");
+        let mut api = Api::new();
+        let tag = format!("{:#010x}", tag_tests::weap_id().0);
+
+        let still = api.call(&mut app, m::PREVIEW_STATE, json!({})).unwrap();
+        assert_eq!(still["place"], "range");
+        assert_eq!(still["effects"], true);
+        assert_eq!(still["phase"], "still");
+        assert_eq!(still["restart"], Value::Null);
+
+        let start = api.call(&mut app, m::PREVIEW_TRY, json!({"tag": tag, "place": "level"})).unwrap();
+        assert_eq!(start["place"], "level");
+        assert_eq!(start["effects"], true);
+        assert_eq!(start["range_effects"], "off");
+        assert_eq!(start["phase"], "starting");
+        assert_eq!(start["ready"], false);
+        assert_eq!(app.pairing.trial_options.place, Place::Level);
+        assert_eq!(app.pairing.requests, vec![fire()]);
+
+        let stopped = api.call(&mut app, m::PREVIEW_STOP, json!({})).unwrap();
+        assert_eq!(stopped["phase"], "still");
+        assert!(app.pairing.requests.is_empty());
+        let again = api.call(&mut app, m::PREVIEW_TRY, json!({"tag": tag})).unwrap();
+        assert_eq!(again["place"], "level");
+        assert_eq!(app.pairing.trial_options.place, Place::Level);
+        assert_eq!(app.pairing.requests, vec![fire()]);
+    }
+
+    #[test]
+    fn only_a_successful_try_changes_the_range_switch() {
+        let (_temp, mut app) = editor("preview-effects");
+        let mut api = Api::new();
+        let tag = format!("{:#010x}", tag_tests::weap_id().0);
+        let bad = api.call(&mut app, m::PREVIEW_TRY, json!({"tag": tag, "effects": "yes"})).unwrap_err();
+        assert_eq!(bad.code, code::INVALID_PARAMS);
+        assert!(app.pairing.trial_options.effects);
+        let off = api.call(&mut app, m::PREVIEW_TRY, json!({"tag": tag, "effects": false})).unwrap();
+        assert_eq!(off["range_effects"], "off");
+        assert_eq!(off["effects"], false);
+        let busy = api.call(&mut app, m::PREVIEW_TRY, json!({"tag": tag, "effects": true})).unwrap_err();
+        assert_eq!(busy.code, code::REFUSED);
+        api.call(&mut app, m::PREVIEW_STOP, json!({})).unwrap();
+        let still = api.call(&mut app, m::PREVIEW_STATE, json!({})).unwrap();
+        assert_eq!(still["effects"], false);
+    }
+
+    #[test]
+    fn invalid_or_refused_tries_keep_the_previous_place() {
+        let (_temp, mut app) = editor("preview-refused-place");
+        let mut api = Api::new();
+        app.pairing.trial_options.place = Place::Level;
+        let tag = format!("{:#010x}", tag_tests::weap_id().0);
+
+        for place in [json!("elsewhere"), json!(42)] {
+            let e = api.call(&mut app, m::PREVIEW_TRY, json!({"tag": tag, "place": place})).unwrap_err();
+            assert_eq!(e.code, code::INVALID_PARAMS);
+            assert!(e.message.contains("place"));
+        }
+
+        let e = api.call(&mut app, m::PREVIEW_TRY, json!({"tag": tag, "as": "drive", "place": "range"})).unwrap_err();
+        assert_eq!(e.code, code::REFUSED);
+        assert_eq!(app.pairing.trial_options.place, Place::Level);
+        assert!(app.pairing.requests.is_empty());
+    }
+
+    #[test]
+    fn preview_stop_cancels_a_try_waiting_for_the_game() {
+        let mut app = App::new();
+        let mut api = Api::new();
+        app.pairing.play_due = Some((app.session.world_rev(), fire()));
+        app.pairing.requests.push(Request::Play);
+
+        let stopped = api.call(&mut app, m::PREVIEW_STOP, json!({})).unwrap();
+        assert_eq!(stopped["phase"], "still");
+        assert!(app.pairing.play_due.is_none());
+        assert_eq!(app.pairing.requests, vec![Request::Play]);
+    }
+
+    #[test]
+    fn preview_stop_is_accepted_during_setup() {
+        let mut app = App::new();
+        let mut api = Api::new();
+        app.pairing.trying.on = Some((Kind::Fire, tag_tests::weap_id()));
+        app.pairing.trying.busy = Some("Setting up");
+
+        let stopping = api.call(&mut app, m::PREVIEW_STOP, json!({})).unwrap();
+        assert_eq!(stopping["ready"], false);
+        assert_eq!(app.pairing.requests, vec![Request::Try(Op::Stop)]);
+    }
+
+    #[test]
+    fn preview_state_distinguishes_setup_from_running_and_stopping() {
+        let mut app = App::new();
+        let mut api = Api::new();
+        app.pairing.trying.on = Some((Kind::Fire, tag_tests::weap_id()));
+        app.pairing.trying.place = Place::Level;
+
+        let starting = api.call(&mut app, m::PREVIEW_STATE, json!({})).unwrap();
+        assert_eq!(starting["phase"], "starting");
+        assert_eq!(starting["ready"], false);
+
+        app.pairing.trying.live = true;
+        app.pairing.trying.restart = Some("The tag changed".into());
+        let running = api.call(&mut app, m::PREVIEW_STATE, json!({})).unwrap();
+        assert_eq!(running["phase"], "running");
+        assert_eq!(running["place"], "level");
+        assert_eq!(running["ready"], true);
+        assert_eq!(running["restart"], "The tag changed");
+
+        app.pairing.trying.leaving = true;
+        app.pairing.trying.why = Some("The level was closed".into());
+        let stopping = api.call(&mut app, m::PREVIEW_STATE, json!({})).unwrap();
+        assert_eq!(stopping["phase"], "stopping");
+        assert_eq!(stopping["ready"], false);
+        assert_eq!(stopping["why"], "The level was closed");
+    }
 }

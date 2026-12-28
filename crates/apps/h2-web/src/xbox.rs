@@ -14,7 +14,7 @@ use serde::{Deserialize, Serialize};
 use workspace::base::Base;
 use workspace::disc_assets::OfDisc;
 use workspace::one_level::{build_level, touches};
-use workspace::xbox::{self, Check, Project, STEPS, Swap};
+use workspace::xbox::{self, Check, Project, STEPS};
 use workspace::{Loaded, Target, scope_of};
 
 use crate::{made_maps, scenario};
@@ -105,14 +105,11 @@ pub fn make(ask: &Ask, data: &Path, maps: &Path, mut says: impl FnMut(&str, usiz
         flag_areas |= cut_tail(&mut level);
     }
 
-    let sources = own.zip(ask.own.as_ref()).map(|(dir, own)| dir.join("sources").join(own));
-    let painted = sources.as_deref().map(starter_map::sky::with_clouds_painted).transpose().map_err(|e| e.to_string())?;
-    let skies: Vec<_> = painted.flatten().into_iter().map(|[was, now]| Swap { was, now }).collect();
     let items: Vec<_> = packages
         .iter()
         .flat_map(|p| p.package.manifest.items.iter().enumerate().map(|(n, item)| (p.package.name(), n, item)))
         .collect();
-    let project = Project { items: &items, map: name, skies: &skies, flag_areas, lacks: &lacks };
+    let project = Project { items: &items, map: name, flag_areas, lacks: &lacks };
     let of_disc = disc_mark::holds(&level);
     let made = xbox::make_step(&level, &project, &mut |step| says(STEPS[step], 2 + step, of))?;
     Ok(Made { check: made.check, bytes: made.bytes, of_disc })

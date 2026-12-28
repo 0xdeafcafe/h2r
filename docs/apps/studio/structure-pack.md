@@ -564,6 +564,8 @@ geometry in it, and no mark.
 
 ## Built from your disc
 
+The [local picture pack](design/upscale.md#local-files) uses this mark on its manifest, index, selection and every file of pixels. It stays outside the package stack and Xbox export.
+
 A pack of structures is the disc's own geometry, so it stays with the player
 who built it. Each file of it with geometry or a list in it begins with a
 mark, 48 bytes that no other file has (`content::disc_mark::MARK`). A picture

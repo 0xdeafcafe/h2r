@@ -283,8 +283,6 @@ pub struct PackageHuds {
     /// The piece whose values show, and the others picked with it.
     picked: Option<String>,
     more: BTreeSet<String>,
-    /// The pieces copied, as their files have them.
-    copied: Vec<String>,
     /// One of [`LAYOUTS`].
     pub layout: usize,
     pub state: String,
@@ -301,7 +299,6 @@ impl Default for PackageHuds {
             open: None,
             picked: None,
             more: BTreeSet::new(),
-            copied: Vec::new(),
             layout: 1,
             state: String::new(),
             shown: None,
@@ -343,11 +340,6 @@ impl PackageHuds {
     fn pick(&mut self, on: Option<String>, all: impl IntoIterator<Item = String>) {
         self.picked = on;
         self.more = all.into_iter().collect();
-    }
-
-    /// How many pieces are copied.
-    pub fn copied(&self) -> usize {
-        self.copied.len()
     }
 
     /// The pieces that are in `to` and not in `from` are picked.
@@ -720,10 +712,11 @@ impl App {
         match action {
             PackageHudAction::Pick(piece) => self.package_huds.pick(piece, []),
             PackageHudAction::PickAll { on, all } => self.package_huds.pick(Some(on), all),
-            PackageHudAction::Copy(ids) => self.package_huds.copied = self.package_take(name, &ids)?,
+            PackageHudAction::Copy(pieces) => {
+                self.clip_copy(&super::interact::Source::PackageHud { name: name.into(), pieces })?;
+            }
             PackageHudAction::Paste(at) => {
-                let copied = self.package_huds.copied.clone();
-                self.package_insert(name, Some(at), &copied).map(drop)?;
+                self.clip_paste(&super::interact::PasteTo::PackageHud { name: name.into(), at: Some(at) }, None)?;
             }
             PackageHudAction::Duplicate(ids) => self.package_duplicate(name, &ids, None)?,
             PackageHudAction::Delete(ids) => self.package_delete(name, &ids)?,

@@ -30,6 +30,7 @@
 // only the host tests reach the shell.
 #![cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
 
+mod clipboard;
 #[cfg(not(any(feature = "native", test)))]
 mod editor;
 #[cfg(any(feature = "native", test))]
@@ -39,6 +40,7 @@ pub mod files;
 pub mod gated;
 pub mod kept;
 pub mod made;
+pub(crate) mod restart;
 pub mod shell;
 pub mod start;
 
@@ -127,6 +129,40 @@ mod tests {
         // Nothing edited: no save goes to the worker.
         s.save();
         assert!(s.take_requests().is_empty());
+    }
+
+    #[test]
+    fn a_reload_picks_the_saved_map_instead_of_the_first_list_row() {
+        let maps = vec![disc_map("/maps/other.map"), disc_map("/maps/tiny.map")];
+        let disc = super::start::Disc { name: "halo2.iso".into(), maps: maps.clone(), ..Default::default() };
+        let saved = super::restart::Session {
+            map: Some(super::restart::MapRecord::from_disc(&disc, &maps[1], true)),
+            ..Default::default()
+        };
+        let mut s = WebStudio::new();
+        s.incoming(Incoming::Kept { path: super::restart::FILE.into(), bytes: saved.encode().unwrap() });
+        s.incoming(Incoming::Disc { name: disc.name, maps, executable: 0, fonts: vec![] });
+        s.incoming(Incoming::StartupFinished);
+        assert!(s.opening_workspace());
+        assert_eq!(s.take_requests(), [open("/maps/tiny.map", None)]);
+        s.input();
+        assert!(!s.opening_workspace(), "input takes precedence over delayed restore");
+    }
+
+    #[test]
+    fn a_missing_map_is_reported_once_and_no_other_map_is_opened_in_its_place() {
+        let maps = vec![disc_map("/maps/missing.map")];
+        let disc = super::start::Disc { name: "halo2.iso".into(), maps: maps.clone(), ..Default::default() };
+        let saved = super::restart::Session {
+            map: Some(super::restart::MapRecord::from_disc(&disc, &maps[0], true)),
+            ..Default::default()
+        };
+        let mut s = WebStudio::new();
+        s.incoming(Incoming::Kept { path: super::restart::FILE.into(), bytes: saved.encode().unwrap() });
+        s.incoming(Incoming::Disc { name: disc.name, maps: vec![disc_map("/maps/other.map")], executable: 0, fonts: vec![] });
+        s.incoming(Incoming::StartupFinished);
+        assert_eq!(s.take_requests(), [Request::WorkspaceRestored]);
+        assert_eq!(s.editor().said.iter().filter(|(tone, line)| *tone == Tone::Bad && line.contains("/maps/missing.map")).count(), 1);
     }
 
     #[cfg(feature = "native")]

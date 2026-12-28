@@ -6,6 +6,7 @@ use dear_imgui_rs::{Key, MouseButton, Ui};
 use ::rules::events::{Action as Does, Audience, Condition, Decimal, Door, Event, Part, Placing, Repeat, Ticks, Trigger, Who};
 
 use super::sheet::{Kinds, Num, Picked, Sheet, Typed, kind_rows};
+use super::list::rename_event;
 use super::no_list;
 use crate::app::events::make::{self, Take};
 use crate::app::events::{EventAction, EventsNow, EventsView, Reading, words};
@@ -13,9 +14,12 @@ use crate::app::{Action, props::TEAM_NAMES};
 use crate::ui::kit::button::{Button, Tool};
 use crate::ui::kit::drag::{self, Cargo, Carried};
 use crate::ui::kit::icon::Icon;
+use crate::ui::kit::field::{Change, TextField};
+use crate::ui::kit::form::Property;
 use crate::ui::kit::menu::{self, MenuRow};
+use crate::ui::kit::rename::Draft;
 use crate::ui::kit::row::Row;
-use crate::ui::kit::tips::Bound;
+use crate::ui::kit::tips::{Bound, Tip};
 use crate::ui::kit::tokens::{self as t, size, space};
 use crate::ui::kit::touch::end_at;
 use crate::ui::kit::{feedback, form};
@@ -37,17 +41,53 @@ pub(super) struct Form {
     /// The event that is of.
     of: Option<usize>,
     typed: Typed,
+    name: Option<Draft<(usize, String)>>,
     /// A number is being dragged: one step until it is let go.
     dragging: bool,
 }
 
 impl Default for Form {
     fn default() -> Self {
-        Self { when: true, only_if: true, does: true, part: true, in_a_match: true, condition: None, of: None, typed: None, dragging: false }
+        Self { when: true, only_if: true, does: true, part: true, in_a_match: true, condition: None, of: None, typed: None, name: None, dragging: false }
     }
 }
 
 impl Form {
+    fn name(&mut self, cx: &mut Cx<'_, '_>, i: usize, event: &Event, was: Option<&Event>) -> bool {
+        let ui = cx.ui;
+        let draft = &mut self.name;
+        if draft.as_ref().is_none_or(|draft| draft.of.0 != i || draft.of.1 != event.name) {
+            *draft = Some(Draft::new((i, event.name.clone()), &event.name).unfocused());
+        }
+        let tip = Tip::new("Name", "What the list, the script and other events call it");
+        let was = was.map(|e| e.name.as_str()).filter(|name| *name != event.name);
+        let change = if was.is_some() { Change::Everywhere } else { Change::None };
+        let row = Property { id: "event-name", tip, change, was: was.unwrap_or_default(), value: &event.name, ..Property::default() };
+        let mut finished = None;
+        let hit = row.show(ui, |w, _| {
+            if let Some(draft) = draft.as_mut() {
+                let field = TextField::new("event-name", tip, "", w).change(change);
+                finished = draft.show_checked(ui, field, |name| rename_event(cx.app, i, event, name));
+            }
+        });
+        if let Some(finished) = finished {
+            *draft = None;
+            if finished.is_some() {
+                return true;
+            }
+        }
+        if let Some(name) = hit.copied.as_deref().or(was.filter(|_| hit.reset)) {
+            match rename_event(cx.app, i, event, name) {
+                Ok(()) => return true,
+                Err(why) => {
+                    let draft = draft.get_or_insert_with(|| Draft::new((i, event.name.clone()), &event.name));
+                    draft.refuse(why);
+                }
+            }
+        }
+        false
+    }
+
     pub(super) fn show(&mut self, cx: &mut Cx<'_, '_>, now: &EventsNow) {
         if now.reading != Reading::Ready {
             let room = cx.room;
@@ -79,8 +119,10 @@ impl Form {
         self.condition = self.condition.filter(|n| *n < event.conditions.len());
 
         refused(ui, cx.app.events.refused.as_deref());
+        if self.name(cx, i, &event, was.as_ref()) {
+            return;
+        }
         let mut sheet = Sheet { ui, now, event: i, typed: &mut self.typed, moved: false };
-        sheet.text((&mut event, was.as_ref()), ("event-name", "Name", "What the list, the script and other events call it"), "", |e| Some(&mut e.name));
         form::band(ui, "event-when", "When", "", &mut self.when);
         if self.when {
             when(&mut sheet, &mut event, was.as_ref());

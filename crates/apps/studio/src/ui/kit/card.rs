@@ -10,10 +10,24 @@ use super::icon::{self, Icon};
 use super::tips::{Bound, Tip};
 use super::tokens::{self as t, size, space};
 use super::touch::{Touch, fill, label, line, mid, text, touch};
-use crate::theme;
+use crate::theme::{self, Paint};
 
 /// A picture on the GPU, and its own size in pixels.
 pub(crate) type Shown = (TextureId, [u32; 2]);
+
+/// The .th face shared by picture cards and tiles.
+pub(super) const THUMB: [f32; 4] = [26.0 / 255.0, 26.0 / 255.0, 28.0 / 255.0, 1.0];
+pub(super) const NAME_LINE: f32 = 16.0;
+pub(super) const CAPTION_LINE: f32 = 14.0;
+pub(super) const CAPTION_PAD: f32 = 2.0;
+
+/// One point inside the thumbnail and, when selected, one outside it.
+pub(super) fn thumb_edge(dl: &Paint, a: [f32; 2], b: [f32; 2], selected: bool) {
+    line(dl, a, b, if selected { t::LINK } else { t::LINE });
+    if selected {
+        line(dl, a.map(|p| p - 1.0), b.map(|p| p + 1.0), t::LINK);
+    }
+}
 
 /// The part of a picture of `size` pixels that fills `room`, never
 /// stretched: cut on its long side, about `focus` (0 to 1 each way).
@@ -49,7 +63,7 @@ pub(crate) struct Shot<'a> {
 const SHOT_WORDS: f32 = 34.0;
 /// The same in a grid to pick from, inside its face, and how tall the tag
 /// over its picture is.
-const PICK_WORDS: f32 = 2.0 * size::ROW + 2.0;
+const PICK_WORDS: f32 = NAME_LINE + CAPTION_LINE + 2.0 * CAPTION_PAD;
 const PICK_TAG: f32 = 16.0;
 
 impl Shot<'_> {
@@ -65,20 +79,22 @@ impl Shot<'_> {
     fn face(&self, ui: &Ui, on: &Touch, foot: f32) {
         let dl = theme::paint();
         let (a, b) = (on.min, [on.max[0], foot]);
-        fill(&dl, a, b, t::WELL);
+        fill(&dl, a, b, THUMB);
         match self.picture {
             Some(picture) => cover(ui, picture, a, b, [0.5; 2]),
             None => icon::draw_at(ui, self.icon, [mid(a[0], b[0] - a[0], 24.0), mid(a[1], b[1] - a[1], 24.0)], 24.0, 0.6),
         }
-        line(&dl, a, b, on.ease(t::LINE, t::ACCENT_HOVER, t::LINK));
     }
 
     /// Its picture alone, `size`.
     pub(crate) fn alone(&self, ui: &Ui, size: [f32; 2]) -> Touch {
         let _off = theme::off(ui, self.off);
         let on = touch(ui, &label(self.tip.name, self.id), size, &self.tip);
+        super::focus::row(ui);
         self.face(ui, &on, on.max[1]);
-        on.ring(ui, &theme::paint(), false);
+        let dl = theme::paint();
+        thumb_edge(&dl, on.min, on.max, false);
+        on.ring(ui, &dl, false);
         on
     }
 
@@ -86,9 +102,11 @@ impl Shot<'_> {
     pub(crate) fn show(&self, ui: &Ui, width: f32) -> Touch {
         let _off = theme::off(ui, self.off);
         let on = touch(ui, &label(self.tip.name, self.id), [width, Self::height(width)], &self.tip);
+        super::focus::row(ui);
         let foot = on.min[1] + Self::picture_h(width);
         self.face(ui, &on, foot);
         let dl = theme::paint();
+        thumb_edge(&dl, on.min, [on.max[0], foot], false);
         let ink = on.ease(t::LINK, t::ACCENT_HOVER, t::ACCENT_PRESS);
         text(ui, &dl, on.min[0], foot + 2.0, 18.0, width, ink, self.tip.name);
         let _small = theme::push_caption(ui);
@@ -108,28 +126,37 @@ impl Shot<'_> {
     pub(crate) fn pick(&self, ui: &Ui, width: f32, selected: bool, tag: &str) -> Touch {
         let _off = theme::off(ui, self.off);
         let on = touch(ui, &label(self.tip.name, self.id), [width, Self::pick_height(width)], &self.tip);
+        super::focus::row(ui);
         let dl = theme::paint();
-        let face = if selected { t::SELECTED_CARD } else { on.ease(t::PANE, t::WINDOW, t::BUTTON_PRESS) };
-        fill(&dl, on.min, on.max, face);
+        if selected {
+            fill(&dl, on.min, on.max, t::SELECTED_CARD);
+        }
         let foot = on.min[1] + Self::picture_h(width);
         self.face(ui, &on, foot);
-        let (x, room) = (on.min[0] + space::EDGE, width - 2.0 * space::EDGE);
-        text(ui, &dl, x, foot + 3.0, size::ROW, room, t::TEXT, self.tip.name);
+        card_caption(ui, &dl, &on, foot, self.tip.name, self.note);
         {
             let _small = theme::push_caption(ui);
-            text(ui, &dl, x, foot + size::ROW, size::ROW - 2.0, room, t::DIM, self.note);
             if !tag.is_empty() {
-                let w = ui.calc_text_size(tag)[0].ceil() + 2.0 * space::ICON;
-                let b = [on.max[0] - space::ICON, foot - space::ICON];
+                let w = ui.calc_text_size(tag)[0].ceil() + 2.0 * space::icon();
+                let b = [on.max[0] - space::icon(), foot - space::icon()];
                 let a = [b[0] - w, b[1] - PICK_TAG];
                 fill(&dl, a, b, t::GLASS);
-                text(ui, &dl, a[0] + space::ICON, a[1], PICK_TAG, w, t::LABEL, tag);
+                text(ui, &dl, a[0] + space::icon(), a[1], PICK_TAG, w, t::LABEL, tag);
             }
         }
-        line(&dl, on.min, on.max, if selected { t::SELECTED } else { on.ease(t::LINE, t::BUTTON_LINE, t::ACCENT) });
+        thumb_edge(&dl, on.min, [on.max[0], foot], selected);
         on.ring(ui, &dl, false);
         on
     }
+}
+
+fn card_caption(ui: &Ui, dl: &Paint, on: &Touch, foot: f32, name: &str, note: &str) {
+    let x = on.min[0] + CAPTION_PAD;
+    let y = foot + CAPTION_PAD;
+    let room = on.max[0] - x - CAPTION_PAD;
+    text(ui, dl, x, y, NAME_LINE, room, t::TEXT, name);
+    let _caption = theme::push_caption(ui);
+    text(ui, dl, x, y + NAME_LINE, CAPTION_LINE, room, t::DIM, note);
 }
 
 /// A card, or a row with a picture.
@@ -148,11 +175,11 @@ pub(crate) struct Card<'a> {
 }
 
 /// A card's picture and the words under it.
-pub(crate) const CARD: [f32; 2] = [132.0, 120.0];
 const CARD_PICTURE_H: f32 = 78.0;
+pub(crate) const CARD: [f32; 2] = [132.0, CARD_PICTURE_H + PICK_WORDS];
 /// A pane's card, three across, and its picture.
-pub(crate) const SMALL: [f32; 2] = [88.0, 90.0];
-pub(crate) const SMALL_PICTURE: [f32; 2] = [SMALL[0], 52.0];
+pub(crate) const SMALL: [f32; 2] = [SMALL_PICTURE[0], SMALL_PICTURE[1] + PICK_WORDS];
+pub(crate) const SMALL_PICTURE: [f32; 2] = [88.0, 52.0];
 /// A picture row, and the picture in it.
 pub(crate) const PICTURE_ROW: f32 = 60.0;
 const ROW_PICTURE: [f32; 2] = [92.0, 52.0];
@@ -167,7 +194,7 @@ const MEMBER_BOX: f32 = 32.0;
 impl Card<'_> {
     fn picture(&self, ui: &Ui, a: [f32; 2], b: [f32; 2]) {
         let dl = theme::paint();
-        fill(&dl, a, b, t::WELL);
+        fill(&dl, a, b, THUMB);
         match self.picture {
             Some(picture) => {
                 ui.get_window_draw_list().add_image(picture, a, b, [0.0; 2], [1.0; 2], theme::ink([1.0; 4]));
@@ -183,16 +210,15 @@ impl Card<'_> {
     pub(crate) fn show(&self, ui: &Ui) -> Touch {
         let off = theme::off(ui, self.off);
         let on = touch(ui, &label(self.tip.name, self.id), CARD, &self.tip.key(Bound::Focused("Return")));
+        super::focus::row(ui);
         let dl = theme::paint();
-        let face = if self.selected { t::SELECTED_CARD } else { on.ease(t::PANE, t::WINDOW, t::BUTTON_PRESS) };
-        fill(&dl, on.min, on.max, face);
-        self.picture(ui, on.min, [on.max[0], on.min[1] + CARD_PICTURE_H]);
-        line(&dl, on.min, on.max, if self.selected { t::SELECTED } else { on.ease(t::LINE, t::BUTTON_LINE, t::ACCENT) });
-        let x = on.min[0] + space::EDGE;
-        let y = on.min[1] + CARD_PICTURE_H + 2.0;
-        let room = CARD[0] - 2.0 * space::EDGE;
-        text(ui, &dl, x, y, size::ROW, room, t::TEXT, self.tip.name);
-        text(ui, &dl, x, y + size::ROW - 1.0, size::ROW, room, t::DIM, self.note);
+        if self.selected {
+            fill(&dl, on.min, on.max, t::SELECTED_CARD);
+        }
+        let foot = [on.max[0], on.min[1] + CARD_PICTURE_H];
+        self.picture(ui, on.min, foot);
+        thumb_edge(&dl, on.min, foot, self.selected);
+        card_caption(ui, &dl, &on, foot[1], self.tip.name, self.note);
         on.ring(ui, &dl, false);
         drop(off);
         on
@@ -204,6 +230,7 @@ impl Card<'_> {
         let off = theme::off(ui, self.off);
         let tip = if self.selected { self.tip.key(Bound::Focused("Return")) } else { self.tip };
         let on = touch(ui, &label(self.tip.name, self.id), [width, CHOICE], &tip);
+        super::focus::row(ui);
         self.words(ui, &on, on.max[0], 1.0);
         on.ring(ui, &theme::paint(), false);
         drop(off);
@@ -216,10 +243,11 @@ impl Card<'_> {
         let off = theme::off(ui, self.off);
         let tip = if self.tip.key == Bound::None { self.tip.key(Bound::Focused("Return")) } else { self.tip };
         let on = touch(ui, &label(self.tip.name, self.id), [width, CHOICE], &tip);
+        super::focus::row(ui);
         self.ground(&on, on.max[0]);
-        let room = [art, CHOICE - 2.0 * space::EDGE];
-        draw([on.min[0] + space::EDGE + art * 0.5, (on.min[1] + on.max[1]) * 0.5], room);
-        self.lines(ui, &on, on.min[0] + art + 2.0 * space::EDGE);
+        let room = [art, CHOICE - 2.0 * space::edge()];
+        draw([on.min[0] + space::edge() + art * 0.5, (on.min[1] + on.max[1]) * 0.5], room);
+        self.lines(ui, &on, on.min[0] + art + 2.0 * space::edge());
         on.ring(ui, &theme::paint(), false);
         drop(off);
         on
@@ -233,6 +261,7 @@ impl Card<'_> {
         let off = theme::off(ui, self.off);
         let [x, y] = ui.cursor_screen_pos();
         let on = touch(ui, &label(self.tip.name, self.id), [width - MEMBER_BOX, CHOICE], &self.tip.key(Bound::Focused("Return")));
+        super::focus::row(ui);
         self.words(ui, &on, x + width, if has { 1.0 } else { 0.4 });
         ui.set_cursor_screen_pos([x + width - MEMBER_BOX, y]);
         let boxed = touch(ui, &format!("##{}-has", self.id), [MEMBER_BOX, CHOICE], &tick.key(Bound::Focused("Space")));
@@ -250,7 +279,7 @@ impl Card<'_> {
         self.ground(on, end);
         let x = on.min[0] + CHOICE_ICON[0];
         icon::draw_at(ui, self.icon, [x, mid(on.min[1], CHOICE, CHOICE_ICON[1])], CHOICE_ICON[1], bright);
-        self.lines(ui, on, x + CHOICE_ICON[1] + space::EDGE);
+        self.lines(ui, on, x + CHOICE_ICON[1] + space::edge());
     }
 
     fn ground(&self, on: &Touch, end: f32) {
@@ -273,9 +302,10 @@ impl Card<'_> {
     pub(crate) fn plain(&self, ui: &Ui, size: [f32; 2]) -> Touch {
         let off = theme::off(ui, self.off);
         let on = touch(ui, &label(self.tip.name, self.id), size, &self.tip.key(Bound::Focused("Return")));
+        super::focus::row(ui);
         self.picture(ui, on.min, on.max);
         let dl = theme::paint();
-        line(&dl, on.min, on.max, on.ease(t::LINE, t::BUTTON_LINE, t::ACCENT));
+        thumb_edge(&dl, on.min, on.max, self.selected);
         on.ring(ui, &dl, false);
         drop(off);
         on
@@ -287,21 +317,21 @@ impl Card<'_> {
     pub(crate) fn small(&self, ui: &Ui, width: f32, nothing: &str) -> Touch {
         let off = theme::off(ui, self.off);
         let on = touch(ui, &label(self.tip.name, self.id), [width, SMALL[1]], &self.tip.key(Bound::Focused("Return")));
+        super::focus::row(ui);
         let dl = theme::paint();
-        let face = if self.selected { t::SELECTED_CARD } else { on.ease(theme::FLAT_BUTTON, t::WINDOW, t::BUTTON_PRESS) };
-        fill(&dl, on.min, on.max, face);
+        if self.selected {
+            fill(&dl, on.min, on.max, t::SELECTED_CARD);
+        }
         let foot = [on.max[0], on.min[1] + SMALL_PICTURE[1]];
         if nothing.is_empty() {
             self.picture(ui, on.min, foot);
         } else {
-            fill(&dl, on.min, foot, t::WELL);
+            fill(&dl, on.min, foot, THUMB);
             let x = on.min[0] + ((width - ui.calc_text_size(nothing)[0]) * 0.5).floor().max(0.0);
             text(ui, &dl, x, on.min[1], SMALL_PICTURE[1], width, t::DIM, nothing);
         }
-        line(&dl, on.min, foot, if self.selected { t::LINK } else { on.ease(t::LINE, t::BUTTON_LINE, t::ACCENT) });
-        let (x, room) = (on.min[0] + space::ICON, width - 2.0 * space::ICON);
-        text(ui, &dl, x, foot[1], size::ROW, room, t::TEXT, self.tip.name);
-        text(ui, &dl, x, foot[1] + size::ROW - 3.0, size::ROW, room, t::DIM, self.note);
+        thumb_edge(&dl, on.min, foot, self.selected);
+        card_caption(ui, &dl, &on, foot[1], self.tip.name, self.note);
         on.ring(ui, &dl, false);
         drop(off);
         on
@@ -311,9 +341,10 @@ impl Card<'_> {
     pub(crate) fn row(&self, ui: &Ui, width: f32) -> Touch {
         let off = theme::off(ui, self.off);
         let on = touch(ui, &label(self.tip.name, self.id), [width, PICTURE_ROW], &self.tip.key(Bound::Focused("Return")));
+        super::focus::row(ui);
         let dl = theme::paint();
         fill(&dl, on.min, on.max, if self.selected { t::SELECTED_IDLE } else { on.ease(theme::FLAT_BUTTON, t::WINDOW, t::LINE) });
-        let a = [on.min[0] + space::ICON, on.min[1] + space::ICON];
+        let a = [on.min[0] + space::icon(), on.min[1] + space::icon()];
         let b = [a[0] + ROW_PICTURE[0], a[1] + ROW_PICTURE[1]];
         self.picture(ui, a, b);
         line(&dl, a, b, t::LINE);

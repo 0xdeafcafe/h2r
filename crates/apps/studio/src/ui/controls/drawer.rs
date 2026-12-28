@@ -11,7 +11,10 @@
 //! ▌⚠  Image missing                                          ui · screen/0
 //!  ⚠  Bitmap too large                                       tags · bitmap
 //! ```
+use crate::ui::kit::icon::{self as kit_icon, Icon};
 use crate::ui::kit::tips;
+use crate::ui::kit::tokens::{size, space};
+use crate::ui::kit::touch::{end_at, fill, mid};
 use crate::ui::tags::grid;
 use dear_imgui_rs::{MouseButton, StyleVar, Ui};
 
@@ -72,11 +75,9 @@ pub fn count_pill_width(ui: &Ui, mark: &Mark) -> f32 {
 /// The gap between the parts of a head and a row.
 pub const GAP: f32 = theme::GAP;
 /// The glyph column of a head and a row.
-const GLYPH: f32 = 16.0;
+const GLYPH: f32 = size::ICON;
 /// One level of row indentation, also used to locate the fold target.
-pub(crate) const GLYPH_STEP: f32 = GLYPH + theme::TIGHT;
-/// The selected row's leading rule.
-const RULE_W: f32 = 2.0;
+pub(crate) const GLYPH_STEP: f32 = size::INDENT;
 
 fn text_y(ui: &Ui, top: f32, h: f32) -> f32 {
     (top + (h - ui.text_line_height()) * 0.5).round()
@@ -505,8 +506,8 @@ pub fn section_note(ui: &Ui, title: &str, count: Option<usize>, note: &str) {
 /// One row of a panel's body: a glyph in its tone, the title, a faint
 /// detail at the right, and room for the caller's controls after it.
 /// Every row is [`theme::row_h`] high with the control inset, the hover
-/// fill under the pointer, and the selected fill with a 2 pt accent rule
-/// at its left. `id` is the row's whole Dear ImGui label, ids included.
+/// fill under the pointer, and the list's selected fill. `id` is the row's
+/// whole Dear ImGui label, ids included.
 pub struct Row<'a> {
     id: &'a str,
     title: &'a str,
@@ -672,34 +673,27 @@ impl<'a> Row<'a> {
         }
         let dl = theme::paint();
         let _clip = (visible_y > y).then(|| dl.clip([x, visible_y], max));
-        let sel = self.selected;
-        let fill = theme::eased_fill(
-            sel.then_some(theme::SELECT),
-            Some(if sel { theme::SELECT_HOVER } else { theme::HOVER }),
-            Some(if sel { theme::SELECT_PRESS } else { theme::PRESS }),
-            over,
-            held,
-        );
-        if let Some(fill) = fill {
-            dl.add_rect(min, max, fill).rounding(theme::ROW_R).filled(true).build();
+        let focused = ui.is_window_focused();
+        let selected = self.selected && focused || held;
+        let [rest, hover, pressed] = super::list::row_colours(self.selected, focused);
+        if let Some(colour) = theme::eased_fill(Some(rest), Some(hover), Some(pressed), over, held) {
+            fill(&dl, min, max, colour);
         }
-        if self.selected {
-            dl.add_rect(min, [x + RULE_W, y + h], theme::ACCENT).filled(true).build();
-        }
+        let ink = |colour| theme::ink(theme::on_select(selected, colour));
         let inset = super::row_inset();
         let ty = text_y(ui, y, h);
         let mut left = x + inset + f32::from(self.indent) * GLYPH_STEP;
         if let Some(open) = self.fold {
-            let dir = if open { theme::Chevron::Down } else { theme::Chevron::Right };
-            theme::chevron_on(&dl, [left + GLYPH * 0.5, y + h * 0.5], dir, 6.0, theme::DIM);
-            left += GLYPH_STEP;
+            let arrow = if open { Icon::Opened } else { Icon::Closed };
+            kit_icon::draw(ui, arrow, [left, mid(y, h, size::ICON)]);
+            left += size::ICON + space::ICON;
         }
         if let Some((glyph, tone)) = self.glyph {
             let gw = ui.calc_text_size(glyph)[0];
-            dl.add_text([(left + (GLYPH - gw) * 0.5).round(), ty], tone, glyph);
-            left += GLYPH_STEP;
+            dl.add_text([(left + (GLYPH - gw) * 0.5).round(), ty], ink(tone), glyph);
+            left += size::ICON + space::ICON;
         }
-        let right = x + hit_w - inset;
+        let right = x + hit_w - space::WORD;
         let meta_w = if self.meta.is_empty() { 0.0 } else { ui.calc_text_size(self.meta)[0].min((right - left) * 0.45) };
         let meta = if meta_w > 0.0 { (self.meta_fit)(ui, self.meta, meta_w) } else { String::new() };
         let title_room = (right - left - if meta_w > 0.0 { meta_w + theme::EDGE } else { 0.0 }).max(0.0);
@@ -707,14 +701,14 @@ impl<'a> Row<'a> {
         let noted = note_w > 0.0 && title_room - note_w >= title_room * 0.5;
         let title = (self.title_fit)(ui, self.title, if noted { title_room - note_w } else { title_room });
         mark_matches(ui, &dl, self.title, &title, self.marks, [left, y], h);
-        dl.add_text([left, ty], self.title_ink, &title);
+        dl.add_text([left, ty], ink(self.title_ink), &title);
         if noted {
             let tw = ui.calc_text_size(&title)[0];
-            dl.add_text([left + tw + theme::TIGHT, ty], self.note_ink, self.note);
+            dl.add_text([left + tw + theme::TIGHT, ty], ink(self.note_ink), self.note);
         }
         if !meta.is_empty() {
             let mw = ui.calc_text_size(&meta)[0];
-            dl.add_text([right - mw, ty], self.meta_ink, &meta);
+            dl.add_text([right - mw, ty], ink(self.meta_ink), &meta);
         }
         if let Some(share) = self.progress {
             let foot = y + h - 2.0;
@@ -733,6 +727,7 @@ impl<'a> Row<'a> {
                 }
             }
         }
+        theme::nav_ring(ui);
         if hovered {
             match self.tip {
                 Some(tip) if !tip.is_empty() => tips::says(ui, tip),
@@ -793,9 +788,7 @@ impl RowHit {
     /// Leave the cursor at the next row's start, whatever the controls in
     /// the row did.
     pub fn end(&self, ui: &Ui) {
-        let _tight = ui.push_style_var(StyleVar::ItemSpacing([0.0, 0.0]));
-        ui.set_cursor_screen_pos([self.min[0], self.max[1]]);
-        ui.dummy([0.0, 0.0]);
+        end_at(ui, [self.min[0], self.max[1]]);
     }
 }
 
@@ -805,7 +798,7 @@ pub fn trailing_width(widths: &[f32]) -> f32 {
     if widths.is_empty() {
         return 0.0;
     }
-    widths.iter().sum::<f32>() + GAP * (widths.len() - 1) as f32 + super::row_inset()
+    widths.iter().sum::<f32>() + GAP * (widths.len() - 1) as f32 + space::WORD
 }
 
 /// A panel's one empty state, centred in the body left under its head:

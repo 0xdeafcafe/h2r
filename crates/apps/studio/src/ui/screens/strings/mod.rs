@@ -106,7 +106,7 @@ impl Strings {
     pub(in crate::ui::screens) fn foot(&mut self, cx: &mut Cx<'_, '_>, lead_w: f32, mut lead: impl FnMut(&Ui)) {
         self.ready(cx);
         let (ui, room) = (cx.ui, cx.room);
-        let right = FIND_W + bar::NEXT + LANGUAGE_W + bar::NEXT + size::TOOL;
+        let right = FIND_W + LANGUAGE_W + size::TOOL;
         bar::pane_bar(ui, "strings-foot", room[0], right.min((room[0] - lead_w).max(0.0)), |end, _| match end {
             bar::End::Left => {
                 lead(ui);
@@ -275,8 +275,20 @@ impl Strings {
         let sheet = self.icons.sheet(cx);
         let (mut picked, mut edit, mut does) = (None, false, None);
         scroll(ui, "##strings", [room[0], (room[1] - size::BAND).max(size::ROW)], || {
-            let on = self.on.as_ref().and_then(|(id, tag)| self.shown.iter().position(|n| all[*n].is((id, tag))));
-            let go = std::mem::take(&mut self.go);
+            let mut on = self.on.as_ref().and_then(|(id, tag)| self.shown.iter().position(|n| all[*n].is((id, tag))));
+            let mut go = std::mem::take(&mut self.go);
+            let page = ((room[1] - size::BAND) / size::ROW) as usize;
+            let owns = cx.focused && !crate::ui::kit::keys::steering() && !ui.is_any_item_active()
+                && !interact::text_active(ui) && !ui.is_popup_open_with_flags("", dear_imgui_rs::PopupQueryFlags::ANY_POPUP);
+            if owns
+                && let Some(n) = interact::list_step(ui, on, self.shown.len(), page)
+                    .or_else(|| crate::ui::kit::keys::jump(ui, self.shown.iter().map(|&i| all[i].name.as_str()), on))
+            {
+                let line = &all[self.shown[n]];
+                picked = Some((line.id.clone(), line.tag.clone()));
+                on = Some(n);
+                go = true;
+            }
             let mut clip = ListClipper::new(self.shown.len()).items_height(size::ROW).begin(ui);
             if let Some(on) = on.filter(|_| go) {
                 clip.include_item_by_index(on);
@@ -295,8 +307,8 @@ impl Strings {
                 let was = line.own.as_ref().map(|own| format!("The game's own words are {own:?}"));
                 let does_say = was.unwrap_or_else(|| line.table.clone());
                 let hit = row::drawn_row(ui, &id, &Tip::new(&line.name, &does_say), &columns, selected, cx.focused, |n, [x, y], w, ink| {
-                    let (x, w) = (x + space::FIELD, w - 2.0 * space::FIELD);
-                    let marked = if state.is_empty() || (selected && cx.focused) { ink } else { t::GOLD };
+                    let (x, w) = (x + space::EDGE, (w - 2.0 * space::EDGE).max(0.0));
+                    let marked = if state.is_empty() || ink != t::TEXT { ink } else { t::GOLD };
                     match n {
                         0 => _ = text(ui, &theme::paint(), x, y, size::ROW, w + 1.0, ink, &theme::fit_key(ui, &line.name, w)),
                         1 => {
@@ -306,10 +318,12 @@ impl Strings {
                         _ => _ = text(ui, &theme::paint(), x, y, size::ROW, w, marked, state),
                     }
                 });
+                interact::copy_cursor_row(ui, &[&line.name, draft.unwrap_or(&line.text), state], Some(selected && cx.focused));
                 if go && selected {
                     ui.set_scroll_here_y(0.5);
                 }
-                edit |= hit.hovered && ui.is_mouse_double_clicked(MouseButton::Left) || hit.clicked && selected && hit.focused;
+                edit |= hit.hovered && ui.is_mouse_double_clicked(MouseButton::Left) || hit.clicked && selected && hit.focused
+                    || selected && owns && ui.is_key_pressed_with_repeat(dear_imgui_rs::Key::Enter, false);
                 if hit.clicked || hit.asks_menu(ui) {
                     picked = Some((line.id.clone(), line.tag.clone()));
                 }

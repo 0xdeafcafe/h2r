@@ -44,6 +44,7 @@ use super::textures::BitmapAction;
 use super::{Action, App, Pick, TagAction, ToolKind};
 
 pub(crate) mod page;
+mod restore;
 mod tool_pages;
 mod view;
 pub use page::{CloseBatch, Doc, told_apart};
@@ -942,7 +943,10 @@ impl App {
                 // A map opened to show one of its tags (Open in a map, the
                 // edit line's map pick) leaves that tag's tab in front.
                 let for_tag = doc == Doc::Map && matches!(self.tabs.front, Some(Doc::Tag(_)));
-                if focus_new && !for_tag && !(doc == Doc::Map && late) {
+                // Picking the screen beside the Strings table opens its
+                // preview while the Strings page keeps focus.
+                let for_strings = doc == Doc::Ui && self.front_page() == Page::Link(LinkPage::Strings);
+                if focus_new && !for_tag && !for_strings && !(doc == Doc::Map && late) {
                     self.tabs.set_front(Some(doc));
                     if doc == Doc::Rules {
                         self.set_tool(ToolKind::Playlists);
@@ -1361,6 +1365,7 @@ impl App {
         // A tag list's single click asks for the preview tab, once.
         let preview = std::mem::take(&mut self.frame.tab_open) == super::frame::TabOpen::Preview;
         self.sync_tabs();
+        self.keep_bench();
         let doc = match doc {
             Doc::Tag(id) => {
                 if self.browsing().is_some() {
@@ -1427,22 +1432,28 @@ impl App {
         Ok(())
     }
 
+    /// Keep how the tag in front is looked at with its tab, before another
+    /// document comes in front.
+    fn keep_bench(&mut self) {
+        if let Some(front) = self.front_doc()
+            && let Some(link) = self.frame.chain.current()
+            && let super::graph::Address::Tag { key, .. } = &link.address
+            && (match front {
+                Doc::Tag(id) => self.tags.tag(id).is_some_and(|t| t.group == key.group && t.name == key.path),
+                Doc::Map => key.group.0 == *b"scnr",
+                _ => false,
+            })
+            && let Some(tab) = self.tabs.open.iter_mut().find(|t| t.doc == front)
+        {
+            tab.bench = Some(link.clone());
+        }
+    }
+
     /// A tab clicked in the strip or focused by shell.focus. Internal tag
     /// navigation already has a chain link and calls focus_doc directly.
     pub(super) fn focus_tab(&mut self, doc: Doc) {
         if self.tabs.has(doc) {
-            if let Some(front) = self.front_doc()
-                && let Some(link) = self.frame.chain.current()
-                && let super::graph::Address::Tag { key, .. } = &link.address
-                && (match front {
-                    Doc::Tag(id) => self.tags.tag(id).is_some_and(|t| t.group == key.group && t.name == key.path),
-                    Doc::Map => key.group.0 == *b"scnr",
-                    _ => false,
-                })
-                && let Some(tab) = self.tabs.open.iter_mut().find(|t| t.doc == front)
-            {
-                tab.bench = Some(link.clone());
-            }
+            self.keep_bench();
             self.leave_home();
             if matches!(doc, Doc::Tag(_) | Doc::Map) {
                 self.set_browse(None);

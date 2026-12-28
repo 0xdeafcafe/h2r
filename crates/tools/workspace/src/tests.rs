@@ -499,29 +499,27 @@ fn a_tag_item_starts_from_like_and_blocks_and_names_tags_in_the_map() {
     assert_eq!(field(&set, A, "damage_lower_bound"), float(0.0));
 }
 
-/// Headlong's cloud layer as the `sky` package ships it builds into a map,
-/// and each of the layer's flags is set by its name: bit 0 `full_res`, bit 1
-/// `keep_painted` (`sky_clouds::tag::FLAG_NAMES`, whose own test holds the
-/// definition to that order).
+/// A cloud layer the `sky` package ships builds into a map with the painted
+/// clouds it lists, and each of the layer's flags is set by its name: bit 0
+/// `full_res`, bit 1 `own_place` (`sky_clouds::tag::FLAG_NAMES`, whose own
+/// test holds the definition to that order).
 #[test]
-fn headlongs_shipped_clouds_build_with_their_flags() {
-    const SHIPPED: &str = include_str!("../../../../content/sky/tags/headlong.clds.yaml");
-    const FILE: &str = "headlong.clds.yaml";
+fn a_shipped_cloud_layer_builds_with_its_flags() {
+    const SHIPPED: &str = include_str!("../../../../content/sky/tags/coagulation.clds.yaml");
+    const FILE: &str = "coagulation.clds.yaml";
     const CLOUDS: &str = "sky\\clouds";
-    const FLAGS: &str = "  flags: [keep_painted]\n";
-    assert_eq!(SHIPPED.matches(FLAGS).count(), 1, "the shipped layer keeps the painted mist");
+    const FIELDS: &str = "\nfields:\n";
+    assert_eq!(SHIPPED.matches(FIELDS).count(), 1);
     let def = Defs::builtin().group(cc(b"clds")).expect("clds is defined");
-    for (flags, bits) in [("[keep_painted]", 0b10), ("[full_res]", 0b01), ("[full_res, keep_painted]", 0b11), ("[]", 0)] {
-        let text = SHIPPED.replace(FLAGS, &format!("  flags: {flags}\n"));
+    for (flags, bits) in [("[own_place]", 0b10), ("[full_res]", 0b01), ("[full_res, own_place]", 0b11), ("[]", 0)] {
+        let text = SHIPPED.replace(FIELDS, &format!("{FIELDS}  flags: {flags}\n"));
         let p = pkg("p", &[], &[("tag", FILE, Some(CLOUDS), "all")], &[(FILE, text.as_bytes())]);
         assert_eq!(check_package(&p), vec![], "{flags}");
-        // The painted layers it lists are the level's own shaders.
+        // The painted clouds it lists are the level's own shaders.
         let mut set = base();
         set.add_group(cc(b"shad"), None, None);
-        let painted = ["nm_clouds_low", "ec_misty"].map(|name| {
-            let path = format!("scenarios\\skies\\solo\\earthcity\\shaders\\{name}");
-            set.add_tag(cc(b"shad"), &path, TagPayload::Built(map::build::Block::zeroed(0x80))).unwrap()
-        });
+        let path = r"scenarios\skies\multi\halo\coagulation\shaders\coag_cloudcover";
+        let painted = set.add_tag(cc(b"shad"), path, TagPayload::Built(map::build::Block::zeroed(0x80))).unwrap();
         build(&mut set, &[p], &target(), None).unwrap_or_else(|e| panic!("{flags}: {e}"));
         let id = set.find(cc(b"clds"), CLOUDS).expect("the layer is in the map");
         let TagPayload::Built(block) = &set.tag(id).unwrap().payload else {
@@ -529,11 +527,9 @@ fn headlongs_shipped_clouds_build_with_their_flags() {
         };
         let rec = from_built(def, block).unwrap();
         assert_eq!(rec.at("flags"), Some(&Val::Flags(bits)), "{flags}");
-        assert_eq!(rec.at("coverage"), Some(&float(0.6)), "{flags}");
-        for (i, shader) in painted.into_iter().enumerate() {
-            let at = rec.at(&format!("painted_clouds[{i}].shader"));
-            assert!(matches!(at, Some(Val::Ref { target: RefTarget::Id(id), .. }) if *id == shader), "{flags}: {at:?}");
-        }
+        assert_eq!(rec.at("altitude"), Some(&float(700.0)), "{flags}");
+        let at = rec.at("painted_clouds[0].shader");
+        assert!(matches!(at, Some(Val::Ref { target: RefTarget::Id(id), .. }) if *id == painted), "{flags}: {at:?}");
     }
 }
 

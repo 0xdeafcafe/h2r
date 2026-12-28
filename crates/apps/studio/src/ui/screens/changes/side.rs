@@ -133,7 +133,7 @@ fn does(ui: &Ui, id: &str, icon: Icon, words: &str, does: &str, off: Option<&str
 /// Words that stand out, in the pane's edges.
 fn said(ui: &Ui, level: Level, words: &str) {
     let [x, y] = ui.cursor_screen_pos();
-    ui.set_cursor_screen_pos([x + space::EDGE, y + space::ICON]);
-    feedback::explain(ui, level, words, ui.content_region_avail()[0] - space::EDGE);
-    end_at(ui, [x, ui.cursor_screen_pos()[1] + space::ICON]);
+    ui.set_cursor_screen_pos([x + space::edge(), y + space::icon()]);
+    feedback::explain(ui, level, words, ui.content_region_avail()[0] - space::edge());
+    end_at(ui, [x, ui.cursor_screen_pos()[1] + space::icon()]);
 }

@@ -1,4 +1,4 @@
-# History
+# The History page
 
 Status: Partly built. The page reads what was really done, and goes back.
 What is not built yet is [listed](#not-built).
@@ -35,7 +35,7 @@ What a package changes of Halo 2 is another question. That is on
 |  09:05 to 09:40              | |                           |                              | |
 | [pic] Battle rifle hits harder +---------------------------+------------------------------+ |
 |=Yesterday==================9=| 3 values changed                                             |
-| ...                          | Barrel length   0.42 -> 0.55 m   [====|==  ]     Undo it     |
+| ...                          | Barrel length   0.42 -> 0.55 m   [====|==  ]     Restore value     |
 |                              | [Save point...]  | .|.<>||  .|| | .|||.  <>|.||     v  Now   |
 |                              | [Try something]  | 12 Dec    | Yesterday | Today            |
 +------------------------------+--------------------------------------------------------------+
@@ -49,7 +49,7 @@ What a package changes of Halo 2 is another question. That is on
 | The line under them | Who, when, how many edits, which package, and what took it back |
 | The cards | One for each thing the entry changed, when there are more than one |
 | The picture | The thing before and after |
-| The values | What changed as names and units a form uses, each with its own **Undo it** |
+| The values | What changed as names and units a form uses, each with its own **Restore value** |
 | The strip of time | Every entry from left to right, evenly apart, with its days and save points. Drag it to look at an earlier time |
 
 The picture gets the room. The cards go first when there is little, and the
@@ -94,13 +94,22 @@ every save on its own. Each row says who saved it, when, how many rows it
 changed and which levels it reaches. Search by name, author, level or field.
 Choose **Anyone**, **You** or **Agents**, or press a column heading to sort.
 
-Pick a save to rename it, follow a related save or undo it. Its rows show the
-game's value and the value before and after the save. Pick a text row to see
-its lines, with additions and removals marked. Command+C copies the lines
-picked, or all the lines. Undoing an individual save adds another. If a
-later save wrote the same place, the reason stands by the save.
+Pick a save and press F2 to rename it. Return or leaving the field keeps
+the name. Escape cancels the draft and keeps Saved entries open.
+Copy on a focused save row copies its visible columns.
+
+Follow a related save or undo the picked save. Its rows show the game's
+value and the value before and after the save. Pick a text row to see its
+lines, with additions and removals marked. Up, Down, Page Up, Page Down,
+Home and End move through the lines. Hold Shift to extend the selection.
+Copy takes the lines picked, or all the lines. Escape clears a line
+selection before closing the dialog. Undoing an individual save adds
+another. If a later save wrote the same place, the reason stands by the save.
 
 ## Before and after
+
+An entry with several things has a card for each. In a short window a picker
+keeps every thing in reach and leaves room for the picture.
 
 | Thing | Shown as |
 |---|---|
@@ -247,7 +256,7 @@ less than 180 points.
 | Button | Does |
 |---|---|
 | **Undo it** | Takes this entry back and keeps what came after it |
-| **Undo it** at a value | Takes that value back alone |
+| **Restore value** | Takes that value back alone |
 | **Do it again** | Puts back what was undone |
 | **Look at it then** | Shows everything as it was after it, read only |
 | **Bring this back...** | Makes everything as it was then |

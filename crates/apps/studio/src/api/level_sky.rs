@@ -29,7 +29,7 @@ const STATE: MethodDef = def(
 
 const START: MethodDef = def(
     m::LEVEL_SKY_START,
-    "Give the open level a sky of its own, from a preset or plain. It takes the place of the one it has, as one step of Undo. `preset` is one of the names level_sky.state lists. `look` is a ready-made look in its place, by its name there: its sky, its clouds with depth where the level has some, and its mist, all as one step of Undo. Mist that was placed stays. The sky is written to the level's package. INVALID_PARAMS for a preset or a look there is not, or for both; REFUSED for a look on a level whose fog has nowhere to be kept",
+    "Give the open level a sky of its own, from a preset or plain. It takes the place of the one it has, as one step of Undo. `preset` is one of the names level_sky.state lists. `look` is a ready-made look in its place, by its name there: its sky with its clouds, and its mist, all as one step of Undo. Mist that was placed stays. The sky is written to the level's package. INVALID_PARAMS for a preset or a look there is not, or for both; REFUSED for a look on a level whose fog has nowhere to be kept",
     r#"{"preset?":"string","look?":"string"}"#,
     STATE_RESULT,
     r#"{"preset":"golden evening"}"#,
@@ -146,7 +146,7 @@ fn state(app: &mut App, p: &P) -> Reply {
         "missing": app.level_sky_missing(),
         "shows": sky.map(|s| s.shows()).unwrap_or_default(),
         "presets": presets::all().into_iter().map(|(name, _)| name).collect::<Vec<_>>(),
-        "looks": LOOKS.iter().map(|look| json!({"name": look.name, "about": look.about, "sky": look.sky, "clouds": look.clouds, "mist": look.mist})).collect::<Vec<_>>(),
+        "looks": LOOKS.iter().map(|look| json!({"name": look.name, "about": look.about, "sky": look.sky, "mist": look.mist})).collect::<Vec<_>>(),
         "look": app.look_now().map(|look| look.name),
         "problem": app.level_sky_problem(),
         "can_undo": app.environment_can_undo(true),

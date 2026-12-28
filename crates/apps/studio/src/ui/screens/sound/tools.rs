@@ -166,8 +166,10 @@ impl Tools {
             ask(cx, id, Edit::Copy(None));
         }
         bar::next(ui);
-        let none = (!cx.app.mixes.has_copied()).then_some("Copy a stretch or a clip first");
-        if Tool::new("sound-paste", Icon::Paste, "Paste", "Puts it at the playhead, and moves what is after it along").key(Bound::Panel("Paste at the playhead")).off(none).show(ui) {
+        let to = crate::app::interact::PasteTo::Sound { id, at: None, track: None, ripple: Ripple::Tracks };
+        let system = crate::ui::interact::system_text(ui);
+        let none = cx.app.editor_paste_refusal(&to, system.as_deref());
+        if Tool::new("sound-paste", Icon::Paste, "Paste", "Puts it at the playhead, and moves what is after it along").key(Bound::Panel("Paste at the playhead")).off(none.as_deref()).show(ui) {
             ask(cx, id, Edit::Paste { at: None, track: None, ripple: Ripple::Tracks });
         }
         bar::gap(ui);
@@ -326,11 +328,13 @@ impl Tools {
         if row("sound-menu-copy", "Copy", "For this sound or another", Icon::Copy).key(Bound::Panel("Copy what is picked")).off(off).show(ui) {
             ask(cx, id, Edit::Copy(None));
         }
-        let none = (!cx.app.mixes.has_copied()).then_some("Copy a stretch or a clip first");
-        if row("sound-menu-paste", "Paste here", "Moves what is after it along", Icon::Paste).off(none).show(ui) {
+        let to = crate::app::interact::PasteTo::Sound { id, at: None, track: None, ripple: Ripple::Tracks };
+        let system = crate::ui::interact::system_text(ui);
+        let none = cx.app.editor_paste_refusal(&to, system.as_deref());
+        if row("sound-menu-paste", "Paste here", "Moves what is after it along", Icon::Paste).off(none.as_deref()).show(ui) {
             ask(cx, id, Edit::Paste { at: Some(at), track: None, ripple: Ripple::Tracks });
         }
-        if row("sound-menu-lay", "Paste over", "Plays with what is there", Icon::Layers).off(none).show(ui) {
+        if row("sound-menu-lay", "Paste over", "Plays with what is there", Icon::Layers).off(none.as_deref()).show(ui) {
             ask(cx, id, Edit::Paste { at: Some(at), track: None, ripple: Ripple::Off });
         }
         if row("sound-menu-twice", "Copy after itself", "Plays it twice", Icon::Duplicate).key(Bound::Panel("Copy it after itself")).off(off).show(ui) {

@@ -155,6 +155,53 @@ fn a_package_starts_its_own_repository_from_about() {
 }
 
 #[test]
+fn a_box_puts_the_two_package_files_in_the_next_commit_and_takes_them_out() {
+    use crate::api::history_command;
+    use std::process::Command;
+
+    page("package-repository-box", |h, app| {
+        let root = app.data_root().join(::workspace::PACKAGES_DIR).join("mine");
+        press(h, app, "##package-keep-in-git", Button::Left);
+        press(h, app, "##versions-start", Button::Left);
+        for (name, value) in [("user.name", "Test Author"), ("user.email", "test@example.com")] {
+            assert!(Command::new("git").current_dir(&root).args(["config", name, value]).status().unwrap().success());
+        }
+        history_command(app, m::HISTORY_STAGE, json!({}));
+        history_command(app, m::HISTORY_COMMIT, json!({"message": "Start"}));
+        std::fs::write(root.join("new.yaml"), "a: 1\n").unwrap();
+        std::fs::write(root.join("notes.yaml"), "b: 2\n").unwrap();
+        history_command(app, m::HISTORY_STATUS, json!({}));
+        frames(h, app, 3);
+
+        let sides = |app: &App| {
+            let status = app.history.status.as_ref().unwrap();
+            let staged = status.entries.iter().filter(|e| e.staged.is_some()).count();
+            let working = status.entries.iter().filter(|e| e.unstaged.is_some()).count();
+            (staged, working)
+        };
+        let box_files = |h: &mut Headless, app: &mut App, side: &str| {
+            let first = h.scene.find(&format!("###versions-{side}-new.yaml")).unwrap().1;
+            let last = h.scene.find(&format!("###versions-{side}-notes.yaml")).unwrap().1;
+            for (at, down) in [(first, false), (first, true), (last, true), (last, false)] {
+                h.mouse(at, down);
+                frames(h, app, 2);
+            }
+        };
+        assert_eq!(sides(app), (0, 2));
+        box_files(h, app, "working");
+        key(h, app, Key::Escape);
+        assert!(h.scene.find("win:###package-repository").is_ok(), "Escape clears the box selection first");
+        assert_eq!(sides(app), (0, 2));
+        box_files(h, app, "working");
+        key(h, app, Key::S);
+        assert_eq!(sides(app), (2, 0));
+        box_files(h, app, "staged");
+        key(h, app, Key::S);
+        assert_eq!(sides(app), (0, 2));
+    });
+}
+
+#[test]
 fn the_page_has_its_tools_its_cards_and_its_panes() {
     page("package-parts", |h, app| {
         for part in [
@@ -225,6 +272,26 @@ fn a_new_name_typed_in_its_field_is_the_packages() {
 }
 
 #[test]
+fn f2_on_a_package_tab_keeps_its_name_only_on_return() {
+    page("package-tab-name", |h, app| {
+        let tab = "##document-tabs>###document-Package";
+        press(h, app, tab, Button::Left);
+        key(h, app, Key::F2);
+        h.step(app, &Step::Type("Discard".into())).unwrap();
+        key(h, app, Key::Escape);
+        assert_eq!(app.package_document.name(), Some("Mine"));
+
+        press(h, app, tab, Button::Left);
+        key(h, app, Key::F2);
+        h.step(app, &Step::Type("Harbour".into())).unwrap();
+        assert_eq!(app.package_document.name(), Some("Mine"));
+        key(h, app, Key::Enter);
+        assert_eq!(app.package_document.name(), Some("Harbour"));
+        assert_eq!(app.package_document.id(), Some("mine"));
+    });
+}
+
+#[test]
 fn an_item_is_taken_out_from_its_menu() {
     page("package-out", |h, app| {
         press(h, app, "screen-package>###package-item-0", Button::Right);
@@ -268,7 +335,11 @@ fn what_an_ai_noted_is_read_put_right_and_taken_away() {
     page("package-ai-notes", |h, app| {
         app.assistants.change_notes("mine", By::Assistant, &[NoteEdit::Add("The red base is called Alpha".into())]).unwrap();
         frames(h, app, 2);
-        let tab = h.scene.items.iter().find(|i| i.label.starts_with("AI notes")).map(|i| i.label.clone()).expect("the pane has a tab");
+        // The text on this tab includes the number of notes, which changes below.
+        let tab = h.scene.items.iter()
+            .find(|i| i.label.starts_with("AI notes"))
+            .and_then(|i| i.label.find("###").map(|at| i.label[at..].to_owned()))
+            .expect("the pane has a tab");
         press(h, app, &tab, Button::Left);
         h.screenshot(app, 3, &std::env::temp_dir().join("studio-package-shots").join("package-ai-notes.png")).unwrap();
         // A new one is typed, and kept once the field is left.

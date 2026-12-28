@@ -188,13 +188,12 @@ impl Waits {
         if !running.is_empty() {
             pen.put(ui, |w| start::section_note(ui, "Running now", &running.len().to_string(), w));
             for task in &running {
-                // Only a level on its way can be stopped from here.
-                let stops = (task.key == "open").then_some("Stops opening it. What is open stays");
-                let id = if stops.is_some() { "home-opening".to_owned() } else { format!("home-task-{}", task.key) };
+                let stops = task.cancel;
+                let id = if task.key == "open" { "home-opening".to_owned() } else { format!("home-task-{}", task.key) };
                 let part = Running { id: &id, words: &task.name, step: &task.step, amount: &task.amount.text(), done: task.amount.share(), stops };
                 match pen.put(ui, |w| part.show(ui, w)) {
                     Some(RunningHit::Show) => cx.app.show_work(task),
-                    Some(RunningHit::Stop) => cx.app.cancel_load(),
+                    Some(RunningHit::Stop) => cx.app.cancel_work(task),
                     None => {}
                 }
             }

@@ -173,44 +173,48 @@ lit under them.
 
 ### The light of an object's picture
 
-The Model screen, a disc material's preview, the Clip screen, a tag's Preview
-pane and the card over a tag show an object by the game's own renderer, in the
-light the game gives it over a floor:
+Model, disc Material, Clip and the tag Preview pane draw objects using the
+game's materials. **Lit from** chooses the light and **Brightness** scales
+what reaches the model.
 
-```text
- a spot of the open level ─> the floor under it: lightmap, base map, way ─┐
- Daylight, no level ──────────────────────────────────────────────────────┴─> the map's gldf rules
-                                                                                  │
- the object, in its look and its pose ────────────────────────────────────────────┴─> the picture
-```
-
-| Part | As |
+| Light | Where it comes from |
 |---|---|
-| Light | `HostObjects::light_over`: the lights and the shadow's strength of the map's `gldf`, for the object's kind ([native-objects-host.md](../../engine/native-render/objects/native-objects-host.md#the-light-over-a-floor)) |
-| Shadow | The game's object shadow, on a flat floor at the object's foot |
-| Pictures | The mips the material asks for, 16 times anisotropic |
-| Edges | Smoothed (`AntiAliasing::Edge`) |
-| Behind it | The pane's colour, and a paler floor that fades into it |
+| Studio | An even neutral fill, a soft key above and to the left of the camera, and a gentle rim from behind |
+| Daylight | A sandy floor in the open on a clear late morning |
+| Start 1, Start 2 | The floors where players start |
+| A camera's name | The floor at a cutscene point |
+| One that was saved | The floor at a spot saved on the Rig screen |
+| From the World view | The floor where the World view looks |
 
-**Lit from**, beside the light button, lists the spots. All these pictures are
-in the one picked.
+Studio keeps all sides lit through an orbit. It supplies ambient fill and
+uses the game's two directional slots for the key and rim. At 100%, the
+diffuse light on white stays below clipping. The object's own materials
+still supply bumps, reflections and what shines by itself. Level spots
+and Daylight on the desktop go through the map's rules in
+`HostObjects::light_over` ([native-objects-host.md](../../engine/native-render/objects/native-objects-host.md#the-light-over-a-floor)).
 
-| Spot | Is |
-|---|---|
-| Daylight | A sandy floor in the open on a clear late morning. The numbers are Studio's own, chosen by eye |
-| Start 1, Start 2 | Where players start |
-| A camera's name | The level's cutscene points |
-| One that was saved | The Rig screen's saved spots |
-| From the World view | What the World view looks at, once it has drawn the level |
+**Backdrop default** uses Studio on Grid and Plain. Level uses the first
+player start. If that first start gives less than half the light of the
+brightest start or camera point, the brighter spot takes over
+(`object_lights::own`). A spot needs a floor. The object faces as the spot
+does. A worker reads the level the first time a picture asks. Level uses
+Daylight until a floor is available, and the selector's tip says why.
 
-Until one is picked the light is the level's own: its first start. When that
-start gives an object less than half the light the level's best spot does, the
-best-lit start or camera point is it. How bright a spot is comes from the
-level's `gldf` rules over its floor, with no list by hand (`object_lights::own`).
+Grid draws world-unit lines and a soft contact shadow at the visible model's
+foot. The grid fades towards the horizon and as its lines fall below a
+pixel. Plain uses an even dark background. Level draws the open level's
+BSP and sky behind the object, independent of the World camera. The object
+picture uses the current Retail or Evolve mode.
 
-A spot with no floor under it is left out. An object faces the way the spot
-does. The level is read on a worker the first time a picture asks; the
-pictures are in Daylight until it is in, and the list's tip says why.
+Brightness runs from 25% to 400%. Drag or type a value, or double-click to
+restore 100%. The number is disabled while the light is off. On a compact
+bar it sits in the **Lit from** menu. Studio saves the light and brightness
+with the backdrop and shares them across the window's object previews.
+Hover cards, thumbnails and model version pictures use Studio at 100%.
+
+The browser offers Studio, Daylight and Level sun. Its Level backdrop
+defaults to the level's sun and sky, with Daylight when the level has no sun.
+It keeps the settings in browser storage.
 
 What is not saved shows too. The tags' edits are laid over the map as it is
 read, and the shapes of the Shape tool are written into a copy of the map in
@@ -278,10 +282,10 @@ the same moment.
 | Drag the time | Stands it there. The number goes from 0 to the longest period in the object, then starts over |
 | T, ⇧T on Model and Clip | Run or stop, an eighth of the period further |
 
-The button and the number are there while something in the picture moves: beside
-the light on Model and Clip, over the picture on Material, under **Lit from** in
-Preview. The card over a tag runs too. The small pictures of a look's versions
-follow the time that was set, and stand while the clock runs.
+The button and the number are there while something in the picture moves.
+Model and Clip have the number in **Preview settings**. Material and the tag
+Preview pane show it above the picture. Hover cards and model version pictures
+stand at the start of the material loop.
 
 What the running game drives is as it is at rest: a shield that is hit, a
 light that goes on with an engine
@@ -300,7 +304,7 @@ The pictures of the window share what draws them (`object_picture::shared`):
 
 | Shared by | What |
 |---|---|
-| Every picture | The device, the unsaved shapes, the light picked, the clock |
+| Every picture | The device and unsaved shapes. A full-size preview uses the shared light, brightness and clock |
 | Those of one size | A renderer and its targets, for the four sizes drawn last |
 | Those of the same objects of the same map, in the same state | What was read: geometry, textures, the look each object is in |
 | None: each has its own | The texture that shows it and its size, the objects it follows, what it is of, why it is plain or what it lacks |
@@ -325,8 +329,11 @@ An agent's pictures have a device and a renderer of their own
 reads: a call can come while the window has no frame in hand, and there may
 be no window.
 
-`view.object_light {}` lists the lights with their floors, `{"name": "Start
-2"}` picks one and `{"name": null}` goes back to the level's own.
+`view.object_light {}` lists the lights and reads their brightness.
+`{"name": "Studio", "brightness": 125}` sets both for the window.
+`{"name": null, "brightness": null}` restores the backdrop's light and 100%.
+`model.render` accepts its own `light` and `brightness` and uses the named
+backdrop's default light when the request gives only a backdrop.
 
 ### Retail and Evolve
 

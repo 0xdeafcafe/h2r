@@ -83,6 +83,26 @@ fn the_page_has_its_tools_its_tracks_and_its_pane() {
 }
 
 #[test]
+fn a_blank_track_name_keeps_the_saved_name_and_the_field() {
+    page("sound-track-rename", |h, app, id| {
+        let name = |app: &App| app.mixes.get(id).unwrap().project().tracks[0].name.clone();
+        let saved = name(app);
+        press(h, app, "pane-sound-properties>##sound-track-name");
+        key(h, app, Key::Home);
+        h.hold(Key::ModShift, true);
+        key(h, app, Key::End);
+        h.hold(Key::ModShift, false);
+        key(h, app, Key::Backspace);
+        key(h, app, Key::Enter);
+        assert_eq!(name(app), saved);
+
+        h.step(app, &Step::Type("Quiet track".into())).unwrap();
+        key(h, app, Key::Enter);
+        assert_eq!(name(app), "Quiet track");
+    });
+}
+
+#[test]
 fn a_new_sound_asks_for_one() {
     page("sound-new", |h, app, _| {
         app.dispatch(act(MixAction::New));
@@ -373,5 +393,52 @@ fn a_distance_is_a_way_to_look_and_no_change() {
         press(h, app, "pane-sound-properties>Close up###sound-away");
         let mix = app.mixes.get(id).unwrap();
         assert_eq!((mix.away, mix.is_changed()), (Some(10.0), false));
+    });
+}
+
+#[test]
+fn edit_copy_and_keyboard_cut_and_paste_share_the_app_clipboard() {
+    use crate::app::interact::{Clip, ClipAction, Source};
+
+    page("sound-clipboard", |h, app, id| {
+        sweep(h, app, id, 0.25, 0.75);
+        let picked = app.mixes.get(id).unwrap().stretch.clone().expect("a stretch");
+        h.pick_menu_item(app, "copy", false);
+        frames(h, app, 3);
+        assert!(matches!(app.clip(), Some(Clip::Sound(_))));
+        assert_eq!(clips(app, id).len(), 1);
+
+        let command = |h: &mut Headless, app: &mut App, button| {
+            h.hold(Key::ModCtrl, true);
+            key(h, app, button);
+            h.hold(Key::ModCtrl, false);
+            frames(h, app, 2);
+        };
+        command(h, app, Key::X);
+        assert!(matches!(app.clip(), Some(Clip::Sound(_))));
+        let left: Vec<_> = clips(app, id).iter().map(|clip| (clip.at, clip.len)).collect();
+        assert_eq!(left, [(0, picked.from), (picked.from, u64::from(RATE) - picked.to)]);
+        command(h, app, Key::V);
+        let pasted = clips(app, id);
+        assert!(pasted.iter().any(|clip| clip.at == picked.from && clip.len == picked.to - picked.from));
+
+        app.dispatch(Action::Clipboard(ClipAction::Copy(Source::Text("from another page".into()))));
+        frames(h, app, 2);
+        command(h, app, Key::V);
+        assert_eq!(clips(app, id), pasted);
+        assert!(matches!(app.clip(), Some(Clip::Text(_))));
+    });
+}
+
+#[test]
+fn one_escape_lowers_the_ring_and_clears_the_sound_selection() {
+    page("sound-escape-ring", |h, app, id| {
+        sweep(h, app, id, 0.25, 0.75);
+        key(h, app, Key::Tab);
+        assert!(crate::ui::kit::keys::steering());
+        assert!(app.mixes.get(id).unwrap().stretch.is_some());
+        key(h, app, Key::Escape);
+        assert!(!crate::ui::kit::keys::steering());
+        assert!(app.mixes.get(id).unwrap().stretch.is_none());
     });
 }

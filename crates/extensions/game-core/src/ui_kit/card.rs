@@ -760,6 +760,16 @@ impl Live for CardsPage {
             None => false,
         }
     }
+
+    fn with_doc(&self, doc: std::sync::Arc<ScreenDoc>) -> Option<Box<dyn Live>> {
+        let row = Row::of(doc.cards.as_ref()?);
+        let state = if row.layout == self.row.layout && row.cards.len() == self.row.cards.len() {
+            self.state
+        } else {
+            State::at(self.state.focus, row.cards.len(), row.layout)
+        };
+        Some(Box::new(Self { doc, row, state }))
+    }
 }
 
 #[cfg(test)]

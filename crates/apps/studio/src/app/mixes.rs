@@ -100,7 +100,8 @@ pub enum MixAction {
 }
 
 /// What a clipboard holds: clips, and the sound they play.
-struct Copied {
+#[derive(Debug)]
+pub struct Copied {
     clips: Clipboard,
     sounds: Vec<(String, Audio, Arc<Wave>)>,
 }
@@ -110,7 +111,6 @@ struct Copied {
 pub struct Mixes {
     open: Vec<Mix>,
     last: u64,
-    copied: Option<Copied>,
     playing: Option<play::Playing>,
     recorder: Option<Recorder>,
     kept: record::Kept,
@@ -177,6 +177,14 @@ struct Check {
     samples: Vec<f32>,
 }
 
+/// A sound source that can be read again after a restart.
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum MixInput {
+    File(PathBuf),
+    Package { id: String, path: String },
+}
+
 /// One open sound.
 pub struct Mix {
     pub id: u64,
@@ -194,6 +202,7 @@ pub struct Mix {
     saved: Project,
     /// Its `.mix.yaml`, once there is one.
     pub path: Option<PathBuf>,
+    pub(crate) opened_from: Option<MixInput>,
     /// The package a save goes to; `None` is where Studio saves.
     package: Option<String>,
     /// Counts the changes.
@@ -250,6 +259,7 @@ impl Mix {
             overviews: Default::default(),
             spectra: Default::default(),
             path: None,
+            opened_from: None,
             package: None,
             revision: 0,
             run: None,
@@ -601,11 +611,6 @@ impl Mixes {
         self.open.iter_mut().find(|m| m.id == id).ok_or_else(|| format!("no sound {id} is open"))
     }
 
-    /// Whether something is copied.
-    pub fn has_copied(&self) -> bool {
-        self.copied.is_some()
-    }
-
     fn add(&mut self, name: &str, project: Project, pool: Pool) -> &mut Mix {
         self.last += 1;
         self.open.push(Mix::new(self.last, name, project, pool));
@@ -688,9 +693,41 @@ impl App {
 
     /// Changes sound `id`: the clips that are new or were changed.
     pub fn mix_edit(&mut self, id: u64, edit: Edit, run: Option<u64>) -> Result<Vec<u64>, String> {
-        let Mixes { open, copied, .. } = &mut self.mixes;
-        let mix = open.iter_mut().find(|m| m.id == id).ok_or_else(|| format!("no sound {id} is open"))?;
-        let clips = mix.edit(edit, run, copied)?;
+        use super::interact::{Clip, PasteTo, Source};
+        let edit = match edit {
+            Edit::Copy(on) => {
+                self.clip_copy(&Source::Sound { id, on })?;
+                return Ok(Vec::new());
+            }
+            Edit::Cut(on) => {
+                self.clip_cut(&Source::Sound { id, on })?;
+                return Ok(Vec::new());
+            }
+            Edit::Paste { at, track, ripple } => {
+                let to = PasteTo::Sound { id, at, track, ripple };
+                let Clip::Sound(held) = self.checked_clip(&to, None)? else { unreachable!() };
+                return self.paste_sound(id, at, track, ripple, &held.0);
+            }
+            other => other,
+        };
+        let clips = self.mixes.get_mut(id)?.edit(edit, run)?;
+        self.mix_follow(id);
+        Ok(clips)
+    }
+
+    pub(super) fn copy_sound(&self, id: u64, on: Option<On>) -> Result<Copied, String> {
+        let mix = self.mixes.get(id)?;
+        mix.copy(&on.unwrap_or_else(|| mix.on()))
+    }
+
+    pub(super) fn cut_sound(&mut self, id: u64, on: Option<On>) -> Result<(), String> {
+        self.mixes.get_mut(id)?.cut(on)?;
+        self.mix_follow(id);
+        Ok(())
+    }
+
+    pub(super) fn paste_sound(&mut self, id: u64, at: Option<u64>, track: Option<u64>, ripple: sound_edit::project::Ripple, held: &Copied) -> Result<Vec<u64>, String> {
+        let clips = self.mixes.get_mut(id)?.paste(at, track, ripple, held)?;
         self.mix_follow(id);
         Ok(clips)
     }

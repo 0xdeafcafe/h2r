@@ -595,6 +595,7 @@ pub(crate) mod tests {
             zoom: 1.0,
             on: None,
             moved: [0.0; 3],
+            held: None,
         };
         let met = skin.met(&orbit, SIZE, [0.5; 2]).unwrap();
         assert!(
@@ -633,6 +634,7 @@ pub(crate) mod tests {
             zoom: 1.0,
             on: None,
             moved: [0.0; 3],
+            held: None,
         };
         let met = [0, 1].map(|m| {
             Skin::new(&mesh, &[m], [32, 32])
@@ -659,6 +661,7 @@ pub(crate) mod tests {
             zoom: 1.0,
             on: None,
             moved: [0.0; 3],
+            held: None,
         };
         // The sheet has the picture twice each way: each of its two faces
         // shows every place.

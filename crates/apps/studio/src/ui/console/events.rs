@@ -68,7 +68,8 @@ impl Events {
         let show = if self.seen.is_none() { shown.len().checked_sub(1) } else { None };
         self.seen = last;
         let pick = &mut self.pick;
-        lines::list(ui, "##log-lines", room, shown.len(), grown, show, |n| {
+        let reveal = pick.navigate(ui, focused, shown.len()).or(show);
+        lines::list(ui, "##log-lines", room, shown.len(), grown, reveal, |n| {
             let line = shown[n];
             let ink = if matches!(line.status, Status::Error(_)) { t::ERROR } else { t::TEXT };
             lines::line(ui, "log-line", n, pick, &clock((line.at * 1000.0) as u64), line.status.text(), ink, false);

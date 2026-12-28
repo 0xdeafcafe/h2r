@@ -10,22 +10,24 @@ use hud_edit::place::Frame;
 use super::over::{self, Ground, Rule};
 use super::{COPIES, DELETES, Desk, Facts, shape, typing};
 #[cfg(feature = "native")]
-use crate::app::image_gen::ImageAction;
+use crate::app::picture_actions::Subject;
 use crate::app::art_reads::READING;
 use crate::app::map_pack::Picture;
 use crate::app::menus::{MenusAction, measure};
-use crate::app::pieces::{Front, Piece, SIZE, Show, key_of};
+use crate::app::pieces::{Front, Piece, SIZE, Show, Sort, key_of};
 use crate::app::shapes::Sheet;
 use crate::app::ui_screens::edit::EditAction;
 use crate::app::ui_screens::scene::Step;
 use crate::app::{Action, App, Pick};
+use crate::ui::kit::bar;
 use crate::ui::kit::feedback::Level;
 use crate::ui::kit::flat::{self, Flat, Hit, Part, Tone};
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::menu::{self, MenuRow};
 use crate::ui::kit::tips::Bound;
 use crate::ui::kit::tokens as t;
-use crate::ui::kit::tokens::space;
+use crate::ui::kit::tokens::{size, space};
+use crate::ui::picture_actions;
 use crate::ui::screens::menus;
 use crate::ui::screens::parts::{on_glass, open_tag};
 use crate::ui::shell::Cx;
@@ -523,18 +525,7 @@ impl Canvas {
         } else if MenuRow::new("hud-menu-back", "Put it back").does("Makes the piece as it was before any edit").icon(Icon::Undo).off(off).show(ui) {
             cx.actions.extend(App::piece_put_back(&f.front, p));
         }
-        #[cfg(feature = "native")]
-        if let Some((bitmap, image)) = image_of(cx.app, &f.front, p) {
-            menu::rule(ui);
-            let does = "Opens the bitmap at the picture it draws, to have another made there";
-            if MenuRow::new("hud-menu-make", "Make its picture again").does(does).icon(Icon::Picture).show(ui) {
-                cx.actions.push(Action::Image(ImageAction::Open { bitmap: bitmap.clone(), image }));
-            }
-            let does = "Adds a picture of the same size to the bitmap, and opens it to be made. The piece keeps the one it has";
-            if MenuRow::new("hud-menu-make-new", "Add a picture to its bitmap").does(does).icon(Icon::Add).show(ui) {
-                cx.actions.push(Action::Image(ImageAction::NewSlot { bitmap, like: image }));
-            }
-        }
+        maker(cx, &f.front, p, true);
         menu::rule(ui);
         if MenuRow::new("hud-menu-delete", "Delete").does(DELETES).icon(Icon::Delete).key(Bound::Own("Delete")).danger().off(f.fixed()).show(ui) {
             desk.copy(cx, f, true);
@@ -576,6 +567,44 @@ impl Canvas {
             }
         }
     }
+}
+
+pub(super) fn maker(cx: &mut Cx<'_, '_>, front: &Front, piece: &Piece, context: bool) {
+    let menu_bitmap = front.is_menu().then(|| cx.app.ui_screens.widget_bitmap(&piece.id)).flatten();
+    if piece.sort != Sort::Picture && menu_bitmap.is_none() {
+        return;
+    }
+    #[cfg(feature = "native")]
+    let (subject, off) = {
+        let subject = if front.is_menu() {
+            menu_bitmap.map(|(bitmap, image)| {
+                Subject::Target(cx.app.bitmap_maker_target(&bitmap, image))
+            })
+        } else {
+            cx.app.hud_maker_subject(front, &piece.id)
+        };
+        let off = subject.is_none().then_some(if cx.app.hud.own().is_some() {
+            "Open the HUD's map to make this picture"
+        } else {
+            "This piece has no bitmap tag"
+        });
+        (subject, off)
+    };
+    #[cfg(not(feature = "native"))]
+    let off = None;
+    let picked = if context {
+        menu::rule(cx.ui);
+        picture_actions::choices(cx.ui, off)
+    } else {
+        bar::gap(cx.ui);
+        picture_actions::chooser(cx.ui, "hud-picture-maker", size::TOOL, off).0
+    };
+    #[cfg(feature = "native")]
+    if let (Some(update), Some(subject)) = (picked, subject) {
+        cx.actions.push(Action::OpenPictureMaker { subject, update });
+    }
+    #[cfg(not(feature = "native"))]
+    let _ = picked;
 }
 
 /// The bitmap `p` draws, by its tag's name.

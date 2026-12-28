@@ -53,6 +53,8 @@ fn looking_through_a_camera_is_its_view_and_escape_gives_back_the_one_there_was(
         assert!(app.world.through, "a double click looks through it");
         assert_eq!(app.session.camera().eye(), to);
         assert_eq!(app.level_camera().unwrap().1.position, to, "looking moves nothing");
+        // Over the World, Escape goes to the tool instead of leaving the pane.
+        h.step(app, &Step::Move("win:screen-world".into())).unwrap();
         h.step(app, &Step::Key(Key::Escape, 1)).unwrap();
         h.step(app, &Step::Wait(3)).unwrap();
         assert!(!app.world.through);

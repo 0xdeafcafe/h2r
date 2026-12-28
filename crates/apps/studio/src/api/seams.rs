@@ -409,6 +409,7 @@ pub fn register(api: &mut Api) {
     // structure.import, .get and .export: a mesh file as a map's structure,
     // what was imported, and a structure BSP written as a GLB.
     api.register(Box::new(super::structure::Structure));
+    api.register(Box::new(super::upscale::Upscale));
     // building.*: buildings made of the disc's whole structures, offered,
     // changed in hand and stood in the open map.
     api.register(Box::new(super::building::Building));
@@ -424,6 +425,8 @@ pub fn register(api: &mut Api) {
     api.register(Box::new(super::concepts::ConceptApi));
     // Chosen concept to look (docs/apps/studio/concepts.md, "Flow 3").
     api.register(Box::new(super::look::LookApi));
+    #[cfg(all(feature = "native", debug_assertions))]
+    api.register(Box::new(super::look_values::LookValues));
     // The Light tool's bake, the paired game's lightmap reload and the
     // map's lightmap recipe (docs/apps/studio/light-lens.md, "Bake").
     api.register(Box::new(super::light_bake::LightBakeApi));

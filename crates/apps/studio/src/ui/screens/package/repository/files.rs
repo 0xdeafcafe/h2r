@@ -1,6 +1,9 @@
 //! The files that changed since the last commit: those in the next one, and
 //! those that are not. One changed again after it was put in is in both.
 
+use std::collections::BTreeSet;
+use std::path::PathBuf;
+
 use dear_imgui_rs::ListClipper;
 use serde_json::json;
 use studio_proto::method as m;
@@ -13,6 +16,7 @@ use crate::ui::kit::icon::Icon;
 use crate::ui::kit::lines::{self, Pick};
 use crate::ui::kit::menu::{self, MenuRow};
 use crate::ui::kit::row::Row;
+use crate::ui::kit::selection::{self, Drag, Sweep};
 use crate::ui::kit::tokens::{self as t, size, space};
 use crate::ui::kit::touch::{end_at, scroll};
 use crate::ui::shell::Cx;
@@ -21,7 +25,7 @@ pub(super) const STAGE: (Icon, &str, &str) = (Icon::Add, "Put in", "Puts the fil
 pub(super) const UNSTAGE: (Icon, &str, &str) = (Icon::Remove, "Take out", "Takes the file out of the next commit. The change stays");
 
 /// Which of the two a change is.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub(super) enum Side {
     Staged,
     Working,
@@ -52,6 +56,8 @@ enum At {
     File(Side, usize),
 }
 
+type File = (String, Side);
+
 #[derive(Default)]
 pub(super) struct Files {
     /// The sides folded away.
@@ -60,6 +66,10 @@ pub(super) struct Files {
     pick: Pick,
     /// The file the picked lines are of.
     of: Option<(String, bool)>,
+    /// The project the box and its picks belong to.
+    root: Option<PathBuf>,
+    many: BTreeSet<File>,
+    sweep: Option<Drag<BTreeSet<File>>>,
 }
 
 fn word(c: Change) -> (&'static str, Icon) {
@@ -84,9 +94,13 @@ pub(super) fn picked(app: &App) -> Option<(String, Side)> {
 
 /// Puts a file in the next commit, or takes it out.
 pub(super) fn turn(cx: &mut Cx<'_, '_>, path: &str, side: Side) {
+    turn_set(cx, vec![path.to_owned()], path, side);
+}
+
+fn turn_set(cx: &mut Cx<'_, '_>, paths: Vec<String>, lead: &str, side: Side) {
     let method = if side == Side::Staged { m::HISTORY_UNSTAGE } else { m::HISTORY_STAGE };
-    edit(cx, method, json!({"paths": [path]}));
-    show(cx, path, if side == Side::Staged { Side::Working } else { Side::Staged });
+    edit(cx, method, json!({"paths": paths}));
+    show(cx, lead, if side == Side::Staged { Side::Working } else { Side::Staged });
 }
 
 fn show(cx: &mut Cx<'_, '_>, path: &str, side: Side) {
@@ -100,6 +114,50 @@ pub(super) fn why_kept(status: &Status, path: &str) -> Option<&'static str> {
 }
 
 impl Files {
+    pub(super) fn follow_project(&mut self, app: &App) {
+        if self.root != app.history.root {
+            self.root.clone_from(&app.history.root);
+            self.many.clear();
+            self.sweep = None;
+        }
+        self.many.retain(|(path, side)| has(app, path, *side));
+    }
+
+    /// One index edit can move any number of files in the same direction.
+    pub(super) fn batch(&self, app: &App) -> Result<(Side, Vec<String>, String), &'static str> {
+        let picked = picked(app);
+        let files = if self.many.is_empty() || self.root != app.history.root {
+            picked.iter().cloned().collect::<Vec<_>>()
+        } else {
+            self.many.iter().filter(|(path, side)| has(app, path, *side)).cloned().collect()
+        };
+        let (lead, side) = files.first().ok_or("Pick a file first")?;
+        if files.iter().any(|(_, file_side)| file_side != side) {
+            return Err("Pick changes on one side at a time");
+        }
+        let lead = picked.as_ref().filter(|p| files.contains(p)).map_or(lead, |(path, _)| path);
+        Ok((*side, files.iter().map(|(path, _)| path.clone()).collect(), lead.clone()))
+    }
+
+    pub(super) fn turn_batch(&self, cx: &mut Cx<'_, '_>) {
+        match self.batch(cx.app) {
+            Ok((side, paths, lead)) => turn_set(cx, paths, &lead, side),
+            Err(why) => cx.app.info(why),
+        }
+    }
+
+    pub(super) fn several(&self) -> bool {
+        self.many.len() > 1
+    }
+
+    pub(super) fn escape(&mut self) -> bool {
+        if self.many.is_empty() || self.sweep.is_some() {
+            return false;
+        }
+        self.many.clear();
+        true
+    }
+
     fn rows(&self, status: &Status) -> Vec<At> {
         let mut rows = Vec::new();
         for (n, side) in Side::ALL.into_iter().enumerate() {
@@ -125,6 +183,7 @@ impl Files {
         let now = picked(cx.app).and_then(|p| files.iter().position(|f| *f == p));
         let to = now.map_or(0, |at| at.saturating_add_signed(by).min(files.len().saturating_sub(1)));
         if let Some((path, side)) = files.get(to).filter(|_| now != Some(to)) {
+            self.many.clear();
             self.go = true;
             show(cx, path, *side);
         }
@@ -143,29 +202,77 @@ impl Files {
         let on = picked(cx.app);
         let mut back = None;
         scroll(ui, "##versions-files", room, || {
+            let origin = ui.cursor_screen_pos();
+            let view = selection::window(ui);
+            let sweep = selection::sweep(ui, &mut self.sweep, origin, view);
+            let square = match &sweep {
+                Some(Sweep::Box(square)) => Some(square),
+                _ => None,
+            };
+            if sweep.is_none() && self.sweep.is_none()
+                && selection::pressed(ui, [origin, [view[1][0], origin[1] + rows.len() as f32 * size::row()]])
+            {
+                let [x, y] = ui.io().mouse_pos();
+                let before = if self.many.is_empty() { on.iter().cloned().collect() } else { self.many.clone() };
+                self.sweep = Some(Drag::new(ui, [x - origin[0], y - origin[1]], before));
+            }
+            let file_at = |row: &At| match *row {
+                At::File(side, at) => Some((status.entries[at].path.clone(), side)),
+                At::Side(..) => None,
+            };
+            let hit_box = |n: usize| {
+                let y = origin[1] + n as f32 * size::row();
+                let rect = [[origin[0], y], [view[1][0], y + size::row()]];
+                square.is_some_and(|square| selection::overlaps(square.rect, rect))
+            };
             if std::mem::take(&mut self.go)
                 && let Some(at) = rows.iter().position(|r| matches!(r, At::File(side, n) if on.as_ref().is_some_and(|(p, s)| p == &status.entries[*n].path && s == side)))
             {
-                let (row, top) = (at as f32 * size::ROW, ui.scroll_y());
-                if row < top || row + size::ROW > top + room[1] {
+                let (row, top) = (at as f32 * size::row(), ui.scroll_y());
+                if row < top || row + size::row() > top + room[1] {
                     ui.set_scroll_y((row - room[1] * 0.5).max(0.0));
                 }
             }
-            let seen = ListClipper::new(rows.len()).items_height(size::ROW).begin(ui);
-            for row in seen.iter().filter_map(|n| rows.get(n)) {
+            let seen = ListClipper::new(rows.len()).items_height(size::row()).begin(ui);
+            for (n, row) in seen.iter().filter_map(|n| rows.get(n).map(|row| (n, row))) {
                 match row {
                     At::Side(side, many, open) => {
                         let (id, words, does) = side.says();
                         let id = format!("versions-{id}");
                         let hit = Row::new(&id, words).tree(0, Some(*open)).note(&many.to_string()).does(does).show(ui);
-                        if hit.clicked || hit.fold.is_some() {
+                        if sweep.is_none() && (hit.clicked || hit.fold.is_some()) {
                             self.shut[*side as usize] = !hit.fold.unwrap_or(!open);
                         }
                     }
                     At::File(side, at) => {
-                        let picked = on.as_ref().is_some_and(|(path, s)| path == &status.entries[*at].path && s == side);
-                        back = file(cx, &status.entries[*at], *side, picked).or(back.take());
+                        let entry = &status.entries[*at];
+                        let key = (entry.path.clone(), *side);
+                        let picked = match square {
+                            Some(square) => square.holds(&key, hit_box(n)),
+                            None if self.many.is_empty() => on.as_ref() == Some(&key),
+                            None => self.many.contains(&key),
+                        };
+                        let (click, put_back) = file(cx, entry, *side, picked, sweep.is_some());
+                        back = put_back.or(back.take());
+                        if click {
+                            self.many.clear();
+                            show(cx, &entry.path, *side);
+                        }
                     }
+                }
+            }
+            if let Some(square) = square {
+                if square.done {
+                    self.many = square.picks(rows.iter().enumerate().filter(|(n, _)| hit_box(*n)).filter_map(|(_, row)| file_at(row)));
+                    if !on.as_ref().is_some_and(|p| self.many.contains(p)) {
+                        if let Some((path, side)) = rows.iter().filter_map(file_at).find(|p| self.many.contains(p)) {
+                            show(cx, &path, side);
+                        } else {
+                            cx.app.history.diff = None;
+                        }
+                    }
+                } else {
+                    selection::paint(view, square.rect);
                 }
             }
         });
@@ -185,25 +292,23 @@ impl Files {
             self.pick.clear();
         }
         let [x, y] = ui.cursor_screen_pos();
-        ui.set_cursor_screen_pos([x + space::EDGE, y]);
+        ui.set_cursor_screen_pos([x + space::edge(), y]);
         let words = format!("{}: {} in, {} out", d.path, counted(d.added as usize, "line"), d.removed);
-        feedback::message(ui, Level::Info, &words, room[0] - 2.0 * space::EDGE);
-        let left = [room[0], (room[1] - size::ROW).max(1.0)];
-        end_at(ui, [x, y + size::ROW]);
+        feedback::message(ui, Level::Info, &words, room[0] - 2.0 * space::edge());
+        let left = [room[0], (room[1] - size::row()).max(1.0)];
+        end_at(ui, [x, y + size::row()]);
         if d.binary || d.text.is_empty() {
             let words = if d.binary { "It is not text, so its lines can't be shown" } else { "The two are the same" };
             feedback::empty(ui, "versions-diff-none", Icon::Text, words, "", None, left);
             return;
         }
         let all: Vec<&str> = d.text.lines().collect();
-        if self.pick.keys(ui, cx.focused) {
-            crate::ui::interact::set_system_text(ui, &self.pick.of(&all).unwrap_or(&all).join("\n"));
-            crate::ui::toast::push("Copied");
-        }
-        lines::list(ui, "##versions-diff", left, all.len(), false, None, |n| {
-            lines::line(ui, "versions-diff-line", n, &mut self.pick, "", all[n], ink(all[n]), false);
-        });
+        lines::diff(ui, "##versions-diff", "versions-diff-line", left, &all, &mut self.pick, ink);
     }
+}
+
+fn has(app: &App, path: &str, side: Side) -> bool {
+    app.history.status.as_ref().is_some_and(|status| status.entries.iter().any(|e| e.path == path && side.of(e).is_some()))
 }
 
 /// The colour of a line of a diff.
@@ -218,18 +323,16 @@ fn ink(line: &str) -> [f32; 4] {
 }
 
 /// A file's row and its menu. Its path, when it is to be put back.
-fn file(cx: &mut Cx<'_, '_>, e: &Entry, side: Side, picked: bool) -> Option<String> {
+fn file(cx: &mut Cx<'_, '_>, e: &Entry, side: Side, picked: bool, sweeping: bool) -> (bool, Option<String>) {
     let ui = cx.ui;
-    let (words, icon) = word(side.of(e)?);
+    let Some(change) = side.of(e) else { return (false, None); };
+    let (words, icon) = word(change);
     let id = format!("versions-{}-{}", side.says().0, e.path);
     let name = e.from.as_ref().filter(|_| side == Side::Staged).map_or_else(|| e.path.clone(), |from| format!("{from} \u{2192} {}", e.path));
     let (does_icon, does, says) = if side == Side::Staged { UNSTAGE } else { STAGE };
-    let row = Row::new(&id, &name).tree(1, None).icon(icon).note(words).does("Shows what changed in it");
+    let row = Row::new(&id, &name).tree(1, None).icon(icon).note(words).does("Press to see the diff. Drag a box to pick files to put in or take out together");
     let hit = row.trail(does_icon, does, says).selected(picked, cx.focused).show(ui);
-    if hit.clicked {
-        show(cx, &e.path, side);
-    }
-    if hit.trail {
+    if hit.trail && !sweeping {
         turn(cx, &e.path, side);
     }
     let mut back = None;
@@ -247,5 +350,5 @@ fn file(cx: &mut Cx<'_, '_>, e: &Entry, side: Side, picked: bool) -> Option<Stri
             back = Some(e.path.clone());
         }
     }
-    back
+    (hit.clicked && !sweeping, back)
 }

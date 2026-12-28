@@ -6,14 +6,10 @@ use crate::{Kind, Layer, Shows, Sky, Stars, apart, presets};
 
 #[test]
 fn every_name_is_one_the_game_has() {
-    let clouds = sky_clouds::SkyClouds::default();
     for (preset, mut sky) in presets::all() {
         sky.light.above = Some([0.1; 3].into());
         sky.light.below = Some([0.1; 3].into());
         let today = sky.today();
-        for name in today.clouds.keys() {
-            assert!(clouds.field(name).is_some(), "{preset}: no cloud field {name}");
-        }
         for (name, value) in &today.night {
             let dial = sky_light::night::dial(name).unwrap_or_else(|| panic!("{preset}: no night dial {name}"));
             assert!(*value >= dial.min && *value <= dial.max, "{preset}: {name} is {value}");
@@ -49,4 +45,26 @@ fn an_author_is_told_what_is_not_drawn() {
     one.weather.lightning.often = keyed(&[(1.0, 0.0), (5.0, 0.4)]);
     let shows = |part: &str| one.shows().iter().find(|r| r.part == part).map(|r| r.shows);
     assert_eq!(["stars", "lightning"].map(shows), [Some(Shows::Partly), Some(Shows::No)]);
+}
+
+/// The clouds of a sky are one set: with depth they have the height, the wind
+/// and the light of the painted ones, and a sky with none has none.
+#[test]
+fn clouds_with_depth_are_the_painted_ones() {
+    let mut sky = Sky::default();
+    let hour = sky.day.hour(0.0);
+    sky.wind.towards = 90.0.into();
+    let Kind::Clouds(clouds) = &mut sky.layers[1].kind else { panic!("the usual sky has clouds") };
+    (clouds.height, clouds.drift) = (350.0.into(), 2.0.into());
+    let layer = sky.depth(hour).expect("clouds");
+    assert_eq!(layer, sky_clouds::SkyClouds {
+        wind: layer.wind,
+        sun_azimuth_deg: layer.sun_azimuth_deg,
+        sun_elevation_deg: layer.sun_elevation_deg,
+        ..sky_clouds::SkyClouds::sheet(350.0)
+    });
+    assert!(layer.wind[0].abs() < 1e-4 && (layer.wind[1] - 2.0).abs() < 1e-4, "{:?}", layer.wind);
+    assert!(apart(layer.fallback_sun(), sky.day.sun(hour)) < 0.05);
+    sky.layers[1].hidden = true;
+    assert!(sky.depth(hour).is_none() && !sky.has_clouds(hour));
 }

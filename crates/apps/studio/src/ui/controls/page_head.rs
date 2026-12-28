@@ -164,7 +164,11 @@ impl Band<'_> {
     /// The top of a control-height part centred on the line, at the next x;
     /// the cursor goes there.
     fn slot(&mut self, w: f32) -> [f32; 2] {
-        let at = [self.x, (self.centre - theme::control_h() * 0.5).round()];
+        self.slot_height(w, theme::control_h())
+    }
+
+    fn slot_height(&mut self, w: f32, height: f32) -> [f32; 2] {
+        let at = [self.x, (self.centre - height * 0.5).round()];
         self.ui.set_cursor_screen_pos(at);
         self.x += w + GAP;
         at
@@ -189,9 +193,10 @@ impl Band<'_> {
 
     /// A search field `width` wide.
     pub fn search(&mut self, id: &str, hint: &str, text: &mut String, width: f32) -> bool {
-        let [_, y] = self.slot(width);
+        let height = crate::ui::kit::tokens::size::SEARCH;
+        let [_, y] = self.slot_height(width, height);
         let changed = theme::search(self.ui, id, hint, text, width);
-        self.note(id, y, theme::control_h());
+        self.note(id, y, height);
         changed
     }
 
@@ -199,10 +204,11 @@ impl Band<'_> {
     /// key of the page moved to it). Escape clears the text first, then
     /// releases the field when it is already empty.
     pub fn search_focus(&mut self, id: &str, hint: &str, text: &mut String, width: f32, focus: bool) -> bool {
-        let [_, y] = self.slot(width);
+        let height = crate::ui::kit::tokens::size::SEARCH;
+        let [_, y] = self.slot_height(width, height);
         let flags = dear_imgui_rs::InputTextFlags::ESCAPE_CLEARS_ALL;
         let changed = theme::search_with_flags(self.ui, id, hint, text, width, focus, flags);
-        self.note(id, y, theme::control_h());
+        self.note(id, y, height);
         changed
     }
 

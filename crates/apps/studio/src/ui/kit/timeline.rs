@@ -15,11 +15,13 @@ use super::drag::{self, Carried};
 use super::icon::{self, Icon};
 use super::tips::{Bound, Tip};
 use super::tokens::{self as t, size, space};
-use super::touch::{Touch, aside, exact, fill, finish, label, line, mid, scroll, text, tight, touch, wash};
+use super::touch::{Touch, aside, exact, fill, finish, label, line, mid, scroll, text, tight, touch};
 use crate::theme::{self, Paint, motion};
 
-/// The names' column to start, and how narrow and how wide it goes.
-const NAMES: [f32; 3] = [240.0, 120.0, 480.0];
+/// The names column in the cinematic and sound layouts, and its drag limits.
+const NAMES: f32 = 240.0;
+const SOUND_NAMES: f32 = 160.0;
+const NAMES_BOUNDS: [f32; 2] = [120.0, 480.0];
 /// How tall a track with a curve drags to.
 const TALLEST: f32 = 160.0;
 /// How near an end of a bar is a press on it, and how near a time catches.
@@ -27,12 +29,18 @@ const END: f32 = 5.0;
 const CATCH: f32 = 6.0;
 /// The corner of a bar that fades it.
 const CORNER: f32 = 9.0;
-/// A key, half across.
+/// A key, half across, and the painted diamond inside it.
 const KEY: f32 = 5.0;
+const KEY_MARK: f32 = 4.5;
 /// The least a bar is wide, on the screen.
 const LEAST: f32 = 4.0;
-/// The clear rows of a track over and under its bars.
-const EDGE: f32 = 2.0;
+/// Space above and below a clip.
+const CLIP_EDGE: f32 = 1.0;
+const CLIP_INK: [f32; 4] = [0.0, 0.0, 0.0, 119.0 / 255.0];
+const CLIP_SELECTED_INNER: [f32; 4] = [1.0, 1.0, 1.0, 128.0 / 255.0];
+const CLIP_FAINT: f32 = 0.45;
+const RULER_TICK: [f32; 4] = [85.0 / 255.0, 85.0 / 255.0, 90.0 / 255.0, 1.0];
+const LANE_RULE: [f32; 4] = [42.0 / 255.0, 42.0 / 255.0, 45.0 / 255.0, 1.0];
 /// The room a track's switch takes, at the right of its name.
 const SWITCH_W: f32 = 24.0;
 /// Half the height of the words beside a bar's sound.
@@ -151,10 +159,10 @@ impl Track<'_> {
     fn height(&self) -> f32 {
         if self.high > 0.0 {
             self.high
-        } else if self.wave.is_empty() {
-            size::TRACK
-        } else {
+        } else if !self.wave.is_empty() || self.clips.iter().any(|clip| clip.wave.is_some()) {
             size::WAVE_TRACK
+        } else {
+            size::TRACK
         }
     }
 }
@@ -200,7 +208,7 @@ pub(crate) enum Hit {
     /// A track's height.
     High { track: u32, high: f32 },
     Open(Item),
-    Menu { on: Option<Item>, at: f32 },
+    Menu { on: Option<Item>, at: f32, anchor: Option<crate::ui::controls::popup_anchor::Rect> },
     /// The part that repeats, or none.
     Range(Option<[f32; 2]>),
     Play,
@@ -235,7 +243,7 @@ enum Hand {
     /// `left` is how many frames that is waited for.
     Fresh { track: u32, from: [f32; 2], high: f32, left: u8 },
     High { track: u32, y: f32, was: f32 },
-    Box { from: [f32; 2], base: BTreeSet<Item> },
+    Box(super::selection::Drag<BTreeSet<Item>>),
 }
 
 /// What a timeline shows and has picked, kept by the screen that shows it.
@@ -264,7 +272,7 @@ impl Default for Span {
             wide: 0.0,
             head: 0.0,
             picked: BTreeSet::new(),
-            names: NAMES[0],
+            names: NAMES,
             hand: Hand::None,
             pinch: 0.0,
             go: None,
@@ -538,13 +546,13 @@ impl Timeline<'_> {
         let [x, y] = corner;
         let foot = y + size::RULER;
         let dl = theme::paint();
-        fill(&dl, corner, [x + wide, foot], t::PANE);
+        fill(&dl, corner, [x + wide, foot], t::WINDOW);
         // The names' column, whose edge drags.
         self.edge(ui, "names", [x + names, y], size::RULER, live, span);
         ui.set_cursor_screen_pos([x + names, y]);
         let tip = Tip::new("Ruler", "Click to go there, drag to play under the pointer. Shift and a drag sets the part that repeats").key(Bound::Own("Space"));
         let on = touch(ui, &format!("##{}-ruler", self.id), [(wide - names).max(1.0), size::RULER], &tip);
-        fill(&dl, on.min, on.max, on.ease(t::PANE, t::BAND, t::BAND));
+        let _caption = theme::push_caption(ui);
         let (step, parts) = steps(self.clock, across.per);
         let clip = dl.clip(on.min, on.max);
         if let Some([a, b]) = self.range {
@@ -554,11 +562,11 @@ impl Timeline<'_> {
         while across.x(n as f32 * step) < on.max[0] {
             let at = n as f32 * step;
             let mark = across.x(at).round();
-            fill(&dl, [mark, foot - 8.0], [mark + 1.0, foot], t::DIM);
+            fill(&dl, [mark, foot - 8.0], [mark + 1.0, foot], RULER_TICK);
             text(ui, &dl, mark + 4.0, y, size::RULER - 4.0, APART * 2.0, t::DIM, &said(self.clock, at, step));
             for k in 1..parts {
                 let small = across.x(at + step * k as f32 / parts as f32).round();
-                fill(&dl, [small, foot - 4.0], [small + 1.0, foot], t::BUTTON_LINE);
+                fill(&dl, [small, foot - 4.0], [small + 1.0, foot], RULER_TICK);
             }
             n += 1;
         }
@@ -570,6 +578,9 @@ impl Timeline<'_> {
         let head = across.x(span.head).round();
         dl.add_poly(&[[head - 5.0, foot - 11.0], [head + 6.0, foot - 11.0], [head + 6.0, foot - 5.0], [head + 0.5, foot], [head - 5.0, foot - 5.0]], theme::ink(t::ON_SELECTED));
         drop(clip);
+        if names > 0.0 {
+            fill(&dl, [x + names - 1.0, y], [x + names, foot], t::LINE);
+        }
         fill(&dl, [x, foot - 1.0], [x + wide, foot], t::LINE);
         let now = match self.clock {
             Clock::Seconds => format!("{:.3} of {:.2} s", span.head, self.length),
@@ -609,7 +620,7 @@ impl Timeline<'_> {
                 }
             }
             Hand::Names => {
-                span.names = (mouse - x).clamp(NAMES[1], NAMES[2]);
+                span.names = (mouse - x).clamp(NAMES_BOUNDS[0], NAMES_BOUNDS[1]);
                 ui.set_mouse_cursor(Some(MouseCursor::ResizeEW));
             }
             _ => return,
@@ -636,7 +647,7 @@ impl Timeline<'_> {
             span.hand = Hand::Names;
         }
         if live && edge.hovered && ui.is_mouse_double_clicked(MouseButton::Left) {
-            span.names = NAMES[0];
+            span.names = if span.sweeps { SOUND_NAMES } else { NAMES };
         }
         lit
     }
@@ -686,9 +697,10 @@ impl Timeline<'_> {
             let over = span.sweeps && mouse[0] > x + names && !self.tracks.is_empty();
             ui.set_mouse_cursor(Some(if over { MouseCursor::TextInput } else { MouseCursor::Arrow }));
         }
+        let view = [[x + names, sight], [x + width, sight + room[1]]];
         if live {
             self.press(ui, &ground, &rows, x + names, across, span, hits);
-            self.drag(ui, &rows, across, span, hits);
+            self.drag(ui, &rows, across, view, span, hits);
         }
 
         let dl = theme::paint();
@@ -697,11 +709,9 @@ impl Timeline<'_> {
         for on in &drawn {
             self.paint_row(ui, &dl, &rows[on.row], x, names, width, across, on, span);
         }
-        if let Hand::Box { from, .. } = span.hand {
-            let (a, b) = ([across.x(from[0]), top + from[1]], mouse);
-            let (a, b) = ([a[0].min(b[0]), a[1].min(b[1])], [a[0].max(b[0]), a[1].max(b[1])]);
-            fill(&dl, a, b, theme::faded(t::ACCENT, 0.18));
-            line(&dl, a, b, t::LINK);
+        if let Hand::Box(sweep) = &span.hand && sweep.active() {
+            let a = [across.x(sweep.from[0]), top + sweep.from[1]];
+            super::selection::paint(view, super::selection::bounds(a, mouse));
         }
         let clip = dl.clip([x + names, sight], [x + width, sight + room[1]]);
         self.paint_stretch(&dl, &rows, across, span);
@@ -766,6 +776,7 @@ impl Timeline<'_> {
         ui.set_cursor_screen_pos([x, row.top]);
         let tip = Tip::new(track.name, track.does).note(track.wrong.unwrap_or(track.note)).key(Bound::Focused("Return"));
         let on = touch(ui, &label(track.name, &format!("{}-track-{}", self.id, track.id)), [names, row.high], &tip);
+        super::focus::row(ui);
         if !live {
             return on;
         }
@@ -782,12 +793,12 @@ impl Timeline<'_> {
         if on.hovered && ui.is_mouse_double_clicked(MouseButton::Left) {
             hits.push(Hit::Open(item));
         }
-        if on.hovered && ui.is_mouse_clicked(MouseButton::Right) {
+        if on.asks_menu(ui) {
             if !span.picked.contains(&item) {
                 span.pick(item);
                 hits.push(Hit::Picked);
             }
-            hits.push(Hit::Menu { on: Some(item), at: span.head });
+            hits.push(Hit::Menu { on: Some(item), at: span.head, anchor: Some(on.rect()) });
         }
         if let Some(open) = track.folds
             && (on.key(ui, Press::LeftArrow) && open || on.key(ui, Press::RightArrow) && !open)
@@ -830,7 +841,7 @@ impl Timeline<'_> {
                     span.hand = Hand::Keys { from: [across.at(mouse[0]), mouse[1]], was, first, high: row.room(), moved: false };
                 }
             }
-            self.menu_on(ui, &on, item, across, span, hits);
+            self.menu_on(ui, &on, item, k.at, across, span, hits);
         }
         for c in &track.clips {
             let (a, b) = clip_at(c, row, across);
@@ -905,7 +916,7 @@ impl Timeline<'_> {
                 span.hand = Hand::None;
                 hits.push(Hit::Open(item));
             }
-            self.menu_on(ui, &on, item, across, span, hits);
+            self.menu_on(ui, &on, item, c.from, across, span, hits);
         }
         (keys, clips)
     }
@@ -924,15 +935,17 @@ impl Timeline<'_> {
         }
     }
 
-    fn menu_on(&self, ui: &Ui, on: &Touch, item: Item, across: &Across, span: &mut Span, hits: &mut Vec<Hit>) {
-        if on.hovered && ui.is_mouse_clicked(MouseButton::Right) {
-            let at = self.held(across.at(ui.io().mouse_pos()[0]));
+    #[allow(clippy::too_many_arguments)]
+    fn menu_on(&self, ui: &Ui, on: &Touch, item: Item, at: f32, across: &Across, span: &mut Span, hits: &mut Vec<Hit>) {
+        let right = on.right_click(ui);
+        if right || on.menu_key(ui) {
+            let at = self.held(if right { across.at(ui.io().mouse_pos()[0]) } else { at });
             let swept = span.stretch.as_ref().is_some_and(|s| (s.from..=s.to).contains(&at));
             if !swept && !span.picked.contains(&item) {
                 span.pick(item);
                 hits.push(Hit::Picked);
             }
-            hits.push(Hit::Menu { on: Some(item), at });
+            hits.push(Hit::Menu { on: Some(item), at, anchor: Some(on.rect()) });
         }
     }
 
@@ -963,16 +976,16 @@ impl Timeline<'_> {
                 None => span.hand = self.sweep(span, at, n, None, across, shift),
             }
         } else if ground.pressed {
-            let more = ui.io().key_shift() || ui.io().key_super() || ui.io().key_ctrl();
-            let base = if more { span.picked.clone() } else { BTreeSet::new() };
-            if base != span.picked {
-                span.picked.clone_from(&base);
+            let from = [at, mouse[1] - ground.min[1]];
+            let sweep = super::selection::Drag::new(ui, from, span.picked.clone());
+            if sweep.mode == super::selection::Mode::Replace && !span.picked.is_empty() {
+                span.picked.clear();
                 hits.push(Hit::Picked);
             }
-            span.hand = Hand::Box { from: [at, mouse[1] - ground.min[1]], base };
+            span.hand = Hand::Box(sweep);
         }
         if ui.is_mouse_clicked(MouseButton::Right) {
-            hits.push(Hit::Menu { on: None, at: self.held(at) });
+            hits.push(Hit::Menu { on: None, at: self.held(at), anchor: None });
         }
     }
 
@@ -987,7 +1000,7 @@ impl Timeline<'_> {
     }
 
     /// What is in hand follows the pointer, and ends with the button.
-    fn drag(&self, ui: &Ui, rows: &[Row], across: &Across, span: &mut Span, hits: &mut Vec<Hit>) {
+    fn drag(&self, ui: &Ui, rows: &[Row], across: &Across, view: super::selection::Bounds, span: &mut Span, hits: &mut Vec<Hit>) {
         let down = ui.is_mouse_down(MouseButton::Left);
         let mouse = ui.io().mouse_pos();
         let at = across.at(mouse[0]);
@@ -1105,19 +1118,36 @@ impl Timeline<'_> {
                 ui.set_mouse_cursor(Some(MouseCursor::ResizeNS));
                 !down
             }
-            Hand::Box { from, base } => {
-                let top = rows.first().map_or(0.0, |r| r.top);
-                let times = [from[0].min(at), from[0].max(at)];
-                let highs = [(top + from[1]).min(mouse[1]), (top + from[1]).max(mouse[1])];
-                if past {
-                    let mut picked = base.clone();
-                    picked.extend(self.within(rows, times, highs, across));
-                    if picked != span.picked {
-                        span.picked = picked;
+            Hand::Box(sweep) => {
+                use super::selection::{self, Follow};
+                match sweep.follow(ui) {
+                    Follow::Click => true,
+                    Follow::Waiting => false,
+                    Follow::Cancelled => {
+                        span.picked.clone_from(&sweep.before);
                         hits.push(Hit::Picked);
+                        true
+                    }
+                    Follow::Box { point, done } => {
+                        if !done {
+                            selection::scroll(ui, point, view);
+                            let by = selection::edge_speed(point[0], view[0][0], view[1][0]);
+                            if by != 0.0 {
+                                self.pan(span, across, by / across.per);
+                            }
+                        }
+                        let end = selection::clamp(point, view);
+                        let top = rows.first().map_or(view[0][1], |r| r.top);
+                        let from = [sweep.from[0], top + sweep.from[1]];
+                        let [a, b] = selection::bounds(from, [across.at(end[0]), end[1]]);
+                        let picked = sweep.mode.apply(&sweep.before, self.within(rows, [a[0], b[0]], [a[1], b[1]], across));
+                        if picked != span.picked {
+                            span.picked = picked;
+                            hits.push(Hit::Picked);
+                        }
+                        done
                     }
                 }
-                !down
             }
         };
         if !ended {
@@ -1304,7 +1334,10 @@ impl Timeline<'_> {
             Hand::Spread { clip, was, moved: true, .. } => hits.push(Hit::Spread { clip, spread: was, done: true }),
             Hand::Fade { clip, was, moved: true, .. } => hits.push(Hit::Faded { clip, fades: was, done: true }),
             Hand::Keys { was, moved: true, .. } => hits.push(Hit::KeysMoved { keys: was, done: true }),
-            Hand::Box { base, .. } => span.picked = base,
+            Hand::Box(sweep) => {
+                span.picked = sweep.before;
+                hits.push(Hit::Picked);
+            }
             _ => {}
         }
         true
@@ -1317,13 +1350,13 @@ impl Timeline<'_> {
         let (a, b) = ([x, row.top], [x + width, row.top + row.high]);
         let lane = [x + names, row.top];
         let picked = span.picked.contains(&Item::Track(track.id)) || track.clips.iter().any(|c| span.picked.contains(&Item::Clip(c.id)));
-        let faint = if track.muted == Some(true) { 0.4 } else { 1.0 };
+        let faint = if track.muted == Some(true) { CLIP_FAINT } else { 1.0 };
         let under = if track.depth > 0 { t::TRACK_SUB } else { t::DOCUMENT };
         fill(dl, lane, b, if picked { motion::blend(under, t::SELECTED, 0.22) } else { under });
         let rest = if picked { t::SELECTED } else { t::PANE };
         let face = motion::blend(rest, if picked { t::SELECTED } else { t::BUTTON }, motion::hover_key(ui, name.id, name.hovered));
         fill(dl, a, [lane[0], b[1]], face);
-        fill(dl, [a[0], b[1] - 1.0], b, theme::faded(t::LINE, 0.6));
+        fill(dl, [a[0], b[1] - 1.0], b, LANE_RULE);
 
         if names > 0.0 {
             self.paint_name(ui, dl, row, x, lane[0], name, picked);
@@ -1353,7 +1386,7 @@ impl Timeline<'_> {
             let Some((_, on)) = keys.iter().find(|(id, _)| *id == k.id) else { continue };
             let c = key_at(k, row, across);
             let picked = span.picked.contains(&Item::Key(k.id));
-            let r = if on.hovered || on.held { KEY + 1.0 } else { KEY };
+            let r = if on.hovered || on.held { KEY_MARK + 1.0 } else { KEY_MARK };
             let ink = if picked { t::ON_SELECTED } else { theme::faded(t::KEYFRAME, faint) };
             dl.add_poly(&[[c[0], c[1] - r], [c[0] + r, c[1]], [c[0], c[1] + r], [c[0] - r, c[1]]], theme::ink(ink));
             if picked {
@@ -1368,7 +1401,7 @@ impl Timeline<'_> {
     #[allow(clippy::too_many_arguments)]
     fn paint_name(&self, ui: &Ui, dl: &Paint, row: &Row, x: f32, right: f32, name: &Touch, picked: bool) {
         let track = &self.tracks[row.track];
-        let faint = if track.muted == Some(true) { 0.4 } else { 1.0 };
+        let faint = if track.muted == Some(true) { CLIP_FAINT } else { 1.0 };
         let (a, b) = ([x, row.top], [right, row.top + row.high]);
         let line_h = row.high.min(size::TRACK);
         let tick = [x + 2.0, mid(row.top, line_h, size::CHECK)];
@@ -1399,7 +1432,7 @@ impl Timeline<'_> {
         let note = track.wrong.unwrap_or(track.note);
         for (up, words) in track.scale {
             let high = Wave::body(row.high);
-            let y = row.top + row.high - EDGE - up * high - HALF;
+            let y = row.top + row.high - CLIP_EDGE - up * high - HALF;
             if y >= row.top + line_h {
                 let w = ui.calc_text_size(words)[0];
                 text(ui, dl, right - w - 2.0 * space::EDGE, y, 2.0 * HALF, w + 1.0, theme::faded(dim, faint), words);
@@ -1429,18 +1462,18 @@ impl Timeline<'_> {
         let (a, b) = clip_at(c, row, across);
         let picked = span.picked.contains(&Item::Clip(c.id));
         let colour = if track.wrong.is_some() { t::ERROR } else { c.colour };
+        let faint = if c.faint { faint.min(CLIP_FAINT) } else { faint };
         if let Some([least, most]) = c.spread {
             let foot = b[1] - 4.0;
             fill(dl, [across.x(least), foot], [across.x(most), b[1]], theme::faded(motion::blend(colour, t::ON_SELECTED, 0.4), 0.8 * faint));
         }
         let lit = on.map_or(0.0, |on| motion::hover_key(ui, on.id, on.hovered || on.held));
-        let faint = if c.faint { 0.4 * faint } else { faint };
-        wash(dl, a, b, theme::faded(motion::blend(colour, t::ON_SELECTED, 0.12 * lit), faint));
+        fill(dl, a, b, theme::faded(motion::blend(colour, t::ON_SELECTED, 0.12 * lit), faint));
         if let Some(wave) = &c.wave {
             self.paint_wave(ui, dl, wave, a, b, colour, across, faint);
         }
         if let (Some([rise, fall]), true) = (c.fades, b[0] - a[0] > 2.0 * CORNER) {
-            let ink = theme::ink(t::STRIPE);
+            let ink = theme::ink(theme::faded(t::STRIPE, faint));
             for (from, long) in [(a[0], rise * across.per), (b[0], -fall * across.per)] {
                 if long != 0.0 {
                     dl.add_poly(&[[from, a[1]], [from + long, a[1]], [from, b[1]]], ink);
@@ -1462,11 +1495,15 @@ impl Timeline<'_> {
             }
         }
         if c.to > c.from {
-            let left = a[0].max(ui.window_pos()[0]);
-            text(ui, dl, left + space::ICON, a[1], sweep::strip(c, b[1] - a[1]), b[0] - left - 2.0 * space::ICON, theme::faded(t::ON_SELECTED, faint), c.name);
+            let left = a[0].max(across.x) + 1.0 + space::FIELD;
+            let right = b[0] - 1.0 - space::FIELD;
+            let _caption = theme::push_caption(ui);
+            let strip = sweep::strip(c, b[1] - a[1]);
+            text(ui, dl, left, a[1], strip, right - left, theme::faded(t::TEXT, faint), c.name);
         }
-        if picked {
-            dl.add_rect(a, b, theme::ink(t::ON_SELECTED)).thickness(1.5).build();
+        line(dl, a, b, theme::faded(if picked { t::ON_SELECTED } else { CLIP_INK }, faint));
+        if picked && b[1] - a[1] > 4.0 {
+            line(dl, a.map(|p| p + 1.0), b.map(|p| p - 1.0), theme::faded(CLIP_SELECTED_INNER, faint));
         }
         if let Some(on) = on {
             finish(ui, dl, on.min, on.max, on.focused, true);
@@ -1528,7 +1565,7 @@ fn trimmed(was: [f32; 2], end: usize, to: f32, step: f32) -> [f32; 2] {
 /// The corners of a bar on the screen.
 fn clip_at(c: &Clip<'_>, row: &Row, across: &Across) -> ([f32; 2], [f32; 2]) {
     let x = across.x(c.from);
-    ([x, row.top + EDGE], [across.x(c.to).max(x + LEAST), row.top + row.high - EDGE])
+    ([x, row.top + CLIP_EDGE], [across.x(c.to).max(x + LEAST), row.top + row.high - CLIP_EDGE])
 }
 
 /// How far across the name of the moment `c` goes: to the next bar of its

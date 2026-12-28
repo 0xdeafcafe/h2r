@@ -122,9 +122,10 @@ two of the longest fit side by side.
         (A) SELECT (B) BACK     (A) SELECT (B) BACK     (A) SELECT (B) BACK
 ```
 
-The answers are at the foot of the dialog, the last one where
-`confirmation_dialog` has its own, and the words have the lines they leave:
-five with none, three over two, one over three. Words that need more are
+The answers are at the foot of the dialog. The last sits where
+`confirmation_dialog` has its own, with extra space above the list if its
+first row's cap would meet the title. The words have the lines the answers
+leave: five with none, three over two, one over three. Words that need more are
 refused with the number that fit. The `code` view has its cells 8 under two
 lines of words, and the status line 12 under the cells.
 

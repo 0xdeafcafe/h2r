@@ -1573,12 +1573,12 @@ mod fan_out_tests {
         });
         // The invented game is in a level: its menu is said here.
         app.pairing.published = Some(json!({"state": "connected", "phase": "menu"}));
-        app.flow_open("video").unwrap();
+        app.flow_open("firefight").unwrap();
         until(&mut play, &mut app, "the screen", |_, a| a.ui_screens.in_game.json()["state"] == "open");
         let got = seen.lock().unwrap().clone();
         assert_eq!(got.iter().map(|(n, _)| *n).collect::<Vec<_>>(), [UI_RELOAD, UI_OPEN]);
-        assert!(got[0].1["screens"]["video"].as_str().is_some_and(|text| text.starts_with("screen: video\n")));
-        assert_eq!(got[1].1, json!({"screen": "video"}));
+        assert!(got[0].1["screens"]["firefight"].as_str().is_some_and(|text| text.starts_with("screen: firefight\n")));
+        assert_eq!(got[1].1, json!({"screen": "firefight"}));
     }
 
     /// An element added to a block is one batch with one move, alone, not

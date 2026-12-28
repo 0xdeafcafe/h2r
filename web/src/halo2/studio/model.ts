@@ -9,6 +9,7 @@ import type { PackageAsk } from "./packageLevels";
 /** One event for Studio (crates/apps/studio/src/web/page.rs, `incoming`). */
 export type HostEvent =
   | { kind: "reading"; name: string }
+  | { kind: "readCancelled" }
   | { kind: "disc"; name: string; maps: { path: string; name: string; kind: string; scenario: string; bytes: number }[]; executable: number; fonts: { name: string; bytes: number }[] }
   | { kind: "opened"; file: string; ranges: Uint8Array; laid: boolean }
   | { kind: "unlaid"; file: string; why: string }
@@ -36,9 +37,15 @@ export type HostEvent =
   | { kind: "madeXbox"; check: string; ofDisc: boolean }
   | { kind: "madeXbox"; why: string }
   | { kind: "file"; name: string; bytes: Uint8Array }
+  | { kind: "levelMesh"; name: string; bytes: Uint8Array }
+  | { kind: "structureExported"; name: string; notes: string[] }
   | { kind: "dropped"; name: string; bytes: Uint8Array }
   | { kind: "remembered"; name: string | null }
+  | { kind: "discStorage"; data: string }
+  | { kind: "discNote"; text: string }
   | { kind: "kept"; path: string; bytes: Uint8Array }
+  | { kind: "startupFinished" }
+  | { kind: "openFailed"; why: string }
   | { kind: "failed"; why: string };
 
 /** The events an opened disc gives Studio: its maps, then a line for what
@@ -78,7 +85,7 @@ export interface MapAsk { path: string; sha256?: string; patch: number; made?: M
 
 /** What Studio asks to build: `ask` for the worker
  * (crates/apps/h2-web/src/made_maps.rs), and the package it changes. */
-export interface BuildAsk { ask: unknown; own?: MadeAsk }
+export interface BuildAsk { ask: unknown; own?: MadeAsk | null; mesh?: string | null }
 
 /** What Studio asks to build of a package: `ask` for packageLevels.ts, and the
  * packages' files, in the buffer beside it. */
@@ -88,6 +95,9 @@ export interface PackAsk { ask: PackageAsk; files: OwnFile[] }
  * (crates/apps/h2-web/src/xbox.rs), the package of a level that was built here,
  * and the files of what goes in. The buffer has the package's files first. */
 export interface XboxAsk { ask: unknown; own?: MadeAsk | null; files: OwnFile[] }
+
+/** The saved source of the open level's structure, with its patch alongside the request. */
+export interface StructureAsk { file: string; sha256?: string | null; fromDisc: boolean }
 
 /** The last part of a map's path: a disc lists `/maps/zanzibar.map`. */
 export const fileName = (path: string) => path.split(/[\\/]/).pop() || path;

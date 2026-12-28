@@ -24,7 +24,7 @@ use dear_imgui_rs::{Key, MouseButton, StyleVar, Ui};
 
 use super::model::free;
 use super::model::parts::short;
-use super::lit_by::{LIGHT_TOOLS_W, light_tools, time_tools, time_tools_w};
+use super::lit_by;
 use super::tag;
 use crate::app::anim::bench::{Act, Showing, Tool as Does};
 use crate::app::anim::node_label;
@@ -35,7 +35,8 @@ use crate::app::tag_doc::TagEntry;
 use crate::app::{App, frame};
 use crate::ui::interact;
 use crate::ui::kit::button::{Tool, check as check_box};
-use crate::ui::kit::field::Combo;
+use crate::ui::kit::field::{Combo, Shown as FieldValue};
+use crate::ui::kit::form::Settings;
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::menu::{self, MenuRow};
 use crate::ui::kit::tips::{Bound, Tip};
@@ -49,7 +50,6 @@ const TIMELINE: &str = "timeline";
 const CHECK: &str = "check";
 const PROPERTIES: &str = "properties";
 
-const ON_W: f32 = 104.0;
 const SHOW_W: f32 = 72.0;
 
 /// Do `act` to what is picked. What came of it is in the status bar.
@@ -188,6 +188,15 @@ pub(in crate::ui) struct Clip {
     wrong: usize,
 }
 
+#[derive(serde::Deserialize, serde::Serialize)]
+struct Restart {
+    clip: String,
+    model: Option<String>,
+    frame: f32,
+}
+
+const RESTART: &str = "selected clip";
+
 fn pressed(ui: &Ui, key: Key) -> bool {
     ui.is_key_pressed_with_repeat(key, false)
 }
@@ -216,6 +225,28 @@ impl Clip {
         if let Some(Err(why)) = &app.anim.bench.info {
             return Front::Unread(why.clone());
         }
+        let identity = crate::app::graph::Address::tag(&::tags::repo::TagKey::new(entry.group, &entry.name)).to_string();
+        let mut frame = None;
+        if let Some(info) = app.clip_info()
+            && let Some(record) = cx.studio.tags.open_preview::<Restart>(app, RESTART, &identity)
+            && cx.studio.tags.restart_selection_allowed()
+        {
+            let mut matching = info.animations.iter().filter(|clip| clip.name == record.clip);
+            if let Some(clip) = matching.next().filter(|_| matching.next().is_none()) {
+                app.clip_restore(Shown::Retail(clip.index));
+                frame = Some(record.frame);
+                if let Some(model) = record.model {
+                    let mut matching = info.users.iter().enumerate().filter(|(_, row)| row.name == model);
+                    if let Some((at, _)) = matching.next().filter(|_| matching.next().is_none()) {
+                        app.anim.bench.model = at;
+                    } else {
+                        app.info(format!("Restart: {identity} dropped the missing or ambiguous clip model {model}."));
+                    }
+                }
+            } else {
+                app.info(format!("Restart: {identity} dropped the missing or ambiguous clip {}.", record.clip));
+            }
+        }
         let shown = app.clip_showing().or_else(|| {
             // The clip shown went away: the first there is.
             let own = app.clip_info().is_some_and(|i| !i.animations.is_empty());
@@ -225,6 +256,16 @@ impl Clip {
         });
         app.clip_hold(shown.as_ref());
         let Some(s) = shown else { return Front::Nothing };
+        if let Some(frame) = frame {
+            app.anim.bench.head.scrub(frame, s.frames);
+        }
+        if s.retail().is_some() {
+            cx.studio.tags.keep_preview(RESTART, &Restart {
+                clip: s.summary.name.clone(),
+                model: s.model.clone(),
+                frame: app.anim.bench.head.frame,
+            });
+        }
         if !ui.is_mouse_down(MouseButton::Left) && !ui.is_any_item_active() && !self.view.goes() {
             app.clip_let_go();
         }
@@ -381,44 +422,57 @@ impl Clip {
             }
             bar::next(ui);
         }
-        bar::gap(ui);
-        self.wearer(cx, s);
     }
 
     /// Who wears the clip, what he holds, and what an overlay goes over.
-    fn wearer(&mut self, cx: &mut Cx<'_, '_>, s: &Showing) {
+    fn wearer(&mut self, cx: &mut Cx<'_, '_>, s: &Showing, rows: &Settings) {
         let ui = cx.ui;
         let app = &mut *cx.app;
         let names: Vec<String> = app.clip_info().map(|i| i.users.iter().map(|u| short(&u.name).to_owned()).collect()).unwrap_or_default();
         let shown: Vec<&str> = names.iter().map(String::as_str).collect();
         let on = app.anim.bench.model;
-        bar::word(ui, "On");
-        let tip = Tip::new("On", "Who the clip is seen on. What is wrong with it is checked on him too");
+        let tip = Tip::new("On", "Who the clip is seen and checked on");
         let none = shown.is_empty().then_some("Nobody in this level plays these clips");
-        if let Some(n) = Combo::new("clip-on", tip, shown.get(on).copied().unwrap_or("Nobody"), ON_W).bar().off(none).choose(ui, &shown, on) {
+        if let Some(n) = rows.show(ui, "On", |width| {
+            Combo::new("clip-on", tip, shown.get(on).copied().unwrap_or("Nobody"), width).off(none).choose(ui, &shown, on)
+        }) {
             app.anim.bench.model = n;
             // Another body is another size.
             app.anim.bench.view.bounds = None;
         }
-        bar::gap(ui);
         if s.overlay() {
             let info = app.clip_info();
             let under = s.base.and_then(|i| Some(info.as_ref()?.animations.get(i)?.name.as_str()));
-            bar::word(ui, "Over");
-            let tip = Tip::new("Over", "The clip this one is added to. Another is picked in Clips, by the plus at its right");
+            let tip = Tip::new("Over", "The clip this one is added to");
             let mut to_clips = false;
-            Combo::new("clip-over", tip, under.unwrap_or("Nothing"), ON_W).bar().list(ui, || {
-                if MenuRow::new("clip-over-none", "Nothing").does("Shows what the clip adds by itself").radio(s.base.is_none()).show(ui) {
-                    app.anim.bench.base = None;
-                }
-                to_clips = MenuRow::new("clip-over-pick", "Another\u{2026}").does("Goes to the clips. The plus at the right of one puts this one over it").show(ui);
+            rows.show(ui, "Over", |width| {
+                Combo::new("clip-over", tip, under.unwrap_or("Nothing"), width).list(ui, || {
+                    if MenuRow::new("clip-over-none", "Nothing").does("Shows what the clip adds by itself").radio(s.base.is_none()).show(ui) {
+                        app.anim.bench.base = None;
+                    }
+                    to_clips = MenuRow::new("clip-over-pick", "Another\u{2026}").does("Open Clips. The plus chooses the clip below").show(ui);
+                });
             });
             if to_clips {
                 cx.show_pane(CLIPS);
             }
         } else {
-            bar::word(ui, "Holding");
-            bar::stated(ui, "clip-holding", &Tip::new("Holding", "The weapon in his hand").note("A weapon is not drawn in his hand here yet"), "Nothing");
+            let tip = Tip::new("Holding", "The weapon in his hand").note("A weapon is not drawn in his hand here yet");
+            rows.show(ui, "Holding", |width| FieldValue::new("clip-holding", tip, "Nothing", width).show(ui));
+        }
+    }
+
+    fn settings(&mut self, cx: &mut Cx<'_, '_>, s: &Showing) {
+        let ui = cx.ui;
+        let swing = self.view.swing();
+        let mut labels = vec!["On", if s.overlay() { "Over" } else { "Holding" }, "Lit from", "Brightness"];
+        labels.extend(swing.map(|_| "Time"));
+        let rows = Settings::new(ui, &labels);
+        self.wearer(cx, s, &rows);
+        rows.show(ui, "Lit from", |width| lit_by::lit_from(cx, "clip-lit-from", width, Bound::Panel("The next light"), false));
+        rows.show(ui, "Brightness", |width| lit_by::brightness(cx, "clip-brightness", width));
+        if let Some(swing) = swing {
+            rows.show(ui, "Time", |width| lit_by::time_field(cx, "clip-time", width, swing));
         }
     }
 
@@ -442,8 +496,16 @@ impl Clip {
             }
         });
         bar::gap(ui);
-        time_tools(cx, ["clip-runs", "clip-time"], self.view.swing(), Bound::Panel("What moves in his materials runs, or stops"));
-        light_tools(cx, ["clip-light", "clip-lit-from"], [Bound::Panel("The light on, or his plain colours. After G or R: along Z"), Bound::Panel("The next light")]);
+        Settings::popup(ui, "clip-settings", || self.settings(cx, s));
+        bar::next(ui);
+        if self.view.swing().is_some() {
+            lit_by::run_tool(cx, "clip-runs", Bound::Panel("What moves in his materials runs, or stops"));
+            bar::next(ui);
+        }
+        let key = Bound::Panel("The light on, or his plain colours. After G or R: along Z");
+        if Tool::new("clip-light", Icon::Light, "Light", "Shows the light or his plain colours").switch(cx.app.lit()).key(key).show(ui) {
+            cx.actions.push(cx.app.other_light());
+        }
         bar::next(ui);
         if let Some(link) = tag::front(cx.app).map(|(link, _)| link.clone()) {
             tag::bar::whole(cx, &link, Some(s.tag));
@@ -561,7 +623,8 @@ impl Screen for Clip {
             }
             return;
         };
-        let right = SHOW_W + bar::GAP + time_tools_w(self.view.swing()) + LIGHT_TOOLS_W + bar::NEXT + size::TOOL;
+        let tools = 3.0 + f32::from(u8::from(self.view.swing().is_some()));
+        let right = SHOW_W + bar::GAP + tools * size::TOOL + (tools - 1.0) * bar::NEXT;
         bar::ends(cx.ui, cx.room[0], right, |end| match end {
             bar::End::Left => self.hand_tools(cx, s),
             bar::End::Right => self.view_tools(cx, s),

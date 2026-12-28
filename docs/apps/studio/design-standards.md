@@ -207,6 +207,16 @@ and shortens the package name first to keep the scope visible
 
 ### States
 
+Selection belongs to the document. Focus belongs to one control. Keep
+the pick when focus leaves and distinguish it from the keyboard ring.
+Use the whole target for hover and reserve space for trailing controls
+before they appear. Pointing at another pane cannot redirect an edit.
+
+Keep the user's words visible when validation fails. Explain what fits
+and leave the stored value alone. A name commits on Return or when the
+field loses focus. Escape cancels that field alone. See
+[Who has the keys](design-interaction.md#who-has-the-keys).
+
 A view that is not simply ready says which state it is in and offers the
 next valid step. No view is a blank pane or a button greyed without a
 reason.
@@ -379,7 +389,7 @@ a pane never repeats its name.
 | Tools | `bar::pane_tools` | One row, `PANE_TOOLS` high. What narrows the list and what acts on the picked row at the left, what acts on all of it at the right |
 | List | `Row::list`, `findings::Finding` | One row a line, its icon first. What it is about is at its right end |
 | A list and its item | two `touch::scroll`s, a 1 pt line between | The list at the left, a third of the pane at most. The item beside it scrolls alone |
-| Log | `lines::list`, `lines::line` | Lines touch, so a picked run is one band. The time has a column of its own. One Copy: **Copy 3 lines** while lines are picked, else **Copy all**. A click on the one line picked, or Escape, lets the pick go |
+| Log | `lines::list`, `lines::line`, `lines::Pick::navigate` | Lines touch, so a picked run is one band. The time has a column of its own. Only the focused log handles Copy. It offers **Copy 3 lines** while lines are picked, else **Copy all**. Moving the pick reveals it once. Scrolling afterwards leaves the pick alone |
 | Empty | `states::pane`, `feedback::empty` | One state for the pane, in its middle: icon, words, what fills it and at most one button |
 | A blank terminal | `ui/console/terminal.rs` | While its program has printed nothing: what to do; an unfocused cursor stays a hollow box |
 

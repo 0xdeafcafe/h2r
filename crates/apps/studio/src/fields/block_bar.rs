@@ -6,7 +6,7 @@
 use std::cell::RefCell;
 use std::sync::Arc;
 
-use dear_imgui_rs::Key;
+use dear_imgui_rs::{Key, MouseButton};
 use scenario_edit::Role;
 use serde_json::Value;
 use tags::registry::Layout;
@@ -94,6 +94,11 @@ impl Cx<'_, '_> {
         let element = self.form && self.st.cursor.element(pair);
         let head = self.form && self.st.cursor.field(pair);
         let key = self.st.cursor.key.filter(|_| element || head);
+        if element && [MouseButton::Left, MouseButton::Right, MouseButton::Middle]
+            .into_iter().any(|button| ui.is_mouse_clicked(button))
+        {
+            self.st.cursor.editing = false;
+        }
         if head && n > 0 {
             match key {
                 Some("edit") => open = !open,
@@ -103,17 +108,14 @@ impl Cx<'_, '_> {
             }
         }
         if element && n > 0 {
-            let stepping = self.st.cursor.editing;
             let to = match key {
                 Some("left") => shown.saturating_sub(1),
                 Some("right") => (shown + 1).min(n - 1),
-                Some("up") if stepping => shown.saturating_sub(1),
-                Some("down") if stepping => (shown + 1).min(n - 1),
                 _ => shown,
             };
             if to != shown {
                 self.show_element(r, to);
-                pick::clear_elements();
+                pick::set_elements(tag, &r.path, vec![to]);
                 shown = to;
             }
         }
@@ -141,7 +143,7 @@ impl Cx<'_, '_> {
                 None => format!("{note}, changed"),
             };
         }
-        let id = format!("list-{pair:x}");
+        let id = format!("list-{:x}-{pair:x}", tag.0);
         let mut picked = self.st.picked.remove(&(tag, pair)).unwrap_or_default();
         let elements = pick::picked_elements(tag, &r.path);
         picked.follow(shown as usize, elements.iter().filter(|i| **i < n).map(|i| *i as usize));
@@ -154,6 +156,10 @@ impl Cx<'_, '_> {
         let top = ui.cursor_screen_pos()[1];
         let by_keys = self.st.cursor.by_keys;
         let menu_key = key == Some("menu");
+        let table = self.form && self.st.settings.form.table(tag, &r.path).table;
+        let form_focus = element && self.st.cursor.editing;
+        let form = self.form;
+        let keyed = self.st.block_keys || table || (form && !form_focus);
         let hit = {
             let cell = RefCell::new(&mut *self);
             let on_head = |on: &Touch| cell.borrow_mut().list_head(&bar, &id, on, head && menu_key);
@@ -165,7 +171,8 @@ impl Cx<'_, '_> {
                 off: r.read_only,
                 note: &note,
                 here: [head && by_keys, element && by_keys],
-                keyed: cell.borrow().form,
+                keyed,
+                form_keys: form,
                 head: Some(&on_head),
                 menu: Some(&more),
                 ..BlockList::new(&id, &r.label, n as usize, &entry)
@@ -213,11 +220,10 @@ impl Cx<'_, '_> {
     fn list_head(&mut self, bar: &Bar<'_>, id: &str, on: &Touch, menu_key: bool) {
         let ui = self.ui;
         let (doc, tag, r) = (self.doc, self.tag, bar.r);
-        if on.clicked {
-            self.click(bar.at, bar.layout, r);
-        }
-        if ui.is_item_clicked_with_button(dear_imgui_rs::MouseButton::Right) || on.key(ui, Key::Menu) || menu_key {
+        if on.clicked || ui.is_item_clicked_with_button(MouseButton::Right) || on.key(ui, Key::Menu) || menu_key {
             self.select(bar.at, bar.layout, r);
+            pick::clear_rows();
+            pick::clear_elements();
         }
         if self.form {
             let target = Target::List { tag, path: r.path.clone() };
@@ -242,6 +248,8 @@ impl Cx<'_, '_> {
         if self.form && self.st.cursor.visit(Place::Element(pair)) {
             if self.st.cursor.moved {
                 pick::pick_field(tag, &r.path, true);
+                pick::clear_rows();
+                pick::set_elements(tag, &r.path, vec![shown]);
                 self.jump_y = Some(top);
             }
             if key == Some("edit") {
@@ -277,15 +285,13 @@ impl Cx<'_, '_> {
         match hit {
             ListHit::Picked => {
                 self.show_element(r, on);
-                if all == [on] {
-                    pick::clear_elements();
-                } else {
-                    pick::set_elements(tag, &r.path, all);
-                }
+                pick::clear_rows();
+                pick::set_elements(tag, &r.path, all);
                 if self.form {
                     self.st.cursor.choose(Place::Element(r.address));
+                    self.st.cursor.edit_by_keys();
                 }
-                // What Cmd+C and Cmd+X act on: this list, and its picked chunk.
+                // Edit commands act on the picked entries, including a single entry.
                 pick::pick_field(tag, &r.path, true);
             }
             ListHit::Add => self.bar_op(r, child, n, on, BlockOp::Add),

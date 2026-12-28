@@ -31,14 +31,14 @@ use std::sync::Mutex;
 use frame_types::RenderCamera;
 use scenario_edit::geometry::Camera;
 
-use super::pose_background::{Background, Kind};
+use super::pose_background::{Background, Kind, grid};
 
 const WGSL: &str = r"
 struct U {
     eye: vec4<f32>, forward: vec4<f32>, right: vec4<f32>, up: vec4<f32>,
     // the view-space slope per NDC unit across and up, width, height
     lens: vec4<f32>,
-    // kind (0 sweep, 1 colour, 2 checker, 3 sky, 4 level), floor shown
+    // kind (0 sweep, 1 colour, 2 checker, 3 sky, 4 level, 5 grid), floor shown
     // (under a sky or a level: its frame bound), shadow, floor z
     kind: vec4<f32>,
     floor: vec4<f32>, wall: vec4<f32>, clear: vec4<f32>,
@@ -54,6 +54,10 @@ struct U {
     contact: vec4<f32>,
     // their radius, each one's strength (0: none)
     contact_k: vec4<f32>,
+    // step in world units, width in pixels, strength
+    fine: vec4<f32>, major: vec4<f32>,
+    // floor tint, horizon glow and its falloff
+    tint: vec4<f32>,
 };
 @group(0) @binding(0) var<uniform> u: U;
 @group(0) @binding(1) var colour: texture_2d<f32>;
@@ -64,6 +68,38 @@ struct U {
 @vertex fn vs(@builtin(vertex_index) i: u32) -> @builtin(position) vec4<f32> {
     let p = vec2<f32>(f32((i << 1u) & 2u), f32(i & 2u));
     return vec4<f32>(p * 2.0 - 1.0, 0.0, 1.0);
+}
+
+// Evaluate line widths before depth-dependent control flow so each quad
+// measures the footprint of the same continuous world coordinates.
+fn grid_lines(world: vec2<f32>, step: f32, width: f32) -> f32 {
+    let uv = world / step;
+    let footprint = max(fwidth(uv), vec2<f32>(0.00001));
+    let distance = abs(fract(uv + 0.5) - 0.5) / footprint;
+    let lines = (1.0 - smoothstep(vec2<f32>(0.0), vec2<f32>(width), distance))
+        * (1.0 - smoothstep(vec2<f32>(0.12), vec2<f32>(0.50), footprint));
+    return max(lines.x, lines.y);
+}
+
+fn grid(px: vec2<f32>) -> vec3<f32> {
+    let ndc = vec2<f32>(px.x / u.lens.z * 2.0 - 1.0, 1.0 - px.y / u.lens.w * 2.0);
+    let ray = normalize(u.forward.xyz + u.right.xyz * ((ndc.x + u.shift.x) * u.lens.x)
+        + u.up.xyz * ((ndc.y + u.shift.y) * u.lens.y));
+    let t = (u.eye.z - u.kind.w) / max(-ray.z, 0.00001);
+    let p = u.eye.xy + ray.xy * t;
+    let fine = grid_lines(p, u.fine.x, u.fine.y);
+    let major = grid_lines(p, u.major.x, u.major.y);
+    let range = u.contact_k.w;
+    let fade = (1.0 - smoothstep(range * 0.18, range, t)) * smoothstep(0.0, 0.10, -ray.z);
+    let glow = exp(-abs(ray.z) * u.tint.z) * u.tint.y;
+    let sky = u.wall.rgb + glow * u.floor.rgb;
+    let q = p - u.shadow_at.xy;
+    let along = dot(q, u.shadow_dir.xy);
+    let across = dot(q, vec2<f32>(-u.shadow_dir.y, u.shadow_dir.x));
+    let r = length(vec2<f32>(along, across) / max(u.shadow_at.zw, vec2<f32>(0.0001)));
+    let contact = u.kind.z * (1.0 - smoothstep(0.15, 1.2, r));
+    let floor = sky + u.floor.rgb * (u.tint.x + fade * (fine * u.fine.z + major * u.major.z));
+    return mix(sky, floor * (1.0 - contact), smoothstep(0.0, 0.045, -ray.z) * select(0.0, 1.0, t > 0.0));
 }
 
 fn backdrop(px: vec2<f32>) -> vec3<f32> {
@@ -226,14 +262,27 @@ fn sky_at(at: vec2<i32>) -> vec3<f32> {
 }
 
 
+@fragment fn fs_cutout(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
+    let c = textureLoad(colour, vec2<i32>(pos.xy), 0);
+    return vec4<f32>(mix(grid(pos.xy), c.rgb, c.a), 1.0);
+}
+
+@fragment fn fs_grid(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
+    return vec4<f32>(grid(pos.xy), 1.0);
+}
+
 @fragment fn fs(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
     let at = vec2<i32>(pos.xy);
     let f = textureLoad(colour, at, 0).rgb;
     let z = textureLoad(depth, at, 0);
+    var grid_colour = vec3<f32>(0.0);
+    if (u.kind.x > 4.5) {
+        grid_colour = grid(pos.xy);
+    }
     // Under a level, whichever of the character and the level is nearer:
     // both frames keep the W-buffer's depth (the view depth over the far
     // plane), from the same eye and lens.
-    if (u.kind.x > 3.5 && u.kind.y > 0.5) {
+    if (u.kind.x > 3.5 && u.kind.x < 4.5 && u.kind.y > 0.5) {
         let l = textureLoad(sky, at, 0).rgb;
         let lz = textureLoad(level_depth, at, 0);
         if (z < 0.9999999 && z * u.shift.z <= lz * u.shift.w) {
@@ -246,11 +295,13 @@ fn sky_at(at: vec2<i32>) -> vec3<f32> {
     }
     // The character, or under a sky or a level with none drawn yet the
     // frame whole.
-    if (z < 0.9999999 || (u.kind.x > 2.5 && u.kind.y < 0.5)) {
+    if (z < 0.9999999 || (u.kind.x > 2.5 && u.kind.x < 4.5 && u.kind.y < 0.5)) {
         return vec4<f32>(f, 1.0);
     }
     var b = vec3<f32>(0.0);
-    if (u.kind.x > 2.5) {
+    if (u.kind.x > 4.5) {
+        b = grid_colour;
+    } else if (u.kind.x > 2.5) {
         b = sky_at(at);
     } else {
         b = backdrop(pos.xy);
@@ -271,7 +322,7 @@ fn sky_at(at: vec2<i32>) -> vec3<f32> {
 pub(crate) fn stage_view(camera: &Camera, size: [u32; 2]) -> RenderCamera {
     let mut view = scenario_edit::native_view::render_camera(camera, size);
     view.viewport = [0, 0, 480, 640];
-    view
+    level_frame::fit_aspect(view, size[0].max(1) as f32 / size[1].max(1) as f32)
 }
 
 /// What the pass needs beyond the background: the view the frame was
@@ -290,7 +341,7 @@ pub struct Scene {
 }
 
 /// The uniform block, as the shader reads it.
-fn uniforms(background: &Background, scene: &Scene, size: [u32; 2]) -> [[f32; 4]; 14] {
+fn uniforms(background: &Background, scene: &Scene, size: [u32; 2]) -> [[f32; 4]; 17] {
     let view = &scene.view;
     // The view's own basis and lens (`RenderCamera::ray`): the ray through
     // NDC (x, y) is forward + right (x + dx) / xs + up (y + dy) / ys.
@@ -305,16 +356,15 @@ fn uniforms(background: &Background, scene: &Scene, size: [u32; 2]) -> [[f32; 4]
         Kind::Transparent => 2.0,
         Kind::Sky => 3.0,
         Kind::Level => 4.0,
+        Kind::Grid => 5.0,
     };
-    let wall = match background.kind {
-        Kind::Colour => background.colour,
-        _ => background.sweep.wall,
-    };
-    let (shadow_at, shadow_dir, floor_z, strength) = contact_shadow(scene, background.sweep.shadow);
+    let sweep = if background.kind == Kind::Grid { Background::grid_colours() } else { background.sweep };
+    let wall = if background.kind == Kind::Colour { background.colour } else { sweep.wall };
+    let (shadow_at, shadow_dir, floor_z, strength) = contact_shadow(scene, sweep.shadow);
     let v3 = |v: [f32; 3], w: f32| [v[0], v[1], v[2], w];
     // Each sole's contact: where, and how dark (darker than the soft
     // patch, fading as the foot is held up).
-    let dark = (background.sweep.shadow * 1.5).min(0.9);
+    let dark = (sweep.shadow * 1.5).min(0.9);
     let sole = |i: usize| scene.soles[i].map_or([0.0; 3], |s| [s[0], s[1], dark * (1.0 - 0.7 * s[2].clamp(0.0, 1.0))]);
     [
         v3(view.position, 1.0),
@@ -322,15 +372,18 @@ fn uniforms(background: &Background, scene: &Scene, size: [u32; 2]) -> [[f32; 4]
         v3(r, 0.0),
         v3(up, 0.0),
         [1.0 / xs, 1.0 / ys, size[0] as f32, size[1] as f32],
-        [kind, if background.sweep.floor_shown { 1.0 } else { 0.0 }, strength, floor_z],
-        v3(background.sweep.floor, 1.0),
+        [kind, if sweep.floor_shown { 1.0 } else { 0.0 }, strength, floor_z],
+        v3(sweep.floor, 1.0),
         v3(wall, 1.0),
         v3(scene.floor.unwrap_or(background.clear()), 1.0),
         shadow_at,
         [shadow_dir[0], shadow_dir[1], if scene.floor.is_some() { 1.0 } else { 0.0 }, 0.0],
         [dx, dy, 0.0, 0.0],
         [sole(0)[0], sole(0)[1], sole(1)[0], sole(1)[1]],
-        [contact_radius(scene), sole(0)[2], sole(1)[2], 0.0],
+        [contact_radius(scene), sole(0)[2], sole(1)[2], (view.far * 0.25).clamp(135.0, 450.0)],
+        [grid::FINE.step, grid::FINE.width, grid::FINE.strength, 0.0],
+        [grid::MAJOR.step, grid::MAJOR.width, grid::MAJOR.strength, 0.0],
+        [grid::FLOOR, grid::GLOW, grid::FALLOFF, 0.0],
     ]
 }
 
@@ -409,13 +462,55 @@ pub fn contact_shadow(scene: &Scene, shadow: f32) -> ([f32; 4], [f32; 2], f32, f
     (at, way, lo[2], strength)
 }
 
+/// Composite the grid over a simpler GPU preview when the game-material
+/// stage is still preparing its programs or has refused the model.
+pub(crate) fn over_grid(
+    device: &wgpu::Device,
+    queue: &wgpu::Queue,
+    colour: &wgpu::Texture,
+    depth: &wgpu::Texture,
+    camera: &Camera,
+    bounds: Option<([f32; 3], [f32; 3])>,
+    clear: [f64; 3],
+) -> wgpu::Texture {
+    let out = grid_target(device, colour.size(), colour.format());
+    composite_grid(device, queue, colour, depth, camera, bounds, clear, &out);
+    out
+}
+
+pub(crate) fn grid_target(device: &wgpu::Device, size: wgpu::Extent3d, format: wgpu::TextureFormat) -> wgpu::Texture {
+    device.create_texture(&wgpu::TextureDescriptor {
+        label: Some("Studio grid preview"),
+        size,
+        mip_level_count: 1,
+        sample_count: 1,
+        dimension: wgpu::TextureDimension::D2,
+        format,
+        usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_SRC,
+        view_formats: &[],
+    })
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn composite_grid(device: &wgpu::Device, queue: &wgpu::Queue, colour: &wgpu::Texture, depth: &wgpu::Texture, camera: &Camera, bounds: Option<([f32; 3], [f32; 3])>, clear: [f64; 3], out: &wgpu::Texture) {
+    let size = [colour.width(), colour.height()];
+    let background = Background::grid();
+    let scene = Scene {
+        view: scenario_edit::native_view::render_camera(camera, size), bounds,
+        key: [0.0, 0.0, 1.0], soles: [None, None], floor: Some(clear.map(|v| v as f32)),
+    };
+    let mut encoder = device.create_command_encoder(&Default::default());
+    encode(device, &mut encoder, colour, depth, None, &out.create_view(&Default::default()), out.format(), size, &background, &scene);
+    queue.submit([encoder.finish()]);
+}
+
 /// Each device's pipeline, by target format.
-type Pipelines = Vec<(wgpu::Device, wgpu::TextureFormat, wgpu::RenderPipeline)>;
+type Pipelines = Vec<(wgpu::Device, wgpu::TextureFormat, &'static str, u32, wgpu::RenderPipeline)>;
 static PIPELINES: Mutex<Pipelines> = Mutex::new(Vec::new());
 
-fn pipeline(device: &wgpu::Device, format: wgpu::TextureFormat) -> wgpu::RenderPipeline {
+fn pipeline(device: &wgpu::Device, format: wgpu::TextureFormat, entry: &'static str, samples: u32) -> wgpu::RenderPipeline {
     let mut held = PIPELINES.lock().unwrap_or_else(|e| e.into_inner());
-    if let Some((.., p)) = held.iter().find(|(d, f, _)| d == device && *f == format) {
+    if let Some((.., p)) = held.iter().find(|(d, f, e, n, _)| d == device && *f == format && *e == entry && *n == samples) {
         return p.clone();
     }
     let module = device.create_shader_module(wgpu::ShaderModuleDescriptor { label: Some("pose backdrop"), source: wgpu::ShaderSource::Wgsl(WGSL.into()) });
@@ -425,17 +520,17 @@ fn pipeline(device: &wgpu::Device, format: wgpu::TextureFormat) -> wgpu::RenderP
         vertex: wgpu::VertexState { module: &module, entry_point: Some("vs"), buffers: &[], compilation_options: Default::default() },
         fragment: Some(wgpu::FragmentState {
             module: &module,
-            entry_point: Some("fs"),
+            entry_point: Some(entry),
             compilation_options: Default::default(),
             targets: &[Some(wgpu::ColorTargetState { format, blend: None, write_mask: wgpu::ColorWrites::ALL })],
         }),
         primitive: Default::default(),
         depth_stencil: None,
-        multisample: Default::default(),
+        multisample: wgpu::MultisampleState { count: samples, ..Default::default() },
         multiview_mask: None,
         cache: None,
     });
-    held.push((device.clone(), format, p.clone()));
+    held.push((device.clone(), format, entry, samples, p.clone()));
     p
 }
 
@@ -495,7 +590,7 @@ pub fn encode(
     let behind = colour_behind.create_view(&Default::default());
     let depth_view = |t: &wgpu::Texture| t.create_view(&wgpu::TextureViewDescriptor { aspect: wgpu::TextureAspect::DepthOnly, ..Default::default() });
     let (depth, level_depth) = (depth_view(frame_depth), depth_view(depth_behind));
-    let pipeline = pipeline(device, format);
+    let pipeline = pipeline(device, format, "fs", 1);
     let group = device.create_bind_group(&wgpu::BindGroupDescriptor {
         label: Some("pose backdrop"),
         layout: &pipeline.get_bind_group_layout(0),
@@ -508,6 +603,56 @@ pub fn encode(
         ],
     });
 
+    paint(encoder, target, size, &pipeline, &group);
+}
+
+/// The grid on an empty target before blended material or particle draws.
+pub(crate) fn paint_grid(device: &wgpu::Device, encoder: &mut wgpu::CommandEncoder, target: &wgpu::TextureView, format: wgpu::TextureFormat, size: [u32; 2], view: RenderCamera, bounds: Option<([f32; 3], [f32; 3])>, samples: u32) {
+    let scene = Scene { view, bounds, key: [0.0, 0.0, 1.0], soles: [None, None], floor: None };
+    paint_grid_layer(device, encoder, target, format, size, scene, None, samples);
+}
+
+fn paint_grid_layer(device: &wgpu::Device, encoder: &mut wgpu::CommandEncoder, target: &wgpu::TextureView, format: wgpu::TextureFormat, size: [u32; 2], scene: Scene, cutout: Option<&wgpu::TextureView>, samples: u32) {
+    use wgpu::util::DeviceExt;
+    let block = uniforms(&Background::grid(), &scene, size);
+    let bytes: Vec<_> = block.into_iter().flatten().flat_map(f32::to_le_bytes).collect();
+    let buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor { label: Some("preview grid"), contents: &bytes, usage: wgpu::BufferUsages::UNIFORM });
+    let pipeline = pipeline(device, format, if cutout.is_some() { "fs_cutout" } else { "fs_grid" }, samples);
+    let mut entries = vec![wgpu::BindGroupEntry { binding: 0, resource: buffer.as_entire_binding() }];
+    if let Some(view) = cutout {
+        entries.push(wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::TextureView(view) });
+    }
+    let group = device.create_bind_group(&wgpu::BindGroupDescriptor {
+        label: Some("preview grid"), layout: &pipeline.get_bind_group_layout(0),
+        entries: &entries,
+    });
+    paint(encoder, target, size, &pipeline, &group);
+}
+
+/// CPU paint and wireframe modes use the grid shader too, via an alpha mask.
+pub(crate) fn over_canvas(device: &wgpu::Device, queue: &wgpu::Queue, canvas: &super::model_view::raster::Canvas, camera: &Camera, bounds: ([f32; 3], [f32; 3])) -> wgpu::Texture {
+    let size = [canvas.width, canvas.height];
+    let extent = wgpu::Extent3d { width: size[0], height: size[1], depth_or_array_layers: 1 };
+    let format = wgpu::TextureFormat::Rgba8Unorm;
+    let src = device.create_texture(&wgpu::TextureDescriptor {
+        label: Some("Studio preview cutout"), size: extent, mip_level_count: 1, sample_count: 1,
+        dimension: wgpu::TextureDimension::D2, format, view_formats: &[],
+        usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+    });
+    let pixels = canvas.cutout(super::model_view::BACKGROUND);
+    queue.write_texture(src.as_image_copy(), &pixels, wgpu::TexelCopyBufferLayout {
+        offset: 0, bytes_per_row: Some(size[0] * 4), rows_per_image: Some(size[1]),
+    }, extent);
+    let out = grid_target(device, extent, format);
+    let view = scenario_edit::native_view::render_camera(camera, size);
+    let scene = Scene { view, bounds: Some(bounds), key: [0.0, 0.0, 1.0], soles: [None, None], floor: None };
+    let mut encoder = device.create_command_encoder(&Default::default());
+    paint_grid_layer(device, &mut encoder, &out.create_view(&Default::default()), format, size, scene, Some(&src.create_view(&Default::default())), 1);
+    queue.submit([encoder.finish()]);
+    out
+}
+
+fn paint(encoder: &mut wgpu::CommandEncoder, target: &wgpu::TextureView, size: [u32; 2], pipeline: &wgpu::RenderPipeline, group: &wgpu::BindGroup) {
     let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
         label: Some("pose backdrop"),
         color_attachments: &[Some(wgpu::RenderPassColorAttachment {
@@ -518,8 +663,8 @@ pub fn encode(
         })],
         ..Default::default()
     });
-    pass.set_pipeline(&pipeline);
-    pass.set_bind_group(0, &group, &[]);
+    pass.set_pipeline(pipeline);
+    pass.set_bind_group(0, group, &[]);
     pass.set_viewport(0.0, 0.0, size[0] as f32, size[1] as f32, 0.0, 1.0);
     pass.draw(0..3, 0..1);
 }

@@ -92,7 +92,7 @@ pub(in crate::ui) fn draw(cx: &mut Cx<'_, '_>, st: &mut ReviewUi, item: &Item, r
                 if Button::new("review-accept", "Accept", keeps).icon(Icon::Done).tone(Tone::Primary).off(off).show(ui) || keep_key {
                     cx.actions.push(resolve(item.id, State::Accepted, None));
                 }
-                ui.same_line_with_spacing(0.0, space::ICON);
+                ui.same_line_with_spacing(0.0, space::icon());
                 if Button::new("review-discard", "Discard", drops).tone(Tone::Danger).show(ui) {
                     cx.actions.push(resolve(item.id, State::Discarded, None));
                 }
@@ -137,9 +137,9 @@ fn detail(ui: &Ui, app: &mut App, st: &mut ReviewUi, item: &Item, actions: &mut 
     };
     let [x, y] = ui.cursor_screen_pos();
     icon::draw(ui, mark(item.state), [x, y]);
-    ui.set_cursor_screen_pos([x + size::ICON + space::ICON, y]);
+    ui.set_cursor_screen_pos([x + size::ICON + space::icon(), y]);
     let title = format!("{}: {}", item.title, item.state.label().to_lowercase());
-    paragraph(ui, &title, t::TEXT, w - size::ICON - space::ICON);
+    paragraph(ui, &title, t::TEXT, w - size::ICON - space::icon());
     head(&about);
     if !item.note.is_empty() {
         head("The agent's note");
@@ -286,7 +286,7 @@ fn pictures(ui: &Ui, app: &mut App, st: &mut ReviewUi, item: &Item, bitmap: &str
     let made = candidate(ui, app, st, item, gpu, w);
     if let Some((tex, size)) = now {
         super::controls::media_image(ui, tex, size);
-        if made.is_some_and(|(_, next)| size[0] + space::WORD + next[0] <= w) {
+        if made.is_some_and(|(_, next)| size[0] + space::word() + next[0] <= w) {
             ui.same_line();
         }
     }

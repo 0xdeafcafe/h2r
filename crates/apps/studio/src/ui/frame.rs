@@ -32,7 +32,10 @@ pub(crate) use tag_tabs::{live_mark, tabs_json};
 /// between panes (docs/apps/studio/frame.md).
 const PANE_GAP: f32 = theme::PANE_GAP;
 /// The pitch of a head row, points.
-const HEAD_ROW: f32 = theme::STRIP_H;
+#[inline(always)]
+fn head_row() -> f32 {
+    crate::ui::kit::tokens::size::toolbar()
+}
 
 /// Lists and inspectors flanking a work area. Keep the centre on the
 /// canvas and give keyboard focus to the same window as before.
@@ -480,16 +483,14 @@ impl Studio {
         let page = app.front_page();
         let shown = app.page_body(page);
         let _rounding = ui.push_style_var(StyleVar::WindowRounding(theme::PANE_R));
-        // The parts of a page with no screen yet sit PANE_GAP apart over
-        // one RULE rectangle, so every gap between two of them is one
-        // hairline.
+        // The gaps between the panes are the window's own ground.
         let vp = ui.main_viewport();
         let (origin, extent) = (vp.work_pos(), vp.work_size());
         ui.get_background_draw_list()
             .add_rect(
                 [origin[0], origin[1] + top],
                 [origin[0] + extent[0], origin[1] + extent[1]],
-                theme::LINE_STRONG,
+                theme::CHROME,
             )
             .filled(true)
             .build();
@@ -504,9 +505,16 @@ impl Studio {
         }
         app.frame.dock_seen.clear();
         let r = Rect::new(origin[0], origin[1] + top, extent[0], extent[1] - top);
-        self.page_frame(ui, app, gpu, page, r, actions);
-        app.frame.body_drawn = Some(shown.id());
-        app.check_body(page, shown);
+        if let Some(title) = app.restart_opening() {
+            pinned(ui.window("##restart-opening"), r, WindowFlags::NO_FOCUS_ON_APPEARING).build(|| {
+                ui.text_disabled(format!("Opening {title}…"));
+            });
+            app.frame.body_drawn = Some("opening");
+        } else {
+            self.page_frame(ui, app, gpu, page, r, actions);
+            app.frame.body_drawn = Some(shown.id());
+            app.check_body(page, shown);
+        }
         // A tab picked changes the page in front, so it waits until the
         // page is drawn and checked.
         super::shell::doc_tabs::answer(&mut self.shell, app, actions);
@@ -580,7 +588,7 @@ impl Studio {
             self.bench_body(ui, app, gpu, &bench, r, actions);
             return;
         }
-        let line = ui.frame_height_with_spacing().max(HEAD_ROW);
+        let line = ui.frame_height_with_spacing().max(head_row());
         // A tag's head is its rows and the hairline; the others keep a margin.
         let tight = match &bench {
             Bench::Link(l) => tag_head(l) || scenario_head(l),
@@ -596,7 +604,7 @@ impl Studio {
         // Only the measured lens rows supply their own vertical inset.
         // Never let a header's padding leak into the body window below.
         let mut padding = theme::space().window_padding;
-        padding[1] = if tight { 0.0 } else { theme::STRIP_INSET_Y };
+        padding[1] = if tight { 0.0 } else { theme::strip_inset_y() };
         let pad = ui.push_style_var(StyleVar::WindowPadding(padding));
         let window = pinned(ui.window("##bench-head"), head, WindowFlags::NO_SCROLLBAR);
         window.build(|| {

@@ -47,12 +47,15 @@ use crate::app::{Action, App, BlockOp, frame, tag_api};
 use crate::ui::interact;
 use crate::ui::kit::button::Tool;
 use crate::ui::kit::feedback::{self, Level};
+use crate::ui::kit::field::Combo;
 use crate::ui::kit::findings::{self, Finding, FindingHit};
+use crate::ui::kit::form::Settings;
 use crate::ui::kit::icon::Icon;
-use crate::ui::kit::tips::Bound;
+use crate::ui::kit::menu::MenuRow;
+use crate::ui::kit::tips::{Bound, Tip};
 use crate::ui::kit::tokens::size;
 use crate::ui::kit::touch::scroll;
-use crate::ui::kit::{bar, tabs};
+use crate::ui::kit::bar;
 use crate::ui::shell::{Bars, Cell, Cx, Pane, Place, Screen, Status};
 
 /// How tall the state is under the values, and the checks at the foot.
@@ -68,9 +71,9 @@ const KEEPS: &str = "Only the HUD of an open level can have pieces added or take
 
 const SHOWS: [(&str, &str); 4] = [
     ("Now", "Studio's drawing, with the edits"),
-    ("Before", "The same drawing without the edits. Hold B to see it for a moment"),
+    ("Before", "The drawing without the edits. Hold B for a moment"),
     ("Game", "What the paired game shows"),
-    ("Difference", "The drawing over the game's picture, where they differ"),
+    ("Difference", "Where the drawing and the game differ"),
 ];
 
 /// The ones there are here: the last two need a game that runs.
@@ -385,6 +388,9 @@ impl Hud {
         if Tool::new("hud-delete", Icon::Delete, "Delete", DELETES).key(Bound::Own("Delete")).off(f.fixed()).show(ui) {
             self.desk.copy(cx, f, true);
         }
+        if let Some(piece) = f.piece() {
+            picture::maker(cx, &f.front, piece, false);
+        }
         #[cfg(not(feature = "native"))]
         if matches!(f.front, Front::Package(_)) {
             bar::gap(ui);
@@ -425,10 +431,25 @@ impl Hud {
 
     fn view_tools(&mut self, cx: &mut Cx<'_, '_>) {
         let ui = cx.ui;
-        let on = cx.app.board.show;
-        if let Some(n) = tabs::switch(ui, "hud-show", shows(), on as usize) {
-            Self::show(cx, Show::ALL[n]);
-        }
+        Settings::popup(ui, "hud-settings", || {
+            let rows = Settings::new(ui, &["Picture"]);
+            let on = cx.app.board.show as usize;
+            let shown = shows().get(on).map_or("Now", |&(words, _)| words);
+            let mut choice = None;
+            rows.show(ui, "Picture", |width| {
+                let tip = Tip::new("Picture", "Which drawing is shown in the preview");
+                Combo::new("hud-show", tip, shown, width).list(ui, || {
+                    for (n, &(name, does)) in shows().iter().enumerate() {
+                        if MenuRow::new(&format!("hud-show-{n}"), name).does(does).radio(n == on).show(ui) {
+                            choice = Some(Show::ALL[n]);
+                        }
+                    }
+                });
+            });
+            if let Some(choice) = choice {
+                Self::show(cx, choice);
+            }
+        });
         bar::gap(ui);
         if Tool::new("hud-fit", Icon::Fit, "Fit", "Shows the whole picture").key(Bound::Own("F")).show(ui) {
             self.canvas.fit(cx.app);
@@ -537,7 +558,7 @@ impl Hud {
         let facts = self.ready(cx);
         let Some(f) = facts.as_ref().and_then(|f| f.as_ref().as_ref().ok()) else { return lead(cx) };
         let save = if f.own { SAVE_W } else { 0.0 };
-        let right = save + tabs::switch_width(ui, shows()) + bar::GAP + size::TOOL + bar::NEXT + size::TOOL;
+        let right = save + 3.0 * size::TOOL + bar::GAP + bar::NEXT;
         bar::tools(ui, "hud-more", room, right, |end, _| match end {
             bar::End::Left => {
                 lead(cx);

@@ -51,6 +51,7 @@ const FACTS: [&str; 3] =
 pub(in crate::ui::screens) struct Home {
     maps: Maps,
     made: MadeHere,
+    change_place: bool,
 }
 
 /// The levels of the disc that is open, to find one and open it. Games
@@ -103,6 +104,8 @@ impl Screen for Home {
             let mut pen = Pen::here(ui);
             let left = pen.x;
             reading(ui, cx.app, &mut pen);
+            choose_disc(ui, cx.app, &mut pen, &mut self.change_place);
+            disc_storage(ui, cx.app, &mut pen, &mut self.change_place);
             if cx.app.start.disc.is_some() {
                 self.maps.draw(ui, cx.app, &mut pen, focused);
             } else {
@@ -144,8 +147,11 @@ fn ways(ui: &Ui, app: &mut App) {
     pen.put(ui, |w| start::section_note(ui, "Open", "", w));
     let mut list = pen.inside(INSET);
     list.gap(space::ICON);
-    if let Some(name) = &app.start.remembered {
-        let words = format!("{name} again");
+    if let Some(name) = &app.start.remembered
+        && app.start.disc_storage.isos.is_empty()
+    {
+        let load = &app.start.disc_storage.load;
+        let words = if load.is_empty() { format!("Continue with {name}") } else { load.clone() };
         let tip = Tip::new(&words, "Opens the disc or folder this site remembers");
         if list.put(ui, |w| Link::new("start-last", Icon::Refresh, tip).off(busy).show(ui, w)) {
             asked = Some(Ask::Last);
@@ -198,13 +204,113 @@ fn ways(ui: &Ui, app: &mut App) {
     }
 }
 
+fn choose_disc(ui: &Ui, app: &mut App, pen: &mut Pen, change: &mut bool) {
+    let source = &app.start.disc_storage;
+    if source.note.is_empty() {
+        return;
+    }
+    let off = busy(app);
+    let mut inner = pen.inside(INSET);
+    inner.put(ui, |w| start::outcome(ui, Icon::Disc, &source.note, "", w));
+    let mut ask = None;
+    for (index, path) in source.isos.iter().enumerate() {
+        let id = format!("disc-iso-{index}");
+        if inner.put(ui, |w| Link::new(&id, Icon::Disc, Tip::new(path, "Loads this ISO on later visits")).off(off).show(ui, w)) {
+            ask = Some(Ask::DiscIso(path.clone()));
+        }
+    }
+    if source.load == "Try again"
+        && inner.buttons(ui, &[Button::new("disc-choose-another", "Choose another place", "Opens the disc settings below")]).is_some()
+    {
+        *change = true;
+    }
+    if let Some(ask) = ask {
+        app.start.ask(ask);
+    }
+    pen.y = inner.y + INSET;
+}
+
+fn disc_storage(ui: &Ui, app: &mut App, pen: &mut Pen, change: &mut bool) {
+    let storage = &app.start.disc_storage;
+    if !storage.handles && storage.keep.is_empty() && storage.remove.is_empty() && storage.progress.is_none() && storage.message.is_empty() {
+        return;
+    }
+    let off = busy(app);
+    pen.put(ui, |w| start::section_note(ui, "Disc settings", "", w));
+    let mut inner = pen.inside(INSET);
+    if !storage.message.is_empty() {
+        inner.tell(ui, t::TEXT, &storage.message);
+    }
+    let mut ask = None;
+    if storage.handles {
+        if !storage.place.is_empty() {
+            inner.put(ui, |w| start::outcome(ui, Icon::Disc, &storage.place, "", w));
+            let buttons = [
+                Button::new("disc-place-change", "Change", "Choose a file or directory").off(off),
+                Button::new("disc-place-forget", "Forget", "Stop loading from this place").off(off),
+            ];
+            match inner.buttons(ui, &buttons) {
+                Some(0) => *change = !*change,
+                Some(1) => {
+                    *change = false;
+                    ask = Some("forgetDiscPlace");
+                }
+                _ => {}
+            }
+        }
+        if *change || storage.place.is_empty() {
+            for (id, label, request) in [
+                ("disc-use-iso", "Always load the ISO from this file", "pickDisc"),
+                ("disc-use-iso-folder", "Always load the ISO from this directory", "pickIsoFolder"),
+                ("disc-use-folder", "Always load the files from this directory", "pickFolder"),
+            ] {
+                if inner.put(ui, |w| Link::new(id, Icon::Disc, Tip::new(label, "Reads from disk on later visits")).off(off).show(ui, w)) {
+                    *change = false;
+                    ask = Some(request);
+                }
+            }
+        }
+    }
+    if !storage.keep_note.is_empty() {
+        inner.tell(ui, t::DIM, &storage.keep_note);
+    }
+    if let Some(percent) = storage.progress {
+        let words = format!("Copying the disc ({percent}%)");
+        inner.put(ui, |w| start::outcome(ui, Icon::Disc, &words, "", w));
+        inner.put(ui, |w| feedback::progress(ui, w, Some(percent as f32 / 100.0)));
+        if inner.buttons(ui, &[Button::new("disc-copy-cancel", "Cancel", "Stops writing the copy")]).is_some() {
+            ask = Some("cancelDiscCopy");
+        }
+    }
+    if !storage.keep.is_empty() && inner.buttons(ui, &[Button::new("disc-copy-keep", &storage.keep, "Saves the disc for either page").tone(if storage.handles { Tone::Plain } else { Tone::Primary })]).is_some() {
+        ask = Some("keepDisc");
+    }
+    if !storage.copy_name.is_empty() {
+        inner.put(ui, |w| start::outcome(ui, Icon::Disc, &storage.copy_name, "", w));
+    }
+
+    if !storage.remove.is_empty() && inner.buttons(ui, &[Button::new("disc-copy-remove", &storage.remove, "Deletes the copy in this browser")]).is_some() {
+        ask = Some("removeDiscCopy");
+    }
+    pen.y = inner.y + INSET;
+    if let Some(kind) = ask {
+        app.start.ask(Ask::DiscStorage(kind));
+    }
+}
+
 /// What is being read, over the rest of the page.
-pub(in crate::ui::screens) fn reading(ui: &Ui, app: &App, pen: &mut Pen) {
+pub(in crate::ui::screens) fn reading(ui: &Ui, app: &mut App, pen: &mut Pen) {
     let Some(name) = &app.start.reading else { return };
     let mut inner = Pen { y: pen.y + INSET, ..pen.inside(INSET) };
     inner.put(ui, |w| start::outcome(ui, Icon::Refresh, &format!("Reading {name}"), "", w));
     inner.gap(space::WORD);
     inner.put(ui, |w| feedback::progress(ui, w, None));
+    if app.start.can_cancel_read {
+        inner.gap(space::WORD);
+        if inner.put(ui, |_| Button::new("web-read-cancel", "Cancel", "Stops reading the disc or level").show(ui)) {
+            app.start.cancel_read();
+        }
+    }
     pen.y = inner.y + INSET;
     pen.put(ui, |w| start::rule(ui, w));
 }

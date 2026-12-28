@@ -20,7 +20,6 @@ pub(in crate::ui) mod path;
 mod preview;
 pub(in crate::ui) mod reach;
 pub(in crate::ui) mod side;
-#[cfg(feature = "native")]
 pub(in crate::ui) mod steer;
 #[cfg(feature = "native")]
 mod try_it;

@@ -45,6 +45,7 @@ workspace_library(
         "//build/third-party/rust:thiserror",
         "//crates/formats/forge-shapes:forge-shapes",
         "//crates/formats/key-curves:key-curves",
+        "//crates/platform/sky-clouds:sky-clouds",
         "//crates/tools/ground-edit:ground-edit",
     ],
 )

@@ -730,6 +730,8 @@ pub struct Frame {
     /// Continue (`App::load_session_snapshot`, `App::continue_session`).
     #[cfg(feature = "native")]
     pub held_session: Option<super::restore::HeldSession>,
+    #[cfg(feature = "native")]
+    pub(crate) restart: Box<super::restore::RestartState>,
 }
 
 /// The Tags home's own filters, shared by its controls and `chain.layout`.
@@ -742,6 +744,8 @@ pub struct TagsHome {
     pub shared: bool,
     /// Under their classes rather than their folders.
     pub by_type: bool,
+    /// An owner and its parts, with other owners shown as links.
+    pub by_thing: bool,
     /// Search results as the folder tree rather than a flat list.
     pub search_tree: bool,
 }
@@ -795,10 +799,10 @@ impl Frame {
         format!("{FRAME_INI_SECTION}\nAsideFolded={aside}\nStartHidden={start}\n")
     }
 
-    /// Take the settings an ini text keeps. One it does not name is off.
+    /// Take the settings an ini text keeps. A fresh window reopens its workspace.
     pub fn read_ini(&mut self, text: &str) {
         let mut inside = false;
-        (self.aside_folded, self.start_hidden) = (false, false);
+        (self.aside_folded, self.start_hidden) = (false, true);
         for line in text.lines().map(str::trim) {
             if line.starts_with('[') {
                 inside = line == FRAME_INI_SECTION;

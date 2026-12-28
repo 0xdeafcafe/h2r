@@ -15,8 +15,8 @@
 
 use dear_imgui_rs::{Key, MouseButton, Ui, WindowFlags, sys};
 
-use super::button::{Button, Tool};
-use super::field::{Boxed, Change, typed};
+use super::button::Button;
+use super::field::{Boxed, Change, action_end, action_pitch, field_action, field_off, typed};
 use super::icon::Icon;
 use super::menu;
 use super::row::{self, Row};
@@ -211,50 +211,66 @@ impl StringField<'_> {
     /// `find` answers the strings that fit a text. The part typed in stays
     /// the last item.
     pub(crate) fn show(&self, ui: &Ui, typing: &mut Typing, find: impl FnOnce(&str) -> Found) -> Option<StringHit> {
-        const TOOLS: f32 = 2.0 * size::FIELD;
         let [x, y] = ui.cursor_screen_pos();
-        let max = [x + self.width, y + size::FIELD];
-        let tools = max[0] - TOOLS;
+        let max = [x + self.width, y + size::field()];
+        let can_open = !self.value.is_empty();
+        let tools_w = (1 + usize::from(can_open)) as f32 * action_pitch() + action_end();
+        let tools = max[0] - tools_w;
+        let disabled = self.off.is_some() || theme::off_now().is_some();
         let input = format!("##{}", self.id);
         let me = item(&input);
         let mine = typing.of == Some(me);
         let mut words = if mine { std::mem::take(&mut typing.text) } else { self.value.to_owned() };
-        if mine && typing.waits == WAITS {
+        if mine && typing.waits == WAITS && !disabled {
             ui.set_keyboard_focus_here();
         }
 
         let used = self.used.filter(|_| !mine && !self.value.is_empty()).map(|n| format!("used by {n}"));
-        let used_w = used.as_ref().map_or(0.0, |words| ui.calc_text_size(words)[0].ceil() + space::FIELD);
-        let used = used.filter(|_| self.width > used_w + 150.0);
-        let trail = if used.is_some() { used_w } else { 0.0 };
-        let off = theme::off(ui, self.off);
-        let boxed = Boxed { tip: self.tip, width: self.width, icon: Some(Icon::Label), along: None, axis: None, change: self.change };
-        let entered = boxed.show(ui, |w| typed(ui, &input, &mut words, "None", (w - TOOLS - trail).max(1.0)));
+        let used_w = used.as_ref().map_or(0.0, |words| ui.calc_text_size(words)[0].ceil());
+        let used = used.filter(|_| tools - x >= used_w + 64.0);
+        let trail = used.as_ref().map_or(0.0, |_| used_w + 2.0 * space::icon());
+        let off = field_off(ui, self.off);
+        let boxed = Boxed { tip: self.tip, width: self.width, change: self.change, ..Boxed::default() };
+        let entered = boxed.show(ui, |w| typed(ui, &input, &mut words, "None", (w - tools_w - trail).max(1.0)));
         let active = ui.is_item_active();
         let left = ui.is_item_deactivated_after_edit() || (active && ui.is_key_pressed(Key::Tab));
         let over = ui.is_item_hovered();
         drop(off);
         if let Some(used) = &used {
-            text(ui, &theme::paint(), tools - trail, y, size::FIELD, trail, t::DIM, used);
+            let ink = if disabled { t::DISABLED } else { t::DIM };
+            text(ui, &theme::paint(), tools - used_w - space::icon() * 0.5, y, size::field(), used_w + 1.0, ink, used);
         }
-        let (mut hit, mut picks) = (None, false);
+        let (mut hit, mut picks, mut picking) = (None, false, false);
         controls::popup_anchor::keep_last_item(|| {
             let does = match self.used {
                 Some(1) => "Shows the string and the one place that uses it".to_owned(),
                 Some(n) => format!("Shows the string and the {n} places that use it"),
                 None => "Shows the string and everything that uses it".to_owned(),
             };
-            let none = self.value.is_empty().then_some("The field has no string");
-            ui.set_cursor_screen_pos([tools, y]);
-            if Tool::new(&format!("{}-open", self.id), Icon::FolderOpen, "Open", &does).side(size::FIELD).off(none).show(ui) {
-                hit = Some(StringHit::Open);
+            if can_open && tools >= x {
+                ui.set_cursor_screen_pos([tools, y]);
+                let tip = Tip::new("Open", &does);
+                if field_action(ui, &format!("{}-open", self.id), Icon::Open, tip, size::field(), None).clicked {
+                    hit = Some(StringHit::Open);
+                }
             }
-            ui.set_cursor_screen_pos([tools + size::FIELD, y]);
-            let id = format!("{}-pick", self.id);
-            let pick = Tool::new(&id, Icon::Down, "Pick", "Lists the level's strings").key(Bound::Focused("Return"));
-            picks = pick.side(size::FIELD).off(self.off).show(ui) && !mine;
-            end_at(ui, [x, max[1]]);
+            let pick_x = max[0] - action_pitch() - action_end();
+            if pick_x >= x {
+                ui.set_cursor_screen_pos([pick_x, y]);
+                let tip = Tip::new("Pick", "Lists the level's strings").key(Bound::Focused("Return"));
+                let on = field_action(ui, &format!("{}-pick", self.id), Icon::Search, tip, size::field(), self.off);
+                picks = on.clicked;
+                picking = on.held;
+            }
+            ui.set_cursor_screen_pos([x, y]);
+            ui.dummy([self.width, size::field()]);
         });
+        if disabled {
+            if mine {
+                *typing = Typing::default();
+            }
+            return hit;
+        }
         if (active || picks) && !mine {
             typing.begin(me);
         }
@@ -276,8 +292,8 @@ impl StringField<'_> {
         if active && is_new(&typing.text, self.value, &typing.found) {
             let w = ui.calc_text_size(NEW)[0];
             let at = tools - w - space::FIELD;
-            if at > x + size::ICON + ui.calc_text_size(&typing.text)[0] + 16.0 {
-                text(ui, &theme::paint(), at, y, size::FIELD, w + 1.0, t::WARN, NEW);
+            if at > x + ui.calc_text_size(&typing.text)[0] + 2.0 * space::edge() {
+                text(ui, &theme::paint(), at, y, size::field(), w + 1.0, t::WARN, NEW);
             }
         }
         for (key, down) in [(Key::DownArrow, true), (Key::UpArrow, false)] {
@@ -289,7 +305,7 @@ impl StringField<'_> {
         let on_list = typing.press(clicked, ui.is_mouse_down(MouseButton::Left), ui.mouse_pos());
         typing.owed |= left && on_list;
         let mut done = None;
-        if entered || (left && !on_list) {
+        if entered || (left && !on_list && !picking && typing.waits == 0) {
             let pick = typing.pick.and_then(|i| typing.found.list.get(i));
             match commit(&typing.text, self.value, &typing.found, pick, entered) {
                 Commit::Ask => typing.insist = true,
@@ -305,9 +321,9 @@ impl StringField<'_> {
                 }
                 Some(StringHit::Set(name)) => done = Some(Commit::Set(name)),
                 _ => {
-                    let away = clicked && !over && !on_list && !active && !picks;
+                    let away = clicked && !over && !on_list && !active && !picking && typing.waits == 0;
                     let escape = ui.is_key_pressed(Key::Escape);
-                    let idle = !active && !on_list && typing.waits == 0;
+                    let idle = !active && !on_list && !picking && typing.waits == 0;
                     done = dismiss(&typing.text, self.value, &typing.found, typing.owed, escape, away, idle);
                 }
             }
@@ -375,8 +391,8 @@ impl StringField<'_> {
             let [x, y] = ui.cursor_screen_pos();
             let ink = if typing.insist { t::WARN } else { t::DIM };
             let words = format!("The level has no {}", typing.text);
-            text(ui, &theme::paint(), x + space::EDGE, y, size::ROW, self.width - 2.0 * space::EDGE, ink, &words);
-            end_at(ui, [x, y + size::ROW]);
+            text(ui, &theme::paint(), x + space::edge(), y, size::row(), self.width - 2.0 * space::edge(), ink, &words);
+            end_at(ui, [x, y + size::row()]);
             let new = Button::new("string-new", "New string", "Makes the string and uses it here, in one undo step. It is written when the level is saved");
             if new.icon(Icon::New).beside_field().off(refused.as_deref()).show(ui) {
                 hit = Some(StringHit::New(typing.text.clone()));

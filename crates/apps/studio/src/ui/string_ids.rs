@@ -21,6 +21,7 @@ use super::kit::field::{Combo, TextField, search};
 use super::kit::icon::Icon;
 use super::kit::menu;
 use super::kit::row::{self, Column, Row};
+use super::kit::selection::{self, Bounds, Drag, Follow};
 use super::kit::tips::Tip;
 use super::kit::tokens::{self as t, size, space};
 use super::kit::touch::{end_at, fill, scroll, still, text};
@@ -70,6 +71,7 @@ struct List {
     picked: BTreeSet<String>,
     /// The row a shift click picks from.
     from: Option<usize>,
+    sweep: Option<Drag<(String, Option<usize>, BTreeSet<String>)>>,
     /// Scroll to the name shown.
     show: bool,
     names: Vec<Name>,
@@ -98,11 +100,12 @@ struct Change {
     to: String,
     /// What that does, and what it was worked out from.
     plan: Option<((u64, u64, String), Result<Plan, String>)>,
+    problem: Option<String>,
 }
 
 impl Change {
     fn new(from: Vec<String>, to: String) -> Self {
-        Self { from, to, plan: None }
+        Self { from, to, plan: None, problem: None }
     }
 }
 
@@ -116,6 +119,7 @@ impl List {
             picked: BTreeSet::from([name.clone()]),
             on: name,
             from: None,
+            sweep: None,
             show: true,
             names: Vec::new(),
             read: None,
@@ -145,6 +149,7 @@ impl List {
         };
         sort(&mut self.names, self.sorted);
         self.from = None;
+        self.sweep = None;
         let typed = self.read.replace(now).is_some_and(|was| was.find != self.find);
         // Return uses what is typed for, not what was picked before.
         if typed {
@@ -181,6 +186,43 @@ impl List {
     fn turn_to(&mut self, name: String) {
         self.picked = BTreeSet::from([name.clone()]);
         (self.on, self.show) = (name, true);
+    }
+
+    fn sweep(&mut self, ui: &Ui, view: Bounds, [x, y]: [f32; 2], boxed: bool) -> (bool, Option<Bounds>) {
+        if !boxed && selection::pressed(ui, view) {
+            let p = ui.io().mouse_pos();
+            let before = (self.on.clone(), self.from, self.picked.clone());
+            self.sweep = Some(Drag::new(ui, [p[0] - x, p[1] - y], before));
+        }
+        let Some(mut sweep) = self.sweep.take() else { return (false, None) };
+        match sweep.follow(ui) {
+            Follow::Click => (false, None),
+            Follow::Waiting => {
+                self.sweep = Some(sweep);
+                (false, None)
+            }
+            Follow::Cancelled => {
+                (self.on, self.from, self.picked) = sweep.before;
+                (true, None)
+            }
+            Follow::Box { point, done } => {
+                if !done {
+                    selection::scroll(ui, point, view);
+                }
+                let end = selection::clamp(point, view);
+                let to = end[1] - y;
+                let hits = selection::rows(sweep.from[1], to, size::ROW, self.names.len());
+                self.picked = sweep.mode.apply(&sweep.before.2, self.names[hits].iter().map(|n| n.text.clone()));
+                self.from = selection::rows(to, to, size::ROW, self.names.len()).next();
+                self.on = self.from.map(|i| &self.names[i].text).filter(|n| self.picked.contains(*n))
+                    .or_else(|| self.picked.first()).cloned().unwrap_or_default();
+                let paint = selection::bounds([x + sweep.from[0], y + sweep.from[1]], end);
+                if !done {
+                    self.sweep = Some(sweep);
+                }
+                (true, (!done).then_some(paint))
+            }
+        }
     }
 }
 
@@ -299,8 +341,9 @@ fn body(ui: &Ui, app: &mut App, uses: &Kept, list: &mut List, change: &mut Optio
     let none = list.on.is_empty().then_some("Pick a string first");
     let new = Button::new("string-ids-new", "New\u{2026}", "Makes a string that nothing uses yet").icon(Icon::New);
     let rename = Button::new("string-ids-rename-it", "Rename\u{2026}", "Gives it another name in every field that uses it").off(none.or((many > 1).then_some("Pick one string to rename")));
+    let pick_more = host_shell::words::say("Drag a box or pick two strings with Cmd or Shift");
     let merge = Button::new("string-ids-merge", "Merge\u{2026}", "Makes every field that uses one of the picked strings use the same one")
-        .off((many < 2).then_some("Pick two strings or more: \u{2318} or \u{21e7} click them"));
+        .off((many < 2).then_some(pick_more.as_ref()));
     let across = [&new, &rename, &merge].map(|b| b.natural(ui));
     ui.set_cursor_screen_pos([x + w - across.iter().sum::<f32>() - 2.0 * space::WORD, at]);
     if new.show(ui) {
@@ -328,7 +371,7 @@ fn body(ui: &Ui, app: &mut App, uses: &Kept, list: &mut List, change: &mut Optio
     let mut use_it = !appearing && !boxed && ui.io().want_text_input() && returned(ui);
     head(ui, list, left);
     ui.set_cursor_screen_pos([x, top + size::BAND]);
-    scroll(ui, "##string-ids-list", [left, tall - size::BAND], || use_it |= rows(ui, uses, list, boxed));
+    scroll(ui, "##string-ids-list", [left, tall - size::BAND], || use_it |= rows(ui, uses, list, boxed, change));
     ui.set_cursor_screen_pos([x + left + space::WORD, top]);
     let mut gone = None;
     scroll(ui, "##string-ids-side", [SIDE, tall], || gone = side(ui, app.shown_tags(), uses, list));
@@ -379,8 +422,9 @@ fn head(ui: &Ui, list: &mut List, width: f32) {
 
 /// The list's rows, `boxed` while the keys are another box's. Whether a
 /// name was double clicked.
-fn rows(ui: &Ui, uses: &Kept, list: &mut List, boxed: bool) -> bool {
+fn rows(ui: &Ui, uses: &Kept, list: &mut List, boxed: bool, change: &mut Option<Change>) -> bool {
     if list.names.is_empty() {
+        list.sweep = None;
         let room = ui.content_region_avail();
         if list.which == 3 && uses.index.is_none() {
             feedback::empty(ui, "string-ids-counting", Icon::Search, COUNTING, "Those that nothing uses are listed once it is done", None, room);
@@ -389,9 +433,11 @@ fn rows(ui: &Ui, uses: &Kept, list: &mut List, boxed: bool) -> bool {
         feedback::empty(ui, "string-ids-none", Icon::Search, "No string has those words", "New makes one", None, room);
         return false;
     }
+    let view = selection::window(ui);
+    let (swept, paint) = list.sweep(ui, view, ui.cursor_screen_pos(), boxed);
     let at = list.names.iter().position(|n| n.text == list.on);
     let step = i32::from(ui.is_key_pressed(Key::DownArrow)) - i32::from(ui.is_key_pressed(Key::UpArrow));
-    if step != 0 && !boxed {
+    if step != 0 && !boxed && !swept {
         let to = at.map_or(0, |i| i.saturating_add_signed(step as isize).min(list.names.len() - 1));
         list.pick(to, false, false);
         list.show = true;
@@ -408,10 +454,13 @@ fn rows(ui: &Ui, uses: &Kept, list: &mut List, boxed: bool) -> bool {
         let used = uses.index.as_ref().map(|_| grouped(n.uses)).unwrap_or_default();
         let cells = [n.text.as_str(), from_words(n.from), &used];
         let touch = row::table_row_with(ui, &format!("string-ids-{:08x}", n.value), Some(Icon::Label), &COLUMNS, &cells, list.picked.contains(&n.text), true, None);
-        if touch.clicked {
+        if !swept && !boxed && super::kit::rename::requested(ui, &touch) {
+            *change = Some(Change::new(vec![n.text.clone()], n.text.clone()));
+        }
+        if touch.clicked && !swept {
             hit = Some(i);
         }
-        twice |= touch.hovered && ui.is_mouse_double_clicked(MouseButton::Left);
+        twice |= !swept && touch.hovered && ui.is_mouse_double_clicked(MouseButton::Left);
         if show && on == Some(i) {
             ui.set_scroll_here_y(0.5);
         }
@@ -419,6 +468,9 @@ fn rows(ui: &Ui, uses: &Kept, list: &mut List, boxed: bool) -> bool {
     if let Some(i) = hit {
         let io = ui.io();
         list.pick(i, io.key_super() || io.key_ctrl(), io.key_shift());
+    }
+    if let Some(bounds) = paint {
+        selection::paint(view, bounds);
     }
     twice
 }
@@ -495,10 +547,9 @@ fn new_name(ui: &Ui, app: &mut App, list: &mut List) {
     }
 }
 
-/// What giving the names `from` the name `to` does. One the level has takes
-/// the fields of them all.
+/// Work out a rename to a new name, or a merge of several names.
 fn plan(doc: &TagDoc, from: &[String], to: &str) -> Result<Plan, String> {
-    let merge = doc.string_id(to).is_some();
+    let merge = from.len() > 1 && doc.string_id(to).is_some();
     let from: Vec<String> = if from.len() > 1 { from.iter().filter(|name| *name != to).cloned().collect() } else { from.to_vec() };
     names::plan(doc, &from, to, merge, &Only::default())
 }
@@ -547,8 +598,16 @@ fn rename(ui: &Ui, app: &mut App, uses: &Kept, ask: &mut Change, named: &mut Opt
         }
         let was = ask.from.join(", ");
         let does_it = if many { "What every field that uses one of them says instead" } else { "What every field that says the old name says instead" };
-        TextField::new("string-ids-to", Tip::new("New name", does_it).note(&was), "New name", w).show(ui, &mut ask.to);
-        let returned = super::kit::field::returned(ui);
+        let [left, top] = ui.cursor_screen_pos();
+        let name_w = w * 0.6;
+        if TextField::new("string-ids-to", Tip::new("New name", does_it).note(&was), "New name", name_w).show(ui, &mut ask.to) {
+            ask.problem = None;
+        }
+        let finished = super::kit::rename::finish(ui, false);
+        if finished == Some(false) {
+            return true;
+        }
+        let returned = finished == Some(true);
         let [x, y] = ui.cursor_screen_pos();
         end_at(ui, [x, y + space::ICON]);
 
@@ -563,6 +622,17 @@ fn rename(ui: &Ui, app: &mut App, uses: &Kept, ask: &mut Change, named: &mut Opt
         }
         let made = ask.plan.as_ref().map(|(_, made)| made);
         let same = !many && typed == ask.from[0];
+        let problem = if typed.is_empty() {
+            Some("Enter a name")
+        } else if same {
+            None
+        } else {
+            ask.problem.as_deref().or_else(|| made.and_then(|m| m.as_ref().err()).map(String::as_str))
+        };
+        if let Some(why) = problem {
+            let x = left + name_w + space::WORD;
+            super::kit::rename::reason(ui, [x, top], left + w - x, why);
+        }
         let mut off = None;
         match made {
             None => {
@@ -581,10 +651,7 @@ fn rename(ui: &Ui, app: &mut App, uses: &Kept, ask: &mut Change, named: &mut Opt
                 let room = [w, (ui.content_region_avail()[1] - UNDER).max(size::ROW)];
                 changed(ui, doc, plan, room);
             }
-            Some(Err(why)) if !same && !typed.is_empty() => {
-                feedback::message(ui, Level::Error, why, w);
-                off = Some("The level cannot take that name");
-            }
+            Some(Err(_)) if !same && !typed.is_empty() => off = problem,
             _ => {
                 off = Some("Type another name first");
                 let room = [w, (ui.content_region_avail()[1] - UNDER).max(size::ROW)];
@@ -599,7 +666,10 @@ fn rename(ui: &Ui, app: &mut App, uses: &Kept, ask: &mut Change, named: &mut Opt
                     app.info(format!("{was} is {} in {}", plan.to, plural(done.fields, "field", "fields")));
                     *named = Some(plan.to.clone());
                 }
-                Err(why) => app.error(why),
+                Err(why) => {
+                    ask.problem = Some(why);
+                    return false;
+                }
             }
         }
         foot.is_some()

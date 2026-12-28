@@ -27,15 +27,16 @@ const PROPS_PREFERRED: f32 = 280.0;
 const TREE_ROWS: f32 = 5.0;
 /// The parent supplies both outer insets. The tree rows touch, while
 /// the six Properties rows have five gaps below the head and its rule.
-const PROPS_MIN: f32 = theme::PANE_HEAD_H + 1.0 + theme::GAP
-    + 6.0 * theme::ROW_H_COMPACT + 5.0 * theme::TIGHT;
-const TREE_MIN: f32 = 3.0 * theme::ROW_H_COMPACT;
+#[inline(always)]
+fn props_min() -> f32 {
+    theme::PANE_HEAD_H + 1.0 + theme::GAP + 6.0 * theme::row_h() + 5.0 * theme::TIGHT
+}
+
 const GRIP: f32 = theme::GAP;
-const FILTER: f32 = theme::CONTROL_H_COMPACT + theme::GAP;
 
 /// Keep the usual five rows until they would crowd out the six field rows.
 fn split_height(avail: f32, share: f32) -> f32 {
-    let tree = (avail - PROPS_MIN).clamp(TREE_MIN, TREE_ROWS * theme::ROW_H_COMPACT);
+    let tree = (avail - props_min()).clamp(3.0 * theme::row_h(), TREE_ROWS * theme::row_h());
     let most = (avail - PROPS_PREFERRED).max(tree);
     (avail * share).clamp(tree, most).round()
 }
@@ -51,8 +52,8 @@ impl super::Studio {
                 super::compare_banner(ui, c);
             }
             if app.session.scenario().is_some() {
-                let full = THUMB_H_MAX + theme::GAP + FILTER + GRIP
-                    + TREE_ROWS * theme::row_h() + PROPS_MIN;
+                let full = THUMB_H_MAX + theme::GAP + theme::control_h() + theme::GAP + GRIP
+                    + TREE_ROWS * theme::row_h() + props_min();
                 folded = selected && ui.content_region_avail()[1] < full;
                 if !folded {
                     self.level_card(ui, app, gpu);
@@ -400,19 +401,20 @@ mod tests {
 
     #[test]
     fn properties_keep_a_readable_height_and_the_tree_its_rows() {
-        assert_eq!((TREE_MIN, PROPS_MIN), (54.0, 193.0));
+        let tree_min = 3.0 * theme::row_h();
+        assert_eq!((tree_min, props_min()), (60.0, 205.0));
         // The default share, with room for both.
         assert_eq!(split_height(1000.0, 0.38), 380.0);
         // Dragged down: Properties keep their least.
         assert_eq!(split_height(1000.0, 0.9), 720.0);
         // Dragged up: the tree keeps its rows.
-        assert_eq!(split_height(1000.0, 0.05), 90.0);
+        assert_eq!(split_height(1000.0, 0.05), 100.0);
         // A short panel: the share, short of Properties' least.
         assert_eq!(split_height(500.0, 0.38), 190.0);
         // Even a dragged grip leaves the head and six rows above the drawer.
-        for room in [TREE_MIN + PROPS_MIN, 300.0, 320.0] {
+        for room in [tree_min + props_min(), 300.0, 320.0] {
             let tree = split_height(room, 0.9);
-            assert!(tree >= TREE_MIN && room - tree >= PROPS_MIN);
+            assert!(tree >= tree_min && room - tree >= props_min());
         }
     }
 }

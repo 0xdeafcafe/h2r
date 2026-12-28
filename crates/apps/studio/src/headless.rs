@@ -194,7 +194,8 @@ impl Headless {
     ) -> Result<Vec<crate::ui::states::Shown>> {
         let fonts = self.studio.fonts();
         let mut shown = Vec::new();
-        self.build(|ui, _, _, _| {
+        self.build(|ui, studio, _, gpu| {
+            crate::ui::kit::icon::upload(gpu, &mut studio.map_list);
             crate::ui::states::begin(fonts);
             widgets(ui);
             shown = crate::ui::states::end().0;
@@ -414,6 +415,11 @@ impl Headless {
         self.button(dear_imgui_rs::MouseButton::Left, down);
     }
 
+    /// Queue text for the next frame, as the platform's input does.
+    pub(crate) fn type_text(&mut self, text: &str) {
+        self.ctx.io_mut().add_input_characters_utf8(text);
+    }
+
     /// Hold a key, or let it go, for the frames after: a modifier over a
     /// [`Step::Key`].
     #[cfg(test)]
@@ -487,7 +493,7 @@ impl Headless {
                 self.frames(app, 3)?;
             }
             Step::Type(text) => {
-                self.ctx.io_mut().add_input_characters_utf8(text);
+                self.type_text(text);
                 self.frames(app, 2)?;
             }
             Step::Key(k, n) => {
@@ -631,6 +637,9 @@ pub(crate) static ONE_CONTEXT: std::sync::Mutex<()> = std::sync::Mutex::new(());
 #[cfg(test)]
 mod gate;
 
+#[cfg(test)]
+mod system_sheet;
+
 #[cfg(all(test, unix))]
 mod frame_shots;
 
@@ -671,6 +680,9 @@ mod hud_screen_shots;
 mod font_screen_shots;
 
 #[cfg(all(test, unix))]
+mod maker_shots;
+
+#[cfg(all(test, unix))]
 mod training_screen_shots;
 
 #[cfg(all(test, unix))]
@@ -684,6 +696,9 @@ mod past_shots;
 
 #[cfg(all(test, unix))]
 mod tag_types_shots;
+
+#[cfg(all(test, unix))]
+mod things;
 
 #[cfg(all(test, unix))]
 mod tagdata_1;
@@ -2227,7 +2242,7 @@ mod tests {
         assert_eq!(bytes_at(&app, tag_tests::PARTS + 4, 4), fixture::id(3).0.to_le_bytes());
 
         // An unnamed bit, in the folded group.
-        h.step(&mut app, &click("with no name###flags-")).unwrap();
+        h.step(&mut app, &click("Show unnamed (14)###flags-")).unwrap();
         h.step(&mut app, &click("Bit 5###flags-")).unwrap();
         assert_eq!(bytes_at(&app, tag_tests::WEAP + 4, 2), [0x21, 0]);
         let drawn = &h.studio.tags.panel.drawn;
@@ -2321,7 +2336,7 @@ mod tests {
         let drawn = |h: &Headless| -> Vec<String> {
             h.studio.tags.panel.drawn.iter().map(|d| d.path.clone()).collect()
         };
-        let list = format!("list-{:x}", tag_tests::WEAP + 8);
+        let list = format!("list-{:x}-{:x}", tag_tests::weap_id().0, tag_tests::WEAP + 8);
         let part = |id: &str| format!("###{list}{id}");
         let tool = |n: u32| format!("##{list}-tool-{n}");
         assert!(!drawn(&h).iter().any(|p| p.starts_with("parts[")), "folded at first");
@@ -2443,7 +2458,7 @@ mod tests {
         };
         let original = values(&app);
         assert!(original.is_array(), "{original:?}");
-        h.step(&mut app, &click(&format!("list-{:x}-tool-6", tag_tests::WEAP + 8))).unwrap();
+        h.step(&mut app, &click(&format!("list-{:x}-{:x}-tool-6", tag_tests::weap_id().0, tag_tests::WEAP + 8))).unwrap();
         assert_eq!(values(&app).as_array().unwrap().len(), 1);
         app.dispatch(Action::Undo);
         h.frames(&mut app, 2).unwrap();
@@ -3161,14 +3176,16 @@ mod tests {
     fn a_press_picks_a_camera_of_the_level_and_looked_through_it_goes_with_the_view() {
         use crate::app::world_tool::WorldTool;
         let Some((_turn, mut h)) = headless() else { return };
-        let (mut app, dir, _world) = over_the_world(&mut h, "world-camera", None);
+        let dir = crate::play::testing::Temp::new("world-camera");
+        let mut app = App::new();
+        app.set_data_root(dir.0.join("data"));
         app.dispatch(Action::OpenSource(crate::app::cinematics::tests::own_camera_source(&dir.0)));
-        *app.session.camera_mut() = scenario_edit::geometry::Camera { target: [0.0, 1.0, 0.0], yaw: 0.0, pitch: 0.8, distance: 6.0, ..Default::default() };
+        // The game publishes the view of this level. The camera point is
+        // centred, so it stays there when the square frame is cropped.
+        *app.session.camera_mut() = scenario_edit::geometry::Camera { target: [0.0; 3], yaw: 0.0, pitch: 0.8, distance: 6.0, ..Default::default() };
         app.take_world_tool(WorldTool::Camera).unwrap();
-        h.frames(&mut app, 6).unwrap();
-        let r = h.studio.viewport.shown().unwrap();
-        let at = app.session.camera().project([0.0; 3], r[2] / r[3]).expect("it is in sight");
-        for step in [Step::Move(format!("{},{}", r[0] + r[2] * at[0], r[1] + r[3] * at[1])), Step::Down, Step::Up, Step::Wait(3)] {
+        let _world = world_picture(&mut h, &mut app, "world-camera");
+        for step in [Step::Move(world_middle(&h)), Step::Down, Step::Up, Step::Wait(3)] {
             h.step(&mut app, &step).unwrap();
         }
         assert_eq!(app.cinematics.point, Some(0));
@@ -3234,10 +3251,13 @@ mod tests {
         use crate::app::world_tool::WorldTool;
         use scenario_edit::geometry::Tri;
         let Some((_turn, mut h)) = headless() else { return };
-        let (mut app, dir, _world) = over_the_world(&mut h, "world-decals", None);
+        let dir = crate::play::testing::Temp::new("world-decals");
         let map = dir.0.join("marked.map");
         std::fs::write(&map, scenario_edit::fixture::fixture_with_decals().0).unwrap();
+        let mut app = App::new();
+        app.set_data_root(dir.0.join("data"));
         app.dispatch(Action::OpenSource(map));
+        app.dispatch(Action::SetAllowGrowth(true));
         let [a, b, c, d] = [[-50.0, -50.0, 0.0], [50.0, -50.0, 0.0], [50.0, 50.0, 0.0], [-50.0, 50.0, 0.0]];
         let n = [0.0, 0.0, 1.0];
         app.session.set_world_for_tests(vec![Tri { p: [a, b, c], n }, Tri { p: [a, c, d], n }]);
@@ -3246,7 +3266,7 @@ mod tests {
         let before = laid(&app);
         app.take_world_tool(WorldTool::Decal).unwrap();
         app.world.piece = Some(r"tag:deca:invented\mark".into());
-        h.frames(&mut app, 6).unwrap();
+        let _world = world_picture(&mut h, &mut app, "world-decals");
         let r = h.studio.viewport.shown().unwrap();
         let at = |x: f32, y: f32| Step::Move(format!("{},{}", r[0] + r[2] * x, r[1] + r[3] * y));
         for step in [at(0.3, 0.3), Step::Down, Step::Up, Step::Wait(30), at(0.6, 0.6), Step::Down, Step::Up, Step::Wait(3)] {

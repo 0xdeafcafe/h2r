@@ -220,6 +220,8 @@ impl Hand for Squads {
         cx.app.encounter_findings();
         let world = cx.app.session.world_rev();
         if self.idle.is_none_or(|(of, _)| of != world) {
+            self.form.reset_names();
+            self.list.naming = None;
             let map = cx.app.session.source().and_then(|source| source.open().ok());
             let idle = map.is_some_and(|map| map.header().cache_type == map::CacheType::Multiplayer);
             self.idle = Some((world, idle));

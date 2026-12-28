@@ -8,7 +8,7 @@ use map::TagId;
 use tags::anim_keys::Kind;
 
 use super::super::model::parts::{Draft, property, thousands, words_in};
-use super::clips::plays;
+use super::clips::{plays, rename_clip};
 use super::menus::BETWEEN;
 use super::{CHECK, act, bone_name, check, doc_of, tell};
 use crate::app::anim::bench::{Act, KeyAt, LONGEST, Showing};
@@ -20,6 +20,7 @@ use crate::ui::kit::field::{Change, Combo, Number, Shown, TextField, Vector};
 use crate::ui::kit::form;
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::row::Row;
+use crate::ui::kit::rename::{self, Draft as NameDraft};
 use crate::ui::kit::tips::Tip;
 use crate::ui::kit::tokens::{size, space};
 use crate::ui::kit::touch::{end_at, scroll};
@@ -44,7 +45,7 @@ pub(super) struct Side {
     hand: Option<(KeyAt, [f32; 3])>,
     draft: Draft,
     /// The name while it is typed: it is given once.
-    name: Option<(u64, String)>,
+    name: Option<NameDraft<(u64, String)>>,
 }
 
 /// `4.1 KB`.
@@ -180,21 +181,28 @@ impl Side {
 
     fn named(&mut self, ui: &Ui, app: &mut App, s: &Showing) {
         let tip = Tip::new("Name", "What the clip is called");
-        let off = s.retail().is_some().then_some(THEIRS);
-        self.name.take_if(|(doc, _)| Some(*doc) != s.doc);
-        let mut name = self.name.as_ref().map_or_else(|| s.summary.name.clone(), |n| n.1.clone());
-        let mut changed = false;
-        property(ui, "clip-name", tip, "", off, |w| {
-            changed = TextField::new("clip-name-field", tip, "Name the clip", w).off(off).show(ui, &mut name);
-        });
-        if changed {
-            self.name = s.doc.map(|doc| (doc, name));
+        let Some(doc) = s.doc.filter(|_| s.retail().is_none()) else {
+            property(ui, "clip-name", tip, "", Some(THEIRS), |w| {
+                let mut name = s.summary.name.clone();
+                TextField::new("clip-name-field", tip, "Name the clip", w).off(Some(THEIRS)).show(ui, &mut name);
+            });
+            return;
+        };
+        let target = (doc, s.summary.name.clone());
+        if self.name.as_ref().is_none_or(|draft| draft.of != target) {
+            self.name = Some(NameDraft::new(target, &s.summary.name).unfocused());
         }
-        if !ui.is_any_item_active()
-            && let Some((_, name)) = self.name.take()
-            && name.trim() != s.summary.name
-        {
-            act(app, &Act::Name { name: name.trim().to_owned() });
+        let draft = self.name.as_mut().expect("clip name draft");
+        let mut finished = false;
+        property(ui, "clip-name", tip, "", None, |w| {
+            let field = TextField::new("clip-name-field", tip, "Name the clip", w);
+            finished = draft.show_checked(ui, field, |name| rename_clip(app, doc, name)).is_some();
+            if !finished && rename::focused(ui) {
+                draft.focus();
+            }
+        });
+        if finished {
+            self.name = None;
         }
     }
 

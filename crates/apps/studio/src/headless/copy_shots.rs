@@ -12,6 +12,7 @@ use super::*;
 use crate::app::change_sets::{ChangeSet, Entry};
 use crate::app::review::{Kind, ReviewAction, State, Target};
 use crate::app::{Action, App};
+use crate::script::Step;
 
 const BLASTER: &str = r"weap:objects\test\blaster";
 
@@ -50,9 +51,24 @@ fn a_change_set_is_looked_at_and_taken_in_history() {
         app.dispatch(Action::Review(ReviewAction::Open(review)));
         h.frames(&mut app, 4).unwrap();
         click(&mut h, &mut app, "##history-review-detail");
+        h.frames(&mut app, 2).unwrap();
+        let detail = "win:##review-item";
+        let take = "##review-item>###change-set-0";
+        let bottom = h.scene.find(detail).unwrap().0[3];
+        // Review details in History scroll. A probe can see a clipped button, so
+        // bring it into reach before capturing it or pressing it.
+        if h.scene.find(take).unwrap().0[3] > bottom {
+            h.step(&mut app, &Step::Move(detail.into())).unwrap();
+            for _ in 0..4 {
+                h.step(&mut app, &Step::Wheel(-1.0)).unwrap();
+                if h.scene.find(take).unwrap().0[3] <= bottom {
+                    break;
+                }
+            }
+        }
         h.screenshot(&mut app, 6, &shots().join(format!("copy-review-{w}.png"))).unwrap();
         assert!(h.scene.find("##change-set-1").is_err(), "{w}: only a clash is chosen on");
-        click(&mut h, &mut app, "##change-set-0");
+        click(&mut h, &mut app, take);
         assert!(app.change_set("shot").unwrap().entries[0].take, "{w}");
         h.screenshot(&mut app, 4, &shots().join(format!("copy-taken-{w}.png"))).unwrap();
         app.dispatch(Action::Review(ReviewAction::Resolve { id: review, verdict: State::Accepted, comment: None }));

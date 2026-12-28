@@ -24,7 +24,7 @@ pub(super) fn game_picture(
     }
     let Drawn { size, background, light, lit, .. } = drawn;
     let set = Set { light: light.object_light(camera), background, scene: backdrop_scene(camera, size, model, &light) };
-    let shot = Shot { camera: *camera, size, seconds: None, flat: !lit, background: background.clear_f64(), floor: Floor::Under };
+    let shot = Shot { camera: *camera, size, seconds: None, flat: !lit, background: background.clear_f64(), floor: Floor::Under, backdrop: None };
     let stood = Stood { nodes: Some(model.nodes.clone()), ..Stood::alone(c.object) };
     let picture = st.whole.draw_in(app, gpu, shot, &[stood], set);
     st.notice = if picture.is_some() { Notice::Game(st.whole.lacked().to_vec()) } else { Notice::Loading };

@@ -332,13 +332,8 @@ impl Was {
         }
         let rows = if self.all { shown.len() } else { shown.len().min(ROWS) };
         let at = shown.iter().take(rows).position(|i| Some(i.id()) == self.picked);
-        let to = match at {
-            _ if rows == 0 => None,
-            None if ui.is_key_pressed(Key::DownArrow) => Some(0),
-            Some(n) if ui.is_key_pressed(Key::DownArrow) => Some((n + 1).min(rows - 1)),
-            Some(n) if ui.is_key_pressed(Key::UpArrow) => Some(n.saturating_sub(1)),
-            _ => None,
-        };
+        let to = crate::ui::interact::list_step(ui, at, rows, ROWS)
+            .or_else(|| keys::jump(ui, shown.iter().take(rows).map(|item| item.title.as_str()), at));
         if let Some(n) = to {
             (self.picked, self.reveal) = (Some(shown[n].id()), true);
             return None;

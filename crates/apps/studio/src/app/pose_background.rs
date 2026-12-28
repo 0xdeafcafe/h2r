@@ -13,6 +13,8 @@ use crate::theme;
 /// The kinds the Background card's switch offers.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Kind {
+    /// A world-unit grid fading into a dark horizon.
+    Grid,
     /// A floor curving into a wall, no horizon, the character's contact
     /// shadow on the floor.
     #[default]
@@ -33,10 +35,11 @@ pub enum Kind {
 }
 
 impl Kind {
-    pub const ALL: [Kind; 5] = [Kind::Studio, Kind::Colour, Kind::Sky, Kind::Level, Kind::Transparent];
+    pub const ALL: [Kind; 6] = [Kind::Grid, Kind::Studio, Kind::Colour, Kind::Sky, Kind::Level, Kind::Transparent];
 
     pub fn name(self) -> &'static str {
         match self {
+            Kind::Grid => "grid",
             Kind::Studio => "studio",
             Kind::Colour => "colour",
             Kind::Sky => "sky",
@@ -47,6 +50,7 @@ impl Kind {
 
     pub fn label(self) -> &'static str {
         match self {
+            Kind::Grid => "Grid",
             Kind::Studio => "Studio",
             Kind::Colour => "Colour",
             Kind::Sky => "Sky",
@@ -60,8 +64,73 @@ impl Kind {
     }
 }
 
+/// The shared choice for object and effect previews.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Backdrop {
+    #[default]
+    Grid,
+    Plain,
+    Level,
+}
+
+impl Backdrop {
+    pub const ALL: [Self; 3] = [Self::Grid, Self::Plain, Self::Level];
+
+    pub fn id(self) -> &'static str {
+        match self {
+            Self::Grid => "grid",
+            Self::Plain => "plain",
+            Self::Level => "level",
+        }
+    }
+
+    pub fn parse(id: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|mode| mode.id().eq_ignore_ascii_case(id))
+    }
+
+    pub fn background(self) -> Background {
+        match self {
+            Self::Grid => Background::grid(),
+            Self::Plain => Background::colour(STAGE),
+            Self::Level => Background { kind: Kind::Level, ..Background::default() },
+        }
+    }
+
+    pub fn ini(self) -> String {
+        format!("[Studio][Preview]\nBackdrop={}\n\n", self.id())
+    }
+
+    pub fn from_ini(ini: &str) -> Self {
+        let mut section = false;
+        for line in ini.lines().map(str::trim) {
+            if line.starts_with('[') {
+                section = line == "[Studio][Preview]";
+            } else if section && let Some(backdrop) = line.strip_prefix("Backdrop=") {
+                return Self::parse(backdrop).unwrap_or_default();
+            }
+        }
+        Self::default()
+    }
+}
+
 /// The stage's own dark, the Colour kind's first chip and its default.
 pub const STAGE: [f32; 3] = [theme::STAGE[0], theme::STAGE[1], theme::STAGE[2]];
+
+/// The Preview shader and Try it map use the same grid. Strengths are
+/// shares of the accent added to the dark background in gamma space.
+pub(crate) mod grid {
+    pub struct Lines {
+        pub step: f32,
+        pub width: f32,
+        pub strength: f32,
+    }
+
+    pub const FINE: Lines = Lines { step: 1.0, width: 0.82, strength: 0.19 };
+    pub const MAJOR: Lines = Lines { step: 10.0, width: 1.05, strength: 0.28 };
+    pub const FLOOR: f32 = 0.023;
+    pub const GLOW: f32 = 0.065;
+    pub const FALLOFF: f32 = 11.0;
+}
 
 /// The Colour kind's chips: a name, its label and its colour (gamma
 /// space), each plainly unlike the others (a black would read as the
@@ -125,12 +194,24 @@ impl Background {
         Background { kind: Kind::Colour, colour, ..Default::default() }
     }
 
+    /// The preview grid's dark and line colour come from the component theme.
+    pub fn grid() -> Self {
+        Self { kind: Kind::Grid, ..Self::default() }
+    }
+
+    pub(crate) fn grid_colours() -> Sweep {
+        let [r, g, b, _] = theme::ACCENT_BRIGHT;
+        let [x, y, z, _] = theme::ACCENT_SOFT;
+        Sweep { floor: [r, g, b], wall: [x * 0.30, y * 0.30, z * 0.30], floor_shown: true, shadow: 0.7 }
+    }
+
     /// The colour the game's frame clears to, gamma space: the Colour
     /// kind's colour, the sweep's backdrop, and the stage's own under a sky
     /// (where it leaves a gap) and the checker.
     pub fn clear(&self) -> [f32; 3] {
         match self.kind {
             Kind::Colour => self.colour,
+            Kind::Grid => Self::grid_colours().wall,
             Kind::Studio => self.sweep.wall,
             Kind::Sky | Kind::Level | Kind::Transparent => STAGE,
         }
@@ -249,6 +330,17 @@ pub fn sky_groups<'a>(maps: &'a [(String, String)], query: &str) -> Vec<(&'stati
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_backdrop_survives_settings_round_trips() {
+        for backdrop in Backdrop::ALL {
+            let ini = format!("[Window][Tags]\nBackdrop=other\n{}[Studio][Layout]\nBackdrop=other", backdrop.ini());
+            assert_eq!(Backdrop::from_ini(&ini), backdrop);
+            assert_eq!(Backdrop::parse(backdrop.id()), Some(backdrop));
+        }
+        assert_eq!(Backdrop::from_ini("[Studio][Preview]\nBackdrop=obsolete"), Backdrop::Grid);
+        assert_eq!(Backdrop::from_ini("[Studio][Tags]\nBackdrop=plain"), Backdrop::Grid);
+    }
 
     #[test]
     fn kinds_parse_by_name_or_label_and_the_clear_follows_the_kind() {

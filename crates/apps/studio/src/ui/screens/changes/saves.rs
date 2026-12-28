@@ -2,7 +2,7 @@
 
 use std::sync::Arc;
 
-use dear_imgui_rs::{Key as K, MouseButton};
+use dear_imgui_rs::{Key as K, MouseButton, PopupQueryFlags};
 
 use super::command::{UNDO, UNDOES};
 use super::parts::{Pack, Ring, beside, fact};
@@ -10,6 +10,7 @@ use super::table::{Group, Line, Look, Sort, Table, fits, turned};
 use crate::app::changes_history::{DiffRow, Entry, author, time_of_day};
 use crate::app::changes_view::By;
 use crate::app::dates;
+use crate::ui::interact;
 use crate::ui::kit::bar;
 use crate::ui::kit::button::{Button, Tool};
 use crate::ui::kit::field::{Combo, TextField, search};
@@ -19,6 +20,7 @@ use crate::ui::kit::feedback::{self, Level};
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::lines::{self, Pick};
 use crate::ui::kit::menu::{self, MenuRow};
+use crate::ui::kit::rename::{self, Draft};
 use crate::ui::kit::row::Column;
 use crate::ui::kit::tokens::{self as t, size, space};
 use crate::ui::kit::touch::Touch;
@@ -52,7 +54,7 @@ type Of = (Arc<Result<Vec<Entry>, String>>, String, By, Sort, String);
 
 #[derive(Default)]
 pub(in crate::ui::screens) struct Saves {
-    name: Option<Named>,
+    name: Option<Draft<(String, String)>>,
     refused: Option<(String, String)>,
     package: String,
     table: Table,
@@ -60,13 +62,6 @@ pub(in crate::ui::screens) struct Saves {
     of: Option<Of>,
     sort: Sort,
     did: Did,
-}
-
-struct Named {
-    package: String,
-    id: String,
-    before: String,
-    words: String,
 }
 
 /// The rows of the entry that is open.
@@ -178,17 +173,19 @@ impl Saves {
                 search(ui, "history-saves-find", tip, "Find a save", &mut cx.app.changes_page.find, 180.0);
             }),
         });
-        ui.set_cursor_screen_pos([x, y + size::TOOLBAR]);
+        ui.set_cursor_screen_pos([x, y + size::toolbar()]);
         self.read(cx);
-        if cx.focused && !ui.io().want_text_input() && !ui.is_any_item_active() {
+        let list_h = (h * 0.39).max(100.0);
+        let (hit, list_focused) = self.draw(cx, &pack, [w, list_h]);
+        let list_keys = list_focused && !interact::text_active(ui) && !ui.is_any_item_active()
+            && !ui.is_popup_open_with_flags("", PopupQueryFlags::ANY_POPUP_ID);
+        if list_keys && !crate::ui::kit::keys::steering() {
             let by = isize::from(ui.is_key_pressed(K::DownArrow)) - isize::from(ui.is_key_pressed(K::UpArrow));
             if by != 0 && let Some(id) = beside(&self.keys(), cx.app.changes_page.entry.as_ref(), by).cloned() {
                 cx.app.changes_page.entry = Some(id);
                 self.go();
             }
         }
-        let list_h = (h * 0.39).max(100.0);
-        let hit = self.draw(cx, &pack, [w, list_h]);
         if let Some(save) = hit.or(ask) {
             match cx.app.change_revert(&id, &save) {
                 Ok(made) => {
@@ -202,30 +199,30 @@ impl Saves {
             }
         }
         let Some(entry) = cx.app.changes_entry() else { return };
-        ui.set_cursor_screen_pos([x, y + size::TOOLBAR + list_h + space::EDGE]);
-        self.selected(cx, &id, &entry);
+        ui.set_cursor_screen_pos([x, y + size::toolbar() + list_h + space::edge()]);
+        self.selected(cx, &id, &entry, list_keys && rename::pressed(ui));
         cx.room = ui.content_region_avail();
         self.did(cx);
     }
 
-    fn selected(&mut self, cx: &mut Cx<'_, '_>, package: &str, entry: &Entry) {
+    fn selected(&mut self, cx: &mut Cx<'_, '_>, package: &str, entry: &Entry, rename_from_list: bool) {
         let ui = cx.ui;
         let c = &entry.change;
-        let tip = Tip::new("Name", "What this save is called");
-        let mut words = self.name.as_ref().filter(|n| n.package == package && n.id == c.id)
-            .map_or_else(|| c.name.clone(), |n| n.words.clone());
-        if TextField::new("history-save-name", tip, "Name", size::FORM_W).show(ui, &mut words) {
-            self.name = Some(Named { package: package.to_owned(), id: c.id.clone(), before: c.name.clone(), words });
+        if self.name.as_ref().is_none_or(|n| n.of.0 != c.id || n.of.1 != c.name) {
+            self.name = Some(Draft::new((c.id.clone(), c.name.clone()), &c.name).unfocused());
         }
-        if ui.is_key_pressed(K::Escape) {
-            self.name = None;
-        }
-        if !ui.is_any_item_active() && let Some(n) = self.name.take()
-            && n.words.trim() != n.before
-            && let Err(why) = cx.app.change_rename(&n.package, &n.id, &n.words)
-        {
-            cx.app.error(why.clone());
-            self.refused = Some((n.id, why));
+        if let Some(name) = &mut self.name {
+            if rename_from_list {
+                name.focus();
+            }
+            let tip = Tip::new("Name", "F2 renames the picked save. Return keeps it and Escape cancels");
+            let width = size::FORM_W.min(ui.content_region_avail()[0]);
+            let field = TextField::new("history-save-name", tip, "Name", width);
+            if name.field_checked(ui, field, true, |words| cx.app.change_rename(package, &c.id, words).map(drop)).is_some() {
+                self.name = None;
+            } else if rename::focused(ui) {
+                name.focus();
+            }
         }
         let facts = format!("{} · {} · {} · {} rows", author(&c.by), dates::date_line(entry.ms), entry.levels, c.rows.len());
         bar::said(ui, &facts);
@@ -249,7 +246,7 @@ impl Saves {
             feedback::explain(ui, Level::Error, why, ui.content_region_avail()[0]);
         }
         let [x, y] = ui.cursor_screen_pos();
-        end_at(ui, [x, y + space::ICON]);
+        end_at(ui, [x, y + space::icon()]);
     }
 
     /// Make the list again when the journal, the search or the day did. The
@@ -271,11 +268,6 @@ impl Saves {
         }
     }
 
-    /// How many are listed.
-    pub(super) fn count(&self) -> usize {
-        self.groups.iter().map(|g| g.lines.len()).sum()
-    }
-
     pub(super) fn keys(&self) -> Vec<String> {
         self.table.keys(&self.groups)
     }
@@ -284,10 +276,10 @@ impl Saves {
         self.table.go = true;
     }
 
-    pub(super) fn draw(&mut self, cx: &mut Cx<'_, '_>, pack: &Pack, room: [f32; 2]) -> Option<String> {
+    fn draw(&mut self, cx: &mut Cx<'_, '_>, pack: &Pack, room: [f32; 2]) -> (Option<String>, bool) {
         if self.groups.is_empty() {
             self.nothing(cx, room);
-            return None;
+            return (None, false);
         }
         let cells = fits(&FITS, room[0]);
         let mut columns: Vec<Column<'_>> = cells.iter().map(|c| COLUMNS[*c]).collect();
@@ -298,12 +290,16 @@ impl Saves {
         let look = Look { id: "changes-history", size: room, columns: &columns, cells, sorted };
         let open = cx.app.changes_page.entry.clone();
         let mut undo = None;
+        let mut focused = false;
         let hit = self.table.draw(
             cx,
             &look,
             &self.groups,
             open.as_ref(),
-            |_| None,
+            |cx| {
+                focused = cx.ui.is_window_focused();
+                None
+            },
             |app, id| app.changes_page.entry.as_ref() == Some(id),
             |cx, on, line, ring| {
                 undo = press(cx, on, line, ring, pack).or(undo.take());
@@ -314,7 +310,7 @@ impl Saves {
             self.sort = turned(self.sort, cells[n]);
             self.go();
         }
-        undo
+        (undo, focused)
     }
 
     /// Why nothing is listed.
@@ -424,22 +420,16 @@ fn text_of(cx: &Cx<'_, '_>, text: &Result<Vec<String>, String>, pick: &mut Pick,
         Ok(lines) => lines,
         Err(why) => {
             let [x, y] = ui.cursor_screen_pos();
-            ui.set_cursor_screen_pos([x + space::EDGE, y + space::EDGE]);
-            return feedback::explain(ui, Level::Error, why, room[0] - 2.0 * space::EDGE);
+            ui.set_cursor_screen_pos([x + space::edge(), y + space::edge()]);
+            return feedback::explain(ui, Level::Error, why, room[0] - 2.0 * space::edge());
         }
     };
-    if pick.keys(ui, cx.focused) {
-        let words = pick.of(all).unwrap_or(all).join("\n");
-        crate::ui::interact::set_system_text(ui, &words);
-        crate::ui::toast::push("Copied");
-    }
-    lines::list(ui, "##changes-text", room, all.len(), false, None, |n| {
-        let ink = match all[n].chars().next() {
+    lines::diff(ui, "##changes-text", "changes-text", room, all, pick, |line| {
+        match line.chars().next() {
             Some('+') => t::OK,
             Some('-') => t::ERROR,
             _ => t::DIM,
-        };
-        lines::line(ui, "changes-text", n, pick, "", &all[n], ink, false);
+        }
     });
 }
 

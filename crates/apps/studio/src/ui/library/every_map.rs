@@ -18,7 +18,6 @@ use crate::ui::kit::tokens::{self as t, size, space};
 use crate::ui::kit::touch::{end_at, text};
 
 /// The room the line under the list takes.
-pub(super) const FOOT: f32 = size::FORM_ROW;
 
 /// Every tag of `index`, by path.
 pub(super) fn listed(index: &Index) -> Vec<Tag> {
@@ -61,12 +60,12 @@ pub(super) fn waiting(ui: &Ui, app: &mut App) {
                 _ => ("Looking for what is kept".to_owned(), None),
             };
             let [x, y] = ui.cursor_screen_pos();
-            let width = (room[0] - 2.0 * space::ICON).max(1.0);
-            ui.set_cursor_screen_pos([x + space::ICON, y]);
+            let width = (room[0] - 2.0 * space::icon()).max(1.0);
+            ui.set_cursor_screen_pos([x + space::icon(), y]);
             feedback::message(ui, Level::Info, &words, width);
-            ui.set_cursor_screen_pos([x + space::ICON, y + size::ROW]);
+            ui.set_cursor_screen_pos([x + space::icon(), y + size::ROW]);
             feedback::progress(ui, width, done);
-            ui.set_cursor_screen_pos([x + space::ICON, y + size::ROW + space::WORD]);
+            ui.set_cursor_screen_pos([x + space::icon(), y + size::ROW + space::WORD]);
             if Button::new("library-every-stop", "Stop", "The levels that are read stay read").off(done.is_none().then_some("Nothing is being read yet")).show(ui) {
                 app.stop_every_map();
             }
@@ -91,10 +90,10 @@ pub(super) fn foot(ui: &Ui, app: &mut App, st: &LibraryUi, levels: &[String]) {
     let words = format!("Open {}", levels[0]);
     let button = Button::new("library-every-open", &words, "Opens that level, then the tag").tone(Tone::Link).off(app.start.reading.is_some().then_some("Something is being read")).beside_field();
     let link = button.natural(ui);
-    text(ui, &theme::paint(), x + space::EDGE, y, FOOT, (width - link - 2.0 * space::EDGE).max(0.0), t::DIM, &held_by(levels));
-    ui.set_cursor_screen_pos([x + width - link - space::ICON, y + 1.0]);
+    text(ui, &theme::paint(), x + space::edge(), y, size::form_row(), (width - link - 2.0 * space::edge()).max(0.0), t::DIM, &held_by(levels));
+    ui.set_cursor_screen_pos([x + width - link - space::icon(), y + 1.0]);
     let pressed = button.show(ui);
-    end_at(ui, [x, y + FOOT]);
+    end_at(ui, [x, y + size::form_row()]);
     if let Some(address) = st.selected.as_ref().filter(|_| pressed) {
         open(app, address);
     }

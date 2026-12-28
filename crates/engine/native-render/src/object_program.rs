@@ -1113,9 +1113,9 @@ pub fn stipple_module(module: &str, program: &MaterialProgram) -> Result<String,
 
 /// `module` (ending with `program`'s pixel shader) with its pixel shader
 /// translated again with the sky's elevation fade
-/// (`PixelOptions::sky_fade`): what a sky's painted cloud layer draws with
-/// while it crossfades with the volumetric clouds
-/// (docs/engine/native-render/post/clouds.md, "The painted clouds"), the
+/// (`PixelOptions::sky_fade`): what a sky part that goes out between two
+/// elevations draws with, which no sky asks for
+/// (docs/engine/native-render/post/clouds.md, "One kind at a time"), the
 /// view's rays and the band in [`PixelUniforms::bump_mat`]
 /// (`shaders::psh::sky_fade_rows`). Refused for a pixel shader that reads
 /// the bump matrix itself.

@@ -55,6 +55,11 @@ tag_defs_data::install_for_tests!(crate::install_for_tests);
 tag_defs_data::install_for_tests!();
 
 pub mod brand;
+#[cfg(feature = "native")]
+mod upscale;
+#[cfg(all(feature = "web", not(any(feature = "native", test))))]
+#[path = "upscale_web.rs"]
+mod upscale;
 pub mod plain;
 
 #[cfg(feature = "native")]
@@ -82,6 +87,7 @@ pub mod app;
 #[cfg(any(feature = "native", all(feature = "web", not(test))))]
 #[cfg_attr(not(feature = "native"), allow(dead_code))]
 pub mod camera;
+pub mod restart_record;
 #[cfg(feature = "native")]
 pub mod concepts;
 pub use device_play::board as devices;

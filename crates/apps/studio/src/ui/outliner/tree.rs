@@ -16,12 +16,15 @@
 //! the lines ([`Build`]) and turns a [`Hit`] into its action.
 use std::collections::BTreeSet;
 
-use dear_imgui_rs::{Key, ListClipper, Ui};
+use dear_imgui_rs::{ListClipper, Ui};
+use crate::ui::interact::navigation::{Step, tree_step};
+#[cfg(test)]
+use crate::ui::interact::navigation::{Arrow, step};
 use scenario_edit::BlockKind;
 
 use crate::theme::{self, icon};
 use crate::ui::controls::drawer;
-use crate::ui::kit::tips;
+use crate::ui::kit::{selection::{self, Drag, Follow}, tips};
 
 /// What a row stands for, and so what a click on it does.
 #[derive(Clone, Debug, PartialEq)]
@@ -106,6 +109,7 @@ pub struct TreeState {
     pub cursor: Option<String>,
     /// The tree's share of the room Properties share with it.
     pub split: Option<f32>,
+    sweep: Option<Drag<Vec<(BlockKind, usize)>>>,
 }
 
 impl TreeState {
@@ -145,6 +149,7 @@ impl TreeState {
         if filter != self.filter {
             self.filter = filter.to_owned();
             self.closed_in_filter.clear();
+            self.sweep = None;
         }
     }
 
@@ -257,48 +262,6 @@ pub fn match_ranges(query: &str, text: &str) -> Vec<(usize, usize)> {
     merged
 }
 
-/// An arrow key on the tree.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Arrow {
-    Up,
-    Down,
-    Left,
-    Right,
-}
-
-/// What an arrow does from row `at` of rows shaped `(depth, open)`.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Step {
-    Move(usize),
-    Open(usize),
-    Close(usize),
-}
-
-/// Up and Down move a row; Right opens a closed fold or goes into an open
-/// one; Left closes an open fold or goes to the head it is under. With no
-/// row yet, any arrow takes the first.
-pub fn step(shape: &[(u8, Option<bool>)], at: Option<usize>, arrow: Arrow) -> Option<Step> {
-    let n = shape.len();
-    if n == 0 {
-        return None;
-    }
-    let Some(at) = at.filter(|&i| i < n) else { return Some(Step::Move(0)) };
-    let (depth, open) = shape[at];
-    match arrow {
-        Arrow::Up => at.checked_sub(1).map(Step::Move),
-        Arrow::Down => (at + 1 < n).then_some(Step::Move(at + 1)),
-        Arrow::Right => match open {
-            Some(false) => Some(Step::Open(at)),
-            Some(true) => (at + 1 < n && shape[at + 1].0 > depth).then_some(Step::Move(at + 1)),
-            None => None,
-        },
-        Arrow::Left => match open {
-            Some(true) => Some(Step::Close(at)),
-            _ => (0..at).rev().find(|&i| shape[i].0 < depth).map(Step::Move),
-        },
-    }
-}
-
 /// The group head to pin at the pane's top when row `first` is the
 /// topmost in view: the head it is under, when that head has scrolled out.
 pub fn sticky(lines: &[Line], first: Option<usize>) -> Option<usize> {
@@ -317,6 +280,8 @@ pub struct Out {
     pub moved: Option<usize>,
     /// A group's eye clicked.
     pub eye: Option<Eye>,
+    /// The placements a box takes, primary first.
+    pub swept: Option<Vec<(BlockKind, usize)>>,
 }
 
 /// The eye's width at a group's right.
@@ -325,7 +290,7 @@ const EYE_W: f32 = 18.0;
 /// Draw `lines` at the cursor in the pane that scrolls them, rows touching.
 /// `reveal` is a row to bring into view. `on_row` runs after each row,
 /// while it is the last item (its context menu, its drag).
-pub fn draw(ui: &Ui, state: &mut TreeState, lines: &[Line], reveal: Option<usize>, mut on_row: impl FnMut(&Line, &drawer::RowHit)) -> Out {
+pub fn draw(ui: &Ui, state: &mut TreeState, lines: &[Line], reveal: Option<usize>, selected: Option<&[(BlockKind, usize)]>, mut on_row: impl FnMut(&Line, &drawer::RowHit)) -> Out {
     let mut out = Out::default();
     let row_h = theme::row_h();
     let [x, start_y] = ui.cursor_screen_pos();
@@ -346,6 +311,43 @@ pub fn draw(ui: &Ui, state: &mut TreeState, lines: &[Line], reveal: Option<usize
     });
     let focused = ui.is_window_focused();
     let at = state.cursor.as_deref().and_then(|c| lines.iter().position(|l| l.key == c)).or_else(|| lines.iter().position(|l| l.selected));
+    let view = selection::window(ui);
+    let mut paint = None;
+    let mut moving = false;
+    if let Some(selected) = selected {
+        let point = ui.io().mouse_pos();
+        let gutter = crate::ui::kit::tokens::space::EDGE;
+        let start = selection::pressed(ui, view)
+            && (selection::Mode::at_press(ui) != selection::Mode::Replace || point[0] < x + gutter || point[1] >= start_y + lines.len() as f32 * row_h);
+        if start && !pinned.is_some_and(|(_, _, y)| (y..y + row_h).contains(&point[1])) {
+            state.sweep = Some(Drag::new(ui, [point[0] - x, point[1] - start_y], selected.to_vec()));
+        }
+        if let Some(mut sweep) = state.sweep.take() {
+            match sweep.follow(ui) {
+                Follow::Waiting => state.sweep = Some(sweep),
+                Follow::Click => {}
+                Follow::Cancelled => {
+                    moving = true;
+                    out.swept = Some(sweep.before);
+                }
+                Follow::Box { point, done } => {
+                    moving = true;
+                    if !done {
+                        selection::scroll(ui, point, view);
+                    }
+                    let end = selection::clamp(point, view);
+                    let y = end[1] - start_y;
+                    out.swept = Some(swept(lines, row_h, y, &sweep));
+                    if !done {
+                        paint = Some(selection::bounds([x + sweep.from[0], start_y + sweep.from[1]], end));
+                        state.sweep = Some(sweep);
+                    }
+                }
+            }
+        }
+    } else {
+        state.sweep = None;
+    }
 
     // Rows touch: each row's own item takes no spacing after it
     // (`drawer::Row::draw`), so a row's menu keeps the usual spacing.
@@ -386,8 +388,10 @@ pub fn draw(ui: &Ui, state: &mut TreeState, lines: &[Line], reveal: Option<usize
                 Some((_, slot, y)) if i == slot + 1 => row.draw_below(ui, y + row_h),
                 _ => row.draw(ui),
             };
-            on_row(l, &hit);
-            if hit.clicked {
+            if !moving && state.sweep.is_none() {
+                on_row(l, &hit);
+            }
+            if hit.clicked && !moving {
                 let chevron_end = hit.min[0] + crate::ui::controls::row_inset() + f32::from(l.depth) * drawer::GLYPH_STEP + 18.0;
                 let on_chevron = l.open.is_some() && ui.io().mouse_pos()[0] < chevron_end;
                 if l.hit.is_head() || on_chevron {
@@ -410,18 +414,9 @@ pub fn draw(ui: &Ui, state: &mut TreeState, lines: &[Line], reveal: Option<usize
 
     // The arrows, while the tree has the keys and nothing is typed in.
     let mut scroll_to = reveal;
-    if focused && !ui.is_any_item_active() {
-        let arrow = [
-            (Key::UpArrow, Arrow::Up),
-            (Key::DownArrow, Arrow::Down),
-            (Key::LeftArrow, Arrow::Left),
-            (Key::RightArrow, Arrow::Right),
-        ]
-        .into_iter()
-        .find(|(k, _)| ui.is_key_pressed(*k))
-        .map(|(_, a)| a);
-        let shape: Vec<(u8, Option<bool>)> = lines.iter().map(|l| (l.depth, l.open)).collect();
-        match arrow.and_then(|a| step(&shape, at, a)) {
+    if focused && !moving && !ui.is_any_item_active() {
+        let shape = || lines.iter().map(|l| (usize::from(l.depth), l.open)).collect();
+        match tree_step(ui, at, lines.len(), (view_h / row_h) as usize, shape) {
             Some(Step::Move(i)) => {
                 state.cursor = Some(lines[i].key.clone());
                 out.moved = Some(i);
@@ -461,7 +456,25 @@ pub fn draw(ui: &Ui, state: &mut TreeState, lines: &[Line], reveal: Option<usize
         let _tight = ui.push_style_var(dear_imgui_rs::StyleVar::ItemSpacing([0.0; 2]));
         ui.dummy([0.0, 0.0]);
     }
+    if let Some(paint) = paint {
+        selection::paint(view, paint);
+    }
     out
+}
+
+fn swept(lines: &[Line], row_h: f32, end: f32, sweep: &Drag<Vec<(BlockKind, usize)>>) -> Vec<(BlockKind, usize)> {
+    let range = selection::rows(sweep.from[1], end, row_h, lines.len());
+    let mut hits = BTreeSet::new();
+    for line in &lines[range] {
+        match &line.hit {
+            Hit::Placement(kind, index) => { hits.insert((*kind, *index)); }
+            Hit::Label(index) => { hits.insert((BlockKind::NetgameFlags, *index)); }
+            Hit::Fold(all) => hits.extend(all.iter().copied()),
+            _ => {}
+        }
+    }
+    let base = sweep.before.iter().copied().collect();
+    selection::primary_first(sweep.mode.apply(&base, hits), sweep.before.first().copied())
 }
 
 /// A group's eye: shown while the row is under the pointer or the group
@@ -566,7 +579,7 @@ mod tests {
                 ui.window("Outline").size([380.0, 240.0], dear_imgui_rs::Condition::Always).build(|| {
                     theme::inset_pane(ui, "##tree", [0.0, 120.0], || {
                         let top = ui.cursor_pos()[1];
-                        draw(ui, &mut state, &lines, None, |_, _| {});
+                        draw(ui, &mut state, &lines, None, None, |_, _| {});
                         ui.dummy([1.0, 160.0]);
                         // Scroll 12 pt into a, then b, the group's last row.
                         ui.set_scroll_y(top + (frame + 1) as f32 * theme::row_h() + 12.0);
@@ -612,5 +625,41 @@ mod tests {
         assert!(!s.is_open("block-Weapons"));
         s.reveal("block-Weapons");
         assert!(s.is_open("block-Weapons"));
+    }
+}
+
+/// Only group keys and the filter belong to the restart record. The row
+/// cursor can name a placement slot that now belongs to another object.
+#[derive(Default, serde::Deserialize, serde::Serialize)]
+#[serde(default)]
+pub(in crate::ui) struct Restart {
+    open: BTreeSet<String>,
+    closed_in_filter: BTreeSet<String>,
+    filter: String,
+    seeded: bool,
+    split: Option<f32>,
+}
+
+impl TreeState {
+    pub(in crate::ui) fn restart(&self) -> Restart {
+        Restart {
+            open: self.open.clone(),
+            closed_in_filter: self.closed_in_filter.clone(),
+            filter: self.filter.clone(),
+            seeded: self.seeded,
+            split: self.split,
+        }
+    }
+
+    pub(in crate::ui) fn from_restart(kept: Restart) -> Self {
+        Self {
+            open: kept.open,
+            closed_in_filter: kept.closed_in_filter,
+            filter: kept.filter,
+            seeded: kept.seeded,
+            split: kept.split.filter(|s| s.is_finite() && (0.0..=1.0).contains(s)),
+            cursor: None,
+            sweep: None,
+        }
     }
 }

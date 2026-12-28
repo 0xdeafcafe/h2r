@@ -325,7 +325,7 @@ fn surveyed_bodies() -> Result<Vec<sky_light::sky3d::Body>, String> {
 fn selected_sky(
     pick: Option<&str>,
     edits: &[sky_light::selection::BodyEdit],
-) -> Result<(level_light::sky_selection::Plan, Option<(level_light::sky_preset_package::Hand, bool)>), String> {
+) -> Result<(level_light::sky_selection::Plan, Option<level_light::sky_preset_package::Hand>), String> {
     let dir = crate::native_map::checkout_path(level_light::sky_light_package::DIR);
     let presets = level_light::sky_preset_package::load_dir(&dir);
     let state = level_light::sky_light_package::state();
@@ -341,7 +341,7 @@ fn selected_sky(
     if resolved.bodies.is_empty() && plan.preset.far.is_empty() && !plan.preset.bodies.is_empty() {
         return Err(format!("preset {:?} draws no body on the loaded sky ({})", plan.label, resolved.said().join("; ")));
     }
-    let hand = plan.hand(&dir);
+    let hand = plan.hand();
     Ok((plan, hand))
 }
 

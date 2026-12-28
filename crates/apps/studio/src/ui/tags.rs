@@ -51,10 +51,12 @@ pub(crate) mod layout;
 pub(crate) mod outline;
 pub(in crate::ui) mod receipt;
 mod shared_band;
+pub(super) mod restart;
 
 /// The tool's UI-only state.
 #[derive(Default)]
 pub struct TagsUi {
+    restart: restart::Restart,
     pub(in crate::ui) browser: disc::Browser,
     pub panel: PanelState,
     pub(super) data_active: bool,
@@ -93,7 +95,6 @@ pub struct TagsUi {
     /// What the Changes pane lists.
     pub(in crate::ui) changes_view: super::screens::tag::changes::View,
     /// **Steer in 3D**, while its dialog is open.
-    #[cfg(feature = "native")]
     pub(in crate::ui) steer: super::screens::tag::steer::Steering,
     /// What the search of the form found (`screens::tag::find`).
     pub(in crate::ui) found: super::screens::tag::find::Found,
@@ -223,7 +224,12 @@ impl TagsUi {
         }
         self.header = heading.probe_lines();
         let key = TagKey::new(t.group, &t.name);
-        self.show_view(app, &Address::tag(&key).to_string());
+        let address = Address::tag(&key).to_string();
+        if app.tag_views.live.address != address {
+            self.remember_restart(app);
+        }
+        self.show_view(app, &address);
+        self.restore_tag(app, t, &address);
         if editable {
             self.keep_scope(app, &key);
         }

@@ -9,7 +9,7 @@ The Tags tool: field names, the field registry, the document, bundles, and the w
 
 Every field of any tag of the open map (a disc map, a package, a
 converted Halo 1 map), labelled, with a widget per type. Edits save with
-the map. **Save** and **Export map...** write them
+the map. **Save** and **Export map for this game...** write them
 through the same lossless `MapEditor` path as the scenario's. Any other map of
 the source (the shared caches among them) can be browsed and edited the
 same way, its edits saved as patches over it and never into its file, and

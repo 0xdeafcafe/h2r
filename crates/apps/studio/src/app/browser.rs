@@ -67,6 +67,8 @@ pub mod clouds_hands;
 pub mod clouds_render;
 pub mod clouds_style;
 pub mod clouds_view;
+#[path = "colours/browser.rs"]
+pub(crate) mod colours;
 pub mod creatures;
 pub mod crumbs;
 pub mod dates;
@@ -159,6 +161,7 @@ pub mod level_file;
 mod level_patches;
 mod save_to_package;
 mod map_facts;
+pub(crate) mod map_picture;
 pub mod lsnd;
 /// A package's own picture.
 pub mod map_cards {
@@ -278,6 +281,7 @@ pub mod sound_mouth;
 pub mod sound_replace;
 pub mod stage_light;
 pub mod step_order;
+pub(crate) mod steer;
 pub(crate) mod localized_strings;
 pub mod string_drafts;
 pub mod string_ids;
@@ -496,6 +500,8 @@ pub enum Action {
     FacePoint(Option<[f32; 3]>),
     AddVolume { frame: Option<Frame>, kill: bool },
     SetVolumeFrame { index: usize, frame: Frame, merge: Option<u64> },
+    NameObject { block: BlockKind, index: usize, name: Option<String> },
+    NameVolume { index: usize, name: Option<String> },
     RemoveVolume(VolumeKind, usize),
     LinkBsp(BspSwitch),
     /// Let a full list of the level grow.
@@ -504,6 +510,7 @@ pub enum Action {
     SetAllowUnverifiedGeometry(bool),
     /// Open the level again as the disc has it, without its saved geometry.
     OpenOwnShape,
+    LevelPicture,
     /// A new entry where the camera looks.
     Add(BlockKind),
     PlaceAt(BlockKind, Option<usize>, [f32; 3]),
@@ -790,6 +797,8 @@ pub struct App {
     pub tag_views: tag_view::TagViews,
     /// The tag form's settings.
     pub tag_fields: crate::fields::Settings,
+    pub(crate) map_picture: map_picture::MapPicture,
+    pub(crate) colours: colours::Colours,
     /// The tags' draft: which package it goes to, and what a save of it said.
     pub(crate) edits: edit_target::EditState,
     pub(crate) interact: interact::Interact,
@@ -812,6 +821,7 @@ pub struct App {
     pub(crate) effect_made: Option<(map::TagId, Vec<::effect_edit::ItemId>)>,
     /// The picture that is painted.
     pub(crate) pixels: pixels::Pixels,
+    pub(crate) upscale: crate::upscale::Upscale,
     pub(crate) picture_material: picture_material::PictureMaterial,
     /// The clips that are open, and what the Clip page shows of them.
     pub(crate) anim: anim::Anim,
@@ -827,10 +837,12 @@ pub struct App {
     pub(crate) art_reads: art_reads::ArtReads,
     /// What moves by itself in the pictures of an object goes by this.
     pub(crate) object_clock: object_clock::Clock,
+    pub preview_light: object_light::PreviewLight,
     /// The reads of the disc that a screen makes in its own frame.
     disc_waits: disc_reads::Waits,
     /// What the Preview pane and the Model screen show of a model.
     pub(crate) model_view: model_view::ModelView,
+    pub(crate) preview_level: object_picture::PreviewLevel,
     /// The game's own tables, of the open disc.
     tables: tables::Tables,
     tag_homes: std::cell::RefCell<Option<(map::TagId, u64, Option<String>, Option<String>)>>,
@@ -857,6 +869,7 @@ pub struct App {
     pub(crate) pictures: documents::Pictures,
     /// The tags of every map of the disc.
     pub(crate) every_map: every_map::EveryMap,
+    pub(crate) things: graph::things::Cache,
     /// The maps the visitor built, and the one that is being built.
     pub(crate) made_maps: made_maps::MadeMaps,
     pub dialogs: made_maps::Dialogs,
@@ -944,6 +957,8 @@ impl App {
             tags: TagDoc::new(tags::registry::Registry::builtin()),
             tag_views: Default::default(),
             tag_fields: Default::default(),
+            map_picture: Default::default(),
+            colours: Default::default(),
             edits: Default::default(),
             interact: Default::default(),
             tag_run: None,
@@ -951,6 +966,7 @@ impl App {
             shader_graphs: Default::default(),
             pictures: Default::default(),
             every_map: Default::default(),
+            things: Default::default(),
             made_maps: Default::default(),
             package_levels: Default::default(),
             xbox: Default::default(),
@@ -972,17 +988,20 @@ impl App {
             effect_clip: None,
             effect_made: None,
             pixels: Default::default(),
+            upscale: Default::default(),
             picture_material: Default::default(),
             anim: Default::default(),
-            pose: Default::default(),
+            pose: pose::PoseStudio::for_previews(),
             textures: Default::default(),
             bitmap_preview: Default::default(),
             source_assets: Vec::new(),
             new_asset: Default::default(),
             art_reads: Default::default(),
             object_clock: Default::default(),
+            preview_light: Default::default(),
             disc_waits: Default::default(),
             model_view: Default::default(),
+            preview_level: Default::default(),
             tables: Default::default(),
             #[cfg(feature = "web-screens")]
             ui_screens: Default::default(),
@@ -1426,6 +1445,14 @@ impl App {
                 let r = self.session.edit_volume_frame(index, &frame, merge);
                 self.ok_or_log(r);
             }
+            Action::NameObject { block, index, name } => {
+                let result = self.session.name_object(block, index, name.as_deref());
+                self.ok_or_log(result);
+            }
+            Action::NameVolume { index, name } => {
+                let result = self.session.name_volume(index, name.as_deref());
+                self.ok_or_log(result);
+            }
             Action::RemoveVolume(kind, i) => self.remove_volume(kind, i),
             Action::LinkBsp(link) => {
                 let r = self.session.link_bsp(link);
@@ -1438,6 +1465,11 @@ impl App {
                 self.tags.allow_growth = allow;
             }
             Action::SetAllowUnverifiedGeometry(allow) => self.set_allow_unverified_geometry(allow),
+            Action::LevelPicture => {
+                if let Err(why) = self.show_picture(true) {
+                    self.info(why);
+                }
+            }
             Action::OpenOwnShape => self.start.ask(crate::web::start::Ask::Bare),
             Action::Add(kind) => {
                 let r = self.session.add_entry(kind, None);

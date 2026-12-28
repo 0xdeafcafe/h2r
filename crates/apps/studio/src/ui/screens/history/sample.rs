@@ -107,10 +107,10 @@ fn hill() -> Detail {
 
 /// How the two crates stood and stand, over the drawing.
 fn crates() -> Vec<Moved> {
-    let part = |[a, b, c, d]: [f32; 4]| [a / 960.0, b / 540.0, c / 960.0, d / 540.0];
+    let part = |[a, b]: [f32; 2], [c, d]: [f32; 2]| [a / 960.0, b / 540.0, c / 960.0, d / 540.0];
     vec![
-        Moved { name: "Crate".into(), was: part([418.0, 406.0, 458.0, 452.0]), is: part([308.0, 383.0, 352.0, 432.0]) },
-        Moved { name: "Small crate".into(), was: part([464.0, 420.0, 496.0, 452.0]), is: part([358.0, 397.0, 392.0, 432.0]) },
+        Moved { name: "Crate".into(), was: part([418.0, 406.0], [458.0, 452.0]), is: part([308.0, 383.0], [352.0, 432.0]) },
+        Moved { name: "Small crate".into(), was: part([464.0, 420.0], [496.0, 452.0]), is: part([358.0, 397.0], [392.0, 432.0]) },
     ]
 }
 

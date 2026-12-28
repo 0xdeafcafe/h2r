@@ -1,7 +1,7 @@
 //! The tags of the map in front that can be written, by kind. A press picks
 //! one or lets it go; with Shift, all from the last one pressed.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 
 use map::TagId;
 
@@ -14,6 +14,7 @@ use crate::ui::kit::form::band;
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::menu::{self, MenuRow};
 use crate::ui::kit::row::Row;
+use crate::ui::kit::selection::{self, Drag, Sweep};
 use crate::ui::kit::tips::{Bound, Tip};
 use crate::ui::kit::tokens::{size, space};
 use crate::ui::kit::touch::scroll;
@@ -62,6 +63,7 @@ pub(super) struct List {
     folded: Vec<Kind>,
     /// The tag pressed last: where Shift starts.
     last: Option<TagId>,
+    sweep: Option<Drag<BTreeSet<TagId>>>,
 }
 
 /// What a press or a menu asks of the picks.
@@ -92,6 +94,7 @@ impl List {
         }
         let now = &app.extract;
         if !same || self.words != now.query || self.kinds != now.kinds {
+            self.sweep = None;
             self.words.clone_from(&now.query);
             self.kinds.clone_from(&now.kinds);
             self.shown = filter(self.all.clone(), &self.words, &self.kinds);
@@ -210,8 +213,17 @@ impl List {
         }
         let counts = self.picked(cx.app);
         let mut take = None;
+        let mut boxed = None;
         scroll(ui, "##extract-tags", room, || {
             let sight = Sight::of(ui);
+            let origin = ui.cursor_screen_pos();
+            let view = selection::window(ui);
+            let sweep = selection::sweep(ui, &mut self.sweep, origin, view);
+            let square = match &sweep {
+                Some(Sweep::Box(square)) => Some(square),
+                _ => None,
+            };
+            let mut inside = Vec::new();
             for kind in Kind::ALL {
                 let of = self.shown.iter().filter(|i| i.kind == kind);
                 let count = of.clone().count();
@@ -233,10 +245,21 @@ impl List {
                     continue;
                 }
                 for item in of {
+                    let [x, y] = ui.cursor_screen_pos();
+                    let rect = [[x, y], [view[1][0], y + size::ROW]];
+                    if sweep.is_none() && self.sweep.is_none() && selection::pressed(ui, rect) {
+                        let [mx, my] = ui.io().mouse_pos();
+                        let before = cx.app.extract.picked.iter().copied().collect();
+                        self.sweep = Some(Drag::new(ui, [mx - origin[0], my - origin[1]], before));
+                    }
+                    let hit = square.is_some_and(|square| selection::overlaps(square.rect, rect));
+                    if hit {
+                        inside.push(item.tag);
+                    }
                     if !sight.has(ui, size::ROW) {
                         continue;
                     }
-                    let picked = cx.app.extract.picked.contains(&item.tag);
+                    let picked = square.map_or_else(|| cx.app.extract.picked.contains(&item.tag), |square| square.holds(&item.tag, hit));
                     let id = format!("extract-tag-{:x}", item.tag.0);
                     let hit = Row::new(&id, leaf(&item.name))
                         .list()
@@ -246,7 +269,7 @@ impl List {
                         .selected(picked, cx.focused)
                         .does(&item.name)
                         .show(ui);
-                    if hit.clicked {
+                    if hit.clicked && sweep.is_none() {
                         take = Some(if ui.io().key_shift() { Pick::To(item.tag) } else { Pick::One(item.tag) });
                     }
                     if let Some(_menu) = menu::context(ui, &id, &hit.at) {
@@ -275,8 +298,18 @@ impl List {
                     }
                 }
             }
+            if let Some(square) = square {
+                if square.done {
+                    boxed = Some(square.picks(inside));
+                } else {
+                    selection::paint(view, square.rect);
+                }
+            }
         });
-        if let Some(what) = take {
+        if let Some(boxed) = boxed {
+            cx.app.extract.picked.retain(|tag| boxed.contains(tag));
+            pick(cx.app, self.listed().into_iter().filter(|tag| boxed.contains(tag)));
+        } else if let Some(what) = take {
             self.take(cx.app, what);
         }
     }

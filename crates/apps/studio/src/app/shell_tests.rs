@@ -1298,6 +1298,7 @@ fn a_level_that_lands_late_does_not_take_the_front() {
         app.set_data_root(t.0.join("data"));
         app.loads.background = true;
         app.dispatch(Action::OpenSource(t.0.clone()));
+        app.wait_loads();
         app.dispatch(Action::SelectMap("alpha".into()));
         assert!(app.loads.busy());
         (t, app)

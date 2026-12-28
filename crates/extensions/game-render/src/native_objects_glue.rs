@@ -865,7 +865,7 @@ impl Glue {
         if !consume(mem) {
             return Err(refused(ReservationCause::Consumed));
         }
-        push_objects(view, ObjectsPass { slot, view: 0, models: Arc::clone(&models), draws, dynamic: None, mirror_extra: Vec::new(), mirror_bodies: Vec::new(), texaccum: texaccum.map(|t| t.size), spheres: HashMap::new(), bodies_after: 0, sky: false });
+        push_objects(view, ObjectsPass { slot, view: 0, models: Arc::clone(&models), draws, dynamic: None, mirror_extra: Vec::new(), mirror_bodies: Vec::new(), texaccum: texaccum.map(|t| t.size), spheres: HashMap::new(), bodies_after: 0, given: Vec::new(), sky: false });
         Ok(())
     }
 }

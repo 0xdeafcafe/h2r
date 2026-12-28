@@ -167,7 +167,7 @@ named state without a disc and holds it to the design system:
 | `place` | a title and a legend where most of their kind's are (a list by its skin, a dialog by its base) |
 | `legend` | the legend's format (`legend::well_formed`) |
 | `case` | a dialog's, a code entry's and a picker's title in capitals (`DYNAMIC` titles aside) |
-| `pitch` | a list's rows its skin's row height apart (`row_controls`, `row_default`) |
+| `pitch` | neighbouring rows in each column are a skin's row height apart (`row_controls`, `row_default`) |
 | `fit` | a title and a legend fit their rectangles |
 | `items` | a list's item widgets are the rows it lays out (`list_class::item_widgets`), so no row is on a widget never placed, and no list draws more rows than it lays out ("Item count") |
 | `scroll` | a scroll arrow shows only on a list with more rows than it lays out, inside a dialog's panel or, on a screen, inside the screen and the title-safe area's height ("Scroll arrows") |
@@ -266,6 +266,9 @@ pick:
   label (`row.N.label`). The view is made with the edited docs standing
   in for the installed ones (`data::with_screens`), so the preview, the checks,
   `ui.widgets`, `ui.render` and `ui.animate` show the edit at once.
+  Cards, floating menus and layout samples take their content from the
+  edited doc and keep the preview's state and pad input as they redraw
+  (`UiScreens::scoped_spec`).
 - **Retail screens** (`edit::retail`). A retail screen is a `wgit` tag of
   the user's `mainmenu.map`. Its edits are tag field writes through the
   map's tag document (`App::tags`, `tag_api::set_field`, `TagAction::Write`).

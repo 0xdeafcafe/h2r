@@ -11,6 +11,7 @@ pub(crate) mod kit;
 /// guide.
 mod guide;
 mod screens;
+pub(crate) mod picture_actions;
 /// An invented history, for the tests that draw it.
 #[cfg(test)]
 pub(crate) use screens::history::sample as past_sample;
@@ -42,6 +43,8 @@ mod tool_pages;
 
 mod light_dialog;
 mod rebuild;
+mod restart_views;
+mod restart_scroll;
 mod pose;
 /// The Clouds tab of a `clds` tag; `fields::rich` names it.
 pub(crate) mod clouds_tab;
@@ -163,7 +166,7 @@ struct Held {
 /// The footer handles background reads without a preceding notice.
 fn slow_step(action: &Action, background: bool) -> Option<String> {
     match action {
-        Action::SelectMap(_) | Action::SelectHalo1Map(_) | Action::SelectEvolvedMap { .. } | Action::OpenMapPack(_) if background => None,
+        Action::OpenSource(_) | Action::SelectMap(_) | Action::SelectHalo1Map(_) | Action::SelectEvolvedMap { .. } | Action::OpenMapPack(_) if background => None,
         Action::OpenSource(path) => {
             let name = path
                 .file_name()
@@ -194,6 +197,8 @@ pub struct Studio {
     /// The scope the frame before drew.
     previous_scope: Option<Scope>,
     popup_was_open: bool,
+    restart_scroll: restart_scroll::Scrolls,
+    light_map_sweep: light_dialog::MapSweep,
     /// What the narrow strip's More list asked to open (drawn next frame).
     more_asked: toolbar::Asked,
     /// The Library's list of pieces (`screens::world::pieces`).
@@ -410,6 +415,8 @@ impl Studio {
             scope: Scope::Project,
             previous_scope: None,
             popup_was_open: false,
+            restart_scroll: Default::default(),
+            light_map_sweep: None,
             more_asked: toolbar::Asked::default(),
             pieces: Default::default(),
             native_menu: false,
@@ -652,6 +659,7 @@ impl Studio {
         // scope names the editor a document with no address opens in; the
         // frame itself never changes shape with it.
         app.sync_tabs();
+        self.restart_scroll_begin(app);
         app.sync_tool_pages();
         let shaped = app.sync_shape();
         self.scope = app.scope();
@@ -679,6 +687,7 @@ impl Studio {
         interact::begin_frame(
             ui.is_popup_open_with_flags("", dear_imgui_rs::PopupQueryFlags::ANY_POPUP),
         );
+        interact::enter_page(app.front_page(), app.session.world_rev());
         let docked = matches!(app.frame.drawer, Some(crate::app::frame::Drawer::Console | crate::app::frame::Drawer::Jobs));
         if !docked && !["console", "jobs"].iter().any(|id| self.shell.slid_out(id)) {
             self.console.hidden();
@@ -697,7 +706,7 @@ impl Studio {
             let _t = span("ui.menu");
             self.native_menu_frame(ui, app, &mut actions);
         }
-        interact::files_overlay(ui, app.frame.assistant.keys);
+        interact::files_overlay(ui, app.frame.assistant.keys, screens::maker::takes_references(app));
         // The game asked to the front: Here shows the game's picture.
         if std::mem::take(&mut app.preview.focus_game) {
             self.play.focus_level_game(app);
@@ -784,11 +793,15 @@ impl Studio {
             self.run_fix(ui, app, fix, &mut actions);
         }
         let actions_span = span("actions");
+        if !actions.is_empty() {
+            self.tags.remember_restart(app);
+        }
         self.finish_actions(app, actions);
         self.open_find();
         drop(actions_span);
         self.lips_face.end_frame(gpu);
         self.busy = self.moving(app, own);
+        self.restart_scroll_end(app);
     }
 
     /// A `shell.panel` destination (or a command pane's): the drawer tab, the
@@ -842,6 +855,9 @@ impl Studio {
         let map = app.surface().is_map() && level_shown;
         if app.frame.assistant.keys {
             return Context::Assistant;
+        }
+        if let Some(context) = interact::pane_context(app.front_page(), interact::focused()) {
+            return context;
         }
         if screens::home::has_keys(app) {
             return Context::Home;
@@ -908,10 +924,8 @@ impl Studio {
         }
         match interact::focused() {
             Some(interact::Panel::Viewport) if map => Context::Viewport,
-            Some(interact::Panel::TagData) => Context::TagData,
             // The web editor under trial has its own keys (`rules_web`).
             Some(interact::Panel::GameType) if !app.rules_view.enabled => Context::Script,
-            Some(interact::Panel::Outliner) if map => Context::Outliner,
             _ if map => Context::Scene,
             _ => Context::Global,
         }
@@ -932,6 +946,9 @@ impl Studio {
         use crate::app::interact::{ClipAction, PasteTo, Source};
         use shortcuts::Command as C;
         let clip = |a: ClipAction| Some(Action::Clipboard(a));
+        if let Some(action) = interact::editor_clip(ui, app, command) {
+            return Some(action);
+        }
         // The Fog tool's keys go by what is under them but for its own.
         let context = if context == Context::Fog { Context::Viewport } else { context };
         // The picture and the Fog pane alike.
@@ -947,6 +964,7 @@ impl Studio {
             return Some(Action::Sky(sky));
         }
         match context {
+            Context::Browser if command == C::Copy => self.library.copy_tag(),
             Context::TagData => interact::tag_clip(ui, app, command),
             Context::Scene | Context::Viewport | Context::Outliner
                 if app.surface() == Surface::Scene && app.session.is_open() =>
@@ -1021,21 +1039,7 @@ impl Studio {
         // A tag's form has its keys before anything on it is clicked.
         let form = self.tags.data_active && app.surface() == Surface::Tags && context == Context::Global;
         interact::offer_keys(ui, if form { Context::TagData } else { context }, |_, _| true);
-        use crate::app::interact::Clip;
-        interact::note_value_clip(matches!(app.clip(), Some(Clip::Field { .. } | Clip::Text(_) | Clip::TagPath(_))));
-        interact::note_fields_clip(match app.clip() {
-            Some(crate::app::interact::Clip::Fields(group)) => Some(group),
-            _ => None,
-        });
-        interact::note_elements_clip(match app.clip() {
-            Some(crate::app::interact::Clip::Element(e)) => {
-                Some(interact::ElementsClip { layout: e.layout.clone(), size: e.size, count: 1 })
-            }
-            Some(crate::app::interact::Clip::Block(b)) => {
-                Some(interact::ElementsClip { layout: b.layout.clone(), size: b.size, count: b.elements.len() })
-            }
-            _ => None,
-        });
+        interact::note_clip(app.clip());
         // The keys that move between the page's panes, from a terminal and
         // a text field too.
         let popup = ui.is_popup_open_with_flags("", dear_imgui_rs::PopupQueryFlags::ANY_POPUP);
@@ -1045,17 +1049,19 @@ impl Studio {
                 self.shell.go(go);
                 return;
             }
-            // Escape gives the keyboard back to the document, unless the
-            // pointer is over the level: there it is the tool's.
-            if ui.is_key_pressed_with_repeat(Key::Escape, false)
+            // A focused pane gives the keyboard back to the document,
+            // and the page still has the press: what is in hand or picked
+            // there is let go of. Over the level it is the tool's too.
+            if interact::page_escape(ui)
                 && !self.popup_was_open
-                && !ui.io().want_text_input()
                 && !self.console.keyboard_active()
                 && !context.within(Context::Viewport)
-                && !(self.over_level && app.front_page() == crate::app::shell::Page::World)
                 && self.shell.step_out()
             {
-                return;
+                interact::pane_escape(ui);
+                if !(self.over_level && app.front_page() == crate::app::shell::Page::World) {
+                    return;
+                }
             }
         }
         // Edit mode has Cmd+R (loop cut): the console's command form
@@ -1069,7 +1075,7 @@ impl Studio {
             return;
         }
         let io = ui.io();
-        let typing = io.want_text_input();
+        let typing = interact::text_active(ui);
         let map = app.surface().is_map();
         // Mouse buttons 4 and 5: Back and Forward through what the Bench
         // showed (`frame::step`), as the tag head's two buttons. Not under
@@ -1082,10 +1088,16 @@ impl Studio {
                 frame::step(app, true);
             }
         }
+        let editor = (!popup && !typing).then(|| interact::editor_key(ui, app)).flatten();
+        let handled = editor.as_ref().and_then(|_| interact::clipboard_key(ui));
+        actions.extend(editor);
         for chord in interact::pressed(ui) {
             let Some(command) = shortcuts::resolve(context, chord) else {
                 continue;
             };
+            if handled == Some(command) {
+                continue;
+            }
             // The form dispatches these against its cursor, even when it
             // opened without a pointer click to focus the panel.
             if self.tags.data_active && app.surface() == Surface::Tags
@@ -1306,14 +1318,9 @@ impl Studio {
                         }
                     }
                 }
-                C::RowUp | C::RowDown => {
-                    let step = if command == C::RowUp { -1 } else { 1 };
-                    if app.surface() == Surface::Scene
-                        && let Some(row) = app.row_step(step)
-                    {
-                        actions.push(Action::Select(Some(row)));
-                    }
-                }
+                // Both placement trees step in the order they draw. A
+                // second step by block index would pick a hidden row.
+                C::RowUp | C::RowDown => {}
             }
         }
         if typing || !map {
@@ -1686,7 +1693,8 @@ impl Studio {
             _ => false,
         });
         let mut place = None;
-        let out = tree::draw(ui, state, &lines, reveal_at, |line, _hit| {
+        let selection = session.selection();
+        let out = tree::draw(ui, state, &lines, reveal_at, Some(&selection), |line, _hit| {
             match (&line.hit, line.eye) {
                 (Hit::Group, Some((Eye::Block(kind), _))) => {
                     if let Some(_p) = controls::context_menu(ui, &format!("outline-block-{kind:?}")) {
@@ -1733,6 +1741,10 @@ impl Studio {
             _ => (l.key == "block-ground").then_some(ListRow::Kind(BlockKind::NetgameFlags)),
         });
         self.viewport.list(slot, listed, ui.frame_count());
+        if let Some(picked) = out.swept.filter(|picked| *picked != selection) {
+            self.placement_shown[slot] = picked.first().copied();
+            actions.push(Action::SelectMany(picked));
+        }
         let mut brush_pick = None;
         let mut label_place = None;
         let by_key = out.clicked.is_none();
@@ -1899,7 +1911,7 @@ impl Studio {
         frame::pinned(ui.window(&key), r, WindowFlags::NO_SCROLLBAR | WindowFlags::NO_SCROLL_WITH_MOUSE)
             .build(|| {
                 let _popups = theme::popup_padding(ui);
-                ui.set_cursor_pos([theme::STRIP_INSET_X, theme::STRIP_INSET_Y]);
+                ui.set_cursor_pos([theme::STRIP_INSET_X, theme::strip_inset_y()]);
                 let map_visible = map_is_visible(app);
                 self.play.prepare_world(app);
                 let right = r.pos[0] + r.size[0] - theme::STRIP_INSET_X;
@@ -1963,8 +1975,8 @@ impl Studio {
                     }
                 }
                 // The strip ends 4 pt under its row; the picture starts flush.
-                let drawn = ui.cursor_pos()[1] > theme::STRIP_INSET_Y;
-                let below = if drawn { ui.cursor_pos()[1] - ui.clone_style().item_spacing()[1] + theme::STRIP_INSET_Y } else { 0.0 };
+                let drawn = ui.cursor_pos()[1] > theme::strip_inset_y();
+                let below = if drawn { ui.cursor_pos()[1] - ui.clone_style().item_spacing()[1] + theme::strip_inset_y() } else { 0.0 };
                 ui.set_cursor_pos([0.0, below]);
                 self.draw_world_picture(ui, app, gpu, shown, actions);
                 if map_visible {
@@ -2340,7 +2352,7 @@ fn halo1_outliner(
         }
     }
     let lines = b.lines;
-    let out = tree::draw(ui, state, &lines, None, |_, _| {});
+    let out = tree::draw(ui, state, &lines, None, None, |_, _| {});
     if let Some(at) = out.clicked.or(out.moved)
         && let Hit::Placement(block, index) = lines[at].hit
     {
@@ -2444,7 +2456,8 @@ mod slow_step_tests {
         assert_eq!(slow_step(&open, true), None);
         assert_eq!(slow_step(&open, false).as_deref(), Some("Opening alpha"));
         let source = Action::OpenSource("discs/invented.map".into());
-        assert_eq!(slow_step(&source, true).as_deref(), Some("Opening invented.map"));
+        assert_eq!(slow_step(&source, true), None);
+        assert_eq!(slow_step(&source, false).as_deref(), Some("Opening invented.map"));
     }
 }
 

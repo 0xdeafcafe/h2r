@@ -85,6 +85,16 @@ struct Flat {
     _view: Option<wgpu::TextureView>,
 }
 
+#[derive(serde::Deserialize, serde::Serialize)]
+struct Restart {
+    turn: [f32; 2],
+    away: Option<f32>,
+    centre: [f32; 3],
+    time: f32,
+}
+
+const RESTART: &str = "effect stage";
+
 pub(super) struct Film {
     pub time: f32,
     pub playing: bool,
@@ -309,8 +319,8 @@ impl Film {
     }
 
     /// The picture, `size` in texels.
-    fn paint(&mut self, gpu: &mut Gpu<'_>, camera: &frame_scene::RenderCamera, draws: &[Batch], size: [u32; 2]) {
-        let mut key = vec![u32::from(self.light), size[0], size[1]];
+    fn paint(&mut self, gpu: &mut Gpu<'_>, camera: &frame_scene::RenderCamera, draws: &[Batch], size: [u32; 2], grid: bool) {
+        let mut key = vec![u32::from(self.light), size[0], size[1], u32::from(grid)];
         key.extend(camera.position.iter().chain(&camera.forward).map(|f| f.to_bits()));
         let tags = render::particles(draws);
         for tag in &tags {
@@ -338,7 +348,7 @@ impl Film {
             }
         }
         let ground = if self.light { picture::LIGHT } else { picture::DARK };
-        face.stage.draw(gpu.device, gpu.queue, camera, ground, draws);
+        face.stage.draw_on(gpu.device, gpu.queue, camera, ground, draws, grid);
         self.drawn = Some(key);
     }
 
@@ -377,6 +387,18 @@ impl Film {
 
     /// The picture in the room there is, with what is drawn over it.
     pub(super) fn draw(&mut self, cx: &mut Cx<'_, '_>, of: Of<'_>, length: f32) {
+        let identity = cx.app.page_key(cx.page);
+        if let Some(record) = cx.studio.tags.open_preview::<Restart>(cx.app, RESTART, &identity) {
+            if record.turn.iter().chain(&record.centre).all(|v| v.is_finite())
+                && record.away.is_none_or(|v| v.is_finite() && v > 0.0)
+                && record.time.is_finite()
+            {
+                (self.turn, self.away, self.centre) = (record.turn, record.away, record.centre);
+                self.go(record.time.clamp(0.0, length.max(0.0)));
+            } else {
+                cx.app.info(format!("Restart: {identity} dropped an invalid effect camera."));
+            }
+        }
         let ui = cx.ui;
         let room = cx.room;
         let corner = ui.cursor_screen_pos();
@@ -457,12 +479,14 @@ impl Film {
         }
 
         let (busy, refused) = self.fetch(cx.app, &draws);
-        self.paint(cx.gpu, &camera, &draws, size);
+        let grid = cx.app.model_view.backdrop == crate::app::pose_background::Backdrop::Grid;
+        self.paint(cx.gpu, &camera, &draws, size, grid);
         faces.extend(over.iter().filter_map(|seg| view.line(seg)));
         faces.extend(strip);
         let tip = Tip::new("The effect", "Drag to turn it, wheel to go nearer").key(Bound::Own("F"));
         let picture = self.face.as_ref().map(|f| f.id.texture_id());
-        let stage = Stage { id: "effect-stage", tip, picture, icon: Icon::Effect, words: "", busy };
+        let words = if cx.app.model_view.backdrop == crate::app::pose_background::Backdrop::Level { "Level backdrops are unavailable for particles" } else { "" };
+        let stage = Stage { id: "effect-stage", tip, picture, icon: Icon::Effect, words, busy };
         // A particle alone and a flare are seen from one side.
         let flies = !matches!(of, Of::Particle(..) | Of::Lens(_));
         let hit = stage.show_as(ui, room, &faces, flies.then_some(Does { slides: true, picked: Some("Shows it whole") }));
@@ -477,6 +501,12 @@ impl Film {
         self.keys(ui, length);
         ui.set_cursor_screen_pos(corner);
         self.said(cx, corner, matches!(of, Of::Effect { .. } | Of::Within(_)), missing.as_deref(), refused);
+        cx.studio.tags.keep_preview(RESTART, &Restart {
+            turn: self.turn,
+            away: self.away,
+            centre: self.centre,
+            time: self.time,
+        });
         ui.set_cursor_screen_pos([corner[0], corner[1] + room[1]]);
     }
 

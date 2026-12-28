@@ -144,7 +144,7 @@ fn pieces_are_cut_from_the_disc_and_what_is_not_there_is_said() {
     sky.layers = vec![sky_edit::Layer::new("far-moon", stands([900.0, 0.0, 0.0]))];
     std::fs::write(at.join(FILE), serde_json::to_vec(&sky).expect("JSON")).expect("written");
     let mut worn = from_package(at, EYE).expect("read").expect("a sky");
-    assert!(worn.pieces.is_some() && worn.dome.sky.is_none() && worn.notes.is_empty(), "{:?}", worn.notes);
+    assert!(worn.parts.is_some() && worn.dome.sky.is_none() && worn.notes.is_empty(), "{:?}", worn.notes);
     let none = |name: &str| -> Opened<Vec<u8>> { Err(format!("{name} is not on the disc")) };
     worn.cut(r"maps\new\sky\own", &Whole::new(&none)).expect("cut");
     assert!(worn.notes.iter().any(|n| n.contains("far-moon") && n.contains("not on the disc")), "{:?}", worn.notes);
@@ -157,28 +157,40 @@ fn pieces_are_cut_from_the_disc_and_what_is_not_there_is_said() {
     assert_ne!(small(&sky).worn.key, here);
 }
 
+fn clouded(cover: f32) -> Sky {
+    let clouds = sky_edit::Clouds { cover: cover.into(), ..Default::default() };
+    Sky { layers: vec![sky_edit::Layer::new("high", Layer::Clouds(clouds))], ..Sky::default() }
+}
+
+/// One set of clouds: a part of the sky that is painted, and the layer that
+/// stands in for that very part where clouds have depth.
 #[test]
-fn a_sky_s_clouds_with_depth_are_in_what_is_built_and_in_its_key() {
-    let bare = Sky::default();
-    let with = |cover: f32| Sky { depth: format!("fields:\n  coverage: {cover}\n"), ..Sky::default() };
-    let (none, half, most) = (small(&bare), small(&with(0.5)), small(&with(0.9)));
-    assert!(none.clouds.is_empty() && half.clouds.contains("0.5"));
-    assert!(none.worn.key != half.worn.key && half.worn.key != most.worn.key, "the map is to be built again");
-    let t = Template::builtin().expect("the template").with_sky(Some(none));
+fn a_build_lays_a_sky_s_clouds_with_depth_over_its_painted_ones() {
+    let dir = tempfile::tempdir().expect("a folder");
+    let at = dir.path();
+    let none = |name: &str| -> Opened<Vec<u8>> { Err(format!("{name} is not on the disc")) };
+    let built = |sky: &Sky| {
+        std::fs::write(at.join(FILE), serde_json::to_vec(sky).expect("JSON")).expect("written");
+        let mut worn = from_package(at, EYE).expect("read").expect("a sky");
+        worn.cut(r"maps\new\sky\own", &Whole::new(&none)).expect("made");
+        worn
+    };
+    let worn = built(&clouded(0.5));
+    let own = worn.dome.sky.as_ref().expect("a sky of its own");
+    let [painted] = &own.clouds[..] else { panic!("{:?}", own.clouds) };
+    assert!(painted.starts_with(r"maps\new\sky\own"), "{painted}");
+    assert!(worn.clouds.as_ref().expect("a layer").contains(&format!("shad:{painted}'")), "{:?}", worn.clouds);
+    // One with no clouds is the dome that any other is, and has no layer.
+    let bare = built(&Sky { layers: Vec::new(), ..Sky::default() });
+    assert!(bare.dome.sky.is_none() && bare.clouds.is_none());
+    let t = Template::builtin().expect("the template").with_sky(Some(bare));
     assert_eq!(super::lay_clouds(vec![7; 3], &t, "yard").expect("nothing to lay"), [7; 3]);
 }
 
-/// The original Xbox has no clouds with depth, so those they hid are drawn.
 #[test]
-fn the_clouds_that_stand_back_are_painted_for_a_game_without_depth() {
-    let clouds = |id: &str, hidden| sky_edit::Layer { hidden, ..sky_edit::Layer::new(id, Layer::Clouds(Default::default())) };
-    let mut sky = Sky { depth: "fields:\n  coverage: 0.5\n".into(), layers: vec![clouds("high", true)], ..Sky::default() };
-    let whole = super::all_painted(&sky).expect("one stands back");
-    assert!(whole.depth.is_empty() && !whole.layers[0].hidden);
-    assert_ne!(small(&whole).dome.picture, small(&sky).dome.picture);
-    // One that its maker hid, with none in front of it, stays hidden.
-    sky.depth.clear();
-    assert_eq!(super::all_painted(&sky), None);
-    sky = Sky { depth: "fields:\n  coverage: 0.5\n".into(), layers: vec![clouds("high", false)], ..sky };
-    assert_eq!(super::all_painted(&sky), None, "it is painted already");
+fn a_map_is_built_again_for_clouds_of_another_height() {
+    let mut higher = clouded(0.5);
+    let Layer::Clouds(clouds) = &mut higher.layers[0].kind else { panic!("clouds") };
+    clouds.height = 480.0.into();
+    assert_ne!(small(&clouded(0.5)).worn.key, small(&higher).worn.key);
 }

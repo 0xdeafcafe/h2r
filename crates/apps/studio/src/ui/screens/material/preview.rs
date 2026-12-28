@@ -9,7 +9,7 @@
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
-use dear_imgui_rs::{MouseButton, TextureId, Ui};
+use dear_imgui_rs::{Key, MouseButton, TextureId, Ui};
 use dear_imgui_wgpu::ExternalTextureId;
 use map::TagId;
 use scenario_edit::geometry::{Camera, Ortho};
@@ -20,25 +20,27 @@ use super::disc::{self, Disc};
 use super::sheet::Sheet;
 use super::words;
 use crate::app::App;
+use crate::app::model_view::{Orbit, framing};
+use crate::app::pose_background::Backdrop;
 use crate::app::art_reads::{Got, MapKey};
 use crate::app::graph_picture::{BACKGROUND, Mesh, Painter, Shape, Shown, Target};
 use crate::ui::kit::button::Tool;
 use crate::ui::kit::field::{Combo, Number};
+use crate::ui::kit::form::Settings;
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::menu::{self, MenuRow};
 use crate::ui::kit::stage::{Stage, StageHit};
-use crate::ui::kit::tips::Tip;
-use crate::ui::kit::tokens::{size, space};
+use crate::ui::kit::tips::{Bound, Tip};
+use crate::ui::screens::lit_by;
 use crate::ui::screens::parts::{objects, texels};
 use crate::ui::shell::Cx;
+use crate::ui::tags::restart::OrbitRecord;
 use crate::viewport::Gpu;
 
 /// The most objects that have the material in the list of what it goes on.
 const USERS: usize = 12;
 /// How much of the picture what is on it fills.
 pub(super) const FILL: f32 = 0.86;
-/// How near and how far it is looked at from.
-const NEAR: [f32; 2] = [0.2, 20.0];
 /// The least height of the picture.
 const LEAST: f32 = 80.0;
 /// A small picture's texels: a node's well, and a card's.
@@ -105,8 +107,8 @@ struct Look {
     program: Option<Arc<Program>>,
     values: Vec<[f32; 4]>,
     part: Option<u16>,
-    turn: [f32; 2],
-    near: f32,
+    camera: Camera,
+    grid: bool,
     light: Light,
     seconds: f32,
     hurt: [f32; 2],
@@ -127,8 +129,7 @@ pub(super) struct Preview {
     /// The one material of the object a graph goes on; every one without.
     part: Option<u16>,
     stand: Option<(OnShape, Got<(Shape, Mesh)>)>,
-    turn: Option<[f32; 2]>,
-    near: f32,
+    orbit: Orbit,
     light: Light,
     pub playing: bool,
     seconds: f32,
@@ -156,8 +157,7 @@ impl Preview {
             by_itself: false,
             part: None,
             stand: None,
-            turn: None,
-            near: 1.0,
+            orbit: Orbit::default(),
             light: Light::Room,
             playing: false,
             seconds: 0.0,
@@ -193,7 +193,7 @@ impl Preview {
 
     fn stand_on(&mut self, on: OnShape) {
         if self.on != on {
-            (self.on, self.part, self.stand, self.turn, self.near) = (on, None, None, None, 1.0);
+            (self.on, self.part, self.stand, self.orbit) = (on, None, None, Orbit::default());
         }
     }
 
@@ -350,7 +350,7 @@ impl Preview {
         };
         if ready {
             self.said = false;
-            self.paint(cx.gpu, &built.program, &built.values, size);
+            self.paint(cx.gpu, &built.program, &built.values, size, cx.app.model_view.backdrop);
         }
         let seen = matches!(&self.stand, Some((on, Ok(_))) if *on == self.on) && built.program.is_some() && self.drawn.is_some();
         if seen {
@@ -364,13 +364,18 @@ impl Preview {
         } else if busy {
             words = "Reading it\u{2026}".to_owned();
         }
-        let tip = Tip::new("Preview", "Drag to turn it, wheel to go nearer, click a part to put the material there alone");
+        if cx.app.model_view.backdrop == Backdrop::Level && seen {
+            words.push_str(" · Level backdrop requires a disc object");
+        }
+        let tip = Tip::new("Preview", "Drag to orbit, scroll towards the pointer, or press F to frame. Click a part to put the material there alone");
         let picture = self.face.texture().filter(|_| seen);
         let hit = Stage { id: "material-stage", tip, picture, icon: Icon::Material, words: words.trim_end(), busy }.show(ui, room);
         if let Some(at) = hit.at {
             self.pick_part(at, size);
         }
-        self.look(&hit);
+        let bounds = self.stand.as_ref().and_then(|(_, s)| s.as_ref().ok()).map(|(shape, _)| shape.bounds);
+        let seen = self.drawn.as_ref().and_then(|look| bounds.map(|b| (look.camera, b)));
+        self.look(ui, &hit, room, seen);
         if self.playing {
             crate::perf::keep_drawing("material plays");
         }
@@ -385,10 +390,9 @@ impl Preview {
         let swing = disc.swing();
         let room = self.head(cx, &users, false, false, swing);
         let size = texels(ui, room);
-        let turn = self.turn.unwrap_or_else(|| <[f32; 2]>::from(self.on.view()));
         let moving = ui.is_mouse_down(MouseButton::Left);
         // Until it is known what it is on, a ball would only flash by.
-        let look = disc::Look { on: self.on, size, moving, turn, near: self.near, seconds: cx.app.object_clock.now() };
+        let look = disc::Look { on: self.on, size, moving, held: self.orbit.held, seconds: cx.app.object_clock.now() };
         let mut picture = if self.chosen { disc.paint(cx.app, cx.gpu, &look) } else { None };
         let mut words = if self.chosen { disc.said() } else { "Finding what has it\u{2026}".to_owned() };
         let busy = !self.chosen || disc.busy();
@@ -398,9 +402,12 @@ impl Preview {
                 "A first look. The game's own is on its way".clone_into(&mut words);
             }
         }
-        let tip = Tip::new("Preview", "Drawn by the game's own passes. Drag to turn it, wheel to go nearer");
+        if cx.app.model_view.backdrop == Backdrop::Level && !matches!(self.on, OnShape::Object(_)) {
+            words = "Level backdrop requires a disc object".to_owned();
+        }
+        let tip = Tip::new("Preview", "Drag to orbit, scroll towards the pointer, or press F to frame");
         let hit = Stage { id: "material-stage", tip, picture, icon: Icon::Material, words: &words, busy }.show(ui, room);
-        self.look(&hit);
+        self.look(ui, &hit, room, disc.camera);
         if swing.is_some() && cx.app.object_clock.runs() {
             crate::perf::keep_drawing("material plays");
         }
@@ -417,19 +424,16 @@ impl Preview {
         if !matches!(&self.stand, Some((on, Ok(_))) if *on == self.on) {
             return None;
         }
-        self.paint(gpu, &None, &[], size);
+        self.paint(gpu, &None, &[], size, app.model_view.backdrop);
         self.drawn.as_ref().and_then(|_| self.face.texture())
     }
 
     /// What is asked of the stage.
-    fn look(&mut self, hit: &StageHit) {
-        if hit.moved() {
-            let [yaw, pitch] = self.turn.unwrap_or_else(|| <[f32; 2]>::from(self.on.view()));
-            self.turn = Some([yaw - hit.turn[0], (pitch + hit.turn[1]).clamp(-1.5, 1.5)]);
-            self.near = (self.near * hit.nearer).clamp(NEAR[0], NEAR[1]);
-        }
-        if hit.picked {
-            (self.turn, self.near) = (None, 1.0);
+    fn look(&mut self, ui: &Ui, hit: &StageHit, room: [f32; 2], seen: Option<(Camera, framing::Bounds)>) {
+        if hit.picked || hit.touch.key(ui, Key::F) {
+            self.orbit = Orbit::default();
+        } else if let Some((camera, bounds)) = seen {
+            crate::fields::model_view::turn(&mut self.orbit, camera, bounds, room, hit, hit.turn, ui);
         }
     }
 
@@ -437,89 +441,87 @@ impl Preview {
     /// picture; the room left for that, the cursor at its corner. `swing` is
     /// how long what moves in a material of the disc takes to come round.
     fn head(&mut self, cx: &mut Cx<'_, '_>, users: &[(TagId, String)], ours: bool, hurts: bool, swing: Option<f64>) -> [f32; 2] {
-        const LIGHT_W: f32 = 76.0;
         let ui = cx.ui;
-        let [x, y] = ui.cursor_screen_pos();
+        let top = ui.cursor_screen_pos()[1];
         let [w, h] = cx.room;
         if ours && self.playing {
             self.seconds += ui.io().delta_time();
         }
-        let gap = space::ICON;
-        // The page has no renderer to light a material of the disc with.
-        let light = if ours || cfg!(feature = "native") { LIGHT_W + gap } else { 0.0 };
-        let on_w = (w - 2.0 * gap - size::TOOL - gap - light).max(60.0);
-        ui.set_cursor_screen_pos([x + gap, y + gap]);
+        let parts = if ours { self.materials() } else { Vec::new() };
+        let mut labels = vec!["Shown on", "Backdrop"];
+        labels.extend(if ours { &["Light"][..] } else { &["Lit from", "Brightness"][..] });
+        labels.extend((parts.len() > 1).then_some("Goes on"));
+        labels.extend(swing.map(|_| "Time"));
+        if hurts {
+            labels.extend(["Health", "Shield"]);
+        }
+        let rows = Settings::new(ui, &labels).with_tools();
         let shown = if ours || self.chosen { on_words(cx.app, self.on) } else { "Finding what has it\u{2026}".to_owned() };
-        let tip = Tip::new("Shown on", "A ball, a flat sheet or any object of the level");
         let mut to = None;
-        Combo::new("material-on", tip, &shown, on_w).icon(Icon::Show).list(ui, || to = self.places(ui, cx.app, users));
+        let mut toggled = false;
+        let playing = if ours { self.playing } else { swing.is_some() && cx.app.object_clock.runs() };
+        let play = if playing { ("Stop", Icon::Pause) } else { ("Play", Icon::Play) };
+        let still = (!ours && swing.is_none()).then_some("Nothing in it moves by itself");
+        rows.show_with(ui, "Shown on", |width| {
+            let tip = Tip::new("Shown on", "A ball, a flat sheet or any object of the level");
+            Combo::new("material-on", tip, &shown, width).icon(Icon::Show).list(ui, || to = self.places(ui, cx.app, users));
+        }, || {
+            toggled = Tool::new("material-play", play.1, play.0, "Runs what moves in the material").switch(playing).off(still).show(ui);
+        });
         if let Some(to) = to {
             self.stand_on(to);
             (self.chosen, self.by_itself) = (true, false);
         }
-        ui.set_cursor_screen_pos([x + gap + on_w + gap, y + (size::PANE_TOOLS - size::TOOL) * 0.5]);
-        let playing = if ours { self.playing } else { swing.is_some() && cx.app.object_clock.runs() };
-        let play = if playing { ("Stop", Icon::Pause) } else { ("Play", Icon::Play) };
-        let still = (!ours && swing.is_none()).then_some("Nothing in it moves by itself");
-        if Tool::new("material-play", play.1, play.0, "Runs what moves in the material").switch(playing).off(still).show(ui) {
+        if toggled {
             if ours {
                 self.playing = !playing;
             } else {
                 cx.app.object_clock.run(!playing);
             }
         }
-        ui.set_cursor_screen_pos([x + w - gap - LIGHT_W, y + gap]);
-        #[cfg(feature = "native")]
-        if !ours {
-            super::super::lit_by::lit_from(cx, "material-lit-from", LIGHT_W, crate::ui::kit::tips::Bound::None, false);
-        }
+        rows.show(ui, "Backdrop", |width| lit_by::backdrop(cx, "material-backdrop", width));
         if ours {
             let on = Light::ALL.iter().position(|l| *l == self.light).unwrap_or(0);
             let tip = Tip::new("Light", "What lights the preview. A level has its own");
-            if let Some(n) = Combo::new("material-light", tip, Light::WORDS[on], LIGHT_W).icon(Icon::Light).choose(ui, &Light::WORDS, on) {
+            if let Some(n) = rows.show(ui, "Light", |width| {
+                Combo::new("material-light", tip, Light::WORDS[on], width).icon(Icon::Light).choose(ui, &Light::WORDS, on)
+            }) {
                 self.light = Light::ALL[n];
             }
+        } else {
+            rows.show(ui, "Lit from", |width| lit_by::lit_from(cx, "material-lit-from", width, Bound::None, false));
+            rows.show(ui, "Brightness", |width| lit_by::brightness(cx, "material-brightness", width));
         }
-        let mut top = y + size::PANE_TOOLS;
-        if ours && self.parts(ui, [x + gap, top], w - 2.0 * gap) {
-            top += size::PROPERTY;
+        if parts.len() > 1 {
+            let names: Vec<_> = std::iter::once("Every part").chain(parts.iter().map(|(_, words)| words.as_str())).collect();
+            let on = self.part.and_then(|m| parts.iter().position(|(id, _)| *id == m)).map_or(0, |n| n + 1);
+            let tip = Tip::new("Goes on", "Which parts wear this material");
+            if let Some(n) = rows.show(ui, "Goes on", |width| {
+                Combo::new("material-part", tip, names[on], width).choose(ui, &names, on)
+            }) {
+                self.part = n.checked_sub(1).map(|p| parts[p].0);
+            }
         }
         if let Some(swing) = swing {
-            ui.set_cursor_screen_pos([x + gap, top]);
-            super::super::lit_by::time_field(cx, "material-time", w - 2.0 * gap, swing);
-            top += size::PROPERTY;
+            rows.show(ui, "Time", |width| lit_by::time_field(cx, "material-time", width, swing));
         }
         if hurts {
-            let each = ((w - 3.0 * gap) * 0.5).max(1.0);
             for (n, (id, name, does)) in [("material-health", "Health", "How whole the object is, 1 to 0"), ("material-shield", "Shield", "How full its shield is, 1 to 0")].into_iter().enumerate() {
-                ui.set_cursor_screen_pos([x + gap + n as f32 * (each + gap), top]);
-                Number::new(id, Tip::new(name, does), each).unit(name).ends([0.0, 1.0]).step(0.01, 2).show(ui, &mut self.hurt[n]);
+                rows.show(ui, name, |width| {
+                    Number::new(id, Tip::new(name, does), width).ends([0.0, 1.0]).step(0.01, 2).show(ui, &mut self.hurt[n])
+                });
             }
-            top += size::PROPERTY;
         }
-        ui.set_cursor_screen_pos([x, top]);
-        [w.max(1.0), (h - (top - y)).max(LEAST)]
+        [w.max(1.0), (h - (ui.cursor_screen_pos()[1] - top)).max(LEAST)]
     }
 
-    /// Which of the object's materials a graph goes on. Whether there is a
-    /// choice.
-    fn parts(&mut self, ui: &Ui, at: [f32; 2], w: f32) -> bool {
-        let Some((_, Ok((_, mesh)))) = &self.stand else { return false };
+    /// The object's parts a graph can go on, by material.
+    fn materials(&self) -> Vec<(u16, String)> {
+        let Some((_, Ok((_, mesh)))) = &self.stand else { return Vec::new() };
         let mut materials: Vec<u16> = mesh.parts.iter().map(|p| p.material).collect();
         materials.sort_unstable();
         materials.dedup();
-        if materials.len() < 2 {
-            return false;
-        }
-        let names: Vec<String> = std::iter::once("Every part".to_owned()).chain(materials.iter().map(|m| part_words(mesh, *m))).collect();
-        let names: Vec<&str> = names.iter().map(String::as_str).collect();
-        let on = self.part.and_then(|p| materials.iter().position(|m| *m == p)).map_or(0, |n| n + 1);
-        ui.set_cursor_screen_pos(at);
-        let tip = Tip::new("Goes on", "Which of the object's parts have the material. The rest keep their own");
-        if let Some(n) = Combo::new("material-part", tip, names[on], w).choose(ui, &names, on) {
-            self.part = n.checked_sub(1).and_then(|n| materials.get(n)).copied();
-        }
-        true
+        materials.into_iter().map(|m| (m, part_words(mesh, m))).collect()
     }
 
     /// The list of what there is to show it on. The one picked.
@@ -548,14 +550,15 @@ impl Preview {
     }
 
     /// Draws it with `program` on it, or without one as it is.
-    fn paint(&mut self, gpu: &mut Gpu<'_>, program: &Option<Arc<Program>>, values: &[[f32; 4]], size: [u32; 2]) {
-        let turn = self.turn.unwrap_or_else(|| <[f32; 2]>::from(self.on.view()));
+    fn paint(&mut self, gpu: &mut Gpu<'_>, program: &Option<Arc<Program>>, values: &[[f32; 4]], size: [u32; 2], backdrop: Backdrop) {
+        let (Some(painter), Some((_, Ok((shape, _))))) = (&mut self.painter, &self.stand) else { return };
+        let camera = disc::camera(self.on, shape.bounds, self.orbit.held, size);
         let look = Look {
             program: program.clone(),
             values: values.to_vec(),
             part: self.part,
-            turn,
-            near: self.near,
+            camera,
+            grid: backdrop == Backdrop::Grid,
             light: self.light,
             seconds: self.seconds,
             hurt: self.hurt,
@@ -565,20 +568,18 @@ impl Preview {
         if self.drawn.as_ref() == Some(&look) {
             return;
         }
-        let (Some(painter), Some((_, Ok((shape, _))))) = (&mut self.painter, &self.stand) else { return };
         let Some(target) = self.face.fit(gpu, size) else { return };
-        let camera = disc::seen(self.on, shape.bounds, turn, self.near, size);
         let block = ObjectBlock { seconds: self.seconds, health: self.hurt[0], shield: self.hurt[1], ..self.light.block() };
         let shown = program.as_ref().map(|program| Shown { program, values, on: self.part });
-        painter.draw(target, shape, shown, &camera, &block, BACKGROUND);
+        painter.draw_on(target, shape, shown, &camera, &block, BACKGROUND, look.grid);
         self.drawn = Some(look);
     }
 
     /// Puts the material on the part at `at`, or on every part again.
     fn pick_part(&mut self, at: [f32; 2], size: [u32; 2]) {
         let Some((_, Ok((shape, mesh)))) = &self.stand else { return };
-        let turn = self.turn.unwrap_or_else(|| <[f32; 2]>::from(self.on.view()));
-        let hit = part_at(mesh, &disc::seen(self.on, shape.bounds, turn, self.near, size), at, size);
+        let camera = disc::camera(self.on, shape.bounds, self.orbit.held, size);
+        let hit = part_at(mesh, &camera, at, size);
         self.part = hit.filter(|m| self.part != Some(*m) && mesh.parts.iter().any(|p| p.material != *m));
     }
 }
@@ -690,5 +691,62 @@ mod tests {
     fn a_picture_alone_reads_that_picture() {
         let (program, _) = alone(r"objects\paint").unwrap();
         assert_eq!(program.pictures.iter().map(|p| p.path.as_str()).collect::<Vec<_>>(), [r"objects\paint"]);
+    }
+}
+
+#[derive(serde::Deserialize, serde::Serialize)]
+struct Restart {
+    orbit: OrbitRecord,
+    typed: String,
+    shape: String,
+    object: Option<String>,
+}
+
+const RESTART: &str = "material preview";
+
+impl Preview {
+    /// One record per material. The subject uses a tag address so a saved
+    /// datum cannot become a different object after a reload.
+    pub(super) fn with_restart(&mut self, cx: &mut Cx<'_, '_>, identity: &str, draw: impl FnOnce(&mut Self, &mut Cx<'_, '_>)) {
+        use crate::app::graph::Address;
+
+        if let Some(record) = cx.studio.tags.open_preview::<Restart>(cx.app, RESTART, identity) {
+            let on = match (record.shape.as_str(), record.object.as_deref()) {
+                ("sphere", _) => Some(OnShape::Sphere),
+                ("quad", _) => Some(OnShape::Quad),
+                ("object", Some(address)) => match Address::parse(address) {
+                    Ok(Address::Tag { key, .. }) => cx.app.shown_tags().tags().iter()
+                        .find(|t| t.group == key.group && t.name.eq_ignore_ascii_case(&key.path))
+                        .map(|t| OnShape::Object(t.id)),
+                    _ => None,
+                },
+                _ => None,
+            };
+            if let Some(on) = on
+                && let Some(orbit) = record.orbit.clone().orbit()
+            {
+                self.stand_on(on);
+                self.orbit = orbit;
+                self.typed = record.typed;
+                self.chosen = true;
+            } else {
+                cx.app.info(format!("Restart: {identity} dropped a material camera whose subject or view no longer fits."));
+            }
+        }
+        draw(self, cx);
+        if self.chosen || self.whose.is_none() {
+            let object = match self.on {
+                OnShape::Object(id) => cx.app.shown_tags().tag(id).map(|t| {
+                    Address::tag(&::tags::repo::TagKey::new(t.group, &t.name)).to_string()
+                }),
+                _ => None,
+            };
+            cx.studio.tags.keep_preview(RESTART, &Restart {
+                orbit: self.orbit.into(),
+                typed: self.typed.clone(),
+                shape: self.on.id().to_owned(),
+                object,
+            });
+        }
     }
 }

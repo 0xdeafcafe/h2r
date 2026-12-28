@@ -586,7 +586,7 @@ globals `+0x1c0`, tag references `+0x1c8`):
   ([level-document.md](../../tools/scenario-edit/level-document.md#the-scripts)),
   and the tables are the ones that source makes. **Save** writes it. A change
   no document can say is named at the compile, with the reason, and only
-  **Export map...** writes it.
+  **Export map for this game...** writes it.
 - Before anything is held, the compile passes `Scenario::validate` (in
   `hs::compile`), and the new tables pass `Scenario::validate_graph` and
   the codec's symmetry (`Scenario::verify_written`: written out, read
@@ -955,7 +955,9 @@ grey, and is silent. The mix is at most 180 s.
   moves the start and end to the nearest beat.
 - A loop piece's **Crossfade** folds its tail over its head with an
   equal-power fade (`Edit::LoopCrossfade`), so it repeats without a seam.
-- The swap plays in the piece's place at once.
+- The swap plays in the piece's place at once. Choosing the file again
+  imports its current audio. The range, crossfade and snap controls use
+  the imported samples.
 
 **Save** (`App::lsnd_save`) writes patches to the package:
 
@@ -1089,7 +1091,7 @@ does not own the scenario tag's bytes; the diff counts as an unsaved
 change. Where saves go to a package, what changed of each recording is in
 the level's document
 ([level-document.md](../../tools/scenario-edit/level-document.md#the-recordings)),
-which **Save** writes. **Export map...** writes the diff with the map. A
+which **Save** writes. **Export map for this game...** writes the diff with the map. A
 refused diff changes nothing.
 
 **Remove** moves the later elements down and lowers the count. It is

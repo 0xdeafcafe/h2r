@@ -273,9 +273,9 @@ fn loupe(ui: &Ui, up: &Up, c: Option<Colour>, display: [f32; 2]) {
     let words = c.map_or_else(String::new, |c| format!("{}  {}", c.hex(), c.name()));
     let from = up.over.says();
     let wide = [&words, &from].into_iter().map(|w| ui.calc_text_size(w)[0]).fold(side, f32::max).min(320.0).ceil();
-    let tall = side + 2.0 * size::ROW + 2.0 * space::ICON;
+    let tall = side + 2.0 * size::row() + 2.0 * space::icon();
     let [x, y] = up.pointer;
-    let place = |at: f32, long: f32, room: f32| if at + 20.0 + long + 2.0 * space::EDGE > room { at - 20.0 - long - 2.0 * space::EDGE } else { at + 20.0 };
+    let place = |at: f32, long: f32, room: f32| if at + 20.0 + long + 2.0 * space::edge() > room { at - 20.0 - long - 2.0 * space::edge() } else { at + 20.0 };
     let flags = WindowFlags::NO_DECORATION | WindowFlags::NO_INPUTS | WindowFlags::ALWAYS_AUTO_RESIZE | WindowFlags::NO_SAVED_SETTINGS;
     let style = theme::popup_style(ui);
     ui.window("##kit-eyedropper").flags(flags).position([place(x, wide, display[0]), place(y, tall, display[1])], Condition::Always).build(|| {
@@ -296,9 +296,9 @@ fn loupe(ui: &Ui, up: &Up, c: Option<Colour>, display: [f32; 2]) {
         let middle = [left + (ACROSS / 2) as f32 * EACH, top + (ACROSS / 2) as f32 * EACH];
         line(&dl, [middle[0] - 2.0, middle[1] - 2.0], [middle[0] + EACH + 2.0, middle[1] + EACH + 2.0], t::BLACK);
         line(&dl, [middle[0] - 1.0, middle[1] - 1.0], [middle[0] + EACH + 1.0, middle[1] + EACH + 1.0], [1.0; 4]);
-        let foot = top + side + space::ICON;
-        text(ui, &dl, left, foot, size::ROW, wide, t::TEXT, &words);
-        text(ui, &dl, left, foot + size::ROW, size::ROW, wide, t::DIM, &from);
+        let foot = top + side + space::icon();
+        text(ui, &dl, left, foot, size::row(), wide, t::TEXT, &words);
+        text(ui, &dl, left, foot + size::row(), size::row(), wide, t::DIM, &from);
         ui.dummy([wide, tall]);
     });
     drop(style);

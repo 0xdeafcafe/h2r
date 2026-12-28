@@ -8,7 +8,7 @@
 //! | Key | Holds |
 //! |---|---|
 //! | `bodies` | at most the ring, one planet and one moon: its art (a retail sky part's shader and bitmap tag path), its [`Phase`], and where it stands ([`Place`]) |
-//! | `layers` | the backdrop, the stars, the horizon cards and the cloud layer (the name of a `clds` item) |
+//! | `layers` | the backdrop, the stars and the horizon cards; the clouds are the map's own, whatever the preset |
 //! | `atmosphere` | the sky-light look (`rayleigh`, `mie`, `albedo`, `scale`) and where the eye stands ([`Eye`]) |
 //! | `world` | the name of a `wrld` item (the sun's path, the tilt, the axis, the ring's shadow) |
 //! | `far` | painted parts that become the real retail models or geometry, far out ([`far`](crate::far)) |
@@ -187,8 +187,8 @@ pub struct Atmosphere {
     pub scale: Option<f32>,
 }
 
-/// The layers round the bodies: the backdrop and the stars, the horizon
-/// cards (mountains, a skyline, storm walls) and the cloud layer.
+/// The layers round the bodies: the backdrop and the stars, and the horizon
+/// cards (mountains, a skyline, storm walls).
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct Layers {
@@ -198,9 +198,6 @@ pub struct Layers {
     pub stars: Option<Art>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub horizon: Vec<Art>,
-    /// The `clds` item's name (`tags/<name>.clds.yaml`).
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub cloud: Option<String>,
 }
 
 /// The group a preset sits in in Studio's picker.
@@ -371,8 +368,7 @@ impl SkyPreset {
     /// The format, a label, at most one body of each kind, each body's
     /// numbers in range and given once (a radius or a distance, not both),
     /// a fixed body naming the part it wears, every art naming something,
-    /// the cloud layer's and the world's names usable as file names, and the
-    /// atmosphere dials in the `sky-light` ranges.
+    /// the world's name usable as a file name, and the atmosphere dials in the `sky-light` ranges.
     pub fn check(&self) -> Result<(), String> {
         if self.format != FORMAT {
             return Err(format!("format {} is not {FORMAT}", self.format));
@@ -414,12 +410,10 @@ impl SkyPreset {
         for art in &l.horizon {
             check_art(art, "horizon")?;
         }
-        for (what, name) in [("layers.cloud", l.cloud.as_deref()), ("world", self.world.as_deref())] {
-            if let Some(n) = name
-                && !crate::environment::valid_preset_name(n)
-            {
-                return Err(format!("{what} is an item's name (lower case letters, digits and _), not {n:?}"));
-            }
+        if let Some(n) = self.world.as_deref()
+            && !crate::environment::valid_preset_name(n)
+        {
+            return Err(format!("world is an item's name (lower case letters, digits and _), not {n:?}"));
         }
         far::check(&self.far)?;
         let a = &self.atmosphere;
@@ -435,16 +429,16 @@ impl SkyPreset {
 
     /// Whether the renderer can show the preset, and what of it it cannot:
     /// `Ok` with notes (what is held and not drawn) when something of it
-    /// draws (a body, a far item, a cloud layer or an atmosphere dial); `Err`
+    /// draws (a body, a far item or an atmosphere dial); `Err`
     /// with the reason when nothing of it does (flat mattes alone, an eye
     /// above the air alone, a record with nothing in it). A preset that is
     /// unavailable is listed, marked and refused at a pick.
     pub fn support(&self) -> Result<Vec<String>, String> {
         let a = &self.atmosphere;
         let dial = [a.rayleigh, a.mie, a.albedo, a.scale].iter().any(Option::is_some);
-        let draws = !self.bodies.is_empty() || !self.far.is_empty() || self.layers.cloud.is_some() || dial;
+        let draws = !self.bodies.is_empty() || !self.far.is_empty() || dial;
         let mut notes = Vec::new();
-        if self.layer_names().iter().any(|l| *l != "clouds") {
+        if !self.layer_names().is_empty() {
             notes.push(if self.is_flat() {
                 "its flat cards and mattes (backdrop, stars, horizon) are held and not drawn yet".to_owned()
             } else {
@@ -465,7 +459,7 @@ impl SkyPreset {
         } else if a.eye == Eye::Above {
             "it is the eye above the air alone, which no draw reads yet".to_owned()
         } else {
-            "it holds no body, far item, cloud layer or atmosphere dial to draw".to_owned()
+            "it holds no body, far item or atmosphere dial to draw".to_owned()
         })
     }
 
@@ -510,7 +504,7 @@ impl SkyPreset {
     }
 
     /// The layers the preset holds, named for the picker: `backdrop`,
-    /// `stars`, `horizon` and `clouds`.
+    /// `stars` and `horizon`.
     pub fn layer_names(&self) -> Vec<&'static str> {
         let l = &self.layers;
         let mut out = Vec::new();
@@ -522,9 +516,6 @@ impl SkyPreset {
         }
         if !l.horizon.is_empty() {
             out.push("horizon");
-        }
-        if l.cloud.is_some() {
-            out.push("clouds");
         }
         out
     }
@@ -750,7 +741,7 @@ mod tests {
             about: Some("a ring".into()),
             seed: Some(r"scenarios\skies\multi\halo\coagulation".into()),
             bodies: vec![PresetBody { place: Place::Fixed, phase: Phase::None, yaw: Some(40.0), size: Some(3.0), colour: Some([0.1, 0.2, 0.3]), ..PresetBody::surveyed(BodyKind::Moon, Some("moon")) }],
-            layers: Layers { backdrop: Some(Art { shader: Some("a".into()), bitmap: Some("b".into()), flat: true }), stars: None, horizon: vec![Art { shader: Some("h".into()), ..Art::default() }], cloud: Some("zanzibar".into()) },
+            layers: Layers { backdrop: Some(Art { shader: Some("a".into()), bitmap: Some("b".into()), flat: true }), stars: None, horizon: vec![Art { shader: Some("h".into()), ..Art::default() }] },
             atmosphere: Atmosphere { eye: Eye::Above, mie: Some(0.5), ..Atmosphere::default() },
             ..p
         };
@@ -778,8 +769,8 @@ mod tests {
         assert_eq!(keyed.family("delta_halo"), Family::Halo3, "the key wins");
         assert!(SkyPreset::parse("format: 1\nlabel: x\nfamily: halo9\n").is_err());
         assert_eq!(SkyPreset::parse("format: 1\nlabel: x\nfamily: space\n").unwrap().family("x"), Family::Space);
-        let with_cloud = SkyPreset { layers: Layers { cloud: Some("c".into()), stars: Some(Art::default()), ..Layers::default() }, ..delta() };
-        assert_eq!(with_cloud.layer_names(), ["stars", "clouds"]);
+        let starry = SkyPreset { layers: Layers { stars: Some(Art::default()), ..Layers::default() }, ..delta() };
+        assert_eq!(starry.layer_names(), ["stars"]);
     }
 
     #[test]
@@ -864,7 +855,6 @@ mod tests {
         let p = |text: &str| SkyPreset::parse(text).unwrap().support();
         assert!(p("format: 1\nlabel: x\nbodies: [{kind: moon}]\n").is_ok());
         assert!(p("format: 1\nlabel: x\natmosphere: {mie: 2.0}\n").is_ok(), "an atmosphere alone is supported");
-        assert!(p("format: 1\nlabel: x\nlayers: {cloud: zanzibar}\n").is_ok());
         let flat = p("format: 1\nlabel: x\nlayers: {backdrop: {shader: a, flat: true}}\n").unwrap_err();
         assert!(flat.contains("flat"), "{flat}");
         let orbit = p("format: 1\nlabel: x\natmosphere: {eye: above}\n").unwrap_err();
@@ -882,7 +872,7 @@ mod tests {
             "format: 1\nlabel: x\nbodies: [{kind: moon, radius_km: 2000, distance_km: 90000}]\n",
             "format: 1\nlabel: x\nbodies: [{kind: moon, art: {shader: ''}}]\n",
             "format: 1\nlabel: x\nlayers: {horizon: [{}]}\n",
-            "format: 1\nlabel: x\nlayers: {cloud: 'a/b'}\n",
+            "format: 1\nlabel: x\nlayers: {cloud: zanzibar}\n",
             "format: 1\nlabel: x\nworld: Delta\n",
             "format: 1\nlabel: x\nbodies: [{kind: moon, place: fixed, any_of_kind: true, art: {shader: a}}]\n",
         ] {

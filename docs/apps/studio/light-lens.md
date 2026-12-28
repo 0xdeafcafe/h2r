@@ -98,7 +98,10 @@ The sun also has its handle in the picture
 
 ### Clouds
 
-The band edits the map's `clds` tag
+On a map made here, and on a level given a sky with clouds in it, the clouds are
+layers of that sky ([one set of clouds](design/skybox.md#one-set-of-clouds)):
+their numbers are the sky's, and so is the time bar's cover (`App::sky_set_cover`).
+On any other level the band edits the map's `clds` tag
 ([Clouds and the world as tags](#clouds-and-the-world-as-tags)). Every edit
 shows in the World's clouds the same frame. Its pictures, its ready-made
 skies, its hours and its numbers are in [clouds-editor.md](clouds-editor.md).
@@ -300,9 +303,8 @@ Studio's own game gets the whole layer as one `render.environment`
 loaded, when the open map holds no `clds` tag: a disc map's layer is only in
 `content/sky`, and the play copy is served as Studio wrote it, without the
 package's items ([editor-play.md](editor-play.md)). The fields above then sit
-over that layer. The map's painted cloud layers are not part of it: a game
-sent its layer this way keeps the painted clouds whole under the volumetric
-ones, where a map built with the tag fades one into the other. A game started
+over that layer. The list of painted clouds is not part of it: a layer sent this
+way stands in for every painted cloud the sky has. A game started
 outside Studio takes the tag from the package as it reads the map. A
 `clouds.<field>` param on a game with no layer draws nothing.
 
@@ -398,7 +400,7 @@ that bakes several maps one after another. It opens from the Light tool's
 
 | Control | Does |
 |---|---|
-| Current map, Maps..., All custom maps | Choose a single BSP, all BSPs in this map or several eligible maps. Search narrows the list that Select all acts on. |
+| Current map, Maps..., All custom maps | Choose a single BSP, all BSPs in this map or several eligible maps. Search narrows the list that Select all or a selection box acts on. |
 | Draft, Standard, Final | the tier, as for **Bake** |
 | Skip maps already up to date | on (default): `--resume`, so a BSP whose bundle of this state has this tier or a higher one is kept. Off: no `--resume`; a BSP of the same tier bakes again, and a bundle of a higher tier is still kept (the verb has no force switch) |
 | Low, Balanced, High | the memory profile (`--memory`) |

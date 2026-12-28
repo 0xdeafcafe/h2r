@@ -1,8 +1,6 @@
 //! Help > Keyboard shortcuts (Cmd+/): every key, found by its command, its
 //! keys or where it works. The smallest whole [`Screen`], to copy from.
 
-use dear_imgui_rs::Key;
-
 use crate::app::App;
 use crate::app::shell::{LinkPage, Page};
 use crate::app::shortcuts::{self, Context};
@@ -11,7 +9,7 @@ use crate::ui::kit::button::Tool;
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::tips::Tip;
 use crate::ui::kit::tokens::size;
-use crate::ui::kit::{feedback, field, find, keys, row, touch};
+use crate::ui::kit::{feedback, field, find, row, touch};
 use crate::ui::shell::{Bars, Cell, Cx, Pane, Place, Screen, Status};
 
 /// One key and what it does.
@@ -106,7 +104,7 @@ impl Screen for Shortcuts {
     fn document(&mut self, cx: &mut Cx<'_, '_>) {
         let ui = cx.ui;
         let [w, h] = cx.room;
-        if cx.focused && !keys::steering() && !ui.io().want_text_input() && ui.is_key_pressed(Key::Escape) {
+        if cx.focused && interact::page_escape(ui) {
             cx.app.close_tool_page(LinkPage::Shortcuts);
         }
         let tip = Tip::new("Search", "Finds a key by its command, its keys or where it works");

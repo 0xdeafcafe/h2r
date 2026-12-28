@@ -232,13 +232,19 @@ CPU per thread name since the last call:
 
 ## studio.update and studio.restart
 
-Whether Studio's own executable, or the `h2` of the game it started, is
-newer on disk, and the restart that answers it
-([update.md](../update.md)). `h2 studio studio.update` lists what the bar
-shows; `h2 studio studio.restart '{"what":"studio"}'` closes Studio and
-starts it again on the same level and chain (`held: true` when the save
-prompt is waiting; refused in `--serve`), `{"what":"game"}` stops the game
-Studio started and starts it again.
+Studio and the game it starts report the state of their executables on
+disk through `h2 studio studio.update`. Use
+`h2 studio studio.restart '{"what":"studio"}'` to restart the window.
+The answer gives `from_pid` for the request, and `held: true` if the
+save question is open. The old socket closes with the window.
+
+On the replacement socket,
+`h2 studio studio.restart '{"what":"status"}'` reports the records and
+timings, including the first frame and the first usable frame. Wait for
+`pending: false` and `usable_frame_ms` before comparing the results.
+The status is also available on a window that has not restarted.
+`{"what":"game"}` stops and starts the game Studio owns.
+See [Updates and restart](../update.md#agent-api).
 
 ## The command layer
 
@@ -400,7 +406,7 @@ Short forms: `tabs`, `focus <doc>`, `close <doc>`.
 |---|---|
 | `doc.save` on a game type script or playlist | the edit target, as a package item; returns `{saved: true, path, edit_target}`. A playlist whose file has map variants beside it for another version of the file is `REFUSED` with `data: {why: "map_variants_mismatch", path}`, by `doc.save_as` too, until the call has `replace_map_variants: true` |
 | `doc.save` on a base map | the tag edits are already lines in the edit target (`app::edit_target`), the level geometry goes in as its map patch, the placements as the level document ([level-document.md](../../../tools/scenario-edit/level-document.md)) and the plants and the flocks as theirs ([plants-document.md](../../../tools/scenario-edit/plants-document.md), [creatures-document.md](../../../tools/scenario-edit/creatures-document.md)); returns `{saved: true, edit_target}`. Edits a package cannot hold (encounters, areas and the rest of `App::edits_beyond_lines`) are refused by name and the map stays unsaved: `doc.save_as` writes the whole map (`App::save_to_edit_target`) |
-| `doc.save` on another map | the target `App::save_target` chooses: the open package, the file the last `doc.save_as` wrote, or the edit target. **Export map...** writes a copy and leaves it |
+| `doc.save` on another map | the target `App::save_target` chooses: the open package, the file the last `doc.save_as` wrote, or the edit target. **Export map for this game...** writes a copy and leaves it |
 
 A write with no package goes to Unsorted (`scratch`) and answers `package: "scratch"`; nothing asks for one. Field writes through `tag.set` stay in the document until packaged or discarded. The API keeps map outputs outside Git checkouts and uses a destination separate from the base source. Renders (`ui.render`, `view.snapshot`) default to `studio/` in the cache directory and refuse paths in Git checkouts.
 

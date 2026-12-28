@@ -20,6 +20,10 @@ use crate::asset_maker::code::{self, Described};
 use crate::asset_maker::{self as maker, CodeRun, CodeState, LikeSet, Source, Traits, View};
 use crate::imagegen::Alpha;
 
+mod keep_pictures;
+mod material_pictures;
+pub(super) mod picture_references;
+
 /// What a row of the New menu starts that is neither a page of its own nor
 /// a file's (`app::commands::catalogue`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -74,6 +78,7 @@ impl App {
             New::Like | New::Code => {
                 self.make_show(if what == New::Like { View::Like } else { View::Code });
                 self.maker.ui.like = None;
+                self.maker.ui.picture = None;
                 if let Err(why) = self.open_page("make") {
                     self.error(why);
                 }
@@ -865,9 +870,9 @@ fn cell(kind: MakeKind, route: MakeRoute, f: &Facts, source: &'static str) -> Ma
             c.needs = vec![need(PACKAGE, f.package), part(SANDBOX, f.sandbox)];
         }
         (K::Bitmap, R::Ai) => {
-            c.maker = "Make one like this, or New picture";
-            c.methods = &["make.like", "make.like.result", "make.like.keep", "asset.new"];
-            c.input = "words and the measured traits of an image; never its pixels, never a retail picture";
+            c.maker = "Make with references, or New picture";
+            c.methods = &["make.picture.open", "make.picture.start", "make.picture.result", "make.picture.keep", "make.like", "make.like.result", "make.like.keep", "asset.new"];
+            c.input = "words, measured traits and picked pictures";
             c.needs = vec![
                 need(SOURCE, f.source_ready),
                 need(PACKAGE, f.package),
@@ -907,12 +912,12 @@ fn cell(kind: MakeKind, route: MakeRoute, f: &Facts, source: &'static str) -> Ma
             c.needs = vec![need(BLOCKOUT, f.blockout)];
         }
         (K::Material, R::Ai) => {
-            c.maker = "Material look from the key concept";
-            c.methods = &["concept.generate", "look.measure", "look.suggest", "look.draft", "look.generate"];
-            c.input = "a concept board painted from words; the owner picks and accepts its key";
+            c.maker = "Make matching maps, or use a key concept";
+            c.methods = &["make.picture.open", "make.picture.start", "make.picture.result", "make.picture.keep", "concept.generate", "look.measure", "look.suggest", "look.draft", "look.generate"];
+            c.input = "a material with pictures, or an accepted key concept";
             c.needs = vec![
-                need(BLOCKOUT, f.blockout),
                 need(SOURCE, f.source_ready),
+                part(BLOCKOUT, f.blockout),
                 part("an accepted key concept (concepts/chosen.yaml), for the look", f.key),
             ];
             c.source = Some(source);

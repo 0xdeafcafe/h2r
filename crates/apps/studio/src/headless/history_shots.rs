@@ -4,6 +4,8 @@
 use super::*;
 
 use ::workspace::journal;
+use dear_imgui_rs::Key;
+
 use content::package::{Kind, Maps};
 use crate::app::changes_view::By;
 use crate::app::edit_target::TagsOf;
@@ -94,6 +96,35 @@ pub(super) fn with_changes(h: &mut Headless, dir: &Path, context: &str, missing:
 
 pub(super) fn show_history(h: &mut Headless, app: &mut App) {
     open_history(h, app, PACKAGE, "c-0002");
+}
+
+#[test]
+fn saved_entries_renames_the_focused_save_and_escape_cancels_the_draft() {
+    let _turn = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
+    let Some(mut h) = super::gate::renderer(SIZES[0], 1.0) else { return };
+    let fixture = Temp::new("rename-saved-entry");
+    let mut missing = Vec::new();
+    let mut app = with_changes(&mut h, &fixture.path("."), "rename save", &mut missing);
+    assert!(missing.is_empty(), "{missing:?}");
+    show_history(&mut h, &mut app);
+    let name = |app: &App| app.change_read(PACKAGE, "c-0002").unwrap().name;
+    let before = name(&app);
+    let mut step = |step: Step, app: &mut App| {
+        h.step(app, &step).unwrap();
+        h.frames(app, 3).unwrap();
+    };
+    let row = || Step::Click("##changes-entry-c-0002".into(), Button::Left);
+    step(row(), &mut app);
+    step(Step::Key(Key::F2, 1), &mut app);
+    step(Step::Type("Discard this name".into()), &mut app);
+    step(Step::Key(Key::Escape, 1), &mut app);
+    assert_eq!(name(&app), before);
+    assert!(app.past.page.saves_open);
+    step(row(), &mut app);
+    step(Step::Key(Key::F2, 1), &mut app);
+    step(Step::Type("Reach tuning".into()), &mut app);
+    step(Step::Key(Key::Enter, 1), &mut app);
+    assert_eq!(name(&app), "Reach tuning");
 }
 
 #[test]

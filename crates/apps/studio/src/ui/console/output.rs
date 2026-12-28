@@ -144,6 +144,15 @@ impl ConsoleUi {
             if bar::centred(ui, size::BUTTON, || run.show(ui)) {
                 self.form.open();
             }
+            let converting = job.and_then(|job| tasks.iter().find(|t| t.job.is_some() && t.job == job["id"].as_u64()));
+            if let Some(task) = converting
+                && let Some(tip) = task.cancel
+            {
+                ui.same_line_with_spacing(0.0, space::WORD);
+                if bar::centred(ui, size::BUTTON, || Button::new("jobs-convert-cancel", "Cancel", tip).show(ui)) {
+                    app.cancel_work(task);
+                }
+            }
             ui.same_line_with_spacing(0.0, space::WORD);
             if wide {
                 bar::said(ui, &summary(rows, tasks.len()));
@@ -266,8 +275,11 @@ fn running(ui: &Ui, app: &mut App, task: &Task, [w, h]: [f32; 2]) {
             if !amount.is_empty() {
                 paragraph(ui, &amount, t::DIM, room);
             }
-            if task.key == "open" && Button::new("jobs-open-cancel", "Cancel", "Stops opening the level").show(ui) {
-                app.cancel_load();
+            if let Some(tip) = task.cancel {
+                let id = if task.key == "open" { "jobs-open-cancel" } else { "jobs-task-cancel" };
+                if Button::new(id, "Cancel", tip).show(ui) {
+                    app.cancel_work(task);
+                }
             }
         });
         end_at(ui, [x, ui.item_rect_max()[1] + space::EDGE]);

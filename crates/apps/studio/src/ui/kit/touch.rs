@@ -5,7 +5,7 @@
 
 use std::cell::{Cell, RefCell};
 
-use dear_imgui_rs::{ItemFlags, Key, MouseButton, StyleStackToken, StyleVar, Ui, WindowFlags, sys};
+use dear_imgui_rs::{ItemFlags, Key, MouseButton, StyleStackToken, StyleVar, Ui, WindowFlags, WindowHoveredFlags, sys};
 
 use super::tips::{self, Tip};
 use super::tokens as t;
@@ -184,8 +184,29 @@ impl Touch {
     /// Its menu is asked for: a right click on it, or the menu key or
     /// Shift+F10 while it has the keyboard.
     pub(crate) fn asks_menu(&self, ui: &Ui) -> bool {
-        let clicked = self.hovered && theme::posed().is_none() && ui.is_mouse_clicked(MouseButton::Right);
-        clicked || self.key(ui, Key::Menu) || (ui.io().key_shift() && self.key(ui, Key::F10))
+        self.right_click(ui) || self.menu_key(ui)
+    }
+
+    pub(crate) fn right_click(&self, ui: &Ui) -> bool {
+        self.hovered && theme::posed().is_none() && ui.is_mouse_clicked(MouseButton::Right)
+    }
+
+    pub(crate) fn rect(&self) -> crate::ui::controls::popup_anchor::Rect {
+        crate::ui::controls::popup_anchor::Rect { min: self.min, max: self.max }
+    }
+
+    pub(crate) fn menu_key(&self, ui: &Ui) -> bool {
+        let io = ui.io();
+        let key = if io.key_shift() { Key::F10 } else { Key::Menu };
+        if theme::posed().is_some() || crate::ui::interact::text_active(ui)
+            || io.key_ctrl() || io.key_super() || io.key_alt()
+            || !ui.is_key_pressed_with_repeat(key, false) || !super::focus::owns(ui, self.id)
+        {
+            return false;
+        }
+        // SAFETY: claims the non-repeating key in the current UI context.
+        unsafe { sys::igSetKeyOwner(key as sys::ImGuiKey, self.id, 0) };
+        true
     }
 
     /// The keyboard's ring inside its edge (white on the accent), and the
@@ -199,7 +220,7 @@ impl Touch {
 pub(crate) fn finish(ui: &Ui, dl: &Paint, a: [f32; 2], b: [f32; 2], focused: bool, on_accent: bool) {
     if focused {
         let colour = if on_accent { t::ON_SELECTED } else { t::LINK };
-        dl.add_rect([a[0] + 1.0, a[1] + 1.0], [b[0] - 1.0, b[1] - 1.0], theme::ink(colour)).thickness(2.0).build();
+        line(dl, a, b, colour);
     }
     if BUSY.get() {
         let along = (ui.time() % 1.4 / 1.4) as f32;
@@ -246,22 +267,37 @@ pub(crate) fn hair(ui: &Ui) -> f32 {
 
 /// `a`..`b` filled.
 pub(crate) fn fill(dl: &Paint, a: [f32; 2], b: [f32; 2], colour: [f32; 4]) {
+    fill_value(dl, a, b, theme::look_colour(colour));
+}
+
+/// A swatch of a colour value shows its own RGBA.
+#[inline]
+pub(crate) fn fill_value(dl: &Paint, a: [f32; 2], b: [f32; 2], colour: [f32; 4]) {
     if colour[3] > 0.0 && b[0] > a[0] && b[1] > a[1] {
-        dl.add_rect(a, b, theme::ink(colour)).filled(true).build();
+        let rule = b[0] - a[0] == 1.0 || b[1] - a[1] == 1.0;
+        let (a, b) = if rule { (theme::pixel_edge(a), theme::pixel_edge(b)) } else { (a, b) };
+        dl.add_rect(a, b, theme::value_ink(colour)).filled(true).build();
     }
 }
 
 /// A one point line just inside `a`..`b`.
 pub(crate) fn line(dl: &Paint, a: [f32; 2], b: [f32; 2], colour: [f32; 4]) {
-    if colour[3] > 0.0 {
-        dl.add_rect([a[0] + 0.5, a[1] + 0.5], [b[0] - 0.5, b[1] - 0.5], theme::ink(colour)).build();
-    }
+    dl.outline(a, b, theme::ink(colour));
+}
+
+/// A translucent panel over a picture, with a second light rule along the top.
+pub(crate) fn glass(dl: &Paint, a: [f32; 2], b: [f32; 2]) {
+    let [x, y] = a.map(f32::round);
+    let [r, foot] = b.map(f32::round);
+    dl.add_rect_down([x, y], [r, foot], theme::ink(t::GLASS_TOP), theme::ink(t::GLASS));
+    line(dl, a, b, t::GLASS_EDGE);
+    fill(dl, [x + 1.0, y + 1.0], [r - 1.0, y + 2.0], theme::white(20.0 / 255.0));
 }
 
 /// A bar's gradient over `a`..`b` ([`t::wash`]).
 pub(crate) fn wash(dl: &Paint, a: [f32; 2], b: [f32; 2], colour: [f32; 4]) {
     let (top, foot) = t::wash(colour);
-    dl.add_rect_down(a, b, theme::ink(top), theme::ink(foot));
+    dl.add_rect_down(a.map(f32::round), b.map(f32::round), theme::ink(top), theme::ink(foot));
 }
 
 /// One line of text, centred down a row `h` tall from `y`, cut to `room`
@@ -343,10 +379,43 @@ pub(crate) fn over(ui: &Ui, a: [f32; 2], b: [f32; 2]) -> bool {
     }
 }
 
+thread_local! {
+    /// The form's row under the pointer, and how tall it was drawn.
+    static LIT: Cell<Option<(u32, f32)>> = const { Cell::new(None) };
+}
+
+/// Whether the pointer is on `a`..`b`, a value of it being typed in or
+/// dragged as well, and nothing opened over it.
+pub(super) fn on_row(ui: &Ui, a: [f32; 2], b: [f32; 2]) -> bool {
+    let flags = WindowHoveredFlags::ALLOW_WHEN_BLOCKED_BY_ACTIVE_ITEM | WindowHoveredFlags::CHILD_WINDOWS;
+    ui.is_window_hovered_with_flags(flags) && ui.is_mouse_hovering_rect(a, b)
+}
+
+/// Before a form's row is drawn from `a` to `right`: its ground, lit from
+/// end to end while the pointer is on it. A row's height is only known once
+/// it is drawn, so a tall one is lit as tall as [`row_drawn`] last said.
+pub(crate) fn row_light(ui: &Ui, id: u32, a: [f32; 2], right: f32) {
+    let tall = LIT.get().filter(|(lit, _)| *lit == id).map_or(t::size::form_row(), |(_, tall)| tall);
+    let b = [right, a[1] + tall];
+    if on_row(ui, a, b) {
+        fill(&theme::paint(), a, b, t::ROW_LIT);
+    }
+}
+
+/// After it: the row took `a`..`b`.
+pub(crate) fn row_drawn(ui: &Ui, id: u32, a: [f32; 2], b: [f32; 2]) {
+    if on_row(ui, a, b) {
+        LIT.set(Some((id, b[1] - a[1])));
+    }
+}
+
 /// A child window of `size` whose parts are part of the window's own
 /// keyboard order: Tab goes in and out of it.
 pub(crate) fn scroll(ui: &Ui, id: &str, size: [f32; 2], body: impl FnOnce()) {
-    child(ui, id, size, WindowFlags::empty(), body);
+    child(ui, id, size, WindowFlags::empty(), || {
+        body();
+        super::drag::scroll_near_edge(ui);
+    });
 }
 
 /// [`scroll`] for things side by side: it goes on to the right.
@@ -361,7 +430,12 @@ pub(crate) fn still(ui: &Ui, id: &str, size: [f32; 2], body: impl FnOnce()) {
 }
 
 fn child(ui: &Ui, id: &str, size: [f32; 2], flags: WindowFlags, body: impl FnOnce()) {
-    ui.child_window(id).size(size).child_flags(dear_imgui_rs::ChildFlags::NAV_FLATTENED).flags(flags).build(ui, body);
+    ui.child_window(id).size(size).child_flags(dear_imgui_rs::ChildFlags::NAV_FLATTENED).flags(flags).build(ui, || {
+        if !flags.contains(WindowFlags::NO_SCROLLBAR) {
+            crate::ui::restart_scroll::scroll(ui);
+        }
+        body();
+    });
 }
 
 /// The part just drawn is as thin as it should be and as near to others like

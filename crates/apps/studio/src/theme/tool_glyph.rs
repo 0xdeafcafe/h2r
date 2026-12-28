@@ -85,6 +85,33 @@ pub enum ToolGlyph {
 }
 
 impl ToolGlyph {
+    /// Art.pm or Art2.pm key for a tool with an authored Ick drawing.
+    pub(crate) const fn design_name(self) -> Option<&'static str> {
+        use ToolGlyph::*;
+        Some(match self {
+            Vertex => "Point",
+            Edge => "Edge",
+            Face => "Face",
+            Extrude => "Extrude",
+            Inset => "Inset",
+            Bevel => "Bevel",
+            LoopCut => "Loop",
+            Weld => "Weld",
+            Sun => "Sun",
+            Moon => "Moon",
+            Fog => "Fog",
+            Sky => "Sky",
+            ToStart => "ToStart",
+            Pause => "Pause",
+            ToEnd => "ToEnd",
+            Loop => "Repeat",
+            Snap => "Snap",
+            Lock => "Lock",
+            Marker => "Flag",
+            _ => return None,
+        })
+    }
+
     pub const ALL: [ToolGlyph; 58] = [
         Self::Vertex, Self::Edge, Self::Face, Self::SelectAll, Self::SelectNone, Self::Invert, Self::Linked,
         Self::Grow, Self::Shrink, Self::Extrude, Self::Inset, Self::Bevel, Self::LoopCut, Self::Subdivide,

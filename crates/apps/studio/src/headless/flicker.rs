@@ -217,13 +217,18 @@ fn a_settled_window_asks_for_no_redraw() {
     };
     let mut app = App::new();
     h.frames(&mut app, 30).unwrap();
+    // What Home reads in the background shows its progress until it is read.
+    for _ in 0..100 {
+        if h.studio.busy().is_none() {
+            break;
+        }
+        h.step(&mut app, &Step::Sleep(50)).unwrap();
+    }
     assert_eq!(h.studio.busy(), None, "a still window idles");
-    // Onto a menu's title: its hover fill eases in.
-    let (button, at) = h.scene.find("##menu-row>###menus-head-3").unwrap();
+    // Onto a tool of the bar, which lights at once.
+    let (button, at) = h.scene.find("##bar-new").unwrap();
     assert!(button[2] > button[0]);
     h.mouse(at, false);
-    h.frames(&mut app, 1).unwrap();
-    assert!(h.studio.busy().is_some(), "mid-ease, the next frame is drawn");
     h.frames(&mut app, 20).unwrap();
     assert_eq!(h.studio.busy(), None, "settled hovered, the window idles again");
     motion::force_reduced(None);

@@ -217,6 +217,7 @@ impl Thing<'_> {
         let note = [self.place, self.has, self.state, self.size].into_iter().filter(|w| !w.is_empty()).collect::<Vec<_>>().join(". ");
         let tip = self.tip.note(&note).key(Bound::Focused("Return"));
         let on = tight(ui, || touch(ui, &label(self.tip.name, self.id), [body, THING], &tip));
+        crate::ui::interact::copy_cursor_row(ui, &[self.tip.name, self.place, self.has, self.state, self.size], focused.then_some(selected));
         let dl = theme::paint();
         let (ink, dim, soft) = (t::TEXT, t::DIM, t::LABEL);
         if selected {
@@ -427,6 +428,12 @@ impl Grid {
         let across = self.across.max(1);
         let x = CARD_GAP + (n % across) as f32 * (self.width + CARD_GAP);
         ([x, CARD_GAP + (n / across) as f32 * (self.tall() + CARD_GAP)], self.tall())
+    }
+
+    /// Bounds of card `n` relative to the grid's top left.
+    pub(crate) fn bounds(&self, n: usize) -> [[f32; 2]; 2] {
+        let ([x, y], h) = self.place(n);
+        [[x, y], [x + self.width, y + h]]
     }
 }
 

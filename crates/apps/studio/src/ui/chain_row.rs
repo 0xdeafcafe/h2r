@@ -28,6 +28,7 @@ pub struct LevelPicker {
     source: String,
     /// Why the typed or chosen source did not open, said under the path.
     source_error: Option<String>,
+    opening_source: bool,
     query: String,
     tab: Option<String>,
 }
@@ -53,15 +54,39 @@ pub(super) fn maps_popup(
             ui.close_current_popup();
             return None;
         }
+        if state.opening_source {
+            if app.pending().is_some() {
+                state.opening_source = false;
+                ui.close_current_popup();
+                return None;
+            }
+            if let Some(opened) = app.take_source_outcome() {
+                state.opening_source = false;
+                if settle_source(state, opened) {
+                    ui.close_current_popup();
+                    return None;
+                }
+            } else if let Some(progress) = app.opening_source() {
+                controls::readout(ui, &format!("Opening {} · {}", progress.label, progress.stage), None);
+                let cancel = controls::ghost(ui, "Cancel", "here-source-cancel");
+                if tips::told(ui, cancel, crate::app::activity::CANCEL_SOURCE) {
+                    app.cancel_source_open();
+                }
+                return None;
+            } else {
+                state.opening_source = false;
+            }
+        }
         let pick = picker_body(ui, app, state, pictures, gpu, Use::Open);
-        // A source opens here, so one that does not keeps the picker and
-        // its path (`settle_source`). One held by the unsaved-changes
-        // prompt closes the picker for the prompt and keeps the path.
+        // Keep the path on failure and leave room for an unsaved-changes prompt.
         if let Some(Pick::Source(path)) = pick {
             app.dispatch(crate::app::Action::OpenSource(path));
             let close = match app.take_source_outcome() {
                 Some(opened) => settle_source(state, opened),
-                None => true,
+                None => {
+                    state.opening_source = app.opening_source().is_some() && app.pending().is_none();
+                    !state.opening_source
+                }
             };
             if close {
                 ui.close_current_popup();
@@ -488,7 +513,7 @@ pub(super) fn peek_card(ui: &Ui, app: &mut App) {
         };
         (controls::Host::point(at), anchor, [16.0, 16.0])
     } else {
-        (main, controls::Anchor::TopLeft, [10.0, super::shell::chrome::HEIGHT + 6.0])
+        (main, controls::Anchor::TopLeft, [10.0, super::shell::chrome::height() + 6.0])
     };
     controls::anchored_window(ui, "##studio-peek", host, anchor, offset, flags)
         .build(|| {

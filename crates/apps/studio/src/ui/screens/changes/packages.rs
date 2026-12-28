@@ -58,7 +58,7 @@ impl Packages {
         let [x, y] = ui.cursor_screen_pos();
         let mut ask = None;
         bar::ground(ui, w, size::PANE_TOOLS);
-        bar::pane_tools(ui, w, 2.0 * size::TOOL + bar::NEXT, |end| match end {
+        bar::pane_tools(ui, w, 2.0 * size::TOOL, |end| match end {
             bar::End::Left => {
                 if Tool::new("changes-new", Icon::New, "New package\u{2026}", "Makes a package, and saves go to it from then on").show(ui) {
                     ask = Some(Ask::New);

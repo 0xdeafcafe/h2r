@@ -97,6 +97,8 @@ enum Ask {
     Add,
     /// Pick a folder to look in.
     Look,
+    CancelScan,
+    Rescan,
     Pick(String),
     /// Pick a level of the game that is picked, or none.
     Level(Option<String>),
@@ -108,6 +110,7 @@ enum Ask {
     Start(String, String),
     /// Convert this much of it.
     Convert(String, What),
+    CancelConversion(String),
     /// Delete these levels of it, or ask which.
     Delete(String, Vec<String>),
     /// Have back what was deleted of it, or this one level.
@@ -242,6 +245,7 @@ impl Games {
         if self.picked().map(|r| &r.id) != before.as_ref() {
             self.go = true;
             self.in_levels = false;
+            self.levels.clear();
         }
     }
 
@@ -251,13 +255,6 @@ impl Games {
 
     fn row(&self, id: &str) -> Option<&Row> {
         self.rows.iter().find(|r| r.id == id)
-    }
-
-    /// The one `by` places from the one picked in the list.
-    fn beside(&self, by: isize) -> Option<&Row> {
-        let at = self.on.and_then(|on| self.shown.iter().position(|n| *n == on));
-        let to = at.map_or(Some(0), |at| at.checked_add_signed(by))?;
-        self.shown.get(to).map(|n| &self.rows[*n])
     }
 
     /// The next after the one picked that needs somebody, round the end.
@@ -299,21 +296,29 @@ impl Games {
             if hit.is_some() {
                 return hit;
             }
-            if pressed(ui, K::Escape) || pressed(ui, K::LeftArrow) {
+            if interact::edit_escape(ui) || pressed(ui, K::LeftArrow) {
                 self.in_levels = false;
+                self.levels.clear();
                 return Some(Ask::Level(None));
             }
         } else if part == DETAILS {
+            if interact::edit_escape(ui) && self.levels.has_conversion_picks() {
+                self.levels.clear();
+                return Some(Ask::Level(None));
+            }
+            if pressed(ui, K::U) && self.levels.has_conversion_picks() {
+                return self.levels.picked_conversion(&row, &cx.app.imports.query);
+            }
             let level = cx.app.imports.picked.as_deref().and_then(|p| row.level(p));
             if let Some(hit) = level.and_then(|level| levels::act(cx, &row, level)) {
                 return Some(hit);
             }
         } else if part.is_empty() {
-            for (key, by) in [(K::UpArrow, -1), (K::DownArrow, 1)] {
-                if ui.is_key_pressed(key) {
-                    self.go = true;
-                    return self.beside(by).map(|r| Ask::Pick(r.id.clone()));
-                }
+            let at = self.shown.iter().position(|n| Some(*n) == self.on);
+            let page = (cx.room[1] / crate::ui::kit::things::THING) as usize;
+            if let Some(to) = interact::list_step(ui, at, self.shown.len(), page) {
+                self.go = true;
+                return Some(Ask::Pick(self.rows[self.shown[to]].id.clone()));
             }
             if ui.is_key_pressed(K::RightArrow) {
                 let first = self.levels.shown(&row, &cx.app.imports.query).next()?.stem.clone();
@@ -352,6 +357,8 @@ impl Games {
             }
             Ask::Look if picker => look_in(cx.app),
             Ask::Look => {}
+            Ask::CancelScan => cx.app.cancel_content_scan(),
+            Ask::Rescan => cx.app.content_rescan(),
             Ask::Pick(id) => {
                 cx.app.games_pick(&id);
                 self.go = true;
@@ -376,6 +383,11 @@ impl Games {
                 }
                 if let Err(why) = cx.app.games_convert(&id, what) {
                     cx.app.games.said = Some(crate::app::games::Said::Refused(why));
+                }
+            }
+            Ask::CancelConversion(id) => {
+                if let Err(why) = cx.app.games_cancel_conversion(&id) {
+                    cx.app.error(why);
                 }
             }
             Ask::Delete(id, stems) => self.delete(cx, id, stems),

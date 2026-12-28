@@ -4,7 +4,7 @@
 //! Words go to the package once they are typed, when the field is left or
 //! Return is pressed, and Escape leaves them as they were.
 
-use dear_imgui_rs::{Key, Ui};
+use dear_imgui_rs::Ui;
 use serde_json::{Value, json};
 
 use super::items::Pictures;
@@ -82,12 +82,12 @@ struct Typed {
     package: String,
     path: &'static str,
     words: String,
-    /// Its field was drawn this frame.
-    seen: bool,
+    active: bool,
 }
 
 pub(super) struct About {
-    typed: Option<Typed>,
+    typed: Vec<Typed>,
+    naming: Option<crate::ui::kit::rename::Draft<(String, String)>>,
     #[cfg(feature = "native")]
     pub(super) repository: Option<String>,
     words: bool,
@@ -97,7 +97,7 @@ pub(super) struct About {
 
 impl Default for About {
     fn default() -> Self {
-        Self { typed: None, #[cfg(feature = "native")] repository: None, words: true, credit: true, changes: true }
+        Self { typed: Vec::new(), naming: None, #[cfg(feature = "native")] repository: None, words: true, credit: true, changes: true }
     }
 }
 
@@ -159,7 +159,7 @@ impl About {
             band(ui, "package-words", "Words", "", &mut self.words);
             if self.words {
                 let kept = built_in.or((id == SCRATCH).then_some("Unsorted keeps its name"));
-                self.line(ui, read, id, &NAME, kept);
+                self.name(cx, read, id, kept);
                 for line in &WORDS {
                     self.line(ui, read, id, line, built_in);
                 }
@@ -188,43 +188,67 @@ impl About {
         self.settle(cx, read);
     }
 
-    /// Words that were typed go to the package once nobody is in the field.
+    fn name(&mut self, cx: &mut Cx<'_, '_>, read: &Value, id: &str, off: Option<&str>) {
+        use crate::ui::kit::rename::{self, Draft};
+
+        let ui = cx.ui;
+        let old = shown(read, NAME.path);
+        let key = (id.to_owned(), old.clone());
+        let tip = Tip::new(NAME.name, NAME.does);
+        let property = Property { id: "package-name", tip, fixed: true, ..Property::default() };
+        property.show(ui, |w, _| {
+            let field = TextField::new("package-name", tip, NAME.hint, w).off(off);
+            if off.is_some() {
+                let mut name = old;
+                field.show(ui, &mut name);
+                self.naming = None;
+                return;
+            }
+            if self.naming.as_ref().is_none_or(|draft| draft.of != key) {
+                self.naming = Some(Draft::new(key, &old).unfocused());
+            }
+            let draft = self.naming.as_mut().expect("package name is visible");
+            if draft.show_checked(ui, field, |name| cx.app.rename_package_document(name)).is_some() {
+                self.naming = None;
+            } else if rename::focused(ui) {
+                draft.focus();
+            }
+        });
+    }
+
+    /// Leaving one field commits it even when the next is already active.
     fn settle(&mut self, cx: &mut Cx<'_, '_>, read: &Value) {
-        if cx.ui.is_key_pressed(Key::Escape) {
-            self.typed = None;
-        }
-        let busy = cx.ui.is_any_item_active();
-        if let Some(t) = self.typed.take_if(|t| !(t.seen && busy))
-            && read["id"] == t.package.as_str()
-            && let Some(value) = wrote(read, t.path, &t.words)
-        {
-            command(cx, m::PACKAGE_SET, json!({"id": t.package, "path": t.path, "value": value}));
-        }
-        if let Some(t) = &mut self.typed {
-            t.seen = false;
-        }
+        self.typed.retain_mut(|t| {
+            if read["id"] != t.package.as_str() || std::mem::take(&mut t.active) {
+                return true;
+            }
+            if let Some(value) = wrote(read, t.path, &t.words) {
+                command(cx, m::PACKAGE_SET, json!({"id": t.package, "path": t.path, "value": value}));
+            }
+            false
+        });
     }
 
     /// `off` is why it can't be typed in.
     fn line(&mut self, ui: &Ui, read: &Value, id: &str, line: &Line, off: Option<&str>) {
-        let mut words = match self.typed.as_mut().filter(|t| t.path == line.path && t.package == id) {
-            Some(t) => {
-                t.seen = true;
-                t.words.clone()
-            }
-            None => shown(read, line.path),
-        };
+        let draft = self.typed.iter().position(|t| t.path == line.path && t.package == id);
+        let mut words = draft.map_or_else(|| shown(read, line.path), |i| self.typed[i].words.clone());
         let (tip, key) = (Tip::new(line.name, line.does), format!("package-{}", line.path.replace('.', "-")));
-        let mut changed = false;
+        let (mut changed, mut active, mut cancel) = (false, false, false);
         Property { id: &key, tip, fixed: true, ..Property::default() }.show(ui, |w, _| {
             changed = if line.rows > 1 && off.is_none() {
-                area(ui, &key, tip, &mut words, [w, line.rows as f32 * size::ROW])
+                area(ui, &key, tip, &mut words, [w, line.rows as f32 * size::row()])
             } else {
                 TextField::new(&key, tip, line.hint, w).off(off).show(ui, &mut words)
             };
+            active = ui.is_item_active();
+            cancel = crate::ui::interact::cancelled_edit(ui);
         });
-        if changed {
-            self.typed = Some(Typed { package: id.to_owned(), path: line.path, words, seen: true });
+        if let Some(i) = draft {
+            self.typed.swap_remove(i);
+        }
+        if !cancel && (changed || draft.is_some()) {
+            self.typed.push(Typed { package: id.to_owned(), path: line.path, words, active });
         }
     }
 
@@ -234,8 +258,8 @@ impl About {
         let picture = dir.zip(image).and_then(|(dir, image)| pictures.file(cx, dir, image));
         let local = read["editable"] == true;
         let [x, y] = ui.cursor_screen_pos();
-        let w = ui.content_region_avail()[0] - 2.0 * space::EDGE;
-        ui.set_cursor_screen_pos([x + space::EDGE, y + space::EDGE]);
+        let w = ui.content_region_avail()[0] - 2.0 * space::edge();
+        ui.set_cursor_screen_pos([x + space::edge(), y + space::edge()]);
         let tip = Tip::new("Picture", "What players see it by. A press picks another").note(image.unwrap_or_default());
         let (id, sides) = picture.map_or((None, [1, 1]), |(p, s)| (Some(p), s));
         if thumbnail(ui, "package-picture", &tip, id, sides, [w, PICTURE_H]) {
@@ -267,7 +291,7 @@ impl About {
                 command(cx, m::PACKAGE_PICTURE, json!({"id": id, "clear": true}));
             }
         }
-        end_at(ui, [x, y + PICTURE_H + 2.0 * space::EDGE]);
+        end_at(ui, [x, y + PICTURE_H + 2.0 * space::edge()]);
     }
 }
 
@@ -289,10 +313,10 @@ fn marks(ui: &Ui, read: &Value) {
     }
     for (level, words) in said {
         let [x, y] = ui.cursor_screen_pos();
-        let w = ui.content_region_avail()[0] - 2.0 * space::EDGE;
-        ui.set_cursor_screen_pos([x + space::EDGE, y]);
+        let w = ui.content_region_avail()[0] - 2.0 * space::edge();
+        ui.set_cursor_screen_pos([x + space::edge(), y]);
         feedback::explain(ui, level, &words, w);
-        end_at(ui, [x, ui.cursor_screen_pos()[1] + space::ICON]);
+        end_at(ui, [x, ui.cursor_screen_pos()[1] + space::icon()]);
     }
 }
 
@@ -313,7 +337,7 @@ fn changes(cx: &mut Cx<'_, '_>, read: &Value, open: &mut bool) {
     };
     words_in(ui, &words);
     let [x, y] = ui.cursor_screen_pos();
-    ui.set_cursor_screen_pos([x + space::EDGE, y]);
+    ui.set_cursor_screen_pos([x + space::edge(), y]);
     if Button::new("package-changes-open", "Its history", "Everything that was done to it, in History, and the way to undo each").show(ui) {
         cx.app.changes_past(id);
     }

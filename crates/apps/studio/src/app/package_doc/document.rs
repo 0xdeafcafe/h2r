@@ -50,9 +50,7 @@ impl App {
                 self.package_document.picked_item = None;
                 self.package_document.reveal_item = false;
                 self.package_document.result = None;
-                self.open_doc(Doc::Package);
-                #[cfg(feature = "native")]
-                self.focus_document_bench(Doc::Package);
+                self.open_tab(Doc::Package);
             }
             Err(e) => self.error(e.to_string()),
         }
@@ -108,13 +106,27 @@ impl App {
             }
             Ok(reply)
         });
+        self.package_receipt(method, &params, before.as_deref(), answer);
+    }
+
+    /// Name the open package, returning a refusal to its name field.
+    pub(crate) fn rename_package_document(&mut self, name: &str) -> Result<(), String> {
+        let id = self.package_document.id().ok_or("Open a package first")?;
+        let params = json!({"id": id, "path": "name", "value": name});
+        let before = self.package_document.name().map(str::to_owned);
+        let reply = self.package_call(m::PACKAGE_SET, &params)?;
+        self.package_receipt(m::PACKAGE_SET, &params, before.as_deref(), Ok(reply));
+        Ok(())
+    }
+
+    fn package_receipt(&mut self, method: &'static str, params: &Value, before: Option<&str>, answer: Result<Value, String>) {
         // The page and the status bar say what was done in words; the Log
         // keeps the reply.
         self.package_document.receipt = None;
         match &answer {
             Ok(reply) => {
                 self.log_only(format!("{method} {reply}"));
-                let said = receipt(method, &params, before.as_deref(), reply);
+                let said = receipt(method, params, before, reply);
                 self.info(said.clone());
                 self.package_document.receipt = Some(said);
             }

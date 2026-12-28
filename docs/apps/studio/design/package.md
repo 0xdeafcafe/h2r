@@ -45,7 +45,7 @@ Pick a card and **Before and after** has it large, as Halo 2 has it and as the
 package makes it: a line to drag across, side by side, or blink. A sound is two
 waves to play. A script is its lines. It is the same picture that
 [History](history.md) shows of an entry. Its values stand beside it, each with
-**Undo it**, which makes that one value the game's own again. That is a new
+**Restore value**, which makes that one value the game's own again. That is a new
 entry of History, so it can be undone too. A value whose change also adds or
 takes away an element of a list goes only with its whole change, and says so.
 
@@ -255,7 +255,7 @@ open while it is not.
 
 `change.page` reads what the package shows and sets it. Its `history` view opens Saved entries in History. `things` are the cards,
 each with the changes that make it, its values beside the game's and how its
-picture stands. `change.revert` with a `value` is **Undo it**. `change.disc`
+picture stands. `change.revert` with a `value` is **Restore value**. `change.disc`
 answers Levels, and `change.move` moves
 ([agent-api-workspace.md](../agent-api/agent-api-workspace.md#changes)).
 

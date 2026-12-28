@@ -659,6 +659,22 @@ pub fn import_discs_progress(
     say_out: &mut dyn FnMut(String),
     progress: &mut dyn FnMut(usize, usize, &str),
 ) -> Result<Summary> {
+    import_discs_until(r, halo1, halo2, say_out, progress, &|| false)
+}
+
+/// Stop before starting a new level, then finish the store for the levels
+/// already imported.
+pub fn import_discs_until(
+    r: &Request,
+    halo1: Option<DiscRef>,
+    halo2: &DiscRef,
+    say_out: &mut dyn FnMut(String),
+    progress: &mut dyn FnMut(usize, usize, &str),
+    cancelled: &dyn Fn() -> bool,
+) -> Result<Summary> {
+    if cancelled() {
+        return Ok(Summary::default());
+    }
     let started_all = Instant::now();
     // The console's shape is the Halo 3 import's (`h1_store_console`): a short
     // line per map, the notes the maps said (a repeat once, with its count)
@@ -727,6 +743,9 @@ pub fn import_discs_progress(
             ..Summary::default()
         });
     }
+    if cancelled() {
+        return Ok(Summary { skipped: plan.skipped, ..Summary::default() });
+    }
     // Halo 1's race variants, played by our Race script, into the game's
     // variant list (docs/games/h1/multiplayer/race.md).
     let variant_dir = r.data.join("game-variants");
@@ -778,7 +797,12 @@ pub fn import_discs_progress(
     let index = disc.as_ref().map(DiscIndex::from);
     let total = wanted.len();
     let mut started = 0;
-    prefetch(wanted, index.as_ref(), &ce_dirs, &donors, |(s, opened)| {
+    let mut stopped = false;
+    let read = prefetch(wanted, index.as_ref(), &ce_dirs, &donors, |(s, opened)| {
+        if cancelled() {
+            stopped = true;
+            bail!("conversion cancelled before {}", s.stem);
+        }
         progress(started, total, &s.stem);
         started += 1;
         log.borrow_mut().section(&s.stem);
@@ -897,7 +921,10 @@ pub fn import_discs_progress(
         store
             .add_source(s, &opened.name, &opened.sha, std::slice::from_ref(&s.stem))
             .map_err(|e| anyhow!("{e}"))
-    })?;
+    });
+    if !stopped {
+        read?;
+    }
     glyphs.finish(&mut say)?;
     // The armour pass can bind the CE reflection cube once level assets exist.
     // The CE roster also applies to other games' campaigns. Generate it

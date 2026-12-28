@@ -13,7 +13,6 @@
 //! EnvDoc`); a plan is made fresh from them, so a file reads as the same sky
 //! through every one of those. [`validate`] is the one strict check of a
 //! document in its resolved state, held at a save, a load and the game's API.
-use std::path::Path;
 
 use sky_light::environment::{EnvDoc, SkyChoice};
 use sky_light::preset::{Resolution, SkyPreset};
@@ -69,11 +68,10 @@ impl Plan {
         self.preset.resolve_with_edits(parts, self.own, &self.edits)
     }
 
-    /// The layers and the air to put in force, read from the package at
-    /// `dir`: only for a preset picked, so a map's own default draws the
-    /// frame it drew before presets.
-    pub fn hand(&self, dir: &Path) -> Option<(Hand, bool)> {
-        self.explicit.then(|| (package::hand(&self.preset, dir), self.own))
+    /// The layers and the air to put in force: only for a preset picked, so a
+    /// map's own default draws the frame it drew before presets.
+    pub fn hand(&self) -> Option<Hand> {
+        self.explicit.then(|| package::hand(&self.preset))
     }
 }
 
@@ -191,11 +189,10 @@ mod tests {
     #[test]
     fn only_a_pick_sets_the_air_and_an_unavailable_preset_is_refused() {
         let presets = presets();
-        let dir = std::path::Path::new("/nonexistent");
         let own = plan(&presets, "coagulation", None, &[]).unwrap().unwrap();
-        assert!(own.own && own.hand(dir).is_none());
+        assert!(own.own && own.hand().is_none());
         let picked = plan(&presets, "coagulation", Some("delta_halo"), &[]).unwrap().unwrap();
-        let (hand, _) = picked.hand(dir).expect("a pick sets the air");
+        let hand = picked.hand().expect("a pick sets the air");
         assert_eq!(hand.dials.mie, Some(2.0));
         let why = plan(&presets, "coagulation", Some("flat_only"), &[]).unwrap_err();
         assert!(why.contains("unavailable") && why.contains("flat"), "{why}");

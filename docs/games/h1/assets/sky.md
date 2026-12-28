@@ -123,18 +123,18 @@ writes a `sky-clouds` document (`SkyClouds` as YAML;
 [clouds.md](../../../engine/native-render/post/clouds.md), "The cloud
 tag") to `<data>/tags/halo1/levels/<stem>/clouds.yaml`
 (`h1_convert::sky_clouds::document`, `h1_store::Store::put_level_clouds`).
-A sky without such a shader gets no file, and the level draws no
-volumetric clouds. The game loads the file at the map's first BSP when the
+A sky without such a shader gets no file, and neither does an interior, a space
+or an underground level (`h1_convert::sky_clouds::DEPTH`, **Design**): those keep
+what their skies paint. The game loads the file at the map's first BSP when the
 map has no `clds` tag (`game_core::sandbox::level_clouds`,
 `game_render::sky_tags::ensure`); `h2 agent render.clouds` shows which layer is
 in force and where it came from.
 
-The layer is Halo 1's painted layer with depth
-([clouds.md](../../../engine/native-render/post/clouds.md#the-halo-1-sheet)):
-one thin, flat, soft veil at the scale of the cloud picture's mottling,
-half see-through at its fullest so the sky and its stars show through, no
-crisp rims or strands, coloured by the sun's and the sky's light
-(`sky_clouds::sheet`).
+The layer is those painted clouds with depth, drawn in their place under Lighting
+Evolve ([clouds.md](../../../engine/native-render/post/clouds.md#in-the-paintings-place)):
+the converted sky's cloud part keeps giving the place, the cover and the colour,
+and the document holds none of the three. It lists no shaders, so it stands in for
+every cloud part of the sky.
 
 ```text
  sky 0 ─ model shaders ─ schi: mask (1x1, A8) + tile (NxN, slide) ─┐
@@ -144,30 +144,23 @@ crisp rims or strands, coloured by the sun's and the sky's light
 
 | Field | From | Rule (`h1_convert::sky_clouds`) |
 |---|---|---|
-| `coverage` | the level's look | `sky_clouds::VIBE_COVERAGE`, judged once per level by its look (**Design**, the owner's call): Blood Gulch 5%, interiors and space none. A level not in the table (a community map) takes the mask's mean alpha inside its inscribed circle |
-| `ambient` | the tile | its alpha-weighted mean colour times 0.75 (`AMBIENT_SHARE`, **Design**) |
+| the body | every sky's | `SkyClouds::sheet` at the base's height over the ground |
+| `altitude` | every BSP's world bounds | the base `max(700, level reach)` over the level's top (`CLEARANCE`, **Design**) |
 | `wind` | the tile's slide | the mask spans the dome horizon to horizon (half a turn) and the tile `1/scale` of it: the slide's arc a second at the base's height over the ground. Map u is world x, v world y; a rising offset moves the picture to minus u (**Design**: the model's axes are not traced) |
-| `stretch` | the tile's u and v scale | the larger over the smaller |
+| `stretch` | the tile's u and v scale | the larger over the smaller, at least the body's own |
 | `sun_azimuth_deg`, `sun_elevation_deg`, `sun_tint` | the sky's first light | yaw and pitch in degrees; the colour over its largest channel |
-| `altitude` | every BSP's world bounds | the base `max(250, level reach)` over the level's top (`CLEARANCE`, **Design**) |
-| `thickness` | the base's height over the ground | 0.2 of it (`SHEET_DEPTH`, **Design**): a sheet, not a body |
-| `shape_size`, `detail_size` | the base's height over the ground | the shape's tile as wide as it (`SHEET_TILE` 1, **Design**: a soft patch about 14° overhead, the picture's broad mottling), the detail a sixth of that |
-| `sun_strength` | the tile's mean colour | `sheet_sun`: a puff's lit rim at the tile's own brightness, held to 0.2 to 1.2 |
-| `weather_size`, `max_distance` | the defaults | scaled by `(altitude - ground) / 600` |
-| `deck`, `opacity`, `softness`, `thin`, `detail`, `style`, `cloud_type`, `curl`, `edge`, `multi`, `silver`, `bounce`, `sky_strength`, `ambient_bottom`, `powder`, `shafts`, `paint`, `contrast` | the sheet's look | `sheet`: all deck (1), a fullest column half opaque (`opacity` 0.5), a soft shell (`softness` 0.65, `thin` 0.6), few strands (`detail` 0.3, `style` 0, `curl` 0.3, `edge` 0.2), a glow towards the sun (`silver` 0.65, `shafts` 0.6, `multi` 0.55), the horizon lighting it from below (`bounce` 0.75), no grade |
 
-Of several cloud shaders on one sky, the one covering most of the sky is
-drawn. Everything else keeps `SkyClouds::default`. The file's header names
-each layer's shader, mask, tile and coverage.
+Of several cloud shaders on one sky, the one covering most of the sky gives the
+wind and the grain. The file's header names each layer's shader, mask, tile and
+coverage.
 
 Blood Gulch (**V**, the disc's `sky\clear afternoon\shaders\clouds puffy
 light`): mask `cloud mask` (A8, 256², mean alpha 0.209 over the square),
 tile `clouds puffy light` (DXT1, 256², mean colour 0.774, 0.791, 0.823) at
 6x6, u sliding one tile every 30 s; light 0 at yaw 10°, pitch 40°, colour
 0.906, 0.894, 0.796; BSP bounds x 5.9 to 131.9, y -190.2 to -45.1, z -0.35
-to 26.2. The mask's mean alpha inside its circle is 0.266; the level's judged
-coverage is 0.05. A base at 276.2, 33.2 deep, a shape tile of 165.9, a sun
-strength of 0.69, wind about 4.8 units a second along minus x. Read with `h2 h1 bitmap` and the cache file's bytes; the
+to 26.2. The mask's mean alpha inside its circle is 0.266. A base at 726.2, 727
+deep, a shape tile of 675 and wind about 12.7 units a second along minus x. Read with `h2 h1 bitmap` and the cache file's bytes; the
 converter's own output on the disc is not yet read back.
 
 ## Commands
@@ -194,6 +187,5 @@ every field Halo 2 has comes back equal.
 | other per-map colour functions, rotation and non-slide animation | outside the supported dome combinations | `h1_convert::sky_shaders` |
 | Halo 1 sky light flags (1/3), the `0x006e7500` word | meaning unknown; flags written as 15 | `sky::convert` |
 | animation graph on the two `space_x10` skies | no Halo 2 slot; not written | `sky::convert` |
-| clouds on the other 23 maps: which skies have a two-map cloud `schi`, which paint clouds on a single-map shader (not detected), and each converted layer's look in a game | census and game run not done; Blood Gulch's inputs read off the disc | `h1_convert::sky_clouds` |
-| the mask as the cloud layer's weather map (where the clouds are, not only how many) | not built: the layer's own noise places them | `sky_clouds`, `native_render::clouds` |
+| clouds on the other 23 maps: which skies have a two-map cloud `schi`, which paint clouds on a single-map shader (not detected), and each converted layer's look in a game | census and game run not done, and no picture of a layer in a converted sky's place; Blood Gulch's inputs read off the disc | `h1_convert::sky_clouds` |
 | the sky model's u and v axes in the world (the wind's direction) | **Design**: u is x | `sky_clouds::wind` |

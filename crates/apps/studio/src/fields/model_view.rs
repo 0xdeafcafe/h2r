@@ -41,6 +41,7 @@ struct Drawn {
     posed: Posed,
     camera: Camera,
     size: [u32; 2],
+    bounds: model_view::framing::Bounds,
     /// The plain picture, once it is asked for.
     texture: Option<Texture>,
 }
@@ -104,6 +105,11 @@ impl Shots {
         if self.posed.as_ref().map(|(k, _)| k) != Some(&key) {
             // The model may be read only now, which its revision is of.
             let posed = app.model_view_pose(tag).map(Arc::new);
+            #[cfg(not(feature = "native"))]
+            if posed.as_ref().is_err_and(|why| is_reading(why)) {
+                crate::perf::keep_drawing("the model is reading");
+                return posed;
+            }
             self.posed = Some((pose_key(app, tag), posed));
         }
         self.posed.as_ref().map_or_else(|| Err("There is no picture of it".to_owned()), |(_, posed)| posed.clone())
@@ -121,7 +127,7 @@ impl Shots {
             if let Some((_, was)) = self.shown.remove(name) {
                 was.forget(gpu, pictures, name);
             }
-            self.shown.insert(name, (key, render(gpu, posed, Shading::Textured, camera, size, lit)));
+            self.shown.insert(name, (key, render(gpu, posed, Shading::Textured, camera, size, lit, Default::default())));
         }
         self.shown.get(name).and_then(|(_, drawn)| drawn.uploaded(gpu, pictures, name))
     }
@@ -160,11 +166,12 @@ fn pixels(ui: &Ui, view: [f32; 2]) -> [u32; 2] {
 
 /// The model posed for a well `view` points wide and high, drawn again only
 /// when anything it shows changes.
-fn redraw(ui: &Ui, app: &mut App, tag: TagId, gpu: &mut Gpu<'_>, pictures: &mut MapListUi, st: &mut ModelUi, view: [f32; 2]) {
+fn redraw(ui: &Ui, app: &mut App, tag: TagId, group: [u8; 4], gpu: &mut Gpu<'_>, pictures: &mut MapListUi, st: &mut ModelUi, view: [f32; 2]) {
     let size = pixels(ui, view);
     let state = app.model_view.state.clone();
     let lit = app.lit();
-    let key = format!("{}|{lit}|{:?}|{:?}|{size:?}", pose_key(app, tag), state.shading, state.orbit);
+    let backdrop = app.model_view.backdrop;
+    let key = format!("{}|{lit}|{:?}|{:?}|{backdrop:?}|{size:?}", pose_key(app, tag), state.shading, state.orbit);
     if st.shown.as_ref().map(|(k, _)| k) != Some(&key) {
         let posed = app.model_view_pose(tag);
         let reading = posed.as_ref().is_err_and(|why| is_reading(why));
@@ -176,17 +183,18 @@ fn redraw(ui: &Ui, app: &mut App, tag: TagId, gpu: &mut Gpu<'_>, pictures: &mut 
         st.of = Some(tag);
         let key = if reading { String::new() } else { key };
         let drawn = posed.map(|posed| {
-            let camera = model_view::camera_for(&posed, &state.orbit, size);
-            Drawn { posed, camera, size, texture: None }
+            let bottom = crate::ui::kit::tokens::size::ROW * 1.5 / view[1].max(1.0);
+            let (camera, bounds) = model_view::stage_camera(&posed, &state.orbit, group, size, bottom);
+            Drawn { posed, camera, size, bounds, texture: None }
         });
         st.shown = Some((key, drawn));
     }
 }
 
 /// The plain picture of `drawn`, uploaded.
-fn plain(drawn: &mut Drawn, shading: Shading, lit: bool, gpu: &mut Gpu<'_>, pictures: &mut MapListUi) -> Option<TextureId> {
-    let Drawn { posed, camera, size, texture } = drawn;
-    texture.get_or_insert_with(|| render(gpu, posed, shading, camera, *size, lit)).uploaded(gpu, pictures, "model-view")
+fn plain(drawn: &mut Drawn, shading: Shading, lit: bool, backdrop: crate::app::pose_background::Backdrop, gpu: &mut Gpu<'_>, pictures: &mut MapListUi) -> Option<TextureId> {
+    let Drawn { posed, camera, size, texture, .. } = drawn;
+    texture.get_or_insert_with(|| render(gpu, posed, shading, camera, *size, lit, backdrop)).uploaded(gpu, pictures, "model-view")
 }
 
 /// The model as the Tag screen's Preview pane shows it ([`look`]).
@@ -194,6 +202,7 @@ pub(crate) struct Look {
     pub(crate) picture: TextureId,
     pub(crate) triangles: usize,
     pub(crate) camera: Camera,
+    pub(crate) bounds: model_view::framing::Bounds,
     /// Why it is not as in the game, or what of it is not.
     pub(crate) said: Option<String>,
 }
@@ -204,14 +213,14 @@ pub(crate) struct Look {
 pub(crate) fn look(
     ui: &Ui, app: &mut App, (tag, setup): (TagId, &Setup), gpu: &mut Gpu<'_>, pictures: &mut MapListUi, st: &mut ModelUi, view: [f32; 2],
 ) -> Result<Look, String> {
-    redraw(ui, app, tag, gpu, pictures, st, view);
+    redraw(ui, app, tag, setup.target.group.0, gpu, pictures, st, view);
     match &mut st.shown {
         Some((_, Ok(drawn))) => {
             let whole = st.whole.model(app, gpu, (setup.target.drawn(), setup.picks()), &drawn.posed, drawn.camera, drawn.size);
             let said = st.whole.said(whole.is_some());
-            let picture = whole.or_else(|| plain(drawn, app.model_view.state.shading, app.lit(), gpu, pictures));
+            let picture = whole.or_else(|| plain(drawn, app.model_view.state.shading, app.lit(), app.model_view.backdrop, gpu, pictures));
             let picture = picture.ok_or("The picture did not upload")?;
-            Ok(Look { picture, triangles: drawn.posed.piece.triangles(), camera: drawn.camera, said })
+            Ok(Look { picture, triangles: drawn.posed.piece.triangles(), camera: drawn.camera, bounds: drawn.bounds, said })
         }
         Some((_, Err(why))) => Err(why.clone()),
         None => Err("There is no picture of it".to_owned()),
@@ -220,18 +229,28 @@ pub(crate) fn look(
 
 /// Look at the model `camera` sees in a picture `view` points wide and high,
 /// from where the stage says.
-pub(crate) fn turn(app: &mut App, camera: &Camera, view: [f32; 2], hit: &StageHit) {
-    let orbit = &mut app.model_view.state.orbit;
-    orbit.slide(camera, view, hit.slid);
-    orbit.turn(hit.turn, hit.nearer);
+pub(crate) fn turn(orbit: &mut model_view::Orbit, camera: Camera, bounds: model_view::framing::Bounds, view: [f32; 2], hit: &StageHit, turn: [f32; 2], ui: &Ui) {
+    if turn == [0.0; 2] && hit.slid == [0.0; 2] && hit.nearer == 1.0 {
+        return;
+    }
+    let pointer = if hit.touch.hovered && ui.io().mouse_wheel() != 0.0 {
+        let p = ui.io().mouse_pos();
+        [0, 1].map(|i| ((p[i] - hit.touch.min[i]) / view[i].max(1.0)).clamp(0.0, 1.0))
+    } else {
+        [0.5; 2]
+    };
+    let aspect = view[0].max(1.0) / view[1].max(1.0);
+    let pan = hit.slid.map(|v| v / view[1].max(1.0));
+    let camera = model_view::framing::navigate(camera, orbit.on.unwrap_or(bounds), aspect, turn, pan, hit.nearer, pointer);
+    (orbit.yaw, orbit.pitch, orbit.held) = (camera.yaw, camera.pitch, Some(camera));
 }
 
 /// The posed model drawn for the well: Textured on the GPU, Shaded and
 /// Wireframe on the CPU (`model_view::raster`).
-fn render(gpu: &mut Gpu<'_>, posed: &Posed, shading: Shading, camera: &Camera, size: [u32; 2], lit: bool) -> Texture {
+fn render(gpu: &mut Gpu<'_>, posed: &Posed, shading: Shading, camera: &Camera, size: [u32; 2], lit: bool, backdrop: crate::app::pose_background::Backdrop) -> Texture {
     match shading {
         Shading::Textured => {
-            let texture = model_view::textured(gpu.device, gpu.queue, posed, camera, size, lit);
+            let texture = model_view::textured_on(gpu.device, gpu.queue, posed, camera, size, lit, backdrop);
             let view = texture.create_view(&Default::default());
             match gpu.renderer.register_external_texture(&view) {
                 Ok(id) => Texture::Gpu { id, _texture: texture },
@@ -239,8 +258,17 @@ fn render(gpu: &mut Gpu<'_>, posed: &Posed, shading: Shading, camera: &Camera, s
                 Err(_) => cpu(model_view::shaded(posed, camera, size, false)),
             }
         }
-        Shading::Shaded => cpu(model_view::shaded(posed, camera, size, false)),
-        Shading::Wireframe => cpu(model_view::shaded(posed, camera, size, true)),
+        Shading::Shaded | Shading::Wireframe => {
+            let canvas = model_view::shaded(posed, camera, size, shading == Shading::Wireframe);
+            if backdrop == crate::app::pose_background::Backdrop::Grid {
+                let bounds = posed.visible_bounds();
+                let texture = crate::app::pose_backdrop_gpu::over_canvas(gpu.device, gpu.queue, &canvas, camera, bounds);
+                if let Ok(id) = gpu.renderer.register_external_texture(&texture.create_view(&Default::default())) {
+                    return Texture::Gpu { id, _texture: texture };
+                }
+            }
+            cpu(canvas)
+        }
     }
 }
 

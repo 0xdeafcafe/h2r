@@ -105,8 +105,8 @@ fn flag(ui: &Ui, id: &str, tip: Tip<'_>, says: &str, on: &mut bool) {
     Property { id, tip, fixed: true, ..Property::default() }.show(ui, |w, _| {
         let [x, y] = ui.cursor_screen_pos();
         tick(ui, id, &tip, on, None);
-        let left = size::CHECK + space::TAB;
-        text(ui, &theme::paint(), x + left, y, size::FIELD, (w - left).max(0.0), t::DIM, says);
+        let left = size::CHECK + space::tab();
+        text(ui, &theme::paint(), x + left, y, size::field(), (w - left).max(0.0), t::DIM, says);
     });
 }
 
@@ -116,7 +116,7 @@ impl Open {
         let mut told = None;
         let _tight = ui.push_style_var(dear_imgui_rs::StyleVar::ItemSpacing([0.0; 2]));
         self.trying = None;
-        let foot = size::BUTTON + 2.0 * space::EDGE;
+        let foot = size::BUTTON + 2.0 * space::edge();
         scroll(ui, "##colour-many-changes", [room[0], (room[1] - foot).max(1.0)], || {
             self.wheel(ui);
             self.bands(ui);
@@ -127,13 +127,13 @@ impl Open {
         let words = format!("Keep {moved} {}", if moved == 1 { "change" } else { "changes" });
         let back = Button::new("colour-many-back", "Put back", "Every one as it was").key(Bound::Own("Esc")).off(off);
         let keep = Button::new("colour-many-keep", &words, "Keeps the changes, as one step of Undo").tone(Tone::Primary).key(Bound::Own("Return")).off(off);
-        let right = x + room[0] - space::EDGE;
+        let right = x + room[0] - space::edge();
         let keep_x = right - keep.natural(ui);
-        ui.set_cursor_screen_pos([keep_x - space::EDGE - back.natural(ui), y + space::EDGE]);
+        ui.set_cursor_screen_pos([keep_x - space::edge() - back.natural(ui), y + space::edge()]);
         if back.show(ui) {
             self.put_back();
         }
-        ui.set_cursor_screen_pos([keep_x, y + space::EDGE]);
+        ui.set_cursor_screen_pos([keep_x, y + space::edge()]);
         if keep.show(ui) {
             told = Some(Told::Keep);
         }
@@ -205,7 +205,7 @@ impl Open {
             }
         }
         on.ring(ui, &dl, false);
-        end_at(ui, [x, y + 2.0 * RADIUS + 2.0 * ROUND - space::ICON]);
+        end_at(ui, [x, y + 2.0 * RADIUS + 2.0 * ROUND - space::icon()]);
     }
 
     fn steer(&mut self, ui: &Ui, hand: Hand, here: [f32; 2]) {
@@ -238,7 +238,7 @@ impl Open {
         band(ui, id, words, "", &mut self.bands[n]);
         let open = self.bands[n];
         if open {
-            ui.dummy([1.0, space::ICON]);
+            ui.dummy([1.0, space::icon()]);
         }
         open
     }
@@ -247,7 +247,7 @@ impl Open {
         let ticked = |o: &Open, of: &dyn Fn(&super::Item) -> bool| o.items.iter().zip(&o.on).any(|(i, on)| *on && of(i));
         let colours = ticked(self, &|i| !i.picture);
         let strong = ticked(self, &|i| i.most > 1.0);
-        let apart = || ui.dummy([1.0, space::ICON]);
+        let apart = || ui.dummy([1.0, space::icon()]);
         if self.band(ui, 4, "colour-many-ready", "Ready-made") {
             for n in 0..READY.len() {
                 self.ready(ui, n);
@@ -298,8 +298,8 @@ impl Open {
             && self.band(ui, 5, "colour-many-copies", "Copies")
         {
             let [x, y] = ui.cursor_screen_pos();
-            ui.set_cursor_screen_pos([x + space::EDGE, y]);
-            paragraph(ui, &words, t::LABEL, ui.content_region_avail()[0] - space::EDGE);
+            ui.set_cursor_screen_pos([x + space::edge(), y]);
+            paragraph(ui, &words, t::LABEL, ui.content_region_avail()[0] - space::edge());
             end_at(ui, [x, ui.cursor_screen_pos()[1]]);
             apart();
         }
@@ -314,8 +314,8 @@ impl Open {
         let on = tight(ui, || touch(ui, &format!("##colour-many-ready-{n}"), [w, size::BAND], &tip));
         let dl = theme::paint();
         fill(&dl, on.min, on.max, on.ease(theme::FLAT_BUTTON, t::POPUP_HOVER, t::BUTTON_PRESS));
-        text(ui, &dl, x + space::EDGE, y, size::BAND, NAME_W, t::LABEL, name);
-        let (a, b) = ([x + space::EDGE + NAME_W, y + 5.0], [x + w - space::EDGE, y + size::BAND - 5.0]);
+        text(ui, &dl, x + space::edge(), y, size::BAND, NAME_W, t::LABEL, name);
+        let (a, b) = ([x + space::edge() + NAME_W, y + 5.0], [x + w - space::edge(), y + size::BAND - 5.0]);
         let place = |at: f64| a[0] + (b[0] - a[0]) * (at / BRIGHTEST) as f32;
         for pair in stops.windows(2) {
             dl.add_rect_across([place(pair[0].0), a[1]], [place(pair[1].0), b[1]], wheel::whole(ink(pair[0].1)), wheel::whole(ink(pair[1].1)));

@@ -279,14 +279,5 @@ pub fn declare_cloud_params(hub: &Hub) {
             }
         });
     }
-    // The painted cloud layers the map's item lists (clouds.md, "The
-    // painted clouds"): on, they fade out over the item's blend band as
-    // the volumetric layer fades in; off, both draw whole, for an A/B.
-    hub.declare_toggle_with(
-        "clouds.crossfade",
-        true,
-        "the sky's painted cloud layers below the blend band, the volumetric clouds above (off: both draw whole)",
-        sky_clouds::set_crossfade,
-    );
 }
 

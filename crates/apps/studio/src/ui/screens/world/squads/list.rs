@@ -15,6 +15,7 @@ use crate::app::EncounterAction as Do;
 use crate::ui::kit::button::Tool;
 use crate::ui::kit::field::{self, TextField};
 use crate::ui::kit::icon::Icon;
+use crate::ui::kit::rename::{self, Draft};
 use crate::ui::kit::row::{self, Column};
 use crate::ui::kit::tips::{Bound, Tip};
 use crate::ui::kit::tokens::{size, space};
@@ -44,6 +45,7 @@ pub(super) struct List {
     sorted: Option<(usize, bool)>,
     /// What is typed in the last line.
     typed: String,
+    pub(super) naming: Option<Draft<Target>>,
 }
 
 /// What the pane is drawn from.
@@ -107,6 +109,7 @@ impl List {
     fn turn(&mut self, view: usize) {
         if self.view != view {
             (self.view, self.sorted) = (view, None);
+            self.naming = None;
         }
     }
 
@@ -119,6 +122,7 @@ impl List {
             let typed = s.search.trim();
             all.retain(|e| find::fits(&e.cells.join(" "), typed).is_some());
         }
+        self.naming.take_if(|draft| !all.iter().any(|entry| entry.target == Some(draft.of)));
         if all.is_empty() && self.empty(s, searched, room) {
             return;
         }
@@ -247,6 +251,11 @@ impl List {
         scroll(ui, "##squad-rows", [w, (h - size::BAND).max(1.0)], || {
             for entry in &all {
                 let id = format!("{}-{}", VIEWS[self.view].0.to_lowercase().replace(' ', "-"), entry.n);
+                if let Some(target) = entry.target
+                    && names::rename_row(ui, s.state, target, &id, &mut self.naming, s.acts)
+                {
+                    continue;
+                }
                 let cells: Vec<&str> = entry.cells.iter().map(String::as_str).collect();
                 let picked = entry.target.is_some() && entry.target == picked_in(self.view, s.selected);
                 let on = row::table_row_with(ui, &id, Some(entry.icon), columns, &cells, picked, s.focused, None);
@@ -271,12 +280,20 @@ impl List {
                 if off.is_none() && self.view != GAME && (on.key(ui, Key::Delete) || on.key(ui, Key::Backspace)) {
                     s.acts.push(Do::Remove(target));
                 }
+                let can_rename = self.view < PROBLEMS && names::can_rename(target);
+                let mut naming = can_rename && rename::requested(ui, &on);
                 if let Some(_menu) = menu::context(ui, &id, &on) {
+                    if can_rename {
+                        naming |= names::rename_menu(ui);
+                    }
                     #[cfg(feature = "native")]
                     if matches!(self.view, SQUADS | GAME) {
                         take_row(s, self.view, entry.n);
                     }
                     thing_menu(ui, target, off, s.acts);
+                }
+                if naming {
+                    self.naming = names::draft(s.state, target);
                 }
             }
             if self.view != SQUADS || s.full.is_some() {

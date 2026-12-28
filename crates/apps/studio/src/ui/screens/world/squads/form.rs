@@ -15,6 +15,7 @@ use crate::ui::kit::field::{Combo, Number};
 use crate::ui::kit::form::{self, Property};
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::menu::{self, MenuRow};
+use crate::ui::kit::rename::Draft;
 use crate::ui::kit::row::Row;
 use crate::ui::kit::tips::{Bound, Tip};
 use crate::ui::kit::tokens::{self as t, size, space};
@@ -26,11 +27,14 @@ use crate::viewport::encounters::area_of;
 pub(super) struct Form {
     folded: Vec<&'static str>,
     typed: Typed,
+    name_field: Option<Draft<Target>>,
+    row_name: Option<Draft<Target>>,
+    parent: Option<Target>,
 }
 
 impl Default for Form {
     fn default() -> Self {
-        Self { folded: vec!["squad-more"], typed: None }
+        Self { folded: vec!["squad-more"], typed: None, name_field: None, row_name: None, parent: None }
     }
 }
 
@@ -59,6 +63,11 @@ struct Part {
 }
 
 impl Form {
+    pub(super) fn reset_names(&mut self) {
+        self.name_field = None;
+        self.row_name = None;
+    }
+
     /// Its rows. The caller has said why there are none.
     pub(super) fn show(&mut self, about: &mut About<'_>, target: Target, room: [f32; 2]) {
         let ui = about.ui;
@@ -72,6 +81,10 @@ impl Form {
                 },
                 _ => (target, None),
             };
+            if self.parent != Some(whole) {
+                self.reset_names();
+                self.parent = Some(whole);
+            }
             self.fields(about, whole, |f| f.name == "name");
             match whole {
                 Target::Squad(s) => self.squad(about, s, part),
@@ -89,7 +102,14 @@ impl Form {
     }
 
     fn fields(&mut self, about: &mut About<'_>, target: Target, which: impl Fn(&Field) -> bool) {
-        let mut sheet = Sheet { ui: about.ui, state: about.state, names: about.names, typed: &mut self.typed, acts: &mut *about.acts };
+        let mut sheet = Sheet {
+            ui: about.ui,
+            state: about.state,
+            names: about.names,
+            typed: &mut self.typed,
+            naming: &mut self.name_field,
+            acts: &mut *about.acts,
+        };
         sheet.fields(target, which);
     }
 
@@ -194,7 +214,7 @@ impl Form {
                     does: "An area of the zone, which orders send squads to",
                 })
                 .collect();
-            rows(about, &parts, None, None);
+            rows(about, &parts, None, None, &mut self.row_name);
         }
         let does = "Gives each firing point of the zone the piece of walkable ground it stands on";
         if wide(ui, &Button::new("squad-bind", "Bind to the walkable ground", does).icon(Icon::Link)) {
@@ -216,7 +236,7 @@ impl Form {
             })
             .collect();
         if self.band(about.ui, "squad-in-group", "Squads", &parts.len().to_string()) {
-            rows(about, &parts, None, None);
+            rows(about, &parts, None, None, &mut self.row_name);
         }
     }
 
@@ -286,7 +306,7 @@ impl Form {
             about.acts.push(Do::Arm((!on).then_some(placing)));
         }
         if open {
-            rows(about, parts, Some(whole), picked);
+            rows(about, parts, Some(whole), picked, &mut self.row_name);
         }
         open
     }
@@ -325,13 +345,16 @@ fn main(f: &Field) -> bool {
 
 /// Rows of things. One pressed is picked, and one picked, pressed again,
 /// gives `whole` back.
-fn rows(about: &mut About<'_>, parts: &[Part], whole: Option<Target>, picked: Option<Target>) {
+fn rows(about: &mut About<'_>, parts: &[Part], whole: Option<Target>, picked: Option<Target>, naming: &mut Option<Draft<Target>>) {
     let ui = about.ui;
     for (n, part) in parts.iter().enumerate() {
         let on = picked == Some(part.target);
         let wrong = names::wrong(about.findings).any(|f| f.target.is_some_and(|of| concerns(about.state, part.target, of)));
         let icon = if wrong { Icon::Warning } else { names::icon(part.target) };
         let id = format!("squad-{}-{n}", part.target.kind());
+        if names::rename_row(ui, about.state, part.target, &id, naming, about.acts) {
+            continue;
+        }
         let off = removal_off(about.state, part.target);
         let mut row = Row::new(&id, &part.words).list().icon(icon).note(&part.note).does(part.does).selected(on, about.focused);
         if off.is_none() {
@@ -345,8 +368,16 @@ fn rows(about: &mut About<'_>, parts: &[Part], whole: Option<Target>, picked: Op
         } else if hit.clicked {
             about.acts.push(Do::Select(if on { whole } else { Some(part.target) }));
         }
+        let can_rename = names::can_rename(part.target);
+        let mut rename = can_rename && hit.rename;
         if let Some(_menu) = menu::context(ui, &id, &hit.at) {
+            if can_rename {
+                rename |= names::rename_menu(ui);
+            }
             thing_menu(ui, part.target, off, about.acts);
+        }
+        if rename {
+            *naming = names::draft(about.state, part.target);
         }
     }
 }

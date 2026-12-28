@@ -115,6 +115,8 @@ fn the_strings_stay_the_page_when_a_screen_is_picked_and_undo_has_their_words() 
     app.open_page("strings").unwrap();
     app.dispatch(Action::Menus(MenusAction::Pick(Front::Ours(OURS.to_owned()))));
     assert_eq!(app.front_page(), Page::Link(LinkPage::Strings));
+    app.sync_bench();
+    assert_eq!(app.front_page(), Page::Link(LinkPage::Strings), "the next frame keeps the Strings page in front");
     let typed = |app: &mut App| {
         let key = DraftKey { map: "tiny".into(), language: "en".into(), id: "0x01".into(), package: "mine".into() };
         app.string_drafts.set(key, "Hi".into());

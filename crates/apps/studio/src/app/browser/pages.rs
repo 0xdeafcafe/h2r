@@ -22,6 +22,9 @@ use crate::app::tag_doc::{Access, TagAction};
 use crate::app::{NavAction, kinds, tag_api};
 use crate::web::gated;
 
+#[path = "restart.rs"]
+mod restart;
+
 /// One tab.
 #[derive(Clone, Debug)]
 pub struct Tab {

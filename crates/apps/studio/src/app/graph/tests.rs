@@ -172,6 +172,7 @@ fn addresses_parse_and_print_the_same_text() {
         "tag:bitm:objects\\pixels#image/0",
         "tag:bitm:objects\\pixels@beta#image/0",
         "tag:snd!:sound\\a",
+        "tag:bitm:#17",
         &format!("raw:{}", raw(7)),
         "place:lockout/crates/7",
         "pkg:br-tuning",

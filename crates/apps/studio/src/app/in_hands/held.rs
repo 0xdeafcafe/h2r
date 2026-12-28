@@ -1,6 +1,6 @@
 //! A weapon as the game holds it in the first person: the gun and the hands
 //! round it, still, for the VR page's Hold view
-//! (docs/apps/studio/design/vr.md, "Hold").
+//! (docs/apps/studio/design/vr.md, "Weapons").
 
 use assets::ResourceFiles;
 use map::FourCC;

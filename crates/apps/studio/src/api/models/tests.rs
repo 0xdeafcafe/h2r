@@ -798,6 +798,45 @@ fn the_kits_copied_first_person_view_is_checked_and_its_failure_named() {
 }
 
 #[test]
+fn model_render_rejects_an_unknown_backdrop_before_using_a_gpu() {
+    let (d, mut app, mut api) = court("bad-backdrop", &content_kit::fixture::kitted().bytes);
+    let out = d.path("bad.png");
+    let got = api.call(&mut app, m::MODEL_RENDER, json!({
+        "tag": "pogo_unsc", "map": "court", "backdrop": "space", "out": out.display().to_string()
+    })).unwrap_err();
+    assert_eq!(got.code, code::INVALID_PARAMS);
+    assert!(got.message.contains("backdrop"));
+    assert!(!out.exists());
+}
+
+#[test]
+#[ignore = "needs a Halo 2 disc and a GPU; set H2_DISC and optionally RUSH_KEEP"]
+fn disc_warthog_grid_captures_wide_tall_and_small_panes() {
+    let disc = std::env::var_os("H2_DISC").map_or_else(
+        || Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../disc/halo2.iso"),
+        PathBuf::from,
+    );
+    let temp = Dir::new("warthog-grid");
+    let folder = std::env::var_os("RUSH_KEEP").map_or_else(|| temp.path("shots"), |p| PathBuf::from(p).join("preview-grid"));
+    let mut app = App::new();
+    app.set_data_root(temp.path("data"));
+    app.dispatch(Action::OpenSource(disc));
+    let mut api = Api::new();
+    for (name, [w, h]) in [("wide", [1200, 480]), ("tall", [340, 720]), ("small", [184, 144])] {
+        let out = folder.join(format!("warthog-{name}.png"));
+        let r = call(&mut api, &mut app, m::MODEL_RENDER, json!({
+            "tag": r"vehi:objects\vehicles\warthog\warthog", "map": "coagulation",
+            "size": [w, h], "backdrop": "grid", "out": out.display().to_string()
+        }));
+        assert_eq!(r["backdrop"], "grid", "{r}");
+        assert_eq!(r["plain"], Value::Null, "{r}");
+        assert!(r["covered"].as_u64().unwrap_or(0) > 0, "{r}");
+        let png = image::open(&out).unwrap();
+        assert_eq!([png.width(), png.height()], [w, h]);
+    }
+}
+
+#[test]
 fn a_render_is_refused_in_a_git_checkout() {
     let (d, mut app, mut api) = court("git", &content_kit::fixture::kitted().bytes);
     let repo = d.path("repo");
@@ -1120,4 +1159,30 @@ fn disc_a_hammers_glow_moves_with_the_time_asked_for() {
         assert!(moved.iter().filter(|n| **n > 50).count() >= 2, "lit {lit}: the glow swings: {moved:?}");
         assert_eq!(other(8.0), 0, "lit {lit}: it is back after its swing");
     }
+}
+
+#[test]
+fn model_render_light_uses_its_own_backdrop_and_keeps_the_windows_settings() {
+    use super::{Backdrop, P, render_light};
+
+    let mut app = App::new();
+    app.model_view.backdrop = Backdrop::Grid;
+    app.pick_object_light(Some("Studio")).unwrap();
+    app.preview_light.brightness = 175.0;
+    let (backdrop, (light, brightness)) = render_light(&mut app, &P(&json!({"backdrop": "level"})), "ground").unwrap();
+    assert_eq!((backdrop, light.name.as_str(), brightness), (Backdrop::Level, "Daylight", 175.0));
+
+    app.pick_object_light(Some("Daylight")).unwrap();
+    let (_, (light, _)) = render_light(&mut app, &P(&json!({})), "ground").unwrap();
+    assert_eq!(light.name, "Daylight");
+    let (_, (light, brightness)) = render_light(&mut app, &P(&json!({"backdrop": "plain", "light": "studio", "brightness": 250})), "ground").unwrap();
+    assert_eq!((light.name.as_str(), brightness), ("Studio", 250.0));
+    let (_, (light, brightness)) = render_light(&mut app, &P(&json!({"backdrop": "grid", "brightness": null})), "ground").unwrap();
+    assert_eq!((light.name.as_str(), brightness), ("Studio", 100.0));
+    for params in [json!({"light": "moon"}), json!({"light": false}), json!({"brightness": 401})] {
+        let why = render_light(&mut app, &P(&params), "ground").unwrap_err();
+        assert_eq!(why.code, code::INVALID_PARAMS);
+    }
+    assert_eq!(app.object_light().name, "Daylight");
+    assert_eq!(app.preview_light.brightness, 175.0);
 }

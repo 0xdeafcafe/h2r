@@ -23,7 +23,7 @@ use content_kit::stage::texture::Image;
 use content_kit::stage::timing;
 use map::{Map, ResourceFile};
 use serde::{Deserialize, Serialize};
-use sky_edit::{Art, Cut, Kind, Layer, Panorama, Pictures, Ramp, Ramps, Sky};
+use sky_edit::{Art, Cut, Panorama, Pictures, Ramp, Ramps, Sky};
 use skybox::{Cutter, Files, Held};
 use tag_repo_build::extract::{MapSource, SharedFiles};
 use tags::repo::TagSource;
@@ -79,13 +79,13 @@ pub struct Worn {
 #[derive(Clone, Debug, PartialEq)]
 pub struct Dressed {
     pub dome: Dome,
-    /// The document and its files, of a sky with pieces in it, until they are
-    /// cut from the disc ([`Dressed::cut`]).
-    pub pieces: Option<Arc<(Sky, Arc<Files>)>>,
+    /// The document and its files, of a sky with more to it than a dome, its
+    /// pieces or its clouds, until those are made ([`Dressed::cut`]).
+    pub parts: Option<Arc<(Sky, Arc<Files>)>>,
     pub worn: Worn,
-    /// The source of the map's clouds with depth (`Sky::depth`); empty for
-    /// none.
-    pub clouds: String,
+    /// The source of the map's clouds with depth, once the painted ones they
+    /// stand in for are made (`Sky::depth_source`).
+    pub clouds: Option<String>,
     /// What of the document the build could not do, for the report.
     pub notes: Vec<String>,
 }
@@ -296,20 +296,21 @@ fn drawn(sky: &Sky, loaded: &Loaded, eye: [f32; 3], rows: usize) -> Result<Dress
         let of = (&stand, &sky.backdrop, sky.turn, sky.follows);
         text.extend(serde_json::to_vec(&of).map_err(|e| Error::Sky(e.to_string()))?);
     }
-    // A sky with none has the key it had before there were any.
-    text.extend_from_slice(sky.depth.as_bytes());
+    if let Some(clouds) = sky.depth(hour) {
+        text.extend_from_slice(format!(" {clouds:?}").as_bytes());
+    }
     let key = tags::repo::hex(&tags::repo::sha256(&text));
     let dome = Dome { picture: Arc::new(picture), sky: None, haze, fog, beyond };
-    Ok(Dressed { dome, pieces: None, worn: Worn { key, hour, lamp }, clouds: sky.depth.clone(), notes })
+    Ok(Dressed { dome, parts: None, worn: Worn { key, hour, lamp }, clouds: None, notes })
 }
 
 /// `bytes`, the map `map` as it is built, with the clouds with depth of the
 /// template's sky in it. No tag of the map names them, so a build over the
 /// last one has dropped them and they are laid each time.
 pub(crate) fn lay_clouds(bytes: Vec<u8>, template: &crate::Template, map: &str) -> Result<Vec<u8>> {
-    let Some(worn) = template.worn.as_ref().filter(|worn| !worn.clouds.is_empty()) else { return Ok(bytes) };
+    let Some(clouds) = template.worn.as_ref().and_then(|worn| worn.clouds.as_ref()) else { return Ok(bytes) };
     timing::starts(progress::CLOUDS);
-    let built = workspace::lay_clouds(&bytes, map, &worn.clouds);
+    let built = workspace::lay_clouds(&bytes, map, clouds);
     built.map(|b| b.bytes).map_err(|why| Error::Sky(format!("its clouds with depth: {why}")))
 }
 
@@ -407,37 +408,10 @@ impl<'a, R: Read + Seek> Opens<'a, R> {
 pub fn from_package(sources: &Path, eye: [f32; 3]) -> Result<Option<Dressed>> {
     let Some(sky) = read(sources)? else { return Ok(None) };
     let loaded = load(sources, &sky);
-    let mut out = dress(&sky, &loaded, eye, ROWS)?;
-    if sky.pieces().next().is_some() {
-        out.pieces = Some(Arc::new((sky, loaded.files)));
-    }
-    Ok(Some(out))
-}
-
-/// The dome's picture as a build stores it, and as it is with the clouds
-/// painted that stand back for the ones with depth: for a game that has none
-/// with depth. Nothing for a sky that has no such clouds.
-pub fn with_clouds_painted(sources: &Path) -> Result<Option<[Vec<u8>; 2]>> {
-    let Some(sky) = read(sources)? else { return Ok(None) };
-    let Some(whole) = all_painted(&sky) else { return Ok(None) };
-    let loaded = load(sources, &sky);
-    let stored = |sky: &Sky| {
-        // The picture is the same from anywhere.
-        let dressed = dress(sky, &loaded, [0.0; 3], ROWS)?;
-        content_kit::stage::sky::stored(&dressed.dome.picture).map_err(|e| Error::Sky(e.to_string()))
-    };
-    Ok(Some([stored(&sky)?, stored(&whole)?]))
-}
-
-/// `sky` with every cloud painted, when some stand back.
-fn all_painted(sky: &Sky) -> Option<Sky> {
-    let stands_back = |layer: &Layer| layer.hidden && matches!(layer.kind, Kind::Clouds(_));
-    if sky.depth.is_empty() || !sky.layers.iter().any(stands_back) {
-        return None;
-    }
-    let mut out = Sky { depth: String::new(), ..sky.clone() };
-    out.layers.iter_mut().filter(|l| stands_back(l)).for_each(|l| l.hidden = false);
-    Some(out)
+    let out = dress(&sky, &loaded, eye, ROWS)?;
+    // Loaded with the pictures for the pieces alone.
+    let files = if sky.pieces().next().is_some() { loaded.files } else { Arc::new(files(sources, &sky)) };
+    Ok(Some(out.with_parts(&sky, files)))
 }
 
 /// Writes down in `sources` what the map was built with, or that it wore no
@@ -454,26 +428,38 @@ pub(crate) fn keep(sources: &Path, worn: Option<&Worn>) -> std::io::Result<()> {
 }
 
 impl Dressed {
-    /// The sky with its pieces cut from `disc`, ready to go into a map as the
-    /// folder `folder` of tags.
+    /// It with what `sky`, the document it is, has besides a dome.
+    pub(crate) fn with_parts(mut self, sky: &Sky, files: Arc<Files>) -> Dressed {
+        let more = sky.pieces().next().is_some() || sky.has_clouds(self.worn.hour);
+        self.parts = more.then(|| Arc::new((sky.clone(), files)));
+        self
+    }
+
+    /// The sky with its pieces cut from `disc` and its clouds a part of their
+    /// own, ready to go into a map as the folder `folder` of tags.
     pub(crate) fn cut(
         &mut self,
         folder: &str,
         disc: &impl Disc,
     ) -> Result<()> {
-        let Some(of) = self.pieces.take() else { return Ok(()) };
+        let Some(of) = self.parts.take() else { return Ok(()) };
         timing::starts(progress::SKY);
         let (sky, files) = &*of;
         let hour = self.worn.hour;
-        let painted = sky.is_painted(hour).then(|| {
-            let Image { width, height, pixels } = Image::clone(&self.dome.picture);
-            skybox::Picture { width, height, rgba: pixels }
-        });
+        let painted = if sky.has_clouds(hour) {
+            files.painted(sky, hour, ROWS).map_err(|e| Error::Sky(e.to_string()))?
+        } else {
+            sky.is_painted(hour).then(|| {
+                let Image { width, height, pixels } = Image::clone(&self.dome.picture);
+                skybox::Picture { width, height, rgba: pixels }.into()
+            })
+        };
         let made = with_files(maps_of(sky), files, &|name: &str| disc.open(name), |sources| {
             skybox::build::prepare(sky, hour, painted, folder, &mut Cutter::default(), sources)
         });
         let made = made.map_err(|e| Error::Sky(e.to_string()))?;
         self.notes.extend(made.notes.iter().cloned());
+        self.clouds = sky.depth_source(hour, &made.clouds);
         // With every piece left out it is the dome that any other is.
         self.dome.sky = (!made.is_empty()).then(|| Arc::new(made));
         Ok(())

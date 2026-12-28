@@ -42,6 +42,11 @@ pub struct Shown {
 }
 
 impl Shown {
+    /// The named lists whose folds the tab has set.
+    pub(crate) fn restart_folds(&self, tag: TagId) -> impl Iterator<Item = (&str, bool)> {
+        self.decided.get(&tag.0).into_iter().flatten().map(move |path| (path.as_str(), self.is_open(tag, path)))
+    }
+
     pub fn is_open(&self, tag: TagId, path: &str) -> bool {
         self.open.get(&tag.0).is_some_and(|s| s.contains(path))
     }
@@ -390,7 +395,7 @@ pub fn notes(layout: &Layout) -> Vec<Value> {
 pub(super) fn note_line(ui: &Ui, text: &str) {
     let [x, y] = ui.cursor_screen_pos();
     ui.set_cursor_screen_pos([x + sheet::LEAD, y + 2.0]);
-    let width = (ui.content_region_avail()[0] - sheet::LEAD).min(sheet::LABEL + sheet::VALUE);
+    let width = (ui.content_region_avail()[0] - sheet::LEAD).min(sheet::label_width() + sheet::VALUE);
     paragraph(ui, text, theme::DIM, width.max(1.0));
     touch::end_at(ui, [x, ui.item_rect_max()[1] + 4.0]);
 }

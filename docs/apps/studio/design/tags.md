@@ -28,7 +28,7 @@ What each field type edits is in [tag-fields.md](../tag-fields.md).
 |---|---|---|
 | A step of the path | Goes there | Right click: its siblings |
 | Edits apply to | **Only here**, **Everywhere on this map** or **In every map**, with all that uses the tag ([click-to-edit.md](../click-to-edit.md#only-here-everywhere-on-this-map-in-every-map)) | ⌥⌘E. Gold edge while it is not every map |
-| Find a field | Results at the left of the form | ⌘F. Up and Down walk them and the form follows |
+| Find a field | Results at the left of the form, including flag names | ⌘F. Up and Down walk them and the form follows |
 | Form, Bytes | The same field in the other view | ⌘⇧B |
 | Vehicle, Biped, Weapon | Its model and how it is put together, under the same bar | A tag opens on its form. A material, an effect or a sky opens on this view |
 
@@ -53,6 +53,22 @@ side. A number with two ends, a vector or an angle pair shares the column.
 
 A blue bar is a change for every level. A gold bar is a change for this level
 alone, and the grey words after the field say what it is everywhere else.
+
+### Flags
+
+A field with more than ten named flags starts compact. It shows every
+named flag that is on or changed, then fills up to eight in definition
+order. Turning off a visible flag leaves it in place while the box is
+closed. **Show all** opens the list in place, with search at the top and
+unnamed bits at the end. **Show fewer** closes it. Studio keeps the
+open choice for the field name as you move between tags.
+
+**Find a field** matches flag names. Following one of those results
+opens that box and shows its matches. The local search accepts words in
+any order or a number such as `bit 7`. Return flips the only match or
+moves to the first. Escape clears the words, then closes the box.
+Arrows move through the shown flags and the fold. The row menu can
+turn all bits on or off, copy the whole value or paste it.
 
 ## Steer in 3D
 
@@ -96,20 +112,21 @@ The order of a camera track's points is not checked here; the
 [camera track editor](../camera-tracks.md) says when they are out of order.
 
 A controller works the dialog only while Studio is the window in front and no
-game on this machine is being played.
+game on this machine is being played. In the [browser](../../studio-web/web-editor.md#steer-in-3d), the mouse and keyboard work the same dialog over the model read by the page.
 
 ## Library
 
 | Part | Does |
 |---|---|
-| Pieces, Tags, Art | Things to place, every tag by folder, or the art bible's cards and articles where there are some |
+| [Larger pictures](upscale.md) | Check space and time, build a local 2x or 4x pack, stop a build or switch the pack on for the next level |
+| Pieces, Tags, Art | Things to place, the Library's tags, or the art bible's cards and articles where there are some |
 | All levels | All levels, this level, changed, favourites. Changed is your own: edits not saved and what your packages change. A tag changed by a package that ships with the game has the package's name on its row |
 | Click, double click | Selects and shows its card, opens it |
 | Drag | To the World, a field, a folder, a package |
 | Right click | Open, open in a new tab, what uses it, make a copy, bring into the open level, **Put in** the package, take out as a file, favourite, copy its path. What needs a level that has the tag is off and says so |
 | Search | Names and paths; `h1` and `h3` bring those games' tags. A class's name or code (`weapon`, `weap:`) narrows to it |
 | Follows | The tag in front. On this level's tags, also the tag of what is picked in the World (`LibraryUi::follow_placed`) |
-| Filter | Beside the search: by folder or by class, the classes, the origins, the levels, **Go to the open tag** |
+| Filter | Beside the search, arrange by folder, by class or [by thing](#by-thing). Choose classes, origins and levels or **Go to the open tag** |
 | New tag | Makes one beside the tag picked. Held, right-clicked, or Down on it, it lists everything else there is to make |
 
 ## Beside the form
@@ -121,12 +138,25 @@ game on this machine is being played.
 | Used by, Uses | Tags and levels, grouped, with a count on the tab. Double click opens at the field. **Outline in the level** in Used by frames each placement the tag is in ([world.md](world.md#where-a-tag-is-used)) |
 | History | Kept points; a click compares, **Put back** restores. Under them the saved changes that touched the tag |
 
-**Turret** and the like stand over the preview when the model takes parts, and
-**Lit from** under them: the spot of the open level the model is lit from
-([level-lights.md](../level-lights.md#the-light-of-an-objects-picture)). A model
-whose materials move has **Run** and the time to drag under that
-([level-lights.md](../level-lights.md#what-moves-in-it)). The card
-over a tag shows its model in the same light at the same time.
+The **Backdrop** choice is shared by the offline asset previews. **Grid** is
+the default, with blue lines every world unit, stronger lines every ten
+units and a soft shadow at the model's foot. **Plain** uses an even dark
+background. **Level** draws the open level behind the object. **Lit from**
+offers Studio, Daylight and the open level's spots. Grid and Plain default to
+Studio. Level defaults to a light from the level. **Brightness** goes from
+25% to 400%. Double-click it to restore 100%. The bulb switches to plain
+colours. Studio remembers the backdrop, light and brightness.
+
+The preview fits the visible model to the area left by the bars and labels.
+Drag to orbit around the model and scroll towards the pointer. Resizing the
+pane or changing a variant refits the view until you move the camera. Press
+**F** or **See it whole** to frame the model again.
+
+The settings above the picture use one aligned column for their names
+and one for their controls. **Parts** sits beside **Variant** when there are
+parts to choose. If the materials move, **Time** and the run button appear.
+The tag's hover card shows its framed model in Studio light at 100%.
+[Preview lighting](../level-lights.md#the-light-of-an-objects-picture)
 
 **Levels it is for** gives a saved change to the open level, every level with
 the tag, the multiplayer or campaign ones, or those ticked in a list with a
@@ -139,46 +169,88 @@ level has already is merged into ([string-ids.md](../string-ids.md)).
 
 ## Trying it in the game
 
-**Try it** puts the tag in the open level, in ick's own game, with you beside
-it. The pane shows the game's picture. A click in it gives the game the keys,
-the mouse and the controller; Escape gives them back.
+**Try it** uses **Range** by default. Choose **Open level** beside the
+button to use the level in the editor. Studio remembers the choice in
+`[Studio][TryIt]`. Both use the running game. In the browser the buttons
+are off and the pane explains why.
 
-| Tab | Kinds | Try it | While it is tried |
+| Tab | Kinds | Try it | While playing |
 |---|---|---|---|
-| Drive | vehicle | You sit in the driver's seat | **Upright**, **Ramp**, **Slope**, **Drop**, the seat |
-| Fire | weapon, projectile, effect | You hold it, or the first weapon that fires it | Boards 5, 10, 20 and 30 units off, the weapon |
-| Damage | model, vehicle, biped, crate | One stands before you | The weapon |
+| Drive | Vehicle | You sit in the driver's seat | **Upright**, **Ramp**, **Slope**, **Drop**, the seat |
+| Fire | Weapon, projectile, effect | You hold it or the first weapon that fires it | Boards 5, 10, 20 and 30 units away, the weapon |
+| Damage | Model, vehicle, biped, crate | The object stands in front of you | Shoot it and watch its parts, body and shield. Choose another weapon |
 
-With no game running, a try starts one at rest and begins as soon as the
-level is there: `Starting the game to drive this`, with **Cancel**.
+The still keeps its framing during setup. **Cancel** stops setup. The pane
+switches to the player's view on a fresh game frame after the player takes
+the seat or weapon. A failed start leaves the still and the reason in the
+pane. Click the game picture for keyboard, mouse and controller input.
+**Start over** makes a new subject. Escape or **Get out** ends the trial.
+Leaving the pane for 30 frames also ends it.
 
-**Start over** makes a new one at the start. **Stop** puts everything back.
+Damage also works offline. Click a part to show its next damage state,
+**Destroy it** to leave nothing or **Mend it** to make it new
+([model.damage.hit](../model-tab.md#hitting-it)). Those hits belong to
+the still. The game supplies its own damage states during a trial.
 
-Damage starts with ick's own picture and a list of the parts: a click on a
-part hurts it until its next state shows, **Destroy it** leaves nothing, and
-**Mend it** makes it new
-([model.damage.hit](../model-tab.md#hitting-it)). It needs no game.
+### Range
 
-```text
- y                 +-----+          a ramp at 30 degrees, open at its end
- |    start        |ramp>|
- +--x  o>    | |  | |    | |        boards, when something is fired
-             +---------+-------+
-             | slope > | deck  |    15 degrees up to a drop of 4 units
-             +---------+-------+
-```
+`play/try_it/range.rs` takes a play snapshot with the open level's edits.
+A worker builds a private map with the starter template, the subject and
+its dependencies, and the weapons available to the picker. Studio starts
+that map in place of its own game. The level stays open in the editor.
+Ending the trial closes the range game, releases the temporary map and
+restores the editor camera. A previous game session ends when the range
+starts.
 
-| Question | Answer |
-|---|---|
-| Where | On live instances (`world.instance.set`) in clear air over the level, near where the World looks, else over a player start. The [content stage](../content-stage.md) is another map: it has not the edited tag, and loading it would drop the level |
-| No room, or a game whose instances hold nothing up | On the ground where the World looks. **Ramp** and **Slope** are off, and **Drop** lets go from 5 units up |
-| An edit | Reaches the thing as it is typed. A field read only when an object is made makes it again where it is, 0.4 s after the last key, and you get back in |
-| What comes back at the end | The player's place, what they held, Edit or Play, the World's camera and its picture. What was made is deleted |
-| What does not | The level's own time: while a tag is tried the simulation runs, so its actors and vehicles carry on. The tag's edits stay |
-| What ends it | **Stop**, another page or tab for half a second, **Edit**, or the level loading again |
-| The [subject](../live-editors.md#the-subject) | Does not stand meanwhile |
+`play/try_it/course.rs` builds an 80 by 60 floor, ramp, slope, drop, bumps,
+wall and targets. The same brushes supply the visible faces and collision.
+The player starts facing the targets. There are no AI squads to navigate.
+The floor tiles and sky use the grid colours, line spacing and glow from
+`app/pose_background.rs`. The game filters the tiles with distance.
 
-One call is out at a time (`play::try_it::Step`), in the order it lists.
+**Range options** beside the location picker contains **Ground and Chief
+effects**. It starts on and Studio remembers it. Reduced motion keeps the
+faint contact glow and omits the spreading rings. The range takes both
+settings at launch.
+
+`play/try_it/effects.rs` adds tags to the temporary map alone. The level,
+saved edits, packages and exports keep their own materials.
+
+* The grid inherits the floor's physical properties. Its material effects
+  add a soft decal and a sequence of widening circles in the grid colour.
+  The last fades about a second after contact. Footsteps, body hits and
+  shots use free effect slots. Landing and large impact entries have a
+  larger circle. The circles cross the lines freely. Their size comes
+  from the contact kind. Rolling tyres leave brief marks and skids are
+  brighter. Marks depend on the game reporting a contact and following
+  the wheel. A stopped wheel gives no continuous contact effect.
+* The player's body and first-person arms use private render models.
+  Thin highlights pick out texture boundaries on dark plates. Where the
+  model's sections are readable, `play/try_it/effects/armour/edges.rs`
+  traces their UV seams and sharp folds into the same pictures.
+  The visor has a soft reflection. The vehicle and weapon keep their
+  materials, even if they share a shader with the player. A damage trial
+  of the player's own biped keeps that biped's original body. Use the
+  game's vehicle exit control to walk beside the vehicle in the range.
+
+`play/try_it/live.rs` finds each changed field by tag and path in the
+range's tag table and translates references for a conditional write.
+A field read at creation makes the subject again after 0.4 seconds of
+quiet and puts the driver back in. The pane says when a change needs a
+restart, including list and resource changes. End the trial and choose
+**Try it** again to rebuild the range. The edits stay in the document.
+
+### Open level
+
+`play/try_it/stage.rs` lays temporary instances above the open level near
+the World camera or a player start. If space or collision is unavailable,
+the player uses the ground. **Ramp** and **Slope** are off and **Drop**
+lets go from 5 units up. Studio removes the stage and restores the player's
+place, weapon, camera and Edit or Play mode. Time passes in the level.
+
+Both places use [the same API](../agent-api/agent-api-pairing.md#trying-a-tag-in-the-game)
+and send one call at a time (`play::try_it::Step`). The normal
+[subject](../live-editors.md#the-subject) stays out of the way.
 
 ## Bytes
 
@@ -210,9 +282,63 @@ be read and not typed over. How it works: [bytes-lens.md](../bytes-lens.md).
 | Lists | `tag.block.add`, `tag.block.insert`, `tag.block.duplicate`, `tag.block.move`, `tag.block.remove`, `tag.take` |
 | One level | `tag.level.choose`, `tag.level.list`, `tag.level.move`, `tag.level.clear` |
 | Only here | `tag.own.read`, `tag.own.list`, `tag.own.make`, `tag.own.share` |
-| Search | `tag.find`, `tag.search`, `library.list` |
+| Search | `tag.find`, `tag.search`, `library.list`, `library.thing` |
 | Names | `string_id.list`, `string_id.uses`, `string_id.rename`, `string_id.merge` |
 | The package | `tag.save`, `patches.picker`, `patches.rescope` |
 | Beside it | `tag.changes`, `tag.uses`, `tag.refs`, `tag.checkpoint.list`, `tag.checkpoint.restore`, `game.preview` |
 | In the game | `preview.try`, `preview.do`, `preview.stop`, `preview.state`, `model.damage.hit` |
 | Bytes | `tag.bytes`, `edit.raw.append` |
+
+## By thing
+
+In the Library choose **By thing** and open **Weapons**, then **Sniper
+rifle**. Its row opens the weapon and shows its picture on hover. The
+first child is the weapon tag. Open a part to see its tags. A mounted gun
+is a link to a weapon with its own parts.
+
+Membership follows tag references in the level or across the Library.
+The path supplies a fallback name only. Each walk visits a tag once and
+stops at another thing. Two or more distinct things using a part put it
+in **Shared with others** under each owner. This section starts closed
+and gives the number of owners on each row. A common effect and its
+pictures stay out of the way without losing the links. **Everything
+else** groups the remaining tags by class.
+
+Filters keep the parents of matching tags. Search puts matching things
+before individual tags. **Go to the open tag** prefers the thing itself
+over a link to it. The Library and the agent read the same parts from
+the reference index.
+
+| Kind | Tags that start a thing |
+|---|---|
+| Weapons, Vehicles, Equipment | `weap`, `vehi`, `eqip` |
+| Characters | A biped or creature (`bipd`, `crea`). The AI definitions that choose it belong with it |
+| Scenery and machines | Scenery, crates, machines, controls, light fixtures and sound scenery |
+| Levels and skies | A scenario (`scnr`) or sky (`sky`) |
+| Menus and HUD | Screens, screen collections, shared UI and HUD globals. A weapon's HUD interface belongs with the weapon |
+
+`app/graph/things.rs` groups parts by class. Models include collision and
+physics. Animations, pictures and materials, shots and damage, effects,
+sounds, behaviour and variants, HUD and text, and structure and weather
+each have a section. Unclassified dependencies go in **Other parts**.
+**Other things** holds links. The menu acts on the selected tag. **Bring
+into** uses the existing copy operation with dependencies.
+
+Three relationships need more than the class of the target.
+
+- **In your hands** joins the model and animation graph in
+  `weap.first_person` to the hands from `matg.player_representations`.
+  Multiplayer representations 2 and 3 use weapon entries 0 and 1
+  (`app/in_hands.rs`). A representation's hands and body also belong
+  to its unit.
+- **Behaviour and variants** includes the `char` definitions that point
+  back to a character. The model's variant and damage blocks, the
+  weapon's HUD and its projectile effects use ordinary outgoing links.
+- **All levels** walks each map's own copies before combining results by
+  class and path. One weapon in ten maps still counts as one owner.
+  Counts use the whole scope before row filters. A repeated link or a
+  loop adds no owners.
+
+An explicit name or a level title takes precedence over a leaf name.
+A pickup message and a weapon's animation key are unsuitable as names.
+A path suffix or class distinguishes things with the same name.

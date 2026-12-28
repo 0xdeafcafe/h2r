@@ -26,9 +26,12 @@ impl Works {
         Self { app, api: Api::new(), tag }
     }
 
-    fn save_speed(&mut self, v: f64) {
+    fn save_speed(&mut self, v: f64) -> String {
         call(&mut self.api, &mut self.app, m::TAG_SET, json!({"tag": self.tag, "path": "speed", "value": v}));
-        call(&mut self.api, &mut self.app, m::TAG_SAVE, json!({"tag": self.tag}));
+        let saved = call(&mut self.api, &mut self.app, m::TAG_SAVE, json!({"tag": self.tag}));
+        let id = saved["change"]["id"].as_str().unwrap_or_else(|| panic!("no journal entry for the save: {saved}"));
+        assert_eq!(saved["change"]["package"], "mine");
+        format!("change:mine/{id}")
     }
 
     fn speed(&self) -> Option<f64> {
@@ -75,9 +78,10 @@ fn everything_goes_back_to_a_save_point_and_that_goes_back_too() {
 fn what_changed_again_since_is_chosen_and_a_value_goes_back_alone() {
     let t = Temp::new("past-clash");
     let mut w = Works::new(&t);
-    w.save_speed(4.0);
-    as_by("agent:s1", || w.save_speed(5.0));
-    let mine = w.entry(|e| e.who == Who::You && !e.is_point()).key;
+    let mine = w.save_speed(4.0);
+    let theirs = as_by("agent:s1", || w.save_speed(5.0));
+    assert_eq!(w.entry(|e| e.key == mine).who, Who::You);
+    assert_eq!(w.entry(|e| e.key == theirs).who, Who::Agent);
 
     w.app.run_past(Ask::Undo { key: mine.clone(), thing: None });
     assert!(w.app.past.page.choosing);
@@ -86,7 +90,6 @@ fn what_changed_again_since_is_chosen_and_a_value_goes_back_alone() {
     w.app.run_past(Ask::Settle(mine));
     assert_eq!(w.speed(), Some(5.0), "it stays as it is");
 
-    let theirs = w.entry(|e| e.who == Who::Agent).key;
     w.app.run_past(Ask::UndoValue { key: theirs, thing: 0, value: 0 });
     assert_eq!(w.speed(), Some(4.0));
 }

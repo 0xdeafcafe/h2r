@@ -52,7 +52,7 @@ and `pose.undo` all take the graph's newest step (`Doc::Tag(graph)`,
 | Step | Code |
 |---|---|
 | The picker lists every object of every map of the source whose model names a graph, read on a worker map by map (a progress line while it reads), a group per map with the shown map first, each by kind (bipeds, creatures, vehicles, weapons, then the rest) and name; the search matches name and kind. With no character the document is this list, so no map needs opening first | `App::pose_catalog`, `pose_catalog::by_map`, `pose::characters_in` |
-| A row shows the character's picture beside its name and tag path: at its model's rest, three-quarter, drawn by the native preview on a worker with a graphics device of its own. Only the rows in view are asked for, four waiting at a time, and a row keeps its kind's glyph until its picture is there, or when its model does not draw. Pictures are 88 pixels square, kept in `<cache dir>/studio/pose-thumbs` by map checksum and tag | `App::pose_thumb`, `pose_thumbs::draw`, `tags_side::ThumbCache` |
+| A row shows the character's picture beside its name and tag path: at its model's rest, three-quarter, drawn in Studio light by the palette thumbnail renderer on a worker. Only the rows in view are asked for, four waiting at a time, and a row keeps its kind's glyph until its picture is there, or when its model does not draw. Pictures are 88 pixels square, kept in `<cache dir>/studio/pose-thumbs-studio` by map checksum and tag | `App::pose_thumb`, `pose_thumbs::draw`, `tags_side::ThumbCache` |
 | A pick from another map shows that map in the Tags tool read only (a browse, never the editor's level), then opens the character | `App::pose_pick`, `App::browse_tags` |
 | Opening makes (or finds again) the pose document for the map and object and frames the stage on the model's bounds | `App::pose_open` |
 | The first open picks a character by itself: Master Chief, else an Elite, else the shown map's first biped | `ui::pose::first_pick` |
@@ -106,7 +106,8 @@ work in the picture.
 | `X` `Y` `Z` | with one of those in hand, begin it along that axis of the bone or, with **Turn about** on **The scene**, of the scene |
 | `V` | Look at |
 | `H` | hide or show the bones |
-| `.` or `F` | frame the bone picked, or the character |
+| `F` | frame the character |
+| `.` or `Shift+F` | frame the bone picked |
 | `1` `2` `3` `4`, `0` | front, side, three-quarter, back; reset the camera |
 | Up Down Left Right | the parent, the first child, the previous and the next sibling |
 | Esc | let go of the bone |
@@ -305,14 +306,15 @@ its settings while another is shown.
 
 | Kind | The stage | `pose.render` |
 |---|---|---|
-| **Studio** (default) | a floor curving up into a backdrop, no horizon, and the character's contact shadow on the floor | the same, opaque |
+| **Grid** (default) | blue world-unit lines and the character's contact shadow | the same, opaque |
+| **Studio** | a floor curving up into a backdrop, no horizon, and the character's contact shadow on the floor | the same, opaque |
 | **Colour** | one colour: a swatch and five chips (Stage dark, Mid grey, White, Chroma green, Chroma blue) | the same, opaque |
 | **Sky** | a map's own sky: the model of the first sky its scenario names, drawn around the character by the game's sky stage | the same, opaque |
 | **Transparent** | a checker | alpha 0 where nothing of the character is; a translucent part (the visor) keeps its share |
 
 | Control | Does |
 |---|---|
-| Kind switch | Studio, Colour, Sky, Level, Transparent (a menu when the column is too narrow for the tabs) |
+| Kind switch | Grid, Studio, Colour, Sky, Level, Transparent (a menu when the column is too narrow for the tabs) |
 | **Floor** | the floor's swatch and the **Show floor** switch: off, the backdrop's colour alone, no floor and no shadow; the swatch and **Shadow** stay, dimmed, so the rows hold their place |
 | **Shadow** | the contact shadow's strength, 0 to 1 (0.6) |
 | **Backdrop** | the backdrop's swatch, where the floor curves up behind |
@@ -324,7 +326,7 @@ its settings while another is shown.
 | **Facing** (Level) | the way the character faces, -180 to 180 degrees, the camera turning with the character; **Spot's** gives it back to the spot |
 | **Light** (Level) | **Lit by the level**: on, the character takes the light of the level's floor under the spot; off, the Lighting card's rig |
 | **Save** (Level) | a name and **Save this spot**: the spot and facing kept for the map in `<data root>/studio/pose-spots.json` |
-| **Reset** (the head) | back to the studio sweep as it comes, the character's own sky and level, and the level's first spot |
+| **Reset** (the head) | back to the shared preview backdrop, the character's own sky and level, and the level's first spot |
 
 The game's frame clears to the kind's colour (`Background::clear`: the
 Colour's colour, the sweep's backdrop, the Stage chip under a sky, a level and the checker).

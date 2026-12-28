@@ -100,7 +100,7 @@ impl UiScreens {
                 let docs = self.shown_docs();
                 self.drawn(("a screen in other words", 0), |s| {
                     edit::ours::with_docs(&docs, || {
-                        let spec = s.spec().context("no page")?;
+                        let spec = s.scoped_spec().context("no page")?;
                         let from = s.disc().map_or(From::Synthetic, From::Disc);
                         let (_, report) = ours(&from, &spec, &state, say)?;
                         Ok(report.findings.iter().map(of_found).collect())

@@ -2,8 +2,10 @@
 //! and what its text is set in. The colours are the theme's
 //! (`crate::theme`), under the names the components use.
 //!
-//! Sizes stand on 4 points, and the only 2 is between two rows of a form
+//! Sizes stand on 4 points; a form has 6 between two of its boxes
 //! (docs/apps/studio/component-kit.md, "Sizes").
+
+use crate::theme::rgb;
 
 pub(crate) use crate::theme::{
     ACCENT, ACCENT_BRIGHT as LINK, CANVAS as DOCUMENT, CARD_HEAD as BAND, CHROME as WINDOW, CONTROL_BORDER as FIELD_LINE,
@@ -25,6 +27,8 @@ pub(crate) const TOOL_LINE: [f32; 4] = GRIP;
 pub(crate) const ON_ACCENT_HOVER: [f32; 4] = [0.32, 0.69, 0.94, 1.0];
 /// A selected card, under its picture.
 pub(crate) const SELECTED_CARD: [f32; 4] = [0.122, 0.231, 0.341, 1.0];
+/// A form's row under the pointer, darker than its boxes.
+pub(crate) const ROW_LIT: [f32; 4] = rgb(40, 40, 43);
 /// The ground of a list inside a form.
 pub(crate) const LIST: [f32; 4] = [0.169, 0.169, 0.184, 1.0];
 /// How far a number with known ends goes, behind its digits.
@@ -138,20 +142,44 @@ const fn grey(v: u8) -> [f32; 4] {
     [v, v, v, 1.0]
 }
 
-/// The strength of a bar's gradient, top to foot, as a share of white.
-const WASH: f32 = 0.035;
+/// Drawn endpoints, top to bottom. Blue is a different ramp on the
+/// status bar, the selected tab or pane, and the default action.
+pub(crate) const STATUS_READY: [[f32; 4]; 2] = [rgb(10, 128, 208), rgb(0, 116, 196)];
+pub(crate) const STATUS_PLAY: [[f32; 4]; 2] = [rgb(212, 91, 8), rgb(196, 80, 0)];
+pub(crate) const STATUS_NONE: [[f32; 4]; 2] = [rgb(116, 41, 127), rgb(102, 32, 111)];
+pub(crate) const TICK_FILL: [f32; 4] = rgb(27, 111, 174);
+pub(crate) const TICK_LINE: [f32; 4] = rgb(63, 147, 207);
+pub(crate) const PRIMARY_LINE: [f32; 4] = rgb(42, 149, 224);
+pub(crate) const DANGER_LINE: [f32; 4] = rgb(201, 88, 76);
+pub(crate) const BUTTON_GRADIENT: [[f32; 4]; 2] = [rgb(70, 70, 77), rgb(61, 61, 68)];
+pub(crate) const PRIMARY_GRADIENT: [[f32; 4]; 2] = [rgb(26, 138, 216), rgb(0, 116, 196)];
 
-/// `fill` at a bar's top and at its foot: a light gradient on the title
-/// bar, the toolbars and a focused title or tab, and nothing else.
 pub(crate) fn wash(fill: [f32; 4]) -> ([f32; 4], [f32; 4]) {
-    let by = |d: f32| [0, 1, 2, 3].map(|i| if i == 3 { fill[3] } else { (fill[i] + d).clamp(0.0, 1.0) });
-    (by(WASH * 0.5), by(-WASH * 0.5))
+    if fill == ACCENT {
+        (rgb(20, 136, 216), rgb(0, 116, 196))
+    } else if fill == WINDOW {
+        (FIELD, WINDOW)
+    } else if fill == BAND {
+        (rgb(62, 62, 67), rgb(56, 56, 60))
+    } else {
+        (fill, fill)
+    }
 }
 
-/// What floats over the 3D picture: [`WINDOW`], seen through.
-pub(crate) const GLASS: [f32; 4] = [WINDOW[0], WINDOW[1], WINDOW[2], 0.86];
-/// The light along a glass panel's top edge.
-pub(crate) const GLASS_EDGE: [f32; 4] = [1.0, 1.0, 1.0, 0.10];
+/// Glass over the picture. Small badges take its dark end alone.
+pub(crate) const GLASS: [f32; 4] = [40.0 / 255.0, 40.0 / 255.0, 44.0 / 255.0, 192.0 / 255.0];
+pub(crate) const GLASS_TOP: [f32; 4] = [60.0 / 255.0, 60.0 / 255.0, 66.0 / 255.0, 200.0 / 255.0];
+pub(crate) const GLASS_EDGE: [f32; 4] = crate::theme::white(38.0 / 255.0);
+
+// Draw-time accessors compile down to the built const outside native debug.
+macro_rules! draw_number {
+    ($module:literal, $name:ident, $built:ident) => {
+        #[inline(always)]
+        pub(crate) fn $name() -> f32 {
+            crate::theme::look_number(concat!($module, ".", stringify!($built)), $built)
+        }
+    };
+}
 
 /// Sizes, in points.
 pub(crate) mod size {
@@ -161,6 +189,7 @@ pub(crate) mod size {
     /// The room a row's arrow takes.
     pub(crate) const ARROW: f32 = 20.0;
     pub(crate) const ICON: f32 = 16.0;
+    pub(crate) const CHIP: f32 = 24.0;
     /// A document tab, and the line under the strip.
     pub(crate) const TAB: f32 = 22.0;
     pub(crate) const TAB_LINE: f32 = 2.0;
@@ -188,7 +217,7 @@ pub(crate) mod size {
     pub(crate) const FLAG: f32 = 20.0;
     /// A tag form: its row, how far down it the field starts, its label
     /// column (less a rail for each level) and its one value column.
-    pub(crate) const FORM_ROW: f32 = 22.0;
+    pub(crate) const FORM_ROW: f32 = 26.0;
     pub(crate) const FORM_FIELD: f32 = (FORM_ROW - FIELD) * 0.5;
     pub(crate) const FORM_LABEL_W: f32 = 208.0;
     pub(crate) const FORM_W: f32 = 440.0;
@@ -210,7 +239,33 @@ pub(crate) mod size {
     /// The timeline: its ruler, a track and a track with a waveform.
     pub(crate) const RULER: f32 = 20.0;
     pub(crate) const TRACK: f32 = 20.0;
-    pub(crate) const WAVE_TRACK: f32 = 28.0;
+    pub(crate) const WAVE_TRACK: f32 = 40.0;
+
+    draw_number!("size", button, BUTTON);
+    draw_number!("size", field, FIELD);
+    draw_number!("size", form_label_w, FORM_LABEL_W);
+    draw_number!("size", row, ROW);
+    draw_number!("size", toolbar, TOOLBAR);
+
+    /// The form has at least enough height for its field.
+    #[inline(always)]
+    pub(crate) fn form_row() -> f32 {
+        #[cfg(all(feature = "native", debug_assertions))]
+        let height = crate::theme::look_number("size.FORM_ROW", FORM_ROW).max(field());
+        #[cfg(not(all(feature = "native", debug_assertions)))]
+        let height = FORM_ROW;
+        height
+    }
+
+    /// The same room above and below a field in a form row.
+    #[inline(always)]
+    pub(crate) fn form_field() -> f32 {
+        #[cfg(all(feature = "native", debug_assertions))]
+        let inset = (form_row() - field()) * 0.5;
+        #[cfg(not(all(feature = "native", debug_assertions)))]
+        let inset = FORM_FIELD;
+        inset
+    }
 }
 
 /// The space between things, in points.
@@ -224,4 +279,35 @@ pub(crate) mod space {
     pub(crate) const TAB: f32 = 8.0;
     /// Inside a pane and a card.
     pub(crate) const EDGE: f32 = 8.0;
+
+    draw_number!("space", word, WORD);
+    draw_number!("space", edge, EDGE);
+    draw_number!("space", icon, ICON);
+    draw_number!("space", tab, TAB);
+}
+
+#[cfg(all(test, not(all(feature = "native", debug_assertions))))]
+mod built_tests {
+    use super::{size, space};
+
+    // These are usable in const expressions in builds without live values.
+    const BUTTON_AND_INSET: f32 = size::BUTTON + space::WORD;
+    const ROWS: [u8; size::ROW as usize] = [0; size::ROW as usize];
+    const ACCENT: [f32; 4] = super::ACCENT;
+    const DENSITY: crate::theme::Space = crate::theme::Density::Comfortable.space();
+
+    #[test]
+    fn draw_values_match_the_compiled_tokens() {
+        assert_eq!(size::button() + space::word(), BUTTON_AND_INSET);
+        assert_eq!(size::field(), size::FIELD);
+        assert_eq!(size::form_row(), size::FORM_ROW);
+        assert_eq!(size::form_field(), size::FORM_FIELD);
+        assert_eq!(size::form_label_w(), size::FORM_LABEL_W);
+        assert_eq!(size::toolbar(), size::TOOLBAR);
+        assert_eq!(size::row(), size::ROW);
+        assert_eq!([space::edge(), space::icon(), space::tab()], [space::EDGE, space::ICON, space::TAB]);
+        assert_eq!(ROWS.len(), size::ROW as usize);
+        assert_eq!(crate::theme::look_colour(ACCENT), ACCENT);
+        assert_eq!(crate::theme::space(), DENSITY);
+    }
 }

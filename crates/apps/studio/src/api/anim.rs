@@ -602,7 +602,7 @@ impl Anim {
         model: &crate::app::anim::PoseModel,
         out: &std::path::Path,
         Asked { size, plain, seconds }: Asked,
-    ) -> Result<(u32, u32, usize, [(&'static str, Value); 5]), String> {
+    ) -> Result<(u32, u32, usize, [(&'static str, Value); 6]), String> {
         let gpu = self
             .gpu
             .get_or_insert_with(|| Gpu::new().map_err(|e| format!("{e:#}")));
@@ -620,7 +620,7 @@ impl Anim {
             let background = crate::app::anim::BACKGROUND;
             // His floor is where his feet are at rest, so that he can leave it.
             let size = [width, height];
-            let shot = Shot { camera: model.camera, size, seconds: Some(seconds), flat: !lit, background, floor: Floor::Under };
+            let shot = Shot { camera: model.camera, size, seconds: Some(seconds), flat: !lit, background, floor: Floor::Under, backdrop: None };
             app.object_still(None, &[stood], &shot)
         };
         if let Some(dir) = out.parent().filter(|d| !d.as_os_str().is_empty()) {

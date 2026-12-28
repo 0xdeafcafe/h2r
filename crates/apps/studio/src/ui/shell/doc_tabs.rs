@@ -15,10 +15,13 @@ use crate::ui::controls::popup_anchor;
 use crate::ui::frame::Rect;
 use crate::ui::kit::button::{self, Tool};
 use crate::ui::kit::drag::{self, Cargo};
+use crate::ui::kit::field::TextField;
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::menu::{self, MenuRow};
+use crate::ui::kit::rename::Draft;
+use crate::ui::kit::tips::{Bound, Tip};
 use crate::ui::kit::tabs::{self, DocTab, TabHit};
-use crate::ui::kit::tokens::{self as t, size, space};
+use crate::ui::kit::tokens::{self as t, size};
 use crate::ui::kit::touch;
 use crate::ui::tags::{class, preview};
 
@@ -115,7 +118,7 @@ fn visible(widths: &[f32], front: Option<usize>, room: f32) -> Vec<usize> {
 }
 
 /// How tall the strip is: a gap, the tabs and the line under them.
-pub(super) const HEIGHT: f32 = space::ICON + size::TAB + size::TAB_LINE;
+pub(super) const HEIGHT: f32 = size::TAB + size::TAB_LINE;
 
 /// What was done to a page's tab.
 #[derive(Clone, Copy, Debug)]
@@ -134,6 +137,7 @@ enum Did {
     Beside(Side),
     /// Shown with no other beside it.
     Alone,
+    Rename,
 }
 
 impl Asked {
@@ -159,16 +163,16 @@ pub(super) fn carried(app: &App, key: &str) -> Option<Page> {
 /// Draw the strip over `r`, [`HEIGHT`] tall, for a document with the
 /// keyboard or without. What was done to a tab: [`answer`] does it, once
 /// the page the tab may change is drawn.
-pub(super) fn draw(ui: &Ui, shell: &Shell, app: &mut App, r: Rect, focused: bool, actions: &mut Vec<Action>) -> Option<Asked> {
+pub(super) fn draw(ui: &Ui, shell: &mut Shell, app: &mut App, r: Rect, focused: bool, actions: &mut Vec<Action>) -> Option<Asked> {
     let mut done = None;
     row(ui, "##document-tabs", r, || {
         let ([x, top], [w, h]) = (r.pos, r.size);
         touch::fill(&theme::paint(), r.pos, [x + w, top + h], t::WINDOW);
-        let y = top + space::ICON;
+        let y = top;
         let entries = entries(app);
         let page = app.front_page();
         let front = entries.iter().position(|e| e.page == page || (page == Page::Doc(Doc::Map) && e.page == Page::World));
-        let room = w - 2.0 * space::ICON - size::TOOL;
+        let room = w - size::TOOL;
         let mut widths: Vec<f32> = entries.iter().enumerate().map(|(i, e)| doc_tab(e, Some(i) == front, focused).width(ui)).collect();
         if widths.iter().sum::<f32>() > room {
             widths.iter_mut().for_each(|w| *w = w.min(TIGHT));
@@ -177,14 +181,31 @@ pub(super) fn draw(ui: &Ui, shell: &Shell, app: &mut App, r: Rect, focused: bool
             widths[f] = widths[f].min(room.max(1.0));
         }
         let mut asked: Option<(usize, Did)> = None;
-        let mut left = x + space::ICON;
+        let mut left = x;
         let shown = visible(&widths, front, room);
+        shell.tab_name.take_if(|draft| !shown.iter().any(|&i| {
+            let page = entries[i].page;
+            page == draft.of.page && app.page_key(page) == draft.of.key
+        }));
         let mut stops = vec![left];
         for &i in &shown {
             let e = &entries[i];
             ui.set_cursor_screen_pos([left, y]);
-            let hit = doc_tab(e, Some(i) == front, focused).show(ui, widths[i]);
-            asked = hit.map(|hit| (i, Did::Hit(hit))).or(asked);
+            if shell.tab_name.as_ref().is_some_and(|draft| draft.of.page == e.page) {
+                name_field(ui, shell, app, e, widths[i]);
+                left += widths[i];
+                stops.push(left);
+                continue;
+            }
+            let hit = doc_tab(e, Some(i) == front, focused).show_in(ui, widths[i], i, entries.len());
+            if hit == Some((i, TabHit::Rename)) {
+                if let Some((target, name)) = tab_name(app, e.page) {
+                    shell.tab_name = Some(Draft::new(target, &name));
+                    crate::perf::keep_drawing("tab rename");
+                }
+            } else {
+                asked = hit.map(|(to, hit)| (to, Did::Hit(hit))).or(asked);
+            }
             let area = popup_anchor::Rect { min: [left, y], max: [left + widths[i], y + size::TAB] };
             if let Some(Doc::Tag(id)) = document(e.page)
                 && let Some(tag) = app.tags.tag(id)
@@ -196,7 +217,7 @@ pub(super) fn draw(ui: &Ui, shell: &Shell, app: &mut App, r: Rect, focused: bool
                 preview::offer(ui, &::tags::repo::TagKey::new(tag.group, &tag.name), &e.tip);
             }
             let list = format!("##{}-menu", e.id);
-            if hit == Some(TabHit::Menu) {
+            if hit == Some((i, TabHit::Menu)) {
                 popup_anchor::open_popup_from(ui, &list, area);
             }
             if let Some(_menu) = menu::popup(ui, &list)
@@ -246,6 +267,64 @@ fn doc_tab(e: &Entry, on: bool, focused: bool) -> DocTab<'_> {
     DocTab { id: &e.id, words: &e.words, icon: Some(e.icon), on, focused, dirty: e.dirty, pinned, closes: close_from_strip(e.page).is_some(), moves: !e.page.stays_first(), tip: &e.tip }
 }
 
+/// The page and the document identity a name draft belongs to. A package
+/// may replace another package in the same tab.
+#[derive(Clone, Debug)]
+pub(super) struct NameTarget {
+    page: Page,
+    key: String,
+}
+
+pub(super) type Name = Draft<NameTarget>;
+
+fn tab_name(app: &App, page: Page) -> Option<(NameTarget, String)> {
+    let name = match page {
+        Page::Doc(Doc::Package) => {
+            let package = &app.package_document;
+            let read = package.read.as_ref()?;
+            if read["editable"] != true || package.id()? == crate::app::patch_store::SCRATCH {
+                return None;
+            }
+            package.name()?.to_owned()
+        }
+        Page::Doc(Doc::Material(id)) => app.shader_graphs.get(id).ok()?.title(),
+        Page::Doc(doc @ Doc::SourceAsset(_)) => {
+            let own = app.own_picture(doc)?;
+            own.tag.split_once(':')?.1.rsplit('\\').next()?.to_owned()
+        }
+        _ => return None,
+    };
+    Some((NameTarget { page, key: app.page_key(page) }, name))
+}
+
+fn name_field(ui: &Ui, shell: &mut Shell, app: &mut App, e: &Entry, width: f32) {
+    let Some(draft) = shell.tab_name.as_mut() else { return };
+    let [x, y] = ui.cursor_screen_pos();
+    let id = format!("{}-name", e.id);
+    let tip = Tip::new("Document name", "Return keeps it. Escape puts it back").key(Bound::Own("Return"));
+    ui.set_cursor_screen_pos([x, touch::mid(y, size::TAB, size::FIELD)]);
+    let finished = draft.show_checked(ui, TextField::new(&id, tip, "A name", width), |name| rename_tab(app, e.page, name));
+    touch::end_at(ui, [x + width, y]);
+    if finished.is_some() {
+        shell.tab_name = None;
+    }
+}
+
+fn rename_tab(app: &mut App, page: Page, name: &str) -> Result<(), String> {
+    match page {
+        Page::Doc(Doc::Package) => app.rename_package_document(name),
+        Page::Doc(Doc::Material(graph)) => app.shader_graphs.edit(graph, &[shader_edit::graph::Op::Rename { name: name.into() }], None).map(drop),
+        Page::Doc(doc @ Doc::SourceAsset(_)) => {
+            let said = app.own_picture_rename(doc, name)?;
+            if !said.is_empty() {
+                app.info(said);
+            }
+            Ok(())
+        }
+        _ => Err("This document keeps its name".into()),
+    }
+}
+
 /// The right-click menu of the `i`th tab: what it asks of the strip.
 fn menu_rows(ui: &Ui, shell: &Shell, app: &mut App, entries: &[Entry], i: usize, actions: &mut Vec<Action>) -> Option<Did> {
     let e = &entries[i];
@@ -269,6 +348,11 @@ fn menu_rows(ui: &Ui, shell: &Shell, app: &mut App, entries: &[Entry], i: usize,
         (.., true) => Some(Did::Move(i + 2)),
         _ => None,
     };
+    if tab_name(app, e.page).is_some()
+        && MenuRow::new("rename", "Rename").icon(Icon::Label).does("Changes the document name").key(Bound::Own("F2")).show(ui)
+    {
+        did = Some(Did::Rename);
+    }
     menu::rule(ui);
     for (side, id, words, does) in [
         (Side::Left, "beside-left", "Show at the left", "Stands it at the left of the document, the page in front beside it"),
@@ -305,6 +389,13 @@ pub(in crate::ui) fn answer(shell: &mut Shell, app: &mut App, actions: &mut Vec<
             }
             return;
         }
+        Did::Rename => {
+            if let Some((target, name)) = tab_name(app, asked.page) {
+                shell.tab_name = Some(Draft::new(target, &name));
+                crate::perf::keep_drawing("tab rename");
+            }
+            return;
+        }
         Did::Alone => {
             app.split_end();
             if asked.page == app.front_page() {
@@ -338,7 +429,7 @@ pub(in crate::ui) fn answer(shell: &mut Shell, app: &mut App, actions: &mut Vec<
         }
         (TabHit::Pin, Page::Doc(doc)) => actions.push(Action::PinDoc(doc, asked.preview)),
         (TabHit::Fill, _) => shell.go(Go::Fold),
-        (TabHit::Pin | TabHit::Menu, _) => {}
+        (TabHit::Pin | TabHit::Menu | TabHit::Rename, _) => {}
     }
 }
 

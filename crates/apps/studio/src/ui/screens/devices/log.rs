@@ -67,7 +67,8 @@ impl Devices {
             copied(ui, &self.pick.of(&lines).unwrap_or(&lines).join("\n"));
         }
         let pick = &mut self.pick;
-        lines::list(ui, "##device-log", [cx.room[0], (cx.room[1] - size::PANE_TOOLS).max(1.0)], count, true, None, |n| match n.checked_sub(1) {
+        let reveal = pick.navigate(ui, cx.focused, count);
+        lines::list(ui, "##device-log", [cx.room[0], (cx.room[1] - size::PANE_TOOLS).max(1.0)], count, true, reveal, |n| match n.checked_sub(1) {
             None => lines::line(ui, "device-log", n, pick, "ran", &job.command, t::DIM, false),
             Some(at) => lines::line(ui, "device-log", n, pick, "", job.log.get(at).map_or("", String::as_str), t::TEXT, false),
         });

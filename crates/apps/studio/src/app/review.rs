@@ -1205,7 +1205,7 @@ impl App {
                     .references
                     .iter()
                     .map(|r| match &r.origin {
-                        RefOrigin::File => RefInput::File(r.path.clone()),
+                        RefOrigin::File | RefOrigin::Picked => RefInput::File(r.path.clone()),
                         RefOrigin::Map { bitmap, image } => RefInput::Map {
                             bitmap: bitmap.clone(),
                             image: *image,

@@ -123,7 +123,6 @@ fn fix(p: &Problem) -> (String, &'static str) {
     }
     if p.area == xbox::AREA && p.asset.is_none() {
         return match p.field.as_deref() {
-            Some("sky") => goes("Open the sky", "Opens the level's sky"),
             Some("placements") => goes("Show the placements", "Opens the level with the list of what is placed in it"),
             Some(_) => goes("Open the scripts", "Opens the level's scripts"),
             None => goes("", ""),

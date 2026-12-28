@@ -1057,7 +1057,7 @@ The sky and the water the open level has of its own ([water-and-sky.md](../water
 | Method | Does |
 |---|---|
 | `level_sky.state {hour?, dials?}` | `sky`, null on a level with none; `built` (`given` for a level of the disc whose package has it, `never` for one with no sky tag, `yes`, `no`, `drawing`); the `light` at `hour`; `notes` of what a build leaves out, `missing` pictures, and `shows`, how far the game draws each part. `looks` and the `look` the level has. `dials` lists every number and colour by name |
-| `level_sky.start {preset?, look?}` | gives the level a sky, from a preset or plain; or a ready-made look: sky, clouds with depth and mist as one undo step ([the looks](../design/skybox.md#ready-made-looks)) |
+| `level_sky.start {preset?, look?}` | gives the level a sky, from a preset or plain; or a ready-made look: a sky with its clouds, and mist, as one undo step ([the looks](../design/skybox.md#ready-made-looks)) |
 | `level_sky.do {ops}` | 1 to 64 changes as one undo step: all go in or none |
 | `level_sky.picture {file}` | puts a PNG or JPEG in the package and answers the `name` the sky calls it by |
 | `level_sky.drop {}` | takes the sky away; its pictures stay |
@@ -1105,8 +1105,8 @@ The pieces of a level's sky, and the game's own skies to take them from ([design
 | `skybox.mesh {file}` | puts a `.glb` in the package and answers the `name` a piece calls it by |
 | `skybox.render {azimuth?, up?, across?, eye?, size?, hour?, marked?, out?}` | the sky as a PNG, as the game draws one |
 | `skybox.pick {at, azimuth?, up?, across?, eye?, size?, hour?}` | the pieces at a pixel of such a picture, the nearest first |
-| `skybox.list {}` | all that is in the sky, the nearest first, with what is hidden, picked and left out; the clouds with depth are first and have no `id` |
-| `skybox.select {ids?, depth?, show?}` | picks layers, `depth` the clouds with depth; `show` brings the Skybox screen with the list in view |
+| `skybox.list {}` | all that is in the sky, the nearest first, with what is hidden, picked and left out; the clouds of the level's `clds` tag, on a level whose sky has none of its own, are first and have no `id` |
+| `skybox.select {ids?, depth?, show?}` | picks layers, `depth` those of the level's `clds` tag; `show` brings the Skybox screen with the list in view |
 | `skybox.arrange {do, ids?, row?, name?}` | nearer, further, to, hide, show, only, show_all, duplicate, remove, rename or other_side, one undo step |
 | `skybox.turn {what, round?, up?, ids?}` | turns the sun, the whole sky or what is picked, as a drag over it does |
 | `skybox.copy {ids?}` | layers as the `text` Copy puts on the clipboard |

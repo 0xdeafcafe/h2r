@@ -2,7 +2,7 @@
 
 Status: G1 built (create or open, status, diff, stage, commit, restore, per-asset log) and G2 local branches (list, recent commits, fork, safe switch, stale-view refusal, Studio drafts shown apart). Merge, remotes and LFS hosting are not built.
 Code: `crates/tools/workspace/src/history.rs` (the `git` calls, the rules, the switch checks), `crates/apps/studio/src/api/history.rs` (`history.*`), `app/history.rs` (state, `App::history_drafts`), `ui/screens/package/repository/` (the package's controls: `past.rs` branches and commits, `files.rs` the files and the diff, `commit.rs` the next commit, `asks.rs` its two questions).
-Tests: `workspace/src/history_tests.rs`, `studio/src/api/tests/history_tests.rs`, `ui/screens/package/repository/past.rs` (switch controls).
+Tests: `workspace/src/history_tests.rs`, `studio/src/api/tests/history_tests.rs`, `ui/screens/package/repository/past.rs` (switch controls), `ui/screens/package/tests.rs` (file selection).
 Switch: none.
 
 A project's authoring folder can be a Git repository. Studio runs the user's `git`, so the
@@ -71,22 +71,23 @@ also shown by author in [History](design/history.md#versions-saved-outside-studi
 | Part | Shows | Controls |
 |---|---|---|
 | With nothing open | where to keep a project | the folder's path, **Choose...**, **Start here**, **Open it** |
-| The files | those in the next commit, and those not; one changed again after it was put in is in both. Edits ick has not saved are named over them | a press shows what changed; the mark at a row's end puts it in or takes it out; its menu also has **The file's commits** and **Put it back...** |
+| The files | changed files in two groups, in the next commit and in the working copy. A file edited after staging can appear in both. Edits ick has yet to save appear above them | click a row to see its diff. Drag a box to pick several changes, with Shift to add and Cmd/Ctrl to toggle. Stage or unstage a group of picks on the same side. The row menu opens **The file's commits** or **Put it back...** for that file |
 | Branches and commits | local branches (the folder's says `here`), the last 30 commits | a press picks where **New branch...** starts; **Switch to it**, or a double press, goes to the branch picked, off with the reason when unsafe |
 | Next commit | the folder, the branch, the commit it comes after, how many files | the message and **Commit** |
-| What changed | additions green, removals red, hunks in the accent | select and copy lines |
+| What changed | additions green, removals red, hunks in the accent | arrow and page keys, Home and End move through the lines. Shift extends the selection. Copy takes the picked lines, or all the lines |
 | The file's commits | every commit that changed the file asked for | none |
 
 | Key | Does |
 |---|---|
-| Up, Down | the file above, below (a branch or commit, with the keyboard at the left) |
-| S | puts the file in the next commit, or takes it out |
+| Up, Down | the file above or below in Files, or the branch or commit in Branches and commits |
+| S | puts the picked files in the next commit, or takes them out |
 | A | puts every file in |
 | C | writes the message |
 | Cmd+Enter | commits |
 | Delete | puts the file back, after the question |
 | B | makes a branch |
-| R | reads the folder again (it is also read each time the page comes to the front) |
+| R | reads the folder again (it is also read when the dialog opens) |
+| Escape | cancels an active drag or clears a box or line selection. Escape closes the dialog when there is no such selection |
 
 **Put it back** asks first: it discards work ick cannot undo. Every control is
 a `history.*` call that carries the state shown, so one made from a view gone

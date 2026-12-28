@@ -41,7 +41,7 @@ impl PlayUi {
             }
             self.game(ui, app);
             if app.pairing.pending.is_empty() && app.pairing.journal.is_empty() {
-                let left = (room[1] - (ui.cursor_screen_pos()[1] - top)).max(6.0 * size::ROW);
+                let left = (room[1] - (ui.cursor_screen_pos()[1] - top)).max(6.0 * size::row());
                 let state = match app.panel_state(Panel::Patches) {
                     State::Ready => State::empty("Nothing waits for the game"),
                     state => state,
@@ -86,18 +86,18 @@ impl PlayUi {
         bar::pane_tools(ui, w, page.map_or(0.0, |b| b.natural(ui)), |end| match end {
             End::Left => {
                 for (button, does) in buttons.drain(..) {
-                    if bar::centred(ui, size::BUTTON, || button.show(ui)) {
+                    if bar::centred(ui, size::button(), || button.show(ui)) {
                         action = Some(does);
                     }
-                    ui.same_line_with_spacing(0.0, space::ICON);
+                    ui.same_line_with_spacing(0.0, space::icon());
                 }
                 if count > 0 {
-                    ui.same_line_with_spacing(0.0, space::WORD);
+                    ui.same_line_with_spacing(0.0, space::word());
                     bar::said(ui, &format!("{} for the game", plural(count, "edit waits", "edits wait")));
                 }
             }
             End::Right => {
-                if page.is_some_and(|page| bar::centred(ui, size::BUTTON, || page.show(ui))) {
+                if page.is_some_and(|page| bar::centred(ui, size::button(), || page.show(ui))) {
                     app.open_working_package();
                 }
             }
@@ -125,10 +125,10 @@ impl PlayUi {
             return None;
         }
         let [x, y] = ui.cursor_screen_pos();
-        ui.set_cursor_screen_pos([x + space::EDGE, y + space::ICON]);
+        ui.set_cursor_screen_pos([x + space::edge(), y + space::icon()]);
         ui.group(|| {
             for (level, words) in &said {
-                feedback::explain(ui, *level, words, w - 2.0 * space::EDGE);
+                feedback::explain(ui, *level, words, w - 2.0 * space::edge());
             }
             if let Some(scope) = peers
                 && Button::new("patches-host-only", "Send to this host only", "The other machines keep what they have").show(ui)
@@ -136,7 +136,7 @@ impl PlayUi {
                 action = Some(Apply::Confirm(scope));
             }
         });
-        end_at(ui, [x, ui.item_rect_max()[1] + space::ICON]);
+        end_at(ui, [x, ui.item_rect_max()[1] + space::icon()]);
         action
     }
 
@@ -203,15 +203,15 @@ fn waits(ui: &Ui, app: &App, focused: bool) -> Option<Apply> {
 fn pair(ui: &Ui, answers: [(Button<'_>, Apply); 2]) -> Option<Apply> {
     let [x, y] = ui.cursor_screen_pos();
     let mut hit = None;
-    let mut at = x + space::EDGE + size::ICON + space::ICON;
+    let mut at = x + space::edge() + size::ICON + space::icon();
     for (button, does) in answers {
-        ui.set_cursor_screen_pos([at, y + space::ICON]);
-        at += button.natural(ui) + space::ICON;
+        ui.set_cursor_screen_pos([at, y + space::icon()]);
+        at += button.natural(ui) + space::icon();
         if button.show(ui) {
             hit = Some(does);
         }
     }
-    end_at(ui, [x, y + size::BUTTON + 2.0 * space::ICON]);
+    end_at(ui, [x, y + size::button() + 2.0 * space::icon()]);
     hit
 }
 
@@ -225,12 +225,12 @@ fn leaving(ui: &Ui, app: &App) -> Option<Apply> {
     let w = controls::dialog_width(ui, size::FORM_W);
     paragraph(ui, "The game holds edits sent from here. It can keep them, or have back the values it had.", t::TEXT, w);
     let [x, y] = ui.cursor_screen_pos();
-    end_at(ui, [x, y + space::WORD]);
+    end_at(ui, [x, y + space::word()]);
     let mut action = None;
     if Button::new("leave-keep", "Keep them in the game", "Leaves the game as it is").tone(Tone::Primary).dialog(ui).show(ui) {
         action = Some(Apply::Keep);
     }
-    ui.same_line_with_spacing(0.0, space::EDGE);
+    ui.same_line_with_spacing(0.0, space::edge());
     if Button::new("leave-restore", "Put the values back", "Gives the game the values it had before").dialog(ui).show(ui) {
         action = Some(Apply::Restore);
     }

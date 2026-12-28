@@ -51,6 +51,7 @@ pub mod outliner {
     pub use rows::{Click, click, folds};
 }
 pub(crate) mod screens;
+pub(crate) mod picture_actions;
 /// The menu over a camera point or a mark of a cinematic in the picture.
 pub(crate) use screens::cinematic::world_menu as cinematic_menu;
 pub(crate) mod shell;
@@ -63,6 +64,7 @@ mod string_ids;
 mod tag_explorer;
 pub mod tag_tree;
 pub mod tags;
+mod restart_scroll;
 pub mod toast;
 /// Where the faces picked take their part of the picture from.
 pub(crate) mod uv;
@@ -106,6 +108,7 @@ pub(crate) struct Studio {
     card: tags::preview::Card,
     /// A menu or a dialog was open in the frame before.
     popup: bool,
+    restart_scroll: restart_scroll::Scrolls,
 }
 
 impl Studio {
@@ -126,6 +129,7 @@ impl Studio {
             dialogs: true,
             card: Default::default(),
             popup: false,
+            restart_scroll: Default::default(),
         }
     }
 
@@ -144,6 +148,7 @@ impl Studio {
         app.water_keep_up();
         let now = timeline::host_clock::Instant::now();
         level_docs::tick(app, now);
+        crate::app::colours::serve(app);
         if app.creatures_go(now) {
             crate::perf::keep_drawing("creatures");
         }
@@ -153,12 +158,16 @@ impl Studio {
             interact::set_system_text(ui, &text);
         }
         interact::begin_frame(popup);
+        interact::enter_page(app.front_page(), app.level);
         // A popup can have closed on Escape before the frame starts.
         self.tags.panel.block_keys = std::mem::replace(&mut self.popup, popup) || self.viewport.modal_active();
         let mut actions = Vec::from_iter(shaped);
         self.keys(ui, app, &mut actions);
         self.turn_to_half(ui, app);
         let page = app.front_page();
+        if page != Page::World {
+            app.cancel_picture_frame();
+        }
         // The Skybox stands in the level to look at its sky.
         if page != Page::Sky {
             screens::skybox::rest(app, &mut self.viewport.camera);
@@ -166,6 +175,8 @@ impl Studio {
         if page != Page::Cinematics {
             screens::cinematic::away(app, &mut self.viewport.camera);
         }
+        let scroll_key = serde_json::to_string(&(app.loaded_map(), app.page_key(page))).unwrap_or_default();
+        restart_scroll::begin(scroll_key, std::mem::take(&mut self.restart_scroll));
         self.page_frame(ui, app, gpu, page, r, &mut actions);
         string_ids::draw(ui, app, &mut self.string_ids, &mut actions);
         bring::dialog(ui, app);
@@ -184,9 +195,47 @@ impl Studio {
         }
         self.lips_face.end_frame(gpu);
         kit::end_frame(ui);
+        if let Some(mut scroll) = restart_scroll::end() {
+            for key in scroll.take_dropped() {
+                app.error(format!("Workspace: scroll position for {key} no longer fits"));
+            }
+            self.restart_scroll = scroll;
+        }
+        self.tags.remember_restart(app);
         for action in actions {
             app.dispatch(action);
         }
+    }
+
+    pub(crate) fn world_camera_for_restart(&self, app: &App) -> scenario_edit::geometry::Camera {
+        screens::cinematic::borrowed_world_camera(app)
+            .or_else(|| screens::skybox::borrowed_world_camera(app))
+            .unwrap_or(*app.session.camera())
+    }
+
+    pub(crate) fn restart_view(&self, app: &App) -> serde_json::Value {
+        serde_json::json!({
+            "library": self.library.restart(),
+            "tags": self.tags.restart_snapshot(app),
+            "scroll": self.restart_scroll.snapshot(),
+        })
+    }
+
+    pub(crate) fn restore_restart_view(&mut self, app: &mut App, record: &serde_json::Value) {
+        if let Ok(library) = serde_json::from_value(record["library"].clone()) {
+            self.library.restore_restart(library, app);
+        }
+        if let Ok(tags) = serde_json::from_value(record["tags"].clone()) {
+            self.tags.restore_restart(tags);
+        }
+        if let Ok(scroll) = serde_json::from_value(record["scroll"].clone()) {
+            self.restart_scroll = restart_scroll::Scrolls::restore(scroll);
+        }
+    }
+
+    pub(crate) fn cancel_restore_focus(&mut self) {
+        self.tags.cancel_restart_focus();
+        self.restart_scroll.cancel();
     }
 
     /// The fonts the page's context was made with.
@@ -214,6 +263,37 @@ impl Studio {
     /// The window's keys and the level's, from the one table (`app::shortcuts`), as the
     /// native window's `Studio::shortcuts` runs them. Undo and Redo are the
     /// page's (`web/shell.rs`), which has the tags' too.
+    /// Edit's clipboard rows use the same focused destination as the keys.
+    pub(crate) fn edit_clipboard(&self, ui: &Ui, app: &mut App, command: Command) {
+        if interact::text_active(ui) || interact::model_edit(command, true) {
+            return;
+        }
+        let context = interact::context();
+        let action = interact::editor_clip(ui, app, command)
+            .or_else(|| match context {
+                Context::Browser if command == Command::Copy => self.library.copy_tag(),
+                Context::TagData => interact::tag_clip(ui, app, command),
+                _ if app.front_page() == Page::World => {
+                    let system = || interact::system_text(ui);
+                    let fog = (context != Context::Outliner).then(|| app.fog_key(command, system)).flatten();
+                    let sky = (context != Context::Outliner).then(|| app.sky_key(command, system)).flatten();
+                    fog.map(Action::Fog).or_else(|| sky.map(Action::Sky)).or_else(|| {
+                        let clip = match command {
+                            Command::Copy if !app.session.selection().is_empty() => ClipAction::Copy(Source::Selection),
+                            Command::Cut if !app.session.selection().is_empty() => ClipAction::Cut(Source::Selection),
+                            Command::Paste => ClipAction::Paste { to: PasteTo::Cursor(None), system: system() },
+                            _ => return None,
+                        };
+                        Some(Action::Clipboard(clip))
+                    })
+                }
+                _ => None,
+            });
+        if let Some(action) = action {
+            app.dispatch(action);
+        }
+    }
+
     fn keys(&mut self, ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
         // A tool's key held for long only lent the tool.
         if let Some(key) = app.world_tool_pressed().and_then(WorldTool::chord).and_then(|c| interact::key_of(c.key))
@@ -225,12 +305,12 @@ impl Studio {
         if self.viewport.modal_active() || popup {
             return;
         }
-        let typing = ui.io().want_text_input();
+        let typing = interact::text_active(ui);
         let world = app.front_page() == Page::World;
         let in_fog = world && app.world_tool() == WorldTool::Fog;
         let day = world && app.fog.placing.day_has_keys(ui.frame_count());
         let mist = in_fog && (day || self.viewport.hovered() && app.mist_off().is_none());
-        let context = match app.front_page() {
+        let context = interact::pane_context(app.front_page(), interact::focused()).unwrap_or_else(|| match app.front_page() {
             Page::World if mist => Context::Fog,
             // The day of the Sky tool answers its own, as on its page.
             Page::World if day => Context::Skybox,
@@ -246,13 +326,17 @@ impl Studio {
             _ if screens::cinematic::has_keys(app) => Context::Cinematic,
             _ if screens::playlists::has_keys(app) => Context::Playlists,
             _ if screens::fonts::has_keys(app) => Context::Fonts,
-            Page::Doc(_) => Context::TagData,
+            Page::Tag | Page::Doc(Doc::Tag(_)) if self.tags.data_active => Context::TagData,
             // History answers its own keys.
             Page::Link(LinkPage::History) => Context::History,
             _ => Context::Global,
-        };
+        });
         interact::set_context(context);
+        interact::note_clip(app.clip());
         interact::offer_keys(ui, context, answers);
+        let editor = (!typing).then(|| interact::editor_key(ui, app)).flatten();
+        let handled = editor.as_ref().and_then(|_| interact::clipboard_key(ui));
+        actions.extend(editor);
         for chord in interact::pressed(ui) {
             let go = shortcuts::resolve(Context::Global, chord).and_then(shell::Go::of);
             if let Some(go) = go {
@@ -262,9 +346,21 @@ impl Studio {
             if typing {
                 continue;
             }
-            // A pane gives the keyboard back before the level's own Escape.
-            if chord.key == "Escape" && !app.shape_has_keys() && !(world && self.viewport.hovered()) && self.shell.step_out() {
+            if world && app.map_picture.framing() {
+                if chord.key == "Escape" {
+                    app.cancel_picture_frame();
+                }
                 continue;
+            }
+            // A pane gives the keyboard back before the level's own Escape.
+            if chord.key == "Escape" && self.tags.panel.block_keys {
+                continue;
+            }
+            if chord.key == "Escape" && !app.shape_has_keys() && interact::page_escape(ui) && self.shell.step_out() {
+                interact::pane_escape(ui);
+                if !(world && self.viewport.hovered()) {
+                    continue;
+                }
             }
             // The right button is held: W, A, S, D, Q and E fly the camera.
             if self.viewport.looking() && shortcuts::flies(chord) {
@@ -276,6 +372,9 @@ impl Studio {
                 continue;
             }
             let Some(command) = shortcuts::resolve(context, chord) else { continue };
+            if handled == Some(command) {
+                continue;
+            }
             // A part's shape has the plain keys while the pointer is over its
             // picture or something of it is dragged, as in the native window.
             if app.shape_has_keys() && !matches!(command, Command::CheatSheet | Command::Home | Command::Row("guide") | Command::Find) {
@@ -314,19 +413,22 @@ impl Studio {
                 Command::ToggleAside => app.frame.aside_folded = !app.frame.aside_folded,
                 Command::ChainBack | Command::ChainForward => step(app, command == Command::ChainForward, actions),
                 Command::Row("skybox") => actions.push(Action::Sky(SkyAction::Open)),
-                Command::Copy | Command::Cut | Command::Paste | Command::Duplicate if !world && !app.strings_in_front() && !matches!(context, Context::Cinematic | Context::Sound | Context::Skybox | Context::Package | Context::Picture | Context::Playlists | Context::Fonts) => {
+                Command::Copy if context == Context::Browser => actions.extend(self.library.copy_tag()),
+                // The form already duplicates its cursor row, including a picked range.
+                Command::Duplicate if context == Context::TagData && self.tags.data_active => {}
+                Command::Copy | Command::Cut | Command::Paste | Command::Duplicate if context == Context::TagData => {
                     actions.extend(interact::tag_clip(ui, app, command));
                 }
                 _ if !world => {}
                 // The Fog tool's keys, on the picked mist.
                 Command::Copy | Command::Cut | Command::Paste | Command::Duplicate | Command::Delete
-                    if let Some(fog) = app.fog_key(command, || interact::system_text(ui)) =>
+                    if context != Context::Outliner && let Some(fog) = app.fog_key(command, || interact::system_text(ui)) =>
                 {
                     actions.push(Action::Fog(fog));
                 }
                 // The Sky tool's keys, on what is picked in the sky.
                 Command::Copy | Command::Cut | Command::Paste | Command::Duplicate | Command::Delete
-                    if let Some(sky) = app.sky_key(command, || interact::system_text(ui)) =>
+                    if context != Context::Outliner && let Some(sky) = app.sky_key(command, || interact::system_text(ui)) =>
                 {
                     actions.push(Action::Sky(sky));
                 }

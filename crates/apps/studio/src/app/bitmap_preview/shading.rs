@@ -514,6 +514,7 @@ mod tests {
         zoom: 1.0,
         on: None,
         moved: [0.0; 3],
+        held: None,
     };
 
     /// The pixels the square covers.

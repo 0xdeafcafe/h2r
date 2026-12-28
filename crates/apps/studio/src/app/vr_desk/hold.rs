@@ -1,6 +1,6 @@
 //! How a weapon is held in the headset, and its scope: the grip and the
 //! sight file of each weapon in `content/vr`, edited as points on the gun
-//! (docs/apps/studio/design/vr.md, "Hold").
+//! (docs/apps/studio/design/vr.md, "Weapons").
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};

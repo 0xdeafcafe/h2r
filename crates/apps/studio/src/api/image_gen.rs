@@ -31,21 +31,21 @@ const RESULT_SHAPE: &str = r#"{"id":"integer","state":"running|done|failed","why
 const METHODS: &[MethodDef] = &[
     def(
         m::IMAGE_GENERATE,
-        "Generate a picture from a prompt and reference pictures (PNG paths, or {bitmap, image} of the open map, exported for the generator), for image `image` of `bitmap` (fitted to the size it is painted at, its format and alpha; for one of bumps the picture is asked for as heights and made into directions) or a `size`. `image: \"new\"` first adds an image to `bitmap` (bitmap.image.add, shaped like image `like`, default 0, or at `size`) and generates into it; `slot` names it. The references are the user's picks. Runs as a job: answers with its id at once; image.result has the outcome. `review` queues the picture as a Review item for the owner (review.add with this job) and answers the item's id: the picture stays out of its slot until the owner accepts it, so no image.apply or image.accept follows. With `from` the candidate of an open item, that item takes the new picture and is pending again. `brief` is the sha256 of a reference.brief (docs/apps/studio/visual-bible.md): its text opens the prompt, the provenance records its digest and index revision, and a reference of the open map's bitmaps or under <data>/reference (a retail picture) is refused with ai.disc_upload",
+        "Generate a picture from a prompt and reference pictures (PNG paths of pictures of your own), for image `image` of `bitmap` (fitted to the size it is painted at, its format and alpha; for one of bumps the picture is asked for as heights and made into directions) or a `size`. `image: \"new\"` first adds an image to `bitmap` (bitmap.image.add, shaped like image `like`, default 0, or at `size`) and generates into it; `slot` names it. The references are the user's picks. Runs as a job: answers with its id at once; image.result has the outcome. `review` queues the picture as a Review item for the owner (review.add with this job) and answers the item's id: the picture stays out of its slot until the owner accepts it, so no image.apply or image.accept follows. With `from` the candidate of an open item, that item takes the new picture and is pending again. `brief` is the sha256 of a reference.brief (docs/apps/studio/visual-bible.md): its text opens the prompt, the provenance records its digest and index revision, and the words open the prompt. Protected pictures need a Make press in the Studio window (ai.disc_upload)",
         r#"{"prompt":"string","references":"[path | {bitmap, image?}]","bitmap?":"string","image?":"integer|\"new\"","like?":"integer","size?":"[w,h]","alpha?":"auto|image|luma|key|opaque","out?":"string","from?":"integer","review?":"{title, note?}","brief?":"string (a reference.brief sha256)"}"#,
         r#"{"id":"integer","state":"running","generator":"string","slot":"{bitmap,image}|null","review?":"integer"}"#,
         r#"{"prompt":"a round blue badge","references":[],"bitmap":"floor"}"#,
     ),
     def(
         m::IMAGE_EDIT,
-        "Edit the masked pixels of a bitmap image. Give a slot-sized PNG (transparent pixels are editable) or rectangles in slot pixels. Read the fitted preview with image.result and write it with image.accept",
+        "Edit a masked bitmap image. A map image stays on this computer when called by the API (ai.disc_upload). Use Update this one on the Make page for a disc picture",
         r#"{"bitmap":"string","image?":"integer","mask":"PNG path | [{x,y,w,h}]","prompt":"string","references?":"[path | {bitmap,image?}]"}"#,
         r#"{"id":"integer","state":"running"}"#,
         r#"{"bitmap":"floor","mask":[{"x":1,"y":1,"w":2,"h":2}],"prompt":"paint these tiles blue"}"#,
     ),
     def(
         m::IMAGE_VARIATIONS,
-        "Make 1 to 8 alternate pictures from the same bitmap image. Each id identifies an independent preview for image.result and image.accept",
+        "Ask for variations. A map image stays on this computer when called by the API (ai.disc_upload). Start from the picture on the Make page",
         r#"{"bitmap":"string","image?":"integer","n?":"integer"}"#,
         r#"{"ids":"[integer]","state":"running"}"#,
         r#"{"bitmap":"floor","n":2}"#,
@@ -160,6 +160,11 @@ fn bad(e: impl Into<String>) -> RpcError {
 /// An app-side refusal: a missing map or bitmap is NO_DOCUMENT, an
 /// unknown job or a bad name INVALID_PARAMS, the rest REFUSED.
 fn refused(e: String) -> RpcError {
+    if e.starts_with("ai.disc_upload") {
+        let mut error = err(code::REFUSED, e);
+        error.data = Some(json!({"error": "ai.disc_upload"}));
+        return error;
+    }
     if e.starts_with("no map") || e.starts_with("no scenario") {
         err(code::NO_DOCUMENT, e)
     } else if e.starts_with("no image") || e.contains("not a bitmap") || e.contains("no bitmap") {
@@ -280,22 +285,6 @@ fn generate(app: &mut App, p: &P) -> Reply {
         None => None,
         Some(sha) => Some(super::reference::find_brief(app, sha)?),
     };
-    if brief.is_some()
-        && let Some(why) = references.iter().find_map(|r| match r {
-            RefInput::Map { bitmap, image } => Some(format!("reference {bitmap} image {image} is a picture of the disc")),
-            RefInput::File(path) if super::reference::is_reference_data(app, path) => {
-                Some(format!("reference {} is a retail capture", path.display()))
-            }
-            RefInput::File(_) => None,
-        })
-    {
-        let mut e = err(
-            code::REFUSED,
-            format!("ai.disc_upload: {why}: a job with a reference brief takes pictures of ours only"),
-        );
-        e.data = Some(json!({"error": "ai.disc_upload"}));
-        return Err(e);
-    }
     let prompt = match &brief {
         Some(b) if !b.text.is_empty() => format!("{}
 
@@ -305,6 +294,12 @@ fn generate(app: &mut App, p: &P) -> Reply {
     // `image: "new"` adds an image to the bitmap first (shaped like image
     // `like`, or at `size`) and generates into it.
     let new = p.get("image").and_then(Value::as_str) == Some("new");
+    if new {
+        // Check before adding a slot to the map.
+        for reference in &references {
+            app.image_reference_bytes(reference).map_err(refused)?;
+        }
+    }
     let image = if new {
         None
     } else {

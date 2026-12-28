@@ -256,6 +256,8 @@ impl App {
 
     /// Close the level. The tags stay open, with their edits.
     pub(crate) fn close_level(&mut self) {
+        self.colours_closed();
+        self.map_picture = Default::default();
         self.put_tool_away();
         level_docs::read_again(self);
         self.session = scenario_edit::Session::new();
@@ -308,6 +310,8 @@ impl App {
 
     /// Close the map: its tags, its level and their tabs.
     pub(crate) fn close_map(&mut self) {
+        self.colours_closed();
+        self.map_picture = Default::default();
         self.put_tool_away();
         level_docs::read_again(self);
         self.tags.close();
@@ -340,7 +344,10 @@ impl App {
         self.lips = Default::default();
         self.sound_for = None;
         self.mixes.wait_for_none();
+        let backdrop = self.model_view.backdrop;
         self.model_view = Default::default();
+        self.model_view.backdrop = backdrop;
+        self.preview_level = Default::default();
         self.anim = Default::default();
         self.pose.close_map();
         self.close_tabs();

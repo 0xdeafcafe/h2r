@@ -254,7 +254,7 @@ impl Changes {
         self.ready(cx);
         let ui = cx.ui;
         let [x, y] = ui.cursor_screen_pos();
-        bar::ground(ui, room[0], size::TOOLBAR);
+        bar::ground(ui, room[0], size::toolbar());
         let mut ask = None;
         bar::tools(ui, "changes-own", room[0], size::TOOL, |end, _| match end {
             bar::End::Left => {
@@ -270,15 +270,15 @@ impl Changes {
                 }
             }
         });
-        let under = [x, y + size::TOOLBAR];
+        let under = [x, y + size::toolbar()];
         end_at(ui, under);
         ui.set_cursor_screen_pos(under);
         if let Some(ask) = ask {
             self.answer(cx, ask);
         }
-        let room = [room[0], (room[1] - size::TOOLBAR).max(1.0)];
+        let room = [room[0], (room[1] - size::toolbar()).max(1.0)];
+        self.keys(cx, "");
         if view_of(cx.app) == View::Files {
-            self.keys(cx, "");
             return Some(room);
         }
         self.body(cx, room, wrong);
@@ -287,7 +287,6 @@ impl Changes {
 
     /// The view in front, over `room`.
     fn body(&mut self, cx: &mut Cx<'_, '_>, room: [f32; 2], wrong: Option<String>) {
-        self.keys(cx, "");
         let pack = self.pack();
         let mut said = self.says(cx, &pack);
         said.extend(wrong.map(|why| (Level::Warning, why)));
@@ -385,10 +384,10 @@ fn messages(ui: &Ui, said: &[(Level, String)], room: [f32; 2]) -> [f32; 2] {
     }
     let [x, y] = ui.cursor_screen_pos();
     for (n, (level, words)) in said.iter().enumerate() {
-        ui.set_cursor_screen_pos([x + space::EDGE, y + space::ICON + n as f32 * size::ROW]);
-        feedback::message(ui, *level, words, (room[0] - 2.0 * space::EDGE).max(1.0));
+        ui.set_cursor_screen_pos([x + space::edge(), y + space::icon() + n as f32 * size::row()]);
+        feedback::message(ui, *level, words, (room[0] - 2.0 * space::edge()).max(1.0));
     }
-    let high = 2.0 * space::ICON + said.len() as f32 * size::ROW;
+    let high = 2.0 * space::icon() + said.len() as f32 * size::row();
     ui.set_cursor_screen_pos([x, y + high]);
     [room[0], (room[1] - high).max(1.0)]
 }

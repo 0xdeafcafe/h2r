@@ -16,6 +16,7 @@ use ::workspace::xbox::Check;
 
 use super::files::Files;
 use super::made::Built;
+use super::restart::Workspace;
 use super::shell::{Cut, Tone, Unsaved};
 use super::start::{Lay, Start};
 use crate::app::environment::level_docs;
@@ -54,6 +55,19 @@ impl Editor {
         self.app.notices.front(front);
     }
 
+    pub(crate) fn backdrop(&self) -> crate::app::pose_background::Backdrop {
+        self.app.model_view.backdrop
+    }
+
+    pub(crate) fn preview_light(&mut self) -> &mut crate::app::object_light::PreviewLight {
+        &mut self.app.preview_light
+    }
+
+    pub(crate) fn set_backdrop(&mut self, backdrop: crate::app::pose_background::Backdrop) {
+        self.app.model_view.backdrop = backdrop;
+        self.app.pose.background = backdrop.background();
+    }
+
     /// Tells the visitor what there is to tell of the long jobs.
     pub fn tell(&mut self, reach: &mut crate::app::notices::Reach) -> crate::app::notices::Back {
         reach.turn(&mut self.app)
@@ -78,8 +92,10 @@ impl Editor {
     /// Open the tags of the map at `path` of `files`, in place of the map
     /// that is open, which stays when they cannot be read. The level's own
     /// tag comes to the front. Whether the map has a level to read.
-    pub fn open_tags(&mut self, files: &Files, path: &Path) -> Result<bool, String> {
+    pub fn open_tags(&mut self, files: &Files, path: &Path, background: bool) -> Result<bool, String> {
         let app = &mut self.app;
+        let previous = app.front_page();
+        let link = background.then(|| app.frame.chain.current().cloned()).flatten();
         files.scoped(|| {
             let file = hostfs::portable::File::open(path).map_err(|e| e.to_string())?;
             let mut map = map::Map::from_reader(file).map_err(|e| e.to_string())?;
@@ -90,10 +106,18 @@ impl Editor {
         let tags = app.tags.tags();
         let scenario = tags.iter().find(|t| t.group == FourCC(*b"scnr")).map(|t| t.id);
         self.first = scenario.or_else(|| tags.first().map(|t| t.id)).map(Doc::Tag);
-        if let Some(doc) = self.first {
-            app.dispatch(Action::OpenDoc(doc));
+        if background {
+            if let Some(link) = link {
+                app.frame.chain.open(link);
+            } else if let Page::Doc(doc) = previous {
+                app.dispatch(Action::FocusDoc(doc));
+            }
+        } else {
+            if let Some(doc) = self.first {
+                app.dispatch(Action::OpenDoc(doc));
+            }
+            app.show_awaited();
         }
-        app.show_awaited();
         Ok(scenario.is_some())
     }
 
@@ -104,16 +128,48 @@ impl Editor {
 
     /// Show the level, read from the same map. It comes to the front unless
     /// another page was opened while it was read.
-    pub fn open_level(&mut self, session: Session) {
+    pub fn open_level(&mut self, session: Session, background: bool) {
+        let previous = self.app.front_page();
+        let link = background.then(|| self.app.frame.chain.current().cloned()).flatten();
         let waiting = match self.app.front_page() {
             Page::Doc(doc) => Some(doc) == self.first,
             Page::Link(page) => page == LinkPage::Home,
             _ => true,
         };
         self.app.open_level(session);
-        if waiting {
+        if background {
+            if let Some(link) = link {
+                self.app.frame.chain.open(link);
+            } else if previous == Page::Link(LinkPage::Home) {
+                self.show_home();
+            }
+        } else if waiting {
             self.show_level();
         }
+    }
+
+    pub fn workspace(&self) -> Workspace {
+        let camera = self.studio.world_camera_for_restart(&self.app);
+        let mut state = self.app.workspace(&camera);
+        state.ui = self.studio.restart_view(&self.app);
+        state
+    }
+
+    pub fn prepare_workspace(&mut self, workspace: &Workspace) {
+        self.app.prepare_workspace(workspace);
+        self.studio.restore_restart_view(&mut self.app, &workspace.ui);
+    }
+
+    pub fn restore_workspace(&mut self, workspace: &Workspace, focus: bool) {
+        self.app.restore_workspace(workspace, focus);
+    }
+
+    pub fn cancel_restore_focus(&mut self) {
+        self.studio.cancel_restore_focus();
+    }
+
+    pub fn restart_needs_save(&self) -> bool {
+        !self.app.pending_edits(crate::app::pending_edits::Scope::Exit).is_empty()
     }
 
     /// Close the level alone, for its memory: the tags stay, edits and all.
@@ -246,9 +302,36 @@ impl Editor {
         self.app.maps_listed(missing, of, failed, unkept);
     }
 
+    pub fn structure_export_off(&self) -> Option<&'static str> {
+        if self.app.start.reading.is_some() {
+            return Some("Wait until the open level is ready");
+        }
+        if self.app.session.scenario().is_some_and(|s| s.geometry_changes().from_disc) {
+            return Some("This geometry is built from your disc");
+        }
+        (!self.app.session.is_open()).then_some("Open a level first")
+    }
+
+    pub fn structure_export(&mut self, file: &str) -> (Option<Lay>, bool) {
+        (self.app.geometry_for_export(file), self.app.opened_package().is_none())
+    }
+
     /// The New scenario dialog.
     pub fn new_map(&mut self) {
         self.app.dialogs.new_map.get_or_insert_default();
+    }
+
+    pub fn new_map_from_mesh_off(&self) -> Option<&'static str> {
+        if self.app.new_map_running().is_some() {
+            return Some("A map is being built");
+        }
+        self.app.start.disc.is_none().then_some("Open your Halo 2 disc first")
+    }
+
+    pub fn new_map_from_mesh(&mut self, name: String, bytes: Vec<u8>) {
+        if let Err(why) = self.app.start_mesh_map(name, bytes) {
+            self.app.error(why);
+        }
     }
 
     /// The step the build of a map is at.
@@ -507,6 +590,16 @@ impl Editor {
         self.app.match_came(name, bytes);
     }
 
+    pub fn has_colour_tag(&self) -> bool {
+        self.app.front_tag_doc().is_some()
+    }
+
+    pub fn change_colours(&mut self, level: bool) {
+        if let Err(why) = self.app.change_colours(level) {
+            self.app.info(why);
+        }
+    }
+
     /// The Strings page, in front.
     pub fn show_strings(&mut self) {
         self.app.open_tool_page(LinkPage::Strings);
@@ -697,6 +790,10 @@ impl Editor {
         front.is_some()
     }
 
+    pub(super) fn edit_clipboard(&mut self, ui: &Ui, command: crate::app::shortcuts::Command) {
+        self.studio.edit_clipboard(ui, &mut self.app, command);
+    }
+
     pub fn can_undo(&self) -> bool {
         self.app.can_step().0
     }
@@ -765,6 +862,11 @@ impl Editor {
             self.studio.picture.close(gpu);
         }
         self.studio.frame(ui, &mut self.app, gpu, Rect::new(pos[0], pos[1], size[0], size[1]));
+        // Actions run at the end of Studio::frame. Publish their text in
+        // this frame, while the browser still accepts the copy or cut.
+        if let Some(text) = self.app.take_clipboard_text() {
+            crate::ui::interact::set_system_text(ui, &text);
+        }
         self.app.feed_sound();
     }
 

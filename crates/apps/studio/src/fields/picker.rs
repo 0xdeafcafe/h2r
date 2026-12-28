@@ -307,14 +307,18 @@ pub(super) fn draw(ui: &Ui, doc: &TagDoc, st: &mut PanelState, actions: &mut Vec
 
 /// The search box, focused as the dialog opens.
 fn search(ui: &Ui, open: &mut Open, opening: bool) -> SearchKeys {
-    if opening {
-        ui.set_keyboard_focus_here();
-    }
-    ui.set_next_item_width(if open.what == What::Reference { reference_width(ui) } else { controls::dialog_width(ui, WIDTH) });
-    let enter = tips::told(ui, ui.input_text("##pick-search", &mut open.query).hint("Search · ↑ ↓ to choose · Enter to apply").enter_returns_true(true).build(), "Search: shows only the choices with these letters. Enter takes the one lit");
-    let active = ui.is_item_active();
+    let width = if open.what == What::Reference { reference_width(ui) } else { controls::dialog_width(ui, WIDTH) };
+    let search = crate::ui::kit::field::Search {
+        id: "pick-search",
+        tip: tips::Tip::new("Search", "Shows only matching choices. Enter takes the one lit"),
+        hint: "Search · ↑ ↓ to choose · Enter to apply",
+        width,
+        count: "",
+    };
+    let (changed, active) = search.input(ui, &mut open.query, &mut false, opening, dear_imgui_rs::InputTextFlags::empty());
+    let enter = (active || ui.is_item_deactivated()) && (ui.is_key_pressed(Key::Enter) || ui.is_key_pressed(Key::KeypadEnter));
     SearchKeys {
-        changed: ui.is_item_edited(),
+        changed,
         up: active && ui.is_key_pressed(Key::UpArrow),
         down: active && ui.is_key_pressed(Key::DownArrow),
         enter,

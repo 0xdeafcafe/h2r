@@ -35,10 +35,10 @@ const AS_W: f32 = 104.0;
 pub(in crate::ui::screens) const LIGHT_W: f32 = size::TOOL + bar::NEXT + MODE_W;
 #[cfg(not(feature = "native"))]
 pub(in crate::ui::screens) const LIGHT_W: f32 = size::TOOL;
-/// How wide it all is.
+/// How much more room the preview switch takes when it has its own field.
 #[cfg(feature = "native")]
-pub(super) const WIDTH: f32 = VIEW_W + bar::NEXT + SHOW_W + bar::NEXT + AS_W + bar::GAP + LIGHT_W;
-#[cfg(not(feature = "native"))]
+pub(super) const PREVIEW_W: f32 = bar::NEXT + AS_W;
+/// The right end of the bar with Preview as under View.
 pub(super) const WIDTH: f32 = VIEW_W + bar::NEXT + SHOW_W + bar::GAP + LIGHT_W;
 
 /// The ways to look at the level: the word, `App::look_from`'s axis and the
@@ -56,14 +56,23 @@ const SIDES: [(&str, &str, &str); 5] = [
 const SPEEDS: [f32; 6] = [2.0, 5.0, 10.0, 25.0, 60.0, 150.0];
 const FOVS: [f32; 5] = [50.0, 60.0, 70.0, 85.0, 100.0];
 
-pub(super) fn draw(cx: &mut Cx<'_, '_>) {
+pub(super) fn draw(cx: &mut Cx<'_, '_>, #[cfg(feature = "native")] separate_preview: bool) {
     let ui = cx.ui;
     let tip = Tip::new("View", "Where the level is seen from, and how the camera moves");
-    Combo::new("world-view", tip, "Perspective", VIEW_W).bar().list(ui, || view_rows(cx));
+    Combo::new("world-view", tip, "Perspective", VIEW_W).bar().list(ui, || {
+        view_rows(cx);
+        #[cfg(feature = "native")]
+        if !separate_preview {
+            menu::rule(ui);
+            menu::sub(ui, "view-preview-as", "Preview as", "Plays the level as this game has it, or the file the original Xbox gets", None, || {
+                crate::ui::play_as::rows(ui, cx.app);
+            });
+        }
+    });
     bar::next(ui);
     show(cx);
     #[cfg(feature = "native")]
-    {
+    if separate_preview {
         bar::next(ui);
         let tip = Tip::new("Preview as", "Plays the level as this game has it, or the file the original Xbox gets")
             .note("Our build of the original's code, not the console itself");
@@ -132,7 +141,6 @@ fn view_rows(cx: &mut Cx<'_, '_>) {
     if MenuRow::new("view-selected", "Go to what is selected").does("Brings it to the middle of the picture").key(Bound::Shell(Command::Frame)).off(off).show(ui) {
         cx.actions.push(Action::FocusSelected);
     }
-    #[cfg(feature = "native")]
     {
         menu::rule(ui);
         let off = cx.app.picture_off();

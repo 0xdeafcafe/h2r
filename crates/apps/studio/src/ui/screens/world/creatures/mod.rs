@@ -46,6 +46,7 @@ pub(super) struct Creatures {
     form: Form,
     sheet: Sheet,
     find: String,
+    naming: Option<crate::ui::kit::rename::Draft<(usize, String)>>,
 }
 
 /// The flock what is picked is of.
@@ -161,7 +162,7 @@ impl Hand for Creatures {
         let picked = cx.app.desk().creature_selected();
         match id {
             GRAPH => self.graph(cx),
-            "flocks" => list::show(cx, &mut self.find),
+            "flocks" => list::show(cx, &mut self.find, &mut self.naming),
             _ => match picked {
                 Some(pick) => self.form.show(cx, &mut self.sheet, pick.flock(), pick),
                 None => self.form.next(cx),

@@ -775,6 +775,7 @@ mod tests {
         app.set_data_root(t.0.join("data"));
         app.loads.background = true;
         app.dispatch(crate::app::Action::OpenSource(t.0.clone()));
+        app.wait_loads();
         app.dispatch(crate::app::Action::SelectMap("alpha".into()));
         assert!(app.loading().is_some(), "not taken until polled");
         for panel in [Panel::Scene, Panel::Scripts, Panel::Viewport, Panel::Inspector] {

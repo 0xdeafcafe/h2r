@@ -2,6 +2,7 @@
 //! and the browser's (`app::object_picture`).
 
 use map::TagId;
+use crate::app::pose_background::{Backdrop, Background};
 use scenario_edit::geometry::Camera;
 use scenario_edit::native_view::preview::{Matrix, Piece};
 
@@ -56,8 +57,8 @@ pub(super) fn picks_of(picked: &[(String, String)], left_off: &[String]) -> Pick
 pub(crate) enum Floor {
     /// Under the first of them.
     Under,
-    /// At this height.
-    At(f32),
+    /// A floor at the foot of the visible posed mesh.
+    Fitted(([f32; 3], [f32; 3])),
     /// None: they are in a hand, or one part of many.
     None,
 }
@@ -75,4 +76,39 @@ pub(crate) struct Shot {
     /// Behind them, as the screen shows it.
     pub background: [f64; 3],
     pub floor: Floor,
+    /// The common asset backdrop, or the calling tool's own scene.
+    pub backdrop: Option<Backdrop>,
+}
+
+impl Shot {
+    pub(crate) fn behind(self) -> Background {
+        match self.backdrop {
+            Some(Backdrop::Grid) => Background::grid(),
+            Some(Backdrop::Level) => Background { kind: crate::app::pose_background::Kind::Level, ..Background::default() },
+            _ => Background::colour(self.background.map(|v| v as f32)),
+        }
+    }
+
+    pub(crate) fn bounds(self, rest: Option<([f32; 3], [f32; 3])>) -> Option<([f32; 3], [f32; 3])> {
+        match self.floor {
+            Floor::Fitted(bounds) => Some(bounds),
+            Floor::Under => rest,
+            Floor::None => None,
+        }
+    }
+}
+
+/// The model of `geometry` in `wears`. The copy that is seen from further
+/// away is laid where the near one is.
+pub(super) fn dressed(geometry: &mut tags::model::RenderModelGeometry, wears: &Worn) -> Result<native_render::model_load::DefaultModel, String> {
+    let sections = geometry.sections.len();
+    let Some((near, far)) = wears.far.filter(|&(near, far)| near < sections && far < sections) else {
+        return scenario_edit::native_view::preview::picked_model(geometry, &wears.picks);
+    };
+    geometry.sections.swap(near, far);
+    let built = scenario_edit::native_view::preview::picked_model(geometry, &wears.picks);
+    geometry.sections.swap(near, far);
+    let mut built = built?;
+    built.sections.iter_mut().filter(|section| **section == near).for_each(|section| *section = far);
+    Ok(built)
 }
