@@ -821,13 +821,6 @@ impl Screen for Model {
         let room = cx.room[0];
         let bench = self.bench(cx.app);
         let run = self.view.swing().is_some();
-        let right = if bench == Bench::Wrap {
-            let tools = 3.0 + f32::from(u8::from(run));
-            lay::Lay::ENDS_W + tools * size::TOOL + (tools - 1.0) * bar::NEXT
-        } else {
-            PREVIEW_CONTROL + bar::GAP + size::TOOL + bar::NEXT + PREVIEW_CONTROL
-                + if run { size::TOOL + bar::NEXT } else { 0.0 }
-        };
         let draw = |end| match end {
             bar::End::Left => {
                 let alone = f.setup.target.alone();
@@ -857,8 +850,14 @@ impl Screen for Model {
             bar::End::Right => self.view_tools(cx, f, bench),
         };
         if bench == Bench::Wrap {
-            bar::ends(ui, room, right, draw);
+            bar::document_tools(|| {
+                let tools = 3.0 + f32::from(u8::from(run));
+                let right = lay::Lay::ends_width() + tools * size::TOOL + (tools - 1.0) * bar::next_width();
+                bar::ends(ui, room, right, draw);
+            });
         } else {
+            let right = PREVIEW_CONTROL + bar::GAP + size::TOOL + bar::NEXT + PREVIEW_CONTROL
+                + if run { size::TOOL + bar::NEXT } else { 0.0 };
             let mut draw = draw;
             bar::tools(ui, "model-tools-more", room, right, |end, _| draw(end));
         }

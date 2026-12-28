@@ -1226,20 +1226,20 @@ impl Lay {
         let mut wear = None;
         let mut material = None;
         // The shared model toolbar keeps its view controls at the right.
-        let reserve = Self::ENDS_W + 4.0 * (size::TOOL + bar::NEXT) + space::edge();
+        let reserve = Self::ends_width() + 4.0 * (size::TOOL + bar::next_width()) + space::edge();
         let has_room = |width| ui.content_region_avail()[0] >= reserve + width;
         let label_width = |words| ui.calc_text_size(words)[0] + 2.0 * space::icon();
-        let wear_width = label_width("Wearing") + tabs::switch_width(ui, &wearing) + bar::GAP + size::TOOL;
+        let wear_width = label_width("Wearing") + tabs::switch_width(ui, &wearing) + bar::gap_width() + size::TOOL;
         let weapon = self.weapon;
         if let Some(hands) = self.hands {
-            if has_room(wear_width + label_width("Model") + tabs::switch_width(ui, &side::MODELS) + bar::GAP) {
+            if has_room(wear_width + label_width("Model") + tabs::switch_width(ui, &side::MODELS) + bar::gap_width()) {
                 bar::word(ui, "Model");
                 if let Some(n) = tabs::switch(ui, "lay-hands", &side::MODELS, usize::from(!hands)) {
                     cx.app.model_view.state.show_hands(n == 0);
                 }
                 bar::gap(ui);
             }
-        } else if (!weapon || read.made.len() > 1) && has_room(wear_width + label_width("Material") + size::WRAP_MATERIAL + bar::GAP) {
+        } else if (!weapon || read.made.len() > 1) && has_room(wear_width + label_width("Material") + size::WRAP_MATERIAL + bar::gap_width()) {
             let names: Vec<_> = read.made.iter().map(|m| if m.shader.is_empty() { "No material" } else { short(&m.shader) }).collect();
             let tip = Tip::new("Material", "The material whose texture is shown");
             bar::word(ui, "Material");
@@ -1260,7 +1260,7 @@ impl Lay {
             let on = place_of(sheets, self.sheet.as_deref());
             let none = other(sheets, on).is_none().then_some("No other of its pictures lies the same way");
             let compare = crate::ui::kit::button::Button::new("model-lay-compare-bar", tip.name, tip.does).key(tip.key).off(none);
-            if has_room(label_width("Sheet") + tabs::switch_width(ui, &opts) + compare.natural(ui) + 2.0 * bar::GAP + size::TOOL) {
+            if has_room(label_width("Sheet") + tabs::switch_width(ui, &opts) + compare.natural(ui) + 2.0 * bar::gap_width() + size::TOOL) {
                 bar::word(ui, "Sheet");
                 sheet = tabs::switch(ui, "model-lay-picture-bar", &opts, on).map(|n| sheets[n].name.clone());
                 bar::next(ui);
@@ -1374,7 +1374,9 @@ impl Lay {
     }
 
     /// How wide [`Lay::ends`] is.
-    pub(super) const ENDS_W: f32 = size::TOOL * 3.0 + bar::NEXT * 2.0 + bar::GAP;
+    pub(super) fn ends_width() -> f32 {
+        size::TOOL * 3.0 + bar::next_width() * 2.0 + bar::gap_width()
+    }
 
     /// The bar's own at its right: the lines, and the picture itself.
     pub(super) fn ends(&mut self, cx: &mut Cx<'_, '_>) {
