@@ -314,7 +314,11 @@ fn pick(app: &mut App, p: &P) -> Result<Front, RpcError> {
     if let Some(key) = p.opt_str("screen")? {
         let front = front(app, key)?;
         if app.menus_picked().as_ref() != Some(&front) {
-            act(app, MenusAction::Pick(front))?;
+            if app.menus_open().is_some() {
+                act(app, MenusAction::Design(front))?;
+            } else {
+                act(app, MenusAction::Pick(front))?;
+            }
         }
     }
     app.menus_picked().ok_or_else(|| bad("no screen is picked: give screen (menus.list has them)".to_owned()))
@@ -322,7 +326,17 @@ fn pick(app: &mut App, p: &P) -> Result<Front, RpcError> {
 
 fn set(app: &mut App, p: &P) -> Reply {
     // Everything is read before anything is changed.
-    let to = p.opt_str("screen")?.map(|key| front(app, key)).transpose()?;
+    let to = p.opt_str("screen")?.map(|key| {
+        // A missing level can be opened from the preview. Until then there
+        // is no tag index against which to check the requested HUD.
+        if let Some(name) = key.strip_prefix("hud:").filter(|s| !s.trim().is_empty())
+            && app.loaded_map().is_none() && app.hud.own().is_none()
+            && (p.opt_str("view")? == Some("design") || app.menus_hud_map().is_none())
+        {
+            return Ok(Front::Hud(name.to_owned()));
+        }
+        front(app, key)
+    }).transpose()?;
     let view = p.opt_str("view")?.map(|key| View::from_key(key).ok_or_else(|| bad(format!("view: {key:?} is none of flow, screens and design")))).transpose()?;
     let sizes = || Size::ALL.map(Size::key).join(", ");
     let size = p.opt_str("size")?.map(|key| Size::from_key(key).ok_or_else(|| bad(format!("size: {key:?} is none of {}", sizes())))).transpose()?;
@@ -352,8 +366,19 @@ fn set(app: &mut App, p: &P) -> Reply {
     let of = to.clone().or_else(|| app.menus_picked());
     let when = p.opt_str("moment")?.map(|key| if key == "rest" { Ok(None) } else { moment(of.as_ref(), key).map(Some) }).transpose()?;
 
+    // Leaving Design remembers its document. Do that before applying an
+    // explicit pick or the old document wins over the requested screen.
+    let view = view.unwrap_or_else(|| app.menus_view());
     let mut acts = Vec::new();
-    acts.extend(to.map(MenusAction::Pick));
+    match (view, to) {
+        (View::Design, Some(front)) => acts.push(MenusAction::Design(front)),
+        (view, screen) => {
+            if view != app.menus_view() || !app.of_menus(app.front_page()) {
+                acts.push(MenusAction::View(view));
+            }
+            acts.extend(screen.map(MenusAction::Pick));
+        }
+    }
     acts.extend(own.map(|wide| MenusAction::Own(u32::try_from(wide).unwrap_or(u32::MAX))));
     acts.extend(size.map(MenusAction::Size));
     acts.extend(players.map(|n| MenusAction::Players(n as u8)));
@@ -366,11 +391,6 @@ fn set(app: &mut App, p: &P) -> Reply {
     acts.extend(by_layer.map(MenusAction::ByLayer));
     for action in acts {
         act(app, action)?;
-    }
-    // The page comes in front, in the view it was in.
-    let view = view.unwrap_or_else(|| app.menus_view());
-    if view != app.menus_view() || !app.of_menus(app.front_page()) {
-        act(app, MenusAction::View(view))?;
     }
     if kit.is_some() {
         app.menus.kit = kit;

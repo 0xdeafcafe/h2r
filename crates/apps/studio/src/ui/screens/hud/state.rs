@@ -19,7 +19,7 @@ use crate::app::screen_kit::ui_kit::input::Input;
 use crate::app::App;
 use crate::app::{Action, Pick};
 use crate::ui::kit::bar;
-use crate::ui::kit::button::{self, Button};
+use crate::ui::kit::button::Button;
 use crate::ui::kit::flags::{Flag, flags};
 use crate::ui::kit::field::{Change, Combo, Number};
 use crate::ui::kit::form::Property;
@@ -124,9 +124,7 @@ fn count(ui: &Ui, id: &str, name: &str, does: &str, most: u16, value: &mut u16) 
 
 fn tick(ui: &Ui, id: &str, name: &str, does: &str, on: &mut bool, off: Option<&str>) {
     let tip = Tip::new(name, does);
-    Property { id, tip, fixed: true, off, ..Property::default() }.show(ui, |_, _| {
-        button::check(ui, id, &tip, on, false, off);
-    });
+    Property { id, tip, fixed: true, off, ..Property::default() }.tick(ui, on);
 }
 
 impl State {

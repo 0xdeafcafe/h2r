@@ -177,7 +177,7 @@ impl Canvas {
         let safe = cx.app.menus.safe;
         // Among several each says which it is, with its safe area or without.
         let marked = sheet.cells.iter().filter(|_| safe || self.every);
-        let frames: Vec<flat::Frame<'_>> = marked.map(|c| flat::Frame { name: &c.name, at: if safe { c.frame } else { c.whole } }).collect();
+        let frames: Vec<flat::Frame<'_>> = marked.map(|c| flat::Frame { name: &c.name, at: if safe { c.frame } else { c.whole }, below: Some(c.whole) }).collect();
         let picked = f.piece().and_then(|p| all.iter().position(|part| part.cell == home && spot(part).piece.id == p.id));
         let rule = over::measures(cx, &self.view).then(|| {
             let mine = |part: &InCell| part.cell == home;
@@ -317,7 +317,7 @@ impl Canvas {
             .map(|(p, does)| Part { id: &p.id, name: &p.name, does, at: p.at, stays: f.off().or(p.stays), keeps: f.off().or(p.keeps), tone: tone(f, &hot, p, true) })
             .collect();
         let (name, at) = frame_of(cx.app, &f.front);
-        let frames = [flat::Frame { name, at }];
+        let frames = [flat::Frame { name, at, below: Some([0.0, 0.0, drawn.size[0], drawn.size[1]]) }];
         let rule = (live && over::measures(cx, &self.view)).then(|| {
             let under = self.view.over().filter(|n| ui.io().key_alt() && Some(*n) != f.picked).and_then(|n| f.pieces.get(n));
             let ground = Ground {
@@ -398,7 +398,7 @@ impl Canvas {
             .map(|(n, at, does)| Part { id: &f.pieces[*n].id, name: &f.pieces[*n].name, does, at: *at, stays: Some(APART), keeps: Some(APART), tone: near(*n) })
             .collect();
         let names: Vec<String> = (0..layers.sheets.len()).map(|n| format!("Layer {}", n + 1)).collect();
-        let frames: Vec<flat::Frame<'_>> = names.iter().zip(&layers.sheets).map(|(name, at)| flat::Frame { name, at: *at }).collect();
+        let frames: Vec<flat::Frame<'_>> = names.iter().zip(&layers.sheets).map(|(name, at)| flat::Frame { name, at: *at, below: None }).collect();
         let flat = Flat {
             id: LAYERS,
             picture: cx.studio.map_list.picture(cx.gpu, LAYERS, &layers.picture),

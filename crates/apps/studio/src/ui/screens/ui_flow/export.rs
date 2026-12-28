@@ -21,7 +21,7 @@ fn plain(words: &str) -> String {
     words.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;")
 }
 
-pub(super) fn svg(sheet: &Sheet) -> String {
+pub(super) fn svg(sheet: &Sheet, fit: impl Fn(&str) -> String) -> String {
     let nodes: Vec<_> = sheet
         .nodes
         .iter()
@@ -57,7 +57,7 @@ pub(super) fn svg(sheet: &Sheet) -> String {
         for (row, p) in n.ports.iter().enumerate() {
             let [px, py] = canvas::output(n.at, row, false);
             let _ = writeln!(out, "<circle cx=\"{px}\" cy=\"{py}\" r=\"4\" fill=\"{}\" stroke=\"{}\"/>", hex(if p.to.is_some() { p.ink } else { t::DOCUMENT }), hex(p.ink));
-            let _ = writeln!(out, "<text x=\"{}\" y=\"{}\" fill=\"{}\" text-anchor=\"end\">{}</text>", px - 10.0, py + 4.0, hex(t::LABEL), plain(&p.words));
+            let _ = writeln!(out, "<text x=\"{}\" y=\"{}\" fill=\"{}\" text-anchor=\"end\">{}</text>", px - 10.0, py + 4.0, hex(t::LABEL), plain(&fit(&p.words)));
         }
     }
     out.push_str("</svg>\n");

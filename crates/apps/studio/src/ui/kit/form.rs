@@ -57,6 +57,19 @@ pub(crate) struct Property<'a> {
 }
 
 impl Property<'_> {
+    /// The name is already in the first column. It and the bare tick in
+    /// the second column operate the same switch, including from the keyboard.
+    pub(crate) fn tick(&self, ui: &Ui, on: &mut bool) -> bool {
+        let before = *on;
+        let hit = self.show(ui, |_, _| {
+            super::button::tick(ui, self.id, &self.tip, on, self.off);
+        });
+        if self.off.is_none() && (hit.selected || hit.edit) {
+            *on = !before;
+        }
+        before != *on
+    }
+
     /// The mark of a changed value: a bar at the row's far left, `h` tall.
     fn bar(&self, x: f32, y: f32, h: f32) {
         let ink = match self.change {

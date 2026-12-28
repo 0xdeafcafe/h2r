@@ -234,6 +234,32 @@ fn at_zoom(zoom: f32) -> usize {
 }
 
 impl View {
+    /// Keep a dense flow legible. A single hovered or selected wire gets
+    /// the strong stroke, and a route stands out from its side branches.
+    fn wire_style(&self, wire: &Wire<'_>, colour: [f32; 4], picked: bool, hovered: bool) -> ([f32; 4], f32) {
+        let from = self.picked.contains(&wire.from.node);
+        let to = self.picked.contains(&wire.to.node);
+        let joining = matches!(self.hand, Hand::Join { .. });
+        if self.walks {
+            return if picked || hovered {
+                (t::LINK, 1.75)
+            } else if joining || self.wire.is_some() {
+                (theme::faded(colour, 0.15), 1.0)
+            } else if from && to {
+                (t::LINK, 1.5)
+            } else {
+                let emphasis = match self.picked.len() {
+                    0 => 0.35,
+                    1 if from || to => 0.55,
+                    _ => 0.12,
+                };
+                (theme::faded(colour, emphasis), 1.0)
+            };
+        }
+        let ink = if picked { t::LINK } else { theme::faded(colour, if joining { 0.3 } else { 1.0 }) };
+        (ink, if picked || hovered || from || to { 2.5 } else { 1.5 })
+    }
+
     /// The view of a graph that is read more than it is made.
     pub(crate) fn walking() -> Self {
         Self { walks: true, ..Self::default() }
@@ -343,9 +369,52 @@ struct Place {
     corner: [f32; 2],
     at: [f32; 2],
     zoom: f32,
+    /// Walking uses arrows to reach other nodes. Editing keeps the whole
+    /// graph in the tab order, even when a node is out of sight.
+    clip: Option<[f32; 2]>,
+}
+
+/// Put the key below the panning surface. A narrow pane wraps between entries.
+/// Returns the room left for the canvas, with the cursor at its top left.
+pub(crate) fn legend(ui: &Ui, room: [f32; 2], parts: &[(&str, [f32; 4])]) -> [f32; 2] {
+    let corner = ui.cursor_screen_pos();
+    let width = room[0] - 2.0 * t::space::EDGE;
+    let (mut x, mut y) = (0.0, 0.0);
+    let mut entries = Vec::with_capacity(parts.len());
+    for &(words, colour) in parts {
+        let w = ui.calc_text_size(words)[0].ceil();
+        if x > 0.0 && x + w > width {
+            x = 0.0;
+            y += t::size::ROW;
+        }
+        entries.push((x, y, words, colour));
+        x += w + 2.0 * t::space::WORD;
+    }
+    let height = y + t::size::ROW + t::space::FIELD * 2.0;
+    if height + t::size::ROW > room[1] {
+        return room;
+    }
+    let top = corner[1] + room[1] - height;
+    ui.set_cursor_screen_pos([corner[0], top]);
+    super::bar::ground(ui, room[0], height);
+    let dl = theme::paint();
+    for (x, y, words, colour) in entries {
+        text(ui, &dl, corner[0] + t::space::EDGE + x, top + t::space::FIELD + y, t::size::ROW, width - x, colour, words);
+    }
+    ui.set_cursor_screen_pos(corner);
+    [room[0], room[1] - height]
 }
 
 impl Place {
+    /// Clip the hit target without changing the bounds used to paint it.
+    fn target(&self, at: [f32; 2], size: [f32; 2]) -> Option<([f32; 2], [f32; 2])> {
+        let Some(room) = self.clip else { return Some((at, size)) };
+        let start = [0, 1].map(|i| at[i].max(self.corner[i]));
+        let span = [0, 1].map(|i| (at[i] + size[i]).min(self.corner[i] + room[i]) - start[i]);
+        // A sliver along the edge is too small to take a press.
+        span.iter().all(|length| *length >= SLOP).then_some((start, span))
+    }
+
     fn to(&self, p: [f32; 2]) -> [f32; 2] {
         [0, 1].map(|i| self.corner[i] + (p[i] - self.at[i]) * self.zoom)
     }
@@ -496,7 +565,7 @@ impl Canvas<'_> {
                 view.zoom_at(steps, from_corner);
             }
         }
-        let place = Place { corner, at: view.at, zoom: view.zoom() };
+        let place = Place { corner, at: view.at, zoom: view.zoom(), clip: view.walks.then_some(size) };
         let at = view.sheet(from_corner);
         let order = self.order();
 
@@ -554,9 +623,10 @@ impl Canvas<'_> {
                     let Some(dot) = self.dot(end) else { continue };
                     let c = place.to(dot_at(n, end));
                     let half = DOT_HIT * z * 0.5;
-                    ui.set_cursor_screen_pos([c[0] - half, c[1] - half]);
+                    let Some((at, span)) = place.target(c.map(|p| p - half), [half * 2.0; 2]) else { continue };
+                    ui.set_cursor_screen_pos(at);
                     let side = if end.gives { "out" } else { "in" };
-                    let on = touch(ui, &format!("##{}-{side}-{}-{}", self.id, n.id, end.row), [half * 2.0; 2], &Tip::new(dot.name, dot.does));
+                    let on = touch(ui, &format!("##{}-{side}-{}-{}", self.id, n.id, end.row), span, &Tip::new(dot.name, dot.does));
                     dots.push((end, on));
                     if !matches!(dot.now, Now::Number { .. } | Now::Colour(_)) || dot.joined || z < WORDS {
                         continue;
@@ -578,16 +648,21 @@ impl Canvas<'_> {
                 }
                 if n.picture.is_some() {
                     let (p, q) = picture_at(n, a, z);
-                    ui.set_cursor_screen_pos(p);
+                    let Some((at, span)) = place.target(p, [q[0] - p[0], q[1] - p[1]]) else { return };
+                    ui.set_cursor_screen_pos(at);
                     // A whole screen is small here: the pointer shows it large.
                     let tip = if n.screen { Tip::new(n.name, n.does).note(n.wrong.unwrap_or("")).screen(n.picture.flatten()) } else { Tip::new(n.name, "Double click to open the picture") };
-                    picture = Some(touch(ui, &format!("##{}-picture-{}", self.id, n.id), [q[0] - p[0], q[1] - p[1]], &tip));
+                    picture = Some(touch(ui, &format!("##{}-picture-{}", self.id, n.id), span, &tip));
                 }
             });
         }
-        ui.set_cursor_screen_pos(a);
+        let Some((at, span)) = place.target(a, [b[0] - a[0], b[1] - a[1]]) else {
+            return NodeTouch { body: Touch { min: a, max: b, ..Touch::default() }, dots, values, picture };
+        };
+        ui.set_cursor_screen_pos(at);
         let tip = Tip::new(n.name, n.does).note(n.wrong.unwrap_or(""));
-        let body = touch(ui, &label(n.name, &format!("{}-node-{}", self.id, n.id)), [b[0] - a[0], b[1] - a[1]], &tip);
+        let body = touch(ui, &label(n.name, &format!("{}-node-{}", self.id, n.id)), span, &tip);
+        let body = if place.clip.is_some() { Touch { min: a, max: b, ..body } } else { body };
         super::focus::row(ui);
         if body.hovered {
             ui.set_mouse_cursor(Some(MouseCursor::Arrow));
@@ -601,9 +676,13 @@ impl Canvas<'_> {
         let does = if view.walks { "Drag to move its nodes together. Double click to fold it away" } else { "Drag to move its nodes together. Double click to name it" };
         for (i, g) in self.groups.iter().enumerate() {
             let Some(r) = self.frame(g) else { continue };
-            ui.set_cursor_screen_pos(place.to(r.at));
+            let Some((at, span)) = place.target(place.to(r.at), [r.size[0] * place.zoom, canvas::ROW * place.zoom]) else {
+                out.push((i, Touch::default()));
+                continue;
+            };
+            ui.set_cursor_screen_pos(at);
             let tip = Tip::new(g.name, does);
-            let on = aside(ui, || touch(ui, &label(g.name, &format!("{}-group-{i}", self.id)), [r.size[0] * place.zoom, canvas::ROW * place.zoom], &tip));
+            let on = aside(ui, || touch(ui, &label(g.name, &format!("{}-group-{i}", self.id)), span, &tip));
             if on.pressed {
                 view.pick(g.nodes.iter().copied());
                 view.hand = self.move_picked(view, view.sheet([ui.io().mouse_pos()[0] - place.corner[0], ui.io().mouse_pos()[1] - place.corner[1]]), None);
@@ -1046,11 +1125,8 @@ impl Canvas<'_> {
             }
             let Some(curves) = self.curves(w) else { continue };
             let picked = view.wire == Some(known);
-            let near_node = view.picked.contains(&w.from.node) || view.picked.contains(&w.to.node);
-            let dim = matches!(view.hand, Hand::Join { .. });
             let colour = self.dot(w.from).map_or(t::LINE, |d| d.colour);
-            let ink = if picked { t::LINK } else { theme::faded(colour, if dim { 0.3 } else { 1.0 }) };
-            let wide = if picked || under == Some(known) || near_node { 2.5 } else { 1.5 };
+            let (ink, wide) = view.wire_style(w, colour, picked, under == Some(known));
             self.paint_line(dl, place, &curves, ink, wide, w.broken);
             if picked || under == Some(known) {
                 for b in w.bends {
@@ -1229,7 +1305,11 @@ fn row_text(ui: &Ui, n: &Node<'_>, row: usize, left: f32, right: f32, zoom: f32)
     let a = left + port_inset() * zoom;
     let b = right - port_inset() * zoom;
     let output = n.gives.get(row).map_or(0.0, |dot| ui.calc_text_size(dot.name)[0]);
-    let room = if row < n.takes.len() { (b - a) * 0.5 } else { b - a };
+    let room = match n.takes.get(row) {
+        Some(input) if n.screen => (b - a - ui.calc_text_size(input.name)[0] - t::space::FIELD * zoom).max(0.0),
+        Some(_) => (b - a) * 0.5,
+        None => b - a,
+    };
     let output = output.min(room);
     let gap = if output > 0.0 { t::space::FIELD * zoom } else { 0.0 };
     (a, b - output - gap, output)
@@ -1318,6 +1398,60 @@ mod tests {
     }
 
     #[test]
+    fn walking_only_registers_the_visible_portion_of_each_control() {
+        let place = Place { corner: [30.0, 40.0], at: [0.0; 2], zoom: 1.0, clip: Some([200.0, 100.0]) };
+        assert_eq!(place.target([-200.0, 60.0], [148.0, 110.0]), None);
+        assert_eq!(place.target([228.0, 60.0], [20.0; 2]), None);
+        assert_eq!(place.target([20.0, 30.0], [20.0; 2]), Some(([30.0, 40.0], [10.0; 2])));
+        assert_eq!(place.target([180.0, 110.0], [120.0, 80.0]), Some(([180.0, 110.0], [50.0, 30.0])));
+        let edit = Place { clip: None, ..place };
+        assert!(edit.target([-200.0, 60.0], [148.0, 110.0]).is_some(), "Tab reaches nodes in an editable graph");
+    }
+
+    #[test]
+    fn walking_emphasises_one_wire_without_thickening_every_branch() {
+        let line = wire(end(1, 0, true), end(2, 0, false));
+        let mut view = View::walking();
+        view.pick([1]);
+        let (near, width) = view.wire_style(&line, t::LABEL, false, false);
+        assert!(near[3] < 0.6 && width == 1.0);
+        let (over, hover_width) = view.wire_style(&line, t::LABEL, false, true);
+        assert!(over == t::LINK && hover_width > width);
+        view.pick([3]);
+        let (far, _) = view.wire_style(&line, t::LABEL, false, false);
+        assert!(far[3] < near[3]);
+        view.pick([1, 2]);
+        assert_eq!(view.wire_style(&line, t::LABEL, false, false).0, t::LINK);
+    }
+
+    #[test]
+    fn the_key_leaves_its_own_rows_and_screen_ports_use_the_room_beside_in() {
+        let _turn = crate::headless::ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
+        let mut h = crate::headless::Headless::new([640.0, 480.0], 1.0).unwrap();
+        let mut drawn = false;
+        h.draw(|ui| {
+            ui.window("Flow").size([600.0, 440.0], dear_imgui_rs::Condition::Always).build(|| {
+                let at = ui.cursor_screen_pos();
+                let parts = [("Game code", t::LABEL), ("Screen file", t::LINK), ("Dashed if assumed", t::DIM)];
+                let wide = legend(ui, [500.0, 380.0], &parts);
+                let narrow = legend(ui, [160.0, 380.0], &parts);
+                assert_eq!(ui.cursor_screen_pos(), at);
+                assert!(narrow[1] < wide[1] && wide[1] <= 380.0 - t::size::ROW);
+                let mut screen = node(1, [0.0; 2], 1, 2);
+                screen.screen = true;
+                screen.takes[0].name = "In";
+                for (i, label) in ["Another player joins", "Xbox Live, sign in"].into_iter().enumerate() {
+                    screen.gives[i].name = label;
+                    let (_, _, room) = row_text(ui, &screen, i, 0.0, canvas::WIDTH, 1.0);
+                    assert_eq!(crate::ui::kit::words::fit(ui, label, room), label);
+                }
+                drawn = true;
+            });
+        }).unwrap();
+        assert!(drawn);
+    }
+
+    #[test]
     fn zoom_keeps_what_the_pointer_is_on() {
         let mut v = View { at: [40.0, -20.0], ..View::default() };
         let p = [300.0, 200.0];
@@ -1336,7 +1470,7 @@ mod tests {
         let rects: Vec<Rect> = nodes.iter().map(rect).collect();
         let (mut v, size) = (View::default(), [800.0, 600.0]);
         v.look_at(&rects, size);
-        let place = Place { corner: [0.0; 2], at: v.at, zoom: v.zoom() };
+        let place = Place { corner: [0.0; 2], at: v.at, zoom: v.zoom(), clip: None };
         for r in &rects {
             let (a, b) = (place.to(r.at), place.to([r.at[0] + r.size[0], r.at[1] + r.size[1]]));
             assert!(a.iter().all(|v| *v >= 0.0) && b[0] <= size[0] && b[1] <= size[1], "{a:?} {b:?}");

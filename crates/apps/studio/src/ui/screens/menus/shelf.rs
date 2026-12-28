@@ -64,6 +64,17 @@ pub(super) struct Shelf {
 }
 
 impl Shelf {
+    fn open_level(cx: &mut Cx<'_, '_>) {
+        let act = ("Open a level", "Choose a level on Home to see and edit its HUD", Bound::Own("Return"));
+        let pressed = feedback::empty_keyed(cx.ui, "menus-open-level", Icon::Level, "This HUD needs a level",
+            "Open a campaign or multiplayer level that contains it.", Some(act), cx.room);
+        if (pressed || cx.focused && model::free(cx.ui) && cx.ui.is_key_pressed(Key::Enter))
+            && let Err(why) = cx.app.open_page("home")
+        {
+            cx.app.error(why);
+        }
+    }
+
     /// What the page has large: nothing while the HUDs have it.
     pub(super) fn front(&self, cx: &Cx<'_, '_>) -> Option<Front> {
         if self.hud_list { None } else { cx.app.menus_picked() }
@@ -106,6 +117,9 @@ impl Shelf {
         let room = cx.room;
         let Some(front) = front else {
             if others.is_empty() {
+                if cx.app.loaded_map().is_none() {
+                    return Self::open_level(cx);
+                }
                 let why = cx.app.menus_huds_why().map(str::to_owned);
                 let hint = why.unwrap_or_else(|| if cfg!(feature = "native") { "Open a disc or a level to see its HUDs" } else { "Open a map on Home to see its HUDs" }.to_owned());
                 feedback::empty(cx.ui, "menus-no-huds", Icon::Picture, "There is no HUD to show", &hint, None, room);
@@ -134,6 +148,14 @@ impl Shelf {
 
     /// The one picked.
     fn hero(&mut self, cx: &mut Cx<'_, '_>, front: &Front, others: &[Front]) {
+        if self.shown.as_ref().is_some_and(|(of, ..)| of != front) {
+            self.shown = None;
+        }
+        if cx.app.menus_needs_level(front) {
+            self.shown = None;
+            self.step = None;
+            return Self::open_level(cx);
+        }
         let (ui, room) = (cx.ui, cx.room);
         let corner = ui.cursor_screen_pos();
         let walks = cx.app.menus.walk.on;
@@ -148,16 +170,21 @@ impl Shelf {
         let area = [room[0], (room[1] - foot).max(1.0)];
         let mut why = "Reading it from the disc".to_owned();
         let mut frames = Vec::new();
+        let mut cells = Vec::new();
         match cx.app.menus_seen(front) {
             Some(Ok(seen)) => {
                 frames = seen.frames;
+                cells = seen.cells;
                 self.shown = Some((front.clone(), seen.id, seen.picture));
             }
-            Some(Err(said)) => {
-                why = format!("It could not be drawn: {said}");
+            Some(Err(detail)) => {
+                why = "This picture could not be drawn. Point here for details.".to_owned();
+                if ui.is_mouse_hovering_rect(corner, [corner[0] + area[0], corner[1] + area[1]]) {
+                    crate::ui::kit::tips::tooltip_data_now(ui, &[detail]);
+                }
                 self.shown = None;
             }
-            // The one before stays until this one is here.
+            // Only reuse an earlier pose of this same screen.
             None => crate::perf::keep_drawing("menus"),
         }
         let picture: Option<TextureId> = self.shown.as_ref().and_then(|(_, _, picture)| cx.studio.map_list.picture(cx.gpu, KEY, picture));
@@ -165,8 +192,14 @@ impl Shelf {
         // The one size whose corner is the menu's own: elsewhere the menu
         // stands in the middle of a wider window.
         let lit = cx.app.menus_lit_button(front).filter(|_| wide == [640.0, 480.0]);
-        let mut marked: Vec<flat::Frame<'_>> = frames.iter().filter(|_| cx.app.menus.safe).map(|(name, at)| flat::Frame { name, at: *at }).collect();
-        marked.extend(lit.iter().map(|(name, at)| flat::Frame { name, at: *at }));
+        let safe = cx.app.menus.safe;
+        let mut marked: Vec<flat::Frame<'_>> = frames
+            .iter()
+            .zip(&cells)
+            .filter(|_| safe || cells.len() > 1)
+            .map(|((name, at), whole)| flat::Frame { name, at: if safe { *at } else { *whole }, below: Some(*whole) })
+            .collect();
+        marked.extend(lit.iter().map(|(name, at)| flat::Frame { name, at: *at, below: None }));
         self.view.edge = !cx.app.shapes.on && picture.is_some();
         let flat = Flat { id: "menus-large", picture, words: &why, size: wide, parts: &[], frames: &marked, ..Flat::default() };
         let mut act = None;

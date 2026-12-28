@@ -204,9 +204,9 @@ impl FlowView {
     }
 
     /// Lays the nodes out again when what they show is not what they did.
-    fn lay(&mut self, fit: &dyn Fn(&str) -> String) {
+    fn lay(&mut self) {
         if std::mem::take(&mut self.old) {
-            self.sheet = Sheet::new(fit, &self.graph, &self.found, &self.open, &self.moved);
+            self.sheet = Sheet::new(&self.graph, &self.found, &self.open, &self.moved);
             self.view.wire = self.edge.and_then(|n| self.sheet.known(self.sheet.end(n)?));
         }
     }
@@ -277,19 +277,29 @@ impl FlowView {
     pub(crate) fn draw(&mut self, cx: &mut Cx<'_, '_>, pictures: &mut Pictures) {
         let ui = cx.ui;
         self.follow(cx.app);
-        self.lay(&|words| crate::ui::kit::words::fit(ui, words, sheet::WORDS_W));
-        let (corner, room) = (ui.cursor_screen_pos(), cx.room);
-        let hits = self.canvas(cx, pictures);
+        self.lay();
+        let corner = ui.cursor_screen_pos();
+        let unread = format!("{} open ends", self.graph.share().unread);
+        let parts = [
+            ("Game code", sheet::ink(How::Code)),
+            ("Tag", sheet::ink(How::Tag)),
+            ("Rust", sheet::ink(How::Rust)),
+            ("Screen file", sheet::ink(How::File)),
+            ("Dashed if assumed", sheet::ink(How::Guess)),
+            (unread.as_str(), t::ERROR),
+        ];
+        let room = crate::ui::kit::graph::legend(ui, cx.room, &parts);
+        let hits = self.canvas(cx, pictures, room);
         for hit in hits {
             self.answer(cx, hit);
         }
-        self.glass(ui, corner, room);
+        self.glass(ui, corner);
         ui.set_cursor_screen_pos(corner);
         self.menus(cx);
     }
 
-    fn canvas(&mut self, cx: &mut Cx<'_, '_>, pictures: &mut Pictures) -> Vec<Hit> {
-        let (ui, room) = (cx.ui, cx.room);
+    fn canvas(&mut self, cx: &mut Cx<'_, '_>, pictures: &mut Pictures, room: [f32; 2]) -> Vec<Hit> {
+        let ui = cx.ui;
         let words = self.find.trim().to_lowercase();
         let graph = &self.graph;
         // Only what is in sight has its picture asked for.
@@ -411,7 +421,7 @@ impl FlowView {
         let from = self.order.last().copied().or_else(|| self.graph.at("game:6").map(node_of));
         let Some(from) = from else { return };
         let to = match (what(from), by) {
-            (What::Screen(n), [1, 0]) => self.graph.out(n).find_map(|(_, l)| if let crate::app::ui_flow::To::Screen(to) = l.to { Some(to) } else { None }).filter(|to| *to != n),
+            (What::Screen(n), [1, 0]) => self.graph.buttons(n).find_map(|(_, l)| if let crate::app::ui_flow::To::Screen(to) = l.to { Some(to) } else { None }).filter(|to| *to != n),
             (What::Screen(n), [-1, 0]) => self.graph.openers(n).map(|(_, l)| l.from).find(|from| *from != n),
             _ => None,
         };
@@ -448,9 +458,8 @@ impl FlowView {
         menu::open_here(ui, SEND);
     }
 
-    /// What is said over the sheet: why a line can't go where it is held, the
-    /// way that is lit, and how the links are known.
-    fn glass(&mut self, ui: &Ui, corner: [f32; 2], room: [f32; 2]) {
+    /// Why a line can't go where it is held, or the way that is lit.
+    fn glass(&mut self, ui: &Ui, corner: [f32; 2]) {
         let top = corner.map(|v| v + space::EDGE);
         if self.said.as_ref().is_some_and(|(_, since)| ui.time() - since > SAID) {
             self.said = None;
@@ -467,11 +476,6 @@ impl FlowView {
             };
             on_glass(ui, "menu-flow-way", top, None, &[(trail.as_str(), t::TEXT), (count.as_str(), t::DIM)]);
         }
-        let share = self.graph.share();
-        let unread = format!("{} open ends", share.unread);
-        let parts: [(&str, [f32; 4]); 6] =
-            [("Game's code", sheet::ink(How::Code)), ("Tag", sheet::ink(How::Tag)), ("Our Rust", sheet::ink(How::Rust)), ("Screen's file", sheet::ink(How::File)), ("Broken line: assumed", sheet::ink(How::Guess)), (unread.as_str(), t::ERROR)];
-        on_glass(ui, "menu-flow-key", [top[0], corner[1] + room[1] - space::EDGE - size::TOOL], None, &parts);
     }
 
     /// A way as the names it goes through.
@@ -530,8 +534,9 @@ impl FlowView {
         }
         if let Some(_list) = menu::popup(ui, OUT) {
             if MenuRow::new("menu-flow-svg", "As a picture\u{2026}").icon(Icon::Picture).does("What is unfolded now, as an SVG: names and lines, without the game's pictures").show(ui) {
-                self.lay(&|words| crate::ui::kit::words::fit(ui, words, sheet::WORDS_W));
-                write(cx.app, "menu-flow.svg", "SVG picture", export::svg(&self.sheet));
+                self.lay();
+                let fit = |words: &str| crate::ui::kit::words::fit(ui, words, shader_edit::canvas::WIDTH - 2.0 * space::EDGE);
+                write(cx.app, "menu-flow.svg", "SVG picture", export::svg(&self.sheet, fit));
             }
             if MenuRow::new("menu-flow-json", "As JSON\u{2026}").icon(Icon::Script).does("Every screen and every link, with where each was read").show(ui) {
                 write(cx.app, "menu-flow.json", "JSON", format!("{:#}\n", self.graph.json()));

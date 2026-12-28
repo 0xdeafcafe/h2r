@@ -76,8 +76,7 @@ impl Sheet {
             let of = pieces.iter().find(|(mode, _)| *mode == c.mode).map(|(_, pieces)| pieces.as_slice()).unwrap_or_default();
             // What can't be moved and is not drawn has no place to show.
             let spots = of.iter().filter(|p| p.drawn || p.stays.is_none()).map(|p| Spot { by: c.offset(p.anchor, sheet.pinned).map(|v| v as f32), piece: p.clone() });
-            let [x, y, w, h] = [c.at[0], c.at[1], c.size[0], c.size[1]].map(|v| v as f32);
-            let whole = [x, y, x + w, y + h];
+            let whole = whole_of(c);
             Cell { window: c.window, mode: c.mode, name: name_of(&c.of, c.mode), frame: frame_of(c, sheet.pinned, safe), whole, spots: spots.collect() }
         });
         let cells = cells.collect();
@@ -93,6 +92,12 @@ impl Sheet {
     pub fn cell(&self, window: usize, mode: Mode) -> Option<usize> {
         self.cells.iter().position(|c| c.window == window && c.mode == mode)
     }
+}
+
+/// The picture's edges on the sheet, independent of the safe area.
+pub(super) fn whole_of(cell: &shape::Cell) -> [f32; 4] {
+    let [x, y] = cell.at.map(|v| v as f32);
+    [x, y, x + cell.size[0] as f32, y + cell.size[1] as f32]
 }
 
 /// The safe area of a cell, on the sheet: where a HUD's corners are kept,

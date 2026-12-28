@@ -12,8 +12,6 @@ use crate::ui::kit::tokens as t;
 
 /// The node of a folded area is its number from here on.
 const AREA: u32 = 10_000;
-/// The room a button's words have beside the dot that takes.
-pub(super) const WORDS_W: f32 = 104.0;
 /// The screens a folded area's node names at the most.
 const NAMED: usize = 8;
 
@@ -128,15 +126,14 @@ pub(super) struct Sheet {
 }
 
 impl Sheet {
-    /// The nodes with the areas `open` unfolded, their words cut by `fit`; `moved` are the places
-    /// nodes were dragged to.
-    pub fn new(fit: &dyn Fn(&str) -> String, graph: &Graph, found: &[Finding], open: &BTreeSet<usize>, moved: &BTreeMap<u32, [f32; 2]>) -> Self {
+    /// Keep the full label until the canvas knows the row's width and zoom.
+    pub fn new(graph: &Graph, found: &[Finding], open: &BTreeSet<usize>, moved: &BTreeMap<u32, [f32; 2]>) -> Self {
         let depths = graph.depths();
         let node = |n: usize| if open.contains(&graph.screens[n].area) { node_of(n) } else { AREA + graph.screens[n].area as u32 };
         let mut nodes = Vec::new();
         for (n, screen) in graph.screens.iter().enumerate().filter(|(_, s)| open.contains(&s.area)) {
             let mut ports: Vec<Port> = Vec::new();
-            for (i, link) in graph.out(n) {
+            for (i, link) in graph.buttons(n) {
                 // What a press does where it is, and where it only goes
                 // back, are no lines of the map.
                 if matches!(link.to, To::Stays | To::Back) {
@@ -144,7 +141,7 @@ impl Sheet {
                 }
                 let to = if let To::Screen(to) = link.to { Some(node(to)) } else { None };
                 let ink = if to.is_some() { ink(link.how) } else { t::ERROR };
-                ports.push(Port { words: fit(&said(link)), does: format!("{}. {}", link.words, told(graph, link)), ink, link: Some(i), to, broken: link.how == How::Guess });
+                ports.push(Port { words: said(link), does: format!("{}. {}", link.words, told(graph, link)), ink, link: Some(i), to, broken: link.how == How::Guess });
             }
             if graph.goes_back(n) {
                 ports.push(Port { words: "B  Back".to_owned(), does: "Goes back to the screen that opened it".to_owned(), ink: t::DIM, link: None, to: None, broken: false });
@@ -182,7 +179,7 @@ impl Sheet {
                 }
             }
             let left = to.len().saturating_sub(NAMED);
-            let mut ports: Vec<Port> = to.iter().take(NAMED).map(|(on, name, broken)| Port { words: fit(name), does: format!("Something in it opens {name}"), ink: t::LABEL, link: None, to: Some(*on), broken: *broken }).collect();
+            let mut ports: Vec<Port> = to.iter().take(NAMED).map(|(on, name, broken)| Port { words: (*name).to_owned(), does: format!("Something in it opens {name}"), ink: t::LABEL, link: None, to: Some(*on), broken: *broken }).collect();
             if left > 0 {
                 ports.push(Port { words: format!("and {left} more"), does: "Open the area to see them all".to_owned(), ink: t::DIM, link: None, to: None, broken: false });
             }

@@ -46,6 +46,11 @@ whatever opened it.
 
 ## The map
 
+The legend has a strip of its own below the canvas. A screen's name comes
+from the same table in the tree, the map and Properties. The main menu lists
+Campaign once, in its original row, with the destination from the active
+package. The original route stays in the source graph for inspection.
+
 - An area is a frame round its screens. Areas lie from left to right by how
   many presses they are from the start of the game, and so do the screens in
   one. The map starts with Start, Main menu and Nothing opens these open and

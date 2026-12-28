@@ -102,11 +102,8 @@ pub(super) struct Menus {
 }
 
 /// What a screen is called among those of its place.
-fn name(pick: &Pick) -> &str {
-    match pick {
-        Pick::Native { screen, .. } => screen,
-        Pick::Retail { tag, .. } => super::parts::leaf(tag),
-    }
+fn name(pick: &Pick) -> String {
+    crate::app::menus::places::name_of(&front_for(pick))
 }
 
 /// What `front` is called among all there are: its tag, or its file's name.

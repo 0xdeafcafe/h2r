@@ -17,7 +17,7 @@ use crate::app::{Action, Pick};
 #[cfg(feature = "native")]
 use crate::ui::file_dialog::FileDialog;
 use crate::ui::kit::bar;
-use crate::ui::kit::button::{self, Button, Tone};
+use crate::ui::kit::button::{Button, Tone};
 use crate::ui::kit::feedback::{self, Level};
 use crate::ui::kit::field::Number;
 use crate::ui::kit::findings::Finding;
@@ -62,11 +62,7 @@ impl Default for About {
 
 /// A switch in a row of its own. Whether it was turned.
 fn tick(cx: &Cx<'_, '_>, id: &str, tip: Tip<'_>, on: &mut bool) -> bool {
-    let mut turned = false;
-    Property { id, tip, fixed: true, ..Property::default() }.show(cx.ui, |_, _| {
-        turned = button::check(cx.ui, id, &tip, on, false, None);
-    });
-    turned
+    Property { id, tip, fixed: true, ..Property::default() }.tick(cx.ui, on)
 }
 
 impl About {
@@ -117,7 +113,11 @@ impl About {
         }
         match front {
             Front::Hud(name) => {
-                fact(ui, "ui-tag", "Tag", name, name);
+                fact(ui, "ui-tag", "HUD", name, &name_of(front));
+                if cx.app.menus_needs_level(front) {
+                    words_in(ui, "Open a level to read its HUD.");
+                    return;
+                }
                 let map = cx.app.menus_hud_map().unwrap_or_default();
                 fact(ui, "ui-map", "Level", "The level it is read from, and changed in", &map);
                 let of = cx.app.menus_huds().into_iter().find(|e| e.name == *name);
@@ -163,7 +163,7 @@ impl About {
             }
             Pick::Retail { tag, .. } => {
                 let map = cx.app.ui_screens.map_of(tag);
-                fact(ui, "ui-tag", "Tag", tag, tag);
+                fact(ui, "ui-tag", "Screen", tag, &name(pick));
                 fact(ui, "ui-map", "Level", "The level it is read from, and changed in", &map);
                 fact(ui, "ui-place", "Met", "Where a player comes to it", Place::of(&Front::Menu(tag.clone())).words().0);
                 if map == crate::app::ui_screens::ingame::SHARED_MAP {
@@ -351,7 +351,7 @@ fn head(cx: &mut Cx<'_, '_>, pick: &Pick) {
     let mut at = y + space::EDGE;
     icons::draw(ui, Icon::Picture, [x + space::EDGE, at]);
     ui.set_cursor_screen_pos([x + space::EDGE + size::ICON + space::ICON, at]);
-    Words::Strong.show(ui, &cx.studio.fonts(), name(pick));
+    Words::Strong.show(ui, &cx.studio.fonts(), &name(pick));
     at += size::ROW + space::ICON;
     ui.set_cursor_screen_pos([x + space::EDGE, at]);
     let half = ((w - space::word()) * 0.5).floor();

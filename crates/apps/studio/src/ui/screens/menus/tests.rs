@@ -390,3 +390,72 @@ fn a_search_takes_every_word() {
     assert!(fits("Main menu", "menu main") && fits("x", " "));
     assert!(!fits("Main menu", "main lobby"));
 }
+
+#[test]
+fn a_missing_hud_replaces_the_last_menu_and_offers_levels() {
+    page(|h, app| {
+        let mut api = crate::api::Api::new();
+        app.dispatch(Action::Menus(MenusAction::Design(Front::Ours(OURS.into()))));
+        frames(h, app, 4);
+        let hud = r"hud:ui\hud\masterchief";
+        let reply = api.call(app, "menus.set", serde_json::json!({"view":"design","screen":hud})).unwrap();
+        frames(h, app, 4);
+        assert_eq!(reply["screen"], hud);
+        assert_eq!(reply["open"], false);
+        assert!(app.menus_open().is_none());
+        let front = app.menus_picked().unwrap();
+        assert!(app.menus_seen(&front).unwrap().is_err());
+        assert!(h.scene.find("###hud-piece-").is_err());
+        press(h, app, "screen-menus>###menus-open-level", Button::Left);
+        assert!(app.home_front());
+    });
+}
+
+#[test]
+fn changing_from_a_hud_to_a_named_screen_changes_the_picture_too() {
+    page(|h, app| {
+        let mut api = crate::api::Api::new();
+        app.dispatch(Action::Menus(MenusAction::Design(Front::Package("tried".into()))));
+        assert!(matches!(app.menus_open(), Some(Front::Package(_))));
+        let reply = api.call(app, "menus.set", serde_json::json!({"view":"screens","screen":"ours:mods"})).unwrap();
+        frames(h, app, 4);
+        assert_eq!(reply["screen"], "ours:mods");
+        assert_eq!(reply["view"], "screens");
+        assert_eq!(reply["open"], false);
+        assert_eq!(app.menus_picked(), Some(Front::Ours("mods".into())));
+        assert_eq!(picked(app).unwrap().0, "mods");
+        assert!(app.menus_seen(&Front::Ours("mods".into())).unwrap().is_ok());
+        assert!(h.scene.find("pane-menus-screens>###menus-pick-mods").is_ok());
+        assert!(h.scene.find("win:screen-menus").is_ok());
+    });
+}
+
+#[test]
+fn a_property_has_one_caption_and_a_bare_working_tick() {
+    use crate::ui::kit::{form::Property, tips::Tip, tokens::size};
+    use dear_imgui_rs::Condition;
+    let _turn = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
+    let mut h = Headless::new([400.0, 200.0], 1.0).unwrap();
+    let mut values = [false; 2];
+    let draw = |h: &mut Headless, values: &mut [bool; 2]| {
+        h.draw(|ui| {
+            ui.window("Menu switches").position([0.0; 2], Condition::Always)
+                .size([390.0, 180.0], Condition::Always).build(|| {
+                    for ((id, name), on) in [("ui-scene-on", "Show it"), ("state-follow", "Follow")].into_iter().zip(values) {
+                        let tip = Tip::new(name, "Change the preview");
+                        Property { id, tip, fixed: true, ..Property::default() }.tick(ui, on);
+                    }
+                });
+        }).unwrap();
+    };
+    draw(&mut h, &mut values);
+    for id in ["Show it###ui-scene-on", "Follow###state-follow"] {
+        let (rect, point) = h.scene.find(id).unwrap();
+        assert_eq!(rect[2] - rect[0], size::CHECK, "no second label beside the tick");
+        h.mouse(point, true);
+        draw(&mut h, &mut values);
+        h.mouse(point, false);
+        draw(&mut h, &mut values);
+    }
+    assert_eq!(values, [true; 2]);
+}

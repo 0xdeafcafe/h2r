@@ -198,7 +198,7 @@ pub(in crate::ui) fn goes_to(cx: &mut Cx<'_, '_>, screen: &Front) {
     let graph = cx.app.ui_flow();
     let Some(n) = graph.find(screen) else { return };
     let mut to = None;
-    let out: Vec<_> = graph.out(n).collect();
+    let out: Vec<_> = graph.buttons(n).collect();
     let into: Vec<_> = graph.openers(n).collect();
     if band(ui, "flow-goes", "Goes to", &out.len().to_string()) {
         for (i, link) in &out {

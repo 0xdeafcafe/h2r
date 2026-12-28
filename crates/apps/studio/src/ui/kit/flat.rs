@@ -94,6 +94,9 @@ impl Tone {
 pub(crate) struct Frame<'a> {
     pub name: &'a str,
     pub at: [f32; 4],
+    /// Caption below this whole picture, even when the frame is inset.
+    /// Layers and highlights have their name on the frame itself.
+    pub below: Option<[f32; 4]>,
 }
 
 /// What was asked of the picture. A drag answers whole boxes as it goes,
@@ -185,11 +188,17 @@ impl View {
     }
 
     /// Stand so that `size` fills `room`, while it is fitted.
-    fn settle(&mut self, size: [f32; 2], room: [f32; 2]) {
+    fn settle(&mut self, size: [f32; 2], room: [f32; 2], captions: bool) {
         if self.fitted {
             self.at = size.map(|v| v * 0.5);
-            let fits = [0, 1].map(|i| (room[i] - 2.0 * EDGE).max(1.0) / size[i].max(1.0));
-            self.zoom = fits[0].min(fits[1]).clamp(ZOOMS[0], ZOOMS[ZOOMS.len() - 1]);
+            let foot = if captions { size::ROW } else { 0.0 };
+            let usable = [room[0], room[1] - foot];
+            let fits = [0, 1].map(|i| (usable[i] - 2.0 * EDGE).max(1.0) / size[i].max(1.0));
+            // A sheet can fit below the first wheel step. At one eighth
+            // its 160-pixel row gap still has room for a line of type.
+            let least = if captions { 0.125 } else { ZOOMS[0] };
+            self.zoom = fits[0].min(fits[1]).clamp(least, ZOOMS[ZOOMS.len() - 1]);
+            self.at[1] += foot * 0.5 / self.zoom;
         }
     }
 
@@ -325,7 +334,7 @@ impl Flat<'_> {
     pub(crate) fn show(&self, ui: &Ui, room: [f32; 2], view: &mut View) -> Vec<Hit> {
         let mut hits = Vec::new();
         let room = room.map(|v| v.max(1.0));
-        view.settle(self.size, room);
+        view.settle(self.size, room, self.frames.iter().any(|frame| frame.below.is_some()));
         if let Hand::Take { part, .. } = view.hand
             && part >= self.parts.len()
         {
@@ -335,9 +344,15 @@ impl Flat<'_> {
         hits
     }
 
+    /// Hidden alternatives keep their outlines but cannot intercept
+    /// another part's click. They can still be picked in the list and moved.
+    fn targets(&self) -> impl Iterator<Item = usize> + '_ {
+        (0..self.parts.len()).rev().filter(|&i| self.parts[i].tone != Tone::Faint || self.picked == Some(i))
+    }
+
     /// The parts at `p`, the top one first.
     fn under(&self, p: [f32; 2]) -> Vec<usize> {
-        (0..self.parts.len()).rev().filter(|i| holds(&self.parts[*i].at, p)).collect()
+        self.targets().filter(|i| holds(&self.parts[*i].at, p)).collect()
     }
 
     fn draw(&self, ui: &Ui, room: [f32; 2], view: &mut View, hits: &mut Vec<Hit>) {
@@ -486,8 +501,7 @@ impl Flat<'_> {
     fn touch_parts(&self, ui: &Ui, place: &Place) -> Vec<(usize, Touch)> {
         let end = [0, 1].map(|i| place.corner[i] + place.room[i]);
         aside(ui, || {
-            (0..self.parts.len())
-                .rev()
+            self.targets()
                 .filter_map(|i| {
                     let part = &self.parts[i];
                     let (a, b) = place.rect(&part.at);
@@ -678,6 +692,26 @@ impl Flat<'_> {
         }
     }
 
+    /// A narrow split screen can borrow the empty space on either side,
+    /// up to halfway to the next caption in its row.
+    fn caption(&self, place: &Place, frame: &Frame<'_>) -> [f32; 4] {
+        let Some(cell) = frame.below else {
+            let (a, b) = place.rect(&frame.at);
+            return [a[0] + space::ICON, a[1], b[0] - space::ICON, a[1] + size::ROW];
+        };
+        let centre = |c: [f32; 4]| place.to([(c[0] + c[2]) * 0.5, c[3]]);
+        let [x, y] = centre(cell);
+        let left = place.to([0.0; 2])[0];
+        let right = place.to(self.size)[0];
+        let mut half = (x - left).min(right - x);
+        for other in self.frames.iter().filter_map(|f| f.below) {
+            if other[3] == cell[3] && other != cell {
+                half = half.min(((centre(other)[0] - x).abs() * 0.5 - space::ICON).floor());
+            }
+        }
+        [x - half, y, x + half, y + size::ROW]
+    }
+
     fn paint_frame(&self, ui: &Ui, dl: &Paint, place: &Place, frame: &Frame<'_>) {
         let (a, b) = place.rect(&frame.at);
         let ink = theme::ink(t::LABEL);
@@ -692,7 +726,10 @@ impl Flat<'_> {
                 p += 2.0 * DASH;
             }
         }
-        text(ui, dl, a[0] + space::ICON, a[1], size::ROW, b[0] - a[0] - 2.0 * space::ICON, t::LABEL, frame.name);
+        let [left, top, right, bottom] = self.caption(place, frame);
+        let wide = (right - left).min(ui.calc_text_size(frame.name)[0]);
+        let x = if frame.below.is_some() { ((left + right - wide) * 0.5).floor() } else { left };
+        text(ui, dl, x, top, bottom - top, wide, t::LABEL, frame.name);
     }
 
     fn paint_parts(&self, dl: &Paint, place: &Place, hovered: Option<usize>, grips: &[(Side, Touch)]) {
@@ -744,32 +781,85 @@ mod tests {
 
     const ROOM: [f32; 2] = [900.0, 700.0];
 
+    fn fitted(flat: &Flat<'_>, room: [f32; 2]) -> Place {
+        let mut view = View::default();
+        view.settle(flat.size, room, true);
+        Place { corner: [0.0; 2], room, at: view.at, zoom: view.zoom }
+    }
+
+    #[test]
+    fn safe_area_captions_clear_the_picture_including_its_margins() {
+        let whole = [0.0, 0.0, 640.0, 480.0];
+        for name in ["Every television shows this much", "Where the HUD is held"] {
+            let frame = Frame { name, at: [48.0, 36.0, 592.0, 444.0], below: Some(whole) };
+            let flat = Flat { size: [640.0, 480.0], frames: &[frame], ..Flat::default() };
+            for room in [[880.0, 576.0], [400.0, 260.0]] {
+                let place = fitted(&flat, room);
+                let [left, top, right, bottom] = flat.caption(&place, &frame);
+                assert!(top >= place.rect(&whole).1[1]);
+                assert!(bottom <= room[1] && left >= 0.0 && right <= room[0]);
+            }
+        }
+    }
+
+    #[test]
+    fn all_sizes_captions_fit_between_the_real_rows() {
+        use hud_edit::shapes::{WINDOWS, Window, cells};
+
+        let mut windows = WINDOWS.to_vec();
+        windows.push(Window::of("Phone", [2556, 1179]));
+        for modes in [&hud_edit::Mode::ALL[..], &[hud_edit::Mode::Full]] {
+            let (cells, size) = cells(&windows, modes);
+            let frames: Vec<_> = cells.iter().map(|cell| {
+                let r = cell.frame(true);
+                let [x, y] = cell.at.map(|v| v as f32);
+                let whole = [x, y, x + cell.size[0] as f32, y + cell.size[1] as f32];
+                Frame { name: cell.of.name, at: [r.x0, r.y0, r.x1, r.y1], below: Some(whole) }
+            }).collect();
+            let flat = Flat { size: size.map(|v| v as f32), frames: &frames, ..Flat::default() };
+            for room in [[880.0, 576.0], [420.0, 360.0]] {
+                let place = fitted(&flat, room);
+                for (i, frame) in frames.iter().enumerate() {
+                    let [l, t, r, b] = flat.caption(&place, frame);
+                    assert!(l >= 0.0 && r <= room[0] && l < r && b <= room[1]);
+                    assert!(t >= place.rect(&frame.below.unwrap()).1[1]);
+                    for (j, other) in frames.iter().enumerate() {
+                        let ([left, top], [right, bottom]) = place.rect(&other.below.unwrap());
+                        assert!(r <= left || right <= l || b <= top || bottom <= t, "caption {i} covers picture {j}");
+                        let [x, y, end, foot] = flat.caption(&place, other);
+                        assert!(i == j || r <= x || end <= l || b <= y || foot <= t, "captions {i} and {j} overlap");
+                    }
+                }
+            }
+        }
+    }
+
     #[test]
     fn a_fitted_picture_fills_the_room_until_it_is_zoomed() {
         let mut v = View::default();
-        v.settle([640.0, 480.0], [672.0, 900.0]);
+        v.settle([640.0, 480.0], [672.0, 900.0], false);
         assert_eq!((v.zoom(), v.at), (1.0, [320.0, 240.0]));
-        v.settle([640.0, 480.0], [1312.0, 1000.0]);
+        v.settle([640.0, 480.0], [1312.0, 1000.0], false);
         assert_eq!(v.zoom(), 2.0, "it follows the room");
         v.zoom_at(1, [0.0; 2], [1312.0, 1000.0]);
-        v.settle([640.0, 480.0], [672.0, 900.0]);
+        v.settle([640.0, 480.0], [672.0, 900.0], false);
         assert_eq!(v.zoom(), 3.0, "until it is zoomed");
         v.fit();
-        v.settle([640.0, 480.0], [672.0, 900.0]);
+        v.settle([640.0, 480.0], [672.0, 900.0], false);
         assert_eq!(v.zoom(), 1.0);
     }
 
     #[test]
     fn a_box_is_found_on_the_screen() {
         let mut v = View::default();
-        v.settle([640.0, 480.0], [672.0, 512.0]);
+        v.settle([640.0, 480.0], [672.0, 512.0], false);
         assert_eq!(v.on_screen([100.0, 50.0], [672.0, 512.0], &[0.0, 0.0, 640.0, 480.0]), ([116.0, 66.0], [756.0, 546.0]));
     }
 
     #[test]
     fn zoom_keeps_what_the_pointer_is_on() {
         let mut v = View::default();
-        v.settle([640.0, 480.0], ROOM);
+        v.settle([640.0, 480.0], ROOM, false);
         let p = [100.0, 620.0];
         let was = v.place(p, ROOM);
         for steps in [1, 1, -3, 40, -40] {
@@ -823,6 +913,16 @@ mod tests {
         assert_eq!(beneath(&[4, 2, 0], 0), Some(4), "round to the top");
         assert_eq!(beneath(&[4], 4), None);
         assert_eq!(beneath(&[4, 2], 7), None);
+    }
+
+    #[test]
+    fn a_hidden_alternative_does_not_take_a_visible_parts_click() {
+        let at = [5.0, 5.0, 20.0, 20.0];
+        let parts = [Part { at, ..Part::default() }, Part { at, tone: Tone::Faint, ..Part::default() }];
+        let mut flat = Flat { parts: &parts, ..Flat::default() };
+        assert_eq!(flat.under([6.0; 2]), [0]);
+        flat.picked = Some(1);
+        assert_eq!(flat.under([6.0; 2]), [1, 0]);
     }
 
     #[test]
