@@ -32,8 +32,8 @@ use crate::ui::kit::row::Row;
 use crate::ui::kit::stage::Stage;
 use crate::ui::kit::tabs;
 use crate::ui::kit::tips::{Bound, Tip};
-use crate::ui::kit::tokens::{size, space};
-use crate::ui::kit::touch::{scroll, still};
+use crate::ui::kit::tokens::{self as t, size, space};
+use crate::ui::kit::touch::{scroll, text};
 use crate::ui::screens::lit_by;
 use crate::ui::shell::Cx;
 use crate::ui::tags::{class, go_to_tag, preview as peek};
@@ -105,17 +105,20 @@ fn tabs_of(shows: Shows, group: FourCC) -> Vec<(Tab, (&'static str, &'static str
     out
 }
 
-/// Keep the indices used by the agent and the running trial. The trial for
-/// this tag comes first. Leaving a vehicle to fire a weapon is in Settings.
-fn strip(tabs: &[(Tab, (&str, &str))], group: FourCC, selected: usize) -> Vec<usize> {
+/// Keep the indices used by the agent and the running trial. Fire also
+/// has room in the expanded vehicle strip.
+fn strip(tabs: &[(Tab, (&str, &str))], group: FourCC, selected: usize, expanded: bool) -> Vec<usize> {
     let mut order: Vec<_> = (0..tabs.len()).collect();
     if matches!(&group.0, b"vehi" | b"weap") {
-        order.retain(|&i| &group.0 != b"vehi" || tabs[i].0 != Tab::Try(Kind::Fire) || i == selected);
+        let vehicle = &group.0 == b"vehi";
+        order.retain(|&i| !vehicle || expanded || tabs[i].0 != Tab::Try(Kind::Fire) || i == selected);
         order.sort_by_key(|&i| match tabs[i].0 {
-            Tab::Try(Kind::Drive | Kind::Fire) => 0,
-            Tab::Look => 1,
-            Tab::Try(Kind::Damage) => 2,
-            Tab::Materials => 3,
+            Tab::Try(Kind::Drive) => 0,
+            Tab::Try(Kind::Fire) => 1,
+            Tab::Try(Kind::Damage) if vehicle && expanded => 2,
+            Tab::Look => 3,
+            Tab::Try(Kind::Damage) => 4,
+            Tab::Materials => 5,
         });
     }
     order
@@ -160,12 +163,13 @@ pub(super) fn draw(cx: &mut Cx<'_, '_>, st: &mut Preview, t: &TagEntry) {
     let ui = cx.ui;
     let mut dock = Dock::new(ui, Area::here(ui, cx.room));
     let Some(what) = shows(t.group) else { return };
+    let tabs = tabs_of(what, t.group);
     if st.of != Some(t.id) {
         st.effect.free(cx.gpu);
-        *st = Preview { of: Some(t.id), ..Preview::default() };
+        let tab = strip(&tabs, t.group, 0, false).first().copied().unwrap_or_default();
+        *st = Preview { of: Some(t.id), tab, ..Preview::default() };
     }
     let key = TagKey::new(t.group, t.name.clone());
-    let tabs = tabs_of(what, t.group);
     let map = cx.app.art_map();
     if let Some(crate::app::tag_view::PreviewRequest::Trial(kind)) = cx.app.tag_views.take_preview(&map, t.id)
         && let Some(n) = tabs.iter().position(|(tab, _)| *tab == Tab::Try(kind))
@@ -176,20 +180,56 @@ pub(super) fn draw(cx: &mut Cx<'_, '_>, st: &mut Preview, t: &TagEntry) {
             cx.app.model_view.state_for(t.id).show_damage = kind == Kind::Damage;
         }
     }
+    st.tab = st.tab.min(tabs.len() - 1);
+    let head = dock.cut(Edge::Top, Len::Is(size::PANE_TOOLS));
     #[cfg(feature = "native")]
-    if let Some(kind) = cx.app.pairing.trying.first_tab(t.id)
-        && let Some(n) = tabs.iter().position(|(tab, _)| *tab == Tab::Try(kind))
-        && st.tab != n
     {
-        st.tab = n;
-        st.trial = Default::default();
-        if what == Shows::Model {
-            cx.app.model_view.state_for(t.id).show_damage = kind == Kind::Damage;
+        if let Some(kind) = cx.app.pairing.trying.first_tab(t.id)
+            && let Some(n) = tabs.iter().position(|(tab, _)| *tab == Tab::Try(kind))
+            && st.tab != n
+        {
+            st.tab = n;
+            st.trial = Default::default();
+            if what == Shows::Model {
+                cx.app.model_view.state_for(t.id).show_damage = kind == Kind::Damage;
+            }
+        }
+        if st.expanded
+            && let Tab::Try(kind @ (Kind::Drive | Kind::Fire)) = tabs[st.tab].0
+            && st.trial.live(cx.app, kind, t.id)
+        {
+            let words: Vec<_> = strip(&tabs, t.group, st.tab, true).into_iter().map(|n| tabs[n].1).collect();
+            let tabs_width = tabs::strip_width(ui, &words) + 2.0 * (size::TOOL + space::ICON);
+            let tools_min = size::dialog_label() + 4.0 * size::TOOL;
+            if head.width() >= tabs_width + bar::GAP + tools_min {
+                let mut row = Dock::new(ui, head);
+                let picker = row.gap(bar::GAP).cut(Edge::Left, Len::Is(tabs_width));
+                picker.draw(ui, |picker| choose_tab(cx, st, t, what, &tabs, picker.width()));
+                let tab = tabs[st.tab].0;
+                let tools = row.rest();
+                dock.fill(|body| {
+                    if tab == Tab::Try(kind) {
+                        let name = tag_tree::leaf(&t.name);
+                        if st.loaded(ui, &key, name, body.size()) {
+                            super::try_it::draw_joined(cx, kind, t.id, body, tools, &mut st.trial, |cx, room| {
+                                still_trial(cx, t.id, what, kind, &mut st.effect, room);
+                            });
+                        }
+                    } else {
+                        content(cx, st, t, what, tab, &key, body);
+                    }
+                });
+                return;
+            }
         }
     }
-    st.tab = st.tab.min(tabs.len() - 1);
-    let picked = dock.top(size::PANE_TOOLS, |bar| toolbar(cx, st, t, what, &tabs, bar.width())).flatten();
-    if let Some(n) = picked {
+    head.draw(ui, |head| choose_tab(cx, st, t, what, &tabs, head.width()));
+    let tab = tabs[st.tab].0;
+    dock.fill(|body| content(cx, st, t, what, tab, &key, body));
+}
+
+fn choose_tab(cx: &mut Cx<'_, '_>, st: &mut Preview, t: &TagEntry, what: Shows, tabs: &[(Tab, (&str, &str))], width: f32) {
+    if let Some(n) = toolbar(cx, st, t, what, tabs, width) {
         if n != st.tab {
             let from = match tabs[st.tab].0 { Tab::Try(k) => Some(k), _ => None };
             let to = match tabs[n].0 { Tab::Try(k) => Some(k), _ => None };
@@ -201,14 +241,14 @@ pub(super) fn draw(cx: &mut Cx<'_, '_>, st: &mut Preview, t: &TagEntry) {
             cx.app.model_view.state_for(t.id).show_damage = tabs[n].0 == Tab::Try(Kind::Damage);
         }
     }
-    let tab = tabs[st.tab].0;
-    dock.fill(|body| content(cx, st, t, what, tab, &key, body));
 }
 
 fn toolbar(cx: &mut Cx<'_, '_>, st: &mut Preview, t: &TagEntry, what: Shows, tabs: &[(Tab, (&str, &str))], width: f32) -> Option<usize> {
     let ui = cx.ui;
-    let trial = matches!(tabs[st.tab].0, Tab::Try(_));
-    let order = strip(tabs, t.group, st.tab);
+    let tab = tabs[st.tab].0;
+    let trial = matches!(tab, Tab::Try(_));
+    let compact_drive = what == Shows::Model && tab == Tab::Try(Kind::Drive) && !st.expanded;
+    let order = strip(tabs, t.group, st.tab, st.expanded);
     let words: Vec<_> = order.iter().map(|&i| tabs[i].1).collect();
     let ids: Vec<_> = order.iter().map(|i| format!("tag-preview-tab-{i}")).collect();
     let on = order.iter().position(|&i| i == st.tab).unwrap_or_default();
@@ -233,12 +273,8 @@ fn toolbar(cx: &mut Cx<'_, '_>, st: &mut Preview, t: &TagEntry, what: Shows, tab
             }
         }
         bar::End::Right => {
-            if trial {
-                let name = if st.expanded { "Back to the pane" } else { "Expand trial" };
-                if Tool::new("expand-trial", Icon::Fit, name, "Swap the trial and the tag fields without stopping the game")
-                    .switch(st.expanded).off((super::view_of(cx.app) != Some(super::View::Form)).then_some("Open Tag data first")).show(ui) {
-                    st.expanded = !st.expanded;
-                }
+            if trial && !compact_drive {
+                expand_trial(cx, st);
             } else if what == Shows::Model {
                 light(cx);
             } else {
@@ -249,6 +285,11 @@ fn toolbar(cx: &mut Cx<'_, '_>, st: &mut Preview, t: &TagEntry, what: Shows, tab
                 Settings::popup(ui, "tag-preview-settings", || {
                     model_options(cx, t.id);
                     tools(cx, t.id, what);
+                    if compact_drive {
+                        expand_trial(cx, st);
+                    } else if trial {
+                        light(cx);
+                    }
                     if let Some((i, (_, (name, does)))) = tabs.iter().enumerate().find(|(i, _)| !order.contains(i)) {
                         if MenuRow::from_label(&format!("{name}###tag-preview-tab-{i}")).does(does).show(ui) {
                             picked = Some(i);
@@ -261,6 +302,16 @@ fn toolbar(cx: &mut Cx<'_, '_>, st: &mut Preview, t: &TagEntry, what: Shows, tab
     picked
 }
 
+fn expand_trial(cx: &Cx<'_, '_>, st: &mut Preview) {
+    let name = if st.expanded { "Back to the pane" } else { "Expand trial" };
+    let off = (super::view_of(cx.app) != Some(super::View::Form)).then_some("Open Tag data first");
+    if Tool::new("expand-trial", Icon::Fit, name, "Swap the trial and the tag fields without stopping the game")
+        .switch(st.expanded).off(off).show(cx.ui)
+    {
+        st.expanded = !st.expanded;
+    }
+}
+
 fn content(cx: &mut Cx<'_, '_>, st: &mut Preview, t: &TagEntry, what: Shows, tab: Tab, key: &TagKey, body: Area) {
     let ui = cx.ui;
     let room = body.size();
@@ -270,11 +321,7 @@ fn content(cx: &mut Cx<'_, '_>, st: &mut Preview, t: &TagEntry, what: Shows, tab
     }
     if let Tab::Try(kind) = tab {
         super::try_it::draw(cx, kind, t.id, room, &mut st.trial, |cx, room| {
-            if what == Shows::Effect {
-                st.effect.show(cx.ui, cx.app, cx.gpu, t.id, room);
-            } else {
-                model(cx, t.id, room);
-            }
+            still_trial(cx, t.id, what, kind, &mut st.effect, room);
         });
         return;
     }
@@ -305,6 +352,14 @@ fn content(cx: &mut Cx<'_, '_>, st: &mut Preview, t: &TagEntry, what: Shows, tab
             dock.top(Settings::height(1), |_| rows.show(ui, "Backdrop", |width| lit_by::backdrop(cx, "tag-preview-backdrop", width)));
             dock.fill(|stage| st.effect.show(ui, cx.app, cx.gpu, t.id, stage.size()));
         }
+    }
+}
+
+fn still_trial(cx: &mut Cx<'_, '_>, id: TagId, what: Shows, kind: Kind, effect: &mut crate::fields::preview_effect::EffectUi, room: [f32; 2]) {
+    if what == Shows::Effect {
+        effect.show(cx.ui, cx.app, cx.gpu, id, room);
+    } else {
+        model_picture(cx, id, room, kind == Kind::Damage);
     }
 }
 
@@ -437,8 +492,10 @@ fn model_options(cx: &mut Cx<'_, '_>, id: TagId) {
 
 /// A turret can be part of the mesh or an object carried by a variant.
 /// Pick an existing appearance for the preview. Only Model edits a fitting.
-fn turret(cx: &mut Cx<'_, '_>, id: TagId, setup: &Setup, inset: Area) {
-    if inset.height() < size::TOOL * 2.0 + space::GROUP || inset.width() < size::FORM_INLINE_MIN {
+fn turret(cx: &mut Cx<'_, '_>, id: TagId, setup: &Setup, picture: Area) {
+    let inset = Pad::all(space::word());
+    let available = picture.pad(inset);
+    if available.height() < size::CHIP || available.width() < size::FORM_INLINE_MIN {
         return;
     }
     let is_turret = |name: &str| name.to_ascii_lowercase().contains("turret");
@@ -467,19 +524,23 @@ fn turret(cx: &mut Cx<'_, '_>, id: TagId, setup: &Setup, inset: Area) {
     };
     let ui = cx.ui;
     let labels: Vec<_> = choices.iter().map(|(name, _)| *name).collect();
-    let panel = inset.stick(Stick::TopLeft, [size::LEVEL_CARD, size::TOOL]);
+    let label = "Turret";
+    let name_width = ui.calc_text_size(label)[0].ceil();
+    let width = name_width + space::WORD + size::dialog_label() + 2.0 * space::WORD;
+    let panel = picture.inset(Stick::TopLeft, [width, size::CHIP], inset);
     let mut picked = None;
-    panel.draw(ui, |area| {
-        still(ui, "##tag-turret-controls", area.size(), || {
-            bar::glass(ui, area.size());
-            let mut line = Dock::new(ui, area.pad(Pad::sides(space::icon(), 0.0)));
-            line.left(Len::Is(ui.calc_text_size("Turret")[0].ceil() + space::WORD), |_| bar::word(ui, "Turret"));
-            line.fill(|cell| {
-                let tip = Tip::new("Turret", "Preview this part or the look that carries it");
-                picked = Combo::new("tag-preview-turret", tip, labels[on], cell.width()).bar()
-                    .off((labels.len() == 1).then_some("This model has one turret"))
-                    .choose(ui, &labels, on);
-            });
+    panel.overlay_controls(ui, "##tag-turret-controls", |area| {
+        bar::glass(ui, area.size());
+        let mut line = Dock::new(ui, area.pad(Pad::sides(space::word(), 0.0)));
+        line.gap(space::WORD).left(Len::Is(name_width), |cell| {
+            let ([x, y], _) = cell.corners();
+            text(ui, &theme::paint(), x, y, cell.height(), cell.width(), t::TEXT, label);
+        });
+        line.fill(|cell| {
+            let tip = Tip::new("Turret", "Preview this part or the look that carries it");
+            picked = Combo::new("tag-preview-turret", tip, labels[on], cell.width()).bar()
+                .off((labels.len() == 1).then_some("This model has one turret"))
+                .choose(ui, &labels, on);
         });
     });
     if let Some(n) = picked.filter(|&n| n != on)
@@ -489,7 +550,11 @@ fn turret(cx: &mut Cx<'_, '_>, id: TagId, setup: &Setup, inset: Area) {
     }
 }
 
-pub(super) fn model(cx: &mut Cx<'_, '_>, id: TagId, [w, h]: [f32; 2]) {
+pub(super) fn model(cx: &mut Cx<'_, '_>, id: TagId, room: [f32; 2]) {
+    model_picture(cx, id, room, true);
+}
+
+fn model_picture(cx: &mut Cx<'_, '_>, id: TagId, [w, h]: [f32; 2], show_facts: bool) {
     let ui = cx.ui;
     cx.app.model_view.state_for(id);
     let setup = match cx.app.model_setup(id) {
@@ -518,15 +583,14 @@ pub(super) fn model(cx: &mut Cx<'_, '_>, id: TagId, [w, h]: [f32; 2]) {
     if hit.picked || hit.touch.key(ui, Key::F) {
         cx.app.model_view.state.orbit = Default::default();
     }
-    if let Ok(look) = &look {
+    if look.is_ok() && setup.target.group.0 == *b"vehi" {
+        turret(cx, id, &setup, area);
+    }
+    if show_facts && let Ok(look) = &look {
         let name = setup.variant.filter(|_| !setup.variants.is_empty()).map_or_else(|| "The model".to_owned(), |n| variant_name(&setup, n));
         let facts = look.said.clone().unwrap_or_else(|| format!("{} triangles", crate::ui::kit::words::thousands(look.triangles)));
-        let inset = area.pad(Pad::all(space::WORD));
-        if setup.target.group.0 == *b"vehi" {
-            turret(cx, id, &setup, inset);
-        }
-        let caption = inset.stick(Stick::BottomLeft, [inset.width(), size::TOOL]);
-        caption.draw(ui, |caption| {
+        let caption = area.inset(Stick::BottomLeft, [area.width(), size::CHIP], Pad::all(space::word()));
+        caption.overlay(ui, |caption| {
             let ([left, _], [_, bottom]) = caption.corners();
             bar::facts(ui, [left, bottom], caption.width(), &name, &facts);
         });
@@ -731,10 +795,11 @@ mod tests {
     fn trials_lead_the_strip_without_renumbering_tabs() {
         let vehicle = FourCC(*b"vehi");
         let tabs = tabs_of(Shows::Model, vehicle);
-        assert_eq!(strip(&tabs, vehicle, 0), [2, 0, 3, 1]);
-        assert!(strip(&tabs, vehicle, 4).contains(&4));
+        assert_eq!(strip(&tabs, vehicle, 0, false), [2, 0, 3, 1]);
+        assert!(strip(&tabs, vehicle, 4, false).contains(&4));
+        assert_eq!(strip(&tabs, vehicle, 2, true), [2, 4, 3, 0, 1]);
         let weapon = FourCC(*b"weap");
-        assert_eq!(strip(&tabs_of(Shows::Model, weapon), weapon, 0), [2, 0, 1]);
+        assert_eq!(strip(&tabs_of(Shows::Model, weapon), weapon, 0, false), [2, 0, 1]);
     }
 
     #[test]
