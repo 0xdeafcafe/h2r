@@ -137,7 +137,10 @@ a package, so Put the old one back undoes it, not Undo.
 `mocap.view` answers what the page shows, and `mocap.do` does what a press
 does (`app::mocap::Act`). Shapes are in
 [agent-api-methods-assets.md](agent-api/agent-api-methods-assets.md).
-`tour.mocap` puts an invented take on the page of an isolated serve.
+A video is read on between calls where there is no window
+(`App::pages_tick`): `mocap.view` says how far it is.
+`tour.mocap` puts an invented take on the page of an isolated serve. It is
+kept as any take is, so its recording opens again.
 
 ## In the browser
 
