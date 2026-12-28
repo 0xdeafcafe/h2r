@@ -421,7 +421,7 @@ fn set(app: &mut App, p: &P) -> Reply {
     for action in acts {
         act(app, action)?;
     }
-    if p.has("button") || p.has("screen") {
+    if p.0.get("button").is_some() || p.has("screen") {
         app.menus.flow_button = button.map(str::to_owned);
     }
     if kit.is_some() {

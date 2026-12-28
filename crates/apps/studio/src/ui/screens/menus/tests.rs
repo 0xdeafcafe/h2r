@@ -468,6 +468,18 @@ fn unavailable_menu_previews_explain_what_to_open() {
 }
 
 #[test]
+fn clearing_the_inspected_button_keeps_the_screen() {
+    page(|_, app| {
+        let mut api = crate::api::Api::new();
+        let before = api.call(app, "menus.set", serde_json::json!({"view":"flow","screen":"ours:mods"})).unwrap();
+        app.menus.flow_button = Some("row.1".into());
+        let after = api.call(app, "menus.set", serde_json::json!({"button":null})).unwrap();
+        assert!(after["button"].is_null());
+        assert_eq!(before["screen"], after["screen"]);
+    });
+}
+
+#[test]
 fn changing_from_a_hud_to_a_named_screen_changes_the_picture_too() {
     page(|h, app| {
         let mut api = crate::api::Api::new();
