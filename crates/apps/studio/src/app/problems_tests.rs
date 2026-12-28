@@ -94,6 +94,30 @@ fn findings_from_two_sources_list_together_worst_first() {
 }
 
 #[test]
+fn hud_picture_warning_names_its_weapon_and_survives_refresh() {
+    use workspace::sandbox_source::WeaponPictureGap;
+
+    let t = Temp::new("problems-weapon-picture");
+    let mut app = app(&t.0);
+    app.set_data_root(t.0.join("data"));
+    let weapon = tags::repo::TagKey::new(map::FourCC(*b"weap"), r"weapons\test gun");
+    let panel = tags::repo::TagKey::new(map::FourCC(*b"nhdt"), r"ui\hud\test gun");
+    app.problems.set_weapon_picture_gaps(&[WeaponPictureGap {
+        weapon: weapon.clone(),
+        panel: Some(panel),
+        why: "The HUD has no picture slot".into(),
+    }]);
+    app.refresh_problems_over(Some("hud"), INVENTED);
+    let rows = app.problems.of(Some("hud")).collect::<Vec<_>>();
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows[0].target, weapon.to_string());
+    assert!(rows[0].message.contains(r"weapons\test gun"));
+    assert_eq!(rows[0].severity, Severity::Warning);
+    app.problems.set_weapon_picture_gaps(&[]);
+    assert_eq!(app.problems.of(Some("hud")).count(), 0);
+}
+
+#[test]
 fn opening_a_row_focuses_the_document_and_the_field() {
     let t = Temp::new("problems-open");
     let mut app = app(&t.0);

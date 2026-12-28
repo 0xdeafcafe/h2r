@@ -275,22 +275,38 @@ mod source {
         assert!(src.applied().weapon_icons.is_empty());
     }
 
-    /// A weapon with no model cannot be drawn: the build names it, and does
-    /// not fall back to the donor's picture.
     #[test]
-    fn a_weapon_that_cannot_be_drawn_is_a_named_error() {
+    fn a_weapon_without_a_model_keeps_its_own_panel_with_a_warning() {
         let (mut src, gun) = build("weapon_background_right", ICON, "");
-        let err = src.read(&gun).unwrap_err().to_string();
-        assert!(err.contains(r"h1\gun") && err.contains("no picture can be drawn"), "{err}");
+        let tag = src.read(&gun).unwrap().unwrap();
+        let rec = decode(def_of(gun.group).unwrap(), &tag).unwrap();
+        let own = k(b"nhdt", r"h1\gun_hud");
+        assert_eq!(rec.get("hud"), Some(&as_ref(&own)));
+        let [gap] = src.applied().weapon_picture_gaps.as_slice() else { panic!("expected one weapon picture gap") };
+        assert_eq!(gap.weapon, gun);
+        assert_eq!(gap.panel.as_ref(), Some(&own));
+        assert!(gap.why.contains("names no model"), "{}", gap.why);
     }
 
-    /// A HUD whose panel has no widget the sandbox names has nothing to
-    /// replace: an error naming the text.
     #[test]
-    fn a_panel_with_no_named_widget_is_a_named_error() {
+    fn a_panel_without_a_picture_slot_leaves_the_weapon_and_hud_readable() {
         let (mut src, gun) = build("crosshair", ICON, "");
-        let err = src.read(&gun).unwrap_err().to_string();
-        assert!(err.contains("\"background\""), "{err}");
+        let own = k(b"nhdt", r"h1\gun_hud");
+        let original = src.inner_mut().read(&own).unwrap().unwrap();
+        for _ in 0..2 {
+            let tag = src.read(&gun).unwrap().unwrap();
+            let rec = decode(def_of(gun.group).unwrap(), &tag).unwrap();
+            assert_eq!(rec.get("hud"), Some(&as_ref(&own)));
+        }
+        let served = src.read(&own).unwrap().unwrap();
+        let def = def_of(own.group).unwrap();
+        assert_eq!(decode(def, &served).unwrap(), decode(def, &original).unwrap());
+        let [gap] = src.applied().weapon_picture_gaps.as_slice() else { panic!("expected one weapon picture gap") };
+        assert_eq!(gap.weapon, gun);
+        assert_eq!(gap.panel.as_ref(), Some(&own));
+        assert!(gap.why.contains("\"background\""), "{}", gap.why);
+        assert!(src.applied().weapon_icons.is_empty());
+        assert!(!src.keys().iter().any(|key| key.path.contains("_icon_")));
     }
 
     /// `hud_icon: donor` keeps the donor's picture, drawn or not.
@@ -301,6 +317,7 @@ mod source {
         let rec = decode(def_of(FourCC(*b"weap")).unwrap(), &tag).unwrap();
         assert_eq!(rec.get("hud"), Some(&as_ref(&k(b"nhdt", r"ui\hud\magnum"))));
         assert!(src.applied().weapon_icons.is_empty());
+        assert!(src.applied().weapon_picture_gaps.is_empty());
     }
 
     #[test]
