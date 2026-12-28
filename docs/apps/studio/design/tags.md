@@ -57,8 +57,8 @@ the tag. Back returns to the view you left.
 | ⌘C, ⌘V on rows | Copies fields by name, so they paste into another tag |
 
 The whole row darkens under the pointer. Values share a column up to
-440 points wide. Beside search results the label takes 124 points and
-the value up to 304. Beside a short list the entry has its own 112-point
+440 points wide. Beside search results the label takes 128 points and
+the value up to 300. Beside a short list the entry has its own 112-point
 label column. A deeper level takes its rail from the label's side. A number and its unit, a pair of limits or a vector share the column.
 
 The vehicle form leads with type, flags, forward and reverse speed, turn

@@ -2217,7 +2217,7 @@ group weap 0x10
             st.beside_hits = true;
             draw_form(&mut h, &app.tags, &mut st, 560.0);
             let mode = part(&h, "choice");
-            assert!((mode[2] - mode[0] - crate::ui::kit::tokens::size::RIGHT.0).abs() <= 1.0, "search keeps space for the old value: {mode:?}");
+            assert!((mode[2] - mode[0] - crate::ui::kit::tokens::size::FIND_VALUE).abs() <= 1.0, "search keeps space for the old value: {mode:?}");
             let _ = std::fs::remove_dir_all(&dir);
         }
 
