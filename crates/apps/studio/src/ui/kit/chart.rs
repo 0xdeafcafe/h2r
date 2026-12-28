@@ -93,13 +93,34 @@ impl Fit {
 
 /// The value the drawn bar `n` stands for: the longest, and marked if any is.
 fn longest(bars: &[Bar], fit: &Fit, n: usize) -> Option<Bar> {
-    let from = n * fit.each;
-    let of = bars.get(from..(from + fit.each).min(bars.len()))?;
-    let top = of.iter().copied().max_by(|a, b| a.value.total_cmp(&b.value))?;
+    let from = n.checked_mul(fit.each)?;
+    let of = bars.get(from..)?;
+    let of = &of[..fit.each.min(of.len())];
+    let first = *of.first()?;
+    let top = of.iter().copied().filter(|b| b.value.is_finite()).max_by(|a, b| a.value.total_cmp(&b.value)).unwrap_or(first);
     Some(Bar { marked: of.iter().any(|b| b.marked), gap: of.iter().any(|b| b.gap), ..top })
 }
 
 impl Chart<'_> {
+    /// A time label at the picked bar. Uses the same grouping as the strip.
+    pub(crate) fn picked_time(&self, ui: &Ui, hit: &ChartHit, picked: Option<u64>) {
+        let Some(n) = picked.and_then(|id| self.bars.iter().position(|b| b.id == id)) else { return };
+        let [left, y] = hit.at.min;
+        let right = hit.at.max[0];
+        let fit = Fit::new(self.bars.len(), right - left - 2.0);
+        let x = fit.x(n / fit.each, right - 1.0);
+        let b = self.bars[n];
+        let words = format!("{} · {:.2} ms", b.id, b.value);
+        let w = ui.calc_text_size(&words)[0].ceil() + 2.0 * space::ICON;
+        if w > right - left { return }
+        let start = if x + fit.wide + w + space::ICON < right { x + fit.wide + space::ICON } else { (x - w - space::ICON).max(left) };
+        let dl = theme::paint();
+        let top = y + space::ICON;
+        let h = super::tokens::size::row();
+        fill(&dl, [start, top], [start + w, top + h], t::SELECTED);
+        text(ui, &dl, start + space::ICON, top, h, w, t::ON_SELECTED, &words);
+    }
+
     /// Draw it `size` big, of times in ms. `picked` is the bar picked.
     pub(crate) fn show(&self, ui: &Ui, size: [f32; 2], picked: Option<u64>) -> ChartHit {
         self.show_in(ui, size, picked, "ms")
@@ -107,6 +128,16 @@ impl Chart<'_> {
 
     /// [`Self::show`], of values in `unit`.
     pub(crate) fn show_in(&self, ui: &Ui, size: [f32; 2], picked: Option<u64>, unit: &str) -> ChartHit {
+        self.trace(ui, size, picked, unit, false)
+    }
+
+    /// The same time scale, selection and keyboard behaviour as the bars.
+    /// A non-finite value leaves a hole in both the line and its fill.
+    pub(crate) fn trend(&self, ui: &Ui, size: [f32; 2], picked: Option<u64>, unit: &str) -> ChartHit {
+        self.trace(ui, size, picked, unit, true)
+    }
+
+    fn trace(&self, ui: &Ui, size: [f32; 2], picked: Option<u64>, unit: &str, trend: bool) -> ChartHit {
         let [x, y] = ui.cursor_screen_pos();
         let right = x + size[0] - 1.0;
         let fit = Fit::new(self.bars.len(), size[0] - 2.0);
@@ -119,7 +150,7 @@ impl Chart<'_> {
         }
         let on = touch(ui, &format!("##{}", self.id), size, &tip);
         let mut hit = ChartHit { menu: on.asks_menu(ui), at: on, ..ChartHit::default() };
-        if self.picks && theme::posed().is_none() {
+        if self.picks && crate::ui::kit::touch::posed().is_none() {
             if on.held && ui.is_mouse_down(MouseButton::Left) {
                 hit.picked = under.map(|b| b.id).filter(|id| Some(*id) != picked);
             }
@@ -129,23 +160,35 @@ impl Chart<'_> {
                 }
             }
         }
-        self.paint(ui, &fit, [x, y], [x + size[0], y + size[1]], picked, under.filter(|_| on.hovered));
+        self.paint(ui, &fit, [x, y], [x + size[0], y + size[1]], picked, under.filter(|_| on.hovered), trend);
         on.ring(ui, &theme::paint(), false);
         hit
     }
 
-    fn paint(&self, ui: &Ui, fit: &Fit, a: [f32; 2], b: [f32; 2], picked: Option<u64>, under: Option<Bar>) {
+    fn paint(&self, ui: &Ui, fit: &Fit, a: [f32; 2], b: [f32; 2], picked: Option<u64>, under: Option<Bar>, trend: bool) {
         let dl = theme::paint();
         fill(&dl, a, b, t::WELL);
         let (top, foot) = (a[1] + 1.0, b[1] - 1.0);
         let high = foot - top;
         let up = |v: f32| foot - (v / self.top.max(f32::MIN_POSITIVE)).clamp(0.0, 1.0) * high;
+        let mut points = Vec::new();
         for n in 0..fit.drawn {
             let Some(bar) = longest(self.bars, fit, n) else { continue };
             let left = fit.x(n, b[0] - 1.0);
             let end = left + (fit.wide - if fit.wide > LEAST { 1.0 } else { 0.0 });
             if bar.gap {
                 fill(&dl, [left, top], [end, foot], t::SHADE);
+            }
+            if !bar.value.is_finite() {
+                points.push([f32::NAN; 2]);
+                continue;
+            }
+            if trend {
+                let x = left + fit.wide * 0.5;
+                points.push([x, up(bar.value)]);
+                fill(&dl, [left, up(bar.value)], [left + fit.wide, foot], theme::faded(self.colour, 0.22));
+                fill(&dl, [x - 0.75, up(bar.value)], [x + 0.75, up(bar.value) + 1.0], self.colour);
+                continue;
             }
             let ink = match self.rules.first() {
                 _ if bar.marked => t::ERROR,
@@ -157,6 +200,9 @@ impl Chart<'_> {
             if bar.value > self.top {
                 fill(&dl, [left, top], [end, top + CAP], t::ERROR);
             }
+        }
+        if trend {
+            super::plot::Stroke::Joined.draw(&dl, &points, self.colour, 1.6);
         }
         for rule in self.rules.iter().filter(|r| r.at < self.top) {
             let at = up(rule.at).round();
@@ -175,6 +221,9 @@ impl Chart<'_> {
 
 /// The bar under the pointer, in words.
 fn said(bar: &Bar, fit: &Fit, unit: &str) -> String {
+    if !bar.value.is_finite() {
+        return "No reading at this time".into();
+    }
     let of = if fit.each > 1 { format!(", the longest of {}", fit.each) } else { String::new() };
     let gap = if bar.gap { ". Some before it are missing" } else { "" };
     format!("{:.1} {unit}, number {}{of}{gap}", bar.value, bar.id)

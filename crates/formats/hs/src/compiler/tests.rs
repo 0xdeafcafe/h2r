@@ -494,3 +494,34 @@ fn every_host_builtin_compiles_to_its_appended_index() {
     opcodes.sort_unstable();
     assert_eq!(opcodes, (base..base + 10).collect::<Vec<_>>());
 }
+
+/// A map for the original game: its table ends where ours begins.
+#[test]
+fn a_script_loses_our_builtins_and_keeps_the_rest_of_itself() {
+    let (s, retail) = setup();
+    let catalog = retail.clone().with_host_builtins();
+    assert_eq!(s.without_host_builtins(), crate::WithoutHost::default());
+    let out = ok(
+        &s,
+        &catalog,
+        "(script startup sun (begin (sun_set 90.0 30.0) (invented_print \"kept\" 1) (sun_reset)))\n\
+         (script static real hour (time_of_day_get))",
+    );
+    let went = out.scenario.without_host_builtins();
+    let calls: Vec<_> = went.calls.iter().map(|c| (c.from.as_str(), c.builtin)).collect();
+    assert_eq!(calls.len(), 3);
+    for call in [("sun", "sun_set"), ("sun", "sun_reset"), ("hour", "time_of_day_get")] {
+        assert!(calls.contains(&call), "{call:?} in {calls:?}");
+    }
+
+    let mut left = out.scenario.clone();
+    for (slot, node) in &went.nodes {
+        left.nodes[*slot] = *node;
+    }
+    left.verify_written().unwrap();
+    assert_eq!(left.nodes().len(), out.scenario.nodes().len(), "no table grows");
+    assert_eq!(left.without_host_builtins(), crate::WithoutHost::default());
+    let text = left.decompile(&retail, None).unwrap().source;
+    assert!(text.contains("invented_print") && text.contains("-1"), "{text}");
+    assert!(!text.contains("sun_") && !text.contains("time_of_day"), "{text}");
+}

@@ -11,7 +11,6 @@ use crate::ui::kit::button::{Button, Tone};
 use crate::ui::kit::feedback::Level;
 use crate::ui::kit::field::Number;
 use crate::ui::kit::tips::Tip;
-use crate::ui::kit::tokens::space;
 use crate::ui::screens::world::{gauges, land, swatch};
 use crate::ui::shell::Cx;
 
@@ -58,11 +57,10 @@ impl Air {
                     land::say(ui, Level::Info, &line);
                 }
                 let (mut write, mut leave) = (false, false);
-                land::acts(ui, |w| {
+                land::action_row(ui, |w, buttons| {
                     let half = land::half(w);
-                    write = Button::new("sky-air-write", "Keep it", "Writes it down for this level").tone(Tone::Primary).width(half).show(ui);
-                    ui.same_line_with_spacing(0.0, space::WORD);
-                    leave = Button::new("sky-air-leave", "Not now", "Writes nothing. The air stays as it is until the level is closed").width(half).show(ui);
+                    write = buttons.show(Button::new("sky-air-write", "Keep it", "Writes it down for this level").tone(Tone::Primary).width(half));
+                    leave = buttons.show(Button::new("sky-air-leave", "Not now", "Writes nothing. The air stays as it is until the level is closed").width(half));
                 });
                 if write {
                     look::write(plan)?;

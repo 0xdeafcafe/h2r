@@ -1,11 +1,14 @@
 name: Windows desktop
 
 on:
-  # Every six hours on master's head, and on demand: too long for every push
-  # (docs/apps/cli/building.md, "CI").
-  schedule:
-    - cron: "40 */6 * * *"
-  pull_request:
+  workflow_call:
+    inputs:
+      all:
+        type: boolean
+        default: true
+      preflight:
+        type: boolean
+        default: false
   workflow_dispatch:
 
 permissions:
@@ -21,60 +24,100 @@ env:
   RUSTC_WRAPPER: ""
 
 jobs:
-  desktop:
+  repo:
+    if: "!inputs.preflight"
+    uses: ./.github/workflows/preflight.yml
+
+  # Stop a release build when the workspace fails to compile. Studio's
+  # test parts run outside this matrix and report every test failure.
+  build:
+    name: ${{ matrix.target }}
+    strategy:
+      fail-fast: true
+      matrix:
+        target: [desktop, package]
+    needs: repo
+    if: "!cancelled() && (inputs.preflight || needs.repo.result == 'success')"
     runs-on: windows-latest
-    timeout-minutes: 90
+    timeout-minutes: ${{ matrix.target == 'package' && 120 || 90 }}
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
-      - uses: ./.github/actions/lfs
-      - uses: ./.github/actions/windows-toolchain
-      - uses: Swatinem/rust-cache@aa7c1c80a07a27a84c0aa76d0cef0aad3830e330 # v2.7.8
+      - uses: ./.github/actions/setup
         with:
-          cache-on-failure: true
-          save-if: ${{ github.ref == 'refs/heads/master' }}
-      - name: Check workspace and tests
-        run: cargo check --locked --workspace --tests --keep-going
-      # The steps below are independent: each runs after a failure above,
-      # so one push reports every break.
+          platform: windows
+          sccache: ${{ matrix.target == 'package' && 'workspace' || 'false' }}
+          cache: ${{ matrix.target == 'package' && 'dependencies' || 'registry' }}
+          rust: --target x86_64-pc-windows-msvc
+      # The workspace includes test targets outside the desktop smoke tests.
+      # Keep the check here, off the package and Studio critical paths.
+      - id: check
+        if: matrix.target == 'desktop'
+        name: Check workspace and tests
+        run: cargo check --locked --workspace --exclude texture-upscale-run --tests
+      # Report every independent test failure after a successful check.
       - name: Run synthetic unit tests
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && steps.check.outcome == 'success' }}
         run: cargo test --locked -p ir -p runtime -p asf -p xiso -p snapshot --lib
       - name: Verify input mapping and audio mixing
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && steps.check.outcome == 'success' }}
         run: cargo test --locked -p input -p audio --lib
       - name: Check the guest C ABI
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && steps.check.outcome == 'success' }}
         run: cargo test --locked -p runtime --test layout
       - name: Check local agent connections
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && steps.check.outcome == 'success' }}
         run: cargo test --locked -p agent --test socket --test tcp
       - name: Exercise host fault dispatch
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && steps.check.outcome == 'success' }}
         run: cargo test --locked -p hostfault
       - name: Compare the Cranelift and C tiers
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && steps.check.outcome == 'success' }}
         run: cargo test --locked -p clif --test differential
       - name: Compile and load a generated DLL
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && steps.check.outcome == 'success' }}
         run: cargo test --locked -p emit --test windows -- --nocapture
       - name: Prepare and load both desktop tiers
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && steps.check.outcome == 'success' }}
         run: cargo test --locked -p recomp --features desktop-runtime --lib windows_play_prepares_and_loads_both_tiers
       - name: Link and start h2.exe
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && steps.check.outcome == 'success' }}
         run: cargo run --locked -p cli -- settings list
       - name: Exercise the Winsock adapter on loopback
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && steps.check.outcome == 'success' }}
         run: cargo test --locked -p live-hle --lib host_windows
       - name: Draw a frame on the runner's software adapter
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && steps.check.outcome == 'success' }}
         env:
           WGPU_BACKEND: dx12
           H2_REQUIRE_GPU: "1"
           H2_SMOKE_PNG: ${{ runner.temp }}\frame.png
         run: cargo test --locked -p gfx --test headless_frame -- --nocapture
+      # The World's picture, from the game's process to Studio's.
+      - name: Share a Direct3D 12 texture between two processes
+        if: ${{ !cancelled() && steps.check.outcome == 'success' }}
+        env:
+          WGPU_BACKEND: dx12
+          H2_REQUIRE_GPU: "1"
+        run: cargo test --locked -p gfx --lib surface -- --nocapture
+      - name: Watch and end other processes
+        if: ${{ !cancelled() && steps.check.outcome == 'success' }}
+        run: "cargo test --locked -p host-shell --lib job::"
+      - name: Leave a crash report
+        if: ${{ !cancelled() && steps.check.outcome == 'success' }}
+        run: "cargo test --locked -p agent-proto --lib crash::"
+      # Find a lab, pair with it and send it a branch, each against a host in
+      # the test; then the program itself.
+      - name: Drive a lab
+        if: ${{ !cancelled() && steps.check.outcome == 'success' }}
+        run: cargo test --locked -p h2-lab-client -p h2-lab --lib
+      - name: Link and start h2-lab.exe
+        if: ${{ !cancelled() && steps.check.outcome == 'success' }}
+        run: cargo run --locked -p h2-lab -- pair --help
+      - name: Replace a program that runs
+        if: ${{ !cancelled() && steps.check.outcome == 'success' }}
+        run: "cargo test --locked -p cli --bin h2 update_cmd::"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && steps.check.outcome == 'success' }}
         with:
           name: windows-warp-frame
           path: ${{ runner.temp }}\frame.png
@@ -82,7 +125,7 @@ jobs:
       # What the zip has: no clang, no MSVC environment, `lld-link` from a
       # directory of its own (the package puts it beside h2.exe).
       - name: Run with no LLVM installed
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && steps.check.outcome == 'success' }}
         shell: pwsh
         run: |
           $lld = Join-Path $env:RUNNER_TEMP 'lld-only'
@@ -95,35 +138,30 @@ jobs:
           cargo test --locked -p recomp --features desktop-runtime --lib windows_auto_without_clang_builds_the_fast_tier -- --nocapture
           exit $LASTEXITCODE
 
-  # The packaged build, kept as a run artifact and not published: release-profile h2.exe and h2studio.exe, and
-  # the lld-link that links the fast tier's module. Starts with no LLVM on
-  # PATH.
-  package:
-    runs-on: windows-latest
-    timeout-minutes: 120
-    steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
-      - uses: ./.github/actions/lfs
-      - uses: ./.github/actions/windows-toolchain
-      - uses: Swatinem/rust-cache@aa7c1c80a07a27a84c0aa76d0cef0aad3830e330 # v2.7.8
-        with:
-          shared-key: windows-release
-          cache-on-failure: true
-          save-if: ${{ github.ref == 'refs/heads/master' }}
+      # The zip is a run artifact. Start it without LLVM or the MSVC environment.
       - name: Build the release executables
-        run: cargo build --locked --release -p cli -p studio
+        if: matrix.target == 'package'
+        run: cargo build --locked --release -p cli -p studio -p level-view --bin h2 --bin h2studio --bin level-view
+      - name: Build the texture model runner
+        if: matrix.target == 'package'
+        run: cargo build --locked --release -p texture-upscale-run --bin texture-upscale-run
+      - name: Release compiler cache statistics
+        if: always() && matrix.target == 'package'
+        run: sccache --show-stats
       - name: Assemble the zip
+        if: matrix.target == 'package'
         shell: pwsh
         run: |
           $dir = 'h2recomp-windows-x64'
           New-Item -ItemType Directory -Force $dir | Out-Null
-          Copy-Item target\release\h2.exe, target\release\h2studio.exe $dir
+          Copy-Item target\release\h2.exe, target\release\h2studio.exe, target\release\level-view.exe, target\release\texture-upscale-run.exe $dir
           Copy-Item "$env:ProgramFiles\LLVM\bin\lld-link.exe" $dir
           Copy-Item LICENSE, THIRD_PARTIES.md $dir
           Copy-Item ship\platform\windows\README.txt $dir
           Get-ChildItem $dir | Format-Table Name, Length
           Compress-Archive -Path $dir -DestinationPath h2recomp-windows-x64.zip
       - name: Unpack and start it with no LLVM
+        if: matrix.target == 'package'
         shell: pwsh
         run: |
           $out = Join-Path $env:RUNNER_TEMP 'unzipped'
@@ -134,9 +172,36 @@ jobs:
           & $h2 settings list | Select-Object -First 5
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           & $h2 help play | Select-Object -First 3
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          # What Studio draws a level with, from its own folder.
+          & (Join-Path $out 'h2recomp-windows-x64\level-view.exe') --help
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          & (Join-Path $out 'h2recomp-windows-x64\texture-upscale-run.exe') --help
           exit $LASTEXITCODE
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: matrix.target == 'package'
         with:
           name: h2recomp-windows-x64
           path: h2recomp-windows-x64.zip
           if-no-files-found: error
+
+  studio:
+    name: Studio
+    needs: repo
+    if: "!cancelled() && (inputs.preflight || needs.repo.result == 'success')"
+    uses: ./.github/workflows/tests.yml
+    with:
+      suite: windows
+      parts: 3
+      docs: false
+      all: ${{ !inputs.preflight || inputs.all }}
+
+  upscale:
+    name: Texture model runner
+    needs: repo
+    if: "!cancelled() && (inputs.preflight || needs.repo.result == 'success')"
+    uses: ./.github/workflows/tests.yml
+    with:
+      suite: upscale-windows
+      preflight: true
+      all: ${{ !inputs.preflight || inputs.all }}

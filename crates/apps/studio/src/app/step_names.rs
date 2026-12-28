@@ -22,7 +22,7 @@ use super::assets::camera_track;
 use super::edit_owner::{EditOwner, capital};
 use super::game_setup::game_type::Lens;
 use super::map_undo::of_the_sky;
-use super::{Action, App, Doc, ToolKind, commands};
+use super::{Action, App, Doc, ToolKind, playlist_edit};
 
 /// How many steps a held list shows.
 pub const LISTED: usize = 15;
@@ -105,13 +105,14 @@ impl App {
             EditOwner::Building => own(self.building.steps(undo), most),
             EditOwner::Environment => self.sky_steps(undo, most),
             EditOwner::Font => self.font_edit.open.as_ref().map_or_else(Vec::new, |font| own(font.steps(undo), most)),
+            EditOwner::Controls => own(self.controls.steps(!undo), most),
             EditOwner::Cinematic => own(self.cinematic_steps(undo), most),
             EditOwner::Model => self.map_steps(undo, true, most),
             EditOwner::Vr => own(self.vr_desk.steps(undo), most),
             EditOwner::Strings if self.map_text.front => own(self.map_text.steps(undo), most),
             EditOwner::Strings => own(self.string_drafts.steps(undo), most),
             EditOwner::PackageHud => match self.package_hud_front() {
-                Some(name) => differ(self.package_huds.changes(&name, undo), most, text_change),
+                Some(name) => self.package_huds.steps(&name, undo, most, text_change),
                 None => Vec::new(),
             },
             EditOwner::Captures => own(self.films.steps(undo), most),
@@ -130,7 +131,7 @@ impl App {
                 if self.blockout.takes_undo() {
                     return own(self.blockout.steps(undo), most);
                 }
-                if self.modeling.session.active.is_some() {
+                if self.geometry_takes_undo() {
                     return self.mesh_steps(undo, most);
                 }
                 self.map_steps(undo, false, most)
@@ -158,12 +159,12 @@ impl App {
     }
 
     fn ui_steps(&self, undo: bool, most: usize) -> Vec<String> {
-        use super::ui_screens::Pick;
+        use super::ui_screens::edit::Sink;
         // What is being typed is a step of its own, taken first.
         let typing = (undo && self.ui_screens.edit.pending_text().is_some()).then_some("edit a text");
-        match &self.ui_screens.pick {
-            Some(Pick::Native { .. }) => own(typing.into_iter().chain(self.ui_screens.edit.ours.labels(undo)), most),
-            Some(Pick::Retail { .. }) => own(typing.into_iter().chain(self.tags.steps(undo, None).map(|(_, label)| label)), most),
+        match self.ui_sink() {
+            Some(Sink::Ours) => own(typing.into_iter().chain(self.ui_screens.edit.ours.labels(undo)), most),
+            Some(Sink::Retail) => own(typing.into_iter().chain(self.tags.steps(undo, None).map(|(_, label)| label)), most),
             None => own(typing.into_iter(), most),
         }
     }
@@ -173,7 +174,7 @@ impl App {
             Doc::Tag(id) if self.copy_of_bitmap(id) => self.picture_doc_steps(undo, most),
             Doc::Tag(id) => self.tag_steps(id, undo, most),
             Doc::Map if self.scripts_in_front() => self.compiles(undo, most),
-            Doc::Map if self.modeling.session.active.is_some() => self.mesh_steps(undo, most),
+            Doc::Map if self.geometry_takes_undo() => self.mesh_steps(undo, most),
             Doc::Map => self.map_steps(undo, false, most),
             Doc::Rules if self.game_setup.game_type.lens == Lens::Presets => {
                 differ(self.game_setup.presets.changes(&self.rules.text, undo), most, |a, b| text_change(a, b))
@@ -233,6 +234,7 @@ impl App {
             _ => {}
         }
         let floor = self.doc_next_serial(id, true).unwrap_or(0);
+        self.together.fold(&mut steps, undo);
         in_order(steps, undo, floor, most)
     }
 
@@ -256,6 +258,7 @@ impl App {
         } else {
             steps.extend(self.tags_undone(made).map(|(serial, label)| (serial, label.into())));
         }
+        steps.extend(self.path_steps(undo).map(|(serial, label)| (serial, label.into())));
         steps.extend(self.events_steps(undo).map(|(serial, label)| (serial, label.into())));
         steps.extend(self.structures_steps(undo).map(|(serial, label)| (serial, label.into())));
         steps.extend(self.picture_steps(undo).map(|(serial, label)| (serial, label.into())));
@@ -278,6 +281,7 @@ impl App {
             let painted = self.textures.painted_since(true).map(|(_, serial)| serial);
             floor = floor.max(self.modeling.session.step_serial()).max(painted);
         }
+        self.together.fold(&mut steps, undo);
         in_order(steps, undo, floor.unwrap_or(0), most)
     }
 }
@@ -349,7 +353,7 @@ fn points_change(before: &[Point], after: &[Point]) -> String {
 }
 
 fn playlists_change(before: &[EditHopper], after: &[EditHopper]) -> String {
-    commands::playlist_change(before, after).map_or_else(|| "a step past the save".to_owned(), |(_, what)| what)
+    playlist_edit::playlist_change(before, after).map_or_else(|| "a step past the save".to_owned(), |(_, what)| what)
 }
 
 fn graph_change(before: &Graph, after: &Graph) -> String {

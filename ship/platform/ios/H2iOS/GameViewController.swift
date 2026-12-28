@@ -26,6 +26,7 @@ final class GameViewController: GamepadViewController {
     private let documents = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
     private var disc: DiscImport { DiscImport(games: documents.appending(path: "Games")) }
     private var waitingForDisc = false
+    private var held: Timer?
 
     private let touchControls = TouchControlsView()
     private var overlayShown = false
@@ -45,6 +46,9 @@ final class GameViewController: GamepadViewController {
     override func viewDidLoad() {
         super.viewDidLoad()
         view.backgroundColor = .black
+        h2host_link_begin(
+            Bundle.main.bundlePath,
+            FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0].path, documents.path)
         label.textColor = .white
         label.numberOfLines = 0
         label.font = .preferredFont(forTextStyle: .body)
@@ -111,7 +115,27 @@ final class GameViewController: GamepadViewController {
         if let host {
             h2host_resize(host, UInt32(size.width), UInt32(size.height))
         } else if firstLayout {
-            start(size)
+            startWhenSent()
+        }
+    }
+
+    /// Starts the game, once a paired computer has sent what it lacks.
+    private func startWhenSent() {
+        guard host == nil, held == nil else { return }
+        guard let words = h2host_link_held() else { return start(drawableSize) }
+        label.text = String(cString: words)
+        // A device that sleeps closes the connection the files come over.
+        UIApplication.shared.isIdleTimerDisabled = true
+        held = Timer.scheduledTimer(withTimeInterval: 0.25, repeats: true) { [weak self] timer in
+            guard let self else { return timer.invalidate() }
+            if let words = h2host_link_held() {
+                self.label.text = String(cString: words)
+                return
+            }
+            timer.invalidate()
+            UIApplication.shared.isIdleTimerDisabled = false
+            self.held = nil
+            self.start(self.drawableSize)
         }
     }
 
@@ -163,6 +187,7 @@ final class GameViewController: GamepadViewController {
 
     @objc private func resume() {
         link?.isPaused = false
+        h2host_link_woke()
         if let host { h2host_set_paused(host, false) }
         if waitingForDisc, presentedViewController == nil, disc.hasDisc { retryStart() }
     }

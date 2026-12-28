@@ -1,7 +1,7 @@
 //! The pages a design review found cut or crowded in a narrow window
 //! (docs/apps/studio/ui-quality-gate.md, "Narrow pages"), drawn headless
 //! at 900x640 and 1280x800 with the gate's geometry, text and control
-//! checks, each scoped to the page's own windows: Captures' library, Changes, UI
+//! checks, each scoped to the page's own windows: Captures' library, UI
 //! Screens with a screen picked, the World's Sky, and the document strip
 //! with every link page open. One PNG each in `<temp>/studio-frame-shots/`.
 use super::*;
@@ -22,11 +22,17 @@ fn checked(h: &mut Headless, app: &mut App, name: &str, windows: &[&str], also: 
     let size = h.size;
     let dir = super::frame_shots::out_dir();
     let _ = std::fs::create_dir_all(&dir);
-    h.screenshot(app, 6, &dir.join(format!("narrow-{name}-{}x{}.png", size[0], size[1]))).unwrap();
+    checked_to(h, app, &dir.join(format!("narrow-{name}-{}x{}.png", size[0], size[1])), windows, also);
+}
+
+/// [`checked`] with its picture written to `path`.
+pub(super) fn checked_to(h: &mut Headless, app: &mut App, path: &Path, windows: &[&str], also: impl FnOnce(&Headless)) {
+    let size = h.size;
+    h.screenshot(app, 6, path).unwrap();
     also(h);
     let mine = |w: &str| windows.iter().any(|n| w.contains(n));
     let (items, scene_windows) = (h.scene.items.clone(), h.scene.windows.clone());
-    let mut found: Vec<String> = crate::ui::controls::check(&items, &h.controls).into_iter().filter(|f| mine(f.as_str())).collect();
+    let mut found: Vec<String> = crate::ui::kit::audit::check(&items, &h.controls).into_iter().filter(|f| mine(f.as_str())).collect();
     let widths = super::gate::text_widths(h, items.iter());
     found.extend(
         crate::layout_check::check(&items, &scene_windows, size)
@@ -36,7 +42,7 @@ fn checked(h: &mut Headless, app: &mut App, name: &str, windows: &[&str], also: 
             .filter(|f| mine(f.window.as_str()))
             .map(|f| f.line()),
     );
-    assert!(found.is_empty(), "{name} at {size:?}: {found:#?}");
+    assert!(found.is_empty(), "{} at {size:?}: {found:#?}", path.display());
 }
 
 /// Captures at 900 keeps its search in the tool bar, and what the bar has
@@ -60,23 +66,6 @@ fn captures_fits_its_kinds_order_and_search_when_narrow() {
     drop(turn);
 }
 
-/// Changes at 900 keeps its search in the tool bar, and what the bar has no
-/// room for is in its menu.
-#[test]
-fn changes_fits_its_views_tools_and_search_when_narrow() {
-    let turn = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
-    for size in SIZES {
-        let t = crate::app::graph::tests::Temp::new(&format!("narrow-changes-{}", size[0]));
-        let Some(mut h) = super::gate::renderer(size, 1.0) else {
-            return;
-        };
-        let mut app = super::package_shots::changes_app(&t);
-        app.open_page("packages").unwrap();
-        checked(&mut h, &mut app, "changes", &["changes"], |_| {});
-    }
-    drop(turn);
-}
-
 /// UI screens with one picked: its pictures, its list and its Properties
 /// keep to their panes.
 #[test]
@@ -91,8 +80,8 @@ fn ui_screens_keeps_its_pictures_and_its_properties_in_their_panes() {
         app.dispatch(Action::SetTool(ToolKind::UiScreens));
         app.set_scope(Scope::Engine);
         app.dispatch(Action::UiPick(Pick::Native { screen: screen.into(), state: states[0].clone() }));
-        checked(&mut h, &mut app, "ui-screens", &["screen-ui-screens", "pane-ui-screens"], |h| {
-            assert!(h.scene.find("win:screen-ui-screens").is_ok());
+        checked(&mut h, &mut app, "ui-screens", &["screen-menus", "pane-menus"], |h| {
+            assert!(h.scene.find("win:screen-menus").is_ok());
         });
     }
     drop(turn);
@@ -142,7 +131,12 @@ fn every_open_page_is_named_on_the_strip_or_in_its_list() {
         }
         // The running game's pages are one tab, on the last one opened.
         let open = |link: &LinkPage| !link.of_the_game() || *link == LinkPage::Objects;
-        let names: Vec<_> = LinkPage::ALL.into_iter().filter(open).map(|link| (link, app.page_title(crate::app::shell::Page::Link(link)))).collect();
+        // The menus, the HUDs and their words are one tab, by one name.
+        let name = |link: LinkPage| {
+            let page = crate::app::shell::Page::Link(link);
+            if app.of_menus(page) { "Menus and HUD".to_owned() } else { app.page_title(page) }
+        };
+        let names: Vec<_> = LinkPage::ALL.into_iter().filter(open).map(|link| (link, name(link))).collect();
         checked(&mut h, &mut app, "strip", &["##document-tabs"], |h| {
             for (link, name) in &names {
                 let id = format!("###page-{}", link.key());

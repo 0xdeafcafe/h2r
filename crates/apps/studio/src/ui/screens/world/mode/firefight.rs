@@ -12,13 +12,13 @@ use super::{Head, capital, head, land, many, send};
 use crate::app::game_setup::firefight::{self as ff, FirefightEdit, FirefightTool, Supply, SupplyKind};
 use crate::app::game_setup::{MapMode, Saved, SetupAction};
 use crate::app::Action;
-use crate::ui::kit::button::{Button, Flag, flags};
+use crate::ui::kit::button::Button;
+use crate::ui::kit::flags::{Flag, flags};
 use crate::ui::kit::feedback::Level;
 use crate::ui::kit::form;
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::row::Row;
 use crate::ui::kit::tips::Tip;
-use crate::ui::kit::tokens::space;
 use crate::ui::shell::Cx;
 use crate::viewport::placing::next_team_phase;
 
@@ -134,14 +134,13 @@ impl Firefight {
             edit(cx.actions, FirefightEdit::Round(n));
             self.squad = None;
         }
-        land::acts(ui, |w| {
+        land::action_row(ui, |w, buttons| {
             let half = land::half(w);
-            if Button::new("ff-round-add", "Add a round", "Puts one like the last after it").width(half).show(ui) {
+            if buttons.show(Button::new("ff-round-add", "Add a round", "Puts one like the last after it").width(half)) {
                 edit(cx.actions, FirefightEdit::AddRound);
             }
-            ui.same_line_with_spacing(0.0, space::WORD);
             let only = (rounds.len() < 2).then_some("A set has at least one round");
-            if Button::new("ff-round-rm", "Remove it", "Takes this round out of the set").width(half).off(only).show(ui) {
+            if buttons.show(Button::new("ff-round-rm", "Remove it", "Takes this round out of the set").width(half).off(only)) {
                 edit(cx.actions, FirefightEdit::RemoveRound(tool.round));
                 self.squad = None;
             }
@@ -303,16 +302,13 @@ fn crates(cx: &mut Cx<'_, '_>, tool: &FirefightTool) {
         if let Some(n) = land::one_of(ui, "ff-item", Tip::new("Holds", "What the next crate gives"), &names, on) {
             edit(cx.actions, FirefightEdit::Item(items[n].clone()));
         }
-        land::acts(ui, |w| {
+        land::action_row(ui, |w, buttons| {
             let half = land::half(w);
             for (kind, id, words, does) in [
                 (SupplyKind::Weapon, "ff-crate-weapon", "Weapon crate", "Puts a crate of weapons where the camera looks"),
                 (SupplyKind::Ammo, "ff-crate-ammo", "Ammo crate", "Puts a crate of ammunition where the camera looks"),
             ] {
-                if kind == SupplyKind::Ammo {
-                    ui.same_line_with_spacing(0.0, space::WORD);
-                }
-                if Button::new(id, words, does).width(half).show(ui) {
+                if buttons.show(Button::new(id, words, does).width(half)) {
                     edit(cx.actions, FirefightEdit::AddSupply(Supply { kind, item: items[on].clone(), at, facing: 0.0 }));
                 }
             }

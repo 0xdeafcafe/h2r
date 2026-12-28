@@ -2,12 +2,13 @@
 //! what an `article:<slug>` address opens in the frame. The body's markdown
 //! (`reference_kit::encyclopedia::markdown`) is drawn as headings, wrapped
 //! paragraphs, lists and tables; each `[[link]]` is a clickable word that
-//! opens its article, a broken one is marked. Below it: **See also**,
+//! opens its article, a broken one is marked. Alongside it: **See also**,
 //! **Linked from**, **Cards** and **Sources**.
 //!
 //! [`words`] and [`wrap`] are the layout, free of the UI so a test can run
 //! them over invented spans.
 
+use crate::ui::kit::words;
 use std::collections::HashMap;
 use std::ops::Range;
 use std::time::{Duration, Instant};
@@ -126,6 +127,7 @@ fn draw_words(ui: &Ui, fonts: &Fonts, words: &[Word], click: &mut Option<String>
         for i in line.clone() {
             let w = &words[i];
             if i > line.start {
+                // The measured article line controls the spacing around punctuation and links.
                 ui.same_line_with_spacing(0.0, if w.glue { 0.0 } else { space });
             }
             let _font = font_of(ui, fonts, w);
@@ -135,7 +137,7 @@ fn draw_words(ui: &Ui, fonts: &Fonts, words: &[Word], click: &mut Option<String>
                 (None, _) if w.code => theme::DIM,
                 _ => theme::TEXT,
             };
-            ui.text_colored(colour, &w.text);
+            words::coloured(ui, colour, &w.text);
             let Some(slug) = &w.link else { continue };
             if ui.is_item_hovered() {
                 ui.set_mouse_cursor(Some(MouseCursor::Hand));
@@ -231,25 +233,47 @@ impl ArticleUi {
         };
         let a = &v.article;
         let mut open: Option<String> = None;
-        let mut card: Option<String> = None;
-        theme::title(ui, fonts, a.name());
-        theme::caption(ui, fonts, &subtitle(a), None);
+        crate::ui::kit::words::title(ui, fonts, a.name());
+        crate::ui::kit::words::caption(ui, fonts, &subtitle(a), None);
         if !a.summary.is_empty() {
             let _wrap = ui.push_text_wrap_pos(0.0);
-            ui.text_disabled(&a.summary);
+            words::muted(ui, &a.summary);
         }
         ui.spacing();
         let title_of = |s: &str| v.titles.get(s).cloned();
         draw_blocks(ui, fonts, &v.blocks, &a.name().to_ascii_lowercase(), &title_of, &mut open);
-        ui.spacing();
+        if let Some(slug) = open {
+            super::reader::follow(app, "article", slug);
+        }
+    }
+
+    pub(super) fn details(&mut self, ui: &Ui, app: &mut App, slug: &str) {
+        self.load(app, slug);
+        let Some(read) = &self.read else { return };
+        let Ok(v) = &read.view else { return };
+        let (mut open, mut card) = (None, None);
+        // Inline links also have focusable rows. Keep only links that
+        // do not already have a row in one of the neighbouring lists.
+        let mut inline: Vec<_> = v.titles.iter()
+            .filter(|(slug, _)| !v.see_also.iter().chain(&v.from).any(|l| l.slug == slug.as_str()))
+            .collect();
+        inline.sort_by_key(|(slug, title)| (*title, *slug));
+        if !inline.is_empty() && crate::ui::kit::disclosure::fold_count(ui, "In this article##article-inline", inline.len(), true) {
+            for (slug, title) in inline {
+                let id = format!("article-inline-{slug}");
+                if crate::ui::kit::row::facts::kv_link(ui, &id, "Article", title) {
+                    open = Some(slug.clone());
+                }
+            }
+        }
         see_also(ui, "See also##article-see-also", "article-see", &v.see_also, &mut open);
         see_also(ui, "Linked from##article-from", "article-from", &v.from, &mut open);
         cards(ui, v, &mut card);
-        sources(ui, a);
+        sources(ui, &v.article);
         if let Some(slug) = open {
-            app.article_open(&slug);
+            super::reader::follow(app, "article", slug);
         } else if let Some(id) = card {
-            app.reference_open(&id);
+            super::reader::follow(app, "reference", id);
         }
     }
 }
@@ -272,11 +296,11 @@ fn draw_blocks(
                     continue;
                 }
                 match level {
-                    1 => theme::title(ui, fonts, &text),
-                    2 => theme::section(ui, &text),
+                    1 => crate::ui::kit::words::title(ui, fonts, &text),
+                    2 => crate::ui::kit::words::section(ui, &text),
                     _ => {
                         ui.spacing();
-                        theme::bold_text(ui, fonts, &text);
+                        crate::ui::kit::words::bold_text(ui, fonts, &text);
                     }
                 }
             }
@@ -309,11 +333,11 @@ fn draw_blocks(
                 if cols == 0 {
                     continue;
                 }
-                if let Some(_t) = ui.begin_table(format!("##article-table-{tables}"), cols) {
+                if let Some(table) = crate::ui::kit::row::Table::plain(ui, format!("##article-table-{tables}"), cols, [0.0; 2]) {
                     let mut row = |cells: &[Vec<Span>], bold: bool| {
-                        ui.table_next_row();
+                        table.row(0.0);
                         for c in 0..cols {
-                            ui.table_next_column();
+                            table.next_cell();
                             let mut w = cells.get(c).map(|s| words(s, title_of)).unwrap_or_default();
                             if bold {
                                 w.iter_mut().for_each(|w| w.bold = true);
@@ -332,7 +356,7 @@ fn draw_blocks(
             }
             Block::Code(text) => {
                 let _font = ui.push_font(fonts.code);
-                ui.text_colored(theme::DIM, text);
+                words::coloured(ui, theme::DIM, text);
                 ui.spacing();
             }
             Block::Rule => ui.separator(),
@@ -342,19 +366,19 @@ fn draw_blocks(
 
 /// **See also** and **Linked from**: each article a row that opens it.
 fn see_also(ui: &Ui, label: &str, id: &str, rows: &[Linked], open: &mut Option<String>) {
-    if !theme::fold_count(ui, label, rows.len(), true) {
+    if !crate::ui::kit::disclosure::fold_count(ui, label, rows.len(), true) {
         return;
     }
     if rows.is_empty() {
-        ui.text_disabled("None");
+        words::muted(ui, "None");
     }
     for l in rows {
         if !l.resolved {
-            theme::kv(ui, "No article", &l.slug);
+            crate::ui::kit::row::facts::kv(ui, "No article", &l.slug);
             continue;
         }
         let kind = format!("{} \u{b7} {}", capital(l.faction.as_deref().unwrap_or("")), capital(l.kind.as_deref().unwrap_or("")));
-        if theme::kv_link(ui, &format!("{id}-{}", l.slug), &kind, &l.title) {
+        if crate::ui::kit::row::facts::kv_link(ui, &format!("{id}-{}", l.slug), &kind, &l.title) {
             *open = Some(l.slug.clone());
         }
     }
@@ -362,37 +386,37 @@ fn see_also(ui: &Ui, label: &str, id: &str, rows: &[Linked], open: &mut Option<S
 
 /// **Cards**: the reference cards the article cites, each opening its page.
 fn cards(ui: &Ui, v: &View, open: &mut Option<String>) {
-    if !theme::fold_count(ui, "Cards##article-cards", v.cards.len(), true) {
+    if !crate::ui::kit::disclosure::fold_count(ui, "Cards##article-cards", v.cards.len(), true) {
         return;
     }
     if v.cards.is_empty() {
-        ui.text_disabled("The article cites no card");
+        words::muted(ui, "The article cites no card");
     }
     for (id, found) in &v.cards {
         match found {
             Some((name, state)) => {
-                if theme::kv_link(ui, &format!("article-card-{id}"), state, name) {
+                if crate::ui::kit::row::facts::kv_link(ui, &format!("article-card-{id}"), state, name) {
                     *open = Some(id.clone());
                 }
             }
-            None => theme::kv(ui, id, "no such card"),
+            None => crate::ui::kit::row::facts::kv(ui, id, "no such card"),
         }
     }
 }
 
 /// **Sources**: what the article cites; the address is the tooltip.
 fn sources(ui: &Ui, a: &Article) {
-    if !theme::fold_count(ui, "Sources##article-sources", a.sources.len(), false) {
+    if !crate::ui::kit::disclosure::fold_count(ui, "Sources##article-sources", a.sources.len(), false) {
         return;
     }
     if a.sources.is_empty() {
-        ui.text_disabled("The article cites no source");
+        words::muted(ui, "The article cites no source");
     }
     for s in &a.sources {
         let by = [s.author.as_str(), s.date.as_str()].iter().filter(|x| !x.is_empty()).copied().collect::<Vec<_>>().join(", ");
-        theme::kv(ui, &s.title, &by);
+        crate::ui::kit::row::facts::kv(ui, &s.title, &by);
         if ui.is_item_hovered() && !s.url.is_empty() {
-            tips::says(ui, theme::fit(ui, &s.url, 520.0));
+            tips::says(ui, crate::ui::kit::words::fit(ui, &s.url, 520.0));
         }
     }
 }

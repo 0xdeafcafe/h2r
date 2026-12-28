@@ -62,7 +62,7 @@ impl See {
     }
 
     /// Pixel (`x`, `y`) as it is shown, squares `side` pixels wide under it.
-    fn pixel(self, [r, g, b, a]: [u8; 4], x: u32, y: u32, side: u32) -> [u8; 4] {
+    pub(super) fn pixel(self, [r, g, b, a]: [u8; 4], x: u32, y: u32, side: u32) -> [u8; 4] {
         let grey = |v: u8| [v, v, v, 255];
         match self {
             See::Colour | See::Over => [r, g, b, 255],
@@ -147,7 +147,7 @@ fn brightest(colours: &[u32]) -> [u8; 3] {
 }
 
 /// How wide a square is for a picture of `size`.
-fn square([w, h]: [u32; 2]) -> u32 {
+pub(super) fn square([w, h]: [u32; 2]) -> u32 {
     (w.min(h) / 32).clamp(1, 16)
 }
 

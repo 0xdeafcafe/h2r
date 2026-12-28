@@ -18,16 +18,16 @@ mod levels;
 mod links;
 pub(in crate::ui) mod path;
 mod preview;
+pub(in crate::ui) mod reach;
 pub(in crate::ui) mod side;
-#[cfg(feature = "native")]
 pub(in crate::ui) mod steer;
 #[cfg(feature = "native")]
-mod try_it;
+pub(super) mod try_it;
 #[cfg(feature = "native")]
 mod views;
 
 #[cfg(not(feature = "native"))]
-use browser::try_it;
+pub(super) use browser::try_it;
 pub(super) use form::missing;
 
 use map::TagId;
@@ -153,13 +153,7 @@ fn view_of(app: &App) -> Option<View> {
 #[cfg(not(feature = "native"))]
 fn view_of(app: &App) -> Option<View> {
     let (link, key) = front(app)?;
-    if key.group.0 == *b"snd!" {
-        match link.lens.as_str() {
-            "mouth" => return None,
-            "primary" => return Some(View::Kind),
-            _ => {}
-        }
-    } else if crate::app::shell::kind_here(key.group) && frame::kind_tab(key.group).is_some_and(|k| k.lens == link.lens) {
+    if crate::app::shell::kind_here(key.group) && frame::kind_tab(key.group).is_some_and(|k| k.lens == link.lens) {
         return None;
     }
     Some(if link.lens == "bytes" { View::Bytes } else { View::Form })
@@ -229,7 +223,15 @@ impl Screen for Tag {
         match entry(app) {
             _ if app.frame.aside_folded => Vec::new(),
             Some(_) if view_of(app) == Some(View::Bytes) => side::beside_bytes(self.curve),
-            Some(t) => side::panes(t.group, self.curve),
+            Some(t) => {
+                let mut panes = side::panes(t.group, self.curve);
+                if self.panes.preview.expanded(t.id) && view_of(app) == Some(View::Form) {
+                    if let Some(pane) = panes.iter_mut().find(|p| p.id == "preview") {
+                        pane.words = "Properties";
+                    }
+                }
+                panes
+            },
             None => Vec::new(),
         }
     }
@@ -241,6 +243,7 @@ impl Screen for Tag {
     fn pane(&mut self, id: &str, cx: &mut Cx<'_, '_>) {
         match self.ready(cx) {
             Some(t) if id == "bytes" => bytes::meaning::draw(cx, &mut self.bytes, &t),
+            Some(t) if id == "preview" && self.panes.enlarged => form::draw(cx, &t),
             Some(t) => self.panes.draw(id, cx, &t),
             None => {}
         }
@@ -256,7 +259,10 @@ impl Screen for Tag {
 
     fn tools(&mut self, cx: &mut Cx<'_, '_>) {
         let id = self.ready(cx).map(|t| t.id);
-        let view = view_of(cx.app).unwrap_or(View::Form);
+        // Structure shares the tag bar, but has no form to search.
+        let view = view_of(cx.app).unwrap_or_else(|| {
+            if front(cx.app).is_some_and(|(_, key)| key.group.0 == *b"sbsp") { View::Kind } else { View::Form }
+        });
         if let Some(link) = front(cx.app).map(|(link, _)| link.clone()) {
             bar::draw(cx, &link, id, view, &mut self.bytes);
         }
@@ -265,12 +271,36 @@ impl Screen for Tag {
     fn document(&mut self, cx: &mut Cx<'_, '_>) {
         self.help.clear();
         let Some(t) = self.ready(cx) else { return form::missing(cx) };
+        if matches!(&t.group.0, b"sky " | b"clds")
+            && front(cx.app).is_some_and(|(link, _)| link.lens == "primary")
+        {
+            // Going back from the sky opens the tag's fields, with the
+            // same address. A tag from another map stays at that address.
+            show(cx.app, View::Form.id());
+            if cx.app.browsing().is_none() {
+                let opened = match &t.group.0 {
+                    b"sky " if crate::ui::sky::sky_tags(cx.app.shown_tags()).first() == Some(&t.id) => {
+                        Some(cx.app.open_skybox(None))
+                    }
+                    b"clds" if crate::app::clouds::find(cx.app).ok().and_then(|clouds| clouds.doc) == Some(t.id) => {
+                        Some(crate::app::clouds::open_editor(cx.app))
+                    }
+                    _ => None,
+                };
+                match opened {
+                    Some(Ok(())) => return,
+                    Some(Err(why)) => cx.app.info(why),
+                    None => {}
+                }
+            }
+        }
         if front(cx.app).is_some_and(|(link, _)| link.lens == "changes") {
             show(cx.app, View::Form.id());
             cx.app.frame.aside_folded = false;
             cx.show_pane("changes");
         }
         match view_of(cx.app).unwrap_or(View::Form) {
+            View::Form if self.panes.enlarged => preview::draw(cx, &mut self.panes.preview, &t),
             View::Form => {
                 form::draw(cx, &t);
                 // While the keys walk what the search found, that is the hint.
@@ -286,9 +316,7 @@ impl Screen for Tag {
             #[cfg(feature = "native")]
             view => views::draw(cx, &t, view),
             #[cfg(not(feature = "native"))]
-            View::Kind => browser::wave(cx, &t),
-            #[cfg(not(feature = "native"))]
-            View::Grips | View::Live => {}
+            View::Kind | View::Grips | View::Live => {}
         }
         let curve = fields::curve::is_open(&cx.studio.tags.panel);
         // Its pane is there from the frame after it opens.
@@ -318,6 +346,7 @@ impl Screen for Tag {
 
     fn status(&self, app: &App) -> Status {
         let mut cells = entry(app).map(|t| cells(app, t.id)).unwrap_or_default();
+        cells.extend(crate::ui::tags::receipt::foot(app));
         if view_of(app) == Some(View::Bytes) {
             cells.extend(self.bytes.cells());
         }
@@ -327,7 +356,7 @@ impl Screen for Tag {
     fn pressed(&mut self, id: &str, cx: &mut Cx<'_, '_>) {
         match id {
             "live" => show(cx.app, "live"),
-            "bytes-changes" => {
+            "bytes-changes" | "tag-save-outcome" => {
                 cx.app.frame.aside_folded = false;
                 cx.show_pane("changes");
             }

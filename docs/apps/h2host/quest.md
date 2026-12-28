@@ -46,6 +46,11 @@ over USB and close H2 Standalone.
 just quest-install
 ```
 
+To send only what changed and follow the game from this computer, use
+`just device play quest` or the Devices page
+([device-play.md](../device-play/device-play.md)). Off a Mac the recipes
+that build, install and run the game are that.
+
 `just quest-run` launches the installed game. `just quest-debug` follows
 its logs. If it has already closed, the same command shows up to 80
 matching launch and crash lines retained by Android. Studio exposes the same actions under **Home → Device builds**.

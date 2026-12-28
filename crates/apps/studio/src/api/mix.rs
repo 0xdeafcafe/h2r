@@ -57,9 +57,9 @@ const SOURCE: MethodDef = def(
 
 const UNDO: MethodDef = def(
     m::MIX_UNDO,
-    "Undo or redo steps of a sound, a person's among them: undone names them. REFUSED when there is none",
+    "Undo or redo steps of a sound, a person's among them: undone names them. One that took a take or a part out of a sound puts the package's files back, or takes it out again, and is refused when one of them was written since. stopped is why it went no further, null when it did all of steps or there were no more. REFUSED when it did none",
     r#"{"mix?":"integer","op?":"undo|redo","steps?":"integer (default 1)"}"#,
-    r#"{"mix":"integer","revision":"integer","undone":"[string]"}"#,
+    r#"{"mix":"integer","revision":"integer","undone":"[string]","stopped":"string|null"}"#,
     r#"{"op":"undo"}"#,
 );
 
@@ -153,7 +153,7 @@ const MARK: MethodDef = def(
 
 const TARGET: MethodDef = def(
     m::MIX_TARGET,
-    "Set the sound of the game a sound goes into: tag (a snd! path, one of the level's or a new one), permutation (which of its takes, or the number after its last for one more), range (which pitch range, of a sound of the level that has several), class (what kind of sound it is, by name or number), distance ([near, far] in world units: as loud as it gets up to the first, silent past the second) and pitch_cents ([lower, higher], how far each playing may differ). A field left out stays, and one that is null is as the game's sound has it. Another tag starts with all of them so. looping says tag is a looping sound, an lsnd: path, and what of it: {track, alternate}, {track, alternate: true, way_out: true} for the one sound played as the alternate goes back to what the track usually plays, or {detail} for a sound heard now and then; one the level does not have is a new one of the package. places lists what it has and has room for. every ([shortest, longest] in seconds) and when (always, usual or alternate) are how often a detail is heard and while which. remove takes the part of a looping sound it goes into out of it, in the package, and the target away: a detail, the way out of an alternate, an alternate with its way out, or a track that was added, after which the tracks behind it are one less. remove_take does so with the take, one that was added to the sound: the takes behind it are one less, in their files and in every document that goes into them. own is how many takes the sound had before any was added, and removable whether remove has something to take out. clear takes the target away. reach is the distances in effect, null with no level open to say, and takes how many the sound has in that pitch range with those the package adds, 0 for one that is not saved yet. One undo step, but for what is taken out, which undo does not bring back",
+    "Set the sound of the game a sound goes into: tag (a snd! path, one of the level's or a new one), permutation (which of its takes, or the number after its last for one more), range (which pitch range, of a sound of the level that has several), class (what kind of sound it is, by name or number), distance ([near, far] in world units: as loud as it gets up to the first, silent past the second) and pitch_cents ([lower, higher], how far each playing may differ). A field left out stays, and one that is null is as the game's sound has it. Another tag starts with all of them so. looping says tag is a looping sound, an lsnd: path, and what of it: {track, alternate}, {track, alternate: true, way_out: true} for the one sound played as the alternate goes back to what the track usually plays, or {detail} for a sound heard now and then; one the level does not have is a new one of the package. places lists what it has and has room for. every ([shortest, longest] in seconds) and when (always, usual or alternate) are how often a detail is heard and while which. remove takes the part of a looping sound it goes into out of it, in the package, and the target away: a detail, the way out of an alternate, an alternate with its way out, or a track that was added, after which the tracks behind it are one less. remove_take does so with the take, one that was added to the sound: the takes behind it are one less, in their files and in every document that goes into them. own is how many takes the sound had before any was added, and removable whether remove has something to take out. clear takes the target away. reach is the distances in effect, null with no level open to say, and takes how many the sound has in that pitch range with those the package adds, 0 for one that is not saved yet. One undo step, which for what is taken out puts the package's files and the other open sounds back too",
     r#"{"mix?":"integer","revision?":"integer","tag?":"string","permutation?":"integer","range?":"integer","looping?":"{track,alternate?,way_out?}|{detail}|null","every?":"[number,number]|null","when?":"always|usual|alternate|null","class?":"string|null","distance?":"[number,number]|null","pitch_cents?":"[integer,integer]|null","clear?":"boolean","remove?":"boolean","remove_take?":"boolean"}"#,
     r#"{"mix":"integer","revision":"integer","changed":"boolean","target":"object|null","in_level":"boolean","takes":"integer","own":"integer","removable":"boolean","places":"[{looping,name}]","every":"[number,number]|null","when":"string|null","reach":"[number,number]|null"}"#,
     r#"{"tag":"sounds\\clip","class":"ui","distance":[2,30]}"#,
@@ -449,17 +449,19 @@ fn undo(app: &mut App, p: &P) -> Reply {
         return Err(invalid("steps: 1 or more"));
     }
     let id = named(app, p)?;
-    let mix = app.mixes.get_mut(id).map_err(refused)?;
-    let mut undone = Vec::new();
-    while undone.len() < steps
-        && let Some(name) = mix.undo_redo(back)
-    {
-        undone.push(name);
+    let (mut undone, mut stopped) = (Vec::new(), None);
+    while undone.len() < steps && stopped.is_none() {
+        match app.mix_undo_redo(id, back) {
+            Ok(Some(name)) => undone.push(name),
+            Ok(None) => break,
+            Err(why) => stopped = Some(why),
+        }
     }
     if undone.is_empty() {
-        return Err(refused(if back { "there is nothing to undo" } else { "there is nothing to redo" }));
+        let nothing = if back { "there is nothing to undo" } else { "there is nothing to redo" };
+        return Err(refused(stopped.unwrap_or_else(|| nothing.to_owned())));
     }
-    Ok(json!({"mix": id, "revision": mix.revision, "undone": undone}))
+    Ok(json!({"mix": id, "revision": revision(app, id), "undone": undone, "stopped": stopped}))
 }
 
 /// How much quieter the game plays sound `id` at the distance it is heard

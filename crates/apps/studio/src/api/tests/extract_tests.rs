@@ -158,8 +158,12 @@ fn a_sound_extracts_as_wav_and_flac_with_its_sidecar() {
         &mut api,
         &mut app,
         m::EXTRACT_RUN,
-        json!({"tags": [SOUND], "out": out.display().to_string(), "options": {"flac": true}}),
+        json!({"tags": [SOUND], "out": out.display().to_string(), "options": {"flac": true}, "show": true}),
     );
+    assert_eq!(app.extract_result_root(), Some(out.as_path()));
+    assert_eq!(app.extract.picked.len(), 1);
+    assert!(app.extract.options.flac);
+    assert_eq!(app.extract.show_written.as_ref(), Some(&app.extract.picked));
     assert_eq!(r["failed"], 0, "{r}");
     let files = written(&r);
     // 600 ADPCM blocks of 64 frames, mono 22.05 kHz.

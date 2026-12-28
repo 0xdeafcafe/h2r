@@ -104,6 +104,13 @@ fn write_front(app: &mut App) {
     #[cfg(feature = "native")]
     let Some(path) = to_file(&name) else { return };
     let png = app.pixels.doc.as_ref().ok_or_else(|| "No picture is open".to_owned()).and_then(|d| d.png());
+    let png = png.and_then(|png| {
+        if app.pixels.live.is_some() {
+            content::disc_mark::seal_png(&png).ok_or_else(|| "The picture could not be marked".into())
+        } else {
+            Ok(png)
+        }
+    });
     #[cfg(feature = "native")]
     let done = png.and_then(|png| std::fs::write(&path, png).map_err(|e| format!("{}: {e}", path.display()))).map(|()| app.info(format!("Wrote {}", path.display())));
     #[cfg(not(feature = "native"))]

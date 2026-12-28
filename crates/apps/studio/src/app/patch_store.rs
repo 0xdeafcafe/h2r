@@ -26,6 +26,7 @@ use serde_json::{Value, json};
 
 use super::frame::{Edited, PatchBrief, Scope};
 use super::graph::Address;
+use super::into_package::Puts;
 use super::package_doc;
 use crate::App;
 
@@ -51,7 +52,7 @@ pub struct PatchState {
     /// until its map is reloaded: a toggle, or a write that is `reload`.
     /// Cleared by [`App::map_reloaded`].
     pub waiting: BTreeMap<(String, String), &'static str>,
-    /// The edit strip's "New from this" or "Bring into", asked and not yet
+    /// The dialog's "New from this" or "Bring into", asked and not yet
     /// written ([`bring`]).
     pub bring: Option<bring::BringOpen>,
     /// An archive read and waiting for **Import** (`app::package_stack`).
@@ -67,6 +68,13 @@ pub struct PatchState {
 }
 
 impl PatchState {
+    /// The menu and shell.dialog start with the same proposed path.
+    pub(crate) fn ask_bring(&mut self, tag: &str, copy: bool, text: Option<&str>) {
+        let path = tag.split_once(':').map_or(tag, |(_, path)| path);
+        let text = text.map(str::to_owned).unwrap_or_else(|| if copy { format!("{path}_copy") } else { String::new() });
+        self.bring = Some(bring::BringOpen::new(tag, copy, text));
+    }
+
     /// The tree changed: the classes are read again.
     pub fn forget(&mut self) {
         #[cfg(feature = "native")]
@@ -149,7 +157,7 @@ pub fn tree_guard(
     }
 }
 
-/// Where a patch stands for the Changes page and the picker.
+/// Where a patch stands for the package page and the picker.
 pub fn resolution_json(patch: &Patch, r: &Resolution) -> Value {
     json!({
         "applies": r.applying().len(),
@@ -228,10 +236,46 @@ impl App {
         Some(world)
     }
 
+    /// The world patches `list` are resolved over: the maps of the disc once
+    /// each one's tags are read (`App::disc_maps`), and until then the maps
+    /// the list names, each taken at its word. Never a tree's, so with no
+    /// guard.
+    #[cfg(not(feature = "native"))]
+    pub fn patch_world(&mut self, list: &[Patch]) -> (Arc<World>, bool) {
+        let keys: Vec<TagKey> = list.iter().filter_map(|p| p.key().ok()).collect();
+        // A tag that is brought in is in the map it is of, and not in the one
+        // it goes to.
+        let takes: Vec<(&str, TagKey)> = list.iter().filter_map(|p| Some((p.take.as_ref()?.from.as_str(), p.key().ok()?))).collect();
+        let stays = |key: &&TagKey| !takes.iter().any(|(_, k)| k == *key);
+        let read = self.disc_maps(&keys);
+        let mut world = World { maps: read.unwrap_or_default(), ..World::default() };
+        let open = self.loaded_map().map(str::to_owned);
+        let named = list.iter().filter_map(|p| if let Maps::Names(n) = &p.maps { Some(n) } else { None }).flatten();
+        for name in open.iter().chain(named) {
+            let is_open = open.as_ref() == Some(name);
+            if let Some((_, info)) = world.maps.iter_mut().find(|(map, _)| map.eq_ignore_ascii_case(name)) {
+                // The open one also has what this visit put in it.
+                let here = keys.iter().filter(|k| is_open && stays(k) && super::tag_api::find_key(&self.tags, k).is_some());
+                info.tags.extend(here.map(|k| (k.clone(), None)));
+                continue;
+            }
+            // The page knows what kind of map the open one is, from its header.
+            let class = self.map_class(name).unwrap_or(MapScope::Shared);
+            let tags = keys.iter().filter(stays).map(|k| (k.clone(), None)).collect();
+            world.maps.insert(name.clone(), MapInfo { class, tags });
+        }
+        for (from, key) in takes {
+            if !world.maps.keys().any(|map| map.eq_ignore_ascii_case(from)) {
+                world.donors.entry(from.to_owned()).or_default().insert(key);
+            }
+        }
+        (Arc::new(world), false)
+    }
+
     /// The world patches `list` are resolved over, and whether it is the
     /// tree's (with a guard) or the open map's alone.
+    #[cfg(feature = "native")]
     pub fn patch_world(&mut self, list: &[Patch]) -> (Arc<World>, bool) {
-        #[cfg(feature = "native")]
         if let Some(w) = self.tree_world() {
             return (w, true);
         }
@@ -242,16 +286,11 @@ impl App {
             }
         }
         let keys: Vec<TagKey> = list.iter().filter_map(|p| p.key().ok()).collect();
-        // The page knows what kind of map the open one is, from its header.
-        #[cfg(not(feature = "native"))]
-        let class_of = |n: &str| self.map_class(n).unwrap_or(MapScope::Shared);
-        #[cfg(feature = "native")]
-        let class_of = |_: &str| MapScope::Shared;
         let maps = names
             .into_iter()
             .map(|n| {
                 let tags = keys.iter().map(|k| (k.clone(), None)).collect();
-                (n.clone(), MapInfo { class: class_of(&n), tags })
+                (n.clone(), MapInfo { class: MapScope::Shared, tags })
             })
             .collect();
         (Arc::new(World { maps, ..World::default() }), false)
@@ -391,7 +430,14 @@ impl App {
         if pkg == SCRATCH {
             package_doc::ensure_unsorted(&data).map_err(|e| e.to_string())?;
         }
-        package_doc::put_patches(&data, pkg, list, &lowered).map_err(|e| e.to_string())?;
+        let from_disc = if let Some(from) = &note.moved_from {
+            let (loaded, dir) = package_doc::loaded_local(&data, from).map_err(|e| e.to_string())?;
+            loaded.package.manifest.package.built_from_disc
+                || hostfs::read(dir.join(patches::FILE)).is_ok_and(|bytes| content::disc_mark::holds(&bytes))
+        } else {
+            false
+        };
+        package_doc::put_patches_from(&data, pkg, list, &lowered, from_disc).map_err(|e| e.to_string())?;
         self.packages_changed();
         self.note_waiting(pkg, &before, list);
         let mut rows = ::workspace::journal::diff_patches(&before, list);
@@ -476,6 +522,43 @@ impl App {
         Ok((list, receipt))
     }
 
+    /// [`Self::patches_edit`] with the files `puts` that the patches play:
+    /// one change, so taking it back has the earlier files again.
+    pub(super) fn patches_edit_with(
+        &mut self,
+        pkg: &str,
+        puts: Puts,
+        f: impl FnOnce(&mut Vec<Patch>) -> Result<(), String>,
+    ) -> Result<(), String> {
+        let written = self.patches_read(pkg).and_then(|mut list| {
+            f(&mut list)?;
+            self.patches_write_as(pkg, &list, ::workspace::journal::Note::default(), puts.rows())?;
+            Ok(list)
+        });
+        match written {
+            Ok(list) => {
+                self.note_files(pkg, &list, &puts.files());
+                Ok(())
+            }
+            // The files are written, which is a change of its own then.
+            Err(why) => {
+                puts.record(pkg)?;
+                Err(why)
+            }
+        }
+    }
+
+    /// The running game does not have the patches of `list` whose files are
+    /// among `files`, or beside one, until its map is reloaded: those are
+    /// others now, and the patch is the same.
+    pub(super) fn note_files(&mut self, pkg: &str, list: &[Patch], files: &[String]) {
+        let folder = |file: &str| file.rsplit_once('/').map(|(folder, _)| folder.to_owned());
+        let wrote = |p: &Patch| p.raw.as_ref().is_some_and(|raw| files.iter().any(|file| *file == raw.source || (file.contains('/') && folder(file) == folder(&raw.source))));
+        for p in list.iter().filter(|p| p.on && wrote(p)) {
+            self.patch_state.waiting.insert((pkg.to_owned(), p.id.clone()), p.effect());
+        }
+    }
+
     /// Makes the `set` patches of `tag` that `owned` names exactly `lines`
     /// (`path`, value, `from`): the write target's other patches are left
     /// alone, and the package is written only when its patches change. The
@@ -557,15 +640,7 @@ impl App {
             .collect())
     }
 
-    /// The write target's patches as the window draws them, read again only
-    /// when a package was written since.
-    pub fn patch_view(&mut self) -> PatchView {
-        let pkg = self.patch_package(None);
-        self.patch_view_of(&pkg)
-    }
-
-    /// Package `pkg`'s patches as [`Self::patch_view`] reads them, for the
-    /// Changes page's package list (`ui/screens/changes`): read again only
+    /// Package `pkg`'s patches for its page; read again only
     /// when a package was written since or another package is asked for.
     pub fn patch_view_of(&mut self, pkg: &str) -> PatchView {
         let pkg = pkg.to_owned();
@@ -697,6 +772,27 @@ pub(super) fn what_words(p: &Patch) -> String {
         return format!("Taken from {}", take.from);
     }
     String::new()
+}
+
+/// Puts `new` into `list` in place of the patches that `gone` picks. One of
+/// the same tag, for its audio or for the same field, has the id of the one
+/// that goes: it is that patch, changed. The ids of the new ones.
+pub(super) fn patches_replace(list: &mut Vec<Patch>, gone: impl Fn(&Patch) -> bool, new: Vec<Patch>) -> Vec<String> {
+    let mut known = list.clone();
+    let (mut went, stay): (Vec<Patch>, Vec<Patch>) = std::mem::take(list).into_iter().partition(|p| gone(p));
+    *list = stay;
+    let same = |a: &Patch, b: &Patch| a.tag == b.tag && a.raw.is_some() == b.raw.is_some() && a.set.first().map(|l| &l.path) == b.set.first().map(|l| &l.path);
+    let mut ids = Vec::new();
+    for mut patch in new {
+        patch.id = match went.iter().position(|old| same(old, &patch)) {
+            Some(at) => went.remove(at).id,
+            None => patches::next_id(&known),
+        };
+        ids.push(patch.id.clone());
+        known.push(patch.clone());
+        list.push(patch);
+    }
+    ids
 }
 
 /// A line that adds, takes out or moves an element: the list, and what is

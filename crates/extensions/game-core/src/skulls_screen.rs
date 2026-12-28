@@ -48,7 +48,8 @@
 //!
 //! **The page** is a [`SkullsScreen`] (rows, strings and descriptions in
 //! [`skulls_menu`]) on a class with the level select's layout
-//! ([`skulls_menu::LIST_LAYOUT`]), the picture and the description.
+//! (the `list` view, `content/ui/screens/skulls.yaml`), the picture and the
+//! description.
 
 pub mod start;
 
@@ -59,11 +60,12 @@ use timeline::host_clock::Instant;
 
 use crate::h1_options::{self, OptionRow};
 use crate::layout_glue::{ReadGm, chosen_row};
-use crate::list_class::{self, Action, ListClass, ListLayout, OnFree, PictureSpec, TextBlock};
+use crate::list_class::{self, Action, ListClass, OnFree};
 use crate::skulls;
 use crate::skulls_menu::{self, SkullsScreen};
 use crate::ui_kit::input::OpenerGuard;
 use crate::ui_kit::lifecycle;
+use crate::ui_kit::links::Link;
 use crate::ui_watch;
 use guest_layout::entry::{Cx, EntryError, EntryFuture, GuestCall, Ret};
 use guest_layout::memory::MemFault;
@@ -78,6 +80,8 @@ pub const GUEST_CALLS: &[u32] = &[
 
 /// The screen id `Open` rows and the loader registry know it by.
 pub const SCREEN: &str = "skulls";
+/// Select Difficulty's difficulties.
+pub const DIFFICULTY_LINK: Link = Link::new("game:12", "difficulty");
 /// The difficulty list handler's vtable (`0x2c9c12` stores it): the kept
 /// list is checked against it before its press is run.
 pub const DIFFICULTY_LIST_VTABLE: u32 = 0x0045_d688;
@@ -126,24 +130,20 @@ pub(crate) fn campaign_button(kind: u32, button: u32) -> list_class::Button {
     }
 }
 
-/// The page's class: the level select's layout, the picture and the
-/// description. A opens Sandbox or a collected skull's
+/// The page's class: its view's list and description
+/// (`content/ui/screens/skulls.yaml`) and the picture. A opens Sandbox or a
+/// collected skull's
 /// value picker; it does nothing on a locked one. No left
 /// and right steps. The destructor tells the start flow when the page
 /// closes.
-pub fn class(
-    screen: Arc<SkullsScreen>,
-    block: TextBlock,
-    layout: ListLayout,
-    picture: PictureSpec,
-    flow: Arc<PageFlow>,
-) -> ListClass {
+pub fn class(screen: Arc<SkullsScreen>, flow: Arc<PageFlow>) -> ListClass {
+    let view = crate::ui_kit::views::of(SCREEN);
     let setup = skulls_menu::level_select_list(
         ListClass::with_rows(skulls_menu::FEATURE, SCREEN, screen),
-        layout,
+        view.list(),
     )
-    .description(block)
-    .picture(picture)
+    .description(view.description())
+    .picture(skulls_menu::PICTURE)
     .footer(skulls_menu::REVIEW_FOOTER_ID);
     campaign_class(setup, flow)
 }
@@ -844,7 +844,7 @@ fn row_chosen(c: &mut Call, page: &DifficultyPage, seen: &AtomicBool) -> Result<
     if !seen.swap(true, Ordering::Relaxed) {
         logging::info!(target: "skulls_page", "difficulty chosen; the Skulls page comes first");
     }
-    let Some(loader) = list_class::loader_of(SCREEN) else {
+    let Some(loader) = DIFFICULTY_LINK.loader() else {
         logging::info!(target: "skulls_page", "its list class is off; starting as retail");
         page.flow.done();
         return Ok(Flow::Continue);
@@ -1346,13 +1346,7 @@ mod tests {
             assert_eq!(r.press(row), crate::ui::Chosen::Nothing, "row {row}");
             assert_eq!(r.sideways(row, true), None, "row {row}");
         }
-        let class = class(
-            Arc::clone(&r),
-            skulls_menu::DESCRIPTION_TEXT,
-            skulls_menu::LIST_LAYOUT,
-            skulls_menu::PICTURE,
-            Arc::new(PageFlow::default()),
-        );
+        let class = class(Arc::clone(&r), Arc::new(PageFlow::default()));
         assert!(!class.behaviour().sideways, "no left and right steps");
     }
 
@@ -1476,13 +1470,7 @@ mod tests {
         let mut r = hooks::Registry::new(hooks::Switches::defaults());
         let s = screen();
         let flow = Arc::new(unguarded());
-        let c = class(
-            Arc::clone(&s),
-            skulls_menu::DESCRIPTION_TEXT,
-            skulls_menu::LIST_LAYOUT,
-            skulls_menu::PICTURE,
-            Arc::clone(&flow),
-        );
+        let c = class(Arc::clone(&s), Arc::clone(&flow));
         r.add(&c).unwrap();
         r.add(&Arc::new(h1_options::CampaignPage(s.store())).class()).unwrap();
         r.add(&Arc::new(start::Start(Arc::clone(&s))).class(Arc::clone(&flow))).unwrap();

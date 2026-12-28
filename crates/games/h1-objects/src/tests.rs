@@ -198,6 +198,59 @@ fn scaled_weapon_bitmap_keeps_its_anchor_and_each_authored_axis() {
 }
 
 #[test]
+fn weapon_picture_is_added_to_an_empty_interface_for_both_hands() {
+    use crate::h1hud::{Anchor, WEAPON_PICTURE_WIDGET, weapon::Interface};
+    use tags::defs::{self, Defs, Target, Val};
+
+    let mut hud = Interface::new();
+    hud.picture(TagId(7), TagId(8)).unwrap();
+    let def = Defs::builtin().group(FourCC(*b"nhdt")).unwrap();
+    let record = defs::from_built(def, &hud.build().unwrap()).unwrap();
+    let Some(Val::Block(widgets)) = record.get("bitmap_widgets") else {
+        panic!("missing bitmap widgets");
+    };
+    let [primary, off_hand] = widgets.as_slice() else {
+        panic!("expected one picture per hand");
+    };
+    // A built reference holds no group until the map is written.
+    let to = |id| Val::Ref { group: 0, target: Target::Id(TagId(id)) };
+    for (row, y) in [(primary, 30), (off_hand, 78)] {
+        assert_eq!(row.get("name"), Some(&Val::text(WEAPON_PICTURE_WIDGET)));
+        assert_eq!(row.get("bitmap"), Some(&to(7)));
+        assert_eq!(row.get("shader"), Some(&to(8)));
+        assert_eq!(row.get("anchor"), Some(&Val::Enum(Anchor::TopRight as u32)));
+        for mode in ["full", "half", "quarter"] {
+            assert_eq!(row.get(&format!("sequence_{mode}")), Some(&Val::Int(0)));
+            assert_eq!(row.get(&format!("offset_{mode}")), Some(&Val::List(vec![Val::Int(-4), Val::Int(y)])));
+        }
+    }
+    assert_eq!(primary.get("show_when_c"), Some(&Val::Int(1)));
+    assert_eq!(primary.get("hide_when_c"), Some(&Val::Int(0x06)));
+    assert_eq!(off_hand.get("show_when_a"), Some(&Val::Flags(0x20)));
+    assert_eq!(off_hand.get("hide_when_c"), Some(&Val::Int(0x05)));
+}
+
+#[test]
+fn the_weapon_picture_has_its_own_transparent_image() {
+    use map::build::FixupKind;
+
+    let bitmap = crate::h1hud::weapon::picture_bitmap().unwrap();
+    let blocks: Vec<_> = bitmap.root.fixups.iter().filter_map(|f| match &f.kind {
+        FixupKind::Block { count, child } => Some((*count, child.bytes.as_slice())),
+        _ => None,
+    }).collect();
+    let [(1, sequence), (1, image)] = blocks.as_slice() else {
+        panic!("expected one picture sequence and image");
+    };
+    assert_eq!(&sequence[0x20..0x24], &[0, 0, 1, 0]);
+    assert_eq!(&image[4..8], &[34, 0, 12, 0]);
+    assert_eq!(&image[0xc..0xe], &h1_map::bitmap::PixelFormat::A8R8G8B8.raw().to_le_bytes());
+    assert_eq!(bitmap.raw.len(), 1);
+    assert!(bitmap.raw[0].0.len() >= 34 * 12 * 4);
+    assert!(bitmap.raw[0].0.iter().all(|&b| b == 0));
+}
+
+#[test]
 fn collision_moves_node_bsps_under_region_permutations() {
     // Region "body" has two permutations; node 0 holds a BSP for each,
     // node 1 (no region) none, node 2 one for the first only.

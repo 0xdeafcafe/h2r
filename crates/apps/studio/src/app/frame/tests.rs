@@ -5,6 +5,19 @@ use super::*;
 use crate::app::App;
 use crate::app::graph::tests::{Temp, tree};
 
+#[test]
+fn objects_keeps_five_distinct_addresses_but_never_replays_a_reveal() {
+    let mut home = TagsHome { objects: true, ..Default::default() };
+    for name in ["a", "b", "c", "d", "e", "f", "b"] {
+        home.remember_object(&format!("tag:weap:{name}"));
+    }
+    assert_eq!(home.recent_objects, ["tag:weap:b", "tag:weap:f", "tag:weap:e", "tag:weap:d", "tag:weap:c"]);
+    home.show_object = Some("tag:weap:d".into());
+    let restored = TagsHome::restore(&home.snapshot());
+    home.show_object = None;
+    assert_eq!(restored, home);
+}
+
 fn tag(text: &str) -> Address {
     Address::parse(text).unwrap()
 }
@@ -283,11 +296,11 @@ fn a_peek_opens_beside_the_pointer_in_plain_words() {
 }
 
 /// The HUD and Screen benches open their tool's document, which comes to
-/// the front: that keeps the chain on the link (`sync::brought_by`), where
+/// the front: that keeps the chain on the link (`frame::brought_by`), where
 /// another tool document coming forward goes back to Here.
 #[test]
 fn a_hud_or_screen_bench_keeps_its_link_when_its_tool_comes_forward() {
-    use super::sync::brought_by;
+    use super::brought_by;
     use crate::app::Doc;
     let at = |a: &str| link(a, Scope::Everywhere);
     assert!(!brought_by(&at("tag:nhdt:ui\\hud\\masterchief"), Doc::Hud), "it has a tab of its own");
@@ -346,7 +359,7 @@ fn the_drawer_height_round_trips_with_the_widths() {
 
 /// The side panel's fold and Home's tick are the user's: they
 /// round-trip through the layout's file in a section of their own, and a
-/// file without them leaves both showing.
+/// file without them keeps the side panel open and resumes the workspace.
 #[test]
 fn the_frames_settings_round_trip_through_the_ini() {
     let read = |text: &str| {
@@ -358,6 +371,6 @@ fn the_frames_settings_round_trip_through_the_ini() {
         let f = Frame { aside_folded, start_hidden, ..Frame::default() };
         assert_eq!(read(&format!("[Window][Tags]\nPos=0,0\n\n{}[Studio][Tags]\n", f.ini())), (aside_folded, start_hidden));
     }
-    assert_eq!(read(""), (false, false));
-    assert_eq!(read("[Studio][Tags]\nAsideFolded=1\nStartHidden=1\n"), (false, false), "only its own section counts");
+    assert_eq!(read(""), (false, true));
+    assert_eq!(read("[Studio][Tags]\nAsideFolded=1\nStartHidden=0\n"), (false, true), "only its own section counts");
 }

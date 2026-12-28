@@ -24,7 +24,7 @@ use crate::ui::kit::bar;
 use crate::ui::kit::button::{Button, Tone, Tool};
 use crate::ui::kit::colour::{Along, Gradient, Kept, value::display};
 use crate::ui::kit::feedback::Level;
-use crate::ui::kit::field::{Combo, Number};
+use crate::ui::kit::field::Number;
 use crate::ui::kit::form;
 use crate::ui::kit::haze::{HazeLine, Slope, round_past};
 use crate::ui::kit::icon::Icon;
@@ -44,7 +44,6 @@ const VIEWS: [(FogView, &str, Icon, &str, &str, &str); 2] = [
     (FogView::Game, "fog-as-in-game", Icon::Controller, "As in game", "Leaves out what the game cannot do", "The mist as the game has it, or all of it"),
     (FogView::Off, "fog-off", Icon::Sun, "Without fog", "Clear air and no mist, in the picture alone. The level keeps its fog", "The level without fog, or with it"),
 ];
-const START_W: f32 = 120.0;
 const SIGHT_W: f32 = 104.0;
 /// What a line of the mist's numbers starts at when nothing gives one.
 const SHEETS: (f32, f32, f32) = (0.4, 16.0, 0.4);
@@ -87,7 +86,7 @@ pub(super) fn several(cx: &mut Cx<'_, '_>, sky: &Sky, prefix: &str) -> Option<Op
             .dim(fog.hidden)
             .note(if fog.hidden { "hidden" } else { "" })
             .does("The Fog tool's numbers are of the picked one. Of two, the higher in the list leads")
-            .trail_on_hover(Icon::Show, name, does)
+            .eye(!fog.hidden, name, does)
             .show(cx.ui);
         if row.trail {
             asked = Some(Op::PutFog { fog: SkyFog { hidden: !fog.hidden, ..fog.clone() }, at: None });
@@ -143,6 +142,7 @@ pub(super) struct Fog {
     /// The light is held off, for the picture too.
     dark: bool,
     picked: places::Picked,
+    naming: Option<crate::ui::kit::rename::Draft<String>>,
     day: Day,
     /// Where the curve and the colours under it end. A drag does not move it.
     far: f32,
@@ -161,6 +161,7 @@ impl Default for Fog {
             ringed: None,
             dark: false,
             picked: Default::default(),
+            naming: None,
             day: Default::default(),
             far: 1.0,
             held: false,
@@ -250,19 +251,18 @@ impl Fog {
                 _ => self.numbers(cx, &ramps, off),
             }
         }
-        land::acts(ui, |w| {
+        land::action_row(ui, |w, buttons| {
             let half = land::half(w);
             if ramps == Ramps::default() {
-                if Button::new("fog-add", "Add fog", "Thin fog over the whole level, for you to change").width(half).off(off).show(ui) {
+                if buttons.show(Button::new("fog-add", "Add fog", "Thin fog over the whole level, for you to change").width(half).off(off)) {
                     let to = cx.app.usual_air();
                     self.set_air(cx, to);
                 }
-            } else if Button::new("fog-clear", "Clear the air", "Takes this fog out of the level").tone(Tone::Danger).width(half).off(off).show(ui) {
+            } else if buttons.show(Button::new("fog-clear", "Clear the air", "Takes this fog out of the level").width(half).off(off)) {
                 self.set_air(cx, Ramps::default());
             }
             if air.whose == Whose::Document {
-                ui.same_line_with_spacing(0.0, space::WORD);
-                if Button::new("fog-drop", "As it came", "The level has the air it came with again").width(half).off(off).show(ui) {
+                if buttons.show(Button::new("fog-drop", "As it came", "The level has the air it came with again").width(half).off(off)) {
                     let done = cx.app.drop_level_air();
                     self.told(done);
                 }
@@ -392,7 +392,7 @@ impl Fog {
         }
         let skipped = cx.app.game_skips_volumes();
         if open {
-            let done = places::list(cx, volumes);
+            let done = places::list(cx, volumes, &mut self.naming);
             self.said(done);
             let laying = cx.app.fog.placing.way != Way::Air || cx.app.fog.placing.brush.is_some();
             if skipped && (laying || placed > 0) {
@@ -438,7 +438,7 @@ impl Fog {
                 // The game's own fog planes, which have sheets.
                 sheets(ui, &cx.app.drifting_fogs(), &mut now);
             }
-            land::acts(ui, |w| lift = Button::new("fog-lift", "Take the mist away", "The level has no mist but its own").tone(Tone::Danger).width(w).show(ui));
+            land::acts(ui, |w| lift = Button::new("fog-lift", "Take the mist away", "The level has no mist but its own").width(w).show(ui));
             if skipped {
                 let at = env::clock(cx.app.tag_hour());
                 land::say(ui, Level::Info, &format!("On the disc's own maps the game draws it flat, as Retail does, and as it is at {at} all day"));
@@ -532,12 +532,13 @@ fn body(ui: &Ui, bands: &mut Bands, was: &Body, body: &mut Body) -> bool {
         let tip = Tip::new("Takes the light", "How much of the light that falls on it it gives back. 1 is as mist does");
         let usual = (body.takes != was.takes).then(|| was.takes.to_string());
         let reset = land::property(ui, "fog-takes-light", tip, usual.as_deref(), |w| {
-            let w = w - size::FIELD - space::ICON;
-            Number::new("fog-takes-light", tip, w).ends([0.0, 8.0]).step(0.01, 2).show(ui, &mut body.takes);
-            ui.same_line_with_spacing(0.0, space::ICON);
-            let does = "Hold it down: the picture has this mist without the light in it, until you let go";
-            Tool::new("fog-light-off", Icon::Light, "Without its light", does).key(Bound::None).side(size::FIELD).show(ui);
-            dark = ui.is_item_active();
+            crate::ui::kit::bar::action_group_spaced(ui, space::icon(), |row| {
+                let w = w - size::field() - space::icon();
+                row.item(w, |ui| Number::new("fog-takes-light", tip, w).ends([0.0, 8.0]).step(0.01, 2).show(ui, &mut body.takes));
+                let does = "Hold it down: the picture has this mist without the light in it, until you let go";
+                row.item(size::field(), |ui| Tool::new("fog-light-off", Icon::Light, "Without its light", does).key(Bound::None).side(size::field()).show(ui));
+                dark = ui.is_item_active();
+            });
         });
         if reset {
             body.takes = was.takes;
@@ -572,15 +573,7 @@ impl Hand for Fog {
         let ui = cx.ui;
         let refusal = cx.app.air_refusal();
         let off = refusal.as_deref();
-        let names = Starts::names();
-        let words: Vec<&str> = names.iter().map(String::as_str).collect();
-        let tip = Tip::new("To start from", "Air and mist in place of the level's. The pane has their pictures");
-        if let Some(n) = Combo::new("fog-start", tip, "To start from", START_W).bar().icon(Icon::Fog).off(off).choose(ui, &words, usize::MAX) {
-            let done = cx.app.fog_preset(sky_edit::fogs::NAMES[n]);
-            self.told(done);
-        }
         if cx.app.mist_off().is_none() {
-            bar::gap(ui);
             places::tools(cx);
         }
         if let Some(was) = cx.app.level_sight() {

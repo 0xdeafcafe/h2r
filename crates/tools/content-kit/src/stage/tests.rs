@@ -254,216 +254,7 @@ fn the_build_is_the_same_twice() {
     assert_eq!(ma.collision().unwrap().bsp, mb.collision().unwrap().bsp);
 }
 
-// The map, on an invented base: every tag the stage reads, made here.
-
-mod base {
-    use std::collections::HashMap;
-
-    use ::map::{CacheType, FourCC, TagGroup};
-    use tags::repo::{Body, LooseTag, Node, RawRes, Region, TagKey, TagSource, Tree, Value};
-
-    use crate::stage::kit::{FIXED, LTMP, SBSP, SCNR, STEM, biped};
-    use crate::stage::map::Base;
-
-    pub const SCENARIO: &str = "scenarios\\multi\\test\\test";
-    pub const HEIGHT: f32 = 0.62;
-    pub const RADIUS: f32 = 0.21;
-    /// The bipd's datum on the invented base, held by a script word.
-    pub const BIPED_DATUM: u32 = 0xe175_0001;
-
-    fn g(s: &[u8; 4]) -> FourCC {
-        FourCC(*s)
-    }
-
-    fn put(bytes: &mut [u8], at: usize, v: u32) {
-        bytes[at..at + 4].copy_from_slice(&v.to_le_bytes());
-    }
-
-    fn tag(key: TagKey, region: Region, nodes: Vec<Node>) -> LooseTag {
-        LooseTag {
-            key,
-            body: Body::Tree(Tree {
-                region,
-                format: Default::default(),
-                nodes,
-                raws: Vec::new(),
-                losses: Vec::new(),
-            }),
-        }
-    }
-
-    fn node(size: u32, count: u32, fields: Vec<(u32, Value)>) -> Node {
-        Node {
-            bytes: vec![0; (size * count) as usize],
-            count,
-            size,
-            align: 4,
-            fields,
-        }
-    }
-
-    pub struct Fake {
-        pub tags: Vec<LooseTag>,
-    }
-
-    impl TagSource for Fake {
-        fn keys(&self) -> Vec<TagKey> {
-            self.tags.iter().map(|t| t.key.clone()).collect()
-        }
-        fn read(&mut self, key: &TagKey) -> tags::repo::Result<Option<LooseTag>> {
-            Ok(self.tags.iter().find(|t| &t.key == key).cloned())
-        }
-        fn raw(&mut self, raw: &RawRes) -> tags::repo::Result<Vec<u8>> {
-            Err(tags::repo::Error::Invalid(format!("no raw {}", raw.hex())))
-        }
-        fn groups(&self) -> Vec<TagGroup> {
-            let mut out: Vec<TagGroup> = Vec::new();
-            for t in &self.tags {
-                if !out.iter().any(|x| x.class == t.key.group) {
-                    out.push(TagGroup {
-                        class: t.key.group,
-                        parent: None,
-                        grandparent: None,
-                    });
-                }
-            }
-            out
-        }
-    }
-
-    /// The globals, scenario, structure, lightmap and biped keys.
-    pub fn keys() -> (TagKey, TagKey, TagKey, TagKey, TagKey) {
-        (
-            TagKey::new(g(b"matg"), "globals\\globals"),
-            TagKey::new(SCNR, SCENARIO),
-            TagKey::new(SBSP, SCENARIO),
-            TagKey::new(LTMP, format!("{SCENARIO}_lightmap")),
-            TagKey::new(g(b"bipd"), biped()),
-        )
-    }
-
-    /// The invented base and its description.
-    pub fn make() -> (Fake, Base) {
-        let (globals, scenario, sbsp, ltmp, biped) = keys();
-        let mut tags = Vec::new();
-
-        // The globals: two global materials, the floor's second.
-        let mut root = node(0x158, 1, vec![(0x150, Value::Block(1))]);
-        put(&mut root.bytes, 0x150, 2);
-        let list = node(
-            0xb4,
-            2,
-            vec![
-                (0, Value::String("hard_metal_thin".into())),
-                (0xb4, Value::String(crate::stage::kit::floor_material().into())),
-            ],
-        );
-        tags.push(tag(globals.clone(), Region::Metadata, vec![root, list]));
-
-        // The player.
-        let mut root = node(0x280, 1, Vec::new());
-        root.bytes[0x268..0x26c].copy_from_slice(&HEIGHT.to_le_bytes());
-        root.bytes[0x270..0x274].copy_from_slice(&RADIUS.to_le_bytes());
-        tags.push(tag(biped.clone(), Region::Metadata, vec![root]));
-
-        // The stems and the default bitmaps, each a 16 by 16 image.
-        for stem in [h1_convert::shad::TEX_BUMP.stem, h1_convert::shad::ONE_ALPHA_ENV.stem] {
-            tags.push(tag(
-                TagKey::new(STEM, stem),
-                Region::Metadata,
-                vec![node(4, 1, Vec::new())],
-            ));
-        }
-        for f in FIXED {
-            let mut root = node(0x4c, 1, vec![(0x44, Value::Block(1))]);
-            put(&mut root.bytes, 0x44, 1);
-            let mut image = node(0x74, 1, Vec::new());
-            image.bytes[4..6].copy_from_slice(&16u16.to_le_bytes());
-            image.bytes[6..8].copy_from_slice(&16u16.to_le_bytes());
-            tags.push(tag(
-                TagKey::new(g(b"bitm"), f.path()),
-                Region::Metadata,
-                vec![root, image],
-            ));
-        }
-
-        // The level the stage replaces.
-        tags.push(tag(
-            sbsp.clone(),
-            Region::Bsp,
-            vec![node(0x280, 1, Vec::new())],
-        ));
-        tags.push(tag(
-            ltmp.clone(),
-            Region::Bsp,
-            vec![node(0x200, 1, Vec::new())],
-        ));
-
-        // The scenario: a scenery placement and its palette entry, a
-        // starting location, the BSP descriptor, a script node holding the
-        // biped's datum.
-        let mut root = node(
-            0x3e0,
-            1,
-            vec![
-                (0x50, Value::Block(1)),
-                (0x58, Value::Block(2)),
-                (0x100, Value::Block(3)),
-                (0x210, Value::Block(4)),
-                (0x238, Value::Block(5)),
-            ],
-        );
-        for at in [0x50, 0x58, 0x100, 0x210, 0x238] {
-            put(&mut root.bytes, at, 1);
-        }
-        let scenery = node(0x5c, 1, Vec::new());
-        let mut palette = node(
-            0x28,
-            1,
-            vec![(
-                4,
-                Value::Ref(TagKey::new(g(b"scen"), "scenery\\rock\\rock")),
-            )],
-        );
-        put(&mut palette.bytes, 0, u32::from_le_bytes(*b"scen"));
-        let mut start = node(0x34, 1, Vec::new());
-        start.bytes[0x2c..0x2e].copy_from_slice(&(-1i16).to_le_bytes());
-        let mut desc = node(
-            0x44,
-            1,
-            vec![
-                (0, Value::Bsp),
-                (0x14, Value::Ref(sbsp.clone())),
-                (0x1c, Value::Ref(ltmp.clone())),
-            ],
-        );
-        put(&mut desc.bytes, 0x10, SBSP.as_u32());
-        put(&mut desc.bytes, 0x18, LTMP.as_u32());
-        let mut script = node(0x14, 1, Vec::new());
-        put(&mut script.bytes, 0x0c, BIPED_DATUM);
-        tags.push(tag(
-            scenario.clone(),
-            Region::Metadata,
-            vec![root, scenery, palette, start, desc, script],
-        ));
-
-        let keys: Vec<TagKey> = tags.iter().map(|t| t.key.clone()).collect();
-        let datums = HashMap::from([(BIPED_DATUM, biped)]);
-        let base = Base {
-            map: "test".into(),
-            cache_type: CacheType::Multiplayer,
-            scenario,
-            globals,
-            keys,
-            strings: Vec::new(),
-            header: vec![0; 0x800],
-            low_detail: None,
-            index_word_14: 0,
-            datums,
-        };
-        (Fake { tags }, base)
-    }
-}
+use super::fixture as base;
 
 fn project() -> crate::stage::map::Project {
     crate::stage::map::Project::from_spec(&crate::stage::map::Spec {
@@ -574,6 +365,15 @@ fn the_map_is_built_on_an_invented_base() {
     for k in [old_scenario, old_sbsp] {
         assert!(!named(&m, &k), "{k} is not");
     }
+    // The sky is on the template of skies: the one for surfaces is dimmed by
+    // a level's fog.
+    let id = |k: &tags::repo::TagKey| {
+        m.tags().iter().find(|t| t.group == k.group && t.name.as_deref() == Some(k.path.as_str())).map(|t| t.id)
+    };
+    let sky = id(&crate::stage::kit::Keys::new(&p.scenario).sky_shader).expect("the sky's shader");
+    let stem = tags::repo::TagKey::new(crate::stage::kit::STEM, h1_convert::shad::SKY_PICTURE.stem);
+    let stem = id(&stem).expect("the skies' template goes along");
+    assert_eq!(m.read_tag_bytes(sky).unwrap()[4..8], stem.0.to_le_bytes());
     let s = Scenario::read(&mut m).expect("the scenario reads back");
     let mut places = Vec::new();
     for bay in &built.layout.bays {
@@ -1060,10 +860,10 @@ fn the_scenario_names_the_sky() {
 fn a_base_without_the_skys_stem_is_refused_by_name() {
     let (mut src, base) = base::make();
     src.tags.retain(|t| {
-        !(t.key.group == crate::stage::kit::STEM && t.key.path == h1_convert::shad::ONE_ALPHA_ENV.stem)
+        !(t.key.group == crate::stage::kit::STEM && t.key.path == h1_convert::shad::SKY_PICTURE.stem)
     });
     match crate::stage::kit::Facts::read(&mut src, &base.globals) {
-        Err(Error::Base(why)) => assert!(why.contains(h1_convert::shad::ONE_ALPHA_ENV.stem), "{why}"),
+        Err(Error::Base(why)) => assert!(why.contains(h1_convert::shad::SKY_PICTURE.stem), "{why}"),
         other => panic!("{other:?}"),
     }
 }
@@ -1077,11 +877,11 @@ mod manifest {
     fn manifest_is_the_retired_constants() {
         let d = data();
         assert_eq!(d.item, "stage");
-        assert_eq!(d.version, 4);
+        assert_eq!(d.version, 5);
         assert_eq!(d.biped, "objects\\characters\\masterchief\\masterchief_mp");
         assert_eq!(d.floor_material, "hard_terrain_stone");
         assert_eq!(d.salt, 0xe174);
-        assert_eq!(crate::stage::version(), 4);
+        assert_eq!(crate::stage::version(), 5);
 
         let s = &d.sky;
         assert_eq!((s.radius, s.segments, s.rings), (1000.0, 48, 24));
@@ -1505,14 +1305,16 @@ mod brushed_parts {
 
     /// The stage's floor as open ground: two blends that share a picture.
     fn ground() -> Brushed {
-        use crate::stage::brushed::Blend;
+        use crate::stage::brushed::{Blend, Relief};
         let share = std::sync::Arc::new(picture("grass", 8));
+        let bumps = std::sync::Arc::new(picture("bumps", 8));
         let blend = |name: &str, other: &str| {
             Material::Blend(Blend {
                 name: name.into(),
                 over: picture(name, 16).image,
                 pictures: [share.clone(), std::sync::Arc::new(picture(other, 8))],
                 times: [[8, 8], [8, 4]],
+                relief: Some(Relief { picture: bumps.clone(), times: [8, 8] }),
                 made_of: "hard_metal_thin".into(),
             })
         };
@@ -1530,7 +1332,7 @@ mod brushed_parts {
         b.check().unwrap();
         let keys = Keys::new(r"scenarios\multi\stage\stage");
         let made: Vec<String> = b.made_keys(&keys).iter().map(|k| k.path.rsplit('\\').next().unwrap().to_owned()).collect();
-        assert_eq!(made, ["over_a", "over_a", "grass", "dirt", "over_b", "over_b", "rock"]);
+        assert_eq!(made, ["over_a", "over_a", "grass", "dirt", "bumps", "over_b", "over_b", "rock"]);
 
         let (mut src, mut base) = super::base::make();
         let key = TagKey::new(crate::stage::kit::STEM, h1_convert::shad::TEX_BUMP_DETAIL_BLEND_DETAIL.stem);
@@ -1540,7 +1342,7 @@ mod brushed_parts {
         base.keys.push(key);
         let r = built_on((src, base), b).unwrap();
         let bitmaps = r.timings.iter().find(|t| t.stage == "bitmaps").unwrap();
-        assert_eq!(bitmaps.count, 4 + 5, "two laid once and three that repeat, beside the stage's own");
+        assert_eq!(bitmaps.count, 4 + 6, "two laid once and four that repeat, beside the stage's own");
     }
 
     #[test]

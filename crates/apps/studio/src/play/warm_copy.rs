@@ -61,8 +61,7 @@ impl Pending {
     pub(crate) fn wanted(app: &App, map: &str) -> bool {
         app.pairing.live_world
             && app.pairing.play_state == PlayState::Idle
-            && app.pairing.modes.setups.get(map).map_or(setup::Sandbox::Native, |s| s.sandbox)
-                == setup::Sandbox::Native
+            && setup::for_document(app, map).sandbox == setup::Sandbox::Native
     }
 
     /// The copy a background open starts once its scenario reads
@@ -264,7 +263,7 @@ impl Play {
         };
         self.opening_attempt = Some(generation);
         if !Pending::wanted(app, &level)
-            || app.pairing.modes.setups.get(&level).is_some_and(|s| *s != setup::Setup::default())
+            || setup::for_document(app, &level) != setup::Setup::default()
             || !app.pairing.modes.get(&level).variant_text().is_ok_and(|v| v.is_none())
         {
             self.opening = None;
@@ -333,7 +332,7 @@ impl Play {
             sandbox: Some(setup::Sandbox::Native), bots: None, sim_speed: 1,
             forge: false, map_variant_file: None, size: self.world_size.map(|size| app.pairing.pane.launch_size(size)),
             hold: true, editor_view: None, walkthrough: false, mission_file: None,
-            audio: app.pairing.game_audio, film: None,
+            audio: app.pairing.game_audio, film: None, original: false, stock_variant: None,
         };
         let started = Instant::now();
         let binary = crate::update::Watch::new(launch.h2.clone());
@@ -456,7 +455,7 @@ impl Play {
                 variant.is_none() && ready.is_none() && setup::current(app) == setup::Setup::default()
                     && Self::store_preview(app).as_ref() == Some(early)
             }));
-            let mut launch = self.prepare_with_copy(app, variant.as_deref(), None, ready, opening.as_ref())?;
+            let mut launch = self.prepare_with_copy(app, variant.as_deref(), None, ready, opening.as_ref(), None)?;
             launch.hold = true;
             launch.size = launch.size.map(|size| app.pairing.pane.launch_size(size));
             // The held game's first frame is drawn before any `render.view`.
@@ -504,7 +503,7 @@ mod tests {
             editor: true, variant_file: None, sandbox: Some(setup::Sandbox::Native),
             bots: None, sim_speed: 1, forge: false, map_variant_file: None,
             size: None, hold: true, editor_view: None, walkthrough: false, mission_file: None,
-            audio: false, film: None,
+            audio: false, film: None, original: false, stock_variant: None,
         };
         let mut opening = Opening {
             generation: 1, launch: launch.clone(), child: child.into(), dir,

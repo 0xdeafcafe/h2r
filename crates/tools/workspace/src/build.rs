@@ -792,7 +792,7 @@ pub fn build_with(
     unpin: Option<&dyn Unpin>,
     shading: Option<&Result<Shading, String>>,
 ) -> Result<Report, BuildError> {
-    build_over(set, packages, target, unpin, shading, None).map(|(report, _)| report)
+    build_over(set, packages, target, unpin, shading, None, None).map(|(report, _)| report)
 }
 
 /// [`build_with`] on a set streamed from `base` (`None`: a set that holds
@@ -804,9 +804,10 @@ pub(crate) fn build_over(
     target: &Target<'_>,
     unpin: Option<&dyn Unpin>,
     shading: Option<&Result<Shading, String>>,
+    assets: Option<&mut dyn Assets>,
     base: Option<Base<'_>>,
 ) -> Result<(Report, Option<Overlay>), BuildError> {
-    run(set, packages, target, unpin, shading, None, None, base).map_err(|stopped| match stopped {
+    run(set, packages, target, unpin, shading, None, assets, base).map_err(|stopped| match stopped {
         Stopped::Failed(e) => e,
         // Only the refusing build starts again.
         Stopped::Again { package, why } => unreachable!("{package}: {why}"),

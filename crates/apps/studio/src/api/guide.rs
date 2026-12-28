@@ -1,6 +1,7 @@
 //! `guide.*`: the guide's pages, Try it and the Practice package
 //! (docs/apps/studio/design/guide.md; `app/guide.rs`, `app/practice.rs`).
 
+use host_shell::words::say;
 use serde_json::{Value, json};
 use studio_proto::{code, method as m};
 
@@ -49,26 +50,27 @@ fn read(app: &App, id: &str) -> Reply {
     let id = guide::known(id).ok_or_else(|| err(code::INVALID_PARAMS, format!("the guide has no page {id:?}: guide.read lists them")))?;
     let tries = guide::topic_of(id).map(|topic| tries(app, topic));
     if let Some(text) = guide::read(id) {
-        let sections: Vec<Value> = text.sections.iter().map(|s| json!({"title": s.title, "lines": s.lines.iter().map(words).collect::<Vec<_>>()})).collect();
+        let sections: Vec<Value> = text.sections.iter().map(|s| json!({"title": say(s.title), "lines": s.lines.iter().map(words).collect::<Vec<_>>()})).collect();
+        let opens: Vec<_> = text.opens.iter().map(|at| say(at)).collect();
         let next: Vec<&str> = text.next.iter().map(|(id, _)| *id).collect();
-        return Ok(json!({"id": id, "title": text.title, "lead": text.lead, "opens": text.opens, "sections": sections, "next": next, "tries": tries}));
+        return Ok(json!({"id": id, "title": text.title, "lead": say(text.lead), "opens": opens, "sections": sections, "next": next, "tries": tries}));
     }
     let lead = match id {
         START => "The first steps, and what can be made",
         KEYS => "Every key, and where it works",
         _ => guide::topic_of(id).map_or("", |t| t.lead),
     };
-    Ok(json!({"id": id, "title": guide::title(id), "lead": lead, "tries": tries}))
+    Ok(json!({"id": id, "title": guide::title(id), "lead": say(lead), "tries": tries}))
 }
 
 fn tries(app: &App, topic: &Topic) -> Value {
-    json!({"id": topic.id, "steps": topic.steps, "level": topic.level, "needs": topic.needs, "off": app.try_off(topic)})
+    json!({"id": topic.id, "steps": topic.steps.map(say), "level": topic.level, "needs": topic.needs, "off": app.try_off(topic)})
 }
 
 fn words(line: &Line) -> String {
     match line {
-        Line::Words(said) | Line::Point(said) => (*said).to_owned(),
-        Line::Named { name, about } | Line::Step { name, about } => format!("*{name}*: {about}"),
+        Line::Words(said) | Line::Point(said) => say(said).into_owned(),
+        Line::Named { name, about } | Line::Step { name, about } => say(&format!("*{name}*: {about}")).into_owned(),
     }
 }
 

@@ -6,6 +6,7 @@ use crate::campaigns::legacy_checkpoint::{BUILTIN, solo_file};
 use crate::layout_glue::ReadGm;
 use crate::list_class::{ListClass, LiveText, Rows};
 use crate::ui::Chosen;
+use crate::ui_kit::links::Link;
 use crate::ui_kit::spec::{Describe, Press, RowSpec, ScreenSpec};
 use crate::ui_kit::text_fit;
 use guest_layout::GuestMemory;
@@ -16,6 +17,9 @@ use std::sync::{
 };
 
 pub const SCREEN: &str = "campaign-home";
+/// Its two buttons for a new game.
+pub const NEW_LINK: Link = Link::new(SCREEN, "new");
+pub const COOP_LINK: Link = Link::new(SCREEN, "coop");
 pub(super) const CREATE_PROFILE: u32 = 0x0014_8c3e;
 
 pub(super) fn refresh(state: &State, m: &dyn GuestMemory) {
@@ -63,7 +67,7 @@ async fn new_profile(cx: Cx, state: &State) -> Result<(), EntryError> {
     // The keyboard closed and New Campaign was pressed again. Only now
     // use the newly signed-in player's name, progress and saves.
     cx.read(|m| refresh(state, m));
-    crate::list_class::open(&cx, chain, super::SCREEN).await
+    crate::list_class::open(&cx, chain, NEW_LINK.to()).await
 }
 
 const IDS: crate::ui_kit::ids::Family = crate::ui_kit::ids::family("campaign home");
@@ -117,6 +121,11 @@ pub(super) fn strings(
     }
 }
 
+/// The page's view, placed (`content/ui/screens/campaign-home.yaml`).
+pub(super) fn view() -> crate::ui_kit::views::Placed {
+    crate::ui_kit::views::of(SCREEN)
+}
+
 pub fn home_class() -> Option<ListClass> {
     Some(Arc::new(Home::new(Arc::clone(super::PREPARED.get()?))).class())
 }
@@ -164,11 +173,12 @@ impl Home {
     }
     pub fn class(self: Arc<Self>) -> ListClass {
         let state = Arc::clone(&self.state);
+        let view = view();
         crate::skulls_menu::level_select_list(
             ListClass::with_rows("campaign-home-screen", SCREEN, self),
-            super::stats::LIST,
+            view.list(),
         )
-        .description(crate::skulls_menu::DESCRIPTION_TEXT)
+        .description(view.description())
         .picture(PICTURE)
         .panel(super::stats::panel(SCREEN))
         .footer(crate::skulls_menu::REVIEW_FOOTER_ID)
@@ -287,7 +297,8 @@ impl Rows for Home {
                 super::select(&self.state, *id, name, OPTIONS_LOADER)
             }
             Entry::CreateProfile => Chosen::Act,
-            Entry::New | Entry::Coop => Chosen::Open(super::SCREEN),
+            Entry::New => Chosen::Open(NEW_LINK.to()),
+            Entry::Coop => Chosen::Open(COOP_LINK.to()),
         }
     }
 }
@@ -295,6 +306,9 @@ impl Rows for Home {
 impl Describe for Home {
     fn spec(&self) -> ScreenSpec {
         let mut s = super::list_spec(SCREEN, "Campaign", TITLE);
+        let view = view();
+        s.list = crate::ui_kit::spec::ListPlace::from(Some(view.list()));
+        s.description = Some(view.description().into());
         for entry in entries(&self.state, &self.picker) {
             let (name, text, press) = match &entry {
                 Entry::Resume(i, run) => (
@@ -308,12 +322,12 @@ impl Describe for Home {
                 Entry::New => (
                     "New Campaign".into(),
                     NEW_TEXT.into(),
-                    Press::Open(super::SCREEN.into()),
+                    Press::Open(NEW_LINK.to().into()),
                 ),
                 Entry::Coop => (
                     "Co-op".into(),
                     COOP_TEXT.into(),
-                    Press::Open(super::SCREEN.into()),
+                    Press::Open(COOP_LINK.to().into()),
                 ),
             };
             let (label, info) = entry.ids();

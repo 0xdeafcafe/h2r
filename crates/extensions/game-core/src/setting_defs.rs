@@ -1519,7 +1519,7 @@ mod tests {
         }
     }
 
-    /// Every Graphics row starts at Retail (Off for the rows with no
+    /// Every other Graphics row starts at Retail (Off for the rows with no
     /// retail look), so a fresh install draws as the game shipped
     /// (docs/engine/native-render/post/graphics-options.md, "Decisions" 1); the preset
     /// reads Retail.
@@ -1535,12 +1535,12 @@ mod tests {
                 assert_eq!(store.get(d.key), Some(Value::Int(125)));
                 continue;
             }
-            // Glamour and the crisp set start On (Texture Filtering at 16x); the preset then reads Custom.
+            // Glamour, clouds with depth and the crisp set start On (Texture Filtering at 16x); the preset then reads Custom.
             use crate::graphics_options as g;
             let start = if d.key == g::TEXTURE_FILTERING.key {
                 3
             } else {
-                i64::from([g::GLAMOUR.key, g::ANTI_ALIASING.key, g::SUN_GLARE.key, g::LIGHTMAP_FILTERING.key, g::SHARPEN.key, g::SOFT_PARTICLES.key]
+                i64::from([g::GLAMOUR.key, g::CLOUDS.key, g::ANTI_ALIASING.key, g::SUN_GLARE.key, g::LIGHTMAP_FILTERING.key, g::SHARPEN.key, g::SOFT_PARTICLES.key]
                     .contains(&d.key))
             };
             assert_eq!(d.default, Value::Int(start), "{}", d.key);

@@ -1,6 +1,6 @@
 //! The models of a converted game's things, read out of a converted level
 //! as the game builds it (`app::store_levels`), for the pictures
-//! ([`super::thing_pictures`]) and the ghost ([`super::piece_models`]).
+//! ([`super::object_pictures`]) and the ghost ([`super::piece_models`]).
 //!
 //! A level is built on the thread that asks, never on the UI's, and each
 //! thread keeps the one it read last open.

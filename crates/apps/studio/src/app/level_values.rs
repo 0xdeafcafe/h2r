@@ -181,6 +181,10 @@ impl App {
     /// What an edit of `tag` (`<group>:<path>`) is for: the last choice made
     /// for the map document `of` is of, else where the bench's edits go.
     pub fn reach_in_force(&self, of: TagsOf, tag: &str) -> Reach {
+        // No other map has a copy made for this one.
+        if self.tags_of(of).is_copy_named(tag) {
+            return Reach::Level;
+        }
         let map = self.map_of(of);
         if let Some(r) = map.as_ref().and_then(|m| self.edits.reach.get(m)) {
             return *r;

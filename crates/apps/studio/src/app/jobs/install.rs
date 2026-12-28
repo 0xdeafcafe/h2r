@@ -5,6 +5,7 @@
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::PathBuf;
 use std::sync::mpsc::{self, Receiver, TryRecvError};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
@@ -26,11 +27,14 @@ enum Message {
 pub(super) struct InstallJob {
     rx: Receiver<Message>,
     progress: Arc<Mutex<Progress>>,
+    cancelled: Arc<AtomicBool>,
 }
 
 impl InstallJob {
     pub fn spawn(picked: Source, snapshot: Arc<ark_install::discovery::Snapshot>, data: PathBuf, progress: Arc<Mutex<Progress>>, what: What) -> Result<Self, String> {
         let (tx, rx) = mpsc::channel();
+        let cancelled = Arc::new(AtomicBool::new(false));
+        let cancel = Arc::clone(&cancelled);
         std::thread::Builder::new()
             .name("studio-install".into())
             .spawn(move || {
@@ -43,16 +47,17 @@ impl InstallJob {
                     ark.told = ark_install::Told::new(move |done, total, level| {
                         let at = Message::Level(done as u64, total as u64, level.to_owned(), Instant::now());
                         let _ = starts.lock().unwrap_or_else(|e| e.into_inner()).send(at);
-                    });
+                    }).until(move || cancel.load(Ordering::Relaxed));
                     ark.install(&[kind], &mut |e| {
                         let _ = events.send(Message::Event(e));
                     })
                 }))
                 .unwrap_or_else(|_| Err("the installer stopped (a panic; see the log)".into()));
                 let _ = tx.send(Message::End(r));
+                crate::api::server::wake();
             })
             .map_err(|e| format!("starting the install: {e}"))?;
-        Ok(Self { rx, progress })
+        Ok(Self { rx, progress, cancelled })
     }
 
     fn finish(&self, r: Result<Vec<String>, String>) {
@@ -108,6 +113,8 @@ impl Job for InstallJob {
     }
 
     fn stop(&mut self) -> Result<(), String> {
-        Err("an install runs to its end; it cannot stop part way".into())
+        self.cancelled.store(true, Ordering::Relaxed);
+        self.progress.lock().unwrap_or_else(|e| e.into_inner()).cancelled = true;
+        Ok(())
     }
 }

@@ -4,11 +4,13 @@
 //! steps, and what can be made.
 //!
 //! While there is no disc the page asks for one ([`disc`]) in the place of
-//! the list ([`was`]). In the browser it is [`browser`]: a page keeps no
-//! list of what was open, so it has the levels of the disc in its place.
+//! the list ([`was`]). In the browser ([`browser`]), the open level has a
+//! return link and the disc's levels are listed below Getting started.
 
 #[cfg(not(feature = "native"))]
 mod browser;
+#[cfg(not(feature = "native"))]
+mod made;
 #[cfg(feature = "native")]
 mod disc;
 #[cfg(feature = "native")]

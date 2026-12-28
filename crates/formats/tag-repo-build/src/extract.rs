@@ -1453,11 +1453,18 @@ pub fn plan_sets(
 }
 
 /// SHA-256 of a map file's bytes (hex), read in pieces.
-pub fn file_hash(mut r: impl Read) -> Result<String> {
+pub fn file_hash(r: impl Read) -> Result<String> {
+    file_hash_until(r, &|| false)
+}
+
+pub(crate) fn file_hash_until(mut r: impl Read, cancelled: &dyn Fn() -> bool) -> Result<String> {
     use sha2::Digest;
     let mut h = sha2::Sha256::new();
     let mut buf = vec![0u8; 1 << 20];
     loop {
+        if cancelled() {
+            return Err(std::io::Error::new(std::io::ErrorKind::Interrupted, crate::compile::CANCELLED).into());
+        }
         let n = r.read(&mut buf)?;
         if n == 0 {
             break;
@@ -1546,10 +1553,33 @@ pub fn update<R: Read + Seek>(
     verify: bool,
     on_map: &mut dyn FnMut(&MapWork, &PutReport),
 ) -> Result<Updated> {
+    update_until(repo, plan, layouts, schema, shared, open, verify, on_map, &|| false)
+}
+
+/// Finish every map already started, then settle the maps that are in the
+/// store. A cancelled plan can be resumed from its extraction records.
+pub(crate) fn update_until<R: Read + Seek>(
+    repo: &mut tags::repo::TagRepo,
+    plan: &Plan,
+    layouts: &Layouts<'_>,
+    schema: &Schema,
+    shared: &mut SharedFiles<R>,
+    open: &mut dyn FnMut(&str) -> Result<Map<R>>,
+    verify: bool,
+    on_map: &mut dyn FnMut(&MapWork, &PutReport),
+    cancelled: &dyn Fn() -> bool,
+) -> Result<Updated> {
+    if cancelled() {
+        return Ok(Updated::default());
+    }
     if plan.reset {
         repo.reset(EXTRACT_VERSION, tags::repo::format::VERSION)?;
     }
+    let mut maps = 0;
     for work in &plan.maps {
+        if cancelled() {
+            break;
+        }
         let map = open(work.map.as_str())?;
         let mut src = MapSource::new(schema, map, shared)?;
         let old = repo
@@ -1578,13 +1608,14 @@ pub fn update<R: Read + Seek>(
             old.as_ref(),
         );
         repo.record_map(&work.map, rec)?;
+        maps += 1;
         on_map(work, &report);
     }
     let settled = repo.settle()?;
     // A reset keeps raw files so the extraction need not write them again;
     // what the new tree does not name goes now (docs/formats/tags/tag-repo.md,
     // "Pruning raw resources"). A failed prune leaves everything.
-    let pruned = (plan.reset && repo.count_raw.is_none()).then(|| {
+    let pruned = (plan.reset && maps == plan.maps.len() && repo.count_raw.is_none()).then(|| {
         let root = repo.root().to_owned();
         tags::repo::prune::prune_raws(
             &root,
@@ -1595,7 +1626,7 @@ pub fn update<R: Read + Seek>(
         .map_err(|e| e.to_string())
     });
     Ok(Updated {
-        maps: plan.maps.len(),
+        maps,
         reset: plan.reset,
         settled,
         pruned,

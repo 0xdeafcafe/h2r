@@ -96,8 +96,9 @@ and its tick range identify a clip. The title is only its name.
 | Open | a double-click on a clip (`App::open_clip`) opens its film as **Watch it** does, with the same confirmation before a running game stops. The range waits in `Films::pending_clip` through that question and goes into `Player::clip` when the film starts. A clip of the film already playing seeks at once |
 | Play | after each `theater.state`, `Player::clip_step` sends `theater.seek` to the in on the film's first state, and `theater.pause` once the film reaches the out. A seek back inside the range arms the stop again. A jump out of the range drops it, and the whole film is watched. The timeline shades the clip |
 | Make | **A clip starts here** (I) and **It ends here** (O) mark a range on the timeline, with or without a game, and **Save the clip** (C) keeps it (`Films::add_clip`). A clip with no title takes Theater's "Clip N". A range already saved is refused, as Theater does |
-| Rename, trim, delete | in Properties, and on the timeline by dragging (`Films::trim_clip`). Deleting a clip leaves the film. A film's own Delete leaves its clips, which then list with the missing film as their problem |
-| Undo | each edit is a step with the list as it was before and after (`gallery::Step`). `Films::step` takes it only while the list is still as the step left it, for Theater writes the same file |
+| Rename | F2 on a clip card or a picked clip on the timeline opens its name in Properties. Return keeps the title and Escape restores it. A refused name stays in the field with the reason beside it (`ui::kit::rename`) |
+| Trim, delete | Trim in Properties or by dragging on the timeline (`Films::trim_clip`). Deleting a clip leaves the film. A film's own Delete leaves its clips, which then list with the missing film as their problem |
+| Undo | each edit is a step with the list as it was before and after (`gallery::Step`). `Films::step` takes it only while the list is still as the step left it, for Theater writes the same file. A write error keeps the step available to retry |
 
 A clip in the player is tied to the session. After a restart, the clip
 is still in the list, and a double-click plays it again.
@@ -117,6 +118,9 @@ is still in the list, and a double-click plays it again.
 | `films.clips.rename` | `path` (or `root` and `film`), `from_tick`, `to_tick`, `title` | `{clip}` |
 | `films.clips.trim` | `path` (or `root` and `film`), `from_tick`, `to_tick`, `to_from_tick`, `to_to_tick` | `{clip}` |
 | `films.clips.delete` | `path` (or `root` and `film`), `from_tick`, `to_tick` | `{deleted, clips}` (the film's clips left) |
+
+The Captures page matches file keys as filesystem paths, including the path
+in a clip key. It reports the keys of the entries it found.
 
 A clip row has `root`, `film` (the id), `film_path`, `title`,
 `saved_title`, `from_tick`, `to_tick`, `from_s`, `to_s`, `length_s`,

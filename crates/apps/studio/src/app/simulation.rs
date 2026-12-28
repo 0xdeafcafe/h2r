@@ -1768,7 +1768,7 @@ mod tests {
     fn hosted(tag: &str) -> (crate::play::testing::Temp, App) {
         let (temp, session) = crate::play::testing::session(tag);
         let mut app = App::new();
-        app.session = session;
+        *app.session = session;
         app.loaded = app.session.map_name().map(str::to_owned);
         app.session.set_bot_nav(Some(nav().into()));
         crate::play::Play::new().update(&mut app);

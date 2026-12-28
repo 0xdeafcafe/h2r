@@ -85,6 +85,8 @@ multiplayer:
     - { at: [-1.5, -2.0, 0.05], facing: 0, team: 0 }
     - { at: [-1.5, 2.0, 0.05], facing: 0, team: 0 }
   flags: []
+  # What a player spawns with in every game type, as on a retail map.
+  starts_with: ['multiplayer\single_weapons\smg']
   # Every weapon a player picks up that coagulation's tag list holds
   # (data/tags/maps/coagulation.txt), left to right along the bench (+y is the
   # player's left), 0.6 u apart and centred on y 0. The Warthog stands at the

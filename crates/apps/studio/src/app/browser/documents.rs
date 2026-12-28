@@ -27,6 +27,7 @@ const RECENT: usize = 12;
 pub struct Pictures {
     asked: Option<String>,
     came: Option<(String, Vec<u8>)>,
+    pub(crate) control: Option<crate::control_input::Destination>,
 }
 
 impl App {
@@ -246,7 +247,8 @@ impl App {
         self.scripts.forget_level();
         self.forget_cinematics();
         self.forget_setup();
-        self.building_left();
+        let map = self.session.map_name().map(str::to_owned);
+        self.building_left(map.as_deref());
         self.sync_tags();
         self.push_tag_patches();
         self.open_saved_level();
@@ -255,6 +257,8 @@ impl App {
 
     /// Close the level. The tags stay open, with their edits.
     pub(crate) fn close_level(&mut self) {
+        self.colours_closed();
+        self.map_picture = Default::default();
         self.put_tool_away();
         level_docs::read_again(self);
         self.session = scenario_edit::Session::new();
@@ -307,6 +311,8 @@ impl App {
 
     /// Close the map: its tags, its level and their tabs.
     pub(crate) fn close_map(&mut self) {
+        self.colours_closed();
+        self.map_picture = Default::default();
         self.put_tool_away();
         level_docs::read_again(self);
         self.tags.close();
@@ -339,8 +345,12 @@ impl App {
         self.lips = Default::default();
         self.sound_for = None;
         self.mixes.wait_for_none();
+        let backdrop = self.model_view.backdrop;
         self.model_view = Default::default();
+        self.model_view.backdrop = backdrop;
+        self.preview_level = Default::default();
         self.anim = Default::default();
+        self.pose.close_map();
         self.close_tabs();
     }
 
@@ -360,11 +370,12 @@ impl App {
         &mut self.tags
     }
 
-    /// The Library lists the open map's tags, or those changed.
+    /// The Library lists the open map's tags, those changed or every map's.
+    /// The browser keeps no favourites.
     pub fn library_scope(&self) -> LibraryScope {
         match self.frame.library.scope {
-            LibraryScope::Changed => LibraryScope::Changed,
-            _ => LibraryScope::Scenario,
+            LibraryScope::Favourites => LibraryScope::Scenario,
+            scope => scope,
         }
     }
 
@@ -441,18 +452,13 @@ impl App {
         self.recent.truncate(RECENT);
     }
 
-    /// The Index of what every map holds is built from the extracted tag
-    /// library, which the page has none of.
+    /// What every map of the disc holds, once all of them are read.
     pub fn index_now(&self) -> Option<Arc<Index>> {
-        None
+        self.every_map.index()
     }
 
     pub fn index(&mut self) -> Result<Arc<Index>, &'static str> {
-        Err(crate::app::disc::ONE_MAP)
-    }
-
-    pub fn sharing_text(&self, _key: &tags::repo::TagKey, _map: Option<&str>) -> Option<String> {
-        None
+        self.index_now().ok_or("The tags of every level are not read yet: All levels in the Library reads them")
     }
 
     /// Where the World's tools keep their documents
@@ -461,20 +467,21 @@ impl App {
         crate::web::files::DATA.into()
     }
 
-    /// No map made here is open: they are built where the whole disc is read.
+    /// The package of the map that is open, when it was made here
+    /// ([`super::made_maps`]).
     pub fn opened_package(&self) -> Option<&str> {
-        None
+        self.start.made.as_deref()
     }
 
-    /// Whether what is made here can be kept beside the level: always, as
-    /// no map opens here but the disc's.
+    /// Whether what is made here can be kept beside the level: always, in
+    /// the package saves go to or in the map's own.
     pub(crate) fn kept_in_package(&self) -> bool {
         self.level_goes_to_package()
     }
 
     /// Shows the picker for a picture. What is picked is for `id`.
     pub(crate) fn ask_picture(&mut self, id: &str) {
-        self.pictures = Pictures { asked: Some(id.to_owned()), came: None };
+        self.pictures = Pictures { asked: Some(id.to_owned()), ..Pictures::default() };
         self.start.ask(Ask::Picture);
     }
 
@@ -484,6 +491,16 @@ impl App {
             return;
         }
         self.pictures.came = Some((name, bytes));
+    }
+
+    /// A drop uses the same byte and format checks as the browser picker.
+    pub(crate) fn drop_package_cover(&mut self, id: &str, name: &str, bytes: &[u8]) {
+        self.pictures = Pictures {
+            asked: Some(super::packages::picture_for(id)),
+            came: Some((name.to_owned(), bytes.to_vec())),
+            control: None,
+        };
+        self.package_command(super::package_doc::method::PACKAGE_PICTURE, serde_json::json!({"id": id, "picked": true}));
     }
 
     /// Whether a picture was picked for `id` that nothing took yet.

@@ -2,8 +2,12 @@
 //! and what its text is set in. The colours are the theme's
 //! (`crate::theme`), under the names the components use.
 //!
-//! Sizes stand on 4 points, and the only 2 is between two rows of a form
+//! Sizes stand on 4 points; a form has 6 between two of its boxes
 //! (docs/apps/studio/component-kit.md, "Sizes").
+
+pub(crate) mod density;
+
+use crate::theme::rgb;
 
 pub(crate) use crate::theme::{
     ACCENT, ACCENT_BRIGHT as LINK, CANVAS as DOCUMENT, CARD_HEAD as BAND, CHROME as WINDOW, CONTROL_BORDER as FIELD_LINE,
@@ -14,8 +18,48 @@ pub(crate) use crate::theme::{
 
 /// A field's label, a pane's title at rest: between [`TEXT`] and [`DIM`].
 pub(crate) const LABEL: [f32; 4] = grey(0xd0);
+/// A designed poster's tones: `lit` at its top, `deep` at its foot, and
+/// `ink` for its ring, glyph and eyebrow.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Poster {
+    pub lit: [f32; 4],
+    pub deep: [f32; 4],
+    pub ink: [f32; 4],
+}
+
+/// One tone a game and mode: cool for a campaign, warm for multiplayer,
+/// each game its own hue; slate for anything else.
+pub const POSTER_H2_CAMPAIGN: Poster = Poster { lit: rgb(48, 80, 124), deep: rgb(15, 22, 35), ink: ACCENT };
+pub const POSTER_H2_MULTIPLAYER: Poster =
+    Poster { lit: rgb(120, 86, 46), deep: rgb(34, 24, 15), ink: rgb(228, 191, 153) };
+pub const POSTER_H1_CAMPAIGN: Poster = Poster { lit: rgb(40, 94, 84), deep: rgb(13, 30, 28), ink: rgb(130, 208, 199) };
+pub const POSTER_H1_MULTIPLAYER: Poster =
+    Poster { lit: rgb(88, 94, 50), deep: rgb(26, 28, 15), ink: rgb(206, 210, 146) };
+pub const POSTER_H3_CAMPAIGN: Poster = Poster { lit: rgb(78, 62, 122), deep: rgb(23, 19, 38), ink: rgb(195, 173, 235) };
+pub const POSTER_H3_MULTIPLAYER: Poster =
+    Poster { lit: rgb(116, 58, 78), deep: rgb(34, 17, 24), ink: rgb(236, 170, 188) };
+pub const POSTER_OTHER: Poster = Poster { lit: rgb(60, 66, 76), deep: rgb(21, 23, 28), ink: DIM };
+
+pub(crate) const TOOLTIP_LINE: [f32; 4] = rgb(90, 90, 96);
+/// The outer edge of a dialog.
+pub(crate) const DIALOG_LINE: [f32; 4] = rgb(74, 74, 80);
+pub(crate) const DIALOG_HEAD: [f32; 4] = rgb(53, 53, 58);
+pub(crate) const DIALOG_FOOT: [f32; 4] = rgb(37, 37, 39);
+pub(crate) const DIALOG_RULE: [f32; 4] = rgb(28, 28, 30);
+pub(crate) const DIALOG_WELL: [f32; 4] = rgb(30, 30, 32);
+pub(crate) const DIALOG_PICK: [f32; 4] = rgb(14, 99, 156);
+pub(crate) const DIALOG_LABEL: [f32; 4] = rgb(180, 180, 184);
+pub(crate) const DIALOG_DANGER: [f32; 4] = rgb(194, 85, 72);
+pub(crate) const DIALOG_LOSS: [f32; 4] = rgb(255, 180, 168);
+pub(crate) const DIALOG_ERROR: [f32; 4] = rgb(255, 157, 143);
+/// Guides stand over dark picture pixels in either appearance.
+pub(crate) const STAGE_GOLD: [f32; 4] = rgb(233, 193, 90);
+pub(crate) const STAGE_LINK: [f32; 4] = rgb(86, 170, 255);
+pub(crate) const POSE_BG: [f32; 4] = rgb(31, 31, 33);
+pub(crate) const POSE_BONE: [f32; 4] = rgb(103, 167, 211);
+pub(crate) const POSE_JOINT: [f32; 4] = rgb(197, 226, 244);
 /// The selected row of a pane that has not got the keyboard.
-pub(crate) const SELECTED_IDLE: [f32; 4] = LINE;
+pub(crate) const SELECTED_IDLE: [f32; 4] = rgb(63, 63, 69);
 /// The dots of a pane's grip, and on a focused pane's title.
 pub(crate) const GRIP: [f32; 4] = [0.275, 0.275, 0.29, 1.0];
 pub(crate) const GRIP_FOCUSED: [f32; 4] = [0.35, 0.66, 0.87, 1.0];
@@ -25,9 +69,14 @@ pub(crate) const TOOL_LINE: [f32; 4] = GRIP;
 pub(crate) const ON_ACCENT_HOVER: [f32; 4] = [0.32, 0.69, 0.94, 1.0];
 /// A selected card, under its picture.
 pub(crate) const SELECTED_CARD: [f32; 4] = [0.122, 0.231, 0.341, 1.0];
+/// A form's row under the pointer, darker than its boxes.
+pub(crate) const ROW_LIT: [f32; 4] = crate::theme::Surface::Sidebar.hover();
 /// The ground of a list inside a form.
 pub(crate) const LIST: [f32; 4] = [0.169, 0.169, 0.184, 1.0];
 /// How far a number with known ends goes, behind its digits.
+pub(crate) const DIRECTION_SHADE: [f32; 4] = crate::theme::sky::BALL_SHADE;
+pub(crate) const DIRECTION_LIT: [f32; 4] = crate::theme::sky::BALL_LIT;
+pub(crate) const DIRECTION_MARK: [f32; 4] = crate::theme::sky::SUN;
 pub(crate) const VALUE: [f32; 4] = [0.122, 0.29, 0.42, 1.0];
 /// The entries picked in a list.
 pub(crate) const PICKED: [f32; 4] = [0.145, 0.322, 0.502, 1.0];
@@ -77,7 +126,7 @@ pub(crate) const MARK_PART: [f32; 4] = [1.0, 1.0, 1.0, 0.6];
 /// What a piece of a model that is drawn here is, until it has a material.
 pub(crate) const NO_MATERIAL: [f32; 4] = [0.6, 0.6, 0.6, 1.0];
 /// Words on a colour that is light.
-pub(crate) const ON_LIGHT: [f32; 4] = grey(0x1e);
+pub(crate) const ON_LIGHT: [f32; 4] = grey(0x1d);
 /// The squares seen through a colour that is not solid.
 pub(crate) const SQUARES: [[f32; 4]; 2] = [[0.35, 0.35, 0.35, 1.0], [0.55, 0.55, 0.55, 1.0]];
 /// The lower half of a day's line: the ground under its sky.
@@ -88,6 +137,10 @@ pub(crate) const SAMPLE_VIEW: [[f32; 4]; 2] = [[0.24, 0.42, 0.58, 1.0], [0.42, 0
 /// The colours the Kit page's samples hold: a day's horizon from midnight
 /// to midnight, a fog as it goes away, a glow as it cools, and smoke.
 pub(crate) mod sample {
+    pub(crate) const ARMOUR: [f32; 3] = [0.0, 0.48, 0.8];
+    pub(crate) const LAMP: [f32; 3] = [6.0, 3.4, 1.2];
+    pub(crate) const DAY_TIMES: [[f32; 3]; 4] = [[0.01, 0.015, 0.04], [0.9, 0.32, 0.12], [0.25, 0.5, 1.0], [1.4, 0.35, 0.1]];
+    pub(crate) const SKY_HEIGHTS: [[f32; 3]; 3] = [[0.05, 0.12, 0.35], [0.2, 0.4, 0.75], [0.85, 0.6, 0.4]];
     pub(crate) const HORIZON: [[f32; 4]; 5] = [NIGHT, [0.8, 0.42, 0.24, 1.0], [0.35, 0.58, 0.9, 1.0], [0.85, 0.36, 0.18, 1.0], NIGHT];
     const NIGHT: [f32; 4] = [0.02, 0.03, 0.08, 1.0];
     pub(crate) const FOG: [[f32; 4]; 3] = [[0.4, 0.5, 0.6, 0.0], [0.4, 0.5, 0.6, 0.6], [0.7, 0.75, 0.8, 1.0]];
@@ -115,6 +168,8 @@ pub(crate) const ON_NOW: [f32; 4] = PLAY_ON;
 /// Over a picture: a model's bones, and the points things go on.
 pub(crate) const BONE: [f32; 4] = [0.941, 0.894, 0.259, 1.0];
 pub(crate) const POINT: [f32; 4] = [0.8, 0.475, 0.655, 1.0];
+/// Shadow under a label projected over a picture.
+pub(crate) const OVERLAY_TEXT_SHADOW: [f32; 4] = crate::theme::black(0.9);
 /// Over a picture: the edges of a mesh, one pixel of the screen wide, a face
 /// of it that is picked, and the one under the pointer.
 pub(crate) const MESH_EDGE: [f32; 4] = [1.0, 1.0, 1.0, 0.3];
@@ -130,34 +185,69 @@ pub(crate) const HELD_ANY: [f32; 4] = [0.0, 0.0, 0.0, 0.22];
 /// one gradient, with a step at each row's edge.
 pub(crate) const TOP: [[f32; 4]; 4] = [[0.216, 0.216, 0.231, 1.0], [0.196, 0.196, 0.212, 1.0], [0.184, 0.184, 0.2, 1.0], WINDOW];
 
+/// What a device stands on, top to foot: light enough for a black one.
+pub(crate) const PLATE: [[f32; 4]; 2] = [[0.47, 0.48, 0.51, 1.0], [0.31, 0.315, 0.335, 1.0]];
+
 const fn grey(v: u8) -> [f32; 4] {
     let v = v as f32 / 255.0;
     [v, v, v, 1.0]
 }
 
-/// The strength of a bar's gradient, top to foot, as a share of white.
-const WASH: f32 = 0.035;
+/// Drawn endpoints, top to bottom. Blue is a different ramp on the
+/// status bar, the selected tab or pane, and the default action.
+pub(crate) const STATUS_READY: [[f32; 4]; 2] = [rgb(10, 128, 208), rgb(0, 116, 196)];
+pub(crate) const STATUS_PLAY: [[f32; 4]; 2] = [rgb(212, 91, 8), rgb(196, 80, 0)];
+pub(crate) const STATUS_NONE: [[f32; 4]; 2] = [rgb(116, 41, 127), rgb(102, 32, 111)];
+pub(crate) const TICK_FILL: [f32; 4] = rgb(27, 111, 174);
+pub(crate) const TICK_LINE: [f32; 4] = rgb(63, 147, 207);
+pub(crate) const PRIMARY_LINE: [f32; 4] = rgb(42, 149, 224);
+pub(crate) const DANGER_LINE: [f32; 4] = rgb(201, 88, 76);
+pub(crate) const BUTTON_GRADIENT: [[f32; 4]; 2] = [rgb(70, 70, 77), rgb(61, 61, 68)];
+pub(crate) const PRIMARY_GRADIENT: [[f32; 4]; 2] = [rgb(26, 138, 216), rgb(0, 116, 196)];
 
-/// `fill` at a bar's top and at its foot: a light gradient on the title
-/// bar, the toolbars and a focused title or tab, and nothing else.
 pub(crate) fn wash(fill: [f32; 4]) -> ([f32; 4], [f32; 4]) {
-    let by = |d: f32| [0, 1, 2, 3].map(|i| if i == 3 { fill[3] } else { (fill[i] + d).clamp(0.0, 1.0) });
-    (by(WASH * 0.5), by(-WASH * 0.5))
+    if fill == ACCENT {
+        (rgb(20, 136, 216), rgb(0, 116, 196))
+    } else if fill == WINDOW {
+        (FIELD, WINDOW)
+    } else if fill == BAND {
+        (rgb(62, 62, 67), rgb(56, 56, 60))
+    } else {
+        (fill, fill)
+    }
 }
 
-/// What floats over the 3D picture: [`WINDOW`], seen through.
-pub(crate) const GLASS: [f32; 4] = [WINDOW[0], WINDOW[1], WINDOW[2], 0.86];
-/// The light along a glass panel's top edge.
-pub(crate) const GLASS_EDGE: [f32; 4] = [1.0, 1.0, 1.0, 0.10];
+/// Glass over the picture. Small badges take its dark end alone.
+pub(crate) const GLASS: [f32; 4] = [40.0 / 255.0, 40.0 / 255.0, 44.0 / 255.0, 192.0 / 255.0];
+pub(crate) const GLASS_TOP: [f32; 4] = [60.0 / 255.0, 60.0 / 255.0, 66.0 / 255.0, 200.0 / 255.0];
+pub(crate) const GLASS_EDGE: [f32; 4] = crate::theme::white(38.0 / 255.0);
+
+// Draw-time accessors compile down to the built const outside native debug.
+macro_rules! draw_number {
+    ($module:literal, $name:ident, $built:ident) => {
+        #[inline(always)]
+        pub(crate) fn $name() -> f32 {
+            crate::theme::look_number(concat!($module, ".", stringify!($built)), $built)
+        }
+    };
+}
+
+pub(crate) mod rich_menu;
 
 /// Sizes, in points.
 pub(crate) mod size {
+    pub(crate) const FACT_LABEL: [f32; 2] = [84.0, 124.0];
+    pub(crate) const LEVEL_CARD: f32 = 168.0;
+    pub(crate) const LEVEL_PICTURE: f32 = 84.0;
+
     /// A tree's or a list's row, and a level of its indent.
     pub(crate) const ROW: f32 = 20.0;
     pub(crate) const INDENT: f32 = 16.0;
     /// The room a row's arrow takes.
     pub(crate) const ARROW: f32 = 20.0;
     pub(crate) const ICON: f32 = 16.0;
+    pub(crate) const CHIP: f32 = 24.0;
+    pub(crate) const BADGE: f32 = 18.0;
     /// A document tab, and the line under the strip.
     pub(crate) const TAB: f32 = 22.0;
     pub(crate) const TAB_LINE: f32 = 2.0;
@@ -168,6 +258,9 @@ pub(crate) mod size {
     pub(crate) const FOOT_TAB: f32 = 24.0;
     /// Between two panes.
     pub(crate) const PANE_GAP: f32 = 4.0;
+    /// Bounds of a thumbnail strip and its cards.
+    pub(crate) const SCREEN_STRIP: [f32; 2] = [164.0, 224.0];
+    pub(crate) const SCREEN_THUMB: [f32; 2] = [96.0, 124.0];
     /// How wide a pane starts at the left and at the right, and what a drag
     /// keeps each between.
     pub(crate) const LEFT: (f32, [f32; 2]) = (240.0, [200.0, 480.0]);
@@ -176,6 +269,14 @@ pub(crate) mod size {
     /// comes after it) and the marker at its right.
     pub(crate) const PROPERTY: f32 = 22.0;
     pub(crate) const FIELD: f32 = 20.0;
+    /// Dial face and its exact value box.
+    pub(crate) const DIAL: f32 = 40.0;
+    pub(crate) const DIAL_ENTRY: f32 = 96.0;
+    /// Widest line in an empty preview.
+    pub(crate) const EMPTY_WIDTH: f32 = 360.0;
+    /// A cluster's size marker.
+    pub(crate) const SIZE_CELL: [f32; 2] = [40.0, 30.0];
+    pub(crate) const COMBO_MIN: f32 = 96.0;
     pub(crate) const LABEL_W: f32 = 100.0;
     pub(crate) const MARKER: f32 = 8.0;
     /// A section's bar and a table's head, and a tag block's header.
@@ -185,13 +286,59 @@ pub(crate) mod size {
     pub(crate) const FLAG: f32 = 20.0;
     /// A tag form: its row, how far down it the field starts, its label
     /// column (less a rail for each level) and its one value column.
-    pub(crate) const FORM_ROW: f32 = 22.0;
+    pub(crate) const FORM_ROW: f32 = 26.0;
     pub(crate) const FORM_FIELD: f32 = (FORM_ROW - FIELD) * 0.5;
     pub(crate) const FORM_LABEL_W: f32 = 208.0;
     pub(crate) const FORM_W: f32 = 440.0;
+    pub(crate) const VALUE_ROW_NUMBER: f32 = 72.0;
+    pub(crate) const VALUE_ROW_INLINE: f32 = 60.0;
+    pub(crate) const VALUE_ROW_BAR: f32 = 40.0;
+    /// The minimum room before a tag field has to stack under its label.
+    pub(crate) const FORM_LABEL_MIN: f32 = 72.0;
+    pub(crate) const FORM_VALUE_MIN: f32 = 96.0;
+    /// Minimum value width beside a measured label in a property group.
+    pub(crate) const FORM_INLINE_MIN: f32 = 120.0;
     /// A button, a dialog's, a tool.
     pub(crate) const BUTTON: f32 = 20.0;
     pub(crate) const DIALOG_BUTTON: [f32; 2] = [80.0, 24.0];
+    pub(crate) const DIALOG_TITLE: f32 = 32.0;
+    draw_number!("size", dialog_title, DIALOG_TITLE);
+    pub(crate) const DIALOG_FOOT: f32 = 48.0;
+    draw_number!("size", dialog_footer, DIALOG_FOOT);
+    pub(crate) const DIALOG_WIDTH: f32 = 480.0;
+    draw_number!("size", modal_width, DIALOG_WIDTH);
+    pub(crate) const DIALOG_CREATION: f32 = 668.0;
+    draw_number!("size", dialog_creation, DIALOG_CREATION);
+    pub(crate) const DIALOG_REPORT: f32 = 560.0;
+    draw_number!("size", dialog_report, DIALOG_REPORT);
+    pub(crate) const DIALOG_WIDE: f32 = 760.0;
+    draw_number!("size", dialog_wide, DIALOG_WIDE);
+    pub(crate) const DIALOG_PREVIEW: f32 = 280.0;
+    draw_number!("size", dialog_preview, DIALOG_PREVIEW);
+    pub(crate) const DIALOG_ROW: f32 = 22.0;
+    draw_number!("size", dialog_row, DIALOG_ROW);
+    pub(crate) const DIALOG_CONTROL: f32 = 22.0;
+    draw_number!("size", dialog_control, DIALOG_CONTROL);
+    pub(crate) const DIALOG_MIN_BUTTON: f32 = 88.0;
+    draw_number!("size", dialog_min_button, DIALOG_MIN_BUTTON);
+    pub(crate) const DIALOG_LABEL: f32 = 112.0;
+    draw_number!("size", dialog_label, DIALOG_LABEL);
+    pub(crate) const DIALOG_INSET: f32 = 16.0;
+    draw_number!("size", dialog_inset, DIALOG_INSET);
+    pub(crate) const DIALOG_LINE_H: f32 = 18.0;
+    draw_number!("size", dialog_line_h, DIALOG_LINE_H);
+    pub(crate) const DIALOG_CAP: f32 = 252.0;
+    draw_number!("size", dialog_cap, DIALOG_CAP);
+    pub(crate) const DIALOG_CLOSE: f32 = 24.0;
+    draw_number!("size", dialog_close, DIALOG_CLOSE);
+    pub(crate) const DIALOG_COLUMN: f32 = 12.0;
+    draw_number!("size", dialog_column, DIALOG_COLUMN);
+    pub(crate) const DIALOG_PAD: f32 = 14.0;
+    draw_number!("size", dialog_pad, DIALOG_PAD);
+    pub(crate) const DIALOG_BORDER: f32 = 1.0;
+    draw_number!("size", dialog_border, DIALOG_BORDER);
+    /// The one thing a page is there to do.
+    pub(crate) const BIG_BUTTON: f32 = 32.0;
     pub(crate) const TOOL: f32 = 24.0;
     pub(crate) const TITLE: f32 = 28.0;
     pub(crate) const TOOLBAR: f32 = 28.0;
@@ -205,18 +352,127 @@ pub(crate) mod size {
     /// The timeline: its ruler, a track and a track with a waveform.
     pub(crate) const RULER: f32 = 20.0;
     pub(crate) const TRACK: f32 = 20.0;
-    pub(crate) const WAVE_TRACK: f32 = 28.0;
+    pub(crate) const WAVE_TRACK: f32 = 40.0;
+
+    draw_number!("size", button, BUTTON);
+    draw_number!("size", field, FIELD);
+    draw_number!("size", form_label_w, FORM_LABEL_W);
+    draw_number!("size", row, ROW);
+    draw_number!("size", toolbar, TOOLBAR);
+
+    /// The taller target for a dialog action follows the base button height.
+    #[inline(always)]
+    pub(crate) fn dialog_button_height() -> f32 {
+        button() + (DIALOG_BUTTON[1] - BUTTON)
+    }
+
+    /// The form has at least enough height for its field.
+    #[inline(always)]
+    pub(crate) fn form_row() -> f32 {
+        #[cfg(all(feature = "native", debug_assertions))]
+        let height = crate::theme::look_number("size.FORM_ROW", FORM_ROW).max(field());
+        #[cfg(not(all(feature = "native", debug_assertions)))]
+        let height = FORM_ROW;
+        height
+    }
+
+    /// The same room above and below a field in a form row.
+    #[inline(always)]
+    pub(crate) fn form_field() -> f32 {
+        #[cfg(all(feature = "native", debug_assertions))]
+        let inset = (form_row() - field()) * 0.5;
+        #[cfg(not(all(feature = "native", debug_assertions)))]
+        let inset = FORM_FIELD;
+        inset
+    }
 }
 
 /// The space between things, in points.
 pub(crate) mod space {
+    pub(crate) const CHEVRON_MARK: f32 = 6.0;
+    pub(crate) const FIELD_LAUNCHER_TRAIL: f32 = 32.0;
+    pub(crate) const FIELD_LAUNCHER_ARROW: f32 = 19.0;
+    pub(crate) const FACT_ROW: f32 = 2.5;
+    pub(crate) const LEVEL_CARD_INSET: f32 = 12.0;
+    pub(crate) const LEVEL_CARD_GAP: f32 = 12.0;
+
     /// Between an icon and its word.
     pub(crate) const ICON: f32 = 4.0;
     /// Inside a field.
     pub(crate) const FIELD: f32 = 4.0;
     /// Beside a button's word, a tab's, a menu's.
     pub(crate) const WORD: f32 = 8.0;
+    pub(crate) const BADGE: f32 = 8.0;
     pub(crate) const TAB: f32 = 8.0;
     /// Inside a pane and a card.
     pub(crate) const EDGE: f32 = 8.0;
+
+    /// Room for the shadows along the viewport edge.
+    #[inline(always)]
+    pub(crate) fn dialog_margin() -> f32 {
+        crate::theme::look_number("theme.GROUP_GAP", crate::theme::GROUP_GAP)
+    }
+
+    /// The inset of a dialog body.
+    #[inline(always)]
+    pub(crate) fn dialog_inset() -> [f32; 2] {
+        crate::ui::kit::tokens::density::space().window_padding
+    }
+
+    draw_number!("space", word, WORD);
+    draw_number!("space", edge, EDGE);
+    draw_number!("space", icon, ICON);
+    draw_number!("space", tab, TAB);
 }
+
+#[cfg(all(test, not(all(feature = "native", debug_assertions))))]
+mod built_tests {
+    use super::{size, space};
+
+    // These are usable in const expressions in builds without live values.
+    const BUTTON_AND_INSET: f32 = size::BUTTON + space::WORD;
+    const ROWS: [u8; size::ROW as usize] = [0; size::ROW as usize];
+    const ACCENT: [f32; 4] = super::ACCENT;
+    const DENSITY: crate::ui::kit::tokens::density::Space = crate::ui::kit::tokens::density::Density::Comfortable.space();
+
+    #[test]
+    fn draw_values_match_the_compiled_tokens() {
+        assert_eq!(size::button() + space::word(), BUTTON_AND_INSET);
+        assert_eq!(size::field(), size::FIELD);
+        assert_eq!(size::form_row(), size::FORM_ROW);
+        assert_eq!(size::form_field(), size::FORM_FIELD);
+        assert_eq!(size::form_label_w(), size::FORM_LABEL_W);
+        assert_eq!(size::toolbar(), size::TOOLBAR);
+        assert_eq!(size::row(), size::ROW);
+        assert_eq!([space::edge(), space::icon(), space::tab()], [space::EDGE, space::ICON, space::TAB]);
+        assert_eq!(ROWS.len(), size::ROW as usize);
+        assert_eq!(crate::theme::look_colour(ACCENT), ACCENT);
+        assert_eq!(crate::ui::kit::tokens::density::space(), DENSITY);
+    }
+}
+
+/// Shared edges, grips and fills. Keep the diagram's lines separate from
+/// the decorative seams of a table, even when their dark inks are close.
+pub(crate) const GRIP_INK: [f32; 4] = rgb(95, 95, 100);
+pub(crate) const THUMB: [f32; 4] = rgb(26, 26, 28);
+pub(crate) const HOVER_EDGE: [f32; 4] = crate::theme::CONTROL_BORDER_HOVER;
+pub(crate) const TICK_EDGE: [f32; 4] = rgb(138, 138, 143);
+pub(crate) const SECTION_HOVER: [f32; 4] = rgb(71, 71, 77);
+pub(crate) const NODE_EDGE: [f32; 4] = rgb(70, 70, 76);
+pub(crate) const TITLE_TOP: [f32; 4] = rgb(58, 58, 63);
+pub(crate) const RULE_COLOUR: [f32; 4] = BAND;
+pub(crate) const ROW_HOVER: [f32; 4] = rgb(19, 19, 21);
+pub(crate) const CELL_LINE: [f32; 4] = rgb(46, 46, 49);
+pub(crate) const TIP_TOP: [f32; 4] = rgb(66, 66, 72);
+pub(crate) const TIP_BASE: [f32; 4] = rgb(44, 44, 48);
+pub(crate) const TIP_LABEL: [f32; 4] = grey(196);
+pub(crate) const TIP_EDGE: [f32; 4] = TOOLTIP_LINE;
+pub(crate) const MODAL_EDGE: [f32; 4] = rgb(85, 85, 90);
+pub(crate) const SHEET_RULE: [f32; 4] = rgb(42, 42, 45);
+pub(crate) const SHEET_NONE: [f32; 4] = rgb(104, 33, 122);
+pub(crate) const SHEET_CLOSE: [f32; 4] = rgb(255, 90, 77);
+pub(crate) const SHEET_MARK: [f32; 4] = rgb(255, 217, 160);
+pub(crate) const CLIP_INK: [f32; 4] = crate::theme::black(119.0 / 255.0);
+pub(crate) const CLIP_SELECTED_INNER: [f32; 4] = crate::theme::white(128.0 / 255.0);
+pub(crate) const RULER_TICK: [f32; 4] = MODAL_EDGE;
+pub(crate) const LANE_RULE: [f32; 4] = SHEET_RULE;

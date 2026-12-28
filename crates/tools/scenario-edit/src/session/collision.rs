@@ -23,7 +23,7 @@ pub fn surface_shown(layers: &Layers, s: &CollisionSurface) -> bool {
 impl Session {
     /// The open map's level collision, classified.
     pub fn collision(&self) -> Option<&LevelCollision> {
-        self.doc.as_ref().map(|d| &d.collision)
+        self.doc.as_ref()?.collision.as_ref()
     }
 
     /// The selected collision surface's index.
@@ -92,6 +92,32 @@ mod tests {
         ed.open(MapSource::file(&path)).unwrap();
         // The source stays on disk: an object placed later reads it again.
         ed
+    }
+
+    #[test]
+    fn sliced_collision_matches_inline_and_cannot_land_on_a_reopen() {
+        let mut ed = open(fixture::fixture_with_collision(), "sliced");
+        let source = ed.source().unwrap().clone();
+        let expected = ed.collision().unwrap().clone();
+        let mut options = ed.read_options();
+        options.defer_details = true;
+        let mut read = read_map(source.clone(), "room", "", &options, &mut |_| true).unwrap();
+        let mut work = read.take_details().unwrap();
+        ed.install(read);
+        let rev = ed.world_rev();
+        assert!(ed.collision().is_none());
+        assert!(work.step(&|| false).is_none(), "read the BSP alone");
+        assert!(work.step(&|| false).is_none(), "classify the rings separately");
+        let detail = work.step(&|| false).unwrap();
+        assert!(work.stage().is_none());
+        ed.install_detail(rev, detail);
+        assert_eq!(ed.collision(), Some(&expected));
+
+        let mut next = read_map(source, "room", "", &options, &mut |_| true).unwrap();
+        let _pending = next.take_details().unwrap();
+        ed.install(next);
+        ed.install_detail(rev, MapDetail::Collision(expected));
+        assert!(ed.collision().is_none());
     }
 
     /// The invented structure BSP's room reads with the map. It has no

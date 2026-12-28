@@ -16,9 +16,11 @@ use hostfs::PathExt;
 use map::{Map, TagId};
 use scenario_edit::MapSource;
 use scenario_edit::save::MapReader;
+use tags::localization::{Language, Localization};
+use tags::say::Say;
 
 use crate::layout::{Field, Mode, offset_keys};
-use crate::model::{self, Hud, HudEntry, Value, Widget, WidgetKey};
+use crate::model::{self, Hud, HudEntry, Value, Widget, WidgetKey, WidgetKind};
 use crate::render::{self, Answers, Art, Fonts, Picture};
 use crate::state::HudState;
 
@@ -59,16 +61,42 @@ pub struct HudSession {
     /// The strings of the document last taken ([`HudSession::adopt`]) that
     /// the map has none of, by string ID.
     strings: BTreeMap<u32, String>,
+    /// Which words its texts are drawn with, and the map's tables of them,
+    /// read when they are first drawn.
+    say: Say,
+    tables: Option<Localization>,
+    /// Words typed over those of the tables, by string and language.
+    typed: Typed,
 }
+
+/// The words of strings in each language, in the order of `Language::ALL`.
+pub type Typed = BTreeMap<u32, [Option<String>; 9]>;
 
 /// The texts of strings the map does not have, over what it does.
 struct Added<'a> {
     strings: &'a BTreeMap<u32, String>,
     st: &'a HudState,
+    said: BTreeMap<u32, String>,
+    weapons: Vec<bool>,
+}
+
+/// Whether the game puts a value where the string `name` stands.
+fn is_value(name: &str) -> bool {
+    name.is_empty() || name.starts_with("hud_input") || name.starts_with("scoreboard_")
 }
 
 impl Answers for Added<'_> {
+    fn weapon(&self, hud: usize) -> bool {
+        self.weapons[hud]
+    }
+
     fn text(&self, _hud: usize, w: &Widget) -> Option<String> {
+        // A number and the player's name are not its string's.
+        if w.flags() & 9 == 0
+            && let Some(words) = self.said.get(&w.string())
+        {
+            return Some(words.clone());
+        }
         let name = self.strings.get(&w.string())?;
         Some(render::widget_text(w, Some(name), self.st))
     }
@@ -77,9 +105,6 @@ impl Answers for Added<'_> {
 impl HudSession {
     /// Opens the map `source` (named `name`) and lists its HUDs.
     pub fn open(source: MapSource, name: &str) -> Result<Self> {
-        let mut map = source.open().with_context(|| format!("open {name}"))?;
-        let huds = model::list(&mut map)?;
-        let files = scenario_edit::scene::resource_files(&source);
         let fonts = Fonts::find(&source.path, source.region.is_some()).or_else(|| {
             let shared = source.shared.as_ref()?;
             if shared.fs_is_dir() {
@@ -90,6 +115,14 @@ impl HudSession {
                 Fonts::find(shared, true)
             }
         });
+        Self::open_with(source, name, fonts)
+    }
+
+    /// [`HudSession::open`] with the fonts of its texts.
+    pub fn open_with(source: MapSource, name: &str, fonts: Option<Fonts>) -> Result<Self> {
+        let mut map = source.open().with_context(|| format!("open {name}"))?;
+        let huds = model::list(&mut map)?;
+        let files = scenario_edit::scene::resource_files(&source);
         Ok(HudSession {
             name: name.to_owned(),
             map,
@@ -105,12 +138,64 @@ impl HudSession {
             saved: 0,
             saved_path: None,
             strings: BTreeMap::new(),
+            say: Say::default(),
+            tables: None,
+            typed: Typed::new(),
             source,
         })
     }
 
+    pub fn say(&self) -> Say {
+        self.say
+    }
+
+    /// Draw its texts with other words from now on. Whether that changed
+    /// anything.
+    pub fn set_say(&mut self, say: Say) -> bool {
+        std::mem::replace(&mut self.say, say) != say
+    }
+
+    /// The words of string `id` in each language, in the order of
+    /// `Language::ALL`, as the map's tables have them.
+    pub fn words(&mut self, id: u32) -> [Option<String>; 9] {
+        if self.tables.is_none() {
+            self.tables = Localization::read(&mut self.map).ok();
+        }
+        let typed = |l: Language| self.typed.get(&id)?[l as usize].clone();
+        Language::ALL.map(|l| typed(l).or_else(|| self.tables.as_ref()?.first_text(tags::StringId(id), l)))
+    }
+
+    /// Its words as the map's tables have them, whatever is typed over them.
+    pub fn own_words(&mut self, id: u32) -> [Option<String>; 9] {
+        let typed = std::mem::take(&mut self.typed);
+        let words = self.words(id);
+        self.typed = typed;
+        words
+    }
+
+    /// Draw `typed` in place of what the tables have. Whether that changed
+    /// anything.
+    pub fn set_typed(&mut self, typed: Typed) -> bool {
+        let changed = self.typed != typed;
+        self.typed = typed;
+        changed
+    }
+
     pub fn fonts_found(&self) -> bool {
         self.fonts.is_some()
+    }
+
+    /// Lets go of what a read made that lacked bytes of the disc: the
+    /// pictures drawn with, and HUD `id`.
+    pub fn forget_read(&mut self, id: Option<TagId>) {
+        self.art.forget();
+        self.tables = None;
+        let Some(id) = id else { return };
+        self.open.remove(&id.0);
+        self.with.retain(|with| *with != id);
+        if self.current == Some(id) {
+            self.current = None;
+        }
     }
 
     fn load(&mut self, id: TagId) -> Result<()> {
@@ -328,11 +413,97 @@ impl HudSession {
 
     /// Draws the current HUD (and those drawn with it) at `st`.
     pub fn draw(&mut self, st: &HudState) -> Option<Picture> {
+        self.draw_of(st, None, None)
+    }
+
+    /// Blend the current HUD and its companions straight onto a clean game
+    /// frame fitted to this player's cell. All hit boxes, checks and edits
+    /// remain in the plain drawing's 640 by 480 space.
+    pub fn draw_on(
+        &mut self,
+        st: &HudState,
+        canvas: render::Canvas,
+        window: crate::shapes::Window,
+        pinned: bool,
+    ) -> Option<render::Canvas> {
+        self.draw_against(st, canvas, window, pinned, false)
+    }
+
+    /// Blend the unedited HUD onto the same backdrop as the current HUD.
+    pub fn draw_before_on(
+        &mut self,
+        st: &HudState,
+        canvas: render::Canvas,
+        window: crate::shapes::Window,
+        pinned: bool,
+    ) -> Option<render::Canvas> {
+        self.draw_against(st, canvas, window, pinned, true)
+    }
+
+    fn draw_against(
+        &mut self,
+        st: &HudState,
+        canvas: render::Canvas,
+        window: crate::shapes::Window,
+        pinned: bool,
+        before: bool,
+    ) -> Option<render::Canvas> {
+        let (_, size) = crate::shapes::cells(&[window], &[st.mode]);
+        let [w, h] = size.map(|n| n as usize);
+        if size != [canvas.width, canvas.height] || w.checked_mul(h)?.checked_mul(4)? != canvas.rgba.len() {
+            return None;
+        }
+        let backdrop = Some(render::Backdrop { canvas, window, pinned });
+        let picture = if before { self.draw_original(st, backdrop) } else { self.draw_of(st, None, backdrop) };
+        Some(picture?.canvas)
+    }
+
+    /// Draw a single player's view, returning placements in the same pixels
+    /// as the canvas. Editing still uses offsets relative to the authored anchors.
+    pub fn draw_window(
+        &mut self,
+        st: &HudState,
+        window: crate::shapes::Window,
+        pinned: bool,
+        before: bool,
+    ) -> Option<Picture> {
+        if window.size[1] != render::H || !(1..=crate::shapes::MOST).contains(&window.size[0]) {
+            return None;
+        }
+        let (_, [width, height]) = crate::shapes::cells(&[window], &[st.mode]);
+        let canvas = render::Canvas::matte(width, height);
+        let backdrop = Some(render::Backdrop { canvas, window, pinned });
+        if before {
+            self.draw_original(st, backdrop)
+        } else {
+            self.draw_of(st, None, backdrop)
+        }
+    }
+
+    /// Draws of the current HUD the widgets `keep` keeps, and nothing with
+    /// it: a layer of it.
+    pub fn draw_only(&mut self, st: &HudState, keep: &dyn Fn(WidgetKey) -> bool) -> Option<Picture> {
+        let mut some = self.open.get(&self.current?.0)?.clone();
+        some.widgets.retain(|w| keep(w.key));
+        self.draw_of(st, Some(&some), None)
+    }
+
+    fn draw_of(&mut self, st: &HudState, only: Option<&Hud>, backdrop: Option<render::Backdrop>) -> Option<Picture> {
         let id = self.current?;
-        let mut huds = vec![self.open.get(&id.0)?];
-        huds.extend(self.with.iter().filter_map(|w| self.open.get(&w.0)));
-        let added = Added { strings: &self.strings, st };
-        Some(render::draw_answered(&mut self.map, &mut self.art, self.fonts.as_ref(), &huds, st, &added))
+        if self.tables.is_none() {
+            self.tables = Localization::read(&mut self.map).ok();
+        }
+        let huds = match only {
+            Some(hud) => vec![hud],
+            None => {
+                let mut huds = vec![self.open.get(&id.0)?];
+                huds.extend(self.with.iter().filter_map(|w| self.open.get(&w.0)));
+                huds
+            }
+        };
+        let said = said(&self.map, &huds, self.tables.as_ref(), &self.typed, &self.strings, self.say);
+        let added = Added { strings: &self.strings, st, said, weapons: self.weapons(&huds) };
+        Some(render::draw_on(&mut self.map, &mut self.art, self.fonts.as_ref(), &huds, st, &added, backdrop))
     }
 
     /// The current HUD as the map has it, with no edit.
@@ -342,10 +513,26 @@ impl HudSession {
 
     /// Draws [`HudSession::before`].
     pub fn draw_before(&mut self, st: &HudState) -> Option<Picture> {
+        self.draw_original(st, None)
+    }
+
+    fn draw_original(&mut self, st: &HudState, backdrop: Option<render::Backdrop>) -> Option<Picture> {
         let before = self.before()?;
+        if self.tables.is_none() {
+            self.tables = Localization::read(&mut self.map).ok();
+        }
         let mut huds = vec![&before];
         huds.extend(self.with.iter().filter_map(|w| self.open.get(&w.0)));
-        Some(render::draw(&mut self.map, &mut self.art, self.fonts.as_ref(), &huds, st))
+        let none = BTreeMap::new();
+        let said = said(&self.map, &huds, self.tables.as_ref(), &Typed::new(), &none, self.say);
+        let added = Added { strings: &none, st, said, weapons: self.weapons(&huds) };
+        Some(render::draw_on(&mut self.map, &mut self.art, self.fonts.as_ref(), &huds, st, &added, backdrop))
+    }
+
+    fn weapons(&self, huds: &[&Hud]) -> Vec<bool> {
+        huds.iter().map(|h| {
+            self.entry(h.id).is_some_and(|entry| entry.owners.iter().any(|o| &o.group.0 == b"weap"))
+        }).collect()
     }
 
     /// Tag `id`'s name.
@@ -465,6 +652,23 @@ impl HudSession {
         self.saved_path = Some(out.to_path_buf());
         Ok(n)
     }
+}
+
+/// What the strings the texts of `huds` have say, by their IDs: in the words
+/// `say` asks for. The names of those of `added` are not in `map` yet. A
+/// string the tables have nothing for is left out.
+fn said(map: &Map<MapReader>, huds: &[&Hud], tables: Option<&Localization>, typed: &Typed, added: &BTreeMap<u32, String>, say: Say) -> BTreeMap<u32, String> {
+    let texts = huds.iter().flat_map(|h| &h.widgets).filter(|w| w.key.kind == WidgetKind::Text);
+    texts
+        .filter_map(|w| {
+            let id = w.string();
+            let name = added.get(&id).cloned().or_else(|| model::string(map, id)).filter(|name| !is_value(name))?;
+            let over = |language: Language| typed.get(&id)?[language as usize].clone();
+            let of = |language| over(language).or_else(|| tables?.first_text(tags::StringId(id), language));
+            let words = say.words(&of, &|| Some(name.clone()))?;
+            Some((id, words))
+        })
+        .collect()
 }
 
 fn label(f: &Field, v: Value) -> String {

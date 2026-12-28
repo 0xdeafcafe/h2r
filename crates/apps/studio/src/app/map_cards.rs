@@ -34,7 +34,7 @@
 //! A map with none (the shared caches, the main menu itself, or a map the
 //! lists do not name) keeps its file name and a line on what it is; every
 //! surface that shows a level draws the one placeholder for it
-//! (`theme::welcome::poster`).
+//! (`ui::kit::card::poster::poster`).
 use std::borrow::Cow;
 use std::collections::HashMap;
 use std::io::{Read, Seek};

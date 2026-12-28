@@ -2,7 +2,7 @@
 //! state the socket's threads and the draw loop share. A newer value takes
 //! the place of an older one that was not drawn yet.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::path::Path;
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, mpsc};
 use std::time::{Duration, Instant};
@@ -12,15 +12,18 @@ use agent_proto_render::{CaptureReply, ViewParams, ViewRequest};
 use level_objects::ground::Sheet;
 use level_objects::plants::{Built, Given};
 use level_picture::dress::{Dome, Dressing};
+use scenario_edit::BlockKind;
 use scenario_edit::geometry::Marker;
 use scenario_edit::native_view::sketch::View;
 use level_mist::Shown;
 use sky_edit::Veils;
 use tags::decorators::Plant;
 
+use crate::bodies::Moment;
 use crate::wire::{
-    AirParams, DressParams, GROUND_AT_ONCE, GroundParams, ImageParams, LevelLook, OpenParams, PLANT_BYTES,
-    Pixels, PlaceParams, PlantsParams, State, Status,
+    AirParams, BODIES_OVER, BodiesParams, BspPicture, DressParams, Eye, EyesParams, GROUND_AT_ONCE,
+    GroundParams, ImageParams, LevelLook, OpenParams, PLANT_BYTES, Pixels, PlaceParams, PlantsParams,
+    State, Status,
 };
 
 /// The picture's size before a client gives one.
@@ -154,6 +157,8 @@ pub struct Wanted {
     pub look: LevelLook,
     /// The placements of the level, once a client gave them.
     pub placements: Option<Arc<Vec<Marker>>>,
+    /// What a run of the simulation has in it at this moment.
+    pub bodies: Option<Arc<Moment>>,
     /// The level's bitmaps being painted, by tag.
     pub images: Arc<BTreeMap<u32, Arc<Image>>>,
     /// What the map wears over its own picture.
@@ -171,6 +176,8 @@ pub struct Wanted {
     pub built: Arc<Built>,
     /// None draws from the level's opening camera.
     pub pose: Option<Pose>,
+    /// The lenses it is seen through in place of the camera, left first.
+    pub eyes: Vec<Eye>,
     pub size: (u32, u32),
     /// Moves on with each change to any of the above.
     pub rev: u64,
@@ -179,6 +186,30 @@ pub struct Wanted {
 /// A `render.capture` waiting for its picture.
 pub type Capture = mpsc::Sender<Result<CaptureReply, RpcError>>;
 
+/// A separate camera and reply for each offscreen picture. A level can
+/// reopen under the same name while the picture is queued or being drawn.
+pub struct BspRequest {
+    serial: u64,
+    picture: BspPicture,
+    reply: mpsc::Sender<Result<Vec<u8>, RpcError>>,
+}
+
+impl BspRequest {
+    pub fn answer(self, shared: &Shared, draw: impl FnOnce(&BspPicture) -> Result<Vec<u8>, String>) {
+        let current = || {
+            shared.is_current(self.serial).then_some(()).ok_or_else(|| {
+                RpcError::new(code::UNAVAILABLE, "a newer level took its place")
+            })
+        };
+        let result = current().and_then(|()| {
+            let pixels = draw(&self.picture);
+            current()?;
+            pixels.map_err(|why| RpcError::new(code::UNAVAILABLE, why))
+        });
+        let _ = self.reply.send(result);
+    }
+}
+
 struct Inner {
     wanted: Wanted,
     /// What `level.place` and `level.life` last gave, which
@@ -186,12 +217,18 @@ struct Inner {
     /// level has its placements.
     placed: Option<Vec<Marker>>,
     life: Vec<Marker>,
+    /// The blocks the run of `wanted.bodies` moves: their placements are not
+    /// drawn beside it.
+    hides: BTreeSet<BlockKind>,
     captures: Vec<Capture>,
+    bsp_requests: VecDeque<BspRequest>,
     status: Status,
     /// When the open level was asked for.
     opened: Instant,
     /// Set by anything the loop must look at that is not in `wanted`.
     poked: bool,
+    /// `level.spare` was asked for.
+    spare: bool,
     end: bool,
 }
 
@@ -211,6 +248,7 @@ impl Default for Shared {
                     open: None,
                     look: LevelLook::default(),
                     placements: None,
+                    bodies: None,
                     images: Arc::default(),
                     dressing: None,
                     air: None,
@@ -219,18 +257,22 @@ impl Default for Shared {
                     plants: Arc::default(),
                     built: Arc::default(),
                     pose: None,
+                    eyes: Vec::new(),
                     size: DEFAULT_SIZE,
                     rev: 0,
                 },
                 placed: None,
                 life: Vec::new(),
+                hides: BTreeSet::new(),
                 captures: Vec::new(),
+                bsp_requests: VecDeque::new(),
                 status: Status {
                     size: [DEFAULT_SIZE.0, DEFAULT_SIZE.1],
                     ..Status::default()
                 },
                 opened: Instant::now(),
                 poked: false,
+                spare: false,
                 end: false,
             }),
             changed: Condvar::new(),
@@ -242,8 +284,11 @@ impl Inner {
     /// The placements and the creatures as one list, newly made: the draw
     /// loop goes by which list it is.
     fn lay(&mut self) {
-        let life = &self.life;
-        let both = |own: &Vec<Marker>| Arc::new(own.iter().chain(life).copied().collect());
+        let (life, hides) = (&self.life, &self.hides);
+        let both = |own: &Vec<Marker>| {
+            let stands = own.iter().filter(|m| !hides.contains(&m.block));
+            Arc::new(stands.chain(life).copied().collect())
+        };
         self.wanted.placements = self.placed.as_ref().map(both);
         self.wanted.rev += 1;
     }
@@ -270,6 +315,7 @@ fn markers(params: &PlaceParams) -> Result<Vec<Marker>, RpcError> {
 pub struct Woken {
     pub wanted: Wanted,
     pub captures: Vec<Capture>,
+    pub bsp_request: Option<BspRequest>,
     pub end: bool,
 }
 
@@ -306,6 +352,7 @@ impl Shared {
             status,
             placed,
             life,
+            hides,
             ..
         } = &mut *inner;
         if params.keep {
@@ -325,12 +372,15 @@ impl Shared {
             w.placements = None;
             *placed = None;
             life.clear();
+            hides.clear();
+            w.bodies = None;
             w.images = Arc::default();
             (w.dressing, w.air, w.mist) = (None, None, None);
             w.ground = None;
             w.plants = Arc::default();
             w.built = Arc::default();
             w.pose = None;
+            w.eyes = Vec::new();
             *status = Status {
                 serial: w.serial,
                 name: Some(params.name.clone()),
@@ -530,6 +580,33 @@ impl Shared {
         Ok(count)
     }
 
+    /// `level.bodies`: the run's moment, in place of the one before. Refused,
+    /// as the placements are, for another open.
+    pub fn bodies(&self, params: BodiesParams) -> Result<usize, RpcError> {
+        let block = |name: &String| BlockKind::from_name(name).ok_or_else(|| invalid(format!("no placement block is named {name}")));
+        let hides = params.hides.iter().map(block).collect::<Result<BTreeSet<_>, _>>()?;
+        for b in &params.bodies {
+            if !b.at.iter().chain(b.nodes.iter().flatten()).all(|v| v.is_finite()) {
+                return Err(invalid(format!("body {}: its place is not finite", b.id)));
+            }
+        }
+        let count = params.bodies.len();
+        let mut inner = self.lock();
+        inner.is_of(params.serial, "bodies")?;
+        let moment = Moment { over: Duration::from_millis(params.over_ms.min(BODIES_OVER).into()), bodies: params.bodies };
+        inner.wanted.bodies = (count > 0 || !hides.is_empty()).then(|| Arc::new(moment));
+        if inner.hides != hides {
+            // The placements are laid anew only when others are drawn.
+            inner.hides = hides;
+            inner.lay();
+        } else {
+            inner.wanted.rev += 1;
+        }
+        drop(inner);
+        self.changed.notify_all();
+        Ok(count)
+    }
+
     /// `render.view`: a pose, or the level's opening camera again. A pose
     /// with no lens keeps the last one's.
     pub fn view(&self, params: &ViewParams) -> Result<(), RpcError> {
@@ -558,6 +635,18 @@ impl Shared {
         Ok(())
     }
 
+    /// `level.eyes`: two eyes, one, or the camera again.
+    pub fn eyes(&self, params: EyesParams) -> Result<(), RpcError> {
+        if params.eyes.len() > 2 {
+            return Err(invalid(format!("{} eyes: a headset has two", params.eyes.len())));
+        }
+        if let Some((n, why)) = params.eyes.iter().enumerate().find_map(|(n, e)| Some((n, e.problem()?))) {
+            return Err(invalid(format!("eye {n} has {why}")));
+        }
+        self.change(|inner| inner.wanted.eyes = params.eyes);
+        Ok(())
+    }
+
     pub fn resize(&self, size: (u32, u32)) {
         self.change(|inner| {
             inner.wanted.size = size;
@@ -583,6 +672,41 @@ impl Shared {
                 State::Opening | State::Ready => inner.captures.push(tx),
             }
         }
+        self.changed.notify_all();
+        Ok(rx)
+    }
+
+    /// Ask for one offscreen picture without changing the live view or
+    /// scheduling a new live frame. Never cache a sketch or a failed reload.
+    pub fn bsp_picture(
+        &self,
+        picture: BspPicture,
+    ) -> Result<mpsc::Receiver<Result<Vec<u8>, RpcError>>, RpcError> {
+        picture.check().map_err(invalid)?;
+        let (reply, rx) = mpsc::channel();
+        let mut inner = self.lock();
+        if inner.end {
+            return Err(RpcError::new(code::SHUTDOWN, "level-view is closing"));
+        }
+        let status = &inner.status;
+        if status.name.as_deref() != Some(picture.name.as_str())
+            || status.state != State::Ready
+            || status.reading
+            || status.shown != Some(status.serial)
+            || status.whole_ms.is_none()
+        {
+            return Err(RpcError::new(
+                code::UNAVAILABLE,
+                "the requested level is not ready",
+            ));
+        }
+        let serial = status.serial;
+        inner.bsp_requests.push_back(BspRequest {
+            serial,
+            picture,
+            reply,
+        });
+        drop(inner);
         self.changed.notify_all();
         Ok(rx)
     }
@@ -624,9 +748,25 @@ impl Shared {
         self.changed.notify_all();
     }
 
+    /// `level.spare`.
+    pub fn spare(&self) {
+        let mut inner = self.lock();
+        (inner.spare, inner.poked) = (true, true);
+        drop(inner);
+        self.changed.notify_all();
+    }
+
+    /// Whether `level.spare` was asked for since the last time.
+    pub fn take_spare(&self) -> bool {
+        std::mem::take(&mut self.lock().spare)
+    }
+
     /// Ends the draw loop.
     pub fn end(&self) {
-        self.lock().end = true;
+        let mut inner = self.lock();
+        inner.end = true;
+        inner.bsp_requests.clear();
+        drop(inner);
         self.changed.notify_all();
     }
 
@@ -640,12 +780,14 @@ impl Shared {
                 || inner.poked
                 || inner.wanted.rev != rev
                 || !inner.captures.is_empty()
+                || !inner.bsp_requests.is_empty()
                 || left == Some(Duration::ZERO)
             {
                 inner.poked = false;
                 return Woken {
                     wanted: inner.wanted.clone(),
                     captures: std::mem::take(&mut inner.captures),
+                    bsp_request: inner.bsp_requests.pop_front(),
                     end: inner.end,
                 };
             }
@@ -680,6 +822,117 @@ mod tests {
             objects: Vec::new(),
             keep: false,
         }
+    }
+
+    fn picture(bsp: usize) -> BspPicture {
+        BspPicture {
+            name: "first".into(),
+            bsp,
+            eye: [1.0, 2.0, 3.0],
+            forward: [1.0, 0.0, 0.0],
+            overhead: None,
+        }
+    }
+
+    fn ready(shared: &Shared) {
+        let serial = shared.open(open("first")).unwrap();
+        shared.say(serial, |s| {
+            s.state = State::Ready;
+            s.shown = Some(serial);
+            s.reading = false;
+            s.whole_ms = Some(25);
+        });
+    }
+
+    #[test]
+    fn bsp_picture_needs_the_whole_named_level() {
+        let s = Shared::default();
+        let serial = s.open(open("first")).unwrap();
+        assert_eq!(s.bsp_picture(picture(0)).unwrap_err().code, code::UNAVAILABLE);
+        s.say(serial, |status| {
+            status.state = State::Ready;
+            status.shown = Some(serial);
+            status.reading = false;
+        });
+        assert!(s.bsp_picture(picture(0)).is_err(), "only a sketch");
+        s.say(serial, |status| status.whole_ms = Some(20));
+        let mut wrong = picture(0);
+        wrong.name = "other".into();
+        assert!(s.bsp_picture(wrong).is_err());
+        let mut bad = picture(0);
+        bad.eye[0] = f32::NAN;
+        assert_eq!(s.bsp_picture(bad).unwrap_err().code, code::INVALID_PARAMS);
+    }
+
+    #[test]
+    fn bsp_picture_takes_one_per_wake_and_leaves_the_live_view_alone() {
+        let s = Shared::default();
+        ready(&s);
+        let before = s.wait(0, None).wanted;
+        let first = s.bsp_picture(picture(2)).unwrap();
+        let second = s.bsp_picture(picture(3)).unwrap();
+        for (index, rx) in [(2, first), (3, second)] {
+            let wake = s.wait(before.rev, Some(Instant::now()));
+            assert_eq!(wake.wanted.rev, before.rev);
+            assert_eq!(wake.wanted.pose, before.pose);
+            assert_eq!(wake.wanted.size, before.size);
+            assert!(wake.captures.is_empty());
+            wake.bsp_request.unwrap().answer(&s, |request| {
+                assert_eq!(*request, picture(index));
+                Ok(vec![index as u8])
+            });
+            assert_eq!(rx.try_recv().unwrap().unwrap(), [index as u8]);
+        }
+        assert!(s.wait(before.rev, Some(Instant::now())).bsp_request.is_none());
+    }
+
+    #[test]
+    fn bsp_picture_rejects_reopens_during_or_before_draw() {
+        let s = Shared::default();
+        ready(&s);
+        let drawing = s.bsp_picture(picture(0)).unwrap();
+        let queued = s.bsp_picture(picture(1)).unwrap();
+        s.wait(0, None).bsp_request.unwrap().answer(&s, |_| {
+            ready(&s);
+            Ok(vec![255])
+        });
+        s.wait(0, None).bsp_request.unwrap().answer(&s, |_| panic!("stale"));
+        for rx in [drawing, queued] {
+            assert_eq!(rx.try_recv().unwrap().unwrap_err().code, code::UNAVAILABLE);
+        }
+    }
+
+    #[test]
+    fn a_spare_that_was_asked_for_is_taken_once() {
+        let s = Shared::default();
+        assert!(!s.take_spare());
+        s.spare();
+        assert!(s.take_spare() && !s.take_spare());
+    }
+
+    #[test]
+    fn a_headsets_eyes_are_looked_through_until_there_are_none() {
+        let s = Shared::default();
+        s.open(open("first")).unwrap();
+        let eye = |x| Eye { at: [x, 0.0, 1.0], forward: [1.0, 0.0, 0.0], up: [0.0, 0.0, 1.0], lens: [-1.2, 0.9, 1.0, -1.1] };
+        s.eyes(EyesParams { eyes: vec![eye(0.0), eye(0.02)] }).unwrap();
+        assert_eq!(s.wait(0, None).wanted.eyes.len(), 2);
+        for bad in [
+            vec![eye(0.0); 3],
+            vec![Eye { lens: [0.5, 0.5, 1.0, -1.0], ..eye(0.0) }],
+            vec![Eye { up: [2.0, 0.0, 0.0], ..eye(0.0) }],
+            vec![Eye { at: [f32::NAN, 0.0, 0.0], ..eye(0.0) }],
+        ] {
+            assert!(s.eyes(EyesParams { eyes: bad }).is_err());
+        }
+        assert_eq!(s.wait(0, None).wanted.eyes.len(), 2, "a refused call changes nothing");
+        s.open(OpenParams { keep: true, ..open("first") }).unwrap();
+        assert_eq!(s.wait(0, None).wanted.eyes.len(), 2);
+        s.eyes(EyesParams::default()).unwrap();
+        assert!(s.wait(0, None).wanted.eyes.is_empty());
+        s.eyes(EyesParams { eyes: vec![eye(0.0)] }).unwrap();
+        s.open(open("second")).unwrap();
+        assert!(s.wait(0, None).wanted.eyes.is_empty(), "another level is not looked at from there");
     }
 
     /// The open level's edited copy keeps all that was given for it, and
@@ -1025,6 +1278,46 @@ mod tests {
         assert!(s.life(&late).is_err(), "of an open that is not the level's");
         s.open(open("second")).unwrap();
         assert_eq!(at(), None);
+    }
+
+    #[test]
+    fn a_run_stands_in_for_the_placements_it_moves() {
+        use super::super::wire::{Body, Placement};
+        let s = Shared::default();
+        s.open(open("first")).unwrap();
+        let (scenery, vehicles) = (BlockKind::Scenery.name(), BlockKind::Vehicles.name());
+        let placed = |block: &str| Placement {
+            block: block.into(),
+            index: 0,
+            position: [0.0; 3],
+            axes: [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]],
+            scale: 1.0,
+            object: 7,
+        };
+        s.place(PlaceParams { serial: 1, placements: vec![placed(scenery), placed(vehicles)] }).unwrap();
+        let laid = || s.wait(0, None).wanted.placements.unwrap();
+        let run = |hides: &[&str], x: f32| BodiesParams {
+            serial: 1,
+            over_ms: 60_000,
+            hides: hides.iter().map(|h| (*h).to_owned()).collect(),
+            bodies: vec![Body { id: 1, object: 7, at: [x; 13], nodes: Vec::new(), colours: None }],
+        };
+        assert_eq!(s.bodies(run(&[vehicles], 1.0)), Ok(1));
+        let first = laid();
+        assert_eq!(first.iter().map(|m| m.block).collect::<Vec<_>>(), [BlockKind::Scenery]);
+        s.bodies(run(&[vehicles], 2.0)).unwrap();
+        assert!(Arc::ptr_eq(&first, &laid()), "nothing of the placements changed");
+        let moment = s.wait(0, None).wanted.bodies.unwrap();
+        assert_eq!((moment.bodies[0].at[0], moment.over), (2.0, Duration::from_secs(1)));
+        assert!(s.bodies(run(&["nothing"], 1.0)).is_err());
+        assert!(s.bodies(run(&[], f32::NAN)).is_err());
+        assert!(s.bodies(BodiesParams { serial: 9, ..BodiesParams::default() }).is_err());
+        s.bodies(BodiesParams { serial: 1, ..BodiesParams::default() }).unwrap();
+        assert_eq!(laid().len(), 2, "the level is its placements again");
+        assert!(s.wait(0, None).wanted.bodies.is_none());
+        s.bodies(run(&[vehicles], 1.0)).unwrap();
+        s.open(open("second")).unwrap();
+        assert!(s.wait(0, None).wanted.bodies.is_none());
     }
 
     #[test]

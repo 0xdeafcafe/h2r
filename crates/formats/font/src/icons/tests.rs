@@ -678,6 +678,25 @@ fn button_font() -> Vec<u8> {
 }
 
 #[test]
+fn package_picture_uses_filler_without_overwriting_other_glyphs() {
+    let data = button_font();
+    let font = Font::parse(&data).unwrap();
+    let draw = |height| picture(&[0, 0, 255, 255], 1, 1, height);
+    let unit = PICTURE_UNITS.start;
+    assert!(picture_replacement(&font, 0, 0xe3ff, draw).is_none());
+    assert!(picture_replacement(&font, 0, 0xe100, draw).is_none());
+    let new = picture_replacement(&font, 0, unit, draw).unwrap();
+    assert_eq!((new.width, new.height, new.advance, new.y_offset), (18, 18, 18, Some(17)));
+    let out = apply(&data, &[new]).unwrap();
+    let patched = Font::parse(&out).unwrap();
+    patched.validate().unwrap();
+    assert_eq!(patched.glyph_index(0xe3ff), font.glyph_index(0xffff));
+    assert_eq!(patched.glyph(0xe100).unwrap().pixels, font.glyph(0xe100).unwrap().pixels);
+    assert_eq!(patched.glyph(unit).unwrap().pixels, vec![0xf00f; 18 * 18]);
+    assert!(picture_replacement(&patched, 0, unit, draw).is_none());
+}
+
+#[test]
 fn replacements_add_every_set_beside_the_retail_glyphs() {
     let data = button_font();
     let font = Font::parse(&data).unwrap();

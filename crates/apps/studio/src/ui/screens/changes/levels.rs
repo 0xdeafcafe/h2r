@@ -138,7 +138,7 @@ impl Levels {
         let cells = fits(&FITS, room[0]);
         let columns: Vec<Column<'_>> = cells.iter().map(|c| COLUMNS[*c]).collect();
         let sorted = self.sort.and_then(|(by, down)| cells.iter().position(|c| *c == by).map(|n| (n, down)));
-        let look = Look { id: "changes-levels", size: room, columns: &columns, cells, sorted };
+        let look = Look { actions: false, id: "changes-levels", size: room, columns: &columns, cells, sorted };
         let all = self.keys();
         let lead = cx.app.changes_page.reached().cloned();
         let hit = self.table.draw(

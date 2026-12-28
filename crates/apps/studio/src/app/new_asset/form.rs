@@ -1,6 +1,7 @@
 //! What New picture asks before a picture is made or brought in: the kinds
 //! there are, the name and the tag, and the package it is kept in.
 
+use std::cell::RefCell;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
@@ -16,6 +17,9 @@ use crate::app::App;
 use crate::app::into_package::{CopyRefusal, package_dir, refusal};
 #[cfg(feature = "native")]
 use crate::imagegen::Alpha;
+
+mod staging;
+pub use staging::Staged;
 
 /// One thing the window can make.
 pub struct AssetKind {
@@ -156,17 +160,17 @@ const CHECK_EVERY: Duration = Duration::from_secs(2);
 /// until the question changes or it is old.
 #[derive(Default)]
 pub struct TargetCheck {
-    asked: Option<(Instant, String, Made, String)>,
+    asked: Option<(Instant, PathBuf, String, Made, String)>,
     answer: Option<Result<Target, String>>,
 }
 
 impl TargetCheck {
     pub fn get(&mut self, data_root: &Path, package: &str, made: Made, tag: &str) -> Result<Target, String> {
-        let same = self.asked.as_ref().is_some_and(|(at, p, m, t)| {
-            at.elapsed() < CHECK_EVERY && p == package && *m == made && t == tag
+        let same = self.asked.as_ref().is_some_and(|(at, data, p, m, t)| {
+            at.elapsed() < CHECK_EVERY && data.as_path() == data_root && p == package && *m == made && t == tag
         });
         if !same {
-            self.asked = Some((Instant::now(), package.to_owned(), made, tag.to_owned()));
+            self.asked = Some((Instant::now(), data_root.to_owned(), package.to_owned(), made, tag.to_owned()));
             self.answer = None;
         }
         self.answer.get_or_insert_with(|| check_target(data_root, package, made, tag)).clone()
@@ -194,9 +198,8 @@ pub fn keep_tag(made: &str, name: &str) -> Result<String, String> {
 
 /// The package chooser belongs to one draft. Its selected id stays in the
 /// form so opening a picture through the API and drawing it agree.
-#[derive(Default)]
+#[derive(Clone, Debug, Default)]
 pub(crate) struct PackageDraft {
-    pub choosing: bool,
     pub creating: bool,
     pub query: String,
     pub name: String,
@@ -244,6 +247,9 @@ pub fn keep_words(e: &CopyRefusal) -> String {
 #[derive(Default)]
 pub struct NewAsset {
     pub form: Form,
+    pub staged: Option<Staged>,
+    staged_revision: u64,
+    staged_check: RefCell<TargetCheck>,
     #[cfg(feature = "native")]
     pub made: Vec<Pending>,
 }
@@ -347,5 +353,93 @@ mod tests {
         assert_eq!(kind("icon").unwrap().size, (256, 256));
         assert!(kind("model").is_none());
         assert!(KINDS.iter().all(|k| !k.folder.is_empty() && !k.preface.is_empty()));
+    }
+
+    fn picture_draft() -> (tempfile::TempDir, App, PathBuf, Vec<u8>) {
+        let temp = tempfile::tempdir().unwrap();
+        let data = temp.path().join("data");
+        let source = temp.path().join("Relay Paint.png");
+        let rgba = [10, 20, 30, 128].repeat(8 * 4);
+        std::fs::write(&source, bitmap_edit::encode_png(8, 4, &rgba).unwrap()).unwrap();
+        let mut app = App::new();
+        app.set_data_root(data);
+        (temp, app, source, rgba)
+    }
+
+    #[test]
+    fn staging_writes_nothing_and_keep_opens_the_previewed_pixels() {
+        let (_temp, mut app, source, rgba) = picture_draft();
+        let root = app.data_root().join(::workspace::PACKAGES_DIR);
+        app.stage_picture(&source).unwrap();
+        let staged = app.new_asset.staged.as_ref().unwrap();
+        assert_eq!((staged.file.as_str(), staged.width, staged.height), ("Relay Paint.png", 8, 4));
+        assert!(staged.alpha);
+        assert_eq!(staged.rgba.as_ref(), rgba.as_slice());
+        let revision = staged.revision;
+        assert_eq!(app.new_asset.form.name, "relay_paint");
+        assert_eq!(app.staged_package(), "scratch");
+        assert_eq!(app.staged_target().unwrap(), r"textures\relay_paint");
+        assert!(!root.join("scratch").exists());
+
+        app.new_asset.form.name = "relay_badge".to_owned();
+        app.new_asset.form.kind = KINDS.iter().position(|k| k.id == "icon").unwrap();
+        assert_eq!(app.staged_target().unwrap(), r"ui\icons\relay_badge");
+        std::fs::remove_file(&source).unwrap();
+        app.keep_staged_picture().unwrap();
+        assert!(app.new_asset.staged.is_none());
+
+        let own = app.own_picture(app.visible_doc().unwrap()).unwrap();
+        assert_eq!(own.package, "scratch");
+        assert_eq!(own.tag, r"bitm:ui\icons\relay_badge");
+        let saved = std::fs::read(root.join("scratch").join(own.source)).unwrap();
+        assert_eq!(crate::app::picture_files::read(&saved).unwrap().rgba, rgba);
+
+        let opaque = [10, 20, 30, 255].repeat(8 * 4);
+        std::fs::write(&source, bitmap_edit::encode_png(8, 4, &opaque).unwrap()).unwrap();
+        app.stage_picture(&source).unwrap();
+        let staged = app.new_asset.staged.as_ref().unwrap();
+        assert!(!staged.alpha);
+        assert!(staged.revision > revision);
+    }
+
+    #[test]
+    fn keep_checks_for_a_new_collision_and_retains_the_draft() {
+        let (_temp, mut app, source, _) = picture_draft();
+        let package = app.data_root().join(::workspace::PACKAGES_DIR).join("mine");
+        std::fs::create_dir_all(package.join("bitmaps")).unwrap();
+        let manifest = "[package]\nformat = 1\nid = \"mine\"\nname = \"Mine\"\n";
+        std::fs::write(package.join(MANIFEST_FILE), manifest).unwrap();
+        app.stage_picture(&source).unwrap();
+        app.new_asset.form.package = "gone".into();
+        assert!(app.staged_target().unwrap_err().contains("no package"));
+        app.new_asset.form.package = "mine".into();
+        assert_eq!(app.staged_package(), "mine");
+        assert_eq!(app.staged_target().unwrap(), r"textures\relay_paint");
+
+        let path = package.join("bitmaps/relay_paint.png");
+        let bytes = bitmap_edit::encode_png(8, 4, &[55; 8 * 4 * 4]).unwrap();
+        std::fs::write(&path, &bytes).unwrap();
+        assert!(app.keep_staged_picture().unwrap_err().contains("exists"));
+        assert_eq!(std::fs::read(path).unwrap(), bytes);
+        assert_eq!(std::fs::read_to_string(package.join(MANIFEST_FILE)).unwrap(), manifest);
+        assert!(app.new_asset.staged.is_some());
+    }
+
+    #[test]
+    fn disc_marked_and_damaged_pictures_leave_the_current_preview() {
+        let (temp, mut app, source, _) = picture_draft();
+        app.stage_picture(&source).unwrap();
+        let staged = app.new_asset.staged.clone().unwrap();
+        let marked = temp.path().join("Disc.png");
+        let png = std::fs::read(&source).unwrap();
+        std::fs::write(&marked, content::disc_mark::seal_png(&png).unwrap()).unwrap();
+        assert!(app.stage_picture(&marked).unwrap_err().contains("built from your disc"));
+
+        std::fs::write(&source, b"damaged").unwrap();
+        assert!(app.stage_picture(&source).is_err());
+        let current = app.new_asset.staged.as_ref().unwrap();
+        assert_eq!(current.revision, staged.revision);
+        assert!(std::sync::Arc::ptr_eq(&current.rgba, &staged.rgba));
+        assert_eq!(app.new_asset.form.name, "relay_paint");
     }
 }

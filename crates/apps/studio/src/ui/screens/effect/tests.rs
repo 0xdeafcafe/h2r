@@ -121,6 +121,18 @@ fn an_effect_opens_as_a_picture_over_its_timeline() {
         assert!(h.scene.find(part).is_ok(), "{part}");
     }
 
+    let before = app.shown_tags().rev();
+    // The local fixture has the burst. The running level in this test
+    // has an earlier build without it.
+    app.shown_tags_mut().live_datums = Some(std::sync::Arc::default());
+    frames(&mut h, &mut app, 2);
+    click(&mut h, &mut app, "screen-effect>###effect-needs");
+    assert!(h.scene.find("screen-effect>###effect-reload").is_ok());
+    assert!(h.scene.find("pane-effect-timeline>##effect-snap").is_ok());
+    click(&mut h, &mut app, "screen-effect>###effect-local");
+    assert_eq!(app.shown_tags().rev(), before);
+    assert!(h.scene.find("screen-effect>###effect-reload").is_err());
+
     // Its fields are a press away, and the tag's own screen has them.
     click(&mut h, &mut app, "tools-effect>###effect-view-1");
     assert_eq!(front(&app, app.front_page()), None);

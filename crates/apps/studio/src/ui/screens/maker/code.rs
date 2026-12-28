@@ -86,7 +86,7 @@ fn unnamed(app: &App) -> Option<String> {
 
 fn run_off(app: &App) -> Option<String> {
     if !sandbox_available() {
-        return Some("A script runs only inside macOS's sandbox, which is not here".to_owned());
+        return Some("A script runs only inside a sandbox, and this system has none".to_owned());
     }
     unnamed(app).or_else(|| last(app).filter(|r| r.state_name() == "running").map(|_| "It is running".to_owned()))
 }
@@ -105,7 +105,7 @@ fn start(app: &mut App) {
     app.maker.ui.said = app.make_code_run(&script, &name, &values).err().map(|e| Err(e.why));
 }
 
-/// Asks Chat to write the script. A picture's is told what the game's own
+/// Asks the assistant to write the script. A picture's is told what the game's own
 /// one that was last worked on measures, never what it shows.
 fn ask(app: &mut App) -> Result<String, String> {
     let ui = &app.maker.ui;
@@ -120,11 +120,11 @@ fn ask(app: &mut App) -> Result<String, String> {
     };
     let like = like.as_ref().map(|(bitmap, image, game, brief)| (bitmap.as_str(), *image, game.as_str(), brief.clone()));
     let (words, _) = app.make_code_ask(&name, made_word(made), &script, like, None)?;
-    app.ask_chat(words);
-    Ok("Chat was asked to write it. Run it once it is saved".to_owned())
+    app.ask_assistant(words)?;
+    Ok("The assistant was asked to write it. Run it once it is saved".to_owned())
 }
 
-/// Has Chat write the script, once it has a name and a place.
+/// Has the assistant write the script, once it has a name and a place.
 pub(super) fn have_written(app: &mut App) {
     if unnamed(app).is_none() {
         let said = ask(app);
@@ -149,7 +149,7 @@ pub(super) fn tools(cx: &mut Cx<'_, '_>) {
     }
     bar::gap(ui);
     let why = unnamed(cx.app);
-    let chat = Tool::new("maker-ask", Icon::Script, "Have Chat write it", "Asks Chat for a script by that name, saved where you said");
+    let chat = Tool::new("maker-ask", Icon::Script, "Have it written", "Asks the assistant for a script by that name, saved where you said");
     if chat.key(Bound::Panel(AGAIN_KEY)).off(why.as_deref()).show(ui) {
         have_written(cx.app);
     }
@@ -270,7 +270,7 @@ impl Code {
     pub(super) fn draw(&mut self, cx: &mut Cx<'_, '_>, room: [f32; 2]) {
         let ui = cx.ui;
         let Some(run) = last(cx.app) else {
-            let hint = "Say at the right what it is called and where its script is, then Run it. Chat can write the script";
+            let hint = "Say at the right what it is called and where its script is, then Run it. The assistant can write the script";
             feedback::empty(ui, "maker-code-none", Icon::Script, "A script of yours draws the picture or writes the sound", hint, None, room);
             return;
         };
@@ -331,15 +331,18 @@ impl Code {
         Property { id: "maker-script-row", tip, ..Property::default() }.show(ui, |w, _| {
             let off = (!cx.studio.dialogs).then_some("File pickers open in the window only");
             let choose = Button::new("maker-script-choose", "Choose\u{2026}", "Picks the script").beside_field().off(off);
-            let side = choose.natural(ui) + space::ICON;
+            let side = choose.natural(ui) + space::icon();
             let mut to = cx.app.maker.ui.script.clone();
-            let mut set = TextField::new("maker-script", tip, "/path/to/rust_plate.go", (w - side).max(1.0)).show(ui, &mut to);
-            ui.same_line_with_spacing(0.0, space::ICON);
-            if choose.show(ui)
-                && let Some(file) = FileDialog::new().set_title("Choose a script").add_filter("Go", &["go"]).pick_file()
-            {
-                (to, set) = (file.display().to_string(), true);
-            }
+            let set = bar::action_group_spaced(ui, space::icon(), |row| {
+                let width = (w - side).max(1.0);
+                let mut set = row.item(width, |ui| TextField::new("maker-script", tip, "/path/to/rust_plate.go", width).show(ui, &mut to));
+                if row.show(choose)
+                    && let Some(file) = FileDialog::new().set_title("Choose a script").add_filter("Go", &["go"]).pick_file()
+                {
+                    (to, set) = (file.display().to_string(), true);
+                }
+                set
+            });
             if set {
                 let ui = &mut cx.app.maker.ui;
                 (ui.script, ui.said) = (to, None);
@@ -383,7 +386,7 @@ impl Code {
         let to = last(cx.app).is_some().then(|| keep::target(cx.app, made, usual).ok().flatten()).flatten();
         if let Some(to) = to {
             let dir = recipe_dir(&to.dir, &to.file);
-            let at = dir.strip_prefix(&to.dir).unwrap_or(&dir).to_string_lossy().replace('\\', "/");
+            let at = hostfs::slash_path(dir.strip_prefix(&to.dir).unwrap_or(&dir));
             keep::words(cx, Level::Info, &format!("Keep adds {} and {}, and the script, its values and its record in {at}/", to.tag, to.file));
             if dir.exists() {
                 keep::words(cx, Level::Warning, &format!("{at}/ has another tag's recipe"));

@@ -1,9 +1,13 @@
 //! Packages in the browser (docs/apps/studio-web/web-editor.md,
 //! "Packages"): the `package.*` calls the screens make, answered from the
 //! page's own files, and where a change or a file of a package opens. The
-//! reads and writes are `app::package_doc`'s, the native build's own. What
-//! needs a whole disc or a game that runs is refused with why.
+//! reads and writes are `app::package_doc`'s, the native build's own. A build
+//! is the page's (`app::package_levels`), and answers once it is over. What
+//! needs a game that runs is refused with why.
 
+use std::collections::{BTreeMap, BTreeSet};
+
+use content::disc_mark::{Refused, Way};
 use content::package::{Item, Kind, MapScope, Maps};
 use serde_json::{Value, json};
 
@@ -15,8 +19,6 @@ use super::rules_edit::Replacement;
 use super::shell::{Dest, Doc};
 use super::tag_api::find_tag;
 
-/// Why no level is built here.
-pub(crate) const NO_BUILD: &str = "Not in the browser: a level is built where the whole disc can be read. Export the package and open it in h2studio";
 /// Why nothing is played here.
 pub(crate) const NO_PLAY: &str = "Not in the browser: a page cannot start the game or reach one that runs";
 
@@ -64,7 +66,7 @@ impl App {
                 package_doc::picture_of(&data, id, Some((std::path::Path::new(&name), bytes)))
             }
             m::PACKAGE_PICTURE if params["clear"] == true => package_doc::picture(&data, text(params, "id")?, None),
-            m::PACKAGE_BUILD => Err(Refusal::Refused(NO_BUILD.to_owned())),
+            m::PACKAGE_BUILD => self.build_package(text(params, "id")?, params["map"].as_str()),
             m::PACKAGE_PLAY => Err(Refusal::Refused(NO_PLAY.to_owned())),
             _ => Err(Refusal::Refused(format!("Not in the browser: {method}"))),
         }
@@ -76,6 +78,28 @@ impl App {
             return Some(UNSORTED_OFF.to_owned());
         }
         package_doc::archive::exportable(&self.data_root(), None, id).err().map(|why| why.to_string())
+    }
+
+    /// Why an item source cannot be exported, including a marked input of
+    /// that item. Package-wide refusals are returned by `export_off`.
+    pub(crate) fn export_file_findings(&self, id: &str) -> BTreeMap<String, Vec<String>> {
+        let Ok((loaded, _)) = package_doc::loaded_local(&self.data_root(), id) else {
+            return BTreeMap::new();
+        };
+        let manifest = &loaded.package.manifest;
+        let marked: BTreeSet<_> = package_doc::archive::marked_files(&loaded).collect();
+        let mut findings: BTreeMap<String, Vec<String>> = BTreeMap::new();
+        for item in &manifest.items {
+            let Some(source) = &item.source else { continue };
+            for file in item.files().filter(|file| marked.contains(file)) {
+                let why = Refused { name: format!("{file} in {}", manifest.package.name), way: Way::Export }.to_string();
+                let reasons = findings.entry(source.clone()).or_default();
+                if !reasons.contains(&why) {
+                    reasons.push(why);
+                }
+            }
+        }
+        findings
     }
 
     /// Text for the Log that the status bar does not say.
@@ -142,6 +166,10 @@ impl App {
     fn open_item(&mut self, package: &str, n: usize, map: Option<&str>) -> Result<(), String> {
         let (loaded, dir) = package_doc::loaded_local(&self.data_root(), package).map_err(|e| e.to_string())?;
         let item: Item = loaded.package.manifest.items.get(n).cloned().ok_or_else(|| format!("{package} has no item {n}"))?;
+        // A camera track opens with no level open.
+        if item.kind == Kind::Tag && self.open_source_asset(&format!("item:{package}:{n}"), true) {
+            return Ok(());
+        }
         match (item.kind, &item.source) {
             (Kind::Rules, Some(file)) => {
                 if self.rules_replace(Replacement::Path(dir.join(file)))? {
@@ -149,6 +177,10 @@ impl App {
                 }
                 Ok(())
             }
+            (Kind::Playlist, Some(file)) => self.open_playlist_item(&dir.join(file)),
+            // A sound opens with its tracks, when it was made here, or as it is.
+            (Kind::Data, Some(file)) if file.ends_with(".mix.yaml") => self.mix_open(&dir.join(file)).map(drop),
+            (Kind::Sound, Some(file)) if !file.ends_with(::sound_edit::mouths::EXTENSION) => self.mix_open_item(package, file).map(drop),
             // One a package adds is painted with no level open.
             (Kind::Bitmap, _) => {
                 let opened = self.open_source_asset(&format!("item:{package}:{n}"), true);

@@ -4,12 +4,13 @@ Status: Built, in the desktop window and in the browser, which has no maker of p
 
 ```mermaid
 flowchart LR
-  E[File > New picture..., command pane] --> K[name, use, size, package]
+  E[New > Picture > Continue] --> K[name, use, size, package]
   K --> P[Paint it]
   K --> G[Start from one in the game: its size and use]
   K --> F[Bring one in: a file]
   K --> M[Have one made: words]
-  P & G & F & M --> D[(the package's own picture, open to paint)]
+  F --> Q[Preview] --> R[Keep and open] --> D
+  P & G & M --> D[(the package's own picture, open to paint)]
   M --> V[Make: four to choose from]
 ```
 
@@ -24,13 +25,14 @@ A model is not made here: Codex draws pictures, not meshes. `asset.kinds` says s
 
 ## The page
 
-One page of the strip (`new-asset`, [frame.md](frame.md#tool-pages)).
+The `new-asset` [tool page](frame.md#tool-pages) opens with the Library on the left
+and Properties on the right. Wrap becomes available once the picture opens.
 
 | Part | Does |
 |---|---|
 | Paint it | an empty picture of the size, open on [Picture](design/picture.md) |
 | Start from one in the game | the size and the use of a picture you pick. None of its pixels go into the package |
-| Bring one in | a file, at its own size. A file dropped on the page does the same |
+| Bring one in | Choose or drop a file to preview it at its own size. Inspect colour and alpha, then use **Keep and open** (K) to write the checked name and destination. **Back** leaves the preview without saving |
 | Have one made | what it is, in words, and an art brief. The picture opens at **Make**, with the words in it |
 | Name, Used as, Kept in | the tag's name and folder, what it is for (texture, icon, decal, sprite) and a local package or a new one. What is wrong with one stands under it, and the ways are off until it is put right |
 | Picture | its size, and what it is kept as: its kind, its smaller copies and the most it takes |
@@ -51,22 +53,21 @@ One page of the strip (`new-asset`, [frame.md](frame.md#tool-pages)).
 
 The name is the first four words of the prompt (lowercase, `_`), or the one given. The package is the one given, else the edit target; `asset.new.keep` without `package` keeps into that package, else the edit target as it is then.
 
-The **Destination** panel in New tag (`src/ui/destination.rs`)
-starts with the draft’s local package or the active edit target. Otherwise,
-choose a package from the list. Long lists have a search field. If the chosen
-package disappears, Studio asks for a destination again and keeps the draft.
+**Saves to** in New tag (`src/ui/destination.rs`) starts with the draft’s
+local package or the active edit target. Choose a package in the drop-down
+or search a long list. If the chosen package disappears, Studio asks for a
+destination again and keeps the draft.
 
-**New package** reveals the name field. It opens automatically when there
-are no local packages. **Create package** creates an empty package and
-selects it for this draft. The workspace edit target stays unchanged.
-**Keep** or **Create tag** writes the asset in a separate step.
+**New package…** inside the drop-down offers an unused name. **Make**
+creates an empty package and selects it for this draft. The workspace edit
+target stays unchanged. **Create tag** writes the tag in a separate step.
 
 ## Rules
 
 | Rule | Detail |
 |---|---|
-| No retail pictures | No reference goes with the job; nothing of the disc reaches the generator. A picture meant to look like Halo 2 takes a brief first (the page's Art brief field) ([art bible skill](../../../.claude/skills/h2-art-bible/SKILL.md)) |
-| Owner's Keep | `asset.new.keep` is `scope::OWNER_ONLY`. The Chat makes and previews; the owner keeps |
+| References | Have one made takes words and an art brief. **New picture from references...** opens [Make](asset-makers.md#the-make-page). Agents never send disc pictures by themselves. A person who picks one in Studio can send it by pressing Make. |
+| Owner's Keep | `asset.new.keep` is `scope::OWNER_ONLY`. The assistant makes and previews; the owner keeps |
 | Storage | As `import.bitmap` writes: compressed with its mips, or whole at one size for an icon ([picture.md](design/picture.md#how-it-is-kept)). A new tag is a Shape change: a game takes it by a build and a load |
 | One at a time | One image job runs at a time; a second `asset.new` while one runs is refused until it finishes |
 | Other sources | With `H2_IMAGEGEN=fake` or `openai` the same page and methods run on that source; the Codex checks are skipped |
@@ -78,15 +79,16 @@ Every entry point opens one New tag flow (`App::open_new_tag`,
 
 | Entry point | Scope | Prefill |
 |---|---|---|
-| Library, **New tag** | All scenarios, or the open map | the selected tag's folder and type, else the type a `bipd:` search names |
-| Viewport **More > New scenario tag…** and its key | the open map | the page in front |
+| File > New > New tag... or New > Tag | All levels | the page in front, with any draft kept while switching kinds |
+| Library, **New tag** | All levels, or the open map | the selected tag's folder and type, else the type a `bipd:` search names |
+| Viewport **More > New level tag…** and its key | the open map | the page in front |
 | UI screens **New screen tag…** | Main menu | the page in front |
 | HUD **New HUD tag…** | the HUD's map | the page in front |
-| `shell.dialog {id:"new-tag"}` | All scenarios | the page in front |
-| Tag header **More > New tag…** | the link's own scope: All scenarios for a tag that reaches every map, the map for a level's tag (`frame::Scope`), never the loaded map's alone | the link's folder and type (`ui/frame/tag_header.rs`) |
+| `shell.dialog {id:"new-tag"}` | All levels | the page in front |
+| Tag header **More > New tag…** | the link's own scope: All levels for a tag that reaches every map, the map for a level's tag (`frame::Scope`), never the loaded map's alone | the link's folder and type (`ui/frame/tag_header.rs`) |
 
 **Applies to** is a choice when another scope is valid: a data tag's
-dialog offers All scenarios, the map it opened on and the loaded map
+dialog offers All levels, the map it opened on and the loaded map
 (`NewTagScope::choices`). A screen or HUD tag's scope is fixed. The check
 runs again on the chosen scope before **Create tag**.
 
@@ -98,9 +100,10 @@ outside the scope's own (`ui\screens\`, `ui\hud\`) does too; a package that
 is not local leaves the destination to the edit target.
 
 The path field takes the keyboard with its caret after a prefilled folder
-(`NewTagDraft::caret_end`), so the first key starts the name. Until the
-path has a name the dialog says what is missing; a complete one is shown as
-the tag it creates. `new_tag_path` names each mistake: no name after the
+(`NewTagDraft::caret_end`), so the first key starts the name. Without a folder,
+Studio selects a suggested path for the tag type. The footer explains a
+disabled **Create tag**. Inline validation starts on leaving the field or
+trying to submit. `new_tag_path` names each mistake, including no name after the
 folder, a `..` or `.` part ("Use a relative tag path without “..”"), a
 leading `\`, an empty folder, a part starting with a dot or ending with a
 dot or space, or a character a file name cannot hold. A diagnosis with an
@@ -114,10 +117,10 @@ whose data is its imported payload (`bitm`, `snd!`, `ugh!`, `mode`, `hlmt`,
 `coll`, `phmo`, `jmad`) is refused by name: import it or make it with an
 [asset maker](asset-makers.md). New tag never writes one blank. A refusal
 of the inputs keeps the dialog open with the reason and the draft intact,
-and **Create tag** stays off until an input changes. A failure of the disk
-or the package (`CopyRefusal::Failed`, from the check or the write) is
-shown apart from it: the inputs stay, and **Retry** checks again and
-writes. **Cancel** writes nothing.
+and **Create tag** stays off until an input changes. **Create tag** repeats
+a failed disk or package check. If that attempt
+fails, the dialog keeps the inputs and offers **Retry**. **Cancel** leaves
+the tag unwritten.
 
 **Create tag** (`App::submit_new_tag`) writes the defaults into the
 package and opens the item through `App::go`, as any link to it opens it.

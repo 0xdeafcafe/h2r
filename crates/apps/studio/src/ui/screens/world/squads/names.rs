@@ -4,11 +4,17 @@
 use scenario_edit::encounters::{self as enc, EncounterState, Finding, Severity, Target};
 use scenario_edit::{BlockKind, TagRef};
 
-use crate::app::App;
+use dear_imgui_rs::Ui;
+
+use crate::app::{App, EncounterAction};
 use crate::ui::kit::icon::Icon;
+use crate::ui::kit::menu::MenuRow;
+use crate::ui::kit::rename::Draft;
+use crate::ui::kit::tips::Bound;
+use crate::ui::kit::tokens::size;
 use crate::viewport::encounters::{area_of, squad_of};
 
-pub(super) const TEAMS: [&str; 8] = ["Default", "Player", "Human", "Covenant", "Flood", "Sentinel", "Heretic", "Prophet"];
+pub(in crate::ui::screens) const TEAMS: [&str; 8] = ["Default", "Player", "Human", "Covenant", "Flood", "Sentinel", "Heretic", "Prophet"];
 pub(super) const COMBAT: [&str; 5] = ["None", "Asleep", "Idle", "Alert", "Combat"];
 /// What an area of an order is for.
 pub(super) const KINDS: [&str; 3] = ["", "search", "goal"];
@@ -20,6 +26,51 @@ pub(super) struct Names {
     pub groups: Vec<String>,
     pub zones: Vec<String>,
     pub orders: Vec<String>,
+}
+
+/// The names a person can change. A starting location's name is a
+/// read-only string ID, and firing points have ordinal labels.
+pub(super) fn can_rename(target: Target) -> bool {
+    enc::fields(target).iter().any(|field| field.name == "name" && !field.read_only)
+}
+
+pub(super) fn draft(state: &EncounterState, target: Target) -> Option<Draft<Target>> {
+    if !can_rename(target) {
+        return None;
+    }
+    let enc::Val::Text(name) = state.now.get(target, "name").ok()? else { return None };
+    Some(Draft::new(target, &name))
+}
+
+pub(super) fn rename_row(
+    ui: &Ui,
+    state: &EncounterState,
+    target: Target,
+    id: &str,
+    naming: &mut Option<Draft<Target>>,
+    acts: &mut Vec<EncounterAction>,
+) -> bool {
+    let Some(draft) = naming.as_mut().filter(|draft| draft.of == target) else { return false };
+    let answer = draft.row_checked(ui, &format!("{id}-rename"), size::ROW, |name| validate(state, target, name));
+    if let Some(answer) = answer {
+        *naming = None;
+        if let Some(name) = answer {
+            acts.push(rename_action(target, name));
+        }
+    }
+    true
+}
+
+pub(super) fn rename_menu(ui: &Ui) -> bool {
+    MenuRow::new("squad-rename", "Rename").icon(Icon::Label).does("Changes the name shown here").key(Bound::Own("F2")).show(ui)
+}
+
+pub(super) fn validate(state: &EncounterState, target: Target, name: &str) -> Result<(), String> {
+    state.now.check_rename(target, name).map_err(|why| why.to_string())
+}
+
+pub(super) fn rename_action(target: Target, name: String) -> EncounterAction {
+    EncounterAction::Set { target, fields: vec![("name".into(), enc::Val::Text(name))] }
 }
 
 /// A tag path's last part.
@@ -79,13 +130,17 @@ impl Names {
 /// Who member `i` of squad `s` is, and what it carries: its own, else its
 /// squad's.
 pub(super) fn member(state: &EncounterState, names: &Names, s: usize, i: usize) -> String {
-    let Some(squad) = state.now.squads.get(s) else { return String::new() };
-    let Some(raw) = squad.starts.get(i) else { return String::new() };
+    let (who, weapon) = member_parts(state, names, s, i);
+    weapon.map_or_else(|| who.to_owned(), |w| format!("{who}, {w}"))
+}
+
+pub(super) fn member_parts<'a>(state: &EncounterState, names: &'a Names, s: usize, i: usize) -> (&'a str, Option<&'a str>) {
+    let Some(squad) = state.now.squads.get(s) else { return ("", None) };
+    let Some(raw) = squad.starts.get(i) else { return ("", None) };
     let own = |own: i16, squad: i16| if own >= 0 { own } else { squad };
     let who = named(&names.characters, own(enc::start_character(raw), squad.character()));
     let weapon = named(&names.weapons, own(enc::start_weapon(raw), squad.weapon()));
-    let who = who.unwrap_or("nobody");
-    weapon.map_or_else(|| who.to_owned(), |w| format!("{who}, {w}"))
+    (who.unwrap_or("nobody"), weapon)
 }
 
 pub(super) fn area(state: &EncounterState, zone: i16, area: i16) -> Option<String> {

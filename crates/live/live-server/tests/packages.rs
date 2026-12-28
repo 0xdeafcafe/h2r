@@ -11,8 +11,8 @@ async fn native_packages() {
     cases::exercise(h.live.clone()).await;
 }
 
-/// A second server on the same log reads the same packages, credit and
-/// model flags.
+/// A second server on the same log reads the same packages, words, credit
+/// and model flags.
 #[tokio::test]
 async fn packages_replay_from_the_log() {
     use live_server::store::{MemoryStore, Store};
@@ -23,7 +23,8 @@ async fn packages_replay_from_the_log() {
     let first = h.live.package_list();
     let again = start(store, live_server::Policy::default()).await;
     let second = again.live.package_list();
-    assert_eq!(first.items.len(), 3);
+    assert_eq!(first.items.len(), 4);
+    assert!(first.items.iter().any(|p| p.name == "Better" && p.words_at.is_some()));
     assert_eq!(
         serde_json::to_value(&first.items).unwrap(),
         serde_json::to_value(&second.items).unwrap()

@@ -12,6 +12,7 @@
 //! - [`vr_record`]: the headset sample ring and its replays.
 //! - [`wide`]: the wide shot's projections, cube and head axes.
 
+mod fit;
 mod frames;
 mod measure;
 mod perf;
@@ -20,6 +21,7 @@ mod vr_body;
 pub mod vr_record;
 pub mod wide;
 
+pub use fit::*;
 pub use frames::*;
 pub use measure::*;
 pub use perf::*;
@@ -55,6 +57,9 @@ pub mod method {
     pub const VR_REPLAY_STOP: &str = "vr.replay.stop";
     /// The eye targets as a PNG ([`crate::VrCaptureParams`]).
     pub const VR_CAPTURE: &str = "vr.capture";
+    /// Whether the player's left hand moves the gun in the right one, and
+    /// what it did ([`crate::VrFitParams`], [`crate::VrFitReply`]).
+    pub const VR_FIT: &str = "vr.fit";
     /// What hand aim decided and how the eyes and gun were drawn
     /// ([`crate::VrRigParams`], [`crate::VrRigReply`]).
     pub const VR_RIG: &str = "vr.rig";

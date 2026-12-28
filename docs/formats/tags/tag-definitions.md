@@ -249,7 +249,7 @@ signature.
 | Group | Holds | Definition | Spec |
 |---|---|---|---|
 | `pgcm` | the shared Pogo chase camera | `defs/pgcm.txt`, `game_core::pogo_camera_tag` | [The camera](../../live/superbounce/pogo-stick.md#the-camera) |
-| `clds` | a map's volumetric cloud layer: every `sky_clouds::SkyClouds` field and the painted layers it crossfades with | `defs/clds.txt`, `sky_clouds::tag` | [clouds.md](../../engine/native-render/post/clouds.md), "The cloud tag" |
+| `clds` | a map's volumetric cloud layer: every `sky_clouds::SkyClouds` field and the painted clouds it stands in for | `defs/clds.txt`, `sky_clouds::tag` | [clouds.md](../../engine/native-render/post/clouds.md), "The cloud tag" |
 | `wrld` | a map's world for the day cycle: its kind, its `own_` flags and values | `defs/wrld.txt`, `sky_light::world::tag` | [clouds.md](../../engine/native-render/post/clouds.md), "The cloud tag"; [day-night.md](../../engine/native-render/lighting/day-night.md) |
 | `wgeo` | a structure BSP's wide geometry: its `GeoLimits`, one raw resource per block (`render`, `collision`, three reserved) and the scenario structure slot it is for | `defs/wgeo.txt`, `level_geo::wgeo`, `sim_collision::bsp::wide` | [wide-geometry.md](../../engine/wide-geometry.md), "The `wgeo` tag" |
 

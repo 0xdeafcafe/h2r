@@ -1,7 +1,7 @@
 //! The states that draw the glyphs the fonts have in place of the ones
 //! they lack (`ui_text_uses_only_glyphs_the_fonts_have`), one PNG each in
-//! `<temp>/studio-frame-shots/glyph-*.png`: the save receipt's ok, warning
-//! and fail lines (check, alert triangle, close), a kept point in
+//! `<temp>/studio-frame-shots/glyph-*.png`: a partial save in Changes
+//! (error and more), a kept point in
 //! the History pane (its pin), the tag form asking about shared bytes (copy),
 //! a sorted element table (the arrows), and on disc cutscenes an unfolded
 //! event row at least at its time (`>`) under the timeline's legend for
@@ -34,7 +34,7 @@ fn drew(h: &Headless, part: &str) -> bool {
     h.scene.items.iter().any(|i| i.label.contains(part))
 }
 
-/// The weapon's page in front on its `lens` tab.
+/// The weapon's page in front with the requested view.
 fn open_weapon(h: &mut Headless, app: &mut App, lens: &str) {
     app.frame.world_beside = Some(false);
     let key = ::tags::repo::TagKey::new(map::FourCC(*b"weap"), "objects\\test\\blaster");
@@ -54,13 +54,16 @@ fn open_weapon(h: &mut Headless, app: &mut App, lens: &str) {
 }
 
 #[test]
-fn the_save_receipt_shows_its_ok_warning_and_fail_lines() {
+fn the_save_outcome_opens_the_partial_save_actions_in_changes() {
+    use super::package_shots::click;
+
     let turn = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
     let Some(mut h) = super::gate::renderer([1280.0, 800.0], 1.0) else { return };
     let dir = temp("receipt");
     let (mut app, ..) = crate::app::tag_tests::app(&dir);
     h.frames(&mut app, 4).unwrap();
     open_weapon(&mut h, &mut app, "data");
+    app.frame.aside_folded = true;
     app.set_save_receipt(SaveReceipt {
         package: "tag-b".into(),
         reach: "this map only".into(),
@@ -72,10 +75,20 @@ fn the_save_receipt_shows_its_ok_warning_and_fail_lines() {
         change: None,
     });
     h.frames(&mut app, 2).unwrap();
+    assert!(h.scene.find("###tag-last-save").is_err());
+    click(&mut h, &mut app, "##status-row>###tag-save-outcome");
+    assert!(!app.frame.aside_folded);
+    h.scene.find("win:###pane-tag-changes").expect("the foot opens Changes");
+    assert!(drew(&h, "Saved 3 changes · 1 skipped · 1 to export · 1 failed###tag-last-save"));
+    click(&mut h, &mut app, "###tag-last-save");
     shot(&mut h, &mut app, "receipt");
-    for id in ["Show in Changes", "Export map", "Save again", "tag-receipt-close"] {
-        assert!(drew(&h, id), "the receipt band draws {id}");
+    for action in ["skipped", "export", "retry", "close"] {
+        assert!(drew(&h, &format!("###menu-tag-receipt-{action}")), "the last save offers {action}");
     }
+    assert!(!drew(&h, "###menu-tag-receipt-history"), "no journal entry to open");
+    click(&mut h, &mut app, "###menu-tag-receipt-close");
+    assert!(!drew(&h, "###menu-tag-receipt-close"));
+    assert!(drew(&h, "###tag-last-save"), "closing the list preserves the outcome");
     let _ = std::fs::remove_dir_all(&dir);
     drop(turn);
 }
@@ -116,7 +129,8 @@ fn the_tag_form_asks_about_shared_bytes() {
     assert!(app.hold_shared(crate::app::edit_target::TagsOf::Open, &action, &why));
     h.frames(&mut app, 2).unwrap();
     shot(&mut h, &mut app, "shared-form");
-    assert!(drew(&h, "tag-shared-both"), "the form asks Edit both");
+    assert!(drew(&h, "Edit all###tag-shared-both"), "the form warns about both neighbours");
+    assert!(drew(&h, "###tag-shared-cancel"));
     let _ = std::fs::remove_dir_all(&dir);
     drop(turn);
 }
@@ -142,6 +156,9 @@ fn ten_parts() -> Vec<u8> {
 
 #[test]
 fn a_sorted_element_table_marks_its_column() {
+    use crate::app::tag_tests;
+    use crate::fields::table::{self, Sort, SortBy};
+
     let turn = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
     let Some(mut h) = super::gate::renderer([1280.0, 800.0], 1.0) else { return };
     let dir = temp("table");
@@ -149,21 +166,25 @@ fn a_sorted_element_table_marks_its_column() {
     h.frames(&mut app, 4).unwrap();
     open_weapon(&mut h, &mut app, "data");
     // The tag's page has a view of its own from here.
-    let shown = crate::fields::table::View { table: true, ..Default::default() };
-    app.tag_fields.form.set_table(crate::app::tag_tests::weap_id(), "parts", shown);
-    app.tag_fields.form.set_open(crate::app::tag_tests::weap_id(), "parts", true);
+    let tag = tag_tests::weap_id();
+    let path = "parts";
+    let shown = table::View { table: true, ..Default::default() };
+    app.tag_fields.form.set_table(tag, path, shown);
+    app.tag_fields.form.set_open(tag, path, true);
     h.frames(&mut app, 4).unwrap();
-    let head = |h: &Headless| h.scene.items.iter().find(|i| i.label.contains("Value") && i.label.contains("##head")).map(|i| i.label.clone());
-    let value = head(&h).expect("the table's Value column");
+    let parts = crate::app::tag_structure::list(app.shown_tags(), tag, path).unwrap();
+    let column = table::default_columns(&parts.child).iter().position(|name| name == "value").unwrap();
+    // Index and Title precede the fixture's field columns.
+    let value = format!("##head{}", column + 2);
     // Twice: ascending, then descending.
-    for _ in 0..2 {
-        let label = head(&h).unwrap_or_else(|| value.clone());
-        h.step(&mut app, &Step::Click(label, Button::Left)).unwrap();
+    for descending in [false, true] {
+        h.step(&mut app, &Step::Click(value.clone(), Button::Left)).unwrap();
         h.frames(&mut app, 2).unwrap();
+        assert_eq!(app.tag_fields.form.table(tag, path).sort, Some(Sort { by: SortBy::Field("value".into()), descending }));
     }
     shot(&mut h, &mut app, "table-sorted");
-    let label = head(&h).expect("the Value column");
-    assert!(label.contains('\u{2193}') || label.contains('\u{2191}'), "the sorted column has its arrow: {label}");
+    let item = h.scene.items.iter().find(|i| i.label.ends_with(&value)).expect("the Value column");
+    assert!(item.label.contains('\u{2193}'), "the sorted column has its descending arrow: {}", item.label);
     let _ = std::fs::remove_dir_all(&dir);
     drop(turn);
 }

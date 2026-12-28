@@ -1,31 +1,24 @@
-//! The Changes pane (docs/apps/studio/frame-content.md, "The panes at the
-//! foot"): the edits that wait for the running game, by what sending them
-//! does, what the game already holds, and the game's own settings. Saved
-//! and unsaved changes are the Changes page's (`ui/screens/changes`): one
-//! link here goes there.
+//! Edits for the game, on the Running game page.
 
-use dear_imgui_rs::{ChildFlags, StyleVar, Ui};
+use dear_imgui_rs::Ui;
 use serde_json::Value;
 
-use super::PlayUi;
+use super::{PlayUi, changes};
 use crate::app::App;
 use crate::app::frame::plural;
-use crate::app::graph::Address;
 use crate::app::panel_state::{Panel, State};
 use crate::play::Apply;
 use crate::play::pair::Request;
 use crate::play::tag_sync::{self, Effect};
-use crate::theme;
 use crate::ui::kit::bar::{self, End};
 use crate::ui::kit::button::{Button, Tone};
 use crate::ui::kit::feedback::{self, Level};
-use crate::ui::kit::form;
 use crate::ui::kit::icon::Icon;
-use crate::ui::kit::row::{self, Row};
-use crate::ui::kit::tokens::{self as t, size, space};
+use crate::ui::kit::row::{self, Row, Table};
+use crate::ui::kit::tokens::{density, size, space};
+use crate::ui::kit::{menu, tips, words};
 use crate::ui::kit::touch::{end_at, scroll};
-use crate::ui::kit::words::paragraph;
-use crate::ui::{controls, frame, states};
+use crate::ui::states;
 
 /// The conflict of a waiting edit the game changed too, by its place in
 /// the game, when it can be settled here.
@@ -44,9 +37,8 @@ impl PlayUi {
             if let Some(agreed) = self.said(ui, app, w) {
                 action = Some(agreed);
             }
-            self.game(ui, app);
             if app.pairing.pending.is_empty() && app.pairing.journal.is_empty() {
-                let left = (room[1] - (ui.cursor_screen_pos()[1] - top)).max(6.0 * size::ROW);
+                let left = (room[1] - (ui.cursor_screen_pos()[1] - top)).max(6.0 * size::row());
                 let state = match app.panel_state(Panel::Patches) {
                     State::Ready => State::empty("Nothing waits for the game"),
                     state => state,
@@ -55,7 +47,7 @@ impl PlayUi {
                 return;
             }
             // Both are drawn, whichever is answered.
-            let answers = [held(ui, app, focused), waits(ui, app, focused)];
+            let answers = [held(ui, app), waits(ui, app, focused)];
             if let Some(answer) = answers.into_iter().flatten().next() {
                 action = Some(answer);
             }
@@ -71,7 +63,7 @@ impl PlayUi {
         let none = (count == 0).then_some("Nothing waits for the game");
         let reloads = app.pairing.pending.sorted().any(Effect::is_reload);
         let respawns = self.play.can_respawn() || self.play.can_respawn_definitions(app);
-        let mut buttons = vec![
+        let buttons = [
             (Button::new("patches-send", "Send", "Sends the waiting edits to the game").off(none), Apply::Send),
             (
                 Button::new("patches-reload", "Reload the map", "Loads the map again with the edits that need it")
@@ -86,25 +78,23 @@ impl PlayUi {
         ];
         let unsaved = app.unsaved_count();
         let words = plural(unsaved, "unsaved edit", "unsaved edits");
-        let does = format!("Goes to the Changes page of {}", app.working_summary().name);
+        let does = format!("Shows unsaved edits on the page for {}", app.working_summary().name);
         let page = (unsaved > 0).then(|| Button::new("sync-changes", &words, &does).icon(Icon::Save).tone(Tone::Link));
         bar::pane_tools(ui, w, page.map_or(0.0, |b| b.natural(ui)), |end| match end {
-            End::Left => {
-                for (button, does) in buttons.drain(..) {
-                    if bar::centred(ui, size::BUTTON, || button.show(ui)) {
-                        action = Some(does);
+            End::Left => bar::action_group_spaced(ui, space::icon(), |row| {
+                for (button, does) in &buttons {
+                    if row.item(button.natural(ui), |ui| bar::centred(ui, size::button(), || button.show(ui))) {
+                        action = Some(does.clone());
                     }
-                    ui.same_line_with_spacing(0.0, space::ICON);
                 }
                 if count > 0 {
-                    ui.same_line_with_spacing(0.0, space::WORD);
-                    bar::said(ui, &format!("{} for the game", plural(count, "edit waits", "edits wait")));
+                    let words = format!("{} for the game", plural(count, "edit waits", "edits wait"));
+                    row.item(ui.calc_text_size(&words)[0].ceil(), |ui| bar::said(ui, &words));
                 }
-            }
+            }),
             End::Right => {
-                if page.is_some_and(|page| bar::centred(ui, size::BUTTON, || page.show(ui))) {
-                    let rest = app.write_target_name();
-                    frame::hop(app, Address::Other { kind: "pkg".into(), rest });
+                if page.is_some_and(|page| bar::centred(ui, size::button(), || page.show(ui))) {
+                    app.open_working_package();
                 }
             }
         });
@@ -131,10 +121,10 @@ impl PlayUi {
             return None;
         }
         let [x, y] = ui.cursor_screen_pos();
-        ui.set_cursor_screen_pos([x + space::EDGE, y + space::ICON]);
+        ui.set_cursor_screen_pos([x + space::edge(), y + space::icon()]);
         ui.group(|| {
             for (level, words) in &said {
-                feedback::explain(ui, *level, words, w - 2.0 * space::EDGE);
+                feedback::explain(ui, *level, words, w - 2.0 * space::edge());
             }
             if let Some(scope) = peers
                 && Button::new("patches-host-only", "Send to this host only", "The other machines keep what they have").show(ui)
@@ -142,36 +132,47 @@ impl PlayUi {
                 action = Some(Apply::Confirm(scope));
             }
         });
-        end_at(ui, [x, ui.item_rect_max()[1] + space::ICON]);
+        end_at(ui, [x, ui.item_rect_max()[1] + space::icon()]);
         action
     }
 
-    /// The running game's own settings, folded away.
-    fn game(&mut self, ui: &Ui, app: &mut App) {
-        let view = self.play.displayed_link(app);
-        if view.own.is_none() && !view.paired {
-            return;
-        }
-        form::band(ui, "waiting-game", "The game", "", &mut self.game_open);
-        if self.game_open {
-            let _pad = ui.push_style_var(StyleVar::WindowPadding(theme::space().window_padding));
-            let flags = ChildFlags::AUTO_RESIZE_Y | ChildFlags::ALWAYS_USE_WINDOW_PADDING | ChildFlags::NAV_FLATTENED;
-            theme::flagged_pane(ui, "##waiting-game", flags, || self.game_details(ui, app, &view));
-        }
-    }
 }
 
 /// What the game already holds, and what can be done with all of it.
-fn held(ui: &Ui, app: &App, focused: bool) -> Option<Apply> {
+fn held(ui: &Ui, app: &App) -> Option<Apply> {
     let journal = &app.pairing.journal;
     if journal.is_empty() {
         return None;
     }
     row::group(ui, "Already in the game");
-    let words = |v: &Value| v.as_str().map_or_else(|| v.to_string(), str::to_owned);
-    for (i, c) in journal.iter().enumerate() {
-        let (name, holds) = (format!("{}  {}", words(&c["tag"]), words(&c["path"])), words(&c["holds"]));
-        Row::new(&format!("journal-{i}"), &name).list().note(&holds).does("The game holds this value").selected(false, focused).show(ui);
+    let wide = ui.content_region_avail()[0] >= size::FORM_W;
+    let columns = if wide { 4 } else { 2 };
+    let destination = app.working_summary().name;
+    if let Some(table) = Table::data(ui, "patches-held-values", columns, [0.0; 2]) {
+        table.column("Edit", None);
+        table.column("In the game", None);
+        if wide {
+            table.column("When you stop", None);
+            table.column("Where to keep it", None);
+        }
+        table.head(&[]);
+        for change in journal {
+            let name = changes::journal_name(app, change);
+            let held = change["holds"].as_str().map_or_else(|| change["holds"].to_string(), str::to_owned);
+            let status = changes::journal_label(change);
+            let detail = format!("{status} · {held}");
+            table.row(density::row_h());
+            for value in [name.as_str(), &detail, "Choose when unpairing", destination.as_str()].into_iter().take(columns) {
+                table.next_cell();
+                words::body(ui, words::fit(ui, value, ui.content_region_avail()[0]));
+                tips::tooltip_data(ui, &[value]);
+            }
+        }
+        drop(table);
+        if !wide {
+            words::muted(ui, "Choose when unpairing");
+            tips::says(ui, format!("Save level edits to {destination}"));
+        }
     }
     let adopt = Button::new("patches-adopt", "Keep them all", "Takes what the game holds as how it was, so it is not put back");
     let revert = Button::new("patches-revert", "Put them all back", "Gives the game the values it had before").tone(Tone::Danger);
@@ -189,17 +190,30 @@ fn waits(ui: &Ui, app: &App, focused: bool) -> Option<Apply> {
             heading = next;
         }
         let name = r["label"].as_str().or(r["path"].as_str()).unwrap_or("?");
-        let why = r["why"].as_str().unwrap_or("");
+        let status = changes::waiting_label(r, true);
+        let why = r["why"].as_str().filter(|why| !why.is_empty()).unwrap_or(status);
         let settle = conflict(app, r);
         let id = format!("pending-{i}");
-        let line = Row::new(&id, name).list().note(why).does(why).selected(false, focused);
-        let line = if settle.is_some() { line.icon(Icon::Warning) } else { line };
-        line.show(ui);
+        let line = Row::new(&id, name).list().note(status).does(why).selected(false, focused);
+        let line = if settle.is_some() {
+            line.icon(Icon::Warning).trail(Icon::More, "Resolve conflict", "Keep this edit or take the game's value")
+        } else {
+            line
+        };
+        let row = line.show(ui);
         if let Some(at) = settle {
-            let (take, over) = (format!("pending-take-{at}"), format!("pending-over-{at}"));
-            let take = Button::new(&take, "Take the game's value", "Gives up this edit for what the game holds");
-            let over = Button::new(&over, "Overwrite", "Sends this edit over what the game holds").tone(Tone::Danger);
-            action = pair(ui, [(take, Apply::Take(at)), (over, Apply::Overwrite(at))]).or(action);
+            let popup = format!("patch-conflict-{at}");
+            if row.trail || row.opened {
+                menu::open_below(ui, &popup, false);
+            }
+            if let Some(_menu) = menu::popup(ui, &popup) {
+                if menu::MenuRow::new("take", "Take the game's value").does("Gives up this edit for what the game holds").show(ui) {
+                    action = Some(Apply::Take(at));
+                }
+                if menu::MenuRow::new("overwrite", "Overwrite").does("Sends this edit over what the game holds").show(ui) {
+                    action = Some(Apply::Overwrite(at));
+                }
+            }
         }
     }
     action
@@ -208,40 +222,38 @@ fn waits(ui: &Ui, app: &App, focused: bool) -> Option<Apply> {
 /// Two answers under the rows they are for.
 fn pair(ui: &Ui, answers: [(Button<'_>, Apply); 2]) -> Option<Apply> {
     let [x, y] = ui.cursor_screen_pos();
-    let mut hit = None;
-    let mut at = x + space::EDGE + size::ICON + space::ICON;
-    for (button, does) in answers {
-        ui.set_cursor_screen_pos([at, y + space::ICON]);
-        at += button.natural(ui) + space::ICON;
-        if button.show(ui) {
-            hit = Some(does);
+    let inset = space::edge() + size::ICON + space::icon();
+    ui.set_cursor_screen_pos([x + inset, y + space::icon()]);
+    let hit = bar::action_group_spaced(ui, space::icon(), |row| {
+        let mut hit = None;
+        for (button, does) in answers {
+            if row.show(button) {
+                hit = Some(does);
+            }
         }
-    }
-    end_at(ui, [x, y + size::BUTTON + 2.0 * space::ICON]);
+        hit
+    });
+    end_at(ui, [x, ui.item_rect_max()[1] + space::icon()]);
     hit
 }
 
 /// The question a pairing's end asks while the game holds edits.
-fn leaving(ui: &Ui, app: &App) -> Option<Apply> {
-    const LEAVE: &str = "Unpair from the game?";
-    if app.pairing.leaving && !ui.is_popup_open(LEAVE) {
-        ui.open_popup(LEAVE);
-    }
-    let _modal = controls::auto_dialog(ui, LEAVE, None)?;
-    let w = controls::dialog_width(ui, size::FORM_W);
-    paragraph(ui, "The game holds edits sent from here. It can keep them, or have back the values it had.", t::TEXT, w);
-    let [x, y] = ui.cursor_screen_pos();
-    end_at(ui, [x, y + space::WORD]);
+fn leaving(ui: &Ui, app: &mut App) -> Option<Apply> {
+    use crate::ui::kit::dialog::{Dialog, Foot};
     let mut action = None;
-    if Button::new("leave-keep", "Keep them in the game", "Leaves the game as it is").tone(Tone::Primary).dialog(ui).show(ui) {
-        action = Some(Apply::Keep);
-    }
-    ui.same_line_with_spacing(0.0, space::EDGE);
-    if Button::new("leave-restore", "Put the values back", "Gives the game the values it had before").dialog(ui).show(ui) {
-        action = Some(Apply::Restore);
-    }
-    if action.is_some() || !app.pairing.leaving {
-        ui.close_current_popup();
-    }
+    let mut want = app.pairing.leaving;
+    Dialog::new("Unpair from the game?").show(ui, &mut want, |d| {
+        d.body(|| d.ask("The game holds edits sent from here.", "Keep them in the game or put the original values back."));
+        let keep = Button::new("leave-keep", "Keep edits", "Leaves the game as it is").tone(Tone::Primary);
+        let restore = Button::new("leave-restore", "Restore values", "Gives the game the values it had before").tone(Tone::Danger);
+        let cancel = Button::new("leave-cancel", "Cancel", "Stays paired to the game");
+        match d.buttons(&[(Foot::Does, keep), (Foot::Other, restore), (Foot::Leaves, cancel)]) {
+            Some(Foot::Does) => action = Some(Apply::Keep),
+            Some(Foot::Other) => action = Some(Apply::Restore),
+            Some(Foot::Leaves) => app.pairing.leaving = false,
+            None => return false,
+        }
+        true
+    });
     action
 }

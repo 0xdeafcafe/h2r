@@ -112,7 +112,7 @@ fn floor() -> (Section, GeometryBlockInfo) {
 fn structure_options() -> Options<'static> {
     Options {
         compression: None,
-        requantise: false,
+        was: None,
         sky: false,
         visibility: true,
         skin: None,
@@ -259,7 +259,7 @@ fn a_face_in_a_new_material_or_a_sky_strip_is_refused() {
     let (src, e) = edited(&m, &minfo, MODEL_SECTION, Some(&boxed), false, &extrude_all());
     let sky = Options {
         compression: Some(&boxed),
-        requantise: false,
+        was: None,
         sky: true,
         visibility: false,
         skin: None,

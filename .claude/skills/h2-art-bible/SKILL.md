@@ -1,6 +1,6 @@
 ---
 name: h2-art-bible
-description: Use before making original geometry, a block-out plan, a material, a bitmap, an icon, a decal or a model that should look like original Xbox Halo 2 (Human, Covenant or Forerunner). Covers the visual bible's reference cards (reference.list, .read, .check, .capture), measuring them (reference.sample, geometry.survey, reference.measure), cutting a brief (reference.brief) for plan.set, image.generate and ai.generate, citing the cards used, the proposed-to-approved rule, never feeding retail pictures to a generator, looking up Bungie-era sources (reference.sources), and reading the encyclopedia of Halo design before a brief (reference.articles, .article, reference.brief articles).
+description: Use before making original geometry, a block-out plan, a material, a bitmap, an icon, a decal or a model that should look like original Xbox Halo 2 (Human, Covenant or Forerunner). Covers the visual bible's reference cards (reference.list, .read, .check, .capture), measuring them (reference.sample, geometry.survey, reference.measure), cutting a brief (reference.brief) for plan.set, image.generate and ai.generate, citing the cards used, the proposed-to-approved rule, keeping generated inputs under the Studio owner’s control, looking up Bungie-era sources (reference.sources), and reading the encyclopedia of Halo design before a brief (reference.articles, .article, reference.brief articles).
 ---
 
 # Steer original art with the visual bible
@@ -9,7 +9,7 @@ The visual bible is a catalogue of reference cards under
 `content/reference/<faction>/<id>.card.json`. A card holds the rules,
 numbers and material ids for one thing Halo 2 does (a deck corridor, a
 metal palette, an intake door). A generator gets a **brief** cut from the
-cards, never the retail pictures the cards were measured from. The design
+cards. Agents never send disc pictures by themselves. The design
 is [visual-bible.md](../../../docs/apps/studio/visual-bible.md); the
 method shapes are in [agent-api-media.md](../../../docs/apps/studio/agent-api/agent-api-media.md#reference-cards).
 Studio work in general follows the [Studio content skill](../h2-studio-content/SKILL.md).
@@ -101,14 +101,15 @@ proposed card unless the task says so: `allow_proposed` takes it, and the
 brief marks it `proposed` in its text and `proposed` list. Say so in the
 report.
 
-## Never feed retail pictures to a generator
+## Sending a picture from the disc
 
-- A job with a `brief` refuses any input of origin `disc`, any bitmap of
-  the open map as a reference, and any file under `<data>/reference`
-  (`ai.disc_upload`). Do not route around it by copying a capture
-  elsewhere or calling it `user`.
-- References a briefed generator may take: our own accepted Application
-  renders, our own block-out renders, our own base maps.
+- Agents never send disc pictures by themselves. A person who picks a
+  picture in Studio can send it by pressing Make. A reference can also
+  use words and measurements only. The API refuses protected picture
+  uploads with `ai.disc_upload`. Calling a capture `user` does not change
+  where it came from.
+- Our own accepted Application renders, block-out renders and base maps
+  can be attached directly. A brief carries card text and measurements.
 - Captures and `measures.json` stay under `<data>/reference/<disc>/`,
   outside the checkout. Never commit a PNG, a measures row or a number
   under a `measured` value; `reference.check` fails on each.

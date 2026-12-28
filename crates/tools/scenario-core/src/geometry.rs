@@ -342,6 +342,8 @@ pub struct BspLit {
 /// The scenario's BSPs as the viewport draws them ([`world_parts_lit`]).
 #[derive(Clone, Debug, Default)]
 pub struct LitWorld {
+    /// Largest room count of any one structure, for the editor's Limits.
+    pub max_clusters: Option<usize>,
     pub parts: Vec<WorldPart>,
     /// The lightmap groups the parts' [`LightmapRef::pages`] index.
     pub lightmaps: Vec<LightmapPages>,
@@ -396,9 +398,26 @@ pub fn world_parts_lit<R: Read + Seek>(
     map: &mut Map<R>,
     raw: &mut dyn RawSource,
 ) -> crate::Result<LitWorld> {
+    read_parts(map, raw, None)
+}
+
+/// As world_parts_lit, keeping the small point-location tables from the
+/// same structure reads for the opening camera.
+pub fn world_parts_for_open<R: Read + Seek>(
+    map: &mut Map<R>, raw: &mut dyn RawSource,
+) -> crate::Result<(LitWorld, Vec<tags::collision::StructureLeaves>)> {
+    let mut leaves = Vec::new();
+    let lit = read_parts(map, raw, Some(&mut leaves))?;
+    Ok((lit, leaves))
+}
+
+fn read_parts<R: Read + Seek>(
+    map: &mut Map<R>, raw: &mut dyn RawSource,
+    mut leaves: Option<&mut Vec<tags::collision::StructureLeaves>>,
+) -> crate::Result<LitWorld> {
     let mut out = LitWorld::default();
     for (id, lightmap) in scenario_bsp_lightmaps(map)? {
-        let shaders = bsp_shaders(map, id).unwrap_or_default();
+        let shaders = read_shaders(map, id, leaves.as_deref_mut()).unwrap_or_default();
         // A wide twin keeps the sections in the structure's `wgeo` tag
         // (docs/engine/wide-geometry.md, "What the guest keeps").
         let read = StructureRender::read(map, id).ok().and_then(|bsp| {
@@ -416,6 +435,7 @@ pub fn world_parts_lit<R: Read + Seek>(
                 continue;
             }
         };
+        out.max_clusters = Some(out.max_clusters.unwrap_or(0).max(bsp.clusters.len()));
         let (lit, lighting) = Lit::read(map, raw, lightmap, bsp.checksum, out.lightmaps.len());
         out.bsps.push(BspLit { bsp: id, lighting });
         out.lightmaps.extend(lit.pages());
@@ -509,11 +529,23 @@ pub fn opaque_triangles(parts: &[WorldPart]) -> Vec<Tri> {
 /// Per BSP material, its shader's tag ID (`sbsp +0xa4`, stride 0x20, shader
 /// ID at `+0xc`; docs/formats/map/map-format.md).
 pub fn bsp_shaders<R: Read + Seek>(map: &mut Map<R>, bsp: TagId) -> crate::Result<Vec<TagId>> {
+    read_shaders(map, bsp, None)
+}
+
+fn read_shaders<R: Read + Seek>(
+    map: &mut Map<R>, bsp: TagId, leaves: Option<&mut Vec<tags::collision::StructureLeaves>>,
+) -> crate::Result<Vec<TagId>> {
     let tag = map.tag(bsp)?.clone();
     let location = tag
         .location
         .ok_or(crate::Error::Invalid("BSP has no payload"))?;
     let bytes = map.read_tag_bytes(bsp)?;
+    if let Some(trees) = leaves
+        && let Ok(tree) = tags::collision::StructureLeaves::read(&bytes, location.address)
+        && tree.has_clusters()
+    {
+        trees.push(tree);
+    }
     let view = TagView::new(&bytes, location.address);
     Ok(view
         .block(view.at(0, 0xac)?, 0xa4, 0x20)?
@@ -1170,6 +1202,26 @@ impl Default for Camera {
     }
 }
 impl Camera {
+    /// The viewport's camera exactly at `position`, looking along `orientation`
+    /// (yaw, pitch, roll), with the editor's default lens.
+    pub fn at(position: Vec3, orientation: Vec3) -> Option<Camera> {
+        if !position.iter().chain(&orientation).all(|x| x.is_finite()) {
+            return None;
+        }
+        let [forward, _, up] = rotation(orientation);
+        let horizontal = forward[0].hypot(forward[1]);
+        let mut camera = Camera {
+            yaw: (-forward[1]).atan2(-forward[0]),
+            pitch: (-forward[2]).atan2(horizontal).clamp(-1.5, 1.5),
+            distance: 1.0,
+            ..Camera::default()
+        };
+        camera.target = add(position, camera.forward());
+        let (near, far) = camera.near_far();
+        camera.exact = Some(Exact { eye: position, forward, up, near, far });
+        Some(camera)
+    }
+
     /// Frame a bounding box, looking down at it more steeply than the
     /// default so walls in front do not hide the middle.
     pub fn frame(bounds: &Bounds) -> Self {

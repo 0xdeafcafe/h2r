@@ -1,5 +1,5 @@
 //! Every control says what it does (docs/apps/studio/component-kit.md,
-//! "Tooltips"): this counts the controls of the old panels in each file
+//! "Tooltips"): this counts the controls with caller-supplied tips in each file
 //! that give no tooltip, against `untold_counts.txt`. A file's count may
 //! only fall. The kit's own parts take a [`super::tips::Tip`], so they
 //! cannot be drawn without one. `H2_KIT_COUNTS=lower` rewrites the file
@@ -10,22 +10,20 @@
 //! tooltip is given somewhere else says where on its own line, in a comment
 //! that starts `// tip:`.
 
-/// The controls of `ui::controls` and `ui::controls::sheet`.
+/// Kit shortcuts whose explanation can come from the caller.
 const CONTROLS: &[&str] = &[
-    "tab", "segmented", "segmented_off", "segments", "choice", "action_off", "primary_action_off", "label_action", "action",
-    "ghost", "picker", "toggle", "toggle_button", "filter_chip", "switch", "named_tool", "tool", "value_bar",
-    "value_bar_shown", "count_bar", "dial", "direction_ball", "range_bar", "value_row", "section_tabs", "scrub_bar", "entry",
+    "action_off", "primary_action_off", "label_action", "action", "ghost", "picker",
+    "filter_chip", "switch", "named_tool", "tool", "entry",
 ];
-/// The controls of `theme`.
-const THEME: &[&str] = &[
-    "button", "chip", "segmented", "combo", "field_button", "checkbox", "number_f32", "number_f32_lettered", "number_i64",
-    "number_whole", "number_hex", "number_row_f32", "slider_f32", "value_bar", "value_bar_shown", "toggle_button",
-    "filter_chip", "tool_label", "nav_tab", "tab_button", "menu_button", "press_box", "level_card",
+/// Number editors whose field supplies the explanation.
+const NUMBERS: &[&str] = &[
+    "number_f32", "number_f32_lettered", "number_i64", "number_whole", "number_hex",
+    "number_row_f32",
 ];
 /// Those that take a tooltip among their arguments: told unless it is empty.
 const TIPPED: &[&str] = &[
-    "menu", "menu_key", "drop_menu", "field_menu", "rich_menu", "icon_button", "icon_button_sized", "search_button", "chevron_button",
-    "swatch", "colour_chip", "icon_toggle", "inset_dots",
+    "menu", "menu_key", "drop_menu", "rich_menu", "icon_button_sized", "chevron_button",
+    "swatch", "colour_chip", "icon_toggle",
 ];
 /// Dear ImGui's own.
 const RAW: &[&str] = &[
@@ -33,7 +31,7 @@ const RAW: &[&str] = &[
     "input_text_multiline", "input_float", "input_float3", "input_int", "slider_f32", "slider_config", "invisible_button",
     "invisible_button_flags", "radio_button", "collapsing_header", "begin_combo",
 ];
-/// The items of a row of actions (`controls::ActionGroup`).
+/// The items of a row of actions (`bar::ActionGroup`).
 const ROW: &[&str] = &["button", "action_off", "primary_action_off", "ghost", "labelled_bar"];
 
 /// How many lines after a control its tooltip may come.
@@ -47,8 +45,8 @@ struct Call {
     end: usize,
     /// It takes a tooltip, or the tips of its parts, as an argument.
     tipped: bool,
-    /// `drawer::Act::button`, whose tooltip is a method after it.
-    act: bool,
+    /// A tooltip attached as a builder method.
+    tip_method: Option<&'static str>,
 }
 
 /// `text` without its tests and with its comments blanked, so every place
@@ -97,29 +95,31 @@ fn calls(code: &str) -> Vec<Call> {
             continue;
         }
         let before = &code[..name_at];
-        let (tipped, act, owner_end) = if let Some(path) = before.strip_suffix("::") {
+        let end = end_of(code, open + 1);
+        let (tipped, tip_method, owner_end) = if let Some(path) = before.strip_suffix("::") {
             let (_, owner) = word(code, path.len());
             match owner {
-                "controls" | "sheet" if CONTROLS.contains(&name) => (name == "choice", false, path.len()),
-                "theme" if THEME.contains(&name) => (name == "segmented", false, path.len()),
-                "controls" | "theme" if TIPPED.contains(&name) => (true, false, path.len()),
-                "Act" if name == "button" => (false, true, path.len()),
+                "button" | "sheet" if CONTROLS.contains(&name) => (false, None, path.len()),
+                "tabs" if name == "segmented" => (false, None, path.len()),
+                "number" if NUMBERS.contains(&name) => (false, None, path.len()),
+                "rich" | "button" | "inline" | "tools" if TIPPED.contains(&name) => (true, None, path.len()),
+                "Act" if name == "button" => (false, Some("tip"), path.len()),
+                "Button" if name == "from_label" && chained(code, end, "show") => (false, Some("does"), path.len()),
                 _ => continue,
             }
         } else if let Some(path) = before.trim_end().strip_suffix('.') {
             let path = path.trim_end();
-            let (owner_at, owner) = word(code, path.len());
+            let (_, owner) = word(code, path.len());
             match owner {
-                "ui" if RAW.contains(&name) => (false, false, path.len()),
-                "row" | "group" | "g" if ROW.contains(&name) => (false, false, path.len()),
-                _ if matches!(name, "draw" | "draw_sized") && code[..owner_at].ends_with("ButtonKind::") => (false, false, path.len()),
+                "ui" if RAW.contains(&name) => (false, None, path.len()),
+                "row" | "group" | "g" if ROW.contains(&name) => (false, None, path.len()),
                 _ => continue,
             }
         } else {
             continue;
         };
         let start = word(code, owner_end).0;
-        out.push(Call { start, args: open + 1, end: end_of(code, open + 1), tipped, act });
+        out.push(Call { start, args: open + 1, end, tipped, tip_method });
     }
     out
 }
@@ -189,11 +189,11 @@ fn untold(text: &str) -> Vec<usize> {
         if c.tipped && !words.contains(", \"\"") && !words.contains("&[],") {
             continue;
         }
-        if inside_told(&code, c.start) || (c.act && chained(&code, c.end, "tip")) {
+        if inside_told(&code, c.start) || c.tip_method.is_some_and(|method| chained(&code, c.end, method)) {
             continue;
         }
         let next = calls.get(n + 1).map_or(code.len(), |next| next.start).max(c.end);
-        if !c.act && told_after(&code[c.end..next]) {
+        if c.tip_method != Some("tip") && told_after(&code[c.end..next]) {
             continue;
         }
         let line = code[..c.start].matches('\n').count();
@@ -224,25 +224,25 @@ fn every_control_says_what_it_does() {
 #[test]
 fn a_control_is_told_round_it_or_after_it() {
     let n = |s: &str| untold(s).len();
-    assert_eq!(n("if controls::action(ui, \"Go\", \"go\") {\n    go();\n}\n"), 1);
-    assert_eq!(n("if tips::told(ui, controls::action(ui, \"Go\", \"go\"), \"Starts it\") {\n    go();\n}\n"), 0);
-    assert_eq!(n("if tips::told(ui, super::controls::action(ui, \"Go\", \"go\"), \"Starts it\") {}\n"), 0);
-    assert_eq!(n("controls::action(ui, \"Go\", \"go\");\ntips::says(ui, \"Starts it\");\n"), 0);
+    assert_eq!(n("if kit::button::action(ui, \"Go\", \"go\") {\n    go();\n}\n"), 1);
+    assert_eq!(n("if tips::told(ui, kit::button::action(ui, \"Go\", \"go\"), \"Starts it\") {\n    go();\n}\n"), 0);
+    assert_eq!(n("if tips::told(ui, super::kit::button::action(ui, \"Go\", \"go\"), \"Starts it\") {}\n"), 0);
+    assert_eq!(n("kit::button::action(ui, \"Go\", \"go\");\ntips::says(ui, \"Starts it\");\n"), 0);
     // The tip of the next control is not this one's.
-    assert_eq!(n("theme::button(ui, \"A\", kind);\ntips::told(ui, theme::button(ui, \"B\", kind), \"Starts it\");\n"), 1);
+    assert_eq!(n("Button::from_label(\"A\", kind).show(ui);\ntips::told(ui, Button::from_label(\"B\", kind).show(ui), \"Starts it\");\n"), 1);
     assert_eq!(n("ui\n    .input_text(\"##a\", &mut s)\n    .build();\nui.button(\"b\");\ntips::says(ui, \"b\");\n"), 1);
-    assert_eq!(n("crate::theme::ButtonKind::Ghost.draw(ui, \"x\");\n"), 1);
+    assert_eq!(n("crate::ui::kit::button::Button::from_label(\"x\", ButtonKind::Ghost).show(ui);\n"), 1);
     assert_eq!(n("row.ghost(\"Back\", \"back\"); // tip: the row's own\n"), 0);
-    assert_eq!(n("// controls::action(ui, \"Go\", \"go\")\n"), 0);
+    assert_eq!(n("// kit::button::action(ui, \"Go\", \"go\")\n"), 0);
 }
 
 #[test]
 fn a_control_that_takes_a_tooltip_needs_words_in_it() {
     let n = |s: &str| untold(s).len();
-    assert_eq!(n("controls::menu(ui, \"\", \"more\", \"The other ways on\");\n"), 0);
-    assert_eq!(n("controls::menu(ui, \"More\", \"more\", \"\");\n"), 1);
-    assert_eq!(n("theme::segmented(ui, \"view\", &names, &[], &mut at);\n"), 1);
-    assert_eq!(n("theme::segmented(ui, \"view\", &names, &DOES, &mut at);\n"), 0);
+    assert_eq!(n("kit::menu::rich::menu(ui, \"\", \"more\", \"The other ways on\");\n"), 0);
+    assert_eq!(n("kit::menu::rich::menu(ui, \"More\", \"more\", \"\");\n"), 1);
+    assert_eq!(n("button::icon_button_sized(ui, glyph, \"sample\", \"\", false, 24.0);\n"), 1);
+    assert_eq!(n("button::icon_button_sized(ui, glyph, \"sample\", \"Opens the list\", false, 24.0);\n"), 0);
     assert_eq!(n("drawer::Act::button(\"Clear\", \"clear\", kind).off(None);\n"), 1);
     assert_eq!(n("drawer::Act::button(\"Clear\", \"clear\", kind).off(f(1)).tip(\"Lets go of all\");\n"), 0);
 }

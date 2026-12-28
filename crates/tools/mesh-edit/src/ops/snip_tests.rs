@@ -75,7 +75,7 @@ fn a_tree_moved_onto_a_cell_is_welded_into_it() {
 
 #[test]
 fn a_copy_in_the_air_is_a_closed_shell() {
-    let (mut m, tree, _) = fixtures::tree_on_grid();
+    let (mut m, tree, top) = fixtures::tree_on_grid();
     let before = seal(&[&m]);
     select(&mut m, &tree);
     m.apply(&snip(SnipTo::Copy, [0.0, 0.0, 5.0])).unwrap();
@@ -83,6 +83,11 @@ fn a_copy_in_the_air_is_a_closed_shell() {
     assert_eq!(seal(&[&m]), before);
     // The copy is selected, its foot cap with it.
     assert_eq!(m.selection().faces().count(), tree.len() + 1);
+    let shell: Vec<_> = m.selection().faces().collect();
+    let cap = *shell.iter().max().unwrap();
+    assert!(m.kept_foot_reason(cap).contains("plane"));
+    // The nearest flat place under it is the top of the tree it was copied from.
+    assert_eq!(m.flat_landing(cap, &shell), Some(m.face_center(top)));
 }
 
 #[test]

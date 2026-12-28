@@ -72,13 +72,13 @@ script finds it by its name. An object with none is refused.
 ### The tool
 
 ```text
- [area][squad][place][door] | [play][put back] Try this event
+ [area][squad][place][door] | [Try this event][Put the script back]
  +---------------------------------------+  +-- Event -----------------+
  | the picture                           |  | Name                     |
  |                                       |  | When       happens, area |
  |                                       |  | Only if    + conditions  |
  +-- Events -----------------------------+  | Do 3       + rows        |
- | + copy delete | play | List  Script   |  | Open gate  its values    |
+ | + copy delete        | List  Script   |  | Open gate  its values    |
  | Name  When  If  After  How often  Do  |  | In a match gold, red     |
  +---------------------------------------+  +--------------------------+
 ```
@@ -86,13 +86,15 @@ script finds it by its name. An object with none is refused.
 | Part | Does |
 |---|---|
 | The four at the left of the bar | what a press on the picture puts in, below |
-| Play, Put back | [Try](#try). What the game waits for stands beside them |
+| Try this event, Put the script back | [Try](#try) restarts the match with one event or restores the script |
+| Only this BSP | A located trigger puts an event in its BSP. Level-wide events and unresolved triggers stay visible. The status count follows the current BSP |
 | **Happens**, **Does** | the kind. One the level has nothing for is grey and says what is missing |
 | The square at the right of a value | filled when the value is not as it was when the script was saved. A press puts it back |
 | A row under **Only if** or **Do** | shows its values in the band under the two. The cross, or Delete, takes it out |
 | A row under **Do** | dragged, or ⌥ and an arrow, runs earlier or later |
 | **In a match** | gold: what a match makes of it. Red: what is wrong with it |
 | **Events**, a heading | sorts. A third press gives back the script's order, which is the order the events run in |
+| **Events**, a row or the **Name** field | F2 on a row opens its name. Return keeps the name, Escape puts it back. A blank or taken name shows why beside the field and keeps the draft (`events/list.rs`, `events/form.rs`) |
 | **Events**, the last line | a name and Return add an event at the end |
 | **Script** | the open script's text, at the picked event. It is the script page's own text, cursor and undo |
 
@@ -110,8 +112,8 @@ One event leads to another by **Start another event**, which takes the ones
 that happen when **Another event starts it**, and a time. **Wait** holds the
 rows under it that long. An event nothing starts says so in gold.
 
-A number that is dragged is one step until it is let go. A line of text is
-taken when it is left. Each value's row is made by `sheet.rs` from one
+A number that is dragged is one step until it is let go. Other lines of
+text are taken when left. Each value's row is made by `sheet.rs` from one
 function that finds the value in a trigger, a condition or an action, so a
 kind's rows are a list and no kind has a pane of its own.
 

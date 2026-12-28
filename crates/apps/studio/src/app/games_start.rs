@@ -118,7 +118,7 @@ fn write(from: &Source, data: &Path, name: &str, title: &str, plays: Plays) -> R
         store::StoreError::Io(io) if io.kind() == std::io::ErrorKind::StorageFull => "there is no room left on the disk, and nothing was written".to_owned(),
         _ => e.to_string(),
     })?;
-    Ok(Written { name: name.to_owned(), kind: plays, dir, map_id: manifest.map_id().to_string(), scenario: String::new(), timings: Vec::new() })
+    Ok(Written { name: name.to_owned(), kind: plays, dir, map_id: manifest.map_id().to_string(), scenario: String::new(), replaced: None, before: None, timings: Vec::new() })
 }
 
 impl App {
@@ -182,7 +182,11 @@ impl App {
         if self.source().is_none() {
             let halo2 = rows.iter().find(|r| r.kind == Some(Kind::Halo2Xbox) && r.path.exists());
             let disc = halo2.map(|r| r.path.clone()).ok_or("Add your Halo 2 disc first: every level uses its textures")?;
-            self.open_source(&disc);
+            if self.aside() {
+                self.source_before_starting_level(disc, id, stem, title);
+                return Ok(());
+            }
+            self.open_source_checked(&disc)?;
         }
         let plays = if level.group == Group::Campaign { Plays::Campaign } else { Plays::Multiplayer };
         let name = map_name(title, |n| self.games_name_taken(n));

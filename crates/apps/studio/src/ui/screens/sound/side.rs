@@ -30,6 +30,7 @@ use crate::ui::kit::feedback::Level;
 use crate::ui::kit::field::{Change as Mark, Number, Shown, TagField, TagHit, TextField};
 use crate::ui::kit::form;
 use crate::ui::kit::icon::Icon;
+use crate::ui::kit::rename::{self, Draft as NameDraft};
 use crate::ui::kit::tips::Tip;
 use crate::ui::kit::touch::scroll;
 use crate::ui::screens::world::land;
@@ -37,12 +38,9 @@ use crate::ui::shell::Cx;
 
 /// Where a sound with no sound of the game goes when it is saved: with a
 /// path of its own, and without one.
-#[cfg(feature = "native")]
 const SAVED: [&str; 2] = ["Saved as a new sound of the package", "Save makes a new sound of it, called what its tab is"];
 /// Said of a sound that has takes: this one is one of them, or one more.
 const AGAIN: [&str; 2] = ["This take of it is saved over, the others stay", "Saved as one more take of it"];
-#[cfg(not(feature = "native"))]
-const SAVED: [&str; 2] = ["Save downloads it as a WAV. h2studio puts it in the game"; 2];
 
 /// Metres in a world unit.
 const METRES: f64 = 3.048;
@@ -193,7 +191,7 @@ fn noise(clip: &Clip, stretch: Option<&Selection>) -> Result<SourceRange, &'stat
 }
 
 /// Sound class `n` in plain words.
-fn class_words(n: u8) -> &'static str {
+pub(super) fn class_words(n: u8) -> &'static str {
     match n {
         0 => "A shot that hits",
         1 => "An explosion",
@@ -256,6 +254,9 @@ pub(super) struct Side {
     /// The bands that are folded.
     shut: BTreeSet<&'static str>,
     typed: Option<Typed>,
+    naming: Option<(u64, Words)>,
+    clip_name: Option<NameDraft<(u64, Words, String)>>,
+    track_name: Option<NameDraft<(u64, Words, String)>>,
     /// The sample beside the join that is looked at.
     near: Option<usize>,
 }
@@ -356,6 +357,21 @@ fn takes(cx: &mut Cx<'_, '_>, id: u64, clip: &Clip) {
 }
 
 impl Side {
+    pub(super) fn rename(&mut self, cx: &mut Cx<'_, '_>, id: u64) {
+        let Ok(mix) = cx.app.mixes.get(id) else { return };
+        let whose = match mix.picked.as_slice() {
+            [clip] => Some(Words::Clip(*clip)),
+            [] if mix.stretch.is_none() => mix.lane.or_else(|| mix.project().tracks.first().map(|t| t.id)).map(Words::Track),
+            _ => None,
+        };
+        if let Some(whose) = whose {
+            self.naming = Some((id, whose));
+            self.shut.remove(match whose { Words::Clip(_) => "sound-clips", _ => "sound-track" });
+            cx.show_pane(super::PROPERTIES);
+            crate::perf::keep_drawing("sound rename");
+        }
+    }
+
     /// The pane of sound `id`, with `point` its volume point that is picked.
     pub(super) fn draw(&mut self, cx: &mut Cx<'_, '_>, id: u64, point: Option<(Whose, usize)>, held: &mut Held) {
         let (ui, room) = (cx.ui, cx.room);
@@ -403,7 +419,40 @@ impl Side {
         open
     }
 
-    /// A row that is typed in.
+    /// A clip or track gives up its draft after the rename or a cancellation.
+    fn name(&mut self, cx: &mut Cx<'_, '_>, id: &str, mix: u64, whose: Words, now: &str) {
+        let ui = cx.ui;
+        let slot = match whose {
+            Words::Clip(_) => &mut self.clip_name,
+            Words::Track(_) => &mut self.track_name,
+            Words::Path => return,
+        };
+        let target = (mix, whose, now.to_owned());
+        if slot.as_ref().is_none_or(|draft| draft.of != target) {
+            *slot = Some(NameDraft::new(target, now).unfocused());
+        }
+        let draft = slot.as_mut().expect("sound name draft");
+        if self.naming.take_if(|asked| *asked == (mix, whose)).is_some() {
+            draft.focus();
+        }
+        let tip = Tip::new("Name", "What it is called here");
+        let mut finished = false;
+        land::property(ui, id, tip, None, |w| {
+            let field = TextField::new(id, tip, "Its name", w);
+            finished = draft.show_checked(ui, field, |name| {
+                let edit = wrote(cx.app.mixes.get(mix)?.project(), whose, name).ok_or("This item is no longer available to rename")?;
+                cx.app.mix_edit(mix, edit, None).map(drop)
+            }).is_some();
+            if !finished && rename::focused(ui) {
+                draft.focus();
+            }
+        });
+        if finished {
+            *slot = None;
+        }
+    }
+
+    /// The path of a sound that has not been saved as an asset yet.
     #[allow(clippy::too_many_arguments)]
     fn text(&mut self, ui: &Ui, id: &str, tip: Tip<'_>, hint: &str, mix: u64, whose: Words, now: &str) {
         let mut words = match self.typed.as_mut().filter(|t| t.whose == whose && t.mix == mix) {
@@ -414,8 +463,14 @@ impl Side {
             None => now.to_owned(),
         };
         let mut changed = false;
-        land::property(ui, id, tip, None, |w| changed = TextField::new(id, tip, hint, w).show(ui, &mut words));
-        if changed {
+        let mut cancelled = false;
+        land::property(ui, id, tip, None, |w| {
+            changed = TextField::new(id, tip, hint, w).show(ui, &mut words);
+            cancelled = crate::ui::kit::rename::finish(ui, true) == Some(false);
+        });
+        if cancelled {
+            self.typed.take_if(|t| t.whose == whose && t.mix == mix);
+        } else if changed {
             self.typed = Some(Typed { mix, whose, words, seen: true });
         }
     }
@@ -457,7 +512,7 @@ impl Side {
         let ids: Vec<u64> = clips.iter().map(|c| c.id).collect();
         let set = |set: ClipSet| Edit::Clips { clips: ids.clone(), set };
         if more.is_empty() {
-            self.text(ui, "sound-clip-name", Tip::new("Name", "What it is called here"), "Its name", id, Words::Clip(first.id), &first.name);
+            self.name(cx, "sound-clip-name", id, Words::Clip(first.id), &first.name);
             takes(cx, id, first);
         }
         let gains: Vec<f64> = clips.iter().map(|c| c.gain_db).collect();
@@ -505,7 +560,7 @@ impl Side {
             return;
         }
         let set = |set: TrackSet| Edit::Track { track: track.id, set };
-        self.text(ui, "sound-track-name", Tip::new("Name", "What it is called here"), "Its name", id, Words::Track(track.id), &track.name);
+        self.name(cx, "sound-track-name", id, Words::Track(track.id), &track.name);
         if let Some(db) = volume("sound-track-volume", "Louder or quieter, every clip on it").show(ui, &[track.gain_db]) {
             cx.actions.push(edit(id, set(TrackSet { gain_db: Some(db), ..TrackSet::default() }), Some(held.run())));
         }
@@ -587,9 +642,6 @@ impl Side {
             return;
         };
         let Some(now) = now else { return };
-        if cfg!(not(feature = "native")) {
-            land::say(ui, Level::Info, SAVED[0]);
-        }
         pitch(cx, id, &now, &own.info);
         take(cx, id, &now, Some(&own.info));
         self.kind(cx, id, &now, Some(&own.info), held);
@@ -742,11 +794,21 @@ fn try_it(cx: &mut Cx<'_, '_>, id: u64) {
     }
 }
 
+/// No game runs beside the page: the finished sound as a file, in its place.
 #[cfg(not(feature = "native"))]
-fn try_it(cx: &mut Cx<'_, '_>, _: u64) {
-    land::acts(cx.ui, |w| {
-        game(w).off(Some("Not in the browser: no game runs beside the page")).show(cx.ui);
+fn try_it(cx: &mut Cx<'_, '_>, id: u64) {
+    let ui = cx.ui;
+    land::acts(ui, |w| {
+        game(w).off(Some("Not in the browser: no game runs beside the page")).show(ui);
     });
+    let mut hit = false;
+    land::acts(ui, |w| {
+        let does = "Gives you the finished sound as a WAV, or its start, its loop and its end. Its tracks are not in it: Save keeps those";
+        hit = Button::new("sound-download", "Download it", does).icon(Icon::Download).width(w).show(ui);
+    });
+    if hit {
+        cx.actions.push(Action::Mix(MixAction::Download(id)));
+    }
 }
 
 fn game(w: f32) -> Button<'static> {

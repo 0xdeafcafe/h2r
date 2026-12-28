@@ -193,6 +193,7 @@ impl Plan for ObjectsPlan {
                         texaccum,
                         spheres: Default::default(),
                         bodies_after: 0,
+                        given: Vec::new(),
                         sky: false,
                     };
                     before.push(objects_op(u32::from(view), pass));

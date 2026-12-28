@@ -26,7 +26,25 @@ if(H2QUEST_GAME)
 else()
     target_sources(h2quest PRIVATE codec.c limits.c record.c eye_wire.c stream.c
                                   audio.c audio_buf.c app_link.c ui.c ui_draw.c)
-    target_link_libraries(h2quest mediandk aaudio)
+    target_link_libraries(h2quest mediandk aaudio jnigraphics)
+
+    # Both the manual APK and Gradle ship this library. Keep the four small
+    # PNGs in it so neither packager needs a second copy of the UI artwork.
+    set(art "${CMAKE_CURRENT_SOURCE_DIR}/../../../../../../../content/ui/art")
+    set(cursors "")
+    foreach(variant human human-pressed covenant covenant-pressed)
+        set(png "${art}/cursor-dot-${variant}.png")
+        set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${png}")
+        file(READ "${png}" data HEX)
+        if(NOT data MATCHES "^89504e470d0a1a0a")
+            message(FATAL_ERROR "Missing PNG data in ${png}. Check out the UI artwork with Git LFS.")
+        endif()
+        string(REGEX REPLACE "(..)" "0x\\1," bytes "${data}")
+        string(REPLACE "-" "_" name "${variant}")
+        string(APPEND cursors "static const unsigned char dot_${name}[] = {${bytes}};\n")
+    endforeach()
+    file(CONFIGURE OUTPUT cursor_png.h CONTENT "${cursors}" @ONLY)
+    target_include_directories(h2quest PRIVATE "${CMAKE_CURRENT_BINARY_DIR}")
 endif()
 
 target_include_directories(h2quest PRIVATE "${OPENXR_SDK}/include"

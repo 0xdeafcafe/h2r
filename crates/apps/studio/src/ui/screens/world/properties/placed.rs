@@ -13,6 +13,7 @@ use scenario_edit::session::FieldEdit;
 use scenario_edit::{BlockKind, Scenario, TagRef, Value};
 
 use super::{Steps, area, shown};
+use crate::app::own_tags::{OwnAction, Use, shared_of};
 use crate::app::props as said;
 use crate::app::{Action, App, Doc, tag_api};
 #[cfg(feature = "native")]
@@ -26,7 +27,8 @@ use crate::play::pair::Request;
 use crate::theme;
 #[cfg(feature = "native")]
 use crate::ui::issue_marks;
-use crate::ui::kit::button::{self, Button, Flag, Tone, Tool};
+use crate::ui::kit::button::{self, Button, Tool};
+use crate::ui::kit::flags::{self, Flag};
 use crate::ui::kit::field::{Change, Combo, DIFFER, Number, Shown};
 use crate::ui::kit::form::{self, Property};
 use crate::ui::kit::icon::Icon;
@@ -69,8 +71,10 @@ fn name(kind: BlockKind, f: &FieldDef, flag: Option<i64>) -> String {
         (Role::Rotation, _) => "Turn",
         (Role::Facing, _) => "Faces",
         (Role::Scale, _) => "Size",
-        (_, "respawn time") => "Comes back in",
-        (_, "abandon limit") => "Left alone for",
+        (_, "respawn time") => "After",
+        (_, "respawn mode") => "Counting from",
+        (_, "abandon limit") => "Left alone",
+        (_, "item") if kind == BlockKind::NetgameEquipment => "Gives",
         (_, "power group") => "Power",
         (_, "position group") => "Opens with",
         (_, "volume type") => "Heard in",
@@ -345,7 +349,7 @@ impl Sheet<'_> {
         let note = if differ && bits(f) { DIFFER } else { "" };
         let row = Property { id: &id, tip, change, was: was.as_deref().unwrap_or_default(), note, value: &words, off, ..Property::default() };
         let hit = row.show(ui, |w, _| {
-            let _off = theme::off(ui, off);
+            let _off = crate::ui::kit::touch::disabled::off(ui, off);
             self.field(f, first, &values, &Look { id: &id, tip, words: &words, differ, change, w });
         });
         if hit.reset {
@@ -373,13 +377,12 @@ impl Sheet<'_> {
                 }
                 parts::lines(ui, Icon::Warning, t::WARN, &issue.text);
                 let Some(at) = issue.at.filter(|_| issue.kind == Kind::Mismatch) else { continue };
-                land::acts(ui, |w| {
+                land::action_row(ui, |w, buttons| {
                     let half = halves(w, 2);
-                    if Button::new(&format!("take-{at:x}"), "Take the game's", "Keeps the value the game has now").width(half).show(ui) {
+                    if buttons.show(Button::new(&format!("take-{at:x}"), "Take the game's", "Keeps the value the game has now").width(half)) {
                         self.asked.fix = Some(Apply::Take(at));
                     }
-                    ui.same_line_with_spacing(0.0, space::WORD);
-                    if Button::new(&format!("overwrite-{at:x}"), "Send it again", "Writes this value over the game's").width(half).show(ui) {
+                    if buttons.show(Button::new(&format!("overwrite-{at:x}"), "Send it again", "Writes this value over the game's").width(half)) {
                         self.asked.fix = Some(Apply::Overwrite(at));
                     }
                 });
@@ -439,7 +442,7 @@ impl Sheet<'_> {
             (_, Value::Int(x)) if bits(f) => {
                 let mut now = x as u32;
                 let was = (self.all.len() == 1).then(|| self.scenario.shipped(self.kind, self.index, f.name)).flatten().and_then(Value::as_int);
-                if button::flags(ui, look.id, &mut now, was.map(|x| x as u32), named_bits(f), look.w, None, None) {
+                if flags::flags(ui, look.id, &mut now, was.map(|x| x as u32), named_bits(f), look.w, None, None) {
                     let turned = now ^ x as u32;
                     let edits = (0..32).filter(|bit| turned & 1 << bit != 0).map(|bit| (f.name, FieldEdit::Bit(bit, now & 1 << bit != 0), f.name));
                     self.asked.edits.extend(edits);
@@ -477,21 +480,23 @@ impl Sheet<'_> {
     /// A list of tags, and the way to the one it says.
     fn reference(&mut self, look: &Look<'_>, icon: Icon, words: &[&str], on: Option<usize>, tag: Option<TagRef>) -> Option<usize> {
         let ui = self.ui;
-        let mut combo = Combo::new(look.id, look.tip, look.words, (look.w - size::FIELD).max(1.0)).icon(icon).change(look.change);
-        // The level names one it does not have.
-        if on.is_none() && !look.differ {
-            combo = combo.ink(t::ERROR);
-        }
-        let picked = combo.choose(ui, words, on.filter(|_| !look.differ).unwrap_or(usize::MAX));
-        ui.same_line_with_spacing(0.0, 0.0);
-        let target = tag.filter(|r| !look.differ && !r.is_none() && self.scenario.tags.contains_key(&r.id));
-        let off = target.is_none().then_some(if look.differ { "They do not have the same one" } else { "It names no tag of this level" });
-        if Tool::new(&format!("{}-open", look.id), Icon::FolderOpen, "Open", "Opens the tag in a tab").side(size::FIELD).off(off).show(ui)
-            && let Some(r) = target
-        {
-            self.open(r.id);
-        }
-        picked
+        crate::ui::kit::bar::action_group_spaced(ui, 0.0, |row| {
+            let field_w = (look.w - size::field()).max(1.0);
+            let mut combo = Combo::new(look.id, look.tip, look.words, field_w).icon(icon).change(look.change);
+            // The level names one it does not have.
+            if on.is_none() && !look.differ {
+                combo = combo.ink(t::ERROR);
+            }
+            let picked = row.item(field_w, |ui| combo.choose(ui, words, on.filter(|_| !look.differ).unwrap_or(usize::MAX)));
+            let target = tag.filter(|r| !look.differ && !r.is_none() && self.scenario.tags.contains_key(&r.id));
+            let off = target.is_none().then_some(if look.differ { "They do not have the same one" } else { "It names no tag of this level" });
+            if row.item(size::field(), |ui| Tool::new(&format!("{}-open", look.id), Icon::FolderOpen, "Open", "Opens the tag in a tab").side(size::field()).off(off).show(ui))
+                && let Some(r) = target
+            {
+                self.open(r.id);
+            }
+            picked
+        })
     }
 
     /// A place, or a turn in degrees, a number to an axis. Each axis goes to
@@ -500,33 +505,34 @@ impl Sheet<'_> {
         let ui = self.ui;
         let turn = f.role == Role::Rotation;
         let axes = if turn { ["roll", "pitch", "yaw"] } else { ["X", "Y", "Z"] };
-        let each = ((look.w - 2.0 * space::ICON) / 3.0).max(1.0);
-        for (axis, letter) in axes.into_iter().enumerate() {
-            if axis > 0 {
-                ui.same_line_with_spacing(0.0, space::ICON);
+        let each = ((look.w - 2.0 * space::icon()) / 3.0).max(1.0);
+        crate::ui::kit::bar::action_group_spaced(ui, space::icon(), |row| {
+            for (axis, letter) in axes.into_iter().enumerate() {
+                let (k, sign) = axis_component(turn, axis);
+                let differs = values.iter().any(|o| o.as_vec3().is_some_and(|o| o[k] != v[k]));
+                let name = format!("{} {letter}", look.tip.name);
+                let mut to = if turn { degrees(sign * v[k]) } else { v[k] };
+                row.item(each, |ui| {
+                    let at = ui.cursor_screen_pos();
+                    let (step, decimals) = if turn { (0.5, 1) } else { (0.05, 2) };
+                    let number = Number::new(&format!("{}-{axis}", look.id), Tip { name: &name, ..look.tip }, each)
+                        .step(step, decimals)
+                        .change(look.change)
+                        .differs(differs)
+                        .show(ui, &mut to);
+                    if number {
+                        let to = if turn { sign * to.to_radians() } else { to };
+                        self.asked.edits.push((f.name, FieldEdit::Component(k, to), f.name));
+                    }
+                    fill(&theme::paint(), at, [at[0] + theme::AXIS_EDGE, at[1] + size::field()], theme::AXES[axis]);
+                });
             }
-            let (k, sign) = axis_component(turn, axis);
-            let differs = values.iter().any(|o| o.as_vec3().is_some_and(|o| o[k] != v[k]));
-            let name = format!("{} {letter}", look.tip.name);
-            let mut to = if turn { degrees(sign * v[k]) } else { v[k] };
-            let at = ui.cursor_screen_pos();
-            let (step, decimals) = if turn { (0.5, 1) } else { (0.05, 2) };
-            let number = Number::new(&format!("{}-{axis}", look.id), Tip { name: &name, ..look.tip }, each)
-                .step(step, decimals)
-                .change(look.change)
-                .differs(differs)
-                .show(ui, &mut to);
-            if number {
-                let to = if turn { sign * to.to_radians() } else { to };
-                self.asked.edits.push((f.name, FieldEdit::Component(k, to), f.name));
-            }
-            fill(&theme::paint(), at, [at[0] + theme::AXIS_EDGE, at[1] + size::FIELD], theme::AXES[axis]);
-        }
+        });
     }
 
     /// The game types it is in a match of, as a tick each. False when its
     /// slots say something that is not one: they are then numbers.
-    fn games(&mut self) -> bool {
+    fn games(&mut self, open: &mut bool) -> bool {
         let ui = self.ui;
         let slots = |(k, i): (BlockKind, usize)| -> Option<GameSet> {
             let slots: Option<Vec<i16>> = SLOTS.iter().map(|name| self.scenario.get(k, i, name).ok()?.as_int()?.try_into().ok()).collect();
@@ -535,14 +541,15 @@ impl Sheet<'_> {
         let Some(sets) = self.all.iter().map(|e| slots(*e)).collect::<Option<Vec<_>>>() else { return false };
         let Some(&first) = sets.first() else { return false };
         let differ = sets.iter().any(|s| *s != first);
-        let list: Vec<Flag<'_>> = games::ENGINES.iter().map(|(bit, name)| flag(*bit as u32, *name, "It is there in this game type")).collect();
-        let tip = Tip::new("Game types", "The game types it is there in. Capture the Flag and Assault go together");
-        let note = if differ { DIFFER } else { "" };
+        let list: Vec<Flag<'_>> = games::ENGINES.iter().map(|(bit, name)| flag(*bit as u32, *name, if matches!(*bit, 1 | 9) { "Capture the Flag and Assault go together" } else { "Includes this placement in the game type" })).collect();
+        let before = first.engines().into_iter().fold(0u32, |bits, e| bits | 1 << e);
+        let note = if differ { DIFFER.to_owned() } else { format!("{} of {}", before.count_ones(), list.len()) };
+        form::band(ui, "placed-games-band", "Game types", &note, open);
         let mut to = None;
-        Property { id: "placed-games", tip, note, ..Property::default() }.show(ui, |w, _| {
-            let before = first.engines().into_iter().fold(0u32, |bits, e| bits | 1 << e);
+        if *open {
+            let w = ui.content_region_avail()[0];
             let mut now = before;
-            if button::flags(ui, "placed-games", &mut now, None, &list, w, None, None) {
+            if flags::flags(ui, "placed-games", &mut now, None, &list, w, None, None) {
                 // One of the pair takes the other with it.
                 const PAIR: u32 = 1 << 1 | 1 << 9;
                 if (now ^ before) & PAIR != 0 {
@@ -551,7 +558,7 @@ impl Sheet<'_> {
                 let on: Vec<i32> = games::ENGINES.iter().map(|(e, _)| *e).filter(|e| now & 1 << e != 0).collect();
                 to = Some(games::encode(GameSet::of(&on)));
             }
-        });
+        }
         match to {
             Some(Ok(slots)) => {
                 let edits = SLOTS.into_iter().zip(slots).map(|(name, slot)| (name, FieldEdit::Set(Value::Int(slot.into())), "game types"));
@@ -569,16 +576,15 @@ impl Sheet<'_> {
         let int = |field| self.scenario.get(self.kind, self.index, field).ok().and_then(Value::as_int);
         let group = self.scenario.flag_group(self.index);
         let next = self.scenario.next_free_identifier(int("type").unwrap_or(-1));
-        land::acts(ui, |w| {
+        land::action_row(ui, |w, buttons| {
             let half = halves(w, 2);
             let words = format!("Select all {}", group.len());
             let off = (group.len() < 2).then_some("It is the only one of its number and type");
-            if Button::new("placed-group", &words, "Selects every flag with this number and type").width(half).off(off).show(ui) {
+            if buttons.show(Button::new("placed-group", &words, "Selects every flag with this number and type").width(half).off(off)) {
                 self.asked.actions.push(Action::SelectMany(group.iter().map(|&i| (self.kind, i)).collect()));
             }
-            ui.same_line_with_spacing(0.0, space::WORD);
             let off = (int("identifier") == Some(next)).then_some("It has the first number that is free");
-            if Button::new("placed-free", &format!("Take number {next}"), "Gives it the first number no flag of its type has").width(half).off(off).show(ui) {
+            if buttons.show(Button::new("placed-free", &format!("Take number {next}"), "Gives it the first number no flag of its type has").width(half).off(off)) {
                 self.asked.edits.push(("identifier", FieldEdit::Set(Value::Int(next)), "identifier"));
             }
         });
@@ -589,9 +595,11 @@ impl Sheet<'_> {
         let ui = self.ui;
         let around = said::neighbours(self.scenario.block(kind).len(), index);
         let off = around.is_none().then_some("It is the only one of its kind");
-        let back = Tool::new("placed-previous", Icon::Back, "The one before", "Selects the one of its kind before it, and goes there").off(off).show(ui);
-        ui.same_line_with_spacing(0.0, 0.0);
-        let on = Tool::new("placed-next", Icon::Forward, "The next one", "Selects the next one of its kind, and goes there").off(off).show(ui);
+        let (back, on) = crate::ui::kit::bar::action_group_spaced(ui, 0.0, |row| {
+            let back = row.item(size::TOOL, |ui| Tool::new("placed-previous", Icon::Back, "The one before", "Selects the one of its kind before it, and goes there").off(off).show(ui));
+            let on = row.item(size::TOOL, |ui| Tool::new("placed-next", Icon::Forward, "The next one", "Selects the next one of its kind, and goes there").off(off).show(ui));
+            (back, on)
+        });
         if let Some((before, after)) = around.filter(|_| back || on) {
             let to = if back { before } else { after };
             self.asked.actions.extend([Action::Select(Some((kind, to))), Action::FocusSelected]);
@@ -600,14 +608,13 @@ impl Sheet<'_> {
 
     fn place_acts(&mut self) {
         let ui = self.ui;
-        land::acts(ui, |w| {
+        land::action_row(ui, |w, buttons| {
             let half = halves(w, 2);
             let drop = Button::new("placed-drop", "Drop", "Lowers it onto the ground under it").key(Bound::Shell(crate::app::shortcuts::Command::SnapToGround));
-            if drop.width(half).show(ui) {
+            if buttons.show(drop.width(half)) {
                 self.asked.actions.push(crate::ui::snap_to_ground_action(self.app));
             }
-            ui.same_line_with_spacing(0.0, space::WORD);
-            if Button::new("placed-face", "Face me", "Turns it towards where you look from").width(half).show(ui) {
+            if buttons.show(Button::new("placed-face", "Face me", "Turns it towards where you look from").width(half)) {
                 self.asked.actions.push(Action::FacePoint(None));
             }
         });
@@ -621,21 +628,47 @@ impl Sheet<'_> {
     fn acts(&mut self) {
         let ui = self.ui;
         let off = self.app.session.remove_selection_refusal();
-        land::acts(ui, |w| {
+        land::action_row(ui, |w, buttons| {
             let half = halves(w, 2);
-            if Button::new("placed-go", "Go to it", "Brings it to the middle of the picture")
+            if buttons.show(Button::new("placed-go", "Go to it", "Brings it to the middle of the picture")
                 .key(Bound::Shell(crate::app::shortcuts::Command::Frame))
-                .width(half)
-                .show(ui)
+                .width(half))
             {
                 self.asked.actions.push(Action::FocusSelected);
             }
-            ui.same_line_with_spacing(0.0, space::WORD);
             let delete = Button::new("placed-delete", "Delete", "Takes it out of the level").key(Bound::Shell(crate::app::shortcuts::Command::Delete));
-            if delete.tone(Tone::Danger).width(half).off(off).show(ui) {
+            if buttons.show(delete.width(half).off(off)) {
                 self.asked.actions.push(Action::Delete);
             }
         });
+        self.own();
+    }
+}
+
+impl Sheet<'_> {
+    /// **Only here**: a copy of the tag for what is selected, or the shared
+    /// tag again (docs/apps/studio/click-to-edit.md).
+    fn own(&mut self) {
+        let tags_of = |(block, index): (BlockKind, usize)| self.scenario.placed_tags(block, index);
+        let named = tags_of((self.kind, self.index));
+        // What names several tags has them given a copy each from their own
+        // pages, where it is seen which.
+        let [tag] = named.as_slice() else { return };
+        let refusal = self.app.own_refusal();
+        let same = self.all.iter().all(|one| tags_of(*one).as_slice() == [*tag]);
+        let off = refusal.as_deref().or((!same).then_some("They are not all the same thing: give one of them a copy at a time"));
+        let shared = shared_of(&self.app.tags, tag.id).is_some();
+        let (id, words, icon, does) = if shared {
+            ("placed-share", "Back to shared", Icon::Undo, "Gives it the tag the others of its kind have, and drops its copy and what was changed of it")
+        } else {
+            ("placed-own", "Only here", Icon::Pin, "Gives it a copy of its tag to change, so the others of its kind stay as they are")
+        };
+        let mut hit = false;
+        land::acts(self.ui, |w| hit = Button::new(id, words, does).icon(icon).width(w).off(off).show(self.ui));
+        if hit {
+            let here = self.all.iter().map(|&(block, index)| Use::Placed { block, index }).collect();
+            self.asked.actions.push(Action::Own(if shared { OwnAction::Share(tag.id) } else { OwnAction::Make { tag: tag.id, here: Some(here) } }));
+        }
     }
 }
 
@@ -652,7 +685,7 @@ struct Look<'a> {
 /// The width of one of `n` buttons side by side in `w`.
 pub(super) fn halves(w: f32, n: usize) -> f32 {
     let n = n.max(1) as f32;
-    ((w - (n - 1.0) * space::WORD) / n).floor().max(1.0)
+    ((w - (n - 1.0) * space::word()) / n).floor().max(1.0)
 }
 
 /// What the pane is called for the selection, and what it is.
@@ -669,13 +702,16 @@ fn head(scenario: &Scenario, all: &[(BlockKind, usize)]) -> (String, String) {
 }
 
 pub(super) struct Placed {
-    open: [bool; 7],
+    open: [bool; 8],
+    find: String,
     steps: Steps,
 }
 
 impl Default for Placed {
     fn default() -> Self {
-        Self { open: [true; 7], steps: Steps::default() }
+        let mut open = [true; 8];
+        open[3] = false;
+        Self { open, find: String::new(), steps: Steps::default() }
     }
 }
 
@@ -692,7 +728,7 @@ impl Placed {
             sheet.asked
         };
         let mut edited = !asked.edits.is_empty() || !asked.actions.is_empty();
-        if let [(BlockKind::NetgameFlags, index)] = all.as_slice() {
+        if self.find.trim().is_empty() && let [(BlockKind::NetgameFlags, index)] = all.as_slice() {
             edited |= area::draw(cx, *index, &mut self.open[4]);
         }
         // One vehicle of another game, or several of it.
@@ -703,14 +739,16 @@ impl Placed {
             first.filter(|_| all.iter().all(|one| of(one) == first)).and_then(|tag| cx.app.brought_piece(tag))
         };
         #[cfg(feature = "native")]
-        if let Some(id) = brought.filter(|id| cx.app.physics_of(id).is_some()) {
+        if let Some(id) = brought.filter(|id| self.find.trim().is_empty() && cx.app.physics_of(id).is_some()) {
             form::band(ui, "placed-physics", "How it moves", "", &mut self.open[6]);
             if self.open[6] {
                 other_games::physics(cx, &id);
             }
         }
         #[cfg(feature = "native")]
-        self.in_the_game(cx);
+        if self.find.trim().is_empty() {
+            self.in_the_game(cx);
+        }
         if let Some(why) = asked.say {
             cx.app.info(why);
         }
@@ -733,16 +771,47 @@ impl Placed {
         let ui = sheet.ui;
         let fields = sheet.app.session.shared_fields();
         let kind = sheet.kind;
+        let tip = Tip::new("Search properties", "Finds a field by its label or its name in the level");
+        crate::ui::kit::field::search(ui, "placed-search", tip, "Search properties", &mut self.find, ui.content_region_avail()[0]);
+        let query = self.find.trim().to_lowercase();
+        let multiplayer = sheet.app.session.cache_type() == Some(map::CacheType::Multiplayer);
+        if !query.is_empty() {
+            let mut found = false;
+            for &f in &fields {
+                if SLOTS.contains(&f.name) {
+                    continue;
+                }
+                if f.name.contains(query.as_str()) || name(kind, f, None).to_lowercase().contains(query.as_str()) {
+                    sheet.row(f);
+                    found = true;
+                }
+            }
+            if multiplayer && "game types".contains(query.as_str()) && fields.iter().any(|f| f.name == SLOTS[0]) {
+                found |= sheet.games(&mut self.open[7]);
+            }
+            if !found {
+                land::say(ui, crate::ui::kit::feedback::Level::Info, "No matching field. Clear the search to see all properties.");
+            }
+            return;
+        }
         let of = |which: Part| fields.iter().copied().filter(move |f| part(kind, f) == which).collect::<Vec<_>>();
         let (what, place, back, more) = (of(Part::What), of(Part::Place), of(Part::Back), of(Part::More));
         let (name, note) = head(sheet.scenario, sheet.all);
+        if sheet.all.len() == 1 {
+            shown(ui, "placed-name", Tip::new("Name", "The placement's name in Level"), &name);
+            shown(ui, "placed-kind", Tip::new("Kind", "The kind of placement and its number in the level"), &note);
+        }
         if let &[(kind, index)] = sheet.all {
-            form::band_with(ui, "placed", &name, &note, &mut self.open[0], 2.0 * size::TOOL + space::ICON, || sheet.beside(kind, index));
+            form::band_with(ui, "placed", sheet.scenario.block(kind).def.label, "", &mut self.open[0], 2.0 * size::TOOL + space::ICON, || sheet.beside(kind, index));
         } else {
             form::band(ui, "placed", &name, &note, &mut self.open[0]);
         }
         if self.open[0] {
-            what.into_iter().for_each(|f| sheet.row(f));
+            for field in what {
+                if sheet.all.len() != 1 || field.name != "name index" {
+                    sheet.row(field);
+                }
+            }
             if sheet.kind == BlockKind::NetgameFlags && sheet.all.len() == 1 {
                 sheet.flag_group();
             }
@@ -764,19 +833,17 @@ impl Placed {
                 }
             }
         }
-        let slots = more.iter().any(|f| f.name == SLOTS[0]);
-        if !back.is_empty() || slots {
-            form::band(ui, "placed-back", "In a match", "", &mut self.open[2]);
+        if !back.is_empty() {
+            form::band(ui, "placed-back", "Comes back", "", &mut self.open[2]);
             if self.open[2] {
                 back.into_iter().for_each(|f| sheet.row(f));
-                if slots && !sheet.games() {
-                    more.iter().filter(|f| SLOTS.contains(&f.name)).for_each(|f| sheet.row(f));
-                }
             }
         }
-        let rest: Vec<_> = more.into_iter().filter(|f| !SLOTS.contains(&f.name)).collect();
+        let slots = more.iter().any(|f| f.name == SLOTS[0]);
+        let raw_slots = multiplayer && slots && !sheet.games(&mut self.open[7]);
+        let rest: Vec<_> = more.into_iter().filter(|f| raw_slots || !SLOTS.contains(&f.name)).collect();
         if !rest.is_empty() {
-            form::band(ui, "placed-more", "Settings", "", &mut self.open[3]);
+            form::band(ui, "placed-more", "Every field", &rest.len().to_string(), &mut self.open[3]);
             if self.open[3] {
                 rest.into_iter().for_each(|f| sheet.row(f));
             }
@@ -838,6 +905,13 @@ mod tests {
     }
 
     #[test]
+    fn advanced_fields_start_folded_and_game_types_are_open() {
+        let placed = Placed::default();
+        assert!(!placed.open[3]);
+        assert!(placed.open[7]);
+    }
+
+    #[test]
     fn turns_are_in_the_order_the_axes_are_and_within_half_a_turn() {
         for (axis, stored) in [(2, 1.0), (1, -1.0), (0, 1.0)].into_iter().enumerate() {
             assert_eq!(axis_component(true, axis), stored);
@@ -859,7 +933,7 @@ mod tests {
 
     #[test]
     fn buttons_side_by_side_fill_the_column() {
-        assert_eq!(halves(100.0 + space::WORD, 2), 50.0);
+        assert_eq!(halves(100.0 + space::word(), 2), 50.0);
         assert_eq!(halves(0.0, 2), 1.0);
     }
 }

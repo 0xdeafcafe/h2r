@@ -54,11 +54,13 @@ fn corners(ui: &Ui, points: &mut [[f32; 2]], changed: &mut bool) -> Option<usize
         let (id, name) = (format!("area-corner-{i}"), format!("Corner {}", i + 1));
         let tip = Tip::new(&name, "Where it is, along X and Y from the middle").note("World units");
         land::property(ui, &id, tip, None, |w| {
-            *changed |= pair(ui, &id, tip, (w - size::FIELD).max(1.0), p);
-            ui.same_line_with_spacing(0.0, 0.0);
-            if Tool::new(&format!("{id}-remove"), Icon::Close, "Remove", "Takes this corner out of the outline").side(size::FIELD).off(off).show(ui) {
-                gone = Some(i);
-            }
+            crate::ui::kit::bar::action_group_spaced(ui, 0.0, |row| {
+                let field = (w - size::field()).max(1.0);
+                *changed |= row.item(field, |ui| pair(ui, &id, tip, field, p));
+                if row.item(size::field(), |ui| Tool::new(&format!("{id}-remove"), Icon::Close, "Remove", "Takes this corner out of the outline").side(size::field()).off(off).show(ui)) {
+                    gone = Some(i);
+                }
+            });
         });
     }
     gone

@@ -3,5 +3,8 @@ html, body, #rules {
   height: 100%;
   margin: 0;
   overflow: hidden;
-  background: #34312e;
+  background: var(--page, #34312e);
+}
+html[data-theme="light"] {
+  --page: #fff;
 }

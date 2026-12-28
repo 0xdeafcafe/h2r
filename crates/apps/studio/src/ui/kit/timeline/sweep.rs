@@ -32,7 +32,7 @@ pub(crate) struct Wave<'a> {
 impl Wave<'_> {
     /// How tall the sound of a bar is drawn, on a track `high` points tall.
     pub(crate) fn body(high: f32) -> f32 {
-        (high - 2.0 * EDGE - STRIP).max(1.0)
+        (high - 2.0 * CLIP_EDGE - STRIP).max(1.0)
     }
 }
 
@@ -52,7 +52,7 @@ pub(super) struct Sweep {
 impl Span {
     /// For sound: a drag over a waveform or an empty lane picks a stretch.
     pub(crate) fn sweeping() -> Self {
-        Self { sweeps: true, ..Self::default() }
+        Self { sweeps: true, names: SOUND_NAMES, ..Self::default() }
     }
 
     /// The times at both edges of the lane of a timeline `wide` points wide
@@ -397,7 +397,7 @@ mod tests {
     fn a_waveform_is_asked_for_what_is_in_sight() {
         let mut span = Span::sweeping();
         span.look(Some([1.0, 2.0]));
-        let ([a, b], wide) = span.lane(1040.0, 9.0);
+        let ([a, b], wide) = span.lane(960.0, 9.0);
         assert!((a, wide) == (1.0, 800.0) && (b - 2.0).abs() < 1e-5);
         span.head = 5.0;
         span.follow();

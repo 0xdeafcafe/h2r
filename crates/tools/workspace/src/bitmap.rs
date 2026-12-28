@@ -235,7 +235,7 @@ pub fn apply(cx: &mut Cx<'_>, job: &Job<'_>) -> Result<(), Failure> {
     let stored = given
         .stored
         .unwrap_or_else(|| Stored::usual(&key.path, size));
-    if stored != Stored::WHOLE {
+    if stored.format != Stored::WHOLE.format || stored.copies {
         let why = |e: String| format!("bitmap {key}: {e}");
         let table = bumps::lent();
         let table = table.as_deref();
@@ -252,15 +252,19 @@ pub fn apply(cx: &mut Cx<'_>, job: &Job<'_>) -> Result<(), Failure> {
             .next()
             .ok_or("the picture has no pixels")?;
         let mut header = Block::zeroed(HEADER_LEN);
-        header.put_u16(2, 4).put_u16(4, 1);
+        header.put_u16(2, 4).put_u16(4, stored.usage.unwrap_or(1));
         let id = install_image(cx.set, &header.bytes, record, &key.path, lod)
             .map_err(|e| format!("writing bitmap {key}: {e}"))?;
         cx.note_added(&key, id);
         return Ok(());
     }
+    let mut template = template();
+    if let Some(usage) = stored.usage {
+        template.header[4..6].copy_from_slice(&usage.to_le_bytes());
+    }
     let id = install(
         cx.set,
-        &template(),
+        &template,
         &key.path,
         pic.width,
         pic.height,

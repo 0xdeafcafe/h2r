@@ -18,6 +18,8 @@
 //! | [`Repo::restore`] | `git restore --source=HEAD --staged --worktree --` |
 //! | [`Repo::history`] | `git log --follow -- <path>` |
 //! | [`Repo::recent`] | `git log HEAD`, each commit with the local branches at it |
+//! | [`Repo::under`] | `git log HEAD -- <folder>` |
+//! | [`Repo::changed`], [`Repo::bytes`] | `git diff-tree` and `git cat-file blob` of a commit, and of the one before it |
 //! | [`Repo::branches`] | `git for-each-ref refs/heads` |
 //! | [`Repo::fork`] | `git branch --no-track <name> <commit>`, then [`Repo::switch`] when asked |
 //! | [`Repo::switch`] | `git switch --no-guess <name>`, never `--force` or `--discard-changes`, after the safety checks |
@@ -916,6 +918,53 @@ impl Repo {
         }
         Ok(list)
     }
+
+    /// The commits that changed anything in the folder `dir` ("" for the
+    /// whole repository), newest first, at most `limit`.
+    pub fn under(&self, dir: &str, limit: usize) -> Result<Vec<Commit>, Error> {
+        if !self.has_commits() {
+            return Ok(Vec::new());
+        }
+        let n = format!("-n{}", limit.max(1));
+        let args = ["log", &n, "--decorate-refs=refs/heads/", LOG_FORMAT, "HEAD", "--", folder(dir)?];
+        Ok(commits(run(&self.root, &args)?))
+    }
+
+    /// The files of the folder `dir` that commit `id` changed, by the
+    /// repository's paths. One that was renamed went and came, and a merge
+    /// has none of its own.
+    pub fn changed(&self, id: &str, dir: &str) -> Result<Vec<String>, Error> {
+        let id = self.commit_of(id).ok_or_else(|| refused(format!("{id:?} is no commit here")))?;
+        let args = ["diff-tree", "-r", "--root", "--no-commit-id", "--name-only", "--no-renames", "-z", &id, "--", folder(dir)?];
+        Ok(text(run(&self.root, &args)?).split('\0').filter(|p| !p.is_empty()).map(str::to_owned).collect())
+    }
+
+    /// The file `path` as commit `id` has it, or as the one before it had it
+    /// (`before`). `None` where it was not there. A file kept in Git LFS is
+    /// read from the copy this machine has, else it is its pointer: nothing
+    /// is fetched.
+    pub fn bytes(&self, id: &str, path: &str, before: bool) -> Option<Vec<u8>> {
+        let id = self.commit_of(id)?;
+        let path = checked(path).ok()?;
+        let bytes = run(&self.root, &["cat-file", "blob", &format!("{id}{}:{path}", if before { "^" } else { "" })]).ok()?;
+        Some(self.large(&bytes).unwrap_or(bytes))
+    }
+
+    /// The file an LFS pointer stands for, where this machine has it.
+    fn large(&self, pointer: &[u8]) -> Option<Vec<u8>> {
+        let words = std::str::from_utf8(pointer).ok().filter(|t| t.starts_with("version https://git-lfs"))?;
+        let oid = words.lines().find_map(|l| l.strip_prefix("oid sha256:"))?.trim();
+        if oid.len() != 64 || !oid.bytes().all(|b| b.is_ascii_hexdigit()) {
+            return None;
+        }
+        let of = text(run(&self.root, &["rev-parse", "--git-common-dir"]).ok()?);
+        hostfs::read(self.root.join(of.trim()).join("lfs/objects").join(&oid[..2]).join(&oid[2..4]).join(oid)).ok()
+    }
+}
+
+/// A folder of the repository as Git takes one.
+fn folder(dir: &str) -> Result<&str, Error> {
+    if dir.is_empty() { Ok(".") } else { checked(dir) }
 }
 
 /// Git's own refusal to switch (an untracked file it would overwrite) as a

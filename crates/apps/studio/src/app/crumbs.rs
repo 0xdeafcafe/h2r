@@ -16,7 +16,7 @@ pub fn own_name(link: &Link, here: Option<&str>) -> Option<&'static str> {
     }
     match &key.group.0 {
         b"sbsp" => Some("Level geometry"),
-        b"scnr" => Some("Scenario"),
+        b"scnr" => Some("Level"),
         _ => None,
     }
 }

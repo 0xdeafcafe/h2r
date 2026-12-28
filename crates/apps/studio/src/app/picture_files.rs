@@ -5,6 +5,7 @@
 use std::path::Path;
 
 use bitmap_edit::{decode_picture, encode_png};
+use host_shell::clipboard;
 
 use super::App;
 use super::texture_editor::Clip;
@@ -40,10 +41,51 @@ pub fn open(path: &Path) -> Result<(String, Clip), String> {
 }
 
 impl App {
+    /// A drop replaces the file preview or adds a reference to the visible draft.
+    #[cfg(feature = "native")]
+    pub(crate) fn make_picture_drop(&mut self, path: &Path) -> bool {
+        use crate::app::shell::{LinkPage, Page};
+        use crate::asset_maker::{Route, references::Role};
+
+        if self.front_page() != Page::Link(LinkPage::Make) || !is_picture(path) {
+            return false;
+        }
+        if self.maker.ui.route == Route::File {
+            self.maker.ui.said = self.stage_picture(path).err().map(Err);
+            return true;
+        }
+        if self.maker.ui.route != Route::References || self.maker.ui.picture.is_none() {
+            return false;
+        }
+        self.maker.ui.said = self.make_picture_add_file(path, Role::Style).err().map(Err);
+        true
+    }
+
+    /// Paste the bytes supplied by the system, so a marked PNG stays marked.
+    /// The editor's pixel clipboard has no checked origin.
+    #[cfg(feature = "native")]
+    pub(crate) fn make_picture_paste(&mut self) -> Result<(), String> {
+        use crate::asset_maker::references::Role;
+
+        host_shell::can(host_shell::Offer::CopyPicture)
+            .map_err(|_| "This system does not offer a picture clipboard".to_owned())?;
+        if clipboard::count() == self.pixels.pasteboard {
+            return Err("Use the open picture or choose it from the Library".to_owned());
+        }
+        let png = clipboard::take().ok_or("Copy a picture first")?;
+        self.make_picture_add_bytes("Clipboard picture", &png, Role::Style)
+    }
+
     /// A file dropped on the window goes to the picture in front, when it is
     /// one and there is one. Answers whether it did.
     pub fn picture_drop(&mut self, path: &Path) -> bool {
-        let takes = self.pixels.takes_files() && is_picture(path);
+        if !is_picture(path) {
+            return false;
+        }
+        if self.controls_drop_file(path) {
+            return true;
+        }
+        let takes = self.pixels.takes_files();
         if takes {
             self.pixels.dropped.push(path.to_path_buf());
         }
@@ -54,7 +96,7 @@ impl App {
     /// apps.
     pub fn picture_copy(&mut self, clip: Clip, system: bool) {
         if system && let Ok(png) = encode_png(clip.width, clip.height, &clip.rgba) {
-            self.pixels.pasteboard = pasteboard::put(&png);
+            self.pixels.pasteboard = clipboard::put(&png);
         }
         self.textures.clipboard = Some(clip);
     }
@@ -62,100 +104,13 @@ impl App {
     /// What ⌘V puts on a picture: what another app copied since the last
     /// copy here, else that copy. `system` as for [`Self::picture_copy`].
     pub fn picture_copied(&self, system: bool) -> Option<Clip> {
-        if system && pasteboard::count() != self.pixels.pasteboard {
-            let other = pasteboard::take().and_then(|b| read(&b).ok());
+        if system && clipboard::count() != self.pixels.pasteboard {
+            let other = clipboard::take().and_then(|b| read(&b).ok());
             if other.is_some() {
                 return other;
             }
         }
         self.textures.clipboard.clone()
-    }
-}
-
-/// The macOS pasteboard's picture. AppKit is reached by name with
-/// `msg_send!`, as the system menu bar is.
-#[cfg(target_os = "macos")]
-mod pasteboard {
-    use objc2::msg_send;
-    use objc2::rc::Retained;
-    use objc2::runtime::{AnyClass, AnyObject, Bool};
-    use objc2_foundation::NSString;
-
-    const PNG: &str = "public.png";
-    const TIFF: &str = "public.tiff";
-    /// `NSBitmapImageFileTypePNG`.
-    const AS_PNG: usize = 4;
-
-    fn general() -> Option<Retained<AnyObject>> {
-        let class = AnyClass::get(c"NSPasteboard")?;
-        // SAFETY: a class method with no arguments that answers the shared
-        // pasteboard.
-        unsafe { msg_send![class, generalPasteboard] }
-    }
-
-    /// How often something was copied, in any app.
-    pub fn count() -> Option<isize> {
-        let board = general()?;
-        // SAFETY: a plain getter of an NSInteger.
-        Some(unsafe { msg_send![&*board, changeCount] })
-    }
-
-    /// Copies a PNG. Answers the count after it.
-    pub fn put(png: &[u8]) -> Option<isize> {
-        let board = general()?;
-        let class = AnyClass::get(c"NSData")?;
-        // SAFETY: NSData copies the `png.len()` bytes at the pointer, which
-        // `png` keeps alive for the call.
-        unsafe {
-            let data: Retained<AnyObject> = msg_send![class, dataWithBytes: png.as_ptr().cast::<std::ffi::c_void>(), length: png.len()];
-            let _: isize = msg_send![&*board, clearContents];
-            let _: Bool = msg_send![&*board, setData: &*data, forType: &*NSString::from_str(PNG)];
-        }
-        count()
-    }
-
-    /// The bytes of an NSData.
-    fn bytes(data: &AnyObject) -> Vec<u8> {
-        // SAFETY: `data` is an NSData: `bytes` points at `length` bytes for as
-        // long as it lives, and they are copied here.
-        unsafe {
-            let len: usize = msg_send![data, length];
-            let at: *const std::ffi::c_void = msg_send![data, bytes];
-            if at.is_null() || len == 0 { Vec::new() } else { std::slice::from_raw_parts(at.cast::<u8>(), len).to_vec() }
-        }
-    }
-
-    /// The picture that was copied last, as a PNG.
-    pub fn take() -> Option<Vec<u8>> {
-        let board = general()?;
-        // SAFETY: each call answers an object or nil, as its header says.
-        unsafe {
-            let png: Option<Retained<AnyObject>> = msg_send![&*board, dataForType: &*NSString::from_str(PNG)];
-            if let Some(png) = png {
-                return Some(bytes(&png));
-            }
-            let tiff: Option<Retained<AnyObject>> = msg_send![&*board, dataForType: &*NSString::from_str(TIFF)];
-            let tiff = tiff?;
-            let rep: Option<Retained<AnyObject>> = msg_send![AnyClass::get(c"NSBitmapImageRep")?, imageRepWithData: &*tiff];
-            let none: Retained<AnyObject> = msg_send![AnyClass::get(c"NSDictionary")?, dictionary];
-            let png: Option<Retained<AnyObject>> = msg_send![&*rep?, representationUsingType: AS_PNG, properties: &*none];
-            Some(bytes(&*png?))
-        }
-    }
-}
-
-#[cfg(not(target_os = "macos"))]
-mod pasteboard {
-    pub fn count() -> Option<isize> {
-        None
-    }
-
-    pub fn put(_: &[u8]) -> Option<isize> {
-        None
-    }
-
-    pub fn take() -> Option<Vec<u8>> {
-        None
     }
 }
 

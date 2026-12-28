@@ -1,6 +1,5 @@
-//! The icons' drawings: solid shapes in a 16 point square, light grey with
-//! one accent. [`super::icon`] rasterises them into the atlas. A new icon is
-//! a row here, in the same style: filled shapes, no thin outlines.
+//! The kit's 16 pt SVG drawings, including the paths from Art.pm and Art2.pm.
+//! The atlas rasterises these bodies at the size each control uses.
 
 macro_rules! icons {
     ($($name:ident $says:literal $art:literal)*) => {
@@ -12,6 +11,14 @@ macro_rules! icons {
 
         impl Icon {
             pub(crate) const ALL: &'static [Icon] = &[$(Icon::$name,)*];
+
+            /// Look up an art key from the design, independent of the icon font.
+            pub(super) fn named(name: &str) -> Option<Self> {
+                match name {
+                    $(stringify!($name) => Some(Icon::$name),)*
+                    _ => None,
+                }
+            }
 
             /// Its shapes, as the body of an SVG.
             pub(super) const fn art(self) -> &'static str {
@@ -37,6 +44,8 @@ icons! {
         r##"<path fill='#2d2d30' stroke='#f0f0f0' stroke-width='1.2' d='M3.600 2v9.800l2.600-2.400L8.300 14l1.200-.5-2-4.700h3.400z'/>"##
     Move "Move."
         r##"<path fill='#d0d0d0' d='M8 0l3 3H9v4h4V5l3 3-3 3V9H9v4h2l-3 3-3-3h2V9H3v2L0 8l3-3v2h4V3H5z'/>"##
+    Hand "The player's own hand."
+        r##"<path fill='#f0f0f0' d='M4 7V3h1.800v4h.4V1.800H8V7h.4V2.300h1.800V7h.4V4h1.800v6c0 2.500-1.600 4-3.900 4S5 13 4 11.300L1.500 8.500l1.300-.9z'/><path fill='#4ea6ea' d='M5.500 14.500h6V16h-6z'/>"##
     Rotate "Rotate."
         r##"<path fill='#d0d0d0' d='M8 2a6 6 0 1 0 6 6h-2.200A3.800 3.800 0 1 1 8 4.200V7l4.500-3.700L8 0z'/>"##
     Scale "Scale."
@@ -235,6 +244,16 @@ icons! {
         r##"<path fill='#7cc36e' d='M0 14c4 0 5-7 8-7s4 7 8 7z'/><path fill='#d0d0d0' d='M8 0l3 3.500H9V6H7V3.500H5z'/>"##
     Dig "Dig."
         r##"<path fill='#7cc36e' d='M0 7h3c2 0 2 6 5 6s3-6 5-6h3v7H0z'/><path fill='#d0d0d0' d='M8 11L5 7.500h2V3h2v4.500h2z'/>"##
+    Trench "A trench, a pit."
+        r##"<path fill='#7cc36e' d='M0 5h5v7h6V5h5v10H0z'/><path fill='#d0d0d0' d='M8 10L5.500 7H7V1h2v6h1.500z'/>"##
+    Cliff "A cliff."
+        r##"<path fill='#7cc36e' d='M0 4h8l1 10H0z'/><path fill='#8a8a8f' d='M8 4l1.500 3-.7 2 1.700 5H9L8 9z'/><path fill='#7cc36e' d='M9 12h7v3H0v-1z'/><path fill='#d0d0d0' d='M13 1l3 3.500h-2V9h-2V4.500h-2z'/>"##
+    Hole "A hole in the ground."
+        r##"<path fill='#7cc36e' fill-rule='evenodd' d='M0 5h16v9H0zM8 6.500c-3.500 0-5.500 1.300-5.500 3s2 3 5.500 3 5.500-1.300 5.500-3-2-3-5.500-3z'/><path fill='#2d2d30' d='M8 6.500c-3.500 0-5.500 1.300-5.500 3s2 3 5.500 3 5.500-1.300 5.500-3-2-3-5.500-3z'/><path fill='#d0d0d0' d='M8 10.500L5.500 7.500H7V1h2v6.500h1.500z'/>"##
+    Cave "A cave in a hillside."
+        r##"<path fill='#7cc36e' d='M0 14L6 3l3 1 7 10z'/><path fill='#8a8a8f' d='M4 14V9.500C4 7 5.800 5.500 8 5.500S12 7 12 9.500V14z'/><path fill='#2d2d30' d='M5.500 14V10c0-1.800 1-3 2.500-3s2.500 1.200 2.500 3v4z'/>"##
+    Borders "The edge of the ground, dragged out."
+        r##"<path fill='#7cc36e' d='M0 3h9v10H0z'/><path fill='none' stroke='#d0d0d0' stroke-width='1.200' stroke-dasharray='2 1.500' d='M9 1.500h6.300v13H9'/><path fill='#4ea6ea' d='M14 8l-3.500 3V9H5V7h5.500V5z'/>"##
     Smooth "Smooth."
         r##"<path fill='#7cc36e' d='M0 14V9c5-4 11-4 16 0v5z'/><path fill='#d0d0d0' d='M2 5c4-3 8-3 12 0l-1 1.300C10 4 6 4 3 6.300z'/>"##
     Flatten "Flatten."
@@ -245,6 +264,8 @@ icons! {
         r##"<path fill='#7cc36e' d='M0 14V9l2-3 2 3 2-5 3 5 2-4 2 4 3-3v8z'/>"##
     Erode "Wear down."
         r##"<path fill='#7cc36e' d='M0 14V5c4 0 4 6 7 6s3-7 9-7v10z'/><path fill='none' stroke='#4ea6ea' stroke-width='1.5' d='M9 1v4M12 0v3M6 2v5'/>"##
+    Land "New land."
+        r##"<path fill='#7cc36e' d='M0 14l4-6 2 2.500L10 4l6 10z'/><path fill='#e8b93c' d='M4 1l.8 1.900 2 .3-1.500 1.400.4 2L4 5.600l-1.700 1 .4-2L1.200 3.200l2-.3z'/>"##
     Clone "Copy from elsewhere."
         r##"<path fill='#d0d0d0' d='M6 1h4v5h3l1 4H2l1-4h3z'/><path fill='#4ea6ea' d='M2 12h12v3H2z'/>"##
     Slice "A slice."

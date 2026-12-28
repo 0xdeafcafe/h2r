@@ -395,7 +395,7 @@ Rolled up in [import.md](import.md), "What's left".
 - The sky's look against a Halo 3 capture: the stored parts' colour, blend order and atmosphere in game; whether camera translation 0 suits Guardian.
 - The probe at the sky's origin for a sky part with no vertex colour (**S**).
 - Valhalla's horizon: its inscatter tends to (0.69, 0.71, 1.08) before the exposure, `0.66943 * 2^stops` of 1.6 to 3.8 at Guardian's stops, so the dome's brightest band clamps to white at the LDR target (`h3_to_screen`); the retail highlight roll-off (bloom, the HDR target's range) is not drawn ([materials.md](materials.md), "To the screen"). Whether retail's frame is as white there needs a Halo 3 capture.
-- Painted cloud layers and the repo's volumetric clouds on a Halo 3 level: the level's `[clouds]` lists no painted layers (`painted_clouds` names tags of the converted map), so the volumetric layer covers every elevation and the sky model's own cloud meshes draw whole beneath it.
+- A Halo 3 sky keeps its own cloud meshes, whole, and no level has a layer of clouds with depth: the meshes are not painted clouds of a kind a layer can stand in for, and a sky has one kind of clouds ([clouds.md](../../engine/native-render/post/clouds.md#halo-3)).
 - `two_detail_overlay`'s alpha: the ucode's `oC0.w` multiplies a previous scalar the disassembly does not show; taken as `oC1.w`'s, the mixed detail alpha times the overlay's.
 - Placement rotation order (Halo 3 yaw, pitch, roll written as Halo 2's).
 

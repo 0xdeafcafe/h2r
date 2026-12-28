@@ -2302,13 +2302,14 @@ pub struct NativeModel {
     pub object: TagId,
     pub model: Model,
     base: HashMap<u16, Image>,
+    base_value: HashMap<u16, f32>,
 }
 
 impl NativeModel {
     /// Object `object`'s model with no base map: each material is drawn in
     /// the preview's grey.
     pub fn of_model(object: TagId, model: Model) -> Self {
-        Self { object, model, base: HashMap::new() }
+        Self { object, model, base: HashMap::new(), base_value: HashMap::new() }
     }
 
     /// The base map material `material` is drawn with (a material with
@@ -2402,6 +2403,7 @@ impl NativeModels {
                             object,
                             model,
                             base,
+                            base_value: HashMap::new(),
                         }),
                     )
                 })
@@ -2458,7 +2460,51 @@ fn read_model<R: Read + Seek>(
         object,
         model,
         base: maps,
+        base_value: HashMap::new(),
     })
+}
+
+/// Ownership of one level's placements, in draw order. Locate their authored
+/// origins once when a split view first needs them. Changing the camera or
+/// drawing another pass of that view does not change the answer.
+#[derive(Default)]
+pub struct PlacementBsps {
+    origins: Vec<[f32; 3]>,
+    owners: Vec<Option<usize>>,
+    shown: Vec<usize>,
+}
+
+impl PlacementBsps {
+    pub fn push(&mut self, origin: [f32; 3]) {
+        self.origins.push(origin);
+    }
+
+    /// An empty subset draws everything, including objects outside the level.
+    /// Without collision yet there is no evidence for drawing a particular
+    /// object in any one subset.
+    pub fn show_bsps(
+        &mut self,
+        bsps: &[usize],
+        collision: Option<&crate::collision_view::LevelCollision>,
+    ) {
+        self.shown.clear();
+        self.shown.extend_from_slice(bsps);
+        if let Some(level) = collision.filter(|_| !bsps.is_empty()) {
+            for &origin in &self.origins[self.owners.len()..] {
+                self.owners
+                    .push(level.locate(origin, None).map(|hit| hit.bsp));
+            }
+        }
+    }
+
+    pub fn all(&self) -> bool {
+        self.shown.is_empty()
+    }
+
+    pub fn visible(&self, index: usize) -> bool {
+        self.shown.is_empty()
+            || matches!(self.owners.get(index), Some(Some(bsp)) if self.shown.contains(bsp))
+    }
 }
 
 /// The placed objects on the GPU: every model of a [`NativeModels`], and
@@ -2471,6 +2517,7 @@ pub struct NativeObjects {
     uploaded: HashMap<TagId, u32>,
     /// (GPU model, node matrices, world sphere, highlight) per placement.
     placed: Vec<(u32, Vec<NodeMatrix>, ([f32; 3], f32), [u8; 4])>,
+    bsps: PlacementBsps,
     pool: gfx::ring::UploadPool,
 }
 
@@ -2492,6 +2539,7 @@ impl NativeObjects {
             gpu,
             uploaded,
             placed: Vec::new(),
+            bsps: PlacementBsps::default(),
             pool: Default::default(),
         }
     }
@@ -2504,12 +2552,14 @@ impl NativeObjects {
         markers: impl IntoIterator<Item = &'a Marker>,
         selected: &[(crate::BlockKind, usize)],
     ) {
+        self.bsps = PlacementBsps::default();
         self.placed = markers
             .into_iter()
             .filter_map(|m| {
                 let object = m.object?;
                 let index = *self.uploaded.get(&object)?;
                 let model = &models.of(object)?.model;
+                self.bsps.push(m.position);
                 let placement = placement_matrix(m);
                 let highlight = if selected.contains(&(m.block, m.index)) {
                     SELECTED_HIGHLIGHT
@@ -2534,23 +2584,43 @@ impl NativeObjects {
         &mut self,
         entries: impl IntoIterator<Item = (&'a TagId, &'a [NodeMatrix], ([f32; 3], f32))>,
     ) {
+        self.bsps = PlacementBsps::default();
         self.placed = entries
             .into_iter()
             .filter_map(|(object, nodes, sphere)| {
                 let index = *self.uploaded.get(object)?;
+                self.bsps.push(sphere.0);
                 Some((index, nodes.to_vec(), sphere, [0; 4]))
             })
             .collect();
     }
 
+    /// Limit the next draws to these scenario BSPs, or show all for an empty slice.
+    pub fn show_bsps(
+        &mut self,
+        bsps: &[usize],
+        collision: Option<&crate::collision_view::LevelCollision>,
+    ) {
+        self.bsps.show_bsps(bsps, collision);
+    }
+
     /// How many placements are drawn.
     pub fn placed(&self) -> usize {
-        self.placed.len()
+        if self.bsps.all() {
+            return self.placed.len();
+        }
+        (0..self.placed.len())
+            .filter(|&i| self.bsps.visible(i))
+            .count()
     }
 
     /// How many of them are highlighted as selected.
     pub fn highlighted(&self) -> usize {
-        self.placed.iter().filter(|p| p.3[3] > 0).count()
+        self.placed
+            .iter()
+            .enumerate()
+            .filter(|(i, p)| p.3[3] > 0 && self.bsps.visible(*i))
+            .count()
     }
 
     /// Clear what `clear` names, then draw the placements over what
@@ -2625,7 +2695,9 @@ impl NativeObjects {
         let objects: Vec<ObjectInput<'_>> = self
             .placed
             .iter()
-            .map(|(model, nodes, sphere, highlight)| ObjectInput {
+            .enumerate()
+            .filter(|(i, _)| self.bsps.visible(*i))
+            .map(|(_, (model, nodes, sphere, highlight))| ObjectInput {
                 model: *model,
                 nodes,
                 sphere: *sphere,
@@ -2665,6 +2737,29 @@ pub mod materials;
 pub mod preview;
 pub mod sketch;
 pub mod surface;
+
+#[test]
+fn placement_bsps_use_the_floor_and_restore_the_whole_level() {
+    use crate::fixture::{ROOM_AT, fixture_with_collision};
+
+    let mut map = Map::from_reader(std::io::Cursor::new(fixture_with_collision())).unwrap();
+    let level = crate::collision_view::LevelCollision::read(&mut map, &[]).unwrap();
+    let [x, y, z] = ROOM_AT;
+    let mut bsps = PlacementBsps::default();
+    bsps.push([x + 3.0, y + 4.0, z + 1.0]);
+    bsps.push([x - 3.0, y + 4.0, z + 1.0]);
+    bsps.show_bsps(&[0], None);
+    assert!(!bsps.visible(0));
+    bsps.show_bsps(&[0], Some(&level));
+    assert!(bsps.visible(0));
+    assert!(!bsps.visible(1));
+    bsps.show_bsps(&[1], Some(&level));
+    assert!(!bsps.visible(0));
+    bsps.show_bsps(&[1, 0], None);
+    assert!(bsps.visible(0));
+    bsps.show_bsps(&[], None);
+    assert!(bsps.visible(0) && bsps.visible(1));
+}
 
 #[cfg(test)]
 mod tests;

@@ -32,7 +32,7 @@ impl Provider for ExtractApi {
             def(
                 m::EXTRACT_RUN,
                 "Write the picked tags (as extract.plan picks them) under `out` and answer each tag's files, or its error; the files are written before the answer. With `wait: false` the window's run starts instead, one tag a frame (a structure on a thread) with its progress in the footer's activity, and the answer is the count queued (REFUSED while a run is under way)",
-                concat!("{", pick!(), r#","wait?":"boolean (default true)"}"#),
+                concat!("{", pick!(), r#","wait?":"boolean (default true)","show?":"boolean (open Written with this selection)"}"#),
                 r#"{"out":"string","written?":"[{tag,kind,files:[string],notes:[string],error:string|null}] (waited)","skipped?":"[{tag,why}] (waited)","files?":"integer (waited)","failed?":"integer (waited)","started?":"integer (wait: false, the count queued)"}"#,
                 r#"{"tags":["snd!:objects\\test\\blaster"],"options":{"flac":true}}"#,
             ),
@@ -120,15 +120,29 @@ fn run(app: &mut App, p: &P) -> Reply {
     if items.is_empty() {
         return Err(err(code::REFUSED, "none of the picked tags is one Extract writes"));
     }
+    let show = p.bool("show")?;
+    let display = |app: &mut App| {
+        if show {
+            let names = |v: &Option<Vec<String>>| v.as_ref().map(|n| n.join(", ")).unwrap_or_default();
+            let perms = if options.permutations.as_ref().is_some_and(Vec::is_empty) { "*".into() } else { names(&options.permutations) };
+            app.extract.lists = [names(&options.variants), names(&options.regions), perms, names(&options.animations)];
+            app.extract.options = options.clone();
+            app.extract.out = out.display().to_string();
+            app.extract.picked = items.iter().map(|i| i.tag).collect();
+            app.extract.show_written = Some(app.extract.picked.clone());
+            app.extract_show();
+        }
+    };
     if p.has("wait") && !p.bool("wait")? {
         let ids: Vec<TagId> = items.iter().map(|i| i.tag).collect();
-        let n = app.extract_start(&ids, out.clone(), options).map_err(|e| err(code::REFUSED, e))?;
+        let n = app.extract_start(&ids, out.clone(), options.clone()).map_err(|e| err(code::REFUSED, e))?;
+        display(app);
         return Ok(json!({"out": out.display().to_string(), "started": n}));
     }
     let written = app.extract_now(&items, &out, &options);
     let files: usize = written.iter().map(|w| w.files.len()).sum();
     let failed = written.iter().filter(|w| w.error.is_some()).count();
-    app.extract.last = written.clone();
+    display(app);
     Ok(json!({
         "out": out.display().to_string(),
         "written": written.iter().map(|w| w.json()).collect::<Vec<_>>(),

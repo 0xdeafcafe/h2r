@@ -3,22 +3,27 @@
 //! strip, the menus and the screens are the native build's own.
 //!
 //! The native window's tabs also hold the documents of tools the browser has
-//! not got (playlists, a HUD), and each keeps a dock layout. Here a tab is the
+//! not got (playlists), and each keeps a dock layout. Here a tab is the
 //! level, a tag, a material of our own, a sound, a picture of a package, the
 //! script or the UI screens, and what is in front is read from the chain first, as there: [`App::front_page`].
 
 use map::TagId;
 use tags::repo::TagKey;
 
+use super::every_map::held_by;
 use super::{Action, App};
 use crate::app::frame::{self, Link, Scope, TabOpen};
 use crate::app::graph::Address;
-use crate::app::game_setup::MapMode;
+use crate::app::game_setup::{MapMode, Saved, game_content};
 use crate::app::level_tab::LevelTab;
 use crate::app::shell::page;
 use crate::app::shell::{CloseBatch, Dest, Doc, LinkPage, Page, told_apart};
 use crate::app::tag_doc::{Access, TagAction};
 use crate::app::{NavAction, kinds, tag_api};
+use crate::web::gated;
+
+#[path = "restart.rs"]
+mod restart;
 
 /// One tab.
 #[derive(Clone, Debug)]
@@ -80,16 +85,27 @@ impl Tabs {
 
 /// Why the browser does not open link page `page`, if it does not.
 fn page_off(page: LinkPage) -> Option<String> {
-    match page {
-        LinkPage::Home | LinkPage::Guide | LinkPage::Games | LinkPage::Shortcuts | LinkPage::Packages | LinkPage::NewPicture => None,
-        other => Some(format!("{} is not in the browser: open it in h2studio", other.title())),
+    if let Some(row) = gated::of_page(page) {
+        return Some(format!("{} is not in the browser: {}", page.title(), row.why));
     }
+    (page == LinkPage::Kit).then(|| format!("{} is not in the browser: open it in h2studio", page.title()))
 }
 
 /// Whether the page has the editor of the kind of tag `group` is.
 pub fn kind_here(group: map::FourCC) -> bool {
     let effect = matches!(&group.0, b"effe" | b"prt3" | b"deca" | b"lens" | b"ligh");
-    effect || group == super::shader::SHAD || matches!(&group.0, b"hlmt" | b"mode" | b"bipd" | b"vehi" | b"weap" | b"bitm" | b"jmad" | b"snd!")
+    let flat = cfg!(feature = "web-screens") && matches!(&group.0, b"nhdt" | b"hudg" | b"wgit" | b"wgtz" | b"wigl" | b"skin");
+    effect || flat || group == super::shader::SHAD || matches!(&group.0, b"hlmt" | b"mode" | b"bipd" | b"vehi" | b"weap" | b"bitm" | b"jmad" | b"snd!" | b"lsnd" | b"udlg" | b"unic")
+}
+
+/// The tab a link that is no tag of the open map shows in: a screen of ours,
+/// or a HUD of a package.
+fn own_doc(address: &Address) -> Option<Doc> {
+    match address {
+        Address::Other { kind, .. } if kind == "screen" => Some(Doc::Ui),
+        Address::Other { kind, .. } if kind == "hud" => Some(Doc::Hud),
+        _ => None,
+    }
 }
 
 impl App {
@@ -127,6 +143,31 @@ impl App {
     /// The link this tab was left on.
     pub(in crate::app) fn tab_bench(&self, doc: Doc) -> Option<&Link> {
         self.tabs.open.iter().find(|t| t.doc == doc)?.link.as_ref()
+    }
+
+    /// The screen or the HUD `doc`'s tab is on, `None` for the page of them
+    /// all.
+    fn own_link(&self, doc: Doc) -> Option<&Link> {
+        let now = self.frame.chain.current();
+        if self.tabs.front == Some(doc) && now.is_none_or(|l| LinkPage::of(&l.address).is_none()) {
+            return now.filter(|l| own_doc(&l.address) == Some(doc));
+        }
+        self.tab_bench(doc)
+    }
+
+    /// [`Self::own_link`]'s last word: what it is called.
+    fn own_name(&self, doc: Doc) -> Option<&str> {
+        let Address::Other { rest, .. } = &self.own_link(doc)?.address else { return None };
+        rest.rsplit('/').next()
+    }
+
+    /// The document of the page in front.
+    pub(in crate::app) fn visible_doc(&self) -> Option<Doc> {
+        match self.front_page() {
+            Page::Doc(doc) => Some(doc),
+            Page::Link(_) | Page::Tag => None,
+            _ => self.tabs.has(Doc::Map).then_some(Doc::Map),
+        }
     }
 
     /// The tab in front.
@@ -186,8 +227,13 @@ impl App {
             Doc::Material(id) => self.shader_graphs.get(id).map(|g| g.title()).unwrap_or_default(),
             Doc::Rules => self.rules.display_name(),
             Doc::Sound(id) => self.mixes.get(id).map(|m| m.title()).unwrap_or_default(),
-            Doc::Ui => "UI screens".to_owned(),
+            Doc::Ui => self.own_name(doc).unwrap_or("Menus and HUD").to_owned(),
+            Doc::Hud => self.own_name(doc).unwrap_or("HUD").to_owned(),
             Doc::Package => self.package_document.name().unwrap_or("Package").to_owned(),
+            Doc::Skulls => "Skulls".to_owned(),
+            Doc::Campaigns => "Campaigns".to_owned(),
+            Doc::Playlists => "Playlists".to_owned(),
+            Doc::GameContent => "Game content".to_owned(),
             Doc::SourceAsset(_) => self.source_asset(doc).map(|s| s.title().to_owned()).unwrap_or_default(),
             // No other document opens here.
             _ => String::new(),
@@ -221,7 +267,14 @@ impl App {
             },
             Page::Doc(Doc::Material(id)) => format!("material:{id}"),
             Page::Doc(Doc::Rules) => "rules".to_owned(),
-            Page::Doc(Doc::Ui) => "ui".to_owned(),
+            Page::Doc(Doc::Skulls) => "skulls".to_owned(),
+            Page::Doc(Doc::Campaigns) => "campaigns".to_owned(),
+            Page::Doc(Doc::Playlists) => "playlists".to_owned(),
+            Page::Doc(Doc::GameContent) => game_content::KIND.to_owned(),
+            Page::Doc(doc @ (Doc::Ui | Doc::Hud)) => match self.own_link(doc) {
+                Some(link) => link.address.to_string(),
+                None => if doc == Doc::Ui { "ui" } else { "hud" }.to_owned(),
+            },
             Page::Doc(Doc::Sound(id)) => format!("mix:{id}"),
             Page::Doc(doc @ Doc::SourceAsset(_)) => self.source_asset(doc).map(|s| s.id.clone()).unwrap_or_default(),
             Page::Doc(Doc::Package) => format!("package:{}", self.package_document.id().unwrap_or_default()),
@@ -238,6 +291,9 @@ impl App {
             Doc::Material(id) => self.shader_graphs.get(id).is_ok_and(|g| g.is_changed()),
             Doc::Rules => self.rules.dirty(),
             Doc::Ui => self.screens_dirty(),
+            Doc::Skulls => self.game_setup.skulls.dirty(),
+            Doc::Campaigns => self.game_setup.campaign.dirty(),
+            Doc::Playlists => self.hoppers.is_dirty(),
             Doc::Sound(id) => self.mixes.get(id).is_ok_and(|m| m.is_changed()),
             _ => false,
         }
@@ -290,7 +346,7 @@ impl App {
     /// the script, the sounds, the package and the tool pages stay.
     pub(super) fn close_tabs(&mut self) {
         let mut open = std::mem::take(&mut self.tabs.open);
-        open.retain(|t| matches!(t.doc, Doc::Material(_) | Doc::Rules | Doc::Ui | Doc::Sound(_) | Doc::Package | Doc::SourceAsset(_)));
+        open.retain(|t| matches!(t.doc, Doc::Material(_) | Doc::Rules | Doc::Ui | Doc::Hud | Doc::Skulls | Doc::Campaigns | Doc::Playlists | Doc::GameContent | Doc::Sound(_) | Doc::Package | Doc::SourceAsset(_)));
         let links = std::mem::take(&mut self.tabs.links);
         self.tabs = Tabs { open, links, ..Tabs::default() };
         self.frame.chain = Default::default();
@@ -328,12 +384,13 @@ impl App {
                 self.rules.opened = true;
                 self.add_tag(doc, false);
             }
-            Doc::Ui => match self.screens_off() {
+            Doc::Skulls | Doc::Campaigns | Doc::Playlists | Doc::GameContent => self.add_tag(doc, false),
+            Doc::Ui | Doc::Hud => match self.screens_off() {
                 None => self.add_tag(doc, false),
                 Some(why) => return self.error(why),
             },
             Doc::Sound(id) if self.mixes.get(id).is_ok() => self.add_tag(doc, false),
-            Doc::SourceAsset(_) if self.own_picture(doc).is_some() => self.add_tag(doc, false),
+            Doc::SourceAsset(_) if self.own_picture(doc).is_some() || self.camera_track_tab(doc).is_some() => self.add_tag(doc, false),
             // One tab, for the package read last.
             Doc::Package if self.package_document.read.is_some() => self.add_tag(doc, false),
             _ => return self.error("that document is not in the browser: open it in h2studio"),
@@ -368,7 +425,7 @@ impl App {
                 self.run_map_tag(TagAction::Select(id));
                 self.tag_link(id)
             }
-            _ => None,
+            _ => self.tab_bench(doc).cloned(),
         };
         let on = link.as_ref().and_then(|link| {
             self.frame.chain.links.iter().rposition(|l| l.address == link.address)
@@ -412,6 +469,13 @@ impl App {
 
     /// The front tab keeps the link it is left on.
     fn keep_link(&mut self) {
+        if let Some(front @ (Doc::Ui | Doc::Hud)) = self.tabs.front {
+            let link = self.own_link(front).cloned();
+            if let Some(tab) = self.tabs.open.iter_mut().find(|t| t.doc == front) {
+                tab.link = link;
+            }
+            return;
+        }
         let Some(front @ Doc::Tag(id)) = self.tabs.front else { return };
         let Some(link) = self.frame.chain.current().filter(|l| self.tag_at(&l.address) == Some(id)).cloned() else { return };
         if let Some(tab) = self.tabs.open.iter_mut().find(|t| t.doc == front) {
@@ -431,7 +495,16 @@ impl App {
     /// A link reached on the chain (a reference followed, a step back) brings
     /// its tag's tab to the front. Run once a frame, before the page draws.
     pub(crate) fn sync_chain(&mut self) {
+        if self.follow_package_link() {
+            return;
+        }
         let Some(link) = self.frame.chain.current() else { return };
+        if let Some(doc) = own_doc(&link.address).filter(|&doc| self.tabs.front != Some(doc) && self.screens_off().is_none()) {
+            self.add_tag(doc, false);
+            self.tabs.set_front(doc);
+            self.doc_trail.visit(doc);
+            return;
+        }
         let Address::Tag { key, .. } = &link.address else { return };
         // The scenario's own page is the level.
         let level = key.group.0 == *b"scnr" && link.lens == "primary" && self.tabs.has(Doc::Map);
@@ -468,22 +541,18 @@ impl App {
             Doc::Material(_) if self.doc_dirty(doc) => {
                 Some("has changes that are not saved. Close it again to drop them, or File > Save the material first")
             }
-            Doc::Rules | Doc::Ui if self.doc_dirty(doc) => Some("has changes that are not saved. Close it again to drop them, or save it first"),
+            Doc::Rules | Doc::Ui | Doc::Skulls | Doc::Campaigns | Doc::Playlists if self.doc_dirty(doc) => Some("has changes that are not saved. Close it again to drop them, or save it first"),
             Doc::Sound(_) if self.doc_dirty(doc) => {
                 Some("has changes that are not saved. Close it again to drop them, or File > Save the sound first")
             }
             Doc::SourceAsset(_) if self.doc_dirty(doc) => {
                 Some("has changes that are not saved. Close it again to drop them, or File > Save the picture first")
             }
-            // The download is the finished sound alone.
-            Doc::Sound(id) if self.mixes.get(id).is_ok_and(|m| m.can().0) => {
-                Some("was saved as a finished sound, without its tracks. Close it again to drop them")
-            }
             _ => None,
         }
     }
 
-    /// A material of our own, the script and a sound go with their tab, so one with
+    /// What is not saved of a material of our own, the script or a sound goes with its tab, so one with
     /// something to lose is closed on the second ask in a row.
     pub(super) fn close_doc(&mut self, doc: Doc) {
         if let Some(what) = self.goes_with(doc)
@@ -514,6 +583,15 @@ impl App {
                 self.rules.opened = false;
             }
             Doc::Ui => self.close_screens(),
+            Doc::Playlists => self.close_playlists(),
+            Doc::Skulls => {
+                self.open_one_discard(Saved::Skulls);
+                self.game_setup.skulls.pending = None;
+            }
+            Doc::Campaigns => {
+                self.open_one_discard(Saved::Campaign);
+                self.game_setup.campaign.pending = None;
+            }
             _ => {}
         }
         self.tabs.asked = None;
@@ -652,6 +730,16 @@ impl App {
 
     /// Open or bring forward the page `key` names ([`Self::page_key`]).
     pub fn open_page(&mut self, key: &str) -> Result<(), String> {
+        if matches!(key, "packages" | "changes" | "patches") {
+            self.open_working_package();
+            return Ok(());
+        }
+        if key == "review" {
+            return self.open_page("history");
+        }
+        if let Some(id) = key.strip_prefix("pkg:") {
+            return self.open_page(&format!("package:{id}"));
+        }
         if key == "world" {
             return self.open_world();
         }
@@ -668,23 +756,30 @@ impl App {
             self.open_doc(Doc::Material(id));
             return Ok(());
         }
-        if key == "rules" {
-            self.open_doc(Doc::Rules);
+        let own = match key {
+            "rules" => Some(Doc::Rules),
+            "skulls" => Some(Doc::Skulls),
+            "campaigns" => Some(Doc::Campaigns),
+            "playlists" => Some(Doc::Playlists),
+            game_content::KIND => Some(Doc::GameContent),
+            _ => None,
+        };
+        if let Some(doc) = own {
+            self.open_doc(doc);
             return Ok(());
         }
-        if key == "ui" {
-            if let Some(why) = self.screens_off() {
-                return Err(why.to_owned());
-            }
-            self.open_doc(Doc::Ui);
-            return Ok(());
+        if matches!(key, "ui" | "hud") || key.starts_with("screen:") || key.starts_with("hud:") {
+            return match self.screens_off() {
+                Some(why) => Err(why.to_owned()),
+                None => self.open_flat(key),
+            };
         }
         if let Some(id) = key.strip_prefix("mix:").and_then(|id| id.parse().ok()) {
             self.open_doc(Doc::Sound(id));
             return Ok(());
         }
         if key.starts_with("item:") {
-            return if self.open_source_asset(key, true) { Ok(()) } else { Err(format!("{key} is no picture of a package here")) };
+            return if self.open_source_asset(key, true) { Ok(()) } else { Err(format!("{key} is no picture and no camera track of a package here")) };
         }
         if let Some(id) = key.strip_prefix("package:") {
             self.open_package_document(id);
@@ -706,6 +801,20 @@ impl App {
         Ok(())
     }
 
+    /// Open `doc`'s tab on `address`, or on the page of them all.
+    pub(in crate::app) fn open_on(&mut self, doc: Doc, address: Option<Address>) {
+        if self.tabs.front == Some(doc) {
+            self.frame.chain.restore(None);
+        }
+        if let Some(tab) = self.tabs.open.iter_mut().find(|t| t.doc == doc) {
+            tab.link = None;
+        }
+        self.open_doc(doc);
+        if let Some(address) = address {
+            self.frame.chain.open(Link { address, lens: "primary".to_owned(), selection: None, scope: Scope::Everywhere });
+        }
+    }
+
     /// Open link page `page`, or bring it forward.
     pub fn open_tool_page(&mut self, page: LinkPage) {
         if let Some(why) = page_off(page) {
@@ -714,7 +823,7 @@ impl App {
         self.hold_page(page);
         // The guide comes back on the page it was left on.
         let address = if page == LinkPage::Guide { crate::app::guide::address(&format!("guide:{}", self.guide_page())) } else { None };
-        let link = Link { address: address.unwrap_or_else(|| page.address("")), lens: "primary".to_owned(), selection: None, scope: Scope::Everywhere };
+        let link = Link { address: address.unwrap_or_else(|| page.address()), lens: "primary".to_owned(), selection: None, scope: Scope::Everywhere };
         self.frame.chain.open(link);
     }
 
@@ -777,11 +886,16 @@ impl App {
             }
             Dest::Level => self.open_world(),
             Dest::Hop { address, lens } => {
+                if self.open_package_link(&address, &lens) {
+                    return Ok(());
+                }
                 if let Some(why) = LinkPage::of(&address).and_then(page_off) {
                     return Err(why);
                 }
                 if matches!(address, Address::Tag { .. }) && self.tag_at(&address).is_none() {
-                    return Err(format!("the open map has no {address}"));
+                    let levels = self.levels_with(&address);
+                    let held = if levels.is_empty() { String::new() } else { format!(". {}", held_by(&levels)) };
+                    return Err(format!("the open map has no {address}{held}"));
                 }
                 match LinkPage::of(&address) {
                     Some(page) => self.hold_page(page),
@@ -818,7 +932,7 @@ impl App {
     /// Bring the page after the one in front of the strip forward, or the
     /// one before, round its ends.
     pub(crate) fn step_page(&mut self, forward: bool) {
-        let (pages, front) = (self.strip_pages(), self.front_page());
+        let (pages, front) = (self.menus_folded(self.strip_pages()), self.front_page());
         let at = pages.iter().position(|p| *p == front).unwrap_or(0);
         let by = if forward { 1 } else { pages.len() - 1 };
         let to = (at + by) % pages.len();

@@ -5,7 +5,7 @@ use std::path::Path;
 
 use dear_imgui_rs::{StyleVar, Ui};
 
-use super::list::{AGAIN, DELETE, OFF, REVEAL, converting};
+use super::list::{AGAIN, DELETE, OFF, converting, show_in_manager};
 use super::{Ask, Games, Keep, evolved, levels};
 use crate::app::App;
 use crate::app::films::size_line;
@@ -72,7 +72,7 @@ fn stopped(why: &str) -> String {
 
 const MAKE: &str = "It is done once, and you can keep working meanwhile. Halo 2's own files are made first, if they were not yet.";
 const COPY: &str = "Picks the folder or the disc of Halo for Windows, finds the file there, checks that it is the right one and copies it in beside the level. The levels that need it are tried again after that";
-const RUNNING: &str = "It can't stop part way, but you can keep working. If you close ick, what is done is kept, and converting it again goes on from there.";
+const RUNNING: &str = "Cancel stops after the current level or file. Finished levels are kept.";
 
 impl Games {
     /// What the row says over its details; nothing when all is well.
@@ -100,12 +100,17 @@ impl Games {
                 if let Some(left) = app.games_time_left() {
                     about = format!("{left}. {about}").trim_end().to_owned();
                 }
-                let mut told = Told::new(Meant::Info, "Converting", about);
+                let stopping = app.content_progress().is_some_and(|p| p.source == row.id && p.cancelled);
+                let title = if stopping { "Stopping conversion" } else { "Converting" };
+                let mut told = Told::new(Meant::Info, title, about)
+                    .act(Button::new("games-convert-cancel", "Cancel", crate::app::activity::CANCEL_CONVERT)
+                        .off(stopping.then_some("The conversion is stopping")), Ask::CancelConversion(id()));
                 told.amount = share.map_or_else(String::new, |s| format!("{s}%"));
                 (told.bar, told.note) = (Some(share.map(|s| f32::from(s) / 100.0)), RUNNING.to_owned());
                 told
             }
-            State::Next(after) => Told::new(Meant::Info, format!("Next, when {after} is done"), "One game is converted at a time. You can keep working."),
+            State::Next(after) => Told::new(Meant::Info, format!("Next, when {after} is done"), "One game is converted at a time. You can keep working.")
+                .act(Button::new("games-queue-cancel", "Cancel", "Takes this game out of the conversion queue"), Ask::CancelConversion(id())),
             State::New if count == 0 => return None,
             State::New => {
                 let about = format!("{} become ones ick opens and the game plays. {MAKE}", plural(count, "level", "levels"));
@@ -156,7 +161,7 @@ impl Games {
                 };
                 Told::new(Meant::Warning, format!("{} is not where it was", row.name), format!("It was at {}.{still}", row.path.display()))
                     .act(Button::new("games-find-it", "Find it\u{2026}", "Says where it is now").tone(Tone::Primary).off(no_window), Ask::Find(id()))
-                    .act(Button::new("games-leave-it", "Take it off the list\u{2026}", OFF), Ask::TakeOff(id()))
+                    .act(Button::new("games-leave-it", "Remove from list\u{2026}", OFF), Ask::TakeOff(id()))
             }
             State::Kept => Told::new(Meant::Info, "Its disc is not here", "Its levels were converted before, and they open. Add the disc to convert them again."),
             State::Unread(why) => Told::new(Meant::Warning, "Not a game ick reads", format!("{}.", why.trim_end_matches('.'))),
@@ -249,11 +254,10 @@ impl Games {
             if level.is_none() && row.store.is_some() && row.levels.iter().any(|l| l.left_out > 0) {
                 ask = self.few_left_out(cx, &row, None).or(ask.take());
             }
-            if row.state != State::Missing && band(ui, &mut self.shut, "games-off-band", "Take it off", "") {
-                words_in(ui, &format!("{OFF}. Add it again to have it back."));
+            if !matches!(row.state, State::Missing | State::Gone) {
                 // With a level picked the key deletes that.
                 let key = if row.deletes() && level.is_some() { Bound::None } else { Bound::Own("Backspace") };
-                let off = Button::new("games-take-off", "Take it off the list\u{2026}", OFF).key(key).off(cx.app.games_stays(&row));
+                let off = Button::new("games-take-off", "Remove from list\u{2026}", OFF).key(key).off(cx.app.games_stays(&row));
                 if buttons(ui, &[off]).is_some() {
                     ask = Some(Ask::TakeOff(row.id.clone()));
                 }
@@ -274,11 +278,11 @@ impl Games {
         if row.files > 0 {
             fact(ui, "games-files", "Files", "How many files of maps it holds, the menus and the shared ones among them", &row.files.to_string());
         }
-        if row.bytes > 0 {
+        if row.bytes > 0 && !self.size_in_list {
             fact(ui, "games-size", "Size", "The room it takes on the disk", &size_line(row.bytes));
         }
         let gone = (row.state == State::Gone).then_some("It is not there");
-        buttons(ui, &[Button::new("games-reveal-it", REVEAL, "Shows it outside ick").off(gone)]).map(|_| Ask::Reveal(row.path.clone()))
+        buttons(ui, &[Button::new("games-reveal-it", show_in_manager(), "Shows it outside ick").off(gone)]).map(|_| Ask::Reveal(row.path.clone()))
     }
 
     /// The folder the converted levels are in, and the way to another.
@@ -299,7 +303,7 @@ impl Games {
         .off(off.or(no_window));
         let home = Button::new("games-keep-home", "Keep them with ick again", "Moves them back to ick's own folder").off(off);
         let gone = (!place.there).then_some("It is not there");
-        let reveal = Button::new("games-kept-reveal", REVEAL, "Shows it outside ick").off(gone);
+        let reveal = Button::new("games-kept-reveal", show_in_manager(), "Shows it outside ick").off(gone);
         let all = [reveal, choose, home];
         buttons(ui, if place.elsewhere { &all } else { &all[..2] }).map(|n| match n {
             0 => Ask::Reveal(place.path.clone()),
@@ -412,7 +416,7 @@ impl Games {
             return None;
         }
         let mut ask = None;
-        scroll(ui, "##games-left-out", room, || {
+        crate::ui::kit::row::Rows::default().scroll(ui, "##games-left-out", room, || {
             let _tight = ui.push_style_var(StyleVar::ItemSpacing([0.0, 0.0]));
             let of = level.as_ref().map(|l| &l.title).or(row.as_ref().map(|r| &r.name)).cloned().unwrap_or_default();
             words_in(ui, &format!("{of}: what the conversion could not write, and what Halo 2 has no such thing for."));
@@ -464,7 +468,7 @@ fn left_out_of(app: &mut App, row: &Row, level: Option<&Level>) -> std::sync::Ar
 fn reason_row(ui: &Ui, id: &str, reason: &Reason, open: Option<bool>) -> bool {
     let count = thousands(reason.of.len());
     let row = Line::new(id, &reason.why).note(&count).does(if open.is_some() { "Lists what it is true of" } else { "" });
-    let row = if open.is_some() { row.tree(0, open) } else { row.list() };
+    let row = row.tree(0, open);
     let hit = row.show(ui);
     open.is_some() && (hit.clicked || hit.fold.is_some())
 }

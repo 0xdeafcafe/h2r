@@ -27,8 +27,8 @@ use crate::ui::kit::stage::{Over, Stage};
 use crate::ui::kit::tips::{Bound, Tip};
 use crate::ui::kit::tokens::{self as t, size, space};
 use crate::ui::kit::unwrap::{self, Unwrapped, Ways};
-use crate::ui::screens::lit_by::{LIGHT_TOOLS_W, light_tools, run_tool, time_tools, time_tools_w};
-use crate::ui::screens::parts::texels;
+use crate::ui::screens::lit_by::{LIGHT_TOOLS_W, LIGHT_TOOLS_WIDE, light_tools, run_tool, time_tools, time_tools_w};
+use crate::ui::screens::parts::{left_out, texels};
 use crate::ui::shell::Cx;
 
 const KEY: &str = "picture-wrap";
@@ -499,6 +499,8 @@ impl Wrap {
             let up = if words.is_empty() { 0.0 } else { size::TOOL + space::ICON };
             self.shared(ui, skin, &places, [corner[0], corner[1] + room[1] - up], room[0]);
         }
+        let lacks = self.whole.left_out(self.in_game).to_vec();
+        left_out(cx, "picture-left-out", corner, room, &lacks);
         self.over = hit.touch.hovered || hit.touch.held;
         self.under = self.over.then_some(hit.touch.id);
 
@@ -746,28 +748,26 @@ impl Wrap {
             _ => "Shown on a shape",
         };
         let swing = self.swing();
-        let whole = time_tools_w(swing) + LIGHT_TOOLS_W;
-        let fits = width >= NAME_W + whole;
-        let right = match (self.in_game, swing) {
-            (false, _) => 0.0,
-            (true, _) if fits => whole,
-            (true, Some(_)) => size::TOOL,
-            (true, None) => 0.0,
-        };
+        let clock_w = time_tools_w(swing);
+        let full_clock = width >= NAME_W + clock_w + LIGHT_TOOLS_W;
+        let clock = if full_clock { clock_w } else if swing.is_some() { size::TOOL + bar::NEXT } else { 0.0 };
+        let inline = width >= NAME_W + clock + LIGHT_TOOLS_WIDE;
+        let lights = if inline { LIGHT_TOOLS_WIDE } else { LIGHT_TOOLS_W };
+        let right = if self.in_game { clock + lights } else { 0.0 };
         bar::pane_tools(ui, width, right, |end| match end {
             End::Left => {
                 bar::word(ui, words);
                 bar::said(ui, user.map_or("", User::label));
             }
             End::Right if !self.in_game => {}
-            End::Right if fits => {
-                time_tools(cx, ["picture-runs", "picture-time"], swing, Bound::Own("Space"));
-                light_tools(cx, ["picture-light", "picture-lit-from"], [Bound::None, Bound::None]);
-            }
             End::Right => {
-                if swing.is_some() {
+                if full_clock {
+                    time_tools(cx, ["picture-runs", "picture-time"], swing, Bound::Own("Space"));
+                } else if swing.is_some() {
                     run_tool(cx, "picture-runs", Bound::Own("Space"));
+                    bar::next(ui);
                 }
+                light_tools(cx, ["picture-light", "picture-lit-from"], [Bound::None, Bound::None], inline);
             }
         });
     }

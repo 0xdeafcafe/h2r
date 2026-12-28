@@ -60,6 +60,54 @@ fn a_dragged_number_goes_by_its_step_and_keeps_its_ends() {
     assert_eq!(slid(50.0, 900.0, [0.0, 100.0], 0.5), 100.0);
 }
 
+#[test]
+fn grid_cells_keep_the_table_metrics_and_inks() {
+    assert_eq!((size::ROW, size::BAND, space::EDGE), (20.0, 24.0, 8.0));
+    assert_eq!(
+        CELL_LINE.map(|channel| (channel * 255.0).round() as u8),
+        [0x2e, 0x2e, 0x31, 0xff]
+    );
+    let dim = Cell {
+        dim: true,
+        ..Cell::default()
+    };
+    assert_eq!(cell_inks(&dim, false), [t::DIM; 2]);
+    assert_eq!(cell_inks(&dim, true), [t::ON_SELECTED, t::ON_SELECTED_NOTE]);
+    let disabled = Cell {
+        off: Some("Read only".into()),
+        lit: true,
+        ..dim
+    };
+    assert_eq!(cell_inks(&disabled, true), [t::DISABLED; 2]);
+}
+
+#[test]
+fn a_read_only_cell_stays_selected_without_opening_for_edit() {
+    let heads = [Heading::default()];
+    let cell = |_| Cell {
+        takes: Takes::Choice,
+        numbers: true,
+        off: Some("Read only".into()),
+        ..Cell::default()
+    };
+    let grid = Grid {
+        id: "read-only",
+        rows: 1,
+        heads: &heads,
+        cell: &cell,
+        choices: &|_| vec![],
+        held: 0,
+        menu: None,
+        add: None,
+    };
+    let mut state = Cells::default();
+    state.put(Spot::default(), false);
+    grid.open(&mut state, None);
+    grid.open(&mut state, Some("5".into()));
+    assert!(state.typing.is_none() && state.list.is_none());
+    assert!(state.holds(Spot::default()));
+}
+
 fn page() -> (Headless, App) {
     let mut h = Headless::new(WHOLE, 1.0).unwrap();
     let mut app = App::new();
@@ -145,6 +193,32 @@ fn a_box_of_cells_takes_one_value() {
         sample_cells(|c| (c.looks[0].1[..4].to_vec(), c.looks[1].1[..4].to_vec())),
         (vec![0, 0, 0, 1], vec![0, 0, 0, 2])
     );
+}
+
+#[test]
+fn dragging_with_modifiers_keeps_gaps_and_escape_restores_the_picks() {
+    let _one = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
+    let (mut h, mut app) = page();
+    run(&mut h, &mut app, [click("###kit-grid-0-2@20,10")]);
+    h.hold(Key::ModShift, true);
+    run(&mut h, &mut app, [
+        Step::Hover("###kit-grid-2-2@20,10".into()),
+        Step::Down,
+        Step::Move("###kit-grid-2-3@20,10".into()),
+        Step::Up,
+    ]);
+    h.hold(Key::ModShift, false);
+    assert_eq!(sample_cells(|c| c.cells.picked().collect::<Vec<_>>()), [at(0, 2), at(2, 2), at(2, 3)]);
+    h.hold(Key::ModCtrl, true);
+    run(&mut h, &mut app, [
+        Step::Hover("###kit-grid-1-2@20,10".into()),
+        Step::Down,
+        Step::Move("###kit-grid-2-2@20,10".into()),
+    ]);
+    assert_eq!(sample_cells(|c| c.cells.picked().collect::<Vec<_>>()), [at(0, 2), at(1, 2), at(2, 3)]);
+    run(&mut h, &mut app, [Step::Key(Key::Escape, 1), Step::Up]);
+    h.hold(Key::ModCtrl, false);
+    assert_eq!(sample_cells(|c| c.cells.picked().collect::<Vec<_>>()), [at(0, 2), at(2, 2), at(2, 3)]);
 }
 
 #[test]

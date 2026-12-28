@@ -1,6 +1,5 @@
 screen: layout.dialog.settings
-kind: dialog
-layout: settings
+view: settings
 backing: over
 opener: game-setup
 states:
@@ -17,7 +16,6 @@ settings:
   about: "What this window is for."
 widgets:
   title:
-    component: title
     text: "TITLE"
 rows:
   row.0:

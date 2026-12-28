@@ -53,10 +53,13 @@ pub enum EditOwner {
     /// header's Undo and Redo and the keys take the same step
     /// (`App::font_step`).
     Font,
+    /// All the cursor, headset and button sets of the selected package.
+    Controls,
     /// The cinematic's history, while the Cinematics page is in front: its
     /// points, shots and curves in the order they were edited. The page's
     /// Undo and Redo and the keys run the same call
-    /// (`App::cinematic_history_step`).
+    /// (`App::cinematic_history_step`). With the World's Camera tool in hand
+    /// it is the cameras that were moved (`App::cameras_take_undo`).
     Cinematic,
     /// The map's timeline with the meshes' steps in it, while a model is in
     /// front: what is changed there is in several tags and in the open
@@ -86,6 +89,9 @@ impl App {
         // Every edit in Forge mode is the variant's (`forge_mode_gate`).
         if self.forge_mode_on() {
             return vec![EditOwner::Doc(Doc::Forge)];
+        }
+        if self.front_page() == super::shell::Page::Link(super::shell::LinkPage::Controls) {
+            return vec![EditOwner::Controls];
         }
         // The Fonts page with a font open claims the keys for the font.
         if self.fonts_in_front() {
@@ -138,12 +144,26 @@ impl App {
         if self.model_in_front() {
             return vec![EditOwner::Model];
         }
+        // The words of the menus and the HUDs are drafts of their strings, the
+        // rest is their documents': the one changed last goes first.
+        let words = |then: EditOwner| {
+            if !self.of_menus(self.front_page()) {
+                vec![then]
+            } else if self.menus.words_last {
+                vec![EditOwner::Strings, then]
+            } else {
+                vec![then, EditOwner::Strings]
+            }
+        };
         if self.package_hud_front().is_some() {
-            return vec![EditOwner::PackageHud];
+            return words(EditOwner::PackageHud);
         }
         // A document in front claims the key outright.
         if let Some(doc) = self.undo_target() {
-            return vec![EditOwner::Doc(doc)];
+            return words(EditOwner::Doc(doc));
+        }
+        if self.of_menus(self.front_page()) {
+            return words(EditOwner::Tool(self.tool));
         }
         let mut chain = Vec::new();
         if self.water_in_turn() {
@@ -157,6 +177,9 @@ impl App {
         }
         if self.world_tool() == super::world_tool::WorldTool::Building {
             chain.push(EditOwner::Building);
+        }
+        if self.cameras_take_undo() {
+            chain.push(EditOwner::Cinematic);
         }
         if self.environment_takes_undo() {
             chain.push(EditOwner::Environment);
@@ -201,6 +224,7 @@ impl App {
             EditOwner::Terrain => (self.terrain.can_undo(), self.terrain.can_redo()),
             EditOwner::Environment => (self.environment_can_undo(true), self.environment_can_undo(false)),
             EditOwner::Font => self.font_edit.open.as_ref().map_or((false, false), |o| (o.can_undo(), o.can_redo())),
+            EditOwner::Controls => (self.controls.can_undo(false), self.controls.can_undo(true)),
             EditOwner::Cinematic => self.cinematic_can(),
             EditOwner::Model => self.model_can(),
             EditOwner::Vr => (self.vr_desk.can_undo(), self.vr_desk.can_redo()),
@@ -217,7 +241,7 @@ impl App {
                     if self.blockout.takes_undo() {
                         return (self.blockout.can_undo(), self.blockout.can_redo());
                     }
-                    if self.modeling.session.active.is_some() {
+                    if self.geometry_takes_undo() {
                         let g = &self.modeling.session;
                         return (g.can_undo(), g.can_redo());
                     }
@@ -257,6 +281,7 @@ impl App {
         // clip being matched, whose choices are no steps.
         let own = self.forge_mode_on()
             || self.fonts_in_front()
+            || self.front_page() == super::shell::Page::Link(super::shell::LinkPage::Controls)
             || self.pose_in_front()
             || self.match_in_front()
             || self.vr_in_front()
@@ -365,13 +390,14 @@ impl App {
             EditOwner::Terrain => "Ground".into(),
             EditOwner::Environment => "Environment".into(),
             EditOwner::Font => self.font_edit.open.as_ref().map_or("Fonts", |o| o.name.as_str()).to_owned(),
+            EditOwner::Controls => "Cursors and buttons".into(),
             EditOwner::Model => self.front_tag_doc().map_or_else(|| "Model".to_owned(), |id| self.doc_title(Doc::Tag(id))),
             EditOwner::Cinematic => self.cinematics.selected.clone().unwrap_or_else(|| "Cinematics".to_owned()),
             EditOwner::Vr => "VR".into(),
             EditOwner::Strings => "Strings".into(),
             EditOwner::PackageHud => self.package_hud_front().unwrap_or_else(|| "HUD".to_owned()),
             EditOwner::Captures => "Captures".into(),
-            EditOwner::Tool(ToolKind::Scenario) => self.loaded_map().unwrap_or("Scenario").to_owned(),
+            EditOwner::Tool(ToolKind::Scenario) => self.loaded_map().unwrap_or("Level").to_owned(),
             // The Tags tool's own edits are the browsed maps'.
             EditOwner::Tool(ToolKind::Tags) if self.tool_dirty(ToolKind::Tags) => {
                 format!("Tags \u{b7} {}", self.browse_unsaved().join(", "))
@@ -408,6 +434,11 @@ impl App {
                 self.environment_step(undo);
             }
             Some(EditOwner::Font) => self.font_step(!undo),
+            Some(EditOwner::Controls) => {
+                if let Err(why) = self.controls_undo(!undo) {
+                    self.error(why);
+                }
+            }
             Some(EditOwner::Cinematic) => self.run_cinematic(super::CinematicAction::Undo { redo: !undo }),
             Some(EditOwner::Model) => {
                 if !self.model_step(undo) {
@@ -456,6 +487,7 @@ impl App {
                 self.choose_level_tab(super::level_tab::LevelTab::Environment);
             }
             EditOwner::Font => self.open_link_page(super::shell::LinkPage::Fonts),
+            EditOwner::Controls => self.open_link_page(super::shell::LinkPage::Controls),
             EditOwner::Vr => self.open_link_page(super::shell::LinkPage::Vr),
             EditOwner::Cinematic => {
                 if let Err(why) = self.open_page("cinematics") {

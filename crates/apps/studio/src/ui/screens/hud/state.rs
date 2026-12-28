@@ -4,7 +4,6 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use boot::ui_kit::input::Input;
 use dear_imgui_rs::{StyleVar, Ui};
 use hud_edit::state::{Grenade, Source};
 use hud_edit::{Hud, HudState};
@@ -14,8 +13,12 @@ use super::Facts;
 use super::picture::states;
 use super::values::{conditions, read_name};
 use crate::app::pieces::Front;
-use crate::app::{Action, App, Pick};
-use crate::ui::kit::button::{self, Button, Flag, flags};
+use crate::app::screen_kit::ui_kit::input::Input;
+use crate::app::App;
+use crate::app::{Action, Pick};
+use crate::ui::kit::bar;
+use crate::ui::kit::button::{self, Button};
+use crate::ui::kit::flags::{Flag, flags};
 use crate::ui::kit::field::{Change, Combo, Number};
 use crate::ui::kit::form::Property;
 use crate::ui::kit::tips::Tip;
@@ -74,9 +77,9 @@ fn inputs(state: &HudState) -> Json {
 
 /// The state with the shield and the health of the player in the game.
 fn of_player(app: &App, state: &HudState) -> Option<HudState> {
-    let (_, object) = app.pairing.player()?;
+    let [shield, body] = app.hud_vitals()?;
     let whole = |v: f32| (v.clamp(0.0, 1.0) * 1000.0).round() / 1000.0;
-    Some(HudState { shield: whole(object.shield), body: whole(object.body), ..state.clone() })
+    Some(HudState { shield: whole(shield), body: whole(body), ..state.clone() })
 }
 
 /// A number of the state in a row of its own.
@@ -84,7 +87,9 @@ struct Row<'a> {
     id: &'a str,
     name: &'a str,
     does: &'a str,
-    ends: [f32; 2],
+    /// Only a fraction of a whole gets a bar. A spare count has no denominator.
+    whole: Option<f32>,
+    most: f32,
     unit: &'a str,
 }
 
@@ -93,7 +98,8 @@ impl Row<'_> {
         let tip = Tip::new(self.name, self.does);
         let row = Property { id: self.id, tip, fixed: true, ..Property::default() };
         row.show(ui, |w, _| {
-            Number::new(self.id, tip, w).step(1.0, 0).ends(self.ends).unit(self.unit).show(ui, value);
+            let field = Number::new(self.id, tip, w).step(1.0, 0).ends([0.0, self.most]).unit(self.unit);
+            field.show_meter(ui, value, self.whole.map(|whole| [0.0, whole]));
         });
     }
 }
@@ -101,7 +107,7 @@ impl Row<'_> {
 fn percent(ui: &Ui, id: &str, name: &str, does: &str, value: &mut f32) {
     let mut v = *value * 100.0;
     let was = v;
-    Row { id, name, does, ends: [0.0, 100.0], unit: "%" }.show(ui, &mut v);
+    Row { id, name, does, whole: Some(100.0), most: 100.0, unit: "%" }.show(ui, &mut v);
     if v != was {
         *value = (v / 100.0).clamp(0.0, 1.0);
     }
@@ -109,21 +115,33 @@ fn percent(ui: &Ui, id: &str, name: &str, does: &str, value: &mut f32) {
 
 fn count(ui: &Ui, id: &str, name: &str, does: &str, most: u16, value: &mut u16) {
     let mut v = f32::from(*value);
-    Row { id, name, does, ends: [0.0, f32::from(most)], unit: "" }.show(ui, &mut v);
-    *value = v.round().clamp(0.0, f32::from(most)) as u16;
+    Row { id, name, does, whole: None, most: f32::from(most), unit: "" }.show(ui, &mut v);
+    *value = v.round() as u16;
+}
+
+/// Keep the checks and actions together, even when the pane is narrow
+/// enough that the last one has to go on a line of its own.
+fn controls(ui: &Ui, draw: impl FnOnce(&mut bar::ActionGroup<'_>)) {
+    let [x, y] = ui.cursor_screen_pos();
+    ui.set_cursor_screen_pos([x + space::edge(), y + space::icon()]);
+    bar::action_group_spaced(ui, space::tab(), draw);
+    end_at(ui, [x, ui.cursor_screen_pos()[1] + space::icon()]);
+}
+
+fn check(row: &mut bar::ActionGroup<'_>, id: &str, name: &str, does: &str, on: &mut bool, off: Option<&str>) {
+    let width = (size::CHECK + space::tab() + row.ui().calc_text_size(name)[0]).ceil();
+    row.item(width, |ui| button::check(ui, id, &Tip::new(name, does), on, false, off));
 }
 
 fn tick(ui: &Ui, id: &str, name: &str, does: &str, on: &mut bool, off: Option<&str>) {
     let tip = Tip::new(name, does);
-    Property { id, tip, fixed: true, off, ..Property::default() }.show(ui, |_, _| {
-        button::check(ui, id, &tip, on, false, off);
-    });
+    Property { id, tip, fixed: true, off, ..Property::default() }.tick(ui, on);
 }
 
 impl State {
     /// What goes with the game, once a frame whether the pane shows or not.
     pub(super) fn follow(&mut self, cx: &mut Cx<'_, '_>, front: &Front) {
-        let paired = cx.studio.play.play.is_paired();
+        let paired = cx.studio.hud_paired();
         self.follows &= paired;
         if !paired {
             self.held = None;
@@ -138,8 +156,10 @@ impl State {
         {
             cx.actions.push(Action::HudState(Box::new(to)));
         }
-        if self.held.as_ref().is_some_and(|held| *held != now) {
-            cx.studio.play.play.hold_hud(Some(inputs(&now)));
+        if self.held.as_ref().is_some_and(|held| *held != now)
+            && let Ok(send) = cx.studio.hud_sender()
+        {
+            send(Some(inputs(&now)));
             self.held = Some(now);
         }
     }
@@ -163,7 +183,10 @@ impl State {
         let mut to = now.clone();
         percent(ui, "state-shield", "Shield", "How full the shield is", &mut to.shield);
         percent(ui, "state-health", "Health", "How much health is left", &mut to.body);
-        count(ui, "state-rounds", "Rounds", "How many rounds are in the weapon", 999, &mut to.rounds_loaded);
+        let mut rounds = f32::from(to.rounds_loaded);
+        let whole = (to.magazine > 0).then_some(f32::from(to.magazine));
+        Row { id: "state-rounds", name: "Rounds", does: "Set by hand, even while following the player", whole, most: 999.0, unit: "" }.show(ui, &mut rounds);
+        to.rounds_loaded = rounds.round() as u16;
         count(ui, "state-holds", "Of", "How many rounds the weapon holds", 999, &mut to.magazine);
         count(ui, "state-spare", "Spare", "How many rounds are carried beside it", 999, &mut to.rounds_reserve);
         percent(ui, "state-heat", "Heat", "How hot the weapon is", &mut to.heat);
@@ -178,8 +201,13 @@ impl State {
         count(ui, "state-frags", "Frag", "How many frag grenades are carried", 9, &mut frags);
         count(ui, "state-plasmas", "Plasma", "How many plasma grenades are carried", 9, &mut plasmas);
         (to.frags, to.plasmas) = (frags as u8, plasmas as u8);
-        tick(ui, "state-sight", "Sight", "It looks through the weapon's sight", &mut to.zoomed, None);
-        tick(ui, "state-gate", "As the game", "Draws only the pieces the game would at this state", &mut to.gate, None);
+        controls(ui, |row| {
+            check(row, "state-sight", "Sight", "Look through the weapon's sight", &mut to.zoomed, None);
+            check(row, "state-gate", "As the game", "Show only the pieces visible in this state", &mut to.gate, None);
+        });
+        if self.band(ui, "Drawn with it") {
+            beside(cx);
+        }
         if to.gate && self.band(ui, "Conditions") {
             for (n, word) in to.words.iter_mut().enumerate() {
                 let (id, name) = (format!("state-word-{n}"), format!("Set {}", ["A", "B", "C", "D"][n]));
@@ -194,9 +222,6 @@ impl State {
         }
         if self.band(ui, "What the pieces read") {
             values(cx, &mut to);
-        }
-        if self.band(ui, "Drawn with it") {
-            beside(cx);
         }
         if to != now {
             // What is set by hand stays: the player's would take it back.
@@ -213,28 +238,32 @@ impl State {
     fn game(&mut self, cx: &mut Cx<'_, '_>) {
         let ui = cx.ui;
         let player = of_player(cx.app, &cx.app.hud.state);
-        let hold = cx.studio.play.play.hud_hold_off();
-        let none = match (cx.studio.play.play.is_paired(), &player) {
-            (false, _) => Some("No game is paired"),
+        let sender = cx.studio.hud_sender();
+        let hold = sender.as_ref().err().map(String::as_str);
+        let none = match (cx.studio.hud_paired(), &player) {
+            (false, _) => hold.or(Some("No game is paired")),
             (true, None) => Some("Nobody is playing in the game"),
             _ => None,
         };
-        let [x, y] = ui.cursor_screen_pos();
-        ui.set_cursor_screen_pos([x + space::EDGE, y + space::ICON]);
-        if Button::new("state-take", "From the game", "Takes the shield and the health of the player in the game").off(none).show(ui)
-            && let Some(to) = player
-        {
-            cx.actions.push(Action::HudState(Box::new(to)));
-        }
-        ui.same_line_with_spacing(0.0, space::ICON);
-        let words = if self.held.is_some() { "Let go" } else { "Hold it in the game" };
-        let does = if self.held.is_some() { "The game's HUD shows the player's own values again" } else { "The game's HUD shows this state. The player is not changed" };
-        if Button::new("state-hold", words, does).off(hold.as_deref()).show(ui) {
-            self.held = if self.held.is_some() { None } else { Some(cx.app.hud.state.clone()) };
-            cx.studio.play.play.hold_hud(self.held.as_ref().map(inputs));
-        }
-        end_at(ui, [x, y + size::BUTTON + 2.0 * space::ICON]);
-        tick(ui, "state-follow", "Follow", "The shield and the health go with the player's as they change", &mut self.follows, none);
+        controls(ui, |row| {
+            if row.show(Button::new("state-take", "From the game", "Copy the player's shield and health once").off(none))
+                && let Some(to) = player
+            {
+                cx.actions.push(Action::HudState(Box::new(to)));
+            }
+            check(row, "state-follow", "Follow", "Keep shield and health in step with the player. Set rounds by hand", &mut self.follows, none);
+            let (words, does) = if self.held.is_some() {
+                ("Release", "Show the player's own values on the game's HUD again")
+            } else {
+                ("Hold in game", "Send preview values to the game's HUD until released. The player stays unchanged")
+            };
+            if row.show(Button::new("state-hold", words, does).off(hold))
+                && let Ok(send) = &sender
+            {
+                self.held = if self.held.is_some() { None } else { Some(cx.app.hud.state.clone()) };
+                send(self.held.as_ref().map(inputs));
+            }
+        });
     }
 }
 
@@ -341,6 +370,33 @@ fn menu(cx: &mut Cx<'_, '_>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::script::{Button as Mouse, Step};
+    use dear_imgui_rs::Key;
+
+    #[test]
+    fn game_controls_stay_together_and_rounds_and_grenades_change_the_preview() {
+        super::super::placement::with_panel(|h, app| {
+            let [take, follow, hold] = ["###state-take", "###state-follow", "###state-hold"].map(|id| h.scene.find(id).unwrap().0);
+            assert_eq!((take[1], hold[1]), (follow[1], follow[1]));
+            assert!(take[2] <= follow[0] && follow[2] <= hold[0]);
+            let before = app.hud.state.clone();
+            h.step(app, &Step::Click("###state-take".into(), Mouse::Left)).unwrap();
+            assert_eq!(app.hud.state, before, "no player is paired");
+
+            h.step(app, &Step::Click("##state-rounds".into(), Mouse::Left)).unwrap();
+            h.step(app, &Step::Type("24".into())).unwrap();
+            h.step(app, &Step::Key(Key::Enter, 1)).unwrap();
+            h.frames(app, 3).unwrap();
+            assert_eq!(app.hud.state.rounds_loaded, 24);
+            assert_eq!(app.hud.state.magazine, before.magazine);
+            assert!(app.hud.widget_at([66.0, 48.0]).is_some(), "the fixture's frag count");
+            h.step(app, &Step::Click("###state-grenade-1".into(), Mouse::Left)).unwrap();
+            assert_eq!(app.hud.state.grenade, Grenade::Plasma);
+            assert_eq!(app.hud.state.rounds_loaded, 24);
+            assert!(app.hud.widget_at([66.0, 48.0]).is_none(), "the frag count is hidden");
+            assert!(h.scene.find("###hud-placement-0").is_ok(), "the picked piece stays in view");
+        });
+    }
 
     #[test]
     fn the_game_is_told_every_value_by_a_name_it_knows() {

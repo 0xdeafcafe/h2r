@@ -53,8 +53,8 @@ impl Games {
             dot: Dot::Good,
             state: &holds,
             size: "",
-            act: Some(("Open another", "Picks another disc image")),
-            off: busy(cx.app),
+            act: None,
+            off: None,
         });
         let other = Thing {
             id: "games-others",
@@ -70,16 +70,12 @@ impl Games {
         };
         let rows: Vec<Thing<'_>> = disc.into_iter().chain([other]).collect();
         let columns = Columns::of(ui, &rows, pen.w);
-        let mut another = false;
         if rows.len() == 2 {
             pen.put(ui, |w| things::group(ui, "Halo 2", "Opens as it is, straight from the disc", w));
-            another = pen.put(ui, |w| rows[0].show(ui, &columns, w, false, false).act);
+            pen.put(ui, |w| rows[0].show(ui, &columns, w, false, false));
         }
         pen.put(ui, |w| things::group(ui, "Halo and Halo 3", "", w));
         pen.put(ui, |w| rows[rows.len() - 1].show(ui, &columns, w, false, false));
-        if another {
-            cx.app.start.ask(Ask::Disc);
-        }
     }
 }
 
@@ -103,13 +99,9 @@ impl Screen for Games {
                 self.list(cx, &mut pen);
                 self.maps.draw(ui, cx.app, &mut pen, focused);
             } else {
-                const TALL: f32 = 220.0;
-                let foot = pen.y + TALL;
-                let words = ("No disc is open", "Open your Halo 2 disc or its folder, or drop it on the window. It stays on this computer.");
-                if pen.put(ui, |w| feedback::empty(ui, "games-none", Icon::Disc, words.0, words.1, Some(DISC), [w, TALL])) && busy(cx.app).is_none() {
-                    cx.app.start.ask(Ask::Disc);
-                }
-                pen.y = foot;
+                let height = size::DIALOG_PREVIEW * 0.75;
+                pen.put(ui, |w| feedback::empty(ui, "games-none", Icon::Disc, "No disc is open",
+                    "Choose Open a disc or Open a folder above, or drop it here.", None, [w, height]));
                 self.list(cx, &mut pen);
             }
             end_at(ui, [left, pen.y]);

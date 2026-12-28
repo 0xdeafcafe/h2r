@@ -43,8 +43,7 @@ fn rect(a: Area) -> Value {
 }
 
 /// The panels the last frame drew: the dock's, and the panes of the page
-/// that are panels too (the library, and the window's own; the Chat is the
-/// Console's).
+/// that are panels too (the library, and the window's own).
 pub(super) fn drawn(app: &App) -> Vec<(Panel, Area)> {
     let mut out = app.frame.dock_seen.clone();
     for pane in &app.frame.panes.seen {
@@ -223,7 +222,7 @@ impl PaneAsks {
                     }
                 } else {
                     shut.remove(pane.id);
-                    // The window opens it: the Chat is a view of the Console's.
+                    // The window opens it.
                     app.command_panel = Some(pane.id.to_owned());
                 }
                 continue;

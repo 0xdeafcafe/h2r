@@ -1,0 +1,28 @@
+[package]
+name = "texture-upscale"
+description = "Local texture processing and disc pack builder"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+publish = false
+
+[dependencies]
+anyhow.workspace = true
+assets.workspace = true
+editor-core = { path = "../editor-core" }
+gfx = { path = "../../platform/gfx", default-features = false }
+map.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+tags.workspace = true
+texture-pack = { path = "../../platform/texture-pack" }
+ureq = { version = "2", default-features = false, features = ["tls"] }
+xbe.workspace = true
+texture-upscale-wire = { path = "../texture-upscale-wire" }
+
+[dev-dependencies]
+tempfile.workspace = true
+
+[lints]
+workspace = true

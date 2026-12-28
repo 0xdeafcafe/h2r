@@ -71,7 +71,7 @@ use std::collections::BTreeMap;
 
 use hs::cinematic::level::{self, CameraPoint, Flag, Title};
 use hs::cinematic::{self, Form, Timeline};
-use scenario_edit::geometry::{Camera, Vec3};
+use scenario_edit::geometry::Vec3;
 use serde_json::json;
 
 use super::art_reads::is_reading;
@@ -463,7 +463,7 @@ pub struct CinematicsTool {
     /// The shot Studio's view last went to (its scene and `Shot::index`),
     /// and the BSP it plays in by index and name ([`bsp`]): the
     /// inspector's BSP row for that shot.
-    pub(crate) shot_seen: Option<(String, usize)>,
+    pub(crate) shot_seen: Option<(String, usize, Option<u16>)>,
     pub shot_bsp: Option<(u16, String)>,
     /// The shown cutscene as a set piece, read again whenever its source
     /// or the map changes; `Err` why it does not read.
@@ -939,16 +939,6 @@ pub fn read<R: std::io::Read + std::io::Seek>(map: &mut map::Map<R>) -> Result<L
     ))
 }
 
-/// The first authored multiplayer camera, with the editor's default lens.
-pub(super) fn opening_camera(map: &mut map::Map<scenario_edit::save::MapReader>) -> Option<Camera> {
-    if map.header().cache_type != map::CacheType::Multiplayer {
-        return None;
-    }
-    let level = read(map).ok()?;
-    let point = level.points.first()?;
-    camera_at(point.position, point.orientation)
-}
-
 fn finite(what: &str, v: &Vec3) -> Result<(), Refusal> {
     if v.iter().all(|x| x.is_finite()) {
         Ok(())
@@ -958,16 +948,6 @@ fn finite(what: &str, v: &Vec3) -> Result<(), Refusal> {
 }
 
 impl super::App {
-    /// Look from the level's first camera point when its document has it
-    /// somewhere else: the map was read, with [`opening_camera`], before the
-    /// document was.
-    pub(super) fn see_moved_opening(&mut self) {
-        let moved = self.session.scenario().and_then(|s| s.moved_camera(0));
-        if let Some(camera) = moved.and_then(|(position, orientation)| camera_at(position, orientation)) {
-            *self.session.camera_mut() = camera;
-        }
-    }
-
     /// Read the cutscenes again when the session shows another map.
     pub fn sync_cinematics(&mut self) {
         self.sync_scripts();

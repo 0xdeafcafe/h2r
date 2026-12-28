@@ -23,6 +23,7 @@ use crate::ui::kit::field::{Change, Combo, TextField, Vector};
 use crate::ui::kit::form::Property;
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::row::Row;
+use crate::ui::kit::rename::{self, Draft as NameDraft};
 use crate::ui::kit::tips::{Bound, Tip};
 use crate::ui::pose::short_name;
 use crate::ui::shell::Cx;
@@ -47,7 +48,7 @@ pub(super) struct Making {
     /// What is dragged, and how many steps there were before it.
     drag: Option<(String, usize)>,
     /// The name being typed, by its bone.
-    name: Option<(usize, String)>,
+    name: Option<NameDraft<(TagId, usize, String)>>,
     /// The name takes the keys.
     ask_name: bool,
     /// The turn as it is dragged: three angles come back from a turn as
@@ -176,7 +177,6 @@ impl Making {
 
     /// The name of the bone picked takes the keys.
     pub(super) fn ask(&mut self) {
-        self.name = None;
         self.ask_name = true;
     }
 
@@ -237,29 +237,31 @@ impl Making {
             return;
         }
         let now = named(f, node);
-        if self.name.as_ref().is_none_or(|(of, _)| *of != node) {
-            self.name = Some((node, now.clone()));
-        }
-        let ask = std::mem::take(&mut self.ask_name);
-        let mut given = None;
-        if let Some((_, name)) = &mut self.name {
+        if let Some((_, mode)) = self.body {
+            let target = (mode, node, now.clone());
+            if self.name.as_ref().is_none_or(|draft| draft.of != target) {
+                self.name = Some(NameDraft::new(target, &now).unfocused());
+            }
+            let draft = self.name.as_mut().expect("bone name draft");
+            if std::mem::take(&mut self.ask_name) {
+                draft.focus();
+            }
             let tip = Tip::new("Name", "Clips from another character find the bone by it").key(Bound::Own("F2"));
+            let mut finished = false;
             property(ui, "rig-name", tip, "", None, |w| {
-                if ask {
-                    ui.set_keyboard_focus_here();
-                }
-                TextField::new("rig-name-field", tip, "Name the bone", w).show(ui, name);
-                if ui.is_item_deactivated_after_edit() {
-                    given = Some(name.trim().to_owned());
-                } else if !ui.is_item_active() && *name != now {
-                    name.clone_from(&now);
+                let field = TextField::new("rig-name-field", tip, "Name the bone", w);
+                let result = draft.show_checked(ui, field, |name| {
+                    let edit = BoneEdit::Rename { bone: Bone::Number(node), name: name.to_owned() };
+                    app.edit_bones(mode, &[edit], None).map(drop)
+                });
+                finished = result.is_some();
+                if !finished && rename::focused(ui) {
+                    draft.focus();
                 }
             });
-        }
-        if let Some(name) = given.filter(|name| *name != now)
-            && !self.edit(app, None, BoneEdit::Rename { bone: Bone::Number(node), name })
-        {
-            self.name = None;
+            if finished {
+                self.name = None;
+            }
         }
 
         let above = usize::try_from(f.rest[node].parent).ok();

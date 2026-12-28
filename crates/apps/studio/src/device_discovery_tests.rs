@@ -183,7 +183,7 @@ fn content_detection_finds_discs_store_levels_and_custom_maps() {
     let look = Found { content: found, ..Default::default() };
     let mut opts = crate::device_build::Options { target: Target::Xbox, ..Default::default() };
     opts.carry(Action::Build, &look.carries()).unwrap();
-    assert_eq!(opts.halo3, h3.display().to_string());
+    assert_eq!(Path::new(&opts.halo3), h3);
     assert!(opts.halo1.is_empty());
 
     assert!(detect_content(&root.join("missing"), &[]).is_empty());
@@ -220,7 +220,7 @@ fn bundle(data: &Path, folder: &str, hex: char, secs: u64) {
 #[test]
 fn a_custom_map_says_what_goes_with_it_and_stale_or_missing_picks_are_refused() {
     let root = tempfile::tempdir().unwrap();
-    let data = root.path().join("data");
+    let data = root.path().join("custom data");
     package(&data, "courtyard", b"a whole map", b"a whole map");
     bundle(&data, "courtyard-bsp0", 'a', 1_000);
     bundle(&data, "courtyard-bsp0", 'b', 2_000);
@@ -273,16 +273,18 @@ fn a_custom_map_says_what_goes_with_it_and_stale_or_missing_picks_are_refused() 
     assert!(missing_picks(None, &names).is_empty());
 
     // The picks with retail content make the recipe's arguments.
+    let halo3 = root.path().join("disc images/halo3.iso");
     let mut opts = crate::device_build::Options {
         target: Target::Quest,
-        halo3: "/discs/halo3.iso".into(),
+        halo3: halo3.display().to_string(),
         custom: vec!["courtyard".into()],
         custom_data: picks(&["courtyard"]).unwrap().unwrap().display().to_string(),
         ..Default::default()
     };
     let command = opts.preview(Action::Install).unwrap();
-    assert!(command.starts_with("just quest-install halo3=/discs/halo3.iso custom=courtyard "), "{command}");
-    assert!(command.contains(&format!("customdata={}", data.display())), "{command}");
+    let halo3 = halo3.to_str().unwrap().replace('\'', "'\\''");
+    let data = data.to_str().unwrap().replace('\'', "'\\''");
+    assert_eq!(command, format!("just quest-install 'halo3={halo3}' custom=courtyard 'customdata={data}'"));
     opts.target = Target::Ios;
     opts.external = true;
     assert!(!opts.preview(Action::Build).unwrap().contains("custom"), "a Separate ISO build carries none");

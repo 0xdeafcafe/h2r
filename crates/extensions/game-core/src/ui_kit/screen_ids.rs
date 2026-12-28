@@ -37,7 +37,6 @@ pub const FORGE_SHEETS: &[&str] = &[
     "forge.games",
     "forge.variants",
     "forge.variant",
-    "forge.map-limits",
     "forge.waves",
     "forge.rounds",
     "forge.round",

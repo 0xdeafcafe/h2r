@@ -43,6 +43,11 @@ fn the_sent_file_opens_as_the_document_the_worker_loaded() {
     // The ranges round-trip through the buffer the worker sends.
     let sent = Ranges::decode(&ranges.encode()).unwrap();
     assert_eq!(sent, ranges);
+    let links = crate::tag_lists::MapTags::decode(&sent.links).unwrap();
+    assert_eq!(links.tags.len(), loaded.tags().len());
+    assert!(links.tags.iter().all(|t| t.key.path.is_empty()));
+    let at = |path: &str| loaded.tags().iter().position(|t| t.name == path).unwrap();
+    assert_eq!(links.tags[at("invented\\thing")].uses, [at("globals\\globals") as u32]);
     assert_eq!((sent.base, sent.len, sent.end), (base, len, image.len() as u64));
     // Only the map's own bytes were read, never the padding around it.
     for (o, b) in sent.runs() {

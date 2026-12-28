@@ -130,6 +130,7 @@ impl App {
                 camera,
                 each,
                 true,
+                1.0,
             )
             .canvas
         };

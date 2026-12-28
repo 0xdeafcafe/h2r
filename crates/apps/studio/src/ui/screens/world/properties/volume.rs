@@ -5,14 +5,14 @@ use scenario_edit::volumes::{BspSwitch, Frame, Holder, VolumeKind};
 use super::placed::halves;
 use super::{Steps, shown};
 use crate::app::shortcuts::Command;
+use crate::app::world_tool::WorldTool;
 use crate::app::{Action, App};
-use crate::theme;
-use crate::ui::kit::button::{Button, Tone};
+use crate::ui::kit::button::Button;
 use crate::ui::kit::feedback::Level;
-use crate::ui::kit::field::{Change, Combo, Number, Vector};
+use crate::ui::kit::field::{self, Change, Combo, Number, Shown, TextField, Vector};
 use crate::ui::kit::form;
+use crate::ui::kit::icon::Icon;
 use crate::ui::kit::tips::{Bound, Tip};
-use crate::ui::kit::tokens::space;
 use crate::ui::screens::world::land;
 use crate::ui::shell::Cx;
 
@@ -26,13 +26,15 @@ fn structures(app: &App) -> Vec<(i16, String)> {
     let bsps = scenario.structure_bsps().unwrap_or_default();
     let named = bsps.iter().enumerate().filter_map(|(n, id)| {
         let n = i16::try_from(n).ok()?;
-        Some((n, scenario.tag_name(*id).map_or_else(|| format!("Structure {n}"), str::to_owned)))
+        let name = scenario.tag_name(*id).and_then(crate::app::tag_api::path_leaf);
+        let words = name.map_or_else(|| format!("BSP {n}"), |name| format!("BSP {n}: {name}"));
+        Some((n, words))
     });
     named.collect()
 }
 
 fn structure_words(list: &[(i16, String)], n: i16) -> String {
-    list.iter().find(|(at, _)| *at == n).map_or_else(|| format!("Structure {n}"), |(_, name)| name.clone())
+    list.iter().find(|(at, _)| *at == n).map_or_else(|| format!("BSP {n}"), |(_, name)| name.clone())
 }
 
 fn upright(up: [f32; 3]) -> bool {
@@ -40,15 +42,19 @@ fn upright(up: [f32; 3]) -> bool {
 }
 
 pub(super) struct Volume {
-    open: [bool; 2],
+    open: [bool; 4],
+    face_open: bool,
     /// The two structures the next switch is between.
     between: [usize; 2],
     steps: Steps,
+    // A distance is an offset, never the new total length of a side.
+    offset: f32,
+    origin: Option<(u64, usize, usize, Frame)>,
 }
 
 impl Default for Volume {
     fn default() -> Self {
-        Self { open: [true; 2], between: [0, 1], steps: Steps::default() }
+        Self { open: [true; 4], face_open: true, between: [0, 1], steps: Steps::default(), offset: 0.0, origin: None }
     }
 }
 
@@ -57,68 +63,231 @@ impl Volume {
         let ui = cx.ui;
         let Some(volumes) = cx.app.session.volumes() else { return };
         let Some(v) = volumes.triggers.get(index).cloned() else { return };
-        let (title, holders) = (volumes.label(index), volumes.holders(index));
+        let holders = volumes.holders(index);
         let locked = cx.app.session.scenario().and_then(|s| s.volume_refusal(VolumeKind::Trigger));
         let kept = cx.app.session.volume_remove_refusal(VolumeKind::Trigger, index);
         let unplaced = (!v.in_world()).then_some(UNPLACED);
-        form::band(ui, "volume", &title, &format!("volume {index}"), &mut self.open[0]);
+        let off = locked.as_deref().or(unplaced);
+        let active = cx.app.world_tool() == WorldTool::Volume;
+
+        let mut name = v.name.clone().unwrap_or_default();
+        let tip = Tip::new("Name", "The name scripts use. Return keeps it");
+        land::property(ui, "volume-name", tip, None, |w| {
+            let _volume = ui.push_id(&format!("{}-{index}", cx.app.session.world_rev()));
+            let field = TextField::new("volume-name", tip, "Unnamed", w).on_return().select_all().off(locked.as_deref());
+            if field.show(ui, &mut name) {
+                let name = name.trim();
+                cx.actions.push(Action::NameVolume { index, name: (!name.is_empty()).then(|| name.to_owned()) });
+            }
+        });
+        shown(ui, "volume-kind", Tip::new("Kind", "The base kind. Links below can give it other uses"), "Trigger");
+
         let mut next = None;
+        form::band(ui, "volume", "Box", "", &mut self.open[0]);
         if self.open[0] {
             if let Some(why) = unplaced {
                 land::say(ui, Level::Info, why);
             }
-            next = area(ui, &v.frame, locked.as_deref().or(unplaced));
-            land::acts(ui, |w| {
-                let half = halves(w, 2);
-                let go = Button::new("volume-go", "Go to it", "Brings it to the middle of the picture").key(Bound::Shell(Command::Frame));
-                if go.width(half).off(unplaced).show(ui) {
-                    cx.actions.push(Action::FocusSelected);
-                }
-                ui.same_line_with_spacing(0.0, space::WORD);
-                let delete = Button::new("volume-delete", "Delete", "Takes it out of the level").key(Bound::Shell(Command::Delete));
-                if delete.tone(Tone::Danger).width(half).off(kept.as_deref()).show(ui) {
-                    cx.actions.push(Action::RemoveVolume(VolumeKind::Trigger, index));
-                }
-            });
+            next = area(ui, &v.frame, off);
         }
         let edited = next.is_some();
         if let Some(frame) = next {
             cx.actions.push(Action::SetVolumeFrame { index, frame, merge: Some(0x701e_0000_0000 | index as u64) });
         }
         self.steps.settle(cx, edited);
-        self.uses(cx, index, &holders, v.in_world());
+
+        let face_off = off.or_else(|| v.frame.axes().is_none().then_some("The box has no usable axes"));
+        if !active {
+            self.face_controls(cx, face_off);
+        }
+        // A face offset starts from the stored box. A simultaneous Box edit
+        // takes precedence, so a face edit cannot overwrite it.
+        if let Some(frame) = self.faces(cx, index, &v.frame, face_off, edited) {
+            cx.actions.push(Action::SetVolumeFrame { index, frame, merge: None });
+        }
+        self.uses(cx, v.name.as_deref());
+        self.other_uses(cx, index, &holders, v.in_world());
+        form::band(ui, "volume-checks", "Checks", "", &mut self.open[3]);
+        if self.open[3] {
+            let (level, words) = box_check(&v.frame);
+            land::say(ui, level, words);
+        }
+        land::action_row(ui, |w, buttons| {
+            let half = halves(w, 2);
+            let go = Button::new("volume-go", "Go to it", "Brings it to the middle of the picture").key(Bound::Shell(Command::Frame));
+            if buttons.show(go.width(half).off(unplaced)) {
+                cx.actions.push(Action::FocusSelected);
+            }
+            let delete = Button::new("volume-delete", "Delete", "Takes it out of the level").key(Bound::Shell(Command::Delete));
+            if buttons.show(delete.width(half).off(kept.as_deref())) {
+                cx.actions.push(Action::RemoveVolume(VolumeKind::Trigger, index));
+            }
+        });
     }
 
-    fn uses(&mut self, cx: &mut Cx<'_, '_>, index: usize, holders: &[Holder], in_world: bool) {
+    /// Properties can also edit a trigger picked with Select.
+    fn face_controls(&mut self, cx: &mut Cx<'_, '_>, off: Option<&str>) {
+        use crate::ui::kit::button::check;
         let ui = cx.ui;
-        form::band(ui, "volume-uses", "Used by", &holders.len().to_string(), &mut self.open[1]);
+        let view = &mut cx.studio.viewport;
+        land::acts(ui, |_| {
+            let tip = Tip::new("Faces", "Show the handles of the box's six sides");
+            if check(ui, "volume-edit-faces", &tip, &mut view.volume_faces, false, off) && view.volume_faces {
+                view.disarm();
+            }
+            crate::ui::kit::bar::next(ui);
+            let tip = Tip::new("Isolate", "Hide outlines of other trigger volumes");
+            check(ui, "volume-isolate", &tip, &mut view.volume_isolate, false, None);
+        });
+    }
+
+    fn faces(&mut self, cx: &mut Cx<'_, '_>, index: usize, frame: &Frame, off: Option<&str>, box_edited: bool) -> Option<Frame> {
+        let ui = cx.ui;
+        let view = &mut cx.studio.viewport;
+        if !view.volume_faces || off.is_some() {
+            self.origin = None;
+            self.offset = 0.0;
+            return None;
+        }
+        form::band(ui, "volume-face", "Face", "", &mut self.face_open);
+        if !self.face_open {
+            return None;
+        }
+        let sides = ["Back", "Front", "Right", "Left", "Bottom", "Top"];
+        let tip = Tip::new("Side", "Choose a side in the box's own axes");
+        land::property(ui, "volume-side", tip, None, |width| {
+            let face = view.volume_face.min(sides.len() - 1);
+            if let Some(i) = Combo::new("volume-side", tip, sides[face], width).choose(ui, &sides, face) {
+                view.volume_face = i;
+            }
+        });
+        let origin = (cx.app.session.world_rev(), index, view.volume_face, *frame);
+        if self.origin != Some(origin) {
+            self.origin = Some(origin);
+            self.offset = 0.0;
+        }
+        let tip = Tip::new("Move out", "Positive moves outwards. Negative moves inwards. Return applies the distance");
+        let mut typed = false;
+        land::property(ui, "volume-distance", tip, None, |width| {
+            let changed = Number::new("volume-distance", tip, width).step(0.01, 2).unit("units").show(ui, &mut self.offset);
+            typed = changed && field::returned(ui);
+        });
+        land::tick(ui, "volume-keep-opposite", "Keep opposite", "In place", "Untick to move the opposite face by the same distance", &mut view.volume_keep_opposite);
+        let mut apply = typed;
+        land::acts(ui, |width| {
+            apply |= Button::new("volume-move-face", "Move face", "Apply the distance in world units")
+                .width(width).off((self.offset == 0.0).then_some("Enter a distance first")).show(ui);
+        });
+        if !apply || box_edited {
+            return None;
+        }
+        let offset = std::mem::take(&mut self.offset);
+        crate::viewport::resize_face(frame, view.volume_face, offset, view.volume_keep_opposite)
+            .filter(|next| next != frame)
+    }
+
+    fn uses(&mut self, cx: &mut Cx<'_, '_>, name: Option<&str>) {
+        use ::rules::events::{Kind, Resolver};
+        use crate::app::events::words;
+        use crate::ui::kit::row::Row;
+        let ui = cx.ui;
+        let now = cx.app.events_now();
+        let mut events = Vec::new();
+        if let Some(name) = name.filter(|n| !now.level.names.is_flag(n) && now.level.names.find(n).is_some_and(|t| t.kind == Kind::Area)) {
+            for (index, event) in now.list.events.iter().enumerate() {
+                let (at_trigger, actions) = event_uses(event, name);
+                if at_trigger || !actions.is_empty() {
+                    events.push((index, event, at_trigger, actions));
+                }
+            }
+        }
+        form::band(ui, "volume-uses", "Used by", &events.len().to_string(), &mut self.open[1]);
         if !self.open[1] {
             return;
         }
-        let list = structures(cx.app);
-        if holders.is_empty() {
-            land::say(ui, Level::Info, "Nothing uses it. A script can still ask who is in it");
+        if events.is_empty() {
+            let off = cx.app.world_tool_off(WorldTool::Event);
+            land::acts(ui, |w| {
+                let button = Button::new("volume-find-events", "Open Events", "Find events or use Area to link an event to this trigger");
+                if button.width(w).off(off.as_deref()).show(ui)
+                    && let Err(why) = cx.app.take_world_tool(WorldTool::Event)
+                {
+                    cx.app.info(why);
+                }
+            });
         }
-        for h in holders {
-            match *h {
+        let only = events.len() == 1;
+        for (index, event, at_trigger, actions) in events {
+            let main_action = (!at_trigger).then(|| actions[0]);
+            let id = main_action.map_or_else(|| format!("volume-event-{index}"), |j| format!("volume-event-{index}-{j}"));
+            let tip = format!("Open this event. {}", words::when(&event.when));
+            let hit = Row::new(&id, &event.name).list().icon(Icon::Event).note(words::repeat(event.repeat)).does(&tip).show(ui);
+            if hit.clicked || hit.opened {
+                super::super::events::follow(cx, index, main_action);
+            }
+            if only {
+                shown(ui, "volume-event-when", Tip::new("When", "The event's trigger"), &words::when(&event.when));
+                if !event.delay.is_zero() {
+                    shown(ui, "volume-event-after", Tip::new("After", "The event's delay"), &words::time(event.delay));
+                }
+                if !event.actions.is_empty() && actions.iter().all(|&j| Some(j) == main_action) {
+                    let calls = event.actions.iter().map(words::action).collect::<Vec<_>>().join(", ");
+                    shown(ui, "volume-event-calls", Tip::new("Calls", "The event's actions"), &calls);
+                }
+            }
+            for j in actions.into_iter().filter(|&j| Some(j) != main_action) {
+                let id = format!("volume-event-{index}-{j}");
+                let detail = words::action(&event.actions[j]);
+                let hit = Row::new(&id, &detail).tree(1, None).does("Open this action").show(ui);
+                if hit.clicked || hit.opened {
+                    super::super::events::follow(cx, index, Some(j));
+                }
+            }
+        }
+    }
+
+    fn other_uses(&mut self, cx: &mut Cx<'_, '_>, index: usize, holders: &[Holder], in_world: bool) {
+        let ui = cx.ui;
+        form::band(ui, "volume-other-uses", "Other uses", "", &mut self.open[2]);
+        if !self.open[2] {
+            return;
+        }
+        let list = structures(cx.app);
+        if !holders.iter().any(|holder| matches!(holder, Holder::Kill(_))) {
+            shown(ui, "volume-kills", Tip::new("Kills on entry", "A kill volume can be made from the Level tree"), "Off");
+        }
+        if !holders.iter().any(|holder| matches!(holder, Holder::BspSwitch { .. })) && (!in_world || list.len() < 2) {
+            shown(ui, "volume-changes", Tip::new("Change structure", "A switch needs a world-space trigger and two structures"), "None");
+        }
+        for holder in holders {
+            match *holder {
                 Holder::Kill(i) => {
                     let id = format!("volume-kill-{i}");
-                    let tip = Tip::new("Kills", "Who goes in it dies");
+                    let tip = Tip::new("Kills on entry", "Players and objects that enter it are killed");
                     land::property(ui, &id, tip, None, |w| {
-                        if Button::new(&id, "Stop it", "It stays as a volume that kills no one").width(w).beside_field().show(ui) {
+                        if Button::new(&id, "Remove kill use", "Keeps the trigger box").width(w).beside_field().show(ui) {
                             cx.actions.push(Action::RemoveVolume(VolumeKind::Kill, i));
                         }
                     });
                 }
                 Holder::BspSwitch { index: n, from, to } => {
-                    let tip = Tip::new("Changes", "Who goes in it leaves one structure of the level for the other");
-                    let words = format!("{} to {}", structure_words(&list, from), structure_words(&list, to));
-                    shown(ui, &format!("volume-switch-{n}"), tip, &words);
+                    let names = format!("{} to {}", structure_words(&list, from), structure_words(&list, to));
+                    let tip = Tip::new("Change structure", "The two structures this trigger switches between").note(&names);
+                    shown(ui, &format!("volume-switch-{n}"), tip, &format!("BSP {from} to BSP {to}"));
                 }
             }
         }
         if in_world && list.len() > 1 {
             self.link(cx, index, &list);
+        }
+        for (id, name, why) in [
+            ("volume-sound", "Sound", "Sound regions are edited with the Sound tool"),
+            ("volume-fog", "Fog", "Mist regions are edited with the Fog tool"),
+        ] {
+            let tip = Tip::new(name, why);
+            land::property(ui, id, tip, None, |w| {
+                Shown { off: Some(why), ..Shown::new(id, tip, "None", w) }.show(ui);
+            });
         }
     }
 
@@ -158,13 +327,37 @@ impl Volume {
     }
 }
 
+/// What uses the named volume, in the event and in each of its actions.
+fn event_uses(event: &::rules::events::Event, name: &str) -> (bool, Vec<usize>) {
+    use ::rules::events::{Action as Does, Condition, Trigger};
+    let at_trigger = matches!(&event.when, Trigger::Enters { area, .. } | Trigger::Leaves { area, .. } if area == name)
+        || event.conditions.iter().any(|c| matches!(c, Condition::PlayersIn { area, .. } if area == name));
+    let actions = event.actions.iter().enumerate().filter_map(|(j, action)| {
+        let uses_volume = match action {
+            Does::Move { to, .. } | Does::PlaySound { at: Some(to), .. } => to == name,
+            Does::Spawn { squads } => squads.iter().any(|s| s.at == name),
+            Does::DropShip { squad } => squad.at == name,
+            _ => false,
+        };
+        uses_volume.then_some(j)
+    }).collect();
+    (at_trigger, actions)
+}
+
+fn box_check(frame: &Frame) -> (Level, &'static str) {
+    if frame.corners().is_some_and(|corners| corners.iter().flatten().all(|v| v.is_finite())) {
+        (Level::Done, "Box has three usable sides")
+    } else {
+        (Level::Warning, "The box has no usable shape")
+    }
+}
+
 /// The box's rows: the new one when a value changed.
 fn area(ui: &dear_imgui_rs::Ui, frame: &Frame, off: Option<&str>) -> Option<Frame> {
     let (Some([forward, _, up]), Some(centre)) = (frame.axes(), frame.center()) else {
-        land::say(ui, Level::Warning, "Its box in the file is flat, so it holds no one");
         return None;
     };
-    let _off = theme::off(ui, off);
+    let _off = crate::ui::kit::touch::disabled::off(ui, off);
     let vector = |id: &str, tip: Tip<'_>, v: &mut [f32; 3]| {
         let mut changed = false;
         land::property(ui, id, tip, None, |width| {
@@ -178,7 +371,7 @@ fn area(ui: &dear_imgui_rs::Ui, frame: &Frame, off: Option<&str>) -> Option<Fram
     let mut ahead = forward;
     // One that leans is turned by its handles alone.
     if upright(up) {
-        let tip = Tip::new("Faces", "Its turn about the vertical, in degrees");
+        let tip = Tip::new("Turn", "Its turn about the vertical, in degrees");
         let mut yaw = forward[1].atan2(forward[0]).to_degrees();
         let mut turned = false;
         land::property(ui, "volume-faces", tip, None, |w| turned = Number::new("volume-faces", tip, w).step(0.5, 1).unit("\u{b0}").off(off).show(ui, &mut yaw));
@@ -189,4 +382,32 @@ fn area(ui: &dear_imgui_rs::Ui, frame: &Frame, off: Option<&str>) -> Option<Fram
         }
     }
     if changed { Frame::around(middle, ahead, up, size.map(|side| side.max(THIN))) } else { None }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use ::rules::events::{Action as Does, Event, Trigger, Who};
+
+    #[test]
+    fn volume_event_uses_keep_links_to_each_matching_action() {
+        let sound = |area: &str| Does::PlaySound { sound: "bell".into(), at: Some(area.into()) };
+        let mut event = Event::new("arrival", Trigger::RoundStart, vec![sound("yard"), sound("hall"), sound("yard")]);
+        assert_eq!(event_uses(&event, "yard"), (false, vec![0, 2]));
+
+        event.when = Trigger::Enters { area: "yard".into(), who: Who::Players };
+        assert_eq!(event_uses(&event, "yard"), (true, vec![0, 2]));
+        assert_eq!(event_uses(&event, "cave"), (false, vec![]));
+    }
+
+    #[test]
+    fn volume_check_rejects_non_finite_corners_and_flat_boxes() {
+        let mut frame = Frame::around([0.0; 3], [1.0, 0.0, 0.0], [0.0, 0.0, 1.0], [2.0; 3]).unwrap();
+        assert_eq!(box_check(&frame).0, Level::Done);
+        frame.size[0] = 0.0;
+        assert_eq!(box_check(&frame).0, Level::Warning);
+        frame.size[0] = f32::MAX;
+        frame.origin[0] = f32::MAX;
+        assert_eq!(box_check(&frame).0, Level::Warning);
+    }
 }

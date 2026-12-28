@@ -237,7 +237,7 @@ impl AloneSide {
             let uses = uses.get_or_insert_with(|| used_by(cx.app, tag));
             menu::group(ui, "Effects that have it");
             let rows = uses.len().clamp(1, LIST_ROWS);
-            scroll(ui, "##effect-within-rows", [LIST_W, rows as f32 * size::MENU_ROW], || {
+            scroll(ui, "##effect-within-rows", [LIST_W, rows as f32 * size::dialog_row()], || {
                 if uses.is_empty() {
                     menu::group(ui, "None in this level");
                 }

@@ -971,6 +971,57 @@ mod tests {
         assert_eq!(read, sun_layout().map(|e| e.binding));
     }
 
+    /// The shader's constants for a lamp's light, `mist.wgsl`.
+    const LAMP_NEAR: f32 = 2.5;
+    const LAMP_CORE: f32 = 0.2;
+    const LAMP_LOST: f32 = 0.5;
+    const LAMP_MOST: f32 = 1.5;
+
+    /// The shader's `lamp_left`.
+    fn lamp_left(far: f32, through: f32) -> f32 {
+        let edge = (1.0 - far * far).max(0.0);
+        let off = far / LAMP_CORE;
+        LAMP_NEAR * edge * edge / (1.0 + off * off) * (-LAMP_LOST * through).exp()
+    }
+
+    /// The shader's `lamps_held`.
+    fn lamps_held(x: [f32; 3]) -> [f32; 3] {
+        let most = x.into_iter().fold(0.0, f32::max);
+        x.map(|v| v / (1.0 + most / LAMP_MOST))
+    }
+
+    #[test]
+    fn the_lamp_constants_are_the_shaders() {
+        let text = include_str!("mist.wgsl");
+        for (name, value) in [("LAMP_NEAR", LAMP_NEAR), ("LAMP_CORE", LAMP_CORE), ("LAMP_LOST", LAMP_LOST), ("LAMP_MOST", LAMP_MOST)] {
+            let line = format!("const {name}: f32 = {value:?};");
+            assert!(text.contains(&line), "{line}");
+        }
+    }
+
+    /// Along a beam ten units long in mist that takes a tenth a unit.
+    #[test]
+    fn a_beam_falls_all_its_way_and_is_gone_at_its_reach() {
+        let along: Vec<f32> = (0..=20).map(|i| i as f32 * 0.5).map(|d| lamp_left(d / 10.0, d * 0.1)).collect();
+        assert_eq!((along[0], along[20]), (LAMP_NEAR, 0.0));
+        assert!(along.windows(2).all(|w| w[1] < w[0]), "{along:?}");
+        assert!(along[4] < along[0] * 0.5 && along[10] < along[0] * 0.1, "most of it is near the lamp: {along:?}");
+        assert!(lamp_left(0.3, 2.0) < lamp_left(0.3, 0.5), "thicker mist takes more on the way");
+        assert_eq!(lamp_left(1.5, 0.0), 0.0);
+    }
+
+    #[test]
+    fn lamps_together_have_a_ceiling_and_keep_their_hue() {
+        let faint = lamps_held([0.02, 0.01, 0.0]);
+        assert!((faint[0] - 0.02).abs() < 5e-4, "a faint one is left as it is: {faint:?}");
+        for bright in [1.0, 10.0, 1000.0] {
+            let held = lamps_held([bright, bright * 0.5, bright * 0.25]);
+            assert!(held[0] < LAMP_MOST, "{held:?}");
+            assert!((held[1] / held[0] - 0.5).abs() < 1e-4 && (held[2] / held[0] - 0.25).abs() < 1e-4, "{held:?}");
+        }
+        assert!(lamps_held([10.0; 3])[0] > lamps_held([5.0; 3])[0]);
+    }
+
     /// The block is the shader's, and its counts the shader's constants.
     #[test]
     fn the_block_is_the_shaders() {

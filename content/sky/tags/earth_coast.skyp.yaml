@@ -17,7 +17,6 @@ layers:
   horizon:
     - shader: 'scenarios\skies\multi\zanzibar\shaders\clouds_low'
       bitmap: 'scenarios\skies\multi\zanzibar\bitmaps\clouds_low_mask'
-  cloud: zanzibar
 atmosphere:
   eye: ground
 world: zanzibar

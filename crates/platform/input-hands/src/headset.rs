@@ -31,6 +31,7 @@ use crate::grip_role::{Hand, SOURCES, Source, Squeeze};
 use crate::hands::HELD_FOR;
 use input::host::{HostButton, HostPad, HostPadId, HostPadState};
 use input::layouts::{Action, Button, Layout};
+use vr_tuning::controls::{self, Act, Keys, Place};
 
 /// The bit layout of `pad.touch`: a finger resting on a control, pressed or
 /// not (OpenXR `trigger/touch`, `thumbstick/touch`, `thumbrest/touch` and
@@ -85,9 +86,10 @@ pub enum Input {
     RightGripAnalog,
 }
 
-/// One row of the headset's control map: the single list the pad state, the
+/// One row of the headset's control map as it ships: the pad state, the
 /// tests and the table in docs/platform/input/input.md ("Headset
-/// controllers") are all made from. A Touch input drives a game *action*,
+/// controllers") are all made from it. The tuning's `controls` may have an
+/// action on another input ([`input_of`]). A Touch input drives a game *action*,
 /// not an Xbox button: the button is the one the player's layout gives that
 /// action ([`Layout::button`]), so Jump is the A button only in the Default
 /// layout. Analog rows pass the grip's 0 to 1 value to the action's
@@ -130,6 +132,49 @@ pub const BINDINGS: &[Binding] = &[
     row(Input::Bit(bit::START), "Menu tap", Action::Pause, "pause"),
     row(Input::Bit(bit::BACK), "Left grip then Menu", Action::Score, "Back"),
 ];
+
+/// The action the tuning's `controls` name, for a row they may move. The rows
+/// of the Menu button are the headset app's.
+pub fn act_of(action: Action) -> Option<Act> {
+    Some(match action {
+        Action::Jump => Act::Jump,
+        Action::ActionReload => Act::Reload,
+        Action::Fire => Act::Fire,
+        Action::Melee => Act::Melee,
+        Action::Zoom => Act::Zoom,
+        Action::Grenade => Act::Grenade,
+        Action::SwitchWeapon => Act::SwitchWeapon,
+        Action::Flashlight => Act::Flashlight,
+        Action::SwitchGrenades => Act::SwitchGrenades,
+        Action::Crouch => Act::Crouch,
+        _ => return None,
+    })
+}
+
+/// How an input of the tuning's `controls` is read; none for no button.
+pub fn read_as(input: controls::Input) -> Option<Input> {
+    Some(match input {
+        controls::Input::A => Input::Bit(bit::A),
+        controls::Input::B => Input::Bit(bit::B),
+        controls::Input::X => Input::Bit(bit::X),
+        controls::Input::Y => Input::Bit(bit::Y),
+        controls::Input::LeftGrip => Input::LeftGripAnalog,
+        controls::Input::RightGrip => Input::RightGripAnalog,
+        controls::Input::LeftStick => Input::Bit(bit::LEFT_STICK),
+        controls::Input::RightStick => Input::Bit(bit::RIGHT_STICK),
+        controls::Input::LeftTrigger => Input::Bit(bit::LEFT_TRIGGER),
+        controls::Input::RightTrigger => Input::Bit(bit::RIGHT_TRIGGER),
+        controls::Input::Nothing => return None,
+    })
+}
+
+/// The input `row`'s action is on in `keys`.
+pub fn input_of(row: &Binding, keys: &Keys) -> Option<Input> {
+    match act_of(row.action) {
+        Some(act) => read_as(keys.get(act)),
+        None => Some(row.input),
+    }
+}
 
 fn button_name(b: Button) -> &'static str {
     match b {
@@ -190,6 +235,10 @@ pub const WIRE: &[Wire] = &[
     Wire { touch: "Left grip then Menu", xr_bind: "BIND(g_btn_menu, \"/user/hand/left/input/menu/click\")", xr_read: "in.menu = bool_of(g_btn_menu,", pose_set: "b |= PAD_BACK;", pad_name: "PAD_BACK", bit: bit::BACK },
 ];
 
+/// What the left hand fits a hold with: the trigger moves the gun, X puts the
+/// left hand's place, Y takes a step back (`game_vr::vr_fit`).
+pub const FITTING: u16 = bit::LEFT_TRIGGER | bit::X | bit::Y;
+
 /// The `pad` object: button bits, the presses since the last sample sent,
 /// both sticks (+y up), both triggers and both grips as 0 to 1.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -248,11 +297,16 @@ struct Inner {
     /// Before which tick fire (the right grip) reads released
     /// ([`Headset::hold_fire_off`]).
     fire_off_until: u64,
+    /// Before which tick the buttons of a fitting left hand
+    /// ([`FITTING`]) do nothing else ([`Headset::hold_fitting`]).
+    fitting_until: u64,
     /// A short pulse on the right controller: the level (the motor, 0 to
     /// 65535) and when it ends ([`Headset::pulse_right`]).
     pulse_right: Option<(u16, Instant)>,
     /// The player's button layout number (`Layout::preset`).
     layout: u8,
+    /// Which of the tuning's `controls` are in force ([`Headset::set_place`]).
+    place: Place,
 }
 
 /// The shared half: the producer ([`Headset::push`]) and the backend
@@ -347,6 +401,16 @@ impl Headset {
         s.fire_off_until = if off { tick + 2 } else { 0 };
     }
 
+    /// Keeps the buttons the left hand moves the gun with ([`FITTING`]) from
+    /// the game through the pad reads after game tick `tick` when `on`
+    /// (docs/extensions/game/vr-head-look.md, "Editing the grip live"). A
+    /// menu still reads them.
+    pub fn hold_fitting(&self, tick: u64, on: bool) {
+        let mut s = self.inner();
+        s.tick = tick;
+        s.fitting_until = if on { tick + 2 } else { 0 };
+    }
+
     /// A haptic pulse on the right controller for `ticks` game ticks at
     /// `level` (0 to 1), merged into [`Headset::rumble`] by the louder of it
     /// and the game's motor. The hand's own feedback (a grab, a release),
@@ -362,6 +426,12 @@ impl Headset {
     /// layout gives each action.
     pub fn set_layout(&self, layout: Layout) {
         self.inner().layout = layout.preset();
+    }
+
+    /// Where the player is this game tick: a vehicle and two weapons at once
+    /// may have buttons of their own (`vr_tuning::controls`).
+    pub fn set_place(&self, place: Place) {
+        self.inner().place = place;
     }
 
     /// Whether any sample has arrived.
@@ -433,12 +503,15 @@ impl Headset {
         if menu {
             return menu_state(&sample, edge);
         }
+        let kept = if s.tick < s.fitting_until { FITTING } else { 0 };
+        let (sample, edge) = (PadSample { b: sample.b & !kept, ..sample }, edge & !kept);
         let pulses = Pulses {
             left_off: !s.squeeze[0].acts() || s.blocked & bit::LEFT_GRIP != 0,
             right_off: !s.squeeze[1].acts() || s.blocked & bit::RIGHT_GRIP != 0,
             pickup: s.tick < s.pickup_until,
             no_fire: s.tick < s.fire_off_until,
             layout: Layout::from_preset(s.layout),
+            keys: Some(vr_tuning::get().controls.at(s.place)),
         };
         let state = state_with(&sample, edge, pulses);
         adjusted(state, crate::hand_aim::pad_adjust(now))
@@ -459,7 +532,9 @@ impl Headset {
         s.gesture_counts = [0; 2];
         s.pickup_until = 0;
         s.fire_off_until = 0;
+        s.fitting_until = 0;
         s.pulse_right = None;
+        s.place = Place::Foot;
     }
 }
 
@@ -489,10 +564,12 @@ pub struct Pulses {
     pub right_off: bool,
     /// A hand grab's pickup: the action button, held.
     pub pickup: bool,
-    /// The fire trigger (the right grip) reads released.
+    /// Fire reads released, whatever input it is on.
     pub no_fire: bool,
     /// The player's button layout (the Default one when unknown).
     pub layout: Option<Layout>,
+    /// The input each action is on (as shipped without it).
+    pub keys: Option<Keys>,
 }
 
 /// `sample` with the held `edge` presses as a normalised pad.
@@ -508,6 +585,7 @@ pub fn state_of(sample: &PadSample, edge: u16) -> HostPadState {
 pub fn state_with(sample: &PadSample, edge: u16, pulses: Pulses) -> HostPadState {
     let bits = sample.b | edge;
     let layout = pulses.layout.unwrap_or(Layout::Default);
+    let keys = pulses.keys.unwrap_or_default();
     // Pressure per physical button, in `Button` order.
     let mut p = [0.0f32; 16];
     let mut press = |action: Action, v: f32| {
@@ -515,8 +593,10 @@ pub fn state_with(sample: &PadSample, edge: u16, pulses: Pulses) -> HostPadState
         p[i] = p[i].max(v);
     };
     for r in BINDINGS {
-        let v = match r.input {
-            Input::RightGripAnalog if pulses.right_off || pulses.no_fire => 0.0,
+        let Some(input) = input_of(r, &keys) else { continue };
+        let v = match input {
+            _ if r.action == Action::Fire && pulses.no_fire => 0.0,
+            Input::RightGripAnalog if pulses.right_off => 0.0,
             Input::RightGripAnalog => sample.rg.clamp(0.0, 1.0),
             Input::LeftGripAnalog if pulses.left_off => 0.0,
             Input::LeftGripAnalog => sample.lg.clamp(0.0, 1.0),
@@ -998,6 +1078,32 @@ mod tests {
     }
 
     #[test]
+    fn the_controls_ship_as_the_binding_list_has_them() {
+        for r in BINDINGS {
+            assert_eq!(input_of(r, &Keys::default()), Some(r.input), "{}", r.touch);
+        }
+        assert_eq!(BINDINGS.iter().filter(|r| act_of(r.action).is_some()).count(), Act::ALL.len());
+    }
+
+    #[test]
+    fn an_action_moved_to_another_input_is_pressed_by_that_one() {
+        let mut keys = Keys::default();
+        keys.put(Act::Fire, controls::Input::RightTrigger);
+        keys.put(Act::Melee, controls::Input::RightGrip);
+        keys.put(Act::Zoom, controls::Input::Nothing);
+        let on = Pulses { keys: Some(keys), ..Pulses::default() };
+        let pad = |sample: PadSample, pulses| state_with(&sample, 0, pulses).to_gamepad(&ConvertConfig::default(), false);
+        let trigger = PadSample { b: bit::RIGHT_TRIGGER, ..PadSample::default() };
+        assert_eq!(pad(trigger, on).analog(AnalogButton::RightTrigger), 255);
+        assert_eq!(pad(trigger, Pulses { no_fire: true, ..on }).analog(AnalogButton::RightTrigger), 0, "a toss holds fire off there too");
+        let grip = PadSample { rg: 1.0, ..PadSample::default() };
+        assert_eq!((pad(grip, on).analog(AnalogButton::B), pad(grip, on).analog(AnalogButton::RightTrigger)), (255, 0));
+        assert_eq!(pad(grip, Pulses { right_off: true, ..on }).analog(AnalogButton::B), 0, "a grab is no press");
+        let click = PadSample { b: bit::RIGHT_STICK, ..PadSample::default() };
+        assert!(!pad(click, on).buttons.contains(Buttons::RIGHT_THUMB));
+    }
+
+    #[test]
     fn the_doc_table_is_the_binding_list() {
         let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../../docs/platform/input/input.md");
         let doc = std::fs::read_to_string(path).unwrap();
@@ -1074,6 +1180,22 @@ mod tests {
         assert_eq!(read(&mut h).0, 0, "still gated");
         shared.hold_fire_off(12, false);
         assert_eq!(read(&mut h).0, 255, "let through at once");
+    }
+
+    /// A left hand that fits a hold presses nothing else in the game, and
+    /// the right hand's buttons stay as they are.
+    #[test]
+    fn a_fitting_left_hand_presses_nothing_but_in_a_menu() {
+        let shared = Headset::new();
+        let t = Instant::now();
+        shared.push(PadSample { b: FITTING | bit::B, edge: bit::X, ..PadSample::default() }, t, true);
+        let on = shared.state_for(t, false);
+        shared.hold_fitting(10, true);
+        let fitting = shared.state_for(t, false);
+        assert_ne!(on, fitting);
+        assert_eq!(fitting, state_of(&PadSample { b: bit::B, ..PadSample::default() }, 0));
+        shared.hold_fitting(11, false);
+        assert_eq!(shared.state_for(t, false), on, "let through at once");
     }
 
     #[test]

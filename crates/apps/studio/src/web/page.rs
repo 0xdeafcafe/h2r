@@ -13,15 +13,85 @@
 //! shares with Dear ImGui's provider on the main thread (the dear-imgui-rs
 //! WASM guide, "Runtime model").
 
-use js_sys::{Array, Reflect, Uint8Array};
+use js_sys::{Array, Function, Reflect, Uint8Array};
+
+use crate::app::object_light::PreviewLight;
+use crate::app::pose_background::Backdrop;
+use crate::theme::{self, Theme};
 use wasm_bindgen::JsCast;
 use wasm_bindgen::prelude::*;
-use web_sys::HtmlElement;
 
-use super::shell::{Cut, DiscMap, Incoming, Request, cut_too_big, file_too_big, level_too_big, memory, too_big};
+use super::made::{Built, Own};
+use super::shell::{Cut, DiscMap, Incoming, Request, cut_too_big, file_too_big, level_too_big, list_too_big, memory, too_big};
 
-/// The page's status line over the canvas (`web/halo2/editor/index.html`).
-const STATUS_ID: &str = "studio-status";
+/// The page's status line over the canvas (`web/couch/halo2/edit/index.html`).
+const THEME_KEY: &str = "h2r.studio.theme";
+const BACKDROP_KEY: &str = "h2r.studio.preview-backdrop";
+const LIGHT_KEY: &str = "h2r.studio.preview-light";
+
+fn storage_method(name: &str) -> Option<(JsValue, Function)> {
+    let window = web_sys::window()?;
+    let storage = Reflect::get(window.as_ref(), &JsValue::from_str("localStorage")).ok()?;
+    let method = Reflect::get(&storage, &JsValue::from_str(name)).ok()?.dyn_into().ok()?;
+    Some((storage, method))
+}
+
+/// Read the preference before making the ImGui context. The loading page
+/// reads the same key before either WASM module arrives.
+pub(super) fn init_theme(system_light: bool) {
+    let choice = storage_method("getItem")
+        .and_then(|(storage, get)| get.call1(&storage, &JsValue::from_str(THEME_KEY)).ok())
+        .and_then(|value| value.as_string())
+        .and_then(|key| Theme::parse(&key))
+        .unwrap_or(Theme::Dark);
+    theme::init_theme(choice, system_light, store_theme);
+    show_theme();
+}
+
+fn store_theme(choice: Theme) -> Result<(), String> {
+    let why = "This browser could not save the theme";
+    let (storage, set) = storage_method("setItem").ok_or(why)?;
+    set.call2(&storage, &JsValue::from_str(THEME_KEY), &JsValue::from_str(choice.key()))
+        .map_err(|_| why.to_owned())?;
+    Ok(())
+}
+
+/// Keep the tab chrome, canvas surround and any status line in step with
+/// the same frame, including a change made by the operating system.
+pub(super) fn show_theme() {
+    let Some(doc) = web_sys::window().and_then(|w| w.document()) else { return };
+    if let Some(root) = doc.document_element() {
+        let _ = root.set_attribute("data-theme", if theme::is_light() { "light" } else { "dark" });
+    }
+    if let Ok(Some(meta)) = doc.query_selector("meta[name=theme-color]") {
+        let [r, g, b, _] = theme::clear_colour(false).map(|v| (v * 255.0).round() as u8);
+        let _ = meta.set_attribute("content", &format!("#{r:02x}{g:02x}{b:02x}"));
+    }
+}
+
+pub(super) fn stored_backdrop() -> Option<Backdrop> {
+    let (storage, get) = storage_method("getItem")?;
+    let value = get.call1(&storage, &JsValue::from_str(BACKDROP_KEY)).ok()?.as_string()?;
+    Backdrop::parse(&value)
+}
+
+pub(super) fn store_backdrop(backdrop: Backdrop) {
+    if let Some((storage, set)) = storage_method("setItem") {
+        let _ = set.call2(&storage, &JsValue::from_str(BACKDROP_KEY), &JsValue::from_str(backdrop.id()));
+    }
+}
+
+pub(super) fn stored_preview_light() -> Option<PreviewLight> {
+    let (storage, get) = storage_method("getItem")?;
+    let fields = get.call1(&storage, &JsValue::from_str(LIGHT_KEY)).ok()?.as_string()?;
+    Some(PreviewLight::from_ini(&format!("[Studio][Preview]\n{fields}")))
+}
+
+pub(super) fn store_preview_light(light: &PreviewLight) {
+    if let Some((storage, set)) = storage_method("setItem") {
+        let _ = set.call2(&storage, &JsValue::from_str(LIGHT_KEY), &JsValue::from_str(&light.ini_fields()));
+    }
+}
 
 #[wasm_bindgen]
 extern "C" {
@@ -45,10 +115,52 @@ fn string(o: &JsValue, name: &str) -> String {
     field(o, name).as_string().unwrap_or_default()
 }
 
+fn count(o: &JsValue, name: &str) -> usize {
+    field(o, name).as_f64().unwrap_or(0.0) as usize
+}
+
+/// The map a build made (`Built`, `web/src/halo2/studio/model.ts`): the page
+/// has the map itself, and this its package's other files, one after another
+/// in one buffer.
+fn built(e: &JsValue) -> Result<Built, String> {
+    let bytes = field(e, "bytes").dyn_into::<Uint8Array>().map_err(|_| string(e, "why"))?;
+    let list = |name: &str| field(e, name).dyn_into::<Array>().map(|all| all.iter().collect::<Vec<_>>()).unwrap_or_default();
+    let words = |name: &str| list(name).iter().filter_map(JsValue::as_string).collect();
+    // Refused before it is copied into the shared memory.
+    let held = u64::from(bytes.length());
+    if let Some(why) = file_too_big("What the build made beside the map", held, memory()) {
+        return Err(why);
+    }
+    let mut at = 0;
+    let mut files = Vec::new();
+    for file in &list("files") {
+        let len = count(file, "len") as u32;
+        files.push((string(file, "path"), bytes.subarray(at, at + len).to_vec()));
+        at += len;
+    }
+    Ok(Built { name: string(e, "name"), notes: words("notes"), files, gone: words("gone"), unkept: field(e, "unkept").as_string() })
+}
+
+/// `files` as the host takes them (`OwnFile`), their bytes put after what
+/// `bytes` has.
+fn named(files: &[(String, Vec<u8>)], bytes: &mut Vec<u8>) -> Vec<serde_json::Value> {
+    let files = files.iter().map(|(path, file)| {
+        bytes.extend_from_slice(file);
+        serde_json::json!({ "path": path, "len": file.len() })
+    });
+    files.collect()
+}
+
+/// The package `own` as the host takes it (`MadeAsk`).
+fn package(own: &Own, bytes: &mut Vec<u8>) -> serde_json::Value {
+    serde_json::json!({ "name": own.name, "layer": own.layer, "files": named(&own.files, bytes) })
+}
+
 /// One event from the host as the shell takes it.
 fn incoming(e: &JsValue) -> Option<Incoming> {
     Some(match string(e, "kind").as_str() {
         "reading" => Incoming::Reading(string(e, "name")),
+        "readCancelled" => Incoming::ReadCancelled,
         "disc" => {
             let maps = field(e, "maps")
                 .dyn_into::<Array>()
@@ -73,7 +185,7 @@ fn incoming(e: &JsValue) -> Option<Incoming> {
             let ranges = field(e, "ranges").dyn_into::<Uint8Array>().ok()?;
             // Refused before it is copied into the shared memory.
             if let Some(why) = too_big(&file, u64::from(ranges.length())) {
-                return Some(Incoming::Failed(why));
+                return Some(Incoming::OpenFailed(why));
             }
             Incoming::Opened { file, ranges: ranges.to_vec(), laid: field(e, "laid").is_truthy() }
         }
@@ -83,7 +195,7 @@ fn incoming(e: &JsValue) -> Option<Incoming> {
             let files = field(e, "files").dyn_into::<Uint8Array>().ok()?;
             // Refused before it is copied into the shared memory.
             if let Some(why) = level_too_big(&file, u64::from(files.length()), memory()) {
-                return Some(Incoming::Failed(why));
+                return Some(Incoming::OpenFailed(why));
             }
             Incoming::Scenario { file, files: files.to_vec() }
         }
@@ -109,10 +221,7 @@ fn incoming(e: &JsValue) -> Option<Incoming> {
             };
             Incoming::Summed { file: string(e, "file"), got }
         }
-        "cutting" => {
-            let count = |name| field(e, name).as_f64().unwrap_or(0.0) as usize;
-            Incoming::Cutting { level: string(e, "level"), doing: string(e, "doing"), done: count("done"), of: count("of") }
-        }
+        "cutting" => Incoming::Cutting { level: string(e, "level"), doing: string(e, "doing"), done: count(e, "done"), of: count(e, "of") },
         "cut" => {
             let level = string(e, "level");
             let got = match field(e, "bytes").dyn_into::<Uint8Array>() {
@@ -125,7 +234,44 @@ fn incoming(e: &JsValue) -> Option<Incoming> {
             };
             Incoming::Cut { level, got }
         }
-        kind @ ("file" | "dropped") => {
+        "listing" => Incoming::Listing { map: string(e, "map"), done: count(e, "done"), of: count(e, "of") },
+        "listed" => {
+            let bytes = field(e, "bytes").dyn_into::<Uint8Array>().ok()?;
+            // Refused before it is copied into the shared memory.
+            let got = match list_too_big(u64::from(bytes.length()), memory()) {
+                Some(why) => Err(why),
+                None => Ok(bytes.to_vec()),
+            };
+            Incoming::Listed { map: string(e, "map"), got }
+        }
+        "lists" => {
+            let failed = field(e, "failed").dyn_into::<Array>();
+            Incoming::Lists {
+                missing: count(e, "missing"),
+                of: count(e, "of"),
+                failed: failed.map(|a| a.iter().filter_map(|why| why.as_string()).collect()).unwrap_or_default(),
+                unkept: field(e, "unkept").as_string(),
+            }
+        }
+        "building" => Incoming::Building { doing: string(e, "doing"), done: count(e, "done"), of: count(e, "of") },
+        "built" => Incoming::Built(built(e)),
+        "packing" => Incoming::Packing { doing: string(e, "doing"), done: count(e, "done"), of: count(e, "of") },
+        "packed" => Incoming::Packed(match field(e, "rows").as_string() {
+            Some(rows) => serde_json::from_str(&rows).map_err(|e| e.to_string()),
+            None => Err(string(e, "why")),
+        }),
+        "structureExported" => {
+            let notes = field(e, "notes").dyn_into::<Array>()
+                .map(|notes| notes.iter().filter_map(|line| line.as_string()).collect())
+                .unwrap_or_default();
+            Incoming::StructureExported { name: string(e, "name"), notes }
+        }
+        "makingXbox" => Incoming::MakingXbox { doing: string(e, "doing"), done: count(e, "done"), of: count(e, "of") },
+        "madeXbox" => Incoming::MadeXbox(match field(e, "check").as_string() {
+            Some(check) => serde_json::from_str(&check).map(|check| (check, field(e, "ofDisc").is_truthy())).map_err(|e| e.to_string()),
+            None => Err(string(e, "why")),
+        }),
+        kind @ ("file" | "dropped" | "levelMesh") => {
             let name = string(e, "name");
             let bytes = field(e, "bytes").dyn_into::<Uint8Array>().ok()?;
             // Refused before it is copied into the shared memory.
@@ -133,10 +279,18 @@ fn incoming(e: &JsValue) -> Option<Incoming> {
                 return Some(Incoming::Failed(why));
             }
             let bytes = bytes.to_vec();
-            if kind == "file" { Incoming::File { name, bytes } } else { Incoming::Dropped { name, bytes } }
+            match kind {
+                "file" => Incoming::File { name, bytes },
+                "levelMesh" => Incoming::LevelMesh { name, bytes },
+                _ => Incoming::Dropped { name, bytes },
+            }
         }
         "remembered" => Incoming::Remembered(field(e, "name").as_string()),
+        "discNote" => Incoming::DiscNote(string(e, "text")),
+        "discStorage" => Incoming::DiscStorage(serde_json::from_str(&string(e, "data")).ok()?),
         "kept" => Incoming::Kept { path: string(e, "path"), bytes: field(e, "bytes").dyn_into::<Uint8Array>().ok()?.to_vec() },
+        "startupFinished" => Incoming::StartupFinished,
+        "openFailed" => Incoming::OpenFailed(string(e, "why")),
         "failed" => Incoming::Failed(string(e, "why")),
         _ => return None,
     })
@@ -158,10 +312,45 @@ pub fn ask(request: Request) -> Option<Incoming> {
         Request::PickFolder => host_request("pickFolder", "", None),
         Request::PickMap => host_request("pickMap", "", None),
         Request::ContinueLast => host_request("continue", "", None),
-        Request::OpenMap { path, lay } => {
-            let ask = serde_json::json!({ "path": path, "sha256": lay.as_ref().map(|l| &l.sha256) });
-            host_request("openMap", &ask.to_string(), lay.map(|l| Uint8Array::from(&l.patch[..])))
+        Request::DiscStorage(kind) => host_request(kind, "", None),
+        Request::DiscIso(path) => host_request("selectDiscIso", &path, None),
+        Request::OpenMap { path, lay, own } => {
+            let (sum, mut bytes) = lay.map(|l| (l.sha256, l.patch)).unzip();
+            let patch = bytes.as_ref().map_or(0, Vec::len);
+            let made = own.map(|own| package(&own, bytes.get_or_insert_default()));
+            let ask = serde_json::json!({ "path": path, "sha256": sum, "patch": patch, "made": made });
+            host_request("openMap", &ask.to_string(), bytes.map(|b| Uint8Array::from(&b[..])))
         }
+        Request::Build { ask, own, mesh } => {
+            let mut bytes = Vec::new();
+            let own = own.map(|own| package(&own, &mut bytes));
+            // It is JSON already, for the worker to read.
+            let mesh = mesh.map(|(name, source)| {
+                bytes.extend(source);
+                name
+            });
+            let text = format!(r#"{{"ask":{ask},"own":{},"mesh":{}}}"#, serde_json::json!(own), serde_json::json!(mesh));
+            host_request("build", &text, Some(Uint8Array::from(&bytes[..])))
+        }
+        Request::StopBuild => host_request("stopBuild", "", None),
+        Request::Pack { ask, files } => {
+            let mut bytes = Vec::new();
+            let files = serde_json::json!(named(&files, &mut bytes));
+            host_request("pack", &format!(r#"{{"ask":{ask},"files":{files}}}"#), Some(Uint8Array::from(&bytes[..])))
+        }
+        Request::StopPack => host_request("stopPack", "", None),
+        Request::PackedLevel(map) => host_request("packedLevel", &map, None),
+        Request::Xbox { ask, own, files } => {
+            let mut bytes = Vec::new();
+            let own = own.map(|own| package(&own, &mut bytes));
+            let files = named(&files, &mut bytes);
+            let text = format!(r#"{{"ask":{ask},"own":{},"files":{}}}"#, serde_json::json!(own), serde_json::json!(files));
+            host_request("xbox", &text, Some(Uint8Array::from(&bytes[..])))
+        }
+        Request::StopXbox => host_request("stopXbox", "", None),
+        Request::SaveXbox(name) => host_request("saveXbox", &name, None),
+        Request::ForgetMade(name) => host_request("forgetMade", &name, None),
+        Request::StopRead => host_request("stopRead", "", None),
         Request::OpenScenario => host_request("openScenario", "", None),
         Request::ReadBytes(ask) => host_request("readBytes", &ask.json(), None),
         Request::Save { name, patches } => host_request("save", &name, Some(Uint8Array::from(&patches[..]))),
@@ -173,19 +362,34 @@ pub fn ask(request: Request) -> Option<Incoming> {
         Request::PickSound => host_request("pickSound", "", None),
         Request::PickClip => host_request("pickClip", "", None),
         Request::PickMesh => host_request("pickMesh", "", None),
+        Request::PickLevelMesh => host_request("pickLevelMesh", "", None),
+        Request::ExportStructure { file, lay, from_disc } => {
+            let (sum, patch) = lay.map(|lay| (lay.sha256, lay.patch)).unzip();
+            let ask = serde_json::json!({ "file": file, "sha256": sum, "fromDisc": from_disc });
+            host_request("exportStructure", &ask.to_string(), patch.map(|p| Uint8Array::from(&p[..])))
+        }
         Request::PickText(ends) => host_request("pickText", ends, None),
         Request::PickPackage => host_request("pickPackage", "", None),
         Request::Cut(level) => host_request("cut", &level, None),
         Request::StopCut => host_request("stopCut", "", None),
+        Request::Lists { read } => host_request("lists", if read { "read" } else { "" }, None),
+        Request::StopLists => host_request("stopLists", "", None),
         Request::Download { name, bytes } => host_request("download", &name, Some(Uint8Array::from(&bytes[..]))),
         Request::Keep { path, bytes: Some(bytes) } => host_request("keep", &path, Some(Uint8Array::from(&bytes[..]))),
         Request::Keep { path, bytes: None } => host_request("drop", &path, None),
+        Request::Workspace(bytes) => host_request("workspace", "", Some(Uint8Array::from(&bytes[..]))),
+        Request::WorkspaceRestored => host_request("workspaceRestored", "", None),
+        Request::BeforeLeaving(ask) => host_request("beforeLeaving", if ask { "true" } else { "false" }, None),
         Request::Navigate(href) => {
             navigate(&href);
             Ok(())
         }
     };
     sent.err().map(|e| Incoming::Failed(format!("the page's host: {}", text(e))))
+}
+
+pub fn workspace_crashed() {
+    let _ = host_request("workspaceCrashed", "", None);
 }
 
 /// Make the page's `performance.now()` and `Date.now()` the host clock
@@ -200,17 +404,36 @@ pub fn install_clock() {
     });
 }
 
-/// Show `message` over the canvas, or hide the status line (`None`).
+/// Show the startup or restore progress, or uncover the canvas.
 pub fn status(message: Option<&str>) {
-    let Some(el) = web_sys::window()
-        .and_then(|w| w.document())
-        .and_then(|d| d.get_element_by_id(STATUS_ID))
-    else {
-        return;
-    };
-    el.set_text_content(message);
-    if let Ok(el) = el.dyn_into::<HtmlElement>() {
-        let _ = el.style().set_property("display", if message.is_some() { "block" } else { "none" });
+    start_view(message, None);
+}
+
+/// Keep technical errors behind the recovery action.
+pub fn start_failed(detail: &str) {
+    start_view(Some("The editor could not open."), Some(detail));
+}
+
+fn start_view(message: Option<&str>, detail: Option<&str>) {
+    let Some(doc) = web_sys::window().and_then(|w| w.document()) else { return };
+    if let Some(status) = doc.get_element_by_id("studio-status")
+        && status.text_content().as_deref().filter(|s| !s.is_empty()) != message
+    {
+        status.set_text_content(message);
+    }
+    if let Some(text) = doc.get_element_by_id("studio-detail")
+        && text.text_content().as_deref().filter(|s| !s.is_empty()) != detail
+    {
+        text.set_text_content(detail);
+    }
+    for (id, hidden) in [
+        ("studio-start", message.is_none()),
+        ("studio-progress", detail.is_some()),
+        ("studio-recovery", detail.is_none()),
+    ] {
+        if let Some(element) = doc.get_element_by_id(id) {
+            let _ = if hidden { element.set_attribute("hidden", "") } else { element.remove_attribute("hidden") };
+        }
     }
 }
 

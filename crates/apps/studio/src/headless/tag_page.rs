@@ -43,6 +43,60 @@ fn temp(name: &str) -> std::path::PathBuf {
     dir
 }
 
+/// The same invented weapon at the drawing's width and at the narrow limit.
+#[test]
+fn studio_tag_page_2x() {
+    let _turn = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
+    for size in [[1440.0, 900.0], [900.0, 640.0]] {
+        let Some(mut h) = super::gate::renderer(size, 2.0) else { return };
+        let dir = temp(&format!("{}-2x", size[0]));
+        let (mut app, ..) = crate::app::tag_tests::app(&dir);
+        h.frames(&mut app, 4).unwrap();
+        open_weapon(&mut h, &mut app);
+        let path = super::frame_shots::out_dir().join(format!("tag-page-{}x{}-2x.png", size[0], size[1]));
+        h.screenshot(&mut app, 4, &path).unwrap();
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}
+
+#[test]
+fn tag_view_opens_the_trial_without_starting_it() {
+    let _turn = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
+    let mut h = Headless::new([1440.0, 900.0], 1.0).unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let (mut app, ..) = crate::app::tag_tests::app(dir.path());
+    open_weapon(&mut h, &mut app);
+    let mut api = crate::api::Api::new();
+    let request = serde_json::json!({"tag": r"weap:objects\test\blaster", "preview": "fire"});
+    api.call(&mut app, studio_proto::method::TAG_VIEW, request).unwrap();
+    h.frames(&mut app, 5).unwrap();
+    assert!(h.scene.find("screen-tag>###tag-try-launch").is_ok());
+    assert!(app.pairing.trying.on.is_none());
+}
+
+#[test]
+fn expand_trial_keeps_the_weapon_and_range_options() {
+    let _turn = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
+    let mut h = Headless::new([1440.0, 900.0], 1.0).unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let (mut app, ..) = crate::app::tag_tests::app(dir.path());
+    open_weapon(&mut h, &mut app);
+    let doc = app.front_doc();
+    press(&mut h, &mut app, "pane-tag-preview>###tag-preview-tab-2");
+    // The preview draws its tools before it handles the picked tab.
+    h.frames(&mut app, 1).unwrap();
+    assert!(h.scene.find("pane-tag-preview>###tag-try-launch").is_ok());
+    press(&mut h, &mut app, "pane-tag-preview>##expand-trial");
+    h.frames(&mut app, 3).unwrap();
+    assert_eq!(app.front_doc(), doc);
+    assert!(h.scene.find("screen-tag>###tag-try-launch").is_ok());
+    let effects = app.pairing.trial_options.effects;
+    press(&mut h, &mut app, "screen-tag>##tag-try-options");
+    press(&mut h, &mut app, "###tag-range-effects");
+    assert_ne!(app.pairing.trial_options.effects, effects);
+    assert!(h.scene.find("screen-tag>##expand-trial").is_ok());
+}
+
 #[test]
 fn the_tag_page_lays_out_at_each_reference_window() {
     let turn = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
@@ -263,7 +317,7 @@ fn a_tag_with_one_section_has_one_edge() {
     // One value column, whatever a field holds.
     let (number, choice) = (rect("##v-0"), rect("###choice"));
     assert!((number[0] - choice[0]).abs() < 1.0, "one value column: {number:?} {choice:?}");
-    assert!(choice[2] - choice[0] <= crate::ui::controls::sheet::VALUE + 0.5, "no value runs the page: {choice:?}");
+    assert!(choice[2] - choice[0] <= crate::ui::kit::form::sheet::VALUE + 0.5, "no value runs the page: {choice:?}");
     let _ = std::fs::remove_dir_all(&dir);
     drop(turn);
 }
@@ -488,7 +542,8 @@ fn an_inherited_section_starts_folded_and_opens_on_a_press() {
     let drawn = |h: &Headless, path: &str| h.studio.tags.panel.drawn.iter().any(|d| d.path == path);
     assert!(drawn(&h, "magnification_levels"));
     assert!(!drawn(&h, "speed"));
-    h.step(&mut app, &Step::Click("Item###section-".into(), crate::script::Button::Left)).unwrap();
+    let item = format!("###section-{:x}-item", crate::app::tag_tests::WEAP);
+    h.step(&mut app, &Step::Click(item, crate::script::Button::Left)).unwrap();
     h.frames(&mut app, 2).unwrap();
     assert!(drawn(&h, "speed"));
     let _ = std::fs::remove_dir_all(&dir);
@@ -593,13 +648,18 @@ fn a_controller_flies_the_preview() {
     assert_eq!(app.model_view.state.orbit, was);
 
     give(Has::Studio);
+    h.frames(&mut app, 3).unwrap();
+    let turned = app.model_view.state.orbit;
+    assert!(turned.yaw < was.yaw, "the right stick looks to the right");
+    let from = turned.held.expect("a stick holds the view");
     h.stick(Key::GamepadLStickUp, 1.0);
     h.stick(Key::GamepadR2, 1.0);
     h.frames(&mut app, 6).unwrap();
     let now = app.model_view.state.orbit;
-    assert!(now.yaw < was.yaw, "the right stick looks to the right");
-    assert!(now.zoom < was.zoom, "the left goes nearer");
-    assert!(now.on.is_some_and(|(lo, hi)| lo[2] < hi[2]), "a trigger slides it");
+    let to = now.held.expect("and goes on holding it");
+    assert!(to.distance < from.distance, "the left goes nearer");
+    assert!(to.target[2] > from.target[2], "the right trigger slides the view upwards");
+    assert_eq!(now.on, was.on, "sliding keeps the box the view frames");
     let shots = super::frame_shots::out_dir();
     let _ = std::fs::create_dir_all(&shots);
     h.screenshot(&mut app, 4, &shots.join("tag-preview-controller.png")).unwrap();

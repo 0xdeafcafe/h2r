@@ -4,6 +4,7 @@
 //! The numbers and their rules are [`super::view_as`]; this
 //! draws them and writes the result through the panel's own edit
 //! (`Cx::write`, then a seal), so Apply is one undo step.
+use crate::ui::kit::words;
 use dear_imgui_rs::Ui;
 use map::FourCC;
 use tags::registry::{Field, Hint, Kind};
@@ -12,23 +13,21 @@ use super::view_as::{self, Op, ViewAs};
 use super::{Cx, view_as_key};
 use crate::app::{Action, TagAction};
 use crate::theme;
+use crate::ui::kit::bar;
 use crate::ui::kit::button::{self, Button, Tone};
 use crate::ui::kit::colour::{ColourField, Kept};
-use crate::ui::kit::field::{Combo, typed};
+use crate::ui::kit::field::{Combo, TextField};
+use crate::ui::kit::{number, popup_anchor};
 use crate::ui::kit::menu::{self, MenuRow};
 use crate::ui::kit::tips;
 use tips::Tip;
-use crate::ui::kit::tokens::size;
+use crate::ui::kit::tokens::{size, space};
 use crate::ui::kit::touch;
 
 /// The popover's id.
 const POPOVER: &str = "##view-math";
-/// The popover's body width, in points.
-const BODY: f32 = 420.0;
 /// The height of the picture, in points.
 const PICTURE: f32 = 112.0;
-/// The room the derived numbers' labels take.
-const LABELS: f32 = 120.0;
 
 impl Cx<'_, '_> {
     fn view_key(&self, f: &Field) -> String {
@@ -88,7 +87,7 @@ impl Cx<'_, '_> {
             });
             if let Some(kind) = kind {
                 self.st.math.insert((self.tag, a), view_as::Draft::new(kind, v.to_vec()));
-                ui.open_popup(POPOVER);
+                popup_anchor::open_popup_below(ui, POPOVER);
             }
         }
         self.math_popover(a, f);
@@ -98,17 +97,34 @@ impl Cx<'_, '_> {
     /// the operations and Apply.
     fn math_popover(&mut self, a: u32, f: &Field) {
         let ui = self.ui;
-        let Some(_popup) = crate::ui::controls::begin_popup_below(ui, POPOVER) else { return };
+        if !ui.is_popup_open(POPOVER) {
+            return;
+        }
+        let Some(draft) = self.st.math.get(&(self.tag, a)) else { return };
+        let gap = space::FIELD;
+        let scale = Button::new("math-scale-go", "Scale", "Multiplies the numbers. Bounds and rectangles grow about their centre").beside_field();
+        let offset = Button::new("math-offset-go", "Offset", "Adds to the numbers and leaves colour opacity unchanged").beside_field();
+        let button = scale.natural(ui).max(offset.natural(ui));
+        // Fit both operations and up to four full numbers. On a smaller
+        // display the operations and runs flow onto as many lines as needed.
+        let number_w = ui.calc_text_size("-000.0000 rad")[0] + 2.0 * space::edge();
+        let count = draft.vals.len().min(4) as f32;
+        let body = (count * (number_w + gap) - gap).max(2.0 * (number_w + button) + 3.0 * gap);
+        let room = ui.main_viewport().work_size();
+        let margin = 2.0 * space::edge();
+        let w = (body + margin).min((room[0] - margin).max(1.0));
+        popup_anchor::next_popup_size([w, 0.0], [w, (room[1] - margin).max(1.0)]);
+        let Some(_popup) = popup_anchor::begin_popup_below(ui, POPOVER) else { return };
         let Some(mut d) = self.st.math.remove(&(self.tag, a)) else { return };
         let locked = f.reserved || self.doc.refusal(self.tag).is_some();
-        let apply;
         let n = d.vals.len();
+        let width = ui.content_region_avail()[0].max(1.0);
 
-        ui.text(f.name.replace('_', " "));
+        words::wrapped(ui, super::row::label(f));
         let kinds = ViewAs::options(n);
         let words: Vec<&str> = kinds.iter().map(|k| k.words()).collect();
         let on = kinds.iter().position(|k| *k == d.kind).unwrap_or(usize::MAX);
-        let view = Combo::new("math-as", Tip::new("View as", "What the numbers are"), d.kind.words(), 180.0);
+        let view = Combo::new("math-as", Tip::new("View as", "What the numbers are"), d.kind.words(), width);
         if let Some(kind) = view.choose(ui, &words, on).and_then(|i| kinds.get(i)) {
             d.kind = *kind;
             d.message = None;
@@ -121,26 +137,44 @@ impl Cx<'_, '_> {
         // The numbers, each under its name.
         let mut shown = d.shown();
         let names = view_as::component_names(d.kind, n);
-        let each = (BODY - 4.0 * (n - 1) as f32) / n as f32;
-        let x0 = ui.cursor_pos()[0];
-        for (i, name) in names.iter().enumerate() {
-            if i > 0 {
-                ui.same_line_with_pos(x0 + i as f32 * (each + 4.0));
-            }
-            ui.text_disabled(name);
-        }
+        let (columns, each) = super::run_layout(n.min(4), width);
+        let line = ui.text_line_height();
+        let unit = match d.kind {
+            ViewAs::Degrees | ViewAs::Euler => Some("°"),
+            ViewAs::Radians => Some("rad"),
+            kind if kind.is_length() && d.metres => Some("m"),
+            kind if kind.is_length() => self.guide(f).and_then(|g| g.unit).and_then(|(unit, _)| super::row::suffix(unit)),
+            _ => None,
+        };
+        let _draft_numbers = number::sheet_numbers(unit, None);
         let speed = if matches!(d.kind, ViewAs::Degrees | ViewAs::Euler) { 0.5 } else { 0.01 };
-        if tips::told(ui, theme::number_row_f32(ui, "##math-values", &mut shown, BODY, speed, 4, false), "Value: drag a number, or type it. The tag keeps it in its own units") {
+        let mut edited = false;
+        for (chunk, values) in shown.chunks_mut(columns).enumerate() {
+            bar::action_group_spaced(ui, gap, |row| {
+                for name in names.iter().skip(chunk * columns).take(values.len()) {
+                    row.item(each, |ui| {
+                        let [x, y] = ui.cursor_screen_pos();
+                        touch::text(ui, &theme::paint(), x, y, line, each, theme::FAINT, name);
+                        ui.dummy([each, line]);
+                    });
+                }
+            });
+            bar::action_group_spaced(ui, gap, |row| {
+                for (i, value) in values.iter_mut().enumerate() {
+                    let id = format!("##math-values-{}", chunk * columns + i);
+                    edited |= row.item(each, |ui| tips::told(ui, number::number_f32(ui, &id, value, each, speed, 4), "Drag a number or type it. The tag keeps its own units"));
+                }
+            });
+        }
+        if edited {
             d.set_shown(&shown);
         }
 
         // What they read as.
         let shown = d.shown();
-        ui.text_disabled(view_as::summary(d.kind, &shown));
+        words::wrapped(ui, view_as::summary(d.kind, &shown));
         for (label, value) in view_as::derived(d.kind, &shown) {
-            ui.text_disabled(&label);
-            ui.same_line_with_pos(x0 + LABELS);
-            ui.text(&value);
+            crate::ui::kit::row::facts::kv(ui, &label, &value);
         }
         if matches!(d.kind, ViewAs::Rgb | ViewAs::Rgba) {
             // These are user-selected RGB(A) runs, with alpha last. Keep
@@ -149,7 +183,7 @@ impl Cx<'_, '_> {
             rgba[..n].copy_from_slice(&shown);
             let strong = rgba[..3].iter().copied().fold(1.0, f32::max);
             let tip = Tip::new("Colour", "Picks the numbers as a colour");
-            let field = ColourField::new("math-colour", tip, BODY, Kept::Screen).strong(strong);
+            let field = ColourField::new("math-colour", tip, width, Kept::Screen).strong(strong);
             let hit = if d.kind == ViewAs::Rgb {
                 let mut rgb = [rgba[0], rgba[1], rgba[2]];
                 let hit = field.show(ui, &mut rgb);
@@ -163,68 +197,72 @@ impl Cx<'_, '_> {
             }
         } else {
             let origin = ui.cursor_screen_pos();
-            ui.dummy([BODY, PICTURE]);
-            draw_picture(ui, d.kind, &shown, origin, [BODY, PICTURE]);
+            ui.dummy([width, PICTURE]);
+            draw_picture(ui, d.kind, &shown, origin, [width, PICTURE]);
         }
 
         // The operations.
         ui.separator();
-        let press = |id: &str, words: &str, does: &str| Button::new(id, words, does).beside_field().show(ui);
-        tips::told(ui, theme::number_f32(ui, "##math-scale", &mut d.scale, 72.0, 0.01, 3), "Scale: what every number is multiplied by when you press the button after it");
-        ui.same_line();
-        if press("math-scale-go", "Scale", "Multiplies the numbers; bounds and a rect grow about their centre") {
-            d.run(&Op::Scale(d.scale));
-        }
-        ui.same_line();
-        tips::told(ui, theme::number_f32(ui, "##math-offset", &mut d.offset, 72.0, 0.01, 3), "Offset: what is added to every number when you press the button after it");
-        ui.same_line();
-        if press("math-offset-go", "Offset", "Adds to the numbers: bounds and a rect move, a colour's alpha stays") {
-            d.run(&Op::Offset(d.offset));
-        }
-        if press("math-normalise", "Normalise", "Vectors to length 1, colours into 0 to 1, angles into half a turn either side") {
-            d.run(&Op::Normalise);
-        }
-        if matches!(d.kind, ViewAs::Bounds | ViewAs::Rect) {
-            ui.same_line();
-            if press("math-swap", "Swap min/max", "Puts each min under its max, and makes a rect's negative size positive") {
+        let pair = if width >= 2.0 * (super::RUN_MIN + button) + 3.0 * gap { (width - gap) / 2.0 } else { width };
+        let field = (pair - button - gap).max(1.0);
+        bar::action_group_spaced(ui, gap, |row| {
+            let factor = number::sheet_numbers(None, None);
+            row.item(field, |ui| tips::told(ui, number::number_f32(ui, "##math-scale", &mut d.scale, field, 0.01, 3), "Multiply each value by this factor"));
+            drop(factor);
+            if row.show(scale.width(button)) {
+                d.run(&Op::Scale(d.scale));
+            }
+            row.item(field, |ui| tips::told(ui, number::number_f32(ui, "##math-offset", &mut d.offset, field, 0.01, 3), "Add this amount to each value"));
+            if row.show(offset.width(button)) {
+                d.run(&Op::Offset(d.offset));
+            }
+        });
+        bar::action_group(ui, |row| {
+            if row.show(Button::new("math-normalise", "Normalise", "Vectors to length 1, colours into 0 to 1, angles into half a turn either side").beside_field()) {
+                d.run(&Op::Normalise);
+            }
+            if matches!(d.kind, ViewAs::Bounds | ViewAs::Rect)
+                && row.show(Button::new("math-swap", "Swap min/max", "Puts each min under its max, and makes a rect's negative size positive").beside_field())
+            {
                 d.run(&Op::SwapMinMax);
             }
-        }
-        ui.same_line();
-        if press("math-reset", "Reset", "Goes back to the field's values") {
-            d.reset();
-        }
-
-        ui.text_disabled("An expression per number (empty keeps it): x*2, x+0.5, max(x0, 0), c1");
-        for i in 0..n {
-            if i > 0 {
-                ui.same_line_with_spacing(0.0, 4.0);
+            if row.show(Button::new("math-reset", "Reset", "Goes back to the field's values").beside_field()) {
+                d.reset();
             }
-            typed(ui, &format!("##math-expr{i}"), &mut d.exprs[i], &names[i], each);
-        }
-        if press("math-expr-go", "Run expressions", "Works out each number that has an expression") {
+        });
+
+        words::wrapped(ui, "Leave an expression blank to keep that value. Try x*2 or max(x0, 0).");
+        bar::action_group_spaced(ui, gap, |row| {
+            for (i, name) in names.iter().enumerate() {
+                row.item(each, |ui| {
+                    TextField::new(&format!("math-expr{i}"), Tip::new(name, "Expression for this value"), name, each)
+                        .show(ui, &mut d.exprs[i])
+                });
+            }
+        });
+        if Button::new("math-expr-go", "Run expressions", "Works out each number that has an expression").beside_field().show(ui) {
             let op = Op::Expr(d.exprs.clone());
             d.run(&op);
         }
         if let Some(why) = &d.message {
-            ui.text_colored(theme::WARN, why);
+            words::warning(ui, why);
         }
 
         ui.separator();
-        {
-            let why = if locked {
-                Some("This tag cannot be written here")
-            } else if !d.changed() {
-                Some("No expression has changed anything yet")
-            } else {
-                None
-            };
-            apply = Button::new("math-apply", "Apply", "Writes the numbers as one undo step").tone(Tone::Primary).off(why).show(ui);
-        }
-        ui.same_line();
-        if Button::new("math-close", "Close", "Keeps the numbers here for the next time").show(ui) {
-            ui.close_current_popup();
-        }
+        let why = if locked {
+            Some("This tag cannot be written here")
+        } else if !d.changed() {
+            Some("The values match the tag")
+        } else {
+            None
+        };
+        let apply = bar::action_group(ui, |row| {
+            let apply = row.show(Button::new("math-apply", "Apply", "Writes the numbers as one undo step").tone(Tone::Primary).off(why));
+            if row.show(Button::new("math-close", "Close", "Closes without applying any more changes")) {
+                ui.close_current_popup();
+            }
+            apply
+        });
         if apply {
             self.write(a, d.bytes(), &f.name);
             self.actions.push(Action::Tag(TagAction::Seal));
@@ -258,20 +296,20 @@ fn draw_picture(ui: &Ui, kind: ViewAs, v: &[f32], at: [f32; 2], size: [f32; 2]) 
             } else {
                 (v[0], v[1])
             };
-            dl.add_line([at[0] + pad, centre[1]], [end[0] - pad, centre[1]], theme::RULE).build();
-            dl.add_line([centre[0], at[1] + pad * 0.5], [centre[0], end[1] - pad * 0.5], theme::RULE).build();
+            dl.add_line([at[0] + pad, centre[1]], [end[0] - pad, centre[1]], theme::ink(theme::RULE_STRONG)).build();
+            dl.add_line([centre[0], at[1] + pad * 0.5], [centre[0], end[1] - pad * 0.5], theme::ink(theme::RULE_STRONG)).build();
             let top = x.abs().max(y.abs());
             if top > 1e-9 {
                 let s = reach / top;
                 let tip = [centre[0] + x * s, centre[1] - y * s];
-                dl.add_line(centre, tip, theme::TEXT).build();
+                dl.add_line(centre, tip, theme::ink(theme::TEXT)).build();
                 let (dx, dy) = (tip[0] - centre[0], tip[1] - centre[1]);
                 let len = (dx * dx + dy * dy).sqrt();
                 if len > 6.0 {
                     let (ux, uy) = (dx / len, dy / len);
                     for side in [-1.0f32, 1.0] {
                         let head = [tip[0] - ux * 8.0 - uy * 4.0 * side, tip[1] - uy * 8.0 + ux * 4.0 * side];
-                        dl.add_line(tip, head, theme::TEXT).build();
+                        dl.add_line(tip, head, theme::ink(theme::TEXT)).build();
                     }
                 }
             }
@@ -292,8 +330,8 @@ fn draw_picture(ui: &Ui, kind: ViewAs, v: &[f32], at: [f32; 2], size: [f32; 2]) 
             let s = ((size[0] - 2.0 * pad) / (hx - lx).max(1e-6)).min((size[1] - 2.0 * pad) / (hy - ly).max(1e-6));
             let origin = [at[0] + pad - lx * s, end[1] - pad + ly * s];
             let p = |x: f32, y: f32| [origin[0] + x * s, origin[1] - y * s];
-            dl.add_line(p(lx, 0.0), p(hx, 0.0), theme::RULE).build();
-            dl.add_line(p(0.0, ly), p(0.0, hy), theme::RULE).build();
+            dl.add_line(p(lx, 0.0), p(hx, 0.0), theme::ink(theme::RULE_STRONG)).build();
+            dl.add_line(p(0.0, ly), p(0.0, hy), theme::ink(theme::RULE_STRONG)).build();
             let (a, b) = (p(rx.0.min(rx.1), ry.0.min(ry.1)), p(rx.0.max(rx.1), ry.0.max(ry.1)));
             let (low, high) = ([a[0].min(b[0]), a[1].min(b[1])], [a[0].max(b[0]), a[1].max(b[1])]);
             touch::line(&paint, low, high, theme::TEXT);
@@ -307,12 +345,12 @@ fn draw_picture(ui: &Ui, kind: ViewAs, v: &[f32], at: [f32; 2], size: [f32; 2]) 
             for i in 0..steps {
                 let (t0, t1) = (i as f32 / steps as f32 * std::f32::consts::TAU, (i + 1) as f32 / steps as f32 * std::f32::consts::TAU);
                 let point = |t: f32| [centre[0] + reach * t.cos(), centre[1] - reach * t.sin()];
-                dl.add_line(point(t0), point(t1), theme::RULE).build();
+                dl.add_line(point(t0), point(t1), theme::ink(theme::RULE_STRONG)).build();
             }
             for (i, x) in v.iter().take(3).enumerate() {
                 let t = turn(*x);
                 let tip = [centre[0] + reach * t.cos(), centre[1] - reach * t.sin()];
-                dl.add_line(centre, tip, if i == 0 { theme::TEXT } else { theme::FAINT }).build();
+                dl.add_line(centre, tip, theme::ink(if i == 0 { theme::TEXT } else { theme::FAINT })).build();
             }
         }
     }

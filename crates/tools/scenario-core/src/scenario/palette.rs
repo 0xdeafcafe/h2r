@@ -62,6 +62,12 @@ impl Block {
     }
 }
 
+/// Where an element of `kind` names a tag itself.
+pub(super) fn tag_fields(kind: BlockKind) -> impl Iterator<Item = usize> {
+    let fields = layout::block(kind).fields.iter();
+    fields.filter(|f| f.ty == FieldType::TagRef).map(|f| f.offset as usize)
+}
+
 impl Scenario {
     /// How a palette places tag `id`: the entry that lists it, or the
     /// entry to add to the palette that takes its group. `None` for a tag
@@ -141,6 +147,18 @@ impl Scenario {
         self.expected.contains(&id)
     }
 
+    /// Every tag an element names: its palette entry, or its own item
+    /// references (the netgame equipment's one, the starting equipment's
+    /// several).
+    pub fn placed_tags(&self, kind: BlockKind, index: usize) -> Vec<TagRef> {
+        if self.block(kind).def.role(Role::PaletteIndex).is_some() {
+            return self.object_tag(kind, index).into_iter().collect();
+        }
+        let Some(entry) = self.block(kind).entries.get(index) else { return Vec::new() };
+        let held = tag_fields(kind).map(|at| TagRef::decode(&entry[at..at + 8]));
+        held.filter(|t| !t.is_none()).collect()
+    }
+
     /// The placements of tags to come.
     pub fn expected_rows(&self) -> Vec<(BlockKind, usize)> {
         if self.expected.is_empty() {
@@ -148,15 +166,49 @@ impl Scenario {
         }
         self.blocks
             .iter()
-            .filter(|b| b.palette.iter().any(|t| self.is_expected(t.id)))
+            .filter(|b| b.def.palette.is_none() || b.palette.iter().any(|t| self.is_expected(t.id)))
             .flat_map(|b| (0..b.len()).map(|i| (b.def.kind, i)))
-            .filter(|&(kind, i)| self.object_tag(kind, i).is_some_and(|t| self.is_expected(t.id)))
+            .filter(|&(kind, i)| self.placed_tags(kind, i).iter().any(|t| self.is_expected(t.id)))
             .collect()
     }
 
-    /// Why the map cannot be written: a palette names a tag it does not hold.
+    /// The palette of `kind` as a level document lists it. An added entry
+    /// of a tag to come that no element places (its copy was taken back) is
+    /// no tag a build would add: at the end it is left out, and one with an
+    /// entry after it keeps its place as another of the list.
+    pub(super) fn listed_palette(&self, kind: BlockKind) -> Vec<TagRef> {
+        let block = self.block(kind);
+        let mut out = block.palette.clone();
+        let from = block.palette_capacity();
+        if !out[from..].iter().any(|t| self.is_expected(t.id)) {
+            return out;
+        }
+        let placed: std::collections::HashSet<TagId> =
+            (0..block.len()).filter_map(|i| self.object_tag(kind, i)).map(|t| t.id).collect();
+        let spare = |t: &TagRef| self.is_expected(t.id) && !placed.contains(&t.id);
+        while out.len() > from && out.last().is_some_and(spare) {
+            out.pop();
+        }
+        if let Some(other) = out.iter().find(|t| !spare(t) && !t.is_none()).copied() {
+            for t in out[from..].iter_mut().filter(|t| spare(t)) {
+                *t = other;
+            }
+        }
+        out
+    }
+
+    /// Why the map cannot be written: a palette or a placement names a tag
+    /// it does not hold.
     pub(super) fn expected_refusal(&self) -> Option<String> {
-        let tag = self.blocks.iter().flat_map(|b| &b.palette).find(|t| self.is_expected(t.id))?;
+        if self.expected.is_empty() {
+            return None;
+        }
+        let listed = self.blocks.iter().flat_map(|b| &b.palette).copied().find(|t| self.is_expected(t.id));
+        let named = || {
+            let rows = self.expected_rows().into_iter().flat_map(|(kind, i)| self.placed_tags(kind, i));
+            rows.into_iter().find(|t| self.is_expected(t.id))
+        };
+        let tag = listed.or_else(named)?;
         let name = self.tags.get(&tag.id)?.name.as_deref()?;
         Some(format!(
             "the level places {}:{name}, a tag its package adds when it builds: save the level to the package, not to a map",

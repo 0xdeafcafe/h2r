@@ -287,7 +287,11 @@ pub fn glyph(wp: &Weapon) -> Result<(Glyph, String)> {
 /// The size in pixels of a model `eu` wide and `ev` tall (model units) drawn
 /// as large as fits a `box_w` x `box_h` box, keeping its proportions.
 pub fn fit(eu: f32, ev: f32, box_w: usize, box_h: usize) -> (usize, usize) {
-    let k = (box_w as f32 / eu).min(box_h as f32 / ev);
+    fit_scaled(eu, ev, box_w, box_h, 1.0)
+}
+
+fn fit_scaled(eu: f32, ev: f32, box_w: usize, box_h: usize, size: f32) -> (usize, usize) {
+    let k = (box_w as f32 / eu).min(box_h as f32 / ev) * size;
     let w = ((eu * k).round() as usize).clamp(1, box_w.max(1));
     let h = ((ev * k).round() as usize).clamp(1, box_h.max(1));
     (w, h)
@@ -307,4 +311,66 @@ pub fn icon(wp: &Weapon, box_w: usize, box_h: usize) -> Result<(Icon, String)> {
         wp.label, view.u, view.v, shot.eu, shot.ev, shot.w, shot.h, box_w, box_h
     );
     Ok((raster::icon_of(&shot), log))
+}
+
+/// Draw the model into a `width` × `height` box, with zero coverage and cut
+/// outside the fitted picture.
+///
+/// Turn is yaw about the icon's up axis, in degrees. Positive turns bring
+/// the muzzle towards the viewer. Size scales the largest fit, up to 100%
+/// and down to one pixel on each axis. Place offsets the centred picture in
+/// pixels (right and down), stopping at the box edges.
+///
+/// Lines control the depth of the existing cut mask from 0% to 100%.
+/// For this output, use `cover * (1.0 - 0.5 * cut)` for the shaded picture.
+/// Cut can reach 2.0 at 100%, giving a fully dark line at full cut coverage.
+/// Reset (0°, 100%, [0, 0], 50%) gives the exact pixels from [`icon`],
+/// centred in the box.
+pub fn adjusted_icon(
+    weapon: &Weapon,
+    width: usize,
+    height: usize,
+    turn_degrees: f32,
+    size_percent: f32,
+    place: [i32; 2],
+    lines_percent: f32,
+) -> std::result::Result<Icon, String> {
+    let len = raster::checked_icon_area(width, height)
+        .ok_or_else(|| format!("{}: invalid icon box {width}x{height}", weapon.label))?;
+    if ![turn_degrees, size_percent, lines_percent].into_iter().all(f32::is_finite) {
+        return Err(format!("{}: turn, size and lines must be finite", weapon.label));
+    }
+
+    let mut view = orient(weapon).map_err(|e| e.to_string())?;
+    let turn = turn_degrees % 360.0;
+    if turn != 0.0 {
+        let (sin, cos) = turn.to_radians().sin_cos();
+        view.u = std::array::from_fn(|i| view.u[i] * cos - view.w[i] * sin);
+        view.w = cross(view.u, view.v);
+    }
+    let size = size_percent.clamp(0.0, 100.0) / 100.0;
+    let shot = raster::shoot_sized(weapon, &view, |eu, ev| fit_scaled(eu, ev, width, height, size))
+        .map_err(|e| e.to_string())?;
+    let mut fitted = raster::icon_of(&shot);
+    let line_depth = lines_percent.clamp(0.0, 100.0) / 50.0;
+    for cut in &mut fitted.cut {
+        *cut *= line_depth;
+    }
+    if fitted.width == width && fitted.height == height {
+        return Ok(fitted);
+    }
+
+    let offset = |room: usize, pixels: i32| (room / 2).saturating_add_signed(pixels as isize).min(room);
+    let x = offset(width - fitted.width, place[0]);
+    let y = offset(height - fitted.height, place[1]);
+    let mut icon = Icon { width, height, cover: vec![0.0; len], cut: vec![0.0; len] };
+    for row in 0..fitted.height {
+        let src = row * fitted.width;
+        let dst = (y + row) * width + x;
+        let dst = dst..dst + fitted.width;
+        let src = src..src + fitted.width;
+        icon.cover[dst.clone()].copy_from_slice(&fitted.cover[src.clone()]);
+        icon.cut[dst].copy_from_slice(&fitted.cut[src]);
+    }
+    Ok(icon)
 }

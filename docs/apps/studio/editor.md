@@ -93,7 +93,7 @@ layout restores the default). The file's `[Studio][Tags]` section, after
 Dear ImGui's own, keeps the field panel's **Show unnamed fields** and
 **Show as** choices (`fields::Settings`, written on quit by `main.rs`).
 
-Restart Studio from the bar when its [update item](update.md#the-bar) appears.
+Restart Studio from the bar when its [update item](update.md#restart-when-built) appears.
 
 ### Where files go
 
@@ -123,7 +123,9 @@ no menu bar of its own: the menus are the system's
 ([native-menu.md](native-menu.md)).*
 
 - **Main menu**: File (open a disc or map, open a folder of maps, **Save**,
-  **Export map...**, **Share map**, open a package, the front editor's file
+  **Export map for this game...**, **Export map for the original Xbox
+  (2004)...** ([xbox-export.md](xbox-export.md)), **Share map**,
+  **Bring back the replaced map**, open a package, the front editor's file
   commands, quit), Edit (**Command pane...**, undo, redo, duplicate,
   delete, allow growing full blocks), View (frame the map, frame the
   selection, **Editors** (start the map, playlist, UI screen
@@ -137,8 +139,8 @@ no menu bar of its own: the menus are the system's
 - **Command pane** (Cmd/Ctrl+K, `ui/palette.rs`) searches the open tag's
   fields by name and value, then tags (`group:weap in:lockout` narrows
   them), packages, items, voices, maps, placements and commands.
-  Text that none of them names goes to the agent's conversation in the
-  Chat ([studio-chat.md](studio-chat.md#one-bar)).
+  Text that none of them names goes to the assistant
+  ([assistant.md](assistant.md#the-command-pane)).
   Cmd/Ctrl+P opens it too. Keys: [component-kit.md](component-kit.md#command-pane).
 - **View → Home** (Cmd+1) brings the pinned first tab forward. The strip below the toolbar
   switches between the open level, tags and other documents. The toolbar's
@@ -219,7 +221,7 @@ no menu bar of its own: the menus are the system's
   Quit, Restart, another map, Close scenario and Open ask one list of
   every edit they would drop: dirty tools, string drafts, the
   environment, variants, scripts and other drafts,
-  with Review per row, then Cancel, Discard and Save all (Enter)
+  with Review per row, then Save all (Return), Discard and Cancel
   ([studio-flow.md](studio-flow.md), "Unsaved edits at every exit").
 
 Shortcuts include Cmd/Ctrl+O to open, Cmd/Ctrl+S to save, Shift+Cmd/Ctrl+S
@@ -344,8 +346,8 @@ Moved to [editor-tags.md](editor-tags.md#the-windows-and-the-panel).
 
 The UI builder's preview, checks and pages (docs/extensions/game/ui-builder.md) in
 the editor. `app/ui_screens.rs` (`UiScreens`) holds the state, with no
-UI. The page that finds and shows them is [design/ui-screens.md](design/ui-screens.md);
-the one that changes a screen is [design/hud-ui.md](design/hud-ui.md).
+UI. The page is Menus and HUD: [design/ui-screens.md](design/ui-screens.md) finds and
+shows a screen, [design/hud-ui.md](design/hud-ui.md) changes it.
 
 - **The folders**: two trees under one search.
   `boot::ui_kit::screens::NAMES` with each page's named states
@@ -379,14 +381,14 @@ the one that changes a screen is [design/hud-ui.md](design/hud-ui.md).
   the preview, thumbnails, `ui.check` and `check.run`. It checks for changes
   on source sync, screen reload and the preview's file poll.
   Missing or unreadable required icons remain errors.
-- **The pad**, on the HUD and menu screen, sends `Action::UiPress(Input)` to the
+- **The pad**, in the Design view, sends `Action::UiPress(Input)` to the
   `Live` page; the effect goes to the log. List screens step their real
   `ListClass` over an in-memory profile store, so nothing is written.
 - **Export** (`Action::UiExport(dir)`): the PNG, the JSON and
   `preview::write_sheet`'s files, refused inside a Git checkout (any
   folder with `.git` at or above it).
 - **Editing** (`Action::UiEdit`, `app/ui_screens/edit.rs`): select,
-  drag, resize, nudge and retype widgets on the HUD and menu screen. Our
+  drag, resize, nudge and retype widgets in the Design view. Our
   screens' edits change their
   `content/ui/screens/<name>.yaml` docs (`edit::ours`, saved into the
   checkout and reloaded when the files change on disk); a retail
@@ -400,8 +402,7 @@ the one that changes a screen is [design/hud-ui.md](design/hud-ui.md).
   `ui.set_string` are tag edits past a rect (`edit::retail_tag`). The design, the
   refusals and the `ui.*` edit methods are in docs/extensions/game/ui-builder.md
   "Editing in the editor".
-- **Opening and closing** (`ui/screens/ui_screens/play.rs`) plays beside the
-  list. `ui.animate` writes the same transition as a filmstrip.
+- **Opening and closing** (`ui/screens/menus/timeline.rs`) plays at the foot. `ui.animate` writes the same transition as a filmstrip.
 
 **Why the studio depends on `boot`.** The pure parts (view, spec,
 preview, checks) could move to a crate of their own, but the pages can't:
@@ -423,7 +424,7 @@ presses, hover and JSON, findings with their widgets, export and its
 refusal; `with_the_disc` is ignored without `H2_DISC`), and
 `headless::tests::a_screen_of_ours_is_found_opened_and_stepped_through`,
 which finds a screen, picks a state, opens it and presses the pad through the
-test-engine hooks. The page's own are `ui::screens::ui_screens::tests`.
+test-engine hooks. The page's own are `ui::screens::menus::tests`.
 
 ## HUD
 
@@ -439,8 +440,8 @@ and its `Hud*` actions, `ui/screens/hud/` draws it
 The developer's page is [modeling.md](../../tools/mesh-edit/modeling.md), with the targets and
 the save in [modeling-targets.md](../../tools/mesh-edit/modeling-targets.md). `app/modeling.rs`
 (`Modeling`, `ModelAction`) holds the geometry session over the open map
-and hands its writes to the map's save; `ui/modeling.rs` draws the map
-inspector's Modeling section; `api/geometry.rs` is `geometry.*` and
+and hands its writes to the map’s save. World Geometry uses
+`ui/modeling.rs` for focused part properties. `api/geometry.rs` serves `geometry.*` and
 `mesh.*`. The viewport redraws open structure targets through
 `Viewport::set_native_section`. A model section in edit mode is
 worked on in the Model screen's Shape bench
@@ -512,9 +513,9 @@ studio crate only draws them and turns input into actions.
     tag and placement diffs sent as `edit.batch` (`tag_sync`, `sync`). `ui/shell/` draws the
     link and Play. `ui/play.rs` draws the Game panel and the live
     viewport frame.
-  - `theme.rs`: colours, spacing, fonts (Inter 15 pt with a Lucide icon
-    subset merged in; Dear ImGui 1.92 rasterises at the framebuffer scale,
-    so text is crisp on HiDPI).
+  - `theme.rs` and `theme/typography.rs` supply colours, spacing and fonts.
+    Inter 12 pt includes a Lucide icon subset. Studio rasterises text at
+    the framebuffer scale and aligns glyphs to device pixels.
   - `headless.rs`: renders real frames of the UI offscreen and writes PNGs.
   - `script.rs`, `probe.rs`: the `--do` steps and the widget lookup behind
     them (below).

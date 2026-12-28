@@ -565,8 +565,8 @@ With a flare in view, sample `h2 agent render.scene` twice. An increase in
 `counters.scene_submitted_flares_display_draws` counts committed native
 colour fans on that copy, and one flare can contribute several fans.
 
-Private captures also contribute, so take the live samples during ordinary
-gameplay. The same stage also submits the position-only visibility fan to
+Every walk contributes, a stereo frame's two eyes included, so take the
+live samples during ordinary gameplay on one screen. The same stage also submits the position-only visibility fan to
 the GPU sample counter inside the guest's query.
 
 **Alternate scene.** The layer planner draws admitted structure and object items in layers 1, 5 and 2. Layer 3 uses the BSP mask reservation and the sorted object walk with an alternate view key and the current render camera. First-person calls use the render camera and their own models. View setup, target selection, composition and finish still run in guest order.

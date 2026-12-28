@@ -1,5 +1,6 @@
 use std::sync::Arc;
 
+use native_render::own_light::OwnLight;
 use scenario_edit::render::SharedWorlds;
 
 use super::*;
@@ -75,4 +76,13 @@ fn a_picture_has_the_mists_under_evolve_and_none_under_retail_or_with_the_fog_of
     let retail = LevelLook { dynamic: false, ..evolve };
     let (given, without) = (middle(mist(), &retail), middle(None, &retail));
     assert!(alike(given, without), "{given:?}, not {without:?}");
+
+    // White mist under a red sky of the level's own, and in the next picture
+    // under none.
+    let white = || Some((vec![Volume { colour: [1.0; 3], ..glowing(0.05, [0.0; 3]) }], 0.0));
+    let red = OwnLight { lamp: [0.0; 3], above: [0.6, 0.0, 0.0], below: [0.6, 0.0, 0.0], through: 1.0 };
+    let evolve = LevelLook::default();
+    let under = middle(white(), &LevelLook { own_light: Some(red), ..evolve.clone() });
+    let after = middle(white(), &evolve);
+    assert!(under[0] - under[2] > after[0] - after[2] + 40, "{under:?}, then {after:?}");
 }

@@ -72,8 +72,8 @@ impl<K: Clone + PartialEq, V: Send + 'static> Reads<K, V> {
             .spawn(move || {
                 let _ = tx.send(job());
                 // The window takes it on its next turn.
-                #[cfg(all(feature = "native", any(unix, windows)))]
-                crate::api::server::wake();
+                #[cfg(feature = "native")]
+                crate::app::new_map::wake();
             });
         match spawned {
             Ok(_) => {

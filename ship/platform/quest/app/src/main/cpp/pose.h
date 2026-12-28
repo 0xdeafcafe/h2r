@@ -73,6 +73,8 @@ struct h2_immersive {
     struct h2_hand hands[2]; // [0] left, [1] right
     struct h2_pad pad;
     struct h2_pointer pointers[2];
+    uint32_t cursor; // menu generation shown, zero without a live panel
+    uint64_t press_id; // original pose id, retained across retries
     uint64_t pointer_generation[2]; // local queue invalidation, not sent
     struct h2_motion motion[H2_MOTION_MAX];
     unsigned motion_count;
@@ -89,7 +91,8 @@ struct pose_slot {
     struct h2_immersive s;
     bool pending;
     uint64_t pointer_generation[2];
-    bool pointer_carry[2];
+    struct h2_pointer pointer_carry[2];
+    uint64_t carry_id;
     uint32_t carry; // edge bits of samples that never reached the game
 };
 void pose_slot_clear_pointers(struct pose_slot *slot);
@@ -97,6 +100,44 @@ void pose_slot_put(struct pose_slot *slot, const struct h2_immersive *s);
 bool pose_slot_take(struct pose_slot *slot, struct h2_immersive *out);
 /// The sample just taken did not get through: its edge presses go on.
 void pose_slot_failed(struct pose_slot *slot, const struct h2_immersive *lost);
+
+/// A change travels once with its panel. The receiver owns the pair of
+/// concatenated PNGs until it hands them to the render thread.
+enum cursor_mode { CURSOR_STOCK = 0, CURSOR_DOT = 1, CURSOR_PICTURE = 2 };
+struct cursor_art {
+    bool changed;
+    enum cursor_mode mode;
+    uint8_t rgb[3];
+    size_t rest, pressed;
+    uint8_t *png;
+};
+
+/// Settings from the same answer as the displayed panel.
+struct cursor_settings {
+    uint32_t generation;
+    uint64_t first_pose; // first pose whose answer names this generation
+    bool covenant;
+    float size_deg, smooth_ms, fast_dps, hold_ms, press, release, resume_deg, stick;
+};
+
+struct cursor_state {
+    uint32_t generation;
+    int64_t time, hold_until;
+    float uv[2], rest[2];
+    bool armed, down, scrolling;
+};
+
+struct cursor_frame {
+    bool laser;
+    float a[3], b[3], size_m;
+    struct h2_pointer point;
+};
+
+/// One prediction, shared by both eyes and the pose post. Panel fields
+/// follow x-h2-panel. The caller passes a zero generation to cancel.
+struct cursor_frame cursor_step(struct cursor_state *state, const struct cursor_settings *settings,
+                                const float panel[12], const float head[3],
+                                const struct h2_hand *hand, const struct h2_pad *pad, int64_t time);
 
 void pointer_step(struct h2_pointer *out, bool *trigger, bool active,
                   const struct h2_hand *hand, float value,

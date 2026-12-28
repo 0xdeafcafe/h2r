@@ -6,14 +6,11 @@ use dear_imgui_rs::{Key, MouseButton, Ui};
 
 use super::feedback::Level;
 use super::icon::{self, Icon};
-use super::row::{Column, cell, row_fill, table_head};
+use super::row::{Column, RowGrid, cell, row_fill, table_head};
 use super::tips::{Bound, Tip};
 use super::tokens::{self as t, size, space};
 use super::touch::{Touch, end_at, fill, label, line, mid, text, tight, touch};
 use crate::theme;
-
-/// The room before the first column: the level's icon.
-const LEAD: f32 = size::ICON + 2.0 * space::FIELD;
 
 /// What a level's findings are called.
 fn many(level: Level) -> &'static str {
@@ -56,28 +53,25 @@ pub(crate) fn levels(ui: &Ui, id: &str, all: &[(Level, usize, bool)]) -> Option<
 
 /// The columns' widths across `room`: what is wrong takes what is left.
 fn widths(room: f32) -> [f32; 3] {
-    let place = (room * 0.24).clamp(90.0, 220.0).floor();
-    let fix = (room * 0.22).clamp(90.0, 220.0).floor();
-    [(room - place - fix).max(24.0), place, fix]
+    let place = (room * 0.29).clamp(0.0, 380.0).floor();
+    let fix = (room * 0.25).clamp(0.0, 320.0).floor();
+    [room - place - fix, place, fix]
 }
 
 fn columns(room: f32) -> [Column<'static>; 3] {
     let [what, place, fix] = widths(room);
-    [("What is wrong", what), ("Where", place), ("Put it right", fix)].map(|(title, width)| Column { title, width, right: false })
+    [
+        Column { title: "What is wrong", width: what, right: false },
+        Column { title: "Where", width: place, right: true },
+        Column { title: "Put it right", width: fix, right: false },
+    ]
 }
 
 /// The list's head. The column pressed, to sort by; `sorted` as for
 /// [`table_head`].
 pub(crate) fn head(ui: &Ui, id: &str, sorted: Option<(usize, bool)>) -> Option<usize> {
-    let [x, y] = ui.cursor_screen_pos();
-    let room = ui.content_region_avail()[0] - LEAD;
-    let dl = theme::paint();
-    fill(&dl, [x, y], [x + LEAD, y + size::BAND], t::WINDOW);
-    fill(&dl, [x, y + size::BAND - 1.0], [x + LEAD, y + size::BAND], t::LINE);
-    ui.set_cursor_screen_pos([x + LEAD, y]);
-    let hit = table_head(ui, id, &columns(room), sorted);
-    end_at(ui, [x, y + size::BAND]);
-    hit
+    let w = RowGrid::width(ui, ui.cursor_screen_pos()[0], ui.content_region_avail()[0]);
+    table_head(ui, id, &columns(w), sorted)
 }
 
 /// What was done to a [`Finding`].
@@ -145,20 +139,21 @@ impl<'a> Finding<'a> {
     /// Draw it across `ui`'s width. The touch is the row's, for its menu.
     pub(crate) fn show(&self, ui: &Ui) -> (Option<FindingHit>, Touch) {
         let [x, y] = ui.cursor_screen_pos();
-        let w = ui.content_region_avail()[0];
-        let [what_w, place_w, fix_w] = widths(w - LEAD);
+        let w = RowGrid::width(ui, x, ui.content_region_avail()[0]);
+        let columns = columns(w);
+        let fix_w = columns[2].width;
+        let grid = RowGrid::at(x, x + w, 1 + usize::from(self.inside), fix_w - space::icon());
+        super::audit::row(ui, self.id, grid, y, size::ROW);
+        let fit = grid.fit(ui, self.what, self.place);
         let lit = self.selected && self.focused;
         let dl = theme::paint();
         let tip = Tip::new(self.what, self.does).note(self.place).key(Bound::Focused("Return"));
-        let on = tight(ui, || touch(ui, &label(self.what, self.id), [LEAD + what_w + place_w, size::ROW], &tip));
+        let on = tight(ui, || touch(ui, &label(self.what, self.id), [grid.action - x, size::ROW], &tip));
         fill(&dl, on.min, on.max, row_fill(&on, self.selected, self.focused));
-        icon::draw(ui, self.level.icon(), [x + space::FIELD, mid(y, size::ROW, size::ICON)]);
+        icon::draw(ui, self.level.icon(), [grid.icon, mid(y, size::ROW, size::ICON)]);
         let mut hit = None;
-        let mut lead = if self.inside { size::INDENT } else { 0.0 };
         if let Some(open) = self.open {
-            let at = x + LEAD + space::ICON;
-            icon::draw(ui, if open { Icon::Opened } else { Icon::Closed }, [at, mid(y, size::ROW, size::ICON)]);
-            lead += size::ICON;
+            icon::draw(ui, if open { Icon::Opened } else { Icon::Closed }, [grid.arrow, mid(y, size::ROW, size::ICON)]);
             if on.clicked && !on.focused {
                 hit = Some(FindingHit::Fold(!open));
             } else if on.key(ui, Key::RightArrow) && !open {
@@ -168,12 +163,11 @@ impl<'a> Finding<'a> {
             }
         }
         let ink = |ink| if lit { t::ON_SELECTED } else { ink };
-        let columns = columns(w - LEAD);
-        cell(ui, &columns[0], [x + LEAD + lead, y], what_w - lead, size::ROW, ink(t::TEXT), self.what);
-        cell(ui, &columns[1], [x + LEAD + what_w, y], place_w, size::ROW, ink(t::LABEL), self.place);
+        text(ui, &dl, grid.name, y, size::ROW, fit.room, ink(t::TEXT), self.what);
+        text(ui, &dl, fit.x, y, size::ROW, fit.width, ink(t::LABEL), fit.value);
         on.ring(ui, &dl, lit);
 
-        let from = x + LEAD + what_w + place_w;
+        let from = grid.action;
         let end = [x + w, y + size::ROW];
         if self.fix.0.is_empty() {
             fill(&dl, [from, y], end, if self.selected { row_fill(&on, true, self.focused) } else { theme::FLAT_BUTTON });
@@ -193,7 +187,7 @@ impl<'a> Finding<'a> {
         let opened = (on.hovered && ui.is_mouse_double_clicked(MouseButton::Left)) || on.key(ui, Key::Enter);
         if self.open.is_none() && opened {
             hit = Some(FindingHit::Open);
-        } else if self.open.is_none() && on.clicked {
+        } else if self.open.is_none() && (on.clicked || (on.focused && (ui.is_key_pressed(Key::DownArrow) || ui.is_key_pressed(Key::UpArrow)))) {
             hit = Some(FindingHit::Pick);
         } else if let Some(open) = self.open
             && on.key(ui, Key::Enter)

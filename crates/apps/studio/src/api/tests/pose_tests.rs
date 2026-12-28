@@ -48,6 +48,29 @@ fn pose_open_lists_the_characters_and_brings_the_page_forward() {
 }
 
 #[test]
+fn the_stage_rows_change_the_backdrop_without_touching_the_pose() {
+    use crate::headless::{Headless, ONE_CONTEXT};
+    use crate::script::{Button, Step};
+
+    let _turn = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
+    let (_t, mut app, mut api) = open("pose-stage-rows");
+    call(&mut api, &mut app, m::POSE_OPEN, json!({"character": BIPED}));
+    call(&mut api, &mut app, m::POSE_SELECT, json!({"node":"arm"}));
+    let before = call(&mut api, &mut app, m::POSE_GET, json!({}));
+    let mut h = Headless::new([1600.0, 1000.0], 1.0).unwrap();
+    h.frames(&mut app, 4).unwrap();
+    for id in ["###rig-backdrop", "###menu-rig-backdrop-5", "###rig-stage-edit"] {
+        h.step(&mut app, &Step::Click(id.into(), Button::Left)).unwrap();
+        h.frames(&mut app, 3).unwrap();
+    }
+    assert_eq!(app.pose.background.kind, crate::app::pose_background::Kind::Transparent);
+    assert!(h.scene.items.iter().any(|item| item.label.contains("pose-background-kind")));
+    let after = call(&mut api, &mut app, m::POSE_GET, json!({}));
+    assert_eq!(after["bones"], before["bones"]);
+    assert_eq!(after["can_undo"], before["can_undo"]);
+}
+
+#[test]
 fn pose_get_answers_the_stickman_at_rest_and_refuses_with_no_character() {
     let (_t, mut app, mut api) = open("pose-get");
     let e = api.call(&mut app, m::POSE_GET, json!({})).unwrap_err();
@@ -484,7 +507,7 @@ fn pose_background_sets_each_kind_and_keeps_the_others_settings() {
     let (_t, mut app, mut api) = open("pose-background");
     call(&mut api, &mut app, m::POSE_OPEN, json!({"character": BIPED}));
     let first = call(&mut api, &mut app, m::POSE_BACKGROUND, json!({}));
-    assert_eq!(first["kind"], "studio", "the stage starts on the studio sweep: {first}");
+    assert_eq!(first["kind"], "grid", "the stage starts on the shared preview grid: {first}");
     assert_eq!(first["floor_shown"], true, "{first}");
     assert_eq!(first["chip"], "stage", "the Colour starts on the stage's own: {first}");
 
@@ -540,7 +563,7 @@ fn pose_skies_list_the_source_s_maps_and_the_sky_is_the_character_s_until_one_is
     assert_eq!(e.code, code::INVALID_PARAMS, "{e}");
     call(&mut api, &mut app, m::POSE_BACKGROUND, json!({"turn": -90.0}));
     let reset = call(&mut api, &mut app, m::POSE_BACKGROUND, json!({"reset": true}));
-    assert_eq!((reset["kind"].as_str(), reset["sky_picked"].as_bool()), (Some("studio"), Some(false)), "{reset}");
+    assert_eq!((reset["kind"].as_str(), reset["sky_picked"].as_bool()), (Some("grid"), Some(false)), "{reset}");
     assert_eq!(reset["sky_turn"], Value::Null, "reset leaves the turn to the sky: {reset}");
 }
 
@@ -561,5 +584,5 @@ fn pose_level_takes_a_map_a_spot_a_facing_and_its_light() {
     let own = call(&mut api, &mut app, m::POSE_BACKGROUND, json!({"facing": null}));
     assert_eq!(own["level_facing"], Value::Null, "{own}");
     let reset = call(&mut api, &mut app, m::POSE_BACKGROUND, json!({"reset": true}));
-    assert_eq!((reset["kind"].as_str(), reset["level_picked"].as_bool(), reset["level_light"].as_bool()), (Some("studio"), Some(false), Some(true)), "{reset}");
+    assert_eq!((reset["kind"].as_str(), reset["level_picked"].as_bool(), reset["level_light"].as_bool()), (Some("grid"), Some(false), Some(true)), "{reset}");
 }

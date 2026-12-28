@@ -32,7 +32,7 @@ pub(crate) struct SectionSource {
     pub bytes: Vec<u8>,
     pub data: SectionData,
     pub streams: Vec<Stream>,
-    /// Decoded source positions (a box growth requantises them).
+    /// Decoded source positions (a box growth quantises them again).
     pub positions: Vec<[f32; 3]>,
     /// Per part, the distinct vertices its indices name.
     pub part_vertices: Vec<Vec<u32>>,
@@ -102,15 +102,16 @@ fn floats(f: &[f32]) -> Vec<u8> {
 }
 
 /// The section with `positions` and the dirty attributes of `corners`
-/// (per source vertex) written into its streams. With `requantise`, every
-/// compressed position is quantised again (the box changed). Refused, with
-/// what could not be encoded, when an attribute has no in-place encoding.
+/// (per source vertex) written into its streams. `was` is the box its bytes
+/// are in when `compression` is another: every vertex is then quantised
+/// again. Refused, with what could not be encoded, when an attribute has no
+/// in-place encoding.
 pub(crate) fn rewrite(
     src: &SectionSource,
     positions: &[[f32; 3]],
     corners: Option<&[Corner]>,
     compression: Option<&Compression>,
-    requantise: bool,
+    was: Option<&Compression>,
 ) -> Result<SectionData, String> {
     let n = src.vertex_count();
     if positions.len() != n || corners.is_some_and(|c| c.len() != n) {
@@ -143,12 +144,15 @@ pub(crate) fn rewrite(
                     row[..12].copy_from_slice(&floats(&positions[i]));
                 }
                 k if k.is_position() && k != VertexKind::Position => {
-                    if d & dirty::POSITION == 0 && !requantise {
+                    if d & dirty::POSITION == 0 && was.is_none() {
                         continue;
                     }
                     let b = compression
                         .ok_or("compressed positions without a box")?
                         .position;
+                    if d & dirty::POSITION == 0 && was.is_some_and(|was| was.position == b) {
+                        continue;
+                    }
                     for axis in 0..3 {
                         let q = quantize(positions[i][axis], b[2 * axis], b[2 * axis + 1])
                             .ok_or_else(|| format!("vertex {i} is outside the compression box"))?;
@@ -179,6 +183,12 @@ pub(crate) fn rewrite(
                             format!("vertex {i}'s texture coordinate is outside the model's coordinate box")
                         })?;
                         row[2 * axis..2 * axis + 2].copy_from_slice(&q.to_le_bytes());
+                    }
+                }
+                VertexKind::CompressedTexcoord => {
+                    if let Some((was, now)) = was.zip(compression) {
+                        rebox_uv(row, &was.texcoord, &now.texcoord)
+                            .ok_or_else(|| format!("vertex {i}'s texture coordinate does not fit the model's coordinate box"))?;
                     }
                 }
                 VertexKind::LightmapTexcoord if d & dirty::LIGHTMAP != 0 => {
@@ -258,13 +268,30 @@ fn write_part_bounds(
     Ok(())
 }
 
-/// Whether `data` has other bytes for where a vertex of `src` is that none of
+/// `row`, a compressed texture coordinate in box `was`, as it is in `now`.
+/// None when `now` doesn't hold it.
+pub(crate) fn rebox_uv(row: &mut [u8], was: &[f32; 4], now: &[f32; 4]) -> Option<()> {
+    if was == now {
+        return Some(());
+    }
+    for axis in 0..2 {
+        let at = 2 * axis;
+        // As the decoder expands it (`tags::geometry`).
+        let unit = (f32::from(i16::from_le_bytes([row[at], row[at + 1]])) / 32767.0).max(-1.0);
+        let v = (unit + 1.0) * 0.5 * (was[at + 1] - was[at]) + was[at];
+        row[at..at + 2].copy_from_slice(&quantize(v, now[at], now[at + 1])?.to_le_bytes());
+    }
+    Some(())
+}
+
+/// Whether `data` has other bytes for where a vertex of `src` is, or for its
+/// place on its picture, that none of
 /// `corners` changed: its model's box or its bones moved, not the vertex. A
 /// patch copies a vertex that is as it was from the map, and holds this one.
 pub(crate) fn rewrites_untouched(src: &SectionSource, data: &SectionData, corners: &[Corner]) -> bool {
     let field = src.layout.vertex_buffers;
     let untouched = |i: &usize| corners.get(*i).is_none_or(|c| c.dirty == 0);
-    src.streams.iter().filter(|s| s.kind.is_position()).any(|s| {
+    src.streams.iter().filter(|s| s.kind.is_position() || s.kind == VertexKind::CompressedTexcoord).any(|s| {
         let rows = [&src.data, data].map(|d| d.resource(ResourceKind::VertexBuffer, field, s.slot).unwrap_or(&[]));
         // A row of another length puts every one after it elsewhere.
         let [old, new] = rows.map(|r| move |i: usize| r.get(i * s.stride..(i + 1) * s.stride));

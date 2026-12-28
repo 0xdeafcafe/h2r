@@ -6,20 +6,20 @@ Code: `crates/apps/studio/src/ui/screens/game_type/mod.rs` (`GameType`), `crates
 Switch: none.
 
 ```text
- New Open | Names Back | Format Rename | Export Open in | Reload Run          [Rules|Presets|Map setup]
+ [Match|Script|Map setup]  Source | Names Back | Format Rename | Open in | Reload in game   Run scenarios
 +----------------------------------------------------------------+  +-------------------------------+
 |  1  rules "Slayer" 1       Check · Run in game                 |  | Options | Check               |
-|  2  type slayer                                                |  | v Options                   3 |
+|  2  type slayer                                                |  | v Script defaults           3 |
 |  4  option kill_points: int 1..5 = 1 "Kill points"             |  | |Kill points        [ 2 ] 1   |
-|  8  on kill(victim, killer) {      worst case 12 ops           |  |  Suicide point loss (o) On    |
-|  9      score(killer, kill_p                                   |  |  Death point loss   ( ) Off   |
+|  8  on kill(victim, killer) {      worst case 12 ops           |  |  Suicide point loss [x]       |
+|  9      score(killer, kill_p                                   |  |  Death point loss   [ ]       |
 |                +------------------------------+                |  | v Time of day                 |
 |                | kill_points     option, int  |                |  |  Hour        [ As the Map v]  |
-|                | Points for each kill         |                |  |  Sun moves   ( ) Off          |
+|                | Points for each kill         |                |  |  Sun moves   [ ]              |
 |                +------------------------------+                |  |  A day lasts   As the Map     |
 +----------------------------------------------------------------+  +-------------------------------+
-| Problems | Scenarios  1 failed | In the game                    |
-| [run all] [+] 1 of 2 failed                                     |
+| Script problems | Scenarios  1 failed | In the game             |
+| [run all] [Keep a match…] 1 of 2 failed                         |
 |  v x ctf capture        failed, 1 missed | 1  tick 30: 2 calls  |
 |       player 0 scored 3, not 1   line 24 | 2    score(0, 3)     |
 |    v ctf flag return    passed, 90 ticks | 3  result: ...       |
@@ -28,29 +28,42 @@ Switch: none.
 ```
 
 A game type is one `.rules` file. It opens here from **Game > Game types**, from
-a package and from **Open**. **Presets** and **Map setup** are the page's other
-two lenses, drawn by the older panels
-([game-setup.md](../game-setup.md#game-type-page)). They have no panes.
+a package and from **Open**. **Match** and **Script** share the open file and Save. The API and saved
+workspaces call them `presets` and `rules`. Match puts the preset list and
+test levels on the left, the picked preset's options on the right, and
+the level and starting light between them. **Map setup** keeps the level's
+own settings separate ([game-setup.md](../game-setup.md#game-type-page)).
 
 ## The bar
 
 | Tool | Does | Off when |
 |---|---|---|
-| New | A dialog: the blank script, the built-in game types and the examples, with the text of the picked one beside them | |
-| Open | Opens a `.rules` file | |
+| Source > New game type | A dialog: the blank script, the built-in game types and the examples, with the text of the picked one beside them | |
+| Source > Open script | Opens a `.rules` file | |
 | Find a name | A list with a search, of every name the script declares | |
 | Back | Returns to where the last jump left | Nothing was jumped from |
 | Format | Lays the script out the standard way. One that does not parse stays as it is, and it says why | |
 | Rename | Asks for the new name over the text, then changes every use | |
-| Export | The script as a file, or a game variant of it | The variant: the script does not build |
+| Source > Export | The script as a file, or a game variant of it | The variant: the script does not build |
 | Open in | VS Code, Zed or your own editor, and whether changes here go to its file | |
-| Reload into the game | Puts the script in the running game, or starts ick's own with it | It does not build, or no game can take it. The tooltip says which |
-| Run its scenarios | Plays them all and shows **Scenarios** | |
+| Reload in game | Puts the script in the running game, or starts ick's own with it | It does not build, or no game can take it. The tooltip says which |
+| Run scenarios | Plays them all and shows **Scenarios** | No matches to test |
 
 New and Open over a script with unsaved changes ask Save, Discard or Cancel.
 Save, Undo and Play are the window's own.
 
 ## The script
+
+**Outline** searches declarations on the left. Left folds a span into
+one row and Right expands it. This is a navigation view of the same
+source, with its original line numbers. Opening a line returns to the
+editor at the corresponding byte. Folding never rewrites the buffer.
+**Options** writes script defaults, independently of the preset picked
+in Match. **Map labels** in Options shows the current level's menu picture
+when available and counts matching flags for recognised labels. These
+counts do not establish whether an entire game type can run.
+**Host requirements** lists the capabilities the script asks for and
+whether a host can grant each one.
 
 | Where | Shows or does |
 |---|---|
@@ -71,7 +84,9 @@ unsaved changes: **Keep mine** or **Take the file's**.
 
 ## Options
 
-A row for each `option` line, with its label and its words from the script.
+**Script defaults** has a row for each `option` line. The selected option
+shows its description, numeric range where applicable and a link to its
+declaration. The first option appears until a selection is made.
 
 | Declared as | Is |
 |---|---|
@@ -102,15 +117,13 @@ line.
 | Band | Says |
 |---|---|
 | Its name | Whether it builds, verifies and fits the budget |
-| What it needs of the host | Each capability, and whether a host grants it |
-| What it needs of a map | Each label, of what kind, and how many |
 | What a tick costs | The worst tick against the budget, and each handler's part. A press goes to the handler |
 | What it holds | Its size and its variables against their limits |
 | What a variant starts with | The settings and the Quick Options it names |
 
 **Copy its SHA-256** copies the name a host knows the build by.
 
-## Problems
+## Script problems
 
 A row each, errors first: what, where and in which handler. A press goes to
 it. The last column puts it right when the language knows how, and the row's
@@ -122,7 +135,9 @@ A scenario is a match in a file: who plays, what happens at which tick, and
 what must come of it
 ([`expect`](../../../formats/rules/rules-engine-security.md#security-and-usability)). The pane
 lists `scenarios/<script>_<name>.json` beside the script's file, and a built-in
-game type's own.
+game type's own. With no matches the pane offers **Save script** for
+an unsaved file, **Show problems** if the saved script fails to build,
+or **Keep a match** to make its first test.
 
 | Part | Does |
 |---|---|
@@ -131,6 +146,17 @@ game type's own.
 | A row | Passed, failed and how many missed, did not run, or not run yet. A press shows what it printed, two presses run it. Under the pointer it has its own run button |
 | A miss, under its row | What came out and what should have. A press goes to the line of the script it came from |
 | What it printed | Every tick's calls, as `h2 rules run` prints them, beside the list where there is room. Lines are picked and copied |
+
+The event strip depicts the simulated calls in trace order. A known
+source location links back to the script. The pictures describe the
+simulation, not a recording of play.
+
+When a single wrong score is resolved by a unique points option, the
+strip under the editor shows the call and its exact replacement.
+**Use option** (Option+Return) checks the source, scenario, type and
+binding again and reruns the scenario. It changes one award in one undo
+step only if the corrected replay passes. Changes to the source clear
+the suggestion.
 
 A run of an older text says "before the last change". The tab says how many
 failed.
@@ -194,7 +220,7 @@ Every action has a call on the same script
 | The list, the hover, the fixes | `rules.at`, `rules.fix` |
 | Rename | `rules.rename` |
 | Options, Time of day | `rules.options`, `rules.option.set`, `rules.setting.set` |
-| Check, Problems | `rules.get` |
+| Check, Script problems | `rules.get` |
 | Scenarios | `rules.scenarios`, `rules.scenarios.run`, `rules.scenarios.keep` |
 | Reload | `rules.reload` |
 | What the game says | `rules.get`'s `reload` and `game` |
@@ -208,9 +234,9 @@ go through `hostfs`.
 
 | Part | In a browser |
 |---|---|
-| The script, its list at the caret, Options, Check, Problems, Scenarios | the same |
+| The script, its list at the caret, Options, Check, Script problems, Scenarios | the same |
 | Save | `rules/<name>.rules` in Unsorted, which the page keeps. A new script never takes the place of one of its name |
-| Open | a `.rules` file of the visitor's own, or one of the scripts the page keeps |
+| Source | a `.rules` file of the visitor's own, or one of the scripts the page keeps |
 | Export | downloads |
 | Open in, Reload, In the game | off: a page starts no program, and no game is on the line |
 | Presets | the same forms. **Import** takes a `.h2variant` from the page's picker or a drop, **Export** downloads one, and **Play it** is off. A preset of a script based on the game's own menus shows the names Studio knows without the disc's main menu, and the pane says so (`preset_sources` in `crates/apps/studio/src/app/game_setup/presets.rs`) |

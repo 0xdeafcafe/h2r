@@ -9,7 +9,8 @@ use dear_imgui_rs::{Key, MouseButton, Ui};
 
 use super::stage::Stage;
 use super::{CameraPointer, ViewportView, World};
-use crate::ui::kit::marks::Over;
+use crate::ui::kit::marks::{Edge, Over};
+use crate::ui::kit::tokens::MESH_EDGE;
 
 /// A level's picture, wide over high.
 pub(crate) const SHAPE: f32 = PREVIEW_W as f32 / PREVIEW_H as f32;
@@ -49,6 +50,20 @@ impl Crop {
         [self.at[0] - half[0], self.at[1] - half[1], self.at[0] + half[0], self.at[1] + half[1]]
     }
 
+    /// The saved crop in the source texture. Saving uses the same centred
+    /// visible region of the source and constrains the crop to its aspect.
+    pub(crate) fn texture_uv(self, frame: [u32; 2], shown: [u32; 2]) -> Option<[[f32; 2]; 2]> {
+        if (0..2).any(|i| shown[i] == 0 || shown[i] > frame[i]) {
+            return None;
+        }
+        let aspect = shown[0] as f32 / shown[1] as f32;
+        let [left, top, right, bottom] = self.within(aspect).rect(aspect);
+        let uv = |p: [f32; 2]| {
+            std::array::from_fn(|i| 0.5 + (p[i] - 0.5) * shown[i] as f32 / frame[i] as f32)
+        };
+        Some([uv([left, top]), uv([right, bottom])])
+    }
+
     /// Itself inside a view `aspect` wide over high, no smaller than the
     /// game's picture asks for.
     pub fn within(self, aspect: f32) -> Self {
@@ -81,11 +96,22 @@ impl Crop {
         let down = (p[1] - held[1]) * out[1];
         // No further than the view's own sides.
         let room = |i: usize| if out[i] > 0.0 { 1.0 - held[i] } else { held[i] };
-        let most = room(1).min(room(0) * aspect / SHAPE).max(LEAST);
-        let tall = across.max(down).clamp(LEAST, most);
+        let most = room(1).min(room(0) * aspect / SHAPE).max(0.0);
+        let tall = across.max(down).clamp(LEAST.min(most), most);
         let half = [Self { tall, ..self }.wide(aspect) * 0.5, tall * 0.5];
         Self { at: std::array::from_fn(|i| held[i] + out[i] * half[i]), tall }.within(aspect)
     }
+}
+
+fn thirds([left, top, right, bottom]: [f32; 4]) -> [Edge; 4] {
+    let [x1, x2] = [1.0 / 3.0, 2.0 / 3.0].map(|t| left + (right - left) * t);
+    let [y1, y2] = [1.0 / 3.0, 2.0 / 3.0].map(|t| top + (bottom - top) * t);
+    [
+        [[x1, top], [x1, bottom]],
+        [[x2, top], [x2, bottom]],
+        [[left, y1], [right, y1]],
+        [[left, y2], [right, y2]],
+    ]
 }
 
 /// What the pointer holds of it.
@@ -93,23 +119,59 @@ impl Crop {
 enum Held {
     /// Where it was taken, from its middle.
     All([f32; 2]),
-    Corner(usize),
+    Corner(usize, [f32; 2]),
 }
 
 /// The frame while one is up.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub(crate) struct Framing {
     pub crop: Crop,
+    pub keys: bool,
     held: Option<Held>,
 }
 
 impl Framing {
     pub fn new(crop: Crop) -> Self {
-        Self { crop, held: None }
+        Self { crop, ..Self::default() }
+    }
+
+    fn pointer(&mut self, ui: &Ui, uv: [f32; 2], aspect: f32, take: Option<Held>) {
+        if ui.is_mouse_clicked(MouseButton::Left) {
+            self.held = take;
+        }
+        if ui.is_mouse_down(MouseButton::Left) || ui.is_mouse_released(MouseButton::Left) {
+            let from = |offset: [f32; 2]| [uv[0] - offset[0], uv[1] - offset[1]];
+            match self.held {
+                Some(Held::All(offset)) => self.crop = Crop { at: from(offset), ..self.crop }.within(aspect),
+                Some(Held::Corner(n, offset)) => self.crop = self.crop.stretched(n, from(offset), aspect),
+                None => {}
+            }
+        }
+        if !ui.is_mouse_down(MouseButton::Left) {
+            self.held = None;
+        }
+    }
+
+    fn nudge(&mut self, ui: &Ui, aspect: f32) {
+        let io = ui.io();
+        if !self.keys || self.held.is_some() || io.key_alt() || io.key_ctrl() || io.key_super() {
+            return;
+        }
+        let step = if io.key_shift() { NUDGE.1 } else { NUDGE.0 };
+        let key = |k| if ui.is_key_pressed(k) { step } else { 0.0 };
+        let by = [key(Key::RightArrow) - key(Key::LeftArrow), key(Key::DownArrow) - key(Key::UpArrow)];
+        if by != [0.0; 2] {
+            self.crop = self.crop.moved([by[0] / aspect, by[1]], aspect);
+        }
     }
 }
 
 impl ViewportView {
+    /// Whether there was a World surface for the framing overlay.
+    pub(crate) fn picture_surface_drawn(&self) -> bool {
+        self.shown.is_some()
+    }
+
     /// The World with the frame up, in place of its marks and its tools.
     /// `false` with none, and the World is as ever.
     pub(super) fn frame_picture(&mut self, ui: &Ui, stage: &mut dyn Stage, world: &World) -> bool {
@@ -128,47 +190,37 @@ impl ViewportView {
         let corner = corners.iter().position(|c| over.on_handle(*c, m)).filter(|_| free);
         let inside = (x0..x1).contains(&uv[0]) && (y0..y1).contains(&uv[1]);
 
-        if ui.is_mouse_clicked(MouseButton::Left) && free {
-            frame.held = match corner {
-                Some(n) => Some(Held::Corner(n)),
-                None => inside.then(|| Held::All([uv[0] - frame.crop.at[0], uv[1] - frame.crop.at[1]])),
-            };
-        }
-        if !ui.is_mouse_down(MouseButton::Left) {
-            frame.held = None;
-        }
-        match frame.held {
-            Some(Held::All(from)) => {
-                frame.crop = Crop { at: [uv[0] - from[0], uv[1] - from[1]], ..frame.crop }.within(aspect);
-            }
-            Some(Held::Corner(n)) => frame.crop = frame.crop.stretched(n, uv, aspect),
-            None => {}
-        }
+        let offset = |p: [f32; 2]| [uv[0] - p[0], uv[1] - p[1]];
+        let take = if let Some(n) = corner {
+            Some(Held::Corner(n, offset(corners[n])))
+        } else {
+            (free && inside).then(|| Held::All(offset(frame.crop.at)))
+        };
+        let using_frame = frame.held.is_some() || (ui.is_mouse_clicked(MouseButton::Left) && take.is_some());
+        frame.pointer(ui, uv, aspect, take);
         let wheel = io.mouse_wheel();
-        let sizes = wheel != 0.0 && free && inside;
+        let sizes = wheel != 0.0 && free && inside && !using_frame;
         if sizes {
             frame.crop = frame.crop.zoomed((1.0 - NOTCH).powf(wheel), uv, aspect);
         }
-        if self.hovered && !self.flying && !io.want_text_input() {
-            let step = if io.key_shift() { NUDGE.1 } else { NUDGE.0 };
-            let key = |k| if ui.is_key_pressed(k) { step } else { 0.0 };
-            let by = [key(Key::RightArrow) - key(Key::LeftArrow), key(Key::DownArrow) - key(Key::UpArrow)];
-            if by != [0.0; 2] {
-                frame.crop = frame.crop.moved([by[0] / aspect, by[1]], aspect);
-            }
+        if !self.flying && !self.orbiting && !self.panning && !using_frame {
+            frame.nudge(ui, aspect);
         }
         self.framing = Some(frame);
 
         if steer {
             let ray = camera.ray(uv[0], uv[1], aspect);
-            let at = CameraPointer { hovered: self.hovered && !sizes, alt, using_gizmo: frame.held.is_some(), mouse: m, ray, origin, size };
+            let at = CameraPointer { hovered: self.hovered && !sizes && !using_frame, alt, using_gizmo: using_frame, mouse: m, ray, origin, size };
             self.camera_input(ui, stage, at);
         }
         let hot = match frame.held {
-            Some(Held::Corner(n)) => Some(n),
+            Some(Held::Corner(n, _)) => Some(n),
             _ => corner,
         };
-        over.frame(frame.crop.rect(aspect), hot, inside || frame.held.is_some());
+        // These marks are drawn in the editor pass, after the clean scene.
+        let rect = frame.crop.rect(aspect);
+        over.frame(rect, hot, (free && inside) || using_frame);
+        over.lines(&thirds(rect), MESH_EDGE, false);
         true
     }
 }
@@ -234,5 +286,68 @@ mod tests {
             let far = c.stretched(n, to.map(|v| 0.5 + (v - 0.5) * 50.0), WIDE);
             assert!(inside(far, WIDE), "{n}: {far:?}");
         }
+    }
+
+    #[test]
+    fn guides_divide_the_crop_into_nine_equal_parts() {
+        let guides = thirds([0.125, 0.125, 0.875, 0.875]);
+        assert_eq!(guides, [
+            [[0.375, 0.125], [0.375, 0.875]],
+            [[0.625, 0.125], [0.625, 0.875]],
+            [[0.125, 0.375], [0.875, 0.375]],
+            [[0.125, 0.625], [0.875, 0.625]],
+        ]);
+    }
+
+    #[test]
+    fn preview_samples_the_exact_frame_even_when_the_view_is_cropped() {
+        // The 1200 by 900 part of a 1600 by 900 render is visible. This
+        // off-centre crop is exactly 660 by 621, or 3 by 3 source pixels
+        // per pixel of the game's 220 by 207 picture.
+        let crop = Crop { at: [0.6, 0.5], tall: 621.0 / 900.0 };
+        let [a, b] = crop.texture_uv([1600, 900], [1200, 900]).unwrap();
+        let pixels = [a[0] * 1600.0, a[1] * 900.0, b[0] * 1600.0, b[1] * 900.0];
+        for (got, want) in pixels.into_iter().zip([590.0, 139.5, 1250.0, 760.5]) {
+            assert!((got - want).abs() < 1e-3, "{got} vs {want}");
+        }
+        assert!(crop.texture_uv([1600, 900], [0, 900]).is_none());
+    }
+
+    #[cfg(feature = "native")]
+    #[test]
+    fn mouse_and_arrow_events_move_the_crop() {
+        let _one = crate::headless::ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
+        let (mut ctx, _fonts) = crate::context(None);
+        ctx.font_atlas().try_claim_legacy_renderer().unwrap().build();
+        ctx.io_mut().set_display_size([640.0, 480.0]);
+        ctx.io_mut().set_delta_time(1.0 / 60.0);
+        let mut frame = Framing::new(Crop { at: [0.5; 2], tall: 0.5 });
+        frame.keys = true;
+        let mut input = |ctx: &mut dear_imgui_rs::Context, take| {
+            let ui = ctx.frame();
+            let pos = ui.io().mouse_pos();
+            frame.pointer(ui, [pos[0] / 640.0, pos[1] / 480.0], WIDE, take);
+            frame.nudge(ui, WIDE);
+            let _ = ctx.render_legacy();
+            frame.crop
+        };
+        ctx.io_mut().add_mouse_pos_event([320.0, 240.0]);
+        ctx.io_mut().add_mouse_button_event(MouseButton::Left, true);
+        input(&mut ctx, Some(Held::All([0.0; 2])));
+        ctx.io_mut().add_mouse_pos_event([352.0, 264.0]);
+        ctx.io_mut().add_mouse_button_event(MouseButton::Left, false);
+        let moved = input(&mut ctx, None);
+        assert!((moved.at[0] - 0.55).abs() < 1e-4);
+        assert!((moved.at[1] - 0.55).abs() < 1e-4);
+
+        ctx.io_mut().add_key_event(Key::RightArrow, true);
+        let nudged = input(&mut ctx, None);
+        assert!((nudged.at[0] - moved.at[0] - NUDGE.0 / WIDE).abs() < 1e-4);
+        ctx.io_mut().add_key_event(Key::RightArrow, false);
+        input(&mut ctx, None);
+        ctx.io_mut().add_key_event(Key::ModShift, true);
+        ctx.io_mut().add_key_event(Key::DownArrow, true);
+        let faster = input(&mut ctx, None);
+        assert!((faster.at[1] - nudged.at[1] - NUDGE.1).abs() < 1e-4);
     }
 }

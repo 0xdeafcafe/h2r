@@ -948,6 +948,7 @@ mod tests {
                 kind: "unsafe".into(),
                 ids: vec!["stray".into()],
                 text: "stray: outside the title-safe area".into(),
+                ..Found::default()
             }],
             ..StateReport::default()
         };

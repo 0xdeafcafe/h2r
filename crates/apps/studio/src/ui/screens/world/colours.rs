@@ -3,34 +3,56 @@
 //! it was beside the level as it is to be
 //! (docs/apps/studio/design/colour.md, "Change many").
 
+#[cfg(feature = "native")]
 use std::sync::Arc;
 
+#[cfg(feature = "native")]
 use bitmap_edit::Recolour;
+#[cfg(feature = "native")]
 use dear_imgui_rs::Ui;
 
+#[cfg(feature = "native")]
 use super::swatch::Made;
 use crate::app::App;
+#[cfg(feature = "native")]
 use crate::app::colours::together::picture_of;
+#[cfg(feature = "native")]
 use crate::app::map_pack::Picture;
+#[cfg(feature = "native")]
 use crate::play::pane_size;
+#[cfg(feature = "native")]
 use crate::theme;
+#[cfg(feature = "native")]
 use crate::ui::kit::bar;
+#[cfg(feature = "native")]
 use crate::ui::kit::button::Tool;
+#[cfg(feature = "native")]
 use crate::ui::kit::colour::dropper;
-use crate::ui::kit::colour::many::{self, Face, Shows, in_corner};
-use crate::ui::kit::icon::{self, Icon};
+use crate::ui::kit::colour::many::{self, Face};
+#[cfg(feature = "native")]
+use crate::ui::kit::colour::many::{Shows, in_corner};
+use crate::ui::kit::icon::Icon;
+#[cfg(feature = "native")]
+use crate::ui::kit::icon;
+#[cfg(feature = "native")]
 use crate::ui::kit::split::split;
+#[cfg(feature = "native")]
 use crate::ui::kit::tabs::{switch, switch_width};
+#[cfg(feature = "native")]
 use crate::ui::kit::tips::Tip;
+#[cfg(feature = "native")]
 use crate::ui::kit::tokens::{self as t, size, space};
+#[cfg(feature = "native")]
 use crate::ui::kit::touch::text;
 use crate::ui::shell::{Cell, Cx, Pane, Place};
 
 const SHEET: &str = "colours-sheet";
 const CHANGES: &str = "colours-change";
 /// Before the names of the pictures the window keeps for this.
+#[cfg(feature = "native")]
 const PREFIX: &str = "level-colours-";
 
+#[cfg(feature = "native")]
 const SHOWS: [(&str, &str); 3] = [
     ("Before", "The level as it was when the colours were opened"),
     ("Now", "The level as it is to be"),
@@ -41,14 +63,22 @@ pub(super) struct Together {
     open: bool,
     /// The pictures of the sheet, each with the recipe it had in its corner
     /// and the one it is to have on the rest. All of it is the same twice.
+    #[cfg(feature = "native")]
     faces: Made<[Recolour; 2]>,
     /// Where the line is, a share of the picture from its left.
+    #[cfg(feature = "native")]
     line: f32,
 }
 
 impl Default for Together {
     fn default() -> Self {
-        Self { open: false, faces: Made::new(PREFIX), line: 0.5 }
+        Self {
+            open: false,
+            #[cfg(feature = "native")]
+            faces: Made::new(PREFIX),
+            #[cfg(feature = "native")]
+            line: 0.5,
+        }
     }
 }
 
@@ -57,9 +87,10 @@ pub(super) fn panes(app: &App) -> Vec<Pane> {
     if !app.level_colours_open() {
         return Vec::new();
     }
+    let (sheet, changes) = if many::textures_open() { ("Textures", "Recolour") } else { ("Colours", "Change many") };
     vec![
-        Pane::new(SHEET, "Colours", Icon::Colour, Place::Foot).size(240.0),
-        Pane::new(CHANGES, "Change many", Icon::Colour, Place::Right).size(304.0),
+        Pane::new(SHEET, sheet, Icon::Colour, Place::Foot).size(252.0),
+        Pane::new(CHANGES, changes, Icon::Colour, Place::Right).size(304.0),
     ]
 }
 
@@ -70,11 +101,17 @@ pub(super) fn status(app: &App) -> Option<(String, Cell)> {
     }
     let [changed, all] = many::count();
     let does = "How many of the level's colours and pictures are changed. Other levels keep theirs";
-    let cell = Cell { id: "world-colours", words: format!("{changed} of {all} colours, this level only"), does, acts: false };
-    Some(("The level follows as you drag. Keep makes it one undo step.".to_owned(), cell))
+    let kind = if many::textures_open() { "textures" } else { "colours" };
+    let cell = Cell { id: "world-colours", words: format!("{changed} of {all} {kind}, this level only"), does, acts: false };
+    #[cfg(feature = "native")]
+    let hint = "The level follows as you drag. Keep makes it one undo step.";
+    #[cfg(not(feature = "native"))]
+    let hint = "Keep applies the colours in one undo step.";
+    Some((hint.to_owned(), cell))
 }
 
 /// How wide [`Together::tools`] is, none while it is put away.
+#[cfg(feature = "native")]
 pub(super) fn width(ui: &Ui, app: &App) -> f32 {
     if !app.level_colours_open() {
         return 0.0;
@@ -84,6 +121,7 @@ pub(super) fn width(ui: &Ui, app: &App) -> f32 {
 }
 
 /// The eyedropper, and which level the picture shows.
+#[cfg(feature = "native")]
 pub(super) fn tools(ui: &Ui, app: &App) {
     if !app.level_colours_open() {
         return;
@@ -97,7 +135,7 @@ pub(super) fn tools(ui: &Ui, app: &App) {
     let on = Shows::ALL.iter().position(|s| *s == many::shows()).unwrap_or(1);
     let off = app.colours_no_picture();
     {
-        let _off = theme::off(ui, off);
+        let _off = crate::ui::kit::touch::disabled::off(ui, off);
         if let Some(n) = switch(ui, "world-colours-shows", &SHOWS, on).filter(|_| off.is_none()) {
             many::show(Shows::ALL[n]);
         }
@@ -111,6 +149,7 @@ impl Together {
         let open = cx.app.level_colours_open();
         if open {
             many::hold(cx.ui);
+            #[cfg(feature = "native")]
             many::copies(cx.app.pictures_copies());
         }
         if open == self.open {
@@ -119,7 +158,9 @@ impl Together {
         if open {
             cx.show_pane(SHEET);
             cx.show_pane(CHANGES);
-        } else {
+        }
+        #[cfg(feature = "native")]
+        if !open {
             cx.studio.map_list.forget(cx.gpu, PREFIX);
             self.faces = Made::new(PREFIX);
         }
@@ -130,7 +171,10 @@ impl Together {
     pub(super) fn draw(&mut self, id: &str, cx: &mut Cx<'_, '_>) -> bool {
         let (ui, room) = (cx.ui, cx.room);
         match id {
+            #[cfg(feature = "native")]
             SHEET => many::sheet(ui, room, &mut |key| self.faces_of(cx, key)),
+            #[cfg(not(feature = "native"))]
+            SHEET => many::sheet(ui, room, &mut |_| Face::default()),
             CHANGES => many::changes(ui, room),
             _ => return false,
         }
@@ -138,6 +182,7 @@ impl Together {
     }
 
     /// The picture `key` as its card shows it.
+    #[cfg(feature = "native")]
     fn faces_of(&mut self, cx: &mut Cx<'_, '_>, key: &str) -> Face {
         let Some(tag) = picture_of(key) else { return Face::default() };
         let all = cx.app.colours.pictures.all();
@@ -158,6 +203,7 @@ impl Together {
     /// The level as it was over the World's picture, whose room is `size`
     /// from `at`, and the line between the two. Whether it has the picture's
     /// foot.
+    #[cfg(feature = "native")]
     pub(super) fn over(&mut self, cx: &mut Cx<'_, '_>, [x, y]: [f32; 2], room: [f32; 2]) -> bool {
         if !cx.app.level_colours_open() || cx.app.colours_no_picture().is_some() {
             return false;
@@ -197,6 +243,7 @@ impl Together {
     }
 }
 
+#[cfg(feature = "native")]
 fn recoloured(small: &Picture, how: &Recolour) -> Picture {
     let mut picture = small.clone();
     how.picture(&mut picture.rgba);
@@ -205,6 +252,7 @@ fn recoloured(small: &Picture, how: &Recolour) -> Picture {
 
 /// `small` as `now` makes it, but for the corner a card of a picture `size`
 /// big has as it was.
+#[cfg(feature = "native")]
 fn cornered(small: &Picture, before: &Recolour, now: &Recolour, size: [u32; 2]) -> Picture {
     let (was, mut out) = (recoloured(small, before), recoloured(small, now));
     let [w, h] = [small.width.max(1), small.height.max(1)];
@@ -219,6 +267,7 @@ fn cornered(small: &Picture, before: &Recolour, now: &Recolour, size: [u32; 2]) 
 
 /// `still` over the picture at `at`, `size` big, as far as `to` of its
 /// width, cut to the pane's shape as the picture itself is.
+#[cfg(feature = "native")]
 fn lay(cx: &mut Cx<'_, '_>, name: &str, picture: &Arc<Picture>, at: [f32; 2], [w, h]: [f32; 2], to: f32) {
     let key = format!("{PREFIX}{name}#");
     let Some(texture) = cx.studio.map_list.picture(cx.gpu, &key, picture) else { return };
@@ -229,6 +278,7 @@ fn lay(cx: &mut Cx<'_, '_>, name: &str, picture: &Arc<Picture>, at: [f32; 2], [w
 }
 
 /// A word on glass, its left end at `x`, or its right (`ends`).
+#[cfg(feature = "native")]
 fn chip(ui: &Ui, words: &str, x: f32, y: f32, ends: bool) {
     let room = ui.calc_text_size(words)[0].ceil() + 1.0;
     let w = room + 2.0 * space::WORD;
@@ -238,9 +288,35 @@ fn chip(ui: &Ui, words: &str, x: f32, y: f32, ends: bool) {
     text(ui, &theme::paint(), x + space::WORD, y, size::TOOL, room, t::TEXT, words);
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "native"))]
 mod tests {
     use super::*;
+
+    #[test]
+    fn textures_use_the_recolour_pane_and_the_wheel_opens_on_request() {
+        use crate::app::shell_tests::{Temp, level_app};
+        use crate::app::world_tool::WorldTool;
+        use crate::script::{Button, Step};
+        let _one = crate::headless::ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
+        let t = Temp::new("texture-pane");
+        let mut app = level_app(&t.0);
+        let mut h = super::super::tests::window(&mut app, WorldTool::Select);
+        app.level_textures().unwrap();
+        h.step(&mut app, &Step::Wait(4)).unwrap();
+        assert_eq!(panes(&app)[1].words, "Recolour");
+        let wheel = |h: &crate::headless::Headless| {
+            h.scene.items.iter().any(|item| item.window.contains("pane-world-colours-change") && item.label == "##colour-many-wheel")
+        };
+        let ready = "pane-world-colours-change>###colour-many-ready";
+        h.step(&mut app, &Step::Click(ready.into(), Button::Left)).unwrap();
+        h.step(&mut app, &Step::Wait(2)).unwrap();
+        assert!(!wheel(&h));
+        let fold = "pane-world-colours-change>###colour-many-wheel-fold";
+        h.step(&mut app, &Step::Click(fold.into(), Button::Left)).unwrap();
+        h.step(&mut app, &Step::Wait(2)).unwrap();
+        assert!(wheel(&h));
+        many::close();
+    }
 
     #[test]
     fn with_no_level_there_is_nothing_of_it() {

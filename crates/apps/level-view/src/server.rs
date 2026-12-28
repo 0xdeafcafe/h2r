@@ -138,12 +138,25 @@ impl Server {
                 plain(json!(wire::Opened { serial }))
             }
             method::STATUS => plain(json!(self.shared.status())),
+            method::BSP_PICTURE => {
+                let pixels = self
+                    .shared
+                    .bsp_picture(read(params)?)?
+                    .recv()
+                    .map_err(|_| RpcError::new(code::SHUTDOWN, "level-view is closing"))??;
+                plain(json!({"rgba": rgba_hex(&pixels)}))
+            }
             method::LOOK => {
                 self.shared.look(read(params)?)?;
                 plain(json!({}))
             }
             method::PLACE => plain(json!({"placements": self.shared.place(read(params)?)?})),
             method::LIFE => plain(json!({"placements": self.shared.life(&read(params)?)?})),
+            method::EYES => {
+                self.shared.eyes(read(params)?)?;
+                plain(json!({}))
+            }
+            method::BODIES => plain(json!({"bodies": self.shared.bodies(read(params)?)?})),
             method::IMAGE => {
                 self.shared.image(&read(params)?)?;
                 plain(json!({}))
@@ -158,6 +171,10 @@ impl Server {
             }
             method::GROUND => plain(json!({"blocks": self.shared.ground(&read(params)?)?})),
             method::PLANTS => plain(json!({"plants": self.shared.plants(&read(params)?)?})),
+            method::SPARE => {
+                self.shared.spare();
+                plain(json!({}))
+            }
             agent_proto_render::method::RENDER_VIEW
             | agent_proto_render::method::RENDER_VIEW_LIVE => {
                 let params: ViewParams = read(params)?;
@@ -268,8 +285,26 @@ impl Server {
     }
 }
 
+/// Encode a picture on the socket thread, in one allocation.
+fn rgba_hex(pixels: &[u8]) -> String {
+    const DIGITS: &[u8; 16] = b"0123456789abcdef";
+    let mut hex = String::with_capacity(pixels.len() * 2);
+    for &byte in pixels {
+        hex.push(DIGITS[usize::from(byte >> 4)] as char);
+        hex.push(DIGITS[usize::from(byte & 15)] as char);
+    }
+    hex
+}
+
 /// A call's params; none at all reads as `{}`.
 fn read<T: DeserializeOwned>(params: Value) -> Result<T, RpcError> {
     let params = if params.is_null() { json!({}) } else { params };
     serde_json::from_value(params).map_err(|e| RpcError::new(code::INVALID_PARAMS, e.to_string()))
+}
+
+#[cfg(test)]
+#[test]
+fn bsp_picture_rgba_is_lowercase_hex() {
+    let bytes: Vec<u8> = (0..=255).collect();
+    assert_eq!(rgba_hex(&bytes), agent_proto::raw::to_hex(&bytes));
 }

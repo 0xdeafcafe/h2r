@@ -1,7 +1,25 @@
 //! What a page says back: progress, a message, a toast, and a place with
 //! nothing in it.
 
+pub(crate) mod badge;
+
+mod panel;
+
+pub(crate) use panel::{
+    empty_heading, empty_inline, empty_state, empty_state_action, empty_state_actions,
+    empty_state_in, empty_state_keyed, loading_line, status_card, status_title, step,
+};
+#[cfg(feature = "native")]
+pub(crate) use panel::banner;
+#[cfg(test)]
+pub(crate) use panel::{card_column, card_pad, card_top};
+
 use dear_imgui_rs::Ui;
+
+#[cfg(feature = "native")]
+mod copy;
+#[cfg(feature = "native")]
+pub(crate) use copy::{MESSAGE_W, copy_line};
 
 use super::button::{Button, Tone, Tool};
 use super::icon::{self, Icon};
@@ -11,28 +29,87 @@ use super::touch::{aside, end_at, fill, label, line, mid, text, touch};
 use crate::plain;
 use crate::theme;
 
+pub(super) const PROGRESS_HEIGHT: f32 = 4.0;
+
 /// A line of progress, `width` wide: how far, or with `None` that
 /// something is under way.
 pub(crate) fn progress(ui: &Ui, width: f32, done: Option<f32>) {
-    progress_of(ui, width, 3.0, done);
+    progress_of(ui, width, PROGRESS_HEIGHT, done);
 }
 
 /// [`progress`], `h` tall.
 pub(super) fn progress_of(ui: &Ui, width: f32, h: f32, done: Option<f32>) {
+    progress_labelled(ui, [width, h], done, t::ACCENT, "");
+}
+
+/// A progress bar with a status ink and an optional label.
+pub(crate) fn progress_labelled(ui: &Ui, [width, height]: [f32; 2], done: Option<f32>, colour: [f32; 4], words: &str) {
     let [x, y] = ui.cursor_screen_pos();
+    let end = [x + width, y + height];
+    progress_in(ui, [x, y], end, done, colour);
+    if !words.is_empty() {
+        let inset = space::icon();
+        let words_w = ui.calc_text_size(words)[0];
+        let filled = width * done.unwrap_or(0.0).clamp(0.0, 1.0);
+        let at = (filled + inset).min(width - words_w - inset).max(inset);
+        let dl = theme::paint();
+        let _clip = dl.clip([x, y], end);
+        text(ui, &dl, x + at, y, height, (width - at - inset).max(0.0), t::TEXT, words);
+    }
+    ui.dummy([width, height]);
+}
+
+/// A progress part inside a row or over a picture, without taking layout space.
+pub(crate) fn progress_at(ui: &Ui, min: [f32; 2], max: [f32; 2], done: Option<f32>) {
+    progress_in(ui, min, max, done, t::ACCENT);
+}
+
+/// A cancellable job over a live picture. Its own child takes the press
+/// before the model behind it can pick a surface or begin a drag.
+pub(crate) fn picture_job(ui: &Ui, [x, y, w, h]: [f32; 4], words: &str, stop: Button<'_>) -> bool {
+    let pad = space::edge();
+    let width = (w - 2.0 * pad).clamp(1.0, 420.0);
+    let height = size::field() + pad * 2.0;
+    let left = x + (w - width) * 0.5;
+    let top = y + (h - height - 2.0 * pad).max(0.0);
+    let mut pressed = false;
+    ui.set_cursor_screen_pos([left, top]);
+    super::touch::still(ui, "##picture-job", [width, height], || {
+        let dl = theme::paint();
+        super::touch::glass(&dl, [left, top], [left + width, top + height]);
+        let right = left + width - pad - stop.natural(ui);
+        let text_w = ui.calc_text_size(words)[0].min(width * 0.45);
+        text(ui, &dl, left + pad, top, height, text_w, t::TEXT, words);
+        let start = left + 2.0 * pad + text_w;
+        if right > start + pad {
+            let bar = top + (height - PROGRESS_HEIGHT) * 0.5;
+            progress_at(ui, [start, bar], [right - pad, bar + PROGRESS_HEIGHT], None);
+        }
+        ui.set_cursor_screen_pos([right, top + pad]);
+        pressed = stop.beside_field().show(ui);
+    });
+    end_at(ui, [x, y + h]);
+    pressed
+}
+
+fn progress_in(ui: &Ui, min: [f32; 2], max: [f32; 2], done: Option<f32>, colour: [f32; 4]) {
+    let [x, y] = min;
+    let width = max[0] - x;
     let dl = theme::paint();
-    fill(&dl, [x, y], [x + width, y + h], t::LINE);
+    fill(&dl, min, max, t::FIELD);
     match done {
-        Some(done) => fill(&dl, [x, y], [x + width * done.clamp(0.0, 1.0), y + h], t::ACCENT_HOVER),
+        Some(done) => fill(&dl, min, [x + width * done.clamp(0.0, 1.0), max[1]], colour),
         None => {
-            let along = (ui.time() % 1.6 / 1.6) as f32;
+            let reduced = theme::motion::reduced();
+            let along = if reduced { 0.5 } else { (ui.time() % 1.6 / 1.6) as f32 };
             let part = width * 0.25;
             let at = x - part + (width + part) * along;
-            fill(&dl, [at.max(x), y], [(at + part).min(x + width), y + h], t::ACCENT_HOVER);
-            crate::perf::keep_drawing("progress");
+            fill(&dl, [at.max(x), y], [(at + part).min(max[0]), max[1]], colour);
+            if !reduced {
+                crate::perf::keep_drawing("progress");
+            }
         }
     }
-    ui.dummy([width, h]);
 }
 
 /// How a message is meant.
@@ -72,9 +149,9 @@ pub(crate) fn message(ui: &Ui, level: Level, words: &str, width: f32) {
     let words = &*shown;
     let [x, y] = ui.cursor_screen_pos();
     icon::draw(ui, level.icon(), [x, y + 1.0]);
-    let at = x + size::ICON + space::ICON;
-    text(ui, &theme::paint(), at, y, size::ROW, x + width - at, t::TEXT, words);
-    ui.dummy([width, size::ROW]);
+    let at = x + size::ICON + space::icon();
+    text(ui, &theme::paint(), at, y, size::row(), x + width - at, t::TEXT, words);
+    ui.dummy([width, size::row()]);
 }
 
 /// A message as long as it needs to be: its icon, and its words wrapped to
@@ -82,25 +159,105 @@ pub(crate) fn message(ui: &Ui, level: Level, words: &str, width: f32) {
 pub(crate) fn explain(ui: &Ui, level: Level, words: &str, width: f32) {
     let [x, y] = ui.cursor_screen_pos();
     icon::draw(ui, level.icon(), [x, y]);
-    let lead = size::ICON + space::ICON;
+    let lead = size::ICON + space::icon();
     ui.set_cursor_screen_pos([x + lead, y]);
     super::words::paragraph(ui, words, t::TEXT, (width - lead).max(1.0));
 }
 
 /// How wide a [`state`] that says `words` is.
 pub(crate) fn state_width(ui: &Ui, words: &str) -> f32 {
-    ui.calc_text_size(words)[0].ceil() + 2.0 * space::WORD
+    ui.calc_text_size(words)[0].ceil() + 2.0 * space::word()
 }
 
 /// How the thing before it stands, in a word or two in a thin box, as tall
 /// as a field: `Sent`, `Waiting`. `level` colours the words, `None` leaves
 /// them dim. It takes no press and no key; its tooltip says why it is so.
 pub(crate) fn state(ui: &Ui, id: &str, level: Option<Level>, tip: &Tip<'_>) {
-    let on = aside(ui, || touch(ui, &label(tip.name, id), [state_width(ui, tip.name), size::FIELD], tip));
+    let on = aside(ui, || touch(ui, &label(tip.name, id), [state_width(ui, tip.name), size::field()], tip));
     let dl = theme::paint();
     line(&dl, on.min, on.max, t::BUTTON_LINE);
-    let x = on.min[0] + space::WORD;
-    text(ui, &dl, x, on.min[1], size::FIELD, on.max[0] - x, level.map_or(t::DIM, Level::colour), tip.name);
+    let x = on.min[0] + space::word();
+    text(ui, &dl, x, on.min[1], size::field(), on.max[0] - x, level.map_or(t::DIM, Level::colour), tip.name);
+}
+
+/// The place a status line takes over a picture.
+#[derive(Clone, Copy)]
+pub(crate) enum PictureNotice {
+    /// A quiet line in the middle while the picture is prepared.
+    Waiting,
+    /// A framed line at the top while the game is busy.
+    Busy,
+}
+
+/// A status line on a picture without taking any of its layout space.
+pub(crate) fn picture_notice(ui: &Ui, [x, y, w, h]: [f32; 4], words: &str, notice: PictureNotice) {
+    let pad = match notice {
+        PictureNotice::Waiting => [2.0 * space::edge(), 0.0],
+        PictureNotice::Busy => space::dialog_inset(),
+    };
+    let inset = if matches!(notice, PictureNotice::Busy) { 2.0 * space::edge() } else { 0.0 };
+    let words = crate::ui::kit::words::fit(ui, words, (w - 2.0 * pad[0] - inset).max(1.0));
+    let measured = ui.calc_text_size(&words);
+    let text_h = if matches!(notice, PictureNotice::Waiting) { ui.text_line_height() } else { measured[1] };
+    let size = [measured[0] + 2.0 * pad[0], text_h + 2.0 * pad[1]];
+    let left = (x + (w - size[0]).max(0.0) * 0.5).round();
+    let top = match notice {
+        PictureNotice::Waiting => (y + (h - text_h).max(0.0) * 0.45).round(),
+        PictureNotice::Busy => (y + space::edge()).round(),
+    };
+    let dl = theme::paint();
+    if matches!(notice, PictureNotice::Busy) {
+        let end = [left + size[0], top + size[1]];
+        fill(&dl, [left, top], end, theme::faded(theme::look_colour(theme::BG), 0.88));
+        line(&dl, [left, top], end, t::LINE);
+    }
+    let at = if matches!(notice, PictureNotice::Waiting) {
+        [(x + (w - measured[0]).max(0.0) * 0.5).round(), top]
+    } else {
+        [left + pad[0], top + pad[1]]
+    };
+    dl.add_text(at, theme::ink(t::DIM), &words);
+    super::overlay::record_overlay(&words, at, [measured[0], text_h]);
+}
+
+/// Notices over the top right of a picture, outside its layout and hit areas.
+pub(crate) fn picture_toasts<'a>(
+    ui: &Ui,
+    [x, y, width, height]: [f32; 4],
+    notices: impl IntoIterator<Item = (&'a str, Level)>,
+) {
+    const MAX_WIDTH: f32 = 390.0;
+    let [px, py] = space::dialog_inset();
+    let width_of_text = (width - 2.0 * (space::edge() + px)).min(MAX_WIDTH);
+    if width_of_text < 4.0 * space::edge() {
+        return;
+    }
+    let dl = theme::paint();
+    let _clip = dl.clip([x, y], [x + width, y + height]);
+    let right = x + width - space::edge();
+    let mut top = y + space::edge();
+    for (words, level) in notices {
+        if top >= y + height - space::edge() {
+            break;
+        }
+        let words = words.split_whitespace().collect::<Vec<_>>().join(" ");
+        let words = crate::ui::kit::words::wrap_lines(ui, &words, width_of_text).join("\n");
+        let [tw, th] = ui.calc_text_size(&words);
+        let left = right - tw.min(width_of_text) - 2.0 * px;
+        let bottom = top + th + 2.0 * py;
+        toast_face(&dl, [left, top], [right, bottom], level);
+        let _text_clip = dl.clip([left + px, top], [right - px, bottom]);
+        dl.add_text([left + px, top + py], theme::ink(t::TEXT), &words);
+        top = bottom + space::icon();
+    }
+}
+
+const TOAST_RULE: f32 = 3.0;
+
+fn toast_face(dl: &theme::Paint, a: [f32; 2], b: [f32; 2], level: Level) {
+    fill(dl, a, b, t::POPUP);
+    line(dl, a, b, t::BUTTON_LINE);
+    fill(dl, a, [a[0] + TOAST_RULE, b[1]], level.colour());
 }
 
 /// What was pressed of a [`toast`].
@@ -113,38 +270,36 @@ pub(crate) enum ToastHit {
 /// A message that comes and goes over the page, with the one thing there
 /// is to do about it ("" for none).
 pub(crate) fn toast(ui: &Ui, id: &str, level: Level, words: &str, act: &str, does: &str) -> Option<ToastHit> {
-    const H: f32 = 30.0;
+    let height = size::field().max(size::button()).max(size::ICON) + 10.0;
     let shown = plain::shown(words);
     let words = &*shown;
     let [x, y] = ui.cursor_screen_pos();
     let act_id = format!("{id}-act");
     let button = Button::new(&act_id, act, does).tone(Tone::Link);
-    let act_w = if act.is_empty() { 0.0 } else { button.natural(ui) + space::WORD };
+    let act_w = if act.is_empty() { 0.0 } else { button.natural(ui) + space::word() };
     let words_w = ui.calc_text_size(words)[0];
-    let w = 3.0 + space::WORD + size::ICON + space::ICON + words_w + space::WORD + act_w + size::FIELD + space::ICON;
-    let b = [x + w, y + H];
+    let w = TOAST_RULE + space::word() + size::ICON + space::icon() + words_w + space::word() + act_w + size::field() + space::icon();
+    let b = [x + w, y + height];
     let dl = theme::paint();
-    fill(&dl, [x, y], b, t::POPUP);
-    line(&dl, [x, y], b, t::BUTTON_LINE);
-    fill(&dl, [x, y], [x + 3.0, b[1]], level.colour());
-    let mut at = x + 3.0 + space::WORD;
-    icon::draw(ui, level.icon(), [at, mid(y, H, size::ICON)]);
-    at += size::ICON + space::ICON;
-    text(ui, &dl, at, y, H, words_w + 1.0, t::TEXT, words);
-    at += words_w + space::WORD;
+    toast_face(&dl, [x, y], b, level);
+    let mut at = x + TOAST_RULE + space::word();
+    icon::draw(ui, level.icon(), [at, mid(y, height, size::ICON)]);
+    at += size::ICON + space::icon();
+    text(ui, &dl, at, y, height, words_w + 1.0, t::TEXT, words);
+    at += words_w + space::word();
     let mut hit = None;
     if !act.is_empty() {
-        ui.set_cursor_screen_pos([at, mid(y, H, size::BUTTON)]);
+        ui.set_cursor_screen_pos([at, mid(y, height, size::button())]);
         if button.show(ui) {
             hit = Some(ToastHit::Act);
         }
         at += act_w;
     }
-    ui.set_cursor_screen_pos([at, mid(y, H, size::FIELD)]);
-    if Tool::new(&format!("{id}-close"), Icon::Close, "Dismiss", "Puts the message away").key(Bound::None).side(size::FIELD).show(ui) {
+    ui.set_cursor_screen_pos([at, mid(y, height, size::field())]);
+    if Tool::new(&format!("{id}-close"), Icon::Close, "Dismiss", "Puts the message away").key(Bound::None).side(size::field()).show(ui) {
         hit = Some(ToastHit::Close);
     }
-    end_at(ui, [x, b[1] + space::ICON]);
+    end_at(ui, [x, b[1] + space::icon()]);
     hit
 }
 
@@ -156,27 +311,191 @@ pub(crate) fn empty(ui: &Ui, id: &str, icon: Icon, words: &str, hint: &str, act:
 
 /// [`empty`] whose button a key presses too.
 pub(crate) fn empty_keyed(ui: &Ui, id: &str, icon: Icon, words: &str, hint: &str, act: Option<(&str, &str, Bound)>, area: [f32; 2]) -> bool {
-    let (words, hint) = (plain::shown(words), plain::shown(hint));
-    let (words, hint) = (&*words, &*hint);
-    let [x, y] = ui.cursor_screen_pos();
+    let button = act.map(|(words, does, key)| (Button::new(id, words, does).key(key), None));
+    let draw_icon = |_: &theme::Paint, at, side| icon::draw_at(ui, icon, at, side, 0.8);
+    empty_contents(ui, area, words, hint, button, Some(draw_icon), false)
+}
+
+/// The action that can fill an empty preview.
+pub(crate) struct EmptyAction<'a> {
+    pub label: &'a str,
+    pub id: &'a str,
+    pub does: &'a str,
+    pub off: Option<&'a str>,
+}
+
+/// An empty pane painted over a live input surface, such as a terminal
+/// waiting for its first output. Its original hit areas stay in place.
+pub(crate) fn empty_overlay(ui: &Ui, glyph: &str, title: &str, hint: &str) {
+    let ([x, y], [w, h]) = (ui.window_pos(), ui.window_size());
+    let line = ui.text_line_height();
+    let centre = |words| mid(x, w, ui.calc_text_size(words)[0]);
     let dl = theme::paint();
-    let tall = 24.0 + space::WORD + 2.0 * size::ROW + if act.is_some() { size::BUTTON + space::WORD } else { 0.0 };
-    let mut at = y + ((area[1] - tall) * 0.5).max(0.0).round();
-    let mid = |w: f32| (x + ((area[0] - w) * 0.5).max(0.0)).round();
-    icon::draw_at(ui, icon, [mid(24.0), at], 24.0, 0.8);
-    at += 24.0 + space::WORD;
-    for (line, ink) in [(words, t::TEXT), (hint, t::DIM)] {
-        let w = ui.calc_text_size(line)[0].min(area[0]);
-        text(ui, &dl, mid(w), at, size::ROW, area[0], ink, line);
-        at += size::ROW;
+    let mut at = (y + h * 0.5 - line * 2.0).round();
+    dl.add_text([centre(glyph), at], theme::look_colour(t::DIM), glyph);
+    at += line + 6.0;
+    {
+        let _bold = crate::ui::kit::words::push_bold(ui);
+        dl.add_text([centre(title), at], theme::look_colour(t::TEXT), title);
+    }
+    at += line + 2.0;
+    let hint = crate::ui::kit::words::fit(ui, hint, (w - 2.0 * space::dialog_inset()[0]).max(0.0));
+    dl.add_text([centre(hint.as_str()), at], theme::look_colour(t::DIM), &hint);
+}
+
+/// An empty preview over a picture or its marks, on an opaque card.
+pub(crate) fn empty_card(
+    ui: &Ui,
+    area: [f32; 2],
+    glyph: &str,
+    title: &str,
+    hint: &str,
+    action: Option<EmptyAction<'_>>,
+) -> bool {
+    let button = action.map(|cmd| {
+        let button = Button::new(cmd.id, cmd.label, cmd.does).tone(Tone::Primary).off(cmd.off);
+        (button, Some(label(cmd.label, cmd.id)))
+    });
+    let draw_icon = |dl: &theme::Paint, [x, y]: [f32; 2], side: f32| {
+        let _icon = crate::ui::kit::icon::font_size(ui, side);
+        let width = ui.calc_text_size(glyph)[0];
+        let left = (x + (side - width) * 0.5).round();
+        dl.add_text([left, y], theme::ink(t::LINK), glyph);
+    };
+    empty_contents(ui, area, title, hint, button, (!glyph.is_empty()).then_some(draw_icon), true)
+}
+
+fn empty_contents(
+    ui: &Ui,
+    [w, h]: [f32; 2],
+    words: &str,
+    hint: &str,
+    button: Option<(Button<'_>, Option<String>)>,
+    draw_icon: Option<impl FnOnce(&theme::Paint, [f32; 2], f32)>,
+    card: bool,
+) -> bool {
+    let (words, hint) = (plain::shown(words), plain::shown(hint));
+    let [x, y] = ui.cursor_screen_pos();
+    let pad = if card { space::dialog_margin() } else { space::edge() };
+    let width = (w - 2.0 * pad).clamp(1.0, size::EMPTY_WIDTH);
+    let mid_x = |line_width: f32| (x + (w - line_width) * 0.5).round();
+    let room = (h - 2.0 * pad).max(0.0);
+    let button_w = button.as_ref().map_or(0.0, |(button, _)| button.natural(ui));
+    let button_h = button.as_ref().map_or(0.0, |_| size::button());
+    let text_room = (room - button_h - space::word()).max(0.0);
+    let caption_h = ui.text_line_height();
+    let max_lines = ((text_room - size::row() - space::icon()) / caption_h).floor() as usize;
+    let (lines, cut) = empty_lines(ui, &hint, width, max_lines.min(3));
+    let title = crate::ui::kit::words::fit(ui, &words, width);
+    let cut = cut || title != words.as_ref();
+    let title_h = if text_room >= size::row() { size::row() } else { 0.0 };
+    let rows_h = if lines.is_empty() { 0.0 } else { space::icon() + lines.len() as f32 * caption_h };
+    let gap = if button.is_some() && title_h > 0.0 { space::word() } else { 0.0 };
+    let without_icon = title_h + rows_h + gap + button_h;
+    let icon_h = if draw_icon.is_some() && room >= without_icon + size::CHIP + space::word() { size::CHIP + space::word() } else { 0.0 };
+    let total = without_icon + icon_h;
+    let mut at = y + ((h - total) * 0.5).max(0.0).round();
+    let dl = theme::paint();
+    if card && total > 0.0 {
+        let used = lines.iter().map(|line| ui.calc_text_size(line)[0])
+            .fold(ui.calc_text_size(&title)[0].max(button_w).max(icon_h), f32::max);
+        let a = [(mid_x(used) - pad).max(x), (at - pad).max(y)];
+        let b = [(mid_x(used) + used + pad).min(x + w), (at + total + pad).min(y + h)];
+        fill(&dl, a, b, t::DOCUMENT);
+        line(&dl, a, b, t::LINE);
+        super::overlay::keep_out(ui, [a[0], a[1], b[0], b[1]]);
+    }
+    if let Some(draw) = draw_icon.filter(|_| icon_h > 0.0) {
+        draw(&dl, [mid_x(size::CHIP), at], size::CHIP);
+        at += icon_h;
+    }
+    let draw_words = |words: &str, y: f32, height: f32, ink| {
+        let size = ui.calc_text_size(words);
+        let left = mid_x(size[0]);
+        text(ui, &dl, left, y, height, size[0], ink, words);
+        if card {
+            super::overlay::record_overlay(words, [left, crate::ui::kit::words::text_top(ui, y, height)], size);
+        }
+    };
+    if title_h > 0.0 {
+        draw_words(&title, at, title_h, t::TEXT);
+        for (i, row) in lines.iter().enumerate() {
+            draw_words(row, at + title_h + space::icon() + i as f32 * caption_h, caption_h, t::DIM);
+        }
+        at += title_h + rows_h + gap;
+    }
+    if cut && ui.is_mouse_hovering_rect([x, y], [x + w, at]) {
+        ui.tooltip_text(format!("{words} · {hint}"));
     }
     let mut hit = false;
-    if let Some((words, does, key)) = act {
-        let button = Button::new(id, words, does).key(key);
-        ui.set_cursor_screen_pos([mid(button.natural(ui)), at + space::WORD]);
+    if let Some((button, audit_label)) = button.filter(|_| room >= button_h && button_w <= width) {
+        ui.set_cursor_screen_pos([mid_x(button_w), at]);
         hit = button.show(ui);
+        if let Some(audit_label) = audit_label {
+            super::audit::record(super::audit::Kind::Action, &audit_label);
+        }
     }
     ui.set_cursor_screen_pos([x, y]);
-    ui.dummy(area);
+    ui.dummy([w, h]);
     hit
+}
+
+fn empty_lines(ui: &Ui, hint: &str, width: f32, max: usize) -> (Vec<String>, bool) {
+    let mut rows = Vec::<String>::new();
+    let mut cut = false;
+    for word in hint.split_whitespace() {
+        if let Some(row) = rows.last_mut() {
+            let extended = format!("{row} {word}");
+            if ui.calc_text_size(&extended)[0] <= width {
+                *row = extended;
+                continue;
+            }
+        }
+        if rows.len() == max {
+            if let Some(last) = rows.last_mut() {
+                *last = crate::ui::kit::words::fit(ui, &format!("{last}…"), width);
+            }
+            return (rows, true);
+        }
+        let fitted = crate::ui::kit::words::fit(ui, word, width);
+        cut |= fitted != word;
+        rows.push(fitted);
+    }
+    (rows, cut)
+}
+
+#[cfg(all(test, feature = "native"))]
+mod empty_tests {
+    use super::*;
+
+    #[test]
+    fn empty_preview_reserves_the_action_even_when_short() {
+        let _turn = crate::headless::ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
+        let (mut ctx, _fonts) = crate::context(None);
+        ctx.font_atlas().try_claim_legacy_renderer().unwrap().build();
+        ctx.io_mut().set_display_size([640.0, 480.0]);
+        ctx.io_mut().set_delta_time(1.0 / 60.0);
+        let ui = ctx.frame();
+        crate::probe::begin();
+        ui.window("Preview")
+            .size([360.0, 360.0], dear_imgui_rs::Condition::Always)
+            .build(|| {
+                for (id, h) in [("short", 64.0), ("full", 200.0)] {
+                    let [x, y] = ui.cursor_screen_pos();
+                    super::super::audit::begin();
+                    let cmd = EmptyAction { label: "Enable Live World", id, does: "Starts it", off: None };
+                    assert!(!empty_card(ui, [240.0, h], theme::icon::MAP, "Live World is off",
+                        "Preview this level while the simulation stays paused.", Some(cmd)));
+                    let rows = super::super::overlay::overlay_texts();
+                    assert_eq!(rows.is_empty(), id == "short");
+                    let bounds = [x + 12.0, y + 12.0, x + 228.0, y + h - 12.0];
+                    assert!(super::super::overlay::check_overlay(&rows, Some(bounds)).is_empty());
+                    let cmd = crate::probe::items().into_iter().find(|i| i.label.ends_with(&format!("###{id}"))).unwrap();
+                    let [l, t, r, b] = cmd.rect;
+                    assert!(l >= bounds[0] && r <= bounds[2] && t >= bounds[1] && b <= bounds[3]);
+                    assert!(rows.iter().all(|row| row.rect[3] < t));
+                }
+            });
+        let _ = ctx.render_legacy();
+    }
 }

@@ -204,7 +204,7 @@ pub(super) fn flare(l: &Lens, aspect: f32, picture: Option<TextureId>, out: &mut
             out.extend((0..4).map(|n| Over::Line { from: c[n], to: c[(n + 1) % 4], ink }));
         }
     };
-    put(from, 0.12, [1.0; 4]);
+    put(from, 0.12, t::MARK);
     for r in &l.reflections {
         let at = [0, 1].map(|i| from[i] + (to[i] - from[i]) * r.position);
         let bright = r.brightness[0].max(r.brightness[1]).clamp(0.05, 1.0);

@@ -315,7 +315,7 @@ fn the_clouds_are_dragged_in_the_sky_and_hidden_from_it() {
     let (mut app, mut api) = ready(&t);
     sky_package(&t, &mut app);
     call(&mut api, &mut app, m::CLOUDS_SAVE, json!({"add": true, "write": true}));
-    clouds::set_fields(&mut app, &[("altitude", Some(2_000.0)), ("paint_shape", Some(0.0))], "clouds", true).unwrap();
+    clouds::set_fields(&mut app, &[("altitude", Some(2_000.0)), ("own_place", Some(1.0))], "clouds", true).unwrap();
     let was = clouds::drawn(&mut app).unwrap();
     app.sky_pick(vec![Item::Volume]);
     app.sky_list.turns = Turns::Picked;
@@ -349,8 +349,11 @@ fn the_clouds_are_dragged_in_the_sky_and_hidden_from_it() {
     clouds::show_over(&mut app);
     assert_eq!(clouds::drawn(&mut app), Some(was));
 
-    clouds::set_fields(&mut app, &[("paint_shape", Some(1.0))], "clouds", true).unwrap();
-    assert!(app.sky_turn_begin(way(0.0)).is_err(), "the painted sky places them");
+    clouds::set_fields(&mut app, &[("own_place", Some(0.0))], "clouds", true).unwrap();
+    sky_clouds::note_drawn(true, true);
+    let held = app.sky_turn_begin(way(0.0));
+    sky_clouds::note_drawn(false, false);
+    assert!(held.is_err(), "the painted sky places them");
 }
 
 /// An item with no `clds` tag in the open map draws at once: Add clouds
@@ -392,7 +395,7 @@ fn clouds_style_shapes_the_clds_tag_and_render_draws_it() {
     let refused = api.call(&mut app, m::CLOUDS_RENDER, json!({"path": out, "size": [96, 54]}));
     assert!(matches!(code_of(refused), code::REFUSED | code::NO_GPU), "no clds tag");
     let v = call(&mut api, &mut app, m::CLOUDS_STYLE, json!({}));
-    assert_eq!(v["styles"].as_array().map(Vec::len), Some(10), "{v}");
+    assert_eq!(v["styles"].as_array().map(Vec::len), Some(9), "{v}");
     assert_eq!(v["styles"][1]["label"], "Nimbus");
 
     call(&mut api, &mut app, m::CLOUDS_SAVE, json!({"add": true, "write": true}));
@@ -753,7 +756,6 @@ bodies:
   - {kind: ring, art: {shader: 'skies\coag\shaders\coag_ring'}}
   - {kind: planet, art: {shader: 'skies\coag\shaders\coag_moon'}}
   - {kind: moon, art: {shader: 'skies\coag\shaders\coag_moon2'}}
-layers: {cloud: multiplayer}
 ";
     std::fs::write(sky.join("tags/delta.skyp.yaml"), delta).unwrap();
     let moon = r"format: 1
@@ -782,7 +784,8 @@ fn a_preset_pick_round_trips_and_reset_takes_the_dials_back() {
     let list = v["sky"]["presets"].as_array().unwrap();
     assert_eq!(list.len(), 2, "{v}");
     let delta = list.iter().find(|p| p["name"] == "delta").unwrap();
-    assert_eq!((delta["own"].clone(), delta["family"].clone(), delta["layers"].clone()), (json!(true), json!("Halo 2"), json!(["clouds"])));
+    assert_eq!((delta["own"].clone(), delta["family"].clone()), (json!(true), json!("Halo 2")));
+    assert_eq!(delta["layers"], json!([]), "the painted clouds belong to the level");
     assert_eq!(delta["bodies"], json!(["ring", "planet", "moon"]));
     let other = list.iter().find(|p| p["name"] == "moon_only").unwrap();
     assert_eq!((other["own"].clone(), other["bodies"].clone()), (json!(false), json!(["moon"])));

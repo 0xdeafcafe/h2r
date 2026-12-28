@@ -9,16 +9,18 @@ use dear_imgui_rs::Ui;
 use super::lines::Lines;
 use super::{Ears, Sound, draft, draft_mut, keep, no_say, say_it, secs, tell, wave};
 use crate::app::announcer::Said;
-use crate::app::new_line::{Asked, Take};
+use crate::app::new_line::Take;
 use crate::app::voice_batch::RowState;
 use crate::app::voice_cast::pronouns;
 use crate::app::voice_takes::{MAX_TAKES, STOPPED, engine_of};
 use crate::app::voices::{Pane as Shows, envelope};
 use crate::app::{Action, App};
 use crate::theme;
+use crate::ui::kit::bar;
 use crate::ui::kit::button::{Button, Tone, Tool};
 use crate::ui::kit::feedback::{self, Level};
 use crate::ui::kit::field::{self, Change, Number, Slider, TagField, TagHit};
+use crate::ui::kit::form::layout::{field_column, field_row};
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::menu::{self, MenuRow};
 use crate::ui::kit::tips::{Bound, Tip};
@@ -30,8 +32,6 @@ use crate::voice::{Engine, SPEED_RANGE, readable};
 const WORDS_H: f32 = 72.0;
 /// Under this what is going on goes under the words, not beside them.
 const BESIDE: f32 = 620.0;
-/// Under this how it is said goes under the buttons.
-const ONE_ROW: f32 = 860.0;
 const LIKE_W: f32 = 216.0;
 const TAKES_W: f32 = 48.0;
 const SPEED_W: f32 = 120.0;
@@ -42,7 +42,7 @@ const LIKE: &str = "##voice-like-list";
 /// Bars of a take's waveform, and how many takes are kept drawn.
 const BARS: usize = 64;
 const WAVES: usize = 64;
-/// How many lines the Chat writes at once.
+/// How many lines the assistant writes at once.
 const WRITES: usize = 4;
 
 #[derive(Default)]
@@ -79,7 +79,7 @@ impl Say {
         let [x, _] = ui.cursor_screen_pos();
         self.words(cx, voice, w);
         let why = no_say(cx.app, voice);
-        self.how(cx, voice, w, why.as_deref());
+        self.how(cx, voice, why.as_deref());
         if let Some(why) = why {
             let y = ui.cursor_screen_pos()[1];
             let go = Button::new("voice-to-setup", "Set up", "Shows what the voice needs").width(72.0);
@@ -119,8 +119,8 @@ impl Say {
 
         let at = if beside { [x + w - right, y] } else { [x, y + size::ROW + WORDS_H + GAP] };
         ui.set_cursor_screen_pos(at);
-        over(ui, "What is happening, for the Chat to write from", right);
-        let tip = Tip::new("What is happening", "Where they are and what just went on. The Chat writes lines that fit it; the voice does not read it");
+        over(ui, "What is happening, for the assistant to write from", right);
+        let tip = Tip::new("What is happening", "Where they are and what just went on. The assistant writes lines that fit it; the voice does not read it");
         if field::area(ui, "voice-scene", tip, &mut scene, [right, WORDS_H])
             && let Some(d) = draft_mut(cx.app, voice)
         {
@@ -130,80 +130,75 @@ impl Say {
     }
 
     /// Say it, and how.
-    fn how(&mut self, cx: &mut Cx<'_, '_>, voice: &str, w: f32, why: Option<&str>) {
+    fn how(&mut self, cx: &mut Cx<'_, '_>, voice: &str, why: Option<&str>) {
         let ui = cx.ui;
-        let [x, y] = ui.cursor_screen_pos();
+        let x = ui.cursor_screen_pos()[0];
         let (empty, busy, how) = match draft(cx.app, voice) {
             Some(d) => (d.text.trim().is_empty(), d.busy(), d.how.clone()),
             None => (true, false, Default::default()),
         };
         let off = why.or(busy.then_some("Its takes are being said")).or(empty.then_some("Type the line first"));
         let does = "Makes the takes. The same words again make new ones, and those before stay in the list";
-        if Button::new("voice-say", "Say it", does).icon(Icon::Play).tone(Tone::Primary).key(Bound::Panel("Say the line")).off(off).show(ui) {
-            say_it(cx.app, voice);
-        }
-        ui.same_line_with_spacing(0.0, GAP);
-        self.write(cx, voice);
+        bar::action_group_spaced(ui, space::word(), |row| {
+            if row.show(Button::new("voice-say", "Say it", does).icon(Icon::Play).tone(Tone::Primary).key(Bound::Panel("Say the line")).off(off)) {
+                say_it(cx.app, voice);
+            }
+            self.write(cx, voice, row);
 
-        let fixed = "Takes".len() as f32 * 7.0 + TAKES_W + "Speed".len() as f32 * 7.0 + SPEED_W + 3.0 * GAP;
-        let mut at = if w >= ONE_ROW {
-            let named = ui.calc_text_size("Sounds like")[0].ceil() + space::ICON + LIKE_W;
-            [x + w - named - 2.0 * GAP - fixed, y]
-        } else {
-            [x, y + size::BUTTON + GAP]
-        };
-        let mut named = |words: &str, w: f32, draw: &mut dyn FnMut()| {
-            let said = ui.calc_text_size(words)[0].ceil();
-            text(ui, &theme::paint(), at[0], at[1], size::FIELD, said + 1.0, t::LABEL, words);
-            ui.set_cursor_screen_pos([at[0] + said + space::ICON, at[1]]);
-            draw();
-            at[0] += said + space::ICON + w + 2.0 * GAP;
-        };
-        named("Sounds like", LIKE_W, &mut || self.like(cx, voice, how.like.as_deref(), busy));
-        let mut takes = how.takes as f32;
-        named("Takes", TAKES_W, &mut || {
-            let tip = Tip::new("Takes", "How many ways it is said, to pick the best from");
-            let field = Number::new("voice-takes", tip, TAKES_W).ends([1.0, MAX_TAKES as f32]).step(0.05, 0);
-            if field.show(ui, &mut takes)
-                && let Some(d) = draft_mut(cx.app, voice)
-            {
-                d.how.takes = (takes.round() as usize).clamp(1, MAX_TAKES);
-            }
+            let like_col = field_column(ui, &[("Sounds like", "")]);
+            row.item(like_col + LIKE_W, |ui| {
+                field_row(ui, "Sounds like", "", like_col, |w| {
+                    self.like(cx, voice, how.like.as_deref(), busy, w.min(LIKE_W));
+                });
+            });
+            let takes_col = field_column(ui, &[("Takes", "")]);
+            let mut takes = how.takes as f32;
+            row.item(takes_col + size::FORM_INLINE_MIN.max(TAKES_W), |ui| {
+                field_row(ui, "Takes", "", takes_col, |w| {
+                    let tip = Tip::new("Takes", "How many ways it is said, to pick the best from");
+                    let field = Number::new("voice-takes", tip, w.min(TAKES_W)).ends([1.0, MAX_TAKES as f32]).step(0.05, 0);
+                    if field.show(ui, &mut takes)
+                        && let Some(d) = draft_mut(cx.app, voice)
+                    {
+                        d.how.takes = (takes.round() as usize).clamp(1, MAX_TAKES);
+                    }
+                });
+            });
+            let speed_col = field_column(ui, &[("Speed", "")]);
+            let mut speed = how.speed;
+            row.item(speed_col + size::FORM_INLINE_MIN.max(SPEED_W), |ui| {
+                field_row(ui, "Speed", "", speed_col, |w| {
+                    let does = if how.like.is_some() { "How fast it is said" } else { "How fast it is said. Each take goes a little about it" };
+                    let slider = Slider {
+                        id: "voice-speed",
+                        tip: Tip::new("Speed", does),
+                        width: w.min(SPEED_W),
+                        ends: [SPEED_RANGE.0, SPEED_RANGE.1],
+                        decimals: 2,
+                        unit: "×",
+                        usual: 1.0,
+                        off: None,
+                    };
+                    if slider.show(ui, &mut speed)
+                        && let Some(d) = draft_mut(cx.app, voice)
+                    {
+                        d.how.speed = speed;
+                    }
+                });
+            });
         });
-        let mut speed = how.speed;
-        named("Speed", SPEED_W, &mut || {
-            let does = if how.like.is_some() { "How fast it is said" } else { "How fast it is said. Each take goes a little about it" };
-            let slider = Slider {
-                id: "voice-speed",
-                tip: Tip::new("Speed", does),
-                width: SPEED_W,
-                ends: [SPEED_RANGE.0, SPEED_RANGE.1],
-                decimals: 2,
-                unit: "\u{d7}",
-                usual: 1.0,
-                off: None,
-            };
-            if slider.show(ui, &mut speed)
-                && let Some(d) = draft_mut(cx.app, voice)
-            {
-                d.how.speed = speed;
-            }
-        });
-        let under = if w >= ONE_ROW { y } else { y + size::BUTTON + GAP };
-        end_at(ui, [x, under + size::BUTTON + GAP]);
+        end_at(ui, [x, ui.item_rect_max()[1] + space::word()]);
     }
 
-    /// Ask the Chat for lines.
-    fn write(&self, cx: &mut Cx<'_, '_>, voice: &str) {
-        let ui = cx.ui;
-        let d = draft(cx.app, voice).map(|d| (d.id, d.context.trim().is_empty(), d.asked()));
+    /// Ask the assistant for lines.
+    fn write(&self, cx: &mut Cx<'_, '_>, voice: &str, row: &mut bar::ActionGroup<'_>) {
+        let d = draft(cx.app, voice).map(|d| (d.id, d.context.trim().is_empty()));
         let off = match &d {
-            None | Some((_, true, _)) => Some("Say what is happening first"),
-            Some((_, _, Some(Asked::Sending))) => Some("The Chat is being asked"),
+            None | Some((_, true)) => Some("Say what is happening first"),
             _ => None,
         };
-        let does = "Asks the Chat for a few lines that fit what is happening. They come up here to pick from";
-        if Button::new("voice-write", "Write me some", does).icon(Icon::Chat).off(off).show(ui)
+        let does = "Asks the assistant for a few lines that fit what is happening. They come up here to pick from";
+        if row.show(Button::new("voice-write", "Write me some", does).icon(Icon::Chat).off(off))
             && let Some((id, ..)) = d
         {
             let done = cx.app.new_line_write(id, WRITES, None);
@@ -212,7 +207,7 @@ impl Say {
     }
 
     /// The real line whose way of saying it is copied.
-    fn like(&mut self, cx: &mut Cx<'_, '_>, voice: &str, now: Option<&str>, busy: bool) {
+    fn like(&mut self, cx: &mut Cx<'_, '_>, voice: &str, now: Option<&str>, busy: bool, width: f32) {
         let ui = cx.ui;
         let their = pronouns(voice).their;
         let fish = engine_of(voice) == Engine::Fish;
@@ -232,7 +227,7 @@ impl Say {
             class: "snd!",
             missing: !path.is_empty() && id.is_none(),
             takes: &["snd!"],
-            width: LIKE_W,
+            width,
             change: Change::None,
             off,
         };
@@ -258,7 +253,7 @@ impl Say {
             let find = self.typed.to_lowercase();
             let rows = cx.app.voice_real_lines(voice);
             let hits: Vec<_> = rows.iter().filter(|l| l.tag.to_lowercase().contains(&find) || l.words.as_ref().is_some_and(|w| w.to_lowercase().contains(&find))).collect();
-            scroll(ui, "##voice-like-rows", [W, hits.len().clamp(1, 12) as f32 * size::MENU_ROW], || {
+            scroll(ui, "##voice-like-rows", [W, hits.len().clamp(1, 12) as f32 * size::dialog_row()], || {
                 if hits.is_empty() {
                     menu::group(ui, "No line of this voice on this level has them");
                 }
@@ -404,15 +399,16 @@ fn tile(ui: &Ui, app: &App, draft: u64, take: &Take, loud: Option<&[u8]>, at: [f
     // The foot: what can be done with it.
     ui.set_cursor_screen_pos([left, top]);
     let wait = matches!(take.state, RowState::Queued | RowState::Running).then_some("It is being said");
-    let does = "Puts it in the package as a sound, with its words and its lip movement";
-    if Button::new(&format!("voice-take-{n}-keep"), "Keep", does).icon(Icon::Done).key(Bound::Panel("Keep the take, or open the line")).off(off).show(ui) {
-        hit = Some(Pressed::Keep);
-    }
-    ui.same_line_with_spacing(0.0, space::ICON);
-    let does = "Says the same words another way. This one stays in the list";
-    if Button::new(&format!("voice-take-{n}-again"), "Again", does).icon(Icon::Refresh).key(Bound::Panel("Say the take again")).off(wait).show(ui) {
-        hit = Some(Pressed::Again);
-    }
+    bar::action_group_spaced(ui, space::icon(), |row| {
+        let does = "Puts it in the package as a sound, with its words and its lip movement";
+        if row.show(Button::new(&format!("voice-take-{n}-keep"), "Keep", does).icon(Icon::Done).key(Bound::Panel("Keep the take, or open the line")).off(off)) {
+            hit = Some(Pressed::Keep);
+        }
+        let does = "Says the same words another way. This one stays in the list";
+        if row.show(Button::new(&format!("voice-take-{n}-again"), "Again", does).icon(Icon::Refresh).key(Bound::Panel("Say the take again")).off(wait)) {
+            hit = Some(Pressed::Again);
+        }
+    });
     ui.set_cursor_screen_pos([right - size::TOOL, top - 2.0]);
     let does = "Plays one of the voice's real lines, then this take";
     let beside = Sound::Beside(draft, n);
@@ -422,14 +418,13 @@ fn tile(ui: &Ui, app: &App, draft: u64, take: &Take, loud: Option<&[u8]>, at: [f
     hit
 }
 
-/// What the Chat wrote, to pick from.
+/// What the assistant wrote, to pick from.
 fn written(cx: &mut Cx<'_, '_>, voice: &str, w: f32) {
     let ui = cx.ui;
-    let Some((id, asked, text, variants)) = draft(cx.app, voice).map(|d| (d.id, d.asked(), d.text.clone(), d.variants.clone())) else { return };
+    let Some((id, asked, text, variants)) = draft(cx.app, voice).map(|d| (d.id, d.asked, d.text.clone(), d.variants.clone())) else { return };
     let [x, _] = ui.cursor_screen_pos();
     match asked {
-        Some(Asked::Failed(why)) => feedback::message(ui, Level::Warning, &readable(&why), w),
-        Some(_) if variants.is_empty() => feedback::message(ui, Level::Info, "The Chat is writing. Its lines come up here", w),
+        true if variants.is_empty() => feedback::message(ui, Level::Info, "The assistant is writing. Its lines come up here", w),
         _ if variants.is_empty() => return,
         _ => {}
     }
@@ -460,11 +455,12 @@ fn kept(cx: &mut Cx<'_, '_>, voice: &str, w: f32) {
     for (i, k) in kept.iter().enumerate() {
         let y = ui.cursor_screen_pos()[1];
         let words = format!("Take {} is in {} as {}", k.take, k.package, crate::voice::dataset::leaf(&k.tag));
-        const SHOW: f32 = 96.0;
-        feedback::message(ui, Level::Done, &words, w - SHOW - GAP);
-        ui.set_cursor_screen_pos([x + w - SHOW, y]);
-        let does = "Shows its file in the Finder";
-        if Button::new(&format!("voice-kept-{i}"), "Show in Finder", does).tone(Tone::Link).width(SHOW).show(ui) {
+        let id = format!("voice-kept-{i}");
+        let show = Button::new(&id, host_shell::words::show_in_manager(), "Shows its file in the Finder").tone(Tone::Link);
+        let show_w = show.natural(ui);
+        feedback::message(ui, Level::Done, &words, w - show_w - GAP);
+        ui.set_cursor_screen_pos([x + w - show_w, y]);
+        if show.width(show_w).show(ui) {
             cx.actions.push(Action::RevealPath(k.file.clone()));
         }
         end_at(ui, [x, y + size::ROW]);

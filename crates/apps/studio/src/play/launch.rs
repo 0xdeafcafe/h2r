@@ -39,6 +39,8 @@ use agent_proto::discover::is_socket;
 pub struct PackageMap {
     pub level: String,
     dir: std::sync::Arc<tempfile::TempDir>,
+    setup: Option<Box<super::setup::Setup>>,
+    package_id: Option<String>,
 }
 
 impl PackageMap {
@@ -49,14 +51,40 @@ impl PackageMap {
             return Err(std::io::Error::new(std::io::ErrorKind::InvalidInput, "expected a map file name"));
         }
         let dir = tempfile::Builder::new().prefix("h2-studio-package-").tempdir()?;
-        Ok(Self { level: level.to_owned(), dir: std::sync::Arc::new(dir) })
+        Ok(Self { level: level.to_owned(), dir: std::sync::Arc::new(dir), setup: None, package_id: None })
     }
 
     pub fn dir(&self) -> &Path {
         self.dir.path()
     }
 
-    pub(super) fn launch_level(&self, disc: &Path, data: &Path) -> Result<String, String> {
+    /// This package's own Play setup, independent of the open document.
+    pub fn with_setup(mut self, setup: super::setup::Setup) -> Self {
+        self.setup = Some(Box::new(setup));
+        self
+    }
+
+    /// Look up the owning package's saved mix when no explicit setup is supplied.
+    pub fn with_package_id(mut self, id: &str) -> Self {
+        self.package_id = Some(id.to_owned());
+        self
+    }
+
+    pub(super) fn setup(&self, app: &crate::App) -> Result<Option<super::setup::Setup>, String> {
+        if let Some(setup) = &self.setup {
+            return Ok(Some((**setup).clone()));
+        }
+        let Some(id) = self.package_id.as_deref() else { return Ok(None) };
+        let sandbox = crate::sandbox_library::selected_for(app, Some(id), None, None)?;
+        sandbox.as_deref().map(super::setup::for_id).transpose()
+    }
+
+    pub(super) fn launch_level(
+        &self,
+        disc: &Path,
+        data: &Path,
+        validate: impl FnOnce(&str, map::CacheType) -> Result<(), String>,
+    ) -> Result<String, String> {
         let built = self.dir().join(format!("{}.map", self.level));
         let header = {
             let failed = |e| format!("reading {}: {e}", built.display());
@@ -65,8 +93,17 @@ impl PackageMap {
             map::Header::read_region(&mut file, 0, size)
                 .map_err(|e| format!("reading the built package map {}: {e}", built.display()))?
         };
-        let level =
-            resolve_launch_level(disc, data, &self.level, &header.name, &header.scenario_path)?.name;
+        let level = match find_launch_level(disc, data, &self.level, &header.name, &header.scenario_path)? {
+            Ok((level, _)) => level.name,
+            // A map that stands in for none of the disc's opens from its
+            // own tags, as a document of one does ([`tags_launch`]).
+            Err(why) => {
+                let level = boot::level_boot::tags_request(Some(self.dir()), Some(data), &self.level, Default::default());
+                level.ok_or(why)?;
+                self.level.clone()
+            }
+        };
+        validate(&level, header.cache_type)?;
         if level != self.level {
             std::fs::rename(&built, self.dir().join(format!("{level}.map")))
                 .map_err(|e| format!("preparing the override for {level}: {e}"))?;
@@ -80,6 +117,7 @@ impl PackageMap {
 impl PartialEq for PackageMap {
     fn eq(&self, other: &Self) -> bool {
         self.dir() == other.dir() && self.level == other.level
+            && self.setup == other.setup && self.package_id == other.package_id
     }
 }
 
@@ -191,6 +229,7 @@ pub fn locate_h2_from(given: Option<&Path>, exe: Option<&Path>) -> Option<H2Foun
             }
         }
     }
+    // The lab host's copy, which only a Mac has.
     let home = PathBuf::from(std::env::var_os("HOME")?);
     let path = home.join("Library/Caches/h2recomp/lab/bin/h2");
     usable(&path, &mut skipped).then_some(H2Found { path, skipped })
@@ -242,7 +281,7 @@ pub(super) fn write_launch_copy(
     dir: &Path,
     variant: Option<&str>,
 ) -> Result<String, String> {
-    prepare_map(session, disc, data, dir, variant, super::setup::Sandbox::Native, None).map(|(name, _)| name)
+    prepare_map(session, disc, data, dir, variant, None, None).map(|(name, _)| name)
 }
 
 /// Apply and launch must agree on the installed level, including aliases.
@@ -264,7 +303,7 @@ pub(super) fn prepare_map(
     data: &Path,
     dir: &Path,
     variant: Option<&str>,
-    sandbox: super::setup::Sandbox,
+    sandbox: Option<(&crate::App, &super::setup::Sandbox)>,
     ready: Option<super::warm_copy::Ready>,
 ) -> Result<(String, bool), String> {
     let document = session.map_name().ok_or("open a scenario first")?;
@@ -273,14 +312,16 @@ pub(super) fn prepare_map(
             if let Some(text) = variant {
                 level.set_variant(text).map_err(|e| e.to_string())?;
             }
-            if super::setup::preview::from_store(session, disc, data, &level.name, sandbox.id())? {
+            if let Some((app, sandbox)) = sandbox
+                && super::setup::preview::from_store(app, disc, data, &level.name, sandbox)?
+            {
                 return Ok((level.name, true));
             }
             place_copy(session, &stem, dir, ready)?;
             (level, stem)
         }
         Err(why) => {
-            if sandbox != super::setup::Sandbox::Native {
+            if sandbox.is_some() {
                 return Err(format!("{document} needs Map native. {why}"));
             }
             let mut level = tags_launch(session, data, dir, document, ready).ok_or(why)?;
@@ -366,19 +407,9 @@ fn tags_launch(
 
 /// Prefer the name the document was opened with. For a renamed file, both
 /// identities in the header must agree if both identify a launchable level.
-fn resolve_launch_level(
-    disc: &Path,
-    data: &Path,
-    document: &str,
-    cache: &str,
-    scenario: &str,
-) -> Result<boot::level_boot::Request, String> {
-    find_launch_level(disc, data, document, cache, scenario)?.map(|(level, _)| level)
-}
-
-/// [`resolve_launch_level`], with a level that is not the disc's or an
-/// installed campaign's kept apart (the inner `Err`, with its reason) from a
-/// disc that cannot answer or two levels that disagree (the outer `Err`).
+/// A level that is not the disc's or an installed campaign's is kept apart
+/// (the inner `Err`, with its reason) from a disc that cannot answer or two
+/// levels that disagree (the outer `Err`).
 fn find_launch_level(
     disc: &Path,
     data: &Path,
@@ -546,6 +577,47 @@ pub struct Launch {
     /// --editor`, the film's game on its own map
     /// (docs/apps/studio/films.md, "The film player").
     pub film: Option<PathBuf>,
+    /// The level is the original Xbox's file, and nothing of ours is on
+    /// ([`ORIGINAL_SETS`], [`ORIGINAL_OFF`];
+    /// docs/apps/studio/xbox-export.md, "Play it as the original has it").
+    pub original: bool,
+    /// `--variant`: a game type as it is on the disc.
+    pub stock_variant: Option<&'static str>,
+}
+
+/// The settings the original's own picture is, for its one run: each is what
+/// `h2` calls the game's own. `scripts/xbox-boot-check.sh` has them and
+/// [`ORIGINAL_OFF`] too: change both together.
+pub const ORIGINAL_SETS: [&str; 8] = [
+    "graphics.preset=retail",
+    "graphics.lighting=retail",
+    "graphics.clouds=off",
+    "graphics.fov=70",
+    "graphics.lod_distance=retail",
+    "graphics.hud_position=centered",
+    "graphics.fps=30",
+    "game.sandbox=native",
+];
+/// What this build adds to a multiplayer game by itself, switched off for it
+/// (`H2_FEATURES`, docs/runtime/switches.md).
+pub const ORIGINAL_OFF: &str =
+    "-rules,-game-variants,-pogo,-superbounce,-superbounce-assist,-match-time-of-day,-medal-announcer";
+
+/// Use the game's existing run-scoped axis settings when they can describe
+/// the whole mix. A source from a local package needs the full-ID override.
+fn sandbox_args(sandbox: &super::setup::Sandbox) -> Vec<String> {
+    use vfs::level_map::Mix;
+
+    if Mix::is_mix(sandbox.id()) {
+        let mix = sandbox.mix();
+        let axes = mix.axes();
+        if axes.iter().all(|(_, id)| matches!(*id, "native" | "halo1" | "halo2" | "halo3" | "campaign-evolved")) {
+            return boot::setting_defs::SANDBOX_ALL.into_iter().zip(axes)
+                .flat_map(|(setting, (_, id))| ["--set".to_owned(), format!("{}={id}", setting.key)])
+                .collect();
+        }
+    }
+    vec!["--set".to_owned(), format!("game.sandbox={}", sandbox.id())]
 }
 
 impl Launch {
@@ -569,11 +641,15 @@ impl Launch {
             // window's rate, not the player's Frame Rate setting (30 by
             // default, the game's own), so a camera move in the World is as
             // smooth as Studio's own drawing. For this run only.
-            if let Some(sandbox) = self.sandbox {
-                args.extend(["--set".to_owned(), format!("game.sandbox={}", sandbox.id())]);
+            if self.original {
+                args.extend(ORIGINAL_SETS.iter().flat_map(|set| ["--set".to_owned(), (*set).to_owned()]));
+            } else {
+                if let Some(sandbox) = &self.sandbox {
+                    args.extend(sandbox_args(sandbox));
+                }
+                let fps = editor_fps(super::picture::display_hz());
+                args.extend(["--set".to_owned(), format!("graphics.fps={fps}")]);
             }
-            let fps = editor_fps(super::picture::display_hz());
-            args.extend(["--set".to_owned(), format!("graphics.fps={fps}")]);
             args.push("--editor".to_owned());
             // The light engine (docs/apps/studio/game-view.md, "The one
             // session"): the tool reads the picture and the meters, so no
@@ -601,6 +677,9 @@ impl Launch {
         if let Some(path) = &self.variant_file {
             args.extend(["--game-variant".to_owned(), path.display().to_string()]);
         }
+        if let Some(name) = self.stock_variant {
+            args.extend(["--variant".to_owned(), name.to_owned()]);
+        }
         if let Some(bots) = self.bots.filter(|_| self.editor) {
             args.extend([
                 "--bots".to_owned(),
@@ -624,6 +703,11 @@ impl Launch {
         )];
         if let Some(d) = &self.map_dir {
             env.push(("H2_MAP_DIR".to_owned(), d.display().to_string()));
+        }
+        if self.original {
+            // What the person has switched off stays off.
+            let theirs = std::env::var("H2_FEATURES").ok().filter(|v| !v.trim().is_empty());
+            env.push(("H2_FEATURES".to_owned(), theirs.into_iter().chain([ORIGINAL_OFF.to_owned()]).collect::<Vec<_>>().join(",")));
         }
         if self.editor {
             // The game is Studio's: it ends when this process goes
@@ -719,7 +803,7 @@ impl Launch {
             writeln!(out, "studio: {} It starts without {set}; rebuild h2 to have it.", super::h2_settings::older(set.split('=').next().unwrap_or(set)))?;
         }
         let err = out.try_clone()?;
-        std::process::Command::new(prog)
+        std::process::Command::new(super::running_copy::of(&prog)?)
             .args(args)
             // A store-built sandbox must reach the level backend even when
             // the parent inherited an override. Explicit copies follow.
@@ -927,18 +1011,17 @@ pub fn sockets_in(dir: &Path) -> Vec<PathBuf> {
 mod tests {
     #[test]
     fn find_h2_takes_the_binary_beside_the_editor() {
-        let dir = std::env::temp_dir().join(format!("h2-find-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
-        let h2 = dir.join("h2");
-        std::fs::write(&h2, b"").unwrap();
-        let exe = dir.join("h2studio");
         if std::env::var_os("H2_BIN").is_some_and(|v| !v.is_empty()) {
             return; // $H2_BIN wins over the editor's directory
         }
-        assert_eq!(super::find_h2_from(None, Some(&exe)), Some(h2.clone()));
-        let given = dir.join("named-h2");
+        let dir = tempfile::tempdir().unwrap();
+        let h2 = dir.path().join(format!("h2{}", std::env::consts::EXE_SUFFIX));
+        let exe = dir.path().join(format!("h2studio{}", std::env::consts::EXE_SUFFIX));
+        std::fs::write(&h2, b"").unwrap();
+        std::fs::write(&exe, b"").unwrap();
+        assert_eq!(super::find_h2_from(None, Some(&exe)), Some(h2.canonicalize().unwrap()));
+        let given = dir.path().join("named-h2");
         assert_eq!(super::find_h2_from(Some(&given), Some(&exe)), Some(given));
-        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     /// A symlinked editor (`~/.cargo/bin/h2studio` into a checkout's
@@ -1167,12 +1250,12 @@ scenario = 'scnr:halo3\levels\multi\zanzibar\zanzibar'
         let preview = PackageMap::new("fixture").unwrap();
         let built = scenario_edit::fixture::fixture_with_volumes();
         std::fs::write(preview.dir().join("fixture.map"), &built).unwrap();
-        let level = preview.launch_level(&disc, &t.0).unwrap();
+        let level = preview.launch_level(&disc, &t.0, |_, _| Ok(())).unwrap();
         assert_eq!(level, "Fixture");
         assert_eq!(std::fs::read(preview.dir().join(format!("{level}.map"))).unwrap(), built);
         let second = PackageMap::new("fixture").unwrap();
         assert_ne!(preview.dir(), second.dir());
-        assert!(second.launch_level(&disc, &t.0).is_err());
+        assert!(second.launch_level(&disc, &t.0, |_, _| Ok(())).is_err());
         assert!(PackageMap::new("../fixture").is_err());
     }
 
@@ -1197,7 +1280,7 @@ scenario = 'scnr:halo3\levels\multi\zanzibar\zanzibar'
 
         let preview = PackageMap::new("renamed").unwrap();
         std::fs::write(preview.dir().join("renamed.map"), &bytes).unwrap();
-        assert_eq!(preview.launch_level(&t.0.join("disc"), &t.0).unwrap(), "slot");
+        assert_eq!(preview.launch_level(&t.0.join("disc"), &t.0, |_, _| Ok(())).unwrap(), "slot");
         assert!(!preview.dir().join("renamed.map").exists());
         assert_eq!(std::fs::read(preview.dir().join("slot.map")).unwrap(), bytes);
 
@@ -1262,6 +1345,8 @@ scenario = 'scnr:halo3\levels\multi\zanzibar\zanzibar'
             mission_file: None,
             audio: false,
             film: None,
+            original: false,
+            stock_variant: None,
         };
         let args = l.command().1;
         let level = args.windows(2).find(|w| w[0] == "--level").map(|w| w[1].clone()).unwrap();
@@ -1331,6 +1416,8 @@ scenario = 'scnr:halo3\levels\multi\zanzibar\zanzibar'
             mission_file: None,
             audio: false,
             film: None,
+            original: false,
+            stock_variant: None,
         };
         let (prog, args, env) = l.command();
         assert_eq!(prog, PathBuf::from("/home/u/.cargo/bin/h2"));
@@ -1384,6 +1471,8 @@ scenario = 'scnr:halo3\levels\multi\zanzibar\zanzibar'
             mission_file: None,
             audio: false,
             film: None,
+            original: false,
+            stock_variant: None,
         };
         let (_, args, env) = l.command();
         assert_eq!(args.last().map(String::as_str), Some("--no-audio"));
@@ -1476,6 +1565,8 @@ scenario = 'scnr:halo3\levels\multi\zanzibar\zanzibar'
             mission_file: None,
             audio: false,
             film: None,
+            original: false,
+            stock_variant: None,
         };
         let (_, args, env) = l.command();
         assert!(!args.iter().any(|a| a == "--window"), "{args:?}");
@@ -1508,6 +1599,8 @@ scenario = 'scnr:halo3\levels\multi\zanzibar\zanzibar'
             mission_file: None,
             audio: false,
             film: None,
+            original: false,
+            stock_variant: None,
         };
         let args = l.command().1;
         // No audio device, the World view's size, straight to the level.
@@ -1549,6 +1642,8 @@ scenario = 'scnr:halo3\levels\multi\zanzibar\zanzibar'
             mission_file: None,
             audio: false,
             film: None,
+            original: false,
+            stock_variant: None,
         };
         let (_, args, _) = l.command();
         assert!(args.ends_with(&[
@@ -1599,6 +1694,8 @@ scenario = 'scnr:halo3\levels\multi\zanzibar\zanzibar'
             mission_file: None,
             audio: false,
             film: None,
+            original: false,
+            stock_variant: None,
         };
         assert!(l.command().1.ends_with(&["--editor-size".into(), "1280x720".into(), "--editor-hold".into()]));
         assert!(l.shell_line().ends_with(" --editor-hold"));
@@ -1645,6 +1742,8 @@ scenario = 'scnr:halo3\levels\multi\zanzibar\zanzibar'
             mission_file: None,
             audio: false,
             film: None,
+            original: false,
+            stock_variant: None,
         };
         let args = l.command().1;
         assert!(args.ends_with(&["--no-audio".into(), "--forge".into()]), "{args:?}");
@@ -1717,6 +1816,8 @@ scenario = 'scnr:halo3\levels\multi\zanzibar\zanzibar'
             mission_file: None,
             audio: false,
             film: Some("/d/films/auto-1.h2film".into()),
+            original: false,
+            stock_variant: None,
         };
         let (prog, args, env) = l.command();
         assert_eq!(prog, PathBuf::from("/b/h2"));

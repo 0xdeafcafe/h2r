@@ -3,7 +3,8 @@
 //! "Measuring without a headset").
 //!
 //! It takes the stream as the Quest app does, over the loopback and in the
-//! app's own words (`eye_wire`), and sends a slowly turning head. The game
+//! app's own words (`eye_wire`), and sends a slowly turning head, unless
+//! something else moves it (`still`: `vr.replay` plays a motion). The game
 //! draws, reads back, encodes and paces as it does for a headset, so
 //! `vr.stream.frames` holds real times up to the socket. What comes after is
 //! [`Pretend`]: a link, a decoder and a panel of the lengths the caller gave.
@@ -104,26 +105,26 @@ pub fn measure(p: VrStreamMeasureParams) -> Result<VrStreamMeasureReply, String>
     };
     let started = {
         let (heads, wire, clock) = (over.clone(), over.clone(), over.clone());
-        spawn("vr-stand-in-head", Box::new(move || turn_head(p, &heads)))
-            .and_then(|()| {
-                spawn("vr-stand-in-wire", Box::new(move || {
-                    if let Err(why) = take_stream(p, port, &wire) {
-                        eprintln!("vr stand-in: {why}");
-                    }
-                    wire.end();
-                }))
-            })
-            .and_then(|()| {
-                spawn("vr-stand-in-clock", Box::new(move || {
-                    clock.within(Duration::from_secs_f32(p.seconds));
-                    clock.end();
-                    if opened {
-                        crate::head_look_glue::vr_stream_stop();
-                    } else {
-                        server::clear_immersive();
-                    }
-                }))
-            })
+        let head = if p.still { Ok(()) } else { spawn("vr-stand-in-head", Box::new(move || turn_head(p, &heads))) };
+        head.and_then(|()| {
+            spawn("vr-stand-in-wire", Box::new(move || {
+                if let Err(why) = take_stream(p, port, &wire) {
+                    eprintln!("vr stand-in: {why}");
+                }
+                wire.end();
+            }))
+        })
+        .and_then(|()| {
+            spawn("vr-stand-in-clock", Box::new(move || {
+                clock.within(Duration::from_secs_f32(p.seconds));
+                clock.end();
+                if opened {
+                    crate::head_look_glue::vr_stream_stop();
+                } else {
+                    server::clear_immersive();
+                }
+            }))
+        })
     };
     if let Err(why) = started {
         over.end();

@@ -37,8 +37,9 @@ preview results. See the [Studio content skill](.claude/skills/h2-studio-content
 
 Original geometry, plans, materials and pictures meant to look like Halo 2
 take a brief from the visual bible first (`reference.brief`), cite the
-cards used, stop cards at `proposed` and never feed retail pictures to a
-generator. See the [art bible skill](.claude/skills/h2-art-bible/SKILL.md).
+cards used and stop cards at `proposed`. Agents never send disc pictures by
+themselves. A person who picks one in Studio can send it by pressing Make.
+See the [art bible skill](.claude/skills/h2-art-bible/SKILL.md).
 
 See the [rules skill](.claude/skills/h2-rules/SKILL.md) to write, check, test and ship a game type script (`h2 rules`, `h2 variants port`); scenarios are its test, not the game.
 

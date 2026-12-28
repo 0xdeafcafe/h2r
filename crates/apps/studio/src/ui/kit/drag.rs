@@ -6,12 +6,13 @@
 
 use std::cell::RefCell;
 
-use dear_imgui_rs::{Key, MouseButton, MouseCursor, TextureId, Ui};
+use dear_imgui_rs::{Condition, Key, MouseButton, MouseCursor, StyleVar, TextureId, Ui, WindowFlags, WindowHoveredFlags, sys};
 
+use super::bar;
 use super::colour::{Clip, Colour};
 use super::icon::{self, Icon};
 use super::tokens::{self as t, size, space};
-use super::touch::{Touch, fill, line};
+use super::touch::{Touch, fill, line, mid};
 use crate::theme;
 
 /// How far a press moves before it is a drag, in points.
@@ -21,6 +22,8 @@ const SPRING: f64 = 0.6;
 /// How near a list's edge a drag scrolls it, and how fast at most.
 const EDGE: f32 = 24.0;
 const EDGE_SPEED: f32 = 12.0;
+const CARD_INSET: f32 = 5.0;
+const CARD_GAP: f32 = 8.0;
 
 /// What is carried.
 #[derive(Clone, Debug, PartialEq)]
@@ -73,7 +76,7 @@ pub(crate) fn carry(ui: &Ui, on: &Touch, make: impl FnOnce() -> Carried) {
         let [x, y] = ui.mouse_drag_delta_with_threshold(MouseButton::Left, 0.0);
         x.hypot(y) > SLOP
     };
-    if on.held && theme::posed().is_none() && !carrying() && !ENDED.get() && past() {
+    if on.held && crate::ui::kit::touch::posed().is_none() && !carrying() && !ENDED.get() && past() {
         LIVE.with(|l| *l.borrow_mut() = Some(Live { carried: make(), said: None, rest: None }));
     }
 }
@@ -102,7 +105,30 @@ pub(crate) fn carries(of: &str) -> bool {
 
 /// Whether the drop copies instead of moving.
 pub(crate) fn copies(ui: &Ui) -> bool {
-    ui.io().key_alt()
+    ui.io().key_alt() || ui.io().key_ctrl()
+}
+
+/// Escape belongs to the drag before the page, its panes or a drop
+/// target see the press. The button may be released in this very frame.
+pub(super) fn begin(ui: &Ui) {
+    if !ui.is_key_pressed_with_repeat(Key::Escape, false) {
+        return;
+    }
+    let payload = crate::ui::interact::cancel_drag();
+    if !payload && !carrying() {
+        return;
+    }
+    LIVE.with(|l| *l.borrow_mut() = None);
+    ENDED.set(true);
+    // SAFETY: the UI thread's active frame, before drawing any source
+    // or target. Forget the held button so release cannot click the row.
+    unsafe {
+        if payload {
+            sys::igClearDragDrop();
+        }
+        sys::igClearActiveID();
+    }
+    crate::ui::interact::consume_escape();
 }
 
 fn say(said: Result<String, String>) {
@@ -127,12 +153,38 @@ pub(crate) fn land(ui: &Ui, a: [f32; 2], b: [f32; 2], takes: impl FnOnce(&Carrie
         return None;
     }
     let dl = theme::paint();
-    dl.add_rect([a[0] + 1.0, a[1] + 1.0], [b[0] - 1.0, b[1] - 1.0], t::ACCENT_HOVER).thickness(2.0).build();
+    dl.add_rect([a[0] + 1.0, a[1] + 1.0], [b[0] - 1.0, b[1] - 1.0], crate::theme::ink(t::ACCENT_HOVER)).thickness(2.0).build();
     ui.is_mouse_released(MouseButton::Left).then(taken).flatten()
 }
 
 fn taken() -> Option<Carried> {
     LIVE.with(|l| l.borrow_mut().take()).map(|live| live.carried)
+}
+
+/// The answer under a native drag target. The ring is over any child
+/// windows and uses the same item bounds as Dear ImGui's target.
+pub(crate) fn target_feedback(ui: &Ui, answer: &Result<String, String>) {
+    let (colour, words) = match answer {
+        Ok(words) => (t::OK, std::borrow::Cow::Borrowed(words.as_str())),
+        Err(why) => (t::ERROR, std::borrow::Cow::Owned(format!("{} {why}", theme::icon::ALERT))),
+    };
+    {
+        let dl = ui.get_foreground_draw_list();
+        dl.add_rect(ui.item_rect_min(), ui.item_rect_max(), theme::ink(colour)).thickness(2.0).build();
+    }
+    ui.tooltip_text(words);
+}
+
+/// The window's drop area while the host is carrying files over it.
+pub(crate) fn files_feedback(ui: &Ui, words: &str) {
+    let size = ui.io().display_size();
+    let w = ui.calc_text_size(words)[0];
+    let at = [(size[0] - w) * 0.5, size[1] - (size::toolbar() + 20.0)];
+    let pad = space::edge() + 2.0;
+    let dl = ui.get_foreground_draw_list();
+    dl.add_rect([3.0; 2], size.map(|p| p - 3.0), theme::look_colour(t::ACCENT)).thickness(3.0).build();
+    dl.add_rect([at[0] - pad, at[1] - 6.0], [at[0] + w + pad, at[1] + size::row() + 4.0], theme::look_colour(t::WINDOW)).filled(true).build();
+    dl.add_text(at, theme::look_colour(t::TEXT), words);
 }
 
 /// Rows from `a` to `b`, each `row` tall: a line shows between two of them
@@ -149,7 +201,7 @@ pub(crate) fn land_between(ui: &Ui, a: [f32; 2], b: [f32; 2], row: f32, takes: i
     }
     let slot = slot(ui.io().mouse_pos()[1] - a[1], row, ((b[1] - a[1]) / row).round() as usize);
     let y = a[1] + slot as f32 * row;
-    fill(&theme::paint(), [a[0], y - 1.0], [b[0], y + 1.0], t::ACCENT_HOVER);
+    fill(&theme::paint(), [a[0], y - 1.0], [b[0], y + 1.0], t::LINK);
     if !ui.is_mouse_released(MouseButton::Left) {
         return None;
     }
@@ -169,7 +221,7 @@ pub(crate) fn land_along(ui: &Ui, a: [f32; 2], b: [f32; 2], stops: &[f32], takes
     if !ok {
         return None;
     }
-    fill(&theme::paint(), [stops[slot] - 1.0, a[1]], [stops[slot] + 1.0, b[1]], t::ON_SELECTED);
+    fill(&theme::paint(), [stops[slot] - 1.0, a[1]], [stops[slot] + 1.0, b[1]], t::LINK);
     if !ui.is_mouse_released(MouseButton::Left) {
         return None;
     }
@@ -204,19 +256,16 @@ pub(crate) fn sprung(ui: &Ui, on: &Touch) -> bool {
 
 /// Scroll the window being drawn while a drag is near its top or its foot.
 pub(crate) fn scroll_near_edge(ui: &Ui) {
-    if !carrying() || !ui.is_mouse_hovering_rect(ui.window_pos(), add(ui.window_pos(), ui.window_size())) {
+    if !carrying() || !ui.is_window_hovered_with_flags(WindowHoveredFlags::ALLOW_WHEN_BLOCKED_BY_ACTIVE_ITEM) {
         return;
     }
     let (top, h) = (ui.window_pos()[1], ui.window_size()[1]);
     let by = edge_speed(ui.io().mouse_pos()[1] - top, h);
-    if by != 0.0 {
-        ui.set_scroll_y((ui.scroll_y() + by).max(0.0));
+    let next = (ui.scroll_y() + by).clamp(0.0, ui.scroll_max_y().max(0.0));
+    if next != ui.scroll_y() {
+        ui.set_scroll_y(next);
         crate::perf::keep_drawing("drag");
     }
-}
-
-fn add(a: [f32; 2], b: [f32; 2]) -> [f32; 2] {
-    [a[0] + b[0], a[1] + b[1]]
 }
 
 fn edge_speed(y: f32, h: f32) -> f32 {
@@ -246,55 +295,73 @@ pub(super) fn draw(ui: &Ui) {
         ui.set_mouse_cursor(Some(MouseCursor::NotAllowed));
     }
     let copies = copies(ui);
-    let mut flags = dear_imgui_rs::WindowFlags::empty();
-    flags |= dear_imgui_rs::WindowFlags::NO_DECORATION | dear_imgui_rs::WindowFlags::NO_INPUTS;
-    flags |= dear_imgui_rs::WindowFlags::ALWAYS_AUTO_RESIZE | dear_imgui_rs::WindowFlags::NO_SAVED_SETTINGS;
+    let flags = WindowFlags::NO_DECORATION | WindowFlags::NO_INPUTS | WindowFlags::NO_BACKGROUND
+        | WindowFlags::ALWAYS_AUTO_RESIZE | WindowFlags::NO_SAVED_SETTINGS | WindowFlags::NO_DOCKING;
     let [x, y] = ui.io().mouse_pos();
-    let style = theme::popup_style(ui);
+    let _pad = ui.push_style_var(StyleVar::WindowPadding([CARD_INSET; 2]));
     ui.window("##kit-carried")
         .flags(flags)
-        .position([x + 14.0, y + 10.0], dear_imgui_rs::Condition::Always)
-        .build(|| card(ui, &carried, said.as_ref(), copies));
-    drop(style);
+        .position([x + 14.0, y + 10.0], Condition::Always)
+        .build(|| {
+            let a = ui.window_pos();
+            let [w, h] = ui.window_size();
+            {
+                let dl = ui.get_window_draw_list();
+                let _clip = dl.push_clip_rect_full_screen();
+                bar::glass_face(&theme::paint(), a, [a[0] + w, a[1] + h]);
+            }
+            card(ui, &carried, said.as_ref(), copies);
+        });
 }
 
 /// The card: its picture or icon, its name, its count, and what a drop does.
 fn card(ui: &Ui, carried: &Carried, said: Option<&Result<String, String>>, copies: bool) {
-    const PICTURE: [f32; 2] = [52.0, 32.0];
+    const PICTURE: [f32; 2] = [56.0, 40.0];
+    const NAME_H: f32 = 16.0;
+    const ANSWER_H: f32 = 14.0;
+    let words_h = NAME_H + if said.is_some() { ANSWER_H } else { 0.0 };
     let [x, y] = ui.cursor_screen_pos();
     let dl = theme::paint();
-    let (side, h) = if carried.picture.is_some() { (PICTURE[0], PICTURE[1]) } else { (size::ICON, size::ROW) };
+    let (side, h) = if carried.picture.is_some() { (PICTURE[0], PICTURE[1]) } else { (size::ICON, words_h.max(size::ICON)) };
     match carried.picture {
         Some(picture) => {
             fill(&dl, [x, y], [x + side, y + h], t::WELL);
-            ui.get_window_draw_list().add_image(picture, [x, y], [x + side, y + h], [0.0; 2], [1.0; 2], [1.0; 4]);
+            ui.get_window_draw_list().add_image(picture, [x, y], [x + side, y + h], [0.0; 2], [1.0; 2], theme::IMAGE);
             line(&dl, [x, y], [x + side, y + h], t::LINE);
         }
-        None => icon::draw(ui, carried.icon, [x, y + 1.0]),
+        None => icon::draw(ui, carried.icon, [x, mid(y, h, size::ICON)]),
     }
     if copies {
         icon::draw_at(ui, Icon::Add, [x + side - 8.0, y + h - 9.0], 10.0, 1.0);
     }
-    ui.dummy([side, h]);
-    ui.same_line_with_spacing(0.0, space::EDGE);
-    ui.group(|| {
-        let _tight = ui.push_style_var(dear_imgui_rs::StyleVar::ItemSpacing([space::ICON, 1.0]));
-        ui.text_colored(t::TEXT, &carried.name);
-        if carried.count > 1 {
-            ui.same_line();
-            ui.text_colored(t::LINK, format!("and {} more", carried.count - 1));
-        }
-        match said {
-            Some(Ok(does)) => ui.text_colored(t::LABEL, does),
-            Some(Err(why)) => ui.text_colored(t::WARN, why),
-            None => {}
-        }
-    });
+    let left = x + side + CARD_GAP;
+    let top = mid(y, h, words_h);
+    let _size = ui.push_font_with_size(None, 12.0);
+    let name_y = crate::ui::kit::words::text_top(ui, top, NAME_H);
+    dl.add_text([left, name_y], crate::theme::ink(t::TEXT), &carried.name);
+    let mut w = ui.calc_text_size(&carried.name)[0];
+    if carried.count > 1 {
+        let more = format!("and {} more", carried.count - 1);
+        dl.add_text([left + w + 4.0, name_y], crate::theme::ink(t::LINK), &more);
+        w += 4.0 + ui.calc_text_size(&more)[0];
+    }
+    if let Some(answer) = said {
+        let (words, ink) = match answer {
+            Ok(does) => (does, t::OK),
+            Err(why) => (why, t::ERROR),
+        };
+        let _caption = ui.push_font_with_size(None, 11.0);
+        dl.add_text([left, crate::ui::kit::words::text_top(ui, top + NAME_H, ANSWER_H)], crate::theme::ink(ink), words);
+        w = w.max(ui.calc_text_size(words)[0]);
+    }
+    ui.dummy([side + CARD_GAP + w.ceil(), h]);
 }
 
 /// The card drawn in place, for the kit's page.
 pub(crate) fn specimen(ui: &Ui, carried: &Carried, said: &Result<String, String>, copies: bool) {
-    super::menu::popup_face(ui, || card(ui, carried, Some(said), copies));
+    bar::surface_sample(ui, CARD_INSET, || card(ui, carried, Some(said), copies), |a, b| {
+        bar::glass_face(&theme::paint(), a, b);
+    });
 }
 
 #[cfg(test)]

@@ -8,6 +8,9 @@ states:
     focus: 0
   last:
     focus: 10
+links:
+  rounds: { text: "Rounds...", open: forge.rounds }
+  problems: { text: "Problems", open: forge.wave-problems }
 widgets:
   title:
     component: title

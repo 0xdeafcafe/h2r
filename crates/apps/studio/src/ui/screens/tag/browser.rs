@@ -2,7 +2,7 @@
 //! disc's pictures and sounds, or a file: each part says that it is not
 //! here, and why, in the place it would be.
 
-use dear_imgui_rs::{ChildFlags, StyleVar, Ui, WindowFlags};
+use dear_imgui_rs::Ui;
 
 use crate::app::frame::{self, Link};
 use crate::app::graph::Address;
@@ -15,25 +15,13 @@ use crate::ui::kit::feedback::{self, Level};
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::menu::{self, MenuRow};
 use crate::ui::shell::Cx;
-use crate::ui::tags::{facts, grid, keep, keys};
+use crate::ui::tags::{facts, keep, keys};
 
 /// Over the fields of a tag whose kind has an editor of its own.
 pub(super) fn no_editor(ui: &Ui, t: &TagEntry) {
-    let Some(kind) = frame::kind_tab(t.group).filter(|_| !kind_here(t.group)) else { return };
+    let Some(kind) = frame::kind_tab(t.group).filter(|_| !kind_here(t.group) && !matches!(&t.group.0, b"sky " | b"clds")) else { return };
     let words = format!("Not in the browser: the {} editor. These are the fields it changes", kind.label.to_lowercase());
     feedback::message(ui, Level::Info, &words, ui.content_region_avail()[0]);
-}
-
-/// A sound: its takes, how loud each is, and the one picked as a wave.
-pub(super) fn wave(cx: &mut Cx<'_, '_>, t: &TagEntry) {
-    let (ui, room) = (cx.ui, cx.room);
-    // Its keys are not the form's.
-    cx.studio.tags.data_active = false;
-    let _edge = ui.push_style_var(StyleVar::WindowPadding([grid::EDGE; 2]));
-    let flags = ChildFlags::NAV_FLATTENED | ChildFlags::ALWAYS_USE_WINDOW_PADDING;
-    theme::scroll_region(ui, "##sound-wave-page", room, WindowFlags::empty(), flags, "the sound's page, which scrolls", || {
-        crate::ui::sound::page(ui, cx.app, &mut cx.studio.sound, t.id);
-    });
 }
 
 /// The rows of the whole tag's menu that the page can do, and the ones that
@@ -69,7 +57,7 @@ pub(super) fn whole(ui: &Ui, app: &mut App, l: &Link, t: Option<&TagEntry>, unsa
     }
     menu::rule(ui);
     menu::group(ui, "Files");
-    let files = Some("Not in the browser: a tag's own file is read and written by h2studio");
+    let files = Some(concat!("Use the ", crate::product!(), " desktop app to read or write a tag file"));
     MenuRow::new("tag-export", "Take out as a file\u{2026}").does("Writes the tag to a file of its own").icon(Icon::Upload).off(files).show(ui);
     MenuRow::new("tag-import", "Read over this tag\u{2026}").does("Replaces the tag with one from a file").icon(Icon::Download).off(files).show(ui);
     let Some(t) = t else { return };
@@ -83,18 +71,45 @@ pub(super) fn whole(ui: &Ui, app: &mut App, l: &Link, t: Option<&TagEntry>, unsa
 }
 
 /// The Preview pane's tabs that try the tag in the running game.
-pub(super) mod try_it {
+pub(in crate::ui::screens) mod try_it {
+    pub(in crate::ui::screens) fn targets(_: &crate::app::App, _: Option<TagId>) -> Option<(u64, Vec<u32>)> { None }
+
+    pub(in crate::ui::screens) fn level_point(_: &mut Cx<'_, '_>, _: [f32; 2], _: bool)
+        -> Result<Option<[[f32; 3]; 2]>, &'static str> {
+        Err("The browser cannot show the running game")
+    }
+
+    pub(in crate::ui::screens) fn offer_play(cx: &mut Cx<'_, '_>) {
+        let why = concat!("Open this level in the ", crate::product!(), " desktop app to build and reload it");
+        Button::new("effect-reload", "Play level", "").off(Some(why)).show(cx.ui);
+    }
+
     use map::TagId;
 
-    use super::{Cx, Icon, feedback};
+    use super::{Cx, feedback, Level};
+    use crate::ui::kit::button::Button;
     use crate::play::try_it::Kind;
 
-    pub(in super::super) fn draw(cx: &mut Cx<'_, '_>, kind: Kind, _: TagId, room: [f32; 2]) {
-        let why = match kind {
-            Kind::Drive => "It is driven in the running game, and none runs beside the page",
-            Kind::Fire => "It is fired in the running game, and none runs beside the page",
-            Kind::Damage => "It is hurt in the running game, and none runs beside the page. The Model screen's Damage wears it down here",
+    #[derive(Default)]
+    pub(in super::super) struct TrialUi;
+
+    impl TrialUi {
+        pub(in super::super) fn switch(&mut self, _: &mut crate::app::App, _: TagId, _: Option<Kind>, _: Option<Kind>) {}
+    }
+
+    pub(in super::super) fn draw(
+        cx: &mut Cx<'_, '_>, kind: Kind, _: TagId, room: [f32; 2],
+        _: &mut TrialUi, still: impl FnOnce(&mut Cx<'_, '_>, [f32; 2]),
+    ) {
+        let label = match kind {
+            Kind::Drive => "Drive",
+            Kind::Fire => "Fire",
+            Kind::Damage => "Live damage",
         };
-        feedback::empty(cx.ui, "tag-preview-none", Icon::Play, "Not in the browser", why, None, room);
+        let y = cx.ui.cursor_screen_pos()[1];
+        let why = format!("Use the {} desktop app to try {} in a running game.", crate::brand::PRODUCT, label.to_lowercase());
+        feedback::message(cx.ui, Level::Info, &why, room[0]);
+        let height = (room[1] - (cx.ui.cursor_screen_pos()[1] - y)).max(1.0);
+        still(cx, [room[0], height]);
     }
 }

@@ -159,3 +159,50 @@ fn a_fields_menu_reaches_other_tags() {
     h.scene.find("tag-found-close").expect("the list of every tag that sets it");
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn an_off_flag_is_a_find_result_and_the_form_shows_only_its_match() {
+    let _turn = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
+    let Some(mut h) = super::gate::renderer([1280.0, 800.0], 1.0) else {
+        return;
+    };
+    let dir = temp("flags");
+    let (mut app, ..) = crate::app::tag_tests::app(&dir);
+    h.frames(&mut app, 4).unwrap();
+    open_weapon(&mut h, &mut app);
+
+    h.step(&mut app, &Step::Click("##field-search".into(), Button::Left)).unwrap();
+    h.step(&mut app, &Step::Type("quiet".into())).unwrap();
+    h.frames(&mut app, 3).unwrap();
+    let results = rows(&h);
+    assert_eq!(results.len(), 1, "{results:?}");
+    let hit = "###tag-hit-*flags";
+    assert!(results[0].ends_with(hit));
+    h.step(&mut app, &Step::Click(hit.into(), Button::Left)).unwrap();
+    h.frames(&mut app, 3).unwrap();
+    let addr = crate::app::tag_tests::WEAP + 4;
+    let flag = |key| format!("###flags-{addr:x}-{key}");
+    for key in ["1", "fold"] {
+        assert!(h.scene.find(&flag(key)).is_ok(), "{key}");
+    }
+    for key in ["0", "5"] {
+        assert!(h.scene.find(&flag(key)).is_err(), "{key}");
+    }
+
+    // The box is narrowed throughout. Each row command operates on the
+    // stored word, including the unnamed bits beyond the search result.
+    let tag = crate::app::tag_tests::weap_id();
+    for (command, bytes) in [
+        ("flags-on", [0xff, 0xff]),
+        ("copy-value", [0xff, 0xff]),
+        ("flags-off", [0, 0]),
+        ("paste", [0xff, 0xff]),
+    ] {
+        h.step(&mut app, &Step::Click("###flags-name".into(), Button::Right)).unwrap();
+        h.step(&mut app, &Step::Click(format!("###menu-{command}"), Button::Left)).unwrap();
+        h.frames(&mut app, 3).unwrap();
+        assert_eq!(app.tags.read(tag, addr, 2).unwrap(), bytes, "{command}");
+        assert!(h.scene.find(&flag("5")).is_err());
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}

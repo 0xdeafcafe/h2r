@@ -111,6 +111,7 @@ pub struct Rename {
     pub at: usize,
     pub old: String,
     pub name: String,
+    pub problem: Option<String>,
     /// The field takes the keyboard when it next draws.
     pub focus: bool,
 }
@@ -1013,6 +1014,7 @@ impl RulesEditor {
         self.renaming = Some(Rename {
             at: s,
             name: old.clone(),
+            problem: None,
             old,
             focus: true,
         });
@@ -1026,6 +1028,9 @@ impl RulesEditor {
         let Some(r) = &self.renaming else {
             return Ok(());
         };
+        if r.name.trim().is_empty() {
+            return Err("Enter a name".into());
+        }
         if r.name.trim() == r.old {
             self.renaming = None;
             return Ok(());
@@ -1451,11 +1456,8 @@ pub fn is_terminal_editor(program: &str) -> bool {
 /// `/usr/local/bin`, which an app started from the Finder has no `PATH`
 /// entry for.
 pub fn program_dirs(path_var: Option<&str>) -> Vec<PathBuf> {
-    let mut dirs: Vec<PathBuf> = path_var
-        .unwrap_or("")
-        .split(':')
-        .filter(|d| !d.is_empty())
-        .map(PathBuf::from)
+    let mut dirs: Vec<PathBuf> = std::env::split_paths(path_var.unwrap_or(""))
+        .filter(|d| !d.as_os_str().is_empty())
         .collect();
     for extra in ["/opt/homebrew/bin", "/usr/local/bin"] {
         let extra = PathBuf::from(extra);
@@ -1466,10 +1468,7 @@ pub fn program_dirs(path_var: Option<&str>) -> Vec<PathBuf> {
     dirs
 }
 
-/// The first of `dirs` holding the program `name`.
-pub fn find_program(name: &str, dirs: &[PathBuf], is_file: impl Fn(&Path) -> bool) -> Option<PathBuf> {
-    dirs.iter().map(|d| d.join(name)).find(|p| is_file(p))
-}
+pub use host_shell::program::find as find_program;
 
 /// The rules extension's id in VS Code (`publisher.name` of
 /// `crates/tools/rules-editors/vscode/package.json`) and in Zed (`crates/tools/rules-editors/zed/extension.toml`).
@@ -1637,8 +1636,8 @@ pub fn editor_launches_at(
 /// ([`bundled_programs`]).
 pub fn editor_launches_here_at(file: &Path, at: Option<At>, only: Option<&str>) -> Vec<Launch> {
     let dirs = program_dirs(std::env::var("PATH").ok().as_deref());
-    let home = std::env::var_os("HOME").map(PathBuf::from);
-    let macos = cfg!(target_os = "macos");
+    let home = std::env::home_dir();
+    let macos = host_shell::host() == host_shell::Host::Mac;
     editor_launches_at(
         file,
         at,
@@ -1677,7 +1676,7 @@ pub fn bundled_programs(name: &str, home: Option<&Path>, macos: bool) -> Vec<Pat
 
 /// [`extension_installed`] in this user's home.
 pub fn extension_installed_here(editor: &str) -> bool {
-    let Some(home) = std::env::var_os("HOME").map(PathBuf::from) else {
+    let Some(home) = std::env::home_dir() else {
         return false;
     };
     let list_dir = |dir: &Path| -> Vec<String> {
@@ -1689,7 +1688,7 @@ pub fn extension_installed_here(editor: &str) -> bool {
             })
             .unwrap_or_default()
     };
-    extension_installed(editor, &home, cfg!(target_os = "macos"), |p| p.exists(), list_dir)
+    extension_installed(editor, &home, host_shell::host() == host_shell::Host::Mac, |p| p.exists(), list_dir)
 }
 
 /// What to do with a started editor.

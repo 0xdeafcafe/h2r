@@ -577,6 +577,28 @@ impl Voices {
         self.busy().map(|j| (j.character.clone(), j.view()))
     }
 
+    /// The job that runs, and how far it is where it counts.
+    pub(super) fn long_job(&self) -> Option<(u64, Option<f32>)> {
+        let job = self.busy()?;
+        let at = job.view().progress;
+        Some((job.id, (at.total > 0).then(|| at.done as f32 / at.total as f32)))
+    }
+
+    /// Whether job `id` ended well. None while it runs, and when it was
+    /// stopped.
+    pub(super) fn went(&self, id: u64) -> Option<bool> {
+        match self.job(id)?.view().state {
+            "done" => Some(true),
+            "failed" => Some(false),
+            _ => None,
+        }
+    }
+
+    /// Whose job `id` is.
+    pub(super) fn job_of(&self, id: u64) -> Option<String> {
+        self.job(id)?.character.clone()
+    }
+
     /// Stops the job that runs ([`Voices::cancel_job`]).
     pub(super) fn stop_running(&mut self) -> bool {
         let id = self.busy().map(|j| j.id);

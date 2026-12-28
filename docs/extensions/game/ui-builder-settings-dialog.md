@@ -21,7 +21,8 @@ the doc's `settings:` block. It keeps one rule:
 | Name | `header.name` | `[163 -224 143 0]`, white, font 1, one line | `settings.name` |
 | About | `header.about` | `[143 -224 123 270]`, pale blue, font 1, one line | `settings.about`, else `settings.caller.help` |
 | Rows | `row.N.*` | skin 2 at (-254, 87), 26 apart, at most 8 (`spacing.settings_rows`) | the doc's rows |
-| Help | `description` | `[-133 -244 -173 246]`, pale blue, font 1, two lines | the focused row's `help` |
+| Optional caption | `caption` | `at` and `size` in the screen file | `widgets.caption` holds a single plain text line on the menu host. The game and Studio use its component, position and size independently of the help |
+| Help | `description` | `[-111 -244 -151 246]`, pale blue, font 1, two lines | the focused row's `help` |
 | Legend | `legend` | layout 1 footer `[-178 -200 -198 259]` | the rows and `settings.actions` |
 
 `design.yaml` places the name, the about and the help

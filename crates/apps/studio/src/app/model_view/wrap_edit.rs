@@ -56,8 +56,11 @@ pub(crate) enum WrapOp {
     Flat,
     /// To where nothing lies, off a place they share.
     Own,
-    /// Every piece of the material, beside each other.
+    /// Every piece of the material, beside each other. Refused when they
+    /// don't fit so at the size they are ([`App::pack_widths`]).
     Pack,
+    /// The same, made smaller when they must be.
+    PackSmall,
     /// The same, with the pieces that are picked, or all of them, as sharp as
     /// usual.
     Even,
@@ -84,6 +87,41 @@ impl WrapOp {
             _ => None,
         }
     }
+}
+
+/// How wide the pieces of a material come out when they are packed, beside
+/// what they are: 1 for no smaller.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct Fits {
+    /// On its pictures as they are. Nothing when they don't fit at any size.
+    pub now: Option<f32>,
+    /// On pictures of its own, when they are wider there.
+    pub own: Option<f32>,
+}
+
+impl Fits {
+    /// They have to be smaller where they are.
+    pub(crate) fn shrinks(&self) -> bool {
+        self.now.is_none_or(|now| now < 1.0)
+    }
+
+    pub(crate) fn words(&self) -> String {
+        let now = match self.now {
+            Some(now) => format!("There is no room to pack the pieces at their size: each would be {} as wide", percent(now)),
+            None => "There is no room to pack the pieces on its picture".to_owned(),
+        };
+        let own = match self.own {
+            Some(own) if own >= 1.0 => "On a picture of its own they keep it".to_owned(),
+            Some(own) => format!("On a picture of its own it is {}", percent(own)),
+            None => "A picture of its own would give them no more room".to_owned(),
+        };
+        format!("{now}. {own}")
+    }
+}
+
+/// A share as it is said: `55%`.
+pub(crate) fn percent(of: f32) -> String {
+    format!("{:.0}%", of * 100.0)
 }
 
 /// What is known of the parts that are shown.
@@ -299,6 +337,13 @@ fn cuts_of(piece: &Piece, meshes: &[(MeshTarget, Arc<Mesh>)]) -> [Cuts; 2] {
 /// Faces, and what is done to them once they alone are picked.
 type Doing = (Vec<u32>, Vec<MeshOp>);
 
+/// How wide the pieces of `doing` are beside what they were, when all are
+/// moved and made smaller alike.
+fn narrowed(doing: &[Doing]) -> Option<f32> {
+    let [MeshOp::UvTransform { matrix }] = &doing.first()?.1[..] else { return None };
+    (matrix[0][0] < 0.995).then_some(matrix[0][0])
+}
+
 /// What `op` does to `faces` of `laid`, mesh by mesh of it.
 fn plan(laid: &Laid, faces: &[u32], op: WrapOp) -> Result<Vec<Doing>, String> {
     let moved = |held: &held::Held, map: Map| {
@@ -306,12 +351,12 @@ fn plan(laid: &Laid, faces: &[u32], op: WrapOp) -> Result<Vec<Doing>, String> {
         let each = held.parts.iter().map(|p| (p.faces.clone(), vec![MeshOp::UvTransform { matrix: laid.of_corners(&map, p) }]));
         Ok::<Vec<Doing>, String>(each.collect())
     };
-    if matches!(op, WrapOp::Pack | WrapOp::Even) {
+    if matches!(op, WrapOp::Pack | WrapOp::PackSmall | WrapOp::Even) {
         if !laid.pins.is_empty() {
             return Err("Some pieces have pinned points, which stay where they are. Unpin them first".to_owned());
         }
         let mut out = Vec::new();
-        let all = if op == WrapOp::Pack { laid.packed() } else { laid.evened(faces) };
+        let all = if op == WrapOp::Even { laid.evened(faces) } else { laid.packed() };
         for (held, map) in all? {
             out.extend(moved(&held, map)?);
         }
@@ -469,10 +514,28 @@ impl App {
         self.wrap_names(tag).map(|n| n.drawn(names)).unwrap_or_default()
     }
 
+    /// How wide every piece of `laid`, which `tag` shows, comes out when they
+    /// are packed.
+    pub(crate) fn pack_widths(&mut self, tag: TagId, laid: &Laid) -> Result<Fits, String> {
+        let width = |laid: &Laid| plan(laid, &[], WrapOp::PackSmall).map(|doing| narrowed(&doing).unwrap_or(1.0));
+        let wider = self.laid_by_hidden(tag, laid)?;
+        let now = width(wider.as_ref().unwrap_or(laid)).ok();
+        if now == Some(1.0) {
+            return Ok(Fits { now, own: None });
+        }
+        // What is in the way on those too is why they can't be packed.
+        let own = width(&self.laid_on_its_own(tag, laid)?)?;
+        Ok(Fits { now, own: now.is_none_or(|now| own > now * 1.02).then_some(own) })
+    }
+
     /// Does `op` to `faces` of one material of the model `tag` shows, as one
     /// step of Undo with what `paint` says becomes of its pictures, and with
     /// the copies of its parts that are drawn from further away.
     pub(crate) fn wrap_edit(&mut self, tag: TagId, laid: &Laid, faces: &[u32], op: WrapOp, paint: Paint) -> Result<Done, String> {
+        // These look for room on the picture.
+        let finds = matches!(op, WrapOp::Pack | WrapOp::PackSmall | WrapOp::Even | WrapOp::Own | WrapOp::Flat);
+        let wider = if finds { self.laid_by_hidden(tag, laid)? } else { None };
+        let laid = wider.as_ref().unwrap_or(laid);
         // Pinned points stay, and the rest of it stretches after what moves.
         let pinned = laid.pins.iter().any(|(n, _)| faces.contains(n));
         if let Some(map) = op.map(laid.hold(faces).map_or([[0.0; 2]; 2], |h| h.ends)).filter(|_| pinned) {
@@ -483,7 +546,12 @@ impl App {
         let names = self.wrap_names(tag)?;
         let meshes = self.wrap_meshes(tag)?;
         let mut steps: Steps = Vec::new();
-        for (faces, ops) in plan(laid, faces, op)? {
+        let doing = plan(laid, faces, op)?;
+        let smaller = if matches!(op, WrapOp::Pack | WrapOp::PackSmall) { narrowed(&doing) } else { None };
+        if let (WrapOp::Pack, Some(by)) = (op, smaller) {
+            return Err(format!("There is no room to pack the pieces at their size: each would be {} as wide", percent(by)));
+        }
+        for (faces, ops) in doing {
             let mut by: Vec<(MeshTarget, Vec<u32>)> = Vec::new();
             for (target, face) in names.of(&faces) {
                 match by.iter_mut().find(|(t, _)| *t == target) {
@@ -517,7 +585,10 @@ impl App {
                 }
             }
         }
-        let said = self.wrap_do(tag, steps, paint)?;
+        let mut said = self.wrap_do(tag, steps, paint)?;
+        if let Some(by) = smaller {
+            said.insert(0, format!("There was no room for the pieces at their size, so each is {} as wide", percent(by)));
+        }
         Ok(Done { names: names.of(faces), said })
     }
 
@@ -586,6 +657,8 @@ impl App {
         if laid.pins.iter().any(|(n, _)| faces.contains(n)) {
             return Err(PINNED.to_owned());
         }
+        let wider = self.laid_by_hidden(tag, laid)?;
+        let laid = wider.as_ref().unwrap_or(laid);
         let names = self.wrap_names(tag)?;
         let mut whole: HashMap<Named, u32> = HashMap::new();
         for n in faces {
@@ -700,6 +773,23 @@ mod tests {
                 mesh.apply(op).unwrap();
             });
         }
+    }
+
+    #[test]
+    fn what_has_to_be_smaller_to_be_packed_is_known() {
+        // It is over all of the picture, so it has no room beside its edges.
+        let (_, laid, ..) = hand(fixtures::grid(2, 1, 1.0));
+        let by = narrowed(&plan(&laid, &[], WrapOp::PackSmall).unwrap()).unwrap();
+        assert!((0.9..0.99).contains(&by), "{by}");
+        let faces: Vec<u32> = (0..laid.faces() as u32).collect();
+        assert_eq!(narrowed(&plan(&laid, &faces, WrapOp::Move([4.0, 0.0])).unwrap()), None);
+
+        assert!(!Fits { now: Some(1.0), own: None }.shrinks());
+        let fits = Fits { now: Some(0.55), own: Some(1.0) };
+        assert!(fits.shrinks() && Fits { now: None, own: None }.shrinks());
+        assert_eq!(fits.words(), "There is no room to pack the pieces at their size: each would be 55% as wide. On a picture of its own they keep it");
+        assert!(Fits { own: Some(0.82), ..fits }.words().ends_with("On a picture of its own it is 82%"));
+        assert!(Fits { own: None, ..fits }.words().ends_with("no more room"));
     }
 
     #[test]

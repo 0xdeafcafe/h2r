@@ -184,22 +184,7 @@ pub(crate) fn load(app: &App, map: Option<&str>) -> Result<(String, PathBuf, Doc
             .ok_or_else(|| err(code::NO_DOCUMENT, "no package is open; give map"))?
             .to_owned(),
     };
-    if name.is_empty() || name.contains(['/', '\\']) || name.contains("..") {
-        return Err(invalid(format!("map: {name:?} is not a package name")));
-    }
-    let dir = content::store::maps_dir(&app.data_root()).join(&name);
-    let path = dir
-        .join("sources")
-        .join(&name)
-        .join(starter_map::BLOCKOUT_FILE);
-    let text = std::fs::read_to_string(&path).map_err(|e| {
-        err(
-            code::NO_DOCUMENT,
-            format!("{}: {e}; a package made by map.new has one", path.display()),
-        )
-    })?;
-    let doc = Document::parse(&text)
-        .map_err(|e| err(code::FAILED, format!("{}: {e}", path.display())))?;
+    let (dir, doc) = crate::app::blockout::document_of(&app.data_root(), &name).map_err(super::structure::rpc)?;
     Ok((name, dir, doc))
 }
 

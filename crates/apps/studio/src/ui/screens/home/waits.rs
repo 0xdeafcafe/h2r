@@ -1,6 +1,8 @@
 //! What needs an answer, each with the one thing to do about it, what is
 //! under way, and what is new.
 
+use std::collections::BTreeMap;
+
 use super::disc::Disc;
 use super::parts::{Pen, good_to_know};
 use crate::api::checks::Severity;
@@ -21,7 +23,7 @@ use crate::ui::kit::icon::Icon;
 use crate::ui::kit::start::{self, Answer, INSET, Running, RunningHit, Want};
 use crate::ui::kit::tokens::space;
 use crate::ui::screens::games;
-use crate::ui::shell::{Cx, show_work};
+use crate::ui::shell::Cx;
 use crate::update::Restart;
 
 /// How many findings are listed on their own, and how many rows before the
@@ -149,7 +151,7 @@ impl Waits {
         convert(app, &mut rows);
         let review = app.reviews.count(State::Pending);
         if review > 0 {
-            let act = ("Review", "Opens the Review pane");
+            let act = ("Review", "Opens History on what waits for you");
             rows.push(
                 Row::new("start-review", Weight::Rest, Icon::Show, format!("{} to look over", plural(review, "thing", "things")), act, Do::Review)
                     .why("They wait for your yes or no before they are used"),
@@ -188,13 +190,12 @@ impl Waits {
         if !running.is_empty() {
             pen.put(ui, |w| start::section_note(ui, "Running now", &running.len().to_string(), w));
             for task in &running {
-                // Only a level on its way can be stopped from here.
-                let stops = (task.key == "open").then_some("Stops opening it. What is open stays");
-                let id = if stops.is_some() { "home-opening".to_owned() } else { format!("home-task-{}", task.key) };
+                let stops = task.cancel;
+                let id = if task.key == "open" { "home-opening".to_owned() } else { format!("home-task-{}", task.key) };
                 let part = Running { id: &id, words: &task.name, step: &task.step, amount: &task.amount.text(), done: task.amount.share(), stops };
                 match pen.put(ui, |w| part.show(ui, w)) {
-                    Some(RunningHit::Show) => show_work(cx.app, task),
-                    Some(RunningHit::Stop) => cx.app.cancel_load(),
+                    Some(RunningHit::Show) => cx.app.show_work(task),
+                    Some(RunningHit::Stop) => cx.app.cancel_work(task),
                     None => {}
                 }
             }
@@ -327,15 +328,56 @@ fn repairs(app: &mut App, dialogs: bool, rows: &mut Vec<Row>) {
 
 /// Games found in the disc folder that are not converted.
 fn convert(app: &App, rows: &mut Vec<Row>) {
-    let names: Vec<String> = app.conversion_sources().map(|s| app.source_display_name(s)).collect();
-    if names.is_empty() {
+    let (total, names) = games_to_import(app.conversion_sources().map(|source| source.kind));
+    if total == 0 {
         return;
     }
-    let words = format!("{} can be brought in", plural(names.len(), "game", "games"));
+    let words = format!("{} can be brought in", plural(total, "game", "games"));
     let act = ("Show", "Opens Games on them");
     rows.push(
-        Row::new("home-conversions", Weight::Rest, Icon::Disc, words, act, Do::Convert).note(names.join(", ")).why("Their levels open and play once they are converted"),
+        Row::new("home-conversions", Weight::Rest, Icon::Disc, words, act, Do::Convert).note(names).why("Their levels open and play once they are converted"),
     );
+}
+
+fn games_to_import(kinds: impl IntoIterator<Item = cmd_import::Kind>) -> (usize, String) {
+    use cmd_import::Kind::*;
+
+    let mut names = BTreeMap::new();
+    let mut total = 0;
+    for kind in kinds {
+        let name = match kind {
+            Halo1Xbox => "Halo for Xbox",
+            Halo1Pc => "Halo for Windows",
+            Halo1Ce => "Halo Custom Edition",
+            Halo2Xbox => "Halo 2 for Xbox",
+            MapPack => "Halo 2 Map Pack",
+            Halo2XboxDlc => "Halo 2 DLC",
+            Halo2Vista => "Halo 2 for Windows",
+            Halo3Xbox => "Halo 3 for Xbox 360",
+            Halo3XboxDlc => "Halo 3 DLC",
+        };
+        *names.entry(name).or_insert(0) += 1;
+        total += 1;
+    }
+    let names = names
+        .into_iter()
+        .map(|(name, copies)| if copies == 1 { name.to_owned() } else { format!("{name} ({copies} copies)") })
+        .collect::<Vec<_>>()
+        .join(", ");
+    (total, names)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use cmd_import::Kind::{Halo1Ce, Halo1Pc, Halo2Xbox, MapPack};
+
+    #[test]
+    fn games_to_import_use_plain_edition_names_and_count_copies() {
+        let (total, names) = games_to_import([Halo1Ce, Halo1Pc, Halo1Ce, Halo2Xbox, MapPack]);
+        assert_eq!(total, 5);
+        assert_eq!(names, "Halo 2 Map Pack, Halo 2 for Xbox, Halo Custom Edition (2 copies), Halo for Windows");
+    }
 }
 
 fn restarts(app: &App, rows: &mut Vec<Row>) {
@@ -400,7 +442,8 @@ fn run(cx: &mut Cx<'_, '_>, disc: &mut Disc, does: Do, answer: Answer) {
             Ok(())
         }
         Do::Review => {
-            cx.show_pane("review");
+            cx.app.open_review_history();
+            cx.app.past.page.filter.review = Some(State::Pending);
             Ok(())
         }
         // Nothing starts over from a press on its words.

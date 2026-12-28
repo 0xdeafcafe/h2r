@@ -13,7 +13,7 @@ mod source;
 mod weather;
 
 pub use edits::*;
-pub(in crate::app) use source::{fields_text, source_text};
+pub(in crate::app) use source::source_text;
 pub use weather::Weather;
 
 use sky_clouds::SkyClouds;
@@ -41,6 +41,8 @@ pub struct CloudTag {
     pub problem: Option<String>,
     here: bool,
     given: bool,
+    /// The level's sky has painted clouds, which these stand in for.
+    over: bool,
 }
 
 impl CloudTag {
@@ -55,6 +57,18 @@ impl CloudTag {
 
     pub fn waits_for_a_build(&self) -> bool {
         false
+    }
+
+    /// Whether they stand in for painted clouds in the game: the page paints
+    /// those whole and leaves these out of the level's picture ([`listed`]).
+    pub fn over_painted(&self) -> bool {
+        self.over
+    }
+
+    /// Whether those say where `layer`'s are: it does not place its own
+    /// (`SkyClouds::own_place`).
+    pub fn painting_places(&self, layer: &SkyClouds) -> bool {
+        !layer.own_place && self.over
     }
 
     /// Why they are shown and cannot be changed.
@@ -72,6 +86,7 @@ pub fn find(app: &mut App) -> Result<CloudTag, String> {
         problem: level_clouds::unread(app).map(str::to_owned),
         here: known(app),
         given: level_clouds::given(app),
+        over: level_clouds::in_the_painting(app),
     })
 }
 
@@ -109,13 +124,15 @@ fn before_drag(app: &App) -> Option<SkyClouds> {
     environment_undo::last_level_clouds(app).flatten()
 }
 
+/// The page draws no painted clouds of a map's part by part: where the
+/// clouds stand in for some it draws those whole and these not at all
+/// ([`level_clouds::in_the_painting`]).
+fn listed(_app: &mut App) -> Vec<u32> {
+    Vec::new()
+}
+
 /// The page's document is the only place they are.
 fn follow(_app: &mut App) {}
-
-/// The page changes no tag of a map's.
-pub(in crate::app) fn edited_in_the_map(_app: &mut App) -> Option<SkyClouds> {
-    None
-}
 
 /// Takes the last edit (a whole drag) back and forgets it, so that no Undo or
 /// Redo has it.

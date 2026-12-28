@@ -47,12 +47,15 @@ use crate::h1_options_row::{self as h1row, CHANGE_MAP};
 use crate::list_class::{self, Rows};
 use crate::telemetry;
 use crate::ui_kit::ids::{self, Family};
+use crate::ui_kit::links::Link;
 use crate::ui_kit::screen::{KitScreen, KitTexts};
 use crate::ui_kit::settings::Bindings;
 
 /// The page's feature (`features.clankers`) and screen name.
 pub const FEATURE: &str = "clankers";
 pub const SCREEN: &str = "clankers";
+/// Game Setup's Clanker Options.
+pub const SETUP_LINK: Link = Link::new("game:23", "clankers");
 /// The Game Setup row's feature (`features.clankers-row`).
 pub const ROW_FEATURE: &str = "clankers-row";
 /// The page's string ids.
@@ -1947,7 +1950,7 @@ fn row_chosen(c: &mut Call, request_at: u32) -> Result<Flow, GuestFault> {
         return Ok(Flow::Continue);
     }
     let (Some(player), Some((window, slot)), Some(loader)) =
-        (player, stack, list_class::loader_of(SCREEN))
+        (player, stack, SETUP_LINK.loader())
     else {
         logging::warn!(target: "clankers", "page not opened (player {player:?}, stack {stack:?})");
         return c.ret(8).map(Flow::Return);

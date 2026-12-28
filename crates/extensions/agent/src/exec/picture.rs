@@ -231,6 +231,30 @@ mod tests {
     }
 
     #[test]
+    fn a_line_on_an_asked_stream_asks_for_a_frame() {
+        let dir = std::env::temp_dir().join(format!("h2-picture-exec-asks-{}", std::process::id()));
+        let pictures = Arc::new(Pictures::new(Arc::new(Still), dir, false));
+        let a = Agent::new();
+        a.set_pictures(pictures.clone());
+        let (tx, rx) = sync_channel(4);
+        let conn = a.connect_socket(tx);
+        ask(&a, conn, 1, wire::OPEN, json!({"transport": "stream", "asked": true}));
+        a.on_tick(&mut Menu);
+        let crate::server::Output::Upgrade { line, frames } = rx.try_recv().unwrap() else {
+            panic!("the stream should open")
+        };
+        let reply: Value = serde_json::from_str(&line).unwrap();
+        assert_eq!(reply["result"]["format"], "jpeg", "{reply}");
+        assert!(matches!(pictures.pump(Instant::now()), crate::picture::Pump::Wait(_)));
+        let mut said = Vec::new();
+        wire::ask_stream_frame(&mut said).unwrap();
+        a.submit(conn, std::str::from_utf8(&said).unwrap());
+        assert_eq!(pictures.pump(Instant::now()), crate::picture::Pump::Published(1));
+        assert!(frames.next_bytes(std::time::Duration::from_secs(1)).is_some());
+        assert!(rx.try_recv().is_err(), "it is no request: nothing answers it");
+    }
+
+    #[test]
     fn close_by_id() {
         let dir =
             std::env::temp_dir().join(format!("h2-picture-exec-close-{}", std::process::id()));

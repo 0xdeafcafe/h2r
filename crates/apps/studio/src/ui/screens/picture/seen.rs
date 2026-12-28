@@ -94,7 +94,7 @@ fn said(sight: &Sight) -> String {
 }
 
 fn many_faces(n: usize) -> String {
-    format!("{} face{}", theme::thousands(n), if n == 1 { "" } else { "s" })
+    format!("{} face{}", crate::ui::kit::words::thousands(n), if n == 1 { "" } else { "s" })
 }
 
 /// What is missing on the small picture it has from far away, the word on
@@ -143,7 +143,7 @@ impl Card<'_> {
         let does = warns.map_or_else(|| format!("{says}. A press has the page paint on it as it is seen here"), |why| format!("{says}. {why}"));
         let mut tip = Tip::new(name, &does);
         tip.key = Bound::Own(number);
-        let _off = theme::off(ui, self.sight.err());
+        let _off = crate::ui::kit::touch::disabled::off(ui, self.sight.err());
         // The row with a button in it is not a part of what is pressed.
         let pressed = [room[0], room[1] - if self.lacks.is_some() { size::ROW } else { 0.0 }];
         let on = touch(ui, &label(name, &format!("picture-seen-{}", self.way.id())), pressed, &tip);
@@ -159,13 +159,13 @@ impl Card<'_> {
                 cover(ui, (picture, size), on.min, foot, [0.5; 2]);
             }
             None => {
-                let words = theme::fit(ui, if self.sight.is_ok() { "Being drawn" } else { "Not seen this way" }, wide);
+                let words = crate::ui::kit::words::fit(ui, if self.sight.is_ok() { "Being drawn" } else { "Not seen this way" }, wide);
                 let x = on.min[0] + ((room[0] - ui.calc_text_size(&words)[0]) * 0.5).floor();
                 text(ui, &dl, x, on.min[1], foot[1] - on.min[1], wide, t::DIM, &words);
             }
         }
         let x = on.min[0] + space::ICON;
-        text(ui, &dl, x, foot[1], size::ROW, wide, t::TEXT, &theme::fit(ui, name, wide));
+        text(ui, &dl, x, foot[1], size::ROW, wide, t::TEXT, &crate::ui::kit::words::fit(ui, name, wide));
         let (mut at, ink) = (x, if warns.is_some() { t::WARN } else { t::DIM });
         if warns.is_some() {
             icon::draw_at(ui, Icon::Warning, [x, mid(foot[1] + size::ROW, size::ROW, size::ICON)], size::ICON, 1.0);
@@ -234,14 +234,14 @@ fn swing(cx: &mut Cx<'_, '_>, glow: &Glow, long: f32, moments: &[Option<TextureI
             None => {
                 let shade = glow.shades.get(((n as f32 + 0.5) / of * glow.shades.len() as f32) as usize);
                 let [r, g, b_] = shade.map_or([0.0; 3], |c| glows::unpacked(*c));
-                fill(&dl, a, b, [r, g, b_, 1.0]);
+                crate::ui::kit::touch::fill_value(&dl, a, b, [r, g, b_, 1.0]);
             }
         }
     }
     glows::across(ui, &mut cx.app.object_clock, &on, foot, f64::from(long));
     let (x, wide) = (start[0] + space::ICON, room[0] - 2.0 * space::ICON);
-    text(ui, &dl, x, foot[1], size::ROW, wide, t::TEXT, &theme::fit(ui, &title, wide));
-    text(ui, &dl, x, foot[1] + size::ROW, size::ROW, wide, t::DIM, &theme::fit(ui, &does, wide));
+    text(ui, &dl, x, foot[1], size::ROW, wide, t::TEXT, &crate::ui::kit::words::fit(ui, &title, wide));
+    text(ui, &dl, x, foot[1] + size::ROW, size::ROW, wide, t::DIM, &crate::ui::kit::words::fit(ui, &does, wide));
     on.ring(ui, &dl, false);
 }
 

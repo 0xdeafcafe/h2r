@@ -139,6 +139,7 @@ name = "agent-proto"
 version = "0.1.0"
 dependencies = [
  "host-dirs",
+ "host-shell",
  "mem-watch",
  "memmap2",
  "serde",
@@ -3899,12 +3900,43 @@ dependencies = [
 ]
 
 [[package]]
+name = "device-link"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "content-hash",
+ "libc",
+ "paired-link",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "device-pack"
 version = "0.1.0"
 dependencies = [
  "anyhow",
  "guest-layout",
  "recomp",
+ "xiso",
+]
+
+[[package]]
+name = "device-play"
+version = "0.1.0"
+dependencies = [
+ "agent-proto",
+ "anyhow",
+ "content",
+ "content-hash",
+ "device-link",
+ "flate2",
+ "host-dirs",
+ "host-shell",
+ "image",
+ "png 0.18.1",
+ "serde",
+ "serde_json",
  "xiso",
 ]
 
@@ -5273,6 +5305,7 @@ dependencies = [
  "tag-defs-data",
  "tags",
  "tags-material",
+ "texture-pack",
  "timeline",
  "variants",
  "vfs",
@@ -5687,6 +5720,7 @@ dependencies = [
  "vr-tuning",
  "web-sys",
  "wgpu 30.0.2",
+ "windows 0.62.2",
 ]
 
 [[package]]
@@ -6283,15 +6317,14 @@ dependencies = [
  "agent-proto-vr",
  "anyhow",
  "app",
- "bots",
  "cli-common",
  "cli-help",
  "cmd",
- "cmd-dev",
  "cmd-drive",
  "content",
  "emit",
  "film",
+ "h2-lab-client",
  "host-dirs",
  "libc",
  "live-proto",
@@ -6306,6 +6339,32 @@ dependencies = [
  "tag-defs-data",
  "tags",
  "toml 0.9.12+spec-1.1.0",
+]
+
+[[package]]
+name = "h2-lab-client"
+version = "0.1.0"
+dependencies = [
+ "agent-proto",
+ "agent-proto-vr",
+ "anyhow",
+ "bots",
+ "cli-common",
+ "cli-help",
+ "cmd",
+ "cmd-dev",
+ "content",
+ "host-dirs",
+ "libc",
+ "live-proto",
+ "mem-watch",
+ "paired-link",
+ "rustls",
+ "serde",
+ "serde_json",
+ "sim-bench",
+ "toml 0.9.12+spec-1.1.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -6381,6 +6440,7 @@ name = "h2-web"
 version = "0.1.0"
 dependencies = [
  "assets",
+ "content",
  "editor-core",
  "font",
  "hostfs",
@@ -6391,9 +6451,13 @@ dependencies = [
  "scenario-edit",
  "serde",
  "serde_json",
+ "starter-map",
+ "structure-import",
  "studio-proto",
  "tag-defs-data",
  "tags",
+ "tempfile",
+ "workspace",
  "xbe",
  "xiso",
 ]
@@ -6409,6 +6473,7 @@ dependencies = [
  "cloud-saves",
  "content",
  "content-hash",
+ "device-link",
  "device-pack",
  "input",
  "kernel",
@@ -6791,6 +6856,24 @@ dependencies = [
 ]
 
 [[package]]
+name = "host-shell"
+version = "0.1.0"
+dependencies = [
+ "block2 0.6.2",
+ "js-sys",
+ "libc",
+ "mem-watch",
+ "objc2 0.6.5",
+ "objc2-foundation 0.3.2",
+ "rfd",
+ "timeline",
+ "wasm-bindgen",
+ "web-sys",
+ "windows 0.62.2",
+ "windows-sys 0.61.2",
+]
+
+[[package]]
 name = "hostfault"
 version = "0.1.0"
 dependencies = [
@@ -6915,14 +6998,18 @@ dependencies = [
  "canvas-fit",
  "font",
  "frame-scene",
+ "gfx",
  "hostfs",
  "hud-edit",
  "hud-kit-core",
  "map",
+ "native-render",
  "png 0.18.1",
  "scenario-core",
+ "shaders",
  "tag-defs-data",
  "tags",
+ "tags-material",
  "xiso",
 ]
 
@@ -7894,6 +7981,7 @@ dependencies = [
  "level-picture",
  "libc",
  "map",
+ "mem-watch",
  "native-render",
  "scenario-edit",
  "scene-extract",
@@ -9854,6 +9942,15 @@ dependencies = [
  "primefield",
  "primeorder",
  "sha2 0.11.1",
+]
+
+[[package]]
+name = "paired-link"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "ring",
+ "rustls",
 ]
 
 [[package]]
@@ -13053,6 +13150,7 @@ dependencies = [
  "h1-convert",
  "hostfs",
  "level-packs",
+ "lifted",
  "map",
  "pathfind",
  "png 0.18.1",
@@ -13312,6 +13410,7 @@ dependencies = [
  "dear-imgui-winit",
  "dear-imguizmo",
  "dev-texture",
+ "device-play",
  "editor-core",
  "effect-edit",
  "film",
@@ -13345,6 +13444,7 @@ dependencies = [
  "h3-tags",
  "hopper-edit",
  "host-dirs",
+ "host-shell",
  "hostfs",
  "hot-render",
  "hs",
@@ -13367,6 +13467,7 @@ dependencies = [
  "level-sources",
  "level-view",
  "libc",
+ "lifted",
  "live-hle",
  "live-mirror",
  "live-proto",
@@ -13384,7 +13485,6 @@ dependencies = [
  "portable-pty",
  "reference-kit",
  "resvg",
- "rfd",
  "rules",
  "scenario-edit",
  "serde",
@@ -13414,6 +13514,7 @@ dependencies = [
  "tempfile",
  "term-core",
  "term-keys",
+ "texture-upscale",
  "timeline",
  "ureq",
  "variants",
@@ -13425,6 +13526,7 @@ dependencies = [
  "water-edit",
  "web-sys",
  "wgpu 30.0.2",
+ "windows-sys 0.61.2",
  "winit",
  "wma",
  "workspace",
@@ -13850,6 +13952,54 @@ name = "textdistance"
 version = "1.1.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "532cbb774382eea9ffe11f3af24901c969bee04f3b573d70bdaa18fd3a53799d"
+
+[[package]]
+name = "texture-pack"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "content",
+ "gfx",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "tempfile",
+ "zstd-any",
+]
+
+[[package]]
+name = "texture-upscale"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "assets",
+ "editor-core",
+ "gfx",
+ "map",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "tags",
+ "tempfile",
+ "texture-pack",
+ "texture-upscale-wire",
+ "ureq",
+ "xbe",
+]
+
+[[package]]
+name = "texture-upscale-run"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "burn",
+ "texture-upscale-wire",
+ "zip",
+]
+
+[[package]]
+name = "texture-upscale-wire"
+version = "0.1.0"
 
 [[package]]
 name = "theater-state"
@@ -16839,11 +16989,14 @@ version = "0.1.0"
 dependencies = [
  "analyze",
  "anyhow",
+ "font8x8",
  "host-dirs",
  "iced-x86",
+ "image",
  "regex",
  "serde",
  "serde_json",
+ "tempfile",
  "toml 0.9.12+spec-1.1.0",
  "xbe",
  "xenos-ucode",

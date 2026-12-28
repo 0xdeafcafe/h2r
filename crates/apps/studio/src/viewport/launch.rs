@@ -15,9 +15,7 @@ use scenario_edit::geometry::{self, Ray, Tri, Vec3};
 
 use super::placing;
 
-/// Halo 2's standard gravity, world units a second squared (the float at
-/// `0x4455d8`; docs/engine/sim-objects/object-update-bodies-units.md).
-pub const GRAVITY: f32 = 4.171_259_4;
+pub(crate) use super::measure_tool::GRAVITY;
 /// One game tick, seconds.
 pub const TICK: f32 = 1.0 / 30.0;
 /// The longest flight the arc is followed for, seconds.

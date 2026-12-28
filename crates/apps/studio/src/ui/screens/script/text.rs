@@ -2,7 +2,7 @@
 //! "The text"): typed in where it stands, coloured and checked as it is,
 //! over `ui::kit::code`. A name is a link with Cmd held.
 
-use dear_imgui_rs::{InputTextCallback, InputTextMultilineFlags, Key, ListClipper, MouseButton, MouseCursor, StyleColor, Ui};
+use dear_imgui_rs::{Key, ListClipper, MouseButton, MouseCursor, Ui};
 use scenario_edit::layout;
 
 use super::{Wrong, found};
@@ -116,11 +116,13 @@ pub(super) fn conflict_band(ui: &Ui, w: f32, e: &Entry, d: &mut Draft) -> f32 {
         ("script-take", "Take the level's", "Puts the level's text here and lets the changes go"),
     ];
     let mut hit = [false; 2];
-    for (n, (id, words, does)) in buttons.into_iter().enumerate() {
-        ui.set_cursor_screen_pos([ui.cursor_screen_pos()[0], mid(y, size::PANE_TOOLS, size::FIELD)]);
-        hit[n] = Button::new(id, words, does).beside_field().show(ui);
-        ui.same_line_with_spacing(0.0, space::WORD);
-    }
+    ui.set_cursor_screen_pos([x, mid(y, size::PANE_TOOLS, size::field())]);
+    bar::action_group_spaced(ui, space::word(), |row| {
+        for (n, (id, words, does)) in buttons.into_iter().enumerate() {
+            hit[n] = row.show(Button::new(id, words, does).beside_field());
+        }
+    });
+    ui.set_cursor_screen_pos([ui.item_rect_max()[0] + space::word(), mid(y, size::PANE_TOOLS, size::TOOL)]);
     bar::word(ui, "The level's version of it has changed too");
     end_at(ui, [x, y + size::PANE_TOOLS]);
     if hit[0] {
@@ -135,7 +137,7 @@ impl Text {
     pub(super) fn draw(&mut self, ui: &Ui, app: &App, fonts: &Fonts, (l, e): (&Loaded, &Entry), d: &mut Draft, height: f32) -> Said {
         let key = DraftKey::of(&l.map, e);
         let mut said = Said::default();
-        theme::code_pane(ui, "##script-body", height, || said = self.editor(ui, app, fonts, (l, e, &key), d));
+        crate::ui::kit::pane::window::code(ui, "##script-body", height, || said = self.editor(ui, app, fonts, (l, e, &key), d));
         said
     }
 
@@ -184,26 +186,20 @@ impl Text {
         // it the keyboard and is brought into view.
         let pending = d.caret.edit.is_some();
         let reveal = std::mem::take(&mut d.caret.reveal) || pending;
-        if pending && !was_typing {
-            ui.set_keyboard_focus_here();
-        }
         let before = (d.text.clone(), d.caret.at);
         let mut accepted = false;
         let (mut typed, mut want) = (None, None);
         let [x, y] = ui.cursor_pos();
         {
-            let _text = ui.push_style_color(StyleColor::Text, theme::HIDDEN_TEXT);
-            let _frame = ui.push_style_color(StyleColor::FrameBg, theme::HIDDEN_TEXT);
-            let _frame_hovered = ui.push_style_color(StyleColor::FrameBgHovered, theme::HIDDEN_TEXT);
-            let _frame_active = ui.push_style_color(StyleColor::FrameBgActive, theme::HIDDEN_TEXT);
-            let _caret = ui.push_style_color(StyleColor::InputTextCursor, theme::TEXT);
             let caret = Caret { want: &mut want, edit: &mut d.caret.edit, cursor: &mut d.caret.at, accept, accepted: &mut accepted, hold, swallow, typed: &mut typed };
             ui.set_cursor_pos([x + gutter, y]);
             let id = format!("##script-text-{}-{}-{}", key.global, key.name, d.widget);
-            ui.input_text_multiline(id, &mut d.text, [width, height]) // tip: the word under the pointer has its own
-                .flags(InputTextMultilineFlags::ALLOW_TAB_INPUT | InputTextMultilineFlags::NO_HORIZONTAL_SCROLL)
-                .callback(InputTextCallback::ALWAYS | InputTextCallback::CHAR_FILTER, caret)
-                .build();
+            let draw = || crate::ui::kit::code::editor(ui, &id, &mut d.text, [width, height], caret);
+            if pending && !was_typing {
+                crate::ui::kit::focus::activate_text(ui.get_id(&id).raw(), draw);
+            } else {
+                draw();
+            }
         }
         d.caret.typing = ui.is_item_active();
         // Cmd+Return leaves the widget in the frame it is pressed.
@@ -278,11 +274,11 @@ impl Text {
                     let width = popup_width(ui);
                     let _wrap = ui.push_text_wrap_pos(ui.cursor_pos()[0] + width);
                     for w in &says {
-                        ui.text_colored(theme::severity_colour(w.severity), &w.words);
+                        crate::ui::kit::words::coloured(ui, theme::severity_colour(w.severity), &w.words);
                     }
                     doc_blocks(ui, fonts, &blocks, width);
                     if let Some(link) = &link {
-                        ui.text_disabled(format!("{} {link}", theme::key_glyphs("Cmd+click")));
+                        crate::ui::kit::words::muted(ui, format!("{} {link}", host_shell::words::keys("Cmd+click")));
                     }
                 });
             }

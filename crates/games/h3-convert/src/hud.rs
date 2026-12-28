@@ -70,6 +70,8 @@ pub fn sensor_centre() -> [i16; 2] {
 }
 /// The suffix of a converted Halo 3 HUD's name.
 pub const NHDT_SUFFIX: &str = "_h3_hud";
+/// Bitmap widget name the sandbox uses to find a held or stowed weapon picture.
+pub const WEAPON_PICTURE_WIDGET: &str = "h3_weapon_picture";
 
 /// Halo 2's HUD inputs the meters read (`0x13ad48`; `docs/tools/hud-kit/hud-kit.md`):
 /// 16 the shield, `0x36` the rounds, `0x31` the heat, `0x38` the battery.
@@ -357,6 +359,8 @@ impl Chud {
 pub enum Role {
     /// A sprite, drawn as it is.
     Static,
+    /// A weapon schematic with a standalone baked image for composition.
+    WeaponPicture,
     /// A meter filled by this Halo 2 input, drawn through Halo 2's legacy
     /// meter shader: it needs a ramp bitmap ([`nhdt`]'s `ramp`).
     Meter(u8),
@@ -1362,6 +1366,12 @@ pub fn plan_weapon(chud: &Chud) -> Plan {
                 _ => None,
             };
             let role = match role_of(w, input) {
+                Ok(Role::Static)
+                    if c.class == "weapon_stats"
+                        && matches!(w.name.as_str(), "scematic" | "schematic") =>
+                {
+                    Role::WeaponPicture
+                }
                 Ok(r) => r,
                 Err(why) => {
                     lose(&mut plan, c, w, why);
@@ -1837,10 +1847,11 @@ impl Default for Shaders {
 /// the second result. For a row's backing it gives the art at Halo 3's
 /// unfilled alpha ([`backing_texels`]); one it gives none for is left
 /// out and named too. For the empty shield's glow it gives a copy of the
-/// sprite; none draws the art. For a static piece it gives the art baked in the
-/// piece's Halo 3 colours ([`tinted`]), drawn through [`Shaders::tinted`]
-/// as the bitmap's one image; none draws the art through the plain
-/// shader.
+/// sprite; none draws the art. For a static piece or a weapon picture it
+/// gives the art baked in the piece's Halo 3 colours ([`tinted`]), drawn
+/// through [`Shaders::tinted`] as the bitmap's one image. A weapon picture
+/// with this independent image gets the [`WEAPON_PICTURE_WIDGET`] name.
+/// Without a baked image, the original sprite draws through the plain shader.
 pub fn nhdt<R: Read + Seek>(
     m: &H3Map<R>,
     plan: &Plan,
@@ -1911,10 +1922,14 @@ pub fn nhdt<R: Read + Seek>(
         let own = crate::objects::h3_key(m, p.bitmap.ok_or_else(|| invalid(format!("{}: no bitmap", p.name)))?, prefix)?;
         let mut special = 0;
         let mut sequence = p.sequence.min(i8::MAX as u8) as i8;
+        let mut name = p.name.as_str();
         let (inputs, shader, bitmap) = match p.role {
-            Role::Static | Role::Count(_) => match ramp(p, &own) {
+            Role::Static | Role::WeaponPicture | Role::Count(_) => match ramp(p, &own) {
                 Some(t) => {
                     sequence = 0;
+                    if p.role == Role::WeaponPicture {
+                        name = WEAPON_PICTURE_WIDGET;
+                    }
                     ([0; 4], tinted_shader, t)
                 }
                 // The converted bitmap would draw the whole sprite for a half.
@@ -1973,7 +1988,7 @@ pub fn nhdt<R: Read + Seek>(
             }
         };
         widgets.push(h1hud::Widget {
-            name: p.name.clone(),
+            name: name.to_owned(),
             inputs,
             state: p.state,
             anchor: p.anchor,

@@ -103,7 +103,8 @@ impl Games {
         log.at = picked.clone();
         let before = log.pick.range();
         let pick = &mut log.pick;
-        lines::list(ui, "##games-log", [cx.room[0], (cx.room[1] - size::PANE_TOOLS).max(1.0)], shown.len(), now.is_some(), to, |n| {
+        let reveal = pick.navigate(ui, cx.focused, shown.len()).or(to);
+        lines::list(ui, "##games-log", [cx.room[0], (cx.room[1] - size::PANE_TOOLS).max(1.0)], shown.len(), now.is_some(), reveal, |n| {
             let line = &all[shown[n]];
             let ink = if line.bad {
                 t::ERROR

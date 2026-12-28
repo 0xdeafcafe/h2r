@@ -94,6 +94,22 @@ pub fn set_run_override(id: Option<&str>) -> Result<(), String> {
     Ok(())
 }
 
+/// Play accepts package sources as well as presets. Validate the full mix
+/// against this launch's package set before installing any of it. Headless
+/// scenario requests retain the narrower preset contract.
+pub fn set_play_mix(id: &str, installed: &[&str]) -> Result<(), String> {
+    let mix = vfs::level_map::Mix::parse(id)?;
+    for (axis, source) in mix.axes() {
+        if preset_value(source).is_none() && !installed.contains(&source) {
+            return Err(format!("Sandbox source {source:?} for {axis} is not installed"));
+        }
+    }
+    let id = mix.id();
+    *RUN_OVERRIDE.lock().unwrap_or_else(|e| e.into_inner()) = Some(id.clone());
+    set(&id);
+    Ok(())
+}
+
 /// The sandbox the run decided ([`set_run_override`]).
 pub fn run_override() -> Option<String> {
     RUN_OVERRIDE.lock().unwrap_or_else(|e| e.into_inner()).clone()
@@ -316,6 +332,9 @@ fn apply_start_preset(store: &settings::Store) -> bool {
 
 /// The sandbox id `store` names at boot, using the same preset rules as [`install`].
 pub fn boot_id_of(store: &settings::Store) -> String {
+    if let Some(id) = run_override().filter(|id| preset_value(id).is_none()) {
+        return id;
+    }
     apply_start_preset(store);
     crate::setting_defs::sandbox_id(store)
 }
@@ -328,6 +347,12 @@ pub fn install(store: &std::sync::Arc<settings::Store>) {
     use crate::setting_defs::{GAME_SANDBOX, SANDBOX_ALL, SANDBOX_AXES, SANDBOX_CUSTOM, sandbox_id};
     use settings::Value;
 
+    // The settings choice lists cannot encode installed package IDs. The
+    // process owns a complete mix until exit and leaves the profile alone.
+    if let Some(id) = run_override().filter(|id| preset_value(id).is_none()) {
+        set(&id);
+        return;
+    }
     if !apply_start_preset(store) {
         let _ = store.run_as(GAME_SANDBOX.key, Value::Int(preset_of(store)));
     }
@@ -694,6 +719,15 @@ mod tests {
             assert_eq!(fresh.get(d.key), Some(settings::Value::Int(defs::SANDBOX_HALO1)));
         }
         assert_eq!(std::fs::read_to_string(settings::path_in(&dir)).unwrap(), saved, "the file is untouched");
+        let mut mix = vfs::level_map::Mix::uniform("halo2");
+        mix.vehicles = "local-vehicles".into();
+        assert!(set_play_mix(&mix.id(), &[]).is_err());
+        assert_eq!(get(), "halo1");
+        set_play_mix(&mix.id(), &["local-vehicles"]).unwrap();
+        assert_eq!(boot_id_of(&fresh), mix.id());
+        install(&fresh);
+        assert_eq!(get(), mix.id());
+        assert_eq!(std::fs::read_to_string(settings::path_in(&dir)).unwrap(), saved);
         set_run_override(None).unwrap();
         set(NATIVE);
         let _ = std::fs::remove_dir_all(&dir);
