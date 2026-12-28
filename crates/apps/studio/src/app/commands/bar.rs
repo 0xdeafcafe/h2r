@@ -218,7 +218,10 @@ fn add_panels(app: &App, add: &mut impl FnMut(BarEntry, i32)) {
         }
         // An editor opens on its main panel. Keep the View editor names
         // searchable without showing a second destination for the same panel.
+        let available = panel.available(app);
         let detail = match panel.id {
+            _ if !available && panel.level_tab().is_some() => "Open a level first",
+            _ if !available => "Open its document first",
             "outliner" => "Open editor: Level",
             "playlists-list" => "Open editor: Playlists",
             _ => "Focus panel",
@@ -229,7 +232,7 @@ fn add_panels(app: &App, add: &mut impl FnMut(BarEntry, i32)) {
                 "panel",
                 panel.label,
                 detail,
-                if panel.available(app) {
+                if available {
                     method("shell.panel", json!({"panel":panel.id}))
                 } else {
                     BarTarget::Disabled
@@ -352,6 +355,7 @@ pub(crate) struct Content {
     world: u64,
     markers: u64,
     tags: u64,
+    shape: u64,
     tree_revision: u64,
     packages: (u64, u64),
     within: Option<map::TagId>,
@@ -369,6 +373,7 @@ impl Content {
             world: app.session.world_rev(),
             markers: app.session.markers_rev(),
             tags: app.shown_tags().rev(),
+            shape: app.shown_tags().shape_rev(),
             tree_revision: app.graph.revision,
             packages: app.package_sets.command_revision(),
             within,
@@ -383,7 +388,7 @@ impl Content {
 
     fn same_library(&self, before: &Self) -> bool {
         self.source == before.source && self.tree == before.tree && self.data == before.data
-            && self.shown == before.shown && self.world == before.world && self.tags == before.tags
+            && self.shown == before.shown && self.world == before.world && self.shape == before.shape
             && self.tree_revision == before.tree_revision && self.packages == before.packages
     }
 }
@@ -446,6 +451,12 @@ impl Rows {
         let alias = match &row.field {
             Some(field) => format!("{} {}", field.path, field.value),
             None if row.kind == "object" => row.detail.split(" · (").next().unwrap_or("").to_owned(),
+            None if row.kind == "setting" || row.kind == "command" && row.id.starts_with("menu:") => {
+                let detail = row.detail.strip_prefix("On · ").or_else(|| row.detail.strip_prefix("Off · ")).unwrap_or(&row.detail);
+                let place = detail.split(" · ").next().unwrap_or("");
+                format!("{} {place}", row.shortcut)
+            }
+            None if row.kind == "panel" && row.detail.starts_with("Open editor") => row.detail.clone(),
             None if row.kind == "level" => row.detail.split('.').next().unwrap_or("").to_owned(),
             None => row.shortcut.clone(),
         };
@@ -558,14 +569,20 @@ impl CommandSources {
         let (mode, text) = Mode::parse(text);
         let mode = if users.is_some() { Mode::Tags } else if within && mode != Mode::Values { Mode::Fields } else { mode };
         let mut out = Vec::new();
-        if mode.includes("tag") {
+        // A blank search is a return to recent work. There is no reason to
+        // read every level before showing it when there is no library history.
+        let browse = mode == Mode::All && text.is_empty();
+        let library = !browse || self.recent.iter().any(|id| {
+            matches!(id.split(':').next(), Some("tag" | "item" | "package" | "project"))
+        });
+        if library && mode.includes("tag") {
             if let Some(input) = self.input.take() {
                 self.library = Library::read(input, self.shown.clone());
                 self.library.recent(&self.recent);
             }
             self.library.search(text, users, limit, &mut out);
         }
-        if mode == Mode::All {
+        if library && mode == Mode::All {
             self.library.assets.find(mode, text, limit, &mut out);
         }
         if mode.includes("object") {
@@ -580,7 +597,7 @@ impl CommandSources {
                 }
                 out.push((hit.rank, row));
             }
-        } else if mode == Mode::Fields || mode == Mode::All && !text.is_empty() {
+        } else if mode == Mode::Fields || mode == Mode::All && (!text.is_empty() || self.recent.iter().any(|id| id.starts_with("field:"))) {
             self.fields.find(mode, text, limit, &mut out);
         }
         if matches!(mode, Mode::All | Mode::Commands | Mode::Settings | Mode::Help) {
@@ -650,6 +667,7 @@ mod tests {
         let rows = || super::super::menu_bar::entries(&app);
         let list = |q: &str| command_rows(&app, q, None, rows, &[], 1000, &mut CommandSources::default());
         let settings = list("/");
+        assert!(list("/theme").iter().any(|r| r.id == "menu:theme-system"));
         assert!(settings.iter().all(|r| r.kind == "setting"));
         let growth = settings.iter().find(|r| r.id == "menu:allow-growth").unwrap();
         assert_eq!(growth.on, Some(true), "blocks may grow unless it is switched off");

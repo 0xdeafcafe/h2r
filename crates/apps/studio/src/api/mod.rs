@@ -1331,9 +1331,9 @@ pub const METHODS: &[MethodDef] = &[
     ),
     def(
         m::COMMAND_LIST,
-        "What ick's command pane lists for `query`, best first: the open tag's fields, then tags, levels, packages, objects of the open level, commands, settings, keys and the API's methods. The first character narrows it to one kind: # tags, @ objects, : fields of the open tag, = its fields by value alone, > commands, / settings, ? keys. `in` is a tag of the level shown (`group:path`, an id or a name) to search inside: its fields are all there is, every one with no text. A setting's `on` says which way it stands",
+        "Search titles, names, tag paths and field values together. The best match comes first. Use # for tags, @ for objects, : for fields, = for values, > for commands and API actions, / for settings and ? for shortcut help. Pass in to search a tag's fields or users_of to list referring tags. A setting carries on. A partial library may report a warning.",
         r#"{"query":"string","in?":"string","users_of?":"string","limit?":"integer"}"#,
-        r#"{"entries":"[{id,kind,label,detail,shortcut,enabled,fields,field?,on?}]"}"#,
+        r#"{"entries":"[{id,kind,label,detail,shortcut,enabled,fields,field?,on?}]","warning?":"string"}"#,
         r#"{"query":">level"}"#,
     ),
     def(
@@ -1359,14 +1359,14 @@ pub const METHODS: &[MethodDef] = &[
     ),
     def(
         m::SHELL_MENUS,
-        "List the menu items shell.menu takes: id, menu, label, shortcut, kind (window: needs the window and is queued; bar: runs at once; method: its own methods) and whether it is enabled now; an item that is off carries `why`, the reason its tooltip shows (the menus, the command pane and this list read the same one). `group` is the menu's submenu or section (File > Sources, Game > Inspect). `menu` keeps one menu (a word of its name: File, View, Level, Tag, Game, Animate, Tools, Window, Help), `match` the items whose id or label holds a word",
+        "List the menu items shell.menu takes: id, menu, label, shortcut, kind (window: needs the window and is queued; bar: runs at once; method: its own methods) and whether it is enabled now; an item that is off carries `why`, the reason shown in the menu tooltip and the command pane. `group` is the menu's submenu or section (File > Sources, Game > Inspect). `menu` keeps one menu (a word of its name: File, View, Level, Tag, Game, Animate, Tools, Window, Help), `match` the items whose id or label holds a word",
         r#"{"menu?":"string","match?":"string"}"#,
         r#"{"items":"[{id,menu,group?,label,shortcut,kind,enabled,why?,current,methods?}]"}"#,
         r#"{"menu":"file"}"#,
     ),
     def(
         m::SHELL_COMMAND,
-        "Type `text` into the command pane and press Return: its first row runs when that row names the text (each word in its label, a tag's path or a field's value; any text that begins with > # @ : = / or ?) and answers `ran` (the command.list id), `label`, `kind` and `result` (command.run's); anything else goes to the assistant, in the conversation shown or a new one, as the pane's Ask row sends it, and answers `sent` {conversation, new, queued (an answer is under way), panel}. The reply shows in the Assistant. REFUSED when no program answers there, and for the assistant's own socket. Empty text is INVALID_PARAMS",
+        "Type `text` into the command pane and press Return: the first matching row runs and answers `ran` (the command.list id), `label`, `kind` and `result` (command.run's); anything else goes to the assistant, in the conversation shown or a new one, as the pane's Ask row sends it, and answers `sent` {conversation, new, queued (an answer is under way), panel}. The reply shows in the Assistant. REFUSED when no program answers there, and for the assistant's own socket. Empty text is INVALID_PARAMS",
         r#"{"text":"string"}"#,
         r#"{"ran?":"string","label?":"string","kind?":"string","result?":"any","sent?":"{conversation,new,queued,panel}"}"#,
         r#"{"text":"Which tags does this level use most?"}"#,

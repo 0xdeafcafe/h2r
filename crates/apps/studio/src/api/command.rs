@@ -18,6 +18,8 @@ pub(super) struct CommandBar {
     worker: Option<mpsc::Sender<Job>>,
     content: Option<commands::Content>,
     refresh: bool,
+    /// Reuse an explicit scope until the underlying document changes.
+    inside: Option<(Value, map::TagId)>,
     recent: Vec<String>,
     /// The call being answered is the assistant's (`scope::Actor::Chat`): the
     /// method a row runs passes the assistant's scope as a call of its own would.
@@ -56,7 +58,7 @@ struct Job {
     snapshot: Option<commands::Snapshot>,
     query: String,
     within: bool,
-    users: Option<Arc<std::collections::BTreeSet<tags::repo::TagKey>>>,
+    users: Option<(Arc<crate::app::graph::Index>, tags::repo::TagKey)>,
     limit: usize,
     cancelled: Arc<AtomicBool>,
     answer: Answer,
@@ -127,7 +129,8 @@ fn serve(jobs: mpsc::Receiver<Job>) {
             sources.update(snapshot);
         }
         if job.cancelled.load(Ordering::Acquire) { continue; }
-        let rows = sources.search(&job.query, job.within, job.users.as_deref(), job.limit);
+        let users = job.users.map(|(index, key)| index.users_of(&key));
+        let rows = sources.search(&job.query, job.within, users.as_ref(), job.limit);
         if job.cancelled.load(Ordering::Acquire) { continue; }
         match job.answer {
             Answer::List(reply) => { let _ = reply.send(listed(rows, sources.warning())); }
@@ -157,15 +160,22 @@ impl Api {
         let query = p.str("query")?;
         let within = match p.get("in") {
             None | Some(Value::Null) => None,
-            Some(tag) => Some(
-                tag_api::lookup(app.shown_tags(), tag)
-                    .map_err(|e| err(code::INVALID_PARAMS, format!("in: {e} in the level shown")))?,
-            ),
+            Some(tag) => {
+                if let Some((old, id)) = &self.commands.inside
+                    && tag == old && methods.is_none() && !self.commands.refresh
+                    && self.commands.content.as_ref().is_some_and(|c| c.current(app))
+                {
+                    Some(*id)
+                } else {
+                    Some(tag_api::lookup(app.shown_tags(), tag)
+                        .map_err(|e| err(code::INVALID_PARAMS, format!("in: {e} in the level shown")))?)
+                }
+            }
         };
         let users = match p.get("users_of") {
             None | Some(Value::Null) => None,
             Some(tag) => match AssetId::parse(&format!("tag:{}", tag.as_str().unwrap_or_default())) {
-                Ok(AssetId::Tag(key)) => Some(std::sync::Arc::new(super::nodes::index_of(app)?.users_of(&key))),
+                Ok(AssetId::Tag(key)) => Some((super::nodes::index_of(app)?, key)),
                 _ => return Err(err(code::INVALID_PARAMS, format!("users_of: {tag} is not a tag (<group>:<path>)"))),
             },
         };
@@ -196,6 +206,7 @@ impl Api {
             return Err(stopped());
         }
         self.commands.refresh = false;
+        self.commands.inside = p.get("in").cloned().zip(within);
         self.commands.content = Some(content);
         Ok(cancelled)
     }

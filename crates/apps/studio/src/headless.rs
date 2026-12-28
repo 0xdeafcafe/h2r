@@ -1625,7 +1625,7 @@ mod tests {
             "##playlist-entries",
             "##playlist-about",
             "##playlist-live",
-            // The command pane's list, and the picked one's side of it.
+            // The command pane's list and the argument form.
             "##command-pane-list",
             "##command-pane-fields",
             "##empty-card",
