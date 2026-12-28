@@ -31,6 +31,16 @@ pub(super) struct Shortcuts {
 
 // Keys handled by the focused kit control, outside the global bindings.
 const WORLD_KEYS: &[(&str, &str)] = &[
+    ("G / R", "Pose · Move or turn the selected bone"),
+    ("X / Y / Z", "Pose · Constrain the handle to an axis"),
+    ("P / M", "Pose · Pin a limb or mirror the selected bone"),
+    ("H / F", "Pose · Hide the bones or frame the character"),
+    ("L / Shift + L", "Pose · Next or previous light"),
+    ("Command + S", "Pose · Name the working pose"),
+    ("Return", "Pose · Apply the focused pose, edit the stage or save a picture"),
+    ("Menu", "Pose · Copy or delete a saved pose"),
+    ("Escape", "Pose · Dismiss the shelf preview"),
+    ("Return", "Pose · Select, mirror or reset a hand, or edit a finger joint"),
     ("Enter", "Creature · Pause or restart the preview, or show the flight path"),
     ("F2", "Creature · Name the focused flock"),
     ("Command + D", "Creature · Duplicate the flock"),

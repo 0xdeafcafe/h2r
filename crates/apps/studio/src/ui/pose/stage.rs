@@ -16,15 +16,51 @@ pub(in crate::ui) struct Shot {
     pub face: FacePose,
 }
 
-impl PoseUi {
-    /// Draws `c` as he is posed, `size` texels big, `time` seconds after
-    /// the last picture. Why there is none, in words and with the cause.
-    pub(in crate::ui) fn shot(&mut self, app: &mut App, gpu: &mut Gpu<'_>, c: &pose::Character, size: [u32; 2], time: f32) -> Result<Shot, [String; 2]> {
+impl PictureKey {
+    fn of(app: &App, c: &pose::Character) -> Self {
         let revision = app.anim_doc(c.doc).map_or(0, |d| d.revision());
         let bones = app.bones_mark(c.graph);
         let (bench, weight) = (app.pose.bench, app.pose.mouth.weight.to_bits());
         let clip = if bench == pose::RigBench::Match { app.pose.matching.mark() } else { (0, 0) };
-        let key = PictureKey { doc: c.doc, object: c.object, revision, bones, bench, clip, weight };
+        Self { doc: c.doc, object: c.object, revision, bones, bench, clip, weight }
+    }
+}
+
+impl PoseUi {
+    fn picture_to_save(&self, app: &App) -> Result<(SavePicture, Drawn), &'static str> {
+        if self.finish_picture.is_some() {
+            return Err("The picture is being saved");
+        }
+        const UNDRAWN: &str = "Draw the pose before saving a picture";
+        let c = app.pose.character.as_ref().ok_or(UNDRAWN)?;
+        let key = PictureKey::of(app, c);
+        let ready = self.picture.as_ref().is_some_and(|(cached, face)| {
+            *cached == key && face.as_ref().is_ok_and(|face| face.pose.model.is_some())
+        });
+        if !ready {
+            return Err(UNDRAWN);
+        }
+        let save = self.save_picture.ok_or("Wait for the character renderer to draw this picture")?;
+        let (light, background) = app.stage_lit(app.pose.light.rig, app.pose.background);
+        let drawn = self.drawn.filter(|d| d.key == key && d.light == light && d.background == background && d.lit == app.lit())
+            .ok_or(UNDRAWN)?;
+        Ok((save, drawn))
+    }
+
+    pub(in crate::ui) fn can_save_picture(&self, app: &App) -> Result<(), &'static str> {
+        self.picture_to_save(app).map(|_| ())
+    }
+
+    /// Saves the stage's frame. A cancelled picker returns `Ok(false)`.
+    pub(in crate::ui) fn save_picture(&mut self, app: &mut App, gpu: &mut Gpu<'_>) -> Result<bool, String> {
+        let (save, drawn) = self.picture_to_save(app)?;
+        save(self, app, gpu, drawn)
+    }
+
+    /// Draws `c` as he is posed, `size` texels big, `time` seconds after
+    /// the last picture. Why there is none, in words and with the cause.
+    pub(in crate::ui) fn shot(&mut self, app: &mut App, gpu: &mut Gpu<'_>, c: &pose::Character, size: [u32; 2], time: f32) -> Result<Shot, [String; 2]> {
+        let key = PictureKey::of(app, c);
         // One whose clips were on their way from the disc is made again.
         let comes = |p: &(PictureKey, Result<FacePose, AnimError>)| p.1.as_ref().is_err_and(|e| is_reading(&e.to_string()));
         if self.picture.as_ref().is_none_or(|p| p.0 != key || comes(p)) {
