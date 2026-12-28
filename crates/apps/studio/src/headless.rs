@@ -4023,7 +4023,7 @@ mod tests {
         h.frames(&mut app, 3).unwrap();
         // A package finding names its item: the Library holds tags only.
         assert!(app.problems.reveal.is_none());
-        assert!(app.log().iter().any(|l| l.status.text().contains("item:pogo:0")));
+        assert!(app.log().iter().any(|l| l.status.text().contains("package \"pogo\"")), "{:?}", app.log().iter().map(|l| l.status.text().to_owned()).collect::<Vec<_>>());
     }
 
     /// New from this with no edit target makes the copy in Unsorted

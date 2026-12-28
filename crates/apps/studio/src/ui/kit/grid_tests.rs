@@ -209,7 +209,8 @@ fn dragging_with_modifiers_keeps_gaps_and_escape_restores_the_picks() {
     ]);
     h.hold(Key::ModShift, false);
     assert_eq!(sample_cells(|c| c.cells.picked().collect::<Vec<_>>()), [at(0, 2), at(2, 2), at(2, 3)]);
-    h.hold(Key::ModCtrl, true);
+    // Control and a press is the other button on a Mac.
+    h.hold(Key::ModSuper, true);
     run(&mut h, &mut app, [
         Step::Hover("###kit-grid-1-2@20,10".into()),
         Step::Down,
@@ -217,7 +218,7 @@ fn dragging_with_modifiers_keeps_gaps_and_escape_restores_the_picks() {
     ]);
     assert_eq!(sample_cells(|c| c.cells.picked().collect::<Vec<_>>()), [at(0, 2), at(1, 2), at(2, 3)]);
     run(&mut h, &mut app, [Step::Key(Key::Escape, 1), Step::Up]);
-    h.hold(Key::ModCtrl, false);
+    h.hold(Key::ModSuper, false);
     assert_eq!(sample_cells(|c| c.cells.picked().collect::<Vec<_>>()), [at(0, 2), at(2, 2), at(2, 3)]);
 }
 

@@ -1,4 +1,4 @@
-use runtime::guest::{PAGE_SIZE, Permissions};
+use runtime::guest::{PAGE_SIZE, Permissions, RAM_SIZE};
 use runtime::watch::CONTIGUOUS_BASE;
 use runtime::{DirtyRange, Dispatch, ExecCtx, ExecCtxOpaque, Guest, Runtime, WatchError, ffi};
 
@@ -188,7 +188,7 @@ fn unwatch_discards_pending_bits_and_unsubscribe_forgets() {
     assert_ne!(fresh, id);
     assert_eq!(g.watch_writes(fresh, PA, 1), Err(WatchError::InvalidRange));
     assert_eq!(
-        g.watch_writes(fresh, 0x847f_f000, PAGE_SIZE + 1),
+        g.watch_writes(fresh, CONTIGUOUS_BASE + RAM_SIZE as u32 - PAGE_SIZE, PAGE_SIZE + 1),
         Err(WatchError::InvalidRange)
     );
 }
