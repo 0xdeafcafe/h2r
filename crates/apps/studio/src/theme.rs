@@ -1486,6 +1486,10 @@ impl Paint {
     pub(crate) fn add_polyline(&self, points: Vec<[f32; 2]>, colour: [f32; 4]) -> PaintLine<'_> {
         PaintLine { on: self, points, colour, thickness: 1.0 }
     }
+    pub(crate) fn triangle(&self, a: [f32; 2], b: [f32; 2], c: [f32; 2], colour: [f32; 4]) {
+        // SAFETY: draws on the frame's live draw list.
+        unsafe { dear_imgui_rs::sys::ImDrawList_AddTriangleFilled(self.0, v2(a), v2(b), v2(c), u32_colour(colour)) };
+    }
     pub(crate) fn add_circle(&self, centre: [f32; 2], radius: f32, colour: [f32; 4]) -> PaintCircle<'_> {
         PaintCircle { on: self, centre, radius, colour, filled: true, thickness: 1.0 }
     }

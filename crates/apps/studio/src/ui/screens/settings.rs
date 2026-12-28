@@ -8,7 +8,7 @@ use crate::app::App;
 use crate::app::notices::{KINDS, Kind};
 use crate::app::shell::{LinkPage, Page};
 use crate::theme::{self, Theme};
-use crate::ui::kit::button::{Button, toggle};
+use crate::ui::kit::button::{Button, check};
 use crate::ui::kit::feedback::{self, Level};
 use crate::ui::kit::field::Shown;
 use crate::ui::kit::form::{self, Property};
@@ -67,12 +67,12 @@ fn appearance(ui: &Ui, app: &mut App) {
 fn stands(ui: &Ui, app: &App) {
     let (words, ask) = app.notices_stand();
     let [x, y] = ui.cursor_screen_pos();
-    let w = (ui.content_region_avail()[0] - 2.0 * space::EDGE).min(size::FORM_LABEL_W + size::FORM_W).max(40.0);
-    ui.set_cursor_screen_pos([x + space::EDGE, y + space::ICON]);
+    let w = (ui.content_region_avail()[0] - form::PAGE_FIELD).clamp(40.0, size::FORM_W);
+    ui.set_cursor_screen_pos([x + form::PAGE_FIELD, y]);
     ui.group(|| feedback::explain(ui, Level::Info, words, w));
     let mut foot = ui.item_rect_max()[1] + space::ICON;
     if ask {
-        ui.set_cursor_screen_pos([x + space::EDGE, foot]);
+        ui.set_cursor_screen_pos([x + form::PAGE_FIELD, foot]);
         if Button::new("settings-ask", ASK.0, ASK.1).show(ui) {
             host_shell::notice::ask();
         }
@@ -81,12 +81,12 @@ fn stands(ui: &Ui, app: &App) {
     end_at(ui, [x, foot]);
 }
 
-/// A switch that is `on`: where it is turned to.
-fn switch(ui: &Ui, id: &str, tip: Tip, mut on: bool) -> Option<bool> {
+/// A tick that is `on`, with what it does beside it: where it is turned to.
+fn switch(ui: &Ui, id: &str, tip: Tip, says: &str, mut on: bool) -> Option<bool> {
     let mut to = None;
     Property { id, tip, ..Property::default() }.form(ui, |_, _| {
-        let words = Tip { name: if on { "On" } else { "Off" }, ..tip };
-        to = toggle(ui, &format!("{id}-on"), &words, &mut on, false, None).then_some(on);
+        let words = Tip { name: says, ..tip };
+        to = check(ui, &format!("{id}-on"), &words, &mut on, false, None).then_some(on);
     });
     to
 }
@@ -94,7 +94,7 @@ fn switch(ui: &Ui, id: &str, tip: Tip, mut on: bool) -> Option<bool> {
 /// The switch of `kind`.
 fn notice(ui: &Ui, app: &App, kind: Kind) -> Option<bool> {
     let tip = Tip::new(kind.name(), kind.about()).note("Said when it ends and ick is not in front");
-    switch(ui, &format!("settings-notice-{}", kind.key()), tip, app.notices.is_on(kind))
+    switch(ui, &format!("settings-notice-{}", kind.key()), tip, "Show a notification", app.notices.is_on(kind))
 }
 
 /// Whether assistants work in a copy: the panel's, and any other that ick's
@@ -102,7 +102,6 @@ fn notice(ui: &Ui, app: &App, kind: Kind) -> Option<bool> {
 #[cfg(feature = "native")]
 fn in_a_copy(ui: &Ui, app: &mut App) {
     use crate::app::assistants::WorksIn;
-    use crate::ui::kit::button::check;
     let tip = Tip::new("Changes", "Where assistants make level edits");
     let mut on = app.assistants.works_in() == WorksIn::Copy;
     let off = app.agent_edits.open().is_some().then_some("Finish the open Agent request before changing the scope");
@@ -144,7 +143,7 @@ impl Screen for Settings {
             cx.app.close_tool_page(LinkPage::Settings);
         }
         let mut turned = None;
-        form::form(ui, "settings", || {
+        form::page(ui, "settings", || {
             self.general |= self.sections.mark(ui, Part::General) || self.sections.aims_at(Part::Appearance);
             form::section(ui, "settings-general", "General", "", &mut self.general, || {
                 #[cfg(feature = "native")]
@@ -155,6 +154,7 @@ impl Screen for Settings {
                         "Restart when built",
                         "Open a completed Studio build automatically. Waits while you drag, type or have a dialog open",
                     ),
+                    "Open the new build",
                     cx.app.update.restart_when_built(),
                 ) && let Err(why) = cx.app.update.set_restart_when_built(on) {
                     cx.app.error(format!("The setting was not kept: {why}"));
@@ -167,6 +167,7 @@ impl Screen for Settings {
                             "Allow unverified geometry writes",
                             "Lets a saved copy of the level include geometry edits that have not been checked in game",
                         ),
+                        "Allow",
                         cx.app.modeling.allow_unverified,
                     )
                 {

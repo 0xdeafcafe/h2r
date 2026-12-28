@@ -282,7 +282,7 @@ impl Screen for Tag {
                     b"sky " if crate::ui::sky::sky_tags(cx.app.shown_tags()).first() == Some(&t.id) => {
                         Some(cx.app.open_skybox(None))
                     }
-                    b"clds" if crate::app::clouds::find(cx.app).ok().and_then(|clouds| clouds.doc) == Some(t.id) => {
+                    b"clds" if crate::app::clouds::find(cx.app).ok().and_then(|clouds| clouds.tag()) == Some(t.id) => {
                         Some(crate::app::clouds::open_editor(cx.app))
                     }
                     _ => None,

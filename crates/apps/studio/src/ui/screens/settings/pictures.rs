@@ -14,6 +14,7 @@ use crate::app::tag_browse::AnyMap;
 use crate::ui::kit::button::{self, Button, Tone};
 use crate::ui::kit::compare::{Compare, Sight, Way};
 use crate::ui::kit::dialog::Dialog;
+use crate::ui::kit::form;
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::row::Row;
 use crate::ui::kit::tips::Tip;
@@ -148,7 +149,7 @@ impl Sample {
         let ui = cx.ui;
         let [x, y] = ui.cursor_screen_pos();
         let width = ui.content_region_avail()[0];
-        let left = size::form_label_w() + size::FORM_W + 2.0 * space::edge();
+        let left = form::PAGE_FIELD + size::FORM_W + 2.0 * space::edge();
         let beside = width - left >= 2.0 * size::FORM_INLINE_MIN;
         let form_w = width.min(left);
         sections.mark(ui, Part::Larger);

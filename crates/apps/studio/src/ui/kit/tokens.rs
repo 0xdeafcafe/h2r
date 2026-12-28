@@ -282,6 +282,8 @@ pub(crate) mod size {
     /// A section's bar and a table's head, and a tag block's header.
     pub(crate) const BAND: f32 = 24.0;
     pub(crate) const BLOCK: f32 = 24.0;
+    /// The least a list keeps beside the entry it shows.
+    pub(crate) const LIST_SIDE_MIN: f32 = 160.0;
     /// A flag's row.
     pub(crate) const FLAG: f32 = 20.0;
     /// A tag form: its row, how far down it the field starts, its label

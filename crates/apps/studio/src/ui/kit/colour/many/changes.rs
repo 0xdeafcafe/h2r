@@ -242,27 +242,20 @@ impl Open {
 
     fn band(&mut self, ui: &Ui, n: usize, id: &str, words: &str) -> bool {
         band(ui, id, words, "", &mut self.bands[n]);
-        let open = self.bands[n];
-        if open {
-            ui.dummy([1.0, space::icon()]);
-        }
-        open
+        self.bands[n]
     }
 
     fn bands(&mut self, ui: &Ui) {
         let ticked = |o: &Open, of: &dyn Fn(&super::Item) -> bool| o.items.iter().zip(&o.on).any(|(i, on)| *on && of(i));
         let colours = ticked(self, &|i| !i.picture);
         let strong = ticked(self, &|i| i.most > 1.0);
-        let apart = || ui.dummy([1.0, space::icon()]);
         if self.band(ui, 4, "colour-many-ready", "Ready-made") {
             for n in 0..READY.len() {
                 self.ready(ui, n);
             }
-            apart();
         }
         if self.band(ui, 2, "colour-many-ramp", "Dark to light") {
             self.gradients(ui);
-            apart();
         }
         if self.band(ui, 1, "colour-many-move", "Move them all") {
             let s = &mut self.shift;
@@ -275,7 +268,6 @@ impl Open {
                 let off = (!strong).then_some("Tick a light: a painted colour stops at white");
                 number(ui, "colour-many-strong", Tip::new("Strength", "How many times as strong the lights are"), 1.0, &mut s.strength, [0.0, 4.0], 2, "\u{d7}", off);
             }
-            apart();
         }
         if self.band(ui, 0, "colour-many-together", if self.textures { "Tint" } else { "Pull together" }) {
             let toward = &mut self.shift.toward;
@@ -293,14 +285,12 @@ impl Open {
             share(ui, "colour-many-far", Tip::new("How far", "From not at all to all the way"), &mut toward.how_far, 0.0, None);
             let tip = Tip::new("Keep brightness", "Each stays as light as it was and only takes the colour");
             flag(ui, "colour-many-keeps", tip, "", &mut toward.keep_brightness);
-            apart();
         }
         if self.band(ui, 3, "colour-many-leave", "Leave alone") {
             let [greys, teams] = &mut self.leave;
             flag(ui, "colour-many-greys", Tip::new("Greys", "Leaves what has next to no colour as it is"), "", greys);
             let tip = Tip::new("Team colours", "Leaves what has red or blue in its name as it is: it tells the teams apart");
             flag(ui, "colour-many-teams", tip, "red and blue stay", teams);
-            apart();
         }
         if let Some(words) = self.copies.clone().or_else(|| self.textures.then(|| "Keep applies the recipes to this level only. Other levels keep their pictures.".to_owned()))
             && self.band(ui, 5, "colour-many-copies", "Copies")
@@ -309,7 +299,6 @@ impl Open {
             ui.set_cursor_screen_pos([x + space::edge(), y]);
             paragraph(ui, &words, t::LABEL, ui.content_region_avail()[0] - space::edge());
             end_at(ui, [x, ui.cursor_screen_pos()[1]]);
-            apart();
         }
     }
 

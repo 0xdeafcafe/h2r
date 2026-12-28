@@ -383,6 +383,13 @@ impl Cx<'_, '_> {
             }
         }
         self.depth += 1;
+        // Beside its list of entries an entry has a form of its own, so the
+        // room the list takes is not taken from the names.
+        let edge = self.body_x;
+        let here = self.ui.cursor_screen_pos()[0];
+        if here - edge >= size::LIST_SIDE_MIN {
+            self.body_x = here;
+        }
         let view = self.st.settings.form.table(tag, &r.path);
         if table && let Some(i) = self.element_table(bar) {
             self.show_element(r, i);
@@ -392,6 +399,7 @@ impl Cx<'_, '_> {
         if !comparing {
             self.open_element(r, list, child, shown);
         }
+        self.body_x = edge;
         self.depth -= 1;
     }
 

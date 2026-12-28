@@ -46,6 +46,11 @@ pub struct CloudTag {
 }
 
 impl CloudTag {
+    /// The page keeps them as a document, not as a tag of the map.
+    pub fn tag(&self) -> Option<map::TagId> {
+        None
+    }
+
     pub fn found(&self) -> bool {
         self.here
     }

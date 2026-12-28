@@ -71,10 +71,10 @@ fn some(all: &[String]) -> String {
 /// `body` with the page's edge at its left, as wide as a row of the form.
 fn inset(ui: &Ui, body: impl FnOnce(f32)) {
     let [x, y] = ui.cursor_screen_pos();
-    let w = (ui.content_region_avail()[0] - 2.0 * space::EDGE).min(size::FORM_LABEL_W + size::FORM_W).max(40.0);
-    ui.set_cursor_screen_pos([x + space::EDGE, y + space::ICON]);
+    let w = (ui.content_region_avail()[0] - form::PAGE_FIELD).clamp(40.0, size::FORM_W);
+    ui.set_cursor_screen_pos([x + form::PAGE_FIELD, y]);
     ui.group(|| body(w));
-    end_at(ui, [x, ui.item_rect_max()[1] + space::ICON]);
+    end_at(ui, [x, ui.item_rect_max()[1]]);
 }
 
 /// The choices of where a thing is on, and which is in effect.
@@ -279,8 +279,8 @@ impl Assistant {
                         on = !on;
                     }
                 }
-                let words = Tip { name: if on { "On" } else { "Off" }, ..tip };
-                crate::ui::kit::button::toggle(ui, &format!("{id}-on"), &words, &mut on, false, None);
+                let words = Tip { name: "Use this skill", ..tip };
+                crate::ui::kit::button::check(ui, &format!("{id}-on"), &words, &mut on, false, None);
             });
             if on != was {
                 cx.app.assistant_turn_own(own.id, on);

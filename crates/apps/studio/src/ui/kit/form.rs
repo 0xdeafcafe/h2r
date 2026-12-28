@@ -239,7 +239,16 @@ impl Property<'_> {
         let (label_w, w) = form_columns(avail, depth());
         let row = ui.get_id(self.id).raw();
         row_light(ui, row, [x, y], x + avail);
-        let name = self.lead(ui, label_w - space::icon(), &mut hit);
+        let name = if on_page() {
+            self.bar(x, y, size::form_row());
+            let on = self.name(ui, x, label_w, size::form_row(), true, &mut hit);
+            if self.change != Change::None {
+                self.carry_value(ui, &on);
+            }
+            on
+        } else {
+            self.lead(ui, label_w - space::icon(), &mut hit)
+        };
         let inset = size::form_field();
         ui.set_cursor_screen_pos([x + label_w, y + inset]);
         let room = avail - label_w;
@@ -261,6 +270,9 @@ const PROPERTY_TRAIL: f32 = size::MARKER + 2.0 * space::FIELD;
 const MARK_HIT_PAD: f32 = 2.0;
 
 fn form_columns(avail: f32, depth: usize) -> (f32, f32) {
+    if on_page() {
+        return (PAGE_FIELD, (avail - PAGE_FIELD).clamp(1.0, size::FORM_W));
+    }
     let label = (size::form_label_w() - depth as f32 * RAIL).max(LEAD + space::icon());
     let value = (avail - label).clamp(1.0, size::FORM_W);
     (label, value)
@@ -484,6 +496,8 @@ struct Section {
 
 #[derive(Default)]
 struct Forms {
+    /// It is a page's own form and not a tag's ([`page`]).
+    page: bool,
     /// How deep the row being drawn is.
     depth: usize,
     /// The sections drawn so far, in order.
@@ -496,6 +510,10 @@ struct Forms {
 
 thread_local! {
     static FORMS: RefCell<Forms> = RefCell::default();
+}
+
+fn on_page() -> bool {
+    FORMS.with(|f| f.borrow().page)
 }
 
 pub(super) fn depth() -> usize {
@@ -521,6 +539,21 @@ pub(crate) fn to_top(id: &str) {
 pub(crate) fn form(ui: &Ui, id: &str, body: impl FnOnce()) {
     scroll(ui, &format!("##{id}"), [0.0, 0.0], || framed(ui, id, body));
 }
+
+/// A page's own settings in what is left of the window, which scrolls: bands
+/// across it, with the names right-aligned beside one field column. A tag's
+/// form ([`form`]) has rails and names at the left.
+pub(crate) fn page(ui: &Ui, id: &str, body: impl FnOnce()) {
+    let was = FORMS.with(|f| std::mem::replace(&mut f.borrow_mut().page, true));
+    form(ui, id, body);
+    FORMS.with(|f| f.borrow_mut().page = was);
+}
+
+/// Where a page's fields start, from the left of its rows: the name's room
+/// and the space after it.
+pub(crate) const PAGE_FIELD: f32 = 160.0;
+/// The room over and under the rows of a page's section.
+const PAGE_PAD: f32 = 6.0;
 
 /// A tag's form in the window being drawn, which scrolls it: `body` draws
 /// its sections and rows. Once a section's own header has scrolled off, it
@@ -763,7 +796,10 @@ fn section_with(
     };
     let on = tight(ui, || touch(ui, &label(words, id), [(w - tools_w).max(1.0), size::BLOCK], &tip));
     section_face(&dl, [x, y], [x + w, y + size::BLOCK], &on);
-    fill(&dl, [x, y], [x + RAIL_W + 1.0, y + size::BLOCK], ink);
+    let railed = !on_page() || entry.is_some();
+    if railed {
+        fill(&dl, [x, y], [x + RAIL_W + 1.0, y + size::BLOCK], ink);
+    }
     if empty {
         let _font = super::words::push_bold(ui);
         text(ui, &dl, x + LEAD, y, size::BLOCK, on.max[0] - x - LEAD, t::TEXT, words);
@@ -784,7 +820,7 @@ fn section_with(
         ui.set_cursor_screen_pos([x + w - tools_w, mid(y, size::BLOCK, size::field())]);
         tools();
     }
-    end_at(ui, [x, y + size::BLOCK + 2.0]);
+    end_at(ui, [x, y + size::BLOCK + if railed { 2.0 } else { PAGE_PAD }]);
     let at = FORMS.with(|f| {
         let mut f = f.borrow_mut();
         let words = match entry {
@@ -796,12 +832,15 @@ fn section_with(
     });
     if *open {
         FORMS.with(|f| f.borrow_mut().depth += 1);
-        ui.indent_by(RAIL);
+        let rail = if railed { RAIL } else { 0.0 };
+        ui.indent_by(rail);
         body();
-        ui.unindent_by(RAIL);
+        ui.unindent_by(rail);
         FORMS.with(|f| f.borrow_mut().depth = deep);
         let foot = ui.cursor_screen_pos()[1];
-        fill(&dl, [x, y + size::BLOCK], [x + RAIL_W, foot], ink);
+        if railed {
+            fill(&dl, [x, y + size::BLOCK], [x + RAIL_W, foot], ink);
+        }
         if entry.is_some() {
             super::touch::line(&dl, [x, y], [x + w, foot], t::FIELD_LINE);
         }
@@ -810,7 +849,9 @@ fn section_with(
                 s.foot = foot;
             }
         });
-        end_at(ui, [x, foot + space::icon()]);
+        end_at(ui, [x, foot + if railed { space::icon() } else { PAGE_PAD }]);
+    } else if !railed {
+        end_at(ui, [x, y + size::BLOCK]);
     }
 }
 

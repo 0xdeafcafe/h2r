@@ -249,10 +249,10 @@ fn plays(ui: &Ui, facts: &MapFacts) {
     for (n, (name, has, needs)) in facts.plays().enumerate() {
         let does = if has { format!("The level has {needs}") } else { format!("It needs {needs}, and the level has none") };
         rows = n / 2 + 1;
-        ui.set_cursor_screen_pos([x + space::EDGE + (n % 2) as f32 * half, y + space::ICON + (n / 2) as f32 * size::ROW]);
+        ui.set_cursor_screen_pos([x + space::EDGE + (n % 2) as f32 * half, y + (n / 2) as f32 * size::ROW]);
         button::has(ui, &format!("level-plays-{n}"), &Tip::new(name, &does), has, half);
     }
-    end_at(ui, [x, y + rows as f32 * size::ROW + 2.0 * space::ICON]);
+    end_at(ui, [x, y + rows as f32 * size::ROW]);
 }
 
 /// How near the level is to what a game can hold.

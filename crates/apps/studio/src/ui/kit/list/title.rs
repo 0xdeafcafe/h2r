@@ -255,8 +255,8 @@ impl BlockList<'_> {
 
     fn beside(&self, ui: &Ui, picked: &mut Picked, body: impl FnOnce()) -> Option<ListHit> {
         let [x, y] = ui.cursor_screen_pos();
-        let max = (ui.content_region_avail()[0] - 400.0).clamp(160.0, 360.0);
-        let w = picked.side.width.unwrap_or(226.0).clamp(160.0, max);
+        let max = (ui.content_region_avail()[0] - 400.0).clamp(size::LIST_SIDE_MIN, 360.0);
+        let w = picked.side.width.unwrap_or(226.0).clamp(size::LIST_SIDE_MIN, max);
         let room = ((ui.window_size()[1] - size::BLOCK) / size::row()).floor().max(1.0) as usize;
         let rows = self.count.min(SIDE_ROWS).min(room);
         let h = rows as f32 * size::row();
@@ -271,7 +271,7 @@ impl BlockList<'_> {
         fill(&dl, [x + w, y], [x + w + 1.0, bottom], t::FIELD_LINE);
         ui.set_cursor_screen_pos([x + w, y]);
         let id = format!("{}-width", self.id);
-        let edge = Splitter { id: &id, upright: true, length: bottom - y, after: false, usual: &[226.0], ends: [160.0, max] };
+        let edge = Splitter { id: &id, upright: true, length: bottom - y, after: false, usual: &[226.0], ends: [size::LIST_SIDE_MIN, max] };
         let mut width = w;
         if edge.show(ui, &mut width) {
             picked.side.width = Some(width);

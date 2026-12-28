@@ -101,7 +101,7 @@ impl Sections {
 
     pub(super) fn pane(&mut self, cx: &mut Cx<'_, '_>) {
         let ui = cx.ui;
-        let [w, h] = cx.room;
+        let w = cx.room[0];
         interact::find_here(ui, Panel::Page);
         let tip = Tip::new("Find a setting", "Searches section names and the settings in them");
         field::search(ui, "settings-find", tip, "Find a setting", &mut self.find, w);
@@ -109,7 +109,7 @@ impl Sections {
         let desktop = cx.app.upscale.desktop();
         let available = |part: Part| desktop || part.parent().is_none();
         let found = |part: Part| available(part) && (part.matches(&query) || part.parent().is_some_and(|p| p.matches(&query)));
-        let room = [w, (h - size::SEARCH).max(1.0)];
+        let room = [w, ui.content_region_avail()[1].max(1.0)];
         if !ALL.into_iter().any(found) {
             if feedback::empty(ui, "settings-none", Icon::Search, "No matching setting", "", Some(("Show all", "Clears the search")), room) {
                 self.find.clear();

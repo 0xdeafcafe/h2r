@@ -200,7 +200,7 @@ impl Picker<'_> {
                 let dl = theme::paint();
                 for (s,ink) in [(1.35,t::MARK_EDGE), (1.,t::MARK)] {
                     for side in [-1.,1.] {
-                        dl.add_triangle(p(9.*s,0.), p(-6.*s,5.*side*s), p(-3.*s,0.), theme::ink(ink)).filled(true).build();
+                        dl.triangle(p(9.*s,0.), p(-6.*s,5.*side*s), p(-3.*s,0.), theme::ink(ink));
                     }
                 }
             }

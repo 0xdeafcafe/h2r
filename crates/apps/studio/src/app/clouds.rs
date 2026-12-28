@@ -101,6 +101,11 @@ fn stamp_of(item: Option<&Item>) -> Option<std::time::SystemTime> {
 }
 
 impl CloudTag {
+    /// The tag of the open map that edits write.
+    pub fn tag(&self) -> Option<TagId> {
+        self.doc
+    }
+
     /// Whether the map has a cloud layer to edit.
     pub fn found(&self) -> bool {
         self.doc.is_some() || self.saved.is_some()
