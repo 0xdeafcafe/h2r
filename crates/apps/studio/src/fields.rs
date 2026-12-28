@@ -17,8 +17,9 @@
 //! ([`flags`]), a string ID one field that finds the map's strings as it is
 //! typed ([`string_id`]), a reference its icon and path with open, pick and
 //! clear ([`reference`]). A colour and a curve show themselves in their
-//! field ([`colour`], [`curve`]). Other data opens in Bytes or expands for
-//! hex editing. Counts, addresses and resource pointers are shown, never
+//! field ([`colour`], [`curve`]). A data field describes what it holds,
+//! opens a stored string list where there is one, and leads to Bytes.
+//! Counts, addresses and resource pointers are shown, never
 //! edited. Fields nothing names are labelled by type and offset and shown
 //! as their value suggests (a float, an integer or hex), with **Show as**
 //! (the dialog) to view them otherwise.
@@ -31,6 +32,7 @@
 mod block_bar;
 mod choice;
 mod cursor;
+mod data;
 use cursor::Place;
 pub mod colour;
 pub mod compare;
@@ -64,7 +66,7 @@ use std::sync::Arc;
 use dear_imgui_rs::Ui;
 use map::{FourCC, TagId};
 use scenario_edit::Scenario;
-use tags::registry::{Field, FieldView, Hint, Kind, Layout};
+use tags::registry::{Field, Hint, Kind, Layout};
 
 pub use row::{Drawn, Link, Row, rows};
 
@@ -431,10 +433,10 @@ pub struct PanelState {
     /// of its `(count, address)`.
     picked: HashMap<(TagId, u32), list::Picked>,
     table_sweep: Option<((TagId, u32), table::Sweep)>,
-    /// The elements whose unnamed fields are open, by the first one's
-    /// address, and the data fields open as hex.
+    /// The elements whose unnamed fields are open, by the first one's address.
     unnamed_open: HashSet<(TagId, u32)>,
-    data_open: HashSet<(TagId, u32)>,
+    /// The open data rows and their search text.
+    data_open: HashMap<(TagId, u32), String>,
     /// The tag in front and its transient flag boxes. Expansion choices
     /// belong to the field name and follow it between tags.
     flag_tag: Option<TagId>,
@@ -508,7 +510,7 @@ pub struct PanelView {
     auto_opened: HashSet<(TagId, u32)>,
     picked: HashMap<(TagId, u32), list::Picked>,
     unnamed_open: HashSet<(TagId, u32)>,
-    data_open: HashSet<(TagId, u32)>,
+    data_open: HashMap<(TagId, u32), String>,
     show_empty: HashSet<(TagId, u32)>,
 }
 
@@ -1107,7 +1109,12 @@ impl Cx<'_, '_> {
         };
         match &f.kind {
             Kind::Block(child) => return self.block_bar(at, layout, r, child),
-            Kind::Data => return self.data(at, layout, r, &b),
+            Kind::Data => {
+                if let Some(data) = &r.data {
+                    self.data(at, layout, r, data);
+                }
+                return;
+            }
             _ => {}
         }
         let Some(place) = self.row else { return };
@@ -1480,72 +1487,6 @@ impl Cx<'_, '_> {
         }
         self.element(list.address + i * child.size, child);
         self.prefix.truncate(prefix_len);
-    }
-
-    /// A block of data: how long it is and how it starts, which opens it
-    /// in Bytes. Open, its bytes are typed as hex.
-    fn data(&mut self, at: u32, layout: &Arc<Layout>, r: &Row, b: &[u8]) {
-        let ui = self.ui;
-        let f = r.field;
-        let (n, a) = (le(b, 0, 4) as u32, le(b, 4, 4) as u32);
-        // A function view: the curve row when the data parses as a
-        // function; else the bytes row, with the reason said.
-        if f.view == Some(FieldView::Function)
-            && n > 0
-            && let Some(bytes) = self.doc.read(self.tag, a, n)
-            && let Ok(fun) = tags::effects::function::Function::parse(&bytes)
-        {
-            return curve::row(self, layout, r, fun);
-        }
-        let Some(place) = self.row else { return };
-        let key = (self.tag, r.address);
-        let mut open = n > 0 && self.st.data_open.contains(&key);
-        if self.form && self.st.cursor.field(r.address) {
-            match self.st.cursor.key {
-                Some("edit") => open = n > 0 && !open,
-                Some("left") => open = false,
-                Some("right") => open = n > 0,
-                _ => {}
-            }
-        }
-        let start = self.doc.read(self.tag, a, n.min(8)).filter(|_| n > 0).map(|b| hex(&b).to_ascii_uppercase());
-        let words = match (&r.summary, &start) {
-            (Some(size), Some(start)) => format!("{size}    {start}{}", if n > 8 { " \u{2026}" } else { "" }),
-            (Some(size), None) => size.clone(),
-            _ => String::new(),
-        };
-        let facts = self.facts(r);
-        let tip = Tip::new(&r.label, "Shows the data in the Bytes tab").note(&facts);
-        let ink = rows::ink(n == 0);
-        let height = size::field();
-        ui.group(|| layout::across(ui, [place.place.w, height], &[Len::REST, Len::Is(height)], 0.0, |i, cell| {
-            if i == 0 {
-                let shown = field::Shown { ink, change: self.change(r), ..field::Shown::new("data-view", tip, &words, cell.width()) };
-                if shown.show(ui).clicked {
-                    self.select(at, layout, r);
-                    self.st.open_bytes.set(true);
-                }
-            } else {
-                let fold = Tool::new("data-fold", if open { Icon::Opened } else { Icon::Closed }, "Edit as hex", "Shows the data here, to type over")
-                    .side(cell.width().min(cell.height()))
-                    .off((n == 0).then_some("There is no data"));
-                if fold.show(ui) {
-                    open = !open;
-                }
-            }
-        }));
-        if open {
-            self.st.data_open.insert(key);
-        } else {
-            self.st.data_open.remove(&key);
-        }
-        self.tail(r);
-        if f.view == Some(FieldView::Function) {
-            self.under_note(place, &curve::not_a_function(self.doc, self.tag, n, a), theme::DIM);
-        }
-        if open {
-            self.data_bytes(r, place, n, a);
-        }
     }
 
     /// The bytes of an open data field, in the value column.

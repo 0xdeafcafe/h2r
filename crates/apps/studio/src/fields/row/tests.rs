@@ -290,6 +290,7 @@ fn bare(f: &Field) -> Row<'_> {
         path: f.name.clone(),
         summary: None,
         list: None,
+        data: None,
         sending: None,
         saved_edited: false,
     }

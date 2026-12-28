@@ -6,7 +6,6 @@ use std::collections::BTreeMap;
 
 use map::TagId;
 use serde_json::{Value, json};
-use tags::defs::FieldView;
 use tags::registry::{Field, Hint, Kind, Layout, Unit};
 
 use crate::App;
@@ -183,9 +182,10 @@ pub struct Row<'a> {
     pub live: Option<Live>,
     /// The `tag.set` path.
     pub path: String,
-    /// A list's or data's size in words (`2 items`, `16 bytes`).
+    /// What a list or data field holds, in words.
     pub summary: Option<String>,
     pub list: Option<List>,
+    pub(super) data: Option<super::data::Data>,
     /// Saved differs from Disc: an enabled package changes the field
     /// ([`saved_differs`]).
     pub saved_edited: bool,
@@ -257,6 +257,10 @@ fn row<'a>(
     let a = at + f.offset;
     let width = f.kind.width();
     let now = doc.read(tag, a, width);
+    let word = |at: usize, n: usize| now.as_deref().map_or(0, |b| le(&b[at..at + n]));
+    let data = (matches!(f.kind, Kind::Data) && now.is_some()).then(|| {
+        super::data::Data::read(doc, tag, at, layout, f, (word(0, 4) as u32, word(4, 4) as u32))
+    });
     // Against its own element's file value, wherever list edits moved
     // the element (`TagDoc::element_origin`); a new element's fields are
     // all edits.
@@ -265,8 +269,7 @@ fn row<'a>(
         (Some(_), Ok(None)) => doc.is_changed(tag),
         (Some(_), Err(_)) => true,
         _ => false,
-    } || (matches!(f.kind, Kind::Data) && data_payload_changed(doc, tag, a));
-    let word = |at: usize, n: usize| now.as_deref().map_or(0, |b| le(&b[at..at + n]));
+    } || data.as_ref().is_some_and(|d| d.edited);
     let scene = matches!(f.kind, Kind::Block(_)) && doc.scene_block(tag, a).is_some();
     let read_only = reason(&f.kind, scene, refusal).or_else(|| f.storage_refusal());
     // A reserved zero is the format's, never a tag: shown only (finding 14).
@@ -311,12 +314,7 @@ fn row<'a>(
             }
             None => (None, None),
         },
-        Kind::Data => {
-            let n = doc
-                .read(tag, a, 4)
-                .map_or(0, |b| u32::from_le_bytes([b[0], b[1], b[2], b[3]]));
-            (None, Some(bytes(n)))
-        }
+        Kind::Data => (None, data.as_ref().map(super::data::Data::summary)),
         Kind::Enum { bytes: n, values } => (
             None,
             Some(choice_text(values, word(0, usize::from(*n)) as u32)),
@@ -352,20 +350,9 @@ fn row<'a>(
         path: format!("{}{}", cx.prefix, tag_api::step_name(layout, f)),
         summary,
         list,
+        data,
         saved_edited: saved_differs(doc, tag, at, f),
     }
-}
-
-/// Whether the bytes the data reference at `pair` points at differ from
-/// the file's: a curve edit keeps the pair and changes only these.
-fn data_payload_changed(doc: &TagDoc, tag: TagId, pair: u32) -> bool {
-    doc.pair(tag, pair).is_some_and(|(n, start)| {
-        n > 0
-            && match (doc.read(tag, start, n), doc.read_source(tag, start, n)) {
-                (Some(now), Some(then)) => now != then,
-                _ => false,
-            }
-    })
 }
 
 /// The read-only sentence: a placement list belongs to Scene, a refused
@@ -1256,8 +1243,8 @@ impl Row<'_> {
             }
             // A function row: its curve's shape (null when the data is not
             // a function blob; the row says why).
-            Kind::Data if f.view.is_some_and(|v| v == FieldView::Function) => {
-                out["function"] = super::curve::row_json(doc, tag, self.address);
+            Kind::Data if f.view == Some(tags::defs::FieldView::Function) => {
+                out["function"] = self.data.as_ref().map_or(Value::Null, super::data::Data::curve_json);
             }
             // A colour row: its form, hex, channels and (hdr) intensity.
             _ => {
