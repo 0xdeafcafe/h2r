@@ -170,7 +170,7 @@ fn written_markers_follow_the_fitted_parts_in_their_model_space_poses() {
     let TagPayload::Built(mode) = &set.tag(mode).unwrap().payload else {
         panic!("no mode tree");
     };
-    let written = markers(mode, &set.strings).unwrap();
+    let written = markers(mode, &strings).unwrap();
     assert_eq!(written.len(), expected.len());
     for (want, node) in expected
         .iter()
@@ -199,7 +199,7 @@ fn written_markers_follow_the_fitted_parts_in_their_model_space_poses() {
         assert!(centre[0] + half[0] < 1.0, "the wheel reaches beyond X = 2");
     }
     let (_, regions) = array(tag(*b"coll"), 0x1c, 12, "regions").unwrap().unwrap();
-    assert_eq!(name(regions, 12, &set.strings, "region").unwrap(), "wheel");
+    assert_eq!(name(regions, 12, &strings, "region").unwrap(), "wheel");
     let (_, version) = array(regions, 16, 0x14, "permutations").unwrap().unwrap();
     assert!(matches!(
         array(version, 4, tags::collision::BSP_SIZE, "wheel").unwrap(),

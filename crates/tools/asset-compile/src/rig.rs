@@ -297,6 +297,15 @@ fn root(bones: &[Bone]) -> Result<usize, Refusal> {
     }
 }
 
+pub(crate) fn root_local(model: &Brought, position: [f32; 3]) -> Result<[f32; 3], Refusal> {
+    let b = &model.bones[root(&model.bones)?];
+    Ok(Pose {
+        t: b.translation,
+        q: b.rotation,
+    }
+    .local(position))
+}
+
 fn bone_names(bones: &[Bone]) -> Result<BTreeMap<String, usize>, Refusal> {
     let mut names = BTreeMap::new();
     for (i, b) in bones.iter().enumerate() {

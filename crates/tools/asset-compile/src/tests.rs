@@ -390,6 +390,12 @@ fn a_lost_part_gets_a_damage_state_and_empty_render_and_shot_permutations() {
     let hidden = &rows(&hit_regions[region.bytes[4] as usize], 4, 0x14).unwrap()
         [permutation.bytes[5] as usize];
     assert!(rows(hidden, 4, 0x44).unwrap().is_empty());
+    let vehi = built(&tags, tags.find(FourCC(*b"vehi"), &path).unwrap()).unwrap();
+    let friction = rows(vehi, 0x2f0, 0x4c).unwrap();
+    let contact = &friction[1];
+    assert_eq!(sid(contact, 0x44, &[]), "wheel_1");
+    assert_eq!(u16_at(contact, 0x42), 3);
+    assert_ne!(u32_at(contact, 4) & (1 << 5), 0);
 }
 
 #[test]

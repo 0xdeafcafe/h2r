@@ -259,6 +259,41 @@ pub(crate) fn write(
     Ok(())
 }
 
+pub(crate) fn connect_damage(
+    asset: &Asset,
+    vehicle: &mut Block,
+    model: &Block,
+    donor: &Donor,
+) -> Result<(), Refusal> {
+    if asset.damage.loses.is_empty() {
+        return Ok(());
+    }
+    let regions: Vec<_> = rows(model, 0x70, 0x10)?
+        .iter()
+        .map(|r| sid(r, 0, &donor.strings))
+        .collect();
+    let losses = crate::damage::losses(asset, &regions)?;
+    let mut contacts = rows(vehicle, FRICTION, POINT_SIZE)?;
+    for (row, (mark, _)) in contacts.iter_mut().zip(asset.physics.wheels()) {
+        let Some(part) = mark.on.as_deref() else {
+            continue;
+        };
+        if let Some(state) = losses.get(part) {
+            let region = regions
+                .iter()
+                .position(|name| name == part)
+                .expect("a named loss region");
+            set_sid(row, 0x44, part);
+            row.put_u32(4, u32_at(row, 4) | (1 << 5))
+                .put_f32(0x10, 0.0)
+                .put_u16(0x42, crate::damage::state_id(*state))
+                .put_u32(0x48, region as u32);
+        }
+    }
+    set_rows(vehicle, FRICTION, POINT_SIZE, 4, contacts);
+    Ok(())
+}
+
 type Sphere = ([f32; 3], f32);
 
 fn write_lift(

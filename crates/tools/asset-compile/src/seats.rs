@@ -15,6 +15,7 @@ const LOCKED: u32 = 1 << 1;
 const DRIVER: u32 = 1 << 2;
 const GUNNER: u32 = 1 << 3;
 const BOARDING: u32 = (1 << 11) | (1 << 13) | (1 << 14);
+const INVALID_FOR_PLAYER: u32 = 1 << 16;
 
 pub(crate) struct SeatCheck {
     mark: String,
@@ -72,7 +73,7 @@ pub(crate) fn write(
     let mut by_template = BTreeMap::new();
     let mut checks = Vec::new();
     for (i, (mark, seat)) in authored.into_iter().enumerate() {
-        let playable = |row: &Block| u32_at(row, 0) & BOARDING == 0;
+        let playable = |row: &Block| u32_at(row, 0) & (BOARDING | INVALID_FOR_PLAYER) == 0;
         let fits = |row: &Block| playable(row) && role(row) == seat.role;
         let (source_index, template) = templates
             .iter()
@@ -84,6 +85,10 @@ pub(crate) fn write(
                         .as_ref()
                         .is_none_or(|label| sid(row, 4, &donor.strings) == *label)
             })
+            .or_else(|| seat.moves_like.as_ref().and_then(|_| {
+                templates.iter().enumerate().find(|(_, row)| fits(row))
+                    .or_else(|| templates.iter().enumerate().find(|(_, row)| playable(row)))
+            }))
             .ok_or_else(|| {
                 refuse(
                     &mark.name,
@@ -94,10 +99,15 @@ pub(crate) fn write(
                             .as_ref()
                             .map_or_else(String::new, |s| format!(" named {s}"))
                     ),
-                    "Set Moves like to a compatible donor seat, or choose another donor",
+                    "Set Moves like to a playable rider mode, or choose a donor with this seat role",
                 )
             })?;
-        let label = sid(template, 4, &donor.strings);
+        let donor_label = sid(template, 4, &donor.strings);
+        let label = seat
+            .moves_like
+            .as_deref()
+            .unwrap_or(&donor_label)
+            .to_owned();
         let graphs = donor.rider_modes.get(&label).ok_or_else(|| {
             refuse(
                 &mark.name,
@@ -109,7 +119,10 @@ pub(crate) fn write(
             report.borrow(format!("{} rider animations ({label})", mark.name), graph);
         }
         report.borrow(
-            format!("{} seat flags, camera, prompts and HUD", mark.name),
+            format!(
+                "{} seat flags, camera, prompts and HUD ({donor_label})",
+                mark.name
+            ),
             &donor.name,
         );
         let mut row = template.clone();
@@ -133,6 +146,7 @@ pub(crate) fn write(
             },
         );
         row.put_u16(0x3e, u16::MAX).put_u32(0xac, u32::MAX);
+        set_sid(&mut row, 4, &label);
         set_sid(&mut row, 0xa8, "");
         set_sid(&mut row, 8, &mark.name);
         let enter = seat.enter.unwrap_or_default();
@@ -169,11 +183,18 @@ pub(crate) fn write(
             })?;
             let origin = source_seat.map_or(source.at, |m| m.at);
             let name = new_name(&mut used_names, format!("seat_{i}_{suffix}"));
-            let position = std::array::from_fn(|a| mark.at[a] + source.at[a] - origin[a]);
+            let yaw = mark.facing - source_seat.map_or(0.0, |m| m.facing);
+            let (sine, cosine) = yaw.to_radians().sin_cos();
+            let [x, y, z]: [f32; 3] = std::array::from_fn(|i| source.at[i] - origin[i]);
+            let position = [
+                mark.at[0] + cosine * x - sine * y,
+                mark.at[1] + sine * x + cosine * y,
+                mark.at[2] + z,
+            ];
             markers.push(Marker {
                 name: name.clone(),
                 at: position,
-                facing: mark.facing + source.facing - source_seat.map_or(0.0, |m| m.facing),
+                facing: source.facing + yaw,
                 on: mark.on.clone(),
             });
             set_sid(&mut row, at, &name);
@@ -182,7 +203,9 @@ pub(crate) fn write(
                 &donor.mode_name,
             );
         }
-        by_template.entry(source_index).or_insert(i);
+        if fits(template) && label == donor_label {
+            by_template.entry(source_index).or_insert(i);
+        }
         checks.push(SeatCheck {
             mark: mark.name.clone(),
             label,

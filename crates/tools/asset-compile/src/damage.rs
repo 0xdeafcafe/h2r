@@ -191,7 +191,7 @@ pub(crate) fn write(
     Ok(())
 }
 
-fn losses(asset: &Asset, names: &[String]) -> Result<BTreeMap<String, Hurt>, Refusal> {
+pub(crate) fn losses(asset: &Asset, names: &[String]) -> Result<BTreeMap<String, Hurt>, Refusal> {
     let mut losses = BTreeMap::new();
     for (&state, parts) in &asset.damage.loses {
         for name in parts {
@@ -223,7 +223,7 @@ fn losses(asset: &Asset, names: &[String]) -> Result<BTreeMap<String, Hurt>, Ref
     Ok(losses)
 }
 
-fn state_id(state: Hurt) -> u16 {
+pub(crate) fn state_id(state: Hurt) -> u16 {
     match state {
         Hurt::Minor => 1,
         Hurt::Medium => 2,

@@ -69,17 +69,26 @@ impl Report {
         });
     }
 
-    fn references(&mut self, set: &TagSet, slot: &str, tag: &Block) -> Result<(), Refusal> {
+    fn references(
+        &mut self,
+        set: &TagSet,
+        slot: &str,
+        tag: &Block,
+        made: &[TagId],
+    ) -> Result<(), Refusal> {
         fn visit(
             set: &TagSet,
             report: &mut Report,
             slot: &str,
             block: &Block,
+            made: &[TagId],
         ) -> Result<(), Refusal> {
             for fix in &block.fixups {
                 let field = format!("{slot}+{:#x}", fix.offset);
                 match &fix.kind {
-                    FixupKind::TagRef(id) | FixupKind::TagId(id) if *id != TagId::NULL => {
+                    FixupKind::TagRef(id) | FixupKind::TagId(id)
+                        if id.0 != 0 && *id != TagId::NULL && !made.contains(id) =>
+                    {
                         let from = address(set, *id).ok_or_else(|| {
                             Refusal::new(
                                 &field,
@@ -92,14 +101,14 @@ impl Report {
                     FixupKind::Block { child, .. }
                     | FixupKind::Data(child)
                     | FixupKind::Pointer(child) => {
-                        visit(set, report, &field, child)?;
+                        visit(set, report, &field, child, made)?;
                     }
                     _ => {}
                 }
             }
             Ok(())
         }
-        visit(set, self, slot, tag)
+        visit(set, self, slot, tag, made)
     }
 }
 
@@ -171,6 +180,7 @@ fn install_vehicle(
     let mut vehicle = donor.vehicle.clone();
     vehicle.bytes.truncate(0x300);
     vehicle.fixups.retain(|f| f.offset < 0x300);
+    vehicle.put_u16(0, 1);
     set_ref(&mut vehicle, 0x34, None);
     set_sid(&mut vehicle, 0x30, "");
     clear(&mut vehicle, 0x1c, 4);
@@ -199,7 +209,14 @@ fn install_vehicle(
     let seat_checks = seats::write(asset, donor, &mut vehicle, &mut markers, &mut report)?;
     drive::bind_parts(asset, donor, &mut markers, &mut parts_on_donor)?;
     let scale = radius / float(&donor.vehicle, 4).max(0.001);
-    let uses = donor.required_markers()?;
+    let mut uses = donor.required_markers()?;
+    uses.extend(
+        donor
+            .markers
+            .iter()
+            .filter(|mark| marker_kind(&mark.name).is_some())
+            .map(|mark| mark.name.clone()),
+    );
     add_aliases(
         asset,
         donor,
@@ -219,12 +236,13 @@ fn install_vehicle(
         &parts_on_donor,
         &markers,
     )?;
+    put_point(&mut vehicle, 8, rig::root_local(&model, centre)?);
     model.mass = asset.physics.weight.or(Some(donor.mass));
     if asset.physics.weight.is_none() {
         report.borrow("mass", &donor.physics_name);
     }
     apply_authored_bindings(asset, set, donor, &mut vehicle, &mut report)?;
-    report.references(set, "vehi", &vehicle)?;
+    report.references(set, "vehi", &vehicle, &[])?;
 
     let wheel_parts: Vec<_> = asset
         .physics
@@ -277,6 +295,7 @@ fn install_vehicle(
     )?;
     *built_mut(set, mode)? = render;
     *built_mut(set, coll)? = shots;
+    drive::connect_damage(asset, &mut vehicle, built(set, hlmt)?, donor)?;
     let built_markers = rig::markers(built(set, mode)?, &donor.strings)?;
     check_hull(built(set, phmo)?, !wheel_parts.is_empty())?;
     set_ref(&mut vehicle, 0x34, Some(hlmt));
@@ -294,6 +313,12 @@ fn install_vehicle(
 
     let actual = built(set, vehi)?;
     let actual_model = built(set, hlmt)?;
+    report.references(
+        set,
+        "hlmt",
+        actual_model,
+        &[mode, coll, phmo, donor.animation],
+    )?;
     if actual.tag_at(0x34) != Some(hlmt)
         || actual_model.tag_at(0) != Some(mode)
         || actual_model.tag_at(8) != Some(coll)
@@ -330,6 +355,21 @@ fn install_vehicle(
         seats_with_entry_and_animation: seats::check(actual, &built_markers, &seat_checks, donor)?,
         marker_groups: have.len(),
     };
+    for (slot, from) in &asset.borrowed {
+        let address = from.strip_prefix("tag:").unwrap_or(from).replace('/', "\\");
+        if !report
+            .borrowed
+            .iter()
+            .any(|loan| loan.from.eq_ignore_ascii_case(&address))
+        {
+            return Err(Refusal::new(
+                slot,
+                format!("the built vehicle does not use {from}"),
+                "Choose this source in a seat, effect or sound field, or clear the recorded loan",
+            ));
+        }
+        report.borrow(slot, address);
+    }
     report.made = added
         .tags
         .iter()
@@ -416,13 +456,6 @@ fn validate(asset: &Asset) -> Result<(), Refusal> {
             "Clear the bump mesh to derive collision from the built model",
         ));
     }
-    if let Some((slot, _)) = asset.borrowed.iter().next() {
-        return Err(Refusal::new(
-            slot,
-            "the document names a separate loan",
-            "Choose the donor in Start, or clear this loan before compiling",
-        ));
-    }
     Ok(())
 }
 
@@ -472,11 +505,24 @@ fn apply_balance(physics: &mut Block, asset: &Asset) -> Result<[f32; 3], Refusal
 
 fn marker_kind(name: &str) -> Option<What> {
     let name = name.to_ascii_lowercase();
-    if name.contains("muzzle") || name.contains("barrel") {
+    if [
+        "muzzle",
+        "barrel",
+        "primary trigger",
+        "primary_trigger",
+        "secondary trigger",
+        "secondary_trigger",
+    ]
+    .iter()
+    .any(|&stem| name.contains(stem))
+    {
         Some(What::Muzzle)
     } else if name.contains("exhaust") || name.contains("contrail") {
         Some(What::Exhaust)
-    } else if name.contains("headlight") || name.contains("headlamp") || name.contains("lamp") {
+    } else if ["headlight", "lamp", "head_light", "tail_light"]
+        .iter()
+        .any(|&stem| name.contains(stem))
+    {
         Some(What::Lamp)
     } else {
         None
@@ -494,8 +540,27 @@ fn add_aliases(
     centre: [f32; 3],
     scale: f32,
 ) -> Result<(), Refusal> {
+    let donor_centre = point(&donor.vehicle, 8);
+    let mut fitted: BTreeSet<_> = asset
+        .physics
+        .marks
+        .iter()
+        .filter(|m| uses.contains(&m.name))
+        .map(|m| m.name.clone())
+        .collect();
     for name in uses {
         if markers.iter().any(|m| &m.name == name) {
+            let part = asset
+                .physics
+                .marks
+                .iter()
+                .find(|m| m.name == *name)
+                .and_then(|m| m.on.as_ref());
+            if let Some((source, part)) = donor.marker(name).zip(part) {
+                parts_on_donor
+                    .entry(part.clone())
+                    .or_insert_with(|| source.node.clone());
+            }
             continue;
         }
         let source = donor.marker(name).ok_or_else(|| {
@@ -505,12 +570,33 @@ fn add_aliases(
                 "Add a mark with this name, or choose another donor",
             )
         })?;
-        let authored: Vec<_> = marker_kind(name)
+        let at: [f32; 3] =
+            std::array::from_fn(|a| centre[a] + (source.at[a] - donor_centre[a]) * scale);
+        let mut authored: Vec<_> = marker_kind(name)
             .into_iter()
             .flat_map(|kind| asset.physics.marks.iter().filter(move |m| m.what == kind))
+            .filter(|m| !fitted.contains(&m.name))
             .collect();
+        let distance = |mark: &asset_flow::Mark| {
+            mark.at
+                .into_iter()
+                .zip(at)
+                .map(|(a, b)| (a - b).powi(2))
+                .sum::<f32>()
+        };
+        authored.sort_by(|a, b| distance(a).total_cmp(&distance(b)));
+        if let [a, b, ..] = authored.as_slice()
+            && (distance(a) - distance(b)).abs() <= 1e-6
+        {
+            return Err(Refusal::new(
+                name,
+                "two marks fit this donor location equally well",
+                "Give the intended mark the donor marker's name",
+            ));
+        }
         match authored.as_slice() {
-            [mark] => {
+            [mark, ..] => {
+                fitted.insert(mark.name.clone());
                 if let Some(part) = &mark.on {
                     parts_on_donor
                         .entry(part.clone())
@@ -522,11 +608,11 @@ fn add_aliases(
                     facing: mark.facing,
                     on: mark.on.clone(),
                 });
+                report
+                    .notes
+                    .push(format!("{} supplies the donor marker {name}.", mark.name));
             }
             [] => {
-                let donor_centre = point(&donor.vehicle, 8);
-                let at =
-                    std::array::from_fn(|a| centre[a] + (source.at[a] - donor_centre[a]) * scale);
                 markers.push(Marker {
                     name: name.clone(),
                     at,
@@ -534,13 +620,6 @@ fn add_aliases(
                     on: Some(source.node.clone()),
                 });
                 report.borrow(format!("{name} marker placement"), &donor.mode_name);
-            }
-            _ => {
-                return Err(Refusal::new(
-                    name,
-                    "several marks could supply this donor marker",
-                    "Give the intended mark the donor marker's name",
-                ));
             }
         }
     }
