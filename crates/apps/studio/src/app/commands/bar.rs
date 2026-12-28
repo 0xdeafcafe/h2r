@@ -601,24 +601,22 @@ impl CommandSources {
         } else if mode == Mode::Fields || mode == Mode::All && (!text.is_empty() || self.recent.iter().any(|id| id.starts_with("field:"))) {
             self.fields.find(mode, text, limit, &mut out);
         }
-        if limit > 0
-            && matches!(mode, Mode::All | Mode::Commands)
-            && let| Mode::Commands | Mode::Settings | Mode::Help) {
+        if matches!(mode, Mode::All | Mode::Commands | Mode::Settings | Mode::Help) {
             self.live.find(mode, text, limit, &mut out);
         }
-        if out.iter().any(|        out.sort_by_key(|(rank, _)| *rank);
-        let mut out: Vec<BarEntry> = out.into_iter().take(limit).map(|(_, row)| row).collect();
-        if matches!(mode, Mode::All | Mode::Commands)
-            && let Some((row, first)) = said::row(text)
-        {
-            out.truncate(limit.saturating_sub(1));
-            out.insert(if first { 0 } else { out.len() }, row);
-        }
-        out| !rank.corrected()) {
+        if out.iter().any(|(rank, _)| !rank.corrected()) {
             out.retain(|(rank, _)| !rank.corrected());
         }
         out.sort_by_key(|(rank, _)| *rank);
-        out.into_iter().take(limit).map(|(_, row)| row).collect()
+        let mut out: Vec<BarEntry> = out.into_iter().take(limit).map(|(_, row)| row).collect();
+        if limit > 0
+            && matches!(mode, Mode::All | Mode::Commands)
+            && let Some((row, first)) = said::row(text)
+        {
+            out.truncate(limit - 1);
+            out.insert(if first { 0 } else { out.len() }, row);
+        }
+        out
     }
 
     pub(crate) fn warning(&self) -> Option<&str> {
