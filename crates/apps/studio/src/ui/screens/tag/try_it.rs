@@ -582,12 +582,23 @@ fn game_facts(ui: &Ui, app: &App, image: Area, kind: Kind) {
     let row = [inset.width(), size::CHIP];
     if kind == Kind::Drive && view.live {
         let place = if view.place == Place::Range { "Range" } else { "Open level" };
-        picture_fact(ui, inset.stick(Stick::TopLeft, row), place, "");
+        let ground = if view.drive.is_some() && view.place == Place::Range { "Flat ground" } else { "" };
+        picture_fact(ui, inset.stick(Stick::TopLeft, row), place, ground);
         let driving = "Driving";
         let badge = ui.calc_text_size(driving)[0].ceil() + 2.0 * space::word();
         let cells = inset.stick(Stick::Bottom, row).columns(&[Len::REST, Len::Is(badge)], space::word());
         if let Some((_, _, _, speed)) = view.speed {
-            picture_fact(ui, cells[0], &format!("{:.0} km/h", kmh(speed)), "");
+            let facts = view.drive.map(|drive| {
+                let suffix = match drive.gear {
+                    1 => "st",
+                    2 => "nd",
+                    3 => "rd",
+                    _ => "th",
+                };
+                let down = drive.wheels_down.into_iter().filter(|down| *down).count();
+                format!("{}{suffix} gear  ·  {down} wheels down", drive.gear)
+            }).unwrap_or_default();
+            picture_fact(ui, cells[0], &format!("{:.0} km/h", kmh(speed)), &facts);
         }
         picture_fact(ui, cells[1], driving, "");
     } else if let Some([body, shield]) = view.vitality {

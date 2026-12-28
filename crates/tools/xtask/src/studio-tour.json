@@ -353,7 +353,7 @@
       ["tour.stand_in",{"game":"drive"}]
     ],
     "capture": {"pose":{"lights":true}},
-    "reference": {"theme":"dark","gaps":["The speed, engine, steering and wheel readings are present. The Range picture still needs a front-left Warthog view and the dashboard needs its gear band."]},
+    "reference": {"theme":"dark","gaps":["The range includes speed, gear, engine, steering and wheel readings. Its picture still needs the front-left view of a Warthog on the grid."]},
     "width": 1440,
     "height": 900
   },
