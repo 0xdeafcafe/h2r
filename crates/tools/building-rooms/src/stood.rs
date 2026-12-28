@@ -223,7 +223,8 @@ impl Stand {
             return;
         }
         for edge in self.edges.iter_mut().filter(|e| !e.open.is_empty()) {
-            for other in by.edges.iter().filter(|o| is_near(&edge.bounds, &o.bounds, NEAR)) {
+            let reach = edge.bounds;
+            for other in by.edges.iter().filter(|o| is_near(&reach, &o.bounds, NEAR)) {
                 edge.close(&other.segments);
             }
         }
