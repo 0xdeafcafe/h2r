@@ -331,8 +331,8 @@ pub(in crate::ui) fn access_band(ui: &Ui, _app: &mut App, t: &TagEntry) {
         tips::says(ui, why);
         return;
     }
-    let hit = Row::new("tag-read-only", "Read only here").list().icon(Icon::Info)
-        .note("Related tags…").does(&format!("{why} See which related tags can be edited.")).show(ui);
+    let hit = Row::new("tag-read-only", "Read only here. The data is shorter than its layout.").list().icon(Icon::Info)
+        .note("Related tags…").does("See which related tags can be edited").show(ui);
     if hit.clicked || hit.opened {
         menu::open_below(ui, RELATED, false);
     }
