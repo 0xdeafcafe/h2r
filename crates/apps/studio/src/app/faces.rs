@@ -736,7 +736,8 @@ impl App {
                 }
                 let mut count = 0;
                 self.faces_set("Words for the guesses", None, |s| {
-                    for guess in guesses.iter().filter(|g| !s.right.contains(&g.from)) {
+                    let right = s.right.clone();
+                    for guess in guesses.iter().filter(|g| !right.contains(&g.from)) {
                         s.lay(Stretch { from: guess.from, to: guess.to, source: SourceTrack::Words, weights: None });
                         count += 1;
                     }

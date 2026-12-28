@@ -5,7 +5,7 @@
 
 use std::sync::Arc;
 
-use mocap::face::{Channel, PoseBinding, Tracks};
+use ::mocap::face::{self, Channel, PoseBinding, Tracks};
 use sound_edit::words::Word;
 
 use super::super::App;

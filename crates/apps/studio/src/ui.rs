@@ -20,7 +20,7 @@ pub(crate) use screens::history::sample as past_sample;
 pub(crate) use screens::world_tools;
 // What the first screen does not use yet, the next ones do.
 #[allow(dead_code)]
-mod shell;
+pub(crate) mod shell;
 mod chain_row;
 mod open_parts;
 pub(crate) mod console;
