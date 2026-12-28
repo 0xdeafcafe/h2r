@@ -590,7 +590,7 @@ impl Disc {
     pub(super) fn tools(&mut self, cx: &mut Cx<'_, '_>) {
         self.ready(cx);
         let Some(link) = tag::front(cx.app).map(|(l, _)| l.clone()) else { return };
-        bar::ends(cx.ui, cx.room[0], size::TOOL, |end| match end {
+        bar::tools(cx.ui, "sound-disc-more", cx.room[0], size::TOOL, |end, _| match end {
             bar::End::Left => {
                 if self.music.is_some() {
                     let views = [("Graph", "Shows the paths through the loop"), ("Waves", "Shows the waveforms along each path")];
