@@ -472,7 +472,7 @@ impl Card<'_> {
     pub(crate) fn plain(&self, ui: &Ui, size: [f32; 2]) -> Touch {
         if size.into_iter().any(|side| side <= 0.0) { return Touch::default(); }
         let off = crate::ui::kit::touch::disabled::off(ui, self.off);
-        let on = touch(ui, &label(self.tip.name, self.id), size, &self.tip.key(Bound::Focused("Return")));
+        let on = touch(ui, &label("", self.id), size, &self.tip.key(Bound::Focused("Return")));
         super::focus::row(ui);
         self.picture(ui, on.min, on.max);
         let dl = theme::paint();
