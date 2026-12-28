@@ -82,16 +82,13 @@ pub(super) fn level_details_row(ui: &Ui, app: &mut App) {
 }
 
 /// The drawing stays visible on failure. Only an explicit retry resends.
-pub(crate) fn rendered_note(ui: &Ui, app: &mut App, [x, y, w, h]: [f32; 4]) {
+pub(crate) fn rendered_note(ui: &Ui, app: &mut App, picture: Area) {
     let Some((_, detail)) = &app.areas.rendered.failed else { return };
-    // World supplies the picture bounds after drawing it, so the warning
-    // must return the parent cursor to where the picture left it.
-    let back = ui.cursor_screen_pos();
-    ui.set_cursor_screen_pos([x, y]);
+    // Reserve the entire picture, including the inset around the warning.
     let pad = crate::ui::kit::tokens::density::space().item_spacing[0];
-    let area = Area::here(ui, [w, h]).pad(Pad::all(pad));
-    let retry = area.draw(ui, |area| retry_note(ui, area, detail)).unwrap_or_default();
-    ui.set_cursor_screen_pos(back);
+    let retry = picture.draw(ui, |area| {
+        area.pad(Pad::all(pad)).draw(ui, |area| retry_note(ui, area, detail))
+    }).flatten().unwrap_or_default();
     if retry {
         app.areas.rendered.failed = None;
     }

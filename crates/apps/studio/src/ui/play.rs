@@ -1021,14 +1021,9 @@ impl PlayUi {
 
         // Every state draws a card, a loading line or the game's picture:
         // the World is never blank (docs/apps/studio/frame-world.md, "One World").
-        // This overlay is drawn after the caller has reserved the picture.
-        // The layout kit cannot draw at its supplied bounds and restore the cursor.
+        let picture = Area::new([x, y], [w, h]);
         let card = |glyph: &str, title: &str, hint: &str, cmd: Option<EmptyAction<'_>>| {
-            let back = ui.cursor_screen_pos();
-            ui.set_cursor_screen_pos([x, y]);
-            let clicked = empty_card(ui, [w, h], glyph, title, hint, cmd);
-            ui.set_cursor_screen_pos(back);
-            clicked
+            picture.draw(ui, |area| empty_card(ui, area.size(), glyph, title, hint, cmd)).unwrap_or(false)
         };
         if app.frame.world.asked == Source::Draft {
             // `world.source draft` (tests): no picture, said so.
