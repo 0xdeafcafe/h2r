@@ -482,7 +482,7 @@ impl Kit {
                     } else {
                         description
                     };
-                    let line = Area::here(ui, [width, size::CAPTION_LINE]).pad(Pad::sides(space::ICON, 0.0));
+                    let line = cell.stick(Stick::BottomLeft, [width, size::CAPTION_LINE]).pad(Pad::sides(space::ICON, 0.0));
                     line.draw(ui, |line| {
                         let _caption = words::push_caption(ui);
                         words::coloured(ui, if applied { t::LINK } else { t::DIM }, words::fit(ui, caption, line.width()));

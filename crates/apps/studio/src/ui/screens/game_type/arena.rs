@@ -250,7 +250,7 @@ impl Arena {
         let views = ["Perspective", "Overhead"];
         let index = usize::from(self.overhead);
         let tip = Tip::new("Camera", "See the match in perspective or from above");
-        let width = ui.calc_text_size("Perspective")[0].ceil() + size::ICON + size::ARROW + 3.0 * space::ICON;
+        let width = ui.calc_text_size("Perspective")[0].ceil() + size::ICON + size::ARROW + 3.0 * space::ICON + 2.0 * space::EDGE;
         area.inset(Stick::BottomRight, [width, size::FIELD], pad)
             .overlay_controls(ui, "match-camera-controls", |area| {
                 let view = Combo::new("match-camera", tip, views[index], area.width()).icon(Icon::Camera);
@@ -265,7 +265,7 @@ impl Arena {
         let jump = Button::new("match-other-base", next, "Frame the other team's flag stand").tone(Tone::Link);
         let base_w = ui.calc_text_size(base)[0].ceil() + size::ICON + 4.0 * space::ICON;
         let stand_w = ui.calc_text_size("Flag stand")[0].ceil() + 2.0 * space::ICON;
-        let info_w = base_w + stand_w + jump.natural(ui);
+        let info_w = base_w + stand_w + jump.natural(ui) + space::EDGE;
         if info_w + width + 3.0 * space::EDGE > area.width() {
             return;
         }
