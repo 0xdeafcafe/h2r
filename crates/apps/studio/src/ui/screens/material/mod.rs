@@ -41,13 +41,7 @@ use crate::ui::kit::touch::still;
 use crate::ui::kit::{bar, pane, tabs};
 use crate::ui::shell::{Bars, Cell, Cx, Pane, Place, Screen, Status};
 
-/// Default space for Properties under a docked preview at 1440 by 900.
-const SIDE_PROPERTIES_H: f32 = size::FORM_W;
-/// The upper picture strip in the authored material drawing.
-const AUTHOR_PREVIEW_H: f32 = size::DIALOG_PREVIEW;
-const PROBLEMS_H: f32 = size::LIST_SIDE_MIN;
 const STARTS_W: f32 = size::FORM_INLINE_MIN;
-const REACH_W: f32 = size::COMBO_MIN;
 
 /// What is in front.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -209,7 +203,7 @@ impl Material {
         let full = words::full(&sheet.graph, &Kind::Number);
         let none = away.or(sheet.loose().is_empty().then_some("Pick a node first"));
         const VIEWS: [(&str, &str); 2] = [("Graph", "The material as nodes joined by lines"), ("Form", "Every node's values, one under another")];
-        let preview_tools = bar::GAP + size::TOOL + if above { preview::INLINE_TOOLS + 2.0 * bar::NEXT } else { 0.0 };
+        let preview_tools = bar::gap_width() + size::TOOL + if above { preview::INLINE_TOOLS + 2.0 * bar::next_width() } else { 0.0 };
         bar::tools(ui, "material-tools-more", cx.room[0], tabs::switch_width(ui, &VIEWS) + preview_tools, |end, _| match end {
             bar::End::Left => {
                 if Tool::new("material-add", Icon::Add, "Add a node", "Opens the list of nodes").key(Bound::Own("Shift+A")).off(away.or(full)).show(ui) {
@@ -277,21 +271,21 @@ impl Material {
             ("Form", "Its pictures, colours and numbers"),
             ("Graph", "What reads what, as nodes"),
         ];
-        let reach = ui.calc_text_size(tag::reach::WORDS)[0].ceil() + REACH_W + 2.0 * bar::NEXT;
+        let reach = ui.calc_text_size(tag::reach::WORDS)[0].ceil() + size::MATERIAL_SCOPE + 2.0 * bar::next_width();
         let views = tabs::switch_width(ui, &VIEWS);
         let show_scope = cx.room[0] >= reach + views + size::TOOL;
         let wide = views + if show_scope { reach } else { 0.0 };
         bar::tools(ui, "material-tag-tools-more", cx.room[0], wide, |end, _| match end {
             bar::End::Left => {
                 if !show_scope {
-                    tag::reach::draw(ui, cx.app, &mut cx.studio.tags, id, REACH_W, Bound::None, cx.actions);
+                    tag::reach::draw(ui, cx.app, &mut cx.studio.tags, id, size::MATERIAL_SCOPE, Bound::None, cx.actions);
                 }
             }
             bar::End::Right => {
                 if show_scope {
                     bar::said(ui, tag::reach::WORDS);
                     bar::next(ui);
-                    tag::reach::draw(ui, cx.app, &mut cx.studio.tags, id, REACH_W, Bound::None, cx.actions);
+                    tag::reach::draw(ui, cx.app, &mut cx.studio.tags, id, size::MATERIAL_SCOPE, Bound::None, cx.actions);
                     bar::next(ui);
                 }
                 if let Some(n) = tabs::switch(ui, "material-view", &VIEWS, usize::from(self.disc_as_nodes)) {
@@ -377,7 +371,7 @@ impl Screen for Material {
     fn panes(&self, app: &App) -> Vec<Pane> {
         let Some(at) = front(app, app.front_page()).filter(|at| *at != Front::Missing) else { return Vec::new() };
         let preview = Pane::new("preview", "Preview", Icon::Show, Place::Right);
-        let mut properties = Pane::new("properties", "Properties", Icon::Settings, Place::Below).size(SIDE_PROPERTIES_H);
+        let mut properties = Pane::new("properties", "Properties", Icon::Settings, Place::Below).size(size::MATERIAL_FOOT);
         match at {
             Front::Graph(id) => {
                 let mut panes = vec![Pane::new("nodes", "Nodes", Icon::Material, Place::Left)];
@@ -389,7 +383,7 @@ impl Screen for Material {
                 }
                 panes.push(properties);
                 if self.sheets.get(&id).is_some_and(|sheet| !sheet.wrong.is_empty()) {
-                    panes.push(Pane::new("problems", "Problems", Icon::Warning, Place::Foot).size(PROBLEMS_H));
+                    panes.push(Pane::new("problems", "Problems", Icon::Warning, Place::Foot).size(size::MATERIAL_PROBLEMS));
                 }
                 panes
             }
@@ -411,6 +405,16 @@ impl Screen for Material {
     fn note(&self, app: &App, id: &str) -> Option<String> {
         let sheet = self.sheet(app).filter(|_| id == "problems")?;
         (!sheet.wrong.is_empty()).then(|| sheet.wrong.len().to_string())
+    }
+
+    fn pane_title(&self, app: &App, pane: &str) -> Option<String> {
+        if pane != "properties" {
+            return None;
+        }
+        let sheet = self.sheet(app)?;
+        let picked = sheet.picked();
+        let [node] = picked.as_slice() else { return None };
+        sheet.graph.node(*node).map(|node| node.title().to_owned())
     }
 
     fn pane(&mut self, pane: &str, cx: &mut Cx<'_, '_>) {
@@ -475,7 +479,7 @@ impl Screen for Material {
                 let room = cx.room;
                 let mut dock = Dock::new(ui, Area::here(ui, room));
                 if self.preview_above_graph {
-                    let preview = Len::Part { share: 0.46, least: 0.0, most: AUTHOR_PREVIEW_H };
+                    let preview = Len::Part { share: 0.46, least: 0.0, most: size::MATERIAL_PREVIEW };
                     dock.gap(size::PANE_GAP).cut(Edge::Top, preview).draw(ui, |area| {
                         cx.room = area.size();
                         still(ui, "##pane-preview", area.size(), || graph_preview(cx, id, sheet, &mut self.preview, &mut self.ball, true));

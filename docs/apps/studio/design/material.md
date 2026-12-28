@@ -49,7 +49,11 @@ The names come from the passes that read each slot
 | Dot | 10, with 20 by 20 to hit |
 | Dot grid | 16; nodes snap to 8 |
 | Between columns when sorted | 60 |
-| Preview | 316 high with its title and tools |
+| Docked preview | 316 high in the reference layout, with its title and tools |
+| Preview above the graph | Up to 292 high, with a ball view up to 352 wide beside the object |
+| Pictures in use | 96 by 64 with a caption |
+| Problems | 156 high, 330 for the finding and 190 for its location at the reference width |
+| Repair card | Up to 232 wide |
 
 ## Joining
 
