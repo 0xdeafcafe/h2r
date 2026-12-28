@@ -13,7 +13,7 @@ use scenario_edit::native_view::Lighting;
 use scenario_edit::native_view::preview::{MaterialPreview, MaterialSurface, Shape, material_draws};
 use crate::app::pose_background::Backdrop;
 use crate::app::pose_backdrop_gpu as stage_backdrop;
-use shader_edit::canvas::{self, Rect};
+use shader_edit::canvas;
 use shader_edit::instance::{self, Names, SlotKind};
 
 use crate::app::App;
@@ -23,7 +23,7 @@ use crate::app::picture_lacks;
 use crate::app::shader::{BACKGROUND, PreviewPasses, ShaderRead};
 use crate::app::shader_edit::OpenShader;
 use crate::app::shader_users::{self, User};
-use crate::ui::kit::graph::{Canvas, Dot, End, Hit, Node, View, Wire};
+use crate::ui::kit::graph::{self, Canvas, Dot, End, Hit, Node, View, Wire};
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::tokens::wire;
 use crate::ui::shell::Cx;
@@ -32,7 +32,7 @@ use crate::viewport::Gpu;
 /// The tag as nodes, where they lie, and what each curve moves in words.
 struct Nodes {
     view: instance::View,
-    places: Vec<Rect>,
+    places: Vec<[f32; 2]>,
     moves: Vec<String>,
 }
 
@@ -40,13 +40,10 @@ impl Nodes {
     fn of(shader: &instance::ShaderTag) -> Got<Self> {
         let view = shader.view(0).map_err(|e| e.to_string())?;
         let moves = (0..shader.curves()).map(|n| moved(&view, n)).collect();
-        let sizes: Vec<_> = view.nodes.iter().map(|n| {
-            let rows = view.wires_to(&n.id).count().max(1);
-            canvas::node([0.0; 2], rows, bitmap_slot(&n.id).is_some()).size
-        }).collect();
+        let sizes: Vec<_> = cards(&view).map(|card| graph::rect(&card).size).collect();
         let index = |id: &instance::NodeId| view.nodes.iter().position(|n| n.id == *id);
         let wires: Vec<_> = view.wires.iter().filter_map(|w| Some((index(&w.from)?, index(&w.to)?))).collect();
-        let places = canvas::columns(&sizes, &wires).into_iter().zip(sizes).map(|(at, size)| Rect { at, size }).collect();
+        let places = canvas::columns(&sizes, &wires);
         Ok(Self { places, moves, view })
     }
 }
@@ -328,22 +325,16 @@ impl Disc {
         };
         let shader = self.doc.as_ref().and_then(|doc| doc.as_ref().ok()).map(|doc| &doc.shader);
         let index = |id: &instance::NodeId| view.nodes.iter().position(|n| n.id == *id);
-        let nodes: Vec<Node<'_>> = view
-            .nodes
-            .iter()
-            .zip(places)
-            .enumerate()
-            .map(|(n, (node, place))| {
-                let takes = view.wires_to(&node.id).map(|w| Dot { name: &w.into, does: &w.into, colour: ink(&w.from), joined: true, ..Dot::default() });
-                let gives = Dot { name: &node.detail, does: &node.detail, colour: ink(&node.id), joined: view.wires.iter().any(|w| w.from == node.id), ..Dot::default() };
-                let (icon, does) = kind(&node.id);
-                let picture = bitmap_slot(&node.id).map(|slot| {
+        let nodes: Vec<_> = cards(view).zip(&view.nodes).zip(places).map(|((mut card, node), &at)| {
+            card.at = at;
+            if let Some(slot) = bitmap_slot(&node.id) {
+                card.picture = Some((|| {
                     let instance::SlotValue::Bitmap { path: Some(path), .. } = shader?.value(slot)? else { return None };
                     thumbs.get(&path).copied()
-                });
-                Node { id: n as u32, at: place.at, icon, name: &node.title, does, picture, screen: false, takes: takes.collect(), gives: vec![gives], wrong: None, off: false }
-            })
-            .collect();
+                })());
+            }
+            card
+        }).collect();
         let wires: Vec<Wire<'_>> = view
             .wires
             .iter()
@@ -360,7 +351,7 @@ impl Disc {
             if let (Hit::Moved { places, .. }, Some(Ok(nodes))) = (hit, &mut self.nodes) {
                 for (n, at) in places {
                     if let Some(place) = nodes.places.get_mut(n as usize) {
-                        place.at = at;
+                        *place = at;
                     }
                 }
             }
@@ -437,6 +428,20 @@ pub(super) fn seen(shape: Shape, bounds: ([f32; 3], [f32; 3]), turn: [f32; 2], n
     }).fold(0.0, f32::max);
     camera.distance = (camera.distance / near.max(0.05)).max(minimum + camera.distance * 0.025);
     framing::clipped(camera, bounds)
+}
+
+/// The same cards measure the graph's layout and draw its contents.
+fn cards(view: &instance::View) -> impl Iterator<Item = Node<'_>> {
+    view.nodes.iter().enumerate().map(|(n, node)| {
+        let takes = view.wires_to(&node.id).map(|w| Dot { name: &w.into, does: &w.into, colour: ink(&w.from), joined: true, ..Dot::default() });
+        let gives = Dot { name: &node.detail, does: &node.detail, colour: ink(&node.id), joined: view.wires.iter().any(|w| w.from == node.id), ..Dot::default() };
+        let (icon, does) = kind(&node.id);
+        Node {
+            id: n as u32, at: [0.0; 2], icon, name: &node.title, does,
+            picture: bitmap_slot(&node.id).map(|_| None),
+            screen: false, takes: takes.collect(), gives: vec![gives], wrong: None, off: false,
+        }
+    })
 }
 
 fn bitmap_slot(id: &instance::NodeId) -> Option<instance::Slot> {
