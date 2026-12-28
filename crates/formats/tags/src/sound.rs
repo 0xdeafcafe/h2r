@@ -191,6 +191,25 @@ pub struct Chunk {
     pub runtime: u32,
 }
 
+impl Chunk {
+    pub const SIZE: usize = 12;
+
+    /// Decode one sound chunk's resource descriptor.
+    pub fn decode(bytes: &[u8]) -> Result<Self> {
+        if bytes.len() != Self::SIZE {
+            return Err(Error::RecordSize { actual: bytes.len(), expected: Self::SIZE });
+        }
+        let size = u32_at(bytes, 4);
+        Ok(Self {
+            pointer: RawPointer::decode(u32_at(bytes, 0))
+                .ok_or(Error::Invalid("null sound chunk pointer"))?,
+            size: size & 0x7fff_ffff,
+            flag: size >> 31 != 0,
+            runtime: u32_at(bytes, 8),
+        })
+    }
+}
+
 /// `ugh!` extra info (block 10, element `0x2c`): the lip-sync resource one
 /// sound's `snd!` `+0xe` index names. Held as one `hklb` raw resource
 /// (docs/games/h1/assets/sounds.md, "Dialogue mouth curves").
@@ -329,7 +348,7 @@ impl Gestalt {
         let (n, _) = block(bytes, base, BLOCK_IMPORT_NAMES, 4)?;
         let (r, _) = block(bytes, base, BLOCK_PITCH_RANGES, 12)?;
         let (p, _) = block(bytes, base, BLOCK_PERMUTATIONS, 16)?;
-        let (c, _) = block(bytes, base, BLOCK_CHUNKS, 12)?;
+        let (c, _) = block(bytes, base, BLOCK_CHUNKS, Chunk::SIZE)?;
         let (x, _) = block(bytes, base, BLOCK_EXTRA_INFOS, EXTRA_INFO_LEN)?;
         let extra_infos = x
             .as_chunks::<EXTRA_INFO_LEN>()
@@ -384,18 +403,10 @@ impl Gestalt {
                 })
                 .collect(),
             chunks: c
-                .as_chunks::<12>()
+                .as_chunks::<{ Chunk::SIZE }>()
                 .0
                 .iter()
-                .map(|e| {
-                    Ok(Chunk {
-                        pointer: RawPointer::decode(u32_at(e, 0))
-                            .ok_or(Error::Invalid("null sound chunk pointer"))?,
-                        size: u32_at(e, 4) & 0x7fff_ffff,
-                        flag: u32_at(e, 4) >> 31 != 0,
-                        runtime: u32_at(e, 8),
-                    })
-                })
+                .map(|bytes| Chunk::decode(bytes))
                 .collect::<Result<_>>()?,
             extra_infos,
         })

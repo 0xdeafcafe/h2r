@@ -57,6 +57,11 @@ Save did and opens Changes for the saved record.
 
 [Choices, switches and references](tag-fields.md#choices-switches-and-references).
 
+### Data fields
+
+[Data fields](tag-fields.md#data-fields) describes the summaries, searchable
+strings and shortcuts to the field's editor.
+
 ### Number runs
 
 [Number runs](tag-fields.md#number-runs).
@@ -462,9 +467,8 @@ field's range ([Ranges](tag-fields.md#ranges)).
 - Fixtures are invented (`app/tag_tests.rs`, `map::build::TagSet`). No
   test or doc uses a retail tag name or value.
 
-Known gaps this design leaves: data references edit as hex in place, as
-built; the scenario tag's fields outside placements stay read-only; list
-indices held by other tags are not updated when elements move
+Scenario fields outside placements are read-only. Moving list elements
+leaves indices stored in other tags at their original values
 ([editor.md](editor.md), "The document").
 
 ## Slices

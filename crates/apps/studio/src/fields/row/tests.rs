@@ -291,6 +291,7 @@ fn bare(f: &Field) -> Row<'_> {
         summary: None,
         list: None,
         data: None,
+        script_list: None,
         sending: None,
         saved_edited: false,
     }

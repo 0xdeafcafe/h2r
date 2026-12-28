@@ -1056,6 +1056,10 @@ Where both do not fit side by side, the right one stands under the left.
 - A reference fits its kind's icon, short name, open, pick and clear on
   one line. The tooltip and drag carry the full path. Pointing at it also
   shows the picture, facts and what uses it.
+- A data field uses the same value well. A fallback byte preview uses muted
+  ink after the size. String data opens a searchable list below the well.
+  A field or list with an editor shortcut keeps its tool at the trailing edge.
+  [Tag data fields](tag-fields.md#data-fields)
 - A position with a direction (a camera, a marker, a bone, a joint) has **Steer in 3D**. It
   shows the thing from outside and through it; rings turn it and a drag or a
   controller moves it. Return keeps it, Escape goes back. The rig is
