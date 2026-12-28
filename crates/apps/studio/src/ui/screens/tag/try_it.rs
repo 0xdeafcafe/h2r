@@ -98,10 +98,12 @@ impl Trace {
         bar::pane_tools(ui, w, right, |end| match end {
             bar::End::Left => {
                 let (icon, label) = if paused { (Icon::Play, "Resume") } else { (Icon::Pause, "Freeze") };
-                freeze = Tool::new("trace-hold", icon, label, "Hold this trace for inspection while driving continues")
-                    .off(self.points.is_empty().then_some("Waiting for a vehicle speed sample")).show(ui);
+                let hold = Button::new("trace-hold", label, "Hold this trace for inspection while driving continues").icon(icon)
+                    .off(self.points.is_empty().then_some("Waiting for a vehicle speed sample"));
+                freeze = bar::centred(ui, size::button(), || hold.show(ui));
                 bar::next(ui);
-                clear = Tool::new("trace-clear", Icon::Refresh, "Clear", "Forget the last eight seconds of readings").show(ui);
+                let reset = Button::new("trace-clear", "Clear", "Forget the last eight seconds of readings").icon(Icon::Refresh);
+                clear = bar::centred(ui, size::button(), || reset.show(ui));
                 bar::gap(ui);
                 bar::said(ui, "Last 8 s");
             }
@@ -583,7 +585,7 @@ fn drive_tools(ui: &Ui, app: &mut App, width: f32) -> Option<Op> {
             ("tag-try-drop", Icon::Drop, "Drop", "Puts it over a drop", Op::Go(Part::Drop), off),
         ] {
             bar::next(ui);
-            if bar::centred(ui, size::button(), || Button::new(id, name, does).icon(icon).off(off).show(ui)) {
+            if Tool::new(id, icon, name, does).off(off).show(ui) {
                 op = Some(command);
             }
         }
