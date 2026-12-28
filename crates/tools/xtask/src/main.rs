@@ -20,6 +20,7 @@ mod probe;
 mod proc;
 mod prune;
 mod report;
+mod studio_docs;
 mod studio_tour;
 mod superseded;
 mod sweep;
@@ -66,6 +67,9 @@ Commands:
              manifests; `--check`, `--strict` and `--stdout` leave it alone
   docs-check [--strict] [PATH...]
              check the docs against the repository (docs/meta/docs-style.md)
+  studio-docs [--check]
+             write ick's docs, docs/apps/studio/README.md and its guide/, from
+             the guide inside ick and its feature list
   studio-tour  photograph the built Studio in both themes (studio-tour --help)
   studio-match  measure Studio against its HTML drawings (studio-match --help)
   docs-move  move docs pages by scripts/docs-pathmap.tsv and repoint every
@@ -284,6 +288,7 @@ fn repo_command(args: &[String]) -> Option<i32> {
         "census-slots" => census_slots::run,
         "features-match" => features_match::run,
         "device" => device::run,
+        "studio-docs" => studio_docs::run,
         "studio-tour" => studio_tour::run,
         "studio-match" => studio_tour::run_match,
         _ => return None,
@@ -1151,6 +1156,7 @@ fn cmd_check(ws: &Workspace, o: &Opts) -> Result<bool> {
     cmds.push(studio_web_check(ws));
     cmds.push(("crate rules".into(), repo(&["crate-graph", "layers", "--check"])));
     cmds.push(("crate table".into(), repo(&["crate-table", "--check"])));
+    cmds.push(("studio docs".into(), repo(&["studio-docs", "--check"])));
     if !docs.is_empty() {
         let mut args = vec!["docs-check"];
         args.extend(docs.iter().map(String::as_str));

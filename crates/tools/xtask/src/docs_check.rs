@@ -658,6 +658,10 @@ impl Docs {
             if !path.starts_with("docs/") || path.starts_with("docs/meta/") {
                 continue;
             }
+            // One table of every feature, written from a file, has no topics.
+            if self.text(path).contains(crate::studio_docs::MARK) {
+                continue;
+            }
             let count = self.text(path).lines().count();
             if count > MAX_LINES {
                 bad.push(format!("{path}:1: page of {count} lines (over {MAX_LINES}: split by topic)"));

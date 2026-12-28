@@ -21,6 +21,7 @@ cargo xtask prune --compact --dry-run [DIR]  # include old library feature varia
 cargo xtask crate-graph layers --check   # the crate domain rules
 cargo xtask crate-graph closure cli --features host   # what a build compiles
 cargo xtask crate-table [--check]   # the crate table in docs/ARCHITECTURE.md
+cargo xtask studio-docs [--check]   # ick's home page and guide in docs/apps/studio
 cargo xtask docs-check [--strict] [PATH...]   # the docs against the repository
 cargo xtask docs-move --only graphics/ [--apply]   # move pages, repoint citations
 cargo xtask census-slots [--pruned DIR] [--md PATH]   # hard-coded object and physics counts in the image
@@ -44,11 +45,11 @@ cargo xtask studio-tour --studio target/debug/h2studio  # capture Studio in both
 
 The modules:
 
-- `manifests`, `crate_graph`, `crate_table`, `docs_check`, `docs_move`: the
-  repository commands. They read `Cargo.toml` files, `scripts/crate-domains.toml`,
+- `manifests`, `crate_graph`, `crate_table`, `docs_check`, `docs_move`,
+  `studio_docs`: the repository commands. They read `Cargo.toml` files, `scripts/crate-domains.toml`,
   the sources and the docs directly (no `cargo metadata`, no build), so they run in the
   middle of a move; `check` runs `crate-graph layers --check`, `crate-table
-  --check` and `docs-check` on the changed docs. Their flags and
+  --check`, `studio-docs --check` and `docs-check` on the changed docs. Their flags and
   output are in docs/dev/crate-structure.md and docs/meta/docs-style.md.
 - `workspace`: the packages from `cargo metadata --no-deps`, changed
   paths to packages, reverse dependencies, the files outside a crate
