@@ -858,6 +858,35 @@ fn set_fog_and_low_mist() -> Result<()> {
             ensure!(w.app.level_mist() == Some(&raised), "Redo did not restore the raised mist");
             Ok(())
         });
+        w.step("the-air-takes-half-the-light", |w| {
+            let id = fog.fog.first().context("no fog in the sky")?.id.clone();
+            type_number(w, FOG, &format!("##sky-{id}-takes"), "0.5")?;
+            let near = |app: &App| app.level_air().ramps.near.map(|r| r.colour).context("the air is clear");
+            let lit = near(&w.app)?;
+            ensure!(sky(&w.app)?.fog[0].takes == key_curves::Keyed::Fixed(0.5), "typing did not set how much light the air takes");
+            w.reveal(FOG, "##fog-air-light-off")?;
+            w.input(Step::Move(format!("{FOG}>##fog-air-light-off")))?;
+            let held = w.input(Step::Down).and_then(|_| w.input(Step::Wait(2)));
+            let dark = w.app.fog.dark_air;
+            let release = w.input(Step::Up).and_then(|_| w.input(Step::Wait(2)));
+            held.and(release)?;
+            ensure!(dark && !w.app.fog.dark_air, "the light is off only while the lamp is held");
+            w.shortcut(Key::Z, false)?;
+            ensure!(sky(&w.app)? == &fog && near(&w.app)? != lit, "one Undo did not give the air its light again");
+            clear_pointer(w)
+        });
+        w.step("key-what-changed", |w| {
+            type_number(w, FOG, "##fog-in-sight", "9")?;
+            aim_ground(w, BRUSH)?;
+            w.key(Key::K)?;
+            let mist = w.app.level_mist().context("no mist")?;
+            ensure!(mist.sight.is_keyed(), "K put no key on how far one sees");
+            ensure!(mist.height.is_keyed() == raised.height.is_keyed() && mist.colour == raised.colour, "K keyed what was not changed");
+            w.shortcut(Key::Z, false)?;
+            w.shortcut(Key::Z, false)?;
+            ensure!(w.app.level_mist() == Some(&raised), "two Undos did not take back the key and the change");
+            clear_pointer(w)
+        });
         w.step("save-and-build", |w| {
             wait_sky(w, &fog)?;
             let at = sources(&w.app);

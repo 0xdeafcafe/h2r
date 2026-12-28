@@ -47,7 +47,7 @@ keys = [{ at = 6.5, value = 1.0 }, { at = 11.0, value = 0.0 }]
 
 | Part | Holds | Without it |
 |---|---|---|
-| `[air]` | `near` and `beyond`, a fog each; `shafts`, for a volume | the level has its own. An `[air]` with neither is clear |
+| `[air]` | `near` and `beyond`, a fog each; `takes`, how much of the light on them they give back, 0 to 1, which the build puts in their colours; `shafts`, for a volume | the level has its own. An `[air]` with neither is clear |
 | `[mist]` | `height`, `colour`, `thickest`, `sight`, `amount` (0 to 1), `deep`; `hidden`; `sheets` {`like`, `amount`, `far`, `speed`}; `body` {`glow`, `takes`, `towards`, `shafts`, `patches`, `drift`} | none |
 | `[[place]]` | mist that stands somewhere: its `shape` (rectangle, round, outline or painted), `floor`, `ceiling`, `ground`, `edge`, `soft`, `sight`, `amount`, `colour`, `body`, `brushed`, `keeps_out`, `hidden` | none; 32 at most |
 

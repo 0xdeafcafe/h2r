@@ -233,7 +233,7 @@ document names a picture; its pixels are kept beside it by the caller.
 
 | Part | Holds |
 |---|---|
-| `Fog` | everywhere, or a rectangle or outline with a floor and a ceiling; soft at its edge; its own colour or the sky's; where it starts, where it is full, how much it hides there; how low it lies |
+| `Fog` | everywhere, or a rectangle or outline with a floor and a ceiling; soft at its edge; its own colour or the sky's; where it starts, where it is full, how much it hides there, how much of the light on it it gives back; how low it lies |
 | `Fall` (rain, snow) | amount, speed, size, share of the wind |
 | `weather.dry` | up to 256 places neither falls: under a roof, in a cave |
 | `Lightning` | strikes a minute, how bright, how far off, thunder. The same moment always has the same strikes |

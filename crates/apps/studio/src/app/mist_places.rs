@@ -40,6 +40,7 @@ const BESIDE: f32 = 1.0;
 const NEAR: f32 = 0.3;
 
 const NO_PICK: &str = "Pick a mist first";
+const NO_CHANGE: &str = "Nothing that can have a key was changed: change its colour, heights, sight or amount first";
 const NO_HOLLOW: &str = "The ground runs off here, so there is nothing to fill. Press in a low place with higher ground all round it";
 const NO_MIST: &str = "There is no mist here to thin";
 const HAS_ONE: &str = "The level has a mist over all of it already";
@@ -120,6 +121,9 @@ pub struct Placing {
     pub keys: Vec<(Of, f32)>,
     /// The frame in which the day's pane last had the keyboard.
     pub day_at: Option<usize>,
+    /// The picked mist, or the level's own, before the changes since it was
+    /// picked or last had a key.
+    pub(super) since: Option<Since>,
     /// The level's ground, kept while something is held.
     floors: Option<Arc<Floors>>,
 }
@@ -138,6 +142,7 @@ impl Default for Placing {
             over: None,
             keys: Vec::new(),
             day_at: None,
+            since: None,
             floors: None,
         }
     }
@@ -150,6 +155,9 @@ impl Placing {
     }
 
     pub fn pick(&mut self, id: Option<String>) {
+        if self.picked != id {
+            self.since = None;
+        }
         (self.picked, self.corner) = (id, None);
         self.keys.clear();
     }
@@ -211,6 +219,23 @@ fn raised(number: &Number, by: f32) -> Number {
 }
 
 /// `number` with a key at an hour, as it is then.
+/// A mist as it was: the one that stood somewhere by that id, or the whole
+/// level's.
+#[derive(Clone, Debug)]
+pub(super) enum Since {
+    Place(Box<Place>),
+    Mist(Box<LevelMist>),
+}
+
+/// `number` has a key at `hour` when it is not as it was. Whether it is not.
+fn key_changed<V: Value + PartialEq>(number: &mut Keyed<V>, was: &Keyed<V>, hour: f32) -> bool {
+    let changed = number != was;
+    if changed {
+        key_there(number, hour);
+    }
+    changed
+}
+
 pub(super) fn key_there<V: Value>(number: &mut Keyed<V>, hour: f32) {
     if day::key_at(number, hour).is_none()
         && let Some(next) = day::flipped(number, hour)
@@ -571,9 +596,69 @@ impl App {
         self.set_level_mist(Some(LevelMist { height, ..mist }))
     }
 
+    /// The picked mist of `fog`, or the level's own, to tell what changes of
+    /// it from here on. `None` while that is known.
+    pub(super) fn mist_before(&self, fog: &LevelFog) -> Option<Since> {
+        let placing = &self.fog.placing;
+        match (&placing.picked, &placing.since) {
+            (Some(id), Some(Since::Place(was))) if was.id == *id => None,
+            (None, Some(Since::Mist(_))) => None,
+            (Some(id), _) => fog.places.iter().find(|p| p.id == *id).map(|p| Since::Place(Box::new(p.clone()))),
+            (None, _) => fog.mist.clone().map(|mist| Since::Mist(Box::new(mist))),
+        }
+    }
+
+    /// A key at this hour for what changed of the picked mist, or of the
+    /// level's, since it was picked or this was last done.
+    pub fn mist_key_here(&mut self) -> Result<(), String> {
+        if self.pairing.environment.playing() {
+            return Err(RUNS.into());
+        }
+        let hour = self.mist_hour();
+        let since = self.fog.placing.since.clone();
+        self.fog_let_go();
+        let done = match since {
+            Some(Since::Place(was)) => {
+                let mut place = self.placed_mist().filter(|p| p.id == was.id).cloned().ok_or(NO_CHANGE)?;
+                let mut any = key_changed(&mut place.colour, &was.colour, hour);
+                for (number, was) in [
+                    (&mut place.floor, &was.floor), (&mut place.ceiling, &was.ceiling),
+                    (&mut place.sight, &was.sight), (&mut place.amount, &was.amount),
+                ] {
+                    any |= key_changed(number, was, hour);
+                }
+                if !any {
+                    return Err(NO_CHANGE.into());
+                }
+                self.mist_put(place)
+            }
+            Some(Since::Mist(was)) if self.fog.placing.picked.is_none() => {
+                let mut mist = self.level_mist().cloned().ok_or(NO_CHANGE)?;
+                let mut any = key_changed(&mut mist.colour, &was.colour, hour);
+                for (number, was) in [(&mut mist.height, &was.height), (&mut mist.sight, &was.sight), (&mut mist.amount, &was.amount)] {
+                    any |= key_changed(number, was, hour);
+                }
+                if !any {
+                    return Err(NO_CHANGE.into());
+                }
+                self.set_level_mist(Some(mist))
+            }
+            _ => {
+                let none = self.level_mist().is_none() && self.placed_mist().is_none();
+                let why = if none { NO_PICK } else { NO_CHANGE };
+                return Err(why.into());
+            }
+        };
+        self.fog_let_go();
+        if done.is_ok() {
+            self.fog.placing.since = None;
+        }
+        done
+    }
+
     /// A key at this hour for all of the picked mist that can have one, or of
     /// the level's.
-    pub fn mist_key_here(&mut self) -> Result<(), String> {
+    pub fn mist_key_all(&mut self) -> Result<(), String> {
         if self.pairing.environment.playing() {
             return Err(RUNS.into());
         }

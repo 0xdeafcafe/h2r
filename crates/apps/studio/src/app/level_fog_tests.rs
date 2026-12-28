@@ -265,3 +265,29 @@ fn what_only_volumes_show_is_offered_where_they_are_drawn() {
     assert_eq!(no_volumes(Lighting::Dynamic), None);
     assert!(no_volumes(Lighting::Retail).is_some(), "Retail has none");
 }
+
+#[test]
+fn the_air_gives_back_less_light_and_keeps_its_colour() {
+    let (_t, mut app) = open("fog-air-takes");
+    app.set_level_air(haze(60.0)).unwrap();
+    app.fog_let_go();
+    let near = |app: &App| app.level_air().ramps.near.unwrap();
+    let whole = near(&app);
+    app.set_air_takes(0.5).unwrap();
+    app.fog_let_go();
+    let half = near(&app);
+    for (is, was) in half.colour.into_iter().zip(whole.colour) {
+        assert!((is - was * 0.5).abs() < 2e-3, "{is} of {was}");
+    }
+    assert_eq!((half.full, app.air_takes()), (whole.full, Some(0.5)));
+    // Its other numbers are changed through the colour one sees.
+    app.set_level_sight(30.0).unwrap();
+    app.fog_let_go();
+    assert_eq!(near(&app).colour, half.colour, "the colour did not wander");
+    app.set_air_takes(1.0).unwrap();
+    assert_eq!(near(&app).colour, whole.colour, "and all of it is there again");
+    app.dispatch(Action::Undo);
+    assert_eq!(app.air_takes(), Some(0.5), "one step");
+    app.drop_level_air().unwrap();
+    assert_eq!(app.air_takes(), Some(1.0));
+}

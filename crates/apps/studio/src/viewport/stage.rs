@@ -230,7 +230,7 @@ pub(crate) trait Mists {
     fn lift(&mut self, by: f32);
     /// Only the picked one shows, or they all do again.
     fn only(&mut self);
-    /// The picked one has a key at the hour.
+    /// What changed of the picked one has a key at the hour.
     fn key_here(&mut self);
     /// The day goes so many quarters of an hour on, or back.
     fn hour_by(&mut self, quarters: f32);

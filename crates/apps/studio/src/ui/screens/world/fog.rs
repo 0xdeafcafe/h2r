@@ -171,8 +171,10 @@ pub(super) struct Fog {
     /// The preset and the distance the pointer is on, for the picture.
     trying: Option<&'static str>,
     ringed: Option<f32>,
-    /// The light is held off, for the picture too.
+    /// The light is held off the mist, for the picture too.
     dark: bool,
+    /// And off the air.
+    dark_air: bool,
     air_with_mist: bool,
     picked: places::Picked,
     naming: Option<crate::ui::kit::rename::Draft<String>>,
@@ -193,6 +195,7 @@ impl Default for Fog {
             trying: None,
             ringed: None,
             dark: false,
+            dark_air: false,
             air_with_mist: false,
             picked: Default::default(),
             naming: None,
@@ -253,9 +256,19 @@ impl Fog {
             self.far = round_past(far);
         }
         let mut done = None;
-        let open = self.bands.band_with(ui, Part::Air, "The air", "", size::TOOL, || {
+        let clear = air.ramps == Ramps::default();
+        let mut dark = false;
+        let tools = if clear { size::TOOL } else { 2.0 * size::TOOL + bar::NEXT };
+        let open = self.bands.band_with(ui, Part::Air, "The air", "", tools, || {
+            if !clear {
+                let does = "Hold it down: the picture has the air without the light in it, until you let go";
+                Tool::new("fog-air-light-off", Icon::Light, "Without its light", does).key(Bound::None).show(ui);
+                dark = ui.is_item_active();
+                bar::next(ui);
+            }
             done = air_menu(ui, cx.app, &air, self.far, refusal.as_deref());
         });
+        self.dark_air = dark;
         if let Some(done) = done {
             self.told(done);
         }
@@ -301,6 +314,15 @@ impl Fog {
                     {
                         self.set_air(cx, with_slope(&ramps, beyond, now));
                     }
+                    if let Some(mut takes) = cx.app.air_takes().filter(|_| off.is_none()) {
+                        let was = takes;
+                        let tip = Tip::new("Takes the light", "How much of the light that falls on it the air gives back. 0 is black");
+                        number(ui, "fog-air-takes", tip, 1.0, &mut takes, [0.0, 1.0], 0.005, "");
+                        if takes != was {
+                            let done = cx.app.set_air_takes(takes);
+                            self.told(done);
+                        }
+                    }
                 }
             }
         }
@@ -344,7 +366,7 @@ impl Fog {
     fn by_the_hour(&mut self, cx: &mut Cx<'_, '_>, sky: &Sky, fog: &SkyFog) {
         let (hour, runs) = (cx.app.fog_hour(), cx.app.pairing.environment.playing());
         let dials = Dials::new(sky, hour, runs);
-        let mut asked: Vec<Op> = dials.show(cx, &fog.id, &["starts", "full", "thickest"]).into_iter().collect();
+        let mut asked: Vec<Op> = dials.show(cx, &fog.id, &["starts", "full", "thickest", "takes"]).into_iter().collect();
         let own = matches!(fog.colour, Tint::Own(_));
         let tip = Tip::new("Takes", "The colour of the sky low over the horizon, whichever way one looks, or one of its own");
         let picked = land::choice(cx.ui, "fog-takes", tip, &["The sky's colour", "Its own"], usize::from(own));
@@ -739,6 +761,7 @@ impl Hand for Fog {
     fn frame(&mut self, cx: &mut Cx<'_, '_>) {
         (cx.app.fog.trying, cx.app.fog.ringed) = (self.trying.take(), self.ringed.take());
         cx.app.fog.dark = std::mem::take(&mut self.dark);
+        cx.app.fog.dark_air = std::mem::take(&mut self.dark_air);
         // What is let go of was one step of Undo.
         if !cx.ui.is_mouse_down(MouseButton::Left) && !cx.ui.is_any_item_active() && cx.app.fog.placing.hold.is_none() {
             cx.app.fog_let_go();

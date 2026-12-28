@@ -159,6 +159,7 @@ enum Do {
     Only,
     OverAll,
     Key,
+    KeyAll,
     Rename,
 }
 
@@ -294,6 +295,7 @@ pub(super) fn list(cx: &mut Cx<'_, '_>, off: Option<&str>, naming: &mut Option<D
                 Do::Only => cx.app.mist_only(id.as_deref()),
                 Do::OverAll => cx.app.mist_over_all(),
                 Do::Key => cx.app.mist_key_here(),
+                Do::KeyAll => cx.app.mist_key_all(),
                 Do::Rename => {
                     if let Some(id) = id {
                         *naming = Some(Draft::new(id, &name));
@@ -326,7 +328,8 @@ fn row_menu(ui: &Ui, app: &App, placed: bool, hidden: bool, off: Option<&str>) -
     let (name, does) = if hidden { ("Show", "Puts it back in the level") } else { ("Hide", "Takes it out of the level and keeps it in the list") };
     line(MenuRow::new("fog-row-hide", name).does(does).icon(Icon::Show), Do::Hide(!hidden));
     line(MenuRow::new("fog-row-only", "Show nothing else").does("Hides all the others. Again, all are shown").key(Bound::Panel("Show only this mist, or all")), Do::Only);
-    line(MenuRow::new("fog-row-key", "Key it here").does("Keeps all it is now at this hour").icon(Icon::Key).key(Bound::Panel("Key the mist at this hour")).off(off), Do::Key);
+    line(MenuRow::new("fog-row-key", "Key what changed").does("Keeps what you changed since it was picked at this hour").icon(Icon::Key).key(Bound::Panel("Key what changed in the mist")).off(off), Do::Key);
+    line(MenuRow::new("fog-row-key-all", "Key all of it").does("Keeps all it is now at this hour").off(off), Do::KeyAll);
     let whole = (!placed).then_some("It lies over the whole level");
     menu::rule(ui);
     line(MenuRow::new("fog-row-rename", "Rename").does("Changes the mist name").key(Bound::Own("F2")).off(whole.or(off)), Do::Rename);

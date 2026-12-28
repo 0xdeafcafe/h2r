@@ -748,7 +748,7 @@ pub const TABLE: &[Shortcut] = &[
     over(panel(key("Down"), X::Fog, "Lower the mist's ceiling")),
     over(panel(shift("Up"), X::Fog, "Raise it ten times as far")),
     over(panel(shift("Down"), X::Fog, "Lower it ten times as far")),
-    over(panel(key("K"), X::Fog, "Key the mist at this hour")),
+    over(panel(key("K"), X::Fog, "Key what changed in the mist")),
     panel(key(","), X::Fog, "A quarter of an hour back"),
     over(panel(key("."), X::Fog, "A quarter of an hour on")),
     over(panel(key("H"), X::Fog, "Show only this mist, or all")),
