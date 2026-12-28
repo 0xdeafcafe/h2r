@@ -458,6 +458,25 @@ pub struct GroundParams {
     pub blocks: Vec<GroundBlock>,
     /// Every block the ground has. With none the level has no ground.
     pub cells: Vec<[i32; 2]>,
+    /// The rock beside the blocks, named by every call while there is any.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rock: Option<GroundRock>,
+}
+
+/// The bytes of one corner in a [`GroundRock`]'s file: eight little-endian
+/// `f32`s, its place, its normal, and how far along and across the rock it
+/// lies, in world units.
+pub const ROCK_BYTES: usize = 32;
+
+/// The rock of the caves the map was not built with, which no block can hold.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct GroundRock {
+    /// What it is made of, as the materials of a block are named.
+    pub material: String,
+    /// Its triangles, three corners of [`ROCK_BYTES`] each, read before the
+    /// call is answered.
+    pub file: PathBuf,
 }
 
 /// One block: 64 by 64 cells of half a world unit.

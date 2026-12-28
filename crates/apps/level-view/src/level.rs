@@ -609,7 +609,7 @@ impl Level {
         }
         let mut new = {
             let mut ground = lock(&self.ground);
-            ground.follow(wanted.ground.as_ref(), wanted.open.as_ref());
+            ground.follow(wanted.ground.as_ref(), wanted.rock.as_ref(), wanted.open.as_ref());
             ground.take_pictures()
         };
         while let Some(reading) = &self.reading {

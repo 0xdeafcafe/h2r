@@ -18,7 +18,7 @@ use agent_proto::hot::decode_base64;
 use frame_types::{RenderCamera, Slot};
 use level_frame::SceneLayer;
 use level_objects::ground::{
-    Block, CELLS, Grid, HostGround, PREFIX, Sheet, TILE, picture, units_per_repeat,
+    Block, CELLS, Grid, HostGround, PREFIX, Rock, Sheet, TILE, picture, units_per_repeat,
 };
 use native_render::gpu::Image;
 use native_render::model_gpu::Lighting;
@@ -206,7 +206,8 @@ pub struct Ground {
     drawn: HostGround,
     pictures: Pictures,
     sheet: Arc<Sheet>,
-    /// The materials of `sheet`, and whether they fill a tile.
+    rock: Option<Arc<Rock>>,
+    /// The materials of `sheet` and `rock`, and whether they fill a tile.
     names: Vec<Key>,
     /// `drawn` is of an older sheet, or of fewer pictures.
     stale: bool,
@@ -219,6 +220,7 @@ impl Ground {
             drawn: HostGround::default(),
             pictures: Pictures::default(),
             sheet: Arc::default(),
+            rock: None,
             names: Vec::new(),
             stale: false,
         }
@@ -227,7 +229,7 @@ impl Ground {
     /// Another level opened, with a ground of its own or none.
     pub fn another_level(&mut self) {
         self.pictures.another_level();
-        (self.sheet, self.names) = Default::default();
+        (self.sheet, self.rock, self.names) = Default::default();
         self.stale = true;
     }
 
@@ -238,16 +240,23 @@ impl Ground {
         came
     }
 
-    /// The sheet to draw, for the open level `open`.
-    pub fn follow(&mut self, sheet: Option<&Arc<Sheet>>, open: Option<&OpenParams>) {
+    /// The sheet to draw and the rock beside it, for the open level `open`.
+    pub fn follow(&mut self, sheet: Option<&Arc<Sheet>>, rock: Option<&Arc<Rock>>, open: Option<&OpenParams>) {
         let sheet = sheet.cloned().unwrap_or_default();
-        if Arc::ptr_eq(&sheet, &self.sheet) || (sheet.is_empty() && self.sheet.is_empty()) {
+        let same_rock = match (rock, &self.rock) {
+            (None, None) => true,
+            (Some(a), Some(b)) => Arc::ptr_eq(a, b),
+            _ => false,
+        };
+        let same = Arc::ptr_eq(&sheet, &self.sheet) && same_rock;
+        if same || (sheet.is_empty() && self.sheet.is_empty()) {
             return;
         }
-        self.sheet = sheet;
+        (self.sheet, self.rock) = (sheet, rock.cloned());
         self.stale = true;
         let tiled = units_per_repeat(self.sheet.values().flat_map(|b| &b.materials)) == TILE;
-        let names: BTreeSet<&String> = self.sheet.values().flat_map(|b| &b.materials).collect();
+        let rock = self.rock.iter().map(|r| &r.material);
+        let names: BTreeSet<&String> = self.sheet.values().flat_map(|b| &b.materials).chain(rock).collect();
         self.names = names.into_iter().map(|n| (n.clone(), tiled)).collect();
         if let Some(open) = open {
             for name in &self.names {
@@ -298,6 +307,7 @@ impl SceneLayer for Ground {
                 Held::Read(image) => Some(image.clone()),
                 _ => None,
             };
+            self.drawn.line(self.rock.clone());
             self.drawn.refresh(&self.sheet, &image_of, to_light);
         } else {
             self.drawn.light(to_light);
@@ -371,7 +381,7 @@ mod tests {
         let one = Arc::new(block(&names, &sent([0, 0])).unwrap());
         let sheet = Arc::new(Sheet::from([([0, 0], one)]));
         let mut ground = Ground::new(shared);
-        ground.follow(Some(&sheet), Some(&open));
+        ground.follow(Some(&sheet), None, Some(&open));
         assert!(ground.is_reading() && !ground.is_empty());
         let (key, answer) = ground.pictures.come.recv().unwrap();
         assert!(answer.is_err());

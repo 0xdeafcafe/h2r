@@ -636,6 +636,9 @@ the ground is: drawn, solid, and in the collision the AI's paths are made from
 they take. It wears the rock's picture and is lit with the rest, its floor by
 what comes in at its mouths.
 
+The level's picture shows a new cave at once: Studio sends its rock with the
+blocks ([level-view.md](level-view.md#the-ground)).
+
 The running game has no rock for a cave that is not in its map: it is sent the
 ground closed over that one (`Ground::patches_with`) until **Build it in**, and
 the checks say so.
