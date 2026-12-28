@@ -197,7 +197,7 @@ mod tests {
     /// How many times a strike gets brighter as it goes.
     fn rises(s: &Strike, soft: bool) -> usize {
         let light: Vec<f32> = (0..240).map(|i| s.glow(s.at + f64::from(i) / 120.0, soft)).collect();
-        light.windows(3).filter(|w| w[1] > w[0] + 1e-4 && w[1] >= w[2]).count()
+        light.windows(3).filter(|w| w[1] > w[0] && w[1] >= w[2]).count()
     }
 
     #[test]

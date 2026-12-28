@@ -96,7 +96,8 @@ fn drops_stay_put_as_the_eye_moves_and_wrap_round_it() {
 #[test]
 fn a_drop_goes_with_the_air() {
     let low = corner(&camera([0.0; 3]), BOXES[0]);
-    let at = |z: f64| place([0.5; 3], low, BOXES[0], carried([0.0, 0.0, z], low, BOXES[0]))[2];
+    // Thrown well inside the box: at its edge a drop comes in at the other side.
+    let at = |z: f64| place([0.25; 3], low, BOXES[0], carried([0.0, 0.0, z], low, BOXES[0]))[2];
     assert!((at(0.0) - at(-0.25) - 0.25).abs() < 1e-4);
 }
 

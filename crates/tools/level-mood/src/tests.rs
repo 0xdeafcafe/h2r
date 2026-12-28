@@ -232,9 +232,12 @@ fn seen(mood: Mood) -> Seen {
     let to = light.casts().map_or([1.0, 0.0, 0.0], |lamp| lamp.way);
     let flat = (to[0] * to[0] + to[1] * to[1]).sqrt().max(1e-3);
     let card = card(mood, 120, 75).unwrap();
-    // Between clouds, so that the sky itself is read.
+    // With no clouds, so that the sky itself is read.
+    let mut bare = is.sky.clone();
+    bare.layers.retain(|l| !matches!(l.kind, Kind::Clouds(_)));
+    let bare = bare.at(bare.day.hour(0.0), 0.0, None).unwrap();
     let clear = |up: f32| {
-        let mut ways: Vec<[f32; 3]> = (0..24).map(|k| now.colour_without_sun(way(k as f32 * 15.0, up))).collect();
+        let mut ways: Vec<[f32; 3]> = (0..24).map(|k| bare.colour_without_sun(way(k as f32 * 15.0, up))).collect();
         ways.sort_by(|a, b| luma(*a).total_cmp(&luma(*b)));
         ways[ways.len() / 2]
     };
