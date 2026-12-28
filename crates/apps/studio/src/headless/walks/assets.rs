@@ -179,7 +179,7 @@ impl Values {
 }
 
 /// Pick a short top-level list by its second row, then the previous entry
-/// with the form's left-arrow key. The entry is displayed to the right.
+/// with Up, as the list has the keys. The entry is displayed to the right.
 fn short_list(w: &mut Walk<'_>, id: TagId) -> Result<()> {
     let path = "first_person";
     let list = tag_structure::list(&w.app.tags, id, path).map_err(anyhow::Error::msg)?;
@@ -190,21 +190,26 @@ fn short_list(w: &mut Walk<'_>, id: TagId) -> Result<()> {
         w.click(&format!("###{list_id}"))?;
     }
     let row = format!("###{list_id}-1");
+    w.reveal("##tag-form", &row)?;
     w.click(&row)?;
     ensure!(
         w.app.tag_fields.form.element(id, path) == 1,
         "mouse did not pick the second entry"
     );
     let [_, _, list_right, _] = rect(w, &row)?;
-    let [field_left, _, _, _] = rect(w, &format!("###entry-{:x}-1", list.pair))?;
+    let fields = format!("###{path}[1].");
+    let [field_left, _, _, _] = w.h.scene.items.iter()
+        .find(|item| item.label.contains(&fields) && item.label.ends_with("-name"))
+        .context("the second entry shows no field")?
+        .rect;
     ensure!(
         list_right <= field_left,
         "the fields do not stand to the right of the list"
     );
-    w.key(Key::LeftArrow)?;
+    w.key(Key::UpArrow)?;
     ensure!(
         w.app.tag_fields.form.element(id, path) == 0,
-        "Left did not pick the first entry"
+        "Up did not pick the first entry"
     );
     Ok(())
 }
