@@ -58,7 +58,10 @@ impl App {
             };
             stage = LevelBackdrop { source: Some((ctx.device.clone(), source)), ..Default::default() };
             match load {
-                Ok(load) => stage.pending = Some(load),
+                Ok(load) => {
+                    stage.started = Some(Instant::now());
+                    stage.pending = Some(load);
+                }
                 Err(why) => stage.result = Some(Err(why)),
             }
         }
@@ -74,14 +77,24 @@ impl App {
 impl LevelBackdrop {
     fn picture(&mut self, ctx: &gfx::GfxContext, camera: Option<Camera>) -> BackdropPicture {
         if let Some(load) = self.pending.as_mut().and_then(Loading::poll).cloned() {
-            self.result = match load {
+            let finished = match load {
                 Ok(level) => self.draw(ctx, &lock(&level), camera),
-                Err(why) => Some(Err(why)),
+                Err(why) => {
+                    self.result = Some(Err(why));
+                    true
+                }
             };
-            if self.result.is_some() {
+            if finished {
                 self.pending = None;
                 self.renderer = None;
+            } else {
+                // A usable level frame is on screen. Refresh just the sky
+                // when ready, without holding up a capture of the HUD.
+                crate::perf::keep_animating("HUD sky");
             }
+        } else if self.pending.is_some() && self.started.is_some_and(|at| at.elapsed().as_secs() >= 30) {
+            self.pending = None;
+            self.result = Some(Err("loading the level geometry timed out".into()));
         }
         match &self.result {
             Some(Ok(picture)) => BackdropPicture::Ready(picture.clone()),
@@ -93,24 +106,34 @@ impl LevelBackdrop {
         }
     }
 
-    fn draw(&mut self, ctx: &gfx::GfxContext, level: &pose_level::PoseLevel, camera: Option<Camera>) -> Option<Result<Arc<Picture>, String>> {
-        let elapsed = self.started.get_or_insert_with(Instant::now).elapsed();
+    /// Keep the first render, then replace it once when the sky is ready.
+    /// No game capture or sky pipeline can gate a usable level picture.
+    fn draw(&mut self, ctx: &gfx::GfxContext, level: &pose_level::PoseLevel, camera: Option<Camera>) -> bool {
         let renderer = self.renderer.get_or_insert_with(|| Box::new(native_render::Renderer::with_options(
             ctx.clone(), SIZE, native_render::RenderOptions::default(),
         )));
         self.tick += 1;
-        let hosted = match level.hud_frame(renderer, camera, SIZE, self.tick) {
-            Ok(Some(frame)) => frame,
-            Ok(None) if elapsed.as_secs() < 15 => return None,
-            Ok(None) => return Some(Err("the level renderer is still preparing its pictures".into())),
-            Err(why) => return Some(Err(why)),
+        let (hosted, warming) = match level.hud_frame(renderer, camera, SIZE, self.tick) {
+            Ok(frame) => frame,
+            Err(why) => {
+                self.result.get_or_insert(Err(why));
+                return true;
+            }
         };
+        if warming && self.result.is_some() {
+            return self.started.is_some_and(|at| at.elapsed().as_secs() >= 30);
+        }
         let (width, height) = hosted.size;
-        Some(crate::headless::read_texture(&ctx.device, &ctx.queue, &hosted.colour)
+        let picture = crate::headless::read_texture(&ctx.device, &ctx.queue, &hosted.colour)
             .map(|mut rgba| {
                 rgba.chunks_exact_mut(4).for_each(|pixel| pixel[3] = 255);
                 Arc::new(Picture { width, height, rgba })
             })
-            .map_err(|why| format!("the level picture could not be read: {why}")))
+            .map_err(|why| format!("the level picture could not be read: {why}"));
+        let finished = !warming || picture.is_err();
+        if picture.is_ok() || self.result.is_none() {
+            self.result = Some(picture);
+        }
+        finished
     }
 }

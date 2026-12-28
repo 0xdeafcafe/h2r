@@ -57,7 +57,7 @@ impl PoseLevel {
     pub(super) fn hud_frame(
         &self, renderer: &mut native_render::Renderer, open: Option<scenario_edit::geometry::Camera>,
         size: (u32, u32), tick: u32,
-    ) -> Result<Option<native_render::HostedFrame>, String> {
+    ) -> Result<(native_render::HostedFrame, bool), String> {
         let camera = if let Some(open) = open {
             let [forward, _, up] = open.basis();
             level_frame::camera(open.eye(), forward, up, open.fov_y)
@@ -73,7 +73,9 @@ impl PoseLevel {
             camera, opaque: vec![self.layers.0.clone()],
             after_lights: vec![self.layers.1.clone()], scene, look: level_frame::Look::noon(),
         }.draw(renderer, size, tick);
-        Ok((!self.sky.as_ref().is_some_and(|sky| scenario_edit::render::lock(sky).warming())).then_some(hosted))
+        // The BSP is already drawable while the optional sky compiles.
+        let warming = self.sky.as_ref().is_some_and(|sky| scenario_edit::render::lock(sky).warming());
+        Ok((hosted, warming))
     }
 
     /// The open level from the preview camera, placed at its first floor spot.
