@@ -193,9 +193,9 @@ impl Arrangement {
     }
 
     fn thumbnail(&mut self, cx: &mut Cx<'_, '_>, n: usize, peaks: &[[f32; 2]], colour: [f32; 4]) -> Option<TextureId> {
-        let rgba = |ink| crate::theme::look_colour(ink).map(|v| (v * 255.0).round() as u8);
-        let back = rgba(crate::ui::kit::tokens::WELL);
-        let ink = rgba(colour);
+        let bytes = |ink| crate::theme::look_colour(ink).map(|v| (v * 255.0).round() as u8);
+        let back = bytes(crate::ui::kit::tokens::WELL);
+        let ink = bytes(colour);
         let mut stamp = DefaultHasher::new();
         back.hash(&mut stamp);
         ink.hash(&mut stamp);

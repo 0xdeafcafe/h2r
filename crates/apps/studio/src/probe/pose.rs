@@ -823,12 +823,8 @@ pub(crate) fn lights(ui: &Ui) {
     }
     let [x, y] = ui.main_viewport().work_pos();
     let dl = ui.get_foreground_draw_list();
-    for (offset, ink) in [
-        ([18.0, 0.0], [1.0, 0.373, 0.341, 1.0]),
-        ([38.0, 0.0], [1.0, 0.741, 0.180, 1.0]),
-        ([58.0, 0.0], [0.157, 0.784, 0.251, 1.0]),
-    ] {
-        let centre = [x + offset[0], y + crate::ui::kit::tokens::size::TITLE * 0.5];
+    for (left, ink) in [18.0, 38.0, 58.0].into_iter().zip(crate::theme::TITLE_LIGHTS) {
+        let centre = [x + left, y + crate::ui::kit::tokens::size::TITLE * 0.5];
         dl.add_circle(centre, 6.0, ink).filled(true).build();
     }
 }

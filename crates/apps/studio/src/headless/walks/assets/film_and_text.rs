@@ -135,6 +135,8 @@ fn typed(w: &Walk<'_>) -> Vec<String> {
 fn a_string_takes_words_and_an_icon_and_is_kept() -> Result<()> {
     const PANE: &str = "##string-side";
     const WORDS: &str = "Walked here";
+    // The A button: a letter of the game's own font, not of the interface's.
+    let icon = char::from_u32(0xe100).unwrap();
     walk("assets-strings", |run| {
         let mut w = open_level(run)?;
         let open = |w: &mut Walk<'_>, find: &str| -> Result<String> {
@@ -160,11 +162,11 @@ fn a_string_takes_words_and_an_icon_and_is_kept() -> Result<()> {
         w.step("icon", |w| {
             w.reveal(PANE, "##string-quick-e100")?;
             w.click("##string-quick-e100")?;
-            ensure!(typed(w).first().is_some_and(|words| words.contains('\u{e100}')), "A put no icon in the words");
+            ensure!(typed(w).first().is_some_and(|words| words.contains(icon)), "A put no icon in the words");
             w.shortcut(Key::Z, false)?;
             ensure!(typed(w) == [WORDS], "one Undo did not take the icon away");
             w.shortcut(Key::Z, true)?;
-            ensure!(typed(w).first().is_some_and(|words| words.contains('\u{e100}')), "Redo did not bring the icon back");
+            ensure!(typed(w).first().is_some_and(|words| words.contains(icon)), "Redo did not bring the icon back");
             Ok(())
         });
         w.step("put-back", |w| {

@@ -76,10 +76,11 @@ fn toolbar(ui: &Ui, bar: Area) -> Area {
         Icon(Icon),
         Clock,
         Button(&'static str),
+        Menu(&'static str),
         Divider,
         Space,
     }
-    use Item::{Button, Clock, Divider, Space};
+    use Item::{Button, Clock, Divider, Menu, Space};
     let icons = |icons: &[Icon]| icons.iter().copied().map(Item::Icon).collect::<Vec<_>>();
     let mut items = icons(&[Icon::Play, Icon::Repeat]);
     items.push(Clock);
@@ -88,7 +89,7 @@ fn toolbar(ui: &Ui, bar: Area) -> Area {
         items.extend(icons(&[Icon::Knife, Icon::Copy, Icon::Paste]));
     }
     items.extend([Divider, Button("Silence"), Button("Fade in"), Button("Fade out"), Button("Fade across"),
-        Divider, Button("Change ▾"), Divider]);
+        Divider, Menu("Change"), Divider]);
     items.extend(icons(&[Icon::Add, Icon::Snap, Icon::Fit]));
     items.extend([Space, Button("Import")]);
 
@@ -96,6 +97,7 @@ fn toolbar(ui: &Ui, bar: Area) -> Area {
         Item::Icon(_) => Len::Is(size::TOOL),
         Clock => Len::Is(ui.calc_text_size("0:01.284   of 0:02.910")[0].ceil() + space::WORD),
         Button(name) => Len::Is(ui.calc_text_size(name)[0].ceil() + 2.0 * space::WORD),
+        Menu(name) => Len::Is(ui.calc_text_size(name)[0].ceil() + 2.0 * space::WORD + size::ICON),
         Divider => Len::Is(space::ICON),
         Space => Len::REST,
     }).collect::<Vec<_>>();
@@ -111,7 +113,16 @@ fn toolbar(ui: &Ui, bar: Area) -> Area {
                 button.paint(t::BUTTON);
                 frame(button, t::BUTTON_LINE);
                 label(ui, button.pad(Pad::sides(space::WORD, 0.0)), name, t::TEXT);
-                if name.starts_with("Change") { change = cell; }
+            }
+            Menu(name) => {
+                let button = cell.stick(Stick::Centre, [cell.width(), size::BUTTON]);
+                button.paint(t::BUTTON);
+                frame(button, t::BUTTON_LINE);
+                let inside = button.pad(Pad::sides(space::WORD, 0.0)).columns(&[Len::REST, Len::Is(size::ICON)], 0.0);
+                let [words, arrow] = [inside[0], inside[1]];
+                label(ui, words, name, t::TEXT);
+                glyph(ui, arrow, Icon::Down);
+                change = cell;
             }
             Divider => rule(cell, Stick::Centre, 1.0, size::ICON, t::LINE),
             Space => {}
