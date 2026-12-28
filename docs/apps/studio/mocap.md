@@ -50,8 +50,8 @@ moves and scales that picture so that his joints lie nearest to the person's.
 He is never tilted or stretched to fit.
 
 Bones over the person are where the camera saw them. A joint it was unsure of,
-or did not see, is a dashed ring in amber on both pictures, at the place the
-clip has it. A take keeps the width and height of its picture, so its bones
+or did not see, is a gold ring with dashed bones on both pictures, at the
+place the clip has it. A take keeps the width and height of its picture, so its bones
 stand in the same shape when there is no picture.
 
 ## Recording
