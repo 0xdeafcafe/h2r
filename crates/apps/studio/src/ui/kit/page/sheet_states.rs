@@ -261,7 +261,7 @@ pub(super) fn draw(ui: &Ui, fonts: &Fonts, at: [f32; 2]) {
 fn segments(ui: &Ui, [x, y]: [f32; 2], state: State) {
     let _alpha = ui.push_style_var(StyleVar::DisabledAlpha(0.45));
     let _off = crate::ui::kit::touch::disabled::off(ui, state.off("Pick a ground tool first."));
-    ui.set_cursor_screen_pos([x, y - 2.0]);
+    ui.set_cursor_screen_pos([x, y]);
     let options = [("Sheet", "Make a sheet"), ("Fill", "Fill the area"), ("Stream", "Lay a stream")];
     super::super::tabs::switch(ui, "water", &options, usize::from(state == Edit));
 }
