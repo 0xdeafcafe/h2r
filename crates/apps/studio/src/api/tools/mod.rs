@@ -354,10 +354,38 @@ fn refused(e: &RpcError) -> Value {
     }
 }
 
-/// The answer to `picture` once the window has drawn it, from what
-/// `shell.capture` answers then.
-pub(super) fn window_picture(drawn: Value) -> Value {
-    picture::of_window(&drawn).json()
+/// Settings includes a local sample. A texture can also be visible in
+/// the resting half of a split even while the owner edits another page.
+pub(super) fn check_window(app: &App) -> Result<(), RpcError> {
+    use crate::app::graph::Address;
+    use crate::app::shell::{Doc, LinkPage, Page};
+    let protected = |page| match page {
+        Page::Link(LinkPage::Settings) => true,
+        Page::Doc(Doc::Tag(id)) => ids::tag(app, id).starts_with("bitm:"),
+        Page::Tag => app.frame.chain.current().is_some_and(|link| {
+            matches!(&link.address, Address::Tag { key, .. } if key.group.0 == *b"bitm")
+        }),
+        _ => false,
+    };
+    if protected(app.front_page()) || app.split().is_some_and(|split| protected(split.page)) {
+        let mut e = err(code::REFUSED, "This view can show local textures. Open a different page to share a window picture.");
+        e.data = Some(json!({"why":"ai.disc_upload"}));
+        return Err(e);
+    }
+    Ok(())
+}
+
+/// Check again in case the owner changed pages while the frame was pending.
+pub(super) fn window_picture(app: &App, drawn: Value) -> Value {
+    match check_window(app) {
+        Ok(()) => picture::of_window(&drawn).json(),
+        Err(e) => Answer {
+            refused: Some(refused(&e)),
+            says: e.message,
+            failed: true,
+            ..Default::default()
+        }.json(),
+    }
 }
 
 #[cfg(test)]

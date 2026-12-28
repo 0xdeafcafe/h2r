@@ -362,6 +362,20 @@ fn map_texture_is_exported_locally_but_never_returned_to_an_assistant() {
     std::fs::write(&own, bitmap_edit::encode_png(1, 1, &[10, 20, 30, 255]).unwrap()).unwrap();
     app.assistant_attach(own.clone());
     assert_eq!(app.assistant.draft.pictures, [own]);
+
+    app.dispatch(Action::OpenAsset { asset: format!("tag:{of}"), map: None });
+    let args = json!({"name":"picture","arguments":{"of":"window"}});
+    let bitmap = api.call_as_chat(&mut app, m::TOOLS_CALL, args.clone(), None).unwrap();
+    assert_eq!(bitmap["refused"]["why"], "ai.disc_upload", "{bitmap}");
+    assert!(bitmap["picture"].is_null());
+
+    app.open_tool_page(crate::app::shell::LinkPage::Settings);
+    let answer = api.call_as_chat(&mut app, m::TOOLS_CALL, args, None).unwrap();
+    assert_eq!(answer["refused"]["why"], "ai.disc_upload", "{answer}");
+    assert!(answer["picture"].is_null());
+    let late = super::super::tools::window_picture(&app, json!({"path":"local.png"}));
+    assert_eq!(late["refused"]["why"], "ai.disc_upload");
+    assert!(late["picture"].is_null());
 }
 
 #[test]

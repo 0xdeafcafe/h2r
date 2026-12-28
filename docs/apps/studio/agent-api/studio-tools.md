@@ -70,6 +70,9 @@ reason is in the marked part too, for it may name a tag.
 For a map texture (`bitm`), `picture` returns `refused.why: "ai.disc_upload"`
 and no image. The owner can still export the texture locally. Using it as
 a reference requires the owner to pick it in Studio and press **Make**.
+Assistant window captures also refuse Settings and open texture views,
+including the other half of a split. These can show a local upscale sample.
+The local `shell.capture` method remains available for checking the interface.
 
 An answer holds at most 24,000 bytes. A longer one has its lists and texts cut,
 says how many are left and tells the AI to ask for less.

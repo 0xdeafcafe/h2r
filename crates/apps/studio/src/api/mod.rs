@@ -1855,6 +1855,9 @@ impl Api {
         {
             return Err(e);
         }
+        if self.commands.chat && method == m::SHELL_CAPTURE {
+            tools::check_window(app)?;
+        }
         check_params(d, &params)?;
         // In Forge mode a call that edits the scenario is refused as the
         // window's action is (`app::forge_mode`).
@@ -2372,7 +2375,11 @@ impl Api {
             && let Some(reply) = shell_capture::window_answer(app, path)
         {
             let (inc, _) = self.captures.remove(0);
-            let reply = if inc.request.method == m::TOOLS_CALL { reply.map(tools::window_picture) } else { reply };
+            let reply = if inc.request.method == m::TOOLS_CALL {
+                reply.map(|drawn| tools::window_picture(app, drawn))
+            } else {
+                reply
+            };
             if let Some(id) = inc.request.id.clone() {
                 inc.answer(Some(match reply {
                     Ok(v) => Response::ok(id, v),
