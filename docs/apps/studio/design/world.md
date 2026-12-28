@@ -434,7 +434,7 @@ picture, so the tool in hand keeps its own pane
 
 An event reads as a sentence: when, only if, after, how often, do. The list
 is at the bottom and the picked event in the right pane. Drag its **Do** rows
-to order them. **Play** in the options bar tries this event alone. **Script**
+to order them. **Try this event** in the options bar tries this event alone. **Script**
 shows the same events as text, and an edit in either shows in the other.
 Each tool's parts and presses: [squads](../encounters.md#the-tool),
 [events](../events.md#the-tool), [creatures](../creatures.md#the-tool).
