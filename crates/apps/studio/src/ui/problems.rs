@@ -343,7 +343,7 @@ fn rows(ui: &Ui, app: &App, actions: &mut Vec<Action>, focused: bool, st: &mut P
                         if to { st.open.insert(key.clone()) } else { st.open.remove(key) };
                     }
                 }
-                Line::One(i, inside) => one(ui, &problems[*i], *i, *inside, st, actions, focused),
+                Line::One(i, inside) => one(ui, app, &problems[*i], *i, *inside, st, actions, focused),
             }
         }
     });
@@ -355,12 +355,16 @@ fn rows(ui: &Ui, app: &App, actions: &mut Vec<Action>, focused: bool, st: &mut P
     }
 }
 
-fn one(ui: &Ui, p: &Problem, i: usize, inside: bool, st: &mut ProblemsUi, actions: &mut Vec<Action>, focused: bool) {
+#[allow(clippy::too_many_arguments)]
+fn one(ui: &Ui, app: &App, p: &Problem, i: usize, inside: bool, st: &mut ProblemsUi, actions: &mut Vec<Action>, focused: bool) {
     let (words, does) = fix(p);
     let more: Vec<String> = [Some(p.code.clone()), p.asset.clone(), p.field.as_ref().map(|f| format!("field {f}")), p.path.clone()].into_iter().flatten().filter(|s| !s.is_empty()).collect();
     let (id, more) = (format!("problem-{i}"), more.join("\n"));
     let row = Finding::new(&id, level(p.severity), &p.message, place(p)).does(&more).fix(&words, does).inside(inside).selected(st.selected == Some(i), focused);
     let (hit, on) = row.show(ui);
+    if on.hovered && let Some(index) = app.problem_bsp(p) {
+        super::areas::bsp_tip(app, &on, index, &p.message);
+    }
     match hit {
         Some(FindingHit::Pick) => {
             st.selected = Some(i);

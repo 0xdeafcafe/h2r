@@ -286,6 +286,11 @@ impl List {
                     }
                     continue;
                 };
+                if on.hovered && self.view == SQUADS
+                    && let Some(index) = s.app.encounter_bsp(target)
+                {
+                    crate::ui::areas::bsp_tip(s.app, &on, index, cells.first().copied().unwrap_or(""));
+                }
                 let twice = on.hovered && ui.is_mouse_double_clicked(MouseButton::Left);
                 if on.clicked || twice {
                     s.acts.push(Do::Select(Some(target)));

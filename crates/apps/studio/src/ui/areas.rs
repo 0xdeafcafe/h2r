@@ -14,6 +14,14 @@ use crate::viewport::ViewportView;
 mod cells;
 pub(super) use cells::{BSP_WIDTH, bsp_menu};
 
+/// The same standing view the picker uses, beside a row naming the part.
+pub(super) fn bsp_tip(app: &App, on: &super::kit::touch::Touch, index: u16, detail: &str) {
+    if let Some(texture) = app.bsp_thumbnail(index) {
+        let name = app.areas.rendered.name_of(index);
+        tips::cutout(on, &name, detail, Some((texture, [192., 108.])));
+    }
+}
+
 /// Also used by the raw level dock while it has its own frame.
 pub(super) fn structure_body(ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
     if super::level_assets::reference(ui, app) {

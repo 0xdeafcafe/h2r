@@ -37,7 +37,7 @@ impl App {
             rows.push((Problem {
                 source: "check", area: AREA.into(), code: code.into(), severity: Severity::Warning,
                 target: name, message, path: None, asset: None, tool: Some(ToolKind::Scenario),
-                field: Some(format!("{}:{repair:?}", self.session.world_rev())), at: None,
+                field: Some(format!("{}:{to}:{repair:?}", self.session.world_rev())), at: None,
             }, repair));
         };
         for m in self.session.markers() {
@@ -94,6 +94,15 @@ impl App {
             add("squad.zone_bsp", squad.name(), from, to, Repair::Squad(i, best));
         }
         rows
+    }
+
+    /// The destination is part of the repair key. A squad repair itself
+    /// only records the zone, and may even remove the zone entirely.
+    pub(crate) fn problem_bsp(&self, row: &Problem) -> Option<u16> {
+        if row.area != AREA { return None; }
+        let mut key = row.field.as_deref()?.split(':');
+        if key.next()?.parse::<u64>().ok()? != self.session.world_rev() { return None; }
+        key.next()?.parse().ok()
     }
 
     pub(super) fn bsp_rows(&self) -> Vec<Problem> {
