@@ -79,7 +79,6 @@ fn fold_id(key: &str, group: Fold<'_>) -> String {
 enum Named {
     Object(Entry),
     Volume(usize),
-    Event(usize),
     Squad(usize),
 }
 
@@ -179,6 +178,8 @@ enum Did {
     Camera(usize, bool),
     Path(Option<String>, bool),
     RemovePath(String, bool),
+    Event(usize),
+    Cinematic(String),
     Squad(usize),
     Flock(usize),
     Brush(String),
@@ -882,10 +883,48 @@ impl Tree<'_> {
         }
     }
 
-    fn events(&mut self, app: &App, now: &EventsNow) {
-        if now.reading != Reading::Ready {
-            return;
+    fn cinematics(&mut self, app: &App) {
+        use crate::app::cinematics::sheet::{is_helper, seconds};
+        let tool = &app.cinematics;
+        let mut found = Vec::new();
+        let mut count = 0;
+        if let Some(Ok(rows)) = &tool.rows {
+            for (i, row) in rows.iter().enumerate() {
+                let authored = tool.authored.doc(&row.name);
+                if authored.is_none() && is_helper(row) {
+                    continue;
+                }
+                count += 1;
+                let title = authored.map_or(row.name.as_str(), |doc| doc.title.as_str());
+                if !self.finding() || outliner::matches(self.find, "Cinematics", title, i) {
+                    found.push((i, title, row));
+                }
+            }
         }
+        let group = Group {
+            key: "level-cinematics", icon: Icon::Film, words: "Cinematics", does: "Scenes in the level",
+            count, found: found.len(), unread: !matches!(&tool.rows, Some(Ok(_))), shown: None,
+        };
+        let Some((true, _)) = self.group(&group) else { return };
+        for &(i, title, row) in self.few(group.key, &found) {
+            let hit = Row::new(&format!("level-cinematic-{i}"), title).tree(2, None)
+                .icon(Icon::Film).note(&seconds(row.timeline.ticks)).does("Opens this scene in Cinematics").show(self.ui);
+            if hit.clicked || hit.opened {
+                self.did.push(Did::Cinematic(row.name.clone()));
+            }
+        }
+        self.rest(group.key, found.len(), 2);
+    }
+
+    fn events(&mut self, app: &App, now: Option<&EventsNow>) {
+        let Some(now) = now.filter(|now| now.reading == Reading::Ready) else {
+            let why = now.and_then(|now| now.reading.why()).or_else(|| Reading::NoScript.why());
+            let _ = self.group(&Group {
+                key: "level-events", icon: Icon::Event, words: "Events", does: why.as_deref().unwrap_or("What happens during a match"),
+                count: 0, found: 0, unread: now.is_some_and(|now| now.reading == Reading::Unread), shown: None,
+            });
+            return;
+        };
         let events = &now.list.events;
         let mut found = if app.bsp_only() { super::events::scope::here(app, events) } else { (0..events.len()).collect() };
         if self.finding() {
@@ -1418,8 +1457,8 @@ impl Level {
             tree.level.sweep = Some(sweep.clone());
         }
         let tool = app.world_tool();
-        if tool == WorldTool::Event && let Some(now) = &events {
-            tree.events(app, now);
+        if tool == WorldTool::Event {
+            tree.events(app, events.as_deref());
         }
         if tree.finding() || tree.level.open.contains("level-structure") {
             #[cfg(feature = "native")]
@@ -1442,8 +1481,8 @@ impl Level {
         if matches!(tool, WorldTool::Volume | WorldTool::Event) {
             tree.volumes(app, cx.actions, &event_areas);
         }
-        if matches!(tool, WorldTool::Volume | WorldTool::Squad) && let Some(now) = &events {
-            tree.events(app, now);
+        if matches!(tool, WorldTool::Volume | WorldTool::Squad) {
+            tree.events(app, events.as_deref());
         }
         for kind in KINDS {
             tree.placements(app, cx.actions, kind);
@@ -1463,9 +1502,10 @@ impl Level {
         if tool != WorldTool::Creature {
             tree.flocks(app);
         }
-        if !matches!(tool, WorldTool::Volume | WorldTool::Squad | WorldTool::Event) && let Some(now) = &events {
-            tree.events(app, now);
+        if !matches!(tool, WorldTool::Volume | WorldTool::Squad | WorldTool::Event) {
+            tree.events(app, events.as_deref());
         }
+        tree.cinematics(app);
         tree.brushes(app);
         tree.goals(app, cx.actions);
         let any = tree.any;
@@ -1675,6 +1715,13 @@ fn apply(cx: &mut Cx<'_, '_>, did: Did) {
             }
         }
         Did::Event(i) => super::events::follow(cx, i, None),
+        Did::Cinematic(name) => {
+            use crate::app::{CinematicAction, level_tab::LevelTab};
+            if app.choose_level_tab(LevelTab::Cinematics) {
+                cx.actions.push(Action::Cinematic(CinematicAction::NewForm(None)));
+                cx.actions.push(Action::Cinematic(CinematicAction::Select(name)));
+            }
+        }
         Did::Squad(i) => {
             if take(app, WorldTool::Squad) {
                 cx.actions.push(Action::Encounter(EncounterAction::Select(Some(SquadTarget::Squad(i)))));

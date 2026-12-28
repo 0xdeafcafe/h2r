@@ -161,6 +161,7 @@ The view keeps the way it looks.
 | Sky and air | The arrow opens Fog and mist and the places where it stands |
 | Level name | Folds the tree. A search still finds rows inside it |
 | Show | Chooses the same marks as **Show** above the picture |
+| Cinematics | Lists the level’s scenes and opens the selected scene in Cinematics |
 | Events | Lists events in the open script. Pick one to open its inspector and the events list |
 | A placement's row | Its name and kind on one line. The name shortens first. Hover for both in full |
 | Numbered placements | **One row for the same things** folds a series such as `palm_01`, `palm_02` under **palm** with its count, including variations of the same model. Expand it to pick one by its script name |
