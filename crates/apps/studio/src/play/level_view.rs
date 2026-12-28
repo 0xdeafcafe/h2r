@@ -120,6 +120,13 @@ impl Job {
     }
 }
 
+/// Where the open level is read from, for a view of it in this process. One
+/// that only Studio's memory has is written to `dir`. None with none open.
+pub(crate) fn open_params(app: &App, dir: &Path) -> Option<Result<OpenParams, String>> {
+    let job = Job::of(app)?;
+    Some(job.ready(dir, app.session.world_rev()))
+}
+
 /// What Studio wants of the process and has not sent, the newest of each.
 #[derive(Default)]
 struct Wanted {

@@ -1,0 +1,33 @@
+[package]
+name = "film-view"
+description = "A short film's scene at one moment as a picture: posed people, props, lights and a stage or a level, drawn by the game's renderer with one depth (docs/apps/film-view/film-view.md)"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+publish = false
+
+[[bin]]
+name = "film-view"
+path = "src/main.rs"
+
+[dependencies]
+agent-proto-render = { path = "../../extensions/agent-proto-render" }
+assets.workspace = true
+bytemuck = { version = "1", features = ["derive"] }
+film-stage = { path = "../../tools/film-stage" }
+frame-scene = { path = "../../engine/frame-scene" }
+frame-types = { path = "../../platform/frame-types" }
+gfx = { path = "../../platform/gfx" }
+level-frame = { path = "../../engine/level-frame" }
+level-objects = { path = "../../extensions/level-objects" }
+level-picture = { path = "../../tools/level-picture" }
+level-view = { path = "../level-view" }
+map.workspace = true
+native-render = { path = "../../engine/native-render" }
+scenario-edit = { path = "../../tools/scenario-edit", default-features = false, features = ["native-preview"] }
+serde_json.workspace = true
+tags.workspace = true
+wgpu = "30"
+
+[lints]
+workspace = true

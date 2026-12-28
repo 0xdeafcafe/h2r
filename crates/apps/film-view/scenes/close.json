@@ -1,0 +1,30 @@
+{
+  "people": [
+    {
+      "id": 1, "map": "03a_oldmombasa", "object": "bipd:objects/characters/marine/marine", "variant": "johnson",
+      "at": [-0.4265, 0.0, 0.0], "facing": -35.0,
+      "doing": [{ "doing": { "animation": { "name": "combat:unarmed:idle", "seconds": 0.5, "round": true, "moves": false } }, "weight": 1.0 }],
+      "look": { "at": "camera", "head": 0.6, "eyes": 1.0 },
+      "expression": ["cross", 1.0],
+      "mouth": { "open": 0.35 }
+    },
+    {
+      "id": 2, "map": "03a_oldmombasa", "object": "bipd:objects/characters/grunt/grunt",
+      "at": [0.4659, 0.3675, 0.0], "facing": 178.0,
+      "doing": [{ "doing": { "animation": { "name": "patrol:pistol:idle:var0", "seconds": 0.5, "round": true, "moves": false } }, "weight": 1.0 }],
+      "look": { "at": { "person": { "id": 1, "part": "head" } }, "head": 0.8, "eyes": 1.0 }
+    }
+  ],
+  "props": [
+    { "id": 3, "map": "03a_oldmombasa", "object": "bloc:scenarios/objects/human/residential/vending_machine/vending_machine", "at": [0.0, 0.5577, 0.0], "facing": 180.0 }
+  ],
+  "lights": [
+    { "id": 10, "at": [-1.1811, -1.378, 1.4436], "kind": { "spot": { "toward": [0.0, 0.1312, 0.2625], "wide": 68.0 } }, "colour": [1.0, 0.886, 0.722], "strength": 0.75, "soft": 0.12 },
+    { "id": 11, "at": [1.4436, -1.1155, 0.853], "kind": { "spot": { "toward": [0.0, 0.0, 0.3281], "wide": 80.0 } }, "colour": [0.561, 0.722, 1.0], "strength": 0.3, "soft": 0.35 },
+    { "id": 12, "at": [0.9186, 1.6404, 1.378], "kind": { "spot": { "toward": [0.0, 0.0, 0.3281], "wide": 80.0 } }, "colour": [0.682, 0.796, 1.0], "strength": 0.65, "soft": 0.15 }
+  ],
+  "camera": { "at": [-0.1378, -0.4921, 0.5643], "toward": [-0.3346, 0.0, 0.5512], "lens": 26.0 },
+  "focus": { "on": { "person": { "id": 1, "part": "head" } }, "blur": 0.6 },
+  "bars": 2.35,
+  "seconds": 0.5
+}

@@ -81,7 +81,7 @@ live_owned = ["bot-glue", "net-glue", "theater"]
 about = "Offline work on game data: the editor cores, the profiler; and xtask, the workspace's test runner"
 uses = ["formats", "recompiler", "runtime", "platform", "engine", "live"]
 crates = [
-    "building-kit", "code-edit", "editor-core", "firefight-kit", "forge-build", "geometry-edit", "ground-edit", "hopper-edit", "hud-edit", "hud-kit", "level-palettes", "level-picture", "level-sources", "live-art", "mesh-edit", "perf", "perf-cli", "perf-recording", "scenario-core", "scenario-edit", "sound-dsp", "starter-templates", "structure-pack", "texture-upscale", "texture-upscale-run", "texture-upscale-wire", "weapon-glyph", "xtask", "level-read", "asset-flow", "water-edit", "sky-edit", "skybox", "building-chunks", "mocap", "voice-teach", "mesh-recipe", "asset-compile", "mocap-desk", "play-check", "script-names", "short-film",
+    "building-kit", "code-edit", "editor-core", "firefight-kit", "forge-build", "geometry-edit", "ground-edit", "hopper-edit", "hud-edit", "hud-kit", "level-palettes", "level-picture", "level-sources", "live-art", "mesh-edit", "perf", "perf-cli", "perf-recording", "scenario-core", "scenario-edit", "sound-dsp", "starter-templates", "structure-pack", "texture-upscale", "texture-upscale-run", "texture-upscale-wire", "weapon-glyph", "xtask", "level-read", "asset-flow", "water-edit", "sky-edit", "skybox", "building-chunks", "mocap", "voice-teach", "mesh-recipe", "asset-compile", "mocap-desk", "play-check", "script-names", "short-film", "film-stage",
 ]
 live_owned = ["live-art"]
 
@@ -96,7 +96,7 @@ crates = [
 about = "What links a binary: the composition root, the desktop shell, the command line and its command crates, the editor, the embedded hosts"
 uses = ["formats", "recompiler", "runtime", "platform", "hooking", "engine", "live", "extensions", "tools", "games"]
 crates = [
-    "app", "app-icon", "ark-install", "boot", "cli", "cli-common", "cli-help", "cmd", "cmd-ark", "cmd-dev", "cmd-drive", "cmd-h1", "cmd-host", "cmd-import", "cmd-live", "cmd-play", "cmd-recomp", "cmd-tags", "device-link", "device-pack", "device-play", "h2-lab", "h2-lab-client", "h2-tools", "h2-web", "h2host", "incursion-live", "level-view", "lift-web", "live-mirror", "map-pack", "quest-host", "studio", "studio-director", "studio-proto", "studio-web", "uwp-host", "web-runtime",
+    "app", "app-icon", "ark-install", "boot", "cli", "cli-common", "cli-help", "cmd", "cmd-ark", "cmd-dev", "cmd-drive", "cmd-h1", "cmd-host", "cmd-import", "cmd-live", "cmd-play", "cmd-recomp", "cmd-tags", "device-link", "device-pack", "device-play", "h2-lab", "h2-lab-client", "h2-tools", "h2-web", "h2host", "incursion-live", "level-view", "film-view", "lift-web", "live-mirror", "map-pack", "quest-host", "studio", "studio-director", "studio-proto", "studio-web", "uwp-host", "web-runtime",
 ]
 live_owned = ["cmd-drive", "cmd-live"]
 

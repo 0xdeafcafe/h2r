@@ -50,9 +50,9 @@ pub type Light = ([f32; 3], [f32; 3]);
 /// What the executable says of the objects and the sky.
 #[derive(Clone)]
 pub struct Tables {
-    pub(crate) palettes: StagePalettes,
-    pub(crate) formats: Option<StreamFormats>,
-    pub(crate) defaults: Option<frame_scene::Defaults>,
+    pub palettes: StagePalettes,
+    pub formats: Option<StreamFormats>,
+    pub defaults: Option<frame_scene::Defaults>,
     constants: Result<SkyConstants, String>,
     /// The screen fog's constants.
     pub fog: Result<Arc<scene_extract::fog_screen::Image>, String>,
@@ -170,6 +170,8 @@ pub struct Sky {
     defaults: Option<frame_scene::Defaults>,
     /// The materials' clock's zero.
     started: Instant,
+    /// The materials' clock, in place of the time since then ([`Self::at`]).
+    clock: Option<f64>,
     /// Why the last frame drew no sky.
     error: Option<String>,
     /// The last frame drew none because a program was still compiling.
@@ -211,9 +213,20 @@ impl Sky {
             device: ctx.device.clone(),
             defaults: tables.defaults,
             started: Instant::now(),
+            clock: None,
             error: None,
             compiling: false,
         })
+    }
+
+    /// Draws the materials as they are at `seconds`, for a picture of a moment
+    /// and not of now. None goes by the time since it was loaded.
+    pub fn at(&mut self, seconds: Option<f64>) {
+        self.clock = seconds;
+    }
+
+    fn time(&self) -> f64 {
+        self.clock.unwrap_or_else(|| self.started.elapsed().as_secs_f64())
     }
 
     /// The last frame waited for a program: a later one draws the sky.
@@ -239,7 +252,7 @@ impl SceneLayer for Sky {
         camera: &RenderCamera,
     ) -> Vec<(Slot, Box<dyn Stage>)> {
         let inputs = frame_scene::LayerInputs {
-            time: Some(self.started.elapsed().as_secs_f64()),
+            time: Some(self.time()),
             defaults: self.defaults,
             ..Default::default()
         };
@@ -281,6 +294,8 @@ pub struct Lit {
     device: wgpu::Device,
     defaults: Option<frame_scene::Defaults>,
     started: Instant,
+    /// The materials' clock, in place of the time since then ([`Self::at`]).
+    clock: Option<f64>,
     last: Staged,
 }
 
@@ -387,8 +402,19 @@ impl Lit {
             device: device.clone(),
             defaults: tables.defaults,
             started: Instant::now(),
+            clock: None,
             last: Staged::default(),
         }
+    }
+
+    /// Draws the materials as they are at `seconds`, for a picture of a moment
+    /// and not of now. None goes by the time since it was loaded.
+    pub fn at(&mut self, seconds: Option<f64>) {
+        self.clock = seconds;
+    }
+
+    fn time(&self) -> f64 {
+        self.clock.unwrap_or_else(|| self.started.elapsed().as_secs_f64())
     }
 
     /// Takes `objects`, more of what is `wanted` than it had. What is placed
@@ -412,7 +438,7 @@ impl Lit {
         let Some(placed) = self.placements.iter().find(|p| p.definition == definition) else {
             return Ok(0);
         };
-        let time = Some(self.started.elapsed().as_secs_f64());
+        let time = Some(self.time());
         self.objects
             .build_pipelines(placed, self.defaults, time, target(&self.device))
     }
@@ -480,7 +506,7 @@ impl Lit {
     }
 
     /// [`Self::light`] for a definition of `objects`, another layer's.
-    pub(crate) fn light_of(
+    pub fn light_of(
         &self,
         objects: &HostObjects,
         definition: TagId,
@@ -498,13 +524,13 @@ impl Lit {
     }
 
     /// The executable's defaults, for a layer beside this one.
-    pub(crate) fn defaults(&self) -> Option<frame_scene::Defaults> {
+    pub fn defaults(&self) -> Option<frame_scene::Defaults> {
         self.defaults
     }
 
     /// Gives `objects`, another layer's, the level these objects' shadows
     /// fall on.
-    pub(crate) fn lend_ground(&self, objects: &mut HostObjects) {
+    pub fn lend_ground(&self, objects: &mut HostObjects) {
         objects.stand_with(&self.objects);
     }
 
@@ -562,7 +588,7 @@ impl SceneLayer for Lit {
         scene: &mut frame_scene::SceneBuilder,
         _: &RenderCamera,
     ) -> Vec<(Slot, FrameOp)> {
-        let time = self.started.elapsed().as_secs_f64();
+        let time = self.time();
         let placements = if self.bsps.all() {
             &self.placements
         } else {
