@@ -465,7 +465,7 @@ impl Card<'_> {
     }
 
     fn small_with(&self, ui: &Ui, width: f32, photo: f32, nothing: &str, two_lines: bool) -> Touch {
-        let caption = if two_lines { PICK_WORDS } else { CAPTION_LINE + 2.0 * CAPTION_PAD };
+        let caption = if two_lines { PICK_WORDS } else { NAME_LINE + 2.0 * CAPTION_PAD };
         if width <= 0.0 { return Touch::default(); }
         let off = crate::ui::kit::touch::disabled::off(ui, self.off);
         let on = touch(ui, &label(self.tip.name, self.id), [width, photo + caption], &self.tip.key(Bound::Focused("Return")));
@@ -486,8 +486,7 @@ impl Card<'_> {
         if two_lines {
             card_caption(ui, &dl, &on, foot[1], CAPTION_PAD, self.tip.name, self.note);
         } else {
-            let _small = super::words::push_caption(ui);
-            text(ui, &dl, on.min[0], foot[1] + CAPTION_PAD, CAPTION_LINE, width, t::LABEL, self.tip.name);
+            text(ui, &dl, on.min[0], foot[1] + CAPTION_PAD, NAME_LINE, width, t::LABEL, self.tip.name);
         }
         on.ring(ui, &dl, false);
         drop(off);
